@@ -43,6 +43,7 @@ typedef struct ApxImage {
   const uint8_t *symtab, *strtab;  // in the file mapping, for backtraces
   uint32_t nsyms, strsize;
   struct ApxImage *deps[256];
+  const char *dep_names[256]; // as the image spells them; for messages
   int ndeps, gnu_cxx;         // gnu_cxx: libstdc++ is dependency number..., 0: not needed
   ApxSect classlist, nlclslist, catlist, catlist2, nlcatlist, protolist, protorefs, selrefs, imageinfo;
   ApxSect mod_init, init_offsets, tlv, tlv_data, tlv_bss;
@@ -61,9 +62,11 @@ ApxImage *apx_image_load(const char *path, bool is_app);
 void apx_image_run_initializers(ApxImage *img);
 ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap);  // dlopen; NULL and the reason
 ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **start);  // dladdr
+void *apx_image_section(ApxImage *img, const char *segment, const char *section, unsigned long *size);  // getsectiondata
 void *apx_image_export(ApxImage *img, const char *symbol);
 void *apx_sqlite(const char *name);  // libs.c
 void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere
+bool apx_swift_keys_in_place(void);  // libc.c
 void apx_fail(int code, const char *fmt, ...) __attribute__((noreturn, format(printf, 2, 3)));
 extern int apx_argc;
 extern char **apx_argv;
@@ -130,6 +133,14 @@ void *apx_thunk_block(void *block);        // an IMP that calls the block with (
 void *apx_thunk_block_get(void *imp);      // the block of such an IMP, or NULL
 void *apx_thunk_block_take(void *imp);     // the same, and the IMP must not be called again
 void *apx_thunk_missing(const char *name);  // a function that logs name as a gap and returns 0
+
+// ---- The system that apps are told they are on ----
+#define APX_IOS_VERSION "17.0"
+enum { APX_IOS_MAJOR = 17 };
+
+// ---- What an app in Swift lacks (macho.c) ----
+const char *apx_missing_at(const void *address);  // the symbol that has this address for want of a real one, or NULL
+char *apx_swift_name(const char *symbol);         // as it is in the source, malloc'd
 
 // ---- Gaps, crashes (main.c) ----
 char *apx_gaps_text(void);  // malloc'd, one per line

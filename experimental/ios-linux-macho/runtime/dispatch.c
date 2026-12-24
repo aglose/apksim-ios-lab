@@ -232,7 +232,7 @@ void apx_run_loop_forever(void) { for (;;) apx_run_loop(INFINITY, 0); }
 // ---- Objects ----
 typedef struct { void *isa; void *impl; } Object;
 typedef struct { atomic_int refs; void (*destroy)(void *); } Counted;
-static ObjcClass *cls_queue, *cls_static, *cls_group, *cls_sem, *cls_source, *cls_other;
+static ObjcClass *cls_queue, *cls_static, *cls_group, *cls_sem, *cls_source, *cls_attr, *cls_other, *cls_log;
 static void *counted(size_t n, void (*destroy)(void *)) {
   Counted *c = calloc(1, n);
   c->refs = 1;
@@ -251,6 +251,7 @@ static Object *object(ObjcClass *cls, void *impl) {
 }
 static void object_dealloc(Object *o, SEL sel) { (void)sel; drop(o->impl); object_dispose(o); }
 #define IMPL(type, o) ((type *)((Object *)(o))->impl)
+ObjcClass *apx_os_log_class(void) { return cls_log; }
 ObjcClass *apx_os_object_class(void) { return cls_other; }  // of static objects and of such that stay, so nothing counts them
 
 // ---- Queues ----
@@ -336,14 +337,14 @@ static Object *dispatch_queue_create_with_target(const char *label, const Attr *
 static Attr *attr_copy(const Attr *from) {  // kept for good, as Apple's are
   Attr *a = calloc(1, sizeof *a);
   if (from) *a = *from;
-  a->isa = cls_static;
+  a->isa = cls_attr;
   return a;
 }
 static Attr *dispatch_queue_attr_make_with_qos_class(const Attr *from, unsigned qos, int rel) {
   static Attr made[2][2][64][16];  // by kind and class: apps make them over and over
   if (qos > 0x3f || rel > 0 || rel < -15) return (Attr *)from;
   Attr *a = &made[from && from->concurrent][from && from->inactive][qos][-rel];
-  *a = (Attr){.isa = cls_static, .concurrent = from && from->concurrent, .inactive = from && from->inactive, .qos = (uint8_t)qos, .relative = (int8_t)rel};
+  *a = (Attr){.isa = cls_attr, .concurrent = from && from->concurrent, .inactive = from && from->inactive, .qos = (uint8_t)qos, .relative = (int8_t)rel};
   return a;
 }
 static Attr *dispatch_queue_attr_make_initially_inactive(const Attr *from) { Attr *a = attr_copy(from); a->inactive = true; return a; }
@@ -657,11 +658,14 @@ static void alarm_remove(struct Source *s) {
   while (found--) drop(s);
 }
 
-// A dispatch_time_t is nanoseconds of uptime, or minus the nanoseconds since 1970 for a wall time.
+// A dispatch_time_t is nanoseconds of uptime, or minus the nanoseconds since 1970 for a wall time, whose two top bits are set
+// then. With the first alone it is a time that also passes while the phone sleeps (Swift's ContinuousClock): here the same.
+static uint64_t uptime_of(uint64_t t) { return t >> 62 == 2 ? t & ~(1ull << 63) : t; }
 static int64_t wall_ns(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
 static uint64_t dispatch_time(uint64_t base, int64_t delta) {
   if (base == ~0ull) return base;
   if (base == ~1ull) base = (uint64_t)-wall_ns();  // DISPATCH_WALLTIME_NOW
+  base = uptime_of(base);
   if ((int64_t)base < 0) { int64_t w = -(int64_t)base + delta; return w > 1 ? (uint64_t)-w : ~0ull; }
   int64_t t = base ? (int64_t)base : (int64_t)(apx_now() * 1e9);
   if (delta > 0 && t > INT64_MAX - delta) return ~0ull;
@@ -675,6 +679,7 @@ static uint64_t dispatch_walltime(const struct timespec *t, int64_t delta) {
 static double when(uint64_t t) {  // on apx_now()'s clock
   if (t == ~0ull) return INFINITY;
   if (!t || t == ~1ull) return apx_now();
+  t = uptime_of(t);
   if ((int64_t)t < 0) return apx_now() + (double)(-(int64_t)t - wall_ns()) / 1e9;
   return (double)t / 1e9;
 }
@@ -710,10 +715,11 @@ typedef struct Source {
   int notify;                   // VNODE: its inotify descriptor
   int64_t size, links;          // VNODE: of the file when last looked at
 } Source;
-static char source_types[11][64];  // in the order of source_kinds
-static const struct { const char *name; int kind; } source_kinds[11] = {
+static char source_types[12][64];  // in the order of source_kinds
+static const struct { const char *name; int kind; } source_kinds[12] = {
     {"timer", TIMER}, {"data_add", DATA_ADD}, {"data_or", DATA_OR}, {"data_replace", DATA_REPLACE}, {"read", READ}, {"write", WRITE},
-    {"vnode", VNODE}, {"signal", NEVER}, {"memorypressure", NEVER}, {"proc", -1}, {"mach_recv", -1}};
+    {"vnode", VNODE}, {"signal", NEVER}, {"memorypressure", NEVER}, {"proc", -1}, {"mach_recv", -1},
+    {"mach_send", -1}};
 static void source_destroy(void *p) {
   Source *s = p;
   if (s->kind == VNODE && s->notify >= 0) close(s->notify);
@@ -882,9 +888,9 @@ static Object *dispatch_source_create(const void *type, uintptr_t handle, uintpt
   s->handle = handle;
   s->mask = mask;
   size_t i = 0;
-  while (i < 11 && type != source_types[i]) i++;
-  s->kind = i < 11 && source_kinds[i].kind >= 0 ? source_kinds[i].kind : NEVER;
-  if (i == 11 || source_kinds[i].kind < 0) apx_gap("dispatch_source_create for a process or a Mach port");
+  while (i < 12 && type != source_types[i]) i++;
+  s->kind = i < 12 && source_kinds[i].kind >= 0 ? source_kinds[i].kind : NEVER;
+  if (i == 12 || source_kinds[i].kind < 0) apx_gap("dispatch_source_create for a process or a Mach port");
   if (s->kind == VNODE) watch_file(s);
   s->queue = hold(queue ? IMPL(Queue, queue) : DEFAULT_QUEUE);
   s->suspended = s->inactive = 1;
@@ -1441,16 +1447,32 @@ void apx_dispatch_early_init(void) {
 void apx_dispatch_init(void) {
   ObjcClass *root = objc_lookUpClass("NSObject");
   if (!root) apx_fail(1, "the frameworks define no NSObject");
-  ObjcClass **classes[] = {&cls_queue, &cls_static, &cls_group, &cls_sem, &cls_source, &cls_other};
-  const char *names[] = {"OS_dispatch_queue", "OS_dispatch_queue_static", "OS_dispatch_group", "OS_dispatch_semaphore", "OS_dispatch_source", "OS_object"};
-  for (int i = 0; i < 6; i++) {
-    *classes[i] = objc_allocateClassPair(root, names[i], 0);
-    void *dealloc = !i ? (void *)queue_dealloc : i == 4 ? (void *)source_dealloc : (void *)object_dealloc;
-    if (i != 1 && i != 5) class_addMethod(*classes[i], sel_registerName("dealloc"), dealloc, "v16@0:8");
-    objc_registerClassPair(*classes[i]);
+  // As documented, each of them descends from OS_object, and a queue is a dispatch object. Swift refers to the classes by name
+  // (DispatchQueue is OS_dispatch_queue) and asks an object for its class in a cast.
+  enum { IMMORTAL = 1 };
+  static ObjcClass *cls_object, *cls_dispatch;
+  static const struct { ObjcClass **cls, **super; const char *symbol; void *dealloc; int flags; } classes[] = {
+      // SYMBOLS-BEGIN
+      {&cls_object, NULL, "_OBJC_CLASS_$_OS_object", NULL, 0}, {&cls_dispatch, &cls_object, "_OBJC_CLASS_$_OS_dispatch_object", NULL, 0},
+      {&cls_queue, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_queue", (void *)queue_dealloc, 0},
+      {&cls_group, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_group", (void *)object_dealloc, 0},
+      {&cls_sem, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_semaphore", (void *)object_dealloc, 0},
+      {&cls_source, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_source", (void *)source_dealloc, 0},
+      {&cls_attr, &cls_dispatch, "_OBJC_CLASS_$_OS_dispatch_queue_attr", NULL, IMMORTAL},
+      {&cls_log, &cls_object, "_OBJC_CLASS_$_OS_os_log", NULL, IMMORTAL},
+      // SYMBOLS-END
+      {&cls_static, &cls_queue, "_OBJC_CLASS_$_OS_dispatch_queue_static", NULL, IMMORTAL},
+      {&cls_other, &cls_object, "_OBJC_CLASS_$_OS_static_object", NULL, IMMORTAL}};
+  for (size_t i = 0; i < sizeof classes / sizeof *classes; i++) {
+    ObjcClass *c = *classes[i].cls = objc_allocateClassPair(classes[i].super ? *classes[i].super : root, classes[i].symbol + 14, 0);
+    if (classes[i].dealloc) class_addMethod(c, sel_registerName("dealloc"), classes[i].dealloc, "v16@0:8");
+    objc_registerClassPair(c);
+    if (classes[i].flags) apx_class_set_immortal(c);
   }
   ObjcClass *data = objc_lookUpClass("NSData"), *empty;  // the tests' small kit has none
   for (int i = 0; i < 2; i++) {
+    // SYMBOLS-BEGIN: "_OBJC_CLASS_$_OS_dispatch_data" and, of the frameworks, "_OBJC_CLASS_$_OS_dispatch_io"
+    // SYMBOLS-END
     ObjcClass *c = objc_allocateClassPair(data ? data : root, i ? "OS_dispatch_data_empty" : "OS_dispatch_data", 0);
     if (i) empty = c; else cls_data = c;
     if (!i) class_addMethod(c, sel_registerName("dealloc"), (void *)object_dealloc, "v16@0:8");
@@ -1461,13 +1483,11 @@ void apx_dispatch_init(void) {
   }
   apx_class_set_immortal(empty);
   data_empty.isa = empty;
-  apx_class_set_immortal(cls_static);
-  apx_class_set_immortal(cls_other);
   apx_main_queue.isa = cls_static;
   apx_main_queue.impl = queue_new("com.apple.main-thread", false);
   apx_main_queue.impl->main = true;
   apx_main_queue.impl->qos = 0x21;
-  queue_attr_concurrent.isa = cls_static;
+  queue_attr_concurrent.isa = cls_attr;
   for (int i = 0; i < GLOBAL_QUEUES; i++) {
     char label[64];
     snprintf(label, sizeof label, "com.apple.root.%s-qos", globals[i].name);
@@ -1479,6 +1499,9 @@ void apx_dispatch_init(void) {
   }
 }
 
+// Swift's inlined DispatchQueue code puts back the voucher of the caller; there are none here.
+static void *voucher_adopt(void *voucher) { return NULL; }
+
 #define AS(name, fn) {name, (void *)fn}
 const ApxSym apx_syms_dispatch[] = {
     // SYMBOLS-BEGIN
@@ -1488,7 +1511,7 @@ const ApxSym apx_syms_dispatch[] = {
     {"__dispatch_source_type_read", source_types[4]}, {"__dispatch_source_type_write", source_types[5]},
     {"__dispatch_source_type_vnode", source_types[6]}, {"__dispatch_source_type_signal", source_types[7]},
     {"__dispatch_source_type_memorypressure", source_types[8]}, {"__dispatch_source_type_proc", source_types[9]},
-    {"__dispatch_source_type_mach_recv", source_types[10]},
+    {"__dispatch_source_type_mach_recv", source_types[10]}, {"__dispatch_source_type_mach_send", source_types[11]},
     X(dispatch_queue_create) AS("_dispatch_queue_create_with_target$V2", dispatch_queue_create_with_target),
     AS("_dispatch_queue_create_with_target", dispatch_queue_create_with_target),
     X(dispatch_queue_attr_make_with_qos_class) X(dispatch_queue_attr_make_initially_inactive)
@@ -1511,6 +1534,7 @@ const ApxSym apx_syms_dispatch[] = {
     X(dispatch_data_create) X(dispatch_data_get_size) X(dispatch_data_create_concat) X(dispatch_data_create_subrange)
     X(dispatch_data_create_map) X(dispatch_data_apply) X(dispatch_data_copy_region)
     X(dispatch_resume) X(dispatch_suspend) X(dispatch_activate) AS("_dispatch_retain", objc_retain), AS("_dispatch_release", objc_release),
+    AS("_os_retain", objc_retain), AS("_os_release", objc_release), X(voucher_adopt)
     X(dispatch_set_context) X(dispatch_get_context) X(dispatch_set_finalizer_f) X(dispatch_queue_get_qos_class) X(qos_class_self)
     X(qos_class_main) X(dispatch_get_current_queue) AS("_dispatch_main", apx_run_loop_forever),
     X(dispatch_block_create) X(dispatch_block_create_with_qos_class) X(dispatch_block_cancel) X(dispatch_block_testcancel)

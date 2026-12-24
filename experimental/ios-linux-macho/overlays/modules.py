@@ -1,0 +1,76 @@
+"""What each overlay is made of, for overlays/build.py: sources of the releases that overlays/fetch.py and swift/fetch.py get, and changes."""
+NEW, MID, OLD = "6.2.4/stdlib/public/Platform/", "5.4.3/stdlib/public/Darwin/", "5.2.5/stdlib/public/Darwin/"
+
+
+def files(folder, names):
+    return [folder + n for n in names.split()]
+
+
+OSLOG = """
+OSLogMessage.swift OSLogIntegerFormatting.swift OSLogStringAlignment.swift OSLogIntegerTypes.swift OSLogStringTypes.swift
+OSLogNSObjectType.swift OSLogFloatingPointTypes.swift OSLogSwiftProtocols.swift OSLogPrivacy.swift OSLogFloatFormatting.swift"""
+# In the order in which they need one another. `import CoreGraphics` in Swift is the overlay, which exports the framework.
+MODULES = {
+    "Darwin": {"sources": files(NEW, "Platform.swift TiocConstants.swift POSIXError.swift MachError.swift tgmath.swift.gyb Darwin.swift.gyb"),
+               "flags": ["-DSWIFT_ENABLE_REFLECTION"]},
+    "ObjectiveC": {"sources": files(MID, "ObjectiveC/ObjectiveC.swift")},
+    "Dispatch": {"sources": files(MID + "Dispatch/", """Dispatch.swift Block.swift Data.swift IO.swift Private.swift Queue.swift Source.swift Time.swift
+        Schedulers+DispatchQueue.swift""")},
+    "CoreFoundation": {"sources": files(MID, "CoreFoundation/CoreFoundation.swift")},
+    "CoreGraphics": {"sources": files(MID + "CoreGraphics/", "CoreGraphics.swift Private.swift CGFloat.swift.gyb")},
+    "os": {"sources": files(OLD + "os/", "os_log.swift os_signpost.swift format.m os_trace_blob.c") + files("6.2.4/stdlib/private/OSLog/", OSLOG)},
+    # Of more than the old overlay: swift/foundation.py.
+    "Foundation": {"made by": "foundation"},
+    "CoreAudio": {"sources": files(OLD, "CoreAudio/CoreAudio.swift")},
+    "CoreMedia": {"sources": files(OLD + "CoreMedia/", "CMTime.swift CMTimeRange.swift")},
+    "QuartzCore": {"sources": files(OLD, "QuartzCore/NSValue.swift.gyb")},
+    "CoreImage": {"sources": files(OLD, "CoreImage/CoreImage.swift")},
+    "CoreLocation": {"sources": files(OLD + "CoreLocation/", "CLError.swift NSValue.swift.gyb")},
+    "CoreData": {"sources": files(OLD + "CoreData/", "CocoaError.swift NSManagedObjectContext.swift CoreData.mm"), "concurrency": True},
+    "Contacts": {"sources": files(OLD, "Contacts/CNError.swift")},
+    "UniformTypeIdentifiers": {},
+    "DeveloperToolsSupport": {},
+    "Symbols": {},
+    "CoreTransferable": {"concurrency": True},
+    "UIKit": {"sources": files(OLD + "UIKit/", "UIKit.swift UIKit_FoundationExtensions.swift.gyb DesignatedInitializers.mm"), "concurrency": True},
+    "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
+    "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
+    "PhotosUI": {"concurrency": True},
+    "AVFoundation": {"sources": files(OLD + "AVFoundation/", "AVCapturePhotoOutput.swift NSValue.swift.gyb")},
+}
+
+# {"<Module>/<file>": [(old text, new text)]}
+PATCHES = {
+    # <float.h>'s are in a library of their own since, _Builtin_float, which has them under the same symbols.
+    "Darwin/Darwin.swift.gyb": [("@_exported import Darwin // Clang module\n", "@_exported import Darwin // Clang module\n@_exported import _Builtin_float\n"),
+                                ("//  Constants defined by <float.h>\n", "#if false\n"),
+                                ("// Macros defined in bsd/sys/proc.h that", "#endif\n// Macros defined in bsd/sys/proc.h that")],
+    # The initializer that newer versions of it leave in programs.
+    "Dispatch/Block.swift": [("\t// Used by DispatchQueue.synchronously<T>", """\t@usableFromInline internal init(flags: DispatchWorkItemFlags, block: @escaping @convention(block) () -> Void) {
+\t\t_block = _swift_dispatch_block_create_with_qos_class(
+\t\t\t__dispatch_block_flags_t(rawValue: flags.rawValue), QOS_CLASS_UNSPECIFIED, 0, block)
+\t}
+
+\t// Used by DispatchQueue.synchronously<T>""")],
+    "UIKit/UIKit.swift": [("import _SwiftUIKitOverlayShims\n", "")],
+}
+# {"<Module>/<file>": [first words of a declaration]}: what the stand-in goes without, as the framework here has nothing below it.
+WITHOUT = {
+    "AVFoundation/AVCapturePhotoOutput.swift": ["extension AVCapturePhotoSettings"],
+    "AVFoundation/NSValue.swift.gyb": ["extension CMTimeMapping:"],
+    # There are no focus engine, drag and drop or paste configuration here.
+    "UIKit/UIKit.swift": ["extension UIFocusEnvironment", "extension UIFocusItem", "extension UIDragDropSession", "extension UIDropSession",
+                          "extension UIPasteConfiguration", "extension UIPasteboard"],
+    "UIKit/UIKit_FoundationExtensions.swift.gyb": ["public var thumbnailDictionary :"],
+    "CoreData/CocoaError.swift": ["public var persistentStoreSaveConflicts:"],
+}
+# {"<Framework>": [(old text, new text)]}: the same for API notes.
+NOTES = {
+    # Swift's own structure has its name and its type arguments.
+    "UIKit": [("\nClasses:\n", "\nClasses:\n- Name: NSDiffableDataSourceSnapshot\n  SwiftImportAsNonGeneric: true\n")],
+    # There is no NSPointerFunctions class here for its options to be in.
+    # And three names that were changed after those notes.
+    "Foundation": [("- Name: NSPointerFunctionsOptions\n  SwiftName: NSPointerFunctions.Options\n", ""), ("SwiftName: rangeAt(_:)", "SwiftName: range(at:)"),
+                   ("SwiftName: resultByAdjustingRangesWithOffset(_:)", "SwiftName: adjustingRanges(offset:)"),
+                   ("SwiftName: RunLoopMode\n", "SwiftName: RunLoop.Mode\n")],
+}

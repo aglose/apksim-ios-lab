@@ -171,7 +171,11 @@ static uint32_t primary(uint32_t c) {
   if (cat == UC_Nd) return 0x200 + 10;
   return cat >= UC_Pc && cat <= UC_Po ? 0x100 : 0x180;
 }
-typedef struct { uint32_t p, mark; BOOL upper; } Weight;
+// Marks in the order of the Unicode collation: acute, grave, breve, circumflex, caron, ring, diaeresis, double acute, tilde, dot above.
+static uint32_t mark_order(uint32_t c) {
+  static const uint8_t order[] = {2, 1, 4, 9, 14, 13, 3, 10, 7, 14, 6, 8, 5};  // from U+0300
+  return c < 0x300 ? c : c < 0x300 + sizeof order ? order[c - 0x300] : c - 0x300 + 16;
+}
 typedef struct { const APXStr *s; NSUInteger i, end; uint32_t pend[24]; int count, next; } Letters;
 static uint32_t letter_next(Letters *l, BOOL take) {
   if (l->next >= l->count) {
@@ -214,8 +218,8 @@ static int collate(const APXStr *a, NSRange ra, const APXStr *b, NSUInteger opts
     if (pc != pd) return pc < pd ? -1 : 1;
     if (!upper && (lc != c) != (ld != d)) upper = lc != c ? 1 : -1;
     uint32_t m = 0, n = 0;
-    while (is_mark(letter_next(&x, NO)) && x.next < 20) m = m * 0x400 + letter_next(&x, YES);
-    while (is_mark(letter_next(&y, NO)) && y.next < 20) n = n * 0x400 + letter_next(&y, YES);
+    while (is_mark(letter_next(&x, NO)) && x.next < 20) m = m * 0x400 + mark_order(letter_next(&x, YES));
+    while (is_mark(letter_next(&y, NO)) && y.next < 20) n = n * 0x400 + mark_order(letter_next(&y, YES));
     if (!accent && m != n) accent = m < n ? -1 : 1;
   }
   if (accent && !(opts & NSDiacriticInsensitiveSearch)) return accent;
@@ -830,6 +834,12 @@ static BOOL tell_part(NSString *text, NSStringEnumerationOptions opts, NSRange s
   APXStr s = APXStrOpen(self);
   APXBuf b = {0};
   Fold f = {.s = &s, .end = s.n, .opts = opts & NSDiacriticInsensitiveSearch ? opts : opts | NSLiteralSearch};
+  if (opts & NSCaseInsensitiveSearch && (opts & NSDiacriticInsensitiveSearch) == 0 && s.w) {
+    // What lower case makes of I with a dot and of I without one is the locale's.
+    NSString *lower = locale ? [self lowercaseStringWithLocale:locale] : self.lowercaseString;
+    APXStrClose(&s);
+    return opts & ~(NSUInteger)NSCaseInsensitiveSearch ? [lower stringByFoldingWithOptions:opts & ~(NSUInteger)NSCaseInsensitiveSearch locale:locale] : lower;
+  }
   for (uint32_t c; (c = fold_next(&f)) != END;) APXBufChar(&b, c);
   APXStrClose(&s);
   return APXBufString(&b);

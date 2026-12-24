@@ -149,6 +149,7 @@ void ApxKeep(id object) {
 @end
 @implementation UIScene
 @synthesize title = _title, subtitle = _subtitle, activationConditions = _conditions;
+- (void)setTitle:(NSString *)title { _title = [title copy] ?: @""; }
 - (instancetype)initWithSession:(UISceneSession *)session connectionOptions:(UISceneConnectionOptions *)options {
   if ((self = [super init])) {
     _session = session;

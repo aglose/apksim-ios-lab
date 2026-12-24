@@ -29,6 +29,21 @@ static Access *getters[BUCKETS], *setters[BUCKETS];
 static pthread_mutex_t lock = {.__sig = 0x32AAABA7};
 
 static const char *plain_type(const char *t) { while (*t && strchr("rnNoORVA", *t)) t++; return t; }
+// The first type of t as @encode writes it, without a method's other types and an instance variable's names, "{CGPoint=\"x\"d\"y\"d}":
+// it becomes the objCType of the NSValue, which Swift compares. Malloc'd; kept with the entry.
+static const char *one_type(const char *t) {
+  char *out = strdup(plain_type(t)), *to = out;
+  int depth = 0;
+  for (const char *p = out; *p; p++) {
+    if (*p == '"') { if (!(p = strchr(p + 1, '"'))) break; continue; }
+    *to++ = *p;
+    if (strchr("{([", *p)) depth++;
+    else if (strchr("})]", *p)) depth--;
+    if (!depth && !strchr("^rnNoORVAj", *p)) break;
+  }
+  *to = 0;
+  return out;
+}
 static SEL selector(const char *before, const char *key, BOOL capital, const char *after) {
   char name[512];
   if (snprintf(name, sizeof name, "%s%s%s", before, key, after) >= (int)sizeof name) return NULL;
@@ -57,7 +72,7 @@ static void find_getter(Access *a, const char *key) {
     if (*t == 'v') continue;
     a->kind = METHOD;
     a->sel = names[i];
-    a->type = t;
+    a->type = one_type(t);
     return;
   }
   SEL count = selector("countOf", key, YES, "");
@@ -71,7 +86,7 @@ static void find_getter(Access *a, const char *key) {
       return;
     }
   }
-  if ((a->ivar = ivar_for(a->cls, key))) { a->kind = IVAR; a->type = plain_type(ivar_getTypeEncoding(a->ivar)); }
+  if ((a->ivar = ivar_for(a->cls, key))) { a->kind = IVAR; a->type = one_type(ivar_getTypeEncoding(a->ivar)); }
 }
 static void find_setter(Access *a, const char *key) {
   SEL names[] = {selector("set", key, YES, ":"), selector("_set", key, YES, ":"), selector("setIs", key, YES, ":")};
@@ -80,10 +95,10 @@ static void find_setter(Access *a, const char *key) {
     if (!m) continue;
     a->kind = METHOD;
     a->sel = names[i];
-    a->type = plain_type(method_copyArgumentType(m, 2) ?: "@");  // kept with the entry
+    a->type = plain_type(method_copyArgumentType(m, 2) ?: "@");
     return;
   }
-  if ((a->ivar = ivar_for(a->cls, key))) { a->kind = IVAR; a->type = plain_type(ivar_getTypeEncoding(a->ivar)); }
+  if ((a->ivar = ivar_for(a->cls, key))) { a->kind = IVAR; a->type = one_type(ivar_getTypeEncoding(a->ivar)); }
 }
 static const Access *access_to(Class c, NSString *key, BOOL set) {
   Access **slot = &(set ? setters : getters)[((uintptr_t)c >> 4 ^ [key hash]) % BUCKETS];

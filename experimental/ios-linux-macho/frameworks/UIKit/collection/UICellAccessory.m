@@ -56,6 +56,18 @@ static UIImageView *mark(UIView *old, ApxGlyph glyph, double size, CGSize box, U
   return mark(old, ApxGlyphChevronForward, 14, CGSizeMake(12, 22), self.tintColor ?: UIColor.tertiaryLabelColor, nil);
 }
 @end
+@implementation UICellAccessoryDetail
+- (id)copyWithZone:(NSZone *)zone {
+  UICellAccessoryDetail *a = [super copyWithZone:zone];
+  a->_actionHandler = _actionHandler;
+  return a;
+}
+- (void (^)(void))_apxAction { return _actionHandler; }
+- (NSString *)_apxLabel { return apx_kit_string(@"More Info"); }
+- (UIView *)_apxView:(UIView *)old state:(UICellConfigurationState *)state cell:(UICollectionViewListCell *)cell {
+  return mark(old, ApxGlyphInfo, 20, CGSizeMake(22, 22), self.tintColor, nil);
+}
+@end
 @implementation UICellAccessoryCheckmark
 - (UIView *)_apxView:(UIView *)old state:(UICellConfigurationState *)state cell:(UICollectionViewListCell *)cell {
   return mark(old, ApxGlyphCheck, 14, CGSizeMake(18, 22), self.tintColor, nil);

@@ -11,7 +11,11 @@ NSNotificationName const NSManagedObjectContextDidSaveNotification = @"NSManagin
                          NSManagedObjectContextObjectsDidChangeNotification =
                              @"NSObjectsChangedInManagingContextNotification";
 NSString *const NSInsertedObjectsKey = @"inserted", *const NSUpdatedObjectsKey = @"updated",
-                *const NSDeletedObjectsKey = @"deleted";
+                *const NSDeletedObjectsKey = @"deleted", *const NSRefreshedObjectsKey = @"refreshed";
+NSString *const NSValidationObjectErrorKey = @"NSValidationErrorObject", *const NSValidationKeyErrorKey = @"NSValidationErrorKey",
+                *const NSValidationPredicateErrorKey = @"NSValidationErrorPredicate", *const NSValidationValueErrorKey = @"NSValidationErrorValue",
+                *const NSAffectedStoresErrorKey = @"NSAffectedStoresErrorKey", *const NSAffectedObjectsErrorKey = @"NSAffectedObjectsErrorKey",
+                *const NSPersistentStoreSaveConflictsErrorKey = @"conflictList", *const NSDetailedErrorsKey = @"NSDetailedErrors";
 id NSErrorMergePolicy = @"error", NSMergeByPropertyObjectTrumpMergePolicy = @"mergeByPropertyObjectTrump",
    NSMergeByPropertyStoreTrumpMergePolicy = @"mergeByPropertyStoreTrump", NSOverwriteMergePolicy = @"overwrite",
    NSRollbackMergePolicy = @"rollback";
@@ -100,6 +104,7 @@ static BOOL refuse(NSError **error) {
 - (instancetype)initWithConcurrencyType:(NSManagedObjectContextConcurrencyType)type {
   if ((self = [super init])) {
     _mergePolicy = NSErrorMergePolicy;
+    _concurrencyType = type;
     if (type != NSMainQueueConcurrencyType) _queue = dispatch_queue_create("NSManagedObjectContext", NULL);
   }
   return self;
@@ -107,7 +112,7 @@ static BOOL refuse(NSError **error) {
 - (instancetype)init { return [self initWithConcurrencyType:NSPrivateQueueConcurrencyType]; }
 - (BOOL)hasChanges { return NO; }
 - (void)performBlock:(void (^)(void))block { dispatch_async(_queue ?: dispatch_get_main_queue(), block); }
-- (void)performBlockAndWait:(void (^)(void))block { block(); }  // nothing is kept, so there is nothing to protect
+- (void)performBlockAndWait:(NS_NOESCAPE void (^)(void))block { block(); }  // nothing is kept, so there is nothing to protect
 - (NSArray *)executeFetchRequest:(NSFetchRequest *)request error:(NSError **)error {
   refuse(error);
   return nil;

@@ -2,12 +2,13 @@
 #define CTSTRINGATTRIBUTES_H
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
-typedef enum CTUnderlineStyle : int32_t {
+typedef CF_OPTIONS(int32_t, CTUnderlineStyle) {
   kCTUnderlineStyleNone = 0,
   kCTUnderlineStyleSingle = 1,
   kCTUnderlineStyleThick = 2,
   kCTUnderlineStyleDouble = 9,
-} CTUnderlineStyle;
+};
+CG_BEGIN_AUDITED
 CG_EXTERN const CFStringRef kCTFontAttributeName;
 CG_EXTERN const CFStringRef kCTForegroundColorAttributeName;  // a CGColor
 CG_EXTERN const CFStringRef kCTForegroundColorFromContextAttributeName;
@@ -34,11 +35,12 @@ CG_EXTERN const CFStringRef kCTCharacterShapeAttributeName;
 CG_EXTERN const CFStringRef kCTBaselineClassAttributeName;
 CG_EXTERN const CFStringRef kCTBaselineInfoAttributeName;
 CG_EXTERN const CFStringRef kCTBaselineReferenceInfoAttributeName;
-typedef enum CTUnderlineStyleModifiers : int32_t {
+typedef CF_OPTIONS(int32_t, CTUnderlineStyleModifiers) {
   kCTUnderlinePatternSolid = 0x0000,
   kCTUnderlinePatternDot = 0x0100,
   kCTUnderlinePatternDash = 0x0200,
   kCTUnderlinePatternDashDot = 0x0300,
   kCTUnderlinePatternDashDotDot = 0x0400,
-} CTUnderlineStyleModifiers;
+};
+CG_END_AUDITED
 #endif

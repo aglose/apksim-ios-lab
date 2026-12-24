@@ -275,10 +275,14 @@ static const char *utf8_copy(const APXStr *v) {
   - (const char *)UTF8String { \
     APXStr v = APXStrOpen(self); \
     return v.w || L(self)->flags & MUTABLE ? utf8_copy(&v) : (const char *)v.a; \
-  }
+  } \
+  - (const char *)_fastCStringContents:(BOOL)nul { return L(self)->flags & WIDE_BIT ? NULL : L(self)->bytes ?: ""; } \
+  - (const unichar *)_fastCharacterContents { return L(self)->flags & WIDE_BIT ? L(self)->bytes : NULL; }
 static NSUInteger hash_of(id s) {
   APXStr v = APXStrOpen(s);
-  return hash_view(&v);
+  NSUInteger h = hash_view(&v);
+  APXStrClose(&v);
+  return h;
 }
 
 @implementation __NSCFConstantString
@@ -423,9 +427,53 @@ static const uint16_t *byte_table(NSStringEncoding e) {
     default: return NULL;
   }
 }
+static BOOL is_japanese(NSStringEncoding e) { return e == NSShiftJISStringEncoding || e == NSJapaneseEUCStringEncoding; }
+static BOOL decode_japanese(APXBuf *b, const uint8_t *s, NSUInteger n, BOOL euc) {
+  for (NSUInteger i = 0; i < n; i++) {
+    uint8_t c = s[i];
+    if (c < 128) { APXBufAscii(b, (const char *)s + i, 1); continue; }
+    if (euc ? c == 0x8E : c >= 0xA1 && c <= 0xDF) {  // half-width katakana
+      if (euc && ++i == n) return NO;
+      if (s[i] < 0xA1 || s[i] > 0xDF) return NO;
+      APXBufChar(b, 0xFF61u + s[i] - 0xA1);
+      continue;
+    }
+    if (++i == n) return NO;
+    uint32_t row, cell, t = s[i];
+    if (euc) {
+      if (c < 0xA1 || t < 0xA1 || t > 0xFE) return NO;
+      row = c - 0xA1u;
+      cell = t - 0xA1;
+    } else {
+      if (c == 0x80 || c == 0xA0 || c > 0xFC || t < 0x40 || t == 0x7F || t > 0xFC) return NO;
+      row = (c - (c < 0xA0 ? 0x81u : 0xC1u)) * 2 + (t >= 0x9F);
+      cell = t >= 0x9F ? t - 0x9F : t - 0x40 - (t > 0x7F);
+    }
+    uint32_t u = row < 120 ? uc_jis[row * 94 + cell] : 0;
+    if (!u) return NO;
+    APXBufChar(b, u);
+  }
+  return YES;
+}
+// The bytes of a character that is not ASCII, 0 when there are none.
+static NSUInteger encode_japanese(uint32_t c, BOOL euc, uint8_t t[2]) {
+  if (c >= 0xFF61 && c <= 0xFF9F) {
+    t[0] = 0x8E;
+    t[euc] = (uint8_t)(c - 0xFF61 + 0xA1);
+    return euc ? 2 : 1;
+  }
+  for (uint32_t j = 0; j < (euc ? 94u : 120u) * 94; j++) {
+    if (uc_jis[j] != c) continue;
+    uint32_t row = j / 94, cell = j % 94;
+    t[0] = (uint8_t)(euc ? row + 0xA1 : row / 2 + (row < 62 ? 0x81 : 0xC1));
+    t[1] = (uint8_t)(euc ? cell + 0xA1 : row % 2 ? cell + 0x9F : cell + 0x40 + (cell >= 63));
+    return 2;
+  }
+  return 0;
+}
 static BOOL known_encoding(NSStringEncoding e) {
   if (e == NSASCIIStringEncoding || e == NSNonLossyASCIIStringEncoding || e == NSUTF8StringEncoding ||
-      e == NSISOLatin1StringEncoding || is_utf16(e) || is_utf32(e) || byte_table(e))
+      e == NSISOLatin1StringEncoding || is_utf16(e) || is_utf32(e) || byte_table(e) || is_japanese(e))
     return YES;
   char line[80];
   snprintf(line, sizeof line, "NSString: encoding %#lx", (unsigned long)e);
@@ -465,6 +513,7 @@ static BOOL decode(APXBuf *b, const uint8_t *s, NSUInteger n, NSStringEncoding e
     }
     return n % 4 == 0;
   }
+  if (is_japanese(e)) return decode_japanese(b, s, n, e == NSJapaneseEUCStringEncoding);
   const uint16_t *table = byte_table(e);
   for (NSUInteger i = 0; i < n; i++) {
     if (s[i] < 128) { APXBufAscii(b, (const char *)s + i, 1); continue; }
@@ -517,7 +566,9 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
           t[3] = 0x80 | (c & 63);
           n = 4;
         }
+      } else if (is_japanese(e) && (n = encode_japanese(c, e == NSJapaneseEUCStringEncoding, t))) {
       } else {
+        n = 1;
         int found = -1;
         if (e == NSISOLatin1StringEncoding && c < 256) found = (int)c;
         for (int j = 0; table && j < 128 && found < 0; j++) if (table[j] == c) found = j + 128;
@@ -536,7 +587,8 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
           found = d[0] < 128 ? (int)d[0] : '?';
           for (size_t j = 0; j < sizeof near / sizeof *near && dn == 1; j++) if (near[j].c == c) found = near[j].a;
         }
-        t[0] = (uint8_t)found;
+        t[0] = t[1] = (uint8_t)found;
+        if (k == 2 && found == '?') n = 2;  // one for each half
       }
     }
     if (out && used + n > max) break;
@@ -571,6 +623,10 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   return s;
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableString alloc] initWithString:self]; }
+// What the Swift library asks of any string: its bytes when they lie in memory as they are, and a string in a pointer.
+- (const char *)_fastCStringContents:(BOOL)nul { return NULL; }
+- (const unichar *)_fastCharacterContents { return NULL; }
++ (id)newTaggedNSStringWithASCIIBytes_:(const char *)s length_:(NSInteger)n { return nil; }
 + (BOOL)supportsSecureCoding { return YES; }
 - (Class)classForCoder {
   return [self isKindOfClass:[NSMutableString class]] ? [NSMutableString class] : [NSString class];
@@ -1152,4 +1208,11 @@ BOOL APXIsWhitespace(uint32_t c, BOOL newlines) {
   if (c == ' ' || c == '\t') return YES;
   if (newlines && ((c >= 0xA && c <= 0xD) || c == 0x85 || c == 0x2028 || c == 0x2029)) return YES;
   return c >= 0xA0 && APXUnicodeCategory(c) == UC_Zs;
+}
+
+// Swift's strings answer -hash with these: the first for any string's characters, the second for bytes of ASCII.
+CFHashCode CFStringHashNSString(CFStringRef s) { return hash_of((id)s); }
+CFHashCode CFStringHashCString(const uint8_t *bytes, CFIndex n) {
+  APXStr v = {.a = bytes, .n = (NSUInteger)n};
+  return hash_view(&v);
 }

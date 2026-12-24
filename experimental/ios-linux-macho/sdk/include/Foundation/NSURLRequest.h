@@ -19,7 +19,7 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
   NSURLNetworkServiceTypeVideo = 2,
   NSURLNetworkServiceTypeBackground = 3,
   NSURLNetworkServiceTypeVoice = 4,
-  NSURLNetworkServiceTypeResponsiveData = 6,
+  NSURLNetworkServiceTypeResponsiveData NS_SWIFT_NAME(responsiveData) = 6,
 };
 @interface NSURLRequest : NSObject <NSSecureCoding, NSCopying, NSMutableCopying>
 + (instancetype)requestWithURL:(NSURL *)URL;

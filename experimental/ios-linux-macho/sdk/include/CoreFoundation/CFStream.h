@@ -15,17 +15,17 @@ typedef struct {
   void (*release)(void *info);
   CFStringRef (*copyDescription)(void *info);
 } CFStreamClientContext;
-typedef enum : CFIndex {
+typedef CF_ENUM(CFIndex, CFStreamStatus) {
   kCFStreamStatusNotOpen, kCFStreamStatusOpening, kCFStreamStatusOpen, kCFStreamStatusReading, kCFStreamStatusWriting,
   kCFStreamStatusAtEnd, kCFStreamStatusClosed, kCFStreamStatusError
-} CFStreamStatus;
-typedef enum : CFOptionFlags {
+};
+typedef CF_OPTIONS(CFOptionFlags, CFStreamEventType) {
   kCFStreamEventNone = 0, kCFStreamEventOpenCompleted = 1, kCFStreamEventHasBytesAvailable = 2,
   kCFStreamEventCanAcceptBytes = 4, kCFStreamEventErrorOccurred = 8, kCFStreamEventEndEncountered = 16
-} CFStreamEventType;
-typedef enum : CFIndex { kCFStreamErrorDomainCustom = -1, kCFStreamErrorDomainPOSIX = 1, kCFStreamErrorDomainMacOSStatus } CFStreamErrorDomain;
+};
+typedef CF_ENUM(CFIndex, CFStreamErrorDomain) { kCFStreamErrorDomainCustom = -1, kCFStreamErrorDomainPOSIX = 1, kCFStreamErrorDomainMacOSStatus };
 typedef struct { CFIndex domain; SInt32 error; } CFStreamError;
-typedef CFStringRef CFStreamPropertyKey;
+typedef CFStringRef CFStreamPropertyKey CF_TYPED_EXTENSIBLE_ENUM;
 typedef void (*CFReadStreamClientCallBack)(CFReadStreamRef stream, CFStreamEventType type, void *info);
 typedef void (*CFWriteStreamClientCallBack)(CFWriteStreamRef stream, CFStreamEventType type, void *info);
 CF_EXTERN_C_BEGIN

@@ -5,7 +5,9 @@
 #include <CoreGraphics/CGBase.h>
 #include <TargetConditionals.h>
 #include <limits.h>
+#ifndef __swift__  // Swift has a module for these, and would take them for Foundation's own as well
 #include <float.h>
+#endif
 #include <objc/NSObjCRuntime.h>
 #include <objc/runtime.h>
 #include <stdarg.h>
@@ -30,12 +32,13 @@
 #define NS_ENUM CF_ENUM
 #define NS_CLOSED_ENUM CF_CLOSED_ENUM
 #define NS_OPTIONS CF_OPTIONS
-#define NS_ERROR_ENUM(_domain, _name) enum __attribute__((enum_extensibility(open))) _name : NSInteger _name; \
+// The domain is what Swift finds the codes of an NSError by: `catch let error as URLError`.
+#define NS_ERROR_ENUM(_domain, _name) enum __attribute__((ns_error_domain(_domain), enum_extensibility(open))) _name : NSInteger _name; \
   enum _name : NSInteger
-#define NS_STRING_ENUM
-#define NS_EXTENSIBLE_STRING_ENUM
-#define NS_TYPED_ENUM
-#define NS_TYPED_EXTENSIBLE_ENUM
+#define NS_TYPED_ENUM CF_TYPED_ENUM
+#define NS_TYPED_EXTENSIBLE_ENUM CF_TYPED_EXTENSIBLE_ENUM
+#define NS_STRING_ENUM NS_TYPED_ENUM
+#define NS_EXTENSIBLE_STRING_ENUM NS_TYPED_EXTENSIBLE_ENUM
 
 #define NS_DESIGNATED_INITIALIZER __attribute__((objc_designated_initializer))
 #define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel(0, 1)))
@@ -64,20 +67,21 @@
 #define NS_AUTOMATED_REFCOUNT_UNAVAILABLE
 #endif
 #define NS_AUTOMATED_REFCOUNT_WEAK_UNAVAILABLE __attribute__((objc_arc_weak_reference_unavailable))
-#define NS_SWIFT_NAME(...)
-#define NS_SWIFT_UNAVAILABLE(...)
-#define NS_SWIFT_UNAVAILABLE_FROM_ASYNC(...)
-#define NS_SWIFT_NOTHROW
-#define NS_SWIFT_BRIDGED_TYPEDEF
-#define NS_SWIFT_UI_ACTOR
-#define NS_SWIFT_NONISOLATED
-#define NS_SWIFT_SENDABLE
-#define NS_SWIFT_NONSENDABLE
-#define NS_SWIFT_ASYNC(...)
-#define NS_SWIFT_ASYNC_NAME(...)
-#define NS_SWIFT_ASYNC_THROWS_ON_FALSE(...)
-#define NS_SWIFT_DISABLE_ASYNC
-#define NS_REFINED_FOR_SWIFT
+// How Swift's importer names and types what follows; clang only checks them.
+#define NS_SWIFT_NAME(_name) CF_SWIFT_NAME(_name)
+#define NS_SWIFT_UNAVAILABLE(_msg) CF_SWIFT_UNAVAILABLE(_msg)
+#define NS_SWIFT_UNAVAILABLE_FROM_ASYNC(_msg) __attribute__((swift_attr("@_unavailableFromAsync(message: \"" _msg "\")")))
+#define NS_SWIFT_NOTHROW __attribute__((swift_error(none)))
+#define NS_SWIFT_BRIDGED_TYPEDEF __attribute__((swift_bridged_typedef))
+#define NS_SWIFT_UI_ACTOR __attribute__((swift_attr("@UIActor")))
+#define NS_SWIFT_NONISOLATED __attribute__((swift_attr("nonisolated")))
+#define NS_SWIFT_SENDABLE __attribute__((swift_attr("@Sendable")))
+#define NS_SWIFT_NONSENDABLE __attribute__((swift_attr("@_nonSendable")))
+#define NS_SWIFT_ASYNC(_completion) __attribute__((swift_async(swift_private, _completion)))
+#define NS_SWIFT_ASYNC_NAME(_name) __attribute__((swift_async_name(#_name)))
+#define NS_SWIFT_ASYNC_THROWS_ON_FALSE(_param) __attribute__((swift_async_error(zero_argument, _param)))
+#define NS_SWIFT_DISABLE_ASYNC __attribute__((swift_async(none)))
+#define NS_REFINED_FOR_SWIFT CF_REFINED_FOR_SWIFT
 #define NS_AVAILABLE(...)
 #define NS_AVAILABLE_IOS(...)
 #define NS_AVAILABLE_MAC(...)
@@ -123,8 +127,8 @@ typedef NS_ENUM(NSInteger, NSQualityOfService) {
 static const NSInteger NSNotFound = NSIntegerMax;
 
 @class NSString;
-typedef NSString *NSExceptionName;
-typedef NSString *NSRunLoopMode;
+typedef NSString *NSExceptionName NS_TYPED_EXTENSIBLE_ENUM;
+typedef NSString *NSRunLoopMode NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(RunLoop.Mode);
 #ifndef NSINTEGER_DEFINED
 #define NSINTEGER_DEFINED 1
 #endif

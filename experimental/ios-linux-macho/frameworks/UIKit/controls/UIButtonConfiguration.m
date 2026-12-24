@@ -1,6 +1,10 @@
 #import "Controls_Private.h"
 
-@implementation UIBackgroundConfiguration
+@implementation UIBackgroundConfiguration {
+  UIColor *_cellFill;  // of a list's cell that is neither chosen nor touched
+}
+- (BOOL)isEqual:(id)other { return apx_same_properties(self, other); }
+- (NSUInteger)hash { return _backgroundColor.hash; }
 + (instancetype)clearConfiguration {
   UIBackgroundConfiguration *b = [[self alloc] init];
   b.backgroundColor = UIColor.clearColor;
@@ -12,9 +16,21 @@
   b.cornerRadius = radius;
   return b;
 }
-+ (instancetype)listPlainCellConfiguration { return [self _apxColor:UIColor.systemBackgroundColor radius:0]; }
-+ (instancetype)listGroupedCellConfiguration {
-  return [self _apxColor:UIColor.secondarySystemGroupedBackgroundColor radius:0];
++ (instancetype)_apxCell:(UIColor *)color {
+  UIBackgroundConfiguration *b = [self _apxColor:color radius:0];
+  b->_cellFill = color;
+  return b;
+}
++ (instancetype)listPlainCellConfiguration { return [self _apxCell:UIColor.systemBackgroundColor]; }
++ (instancetype)listGroupedCellConfiguration { return [self _apxCell:UIColor.secondarySystemGroupedBackgroundColor]; }
+// A color that the app has set stays.
+- (instancetype)updatedConfigurationForState:(id<UIConfigurationState>)state {
+  UIBackgroundConfiguration *b = [self copy];
+  UIColor *chosen = UIColor.systemGray4Color;
+  if (!_cellFill || (![_backgroundColor isEqual:_cellFill] && ![_backgroundColor isEqual:chosen])) return b;
+  UICellConfigurationState *cell = [(id)state isKindOfClass:[UICellConfigurationState class]] ? (id)state : nil;
+  b.backgroundColor = cell.selected || cell.highlighted ? chosen : _cellFill;
+  return b;
 }
 + (instancetype)listPlainHeaderFooterConfiguration { return [self _apxColor:UIColor.systemBackgroundColor radius:0]; }
 + (instancetype)listGroupedHeaderFooterConfiguration { return [self clearConfiguration]; }
@@ -24,6 +40,7 @@
   b.backgroundColor = _backgroundColor, b.backgroundColorTransformer = _backgroundColorTransformer;
   b.visualEffect = _visualEffect, b.image = _image, b.strokeColor = _strokeColor, b.strokeWidth = _strokeWidth;
   b.strokeOutset = _strokeOutset;
+  b->_cellFill = _cellFill;
   return b;
 }
 @end
@@ -34,6 +51,10 @@ typedef NS_ENUM(NSInteger, ButtonLook) { LookPlain, LookTinted, LookGray, LookFi
   ButtonLook _look;
   BOOL _ownInsets;
 }
+- (BOOL)isEqual:(id)other {
+  return apx_same_properties(self, other) && ((UIButtonConfiguration *)other)->_look == _look;
+}
+- (NSUInteger)hash { return self.title.hash ^ _look; }
 + (instancetype)_apxLook:(ButtonLook)look {
   UIButtonConfiguration *c = [[self alloc] init];
   c->_look = look;

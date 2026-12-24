@@ -2,6 +2,7 @@
 #define APX_UITEXTINPUTTRAITS_H
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
+NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, UITextAutocapitalizationType) {
   UITextAutocapitalizationTypeNone, UITextAutocapitalizationTypeWords, UITextAutocapitalizationTypeSentences,
   UITextAutocapitalizationTypeAllCharacters,
@@ -44,6 +45,7 @@ UIKIT_EXTERN UITextContentType const UITextContentTypeName, UITextContentTypeNam
     UITextContentTypeURL, UITextContentTypeCreditCardNumber, UITextContentTypeUsername, UITextContentTypePassword,
     UITextContentTypeNewPassword, UITextContentTypeOneTimeCode;
 @class UITextInputPasswordRules;
+NS_SWIFT_UI_ACTOR
 @protocol UITextInputTraits <NSObject>
 @optional
 @property (nonatomic) UITextAutocapitalizationType autocapitalizationType;
@@ -59,10 +61,12 @@ UIKIT_EXTERN UITextContentType const UITextContentTypeName, UITextContentTypeNam
 @property (nonatomic) BOOL enablesReturnKeyAutomatically;
 @property (nonatomic, getter=isSecureTextEntry) BOOL secureTextEntry;
 @property (nonatomic, copy) UITextContentType textContentType;
-@property (nonatomic, copy) UITextInputPasswordRules *passwordRules;
+@property(nonatomic, copy, nullable) UITextInputPasswordRules *passwordRules;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITextInputPasswordRules : NSObject <NSSecureCoding, NSCopying>
 @property (nonatomic, readonly) NSString *passwordRulesDescriptor;
 + (instancetype)passwordRulesWithDescriptor:(NSString *)passwordRulesDescriptor;
 @end
+NS_ASSUME_NONNULL_END
 #endif

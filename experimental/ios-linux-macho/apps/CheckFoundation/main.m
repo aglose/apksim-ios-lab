@@ -144,6 +144,7 @@ int main(int argc, char **argv) {
                                {"notifications", check_notifications},
                                {"files", check_files},
                                {"defaults", check_defaults},
+                               {"coordination", check_coordination},
                                {"bundle", check_bundle},
                                {"values", check_values},
                                {"loop", check_loop},

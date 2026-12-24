@@ -2,7 +2,7 @@
 #define APX_CFURL_H
 #include <CoreFoundation/CFString.h>
 typedef const struct CF_BRIDGED_TYPE(NSURL) __CFURL *CFURLRef;
-typedef enum : CFIndex { kCFURLPOSIXPathStyle = 0, kCFURLHFSPathStyle, kCFURLWindowsPathStyle } CFURLPathStyle;
+typedef CF_ENUM(CFIndex, CFURLPathStyle) { kCFURLPOSIXPathStyle = 0, kCFURLHFSPathStyle, kCFURLWindowsPathStyle };
 CF_EXTERN_C_BEGIN
 CF_IMPLICIT_BRIDGING_ENABLED
 CFTypeID CFURLGetTypeID(void);

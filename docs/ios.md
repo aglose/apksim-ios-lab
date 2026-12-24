@@ -177,7 +177,10 @@ apksim MyApp.ipa            # also crawl.py, mcp.py, ctl.py, drive.py
 apksim serve --apps ./builds
 ```
 
-- **Refused at start, with the reason:** apps with Swift or SwiftUI code, encrypted App Store builds, simulator builds.
+- **Swift:** the language's own libraries (`libswiftCore`, concurrency, regular expressions and so on) are there, compiled from
+  the open-source release that Apple's come from, and so is Swift's side of UIKit, Dispatch, os and others. An app that needs a
+  Swift library or framework which is not there starts, and ends with exit 134 and the name of the first thing of it that it uses.
+- **Refused at start, with the reason:** encrypted App Store builds, simulator builds.
 - **Not there:** OpenGL ES, Metal, WebKit pages, maps, video. The first use of anything missing is logged as
   `[apksim] gap: ...`, and the `gaps` command lists them all, so a test can tell a gap of the runner from a fault of
   the app.
@@ -188,8 +191,8 @@ Its [README](../experimental/ios-linux-macho/README.md) has the options, exit st
 
 ## Limitations
 
-- **macOS for most apps:** neither CoreSimulator nor UIKitForMac runs on Linux, and the Linux runner above takes only
-  Objective-C apps. Linux hosts can also run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam`
+- **macOS for most apps:** neither CoreSimulator nor UIKitForMac runs on Linux, and the Linux runner above takes
+  Objective-C apps, and Swift apps as far as their frameworks' Swift sides are there. Linux hosts can also run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam`
   clients, and run protocol tests against `scripts/ios_mock_runner.py`.
 - **No FairPlay-encrypted App Store `.ipa` files:** Binaries with `LC_ENCRYPTION_INFO(_64)` `cryptid != 0`
   cannot be decrypted or re-signed and are rejected by `apksim compat` and both runners.

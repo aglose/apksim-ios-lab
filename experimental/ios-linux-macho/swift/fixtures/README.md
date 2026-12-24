@@ -28,7 +28,8 @@ runner, and it prints `MemoryLayout` of a type, the bytes of values that it make
 and which words of a value are references. Each line about a frozen type comes from the compiler and does not depend on the library that
 is there at run time: run it with two different ones, and what differs is not frozen. Output: standard output and `Documents/layouts.txt`.
 Names that an Xcode does not know are taken out by `build.py`, a line at a time; it says which. A step at which the app ends is left
-out at the next start, so start it until the last line is `done`.
+out at the next start, so it is started until the last line is `done`: `../../tests/layouts.py run IPA OUT` does that and leaves out what
+our libraries do not have, and `../../tests/layouts.py diff XCODE OURS` compares the one from Xcode with the one built here.
 
 `check.py` drives an app as those of `apps/` do; `server.py` is the small server that the network apps are pointed at with a link.
 SwiftCheck's `Checks.swift` needs no UIKit and compiles with swift.org's compiler on Linux too, which shows whether a check is right.

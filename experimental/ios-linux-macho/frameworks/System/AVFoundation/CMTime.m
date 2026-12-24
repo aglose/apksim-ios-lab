@@ -140,6 +140,20 @@ CMTime CMTimeRangeGetEnd(CMTimeRange r) { return CMTimeAdd(r.start, r.duration);
 Boolean CMTimeRangeContainsTime(CMTimeRange r, CMTime t) {
   return CMTIMERANGE_IS_VALID(r) && CMTimeCompare(t, r.start) >= 0 && CMTimeCompare(t, CMTimeRangeGetEnd(r)) < 0;
 }
+Boolean CMTimeRangeContainsTimeRange(CMTimeRange r, CMTimeRange other) {
+  return CMTIMERANGE_IS_VALID(r) && CMTIMERANGE_IS_VALID(other) && CMTimeCompare(other.start, r.start) >= 0 &&
+         CMTimeCompare(CMTimeRangeGetEnd(other), CMTimeRangeGetEnd(r)) <= 0;
+}
+CMTimeRange CMTimeRangeGetUnion(CMTimeRange a, CMTimeRange b) {
+  if (!CMTIMERANGE_IS_VALID(a)) return b;
+  if (!CMTIMERANGE_IS_VALID(b)) return a;
+  return CMTimeRangeFromTimeToTime(CMTimeMinimum(a.start, b.start), CMTimeMaximum(CMTimeRangeGetEnd(a), CMTimeRangeGetEnd(b)));
+}
+CMTimeRange CMTimeRangeGetIntersection(CMTimeRange a, CMTimeRange b) {
+  if (!CMTIMERANGE_IS_VALID(a) || !CMTIMERANGE_IS_VALID(b)) return kCMTimeRangeInvalid;
+  CMTime start = CMTimeMaximum(a.start, b.start), end = CMTimeMinimum(CMTimeRangeGetEnd(a), CMTimeRangeGetEnd(b));
+  return CMTimeCompare(start, end) < 0 ? CMTimeRangeFromTimeToTime(start, end) : kCMTimeRangeZero;
+}
 Boolean CMTimeRangeEqual(CMTimeRange a, CMTimeRange b) {
   return !CMTimeCompare(a.start, b.start) && !CMTimeCompare(a.duration, b.duration);
 }

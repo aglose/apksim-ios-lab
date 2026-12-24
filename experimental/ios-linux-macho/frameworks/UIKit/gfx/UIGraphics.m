@@ -263,7 +263,7 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return gPage; }
 - (instancetype)initWithBounds:(CGRect)bounds format:(UIGraphicsImageRendererFormat *)format {
   return [super initWithBounds:bounds format:format ?: [UIGraphicsImageRendererFormat preferredFormat]];
 }
-- (UIImage *)imageWithActions:(UIGraphicsImageDrawingActions)actions {
+- (UIImage *)imageWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions {
   UIGraphicsImageRendererFormat *format = self.format;
   CGRect bounds = format.bounds;
   CGFloat scale = format.scale > 0 ? format.scale : ApxScreenScale();
@@ -281,10 +281,10 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return gPage; }
   CGImageRelease(image);
   return result;
 }
-- (NSData *)PNGDataWithActions:(UIGraphicsImageDrawingActions)actions {
+- (NSData *)PNGDataWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions {
   return UIImagePNGRepresentation([self imageWithActions:actions]);
 }
-- (NSData *)JPEGDataWithCompressionQuality:(CGFloat)quality actions:(UIGraphicsImageDrawingActions)actions {
+- (NSData *)JPEGDataWithCompressionQuality:(CGFloat)quality actions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions {
   return UIImageJPEGRepresentation([self imageWithActions:actions], quality);
 }
 @end
@@ -319,7 +319,7 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return gPage; }
 - (instancetype)initWithBounds:(CGRect)bounds format:(UIGraphicsPDFRendererFormat *)format {
   return [super initWithBounds:bounds format:format ?: [UIGraphicsPDFRendererFormat preferredFormat]];
 }
-- (NSData *)PDFDataWithActions:(UIGraphicsPDFDrawingActions)actions {
+- (NSData *)PDFDataWithActions:(NS_NOESCAPE UIGraphicsPDFDrawingActions)actions {
   NSMutableData *data = [NSMutableData data];
   UIGraphicsPDFRendererFormat *format = self.format;
   UIGraphicsBeginPDFContextToData(data, format.bounds, format.documentInfo);
@@ -330,7 +330,7 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return gPage; }
   UIGraphicsEndPDFContext();
   return data;
 }
-- (BOOL)writePDFToURL:(NSURL *)url withActions:(UIGraphicsPDFDrawingActions)actions error:(NSError **)error {
+- (BOOL)writePDFToURL:(NSURL *)url withActions:(NS_NOESCAPE UIGraphicsPDFDrawingActions)actions error:(NSError **)error {
   return [[self PDFDataWithActions:actions] writeToURL:url options:NSDataWritingAtomic error:error];
 }
 @end

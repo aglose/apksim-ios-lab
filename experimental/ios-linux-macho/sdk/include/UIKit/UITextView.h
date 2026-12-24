@@ -5,6 +5,7 @@
 #import <UIKit/UIFont.h>
 #import <UIKit/UITextInput.h>
 #import <UIKit/NSTextStorage.h>
+NS_ASSUME_NONNULL_BEGIN
 typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
   UIDataDetectorTypePhoneNumber = 1 << 0, UIDataDetectorTypeLink = 1 << 1, UIDataDetectorTypeAddress = 1 << 2,
   UIDataDetectorTypeCalendarEvent = 1 << 3, UIDataDetectorTypeShipmentTrackingNumber = 1 << 4,
@@ -12,6 +13,7 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
   UIDataDetectorTypeAll = NSUIntegerMax,
 };
 @class UITextView, NSTextAttachment, UIMenu, UIMenuElement;
+NS_SWIFT_UI_ACTOR
 @protocol UITextViewDelegate <NSObject, UIScrollViewDelegate>
 @optional
 - (BOOL)textViewShouldBeginEditing:(UITextView *)textView;
@@ -28,36 +30,38 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
 - (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange;
 - (BOOL)textView:(UITextView *)textView shouldInteractWithTextAttachment:(NSTextAttachment *)textAttachment
          inRange:(NSRange)characterRange;
-- (UIMenu *)textView:(UITextView *)textView editMenuForTextInRange:(NSRange)range
+- (nullable UIMenu *)textView:(UITextView *)textView editMenuForTextInRange:(NSRange)range
     suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions;
 - (void)textView:(UITextView *)textView willPresentEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
 - (void)textView:(UITextView *)textView willDismissEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITextView : UIScrollView <UITextInput, NSCoding>
-- (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithFrame:(CGRect)frame textContainer:(nullable NSTextContainer *)textContainer NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithFrame:(CGRect)frame;
 + (instancetype)textViewUsingTextLayoutManager:(BOOL)usingTextLayoutManager;
-@property (nonatomic, weak) id<UITextViewDelegate> delegate;
-@property (nonatomic, copy) NSString *text;
-@property (nonatomic, strong) UIFont *font;
-@property (nonatomic, strong) UIColor *textColor;
+@property (nonatomic, weak, nullable) id<UITextViewDelegate> delegate;
+@property(nonatomic, copy, null_resettable) NSString *text;
+@property(nonatomic, strong, nullable) UIFont *font;
+@property(nonatomic, strong, nullable) UIColor *textColor;
 @property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) NSRange selectedRange;
 @property (nonatomic, getter=isEditable) BOOL editable;
 @property (nonatomic, getter=isSelectable) BOOL selectable;
 @property (nonatomic) UIDataDetectorTypes dataDetectorTypes;
 @property (nonatomic) BOOL allowsEditingTextAttributes;
-@property (nonatomic, copy) NSAttributedString *attributedText;
+@property(nonatomic, copy, null_resettable) NSAttributedString *attributedText;
 @property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *typingAttributes;
 - (void)scrollRangeToVisible:(NSRange)range;
-@property (readwrite, strong) UIView *inputView;
-@property (readwrite, strong) UIView *inputAccessoryView;
+@property(readwrite, strong, nullable) UIView *inputView;
+@property(readwrite, strong, nullable) UIView *inputAccessoryView;
 @property (nonatomic) BOOL clearsOnInsertion;
 @property (nonatomic, readonly) NSTextContainer *textContainer;
 @property (nonatomic) UIEdgeInsets textContainerInset;
 @property (nonatomic, readonly) NSLayoutManager *layoutManager;
 @property (nonatomic, readonly, strong) NSTextStorage *textStorage;
-@property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *linkTextAttributes;
+@property(nonatomic, copy, null_resettable) NSDictionary<NSAttributedStringKey, id> *linkTextAttributes;
 @property (nonatomic) BOOL usesStandardTextScaling;
 @property (nonatomic, getter=isFindInteractionEnabled) BOOL findInteractionEnabled;
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
@@ -74,8 +78,10 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
 @property (nonatomic) BOOL enablesReturnKeyAutomatically;
 @property (nonatomic, getter=isSecureTextEntry) BOOL secureTextEntry;
 @property (nonatomic, copy) UITextContentType textContentType;
-@property (nonatomic, copy) UITextInputPasswordRules *passwordRules;
+@property(nonatomic, copy, nullable) UITextInputPasswordRules *passwordRules;
 @end
-UIKIT_EXTERN NSNotificationName const UITextViewTextDidBeginEditingNotification, UITextViewTextDidChangeNotification,
-    UITextViewTextDidEndEditingNotification;
+UIKIT_EXTERN NSNotificationName const UITextViewTextDidBeginEditingNotification NS_SWIFT_NAME(UITextView.textDidBeginEditingNotification);
+UIKIT_EXTERN NSNotificationName const UITextViewTextDidChangeNotification NS_SWIFT_NAME(UITextView.textDidChangeNotification);
+UIKIT_EXTERN NSNotificationName const UITextViewTextDidEndEditingNotification NS_SWIFT_NAME(UITextView.textDidEndEditingNotification);
+NS_ASSUME_NONNULL_END
 #endif

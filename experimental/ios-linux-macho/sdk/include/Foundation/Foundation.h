@@ -4,7 +4,17 @@
 #include <assert.h>
 #include <ctype.h>
 #include <errno.h>
+#ifndef __swift__  // Swift has a module for these, and would take them for Foundation's own as well
 #include <float.h>
+#else  // but for these
+#define FLT_DIG __FLT_DIG__
+#define DBL_DIG __DBL_DIG__
+#define DECIMAL_DIG __DECIMAL_DIG__
+#define FLT_MIN_10_EXP __FLT_MIN_10_EXP__
+#define DBL_MIN_10_EXP __DBL_MIN_10_EXP__
+#define FLT_MAX_10_EXP __FLT_MAX_10_EXP__
+#define DBL_MAX_10_EXP __DBL_MAX_10_EXP__
+#endif
 #include <limits.h>
 #include <math.h>
 #include <stdarg.h>
@@ -47,7 +57,9 @@
 #include <Foundation/NSError.h>
 #include <Foundation/NSException.h>
 #include <Foundation/NSFileHandle.h>
+#include <Foundation/NSFileCoordinator.h>
 #include <Foundation/NSFileManager.h>
+#include <Foundation/NSFilePresenter.h>
 #include <Foundation/NSFormatter.h>
 #include <Foundation/NSHashTable.h>
 #include <Foundation/NSHTTPCookie.h>
@@ -55,6 +67,7 @@
 #include <Foundation/NSIndexSet.h>
 #include <Foundation/NSInvocation.h>
 #include <Foundation/NSISO8601DateFormatter.h>
+#include <Foundation/NSItemProvider.h>
 #include <Foundation/NSJSONSerialization.h>
 #include <Foundation/NSKeyedArchiver.h>
 #include <Foundation/NSKeyValueCoding.h>
@@ -108,6 +121,7 @@
 #include <Foundation/NSURLResponse.h>
 #include <Foundation/NSURLSession.h>
 #include <Foundation/NSUserActivity.h>
+#include <Foundation/NSUbiquitousKeyValueStore.h>
 #include <Foundation/NSUserDefaults.h>
 #include <Foundation/NSUUID.h>
 #include <Foundation/NSValue.h>

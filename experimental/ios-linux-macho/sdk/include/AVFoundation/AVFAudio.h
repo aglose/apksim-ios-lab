@@ -19,16 +19,16 @@ typedef NS_ENUM(NSInteger, AVAudioQuality) {
 };
 
 // ---- Session ----
-typedef NSString *AVAudioSessionCategory NS_TYPED_ENUM;
+typedef NSString *AVAudioSessionCategory NS_TYPED_ENUM NS_SWIFT_NAME(AVAudioSession.Category);
 FOUNDATION_EXPORT AVAudioSessionCategory const AVAudioSessionCategoryAmbient, AVAudioSessionCategorySoloAmbient,
     AVAudioSessionCategoryPlayback, AVAudioSessionCategoryRecord, AVAudioSessionCategoryPlayAndRecord,
     AVAudioSessionCategoryMultiRoute;
-typedef NSString *AVAudioSessionMode NS_TYPED_ENUM;
+typedef NSString *AVAudioSessionMode NS_TYPED_ENUM NS_SWIFT_NAME(AVAudioSession.Mode);
 FOUNDATION_EXPORT AVAudioSessionMode const AVAudioSessionModeDefault, AVAudioSessionModeVoiceChat,
     AVAudioSessionModeGameChat, AVAudioSessionModeVideoRecording, AVAudioSessionModeMeasurement,
     AVAudioSessionModeMoviePlayback, AVAudioSessionModeVideoChat, AVAudioSessionModeSpokenAudio,
     AVAudioSessionModeVoicePrompt;
-typedef NSString *AVAudioSessionPort NS_TYPED_ENUM;
+typedef NSString *AVAudioSessionPort NS_TYPED_ENUM NS_SWIFT_NAME(AVAudioSession.Port);
 FOUNDATION_EXPORT AVAudioSessionPort const AVAudioSessionPortBuiltInMic, AVAudioSessionPortHeadsetMic,
     AVAudioSessionPortLineOut, AVAudioSessionPortHeadphones, AVAudioSessionPortBluetoothA2DP,
     AVAudioSessionPortBuiltInReceiver, AVAudioSessionPortBuiltInSpeaker, AVAudioSessionPortHDMI,
@@ -41,34 +41,35 @@ typedef NS_OPTIONS(NSUInteger, AVAudioSessionCategoryOptions) {
   AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers = 0x11,
   AVAudioSessionCategoryOptionAllowBluetoothA2DP = 0x20,
   AVAudioSessionCategoryOptionAllowAirPlay = 0x40,
-};
+} NS_SWIFT_NAME(AVAudioSession.CategoryOptions);
 typedef NS_OPTIONS(NSUInteger, AVAudioSessionSetActiveOptions) {
   AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation = 1
-};
+} NS_SWIFT_NAME(AVAudioSession.SetActiveOptions);
 typedef NS_ENUM(NSUInteger, AVAudioSessionPortOverride) {
   AVAudioSessionPortOverrideNone = 0,
   AVAudioSessionPortOverrideSpeaker = 'spkr',
-};
+} NS_SWIFT_NAME(AVAudioSession.PortOverride);
 typedef NS_ENUM(NSUInteger, AVAudioSessionRecordPermission) {
   AVAudioSessionRecordPermissionUndetermined = 'undt',
   AVAudioSessionRecordPermissionDenied = 'deny',
   AVAudioSessionRecordPermissionGranted = 'grnt',
-};
+} NS_SWIFT_NAME(AVAudioSession.RecordPermission);
 typedef NS_ENUM(NSUInteger, AVAudioSessionInterruptionType) {
   AVAudioSessionInterruptionTypeBegan = 1,
   AVAudioSessionInterruptionTypeEnded = 0,
-};
-typedef NS_OPTIONS(NSUInteger, AVAudioSessionInterruptionOptions) { AVAudioSessionInterruptionOptionShouldResume = 1 };
+} NS_SWIFT_NAME(AVAudioSession.InterruptionType);
+typedef NS_OPTIONS(NSUInteger, AVAudioSessionInterruptionOptions) { AVAudioSessionInterruptionOptionShouldResume = 1 }
+    NS_SWIFT_NAME(AVAudioSession.InterruptionOptions);
 typedef NS_ENUM(NSUInteger, AVAudioSessionRouteChangeReason) {
   AVAudioSessionRouteChangeReasonUnknown = 0,
   AVAudioSessionRouteChangeReasonNewDeviceAvailable = 1,
   AVAudioSessionRouteChangeReasonOldDeviceUnavailable = 2,
   AVAudioSessionRouteChangeReasonCategoryChange = 3,
   AVAudioSessionRouteChangeReasonOverride = 4,
-};
-FOUNDATION_EXPORT NSNotificationName const AVAudioSessionInterruptionNotification,
-    AVAudioSessionRouteChangeNotification, AVAudioSessionMediaServicesWereLostNotification,
-    AVAudioSessionMediaServicesWereResetNotification, AVAudioSessionSilenceSecondaryAudioHintNotification;
+} NS_SWIFT_NAME(AVAudioSession.RouteChangeReason);
+FOUNDATION_EXPORT NSNotificationName const AVAudioSessionInterruptionNotification NS_SWIFT_NAME(AVAudioSession.interruptionNotification),
+    AVAudioSessionRouteChangeNotification NS_SWIFT_NAME(AVAudioSession.routeChangeNotification), AVAudioSessionMediaServicesWereLostNotification NS_SWIFT_NAME(AVAudioSession.mediaServicesWereLostNotification),
+    AVAudioSessionMediaServicesWereResetNotification NS_SWIFT_NAME(AVAudioSession.mediaServicesWereResetNotification), AVAudioSessionSilenceSecondaryAudioHintNotification NS_SWIFT_NAME(AVAudioSession.silenceSecondaryAudioHintNotification);
 FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAudioSessionInterruptionOptionKey,
     *const AVAudioSessionRouteChangeReasonKey, *const AVAudioSessionRouteChangePreviousRouteKey;
 @interface AVAudioSessionPortDescription : NSObject
@@ -90,14 +91,15 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 - (BOOL)setCategory:(AVAudioSessionCategory)category error:(NSError **)outError;
 - (BOOL)setCategory:(AVAudioSessionCategory)category
         withOptions:(AVAudioSessionCategoryOptions)options
-              error:(NSError **)outError;
+              error:(NSError **)outError NS_SWIFT_NAME(setCategory(_:options:));
 - (BOOL)setCategory:(AVAudioSessionCategory)category
                mode:(AVAudioSessionMode)mode
             options:(AVAudioSessionCategoryOptions)options
               error:(NSError **)outError;
 - (BOOL)setMode:(AVAudioSessionMode)mode error:(NSError **)outError;
 - (BOOL)setActive:(BOOL)active error:(NSError **)outError;
-- (BOOL)setActive:(BOOL)active withOptions:(AVAudioSessionSetActiveOptions)options error:(NSError **)outError;
+- (BOOL)setActive:(BOOL)active withOptions:(AVAudioSessionSetActiveOptions)options error:(NSError **)outError
+    NS_SWIFT_NAME(setActive(_:options:));
 - (BOOL)overrideOutputAudioPort:(AVAudioSessionPortOverride)portOverride error:(NSError **)outError;
 - (BOOL)setPreferredSampleRate:(double)sampleRate error:(NSError **)outError;
 - (BOOL)setPreferredIOBufferDuration:(NSTimeInterval)duration error:(NSError **)outError;

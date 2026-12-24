@@ -1,17 +1,62 @@
 // Content configurations of table and collection cells, and the view that shows them.
 #import "Controls_Private.h"
+#include <objc/runtime.h>
 
-@implementation UIViewConfigurationState
+// Whether the value of every property is the same.
+BOOL apx_same_properties(NSObject *a, id b) {
+  if (a == b) return YES;
+  if (![b isMemberOfClass:[a class]]) return NO;
+  for (Class c = [a class]; c && c != [NSObject class]; c = [c superclass]) {
+    unsigned n = 0;
+    objc_property_t *all = class_copyPropertyList(c, &n);
+    BOOL same = YES;
+    for (unsigned i = 0; i < n && same; i++) {
+      NSString *key = @(property_getName(all[i]));
+      id x = [a valueForKey:key], y = [b valueForKey:key];
+      same = x == y || [x isEqual:y];
+    }
+    free(all);
+    if (!same) return NO;
+  }
+  return YES;
+}
+BOOL apx_same_kind(id<UIContentConfiguration> a, id<UIContentConfiguration> b) {
+  if ([(id)a class] != [(id)b class]) return NO;
+  return ![(id)a respondsToSelector:@selector(_apxIsLike:)] || [(id)a _apxIsLike:b];
+}
+void apx_configure(UIView<UIContentView> *view, id<UIContentConfiguration> c) {
+  if ([(id)c respondsToSelector:@selector(_apxPutInto:)]) [(id)c _apxPutInto:view];
+  else view.configuration = c;
+}
+
+@implementation UIViewConfigurationState {
+  UITraitCollection *_traits;
+  NSMutableDictionary<UIConfigurationStateCustomKey, id> *_custom;
+}
+- (instancetype)initWithTraitCollection:(UITraitCollection *)traits {
+  if ((self = [self init])) _traits = traits;
+  return self;
+}
+- (UITraitCollection *)traitCollection { return _traits ?: UITraitCollection.currentTraitCollection; }
+- (void)setTraitCollection:(UITraitCollection *)traits { _traits = traits; }
+- (id)customStateForKey:(UIConfigurationStateCustomKey)key { return _custom[key]; }
+- (void)setCustomState:(id)state forKey:(UIConfigurationStateCustomKey)key {
+  if (!_custom) _custom = [NSMutableDictionary dictionary];
+  _custom[key] = state;
+}
 - (id)copyWithZone:(NSZone *)zone {
   UIViewConfigurationState *s = [[[self class] alloc] init];
   s.disabled = _disabled, s.highlighted = _highlighted, s.selected = _selected, s.focused = _focused;
+  s.pinned = _pinned, s->_traits = _traits, s->_custom = [_custom mutableCopy];
   return s;
 }
 - (BOOL)isEqual:(id)other {
   if (self == other) return YES;
   if (![other isKindOfClass:[UIViewConfigurationState class]]) return NO;
   UIViewConfigurationState *s = other;
-  return s.disabled == _disabled && s.highlighted == _highlighted && s.selected == _selected && s.focused == _focused;
+  return s.disabled == _disabled && s.highlighted == _highlighted && s.selected == _selected && s.focused == _focused &&
+         s.pinned == _pinned && (s->_traits == _traits || [s.traitCollection isEqual:self.traitCollection]) &&
+         (s->_custom == _custom || [s->_custom ?: @{} isEqual:_custom ?: @{}]);
 }
 - (NSUInteger)hash { return _disabled | _highlighted << 1 | _selected << 2 | _focused << 3; }
 @end
@@ -30,6 +75,8 @@
 @end
 
 @implementation UIListContentTextProperties
+- (BOOL)isEqual:(id)other { return apx_same_properties(self, other); }
+- (NSUInteger)hash { return _font.hash; }
 - (id)copyWithZone:(NSZone *)zone {
   UIListContentTextProperties *p = [[[self class] alloc] init];
   p.font = _font, p.color = _color, p.alignment = _alignment, p.lineBreakMode = _lineBreakMode;
@@ -37,8 +84,10 @@
   p.minimumScaleFactor = _minimumScaleFactor, p.transform = _transform;
   p.adjustsFontForContentSizeCategory = _adjustsFontForContentSizeCategory;
   p.showsExpansionTextWhenTruncated = _showsExpansionTextWhenTruncated;
+  p.colorTransformer = _colorTransformer, p.allowsDefaultTighteningForTruncation = _allowsDefaultTighteningForTruncation;
   return p;
 }
+- (UIColor *)resolvedColor { return _colorTransformer ? _colorTransformer(_color) : _color; }
 - (void)_apxApplyTo:(UILabel *)label text:(NSString *)text rich:(NSAttributedString *)rich {
   label.numberOfLines = _numberOfLines;
   label.lineBreakMode = _lineBreakMode;
@@ -52,22 +101,31 @@
   else if (_transform == UIListContentTextTransformCapitalized) text = text.capitalizedString;
   if (rich) label.attributedText = nil;
   label.font = _font;
-  label.textColor = _color;
+  label.textColor = self.resolvedColor;
   if (rich) label.attributedText = rich;
   else label.text = text;
 }
 @end
 @implementation UIListContentImageProperties
+- (BOOL)isEqual:(id)other { return apx_same_properties(self, other); }
+- (NSUInteger)hash { return _tintColor.hash; }
 - (id)copyWithZone:(NSZone *)zone {
   UIListContentImageProperties *p = [[[self class] alloc] init];
   p.preferredSymbolConfiguration = _preferredSymbolConfiguration, p.tintColor = _tintColor;
   p.cornerRadius = _cornerRadius, p.maximumSize = _maximumSize, p.reservedLayoutSize = _reservedLayoutSize;
+  p.tintColorTransformer = _tintColorTransformer;
   return p;
+}
+- (UIColor *)resolvedTintColorForTintColor:(UIColor *)tintColor {
+  UIColor *color = _tintColor ?: tintColor;
+  return _tintColorTransformer ? _tintColorTransformer(color) : color;
 }
 @end
 
 @implementation UIListContentConfiguration
 @synthesize text = _text, secondaryText = _secondaryText;
+- (BOOL)isEqual:(id)other { return apx_same_properties(self, other); }
+- (NSUInteger)hash { return self.text.hash ^ self.secondaryText.hash; }
 static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColor *color, double size2,
                                         UIColor *color2) {
   UIListContentConfiguration *c = [[UIListContentConfiguration alloc] init];
@@ -209,7 +267,9 @@ static UIListContentConfiguration *make(double size, UIFontWeight weight, UIColo
   _picture.hidden = !c.image;
   _picture.image = c.image;
   _picture.layer.cornerRadius = c.imageProperties.cornerRadius;
-  _picture.tintColor = c.imageProperties.tintColor;  // nil too: the view may be another row's, used again
+  _picture.tintColor = c.imageProperties.tintColorTransformer
+                           ? [c.imageProperties resolvedTintColorForTintColor:self.tintColor]
+                           : c.imageProperties.tintColor;  // nil too: the view may be another row's, used again
   [self invalidateIntrinsicContentSize];
   [self setNeedsLayout];
 }

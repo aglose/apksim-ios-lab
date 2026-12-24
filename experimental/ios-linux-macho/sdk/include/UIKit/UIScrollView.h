@@ -1,27 +1,29 @@
 #ifndef APX_UISCROLLVIEW_H
 #define APX_UISCROLLVIEW_H
 #import <UIKit/UIView.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UIPanGestureRecognizer, UIPinchGestureRecognizer, UIRefreshControl;
 @protocol UIScrollViewDelegate;
-typedef CGFloat UIScrollViewDecelerationRate NS_TYPED_ENUM;
+typedef CGFloat UIScrollViewDecelerationRate NS_TYPED_ENUM NS_SWIFT_NAME(UIScrollView.DecelerationRate);
 typedef NS_ENUM(NSInteger, UIScrollViewIndicatorStyle) {
   UIScrollViewIndicatorStyleDefault, UIScrollViewIndicatorStyleBlack, UIScrollViewIndicatorStyleWhite
-};
+} NS_SWIFT_NAME(UIScrollView.IndicatorStyle);
 typedef NS_ENUM(NSInteger, UIScrollViewKeyboardDismissMode) {
   UIScrollViewKeyboardDismissModeNone,
   UIScrollViewKeyboardDismissModeOnDrag,
   UIScrollViewKeyboardDismissModeInteractive,
   UIScrollViewKeyboardDismissModeOnDragWithAccessory,
   UIScrollViewKeyboardDismissModeInteractiveWithAccessory
-};
+} NS_SWIFT_NAME(UIScrollView.KeyboardDismissMode);
 typedef NS_ENUM(NSInteger, UIScrollViewIndexDisplayMode) {
   UIScrollViewIndexDisplayModeAutomatic, UIScrollViewIndexDisplayModeAlwaysHidden
-};
+} NS_SWIFT_NAME(UIScrollView.IndexDisplayMode);
 typedef NS_ENUM(NSInteger, UIScrollViewContentInsetAdjustmentBehavior) {
   UIScrollViewContentInsetAdjustmentAutomatic, UIScrollViewContentInsetAdjustmentScrollableAxes,
   UIScrollViewContentInsetAdjustmentNever, UIScrollViewContentInsetAdjustmentAlways
-};
+} NS_SWIFT_NAME(UIScrollView.ContentInsetAdjustmentBehavior);
 UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNormal, UIScrollViewDecelerationRateFast;
+NS_SWIFT_UI_ACTOR
 @interface UIScrollView : UIView <NSCoding>
 @property(nonatomic) CGPoint contentOffset;
 @property(nonatomic) CGSize contentSize;
@@ -30,7 +32,7 @@ UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNorm
 - (void)adjustedContentInsetDidChange;
 @property(nonatomic) UIScrollViewContentInsetAdjustmentBehavior contentInsetAdjustmentBehavior;
 @property(nonatomic) BOOL automaticallyAdjustsScrollIndicatorInsets;
-@property(nonatomic, weak) id<UIScrollViewDelegate> delegate;
+@property(nonatomic, weak, nullable) id<UIScrollViewDelegate> delegate;
 @property(nonatomic, getter=isDirectionalLockEnabled) BOOL directionalLockEnabled;
 @property(nonatomic) BOOL bounces;
 @property(nonatomic) BOOL alwaysBounceVertical;
@@ -53,7 +55,7 @@ UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNorm
 @property(nonatomic, readonly, getter=isDecelerating) BOOL decelerating;
 @property(nonatomic) BOOL delaysContentTouches;
 @property(nonatomic) BOOL canCancelContentTouches;
-- (BOOL)touchesShouldBegin:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event inContentView:(UIView *)view;
+- (BOOL)touchesShouldBegin:(NSSet<UITouch *> *)touches withEvent:(nullable UIEvent *)event inContentView:(UIView *)view;
 - (BOOL)touchesShouldCancelInContentView:(UIView *)view;
 @property(nonatomic) CGFloat minimumZoomScale;
 @property(nonatomic) CGFloat maximumZoomScale;
@@ -64,16 +66,19 @@ UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNorm
 @property(nonatomic, readonly, getter=isZooming) BOOL zooming;
 @property(nonatomic, readonly, getter=isZoomBouncing) BOOL zoomBouncing;
 @property(nonatomic) BOOL scrollsToTop;
-@property(nonatomic) BOOL transfersHorizontalScrollingToParent, transfersVerticalScrollingToParent;
+@property(nonatomic) BOOL transfersHorizontalScrollingToParent;
+@property(nonatomic) BOOL transfersVerticalScrollingToParent;
 @property(nonatomic, readonly) UIPanGestureRecognizer *panGestureRecognizer;
-@property(nonatomic, readonly) UIPinchGestureRecognizer *pinchGestureRecognizer;
+@property(nonatomic, readonly, nullable) UIPinchGestureRecognizer *pinchGestureRecognizer;
 @property(nonatomic, readonly) UIGestureRecognizer *directionalPressGestureRecognizer;
 @property(nonatomic) UIScrollViewKeyboardDismissMode keyboardDismissMode;
-@property(nonatomic, strong) UIRefreshControl *refreshControl;
+@property(nonatomic, strong, nullable) UIRefreshControl *refreshControl;
 @end
 @interface UIScrollView (UIConstraintBasedLayout)
-@property(nonatomic, readonly, strong) UILayoutGuide *contentLayoutGuide, *frameLayoutGuide;
+@property(nonatomic, readonly, strong) UILayoutGuide *contentLayoutGuide;
+@property(nonatomic, readonly, strong) UILayoutGuide *frameLayoutGuide;
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UIScrollViewDelegate <NSObject>
 @optional
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView;
@@ -86,11 +91,12 @@ UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNorm
 - (void)scrollViewWillBeginDecelerating:(UIScrollView *)scrollView;
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView;
 - (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView;
-- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView;
-- (void)scrollViewWillBeginZooming:(UIScrollView *)scrollView withView:(UIView *)view;
-- (void)scrollViewDidEndZooming:(UIScrollView *)scrollView withView:(UIView *)view atScale:(CGFloat)scale;
+- (nullable UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView;
+- (void)scrollViewWillBeginZooming:(UIScrollView *)scrollView withView:(nullable UIView *)view;
+- (void)scrollViewDidEndZooming:(UIScrollView *)scrollView withView:(nullable UIView *)view atScale:(CGFloat)scale;
 - (BOOL)scrollViewShouldScrollToTop:(UIScrollView *)scrollView;
 - (void)scrollViewDidScrollToTop:(UIScrollView *)scrollView;
 - (void)scrollViewDidChangeAdjustedContentInset:(UIScrollView *)scrollView;
 @end
+NS_ASSUME_NONNULL_END
 #endif

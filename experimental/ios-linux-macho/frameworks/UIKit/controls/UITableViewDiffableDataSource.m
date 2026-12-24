@@ -4,7 +4,10 @@
   __weak UITableView *_table;
   UITableViewDiffableDataSourceCellProvider _provider;
   NSDiffableDataSourceSnapshot *_now;
+  __weak id<UITableViewDataSource> _front;  // the data source of Swift that has this one, which the table asks
 }
+- (void)_apxSetFront:(id<UITableViewDataSource>)front { _front = front; }
+- (id<UITableViewDataSource>)_apxFront { return _front ?: self; }
 - (instancetype)initWithTableView:(UITableView *)table
                      cellProvider:(UITableViewDiffableDataSourceCellProvider)provider {
   if ((self = [super init])) {
@@ -25,7 +28,7 @@
            completion:(void (^)(void))completion {
   UITableView *t = _table;
   NSDiffableDataSourceSnapshot *before = _now;
-  if (!before.numberOfSections || t.dataSource != self) {
+  if (!before.numberOfSections || t.dataSource != [self _apxFront]) {
     [self applySnapshotUsingReloadData:snapshot completion:completion];
     return;
   }
@@ -55,7 +58,7 @@
 - (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot *)snapshot completion:(void (^)(void))completion {
   _now = [snapshot _apxSettled];
   UITableView *t = _table;
-  if (t.dataSource == self) [t reloadData];
+  if (t.dataSource == [self _apxFront]) [t reloadData];
   if (completion) dispatch_async(dispatch_get_main_queue(), completion);
 }
 

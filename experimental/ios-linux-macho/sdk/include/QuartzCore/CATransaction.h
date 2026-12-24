@@ -2,6 +2,7 @@
 #define CATRANSACTION_H
 #import <Foundation/Foundation.h>
 #include <QuartzCore/CABase.h>
+NS_ASSUME_NONNULL_BEGIN
 @class CAMediaTimingFunction;
 @interface CATransaction : NSObject
 + (void)begin;
@@ -11,15 +12,16 @@
 + (void)unlock;
 + (CFTimeInterval)animationDuration;
 + (void)setAnimationDuration:(CFTimeInterval)dur;
-+ (CAMediaTimingFunction *)animationTimingFunction;
-+ (void)setAnimationTimingFunction:(CAMediaTimingFunction *)function;
++ (nullable CAMediaTimingFunction *)animationTimingFunction;
++ (void)setAnimationTimingFunction:(nullable CAMediaTimingFunction *)function;
 + (BOOL)disableActions;
 + (void)setDisableActions:(BOOL)flag;
-+ (void (^)(void))completionBlock;
-+ (void)setCompletionBlock:(void (^)(void))block;
-+ (id)valueForKey:(NSString *)key;
-+ (void)setValue:(id)anObject forKey:(NSString *)key;
++ (void (^_Nullable )(void))completionBlock;
++ (void)setCompletionBlock:(void (^_Nullable )(void))block;
++ (nullable id)valueForKey:(NSString *)key;
++ (void)setValue:(nullable id)anObject forKey:(NSString *)key;
 @end
 CA_EXTERN NSString *const kCATransactionAnimationDuration, *const kCATransactionDisableActions,
     *const kCATransactionAnimationTimingFunction, *const kCATransactionCompletionBlock;
+NS_ASSUME_NONNULL_END
 #endif

@@ -5,6 +5,7 @@
 #import <UIKit/UIInterface.h>
 #import <UIKit/UIKitDefines.h>
 #import <UIKit/UITouch.h>
+NS_ASSUME_NONNULL_BEGIN
 typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
 @protocol UIMutableTraits
 @property(nonatomic) UIUserInterfaceIdiom userInterfaceIdiom;
@@ -22,10 +23,11 @@ typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
 @property(nonatomic) UIUserInterfaceActiveAppearance activeAppearance;
 @end
 @interface UITraitCollection : NSObject <NSCopying, NSSecureCoding>
-- (BOOL)containsTraitsInCollection:(UITraitCollection *)trait;
+- (BOOL)containsTraitsInCollection:(nullable UITraitCollection *)trait;
 + (UITraitCollection *)traitCollectionWithTraitsFromCollections:(NSArray<UITraitCollection *> *)traitCollections;
-+ (UITraitCollection *)traitCollectionWithTraits:(void (^)(id<UIMutableTraits> mutableTraits))mutations;
-- (UITraitCollection *)traitCollectionByModifyingTraits:(void (^)(id<UIMutableTraits> mutableTraits))mutations;
++ (UITraitCollection *)traitCollectionWithTraits:(void (^)(id<UIMutableTraits> mutableTraits))mutations NS_SWIFT_NAME(init(mutations:));
+- (UITraitCollection *)traitCollectionByModifyingTraits:(void (^)(id<UIMutableTraits> mutableTraits))mutations
+    NS_SWIFT_NAME(modifyingTraits(_:));
 + (UITraitCollection *)traitCollectionWithUserInterfaceIdiom:(UIUserInterfaceIdiom)idiom;
 @property(nonatomic, readonly) UIUserInterfaceIdiom userInterfaceIdiom;
 + (UITraitCollection *)traitCollectionWithUserInterfaceStyle:(UIUserInterfaceStyle)userInterfaceStyle;
@@ -53,20 +55,25 @@ typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
 + (UITraitCollection *)traitCollectionWithActiveAppearance:(UIUserInterfaceActiveAppearance)appearance;
 @property(nonatomic, readonly) UIUserInterfaceActiveAppearance activeAppearance;
 @property(class, nonatomic, strong) UITraitCollection *currentTraitCollection;
-- (void)performAsCurrentTraitCollection:(void (^)(void))actions;
-- (BOOL)hasDifferentColorAppearanceComparedToTraitCollection:(UITraitCollection *)traitCollection;
+- (void)performAsCurrentTraitCollection:(NS_NOESCAPE void (^)(void))actions NS_SWIFT_NAME(performAsCurrent(_:));
+- (BOOL)hasDifferentColorAppearanceComparedToTraitCollection:(nullable UITraitCollection *)traitCollection
+    NS_SWIFT_NAME(hasDifferentColorAppearance(comparedTo:));
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UITraitEnvironment <NSObject>
 @property(nonatomic, readonly) UITraitCollection *traitCollection;
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection;
+- (void)traitCollectionDidChange:(nullable UITraitCollection *)previousTraitCollection;
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UITraitChangeRegistration <NSObject, NSCopying>
 @end
+NS_SWIFT_UI_ACTOR
 @protocol UITraitDefinition <NSObject>
 @end
 typedef Class<UITraitDefinition> UITrait;
 typedef void (^UITraitChangeHandler)(__kindof id<UITraitEnvironment> traitEnvironment,
                                      UITraitCollection *previousCollection);
+NS_SWIFT_UI_ACTOR
 @protocol UITraitChangeObservable <NSObject>
 - (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
                                              withHandler:(UITraitChangeHandler)handler;
@@ -76,22 +83,31 @@ typedef void (^UITraitChangeHandler)(__kindof id<UITraitEnvironment> traitEnviro
 - (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits withAction:(SEL)action;
 - (void)unregisterForTraitChanges:(id<UITraitChangeRegistration>)registration;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitUserInterfaceStyle : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitHorizontalSizeClass : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitVerticalSizeClass : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitPreferredContentSizeCategory : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitLayoutDirection : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitDisplayScale : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitUserInterfaceLevel : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitLegibilityWeight : NSObject <UITraitDefinition>
 @end
+NS_SWIFT_UI_ACTOR
 @interface UITraitAccessibilityContrast : NSObject <UITraitDefinition>
 @end
 UIKIT_EXTERN UIContentSizeCategory const UIContentSizeCategoryUnspecified, UIContentSizeCategoryExtraSmall,
@@ -100,9 +116,10 @@ UIKIT_EXTERN UIContentSizeCategory const UIContentSizeCategoryUnspecified, UICon
     UIContentSizeCategoryAccessibilityMedium, UIContentSizeCategoryAccessibilityLarge,
     UIContentSizeCategoryAccessibilityExtraLarge, UIContentSizeCategoryAccessibilityExtraExtraLarge,
     UIContentSizeCategoryAccessibilityExtraExtraExtraLarge;
-UIKIT_EXTERN NSNotificationName const UIContentSizeCategoryDidChangeNotification;
-UIKIT_EXTERN NSString *const UIContentSizeCategoryNewValueKey;
-UIKIT_EXTERN BOOL UIContentSizeCategoryIsAccessibilityCategory(UIContentSizeCategory category);
+UIKIT_EXTERN NSNotificationName const UIContentSizeCategoryDidChangeNotification NS_SWIFT_NAME(UIContentSizeCategory.didChangeNotification);
+UIKIT_EXTERN NSString *const UIContentSizeCategoryNewValueKey NS_SWIFT_NAME(UIContentSizeCategory.newValueUserInfoKey);
+UIKIT_EXTERN BOOL UIContentSizeCategoryIsAccessibilityCategory(UIContentSizeCategory category) NS_REFINED_FOR_SWIFT;
 UIKIT_EXTERN NSComparisonResult UIContentSizeCategoryCompareToCategory(UIContentSizeCategory lhs,
-                                                                       UIContentSizeCategory rhs);
+                                                                       UIContentSizeCategory rhs) NS_REFINED_FOR_SWIFT;
+NS_ASSUME_NONNULL_END
 #endif

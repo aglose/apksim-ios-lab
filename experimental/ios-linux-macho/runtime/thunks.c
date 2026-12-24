@@ -67,8 +67,30 @@ static void *block_of(void *imp, bool take) {
 }
 void *apx_thunk_block_get(void *imp) { return block_of(imp, false); }
 void *apx_thunk_block_take(void *imp) { return block_of(imp, true); }
+// Is what a function of this name returns nothing, so that the app can go on as if it had been called? Of a name such as
+// "A.b(c: (D) -> E) -> ()": one arrow outside of brackets, nothing between it and the parameters, and () after it. Or a setter.
+static bool returns_nothing(const char *name) {
+  if (strstr(name, ".setter : ")) return true;
+  const char *arrow = NULL;
+  int depth = 0, arrows = 0;
+  for (const char *p = name; *p; p++) {
+    if (p[0] == '-' && p[1] == '>') { if (!depth) { arrow = p; arrows++; } p++; }
+    else if (strchr("([<", *p)) depth++;
+    else if (strchr(")]>", *p)) depth--;
+  }
+  return arrows == 1 && !strcmp(arrow, "-> ()") && arrow - name > 2 && arrow[-2] == ')';  // else it is async or throws
+}
 void apx_missing_called(const char *name) {
-  char what[300];
-  snprintf(what, sizeof what, "function %s", name);
+  char what[1200];
+  if (strncmp(name, "_$s", 3) && strncmp(name, "_swift_", 7)) {
+    snprintf(what, sizeof what, "function %s", name);
+    apx_gap(what);
+    return;
+  }
+  char *swift = apx_swift_name(name);
+  snprintf(what, sizeof what, "function %s", swift);
+  bool nothing = returns_nothing(swift);
+  free(swift);
   apx_gap(what);
+  if (!nothing) apx_fail(134, "the app called the %s, which the Linux runner does not have", what);
 }

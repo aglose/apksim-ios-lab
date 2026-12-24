@@ -2,6 +2,8 @@
 
 NSErrorDomain const NSURLErrorDomain = @"NSURLErrorDomain";
 NSString *const NSURLErrorFailingURLErrorKey = @"NSErrorFailingURLKey", *const NSURLErrorFailingURLStringErrorKey = @"NSErrorFailingURLStringKey",
+    *const NSURLErrorBackgroundTaskCancelledReasonKey = @"NSURLErrorBackgroundTaskCancelledReasonKey",
+    *const NSURLErrorNetworkUnavailableReasonKey = @"NSURLErrorNetworkUnavailableReasonKey",
     *const NSErrorFailingURLStringKey = @"NSErrorFailingURLStringKey",
     *const NSURLErrorFailingURLPeerTrustErrorKey = @"NSURLErrorFailingURLPeerTrustErrorKey",
     *const NSURLSessionDownloadTaskResumeData = @"NSURLSessionDownloadTaskResumeData";

@@ -119,6 +119,7 @@
 @implementation NSMutableURLRequest
 @dynamic URL, cachePolicy, timeoutInterval, mainDocumentURL, networkServiceType, allowsCellularAccess, allowsExpensiveNetworkAccess,
     allowsConstrainedNetworkAccess;
+- (id)copyWithZone:(NSZone *)zone { return [self _apxCopyInto:[NSMutableURLRequest class]]; }  // Swift's URLRequest casts it to that
 - (void)setURL:(NSURL *)u { _URL = [u copy]; }
 - (void)setCachePolicy:(NSURLRequestCachePolicy)p { _policy = p; }
 - (void)setTimeoutInterval:(NSTimeInterval)t {

@@ -16,11 +16,18 @@ typedef NS_OPTIONS(uint64_t, NSTextCheckingType) {
   NSTextCheckingTypeTransitInformation = 1ULL << 12
 };
 enum { NSTextCheckingAllTypes = 0xffffffffffffffffULL };
-typedef NSString *NSTextCheckingKey;
-FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingNameKey, NSTextCheckingJobTitleKey,
-    NSTextCheckingOrganizationKey, NSTextCheckingStreetKey, NSTextCheckingCityKey, NSTextCheckingStateKey,
-    NSTextCheckingZIPKey, NSTextCheckingCountryKey, NSTextCheckingPhoneKey, NSTextCheckingAirlineKey,
-    NSTextCheckingFlightKey;
+typedef NSString *NSTextCheckingKey NS_TYPED_EXTENSIBLE_ENUM;
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingNameKey NS_SWIFT_NAME(name);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingJobTitleKey NS_SWIFT_NAME(jobTitle);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingOrganizationKey NS_SWIFT_NAME(organization);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingStreetKey NS_SWIFT_NAME(street);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingCityKey NS_SWIFT_NAME(city);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingStateKey NS_SWIFT_NAME(state);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingZIPKey NS_SWIFT_NAME(zip);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingCountryKey NS_SWIFT_NAME(country);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingPhoneKey NS_SWIFT_NAME(phone);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingAirlineKey NS_SWIFT_NAME(airline);
+FOUNDATION_EXPORT NSTextCheckingKey const NSTextCheckingFlightKey NS_SWIFT_NAME(flight);
 typedef uint64_t NSTextCheckingTypes;
 @interface NSTextCheckingResult : NSObject <NSCopying, NSSecureCoding>
 @property(readonly) NSTextCheckingType resultType;

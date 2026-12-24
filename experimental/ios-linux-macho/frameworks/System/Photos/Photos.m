@@ -104,6 +104,34 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
   return !a ? PHAuthorizationStatusNotDetermined : a < 0 ? PHAuthorizationStatusDenied
       : a == 2 ? PHAuthorizationStatusLimited : PHAuthorizationStatusAuthorized;
 }
+@implementation PHObjectChangeDetails
+@end
+@implementation PHFetchResultChangeDetails
++ (instancetype)changeDetailsFromFetchResult:(PHFetchResult *)from toFetchResult:(PHFetchResult *)to changedObjects:(NSArray *)changed {
+  PHFetchResultChangeDetails *d = [self new];
+  NSMutableArray *before = [NSMutableArray array], *after = [NSMutableArray array];
+  for (id o in from) [before addObject:o];
+  for (id o in to) [after addObject:o];
+  d->_fetchResultBeforeChanges = from;
+  d->_fetchResultAfterChanges = to;
+  d->_hasIncrementalChanges = YES;
+  d->_removedIndexes = [before indexesOfObjectsPassingTest:^BOOL(id o, NSUInteger i, BOOL *stop) { return ![after containsObject:o]; }];
+  d->_insertedIndexes = [after indexesOfObjectsPassingTest:^BOOL(id o, NSUInteger i, BOOL *stop) { return ![before containsObject:o]; }];
+  d->_changedIndexes = [after indexesOfObjectsPassingTest:^BOOL(id o, NSUInteger i, BOOL *stop) {
+    return [before containsObject:o] && [changed containsObject:o];
+  }];
+  d->_removedObjects = [before objectsAtIndexes:d->_removedIndexes];
+  d->_insertedObjects = [after objectsAtIndexes:d->_insertedIndexes];
+  d->_changedObjects = [after objectsAtIndexes:d->_changedIndexes];
+  return d;
+}
+- (void)enumerateMovesWithBlock:(void (^)(NSUInteger, NSUInteger))handler {
+}
+@end
+@implementation PHChange
+- (PHObjectChangeDetails *)changeDetailsForObject:(PHObject *)object { return nil; }
+- (PHFetchResultChangeDetails *)changeDetailsForFetchResult:(PHFetchResult *)result { return nil; }
+@end
 @implementation PHPhotoLibrary
 + (PHPhotoLibrary *)sharedPhotoLibrary {
   static PHPhotoLibrary *shared;

@@ -20,8 +20,9 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
 LLVM = "/usr/lib/llvm-18/bin/"
 SDK = HERE / "sdk" / "include"
-# Called by the Objective-C runtime or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
-KNOWN = {".cxx_destruct", "_cfTypeID", "attributedMessage", "setAttributedMessage:", "titleTextColor",
+# Called by the Objective-C runtime, by Swift's library or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
+KNOWN = {".cxx_destruct", "rangeCount", "_indexOfRangeContainingIndex:", "getObjects:count:", "newTaggedNSStringWithASCIIBytes_:length_:", "_fastCStringContents:", "_fastCharacterContents",
+         "_cfTypeID", "attributedMessage", "setAttributedMessage:", "titleTextColor",
          "setTitleTextColor:", "_isTransitioning", "_setTabBar:", "_setNavigationBar:", "_clearButton",
          "_setCancelButtonText:", "imageTintColor", "setImageTintColor:", "highlightsToday", "setHighlightsToday:",
          "statusBar", "statusBarWindow", "textInputTraits", "setAccessoryActionSegueTemplate:",

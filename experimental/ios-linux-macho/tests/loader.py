@@ -245,6 +245,8 @@ def main():
                     libs = [f"Payload/{q.stem}.app/{q.stem}"]  # an app with frameworks does not load without its bundle
                     alone += 1
                 for n in libs:
+                    if b"/usr/lib/swift/" in z.read(n):
+                        continue  # it needs Swift's libraries, which are not there
                     (t / f"{q.stem}-binary").write_bytes(z.read(n))
                     fixtures.append(t / f"{q.stem}-binary")
         if len(sys.argv) > 2:

@@ -3,9 +3,9 @@
 #include <Foundation/NSDictionary.h>
 @class NSNumber, NSURL;
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSProgressKind;
-typedef NSString *NSProgressUserInfoKey;
-typedef NSString *NSProgressFileOperationKind;
+typedef NSString *NSProgressKind NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(ProgressKind);
+typedef NSString *NSProgressUserInfoKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(ProgressUserInfoKey);
+typedef NSString *NSProgressFileOperationKind NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(Progress.FileOperationKind);
 @interface NSProgress : NSObject
 + (nullable NSProgress *)currentProgress;
 + (NSProgress *)progressWithTotalUnitCount:(int64_t)unitCount;
@@ -39,12 +39,12 @@ typedef NSString *NSProgressFileOperationKind;
 - (void)resume;
 @property(readonly, copy) NSDictionary<NSProgressUserInfoKey, id> *userInfo;
 @property(nullable, copy) NSProgressKind kind;
-@property(nullable, copy) NSNumber *estimatedTimeRemaining;
-@property(nullable, copy) NSNumber *throughput;
+@property(nullable, copy) NSNumber *estimatedTimeRemaining NS_REFINED_FOR_SWIFT;
+@property(nullable, copy) NSNumber *throughput NS_REFINED_FOR_SWIFT;
 @property(nullable, copy) NSProgressFileOperationKind fileOperationKind;
 @property(nullable, copy) NSURL *fileURL;
-@property(nullable, copy) NSNumber *fileTotalCount;
-@property(nullable, copy) NSNumber *fileCompletedCount;
+@property(nullable, copy) NSNumber *fileTotalCount NS_REFINED_FOR_SWIFT;
+@property(nullable, copy) NSNumber *fileCompletedCount NS_REFINED_FOR_SWIFT;
 @end
 @protocol NSProgressReporting <NSObject>
 @property(readonly) NSProgress *progress;

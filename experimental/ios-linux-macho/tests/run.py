@@ -3,8 +3,8 @@
 
   tests/run.py [-j N] [-v] [NAME...]     default: every app with a check.py, the prebuilt fixtures, and those of thirdparty/ that are built
 
-The apps of swift/fixtures/, which only Xcode can build, are run when their .ipa files are in build/swift-fixtures/ (the artifact
-of .github/workflows/ios-swift-fixtures.yml): Counter-ios15 is Counter built for iOS 15 and later.
+The apps of swift/fixtures/ are run as build.py makes them (those without SwiftUI), and as Xcode does when their .ipa files are in
+build/swift-fixtures/ (the artifact of .github/workflows/ios-swift-fixtures.yml): Counter-ios15 is Counter built for iOS 15 and later.
 
 Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py
 does not list, or when the runner does not end with status 0. A check.py for an app whose main returns by itself says
@@ -23,9 +23,20 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from apptest import App, Failure, HERE, OUT, end_apps_with_us  # noqa: E402
 
 
+LOADING = threading.Lock()
+
+
 def load(path):
+    """Runs a check.py; the modules that it brings from beside it are its own, as another's may have the same name."""
     module = {"__file__": str(path), "__name__": "check"}
-    exec(compile(path.read_text(), str(path), "exec"), module)
+    with LOADING:
+        paths, had = list(sys.path), set(sys.modules)
+        exec(compile(path.read_text(), str(path), "exec"), module)
+        added = [p for p in sys.path if p not in paths]
+        for name in set(sys.modules) - had:
+            if any((getattr(sys.modules[name], "__file__", None) or "").startswith(p + os.sep) for p in added):
+                del sys.modules[name]
+        sys.path[:] = paths
     return module
 
 
@@ -73,10 +84,16 @@ def main():
     third = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "thirdparty" / "apps").glob("*/check.py"))}
     tests.update({n: t for n, t in third.items() if t[1].exists() or n in a.names})
     tests.update({c.stem: (c, HERE / "fixtures" / (c.stem + ".ipa")) for c in sorted((HERE / "tests" / "fixtures").glob("*.py"))})
+    fixtures = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "swift" / "fixtures").glob("*/check.py"))}
+    tests.update({n: t for n, t in fixtures.items() if t[1].exists()})
     for ipa in sorted((OUT / "swift-fixtures").glob("*.ipa")):
         c = HERE / "swift" / "fixtures" / ipa.stem.split("-")[0] / "check.py"
         if c.exists():
             tests[ipa.stem] = c, ipa
+    for n, (c, ipa) in list(tests.items()):  # build.py leaves these out where Swift's libraries are not built
+        if n not in a.names and not ipa.exists() and any(c.parent.rglob("*.swift")) and c.parent.parent.name == "apps":
+            print(f"SKIP {n}: not built, for want of Swift's libraries (swift/build.py)", flush=True)
+            del tests[n]
     unknown = [n for n in a.names if n not in tests]
     if unknown:
         sys.exit(f"no such test: {', '.join(unknown)}; there are {', '.join(tests)}")

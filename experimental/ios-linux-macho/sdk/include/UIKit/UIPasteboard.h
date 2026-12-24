@@ -2,13 +2,14 @@
 #define APX_UIPASTEBOARD_H
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UIColor, UIImage;
-typedef NSString *UIPasteboardName NS_TYPED_EXTENSIBLE_ENUM;
-typedef NSString *UIPasteboardOption NS_TYPED_ENUM;
+typedef NSString *UIPasteboardName NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(UIPasteboard.Name);
+typedef NSString *UIPasteboardOption NS_TYPED_ENUM NS_SWIFT_NAME(UIPasteboard.OptionsKey);
 UIKIT_EXTERN UIPasteboardName const UIPasteboardNameGeneral;
 @interface UIPasteboard : NSObject
 @property(class, nonatomic, readonly) UIPasteboard *generalPasteboard;
-+ (UIPasteboard *)pasteboardWithName:(UIPasteboardName)pasteboardName create:(BOOL)create;
++ (nullable UIPasteboard *)pasteboardWithName:(UIPasteboardName)pasteboardName create:(BOOL)create;
 + (UIPasteboard *)pasteboardWithUniqueName;
 + (void)removePasteboardWithName:(UIPasteboardName)pasteboardName;
 @property(readonly, nonatomic) UIPasteboardName name;
@@ -17,8 +18,8 @@ UIKIT_EXTERN UIPasteboardName const UIPasteboardNameGeneral;
 @property(readonly, nonatomic) NSInteger changeCount;
 @property(nonatomic, readonly) NSArray<NSString *> *pasteboardTypes;
 - (BOOL)containsPasteboardTypes:(NSArray<NSString *> *)pasteboardTypes;
-- (NSData *)dataForPasteboardType:(NSString *)pasteboardType;
-- (id)valueForPasteboardType:(NSString *)pasteboardType;
+- (nullable NSData *)dataForPasteboardType:(NSString *)pasteboardType;
+- (nullable id)valueForPasteboardType:(NSString *)pasteboardType;
 - (void)setValue:(id)value forPasteboardType:(NSString *)pasteboardType;
 - (void)setData:(NSData *)data forPasteboardType:(NSString *)pasteboardType;
 @property(readonly, nonatomic) NSInteger numberOfItems;
@@ -26,18 +27,24 @@ UIKIT_EXTERN UIPasteboardName const UIPasteboardNameGeneral;
 - (void)addItems:(NSArray<NSDictionary<NSString *, id> *> *)items;
 - (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items
          options:(NSDictionary<UIPasteboardOption, id> *)options;
-@property(nonatomic, copy) NSString *string;
-@property(nonatomic, copy) NSArray<NSString *> *strings;
-@property(nonatomic, copy) NSURL *URL;
-@property(nonatomic, copy) NSArray<NSURL *> *URLs;
-@property(nonatomic, copy) UIImage *image;
-@property(nonatomic, copy) NSArray<UIImage *> *images;
-@property(nonatomic, copy) UIColor *color;
-@property(nonatomic, copy) NSArray<UIColor *> *colors;
-@property(nonatomic, readonly) BOOL hasStrings, hasURLs, hasImages, hasColors;
+@property(nonatomic, copy, nullable) NSString *string;
+@property(nonatomic, copy, nullable) NSArray<NSString *> *strings;
+@property(nonatomic, copy, nullable) NSURL *URL;
+@property(nonatomic, copy, nullable) NSArray<NSURL *> *URLs;
+@property(nonatomic, copy, nullable) UIImage *image;
+@property(nonatomic, copy, nullable) NSArray<UIImage *> *images;
+@property(nonatomic, copy, nullable) UIColor *color;
+@property(nonatomic, copy, nullable) NSArray<UIColor *> *colors;
+@property(nonatomic, readonly) BOOL hasStrings;
+@property(nonatomic, readonly) BOOL hasURLs;
+@property(nonatomic, readonly) BOOL hasImages;
+@property(nonatomic, readonly) BOOL hasColors;
 @end
-UIKIT_EXTERN NSNotificationName const UIPasteboardChangedNotification, UIPasteboardRemovedNotification;
-UIKIT_EXTERN NSString *const UIPasteboardChangedTypesAddedKey, *const UIPasteboardChangedTypesRemovedKey;
+UIKIT_EXTERN NSNotificationName const UIPasteboardChangedNotification NS_SWIFT_NAME(UIPasteboard.changedNotification);
+UIKIT_EXTERN NSNotificationName const UIPasteboardRemovedNotification NS_SWIFT_NAME(UIPasteboard.removedNotification);
+UIKIT_EXTERN NSString *const UIPasteboardChangedTypesAddedKey NS_SWIFT_NAME(UIPasteboard.changedTypesAddedUserInfoKey);
+UIKIT_EXTERN NSString *const UIPasteboardChangedTypesRemovedKey NS_SWIFT_NAME(UIPasteboard.changedTypesRemovedUserInfoKey);
 UIKIT_EXTERN UIPasteboardOption const UIPasteboardOptionExpirationDate, UIPasteboardOptionLocalOnly;
-UIKIT_EXTERN NSString *const UIPasteboardTypeAutomatic;
+UIKIT_EXTERN NSString *const UIPasteboardTypeAutomatic NS_SWIFT_NAME(UIPasteboard.typeAutomatic);
+NS_ASSUME_NONNULL_END
 #endif

@@ -4,7 +4,8 @@
 #include <Foundation/NSDate.h>
 @class NSTimer, NSArray<ObjectType>, NSString;
 NS_ASSUME_NONNULL_BEGIN
-FOUNDATION_EXPORT NSRunLoopMode const NSDefaultRunLoopMode, NSRunLoopCommonModes;
+FOUNDATION_EXPORT NSRunLoopMode const NSDefaultRunLoopMode NS_SWIFT_NAME(default);
+FOUNDATION_EXPORT NSRunLoopMode const NSRunLoopCommonModes NS_SWIFT_NAME(common);
 @interface NSPort : NSObject <NSCopying>
 + (NSPort *)port;
 - (void)invalidate;

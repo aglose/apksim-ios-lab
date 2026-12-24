@@ -1,5 +1,6 @@
 // What the checks of tests/host.py share: the kit's root class (MiniKit.m) and CHECK.
 #include <dispatch/dispatch.h>
+#include <objc/NSObject.h>
 #include <objc/message.h>
 #include <objc/objc-internal.h>
 #include <objc/runtime.h>
@@ -10,11 +11,6 @@
 #include <string.h>
 #include <unistd.h>
 
-@protocol NSObject @end
-@interface NSObject <NSObject> { Class isa; }
-+ (instancetype)alloc; + (instancetype)new; + (Class)class; + (Class)superclass; + (BOOL)respondsToSelector:(SEL)s;
-- (instancetype)init; - (Class)class; - (BOOL)isKindOfClass:(Class)c; - (BOOL)respondsToSelector:(SEL)s; - (id)copy;
-@end
 @interface NSString : NSObject - (const char *)UTF8String; - (unsigned long)length; @end
 #define SOURCE(kind) ((dispatch_source_type_t)&_dispatch_source_type_##kind)
 

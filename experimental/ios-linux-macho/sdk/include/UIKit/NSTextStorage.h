@@ -6,18 +6,19 @@
 #import <UIKit/UIKitDefines.h>
 #import <UIKit/UIGeometry.h>
 #import <UIKit/NSParagraphStyle.h>
+NS_ASSUME_NONNULL_BEGIN
 @class NSLayoutManager, NSTextStorage, NSTextContainer, UIBezierPath, UIFont;
 
 typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
   NSTextStorageEditedAttributes = 1 << 0, NSTextStorageEditedCharacters = 1 << 1,
-};
+} NS_SWIFT_NAME(NSTextStorage.EditActions);
 
 @protocol NSTextLayoutOrientationProvider
 @end
 
 @interface NSTextContainer : NSObject <NSSecureCoding>
 - (instancetype)initWithSize:(CGSize)size;
-@property (nonatomic, assign) NSLayoutManager *layoutManager;
+@property(nonatomic, assign, nullable) NSLayoutManager *layoutManager;
 - (void)replaceLayoutManager:(NSLayoutManager *)newLayoutManager;
 @property (nonatomic) CGSize size;  // 0 or less: no limit
 @property (nonatomic, copy) NSArray<UIBezierPath *> *exclusionPaths;
@@ -25,14 +26,15 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 @property (nonatomic) CGFloat lineFragmentPadding;
 @property (nonatomic) NSUInteger maximumNumberOfLines;
 @property (nonatomic, readonly, getter=isSimpleRectangularTextContainer) BOOL simpleRectangularTextContainer;
-@property (nonatomic) BOOL widthTracksTextView, heightTracksTextView;
+@property (nonatomic) BOOL widthTracksTextView;
+@property (nonatomic) BOOL heightTracksTextView;
 @end
 
 @protocol NSLayoutManagerDelegate <NSObject>
 @optional
 - (void)layoutManagerDidInvalidateLayout:(NSLayoutManager *)sender;
 - (void)layoutManager:(NSLayoutManager *)layoutManager
-    didCompleteLayoutForTextContainer:(NSTextContainer *)textContainer
+    didCompleteLayoutForTextContainer:(nullable NSTextContainer *)textContainer
                                 atEnd:(BOOL)layoutFinishedFlag;
 - (CGFloat)layoutManager:(NSLayoutManager *)layoutManager
     lineSpacingAfterGlyphAtIndex:(NSUInteger)glyphIndex
@@ -40,16 +42,19 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 @end
 
 @interface NSLayoutManager : NSObject <NSSecureCoding>
-@property (nonatomic, assign) NSTextStorage *textStorage;
+@property(nonatomic, assign, nullable) NSTextStorage *textStorage;
 @property (nonatomic, readonly) NSArray<NSTextContainer *> *textContainers;
 - (void)addTextContainer:(NSTextContainer *)container;
 - (void)insertTextContainer:(NSTextContainer *)container atIndex:(NSUInteger)index;
 - (void)removeTextContainerAtIndex:(NSUInteger)index;
 - (void)textContainerChangedGeometry:(NSTextContainer *)container;
-@property (nonatomic, weak) id<NSLayoutManagerDelegate> delegate;
-@property (nonatomic) BOOL showsInvisibleCharacters, showsControlCharacters;
+@property (nonatomic, weak, nullable) id<NSLayoutManagerDelegate> delegate;
+@property (nonatomic) BOOL showsInvisibleCharacters;
+@property (nonatomic) BOOL showsControlCharacters;
 @property (nonatomic) CGFloat hyphenationFactor;
-@property (nonatomic) BOOL usesFontLeading, usesDefaultHyphenation, limitsLayoutForSuspiciousContents;
+@property (nonatomic) BOOL usesFontLeading;
+@property (nonatomic) BOOL usesDefaultHyphenation;
+@property (nonatomic) BOOL limitsLayoutForSuspiciousContents;
 @property (nonatomic) BOOL allowsNonContiguousLayout;
 @property (nonatomic, readonly) BOOL hasNonContiguousLayout;
 
@@ -80,8 +85,8 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 - (NSUInteger)firstUnlaidCharacterIndex;
 - (NSUInteger)firstUnlaidGlyphIndex;
 
-- (NSTextContainer *)textContainerForGlyphAtIndex:(NSUInteger)glyphIndex effectiveRange:(NSRangePointer)effectiveRange;
-- (NSTextContainer *)textContainerForGlyphAtIndex:(NSUInteger)glyphIndex
+- (nullable NSTextContainer *)textContainerForGlyphAtIndex:(NSUInteger)glyphIndex effectiveRange:(NSRangePointer)effectiveRange;
+- (nullable NSTextContainer *)textContainerForGlyphAtIndex:(NSUInteger)glyphIndex
                                    effectiveRange:(NSRangePointer)effectiveRange
                           withoutAdditionalLayout:(BOOL)flag;
 - (CGRect)usedRectForTextContainer:(NSTextContainer *)container;
@@ -93,8 +98,9 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 - (CGRect)lineFragmentUsedRectForGlyphAtIndex:(NSUInteger)glyphIndex
                                effectiveRange:(NSRangePointer)effectiveRange
                       withoutAdditionalLayout:(BOOL)flag;
-@property (nonatomic, readonly) CGRect extraLineFragmentRect, extraLineFragmentUsedRect;
-@property (nonatomic, readonly) NSTextContainer *extraLineFragmentTextContainer;
+@property (nonatomic, readonly) CGRect extraLineFragmentRect;
+@property (nonatomic, readonly) CGRect extraLineFragmentUsedRect;
+@property(nonatomic, readonly, nullable) NSTextContainer *extraLineFragmentTextContainer;
 - (CGPoint)locationForGlyphAtIndex:(NSUInteger)glyphIndex;
 - (NSRange)truncatedGlyphRangeInLineFragmentForGlyphAtIndex:(NSUInteger)glyphIndex;
 
@@ -104,12 +110,12 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 - (NSRange)glyphRangeForBoundingRectWithoutAdditionalLayout:(CGRect)bounds inTextContainer:(NSTextContainer *)container;
 - (NSUInteger)glyphIndexForPoint:(CGPoint)point
                   inTextContainer:(NSTextContainer *)container
-    fractionOfDistanceThroughGlyph:(CGFloat *)partialFraction;
+    fractionOfDistanceThroughGlyph:(nullable CGFloat *)partialFraction;
 - (NSUInteger)glyphIndexForPoint:(CGPoint)point inTextContainer:(NSTextContainer *)container;
 - (CGFloat)fractionOfDistanceThroughGlyphForPoint:(CGPoint)point inTextContainer:(NSTextContainer *)container;
 - (NSUInteger)characterIndexForPoint:(CGPoint)point
                              inTextContainer:(NSTextContainer *)container
-    fractionOfDistanceBetweenInsertionPoints:(CGFloat *)partialFraction;
+    fractionOfDistanceBetweenInsertionPoints:(nullable CGFloat *)partialFraction;
 - (void)enumerateLineFragmentsForGlyphRange:(NSRange)glyphRange
                                  usingBlock:(void (^)(CGRect rect, CGRect usedRect, NSTextContainer *textContainer,
                                                       NSRange glyphRange, BOOL *stop))block;
@@ -141,7 +147,7 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 @property (nonatomic, readonly) NSTextStorageEditActions editedMask;
 @property (nonatomic, readonly) NSRange editedRange;
 @property (nonatomic, readonly) NSInteger changeInLength;
-@property (nonatomic, weak) id<NSTextStorageDelegate> delegate;
+@property (nonatomic, weak, nullable) id<NSTextStorageDelegate> delegate;
 - (void)edited:(NSTextStorageEditActions)editedMask range:(NSRange)editedRange changeInLength:(NSInteger)delta;
 - (void)processEditing;
 @property (nonatomic, readonly) BOOL fixesAttributesLazily;
@@ -151,6 +157,8 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 @interface NSMutableAttributedString (NSMutableAttributedStringKitAdditions)
 - (void)fixAttributesInRange:(NSRange)range;
 @end
-UIKIT_EXTERN NSNotificationName const NSTextStorageWillProcessEditingNotification,
-    NSTextStorageDidProcessEditingNotification;
+UIKIT_EXTERN NSNotificationName const NSTextStorageWillProcessEditingNotification
+    NS_SWIFT_NAME(NSTextStorage.willProcessEditingNotification);
+UIKIT_EXTERN NSNotificationName const NSTextStorageDidProcessEditingNotification NS_SWIFT_NAME(NSTextStorage.didProcessEditingNotification);
+NS_ASSUME_NONNULL_END
 #endif

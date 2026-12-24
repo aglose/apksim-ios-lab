@@ -158,13 +158,20 @@ static bool peek(uint64_t addr, void *out, size_t n) {
   return ok;
 }
 static void backtrace_from(uint64_t fp, int depth) {
-  uint64_t f[2];
+  uint64_t f[2], context = 0;
+  char s[512];
   for (; depth < 64 && fp && !(fp & 15) && peek(fp, f, sizeof f) && f[1]; depth++) {
-    char s[512];
+    // The frame of an asynchronous Swift function: the context of its call lies below, and who called it is not on the stack.
+    if (f[0] >> 60 == 1 && !context && !peek(fp - 8, &context, 8)) context = 0;
+    f[0] &= ~(1ull << 60);
     apx_symbolize((void *)(f[1] - 4), s, sizeof s);
     fprintf(stderr, "  #%d %s\n", depth, s);
     if (f[0] <= fp) break;
     fp = f[0];
+  }
+  for (int i = 0; i < 64 && context && !(context & 7) && peek(context, f, sizeof f) && f[1]; i++, context = f[0]) {
+    apx_symbolize((void *)f[1], s, sizeof s);
+    fprintf(stderr, "  %s %s\n", i ? "           " : "awaited by:", s);
   }
 }
 void apx_fail(int code, const char *fmt, ...) {
@@ -184,15 +191,32 @@ void apx_fail(int code, const char *fmt, ...) {
 void apx_exit(int code, const char *why) { finish(code, why ? why : "the app ended"); }
 static const char *_Atomic abort_message;
 void apx_crash_message(const char *why) { abort_message = why; }
+// What a library left for the crash report, as Swift's runtime does before it stops: {version, message, ...} in its own section.
+static bool crash_info(char *why, size_t cap) {
+  for (int i = 0; i < apx_image_count; i++) {
+    unsigned long size;
+    uint64_t *at = apx_image_section(apx_images[i], "__DATA", "__crash_info", &size), info[2];
+    size_t n = 0;
+    if (!at || size < sizeof info || !peek((uint64_t)at, info, sizeof info) || !info[1]) continue;
+    while (n + 1 < cap && peek(info[1] + n, why + n, 1) && why[n]) n++;
+    why[n] = 0;
+    while (n && why[n - 1] == '\n') why[--n] = 0;
+    if (n) return true;
+  }
+  return false;
+}
 static void on_crash(int sig, siginfo_t *info, void *context) {
   if (reporting) _exit(134);
   reporting = true;
   const ucontext_t *u = context;
   const mcontext_t *m = &u->uc_mcontext;
-  char at[512], why[700];
+  char at[512], why[2048];
   apx_symbolize((void *)m->pc, at, sizeof at);
   bool overflow = sig == SIGSEGV && llabs((int64_t)((uint64_t)info->si_addr - m->sp)) < 65536 && (uint64_t)info->si_addr > 4096;
   if (sig == SIGABRT && abort_message) snprintf(why, sizeof why, "%s", abort_message);
+  else if (sig == SIGSEGV && apx_missing_at(info->si_addr))
+    snprintf(why, sizeof why, "the app used %s, which the Linux runner does not have, in %s", apx_swift_name(apx_missing_at(info->si_addr)), at);
+  else if ((sig == SIGTRAP || sig == SIGABRT || sig == SIGILL) && crash_info(why, sizeof why)) {}
   else snprintf(why, sizeof why, "native crash: %s%s%s in %s", overflow ? "stack overflow (" : "", strsignal(sig), overflow ? ")" : "", at);
   fprintf(stderr, "[apksim] fatal: %s (address %p)\n  #0 %s\n", why, info->si_addr, at);
   char lr[512];
@@ -629,8 +653,8 @@ static void *first_frame_thread(void *arg) {
 
 // ---- Launch ----
 static const char usage[] =
-    "usage: apksim-ios-linux [options] APP.ipa|APP.app|APP.app.zip\n"
-    "Runs an unencrypted arm64 iOS app written in Objective-C on Linux, without a Mac.\n"
+    "usage: apksim-ios-linux [options] APP.ipa|APP.app|APP.app.zip [-- the app's arguments]\n"
+    "Runs an unencrypted arm64 iOS app written in Objective-C or Swift on Linux, without a Mac.\n"
     "  --control PORT|auto            TCP control channel (docs/internals/ios-protocol.md)\n"
     "  --control-bind ADDR            address to listen on (default 127.0.0.1)\n"
     "  --control-token-file FILE      ask for `auth TOKEN` first\n"
@@ -702,8 +726,10 @@ int main(int argc, char **argv) {
   static double timeout;
   bool fresh = false;
   ApksimControlConfig cfg = {.announce_port = true, .backend_name = "linux"};
+  char **own = NULL;  // what follows --, for the app: as in `-AppleLanguages '(fr)'` of a scheme in Xcode
   for (int i = 1; i < argc; i++) {
     const char *a = argv[i], *v = NULL, *eq = strchr(a, '=');
+    if (!strcmp(a, "--")) { own = argv + i + 1; break; }
     if (a[0] != '-') { if (target) die("more than one app given: %s and %s", target, a); target = a; continue; }
     if (!strcmp(a, "-h") || !strcmp(a, "--help")) { fputs(usage, stdout); return 0; }
     if (!strcmp(a, "--fresh")) { fresh = true; continue; }
@@ -788,6 +814,10 @@ int main(int argc, char **argv) {
   char *exec = apx_plist_string(path, "CFBundleExecutable"), *id = apx_plist_string(path, "CFBundleIdentifier");
   if (!exec || strchr(exec, '/')) die("%s: no usable CFBundleExecutable in Info.plist", bundle);
   if (!id || strchr(id, '/') || id[0] == '.') die("%s: no usable CFBundleIdentifier in Info.plist", bundle);
+  char *minimum = apx_plist_string(path, "MinimumOSVersion");
+  // iOS would not install it. It starts here, and what it uses of the newer system is a gap when it does.
+  if (minimum && atoi(minimum) > APX_IOS_MAJOR) fprintf(stderr, "[apksim] the app is made for iOS %s and later; the runner is iOS %d\n", minimum, APX_IOS_MAJOR);
+  free(minimum);
   apx_set_param("bundlePath", bundle);
   apx_set_param("bundleId", id);
   apx_set_param("execName", exec);
@@ -826,9 +856,12 @@ int main(int argc, char **argv) {
   if (!kit) { snprintf(path, sizeof path, "%s/ApksimKit.dylib", exe); kit = strdup(path); }
   snprintf(path, sizeof path, "%s/libc++.1.dylib", exe);
   apx_set_param("cxxLibrary", getenv("APKSIM_IOS_CXX") ? getenv("APKSIM_IOS_CXX") : path);
+  snprintf(path, sizeof path, "%s/swift/lib", exe);
+  apx_set_param("swiftLibraries", getenv("APKSIM_IOS_SWIFT") ? getenv("APKSIM_IOS_SWIFT") : path);
   snprintf(path, sizeof path, "%s/%s", bundle, exec);
-  apx_argv = calloc(2, sizeof *apx_argv);
+  apx_argv = calloc((size_t)argc + 2, sizeof *apx_argv);
   apx_argv[0] = strdup(path);
+  while (own && *own) apx_argv[apx_argc++] = *own++;
 
   apx_dispatch_early_init();
   apx_objc_init();

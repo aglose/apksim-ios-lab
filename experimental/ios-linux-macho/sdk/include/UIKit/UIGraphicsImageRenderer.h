@@ -1,6 +1,7 @@
 #ifndef UIGRAPHICSIMAGERENDERER_H
 #define UIGRAPHICSIMAGERENDERER_H
 #import <UIKit/UIGraphicsRenderer.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UIGraphicsImageRendererContext, UIImage;
 typedef void (^UIGraphicsImageDrawingActions)(UIGraphicsImageRendererContext *rendererContext);
 typedef NS_ENUM(NSInteger, UIGraphicsImageRendererFormatRange) {
@@ -8,7 +9,7 @@ typedef NS_ENUM(NSInteger, UIGraphicsImageRendererFormatRange) {
   UIGraphicsImageRendererFormatRangeAutomatic = 0,
   UIGraphicsImageRendererFormatRangeExtended,
   UIGraphicsImageRendererFormatRangeStandard,
-};
+} NS_SWIFT_NAME(UIGraphicsImageRendererFormat.Range);
 
 @interface UIGraphicsImageRendererFormat : UIGraphicsRendererFormat
 @property(nonatomic) CGFloat scale;
@@ -26,8 +27,9 @@ typedef NS_ENUM(NSInteger, UIGraphicsImageRendererFormatRange) {
 - (instancetype)initWithSize:(CGSize)size;
 - (instancetype)initWithSize:(CGSize)size format:(UIGraphicsImageRendererFormat *)format;
 - (instancetype)initWithBounds:(CGRect)bounds format:(UIGraphicsImageRendererFormat *)format;
-- (UIImage *)imageWithActions:(UIGraphicsImageDrawingActions)actions;
-- (NSData *)PNGDataWithActions:(UIGraphicsImageDrawingActions)actions;
-- (NSData *)JPEGDataWithCompressionQuality:(CGFloat)compressionQuality actions:(UIGraphicsImageDrawingActions)actions;
+- (UIImage *)imageWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions;
+- (NSData *)PNGDataWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions;
+- (NSData *)JPEGDataWithCompressionQuality:(CGFloat)compressionQuality actions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions;
 @end
+NS_ASSUME_NONNULL_END
 #endif

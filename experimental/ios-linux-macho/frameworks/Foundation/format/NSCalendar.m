@@ -21,26 +21,28 @@ NSCalendarIdentifier const NSCalendarIdentifierGregorian = @"gregorian", NSCalen
 
 // ---- NSDateComponents ----
 enum { iEra, iYear, iMonth, iDay, iHour, iMinute, iSecond, iNanosecond, iWeekday, iWeekdayOrdinal, iQuarter,
-       iWeekOfMonth, iWeekOfYear, iYearForWeekOfYear, iCount };
+       iWeekOfMonth, iWeekOfYear, iYearForWeekOfYear, iDayOfYear, iCount };
 static const NSCalendarUnit component_units[iCount] = {NSCalendarUnitEra,        NSCalendarUnitYear,
                                                        NSCalendarUnitMonth,      NSCalendarUnitDay,
                                                        NSCalendarUnitHour,       NSCalendarUnitMinute,
                                                        NSCalendarUnitSecond,     NSCalendarUnitNanosecond,
                                                        NSCalendarUnitWeekday,    NSCalendarUnitWeekdayOrdinal,
                                                        NSCalendarUnitQuarter,    NSCalendarUnitWeekOfMonth,
-                                                       NSCalendarUnitWeekOfYear, NSCalendarUnitYearForWeekOfYear};
+                                                       NSCalendarUnitWeekOfYear, NSCalendarUnitYearForWeekOfYear,
+                                                       NSCalendarUnitDayOfYear};
 static NSString *const component_names[iCount] = {@"Era",          @"Calendar Year",
                                                   @"Month",        @"Day",
                                                   @"Hour",         @"Minute",
                                                   @"Second",       @"Nanosecond",
                                                   @"Weekday",      @"Weekday Ordinal",
                                                   @"Quarter",      @"Week of Month",
-                                                  @"Week of Year", @"Year for Week of Year"};
+                                                  @"Week of Year", @"Year for Week of Year",
+                                                  @"Day of Year"};
 
 @interface NSDateComponents () {
  @package
   NSInteger _v[iCount];
-  BOOL _leap, _leapSet;
+  BOOL _leap, _leapSet, _repeated;
 }
 @end
 
@@ -68,10 +70,14 @@ COMPONENT(quarter, setQuarter, iQuarter)
 COMPONENT(weekOfMonth, setWeekOfMonth, iWeekOfMonth)
 COMPONENT(weekOfYear, setWeekOfYear, iWeekOfYear)
 COMPONENT(yearForWeekOfYear, setYearForWeekOfYear, iYearForWeekOfYear)
+COMPONENT(dayOfYear, setDayOfYear, iDayOfYear)
 - (NSInteger)week { return _v[iWeekOfYear]; }
 - (void)setWeek:(NSInteger)v { _v[iWeekOfYear] = v; }
 - (BOOL)isLeapMonth { return _leap; }
 - (void)setLeapMonth:(BOOL)leap { _leap = leap, _leapSet = YES; }
+- (BOOL)_apxLeapMonthIsSet { return _leapSet; }
+- (BOOL)isRepeatedDay { return _repeated; }
+- (void)setRepeatedDay:(BOOL)repeated { _repeated = repeated; }
 
 - (void)setValue:(NSInteger)value forComponent:(NSCalendarUnit)unit {
   for (int i = 0; i < iCount; i++)
@@ -101,14 +107,14 @@ COMPONENT(yearForWeekOfYear, setYearForWeekOfYear, iYearForWeekOfYear)
 - (id)copyWithZone:(NSZone *)zone {
   NSDateComponents *c = [[[self class] alloc] init];
   memcpy(c->_v, _v, sizeof _v);
-  c->_leap = _leap, c->_leapSet = _leapSet, c->_calendar = _calendar, c->_timeZone = _timeZone;
+  c->_leap = _leap, c->_leapSet = _leapSet, c->_repeated = _repeated, c->_calendar = _calendar, c->_timeZone = _timeZone;
   return c;
 }
 - (BOOL)isEqual:(id)object {
   if (object == self) return YES;
   if (![object isKindOfClass:[NSDateComponents class]]) return NO;
   NSDateComponents *o = object;
-  return !memcmp(o->_v, _v, sizeof _v) && o->_leap == _leap &&
+  return !memcmp(o->_v, _v, sizeof _v) && o->_leap == _leap && o->_repeated == _repeated &&
          (o->_calendar == _calendar || [o->_calendar isEqual:_calendar]) &&
          (o->_timeZone == _timeZone || [o->_timeZone isEqual:_timeZone]);
 }
@@ -233,11 +239,12 @@ static void take_locale(NSCalendar *c) {
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
-  [coder encodeObject:_identifier forKey:@"NS.identifier"];
-  [coder encodeObject:_zone forKey:@"NS.timezone"];
-  if (_locale) [coder encodeObject:_locale.localeIdentifier forKey:@"NS.localeID"];
-  [coder encodeInteger:_first forKey:@"NS.firstwkdy"];
-  [coder encodeInteger:_minimum forKey:@"NS.mindays"];
+  // Through the accessors: Swift's subclass keeps these elsewhere.
+  [coder encodeObject:self.calendarIdentifier forKey:@"NS.identifier"];
+  [coder encodeObject:self.timeZone forKey:@"NS.timezone"];
+  if (self.locale) [coder encodeObject:self.locale.localeIdentifier forKey:@"NS.localeID"];
+  [coder encodeInteger:self.firstWeekday forKey:@"NS.firstwkdy"];
+  [coder encodeInteger:self.minimumDaysInFirstWeek forKey:@"NS.mindays"];
 }
 - (id)copyWithZone:(NSZone *)zone {
   NSCalendar *c = [[NSCalendar alloc] initWithCalendarIdentifier:_identifier];
@@ -248,8 +255,9 @@ static void take_locale(NSCalendar *c) {
   if (object == self) return YES;
   if (![object isKindOfClass:[NSCalendar class]]) return NO;
   NSCalendar *o = object;
-  return [o->_identifier isEqualToString:_identifier] && [o->_zone isEqual:_zone] && o->_first == _first &&
-         o->_minimum == _minimum && (o->_locale == _locale || [o->_locale isEqual:_locale]);
+  return [o.calendarIdentifier isEqualToString:self.calendarIdentifier] && [o.timeZone isEqual:self.timeZone] &&
+         o.firstWeekday == self.firstWeekday && o.minimumDaysInFirstWeek == self.minimumDaysInFirstWeek &&
+         (o.locale == self.locale || [o.locale isEqual:self.locale]);
 }
 - (NSUInteger)hash { return _identifier.hash ^ _zone.hash; }
 - (NSString *)description {
@@ -278,7 +286,7 @@ static void take_locale(NSCalendar *c) {
 
 // ---- Names ----
 - (NSArray<NSString *> *)apx_names:(const char *)prefix from:(int)first count:(int)count {
-  int loc = APXLocaleIndex(_locale ?: NSLocale.systemLocale);
+  int loc = APXLocaleIndex(self.locale ?: NSLocale.systemLocale);
   NSMutableArray *out = [NSMutableArray arrayWithCapacity:count];
   for (int i = first; i < first + count; i++)
     [out addObject:[NSString stringWithUTF8String:APXLocF(loc, "%s.%d", prefix, i) ?: ""]];
@@ -304,8 +312,8 @@ NAMES(quarterSymbols, "Q.fw", 1, 4)
 NAMES(shortQuarterSymbols, "Q.fa", 1, 4)
 NAMES(standaloneQuarterSymbols, "Q.sw", 1, 4)
 NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
-- (NSString *)AMSymbol { return APXLocString(APXLocaleIndex(_locale ?: NSLocale.systemLocale), "P.fw.am"); }
-- (NSString *)PMSymbol { return APXLocString(APXLocaleIndex(_locale ?: NSLocale.systemLocale), "P.fw.pm"); }
+- (NSString *)AMSymbol { return APXLocString(APXLocaleIndex(self.locale ?: NSLocale.systemLocale), "P.fw.am"); }
+- (NSString *)PMSymbol { return APXLocString(APXLocaleIndex(self.locale ?: NSLocale.systemLocale), "P.fw.pm"); }
 
 // ---- Components ----
 - (NSDateComponents *)components:(NSCalendarUnit)flags fromDate:(NSDate *)date {
@@ -316,6 +324,7 @@ NAMES(shortStandaloneQuarterSymbols, "Q.sa", 1, 4)
   if (flags & NSCalendarUnitYear) c->_v[iYear] = era_year(f.year);
   if (flags & NSCalendarUnitMonth) c->_v[iMonth] = f.month, c->_leapSet = YES;
   if (flags & NSCalendarUnitDay) c->_v[iDay] = f.day;
+  if (flags & NSCalendarUnitDayOfYear) c->_v[iDayOfYear] = f.days - APXDaysFromDate(f.year, 1, 1) + 1;
   if (flags & NSCalendarUnitHour) c->_v[iHour] = f.hour;
   if (flags & NSCalendarUnitMinute) c->_v[iMinute] = f.minute;
   if (flags & NSCalendarUnitSecond) c->_v[iSecond] = f.second;
@@ -395,6 +404,8 @@ static long resolve_day(NSCalendar *c, const NSInteger *v) {
     long start = first_week(c, APXDaysFromDate(year, 1, 1)) + (value_or(v[iWeekOfYear], 1) - 1) * 7;
     return start + APXFloorMod(value_or(v[iWeekday], c->_first) - c->_first, 7);
   }
+  if (v[iDayOfYear] != UNDEFINED && v[iMonth] == UNDEFINED && v[iDay] == UNDEFINED && v[iWeekday] == UNDEFINED)
+    return APXDaysFromDate(year, 1, 1) + v[iDayOfYear] - 1;
   NSInteger month = value_or(v[iMonth], 1) - 1;
   year += APXFloorDiv(month, 12);
   long first = APXDaysFromDate(year, (int)APXFloorMod(month, 12) + 1, 1);

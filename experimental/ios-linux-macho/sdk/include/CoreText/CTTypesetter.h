@@ -8,8 +8,8 @@ CG_EXTERN CTTypesetterRef CTTypesetterCreateWithAttributedString(CFAttributedStr
 CG_EXTERN CTLineRef CTTypesetterCreateLine(CTTypesetterRef typesetter, CFRange stringRange);
 CG_EXTERN CFIndex CTTypesetterSuggestLineBreak(CTTypesetterRef typesetter, CFIndex startIndex, double width);
 CG_EXTERN CFIndex CTTypesetterSuggestClusterBreak(CTTypesetterRef typesetter, CFIndex startIndex, double width);
-CG_EXTERN CTTypesetterRef CTTypesetterCreateWithAttributedStringAndOptions(CFAttributedStringRef string,
-                                                                            CFDictionaryRef options);
+CG_EXTERN CTTypesetterRef _Nullable CTTypesetterCreateWithAttributedStringAndOptions(CFAttributedStringRef string,
+                                                                            CFDictionaryRef _Nullable options);
 CG_EXTERN CTLineRef CTTypesetterCreateLineWithOffset(CTTypesetterRef typesetter, CFRange stringRange, double offset);
 CG_EXTERN CFIndex CTTypesetterSuggestLineBreakWithOffset(CTTypesetterRef typesetter, CFIndex startIndex, double width,
                                                          double offset);

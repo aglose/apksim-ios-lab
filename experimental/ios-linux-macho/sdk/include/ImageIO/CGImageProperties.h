@@ -2,7 +2,7 @@
 #define CGIMAGEPROPERTIES_H
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
-typedef enum CGImagePropertyOrientation : uint32_t {
+typedef CF_ENUM(uint32_t, CGImagePropertyOrientation) {
   kCGImagePropertyOrientationUp = 1,
   kCGImagePropertyOrientationUpMirrored,
   kCGImagePropertyOrientationDown,
@@ -11,7 +11,8 @@ typedef enum CGImagePropertyOrientation : uint32_t {
   kCGImagePropertyOrientationRight,
   kCGImagePropertyOrientationRightMirrored,
   kCGImagePropertyOrientationLeft,
-} CGImagePropertyOrientation;
+};
+CG_BEGIN_AUDITED
 CG_EXTERN const CFStringRef kCGImagePropertyFileSize;
 CG_EXTERN const CFStringRef kCGImagePropertyPixelWidth;
 CG_EXTERN const CFStringRef kCGImagePropertyPixelHeight;
@@ -48,4 +49,5 @@ CG_EXTERN const CFStringRef kCGImagePropertyWebPDictionary;
 CG_EXTERN const CFStringRef kCGImagePropertyWebPLoopCount;
 CG_EXTERN const CFStringRef kCGImagePropertyWebPDelayTime;
 CG_EXTERN const CFStringRef kCGImagePropertyWebPUnclampedDelayTime;
+CG_END_AUDITED
 #endif

@@ -5,7 +5,7 @@
 #include <Foundation/NSString.h>
 @class NSNumber, NSError, NSData;
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSURLResourceKey;
+typedef NSString *NSURLResourceKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(URLResourceKey);
 FOUNDATION_EXPORT NSString *const NSURLFileScheme;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NSURLIsRegularFileKey, NSURLIsDirectoryKey,
     NSURLIsSymbolicLinkKey, NSURLIsPackageKey, NSURLIsHiddenKey, NSURLIsReadableKey, NSURLIsWritableKey,
@@ -14,8 +14,48 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey, NSURLLocalizedNameKey, NS
     NSURLVolumeAvailableCapacityKey, NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeTotalCapacityKey,
     NSURLIsExecutableKey, NSURLContentAccessDateKey, NSURLAttributeModificationDateKey, NSURLIsVolumeKey,
     NSURLFileResourceTypeKey, NSURLContentTypeKey;
-FOUNDATION_EXPORT NSString *const NSURLFileResourceTypeRegular, *const NSURLFileResourceTypeDirectory,
-    *const NSURLFileResourceTypeSymbolicLink, *const NSURLFileResourceTypeUnknown;
+// Known here, but without a value for any file.
+FOUNDATION_EXPORT NSURLResourceKey const NSURLIsApplicationKey, NSURLApplicationIsScriptableKey,
+    NSURLIsSystemImmutableKey, NSURLIsUserImmutableKey, NSURLHasHiddenExtensionKey, NSURLLinkCountKey, NSURLVolumeURLKey,
+    NSURLLocalizedTypeDescriptionKey, NSURLLabelNumberKey, NSURLLocalizedLabelKey, NSURLFileResourceIdentifierKey,
+    NSURLVolumeIdentifierKey, NSURLPreferredIOBlockSizeKey, NSURLFileSecurityKey, NSURLTagNamesKey, NSURLCanonicalPathKey,
+    NSURLIsMountTriggerKey, NSURLGenerationIdentifierKey, NSURLDocumentIdentifierKey, NSURLAddedToDirectoryDateKey,
+    NSURLQuarantinePropertiesKey, NSURLVolumeLocalizedFormatDescriptionKey,
+    NSURLVolumeAvailableCapacityForOpportunisticUsageKey, NSURLVolumeResourceCountKey,
+    NSURLVolumeSupportsPersistentIDsKey, NSURLVolumeSupportsSymbolicLinksKey, NSURLVolumeSupportsHardLinksKey,
+    NSURLVolumeSupportsJournalingKey, NSURLVolumeIsJournalingKey, NSURLVolumeSupportsSparseFilesKey,
+    NSURLVolumeSupportsZeroRunsKey, NSURLVolumeSupportsCaseSensitiveNamesKey, NSURLVolumeSupportsCasePreservedNamesKey,
+    NSURLVolumeSupportsRootDirectoryDatesKey, NSURLVolumeSupportsVolumeSizesKey, NSURLVolumeSupportsRenamingKey,
+    NSURLVolumeSupportsAdvisoryFileLockingKey, NSURLVolumeSupportsExtendedSecurityKey, NSURLVolumeIsBrowsableKey,
+    NSURLVolumeMaximumFileSizeKey, NSURLVolumeIsEjectableKey, NSURLVolumeIsRemovableKey, NSURLVolumeIsInternalKey,
+    NSURLVolumeIsAutomountedKey, NSURLVolumeIsLocalKey, NSURLVolumeIsReadOnlyKey, NSURLVolumeCreationDateKey,
+    NSURLVolumeURLForRemountingKey, NSURLVolumeUUIDStringKey, NSURLVolumeNameKey, NSURLVolumeLocalizedNameKey,
+    NSURLVolumeIsEncryptedKey, NSURLVolumeIsRootFileSystemKey, NSURLVolumeSupportsCompressionKey,
+    NSURLVolumeSupportsFileCloningKey, NSURLVolumeSupportsSwapRenamingKey, NSURLVolumeSupportsExclusiveRenamingKey,
+    NSURLVolumeSupportsImmutableFilesKey, NSURLVolumeSupportsAccessPermissionsKey, NSURLIsUbiquitousItemKey,
+    NSURLUbiquitousItemHasUnresolvedConflictsKey, NSURLUbiquitousItemIsDownloadingKey, NSURLUbiquitousItemIsUploadedKey,
+    NSURLUbiquitousItemIsUploadingKey, NSURLUbiquitousItemDownloadingStatusKey, NSURLUbiquitousItemDownloadingErrorKey,
+    NSURLUbiquitousItemUploadingErrorKey, NSURLUbiquitousItemDownloadRequestedKey,
+    NSURLUbiquitousItemContainerDisplayNameKey, NSURLUbiquitousItemIsSharedKey,
+    NSURLUbiquitousSharedItemCurrentUserRoleKey, NSURLUbiquitousSharedItemCurrentUserPermissionsKey,
+    NSURLUbiquitousSharedItemOwnerNameComponentsKey, NSURLUbiquitousSharedItemMostRecentEditorNameComponentsKey,
+    NSURLFileProtectionKey, NSURLTotalFileSizeKey, NSURLIsAliasFileKey, NSURLFileIdentifierKey,
+    NSURLFileContentIdentifierKey, NSURLMayHaveExtendedAttributesKey, NSURLIsPurgeableKey, NSURLIsSparseKey,
+    NSURLMayShareFileContentKey, NSURLDirectoryEntryCountKey, NSURLUbiquitousItemIsExcludedFromSyncKey,
+    NSURLVolumeTypeNameKey, NSURLVolumeSubtypeKey, NSURLVolumeMountFromLocationKey;
+typedef NSString *NSURLUbiquitousItemDownloadingStatus NS_TYPED_ENUM NS_SWIFT_NAME(URLUbiquitousItemDownloadingStatus);
+typedef NSString *NSURLUbiquitousSharedItemRole NS_TYPED_ENUM NS_SWIFT_NAME(URLUbiquitousSharedItemRole);
+typedef NSString *NSURLUbiquitousSharedItemPermissions NS_TYPED_ENUM NS_SWIFT_NAME(URLUbiquitousSharedItemPermissions);
+FOUNDATION_EXPORT NSURLUbiquitousItemDownloadingStatus const NSURLUbiquitousItemDownloadingStatusNotDownloaded,
+    NSURLUbiquitousItemDownloadingStatusDownloaded, NSURLUbiquitousItemDownloadingStatusCurrent;
+FOUNDATION_EXPORT NSURLUbiquitousSharedItemRole const NSURLUbiquitousSharedItemRoleOwner,
+    NSURLUbiquitousSharedItemRoleParticipant;
+FOUNDATION_EXPORT NSURLUbiquitousSharedItemPermissions const NSURLUbiquitousSharedItemPermissionsReadOnly,
+    NSURLUbiquitousSharedItemPermissionsReadWrite;
+typedef NSString *NSURLFileResourceType NS_TYPED_ENUM NS_SWIFT_NAME(URLFileResourceType);
+typedef NSString *NSURLFileProtectionType NS_TYPED_ENUM NS_SWIFT_NAME(URLFileProtection);
+FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeRegular, NSURLFileResourceTypeDirectory,
+    NSURLFileResourceTypeSymbolicLink, NSURLFileResourceTypeUnknown;
 typedef NS_OPTIONS(NSUInteger, NSURLBookmarkCreationOptions) {
   NSURLBookmarkCreationMinimalBookmark = 1UL << 9,
   NSURLBookmarkCreationSuitableForBookmarkFile = 1UL << 10,
@@ -24,6 +64,10 @@ typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
   NSURLBookmarkResolutionWithoutUI = 1UL << 8,
   NSURLBookmarkResolutionWithoutMounting = 1UL << 9,
 };
+// Of a file, for NSURLFileSecurityKey; the public interface of it is CoreFoundation's.
+@interface NSFileSecurity : NSObject <NSCopying, NSSecureCoding>
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+@end
 @interface NSURL : NSObject <NSSecureCoding, NSCopying>
 - (instancetype)initFileURLWithPath:(NSString *)path
                         isDirectory:(BOOL)isDir
@@ -48,7 +92,7 @@ typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
 + (nullable instancetype)URLWithString:(NSString *)URLString;
 + (nullable instancetype)URLWithString:(NSString *)URLString relativeToURL:(nullable NSURL *)baseURL;
 + (nullable instancetype)URLWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
-@property(readonly, copy) NSString *absoluteString;
+@property(nullable, readonly, copy) NSString *absoluteString;
 @property(readonly, copy) NSString *relativeString;
 @property(nullable, readonly, copy) NSURL *baseURL;
 @property(nullable, readonly, copy) NSURL *absoluteURL;
@@ -66,12 +110,16 @@ typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
 @property(readonly) BOOL hasDirectoryPath;
 @property(readonly) const char *fileSystemRepresentation NS_RETURNS_INNER_POINTER;
 - (BOOL)getFileSystemRepresentation:(char *)buffer maxLength:(NSUInteger)maxBufferLength;
-@property(readonly, copy) NSData *dataRepresentation;
 @property(readonly, getter=isFileURL) BOOL fileURL;
 @property(nullable, readonly, copy) NSURL *standardizedURL;
 @property(nullable, readonly, copy) NSURL *filePathURL;
-- (BOOL)checkResourceIsReachableAndReturnError:(NSError **)error;
+- (BOOL)checkResourceIsReachableAndReturnError:(NSError **)error __attribute__((swift_error(none)));
 - (nullable NSURL *)fileReferenceURL;
++ (NSURL *)URLWithDataRepresentation:(NSData *)data relativeToURL:(nullable NSURL *)baseURL;
++ (NSURL *)absoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(nullable NSURL *)baseURL;
+- (instancetype)initWithDataRepresentation:(NSData *)data relativeToURL:(nullable NSURL *)baseURL;
+- (instancetype)initAbsoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(nullable NSURL *)baseURL;
+@property(readonly, copy) NSData *dataRepresentation;
 - (BOOL)getResourceValue:(out id _Nullable *_Nonnull)value forKey:(NSURLResourceKey)key error:(out NSError **)error;
 - (nullable NSDictionary<NSURLResourceKey, id> *)resourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys
                                                                  error:(NSError **)error;
@@ -79,6 +127,19 @@ typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
 - (BOOL)setResourceValues:(NSDictionary<NSURLResourceKey, id> *)keyedValues error:(NSError **)error;
 - (void)removeCachedResourceValueForKey:(NSURLResourceKey)key;
 - (void)removeAllCachedResourceValues;
+- (void)setTemporaryResourceValue:(nullable id)value forKey:(NSURLResourceKey)key;
+- (BOOL)isFileReferenceURL;
+- (BOOL)checkPromisedItemIsReachableAndReturnError:(NSError **)error __attribute__((swift_error(none)));
+- (nullable NSDictionary<NSURLResourceKey, id> *)promisedItemResourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys
+                                                                             error:(NSError **)error;
++ (nullable NSDictionary<NSURLResourceKey, id> *)resourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys
+                                                      fromBookmarkData:(NSData *)bookmarkData;
++ (BOOL)writeBookmarkData:(NSData *)bookmarkData
+                    toURL:(NSURL *)bookmarkFileURL
+                  options:(NSUInteger)options
+                    error:(NSError **)error;
++ (nullable instancetype)URLByResolvingAliasFileAtURL:(NSURL *)url options:(NSURLBookmarkResolutionOptions)options error:(NSError **)error;
++ (nullable NSData *)bookmarkDataWithContentsOfURL:(NSURL *)bookmarkFileURL error:(NSError **)error;
 - (nullable NSData *)bookmarkDataWithOptions:(NSURLBookmarkCreationOptions)options
               includingResourceValuesForKeys:(nullable NSArray<NSURLResourceKey> *)keys
                                relativeToURL:(nullable NSURL *)relativeURL
@@ -132,13 +193,28 @@ typedef NS_OPTIONS(NSUInteger, NSURLBookmarkResolutionOptions) {
 - (nullable NSURL *)URLRelativeToURL:(nullable NSURL *)baseURL;
 @property(nullable, readonly, copy) NSString *string;
 @property(nullable, copy) NSString *scheme;
-@property(nullable, copy) NSString *user, *password, *host;
+@property(nullable, copy) NSString *user;
+@property(nullable, copy) NSString *password;
+@property(nullable, copy) NSString *host;
 @property(nullable, copy) NSNumber *port;
-@property(nullable, copy) NSString *path, *query, *fragment;
-@property(nullable, copy) NSString *percentEncodedUser, *percentEncodedPassword, *percentEncodedHost, *encodedHost,
-    *percentEncodedPath, *percentEncodedQuery, *percentEncodedFragment;
-@property(readonly) NSRange rangeOfScheme, rangeOfUser, rangeOfPassword, rangeOfHost, rangeOfPort, rangeOfPath,
-    rangeOfQuery, rangeOfFragment;
+@property(nullable, copy) NSString *path;
+@property(nullable, copy) NSString *query;
+@property(nullable, copy) NSString *fragment;
+@property(nullable, copy) NSString *percentEncodedUser;
+@property(nullable, copy) NSString *percentEncodedPassword;
+@property(nullable, copy) NSString *percentEncodedHost;
+@property(nullable, copy) NSString *encodedHost;
+@property(nullable, copy) NSString *percentEncodedPath;
+@property(nullable, copy) NSString *percentEncodedQuery;
+@property(nullable, copy) NSString *percentEncodedFragment;
+@property(readonly) NSRange rangeOfScheme;
+@property(readonly) NSRange rangeOfUser;
+@property(readonly) NSRange rangeOfPassword;
+@property(readonly) NSRange rangeOfHost;
+@property(readonly) NSRange rangeOfPort;
+@property(readonly) NSRange rangeOfPath;
+@property(readonly) NSRange rangeOfQuery;
+@property(readonly) NSRange rangeOfFragment;
 @property(nullable, copy) NSArray<NSURLQueryItem *> *queryItems;
 @property(nullable, copy) NSArray<NSURLQueryItem *> *percentEncodedQueryItems;
 @end

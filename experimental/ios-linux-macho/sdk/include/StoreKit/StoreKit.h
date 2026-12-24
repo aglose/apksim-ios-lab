@@ -89,12 +89,12 @@ typedef NS_ENUM(NSInteger, SKPaymentTransactionState) {
 + (BOOL)canMakePayments;
 @property (nonatomic, readonly) NSArray<SKPaymentTransaction *> *transactions;
 @property (nonatomic, readonly) NSArray<id<SKPaymentTransactionObserver>> *transactionObservers;
-- (void)addPayment:(SKPayment *)payment;
+- (void)addPayment:(SKPayment *)payment NS_SWIFT_NAME(add(_:));
 - (void)restoreCompletedTransactions;
 - (void)restoreCompletedTransactionsWithApplicationUsername:(nullable NSString *)username;
 - (void)finishTransaction:(SKPaymentTransaction *)transaction;
-- (void)addTransactionObserver:(id<SKPaymentTransactionObserver>)observer;
-- (void)removeTransactionObserver:(id<SKPaymentTransactionObserver>)observer;
+- (void)addTransactionObserver:(id<SKPaymentTransactionObserver>)observer NS_SWIFT_NAME(add(_:));
+- (void)removeTransactionObserver:(id<SKPaymentTransactionObserver>)observer NS_SWIFT_NAME(remove(_:));
 @end
 @interface SKStoreReviewController : NSObject
 + (void)requestReview;

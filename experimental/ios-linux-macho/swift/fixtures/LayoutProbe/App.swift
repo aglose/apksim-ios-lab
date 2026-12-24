@@ -31,12 +31,14 @@ final class ProbeController: UIViewController {
         label.numberOfLines = 0
         label.text = "LayoutProbe"
         view.addSubview(label)
-        DispatchQueue.main.async {
-            Progress.start()
-            probe()
-            Progress.finish()
-            label.text = "LayoutProbe done: \(Progress.steps) steps in this start"
-        }
+        perform(#selector(run), with: label, afterDelay: 0)
+    }
+
+    @objc private func run(_ label: UILabel) {
+        Progress.start()
+        probe()
+        Progress.finish()
+        label.text = "LayoutProbe done: \(Progress.steps) steps in this start"
     }
 }
 

@@ -1,0 +1,396 @@
+// The kernel of SwiftUI, natively: compiled as an app is, against the module without our requirements, and run on a screen of letters
+// (swift/SwiftUI/Core/PlatformTest.swift). Every test is a function; what is expected was worked out by hand.
+import Foundation
+import Observation
+import SwiftUI
+
+nonisolated(unsafe) var log: [String] = [], failures = 0
+func said() -> [String] { defer { log = [] }; return log }
+func expect<T: Equatable>(_ is: T, _ should: T, _ what: String = "", line: Int = #line) {
+  if `is` != should { failures += 1; print("  line \(line)\(what.isEmpty ? "" : ", \(what)"): \(`is`)\n    instead of \(should)") }
+}
+
+// MARK: State
+
+struct Row: View {
+  let name: String
+  @State private var taps = 0
+  @Environment(\.accent) private var accent
+  var body: some View { Button(action: { taps += 1 }) { Text(verbatim: "\(name)\(taps)\(accent)") } }
+}
+enum AccentKey: EnvironmentKey { static var defaultValue: String { "-" } }
+extension EnvironmentValues { var accent: String { get { self[AccentKey.self] } set { self[AccentKey.self] = newValue } } }
+
+struct Rows: View {
+  @State var names = ["a", "b", "c"]
+  @State var n = 0
+  var body: some View {
+    VStack(spacing: 0) {
+      Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }
+      Button(action: { names.reverse(); names.removeAll { $0 == "b" } }) { Text(verbatim: "shuffle") }
+      if n % 2 == 0 { Row(name: "even") } else { Row(name: "odd") }
+      ForEach(names, id: \.self) { Row(name: $0) }
+    }
+    .environment(\.accent, n > 1 ? "red" : "blue")
+  }
+}
+func stateAndIdentity() {
+  let w = _ApxTestWindow(Rows())
+  expect(w.texts, ["n0", "shuffle", "even0blue", "a0blue", "b0blue", "c0blue"])
+  w.tap("a0blue"); w.tap("even0blue"); w.tap("c0blue"); w.tap("c1blue")
+  expect(measured, 1, "texts measured for one row"); expect(synced, 0, "lists of views changed for one row")
+  expect(w.texts, ["n0", "shuffle", "even1blue", "a1blue", "b0blue", "c2blue"])
+  w.tap("n0"); expect(w.texts[2], "odd0blue", "the other branch is another view")
+  expect(measured, 2, "texts measured: the count and the row of the branch")
+  w.tap("n1"); expect(w.texts, ["n2", "shuffle", "even0red", "a1red", "b0red", "c2red"])
+  w.tap("shuffle"); expect(w.texts, ["n2", "shuffle", "even0red", "c2red", "a1red"], "rows keep their state by id")
+}
+
+struct Pair: Equatable { var left = 1, right = 2 }
+struct Editor: View {
+  @Binding var v: Int
+  var body: some View { Button(action: { v += 1 }) { Text(verbatim: "+\(v)") } }
+}
+struct Bindings: View {
+  @State var pair = Pair()
+  @State var list = [10, 20]
+  @State var maybe: Int?
+  var body: some View {
+    VStack(spacing: 0) {
+      Editor(v: $pair.left); Editor(v: $pair.right); Editor(v: .constant(7))
+      ForEach($list, id: \.self) { $x in Text(verbatim: "x\(x)") }
+      Editor(v: $list[1])
+      if let b = Binding($maybe) { Editor(v: b) } else { Button(action: { maybe = 5 }) { Text(verbatim: "none") } }
+      Editor(v: Binding(get: { pair.left * 100 }, set: { pair.left = $0 / 100 + 1 }))
+    }
+  }
+}
+func bindings() {
+  let w = _ApxTestWindow(Bindings())
+  expect(w.texts, ["+1", "+2", "+7", "x10", "x20", "+20", "none", "+100"])
+  w.tap("+1"); w.tap("+7"); w.tap("+20"); w.tap("none")
+  expect(w.texts, ["+2", "+2", "+7", "x10", "x21", "+21", "+5", "+200"])
+  w.tap("+5"); w.tap("+200")
+  expect(w.texts, ["+3", "+2", "+7", "x10", "x21", "+21", "+6", "+300"], "a binding by closures writes through the state")
+}
+
+/// Properties inside properties, and one whose first value costs something.
+@propertyWrapper struct Counter: DynamicProperty {
+  @State private var n = 0
+  @Environment(\.accent) private var accent
+  var updates = 0
+  mutating func update() { updates += 1 }
+  var wrappedValue: String { get { "\(n)\(accent)\(updates)" } nonmutating set { n += 1 } }
+}
+nonisolated(unsafe) var made = 0
+func costly() -> Int { made += 1; return made }
+struct Nested: View {
+  @Counter var c
+  @LazyState var lazy = costly()
+  @State var other = 0
+  var body: some View {
+    VStack(spacing: 0) {
+      Button(action: { c = "" }) { Text(verbatim: c) }
+      Button(action: { lazy += 10 }) { Text(verbatim: "lazy\(lazy)") }
+      Button(action: { other += 1 }) { Text(verbatim: "other\(other)") }
+    }
+  }
+}
+struct Around: View { @State var n = 0; var body: some View { VStack(spacing: 0) { Nested(); Button(action: { n += 1 }) { Text(verbatim: "around\(n)") } } } }
+func nestedProperties() {
+  made = 0
+  let w = _ApxTestWindow(Around())
+  expect(w.texts, ["0-1", "lazy1", "other0", "around0"])
+  w.tap("0-1"); w.tap("lazy1"); w.tap("around0"); w.tap("other0")
+  expect(w.texts, ["1-1", "lazy11", "other1", "around1"]); expect(made, 1, "the first value of a LazyState is made once")
+}
+
+// MARK: Objects
+
+final class Model: ObservableObject {
+  @Published var n = 0
+  var other = Pair()
+  init() { log.append("model") }
+}
+@Observable final class Newer { var seen = 0; var unseen = 0 }
+struct Child: View {
+  @ObservedObject var m: Model
+  @EnvironmentObject var e: Model
+  var body: some View { let _ = log.append("child"); Text(verbatim: "m\(m.n)e\(e.n)"); Editor(v: $m.n) }
+}
+struct Objects: View {
+  @StateObject var m = Model()
+  @State var n = 0
+  let e: Model
+  var body: some View {
+    VStack(spacing: 0) {
+      Child(m: m).environmentObject(e)
+      Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }
+      Editor(v: $m.other.left)
+    }
+  }
+}
+func observableObjects() {
+  let e = Model(); log = []
+  let w = _ApxTestWindow(Objects(e: e))
+  expect(w.texts, ["m0e0", "+0", "n0", "+1"]); expect(said(), ["model", "child"])
+  w.tap("+0"); expect(w.texts, ["m1e0", "+1", "n0", "+1"]); expect(said(), ["child"], "once for one change")
+  w.tap("n0"); expect(said(), [], "the child has the same object and is skipped; no second model is made")
+  e.n = 5; w.turn(); expect(w.texts[0], "m1e5"); expect(said(), ["child"])
+  w.set(Objects(e: e)); expect(said(), [])
+}
+struct Seen: View {
+  var m: Newer
+  @Environment(Newer.self) var env
+  var body: some View { let _ = log.append("body"); Text(verbatim: "\(m.seen)\(env.seen)"); Editor(v: Bindable(m).seen) }
+}
+func observation() {
+  let a = Newer(), b = Newer()
+  let w = _ApxTestWindow(VStack(spacing: 0) { Seen(m: a).environment(b) })
+  expect(w.texts, ["00", "+0"]); _ = said()
+  a.unseen += 1; w.turn(); expect(said(), [], "a property that the body did not read")
+  a.seen += 1; a.seen += 1; w.turn(); expect(w.texts, ["20", "+2"]); expect(said(), ["body"])
+  b.seen = 7; w.turn(); expect(w.texts, ["27", "+2"]); _ = said()
+  w.tap("+2"); expect(w.texts, ["37", "+3"]); expect(said(), ["body"])
+}
+
+// MARK: Actions
+
+struct Lives: View {
+  let name: String
+  var body: some View { Text(verbatim: name).onAppear { log.append("+\(name)") }.onDisappear { log.append("-\(name)") } }
+}
+struct Actions: View {
+  @State var n = 0
+  @State var m = 0
+  var body: some View {
+    VStack(spacing: 0) {
+      Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }
+      if n % 2 == 0 { VStack(spacing: 0) { Lives(name: "a"); Lives(name: "b") }.onAppear { log.append("+all") }.onDisappear { log.append("-all") } }
+      Text(verbatim: "m\(m)")
+      Text(verbatim: "id").id(n / 2).onAppear { log.append("never again") }
+      Lives(name: "id\(n / 2)").id(n / 2)
+    }
+    .onChange(of: n) { old, new in log.append("\(old)>\(new)"); m = new * 10 }
+    .onChange(of: m, initial: true) { log.append("m\(m)") }
+  }
+}
+struct OldChange: View { @State var n = 0; var body: some View { Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }.onChange(of: n, perform: { log.append("new\($0)") }) } }
+struct Never10: View { @State var n = 0; var body: some View { Text(verbatim: "n\(n)").onChange(of: n, initial: true) { n += 1 } } }
+func actions() {
+  _ = said()
+  let w = _ApxTestWindow(Actions())
+  expect(said(), ["+a", "+b", "+all", "never again", "+id0", "m0"])
+  w.tap("n0"); expect(said(), ["-all", "-a", "-b", "0>1", "m10"]); expect(w.texts, ["n1", "m10", "id", "id0"])
+  w.tap("n1"); expect(said(), ["-id0", "+a", "+b", "+all", "+id1", "1>2", "m20"])
+  w.host.end(); expect(said(), ["-all", "-a", "-b", "-id1"])
+  let o = _ApxTestWindow(OldChange()); o.tap("n0"); expect(said(), ["new1"])
+  let x = _ApxTestWindow(Never10())
+  expect(_apxGaps.contains("SwiftUI an update that changes state each time"), true, "it says so")
+  x.host.end()
+}
+struct Tasks: View {
+  @State var id = 0
+  @State var shown = true
+  @State var text = "waits"
+  var body: some View {
+    VStack(spacing: 0) {
+      Text(verbatim: text)
+      Button(action: { id += 1 }) { Text(verbatim: "id\(id)") }
+      Button(action: { shown = false }) { Text(verbatim: "hide") }
+      if shown {
+        Text(verbatim: "x").task(id: id) {
+          log.append("start\(id)")
+          do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { log.append("cancelled\(id)") }
+        }
+        Text(verbatim: "y").task { try? await Task.sleep(nanoseconds: 5_000_000); text = "done" }
+      }
+    }
+  }
+}
+/// Turns until it is so, letting tasks of the main actor run.
+func wait(_ w: _ApxTestWindow, _ what: String, line: Int = #line, _ f: () -> Bool) {
+  let end = Date().addingTimeInterval(10)
+  while !f() {
+    if Date() > end { failures += 1; print("  line \(line): \(what) did not happen; \(w.texts), \(log)"); return }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.002)); w.turn()
+  }
+}
+func tasks() {
+  let w = _ApxTestWindow(Tasks())
+  wait(w, "the task's text") { w.texts[0] == "done" }
+  expect(said(), ["start0"])
+  w.tap("id0"); wait(w, "another id") { log.count == 2 }; expect(said().sorted(), ["cancelled1", "start1"], "the action reads the state as it is then")
+  w.tap("hide"); wait(w, "cancelled") { !log.isEmpty }; expect(said(), ["cancelled1"])
+}
+/// State that is written on other threads: every write arrives, and the tree is only touched on the main one.
+func threads() {
+  struct V: View { @State var n = 0; @StateObject var m = Model(); let got: (Binding<Int>, Model) -> Void; var body: some View { let _ = got($n, m); let _ = expect(Thread.isMainThread, true); Text(verbatim: "n\(n)m\(m.n)") } }
+  nonisolated(unsafe) var b: Binding<Int>!, m: Model!
+  var w: _ApxTestWindow? = _ApxTestWindow(V { b = $0; m = $1 })
+  let lock = NSLock(), group = DispatchGroup()
+  for _ in 0 ..< 4 {
+    DispatchQueue.global().async(group: group) { for _ in 0 ..< 500 { lock.lock(); b.wrappedValue += 1; m.n += 1; lock.unlock() } }
+  }
+  while group.wait(timeout: .now()) != .success { w!.turn() }
+  w!.turn(); expect(w!.texts, ["n2000m2000"])
+  w!.host.end(); w = nil
+  b.wrappedValue = 1; expect(b.wrappedValue, 1, "a binding outlives its view")
+  expect(_apxGaps.filter { $0.contains("each time") }.count, 1)
+  _ = said()
+}
+
+// MARK: Structure and modifiers
+
+struct Boxed: ViewModifier {
+  let name: String
+  @State var seen = 0
+  func body(content: Content) -> some View { HStack(spacing: 0) { Button(action: { seen += 1 }) { Text(verbatim: "\(name)\(seen)") }; content } }
+}
+struct Erased: View {
+  @State var n = 0
+  var body: some View {
+    VStack(spacing: 0) {
+      Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }
+      n < 2 ? AnyView(Row(name: "r")) : AnyView(Text(verbatim: "t"))
+      Text(verbatim: "in").modifier(Boxed(name: "b"))
+      Group { Text(verbatim: "p"); Text(verbatim: "q") }.padding(n == 0 ? 0 : 1)
+    }
+  }
+}
+struct Diagonal: Layout {
+  var step: CGFloat
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: step * CGFloat(subviews.count), height: step * CGFloat(subviews.count)) }
+  func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    for (i, s) in subviews.enumerated() { s.place(at: CGPoint(x: b.minX + CGFloat(i) * step, y: b.minY + CGFloat(i) * step), proposal: .unspecified) }
+  }
+}
+func structure() {
+  let w = _ApxTestWindow(Erased())
+  expect(w.texts, ["n0", "r0-", "b0", "in", "p", "q"])
+  w.tap("r0-"); w.tap("b0"); w.tap("n0"); expect(w.texts, ["n1", "r1-", "b1", "in", "p", "q"])
+  expect(w.screen.suffix(2), ["p at 19.5,49.5", "q at 19.5,52.5"], "each view of the group has its padding")
+  w.tap("n1"); expect(w.texts, ["n2", "t", "b1", "in", "p", "q"])
+  let d = _ApxTestWindow(Diagonal(step: 2) { Text(verbatim: "a"); Text(verbatim: "b"); EmptyView(); if true { Text(verbatim: "c") } })
+  expect(d.screen, ["a at 17,47", "b at 19,49", "c at 21,51"], "an app's own layout")
+}
+struct Reversed: _VariadicView_UnaryViewRoot {
+  func body(children: _VariadicView.Children) -> some View { VStack(spacing: 0) { ForEach(children.reversed()) { $0 } } }
+}
+func variadic() {
+  struct V: View { @State var n = 1; var body: some View { _VariadicView.Tree(Reversed()) { Text(verbatim: "first"); ForEach(0 ..< n, id: \.self) { Row(name: "\($0).") }; Button(action: { n += 1 }) { Text(verbatim: "more") } } } }
+  let w = _ApxTestWindow(V())
+  expect(w.texts, ["more", "0.0-", "first"])
+  w.tap("0.0-"); w.tap("more"); expect(w.texts, ["more", "1.0-", "0.1-", "first"])
+  let tags = _VariadicView.Tree(Tags()) {
+    Text(verbatim: "both").tag(11); Text(verbatim: "one").tag(12, includeOptional: false); Text(verbatim: "none")
+    // As Xcode 16 writes `tag(13)` into an app.
+    Text(verbatim: "two")._trait(TagValueTraitKey<Int>.self, .tagged(13))._trait(TagValueTraitKey<Int?>.self, .tagged(13))
+  }
+  expect(_ApxTestWindow(tags).texts, ["11 11 ", "12 - ", "- - ", "13 13 "])
+}
+struct Tags: _VariadicView_MultiViewRoot {
+  func said<V>(_ v: TagValueTraitKey<V>.Value) -> String { if case .tagged(let t) = v { "\((t as? Int) ?? 0) " } else { "- " } }
+  func body(children: _VariadicView.Children) -> some View { ForEach(children) { Text(verbatim: said($0[TagValueTraitKey<Int>.self]) + said($0[TagValueTraitKey<Int?>.self])) } }
+}
+
+// MARK: Preferences, traits
+
+struct Widths: PreferenceKey { static var defaultValue: [Int] { [] }; static func reduce(value: inout [Int], nextValue: () -> [Int]) { value += nextValue() } }
+struct Unused: PreferenceKey { static var defaultValue: Int { 3 }; static func reduce(value: inout Int, nextValue: () -> Int) {} }
+struct Prefers: View {
+  @State var n = 1
+  @State var sum = 0
+  var body: some View {
+    VStack(spacing: 0) {
+      Button(action: { n += 1 }) { Text(verbatim: "sum\(sum)") }
+      ForEach(0 ..< n, id: \.self) { Text(verbatim: "p").preference(key: Widths.self, value: [$0 + 1]) }
+      if n == 3 { Text(verbatim: "q").preference(key: Widths.self, value: [100]).transformPreference(Widths.self) { $0.append(1000) } }
+    }
+    .onPreferenceChange(Widths.self) { log.append("\($0)"); sum = $0.reduce(0, +) }
+    .onPreferenceChange(Unused.self) { log.append("unused\($0)") }
+  }
+}
+func preferences() {
+  _ = said()
+  let w = _ApxTestWindow(Prefers()); expect(said(), ["unused3", "[1]"]); expect(w.texts[0], "sum1")
+  w.tap("sum1"); expect(said(), ["[1, 2]"]); w.tap("sum3"); expect(said(), ["[1, 2, 3, 100, 1000]"]); expect(w.texts[0], "sum1106")
+}
+
+// MARK: Layout, worked out by hand on 40 by 100 letters
+
+func t(_ s: String) -> Text { Text(verbatim: s) }
+func layout() {
+  func at<V: View>(_ v: V) -> [String] { _ApxTestWindow(v).screen }
+  expect(at(t("ab")), ["ab at 19,49.5"])
+  expect(at(VStack(alignment: .leading, spacing: 2) { t("ab"); t("abcd") }), ["ab at 18,48", "abcd at 18,51"])
+  expect(at(VStack(alignment: .trailing, spacing: 0) { t("ab"); t("abcd") }), ["ab at 20,49", "abcd at 18,50"])
+  expect(at(VStack { t("a"); t("b") }), ["a at 19.5,45", "b at 19.5,54"], "8 between two views")
+  expect(at(HStack(spacing: 0) { t("a"); Spacer(minLength: 0); t("b") }), ["a at 0,49.5", "b at 39,49.5"])
+  expect(at(VStack(spacing: 0) { t("a"); Spacer(minLength: 0) }), ["a at 19.5,0"])
+  expect(at(HStack(alignment: .top, spacing: 0) { t(String(repeating: "x", count: 50)); t("ab") }), [String(repeating: "x", count: 50) + " at 0,49", "ab at 38,49"], "the short one first, the long one wraps in the rest")
+  expect(at(HStack(alignment: .top, spacing: 0) { t(String(repeating: "x", count: 30)).layoutPriority(1); t(String(repeating: "y", count: 30)) }).map { String($0.drop { $0 != " " }) }, [" at 0,48.5", " at 30,48.5"], "by priority")
+  expect(at(t("ab").padding(3).frame(width: 20, height: 10, alignment: .topLeading)), ["ab at 13,48"])
+  expect(at(t("ab").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)), ["ab at 38,99"])
+  expect(at(t("ab").frame(maxWidth: 10, alignment: .leading)), ["ab at 15,49.5"])
+  expect(at(t("ab").frame(minWidth: 30, alignment: .trailing)), ["ab at 33,49.5"])
+  expect(at(t("ab").padding(.leading, 6).padding(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))), ["ab at 22,47.5"])
+  expect(at(ZStack(alignment: .bottomTrailing) { t("abcd").frame(height: 5); t("x") }), ["abcd at 18,49.5", "x at 21,51.5"])
+  expect(at(ZStack { t("1").zIndex(1); t("2"); t("3").zIndex(-1) }).map { $0.prefix(1) }, ["3", "2", "1"], "the higher in front")
+  expect(at(t("ab").frame(width: 10, alignment: .leading).environment(\.layoutDirection, .rightToLeft)), ["ab at 23,49.5"], "from the right")
+  expect(at(HStack(spacing: 1) { t("ab"); t("c") }.environment(\.layoutDirection, .rightToLeft)), ["ab at 20,49.5", "c at 18,49.5"])
+  let w = _ApxTestWindow(t(String(repeating: "x", count: 30))); w.size = CGSize(width: 10, height: 20); w.turn()
+  expect(w.screen, [String(repeating: "x", count: 30) + " at 0,8.5"], "another size of the window")
+}
+
+// MARK: Text, buttons, animation
+
+struct Pressed: ButtonStyle { @Environment(\.accent) var accent; func makeBody(configuration: Configuration) -> some View { HStack(spacing: 0) { Text(verbatim: accent); configuration.label } } }
+struct Trigger: PrimitiveButtonStyle { func makeBody(configuration: Configuration) -> some View { VStack(spacing: 0) { Button(configuration); Button(action: { configuration.trigger(); configuration.trigger() }) { Text(verbatim: "twice") } } } }
+struct Buttons: View {
+  @State var n = 0
+  @State var off = false
+  var body: some View {
+    VStack(spacing: 0) {
+      Button("n \(n)") { n += 1 }.disabled(off)
+      Button("off", role: .destructive) { withAnimation(.linear(duration: 2)) { off.toggle() } }
+      Button("s") { n += 10 }.buttonStyle(Pressed()).environment(\.accent, "=")
+      Button("t") { n += 100 }.buttonStyle(Trigger())
+      Button("p") { n = 0 }.buttonStyle(.borderedProminent).foregroundStyle(.red)
+    }
+  }
+}
+func buttons() {
+  let w = _ApxTestWindow(Buttons())
+  expect(w.texts, ["n 0", "off", "=", "s", "t", "twice", "p"])
+  w.tap("n 0"); w.tap("s"); w.tap("t"); w.tap("twice"); expect(w.texts[0], "n 311")
+  w.tap("off"); expect(w.animations, [2]); w.tap("n 311"); expect(w.texts[0], "n 311", "disabled")
+  w.tap("off"); w.tap("n 311"); expect(w.texts[0], "n 312")
+}
+func texts() {
+  func s(_ t: Text) -> String { _ApxTestWindow(t).texts.joined(separator: "|") }
+  let n = 3, d = 2.5, name = "A%B"
+  expect(s(Text("plain 100%")), "plain 100%")
+  expect(s(Text("\(n) of \(name), \(d, specifier: "%.2f") 100%")), "3 of A%B, 2.50 100%")
+  expect(s(Text("a ") + Text("\(Text(verbatim: "b").bold()) c")), "a b c")
+  expect(s(Text(LocalizedStringKey("%@"))), "%@", "a key without values is no format")
+  expect(Text("a \(n)") == Text("a \(n)"), true); expect(Text("a \(n)") == Text("a \(n + 1)"), false); expect(Text("a").bold() == Text("a"), false)
+}
+
+@main struct Main {
+  static func main() {
+    let all: [(String, () -> Void)] = [
+      ("state and identity", stateAndIdentity), ("bindings", bindings), ("nested properties", nestedProperties), ("observable objects", observableObjects),
+      ("observation", observation), ("actions", actions), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
+      ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
+    ]
+    let only = CommandLine.arguments.dropFirst()
+    for (name, f) in all where only.isEmpty || only.contains(name) {
+      let before = failures
+      f(); print(failures == before ? "ok" : "FAILED", name)
+    }
+    let expected: Set = ["SwiftUI an update that changes state each time"]
+    expect(Set(_apxGaps).subtracting(expected), [], "gaps")
+    exit(failures == 0 ? 0 : 1)
+  }
+}

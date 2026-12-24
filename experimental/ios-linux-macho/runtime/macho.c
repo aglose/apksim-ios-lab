@@ -218,6 +218,108 @@ static void *constant_named(const char *name) {
   return var;
 }
 
+// ---- Swift symbols that nothing here defines ----
+// The app starts all the same and says at once what it lacks, since most apps link more than they come to use:
+//   a function: the thunk that any missing function gets (thunks.c), which ends the app if it would have to return something;
+//   what the runtime takes 0 for, as of a weak name on an older system: descriptors of requirements, whose default is then
+//     used, of types, whose conformances are then not there, and of properties, whose key paths then ask the app's own code;
+//   other data (metadata, witness tables, protocols): an address of its own that cannot be read. The crash report names what was there.
+// All but functions are gaps from the start, one for each library.
+enum { NO_MEMORY_NAMES = 8192, NO_MEMORY_STEP = 8192 };
+static uint8_t *no_memory;
+static const char *no_memory_names[NO_MEMORY_NAMES];
+static int no_memory_count;
+static bool ends_in(const char *s, const char *const *ends, size_t count) {
+  size_t n = strlen(s);
+  for (size_t i = 0; i < count; i++) {
+    size_t k = strlen(ends[i]);
+    if (n > k && !strcmp(s + n - k, ends[i])) return true;
+  }
+  return false;
+}
+#define ENDS_IN(s, ...) ({ static const char *const ends_[] = {__VA_ARGS__}; ends_in(s, ends_, sizeof ends_ / sizeof *ends_); })
+static bool is_swift(const char *name) { return !strncmp(name, "_$s", 3) || !strncmp(name, "_swift_", 7) || !strncmp(name, "__swift_FORCE_LOAD_$_", 21); }
+static bool is_swift_function(const char *s) {
+  return strncmp(s, "_$s", 3) ? !strncmp(s, "_swift_", 7)
+                              : ENDS_IN(s, "F", "FZ", "fC", "fc", "fD", "fd", "vg", "vs", "vM", "vr", "vgZ", "vsZ", "vMZ", "vrZ", "vau", "ig", "is", "iM", "ir",
+                                        "igZ", "isZ", "Tj", "Ma");
+}
+static void *unreadable(const char *name) {
+  if (!no_memory) no_memory = mmap(NULL, (size_t)NO_MEMORY_NAMES * NO_MEMORY_STEP, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (no_memory == MAP_FAILED || no_memory_count == NO_MEMORY_NAMES) return NULL;
+  no_memory_names[no_memory_count] = strdup(name);
+  return no_memory + (size_t)no_memory_count++ * NO_MEMORY_STEP + NO_MEMORY_STEP / 2;  // some words come before metadata
+}
+const char *apx_missing_at(const void *address) {
+  size_t at = (size_t)((const uint8_t *)address - no_memory);
+  return no_memory && no_memory != MAP_FAILED && at < (size_t)no_memory_count * NO_MEMORY_STEP ? no_memory_names[at / NO_MEMORY_STEP] : NULL;
+}
+// The name as it is in the source, malloc'd: "Network.NWConnection.start(queue: ...) -> ()".
+char *apx_swift_name(const char *symbol) {
+  typedef char *(*Demangle)(const char *, size_t, char *, size_t *, uint32_t);
+  static Demangle demangle;
+  if (!demangle) demangle = (Demangle)apx_find_symbol("_swift_demangle");
+  char *s = demangle && !strncmp(symbol, "_$s", 3) ? demangle(symbol + 1, strlen(symbol) - 1, NULL, NULL, 0) : NULL;
+  return s ? s : strdup(plain(symbol));
+}
+// What an image lacks of one library, by what it has it for: said when all of the image is bound.
+typedef struct Lacks { struct Lacks *next; char *library; bool data; int count; char **names; } Lacks;
+static Lacks *lacks;
+static void note_missing(ApxImage *img, int ordinal, const char *symbol, bool data) {
+  const char *from = ordinal > 0 && ordinal <= img->ndeps ? img->dep_names[ordinal - 1] : "Swift's libraries";
+  from = strrchr(from, '/') ? strrchr(from, '/') + 1 : from;
+  char *name = apx_swift_name(symbol), *what = strstr(name, " for ");  // "nominal type descriptor for X"
+  if (data && what) memmove(name, what + 5, strlen(what + 5) + 1);
+  Lacks *l = lacks;
+  while (l && (l->data != data || strcmp(l->library, from))) l = l->next;
+  if (!l) {
+    l = calloc(1, sizeof *l);
+    *l = (Lacks){.next = lacks, .library = strdup(from), .data = data};
+    lacks = l;
+  }
+  for (int i = 0; i < l->count; i++) if (!strcmp(l->names[i], name)) { free(name); return; }
+  l->names = realloc(l->names, sizeof *l->names * (size_t)(l->count + 1));
+  l->names[l->count++] = name;
+}
+static void say_missing(ApxImage *img) {
+  enum { IN_GAP = 12 };  // the log has all
+  for (Lacks *l = lacks, *next; l; l = next) {
+    char *all, *few;
+    size_t size;
+    FILE *f = open_memstream(&all, &size), *g = open_memstream(&few, &size);
+    if (l->data) fprintf(f, "%s refers to types of %s that are not here, and ends when it uses one: ", img->name, l->library);
+    else fprintf(f, "%s refers to functions of %s that are not here, and ends if it calls one that returns something: ", img->name, l->library);
+    fprintf(g, "%s in Swift, for %s: ", l->library, img->name);
+    for (int i = 0; i < l->count; i++) {
+      fprintf(f, "%s%s", i ? "; " : "", l->names[i]);
+      if (i < IN_GAP) fprintf(g, "%s%s", i ? "; " : "", l->names[i]);
+      free(l->names[i]);
+    }
+    if (l->count > IN_GAP) fprintf(g, " and %d more", l->count - IN_GAP);
+    fclose(f);
+    fclose(g);
+    if (!l->data || l->count > IN_GAP) apx_log(all);
+    if (l->data) apx_gap(few);
+    free(all);
+    free(few);
+    free(l->names);
+    free(l->library);
+    next = l->next;
+    free(l);
+  }
+  lacks = NULL;
+}
+static void *missing_swift(ApxImage *img, int ordinal, const char *name, bool weak) {
+  bool function = is_swift_function(name);
+  // Swift asks for the system's version and not for a function's address before it calls something newer, so one that is
+  // weakly linked says as well what it is. Swift's support libraries, in C, do look at the addresses of the runtime's.
+  if (weak && !(function && name[1] == '$')) return NULL;
+  if (function) { if (!weak) note_missing(img, ordinal, name, false); return apx_thunk_missing(strdup(name)); }
+  if (!strncmp(name, "__swift_FORCE_LOAD_$_", 21)) return NULL;
+  note_missing(img, ordinal, name, true);
+  return ENDS_IN(name, "Tq", "Tl", "Tn", "Tb", "Mn", "MV") ? NULL : unreadable(name);
+}
+
 static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   void *a = NULL;
   if (ordinal > 0 && ordinal <= img->ndeps && img->deps[ordinal - 1]) a = apx_image_export(img->deps[ordinal - 1], name);
@@ -227,7 +329,9 @@ static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   if (!a) a = apx_image_export(img, name);  // not in the list yet
   if (!a && ordinal > 0 && ordinal == img->gnu_cxx)
     BAD("%s was built with the C++ library of iOS 6 (it needs %s of libstdc++.6.dylib), which the Linux runner does not have", img->name, plain(name));
-  if (a || weak) return a;
+  if (a) return a;
+  if (img->is_app && is_swift(name)) return missing_swift(img, ordinal, name, weak);
+  if (weak) return NULL;
   if (!strcmp(name, "__tlv_bootstrap")) { extern void apx_tlv_get(void); return (void *)apx_tlv_get; }
   if (!strcmp(name, "dyld_stub_binder")) return (void *)abort;
   if (!strncmp(name, "_OBJC_CLASS_$_", 14)) return apx_class_symbol(name + 14, false);
@@ -483,9 +587,56 @@ static ApxImage *cxx_library(const char *needed_by) {
   return lib;
 }
 
+// Swift's libraries, which we build (swift/build.py), also where an app brings its own copy: that one is made for Apple's
+// Objective-C runtime. NULL if we have no such library.
+static bool is_swift_library(const char *name) {
+  const char *last = strrchr(name, '/');
+  return last && !strncmp(last, "/libswift", 9) && (!strncmp(name, "/usr/lib/swift/", 15) || !strncmp(name, "@rpath/", 7));
+}
+static ApxImage *swift_library(const char *name, const char *needed_by) {
+  const char *folder = apx_param("swiftLibraries");
+  char *path, *core;
+  if (!folder || asprintf(&core, "%s/libswiftCore.dylib", folder) < 0 || asprintf(&path, "%s%s", folder, strrchr(name, '/')) < 0) return NULL;
+  if (!exists(core))
+    BAD("%s is written in Swift, and this installation of the runner has no Swift libraries in %s (`swift/build.py` makes them)", needed_by, folder);
+  ApxImage *lib = exists(path) ? apx_image_load(path, false) : NULL;
+  free(core);
+  free(path);
+  return lib;
+}
+// For code in Swift a framework is two libraries here: the kit's Objective-C, and the Swift side, which has the name of Swift's own
+// one of old, libswiftUIKit.dylib. One that has only a Swift side is a file of its own name. NULL if there is none.
+// Our own libraries, which are not apps, name those of the first kind themselves.
+static ApxImage *swift_side(const char *name, const char *needed_by, bool is_app) {
+  const char *folder = apx_param("swiftLibraries"), *last = strrchr(name, '/');
+  if (!folder || !last || !strstr(name, ".framework/") || name[0] == '@') return NULL;
+  if (!strcmp(last, "/SwiftUICore")) last = "/SwiftUI";  // another path of the same
+  static const char *const files[] = {"%s/libswift%s.dylib", "%s/%s.dylib"};
+  ApxImage *lib = NULL;
+  for (int i = is_app ? 0 : 1; i < 2 && !lib; i++) {
+    char *path;
+    if (asprintf(&path, files[i], folder, last + 1) < 0) return NULL;
+    for (Load *u = current; u; u = u->up) if (!strcmp(strrchr(u->path, '/'), strrchr(path, '/'))) { free(path); return NULL; }  // it is being loaded
+    if (exists(path)) { swift_library("/libswiftCore.dylib", needed_by); lib = apx_image_load(path, false); }
+    free(path);
+  }
+  return lib;
+}
+// Swift's support libraries, which are linked into apps for old systems, read their thread-local values through the
+// register that Darwin keeps them in and Linux leaves 0. libc.c puts them where Linux's register leads to.
+static void use_linux_thread_register(uint8_t *code, size_t size) {
+  uint32_t *p = (uint32_t *)code, *end = p + size / 4;
+  for (; p < end; p++) {
+    if ((*p & ~31u) != 0xd53bd060) continue;  // mrs xN, TPIDRRO_EL0
+    if (!apx_swift_keys_in_place()) apx_fail(70, "the runner's thread-locals are not laid out for Swift");
+    *p = (*p & 31) | 0xd53bd040;              // mrs xN, TPIDR_EL0
+  }
+}
+
 #ifdef APX_FUZZ
+bool apx_swift_keys_in_place(void) { return true; }
 void apx_load_reset(void);
-void apx_load_reset(void) { current = NULL; apx_main_image = NULL; following = 0; }
+void apx_load_reset(void) { current = NULL; lacks = NULL; apx_main_image = NULL; following = 0; }
 #endif
 
 ApxImage *apx_image_load(const char *path, bool is_app) {
@@ -498,7 +649,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 32) BAD("%s is not a Mach-O file", path);
   Load l = {.path = real, .size = (size_t)st.st_size};
   l.file = mmap(NULL, l.size, PROT_READ, MAP_PRIVATE, fd, 0);
-  close(fd);
+  const uint8_t *file = l.file;
   if (l.file == MAP_FAILED) BAD("cannot map %s", path);
   const char *before = loading;
   loading = real;
@@ -612,14 +763,23 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   for (int i = 0; i < l.nseg; i++) {
     Segment *s = &l.seg[i];
     if (!s->filesize || !strncmp(s->segname, "__PAGEZERO", 16)) continue;
-    memcpy(img->base + (s->vmaddr - lo), l.file + s->fileoff, s->filesize);
+    uint8_t *to = img->base + (s->vmaddr - lo);
+    uint64_t at = (uint64_t)(l.file - file) + s->fileoff, page = (uint64_t)sysconf(_SC_PAGESIZE), mapped = 0;
+    // Foundation's Swift library is 48 MB, most of it data for the languages of the world: only what is read comes into memory.
+    // Other files may be replaced while they are in use, and are copied.
+    if (!strncmp(img->name, "libswift", 8) && s->filesize > 1 << 20 && !(at % page) && !((uintptr_t)to % page)) {
+      mapped = s->filesize / page * page;
+      if (mmap(to, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)at) == MAP_FAILED) BAD("cannot map %s", path);
+    }
+    memcpy(to + mapped, l.file + s->fileoff + mapped, s->filesize - mapped);
     if (!strncmp(s->segname, "__TEXT", 16)) { img->text = img->base + (s->vmaddr - lo); img->text_size = s->vmsize; }
   }
+  close(fd);
   if (trie.size) { img->exports = file_range(&l, trie.off, trie.size); img->exports_size = trie.size; }
   else if (info[4].size) { img->exports = file_range(&l, info[4].off, info[4].size); img->exports_size = info[4].size; }
 
-  const char *swift = NULL;
-  bool cxx = false;
+  bool swift = false, cxx = false;
+  ApxSect code = {0};
   EACH_COMMAND({
     if (cmd[0] == LC_SEGMENT_64) {
       Segment s;
@@ -628,6 +788,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
         Section sect;
         memcpy(&sect, c + sizeof s + k * sizeof sect, sizeof sect);
         if (s.vmsize && strncmp(s.segname, "__PAGEZERO", 16)) note_section(img, &sect);
+        if (sect.size && !strncmp(sect.sectname, "__text", 16)) code = (ApxSect){vm_range(img, sect.addr, sect.size), sect.size};
       }
     } else if (cmd[0] == LC_LOAD_DYLIB || cmd[0] == LC_LOAD_WEAK_DYLIB || cmd[0] == LC_REEXPORT_DYLIB ||
                cmd[0] == LC_LOAD_UPWARD_DYLIB) {
@@ -635,12 +796,16 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       uint32_t name_off;
       memcpy(&name_off, c + 8, 4);
       if (name_off >= cmd[1] || !memchr(c + name_off, 0, cmd[1] - name_off)) BAD("%s: damaged library name", real);
-      const char *name = (const char *)c + name_off, *last = strrchr(name, '/');
+      const char *name = (const char *)c + name_off;
       if (img->ndeps == 256) BAD("%s needs too many libraries", real);
       int slot = img->ndeps++;
-      if (!strncmp(last ? last + 1 : name, "libswift", 8) || strstr(name, "/SwiftUI.framework/")) {
-        if (cmd[0] != LC_LOAD_WEAK_DYLIB) swift = strdup(last ? last + 1 : name);
-      } else if (is_app && is_cxx(name)) {
+      img->dep_names[slot] = strdup(name);
+      if (is_swift_library(name)) {
+        if (apx_image_count == 0) BAD("the frameworks must be loaded first");
+        swift = true;
+        img->deps[slot] = swift_library(name, img->name);
+        if (!img->deps[slot] && !is_app) BAD("%s needs %s, which is not beside it", img->name, name);
+      } else if ((is_app || !strncmp(img->name, "libswift", 8)) && is_cxx(name)) {
         cxx = true;
       } else if (!strncmp(name, "/usr/lib/libstdc++.6.", 21)) {
         img->gnu_cxx = slot + 1;
@@ -656,8 +821,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       }
     }
   });
-  if (swift)
-    BAD("%s is written in Swift (it needs %s), which the Linux runner does not support: use the uikitmac or coresim backend on a Mac", img->name, swift);
+  for (int i = 0; swift && i < img->ndeps; i++) if (!img->deps[i]) img->deps[i] = swift_side(img->dep_names[i], img->name, is_app);
+  if (swift && is_app && code.addr) use_linux_thread_register(code.addr, code.size);
 
   if (cxx) {
     if (apx_image_count == 0) BAD("the frameworks must be loaded first");
@@ -672,6 +837,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   if (info[3].size) { const uint8_t *p = file_range(&l, info[3].off, info[3].size); bind_opcodes(&l, p, p + info[3].size, true, false); }
   if (info[2].size) { const uint8_t *p = file_range(&l, info[2].off, info[2].size); bind_opcodes(&l, p, p + info[2].size, false, true); }
 
+  say_missing(img);
   if (apx_image_count == 256) BAD("too many images");
   int index = apx_image_count;
   if (img->tlv.size) {

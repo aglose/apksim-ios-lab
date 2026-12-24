@@ -1,6 +1,8 @@
 #ifndef APX_SECACCESSCONTROL_H
 #define APX_SECACCESSCONTROL_H
 #include <Security/SecBase.h>
+CF_ASSUME_NONNULL_BEGIN
+CF_IMPLICIT_BRIDGING_ENABLED
 typedef CFOptionFlags SecAccessControlCreateFlags;
 enum {
   kSecAccessControlUserPresence = 1u << 0,
@@ -16,7 +18,9 @@ enum {
 };
 CF_EXTERN_C_BEGIN
 CFTypeID SecAccessControlGetTypeID(void);
-SecAccessControlRef SecAccessControlCreateWithFlags(CFAllocatorRef allocator, CFTypeRef protection,
+SecAccessControlRef _Nullable SecAccessControlCreateWithFlags(CFAllocatorRef _Nullable allocator, CFTypeRef protection,
                                                     SecAccessControlCreateFlags flags, CFErrorRef *error);
 CF_EXTERN_C_END
+CF_IMPLICIT_BRIDGING_DISABLED
+CF_ASSUME_NONNULL_END
 #endif

@@ -7,7 +7,7 @@
 @class NSError;
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSExceptionName const NSUndefinedKeyException;
-typedef NSString *NSKeyValueOperator;
+typedef NSString *NSKeyValueOperator NS_TYPED_EXTENSIBLE_ENUM;
 FOUNDATION_EXPORT NSKeyValueOperator const NSAverageKeyValueOperator, NSCountKeyValueOperator,
     NSDistinctUnionOfArraysKeyValueOperator, NSDistinctUnionOfObjectsKeyValueOperator,
     NSDistinctUnionOfSetsKeyValueOperator, NSMaximumKeyValueOperator, NSMinimumKeyValueOperator, NSSumKeyValueOperator,

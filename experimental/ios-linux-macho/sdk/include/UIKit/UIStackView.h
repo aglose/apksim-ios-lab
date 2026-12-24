@@ -1,19 +1,22 @@
 #ifndef APX_UISTACKVIEW_H
 #define APX_UISTACKVIEW_H
 #import <UIKit/UIViewAutoLayout.h>
+NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, UIStackViewDistribution) {
   UIStackViewDistributionFill = 0, UIStackViewDistributionFillEqually, UIStackViewDistributionFillProportionally,
   UIStackViewDistributionEqualSpacing, UIStackViewDistributionEqualCentering,
-};
+} NS_SWIFT_NAME(UIStackView.Distribution);
 typedef NS_ENUM(NSInteger, UIStackViewAlignment) {
   UIStackViewAlignmentFill, UIStackViewAlignmentLeading, UIStackViewAlignmentTop = UIStackViewAlignmentLeading,
   UIStackViewAlignmentFirstBaseline, UIStackViewAlignmentCenter, UIStackViewAlignmentTrailing,
   UIStackViewAlignmentBottom = UIStackViewAlignmentTrailing, UIStackViewAlignmentLastBaseline,
-};
-static const CGFloat UIStackViewSpacingUseDefault = 3.40282346638528860e+38, UIStackViewSpacingUseSystem = 1.17549435082228751e-38;
+} NS_SWIFT_NAME(UIStackView.Alignment);
+static const CGFloat UIStackViewSpacingUseDefault NS_SWIFT_NAME(UIStackView.spacingUseDefault) = 3.40282346638528860e+38;
+static const CGFloat UIStackViewSpacingUseSystem NS_SWIFT_NAME(UIStackView.spacingUseSystem) = 1.17549435082228751e-38;
+NS_SWIFT_UI_ACTOR
 @interface UIStackView : UIView
-- (instancetype)initWithFrame:(CGRect)frame;
-- (instancetype)initWithCoder:(NSCoder *)coder;
+- (instancetype)initWithFrame:(CGRect)frame NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithArrangedSubviews:(NSArray<__kindof UIView *> *)views;
 @property (nonatomic, readonly, copy) NSArray<__kindof UIView *> *arrangedSubviews;
 - (void)addArrangedSubview:(UIView *)view;
@@ -28,4 +31,5 @@ static const CGFloat UIStackViewSpacingUseDefault = 3.40282346638528860e+38, UIS
 @property (nonatomic, getter=isBaselineRelativeArrangement) BOOL baselineRelativeArrangement;
 @property (nonatomic, getter=isLayoutMarginsRelativeArrangement) BOOL layoutMarginsRelativeArrangement;
 @end
+NS_ASSUME_NONNULL_END
 #endif

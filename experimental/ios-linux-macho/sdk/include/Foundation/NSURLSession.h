@@ -102,7 +102,8 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityDefault, NSURLSessionTaskP
 - (void)cancelByProducingResumeData:(void (^)(NSData *_Nullable resumeData))completionHandler;
 @end
 // Web sockets are a gap: every call ends with an error.
-typedef NS_ENUM(NSInteger, NSURLSessionWebSocketMessageType) { NSURLSessionWebSocketMessageTypeData = 0, NSURLSessionWebSocketMessageTypeString = 1 };
+typedef NS_ENUM(NSInteger, NSURLSessionWebSocketMessageType) { NSURLSessionWebSocketMessageTypeData = 0, NSURLSessionWebSocketMessageTypeString = 1 } NS_REFINED_FOR_SWIFT;
+NS_REFINED_FOR_SWIFT
 @interface NSURLSessionWebSocketMessage : NSObject
 - (instancetype)initWithData:(NSData *)data NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithString:(NSString *)string NS_DESIGNATED_INITIALIZER;
@@ -117,10 +118,13 @@ typedef NS_ENUM(NSInteger, NSURLSessionWebSocketCloseCode) {
   NSURLSessionWebSocketCloseCodePolicyViolation = 1008, NSURLSessionWebSocketCloseCodeMessageTooBig = 1009,
   NSURLSessionWebSocketCloseCodeMandatoryExtensionMissing = 1010, NSURLSessionWebSocketCloseCodeInternalServerError = 1011,
   NSURLSessionWebSocketCloseCodeTLSHandshakeFailure = 1015
-};
+} NS_SWIFT_NAME(URLSessionWebSocketTask.CloseCode);
+NS_SWIFT_NAME(URLSessionWebSocketTask)
 @interface NSURLSessionWebSocketTask : NSURLSessionTask
-- (void)sendMessage:(NSURLSessionWebSocketMessage *)message completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
-- (void)receiveMessageWithCompletionHandler:(void (^)(NSURLSessionWebSocketMessage *_Nullable message, NSError *_Nullable error))completionHandler;
+- (void)sendMessage:(NSURLSessionWebSocketMessage *)message
+    completionHandler:(void (^)(NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
+- (void)receiveMessageWithCompletionHandler:
+    (void (^)(NSURLSessionWebSocketMessage *_Nullable message, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 - (void)sendPingWithPongReceiveHandler:(void (^)(NSError *_Nullable error))pongReceiveHandler;
 - (void)cancelWithCloseCode:(NSURLSessionWebSocketCloseCode)closeCode reason:(nullable NSData *)reason;
 @property NSInteger maximumMessageSize;
@@ -162,6 +166,7 @@ typedef NS_ENUM(NSInteger, NSURLSessionTaskMetricsResourceFetchType) {
   NSURLSessionTaskMetricsResourceFetchTypeLocalCache,
 };
 // Times this runner does not measure (the lookup, the handshakes) are nil.
+NS_SWIFT_NAME(URLSessionTaskTransactionMetrics)
 @interface NSURLSessionTaskTransactionMetrics : NSObject
 @property(readonly, copy) NSURLRequest *request;
 @property(nullable, readonly, copy) NSURLResponse *response;
@@ -183,6 +188,7 @@ typedef NS_ENUM(NSInteger, NSURLSessionTaskMetricsResourceFetchType) {
 @property(readonly) int64_t countOfRequestBodyBytesSent;
 @property(readonly) int64_t countOfResponseBodyBytesReceived;
 @end
+NS_SWIFT_NAME(URLSessionTaskMetrics)
 @interface NSURLSessionTaskMetrics : NSObject
 @property(readonly, copy) NSArray<NSURLSessionTaskTransactionMetrics *> *transactionMetrics;
 @property(readonly, copy) NSDateInterval *taskInterval;

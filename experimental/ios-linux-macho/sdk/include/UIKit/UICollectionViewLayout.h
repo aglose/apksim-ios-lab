@@ -4,12 +4,15 @@
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIView.h>
 #import <UIKit/UITableView.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UICollectionView, UICollectionReusableView, UINib;
 typedef NS_ENUM(NSUInteger, UICollectionElementCategory) {
   UICollectionElementCategoryCell, UICollectionElementCategorySupplementaryView, UICollectionElementCategoryDecorationView,
-};
+} NS_SWIFT_NAME(UICollectionView.ElementCategory);
+NS_SWIFT_UI_ACTOR
 @interface UICollectionViewLayoutAttributes : NSObject <NSCopying>
-@property (nonatomic) CGRect frame, bounds;
+@property (nonatomic) CGRect frame;
+@property (nonatomic) CGRect bounds;
 @property (nonatomic) CGPoint center;
 @property (nonatomic) CGSize size;
 @property (nonatomic) CATransform3D transform3D;
@@ -19,21 +22,23 @@ typedef NS_ENUM(NSUInteger, UICollectionElementCategory) {
 @property (nonatomic, getter=isHidden) BOOL hidden;
 @property (nonatomic, strong) NSIndexPath *indexPath;
 @property (nonatomic, readonly) UICollectionElementCategory representedElementCategory;
-@property (nonatomic, readonly) NSString *representedElementKind;
+@property(nonatomic, readonly, nullable) NSString *representedElementKind;
 + (instancetype)layoutAttributesForCellWithIndexPath:(NSIndexPath *)indexPath;
 + (instancetype)layoutAttributesForSupplementaryViewOfKind:(NSString *)elementKind withIndexPath:(NSIndexPath *)indexPath;
 + (instancetype)layoutAttributesForDecorationViewOfKind:(NSString *)decorationViewKind withIndexPath:(NSIndexPath *)indexPath;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UICollectionViewLayoutInvalidationContext : NSObject
-@property (nonatomic, readonly) BOOL invalidateEverything, invalidateDataSourceCounts;
+@property (nonatomic, readonly) BOOL invalidateEverything;
+@property (nonatomic, readonly) BOOL invalidateDataSourceCounts;
 - (void)invalidateItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
 - (void)invalidateSupplementaryElementsOfKind:(NSString *)elementKind atIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
 - (void)invalidateDecorationElementsOfKind:(NSString *)elementKind atIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
-@property (nonatomic, readonly) NSArray<NSIndexPath *> *invalidatedItemIndexPaths;
-@property (nonatomic, readonly) NSDictionary<NSString *, NSArray<NSIndexPath *> *> *invalidatedSupplementaryIndexPaths,
-    *invalidatedDecorationIndexPaths;
-@property (nonatomic, readonly, copy) NSArray<NSIndexPath *> *previousIndexPathsForInteractivelyMovingItems,
-    *targetIndexPathsForInteractivelyMovingItems;
+@property(nonatomic, readonly, nullable) NSArray<NSIndexPath *> *invalidatedItemIndexPaths;
+@property(nonatomic, readonly, nullable) NSDictionary<NSString *, NSArray<NSIndexPath *> *> *invalidatedSupplementaryIndexPaths;
+@property(nonatomic, readonly, nullable) NSDictionary<NSString *, NSArray<NSIndexPath *> *> *invalidatedDecorationIndexPaths;
+@property(nonatomic, readonly, copy, nullable) NSArray<NSIndexPath *> *previousIndexPathsForInteractivelyMovingItems;
+@property(nonatomic, readonly, copy, nullable) NSArray<NSIndexPath *> *targetIndexPathsForInteractivelyMovingItems;
 @property (nonatomic, readonly) CGPoint interactiveMovementTarget;
 @property (nonatomic) CGPoint contentOffsetAdjustment;
 @property (nonatomic) CGSize contentSizeAdjustment;
@@ -41,24 +46,30 @@ typedef NS_ENUM(NSUInteger, UICollectionElementCategory) {
 typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
   UICollectionUpdateActionInsert, UICollectionUpdateActionDelete, UICollectionUpdateActionReload, UICollectionUpdateActionMove,
   UICollectionUpdateActionNone,
-};
+} NS_SWIFT_NAME(UICollectionViewUpdateItem.Action);
+NS_SWIFT_UI_ACTOR
 @interface UICollectionViewUpdateItem : NSObject
-@property (nonatomic, readonly) NSIndexPath *indexPathBeforeUpdate, *indexPathAfterUpdate;
+@property(nonatomic, readonly, nullable) NSIndexPath *indexPathBeforeUpdate;
+@property(nonatomic, readonly, nullable) NSIndexPath *indexPathAfterUpdate;
 @property (nonatomic, readonly) UICollectionUpdateAction updateAction;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UICollectionViewLayout : NSObject <NSCoding>
-@property (nonatomic, readonly) UICollectionView *collectionView;
+- (instancetype)init NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+@property(nonatomic, readonly, nullable) UICollectionView *collectionView;
 - (void)invalidateLayout;
 - (void)invalidateLayoutWithContext:(UICollectionViewLayoutInvalidationContext *)context;
-- (void)registerClass:(Class)viewClass forDecorationViewOfKind:(NSString *)elementKind;
-- (void)registerNib:(UINib *)nib forDecorationViewOfKind:(NSString *)elementKind;
-@property (class, nonatomic, readonly) Class layoutAttributesClass, invalidationContextClass;
+- (void)registerClass:(nullable Class)viewClass forDecorationViewOfKind:(NSString *)elementKind;
+- (void)registerNib:(nullable UINib *)nib forDecorationViewOfKind:(NSString *)elementKind;
+@property (class, nonatomic, readonly) Class layoutAttributesClass;
+@property (class, nonatomic, readonly) Class invalidationContextClass;
 - (void)prepareLayout;
-- (NSArray<__kindof UICollectionViewLayoutAttributes *> *)layoutAttributesForElementsInRect:(CGRect)rect;
-- (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)indexPath;
-- (UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)elementKind
+- (NSArray<__kindof UICollectionViewLayoutAttributes *> *_Nullable)layoutAttributesForElementsInRect:(CGRect)rect;
+- (nullable UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (nullable UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)elementKind
                                                                      atIndexPath:(NSIndexPath *)indexPath;
-- (UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)elementKind
+- (nullable UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)elementKind
                                                                   atIndexPath:(NSIndexPath *)indexPath;
 - (BOOL)shouldInvalidateLayoutForBoundsChange:(CGRect)newBounds;
 - (UICollectionViewLayoutInvalidationContext *)invalidationContextForBoundsChange:(CGRect)newBounds;
@@ -76,18 +87,18 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 - (void)finalizeCollectionViewUpdates;
 - (void)prepareForAnimatedBoundsChange:(CGRect)oldBounds;
 - (void)finalizeAnimatedBoundsChange;
-- (UICollectionViewLayoutAttributes *)initialLayoutAttributesForAppearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
-- (UICollectionViewLayoutAttributes *)finalLayoutAttributesForDisappearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
-- (UICollectionViewLayoutAttributes *)
+- (nullable UICollectionViewLayoutAttributes *)initialLayoutAttributesForAppearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
+- (nullable UICollectionViewLayoutAttributes *)finalLayoutAttributesForDisappearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
+- (nullable UICollectionViewLayoutAttributes *)
     initialLayoutAttributesForAppearingSupplementaryElementOfKind:(NSString *)elementKind
                                                       atIndexPath:(NSIndexPath *)elementIndexPath;
-- (UICollectionViewLayoutAttributes *)
+- (nullable UICollectionViewLayoutAttributes *)
     finalLayoutAttributesForDisappearingSupplementaryElementOfKind:(NSString *)elementKind
                                                        atIndexPath:(NSIndexPath *)elementIndexPath;
-- (UICollectionViewLayoutAttributes *)
+- (nullable UICollectionViewLayoutAttributes *)
     initialLayoutAttributesForAppearingDecorationElementOfKind:(NSString *)elementKind
                                                    atIndexPath:(NSIndexPath *)decorationIndexPath;
-- (UICollectionViewLayoutAttributes *)
+- (nullable UICollectionViewLayoutAttributes *)
     finalLayoutAttributesForDisappearingDecorationElementOfKind:(NSString *)elementKind
                                                     atIndexPath:(NSIndexPath *)decorationIndexPath;
 - (NSArray<NSIndexPath *> *)indexPathsToDeleteForSupplementaryViewOfKind:(NSString *)elementKind;
@@ -112,25 +123,34 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
                                                           movementCancelled:(BOOL)movementCancelled;
 @end
 
-UIKIT_EXTERN NSString *const UICollectionElementKindSectionHeader, *const UICollectionElementKindSectionFooter;
-UIKIT_EXTERN const CGSize UICollectionViewFlowLayoutAutomaticSize;
+UIKIT_EXTERN NSString *const UICollectionElementKindSectionHeader NS_SWIFT_NAME(UICollectionView.elementKindSectionHeader);
+UIKIT_EXTERN NSString *const UICollectionElementKindSectionFooter NS_SWIFT_NAME(UICollectionView.elementKindSectionFooter);
+UIKIT_EXTERN const CGSize UICollectionViewFlowLayoutAutomaticSize NS_SWIFT_NAME(UICollectionViewFlowLayout.automaticSize);
 typedef NS_ENUM(NSInteger, UICollectionViewScrollDirection) {
   UICollectionViewScrollDirectionVertical, UICollectionViewScrollDirectionHorizontal,
-};
+} NS_SWIFT_NAME(UICollectionView.ScrollDirection);
 typedef NS_ENUM(NSInteger, UICollectionViewFlowLayoutSectionInsetReference) {
   UICollectionViewFlowLayoutSectionInsetFromContentInset, UICollectionViewFlowLayoutSectionInsetFromSafeArea,
   UICollectionViewFlowLayoutSectionInsetFromLayoutMargins,
-};
+} NS_SWIFT_NAME(UICollectionViewFlowLayout.SectionInsetReference);
+NS_SWIFT_UI_ACTOR
 @interface UICollectionViewFlowLayoutInvalidationContext : UICollectionViewLayoutInvalidationContext
-@property (nonatomic) BOOL invalidateFlowLayoutDelegateMetrics, invalidateFlowLayoutAttributes;
+@property (nonatomic) BOOL invalidateFlowLayoutDelegateMetrics;
+@property (nonatomic) BOOL invalidateFlowLayoutAttributes;
 @end
+NS_SWIFT_UI_ACTOR
 @interface UICollectionViewFlowLayout : UICollectionViewLayout
-@property (nonatomic) CGFloat minimumLineSpacing, minimumInteritemSpacing;
-@property (nonatomic) CGSize itemSize, estimatedItemSize;
+@property (nonatomic) CGFloat minimumLineSpacing;
+@property (nonatomic) CGFloat minimumInteritemSpacing;
+@property (nonatomic) CGSize itemSize;
+@property (nonatomic) CGSize estimatedItemSize;
 @property (nonatomic) UICollectionViewScrollDirection scrollDirection;
-@property (nonatomic) CGSize headerReferenceSize, footerReferenceSize;
+@property (nonatomic) CGSize headerReferenceSize;
+@property (nonatomic) CGSize footerReferenceSize;
 @property (nonatomic) UIEdgeInsets sectionInset;
 @property (nonatomic) UICollectionViewFlowLayoutSectionInsetReference sectionInsetReference;
-@property (nonatomic) BOOL sectionHeadersPinToVisibleBounds, sectionFootersPinToVisibleBounds;
+@property (nonatomic) BOOL sectionHeadersPinToVisibleBounds;
+@property (nonatomic) BOOL sectionFootersPinToVisibleBounds;
 @end
+NS_ASSUME_NONNULL_END
 #endif

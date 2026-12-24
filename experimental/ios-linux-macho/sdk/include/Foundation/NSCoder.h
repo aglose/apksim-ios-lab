@@ -61,12 +61,12 @@ typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
 - (nullable NSDictionary *)decodeDictionaryWithKeysOfClasses:(NSSet<Class> *)keyClasses
                                            objectsOfClasses:(NSSet<Class> *)objectClasses
                                                      forKey:(NSString *)key;
-- (nullable id)decodeTopLevelObjectAndReturnError:(NSError **)error;
-- (nullable id)decodeTopLevelObjectForKey:(NSString *)key error:(NSError **)error;
-- (nullable id)decodeTopLevelObjectOfClass:(Class)aClass forKey:(NSString *)key error:(NSError **)error;
+- (nullable id)decodeTopLevelObjectAndReturnError:(NSError **)error NS_SWIFT_UNAVAILABLE("Use 'decodeTopLevelObject() throws' instead");
+- (nullable id)decodeTopLevelObjectForKey:(NSString *)key error:(NSError **)error NS_SWIFT_UNAVAILABLE("Use 'decodeTopLevelObject(forKey:) throws' instead");
+- (nullable id)decodeTopLevelObjectOfClass:(Class)aClass forKey:(NSString *)key error:(NSError **)error NS_SWIFT_UNAVAILABLE("Use 'decodeTopLevelObject(of:forKey:) throws' instead");
 - (nullable id)decodeTopLevelObjectOfClasses:(nullable NSSet<Class> *)classes
                                       forKey:(NSString *)key
-                                       error:(NSError **)error;
+                                       error:(NSError **)error NS_SWIFT_UNAVAILABLE("Use 'decodeTopLevelObject(of:forKey:) throws' instead");
 - (nullable id)decodePropertyListForKey:(NSString *)key;
 @property(nullable, readonly, copy) NSSet<Class> *allowedClasses;
 - (void)failWithError:(NSError *)error;

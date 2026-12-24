@@ -7,16 +7,18 @@
 #import <UIKit/UIKitDefines.h>
 #import <UIKit/UIResponder.h>
 #import <UIKit/UITraitCollection.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UIColor, UIImage, UIGestureRecognizer, UIWindow, UIView, UIViewController, UIScreen, UIMotionEffect;
+NS_SWIFT_UI_ACTOR
 @protocol UIInteraction <NSObject>
-@property(nonatomic, readonly, weak) __kindof UIView *view;
-- (void)willMoveToView:(UIView *)view;
-- (void)didMoveToView:(UIView *)view;
+@property(nonatomic, readonly, weak, nullable) __kindof UIView *view;
+- (void)willMoveToView:(nullable UIView *)view;
+- (void)didMoveToView:(nullable UIView *)view;
 @end
 
 typedef NS_ENUM(NSInteger, UIViewAnimationCurve) {
   UIViewAnimationCurveEaseInOut, UIViewAnimationCurveEaseIn, UIViewAnimationCurveEaseOut, UIViewAnimationCurveLinear
-};
+} NS_SWIFT_NAME(UIView.AnimationCurve);
 typedef NS_ENUM(NSInteger, UIViewContentMode) {
   UIViewContentModeScaleToFill,
   UIViewContentModeScaleAspectFit,
@@ -31,16 +33,16 @@ typedef NS_ENUM(NSInteger, UIViewContentMode) {
   UIViewContentModeTopRight,
   UIViewContentModeBottomLeft,
   UIViewContentModeBottomRight
-};
+} NS_SWIFT_NAME(UIView.ContentMode);
 typedef NS_ENUM(NSInteger, UIViewAnimationTransition) {
   UIViewAnimationTransitionNone, UIViewAnimationTransitionFlipFromLeft, UIViewAnimationTransitionFlipFromRight,
   UIViewAnimationTransitionCurlUp, UIViewAnimationTransitionCurlDown
-};
+} NS_SWIFT_NAME(UIView.AnimationTransition);
 typedef NS_OPTIONS(NSUInteger, UIViewAutoresizing) {
   UIViewAutoresizingNone = 0, UIViewAutoresizingFlexibleLeftMargin = 1 << 0, UIViewAutoresizingFlexibleWidth = 1 << 1,
   UIViewAutoresizingFlexibleRightMargin = 1 << 2, UIViewAutoresizingFlexibleTopMargin = 1 << 3,
   UIViewAutoresizingFlexibleHeight = 1 << 4, UIViewAutoresizingFlexibleBottomMargin = 1 << 5
-};
+} NS_SWIFT_NAME(UIView.AutoresizingMask);
 typedef NS_OPTIONS(NSUInteger, UIViewAnimationOptions) {
   UIViewAnimationOptionLayoutSubviews = 1 << 0,
   UIViewAnimationOptionAllowUserInteraction = 1 << 1,
@@ -67,7 +69,7 @@ typedef NS_OPTIONS(NSUInteger, UIViewAnimationOptions) {
   UIViewAnimationOptionPreferredFramesPerSecondDefault = 0 << 24,
   UIViewAnimationOptionPreferredFramesPerSecond60 = 3 << 24,
   UIViewAnimationOptionPreferredFramesPerSecond30 = 7 << 24
-};
+} NS_SWIFT_NAME(UIView.AnimationOptions);
 typedef NS_OPTIONS(NSUInteger, UIViewKeyframeAnimationOptions) {
   UIViewKeyframeAnimationOptionLayoutSubviews = UIViewAnimationOptionLayoutSubviews,
   UIViewKeyframeAnimationOptionAllowUserInteraction = UIViewAnimationOptionAllowUserInteraction,
@@ -81,16 +83,17 @@ typedef NS_OPTIONS(NSUInteger, UIViewKeyframeAnimationOptions) {
   UIViewKeyframeAnimationOptionCalculationModePaced = 2 << 10,
   UIViewKeyframeAnimationOptionCalculationModeCubic = 3 << 10,
   UIViewKeyframeAnimationOptionCalculationModeCubicPaced = 4 << 10
-};
-typedef NS_ENUM(NSUInteger, UISystemAnimation) { UISystemAnimationDelete };
+} NS_SWIFT_NAME(UIView.KeyframeAnimationOptions);
+typedef NS_ENUM(NSUInteger, UISystemAnimation) { UISystemAnimationDelete } NS_SWIFT_NAME(UIView.SystemAnimation);
 typedef NS_ENUM(NSInteger, UIViewTintAdjustmentMode) {
   UIViewTintAdjustmentModeAutomatic, UIViewTintAdjustmentModeNormal, UIViewTintAdjustmentModeDimmed
-};
+} NS_SWIFT_NAME(UIView.TintAdjustmentMode);
 typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
   UISemanticContentAttributeUnspecified = 0, UISemanticContentAttributePlayback, UISemanticContentAttributeSpatial,
   UISemanticContentAttributeForceLeftToRight, UISemanticContentAttributeForceRightToLeft
 };
 
+NS_SWIFT_UI_ACTOR
 @protocol UICoordinateSpace <NSObject>
 - (CGPoint)convertPoint:(CGPoint)point toCoordinateSpace:(id<UICoordinateSpace>)coordinateSpace;
 - (CGPoint)convertPoint:(CGPoint)point fromCoordinateSpace:(id<UICoordinateSpace>)coordinateSpace;
@@ -99,10 +102,11 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 @property(readonly, nonatomic) CGRect bounds;
 @end
 
+NS_SWIFT_UI_ACTOR
 @interface UIView : UIResponder <NSCoding, UITraitEnvironment, UICoordinateSpace, CALayerDelegate>
 @property(class, nonatomic, readonly) Class layerClass;
 - (instancetype)initWithFrame:(CGRect)frame NS_DESIGNATED_INITIALIZER;
-- (instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 @property(nonatomic, getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
 @property(nonatomic) NSInteger tag;
 @property(nonatomic, readonly, strong) CALayer *layer;
@@ -127,12 +131,12 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 @property(nonatomic) CGFloat contentScaleFactor;
 @property(nonatomic, getter=isMultipleTouchEnabled) BOOL multipleTouchEnabled;
 @property(nonatomic, getter=isExclusiveTouch) BOOL exclusiveTouch;
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event;
-- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event;
-- (CGPoint)convertPoint:(CGPoint)point toView:(UIView *)view;
-- (CGPoint)convertPoint:(CGPoint)point fromView:(UIView *)view;
-- (CGRect)convertRect:(CGRect)rect toView:(UIView *)view;
-- (CGRect)convertRect:(CGRect)rect fromView:(UIView *)view;
+- (nullable UIView *)hitTest:(CGPoint)point withEvent:(nullable UIEvent *)event;
+- (BOOL)pointInside:(CGPoint)point withEvent:(nullable UIEvent *)event;
+- (CGPoint)convertPoint:(CGPoint)point toView:(nullable UIView *)view;
+- (CGPoint)convertPoint:(CGPoint)point fromView:(nullable UIView *)view;
+- (CGRect)convertRect:(CGRect)rect toView:(nullable UIView *)view;
+- (CGRect)convertRect:(CGRect)rect fromView:(nullable UIView *)view;
 @property(nonatomic) BOOL autoresizesSubviews;
 @property(nonatomic) UIViewAutoresizing autoresizingMask;
 - (CGSize)sizeThatFits:(CGSize)size;
@@ -140,25 +144,25 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 @end
 
 @interface UIView (UIViewHierarchy)
-@property(nonatomic, readonly) UIView *superview;
+@property(nonatomic, readonly, nullable) UIView *superview;
 @property(nonatomic, readonly, copy) NSArray<__kindof UIView *> *subviews;
-@property(nonatomic, readonly) UIWindow *window;
+@property(nonatomic, readonly, nullable) UIWindow *window;
 - (void)removeFromSuperview;
 - (void)insertSubview:(UIView *)view atIndex:(NSInteger)index;
 - (void)exchangeSubviewAtIndex:(NSInteger)index1 withSubviewAtIndex:(NSInteger)index2;
 - (void)addSubview:(UIView *)view;
 - (void)insertSubview:(UIView *)view belowSubview:(UIView *)siblingSubview;
 - (void)insertSubview:(UIView *)view aboveSubview:(UIView *)siblingSubview;
-- (void)bringSubviewToFront:(UIView *)view;
-- (void)sendSubviewToBack:(UIView *)view;
+- (void)bringSubviewToFront:(UIView *)view NS_SWIFT_NAME(bringSubviewToFront(_:));
+- (void)sendSubviewToBack:(UIView *)view NS_SWIFT_NAME(sendSubviewToBack(_:));
 - (void)didAddSubview:(UIView *)subview;
 - (void)willRemoveSubview:(UIView *)subview;
-- (void)willMoveToSuperview:(UIView *)newSuperview;
+- (void)willMoveToSuperview:(nullable UIView *)newSuperview;
 - (void)didMoveToSuperview;
-- (void)willMoveToWindow:(UIWindow *)newWindow;
+- (void)willMoveToWindow:(nullable UIWindow *)newWindow;
 - (void)didMoveToWindow;
 - (BOOL)isDescendantOfView:(UIView *)view;
-- (__kindof UIView *)viewWithTag:(NSInteger)tag;
+- (nullable __kindof UIView *)viewWithTag:(NSInteger)tag;
 - (void)setNeedsLayout;
 - (void)layoutIfNeeded;
 - (void)layoutSubviews;
@@ -176,23 +180,23 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 - (void)setNeedsDisplay;
 - (void)setNeedsDisplayInRect:(CGRect)rect;
 @property(nonatomic) BOOL clipsToBounds;
-@property(nonatomic, copy) UIColor *backgroundColor;
+@property(nonatomic, copy, nullable) UIColor *backgroundColor;
 @property(nonatomic) CGFloat alpha;
 @property(nonatomic, getter=isOpaque) BOOL opaque;
 @property(nonatomic) BOOL clearsContextBeforeDrawing;
 @property(nonatomic, getter=isHidden) BOOL hidden;
 @property(nonatomic) UIViewContentMode contentMode;
 @property(nonatomic) CGRect contentStretch;
-@property(nonatomic, strong) UIView *maskView;
-@property(nonatomic, strong) UIColor *tintColor;
+@property(nonatomic, strong, nullable) UIView *maskView;
+@property(nonatomic, strong, null_resettable) UIColor *tintColor;
 @property(nonatomic) UIViewTintAdjustmentMode tintAdjustmentMode;
 - (void)tintColorDidChange;
 @end
 
 @interface UIView (UIViewAnimation)
-+ (void)beginAnimations:(NSString *)animationID context:(void *)context;
++ (void)beginAnimations:(nullable NSString *)animationID context:(nullable void *)context;
 + (void)commitAnimations;
-+ (void)setAnimationDelegate:(id)delegate;
++ (void)setAnimationDelegate:(nullable id)delegate;
 + (void)setAnimationWillStartSelector:(SEL)selector;
 + (void)setAnimationDidStopSelector:(SEL)selector;
 + (void)setAnimationDuration:(NSTimeInterval)duration;
@@ -205,7 +209,7 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 + (void)setAnimationTransition:(UIViewAnimationTransition)transition forView:(UIView *)view cache:(BOOL)cache;
 + (void)setAnimationsEnabled:(BOOL)enabled;
 @property(class, nonatomic, readonly) BOOL areAnimationsEnabled;
-+ (void)performWithoutAnimation:(void (^)(void))actionsWithoutAnimation;
++ (void)performWithoutAnimation:(NS_NOESCAPE void (^)(void))actionsWithoutAnimation;
 @property(class, nonatomic, readonly) NSTimeInterval inheritedAnimationDuration;
 @end
 
@@ -214,10 +218,10 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
                       delay:(NSTimeInterval)delay
                     options:(UIViewAnimationOptions)options
                  animations:(void (^)(void))animations
-                 completion:(void (^)(BOOL finished))completion;
+                 completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)animateWithDuration:(NSTimeInterval)duration
                  animations:(void (^)(void))animations
-                 completion:(void (^)(BOOL finished))completion;
+                 completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations;
 + (void)animateWithDuration:(NSTimeInterval)duration
                       delay:(NSTimeInterval)delay
@@ -225,46 +229,46 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
       initialSpringVelocity:(CGFloat)velocity
                     options:(UIViewAnimationOptions)options
                  animations:(void (^)(void))animations
-                 completion:(void (^)(BOOL finished))completion;
+                 completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)animateWithSpringDuration:(NSTimeInterval)duration
                            bounce:(CGFloat)bounce
             initialSpringVelocity:(CGFloat)velocity
                             delay:(NSTimeInterval)delay
                           options:(UIViewAnimationOptions)options
                        animations:(void (^)(void))animations
-                       completion:(void (^)(BOOL finished))completion;
+                       completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)transitionWithView:(UIView *)view
                   duration:(NSTimeInterval)duration
                    options:(UIViewAnimationOptions)options
-                animations:(void (^)(void))animations
-                completion:(void (^)(BOOL finished))completion;
+                animations:(void (^_Nullable)(void))animations
+                completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)transitionFromView:(UIView *)fromView
                     toView:(UIView *)toView
                   duration:(NSTimeInterval)duration
                    options:(UIViewAnimationOptions)options
-                completion:(void (^)(BOOL finished))completion;
+                completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)performSystemAnimation:(UISystemAnimation)animation
                        onViews:(NSArray<__kindof UIView *> *)views
                        options:(UIViewAnimationOptions)options
-                    animations:(void (^)(void))parallelAnimations
-                    completion:(void (^)(BOOL finished))completion;
+                    animations:(void (^_Nullable)(void))parallelAnimations
+                    completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)modifyAnimationsWithRepeatCount:(CGFloat)count
                            autoreverses:(BOOL)autoreverses
-                             animations:(void (^)(void))animations;
+                             animations:(NS_NOESCAPE void (^)(void))animations;
 @end
 @interface UIView (UIViewKeyframeAnimations)
 + (void)animateKeyframesWithDuration:(NSTimeInterval)duration
                                delay:(NSTimeInterval)delay
                              options:(UIViewKeyframeAnimationOptions)options
                           animations:(void (^)(void))animations
-                          completion:(void (^)(BOOL finished))completion;
+                          completion:(void (^_Nullable)(BOOL finished))completion NS_SWIFT_DISABLE_ASYNC;
 + (void)addKeyframeWithRelativeStartTime:(double)frameStartTime
                         relativeDuration:(double)frameDuration
                               animations:(void (^)(void))animations;
 @end
 
 @interface UIView (UIViewGestureRecognizers)
-@property(nonatomic, copy) NSArray<__kindof UIGestureRecognizer *> *gestureRecognizers;
+@property(nonatomic, copy, nullable) NSArray<__kindof UIGestureRecognizer *> *gestureRecognizers;
 - (void)addGestureRecognizer:(UIGestureRecognizer *)gestureRecognizer;
 - (void)removeGestureRecognizer:(UIGestureRecognizer *)gestureRecognizer;
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer;
@@ -277,8 +281,8 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 @end
 
 @interface UIView (UISnapshotting)
-- (UIView *)snapshotViewAfterScreenUpdates:(BOOL)afterUpdates;
-- (UIView *)resizableSnapshotViewFromRect:(CGRect)rect
+- (nullable UIView *)snapshotViewAfterScreenUpdates:(BOOL)afterUpdates;
+- (nullable UIView *)resizableSnapshotViewFromRect:(CGRect)rect
                        afterScreenUpdates:(BOOL)afterUpdates
                             withCapInsets:(UIEdgeInsets)capInsets;
 - (BOOL)drawViewHierarchyInRect:(CGRect)rect afterScreenUpdates:(BOOL)afterUpdates;
@@ -299,10 +303,11 @@ typedef NS_ENUM(NSInteger, UISemanticContentAttribute) {
 @property(nonatomic, copy) NSArray<id<UIInteraction>> *interactions;
 @end
 @interface UIView (UIStateRestoration)
-@property(nonatomic, copy) NSString *restorationIdentifier;
+@property(nonatomic, copy, nullable) NSString *restorationIdentifier;
 - (void)encodeRestorableStateWithCoder:(NSCoder *)coder;
 - (void)decodeRestorableStateWithCoder:(NSCoder *)coder;
 @end
+NS_ASSUME_NONNULL_END
 #import <UIKit/UIAppearance.h>
 #import <UIKit/UIViewAutoLayout.h>
 #endif

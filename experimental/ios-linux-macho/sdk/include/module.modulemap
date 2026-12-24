@@ -40,7 +40,12 @@ module SafariServices [system] { umbrella header "SafariServices/SafariServices.
 module Security [system] { umbrella header "Security/Security.h" export * module * { export * } }
 module StoreKit [system] { umbrella header "StoreKit/StoreKit.h" export * module * { export * } }
 module SystemConfiguration [system] { umbrella header "SystemConfiguration/SystemConfiguration.h" export * module * { export * } }
-module UIKit [system] { umbrella header "UIKit/UIKit.h" export * module * { export * } }
+module UIKit [system] {
+  umbrella header "UIKit/UIKit.h"
+  export *
+  module * { export * }
+  explicit module UIGestureRecognizerSubclass { header "UIKit/UIGestureRecognizerSubclass.h" export * }
+}
 module UniformTypeIdentifiers [system] { umbrella header "UniformTypeIdentifiers/UniformTypeIdentifiers.h" export * module * { export * } }
 module UserNotifications [system] { umbrella header "UserNotifications/UserNotifications.h" export * module * { export * } }
 module WebKit [system] { umbrella header "WebKit/WebKit.h" export * module * { export * } }
@@ -49,13 +54,17 @@ module ObjectiveC [system] {
   module objc { header "objc/objc.h" export * }
   module auto { header "objc/objc-auto.h" export * }
   module NSObjCRuntime { header "objc/NSObjCRuntime.h" export * }
+  module NSObject { requires objc header "objc/NSObject.h" export * }
+  module Protocol { requires objc header "objc/Protocol.h" export * }
   module runtime { header "objc/runtime.h" export * }
+  module objc_sync { header "objc/objc-sync.h" export * }
   module message { header "objc/message.h" export * }
   export *
 }
 module Dispatch [system] { header "dispatch/dispatch.h" export * }
 module os [system] {
-  module lock { header "os/lock.h" export * }
+  module base { header "os/base.h" export * }
+  module lock { header "os/_lock.h" export * }  // the declarations are in Darwin, where Swift's libraries look for them
   module log { header "os/log.h" export * }
   module object { header "os/object.h" export * }
   module proc { header "os/proc.h" export * }
@@ -71,6 +80,7 @@ module Darwin [system] {
   module AvailabilityVersions { header "AvailabilityVersions.h" export * }
   module Block { header "Block.h" export * }
   module TargetConditionals { header "TargetConditionals.h" export * }
+  module MacTypes { header "MacTypes.h" export * }
   module alloca { header "alloca.h" export * }
   module asl { header "asl.h" export * }
   module assert { header "assert.h" export * }
@@ -104,6 +114,7 @@ module Darwin [system] {
   module setjmp { header "setjmp.h" export * }
   module signal { header "signal.h" export * }
   module stdio { header "stdio.h" export * }
+  module stdint { header "stdint.h" export * }
   module stdlib { header "stdlib.h" export * }
   module string { header "string.h" export * }
   module strings { header "strings.h" export * }
@@ -130,6 +141,7 @@ module Darwin [system] {
   module mach_mach_types { header "mach/mach_types.h" export * }
   module malloc_malloc { header "malloc/malloc.h" export * }
   module net_if { header "net/if.h" export * }
+  module os_lock { header "os/lock.h" export * }
   module net_if_dl { header "net/if_dl.h" export * }
   module netinet_in { header "netinet/in.h" export * }
   module netinet_tcp { header "netinet/tcp.h" export * }
@@ -157,6 +169,7 @@ module Darwin [system] {
   module sys_uio { header "sys/uio.h" export * }
   module sys_un { header "sys/un.h" export * }
   module sys_utsname { header "sys/utsname.h" export * }
+  module uuid { header "uuid/uuid.h" export * }
   module sys_xattr { header "sys/xattr.h" export * }
   export *
 }

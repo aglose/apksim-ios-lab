@@ -51,7 +51,10 @@ static void (^free_bytes)(void *, NSUInteger) = ^(void *p, NSUInteger n) { free(
 }
 - (NSUInteger)length { return _length; }
 - (const void *)bytes { return _bytes; }
-- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+- (id)copyWithZone:(NSZone *)zone {
+  // Bytes that whoever made this keeps are read only as long as this lives.
+  return _done || _bytes == apx_extra_bytes(self) ? [self retain] : (id)make(_bytes, _length);
+}
 @end
 @implementation _NSPlaceholderData
 + (void)load { apx_class_set_immortal(self); }
@@ -347,15 +350,17 @@ bad:
   return nil;
 }
 @implementation NSData (NSDataBase64Encoding)
-- (id)initWithBase64EncodedString:(NSString *)s options:(NSDataBase64DecodingOptions)o {
-  if (!s) APXRaise(NSInvalidArgumentException, @"*** %@: nil string argument", APXMethodName(self, _cmd));
-  return [self initWithBase64EncodedData:[s dataUsingEncoding:NSUTF8StringEncoding] options:o];
-}
-- (id)initWithBase64EncodedData:(NSData *)d options:(NSDataBase64DecodingOptions)o {
+// Not one through the other: Swift has one name for both, which a subclass in Swift may override without having the other.
+static NSData *init64(NSData *self, NSData *d, NSDataBase64DecodingOptions o) {
   NSData *plain = decode64([d bytes], [d length], o & NSDataBase64DecodingIgnoreUnknownCharacters);
   if (!plain) { [self release]; return nil; }
   return [self initWithData:plain];
 }
+- (id)initWithBase64EncodedString:(NSString *)s options:(NSDataBase64DecodingOptions)o {
+  if (!s) APXRaise(NSInvalidArgumentException, @"*** %@: nil string argument", APXMethodName(self, _cmd));
+  return init64(self, [s dataUsingEncoding:NSUTF8StringEncoding], o);
+}
+- (id)initWithBase64EncodedData:(NSData *)d options:(NSDataBase64DecodingOptions)o { return init64(self, d, o); }
 - (NSString *)base64EncodedStringWithOptions:(NSDataBase64EncodingOptions)o {
   NSUInteger n;
   char *s = encode64([self bytes], [self length], o, &n);

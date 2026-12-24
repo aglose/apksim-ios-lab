@@ -1,0 +1,91 @@
+// The world of the native tests: views are records, the screen is text, a turn of the main loop is a call.
+#if !canImport(UIKit)
+import Foundation
+
+open class _ApxView {
+  public init() {}
+  public var frame = CGRect.zero { didSet { if frame != oldValue { framesSet += 1 } } }
+  public var subviews: [_ApxView] = [], text = "", isEnabled = true, press: (() -> Void)?
+}
+final class _ApxLabel: _ApxLeaf<_ApxView> {
+  init(_ cx: _ApxContext) { super.init(_ApxView(), cx) }
+  private var whole: CGSize?
+  func show(_ s: String) { if s != ui.text { ui.text = s; whole = nil; sizeChanged() } }
+  /// A letter is 1 wide and high; what does not fit into the width wraps, letter by letter.
+  override func measure(_ p: ProposedViewSize) -> CGSize {
+    if let whole, (p.width ?? .infinity) >= whole.width { return whole }
+    measured += 1
+    let n = CGFloat(ui.text.count), w = p.width.map { max(1, $0.rounded(.down)) } ?? n
+    if n <= w { whole = CGSize(width: n, height: 1) }
+    return n <= w ? whole! : CGSize(width: w, height: (n / w).rounded(.up))
+  }
+}
+final class _ApxControl: _ApxPressable {
+  init(_ cx: _ApxContext) { super.init(_ApxView(), cx); ui.press = { [unowned self] in if self.ui.isEnabled { self.press() } } }
+  override func enable(_ on: Bool) { ui.isEnabled = on }
+}
+nonisolated(unsafe) public var measured = 0, synced = 0, framesSet = 0
+
+/// A screen of 40 by 100 letters with one tree in it.
+public final class _ApxTestWindow: _ApxHostPlatform {
+  let v = _ApxView()
+  public var host: _ApxHost!
+  public var size = CGSize(width: 40, height: 100) { didSet { host.boundsChanged() } }
+  private var next: (() -> Void)?
+  public private(set) var log: [String] = [], animations: [Double] = []
+  public init<V: View>(_ root: V, _ env: EnvironmentValues = EnvironmentValues()) {
+    v.frame.size = size
+    host = _ApxHost(v, self, bounds: { [unowned self] in CGRect(origin: .zero, size: size) })
+    host.set(root, env); turn()
+  }
+  public func schedule(_ f: @escaping () -> Void) { next = f }
+  public var isBusy: Bool { next != nil }
+  public func setSubviews(_ v: _ApxView, from old: [_ApxView], to new: [_ApxView]) { synced += 1; v.subviews = new }
+  public func animate(_ a: Animation, _ body: () -> Void) { animations.append(a.duration); body() }
+  public func still(_ body: () -> Void) { body() }
+  /// The main loop until nothing is left, or `limit` turns.
+  public func turn(_ limit: Int = 100) {
+    for _ in 0 ..< limit {
+      while !_apxMainQueue.isEmpty { _apxMainQueue.removeFirst()() }
+      guard let f = next else { return }
+      next = nil; f()
+    }
+  }
+  /// What is on the screen: a line each with its place and size; a button in brackets.
+  public var screen: [String] {
+    var out: [String] = []
+    func go(_ v: _ApxView, _ x: CGFloat, _ y: CGFloat) {
+      let x = x + v.frame.origin.x, y = y + v.frame.origin.y
+      func n(_ f: CGFloat) -> String { f == f.rounded() ? "\(Int(f))" : "\(f)" }
+      if v.press != nil { out.append("[\(words(v).joined(separator: " "))] at \(n(x)),\(n(y))"); return }
+      if !v.text.isEmpty { out.append("\(v.text) at \(n(x)),\(n(y))") }
+      for c in v.subviews { go(c, x, y) }
+    }
+    for c in v.subviews { go(c, v.frame.origin.x, v.frame.origin.y) }
+    return out
+  }
+  private func words(_ v: _ApxView) -> [String] { (v.text.isEmpty ? [] : [v.text]) + v.subviews.flatMap(words) }
+  /// The same without places.
+  public var texts: [String] { words(v) }
+  public func tap(_ t: String) {
+    func go(_ v: _ApxView) -> _ApxView? { if v.press != nil && words(v).contains(t) { return v }; for c in v.subviews { if let r = go(c) { return r } }; return nil }
+    guard let b = go(v) else { fatalError("no button \(t) in \(texts)") }
+    measured = 0; synced = 0; framesSet = 0
+    b.press!(); turn()
+  }
+  public func set<V: View>(_ r: V, _ env: EnvironmentValues = EnvironmentValues()) { host.set(r, env); turn() }
+}
+
+func _apxIsMain() -> Bool { Thread.isMainThread }
+nonisolated(unsafe) private var queued: [() -> Void] = []
+/// What another thread asked the main one for: `turn` runs it.
+nonisolated(unsafe) var _apxMainQueue: [() -> Void] {
+  get { _apxLock.lock(); defer { _apxLock.unlock() }; return queued }
+  set { _apxLock.lock(); queued = newValue; _apxLock.unlock() }
+}
+func _apxOnMain(_ f: @escaping () -> Void) { _apxLock.lock(); queued.append(f); _apxLock.unlock() }
+/// The tests put a kind of their own in: no representable is without UIKit.
+nonisolated(unsafe) public var _apxFamilyList: [(any View.Type) -> _ApxFamilies.Make?] = []
+nonisolated(unsafe) public var _apxGaps: [String] = []
+func _apxGapSink(_ s: String) { _apxGaps.append(s) }
+#endif

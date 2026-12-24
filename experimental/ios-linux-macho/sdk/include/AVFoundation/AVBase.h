@@ -31,8 +31,14 @@ typedef NSString *AVMediaType NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMediaType const AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeText, AVMediaTypeMetadata,
     AVMediaTypeMuxed;
 typedef NSString *AVFileType NS_TYPED_ENUM;
-FOUNDATION_EXPORT AVFileType const AVFileTypeQuickTimeMovie, AVFileTypeMPEG4, AVFileTypeAppleM4A, AVFileTypeAppleM4V,
-    AVFileTypeWAVE, AVFileTypeCoreAudioFormat, AVFileTypeAIFF, AVFileTypeMPEGLayer3;
+FOUNDATION_EXPORT AVFileType const AVFileTypeQuickTimeMovie NS_SWIFT_NAME(mov);
+FOUNDATION_EXPORT AVFileType const AVFileTypeMPEG4 NS_SWIFT_NAME(mp4);
+FOUNDATION_EXPORT AVFileType const AVFileTypeAppleM4A NS_SWIFT_NAME(m4a);
+FOUNDATION_EXPORT AVFileType const AVFileTypeAppleM4V NS_SWIFT_NAME(m4v);
+FOUNDATION_EXPORT AVFileType const AVFileTypeWAVE NS_SWIFT_NAME(wav);
+FOUNDATION_EXPORT AVFileType const AVFileTypeCoreAudioFormat NS_SWIFT_NAME(caf);
+FOUNDATION_EXPORT AVFileType const AVFileTypeAIFF NS_SWIFT_NAME(aiff);
+FOUNDATION_EXPORT AVFileType const AVFileTypeMPEGLayer3 NS_SWIFT_NAME(mp3);
 typedef NSString *AVLayerVideoGravity NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVLayerVideoGravity const AVLayerVideoGravityResize, AVLayerVideoGravityResizeAspect,
     AVLayerVideoGravityResizeAspectFill;

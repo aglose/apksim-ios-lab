@@ -1,6 +1,7 @@
 #ifndef NSPARAGRAPHSTYLE_H
 #define NSPARAGRAPHSTYLE_H
 #import <UIKit/NSText.h>
+NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, NSLineBreakMode) {
   NSLineBreakByWordWrapping = 0,
   NSLineBreakByCharWrapping,
@@ -14,15 +15,15 @@ typedef NS_OPTIONS(NSUInteger, NSLineBreakStrategy) {
   NSLineBreakStrategyPushOut = 1 << 0,
   NSLineBreakStrategyHangulWordPriority = 1 << 1,
   NSLineBreakStrategyStandard = 0xFFFF,
-};
-typedef NSString *NSTextTabOptionKey NS_TYPED_ENUM;
-UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName;
+} NS_SWIFT_NAME(NSParagraphStyle.LineBreakStrategy);
+typedef NSString *NSTextTabOptionKey NS_TYPED_ENUM NS_SWIFT_NAME(NSTextTab.OptionKey);
+UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName NS_SWIFT_NAME(columnTerminators);
 
 @interface NSTextTab : NSObject <NSCopying, NSSecureCoding>
 - (instancetype)initWithTextAlignment:(NSTextAlignment)alignment
                              location:(CGFloat)loc
                               options:(NSDictionary<NSTextTabOptionKey, id> *)options;
-+ (NSCharacterSet *)columnTerminatorsForLocale:(NSLocale *)aLocale;
++ (NSCharacterSet *)columnTerminatorsForLocale:(nullable NSLocale *)aLocale;
 @property(readonly, nonatomic) NSTextAlignment alignment;
 @property(readonly, nonatomic) CGFloat location;
 @property(readonly, nonatomic) NSDictionary<NSTextTabOptionKey, id> *options;
@@ -30,7 +31,7 @@ UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName;
 
 @interface NSParagraphStyle : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
 @property(class, readonly, copy, nonatomic) NSParagraphStyle *defaultParagraphStyle;
-+ (NSWritingDirection)defaultWritingDirectionForLanguage:(NSString *)languageName;
++ (NSWritingDirection)defaultWritingDirectionForLanguage:(nullable NSString *)languageName;
 @property(readonly, nonatomic) CGFloat lineSpacing;
 @property(readonly, nonatomic) CGFloat paragraphSpacing;
 @property(readonly, nonatomic) NSTextAlignment alignment;
@@ -74,4 +75,5 @@ UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName;
 - (void)removeTabStop:(NSTextTab *)anObject;
 - (void)setParagraphStyle:(NSParagraphStyle *)obj;
 @end
+NS_ASSUME_NONNULL_END
 #endif

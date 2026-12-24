@@ -5,7 +5,7 @@
 #include <Foundation/NSRange.h>
 @class NSDateComponents, NSLocale, NSTimeZone, NSString, NSArray<ObjectType>;
 NS_ASSUME_NONNULL_BEGIN
-typedef NSString *NSCalendarIdentifier;
+typedef NSString *NSCalendarIdentifier NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(NSCalendar.Identifier);
 FOUNDATION_EXPORT NSCalendarIdentifier const NSCalendarIdentifierGregorian, NSCalendarIdentifierBuddhist,
     NSCalendarIdentifierChinese, NSCalendarIdentifierHebrew, NSCalendarIdentifierISO8601, NSCalendarIdentifierIslamic,
     NSCalendarIdentifierJapanese, NSCalendarIdentifierPersian, NSCalendarIdentifierCoptic,
@@ -13,6 +13,7 @@ FOUNDATION_EXPORT NSCalendarIdentifier const NSCalendarIdentifierGregorian, NSCa
     NSCalendarIdentifierIslamicCivil, NSCalendarIdentifierRepublicOfChina, NSCalendarIdentifierIslamicTabular,
     NSCalendarIdentifierIslamicUmmAlQura;
 #define NSGregorianCalendar NSCalendarIdentifierGregorian
+#define APX_OLD_UNIT NS_SWIFT_UNAVAILABLE("use the shorter names")
 typedef NS_OPTIONS(NSUInteger, NSCalendarUnit) {
   NSCalendarUnitEra = 1UL << 1,
   NSCalendarUnitYear = 1UL << 2,
@@ -28,20 +29,21 @@ typedef NS_OPTIONS(NSUInteger, NSCalendarUnit) {
   NSCalendarUnitWeekOfYear = 1UL << 13,
   NSCalendarUnitYearForWeekOfYear = 1UL << 14,
   NSCalendarUnitNanosecond = 1UL << 15,
+  NSCalendarUnitDayOfYear = 1UL << 16,
   NSCalendarUnitCalendar = 1UL << 20,
   NSCalendarUnitTimeZone = 1UL << 21,
-  NSYearCalendarUnit = NSCalendarUnitYear,
-  NSMonthCalendarUnit = NSCalendarUnitMonth,
-  NSDayCalendarUnit = NSCalendarUnitDay,
-  NSHourCalendarUnit = NSCalendarUnitHour,
-  NSMinuteCalendarUnit = NSCalendarUnitMinute,
-  NSSecondCalendarUnit = NSCalendarUnitSecond,
-  NSWeekdayCalendarUnit = NSCalendarUnitWeekday,
-  NSWeekCalendarUnit = 1UL << 8,
-  NSWeekdayOrdinalCalendarUnit = NSCalendarUnitWeekdayOrdinal,
-  NSEraCalendarUnit = NSCalendarUnitEra,
-  NSCalendarCalendarUnit = NSCalendarUnitCalendar,
-  NSTimeZoneCalendarUnit = NSCalendarUnitTimeZone,
+  NSYearCalendarUnit APX_OLD_UNIT = NSCalendarUnitYear,
+  NSMonthCalendarUnit APX_OLD_UNIT = NSCalendarUnitMonth,
+  NSDayCalendarUnit APX_OLD_UNIT = NSCalendarUnitDay,
+  NSHourCalendarUnit APX_OLD_UNIT = NSCalendarUnitHour,
+  NSMinuteCalendarUnit APX_OLD_UNIT = NSCalendarUnitMinute,
+  NSSecondCalendarUnit APX_OLD_UNIT = NSCalendarUnitSecond,
+  NSWeekdayCalendarUnit APX_OLD_UNIT = NSCalendarUnitWeekday,
+  NSWeekCalendarUnit APX_OLD_UNIT = 1UL << 8,
+  NSWeekdayOrdinalCalendarUnit APX_OLD_UNIT = NSCalendarUnitWeekdayOrdinal,
+  NSEraCalendarUnit APX_OLD_UNIT = NSCalendarUnitEra,
+  NSCalendarCalendarUnit APX_OLD_UNIT = NSCalendarUnitCalendar,
+  NSTimeZoneCalendarUnit APX_OLD_UNIT = NSCalendarUnitTimeZone,
 };
 typedef NS_OPTIONS(NSUInteger, NSCalendarOptions) {
   NSCalendarWrapComponents = (1UL << 0),
@@ -66,14 +68,26 @@ NS_ENUM(NSInteger) { NSDateComponentUndefined = NSIntegerMax, NSUndefinedDateCom
 @property(copy) NSTimeZone *timeZone;
 @property NSUInteger firstWeekday;
 @property NSUInteger minimumDaysInFirstWeek;
-@property(readonly, copy) NSArray<NSString *> *eraSymbols, *longEraSymbols;
-@property(readonly, copy) NSArray<NSString *> *monthSymbols, *shortMonthSymbols, *veryShortMonthSymbols,
-    *standaloneMonthSymbols, *shortStandaloneMonthSymbols, *veryShortStandaloneMonthSymbols;
-@property(readonly, copy) NSArray<NSString *> *weekdaySymbols, *shortWeekdaySymbols, *veryShortWeekdaySymbols,
-    *standaloneWeekdaySymbols, *shortStandaloneWeekdaySymbols, *veryShortStandaloneWeekdaySymbols;
-@property(readonly, copy) NSArray<NSString *> *quarterSymbols, *shortQuarterSymbols, *standaloneQuarterSymbols,
-    *shortStandaloneQuarterSymbols;
-@property(readonly, copy) NSString *AMSymbol, *PMSymbol;
+@property(readonly, copy) NSArray<NSString *> *eraSymbols;
+@property(readonly, copy) NSArray<NSString *> *longEraSymbols;
+@property(readonly, copy) NSArray<NSString *> *monthSymbols;
+@property(readonly, copy) NSArray<NSString *> *shortMonthSymbols;
+@property(readonly, copy) NSArray<NSString *> *veryShortMonthSymbols;
+@property(readonly, copy) NSArray<NSString *> *standaloneMonthSymbols;
+@property(readonly, copy) NSArray<NSString *> *shortStandaloneMonthSymbols;
+@property(readonly, copy) NSArray<NSString *> *veryShortStandaloneMonthSymbols;
+@property(readonly, copy) NSArray<NSString *> *weekdaySymbols;
+@property(readonly, copy) NSArray<NSString *> *shortWeekdaySymbols;
+@property(readonly, copy) NSArray<NSString *> *veryShortWeekdaySymbols;
+@property(readonly, copy) NSArray<NSString *> *standaloneWeekdaySymbols;
+@property(readonly, copy) NSArray<NSString *> *shortStandaloneWeekdaySymbols;
+@property(readonly, copy) NSArray<NSString *> *veryShortStandaloneWeekdaySymbols;
+@property(readonly, copy) NSArray<NSString *> *quarterSymbols;
+@property(readonly, copy) NSArray<NSString *> *shortQuarterSymbols;
+@property(readonly, copy) NSArray<NSString *> *standaloneQuarterSymbols;
+@property(readonly, copy) NSArray<NSString *> *shortStandaloneQuarterSymbols;
+@property(readonly, copy) NSString *AMSymbol;
+@property(readonly, copy) NSString *PMSymbol;
 - (NSRange)minimumRangeOfUnit:(NSCalendarUnit)unit;
 - (NSRange)maximumRangeOfUnit:(NSCalendarUnit)unit;
 - (NSRange)rangeOfUnit:(NSCalendarUnit)smaller inUnit:(NSCalendarUnit)larger forDate:(NSDate *)date;
@@ -179,9 +193,23 @@ FOUNDATION_EXPORT NSNotificationName const NSCalendarDayChangedNotification;
 @interface NSDateComponents : NSObject <NSCopying, NSSecureCoding>
 @property(nullable, copy) NSCalendar *calendar;
 @property(nullable, copy) NSTimeZone *timeZone;
-@property NSInteger era, year, month, day, hour, minute, second, nanosecond, weekday, weekdayOrdinal, quarter,
-    weekOfMonth, weekOfYear, yearForWeekOfYear;
+@property NSInteger era;
+@property NSInteger year;
+@property NSInteger month;
+@property NSInteger day;
+@property NSInteger hour;
+@property NSInteger minute;
+@property NSInteger second;
+@property NSInteger nanosecond;
+@property NSInteger weekday;
+@property NSInteger weekdayOrdinal;
+@property NSInteger quarter;
+@property NSInteger weekOfMonth;
+@property NSInteger weekOfYear;
+@property NSInteger dayOfYear;
+@property NSInteger yearForWeekOfYear;
 @property(getter=isLeapMonth) BOOL leapMonth;
+@property(getter=isRepeatedDay) BOOL repeatedDay;
 @property(nullable, readonly, copy) NSDate *date;
 - (NSInteger)week;
 - (void)setWeek:(NSInteger)v;

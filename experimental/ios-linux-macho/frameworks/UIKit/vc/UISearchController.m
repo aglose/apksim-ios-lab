@@ -24,6 +24,7 @@
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
   return [self initWithSearchResultsController:nil];
 }
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super initWithCoder:coder]; }
 - (UISearchBar *)searchBar { return _bar; }
 - (UIViewController *)searchResultsController { return _results; }
 - (BOOL)dimsBackgroundDuringPresentation { return _obscuresBackgroundDuringPresentation; }

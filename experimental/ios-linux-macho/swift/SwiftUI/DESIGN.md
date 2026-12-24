@@ -1,0 +1,198 @@
+# SwiftUI for the Linux runner
+
+One Swift module `SwiftUI`, written here from public documentation, compiled on Linux into one Mach-O library, to which apps built by
+Xcode bind by symbol name. Inside is a tree of nodes that is kept and brought up to date, drawn and controlled by the runner's own UIKit.
+
+This is the design that the folders beside it are built from; read it before changing them. `Core/Node.swift`, `Core/Host.swift` and
+`Core/View.swift` are the kernel, `Core/Seams.swift` is where the parts meet. Section 8 says how far it is, section 9 what will not work.
+
+## 1. What was decided
+
+| Question | Decision | Why |
+|---|---|---|
+| Engine | a retained tree of nodes; no dependency graph, no display list | nothing forces a graph if we never call `_makeView`. The speed comes from skipping equal values and keeping sizes: of 1000 rows with one changed, 2 texts are measured |
+| Drawing and controls | every leaf is a `UIView` | `nodes`, `tap-text`, touches, keyboard and screenshots work as they are, and bugs are fixed once |
+| Entry into an app's view | our own requirement `_apxNode` with a default | 3.2 |
+| `@Environment` | written into the property's memory before `body`, on a copy of the view | the getter is inlined into apps |
+| Equality, order of updates | field by field, never whole values; outermost first | bytes between fields are garbage |
+| Descriptors we lack | bound to NULL | the runtime skips NULL and aborts on anything else |
+| Names for Debug builds | everything `@inlinable` is exported too | `-Onone` calls it |
+| Tests without UIKit | the kernel builds and runs natively | seconds instead of emulation |
+| Library | one module, one library; `SwiftUICore` is another path to it | no app names it |
+| Surface | generated once from the names that apps want (`../surface.py`), then replaced by hand | |
+| Frozen layouts | only from our own probe app, by what it prints | reads no binary at all (3.4) |
+
+**The trap that shaped it.** An app compiled against a module in which our requirement is visible works, and the same app from Xcode dies at
+its first `UIViewRepresentable`: the runtime can only fill in the default of `extension View`, never a more special one of
+`extension UIViewRepresentable`. The rules that repair it are 3.2.2, 3.2.3 and 3.2.5.
+
+## 2. Clean room: what may be used
+
+Allowed: public documentation; the names and imports in apps' binaries; the open Swift project; experiments with code that we wrote.
+
+Not: metadata tables or instructions of other people's apps, interface files of Apple's, other projects that imitate SwiftUI. Do not write a
+layout "from memory" either: a memory of an interface file is that file.
+
+## 3. ABI rules for every builder
+
+### 3.1 Names
+1. Every name in `../swiftui-names.txt` is to be exported, and everything public that the documentation shows as a modifier or initializer, also when it is
+   absent from the list: the list comes from release builds. `padding`, `environment` and `Environment.wrappedValue` appear only in Debug builds.
+2. Write signatures as the demangled name has them: `@MainActor(unsafe)`, `@Sendable`, `__owned`, `@autoclosure`, argument labels, defaults and generic order all change the name.
+3. An opaque result is a function and a descriptor `...QOMQ`. The type behind it is ours to choose, unless rule 3.3.1 applies.
+4. Members of a type stand in the module `SwiftUI` itself. Types of others are named by their real module: `CGFloat` is `12CoreGraphics7CGFloatV`.
+5. Everything public of ours is called `_Apx...` / `_apx...`. A plain name such as `Context` or `Node` hides the app's own.
+
+### 3.2 Protocols, and the trap in them
+1. An app's conformance is a list (requirement descriptor, function). Order and number in our protocol are free. A requirement the app does not list gets **the default in
+   the extension of that very protocol**. A default in a constrained extension, or in the extension of a refining protocol, is **never** chosen for an app's type.
+2. So: each requirement of ours has one default, unconditional, in the base extension, and it works from what the app wrote: `body`, `makeBody`, `resolve(in:)`, `path(in:)`.
+3. If `Body` is `Never`, the default asks `_apxFamilies`, a list of casts (`UIViewRepresentable`, `UIViewControllerRepresentable`, ...), once for each type. The names say which
+   families there are: `UIViewRepresentable.body` returns `Never`, while `Shape.body` returns `_ShapeView<Self, ForegroundStyle>`, so shapes come in as ordinary views.
+4. Our own types (`Text`, `VStack`, `_PaddingLayout`) implement `_apxNode` directly.
+5. Requirements of ours stand behind `#if !APX_CLIENT`. `build.py` makes two module files from the same sources: the library's own, and `client/` without our
+   requirements. **Test apps are compiled against `client/`, always.** `../build.py` offers no other way, and fails if an app object imports `_apxNode`, `_apxAttach`, `_apxFill`, `_apxPart` or `_apxGesture`.
+6. Apple's hidden requirements (`_makeView`, `_makeViewList`, `_viewListCount`, `_makeProperty`, `_makeToolbar`, ...) exist with the same signature and trap or
+   answer nil. `_GraphValue`, `_ViewInputs` and the like are public, not frozen, empty.
+
+### 3.3 Fixed or free layout
+1. A type is `@frozen`, and part of the interface with all its fields, when an app builds it itself: 41 non-generic types whose metadata is imported directly (`...VN`:
+   `_PaddingLayout`, `_FrameLayout`, `_FlexFrameLayout`, `_OffsetEffect`, `_OpacityEffect`, `EdgeInsets`, `Color`, `Text`, `Image`, `Path`, `AnyView`, `AnyShapeStyle`, `Spacer`, `Transaction` ...). For the non-generic ones with
+   an accessor (`...VMa`, 225 names) the layout is free. No type is in both lists. One exception: a frozen type with a field of another library's resilient type (`_TaskModifier`, `TaskPriority`) has an accessor too. An enum with `...WC` names (50 of them) is resilient: its case order is free.
+2. A generic type (`State`, `Binding`, `ModifiedContent`, `VStack`, `_ConditionalContent`) gives no answer by name. The probe does (3.4). Until then treat those with inlined use as frozen.
+3. **References in a frozen type are to native Swift classes, never to Objective-C objects.** The app copies the value with `swift_retain`. `Color` holds a Swift box that holds the `UIColor`.
+4. Until the probe agrees, the fields are a guess: those of the public initializer, in its order. Mark each with `// LAYOUT: guess`, which `../check_swiftui.py` counts, and with
+   `// LAYOUT: probed` once LayoutProbe from Xcode and from here print the same for it.
+5. `@frozen` on the types inside too: a frozen struct with a field of an `@usableFromInline` type that is not frozen is passed by reference, and an app from
+   Xcode passes it in registers. Only an Xcode-built app shows that.
+6. A wrong layout can show wrong numbers with exit status 0. Never explain a strange value by the engine before the probe agrees on that type.
+
+### 3.4 LayoutProbe: how layouts become known
+A fixture of ours, `../fixtures/LayoutProbe`, built by the Xcode workflow and run on **our** runner. It prints, and the output is all we use:
+- size, stride and alignment of each frozen type. For a frozen type these are constants of Xcode's compiler, whatever library is there at run time;
+- the bytes of values made by inlined initializers with telling numbers: `padding(.leading, 11)`, `frame(minWidth: 13)`;
+- which words the app retains when it copies a value: one word points to an object of ours, the rest are 0, copy, and compare its retain count.
+
+**How to use it.** `build.py LayoutProbe` builds the same source here against `client/`; `tests/layouts.py run` runs each with the same library and `diff` compares them. What is resilient they both ask the library for, so
+**every line that differs is a wrong layout or a wrong initializer of ours.** Bytes between fields are garbage and differ between runs: compare numbers and pointers, not those.
+A word that Xcode's probe prints as a value and never retains is not a reference, whatever the public initializer takes: that is how an alignment, which is made
+from a type and its conformance, turned out to be one word.
+Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.  `Path` was found by giving a path of the library each tag in turn.
+
+### 3.5 Loader (`runtime/macho.c`, `runtime/swift_side.c`)
+1. A missing name of an app that ends in `Tq`, `Tl`, `Tn` or `Tb` is bound to NULL and logged as a gap: NULL runs, a stub address ends in "contains out-of-bounds requirement
+   descriptor". The runtime's source says the same (`Metadata.cpp`, `initializeResilientWitnessTable`).
+2. `SwiftUI.framework/SwiftUI` and `SwiftUICore.framework/SwiftUICore` are one file, `build/swift/lib/SwiftUI.dylib`, loaded only for images that link either. Objective-C apps
+   must not load it: check their start time before and after.
+3. Other missing data (`Mn`, `N`, `Mc`, `QOMQ`) refuses the app at the start, with the name. The surface has to be complete instead.
+
+### 3.6 Compiler
+`command` in `build.py`: `-enable-library-evolution`, `-O -wmo`, target `arm64-apple-ios15.0`, `-no-serialize-debugging-options` so that no path of the machine gets into the module. In the module that defines `CGFloat`, write
+`a.native.isLess(than: b.native)`: `<` and `==` call themselves for ever. `objc_sync_enter` must take a nonnull object, or the optimizer stops on any module that imports UIKit.
+
+## 4. The kernel (`Core/`)
+
+**`_ApxNode`** a place in the tree. Class and position are the identity. It has `children`, `context`, `slots` (state by slot) and lives until `end()`.
+**`_ApxContext`** goes down by value: environment, host, transaction. **`_ApxHost`** one tree in one `UIView`, with the queue. **`_ApxLocation`** what a body reads and can write.
+
+`static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode` makes a node, or brings `old` to a new value and returns it. Nothing else enters a view.
+
+| To write | Take | Must |
+|---|---|---|
+| a view with a body | nothing: `_ApxBodyNode` is the default | |
+| structure (tuple, branch, `Group`, `ForEach`) | `_ApxListNode.set(children)` | keep nodes by position or id |
+| a container | `_ApxLayoutNode.make(layout, content, old, cx)` | be a public `Layout` |
+| a modifier that sizes or moves | `_ApxLayoutWrapper.make` | |
+| a modifier with a view, trait or gesture | subclass `_ApxWrapper`, `_ApxEachNode.make(new:tune:)` | not touch `children` |
+| a modifier of the environment | `_ApxEnvironmentNode.make` | never change the context any other way |
+| a leaf | subclass `_ApxLeaf<UIThing>` | override `measure`; call `sizeChanged()` when it can answer differently |
+| a dynamic property | `_apxAttach(owner, slot)` | keep what lives on in `owner.slots[slot]` |
+
+Rules inside it, each with the reason found on the way:
+1. **The value stays as the parent gave it; properties are attached to a copy.** After `@Environment` is attached it holds a value and has lost its key, so the next change would be missed.
+2. **A node is skipped when its value is the same and its environment is the same object.** Hence the environment node: it hands down the same object while nothing changed. Correctness does not depend on skipping.
+3. **`_apxSame` is never wrongly true.** Field by field, `==` where a field has it, closures by their bits.
+4. **Sizes are kept by proposal, a place is skipped when the rectangle is the same.** `sizeChanged()` and `viewsChanged()` go up and are the only invalidation.
+5. **A modifier of several views is one of each** (`Group { a; b }.padding()`): a wrapper around each element. Changes go up through `above`, that is through the wrapper if there is one.
+6. **Views are given to the nearest view above** (`drawn`, `collect`), only where they changed.
+
+**One turn:** bodies, outermost first → layout → views (both in `UIView.animate` if the transaction has an animation) → actions in order (`onDisappear`, `onAppear`, `onChange`, preferences, `task`, presentations). What they write is another round,
+at most 10, then a gap line and the next turn.
+
+**When a turn runs.** A change calls `enqueue`; from another thread it goes to the main one. The runner calls `ApxCABeforeCommit` ahead of each commit of the layers
+(`QuartzCore/CACommit.m`), so that what a tap changed is in the frame that follows it, and wakes the run loop when nothing else does. `settle` waits while a turn is waited for.
+Counted as such are actions and animations with an end; an animation that repeats for ever is not.
+
+**What keeps an object or a value.** `State`, `LazyState`, `StateObject` and `ObservedObject` have a box in `owner.slots[slot]`, made when they are first attached. A `StateObject` in an app is
+an enum whose first case is the closure that makes the object. When it is attached it gets another closure, which returns the object of the box; so no other case is ever needed.
+A subscription to `objectWillChange` belongs to the box, and ends with the node.
+
+**`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource` (Lists), `_ApxPresentation` (Navigation),
+`_apxPart` for scenes, toolbars, commands and tabs, `_apxGesture`. Those that nothing uses yet will change when something does.
+
+## 5. What each part becomes
+
+Public behaviour comes from the documentation. Where it says nothing (default spacing, order of `onAppear` among siblings), choose the simple thing and write `// UNDOCUMENTED:` beside it.
+
+- **App, scenes:** `App.main()` makes the app, attaches its properties, finds the first `WindowGroup`, calls `UIApplicationMain` with our delegate, which forwards to the `UIApplicationDelegateAdaptor`'s. The scene's callbacks give `scenePhase`, `onOpenURL`, user activities. `Settings`, `Commands`, widgets: bind, do nothing.
+- **Stacks:** by priority, then least flexible first (answers to 0 and infinity), each an equal share of the rest. Spacing 8 until measured. `position`, `offset`, grids, `ViewThatFits`, `safeAreaInset`, `GeometryReader` are layouts. Right to left mirrors in `arrange`.
+- **Text:** a list of runs that resolves with the environment into an `NSAttributedString` in a `UILabel`. Keys (`%@`, `%lld`) through `NSBundle`, plurals from `.stringsdict`. **Symbols:** none of Apple's; the runner's 187 drawings, else a box with a letter and a gap.
+- **Drawing:** shapes are `CAShapeLayer`, clips masks, `Canvas` a `drawRect:`; opacity, transforms and shadows one view with that property. Glass and materials: a translucent fill. Blur, blend modes, `visualEffect`: gaps.
+- **Lists:** `List` and `Form` are a `UITableView`, whose cells hold a host made on first sight and kept by id. Lazy stacks make rows around what is visible. `ScrollView` is a `UIScrollView`.
+- **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller whose root is a child of the stack's node, so that the environment flows. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
+- **Controls:** `Button` is a `UIControl` around the label's views; the rest are UIKit's. The control is written after an update, the binding by the control's event, never both at once.
+- **Motion:** `UIView.animate` for frames, opacity, colours; a display link for what only Swift can interpolate (`Animatable`). Transitions are an effect at 0 and 1; a removed node leaves the screen at the end. Gestures are recognizers on the element's view.
+- **Hosting:** `UIHostingController` is a generic class that apps subclass. A representable is a leaf whose view the app makes; the coordinator lives in the node; `dismantleUIView` runs in `end()`.
+- **Combine** is its own module from the documentation. **Observation** is the open one, built already.
+
+## 6. The surface and its check
+
+- `../surface.py` writes what is not implemented: `Surface/<Area>.swift`. A stand-in modifier calls `_apxGap("View.symbolEffect")` and returns `self`; a view is empty; a getter gives
+  the documented default. By hand from the documentation are the constraints and frozen or free of the types (`Surface/Types.swift`) and the protocols (`Surface/Protocols.swift`).
+  What is implemented **moves** out of `Surface/`; nobody leaves a copy.
+- `../check_swiftui.py`, in every build, fails when a wanted name is not exported (`../swiftui-missing.txt` may only shrink), a type is frozen against 3.3.1, or a frozen type holds an
+  Objective-C class. `check_app` in `build.py` fails for an app that imports a requirement of ours.
+- When a fixture exists from both, its imports built here and by Xcode are compared: each difference is a wrong annotation of ours.
+
+## 7. Eight areas
+
+A change to `Core/` or `Surface/Types`, `Surface/Protocols` concerns all of them. One file per family of types.
+
+| | Owns | Files | First |
+|---|---|---|---|
+| 1 | kernel, state, environment, preferences, structure, `ForEach`, app, scenes, hosting, representables | `Core/`, `App/`, `Bridge/`, `Surface/Types.swift`, `Surface/Protocols.swift`, `tests/native/` | milestone 0 |
+| 2 | stacks, frame, padding, alignment, grids, safe area, geometry, `ViewThatFits`, `AnyLayout` | `Layout/`, `Surface/Layout.swift` | stacks, natively, against positions worked out by hand |
+| 3 | text, keys, fonts, images, colours, styles, shapes, paths, gradients, effects, `Canvas` | `Draw/`, `Surface/Draw.swift` | `Text`, `Color`, `Image` |
+| 4 | buttons, toggles, pickers, fields, menus, progress, their styles, focus | `Controls/`, `Surface/Controls.swift` | `Button`, `TextField`, `_ApxAction` |
+| 5 | scroll views, `List`, `Form`, `Section`, lazy containers, swipe, refresh, search | `Lists/`, `Surface/Lists.swift` | `List` of a `ForEach` |
+| 6 | navigation, tabs, split view, toolbars, sheets, alerts, popovers, file and photo pickers | `Navigation/`, `Surface/Navigation.swift` | `NavigationStack`, `sheet` |
+| 7 | animation, transitions, gestures, accessibility, timeline, haptics, drag and drop | `Motion/`, `Surface/Motion.swift` | the animator, natively |
+| 8 | the tools and LayoutProbe; `AppStorage`, `SceneStorage`, `FetchRequest`; the small `_X_SwiftUI` modules | `Data/`, `Surface/Data.swift`, `../surface.py`, `../check_swiftui.py`, `../../tests/layouts.py`, `../fixtures/LayoutProbe/` | LayoutProbe |
+
+Each area also has `apps/CheckUI<Area>/` with its `check.py`. On a small machine `python3 swift/SwiftUI/build.py check` type-checks while writing, and `tests/native/run.sh` runs the
+kernel without the runner.
+
+## 8. How far it is
+
+| | Contains | Test |
+|---|---|---|
+| **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
+| **1, done but for 15 types** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from both prints the same types as the one built here. 15 frozen types that no line of it shows are still a guess (`grep -rn 'LAYOUT: guess'`: `GraphicsContext`, `Anchor`, `StrokeShapeView`, `SubscriptionView`, `GridLayout` and others), as is what it does not reach since SwiftUI lacks a type that it names | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
+| **2** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes` |
+| **3** | shapes, styles, gestures, animation, transitions, `Canvas` | `Layouts`, `Feed` |
+| **4** | `NavigationStack` with a path, tabs, swipe actions, all pickers, `Grid`, `Gauge` | `Todo`; 1000 rows, a change of the parent under 200 ms in emulation |
+| **5** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | |
+
+A milestone is done when its command passes from a clean build, and `tests/run.py DemoApp Notes Reader` still passes with a start no slower than before. Apps compiled here
+against `client/` prove behaviour, **not** compatibility with Xcode's builds: Counter compiled here ran while the one from Xcode crashed in its first stack.
+
+## 9. What will not work, by decision
+
+- pictures identical to a phone's: spacing, control sizes, glass, symbols and fonts differ. Tests that read text and order are the aim;
+- widgets, Live Activities and App Intents running by themselves: their names bind, nothing calls them;
+- an app that overrides `_makeView` itself: the override is never called, its body or a gap is shown;
+- `ImageRenderer`, `blur`, blend modes, symbol effects, Metal shaders, maps and web views in SwiftUI: gaps at first;
+- behaviour that depends on the SDK an app was built with: not modelled; the version is in the app's header if it is needed;
+- App Store builds (encrypted), simulator builds.
+
+Speed on real arm64 has not been measured, only under emulation.

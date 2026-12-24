@@ -193,7 +193,7 @@ static int sh_getfsstat(DarwinStatfs *d, int bytes, int how) {
   }
   return n < 2 ? n : 2;
 }
-static const char *program;
+static const char *program, *darwin_progname;
 static const char *sh_getprogname(void) { return program ?: apx_param("execName") ?: ""; }
 static void sh_setprogname(const char *name) { program = strdup(name); }
 static int sh_getmntinfo(DarwinStatfs **d, int how) { static DarwinStatfs all[2]; *d = all; return sh_getfsstat(all, sizeof all, how); }
@@ -924,12 +924,24 @@ static void *in_image(const MachHeader *h, const char *segment, const char *sect
   uint64_t at = find_section(h, segment, section, size);
   return at ? (void *)(at + (uint64_t)img->slide) : NULL;
 }
+void *apx_image_section(ApxImage *img, const char *segment, const char *section, unsigned long *size) { return in_image((MachHeader *)img->text, segment, section, size); }
 static void *getsectiondata(const MachHeader *h, const char *segment, const char *section, unsigned long *size) { return section ? in_image(h, segment, section, size) : NULL; }
 static void *getsegmentdata(const MachHeader *h, const char *segment, unsigned long *size) { return in_image(h, segment, NULL, size); }
 static uint64_t getsectdata(const char *segment, const char *section, unsigned long *size) {  // of the executable; the caller adds its slide
   for (int i = 0; i < apx_image_count; i++) if (((MachHeader *)apx_images[i]->text)->filetype == 2) return find_section((MachHeader *)apx_images[i]->text, segment, section, size);
   return 0;
 }
+static bool dyld_is_objc_constant(int kind, const void *object) {  // a string literal of an image
+  ApxImage *img = kind == 0 ? image_at(object) : NULL;  // dyld_objc_string_kind
+  unsigned long size;
+  static const char *const segments[] = {"__DATA_CONST", "__DATA"};
+  for (int i = 0; img && i < 2; i++) {
+    const uint8_t *at = in_image((MachHeader *)img->text, segments[i], "__cfstring", &size);
+    if (at && (const uint8_t *)object >= at && (const uint8_t *)object < at + size) return true;
+  }
+  return false;
+}
+static void *get_mach_execute_header(void) { return apx_main_image ? apx_main_image->text : NULL; }
 // Follows the frame pointers, which every function of an app keeps. [0] is the caller, like Apple's.
 static int sh_backtrace(void **out, int cap) {
   uint64_t *fp = __builtin_frame_address(0);
@@ -1035,6 +1047,41 @@ static void os_activity_apply(void *activity, void *block) { (void)activity; CAL
 void apx_system_init(void) {
   extern ObjcClass *apx_os_object_class(void);
   activity_current.isa = activity_none.isa = apx_os_object_class();
+  darwin_progname = strdup(apx_param("execName") ?: "");
+}
+
+// ---- uuid(3) ----
+static void uuid_clear(uint8_t *u) { memset(u, 0, 16); }
+static void uuid_copy(uint8_t *d, const uint8_t *s) { memcpy(d, s, 16); }
+static int uuid_compare(const uint8_t *a, const uint8_t *b) { return memcmp(a, b, 16); }
+static int uuid_is_null(const uint8_t *u) { static const uint8_t none[16]; return !memcmp(u, none, 16); }
+static void uuid_generate(uint8_t *u) {  // version 4: random
+  arc4random_buf(u, 16);
+  u[6] = (u[6] & 0x0f) | 0x40;
+  u[8] = (u[8] & 0x3f) | 0x80;
+}
+static void unparse(const uint8_t *u, char *out, const char *digits) {
+  for (int i = 0; i < 16; i++) {
+    if (i == 4 || i == 6 || i == 8 || i == 10) *out++ = '-';
+    *out++ = digits[u[i] >> 4];
+    *out++ = digits[u[i] & 15];
+  }
+  *out = 0;
+}
+static void uuid_unparse_upper(const uint8_t *u, char *out) { unparse(u, out, "0123456789ABCDEF"); }
+static void uuid_unparse_lower(const uint8_t *u, char *out) { unparse(u, out, "0123456789abcdef"); }
+static int uuid_parse(const char *in, uint8_t *u) {
+  uint8_t v[16];
+  for (int i = 0; i < 16; i++) {
+    if ((i == 4 || i == 6 || i == 8 || i == 10) && *in++ != '-') return -1;
+    if (!isxdigit((unsigned char)in[0]) || !isxdigit((unsigned char)in[1])) return -1;
+    char byte[] = {in[0], in[1], 0};
+    v[i] = strtoul(byte, NULL, 16);
+    in += 2;
+  }
+  if (*in) return -1;
+  memcpy(u, v, 16);
+  return 0;
 }
 
 #define AS(name, fn) {name, (void *)fn}
@@ -1066,6 +1113,8 @@ const ApxSym apx_syms_system[] = {
     AS("_posix_spawn", spawn_not_permitted), AS("_posix_spawnp", spawn_not_permitted), AS("_popen", no_stream), AS("_pclose", not_permitted), X(creat) AS("_ptrace", zero),
     AS("_issetugid", zero), AS("_getpwuid", sh_getpwuid), AS("_getpwnam", sh_getpwnam), AS("_getpwuid_r", sh_getpwuid_r), AS("_confstr", sh_confstr),
     X(getpgrp) X(getpgid) X(getsid) X(nrand48) X(erand48) X(initstate) X(setstate) AS("_arc4random_stir", zero), AS("_arc4random_addrandom", zero),
+    X(uuid_clear) X(uuid_copy) X(uuid_compare) X(uuid_is_null) X(uuid_generate) AS("_uuid_generate_random", uuid_generate),
+    AS("_uuid_generate_time", uuid_generate), X(uuid_parse) AS("_uuid_unparse", uuid_unparse_upper), X(uuid_unparse_upper) X(uuid_unparse_lower)
     X(asctime_r) X(ctime_r) X(lldiv) X(imaxabs) X(imaxdiv) X(a64l) X(l64a) X(getsubopt)
     // threads
     AS("_pthread_set_qos_class_self_np", zero), AS("_pthread_attr_set_qos_class_np", zero), AS("_pthread_attr_setschedparam", zero),
@@ -1084,7 +1133,8 @@ const ApxSym apx_syms_system[] = {
     X(vm_read_overwrite) AS("_mach_vm_allocate", vm_allocate), AS("_mach_vm_deallocate", vm_deallocate), AS("_mach_vm_protect", vm_protect),
     AS("_mach_vm_read_overwrite", vm_read_overwrite), X(mach_error_string) AS("_mach_port_deallocate", zero), AS("_thread_policy_set", zero),
     // images
-    X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_backtrace", sh_backtrace),
+    AS("__dyld_is_objc_constant", dyld_is_objc_constant), AS("__NSGetMachExecuteHeader", get_mach_execute_header),
+    {"___progname", &darwin_progname}, X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_backtrace", sh_backtrace),
     AS("_backtrace_symbols", sh_backtrace_symbols), AS("_backtrace_symbols_fd", sh_backtrace_symbols_fd),
     // malloc zones
     X(malloc_default_zone) X(malloc_get_all_zones) X(malloc_create_zone) AS("_malloc_destroy_zone", zero), X(malloc_zone_from_ptr) X(malloc_zone_malloc) X(malloc_zone_calloc)

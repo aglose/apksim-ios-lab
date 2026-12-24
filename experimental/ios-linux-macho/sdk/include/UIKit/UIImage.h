@@ -7,6 +7,7 @@
 #import <UIKit/UIFont.h>
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIImageConfiguration.h>
+NS_ASSUME_NONNULL_BEGIN
 @class UIGraphicsImageRendererFormat, UIImageAsset, UITraitCollection;
 
 typedef NS_ENUM(NSInteger, UIImageOrientation) {
@@ -18,53 +19,55 @@ typedef NS_ENUM(NSInteger, UIImageOrientation) {
   UIImageOrientationDownMirrored,
   UIImageOrientationLeftMirrored,
   UIImageOrientationRightMirrored,
-};
-typedef NS_ENUM(NSInteger, UIImageResizingMode) { UIImageResizingModeTile = 0, UIImageResizingModeStretch = 1 };
+} NS_SWIFT_NAME(UIImage.Orientation);
+typedef NS_ENUM(NSInteger, UIImageResizingMode) { UIImageResizingModeTile = 0, UIImageResizingModeStretch = 1 }
+    NS_SWIFT_NAME(UIImage.ResizingMode);
 typedef NS_ENUM(NSInteger, UIImageRenderingMode) {
   UIImageRenderingModeAutomatic,
   UIImageRenderingModeAlwaysOriginal,
   UIImageRenderingModeAlwaysTemplate,
-};
+} NS_SWIFT_NAME(UIImage.RenderingMode);
 
 @interface UIImage : NSObject <NSSecureCoding>
-+ (UIImage *)systemImageNamed:(NSString *)name;
-+ (UIImage *)systemImageNamed:(NSString *)name withConfiguration:(UIImageConfiguration *)configuration;
-+ (UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(UITraitCollection *)traitCollection;
-+ (UIImage *)imageNamed:(NSString *)name;
-+ (UIImage *)imageNamed:(NSString *)name
-                 inBundle:(NSBundle *)bundle
-        withConfiguration:(UIImageConfiguration *)configuration;
-+ (UIImage *)imageNamed:(NSString *)name
-                         inBundle:(NSBundle *)bundle
-    compatibleWithTraitCollection:(UITraitCollection *)traitCollection;
-+ (UIImage *)imageWithContentsOfFile:(NSString *)path;
-+ (UIImage *)imageWithData:(NSData *)data;
-+ (UIImage *)imageWithData:(NSData *)data scale:(CGFloat)scale;
++ (nullable UIImage *)systemImageNamed:(NSString *)name NS_SWIFT_NAME(init(systemName:));
++ (nullable UIImage *)systemImageNamed:(NSString *)name withConfiguration:(nullable UIImageConfiguration *)configuration
+    NS_SWIFT_NAME(init(systemName:withConfiguration:));
++ (nullable UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection NS_SWIFT_NAME(init(systemName:compatibleWith:));
++ (nullable UIImage *)imageNamed:(NSString *)name;
++ (nullable UIImage *)imageNamed:(NSString *)name
+                 inBundle:(nullable NSBundle *)bundle
+        withConfiguration:(nullable UIImageConfiguration *)configuration;
++ (nullable UIImage *)imageNamed:(NSString *)name
+                         inBundle:(nullable NSBundle *)bundle
+    compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection;
++ (nullable UIImage *)imageWithContentsOfFile:(NSString *)path;
++ (nullable UIImage *)imageWithData:(NSData *)data;
++ (nullable UIImage *)imageWithData:(NSData *)data scale:(CGFloat)scale;
 + (UIImage *)imageWithCGImage:(CGImageRef)cgImage;
 + (UIImage *)imageWithCGImage:(CGImageRef)cgImage scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
 + (UIImage *)imageWithCIImage:(CIImage *)ciImage;
 + (UIImage *)imageWithCIImage:(CIImage *)ciImage scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
-+ (UIImage *)animatedImageNamed:(NSString *)name duration:(NSTimeInterval)duration;
-+ (UIImage *)animatedResizableImageNamed:(NSString *)name
++ (nullable UIImage *)animatedImageNamed:(NSString *)name duration:(NSTimeInterval)duration;
++ (nullable UIImage *)animatedResizableImageNamed:(NSString *)name
                                capInsets:(UIEdgeInsets)capInsets
                                 duration:(NSTimeInterval)duration;
-+ (UIImage *)animatedImageWithImages:(NSArray<UIImage *> *)images duration:(NSTimeInterval)duration;
-- (instancetype)initWithContentsOfFile:(NSString *)path;
-- (instancetype)initWithData:(NSData *)data;
-- (instancetype)initWithData:(NSData *)data scale:(CGFloat)scale;
++ (nullable UIImage *)animatedImageWithImages:(NSArray<UIImage *> *)images duration:(NSTimeInterval)duration;
+- (nullable instancetype)initWithContentsOfFile:(NSString *)path;
+- (nullable instancetype)initWithData:(NSData *)data;
+- (nullable instancetype)initWithData:(NSData *)data scale:(CGFloat)scale;
 - (instancetype)initWithCGImage:(CGImageRef)cgImage;
 - (instancetype)initWithCGImage:(CGImageRef)cgImage scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
 - (instancetype)initWithCIImage:(CIImage *)ciImage;
 - (instancetype)initWithCIImage:(CIImage *)ciImage scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
 @property(nonatomic, readonly) CGSize size;
-@property(nonatomic, readonly) CIImage *CIImage;  // nil when it was made from anything else
-@property(nonatomic, readonly) CGImageRef CGImage;
-- (CGImageRef)CGImage NS_RETURNS_INNER_POINTER CF_RETURNS_NOT_RETAINED;  // ARC keeps the owner alive while it is used
+@property(nonatomic, readonly, nullable) CIImage *CIImage;  // nil when it was made from anything else
+@property(nullable, nonatomic, readonly) CGImageRef CGImage;
+- (nullable CGImageRef)CGImage NS_RETURNS_INNER_POINTER CF_RETURNS_NOT_RETAINED;  // ARC keeps the owner alive while it is used
 @property(nonatomic, readonly) UIImageOrientation imageOrientation;
 @property(nonatomic, readonly) CGFloat scale;
 @property(nonatomic, readonly) BOOL isHighDynamicRange;
 @property(nonatomic, readonly, getter=isSymbolImage) BOOL symbolImage;
-@property(nonatomic, readonly) NSArray<UIImage *> *images;
+@property(nonatomic, readonly, nullable) NSArray<UIImage *> *images;
 @property(nonatomic, readonly) NSTimeInterval duration;
 - (void)drawAtPoint:(CGPoint)point;
 - (void)drawAtPoint:(CGPoint)point blendMode:(CGBlendMode)blendMode alpha:(CGFloat)alpha;
@@ -76,14 +79,15 @@ typedef NS_ENUM(NSInteger, UIImageRenderingMode) {
 @property(nonatomic, readonly) UIEdgeInsets capInsets;
 @property(nonatomic, readonly) UIImageResizingMode resizingMode;
 - (UIImage *)stretchableImageWithLeftCapWidth:(NSInteger)leftCapWidth topCapHeight:(NSInteger)topCapHeight;
-@property(nonatomic, readonly) NSInteger leftCapWidth, topCapHeight;
+@property(nonatomic, readonly) NSInteger leftCapWidth;
+@property(nonatomic, readonly) NSInteger topCapHeight;
 - (UIImage *)imageWithAlignmentRectInsets:(UIEdgeInsets)alignmentInsets;
 @property(nonatomic, readonly) UIEdgeInsets alignmentRectInsets;
 - (UIImage *)imageWithRenderingMode:(UIImageRenderingMode)renderingMode;
 @property(nonatomic, readonly) UIImageRenderingMode renderingMode;
 @property(nonatomic, readonly) UIGraphicsImageRendererFormat *imageRendererFormat;
 @property(nonatomic, readonly, copy) UITraitCollection *traitCollection;
-@property(nonatomic, readonly) UIImageAsset *imageAsset;
+@property(nonatomic, readonly, nullable) UIImageAsset *imageAsset;
 - (UIImage *)imageFlippedForRightToLeftLayoutDirection;
 @property(nonatomic, readonly) BOOL flipsForRightToLeftLayoutDirection;
 - (UIImage *)imageWithHorizontallyFlippedOrientation;
@@ -91,29 +95,39 @@ typedef NS_ENUM(NSInteger, UIImageRenderingMode) {
 @property(nonatomic, readonly) BOOL hasBaseline;
 - (UIImage *)imageWithBaselineOffsetFromBottom:(CGFloat)baselineOffset;
 - (UIImage *)imageWithoutBaseline;
-@property(nonatomic, copy, readonly) UIImageConfiguration *configuration;
-@property(nonatomic, copy, readonly) UIImageSymbolConfiguration *symbolConfiguration;
+@property(nonatomic, copy, readonly, nullable) UIImageConfiguration *configuration;
+@property(nonatomic, copy, readonly, nullable) UIImageSymbolConfiguration *symbolConfiguration;
 - (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration;
-- (UIImage *)imageByApplyingSymbolConfiguration:(UIImageSymbolConfiguration *)configuration;
+- (nullable UIImage *)imageByApplyingSymbolConfiguration:(UIImageSymbolConfiguration *)configuration;
 - (UIImage *)imageWithTintColor:(UIColor *)color;
 - (UIImage *)imageWithTintColor:(UIColor *)color renderingMode:(UIImageRenderingMode)renderingMode;
-- (UIImage *)imageByPreparingForDisplay;
-- (void)prepareForDisplayWithCompletionHandler:(void (^)(UIImage *image))completionHandler;
-- (UIImage *)imageByPreparingThumbnailOfSize:(CGSize)size;
-- (void)prepareThumbnailOfSize:(CGSize)size completionHandler:(void (^)(UIImage *image))completionHandler;
-@property(class, readonly, strong) UIImage *actionsImage, *addImage, *removeImage, *checkmarkImage, *strokedCheckmarkImage;
+- (nullable UIImage *)imageByPreparingForDisplay;
+- (void)prepareForDisplayWithCompletionHandler:(void (^)(UIImage *_Nullable image))completionHandler;
+- (nullable UIImage *)imageByPreparingThumbnailOfSize:(CGSize)size;
+- (void)prepareThumbnailOfSize:(CGSize)size completionHandler:(void (^)(UIImage *_Nullable image))completionHandler;
+@property(class, readonly, strong) UIImage *actionsImage;
+@property(class, readonly, strong) UIImage *addImage;
+@property(class, readonly, strong) UIImage *removeImage;
+@property(class, readonly, strong) UIImage *checkmarkImage;
+@property(class, readonly, strong) UIImage *strokedCheckmarkImage;
 @end
 
-UIKIT_EXTERN NSData *UIImagePNGRepresentation(UIImage *image);
-UIKIT_EXTERN NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality);
-UIKIT_EXTERN void UIImageWriteToSavedPhotosAlbum(UIImage *image, id completionTarget, SEL completionSelector,
-                                                 void *contextInfo);
+UIKIT_EXTERN NSData *_Nullable UIImagePNGRepresentation(UIImage *image) NS_SWIFT_NAME(UIImage.pngData(self:));
+UIKIT_EXTERN NSData *_Nullable UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality)
+    NS_SWIFT_NAME(UIImage.jpegData(self:compressionQuality:));
+UIKIT_EXTERN void UIImageWriteToSavedPhotosAlbum(UIImage *image, id _Nullable completionTarget, SEL _Nullable completionSelector,
+                                                 void *_Nullable contextInfo);
 #if __has_include(<CoreImage/CIImage.h>)
+NS_ASSUME_NONNULL_END
 #import <CoreImage/CIImage.h>
 #import <CoreImage/CIColor.h>
+NS_ASSUME_NONNULL_BEGIN
 @interface CIImage (UIKitAdditions)
-- (instancetype)initWithImage:(UIImage *)image;
-- (instancetype)initWithImage:(UIImage *)image options:(NSDictionary<CIImageOption, id> *)options;
+- (nullable instancetype)initWithImage:(UIImage *)image;
+- (nullable instancetype)initWithImage:(UIImage *)image options:(nullable NSDictionary<CIImageOption, id> *)options;
 @end
 #endif
+@interface UIImage (NSItemProvider) <NSItemProviderReading, NSItemProviderWriting>
+@end
+NS_ASSUME_NONNULL_END
 #endif

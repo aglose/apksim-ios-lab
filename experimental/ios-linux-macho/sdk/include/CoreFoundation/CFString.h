@@ -5,7 +5,7 @@
 #include <CoreFoundation/CFData.h>
 #include <CoreFoundation/CFDictionary.h>
 typedef UInt32 CFStringEncoding;
-enum {
+typedef CF_ENUM(CFStringEncoding, CFStringBuiltInEncodings) {
   kCFStringEncodingMacRoman = 0,
   kCFStringEncodingWindowsLatin1 = 0x0500,
   kCFStringEncodingISOLatin1 = 0x0201,
@@ -20,9 +20,7 @@ enum {
   kCFStringEncodingUTF32LE = 0x1c000100
 };
 #define kCFStringEncodingInvalidId (0xffffffffU)
-#define kCFStringEncodingInvalidId (0xffffffffU)
-typedef CFOptionFlags CFStringCompareFlags;
-enum {
+typedef CF_OPTIONS(CFOptionFlags, CFStringCompareFlags) {
   kCFCompareCaseInsensitive = 1,
   kCFCompareBackwards = 4,
   kCFCompareAnchored = 8,
@@ -33,12 +31,12 @@ enum {
   kCFCompareWidthInsensitive = 256,
   kCFCompareForcedOrdering = 512
 };
-typedef enum : CFIndex {
+typedef CF_ENUM(CFIndex, CFStringNormalizationForm) {
   kCFStringNormalizationFormD = 0,
   kCFStringNormalizationFormKD,
   kCFStringNormalizationFormC,
   kCFStringNormalizationFormKC
-} CFStringNormalizationForm;
+};
 CF_EXTERN_C_BEGIN
 CF_IMPLICIT_BRIDGING_ENABLED
 #define CFSTR(cStr) ((CFStringRef)__builtin___CFStringMakeConstantString("" cStr ""))

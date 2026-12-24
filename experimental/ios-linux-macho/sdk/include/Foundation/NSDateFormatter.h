@@ -41,11 +41,24 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
 @property(getter=isLenient) BOOL lenient;
 @property(nullable, copy) NSDate *twoDigitStartDate;
 @property(nullable, copy) NSDate *defaultDate;
-@property(null_resettable, copy) NSArray<NSString *> *eraSymbols, *monthSymbols, *shortMonthSymbols, *weekdaySymbols,
-    *shortWeekdaySymbols, *veryShortMonthSymbols, *veryShortWeekdaySymbols, *standaloneMonthSymbols,
-    *shortStandaloneMonthSymbols, *veryShortStandaloneMonthSymbols, *standaloneWeekdaySymbols,
-    *shortStandaloneWeekdaySymbols, *veryShortStandaloneWeekdaySymbols, *longEraSymbols, *quarterSymbols,
-    *shortQuarterSymbols, *standaloneQuarterSymbols, *shortStandaloneQuarterSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *eraSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *monthSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *shortMonthSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *weekdaySymbols;
+@property(null_resettable, copy) NSArray<NSString *> *shortWeekdaySymbols;
+@property(null_resettable, copy) NSArray<NSString *> *veryShortMonthSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *veryShortWeekdaySymbols;
+@property(null_resettable, copy) NSArray<NSString *> *standaloneMonthSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *shortStandaloneMonthSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *veryShortStandaloneMonthSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *standaloneWeekdaySymbols;
+@property(null_resettable, copy) NSArray<NSString *> *shortStandaloneWeekdaySymbols;
+@property(null_resettable, copy) NSArray<NSString *> *veryShortStandaloneWeekdaySymbols;
+@property(null_resettable, copy) NSArray<NSString *> *longEraSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *quarterSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *shortQuarterSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *standaloneQuarterSymbols;
+@property(null_resettable, copy) NSArray<NSString *> *shortStandaloneQuarterSymbols;
 @property(null_resettable, copy) NSString *AMSymbol;
 @property(null_resettable, copy) NSString *PMSymbol;
 @property BOOL doesRelativeDateFormatting;

@@ -1,12 +1,12 @@
 # iOS apps on Linux
 
-Runs unmodified arm64 iOS apps written in Objective-C or Objective-C++ with UIKit in an ordinary Linux container: no Mac,
+Runs unmodified arm64 iOS apps written in Objective-C, Objective-C++ or Swift with UIKit in an ordinary Linux container: no Mac,
 no virtual machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
 channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
 
-**What it does not run:** apps with Swift or SwiftUI code (most new apps), App Store builds (encrypted) and simulator
-builds (x86_64 or `iphonesimulator`). Each is refused at start with a sentence that says so and what to use instead: the
-`uikitmac` and `coresim` backends on a Mac (docs/ios.md). OpenGL ES, Metal, WebKit pages, maps and video are not there
+**What it does not run:** App Store builds (encrypted) and simulator builds (x86_64 or `iphonesimulator`). Each is refused at start with a
+sentence that says so and what to use instead: the `uikitmac` and `coresim` backends on a Mac (docs/ios.md). An app that needs a Swift
+library which is not there yet starts, and ends with the name of the first thing of it that it uses ("Swift" below). OpenGL ES, Metal, WebKit pages, maps and video are not there
 either; see "Gaps".
 
 It is an experiment in the lab repository. UIKit here is written from its public behaviour, so a passing test says that
@@ -22,7 +22,8 @@ python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'qui
 ```
 `--control-bind 0.0.0.0` lets everyone who reaches the port drive the app, so publish it to `127.0.0.1` as here, or use
 `--control-token-file`. `apksim-ios-linux --help` lists the options, docs/internals/ios-protocol.md the commands. Files
-named in commands (`shot`) are on the runner's side.
+named in commands (`shot`) are on the runner's side. What follows `--` after the app are the arguments of the app itself, as in a scheme
+of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 
 | Exit status | Meaning |
 |---|---|
@@ -67,12 +68,82 @@ still put it into an array or a set. A missing class whose name ends in `View` o
   is refused with a sentence. From then on an Objective-C exception is a C++ one, as on iOS, so `@catch (...)` and
   `catch (...)` see both. Its locales are `C` and `C.UTF-8`: other names with UTF-8 get the latter, with a gap. Not there:
   the time zones of `<chrono>`, and exceptions thrown by other languages' runtimes.
-- `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well.
+- `swift/`: Swift's own libraries, compiled for arm64 iOS from the open-source release ("Swift" below).
+- `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well, and
+  `module.modulemap` makes modules of them for `@import` and for Swift. They say what Apple's documentation says of each name:
+  what may be nil, enumerations and option sets, Swift names, designated initializers, what runs on the main actor.
+- `overlays/`: what `import UIKit`, `import Dispatch` and so on add to these headers for Swift ("Swift headers and overlays").
 - `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
 - `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
 - `swift/fixtures/`: test apps in Swift and SwiftUI, which a workflow builds with Xcode (its README). `swift/demand.py` lists what
   `.ipa` files import from the system's libraries and what of that is not here yet; `tests/demand.py` checks it.
+
+## Swift
+An app written in Swift binds to the libraries in `/usr/lib/swift` by their mangled names, so the ones here are compiled from the
+sources that Apple's are: `swift/build.py` takes the Swift project's release 6.2.4 (`swift/fetch.py`: the toolchain for Linux and the
+sources, 1 GB to download and 3.6 GB unpacked, checked by SHA-256, not in this repository) and makes `libswiftCore`,
+`libswift_Concurrency`, `SwiftOnoneSupport` (debug builds), `_RegexParser`, `_StringProcessing`, `RegexBuilder`, `Synchronization`,
+`Observation`, `Distributed` and `_Builtin_float`, in `build/swift/lib`.
+It takes some ten minutes; each step is done again only when a file that it read has changed. The runner loads them from `swift/lib` beside its executable, or from `$APKSIM_IOS_SWIFT`, for the first image that
+links one. The copies that an app brings for older systems are not used. Three places of the sources are changed when they are compiled
+(`PATCHES` in `swift/build.py`): how much of an object's first word is its class, how the runtime makes the object that boxes a Swift value for
+Objective-C, and the unit of the clock that timers use.
+
+- **What is checked.** `swift/check_abi.py` compares the names that the libraries export with the lists that the Swift project keeps of
+  Apple's (`test/abi`, macOS on arm64). One that is missing fails it, unless `swift/abi-accepted.txt` has it with the reason: only
+  directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
+  programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
+  the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 649 pass, 6 fail for reasons
+  that `tests/swift_suite.txt` gives, 36 do not compile here (most need the project's own helper modules or a compiler for development), and the
+  others need another system or tools of the compiler.
+- **Combine** is ours (`swift/Combine`), written from Apple's documentation, as its sources were never open. Apps are linked with the names
+  in it, so `swift/Combine/names.txt` has them all, as the documentation gives them for its links, and `swift/check_abi.py` compares.
+  Where the documentation leaves open what happens, the code says `UNDOCUMENTED:` and what it does. What lies between Combine and other
+  frameworks is in their overlays, most of it from the Swift project: `DispatchQueue`, `RunLoop` and `OperationQueue` as schedulers, the
+  publishers of notifications, timers, transfers and observed properties, the coders. `tests/combine.py` runs the checks of
+  `apps/CheckCombine` on Linux itself in seconds (`--thread`: with the thread sanitizer); the app has those of the overlays too.
+- **Foundation** is one library, `libswiftFoundation` (`swift/foundation.py`), of three origins: swift-foundation of the same release,
+  compiled as its authors do it for Apple's framework (`FOUNDATION_FRAMEWORK`), so that a `Date` is an `NSDate` to Objective-C; the old
+  overlay of 5.4 for what that leaves out (`OLD`, `WITHOUT` and `PATCHES` in `swift/Foundation/patches.py` say who gives what); and
+  `swift/Foundation/*.swift`, ours, written from the documentation, for what neither has: Markdown, `LocalizedStringResource`, sequences of
+  notifications and bytes, `URLSession`'s asynchronous methods, reading URLs. ICU 74 with its data (32 MB) and swift-collections are inside,
+  hidden; the runner maps them from the file, so that only what an app reads takes memory. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
+  `swift/Foundation/names.txt` has the names that apps were seen to import, for `swift/check_abi.py`: all are there.
+  `apps/CheckSwiftFoundation` compares with what the documentation says, and `tests/foundation_suite.py` runs swift-foundation's own tests:
+  1,175 pass, 13 fail and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about what the
+  module has only for itself. An app without Swift loads none of it: its Foundation is `frameworks/Foundation`, whose dates and numbers do not come from this ICU.
+- **SwiftUI** is ours too (`swift/SwiftUI`), from Apple's documentation, and is loaded only for apps that link it. `swift/swiftui-names.txt`
+  has the names that apps import. What is not implemented yet has a declaration in `swift/SwiftUI/Surface`: a type keeps what it is given,
+  a function says `gap: SwiftUI NAME` and leaves the view as it is or, where it has to give a value, ends the app with that message.
+  `swift/surface.py write` makes these from the names (`Types.swift`, `Protocols.swift` and `Documented.swift` there are by hand), and
+  `swift/surface.py prune` takes out what is declared elsewhere: what gets implemented goes into another folder, and prune does the rest.
+  `swift/check_swiftui.py`, in every build, compares the names; those in `swift/swiftui-missing.txt` are known to be missing. `LAYOUT: guess`
+  marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
+  and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
+  Of the fixtures from Xcode 16.4 and 26.3, HelloUI and Counter pass. Lists, forms, navigation, tabs, sheets, most controls, drawn shapes, gestures
+  and animation are declared only, so Classic, Quotes, Todo and Layouts start with an empty window and gaps; Ledger and Notebook need Core Data
+  classes and SwiftData, which are not there.
+- **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
+  are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
+  `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
+  know the frames of asynchronous functions; the trace goes on with `awaited by:`. A fatal error's message is the reason of exit 134.
+- **What a Swift app gets of the frameworks.** Its `UIKit` is two libraries: the frameworks (`ApksimKit.dylib`) and Swift's side of them
+  (`libswiftUIKit.dylib`; "Swift headers and overlays"). An app imports a Swift name either from `/usr/lib/swift/libswiftUIKit.dylib` or,
+  when it was built for a newer iOS, from UIKit.framework itself, and finds it in that library both ways. `macho.c` loads the Swift side of a
+  framework when an image that has Swift code links the framework, so an Objective-C app loads none of them. A framework that only exists
+  for Swift is `build/swift/lib/<Name>.dylib` when we have it; SwiftUI and SwiftUICore are both `SwiftUI.dylib`.
+- **What is missing.** An app starts without what it links and we lack, strongly or weakly linked: an address that nobody can read stands for
+  metadata, protocols and constants, a function that says its name for each function, and nothing (NULL) for the descriptor of a type, of a
+  property or of a requirement, by which Swift knows a thing that is newer than the system. The log has a gap per library with the names, readable. Using
+  one ends the app with exit 134 and `the app used type metadata for SwiftUI.App, which the Linux runner does not have`. Refusing such
+  an app at start would say it sooner, but would also stop those that need the library for one screen only.
+- **Work on it.** `python3 build.py` builds everything in the order needed; `python3 swift/build.py [LIBRARY...]` only Swift's libraries
+  (`UIKit` and the others of `overlays/modules.py` are names too), and the end of it is an error when one of them imports what neither they nor
+  the frameworks have. The apps of `swift/fixtures/` whose views are all there (`UI_READY` in `build.py`) or that need no SwiftUI, Combine or Core Data are built with those of `apps/`; others, such as LayoutProbe, by name. `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
+  (`toolchain/`) and the sources (`swift-src/`, `string-processing/`) already. A test app's `.swift` files need no more than being there;
+  `build.py --help` has the files that change how.
 
 Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone. The image has fonts for
 emoji, Chinese and Japanese too, which also stand in for PingFang, Hiragino, Apple SD Gothic Neo and Apple Color Emoji:
@@ -86,12 +157,39 @@ with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (
 and `apps/CheckFormat/expect.js` what ICU 73 formats in 24 locales, for CheckFormat to compare with. Where iOS is known to
 differ from CLDR (English medium dates joined with "at"), both say so.
 
+## Swift headers and overlays
+`sdk` is laid out as `swiftc -sdk` expects. Apple's Swift libraries are overlays: a module of Swift code of the same name as the
+Objective-C framework, which it exports. Their sources were in the Swift project until 5.4. `overlays/fetch.py` gets the files that are
+used of the pinned releases (Apache License 2.0) and checks them; they are not in this repository. `overlays/modules.py` says which
+overlay is made of which, with what has to be changed in them; `overlays/<Name>/` is ours, written from the documentation, for what
+came later (`UIButton.Configuration`, `UICollectionView.CellRegistration`, diffable data sources, `Logger`, `UTType`,
+`PHPickerViewController`, ...). `swift/build.py` makes `build/swift/lib/libswift<Name>.dylib` of each, its module, and its list of names in
+`build/swift/symbols/<Name>.txt`.
+```bash
+python3 swift/build.py UIKit os                # these two; no name: Swift's libraries and all overlays
+python3 tests/swift_sdk.py                     # each module imports alone, and tests/swift/*.swift type-checks
+```
+- **The names of an overlay's symbols hold the types of the headers.** A wrong `nullable`, or an enumeration that is an integer, gives a
+  function another name than the one an app imports, so a change to a header is a change to the ABI. `tests/swift/types.swift` checks
+  types to the letter, and that what may be nil has to be unwrapped.
+- A method that Swift code reaches through an overlay is `NS_REFINED_FOR_SWIFT` (`__name` in Swift). Frameworks with structs in Swift
+  where Objective-C has classes (configurations, `UTType`) have them in the overlay, around the Objective-C object, copied when a
+  shared one is written to (`overlays/UIKit/SharedObject.swift`).
+- **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
+  `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
+- Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
+  AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations, focus and drag and drop.
+
 ## Work on it
 ```bash
-python3 build.py                      # host, frameworks, apps; needs clang and lld 18, on any CPU
+python3 build.py                      # host, frameworks, libc++, Swift, apps; needs clang and lld 18, on any CPU; downloads 1.2 GB once
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
-python3 build.py cxx                  # libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
+python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
+python3 tests/swift_sdk.py            # the headers as Swift sees them
+./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
+./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
+python3 build.py cxx                  # one part, here libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
