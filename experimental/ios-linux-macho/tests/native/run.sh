@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SWIFT=${SWIFT:-${APKSIM_SWIFT_TOOLCHAIN:-/usr}} OUT=${OUT:-build/native}
-src=(swift/SwiftUI/{Core,Layout,Draw,Controls,Motion}/*.swift)
+src=(swift/SwiftUI/{Core,Layout,Draw,Controls,Motion,Lists}/*.swift)
 flags=(-module-name SwiftUI -parse-as-library -swift-version 5 -enable-library-evolution -suppress-warnings)
 mkdir -p "$OUT/lib" "$OUT/client" && OUT=$(realpath "$OUT")
 "$SWIFT/bin/swiftc" -module-name Combine -swift-version 5 -enable-library-evolution -suppress-warnings -O -wmo -emit-module -emit-module-path "$OUT/lib/Combine.swiftmodule" \

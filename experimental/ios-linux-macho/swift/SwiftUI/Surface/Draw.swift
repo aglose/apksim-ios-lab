@@ -107,12 +107,9 @@ extension View {
     public func symbolVariant(_ symbolVariants: SymbolVariants) -> some View { _apxGap("View.symbolVariant"); return self }
     public func dynamicTypeSize<T>(_ value: T) -> some View where T: RangeExpression, T.Bound == DynamicTypeSize { _apxGap("View.dynamicTypeSize"); return self }
     public func monospacedDigit() -> some View { _apxGap("View.monospacedDigit"); return self }
-    public func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { _apxGap("View.onScrollPhaseChange"); return self }
-    public func onScrollPhaseChange(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { _apxGap("View.onScrollPhaseChange"); return self }
     public func invalidatableContent(_ isOn: Bool) -> some View { _apxGap("View.invalidatableContent"); return self }
     public func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View { _apxGap("View.preferredColorScheme"); return self }
     public func glassEffectTransition(_ glassEffectTransition: GlassEffectTransition) -> some View { _apxGap("View.glassEffectTransition"); return self }
-    public func onScrollGeometryChange<T>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View where T: Equatable { _apxGap("View.onScrollGeometryChange"); return self }
     public func bold(_ isOn: Bool = true) -> some View { _apxGap("View.bold"); return self }
     public func mask<T>(alignment: Alignment = .center, @ViewBuilder _ content: () -> T) -> some View where T: View { _apxGap("View.mask"); return self }
     public func mask<T>(_ value: T) -> some View where T: View { _apxGap("View.mask"); return self }

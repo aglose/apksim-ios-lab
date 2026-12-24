@@ -96,22 +96,6 @@ public protocol ContainerValueKey {
     static var defaultValue: Value { get }
 }
 
-public protocol ScrollTargetBehavior {
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext)
-    func properties(context: PropertiesContext) -> Properties
-    static func _makeInputs(_ behavior: _GraphValue<Self>, inputs: inout _ViewInputs)
-    func _updateEnvironment(_ environment: inout EnvironmentValues, context: _ScrollTargetBehaviorEnvironmentContext)
-    typealias TargetContext = ScrollTargetBehaviorContext
-    typealias PropertiesContext = ScrollTargetBehaviorPropertiesContext
-    typealias Properties = ScrollTargetBehaviorProperties
-}
-
-extension ScrollTargetBehavior {
-    public func properties(context: PropertiesContext) -> Properties { ScrollTargetBehaviorProperties() }
-    public static func _makeInputs(_ behavior: _GraphValue<Self>, inputs: inout _ViewInputs) {}
-    public func _updateEnvironment(_ environment: inout EnvironmentValues, context: _ScrollTargetBehaviorEnvironmentContext) {}
-}
-
 // MARK: Drawing
 
 /// Works from what a style of the app has, `resolve(in:)`. DESIGN.md, 7.3.
@@ -207,7 +191,6 @@ public protocol NavigationSplitViewStyle {
     typealias Configuration = NavigationSplitViewStyleConfiguration
 }
 public protocol ArrangementViewStyle {}
-public protocol ListStyle {}
 public protocol PickerStyle {}
 public protocol TextFieldStyle {}
 public protocol TextEditorStyle {}

@@ -251,12 +251,6 @@ extension ControlGroupStyle where Self == CompactMenuControlGroupStyle {
 extension ControlGroupStyle where Self == PaletteControlGroupStyle {
     @_alwaysEmitIntoClient public static var palette: PaletteControlGroupStyle { PaletteControlGroupStyle() }
 }
-extension FormStyle where Self == AutomaticFormStyle {
-    @_alwaysEmitIntoClient public static var automatic: AutomaticFormStyle { AutomaticFormStyle() }
-}
-extension FormStyle where Self == ColumnsFormStyle {
-    @_alwaysEmitIntoClient public static var columns: ColumnsFormStyle { ColumnsFormStyle() }
-}
 extension DatePickerStyle where Self == DefaultDatePickerStyle {
     @_alwaysEmitIntoClient public static var automatic: DefaultDatePickerStyle { DefaultDatePickerStyle() }
 }
@@ -268,30 +262,6 @@ extension DatePickerStyle where Self == GraphicalDatePickerStyle {
 }
 extension DatePickerStyle where Self == WheelDatePickerStyle {
     @_alwaysEmitIntoClient public static var wheel: WheelDatePickerStyle { WheelDatePickerStyle() }
-}
-extension LabeledContentStyle where Self == AutomaticLabeledContentStyle {
-    @_alwaysEmitIntoClient public static var automatic: AutomaticLabeledContentStyle { AutomaticLabeledContentStyle() }
-}
-extension DisclosureGroupStyle where Self == AutomaticDisclosureGroupStyle {
-    @_alwaysEmitIntoClient public static var automatic: AutomaticDisclosureGroupStyle { AutomaticDisclosureGroupStyle() }
-}
-extension ListStyle where Self == DefaultListStyle {
-    @_alwaysEmitIntoClient public static var automatic: DefaultListStyle { DefaultListStyle() }
-}
-extension ListStyle where Self == PlainListStyle {
-    @_alwaysEmitIntoClient public static var plain: PlainListStyle { PlainListStyle() }
-}
-extension ListStyle where Self == GroupedListStyle {
-    @_alwaysEmitIntoClient public static var grouped: GroupedListStyle { GroupedListStyle() }
-}
-extension ListStyle where Self == InsetListStyle {
-    @_alwaysEmitIntoClient public static var inset: InsetListStyle { InsetListStyle() }
-}
-extension ListStyle where Self == InsetGroupedListStyle {
-    @_alwaysEmitIntoClient public static var insetGrouped: InsetGroupedListStyle { InsetGroupedListStyle() }
-}
-extension ListStyle where Self == SidebarListStyle {
-    @_alwaysEmitIntoClient public static var sidebar: SidebarListStyle { SidebarListStyle() }
 }
 extension PickerStyle where Self == DefaultPickerStyle {
     @_alwaysEmitIntoClient public static var automatic: DefaultPickerStyle { DefaultPickerStyle() }

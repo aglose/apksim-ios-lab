@@ -73,21 +73,6 @@ extension PresentationDetent {
     public static var large: PresentationDetent { PresentationDetent(_apx: _ApxToken("large")) }
     public static var medium: PresentationDetent { PresentationDetent(_apx: _ApxToken("medium")) }
 }
-extension DismissSearchAction {
-    public func callAsFunction() { _apxGap("DismissSearchAction.callAsFunction") }
-}
-extension SearchFieldPlacement {
-    public static var toolbarPrincipal: SearchFieldPlacement { SearchFieldPlacement(_apx: _ApxToken("toolbarPrincipal")) }
-    public static func navigationBarDrawer(displayMode: SearchFieldPlacement.NavigationBarDrawerDisplayMode = .automatic) -> SearchFieldPlacement { SearchFieldPlacement(_apx: _ApxToken("navigationBarDrawer", displayMode)) }
-    public static var automatic: SearchFieldPlacement { SearchFieldPlacement(_apx: _ApxToken("automatic")) }
-    public static var toolbar: SearchFieldPlacement { SearchFieldPlacement(_apx: _ApxToken("toolbar")) }
-    public static var sidebar: SearchFieldPlacement { SearchFieldPlacement(_apx: _ApxToken("sidebar")) }
-    public static var navigationBarDrawer: SearchFieldPlacement { SearchFieldPlacement(_apx: _ApxToken("navigationBarDrawer")) }
-}
-extension SearchFieldPlacement.NavigationBarDrawerDisplayMode {
-    public static var always: SearchFieldPlacement.NavigationBarDrawerDisplayMode { SearchFieldPlacement.NavigationBarDrawerDisplayMode(_apx: _ApxToken("always")) }
-    public static var automatic: SearchFieldPlacement.NavigationBarDrawerDisplayMode { SearchFieldPlacement.NavigationBarDrawerDisplayMode(_apx: _ApxToken("automatic")) }
-}
 extension ToolbarItemPlacement {
     public static var primaryAction: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("primaryAction")) }
     public static var topBarLeading: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("topBarLeading")) }
@@ -144,10 +129,6 @@ extension PresentationContentInteraction {
     public static var scrolls: PresentationContentInteraction { PresentationContentInteraction(_apx: _ApxToken("scrolls")) }
     public static var automatic: PresentationContentInteraction { PresentationContentInteraction(_apx: _ApxToken("automatic")) }
     public static var resizes: PresentationContentInteraction { PresentationContentInteraction(_apx: _ApxToken("resizes")) }
-}
-extension SearchPresentationToolbarBehavior {
-    public static var avoidHidingContent: SearchPresentationToolbarBehavior { SearchPresentationToolbarBehavior(_apx: _ApxToken("avoidHidingContent")) }
-    public static var automatic: SearchPresentationToolbarBehavior { SearchPresentationToolbarBehavior(_apx: _ApxToken("automatic")) }
 }
 extension Tab where Value: Hashable, Content: View, Label: View {
     public init(value: Value, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.value = value; self.role = nil; self.content = content(); self.label = label() }

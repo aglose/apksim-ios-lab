@@ -474,6 +474,54 @@ func texts() {
   expect(Text("a \(n)") == Text("a \(n)"), true); expect(Text("a \(n)") == Text("a \(n + 1)"), false); expect(Text("a").bold() == Text("a"), false)
 }
 
+// MARK: Rows on demand
+
+nonisolated(unsafe) var bodies = 0
+struct LazyRow: View {
+  let i: Int
+  @State private var taps = 0
+  var body: some View { bodies += 1; return Button(action: { taps += 1 }) { Text(verbatim: "r\(i) \(taps)") } }
+}
+struct Thousand: View {
+  @State var rows = Array(0 ..< 1000)
+  @State var n = 0
+  var body: some View {
+    ScrollViewReader { p in
+      VStack(spacing: 0) {
+        Button(action: { p.scrollTo(500, anchor: .top) }) { Text(verbatim: "to500") }
+        Button(action: { p.scrollTo(0) }) { Text(verbatim: "to0") }
+        Button(action: { rows.remove(at: 1) }) { Text(verbatim: "drop") }
+        Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }
+        ScrollView { LazyVStack(spacing: 0) { ForEach(rows, id: \.self) { i in LazyRow(i: i).onAppear { if i == 500 { log.append("500 is seen") } } } } }
+      }
+    }
+  }
+}
+struct Heads: View {
+  var body: some View {
+    ScrollView { LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) { ForEach(0 ..< 3) { s in Section(header: Text(verbatim: "H\(s)"), footer: Text(verbatim: "F\(s)")) { ForEach(0 ..< 2) { Text(verbatim: "c\(s)\($0)") } } } } }
+  }
+}
+func rowsOnDemand() {
+  bodies = 0
+  let w = _ApxTestWindow(Thousand())
+  expect(bodies < 110, true, "\(bodies) bodies for the 100 rows that are seen of 1000"); expect(w.texts.contains("r0 0"), true); expect(w.texts.contains("r999 0"), false)
+  w.tap("r0 0"); expect(w.texts.contains("r0 1"), true)
+  bodies = 0; w.tap("n0"); expect(bodies, 0, "bodies of rows for a change beside them")
+  w.tap("to500"); expect(w.texts.contains("r500 0"), true, "scrolled to it"); expect(w.texts.contains("r0 1"), false); expect(said(), ["500 is seen"])
+  w.tap("to0"); expect(w.texts.contains("r0 1"), true, "the state is kept out of sight"); expect(w.texts.contains("r500 0"), false)
+  bodies = 0; w.tap("drop"); expect(w.texts.contains("r1 0"), false); expect(w.texts.contains("r0 1"), true); expect(bodies < 5, true, "\(bodies) bodies for one row that goes")
+}
+func lazyPlaces() {
+  let h = _ApxTestWindow(Heads()); h.size = CGSize(width: 40, height: 1000); h.turn()
+  expect(h.texts, ["c00", "c01", "F0", "c10", "c11", "F1", "c20", "c21", "F2", "H0", "H1", "H2"], "pinned headers are in front")
+  func grid(_ g: GridItem...) -> [String] { let w = _ApxTestWindow(ScrollView { LazyVGrid(columns: g, spacing: 0) { ForEach(0 ..< 4) { i in Text(verbatim: "g\(i)").frame(maxWidth: .infinity, alignment: .leading) } } }); return w.screen.map { String($0.split(separator: " ")[2]) } }
+  let two = grid(GridItem(.flexible(), spacing: 0), GridItem(.flexible(), spacing: 0)).map { $0.split(separator: ",")[0] }
+  expect(two, ["0", "20", "0", "20"], "flexible columns")
+  expect(grid(GridItem(.adaptive(minimum: 10), spacing: 0)).map { $0.split(separator: ",")[0] }, ["0", "10", "20", "30"], "as many as fit")
+  expect(grid(GridItem(.fixed(15), spacing: 0), GridItem(.flexible(), spacing: 0)).map { $0.split(separator: ",")[0] }, ["0", "15", "0", "15"], "a fixed one first")
+}
+
 @main struct Main {
   static func main() {
     let all: [(String, () -> Void)] = [
@@ -481,6 +529,7 @@ func texts() {
       ("observation", observation), ("observation in closures", observationInClosures),
       ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("receiving", receiving), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
+      ("rows on demand", rowsOnDemand), ("lazy places", lazyPlaces),
     ]
     let only = CommandLine.arguments.dropFirst()
     for (name, f) in all where only.isEmpty || only.contains(name) {
