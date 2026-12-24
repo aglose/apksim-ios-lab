@@ -566,6 +566,200 @@ CGPathRef CGPathCreateCopyByDashingPath(CGPathRef path, const CGAffineTransform 
   return frozen(out);
 }
 
+// ---- Sets ----
+
+// The edges of both, cut where they meet, and of those the ones that have what is wanted on one side only. The curves come out as the
+// lines they are drawn with (Apple keeps them as curves).
+typedef struct { CGPoint a, b; int own; } Edge;
+typedef struct { int from, to; bool used; } Side;
+typedef struct { Edge *edges; size_t n; } Edges;
+typedef enum { kUnion, kIntersection, kDifference, kEither } SetKind;
+
+static Edges edges_of(CGPathRef a, CGPathRef b, bool closed) {
+  Edges e = {0};
+  for (int own = 0; own < 2; own++) {
+    CGPathRef p = own ? b : a;
+    if (!p) continue;
+    Lines all = flatten(obj(p));
+    for (size_t i = 0; i < all.n; i++) {
+      Line *l = &all.lines[i];
+      e.edges = realloc(e.edges, (e.n + l->n + 1) * sizeof *e.edges);
+      size_t sides = l->n < 2 ? 0 : closed || l->closed || own ? l->n : l->n - 1;
+      for (size_t k = 0; k < sides; k++) {
+        CGPoint x = l->p[k], y = l->p[(k + 1) % l->n];
+        if (!CGPointEqualToPoint(x, y)) e.edges[e.n++] = (Edge){x, y, own};
+      }
+    }
+    free_lines(&all);
+  }
+  return e;
+}
+static bool in_edges(Edges e, int own, CGPoint q, bool eo) {
+  int winding = 0, crossings = 0;
+  for (size_t i = 0; i < e.n; i++) {
+    if (e.edges[i].own != own) continue;
+    CGPoint a = e.edges[i].a, b = e.edges[i].b;
+    if ((a.y <= q.y) == (b.y <= q.y)) continue;
+    if (a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) > q.x) crossings++, winding += b.y > a.y ? 1 : -1;
+  }
+  return eo ? crossings & 1 : winding != 0;
+}
+static double extent(Edges e) {
+  double most = 1e-3;
+  for (size_t i = 0; i < e.n; i++)
+    most = fmax(most, fmax(fmax(fabs(e.edges[i].a.x), fabs(e.edges[i].a.y)), fmax(fabs(e.edges[i].b.x), fabs(e.edges[i].b.y))));
+  return most;
+}
+static bool near(CGPoint a, CGPoint b, double slack) { return fabs(a.x - b.x) <= slack && fabs(a.y - b.y) <= slack; }
+static bool on(CGPoint q, Edge e, double slack) {
+  double dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, len = hypot(dx, dy), t = ((q.x - e.a.x) * dx + (q.y - e.a.y) * dy) / len;
+  return t > slack && t < len - slack && fabs((q.x - e.a.x) * dy - (q.y - e.a.y) * dx) / len <= slack;
+}
+/// The points at which others cut an edge, in its direction, with its ends.
+static CGPoint *cuts(Edges all, size_t i, double slack, size_t *count) {
+  Edge e = all.edges[i];
+  size_t n = 1, cap = 8;
+  CGPoint *p = malloc(cap * sizeof *p);
+  p[0] = e.a;
+  double dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
+  Box box = {fmin(e.a.x, e.b.x) - slack, fmin(e.a.y, e.b.y) - slack, fmax(e.a.x, e.b.x) + slack, fmax(e.a.y, e.b.y) + slack};
+  for (size_t j = 0; j < all.n; j++) {
+    Edge o = all.edges[j];
+    if (j == i || fmax(o.a.x, o.b.x) < box.x0 || fmin(o.a.x, o.b.x) > box.x1 || fmax(o.a.y, o.b.y) < box.y0 ||
+        fmin(o.a.y, o.b.y) > box.y1)
+      continue;
+    CGPoint found[3];
+    int k = 0;
+    if (on(o.a, e, slack)) found[k++] = o.a;
+    if (on(o.b, e, slack)) found[k++] = o.b;
+    // In the order of the two, so that both get the same point.
+    Edge s = i < j ? e : o, r = i < j ? o : e;
+    double sx = s.b.x - s.a.x, sy = s.b.y - s.a.y, rx = r.b.x - r.a.x, ry = r.b.y - r.a.y, det = sx * ry - sy * rx;
+    if (!k && fabs(det) > 1e-12 * hypot(sx, sy) * hypot(rx, ry)) {
+      double t = ((r.a.x - s.a.x) * ry - (r.a.y - s.a.y) * rx) / det, u = ((r.a.x - s.a.x) * sy - (r.a.y - s.a.y) * sx) / det;
+      CGPoint q = {s.a.x + t * sx, s.a.y + t * sy};
+      if (t > 0 && t < 1 && u > 0 && u < 1 && !on(e.a, o, slack) && !on(e.b, o, slack)) found[k++] = q;
+    }
+    if (n + 4 > cap) p = realloc(p, (cap *= 2) * sizeof *p);
+    while (k) p[n++] = found[--k];
+  }
+#define along(q) (((q).x - e.a.x) * dx + ((q).y - e.a.y) * dy)
+  for (size_t x = 2; x < n; x++)
+    for (size_t y = x; y > 1 && along(p[y]) < along(p[y - 1]); y--) {
+      CGPoint t = p[y];
+      p[y] = p[y - 1], p[y - 1] = t;
+    }
+#undef along
+  p[n++] = e.b;
+  *count = n;
+  return p;
+}
+
+static CGPathRef combined(CGPathRef a, CGPathRef b, bool eo, SetKind kind) {
+  Edges all = edges_of(a, b, true);
+  double most = extent(all), slack = most * 1e-9, aside = most * 1e-7;
+  CGPoint *corners = NULL;
+  Side *sides = NULL;
+  size_t nc = 0, ns = 0, capc = 0, caps = 0;
+  for (size_t i = 0; i < all.n; i++) {
+    size_t n;
+    CGPoint *p = cuts(all, i, slack, &n);
+    int was = -1;
+    for (size_t k = 0; k < n; k++) {
+      int c = -1;
+      for (size_t x = nc; x-- > 0 && c < 0;)
+        if (near(corners[x], p[k], slack * 4)) c = (int)x;
+      if (c < 0) {
+        if (nc == capc) corners = realloc(corners, (capc = capc ? capc * 2 : 64) * sizeof *corners);
+        corners[c = (int)nc++] = p[k];
+      }
+      int from = was;
+      was = c;
+      if (from < 0 || from == c) continue;
+      bool there = false;
+      for (size_t x = 0; x < ns && !there; x++)
+        there = (sides[x].from == from && sides[x].to == c) || (sides[x].from == c && sides[x].to == from);
+      if (there) continue;
+      if (ns == caps) sides = realloc(sides, (caps = caps ? caps * 2 : 64) * sizeof *sides);
+      sides[ns++] = (Side){from, c, false};
+    }
+    free(p);
+  }
+  size_t kept = 0;
+  for (size_t i = 0; i < ns; i++) {
+    CGPoint u = corners[sides[i].from], v = corners[sides[i].to];
+    double len = hypot(v.x - u.x, v.y - u.y), nx = -(v.y - u.y) / len * aside, ny = (v.x - u.x) / len * aside;
+    bool want[2];
+    for (int s = 0; s < 2; s++) {
+      CGPoint q = {(u.x + v.x) / 2 + (s ? -nx : nx), (u.y + v.y) / 2 + (s ? -ny : ny)};
+      bool x = in_edges(all, 0, q, eo), y = in_edges(all, 1, q, eo);
+      want[s] = kind == kUnion ? x || y : kind == kIntersection ? x && y : kind == kDifference ? x && !y : x != y;
+    }
+    if (want[0] == want[1]) continue;
+    sides[kept++] = want[0] ? sides[i] : (Side){sides[i].to, sides[i].from, false};
+  }
+  CGMutablePathRef out = CGPathCreateMutable();
+  for (size_t i = 0; i < kept; i++) {
+    if (sides[i].used) continue;
+    Line l = {0};
+    for (int at = sides[i].from, start = at;;) {
+      size_t k = 0;
+      while (k < kept && (sides[k].used || sides[k].from != at)) k++;
+      if (k == kept) break;
+      sides[k].used = true;
+      // What was only a cut is not a corner of the result.
+      size_t n = l.n;
+      CGPoint q = corners[sides[k].to];
+      if (n > 1 && on(l.p[n - 1], (Edge){l.p[n - 2], q, 0}, slack)) l.p[n - 1] = q;
+      else { if (!n) put(&l, corners[at]); put(&l, q); }
+      if ((at = sides[k].to) == start) break;
+    }
+    if (l.n > 2) {
+      if (near(l.p[0], l.p[l.n - 1], slack * 4)) l.n--;
+      size_t first = l.n > 3 && on(l.p[0], (Edge){l.p[l.n - 1], l.p[1], 0}, slack) ? 1 : 0;
+      for (size_t k = first; k < l.n; k++)
+        if (k == first) CGPathMoveToPoint(out, NULL, l.p[k].x, l.p[k].y); else CGPathAddLineToPoint(out, NULL, l.p[k].x, l.p[k].y);
+      CGPathCloseSubpath(out);
+    }
+    free(l.p);
+  }
+  free(corners), free(sides), free(all.edges);
+  return frozen(out);
+}
+/// Of the lines of the first what is inside the other, or outside.
+static CGPathRef lines_cut(CGPathRef a, CGPathRef b, bool eo, bool inside) {
+  Edges all = edges_of(a, b, false);
+  double slack = extent(all) * 1e-9;
+  CGMutablePathRef out = CGPathCreateMutable();
+  for (size_t i = 0; i < all.n; i++) {
+    if (all.edges[i].own) continue;
+    size_t n;
+    CGPoint *p = cuts(all, i, slack, &n);
+    for (size_t k = 1; k < n; k++) {
+      if (near(p[k], p[k - 1], slack) || in_edges(all, 1, (CGPoint){(p[k].x + p[k - 1].x) / 2, (p[k].y + p[k - 1].y) / 2}, eo) != inside) continue;
+      if (CGPathIsEmpty(out) || !near(CGPathGetCurrentPoint(out), p[k - 1], slack)) CGPathMoveToPoint(out, NULL, p[k - 1].x, p[k - 1].y);
+      CGPathAddLineToPoint(out, NULL, p[k].x, p[k].y);
+    }
+    free(p);
+  }
+  free(all.edges);
+  return frozen(out);
+}
+CGPathRef CGPathCreateCopyByNormalizing(CGPathRef p, bool eo) { return combined(p, NULL, eo, kUnion); }
+CGPathRef CGPathCreateCopyByUnioningPath(CGPathRef p, CGPathRef mask, bool eo) { return combined(p, mask, eo, kUnion); }
+CGPathRef CGPathCreateCopyByIntersectingPath(CGPathRef p, CGPathRef mask, bool eo) { return combined(p, mask, eo, kIntersection); }
+CGPathRef CGPathCreateCopyBySubtractingPath(CGPathRef p, CGPathRef mask, bool eo) { return combined(p, mask, eo, kDifference); }
+CGPathRef CGPathCreateCopyBySymmetricDifferenceOfPath(CGPathRef p, CGPathRef mask, bool eo) { return combined(p, mask, eo, kEither); }
+CGPathRef CGPathCreateCopyOfLineBySubtractingPath(CGPathRef p, CGPathRef mask, bool eo) { return lines_cut(p, mask, eo, false); }
+CGPathRef CGPathCreateCopyOfLineByIntersectingPath(CGPathRef p, CGPathRef mask, bool eo) { return lines_cut(p, mask, eo, true); }
+bool CGPathIntersectsPath(CGPathRef a, CGPathRef b, bool eo) {
+  if (!CGRectIntersectsRect(CGPathGetPathBoundingBox(a), CGPathGetPathBoundingBox(b))) return false;
+  CGPathRef both = combined(a, b, eo, kIntersection);
+  bool is = !CGPathIsEmpty(both);
+  CGPathRelease(both);
+  return is;
+}
+
 // ---- cairo ----
 
 void ApxCairoAddPath(cairo_t *cr, CGPathRef path) {
