@@ -24,6 +24,7 @@ build calls much that an optimized one has inside.
 | CheckDeviceAudio | 15 | PCM conversion, buffer layout, graph connections, haptic and payment availability |
 | CheckStore | 15 | Price and verification key paths, discount copying, empty products, entitlements and subscription status, unsupported sync |
 | CheckActivities | 17 | Intent parameters, timeline values and unavailable system services |
+| CheckSignposts | 15 | Log IDs, interval coding, disabled recording and closure execution |
 | CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |

@@ -239,7 +239,10 @@ The Objective-C checks need no Swift libraries.
   regions. There is no widget host to render their content or execute the controls.
 - **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
   schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
-  as unavailable. **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
+  as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
+  without a recorder. The archive format is local. The runner tracks consumed intervals without validating
+  log and name pairs. It does not support metadata messages or Instruments.
+  **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
   system media picker, remote control service or payment authorization. Now Playing state is local to the app.
 - **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
   audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
