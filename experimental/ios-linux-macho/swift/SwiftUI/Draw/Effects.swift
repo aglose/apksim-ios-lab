@@ -214,7 +214,7 @@ struct _ApxColorEffect: ViewModifier {
   public var blendMode: BlendMode
   @inlinable public init(blendMode: BlendMode) { self.blendMode = blendMode }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEffect.make(m, c, old, cx) { w, m in w.ui.layer.compositingFilter = m.blendMode.layerName }
+    _ApxEffect.make(m, c, old, cx) { w, m in w.ui.layer.compositingFilter = m.blendMode.layerName.map { [3, $0] as [Any] } }
   }
 }
 extension BlendMode {
@@ -231,7 +231,7 @@ extension BlendMode {
     }
   }
 }
-@frozen public struct _DrawingGroupEffect: ViewModifier {                        // LAYOUT: guess
+public struct _DrawingGroupEffect: ViewModifier {
   public typealias Body = Never
   public var options: Int
   init() { options = 0 }

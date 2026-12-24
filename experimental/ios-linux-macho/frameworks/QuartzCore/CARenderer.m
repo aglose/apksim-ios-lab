@@ -447,10 +447,11 @@ static void applyEffects(cairo_surface_t *s, NSArray *list, double scale) {
     if (e[0].intValue == 1) ApxBlurColors(s, e[1].doubleValue * scale); else applyMatrix(s, e);
   }
 }
-// The names that Core Animation takes for `compositingFilter`; -1 for others.
+// `[3, name]`, our own form, with the names of macOS: a name alone does nothing on iOS, whose layers have no compositing filters.
+// -1 for what is not one.
 static int compositingOperator(id filter) {
   static NSDictionary<NSString *, NSNumber *> *ops;
-  if (!filter || ![filter isKindOfClass:[NSString class]]) return -1;
+  if (![filter isKindOfClass:[NSArray class]] || [filter count] != 2 || ![[filter firstObject] isEqual:@3]) return -1;
   if (!ops) {
     ops = @{
       @"multiplyBlendMode" : @(CAIRO_OPERATOR_MULTIPLY), @"screenBlendMode" : @(CAIRO_OPERATOR_SCREEN),
@@ -465,7 +466,7 @@ static int compositingOperator(id filter) {
       @"plusL" : @(CAIRO_OPERATOR_ADD), @"plusD" : @(CAIRO_OPERATOR_COLOR_BURN)
     };
   }
-  NSNumber *op = ops[filter];
+  NSNumber *op = ops[[filter lastObject]];
   return op ? op.intValue : -1;
 }
 BOOL ApxCAKnowsCompositing(id filter) {
