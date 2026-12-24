@@ -21,7 +21,7 @@ OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
 LLVM = "/usr/lib/llvm-18/bin/"
 SDK = HERE / "sdk" / "include"
 # Called by the Objective-C runtime, by Swift's library or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
-KNOWN = {".cxx_destruct", "newTaggedNSStringWithASCIIBytes_:length_:", "_fastCStringContents:", "_fastCharacterContents",
+KNOWN = {".cxx_destruct", "rangeCount", "_indexOfRangeContainingIndex:", "getObjects:count:", "newTaggedNSStringWithASCIIBytes_:length_:", "_fastCStringContents:", "_fastCharacterContents",
          "_cfTypeID", "attributedMessage", "setAttributedMessage:", "titleTextColor",
          "setTitleTextColor:", "_isTransitioning", "_setTabBar:", "_setNavigationBar:", "_clearButton",
          "_setCancelButtonText:", "imageTintColor", "setImageTintColor:", "highlightsToday", "setHighlightsToday:",

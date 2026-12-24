@@ -1818,6 +1818,9 @@ static int objc_sync_exit(id o) {
 static void add_class(ObjcClass *cls, ApxImage *img) {
   ClassRO *ro = (ClassRO *)(cls->data & ~7ul);
   ObjcClass *meta = cls->isa;
+  // An app for iOS 12.1 and older marks its Swift classes by the bit of the Swift that such a system knew. One of today's Swift says
+  // so by a 0 in its own flags, and gets the bit that the libraries look for (ClassFlags::IsSwiftPreStableABI).
+  if ((cls->data & 3) == 1 && !(((SwiftClass *)cls)->flags & 1)) cls->data ^= 3;
   const char *name = readable_name(ro->name);
   make_rt(cls, name, false)->ro = ro;
   cls->rt->image = img;
@@ -1839,6 +1842,14 @@ static void add_class(ObjcClass *cls, ApxImage *img) {
 
 // Registers a class that is laid out as the compiler does it. ARCLite, which is in every app for iOS 8 and older, takes a
 // system without this function for an old one and replaces methods of it, such as -[NSManagedObject init], which is NSObject's.
+// The categories that waited for a class: `at` is its stub, or the class itself where Swift registers it when it is first used.
+static Stub *attach_waiting(ObjcClass *cls, void *at) {
+  Stub *s = stub_entry(at);
+  for (PtrList *p = s->categories; p; p = p->next) { attach_category(cls, p->ptr); attach_category(cls->isa, p->ptr); }
+  s->categories = NULL;
+  return s;
+}
+
 static ObjcClass *objc_readClassPair(ObjcClass *cls, const uint32_t *info) {
   (void)info;
   if (!cls || !cls->isa || (cls->super && !cls->super->rt)) return NULL;
@@ -1847,6 +1858,7 @@ static ObjcClass *objc_readClassPair(ObjcClass *cls, const uint32_t *info) {
   bool taken = name && objc_lookUpClass(name);
   if (!taken) {
     add_class(cls, NULL);
+    attach_waiting(cls, cls);
     realize(cls);
   }
   UNLOCK();
@@ -1858,13 +1870,11 @@ static ObjcClass *_objc_realizeClassFromSwift(ObjcClass *cls, void *previously) 
   if (!cls) return NULL;
   if (cls->super) realize(cls->super);
   LOCK();
-  if (!cls->rt) add_class(cls, NULL);
-  if (previously && previously != cls) {
-    Stub *s = stub_entry((void *)((uintptr_t)previously & ~1ul));
-    s->cls = cls;
-    for (PtrList *p = s->categories; p; p = p->next) { attach_category(cls, p->ptr); attach_category(cls->isa, p->ptr); }
-    s->categories = NULL;
+  if (!cls->rt) {
+    add_class(cls, NULL);
+    attach_waiting(cls, cls);
   }
+  if (previously && previously != cls) attach_waiting(cls, (void *)((uintptr_t)previously & ~1ul))->cls = cls;
   realize_now(cls);
   UNLOCK();
   return cls;
@@ -1923,7 +1933,8 @@ void apx_objc_add_image(ApxImage *img) {
         attach_category(s->cls->isa, tagged);
         continue;
       }
-      if (!c[i]->cls || !c[i]->cls->rt) continue;  // a category on a weakly linked class that is absent
+      if (!c[i]->cls) continue;  // on a weakly linked class that is absent
+      if (!c[i]->cls->rt) { append(&stub_entry(c[i]->cls)->categories, tagged); continue; }
       attach_category(c[i]->cls, tagged);
       attach_category(c[i]->cls->isa, tagged);
     }

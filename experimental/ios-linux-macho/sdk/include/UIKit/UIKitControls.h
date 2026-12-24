@@ -39,6 +39,7 @@
 #import <UIKit/UIVisualEffectView.h>
 #import <UIKit/UIFeedbackGenerator.h>
 #import <UIKit/UIContentConfiguration.h>
+#import <UIKit/UIContentUnavailableConfiguration.h>
 #import <UIKit/UISwipeActionsConfiguration.h>
 #import <UIKit/UITableViewCell.h>
 #import <UIKit/UITableViewHeaderFooterView.h>

@@ -891,7 +891,7 @@ static int sh_dlclose(void *h) { (void)h; return 0; }
 
 // ---- os_log: the compiler packs the arguments into a buffer: {flags, count}, then {kind, size, bytes} each ----
 typedef struct OsLog { void *isa; const char *subsystem, *category; struct OsLog *next; } OsLog;
-static OsLog os_log_default;
+static OsLog os_log_default, os_log_disabled;
 static void *os_log_create(const char *subsystem, const char *category) {
   extern ObjcClass *apx_os_log_class(void);
   static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -911,9 +911,10 @@ static void *os_log_create(const char *subsystem, const char *category) {
   pthread_mutex_unlock(&lock);
   return l;
 }
-static int os_log_type_enabled(void *log, uint8_t type) { (void)log; (void)type; return 1; }
+static int os_log_type_enabled(void *log, uint8_t type) { (void)type; return log && log != &os_log_disabled; }
 static void os_log_impl(void *dso, OsLog *log, uint8_t type, const char *fmt, const uint8_t *buf, uint32_t size) {
   (void)dso; (void)type;
+  if (!log || log == &os_log_disabled) return;
   char line[4096];
   size_t n = 0;
   const uint8_t *p = buf + 2, *end = buf + size;
@@ -1126,7 +1127,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_fabsl", fabs), AS("_sqrtl", sqrt), AS("_floorl", floor), AS("_ceill", ceil), AS("_roundl", round), AS("_powl", pow),
     AS("_fmodl", fmod), AS("_fminl", fmin), AS("_fmaxl", fmax), AS("_logl", log), AS("_expl", exp), AS("_strtold", strtod),
     // os_log
-    {"__os_log_default", &os_log_default}, X(os_log_create) X(os_log_type_enabled) AS("__os_log_impl", os_log_impl),
+    {"__os_log_default", &os_log_default}, {"__os_log_disabled", &os_log_disabled}, X(os_log_create) X(os_log_type_enabled) AS("__os_log_impl", os_log_impl),
     AS("__os_log_debug_impl", os_log_impl), AS("__os_log_error_impl", os_log_impl), AS("__os_log_fault_impl", os_log_impl),
     AS("__os_log_info_impl", os_log_impl),
     // SYMBOLS-END
@@ -1134,6 +1135,6 @@ const ApxSym apx_syms_libc[] = {
 void apx_libc_init(void) {
   extern ObjcClass *apx_os_log_class(void);
   extern void apx_system_init(void);
-  os_log_default.isa = apx_os_log_class();
+  os_log_default.isa = os_log_disabled.isa = apx_os_log_class();
   apx_system_init();
 }

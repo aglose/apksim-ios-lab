@@ -23,9 +23,20 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from apptest import App, Failure, HERE, OUT, end_apps_with_us  # noqa: E402
 
 
+LOADING = threading.Lock()
+
+
 def load(path):
+    """Runs a check.py; the modules that it brings from beside it are its own, as another's may have the same name."""
     module = {"__file__": str(path), "__name__": "check"}
-    exec(compile(path.read_text(), str(path), "exec"), module)
+    with LOADING:
+        paths, had = list(sys.path), set(sys.modules)
+        exec(compile(path.read_text(), str(path), "exec"), module)
+        added = [p for p in sys.path if p not in paths]
+        for name in set(sys.modules) - had:
+            if any((getattr(sys.modules[name], "__file__", None) or "").startswith(p + os.sep) for p in added):
+                del sys.modules[name]
+        sys.path[:] = paths
     return module
 
 

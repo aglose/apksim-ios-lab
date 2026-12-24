@@ -20,6 +20,8 @@ final class AssertionsController: UIViewController {
       objects()
       geometry()
       observing()
+      bridged()
+      unavailable()
       errors()
       values()
       await queues()
@@ -65,6 +67,10 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
   expect(NSStringFromClass(SubLevel.self), "CheckSwiftUIKit.SubLevel")
   expect(NSClassFromString("CheckSwiftUIKit.SubLevel") == SubLevel.self, true)
   autoreleasepool { expect((NSString("x") as String) + "y", "xy") }
+  for _ in 0..<50 { logger.debug("many") }  // each use takes and leaves a reference to the log
+  expect(logger.logObject.isEnabled(type: .error), true)
+  expect(OSLog.disabled.isEnabled(type: .fault), false)
+  expect(Logger(.disabled).logObject === OSLog.disabled, true)
 }
 
 /// The object is of another class while it is observed: Swift must find its own methods and fields all the same.
@@ -100,6 +106,84 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
   pane.contentOffset = CGPoint(x: 0, y: 12)
   expect(pane.moves, 1)
   offset.invalidate()
+}
+
+/// The values that stand for UIKit's objects, as Objective-C code gives and takes them.
+@MainActor func bridged() {
+  var snapshot = NSDiffableDataSourceSnapshot<String, Int>()
+  snapshot.appendSections(["one", "two"])
+  snapshot.appendItems([1, 2], toSection: "one")
+  let reference = snapshot as NSDiffableDataSourceSnapshotReference
+  snapshot.appendItems([3], toSection: "two")
+  expect(reference.numberOfItems, 2)
+  expect((reference as NSDiffableDataSourceSnapshot<String, Int>).itemIdentifiers(inSection: "one"), [1, 2])
+  expect((hide(reference) as AnyObject as? NSDiffableDataSourceSnapshot<String, Int>)?.sectionIdentifiers, ["one", "two"])
+  expect(hide(reference) as AnyObject as? NSDiffableDataSourceSnapshot<Int, Int> == nil, true)
+
+  var state = UICellConfigurationState(traitCollection: .current)
+  var fill = UIBackgroundConfiguration.listPlainCell()
+  let resting = fill.backgroundColor
+  state.isSelected = true
+  expect(fill.updated(for: state).backgroundColor, .systemGray4)
+  state.isSelected = false
+  expect(fill.updated(for: state).backgroundColor, resting)
+  fill.backgroundColor = .red
+  state.isHighlighted = true
+  expect(fill.updated(for: state).backgroundColor, .red)
+}
+
+/// A screen without content, and what Xcode writes for an asset catalog.
+@MainActor func unavailable() {
+  final class Results: UIViewController {
+    var sought: String??
+    override func updateContentUnavailableConfiguration(using state: UIContentUnavailableConfigurationState) { sought = .some(state.searchText) }
+  }
+  let screen = Results()
+  screen.view.frame = CGRect(x: 0, y: 0, width: 300, height: 600)
+  var empty = UIContentUnavailableConfiguration.empty()
+  let before = empty
+  empty.image = UIImage(systemName: "star")
+  empty.text = "Nothing here"
+  empty.secondaryText = "Add something first."
+  empty.textProperties.numberOfLines = 2
+  empty.button.title = "Add"
+  var added = 0
+  empty.buttonProperties.primaryAction = UIAction { _ in added += 1 }
+  expect(before.text, nil)
+  expect(empty.textProperties.numberOfLines, 2)
+  expect(empty == before, false)
+  screen.contentUnavailableConfiguration = empty
+  screen.view.layoutIfNeeded()
+  let shown = screen.view.subviews.compactMap { $0 as? UIContentUnavailableView }
+  expect(shown.count, 1)
+  expect(shown.first?.bounds.size, CGSize(width: 300, height: 600))
+  func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] { (view is T ? [view as! T] : []) + view.subviews.flatMap { all(type, in: $0) } }
+  let labels = all(UILabel.self, in: screen.view).compactMap(\.text)
+  expect(labels, ["Nothing here", "Add something first.", "Add"])
+  let first = all(UILabel.self, in: screen.view)[0]
+  expect(abs(first.convert(CGPoint(x: first.bounds.midX, y: 0), to: screen.view).x - 150) < 1, true)
+  all(UIButton.self, in: screen.view).first?.sendActions(for: .primaryActionTriggered)
+  expect(added, 1)
+  expect((screen.contentUnavailableConfiguration as? UIContentUnavailableConfiguration)?.text, "Nothing here")
+  var state = screen.contentUnavailableConfigurationState
+  state.searchText = "abc"
+  expect(UIContentUnavailableConfiguration.search().updated(for: state).text, "No Results for “abc”")
+  screen.updateContentUnavailableConfiguration(using: state)
+  expect(screen.sought, .some("abc"))
+  screen.contentUnavailableConfiguration = nil
+  expect(all(UIContentUnavailableView.self, in: screen.view).count, 0)
+
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Assets.bundle")
+  try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let dot = UIGraphicsImageRenderer(size: CGSize(width: 5, height: 7)).image { UIColor.red.setFill(); $0.fill($0.format.bounds) }
+  try! dot.pngData()!.write(to: folder.appendingPathComponent("dot@\(Int(dot.scale))x.png"))
+  let resource = ImageResource(name: "dot", bundle: Bundle(path: folder.path)!)
+  expect(UIImage(resource: resource).size, CGSize(width: 5, height: 7))
+  expect(resource == ImageResource(name: "other", bundle: .main), false)
+
+  var refused: Error?
+  UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest()) { refused = $0 }
+  expect((refused as NSError?)?.domain, "UISceneErrorDomain")
 }
 
 @MainActor func errors() {

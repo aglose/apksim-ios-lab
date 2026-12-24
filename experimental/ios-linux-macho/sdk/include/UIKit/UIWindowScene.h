@@ -37,7 +37,8 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, readonly, nullable) UIWindow *keyWindow;
 @property(nonatomic, readonly, nullable) UISceneSizeRestrictions *sizeRestrictions;
 - (void)requestGeometryUpdateWithPreferences:(UIWindowSceneGeometryPreferences *)geometryPreferences
-                                errorHandler:(void (^_Nullable)(NSError *error))errorHandler;
+                                errorHandler:(void (^_Nullable)(NSError *error))errorHandler
+    NS_SWIFT_NAME(requestGeometryUpdate(_:errorHandler:));
 @end
 NS_SWIFT_UI_ACTOR
 @protocol UIWindowSceneDelegate <UISceneDelegate>

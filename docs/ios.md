@@ -178,10 +178,9 @@ apksim serve --apps ./builds
 ```
 
 - **Swift:** the language's own libraries (`libswiftCore`, concurrency, regular expressions and so on) are there, compiled from
-  the open-source release that Apple's come from. A framework's Swift side is another library, and most apps use some:
-  one that is not there yet is named when the app is refused.
-- **Refused at start, with the reason:** apps that need a Swift library or framework that is not there (its name is in the
-  message), encrypted App Store builds, simulator builds.
+  the open-source release that Apple's come from, and so is Swift's side of UIKit, Dispatch, os and others. An app that needs a
+  Swift library or framework which is not there starts, and ends with exit 134 and the name of the first thing of it that it uses.
+- **Refused at start, with the reason:** encrypted App Store builds, simulator builds.
 - **Not there:** OpenGL ES, Metal, WebKit pages, maps, video. The first use of anything missing is logged as
   `[apksim] gap: ...`, and the `gaps` command lists them all, so a test can tell a gap of the runner from a fault of
   the app.

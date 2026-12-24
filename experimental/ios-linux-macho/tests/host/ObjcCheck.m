@@ -310,21 +310,32 @@ static void made_classes(void) {
 // system that lacks this function.
 extern Class objc_readClassPair(Class, const void *info);
 typedef struct { uint32_t flags, start, size, reserved; const void *layout; const char *name; const void *lists[5]; } RawInfo;
-typedef struct { const void *isa, *super, *cache, *table; const RawInfo *info; } RawClass;
+typedef struct { const void *isa, *super, *cache, *table; const RawInfo *info; uintptr_t swift[8]; } RawClass;
 static int raw_answer(id self, SEL _cmd) { return 7; }
+// A category on such a class waits for it.
+static int raw_added(id self, SEL _cmd) { return 8; }
+static struct { uint32_t entsize, count; const char *name, *types; IMP imp; } raw_category_methods = {24, 1, "rawAdded", "i@:", (IMP)raw_added};
+static RawClass raw_meta, raw;
+static struct { const char *name; const void *cls, *lists[6]; } raw_category = {"More", &raw, {&raw_category_methods}};
+__attribute__((used, section("__DATA,__objc_catlist,regular,no_dead_strip"))) static const void *raw_category_ref = &raw_category;
 static void read_classes(void) {
   static struct { uint32_t entsize, count; const char *name, *types; IMP imp; } methods = {24, 1, "rawAnswer", "i@:", (IMP)raw_answer};
   static const RawInfo info = {0, 8, 8, 0, NULL, "RawPair", {&methods}}, meta_info = {1, 40, 40, 0, NULL, "RawPair", {NULL}};
-  static RawClass meta, raw;
-  meta = (RawClass){(__bridge void *)object_getClass(object_getClass([Who class])), (__bridge void *)object_getClass([Who class]), NULL, NULL, &meta_info};
-  raw = (RawClass){&meta, (__bridge void *)[Who class], NULL, NULL, &info};
+  raw_meta = (RawClass){(__bridge void *)object_getClass(object_getClass([Who class])), (__bridge void *)object_getClass([Who class]), NULL, NULL, &meta_info};
+  raw = (RawClass){&raw_meta, (__bridge void *)[Who class], NULL, NULL, &info};
   const uint32_t image[2] = {0, 64};
   CHECK(!objc_getClass("RawPair") && !objc_readClassPair(nil, image));
   Class c = objc_readClassPair((__bridge Class)(void *)&raw, image);
   CHECK(c == (__bridge Class)(void *)&raw && objc_getClass("RawPair") == c && class_getSuperclass(c) == [Who class]);
   id o = [c new];
   CHECK([(Who *)o who] == 3 && ((int (*)(id, SEL))objc_msgSend)(o, sel_registerName("rawAnswer")) == 7);
+  CHECK(((int (*)(id, SEL))objc_msgSend)(o, sel_registerName("rawAdded")) == 8);
   CHECK(!objc_readClassPair(c, image));  // the name is taken
+  // A Swift class in an app for iOS 12.1 and older has the bit of the Swift before; the libraries look for the one of today's.
+  static const RawInfo old_info = {0, 8, 8, 0, NULL, "RawOld", {NULL}};
+  static RawClass old;
+  old = (RawClass){&raw_meta, (__bridge void *)[Who class], NULL, NULL, (const RawInfo *)((const char *)&old_info + 1)};
+  CHECK(objc_readClassPair((__bridge Class)(void *)&old, image) && ((uintptr_t)old.info & 7) == 2);
 }
 
 // ---- Ivars ----

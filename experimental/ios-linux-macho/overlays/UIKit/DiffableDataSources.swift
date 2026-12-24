@@ -6,7 +6,7 @@ import Foundation
 
 /// The sections and items that a table or a collection view shows.
 public struct NSDiffableDataSourceSnapshot<SectionIdentifierType: Hashable, ItemIdentifierType: Hashable>: @unchecked Sendable {
-  typealias Object = __NSDiffableDataSourceSnapshot<AnyObject, AnyObject>
+  typealias Object = NSDiffableDataSourceSnapshotReference
   private var storage: SharedObject<Object>
   var object: Object { storage.object }
 
@@ -92,6 +92,24 @@ public struct NSDiffableDataSourceSnapshot<SectionIdentifierType: Hashable, Item
   }
   public mutating func reloadSections(_ identifiers: [SectionIdentifierType]) {
     storage.own().reloadSections(withIdentifiers: objects(identifiers))
+  }
+}
+
+/// The object as Objective-C code gets it, as a delegate of NSFetchedResultsController does.
+extension NSDiffableDataSourceSnapshot: _ObjectiveCBridgeable {
+  public typealias _ObjectiveCType = NSDiffableDataSourceSnapshotReference
+  public func _bridgeToObjectiveC() -> NSDiffableDataSourceSnapshotReference { object.copy() as! NSDiffableDataSourceSnapshotReference }
+  public static func _forceBridgeFromObjectiveC(_ source: NSDiffableDataSourceSnapshotReference, result: inout Self?) {
+    result = Self(copying: source)
+  }
+  public static func _conditionallyBridgeFromObjectiveC(_ source: NSDiffableDataSourceSnapshotReference, result: inout Self?) -> Bool {
+    guard source.sectionIdentifiers.allSatisfy({ $0 is SectionIdentifierType }), source.itemIdentifiers.allSatisfy({ $0 is ItemIdentifierType })
+    else { return false }
+    result = Self(copying: source)
+    return true
+  }
+  public static func _unconditionallyBridgeFromObjectiveC(_ source: NSDiffableDataSourceSnapshotReference?) -> Self {
+    source.map { Self(copying: $0) } ?? Self()
   }
 }
 
@@ -429,13 +447,16 @@ extension UICollectionView {
     let object: __UICollectionViewCellRegistration
 
     @MainActor @preconcurrency public init(handler: @escaping Handler) {
-      object = __UICollectionViewCellRegistration(cellClass: Cell.self) { handler($0 as! Cell, $1, ($2 as! ItemBox).item as! Item) }
+      object = __UICollectionViewCellRegistration(cellClass: Cell.self) { Self.run(handler, $0, $1, $2) }
     }
     @MainActor @preconcurrency public init(cellNib: UINib, handler: @escaping Handler) {
-      object = __UICollectionViewCellRegistration(cellNib: cellNib) { handler($0 as! Cell, $1, ($2 as! ItemBox).item as! Item) }
+      object = __UICollectionViewCellRegistration(cellNib: cellNib) { Self.run(handler, $0, $1, $2) }
+    }
+    @MainActor private static func run(_ handler: Handler, _ cell: UICollectionViewCell, _ path: IndexPath, _ item: Any) {
+      if let box = item as? ItemBox { handler(cell as! Cell, path, box.item as! Item) }
     }
   }
-  private final class ItemBox: NSObject {
+  fileprivate final class ItemBox: NSObject {
     let item: Any
     init(_ item: Any) { self.item = item }
   }
@@ -445,8 +466,7 @@ extension UICollectionView {
   ) -> Cell {
     // Without an item the cell comes as it is: its handler takes one.
     guard let item else {
-      let bare = __UICollectionViewCellRegistration(cellClass: Cell.self) { _, _, _ in }
-      return __dequeueConfiguredReusableCell(with: registration.object.cellNib == nil ? bare : registration.object, for: indexPath, item: 0) as! Cell
+      return __dequeueConfiguredReusableCell(with: registration.object, for: indexPath, item: 0) as! Cell
     }
     return __dequeueConfiguredReusableCell(with: registration.object, for: indexPath, item: ItemBox(item)) as! Cell
   }

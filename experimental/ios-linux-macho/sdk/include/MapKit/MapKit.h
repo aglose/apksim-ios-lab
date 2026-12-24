@@ -237,11 +237,11 @@ typedef NS_ENUM(NSInteger, MKOverlayLevel) { MKOverlayLevelAboveRoads = 0, MKOve
 - (void)deselectAnnotation:(nullable id<MKAnnotation>)annotation animated:(BOOL)animated;
 @property (nonatomic, copy) NSArray<id<MKAnnotation>> *selectedAnnotations;
 - (void)showAnnotations:(NSArray<id<MKAnnotation>> *)annotations animated:(BOOL)animated;
-- (void)addOverlay:(id<MKOverlay>)overlay;
-- (void)addOverlay:(id<MKOverlay>)overlay level:(MKOverlayLevel)level;
-- (void)addOverlays:(NSArray<id<MKOverlay>> *)overlays;
-- (void)removeOverlay:(id<MKOverlay>)overlay;
-- (void)removeOverlays:(NSArray<id<MKOverlay>> *)overlays;
+- (void)addOverlay:(id<MKOverlay>)overlay NS_SWIFT_NAME(addOverlay(_:));
+- (void)addOverlay:(id<MKOverlay>)overlay level:(MKOverlayLevel)level NS_SWIFT_NAME(addOverlay(_:level:));
+- (void)addOverlays:(NSArray<id<MKOverlay>> *)overlays NS_SWIFT_NAME(addOverlays(_:));
+- (void)removeOverlay:(id<MKOverlay>)overlay NS_SWIFT_NAME(removeOverlay(_:));
+- (void)removeOverlays:(NSArray<id<MKOverlay>> *)overlays NS_SWIFT_NAME(removeOverlays(_:));
 @property (nonatomic, readonly) NSArray<id<MKOverlay>> *overlays;
 - (nullable MKOverlayRenderer *)rendererForOverlay:(id<MKOverlay>)overlay;
 @end
@@ -320,11 +320,14 @@ FOUNDATION_EXPORT MKPointOfInterestCategory const MKPointOfInterestCategoryZoo;
 + (BOOL)openMapsWithItems:(NSArray<MKMapItem *> *)mapItems
             launchOptions:(nullable NSDictionary<NSString *, id> *)launchOptions;
 @end
+@class MKLocalSearch;
+NS_SWIFT_NAME(MKLocalSearch.Request)
 @interface MKLocalSearchRequest : NSObject <NSCopying>
 - (instancetype)initWithNaturalLanguageQuery:(NSString *)naturalLanguageQuery;
 @property (nonatomic, copy, nullable) NSString *naturalLanguageQuery;
 @property (nonatomic) MKCoordinateRegion region;
 @end
+NS_SWIFT_NAME(MKLocalSearch.Response)
 @interface MKLocalSearchResponse : NSObject
 @property (nonatomic, readonly) NSArray<MKMapItem *> *mapItems;
 @property (nonatomic, readonly) MKCoordinateRegion boundingRegion;

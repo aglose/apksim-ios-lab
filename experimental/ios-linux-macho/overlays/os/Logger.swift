@@ -2,8 +2,9 @@
 import os.log
 import ObjectiveC
 
-/// A subsystem's log for one category; the text and the values of a message are put together by whoever reads the log.
-@frozen public struct Logger: @unchecked Sendable {
+/// A subsystem's log for one category; the text and the values of a message are put together by whoever reads the log. Not frozen:
+/// apps ask for its size and go through its functions.
+public struct Logger: @unchecked Sendable {
   public let logObject: OSLog
 
   public init(subsystem: String, category: String) { logObject = OSLog(subsystem: subsystem, category: category) }
