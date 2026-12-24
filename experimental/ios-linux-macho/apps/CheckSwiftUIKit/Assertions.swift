@@ -20,6 +20,7 @@ final class AssertionsController: UIViewController {
       objects()
       geometry()
       observing()
+      bridged()
       errors()
       values()
       await queues()
@@ -65,6 +66,10 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
   expect(NSStringFromClass(SubLevel.self), "CheckSwiftUIKit.SubLevel")
   expect(NSClassFromString("CheckSwiftUIKit.SubLevel") == SubLevel.self, true)
   autoreleasepool { expect((NSString("x") as String) + "y", "xy") }
+  for _ in 0..<50 { logger.debug("many") }  // each use takes and leaves a reference to the log
+  expect(logger.logObject.isEnabled(type: .error), true)
+  expect(OSLog.disabled.isEnabled(type: .fault), false)
+  expect(Logger(.disabled).logObject === OSLog.disabled, true)
 }
 
 /// The object is of another class while it is observed: Swift must find its own methods and fields all the same.
@@ -100,6 +105,30 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
   pane.contentOffset = CGPoint(x: 0, y: 12)
   expect(pane.moves, 1)
   offset.invalidate()
+}
+
+/// The values that stand for UIKit's objects, as Objective-C code gives and takes them.
+@MainActor func bridged() {
+  var snapshot = NSDiffableDataSourceSnapshot<String, Int>()
+  snapshot.appendSections(["one", "two"])
+  snapshot.appendItems([1, 2], toSection: "one")
+  let reference = snapshot as NSDiffableDataSourceSnapshotReference
+  snapshot.appendItems([3], toSection: "two")
+  expect(reference.numberOfItems, 2)
+  expect((reference as NSDiffableDataSourceSnapshot<String, Int>).itemIdentifiers(inSection: "one"), [1, 2])
+  expect((hide(reference) as AnyObject as? NSDiffableDataSourceSnapshot<String, Int>)?.sectionIdentifiers, ["one", "two"])
+  expect(hide(reference) as AnyObject as? NSDiffableDataSourceSnapshot<Int, Int> == nil, true)
+
+  var state = UICellConfigurationState(traitCollection: .current)
+  var fill = UIBackgroundConfiguration.listPlainCell()
+  let resting = fill.backgroundColor
+  state.isSelected = true
+  expect(fill.updated(for: state).backgroundColor, .systemGray4)
+  state.isSelected = false
+  expect(fill.updated(for: state).backgroundColor, resting)
+  fill.backgroundColor = .red
+  state.isHighlighted = true
+  expect(fill.updated(for: state).backgroundColor, .red)
 }
 
 @MainActor func errors() {

@@ -267,7 +267,7 @@ NS_SWIFT_NAME(AVCaptureDevice.DiscoverySession)
 @optional
 - (void)captureOutput:(AVCaptureOutput *)output
     didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
-           fromConnection:(AVCaptureConnection *)connection;
+           fromConnection:(AVCaptureConnection *)connection NS_SWIFT_NAME(captureOutput(_:didOutput:from:));
 @end
 @interface AVCaptureVideoDataOutput : AVCaptureOutput
 - (void)setSampleBufferDelegate:(nullable id<AVCaptureVideoDataOutputSampleBufferDelegate>)delegate
@@ -284,11 +284,12 @@ NS_SWIFT_NAME(AVCaptureDevice.DiscoverySession)
 @interface AVMetadataMachineReadableCodeObject : AVMetadataObject
 @property (readonly, nullable) NSString *stringValue;
 @end
+@class AVCaptureMetadataOutput;
 @protocol AVCaptureMetadataOutputObjectsDelegate <NSObject>
 @optional
-- (void)captureOutput:(AVCaptureOutput *)output
+- (void)captureOutput:(AVCaptureMetadataOutput *)output
     didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject *> *)metadataObjects
-              fromConnection:(AVCaptureConnection *)connection;
+              fromConnection:(AVCaptureConnection *)connection NS_SWIFT_NAME(metadataOutput(_:didOutput:from:));
 @end
 @interface AVCaptureMetadataOutput : AVCaptureOutput
 - (void)setMetadataObjectsDelegate:(nullable id<AVCaptureMetadataOutputObjectsDelegate>)delegate
@@ -309,7 +310,7 @@ NS_SWIFT_NAME(AVCaptureDevice.DiscoverySession)
 @optional
 - (void)captureOutput:(AVCapturePhotoOutput *)output
     didFinishProcessingPhoto:(AVCapturePhoto *)photo
-                       error:(nullable NSError *)error;
+                       error:(nullable NSError *)error NS_SWIFT_NAME(photoOutput(_:didFinishProcessingPhoto:error:));
 @end
 @interface AVCapturePhotoOutput : AVCaptureOutput  // capturing raises, as without an active video connection
 - (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings

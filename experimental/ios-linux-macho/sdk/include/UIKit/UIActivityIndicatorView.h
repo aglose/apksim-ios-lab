@@ -9,8 +9,8 @@ typedef NS_ENUM(NSInteger, UIActivityIndicatorViewStyle) {
 } NS_SWIFT_NAME(UIActivityIndicatorView.Style);
 NS_SWIFT_UI_ACTOR
 @interface UIActivityIndicatorView : UIView <NSCoding>
-- (instancetype)initWithActivityIndicatorStyle:(UIActivityIndicatorViewStyle)style;
-@property (nonatomic) UIActivityIndicatorViewStyle activityIndicatorViewStyle;
+- (instancetype)initWithActivityIndicatorStyle:(UIActivityIndicatorViewStyle)style NS_SWIFT_NAME(init(style:));
+@property (nonatomic) UIActivityIndicatorViewStyle activityIndicatorViewStyle NS_SWIFT_NAME(style);
 @property (nonatomic) BOOL hidesWhenStopped;
 @property(nonatomic, strong, null_resettable) UIColor *color;
 - (void)startAnimating;

@@ -67,9 +67,9 @@ typedef NS_ENUM(NSUInteger, AVAudioSessionRouteChangeReason) {
   AVAudioSessionRouteChangeReasonCategoryChange = 3,
   AVAudioSessionRouteChangeReasonOverride = 4,
 } NS_SWIFT_NAME(AVAudioSession.RouteChangeReason);
-FOUNDATION_EXPORT NSNotificationName const AVAudioSessionInterruptionNotification,
-    AVAudioSessionRouteChangeNotification, AVAudioSessionMediaServicesWereLostNotification,
-    AVAudioSessionMediaServicesWereResetNotification, AVAudioSessionSilenceSecondaryAudioHintNotification;
+FOUNDATION_EXPORT NSNotificationName const AVAudioSessionInterruptionNotification NS_SWIFT_NAME(AVAudioSession.interruptionNotification),
+    AVAudioSessionRouteChangeNotification NS_SWIFT_NAME(AVAudioSession.routeChangeNotification), AVAudioSessionMediaServicesWereLostNotification NS_SWIFT_NAME(AVAudioSession.mediaServicesWereLostNotification),
+    AVAudioSessionMediaServicesWereResetNotification NS_SWIFT_NAME(AVAudioSession.mediaServicesWereResetNotification), AVAudioSessionSilenceSecondaryAudioHintNotification NS_SWIFT_NAME(AVAudioSession.silenceSecondaryAudioHintNotification);
 FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAudioSessionInterruptionOptionKey,
     *const AVAudioSessionRouteChangeReasonKey, *const AVAudioSessionRouteChangePreviousRouteKey;
 @interface AVAudioSessionPortDescription : NSObject

@@ -190,6 +190,8 @@ static const double kEditWidth = 38, kReorderWidth = 36;
 - (void)updateConfigurationUsingState:(UICellConfigurationState *)state {
   if (_automaticallyUpdatesContentConfiguration && _contentConfiguration)
     self.contentConfiguration = [_contentConfiguration updatedConfigurationForState:state];
+  if (_automaticallyUpdatesBackgroundConfiguration && _backgroundConfiguration)
+    self.backgroundConfiguration = [_backgroundConfiguration updatedConfigurationForState:state];
   if (_configurationUpdateHandler) _configurationUpdateHandler(self, state);
 }
 - (void)setConfigurationUpdateHandler:(UITableViewCellConfigurationUpdateHandler)handler {

@@ -147,6 +147,8 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
 - (void)updateConfigurationUsingState:(UICellConfigurationState *)state {
   if (_automaticallyUpdatesContentConfiguration && _contentConfiguration)
     self.contentConfiguration = [_contentConfiguration updatedConfigurationForState:state];
+  if (_automaticallyUpdatesBackgroundConfiguration && _backgroundConfiguration)
+    [self _apxSetBackground:[_backgroundConfiguration updatedConfigurationForState:state]];
   if (_configurationUpdateHandler) _configurationUpdateHandler(self, state);
 }
 - (void)setConfigurationUpdateHandler:(UICollectionViewCellConfigurationUpdateHandler)handler {
@@ -174,7 +176,8 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
   if (!_configuring) [_collection _apxRefit:self];
 }
 - (UIBackgroundConfiguration *)defaultBackgroundConfiguration { return [UIBackgroundConfiguration clearConfiguration]; }
-- (void)setBackgroundConfiguration:(UIBackgroundConfiguration *)c {
+- (void)setBackgroundConfiguration:(UIBackgroundConfiguration *)c { [self _apxSetBackground:c]; }
+- (void)_apxSetBackground:(UIBackgroundConfiguration *)c {  // by the cell itself, which a list's cell tells from the app's
   _backgroundConfiguration = [c copy];
   if (!c) {
     [_fill removeFromSuperview];

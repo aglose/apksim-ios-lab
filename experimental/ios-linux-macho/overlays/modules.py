@@ -89,6 +89,8 @@ WITHOUT = {
 }
 # {"<Framework>": [(old text, new text)]}: the same for API notes.
 NOTES = {
+    # Swift's own structure has its name and its type arguments.
+    "UIKit": [("\nClasses:\n", "\nClasses:\n- Name: NSDiffableDataSourceSnapshot\n  SwiftImportAsNonGeneric: true\n")],
     # There is no NSPointerFunctions class here for its options to be in.
     # And two names that were changed after those notes.
     "Foundation": [("- Name: NSPointerFunctionsOptions\n  SwiftName: NSPointerFunctions.Options\n", ""), ("SwiftName: rangeAt(_:)", "SwiftName: range(at:)"),

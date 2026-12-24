@@ -89,7 +89,9 @@ public struct UIBackgroundConfiguration: Hashable {
   public static func listHeader() -> UIBackgroundConfiguration { UIBackgroundConfiguration(.listPlainHeaderFooter()) }
   public static func listFooter() -> UIBackgroundConfiguration { UIBackgroundConfiguration(.listPlainHeaderFooter()) }
 
-  public func updated(for state: UIConfigurationState) -> UIBackgroundConfiguration { self }
+  @MainActor @preconcurrency public func updated(for state: UIConfigurationState) -> UIBackgroundConfiguration {
+    UIBackgroundConfiguration(storage.object.updatedConfiguration(for: object(of: state)))
+  }
 
   public var customView: UIView? {
     get { storage.object.customView }

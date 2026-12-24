@@ -40,7 +40,12 @@ module SafariServices [system] { umbrella header "SafariServices/SafariServices.
 module Security [system] { umbrella header "Security/Security.h" export * module * { export * } }
 module StoreKit [system] { umbrella header "StoreKit/StoreKit.h" export * module * { export * } }
 module SystemConfiguration [system] { umbrella header "SystemConfiguration/SystemConfiguration.h" export * module * { export * } }
-module UIKit [system] { umbrella header "UIKit/UIKit.h" export * module * { export * } }
+module UIKit [system] {
+  umbrella header "UIKit/UIKit.h"
+  export *
+  module * { export * }
+  explicit module UIGestureRecognizerSubclass { header "UIKit/UIGestureRecognizerSubclass.h" export * }
+}
 module UniformTypeIdentifiers [system] { umbrella header "UniformTypeIdentifiers/UniformTypeIdentifiers.h" export * module * { export * } }
 module UserNotifications [system] { umbrella header "UserNotifications/UserNotifications.h" export * module * { export * } }
 module WebKit [system] { umbrella header "WebKit/WebKit.h" export * module * { export * } }

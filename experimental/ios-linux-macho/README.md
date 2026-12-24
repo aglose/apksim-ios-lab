@@ -4,9 +4,9 @@ Runs unmodified arm64 iOS apps written in Objective-C, Objective-C++ or Swift wi
 no virtual machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
 channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
 
-**What it does not run:** apps that need a Swift library which is not there yet ("Swift" below), App Store builds (encrypted) and simulator
-builds (x86_64 or `iphonesimulator`). Each is refused at start with a sentence that says so and what to use instead: the
-`uikitmac` and `coresim` backends on a Mac (docs/ios.md). OpenGL ES, Metal, WebKit pages, maps and video are not there
+**What it does not run:** App Store builds (encrypted) and simulator builds (x86_64 or `iphonesimulator`). Each is refused at start with a
+sentence that says so and what to use instead: the `uikitmac` and `coresim` backends on a Mac (docs/ios.md). An app that needs a Swift
+library which is not there yet starts, and ends with the name of the first thing of it that it uses ("Swift" below). OpenGL ES, Metal, WebKit pages, maps and video are not there
 either; see "Gaps".
 
 It is an experiment in the lab repository. UIKit here is written from its public behaviour, so a passing test says that
@@ -83,8 +83,8 @@ An app written in Swift binds to the libraries in `/usr/lib/swift` by their mang
 sources that Apple's are: `swift/build.py` takes the Swift project's release 6.2.4 (`swift/fetch.py`: the toolchain for Linux and the
 sources, 1 GB to download and 3.6 GB unpacked, checked by SHA-256, not in this repository) and makes `libswiftCore`,
 `libswift_Concurrency`, `SwiftOnoneSupport` (debug builds), `_RegexParser`, `_StringProcessing`, `RegexBuilder`, `Synchronization`,
-`Observation`, `Distributed` and `_Builtin_float`, in `build/swift/lib`. It takes some ten minutes; each step is done again only when a file that it read has
-changed. The runner loads them from `swift/lib` beside its executable, or from `$APKSIM_IOS_SWIFT`, for the first image that
+`Observation`, `Distributed` and `_Builtin_float`, in `build/swift/lib`.
+It takes some ten minutes; each step is done again only when a file that it read has changed. The runner loads them from `swift/lib` beside its executable, or from `$APKSIM_IOS_SWIFT`, for the first image that
 links one. The copies that an app brings for older systems are not used. Three places of the sources are changed when they are compiled
 (`PATCHES` in `swift/build.py`): how much of an object's first word is its class, how the runtime makes the object that boxes a Swift value for
 Objective-C, and the unit of the clock that timers use.
@@ -101,9 +101,19 @@ Objective-C, and the unit of the clock that timers use.
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
   know the frames of asynchronous functions; the trace goes on with `awaited by:`. A fatal error's message is the reason of exit 134.
-- **What is refused.** An app that links another library of `/usr/lib/swift`, or a framework that exists only for Swift: at start, with its
-  name. A Swift library that is there but lacks a constant or a type that the app uses is refused too; a missing function is a gap when it is called.
-- **Work on it.** `python3 swift/build.py [LIBRARY...]` before `build.py apps`; `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
+- **What a Swift app gets of the frameworks.** Its `UIKit` is two libraries: the frameworks (`ApksimKit.dylib`) and Swift's side of them
+  (`libswiftUIKit.dylib`; "Swift headers and overlays"). An app imports a Swift name either from `/usr/lib/swift/libswiftUIKit.dylib` or,
+  when it was built for a newer iOS, from UIKit.framework itself, and finds it in that library both ways. `macho.c` loads the Swift side of a
+  framework when an image that has Swift code links the framework, so an Objective-C app loads none of them. A framework that only exists
+  for Swift is `build/swift/lib/<Name>.dylib` when we have it; SwiftUI and SwiftUICore are both `SwiftUI.dylib`.
+- **What is missing.** An app starts without what it links and we lack, strongly or weakly linked: an address that nobody can read stands for
+  metadata, protocols and constants, a function that says its name for each function, and nothing (NULL) for the descriptor of a type, of a
+  property or of a requirement, by which Swift knows a thing that is newer than the system. The log has a gap per library with the names, readable. Using
+  one ends the app with exit 134 and `the app used type metadata for SwiftUI.App, which the Linux runner does not have`. Refusing such
+  an app at start would say it sooner, but would also stop those that need the library for one screen only.
+- **Work on it.** `python3 build.py` builds everything in the order needed; `python3 swift/build.py [LIBRARY...]` only Swift's libraries
+  (`UIKit` and the others of `overlays/modules.py` are names too), and the end of it is an error when one of them imports what neither they nor
+  the frameworks have. The apps of `swift/fixtures/` that need no SwiftUI, Combine or Core Data are built with those of `apps/`. `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
   (`toolchain/`) and the sources (`swift-src/`, `string-processing/`) already. A test app's `.swift` files need no more than being there;
   `build.py --help` has the files that change how.
 
@@ -120,17 +130,15 @@ and `apps/CheckFormat/expect.js` what ICU 73 formats in 24 locales, for CheckFor
 differ from CLDR (English medium dates joined with "at"), both say so.
 
 ## Swift headers and overlays
-Nothing here runs Swift code yet; this is what Swift files are compiled against. `sdk` is laid out as `swiftc -sdk` expects.
-Apple's Swift libraries are overlays: a module of Swift code of the same name as the Objective-C framework, which it exports.
-Their sources were in the Swift project until 5.4. `overlays/fetch.py` gets the files that are used of the pinned releases (Apache
-License 2.0) and checks them; they are not in this repository. `overlays/modules.py` says which overlay is made of which, with
-what has to be changed in them; `overlays/<Name>/*.swift` is ours, written from the documentation, for what came later
-(`UIButton.Configuration`, `UICollectionView.CellRegistration`, diffable data sources, `Logger`, `UTType`, `PHPickerViewController`, ...).
+`sdk` is laid out as `swiftc -sdk` expects. Apple's Swift libraries are overlays: a module of Swift code of the same name as the
+Objective-C framework, which it exports. Their sources were in the Swift project until 5.4. `overlays/fetch.py` gets the files that are
+used of the pinned releases (Apache License 2.0) and checks them; they are not in this repository. `overlays/modules.py` says which
+overlay is made of which, with what has to be changed in them; `overlays/<Name>/` is ours, written from the documentation, for what
+came later (`UIButton.Configuration`, `UICollectionView.CellRegistration`, diffable data sources, `Logger`, `UTType`,
+`PHPickerViewController`, ...). `swift/build.py` makes `build/swift/lib/libswift<Name>.dylib` of each, its module, and its list of names in
+`build/swift/symbols/<Name>.txt`.
 ```bash
-export APKSIM_SWIFT_TOOLCHAIN=/opt/swift/usr APKSIM_SWIFT_CORE=/path/to/core   # swift.org's toolchain 6.2.4; Swift.swiftmodule for arm64 iOS
-python3 overlays/build.py                      # the modules, into build/swift/lib/swift
-$APKSIM_SWIFT_TOOLCHAIN/bin/swiftc -typecheck -target arm64-apple-ios15.0 -sdk sdk -resource-dir build/swift/lib/swift x.swift
-python3 overlays/build.py objects UIKit        # the overlay's code, and in build/swift/symbols/UIKit.txt the names it defines
+python3 swift/build.py UIKit os                # these two; no name: Swift's libraries and all overlays
 python3 tests/swift_sdk.py                     # each module imports alone, and tests/swift/*.swift type-checks
 ```
 - **The names of an overlay's symbols hold the types of the headers.** A wrong `nullable`, or an enumeration that is an integer, gives a
@@ -139,19 +147,22 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
 - A method that Swift code reaches through an overlay is `NS_REFINED_FOR_SWIFT` (`__name` in Swift). Frameworks with structs in Swift
   where Objective-C has classes (configurations, `UTType`) have them in the overlay, around the Objective-C object, copied when a
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
-- `_Concurrency` and `Foundation` are stand-ins for type-checking, without code. When `APKSIM_SWIFT_CORE` has the real ones, or Combine,
-  they are used, and the parts of the overlays that need them are compiled too (`APKSIM_ATTRIBUTED_STRING`, `APKSIM_COMBINE`).
+- **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
+  `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
+- Parts that need a module which is not there yet are left out of the libraries: `APKSIM_COMBINE` is set when Combine is built, and
+  `APKSIM_ATTRIBUTED_STRING` when Foundation's entry in `modules.py` says that it `provides` it.
 - Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
   AVFoundation, `CLLocationUpdate`, and in UIKit the content unavailable view, corner configurations, focus and drag and drop.
 
 ## Work on it
 ```bash
-python3 build.py                      # host, frameworks, apps; needs clang and lld 18, on any CPU
+python3 build.py                      # host, frameworks, libc++, Swift, apps; needs clang and lld 18, on any CPU; downloads 1.2 GB once
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
-python3 swift/build.py && python3 swift/check_abi.py   # Swift's libraries, which the apps with Swift need; fetches 1 GB once
+python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
+python3 tests/swift_sdk.py            # the headers as Swift sees them
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
-python3 build.py cxx                  # libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
+python3 build.py cxx                  # one part, here libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang

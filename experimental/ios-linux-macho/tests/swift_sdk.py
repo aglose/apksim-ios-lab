@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Checks the SDK's headers as Swift sees them: `tests/swift_sdk.py [NAME...]`, needs overlays/build.py's toolchain and core library.
+"""Checks the SDK's headers as Swift sees them: `tests/swift_sdk.py [NAME...]`, needs swift/build.py's toolchain and libraries.
 
-Builds the overlays' modules, then type-checks (nothing here runs, and the frameworks need not be built):
+Builds the overlays when their sources have changed, then type-checks (nothing here runs, and the frameworks need not be built):
   - a file for each module of sdk/include/module.modulemap with nothing but its import;
   - tests/swift/*.swift, code as it is in ordinary UIKit apps, with the names that Apple's documentation gives; and in each of its
     lines that ends in `// error: TEXT` the compiler has to find that error, as with a wrong nullability it would find none.
@@ -16,26 +16,27 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE / "overlays"))
+sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 
+b = build.load(HERE / "swift" / "build.py")
+overlays = build.load(HERE / "overlays" / "build.py")
 SDK = HERE / "sdk" / "include"
 MAP = SDK / "module.modulemap"
 JOBS = int(os.environ.get("JOBS", 2))
 
 
-def check(name, text=None):
+def check(swift, name, text=None):
     """The errors and warnings of one file, or of a text."""
-    file = HERE / "tests" / "swift" / f"{name}.swift" if text is None else build.GEN / "imports" / f"{name}.swift"
+    file = HERE / "tests" / "swift" / f"{name}.swift" if text is None else b.GEN / "imports" / f"{name}.swift"
     if text is not None:
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
     source = file.read_text()
     flags = ["-parse-as-library"] if re.search(r"^@main\b", source, re.M) else []
     r = subprocess.run([str(c) for c in (
-        build.TOOLCHAIN / "bin" / "swift-frontend", "-frontend", "-typecheck", "-module-name", "Check", "-target", build.TARGET,
-        "-enable-objc-interop", "-swift-version", "5", "-sdk", HERE / "sdk", "-resource-dir", build.RES, "-module-cache-path", build.OUT / "cache", "-diagnostic-style", "llvm",
-        "-disable-implicit-string-processing-module-import", *build.features(), *flags, file)], capture_output=True, text=True)
+        swift.tools / "bin" / "swift-frontend", "-frontend", "-typecheck", "-module-name", "Check", "-target", b.TARGET, "-enable-objc-interop",
+        "-swift-version", "5", *swift.where(), "-I", b.MODULES, "-I", swift.shims, "-diagnostic-style", "llvm", *swift.features, *flags, file)], capture_output=True, text=True)
     lines = enumerate(source.splitlines(), 1)
     expected = {i: m[1] for i, line in lines if (m := re.search(r"// error: (.+)$", line))}
     bad, warnings = [], []
@@ -50,9 +51,9 @@ def check(name, text=None):
     return bad, sorted(set(warnings))
 
 
-def without_nullability(modules):
+def without_nullability(swift, modules):
     text = "".join(f"#import <{n}/{n}.h>\n" for n in modules)
-    r = subprocess.run([build.LLVM + "clang", "-target", build.TARGET, "-fsyntax-only", "-fobjc-arc", "-fblocks", "-nostdlibinc", "-I", SDK, "-x",
+    r = subprocess.run([swift.tools / "bin" / "clang", "-target", b.TARGET, "-fsyntax-only", "-fobjc-arc", "-fblocks", "-nostdlibinc", "-I", SDK, "-x",
                         "objective-c", "-Wno-everything", "-Wnullability-completeness", "-"], input=text, capture_output=True, text=True)
     said = [m.replace(f"{HERE}/", "") for m in re.findall(r"^\S+: (?:warning|error): .*$", r.stderr, re.M)]
     return [m for m in said if "/objc/NSObject.h:" not in m]  # says nothing of nil on purpose, and API notes do for Swift
@@ -62,20 +63,22 @@ def main():
     text = MAP.read_text()
     modules = re.findall(r"^module (\w+) ", text, re.M)
     umbrellas = re.findall(r"^module (\w+) \[system\] \{ umbrella", text, re.M)
-    modules += [n for n in build.config.MODULES if n not in modules and n != "_Concurrency"]
+    modules += [n for n in overlays.config.MODULES if n not in modules and n != "_Concurrency"]
     files = sorted(p.stem for p in (HERE / "tests" / "swift").glob("*.swift"))
     if only := set(sys.argv[1:]):
         if unknown := only - {*modules, *files}:
             sys.exit(f"tests/swift_sdk.py: no module or file {', '.join(sorted(unknown))}")
         modules, files = [n for n in modules if n in only], [n for n in files if n in only]
-    build.prepare()
-    for n in build.config.MODULES:
-        build.build(n, False, quiet=True)
-    failed = without_nullability(umbrellas) if not only else []
+    swift = b.Build()
+    made = overlays.Overlays(swift)
+    swift.features = made.features()
+    for n in overlays.config.MODULES:
+        made.library(n)
+    failed = without_nullability(swift, umbrellas) if not only else []
     for line in failed:
         print(line)
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
-        work = {n: pool.submit(check, n, f"import {n}\n") for n in modules} | {f"{n}.swift": pool.submit(check, n) for n in files}
+        work = {n: pool.submit(check, swift, n, f"import {n}\n") for n in modules} | {f"{n}.swift": pool.submit(check, swift, n) for n in files}
         for name, f in work.items():
             bad, warnings = f.result()
             for line in bad:
