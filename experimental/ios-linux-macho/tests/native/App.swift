@@ -156,6 +156,64 @@ func observation() {
   w.tap("+2"); expect(w.texts, ["37", "+3"]); expect(said(), ["body"])
 }
 
+/// What a closure of the app reads that runs after the body: rows, labels of a style.
+@Observable final class Item: Identifiable { let id: Int; var title: String; init(_ i: Int, _ t: String) { id = i; title = t } }
+@Observable final class Shelf { var items = [Item(0, "milk"), Item(1, "eggs")]; var only = "" ; var shown: [Item] { items.filter { only.isEmpty || $0.title.contains(only) } } }
+struct Named: ButtonStyle { let item: Item; func makeBody(configuration: Configuration) -> some View { VStack(spacing: 0) { configuration.label; Text(verbatim: "for \(item.title)") } } }
+struct Counted: DynamicProperty { let item: Item; var length = 0; mutating func update() { length = item.title.count } }
+struct Shelves: View {
+  let shelf: Shelf
+  @State private var items: [Item]
+  var length: Counted
+  init(_ s: Shelf) { shelf = s; items = s.items; length = Counted(item: s.items[0]) }
+  var body: some View {
+    let _ = log.append("body")
+    VStack(spacing: 0) {
+      ForEach(items) { item in Text(verbatim: item.title) }
+      ForEach(items.indices, id: \.self) { i in Editor(v: .constant(i)); Text(verbatim: "\(i)\(items[i].title)") }
+      ForEach(shelf.shown) { Text(verbatim: "shown \($0.title)") }
+      Button("b") {}.buttonStyle(Named(item: items[1]))
+    }
+  }
+}
+struct Length: View { var length: Counted; var body: some View { Text(verbatim: "length \(length.length)") } }
+func observationInClosures() {
+  let s = Shelf()
+  let w = _ApxTestWindow(Shelves(s)); _ = said()
+  expect(w.texts, ["milk", "eggs", "+0", "0milk", "+1", "1eggs", "shown milk", "shown eggs", "b", "for eggs"])
+  s.items[0].title = "bread"; w.turn()
+  expect(w.texts, ["bread", "eggs", "+0", "0bread", "+1", "1eggs", "shown bread", "shown eggs", "b", "for eggs"])
+  s.items[1].title = "rice"; w.turn()
+  expect(w.texts, ["bread", "rice", "+0", "0bread", "+1", "1rice", "shown bread", "shown rice", "b", "for rice"])
+  _ = said(); s.items[1].title = "ricE"; w.turn(); expect(said(), [], "a row makes the rows run again, not the body")
+  s.only = "b"; w.turn(); expect(Array(w.texts[6...]), ["shown bread", "b", "for ricE"])
+  let l = _ApxTestWindow(Length(length: Counted(item: s.items[0]))); expect(l.texts, ["length 5"])
+  s.items[0].title = "tea"; l.turn(); expect(l.texts, ["length 3"], "what a property of the app's own reads in update()")
+}
+@Observable final class Slow { var list = Array(repeating: 0, count: 600); var still = 1; init() {} }
+/// A thread is told before it writes: a body that runs in between must not be the last one.
+func observationFromThreads() {
+  struct V: View { let m: Slow; var body: some View { Text(verbatim: "list \(m.list.count)") } }
+  let m = Slow(), w = _ApxTestWindow(V(m: m)), group = DispatchGroup()
+  DispatchQueue.global().async(group: group) { func slow(_ l: inout [Int]) { Thread.sleep(forTimeInterval: 0.1); l.append(1) }; slow(&m.list) }
+  while group.wait(timeout: .now()) != .success { w.turn(); usleep(1000) }
+  w.turn(); expect(w.texts, ["list 601"])
+  DispatchQueue.global().async(group: group) { for _ in 0 ..< 3000 { m.list.append(1) } }
+  while group.wait(timeout: .now()) != .success { w.turn() }
+  w.turn(); expect(w.texts, ["list 3601"], "the last of many")
+}
+/// A body that runs again and again must not leave more and more behind with the objects that it reads and that do not change.
+func observationMemory() {
+  struct V: View { let m: Slow; @State var n = 0; let got: (Binding<Int>) -> Void; var body: some View { let _ = got($n); Text(verbatim: "\(n % 2)\(m.still)\(m.list.isEmpty)") } }
+  func resident() -> Int { let f = try! String(contentsOfFile: "/proc/self/statm", encoding: .utf8); return Int(f.split(separator: " ")[1])! * 4 }
+  nonisolated(unsafe) var b: Binding<Int>!
+  let m = Slow(), w = _ApxTestWindow(V(m: m) { b = $0 })
+  func run(_ n: Int) { for _ in 0 ..< n { b.wrappedValue += 1; w.turn() } }
+  run(2000); let before = resident()
+  run(20000); let more = resident() - before
+  expect(more < 3000, true, "kB more after 20000 bodies: \(more)")
+}
+
 // MARK: Actions
 
 struct Lives: View {
@@ -384,7 +442,8 @@ func texts() {
   static func main() {
     let all: [(String, () -> Void)] = [
       ("state and identity", stateAndIdentity), ("bindings", bindings), ("nested properties", nestedProperties), ("observable objects", observableObjects),
-      ("observation", observation), ("actions", actions), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
+      ("observation", observation), ("observation in closures", observationInClosures),
+      ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
     ]
     let only = CommandLine.arguments.dropFirst()

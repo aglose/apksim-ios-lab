@@ -17,8 +17,7 @@ extension Scene {
     if Body.self == Never.self { _apxGap("the scene \(Self.self)"); return n }
     n.run = { [unowned n] in
       var s = s
-      _apxAttachProperties(of: &s, n.slots)
-      n.children = [Body._apxPart(_apxTracking(n.slots) { s.body }, n.children.first, n.context)]
+      n.children = [Body._apxPart(_apxTracking(n.slots) { _apxAttachProperties(of: &s, n.slots); return s.body }, n.children.first, n.context)]
     }
     n.run()
     n.changed = { [unowned n] in n.run() }

@@ -62,8 +62,7 @@ final class _ApxAppTree<A: App>: _ApxAppRunner {
   private func run() {
     var a = app
     root.context.environment = environment; root.slots.context.environment = environment
-    _apxAttachProperties(of: &a, root.slots)
-    scene = A.Body._apxPart(_apxTracking(root.slots) { a.body }, scene, root.context)
+    scene = A.Body._apxPart(_apxTracking(root.slots) { _apxAttachProperties(of: &a, root.slots); return a.body }, scene, root.context)
   }
   override func environmentChanged() { run(); contentChanged() }
   override var windows: [_ApxWindowPart] { scene.map(_apxWindows) ?? [] }

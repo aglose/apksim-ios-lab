@@ -134,11 +134,12 @@ final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
     n.update(); return n
   }
   override func update() {
-    attached = value
-    _apxAttachProperties(of: &attached, self)
-    let v = attached, e = context.environment
+    let e = context.environment
     transaction = Transaction.current
     _apxTracking(self) {
+      attached = value
+      _apxAttachProperties(of: &attached, self)
+      let v = attached
       if made == nil {
         let c = B.coordinator(v)
         coordinator = c; made = B.make(v, c, transaction, e)

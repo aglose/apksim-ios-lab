@@ -1,9 +1,7 @@
 // The fields of a type, by offset, once for each type: with them properties are attached and values compared.
 // Used on the main thread only.
 import Foundation
-#if canImport(Observation)
-import Observation
-#endif
+@_spi(SwiftUI) import Observation
 
 struct _ApxFieldInfo { var name: UnsafePointer<CChar>?, free: (@convention(c) (UnsafePointer<CChar>?) -> Void)?, strong = false, isVar = false }
 // The functions of the standard library behind Mirror.
@@ -72,20 +70,46 @@ public func _apxSame<T>(_ a: T, _ b: T) -> Bool {
   }
 }
 
-/// Runs a body and has the node told when an @Observable object changes that the body read.
-/// Observation has no public way to end a watch, so each run leaves its own behind until the object changes: one that is not the
-/// node's last does nothing then.
+/// Runs code of the app that gives views (a body, a row, a label), and has the node run again (`update`) when an @Observable object changes
+/// that this code read. What a node calls outside of this is read once and never again.
 func _apxTracking<R>(_ n: _ApxNode, _ f: () -> R) -> R {
-#if canImport(Observation)
-  if #available(iOS 17, *) {
-    let run = _ApxRun()
-    n.slots[-1] = run
-    return withObservationTracking(f, onChange: { [weak n, weak run] in if let n, let run, n.slots[-1] === run { n.invalidate() } })
-  }
-#endif
-  return f()
+  let run = n.slots[-1] as? _ApxRun ?? _ApxRun(n)
+  n.slots[-1] = run
+  return run.read(f)
 }
-private final class _ApxRun: @unchecked Sendable {}
+/// One watch of a node, which begins anew with each `read` and ends with the object. `withObservationTracking` for everybody has no end but the
+/// next change, and tells before it; so this takes what Observation has for SwiftUI (`@_spi(SwiftUI)`), which is part of the open library.
+final class _ApxRun: @unchecked Sendable {
+  private weak var node: _ApxNode?
+  private var tracking: ObservationTracking?, isTold = false, isReading = false   // under the lock
+  init(_ n: _ApxNode) { node = n }
+  deinit { tracking?.cancel() }
+  /// Read like a property of the app's, then said to be about to change: the way to get hold of the watch, which only its callbacks are given.
+  /// One for each run, as the last watch would answer to its own.
+  private final class Mark: Observable { let registrar = ObservationRegistrar(); var it: Bool { true } }
+
+  func read<R>(_ f: () -> R) -> R {
+    // The last watch goes on while the code runs: a write by another thread in this moment is told by it. Only for a property that this
+    // code reads for the first time there is a moment, until the new watch is there, in which such a write goes unseen.
+    _apxLock.lock(); let last = tracking; tracking = nil; isTold = false; isReading = true; _apxLock.unlock()
+    let mark = Mark()
+    let r = withObservationTracking({ mark.registrar.access(mark, keyPath: \.it); return f() },
+                                    willSet: { [weak self] in self?.got($0) }, didSet: { [weak self] _ in self?.changed() })
+    mark.registrar.willSet(mark, keyPath: \.it)
+    _apxLock.lock(); isReading = false; _apxLock.unlock()
+    last?.cancel()
+    return r
+  }
+  private func got(_ t: ObservationTracking) { _apxLock.lock(); defer { _apxLock.unlock() }; if tracking == nil { tracking = t } }
+  /// On the thread that wrote, after the write. What the code itself writes while it runs does not make it run again, or it would never end.
+  private func changed() {
+    _apxLock.lock()
+    let tell = !isTold && !(isReading && _apxIsMain())
+    if tell { isTold = true }
+    _apxLock.unlock()
+    if tell { node?.invalidate() }
+  }
+}
 
 // MARK: Threads
 

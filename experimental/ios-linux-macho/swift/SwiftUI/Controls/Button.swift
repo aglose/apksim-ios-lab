@@ -195,9 +195,8 @@ struct _ApxPress<L: View>: View {
     let n = old as? _ApxControl ?? _ApxControl(cx)
     n.context = cx; n.press = v.action
     n.enable(cx.environment.isEnabled)
-    let inside = cx.inside
-    n.label(v.label(n.isPressed), inside)
-    n.pressedChanged = { [unowned n] p in n.label(v.label(p), inside) }
+    n.show = { [unowned n] in n.label(_apxTracking(n) { v.label(n.isPressed) }, n.context.inside) }
+    n.show()
     return n
   }
 }

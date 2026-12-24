@@ -74,7 +74,8 @@ final class _ApxVariadicNode<R: _VariadicView_ViewRoot>: _ApxNode {
   private var isMaking = false
   override func update() {
     isMaking = true; defer { isMaking = false }
-    only(root.body(children: _VariadicView.Children(nodes: holder.elements)), context)
+    let children = _VariadicView.Children(nodes: holder.elements)
+    only(_apxTracking(self) { root.body(children: children) }, context)
   }
   override func end() { holder.end(); super.end() }
 }

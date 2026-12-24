@@ -4,8 +4,10 @@ import Foundation
 class _ApxPressable: _ApxLeaf<_ApxView> {
   var press: () -> Void = {}
   /// The finger is on it: a ButtonStyle of the app's shows that.
-  var isPressed = false { didSet { if isPressed != oldValue { pressedChanged(isPressed) } } }
-  var pressedChanged: (Bool) -> Void = { _ in }
+  var isPressed = false { didSet { if isPressed != oldValue { show() } } }
+  /// Makes the label, with a closure of the app's: again when the finger comes or goes, and when an object that the closure read changes.
+  var show: () -> Void = {}
+  override func update() { show() }
   func enable(_ on: Bool) {}
   /// Its label, laid out as one: several views stand one below the other.
   func label<L: View>(_ l: L, _ cx: _ApxContext) { only(_ApxRoot(content: l), cx) }

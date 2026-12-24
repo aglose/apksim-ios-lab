@@ -148,29 +148,41 @@ extension ForEach: DynamicViewContent where Content: View {}
 /// UNDOCUMENTED: of two elements with the same id only the first is shown, and a gap says so.
 final class _ApxForEachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: _ApxListNode, _ApxRowSource {
   private var value: ForEach<Data, ID, Content>, all: [(id: ID, at: Data.Index)] = [], made: [ID: _ApxNode] = [:]
+  /// What the content of rows that were asked for later has read; that of the others is watched together, as `_apxTracking` does it.
+  private var later: [ID: _ApxRun] = [:]
   init(_ v: ForEach<Data, ID, Content>, _ cx: _ApxContext) { value = v; super.init(cx) }
   func take(_ v: ForEach<Data, ID, Content>, _ cx: _ApxContext) {
-    value = v; context = cx; all = []; all.reserveCapacity(v.data.count)
+    value = v; context = cx; isWaiting = false; update()
+  }
+  /// Runs the content of all rows again. A row that gets the same value is skipped below. The app's closures run first and the nodes are
+  /// made then, so that what the bodies of the rows read is theirs alone.
+  override func update() {
+    let rows = _apxTracking(self, contents)
+    var next: [ID: _ApxNode] = [:]
+    let nodes = rows.map { r in let n = Content._apxNode(r.content, made[r.id], context); next[r.id] = n; return n }
+    made = next; later = [:]
+    set(nodes)
+    if context.rowsOnDemand { sizeChanged() }            // the number of rows may be another
+  }
+  private func contents() -> [(id: ID, content: Content)] {
+    let v = value
+    all = []; all.reserveCapacity(v.data.count)
     var seen: Set<ID> = []
     for i in v.data.indices {
       let id = v.id(v.data[i])
       if seen.insert(id).inserted { all.append((id, i)) } else { _apxGap("two elements of a ForEach with the id \(id)") }
     }
-    var next: [ID: _ApxNode] = [:], rows: [_ApxNode] = []
-    for r in all where !cx.rowsOnDemand || made[r.id] != nil { let n = node(r); next[r.id] = n; rows.append(n) }
-    made = next
-    set(rows)
-    if cx.rowsOnDemand { sizeChanged() }                 // the number of rows may be another
+    return all.filter { !context.rowsOnDemand || made[$0.id] != nil }.map { ($0.id, v.content(v.data[$0.at])) }
   }
-  private func node(_ r: (id: ID, at: Data.Index)) -> _ApxNode { Content._apxNode(value.content(value.data[r.at]), made[r.id], context) }
   var rowCount: Int { all.count }
   func rowID(_ i: Int) -> AnyHashable { AnyHashable(all[i].id) }
   func row(_ i: Int) -> _ApxNode {
-    if let n = made[all[i].id] { return n }
-    let n = node(all[i])
-    made[all[i].id] = n; children.append(n); return n
+    let r = all[i]
+    if let n = made[r.id] { return n }
+    let run = _ApxRun(self), n = Content._apxNode(run.read { value.content(value.data[r.at]) }, nil, context)
+    later[r.id] = run; made[r.id] = n; children.append(n); return n
   }
-  func forget(_ i: Int) { if let n = made.removeValue(forKey: all[i].id) { children.removeAll { $0 === n } } }
+  func forget(_ i: Int) { later[all[i].id] = nil; if let n = made.removeValue(forKey: all[i].id) { children.removeAll { $0 === n } } }
 }
 
 /// What a container with many rows reads instead of `elements`: ForEach and Section answer for theirs. A node with a fixed number of
