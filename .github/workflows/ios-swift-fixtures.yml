@@ -13,7 +13,7 @@ on:
         description: Deployment targets
         default: '15.0 17.0'
       xcode:
-        description: Xcode version, as in /Applications/Xcode_VERSION.app (empty for the runner's own)
+        description: One Xcode version, as in /Applications/Xcode_VERSION.app (empty for an old one and the newest there is)
         default: ''
 
 permissions:
@@ -25,12 +25,18 @@ concurrency:
 
 jobs:
   build:
-    # An Intel Mac: Xcode builds the same arm64 packages there, and GitHub had none of the arm64 Macs free for hours.
-    runs-on: macos-15-intel
+    # An Intel Mac: Xcode builds the same arm64 packages there, and GitHub had none of the arm64 Macs free for hours. Xcode 27 has a machine of
+    # its own, for Apple Silicon only.
+    runs-on: ${{ startsWith(matrix.xcode, '27') && 'xcode-27' || 'macos-15-intel' }}
     timeout-minutes: 60
+    # What an app is compiled into depends on the Xcode: the last one before iOS 26, that of iOS 26, and that of iOS 27.
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ${{ inputs.xcode && fromJSON(format('["{0}"]', inputs.xcode)) || fromJSON('["16.4", "26.3", "27.2"]') }}
     env:
       TARGETS: ${{ inputs.targets || '15.0 17.0' }}
-      XCODE: ${{ inputs.xcode }}
+      XCODE: ${{ matrix.xcode }}
     steps:
       - uses: actions/checkout@v4
       - name: Choose Xcode
@@ -46,7 +52,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: swift-fixtures
+          name: swift-fixtures-${{ matrix.xcode }}
           path: ${{ runner.temp }}/fixtures/*.ipa
           if-no-files-found: error
           retention-days: 30
