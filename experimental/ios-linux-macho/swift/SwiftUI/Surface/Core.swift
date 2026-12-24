@@ -13,9 +13,6 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
-extension TabContent {
-    public func badge(_ count: Int) -> some TabContent { _apxGap("TabContent.badge"); return self }
-}
 extension Transition {
     public func combined<T>(with: T) -> some Transition where T: Transition { _apxGap("Transition.combined"); return self }
     public func animation(_ animation: Animation?) -> some Transition { _apxGap("Transition.animation"); return self }
@@ -36,9 +33,6 @@ extension PreferenceKey where Self.Value: Equatable {
 }
 extension EnvironmentKey where Self.Value: Equatable {
 }
-extension ToolbarContent {
-    public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { _apxGap("ToolbarContent.sharedBackgroundVisibility"); return self }
-}
 extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
     public func accessibilityHint(_ title: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { _apxGap("ModifiedContent.accessibilityHint"); return self }
     @_disfavoredOverload public func accessibilityHint<T>(_ title: T) -> ModifiedContent<Content, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("ModifiedContent.accessibilityHint"); return self }
@@ -57,13 +51,11 @@ extension CustomHoverEffect where Self == HighlightHoverEffect {
     public static var highlight: HighlightHoverEffect { _apxGap("CustomHoverEffect.highlight"); return HighlightHoverEffect() }
 }
 private enum _ApxKey_controlSize: EnvironmentKey { static var defaultValue: ControlSize { .regular } }
-private enum _ApxKey_isPresented: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_isSearching: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_dismissSearch: EnvironmentKey { static var defaultValue: DismissSearchAction { DismissSearchAction(end: {}) } }
 private enum _ApxKey_allowsTightening: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_listRowSpacing: EnvironmentKey { static var defaultValue: CGFloat? { nil } }
 private enum _ApxKey_textContentType: EnvironmentKey { static var defaultValue: String? { nil } }
-private enum _ApxKey_presentationMode: EnvironmentKey { static var defaultValue: Binding<PresentationMode> { .constant(PresentationMode(isPresented: false)) } }
 private enum _ApxKey_contentTransition: EnvironmentKey { static var defaultValue: ContentTransition { ContentTransition(_apx: _ApxToken("identity")) } }
 private enum _ApxKey__buttonBorderShape: EnvironmentKey { static var defaultValue: ButtonBorderShape { ButtonBorderShape(_apx: _ApxToken("automatic")) } }
 private enum _ApxKey_listSectionSpacing: EnvironmentKey { static var defaultValue: ListSectionSpacing? { nil } }
@@ -75,18 +67,15 @@ private enum _ApxKey_defaultMinListHeaderHeight: EnvironmentKey { static var def
 private enum _ApxKey_navigationIndicatorVisibility: EnvironmentKey { static var defaultValue: Visibility { .automatic } }
 private enum _ApxKey_tabViewBottomAccessoryPlacement: EnvironmentKey { static var defaultValue: TabViewBottomAccessoryPlacement? { nil } }
 private enum _ApxKey_dismiss: EnvironmentKey { static var defaultValue: DismissAction { DismissAction(end: { _apxGap("dismiss, with nothing to dismiss") }) } }
-private enum _ApxKey_openURL: EnvironmentKey { static var defaultValue: OpenURLAction { OpenURLAction(handler: { _ in .systemAction }) } }
 private enum _ApxKey_editMode: EnvironmentKey { static var defaultValue: Binding<EditMode>? { nil } }
 private enum _ApxKey_symbolColorRenderingMode: EnvironmentKey { static var defaultValue: SymbolColorRenderingMode? { nil } }
 extension EnvironmentValues {
     public var controlSize: ControlSize { get { self[_ApxKey_controlSize.self] } set { _apxUnread("controlSize", newValue, _ApxKey_controlSize.defaultValue); self[_ApxKey_controlSize.self] = newValue } }
-    public internal(set) var isPresented: Bool { get { self[_ApxKey_isPresented.self] } set { self[_ApxKey_isPresented.self] = newValue } }
     public internal(set) var isSearching: Bool { get { self[_ApxKey_isSearching.self] } set { self[_ApxKey_isSearching.self] = newValue } }
     public internal(set) var dismissSearch: DismissSearchAction { get { self[_ApxKey_dismissSearch.self] } set { self[_ApxKey_dismissSearch.self] = newValue } }
     public var allowsTightening: Bool { get { self[_ApxKey_allowsTightening.self] } set { _apxUnread("allowsTightening", newValue, false); self[_ApxKey_allowsTightening.self] = newValue } }
     public var listRowSpacing: CGFloat? { get { self[_ApxKey_listRowSpacing.self] } set { _apxUnread("listRowSpacing", newValue, _ApxKey_listRowSpacing.defaultValue); self[_ApxKey_listRowSpacing.self] = newValue } }
     public var textContentType: String? { get { self[_ApxKey_textContentType.self] } set { _apxUnread("textContentType", newValue, _ApxKey_textContentType.defaultValue); self[_ApxKey_textContentType.self] = newValue } }
-    public internal(set) var presentationMode: Binding<PresentationMode> { get { self[_ApxKey_presentationMode.self] } set { self[_ApxKey_presentationMode.self] = newValue } }
     public var contentTransition: ContentTransition { get { self[_ApxKey_contentTransition.self] } set { _apxUnread("contentTransition", newValue, _ApxKey_contentTransition.defaultValue); self[_ApxKey_contentTransition.self] = newValue } }
     public var _buttonBorderShape: ButtonBorderShape { get { self[_ApxKey__buttonBorderShape.self] } set { _apxUnread("_buttonBorderShape", newValue, _ApxKey__buttonBorderShape.defaultValue); self[_ApxKey__buttonBorderShape.self] = newValue } }
     public var listSectionSpacing: ListSectionSpacing? { get { self[_ApxKey_listSectionSpacing.self] } set { _apxUnread("listSectionSpacing", newValue, _ApxKey_listSectionSpacing.defaultValue); self[_ApxKey_listSectionSpacing.self] = newValue } }
@@ -97,8 +86,6 @@ extension EnvironmentValues {
     public var defaultMinListHeaderHeight: CGFloat? { get { self[_ApxKey_defaultMinListHeaderHeight.self] } set { _apxUnread("defaultMinListHeaderHeight", newValue, _ApxKey_defaultMinListHeaderHeight.defaultValue); self[_ApxKey_defaultMinListHeaderHeight.self] = newValue } }
     public var navigationIndicatorVisibility: Visibility { get { self[_ApxKey_navigationIndicatorVisibility.self] } set { _apxUnread("navigationIndicatorVisibility", newValue, _ApxKey_navigationIndicatorVisibility.defaultValue); self[_ApxKey_navigationIndicatorVisibility.self] = newValue } }
     public internal(set) var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { get { self[_ApxKey_tabViewBottomAccessoryPlacement.self] } set { self[_ApxKey_tabViewBottomAccessoryPlacement.self] = newValue } }
-    public internal(set) var dismiss: DismissAction { get { self[_ApxKey_dismiss.self] } set { self[_ApxKey_dismiss.self] = newValue } }
-    public var openURL: OpenURLAction { get { self[_ApxKey_openURL.self] } set { self[_ApxKey_openURL.self] = newValue } }
     public var editMode: Binding<EditMode>? { get { self[_ApxKey_editMode.self] } set { _apxUnread("editMode", newValue, _ApxKey_editMode.defaultValue); self[_ApxKey_editMode.self] = newValue } }
     public var symbolColorRenderingMode: SymbolColorRenderingMode? { get { self[_ApxKey_symbolColorRenderingMode.self] } set { _apxUnread("symbolColorRenderingMode", newValue, _ApxKey_symbolColorRenderingMode.defaultValue); self[_ApxKey_symbolColorRenderingMode.self] = newValue } }
 }
@@ -109,9 +96,6 @@ extension WidgetBundleBuilder {
     public static func buildBlock<T>(_ value: T) -> some Widget where T: Widget { _apxGap("WidgetBundleBuilder.buildBlock"); return value }
 }
 extension _ConditionalContent where TrueContent: View, FalseContent: View {
-}
-extension NavigationTransition where Self == ZoomNavigationTransition {
-    public static func zoom<T>(sourceID: T, in: Namespace.ID) -> ZoomNavigationTransition where T: Hashable { _apxStop("NavigationTransition.zoom") }
 }
 extension CommandGroupPlacement {
     public static var appSettings: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("appSettings")) }
@@ -134,12 +118,6 @@ extension CommandGroupPlacement {
     public static var help: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("help")) }
     public static var windowList: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("windowList")) }
     public static var singleWindowList: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("singleWindowList")) }
-}
-extension ToolbarContentBuilder {
-    public static func buildBlock<T>(_ value: T) -> some ToolbarContent where T: ToolbarContent { _apxGap("ToolbarContentBuilder.buildBlock"); return value }
-    public static func buildEither<T, U>(first: T) -> _ConditionalContent<T, U> where T: ToolbarContent, U: ToolbarContent { _apxStop("ToolbarContentBuilder.buildEither") }
-    public static func buildEither<T, U>(second: U) -> _ConditionalContent<T, U> where T: ToolbarContent, U: ToolbarContent { _apxStop("ToolbarContentBuilder.buildEither") }
-    public static func buildIf<T>(_ value: T?) -> T? where T: ToolbarContent { _apxGap("ToolbarContentBuilder.buildIf"); return nil }
 }
 extension UIHostingConfiguration {
     public func makeContentView() -> UIView & UIContentView { _apxStop("UIHostingConfiguration.makeContentView") }

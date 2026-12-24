@@ -165,17 +165,6 @@ extension TextField where Label == Text {
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput?>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
 }
-extension PageTabViewStyle.IndexDisplayMode {
-    public static var automatic: PageTabViewStyle.IndexDisplayMode { PageTabViewStyle.IndexDisplayMode(_apx: _ApxToken("automatic")) }
-    public static var always: PageTabViewStyle.IndexDisplayMode { PageTabViewStyle.IndexDisplayMode(_apx: _ApxToken("always")) }
-    public static var never: PageTabViewStyle.IndexDisplayMode { PageTabViewStyle.IndexDisplayMode(_apx: _ApxToken("never")) }
-}
-extension PageIndexViewStyle.BackgroundDisplayMode {
-    public static var automatic: PageIndexViewStyle.BackgroundDisplayMode { PageIndexViewStyle.BackgroundDisplayMode(_apx: _ApxToken("automatic")) }
-    public static var always: PageIndexViewStyle.BackgroundDisplayMode { PageIndexViewStyle.BackgroundDisplayMode(_apx: _ApxToken("always")) }
-    public static var interactive: PageIndexViewStyle.BackgroundDisplayMode { PageIndexViewStyle.BackgroundDisplayMode(_apx: _ApxToken("interactive")) }
-    public static var never: PageIndexViewStyle.BackgroundDisplayMode { PageIndexViewStyle.BackgroundDisplayMode(_apx: _ApxToken("never")) }
-}
 extension ToggleStyle where Self == DefaultToggleStyle {
     @_alwaysEmitIntoClient public static var automatic: DefaultToggleStyle { DefaultToggleStyle() }
 }
@@ -337,27 +326,6 @@ extension TabViewStyle where Self == TabBarOnlyTabViewStyle {
 }
 extension IndexViewStyle where Self == PageIndexViewStyle {
     @_alwaysEmitIntoClient public static var page: PageIndexViewStyle { PageIndexViewStyle() }
-}
-extension NavigationViewStyle where Self == DefaultNavigationViewStyle {
-    @_alwaysEmitIntoClient public static var automatic: DefaultNavigationViewStyle { DefaultNavigationViewStyle() }
-}
-extension NavigationViewStyle where Self == StackNavigationViewStyle {
-    @_alwaysEmitIntoClient public static var stack: StackNavigationViewStyle { StackNavigationViewStyle() }
-}
-extension NavigationViewStyle where Self == ColumnNavigationViewStyle {
-    @_alwaysEmitIntoClient public static var columns: ColumnNavigationViewStyle { ColumnNavigationViewStyle() }
-}
-extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle {
-    @_alwaysEmitIntoClient public static var automatic: AutomaticNavigationSplitViewStyle { AutomaticNavigationSplitViewStyle() }
-}
-extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle {
-    @_alwaysEmitIntoClient public static var balanced: BalancedNavigationSplitViewStyle { BalancedNavigationSplitViewStyle() }
-}
-extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle {
-    @_alwaysEmitIntoClient public static var prominentDetail: ProminentDetailNavigationSplitViewStyle { ProminentDetailNavigationSplitViewStyle() }
-}
-extension NavigationTransition where Self == AutomaticNavigationTransition {
-    @_alwaysEmitIntoClient public static var automatic: AutomaticNavigationTransition { AutomaticNavigationTransition() }
 }
 extension TextSelectability where Self == EnabledTextSelectability {
     @_alwaysEmitIntoClient public static var enabled: EnabledTextSelectability { EnabledTextSelectability() }
