@@ -156,13 +156,14 @@ final class _ApxSearchNode: _ApxNode {
   private func sync(scopes b: UISearchBar) {
     guard let s = scoping, let v = s.scopes else { return }
     let tree = AnyView._apxNode(v, nil, context.inside)
-    scopes = tree.elements.compactMap { e in (e as? _ApxAnyTagged)?.anyTag.map { ($0, _apxTitleOf(element: (e as! _ApxWrapper).element)) } }
+    // As in a Picker the id of a row is the tag of one that has none.
+    scopes = tree.elements.compactMap { e in ((e as? _ApxAnyTagged)?.anyTag ?? e.rowID().map(_apxPlain)).map { ($0, _apxTitleOf(element: (e as? _ApxWrapper)?.element ?? e)) } }
     tree.end()
     let titles = scopes.map(\.title)
     if b.scopeButtonTitles ?? [] != titles { b.scopeButtonTitles = titles }
     let on = switch s.activation.kind { case .onTextEntry: isActive && !(b.text ?? "").isEmpty; case .automatic, .onSearchPresentation: isActive }
     if b.showsScopeBar != on { b.showsScopeBar = on; if b === bar { sizeChanged() } }
-    if let i = scopes.firstIndex(where: { $0.value == s.scope?.get() }), b.selectedScopeButtonIndex != i { b.selectedScopeButtonIndex = i }
+    if let i = scopes.firstIndex(where: { $0.value == s.scope.map { _apxPlain($0.get()) } }), b.selectedScopeButtonIndex != i { b.selectedScopeButtonIndex = i }
   }
   /// Suggestions stand over the content while the field is used, if there are any.
   func extrasChanged() {
@@ -212,7 +213,7 @@ extension _ApxWrapper {
 private func _apxTitleOf(element e: _ApxNode) -> String { let t = _apxTitle(e); return t.isEmpty ? e.parent.map(_apxTitle) ?? "" : t }
 /// The value of a `tag`, whatever its type.
 protocol _ApxAnyTagged: _ApxNode { var anyTag: AnyHashable? { get } }
-extension _ApxTagWrapper: _ApxAnyTagged { var anyTag: AnyHashable? { value.map { AnyHashable($0) } } }
+extension _ApxTagWrapper: _ApxAnyTagged { var anyTag: AnyHashable? { value.map(_apxPlain) } }
 
 private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearchControllerDelegate, UISearchBarDelegate {
   var typed: (String) -> Void = { _ in }, activated: (Bool) -> Void = { _ in }, scoped: (Int) -> Void = { _ in }, submitted: () -> Void = {}, isSetting = false
@@ -236,7 +237,7 @@ private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearc
 }
 
 extension View {
-  public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: nil, placement: placement, prompt: prompt)) }
+  nonisolated public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: nil, placement: placement, prompt: prompt)) }
   nonisolated public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: nil, placement: placement, prompt: Text(prompt))) }
   @_disfavoredOverload nonisolated public func searchable<S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: nil, placement: placement, prompt: Text(prompt))) }
   public func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: isPresented, placement: placement, prompt: prompt)) }
@@ -246,6 +247,9 @@ extension View {
   public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
     _apxGap("the tokens of View.searchable"); return searchable(text: text, placement: placement, prompt: prompt)
   }
+  nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
+  nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
+  @_disfavoredOverload nonisolated public func searchable<V: View, S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder suggestions: () -> V) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
   nonisolated public func searchSuggestions<S: View>(@ViewBuilder _ suggestions: () -> S) -> some View { let v = AnyView(suggestions()); return modifier(_ApxSearchExtraModifier { $0.suggestions = v }) }
   nonisolated public func searchCompletion(_ completion: String) -> some View { modifier(_ApxCompletionModifier(text: completion)) }
   nonisolated public func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, @ViewBuilder scopes: () -> S) -> some View { searchScopes(scope, activation: .automatic, scopes) }

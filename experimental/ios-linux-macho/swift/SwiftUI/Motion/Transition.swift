@@ -254,9 +254,11 @@ final class _ApxHoleNode: _ApxNode {
 final class _ApxTransit {
   let transition: AnyTransition, child: _ApxNode
   private(set) var node: _ApxNode
-  unowned let owner: _ApxListNode
+  /// Gone when the list itself was taken away while its child was still leaving.
+  weak var owner: _ApxListNode?
+  unowned(unsafe) let host: _ApxHost
   init(_ t: AnyTransition, _ c: _ApxNode, _ o: _ApxListNode, _ p: TransitionPhase) {
-    transition = t; child = c; owner = o
+    transition = t; child = c; owner = o; host = o.context.host
     node = AnyView._apxNode(t.box.view(p, AnyView(_ApxHole(node: c))), nil, o.context.inside)
     node.parent = o
   }
@@ -284,7 +286,7 @@ final class _ApxGhost {
   func end() {
     if isGone { return }
     isGone = true
-    let h = transit.owner.context.host
+    let h = transit.host
     transit.node.end(); transit.child.end()
     h.ghosts.removeAll { $0 === self }
     if isOutermost || container != nil { h.viewsChanged(container) }

@@ -26,11 +26,9 @@ extension EnvironmentKey where Self.Value: Equatable {
 extension CustomHoverEffect where Self == HighlightHoverEffect {
     public static var highlight: HighlightHoverEffect { _apxGap("CustomHoverEffect.highlight"); return HighlightHoverEffect() }
 }
-private enum _ApxKey_accessibilityReduceMotion: EnvironmentKey { static var defaultValue: Bool { false } }
 private enum _ApxKey_tabViewBottomAccessoryPlacement: EnvironmentKey { static var defaultValue: TabViewBottomAccessoryPlacement? { nil } }
 private enum _ApxKey_symbolColorRenderingMode: EnvironmentKey { static var defaultValue: SymbolColorRenderingMode? { nil } }
 extension EnvironmentValues {
-    public internal(set) var accessibilityReduceMotion: Bool { get { self[_ApxKey_accessibilityReduceMotion.self] } set { self[_ApxKey_accessibilityReduceMotion.self] = newValue } }
     public internal(set) var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { get { self[_ApxKey_tabViewBottomAccessoryPlacement.self] } set { self[_ApxKey_tabViewBottomAccessoryPlacement.self] = newValue } }
     public var symbolColorRenderingMode: SymbolColorRenderingMode? { get { self[_ApxKey_symbolColorRenderingMode.self] } set { _apxUnread("symbolColorRenderingMode", newValue, _ApxKey_symbolColorRenderingMode.defaultValue); self[_ApxKey_symbolColorRenderingMode.self] = newValue } }
 }
@@ -60,13 +58,6 @@ extension CommandGroupPlacement {
     public static var help: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("help")) }
     public static var windowList: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("windowList")) }
     public static var singleWindowList: CommandGroupPlacement { CommandGroupPlacement(_apx: _ApxToken("singleWindowList")) }
-}
-extension UIHostingConfiguration {
-    public func makeContentView() -> UIView & UIContentView { _apxStop("UIHostingConfiguration.makeContentView") }
-    public func margins(_ edges: Edge.Set, _ length: CGFloat) -> UIHostingConfiguration<Content, Background> { _apxGap("UIHostingConfiguration.margins"); return self }
-}
-extension UIHostingConfiguration where Background == EmptyView {
-    public init(@ViewBuilder content: () -> Content) { self.content = content(); self.background = EmptyView() }
 }
 extension LimitedAvailabilityWidget {
     public init<T>(_ value: T) where T: Widget { _apxStop("LimitedAvailabilityWidget.init") }

@@ -17,6 +17,3 @@ extension FetchRequest where Result: NSManagedObject {
 }
 extension FetchedResults where Result: NSManagedObject {
 }
-extension UIColor {
-    public convenience init(_ color: Color) { _apxGap("UIColor.init"); self.init() }
-}

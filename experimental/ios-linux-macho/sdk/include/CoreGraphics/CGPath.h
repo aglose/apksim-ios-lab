@@ -29,6 +29,14 @@ CG_EXTERN CGPathRef CGPathCreateWithRoundedRect(CGRect rect, CGFloat cornerWidth
     CF_SWIFT_NAME(CGPath.init(roundedRect:cornerWidth:cornerHeight:transform:));
 CG_EXTERN CGPathRef _Nullable CGPathCreateCopyByDashingPath(CGPathRef path, const CGAffineTransform *_Nullable transform, CGFloat phase,
                                                   const CGFloat *_Nullable lengths, size_t count);
+CG_EXTERN CGPathRef CGPathCreateCopyByNormalizing(CGPathRef path, bool evenOddFillRule);
+CG_EXTERN CGPathRef CGPathCreateCopyByUnioningPath(CGPathRef path, CGPathRef _Nullable maskPath, bool evenOddFillRule);
+CG_EXTERN CGPathRef CGPathCreateCopyByIntersectingPath(CGPathRef path, CGPathRef _Nullable maskPath, bool evenOddFillRule);
+CG_EXTERN CGPathRef CGPathCreateCopyBySubtractingPath(CGPathRef path, CGPathRef _Nullable maskPath, bool evenOddFillRule);
+CG_EXTERN CGPathRef CGPathCreateCopyBySymmetricDifferenceOfPath(CGPathRef path, CGPathRef _Nullable maskPath, bool evenOddFillRule);
+CG_EXTERN CGPathRef CGPathCreateCopyOfLineBySubtractingPath(CGPathRef path, CGPathRef _Nullable maskPath, bool evenOddFillRule);
+CG_EXTERN CGPathRef CGPathCreateCopyOfLineByIntersectingPath(CGPathRef path, CGPathRef _Nullable maskPath, bool evenOddFillRule);
+CG_EXTERN bool CGPathIntersectsPath(CGPathRef path1, CGPathRef path2, bool evenOddFillRule);
 CG_EXTERN CGPathRef _Nullable CGPathCreateCopyByStrokingPath(CGPathRef path, const CGAffineTransform *_Nullable transform,
                                                    CGFloat lineWidth, CGLineCap lineCap, CGLineJoin lineJoin,
                                                    CGFloat miterLimit);

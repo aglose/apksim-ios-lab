@@ -79,7 +79,7 @@ final class _ApxDatesNode: _ApxValueNode<UIDatePicker> {
   var value: _ApxDateWell
   init(_ v: _ApxDateWell, _ cx: _ApxContext) {
     value = v; super.init(UIDatePicker(), cx)
-    on(ui, .valueChanged, -10) { [unowned self] in self.value.configuration.$selection.write(self.ui.date); self.syncLater() }
+    on(ui, .valueChanged, -10) { [weak self] in guard let self else { return }; self.value.configuration.$selection.write(self.ui.date); self.syncLater() }
   }
   func setUp() {
     let c = value.configuration, e = context.environment
@@ -89,6 +89,8 @@ final class _ApxDatesNode: _ApxValueNode<UIDatePicker> {
     if ui.minimumDate != c.minimumDate { ui.minimumDate = c.minimumDate }
     if ui.maximumDate != c.maximumDate { ui.maximumDate = c.maximumDate }
     if let l = e.ownLocale, ui.locale != l { ui.locale = l; sizeChanged() }
+    if let c = e.ownCalendar, ui.calendar != c { ui.calendar = c; sizeChanged() }
+    if let z = e.ownZone, ui.timeZone != z { ui.timeZone = z; sizeChanged() }
     ui.tintColor = e.tintColorNow; ui.isEnabled = e.isEnabled
     sync()
   }
@@ -111,7 +113,7 @@ public struct MultiDatePicker<Label: View>: View {
   nonisolated public init(selection: Binding<Set<DateComponents>>, in bounds: Range<Date>, @ViewBuilder label: () -> Label) { self.init(selection, bounds.lowerBound, bounds.upperBound.addingTimeInterval(-1), label()) }
   nonisolated public init(selection: Binding<Set<DateComponents>>, in bounds: PartialRangeFrom<Date>, @ViewBuilder label: () -> Label) { self.init(selection, bounds.lowerBound, nil, label()) }
   nonisolated public init(selection: Binding<Set<DateComponents>>, in bounds: PartialRangeUpTo<Date>, @ViewBuilder label: () -> Label) { self.init(selection, nil, bounds.upperBound.addingTimeInterval(-1), label()) }
-  private var calendar: Calendar { Calendar.current }
+  @Environment(\.fullCalendar) private var calendar
   /// The weeks of the month; nil: a day of another one.
   private var weeks: [[Int?]] {
     let c = calendar, first = c.date(from: c.dateComponents([.year, .month], from: month))!
@@ -206,7 +208,7 @@ final class _ApxWellNode: _ApxValueNode<UIColorWell> {
   var value: _ApxWell
   init(_ v: _ApxWell, _ cx: _ApxContext) {
     value = v; super.init(UIColorWell(frame: .zero), cx)
-    on(ui, .valueChanged, -10) { [unowned self] in if let c = self.ui.selectedColor { self.value.selection.write(Color(uiColor: c)) }; self.syncLater() }
+    on(ui, .valueChanged, -10) { [weak self] in guard let self else { return }; if let c = self.ui.selectedColor { self.value.selection.write(Color(uiColor: c)) }; self.syncLater() }
   }
   override func sync() { let c = value.selection.wrappedValue.box.kind.fill(context.environment).uiColor; if ui.selectedColor != c { ui.selectedColor = c } }
   override func measure(_ p: ProposedViewSize) -> CGSize { ui.intrinsicContentSize }

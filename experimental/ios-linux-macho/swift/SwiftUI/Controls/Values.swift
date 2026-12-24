@@ -80,9 +80,9 @@ final class _ApxSliderNode: _ApxValueNode<UISlider> {
   private var isHeld = false
   init(_ v: _ApxSlider, _ cx: _ApxContext) {
     value = v; super.init(UISlider(), cx)
-    on(ui, .touchDown, -10) { [unowned self] in self.hold(true) }
-    on(ui, .valueChanged, -11) { [unowned self] in self.moved() }
-    on(ui, [.touchUpInside, .touchUpOutside, .touchCancel], -12) { [unowned self] in self.hold(false) }
+    on(ui, .touchDown, -10) { [weak self] in self?.hold(true) }
+    on(ui, .valueChanged, -11) { [weak self] in self?.moved() }
+    on(ui, [.touchUpInside, .touchUpOutside, .touchCancel], -12) { [weak self] in self?.hold(false) }
   }
   private var length: Double { value.bounds.upperBound - value.bounds.lowerBound }
   private func hold(_ on: Bool) { if on == isHeld { return }; isHeld = on; value.editing(on); if !on { syncLater() } }

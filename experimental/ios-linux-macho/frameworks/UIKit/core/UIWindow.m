@@ -68,6 +68,11 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   return all;
 }
 - (UIResponder *)firstResponder { return _firstResponder; }
+// "By default, every window of an application has an undo manager."
+- (NSUndoManager *)undoManager {
+  if (!_undo) _undo = [NSUndoManager new];
+  return _undo;
+}
 - (BOOL)_apxIsSystem { return NO; }
 + (void)initialize {
   if (self != [UIWindow class]) return;

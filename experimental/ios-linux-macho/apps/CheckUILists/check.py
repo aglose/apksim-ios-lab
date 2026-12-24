@@ -10,6 +10,14 @@ def check(app):
         app.shot(name.lower())
         app.tap_text("back")
         app.wait_text("Rows")
+    app.relaunch("--locale", "ar_EG")  # from right to left a row of columns begins at its far end, which it learns while it is laid out
+    for name, text in (("Scroll", "h\u0660"), ("Paging", "P\u0660"), ("Grids", "g\u0660")):  # with the digits of the language
+        open_page(app, name)
+        n = app.wait_text(text)
+        app.settle()
+        app.expect(width(app) / 2 - 40 < n.rect[0] and n.rect[2] <= width(app), f"the first of {name} is in sight: {n.rect}")
+        app.tap_text("back")
+        app.wait_text("Rows")
 
 
 def open_page(app, name):

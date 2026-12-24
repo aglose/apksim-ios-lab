@@ -149,7 +149,7 @@ struct _ApxOpens<L: View>: View {
   static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxOpensNode ?? _ApxOpensNode(cx)
     n.context = cx; n.menu = v.menu
-    n.only(v.label { [unowned n] in n.open() }, cx)
+    n.only(v.label { [weak n] in n?.open() }, cx)
     n.takeLongPress(v.longPress); return n
   }
 }
@@ -200,7 +200,7 @@ struct _ApxContextMenuModifier<M: View, P: View>: ViewModifier {
   let items: M?, preview: P?
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEachNode<Self, _ApxContextMenuWrapper>.make(m, c, old, cx, new: { _ApxContextMenuWrapper($0, $1) }, tune: { w, m in
-      w.tree = { [unowned w] in m.items.map { _ApxMenuTree($0, w) } }
+      w.tree = { [weak w] in w.flatMap { w in m.items.map { _ApxMenuTree($0, w) } } }
       w.preview = m.preview.map { p in { UIHostingController(rootView: p) } }
     })
   }

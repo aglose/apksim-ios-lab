@@ -14,7 +14,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
     if (fitsWidth) size.width = MAX(size.width, [(UIListContentView *)v _apxTextWidth]);
     if (fitsWidth) return CGSizeMake(size.width, [v sizeThatFits:size].height);
     fit = [v sizeThatFits:size];
-  } else if (apx_has_constraints(v)) {
+  } else if (apx_has_constraints(v) || v == configured) {
     fit = [v systemLayoutSizeFittingSize:size
              withHorizontalFittingPriority:fitsWidth ? UILayoutPriorityFittingSizeLevel : UILayoutPriorityRequired
                    verticalFittingPriority:fitsHeight ? UILayoutPriorityFittingSizeLevel : UILayoutPriorityRequired];
@@ -108,9 +108,10 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
   a.frame = (CGRect){origin, s};
   return a;
 }
+- (UIView *)_apxConfigured { return _configured; }
 - (CGSize)_apxSizeFor:(CGSize)size width:(BOOL)fitsWidth height:(BOOL)fitsHeight {
   if (apx_has_constraints(self)) return apx_fitting_size(self, nil, size, fitsWidth, fitsHeight);
-  return apx_fitting_size(_contentView, nil, size, fitsWidth, fitsHeight);
+  return apx_fitting_size(_contentView, _configured, size, fitsWidth, fitsHeight);
 }
 - (CGSize)systemLayoutSizeFittingSize:(CGSize)size
         withHorizontalFittingPriority:(UILayoutPriority)across
@@ -180,6 +181,7 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
   [self setNeedsLayout];
   if (!_configuring) [_collection _apxRefit:self];
 }
+- (void)_apxContentSizeChanged { [_collection _apxRefit:self]; }
 - (UIBackgroundConfiguration *)defaultBackgroundConfiguration { return [UIBackgroundConfiguration clearConfiguration]; }
 - (void)setBackgroundConfiguration:(UIBackgroundConfiguration *)c { [self _apxSetBackground:c]; }
 - (void)_apxSetBackground:(UIBackgroundConfiguration *)c {  // by the cell itself, which a list's cell tells from the app's

@@ -45,6 +45,10 @@ final class _ApxScrollBox: UIScrollView, UIScrollViewDelegate {
       let was = adjustedContentInset, o = contentOffset
       contentInset = c
       if o.y <= -was.top + 0.5 && o.x <= -was.left + 0.5 && !isDragging { contentOffset = CGPoint(x: -adjustedContentInset.left, y: -adjustedContentInset.top) }
+      else if c.bottom < was.bottom, !isDragging {              // the keyboard went: no more room below the content than there is
+        let i = adjustedContentInset, end = max(-i.top, contentSize.height + i.bottom - bounds.height)
+        if contentOffset.y > end { contentOffset.y = end }
+      }
     }
     if verticalScrollIndicatorInsets != b { verticalScrollIndicatorInsets = b; horizontalScrollIndicatorInsets = b }
   }

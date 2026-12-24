@@ -142,4 +142,5 @@ func _apxOnMain(_ f: @escaping () -> Void) { _apxLock.lock(); queued.append(f); 
 nonisolated(unsafe) public var _apxFamilyList: [(any View.Type) -> _ApxFamilies.Make?] = []
 nonisolated(unsafe) public var _apxGaps: [String] = []
 func _apxGapSink(_ s: String) { _apxGaps.append(s) }
+func _apxNote(_ s: String) {}
 #endif

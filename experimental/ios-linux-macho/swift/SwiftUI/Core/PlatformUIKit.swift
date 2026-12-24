@@ -22,6 +22,8 @@ private func call(_ p: UnsafeMutableRawPointer?) { Unmanaged<Work>.fromOpaque(p!
 func _apxIsMain() -> Bool { pthread_main_np() != 0 }
 func _apxOnMain(_ f: @escaping () -> Void) { mainAsync(call, Unmanaged.passRetained(Work(f)).toOpaque()) }
 func _apxGapSink(_ s: String) { gap(s) }
+/// A line of the runner's log.
+func _apxNote(_ s: String) { fputs("[apksim] \(s)\n", stderr) }
 
 final class _ApxUIKit: _ApxHostPlatform {
   static let shared = _ApxUIKit()
@@ -116,8 +118,8 @@ final class _ApxControl: _ApxPressable {
   init(_ cx: _ApxContext) {
     super.init(_ApxButtonView(), cx)
     let b = ui as! _ApxButtonView
-    b.pressed = { [unowned self] in self.press() }
-    b.highlight = { [unowned self] in self.isPressed = $0 }
+    b.pressed = { [weak self] in self?.press() }
+    b.highlight = { [weak self] in self?.isPressed = $0 }
   }
   override func enable(_ on: Bool) { (ui as! UIControl).isEnabled = on }
 }

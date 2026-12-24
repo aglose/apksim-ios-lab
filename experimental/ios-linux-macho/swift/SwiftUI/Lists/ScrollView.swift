@@ -89,7 +89,8 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   private(set) var phase = ScrollPhase.idle
   private var hooks: [_ApxScrollHook] = [], rows: [_ApxWeakScrolled] = []
   private var from: _ApxEnvironmentEntry?, inner: EnvironmentValues?
-  private var isPlaced = false, isShifting = false
+  private(set) var isPlaced = false
+  private var isShifting = false
   init(_ cx: _ApxContext) {
     super.init(_ApxScrollBox(), cx)
     // The view can outlive the node: a pull to refresh takes the list away under the finger.
@@ -163,16 +164,20 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   }
   /// A List goes to the edges of the screen also beside the safe area.
   var reachesSides: Bool { false }
+  /// What the keyboard covers of it beyond the safe area.
+  private var covered: CGFloat = 0
   /// Where the frame touches the safe area's edge, the view goes on to the edge of the screen: its content scrolls under the bars.
   private func whole(_ r: CGRect) -> CGRect {
+    covered = 0
     guard let c = context.host.container else { return r }
-    let safe = context.host.bounds(), all = CGRect(origin: .zero, size: c.frame.size)
+    let safe = context.host.bounds(), plain = context.host.withoutKeyboard?() ?? safe, all = CGRect(origin: .zero, size: c.frame.size)
     var o = CGPoint.zero, n = above
     while let x = n { if x is _ApxScrollNode { return r }; if x.view != nil, let f = x.frame { o.x += f.origin.x; o.y += f.origin.y }; n = x.above }
     var out = r.offsetBy(dx: o.x, dy: o.y)
     if axes.contains(.vertical) {
       if abs(out.minY - safe.minY) < 0.5 { out.size.height += out.minY - all.minY; out.origin.y = all.minY }
-      if abs(out.maxY - safe.maxY) < 0.5 { out.size.height += all.maxY - out.maxY }
+      // Under the keyboard too, and then it scrolls as far as that is high.
+      if abs(out.maxY - safe.maxY) < 0.5 { out.size.height += all.maxY - out.maxY; covered = plain.maxY - safe.maxY } else if abs(out.maxY - plain.maxY) < 0.5 { out.size.height += all.maxY - out.maxY }
     }
     if axes.contains(.horizontal) || reachesSides {
       if abs(out.minX - safe.minX) < 0.5 { out.size.width += out.minX - all.minX; out.origin.x = all.minX }
@@ -180,18 +185,29 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     }
     return out.offsetBy(dx: -o.x, dy: -o.y)
   }
+  /// It begins at the right.
+  var isTurned: Bool { axes.contains(.horizontal) && context.environment.layoutDirection == .rightToLeft }
   override func arrange(_ r: CGRect) {
     let m = context.environment.scrollMargins, rtl = context.environment.layoutDirection == .rightToLeft
-    let was = ui.contentSize, atEnd = isPlaced && isAtEnd
+    let was = ui.contentSize, atEnd = isPlaced && isAtEnd, before = was.width - sight.maxX
     setFrame(ui, whole(r))
-    ui.setMargins(m, mirrored: rtl)
+    var room = m
+    room.content.bottom += covered; room.indicators.bottom += covered
+    ui.setMargins(room, mirrored: rtl)
     guard let c = alone else { return }
     let p = ask(r.width, r.height), z = c.size(p), anchor = context.environment.scrollAnchors.small
-    let room = CGSize(width: max(0, r.width - m.content.leading - m.content.trailing), height: max(0, r.height - m.content.top - m.content.bottom))
+    let free = CGSize(width: max(0, r.width - m.content.leading - m.content.trailing), height: max(0, r.height - m.content.top - m.content.bottom))
     var at = CGPoint.zero, all = z
-    if !axes.contains(.horizontal) || z.width < room.width && (axes.contains(.vertical) || anchor != nil) { at.x = (room.width - z.width) * (anchor?.x ?? 0.5); all.width = room.width }
-    if !axes.contains(.vertical) || z.height < room.height && (axes.contains(.horizontal) || anchor != nil) { at.y = (room.height - z.height) * (anchor?.y ?? 0.5); all.height = room.height }
+    if !axes.contains(.horizontal) || z.width < free.width && (axes.contains(.vertical) || anchor != nil) { at.x = (free.width - z.width) * (anchor?.x ?? 0.5); all.width = free.width }
+    if !axes.contains(.vertical) || z.height < free.height && (axes.contains(.horizontal) || anchor != nil) { at.y = (free.height - z.height) * (anchor?.y ?? 0.5); all.height = free.height }
+    if isTurned && !axes.contains(.vertical) && anchor == nil && z.width < free.width { at.x = free.width - z.width; all.width = free.width }
     ui.setContentSize(all)
+    if isTurned && isPlaced && abs(all.width - sight.maxX - before) > 0.01 {     // what is in sight stays as far from the beginning
+      let s = sight
+      isShifting = true
+      ui.jump(to: CGPoint(x: offset(CGRect(x: all.width - before - s.width, y: s.minY, width: s.width, height: s.height), .topLeading).x, y: ui.offset.y))
+      isShifting = false
+    }
     c.place(CGRect(origin: at, size: z), p)
     if !isPlaced {
       isPlaced = true
@@ -255,15 +271,17 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     while let x = p, x !== self { if x.view != nil, let f = x.frame { at.x += f.origin.x; at.y += f.origin.y }; p = x.above }
     return at
   }
+  /// The insets with the left side for `leading`, as offsets count.
+  var covers: EdgeInsets { let i = ui.insets; return context.environment.layoutDirection == .rightToLeft ? EdgeInsets(top: i.top, leading: i.trailing, bottom: i.bottom, trailing: i.leading) : i }
   /// What can be seen of the content: without what bars and margins cover.
   var sight: CGRect {
-    let i = ui.insets, o = ui.offset, z = ui.frame.size
+    let i = covers, o = ui.offset, z = ui.frame.size
     return CGRect(x: o.x + i.leading, y: o.y + i.top, width: max(0, z.width - i.leading - i.trailing), height: max(0, z.height - i.top - i.bottom))
   }
   var geometry: ScrollGeometry { ScrollGeometry(contentOffset: ui.offset, contentSize: ui.contentSize, contentInsets: ui.insets, containerSize: ui.frame.size) }
   /// The offset at which `r` stands in sight as `anchor` says, or with the least move.
   func offset(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint {
-    let s = sight, i = ui.insets, z = ui.contentSize
+    let s = sight, i = covers, z = ui.contentSize
     var to = s.origin
     if let a = anchor { to = CGPoint(x: r.minX + r.width * a.x - s.width * a.x, y: r.minY + r.height * a.y - s.height * a.y) } else {
       if r.minX < s.minX || r.width > s.width { to.x = r.minX } else if r.maxX > s.maxX { to.x = r.maxX - s.width }
@@ -306,8 +324,8 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
       switch e {
       case .top: return CGRect(x: sight.minX, y: 0, width: 0, height: 0)
       case .bottom: return CGRect(x: sight.minX, y: z.height, width: 0, height: 0)
-      case .leading: return CGRect(x: 0, y: sight.minY, width: 0, height: 0)
-      case .trailing: return CGRect(x: z.width, y: sight.minY, width: 0, height: 0)
+      case .leading: return CGRect(x: isTurned ? z.width : 0, y: sight.minY, width: 0, height: 0)
+      case .trailing: return CGRect(x: isTurned ? 0 : z.width, y: sight.minY, width: 0, height: 0)
       }
     case .id(let id): return place(of: id)
     }

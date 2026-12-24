@@ -35,9 +35,13 @@ extension _ApxNode {
     return (r.minY <= safe.minY + near ? max(0, safe.minY - all.minY) : 0, r.minX <= safe.minX + near ? max(0, safe.minX - all.minX) : 0,
             r.maxY >= safe.maxY - near ? max(0, all.maxY - safe.maxY) : 0, r.maxX >= safe.maxX - near ? max(0, all.maxX - safe.maxX) : 0)
   }
-  /// `r` and the part of the unsafe area beside it.
-  final func reachingOut(_ r: CGRect, _ edges: Edge.Set) -> CGRect {
-    let (safe, all) = safety, at = inContainer(r), near: CGFloat = 0.01
+  /// `r` and the part of the unsafe area beside it: of what the bars take, of what the keyboard does, or both.
+  final func reachingOut(_ r: CGRect, _ edges: Edge.Set, _ regions: SafeAreaRegions = .all) -> CGRect {
+    var (safe, all) = safety
+    let at = inContainer(r), near: CGFloat = 0.01
+    if let plain = context.host.withoutKeyboard?(), case let covered = plain.maxY - context.host.bounds().maxY, covered > 0 {
+      if !regions.contains(.keyboard) { all.size.height = max(0, safe.maxY - all.minY) } else if !regions.contains(.container) { all = safe; all.size.height += min(covered, max(0, plain.maxY - safe.maxY)) }
+    } else if !regions.contains(.container) { return r }
     if edges.isEmpty || safe == all { return r }
     let mirrored = context.environment.layoutDirection == .rightToLeft
     var up: CGFloat = 0, down: CGFloat = 0, left: CGFloat = 0, right: CGFloat = 0
@@ -52,9 +56,9 @@ extension _ApxNode {
 /// Has the size of its content in the safe area, and gives the content more where the two meet. UNDOCUMENTED: what does not fill the room it then has
 /// stands in the middle of it.
 final class _ApxSafeAreaIgnorer: _ApxWrapper {
-  var edges: Edge.Set = []
+  var edges: Edge.Set = [], regions = SafeAreaRegions.all
   override func arrange(_ r: CGRect) {
-    let all = reachingOut(r, edges)
+    let all = reachingOut(r, edges, regions)
     if all == r { inside.place(r, asked); return }
     let p = ProposedViewSize(width: asked.width.map { $0 + all.width - r.width } ?? all.width, height: asked.height.map { $0 + all.height - r.height } ?? all.height)
     let z = inside.size(p)
@@ -62,8 +66,8 @@ final class _ApxSafeAreaIgnorer: _ApxWrapper {
     let x = all.width == r.width ? r.midX : all.midX, y = all.height == r.height ? r.midY : all.midY
     inside.place(CGRect(x: x - z.width / 2, y: y - z.height / 2, width: z.width, height: z.height), p)
   }
-  static func make<M, C: View>(_ m: M, _ e: Edge.Set, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<M, _ApxSafeAreaIgnorer>.make(m, c, old, cx, new: { _ApxSafeAreaIgnorer($0, $1) }, tune: { w, _ in w.edges = e; w.sizeChanged() })
+  static func make<M, C: View>(_ m: M, _ e: Edge.Set, _ g: SafeAreaRegions, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxEachNode<M, _ApxSafeAreaIgnorer>.make(m, c, old, cx, new: { _ApxSafeAreaIgnorer($0, $1) }, tune: { w, _ in w.edges = e; w.regions = g; w.sizeChanged() })
   }
 }
 @frozen public struct _SafeAreaRegionsIgnoringLayout: ViewModifier {             // LAYOUT: probed
@@ -71,14 +75,13 @@ final class _ApxSafeAreaIgnorer: _ApxWrapper {
   public var regions: SafeAreaRegions
   public var edges: Edge.Set
   @inlinable public init(regions: SafeAreaRegions, edges: Edge.Set) { self.regions = regions; self.edges = edges }
-  /// The keyboard alone is no region here: the hosting view does not make room for it, so there is nothing to ignore.
-  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxSafeAreaIgnorer.make(m, m.regions.contains(.container) ? m.edges : [], c, old, cx) }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxSafeAreaIgnorer.make(m, m.edges, m.regions, c, old, cx) }
 }
 @frozen public struct _SafeAreaIgnoringLayout: ViewModifier {                    // LAYOUT: probed
   public typealias Body = Never
   public var edges: Edge.Set
   @inlinable public init(edges: Edge.Set = .all) { self.edges = edges }
-  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxSafeAreaIgnorer.make(m, m.edges, c, old, cx) }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxSafeAreaIgnorer.make(m, m.edges, .all, c, old, cx) }
 }
 
 /// Makes the safe area of its content smaller, by a view at an edge or by an amount. The content is laid out in what is left; what ignores the safe

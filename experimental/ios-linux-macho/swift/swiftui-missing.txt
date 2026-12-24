@@ -6,18 +6,11 @@ _$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvpM
 _$s7SwiftUI12TabPlacementVMa
 _$s7SwiftUI12TabPlacementVMn
 _$s7SwiftUI13DocumentGroupVMn
-_$s7SwiftUI16ToolbarTitleMenuVMn
 _$s7SwiftUI19ConcentricRectangleVMa
 _$s7SwiftUI19ConcentricRectangleVMn
 _$s7SwiftUI22PaletteSelectionEffectVMa
 _$s7SwiftUI22PaletteSelectionEffectVMn
 _$s7SwiftUI24AdaptableTabBarPlacementVMa
 _$s7SwiftUI24AdaptableTabBarPlacementVMn
-_$s7SwiftUI4TextV6LayoutVMa
-_$s7SwiftUI4TextV6LayoutVMn
 _$s7SwiftUI4TextV8ModifierOMn
-_$s7SwiftUI4TextV9LayoutKeyVMa
-_$s7SwiftUI4TextV9LayoutKeyVMn
-_$s7SwiftUI5ImageV12DynamicRangeVMa
-_$s7SwiftUI5ImageV12DynamicRangeVMn
 # Xcode 27.2's probe asks whether two anchors are equal. To be added with the anchors themselves, which are stand-ins.

@@ -1,7 +1,13 @@
-// The module Symbols: the names of the effects of SF Symbols. What shows a symbol says as a gap that it does not move.
+// The module Symbols: the names of the effects of SF Symbols. SwiftUI moves its images by them; the rest says as a gap that it does not.
 import Foundation
 
-public struct SymbolEffectConfiguration: Hashable, Sendable { let name: String; var details: [String] = [] }
+public struct SymbolEffectConfiguration: Hashable, Sendable {
+  let name: String
+  var details: [String] = []
+  /// For SwiftUI.
+  public var _apxName: String { name }
+  public var _apxDetails: [String] { details }
+}
 public protocol SymbolEffect { var configuration: SymbolEffectConfiguration { get } }
 public protocol DiscreteSymbolEffect {}
 public protocol IndefiniteSymbolEffect {}
@@ -21,6 +27,11 @@ public struct SymbolEffectOptions: Hashable, Sendable {
   public var nonRepeating: SymbolEffectOptions { with { $0.again = .never } }
   public func `repeat`(_ count: Int?) -> SymbolEffectOptions { with { $0.again = count.map { .times($0, delay: nil) } ?? .forEver } }
   public func speed(_ speed: Double) -> SymbolEffectOptions { with { $0.speed = speed } }
+  public var _apxSpeed: Double { speed }
+  /// nil: as is usual for the effect.
+  public var _apxRepeat: (forEver: Bool?, count: Int?, delay: Double) {
+    switch again { case .byDefault: (nil, nil, 0); case .never: (false, 1, 0); case .forEver: (true, nil, 0); case .times(let n, let d): (n == nil, n, d ?? 0) }
+  }
   private func with(_ f: (inout SymbolEffectOptions) -> Void) -> SymbolEffectOptions { var o = self; f(&o); return o }
 
   public struct RepeatBehavior: Hashable, Sendable {

@@ -148,11 +148,12 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
 
 - **App, scenes:** `App.main()` makes the app, attaches its properties, finds the first `WindowGroup`, calls `UIApplicationMain` with our delegate, which forwards to the `UIApplicationDelegateAdaptor`'s. The scene's callbacks give `scenePhase`, `onOpenURL`, user activities. `Settings`, `Commands`, widgets: bind, do nothing.
 - **Stacks:** by priority, then least flexible first (answers to 0 and infinity), each an equal share of the rest. Spacing 8 until measured. `position`, `offset`, grids, `ViewThatFits`, `safeAreaInset`, `GeometryReader` are layouts. Right to left mirrors in `arrange`.
-- **Text:** a list of runs that resolves with the environment into an `NSAttributedString` in a `UILabel`. Keys (`%@`, `%lld`) through `NSBundle`, plurals from `.stringsdict`. **Symbols:** none of Apple's; the runner's 187 drawings, else a box with a letter and a gap.
+- **Text:** a list of runs that resolves with the environment into an `NSAttributedString` in a `UILabel`. Keys (`%@`, `%lld`) through `NSBundle`, plurals from `.stringsdict`. **Symbols:** none of Apple's; the runner's 418 drawings, else a box with a letter and a gap.
 - **Layout:** `below` of a node is its children and the wrappers it made for their elements; what goes through a whole tree (appearance, preferences) goes over it. A node that sets `absorbs`
   while it is arranged may make content then, and nothing around it is measured again for that (`GeometryReader`). `frameInWindow` is where a node is, also in a scroll view and in a row's own
   tree. A scroll view conforms to `_ApxScroller` and calls `scrollMoved()`, for `containerRelativeFrame`, `onGeometryChange` and what else asked for a place outside. A node that takes from
   the safe area is a `_ApxSafeAreaSource`. Stacks and grids give on the guides that views in them set (`_ApxMergesGuides`); an app's own layout does not.
+- **Keyboard:** the content of a page gets the room above it (`Host.withoutKeyboard`), at once and not along with the keyboard's own movement, and the scroll view around the field in use brings that into sight.
 - **Drawing:** a shape is a `CAShapeLayer`, or painted by a view in it where its style is more than one color (`Paint.swift`); clips are corner radii or masks, `Canvas` a `drawRect:`; opacity, transforms and shadows one view
   with that property (`Effects.swift`). Blur, color effects, blend modes and what a material does with what is behind are `filters`, `compositingFilter` and `backgroundFilters` of a layer, in a form of our own that the
   renderer knows ("Effects" in `frameworks/QuartzCore/CARenderer.m`). Glass is a material with an edge. `visualEffect` and `scrollTransition` ask for the
@@ -170,7 +171,7 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
 
 ## 6. The surface and its check
 
-- `../surface.py` writes what is not implemented: `Surface/<Area>.swift`. A stand-in modifier calls `_apxGap("View.symbolEffect")` and returns `self`; a view is empty; a getter gives
+- `../surface.py` writes what is not implemented: `Surface/<Area>.swift`. A stand-in modifier calls `_apxGap("View.accessibilityRotor")` and returns `self`; a view is empty; a getter gives
   the documented default. By hand from the documentation are the constraints and frozen or free of the types (`Surface/Types.swift`) and the protocols (`Surface/Protocols.swift`).
   What is implemented **moves** out of `Surface/`; nobody leaves a copy.
 - `../check_swiftui.py`, in every build, fails when a wanted name is not exported (`../swiftui-missing.txt` may only shrink), a type is frozen against 3.3.1, or a frozen type holds an
@@ -208,25 +209,30 @@ kernel without the runner.
 | **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
-LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `Text.Layout`, `ToolbarTitleMenu`, `ConcentricRectangle`, `TabPlacement`,
+LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,
 `PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
+Documented modifiers that are not here come with iOS 18 or 26, so an app that also runs on iOS 17 asks first: `glassEffectID`, `backgroundExtensionEffect`, `tabViewCustomization`,
+`searchToolbarBehavior`, `lineHeight`, `writingToolsBehavior`, `textInputSuggestions`, `sectionActions`, `onPencilSqueeze`, `listSectionMargins`. Older and missing: `focusSection`, `focusScope`, `copyable`,
+`pasteDestination`, `onCommand` (not for a phone), `accessibilityChartDescriptor`.
 
-**Published apps**, twelve open ones, unmodified, each run for 40 s in a container without a network, under emulation (December 2026):
+**Published apps**, twelve open ones, unmodified, in a container without a network, under emulation (December 2026):
 
 | App | What happens |
 |---|---|
-| OpenJoystickDriver (SwiftUI, SDK of iOS 27) | shows its first screen, a form with a button and a field; one symbol has no drawing |
-| iGo (SwiftUI) | shows its home with chips, bar and tabs, and says that its server is not found |
-| WizardChat (SwiftUI) | shows its login with the menu of servers, and says that it cannot reach one |
-| VLC (UIKit) | shows its empty library and a sheet |
-| AltStore (UIKit, SwiftUI, Core Data) | stays up with an alert of its own: saving fails, as an empty to-many relationship that is not optional is refused, then a second store |
+| OpenJoystickDriver (SwiftUI, SDK of iOS 27) | shows its first screen, a form with a button and a field |
+| iGo (SwiftUI) | home, search and profile, and says that its server is not found |
+| WizardChat (SwiftUI) | its login with the menu of servers, the page to register, and says that it cannot reach one |
+| Bluejay (SwiftUI) | its form for a server: fields, segments that bring other rows, disclosure |
+| Kiwix (SwiftUI, Core Data) | its first page, which says that it loads data, and its settings; the button for the library ends it: a subject of its own is sent to from what it calls, without end, and why is not known |
+| VLC (UIKit) | its library, settings, network page and a sheet |
+| AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; the tab Browse has no picture, why is not known |
 | Agora | stays up; it is a web page, and there is no web view |
-| Kiwix, Bluejay, Delta | end in a crash of their own code; why is not known |
+| Delta | ends in a trap of its own code, after it was told that there is neither Metal nor OpenGL ES |
 | Clip | ends: a message of its own goes to an `NSNull`; why is not known |
 | klit (Flutter) | its engine ends the app without Metal |
 | RetroArch | not known: it did not fit into the 600 MB that the container has for files |
 
-Nobody has gone through these apps beyond the first screen.
+Nobody has gone further into these apps than the pages named.
 
 A milestone is done when its command passes from a clean build, and `tests/run.py DemoApp Notes Reader` still passes with a start no slower than before. Apps compiled here
 against `client/` prove behaviour, **not** compatibility with Xcode's builds: Counter compiled here ran while the one from Xcode crashed in its first stack.

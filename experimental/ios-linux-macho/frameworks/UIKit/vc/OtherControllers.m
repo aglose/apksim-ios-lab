@@ -205,6 +205,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 @property(nonatomic, copy) NSArray<UIActivity *> *applicationActivities;
 @end
 @implementation UIActivityViewController {
+  NSString *_subject;  // no property is documented, but apps set it by its key: the subject of a mail
   BOOL _said;
 }
 - (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray<UIActivity *> *)activities {

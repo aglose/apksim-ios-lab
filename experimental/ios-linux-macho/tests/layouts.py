@@ -3,7 +3,7 @@
 
   tests/layouts.py run LayoutProbe-ios17.ipa OUT.txt     runs it in the runner, over as many starts as it needs, and keeps what it printed
   tests/layouts.py diff XCODE.txt OURS.txt [-v]          what the probe built by Xcode says otherwise than the one built here: each line
-                                                         about a type is a layout of ours that is wrong
+                                                         about a type is a layout of ours that is wrong; at the end what we have nothing for
 
 Run both with the same libraries. What is resilient both ask the library for; the rest each has from its compiler. Bytes that no field has
 are left out where the probe could tell. Values of the same size whose bytes differ are named, and shown with -v: most have what the
@@ -88,15 +88,17 @@ def read(path):
 
 def diff(theirs, ours, verbose):
     others = 0
-    a, b, same, wrong, differ = read(theirs), read(ours), 0, 0, []
+    a, b, same, wrong, differ, gone = read(theirs), read(ours), 0, 0, [], []
     for k, x in a.items():
         what, y = k.split(" ", 1), b.get(k)
-        if y is None or x == y:
-            same += y is not None
+        if y is None or what[0] == "value" and y.startswith("0:") and not x.startswith("0:"):
+            gone += [k] if what[0] != "ended" else []  # a name that we lack, or a stand-in without fields
+        elif x == y:
+            same += 1
         elif what[0] in ("type", "copy"):
             wrong += 1
             print(f"{k}\n   xcode {x}\n   ours  {y}")
-        elif what[0] == "value" and not y.startswith("0:"):  # that is a stand-in of ours, whose type only the library knows
+        elif what[0] == "value":
             size = x.split(":")[0] != y.split(":")[0]
             others += size
             if not size:
@@ -107,6 +109,7 @@ def diff(theirs, ours, verbose):
     print(f"{same} the same; {wrong} types with another layout; {others} values of another size: a library of another Xcode may give them another type; "
           f"types that only one names: {alone}")
     print(f"{len(differ)} values with other bytes, to be looked at with -v: " + "; ".join(differ))
+    print(f"{len(gone)} that only Xcode's has something for:" + "".join(f"\n   {k}: {a[k]}" for k in gone))
     return 1 if wrong else 0
 
 

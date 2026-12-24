@@ -298,6 +298,24 @@ final class _ApxAnchorNode<Key: PreferenceKey>: _ApxNode {
 
 // MARK: Views made from a preference
 
+@frozen public struct _OverlayPreferenceModifier<Key: PreferenceKey, Content: View>: ViewModifier {      // LAYOUT: probed
+  public typealias Body = Never
+  public var transform: (Key.Value) -> Content
+  public var alignment: Alignment
+  public init(transform: @escaping (Key.Value) -> Content, alignment: Alignment = .center) { self.transform = transform; self.alignment = alignment }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxPreferenceLayer<Key, Content>._apxNode(.init(isBehind: false, alignment: m.alignment, layer: m.transform), c, old, cx)
+  }
+}
+@frozen public struct _BackgroundPreferenceModifier<Key: PreferenceKey, Content: View>: ViewModifier {   // LAYOUT: guess
+  public typealias Body = Never
+  public var transform: (Key.Value) -> Content
+  public var alignment: Alignment
+  public init(transform: @escaping (Key.Value) -> Content, alignment: Alignment = .center) { self.transform = transform; self.alignment = alignment }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxPreferenceLayer<Key, Content>._apxNode(.init(isBehind: true, alignment: m.alignment, layer: m.transform), c, old, cx)
+  }
+}
 /// The layer is made again when the value of the preference below is another one.
 struct _ApxPreferenceLayer<Key: PreferenceKey, Layer: View>: ViewModifier {
   typealias Body = Never
@@ -341,10 +359,10 @@ final class _ApxPreferenceLayerNode<Key: PreferenceKey, Layer: View>: _ApxNode {
 }
 extension View {
   nonisolated public func overlayPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View {
-    modifier(_ApxPreferenceLayer<K, V>(isBehind: false, alignment: alignment, layer: transform))
+    modifier(_OverlayPreferenceModifier<K, V>(transform: transform, alignment: alignment))
   }
   nonisolated public func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View {
-    modifier(_ApxPreferenceLayer<K, V>(isBehind: true, alignment: alignment, layer: transform))
+    modifier(_BackgroundPreferenceModifier<K, V>(transform: transform, alignment: alignment))
   }
   @inlinable nonisolated public func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View {
     modifier(_AnchorWritingModifier<A, K>(anchor: value, transform: transform))

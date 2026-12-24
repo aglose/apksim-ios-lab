@@ -289,7 +289,7 @@ final class _ApxKitGestureWrapper<R: UIGestureRecognizerRepresentable>: _ApxWrap
         coordinator = r.makeCoordinator(converter: .init(recognizer: nil))
         let g = r.makeUIGestureRecognizer(context: cx), t = Target()
         recognizer = g; target = t
-        t.run = { [unowned self] in MainActor.assumeIsolated { if let v = value, let g = recognizer { v.handleUIGestureRecognizerAction(g, context: cx) } } }
+        t.run = { [weak self] in MainActor.assumeIsolated { if let self, let v = self.value, let g = self.recognizer { v.handleUIGestureRecognizerAction(g, context: self.cx) } } }
         g.addTarget(t, action: #selector(Target.fire)); ui.addGestureRecognizer(g)
       }
       r.updateUIGestureRecognizer(recognizer!, context: cx)

@@ -58,6 +58,15 @@ final class _ApxTransactionNode: _ApxNode, _ApxTransactionScope {
   }
 }
 extension _AnimationModifier: Equatable {}
+/// What `EquatableView.animation(_:)` is.
+@frozen public struct _AnimationView<Content: View & Equatable>: View {          // LAYOUT: guess
+  public typealias Body = Never
+  public var content: Content, animation: Animation?
+  @inlinable public init(content: Content, animation: Animation?) { self.content = content; self.animation = animation }
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _AnimationModifier._apxNode(_AnimationModifier(animation: v.animation, value: v.content), v.content, old, cx)
+  }
+}
 struct _ApxAlwaysAnimation: ViewModifier {
   typealias Body = Never
   var animation: Animation?

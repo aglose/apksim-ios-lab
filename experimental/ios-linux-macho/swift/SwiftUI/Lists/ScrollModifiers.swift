@@ -213,7 +213,11 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
       return max(0, min(min(start + 1, max(start - 1, p)) * size, all - size))
     }
     let c = context, from = c.originalTarget.rect.origin
-    if c.axes.contains(.horizontal) { target.rect.origin.x = page(target.rect.minX, from.x, c.velocity.dx, c.containerSize.width, c.contentSize.width) }
+    if c.axes.contains(.horizontal) {
+      let z = c.containerSize.width, all = c.contentSize.width
+      if c.scroll?.isTurned == true { target.rect.origin.x = all - z - page(all - z - target.rect.minX, all - z - from.x, -c.velocity.dx, z, all) }
+      else { target.rect.origin.x = page(target.rect.minX, from.x, c.velocity.dx, z, all) }
+    }
     if c.axes.contains(.vertical) { target.rect.origin.y = page(target.rect.minY, from.y, c.velocity.dy, c.containerSize.height, c.contentSize.height) }
   }
 }
@@ -232,7 +236,9 @@ public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
   /// To the target view whose leading or top edge is nearest. UNDOCUMENTED how many "a few" are (3), and that automatic does not limit.
   public func updateTarget(_ target: inout ScrollTarget, context c: TargetContext) {
     guard let s = c.scroll else { return }
-    let down = !c.axes.contains(.horizontal), at = down ? target.rect.minY : target.rect.minX, from = down ? c.originalTarget.rect.minY : c.originalTarget.rect.minX
+    let down = !c.axes.contains(.horizontal), isTurned = !down && s.isTurned
+    func start(_ r: CGRect) -> CGFloat { down ? r.minY : isTurned ? r.maxX : r.minX }
+    let at = start(target.rect), from = start(c.originalTarget.rect)
     let edges = s.targets(toward: at, vertical: down)
     guard !edges.isEmpty else { return }
     func nearest(_ x: CGFloat) -> Int { edges.indices.min { abs(edges[$0] - x) < abs(edges[$1] - x) }! }
@@ -244,7 +250,7 @@ public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
       if i == start && abs(v) > 200 { i += v > 0 ? 1 : -1 }
       i = max(0, start - most, min(i, start + most, edges.count - 1))
     }
-    if down { target.rect.origin.y = edges[i] } else { target.rect.origin.x = edges[i] }
+    if down { target.rect.origin.y = edges[i] } else { target.rect.origin.x = isTurned ? edges[i] - target.rect.width : edges[i] }
   }
 }
 extension ScrollTargetBehavior where Self == PagingScrollTargetBehavior { @_alwaysEmitIntoClient public static var paging: PagingScrollTargetBehavior { PagingScrollTargetBehavior() } }
@@ -256,7 +262,7 @@ final class _ApxTargetHook: _ApxScrollHook {
   var behavior: (any ScrollTargetBehavior)?
   override func target(_ s: _ApxScrollNode, _ to: CGPoint, velocity v: CGPoint) -> CGPoint {
     guard let behavior else { return to }
-    let i = s.ui.insets, now = s.sight
+    let i = s.covers, now = s.sight
     func rect(_ o: CGPoint) -> CGRect { CGRect(x: o.x + i.leading, y: o.y + i.top, width: now.width, height: now.height) }
     var t = ScrollTarget(rect: rect(to))
     behavior.updateTarget(&t, context: ScrollTargetBehaviorContext(originalTarget: ScrollTarget(rect: rect(s.dragFrom)), velocity: CGVector(dx: v.x * 1000, dy: v.y * 1000), contentSize: s.ui.contentSize, containerSize: now.size, axes: s.axes, scroll: s))
@@ -319,7 +325,7 @@ extension _ApxScrollNode {
       while let i = n as? _ApxWrapper { n = i.inside }
       if !w.isWhole, let r = n as? _ApxRowsNode { let o = origin(ofAbove: r); for f in r.lineStarts { out.insert(f + (vertical ? o.y : o.x)) } }
     }
-    for t in targets { out.insert(vertical ? t.rect.minY : t.rect.minX) }
+    for t in targets { out.insert(vertical ? t.rect.minY : isTurned ? t.rect.maxX : t.rect.minX) }
     return out.sorted()
   }
 }
@@ -375,7 +381,7 @@ final class _ApxPositionHook: _ApxScrollHook {
   override func moved(_ s: _ApxScrollNode) {
     if s.wanted != nil || s.phase == .animating { return }
     if s.phase != .idle { byUser() }
-    let sight = s.sight, a = anchor ?? .topLeading, p = CGPoint(x: sight.minX + sight.width * a.x, y: sight.minY + sight.height * a.y)
+    let sight = s.sight, a = anchor ?? (s.isTurned ? .topTrailing : .topLeading), p = CGPoint(x: sight.minX + sight.width * a.x, y: sight.minY + sight.height * a.y)
     var best: (d: CGFloat, id: AnyHashable)?
     for t in s.targets {
       let q = CGPoint(x: t.rect.minX + t.rect.width * a.x, y: t.rect.minY + t.rect.height * a.y)

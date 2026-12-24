@@ -3,6 +3,7 @@
 import CoreGraphics
 import Combine
 import Foundation
+import QuartzCore
 import UIKit
 
 @MainActor @preconcurrency public protocol App {
@@ -24,6 +25,7 @@ class _ApxAppRunner {
   var environment = EnvironmentValues()
   private let current = _ApxScenePhase(.background)
   var phase: ScenePhase { get { current.now } set { if newValue != current.now { current.now = newValue } } }
+  var hasBeenActive = false
   init() { environment.phase = current }
   private(set) var controllers: [_ApxWindowController] = []
   /// The window group that a new window shows.
@@ -93,7 +95,11 @@ final class _ApxAppDelegate: UIResponder, UIApplicationDelegate {
   func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     let opens = own?.application?(app, didFinishLaunchingWithOptions: o) ?? true
     let c = NotificationCenter.default
-    func on(_ n: Notification.Name, _ p: ScenePhase) { c.addObserver(forName: n, object: nil, queue: nil) { _ in _ApxAppRunner.shared.phase = p } }
+    func on(_ n: Notification.Name, _ p: ScenePhase) { c.addObserver(forName: n, object: nil, queue: nil) { _ in
+      let a = _ApxAppRunner.shared!
+      a.phase = p; a.hasBeenActive = a.hasBeenActive || p == .active
+      if p == .inactive && a.hasBeenActive { CATransaction.flush() }               // the next one follows at once: without a turn between them nobody would see this one
+    } }
     on(UIApplication.didBecomeActiveNotification, .active)
     on(UIApplication.willResignActiveNotification, .inactive)
     on(UIApplication.willEnterForegroundNotification, .inactive)

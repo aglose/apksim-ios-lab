@@ -148,7 +148,9 @@ final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
   func show(_ v: Image) {
     let e = context.environment, look = v.box.look
     if let last, last != v { content(of: ui) }
-    last = v; plain = v.picture(e)
+    last = v
+    if v.isSymbol { _ = motion.show(e.symbolEffects, on: ui) }
+    plain = v.picture(e)
     let fill = ForegroundStyle._apxFill(ForegroundStyle(), e, level: 0)
     if e.isCovered { ui.image = nil; ui.covered = true } else {
       ui.covered = false
@@ -161,8 +163,11 @@ final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
     ui.layer.magnificationFilter = look.interpolation == Image.Interpolation.none ? .nearest : .linear
     ui.isAccessibilityElement = !look.isDecorative
     ui.accessibilityLabel = look.isDecorative ? nil : look.label?.string(e) ?? v.name
+    // An effect that makes the symbol larger does not take more room.
+    if v.isSymbol, motion.larger != 1, !look.isResizable, !e.isCovered { ui.image = v.picture(e, larger: motion.larger); ui.contentMode = .center }
     sizeChanged()
   }
+  private var motion = _ApxSymbolMotion()
   override func measure(_ p: ProposedViewSize) -> CGSize {
     let own = plain?.size ?? .zero
     return image?.box.look.isResizable == true ? CGSize(width: p.width ?? own.width, height: p.height ?? own.height) : own
@@ -224,6 +229,8 @@ final class _ApxImageNode: _ApxLeaf<_ApxView> {
   func show(_ i: Image) { if case .system(let n, _) = i.box.kind { ui.text = "<\(n)>" }; sizeChanged() }
   override func measure(_ p: ProposedViewSize) -> CGSize { CGSize(width: 1, height: 1) }
 }
+#endif
+
 extension Image {
   public struct DynamicRange: Hashable, Sendable {
     let level: Int
@@ -241,4 +248,3 @@ extension EnvironmentValues {
     set { if (newValue?.level ?? 0) > 0 { _apxGap("allowedDynamicRange: the screen has the standard range") }; self[_ApxKey(RangeTag.self, nil)] = newValue }
   }
 }
-#endif

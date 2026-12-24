@@ -91,11 +91,31 @@ extension WidgetConfiguration {
     public func contentMarginsDisabled() -> some WidgetConfiguration { _contentMarginsDisabled() }
 }
 
+@available(iOS 16, *)
+public struct WidgetRenderingMode: Hashable, Sendable, CustomStringConvertible {
+    public let description: String
+    public static let fullColor = Self(description: "fullColor"), accented = Self(description: "accented"), vibrant = Self(description: "vibrant")
+}
+private enum ModeKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+@available(iOS 16, *)
+extension EnvironmentValues {
+    public var widgetRenderingMode: WidgetRenderingMode {
+        get { self[ModeKey.self].map(WidgetRenderingMode.init(description:)) ?? .fullColor }
+        set { self[ModeKey.self] = newValue.description }
+    }
+}
+
 private enum FamilyKey: EnvironmentKey {
     static let defaultValue = WidgetFamily.systemMedium
 }
 extension EnvironmentValues {
     public var widgetFamily: WidgetFamily { self[FamilyKey.self] }
+    // What a view sees that no widget holds.
+    public var showsWidgetContainerBackground: Bool { true }
+    public var showsWidgetLabel: Bool { false }
+    public var widgetContentMargins: EdgeInsets { EdgeInsets() }
 }
 extension ContainerBackgroundPlacement {
     // Some Xcode clients import this getter from WidgetKit, others from SwiftUI.

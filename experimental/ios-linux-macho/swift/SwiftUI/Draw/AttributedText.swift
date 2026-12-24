@@ -106,22 +106,33 @@ final class _ApxDateStorage: _ApxTextStorage {
   let date: Date, style: Text.DateStyle
   init(_ d: Date, _ s: Text.DateStyle) { date = d; style = s }
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxDateStorage).map { $0.date == date && $0.style == style } ?? false }
-  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [_ApxTextRun(string: string(e.locale), look: l)] }
+  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [_ApxTextRun(string: string(e), look: l)] }
   override var next: Date? { style == .date || style == .time ? nil : _apxNextSecond(from: date) }
-  private func string(_ l: Locale) -> String {
-    let left = date.timeIntervalSinceNow, s = Int(abs(left).rounded())
+  private func string(_ e: EnvironmentValues) -> String {
+    let l = e.locale, left = date.timeIntervalSinceNow, s = Int(abs(left).rounded())
     switch style.kind {
     case .date, .time:
       let f = DateFormatter()
+      f.calendar = e.fullCalendar; f.timeZone = e.timeZone
       f.locale = l; f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none
       return f.string(from: date)
     case .timer: return _apxClock(s, hours: true)
-    case .relative: return Self.words(s, 2, l)
-    case .offset: return (left >= 0 ? "+" : "-") + Self.words(s, 1, l)
+    case .relative: return words(s, 2, e)
+    case .offset: return (left >= 0 ? "+" : "-") + words(s, 1, e)
     }
   }
-  private static func words(_ s: Int, _ n: Int, _ l: Locale) -> String {
-    Duration.seconds(s).formatted(.units(allowed: [.weeks, .days, .hours, .minutes, .seconds], width: .wide, maximumUnitCount: n, fractionalPart: .hide(rounded: .down)).locale(l))
+  /// From a month on in years and months, as the documentation has "1 year, 1 month".
+  private func words(_ s: Int, _ n: Int, _ e: EnvironmentValues) -> String {
+    let l = e.locale, c = e.fullCalendar, now = Date()
+    if s >= 28 * 86400 {
+      let d = c.dateComponents([.year, .month], from: min(date, now), to: max(date, now))
+      if (d.year ?? 0) > 0 || (d.month ?? 0) > 0 {
+        let f = DateComponentsFormatter()
+        f.calendar = c; f.unitsStyle = .full; f.allowedUnits = [.year, .month]; f.maximumUnitCount = n; f.zeroFormattingBehavior = .dropAll
+        if let t = f.string(from: d) { return t }
+      }
+    }
+    return Duration.seconds(s).formatted(.units(allowed: [.weeks, .days, .hours, .minutes, .seconds], width: .wide, maximumUnitCount: n, fractionalPart: .hide(rounded: .down)).locale(l))
   }
 }
 /// The next time that is whole seconds from `d`, a little after it.
@@ -155,7 +166,8 @@ final class _ApxIntervalStorage: _ApxTextStorage {
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxIntervalStorage).map { $0.from == from && $0.to == to } ?? false }
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
     let f = DateIntervalFormatter()
-    f.locale = e.locale; f.dateStyle = Calendar.current.isDate(from, inSameDayAs: to) ? .none : .medium; f.timeStyle = .short
+    f.calendar = e.fullCalendar; f.timeZone = e.timeZone
+    f.locale = e.locale; f.dateStyle = e.fullCalendar.isDate(from, inSameDayAs: to) ? .none : .medium; f.timeStyle = .short
     return [_ApxTextRun(string: f.string(from: from, to: to), look: l)]
   }
 }

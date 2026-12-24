@@ -166,6 +166,10 @@ private struct Lookup {
     }
 
     func attributed(_ index: Bool) throws -> AttributedString {
+        let text = try unagreed(index)
+        return text.runs.contains { $0.inflect != nil } ? text.agreed(locale.language.languageCode?.identifier ?? "en") : text
+    }
+    private func unagreed(_ index: Bool) throws -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace)
         guard !values.isEmpty else { return try AttributedString(markdown: format as! String, options: options) }
         if NSString._apxIsPlural(format) { return try AttributedString(markdown: string(), options: options) }
@@ -302,7 +306,7 @@ extension AttributedString {
     @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
     public struct LocalizationOptions: @unchecked Sendable {
         public var replacements: [any CVarArg]?
-        /// Agreement in gender and number is Apple's grammar engine's: the text stays as the table has it.
+        /// See Inflection.swift.
         public var inflect = false
         public var applyReplacementIndexAttribute = false
         public init() {}
@@ -331,9 +335,8 @@ extension AttributedString {
     public init(localized resource: LocalizedStringResource, options: LocalizationOptions) {
         self.init(Lookup(resource, options.replacements), options.applyReplacementIndexAttribute)
     }
-    /// The text in the language of the resource's locale, as it is.
     @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-    public func inflected() -> AttributedString { self }
+    public func inflected() -> AttributedString { agreed("en") }
 }
 
 /// Apart from the generic function that has the value: the compiler fails when it makes an object of a ReferenceConvertible there.
