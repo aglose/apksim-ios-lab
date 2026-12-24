@@ -102,6 +102,8 @@ final class _ApxPageController: UIHostingController<AnyView> {
   /// Makes the tree now, so that what the page says is known before it is on the screen.
   func make() {
     guard let v = page else { return }
+    // Laid out in no room at all, rows would be made for nothing. The container gives it its own size later.
+    if v.bounds.isEmpty, let r = owner?.context.host.container?.bounds, !r.isEmpty { v.frame = r }
     v.host.owner = owner
     v.make()
     if let h = host { bars.read(h, self) }

@@ -32,6 +32,8 @@ final class _ApxHiddenTree {
 final class _ApxAlertNode: _ApxNode {
   var modifier: _ApxAlertModifier!
   private var alert: UIAlertController?, tree: _ApxHiddenTree?, id: AnyHashable?, isAsked = false, isLeaving = false, fields: [(shown: UITextField, own: UITextField)] = [], shown: [UIAlertAction] = []
+  /// The field that had the keyboard: it gets it back.
+  private weak var typing: UIView?
   var isBusy: Bool { alert != nil || isAsked }
 
   func set() {
@@ -86,6 +88,7 @@ final class _ApxAlertNode: _ApxNode {
       a.addAction(u); return u
     }
     if let p = a.popoverPresentationController { let (v, r) = _apxPlace(self); p.sourceView = v; p.sourceRect = r }
+    typing = context.host.container?.window.flatMap(_apxFocused)
     c.present(a, animated: true)
   }
   private func add(_ f: UITextField, _ a: UIAlertController) {
@@ -109,6 +112,8 @@ final class _ApxAlertNode: _ApxNode {
     alert = nil; tree = nil; isLeaving = false; fields = []; shown = []
     if byUser && isAlive && modifier.isPresented { modifier.ended() }
     run()
+    if isAlive, let typing, let w = typing.window, _apxFocused(in: w) == nil { typing.becomeFirstResponder() }
+    typing = nil
     t?.end()
     _ApxPresenter.next()
     if isAlive && !byUser && modifier.isPresented { set() }
@@ -118,6 +123,7 @@ final class _ApxAlertNode: _ApxNode {
     super.end()
   }
 }
+private func _apxFocused(in v: UIView) -> UIView? { v.isFirstResponder ? v : v.subviews.lazy.compactMap(_apxFocused).first }
 /// The texts below a node, one for each.
 private func _apxTitles(_ n: _ApxNode) -> [String] { n is _ApxTextNode ? [_apxTitle(n)] : n.children.flatMap(_apxTitles).filter { !$0.isEmpty } }
 
