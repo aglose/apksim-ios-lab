@@ -94,7 +94,7 @@ extension Text {
   init(_apx s: _ApxTextStorage) { self.init(_apx: ""); storage = .other(s) }
   public init(_ attributedContent: AttributedString) { self.init(_apx: _ApxAttributedStorage(attributedContent)) }
   public init<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(_apx: _ApxFormatStorage(input, format)) }
-  @available(iOS 16, *) public init(_ resource: LocalizedStringResource) { self.init(_apx: _ApxResourceStorage(resource)) }
+  @available(iOS 16, *) @_disfavoredOverload public init(_ resource: LocalizedStringResource) { self.init(_apx: _ApxResourceStorage(resource)) }
 }
 
 extension Color { public init(_ resource: ColorResource) { self.init(resource._apx.name, bundle: resource._apx.bundle) } }

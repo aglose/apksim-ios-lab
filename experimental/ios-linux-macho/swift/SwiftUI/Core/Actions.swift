@@ -167,7 +167,7 @@ extension View {
   @_alwaysEmitIntoClient nonisolated public func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View {
     modifier(_TaskModifier(priority: priority, action: action))
   }
-  @_alwaysEmitIntoClient nonisolated public func task<T: Equatable>(id value: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View {
+  nonisolated public func task<T: Equatable>(id value: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View {
     modifier(_TaskValueModifier(value: value, priority: priority, action: action))
   }
 }

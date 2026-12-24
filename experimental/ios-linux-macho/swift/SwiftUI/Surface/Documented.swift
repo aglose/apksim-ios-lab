@@ -270,6 +270,9 @@ extension Stepper {
     nonisolated public init<V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) { self.init(value: value, in: bounds, step: step, onEditingChanged: { _ in }, label: label) }
 }
 extension Slider {
+    @_disfavoredOverload nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) where V.Stride: BinaryFloatingPoint, ValueLabel == EmptyView {
+        self.init(value: value, in: bounds, step: step, label: label, onEditingChanged: onEditingChanged)
+    }
     nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint, ValueLabel == EmptyView {
         self.value = Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }); self.bounds = Double(bounds.lowerBound)...Double(bounds.upperBound); self.label = label(); self.onEditingChanged = onEditingChanged
     }
@@ -326,8 +329,8 @@ extension Picker where Label == SwiftUI.Label<Text, Image> {
 extension ProgressView where CurrentValueLabel == EmptyView, Label: View {
     nonisolated public init(@ViewBuilder label: () -> Label) { self.label = label() }
 }
-extension ProgressView where Label == Text, CurrentValueLabel == EmptyView {
-    nonisolated public init<V: BinaryFloatingPoint>(_ titleKey: LocalizedStringKey, value: V?, total: V = 1) { fraction = value.map { Double($0 / total) }; label = Text(titleKey) }
+extension ProgressView {
+    nonisolated public init<V: BinaryFloatingPoint>(_ titleKey: LocalizedStringKey, value: V?, total: V = 1) where Label == Text, CurrentValueLabel == EmptyView { fraction = value.map { Double($0 / total) }; label = Text(titleKey) }
 }
 extension ProgressView {
     nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label) where CurrentValueLabel == EmptyView { fraction = value.map { Double($0 / total) }; self.label = label() }
@@ -449,7 +452,7 @@ extension View {
     nonisolated public func badge(_ label: Text?) -> some View { _apxGap("View.badge"); return self }
     nonisolated public func badge(_ key: LocalizedStringKey?) -> some View { _apxGap("View.badge"); return self }
     @_disfavoredOverload nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some View { _apxGap("View.badge"); return self }
-    nonisolated public func alert<A: View>(isPresented: Binding<Bool>, error: (some LocalizedError)?, @ViewBuilder actions: () -> A) -> some View { alert(error?.errorDescription ?? "", isPresented: isPresented, actions: actions) }
+    nonisolated public func alert<E: LocalizedError, A: View>(isPresented: Binding<Bool>, error: E?, @ViewBuilder actions: () -> A) -> some View { alert(error?.errorDescription ?? "", isPresented: isPresented, actions: actions) }
     nonisolated public func alert<E: LocalizedError, A: View, M: View>(isPresented: Binding<Bool>, error: E?, @ViewBuilder actions: (E) -> A, @ViewBuilder message: (E) -> M) -> some View {
         alert(Text(verbatim: error?.errorDescription ?? ""), isPresented: isPresented, presenting: error, actions: actions, message: message)
     }
@@ -526,7 +529,8 @@ extension View {
     nonisolated public func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, perform action: @escaping () -> Void, onPressingChanged: ((Bool) -> Void)? = nil) -> some View {
         onLongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance, pressing: onPressingChanged, perform: action)
     }
-    nonisolated public func phaseAnimator<P: Equatable, C: View>(_ phases: some Sequence<P>, @ViewBuilder content: @escaping (Self, P) -> C, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
+    nonisolated public func phaseAnimator<P: Equatable, C: View>(_ phases: some Sequence<P>, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> C, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
+    nonisolated public func phaseAnimator<P: Equatable, T: Equatable, C: View>(_ phases: some Sequence<P>, trigger: T, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> C, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { _apxGap("View.phaseAnimator"); return self }
     nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View { _apxGap("View.accessibilityRemoveTraits"); return self }
     nonisolated public func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }
     nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> some View { _apxGap("View.accessibilityAction"); return self }
