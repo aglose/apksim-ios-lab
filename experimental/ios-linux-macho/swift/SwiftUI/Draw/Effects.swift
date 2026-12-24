@@ -112,6 +112,18 @@ class _ApxEffect: _ApxWrapper {
     }
   }
 }
+@frozen public struct _ProjectionEffect: ViewModifier {   // LAYOUT: probed
+  public typealias Body = Never
+  public var transform: ProjectionTransform
+  @inlinable public init(transform: ProjectionTransform) { self.transform = transform }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxTransformEffect._apxNode(_ApxTransformEffect(t: m.transform), c, old, cx) }
+}
+@frozen public struct _TransformEffect: ViewModifier {   // LAYOUT: probed
+  public typealias Body = Never
+  public var transform: CGAffineTransform
+  @inlinable public init(transform: CGAffineTransform) { self.transform = transform }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxTransformEffect._apxNode(_ApxTransformEffect(t: ProjectionTransform(m.transform)), c, old, cx) }
+}
 struct _ApxTransformEffect: ViewModifier {
   typealias Body = Never
   var t: ProjectionTransform
@@ -208,6 +220,46 @@ struct _ApxColorEffect: ViewModifier {
   public var amount: Double
   @inlinable public init(amount: Double) { self.amount = amount }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .saturation(m.amount)), c, old, cx) }
+}
+@frozen public struct _BrightnessEffect: ViewModifier {      // LAYOUT: probed
+  public typealias Body = Never
+  public var amount: Double
+  @inlinable public init(amount: Double) { self.amount = amount }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .brightness(m.amount)), c, old, cx) }
+}
+@frozen public struct _ContrastEffect: ViewModifier {        // LAYOUT: probed
+  public typealias Body = Never
+  public var amount: Double
+  @inlinable public init(amount: Double) { self.amount = amount }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .contrast(m.amount)), c, old, cx) }
+}
+@frozen public struct _GrayscaleEffect: ViewModifier {       // LAYOUT: probed
+  public typealias Body = Never
+  public var amount: Double
+  @inlinable public init(amount: Double) { self.amount = amount }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .saturation(1 - m.amount)), c, old, cx) }
+}
+@frozen public struct _HueRotationEffect: ViewModifier {     // LAYOUT: probed
+  public typealias Body = Never
+  public var angle: Angle
+  @inlinable public init(angle: Angle) { self.angle = angle }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .hue(m.angle.radians)), c, old, cx) }
+}
+@frozen public struct _ColorInvertEffect: ViewModifier {     // LAYOUT: probed
+  public typealias Body = Never
+  @inlinable public init() {}
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .inversion), c, old, cx) }
+}
+@frozen public struct _ColorMultiplyEffect: ViewModifier {   // LAYOUT: probed
+  public typealias Body = Never
+  public var color: Color
+  @inlinable public init(color: Color) { self.color = color }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .multiply(m.color)), c, old, cx) }
+}
+@frozen public struct _LuminanceToAlphaEffect: ViewModifier { // LAYOUT: probed
+  public typealias Body = Never
+  @inlinable public init() {}
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxColorEffect._apxNode(_ApxColorEffect(kind: .luminance), c, old, cx) }
 }
 @frozen public struct _BlendModeEffect: ViewModifier {                           // LAYOUT: probed
   public typealias Body = Never
@@ -353,20 +405,20 @@ extension View {
   @inlinable nonisolated public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some View {
     modifier(_Rotation3DEffect(angle: angle, axis: axis, anchor: anchor, anchorZ: anchorZ, perspective: perspective))
   }
-  nonisolated public func projectionEffect(_ transform: ProjectionTransform) -> some View { modifier(_ApxTransformEffect(t: transform)) }
-  nonisolated public func transformEffect(_ transform: CGAffineTransform) -> some View { projectionEffect(ProjectionTransform(transform)) }
+  nonisolated public func projectionEffect(_ transform: ProjectionTransform) -> some View { modifier(_ProjectionEffect(transform: transform)) }
+  nonisolated public func transformEffect(_ transform: CGAffineTransform) -> some View { modifier(_TransformEffect(transform: transform)) }
   @inlinable nonisolated public func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View {
     modifier(_ShadowEffect(color: color, radius: radius, offset: CGSize(width: x, height: y)))
   }
   @inlinable nonisolated public func blur(radius: CGFloat, opaque: Bool = false) -> some View { modifier(_BlurEffect(radius: radius, isOpaque: opaque)) }
   @inlinable nonisolated public func saturation(_ amount: Double) -> some View { modifier(_SaturationEffect(amount: amount)) }
-  nonisolated public func brightness(_ amount: Double) -> some View { modifier(_ApxColorEffect(kind: .brightness(amount))) }
-  nonisolated public func contrast(_ amount: Double) -> some View { modifier(_ApxColorEffect(kind: .contrast(amount))) }
-  nonisolated public func grayscale(_ amount: Double) -> some View { modifier(_ApxColorEffect(kind: .saturation(1 - amount))) }
-  nonisolated public func hueRotation(_ angle: Angle) -> some View { modifier(_ApxColorEffect(kind: .hue(angle.radians))) }
-  nonisolated public func colorInvert() -> some View { modifier(_ApxColorEffect(kind: .inversion)) }
-  nonisolated public func colorMultiply(_ color: Color) -> some View { modifier(_ApxColorEffect(kind: .multiply(color))) }
-  nonisolated public func luminanceToAlpha() -> some View { modifier(_ApxColorEffect(kind: .luminance)) }
+  nonisolated public func brightness(_ amount: Double) -> some View { modifier(_BrightnessEffect(amount: amount)) }
+  nonisolated public func contrast(_ amount: Double) -> some View { modifier(_ContrastEffect(amount: amount)) }
+  nonisolated public func grayscale(_ amount: Double) -> some View { modifier(_GrayscaleEffect(amount: amount)) }
+  nonisolated public func hueRotation(_ angle: Angle) -> some View { modifier(_HueRotationEffect(angle: angle)) }
+  nonisolated public func colorInvert() -> some View { modifier(_ColorInvertEffect()) }
+  nonisolated public func colorMultiply(_ color: Color) -> some View { modifier(_ColorMultiplyEffect(color: color)) }
+  nonisolated public func luminanceToAlpha() -> some View { modifier(_LuminanceToAlphaEffect()) }
   @inlinable nonisolated public func blendMode(_ blendMode: BlendMode) -> some View { modifier(_BlendModeEffect(blendMode: blendMode)) }
   @inlinable nonisolated public func compositingGroup() -> some View { modifier(_CompositingGroupEffect()) }
   /// The picture is the same as without it; `opaque` and `colorMode` are about how it is made.

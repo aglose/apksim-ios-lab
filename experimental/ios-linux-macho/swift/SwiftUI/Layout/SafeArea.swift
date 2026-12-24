@@ -140,13 +140,18 @@ final class _ApxInsetWrapper: _ApxWrapper, _ApxSafeAreaSource {
     sizeChanged()
   }
 }
-public struct _InsetViewModifier<Inset: View>: ViewModifier {
+@frozen public struct _InsetViewModifier<Inset: View>: ViewModifier {           // LAYOUT: probed
   public typealias Body = Never
-  var content: Inset, edge: Edge, alignment: Alignment, spacing: CGFloat?
+  @usableFromInline var content: Inset
+  @usableFromInline var regions: SafeAreaRegions
+  @usableFromInline var spacing: CGFloat?
+  @usableFromInline var edge: Edge
+  @usableFromInline var alignment: _ApxAlignmentKey
+  init(_ c: Inset, _ e: Edge, _ a: _ApxAlignmentKey, _ s: CGFloat?) { content = c; regions = .container; edge = e; alignment = a; spacing = s }
   /// UNDOCUMENTED: the spacing when none is given: none.
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEachNode<Self, _ApxInsetWrapper>.make(m, c, old, cx, new: { _ApxInsetWrapper($0, $1) }, tune: { w, m in
-      w.edge = m.edge; w.alignment = m.alignment; w.spacing = m.spacing ?? 0; w.show(m.content)
+      w.edge = m.edge; w.alignment = m.alignment.isVertical ? Alignment(horizontal: .center, vertical: VerticalAlignment(m.alignment.id)) : Alignment(horizontal: HorizontalAlignment(m.alignment.id), vertical: .center); w.spacing = m.spacing ?? 0; w.show(m.content)
     })
   }
 }
@@ -164,17 +169,17 @@ public struct SafeAreaPaddingModifier: ViewModifier {
 }
 extension View {
   public func safeAreaInset<T>(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> T) -> some View where T: View {
-    modifier(_InsetViewModifier(content: content(), edge: edge == .top ? .top : .bottom, alignment: Alignment(horizontal: alignment, vertical: .center), spacing: spacing))
+    modifier(_InsetViewModifier(content(), edge == .top ? .top : .bottom, alignment.key, spacing))
   }
   public func safeAreaInset<T>(edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> T) -> some View where T: View {
-    modifier(_InsetViewModifier(content: content(), edge: edge == .leading ? .leading : .trailing, alignment: Alignment(horizontal: .center, vertical: alignment), spacing: spacing))
+    modifier(_InsetViewModifier(content(), edge == .leading ? .leading : .trailing, alignment.key, spacing))
   }
   /// As an inset; the blur at the edge of what scrolls under it is not drawn.
   public func safeAreaBar<T>(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> T) -> some View where T: View {
-    modifier(_InsetViewModifier(content: content(), edge: edge == .top ? .top : .bottom, alignment: Alignment(horizontal: alignment, vertical: .center), spacing: spacing))
+    modifier(_InsetViewModifier(content(), edge == .top ? .top : .bottom, alignment.key, spacing))
   }
   public func safeAreaBar<T>(edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> T) -> some View where T: View {
-    modifier(_InsetViewModifier(content: content(), edge: edge == .leading ? .leading : .trailing, alignment: Alignment(horizontal: .center, vertical: alignment), spacing: spacing))
+    modifier(_InsetViewModifier(content(), edge == .leading ? .leading : .trailing, alignment.key, spacing))
   }
   public func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View { modifier(_SafeAreaRegionsIgnoringLayout(regions: regions, edges: edges)) }
   nonisolated public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> some View { modifier(_SafeAreaIgnoringLayout(edges: edges)) }

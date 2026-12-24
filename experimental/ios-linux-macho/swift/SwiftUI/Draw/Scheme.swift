@@ -6,7 +6,7 @@ import UIKit
 
 extension View {
   /// UNDOCUMENTED: of several, the last that changed.
-  nonisolated public func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View { preference(key: PreferredColorSchemeKey.self, value: colorScheme).modifier(_ApxPreferredScheme(scheme: colorScheme)) }
+  nonisolated public func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View { preference(key: PreferredColorSchemeKey.self, value: colorScheme) }
 }
 struct _ApxPreferredScheme: ViewModifier {
   typealias Body = Never
@@ -14,6 +14,7 @@ struct _ApxPreferredScheme: ViewModifier {
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxPreferredSchemeNode ?? _ApxPreferredSchemeNode(cx)
     n.context = cx
+    if n !== old { _apxWritten(PreferredColorSchemeKey.self) }
     if n !== old || n.scheme != m.scheme { n.scheme = m.scheme; n.tell(m.scheme) }
     n.only(c, cx); return n
   }
@@ -32,6 +33,7 @@ final class _ApxPreferredSchemeNode: _ApxNode {
       if c?.presentingViewController == nil { self.context.host.container?.window?.overrideUserInterfaceStyle = s == nil ? .unspecified : s == .dark ? .dark : .light }
     }
   }
+  override func preference<P: PreferenceKey>(_ k: P.Type) -> P.Value? { k == PreferredColorSchemeKey.self ? (scheme as! P.Value) : super.preference(k) }
   private var controller: UIViewController? {
     var r: UIResponder? = context.host.container
     while let x = r { if let c = x as? UIViewController { return c }; r = x.next }

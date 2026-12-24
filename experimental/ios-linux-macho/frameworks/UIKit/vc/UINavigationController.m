@@ -34,6 +34,12 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 @implementation ApxPopGate
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return [_owner _apxBackVisible]; }
 - (void)handleNavigationTransition:(UIPanGestureRecognizer *)pan { [_owner _apxEdgePan:pan]; }
+// UNDOCUMENTED: at the edge going back comes before what scrolls only sideways.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)b {
+  UIScrollView *s = [b.view isKindOfClass:[UIScrollView class]] ? (UIScrollView *)b.view : nil;
+  return s && s.panGestureRecognizer == b && (s.alwaysBounceHorizontal || s.contentSize.width > s.bounds.size.width) &&
+         !s.alwaysBounceVertical && s.contentSize.height <= s.bounds.size.height;
+}
 @end
 
 // Of the gestures that hide the bars: they work beside those of the content, but not on controls and bars.

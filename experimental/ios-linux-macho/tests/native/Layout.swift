@@ -198,6 +198,37 @@ func thousand() {
 }
 
 let layoutTests: [(String, () -> Void)] = [
-  ("layers", layers), ("placing", placing), ("guides", guides), ("geometry", geometry), ("measures", measures), ("anchors", anchors), ("fitting", fitting), ("safe area", safeArea), ("grids", grids),
+  ("layers", layers), ("subviews", subviews), ("placing", placing), ("guides", guides), ("geometry", geometry), ("measures", measures), ("anchors", anchors), ("fitting", fitting), ("safe area", safeArea), ("grids", grids),
   ("scrolling", scrolling), ("thousand rows", thousand),
 ]
+
+private struct NoteKey: ContainerValueKey { static var defaultValue: Int { 0 } }
+extension ContainerValues { fileprivate var note: Int { get { self[NoteKey.self] } set { self[NoteKey.self] = newValue } } }
+private struct Pieces: View {
+  @State var n = 1
+  var body: some View {
+    VStack(spacing: 0) {
+      Button { n += 1 } label: { word("n\(n)") }
+      Group(subviews: Group { word("a").containerValue(\.note, 3); ForEach(0..<n, id: \.self) { word("f\($0)") } }) { all in
+        word("\(all.count) \(all[0].containerValues.note) \(all[1].containerValues.note)")
+        all.last
+        all.prefix(1)
+      }
+      ForEach(subviews: Group { word("x"); word("y").tag(7) }) { s in HStack(spacing: 0) { word("-"); s; if s.containerValues.hasTag(7) { word("t") } } }
+    }
+  }
+}
+private struct Parts: View {
+  var body: some View {
+    VStack(spacing: 0) {
+      Group(sections: Group { word("a"); word("b"); Section("h") { word("c") }; word("d") }) { all in word("\(all.count)"); all[0].content; all[1].header; all[1].content; all[2].content }
+      ForEach(sections: Group { Section("i") { word("e"); word("f") } }) { s in s.header; word("\(s.content.count)") }
+    }
+  }
+}
+func subviews() {
+  let w = _ApxTestWindow(Pieces())
+  expect(w.texts, ["n1", "2 3 0", "f0", "a", "-", "x", "-", "y", "t"])
+  w.tap("n1"); expect(w.texts, ["n2", "3 3 0", "f1", "a", "-", "x", "-", "y", "t"], "one more view in the content")
+  expect(_ApxTestWindow(Parts()).texts, ["3", "a", "b", "h", "c", "d", "i", "2"])
+}

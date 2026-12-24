@@ -13,7 +13,7 @@ public enum AsyncImagePhase {
   let url: URL?, scale: CGFloat, transaction: Transaction, content: (AsyncImagePhase) -> Content
   init(_ u: URL?, _ s: CGFloat, _ t: Transaction, _ c: @escaping (AsyncImagePhase) -> Content) { url = u; scale = s; transaction = t; content = c }
 }
-@frozen public struct AsyncImage<Content: View>: View {                          // LAYOUT: probed
+public struct AsyncImage<Content: View>: View {                                  // LAYOUT: probed; not @frozen (tests/layouts.py)
   public typealias Body = Never
   @usableFromInline var _apx: _ApxAsyncImage<Content>
   nonisolated public init(url: URL?, scale: CGFloat = 1, transaction: Transaction = Transaction(), @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) { _apx = _ApxAsyncImage(url, scale, transaction, content) }

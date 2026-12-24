@@ -138,6 +138,7 @@ extension ForEach where Content: View {
 extension ForEach: View where Content: View {
   public typealias Body = Never
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    if let late = v.data as? any _ApxLateElements { return AnyView._apxNode(late._apxShown, old, cx) }
     let n = old as? _ApxForEachNode<Data, ID, Content> ?? _ApxForEachNode(v, cx)
     n.take(v, cx); return n
   }

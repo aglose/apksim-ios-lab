@@ -32,6 +32,10 @@ final class _ApxPreferenceNode<K: PreferenceKey>: _ApxNode {
   public var value: Key.Value
   @inlinable public init(key: Key.Type = Key.self, value: Key.Value) { self.value = value }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+#if canImport(UIKit)
+    // `preferredColorScheme` in an app is this and nothing more.
+    if Key.self == PreferredColorSchemeKey.self { return _ApxPreferredScheme._apxNode(_ApxPreferredScheme(scheme: m.value as! ColorScheme?), c, old, cx) }
+#endif
     let n = old as? _ApxPreferenceNode<Key> ?? _ApxPreferenceNode(m.value, cx)
     n.context = cx
     if !Key._preferenceValuesEqual(n.value, m.value) { cx.host.schedule(looking: true) }

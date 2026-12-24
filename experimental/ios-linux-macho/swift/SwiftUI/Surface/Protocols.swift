@@ -48,11 +48,6 @@ extension Animatable where Self: VectorArithmetic {
 
 // MARK: Layout
 
-public protocol ContainerValueKey {
-    associatedtype Value
-    static var defaultValue: Value { get }
-}
-
 // MARK: Drawing
 
 /// Works from what a style of the app has, `resolve(in:)`. DESIGN.md, 7.3.

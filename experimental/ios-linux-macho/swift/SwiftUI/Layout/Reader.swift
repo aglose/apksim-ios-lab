@@ -353,3 +353,11 @@ extension View {
     modifier(_ApxAnchorTransformModifier<A, K>(anchor: value, transform: transform))
   }
 }
+
+/// Of the names that apps have for `overlayPreferenceValue`. What is in them is not known yet: they show nothing and say so.
+public struct _PreferenceValue<Key: PreferenceKey> { var _apx = 0 }
+public struct _PreferenceReadingView<Key: PreferenceKey, Content: View>: View {
+  public typealias Body = Never
+  var _apx = 0
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _apxGap("_PreferenceReadingView"); return EmptyView._apxNode(EmptyView(), old, cx) }
+}

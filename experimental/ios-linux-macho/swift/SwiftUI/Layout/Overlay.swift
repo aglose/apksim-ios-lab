@@ -88,18 +88,34 @@ extension View {
     _ApxLayerWrapper.make(m, behind: true, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .container, edges: $0.ignoresSafeAreaEdges)) }
   }
 }
-public struct _OverlayStyleModifier<Style: ShapeStyle>: ViewModifier {
+@frozen public struct _OverlayStyleModifier<Style: ShapeStyle>: ViewModifier {   // LAYOUT: probed
   public typealias Body = Never
-  var style: Style, ignoresSafeAreaEdges: Edge.Set
+  @usableFromInline var style: Style
+  @usableFromInline var ignoresSafeAreaEdges: Edge.Set
+  init(style: Style, ignoresSafeAreaEdges: Edge.Set) { self.style = style; self.ignoresSafeAreaEdges = ignoresSafeAreaEdges }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxLayerWrapper.make(m, behind: false, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .container, edges: $0.ignoresSafeAreaEdges)) }
   }
 }
-public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewModifier {
+@frozen public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewModifier { // LAYOUT: guess: as the next one
   public typealias Body = Never
-  var style: Style, shape: Bounds, fillStyle: FillStyle
+  public var style: Style
+  public var shape: Bounds
+  public var fillStyle: FillStyle
+  @inlinable public init(style: Style, shape: Bounds, fillStyle: FillStyle) { self.style = style; self.shape = shape; self.fillStyle = fillStyle }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxLayerWrapper.make(m, behind: true, c, old, cx, .center) { _ShapeView(shape: $0.shape, style: $0.style, fillStyle: $0.fillStyle) }
+  }
+}
+/// What an app has for `overlay(_:in:)` has these fields (LayoutProbe). The name is a guess, after the one for the background.
+@frozen public struct _OverlayShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewModifier { // LAYOUT: probed
+  public typealias Body = Never
+  public var style: Style
+  public var shape: Bounds
+  public var fillStyle: FillStyle
+  @inlinable public init(style: Style, shape: Bounds, fillStyle: FillStyle) { self.style = style; self.shape = shape; self.fillStyle = fillStyle }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxLayerWrapper.make(m, behind: false, c, old, cx, .center) { _ShapeView(shape: $0.shape, style: $0.style, fillStyle: $0.fillStyle) }
   }
 }
 @frozen public struct _InsettableBackgroundShapeModifier<Style: ShapeStyle, Bounds: InsettableShape>: ViewModifier { // LAYOUT: probed
