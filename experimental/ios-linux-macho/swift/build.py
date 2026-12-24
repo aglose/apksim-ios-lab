@@ -387,14 +387,14 @@ class Build:
         self.write(LIB / "libswiftCombine.tbd", (STUBS / "Combine.framework/Combine.tbd").read_text())
 
     # ---- Apps (build.py) ----
-    def app(self, module, sources, out, flags=()):
+    def app(self, module, sources, out, flags=(), first=MIN_IOS):
         """The Swift code of an app or of a framework in it as Xcode compiles it: one object file, MODULE.swiftmodule for the
-        modules after it, and MODULE-Swift.h for Objective-C code."""
+        modules after it, and MODULE-Swift.h for Objective-C code. `first` is the first iOS that the app is for."""
         sources, bridge = sorted(sources), sorted(h for p in {s.parent for s in sources} for h in p.glob("*-Bridging-Header.h"))
         out.mkdir(parents=True, exist_ok=True)
         obj, header = out / f"{module}.swift.o", out / f"{module}-Swift.h"
         optimize = [] if any(str(f).startswith("-O") for f in flags) else ["-O"]
-        cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, *optimize, "-wmo", "-module-name", module,
+        cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", f"arm64-apple-ios{first}", *optimize, "-wmo", "-module-name", module,
                "-swift-version", "5", "-enable-objc-interop", *self.where(), "-I", MODULES, "-I", OUT / "client", "-I", out,
                "-I", self.shims, "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                "-disable-autolinking-runtime-compatibility-concurrency",

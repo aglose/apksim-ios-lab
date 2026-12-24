@@ -279,6 +279,29 @@ def fixtures(named=()):
     return {p.name: p for p in folders if p.name in UI_READY or p.name in named or not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
 
 
+def compile_fixture(compiler, folder, sources, made, flags):
+    """A fixture of swift/fixtures, for the first iOS that has what it uses, as swift/fixtures/build.py has Xcode do it. Without `#Preview`,
+    whose macro is a part of Xcode. LayoutProbe names more than there is: what does not compile is taken out of a copy and named."""
+    fixture, name, gone = load(HERE / "swift" / "fixtures" / "build.py"), folder.name, {}
+    copy = OUT / "appswift" / f"{name}-source" / name
+    shutil.rmtree(copy, ignore_errors=True)
+    copy.mkdir(parents=True)
+    for p in sources:
+        (copy / p.name).write_text(re.sub(r"^#Preview\b.*$", "", p.read_text(), flags=re.M))
+    while True:
+        try:
+            made = compiler.app(name, copy.glob("*.swift"), made, flags, f"{fixture.APPS.get(name, 15)}.0")
+        except SystemExit as e:
+            more = fixture.drop(copy, str(e.code)) if name == fixture.PROBE else {}
+            if not more:
+                raise
+            gone.update(more)
+            continue
+        if gone:
+            print(f"{name}: without {len(gone)} steps that do not compile here: {'; '.join(gone)}")
+        return made
+
+
 def build_app(folder):
     name = folder.name
     third = third_party().Parts(sys.modules[__name__], folder) if folder.parent.parent.name == "thirdparty" else None
@@ -315,7 +338,8 @@ def build_app(folder):
             done += own
             flags_file = part / "SWIFTFLAGS"
             if own:
-                swift[part] = compiler.app(part.name, own, made, flags_file.read_text().split() if flags_file.exists() else [])
+                flags = flags_file.read_text().split() if flags_file.exists() else []
+                swift[part] = compile_fixture(compiler, folder, own, made, flags) if folder.parent.name == "fixtures" else compiler.app(part.name, own, made, flags)
         incs.append(str(made))
         key += stamp(sorted(made.glob("*.h")))
         cxx += ["-L", OUT / "swift" / "lib", "-F", OUT / "swift" / "frameworks", "-F", made]  # the object names what it needs
