@@ -1134,7 +1134,7 @@ const ApxSym apx_syms_system[] = {
     AS("_pthread_rwlockattr_init", zero), AS("_pthread_rwlockattr_destroy", zero), AS("_pthread_rwlockattr_setpshared", zero),
     AS("_pthread_condattr_init", zero), AS("_pthread_condattr_destroy", zero), AS("_pthread_condattr_setpshared", zero),
     AS("_pthread_cancel", sh_pthread_cancel), AS("_csops", sh_csops), AS("_connectx", sh_connectx), AS("_fsctl", no_fsctl), AS("_vm_remap", sh_vm_remap), AS("_sys_icache_invalidate", sh_icache),
-    AS("_setgroups", not_permitted), AS("_initgroups", not_permitted), AS("_shm_unlink", not_permitted), AS("_close$NOCANCEL", close),
+    AS("_setgroups", not_permitted), AS("_initgroups", not_permitted), AS("_shm_unlink", not_permitted), AS("_close$NOCANCEL", sh_close),
     AS("_pthread_setcanceltype", zero), AS("_pthread_setcancelstate", zero), AS("_pthread_testcancel", zero), X(pthread_atfork)
     AS("_sched_get_priority_min", lowest_priority), AS("_sched_get_priority_max", highest_priority),
     AS("_pthread_getschedparam", sh_getschedparam), AS("_pthread_attr_getschedparam", sh_attr_getschedparam),

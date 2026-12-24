@@ -25,6 +25,8 @@ typedef struct Note {
   Kevent e;
   int fd;  // the timer or the counter behind it, else the descriptor itself
   bool off, ready, always;  // disabled; triggered; a file, which epoll does not take and which can always be read
+  dev_t dev;  // which file that is
+  ino_t ino;
   struct Note *next;
 } Note;
 typedef struct Queue { int fd, numbers; Note *notes; } Queue;  // fd: the number that is in use now
@@ -37,6 +39,16 @@ static void forget(Note **at) {
   *at = n->next;
   if (n->e.filter == TIMER || n->e.filter == USER) close(n->fd);
   free(n);
+}
+static Note **find(Queue *q, uintptr_t ident, int filter) {
+  Note **at = &q->notes;
+  while (*at && ((*at)->e.ident != ident || (*at)->e.filter != filter)) at = &(*at)->next;
+  return at;
+}
+// A library closed the file of an `always` note, whose number may be another one's by now.
+static bool is_gone(const Note *n) {
+  struct stat s;
+  return fstat(n->fd, &s) || s.st_dev != n->dev || s.st_ino != n->ino;
 }
 static bool is_open(int fd) { struct stat s; return !fstat(fd, &s); }
 static Queue *queue_of(int fd) {
@@ -70,6 +82,20 @@ static int sh_kqueue(void) {
   pthread_mutex_unlock(&lock);
   return fd;
 }
+// Whoever closes a descriptor takes back what was asked about it, also when a copy of it stays open, for which epoll would go on.
+void apx_queue_closing(int fd) {
+  pthread_mutex_lock(&lock);
+  for (Number *n = numbers; n; n = n->next) {
+    bool any = false;
+    for (int filter = READ; n->q && filter >= WRITE; filter--) {
+      Note **at = find(n->q, (uintptr_t)fd, filter);
+      if (*at) forget(at), any = true;
+    }
+    for (Number *m = numbers; any && m; m = m->next)  // the queue may have closed some of its numbers
+      if (m->q == n->q) epoll_ctl(m->fd, EPOLL_CTL_DEL, fd, NULL);
+  }
+  pthread_mutex_unlock(&lock);
+}
 int apx_queue_copied(int fd, int copy) {
   if (copy < 0 || copy == fd) return copy;
   pthread_mutex_lock(&lock);
@@ -78,11 +104,6 @@ int apx_queue_copied(int fd, int copy) {
   return copy;
 }
 
-static Note **find(Queue *q, uintptr_t ident, int filter) {
-  Note **at = &q->notes;
-  while (*at && ((*at)->e.ident != ident || (*at)->e.filter != filter)) at = &(*at)->next;
-  return at;
-}
 // One registration in epoll covers what is waited for on a descriptor.
 static int arm(Queue *q, Note *n) {
   struct epoll_event e = {0};
@@ -126,7 +147,7 @@ static int change(Queue *q, const Kevent *c) {
     if (fd && !is_open((int)c->ident)) return EBADF;
     if (fd && n) {  // the number of a descriptor that was closed, for another one: what was asked about the old one is gone
       struct epoll_event e = {.data.u64 = (unsigned)n->fd};
-      if (!n->always && epoll_ctl(q->fd, EPOLL_CTL_MOD, n->fd, &e) && errno == ENOENT)
+      if (n->always ? is_gone(n) : epoll_ctl(q->fd, EPOLL_CTL_MOD, n->fd, &e) && (errno == ENOENT || errno == EPERM))
         for (int f = READ; f >= WRITE; f--) { Note **old = find(q, c->ident, f); if (*old) forget(old); }
       at = find(q, c->ident, c->filter);
       n = *at;
@@ -176,7 +197,11 @@ static int change(Queue *q, const Kevent *c) {
   }
   int e = arm(q, n);
   if (e == EPERM) {
+    struct stat s;
+    if (fstat(n->fd, &s)) return errno;
     n->always = true;
+    n->dev = s.st_dev;
+    n->ino = s.st_ino;
     return 0;
   }
   if (e && c->flags & ADD) forget(find(q, c->ident, c->filter));
@@ -248,21 +273,25 @@ static int sh_kevent(int kq, const Kevent *changes, int nchanges, Kevent *events
   }
   if (out || !nevents) { pthread_mutex_unlock(&lock); return out; }
   for (;;) {
-    for (Note *n = q->notes, *next; n && out < nevents; n = next) {
-      next = n->next;
-      if (n->always && tell(q, n, 0, &events[out])) out++;
+    bool file = false;
+    for (Note **at = &q->notes; *at;) {
+      if ((*at)->always && is_gone(*at)) { forget(at); continue; }
+      file |= (*at)->always && !(*at)->off;
+      at = &(*at)->next;
     }
     pthread_mutex_unlock(&lock);
-    if (out) return out;
     int ms = -1;
-    if (timeout) {
+    if (file) ms = 0;
+    else if (timeout) {
       clock_gettime(CLOCK_MONOTONIC, &now);
       int64_t left = (timeout->tv_sec - now.tv_sec + start.tv_sec) * 1000 + (timeout->tv_nsec - now.tv_nsec + start.tv_nsec + 999999) / 1000000;
       ms = left < 0 ? 0 : left > INT32_MAX ? INT32_MAX : (int)left;
     }
     struct epoll_event got[64];
-    int n = epoll_wait(kq, got, nevents < 32 ? (nevents + 1) / 2 : 64, ms);
-    if (n <= 0) return n;
+    // Each may be told as two events, and what epoll has said once of a descriptor with CLEAR it does not say again. Of the last one
+    // of an odd number the second event may find no room: see below.
+    int n = epoll_wait(kq, got, nevents < 128 ? (nevents + 1) / 2 : 64, ms);
+    if (n < 0 || (!n && !file)) return n;
     pthread_mutex_lock(&lock);
     if (queue_of(kq) != q) {  // closed meanwhile, and its number is in use again
       pthread_mutex_unlock(&lock);
@@ -284,6 +313,10 @@ static int sh_kevent(int kq, const Kevent *changes, int nchanges, Kevent *events
       if (!w || !(got[i].events & (EPOLLOUT | EPOLLHUP | EPOLLERR))) continue;
       if (out < nevents) out += tell(q, w, got[i].events, &events[out]);
       else arm(q, w);  // told in the next call, also when only a change would have told it
+    }
+    for (Note *n = q->notes, *next; file && n && out < nevents; n = next) {
+      next = n->next;
+      if (n->always && tell(q, n, 0, &events[out])) out++;
     }
     if (out) { pthread_mutex_unlock(&lock); return out; }
   }

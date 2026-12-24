@@ -383,6 +383,61 @@ static void events(void) {
   close(third);
   CHECK(kevent(third, NULL, 0, got, 4, &none) == -1 && errno == EBADF);
 
+  // More is ready than fits into the list, and each is told only once.
+  enum { MANY = 40 };
+  int pairs[MANY][2], size, times;
+  struct kevent list[64];
+  for (int both = 0; both < 2; both++) {
+    size = both ? 64 : 32;
+    kq = kqueue();
+    for (int i = 0; i < MANY; i++) {
+      CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pairs[i]) && write(pairs[i][1], "x", 1) == 1);
+      EV_SET(&e, pairs[i][0], EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, NULL);
+      CHECK(!kevent(kq, &e, 1, NULL, 0, NULL));
+      EV_SET(&e, pairs[i][0], EVFILT_WRITE, EV_ADD | EV_CLEAR, 0, 0, NULL);
+      if (both) CHECK(!kevent(kq, &e, 1, NULL, 0, NULL));
+    }
+    int reads = 0, writes = 0;
+    for (times = 0; times < 20; times++) {
+      int n = kevent(kq, NULL, 0, list, size, &none);
+      if (n <= 0) break;
+      for (int i = 0; i < n; i++) if (list[i].filter == EVFILT_READ) reads++; else writes++;
+    }
+    CHECK(reads == MANY && writes >= (both ? MANY : 0) && times < 20);
+    for (int i = 0; i < MANY; i++) close(pairs[i][0]), close(pairs[i][1]);
+    close(kq);
+  }
+
+  // A file can always be read, which does not hide the others, and is forgotten when it is closed.
+  kq = kqueue();
+  char path[1024];
+  snprintf(path, sizeof path, "%s/kevent.txt", getenv("TMPDIR") ?: "/tmp");
+  int document = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  CHECK(document >= 0 && write(document, "text", 4) == 4 && !lseek(document, 0, SEEK_SET) && !pipe(p) && write(p[1], "abc", 3) == 3);
+  EV_SET(&both[0], document, EVFILT_READ, EV_ADD, 0, 0, NULL);
+  EV_SET(&both[1], p[0], EVFILT_READ, EV_ADD, 0, 0, NULL);
+  CHECK(!kevent(kq, both, 2, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &soon) == 2 && got[0].ident != got[1].ident);
+  int kept = dup(p[0]);  // the pipe stays open, but not under the number that was asked about
+  close(p[0]);
+  CHECK(kevent(kq, NULL, 0, got, 4, &none) == 1 && got[0].ident == (uintptr_t)document && got[0].data == 4);
+  close(document);
+  CHECK(kevent(kq, NULL, 0, got, 4, &none) == 0);
+  int opened = open(path, O_RDONLY);
+  CHECK(opened == p[0] || opened == document);
+  CHECK(kevent(kq, NULL, 0, got, 4, &none) == 0);  // nobody asked about this one
+  EV_SET(&e, opened, EVFILT_READ, EV_ADD, 0, 0, NULL);
+  CHECK(!kevent(kq, &e, 1, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &none) == 1);
+  CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, s) && dup2(s[0], opened) == opened && kevent(kq, NULL, 0, got, 4, &none) == 0);
+  CHECK(!kevent(kq, &e, 1, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &none) == 0);
+  CHECK(write(s[1], "x", 1) == 1 && kevent(kq, NULL, 0, got, 4, &soon) == 1 && got[0].data == 1);
+  FILE *stream = fopen(path, "r");  // closed by a library, not by close
+  EV_SET(&e, fileno(stream), EVFILT_READ, EV_ADD, 0, 0, NULL);
+  CHECK(!kevent(kq, &e, 1, NULL, 0, NULL) && kevent(kq, NULL, 0, got, 4, &none) == 2);
+  fclose(stream);
+  CHECK(kevent(kq, NULL, 0, got, 4, &none) == 1);
+  close(kept), close(p[1]), close(opened), close(s[0]), close(s[1]), close(kq);
+  unlink(path);
+
   struct termios t = {.c_lflag = ECHO | ICANON, .c_oflag = OPOST};
   int file = open("/dev/null", O_RDWR);
   CHECK(tcgetattr(file, &t) == -1 && errno == ENOTTY);

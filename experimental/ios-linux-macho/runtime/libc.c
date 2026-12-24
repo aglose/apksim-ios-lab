@@ -210,7 +210,14 @@ static int preallocate(int fd, DarwinStore *s) {  // from the end of the file, w
 }
 static int copied(int fd, int copy) { return apx_queue_copied(fd, apx_socket_copied(fd, copy)); }
 static int sh_dup(int fd) { return copied(fd, dup(fd)); }
-static int sh_dup2(int fd, int to) { return copied(fd, dup2(fd, to)); }
+static int sh_dup2(int fd, int to) {
+  if (fd != to && fcntl(fd, F_GETFD) >= 0) apx_queue_closing(to);
+  return copied(fd, dup2(fd, to));
+}
+int sh_close(int fd) {
+  apx_queue_closing(fd);
+  return close(fd);
+}
 int sh_fcntl(int fd, int cmd, long *ap) {
   switch (cmd) {
     case 0: return copied(fd, fcntl(fd, F_DUPFD, (int)*ap));
@@ -1050,7 +1057,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_realpath$DARWIN_EXTSN", realpath), X(mkdtemp) X(mkstemp) X(div) X(ldiv) AS("_system", sh_system),
     // errno, files
     {"_sys_errlist", (void *)messages}, {"_sys_nerr", (void *)&message_count}, AS("___error", sh_error), AS("_open", apx_va_open), AS("_openat", apx_va_openat), AS("_fcntl", apx_va_fcntl),
-    AS("_ioctl", apx_va_ioctl), X(close) X(unlink) X(rmdir) X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) X(truncate)
+    AS("_ioctl", apx_va_ioctl), AS("_close", sh_close), X(unlink) X(rmdir) X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) X(truncate)
     X(chdir) X(isatty) AS("_gethostname", sh_gethostname), X(read) X(write) X(pread) X(pwrite) X(readv) X(writev) X(lseek) AS("_dup", sh_dup), AS("_dup2", sh_dup2), X(pipe)
     X(getcwd) X(umask) AS("_stat", sh_stat), AS("_lstat", sh_lstat), AS("_fstat", sh_fstat), AS("_fstatat", sh_fstatat), AS("_mkdir", sh_mkdir),
     AS("_chmod", sh_chmod), AS("_opendir", sh_opendir), AS("_readdir", sh_readdir), AS("_closedir", sh_closedir),
