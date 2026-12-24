@@ -145,7 +145,8 @@ class Overlays:
         if not build.fresh(link_name, key, obj, module):
             print(f"compiling {name}", flush=True)
             build.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
-            build.done(link_name, key, rules, [module])
+            # The dependency file also names the object. Do not let the link step reuse its old digest.
+            build.done(link_name, key, rules, [module, obj])
         headers = [x for d in sorted({self.source(s).parent for s in config.MODULES[name].get("sources", [])}) for x in ("-I", d)]
         native = ["-target", b.TARGET, "-O2", "-g0", "-fblocks", "-fobjc-arc", "-isysroot", b.b.SDK.parent, "-isystem", b.b.SDK, "-w", "-I", self.shims]
         objects = [obj, *build.native(link_name, code, headers, native)]

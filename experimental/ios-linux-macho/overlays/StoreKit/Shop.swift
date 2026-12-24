@@ -1,0 +1,349 @@
+// This device has no App Store account, storefront or payment service. No public initializer
+// for a product, transaction or receipt: the runner can never produce evidence of a purchase.
+@_exported import StoreKit
+import Foundation
+import UIKit
+
+@_silgen_name("apx_gap") private func gap(_ text: UnsafePointer<CChar>)
+private func unavailable() { gap("StoreKit: no App Store service") }
+
+public enum StoreKitError: Error {
+  case unknown, userCancelled, networkError(URLError), systemError(Error), notAvailableInStorefront
+  case notEntitled, unsupported, invalidPresentationContext
+}
+
+public enum AppStore {
+  public struct Environment: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let production = Self(rawValue: "Production")
+    public static let sandbox = Self(rawValue: "Sandbox")
+    public static let xcode = Self(rawValue: "Xcode")
+  }
+  public static var canMakePayments: Bool { false }
+  public static func sync() async throws { unavailable(); throw StoreKitError.unsupported }
+  @MainActor public static func showManageSubscriptions(in scene: UIWindowScene) async throws {
+    unavailable()
+    throw StoreKitError.unsupported
+  }
+}
+
+public struct Storefront: Identifiable, Hashable, Sendable {
+  public let id: String
+  public let countryCode: String
+  public static var current: Storefront? { get async { unavailable(); return nil } }
+}
+
+@frozen public enum VerificationResult<SignedType> {
+  public enum VerificationError: Error {
+    case invalidCertificateChain, invalidDeviceVerification, invalidEncoding, invalidSignature, missingRequiredProperties
+  }
+  case unverified(SignedType, VerificationError)
+  case verified(SignedType)
+  public var payloadValue: SignedType {
+    get throws {
+      switch self {
+      case .unverified(_, let error): throw error
+      case .verified(let payload): return payload
+      }
+    }
+  }
+  public var unsafePayloadValue: SignedType {
+    switch self {
+    case .unverified(let payload, _), .verified(let payload): return payload
+    }
+  }
+}
+
+extension VerificationResult: Sendable where SignedType: Sendable {}
+
+public struct AppTransaction: Sendable {
+  public let originalAppVersion: String
+  public let originalPurchaseDate: Date
+  public let bundleID: String
+  public let environment: AppStore.Environment
+  public static var shared: VerificationResult<AppTransaction> {
+    get async throws { unavailable(); throw StoreKitError.unsupported }
+  }
+}
+
+public struct Product: Identifiable, Hashable, Sendable {
+  public let id: String
+  public let displayName, displayPrice, description: String
+  public let price: Decimal
+  public let isFamilyShareable: Bool
+  public let subscription: SubscriptionInfo?
+  public let type: ProductType
+  public let jsonRepresentation: Data
+
+  public struct ProductType: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let consumable = Self(rawValue: "Consumable")
+    public static let nonConsumable = Self(rawValue: "Non-Consumable")
+    public static let autoRenewable = Self(rawValue: "Auto-Renewable Subscription")
+    public static let nonRenewable = Self(rawValue: "Non-Renewing Subscription")
+  }
+  public struct PurchaseOption: Hashable, Sendable {
+    private enum Value: Hashable, Sendable {
+      case token(UUID), quantity(Int), ask(Bool), custom(String, String)
+      case winBack(SubscriptionOffer), plan(SubscriptionInfo.BillingPlanType)
+      case promo(String, String, UUID, Data, Int), eligibility(String)
+    }
+    public static func winBackOffer(_ offer: SubscriptionOffer) -> Self { Self(value: .winBack(offer)) }
+    public static func billingPlanType(_ plan: SubscriptionInfo.BillingPlanType) -> Self { Self(value: .plan(plan)) }
+    public static func promotionalOffer(offerID: String, keyID: String, nonce: UUID, signature: Data, timestamp: Int) -> Self {
+      Self(value: .promo(offerID, keyID, nonce, signature, timestamp))
+    }
+    public static func introductoryOfferEligibility(compactJWS: String) -> Self { Self(value: .eligibility(compactJWS)) }
+    private let value: Value
+    public static func appAccountToken(_ token: UUID) -> Self { Self(value: .token(token)) }
+    public static func quantity(_ count: Int) -> Self { Self(value: .quantity(count)) }
+    public static func simulatesAskToBuyInSandbox(_ ask: Bool) -> Self { Self(value: .ask(ask)) }
+    public static func custom(key: String, value: String) -> Self { Self(value: .custom(key, value)) }
+  }
+  public enum PurchaseResult: Sendable {
+    case success(VerificationResult<Transaction>), userCancelled, pending
+  }
+  public static func products<C: Collection>(for identifiers: C) async throws -> [Product] where C.Element == String {
+    unavailable()
+    return []
+  }
+  public func purchase(options: Set<PurchaseOption> = []) async throws -> PurchaseResult {
+    unavailable()
+    throw StoreKitError.unsupported
+  }
+  @MainActor public func purchase<S: UIScene>(confirmIn scene: S, options: Set<PurchaseOption> = []) async throws -> PurchaseResult {
+    try await purchase(options: options)
+  }
+}
+
+public struct Transaction: Identifiable, Hashable, Sendable {
+  public let id, originalID: UInt64
+  public let productID: String
+  public let productType: Product.ProductType
+  public let purchaseDate: Date
+  public let expirationDate, revocationDate: Date?
+  public let ownershipType: OwnershipType
+  public let offer: Offer?
+  public let offerType: OfferType?
+  public let revocationReason: RevocationReason?
+  public let reason: Reason
+  public let billingPlanType: Product.SubscriptionInfo.BillingPlanType?
+  public let purchasedQuantity: Int
+  public let isUpgraded: Bool
+  public let environment: AppStore.Environment
+  public let storefront: Storefront
+  public let subscriptionGroupID: String?
+  public let jsonRepresentation: Data
+  public let price: Decimal?
+
+  public struct Transactions: AsyncSequence, Sendable {
+    public typealias Element = VerificationResult<Transaction>
+    public struct AsyncIterator: AsyncIteratorProtocol {
+      public mutating func next() async -> Element? { nil }
+    }
+    public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() }
+  }
+  public static var currentEntitlements: Transactions { unavailable(); return Transactions() }
+  public static var unfinished: Transactions { unavailable(); return Transactions() }
+  public static var all: Transactions { unavailable(); return Transactions() }
+  public static var updates: Transactions { unavailable(); return Transactions() }
+  public static func latest(for productID: String) async -> VerificationResult<Transaction>? { unavailable(); return nil }
+  public static func currentEntitlement(for productID: String) async -> VerificationResult<Transaction>? { unavailable(); return nil }
+  public func finish() async { unavailable() }
+}
+
+// Apps switch on these values and ask for status before they display a paywall,
+// even if the device has never had a transaction.
+extension Product {
+  public enum PurchaseError: Error {
+    case invalidQuantity, invalidOfferPrice, ineligibleForOffer, productUnavailable, purchaseNotAllowed
+    case invalidOfferSignature, invalidOfferIdentifier, missingOfferParameters, paymentMethodBindingConfigurationRequired
+  }
+
+  public struct SubscriptionPeriod: Hashable, Sendable {
+    public enum Unit: Hashable, Sendable { case day, week, month, year }
+    public let unit: Unit
+    public let value: Int
+    public init(unit: Unit, value: Int) { self.unit = unit; self.value = value }
+    public static let weekly = Self(unit: .week, value: 1)
+    public static let monthly = Self(unit: .month, value: 1)
+    public static let everyTwoMonths = Self(unit: .month, value: 2)
+    public static let everyThreeMonths = Self(unit: .month, value: 3)
+    public static let everySixMonths = Self(unit: .month, value: 6)
+    public static let yearly = Self(unit: .year, value: 1)
+  }
+
+  public struct SubscriptionOffer: Hashable, Sendable {
+    public struct OfferType: RawRepresentable, Hashable, Sendable {
+      public let rawValue: String
+      public init(rawValue: String) { self.rawValue = rawValue }
+      public static let introductory = Self(rawValue: "IntroOffer")
+      public static let promotional = Self(rawValue: "AdhocOffer")
+      public static let winBack = Self(rawValue: "Winback")
+    }
+    public struct PaymentMode: RawRepresentable, Hashable, Sendable {
+      public let rawValue: String
+      public init(rawValue: String) { self.rawValue = rawValue }
+      public static let payAsYouGo = Self(rawValue: "PayAsYouGo")
+      public static let payUpFront = Self(rawValue: "PayUpFront")
+      public static let freeTrial = Self(rawValue: "FreeTrial")
+    }
+    public let id: String?
+    public let type: OfferType
+    public let paymentMode: PaymentMode
+    public let period: SubscriptionPeriod
+    public let periodCount: Int
+    public let displayPrice: String
+    public let price: Decimal
+  }
+
+  public struct SubscriptionInfo: Hashable, Sendable {
+    public let subscriptionGroupID: String
+    public let subscriptionPeriod: SubscriptionPeriod
+    public let introductoryOffer: SubscriptionOffer?
+    public let promotionalOffers, winBackOffers: [SubscriptionOffer]
+    public let pricingTerms: [PricingTerms]
+
+    public struct CommitmentInfo: Hashable, Sendable {
+      public let period: SubscriptionPeriod
+    }
+    public struct BillingPlanType: Hashable, Sendable {
+      private let upFrontPayment: Bool
+      public static let monthly = Self(upFrontPayment: false)
+      public static let upFront = Self(upFrontPayment: true)
+    }
+    public struct PricingTerms: Hashable, Sendable {
+      public let commitmentInfo: CommitmentInfo
+      public let billingPrice: Decimal
+      public let billingDisplayPrice: String
+      public let billingPlanType: BillingPlanType
+      public let subscriptionOffers: [SubscriptionOffer]
+    }
+    public struct RenewalInfo: Sendable {
+      public let eligibleWinBackOfferIDs: [String]
+    }
+    public struct RenewalState: RawRepresentable, Hashable, Sendable {
+      public let rawValue: Int
+      public init(rawValue: Int) { self.rawValue = rawValue }
+      public static let subscribed = Self(rawValue: 1)
+      public static let expired = Self(rawValue: 2)
+      public static let inBillingRetryPeriod = Self(rawValue: 3)
+      public static let inGracePeriod = Self(rawValue: 4)
+      public static let revoked = Self(rawValue: 5)
+    }
+    public struct Status: Sendable {
+      public let renewalInfo: VerificationResult<RenewalInfo>
+      public let transaction: VerificationResult<Transaction>
+      public let state: RenewalState
+      public static var all: AsyncStream<(groupID: String, statuses: [Status])> {
+        unavailable()
+        return AsyncStream { $0.finish() }
+      }
+    }
+    public static func status(for groupID: String) async throws -> [Status] { unavailable(); return [] }
+    public var status: [Status] { get async throws { try await Self.status(for: subscriptionGroupID) } }
+    public static func isEligibleForIntroOffer(for groupID: String) async -> Bool { unavailable(); return false }
+    public var isEligibleForIntroOffer: Bool { get async { await Self.isEligibleForIntroOffer(for: subscriptionGroupID) } }
+  }
+}
+
+extension Transaction {
+  public struct OfferType: RawRepresentable, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let introductory = Self(rawValue: 1)
+    public static let promotional = Self(rawValue: 2)
+    public static let code = Self(rawValue: 3)
+  }
+  public struct OwnershipType: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let familyShared = Self(rawValue: "FAMILY_SHARED")
+    public static let purchased = Self(rawValue: "PURCHASED")
+  }
+  public struct RevocationReason: RawRepresentable, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let developerIssue = Self(rawValue: 1)
+    public static let other = Self(rawValue: 0)
+  }
+  public struct Reason: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let purchase = Self(rawValue: "PURCHASE")
+    public static let renewal = Self(rawValue: "RENEWAL")
+  }
+  public enum RefundRequestStatus { case success, userCancelled }
+  @MainActor public static func beginRefundRequest(for transactionID: UInt64, in scene: UIWindowScene) async throws -> RefundRequestStatus {
+    unavailable()
+    throw StoreKitError.unsupported
+  }
+}
+
+// Each source is finite on a device with no store. In particular, an app awaiting
+// a first element at launch must not be left waiting for a service that cannot run.
+extension Storefront {
+  public struct Storefronts: AsyncSequence, Sendable {
+    public struct AsyncIterator: AsyncIteratorProtocol {
+      public mutating func next() async -> Storefront? { nil }
+    }
+    public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() }
+  }
+  public static var updates: Storefronts { unavailable(); return Storefronts() }
+}
+
+public struct PurchaseIntent: Identifiable, Hashable, Sendable {
+  public let id: String
+  public let product: Product
+  public let offer: Product.SubscriptionOffer?
+  public struct PurchaseIntents: AsyncSequence, Sendable {
+    public struct AsyncIterator: AsyncIteratorProtocol {
+      public mutating func next() async -> PurchaseIntent? { nil }
+    }
+    public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() }
+  }
+  public static var intents: PurchaseIntents { unavailable(); return PurchaseIntents() }
+}
+
+public struct Message: Hashable, Sendable {
+  public struct Reason: Hashable, Sendable {
+    private let name: String
+    public static let billingIssue = Self(name: "billingIssue")
+    public static let priceIncreaseConsent = Self(name: "priceIncreaseConsent")
+    public static let winBackOffer = Self(name: "winBackOffer")
+    public static let generic = Self(name: "generic")
+  }
+  public let reason: Reason
+  public struct Messages: AsyncSequence, Sendable {
+    public struct AsyncIterator: AsyncIteratorProtocol {
+      public mutating func next() async -> Message? { nil }
+    }
+    public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() }
+  }
+  public static var messages: Messages { unavailable(); return Messages() }
+  @MainActor public func display(in scene: UIWindowScene) throws { unavailable(); throw StoreKitError.unsupported }
+}
+
+public enum ExternalPurchaseCustomLink {
+  public enum NoticeType { case browser, withinApp }
+  public enum NoticeResult: Equatable { case cancelled, continued }
+  public struct Token: Sendable { public let value: String }
+  public static var isEligible: Bool { get async { unavailable(); return false } }
+  public static func token(for type: String) async throws -> Token? { unavailable(); throw StoreKitError.unsupported }
+  public static func showNotice(type: NoticeType) async throws -> NoticeResult { unavailable(); throw StoreKitError.unsupported }
+}
+
+extension Transaction {
+  public enum RefundRequestError: Error { case duplicateRequest, ineligible, failed }
+  public struct Offer: Hashable, Sendable {
+    public struct PaymentMode: RawRepresentable, Hashable, Sendable {
+      public let rawValue: String
+      public init(rawValue: String) { self.rawValue = rawValue }
+      public static let freeTrial = Self(rawValue: "FREE_TRIAL")
+    }
+    public let paymentMode: PaymentMode?
+    public let type: OfferType
+  }
+}

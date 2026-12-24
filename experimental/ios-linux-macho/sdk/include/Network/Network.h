@@ -7,6 +7,9 @@
 #include <stdint.h>
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
+@protocol OS_sec_protocol_options <NSObject>
+@end
+typedef id<OS_sec_protocol_options> sec_protocol_options_t;
 #define APX_NW_DECL(name) \
   @protocol OS_##name <NSObject> \
   @end \
