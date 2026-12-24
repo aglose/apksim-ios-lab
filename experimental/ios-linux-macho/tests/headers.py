@@ -32,7 +32,8 @@ KNOWN = {".cxx_destruct", "rangeCount", "_indexOfRangeContainingIndex:", "getObj
          "setChecked:", "setTitleTextAlignment:", "keyCommandInput", "setKeyCommandInput:", "_alertController",
          "_isPreferred", "activityItems", "setActivityItems:", "applicationActivities", "setApplicationActivities:",
          "allowFileAccessFromFileURLs", "setAllowFileAccessFromFileURLs:", "developerExtrasEnabled",
-         "setDeveloperExtrasEnabled:", "allowUniversalAccessFromFileURLs", "setAllowUniversalAccessFromFileURLs:"}
+         "setDeveloperExtrasEnabled:", "allowUniversalAccessFromFileURLs", "setAllowUniversalAccessFromFileURLs:",
+         "initWithMachServiceName:options:"}  # documented, but for macOS alone
 
 
 def headers():
