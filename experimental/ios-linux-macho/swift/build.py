@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the Swift standard libraries for arm64 iOS from the open-source release, with Apple's ABI.
 
-  swift/build.py [LIBRARY...]      default: all, in the order of LIBRARIES below, then the overlays (../overlays/modules.py)
+  swift/build.py [LIBRARY...]      default: all, in the order of LIBRARIES below, then the overlays (../overlays/modules.py) and SwiftUI
 
 Into build/swift/: lib/libswiftCore.dylib and the others, which the runner loads in place of iOS's /usr/lib/swift, and
 modules/*.swiftmodule, which Swift code is compiled against. swift/fetch.py gets the compiler and the sources, or takes
@@ -375,7 +375,7 @@ class Build:
         obj, header = out / f"{module}.swift.o", out / f"{module}-Swift.h"
         optimize = [] if any(str(f).startswith("-O") for f in flags) else ["-O"]
         cmd = [self.tools / "bin" / "swift-frontend", "-frontend", "-c", "-target", TARGET, *optimize, "-wmo", "-module-name", module,
-               "-swift-version", "5", "-enable-objc-interop", *self.where(), "-I", MODULES, "-I", out,
+               "-swift-version", "5", "-enable-objc-interop", *self.where(), "-I", MODULES, "-I", OUT / "client", "-I", out,
                "-I", self.shims, "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                "-disable-autolinking-runtime-compatibility-concurrency",
                "-Xcc", "-fmodules-validate-system-headers", *[x for h in bridge for x in ("-import-objc-header", h)],
@@ -388,6 +388,7 @@ class Build:
         if not self.fresh(step, key, obj, header):
             self.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
             self.done(step, key, rules, [out / f"{module}.swiftmodule"])
+            load(HERE / "SwiftUI" / "build.py", "swiftui_build").check_app(sys.modules[__name__], obj)
         return obj
 
 
@@ -411,7 +412,7 @@ LIBRARIES = ["core", "concurrency", "onone", "regex", "synchronization", "observ
 
 def main(wanted):
     overlays = load(TOP / "overlays" / "build.py", "swift_overlays")
-    names = [*LIBRARIES, *overlays.config.MODULES]
+    names = [*LIBRARIES, *overlays.config.MODULES, "SwiftUI"]
     wanted = wanted or names
     for w in wanted:
         if w not in names:
@@ -424,6 +425,8 @@ def main(wanted):
     for name in overlays.config.MODULES:
         if name in wanted:
             made.library(name)
+    if "SwiftUI" in wanted:
+        load(HERE / "SwiftUI" / "build.py", "swiftui_build").library(build)
     build.missing()
 
 
