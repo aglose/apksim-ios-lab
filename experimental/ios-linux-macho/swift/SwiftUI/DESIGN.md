@@ -223,7 +223,7 @@ Documented modifiers that are not here come with iOS 18 or 26, so an app that al
 | iGo (SwiftUI) | home, search and profile, and says that its server is not found |
 | WizardChat (SwiftUI) | its login with the menu of servers, the page to register, and says that it cannot reach one |
 | Bluejay (SwiftUI) | its form for a server: fields, segments that bring other rows, disclosure |
-KIWIX
+| Kiwix (SwiftUI, Core Data) | its first page, which says that it loads data, and its settings; the button for the library ends it: a subject of its own is sent to from what it calls, without end, and why is not known |
 | VLC (UIKit) | its library, settings, network page and a sheet |
 | AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; the tab Browse has no picture, why is not known |
 | Agora | stays up; it is a web page, and there is no web view |
