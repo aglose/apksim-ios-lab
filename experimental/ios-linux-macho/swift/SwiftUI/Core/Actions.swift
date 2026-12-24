@@ -101,7 +101,7 @@ extension View {
 // MARK: onReceive
 
 /// What `onReceive` makes, in the app itself: Xcode inlines it.
-@frozen public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {  // LAYOUT: guess
+@frozen public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {  // LAYOUT: guess. Probed is all but the place of `content`, which was empty.
   public typealias Body = Never
   public var content: Content
   public var publisher: PublisherType

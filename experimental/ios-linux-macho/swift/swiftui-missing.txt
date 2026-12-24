@@ -169,3 +169,6 @@ _$s7SwiftUI8KeyPressVMn
 _$s7SwiftUI9UnitCurveV6linearACvgZ
 _$s7SwiftUI9UnitCurveVMa
 _$s7SwiftUI9UnitCurveVMn
+
+# Xcode 27.2's probe asks whether two anchors are equal. To be added with the anchors themselves, which are stand-ins.
+_$s7SwiftUI6AnchorVyxGSQAASQRzlMc
