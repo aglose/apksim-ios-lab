@@ -24,6 +24,8 @@ public indirect enum _ApxFill {
 /// A button, toggle, picker row, submenu or divider as data, read from the nodes that its view made. Such nodes override `action`.
 public struct _ApxAction {
   public var title: String, image: AnyObject? = nil, isDestructive = false, isCancel = false, isOn: Bool? = nil, isEnabled = true, children: [_ApxAction] = [], run: () -> Void = {}
+  /// The children stand in the menu itself: a section, or a picker in a menu.
+  public var isInline = false
 }
 public protocol _ApxActionNode: _ApxNode { var action: _ApxAction { get } }
 public func _apxActions(_ n: _ApxNode) -> [_ApxAction] { if let a = n as? _ApxActionNode { return [a.action] }; return n.children.flatMap(_apxActions) }
