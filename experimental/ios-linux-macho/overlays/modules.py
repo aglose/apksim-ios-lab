@@ -47,6 +47,7 @@ MODULES = {
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
     "PhotosUI": {"concurrency": True},
+    "AVFAudio": {"concurrency": True},
     "AVFoundation": {"sources": files(OLD + "AVFoundation/", "AVCapturePhotoOutput.swift NSValue.swift.gyb")},
 }
 
