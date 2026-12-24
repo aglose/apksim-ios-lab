@@ -1,0 +1,201 @@
+// Layout, natively: every place here was worked out by hand. A letter is 1 by 1, the screen 40 by 100, a colour is a "#".
+import Foundation
+import SwiftUI
+
+private func word(_ s: String) -> Text { Text(verbatim: s) }
+private func screen(_ v: some View, _ change: (inout EnvironmentValues) -> Void = { _ in }) -> [String] { var e = EnvironmentValues(); change(&e); return _ApxTestWindow(v, e).screen }
+/// In the corner of the screen, so that places are easy to say.
+private func corner(_ v: some View) -> some View { v.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+
+func layers() {
+  expect(screen(corner(word("abcdef").frame(width: 10, height: 4).background { word("b") })), ["b at 4.5,1.5", "abcdef at 2,1.5"], "behind comes first")
+  expect(screen(corner(word("abcdef").frame(width: 10, height: 4).overlay(alignment: .bottomTrailing) { word("o") })), ["abcdef at 2,1.5", "o at 9,3"])
+  expect(screen(corner(word("ab").padding(1).background(Color.red))), ["# at 0,0", "ab at 1,1"])
+  expect(screen(corner(HStack(spacing: 0) { Group { word("ab"); word("c") }.overlay(word("x"), alignment: .topLeading) })), ["ab at 0,0", "x at 0,0", "c at 2,0", "x at 2,0"], "one for each view")
+  expect(screen(corner(word("abcd").overlay(alignment: .leading) { word("x"); word("yz") })), ["abcd at 0,0", "x at 0,0", "yz at 0,0"], "several lie on top of each other")
+  expect(screen(corner(word("abcd").overlay(alignment: .leading) { word("x") }.environment(\.layoutDirection, .rightToLeft))), ["abcd at 0,0", "x at 3,0"])
+  let w = _ApxTestWindow(Over())
+  expect(w.texts, ["n0", "yes"]); w.tap("n0"); expect(w.texts, ["n1"]); w.tap("n1"); expect(w.texts, ["n2", "yes"])
+}
+private struct Over: View { @State var n = 0; var body: some View { Button { n += 1 } label: { word("n\(n)") }.overlay { if n % 2 == 0 { word("yes") } } } }
+
+func placing() {
+  expect(screen(corner(HStack(spacing: 0) { word("a").offset(x: 3, y: 2); word("b") })), ["a at 3,2", "b at 1,0"])
+  expect(screen(word("abcd").position(x: 10, y: 20)), ["abcd at 8,19.5"])
+  expect(screen(corner(word("abcdef").fixedSize().frame(width: 2, alignment: .leading))), ["abcdef at 0,0"])
+  expect(screen(corner(VStack(spacing: 0) { word("abcdef").frame(width: 2); word("x") })).last, "x at 0.5,3")
+  expect(screen(corner(VStack(alignment: .leading, spacing: 0) { Color.red.aspectRatio(2, contentMode: .fit).frame(width: 20, height: 30); word("x") })), ["# at 0,10", "x at 0,30"], "20 by 10 in the middle")
+  expect(screen(corner(ZStack(alignment: .topLeading) { Color.red.aspectRatio(2, contentMode: .fill).frame(width: 20, height: 30) })), ["# at -20,0"], "60 by 30")
+  expect(screen(corner(HStack(spacing: 0) { Color.red.containerRelativeFrame(.horizontal, count: 4, span: 1, spacing: 0); word("x") }.frame(height: 10))), ["# at 0,0", "x at 10,4.5"])
+  expect(screen(corner(HStack(spacing: 0) { Color.red.containerRelativeFrame(.horizontal) { w, _ in w / 2 }; word("x") }.frame(height: 10))).last, "x at 20,4.5")
+  expect(screen(corner(VStack(spacing: 0) { word("a"); Divider(); word("b") }.frame(width: 10))), ["a at 4.5,0", "- at 0,1", "b at 4.5,2"])
+  expect(screen(corner(HStack(spacing: 0) { word("a"); Divider(); word("b") }.frame(height: 9))), ["a at 0,4", "- at 1,0", "b at 2,4"])
+}
+
+private enum Mine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
+extension HorizontalAlignment { fileprivate static let mine = HorizontalAlignment(Mine.self) }
+extension VerticalAlignment { fileprivate static let mine = VerticalAlignment(Mine.self) }
+func guides() {
+  expect(screen(corner(VStack(alignment: .leading, spacing: 0) { word("abcd"); word("xy").alignmentGuide(.leading) { _ in -3 } })), ["abcd at 0,0", "xy at 3,1"])
+  expect(screen(corner(VStack(alignment: .leading, spacing: 0) { word("abcd"); word("xy").alignmentGuide(.leading) { $0[.trailing] } })), ["abcd at 0,0", "xy at -2,1"], "the frame has the common line of the stack at its edge")
+  expect(screen(corner(VStack(alignment: .mine, spacing: 0) { word("abcd").alignmentGuide(HorizontalAlignment.mine) { $0.width }; word("xy") })), ["abcd at 0,0", "xy at 4,1"])
+  // Across stacks: b, the second line of the left stack, beside c.
+  expect(screen(corner(HStack(alignment: .mine, spacing: 0) {
+    VStack(spacing: 0) { word("a"); word("b").alignmentGuide(VerticalAlignment.mine) { _ in 0 } }
+    word("c").alignmentGuide(VerticalAlignment.mine) { _ in 0 }
+  })), ["a at 0,0", "b at 0,1", "c at 1,1"])
+  expect(screen(corner(HStack(alignment: .mine, spacing: 0) {
+    VStack(spacing: 0) { word("a"); word("b").alignmentGuide(VerticalAlignment.mine) { _ in 0 }.padding(.top, 2) }
+    word("c")
+  })), ["a at 0,0", "b at 0,3", "c at 1,3"], "through the padding")
+  expect(screen(corner(ZStack(alignment: .topLeading) { Color.red.frame(width: 9, height: 9); word("x").alignmentGuide(.leading) { _ in -2 }.alignmentGuide(.top) { _ in -3 } })), ["# at 0,0", "x at 2,3"])
+}
+
+private struct Reads: View {
+  @State var n = 0
+  var body: some View {
+    VStack(spacing: 0) {
+      Button { n += 1 } label: { word("n\(n)") }
+      GeometryReader { p in
+        word("\(Int(p.size.width))x\(Int(p.size.height))"); word("n\(n)").offset(y: 1)
+        word("\(Int(p.frame(in: .global).minY)) \(Int(p.frame(in: .named("s")).minX)) \(Int(p.frame(in: .local).minX))").offset(y: 2)
+      }.frame(width: 30, height: 10)
+      Color.red.frame(height: CGFloat(n))
+    }
+    .padding(.leading, 5).coordinateSpace(name: "s")
+  }
+}
+private struct Sizes: PreferenceKey { static let defaultValue: [String: CGFloat] = [:]; static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) { value.merge(nextValue()) { $1 } } }
+private struct Measures: View {
+  @State var words = ["abc", "de", "f"]
+  @State var widths: [String: CGFloat] = [:]
+  @State var moved: [CGFloat] = []
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(words, id: \.self) { w in word(w).background(GeometryReader { Color.clear.preference(key: Sizes.self, value: [w: $0.size.width]) }) }
+      word(widths.sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value))" }.joined(separator: " "))
+      Button { words.removeLast() } label: { word("less") }.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { moved.append($0) }
+      word("moved \(moved.count)")
+    }.onPreferenceChange(Sizes.self) { widths = $0 }
+  }
+}
+private struct Marked: PreferenceKey { static let defaultValue: Anchor<CGRect>? = nil; static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() } }
+private struct Marks: View {
+  @State var one = 1
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(0 ..< 3) { i in Button { one = i } label: { word("row\(i)") }.anchorPreference(key: Marked.self, value: .bounds) { i == one ? $0 : nil } }
+    }.overlayPreferenceValue(Marked.self) { a in GeometryReader { p in if let a { word("<").offset(x: p[a].maxX, y: p[a].minY) } } }
+  }
+}
+func geometry() {
+  let w = _ApxTestWindow(corner(Reads()))
+  expect(w.screen, ["[n0] at 21.5,0", "30x10 at 7.5,1", "n0 at 7.5,2", "1 7 0 at 7.5,3", "# at 5,11"])
+  w.tap("n0"); expect(w.texts, ["n1", "30x10", "n1", "1 7 0", "#"])
+  w.set(corner(Reads().padding(.top, 7))); expect(w.screen[3], "8 7 0 at 7.5,10", "another view: a new one")
+  let c = _ApxTestWindow(Reads())
+  expect(c.texts[3], "45 7 0"); c.tap("n0"); expect(c.texts[3], "45 7 0"); c.tap("n1"); expect(c.texts[3], "44 7 0", "it moved, and has its old size")
+}
+func measures() {
+  let m = _ApxTestWindow(Measures())
+  expect(m.texts.filter { $0 != "#" }, ["abc", "de", "f", "abc=3 de=2 f=1", "less", "moved 1"])
+  m.tap("less"); expect(m.texts.filter { $0 != "#" }, ["abc", "de", "abc=3 de=2", "less", "moved 2"])
+}
+func anchors() {
+  let w = _ApxTestWindow(corner(Marks()))
+  expect(w.screen, ["[row0] at 0,0", "[row1] at 0,1", "[row2] at 0,2", "< at 4,1"])
+  w.tap("row2"); expect(w.screen.last, "< at 4,2")
+}
+
+private struct Turns: View {
+  @State var wide = false
+  var body: some View {
+    let l = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+    l { Tapped(); Spacer(); Button { wide.toggle() } label: { word("turn") } }
+  }
+}
+private struct Tapped: View { @State var n = 0; var body: some View { Button { n += 1 } label: { word("t\(n)") } } }
+func fitting() {
+  func fits(_ width: CGFloat) -> [String] { _ApxTestWindow(ViewThatFits { word("a long one"); word("short").onAppear { log.append("short") }; word("s").onAppear { log.append("s") } }.frame(width: width)).texts }
+  expect(fits(10), ["a long one"]); expect(said(), [])
+  expect(fits(9), ["short"]); expect(said(), ["short"]); expect(fits(1), ["s"]); expect(said(), ["s"])
+  expect(_ApxTestWindow(ViewThatFits(in: .vertical) { word("abcdef"); word("gh") }.frame(width: 2, height: 2)).texts, ["gh"])
+  let w = _ApxTestWindow(Turns())
+  expect(w.screen, ["[t0] at 19,0", "[turn] at 18,99"]); w.tap("t0"); w.tap("turn")
+  expect(w.screen, ["[t1] at 0,49.5", "[turn] at 36,49.5"], "the same views in another layout")
+}
+
+func safeArea() {
+  func safe(_ v: some View) -> [String] { let w = _ApxTestWindow(v); w.insets = EdgeInsets(top: 10, leading: 0, bottom: 5, trailing: 0); w.turn(); return w.screen }
+  func frames(_ v: some View) -> [String] { safe(v.coordinateSpace(name: "all")) }
+  func said(_ p: GeometryProxy) -> Text { let f = p.frame(in: .global), i = p.safeAreaInsets; return word("\(Int(f.minY)) \(Int(f.maxY)) i\(Int(i.top)) \(Int(i.bottom))") }
+  expect(frames(GeometryReader { said($0) }), ["10 95 i10 5 at 0,10"])
+  expect(frames(GeometryReader { said($0) }.ignoresSafeArea()), ["0 100 i10 5 at 0,0"])
+  expect(frames(GeometryReader { said($0) }.ignoresSafeArea(edges: .top)), ["0 95 i10 5 at 0,0"])
+  expect(frames(GeometryReader { said($0) }.ignoresSafeArea(.keyboard)), ["10 95 i10 5 at 0,10"])
+  expect(frames(GeometryReader { said($0) }.padding(1).ignoresSafeArea()), ["1 99 i10 5 at 1,1"], "it reaches into the unsafe part")
+  expect(frames(GeometryReader { said($0) }.frame(height: 20).ignoresSafeArea()), ["42 62 i0 0 at 0,42.5"], "it touches neither edge")
+  expect(frames(VStack(spacing: 0) { word("a"); Spacer() }.background { Color.red.ignoresSafeArea() }), ["# at 19.5,0", "a at 19.5,10"], "a background goes under the bars")
+  let bar = GeometryReader { said($0) }.safeAreaInset(edge: .bottom, spacing: 0) { word("bar") }
+  expect(frames(bar), ["10 94 i10 6 at 0,10", "bar at 18.5,94"])
+  expect(frames(GeometryReader { said($0) }.ignoresSafeArea().safeAreaInset(edge: .bottom, spacing: 0) { word("bar") }), ["0 100 i10 6 at 0,0", "bar at 18.5,94"])
+  expect(frames(GeometryReader { said($0) }.safeAreaPadding(.top, 4)), ["14 95 i14 5 at 0,14"])
+}
+
+func grids() {
+  expect(screen(corner(Grid(horizontalSpacing: 1, verticalSpacing: 0) {
+    GridRow { word("a"); word("bbbb") }
+    GridRow { word("ccc"); word("d") }
+  })), ["a at 1,0", "bbbb at 4,0", "ccc at 0,1", "d at 5.5,1"])
+  expect(screen(corner(Grid(alignment: .topLeading, horizontalSpacing: 1, verticalSpacing: 0) {
+    GridRow { word("a"); word("bbbb").gridColumnAlignment(.trailing); word("e").frame(height: 3) }
+    GridRow(alignment: .bottom) { word("ccc"); word("d") }
+    Divider().gridCellUnsizedAxes(.horizontal)
+    GridRow { word("wide").gridCellColumns(2); word("z") }
+    GridRow { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); word("y").gridCellAnchor(.trailing) }
+  })), ["a at 0,0", "bbbb at 4,0", "e at 9,1", "ccc at 0,3", "d at 7,3", "- at 0,4", "wide at 0,5", "z at 9,5", "# at 0,6", "y at 7,6"])
+  expect(screen(corner(Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { word("ab"); Color.red }; GridRow { word("c"); word("d") } })), ["ab at 0,49", "# at 2,0", "c at 0.5,99", "d at 20.5,99"], "a colour takes what is left")
+  expect(screen(corner(HStack(spacing: 0) { GridRow { word("a"); word("b") } })), ["a at 0,0", "b at 1,0"], "a row without a grid is a group")
+}
+
+/// A scroll view of 10 lines, as Lists/ has them.
+private struct Scrolls: View {
+  @State var top = 0
+  var body: some View {
+    VStack(spacing: 0) {
+      word("top \(top)")
+      _ApxTestScroll(height: 10) {
+        word("a").containerRelativeFrame(.vertical).onGeometryChange(for: Int.self) { Int($0.frame(in: .global).minY) } action: { top = $0 }
+        GeometryReader { p in word("\(Int(p.frame(in: .scrollView).minY)) i\(Int(p.safeAreaInsets.top))") }.frame(height: 90)
+      }
+    }
+  }
+}
+func scrolling() {
+  let w = _ApxTestWindow(Scrolls())
+  w.insets = EdgeInsets(top: 9, leading: 0, bottom: 0, trailing: 0); w.turn()
+  expect(w.screen, ["top 50 at 17,49", "a at 19.5,54.5", "10 i0 at 0,60"])
+  _ApxTestScroller.last!.scroll(to: 4); w.turn()
+  expect(w.texts, ["top 46", "a", "6 i0"])
+}
+
+private struct Thousand: View {
+  @State var rows = Array(0 ..< 1000)
+  @State var changed = 0
+  var body: some View { VStack(spacing: 0) { Button { changed += 1 } label: { word("change") }; ForEach(rows, id: \.self) { Numbered(n: $0, mark: $0 == 500 ? changed : 0) } } }
+}
+nonisolated(unsafe) private var bodies = 0
+private struct Numbered: View { let n: Int, mark: Int; var body: some View { let _ = bodies += 1; HStack(spacing: 1) { word("\(n)"); word("\(mark)") } } }
+/// One of a thousand rows changes: only that one is made, measured and drawn again.
+func thousand() {
+  let w = _ApxTestWindow(Thousand())
+  expect(bodies, 1000); bodies = 0
+  let t = Date(); w.tap("change")
+  expect(bodies, 1); expect(measured <= 3, true, "one text, by three proposals"); expect(framesSet, 0); expect(synced, 0)
+  expect(Date().timeIntervalSince(t) < 0.5, true, "\(Date().timeIntervalSince(t)) s")
+}
+
+let layoutTests: [(String, () -> Void)] = [
+  ("layers", layers), ("placing", placing), ("guides", guides), ("geometry", geometry), ("measures", measures), ("anchors", anchors), ("fitting", fitting), ("safe area", safeArea), ("grids", grids),
+  ("scrolling", scrolling), ("thousand rows", thousand),
+]

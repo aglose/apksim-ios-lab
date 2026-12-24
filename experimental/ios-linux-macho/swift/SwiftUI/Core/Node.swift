@@ -35,6 +35,8 @@ open class _ApxNode {
 
   // MARK: Structure
 
+  /// All nodes that this one keeps: the children, and the wrappers that a modifier made around their elements.
+  open var below: [_ApxNode] { children }
   /// What a container lays out. A node that is only structure (a body, a tuple, a branch, an environment) gives its children's.
   open var elements: [_ApxNode] { children.count == 1 ? children[0].elements : children.flatMap(\.elements) }
   /// The view that the node itself puts on the screen, or nil.
@@ -79,13 +81,32 @@ open class _ApxNode {
   var alone: _ApxNode? { let e = elements; return e.count == 1 && e[0] !== self ? e[0] : nil }
   /// Where the node was placed last, in the coordinates of the nearest view above.
   public final var frame: CGRect? { placed }
+  /// From the coordinates in which this node places what is in it to those that it is placed in itself: also in a scroll view, which has moved them.
+  final func outward(_ r: CGRect) -> CGRect { if let v = view, placed != nil { let o = v.zero; return r.offsetBy(dx: o.x, dy: o.y) }; return r }
+  /// A rectangle in the coordinates that this node was placed in, in those of the host's container.
+  public final func inContainer(_ r: CGRect) -> CGRect {
+    var r = r, n = above
+    while let x = n { r = x.outward(r); n = x.above }
+    return r
+  }
+  /// Where it is, but arranged anew.
+  final func placeAgain() { if let r = placed { placed = nil; place(r, asked) } }
+  /// Places it and all below again, where it is: what they were placed by is not only their rectangle.
+  final func forgetPlaces() { placed = nil; for c in below { c.forgetPlaces() } }
+  /// A stack leaves no room of its own beside it.
+  var isSpacer: Bool { false }
+  /// While it is being arranged such a node takes in what changes inside, and nobody around it learns of it (a GeometryReader makes its content then).
+  final var absorbs = false
   /// A guide of this node in a size of its own, where something set one; nil: the guide's default.
   open func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? { alone?.guide(k, d) }
   /// The answer of `measure` can have changed: this node and all above forget theirs.
   public final func sizeChanged() {
     if isNew { return }
     var n: _ApxNode? = self
-    while let x = n { x.sizes.removeAll(keepingCapacity: true); x.placed = nil; x.dropped(); n = x.above }
+    while let x = n {
+      if x !== self && (x.absorbs || x.isNew) { return }
+      x.sizes.removeAll(keepingCapacity: true); x.placed = nil; x.dropped(); n = x.above
+    }
     context.host.needsLayout = true; context.host.schedule()
   }
   /// Something below changed its size or its elements: forget what was derived from them.
@@ -110,7 +131,7 @@ open class _ApxNode {
   /// nil where nothing below sets one.
   open func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
     var r: K.Value?
-    for c in children { if let v = c.preference(k) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }
+    for c in below { if let v = c.preference(k) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }
     return r
   }
   /// A trait of an element, for the container that it stands in. A structure with one element answers for that one.
@@ -184,6 +205,8 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
     modifier = m; new = n; tune = t; super.init(cx)
   }
   override func dropped() { list = nil }
+  /// After the content its wrappers: they have what a background or an overlay shows. Those of before a change go with the next layout.
+  public override var below: [_ApxNode] { children + (list ?? Array(made.values)) }
   public override var elements: [_ApxNode] {
     if let list { return list }
     var next: [ObjectIdentifier: W] = [:]
@@ -207,7 +230,7 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
     let n = old as? _ApxEachNode<M, W> ?? _ApxEachNode(m, cx, new, tune)
     let changed = !n.context.same(cx) || !_apxSame(n.modifier, m)
     n.context = cx; n.modifier = m
-    n.only(c, cx)
+    n.only(c, cx.inside)
     if changed { for w in n.made.values { w.context = cx.inside; tune(w, m) } }
     return n
   }

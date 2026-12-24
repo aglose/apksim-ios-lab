@@ -91,19 +91,25 @@ public enum _ApxGuide { case horizontal(any AlignmentID.Type), vertical(any Alig
 @frozen @usableFromInline struct _ApxAlignmentKey: Equatable, @unchecked Sendable {
   private final class Entry { let id: any AlignmentID.Type; init(_ i: any AlignmentID.Type) { id = i } }
   nonisolated(unsafe) private static var known: [ObjectIdentifier: UInt] = [:]
-  let bits: UInt
-  init(_ id: any AlignmentID.Type) {
+  /// The lowest bit is 1 in a vertical one: `alignmentGuide` in an app hands on nothing but this word.
+  @usableFromInline let bits: UInt
+  init(bits: UInt) { self.bits = bits }
+  init(_ id: any AlignmentID.Type, vertical: Bool) {
+    let axis: UInt = vertical ? 1 : 0
     _apxLock.lock(); defer { _apxLock.unlock() }
-    if let b = Self.known[ObjectIdentifier(id)] { bits = b; return }
-    bits = UInt(bitPattern: Unmanaged.passRetained(Entry(id)).toOpaque())
-    Self.known[ObjectIdentifier(id)] = bits
+    if let b = Self.known[ObjectIdentifier(id)] { bits = b | axis; return }
+    let b = UInt(bitPattern: Unmanaged.passRetained(Entry(id)).toOpaque())
+    Self.known[ObjectIdentifier(id)] = b
+    bits = b | axis
   }
-  var id: any AlignmentID.Type { Unmanaged<Entry>.fromOpaque(UnsafeRawPointer(bitPattern: bits)!).takeUnretainedValue().id }
+  var isVertical: Bool { bits & 1 == 1 }
+  var id: any AlignmentID.Type { Unmanaged<Entry>.fromOpaque(UnsafeRawPointer(bitPattern: bits & ~1)!).takeUnretainedValue().id }
 }
 @frozen public struct HorizontalAlignment: Equatable, Sendable {
-  let key: _ApxAlignmentKey
+  @usableFromInline let key: _ApxAlignmentKey
+  @inlinable public var _apxKey: Int { Int(bitPattern: key.bits) }
   var id: any AlignmentID.Type { key.id }
-  public init(_ id: any AlignmentID.Type) { key = _ApxAlignmentKey(id) }
+  public init(_ id: any AlignmentID.Type) { key = _ApxAlignmentKey(id, vertical: false) }
   private enum Leading: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
   private enum Center: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width / 2 } }
   private enum Trailing: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
@@ -116,9 +122,10 @@ public enum _ApxGuide { case horizontal(any AlignmentID.Type), vertical(any Alig
   public static let listRowSeparatorTrailing = HorizontalAlignment(SeparatorTrailing.self)
 }
 @frozen public struct VerticalAlignment: Equatable, Sendable {
-  let key: _ApxAlignmentKey
+  @usableFromInline let key: _ApxAlignmentKey
+  @inlinable public var _apxKey: Int { Int(bitPattern: key.bits) }
   var id: any AlignmentID.Type { key.id }
-  public init(_ id: any AlignmentID.Type) { key = _ApxAlignmentKey(id) }
+  public init(_ id: any AlignmentID.Type) { key = _ApxAlignmentKey(id, vertical: true) }
   private enum Top: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
   private enum Center: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
   private enum Bottom: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }

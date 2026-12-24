@@ -481,7 +481,7 @@ func texts() {
       ("observation", observation), ("observation in closures", observationInClosures),
       ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("receiving", receiving), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
-    ]
+    ] + layoutTests
     let only = CommandLine.arguments.dropFirst()
     for (name, f) in all where only.isEmpty || only.contains(name) {
       let before = failures

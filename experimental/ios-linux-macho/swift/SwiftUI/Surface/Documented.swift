@@ -12,10 +12,6 @@ import UniformTypeIdentifiers
 // MARK: Structure
 
 extension View {
-    nonisolated public func overlayPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View { _apxGap("View.overlayPreferenceValue"); return self }
-    nonisolated public func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> V) -> some View { _apxGap("View.backgroundPreferenceValue"); return self }
-    nonisolated public func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View { _apxGap("View.anchorPreference"); return self }
-    nonisolated public func transformAnchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (inout K.Value, Anchor<A>) -> Void) -> some View { _apxGap("View.transformAnchorPreference"); return self }
     nonisolated public func userActivity(_ activityType: String, isActive: Bool = true, _ update: @escaping (NSUserActivity) -> Void) -> some View { _apxGap("View.userActivity"); return self }
     nonisolated public func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { _apxGap("View.handlesExternalEvents"); return self }
 }
@@ -28,41 +24,6 @@ extension Group where Content: View {
 }
 
 // MARK: Layout
-
-extension View {
-    nonisolated public func offset(_ offset: CGSize) -> some View { modifier(_OffsetEffect(offset: offset)) }
-    nonisolated public func position(_ position: CGPoint) -> some View { modifier(_PositionLayout(position: position)) }
-    nonisolated public func fixedSize() -> some View { fixedSize(horizontal: true, vertical: true) }
-    nonisolated public func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View { modifier(_AspectRatioLayout(aspectRatio: aspectRatio, contentMode: contentMode)) }
-    nonisolated public func aspectRatio(_ aspectRatio: CGSize, contentMode: ContentMode) -> some View { self.aspectRatio(aspectRatio.width / aspectRatio.height, contentMode: contentMode) }
-    nonisolated public func scaledToFit() -> some View { aspectRatio(contentMode: .fit) }
-    nonisolated public func scaledToFill() -> some View { aspectRatio(contentMode: .fill) }
-    nonisolated public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> some View { modifier(_SafeAreaIgnoringLayout(edges: edges)) }
-    nonisolated public func alignmentGuide(_ g: HorizontalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View { _apxGap("View.alignmentGuide"); return self }
-    nonisolated public func alignmentGuide(_ g: VerticalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View { _apxGap("View.alignmentGuide"); return self }
-    nonisolated public func gridCellColumns(_ count: Int) -> some View { _apxGap("View.gridCellColumns"); return self }
-    nonisolated public func gridCellAnchor(_ anchor: UnitPoint) -> some View { _apxGap("View.gridCellAnchor"); return self }
-    nonisolated public func gridCellUnsizedAxes(_ axes: Axis.Set) -> some View { _apxGap("View.gridCellUnsizedAxes"); return self }
-    nonisolated public func gridColumnAlignment(_ guide: HorizontalAlignment) -> some View { modifier(_GridAlignmentModifier(alignment: guide)) }
-    nonisolated public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center, _ length: @escaping (CGFloat, Axis) -> CGFloat) -> some View { _apxGap("View.containerRelativeFrame"); return self }
-    nonisolated public func safeAreaPadding(_ edges: Edge.Set = .all, _ length: CGFloat? = nil) -> some View { modifier(SafeAreaPaddingModifier(edges: edges, insets: length.map { EdgeInsets(top: $0, leading: $0, bottom: $0, trailing: $0) })) }
-    nonisolated public func safeAreaPadding(_ insets: EdgeInsets) -> some View { modifier(SafeAreaPaddingModifier(edges: .all, insets: insets)) }
-    nonisolated public func safeAreaPadding(_ length: CGFloat) -> some View { safeAreaPadding(.all, length) }
-    nonisolated public func onGeometryChange<T: Equatable>(for type: T.Type, of transform: @escaping (GeometryProxy) -> T, action: @escaping (T) -> Void) -> some View { modifier(_GeometryActionModifier(value: transform, action: action)) }
-}
-extension LazyHGrid {
-    nonisolated public init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = .init(), @ViewBuilder content: () -> Content) {
-        self.rows = rows; self.alignment = alignment; self.spacing = spacing; pinned = pinnedViews; self.content = content()
-    }
-}
-extension Grid {
-    nonisolated public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {
-        self.alignment = alignment; self.horizontalSpacing = horizontalSpacing; self.verticalSpacing = verticalSpacing; self.content = content()
-    }
-}
-extension GridRow {
-    nonisolated public init(alignment: VerticalAlignment? = nil, @ViewBuilder content: () -> Content) { self.alignment = alignment; self.content = content() }
-}
 
 // MARK: Drawing
 
@@ -589,3 +550,8 @@ extension AnyTransition {
 public enum PreviewLayout { case device, sizeThatFits, fixed(width: CGFloat, height: CGFloat) }
 extension View { nonisolated public func previewLayout(_ value: PreviewLayout) -> some View { self } }
 extension GraphicsContext { public struct ResolvedSymbol { public var size: CGSize { .zero } } }
+extension LazyHGrid {
+    nonisolated public init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = .init(), @ViewBuilder content: () -> Content) {
+        self.rows = rows; self.alignment = alignment; self.spacing = spacing; pinned = pinnedViews; self.content = content()
+    }
+}

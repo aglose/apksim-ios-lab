@@ -8,6 +8,8 @@ public protocol _ApxHostPlatform: AnyObject {
   /// `old` is what the last call gave; views in `v` that are not of ours stay, in front.
   func setSubviews(_ v: _ApxView, from old: [_ApxView], to new: [_ApxView])
   func animate(_ a: Animation, _ body: () -> Void)
+  /// From the coordinates of a container to those of its window.
+  func inWindow(_ v: _ApxView, _ r: CGRect) -> CGRect
   /// Without an animation that is going on around it.
   func still(_ body: () -> Void)
 }
@@ -25,6 +27,8 @@ public final class _ApxHost {
   public private(set) var root: _ApxNode?
   /// Where the root goes in the container: without the safe area.
   public var bounds: () -> CGRect
+  /// The whole of the container: how far a view may go that ignores the safe area. nil: there is none, `bounds` is all.
+  public var outside: (() -> CGRect)?
   /// Another tree's node in which this one stands (a page in its stack): it is told what may have changed there.
   public weak var owner: _ApxNode?
   /// Runs after each update of the screen: a container that sizes itself by its content, or reads preferences, listens here.
@@ -55,7 +59,7 @@ public final class _ApxHost {
     if !left.isEmpty { _apxOnMain { for a in left where a.phase == .disappear { a.run() } } }
   }
   /// The container has another size or safe area.
-  public func boundsChanged() { root?.sizeChanged(); needsLayout = true; schedule() }
+  public func boundsChanged() { root?.forgetPlaces(); root?.sizeChanged(); for l in lazies.values { l.look() }; needsLayout = true; schedule() }
   /// The size that the root wants for a proposal, brought up to date first.
   public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { runWaiting(); return root?.size(p) ?? .zero }
 
@@ -77,6 +81,14 @@ public final class _ApxHost {
   func watch(_ w: _ApxWatcher) { watchers[ObjectIdentifier(w)] = w }
   func unwatch(_ w: _ApxWatcher) { watchers[ObjectIdentifier(w)] = nil }
 
+  /// What looks at the size of a scroll view.
+  var lazies: [ObjectIdentifier: any _ApxLazy] = [:]
+  func windowMoved() {
+    if isFlushing { return }                         // the layout that moved it looks at it anyway
+    for l in lazies.values { l.look() }
+    schedule(looking: true)
+  }
+
   private var looks = false
   /// `looking`: nothing on the screen changed, but a value that a watcher may be waiting for.
   func schedule(looking: Bool = false) {
@@ -96,7 +108,7 @@ public final class _ApxHost {
   }
   /// Every node, the outer ones first.
   public func visit(_ f: (_ApxNode) -> Void) {
-    func go(_ n: _ApxNode) { f(n); for c in n.children { go(c) } }
+    func go(_ n: _ApxNode) { f(n); for c in n.below { go(c) } }
     if let root { go(root) }
   }
   private func layoutAndViews() {
@@ -148,6 +160,9 @@ class _ApxWatcher {
   init() { Self.last += 1; number = Self.last }
   func look() {}
 }
+
+/// What depends on the size of a container, and is asked to look when they change.
+protocol _ApxLazy: AnyObject { func look() }
 
 /// The root of a tree: one element in the middle of the space, several one below the other.
 struct _ApxRoot<Content: View>: View {

@@ -224,45 +224,13 @@ public struct SectionedFetchResults<SectionIdentifier: Hashable, Result: NSFetch
 
 // MARK: Modifiers
 
-@frozen public struct _AnchorWritingModifier<AnchorValue, Key: PreferenceKey>: ViewModifier { public typealias Body = Never; public var anchor: Anchor<AnchorValue>.Source; public var transform: (Anchor<AnchorValue>) -> Key.Value; @inlinable public init(anchor: Anchor<AnchorValue>.Source, transform: @escaping (Anchor<AnchorValue>) -> Key.Value) { self.anchor = anchor; self.transform = transform } }  // LAYOUT: guess
 public struct _OverlayPreferenceModifier {}
-@frozen public struct _AlignmentWritingModifier: ViewModifier { public typealias Body = Never; @usableFromInline let key: Int; @usableFromInline let computeValue: (ViewDimensions) -> CGFloat }  // LAYOUT: probed
-public struct _GeometryActionModifier<Value: Equatable>: ViewModifier { public typealias Body = Never; public var value: (GeometryProxy) -> Value; public var action: (Value) -> Void; nonisolated public init(value: @escaping (GeometryProxy) -> Value, action: @escaping (Value) -> Void) { self.value = value; self.action = action } }
-@frozen public struct _CoordinateSpaceModifier<Name: Hashable>: ViewModifier { public typealias Body = Never; public var name: Name; @inlinable public init(name: Name) { self.name = name } }  // LAYOUT: probed
 
 // MARK: Layout (2)
 
-@frozen public struct _FixedSizeLayout: ViewModifier { public typealias Body = Never; @usableFromInline var horizontal: Bool; @usableFromInline var vertical: Bool; @inlinable public init(horizontal: Bool = true, vertical: Bool = true) { self.horizontal = horizontal; self.vertical = vertical } }  // LAYOUT: probed
-@frozen public struct _AspectRatioLayout: ViewModifier { public typealias Body = Never; public var aspectRatio: CGFloat?; public var contentMode: ContentMode; @inlinable public init(aspectRatio: CGFloat?, contentMode: ContentMode) { self.aspectRatio = aspectRatio; self.contentMode = contentMode } }  // LAYOUT: probed
-@frozen public struct _PositionLayout: ViewModifier { public typealias Body = Never; public var position: CGPoint; @inlinable public init(position: CGPoint) { self.position = position } }  // LAYOUT: probed
-@frozen public struct _OffsetEffect: ViewModifier { public typealias Body = Never; public var offset: CGSize; @inlinable public init(offset: CGSize) { self.offset = offset } }  // LAYOUT: probed
-@frozen public struct _SafeAreaRegionsIgnoringLayout: ViewModifier { public typealias Body = Never; public var regions: SafeAreaRegions; public var edges: Edge.Set; @inlinable public init(regions: SafeAreaRegions, edges: Edge.Set) { self.regions = regions; self.edges = edges } }  // LAYOUT: probed
-@frozen public struct _SafeAreaIgnoringLayout: ViewModifier { public typealias Body = Never; public var edges: Edge.Set; @inlinable public init(edges: Edge.Set = .all) { self.edges = edges } }  // LAYOUT: probed
-@frozen public struct _GridAlignmentModifier: ViewModifier { public typealias Body = Never; @usableFromInline var alignment: HorizontalAlignment }  // LAYOUT: probed
-public struct _InsetViewModifier<Inset: View>: ViewModifier { public typealias Body = Never; var content: Inset, edge: Edge, alignment: Alignment, spacing: CGFloat? }
-public struct SafeAreaPaddingModifier: ViewModifier { public typealias Body = Never; var edges: Edge.Set, insets: EdgeInsets?; nonisolated public init(edges: Edge.Set, insets: EdgeInsets?) { self.edges = edges; self.insets = insets } }
 public struct _SizeFittingRoot: _VariadicView_ViewRoot { public typealias Body = Never; var axes: Axis.Set = [] }
-@frozen public struct GridLayout { public var alignment: Alignment; public var horizontalSpacing: CGFloat?; public var verticalSpacing: CGFloat?; @inlinable public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil) { self.alignment = alignment; self.horizontalSpacing = horizontalSpacing; self.verticalSpacing = verticalSpacing } }  // LAYOUT: guess
-/// Until Layout/ has them.
-public protocol _ApxLayoutToCome: Layout {}
-extension _ApxLayoutToCome {
-    public func makeCache(subviews: Subviews) {}
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { _apxGap("\(Self.self)"); return .zero }
-    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {}
-}
-extension VStackLayout: _ApxLayoutToCome {}
-extension HStackLayout: _ApxLayoutToCome {}
-extension ZStackLayout: _ApxLayoutToCome {}
-extension GridLayout: _ApxLayoutToCome {}
-@frozen public struct AnyLayout: _ApxLayoutToCome { @usableFromInline final class Storage { let layout: any Layout; init(_ l: any Layout) { layout = l } }; @usableFromInline var storage: Storage }  // LAYOUT: probed
-public struct Grid<Content: View>: View { public typealias Body = Never; var alignment: Alignment, horizontalSpacing: CGFloat?, verticalSpacing: CGFloat?, content: Content }
-public struct GridRow<Content: View>: View { public typealias Body = Never; var alignment: VerticalAlignment?, content: Content }
-public struct ViewThatFits<Content: View>: View { public typealias Body = Never; var axes: Axis.Set, content: Content }
-@frozen public struct GeometryReader<Content: View>: View { public typealias Body = Never; public var content: (GeometryProxy) -> Content; @inlinable public init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content } }  // LAYOUT: probed
-public struct GeometryProxy { var _apx: _ApxGeometry }
 /// Asked by a `GeometryProxy`: who makes one knows where it is.
 open class _ApxGeometry { public init() {}; open var size: CGSize { .zero }; open var safeAreaInsets: EdgeInsets { EdgeInsets() }; open func frame(in space: CoordinateSpace) -> CGRect { CGRect(origin: .zero, size: size) } }
-public struct Divider: View { public typealias Body = Never; nonisolated public init() {} }
 public struct ArrangementView<Primary: View, Secondary: View>: View { public typealias Body = Never; var primary: Primary, secondary: Secondary }
 public struct SplitArrangementViewStyle: ArrangementViewStyle { public init() {} }
 public struct ReservedRegion {
@@ -283,7 +251,6 @@ public struct ReservedRegion {
     public static let zero = Angle()
     @inlinable public static func < (a: Angle, b: Angle) -> Bool { a.radians < b.radians }
 }
-@frozen public enum ContentMode: Hashable, CaseIterable, Sendable { case fit, fill }
 @frozen public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
 public enum LayoutDirectionBehavior: Hashable, Sendable {
     case fixed, mirrors(in: LayoutDirection)
@@ -297,14 +264,7 @@ public enum DynamicTypeSize: Hashable, Comparable, CaseIterable, Sendable {
 public enum ColorSchemeContrast: Hashable, CaseIterable, Sendable { case standard, increased }
 public enum LegibilityWeight: Hashable, Sendable { case regular, bold }
 public enum ControlSize: Hashable, CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
-public enum CoordinateSpace: Hashable { case global, local, named(AnyHashable) }
-public struct GlobalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .global } }
-public struct LocalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .local } }
-public struct NamedCoordinateSpace: CoordinateSpaceProtocol, Equatable { var name: AnyHashable; public var coordinateSpace: CoordinateSpace { .named(name) } }
-extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace { public static func named(_ name: some Hashable) -> NamedCoordinateSpace { NamedCoordinateSpace(name: AnyHashable(name)) } }
 @frozen public struct ProjectionTransform { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; @inlinable public init() {} }  // LAYOUT: probed
-@frozen public struct Anchor<Value> { @frozen public struct Source { @usableFromInline var _apx: _ApxAnchor<Value> }; @usableFromInline var _apx: _ApxAnchor<Value> }  // LAYOUT: guess
-open class _ApxAnchor<Value> { init() {} }
 @frozen public struct EventModifiers: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let capsLock = EventModifiers(rawValue: 1), shift = EventModifiers(rawValue: 2), control = EventModifiers(rawValue: 4), option = EventModifiers(rawValue: 8), command = EventModifiers(rawValue: 16), numericPad = EventModifiers(rawValue: 32), all = EventModifiers(rawValue: 63) }
 
 // MARK: Text and pictures (3)
@@ -429,12 +389,6 @@ public enum ColorRenderingMode: Hashable { case nonLinear, linear, extendedLinea
 }
 open class _ApxGraphics { init() {} }
 public final class ImageRenderer<Content: View>: ObservableObject { public var content: Content; public init(content: Content) { self.content = content } }
-@frozen public struct _BackgroundModifier<Background: View>: ViewModifier { public typealias Body = Never; public var background: Background; public var alignment: Alignment; @inlinable public init(background: Background, alignment: Alignment = .center) { self.background = background; self.alignment = alignment } }  // LAYOUT: probed
-@frozen public struct _OverlayModifier<Overlay: View>: ViewModifier { public typealias Body = Never; public var overlay: Overlay; public var alignment: Alignment; @inlinable public init(overlay: Overlay, alignment: Alignment = .center) { self.overlay = overlay; self.alignment = alignment } }  // LAYOUT: probed
-@frozen public struct _BackgroundStyleModifier<Style: ShapeStyle>: ViewModifier { public typealias Body = Never; @usableFromInline var style: Style; @usableFromInline var ignoresSafeAreaEdges: Edge.Set }  // LAYOUT: probed
-public struct _OverlayStyleModifier<Style: ShapeStyle>: ViewModifier { public typealias Body = Never; var style: Style, ignoresSafeAreaEdges: Edge.Set }
-public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewModifier { public typealias Body = Never; var style: Style, shape: Bounds, fillStyle: FillStyle }
-@frozen public struct _InsettableBackgroundShapeModifier<Style: ShapeStyle, Bounds: InsettableShape>: ViewModifier { public typealias Body = Never; public var style: Style; public var shape: Bounds; public var fillStyle: FillStyle; @inlinable public init(style: Style, shape: Bounds, fillStyle: FillStyle) { self.style = style; self.shape = shape; self.fillStyle = fillStyle } }  // LAYOUT: probed
 @frozen public struct _ClipEffect<ClipShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ClipShape; public var style: FillStyle; @inlinable public init(shape: ClipShape, style: FillStyle = FillStyle()) { self.shape = shape; self.style = style } }  // LAYOUT: probed
 @frozen public struct _MaskEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var mask: Mask; @inlinable public init(mask: Mask) { self.mask = mask } }  // LAYOUT: probed
 @frozen public struct _MaskAlignmentEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var alignment: Alignment; public var mask: Mask; @inlinable public init(alignment: Alignment, @ViewBuilder mask: () -> Mask) { self.alignment = alignment; self.mask = mask() } }  // LAYOUT: probed
@@ -614,12 +568,6 @@ public struct ScrollDismissesKeyboardMode: _ApxTokened { public var _apx: _ApxTo
 public struct ScrollIndicatorVisibility: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ScrollEdgeEffectStyle: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct ContentMarginPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct PinnedScrollableViews: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let sectionHeaders = PinnedScrollableViews(rawValue: 1), sectionFooters = PinnedScrollableViews(rawValue: 2) }
-public struct GridItem { public enum Size { case fixed(CGFloat), flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity), adaptive(minimum: CGFloat, maximum: CGFloat = .infinity) }; public var size: Size; public var spacing: CGFloat?; public var alignment: Alignment?; public init(_ size: Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) { self.size = size; self.spacing = spacing; self.alignment = alignment } }
-public struct LazyVStack<Content: View>: View { public typealias Body = Never; var alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyHStack<Content: View>: View { public typealias Body = Never; var alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyVGrid<Content: View>: View { public typealias Body = Never; var columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
-public struct LazyHGrid<Content: View>: View { public typealias Body = Never; var rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
 public struct List<SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<Set<SelectionValue>>?, one: Binding<SelectionValue?>?, content: Content }
 public struct Form<Content: View>: View { public typealias Body = Never; var content: Content }
 public struct DisclosureGroup<Label: View, Content: View>: View { public typealias Body = Never; var isExpanded: Binding<Bool>?, label: Label, content: () -> Content }
@@ -900,7 +848,6 @@ extension Gesture where Value: Equatable {
 extension DragGesture {
     public init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol) { self.init(minimumDistance: minimumDistance, coordinateSpace: coordinateSpace.coordinateSpace) }
 }
-extension AnyLayout { nonisolated public init<L: Layout>(_ layout: L) { storage = Storage(layout) } }
 extension AnyTransition { public init<T: Transition>(_ transition: T) { self.init(_apx: _ApxToken("transition", transition)) } }
 extension AsyncImage {
     nonisolated public init(url: URL?, scale: CGFloat = 1, transaction: Transaction = Transaction(), @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) { _apx = _ApxAsyncImage(url, scale, content) }
@@ -953,3 +900,9 @@ extension Font {
 extension Color {
     @frozen public struct Resolved: Hashable { public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float; public init(colorSpace: RGBColorSpace = .sRGBLinear, red: Float, green: Float, blue: Float, opacity: Float = 1) { linearRed = red; linearGreen = green; linearBlue = blue; self.opacity = opacity } }  // LAYOUT: probed
 }
+public struct PinnedScrollableViews: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let sectionHeaders = PinnedScrollableViews(rawValue: 1), sectionFooters = PinnedScrollableViews(rawValue: 2) }
+public struct GridItem { public enum Size { case fixed(CGFloat), flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity), adaptive(minimum: CGFloat, maximum: CGFloat = .infinity) }; public var size: Size; public var spacing: CGFloat?; public var alignment: Alignment?; public init(_ size: Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) { self.size = size; self.spacing = spacing; self.alignment = alignment } }
+public struct LazyVStack<Content: View>: View { public typealias Body = Never; var alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
+public struct LazyHStack<Content: View>: View { public typealias Body = Never; var alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
+public struct LazyVGrid<Content: View>: View { public typealias Body = Never; var columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
+public struct LazyHGrid<Content: View>: View { public typealias Body = Never; var rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content }
