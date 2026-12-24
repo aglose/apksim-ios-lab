@@ -52,7 +52,8 @@ final class _ApxStepperNode: _ApxLeaf<_ApxStepper> {
   init(_ cx: _ApxContext) {
     super.init(_ApxStepper(frame: .zero), cx)
     ui.autorepeat = false
-    ui.changed = { [unowned self] in
+    ui.changed = { [weak self] in
+      guard let self else { return }
       let by = self.ui.value
       self.ui.value = 0
       self.value?.editing(true)

@@ -128,7 +128,7 @@ final class _ApxPickerNode<V: Hashable>: _ApxNode, _ApxActionNode {
     let at = list.firstIndex { $0.value == v }
     let look = context.environment.pickerLook, row = context.rowsOnDemand
     let body = _ApxPickerBody(look: look, isRow: row, options: list.map(\.option), chosen: at, label: label, current: current,
-                              choose: { [unowned self] i in if i < list.count { self.choose(list[i].value) } }, action: { [unowned self] in self.action })
+                              choose: { [weak self] i in if let self, i < list.count { self.choose(list[i].value) } }, action: { [weak self] in self?.action ?? _ApxAction(title: "") })
     only(body, context)
   }
   var action: _ApxAction {
@@ -214,7 +214,7 @@ final class _ApxSegmentsNode: _ApxValueNode<UISegmentedControl> {
   var value: _ApxSegments
   init(_ v: _ApxSegments, _ cx: _ApxContext) {
     value = v; super.init(UISegmentedControl(items: []), cx)
-    on(ui, .valueChanged, -10) { [unowned self] in self.value.choose(self.ui.selectedSegmentIndex); self.syncLater() }
+    on(ui, .valueChanged, -10) { [weak self] in guard let self else { return }; self.value.choose(self.ui.selectedSegmentIndex); self.syncLater() }
   }
   func setUp() {
     let o = value.options

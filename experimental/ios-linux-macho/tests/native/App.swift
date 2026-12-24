@@ -524,6 +524,28 @@ func lazyPlaces() {
   expect(grid(GridItem(.adaptive(minimum: 10), spacing: 0)).map { $0.split(separator: ",")[0] }, ["0", "10", "20", "30"], "as many as fit")
   expect(grid(GridItem(.fixed(15), spacing: 0), GridItem(.flexible(), spacing: 0)).map { $0.split(separator: ",")[0] }, ["0", "15", "0", "15"], "a fixed one first")
 }
+struct FromTheRight: View {
+  @State var n = 100
+  var body: some View {
+    ScrollViewReader { p in
+      VStack(spacing: 0) {
+        Button(action: { p.scrollTo(50) }) { Text(verbatim: "to50") }
+        Button(action: { p.scrollTo(0) }) { Text(verbatim: "to0") }
+        Button(action: { n = 200 }) { Text(verbatim: "more") }
+        ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(0 ..< n, id: \.self) { i in Text(verbatim: "k\(i)").frame(width: 10) } } }
+      }
+    }.environment(\.layoutDirection, .rightToLeft)
+  }
+}
+/// A row of columns from right to left begins at its right end, where the first ones are made.
+func turned() {
+  let w = _ApxTestWindow(FromTheRight())
+  func has(_ s: String...) -> [Bool] { s.map(w.texts.contains) }
+  expect(has("k0", "k3", "k50", "k99"), [true, true, false, false], "it begins with the first")
+  w.tap("to50"); expect(has("k0", "k50", "k99"), [false, true, false], "scrolled to it")
+  w.tap("more"); expect(has("k0", "k50", "k149", "k199"), [false, true, false, false], "more at the end moves nothing")
+  w.tap("to0"); expect(has("k0", "k50"), [true, false], "and back")
+}
 
 @main struct Main {
   static func main() {
@@ -532,7 +554,7 @@ func lazyPlaces() {
       ("observation", observation), ("observation in closures", observationInClosures),
       ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("receiving", receiving), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
-      ("rows on demand", rowsOnDemand), ("lazy places", lazyPlaces),
+      ("rows on demand", rowsOnDemand), ("lazy places", lazyPlaces), ("from right to left", turned),
       ("curves", curves), ("animation", animation), ("completion", completion), ("animated values", animatedValues), ("transitions", transitions), ("matched", matched),
       ("phases", phases), ("keyframes", keyframes),
     ] + layoutTests

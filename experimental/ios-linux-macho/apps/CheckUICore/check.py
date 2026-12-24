@@ -1,4 +1,5 @@
 """SwiftUI's kernel under an app that is compiled as Xcode does it, against a module that does not know our requirements."""
+import re
 
 
 def check(app):
@@ -28,6 +29,13 @@ def state(app):
     app.tap_text("plus")
     app.wait_text("even 0 red")
     app.wait_text("a 1 red")
+    held = app.find(re.compile("odd|even")).rect  # a button goes while a finger is on it
+    at = f"{(held[0] + held[2]) // 2} {(held[1] + held[3]) // 2}"
+    app.cmd("touch down " + at)
+    app.tap_text("plus")
+    app.cmd("touch cancel " + at)
+    app.tap_text("plus")
+    app.settle()
     app.tap_text("shuffle")
     app.no_text("b 0 red")
     app.wait_text("widest 20")

@@ -346,7 +346,7 @@ final class _ApxClip<S: Shape>: _ApxEffect {
     if let was, S.AnimatableData.self != EmptyAnimatableData.self, was.animatableData != s.animatableData {
       animate(0, to: s, from: was) { [unowned self] in shown = $0; redraw() }
     } else { shown = s; redraw() }
-    ui.limit = { [unowned self] p in path?.contains(p, using: style.isEOFilled ? .evenOdd : .winding) ?? true }
+    ui.limit = { [weak self] p in self.flatMap { n in n.path?.contains(p, using: n.style.isEOFilled ? .evenOdd : .winding) } ?? true }
   }
   override func arrange(_ r: CGRect) { super.arrange(r); redraw() }
   private func redraw() {

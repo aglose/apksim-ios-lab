@@ -65,13 +65,13 @@ final class _ApxTransformNode<K: PreferenceKey>: _ApxNode {
 
 /// Looks after each update, and tells the value when it is another one than last time.
 final class _ApxPreferenceReader<K: PreferenceKey>: _ApxWatcher {
-  unowned let node: _ApxNode
+  weak var node: _ApxNode?
   var changed: (K.Value) -> Void
   private var last: K.Value?
   /// The nodes whose values it reads; else all below its node.
   var source: (() -> [_ApxNode])?
   init(_ n: _ApxNode, _ f: @escaping (K.Value) -> Void) { node = n; changed = f; super.init() }
-  var value: K.Value { written.contains(ObjectIdentifier(K.self)) ? _ApxPreferenceReader.below(source?() ?? node.below) ?? K.defaultValue : K.defaultValue }
+  var value: K.Value { written.contains(ObjectIdentifier(K.self)) ? _ApxPreferenceReader.below(source?() ?? node?.below ?? []) ?? K.defaultValue : K.defaultValue }
   private static func below(_ n: [_ApxNode]) -> K.Value? {
     var r: K.Value?
     for c in n { if let v = c.preference(K.self) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }

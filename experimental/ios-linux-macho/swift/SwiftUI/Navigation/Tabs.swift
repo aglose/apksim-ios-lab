@@ -259,10 +259,10 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
   private var now = _ApxTabs(items: []), made: [AnyHashable: _UIHostingView<AnyView>] = [:], at = 0, wasLaidOut = false
   init(_ cx: _ApxContext) {
     super.init(_ApxPagesView(), cx)
-    ui.moved = { [unowned self] in self.settled() }
-    ui.arranged = { [unowned self] in self.layout() }
-    ui.scrolled = { [unowned self] in self.fill() }
-    ui.picked = { [unowned self] in self.go($0, true); self.tell() }
+    ui.moved = { [weak self] in self?.settled() }
+    ui.arranged = { [weak self] in self?.layout() }
+    ui.scrolled = { [weak self] in self?.fill() }
+    ui.picked = { [weak self] i in self?.go(i, true); self?.tell() }
   }
   override var trees: [_ApxHost] { made.values.map(\.host) }
   override var shownTrees: [_ApxHost] { at < now.items.count ? made[now.items[at].id].map { [$0.host] } ?? [] : [] }

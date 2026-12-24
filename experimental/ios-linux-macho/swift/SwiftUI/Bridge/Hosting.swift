@@ -42,9 +42,9 @@ open class _UIHostingView<Content: View>: UIView, _ApxAvoidsKeyboard {
   public required init(rootView: Content) {
     _rootView = rootView
     super.init(frame: .zero)
-    host = _ApxHost(self, _ApxUIKit.shared, bounds: { [unowned self] in var r = self.content; r.size.height = max(0, r.height - self.keyboard); return r })
-    host.outside = { [unowned self] in self.keepsToSafeArea ? self.bounds : self.content }
-    host.withoutKeyboard = { [unowned self] in self.content }
+    host = _ApxHost(self, _ApxUIKit.shared, bounds: { [weak self] in guard let self else { return .zero }; var r = self.content; r.size.height = max(0, r.height - self.keyboard); return r })
+    host.outside = { [weak self] in guard let self else { return .zero }; return self.keepsToSafeArea ? self.bounds : self.content }
+    host.withoutKeyboard = { [weak self] in self?.content ?? .zero }
     _ApxKeyboard.shared.add(self)
   }
   public required init?(coder: NSCoder) { fatalError("a _UIHostingView has no view to show when it comes out of a nib") }

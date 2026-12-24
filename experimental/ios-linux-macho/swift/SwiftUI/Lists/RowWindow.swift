@@ -72,7 +72,13 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
     return _apxTracks(look.items, w, look.vertical ? look.horizontal : nil)
   }
   func parts(_ s: _ApxSlot, _ p: _ApxPart) -> [_ApxNode] { s.elements(stamp) { [unowned self] in self.around($0, $1, p) } }
-  func visible() -> ClosedRange<CGFloat> { scroll?.visible(in: self, vertical: look.vertical) ?? -1e9 ... 1e9 }
+  /// From the leading side, as all is counted here; only `put` and `rect` turn it round for a layout from right to left.
+  func visible() -> ClosedRange<CGFloat> {
+    guard let scroll else { return -1e9 ... 1e9 }
+    let v = scroll.visible(in: self, vertical: look.vertical)
+    guard !look.vertical, scroll.isTurned, scroll.isPlaced, let r = frame else { return v }
+    return r.width - v.upperBound ... r.width - v.lowerBound
+  }
 
   /// Goes through all lines, and makes and measures those that are visible. The others count with the size that they had, or the average.
   private func pass(_ w: CGFloat?) {
@@ -85,7 +91,7 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
     if scroll != nil, frame != nil, let was = anchors.first(where: { !$0.isHead && l.along(CGSize(width: $0.rect.maxX, height: $0.rect.maxY)) > top }),
        let now = shown.first(where: { $0.node === was.node }) {
       let by = l.vertical ? now.rect.minY - was.rect.minY : now.rect.minX - was.rect.minX
-      if by != 0 { scroll?.shift(by, vertical: l.vertical) }
+      if by != 0 { scroll?.shift(!l.vertical && scroll?.isTurned == true ? -by : by, vertical: l.vertical) }
     }
   }
   /// false: a row was more than one, so the content has to be read again.
@@ -255,10 +261,10 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
 
   // MARK: Finding a row
 
-  /// Where each line of rows begins along the axis, in the coordinates of the view above.
+  /// Where each line of rows begins along the axis, in the coordinates of the view above: from right to left that is its right edge.
   var lineStarts: [CGFloat] {
     guard let r = frame else { return [] }
-    let n = tracks(width).count, usual = average ?? 44, from = line.vertical ? r.minY : r.minX
+    let n = tracks(width).count, usual = average ?? 44, from = line.vertical ? r.minY : r.minX, isTurned = !line.vertical && context.environment.layoutDirection == .rightToLeft
     var out: [CGFloat] = []
     for s in reader.sections {
       var at = s.start + s.headerExtent, isFirst = true
@@ -266,7 +272,7 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
         let some = s.rows[i ..< min(i + n, s.rows.count)]
         if some.allSatisfy({ $0.extent == 0 }) { continue }
         at += isFirst ? (s.headerExtent > 0 ? gap(afterHeader: s) : 0) : look.spacing
-        isFirst = false; out.append(from + at); at += some.map { $0.extent ?? usual }.max()!
+        isFirst = false; out.append(isTurned ? r.maxX - at : from + at); at += some.map { $0.extent ?? usual }.max()!
       }
     }
     return out
@@ -275,10 +281,11 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
   /// Where a row is, or would be by what is known now, in the coordinates of the view above.
   func rect(of slot: _ApxSlot) -> CGRect? {
     guard let r = frame else { return nil }
-    let total = size
-    if let p = shown.first(where: { $0.slot === slot && !$0.isHead }) { return p.rect.offsetBy(dx: r.origin.x, dy: r.origin.y) }
+    let total = size, isTurned = context.environment.layoutDirection == .rightToLeft
+    func placed(_ f: CGRect) -> CGRect { f.offsetBy(dx: r.origin.x + (isTurned ? r.width - f.maxX - f.minX : 0), dy: r.origin.y) }
+    if let p = shown.first(where: { $0.slot === slot && !$0.isHead }) { return placed(p.rect) }
     let l = line, n = tracks(width).count, usual = average ?? 44
-    func found(_ y: CGFloat, _ h: CGFloat) -> CGRect { l.rect(y, 0, l.size(h, l.across(total))).offsetBy(dx: r.origin.x, dy: r.origin.y) }
+    func found(_ y: CGFloat, _ h: CGFloat) -> CGRect { placed(l.rect(y, 0, l.size(h, l.across(total)))) }
     for s in reader.sections {
       if s.header.contains(where: { $0 === slot }) { return found(s.start, s.headerExtent) }
       if s.footer.contains(where: { $0 === slot }) { return found(s.end - s.footerExtent, s.footerExtent) }

@@ -118,8 +118,8 @@ final class _ApxControl: _ApxPressable {
   init(_ cx: _ApxContext) {
     super.init(_ApxButtonView(), cx)
     let b = ui as! _ApxButtonView
-    b.pressed = { [unowned self] in self.press() }
-    b.highlight = { [unowned self] in self.isPressed = $0 }
+    b.pressed = { [weak self] in self?.press() }
+    b.highlight = { [weak self] in self?.isPressed = $0 }
   }
   override func enable(_ on: Bool) { (ui as! UIControl).isEnabled = on }
 }

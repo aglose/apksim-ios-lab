@@ -202,7 +202,7 @@ public final class _ApxHost {
       during(t) { runWaiting(); layoutAndViews() }
       change += 1
       for g in waited { g.close() }
-      if changed { for w in watchers.values.sorted(by: { $0.number < $1.number }) { w.look() } }
+      if changed { for w in watchers.values.sorted(by: { $0.number < $1.number }) where watchers[ObjectIdentifier(w)] != nil { w.look() } }
       let now = actions.enumerated().sorted { ($0.element.phase.rawValue, $0.offset) < ($1.element.phase.rawValue, $1.offset) }
       actions = []
       if round == 9 { for a in now { again.insert("\(a.element.phase)") } }

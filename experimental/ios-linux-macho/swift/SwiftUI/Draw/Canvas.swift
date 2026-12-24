@@ -48,7 +48,8 @@ final class _ApxCanvasNode: _ApxLeaf<_ApxCanvasView> {
     super.init(_ApxCanvasView(), cx)
     children = [symbols]
     cx.host.viewsChanged(symbols)
-    ui.paint = { [unowned self] c, size in
+    ui.paint = { [weak self] c, size in
+      guard let self else { return }
       var g = GraphicsContext(c, _ApxCanvasWorld(environment: context.environment, traits: ui.traitCollection, symbols: symbols), CGRect(origin: .zero, size: size))
       renderer(&g, size)
     }

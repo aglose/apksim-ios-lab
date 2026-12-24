@@ -297,7 +297,7 @@ final class _ApxLineFieldNode: _ApxLeaf<_ApxTextInput>, _ApxFieldNode {
   init(_ cx: _ApxContext) {
     super.init(_ApxTextInput(frame: .zero), cx)
     ui.node = self; ui.delegate = ui
-    on(ui, .editingChanged, -10) { [unowned self] in self.typed() }
+    on(ui, .editingChanged, -10) { [weak self] in self?.typed() }
   }
   override var drawn: [_ApxNode] { [] }
   func setUp() {

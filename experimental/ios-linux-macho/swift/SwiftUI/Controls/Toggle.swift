@@ -92,7 +92,7 @@ final class _ApxSwitchNode: _ApxValueNode<UISwitch> {
   var value: _ApxSwitch
   init(_ v: _ApxSwitch, _ cx: _ApxContext) {
     value = v; super.init(UISwitch(), cx)
-    on(ui, .valueChanged, -10) { [unowned self] in self.value.isOn.write(self.ui.isOn); self.syncLater() }
+    on(ui, .valueChanged, -10) { [weak self] in guard let self else { return }; self.value.isOn.write(self.ui.isOn); self.syncLater() }
   }
   override func sync() { let v = value.isOn.wrappedValue; if ui.isOn != v { ui.setOn(v, animated: ui.window != nil) } }
   override func measure(_ p: ProposedViewSize) -> CGSize { ui.intrinsicContentSize }

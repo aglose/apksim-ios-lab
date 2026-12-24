@@ -145,9 +145,12 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
   private var guides: [GuideKey: CGFloat?] = [:]               // a stack of a thousand rows asks each of them several times
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
     let s = LayoutSubviews(elementsInside[...], context.environment.layoutDirection, in: b)
-    if cache == nil { cache = layout.makeCache(subviews: s) } else if cacheIsOld { layout.updateCache(&cache!, subviews: s) }
-    cacheIsOld = false
-    return f(s, &cache!)
+    // Not lent from here: a scroll view that is placed corrects its offset, which can change its size and so tell this node (`dropped`).
+    var c = cache ?? layout.makeCache(subviews: s)
+    if cache != nil && cacheIsOld { cache = nil; layout.updateCache(&c, subviews: s) }
+    cache = nil; cacheIsOld = false
+    defer { cache = c }
+    return f(s, &c)
   }
   public override func measure(_ p: ProposedViewSize) -> CGSize { with { layout.sizeThatFits(proposal: p, subviews: $0, cache: &$1) } }
   public override func arrange(_ r: CGRect) {
@@ -207,10 +210,14 @@ public final class _ApxLayoutWrapper<L: Layout>: _ApxWrapper {
   init(_ l: L, _ e: _ApxNode, _ cx: _ApxContext) { layout = l; super.init(e, cx) }
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
     let s = LayoutSubviews([inside][...], context.environment.layoutDirection, in: b)
-    if cache == nil { cache = layout.makeCache(subviews: s) }
-    return f(s, &cache!)
+    var c = cache ?? layout.makeCache(subviews: s)       // not lent from here, see `_ApxLayoutNode`
+    cache = nil
+    let was = drops
+    defer { if drops == was { cache = c } }
+    return f(s, &c)
   }
-  override func dropped() { cache = nil }
+  private var drops = 0
+  override func dropped() { cache = nil; drops += 1 }
   public override func measure(_ p: ProposedViewSize) -> CGSize { with { layout.sizeThatFits(proposal: p, subviews: $0, cache: &$1) } }
   public override func arrange(_ r: CGRect) { with(in: r) { layout.placeSubviews(in: r, proposal: asked, subviews: $0, cache: &$1) } }
   /// The content's guide, moved by where the layout puts it, unless the layout has one of its own.
