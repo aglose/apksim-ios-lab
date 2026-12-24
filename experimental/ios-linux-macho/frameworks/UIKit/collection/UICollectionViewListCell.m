@@ -249,7 +249,7 @@ static void set_margins(UIView *content, const double margins[2]) {
   set_margins(content, margins);
   double beside = from[0] + from[1];
   CGSize s =
-      apx_fitting_size(content, nil, CGSizeMake(MAX(0, size.width - beside), size.height), fitsWidth, fitsHeight);
+      apx_fitting_size(content, [self _apxConfigured], CGSizeMake(MAX(0, size.width - beside), size.height), fitsWidth, fitsHeight);
   s.width = fitsWidth ? s.width + beside : size.width;
   struct ApxListPlace p = [self _apxPlace];
   if (fitsHeight && !p.header && !p.footer && [content isKindOfClass:[UIListContentView class]])

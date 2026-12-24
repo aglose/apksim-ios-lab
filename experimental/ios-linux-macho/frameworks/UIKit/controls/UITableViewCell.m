@@ -392,6 +392,7 @@ CHANGE(setShowsReorderControl, BOOL, _showsReorderControl)
   mark.bounds = CGRectMake(0, 0, x, 44);
   return _mark = mark;
 }
+- (void)_apxContentSizeChanged { [_table _apxRefit:self]; }
 - (void)_apxAccessoryTapped { [_table _apxAccessoryTapped:self]; }
 static CGSize size_of(UIView *v) {
   CGSize s = v.bounds.size;

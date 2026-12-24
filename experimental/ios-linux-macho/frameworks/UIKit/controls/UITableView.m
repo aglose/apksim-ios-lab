@@ -1201,6 +1201,12 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   }
   [self setNeedsLayout];
 }
+- (void)_apxRefit:(UITableViewCell *)c {  // its content says that it needs another height
+  NSIndexPath *p = c->_path;
+  if (_laying || _selfSizingInvalidation == UITableViewSelfSizingInvalidationDisabled || !p || _cells[p] != c || ![self _apxHas:p]) return;
+  [self _apxForget:p];
+  [self setNeedsLayout];
+}
 // Its height is measured again, unless it was given.
 - (void)_apxForget:(NSIndexPath *)p {
   if (_rowHeight >= 0 && ![self.delegate respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)]) return;

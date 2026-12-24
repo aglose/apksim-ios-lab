@@ -99,6 +99,7 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
 - (void)_apxSignTapped:(UITableViewCell *)cell;       // the minus or plus in front of a row being edited
 - (void)_apxAccessoryTapped:(UITableViewCell *)cell;
 - (void)_apxReorder:(UIGestureRecognizer *)g cell:(UITableViewCell *)cell;
+- (void)_apxRefit:(UITableViewCell *)cell;
 @end
 
 @interface UITableViewCell () {

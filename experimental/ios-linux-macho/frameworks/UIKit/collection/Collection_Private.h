@@ -101,6 +101,7 @@
 @interface UICollectionViewCell ()
 - (void)_apxSetExpanded:(BOOL)expanded;  // its item in an outline
 - (void)_apxDressFor:(UICellConfigurationState *)state;  // what a kind of cell adds to a new state
+- (UIView *)_apxConfigured;               // the content view, when a configuration made it
 - (void)_apxChanged;                     // something about it that may want another size
 - (void)_apxPlaceFill:(double)shift;     // the backgrounds, moved aside
 - (CGSize)_apxSizeFor:(CGSize)size width:(BOOL)fitsWidth height:(BOOL)fitsHeight;
