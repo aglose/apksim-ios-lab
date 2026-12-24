@@ -121,7 +121,7 @@ class Overlays:
         if not module.get("concurrency"):
             out += ["-disable-implicit-concurrency-module-import"]
         if module.get("swiftui"):
-            out += ["-I", self.b.OUT / "client"]
+            out += ["-I", self.b.OUT / "client", "-disable-cross-import-overlays"]
         return out + module.get("flags", [])
 
     def library(self, name):
@@ -133,6 +133,8 @@ class Overlays:
             self.compile(name, build, b, link_name)
         listed = b.b.nm(b.LIB / f"lib{link_name}.dylib", "--defined-only", "--extern-only")
         build.write(self.symbols / f"{name}.txt", "\n".join(sorted(listed)) + "\n")
+        if between := config.MODULES[name].get("between"):
+            build.write(b.MODULES / f"{between[0]}.swiftcrossimport" / f"{between[1]}.swiftoverlay", f"%YAML 1.2\n---\nversion: 1\nmodules:\n  - name: {name}\n")
         build.stub(name, listed)
 
     def compile(self, name, build, b, link_name):

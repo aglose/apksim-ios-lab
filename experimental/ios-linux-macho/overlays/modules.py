@@ -49,6 +49,15 @@ MODULES = {
     "PhotosUI": {"concurrency": True},
     "AVFAudio": {"concurrency": True},
     "AVFoundation": {"sources": files(OLD + "AVFoundation/", "AVCapturePhotoOutput.swift NSValue.swift.gyb")},
+    # What a framework has for SwiftUI. Nobody imports these by name: a file with both imports gets them ("between").
+    "_SwiftData_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("SwiftData", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_AppIntents_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("AppIntents", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_AVKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("AVKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_AuthenticationServices_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("AuthenticationServices", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_MapKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("MapKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_PhotosUI_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("PhotosUI", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_QuickLook_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("QuickLook", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_StoreKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("StoreKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
 }
 
 # {"<Module>/<file>": [(old text, new text)]}
