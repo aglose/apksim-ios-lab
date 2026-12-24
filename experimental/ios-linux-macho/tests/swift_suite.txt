@@ -1,10 +1,4 @@
 # Tests of the Swift project that fail in the runner, with the reason: tests/swift_suite.py. One that passes has to go from here.
-# Foundation's Swift side (NSSet, NSArray and so on as Swift's types) is not among the libraries built here.
-test/Interpreter/SDK/check_class_for_archiving.swift asks NSKeyedUnarchiver for a method of Foundation's Swift side
-test/Interpreter/dynamic_cast_set_conditional_type_metadata.swift casts a Swift set to NSSet: Foundation's Swift side
-test/Interpreter/dynamic_cast_set_unconditional_type_metadata.swift casts a Swift set to NSSet: Foundation's Swift side
-test/stdlib/BridgedArrayNonContiguous.swift casts an NSArray to a Swift array: Foundation's Swift side
-test/stdlib/objc-array-slice.swift casts an NSArray to a Swift array: Foundation's Swift side
 # The runner.
 test/stdlib/Error.swift expects what iOS 18 does with a typed error; the runner says that it is iOS 17
 test/stdlib/InputStream.swift.gyb writes to the standard input of a second process, which an app cannot start

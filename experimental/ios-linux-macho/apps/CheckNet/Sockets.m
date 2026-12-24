@@ -521,6 +521,14 @@ void CheckCFNetwork(void) {
     CFBinaryHeapRemoveMinimumValue(heap);
   }
   CFRelease(heap);
+  UInt8 some[2] = {0xA0, 0x01}, back[2];
+  CFMutableBitVectorRef bits = CFBitVectorCreateMutableCopy(NULL, 0, CFBridgingRelease(CFBitVectorCreate(NULL, some, 16)));
+  OK(CFBitVectorGetBitAtIndex(bits, 0) && !CFBitVectorGetBitAtIndex(bits, 1) && CFBitVectorGetCountOfBit(bits, CFRangeMake(0, 16), 1) == 3);
+  EQI(CFBitVectorGetLastIndexOfBit(bits, CFRangeMake(0, 15), 1), 2);
+  CFBitVectorFlipBitAtIndex(bits, 1);
+  CFBitVectorGetBits(bits, CFRangeMake(0, 16), back);
+  OK(back[0] == 0xE0 && back[1] == 1);
+  CFRelease(bits);
   CFCharacterSetRef set = CFCharacterSetGetPredefined(kCFCharacterSetDecimalDigit);
   OK(CFCharacterSetIsCharacterMember(set, '7') && !CFCharacterSetIsCharacterMember(set, 'x'));
   NSDictionary *txt = @{@"a" : bytes(@"1"), @"long" : bytes(@"value")};

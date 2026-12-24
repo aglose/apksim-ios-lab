@@ -205,6 +205,7 @@ class Suite:
         if text.count(old) != 2:
             sys.exit("swift_suite.py: StdlibUnittest is not as expected")
         text = text.replace(old, "var runTestsInProcess: Bool = true").replace("internal import var Darwin.errno\n", "")
+        text = text.replace('NSDictionary(contentsOfFile: "/System/Library/CoreServices/SystemVersion.plist")?[propertyName] as? String', "ProcessInfo.processInfo.operatingSystemVersionString.split(separator: \" \").dropFirst().first.map(String.init)")
         # $SUITE_DONE tests ran before the app was started again.
         text = text.replace('    print("[ RUN ', '    if suiteDone > 0 { suiteDone -= 1; return .pass }\n    print("[ RUN ')
         text += "\nnonisolated(unsafe) var suiteDone = getenv(\"SUITE_DONE\").flatMap { Int(String(cString: $0)) } ?? 0\n"
@@ -300,7 +301,7 @@ class Script:
                     source = str(self.work / "t" / "main.swift")
                     self.template(self.path, pathlib.Path(source))
                 self.compile([*words_of(inner), source, "-o", "%t-simple/a.out", "-module-name", "main"])
-                self.start(c, ["%t-simple/a.out", *args])
+                self.start(c, ["%t-simple/a.out", *args * (1 + ("stdlib" in head))])  # StdlibUnicodeUnittest takes its folder from the second
             elif head == "%target-run":
                 self.start(c, args)
             else:
@@ -367,8 +368,10 @@ class Script:
                 only = True
             elif w == "-static":
                 raise Other("makes a static library")
-            elif w in ("-L", "-l", "-framework"):
-                link += [w + words.pop(0)] if w != "-framework" else [w, words.pop(0)]
+            elif w in ("-L", "-l"):
+                link += [w + words.pop(0)]
+            elif w == "-framework":  # sdk.tbd has them all
+                words.pop(0)
             elif w == "-Xlinker":
                 w = words.pop(0)
                 if w.endswith((".o", ".a", ".dylib")):
@@ -400,7 +403,7 @@ class Script:
         text = "".join(pathlib.Path(s).read_text(errors="replace") for s in sources if pathlib.Path(s).exists())
         if sources:
             self.need(*b.run([self.build.tools / "bin" / "swift-frontend", "-frontend", "-c", *([] if any(f.startswith("-O") for f in flags) else ["-Onone"]), "-wmo", "-module-name", module,
-                              *(["-swift-version", "5"] if "-swift-version" not in flags else []), "-enable-objc-interop", *self.build.where(), "-I", swift.MODULES, "-I", OUT / "unittest", "-I",
+                              *(["-swift-version", "4"] if "-swift-version" not in flags else []), "-enable-objc-interop", *self.build.where(), "-I", swift.MODULES, "-I", OUT / "unittest", "-I",
                               self.build.shims, "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                               "-disable-autolinking-runtime-compatibility-concurrency", *([] if script or "-parse-as-library" in flags else ["-parse-as-library"]), *self.suite.flags, *flags,
                               *(["-emit-module-path", path] if path else []), "-o", obj, *sources]))
@@ -430,7 +433,7 @@ class Script:
             said, errors, done = "", "", 0
             while True:
                 try:
-                    r = subprocess.run([RUNNER, "--state", state, "--fresh", "--timeout", str(int(limit)), app], stdout=subprocess.PIPE,
+                    r = subprocess.run([RUNNER, "--state", state, "--fresh", "--timeout", str(int(limit)), app, *(["--", *args[1:]] if args[1:] else [])], stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT if c.both else subprocess.PIPE, timeout=limit + 30, env={**os.environ, "SWIFT_DETERMINISTIC_HASHING": "1", **c.env, "SUITE_DONE": str(done)})
                 except subprocess.TimeoutExpired:
                     raise Mismatch("did not end")

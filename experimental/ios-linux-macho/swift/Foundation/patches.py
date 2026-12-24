@@ -45,7 +45,7 @@ PATCHES = {
     "Locale_Bridge.swift": [("CFLocaleCopyDisplayNameForPropertyValue(unsafeBitCast(_wrapped, to: CFLocale.self), .calendarIdentifier, Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue as CFString) as String?",
                              "_wrapped.displayName(forKey: .calendarIdentifier, value: Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue)")],
     "NSOrderedCollectionDifference.swift": [("(object: e,", "(object: e as AnyObject,", 2), ("NSOrderedCollectionChange", "NSOrderedCollectionChange<AnyObject>", 8), ("NSOrderedCollectionDifference", "NSOrderedCollectionDifference<AnyObject>", 7)],
-    "NSCoder.swift": [("try plistEncoder.encodeToTopLevelContainer(value)", "try PropertyListSerialization.propertyList(from: plistEncoder.encode(value), format: nil)")],
+    "NSCoder.swift": [("try plistEncoder.encodeToTopLevelContainer(value)", "try (PropertyListSerialization.propertyList(from: plistEncoder.encode([value]), format: nil) as! [Any])[0]")],
     "String+IO.swift": [("try writeToFile(path: ", "try Foundation.writeToFile(path: ", 2)],
     "Platform.swift": [("return kinfo.kp_eproc.e_pcred.p_svuid", "return geteuid()"), ("#if FOUNDATION_FRAMEWORK && !NO_FILESYSTEM\n        guard let cPath = _CFProcessPath()", "#if false\n        guard let cPath = _CFProcessPath()")],
 }
@@ -69,7 +69,6 @@ WITHOUT = {
                           "public var capitalized:", "public var localizedCapitalized:", "public func capitalized(with", "public func components<", "public func data(",
                           "public var localizedLowercase:", "public func lowercased(with", "public var localizedUppercase:", "public func uppercased(with", "public func write<", "public func write(",
                           "public func lineRange<", "public func paragraphRange<", "public func rangeOfCharacter(", "public func completePath(", "public func enumerateLinguisticTags<", "public func linguisticTags<", "public func enumerateLinguisticTagsIn(", "public func linguisticTagsIn(", "public func completePathInto("],
-    "NSItemProvider.swift": ["public func registerObject<"],
     "URLSession.swift": ["public var negotiatedTLSProtocolVersion:", "public var negotiatedTLSCipherSuite:", "public var localPort:", "public var remotePort:"],
 }
 

@@ -15,9 +15,14 @@ typedef mach_port_t processor_t, processor_set_t, semaphore_t, mach_port_right_t
 typedef struct { integer_t seconds, microseconds; } time_value_t;
 #define KERN_SUCCESS 0
 #define KERN_INVALID_ADDRESS 1
+#define KERN_PROTECTION_FAILURE 2
 #define KERN_NO_SPACE 3
 #define KERN_INVALID_ARGUMENT 4
 #define KERN_FAILURE 5
+#define KERN_RESOURCE_SHORTAGE 6
+#define KERN_NO_ACCESS 8
+#define KERN_MEMORY_FAILURE 9
+#define KERN_MEMORY_ERROR 10
 #define MACH_PORT_NULL 0
 #define TASK_NULL ((task_t)0)
 #define VM_PROT_READ 1

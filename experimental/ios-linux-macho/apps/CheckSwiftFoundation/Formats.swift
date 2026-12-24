@@ -1,4 +1,5 @@
 import Foundation
+import RegexBuilder
 
 func checkFormats() throws {
   // A space that does not break, which formats have before AM and PM.
@@ -56,5 +57,13 @@ func checkFormats() throws {
     let two = 2, old = #Predicate<P> { $0.a == two && $0.n.contains("9") }; expect(try all.filter(old).map(\.n), ["a9"])
     expect(try #Predicate<P> { $0.a + 1 > 2 || $0.n.isEmpty }.evaluate(all[1])); expect(try #Predicate<[Int]> { $0.contains { $0 > 3 } }.evaluate([1, 4]))
     if #available(iOS 18, *) { expect(try #Expression<Int, Int> { $0 * 2 }.evaluate(4), 8) }
+  }
+  if #available(iOS 16, *) {
+    let page = URL(string: "https://user@example.com:8080/a/b?q=1#f")!
+    expect(page.formatted(), "https://example.com/a/b"); expect(page.formatted(.url.port()), "https://example.com:8080/a/b"); expect(page.formatted(.url.scheme(.never).port(.never).path(.never)), "example.com")
+    expect(try URL("https://example.com/a", strategy: .url), URL(string: "https://example.com/a")!); expect(thrown { _ = try URL("example.com", strategy: .url) } is CocoaError)
+    expect(try URL("example.com:81/x", strategy: .url.scheme(.defaultValue("https"))).absoluteString, "https://example.com:81/x")
+    expect(try URL("ftp://h/", strategy: URL.ParseStrategy(port: .defaultValue(21))).port, 21); expect(thrown { _ = try URL("http://h/", strategy: .url.query()) } is CocoaError)
+    expect("see http://a.b/c now".firstMatch(of: Regex { One(.url()) })?.output.absoluteString.description, "http://a.b/c")
   }
 }

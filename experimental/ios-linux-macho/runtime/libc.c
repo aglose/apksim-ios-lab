@@ -242,7 +242,7 @@ int sh_fcntl(int fd, int cmd, long *ap) {
 int sh_ioctl(int fd, unsigned long req, void **ap) {
   if (req == 0x4004667f) return ioctl(fd, FIONREAD, *ap);
   if (req == 0x8004667e) return ioctl(fd, FIONBIO, *ap);
-  errno = ENOTTY;
+  if (fcntl(fd, F_GETFD) >= 0) errno = ENOTTY;  // or else EBADF
   return -1;
 }
 typedef struct {
