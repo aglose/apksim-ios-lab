@@ -690,6 +690,9 @@ class Maker:
         def written(ps):  # a parameter of a subscript has a label only if it is written twice
             return ", ".join(builder + (f"{l} {tick(p)}" if l != p or n.kind == "Subscript" else l) + f": {t}" + (f" = {d}" if d is not None else "") for l, p, t, _, d, builder in ps)
 
+        def alone(ps):  # else a protocol like View makes it @MainActor @preconcurrency, whose names do not have @Sendable
+            return "nonisolated " if owner and any(re.search("@Sendable|@isolated", p[2]) for p in ps) else ""
+
         needs = " && ".join(sorted(self.needs))
         key = (self.area(owner, ident.text if ident else "init"), needs, owner, clause)
         group = self.members.setdefault(key, {})
@@ -714,7 +717,7 @@ class Maker:
         elif n.kind in ("Allocator", "Constructor"):
             failable = r.children[0].kind == "BoundGenericEnum" and path(r.children[0].children[0].children[0]) == ("Swift", "Optional")
             outside = tuple(owner.split(".")) not in self.types
-            text = f"{second}public {'convenience ' if outside else ''}init{'?' if failable else ''}{generics}({written(ps)}){effects}{more}"
+            text = f"{second}{alone(ps)}public {'convenience ' if outside else ''}init{'?' if failable else ''}{generics}({written(ps)}){effects}{more}"
             group[("init", text)] = (symbol, f'_apxGap("{owner}.init"); self.init()' if outside else self.init_body(owner, ps))
         else:
             back = self.type(r)
@@ -723,7 +726,7 @@ class Maker:
                 back = re.sub(r"\bsome\b", "some " + protocol, back)
             operator = bool(n.get("InfixOperator") or n.get("PrefixOperator"))
             changes = "" if static or owner not in MUTATING or not re.match(MUTATING[owner], function) else "mutating "
-            text = f"{second}public {word}{changes}func {function if operator else tick(function)}{generics}({written(ps)}){effects}{'' if back == 'Void' else ' -> ' + back}{more}"
+            text = f"{second}{alone(ps)}public {word}{changes}func {function if operator else tick(function)}{generics}({written(ps)}){effects}{'' if back == 'Void' else ' -> ' + back}{more}"
             group[("func", text)] = (symbol, self.func_body(owner, function, static, ps, back))
 
     def add_documented(self):

@@ -55,6 +55,7 @@ func _apxStop(_ what: String) -> Never {
     @_alwaysEmitIntoClient public static func buildBlock<Content: Commands>(_ content: Content) -> Content { content }
 }
 @resultBuilder @frozen public struct WidgetBundleBuilder {
+    public static func buildBlock() -> some Widget { _ApxNoWidget() }
     @_alwaysEmitIntoClient public static func buildExpression<Content: Widget>(_ content: Content) -> Content { content }
 }
 @resultBuilder public struct TabContentBuilder<TabValue: Hashable> {
@@ -123,7 +124,7 @@ extension State where Value: ExpressibleByNilLiteral {  }
 }
 @propertyWrapper public struct FocusedValue<Value>: DynamicProperty {
     public enum Content { case keyPath(KeyPath<FocusedValues, Value?>), value(Value?) }
-    var content: Content
+    public internal(set) var content: Content
     public init(_ keyPath: KeyPath<FocusedValues, Value?>) { content = .keyPath(keyPath) }
     public var wrappedValue: Value? { if case .value(let v) = content { return v }; _apxGap("FocusedValue.wrappedValue"); return nil }
 }
@@ -202,7 +203,7 @@ public struct SectionedFetchResults<SectionIdentifier: Hashable, Result: NSFetch
 public struct _OverlayPreferenceModifier {}
 @frozen public struct _TagTraitWritingModifier<Tag: Hashable>: ViewModifier { public typealias Body = Never; public let value: Tag; public let includeOptional: Bool; @inlinable public init(value: Tag, includeOptional: Bool) { self.value = value; self.includeOptional = includeOptional } }  // LAYOUT: guess
 @frozen public struct _AlignmentWritingModifier: ViewModifier { public typealias Body = Never; @usableFromInline let key: Int; @usableFromInline let computeValue: (ViewDimensions) -> CGFloat }  // LAYOUT: guess
-public struct _GeometryActionModifier<Value: Equatable>: ViewModifier { public typealias Body = Never; public var value: (GeometryProxy) -> Value; public var action: (Value) -> Void }
+public struct _GeometryActionModifier<Value: Equatable>: ViewModifier { public typealias Body = Never; public var value: (GeometryProxy) -> Value; public var action: (Value) -> Void; nonisolated public init(value: @escaping (GeometryProxy) -> Value, action: @escaping (Value) -> Void) { self.value = value; self.action = action } }
 @frozen public struct _CoordinateSpaceModifier<Name: Hashable>: ViewModifier { public typealias Body = Never; public var name: Name; @inlinable public init(name: Name) { self.name = name } }  // LAYOUT: guess
 
 // MARK: Layout (2)
@@ -215,7 +216,7 @@ public struct _GeometryActionModifier<Value: Equatable>: ViewModifier { public t
 @frozen public struct _SafeAreaIgnoringLayout: ViewModifier { public typealias Body = Never; public var edges: Edge.Set; @inlinable public init(edges: Edge.Set = .all) { self.edges = edges } }  // LAYOUT: guess
 @frozen public struct _GridAlignmentModifier: ViewModifier { public typealias Body = Never; @usableFromInline var alignment: HorizontalAlignment }  // LAYOUT: guess
 public struct _InsetViewModifier<Inset: View>: ViewModifier { public typealias Body = Never; var content: Inset, edge: Edge, alignment: Alignment, spacing: CGFloat? }
-public struct SafeAreaPaddingModifier: ViewModifier { public typealias Body = Never; var edges: Edge.Set, insets: EdgeInsets? }
+public struct SafeAreaPaddingModifier: ViewModifier { public typealias Body = Never; var edges: Edge.Set, insets: EdgeInsets?; nonisolated public init(edges: Edge.Set, insets: EdgeInsets?) { self.edges = edges; self.insets = insets } }
 public struct _SizeFittingRoot: _VariadicView_ViewRoot { public typealias Body = Never; var axes: Axis.Set = [] }
 @frozen public struct GridLayout { public var alignment: Alignment; public var horizontalSpacing: CGFloat?; public var verticalSpacing: CGFloat?; @inlinable public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil) { self.alignment = alignment; self.horizontalSpacing = horizontalSpacing; self.verticalSpacing = verticalSpacing } }  // LAYOUT: guess
 /// Until Layout/ has them.
@@ -237,7 +238,7 @@ public struct ViewThatFits<Content: View>: View { public typealias Body = Never;
 public struct GeometryProxy { var _apx: _ApxGeometry }
 /// Asked by a `GeometryProxy`: who makes one knows where it is.
 open class _ApxGeometry { public init() {}; open var size: CGSize { .zero }; open var safeAreaInsets: EdgeInsets { EdgeInsets() }; open func frame(in space: CoordinateSpace) -> CGRect { CGRect(origin: .zero, size: size) } }
-public struct Divider: View { public typealias Body = Never }
+public struct Divider: View { public typealias Body = Never; nonisolated public init() {} }
 public struct ArrangementView<Primary: View, Secondary: View>: View { public typealias Body = Never; var primary: Primary, secondary: Secondary }
 public struct SplitArrangementViewStyle: ArrangementViewStyle { public init() {} }
 public struct ReservedRegion {
@@ -430,7 +431,7 @@ public struct ToggleStyleConfiguration { public struct Label: View { public type
 public struct LabelStyleConfiguration { public struct Title: View { public typealias Body = Never; var _apx: AnyView }; public struct Icon: View { public typealias Body = Never; var _apx: AnyView }; public let title: Title; public let icon: Icon }
 public struct TextField<Label: View>: View { public typealias Body = Never; var text: Binding<String>, prompt: Text?, label: Label, axis: Axis = .horizontal, onEditingChanged: (Bool) -> Void = { _ in }, onCommit: () -> Void = {} }
 public struct SecureField<Label: View>: View { public typealias Body = Never; var text: Binding<String>, prompt: Text?, label: Label, onCommit: () -> Void = {} }
-public struct TextEditor: View { public typealias Body = Never; var text: Binding<String> }
+public struct TextEditor: View { public typealias Body = Never; var text: Binding<String>; nonisolated public init(text: Binding<String>) { self.text = text } }
 public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<SelectionValue>, label: Label, content: Content }
 public struct DatePicker<Label: View>: View { public typealias Body = Never; var selection: Binding<Date>, from: Date?, to: Date?, components: DatePickerComponents, label: Label }
 @frozen public struct ColorPicker<Label: View>: View { public typealias Body = Never; @usableFromInline var _apx: _ApxColorPicker<Label> }  // LAYOUT: guess
@@ -610,7 +611,7 @@ public struct NavigationPath: Equatable { var items: [AnyHashable] = []; public 
 public struct NavigationBarItem { public enum TitleDisplayMode: Hashable { case automatic, inline, large } }
 public struct TabView<SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<SelectionValue>?, content: Content }
 public struct Tab<Value, Content, Label> { var value: Value?, role: TabRole?, content: Content, label: Label }
-extension Tab: TabContent where Value: Hashable, Content: View, Label: View { public typealias TabValue = Value; public typealias Body = Never; public var _identifiedView: EmptyView { EmptyView() } }
+extension Tab: TabContent where Value: Hashable, Content: View, Label: View { public typealias TabValue = Value; public typealias Body = Never; public var _identifiedView: some View { EmptyView() } }
 public struct DefaultTabLabel: View { public typealias Body = Never; var title: Text?, image: Image? }
 public struct TabRole: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct _TupleTabContent<TabValue: Hashable, C>: TabContent { var value: C; public init(_ value: C) { self.value = value }; public typealias Body = Never; public var _identifiedView: EmptyView { EmptyView() } }
@@ -781,11 +782,9 @@ extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Desc
     nonisolated public init(_ title: LocalizedStringKey, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image name: String, description: Text? = nil) { label = SwiftUI.Label(title, image: name); self.description = description; actions = EmptyView() }
 }
-extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data == CollectionOfOne<URL> {
-    nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
-}
-extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Data == CollectionOfOne<String> {
-    nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never {
+    nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<URL> { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
+    nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<String> { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
 }
 extension ToolbarItem where ID == () {
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { id = (); self.placement = placement; self.content = content() }
@@ -796,9 +795,9 @@ extension ToolbarItemGroup {
     }
 }
 extension LimitedAvailabilityToolbarContent { public init<T: ToolbarContent>(erasing content: T) { storage = Storage(content) } }
-extension Tab where Value: Hashable, Content: View, Label == DefaultTabLabel {
-    nonisolated public init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.value = value; self.role = role; self.content = content(); label = DefaultTabLabel() }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) {
+extension Tab where Value: Hashable, Content: View, Label: View {
+    nonisolated public init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.value = value; self.role = role; self.content = content(); label = DefaultTabLabel() }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
         self.value = value; self.content = content(); label = DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage))
     }
 }
@@ -881,6 +880,17 @@ extension Path {
     public init(roundedRect rect: CGRect, cornerRadius: CGFloat, style: RoundedCornerStyle = .circular) {
         self.init(CGPath(roundedRect: rect, cornerWidth: min(cornerRadius, rect.width / 2), cornerHeight: min(cornerRadius, rect.height / 2), transform: nil))
     }
+}
+struct _ApxNoWidget: Widget { init() {}; var body: some WidgetConfiguration { EmptyWidgetConfiguration() } }
+extension LimitedAvailabilityToolbarContent: CustomizableToolbarContent {}
+// Names that say "in an extension", as Apple's module has moved these: the compiler writes that only for an extension of another module's type.
+extension ForEach {
+    @_silgen_name("$s7SwiftUI7ForEachVAAE6create_2id7contentACyxq_q0_Gx_s7KeyPathCy7ElementQzq_Gq0_AKctFZ")
+    public static func _apxCreate(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) -> ForEach { create(data, id: id, content: content) }
+}
+extension EnvironmentValues {
+    @_silgen_name("$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvg") public func _apxSymbolColorRenderingMode() -> SymbolColorRenderingMode? { symbolColorRenderingMode }
+    @_silgen_name("$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvs") public mutating func _apxSetSymbolColorRenderingMode(_ v: __owned SymbolColorRenderingMode?) { symbolColorRenderingMode = v }
 }
 
 // MARK: Inside types that are elsewhere

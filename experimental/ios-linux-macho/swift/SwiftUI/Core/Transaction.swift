@@ -2,16 +2,16 @@
 import Foundation
 
 public protocol TransactionKey { associatedtype Value; static var defaultValue: Value { get } }
-final class _ApxTransactionValues {
+@usableFromInline final class _ApxTransactionValues {
   var animation: Animation?, disablesAnimations = false, isContinuous = false, other: [ObjectIdentifier: Any] = [:]
   init() {}
   init(_ o: _ApxTransactionValues) { animation = o.animation; disablesAnimations = o.disablesAnimations; isContinuous = o.isContinuous; other = o.other }
 }
 @frozen public struct Transaction {                                              // LAYOUT: guess
-  @usableFromInline var values: AnyObject?
+  @usableFromInline var values: _ApxTransactionValues?
   @inlinable public init() { values = nil }
   public init(animation: Animation?) { values = nil; self.animation = animation }
-  private var now: _ApxTransactionValues? { values.map { unsafeDowncast($0, to: _ApxTransactionValues.self) } }
+  private var now: _ApxTransactionValues? { values }
   private mutating func change(_ f: (_ApxTransactionValues) -> Void) { let v = now.map(_ApxTransactionValues.init) ?? _ApxTransactionValues(); f(v); values = v }
   public var animation: Animation? { get { now?.animation } set { change { $0.animation = newValue } } }
   public var disablesAnimations: Bool { get { now?.disablesAnimations ?? false } set { change { $0.disablesAnimations = newValue } } }

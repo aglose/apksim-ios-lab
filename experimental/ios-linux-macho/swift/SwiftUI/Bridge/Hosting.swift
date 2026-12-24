@@ -87,7 +87,7 @@ open class UIHostingController<Content: View>: UIViewController {
     v.host.updated = { [weak self] in self?.updated() }
     view = v
   }
-  public var safeAreaRegions: SafeAreaRegions = .all { didSet { content?.keepsToSafeArea = safeAreaRegions.contains(.container) } }
+  final public var safeAreaRegions: SafeAreaRegions = .all { didSet { content?.keepsToSafeArea = safeAreaRegions.contains(.container) } }
   public var sizingOptions: UIHostingControllerSizingOptions = [] { didSet { updated() } }
   private func updated() {
     guard let v = content else { return }

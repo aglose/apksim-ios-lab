@@ -92,7 +92,7 @@ extension View {
     public func searchable<T>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: T) -> some View where T: StringProtocol { _apxGap("View.searchable"); return self }
     public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View { _apxGap("View.searchable"); return self }
     public func searchable<T>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: T) -> some View where T: StringProtocol { _apxGap("View.searchable"); return self }
-    public func refreshable(action: @Sendable @escaping () async -> Void) -> some View { _apxGap("View.refreshable"); return self }
+    nonisolated public func refreshable(action: @Sendable @escaping () async -> Void) -> some View { _apxGap("View.refreshable"); return self }
     public func swipeActions<T>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.swipeActions"); return self }
     public func searchFocused(_ binding: FocusState<Bool>.Binding) -> some View { _apxGap("View.searchFocused"); return self }
     public func contentMargins(_ edges: Edge.Set, _ length: CGFloat?, for: ContentMarginPlacement) -> some View { _apxGap("View.contentMargins"); return self }
