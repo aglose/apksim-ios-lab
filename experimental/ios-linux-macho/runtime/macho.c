@@ -320,6 +320,20 @@ static void *missing_swift(ApxImage *img, int ordinal, const char *name, bool we
   return ENDS_IN(name, "Tq", "Tl", "Tn", "Tb", "Mn", "MV") ? NULL : unreadable(name);
 }
 
+// A name that Swift finds 0 for: where the 0 stands. The runtime's own message knows only the address of the pointer.
+typedef struct Absent { struct Absent *next; const void *slot; char *name; } Absent;
+static Absent *absent;
+static void note_absent(const ApxImage *img, const void *slot, const char *name) {
+  if (!img->is_app || !is_swift(name)) return;
+  Absent *a = malloc(sizeof *a);
+  *a = (Absent){absent, slot, strdup(name)};
+  absent = a;
+}
+const char *apx_absent_at(const void *slot) {
+  for (Absent *a = absent; a; a = a->next) if (a->slot == slot) return a->name;
+  return NULL;
+}
+
 static void *resolve(ApxImage *img, int ordinal, const char *name, bool weak) {
   void *a = NULL;
   if (ordinal > 0 && ordinal <= img->ndeps && img->deps[ordinal - 1]) a = apx_image_export(img->deps[ordinal - 1], name);
@@ -368,6 +382,7 @@ static void chained_fixups(Load *l, uint64_t off, uint64_t size) {
   const char *syms = (const char *)fx + h.symbols;
   size_t syms_len = size - h.symbols;
   uint64_t *bound = calloc((size_t)h.imports_count + 1, sizeof *bound);
+  const char **names = calloc((size_t)h.imports_count + 1, sizeof *names);
   for (uint32_t i = 0; i < h.imports_count; i++) {
     const uint8_t *e = fx + h.imports + i * entry;
     int ordinal;
@@ -387,6 +402,7 @@ static void chained_fixups(Load *l, uint64_t off, uint64_t size) {
     NEED(name < syms_len && memchr(syms + name, 0, syms_len - name));
     void *a = resolve(img, ordinal, syms + name, weak);
     bound[i] = a ? (uint64_t)a + (uint64_t)addend : 0;
+    names[i] = syms + name;
   }
   NEED(IN(h.starts, 4));
   uint32_t nseg;
@@ -418,6 +434,7 @@ static void chained_fixups(Load *l, uint64_t off, uint64_t size) {
           uint32_t ord = v & 0xffffff;
           NEED(ord < h.imports_count);
           *slot = bound[ord] ? bound[ord] + (v >> 24 & 0xff) : 0;
+          if (!*slot) note_absent(img, slot, names[ord]);
         } else {
           uint64_t target = v & 0xfffffffffULL, high = (v >> 36 & 0xff) << 56;
           uint64_t rel = format == 6 ? target : target - img->min_vm;
@@ -431,6 +448,7 @@ static void chained_fixups(Load *l, uint64_t off, uint64_t size) {
     }
   }
   free(bound);
+  free(names);
 #undef NEED
 #undef IN
 }
@@ -501,7 +519,7 @@ static void bind_opcodes(Load *l, const uint8_t *p, const uint8_t *end, bool laz
     for (; count; count--, off += 8 + skip) {
       uint64_t *slot = info_slot(l, seg, off);
       if (addr) *slot = (uint64_t)addr + (uint64_t)addend;
-      else if (!weak_table) *slot = 0;
+      else if (!weak_table) { *slot = 0; note_absent(l->img, slot, name); }
     }
   }
 }

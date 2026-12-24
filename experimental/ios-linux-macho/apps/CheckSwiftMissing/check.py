@@ -19,6 +19,7 @@ def check(app):
         ("number", 134, ["the app called the function Needed.makeNumber() -> Swift.Int, which the Linux runner does not have"]),
         ("static", 134, ["the app called the function type metadata accessor for Needed.Center"]),
         ("type", 134, ["Needed.Reading"]),
+        ("name", 134, ["the app used Needed.Reading, which the Linux runner does not have"]),
         ("value", 134, ["Needed.Reading"]),
         ("class", 134, ["class with missing weak-linked ancestor", "CheckSwiftMissing10OwnStation"]),
         ("protocol", 0, ["protocol false"]),
