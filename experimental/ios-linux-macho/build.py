@@ -121,7 +121,7 @@ def build_host():
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
     rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
-                    "-lpcre2-16", "-lcrypto", "-lz", "-lm", "-ldl", "-lpthread"])
+                    "-lpcre2-16", "-lcrypto", "-llz4", "-llzma", "-lbrotlienc", "-lbrotlidec", "-lz", "-lm", "-ldl", "-lpthread"])
     if text.strip():
         print(text, file=sys.stderr)
     if rc:

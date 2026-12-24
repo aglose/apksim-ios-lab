@@ -4,9 +4,16 @@ import Foundation
 @main struct CheckCompressionSwift {
     static func main() throws {
         precondition(Algorithm(rawValue: COMPRESSION_ZLIB) == .zlib)
-        let message = Data((0..<4096).map { UInt8(truncatingIfNeeded: $0) })
+        for algorithm in [Algorithm.zlib, .lz4, .lzma, .brotli] {
+            try roundTrip(algorithm)
+        }
+        print("Swift Compression OK")
+    }
+
+    static func roundTrip(_ algorithm: Algorithm) throws {
+        let message = Data((0..<140_000).map { UInt8(truncatingIfNeeded: $0) })
         var packed = Data()
-        let output = try OutputFilter(.compress, using: .zlib, bufferCapacity: 127) { part in
+        let output = try OutputFilter(.compress, using: algorithm, bufferCapacity: 127) { part in
             if let part { packed.append(part) }
         }
         try output.write(message.prefix(500))
@@ -15,7 +22,7 @@ import Foundation
         precondition(!packed.isEmpty && packed.count < message.count)
 
         var offset = 0
-        let input = try InputFilter<Data>(.decompress, using: .zlib, bufferCapacity: 73) { requested in
+        let input = try InputFilter<Data>(.decompress, using: algorithm, bufferCapacity: 73) { requested in
             guard offset < packed.count else { return nil }
             let bytes = packed.dropFirst(offset).prefix(requested)
             offset += bytes.count
@@ -28,6 +35,5 @@ import Foundation
             result.append(chunk)
         }
         precondition(result == message)
-        print("Swift Compression OK")
     }
 }
