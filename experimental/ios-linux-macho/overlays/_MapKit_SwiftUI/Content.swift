@@ -93,16 +93,16 @@ public struct Marker<Label: View>: MapContent, Placed {
 
     public init(coordinate: CLLocationCoordinate2D, @ViewBuilder label: () -> Label) { self.init(coordinate, label()) }
     public init(_ titleKey: LocalizedStringKey, coordinate: CLLocationCoordinate2D) where Label == Text { self.init(coordinate, Text(titleKey)) }
-    public init(_ titleResource: LocalizedStringResource, coordinate: CLLocationCoordinate2D) where Label == Text { self.init(coordinate, Text(titleResource)) }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, coordinate: CLLocationCoordinate2D) where Label == Text { self.init(coordinate, Text(titleResource)) }
     @_disfavoredOverload public init<S: StringProtocol>(_ title: S, coordinate: CLLocationCoordinate2D) where Label == Text { self.init(coordinate, Text(title)) }
     public init(_ titleKey: LocalizedStringKey, systemImage: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(titleKey), AnyView(Image(systemName: systemImage))) }
-    public init(_ titleResource: LocalizedStringResource, systemImage: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(titleResource), AnyView(Image(systemName: systemImage))) }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, systemImage: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(titleResource), AnyView(Image(systemName: systemImage))) }
     @_disfavoredOverload public init<S: StringProtocol>(_ title: S, systemImage: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(title), AnyView(Image(systemName: systemImage))) }
     public init(_ titleKey: LocalizedStringKey, image: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(titleKey), AnyView(Image(image))) }
-    public init(_ titleResource: LocalizedStringResource, image: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(titleResource), AnyView(Image(image))) }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, image: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(titleResource), AnyView(Image(image))) }
     @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: String, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Image> { self.init(coordinate, Text(title), AnyView(Image(image))) }
     public init(_ titleKey: LocalizedStringKey, monogram: Text, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Text> { self.init(coordinate, Text(titleKey), AnyView(monogram)) }
-    public init(_ titleResource: LocalizedStringResource, monogram: Text, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Text> { self.init(coordinate, Text(titleResource), AnyView(monogram)) }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, monogram: Text, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Text> { self.init(coordinate, Text(titleResource), AnyView(monogram)) }
     @_disfavoredOverload public init<S: StringProtocol>(_ title: S, monogram: Text, coordinate: CLLocationCoordinate2D) where Label == SwiftUI.Label<Text, Text> { self.init(coordinate, Text(title), AnyView(monogram)) }
     public init(item: MKMapItem) where Label == Text { self.init(item.placemark.coordinate, Text(item.name ?? "")) }
 }
@@ -113,7 +113,7 @@ public struct Annotation<Label: View, Content: View>: MapContent, Placed {
 
     public init(coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.coordinate = coordinate; self.anchor = anchor; self.content = content(); self.label = label() }
     public init(_ titleKey: LocalizedStringKey, coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content) where Label == Text { self.init(coordinate: coordinate, anchor: anchor, content: content) { Text(titleKey) } }
-    public init(_ titleResource: LocalizedStringResource, coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content) where Label == Text { self.init(coordinate: coordinate, anchor: anchor, content: content) { Text(titleResource) } }
+    @_disfavoredOverload public init(_ titleResource: LocalizedStringResource, coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content) where Label == Text { self.init(coordinate: coordinate, anchor: anchor, content: content) { Text(titleResource) } }
     @_disfavoredOverload public init<S: StringProtocol>(_ title: S, coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content) where Label == Text { self.init(coordinate: coordinate, anchor: anchor, content: content) { Text(title) } }
 }
 public struct UserLocation { public let heading: CLHeading?, location: CLLocation? }

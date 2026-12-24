@@ -24,14 +24,7 @@ extension View {
         transformEnvironment(\.mapCameraActions) { $0.append(Camera(isContinuous: frequency.isContinuous, action: action)) }
     }
     @MainActor @preconcurrency public func onMapCameraChange(frequency: MapCameraUpdateFrequency = .onEnd, _ action: @escaping () -> Void) -> some View { onMapCameraChange(frequency: frequency) { _ in action() } }
-    @MainActor @preconcurrency public func mapControls(@ViewBuilder _ content: () -> some View) -> some View { gap("mapControls"); return self }
-    @MainActor @preconcurrency public func mapControlVisibility(_ visibility: Visibility) -> some View { gap("mapControlVisibility"); return self }
-    @MainActor @preconcurrency public func mapScope(_ scope: Namespace.ID) -> some View { gap("mapScope"); return self }
 }
-public struct MapUserLocationButton: View { public init(scope: Namespace.ID? = nil) {}; public var body: some View { gap("MapUserLocationButton"); return EmptyView() } }
-public struct MapCompass: View { public init(scope: Namespace.ID? = nil) {}; public var body: some View { gap("MapCompass"); return EmptyView() } }
-public struct MapPitchToggle: View { public init(scope: Namespace.ID? = nil) {}; public var body: some View { gap("MapPitchToggle"); return EmptyView() } }
-public struct MapScaleView: View { public init(anchorEdge: HorizontalEdge = .leading, scope: Namespace.ID? = nil) {}; public var body: some View { gap("MapScaleView"); return EmptyView() } }
 
 /// What the map itself shows can be selected on a device; there are no such things on ours.
 public struct MapFeature: Hashable {
@@ -154,6 +147,8 @@ private struct MapKitView: UIViewRepresentable {
         map.isPitchEnabled = request.modes.contains(.pitch)
         map.isRotateEnabled = request.modes.contains(.rotate)
         if let s = context.environment.mapStyle { map.mapType = s.type; map.showsTraffic = s.traffic }
+        context.environment.mapHolder?.hold(map)
+        if request.bounds != nil, isFirst { gap("bounds of the camera") }
         c.show(items, on: map)
         let animated = context.transaction.animation != nil
         if let r = request.region?.wrappedValue { if c.region.map({ !same($0, r) }) ?? true { c.region = r; map.setRegion(r, animated: animated) } }

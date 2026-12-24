@@ -31,6 +31,7 @@ such app has been run here: whether the program finds its library and SwiftUI th
 | CheckActivities | 17 | Intent parameters, timeline values and unavailable system services |
 | CheckSignposts | 15 | Log IDs, interval coding, disabled recording and closure execution |
 | CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
+| CheckUIBridges | 17 | The modules between SwiftUI and AppIntents, AVKit, MapKit, PhotosUI, QuickLook, StoreKit and AuthenticationServices |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |

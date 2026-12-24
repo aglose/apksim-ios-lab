@@ -38,28 +38,20 @@ public enum ProductIconPhase: Sendable {
 }
 @MainActor @preconcurrency public struct AutomaticProductPlaceholderIcon: View {
     nonisolated init() {}
-    public var body: some View { Image(systemName: "bag") }
-}
-
-/// One product of the store. A product exists only if an app got one from StoreKit, which answers with none here.
-private struct Offered<Icon: View>: View {
-    let product: Product, icon: Icon
-    @Environment(\.purchase) private var purchase
-    var body: some View {
-        HStack(spacing: 12) {
-            icon
-            VStack(alignment: .leading) { Text(product.displayName).font(.headline); Text(product.description).font(.subheadline) }
-            Spacer()
-            Button(product.displayPrice) { Task { do { _ = try await purchase(product) } catch { NSLog("the purchase failed: %@", String(describing: error)) } } }
-        }
-    }
+    public var body: some View { Image(systemName: "cart") }
 }
 
 @MainActor @preconcurrency public struct ProductView<Icon: View, PlaceholderIcon: View>: View {
-    private let id: String?, product: Product?, icon: (Product) -> Icon, placeholder: PlaceholderIcon
-    nonisolated private init(_ i: String?, _ p: Product?, _ f: @escaping (Product) -> Icon, _ h: PlaceholderIcon) { id = i; product = p; icon = f; placeholder = h }
-    public var body: some View {
-        Loading(ids: id.map { [$0] }, given: product.map { [$0] } ?? [], shown: { Offered(product: $0, icon: icon($0)) }, missing: HStack { placeholder; Unavailable(title: "Product Unavailable") })
+    private let id: String?, given: Product.TaskState, icon: (Product) -> Icon, placeholder: PlaceholderIcon
+    @State private var found = Product.TaskState.loading
+    nonisolated private init(_ i: String?, _ p: Product?, _ f: @escaping (Product) -> Icon, _ h: PlaceholderIcon) { id = i; given = p.map { .success($0) } ?? .loading; icon = f; placeholder = h }
+    private func shown(_ s: Product.TaskState) -> Offered { Offered(state: s, icon: s.product.map { AnyView(icon($0)) } ?? AnyView(placeholder)) }
+    public var body: some View { if let id { shown(found).storeProductTask(for: id) { found = $0 } } else { shown(given) } }
+
+    /// The standard look, for a style that only adds to it.
+    nonisolated public init(_ configuration: ProductViewStyleConfiguration) where Icon == ProductViewStyleConfiguration.Icon, PlaceholderIcon == ProductViewStyleConfiguration.Icon {
+        id = nil; given = configuration.state; placeholder = configuration.icon
+        icon = { _ in configuration.icon }
     }
     nonisolated public init(id: Product.ID, @ViewBuilder icon: @escaping (ProductIconPhase) -> Icon, @ViewBuilder placeholderIcon: () -> PlaceholderIcon) {
         self.init(id, nil, { _ in icon(.unavailable) }, placeholderIcon())
@@ -86,7 +78,7 @@ private struct Offered<Icon: View>: View {
     nonisolated private init(_ i: [String]?, _ p: [Product], _ f: @escaping (Product) -> Icon, _ h: PlaceholderIcon) { ids = i; products = p; icon = f; placeholder = h }
     public var body: some View {
         ScrollView {
-            Loading(ids: ids, given: products, shown: { Offered(product: $0, icon: icon($0)) }, missing: Unavailable(title: "Store Unavailable")).padding()
+            Loading(ids: ids, given: products, shown: { Offered(state: .success($0), icon: AnyView(icon($0))) }, missing: Unavailable(title: "Store Unavailable")).padding()
             StoreButtons(isSubscription: false)
         }
     }
@@ -122,7 +114,7 @@ private struct Offered<Icon: View>: View {
     public var body: some View {
         ScrollView {
             marketing
-            Loading(ids: ids, given: products, shown: { Offered(product: $0, icon: EmptyView()) }, missing: Unavailable(title: "Subscription Unavailable")).padding()
+            Loading(ids: ids, given: products, shown: { Offered(state: .success($0), icon: AnyView(EmptyView())) }, missing: Unavailable(title: "Subscription Unavailable")).padding()
             StoreButtons(isSubscription: true)
         }
     }

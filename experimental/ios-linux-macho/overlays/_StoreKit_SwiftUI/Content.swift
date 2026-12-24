@@ -98,7 +98,6 @@ extension View {
     nonisolated public func subscriptionStorePickerItemBackground(_ backgroundStyle: some ShapeStyle) -> some View { self }
     nonisolated public func subscriptionStorePickerItemBackground(_ backgroundStyle: some ShapeStyle, in shape: some Shape) -> some View { self }
     nonisolated public func preferredSubscriptionOffer(_ offer: @escaping (Product, Product.SubscriptionInfo, [Product.SubscriptionOffer]) -> Product.SubscriptionOffer?) -> some View { self }
-    nonisolated public func productDescription(_ visibility: Visibility) -> some View { self }
     nonisolated public func productIconBorder() -> some View { self }
     nonisolated public func subscriptionStorePolicyForegroundStyle(_ style: some ShapeStyle) -> some View { gap("subscriptionStorePolicyForegroundStyle"); return self }
     nonisolated public func subscriptionStorePolicyForegroundStyle(_ primary: some ShapeStyle, _ secondary: some ShapeStyle) -> some View { gap("subscriptionStorePolicyForegroundStyle"); return self }

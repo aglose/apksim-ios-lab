@@ -55,6 +55,7 @@ MODULES = {
     "_AVKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("AVKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_AuthenticationServices_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("AuthenticationServices", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_MapKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("MapKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_PassKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("PassKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_PhotosUI_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("PhotosUI", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_QuickLook_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("QuickLook", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_StoreKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("StoreKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},

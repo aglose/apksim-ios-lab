@@ -23,17 +23,17 @@ extension Button {
 }
 extension Button where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, intent: some AppIntent) { self.init(titleKey, action: { run(intent) }) }
-    nonisolated public init(_ titleResource: LocalizedStringResource, intent: some AppIntent) { self.init(action: { run(intent) }) { Text(titleResource) } }
+    @_disfavoredOverload nonisolated public init(_ titleResource: LocalizedStringResource, intent: some AppIntent) { self.init(action: { run(intent) }) { Text(titleResource) } }
     @_disfavoredOverload nonisolated public init(_ title: some StringProtocol, intent: some AppIntent) { self.init(title, action: { run(intent) }) }
     nonisolated public init(_ titleKey: LocalizedStringKey, role: ButtonRole?, intent: some AppIntent) { self.init(titleKey, role: role, action: { run(intent) }) }
-    nonisolated public init(_ titleResource: LocalizedStringResource, role: ButtonRole?, intent: some AppIntent) { self.init(role: role, action: { run(intent) }) { Text(titleResource) } }
+    @_disfavoredOverload nonisolated public init(_ titleResource: LocalizedStringResource, role: ButtonRole?, intent: some AppIntent) { self.init(role: role, action: { run(intent) }) { Text(titleResource) } }
     @_disfavoredOverload nonisolated public init(_ title: some StringProtocol, role: ButtonRole?, intent: some AppIntent) { self.init(title, role: role, action: { run(intent) }) }
 }
 extension Button where Label == SwiftUI.Label<Text, Image> {
     nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, intent: some AppIntent) {
         self.init(role: role, action: { run(intent) }) { SwiftUI.Label(titleKey, systemImage: systemImage) }
     }
-    nonisolated public init(_ titleResource: LocalizedStringResource, systemImage: String, role: ButtonRole? = nil, intent: some AppIntent) {
+    @_disfavoredOverload nonisolated public init(_ titleResource: LocalizedStringResource, systemImage: String, role: ButtonRole? = nil, intent: some AppIntent) {
         self.init(role: role, action: { run(intent) }) { SwiftUI.Label { Text(titleResource) } icon: { Image(systemName: systemImage) } }
     }
     @_disfavoredOverload nonisolated public init(_ title: some StringProtocol, systemImage: String, role: ButtonRole? = nil, intent: some AppIntent) {
@@ -42,7 +42,7 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     nonisolated public init(_ titleKey: LocalizedStringKey, image: ImageResource, role: ButtonRole? = nil, intent: some AppIntent) {
         self.init(role: role, action: { run(intent) }) { SwiftUI.Label { Text(titleKey) } icon: { Image(image) } }
     }
-    nonisolated public init(_ titleResource: LocalizedStringResource, image: ImageResource, role: ButtonRole? = nil, intent: some AppIntent) {
+    @_disfavoredOverload nonisolated public init(_ titleResource: LocalizedStringResource, image: ImageResource, role: ButtonRole? = nil, intent: some AppIntent) {
         self.init(role: role, action: { run(intent) }) { SwiftUI.Label { Text(titleResource) } icon: { Image(image) } }
     }
     @_disfavoredOverload nonisolated public init(_ title: some StringProtocol, image: ImageResource, role: ButtonRole? = nil, intent: some AppIntent) {
@@ -56,7 +56,7 @@ extension Toggle {
 }
 extension Toggle where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, isOn: Bool, intent: some AppIntent) { self.init(isOn: isOn, intent: intent) { Text(titleKey) } }
-    nonisolated public init(_ titleResource: LocalizedStringResource, isOn: Bool, intent: some AppIntent) { self.init(isOn: isOn, intent: intent) { Text(titleResource) } }
+    @_disfavoredOverload nonisolated public init(_ titleResource: LocalizedStringResource, isOn: Bool, intent: some AppIntent) { self.init(isOn: isOn, intent: intent) { Text(titleResource) } }
     @_disfavoredOverload nonisolated public init(_ title: some StringProtocol, isOn: Bool, intent: some AppIntent) { self.init(isOn: isOn, intent: intent) { Text(title) } }
 }
 
