@@ -271,3 +271,26 @@ def split(app):
     back(app)
     app.wait_text("Places")
     app.shot("split")
+
+    pad = type(app)(app.ipa, "CheckUINavigationPad", args=["--device", "ipad"])
+    try:
+        pad.wait_text("menu")
+        go(pad, "split")
+        pad.wait_text("detail none")
+        tap(pad, "Show Sidebar", "Go south")  # upright the first column lies over the other
+        pad.wait_text("detail south")
+        tap(pad, "Link west")  # takes the place of the detail, and the column goes
+        pad.wait_text("value west")
+        pad.no_text("detail south")
+        pad.no_text("Places")
+        pad.expect(not any(n.text == "Detail" for n in pad.nodes()), "there is a way back to what the link replaced")
+        pad.cmd("rotate landscape")
+        pad.settle()
+        pad.wait_text("Places")
+        pad.wait_text("value west")
+        tap(pad, "Link west")
+        pad.wait_text("value west")
+        pad.shot("split")
+        pad.expect(not pad.gaps(), f"gaps: {pad.gaps()}")
+    finally:
+        pad.close()

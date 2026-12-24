@@ -34,7 +34,7 @@ final class _ApxStack {
     let page: _ApxPageController
     /// In the path; nil: pushed by a view, which knows it.
     let value: AnyHashable?
-    var ended: (() -> Void)?, opened = _ApxOpened(), tune: (inout EnvironmentValues) -> Void = { _ in }
+    var ended: (() -> Void)?, isFromColumn = false, opened = _ApxOpened(), tune: (inout EnvironmentValues) -> Void = { _ in }
     init(_ p: _ApxPageController, _ v: AnyHashable?) { page = p; value = v }
   }
   let controller: _ApxNavigationController, root: _ApxPageController
@@ -100,9 +100,10 @@ final class _ApxStack {
       e?.tune(&$0)
     }
   }
+  private func isColumn(_ n: _ApxNode) -> Bool { n.context.environment.detail?.stack === self }
   private func fill(_ e: Entry) {
     guard let v = e.value else { return }
-    if let d = destination(v), let c = d.make(v) { e.page.show(c, environment(e, d.node)) } else {
+    if let d = destination(v), let c = d.make(v) { e.isFromColumn = isColumn(d.node); e.page.show(c, environment(e, d.node)) } else {
       _apxWarn("a value of \(type(of: v.base)) on a stack without a navigationDestination for it")
       guard let owner else { return }
       e.page.show(AnyView(Image(systemName: "exclamationmark.triangle")), environment(e, owner))
@@ -128,7 +129,7 @@ final class _ApxStack {
 
   func push(_ v: AnyView, from n: _ApxNode, tune: @escaping (inout EnvironmentValues) -> Void = { _ in }, ended: @escaping () -> Void) -> Entry {
     let e = Entry(_ApxPageController(n), nil)
-    e.ended = ended; e.tune = tune
+    e.ended = ended; e.tune = tune; e.isFromColumn = isColumn(n)
     // On top of the page that the view stands in.
     if let i = entries.firstIndex(where: { $0.page.host === n.context.host }) { if i + 1 < entries.count { cut(i + 1) } } else if root.host === n.context.host, !entries.isEmpty { cut(0) }
     entries.append(e)
@@ -151,9 +152,11 @@ final class _ApxStack {
   /// Pages that are on their way out. Their views disappear when they are.
   private var leaving: [_ApxPageController] = []
   private func finish() { let all = leaving; leaving = []; for p in all { p.host?.end() } }
+  /// A page that a link in another column opened stands in the place of the first one, without a way back to it. UNDOCUMENTED: at once.
+  private var hidesRoot: Bool { entries.first?.isFromColumn ?? false }
   private func show() {
-    let all: [UIViewController] = pages, wasTop = controller.viewControllers.last
-    if controller.viewControllers != all { controller.setViewControllers(all, animated: controller.viewIfLoaded?.window != nil) }
+    let all: [UIViewController] = hidesRoot ? Array(pages.dropFirst()) : pages, wasTop = controller.viewControllers.last
+    if controller.viewControllers != all { controller.setViewControllers(all, animated: controller.viewIfLoaded?.window != nil && controller.viewControllers.first === all.first) }
     // One that was made to be below another never appeared.
     for p in pages where p !== top && p.viewIfLoaded?.window == nil { p.setShown(false) }
     if controller.viewIfLoaded?.window == nil || wasTop === all.last { finish() }
@@ -162,7 +165,7 @@ final class _ApxStack {
   }
   /// After a change on the screen, which the user may have made.
   func didShow() {
-    let n = controller.viewControllers.count - 1
+    let n = controller.viewControllers.count - (hidesRoot ? 0 : 1)
     if n >= 0, n < entries.count, controller.viewControllers.last === (n == 0 ? root : entries[n - 1].page) { cut(n); changed?(); owner?.context.host.schedule(looking: true) }
     for p in pages { p.setShown(p === top) }
     finish()
