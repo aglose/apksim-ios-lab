@@ -4,14 +4,14 @@
 import Combine
 import CoreData
 import CoreGraphics
+import CoreTransferable
+import DeveloperToolsSupport
 import Foundation
 import Observation
+import Symbols
 import UIKit
 import UniformTypeIdentifiers
 import os
-import CoreTransferable
-import DeveloperToolsSupport
-import Symbols
 
 extension DatePicker {
     public init(selection: Binding<Date>, in: ClosedRange<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date], @ViewBuilder label: () -> Label) { self.selection = selection; self.from = `in`.lowerBound; self.to = `in`.upperBound; self.components = displayedComponents; self.label = label() }
@@ -162,8 +162,6 @@ extension TextField where Label == Text {
     public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis) { self.text = text; self.prompt = prompt; self.label = Text(title); self.axis = axis }
     public init(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.text = text; self.prompt = prompt; self.label = Text(title) }
     @_disfavoredOverload public init<T>(_ title: T, text: Binding<String>, prompt: Text? = nil) where T: StringProtocol { self.text = text; self.prompt = prompt; self.label = Text(title) }
-}
-extension TextField where Label == Text {
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
     @_disfavoredOverload public init<T, U>(_ title: T, value: Binding<U.FormatInput?>, format: U, prompt: Text? = nil) where T: StringProtocol, U: ParseableFormatStyle, U.FormatOutput == String { _apxStop("TextField.init") }
 }

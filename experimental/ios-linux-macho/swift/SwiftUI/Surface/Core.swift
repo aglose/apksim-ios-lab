@@ -4,14 +4,14 @@
 import Combine
 import CoreData
 import CoreGraphics
+import CoreTransferable
+import DeveloperToolsSupport
 import Foundation
 import Observation
+import Symbols
 import UIKit
 import UniformTypeIdentifiers
 import os
-import CoreTransferable
-import DeveloperToolsSupport
-import Symbols
 
 extension TabContent {
     public func badge(_ count: Int) -> some TabContent { _apxGap("TabContent.badge"); return self }

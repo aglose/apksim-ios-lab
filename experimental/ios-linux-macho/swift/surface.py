@@ -704,6 +704,8 @@ class Maker:
         effects = (" async" if bare.get("AsyncAnnotation") else "") + (" throws" if bare.get("ThrowsAnnotation") else "")
         function = ident.text if ident else "init"
         ps = parameters(a, function)
+        if any(" throws ->" in p for _, _, _, p, _, _ in ps):
+            effects = effects.replace("throws", "rethrows")  # a name does not tell the two apart
         key = (key[0], owner, clause)
         group = self.members.setdefault(key, {})
         second = "@_disfavoredOverload " if ps and (re.search(r"^[TUVWXYZ]$", ps[0][3]) and "StringProtocol" in self.where.get(ps[0][3], ()) or
@@ -730,14 +732,14 @@ class Maker:
         """What the tables have and no name does: WORDS and SHORT."""
         for owner, words in table(WORDS):
             t = self.types.get(tuple(owner.split(".")))
-            group = self.members.setdefault((self.area(owner, ""), "", owner, ""), {}) if t and t.tokened else {}
+            group = self.members.setdefault((self.area(owner, ""), owner, ""), {}) if t and t.tokened else {}
             for w in words if t and t.tokened else ():
                 if not any(k[0] == "var" and k[2] == w for k in group):
                     group[("func", f"public static var {tick(w)}: {owner}")] = ("", f'{owner}(_apx: _ApxToken("{w}"))')
         for protocol, pairs in table(SHORT):
             for w, name in (p.split("=") for p in pairs):
                 if (name,) in self.types and self.types[(name,)].home.parent == SURFACE:
-                    group = self.members.setdefault((self.area(name, ""), "", protocol, f" where Self == {name}"), {})
+                    group = self.members.setdefault((self.area(name, ""), protocol, f" where Self == {name}"), {})
                     if not any(k[0] == "var" and k[2] == w for k in group):
                         group[("func", f"@_alwaysEmitIntoClient public static var {tick(w)}: {name}")] = ("", f"{name}()")
 

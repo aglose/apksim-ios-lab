@@ -4,14 +4,14 @@
 import Combine
 import CoreData
 import CoreGraphics
+import CoreTransferable
+import DeveloperToolsSupport
 import Foundation
 import Observation
+import Symbols
 import UIKit
 import UniformTypeIdentifiers
 import os
-import CoreTransferable
-import DeveloperToolsSupport
-import Symbols
 
 extension ImageRenderer {
     public var uiImage: UIImage? { _apxGap("ImageRenderer.uiImage"); return nil }
@@ -49,8 +49,6 @@ extension GraphicsContext.Shading {
 }
 extension ContentTransition {
     public static func symbolEffect<T>(_ value: T, options: SymbolEffectOptions = .default) -> ContentTransition where T: ContentTransitionSymbolEffect, T: SymbolEffect { ContentTransition(_apx: _ApxToken("symbolEffect", value, options)) }
-}
-extension ContentTransition {
     public static var opacity: ContentTransition { ContentTransition(_apx: _ApxToken("opacity")) }
     public static var identity: ContentTransition { ContentTransition(_apx: _ApxToken("identity")) }
     public static var interpolate: ContentTransition { ContentTransition(_apx: _ApxToken("interpolate")) }

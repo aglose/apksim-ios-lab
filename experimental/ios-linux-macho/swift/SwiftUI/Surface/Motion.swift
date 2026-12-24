@@ -4,14 +4,14 @@
 import Combine
 import CoreData
 import CoreGraphics
+import CoreTransferable
+import DeveloperToolsSupport
 import Foundation
 import Observation
+import Symbols
 import UIKit
 import UniformTypeIdentifiers
 import os
-import CoreTransferable
-import DeveloperToolsSupport
-import Symbols
 
 extension TimelineView where Content: View {
 }
@@ -23,7 +23,7 @@ extension AnyTransition {
     public static var slide: AnyTransition { AnyTransition(_apx: _ApxToken("slide")) }
     public static var scale: AnyTransition { AnyTransition(_apx: _ApxToken("scale")) }
 }
-public func withAnimation<T>(_ animation: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete, _ action: () throws -> T, completion: @escaping () -> Void) throws -> T { _apxGap("withAnimation"); return try action() }
+public func withAnimation<T>(_ animation: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete, _ action: () throws -> T, completion: @escaping () -> Void) rethrows -> T { _apxGap("withAnimation"); return try action() }
 extension SensoryFeedback.Weight {
     public static var heavy: SensoryFeedback.Weight { SensoryFeedback.Weight(_apx: _ApxToken("heavy")) }
     public static var light: SensoryFeedback.Weight { SensoryFeedback.Weight(_apx: _ApxToken("light")) }
@@ -71,6 +71,7 @@ extension View {
     public func onTapGesture<T>(count: Int = 1, coordinateSpace: T, perform: @escaping (CGPoint) -> Void) -> some View where T: CoordinateSpaceProtocol { _apxGap("View.onTapGesture"); return self }
     public func onTapGesture(count: Int = 1, perform: @escaping () -> Void) -> some View { _apxGap("View.onTapGesture"); return self }
     public func accessibility(label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { _apxGap("View.accessibility"); return ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
+    public func dropDestination<T>(for: T.Type, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View where T: Transferable { _apxGap("View.dropDestination"); return self }
     public func sensoryFeedback<T>(_ sensoryFeedback: SensoryFeedback, trigger: T, condition: @escaping (T, T) -> Bool) -> some View where T: Equatable { _apxGap("View.sensoryFeedback"); return self }
     public func sensoryFeedback<T>(_ sensoryFeedback: SensoryFeedback, trigger: T) -> some View where T: Equatable { _apxGap("View.sensoryFeedback"); return self }
     public func allowsHitTesting(_ isOn: Bool) -> some View { _apxGap("View.allowsHitTesting"); return self }
@@ -99,9 +100,6 @@ extension View {
     public func gesture<T>(_ value: T) -> some View where T: UIGestureRecognizerRepresentable { _apxGap("View.gesture"); return self }
     public func animation<T>(_ animation: Animation?, @ViewBuilder body: (PlaceholderContentView<Self>) -> T) -> some View where T: View { _apxGap("View.animation"); return self }
     public func animation<T>(_ animation: Animation?, value: T) -> some View where T: Equatable { _apxGap("View.animation"); return self }
-}
-extension View {
-    public func dropDestination<T>(for: T.Type, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View where T: Transferable { _apxGap("View.dropDestination"); return self }
 }
 extension SensoryFeedback.Flexibility {
     public static var rigid: SensoryFeedback.Flexibility { SensoryFeedback.Flexibility(_apx: _ApxToken("rigid")) }

@@ -4,14 +4,14 @@
 import Combine
 import CoreData
 import CoreGraphics
+import CoreTransferable
+import DeveloperToolsSupport
 import Foundation
 import Observation
+import Symbols
 import UIKit
 import UniformTypeIdentifiers
 import os
-import CoreTransferable
-import DeveloperToolsSupport
-import Symbols
 
 extension Observable {
     public static var focusedValueKey: WritableKeyPath<FocusedValues, Self?> { _apxStop("Observable.focusedValueKey") }
@@ -20,10 +20,8 @@ extension FetchRequest {
     public init(entity: NSEntityDescription, sortDescriptors: [NSSortDescriptor], predicate: NSPredicate? = nil, animation: Animation? = nil) { self.request = nil; self.animation = animation; _apxGap("FetchRequest.init(entity, sortDescriptors, predicate:)") }
 }
 extension FetchRequest where Result: NSManagedObject {
-    public init(sortDescriptors: [NSSortDescriptor], predicate: NSPredicate? = nil, animation: Animation? = nil) { self.request = nil; self.animation = animation; _apxGap("FetchRequest.init(sortDescriptors, predicate:)") }
-}
-extension FetchRequest where Result: NSManagedObject {
     public init(sortDescriptors: [SortDescriptor<Result>], predicate: NSPredicate? = nil, animation: Animation? = nil) { self.request = nil; self.animation = animation; _apxGap("FetchRequest.init(sortDescriptors, predicate:)") }
+    public init(sortDescriptors: [NSSortDescriptor], predicate: NSPredicate? = nil, animation: Animation? = nil) { self.request = nil; self.animation = animation; _apxGap("FetchRequest.init(sortDescriptors, predicate:)") }
 }
 extension FetchedResults {
     public var nsPredicate: NSPredicate? { get { _apxGap("FetchedResults.nsPredicate"); return nil } nonmutating set { _apxGap("FetchedResults.nsPredicate =") } }

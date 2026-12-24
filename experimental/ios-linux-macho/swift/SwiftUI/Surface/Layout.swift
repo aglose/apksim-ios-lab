@@ -4,14 +4,14 @@
 import Combine
 import CoreData
 import CoreGraphics
+import CoreTransferable
+import DeveloperToolsSupport
 import Foundation
 import Observation
+import Symbols
 import UIKit
 import UniformTypeIdentifiers
 import os
-import CoreTransferable
-import DeveloperToolsSupport
-import Symbols
 
 extension ViewThatFits {
     public init(in: Axis.Set = [.horizontal, .vertical], @ViewBuilder content: () -> Content) { self.axes = .vertical; self.content = content(); _apxGap("ViewThatFits.init(in:)") }
