@@ -46,12 +46,18 @@ protocol _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool }
 
 private typealias Leaf = (offset: Int, size: Int, equal: ((UnsafeRawPointer, UnsafeRawPointer) -> Bool)?)
 nonisolated(unsafe) private var leavesOf: [ObjectIdentifier: [Leaf]] = [:]
+/// What `Any` holds: its own bytes may be the address of a box, a new one for each value.
+private func sameInside(_ a: Any, _ b: Any) -> Bool {
+  func one<T>(_ a: T) -> Bool { (b as? T).map { _apxSame(a, $0) } ?? false }
+  return type(of: a) == type(of: b) && _openExistential(a, do: one)
+}
 private func leaves(_ t: Any.Type) -> [Leaf] {
   if let l = leavesOf[ObjectIdentifier(t)] { return l }
   func size<X>(_: X.Type) -> Int { MemoryLayout<X>.size }
   func equal<E: Equatable>(_: E.Type) -> (UnsafeRawPointer, UnsafeRawPointer) -> Bool { { $0.assumingMemoryBound(to: E.self).pointee == $1.assumingMemoryBound(to: E.self).pointee } }
   func same<E: _ApxComparable>(_: E.Type) -> (UnsafeRawPointer, UnsafeRawPointer) -> Bool { { E.same($0.assumingMemoryBound(to: E.self).pointee, $1.assumingMemoryBound(to: E.self).pointee) } }
-  let eq = (t as? any _ApxComparable.Type).map { same($0) } ?? (t as? any Equatable.Type).map { equal($0) }
+  let eq = t == Any.self ? { sameInside($0.assumingMemoryBound(to: Any.self).pointee, $1.assumingMemoryBound(to: Any.self).pointee) }
+    : (t as? any _ApxComparable.Type).map { same($0) } ?? (t as? any Equatable.Type).map { equal($0) }
   let n = _openExistential(t, do: size), f = _apxFields(t)
   let l: [Leaf] = eq != nil || f.isEmpty ? [(0, n, eq)] : f.flatMap { f in leaves(f.type).map { (f.offset + $0.offset, $0.size, $0.equal) } }
   leavesOf[ObjectIdentifier(t)] = l

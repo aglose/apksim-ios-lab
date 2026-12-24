@@ -240,8 +240,11 @@ struct Actions: View {
 }
 struct OldChange: View { @State var n = 0; var body: some View { Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }.onChange(of: n, perform: { log.append("new\($0)") }) } }
 struct Never10: View { @State var n = 0; var body: some View { Text(verbatim: "n\(n)").onChange(of: n, initial: true) { n += 1 } } }
+struct Wide { var a: String, b: String, n: Int }
 func actions() {
   _ = said()
+  let one: Any = Wide(a: "a", b: "b", n: 1), other: Any = Wide(a: "a", b: "b", n: 1), more: Any = Wide(a: "a", b: "b", n: 2)
+  expect(_apxSame(one, other), true, "what Any holds, not where"); expect(_apxSame(one, more), false); expect(_apxSame(one, 1 as Any), false)
   let w = _ApxTestWindow(Actions())
   expect(said(), ["+a", "+b", "+all", "never again", "+id0", "m0"])
   w.tap("n0"); expect(said(), ["-all", "-a", "-b", "0>1", "m10"]); expect(w.texts, ["n1", "m10", "id", "id0"])
