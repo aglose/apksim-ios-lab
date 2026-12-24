@@ -103,6 +103,8 @@ func nestedProperties() {
   expect(w.texts, ["0-1", "lazy1", "other0", "around0"])
   w.tap("0-1"); w.tap("lazy1"); w.tap("around0"); w.tap("other0")
   expect(w.texts, ["1-1", "lazy11", "other1", "around1"]); expect(made, 1, "the first value of a LazyState is made once")
+  // Apps copy and free it field by field, with offsets that they read from the library: one field less, and they take word 0 for an object.
+  expect(Mirror(reflecting: LazyState(wrappedValue: 1)).children.map { "\(type(of: $0.value))" }, ["Storage", "Optional<_ApxLocation<Int>>"])
 }
 
 // MARK: Objects
