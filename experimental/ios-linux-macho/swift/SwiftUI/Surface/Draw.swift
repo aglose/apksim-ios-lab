@@ -55,7 +55,7 @@ extension GraphicsContext.Shading {
 }
 #if canImport(Symbols)
 extension ContentTransition {
-    public static func symbolEffect<T>(_ value: T, options: SymbolEffectOptions) -> ContentTransition where T: ContentTransitionSymbolEffect, T: SymbolEffect { ContentTransition(_apx: _ApxToken("symbolEffect", value, options)) }
+    public static func symbolEffect<T>(_ value: T, options: SymbolEffectOptions = .default) -> ContentTransition where T: ContentTransitionSymbolEffect, T: SymbolEffect { ContentTransition(_apx: _ApxToken("symbolEffect", value, options)) }
 }
 #endif
 extension ContentTransition {
@@ -136,14 +136,12 @@ extension View {
     public func mask<T>(_ value: T) -> some View where T: View { _apxGap("View.mask"); return self }
     public func hidden() -> some View { _apxGap("View.hidden"); return self }
     public func italic(_ isOn: Bool = true) -> some View { _apxGap("View.italic"); return self }
-    public func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View { _apxGap("View.shadow"); return self }
     public func clipped(antialiased: Bool = false) -> some View { _apxGap("View.clipped"); return self }
     public func opacity(_ value: Double) -> some View { _apxGap("View.opacity"); return self }
     public func overlay<T>(alignment: Alignment = .center, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.overlay"); return self }
     public func overlay<T>(_ value: T, alignment: Alignment = .center) -> some View where T: View { _apxGap("View.overlay"); return self }
     public func clipShape<T>(_ value: T, style: FillStyle = FillStyle()) -> some View where T: Shape { _apxGap("View.clipShape"); return self }
     public func lineLimit(_ count: Int, reservesSpace: Bool) -> some View { _apxGap("View.lineLimit"); return self }
-    public func lineLimit(_ closedRange: ClosedRange<Int>) -> some View { _apxGap("View.lineLimit"); return self }
     public func lineLimit(_ count: Int?) -> some View { _apxGap("View.lineLimit"); return self }
 }
 extension Color {
@@ -175,9 +173,6 @@ extension Image {
     public init(_ imageResource: ImageResource) { _apxStop("Image.init") }
 }
 #endif
-extension Canvas where Symbols == EmptyView {
-    public init(opaque: Bool, colorMode: ColorRenderingMode, rendersAsynchronously: Bool, renderer: @escaping (inout GraphicsContext, CGSize) -> Void) { _apxStop("Canvas.init") }
-}
 extension Gradient.ColorSpace {
     public static var perceptual: Gradient.ColorSpace { Gradient.ColorSpace(_apx: _ApxToken("perceptual")) }
     public static var device: Gradient.ColorSpace { Gradient.ColorSpace(_apx: _ApxToken("device")) }

@@ -36,7 +36,6 @@ extension SensoryFeedback.Weight {
     public static var medium: SensoryFeedback.Weight { SensoryFeedback.Weight(_apx: _ApxToken("medium")) }
 }
 extension SensoryFeedback {
-    public static func impact(weight: SensoryFeedback.Weight = .medium, intensity: Double = 1) -> SensoryFeedback { SensoryFeedback(_apx: _ApxToken("impact", weight, intensity)) }
     public static var success: SensoryFeedback { SensoryFeedback(_apx: _ApxToken("success")) }
     public static var selection: SensoryFeedback { SensoryFeedback(_apx: _ApxToken("selection")) }
     public static var warning: SensoryFeedback { SensoryFeedback(_apx: _ApxToken("warning")) }
@@ -88,11 +87,11 @@ extension View {
     @_disfavoredOverload public func accessibilityLabel<T>(_ title: T) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("View.accessibilityLabel"); return ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
     public func accessibilityValue(_ title: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { _apxGap("View.accessibilityValue"); return ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
     @_disfavoredOverload public func accessibilityValue<T>(_ title: T) -> ModifiedContent<Self, AccessibilityAttachmentModifier> where T: StringProtocol { _apxGap("View.accessibilityValue"); return ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
-    public func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, pressing: (((Bool) -> Void))?, perform: @escaping () -> Void) -> some View { _apxGap("View.onLongPressGesture"); return self }
+    @_disfavoredOverload public func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, pressing: ((Bool) -> Void)? = nil, perform: @escaping () -> Void) -> some View { _apxGap("View.onLongPressGesture"); return self }
     public func accessibilityHidden(_ isOn: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { _apxGap("View.accessibilityHidden"); return ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
     public func highPriorityGesture<T>(_ value: T, including: GestureMask = .all) -> some View where T: Gesture { _apxGap("View.highPriorityGesture"); return self }
     public func simultaneousGesture<T>(_ value: T, including: GestureMask = .all) -> some View where T: Gesture { _apxGap("View.simultaneousGesture"); return self }
-    public func accessibilityElement(children: AccessibilityChildBehavior) -> some View { _apxGap("View.accessibilityElement"); return self }
+    public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { _apxGap("View.accessibilityElement"); return self }
     public func matchedGeometryEffect<T>(id: T, in: Namespace.ID, properties: MatchedGeometryProperties = .frame, anchor: UnitPoint = .center, isSource: Bool = true) -> some View where T: Hashable { _apxGap("View.matchedGeometryEffect"); return self }
     public func accessibilityAddTraits(_ accessibilityTraits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { _apxGap("View.accessibilityAddTraits"); return ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }
     public func accessibilityIdentifier(_ name: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { _apxGap("View.accessibilityIdentifier"); return ModifiedContent(content: self, modifier: AccessibilityAttachmentModifier()) }

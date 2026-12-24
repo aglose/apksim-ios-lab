@@ -266,7 +266,15 @@ class Hub<Downstream: Subscriber>: Pipe<Downstream.Input, Downstream.Failure>, C
     downstream.receive(subscription: self)
     mutex.lock()
     leave()
-    flush()
+    started()
+  }
+  /// The subscriber has its subscription, and what was pushed meanwhile waits. Called with the lock held; has to give it back.
+  func started() { flush() }
+  /// started() for one that delivers on a scheduler: another thread than this one does it, though this one was in the way.
+  final func deliver(_ schedule: (@escaping () -> Void) -> Void) {
+    let isWaiting = !events.isEmpty
+    mutex.unlock()
+    if isWaiting { schedule(deliver) }
   }
   private func leave() {
     depth -= 1

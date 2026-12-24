@@ -39,9 +39,6 @@ extension ReservedRegion {
 extension ArrangementView {
     public init(@ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) { self.primary = primary(); self.secondary = secondary() }
 }
-extension Grid {
-    public init(alignment: Alignment = .center, horizontalSpacing: CGFloat?, verticalSpacing: CGFloat?, @ViewBuilder content: () -> Content) { self.alignment = alignment; self.horizontalSpacing = horizontalSpacing; self.verticalSpacing = verticalSpacing; self.content = content() }
-}
 extension View {
     public func arrangementViewStyle<T>(_ value: T) -> some View where T: ArrangementViewStyle { _apxGap("View.arrangementViewStyle"); return self }
     public func safeAreaBar<T>(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.safeAreaBar"); return self }
@@ -58,7 +55,4 @@ extension View {
 }
 extension Anchor.Source where Value == CGRect {
     public static var bounds: Anchor<CGRect>.Source { _apxStop("Anchor.Source.bounds") }
-}
-extension GridRow {
-    public init(alignment: VerticalAlignment?, @ViewBuilder content: () -> Content) { self.alignment = alignment; self.content = content() }
 }

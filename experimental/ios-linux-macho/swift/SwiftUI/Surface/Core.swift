@@ -138,7 +138,7 @@ extension EnvironmentValues {
     public var symbolColorRenderingMode: SymbolColorRenderingMode? { get { self[_ApxKey_symbolColorRenderingMode.self] } set { self[_ApxKey_symbolColorRenderingMode.self] = newValue } }
 }
 extension DynamicViewContent {
-    public func onMove(perform: (((IndexSet, Int) -> Void))?) -> some DynamicViewContent { _apxGap("DynamicViewContent.onMove"); return self }
+    public func onMove(perform: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent { _apxGap("DynamicViewContent.onMove"); return self }
 }
 extension WidgetBundleBuilder {
     public static func buildBlock<T>(_ value: T) -> some Widget where T: Widget { _apxGap("WidgetBundleBuilder.buildBlock"); return value }
