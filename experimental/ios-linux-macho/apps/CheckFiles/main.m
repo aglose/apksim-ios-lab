@@ -55,6 +55,37 @@ static void wrappers(void) {
   CHECK(![[NSFileWrapper alloc] initWithURL:[folder() URLByAppendingPathComponent:@"none"] options:0 error:&error] && error.code == NSFileReadNoSuchFileError);
 }
 
+static NSString *coordinated(NSURL *url) {
+  __block NSString *text;
+  [[[NSFileCoordinator alloc] init] coordinateReadingItemAtURL:url options:0 error:NULL byAccessor:^(NSURL *at) {
+    text = [NSString stringWithContentsOfURL:at encoding:NSUTF8StringEncoding error:NULL];
+  }];
+  return text;
+}
+// Somebody else reads the file of an open document, on whatever thread: its changes are saved first.
+static void read_by_others(Note *note, void (^done)(void)) {
+  NSURL *url = note.fileURL;
+  note.text = @"third";
+  [note updateChangeCount:UIDocumentChangeDone];
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    NSString *read = coordinated(url);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      CHECK([read isEqual:@"third"] && !note.hasUnsavedChanges);
+      CHECK([coordinated(url) isEqual:@"third"]);
+      note.text = @"fourth";
+      [note updateChangeCount:UIDocumentChangeDone];
+      CHECK([coordinated(url) isEqual:@"fourth"] && !note.hasUnsavedChanges);
+      __block int times = 0;
+      [note revertToContentsOfURL:url completionHandler:^(BOOL ok) {
+        CHECK(ok && ++times == 1 && [note.text isEqual:@"fourth"]);
+        done();
+      }];
+      for (int i = 0; i < 20; i++)
+        [[[NSFileCoordinator alloc] init] coordinateWritingItemAtURL:url options:0 error:NULL byAccessor:^(NSURL *at) { usleep(500); }];
+    });
+  });
+}
+
 static void documents(void (^done)(void)) {
   NSURL *url = [folder() URLByAppendingPathComponent:@"a note.txt"];
   [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
@@ -86,7 +117,7 @@ static void documents(void (^done)(void)) {
             Album *back = [[Album alloc] initWithFileURL:book];
             [back openWithCompletionHandler:^(BOOL found) {
               CHECK(found && back.pages.fileWrappers.count == 1);
-              done();
+              read_by_others(other, done);
             }];
           }];
         }];
