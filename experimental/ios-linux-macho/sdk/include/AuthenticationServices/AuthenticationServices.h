@@ -10,6 +10,8 @@ typedef NS_ERROR_ENUM(ASAuthorizationErrorDomain, ASAuthorizationError) {
   ASAuthorizationErrorUnknown = 1000, ASAuthorizationErrorCanceled, ASAuthorizationErrorInvalidResponse,
   ASAuthorizationErrorNotHandled, ASAuthorizationErrorFailed
 };
+@class ASWebAuthenticationSession;
+NS_SWIFT_NAME(ASWebAuthenticationSession.Callback)
 @interface ASWebAuthenticationSessionCallback : NSObject
 + (instancetype)callbackWithCustomScheme:(NSString *)scheme;
 + (instancetype)callbackWithHTTPSHost:(NSString *)host path:(NSString *)path;
