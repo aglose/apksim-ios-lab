@@ -457,8 +457,7 @@ static void box_blur(uint8_t *data, int n, int step, int radius, uint8_t *line) 
   }
 }
 
-void ApxBlurA8(cairo_surface_t *s, double sigma) {
-  if (!s || sigma < 0.3 || cairo_image_surface_get_format(s) != CAIRO_FORMAT_A8) return;
+static void blur(cairo_surface_t *s, double sigma, int channels) {
   cairo_surface_flush(s);
   int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s),
       stride = cairo_image_surface_get_stride(s);
@@ -473,11 +472,20 @@ void ApxBlurA8(cairo_surface_t *s, double sigma) {
   int high = (int)round((12 * sigma * sigma - 3 * have) / (more - have));
   int radii[3] = {low + (high > 0), low + (high > 1), low + (high > 2)};
   for (int pass = 0; pass < 3; pass++) {
-    for (int y = 0; y < h; y++) box_blur(p + (size_t)y * stride, w, 1, radii[pass], line);
-    for (int x = 0; x < w; x++) box_blur(p + x, h, stride, radii[pass], line);
+    for (int y = 0; y < h; y++) {
+      for (int c = 0; c < channels; c++) box_blur(p + (size_t)y * stride + c, w, channels, radii[pass], line);
+    }
+    for (int x = 0; x < w * channels; x++) box_blur(p + x, h, stride, radii[pass], line);
   }
   free(line);
   cairo_surface_mark_dirty(s);
+}
+
+void ApxBlurA8(cairo_surface_t *s, double sigma) {
+  if (s && sigma >= 0.3 && cairo_image_surface_get_format(s) == CAIRO_FORMAT_A8) blur(s, sigma, 1);
+}
+void ApxBlurColors(cairo_surface_t *s, double sigma) {
+  if (s && sigma >= 0.3 && cairo_image_surface_get_format(s) == CAIRO_FORMAT_ARGB32) blur(s, sigma, 4);
 }
 
 typedef void (*DrawFn)(ApxCGContext *c, cairo_t *cr, void *ctx);

@@ -8,13 +8,7 @@ import UniformTypeIdentifiers
 extension Image: Transferable {
   public static var transferRepresentation: some TransferRepresentation {
     DataRepresentation<Image>(contentType: .png, exporting: { image in
-      let picture: UIImage? = await MainActor.run {
-        switch image.box.kind {
-        case .native(let o): return o as? UIImage
-        case .named(let n, let b): return UIImage(named: n, in: b, with: nil)
-        case .system(let n): return UIImage(systemName: n)
-        }
-      }
+      let picture = await MainActor.run { image.picture(EnvironmentValues()) }
       guard let data = picture?.pngData() else { throw _ApxTransferError.noSuchContent }
       return data
     }, importing: { data in

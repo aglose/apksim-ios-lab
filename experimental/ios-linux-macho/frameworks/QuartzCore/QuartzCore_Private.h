@@ -146,6 +146,9 @@ extern NSArray<CALayer *> *(*ApxCARoots)(void);
 extern void (*ApxCAPrepareLayout)(CALayer *root);
 extern void (*ApxCADidCommit)(void);
 // Draws the roots into a cairo context scaled to device pixels.
+// Whether the renderer does all of them, see "Effects" there.
+BOOL ApxCAKnowsFilters(NSArray *filters);
+BOOL ApxCAKnowsCompositing(id filter);
 void ApxCARenderRoots(cairo_t *cr, double scale);
 // Paints a picture through `m`, which leads from its pixels to those of `to`; both premultiplied ARGB. `color` (RGBA,
 // not premultiplied) multiplies it, NULL leaves it; `add` adds the light instead of covering.

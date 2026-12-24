@@ -393,7 +393,155 @@ static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
   return YES;
 }
 
+// ---- Effects: `filters` and `backgroundFilters` hold what SwiftUI puts there, arrays of numbers: 1 and the radius of a
+// blur, or 2 and the five by four numbers of a color matrix. Anything else in them does nothing, as on iOS.
+static NSArray<NSNumber *> *effectOf(id e) {
+  if (![e isKindOfClass:[NSArray class]] || ![[e firstObject] isKindOfClass:[NSNumber class]]) return nil;
+  int kind = [[e firstObject] intValue];
+  return (kind == 1 && [e count] == 2) || (kind == 2 && [e count] == 21) ? e : nil;
+}
+static BOOL hasEffects(NSArray *list) {
+  for (id e in list) {
+    if (effectOf(e)) return YES;
+  }
+  return NO;
+}
+BOOL ApxCAKnowsFilters(NSArray *list) {
+  for (id e in list) {
+    if (!effectOf(e)) return NO;
+  }
+  return YES;
+}
+static void applyMatrix(cairo_surface_t *s, NSArray<NSNumber *> *e) {
+  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s);
+  int stride = cairo_image_surface_get_stride(s);
+  uint8_t *data = cairo_image_surface_get_data(s);
+  float m[20];
+  for (int i = 0; i < 20; i++) m[i] = e[i + 1].floatValue;
+  cairo_surface_flush(s);
+  for (int y = 0; y < h; y++) {
+    uint32_t *row = (uint32_t *)(data + (size_t)y * stride), last = 0, made = 0;
+    for (int x = 0; x < w; x++) {
+      uint32_t v = row[x];
+      if (!v) continue;  // SwiftUI's leave alone what is clear
+      if (v != last) {
+        float a = v >> 24, c[4] = {(v >> 16 & 255) / a, (v >> 8 & 255) / a, (v & 255) / a, a / 255}, out[4];
+        for (int i = 0; i < 4; i++) {
+          const float *k = m + 5 * i;
+          out[i] = fminf(1, fmaxf(0, k[0] * c[0] + k[1] * c[1] + k[2] * c[2] + k[3] * c[3] + k[4]));
+        }
+        last = v;
+        made = (uint32_t)lroundf(out[3] * 255) << 24;
+        for (int i = 0; i < 3; i++) made |= (uint32_t)lroundf(out[i] * out[3] * 255) << (16 - 8 * i);
+      }
+      row[x] = made;
+    }
+  }
+  cairo_surface_mark_dirty(s);
+}
+static void applyEffects(cairo_surface_t *s, NSArray *list, double scale) {
+  if (cairo_surface_get_type(s) != CAIRO_SURFACE_TYPE_IMAGE) return;
+  for (id each in list) {
+    NSArray<NSNumber *> *e = effectOf(each);
+    if (!e) continue;
+    if (e[0].intValue == 1) ApxBlurColors(s, e[1].doubleValue * scale); else applyMatrix(s, e);
+  }
+}
+// `[3, name]`, our own form, with the names of macOS: a name alone does nothing on iOS, whose layers have no compositing filters.
+// -1 for what is not one.
+static int compositingOperator(id filter) {
+  static NSDictionary<NSString *, NSNumber *> *ops;
+  if (![filter isKindOfClass:[NSArray class]] || [filter count] != 2 || ![[filter firstObject] isEqual:@3]) return -1;
+  if (!ops) {
+    ops = @{
+      @"multiplyBlendMode" : @(CAIRO_OPERATOR_MULTIPLY), @"screenBlendMode" : @(CAIRO_OPERATOR_SCREEN),
+      @"overlayBlendMode" : @(CAIRO_OPERATOR_OVERLAY), @"darkenBlendMode" : @(CAIRO_OPERATOR_DARKEN),
+      @"lightenBlendMode" : @(CAIRO_OPERATOR_LIGHTEN), @"colorDodgeBlendMode" : @(CAIRO_OPERATOR_COLOR_DODGE),
+      @"colorBurnBlendMode" : @(CAIRO_OPERATOR_COLOR_BURN), @"softLightBlendMode" : @(CAIRO_OPERATOR_SOFT_LIGHT),
+      @"hardLightBlendMode" : @(CAIRO_OPERATOR_HARD_LIGHT), @"differenceBlendMode" : @(CAIRO_OPERATOR_DIFFERENCE),
+      @"exclusionBlendMode" : @(CAIRO_OPERATOR_EXCLUSION), @"hueBlendMode" : @(CAIRO_OPERATOR_HSL_HUE),
+      @"saturationBlendMode" : @(CAIRO_OPERATOR_HSL_SATURATION), @"colorBlendMode" : @(CAIRO_OPERATOR_HSL_COLOR),
+      @"luminosityBlendMode" : @(CAIRO_OPERATOR_HSL_LUMINOSITY), @"sourceAtop" : @(CAIRO_OPERATOR_ATOP),
+      @"destOver" : @(CAIRO_OPERATOR_DEST_OVER), @"destOut" : @(CAIRO_OPERATOR_DEST_OUT),
+      @"plusL" : @(CAIRO_OPERATOR_ADD), @"plusD" : @(CAIRO_OPERATOR_COLOR_BURN)
+    };
+  }
+  NSNumber *op = ops[[filter lastObject]];
+  return op ? op.intValue : -1;
+}
+BOOL ApxCAKnowsCompositing(id filter) {
+  return compositingOperator(filter) >= 0;
+}
+// What is there already, blurred, within the outline of the layer.
+static void drawBackdrop(Pen *pen, CALayer *p, double alpha) {
+  cairo_t *cr = pen->cr;
+  cairo_surface_t *under = cairo_get_group_target(cr);
+  if (cairo_surface_get_type(under) != CAIRO_SURFACE_TYPE_IMAGE) return;
+  cairo_matrix_t m;
+  cairo_get_matrix(cr, &m);
+  double scale = sqrt(fabs(m.xx * m.yy - m.xy * m.yx)), x0, y0, x1, y1;
+  cairo_save(cr);
+  if ([p isKindOfClass:[CAShapeLayer class]] && ((CAShapeLayer *)p).path) {
+    cairo_new_path(cr);
+    ApxCairoAddPath(cr, ((CAShapeLayer *)p).path);
+  } else {
+    addOutline(cr, p->_v.bounds, p->_v.cornerRadius, p->_v.maskedCorners);
+  }
+  cairo_clip(cr);
+  cairo_identity_matrix(cr);
+  cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
+  int w = (int)(ceil(x1) - floor(x0)), h = (int)(ceil(y1) - floor(y0));
+  if (w > 0 && h > 0) {
+    cairo_surface_flush(under);
+    // In a quarter of the size: nobody sees that in a blur, and it is what makes one of a whole screen affordable.
+    // With as much of what is around as the blur reaches; at the end of the surface its last pixels go on.
+    double reach = 0;
+    for (id each in p->_backgroundFilters) {
+      NSArray<NSNumber *> *e = effectOf(each);
+      if (e[0].intValue == 1) reach += 3 * e[1].doubleValue * scale;
+    }
+    int k = 4, more = (int)ceil(fmin(reach, 400) / k), sw = (w + k - 1) / k + 2 * more, sh = (h + k - 1) / k + 2 * more;
+    cairo_surface_t *copy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sw, sh);
+    cairo_t *c = cairo_create(copy);
+    cairo_scale(c, 1.0 / k, 1.0 / k);
+    cairo_set_source_surface(c, under, more * k - floor(x0), more * k - floor(y0));
+    cairo_pattern_set_extend(cairo_get_source(c), CAIRO_EXTEND_PAD);
+    cairo_paint(c);
+    cairo_destroy(c);
+    applyEffects(copy, p->_backgroundFilters, scale / k);
+    cairo_translate(cr, floor(x0) - more * k, floor(y0) - more * k);
+    cairo_scale(cr, k, k);
+    cairo_set_source_surface(cr, copy, 0, 0);
+    cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+    cairo_paint_with_alpha(cr, alpha);
+    cairo_surface_destroy(copy);
+  }
+  cairo_restore(cr);
+}
+static void drawPlain(Pen *pen, CALayer *layer, CALayer *p, double alpha);
 static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
+  if (p->_backgroundFilters && hasEffects(p->_backgroundFilters)) drawBackdrop(pen, p, alpha);
+  int op = compositingOperator(p->_compositingFilter);
+  if (op < 0 && !(p->_filters && hasEffects(p->_filters))) {
+    drawPlain(pen, layer, p, alpha);
+    return;
+  }
+  cairo_t *cr = pen->cr;
+  cairo_matrix_t m;
+  cairo_get_matrix(cr, &m);
+  cairo_push_group(cr);
+  drawPlain(pen, layer, p, 1);
+  cairo_pattern_t *drawn = cairo_pop_group(cr);
+  cairo_surface_t *s;
+  if (cairo_pattern_get_surface(drawn, &s) == CAIRO_STATUS_SUCCESS)
+    applyEffects(s, p->_filters, sqrt(fabs(m.xx * m.yy - m.xy * m.yx)));
+  if (op >= 0) cairo_set_operator(cr, op);
+  cairo_set_source(cr, drawn);
+  cairo_paint_with_alpha(cr, alpha);
+  cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+  cairo_pattern_destroy(drawn);
+}
+static void drawPlain(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_t *cr = pen->cr;
   CALayer *mask = p->_mask;
   double u;
@@ -432,6 +580,10 @@ static CGRect treeReach(Pen *pen, CALayer *layer, CALayer *p) {
   for (CALayer *s in layer->_sublayers) {
     CALayer *q = pen->presentation ? ApxLayerForRender(s, pen->now) : s;
     if (opacityOfBody(pen, s, q) > 0) r = CGRectUnion(r, ApxLayerRectToParent(q, treeReach(pen, s, q)));
+  }
+  for (id each in p->_filters) {
+    NSArray<NSNumber *> *e = effectOf(each);
+    if (e && e[0].intValue == 1) r = CGRectInset(r, -3 * e[1].doubleValue, -3 * e[1].doubleValue);
   }
   if (v->shadowOpacity > 0) {
     if (p->_shadowPath) r = CGRectUnion(r, CGPathGetBoundingBox(p->_shadowPath));
@@ -574,7 +726,7 @@ static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
                                                                                   fabs(v->shadowOffset.height)) : 0;
     cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
     CGRect b = v->bounds;
-    BOOL free = !v->masksToBounds && ([p _apxHasOwnContent] || p->_shadowPath);
+    BOOL free = !v->masksToBounds && ([p _apxHasOwnContent] || p->_shadowPath || p->_filters.count);
     if (!free &&
         (b.origin.x - d >= x1 || b.origin.y - d >= y1 || CGRectGetMaxX(b) + d <= x0 || CGRectGetMaxY(b) + d <= y0)) {
       cairo_restore(cr);

@@ -12,13 +12,7 @@ extension _ApxNode {
   public final func leave(_ t: Transaction, gone: @escaping () -> Void) { gone() }
 }
 
-// MARK: Draw/ gives
-/// What a style is at a place: a look that a layer can have, without UIKit's types, so that styles are tested natively.
-public indirect enum _ApxFill {
-  case color(red: Double, green: Double, blue: Double, alpha: Double)
-  case native(AnyObject)                             // a UIColor, which follows dark mode
-  case gradient(stops: [(at: CGFloat, _ApxFill)], from: CGPoint, to: CGPoint, radial: Bool), material(Int), image(AnyObject), opacity(Double, _ApxFill)
-}
+// MARK: Draw/ gives `_ApxFill`, what a style is at a place, beside its painting (Draw/Paint.swift)
 
 // MARK: Controls/ gives; alerts, menus, bars, swipe actions read it
 /// A button, toggle, picker row, submenu or divider as data, read from the nodes that its view made. Such nodes override `action`.

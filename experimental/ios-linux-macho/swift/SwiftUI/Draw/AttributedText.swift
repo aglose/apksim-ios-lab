@@ -45,29 +45,26 @@ final class _ApxAttributedStorage: _ApxTextStorage {
     typealias Kit = AttributeScopes.UIKitAttributes
     return text.runs.map { r in
       var l = outer
-      if let f = r[Kit.FontAttribute.self] { l.font = Font(f).look }
+      if let f = r[Kit.FontAttribute.self] { l.font = Font(f).look; l.more = _ApxFontChanges() }
       if let c = r[Kit.ForegroundColorAttribute.self] { l.fill = .native(c) }
       if let c = r[Kit.BackgroundColorAttribute.self] { l.background = .native(c) }
       if let k = r[Kit.KernAttribute.self] ?? r[Kit.TrackingAttribute.self] { l.kerning = k }
       if let b = r[Kit.BaselineOffsetAttribute.self] { l.baseline = b }
-      if let u = r[Kit.UnderlineStyleAttribute.self], u != [] { l.underline = true }
-      if let s = r[Kit.StrikethroughStyleAttribute.self], s != [] { l.strikethrough = true }
-      if r.link != nil {
-        l.fill = .native(UIColor.tintColor)
-        _apxGap("a link in a Text: it is drawn, a tap on it does nothing")
-      }
-      if let f = r[Ours.FontAttribute.self] { l.font = f.look }
+      if let u = r[Kit.UnderlineStyleAttribute.self] { l.underline = Text.LineStyle(nsUnderlineStyle: u) }
+      if let s = r[Kit.StrikethroughStyleAttribute.self] { l.strikethrough = Text.LineStyle(nsUnderlineStyle: s) }
+      if let u = r.link { l.fill = e.tintStyle.box.fill(e, 0); l.link = u }
+      if let f = r[Ours.FontAttribute.self] { l.font = f.look; l.more = _ApxFontChanges() }
       if let c = r[Ours.ForegroundColorAttribute.self] { l.fill = c.box.kind.fill(e) }
       if let c = r[Ours.BackgroundColorAttribute.self] { l.background = c.box.kind.fill(e) }
-      if let u = r[Ours.UnderlineStyleAttribute.self] { l.underline = true; l.lineColor = u.color }
-      if let s = r[Ours.StrikethroughStyleAttribute.self] { l.strikethrough = true; l.lineColor = s.color }
+      if let u = r[Ours.UnderlineStyleAttribute.self] { l.underline = u }
+      if let s = r[Ours.StrikethroughStyleAttribute.self] { l.strikethrough = s }
       if let k = r[Ours.KerningAttribute.self] ?? r[Ours.TrackingAttribute.self] { l.kerning = k }
       if let b = r[Ours.BaselineOffsetAttribute.self] { l.baseline = b }
       if let i = r.inlinePresentationIntent {
-        if i.contains(.stronglyEmphasized) { l.font.weight = .bold }
-        if i.contains(.emphasized) { l.font.italic = true }
-        if i.contains(.strikethrough) { l.strikethrough = true }
-        if i.contains(.code) { l.font.design = .monospaced }
+        if i.contains(.stronglyEmphasized) { l.more.weight = .bold }
+        if i.contains(.emphasized) { l.more.italic = true }
+        if i.contains(.strikethrough) { l.strikethrough = .single }
+        if i.contains(.code) { l.more.monospaced = true }
       }
       return _ApxTextRun(string: String(text[r.range].characters), look: l)
     }
@@ -93,21 +90,62 @@ final class _ApxResourceStorage: _ApxTextStorage {
     return _ApxAttributedStorage(AttributedString(localized: r)).runs(e, l)
   }
 }
-/// UNDOCUMENTED: how long a date is written. What is relative to now does not go on by itself here.
+extension Text {
+  public struct DateStyle: Equatable, Sendable {
+    enum Kind { case time, date, relative, offset, timer }
+    let kind: Kind
+    public static let time = DateStyle(kind: .time)
+    public static let date = DateStyle(kind: .date)
+    public static let relative = DateStyle(kind: .relative)
+    public static let offset = DateStyle(kind: .offset)
+    public static let timer = DateStyle(kind: .timer)
+  }
+}
+/// UNDOCUMENTED: how long a date is written, and how long the words of a time from now are; the documentation has "2 hours, 23 minutes".
 final class _ApxDateStorage: _ApxTextStorage {
   let date: Date, style: Text.DateStyle
   init(_ d: Date, _ s: Text.DateStyle) { date = d; style = s }
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxDateStorage).map { $0.date == date && $0.style == style } ?? false }
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [_ApxTextRun(string: string(e.locale), look: l)] }
+  override var next: Date? { style == .date || style == .time ? nil : _apxNextSecond(from: date) }
   private func string(_ l: Locale) -> String {
-    if style == .date || style == .time {
+    let left = date.timeIntervalSinceNow, s = Int(abs(left).rounded())
+    switch style.kind {
+    case .date, .time:
       let f = DateFormatter()
       f.locale = l; f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none
       return f.string(from: date)
+    case .timer: return _apxClock(s, hours: true)
+    case .relative: return Self.words(s, 2, l)
+    case .offset: return (left >= 0 ? "+" : "-") + Self.words(s, 1, l)
     }
-    _apxGap("Text(Date, style: \(style._apx.name)): it does not go on by itself")
-    let s = Int(abs(date.timeIntervalSinceNow)), two = { (n: Int) in n < 10 ? "0\(n)" : "\(n)" }
-    return s >= 3600 ? "\(s / 3600):\(two(s / 60 % 60)):\(two(s % 60))" : "\(s / 60):\(two(s % 60))"
+  }
+  private static func words(_ s: Int, _ n: Int, _ l: Locale) -> String {
+    Duration.seconds(s).formatted(.units(allowed: [.weeks, .days, .hours, .minutes, .seconds], width: .wide, maximumUnitCount: n, fractionalPart: .hide(rounded: .down)).locale(l))
+  }
+}
+/// The next time that is whole seconds from `d`, a little after it.
+func _apxNextSecond(from d: Date) -> Date {
+  let now = Date(), part = now.timeIntervalSince(d) + 0.5
+  return now.addingTimeInterval(1 - (part - part.rounded(.down)) + 0.01)
+}
+func _apxClock(_ s: Int, hours: Bool) -> String {
+  let two = { (n: Int) in n < 10 ? "0\(n)" : "\(n)" }
+  return s >= 3600 && hours ? "\(s / 3600):\(two(s / 60 % 60)):\(two(s % 60))" : "\(s / 60):\(two(s % 60))"
+}
+/// The time in an interval that is left, or gone, until it ends or stops.
+final class _ApxTimerStorage: _ApxTextStorage {
+  let range: ClosedRange<Date>, pause: Date?, down: Bool, hours: Bool
+  init(_ r: ClosedRange<Date>, _ p: Date?, _ d: Bool, _ h: Bool) { range = r; pause = p; down = d; hours = h }
+  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxTimerStorage).map { $0.range == range && $0.pause == pause && $0.down == down && $0.hours == hours } ?? false }
+  override var next: Date? {
+    let now = Date()
+    if now >= range.upperBound || pause.map({ now >= $0 }) == true { return nil }
+    return now < range.lowerBound ? range.lowerBound : _apxNextSecond(from: range.lowerBound)
+  }
+  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
+    let now = max(range.lowerBound, min(range.upperBound, min(Date(), pause ?? .distantFuture)))
+    return [_ApxTextRun(string: _apxClock(Int((down ? range.upperBound.timeIntervalSince(now) : now.timeIntervalSince(range.lowerBound)).rounded()), hours: hours), look: l)]
   }
 }
 /// From one time to another, as short as the locale lets it be.
@@ -140,6 +178,7 @@ extension Text {
   public init<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(_apx: _ApxFormatStorage(input, format)) }
   @available(iOS 16, *) @_disfavoredOverload public init(_ resource: LocalizedStringResource) { self.init(_apx: _ApxResourceStorage(resource)) }
   public init(_ date: Date, style: DateStyle) { self.init(_apx: _ApxDateStorage(date, style)) }
+  public init(timerInterval: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { self.init(_apx: _ApxTimerStorage(timerInterval, pauseTime, countsDown, showsHours)) }
   public init(_ dates: ClosedRange<Date>) { self.init(_apx: _ApxIntervalStorage(dates.lowerBound, dates.upperBound)) }
   public init(_ interval: DateInterval) { self.init(_apx: _ApxIntervalStorage(interval.start, interval.end)) }
   public init<Subject: ReferenceConvertible>(_ subject: Subject, formatter: Formatter) { self.init(_apx: _ApxFormatterStorage(subject, formatter)) }
@@ -161,6 +200,13 @@ extension LocalizedStringKey.StringInterpolation {
   }
 }
 
+extension Text.LineStyle {
+  public init?(nsUnderlineStyle: NSUnderlineStyle) {
+    if nsUnderlineStyle.isEmpty { return nil }
+    let r = nsUnderlineStyle.rawValue & 0x700
+    self.init(pattern: r == NSUnderlineStyle.patternDot.rawValue ? .dot : r == NSUnderlineStyle.patternDash.rawValue ? .dash : r == NSUnderlineStyle.patternDashDot.rawValue ? .dashDot : r == NSUnderlineStyle.patternDashDotDot.rawValue ? .dashDotDot : .solid)
+  }
+}
 extension Color { public init(_ resource: ColorResource) { self.init(resource._apx.name, bundle: resource._apx.bundle) } }
 extension Image { public init(_ resource: ImageResource) { self.init(resource._apx.name, bundle: resource._apx.bundle) } }
 #endif

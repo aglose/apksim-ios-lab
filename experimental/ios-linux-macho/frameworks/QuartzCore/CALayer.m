@@ -604,21 +604,23 @@ OBJECT(NSDictionary *, style, Style, nil)
   return _filters;
 }
 - (void)setFilters:(NSArray *)filters {
-  if (filters.count) apx_gap("CALayer.filters");
-  _filters = [filters copy];
+  if (!ApxCAKnowsFilters(filters)) apx_gap("CALayer.filters");
+  _filters = filters.count ? [filters copy] : nil;
+  ApxCASetDirty();
 }
 - (NSArray *)backgroundFilters {
   return _backgroundFilters;
 }
 - (void)setBackgroundFilters:(NSArray *)filters {
-  if (filters.count) apx_gap("CALayer.backgroundFilters");
-  _backgroundFilters = [filters copy];
+  if (!ApxCAKnowsFilters(filters)) apx_gap("CALayer.backgroundFilters");
+  _backgroundFilters = filters.count ? [filters copy] : nil;
+  ApxCASetDirty();
 }
 - (id)compositingFilter {
   return _compositingFilter;
 }
 - (void)setCompositingFilter:(id)filter {
-  if (filter) apx_gap("CALayer.compositingFilter");
+  if (filter && !ApxCAKnowsCompositing(filter)) apx_gap("CALayer.compositingFilter");
   _compositingFilter = filter;
   ApxCASetDirty();
 }

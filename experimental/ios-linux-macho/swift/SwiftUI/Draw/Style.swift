@@ -23,7 +23,7 @@ extension ShapeStyle {
 }
 extension _ApxFill {
   /// UNDOCUMENTED: how much weaker each level is.
-  func at(level: Int) -> _ApxFill { level == 0 ? self : .opacity([1, 0.6, 0.3, 0.18][min(level, 3)], self) }
+  func at(level: Int) -> _ApxFill { level == 0 ? self : .opacity([1, 0.6, 0.3, 0.18, 0.12][min(level, 4)], self) }
 }
 
 @frozen public struct AnyShapeStyle: ShapeStyle, @unchecked Sendable {           // LAYOUT: probed
@@ -153,7 +153,7 @@ extension View {
 
 @frozen public struct Color: Hashable, CustomStringConvertible, @unchecked Sendable {  // LAYOUT: probed
   indirect enum Kind: Hashable {
-    case rgb(Double, Double, Double, Double), system(System), native(NSObject), named(String, Bundle?), opacity(Kind, Double)
+    case rgb(Double, Double, Double, Double), system(System), native(NSObject), named(String, Bundle?), opacity(Kind, Double), mix(Kind, Kind, Double, isPerceptual: Bool)
   }
   enum System: String { case accent, primary, secondary, red, orange, yellow, green, mint, teal, cyan, blue, indigo, purple, pink, brown, white, gray, black, clear }
   @usableFromInline final class Box { let kind: Kind; init(_ k: Kind) { kind = k } }
@@ -209,11 +209,15 @@ extension Color: View {
 }
 /// A box of a colour, as large as it is let.
 final class _ApxFillNode: _ApxLeaf<_ApxView> {
+#if canImport(UIKit)
+  init(_ cx: _ApxContext) { super.init(_ApxColorView(), cx) }
+#else
   init(_ cx: _ApxContext) { super.init(_ApxView(), cx) }
+#endif
   override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
   func show(_ f: _ApxFill) {
 #if canImport(UIKit)
-    ui.backgroundColor = f.uiColor
+    fade(0, to: f, traits: context.environment.traits) { [unowned self] c in ui.backgroundColor = c }
 #else
     ui.text = "#"
 #endif
@@ -221,6 +225,10 @@ final class _ApxFillNode: _ApxLeaf<_ApxView> {
 }
 
 #if canImport(UIKit)
+/// What is clear lets touches through.
+final class _ApxColorView: UIView {
+  override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? { (backgroundColor?.cgColor.alpha ?? 0) > 0 ? super.hitTest(p, with: e) : nil }
+}
 extension Color {
   public init(_ color: UIColor) { self.init(.native(color)) }
   public init(uiColor: UIColor) { self.init(.native(uiColor)) }
@@ -230,6 +238,12 @@ extension Color.Kind {
     switch self {
     case .rgb(let r, let g, let b, let a): return .color(red: r, green: g, blue: b, alpha: a)
     case .native(let c): return _ApxFill.native(c).inScheme(e.ownScheme)
+    case .mix(let a, let b, let f, let perceptual):
+      let x = a.fill(e).uiColor, y = b.fill(e).uiColor
+      return .native(UIColor { t in
+        let x = x.resolvedColor(with: t), y = y.resolvedColor(with: t)
+        return perceptual ? x.mixedPerceptually(with: y, by: f) : x.mixed(with: y, by: f)
+      })
     case .opacity(let k, let o): return .opacity(o, k.fill(e))
     case .named(let n, let b):
       if let c = UIColor(named: n, in: b, compatibleWith: nil) { return _ApxFill.native(c).inScheme(e.ownScheme) }
@@ -265,28 +279,13 @@ extension Color.System {
     }
   }
 }
-extension _ApxFill {
-  /// One colour for what can only have one: text, a background. A gradient gives its first.
-  var uiColor: UIColor {
-    switch self {
-    case .color(let r, let g, let b, let a): return UIColor(red: r, green: g, blue: b, alpha: a)
-    case .native(let c): return c as! UIColor
-    case .opacity(let o, let f):
-      let c = f.uiColor
-      // Of a colour that follows dark mode: worked out when it is shown.
-      return UIColor { t in let r = c.resolvedColor(with: t); return r.withAlphaComponent(r.cgColor.alpha * o) }
-    case .gradient(let stops, _, _, _): _apxGap("a gradient where one color is shown"); return stops.first?.1.uiColor ?? .clear
-    case .material: return .secondarySystemBackground
-    case .image: _apxGap("an image as a style"); return .clear
-    }
-  }
-}
 #else
 extension Color.Kind {
   func fill(_ e: EnvironmentValues) -> _ApxFill {
     switch self {
     case .rgb(let r, let g, let b, let a): return .color(red: r, green: g, blue: b, alpha: a)
     case .native(let c): return .native(c)
+    case .mix(let a, let b, let f, _): return (f < 0.5 ? a : b).fill(e)
     case .opacity(let k, let o): return .opacity(o, k.fill(e))
     case .named(let n, _): return .native(n as NSString)
     case .system(let s):

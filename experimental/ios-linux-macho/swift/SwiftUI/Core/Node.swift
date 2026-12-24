@@ -222,6 +222,12 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
   }
   public override func end() { if isAlive { for w in made.values { w.end() } }; super.end() }
   public override var drawn: [_ApxNode] { elements }
+  /// The content's, and those of what a wrapper has beside its element: a background, a mask.
+  public override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
+    var r = super.preference(k)
+    for w in list ?? [] { for c in w.children { if let v = c.preference(k) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } } }
+    return r
+  }
 
   /// `new` makes the wrapper, `tune` gives it a value: a first, a changed one, or the same one in another environment.
   /// It calls `sizeChanged` itself if the size depends on it.

@@ -14,7 +14,7 @@ extension EnvironmentValues {
   public var displayScale: CGFloat { get { self[_ApxKey(Scale.self, 1)] } set { self[_ApxKey(Scale.self, 1)] = newValue } }
   public var dynamicTypeSize: DynamicTypeSize {
     get { self[_ApxKey(TypeSize.self, .large)] }
-    set { _apxUnread("dynamicTypeSize", newValue, dynamicTypeSize); self[_ApxKey(TypeSize.self, .large)] = newValue }
+    set { self[_ApxKey(TypeSize.self, .large)] = newValue }
   }
 
   mutating func take(_ t: UITraitCollection) {

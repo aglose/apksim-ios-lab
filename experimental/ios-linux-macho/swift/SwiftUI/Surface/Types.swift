@@ -113,12 +113,6 @@ extension State where Value: ExpressibleByNilLiteral {  }
     @inlinable public init() { id = 0 }
     public var wrappedValue: Namespace.ID { _apxGap("Namespace.wrappedValue"); return ID(id: id) }
 }
-@propertyWrapper public struct ScaledMetric<Value: BinaryFloatingPoint>: DynamicProperty {
-    var value: Value, style: Font.TextStyle?
-    public init(wrappedValue: Value) { value = wrappedValue }
-    public init(wrappedValue: Value, relativeTo textStyle: Font.TextStyle) { value = wrappedValue; style = textStyle }
-    public var wrappedValue: Value { value }  // the size of text that a user has set is always `large` here
-}
 @usableFromInline final class _ApxTransaction { var animation: Animation?, disablesAnimations = false, isContinuous = false; init() {} }
 
 // MARK: Modifiers
@@ -173,143 +167,19 @@ open class _ApxText { init() {} }
 open class _ApxImage { init() {} }
 /// What a font was asked for: `Font.title.weight(.bold)` is "weight" of (.bold, title's).
 @usableFromInline final class _ApxFont { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
-public struct SymbolRenderingMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public struct SymbolColorRenderingMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct SymbolVariants: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ContentTransition: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-@frozen public struct AsyncImage<Content: View>: View { public typealias Body = Never; @usableFromInline var _apx: _ApxAsyncImage<Content> }  // LAYOUT: probed
-@usableFromInline final class _ApxAsyncImage<Content> { let url: URL?, scale: CGFloat, content: (AsyncImagePhase) -> Content; init(_ u: URL?, _ s: CGFloat, _ c: @escaping (AsyncImagePhase) -> Content) { url = u; scale = s; content = c } }
-public enum AsyncImagePhase { case empty, success(Image), failure(Error); public var error: Error? { if case .failure(let e) = self { return e }; return nil } }
 
 // MARK: Colors, styles, shapes (3)
 
-extension Color.Resolved: ShapeStyle { public typealias Resolved = Never }
 /// What a color was asked for. A Swift object, as apps copy a `Color` with swift_retain; Draw/ makes the `UIColor` from it.
 @usableFromInline final class _ApxColor { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
-@frozen public struct Gradient: Hashable {  // LAYOUT: probed
-    @frozen public struct Stop: Hashable { public var color: Color; public var location: CGFloat; @inlinable public init(color: Color, location: CGFloat) { self.color = color; self.location = location } }  // LAYOUT: probed
-    public var stops: [Stop]
-    @inlinable public init(stops: [Stop]) { self.stops = stops }
-    public init(colors: [Color]) { stops = colors.enumerated().map { Stop(color: $1, location: colors.count < 2 ? 0 : CGFloat(Double($0) / Double(colors.count - 1))) } }
-    public struct ColorSpace: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-}
-@frozen public struct LinearGradient: ShapeStyle, View { public typealias Body = _ShapeView<Rectangle, LinearGradient>; var gradient: Gradient; var startPoint: UnitPoint; var endPoint: UnitPoint; public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) { self.gradient = gradient; self.startPoint = startPoint; self.endPoint = endPoint } }  // LAYOUT: probed
-@frozen public struct RadialGradient: ShapeStyle, View { public typealias Body = _ShapeView<Rectangle, RadialGradient>; var gradient: Gradient; var center: UnitPoint; var startRadius: CGFloat; var endRadius: CGFloat; public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.gradient = gradient; self.center = center; self.startRadius = startRadius; self.endRadius = endRadius } }  // LAYOUT: probed
-@frozen public struct AngularGradient: ShapeStyle, View { public typealias Body = _ShapeView<Rectangle, AngularGradient>; var gradient: Gradient; var center: UnitPoint; var startAngle: Angle; var endAngle: Angle; public init(gradient: Gradient, center: UnitPoint, startAngle: Angle = .zero, endAngle: Angle = .zero) { self.gradient = gradient; self.center = center; self.startAngle = startAngle; self.endAngle = endAngle } }  // LAYOUT: probed
-@frozen public struct EllipticalGradient: ShapeStyle, View { public typealias Body = _ShapeView<Rectangle, EllipticalGradient>; var gradient: Gradient; var center: UnitPoint; var startRadiusFraction: CGFloat; var endRadiusFraction: CGFloat; public init(gradient: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) { self.gradient = gradient; self.center = center; self.startRadiusFraction = startRadiusFraction; self.endRadiusFraction = endRadiusFraction } }  // LAYOUT: probed
-@frozen public struct AnyGradient: ShapeStyle, Hashable { var gradient: Gradient; public init(_ gradient: Gradient) { self.gradient = gradient } }  // LAYOUT: probed
-@frozen public struct BackgroundStyle: ShapeStyle { @inlinable public init() {} }
-public struct SelectionShapeStyle: ShapeStyle { public init() {} }
-public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
-public struct Material: ShapeStyle, _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-@frozen public struct _OpacityShapeStyle<Style: ShapeStyle>: ShapeStyle { public var style: Style; public var opacity: Float; @inlinable public init(style: Style, opacity: Float) { self.style = style; self.opacity = opacity } }  // LAYOUT: guess
-@frozen public struct ImagePaint: ShapeStyle { public var image: Image; public var sourceRect: CGRect; public var scale: CGFloat; public init(image: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) { self.image = image; self.sourceRect = sourceRect; self.scale = scale } }  // LAYOUT: probed
-@frozen public struct Path: Equatable, LosslessStringConvertible, Shape {
-    /// 33 bytes, of which the last says which case it is. LayoutProbe, whose copies of a Path come from Xcode's compiler, was given each tag with an
-    /// object of ours in the first word: it keeps that object with the tags 2 to 5, not with 0, 1 and 6. A path here is always the last of those.
-    @usableFromInline @frozen enum Storage { case rect(CGRect), ellipse(CGRect), second(_ApxPath), third(_ApxPath), fourth(_ApxPath), path(_ApxPath), empty }  // LAYOUT: probed
-    @usableFromInline var _storage: Storage
-    init(_apx p: CGMutablePath) { _storage = .path(_ApxPath(p)) }
-    var _apx: _ApxPath { if case .path(let p) = _storage { return p }; fatalError("a Path that was not made here") }
-    public init() { self.init(_apx: CGMutablePath()) }
-    public init(_ path: CGPath) { self.init(_apx: path.mutableCopy()!) }
-    public init(_ path: CGMutablePath) { self.init(_apx: path.mutableCopy()!) }
-    public init(_ callback: (inout Path) -> Void) { self.init(); callback(&self) }
-    public init?(_ string: String) { _apxGap("Path(String)"); return nil }
-    public var cgPath: CGPath { _apx.path.copy()! }
-    public var description: String { "Path" }
-    public func path(in rect: CGRect) -> Path { self }
-    public static func == (a: Path, b: Path) -> Bool { a._apx === b._apx || a._apx.path == b._apx.path }
-    @frozen public enum Element: Equatable { case move(to: CGPoint), line(to: CGPoint), quadCurve(to: CGPoint, control: CGPoint), curve(to: CGPoint, control1: CGPoint, control2: CGPoint), closeSubpath }
-    /// Before a change: a path that another value has too is copied.
-    mutating func _apxOwn() -> CGMutablePath {
-        var p = _apx
-        _storage = .empty  // so that `p` is the only one when no other Path has it
-        if !isKnownUniquelyReferenced(&p) { p = _ApxPath(p.path.mutableCopy()!) }
-        _storage = .path(p)
-        return p.path
-    }
-}
-@usableFromInline final class _ApxPath { let path: CGMutablePath; init(_ p: CGMutablePath) { path = p } }
-public enum RoundedCornerStyle: Hashable { case circular, continuous }
-@frozen public enum ShapeRole: Hashable { case fill, stroke, separator }
-@frozen public struct Circle: InsettableShape { @inlinable public init() {}; @frozen public struct _Inset: InsettableShape { @usableFromInline var amount: CGFloat } }  // LAYOUT: probed
-@frozen public struct Ellipse: InsettableShape { @inlinable public init() {}; @frozen public struct _Inset: InsettableShape { @usableFromInline var amount: CGFloat } }  // LAYOUT: probed
-@frozen public struct Rectangle: InsettableShape { @inlinable public init() {}; @frozen public struct _Inset: InsettableShape { @usableFromInline var amount: CGFloat } }  // LAYOUT: probed
-public struct Capsule: InsettableShape { public var style: RoundedCornerStyle; public init(style: RoundedCornerStyle = .continuous) { self.style = style }; @frozen public struct _Inset: InsettableShape { @usableFromInline var amount: CGFloat } }  // LAYOUT: probed
-public struct RoundedRectangle: InsettableShape { public var cornerSize: CGSize; public var style: RoundedCornerStyle; public init(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) { self.cornerSize = cornerSize; self.style = style }; public init(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) { self.init(cornerSize: CGSize(width: cornerRadius, height: cornerRadius), style: style) }
-    public struct _Inset: InsettableShape { var base: RoundedRectangle, amount: CGFloat } }
-@frozen public struct RectangleCornerRadii: Equatable { public var topLeading: CGFloat, bottomLeading: CGFloat, bottomTrailing: CGFloat, topTrailing: CGFloat; @inlinable public init(topLeading: CGFloat = 0, bottomLeading: CGFloat = 0, bottomTrailing: CGFloat = 0, topTrailing: CGFloat = 0) { self.topLeading = topLeading; self.bottomLeading = bottomLeading; self.bottomTrailing = bottomTrailing; self.topTrailing = topTrailing }
-    public init(topLeft: CGFloat, topRight: CGFloat, bottomRight: CGFloat, bottomLeft: CGFloat) { self.init(topLeading: topLeft, bottomLeading: bottomLeft, bottomTrailing: bottomRight, topTrailing: topRight) } }  // LAYOUT: probed
-public struct UnevenRoundedRectangle: InsettableShape { public var cornerRadii: RectangleCornerRadii; public var style: RoundedCornerStyle; public init(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) { self.cornerRadii = cornerRadii; self.style = style }; public init(topLeadingRadius: CGFloat = 0, bottomLeadingRadius: CGFloat = 0, bottomTrailingRadius: CGFloat = 0, topTrailingRadius: CGFloat = 0, style: RoundedCornerStyle = .continuous) { self.init(cornerRadii: RectangleCornerRadii(topLeading: topLeadingRadius, bottomLeading: bottomLeadingRadius, bottomTrailing: bottomTrailingRadius, topTrailing: topTrailingRadius), style: style) }
-    public struct _Inset: InsettableShape { var base: UnevenRoundedRectangle, amount: CGFloat } }
-@frozen public struct ContainerRelativeShape: InsettableShape { @inlinable public init() {}; @frozen public struct _Inset: InsettableShape { @usableFromInline var amount: CGFloat } }  // LAYOUT: probed
-public struct DefaultGlassEffectShape: Shape { public init() {} }
-@frozen public struct AnyShape: Shape {  // LAYOUT: probed
-    @usableFromInline final class Box { let shape: any Shape; init(_ s: any Shape) { shape = s } }
-    @usableFromInline var _box: Box
-    public init<S: Shape>(_ shape: S) { _box = Box(shape) }
-    public func path(in rect: CGRect) -> Path { _box.shape.path(in: rect) }
-}
 /// Until Draw/ has their outlines.
 extension Shape { public func path(in rect: CGRect) -> Path { _apxGap("the outline of \(Self.self)"); return Path() } }
 extension InsettableShape where InsetShape == Self { public func inset(by amount: CGFloat) -> Self { _apxGap("\(Self.self).inset(by:)"); return self } }
-extension Circle { public func inset(by amount: CGFloat) -> Circle._Inset { _Inset(amount: amount) } }
-extension Ellipse { public func inset(by amount: CGFloat) -> Ellipse._Inset { _Inset(amount: amount) } }
-extension Rectangle { public func inset(by amount: CGFloat) -> Rectangle._Inset { _Inset(amount: amount) } }
-extension Capsule { public func inset(by amount: CGFloat) -> Capsule._Inset { _Inset(amount: amount) } }
-extension ContainerRelativeShape { public func inset(by amount: CGFloat) -> ContainerRelativeShape._Inset { _Inset(amount: amount) } }
-extension RoundedRectangle { public func inset(by amount: CGFloat) -> RoundedRectangle._Inset { _Inset(base: self, amount: amount) } }
-extension UnevenRoundedRectangle { public func inset(by amount: CGFloat) -> UnevenRoundedRectangle._Inset { _Inset(base: self, amount: amount) } }
-@frozen public struct OffsetShape<Content: Shape>: Shape { public var shape: Content; public var offset: CGSize; @inlinable public init(shape: Content, offset: CGSize) { self.shape = shape; self.offset = offset } }  // LAYOUT: probed
-@frozen public struct RotatedShape<Content: Shape>: Shape { public var shape: Content; public var angle: Angle; public var anchor: UnitPoint; @inlinable public init(shape: Content, angle: Angle, anchor: UnitPoint = .center) { self.shape = shape; self.angle = angle; self.anchor = anchor } }  // LAYOUT: probed
-@frozen public struct ScaledShape<Content: Shape>: Shape { public var shape: Content; public var scale: CGSize; public var anchor: UnitPoint; @inlinable public init(shape: Content, scale: CGSize, anchor: UnitPoint = .center) { self.shape = shape; self.scale = scale; self.anchor = anchor } }  // LAYOUT: probed
-@frozen public struct TransformedShape<Content: Shape>: Shape { public var shape: Content; public var transform: CGAffineTransform; @inlinable public init(shape: Content, transform: CGAffineTransform) { self.shape = shape; self.transform = transform } }  // LAYOUT: probed
-@frozen public struct _TrimmedShape<S: Shape>: Shape { public var shape: S; public var startFraction: CGFloat; public var endFraction: CGFloat; @inlinable public init(shape: S, startFraction: CGFloat = 0, endFraction: CGFloat = 1) { self.shape = shape; self.startFraction = startFraction; self.endFraction = endFraction } }  // LAYOUT: probed
-@frozen public struct _StrokedShape<S: Shape>: Shape { public var shape: S; public var style: StrokeStyle; @inlinable public init(shape: S, style: StrokeStyle) { self.shape = shape; self.style = style } }  // LAYOUT: probed
-@frozen public struct _SizedShape<S: Shape>: Shape { public var shape: S; public var size: CGSize; @inlinable public init(shape: S, size: CGSize) { self.shape = shape; self.size = size } }  // LAYOUT: probed
-@frozen public struct _ShapeView<Content: Shape, Style: ShapeStyle>: View { public typealias Body = Never; public var shape: Content; public var style: Style; public var fillStyle: FillStyle; @inlinable public init(shape: Content, style: Style, fillStyle: FillStyle = FillStyle()) { self.shape = shape; self.style = style; self.fillStyle = fillStyle } }  // LAYOUT: probed
-public protocol ShapeView<Content>: View { associatedtype Content: Shape; var shape: Content { get } }
-extension _ShapeView: ShapeView {}
-@frozen public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Background: View>: ShapeView { public typealias Body = Never; public var shape: Content; public var style: Style; public var strokeStyle: StrokeStyle; public var isAntialiased: Bool; public var background: Background }  // LAYOUT: guess
-@frozen public struct StrokeBorderShapeView<Content: InsettableShape, Style: ShapeStyle, Background: View>: ShapeView { public typealias Body = Never; public var shape: Content; public var style: Style; public var strokeStyle: StrokeStyle; public var isAntialiased: Bool; public var background: Background }  // LAYOUT: guess
-@frozen public struct StrokeStyle: Equatable { public var lineWidth: CGFloat; public var lineCap: CGLineCap; public var lineJoin: CGLineJoin; public var miterLimit: CGFloat; public var dash: [CGFloat]; public var dashPhase: CGFloat; public init(lineWidth: CGFloat = 1, lineCap: CGLineCap = .butt, lineJoin: CGLineJoin = .miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0) { self.lineWidth = lineWidth; self.lineCap = lineCap; self.lineJoin = lineJoin; self.miterLimit = miterLimit; self.dash = dash; self.dashPhase = dashPhase } }  // LAYOUT: probed
-@frozen public struct FillStyle: Equatable { public var isEOFilled: Bool; public var isAntialiased: Bool; @inlinable public init(eoFill: Bool = false, antialiased: Bool = true) { isEOFilled = eoFill; isAntialiased = antialiased } }  // LAYOUT: probed
-public enum BlendMode: Hashable { case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity, sourceAtop, destinationOver, destinationOut, plusDarker, plusLighter }
-public enum ColorRenderingMode: Hashable { case nonLinear, linear, extendedLinear }
-@frozen public struct Canvas<Symbols: View>: View { public typealias Body = Never; public var symbols: Symbols; public var renderer: (inout GraphicsContext, CGSize) -> Void; public var isOpaque: Bool; public var colorMode: ColorRenderingMode; public var rendersAsynchronously: Bool }  // LAYOUT: probed
-@frozen public struct GraphicsContext {  // LAYOUT: guess
-    @usableFromInline var _apx: _ApxGraphics
-    @frozen public struct BlurOptions: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let opaque = BlurOptions(rawValue: 1), dithersResult = BlurOptions(rawValue: 2) }
-    @frozen public struct FilterOptions: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let linearColor = FilterOptions(rawValue: 1) }
-    @frozen public struct GradientOptions: OptionSet { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let `repeat` = GradientOptions(rawValue: 1), mirror = GradientOptions(rawValue: 2), linearColor = GradientOptions(rawValue: 4) }
-    public struct Filter { var _apx: _ApxToken }
-    public struct Shading { var _apx: _ApxToken }
-}
-open class _ApxGraphics { init() {} }
-public final class ImageRenderer<Content: View>: ObservableObject { public var content: Content; public init(content: Content) { self.content = content } }
-@frozen public struct _ClipEffect<ClipShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ClipShape; public var style: FillStyle; @inlinable public init(shape: ClipShape, style: FillStyle = FillStyle()) { self.shape = shape; self.style = style } }  // LAYOUT: probed
-@frozen public struct _MaskEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var mask: Mask; @inlinable public init(mask: Mask) { self.mask = mask } }  // LAYOUT: probed
-@frozen public struct _MaskAlignmentEffect<Mask: View>: ViewModifier { public typealias Body = Never; public var alignment: Alignment; public var mask: Mask; @inlinable public init(alignment: Alignment, @ViewBuilder mask: () -> Mask) { self.alignment = alignment; self.mask = mask() } }  // LAYOUT: probed
-@frozen public struct _ContentShapeModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; @inlinable public init(shape: ContentShape, eoFill: Bool = false) { self.shape = shape; self.eoFill = eoFill } }  // LAYOUT: probed
-@frozen public struct _ContentShapeKindModifier<ContentShape: Shape>: ViewModifier { public typealias Body = Never; public var shape: ContentShape; public var eoFill: Bool; public var kind: ContentShapeKinds }  // LAYOUT: probed
-public struct ContentShapeKinds: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = ContentShapeKinds(rawValue: 1), dragPreview = ContentShapeKinds(rawValue: 2), contextMenuPreview = ContentShapeKinds(rawValue: 4), hoverEffect = ContentShapeKinds(rawValue: 8), accessibility = ContentShapeKinds(rawValue: 16) }
-@frozen public struct _OpacityEffect: ViewModifier { public typealias Body = Never; public var opacity: Double; @inlinable public init(opacity: Double) { self.opacity = opacity } }  // LAYOUT: probed
-@frozen public struct _ScaleEffect: ViewModifier { public typealias Body = Never; public var scale: CGSize; public var anchor: UnitPoint; @inlinable public init(scale: CGSize, anchor: UnitPoint = .center) { self.scale = scale; self.anchor = anchor } }  // LAYOUT: probed
-@frozen public struct _RotationEffect: ViewModifier { public typealias Body = Never; public var angle: Angle; public var anchor: UnitPoint; @inlinable public init(angle: Angle, anchor: UnitPoint = .center) { self.angle = angle; self.anchor = anchor } }  // LAYOUT: probed
-@frozen public struct _Rotation3DEffect: ViewModifier { public typealias Body = Never; public var angle: Angle; public var axis: (x: CGFloat, y: CGFloat, z: CGFloat); public var anchor: UnitPoint; public var anchorZ: CGFloat; public var perspective: CGFloat; @inlinable public init(angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) { self.angle = angle; self.axis = axis; self.anchor = anchor; self.anchorZ = anchorZ; self.perspective = perspective } }  // LAYOUT: probed
-@frozen public struct _ShadowEffect: ViewModifier { public typealias Body = Never; public var color: Color; public var radius: CGFloat; public var offset: CGSize; @inlinable public init(color: Color, radius: CGFloat, offset: CGSize) { self.color = color; self.radius = radius; self.offset = offset } }  // LAYOUT: probed
-@frozen public struct _BlurEffect: ViewModifier { public typealias Body = Never; public var radius: CGFloat; public var isOpaque: Bool; @inlinable public init(radius: CGFloat, isOpaque: Bool) { self.radius = radius; self.isOpaque = isOpaque } }  // LAYOUT: probed
-@frozen public struct _SaturationEffect: ViewModifier { public typealias Body = Never; public var amount: Double; @inlinable public init(amount: Double) { self.amount = amount } }  // LAYOUT: probed
-@frozen public struct _BlendModeEffect: ViewModifier { public typealias Body = Never; public var blendMode: BlendMode; @inlinable public init(blendMode: BlendMode) { self.blendMode = blendMode } }  // LAYOUT: probed
-@frozen public struct _CompositingGroupEffect: ViewModifier { public typealias Body = Never; @inlinable public init() {} }
-@frozen public struct _HiddenModifier: ViewModifier { public typealias Body = Never; @inlinable public init() {} }
 @frozen public struct _AllowsHitTestingModifier: ViewModifier { public typealias Body = Never; public var allowsHitTesting: Bool; @inlinable public init(allowsHitTesting: Bool) { self.allowsHitTesting = allowsHitTesting } }  // LAYOUT: probed
 @frozen public struct _HoverRegionModifier: ViewModifier { public typealias Body = Never; public let callback: (Bool) -> Void; @inlinable public init(_ callback: @escaping (Bool) -> Void) { self.callback = callback } }  // LAYOUT: probed
 public struct _DiscreteSymbolEffectModifier<Value: Equatable>: ViewModifier { public typealias Body = Never }
 public struct _IndefiniteSymbolEffectModifier: ViewModifier { public typealias Body = Never }
-public struct Glass: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct GlassEffectContainer<Content: View>: View { public typealias Body = Never; var spacing: CGFloat?, content: Content }
 public struct GlassEffectTransition: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 
 // MARK: Controls (4)
@@ -597,13 +467,6 @@ extension TabView {
         self.selection = selection; self.content = TabContentBuilder<SelectionValue>.Content(content: content())
     }
 }
-extension Text.DateStyle {
-    public static let time = Text.DateStyle(_apx: _ApxToken("time")), date = Text.DateStyle(_apx: _ApxToken("date")), relative = Text.DateStyle(_apx: _ApxToken("relative"))
-    public static let offset = Text.DateStyle(_apx: _ApxToken("offset")), timer = Text.DateStyle(_apx: _ApxToken("timer"))
-}
-extension Text {
-    public init(_ image: Image) { _apxGap("Text(Image)"); self.init(verbatim: "") }
-}
 extension ContentUnavailableView where Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
     public static var search: Self { Self(label: { Label(text: nil) }, description: { Description(text: nil) }, actions: { Actions() }) }
     public static func search(text: String) -> Self { Self(label: { Label(text: text) }, description: { Description(text: text) }, actions: { Actions() }) }
@@ -638,24 +501,8 @@ extension DragGesture {
     public init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol) { self.init(minimumDistance: minimumDistance, coordinateSpace: coordinateSpace.coordinateSpace) }
 }
 extension AnyTransition { public init<T: Transition>(_ transition: T) { self.init(_apx: _ApxToken("transition", transition)) } }
-extension AsyncImage {
-    nonisolated public init(url: URL?, scale: CGFloat = 1, transaction: Transaction = Transaction(), @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) { _apx = _ApxAsyncImage(url, scale, content) }
-}
-extension Color { public init(cgColor: CGColor) { self.init(uiColor: UIColor(cgColor: cgColor)) } }
-extension Image {
-    public init(_ cgImage: CGImage, scale: CGFloat, orientation: Image.Orientation = .up, label: Text) { self.init(decorative: cgImage, scale: scale, orientation: orientation) }
-    public init(decorative cgImage: CGImage, scale: CGFloat, orientation: Image.Orientation = .up) {
-        let all: [Image.Orientation: UIImage.Orientation] = [.up: .up, .down: .down, .left: .left, .right: .right, .upMirrored: .upMirrored, .downMirrored: .downMirrored, .leftMirrored: .leftMirrored, .rightMirrored: .rightMirrored]
-        self.init(uiImage: UIImage(cgImage: cgImage, scale: scale, orientation: all[orientation] ?? .up))
-    }
-    public init(systemName: String, variableValue: Double?) { _apxGap("Image(systemName:variableValue:)"); self.init(systemName: systemName) }
-}
 extension Path {
-    public init(ellipseIn rect: CGRect) { self.init(CGPath(ellipseIn: rect, transform: nil)) }
     /// UNDOCUMENTED: both styles of corner are arcs here.
-    public init(roundedRect rect: CGRect, cornerRadius: CGFloat, style: RoundedCornerStyle = .circular) {
-        self.init(CGPath(roundedRect: rect, cornerWidth: min(cornerRadius, rect.width / 2), cornerHeight: min(cornerRadius, rect.height / 2), transform: nil))
-    }
 }
 struct _ApxNoWidget: Widget { init() {}; var body: some WidgetConfiguration { EmptyWidgetConfiguration() } }
 extension LimitedAvailabilityToolbarContent: CustomizableToolbarContent {}
@@ -671,21 +518,3 @@ extension EnvironmentValues {
 
 // MARK: Inside types that are elsewhere
 
-extension Text {
-    public struct DateStyle: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-    public struct LineStyle: Hashable { public struct Pattern: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var pattern: Pattern?, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { self.pattern = pattern; self.color = color }; public static let single = LineStyle() }
-    public struct Scale: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-}
-extension Image {
-    public enum ResizingMode: Hashable { case tile, stretch }
-    public enum Interpolation: Hashable { case none, low, medium, high }
-    public enum TemplateRenderingMode: Hashable { case template, original }
-    @frozen public enum Orientation: UInt8, CaseIterable, Hashable { case up, upMirrored, down, downMirrored, left, leftMirrored, right, rightMirrored }
-}
-extension Font {
-    public enum Leading: Hashable, Sendable { case standard, tight, loose }
-    public struct Width: Hashable, Sendable { public var value: CGFloat; public init(_ value: CGFloat) { self.value = value }; public static let compressed = Width(-0.2), condensed = Width(-0.1), standard = Width(0), expanded = Width(0.2) }
-}
-extension Color {
-    @frozen public struct Resolved: Hashable { public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float; public init(colorSpace: RGBColorSpace = .sRGBLinear, red: Float, green: Float, blue: Float, opacity: Float = 1) { linearRed = red; linearGreen = green; linearBlue = blue; self.opacity = opacity } }  // LAYOUT: probed
-}

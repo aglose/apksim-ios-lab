@@ -2,15 +2,17 @@
 import Foundation
 #if canImport(UIKit)
 import CoreGraphics
+import CoreText
 import UIKit
 #endif
 
 @frozen public struct Font: Hashable, @unchecked Sendable {                      // LAYOUT: probed
   /// What is known of a font when it is shown.
-  struct Look: Hashable { var size: CGFloat, weight: Weight = .regular, italic = false, design = Design.default, name: String? = nil, monospacedDigits = false, style: TextStyle? = nil, native: NSObject? = nil }
+  struct Look: Hashable { var size: CGFloat, weight: Weight = .regular, italic = false, design = Design.default, name: String? = nil, monospacedDigits = false, style: TextStyle? = nil, native: NSObject? = nil, width: Width? = nil, isFixed = false, monospaced = false, caps: Caps? = nil }
+  enum Caps { case small, lowercase, uppercase }
   indirect enum Kind: Hashable {
-    case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), custom(String, CGFloat), native(NSObject)
-    case weight(Kind, Weight), italic(Kind), monospacedDigits(Kind), monospaced(Kind)
+    case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), custom(String, CGFloat, TextStyle?), native(NSObject)
+    case weight(Kind, Weight), italic(Kind, Bool), monospacedDigits(Kind), monospaced(Kind, Bool), width(Kind, Width), leading(Kind, Leading), caps(Kind, Caps)
   }
   @usableFromInline final class Box { let kind: Kind; init(_ k: Kind) { kind = k } }
   let box: Box
@@ -33,13 +35,22 @@ import UIKit
     public static let heavy = Weight(value: 0.56)
     public static let black = Weight(value: 0.62)
   }
+  public enum Leading: Hashable, Sendable { case standard, tight, loose }
+  public struct Width: Hashable, Sendable {
+    public var value: CGFloat
+    public init(_ value: CGFloat) { self.value = value }
+    public static let compressed = Width(-0.2)
+    public static let condensed = Width(-0.1)
+    public static let standard = Width(0)
+    public static let expanded = Width(0.2)
+  }
   public static func system(_ style: TextStyle, design: Design? = nil, weight: Weight? = nil) -> Font { Font(.style(style, design, weight)) }
   @_disfavoredOverload public static func system(_ style: TextStyle, design: Design = .default) -> Font { Font(.style(style, design, nil)) }
   public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font { Font(.system(size, weight, design)) }
   @_disfavoredOverload public static func system(size: CGFloat, weight: Weight = .regular, design: Design = .default) -> Font { Font(.system(size, weight, design)) }
-  public static func custom(_ name: String, size: CGFloat) -> Font { Font(.custom(name, size)) }
-  public static func custom(_ name: String, size: CGFloat, relativeTo textStyle: TextStyle) -> Font { Font(.custom(name, size)) }  // the size of text is always `large` here
-  public static func custom(_ name: String, fixedSize: CGFloat) -> Font { Font(.custom(name, fixedSize)) }
+  public static func custom(_ name: String, size: CGFloat) -> Font { Font(.custom(name, size, .body)) }
+  public static func custom(_ name: String, size: CGFloat, relativeTo textStyle: TextStyle) -> Font { Font(.custom(name, size, textStyle)) }
+  public static func custom(_ name: String, fixedSize: CGFloat) -> Font { Font(.custom(name, fixedSize, nil)) }
   public static let largeTitle = system(.largeTitle)
   public static let title = system(.title)
   public static let title2 = system(.title2)
@@ -52,10 +63,18 @@ import UIKit
   public static let caption = system(.caption)
   public static let caption2 = system(.caption2)
   public func weight(_ weight: Weight) -> Font { Font(.weight(box.kind, weight)) }
+  public func width(_ width: Width) -> Font { Font(.width(box.kind, width)) }
   public func bold() -> Font { weight(.bold) }
-  public func italic() -> Font { Font(.italic(box.kind)) }
+  public func bold(_ isActive: Bool) -> Font { weight(isActive ? .bold : .regular) }
+  public func italic() -> Font { italic(true) }
+  public func italic(_ isActive: Bool) -> Font { Font(.italic(box.kind, isActive)) }
   public func monospacedDigit() -> Font { Font(.monospacedDigits(box.kind)) }
-  public func monospaced() -> Font { Font(.monospaced(box.kind)) }
+  public func monospaced() -> Font { monospaced(true) }
+  public func monospaced(_ isActive: Bool) -> Font { Font(.monospaced(box.kind, isActive)) }
+  public func leading(_ leading: Leading) -> Font { Font(.leading(box.kind, leading)) }
+  public func smallCaps() -> Font { Font(.caps(box.kind, .small)) }
+  public func lowercaseSmallCaps() -> Font { Font(.caps(box.kind, .lowercase)) }
+  public func uppercaseSmallCaps() -> Font { Font(.caps(box.kind, .uppercase)) }
 
   var look: Look { Font.look(box.kind) }
   private static func look(_ k: Kind) -> Look {
@@ -63,12 +82,15 @@ import UIKit
     switch k {
     case .style(let s, let d, let w): l = Look(size: s.size, weight: w ?? (s == .headline ? .semibold : .regular), design: d ?? .default, style: s)
     case .system(let s, let w, let d): l = Look(size: s, weight: w ?? .regular, design: d ?? .default)
-    case .custom(let n, let s): l = Look(size: s, name: n)
+    case .custom(let n, let s, let r): l = Look(size: s, name: n, style: r); l.isFixed = r == nil
     case .native(let f): l = Look(size: 0, native: f)
     case .weight(let k, let w): l = look(k); l.weight = w
-    case .italic(let k): l = look(k); l.italic = true
+    case .italic(let k, let on): l = look(k); l.italic = on
     case .monospacedDigits(let k): l = look(k); l.monospacedDigits = true
-    case .monospaced(let k): l = look(k); l.design = .monospaced
+    case .monospaced(let k, let on): l = look(k); l.monospaced = on
+    case .width(let k, let w): l = look(k); l.width = w
+    case .leading(let k, let s): l = look(k); if s != .standard { _apxGap("Font.leading: the lines are as far apart as ever") }
+    case .caps(let k, let c): l = look(k); l.caps = c; _apxGap("small capitals: the letters are as ever")
     }
     return l
   }
@@ -120,15 +142,36 @@ extension Font.TextStyle {
     }
   }
 }
+extension DynamicTypeSize {
+  var category: UIContentSizeCategory {
+    [.extraSmall, .small, .medium, .large, .extraLarge, .extraExtraLarge, .extraExtraExtraLarge, .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge, .accessibilityExtraExtraLarge,
+     .accessibilityExtraExtraExtraLarge][DynamicTypeSize.allCases.firstIndex(of: self)!]
+  }
+}
 extension Font.Look {
-  var uiFont: UIFont {
-    if let native { return native as! UIFont }
-    // A text style follows the size that the user chose.
-    let size = style.map { UIFont.preferredFont(forTextStyle: $0.native).pointSize } ?? size, weight = UIFont.Weight(rawValue: weight.value)
+  func uiFont(_ t: DynamicTypeSize) -> UIFont {
+    if let native {
+      // An app's own UIFont, with what modifiers of the text add to it.
+      let f = native as! UIFont
+      var traits = f.fontDescriptor.symbolicTraits
+      if weight.value >= Font.Weight.semibold.value { traits.insert(.traitBold) }
+      if italic { traits.insert(.traitItalic) }
+      if traits == f.fontDescriptor.symbolicTraits { return f }
+      return f.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f
+    }
+    let traits = UITraitCollection(preferredContentSizeCategory: t.category)
+    // A text style follows the size that the user chose; an app's font in proportion to one.
+    let size = isFixed ? size : name != nil ? UIFontMetrics(forTextStyle: (style ?? .body).native).scaledValue(forValue: size, compatibleWith: traits)
+      : style.map { UIFont.preferredFont(forTextStyle: $0.native, compatibleWith: traits).pointSize } ?? size
+    let weight = UIFont.Weight(rawValue: weight.value)
     var f: UIFont
     if let name {
-      if let c = UIFont(name: name, size: size) { f = c } else { _apxGap("the font \(name), which is not there"); f = .systemFont(ofSize: size, weight: weight) }
-    } else if design == .monospaced { f = .monospacedSystemFont(ofSize: size, weight: weight) }
+      if let c = UIFont(name: name, size: size) {
+        f = c
+        if self.weight.value >= Font.Weight.semibold.value, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)) { f = UIFont(descriptor: d, size: size) }
+      } else { _apxGap("the font \(name), which is not there"); f = .systemFont(ofSize: size, weight: weight) }
+    } else if design == .monospaced || monospaced { f = .monospacedSystemFont(ofSize: size, weight: weight) }
+    else if let width, width != .standard { f = .systemFont(ofSize: size, weight: weight, width: UIFont.Width(rawValue: width.value)) }
     else if monospacedDigits { f = .monospacedDigitSystemFont(ofSize: size, weight: weight) }
     else { f = .systemFont(ofSize: size, weight: weight) }
     if design == .rounded || design == .serif {
@@ -137,5 +180,22 @@ extension Font.Look {
     if italic, let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = UIFont(descriptor: d, size: size) }
     return f
   }
+}
+extension Font {
+  /// UNDOCUMENTED: a CTFont and a UIFont are the same object to Apple's frameworks; here it is one of the same name and size.
+  public init(_ font: CTFont) {
+    let name = CTFontCopyPostScriptName(font) as String, size = CTFontGetSize(font)
+    self.init(UIFont(name: name, size: size) ?? .systemFont(ofSize: size))
+  }
+}
+@propertyWrapper public struct ScaledMetric<Value: BinaryFloatingPoint>: DynamicProperty {
+  var value: Value, style: Font.TextStyle, size: DynamicTypeSize?
+  public init(wrappedValue: Value) { value = wrappedValue; style = .body }
+  public init(wrappedValue: Value, relativeTo textStyle: Font.TextStyle) { value = wrappedValue; style = textStyle }
+  public var wrappedValue: Value {
+    guard let size, size != .large else { return value }
+    return Value(UIFontMetrics(forTextStyle: style.native).scaledValue(forValue: CGFloat(value), compatibleWith: UITraitCollection(preferredContentSizeCategory: size.category)))
+  }
+  public mutating func _apxAttach(_ o: _ApxNode, _ slot: Int) { size = o.context.environment.dynamicTypeSize }
 }
 #endif
