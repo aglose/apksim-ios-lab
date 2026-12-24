@@ -189,7 +189,7 @@ To check the ABI, copy the unsigned apps built by `swift/fixtures/build.py` into
 `python3 tests/run.py CheckLedger-ios17 CheckSwiftDataModel-ios17 CheckCryptoKit-ios17 CheckNW-ios17`.
 The Objective-C checks need no Swift libraries.
 
-- **Core Data** supports a model made in code or the basic entity, attribute and relationship records in a compiled
+- **[Core Data](frameworks/System/CoreData/README.md)** supports a model made in code or the basic entity, attribute and relationship records in a compiled
   `.mom` or `.momd`. CheckCoreData's Inventory model and its compiled copy are in the app. Each context has its own
   objects, faults and pending changes. A child saves into its parent. Contexts can merge changes from other saves.
   For `@FetchRequest`, observe `NSManagedObjectContextObjectsDidChangeNotification` on the context and refetch.
@@ -204,10 +204,12 @@ The Objective-C checks need no Swift libraries.
   A single in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
   A stale revision fails the write. The runner supports adding fields with defaults and renaming attributes.
   Batch inserts from dictionaries, constant updates and deletes work on SQLite entities without relationships.
-  Merge their returned IDs into existing contexts explicitly. There is no compatibility with Apple's stores, model
-  inheritance, transformables, persistent history or custom migration. CheckCoreData and CheckLedger read the saved
-  file again in a new process. CheckLedger also writes on a private queue. A request for history or remote change
-  notifications logs a gap and leaves the store usable. Attribute and relationship descriptions default to optional,
+  Merge their returned IDs into existing contexts explicitly. Enable persistent history before opening the store
+  to fetch change IDs by author, date or token. The history and store commit together. Query generations pin an
+  in-process snapshot. CheckCoreData covers history, inferred migration, fetched properties and projections.
+  CheckCoreData and CheckLedger read the saved file again in a new process. CheckLedger also writes on a private queue.
+  Apple's stores, remote change notifications, model inheritance, transformables and custom migration are unsupported.
+  Attribute and relationship descriptions default to optional,
   as observed in a small macOS client. Child saves and merge timing were checked on macOS only.
 - **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
   store. `ModelContext._apxModelsDidChange` signals pending edits. CheckSwiftData tests disk storage and conflicts.
@@ -221,14 +223,20 @@ The Objective-C checks need no Swift libraries.
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
   an idle connection is up to the caller. TLS fails without falling back to plaintext. Bonjour, protocol framers and UDP listeners cannot run.
-  **Compression** has raw DEFLATE for COMPRESSION_ZLIB with buffer and stream calls and Swift filters.
-  CheckCompression and CheckCompressionSwift exercise these. Other codecs report a gap.
-- **StoreKit** has no storefront or payment service. Products and entitlements are empty, event streams finish
+- **Compression** supports raw DEFLATE for COMPRESSION_ZLIB, Brotli, XZ for COMPRESSION_LZMA and framed
+  LZ4 through both C streams and Swift filters. Raw LZ4 is buffer-only. Linux builds need zlib1g-dev,
+  libbrotli-dev, liblzma-dev and liblz4-dev. The XZ decoder allows 128 MiB of working memory. Framed LZ4
+  accepts up to 64 KiB per block and retains the previous window for matches. CheckCompression decodes macOS
+  samples and tests short buffers. CheckCompressionSwift round-trips multi-block messages with small filters.
+  Encoded bytes can differ across implementations. LZFSE and LZBITMAP report gaps.
+- **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
-  There is no signature validation or receipt generation.
-  **[AppIntents, Intents, WidgetKit and ActivityKit](overlays/AppIntents/README.md)** support local values and
+  A price style carries its currency and locale. There is no signature validation or receipt generation.
+- **[AppIntents, Intents, WidgetKit and ActivityKit](overlays/AppIntents/README.md)** support local values and
   running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
+  CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island
+  regions. There is no widget host to render their content or execute the controls.
 - **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
   schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
   as unavailable. **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
@@ -237,7 +245,9 @@ The Objective-C checks need no Swift libraries.
   audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
   time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state
   is local. EQ defaults and limits are estimates. There is no device I/O, rendering, explicit start time, effects
-  processing or file decoding.
+  processing or file decoding. CheckAudioMessages targets iOS 27 using the local compiler. Activating or
+  deactivating a session sends one typed message per transition on the main queue. That timing is a runner
+  choice. There are no system interruptions.
 
 ## Work on it
 ```bash

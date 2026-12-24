@@ -17,8 +17,8 @@ shortcuts, run intent extensions or provide Siri. The public interfaces follow A
   feature error. Deferred localization reports a gap and resolves in the app. There is no image rendering,
   Siri vocabulary, media service or intent routing.
 - WidgetKit keeps entries, dates, policies, provider protocols and relevance values. There are no configured
-  widgets. Requests to reload timelines and controls report gaps. The SwiftUI configuration builders, Dynamic
-  Island views, controls and view modifiers are outside this overlay.
+  widgets. Requests to reload timelines and controls report gaps. See [WidgetKit](../WidgetKit/README.md)
+  for configuration builders, Dynamic Island regions, controls and view modifiers.
 - ActivityKit reports that Live Activities are disabled and has no active activities. A request reports a gap
   and throws `ActivityAuthorizationError.unsupported`. There is no activity or push delivery service.
 

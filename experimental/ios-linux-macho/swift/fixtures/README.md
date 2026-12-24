@@ -20,10 +20,11 @@ build calls much that an optimized one has inside.
 | CheckSwiftDataModel | 17 | Xcode-generated `@Model`, inverse relationship, predicate, sorting, cascade deletion and disk relaunch |
 | CheckCryptoKit | 15 | Digest, HMAC, HKDF, authenticated encryption and signing vectors |
 | CheckNW | 15 | Path monitor and a two-way TCP loopback exchange |
-| CheckCompressionSwift | 15 | ZLIB filters with small buffers |
+| CheckCompressionSwift | 15 | ZLIB, LZ4, LZMA and Brotli filters with small buffers |
 | CheckDeviceAudio | 15 | PCM conversion, buffer layout, graph connections, haptic and payment availability |
-| CheckStore | 15 | Discount copying, empty products, entitlements and subscription status, unsupported sync |
+| CheckStore | 15 | Price and verification key paths, discount copying, empty products, entitlements and subscription status, unsupported sync |
 | CheckActivities | 17 | Intent parameters, timeline values and unavailable system services |
+| CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |
