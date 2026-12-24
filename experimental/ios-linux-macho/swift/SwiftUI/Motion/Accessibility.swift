@@ -91,7 +91,7 @@ final class _ApxSaysView: _ApxBox {
     set {}
   }
   override var accessibilityLabel: String? {
-    get { says.label ?? (m.children == .combine ? texts(self).joined(separator: ", ") : nil) }
+    get { says.label ?? (m.children == .combine ? subviews.flatMap(texts).joined(separator: ", ") : nil) }
     set {}
   }
   override var accessibilityValue: String? { get { says.value }  set {} }
