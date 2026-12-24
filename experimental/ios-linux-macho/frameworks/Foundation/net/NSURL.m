@@ -1,4 +1,5 @@
 #import "Net_Private.h"
+#import <objc/runtime.h>
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -41,12 +42,22 @@ KEY(NSURLUbiquitousItemDownloadRequestedKey) KEY(NSURLUbiquitousItemContainerDis
 KEY(NSURLUbiquitousItemIsSharedKey) KEY(NSURLUbiquitousSharedItemCurrentUserRoleKey)
 KEY(NSURLUbiquitousSharedItemCurrentUserPermissionsKey) KEY(NSURLUbiquitousSharedItemOwnerNameComponentsKey)
 KEY(NSURLUbiquitousSharedItemMostRecentEditorNameComponentsKey) KEY(NSURLFileProtectionKey) KEY(NSURLTotalFileSizeKey)
-KEY(NSURLIsAliasFileKey)
+KEY(NSURLIsAliasFileKey) KEY(NSURLFileIdentifierKey) KEY(NSURLFileContentIdentifierKey) KEY(NSURLMayHaveExtendedAttributesKey)
+KEY(NSURLIsPurgeableKey) KEY(NSURLIsSparseKey) KEY(NSURLMayShareFileContentKey) KEY(NSURLDirectoryEntryCountKey)
+KEY(NSURLUbiquitousItemIsExcludedFromSyncKey) KEY(NSURLVolumeTypeNameKey) KEY(NSURLVolumeSubtypeKey) KEY(NSURLVolumeMountFromLocationKey)
 NSURLResourceKey const NSURLPathKey = @"_NSURLPathKey";
 NSURLFileResourceType const NSURLFileResourceTypeRegular = @"NSURLFileResourceTypeRegular";
 NSURLFileResourceType const NSURLFileResourceTypeDirectory = @"NSURLFileResourceTypeDirectory";
 NSURLFileResourceType const NSURLFileResourceTypeSymbolicLink = @"NSURLFileResourceTypeSymbolicLink";
 NSURLFileResourceType const NSURLFileResourceTypeUnknown = @"NSURLFileResourceTypeUnknown";
+
+NSURLUbiquitousItemDownloadingStatus const NSURLUbiquitousItemDownloadingStatusNotDownloaded = @"NSURLUbiquitousItemDownloadingStatusNotDownloaded",
+    NSURLUbiquitousItemDownloadingStatusDownloaded = @"NSURLUbiquitousItemDownloadingStatusDownloaded",
+    NSURLUbiquitousItemDownloadingStatusCurrent = @"NSURLUbiquitousItemDownloadingStatusCurrent";
+NSURLUbiquitousSharedItemRole const NSURLUbiquitousSharedItemRoleOwner = @"NSURLUbiquitousSharedItemRoleOwner",
+    NSURLUbiquitousSharedItemRoleParticipant = @"NSURLUbiquitousSharedItemRoleParticipant";
+NSURLUbiquitousSharedItemPermissions const NSURLUbiquitousSharedItemPermissionsReadOnly = @"NSURLUbiquitousSharedItemPermissionsReadOnly",
+    NSURLUbiquitousSharedItemPermissionsReadWrite = @"NSURLUbiquitousSharedItemPermissionsReadWrite";
 
 static NSMutableSet *excluded;  // paths an app excluded from backups; there is no backup
 
@@ -59,11 +70,15 @@ static NSMutableSet *excluded;  // paths an app excluded from backups; there is 
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)dealloc { free(_fsr); }
 
+// With its parts in the instance variables, which a subclass may keep elsewhere.
+static NSURL *plain(NSURL *url) {
+  return !url || object_getClass(url) == [NSURL class] ? url : [[NSURL alloc] _initApxWithString:url.relativeString base:nil encode:NO] ?: url;
+}
 - (instancetype)_initApxWithString:(NSString *)s base:(NSURL *)base encode:(BOOL)encode {
   if (!s || !(self = [super init])) return nil;
   _string = APXURLParse(s, encode, &_r);
   if (!_string) return nil;
-  if (base && _r.scheme.location == NSNotFound) _base = base.absoluteURL;
+  if (base && _r.scheme.location == NSNotFound) _base = plain(base.absoluteURL);
   return self;
 }
 - (instancetype)init { return [self _initApxWithString:@"" base:nil encode:NO]; }
@@ -352,9 +367,15 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   }
   if (IS(NSURLVolumeAvailableCapacityKey) || IS(NSURLVolumeAvailableCapacityForImportantUsageKey)) return @(32LL << 30);
   if (IS(NSURLVolumeTotalCapacityKey)) return @(64LL << 30);
+  if (IS(NSURLFileIdentifierKey)) return @((unsigned long long)st->st_ino);
+  if (IS(NSURLLinkCountKey)) return @(st->st_nlink);
+  if (IS(NSURLIsUbiquitousItemKey)) return @NO;
+  if (IS(NSURLDirectoryEntryCountKey))
+    return S_ISDIR(st->st_mode) ? @([NSFileManager.defaultManager contentsOfDirectoryAtPath:self.path error:NULL].count) : nil;
   apx_gap([NSString stringWithFormat:@"-[NSURL getResourceValue:forKey:error:]: %@", key].UTF8String);
   return nil;
 }
+static char temporaries;  // what setTemporaryResourceValue:forKey: was given
 - (BOOL)getResourceValue:(out id *)value forKey:(NSURLResourceKey)key error:(NSError **)error {
   struct stat st;
   *value = nil;
@@ -362,7 +383,7 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
     APXSetError(error, [self _apxNoSuchFile]);
     return NO;
   }
-  *value = [self _apxValueFor:key stat:&st];
+  *value = ((NSDictionary *)objc_getAssociatedObject(self, &temporaries))[key] ?: [self _apxValueFor:key stat:&st];
   return YES;
 }
 - (NSDictionary *)resourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys error:(NSError **)error {
@@ -372,8 +393,9 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
     return nil;
   }
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
+  NSDictionary *temporary = objc_getAssociatedObject(self, &temporaries);
   for (NSURLResourceKey k in keys) {
-    id v = [self _apxValueFor:k stat:&st];
+    id v = temporary[k] ?: [self _apxValueFor:k stat:&st];
     if (v) d[k] = v;
   }
   return d;
@@ -416,8 +438,23 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   for (NSURLResourceKey k in values) if (![self setResourceValue:values[k] forKey:k error:error]) return NO;
   return YES;
 }
-- (void)removeCachedResourceValueForKey:(NSURLResourceKey)key {}  // nothing is cached
-- (void)removeAllCachedResourceValues {}
+// Nothing is cached but the temporary values.
+- (void)setTemporaryResourceValue:(id)value forKey:(NSURLResourceKey)key {
+  @synchronized(self) {
+    NSMutableDictionary *d = [objc_getAssociatedObject(self, &temporaries) mutableCopy] ?: [NSMutableDictionary dictionary];
+    d[key] = value;
+    objc_setAssociatedObject(self, &temporaries, [d copy], OBJC_ASSOCIATION_RETAIN);
+  }
+}
+- (void)removeCachedResourceValueForKey:(NSURLResourceKey)key {
+  if (objc_getAssociatedObject(self, &temporaries)) [self setTemporaryResourceValue:nil forKey:key];
+}
+- (void)removeAllCachedResourceValues { objc_setAssociatedObject(self, &temporaries, nil, OBJC_ASSOCIATION_RETAIN); }
+- (BOOL)isFileReferenceURL { return NO; }  // fileReferenceURL gives the path's URL
+- (BOOL)checkPromisedItemIsReachableAndReturnError:(NSError **)error { return [self checkResourceIsReachableAndReturnError:error]; }
+- (NSDictionary *)promisedItemResourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys error:(NSError **)error {
+  return [self resourceValuesForKeys:keys error:error];
+}
 
 // A bookmark holds only the path: it does not follow a file that moves.
 - (NSData *)bookmarkDataWithOptions:(NSURLBookmarkCreationOptions)options includingResourceValuesForKeys:(NSArray *)keys
@@ -437,6 +474,16 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   self = [self initFileURLWithPath:d[@"path"] isDirectory:[d[@"dir"] boolValue]];
   return [self checkResourceIsReachableAndReturnError:error] ? self : nil;
 }
++ (NSDictionary *)resourceValuesForKeys:(NSArray<NSURLResourceKey> *)keys fromBookmarkData:(NSData *)data {
+  return [[self URLByResolvingBookmarkData:data options:0 relativeToURL:nil bookmarkDataIsStale:NULL error:NULL] resourceValuesForKeys:keys error:NULL];
+}
++ (BOOL)writeBookmarkData:(NSData *)data toURL:(NSURL *)url options:(NSUInteger)options error:(NSError **)error {
+  return [data writeToURL:url options:NSDataWritingAtomic error:error];
+}
++ (instancetype)URLByResolvingAliasFileAtURL:(NSURL *)url options:(NSURLBookmarkResolutionOptions)options error:(NSError **)error {
+  return [url checkResourceIsReachableAndReturnError:error] ? (id)url.URLByResolvingSymlinksInPath : nil;
+}
++ (NSData *)bookmarkDataWithContentsOfURL:(NSURL *)url error:(NSError **)error { return [NSData dataWithContentsOfURL:url options:0 error:error]; }
 + (instancetype)URLByResolvingBookmarkData:(NSData *)data options:(NSURLBookmarkResolutionOptions)options relativeToURL:(NSURL *)relative
                        bookmarkDataIsStale:(BOOL *)stale error:(NSError **)error {
   return [[self alloc] initByResolvingBookmarkData:data options:options relativeToURL:relative bookmarkDataIsStale:stale error:error];
@@ -509,4 +556,10 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   if (!self.isFileURL) return self;
   return [NSURL fileURLWithPath:self.path.stringByResolvingSymlinksInPath isDirectory:self.hasDirectoryPath];
 }
+@end
+@implementation NSFileSecurity
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {}
+- (id)copyWithZone:(NSZone *)zone { return self; }
 @end

@@ -10,7 +10,7 @@
 
 // Resolved by name, as all apx_ functions are; build.py reads them here.
 // SYMBOLS-BEGIN
-// X(apx_set_mtime) X(apx_set_birth) X(apx_birth) X(apx_disk_space) X(apx_loop_observe) X(apx_loop_main_blocks) X(apx_run_loop_pass)
+// X(apx_set_mtime) X(apx_set_birth) X(apx_birth) X(apx_set_file_flags) X(apx_file_flags) X(apx_disk_space) X(apx_loop_observe) X(apx_loop_main_blocks) X(apx_run_loop_pass)
 // X(apx_run_loop_wakes) X(apx_run_loop_since)
 // SYMBOLS-END
 
@@ -23,6 +23,13 @@ int apx_set_mtime(const char *path, double seconds) {
 #define BIRTH "user.apksim.birth"
 int apx_set_birth(const char *path, double seconds) { return setxattr(path, BIRTH, &seconds, sizeof seconds, 0); }
 bool apx_birth(const char *path, double *seconds) { return lgetxattr(path, BIRTH, seconds, sizeof *seconds) == sizeof *seconds; }
+// The same for what the Mac's chflags sets: bit 0 for a file that is not to be changed, 1 for one that may only grow.
+#define FLAGS "user.apksim.flags"
+int apx_set_file_flags(const char *path, unsigned flags) { return flags ? setxattr(path, FLAGS, &flags, sizeof flags, 0) : removexattr(path, FLAGS); }
+unsigned apx_file_flags(const char *path) {
+  unsigned flags;
+  return lgetxattr(path, FLAGS, &flags, sizeof flags) == sizeof flags ? flags : 0;
+}
 int apx_disk_space(const char *path, uint64_t out[4]) {
   struct statvfs s;
   if (statvfs(path, &s)) return -1;

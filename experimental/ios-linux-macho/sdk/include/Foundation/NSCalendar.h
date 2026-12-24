@@ -29,6 +29,7 @@ typedef NS_OPTIONS(NSUInteger, NSCalendarUnit) {
   NSCalendarUnitWeekOfYear = 1UL << 13,
   NSCalendarUnitYearForWeekOfYear = 1UL << 14,
   NSCalendarUnitNanosecond = 1UL << 15,
+  NSCalendarUnitDayOfYear = 1UL << 16,
   NSCalendarUnitCalendar = 1UL << 20,
   NSCalendarUnitTimeZone = 1UL << 21,
   NSYearCalendarUnit APX_OLD_UNIT = NSCalendarUnitYear,
@@ -205,8 +206,10 @@ FOUNDATION_EXPORT NSNotificationName const NSCalendarDayChangedNotification;
 @property NSInteger quarter;
 @property NSInteger weekOfMonth;
 @property NSInteger weekOfYear;
+@property NSInteger dayOfYear;
 @property NSInteger yearForWeekOfYear;
 @property(getter=isLeapMonth) BOOL leapMonth;
+@property(getter=isRepeatedDay) BOOL repeatedDay;
 @property(nullable, readonly, copy) NSDate *date;
 - (NSInteger)week;
 - (void)setWeek:(NSInteger)v;

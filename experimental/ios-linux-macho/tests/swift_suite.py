@@ -150,7 +150,7 @@ def commands(path, root):
     text = re.sub(r"\\\n\s*//\s*(?:RUN:)?", " ", source)
     runs = [r.strip() for r in re.findall(r"RUN:(.*)", text)]
     need, not_for = (" ".join(re.findall(rf"(?:{k}): *(.*)", source)) for k in ("REQUIRES", "UNSUPPORTED|XFAIL"))
-    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|foundation|synchronization_backdeploy|remote_mirror|leak-checker|swift_task_debug_log|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded",
+    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|synchronization_backdeploy|remote_mirror|leak-checker|swift_task_debug_log|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded",
                  need) and "OS=ios" not in need:
         raise Other("is for another system: " + need)
     if re.search(r"\*|OS=ios\b|CPU=arm64\b|objc_interop|device_run|executable_test", not_for):
@@ -207,6 +207,7 @@ class Suite:
         if text.count(old) != 2:
             sys.exit("swift_suite.py: StdlibUnittest is not as expected")
         text = text.replace(old, "var runTestsInProcess: Bool = true").replace("internal import var Darwin.errno\n", "")
+        text = text.replace('NSDictionary(contentsOfFile: "/System/Library/CoreServices/SystemVersion.plist")?[propertyName] as? String', "ProcessInfo.processInfo.operatingSystemVersionString.split(separator: \" \").dropFirst().first.map(String.init)")
         # $SUITE_DONE tests ran before the app was started again.
         text = text.replace('    print("[ RUN ', '    if suiteDone > 0 { suiteDone -= 1; return .pass }\n    print("[ RUN ')
         text += "\nnonisolated(unsafe) var suiteDone = getenv(\"SUITE_DONE\").flatMap { Int(String(cString: $0)) } ?? 0\n"
@@ -222,16 +223,14 @@ public func spawnChild(_ args: [String]) -> (pid: pid_t, stdinFD: CInt, stdoutFD
 public func posixWaitpid(_ pid: pid_t) -> ProcessTerminationStatus { fatalError("no child processes") }
 """)
         objects = {}
-        for name in ("SwiftPrivate", "SwiftPrivateThreadExtras", "SwiftPrivateLibcExtras", "StdlibUnittest", "StdlibCollectionUnittest", "StdlibUnicodeUnittest"):
+        for name in ("SwiftPrivate", "SwiftPrivateThreadExtras", "SwiftPrivateLibcExtras", "StdlibUnittest", "StdlibCollectionUnittest", "StdlibUnicodeUnittest", "StdlibUnittestFoundationExtras"):
             folder = private / name
             sources = [{own.name: own, alone.name: alone}.get(p.name, p) for p in sorted(folder.glob("*.swift"))]
-            if name.startswith("Stdlib"):  # as on systems without Foundation, whose Swift side is not one of the libraries under test
-                sources = [self.build.write(out / name / p.name, p.read_text().replace("#if _runtime(_ObjC)", "#if false")) for p in sources]
             sources += [self.build.gyb(p) for p in sorted(folder.glob("*.gyb"))]
             sources += [extra] if name != "SwiftPrivate" and not (swift.MODULES / "Darwin.swiftmodule").exists() else []
             objects[name] = [self.build.app(name, sources, out, [*self.flags, "-O", *(["-parse-stdlib"] if name == "SwiftPrivate" else []), "-parse-as-library", "-disable-access-control", "-enable-experimental-feature",
                                                                "Lifetimes", "-D", "SWIFT_ENABLE_REFLECTION", "-D", "SWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY", "-disable-objc-attr-requires-foundation-module"])]
-            objects[name] += self.build.native(f"suite-{name}", list(folder.glob("*.cpp")))
+            objects[name] += self.build.native(f"suite-{name}", [*folder.glob("*.cpp"), *folder.glob("*.mm")])
         return objects
 
     def run(self, path, root):
@@ -371,8 +370,10 @@ class Script:
                 only = True
             elif w == "-static":
                 raise Other("makes a static library")
-            elif w in ("-L", "-l", "-framework"):
-                link += [w + words.pop(0)] if w != "-framework" else [w, words.pop(0)]
+            elif w in ("-L", "-l"):
+                link += [w + words.pop(0)]
+            elif w == "-framework":  # sdk.tbd has them all
+                words.pop(0)
             elif w == "-Xlinker":
                 w = words.pop(0)
                 if w.endswith((".o", ".a", ".dylib")):
@@ -404,7 +405,7 @@ class Script:
         text = "".join(pathlib.Path(s).read_text(errors="replace") for s in sources if pathlib.Path(s).exists())
         if sources:
             self.need(*b.run([self.build.tools / "bin" / "swift-frontend", "-frontend", "-c", *([] if any(f.startswith("-O") for f in flags) else ["-Onone"]), "-wmo", "-module-name", module,
-                              *(["-swift-version", "5"] if "-swift-version" not in flags else []), "-enable-objc-interop", *self.build.where(), "-I", swift.MODULES, "-I", OUT / "unittest", "-I",
+                              *(["-swift-version", "4"] if "-swift-version" not in flags else []), "-enable-objc-interop", *self.build.where(), "-I", swift.MODULES, "-I", OUT / "unittest", "-I",
                               self.build.shims, "-runtime-compatibility-version", "none", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                               "-disable-autolinking-runtime-compatibility-concurrency", *([] if script or "-parse-as-library" in flags else ["-parse-as-library"]), *self.suite.flags, *flags,
                               *(["-emit-module-path", path] if path else []), "-o", obj, *sources]))
@@ -412,7 +413,7 @@ class Script:
         if only or want and not library and not args.count("-o"):
             return
         used = [m for m in re.findall(r"^\s*(?:@testable )?(?:internal |private )?import (\w+)", text, re.M) if m in self.suite.unittest]
-        order = list(self.suite.unittest)  # each uses the ones before it, but the last two not each other
+        order = list(self.suite.unittest)  # each uses the ones before it, but the last three not each other
         unittest = [o for n in order if used and (order.index(n) < 4 or n in used) for o in self.suite.unittest[n]]
         kind = ["-dylib", "-install_name", f"@rpath/{out.name}"] if library else ["-e", "_main"]
         rc, said = b.run([b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "26.0", "26.0", "-ObjC", "-fixup_chains", *kind, "-rpath", "@executable_path", "-o", out,
@@ -422,8 +423,8 @@ class Script:
 
     def start(self, c, args):
         args = [self.expand(a) for a in args if not a.startswith("%import-")]
-        if any(not a.endswith(".dylib") and not a.startswith("--stdlib-unittest") for a in args[1:]):
-            raise Other("starts a program with arguments")
+        if "import StdlibUnicodeUnittest" in self.source and len(args) > 1:
+            args.insert(1, args[1])  # it takes its files from the second on
         app, limit = self.work / "main.app", 60 * float(os.environ.get("APKSIM_TEST_SLOW", "1"))
         shutil.rmtree(app, ignore_errors=True)
         app.mkdir()
@@ -436,7 +437,7 @@ class Script:
             said, errors, done = "", "", 0
             while True:
                 try:
-                    r = subprocess.run([RUNNER, "--state", state, "--fresh", "--timeout", str(int(limit)), app], stdout=subprocess.PIPE,
+                    r = subprocess.run([RUNNER, "--state", state, "--fresh", "--timeout", str(int(limit)), app, *(["--", *args[1:]] if args[1:] else [])], stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT if c.both else subprocess.PIPE, timeout=limit + 30, env={**os.environ, "SWIFT_DETERMINISTIC_HASHING": "1", **c.env, "SUITE_DONE": str(done)})
                 except subprocess.TimeoutExpired:
                     raise Mismatch("did not end")

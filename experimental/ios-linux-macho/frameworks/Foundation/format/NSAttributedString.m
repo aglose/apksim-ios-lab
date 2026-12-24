@@ -7,6 +7,14 @@
 #import "Format_Private.h"
 #import <objc/runtime.h>
 
+NSAttributedStringKey const NSInlinePresentationIntentAttributeName = @"NSInlinePresentationIntent",
+                            NSAlternateDescriptionAttributeName = @"NSAlternateDescription", NSImageURLAttributeName = @"NSImageURL",
+                            NSLanguageIdentifierAttributeName = @"NSLanguage", NSReplacementIndexAttributeName = @"NSReplacementIndex",
+                            NSMorphologyAttributeName = @"NSMorphology", NSInflectionRuleAttributeName = @"NSInflect",
+                            NSInflectionAlternativeAttributeName = @"NSInflectionAlternative",
+                            NSPresentationIntentAttributeName = @"NSPresentationIntent",
+                            NSMarkdownSourcePositionAttributeName = @"NSMarkdownSourcePosition";
+
 typedef struct {
   NSUInteger start;
   CFDictionaryRef attributes;  // retained
@@ -643,3 +651,12 @@ void CFAttributedStringBeginEditing(CFMutableAttributedStringRef s) {
 void CFAttributedStringEndEditing(CFMutableAttributedStringRef s) {
   [(__bridge NSMutableAttributedString *)s endEditing];
 }
+@implementation __NSLocalizedNumberFormatRule
++ (BOOL)supportsSecureCoding { return YES; }
++ (instancetype)automatic { return [[self alloc] init]; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return [self init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (BOOL)isEqual:(id)other { return [other isKindOfClass:[__NSLocalizedNumberFormatRule class]]; }
+- (NSUInteger)hash { return 1; }
+@end

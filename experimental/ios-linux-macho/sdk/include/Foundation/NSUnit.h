@@ -125,6 +125,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface NSUnitIlluminance : NSDimension <NSSecureCoding>
 @property(class, readonly, copy) NSUnitIlluminance *lux;
 @end
+NS_SWIFT_NAME(UnitInformationStorage)
 @interface NSUnitInformationStorage : NSDimension <NSSecureCoding>
 @property(class, readonly, copy) NSUnitInformationStorage *bytes;
 @property(class, readonly, copy) NSUnitInformationStorage *bits;

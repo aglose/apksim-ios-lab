@@ -1,10 +1,8 @@
 # Tests of the Swift project that fail in the runner, with the reason: tests/swift_suite.py. One that passes has to go from here.
 # Foundation.
-test/stdlib/CodableTests.swift ends JSON at another error than Apple's for a missing bound, and reads a Decimal beyond a Double's precision as a Double
 test/stdlib/NSSetAPI.swift expects the order in which Apple's NSSet happens to have four strings
 test/stdlib/StringDeconstruction.swift expects a short NSString without a buffer (a tagged pointer), which does not exist here
 # The runner.
-test/Interpreter/SDK/class_getImageName.swift expects NSObject in libobjc.A.dylib; the runner has all frameworks in one library
 test/stdlib/Error.swift expects what iOS 18 does with a typed error; the runner says that it is iOS 17
 test/stdlib/InputStream.swift.gyb writes to the standard input of a second process, which an app cannot start
 validation-test/stdlib/Unicode.swift.gyb expects no C string from a CFString over bytes that it was not to copy; here it has one, a copy

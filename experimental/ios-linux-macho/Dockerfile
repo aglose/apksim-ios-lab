@@ -77,6 +77,10 @@ COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib /opt/apks
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/libcxx/LICENSE.TXT /opt/apksim-ios-linux/LICENSE.libc++.txt
 COPY --from=swift /src/experimental/ios-linux-macho/build/swift/lib/ /opt/apksim-ios-linux/swift/lib/
 COPY --from=swift /src/experimental/ios-linux-macho/build/swift/from/swift-src/LICENSE.txt /opt/apksim-ios-linux/LICENSE.swift.txt
+COPY --from=swift /src/experimental/ios-linux-macho/build/swift/from/swift-foundation/LICENSE.md /opt/apksim-ios-linux/LICENSE.swift-foundation.md
+COPY --from=swift /src/experimental/ios-linux-macho/build/swift/from/swift-foundation/NOTICE.txt /opt/apksim-ios-linux/NOTICE.swift-foundation.txt
+COPY --from=swift /src/experimental/ios-linux-macho/build/swift/from/foundation-icu/LICENSE.md /opt/apksim-ios-linux/LICENSE.icu.md
+COPY --from=swift /src/experimental/ios-linux-macho/build/swift/from/swift-collections/LICENSE.txt /opt/apksim-ios-linux/LICENSE.swift-collections.txt
 RUN ln -s /opt/apksim-ios-linux/apksim-ios-linux /usr/local/bin/apksim-ios-linux
 EXPOSE 7600
 ENTRYPOINT ["/usr/local/bin/apksim-ios-linux"]

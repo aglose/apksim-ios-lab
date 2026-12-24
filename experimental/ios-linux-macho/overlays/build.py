@@ -112,9 +112,8 @@ class Overlays:
         return files, code
 
     def features(self):
-        """What is compiled only with what is not here yet: AttributedString of Foundation (its entry in modules.py says so), and Combine."""
-        provided = [f"-D{f}" for m in config.MODULES.values() for f in m.get("provides", [])]
-        return provided + (["-DAPKSIM_COMBINE"] if (self.b.MODULES / "Combine.swiftmodule").exists() else [])
+        """What is compiled only with what is not here yet: AttributedString of Foundation (its entry in modules.py says so)."""
+        return [f"-D{f}" for m in config.MODULES.values() for f in m.get("provides", [])]
 
     def flags(self, name):
         module = config.MODULES[name]
@@ -130,6 +129,15 @@ class Overlays:
     def library(self, name):
         """One overlay, compiled, linked and with its module in place, unless nothing that it reads has changed."""
         build, b, link_name = self.build, self.b, f"swift{name}"
+        if maker := config.MODULES[name].get("made by"):
+            getattr(b, maker).build(build)
+        else:
+            self.compile(name, build, b, link_name)
+        listed = b.b.nm(b.LIB / f"lib{link_name}.dylib", "--defined-only", "--extern-only")
+        build.write(self.symbols / f"{name}.txt", "\n".join(sorted(listed)) + "\n")
+        build.stub(name, listed)
+
+    def compile(self, name, build, b, link_name):
         files, code = self.sources(name)
         folder, module = b.OUT / "obj" / link_name, b.MODULES / f"{name}.swiftmodule"
         obj, rules = folder / f"{name}.o", folder / f"{name}.d"
@@ -146,9 +154,6 @@ class Overlays:
         native = ["-target", b.TARGET, "-O2", "-g0", "-fblocks", "-fobjc-arc", "-isysroot", b.b.SDK.parent, "-isystem", b.b.SDK, "-w", "-I", self.shims]
         objects = [obj, *build.native(link_name, code, headers, native)]
         build.link(link_name, objects, cxx=False)
-        listed = b.b.nm(b.LIB / f"lib{link_name}.dylib", "--defined-only", "--extern-only")
-        build.write(self.symbols / f"{name}.txt", "\n".join(sorted(listed)) + "\n")
-        build.stub(name, listed)
 
 
 def main():

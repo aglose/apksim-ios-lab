@@ -252,7 +252,11 @@ double kCFCoreFoundationVersionNumber = 2143.0;
 NSString *NSStringFromSelector(SEL s) { return s ? [NSString stringWithUTF8String:sel_getName(s)] : nil; }
 SEL NSSelectorFromString(NSString *s) { return s ? sel_registerName([s UTF8String]) : NULL; }
 NSString *NSStringFromClass(Class c) { return c ? [NSString stringWithUTF8String:class_getName(c)] : nil; }
-Class NSClassFromString(NSString *s) { return s ? objc_lookUpClass([s UTF8String]) : Nil; }
+Class NSClassFromString(NSString *s) {
+  const char *name = [s UTF8String];
+  // Swift's hook makes a specialized generic class there. Of others it knows no more, and it ends the app for one whose superclass is missing.
+  return !name ? Nil : strncmp(name, "_TtG", 4) ? objc_lookUpClass(name) : objc_getClass(name);
+}
 NSString *NSStringFromProtocol(Protocol *p) { return p ? [NSString stringWithUTF8String:protocol_getName(p)] : nil; }
 Protocol *NSProtocolFromString(NSString *s) { return s ? objc_getProtocol([s UTF8String]) : nil; }
 NSZone *NSDefaultMallocZone(void) { return NULL; }

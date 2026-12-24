@@ -1,8 +1,10 @@
 // NSFileManager. Paths are the container's own. APX_NO_ARC
 #import "Foundation_Private.h"
 #include <dirent.h>
+#include <objc/message.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -26,7 +28,9 @@ NSFileAttributeKey const NSFileType = @"NSFileType", NSFileSize = @"NSFileSize",
                          NSFileGroupOwnerAccountID = @"NSFileGroupOwnerAccountID",
                          NSFileProtectionKey = @"NSFileProtectionKey", NSFileSystemSize = @"NSFileSystemSize",
                          NSFileSystemFreeSize = @"NSFileSystemFreeSize", NSFileSystemNodes = @"NSFileSystemNodes",
-                         NSFileSystemFreeNodes = @"NSFileSystemFreeNodes";
+                         NSFileSystemFreeNodes = @"NSFileSystemFreeNodes", NSFileImmutable = @"NSFileImmutable",
+                         NSFileAppendOnly = @"NSFileAppendOnly", NSFileBusy = @"NSFileBusy",
+                         NSFileHFSCreatorCode = @"NSFileHFSCreatorCode", NSFileHFSTypeCode = @"NSFileHFSTypeCode";
 NSFileAttributeType const NSFileTypeDirectory = @"NSFileTypeDirectory", NSFileTypeRegular = @"NSFileTypeRegular",
     NSFileTypeSymbolicLink = @"NSFileTypeSymbolicLink", NSFileTypeSocket = @"NSFileTypeSocket",
     NSFileTypeCharacterSpecial = @"NSFileTypeCharacterSpecial", NSFileTypeBlockSpecial = @"NSFileTypeBlockSpecial",
@@ -87,6 +91,8 @@ static NSArray *names_in(NSString *path, int *err) {
 static NSDate *date_of(struct timespec t) {
   return [NSDate dateWithTimeIntervalSince1970:(double)t.tv_sec + (double)t.tv_nsec / 1e9];
 }
+extern int apx_set_file_flags(const char *path, unsigned flags);
+extern unsigned apx_file_flags(const char *path);
 extern int apx_set_mtime(const char *path, double seconds), apx_set_birth(const char *path, double seconds);  // runtime/foundation.c
 // As APFS does: a file that was changed before it was created was created then.
 NSDate *APXCreationDate(const char *path, const struct stat *st) {
@@ -105,6 +111,7 @@ NSDate *APXCreationDate(const char *path, const struct stat *st) {
                    : S_ISREG(m) ? NSFileTypeRegular
                    : S_ISLNK(m) ? NSFileTypeSymbolicLink
                                 : NSFileTypeUnknown;
+  unsigned flags = apx_file_flags(FS(path));
   if ((m & 0170000) == 0140000) type = NSFileTypeSocket;
   if ((m & 0170000) == 0020000) type = NSFileTypeCharacterSpecial;
   if ((m & 0170000) == 0060000) type = NSFileTypeBlockSpecial;
@@ -113,7 +120,8 @@ NSDate *APXCreationDate(const char *path, const struct stat *st) {
     NSFileCreationDate : APXCreationDate(FS(path), &st),
     NSFilePosixPermissions : @(m & 07777), NSFileReferenceCount : @(st.st_nlink), NSFileSystemNumber : @(st.st_dev),
     NSFileSystemFileNumber : @(st.st_ino), NSFileOwnerAccountID : @(501), NSFileGroupOwnerAccountID : @(501),
-    NSFileOwnerAccountName : @"mobile", NSFileGroupOwnerAccountName : @"mobile", NSFileExtensionHidden : @NO}];
+    NSFileOwnerAccountName : @"mobile", NSFileGroupOwnerAccountName : @"mobile", NSFileExtensionHidden : @NO,
+    NSFileImmutable : @((flags & 1) != 0), NSFileAppendOnly : @((flags & 2) != 0)}];
   if (S_ISREG(m)) [d setObject:NSFileProtectionCompleteUntilFirstUserAuthentication forKey:NSFileProtectionKey];
   return d;
 }
@@ -124,10 +132,17 @@ NSDate *APXCreationDate(const char *path, const struct stat *st) {
   NSNumber *mode = [attrs objectForKey:NSFilePosixPermissions];
   if (mode && chmod(FS(path), (mode_t)[mode unsignedShortValue])) return fail(errno, path, YES, error);
   NSDate *date = [attrs objectForKey:NSFileModificationDate];
-  if (date) {
+  if (date && isfinite([date timeIntervalSince1970])) {
     if (apx_set_mtime(FS(path), [date timeIntervalSince1970])) return fail(errno, path, YES, error);
   }
   if ((date = [attrs objectForKey:NSFileCreationDate])) apx_set_birth(FS(path), [date timeIntervalSince1970]);
+  if (attrs[NSFileImmutable] || attrs[NSFileAppendOnly]) {
+    unsigned had = apx_file_flags(FS(path)), flags = had;
+    if (attrs[NSFileImmutable]) flags = (flags & ~1u) | ([attrs[NSFileImmutable] boolValue] ? 1 : 0);
+    if (attrs[NSFileAppendOnly]) flags = (flags & ~2u) | ([attrs[NSFileAppendOnly] boolValue] ? 2 : 0);
+    if (flags != had) apx_set_file_flags(FS(path), flags);
+    if (flags) apx_gap("NSFileManager: a file marked as one that must not change can be changed here");
+  }
   return YES;  // protection classes do not exist here
 }
 - (NSDictionary *)attributesOfFileSystemForPath:(NSString *)path error:(NSError **)error {
@@ -225,59 +240,81 @@ static void copy_dates(const char *from, const char *to, const struct stat *st) 
   apx_set_mtime(to, [date_of(st->st_mtimespec) timeIntervalSince1970]);
   apx_set_birth(to, [APXCreationDate(from, st) timeIntervalSince1970]);
 }
-- (int)_apxCopy:(NSString *)from to:(NSString *)to {
+// What the delegate says before something is done with a file, and after it failed. The methods with URLs are asked first.
+enum { COPYING, MOVING, LINKING, REMOVING };
+static BOOL may(NSFileManager *m, int op, NSString *a, NSString *b) {
+  const SEL urls[] = {@selector(fileManager:shouldCopyItemAtURL:toURL:), @selector(fileManager:shouldMoveItemAtURL:toURL:),
+                             @selector(fileManager:shouldLinkItemAtURL:toURL:), @selector(fileManager:shouldRemoveItemAtURL:)},
+                   paths[] = {@selector(fileManager:shouldCopyItemAtPath:toPath:), @selector(fileManager:shouldMoveItemAtPath:toPath:),
+                              @selector(fileManager:shouldLinkItemAtPath:toPath:), @selector(fileManager:shouldRemoveItemAtPath:)};
+  id d = m.delegate;
+  typedef BOOL (*Ask)(id, SEL, NSFileManager *, id, id);
+  if (!d) return YES;
+  if ([d respondsToSelector:urls[op]])
+    return ((Ask)objc_msgSend)(d, urls[op], m, [NSURL fileURLWithPath:a], b ? [NSURL fileURLWithPath:b] : nil);
+  return ![d respondsToSelector:paths[op]] || ((Ask)objc_msgSend)(d, paths[op], m, a, b);
+}
+// YES when the delegate wants to go on after an error.
+static BOOL failed(NSFileManager *m, int op, int err, NSString *a, NSString *b, NSError **error) {
+  const SEL urls[] = {@selector(fileManager:shouldProceedAfterError:copyingItemAtURL:toURL:),
+                             @selector(fileManager:shouldProceedAfterError:movingItemAtURL:toURL:),
+                             @selector(fileManager:shouldProceedAfterError:linkingItemAtURL:toURL:),
+                             @selector(fileManager:shouldProceedAfterError:removingItemAtURL:)},
+                   paths[] = {@selector(fileManager:shouldProceedAfterError:copyingItemAtPath:toPath:),
+                              @selector(fileManager:shouldProceedAfterError:movingItemAtPath:toPath:),
+                              @selector(fileManager:shouldProceedAfterError:linkingItemAtPath:toPath:),
+                              @selector(fileManager:shouldProceedAfterError:removingItemAtPath:)};
+  id d = m.delegate;
+  typedef BOOL (*Ask)(id, SEL, NSFileManager *, NSError *, id, id);
+  NSError *e = APXPosixError(err, err == EEXIST && b ? b : a, YES);
+  BOOL on = NO;
+  if ([d respondsToSelector:urls[op]])
+    on = ((Ask)objc_msgSend)(d, urls[op], m, e, [NSURL fileURLWithPath:a], b ? [NSURL fileURLWithPath:b] : nil);
+  else if ([d respondsToSelector:paths[op]]) on = ((Ask)objc_msgSend)(d, paths[op], m, e, a, b);
+  if (!on && error) *error = e;
+  return on;
+}
+// Copies or links a file or a folder with all that is in it. NO when it stopped at an error.
+static BOOL duplicate(NSFileManager *m, int op, NSString *from, NSString *to, NSError **error) {
   struct stat st, there;
-  if (lstat(FS(from), &st)) return errno;
-  if ([_delegate respondsToSelector:@selector(fileManager:shouldCopyItemAtPath:toPath:)] &&
-      ![_delegate fileManager:self shouldCopyItemAtPath:from toPath:to]) return 0;
-  if (!lstat(FS(to), &there)) return EEXIST;
-  if (S_ISLNK(st.st_mode)) {
+  int err = 0;
+  if (!may(m, op, from, to)) return YES;
+  if (lstat(FS(from), &st)) return failed(m, op, errno, from, to, error);
+  if (!lstat(FS(to), &there)) return failed(m, op, EEXIST, from, to, error);
+  if (S_ISDIR(st.st_mode)) {
+    NSArray *names = names_in(from, &err);
+    if (!names) return failed(m, op, err, from, to, error);
+    if (mkdir(FS(to), 0700 | (st.st_mode & 0777))) return failed(m, op, errno, from, to, error);
+    for (NSString *name in names)
+      if (!duplicate(m, op, [from stringByAppendingPathComponent:name], [to stringByAppendingPathComponent:name], error)) return NO;
+    if (op == COPYING && chmod(FS(to), st.st_mode & 0777)) return failed(m, op, errno, from, to, error);
+  } else if (op == LINKING) {
+    return !link(FS(from), FS(to)) || failed(m, op, errno, from, to, error);
+  } else if (S_ISLNK(st.st_mode)) {
     char dest[4096];
     ssize_t n = readlink(FS(from), dest, sizeof dest - 1);
-    if (n < 0) return errno;
-    dest[n] = 0;
-    return symlink(dest, FS(to)) ? errno : 0;
+    dest[n < 0 ? 0 : n] = 0;
+    return (n >= 0 && !symlink(dest, FS(to))) || failed(m, op, errno, from, to, error);
+  } else if ((err = copy_file(FS(from), FS(to), &st))) {
+    return failed(m, op, err, from, to, error);
   }
-  int err;
-  if (!S_ISDIR(st.st_mode)) {
-    if (!(err = copy_file(FS(from), FS(to), &st))) copy_dates(FS(from), FS(to), &st);
-    return err;
-  }
-  NSArray *names = names_in(from, &err);
-  if (!names) return err;
-  if (mkdir(FS(to), st.st_mode & 0777)) return errno;
-  for (NSString *name in names)
-    if ((err = [self _apxCopy:[from stringByAppendingPathComponent:name] to:[to stringByAppendingPathComponent:name]]))
-      return err;
-  copy_dates(FS(from), FS(to), &st);
-  return 0;
+  if (op == COPYING) copy_dates(FS(from), FS(to), &st);
+  return YES;
 }
+#define CHECK_BOTH(from, to) \
+  if (!(from) || !(to)) \
+    APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd), (from) ? "destination path" : "source path")
 - (BOOL)copyItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
-  if (!from || !to)
-    APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd),
-             from ? "destination path" : "source path");
+  CHECK_BOTH(from, to);
   struct stat st;
   if (lstat(FS(from), &st)) return fail(errno, from, NO, error);
-  int err = [self _apxCopy:from to:to];
-  return err ? fail(err, err == EEXIST ? to : from, YES, error) : YES;
-}
-- (BOOL)moveItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
-  if (!from || !to)
-    APXRaise(NSInvalidArgumentException, @"*** %@: %s is nil", APXMethodName(self, _cmd),
-             from ? "destination path" : "source path");
-  struct stat st;
-  if (lstat(FS(from), &st)) return fail(errno, from, YES, error);
-  if ([_delegate respondsToSelector:@selector(fileManager:shouldMoveItemAtPath:toPath:)] &&
-      ![_delegate fileManager:self shouldMoveItemAtPath:from toPath:to]) return YES;
-  if (!lstat(FS(to), &st)) return fail(EEXIST, to, YES, error);
-  if (!rename(FS(from), FS(to))) return YES;
-  if (errno != EXDEV) return fail(errno, from, YES, error);
-  int err = [self _apxCopy:from to:to];
-  return err ? fail(err, from, YES, error) : [self removeItemAtPath:from error:error];
+  return duplicate(self, COPYING, from, to, error);
 }
 - (BOOL)linkItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
-  return link(FS(from), FS(to)) ? fail(errno, errno == EEXIST ? to : from, YES, error) : YES;
+  CHECK_BOTH(from, to);
+  return duplicate(self, LINKING, from, to, error);
 }
+// Without what the delegate says.
 static int remove_all(NSString *path) {
   struct stat st;
   if (lstat(FS(path), &st)) return errno;
@@ -288,10 +325,46 @@ static int remove_all(NSString *path) {
   for (NSString *name in names) if ((err = remove_all([path stringByAppendingPathComponent:name]))) return err;
   return rmdir(FS(path)) ? errno : 0;
 }
+- (NSString *)_apxAbsolute:(NSString *)path {
+  return [path isAbsolutePath] ? path : [[self currentDirectoryPath] stringByAppendingPathComponent:path];
+}
+- (BOOL)moveItemAtPath:(NSString *)from toPath:(NSString *)to error:(NSError **)error {
+  CHECK_BOTH(from, to);
+  from = [self _apxAbsolute:from];
+  to = [self _apxAbsolute:to];
+  struct stat st, there;
+  if (!may(self, MOVING, from, to)) return YES;
+  if (lstat(FS(from), &st)) return failed(self, MOVING, errno, from, to, error);
+  if (!lstat(FS(to), &there)) return failed(self, MOVING, EEXIST, from, to, error);
+  if (!rename(FS(from), FS(to))) return YES;
+  if (errno != EXDEV) return failed(self, MOVING, errno, from, to, error);
+  id<NSFileManagerDelegate> asked = _delegate;
+  _delegate = nil;  // it was asked about the whole
+  NSError *e = nil;
+  int err = 0;
+  BOOL ok = duplicate(self, COPYING, from, to, &e);
+  _delegate = asked;
+  if (ok) err = remove_all(from);
+  else err = (int)[e.userInfo[NSUnderlyingErrorKey] code];
+  return !err || failed(self, MOVING, err, from, to, error);
+}
+static BOOL remove_item(NSFileManager *m, NSString *path, NSError **error) {
+  struct stat st;
+  if (!may(m, REMOVING, path, nil)) return YES;
+  if (lstat(FS(path), &st)) return failed(m, REMOVING, errno, path, nil, error);
+  if (!S_ISDIR(st.st_mode)) return !unlink(FS(path)) || failed(m, REMOVING, errno, path, nil, error);
+  int err;
+  NSArray *names = names_in(path, &err);
+  if (!names) return failed(m, REMOVING, err, path, nil, error);
+  for (NSString *name in names) if (!remove_item(m, [path stringByAppendingPathComponent:name], error)) return NO;
+  return !rmdir(FS(path)) || failed(m, REMOVING, errno, path, nil, error);
+}
 - (BOOL)removeItemAtPath:(NSString *)path error:(NSError **)error {
   CHECK_PATH(path);
-  if ([_delegate respondsToSelector:@selector(fileManager:shouldRemoveItemAtPath:)] &&
-      ![_delegate fileManager:self shouldRemoveItemAtPath:path]) return YES;
+  struct stat st;
+  if (strlen(FS(path)) >= 1024) return fail(ENAMETOOLONG, path, YES, error);  // Darwin's PATH_MAX, which is less than here
+  BOOL folder = !lstat(FS(path), &st) && S_ISDIR(st.st_mode);
+  if (_delegate) return remove_item(self, folder ? [self _apxAbsolute:path] : path, error);
   int err = remove_all(path);
   return err ? fail(err, path, YES, error) : YES;
 }
@@ -300,6 +373,9 @@ static int remove_all(NSString *path) {
 }
 - (BOOL)moveItemAtURL:(NSURL *)a toURL:(NSURL *)b error:(NSError **)e {
   return [self moveItemAtPath:[a path] toPath:[b path] error:e];
+}
+- (BOOL)linkItemAtURL:(NSURL *)a toURL:(NSURL *)b error:(NSError **)e {
+  return [self linkItemAtPath:[a path] toPath:[b path] error:e];
 }
 - (BOOL)removeItemAtURL:(NSURL *)url error:(NSError **)e { return [self removeItemAtPath:[url path] error:e]; }
 - (BOOL)replaceItemAtURL:(NSURL *)old
@@ -327,7 +403,7 @@ static int remove_all(NSString *path) {
 
 - (NSString *)currentDirectoryPath {
   char p[4096];
-  return getcwd(p, sizeof p) ? [NSString stringWithUTF8String:p] : @"/";
+  return getcwd(p, sizeof p) ? [NSString stringWithUTF8String:p] : @"";  // a folder that was removed has no path
 }
 - (BOOL)changeCurrentDirectoryPath:(NSString *)path { return path && !chdir(FS(path)); }
 - (BOOL)fileExistsAtPath:(NSString *)path { return [self fileExistsAtPath:path isDirectory:NULL]; }
@@ -344,9 +420,12 @@ static int remove_all(NSString *path) {
   return [path length] && !access(FS([path stringByDeletingLastPathComponent]), W_OK);
 }
 - (BOOL)contentsEqualAtPath:(NSString *)a andPath:(NSString *)b {
-  BOOL da, db;
-  if (![self fileExistsAtPath:a isDirectory:&da] || ![self fileExistsAtPath:b isDirectory:&db] || da != db) return NO;
-  if (!da) return [[NSData dataWithContentsOfFile:a] isEqualToData:[NSData dataWithContentsOfFile:b]];
+  struct stat x, y;  // a link is not what it leads to
+  if (![a length] || ![b length] || lstat(FS(a), &x) || lstat(FS(b), &y) || (x.st_mode & S_IFMT) != (y.st_mode & S_IFMT)) return NO;
+  if (S_ISLNK(x.st_mode))
+    return [[self destinationOfSymbolicLinkAtPath:a error:NULL] isEqual:[self destinationOfSymbolicLinkAtPath:b error:NULL]];
+  if (!S_ISDIR(x.st_mode))
+    return x.st_size == y.st_size && [[NSData dataWithContentsOfFile:a] isEqualToData:[NSData dataWithContentsOfFile:b]];
   NSArray *names = [self contentsOfDirectoryAtPath:a error:NULL];
   if (![names isEqualToArray:[self contentsOfDirectoryAtPath:b error:NULL]]) return NO;
   for (NSString *n in names)

@@ -86,4 +86,11 @@ for name, enc in (("macroman", "mac_roman"), ("cp1252", "cp1252"), ("cp1250", "c
         row.append(hex(0xF8FF if enc == "mac_roman" and b == 0xF0 else 0 if s == "\ufffd" else ord(s)))
     out.append(f"// Bytes 0x80-0xff of {enc}; 0 = undefined")
     table(f"uc_{name}", "uint16_t", row)
+row = []
+for r, c in ((r, c) for r in range(120) for c in range(94)):
+    lead, trail = r // 2 + (0x81 if r < 62 else 0xC1), c + (0x9F if r % 2 else 0x40 + (c >= 63))
+    s = bytes([lead, trail]).decode("cp932", "replace")
+    row.append(hex(0 if len(s) != 1 or s == "\ufffd" else ord(s)))
+out.append("// JIS X 0208 as Windows has it, 120 rows of 94 cells; 0 = undefined")
+table("uc_jis", "uint16_t", row)
 (pathlib.Path(sys.argv[0]).resolve().parent / "UnicodeTables.h").write_text("\n".join(out) + "\n")

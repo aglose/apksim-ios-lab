@@ -22,7 +22,8 @@ python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'qui
 ```
 `--control-bind 0.0.0.0` lets everyone who reaches the port drive the app, so publish it to `127.0.0.1` as here, or use
 `--control-token-file`. `apksim-ios-linux --help` lists the options, docs/internals/ios-protocol.md the commands. Files
-named in commands (`shot`) are on the runner's side.
+named in commands (`shot`) are on the runner's side. What follows `--` after the app are the arguments of the app itself, as in a scheme
+of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 
 | Exit status | Meaning |
 |---|---|
@@ -94,9 +95,25 @@ Objective-C, and the unit of the clock that timers use.
   directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
   programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
   the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
-  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 612 pass, 8 fail for reasons
-  that `tests/swift_suite.txt` gives, 52 do not compile here (most need the project's own helper modules or a compiler for development), and the
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 649 pass, 6 fail for reasons
+  that `tests/swift_suite.txt` gives, 36 do not compile here (most need the project's own helper modules or a compiler for development), and the
   others need another system or tools of the compiler.
+- **Combine** is ours (`swift/Combine`), written from Apple's documentation, as its sources were never open. Apps are linked with the names
+  in it, so `swift/Combine/names.txt` has them all, as the documentation gives them for its links, and `swift/check_abi.py` compares.
+  Where the documentation leaves open what happens, the code says `UNDOCUMENTED:` and what it does. What lies between Combine and other
+  frameworks is in their overlays, most of it from the Swift project: `DispatchQueue`, `RunLoop` and `OperationQueue` as schedulers, the
+  publishers of notifications, timers, transfers and observed properties, the coders. `tests/combine.py` runs the checks of
+  `apps/CheckCombine` on Linux itself in seconds (`--thread`: with the thread sanitizer); the app has those of the overlays too.
+- **Foundation** is one library, `libswiftFoundation` (`swift/foundation.py`), of three origins: swift-foundation of the same release,
+  compiled as its authors do it for Apple's framework (`FOUNDATION_FRAMEWORK`), so that a `Date` is an `NSDate` to Objective-C; the old
+  overlay of 5.4 for what that leaves out (`OLD`, `WITHOUT` and `PATCHES` in `swift/Foundation/patches.py` say who gives what); and
+  `swift/Foundation/*.swift`, ours, written from the documentation, for what neither has: Markdown, `LocalizedStringResource`, sequences of
+  notifications and bytes, `URLSession`'s asynchronous methods, reading URLs. ICU 74 with its data (32 MB) and swift-collections are inside,
+  hidden; the runner maps them from the file, so that only what an app reads takes memory. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
+  `swift/Foundation/names.txt` has the names that apps were seen to import, for `swift/check_abi.py`: all are there.
+  `apps/CheckSwiftFoundation` compares with what the documentation says, and `tests/foundation_suite.py` runs swift-foundation's own tests:
+  1,175 pass, 13 fail and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about what the
+  module has only for itself. An app without Swift loads none of it: its Foundation is `frameworks/Foundation`, whose dates and numbers do not come from this ICU.
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
@@ -149,8 +166,8 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Parts that need a module which is not there yet are left out of the libraries: `APKSIM_COMBINE` is set when Combine is built, and
-  `APKSIM_ATTRIBUTED_STRING` when Foundation's entry in `modules.py` says that it `provides` it.
+- Parts that need a module which is not there are left out of the libraries: `APKSIM_COMBINE` is set when Combine is built, and
+  `APKSIM_ATTRIBUTED_STRING` when Foundation is, whose entry in `modules.py` says that it `provides` it.
 - Not there: overlays of Network, Intents, StoreKit, WebKit and others that never were in the Swift project, asynchronous properties of
   AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations, focus and drag and drop.
 
@@ -161,6 +178,7 @@ python3 build.py                      # host, frameworks, libc++, Swift, apps; n
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
 python3 tests/swift_sdk.py            # the headers as Swift sees them
+./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
 python3 build.py cxx                  # one part, here libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library

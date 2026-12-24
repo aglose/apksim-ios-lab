@@ -653,7 +653,7 @@ static void *first_frame_thread(void *arg) {
 
 // ---- Launch ----
 static const char usage[] =
-    "usage: apksim-ios-linux [options] APP.ipa|APP.app|APP.app.zip\n"
+    "usage: apksim-ios-linux [options] APP.ipa|APP.app|APP.app.zip [-- the app's arguments]\n"
     "Runs an unencrypted arm64 iOS app written in Objective-C or Swift on Linux, without a Mac.\n"
     "  --control PORT|auto            TCP control channel (docs/internals/ios-protocol.md)\n"
     "  --control-bind ADDR            address to listen on (default 127.0.0.1)\n"
@@ -726,8 +726,10 @@ int main(int argc, char **argv) {
   static double timeout;
   bool fresh = false;
   ApksimControlConfig cfg = {.announce_port = true, .backend_name = "linux"};
+  char **own = NULL;  // what follows --, for the app: as in `-AppleLanguages '(fr)'` of a scheme in Xcode
   for (int i = 1; i < argc; i++) {
     const char *a = argv[i], *v = NULL, *eq = strchr(a, '=');
+    if (!strcmp(a, "--")) { own = argv + i + 1; break; }
     if (a[0] != '-') { if (target) die("more than one app given: %s and %s", target, a); target = a; continue; }
     if (!strcmp(a, "-h") || !strcmp(a, "--help")) { fputs(usage, stdout); return 0; }
     if (!strcmp(a, "--fresh")) { fresh = true; continue; }
@@ -857,8 +859,9 @@ int main(int argc, char **argv) {
   snprintf(path, sizeof path, "%s/swift/lib", exe);
   apx_set_param("swiftLibraries", getenv("APKSIM_IOS_SWIFT") ? getenv("APKSIM_IOS_SWIFT") : path);
   snprintf(path, sizeof path, "%s/%s", bundle, exec);
-  apx_argv = calloc(2, sizeof *apx_argv);
+  apx_argv = calloc((size_t)argc + 2, sizeof *apx_argv);
   apx_argv[0] = strdup(path);
+  while (own && *own) apx_argv[apx_argc++] = *own++;
 
   apx_dispatch_early_init();
   apx_objc_init();

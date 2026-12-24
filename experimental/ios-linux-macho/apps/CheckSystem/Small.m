@@ -202,6 +202,30 @@ void check_absent(void) {
   WAIT(loaded);
   SAME(loaded, @"text");
 
+  // Registered representations.
+  item = [[NSItemProvider alloc] init];
+  CHECK(item.registeredTypeIdentifiers.count == 0 && ![item canLoadObjectOfClass:[NSString class]]);
+  [item registerObject:@"given" visibility:NSItemProviderRepresentationVisibilityAll];
+  [item registerDataRepresentationForTypeIdentifier:@"public.json" visibility:NSItemProviderRepresentationVisibilityAll
+                                        loadHandler:^NSProgress *(void (^done)(NSData *, NSError *)) {
+                                          done([@"[1]" dataUsingEncoding:NSUTF8StringEncoding], nil);
+                                          return nil;
+                                        }];
+  loaded = nil;
+  [item loadObjectOfClass:[NSString class] completionHandler:^(id o, NSError *e) { loaded = o ?: e; }];
+  WAIT(loaded);
+  SAME(loaded, @"given");
+  loaded = nil;
+  [item loadFileRepresentationForTypeIdentifier:@"public.json" completionHandler:^(NSURL *u, NSError *e) {
+    loaded = u ? [u.pathExtension stringByAppendingString:[NSString stringWithContentsOfURL:u encoding:NSUTF8StringEncoding error:NULL]] : (id)e;
+  }];
+  WAIT(loaded);
+  SAME(loaded, @"json[1]");
+  loaded = nil;
+  [item loadDataRepresentationForTypeIdentifier:@"public.png" completionHandler:^(NSData *d, NSError *e) { loaded = d ?: (id)e; }];
+  WAIT(loaded);
+  CHECK([loaded isKindOfClass:[NSError class]] && [loaded code] == NSItemProviderItemUnavailableError);
+
   // As a link a file is its address, as anything else its bytes.
   NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"bytes.txt"]];
   [@"bytes" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];

@@ -9,28 +9,18 @@ def files(folder, names):
 OSLOG = """
 OSLogMessage.swift OSLogIntegerFormatting.swift OSLogStringAlignment.swift OSLogIntegerTypes.swift OSLogStringTypes.swift
 OSLogNSObjectType.swift OSLogFloatingPointTypes.swift OSLogSwiftProtocols.swift OSLogPrivacy.swift OSLogFloatFormatting.swift"""
-FOUNDATION = """
-AffineTransform.swift Boxing.swift Calendar.swift CharacterSet.swift CheckClass.swift Codable.swift Collections+DataProtocol.swift
-ContiguousBytes.swift Data.swift DataProtocol.swift Date.swift DateComponents.swift DateInterval.swift Decimal.swift
-DispatchData+DataProtocol.swift FileManager.swift Foundation.swift IndexPath.swift IndexSet.swift JSONEncoder.swift Locale.swift
-Measurement.swift Notification.swift NSArray.swift NSCoder.swift NSData+DataProtocol.swift NSDate.swift NSDictionary.swift NSError.swift
-NSExpression.swift NSFastEnumeration.swift NSGeometry.swift NSIndexSet.swift NSItemProvider.swift NSNumber.swift NSObject.swift
-NSPredicate.swift NSRange.swift NSSet.swift NSSortDescriptor.swift NSString.swift NSStringAPI.swift
-NSStringEncodings.swift NSTextCheckingResult.swift NSUndoManager.swift NSURL.swift PersonNameComponents.swift PlistEncoder.swift
-Pointers+DataProtocol.swift Progress.swift ReferenceConvertible.swift Scanner.swift String.swift TimeZone.swift URL.swift URLCache.swift
-URLComponents.swift URLRequest.swift URLSession.swift UUID.swift NSValue.swift.gyb"""
 # In the order in which they need one another. `import CoreGraphics` in Swift is the overlay, which exports the framework.
 MODULES = {
     "Darwin": {"sources": files(NEW, "Platform.swift TiocConstants.swift POSIXError.swift MachError.swift tgmath.swift.gyb Darwin.swift.gyb"),
                "flags": ["-DSWIFT_ENABLE_REFLECTION"]},
     "ObjectiveC": {"sources": files(MID, "ObjectiveC/ObjectiveC.swift")},
-    "Dispatch": {"sources": files(MID + "Dispatch/", "Dispatch.swift Block.swift Data.swift IO.swift Private.swift Queue.swift Source.swift Time.swift")},
+    "Dispatch": {"sources": files(MID + "Dispatch/", """Dispatch.swift Block.swift Data.swift IO.swift Private.swift Queue.swift Source.swift Time.swift
+        Schedulers+DispatchQueue.swift""")},
     "CoreFoundation": {"sources": files(MID, "CoreFoundation/CoreFoundation.swift")},
     "CoreGraphics": {"sources": files(MID + "CoreGraphics/", "CoreGraphics.swift Private.swift CGFloat.swift.gyb")},
     "os": {"sources": files(OLD + "os/", "os_log.swift os_signpost.swift format.m os_trace_blob.c") + files("6.2.4/stdlib/private/OSLog/", OSLOG)},
-    # The overlay as Swift last had it (iOS 14, without Combine), until all of what came later is here.
-    # A Foundation with AttributedString says so with "provides": ["APKSIM_ATTRIBUTED_STRING"], and the ones below use it.
-    "Foundation": {"sources": files(MID + "Foundation/", FOUNDATION), "concurrency": True},
+    # Of more than the old overlay: swift/foundation.py. It has AttributedString, which some of the ones below add to.
+    "Foundation": {"made by": "foundation", "provides": ["APKSIM_ATTRIBUTED_STRING"]},
     "CoreAudio": {"sources": files(OLD, "CoreAudio/CoreAudio.swift")},
     "CoreMedia": {"sources": files(OLD + "CoreMedia/", "CMTime.swift CMTimeRange.swift")},
     "QuartzCore": {"sources": files(OLD, "QuartzCore/NSValue.swift.gyb")},
@@ -61,16 +51,6 @@ PATCHES = {
 
 \t// Used by DispatchQueue.synchronously<T>""")],
     "UIKit/UIKit.swift": [("import _SwiftUIKitOverlayShims\n", "")],
-    "Foundation/Codable.swift": [("#if !(os(iOS) && (arch(i386) || arch(arm)))", "#if canImport(Combine)")],
-    # Newer standard libraries give no buffer for nothing.
-    "Foundation/NSDictionary.swift": [("      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n",
-                                       "      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n    if d.count == 0 {\n      result = [:]\n      return\n    }\n"),
-                                      ("      result = native\n      return true\n    }\n",
-                                       "      result = native\n      return true\n    }\n    if x.count == 0 {\n      result = [:]\n      return true\n    }\n")],
-    "Foundation/Locale.swift": [("CFLocaleCopyDisplayNameForPropertyValue(unsafeBitCast(_wrapped, to: CFLocale.self), .calendarIdentifier, "
-                                 "Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue as CFString) as String?",
-                                 "_wrapped.localizedString(forCalendarIdentifier: Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue)")],
-    "Foundation/URL.swift": [("        if url.isFileReferenceURL() {", "        if false {")],
 }
 # {"<Module>/<file>": [first words of a declaration]}: what the stand-in goes without, as the framework here has nothing below it.
 WITHOUT = {
@@ -81,24 +61,14 @@ WITHOUT = {
                           "extension UIPasteConfiguration", "extension UIPasteboard"],
     "UIKit/UIKit_FoundationExtensions.swift.gyb": ["public var thumbnailDictionary :"],
     "CoreData/CocoaError.swift": ["public var persistentStoreSaveConflicts:"],
-    "Foundation/Locale.swift": ["public static func identifier(fromWindowsLocaleCode", "public static func windowsLocaleCode("],
-    "Foundation/NSStringAPI.swift": ["public func completePath(", "public func enumerateLinguisticTags<", "public func linguisticTags<",
-                                     "public func enumerateLinguisticTagsIn(", "public func linguisticTagsIn(", "public func completePathInto("],
-    "Foundation/NSItemProvider.swift": ["public func registerObject<"],
-    "Foundation/URL.swift": [
-        "public var fileSecurity:", "public var ubiquitousItemDownloadingStatus :", "public var ubiquitousSharedItemCurrentUserRole:",
-        "public var ubiquitousSharedItemCurrentUserPermissions:", "public init(resolvingAliasFileAt", "public func checkPromisedItemIsReachable(",
-        "public mutating func setTemporaryResourceValue(", "public func promisedItemResourceValues(",
-        "public static func resourceValues(forKeys", "public static func writeBookmarkData(", "public static func bookmarkData(withContentsOf"],
-    "Foundation/URLSession.swift": ["public var negotiatedTLSProtocolVersion:", "public var negotiatedTLSCipherSuite:",
-                                    "public var localPort:", "public var remotePort:"],
 }
 # {"<Framework>": [(old text, new text)]}: the same for API notes.
 NOTES = {
     # Swift's own structure has its name and its type arguments.
     "UIKit": [("\nClasses:\n", "\nClasses:\n- Name: NSDiffableDataSourceSnapshot\n  SwiftImportAsNonGeneric: true\n")],
     # There is no NSPointerFunctions class here for its options to be in.
-    # And two names that were changed after those notes.
+    # And three names that were changed after those notes.
     "Foundation": [("- Name: NSPointerFunctionsOptions\n  SwiftName: NSPointerFunctions.Options\n", ""), ("SwiftName: rangeAt(_:)", "SwiftName: range(at:)"),
-                   ("SwiftName: resultByAdjustingRangesWithOffset(_:)", "SwiftName: adjustingRanges(offset:)")],
+                   ("SwiftName: resultByAdjustingRangesWithOffset(_:)", "SwiftName: adjustingRanges(offset:)"),
+                   ("SwiftName: RunLoopMode\n", "SwiftName: RunLoop.Mode\n")],
 }

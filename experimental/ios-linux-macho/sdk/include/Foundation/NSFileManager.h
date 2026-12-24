@@ -46,6 +46,7 @@ typedef NS_OPTIONS(NSUInteger, NSFileManagerItemReplacementOptions) {
 - (BOOL)removeItemAtPath:(NSString *)path error:(NSError **)error;
 - (BOOL)copyItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL error:(NSError **)error;
 - (BOOL)moveItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL error:(NSError **)error;
+- (BOOL)linkItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL error:(NSError **)error;
 - (BOOL)removeItemAtURL:(NSURL *)URL error:(NSError **)error;
 @property(readonly, copy) NSString *currentDirectoryPath;
 - (BOOL)changeCurrentDirectoryPath:(NSString *)path;
@@ -96,8 +97,39 @@ typedef NS_OPTIONS(NSUInteger, NSFileManagerItemReplacementOptions) {
 @protocol NSFileManagerDelegate <NSObject>
 @optional
 - (BOOL)fileManager:(NSFileManager *)fileManager shouldCopyItemAtPath:(NSString *)srcPath toPath:(NSString *)dstPath;
+- (BOOL)fileManager:(NSFileManager *)fileManager shouldCopyItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL;
+- (BOOL)fileManager:(NSFileManager *)fileManager
+    shouldProceedAfterError:(NSError *)error
+          copyingItemAtPath:(NSString *)srcPath
+                     toPath:(NSString *)dstPath;
+- (BOOL)fileManager:(NSFileManager *)fileManager
+    shouldProceedAfterError:(NSError *)error
+           copyingItemAtURL:(NSURL *)srcURL
+                      toURL:(NSURL *)dstURL;
 - (BOOL)fileManager:(NSFileManager *)fileManager shouldMoveItemAtPath:(NSString *)srcPath toPath:(NSString *)dstPath;
+- (BOOL)fileManager:(NSFileManager *)fileManager shouldMoveItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL;
+- (BOOL)fileManager:(NSFileManager *)fileManager
+    shouldProceedAfterError:(NSError *)error
+           movingItemAtPath:(NSString *)srcPath
+                     toPath:(NSString *)dstPath;
+- (BOOL)fileManager:(NSFileManager *)fileManager
+    shouldProceedAfterError:(NSError *)error
+            movingItemAtURL:(NSURL *)srcURL
+                      toURL:(NSURL *)dstURL;
+- (BOOL)fileManager:(NSFileManager *)fileManager shouldLinkItemAtPath:(NSString *)srcPath toPath:(NSString *)dstPath;
+- (BOOL)fileManager:(NSFileManager *)fileManager shouldLinkItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL;
+- (BOOL)fileManager:(NSFileManager *)fileManager
+    shouldProceedAfterError:(NSError *)error
+          linkingItemAtPath:(NSString *)srcPath
+                     toPath:(NSString *)dstPath;
+- (BOOL)fileManager:(NSFileManager *)fileManager
+    shouldProceedAfterError:(NSError *)error
+           linkingItemAtURL:(NSURL *)srcURL
+                      toURL:(NSURL *)dstURL;
 - (BOOL)fileManager:(NSFileManager *)fileManager shouldRemoveItemAtPath:(NSString *)path;
+- (BOOL)fileManager:(NSFileManager *)fileManager shouldRemoveItemAtURL:(NSURL *)URL;
+- (BOOL)fileManager:(NSFileManager *)fileManager shouldProceedAfterError:(NSError *)error removingItemAtPath:(NSString *)path;
+- (BOOL)fileManager:(NSFileManager *)fileManager shouldProceedAfterError:(NSError *)error removingItemAtURL:(NSURL *)URL;
 @end
 @interface NSDirectoryEnumerator<ObjectType> : NSEnumerator<ObjectType>
 @property(nullable, readonly, copy) NSDictionary<NSFileAttributeKey, id> *fileAttributes;
@@ -110,7 +142,7 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileType, NSFileSize, NSFileModific
     NSFileDeviceIdentifier, NSFileOwnerAccountName, NSFileGroupOwnerAccountName, NSFilePosixPermissions,
     NSFileSystemNumber, NSFileSystemFileNumber, NSFileExtensionHidden, NSFileCreationDate, NSFileOwnerAccountID,
     NSFileGroupOwnerAccountID, NSFileProtectionKey, NSFileSystemSize, NSFileSystemFreeSize, NSFileSystemNodes,
-    NSFileSystemFreeNodes;
+    NSFileSystemFreeNodes, NSFileImmutable, NSFileAppendOnly, NSFileBusy, NSFileHFSCreatorCode, NSFileHFSTypeCode;
 FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeDirectory, NSFileTypeRegular, NSFileTypeSymbolicLink,
     NSFileTypeSocket, NSFileTypeCharacterSpecial, NSFileTypeBlockSpecial, NSFileTypeUnknown;
 FOUNDATION_EXPORT NSFileProtectionType const NSFileProtectionNone, NSFileProtectionComplete,

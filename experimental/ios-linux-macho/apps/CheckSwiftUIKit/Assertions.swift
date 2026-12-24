@@ -249,6 +249,20 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
   let text = NSMutableAttributedString(string: "Swift", attributes: [.font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor.label])
   text.addAttribute(.kern, value: 2, range: NSRange(location: 0, length: 2))
   expect(text.attribute(.kern, at: 1, effectiveRange: nil) as? Int, 2)
+  var styled = AttributedString("Swift")
+  styled.font = UIFont.systemFont(ofSize: 12)
+  styled.foregroundColor = UIColor.red
+  styled.underlineStyle = .single
+  styled[styled.range(of: "if")!].uiKit.kern = 2
+  let drawn = NSAttributedString(styled)
+  expect(drawn.attribute(.font, at: 0, effectiveRange: nil) as? UIFont, UIFont.systemFont(ofSize: 12))
+  expect(drawn.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int, 1)
+  expect(drawn.attribute(.kern, at: 2, effectiveRange: nil) as? CGFloat, 2)
+  expect(drawn.attribute(.kern, at: 4, effectiveRange: nil) == nil, true)
+  expect(AttributedString(drawn), styled)
+  expect((try? AttributedString(drawn, including: \.uiKit))?.runs.count, 3)
+  expect((try? AttributedString(drawn, including: \.foundation))?.runs.count, 1)
+  expect(AttributeContainer([.foregroundColor: UIColor.blue]).foregroundColor as UIColor?, UIColor.blue)
   let range = Range(NSRange(location: 1, length: 2), in: "a😀b")!
   expect("a😀b"[range], "😀")
   expect(UTType(filenameExtension: "png"), .png)

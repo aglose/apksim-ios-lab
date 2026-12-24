@@ -1236,6 +1236,7 @@ static ObjcClass **objc_copyClassList(unsigned *count) {
 typedef signed char (*ImageNamer)(ObjcClass *, const char **);  // Swift's, for a class made at run time from a generic one
 static signed char class_image(ObjcClass *cls, const char **out) {
   *out = cls->rt && cls->rt->image ? cls->rt->image->path : NULL;
+  if (*out && cls->rt->name && !strcmp(cls->rt->name, "NSObject")) *out = "/usr/lib/libobjc.A.dylib";  // its home, and not one of the app's
   return *out != NULL;
 }
 static ImageNamer image_namer = class_image;

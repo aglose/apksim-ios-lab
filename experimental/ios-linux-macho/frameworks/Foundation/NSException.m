@@ -318,8 +318,10 @@ static NSString *cocoa_description(NSInteger code, NSDictionary *info) {
   [c encodeObject:_userInfo forKey:@"NSUserInfo"];
 }
 - (id)initWithCoder:(NSCoder *)c {
-  return [self initWithDomain:[c decodeObjectForKey:@"NSDomain"] code:[c decodeIntegerForKey:@"NSCode"]
-                     userInfo:[c decodeObjectForKey:@"NSUserInfo"]];
+  NSMutableSet *kinds = [NSMutableSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSData class], [NSDate class], [NSURL class], [NSError class], nil];
+  if ([c allowedClasses]) [kinds unionSet:[c allowedClasses]];
+  return [self initWithDomain:[c decodeObjectOfClass:[NSString class] forKey:@"NSDomain"] code:[c decodeIntegerForKey:@"NSCode"]
+                     userInfo:[c decodeObjectOfClasses:kinds forKey:@"NSUserInfo"]];
 }
 @end
 
@@ -333,7 +335,6 @@ NSError *APXPosixError(int err, NSString *path, BOOL writing) {
     case ENOENT: code = writing ? NSFileNoSuchFileError : NSFileReadNoSuchFileError; break;
     case EACCES: case EPERM: code = writing ? NSFileWriteNoPermissionError : NSFileReadNoPermissionError; break;
     case ENAMETOOLONG:
-    case EINVAL:
       code = writing ? NSFileWriteInvalidFileNameError : NSFileReadInvalidFileNameError;
       break;
     case EEXIST: code = NSFileWriteFileExistsError; break;

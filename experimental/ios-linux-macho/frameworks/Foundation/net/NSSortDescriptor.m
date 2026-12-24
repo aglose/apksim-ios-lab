@@ -49,6 +49,7 @@
   NSComparisonResult r;
   if (_comparator) r = _comparator(a, b);
   else if (!a || !b) r = a ? NSOrderedDescending : b ? NSOrderedAscending : NSOrderedSame;  // nil comes first
+  else if (a == b || (![a respondsToSelector:_selector] && [a isEqual:b])) r = NSOrderedSame;
   else r = ((NSComparisonResult(*)(id, SEL, id))objc_msgSend)(a, _selector, b);
   return _ascending ? r : -r;
 }

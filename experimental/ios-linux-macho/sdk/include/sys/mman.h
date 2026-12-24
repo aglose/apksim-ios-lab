@@ -22,8 +22,13 @@
 #define MADV_WILLNEED 3
 #define MADV_DONTNEED 4
 #define MADV_FREE 5
+#define POSIX_MADV_NORMAL 0
+#define POSIX_MADV_RANDOM 1
+#define POSIX_MADV_SEQUENTIAL 2
+#define POSIX_MADV_WILLNEED 3
+#define POSIX_MADV_DONTNEED 4
 __BEGIN_DECLS
 void *mmap(void *, size_t, int, int, int, off_t);
-int munmap(void *, size_t), mprotect(void *, size_t, int), msync(void *, size_t, int), madvise(void *, size_t, int), mlock(const void *, size_t), munlock(const void *, size_t);
+int munmap(void *, size_t), mprotect(void *, size_t, int), msync(void *, size_t, int), madvise(void *, size_t, int), posix_madvise(void *, size_t, int), mlock(const void *, size_t), munlock(const void *, size_t);
 __END_DECLS
 #endif
