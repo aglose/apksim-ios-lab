@@ -25,7 +25,7 @@ OPTIONS = [[[], ["--device", "iPhone SE"], ["--device", "iPad"]],
            [[], ["--locale", "de_DE"], ["--locale", "ar_EG"], ["--locale", "ja_JP"]],
            [[], ["--permissions", "deny"]], [[], ["--appearance", "dark"]], [[], ["--timezone", "Asia/Kathmandu"]]]
 HERE = pathlib.Path(__file__).resolve().parent.parent
-CHECKS = {f.parent.name: f for d in ("apps", "thirdparty/apps") for f in (HERE / d).glob("*/check.py")}
+CHECKS = {f.parent.name: f for d in ("apps", "thirdparty/apps", "swift/fixtures") for f in (HERE / d).glob("*/check.py")}
 
 
 def box(nodes):
