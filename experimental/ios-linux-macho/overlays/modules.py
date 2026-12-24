@@ -43,7 +43,7 @@ MODULES = {
     "ActivityKit": {"concurrency": True},
     "AppIntents": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     "Intents": {},
-    "WidgetKit": {"concurrency": True},
+    "WidgetKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
     "PhotosUI": {"concurrency": True},

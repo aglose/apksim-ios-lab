@@ -120,6 +120,8 @@ class Overlays:
                "-suppress-warnings"]
         if not module.get("concurrency"):
             out += ["-disable-implicit-concurrency-module-import"]
+        if module.get("swiftui"):
+            out += ["-I", self.b.OUT / "client"]
         return out + module.get("flags", [])
 
     def library(self, name):
