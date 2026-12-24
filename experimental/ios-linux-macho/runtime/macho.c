@@ -122,7 +122,7 @@ static void *host_symbol(const char *name) {
     const ApxSym *const tables[] = {apx_syms_objc};  // tests/loader_fuzz.c has no more of the host
 #else
     const ApxSym *const tables[] = {apx_syms_objc, apx_syms_libc, apx_syms_dispatch, apx_syms_eh, apx_syms_system, apx_syms_cxx,
-                                    apx_syms_sockets, apx_syms_libs};
+                                    apx_syms_sockets, apx_syms_kqueue, apx_syms_terminal, apx_syms_libs};
 #endif
     enum { TABLES = sizeof tables / sizeof *tables };
     size_t n = 0;

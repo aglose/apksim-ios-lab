@@ -21,12 +21,16 @@ FOUNDATION_EXPORT NSString *const MPNowPlayingInfoPropertyPlaybackQueueCount;
 FOUNDATION_EXPORT NSString *const MPNowPlayingInfoPropertyPlaybackQueueIndex;
 
 typedef NS_ENUM(NSInteger, MPRemoteCommandHandlerStatus) {
-  MPRemoteCommandHandlerStatusSuccess = 0, MPRemoteCommandHandlerStatusCommandFailed = 200
+  MPRemoteCommandHandlerStatusSuccess = 0, MPRemoteCommandHandlerStatusNoSuchContent = 100,
+  MPRemoteCommandHandlerStatusNoActionableNowPlayingItem = 110, MPRemoteCommandHandlerStatusDeviceNotFound = 120,
+  MPRemoteCommandHandlerStatusCommandFailed = 200
 };
 typedef NS_ENUM(NSInteger, MPNowPlayingPlaybackState) {
   MPNowPlayingPlaybackStateUnknown, MPNowPlayingPlaybackStatePlaying, MPNowPlayingPlaybackStatePaused,
   MPNowPlayingPlaybackStateStopped, MPNowPlayingPlaybackStateInterrupted
 };
+typedef NS_ENUM(NSInteger, MPRepeatType) { MPRepeatTypeOff, MPRepeatTypeOne, MPRepeatTypeAll };
+typedef NS_ENUM(NSInteger, MPShuffleType) { MPShuffleTypeOff, MPShuffleTypeItems, MPShuffleTypeCollections };
 typedef NS_OPTIONS(NSUInteger, MPMediaType) { MPMediaTypeMusic = 1, MPMediaTypeAny = 0xffffffff };
 
 @interface MPMediaItemArtwork : NSObject
@@ -42,7 +46,30 @@ typedef NS_OPTIONS(NSUInteger, MPMediaType) { MPMediaTypeMusic = 1, MPMediaTypeA
 @property(atomic) MPNowPlayingPlaybackState playbackState;
 @end
 
+@class MPRemoteCommand;
 @interface MPRemoteCommandEvent : NSObject
+@property(nonatomic, readonly) MPRemoteCommand *command;
+@property(nonatomic, readonly) NSTimeInterval timestamp;
+@end
+@interface MPSkipIntervalCommandEvent : MPRemoteCommandEvent
+@property(nonatomic, readonly) NSTimeInterval interval;
+@end
+@interface MPChangePlaybackRateCommandEvent : MPRemoteCommandEvent
+@property(nonatomic, readonly) float playbackRate;
+@end
+@interface MPRatingCommandEvent : MPRemoteCommandEvent
+@property(nonatomic, readonly) float rating;
+@end
+@interface MPFeedbackCommandEvent : MPRemoteCommandEvent
+@property(nonatomic, readonly, getter=isNegative) BOOL negative;
+@end
+@interface MPChangeRepeatModeCommandEvent : MPRemoteCommandEvent
+@property(nonatomic, readonly) MPRepeatType repeatType;
+@property(nonatomic, readonly) BOOL preservesRepeatMode;
+@end
+@interface MPChangeShuffleModeCommandEvent : MPRemoteCommandEvent
+@property(nonatomic, readonly) MPShuffleType shuffleType;
+@property(nonatomic, readonly) BOOL preservesShuffleMode;
 @end
 @interface MPChangePlaybackPositionCommandEvent : MPRemoteCommandEvent
 @property(nonatomic, readonly) NSTimeInterval positionTime;
@@ -64,13 +91,32 @@ typedef NS_OPTIONS(NSUInteger, MPMediaType) { MPMediaTypeMusic = 1, MPMediaTypeA
 @property(nonatomic, copy) NSArray<NSNumber *> *supportedPlaybackRates;
 @end
 
+@interface MPChangePlaybackPositionCommand : MPRemoteCommand
+@end
+@interface MPFeedbackCommand : MPRemoteCommand
+@property(nonatomic, getter=isActive) BOOL active;
+@property(nonatomic, copy) NSString *localizedTitle, *localizedShortTitle;
+@end
+@interface MPRatingCommand : MPRemoteCommand
+@property(nonatomic) float minimumRating, maximumRating;
+@end
+@interface MPChangeRepeatModeCommand : MPRemoteCommand
+@property(nonatomic) MPRepeatType currentRepeatType;
+@end
+@interface MPChangeShuffleModeCommand : MPRemoteCommand
+@property(nonatomic) MPShuffleType currentShuffleType;
+@end
+
 @interface MPRemoteCommandCenter : NSObject
 + (MPRemoteCommandCenter *)sharedCommandCenter;
 @property(nonatomic, readonly) MPRemoteCommand *playCommand, *pauseCommand, *stopCommand, *togglePlayPauseCommand;
-@property(nonatomic, readonly) MPRemoteCommand *nextTrackCommand, *previousTrackCommand, *changePlaybackPositionCommand;
+@property(nonatomic, readonly) MPRemoteCommand *nextTrackCommand, *previousTrackCommand;
+@property(nonatomic, readonly) MPChangePlaybackPositionCommand *changePlaybackPositionCommand;
 @property(nonatomic, readonly) MPRemoteCommand *seekBackwardCommand, *seekForwardCommand;
-@property(nonatomic, readonly) MPRemoteCommand *likeCommand, *dislikeCommand, *bookmarkCommand, *ratingCommand;
-@property(nonatomic, readonly) MPRemoteCommand *changeRepeatModeCommand, *changeShuffleModeCommand;
+@property(nonatomic, readonly) MPFeedbackCommand *likeCommand, *dislikeCommand, *bookmarkCommand;
+@property(nonatomic, readonly) MPRatingCommand *ratingCommand;
+@property(nonatomic, readonly) MPChangeRepeatModeCommand *changeRepeatModeCommand;
+@property(nonatomic, readonly) MPChangeShuffleModeCommand *changeShuffleModeCommand;
 @property(nonatomic, readonly) MPRemoteCommand *enableLanguageOptionCommand, *disableLanguageOptionCommand;
 @property(nonatomic, readonly) MPSkipIntervalCommand *skipForwardCommand, *skipBackwardCommand;
 @property(nonatomic, readonly) MPChangePlaybackRateCommand *changePlaybackRateCommand;

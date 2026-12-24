@@ -139,6 +139,7 @@ void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL bou
   }
 }
 
+const CGFloat UIViewNoIntrinsicMetric = -1;
 @implementation UIView
 + (Class)layerClass {
   return [CALayer class];

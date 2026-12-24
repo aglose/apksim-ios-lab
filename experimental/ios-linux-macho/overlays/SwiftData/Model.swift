@@ -99,6 +99,14 @@ final class Storage {
     var row: Row
     var pending: [String: [any PersistentModel]] = [:]
     var encodingErrors: [String: Error] = [:]
+    var decoded: [String: Any] = [:]  // attributes that were read or set since the row came
+
+    func replace(_ row: Row) {
+        guard row != self.row || !encodingErrors.isEmpty else { return }
+        self.row = row
+        encodingErrors.removeAll()
+        decoded.removeAll()
+    }
 
     init(_ type: any PersistentModel.Type) { row = Row(id: PersistentIdentifier(type)) }
 
@@ -141,10 +149,16 @@ final class ObjectData<Model: PersistentModel>: BackingData {
 
     func getValue<Value: Decodable>(forKey key: KeyPath<Model, Value>) -> Value {
         let p = property(key)
+        // Not `as?` on the subscript itself, which finds nil in a missing key when Value is optional.
+        if let known = storage.decoded[p.name], let value = known as? Value { return value }
         if let bytes = storage.row.attributes[p.name] {
-            do { return try JSONDecoder().decode(Value.self, from: bytes) }
-            catch { invalid("cannot decode \(Model.self).\(p.name): \(error)") }
+            do {
+                let value = try JSONDecoder().decode(Value.self, from: bytes)
+                storage.decoded[p.name] = value
+                return value
+            } catch { invalid("cannot decode \(Model.self).\(p.name): \(error)") }
         }
+        if p.defaultValue == nil, let empty = Value.self as? ExpressibleByNilLiteral.Type { return empty.init(nilLiteral: ()) as! Value }
         guard let value = p.defaultValue as? Value else { invalid("missing value for \(Model.self).\(p.name)") }
         return value
     }
@@ -154,6 +168,7 @@ final class ObjectData<Model: PersistentModel>: BackingData {
         do {
             storage.row.attributes[name] = try JSONEncoder().encode(value)
             storage.encodingErrors[name] = nil
+            storage.decoded[name] = value
         } catch {
             storage.encodingErrors[name] = error
             unavailable("cannot encode \(Model.self).\(name): \(error)")

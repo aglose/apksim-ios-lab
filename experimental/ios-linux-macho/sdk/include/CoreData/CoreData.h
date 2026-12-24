@@ -6,7 +6,12 @@ FOUNDATION_EXPORT NSString *const NSSQLiteStoreType, *const NSBinaryStoreType, *
 FOUNDATION_EXPORT NSString *const NSMigratePersistentStoresAutomaticallyOption,
     *const NSInferMappingModelAutomaticallyOption;
 FOUNDATION_EXPORT NSNotificationName const NSManagedObjectContextDidSaveNotification,
-    NSManagedObjectContextWillSaveNotification, NSManagedObjectContextObjectsDidChangeNotification;
+    NSManagedObjectContextWillSaveNotification, NSManagedObjectContextObjectsDidChangeNotification,
+    NSPersistentStoreRemoteChangeNotification;
+FOUNDATION_EXPORT NSString *const NSPersistentStoreURLKey, *const NSPersistentHistoryTokenKey;
+FOUNDATION_EXPORT NSString *const NSStoreTypeKey, *const NSStoreUUIDKey, *const NSReadOnlyPersistentStoreOption,
+    *const NSPersistentStoreFileProtectionKey, *const NSPersistentStoreTimeoutOption,
+    *const NSPersistentStoreForceDestroyOption, *const NSSQLiteAnalyzeOption, *const NSSQLiteManualVacuumOption;
 FOUNDATION_EXPORT NSString *const NSInsertedObjectsKey, *const NSUpdatedObjectsKey, *const NSDeletedObjectsKey,
     *const NSRefreshedObjectsKey;
 FOUNDATION_EXPORT NSString *const NSInsertedObjectIDsKey, *const NSUpdatedObjectIDsKey, *const NSDeletedObjectIDsKey,
@@ -17,13 +22,37 @@ FOUNDATION_EXPORT NSString *const NSValidationObjectErrorKey, *const NSValidatio
     *const NSAffectedStoresErrorKey, *const NSAffectedObjectsErrorKey,
     *const NSPersistentStoreSaveConflictsErrorKey, *const NSDetailedErrorsKey;
 enum {
-  NSCoreDataError = 134060,
-  NSPersistentStoreIncompatibleVersionHashError = 134100,
-  NSPersistentStoreOpenError = 134080,
   NSManagedObjectValidationError = 1550,
+  NSManagedObjectConstraintValidationError = 1551,
+  NSValidationMultipleErrorsError = 1560,
+  NSValidationMissingMandatoryPropertyError = 1570,
+  NSValidationRelationshipLacksMinimumCountError = 1580,
+  NSValidationRelationshipExceedsMaximumCountError = 1590,
+  NSValidationRelationshipDeniedDeleteError = 1600,
+  NSValidationNumberTooLargeError = 1610,
+  NSValidationNumberTooSmallError = 1620,
+  NSValidationDateTooLateError = 1630,
+  NSValidationDateTooSoonError = 1640,
+  NSValidationInvalidDateError = 1650,
+  NSValidationStringTooLongError = 1660,
+  NSValidationStringTooShortError = 1670,
+  NSValidationStringPatternMatchingError = 1680,
+  NSValidationInvalidURIError = 1690,
+  NSManagedObjectReferentialIntegrityError = 133000,
+  NSManagedObjectMergeError = 133020,
+  NSManagedObjectConstraintMergeError = 133021,
+  NSPersistentStoreInvalidTypeError = 134000,
+  NSPersistentStoreSaveError = 134030,
+  NSPersistentStoreSaveConflictsError = 134050,
+  NSCoreDataError = 134060,
+  NSPersistentStoreOperationError = 134070,
+  NSPersistentStoreOpenError = 134080,
+  NSPersistentStoreTimeoutError = 134090,
+  NSPersistentStoreIncompatibleVersionHashError = 134100,
+  NSMigrationError = 134110,
 };
 @class NSEntityDescription, NSManagedObject, NSManagedObjectContext, NSManagedObjectModel, NSPersistentStoreCoordinator;
-@class NSPersistentStore, NSFetchRequest;
+@class NSPersistentStore, NSFetchRequest, NSPersistentStoreDescription, NSMergeConflict;
 typedef NS_ENUM(NSUInteger, NSAttributeType) {
   NSUndefinedAttributeType NS_SWIFT_NAME(undefinedAttributeType) = 0,
   NSInteger16AttributeType NS_SWIFT_NAME(integer16AttributeType) = 100,
@@ -50,9 +79,17 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 @property (getter=isOptional) BOOL optional;
 @property (getter=isTransient) BOOL transient;
 @property (copy, nullable) NSString *renamingIdentifier;
+@property (nullable, copy) NSDictionary *userInfo;
+@property (readonly, copy) NSArray<NSPredicate *> *validationPredicates;
+@property (readonly, copy) NSArray *validationWarnings;
+- (void)setValidationPredicates:(nullable NSArray<NSPredicate *> *)validationPredicates
+         withValidationWarnings:(nullable NSArray<NSString *> *)validationWarnings;
 @end
 @interface NSAttributeDescription : NSPropertyDescription
 @property NSAttributeType attributeType;
+@property (nullable, copy) NSString *attributeValueClassName;
+@property (nullable, copy) NSString *valueTransformerName;
+@property BOOL allowsExternalBinaryDataStorage;
 @property (nullable, strong) id defaultValue;
 @end
 @interface NSRelationshipDescription : NSPropertyDescription
@@ -74,6 +111,15 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 + (__kindof NSManagedObject *)insertNewObjectForEntityForName:(NSString *)entityName
                                        inManagedObjectContext:(NSManagedObjectContext *)context;
 @property (nullable, copy) NSString *name;
+@property (getter=isAbstract) BOOL abstract;
+@property (nonatomic, copy) NSArray<NSEntityDescription *> *subentities;
+@property (readonly, copy) NSDictionary<NSString *, NSEntityDescription *> *subentitiesByName;
+@property (readonly, nullable, weak) NSEntityDescription *superentity;
+@property (nullable, copy) NSDictionary *userInfo;
+@property (nullable, copy) NSString *renamingIdentifier;
+@property (copy) NSArray<NSArray<id> *> *uniquenessConstraints;
+- (BOOL)isKindOfEntity:(NSEntityDescription *)entity;
+- (NSArray<NSRelationshipDescription *> *)relationshipsWithDestinationEntity:(NSEntityDescription *)entity;
 @end
 // What a fetch hands out: objects, their ids, dictionaries or a count.
 @protocol NSFetchRequestResult <NSObject>
@@ -100,6 +146,20 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 - (nullable id)primitiveValueForKey:(NSString *)key;
 - (void)setPrimitiveValue:(nullable id)value forKey:(NSString *)key;
 - (NSDictionary<NSString *, id> *)changedValues;
+- (NSDictionary<NSString *, id> *)changedValuesForCurrentEvent;
+- (NSDictionary<NSString *, id> *)committedValuesForKeys:(nullable NSArray<NSString *> *)keys;
+@property (readonly, nonatomic) BOOL hasPersistentChangedValues;
+@property (nonatomic, readonly) NSUInteger faultingState;
+- (BOOL)hasFaultForRelationshipNamed:(NSString *)key;
+- (NSArray<NSManagedObjectID *> *)objectIDsForRelationshipNamed:(NSString *)key;
+- (void)willAccessValueForKey:(nullable NSString *)key;
+- (void)didAccessValueForKey:(nullable NSString *)key;
+- (BOOL)validateValue:(id _Nullable *_Nonnull)value forKey:(NSString *)key error:(NSError **)error;
+- (BOOL)validateForInsert:(NSError **)error;
+- (BOOL)validateForUpdate:(NSError **)error;
+- (BOOL)validateForDelete:(NSError **)error;
+- (void)willTurnIntoFault;
+- (void)didTurnIntoFault;
 - (void)awakeFromInsert;
 - (void)awakeFromFetch;
 - (void)willSave;
@@ -133,6 +193,12 @@ typedef NS_ENUM(NSUInteger, NSPersistentStoreRequestType) {
 @property (nonatomic) BOOL returnsObjectsAsFaults;
 @property (nonatomic, nullable, copy) NSArray *propertiesToFetch;
 @property (nonatomic) NSUInteger fetchLimit, fetchOffset, fetchBatchSize;
+@property (nonatomic) BOOL includesSubentities, includesPropertyValues, includesPendingChanges, returnsDistinctResults,
+    shouldRefreshRefetchedObjects;
+@property (nonatomic, nullable, copy) NSArray<NSString *> *relationshipKeyPathsForPrefetching;
+@property (nonatomic, nullable, copy) NSArray *propertiesToGroupBy;
+@property (nonatomic, nullable, strong) NSPredicate *havingPredicate;
+- (nullable NSArray<ResultType> *)execute:(NSError **)error;
 @end
 typedef NS_ENUM(NSUInteger, NSBatchInsertRequestResultType) {
   NSBatchInsertRequestResultTypeStatusOnly, NSBatchInsertRequestResultTypeObjectIDs, NSBatchInsertRequestResultTypeCount
@@ -144,6 +210,18 @@ typedef NS_ENUM(NSUInteger, NSBatchDeleteRequestResultType) {
   NSBatchDeleteResultTypeStatusOnly, NSBatchDeleteResultTypeObjectIDs, NSBatchDeleteResultTypeCount
 };
 @interface NSBatchInsertRequest : NSPersistentStoreRequest
++ (instancetype)batchInsertRequestWithEntityName:(NSString *)name
+                               dictionaryHandler:(BOOL (^)(NSMutableDictionary<NSString *, id> *dictionary))handler;
++ (instancetype)batchInsertRequestWithEntityName:(NSString *)name
+                            managedObjectHandler:(BOOL (^)(NSManagedObject *object))handler;
+- (instancetype)initWithEntity:(NSEntityDescription *)entity
+             dictionaryHandler:(BOOL (^)(NSMutableDictionary<NSString *, id> *dictionary))handler;
+- (instancetype)initWithEntity:(NSEntityDescription *)entity managedObjectHandler:(BOOL (^)(NSManagedObject *object))handler;
+- (instancetype)initWithEntityName:(NSString *)name
+                 dictionaryHandler:(BOOL (^)(NSMutableDictionary<NSString *, id> *dictionary))handler;
+- (instancetype)initWithEntityName:(NSString *)name managedObjectHandler:(BOOL (^)(NSManagedObject *object))handler;
+@property (nullable, copy) BOOL (^dictionaryHandler)(NSMutableDictionary<NSString *, id> *obj);
+@property (nullable, copy) BOOL (^managedObjectHandler)(NSManagedObject *obj);
 + (instancetype)batchInsertRequestWithEntityName:(NSString *)name objects:(NSArray<NSDictionary<NSString *, id> *> *)objects;
 - (instancetype)initWithEntityName:(NSString *)name objects:(NSArray<NSDictionary<NSString *, id> *> *)objects;
 - (instancetype)initWithEntity:(NSEntityDescription *)entity objects:(NSArray<NSDictionary<NSString *, id> *> *)objects;
@@ -181,11 +259,23 @@ typedef NS_ENUM(NSUInteger, NSBatchDeleteRequestResultType) {
 @property (readonly, nullable) id result;
 @property (readonly) NSBatchDeleteRequestResultType resultType;
 @end
-@interface NSManagedObjectModel : NSObject
+@interface NSManagedObjectModel : NSObject <NSCopying>
 @property (nonatomic, copy) NSArray<NSEntityDescription *> *entities;
 + (nullable NSManagedObjectModel *)mergedModelFromBundles:(nullable NSArray<NSBundle *> *)bundles;
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url;
 @property (readonly, copy) NSDictionary<NSString *, NSEntityDescription *> *entitiesByName;
++ (nullable NSManagedObjectModel *)modelByMergingModels:(nullable NSArray<NSManagedObjectModel *> *)models;
+@property (readonly, strong) NSArray<NSString *> *configurations;
+- (nullable NSArray<NSEntityDescription *> *)entitiesForConfiguration:(nullable NSString *)configuration;
+- (void)setEntities:(NSArray<NSEntityDescription *> *)entities forConfiguration:(NSString *)configuration;
+@property (copy) NSSet *versionIdentifiers;
+@property (readonly, copy) NSDictionary<NSString *, NSFetchRequest *> *fetchRequestTemplatesByName;
+- (nullable NSFetchRequest *)fetchRequestTemplateForName:(NSString *)name;
+- (void)setFetchRequestTemplate:(nullable NSFetchRequest *)request forName:(NSString *)name;
+- (nullable NSFetchRequest *)fetchRequestFromTemplateWithName:(NSString *)name
+                                        substitutionVariables:(NSDictionary<NSString *, id> *)variables;
+- (BOOL)isConfiguration:(nullable NSString *)configuration
+    compatibleWithStoreMetadata:(NSDictionary<NSString *, id> *)metadata;
 @end
 @interface NSExpressionDescription : NSPropertyDescription
 @property (nullable, strong) NSExpression *expression;
@@ -204,6 +294,15 @@ typedef NS_ENUM(NSUInteger, NSBatchDeleteRequestResultType) {
 @property (readonly, nullable, copy) NSDictionary *databaseSnapshot;
 @property (readonly, copy) NSArray<NSManagedObject *> *conflictingObjects;
 @property (readonly, copy) NSArray<NSDictionary *> *conflictingSnapshots;
+@end
+// An object that was changed here and, since it was read, by somebody else.
+@interface NSMergeConflict : NSObject
+- (instancetype)initWithSource:(NSManagedObject *)source newVersion:(NSUInteger)newVersion oldVersion:(NSUInteger)oldVersion
+                cachedSnapshot:(nullable NSDictionary<NSString *, id> *)cached
+             persistedSnapshot:(nullable NSDictionary<NSString *, id> *)persisted;
+@property (readonly, strong) NSManagedObject *sourceObject;
+@property (readonly, strong, nullable) NSDictionary<NSString *, id> *objectSnapshot, *cachedSnapshot, *persistedSnapshot;
+@property (readonly) NSUInteger newVersionNumber, oldVersionNumber;
 @end
 @interface NSQueryGenerationToken : NSObject <NSCopying>
 @property (class, readonly, strong) NSQueryGenerationToken *currentQueryGenerationToken NS_SWIFT_NAME(current);
@@ -285,6 +384,11 @@ typedef NS_ENUM(NSInteger, NSPersistentHistoryChangeType) {
 @property (readonly) NSString *type;
 @property (readonly, nullable) NSURL *URL;
 @property (readonly) NSString *identifier;
+@property (readonly, copy) NSString *configurationName;
+@property (readonly, nullable, copy) NSDictionary *options;
+@property (readonly, nullable, weak) NSPersistentStoreCoordinator *persistentStoreCoordinator;
+@property (readonly, getter=isReadOnly) BOOL readOnly;
+@property (nonatomic, copy) NSDictionary *metadata;
 @end
 @interface NSPersistentStoreCoordinator : NSObject
 - (instancetype)initWithManagedObjectModel:(NSManagedObjectModel *)model;
@@ -295,6 +399,25 @@ typedef NS_ENUM(NSInteger, NSPersistentHistoryChangeType) {
                                                                 URL:(nullable NSURL *)storeURL
                                                             options:(nullable NSDictionary *)options
                                                               error:(NSError **)error;
+- (void)addPersistentStoreWithDescription:(NSPersistentStoreDescription *)storeDescription
+                        completionHandler:(void (^)(NSPersistentStoreDescription *, NSError *_Nullable))block;
+- (BOOL)removePersistentStore:(NSPersistentStore *)store error:(NSError **)error;
+- (nullable NSPersistentStore *)persistentStoreForURL:(NSURL *)URL;
+- (NSURL *)URLForPersistentStore:(NSPersistentStore *)store;
+- (void)setMetadata:(nullable NSDictionary<NSString *, id> *)metadata forPersistentStore:(NSPersistentStore *)store;
+- (NSDictionary<NSString *, id> *)metadataForPersistentStore:(NSPersistentStore *)store;
+- (nullable NSManagedObjectID *)managedObjectIDForURIRepresentation:(NSURL *)url;
++ (nullable NSDictionary<NSString *, id> *)metadataForPersistentStoreOfType:(NSString *)storeType URL:(NSURL *)url
+                                                                    options:(nullable NSDictionary *)options error:(NSError **)error;
+- (nullable NSPersistentStore *)migratePersistentStore:(NSPersistentStore *)store toURL:(NSURL *)URL
+                                               options:(nullable NSDictionary *)options withType:(NSString *)storeType error:(NSError **)error;
+- (BOOL)destroyPersistentStoreAtURL:(NSURL *)url withType:(NSString *)storeType options:(nullable NSDictionary *)options error:(NSError **)error;
+- (BOOL)replacePersistentStoreAtURL:(NSURL *)destinationURL destinationOptions:(nullable NSDictionary *)destinationOptions
+         withPersistentStoreFromURL:(NSURL *)sourceURL sourceOptions:(nullable NSDictionary *)sourceOptions
+                          storeType:(NSString *)storeType error:(NSError **)error;
+@property (nullable, copy) NSString *name;
+- (void)performBlock:(void (^)(void))block NS_SWIFT_NAME(perform(_:));
+- (void)performBlockAndWait:(NS_NOESCAPE void (^)(void))block;
 @end
 typedef NS_ENUM(NSUInteger, NSManagedObjectContextConcurrencyType) {
   NSPrivateQueueConcurrencyType NS_SWIFT_NAME(privateQueueConcurrencyType) = 0x01,
@@ -307,6 +430,9 @@ typedef NS_ENUM(NSUInteger, NSMergePolicyType) {
 @interface NSMergePolicy : NSObject
 - (instancetype)initWithMergeType:(NSMergePolicyType)ty;
 @property (readonly) NSMergePolicyType mergeType;
+- (BOOL)resolveConflicts:(NSArray *)list error:(NSError **)error;
+- (BOOL)resolveOptimisticLockingVersionConflicts:(NSArray<NSMergeConflict *> *)list error:(NSError **)error;
+- (BOOL)resolveConstraintConflicts:(NSArray<NSConstraintConflict *> *)list error:(NSError **)error;
 @property (class, readonly, strong) NSMergePolicy *errorMergePolicy, *mergeByPropertyStoreTrumpMergePolicy,
     *mergeByPropertyObjectTrumpMergePolicy, *overwriteMergePolicy, *rollbackMergePolicy;
 @end
@@ -322,6 +448,13 @@ typedef NS_ENUM(NSUInteger, NSMergePolicyType) {
 - (__kindof NSManagedObject *)objectWithID:(NSManagedObjectID *)objectID;
 - (nullable __kindof NSManagedObject *)existingObjectWithID:(NSManagedObjectID *)objectID error:(NSError **)error;
 - (void)refreshObject:(NSManagedObject *)object mergeChanges:(BOOL)flag;
+- (void)refreshAllObjects;
+- (BOOL)obtainPermanentIDsForObjects:(NSArray<NSManagedObject *> *)objects error:(NSError **)error;
+- (void)assignObject:(id)object toPersistentStore:(NSPersistentStore *)store;
+- (void)detectConflictsForObject:(NSManagedObject *)object;
+@property (nonatomic, readonly, strong) NSMutableDictionary *userInfo;
+@property (nonatomic) BOOL shouldDeleteInaccessibleFaults, propagatesDeletesAtEndOfEvent, retainsRegisteredObjects;
+@property NSTimeInterval stalenessInterval;
 - (void)processPendingChanges;
 - (void)mergeChangesFromContextDidSaveNotification:(NSNotification *)notification;
 - (instancetype)initWithConcurrencyType:(NSManagedObjectContextConcurrencyType)ct;
@@ -384,7 +517,7 @@ typedef NS_ENUM(NSUInteger, NSFetchedResultsChangeType) {
   NSFetchedResultsChangeMove = 3,
   NSFetchedResultsChangeUpdate = 4,
 } NS_SWIFT_NAME(NSFetchedResultsChangeType);
-@class NSFetchedResultsController;
+@class NSFetchedResultsController, NSDiffableDataSourceSnapshot<SectionIdentifierType, ItemIdentifierType>;
 @protocol NSFetchedResultsControllerDelegate <NSObject>
 @optional
 - (void)controllerWillChangeContent:(NSFetchedResultsController *)controller;
@@ -398,6 +531,11 @@ typedef NS_ENUM(NSUInteger, NSFetchedResultsChangeType) {
     didChangeSection:(id<NSFetchedResultsSectionInfo>)sectionInfo
              atIndex:(NSUInteger)sectionIndex
        forChangeType:(NSFetchedResultsChangeType)type;
+- (nullable NSString *)controller:(NSFetchedResultsController *)controller sectionIndexTitleForSectionName:(NSString *)sectionName;
+- (void)controller:(NSFetchedResultsController *)controller
+    didChangeContentWithSnapshot:(NSDiffableDataSourceSnapshot *)snapshot;
+- (void)controller:(NSFetchedResultsController *)controller
+    didChangeContentWithDifference:(NSOrderedCollectionDifference<NSManagedObjectID *> *)diff;
 @end
 @interface NSFetchedResultsController<ResultType : id<NSFetchRequestResult>> : NSObject
 - (instancetype)initWithFetchRequest:(NSFetchRequest<ResultType> *)fetchRequest
@@ -413,6 +551,10 @@ typedef NS_ENUM(NSUInteger, NSFetchedResultsChangeType) {
 - (ResultType)objectAtIndexPath:(NSIndexPath *)indexPath;
 - (nullable NSIndexPath *)indexPathForObject:(ResultType)object;
 @property (nullable, nonatomic, readonly) NSArray<id<NSFetchedResultsSectionInfo>> *sections;
++ (void)deleteCacheWithName:(nullable NSString *)name;
+@property (nonatomic, readonly) NSArray<NSString *> *sectionIndexTitles;
+- (nullable NSString *)sectionIndexTitleForSectionName:(NSString *)sectionName;
+- (NSInteger)sectionForSectionIndexTitle:(NSString *)title atIndex:(NSInteger)sectionIndex;
 @end
 NS_ASSUME_NONNULL_END
 #endif

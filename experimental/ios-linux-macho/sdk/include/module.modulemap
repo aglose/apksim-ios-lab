@@ -37,6 +37,7 @@ module AssetsLibrary [system] { umbrella header "AssetsLibrary/AssetsLibrary.h" 
 module Photos [system] { umbrella header "Photos/Photos.h" export * module * { export * } }
 module PhotosUI [system] { umbrella header "PhotosUI/PhotosUI.h" export * module * { export * } }
 module QuartzCore [system] { umbrella header "QuartzCore/QuartzCore.h" export * module * { export * } }
+module QuickLook [system] { umbrella header "QuickLook/QuickLook.h" export * module * { export * } }
 module SafariServices [system] { umbrella header "SafariServices/SafariServices.h" export * module * { export * } }
 module Security [system] { umbrella header "Security/Security.h" export * module * { export * } }
 module StoreKit [system] { umbrella header "StoreKit/StoreKit.h" export * module * { export * } }
@@ -49,6 +50,7 @@ module UIKit [system] {
 }
 module UniformTypeIdentifiers [system] { umbrella header "UniformTypeIdentifiers/UniformTypeIdentifiers.h" export * module * { export * } }
 module UserNotifications [system] { umbrella header "UserNotifications/UserNotifications.h" export * module * { export * } }
+module VideoToolbox [system] { umbrella header "VideoToolbox/VideoToolbox.h" export * module * { export * } }
 module WebKit [system] { umbrella header "WebKit/WebKit.h" export * module * { export * } }
 module ObjectiveC [system] {
   module api { header "objc/objc-api.h" export * }

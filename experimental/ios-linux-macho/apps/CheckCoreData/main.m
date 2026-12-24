@@ -1,5 +1,6 @@
 #import <CoreData/CoreData.h>
 #import <stdio.h>
+#import "stores.h"
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "failed at %d: %s\n", __LINE__, #expr); return 1; } } while (0)
 
@@ -369,6 +370,7 @@ int main(void) {
       return 0;
     }
 
+    CHECK(stores() == 0);
     CHECK(generationsAndRemovedEntity() == 0);
     ctx.transactionAuthor = @"test-writer";
     CHECK(batches(container) == 0);
@@ -384,7 +386,7 @@ int main(void) {
     CHECK(observer.changes == 0);
     CHECK(sale.isInserted && sale.objectID.isTemporaryID);
     NSError *error = nil;
-    CHECK(![ctx save:&error] && error.code == NSManagedObjectValidationError && ctx.hasChanges);
+    CHECK(![ctx save:&error] && error.code == NSValidationMissingMandatoryPropertyError && ctx.hasChanges);
     sale.title = @"Sale";
     sale.cents = 5000000000LL;
     sale.date = [NSDate dateWithTimeIntervalSince1970:1000];
@@ -431,10 +433,11 @@ int main(void) {
     __block BOOL merged = NO;
     [mergeTarget performBlockAndWait:^{ merged = [copy.title isEqual:@"Sale pending"]; }];
     CHECK(merged);
+    Entry *conflict = [stale.viewContext existingObjectWithID:saleID error:NULL];
+    CHECK([conflict.title isEqual:@"Sale pending"]);
     sale.title = @"Sale";
     CHECK([ctx save:NULL]);
     // A separate coordinator must not replace a newer snapshot with stale values.
-    Entry *conflict = [stale.viewContext existingObjectWithID:saleID error:NULL];
     conflict.title = @"Lost";
     CHECK(![stale.viewContext save:&error] && stale.viewContext.hasChanges);
     rent.cents = 3;

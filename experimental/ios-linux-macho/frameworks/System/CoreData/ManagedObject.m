@@ -8,10 +8,21 @@
   return self == other || ([other isKindOfClass:NSManagedObjectID.class] && [self._apxKey isEqual:other._apxKey]);
 }
 - (NSURL *)URIRepresentation {
-  return [NSURL URLWithString:[NSString stringWithFormat:@"x-coredata://%@/%@/%@",
-          _temporaryID ? @"temporary" : _persistentStore.identifier, _entity.name, self._apxKey]];
+  // Without a store the host part is empty, as in the temporary identifiers of Core Data.
+  return [NSURL URLWithString:[NSString stringWithFormat:@"x-coredata://%@/%@/%@%@", _temporaryID ? @"" : _persistentStore.identifier ?: @"",
+                               _entity.name, _temporaryID ? @"t" : @"p", self._apxKey]];
 }
 @end
+
+NSString *ApxNewKey(void) {
+  static uint64_t last;
+  static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+  uint64_t now = (uint64_t)(NSDate.date.timeIntervalSince1970 * 1e6);
+  os_unfair_lock_lock(&lock);
+  last = now = MAX(now, last + 1);
+  os_unfair_lock_unlock(&lock);
+  return [NSString stringWithFormat:@"%016llx-%08x", now, arc4random()];
+}
 
 // @NSManaged and @dynamic both leave these selectors for the framework to
 // supply. Use the class's property encoding when available: an integer column
@@ -94,11 +105,20 @@ static void replaceMany(NSManagedObject *o, SEL s, id first, id second) {
 
 static void setObject(NSManagedObject *o, SEL sel, id v) {
   NSString *name = NSStringFromSelector(sel);
-  for (NSString *key in o.entity.propertiesByName)
+  for (NSString *key in o.entity.propertiesByName) {
     if ([name isEqual:setter(key)]) { [o setValue:v forKey:key]; return; }
+    if ([name isEqual:accessor(@"setPrimitive", key, @"")]) { [o setPrimitiveValue:v forKey:key]; return; }
+  }
   [o doesNotRecognizeSelector:sel];
 }
-static id getObject(NSManagedObject *o, SEL sel) { return [o valueForKey:NSStringFromSelector(sel)]; }
+static id getObject(NSManagedObject *o, SEL sel) {
+  NSString *name = NSStringFromSelector(sel);
+  if (o.entity.propertiesByName[name]) return [o valueForKey:name];
+  for (NSString *key in o.entity.propertiesByName)
+    if ([accessor(@"primitive", key, @"") isEqual:[name stringByAppendingString:@":"]]) return [o primitiveValueForKey:key];
+  [o doesNotRecognizeSelector:sel];
+  return nil;
+}
 #define SCALAR(T, suffix, accessor) \
   static T get##suffix(NSManagedObject *o, SEL s) { return [getObject(o, s) accessor]; } \
   static void set##suffix(NSManagedObject *o, SEL s, T v) { setObject(o, s, @(v)); }
@@ -116,8 +136,18 @@ void ApxRegisterEntity(NSEntityDescription *entity) {
     [known addObject:entity];
   }
 }
+@interface NSEntityDescription (ApxAccessors)
+@property (nonatomic) Class _apxReady;
+@end
+@implementation NSEntityDescription (ApxAccessors)
+static char readyKey;
+- (Class)_apxReady { return objc_getAssociatedObject(self, &readyKey); }
+- (void)set_apxReady:(Class)cls { objc_setAssociatedObject(self, &readyKey, cls, OBJC_ASSOCIATION_ASSIGN); }
+@end
+static void installPair(Class cls, NSEntityDescription *entity, NSString *key, NSString *name);
 static void installAccessors(Class cls, NSEntityDescription *entity) {
-  if (cls == NSManagedObject.class) return; // different entities share this class and use KVC
+  if (cls == NSManagedObject.class || entity._apxReady == cls) return; // different entities share this class and use KVC
+  entity._apxReady = cls;
   for (NSString *key in entity.propertiesByName) {
     if (!key.length) continue;
     NSRelationshipDescription *r = entity.relationshipsByName[key];
@@ -138,12 +168,21 @@ static void installAccessors(Class cls, NSEntityDescription *entity) {
         if (!class_getInstanceMethod(cls, sel)) class_addMethod(cls, sel, (IMP)changeMembers, "v@:@");
       }
     }
-    SEL read = NSSelectorFromString(key), write = NSSelectorFromString(setter(key));
-    if (class_getInstanceMethod(cls, read) && class_getInstanceMethod(cls, write)) continue;
-    objc_property_t prop = class_getProperty(cls, key.UTF8String);
+    // `primitiveKey`, which custom accessors use.
+    NSString *primitive = accessor(@"primitive", key, @"");
+    primitive = [primitive substringToIndex:primitive.length - 1];
+    installPair(cls, entity, key, primitive);
+    installPair(cls, entity, key, key);
+  }
+}
+static void installPair(Class cls, NSEntityDescription *entity, NSString *key, NSString *name) {
+  {
+    SEL read = NSSelectorFromString(name), write = NSSelectorFromString(setter(name));
+    if (class_getInstanceMethod(cls, read) && class_getInstanceMethod(cls, write)) return;
+    objc_property_t prop = class_getProperty(cls, name.UTF8String);
     const char *encoding = prop ? property_getAttributes(prop) : NULL;
     char type = encoding && *encoding == 'T' ? encoding[1] : '@';
-    if (!encoding) {
+    if (!encoding && name == key) {
       switch (entity.attributesByName[key].attributeType) {
         case NSBooleanAttributeType: type = 'B'; break;
         case NSInteger16AttributeType: type = 's'; break;
@@ -170,9 +209,35 @@ static void installAccessors(Class cls, NSEntityDescription *entity) {
   }
 }
 
+// The transformers that read archives do so in their forward direction, as their names say; an app's own ones make the
+// data in that direction.
+static id transformed(NSAttributeDescription *a, id value, BOOL store) {
+  NSString *name = a.valueTransformerName;
+  if (!name.length) name = NSKeyedUnarchiveFromDataTransformerName;
+  NSValueTransformer *t = [NSValueTransformer valueTransformerForName:name];
+  if (!t) [NSException raise:NSInvalidArgumentException format:@"No value transformer named %@ for the attribute %@.", name, a.name];
+  BOOL reads = [t isKindOfClass:NSSecureUnarchiveFromDataTransformer.class] || [name isEqual:NSKeyedUnarchiveFromDataTransformerName] ||
+               [name isEqual:NSUnarchiveFromDataTransformerName];
+  id result = store == reads ? [t reverseTransformedValue:value] : [t transformedValue:value];
+  if (store && ![result isKindOfClass:NSData.class])
+    [NSException raise:NSInvalidArgumentException format:@"The transformer %@ gave no data for the attribute %@.", name, a.name];
+  return result;
+}
+id ApxLiveValue(NSAttributeDescription *attribute, id v) {
+  if (!v) return nil;
+  switch (attribute.attributeType) {
+    case NSUUIDAttributeType: return [[NSUUID alloc] initWithUUIDString:v];
+    case NSURIAttributeType: return [NSURL URLWithString:v];
+    case NSDecimalAttributeType: return [NSDecimalNumber decimalNumberWithString:v];
+    case NSTransformableAttributeType: return attribute.transient ? v : transformed(attribute, v, NO);
+    default: return v;
+  }
+}
 id ApxStoredValue(NSAttributeDescription *attribute, id value) {
   if (!value) return nil;
+  if (attribute.transient && attribute.attributeType <= NSUndefinedAttributeType) return value;
   switch (attribute.attributeType) {
+    case NSTransformableAttributeType: return attribute.transient ? value : transformed(attribute, value, YES);
     case NSUUIDAttributeType: return [value UUIDString];
     case NSURIAttributeType: return [value absoluteString];
     case NSDecimalAttributeType: return [value stringValue];
@@ -187,7 +252,10 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
 @interface NSManagedObject (ApxCombine)
 - (void)_apxManagedObjectWillChange;
 @end
-@implementation NSManagedObject
+@implementation NSManagedObject {
+  NSMutableDictionary *_before;  // the members of a relationship between willChange and didChange
+  NSDictionary *_event;  // the values when the current event began
+}
 + (NSEntityDescription *)entity {
   @synchronized (NSManagedObject.class) {
     for (NSEntityDescription *e in known.allObjects) if (e._apxClass == self) return e;
@@ -203,13 +271,14 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   return nil;
 }
 - (instancetype)initWithEntity:(NSEntityDescription *)entity insertIntoManagedObjectContext:(NSManagedObjectContext *)context {
+  if (entity.abstract) [NSException raise:NSInvalidArgumentException format:@"The entity %@ is abstract.", entity.name];
   if ((self = [super init])) {
     _entity = entity;
     installAccessors(self.class, entity);
     _objectID = [NSManagedObjectID new];
     _objectID.entity = entity;
     _objectID.temporaryID = YES;
-    _objectID._apxKey = NSUUID.UUID.UUIDString;
+    _objectID._apxKey = ApxNewKey();
     NSMutableDictionary *defaults = [entity._apxDefaults mutableCopy];
     for (NSAttributeDescription *a in entity.attributesByName.allValues)
       if (a.transient && a.defaultValue) defaults[a.name] = ApxStoredValue(a, a.defaultValue);
@@ -218,10 +287,19 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   }
   return self;
 }
-- (BOOL)isInserted { return [self.managedObjectContext.insertedObjects containsObject:self]; }
-- (BOOL)isDeleted { return [self.managedObjectContext.deletedObjects containsObject:self]; }
-- (BOOL)isUpdated { return [self.managedObjectContext.updatedObjects containsObject:self]; }
+- (BOOL)isInserted { return [self.managedObjectContext _apxHas:self in:ApxInserted]; }
+- (BOOL)isDeleted { return [self.managedObjectContext _apxHas:self in:ApxDeleted]; }
+- (BOOL)isUpdated { return [self.managedObjectContext _apxHas:self in:ApxUpdated]; }
 - (BOOL)hasChanges { return self.inserted || self.updated || self.deleted; }
+- (BOOL)hasPersistentChangedValues {
+  for (NSString *key in self.changedValues) if (![_entity.propertiesByName[key] isTransient]) return YES;
+  return NO;
+}
+- (NSUInteger)faultingState { return self.fault ? 1 : 0; }
+- (void)willAccessValueForKey:(NSString *)key { [self _apxWake]; }
+- (void)didAccessValueForKey:(NSString *)key {}
+- (void)willTurnIntoFault {}
+- (void)didTurnIntoFault {}
 - (void)awakeFromInsert {}
 - (void)awakeFromFetch {}
 - (void)prepareForDeletion {}
@@ -230,12 +308,17 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
 - (void)_apxWillChange {
   if ([self respondsToSelector:@selector(_apxManagedObjectWillChange)]) [self _apxManagedObjectWillChange];
 }
+// Reads what the store has now, not what it had when the fault was made.
+- (void)_apxWake {
+  if (!self.fault) return;
+  NSDictionary *row = [self.managedObjectContext _apxStored:self.objectID._apxKey];
+  if (row) self._apxCommitted = row[@"values"];
+  self.fault = NO;
+  self._apxValues = self._apxCommitted;
+  [self awakeFromFetch];
+}
 - (id)primitiveValueForKey:(NSString *)key {
-  if (self.fault) {
-    self.fault = NO;
-    self._apxValues = self._apxCommitted;
-    [self awakeFromFetch];
-  }
+  [self _apxWake];
   NSPropertyDescription *property = _entity.propertiesByName[key];
   if ([property isKindOfClass:NSFetchedPropertyDescription.class]) {
     NSFetchRequest *request = [[(NSFetchedPropertyDescription *)property fetchRequest] copy];
@@ -254,15 +337,19 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
       id item = [self.managedObjectContext _apxObject:uuid];
       if (item) [items addObject:item];
     }
-    return r.ordered ? [NSOrderedSet orderedSetWithArray:items] : [NSSet setWithArray:items];
+    // Mutable, as accessors that Xcode once generated change the primitive value in place.
+    return r.ordered ? [NSMutableOrderedSet orderedSetWithArray:items] : [NSMutableSet setWithArray:items];
   }
-  if (!v) return nil;
-  switch (_entity.attributesByName[key].attributeType) {
-    case NSUUIDAttributeType: return [[NSUUID alloc] initWithUUIDString:v];
-    case NSURIAttributeType: return [NSURL URLWithString:v];
-    case NSDecimalAttributeType: return [NSDecimalNumber decimalNumberWithString:v];
-    default: return v;
-  }
+  return ApxLiveValue(_entity.attributesByName[key], v);
+}
+- (BOOL)hasFaultForRelationshipNamed:(NSString *)key {
+  NSRelationshipDescription *r = _entity.relationshipsByName[key];
+  if (!r) [NSException raise:NSInvalidArgumentException format:@"%@ has no relationship %@.", _entity.name, key];
+  return self.fault;
+}
+- (NSArray *)objectIDsForRelationshipNamed:(NSString *)key {
+  id value = [self valueForKey:key];
+  return [members(_entity.relationshipsByName[key], value) valueForKey:@"objectID"];
 }
 - (void)setPrimitiveValue:(id)value forKey:(NSString *)key {
   if (self.fault) [self primitiveValueForKey:key];
@@ -271,7 +358,7 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   if (r) {
     NSMutableArray *ids = [NSMutableArray array];
     for (NSManagedObject *item in members(r, value)) {
-      if (item.managedObjectContext != self.managedObjectContext || item.entity != r.destinationEntity)
+      if (item.managedObjectContext != self.managedObjectContext || ![item.entity isKindOfEntity:r.destinationEntity])
         [NSException raise:NSInvalidArgumentException format:@"Invalid object assigned to relationship %@", key];
       [ids addObject:item.objectID._apxKey];
     }
@@ -281,7 +368,10 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   self._apxValues = values;
 }
 - (id)valueForKey:(NSString *)key {
-  return _entity.propertiesByName[key] ? [self primitiveValueForKey:key] : [super valueForKey:key];
+  NSPropertyDescription *p = _entity.propertiesByName[key];
+  if (!p) return [super valueForKey:key];
+  id value = [self primitiveValueForKey:key];
+  return [_entity.relationshipsByName[key] isToMany] ? [value copy] : value;
 }
 - (void)setValue:(id)v forUndefinedKey:(NSString *)key {
   if (_entity.propertiesByName[key]) [self setValue:v forKey:key];
@@ -302,19 +392,165 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
     [NSException raise:NSInvalidArgumentException format:@"Fetched property %@ is read only.", key];
   id old = [self primitiveValueForKey:key];
   if (old == value || [old isEqual:value]) return;
-  [self _apxWillChange];
   [self willChangeValueForKey:key];
   [self setPrimitiveValue:value forKey:key];
-  NSRelationshipDescription *r = _entity.relationshipsByName[key];
-  if (r.inverseRelationship) {
-    NSArray *before = members(r, old), *after = members(r, value);
-    for (NSManagedObject *o in before)
-      if (![after containsObject:o]) [o _apxLink:self via:r.inverseRelationship add:NO];
-    for (NSManagedObject *o in after)
-      if (![before containsObject:o]) [o _apxLink:self via:r.inverseRelationship add:YES];
-  }
   [self didChangeValueForKey:key];
-  [self.managedObjectContext _apxChanged:self];
+}
+// An app's own accessor wraps a change of the primitive value in these two. Both ways the inverse follows and the object
+// counts as changed.
+- (void)willChangeValueForKey:(NSString *)key {
+  NSPropertyDescription *p = _entity.propertiesByName[key];
+  if (p) {
+    [self _apxWake];
+    [self _apxWillChange];
+    if (!_event) _event = self._apxValues ?: @{};
+    if (_entity.relationshipsByName[key].inverseRelationship) {
+      if (!_before) _before = [NSMutableDictionary dictionary];
+      _before[key] = members(_entity.relationshipsByName[key], [self primitiveValueForKey:key]);
+    }
+  }
+  [super willChangeValueForKey:key];
+}
+- (void)didChangeValueForKey:(NSString *)key {
+  NSRelationshipDescription *r = _entity.relationshipsByName[key];
+  NSArray *before = _before[key];
+  if (before) {
+    [_before removeObjectForKey:key];
+    NSArray *after = members(r, [self primitiveValueForKey:key]);
+    NSSet *old = [NSSet setWithArray:before], *new = [NSSet setWithArray:after];
+    for (NSManagedObject *o in before)
+      if (![new containsObject:o]) [o _apxLink:self via:r.inverseRelationship add:NO];
+    for (NSManagedObject *o in after)
+      if (![old containsObject:o]) [o _apxLink:self via:r.inverseRelationship add:YES];
+  }
+  [super didChangeValueForKey:key];
+  if (_entity.propertiesByName[key]) [self.managedObjectContext _apxChanged:self];
+}
+// Accessors that Xcode generated before iOS 10 announce the change of a set and then make it in the primitive value,
+// which is a copy here.
+- (void)willChangeValueForKey:(NSString *)key withSetMutation:(NSKeyValueSetMutationKind)kind usingObjects:(NSSet *)objects {
+  if (_entity.relationshipsByName[key]) [self willChangeValueForKey:key];
+  else [super willChangeValueForKey:key withSetMutation:kind usingObjects:objects];
+}
+- (void)didChangeValueForKey:(NSString *)key withSetMutation:(NSKeyValueSetMutationKind)kind usingObjects:(NSSet *)objects {
+  if (!_entity.relationshipsByName[key]) { [super didChangeValueForKey:key withSetMutation:kind usingObjects:objects]; return; }
+  NSMutableSet *next = [self primitiveValueForKey:key];
+  switch (kind) {
+    case NSKeyValueUnionSetMutation: [next unionSet:objects]; break;
+    case NSKeyValueMinusSetMutation: [next minusSet:objects]; break;
+    case NSKeyValueIntersectSetMutation: [next intersectSet:objects]; break;
+    case NSKeyValueSetSetMutation: [next setSet:objects]; break;
+  }
+  [self setPrimitiveValue:next forKey:key];
+  [self didChangeValueForKey:key];
+}
+
+- (void)willChange:(NSKeyValueChange)kind valuesAtIndexes:(NSIndexSet *)indexes forKey:(NSString *)key {
+  if (_entity.relationshipsByName[key]) [self willChangeValueForKey:key];
+  else [super willChange:kind valuesAtIndexes:indexes forKey:key];
+}
+- (void)didChange:(NSKeyValueChange)kind valuesAtIndexes:(NSIndexSet *)indexes forKey:(NSString *)key {
+  if (_entity.relationshipsByName[key]) [self didChangeValueForKey:key];
+  else [super didChange:kind valuesAtIndexes:indexes forKey:key];
+}
+// The accessors of modelled properties tell observers themselves.
++ (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key {
+  @synchronized (NSManagedObject.class) {
+    for (NSEntityDescription *e in known.allObjects) if (e.propertiesByName[key] && [self isSubclassOfClass:e._apxClass]) return NO;
+  }
+  return [super automaticallyNotifiesObserversForKey:key];
+}
+
+// ---- Validation ----
+static NSError *invalid(NSManagedObject *o, NSString *key, id value, NSInteger code, NSString *text) {
+  NSMutableDictionary *info = [@{NSValidationObjectErrorKey:o, NSValidationKeyErrorKey:key,
+      NSLocalizedDescriptionKey:[NSString stringWithFormat:@"%@.%@: %@", o.entity.name, key, text]} mutableCopy];
+  info[NSValidationValueErrorKey] = value;
+  return [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:info];
+}
+- (BOOL)validateValue:(id *)value forKey:(NSString *)key error:(NSError **)error {
+  NSPropertyDescription *p = _entity.propertiesByName[key];
+  if (!p) return [super validateValue:value forKey:key error:error];
+  if (![super validateValue:value forKey:key error:error]) return NO;  // the app's own validateKey:error:
+  id v = *value == NSNull.null ? nil : *value;
+  NSRelationshipDescription *r = _entity.relationshipsByName[key];
+  NSError *problem = nil;
+  NSUInteger count = r.toMany ? [v count] : v != nil;
+  if (!count && !p.optional) problem = invalid(self, key, v, NSValidationMissingMandatoryPropertyError, @"a value is required.");
+  else if (r && count && count < r.minCount)
+    problem = invalid(self, key, v, NSValidationRelationshipLacksMinimumCountError, @"too few objects.");
+  else if (r && r.maxCount && count > r.maxCount)
+    problem = invalid(self, key, v, NSValidationRelationshipExceedsMaximumCountError, @"too many objects.");
+  else if (!r && v) {
+    Class cls = NSClassFromString([(NSAttributeDescription *)p attributeValueClassName]);
+    NSAttributeType type = [(NSAttributeDescription *)p attributeType];
+    if (type == NSDecimalAttributeType) cls = NSNumber.class;
+    if (cls && type != NSTransformableAttributeType && ![v isKindOfClass:cls])
+      problem = invalid(self, key, v, NSManagedObjectValidationError,
+                        [NSString stringWithFormat:@"%@ expected, not %@.", NSStringFromClass(cls), NSStringFromClass([v class])]);
+  }
+  NSArray *rules = p.validationPredicates, *warnings = p.validationWarnings;
+  for (NSUInteger i = 0; v && !problem && i < rules.count; i++) {
+    if ([rules[i] evaluateWithObject:v]) continue;
+    BOOL number = [warnings[i] isKindOfClass:NSNumber.class];
+    NSMutableDictionary *info = [invalid(self, key, v, 0, number ? @"the value breaks a rule." : warnings[i]).userInfo mutableCopy];
+    info[NSValidationPredicateErrorKey] = rules[i];
+    problem = [NSError errorWithDomain:NSCocoaErrorDomain code:number ? [warnings[i] integerValue] : NSManagedObjectValidationError userInfo:info];
+  }
+  if (problem && error) *error = problem;
+  return !problem;
+}
+- (NSError *)_apxInvalid:(NSArray<NSError *> *)errors {
+  if (errors.count < 2) return errors.firstObject;
+  return [NSError errorWithDomain:NSCocoaErrorDomain code:NSValidationMultipleErrorsError
+                         userInfo:@{NSDetailedErrorsKey:errors, NSLocalizedDescriptionKey:@"Several values are not valid."}];
+}
+- (BOOL)_apxValidate:(NSError **)error {
+  NSMutableArray *errors = [NSMutableArray array];
+  for (NSPropertyDescription *p in _entity.properties) {
+    if (p.transient || [p isKindOfClass:NSFetchedPropertyDescription.class]) continue;
+    id value = [self valueForKey:p.name], before = value;
+    NSError *problem = nil;
+    if (![self validateValue:&value forKey:p.name error:&problem])
+      [errors addObject:problem ?: invalid(self, p.name, value, NSManagedObjectValidationError, @"not valid.")];
+    else if (value != before) [self setValue:value forKey:p.name];
+  }
+  if (errors.count && error) *error = [self _apxInvalid:errors];
+  return !errors.count;
+}
+- (BOOL)validateForInsert:(NSError **)error { return [self _apxValidate:error]; }
+- (BOOL)validateForUpdate:(NSError **)error { return [self _apxValidate:error]; }
+- (BOOL)validateForDelete:(NSError **)error {
+  for (NSRelationshipDescription *r in _entity.relationshipsByName.allValues) {
+    if (r.deleteRule != NSDenyDeleteRule || !members(r, [self valueForKey:r.name]).count) continue;
+    if (error) *error = invalid(self, r.name, nil, NSValidationRelationshipDeniedDeleteError, @"the relationship denies deletion.");
+    return NO;
+  }
+  return YES;
+}
+- (void)_apxEventOver { _event = nil; }
+- (id)_apxLive:(NSString *)key of:(NSDictionary *)values {
+  NSDictionary *now = self._apxValues;
+  self._apxValues = values;
+  id value = [self valueForKey:key];
+  self._apxValues = now;
+  return value;
+}
+- (NSDictionary *)committedValuesForKeys:(NSArray *)keys {
+  [self _apxWake];
+  NSMutableDictionary *values = [NSMutableDictionary dictionary];
+  for (NSString *key in keys ?: _entity.propertiesByName.allKeys)
+    if (![_entity.propertiesByName[key] isKindOfClass:NSFetchedPropertyDescription.class])
+      values[key] = [self _apxLive:key of:self._apxCommitted ?: @{}] ?: NSNull.null;
+  return values;
+}
+- (NSDictionary *)changedValuesForCurrentEvent {
+  NSMutableDictionary *values = [NSMutableDictionary dictionary];
+  if (_event) for (NSString *key in _entity.propertiesByName) {
+    id current = self._apxValues[key], old = _event[key];
+    if (current != old && ![current isEqual:old]) values[key] = [self _apxLive:key of:_event] ?: NSNull.null;
+  }
+  return values;
 }
 - (NSDictionary *)changedValues {
   NSMutableDictionary *changes = [NSMutableDictionary dictionary];

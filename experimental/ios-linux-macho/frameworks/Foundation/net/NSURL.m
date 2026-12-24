@@ -1,3 +1,4 @@
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "Net_Private.h"
 #import <objc/runtime.h>
 #include <errno.h>
@@ -370,6 +371,14 @@ static NSDate *dateOf(struct timespec t) { return [NSDate dateWithTimeIntervalSi
   if (IS(NSURLFileIdentifierKey)) return @((unsigned long long)st->st_ino);
   if (IS(NSURLLinkCountKey)) return @(st->st_nlink);
   if (IS(NSURLIsUbiquitousItemKey)) return @NO;
+  if (IS(NSURLTypeIdentifierKey) || IS(NSURLContentTypeKey)) {
+    NSString *ext = self.pathExtension;
+    UTType *type = S_ISLNK(st->st_mode)   ? UTTypeSymbolicLink
+                   : S_ISDIR(st->st_mode) ? (ext.length ? [UTType typeWithFilenameExtension:ext conformingToType:UTTypeDirectory] : nil)
+                   : ext.length           ? [UTType typeWithFilenameExtension:ext] : UTTypeData;
+    if (S_ISDIR(st->st_mode) && !type.declared) type = UTTypeFolder;
+    return IS(NSURLContentTypeKey) ? type : type.identifier;
+  }
   if (IS(NSURLDirectoryEntryCountKey))
     return S_ISDIR(st->st_mode) ? @([NSFileManager.defaultManager contentsOfDirectoryAtPath:self.path error:NULL].count) : nil;
   apx_gap([NSString stringWithFormat:@"-[NSURL getResourceValue:forKey:error:]: %@", key].UTF8String);

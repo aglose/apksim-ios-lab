@@ -3,6 +3,7 @@ GAPS = {
     "CoreHaptics: no haptic engine",
     "MediaPlayer: now playing information stays in the app",
     "MediaPlayer: remote controls unavailable",
+    "PassKit: a payment button shows a plain title",
     "PassKit: payment authorization unavailable",
 }
 

@@ -8,7 +8,16 @@ NSString *const NSMigratePersistentStoresAutomaticallyOption = @"NSMigratePersis
 NSNotificationName const NSManagedObjectContextDidSaveNotification = @"NSManagingContextDidSaveChangesNotification",
                          NSManagedObjectContextWillSaveNotification = @"NSManagedObjectContextWillSaveNotification",
                          NSManagedObjectContextObjectsDidChangeNotification =
-                             @"NSObjectsChangedInManagingContextNotification";
+                             @"NSObjectsChangedInManagingContextNotification",
+                         NSPersistentStoreRemoteChangeNotification = @"NSPersistentStoreRemoteChangeNotification";
+NSString *const NSPersistentStoreURLKey = @"storeURL", *const NSPersistentHistoryTokenKey = @"historyToken";
+NSString *const NSStoreTypeKey = @"NSStoreType", *const NSStoreUUIDKey = @"NSStoreUUID",
+                *const NSReadOnlyPersistentStoreOption = @"NSReadOnlyPersistentStoreOption",
+                *const NSPersistentStoreFileProtectionKey = @"NSPersistentStoreFileProtectionKey",
+                *const NSPersistentStoreTimeoutOption = @"NSPersistentStoreTimeoutOption",
+                *const NSPersistentStoreForceDestroyOption = @"NSPersistentStoreForceDestroyOption",
+                *const NSSQLiteAnalyzeOption = @"NSSQLiteAnalyzeOption",
+                *const NSSQLiteManualVacuumOption = @"NSSQLiteManualVacuumOption";
 NSString *const NSInsertedObjectsKey = @"inserted", *const NSUpdatedObjectsKey = @"updated",
                 *const NSDeletedObjectsKey = @"deleted", *const NSRefreshedObjectsKey = @"refreshed";
 NSString *const NSValidationObjectErrorKey = @"NSValidationErrorObject", *const NSValidationKeyErrorKey = @"NSValidationErrorKey",
@@ -75,20 +84,8 @@ NSString *const NSInsertedObjectIDsKey = @"inserted_objectIDs", *const NSUpdated
   return self;
 }
 - (void)loadPersistentStoresWithCompletionHandler:(void (^)(NSPersistentStoreDescription *, NSError *))block {
-  for (NSPersistentStoreDescription *d in self.persistentStoreDescriptions) {
-    void (^load)(void) = ^{
-      NSError *error = nil;
-      NSMutableDictionary *options = [d.options mutableCopy];
-      if (!options[NSMigratePersistentStoresAutomaticallyOption])
-        options[NSMigratePersistentStoresAutomaticallyOption] = @(d.shouldMigrateStoreAutomatically);
-      if (!options[NSInferMappingModelAutomaticallyOption])
-        options[NSInferMappingModelAutomaticallyOption] = @(d.shouldInferMappingModelAutomatically);
-      [self.persistentStoreCoordinator addPersistentStoreWithType:d.type configuration:nil URL:d.URL options:options error:&error];
-      block(d, error);
-    };
-    if (d.shouldAddStoreAsynchronously) dispatch_async(dispatch_get_global_queue(0, 0), load);
-    else load();
-  }
+  for (NSPersistentStoreDescription *d in self.persistentStoreDescriptions)
+    [self.persistentStoreCoordinator addPersistentStoreWithDescription:d completionHandler:block];
 }
 - (NSManagedObjectContext *)newBackgroundContext {
   NSManagedObjectContext *c = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
@@ -113,7 +110,7 @@ static NSDictionary *schema(NSManagedObjectModel *model) {
   for (NSEntityDescription *e in model.entities) {
     NSMutableDictionary *columns = [NSMutableDictionary dictionary];
     for (NSPropertyDescription *p in e.properties) {
-      if (p.transient) continue;
+      if (p.transient || !p.name) continue;
       if ([p isKindOfClass:NSAttributeDescription.class])
         columns[p.name] = @[@([e.attributesByName[p.name] attributeType]), @(p.optional)];
       else {
@@ -159,6 +156,7 @@ static BOOL wellFormed(NSDictionary *rows, NSDictionary *schema) {
           case NSStringAttributeType: case NSUUIDAttributeType: case NSURIAttributeType:
           case NSDecimalAttributeType: cls = NSString.class; break;
           case NSDateAttributeType: cls = NSDate.class; break;
+          case NSTransformableAttributeType:
           case NSBinaryDataAttributeType: cls = NSData.class; break;
           case NSInteger16AttributeType: case NSInteger32AttributeType: case NSInteger64AttributeType:
           case NSDoubleAttributeType: case NSFloatAttributeType: case NSBooleanAttributeType: cls = NSNumber.class; break;
@@ -171,48 +169,164 @@ static BOOL wellFormed(NSDictionary *rows, NSDictionary *schema) {
   return YES;
 }
 
+// The changes that need no mapping model: properties and entities that are new, gone or renamed, and other cardinalities.
+static BOOL converts(NSArray *from, NSArray *to) {
+  if (from.count != to.count) return NO;
+  return [from[0] isEqual:to[0]] && (from.count == 2 || [to[1] boolValue] || ![from[1] boolValue]);  // to-many to to-one drops objects
+}
+static NSString *sourceEntity(NSEntityDescription *e, NSDictionary *old) {
+  if (old[e.name]) return e.name;
+  return e.renamingIdentifier && old[e.renamingIdentifier] ? e.renamingIdentifier : nil;
+}
+static NSString *sourceField(NSPropertyDescription *p, NSDictionary *columns) {
+  if (columns[p.name]) return p.name;
+  return p.renamingIdentifier && columns[p.renamingIdentifier] ? p.renamingIdentifier : nil;
+}
+static NSArray *renamedType(NSArray *type, NSManagedObjectModel *model, NSDictionary *old) {
+  if (type.count != 6) return type;
+  for (NSEntityDescription *e in model.entities)
+    if ([e.name isEqual:type[0]]) {
+      NSMutableArray *source = [type mutableCopy];
+      source[0] = sourceEntity(e, old) ?: type[0];
+      return source;
+    }
+  return type;
+}
+// Nil when the change needs a mapping model of its own.
 static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary *current, NSManagedObjectModel *model) {
+  NSMutableDictionary<NSString *, NSEntityDescription *> *targets = [NSMutableDictionary dictionary];
+  for (NSEntityDescription *e in model.entities) if (sourceEntity(e, old)) targets[sourceEntity(e, old)] = e;
   NSMutableDictionary *result = [NSMutableDictionary dictionary];
   for (NSString *key in rows) {
-    NSString *name = rows[key][@"entity"];
-    NSEntityDescription *e = model.entitiesByName[name];
-    if (!e) return nil;
+    NSString *source = rows[key][@"entity"];
+    NSEntityDescription *e = targets[source];
+    if (!e) continue;
     NSMutableDictionary *values = [NSMutableDictionary dictionary];
-    for (NSString *field in current[name]) {
+    for (NSString *field in current[e.name]) {
       NSPropertyDescription *p = e.propertiesByName[field];
-      NSString *source = old[name][field] ? field : p.renamingIdentifier;
-      id type = source ? old[name][source] : nil;
-      if (type && ![type isEqual:current[name][field]]) return nil;
-      id v = type ? rows[key][@"values"][source] : e._apxDefaults[field];
-      if (!v && !p.optional && ![e.relationshipsByName[field] isToMany]) return nil;
+      NSString *name = sourceField(p, old[source]);
+      NSArray *type = name ? old[source][name] : nil;
+      if (type && !converts(type, renamedType(current[e.name][field], model, old))) return nil;
+      id v = type ? rows[key][@"values"][name] : nil;
+      NSRelationshipDescription *r = e.relationshipsByName[field];
+      if (r && v) {
+        NSMutableArray *kept = [NSMutableArray array];
+        for (NSString *uuid in [type[1] boolValue] ? v : @[v]) if (rows[uuid] && targets[rows[uuid][@"entity"]]) [kept addObject:uuid];
+        v = r.toMany ? kept : kept.firstObject;
+      }
+      if (!v) v = e._apxDefaults[field];
+      if (!v && !p.optional && !r.toMany) return nil;
       if (v) values[field] = v;
     }
-    result[key] = @{@"entity":name, @"values":values};
+    result[key] = @{@"entity":e.name, @"values":values};
   }
   return result;
 }
 
+static NSHashTable<NSPersistentStore *> *opened;  // under a lock on NSPersistentStore's class
+
+@interface NSPersistentStore ()
+@property (readwrite, weak) NSPersistentStoreCoordinator *persistentStoreCoordinator;
+@end
 @implementation NSPersistentStore {
   sqlite3 *_db;
+  sqlite3_stmt *_version;
+  int64_t _seen;  // SQLite's count of the changes that others made to the file
   NSDictionary *_rows, *_schema;
   sqlite3_int64 _revision;
   NSArray *_history;
-  BOOL _tracking;
+  NSMutableDictionary *_extra;  // what the app put into the metadata
+  BOOL _tracking, _announces, _lost;
 }
-- (void)dealloc { if (_db) sqlite3_close(_db); }
-- (NSDictionary *)_apxRows { @synchronized (self) { return _rows; } }
-- (NSArray *)_apxHistory { @synchronized (self) { return _tracking ? _history : nil; } }
-- (BOOL)_apxPrune:(NSArray *)records replacing:(NSArray *)previous error:(NSError **)error {
+- (void)dealloc {
+  sqlite3_finalize(_version);
+  if (_db) sqlite3_close(_db);
+}
+- (NSString *)configurationName { return @"PF_DEFAULT_CONFIGURATION_NAME"; }
+- (NSDictionary *)_apxRows { @synchronized (self) { [self _apxCatchUp]; return _rows; } }
+- (NSArray *)_apxHistory { @synchronized (self) { [self _apxCatchUp]; return _tracking ? _history : nil; } }
+- (NSDictionary *)metadata {
   @synchronized (self) {
-    if (_history != previous) return ApxDataError(error, NSCoreDataError, @"History changed during prune.");
-    return [self _apxWrite:_rows history:records error:error];
+    NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:_extra ?: @{}];
+    all[NSStoreTypeKey] = _type;
+    all[NSStoreUUIDKey] = _identifier;
+    all[@"apxSchema"] = _schema;
+    return [all copy];
   }
 }
-// Small test stores use one atomic snapshot. A stale writer must fail, including
-// when another coordinator opened the same file and has since committed.
-- (BOOL)_apxCommit:(NSDictionary *)rows replacing:(NSDictionary *)old context:(NSManagedObjectContext *)context error:(NSError **)error {
+- (void)setMetadata:(NSDictionary *)metadata {
   @synchronized (self) {
-    if (_rows != old) return ApxDataError(error, NSCoreDataError, @"Concurrent save. Retry the transaction.");
+    _extra = [metadata mutableCopy];
+    [_extra removeObjectsForKeys:@[NSStoreTypeKey, NSStoreUUIDKey, @"apxSchema"]];
+    [self _apxCatchUp];
+    NSError *error;
+    if (![self _apxWrite:_rows history:_history moved:NULL error:&error]) NSLog(@"The metadata of the store was not saved: %@", error);
+  }
+}
+// Another coordinator, or another process, may have written to the file since.
+- (void)_apxCatchUp {
+  if (!_db || !_revision || _lost) return;
+  if (!_version && sqlite3_prepare_v2(_db, "PRAGMA data_version", -1, &_version, NULL) != SQLITE_OK) return;
+  int64_t seen = sqlite3_step(_version) == SQLITE_ROW ? sqlite3_column_int64(_version, 0) : _seen;
+  sqlite3_reset(_version);
+  if (seen == _seen) return;
+  _seen = seen;
+  sqlite3_int64 revision = 0;
+  NSDictionary *snapshot = [self _apxRead:&revision];
+  if (revision == _revision) return;
+  if (!snapshot || ![_schema isEqual:snapshot[@"schema"]] || ![_identifier isEqual:snapshot[@"id"]]) {
+    _lost = YES;  // the saves of this coordinator fail from here on, as the revision tells
+    apx_gap("Core Data: another coordinator migrated or replaced a store that is open");
+    return;
+  }
+  [self _apxTake:snapshot revision:revision];
+}
+- (void)_apxTake:(NSDictionary *)snapshot revision:(sqlite3_int64)revision {
+  _identifier = snapshot[@"id"];
+  _rows = snapshot[@"rows"];
+  _history = snapshot[@"history"] ?: @[];
+  _extra = [snapshot[@"metadata"] mutableCopy];
+  _revision = revision;
+}
+// Nil for a file without a snapshot (revision 0) and for a damaged one.
+- (NSDictionary *)_apxRead:(sqlite3_int64 *)revision {
+  sqlite3_stmt *stmt = NULL;
+  NSData *data = nil;
+  *revision = -1;
+  if (sqlite3_prepare_v2(_db, "SELECT data,revision FROM apx_coredata WHERE id=1", -1, &stmt, NULL) != SQLITE_OK) return nil;
+  int status = sqlite3_step(stmt);
+  if (status == SQLITE_ROW) {
+    data = [NSData dataWithBytes:sqlite3_column_blob(stmt, 0) length:sqlite3_column_bytes(stmt, 0)];
+    *revision = sqlite3_column_int64(stmt, 1);
+  } else if (status == SQLITE_DONE) *revision = 0;
+  sqlite3_finalize(stmt);
+  NSDictionary *snapshot = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
+  if (![snapshot isKindOfClass:NSDictionary.class] || ![snapshot[@"rows"] isKindOfClass:NSDictionary.class] ||
+      ![snapshot[@"id"] isKindOfClass:NSString.class] || ![snapshot[@"schema"] isKindOfClass:NSDictionary.class] || *revision < 1 ||
+      !wellFormed(snapshot[@"rows"], snapshot[@"schema"]) ||
+      (snapshot[@"metadata"] && ![snapshot[@"metadata"] isKindOfClass:NSDictionary.class]) ||
+      (snapshot[@"history"] && !ApxValidHistory(snapshot[@"history"], *revision))) return nil;
+  return snapshot;
+}
+- (BOOL)_apxPrune:(NSArray *)records replacing:(NSArray *)previous error:(NSError **)error {
+  @synchronized (self) {
+    [self _apxCatchUp];
+    if (_history != previous) return ApxDataError(error, NSCoreDataError, @"History changed during prune.");
+    return [self _apxWrite:_rows history:records moved:NULL error:error];
+  }
+}
+// The store is one atomic snapshot. Whoever built the next one on an older snapshot is told so and builds it again; only
+// the caller knows which objects matter to it.
+- (BOOL)_apxCommit:(NSDictionary *)rows replacing:(NSDictionary *)old context:(NSManagedObjectContext *)context
+             moved:(BOOL *)moved error:(NSError **)error {
+  if (moved) *moved = NO;
+  @synchronized (self) {
+    if (_readOnly) return ApxDataError(error, NSPersistentStoreSaveError, @"The store is read only.");
+    [self _apxCatchUp];
+    if (_rows != old) {
+      if (moved) *moved = YES;
+      return ApxDataError(error, NSManagedObjectMergeError, @"The store changed during the save.");
+    }
     if (!wellFormed(rows, _schema))
       return ApxDataError(error, NSManagedObjectValidationError, @"Invalid value for the store's schema.");
     NSArray *next = _history;
@@ -220,84 +334,140 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
       NSDictionary *record = ApxTransaction(old, rows, _revision + 1, context);
       if (record) next = [_history arrayByAddingObject:record];
     }
-    return [self _apxWrite:rows history:next error:error];
+    if (![self _apxWrite:rows history:next moved:moved error:error]) return NO;
   }
+  [self _apxAnnounce];
+  return YES;
 }
 // Publish both parts only after the same compare-and-swap SQLite write succeeds.
-- (BOOL)_apxWrite:(NSDictionary *)rows history:(NSArray *)history error:(NSError **)error {
+- (BOOL)_apxWrite:(NSDictionary *)rows history:(NSArray *)history moved:(BOOL *)moved error:(NSError **)error {
   if (_db) {
-    NSDictionary *snapshot = @{@"rows":rows, @"schema":_schema, @"id":_identifier, @"history":history};
+    NSDictionary *snapshot = @{@"rows":rows, @"schema":_schema, @"id":_identifier, @"history":history, @"metadata":_extra ?: @{}};
     NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:snapshot format:NSPropertyListBinaryFormat_v1_0
                                                              options:0 error:error];
     if (!bytes) return NO;
+    if (bytes.length > INT_MAX) return ApxDataError(error, NSPersistentStoreSaveError, @"The store is too large.");
     const char *sql = _revision ? "UPDATE apx_coredata SET data=?1, revision=revision+1 WHERE revision=?2 AND id=1"
-                                : "INSERT INTO apx_coredata(id,data,revision) VALUES(1,?1,1)";
+                                : "INSERT OR IGNORE INTO apx_coredata(id,data,revision) VALUES(1,?1,1)";
     sqlite3_stmt *stmt = NULL;
     BOOL ok = sqlite3_prepare_v2(_db, sql, -1, &stmt, NULL) == SQLITE_OK &&
-              bytes.length <= INT_MAX && sqlite3_bind_blob(stmt, 1, bytes.bytes, (int)bytes.length, SQLITE_TRANSIENT) == SQLITE_OK &&
+              sqlite3_bind_blob(stmt, 1, bytes.bytes, (int)bytes.length, SQLITE_TRANSIENT) == SQLITE_OK &&
               (!_revision || sqlite3_bind_int64(stmt, 2, _revision) == SQLITE_OK) &&
-              sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(_db) == 1;
+              sqlite3_step(stmt) == SQLITE_DONE;
     sqlite3_finalize(stmt);
-    if (!ok) return ApxDataError(error, NSCoreDataError, @"Could not write the SQLite store or it changed on disk.");
+    if (!ok) return ApxDataError(error, NSPersistentStoreSaveError,
+                                 [NSString stringWithFormat:@"Could not write the store: %s.", sqlite3_errmsg(_db)]);
+    if (sqlite3_changes(_db) != 1) {
+      if (moved) *moved = !_lost;
+      return ApxDataError(error, NSManagedObjectMergeError, @"Somebody else changed the store.");
+    }
   }
   _revision++;
   _history = [history copy];
   _rows = [rows copy];
   return YES;
 }
+// To every coordinator in this process that has the file open and asked for it.
+- (void)_apxAnnounce {
+  NSArray *stores;
+  @synchronized (NSPersistentStore.class) { stores = opened.allObjects; }
+  for (NSPersistentStore *s in stores) {
+    if (!s->_announces || (s != self && !(_db && s->_db && [s->_URL.path isEqual:_URL.path]))) continue;
+    NSPersistentStoreCoordinator *coordinator = s.persistentStoreCoordinator;
+    if (!coordinator) continue;
+    NSMutableDictionary *info = [@{NSStoreUUIDKey:_identifier} mutableCopy];
+    info[NSPersistentStoreURLKey] = s->_URL;
+    info[NSPersistentHistoryTokenKey] = ApxHistoryToken(_identifier, [[s _apxHistory].lastObject[@"number"] longLongValue]);
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      [NSNotificationCenter.defaultCenter postNotificationName:NSPersistentStoreRemoteChangeNotification object:coordinator userInfo:info];
+    });
+  }
+}
 - (BOOL)_apxOpen:(NSString *)type url:(NSURL *)url model:(NSManagedObjectModel *)model
          options:(NSDictionary *)options error:(NSError **)error {
   _type = [type copy];
-  _URL = url;
+  _URL = [url copy];
+  _options = [options copy];
+  _readOnly = [options[NSReadOnlyPersistentStoreOption] boolValue];
   _rows = @{};
   _tracking = [options[NSPersistentHistoryTrackingKey] boolValue];
+  _announces = [options[NSPersistentStoreRemoteChangeNotificationPostOptionKey] boolValue];
   _history = @[];
   _identifier = NSUUID.UUID.UUIDString;
   _schema = schema(model);
+  @synchronized (NSPersistentStore.class) {
+    if (!opened) opened = [NSHashTable weakObjectsHashTable];
+    [opened addObject:self];
+  }
   if ([type isEqual:NSInMemoryStoreType] || ([type isEqual:NSSQLiteStoreType] && [url.path isEqual:@"/dev/null"])) return YES;
   if (![type isEqual:NSSQLiteStoreType] || !url.isFileURL || !url.path.length) {
     apx_gap("Core Data: only SQLite file and in-memory stores are supported");
-    return ApxDataError(error, NSPersistentStoreOpenError, @"Unsupported store type or URL.");
+    return ApxDataError(error, NSPersistentStoreInvalidTypeError, @"Unsupported store type or URL.");
   }
   if (![NSFileManager.defaultManager createDirectoryAtPath:url.path.stringByDeletingLastPathComponent
                               withIntermediateDirectories:YES attributes:nil error:error]) return NO;
+  if (sqlite3_open(url.path.fileSystemRepresentation, &_db) != SQLITE_OK)
+    return ApxDataError(error, NSPersistentStoreOpenError, @"Could not open the SQLite store.");
+  sqlite3_busy_timeout(_db, 10000);
   BOOL empty = ![NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL].fileSize;
-  if (sqlite3_open(url.path.fileSystemRepresentation, &_db) != SQLITE_OK ||
-      (empty && sqlite3_exec(_db, "CREATE TABLE apx_coredata(id INTEGER PRIMARY KEY,data BLOB,revision INTEGER)",
-                             NULL, NULL, NULL) != SQLITE_OK))
+  if (empty && sqlite3_exec(_db, "CREATE TABLE IF NOT EXISTS apx_coredata(id INTEGER PRIMARY KEY,data BLOB,revision INTEGER)",
+                            NULL, NULL, NULL) != SQLITE_OK)
     return ApxDataError(error, NSPersistentStoreOpenError, @"Could not create the SQLite store.");
-  sqlite3_stmt *stmt = NULL;
-  if (sqlite3_prepare_v2(_db, "SELECT data,revision FROM apx_coredata WHERE id=1", -1, &stmt, NULL) != SQLITE_OK)
-    return ApxDataError(error, NSPersistentStoreOpenError, @"This isn't an apksim Core Data store.");
-  int status = sqlite3_step(stmt);
-  NSData *data = nil;
-  if (status == SQLITE_ROW) {
-    data = [NSData dataWithBytes:sqlite3_column_blob(stmt, 0) length:sqlite3_column_bytes(stmt, 0)];
-    _revision = sqlite3_column_int64(stmt, 1);
-  }
-  sqlite3_finalize(stmt);
-  if (status == SQLITE_DONE) return [self _apxCommit:_rows replacing:_rows context:nil error:error];
-  NSDictionary *snapshot = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
-  if (![snapshot isKindOfClass:NSDictionary.class] || ![snapshot[@"rows"] isKindOfClass:NSDictionary.class] ||
-      ![snapshot[@"id"] isKindOfClass:NSString.class] || ![snapshot[@"schema"] isKindOfClass:NSDictionary.class] || _revision < 1 ||
-      !wellFormed(snapshot[@"rows"], snapshot[@"schema"]) ||
-      (snapshot[@"history"] && !ApxValidHistory(snapshot[@"history"], _revision)))
-    return ApxDataError(error, NSPersistentStoreOpenError, @"Damaged Core Data store.");
-  _identifier = snapshot[@"id"];
-  _rows = snapshot[@"rows"];
-  _history = snapshot[@"history"] ?: @[];
-  if ([_schema isEqual:snapshot[@"schema"]]) return YES;
-  if ([options[NSMigratePersistentStoresAutomaticallyOption] boolValue] && [options[NSInferMappingModelAutomaticallyOption] boolValue]) {
+  for (;;) {
+    sqlite3_int64 revision;
+    NSDictionary *snapshot = [self _apxRead:&revision];
+    if (revision < 0) {
+      if (!empty) apx_gap("Core Data: a SQLite store that this runner did not write");
+      return ApxDataError(error, NSPersistentStoreOpenError, @"This isn't an apksim Core Data store.");
+    }
+    if (revision && !snapshot) return ApxDataError(error, NSPersistentStoreOpenError, @"Damaged Core Data store.");
+    BOOL moved = NO;
+    if (!revision) {
+      if ([self _apxWrite:_rows history:_history moved:&moved error:error]) return YES;
+      if (!moved) return NO;
+      continue;  // another coordinator was first
+    }
+    [self _apxTake:snapshot revision:revision];
+    if ([_schema isEqual:snapshot[@"schema"]]) return YES;
+    if (![options[NSMigratePersistentStoresAutomaticallyOption] boolValue] || ![options[NSInferMappingModelAutomaticallyOption] boolValue])
+      return ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The model used to open the store is incompatible with the one used to create the store.");
     NSDictionary *next = migrate(_rows, snapshot[@"schema"], _schema, model);
-    if (next) return [self _apxCommit:next replacing:_rows context:nil error:error];
+    if (!next) {
+      apx_gap("Core Data: migration that needs a mapping model");
+      return ApxDataError(error, NSMigrationError, @"The change of the model needs a mapping model.");
+    }
+    if ([self _apxWrite:next history:_history moved:&moved error:error]) return YES;
+    if (!moved) return NO;
   }
-  return ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The model and store are incompatible.");
+}
+// For its metadata only: neither a model nor a migration.
+- (BOOL)_apxPeek:(NSURL *)url error:(NSError **)error {
+  _type = NSSQLiteStoreType;
+  _URL = [url copy];
+  sqlite3_int64 revision = -1;
+  NSDictionary *snapshot = sqlite3_open_v2(url.path.fileSystemRepresentation, &_db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK
+      ? [self _apxRead:&revision] : nil;
+  if (!snapshot) return ApxDataError(error, NSPersistentStoreOpenError, @"This isn't an apksim Core Data store.");
+  [self _apxTake:snapshot revision:revision];
+  _schema = snapshot[@"schema"];
+  return YES;
 }
 @end
 
-@implementation NSPersistentStoreCoordinator
+NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPersistentStore *store) {
+  NSManagedObjectID *oid = [NSManagedObjectID new];
+  oid._apxKey = key;
+  oid.entity = entity;
+  oid.persistentStore = store;
+  return oid;
+}
+
+@implementation NSPersistentStoreCoordinator {
+  dispatch_queue_t _queue;
+}
 - (instancetype)initWithManagedObjectModel:(NSManagedObjectModel *)model {
   if ((self = [super init])) {
+    _queue = dispatch_queue_create("NSPersistentStoreCoordinator", NULL);
     _managedObjectModel = model;
     _persistentStores = @[];
   }
@@ -316,24 +486,104 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
       ApxDataError(error, NSPersistentStoreOpenError, @"Only a single store with the default configuration is supported.");
       return nil;
     }
+    NSSet *known = [NSSet setWithArray:@[NSPersistentHistoryTrackingKey, NSPersistentStoreRemoteChangeNotificationPostOptionKey,
+        NSMigratePersistentStoresAutomaticallyOption, NSInferMappingModelAutomaticallyOption, NSReadOnlyPersistentStoreOption,
+        NSPersistentStoreFileProtectionKey, NSPersistentStoreTimeoutOption, NSSQLiteAnalyzeOption, NSSQLiteManualVacuumOption]];
     for (NSString *key in options) {
-      if ([key isEqual:NSPersistentHistoryTrackingKey]) continue;
-      if ([key isEqual:NSPersistentStoreRemoteChangeNotificationPostOptionKey]) {
-        if ([options[key] boolValue]) apx_gap("Core Data: remote change notifications unavailable");
-        continue;
-      }
-      if (![key isEqual:NSMigratePersistentStoresAutomaticallyOption] && ![key isEqual:NSInferMappingModelAutomaticallyOption]) {
-        apx_gap("Core Data: unsupported persistent store option");
-        ApxDataError(error, NSPersistentStoreOpenError, [NSString stringWithFormat:@"Unsupported store option %@", key]);
-        return nil;
-      }
+      if ([known containsObject:key]) continue;  // protection, analysis and vacuum make no difference to this store
+      apx_gap([NSString stringWithFormat:@"Core Data: store option %@", key].UTF8String);
     }
     NSPersistentStore *store = [NSPersistentStore new];
     if (![store _apxOpen:type url:url model:_managedObjectModel options:options error:error]) return nil;
+    store.persistentStoreCoordinator = self;
     _persistentStores = @[store];
     return store;
   }
 }
+- (void)addPersistentStoreWithDescription:(NSPersistentStoreDescription *)d
+                        completionHandler:(void (^)(NSPersistentStoreDescription *, NSError *))block {
+  void (^load)(void) = ^{
+    NSError *error = nil;
+    NSMutableDictionary *options = [d.options mutableCopy];
+    if (!options[NSMigratePersistentStoresAutomaticallyOption])
+      options[NSMigratePersistentStoresAutomaticallyOption] = @(d.shouldMigrateStoreAutomatically);
+    if (!options[NSInferMappingModelAutomaticallyOption])
+      options[NSInferMappingModelAutomaticallyOption] = @(d.shouldInferMappingModelAutomatically);
+    [self addPersistentStoreWithType:d.type configuration:nil URL:d.URL options:options error:&error];
+    block(d, error);
+  };
+  if (d.shouldAddStoreAsynchronously) dispatch_async(dispatch_get_global_queue(0, 0), load);
+  else load();
+}
+- (BOOL)removePersistentStore:(NSPersistentStore *)store error:(NSError **)error {
+  @synchronized (self) {
+    if (![_persistentStores containsObject:store]) return ApxDataError(error, NSCoreDataError, @"The store isn't one of this coordinator's.");
+    _persistentStores = @[];
+    store.persistentStoreCoordinator = nil;
+    return YES;
+  }
+}
+- (NSPersistentStore *)persistentStoreForURL:(NSURL *)url {
+  for (NSPersistentStore *s in _persistentStores) if ([s.URL.path isEqual:url.path]) return s;
+  return nil;
+}
+- (NSURL *)URLForPersistentStore:(NSPersistentStore *)store { return store.URL; }
+- (void)setMetadata:(NSDictionary *)metadata forPersistentStore:(NSPersistentStore *)store { store.metadata = metadata; }
+- (NSDictionary *)metadataForPersistentStore:(NSPersistentStore *)store { return store.metadata; }
+- (NSManagedObjectID *)managedObjectIDForURIRepresentation:(NSURL *)url {
+  NSArray *parts = url.path.pathComponents;  // "/", the entity, "p" and the key
+  NSPersistentStore *store = _persistentStores.firstObject;
+  NSEntityDescription *entity = parts.count == 3 ? _managedObjectModel.entitiesByName[parts[1]] : nil;
+  if (![url.scheme isEqual:@"x-coredata"] || !entity || [url.host caseInsensitiveCompare:store.identifier ?: @""] != NSOrderedSame ||
+      ![parts[2] hasPrefix:@"p"]) return nil;
+  return ApxObjectID([parts[2] substringFromIndex:1], entity, store);
+}
++ (NSPersistentStore *)_apxPeek:(NSURL *)url error:(NSError **)error {
+  NSPersistentStore *store = [NSPersistentStore new];
+  if (![NSFileManager.defaultManager attributesOfItemAtPath:url.path error:error].fileSize) {
+    ApxDataError(error, NSPersistentStoreOpenError, @"There is no store at this URL.");
+    return nil;
+  }
+  return [store _apxPeek:url error:error] ? store : nil;
+}
++ (NSDictionary *)metadataForPersistentStoreOfType:(NSString *)type URL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error {
+  return [self _apxPeek:url error:error].metadata;
+}
+- (BOOL)destroyPersistentStoreAtURL:(NSURL *)url withType:(NSString *)type options:(NSDictionary *)options error:(NSError **)error {
+  if (![type isEqual:NSSQLiteStoreType]) return YES;
+  // GUESS: a phone may leave an empty file. Adding a store at the URL starts anew either way.
+  NSFileManager *files = NSFileManager.defaultManager;
+  if (![files fileExistsAtPath:url.path]) return YES;
+  for (NSString *suffix in @[@"-wal", @"-shm", @"-journal"]) [files removeItemAtPath:[url.path stringByAppendingString:suffix] error:NULL];
+  return [files removeItemAtPath:url.path error:error];
+}
+- (BOOL)replacePersistentStoreAtURL:(NSURL *)destination destinationOptions:(NSDictionary *)destinationOptions
+         withPersistentStoreFromURL:(NSURL *)source sourceOptions:(NSDictionary *)sourceOptions
+                          storeType:(NSString *)type error:(NSError **)error {
+  if (![NSPersistentStoreCoordinator _apxPeek:source error:error] ||
+      ![self destroyPersistentStoreAtURL:destination withType:type options:destinationOptions error:error]) return NO;
+  NSFileManager *files = NSFileManager.defaultManager;
+  return [files createDirectoryAtURL:destination.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:error] &&
+         [files copyItemAtURL:source toURL:destination error:error];
+}
+- (NSPersistentStore *)migratePersistentStore:(NSPersistentStore *)store toURL:(NSURL *)url options:(NSDictionary *)options
+                                     withType:(NSString *)type error:(NSError **)error {
+  @synchronized (self) {
+    if (![_persistentStores containsObject:store]) { ApxDataError(error, NSCoreDataError, @"The store isn't one of this coordinator's."); return nil; }
+    _persistentStores = @[];
+    NSPersistentStore *copy = [self addPersistentStoreWithType:type configuration:nil URL:url options:options error:error];
+    if (copy && ![copy _apxCommit:store._apxRows replacing:copy._apxRows context:nil moved:NULL error:error]) copy = nil;
+    _persistentStores = @[copy ?: store];
+    if (copy) store.persistentStoreCoordinator = nil;
+    return copy;
+  }
+}
+- (void)performBlock:(void (^)(void))block { dispatch_async(_queue, ApxHolding((__bridge void *)_queue, nil, block)); }
+- (void)performBlockAndWait:(NS_NOESCAPE void (^)(void))block { ApxEnter((__bridge void *)_queue, _queue, nil, block); }
+@end
+
+@implementation NSManagedObjectModel (ApxCompatible)
+- (NSDictionary *)_apxSchema { return schema(self); }
 @end
 
 // An inferred mapping is a pair of value schemas. Use the same migration
@@ -347,17 +597,14 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
   NSMappingModel *mapping = [self new];
   mapping->__apxSource = schema(source);
   mapping->__apxDestination = schema(destination);
-  for (NSString *name in mapping->__apxSource) {
-    NSEntityDescription *entity = destination.entitiesByName[name];
+  for (NSEntityDescription *entity in destination.entities) {
+    NSString *name = sourceEntity(entity, mapping->__apxSource);
+    if (!name) continue;
     NSDictionary *columns = mapping->__apxSource[name];
-    if (!entity) {
-      ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"A source entity is missing in the destination.");
-      return nil;
-    }
-    for (NSString *field in mapping->__apxDestination[name]) {
+    for (NSString *field in mapping->__apxDestination[entity.name]) {
       NSPropertyDescription *property = entity.propertiesByName[field];
-      id type = columns[field] ?: (property.renamingIdentifier ? columns[property.renamingIdentifier] : nil);
-      if (type ? ![type isEqual:mapping->__apxDestination[name][field]]
+      NSString *from = sourceField(property, columns);
+      if (from ? !converts(columns[from], renamedType(mapping->__apxDestination[entity.name][field], destination, mapping->__apxSource))
                : (!property.optional && !entity._apxDefaults[field] && !entity.relationshipsByName[field].toMany)) {
         ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The change needs a custom mapping.");
         return nil;
@@ -416,7 +663,7 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
   NSURL *temp = [destinationURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
   NSPersistentStoreCoordinator *output = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:_destinationModel];
   NSPersistentStore *copy = [output addPersistentStoreWithType:destinationType configuration:nil URL:temp options:destinationOptions error:error];
-  BOOL ok = copy && [copy _apxCommit:rows replacing:copy._apxRows context:nil error:error];
+  BOOL ok = copy && [copy _apxCommit:rows replacing:copy._apxRows context:nil moved:NULL error:error];
   @synchronized (self) {
     if (_cancelled) { if (error) *error = _cancelled; _cancelled = nil; ok = NO; }
   }

@@ -80,6 +80,10 @@ BOOL ApxValidHistory(NSArray *history, int64_t revision) {
 }
 @end
 
+NSPersistentHistoryToken *ApxHistoryToken(NSString *store, int64_t number) {
+  return number > 0 ? [[NSPersistentHistoryToken alloc] initApxStore:store number:number] : nil;
+}
+
 @interface NSPersistentHistoryChange ()
 @property NSPersistentHistoryTransaction *_apxOwner;
 @end

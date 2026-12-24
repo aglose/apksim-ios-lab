@@ -37,7 +37,12 @@
 #import <UIKit/UIMenuController.h>
 #import <UIKit/UIPasteboard.h>
 #import <UIKit/UIReferenceLibraryViewController.h>
+#import <UIKit/UIDocument.h>
 #import <UIKit/UIDocumentInteractionController.h>
+#import <UIKit/UIDocumentPickerViewController.h>
+#import <UIKit/UIDragAndDrop.h>
+#import <UIKit/UIFocus.h>
+#import <UIKit/UITargetedPreview.h>
 #import <UIKit/UITimingCurveProvider.h>
 #import <UIKit/UIViewAnimating.h>
 #import <UIKit/UIViewPropertyAnimator.h>

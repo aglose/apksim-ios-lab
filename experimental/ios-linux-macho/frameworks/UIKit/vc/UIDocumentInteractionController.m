@@ -91,6 +91,23 @@ UIWindow *ApxMainWindow(void);
 }
 @end
 
+// The picture or the text in a file, for QuickLook as well.
+UIView *ApxFilePreviewView(NSURL *url, NSString *name) {
+  UIImage *image = [UIImage imageWithContentsOfFile:url.path];
+  if (image) {
+    UIImageView *shown = [[UIImageView alloc] initWithImage:image];
+    shown.contentMode = UIViewContentModeScaleAspectFit;
+    return shown;
+  }
+  NSString *text = url ? [NSString stringWithContentsOfFile:url.path usedEncoding:NULL error:NULL] : nil;
+  if (!text) apx_gap("a preview of anything but pictures and text");
+  UITextView *shown = [[UITextView alloc] initWithFrame:CGRectZero];
+  shown.editable = NO;
+  shown.font = [UIFont systemFontOfSize:14];
+  shown.text = text ?: name;
+  return shown;
+}
+
 @implementation ApxFilePreview
 - (void)viewDidLoad {
   [super viewDidLoad];
@@ -99,21 +116,7 @@ UIWindow *ApxMainWindow(void);
   if (self.navigationController.viewControllers.firstObject == self)
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(_apxDone)];
   self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(_apxShare)];
-  NSString *path = _of.URL.path;
-  UIImage *image = [UIImage imageWithContentsOfFile:path];
-  NSString *text = image ? nil : [NSString stringWithContentsOfFile:path usedEncoding:NULL error:NULL];
-  UIView *shown;
-  if (image) {
-    shown = [[UIImageView alloc] initWithImage:image];
-    shown.contentMode = UIViewContentModeScaleAspectFit;
-  } else {
-    if (!text) apx_gap("UIDocumentInteractionController: a preview of anything but pictures and text");
-    UITextView *t = [[UITextView alloc] initWithFrame:CGRectZero];
-    t.editable = NO;
-    t.font = [UIFont systemFontOfSize:14];
-    t.text = text ?: _of.name;
-    shown = t;
-  }
+  UIView *shown = ApxFilePreviewView(_of.URL, _of.name);
   shown.frame = self.view.bounds;
   shown.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [self.view addSubview:shown];

@@ -1,9 +1,10 @@
 // CryptoKit's operations stay in libcrypto. Buffers belong to the caller and never outlive the call.
 #include "../sdk/include/CryptoKit/Bridge.h"
 #include <limits.h>
+#include <stdint.h>
+#include <string.h>
 #include <openssl/evp.h>
 #include <openssl/ec.h>
-#include <openssl/kdf.h>
 #include <openssl/rand.h>
 
 void *apx_hash_new(const char *name) {
@@ -34,17 +35,26 @@ int apx_hmac(const char *name, ApxBytes key, ApxBytes data, void *out, size_t le
   return EVP_Q_mac(NULL, "HMAC", NULL, name, NULL, bytes(key), key.len, bytes(data), data.len, out, len, &n) && n == len;
 }
 
+// RFC 5869. Not libcrypto's own HKDF, which refuses empty key material and a long `info`; CryptoKit takes both.
 int apx_hkdf(const char *name, ApxBytes key, ApxBytes salt, ApxBytes info, void *out, size_t len) {
-  if (key.len > INT_MAX || salt.len > INT_MAX || info.len > INT_MAX) return 0;
-  EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_HKDF, NULL);
-  size_t n = len;
-  int ok = ctx && EVP_PKEY_derive_init(ctx) == 1 &&
-           EVP_PKEY_CTX_set_hkdf_md(ctx, EVP_get_digestbyname(name)) == 1 &&
-           EVP_PKEY_CTX_set1_hkdf_key(ctx, bytes(key), key.len) == 1 &&
-           EVP_PKEY_CTX_set1_hkdf_salt(ctx, bytes(salt), salt.len) == 1 &&
-           EVP_PKEY_CTX_add1_hkdf_info(ctx, bytes(info), info.len) == 1 &&
-           EVP_PKEY_derive(ctx, out, &n) == 1 && n == len;
-  EVP_PKEY_CTX_free(ctx);
+  const EVP_MD *md = EVP_get_digestbyname(name);
+  size_t size = md ? EVP_MD_get_size(md) : 0, n = 0;
+  if (!size || len > 255 * size || info.len > SIZE_MAX - size - 1) return 0;
+  unsigned char secret[EVP_MAX_MD_SIZE], block[EVP_MAX_MD_SIZE], *input = OPENSSL_malloc(size + info.len + 1);
+  int ok = input && apx_hmac(name, salt, key, secret, size);
+  for (unsigned i = 1; ok && n < len; i++) {  // T(i) = HMAC(secret, T(i - 1) | info | i)
+    size_t before = i > 1 ? size : 0, part = len - n < size ? len - n : size;
+    memcpy(input, block, before);
+    memcpy(input + before, bytes(info), info.len);
+    input[before + info.len] = i;
+    ok = apx_hmac(name, (ApxBytes){secret, size}, (ApxBytes){input, before + info.len + 1}, block, size);
+    memcpy((char *)out + n, block, part);
+    n += part;
+  }
+  OPENSSL_clear_free(input, size + info.len + 1);
+  OPENSSL_cleanse(secret, sizeof secret);
+  OPENSSL_cleanse(block, sizeof block);
+  if (!ok) OPENSSL_cleanse(out, len);
   return ok;
 }
 

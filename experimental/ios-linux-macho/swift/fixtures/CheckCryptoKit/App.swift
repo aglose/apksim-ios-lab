@@ -30,6 +30,18 @@ struct CheckCryptoKit {
                                             salt: Data(0...12), info: Data(240...249), outputByteCount: 42)
         precondition(derived.withUnsafeBytes { Data($0) } ==
             hex("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"))
+        // Nothing given at all, and a long `info`. The first and the last were computed with Python's hmac.
+        func bytes(_ key: SymmetricKey) -> Data { key.withUnsafeBytes { Data($0) } }
+        let empty = SymmetricKey(data: Data()), input = SymmetricKey(data: Data(repeating: 11, count: 22))
+        precondition(bytes(HKDF<SHA256>.deriveKey(inputKeyMaterial: empty, outputByteCount: 32)) ==
+            hex("eb70f01dede9afafa449eee1b1286504e1f62388b3f7dd4f956697b0e828fe18"))
+        // RFC 5869 A.3.
+        precondition(bytes(HKDF<SHA256>.deriveKey(inputKeyMaterial: input, outputByteCount: 42)) ==
+            hex("8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"))
+        precondition(bytes(HKDF<SHA256>.deriveKey(inputKeyMaterial: input, info: Data(count: 100_000), outputByteCount: 40)) ==
+            hex("e8258bb7bd80c8f95fa9294094cda4e7dd0c5b52f8b052c733c4c5cc617e10c043c69b34c028a0a3"))
+        precondition(Data(HMAC<SHA256>.authenticationCode(for: Data(), using: empty)) ==
+            hex("b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"))
 
         // NIST GCM, zero key and one block of zeroes. A changed tag must fail, even for empty plaintext.
         let zeros = Data(count: 16)

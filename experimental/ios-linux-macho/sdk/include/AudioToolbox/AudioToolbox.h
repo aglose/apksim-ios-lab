@@ -1,6 +1,7 @@
 #ifndef APX_AUDIOTOOLBOX_H
 #define APX_AUDIOTOOLBOX_H
-// Short sounds. Audio queues, audio files and audio units are not here.
+// Short sounds. Audio queues and files are not here, and audio units say that there are none.
+#include <AudioToolbox/AudioUnit.h>
 #include <CoreAudioTypes/CoreAudioTypes.h>
 typedef UInt32 SystemSoundID;
 typedef UInt32 AudioServicesPropertyID;

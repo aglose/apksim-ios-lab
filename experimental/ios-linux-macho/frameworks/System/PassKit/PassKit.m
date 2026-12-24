@@ -123,13 +123,45 @@ PKPaymentNetwork const PKPaymentNetworkVPay = @"VPay";
 }
 @end
 
-@implementation PKPaymentButton
+// Its place, its size and its taps are there, so that a screen with one is laid out and answers. What it says is a plain
+// title, not Apple's mark. GUESS: the size it wants.
+@implementation PKPaymentButton {
+  UILabel *_title;
+}
 + (instancetype)buttonWithType:(PKPaymentButtonType)type style:(PKPaymentButtonStyle)style {
   return [[self alloc] initWithPaymentButtonType:type paymentButtonStyle:style];
 }
 - (instancetype)initWithPaymentButtonType:(PKPaymentButtonType)type paymentButtonStyle:(PKPaymentButtonStyle)style {
-  apx_gap("PassKit: payment button unavailable");
-  if ((self = [super initWithFrame:CGRectZero])) self.enabled = NO;
+  apx_gap("PassKit: a payment button shows a plain title");
+  if ((self = [super initWithFrame:CGRectMake(0, 0, 100, 44)])) {
+    BOOL black = style == PKPaymentButtonStyleBlack ||
+                 (style == PKPaymentButtonStyleAutomatic && self.traitCollection.userInterfaceStyle != UIUserInterfaceStyleDark);
+    NSString *verb = type == PKPaymentButtonTypeBuy ? @"Buy with " : type == PKPaymentButtonTypeSetUp ? @"Set up " :
+                     type == PKPaymentButtonTypeInStore ? @"Pay with " : type == PKPaymentButtonTypeDonate ? @"Donate with " : @"";
+    self.backgroundColor = black ? UIColor.blackColor : UIColor.whiteColor;
+    if (style == PKPaymentButtonStyleWhiteOutline) {
+      self.layer.borderWidth = 1;
+      self.layer.borderColor = UIColor.blackColor.CGColor;
+    }
+    self.cornerRadius = 4;
+    self.clipsToBounds = YES;
+    _title = [[UILabel alloc] initWithFrame:self.bounds];
+    _title.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _title.text = [verb stringByAppendingString:@"Apple Pay"];
+    _title.textAlignment = NSTextAlignmentCenter;
+    _title.adjustsFontSizeToFitWidth = YES;
+    _title.textColor = black ? UIColor.whiteColor : UIColor.blackColor;
+    [self addSubview:_title];
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    self.accessibilityLabel = _title.text;
+  }
   return self;
 }
+- (void)setCornerRadius:(CGFloat)radius {
+  _cornerRadius = radius;
+  self.layer.cornerRadius = radius;
+}
+- (CGSize)intrinsicContentSize { return CGSizeMake(MAX(100, _title.intrinsicContentSize.width + 24), 44); }
+- (CGSize)sizeThatFits:(CGSize)size { return self.intrinsicContentSize; }
 @end

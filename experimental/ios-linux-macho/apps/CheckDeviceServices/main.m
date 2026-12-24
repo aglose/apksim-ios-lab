@@ -16,6 +16,12 @@ static void haptics(void) {
   assert(event.eventParameters.firstObject.value == 0.25f);
   CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[event] parameters:@[] error:NULL];
   assert(pattern.duration == 1.25);
+  NSDictionary *ahap = @{@"Version":@1.0, @"Pattern":@[
+    @{@"Event":@{@"Time":@0.0, @"EventType":@"HapticTransient", @"EventParameters":@[@{@"ParameterID":@"HapticIntensity", @"ParameterValue":@0.5}]}},
+    @{@"ParameterCurve":@{@"ParameterID":@"HapticIntensityControl", @"Time":@1.0, @"ParameterCurveControlPoints":@[@{@"Time":@2.0, @"ParameterValue":@1.0}]}}]};
+  pattern = [[CHHapticPattern alloc] initWithDictionary:ahap error:&error];
+  assert(pattern.duration == 3 && [[pattern exportDictionaryAndReturnError:NULL] isEqual:ahap]);
+  assert(![[CHHapticPattern alloc] initWithDictionary:@{@"Pattern":@"none"} error:&error] && error);
 }
 
 static void media(void) {
@@ -29,6 +35,12 @@ static void media(void) {
   MPRemoteCommandCenter *commands = [MPRemoteCommandCenter sharedCommandCenter];
   commands.skipForwardCommand.preferredIntervals = @[@30];
   assert([[MPRemoteCommandCenter sharedCommandCenter].skipForwardCommand.preferredIntervals.firstObject intValue] == 30);
+  commands.likeCommand.active = YES;
+  commands.likeCommand.localizedTitle = @"Like";
+  commands.ratingCommand.maximumRating = 5;
+  commands.changeRepeatModeCommand.currentRepeatType = MPRepeatTypeAll;
+  commands.changeShuffleModeCommand.currentShuffleType = MPShuffleTypeItems;
+  assert(commands.likeCommand.isActive && !commands.dislikeCommand.isActive);
   MPRemoteCommand *play = commands.playCommand;
   assert(play && play != commands.pauseCommand);
   id token = [play addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
@@ -58,6 +70,9 @@ static void payments(void) {
     finished = YES;
   }];
   assert(!finished);
+  // A button on a screen has a size and answers.
+  PKPaymentButton *button = [PKPaymentButton buttonWithType:PKPaymentButtonTypeBuy style:PKPaymentButtonStyleBlack];
+  assert(button.enabled && button.intrinsicContentSize.width >= 100 && button.intrinsicContentSize.height > 0);
   while (!finished) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, true);
 }
 

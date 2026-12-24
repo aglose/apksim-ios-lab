@@ -51,6 +51,18 @@ NSString *const MPNowPlayingInfoPropertyPlaybackQueueIndex = @"MPNowPlayingInfoP
 @end
 @implementation MPChangePlaybackPositionCommandEvent
 @end
+@implementation MPSkipIntervalCommandEvent
+@end
+@implementation MPChangePlaybackRateCommandEvent
+@end
+@implementation MPRatingCommandEvent
+@end
+@implementation MPFeedbackCommandEvent
+@end
+@implementation MPChangeRepeatModeCommandEvent
+@end
+@implementation MPChangeShuffleModeCommandEvent
+@end
 
 // Commands keep the registered blocks until the corresponding token (or all targets) is removed.
 // No external media controls exist, so a selector target never has to be looked up or retained.
@@ -91,6 +103,20 @@ NSString *const MPNowPlayingInfoPropertyPlaybackQueueIndex = @"MPNowPlayingInfoP
   return self;
 }
 @end
+@implementation MPChangePlaybackPositionCommand
+@end
+@implementation MPFeedbackCommand
+- (instancetype)init {
+  if ((self = [super init])) _localizedTitle = _localizedShortTitle = @"";
+  return self;
+}
+@end
+@implementation MPRatingCommand
+@end
+@implementation MPChangeRepeatModeCommand
+@end
+@implementation MPChangeShuffleModeCommand
+@end
 @implementation MPRemoteCommandCenter
 + (instancetype)sharedCommandCenter {
   static MPRemoteCommandCenter *center;
@@ -109,15 +135,15 @@ NSString *const MPNowPlayingInfoPropertyPlaybackQueueIndex = @"MPNowPlayingInfoP
     _togglePlayPauseCommand = [MPRemoteCommand new];
     _nextTrackCommand = [MPRemoteCommand new];
     _previousTrackCommand = [MPRemoteCommand new];
-    _changePlaybackPositionCommand = [MPRemoteCommand new];
+    _changePlaybackPositionCommand = [MPChangePlaybackPositionCommand new];
     _seekBackwardCommand = [MPRemoteCommand new];
     _seekForwardCommand = [MPRemoteCommand new];
-    _likeCommand = [MPRemoteCommand new];
-    _dislikeCommand = [MPRemoteCommand new];
-    _bookmarkCommand = [MPRemoteCommand new];
-    _ratingCommand = [MPRemoteCommand new];
-    _changeRepeatModeCommand = [MPRemoteCommand new];
-    _changeShuffleModeCommand = [MPRemoteCommand new];
+    _likeCommand = [MPFeedbackCommand new];
+    _dislikeCommand = [MPFeedbackCommand new];
+    _bookmarkCommand = [MPFeedbackCommand new];
+    _ratingCommand = [MPRatingCommand new];
+    _changeRepeatModeCommand = [MPChangeRepeatModeCommand new];
+    _changeShuffleModeCommand = [MPChangeShuffleModeCommand new];
     _enableLanguageOptionCommand = [MPRemoteCommand new];
     _disableLanguageOptionCommand = [MPRemoteCommand new];
     _skipForwardCommand = [MPSkipIntervalCommand new];

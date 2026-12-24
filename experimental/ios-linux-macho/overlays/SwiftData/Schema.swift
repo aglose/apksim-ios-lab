@@ -29,6 +29,18 @@ public final class Schema {
         public struct Option: Hashable {
             private let flag: Int
             public static let unique = Self(flag: 1)
+            // About where and how a store keeps the value, which nothing shows.
+            public static let externalStorage = Self(flag: 2)
+            public static let allowsCloudEncryption = Self(flag: 3)
+            public static let preserveValueOnDeletion = Self(flag: 4)
+            public static var spotlight: Self {
+                unavailable("Attribute.Option.spotlight: nothing is indexed")
+                return Self(flag: 5)
+            }
+            public static var ephemeral: Self {
+                unavailable("Attribute.Option.ephemeral: the value is saved")
+                return Self(flag: 6)
+            }
         }
         public let options: [Option]
         public let originalName, hashModifier: String?
@@ -60,6 +72,31 @@ public final class Schema {
 
     public let version: Version
     let types: [any PersistentModel.Type]
+    // How the type of a property goes into a store's description of itself: the same in each run and in each version of a
+    // schema whose models carry the same names.
+    static func describe(_ type: Any.Type) -> String {
+        if let target = type as? any PersistentModel.Type { return "relationship " + String(describing: target) }
+        if let wrapper = type as? RelationshipTarget.Type { return "optional relationship " + String(describing: wrapper.target) }
+        if let collection = type as? any RelationshipCollection.Type { return "relationships " + String(describing: collection.elementModel) }
+        return plain(String(reflecting: type))
+    }
+    // A private or local type's name has the address of its context in it, which differs from run to run.
+    static func plain(_ name: String) -> String {
+        var rest = Substring(name), result = ""
+        while let start = rest.range(of: "(unknown context at "), let end = rest[start.upperBound...].firstIndex(of: ")") {
+            result += rest[..<start.lowerBound] + "(local)"
+            rest = rest[rest.index(after: end)...]
+        }
+        return result + rest
+    }
+    static func isOptional(_ type: Any.Type) -> Bool { type is ExpressibleByNilLiteral.Type }
+
+    public convenience init(versionedSchema: any VersionedSchema.Type) {
+        self.init(versionedSchema.models, version: versionedSchema.versionIdentifier)
+    }
+    public convenience init(_ types: any PersistentModel.Type..., version: Version = Version(1, 0, 0)) {
+        self.init(types, version: version)
+    }
     public init(_ types: [any PersistentModel.Type], version: Version = Version(1, 0, 0)) {
         // A root type also registers its related models. Visit each metatype once:
         // an inverse points back to an entity we have already inspected.
@@ -82,7 +119,19 @@ public final class Schema {
 }
 
 public protocol SchemaProperty {}
-public protocol SchemaMigrationPlan {}
+public protocol VersionedSchema {
+    static var models: [any PersistentModel.Type] { get }
+    static var versionIdentifier: Schema.Version { get }
+}
+public protocol SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] { get }
+    static var stages: [MigrationStage] { get }
+}
+public enum MigrationStage {
+    case lightweight(fromVersion: any VersionedSchema.Type, toVersion: any VersionedSchema.Type)
+    case custom(fromVersion: any VersionedSchema.Type, toVersion: any VersionedSchema.Type,
+                willMigrate: ((ModelContext) throws -> Void)?, didMigrate: ((ModelContext) throws -> Void)?)
+}
 
 public struct PersistentIdentifier: Codable, Hashable, Sendable {
     public let entityName: String
@@ -90,8 +139,22 @@ public struct PersistentIdentifier: Codable, Hashable, Sendable {
 
     init(_ type: any PersistentModel.Type) {
         entityName = String(describing: type)
-        key = UUID()
+        key = Self.newKey()
     }
+
+    // Keys sort in the order the models were made, which is the order of a fetch that asks for none.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var last: UInt64 = 0
+    private static func newKey() -> UUID {
+        lock.lock()
+        last = max(UInt64(Date().timeIntervalSince1970 * 1_000_000), last + 1)
+        let time = last
+        lock.unlock()
+        var bytes = UUID().uuid
+        withUnsafeMutableBytes(of: &bytes) { $0.storeBytes(of: time.bigEndian, as: UInt64.self) }
+        return UUID(uuid: bytes)
+    }
+    static func inOrder(_ a: Self, _ b: Self) -> Bool { a.key.uuidString < b.key.uuidString }
 }
 
 public protocol RelationshipCollection {
@@ -106,11 +169,11 @@ extension Optional: RelationshipCollection where Wrapped: Sequence, Wrapped.Elem
     public typealias PersistentElement = Wrapped.Element
 }
 
-private extension RelationshipCollection {
+extension RelationshipCollection {
     static var elementModel: any PersistentModel.Type { PersistentElement.self }
 }
 
-private protocol RelationshipTarget {
+protocol RelationshipTarget {
     static var target: any PersistentModel.Type { get }
 }
 extension Optional: RelationshipTarget where Wrapped: PersistentModel {

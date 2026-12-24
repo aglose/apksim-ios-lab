@@ -664,6 +664,13 @@ static const char *sh_strsignal(int sig) { return strsignal(signal_of(sig)); }
 // An app may not start processes. A missing function returns 0, which fork's caller would take for being the child.
 static int not_permitted(void) { errno = EPERM; return -1; }
 static int spawn_not_permitted(void) { return EPERM; }
+// Both end what unwinds through code that glibc knows nothing about.
+static int sh_pthread_cancel(pthread_t t) { (void)t; apx_gap("pthread_cancel: the thread goes on"); return apx_to_darwin(ENOTSUP); }
+static int sh_csops(void) { apx_gap("csops: the app's code signature"); errno = EPERM; return -1; }
+static int sh_connectx(void) { apx_gap("connectx"); errno = EOPNOTSUPP; return -1; }
+static int no_fsctl(void) { errno = ENOTTY; return -1; }
+static int sh_vm_remap(void) { apx_gap("vm_remap"); return 5; }  // KERN_FAILURE
+static void sh_icache(void *start, size_t length) { __builtin___clear_cache((char *)start, (char *)start + length); }
 static void *no_stream(void) { errno = EPERM; return NULL; }
 static int zero(void) { return 0; }
 
@@ -683,6 +690,7 @@ static int sh_getpwuid_r(uint32_t uid, DarwinPasswd *out, char *buf, size_t n, D
   if (uid == getuid()) { *out = *mobile(); *found = out; }
   return 0;
 }
+static int sh_getpwnam_r(const char *name, DarwinPasswd *out, char *buf, size_t n, DarwinPasswd **found) { return sh_getpwuid_r(strcmp(name, "mobile") ? getuid() + 1 : getuid(), out, buf, n, found); }
 static size_t sh_confstr(int name, char *out, size_t n) {  // the app's own folder, its tmp and its caches
   const char *data = apx_param("dataDir"), *sub = name == 65537 ? "tmp/" : name == 65538 ? "Library/Caches/" : name == 65536 ? "" : NULL;
   if (!sub || !data) { errno = EINVAL; return 0; }
@@ -1110,8 +1118,11 @@ const ApxSym apx_syms_system[] = {
     AS("_sigemptyset", sh_sigemptyset), AS("_sigfillset", sh_sigfillset), AS("_sigaddset", sh_sigaddset), AS("_sigdelset", sh_sigdelset),
     AS("_sigismember", sh_sigismember), AS("_siginterrupt", zero), AS("_strsignal", sh_strsignal), AS("_fork", not_permitted),
     AS("_vfork", not_permitted), AS("_execv", not_permitted), AS("_execve", not_permitted), AS("_execvp", not_permitted), AS("_execl", not_permitted),
-    AS("_posix_spawn", spawn_not_permitted), AS("_posix_spawnp", spawn_not_permitted), AS("_popen", no_stream), AS("_pclose", not_permitted), X(creat) AS("_ptrace", zero),
-    AS("_issetugid", zero), AS("_getpwuid", sh_getpwuid), AS("_getpwnam", sh_getpwnam), AS("_getpwuid_r", sh_getpwuid_r), AS("_confstr", sh_confstr),
+    AS("_posix_spawn", spawn_not_permitted), AS("_posix_spawnp", spawn_not_permitted), AS("_posix_spawn_file_actions_init", zero), AS("_posix_spawn_file_actions_destroy", zero), AS("_posix_spawn_file_actions_addclose", zero),
+    AS("_posix_spawn_file_actions_adddup2", zero), AS("_posix_spawn_file_actions_addopen", zero), AS("_posix_spawn_file_actions_addinherit_np", zero),
+    AS("_posix_spawnattr_init", zero), AS("_posix_spawnattr_destroy", zero), AS("_posix_spawnattr_setflags", zero), AS("_posix_spawnattr_setsigdefault", zero),
+    AS("_posix_spawnattr_setsigmask", zero), AS("_popen", no_stream), AS("_pclose", not_permitted), X(creat) AS("_ptrace", zero),
+    AS("_issetugid", zero), AS("_getpwuid", sh_getpwuid), AS("_getpwnam", sh_getpwnam), AS("_getpwuid_r", sh_getpwuid_r), AS("_getpwnam_r", sh_getpwnam_r), AS("_confstr", sh_confstr),
     X(getpgrp) X(getpgid) X(getsid) X(nrand48) X(erand48) X(initstate) X(setstate) AS("_arc4random_stir", zero), AS("_arc4random_addrandom", zero),
     X(uuid_clear) X(uuid_copy) X(uuid_compare) X(uuid_is_null) X(uuid_generate) AS("_uuid_generate_random", uuid_generate),
     AS("_uuid_generate_time", uuid_generate), X(uuid_parse) AS("_uuid_unparse", uuid_unparse_upper), X(uuid_unparse_upper) X(uuid_unparse_lower)
@@ -1122,6 +1133,8 @@ const ApxSym apx_syms_system[] = {
     AS("_pthread_setschedparam", zero), AS("_pthread_mutexattr_setprotocol", zero), AS("_pthread_mutexattr_setpshared", zero),
     AS("_pthread_rwlockattr_init", zero), AS("_pthread_rwlockattr_destroy", zero), AS("_pthread_rwlockattr_setpshared", zero),
     AS("_pthread_condattr_init", zero), AS("_pthread_condattr_destroy", zero), AS("_pthread_condattr_setpshared", zero),
+    AS("_pthread_cancel", sh_pthread_cancel), AS("_csops", sh_csops), AS("_connectx", sh_connectx), AS("_fsctl", no_fsctl), AS("_vm_remap", sh_vm_remap), AS("_sys_icache_invalidate", sh_icache),
+    AS("_setgroups", not_permitted), AS("_initgroups", not_permitted), AS("_shm_unlink", not_permitted), AS("_close$NOCANCEL", close),
     AS("_pthread_setcanceltype", zero), AS("_pthread_setcancelstate", zero), AS("_pthread_testcancel", zero), X(pthread_atfork)
     AS("_sched_get_priority_min", lowest_priority), AS("_sched_get_priority_max", highest_priority),
     AS("_pthread_getschedparam", sh_getschedparam), AS("_pthread_attr_getschedparam", sh_attr_getschedparam),

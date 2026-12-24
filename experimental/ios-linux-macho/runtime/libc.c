@@ -808,6 +808,7 @@ static int sh_fpclassify(double x) {
 
 static int sh_fpclassifyf(float x) { return fpclassify(x) == FP_SUBNORMAL ? 5 : sh_fpclassify((double)x); }
 static int sh_isnan(double x) { return isnan(x) != 0; }
+static int sh_isnanf(float x) { return isnan(x) != 0; }
 static int sh_isinf(double x) { return isinf(x) != 0; }
 static int sh_isfinite(double x) { return isfinite(x) != 0; }
 
@@ -1036,7 +1037,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_vprintf", sh_printf), AS("_vfprintf", sh_fprintf), AS("_vsprintf", sh_sprintf), AS("_vsnprintf", sh_snprintf),
     AS("_vasprintf", sh_asprintf), AS("_vsscanf", sh_sscanf), AS("___vsnprintf_chk", sh_vsnprintf_chk),
     AS("___vsprintf_chk", sh_vsprintf_chk),
-    X(puts) X(putchar) X(fputs) X(fputc) X(putc) X(fopen) X(fdopen) X(freopen) X(fclose) X(fflush) X(feof) X(ferror) X(clearerr)
+    X(puts) X(putchar) X(fputs) X(fputc) X(putc) X(fopen) X(fdopen) AS("_fopen$DARWIN_EXTSN", fopen), AS("_fdopen$DARWIN_EXTSN", fdopen), X(freopen) X(fclose) X(fflush) X(feof) X(ferror) X(clearerr)
     X(fseek) X(fseeko) X(fgetc) X(getc) X(getchar) X(ungetc) X(fileno) X(ftell) X(ftello) X(rewind) AS("_perror", sh_perror), X(fread) X(fwrite)
     X(fgets) X(getline) X(remove) X(rename) X(setvbuf) X(tmpfile) X(fmemopen) X(open_memstream)
     // stdlib
@@ -1123,7 +1124,7 @@ const ApxSym apx_syms_libc[] = {
     AS("___sincos_stret", sh_sincos), AS("___sincosf_stret", sh_sincosf), AS("___sincospi_stret", sh_sincospi),
     AS("___sincospif_stret", sh_sincospif), AS("___sinpi", sh_sinpi), AS("___cospi", sh_cospi), AS("___tanpi", sh_tanpi), AS("___tanpif", sh_tanpif), AS("___sinpif", sh_sinpif), AS("___cospif", sh_cospif), X(lgamma_r) X(lgammaf_r)
     AS("___fpclassifyd", sh_fpclassify),
-    AS("___fpclassifyf", sh_fpclassifyf), AS("___isnand", sh_isnan), AS("___isinfd", sh_isinf), AS("___isfinited", sh_isfinite), AS("_isnan", sh_isnan), AS("_isinf", sh_isinf),
+    AS("___fpclassifyf", sh_fpclassifyf), AS("___isnand", sh_isnan), AS("___isnanf", sh_isnanf), AS("___isinfd", sh_isinf), AS("___isfinited", sh_isfinite), AS("_isnan", sh_isnan), AS("_isinf", sh_isinf),
     AS("_fabsl", fabs), AS("_sqrtl", sqrt), AS("_floorl", floor), AS("_ceill", ceil), AS("_roundl", round), AS("_powl", pow),
     AS("_fmodl", fmod), AS("_fminl", fmin), AS("_fmaxl", fmax), AS("_logl", log), AS("_expl", exp), AS("_strtold", strtod),
     // os_log

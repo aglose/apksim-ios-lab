@@ -6,31 +6,103 @@
 @end
 @implementation NSPropertyDescription
 - (instancetype)init {
-  if ((self = [super init])) _optional = YES;
+  if ((self = [super init])) {
+    _optional = YES;
+    _validationPredicates = _validationWarnings = @[];
+  }
   return self;
+}
+- (void)setValidationPredicates:(NSArray *)predicates withValidationWarnings:(NSArray *)warnings {
+  if (predicates.count != warnings.count)
+    [NSException raise:NSInvalidArgumentException format:@"Each validation predicate of %@ needs a warning.", self.name];
+  _validationPredicates = [predicates copy] ?: @[];
+  _validationWarnings = [warnings copy] ?: @[];
 }
 @end
 @implementation NSAttributeDescription
+@synthesize attributeValueClassName = _attributeValueClassName;
+- (void)setAttributeValueClassName:(NSString *)name { _attributeValueClassName = [name copy]; }
+- (NSString *)attributeValueClassName {
+  if (_attributeValueClassName) return _attributeValueClassName;
+  switch (_attributeType) {
+    case NSInteger16AttributeType: case NSInteger32AttributeType: case NSInteger64AttributeType:
+    case NSDoubleAttributeType: case NSFloatAttributeType: case NSBooleanAttributeType: return @"NSNumber";
+    case NSDecimalAttributeType: return @"NSDecimalNumber";
+    case NSStringAttributeType: return @"NSString";
+    case NSDateAttributeType: return @"NSDate";
+    case NSBinaryDataAttributeType: return @"NSData";
+    case NSUUIDAttributeType: return @"NSUUID";
+    case NSURIAttributeType: return @"NSURL";
+    default: return nil;
+  }
+}
 @end
 @implementation NSRelationshipDescription
 - (BOOL)isToMany { return _maxCount != 1; }
 @end
 
-@implementation NSEntityDescription
+@interface NSEntityDescription ()
+@property (readwrite, weak) NSEntityDescription *superentity;
+@end
+@implementation NSEntityDescription {
+  NSArray *_own;  // the properties without those of the superentity
+}
 - (instancetype)init {
   if ((self = [super init])) {
     _managedObjectClassName = @"NSManagedObject";
+    _subentities = @[];
+    _uniquenessConstraints = @[];
     self.properties = @[];
   }
   return self;
 }
 @synthesize properties = _properties;
+- (void)setSubentities:(NSArray *)subentities {
+  _subentities = [subentities copy];
+  for (NSEntityDescription *e in _subentities) e.superentity = self;
+  [self _apxInherit];
+}
+- (NSDictionary *)subentitiesByName {
+  return [NSDictionary dictionaryWithObjects:_subentities forKeys:[_subentities valueForKey:@"name"]];
+}
+- (BOOL)isKindOfEntity:(NSEntityDescription *)entity {
+  for (NSEntityDescription *e = self; e; e = e.superentity) if (e == entity) return YES;
+  return NO;
+}
+- (NSArray *)relationshipsWithDestinationEntity:(NSEntityDescription *)entity {
+  NSMutableArray *found = [NSMutableArray array];
+  for (NSRelationshipDescription *r in _relationshipsByName.allValues) if (r.destinationEntity == entity) [found addObject:r];
+  return found;
+}
+- (NSArray *)_apxUnique {
+  NSMutableArray *all = [NSMutableArray array];
+  for (NSEntityDescription *e = self; e; e = e.superentity)
+    for (NSArray *constraint in e.uniquenessConstraints) {
+      NSMutableArray *names = [NSMutableArray array];
+      for (id item in constraint) [names addObject:[item isKindOfClass:NSString.class] ? item : [item name]];
+      if (names.count) [all addObject:names];
+    }
+  return all;
+}
 - (void)setProperties:(NSArray *)properties {
-  _properties = [properties copy];
+  _own = [properties copy];
+  [self _apxInherit];
+}
+- (void)_apxInherit {
+  NSMutableArray *every = [NSMutableArray array];
+  NSSet *names = [NSSet setWithArray:[_own valueForKey:@"name"]];
+  for (NSPropertyDescription *p in self.superentity.properties) if (![names containsObject:p.name]) [every addObject:p];
+  [every addObjectsFromArray:_own];
+  _properties = [every copy];
+  [self _apxIndex];
+  for (NSEntityDescription *e in _subentities) [e _apxInherit];
+}
+- (void)_apxIndex {
   NSMutableDictionary *attrs = [NSMutableDictionary dictionary], *rels = [NSMutableDictionary dictionary];
   NSMutableDictionary *all = [NSMutableDictionary dictionary];
   for (NSPropertyDescription *p in _properties) {
-    p.entity = self;
+    if ([_own indexOfObjectIdenticalTo:p] != NSNotFound) p.entity = self;
+    if (!p.name) continue;
     all[p.name] = p;
     if ([p isKindOfClass:NSAttributeDescription.class]) attrs[p.name] = p;
     if ([p isKindOfClass:NSRelationshipDescription.class]) rels[p.name] = p;
@@ -71,30 +143,100 @@ static id ref(NSArray *objects, __APXArchiverUID *uid) {
   return [uid isKindOfClass:__APXArchiverUID.class] && uid->_value && uid->_value < objects.count
       ? objects[uid->_value] : nil;
 }
+// Whatever a record says beyond what we know of must not be ignored silently: a rule of validation, for example.
+static void leftOver(NSArray *objects, NSDictionary *record, NSSet *known, NSString *owner) {
+  for (NSString *key in record) {
+    if ([known containsObject:key]) continue;
+    id value = [record[key] isKindOfClass:__APXArchiverUID.class] ? ref(objects, record[key]) : record[key];
+    if ([value isKindOfClass:NSDictionary.class] && value[@"NS.objects"]) value = [value[@"NS.objects"] count] ? value : nil;
+    if (!value || [value isEqual:@NO] || [value isEqual:@""]) continue;
+    apx_gap([NSString stringWithFormat:@"Core Data: %@ of %@ in a compiled model", key, owner].UTF8String);
+  }
+}
+// GUESS: no compiled model of ours has constraints, so neither the key nor the form is confirmed. Taken are lists of lists of
+// attribute names, or of attributes; anything else is a gap.
+static NSArray *constraints(NSArray *objects, id list, NSString *owner) {
+  NSMutableArray *all = [NSMutableArray array];
+  NSArray *groups = [list isKindOfClass:NSDictionary.class] ? list[@"NS.objects"] : nil;
+  for (id group in groups) {
+    NSDictionary *members = ref(objects, group);
+    NSMutableArray *names = [NSMutableArray array];
+    for (id item in [members isKindOfClass:NSDictionary.class] ? members[@"NS.objects"] : nil) {
+      id value = ref(objects, item);
+      if ([value isKindOfClass:NSDictionary.class]) value = ref(objects, value[@"NSPropertyName"]);
+      if ([value isKindOfClass:NSString.class]) [names addObject:value];
+    }
+    if (!names.count || names.count != [members[@"NS.objects"] count]) {
+      apx_gap([NSString stringWithFormat:@"Core Data: uniqueness constraints of %@ in a compiled model", owner].UTF8String);
+      return @[];
+    }
+    [all addObject:names];
+  }
+  return all;
+}
+static NSDictionary *userInfo(NSArray *objects, id uid) {
+  NSDictionary *record = ref(objects, uid);
+  if (![record isKindOfClass:NSDictionary.class]) return nil;
+  NSArray *keys = record[@"NS.keys"], *values = record[@"NS.objects"];
+  NSMutableDictionary *info = [NSMutableDictionary dictionary];
+  for (NSUInteger i = 0; i < MIN(keys.count, values.count); i++) {
+    id key = ref(objects, keys[i]), value = ref(objects, values[i]);
+    if ([key isKindOfClass:NSString.class] && [value isKindOfClass:NSString.class]) info[key] = value;
+  }
+  return info;
+}
 static NSArray *readModel(NSData *data) {
   NSDictionary *archive = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
   NSArray *objects = archive[@"$objects"];
   NSDictionary *root = ref(objects, archive[@"$top"][@"root"]);
   NSArray *records = ref(objects, root[@"NSEntities"])[@"NS.objects"];
-  NSMutableDictionary *entities = [NSMutableDictionary dictionary];
+  NSSet *rootKeys = [NSSet setWithArray:@[@"NSEntities", @"CDMCompilerToolVersion", @"CDMCompilerXcodeVersion", @"NSVersionIdentifiers", @"$class"]];
+  leftOver(objects, root, rootKeys, @"the model");
+  NSSet *entityKeys = [NSSet setWithArray:@[@"NSEntityName", @"$class", @"NSClassNameForEntity", @"NSUserInfo", @"NSSubentities",
+      @"NSVersionHashModifier", @"NSProperties", @"NSRenamingIdentifier", @"NSManagedObjectModel", @"NSSuperentity",
+      @"NSUniquenessConstraints", @"NSIsAbstract", @"_P"]];
+  NSSet *propertyKeys = [NSSet setWithArray:@[@"_P", @"NSDestinationEntity", @"NSEntity", @"NSDeleteRule", @"$class", @"NSInverseRelationship",
+      @"_NSInverseRelationshipName", @"NSIsOptional", @"NSMaxCount", @"NSPropertyName", @"NSRenamingIdentifier", @"NSMinCount",
+      @"_NSDestinationEntityName", @"NSIsOrdered", @"NSFlagsKey", @"NSAttributeType", @"NSDefaultValue", @"NSValueTransformerName",
+      @"NSIsTransient", @"NSAttributeValueClassName", @"NSUserInfo", @"NSVersionHashModifier"]];
+  NSMutableDictionary *entities = [NSMutableDictionary dictionary], *supers = [NSMutableDictionary dictionary];
   NSMutableDictionary *relations = [NSMutableDictionary dictionary];
   for (id record in records) {
     NSDictionary *info = ref(objects, record);
     NSEntityDescription *entity = [NSEntityDescription new];
     entity.name = ref(objects, info[@"NSEntityName"]);
-    if (!entity.name.length || ref(objects, info[@"NSSuperentity"])) return nil;
+    if (!entity.name.length) return nil;
+    leftOver(objects, info, entityKeys, entity.name);
+    NSString *super = ref(objects, info[@"NSSuperentity"])[@"NSEntityName"] ? ref(objects, ref(objects, info[@"NSSuperentity"])[@"NSEntityName"]) : nil;
+    if (super) supers[entity.name] = super;
+    entity.abstract = [info[@"NSIsAbstract"] boolValue];
     entity.managedObjectClassName = ref(objects, info[@"NSClassNameForEntity"]) ?: @"NSManagedObject";
+    entity.renamingIdentifier = ref(objects, info[@"NSRenamingIdentifier"]);
+    entity.userInfo = userInfo(objects, info[@"NSUserInfo"]);
+    entity.uniquenessConstraints = constraints(objects, ref(objects, info[@"NSUniquenessConstraints"]), entity.name);
     entities[entity.name] = entity;
     NSMutableArray *properties = [NSMutableArray array];
     for (__APXArchiverUID *uid in ref(objects, info[@"NSProperties"])[@"NS.objects"]) {
       NSDictionary *p = ref(objects, uid);
       NSString *kind = ref(objects, p[@"$class"])[@"$classname"];
       NSPropertyDescription *property;
+      NSString *name = ref(objects, p[@"NSPropertyName"]);
+      if (!name.length) return nil;
       if ([kind isEqual:@"NSAttributeDescription"]) {
         NSAttributeDescription *a = [NSAttributeDescription new];
         a.attributeType = [p[@"NSAttributeType"] unsignedIntegerValue];
-        a.defaultValue = ref(objects, p[@"NSDefaultValue"]);
-        if ([a.defaultValue isKindOfClass:NSDictionary.class]) return nil;
+        a.valueTransformerName = ref(objects, p[@"NSValueTransformerName"]);
+        a.attributeValueClassName = ref(objects, p[@"NSAttributeValueClassName"]);
+        id value = ref(objects, p[@"NSDefaultValue"]);
+        if ([value isKindOfClass:NSDictionary.class]) {
+          // A date, a UUID, a URL or a decimal number: our own unarchiver makes these, and nothing else is asked of it.
+          NSDictionary *one = @{@"$archiver":@"NSKeyedArchiver", @"$version":@100000, @"$objects":objects, @"$top":@{@"root":p[@"NSDefaultValue"]}};
+          NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:one format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+          NSSet *classes = [NSSet setWithArray:@[NSDate.class, NSUUID.class, NSURL.class, NSDecimalNumber.class, NSData.class]];
+          value = bytes ? [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:bytes error:NULL] : nil;
+          if (!value) apx_gap([NSString stringWithFormat:@"Core Data: default value of %@.%@ in a compiled model", entity.name, name].UTF8String);
+        }
+        a.defaultValue = value;
         property = a;
       } else if ([kind isEqual:@"NSRelationshipDescription"]) {
         NSRelationshipDescription *r = [NSRelationshipDescription new];
@@ -104,15 +246,24 @@ static NSArray *readModel(NSData *data) {
         r.deleteRule = [p[@"NSDeleteRule"] unsignedIntegerValue];
         relations[@(uid->_value)] = r;
         property = r;
-      } else return nil;
-      property.name = ref(objects, p[@"NSPropertyName"]);
-      if (!property.name.length) return nil;
+      } else {
+        apx_gap([NSString stringWithFormat:@"Core Data: %@ %@.%@ in a compiled model", kind, entity.name, name].UTF8String);
+        continue;
+      }
+      leftOver(objects, p, propertyKeys, [NSString stringWithFormat:@"%@.%@", entity.name, name]);
+      property.name = name;
       property.optional = [p[@"NSIsOptional"] boolValue];
       property.transient = [p[@"NSIsTransient"] boolValue];
       property.renamingIdentifier = ref(objects, p[@"NSRenamingIdentifier"]);
+      property.userInfo = userInfo(objects, p[@"NSUserInfo"]);
       [properties addObject:property];
     }
     entity.properties = properties;
+  }
+  for (NSString *name in supers) {
+    NSEntityDescription *super = entities[supers[name]];
+    if (!super) return nil;
+    super.subentities = [super.subentities arrayByAddingObject:entities[name]];
   }
   for (NSNumber *i in relations) {
     NSDictionary *p = objects[i.unsignedIntegerValue];
@@ -125,17 +276,56 @@ static NSArray *readModel(NSData *data) {
   return entities.count ? entities.allValues : nil;
 }
 
-@implementation NSManagedObjectModel
+@interface NSManagedObjectModel (ApxCompatible)
+- (NSDictionary *)_apxSchema;
+@end
+@implementation NSManagedObjectModel {
+  NSMutableDictionary<NSString *, NSArray *> *_byConfiguration;
+  NSMutableDictionary<NSString *, NSFetchRequest *> *_templates;
+}
+- (BOOL)isConfiguration:(NSString *)configuration compatibleWithStoreMetadata:(NSDictionary *)metadata {
+  if (configuration) apx_gap("Core Data: multiple stores and named configurations");
+  return [self._apxSchema isEqual:metadata[@"apxSchema"]];
+}
 - (instancetype)init {
-  if ((self = [super init])) self.entities = @[];
+  if ((self = [super init])) {
+    _byConfiguration = [NSMutableDictionary dictionary];
+    _templates = [NSMutableDictionary dictionary];
+    _versionIdentifiers = [NSSet set];
+    self.entities = @[];
+  }
   return self;
 }
++ (NSManagedObjectModel *)modelByMergingModels:(NSArray *)models {
+  NSMutableArray *entities = [NSMutableArray array];
+  for (NSManagedObjectModel *m in models) [entities addObjectsFromArray:m.entities];
+  if (!models.count) return nil;
+  NSManagedObjectModel *model = [self new];
+  model.entities = entities;
+  return model;
+}
+- (NSArray *)configurations { return _byConfiguration.allKeys; }
+- (NSArray *)entitiesForConfiguration:(NSString *)name { return name ? _byConfiguration[name] : _entities; }
+- (void)setEntities:(NSArray *)entities forConfiguration:(NSString *)name {
+  for (id e in entities) if ([_entities indexOfObjectIdenticalTo:e] == NSNotFound)
+    [NSException raise:NSInvalidArgumentException format:@"An entity of configuration %@ is not in the model.", name];
+  _byConfiguration[name] = [entities copy];
+}
+- (NSDictionary *)fetchRequestTemplatesByName { return [_templates copy]; }
+- (NSFetchRequest *)fetchRequestTemplateForName:(NSString *)name { return _templates[name]; }
+- (void)setFetchRequestTemplate:(NSFetchRequest *)request forName:(NSString *)name { _templates[name] = request; }
+- (NSFetchRequest *)fetchRequestFromTemplateWithName:(NSString *)name substitutionVariables:(NSDictionary *)variables {
+  NSFetchRequest *copy = [_templates[name] copy];
+  if (copy.predicate) copy.predicate = [copy.predicate predicateWithSubstitutionVariables:variables];
+  return copy;
+}
+- (id)copyWithZone:(NSZone *)zone { return [NSManagedObjectModel modelByMergingModels:@[self]]; }
 @synthesize entities = _entities;
 - (void)setEntities:(NSArray *)entities {
   _entities = [entities copy];
   NSMutableDictionary *byName = [NSMutableDictionary dictionary];
   for (NSEntityDescription *e in _entities) {
-    byName[e.name] = e;
+    if (e.name) byName[e.name] = e;
     ApxRegisterEntity(e);
   }
   _entitiesByName = [byName copy];
