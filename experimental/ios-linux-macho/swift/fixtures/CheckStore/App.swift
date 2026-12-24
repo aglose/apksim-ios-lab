@@ -25,6 +25,23 @@ struct CheckStore {
         precondition(options.count == 2)
         #endif
 
+        // A client can register accessors before it has a product or a receipt.
+        // This also checks metadata and property getters in an Xcode-built app.
+        var fields: [AnyKeyPath] = [
+            \Product.priceFormatStyle, \Transaction.price,
+            \VerificationResult<Transaction>.jwsRepresentation,
+            \VerificationResult<Product.SubscriptionInfo.RenewalInfo>.jwsRepresentation
+        ]
+        if #available(iOS 16, *) {
+            fields.append(\Transaction.currency)
+            fields.append(\VerificationResult<AppTransaction>.jwsRepresentation)
+            do {
+                _ = try await AppTransaction.shared
+                fatalError("unexpected app transaction")
+            } catch StoreKitError.unsupported {}
+        }
+        precondition(Set(fields).count == fields.count)
+
         let products = try await Product.products(for: ["example.monthly"])
         precondition(products.isEmpty)
         precondition(!AppStore.canMakePayments)

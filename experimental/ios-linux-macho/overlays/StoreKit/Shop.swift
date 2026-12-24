@@ -7,6 +7,14 @@ import UIKit
 @_silgen_name("apx_gap") private func gap(_ text: UnsafePointer<CChar>)
 private func unavailable() { gap("StoreKit: no App Store service") }
 
+private func fields(in data: Data) -> BackingValue {
+  do { return try JSONDecoder().decode(BackingValue.self, from: data) }
+  catch {
+    gap("StoreKit: invalid JSON representation")
+    return .nil
+  }
+}
+
 public enum StoreKitError: Error {
   case unknown, userCancelled, networkError(URLError), systemError(Error), notAvailableInStorefront
   case notEntitled, unsupported, invalidPresentationContext
@@ -57,7 +65,20 @@ public struct Storefront: Identifiable, Hashable, Sendable {
 
 extension VerificationResult: Sendable where SignedType: Sendable {}
 
+// VerificationResult can also hold an unverified payload. Its JWS is
+// still the original string, independent of the verification outcome.
+extension VerificationResult where SignedType == Transaction {
+  public var jwsRepresentation: String { unsafePayloadValue.signedRepresentation }
+}
+extension VerificationResult where SignedType == AppTransaction {
+  public var jwsRepresentation: String { unsafePayloadValue.signedRepresentation }
+}
+extension VerificationResult where SignedType == Product.SubscriptionInfo.RenewalInfo {
+  public var jwsRepresentation: String { unsafePayloadValue.signedRepresentation }
+}
+
 public struct AppTransaction: Sendable {
+  fileprivate let signedRepresentation: String
   public let originalAppVersion: String
   public let originalPurchaseDate: Date
   public let bundleID: String
@@ -71,6 +92,10 @@ public struct Product: Identifiable, Hashable, Sendable {
   public let id: String
   public let displayName, displayPrice, description: String
   public let price: Decimal
+  public let priceFormatStyle: Decimal.FormatStyle.Currency
+  @usableFromInline var priceLocaleStorage: Locale { priceFormatStyle.locale }
+  @usableFromInline var priceLocaleInternal: Locale { priceLocaleStorage }
+  @usableFromInline var backing: BackingValue { fields(in: jsonRepresentation) }
   public let isFamilyShareable: Bool
   public let subscription: SubscriptionInfo?
   public let type: ProductType
@@ -142,6 +167,14 @@ public struct Transaction: Identifiable, Hashable, Sendable {
   public let subscriptionGroupID: String?
   public let jsonRepresentation: Data
   public let price: Decimal?
+  public let currencyCode: String?
+  @available(iOS 16, *)
+  public var currency: Locale.Currency? { currencyCode.map { Locale.Currency($0) } }
+  fileprivate let signedRepresentation: String
+  @usableFromInline var backing: BackingValue { fields(in: jsonRepresentation) }
+  @usableFromInline var priceStorage: Decimal? { price }
+  @available(iOS 16, *)
+  @usableFromInline var currencyStorage: Locale.Currency? { currency }
 
   public struct Transactions: AsyncSequence, Sendable {
     public typealias Element = VerificationResult<Transaction>
@@ -227,6 +260,7 @@ extension Product {
       public let subscriptionOffers: [SubscriptionOffer]
     }
     public struct RenewalInfo: Sendable {
+      fileprivate let signedRepresentation: String
       public let eligibleWinBackOfferIDs: [String]
     }
     public struct RenewalState: RawRepresentable, Hashable, Sendable {
