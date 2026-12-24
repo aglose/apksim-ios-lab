@@ -1,12 +1,64 @@
 #import "Managed_Private.h"
+#include <pthread.h>
 
 id NSErrorMergePolicy, NSMergeByPropertyObjectTrumpMergePolicy, NSMergeByPropertyStoreTrumpMergePolicy,
    NSOverwriteMergePolicy, NSRollbackMergePolicy;
+
+static BOOL conflicts(NSError **error, NSInteger code, NSArray *list, NSString *text) {
+  if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:code
+                                      userInfo:@{NSPersistentStoreSaveConflictsErrorKey:list, NSLocalizedDescriptionKey:text}];
+  return NO;
+}
+
+@implementation NSMergeConflict
+- (instancetype)initWithSource:(NSManagedObject *)source newVersion:(NSUInteger)newVersion oldVersion:(NSUInteger)oldVersion
+                cachedSnapshot:(NSDictionary *)cached persistedSnapshot:(NSDictionary *)persisted {
+  if ((self = [super init])) {
+    _sourceObject = source;
+    _objectSnapshot = [source committedValuesForKeys:nil];
+    _cachedSnapshot = cached;
+    _persistedSnapshot = persisted;
+    _newVersionNumber = newVersion;
+    _oldVersionNumber = oldVersion;
+  }
+  return self;
+}
+@end
 
 @implementation NSMergePolicy
 - (instancetype)initWithMergeType:(NSMergePolicyType)type {
   if ((self = [super init])) _mergeType = type;
   return self;
+}
+- (BOOL)resolveConflicts:(NSArray *)list error:(NSError **)error {
+  NSMutableArray *constraints = [NSMutableArray array], *versions = [NSMutableArray array];
+  for (id c in list) [[c isKindOfClass:NSConstraintConflict.class] ? constraints : versions addObject:c];
+  return (!versions.count || [self resolveOptimisticLockingVersionConflicts:versions error:error]) &&
+         (!constraints.count || [self resolveConstraintConflicts:constraints error:error]);
+}
+// The save itself merges the values, as `mergeType` says.
+- (BOOL)resolveOptimisticLockingVersionConflicts:(NSArray *)list error:(NSError **)error {
+  return _mergeType != NSErrorMergePolicyType || conflicts(error, NSManagedObjectMergeError, list, @"Another context changed this object.");
+}
+// Where the object in memory wins, the one of the store is deleted, and loses its relationships. GUESS, from what open-source
+// apps write merge policies for: only which of the two survives is documented.
+- (BOOL)resolveConstraintConflicts:(NSArray<NSConstraintConflict *> *)list error:(NSError **)error {
+  if (_mergeType == NSErrorMergePolicyType)
+    return conflicts(error, NSManagedObjectConstraintMergeError, list, @"Two objects have the same value for a constraint.");
+  BOOL store = _mergeType == NSMergeByPropertyStoreTrumpMergePolicyType || _mergeType == NSRollbackMergePolicyType;
+  for (NSConstraintConflict *c in list) {
+    NSMutableArray<NSManagedObject *> *losers = [c.conflictingObjects mutableCopy];
+    if (store) { if (!c.databaseObject) [losers removeObjectAtIndex:0]; }
+    else {
+      [losers removeLastObject];
+      if (c.databaseObject) [losers addObject:c.databaseObject];
+    }
+    for (NSManagedObject *o in losers) {
+      if (store && o.updated) [o.managedObjectContext _apxRevert:o keys:_mergeType == NSRollbackMergePolicyType ? nil : c.constraint];
+      else [o.managedObjectContext _apxDrop:o];
+    }
+  }
+  return YES;
 }
 + (NSMergePolicy *)errorMergePolicy { return NSErrorMergePolicy; }
 + (NSMergePolicy *)mergeByPropertyObjectTrumpMergePolicy { return NSMergeByPropertyObjectTrumpMergePolicy; }
@@ -29,7 +81,7 @@ __attribute__((constructor)) static void policies(void) {
 - (instancetype)initWithEntityName:(NSString *)name {
   if ((self = [super init])) {
     _entityName = [name copy];
-    _returnsObjectsAsFaults = YES;
+    _returnsObjectsAsFaults = _includesSubentities = _includesPropertyValues = _includesPendingChanges = YES;
   }
   return self;
 }
@@ -45,21 +97,54 @@ __attribute__((constructor)) static void policies(void) {
   r.resultType = _resultType;
   r.propertiesToFetch = _propertiesToFetch;
   r.returnsObjectsAsFaults = _returnsObjectsAsFaults;
+  r.includesSubentities = _includesSubentities;
+  r.includesPropertyValues = _includesPropertyValues;
+  r.includesPendingChanges = _includesPendingChanges;
+  r.returnsDistinctResults = _returnsDistinctResults;
+  r.shouldRefreshRefetchedObjects = _shouldRefreshRefetchedObjects;
+  r.relationshipKeyPathsForPrefetching = _relationshipKeyPathsForPrefetching;
+  r.propertiesToGroupBy = _propertiesToGroupBy;
+  r.havingPredicate = _havingPredicate;
   return r;
+}
+- (NSArray *)execute:(NSError **)error {
+  NSManagedObjectContext *context = ApxCurrentContext();
+  if (!context) [NSException raise:NSInternalInconsistencyException format:@"-execute: needs a block of a managed object context."];
+  return [context executeFetchRequest:self error:error];
 }
 @end
 
 static BOOL same(id a, id b) { return a == b || [a isEqual:b]; }
-static NSDictionary *merge(NSDictionary *base, NSDictionary *local, NSDictionary *stored, NSMergePolicyType policy) {
-  if (same(base, stored) || policy == NSOverwriteMergePolicyType) return local;
-  if (policy == NSRollbackMergePolicyType) return stored;
-  if (!stored || !local) return policy == NSMergeByPropertyObjectTrumpMergePolicyType ? local : stored;
-  NSMutableDictionary *values = [stored mutableCopy];
+static NSArray *membership(NSArray *base, NSArray *local, NSArray *stored) {
+  if (same(local, base)) return stored;
+  if (same(stored, base)) return local;
+  NSMutableArray *all = [NSMutableArray arrayWithArray:stored ?: @[]];
+  for (id key in base) if (![local containsObject:key]) [all removeObject:key];
+  for (id key in local) if (![base containsObject:key] && ![all containsObject:key]) [all addObject:key];
+  return all;
+}
+// The row to save for an object that changed in the store too; nil deletes it. Members that two contexts gave to one
+// relationship are all kept and are no conflict: the other end says the same. (GUESS: not said for a relationship in the
+// documentation.) `conflict` is what an error policy fails on.
+static NSDictionary *merge(NSEntityDescription *entity, NSDictionary *base, NSDictionary *local, NSDictionary *stored,
+                           NSMergePolicyType policy, BOOL *conflict) {
+  *conflict = NO;
+  if (same(base, stored) || (!local && !stored)) return local;
+  BOOL ours = policy == NSMergeByPropertyObjectTrumpMergePolicyType || policy == NSOverwriteMergePolicyType;
   NSMutableSet *keys = [NSMutableSet setWithArray:local.allKeys];
   [keys addObjectsFromArray:base.allKeys];
+  [keys addObjectsFromArray:stored.allKeys];
+  for (NSString *key in keys)
+    if (!stored || (!same(base[key], stored[key]) && ![entity.relationshipsByName[key] isToMany])) *conflict = YES;
+  if (!stored || !local) return ours || (!*conflict && !local) ? local : stored;
+  if (*conflict && policy == NSRollbackMergePolicyType) return stored;
+  NSMutableDictionary *values = [NSMutableDictionary dictionary];
   for (NSString *key in keys) {
-    if (same(base[key], local[key])) continue;
-    if (policy == NSMergeByPropertyObjectTrumpMergePolicyType || same(stored[key], base[key])) values[key] = local[key];
+    NSRelationshipDescription *r = entity.relationshipsByName[key];
+    if (r.toMany) values[key] = membership(base[key], local[key], stored[key]);
+    else if (policy == NSOverwriteMergePolicyType) values[key] = local[key];
+    else values[key] = same(base[key], local[key]) || (!ours && !same(stored[key], base[key])) ? stored[key] : local[key];
+    if (r.toMany && !r.ordered) values[key] = [values[key] sortedArrayUsingSelector:@selector(compare:)];
   }
   return [values copy];
 }
@@ -78,17 +163,38 @@ static NSDictionary *storedValues(NSEntityDescription *entity, NSDictionary *liv
 static id row(NSManagedObject *o) {
   return @{@"entity":o.entity.name, @"values":storedValues(o.entity, o._apxValues)};
 }
-static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
-  for (NSPropertyDescription *p in o.entity.properties) {
-    if (p.transient) continue;
-    id value = values[p.name];
-    NSRelationshipDescription *r = o.entity.relationshipsByName[p.name];
-    NSUInteger count = r.toMany ? [value count] : (value ? 1 : 0);
-    if ((!count && !p.optional) || (count && (count < r.minCount || (r.maxCount && count > r.maxCount))))
-      return ApxDataError(error, NSManagedObjectValidationError,
-                          [NSString stringWithFormat:@"Invalid value for %@.%@", o.entity.name, p.name]);
-  }
-  return YES;
+// The values with the transient ones that the object has.
+static NSDictionary *withTransients(NSManagedObject *o, NSDictionary *values) {
+  NSMutableDictionary *live = [values mutableCopy];
+  for (NSPropertyDescription *p in o.entity.properties)
+    if (p.transient) live[p.name] = o._apxValues[p.name];
+  return [live copy];
+}
+
+// ---- Queues ----
+typedef struct Held { void *queue; __unsafe_unretained NSManagedObjectContext *context; const struct Held *up; } Held;
+static pthread_key_t heldKey;
+__attribute__((constructor)) static void makeKey(void) { pthread_key_create(&heldKey, NULL); }
+static void within(Held now, NS_NOESCAPE void (^block)(void)) {
+  const void *before = pthread_getspecific(heldKey);
+  pthread_setspecific(heldKey, &now);
+  @try { block(); } @finally { pthread_setspecific(heldKey, before); }
+}
+static void *mainQueue(void) { return (__bridge void *)dispatch_get_main_queue(); }
+void ApxEnter(void *queue, dispatch_queue_t run, NSManagedObjectContext *context, NS_NOESCAPE void (^block)(void)) {
+  const Held *mine = pthread_getspecific(heldKey);
+  BOOL onMain = NSThread.isMainThread, inside = queue == mainQueue() && onMain;
+  for (const Held *h = mine; h && !inside; h = h->up) inside = h->queue == queue;
+  if (inside) { within((Held){queue, context, mine}, block); return; }
+  const Held main = {mainQueue(), nil, mine}, *up = onMain ? &main : mine;
+  dispatch_sync(run, ^{ within((Held){queue, context, up}, block); });
+}
+void (^ApxHolding(void *queue, NSManagedObjectContext *context, void (^block)(void)))(void) {
+  return ^{ @autoreleasepool { within((Held){queue, context, NULL}, block); } };
+}
+NSManagedObjectContext *ApxCurrentContext(void) {
+  for (const Held *h = pthread_getspecific(heldKey); h; h = h->up) if (h->context) return h->context;
+  return nil;
 }
 
 @interface NSManagedObjectContext (ApxBatch)
@@ -122,15 +228,42 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   NSMutableSet *_inserted, *_updated, *_deleted;
   NSMutableSet *_pendingInserts, *_pendingUpdates, *_pendingDeletes, *_pendingRefreshes;
   BOOL _drainScheduled;
+  NSMutableDictionary *_userInfo;
+  NSUndoManager *_undo;
+}
+- (NSMutableDictionary *)userInfo { return _userInfo ?: (_userInfo = [NSMutableDictionary dictionary]); }
+- (NSUndoManager *)undoManager { return _undo; }
+- (void)setUndoManager:(NSUndoManager *)undo {
+  if (undo) apx_gap("Core Data: a context does not register its changes with the undo manager");
+  _undo = undo;
+}
+- (void)setPropagatesDeletesAtEndOfEvent:(BOOL)flag {
+  if (!flag) apx_gap("Core Data: propagatesDeletesAtEndOfEvent = NO");
+  _propagatesDeletesAtEndOfEvent = flag;
+}
+- (void)setShouldDeleteInaccessibleFaults:(BOOL)flag {
+  if (!flag) apx_gap("Core Data: shouldDeleteInaccessibleFaults = NO");
+  _shouldDeleteInaccessibleFaults = flag;
+}
+- (void)detectConflictsForObject:(NSManagedObject *)object { apx_gap("Core Data: detectConflictsForObject:"); }
+- (void)assignObject:(id)object toPersistentStore:(NSPersistentStore *)store {
+  if (store != self._apxStore) [NSException raise:NSInvalidArgumentException format:@"The store isn't one of this context's."];
+}
+- (BOOL)obtainPermanentIDsForObjects:(NSArray<NSManagedObject *> *)objects error:(NSError **)error {
+  if (!self._apxStore) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
+  for (NSManagedObject *o in objects) {
+    o.objectID.persistentStore = self._apxStore;
+    o.objectID.temporaryID = NO;
+  }
+  return YES;
 }
 - (instancetype)initWithConcurrencyType:(NSManagedObjectContextConcurrencyType)type {
   if ((self = [super init])) {
     _mergePolicy = NSErrorMergePolicy;
     _concurrencyType = type;
-    if (type != NSMainQueueConcurrencyType) {
-      _queue = dispatch_queue_create("NSManagedObjectContext", NULL);
-      dispatch_queue_set_specific(_queue, (__bridge void *)self, (__bridge void *)self, NULL);
-    }
+    _shouldDeleteInaccessibleFaults = _propagatesDeletesAtEndOfEvent = YES;
+    _stalenessInterval = -1;
+    _queue = type == NSMainQueueConcurrencyType ? dispatch_get_main_queue() : dispatch_queue_create("NSManagedObjectContext", NULL);
     _objects = [NSMutableDictionary dictionary];
     _inserted = [NSMutableSet set];
     _updated = [NSMutableSet set];
@@ -147,11 +280,12 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
 - (NSSet *)deletedObjects { return [_deleted copy]; }
 - (NSSet *)registeredObjects { return [NSSet setWithArray:_objects.allValues]; }
 - (BOOL)hasChanges { return _inserted.count || _updated.count || _deleted.count; }
-- (void)performBlock:(void (^)(void))block { dispatch_async(_queue ?: dispatch_get_main_queue(), block); }
-- (void)performBlockAndWait:(NS_NOESCAPE void (^)(void))block {
-  if (_queue ? dispatch_get_specific((__bridge void *)self) != NULL : NSThread.isMainThread) block();
-  else dispatch_sync(_queue ?: dispatch_get_main_queue(), block);
+- (BOOL)_apxHas:(NSManagedObject *)o in:(ApxChange)change {
+  return [change == ApxInserted ? _inserted : change == ApxUpdated ? _updated : _deleted containsObject:o];
 }
+- (NSMergePolicyType)_apxPolicy { return [(NSMergePolicy *)_mergePolicy mergeType]; }
+- (void)performBlock:(void (^)(void))block { dispatch_async(_queue, ApxHolding((__bridge void *)_queue, self, block)); }
+- (void)performBlockAndWait:(NS_NOESCAPE void (^)(void))block { ApxEnter((__bridge void *)_queue, _queue, self, block); }
 - (NSManagedObjectModel *)_apxModel {
   return _parentContext ? _parentContext._apxModel : _persistentStoreCoordinator.managedObjectModel;
 }
@@ -173,6 +307,17 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   __block NSDictionary *snapshot;
   [_parentContext performBlockAndWait:^{ snapshot = self->_parentContext._apxSnapshot; }];
   return snapshot;
+}
+- (NSDictionary *)_apxStored:(NSString *)key {
+  if (!_parentContext) return self._apxSource[key];
+  __block NSDictionary *record;
+  [_parentContext performBlockAndWait:^{ record = [self->_parentContext _apxCurrent:key]; }];
+  return record;
+}
+- (NSDictionary *)_apxCurrent:(NSString *)key {
+  NSManagedObject *o = _objects[key];
+  if (o && [_deleted containsObject:o]) return nil;
+  return o && ([_inserted containsObject:o] || [_updated containsObject:o]) ? row(o) : [self _apxStored:key];
 }
 - (NSDictionary *)_apxSnapshot {
   NSMutableDictionary *rows = [self._apxSource mutableCopy];
@@ -220,6 +365,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   if (!_pendingInserts.count && !_pendingUpdates.count && !_pendingDeletes.count && !_pendingRefreshes.count) return;
   NSMutableDictionary *info = [changes([_pendingInserts copy], [_pendingUpdates copy], [_pendingDeletes copy]) mutableCopy];
   if (_pendingRefreshes.count) info[NSRefreshedObjectsKey] = [_pendingRefreshes copy];
+  for (NSSet *objects in @[_pendingInserts, _pendingUpdates]) for (NSManagedObject *o in objects) [o _apxEventOver];
   _pendingInserts = _pendingUpdates = _pendingDeletes = _pendingRefreshes = nil;
   [NSNotificationCenter.defaultCenter postNotificationName:NSManagedObjectContextObjectsDidChangeNotification
                                                      object:self userInfo:info];
@@ -267,6 +413,20 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   }
   [self _apxNotify:@{NSDeletedObjectsKey:[NSSet setWithObject:object]}];
 }
+// Takes an object out without the delete rules: it lost against another one with the same unique values.
+- (void)_apxDrop:(NSManagedObject *)object {
+  for (NSString *name in object.entity.relationshipsByName) [object setValue:nil forKey:name];
+  [_updated removeObject:object];
+  if ([_inserted containsObject:object]) {
+    [_inserted removeObject:object];
+    [self _apxDetach:object];
+  } else [_deleted addObject:object];
+  [self _apxNotify:@{NSDeletedObjectsKey:[NSSet setWithObject:object]}];
+}
+- (void)_apxRevert:(NSManagedObject *)object keys:(NSArray *)keys {
+  NSDictionary *committed = [object committedValuesForKeys:keys];
+  for (NSString *key in committed) [object setValue:committed[key] == NSNull.null ? nil : committed[key] forKey:key];
+}
 - (void)reset {
   NSSet *gone = self.registeredObjects;
   for (NSManagedObject *o in gone) o.managedObjectContext = nil;
@@ -304,12 +464,11 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   }
   return o;
 }
-- (NSManagedObject *)_apxObject:(NSString *)key { return _objects[key] ?: [self _apxObject:key row:self._apxSource[key]]; }
+- (NSManagedObject *)_apxObject:(NSString *)key { return _objects[key] ?: [self _apxObject:key row:[self _apxStored:key]]; }
 - (NSManagedObject *)objectRegisteredForID:(NSManagedObjectID *)oid { return _objects[oid._apxKey]; }
+// Always an object, as documented: whether the store has it shows when a value is read.
 - (NSManagedObject *)objectWithID:(NSManagedObjectID *)oid {
-  NSManagedObject *obj = [self _apxObject:oid._apxKey];
-  if (!obj) [NSException raise:NSInvalidArgumentException format:@"Object not found: %@", oid.URIRepresentation];
-  return obj;
+  return [self _apxObject:oid._apxKey] ?: [self _apxObject:oid._apxKey row:@{@"entity":oid.entity.name, @"values":@{}}];
 }
 - (NSManagedObject *)existingObjectWithID:(NSManagedObjectID *)oid error:(NSError **)error {
   NSManagedObject *o = [self _apxObject:oid._apxKey];
@@ -321,7 +480,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
 }
 - (NSArray *)executeFetchRequest:(NSFetchRequest *)request error:(NSError **)error {
   NSEntityDescription *entity = request.entity ?: self._apxModel.entitiesByName[request.entityName];
-  NSDictionary *rows = self._apxSnapshot;
+  NSDictionary *rows = request.includesPendingChanges ? self._apxSnapshot : self._apxSource;
   if (!entity || !rows) {
     ApxDataError(error, NSCoreDataError, @"Fetch requires an entity and a loaded store.");
     return nil;
@@ -331,25 +490,67 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
     return nil;
   }
   request.entity = entity;
+  NSMutableSet *names = [NSMutableSet setWithObject:entity.name];
+  if (request.includesSubentities)
+    for (NSEntityDescription *e in self._apxModel.entities) if ([e isKindOfEntity:entity]) [names addObject:e.name];
   NSMutableArray *matches = [NSMutableArray array];
-  for (NSString *key in rows) {
-    if (![rows[key][@"entity"] isEqual:entity.name]) continue;
+  // The store decides with its own values, whatever a registered object shows, and a fault stays one. So the objects that
+  // have other values, or none, get those of the store until the request is answered.
+  NSMutableArray<NSManagedObject *> *lent = [NSMutableArray array];
+  NSMutableArray *kept = [NSMutableArray array];  // their own values, null for a fault
+  BOOL needs = request.predicate || request.sortDescriptors.count || request.resultType == NSDictionaryResultType;
+  NSMutableArray *keys = [NSMutableArray array];
+  for (NSString *key in rows) if ([names containsObject:rows[key][@"entity"]]) [keys addObject:key];
+  // Without an order of its own a request gives the objects in the order they were made, the same in every run.
+  [keys sortUsingSelector:@selector(compare:)];
+  for (NSString *key in keys) {
+    BOOL fresh = !_objects[key];
     NSManagedObject *o = [self _apxObject:key row:rows[key]];
-    if (!request.returnsObjectsAsFaults && o.fault) {
-      o._apxValues = o._apxCommitted;
-      o.fault = NO;
-      [o awakeFromFetch];
+    NSDictionary *values = rows[key][@"values"];
+    if (o.fault && ![_deleted containsObject:o]) o._apxCommitted = values;
+    if (needs && (o.fault || !request.includesPendingChanges || !o.hasChanges)) {
+      NSDictionary *own = o.fault ? nil : o._apxValues;
+      if (own != values && (!own || ![storedValues(o.entity, own) isEqual:values])) {
+        [lent addObject:o];
+        [kept addObject:own ?: NSNull.null];
+        o._apxValues = own ? withTransients(o, values) : values;
+        o.fault = NO;
+      }
     }
     if (!request.predicate || [request.predicate evaluateWithObject:o]) [matches addObject:o];
+    else if (fresh) {
+      if (lent.lastObject == o) { [lent removeLastObject]; [kept removeLastObject]; o.fault = YES; }
+      [_objects removeObjectForKey:key];
+      o.managedObjectContext = nil;
+    }
   }
   if (request.sortDescriptors.count) [matches sortUsingDescriptors:request.sortDescriptors];
   NSUInteger start = MIN(matches.count, request.fetchOffset);
   NSUInteger count = matches.count - start;
   if (request.fetchLimit) count = MIN(count, request.fetchLimit);
   NSArray *result = [matches subarrayWithRange:NSMakeRange(start, count)];
-  if (request.resultType == NSCountResultType) return @[@(count)];
-  if (request.resultType == NSManagedObjectIDResultType) return [result valueForKey:@"objectID"];
-  if (request.resultType == NSDictionaryResultType) return ApxDictionaries(request, result, error);
+  if (request.resultType == NSCountResultType) result = @[@(count)];
+  else if (request.resultType == NSManagedObjectIDResultType) result = [result valueForKey:@"objectID"];
+  else if (request.resultType == NSDictionaryResultType) {
+    // Limits are for the dictionaries, which can be fewer than the objects.
+    BOOL fewer = request.propertiesToGroupBy.count || request.returnsDistinctResults;
+    result = ApxDictionaries(request, fewer ? matches : result, error);
+    if (fewer && result) {
+      start = MIN(result.count, request.fetchOffset);
+      count = result.count - start;
+      if (request.fetchLimit) count = MIN(count, request.fetchLimit);
+      result = [result subarrayWithRange:NSMakeRange(start, count)];
+    }
+  }
+  for (NSUInteger i = 0; i < lent.count; i++) {
+    lent[i].fault = kept[i] == NSNull.null;
+    if (kept[i] != NSNull.null) lent[i]._apxValues = kept[i];
+  }
+  if (request.resultType == NSManagedObjectResultType) {
+    if (request.shouldRefreshRefetchedObjects)
+      for (NSManagedObject *o in result) if (!o.fault) [self refreshObject:o mergeChanges:YES];
+    if (!request.returnsObjectsAsFaults) for (NSManagedObject *o in result) [o _apxWake];
+  }
   return result;
 }
 - (NSUInteger)countForFetchRequest:(NSFetchRequest *)request error:(NSError **)error {
@@ -376,18 +577,23 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   for (NSString *key in keys) {
     NSManagedObject *o = _objects[key];
     NSDictionary *record = rows[key];
-    if (!child && o.hasChanges) continue;
+    if (!child && o && [_inserted containsObject:o]) continue;
     if (!record) {
       if (!o) continue;
       [o _apxWillChange];
       [deleted addObject:o];
-      if (child && ![_inserted containsObject:o]) {
-        [_deleted addObject:o];
-        [_updated removeObject:o];
-      } else {
+      [_updated removeObject:o];
+      if (child && ![_inserted containsObject:o]) [_deleted addObject:o];
+      else {
         [_inserted removeObject:o];
+        [_deleted removeObject:o];
         [self _apxDetach:o];
       }
+    } else if (!child && o && [_deleted containsObject:o]) {
+      o._apxCommitted = record[@"values"];
+    } else if (!child && o.fault) {
+      o._apxCommitted = record[@"values"];
+      [updated addObject:o];
     } else if (!o) {
       o = [self _apxObject:key row:record];
       [inserted addObject:o];
@@ -399,16 +605,31 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
       }
     } else {
       [o _apxWillChange];
-      if (!child) o._apxCommitted = record[@"values"];
-      else if (![_inserted containsObject:o]) [_updated addObject:o];
-      o._apxValues = child ? parentValues(o, record[@"values"], edits[key]) : record[@"values"];
-      o.fault = NO;
+      if (child) {
+        if (![_inserted containsObject:o]) [_updated addObject:o];
+        o._apxValues = parentValues(o, record[@"values"], edits[key]);
+        o.fault = NO;
+      } else [self _apxRebase:o on:record[@"values"]];
       [updated addObject:o];
     }
   }
   if (inserted.count || updated.count || deleted.count) [self _apxNotify:changes(inserted, updated, deleted)];
   // Explicit merges finish delivering the change set on the destination queue.
   if (!child) [self processPendingChanges];
+}
+// New values of the store under the changes that were made here, which stay.
+- (void)_apxRebase:(NSManagedObject *)o on:(NSDictionary *)stored {
+  BOOL conflict;
+  NSDictionary *base = storedValues(o.entity, o._apxCommitted ?: @{}), *local = storedValues(o.entity, o._apxValues);
+  NSDictionary *merged = merge(o.entity, base, local, stored, NSMergeByPropertyObjectTrumpMergePolicyType, &conflict);
+  BOOL transient = !same(withTransients(o, base), o._apxCommitted ?: base);
+  NSDictionary *before = o._apxCommitted;
+  o._apxValues = withTransients(o, merged);
+  NSMutableDictionary *committed = [stored mutableCopy];
+  for (NSPropertyDescription *p in o.entity.properties) if (p.transient) committed[p.name] = before[p.name];
+  o._apxCommitted = [committed copy];
+  if (same(merged, stored) && !transient) [_updated removeObject:o];
+  else if (![_inserted containsObject:o] && ![_deleted containsObject:o]) [_updated addObject:o];
 }
 - (NSPersistentStoreResult *)executeRequest:(NSPersistentStoreRequest *)request error:(NSError **)error {
   if ([request isKindOfClass:NSPersistentHistoryChangeRequest.class]) return ApxExecuteHistory(self, (id)request, error);
@@ -441,90 +662,185 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   [self _apxApply:self._apxSource keys:keys childEdits:nil];
 }
 - (void)refreshObject:(NSManagedObject *)o mergeChanges:(BOOL)flag {
-  NSDictionary *stored = self._apxSource[o.objectID._apxKey][@"values"];
-  if (!stored) return;
+  NSDictionary *stored = [self _apxStored:o.objectID._apxKey][@"values"];
+  if (!stored || [_inserted containsObject:o]) return;
   [o _apxWillChange];
-  o._apxValues = flag && !o.fault ? merge(o._apxCommitted, o._apxValues, stored, NSMergeByPropertyObjectTrumpMergePolicyType) : stored;
-  o.fault = !flag;
-  o._apxCommitted = stored;
-  if ([o._apxValues isEqual:stored]) [_updated removeObject:o];
+  if (flag && !o.fault) [self _apxRebase:o on:stored];
+  else {
+    if (!o.fault) [o willTurnIntoFault];
+    o._apxValues = o._apxCommitted = stored;
+    [_updated removeObject:o];
+    BOOL fault = o.fault;
+    o.fault = YES;
+    if (!fault) [o didTurnIntoFault];
+  }
   [self _apxNotify:@{NSRefreshedObjectsKey:[NSSet setWithObject:o]}];
+}
+- (void)refreshAllObjects { for (NSManagedObject *o in _objects.allValues) [self refreshObject:o mergeChanges:YES]; }
+
+// ---- Saving ----
+- (BOOL)_apxValidateAll:(NSError **)error {
+  NSMutableArray *errors = [NSMutableArray array];
+  NSManagedObject *any;
+  for (NSSet *set in @[self.insertedObjects, self.updatedObjects, self.deletedObjects])
+    for (NSManagedObject *o in set) {
+      NSError *problem = nil;
+      BOOL ok = o.deleted ? [o validateForDelete:&problem] : o.inserted ? [o validateForInsert:&problem] : [o validateForUpdate:&problem];
+      if (ok) continue;
+      any = o;
+      if (!problem) ApxDataError(&problem, NSManagedObjectValidationError, @"The object is not valid.");
+      // Not a list inside a list.
+      if (problem.code == NSValidationMultipleErrorsError && problem.userInfo[NSDetailedErrorsKey]) [errors addObjectsFromArray:problem.userInfo[NSDetailedErrorsKey]];
+      else [errors addObject:problem];
+    }
+  if (errors.count && error) *error = [any _apxInvalid:errors];
+  return !errors.count;
+}
+// Objects to be saved that have the same values as others where the model wants them unique. The merge policy settles that,
+// which changes the objects of this context.
+- (NSArray<NSConstraintConflict *> *)_apxDuplicates:(NSDictionary *)old {
+  NSMutableArray *found = [NSMutableArray array];
+  for (NSEntityDescription *entity in self._apxModel.entities) {
+    if (!entity.uniquenessConstraints.count) continue;
+    NSMutableDictionary<NSString *, NSManagedObject *> *local = [NSMutableDictionary dictionary];
+    for (NSSet *set in @[_inserted, _updated])
+      for (NSManagedObject *o in set) if ([o.entity isKindOfEntity:entity]) local[o.objectID._apxKey] = o;
+    if (!local.count) continue;
+    for (NSArray *names in entity._apxUnique) {
+      NSArray *(^tuple)(NSDictionary *) = ^NSArray *(NSDictionary *values) {
+        NSMutableArray *all = [NSMutableArray array];
+        for (NSString *name in names) { if (!values[name]) return nil; [all addObject:values[name]]; }
+        return all;
+      };
+      NSMutableDictionary<NSArray *, NSMutableArray *> *groups = [NSMutableDictionary dictionary];
+      for (NSString *key in [local.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSManagedObject *o = local[key];
+        NSArray *value = tuple(o._apxValues);
+        if (!value) continue;
+        if (!groups[value]) groups[value] = [NSMutableArray array];
+        [groups[value] addObject:o];
+      }
+      NSMutableDictionary<NSArray *, NSString *> *owners = [NSMutableDictionary dictionary];
+      for (NSString *key in old) {
+        NSEntityDescription *e = self._apxModel.entitiesByName[old[key][@"entity"]];
+        if (![e isKindOfEntity:entity] || local[key] || (_objects[key] && [_deleted containsObject:_objects[key]])) continue;
+        NSArray *value = tuple(old[key][@"values"]);
+        if (value && groups[value]) owners[value] = key;
+      }
+      for (NSArray *value in groups) {
+        NSArray *objects = groups[value];
+        NSString *owner = owners[value];
+        if (!owner && objects.count < 2) continue;
+        NSManagedObject *stored = owner ? [self _apxObject:owner row:old[owner]] : nil;
+        if (stored && !stored.fault) [self _apxRebase:stored on:old[owner][@"values"]];
+        NSMutableArray *snapshots = [NSMutableArray array];
+        for (NSManagedObject *o in objects) [snapshots addObject:[o dictionaryWithValuesForKeys:names]];
+        [found addObject:[[NSConstraintConflict alloc] initWithConstraint:names databaseObject:stored
+            databaseSnapshot:[stored dictionaryWithValuesForKeys:names] conflictingObjects:objects conflictingSnapshots:snapshots]];
+      }
+    }
+  }
+  return found;
+}
+- (BOOL)_apxSettleDuplicates:(NSDictionary *)old error:(NSError **)error {
+  for (int round = 0;; round++) {
+    NSArray *list = [self _apxDuplicates:old];
+    if (!list.count) return YES;
+    if (round > 8) return conflicts(error, NSManagedObjectConstraintMergeError, list, @"The merge policy left objects with the same unique values.");
+    if (![_mergePolicy resolveConstraintConflicts:list error:error]) return NO;
+  }
 }
 - (BOOL)save:(NSError **)error {
   if (!self._apxStore) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
   [NSNotificationCenter.defaultCenter postNotificationName:NSManagedObjectContextWillSaveNotification object:self];
-  for (NSManagedObject *o in _objects.allValues) if (o.hasChanges) [o willSave];
+  // What an object changes in willSave is saved too, and those objects are asked as well.
+  NSMutableSet *told = [NSMutableSet set];
+  for (NSUInteger before = NSNotFound; before != told.count;) {
+    before = told.count;
+    for (NSSet *set in @[self.insertedObjects, self.updatedObjects, self.deletedObjects])
+      for (NSManagedObject *o in set) if (![told containsObject:o]) { [told addObject:o]; [o willSave]; }
+  }
   [self processPendingChanges];
-  NSSet *inserted = self.insertedObjects, *updated = self.updatedObjects, *deleted = self.deletedObjects;
-  NSSet *affected = [[inserted setByAddingObjectsFromSet:updated] setByAddingObjectsFromSet:deleted];
-  // Pins constrain reads. A root save must preserve unrelated changes made
-  // since then (including batch writes), and compare touched rows against
-  // their committed values below. The store checks for races during commit.
-  NSDictionary *old = _parentContext ? self._apxSource : self._apxStore._apxRows;
-  NSMutableDictionary *rows = [old mutableCopy];
-  NSMutableSet *keys = [NSMutableSet set];
-  NSMutableDictionary *childEdits = _parentContext ? [NSMutableDictionary dictionary] : nil;
-  for (NSManagedObject *o in affected) {
-    NSString *key = o.objectID._apxKey;
-    [keys addObject:key];
-    if ([deleted containsObject:o]) {
-      for (NSRelationshipDescription *r in o.entity.relationshipsByName.allValues) {
-        if (r.deleteRule != NSDenyDeleteRule) continue;
-        id target = [o valueForKey:r.name];
-        if (r.toMany ? [target count] > 0 : target != nil)
-          return ApxDataError(error, NSManagedObjectValidationError, @"The relationship denies deletion.");
+  if (![self _apxValidateAll:error]) return NO;
+  NSSet *inserted, *updated, *deleted, *affected;
+  NSMutableDictionary *rows;
+  // Another context may save while this one gets ready. Only when it touched the same objects is that a conflict.
+  for (;;) {
+    // Pins constrain reads. A root save must preserve unrelated changes made
+    // since then (including batch writes), and compare touched rows against
+    // their committed values below. The store checks for races during commit.
+    NSDictionary *old = _parentContext ? self._apxSource : self._apxStore._apxRows;
+    if (!_parentContext && ![self _apxSettleDuplicates:old error:error]) return NO;
+    inserted = self.insertedObjects; updated = self.updatedObjects; deleted = self.deletedObjects;
+    affected = [[inserted setByAddingObjectsFromSet:updated] setByAddingObjectsFromSet:deleted];
+    rows = [old mutableCopy];
+    NSMutableSet *keys = [NSMutableSet set];
+    NSMutableArray *clashes = [NSMutableArray array];
+    NSMutableDictionary *childEdits = _parentContext ? [NSMutableDictionary dictionary] : nil;
+    for (NSManagedObject *o in affected) {
+      NSString *key = o.objectID._apxKey;
+      [keys addObject:key];
+      NSDictionary *stored = old[key][@"values"], *values = [deleted containsObject:o] ? nil : row(o)[@"values"];
+      NSDictionary *base = storedValues(o.entity, o._apxCommitted);
+      if (![inserted containsObject:o] && !same(stored, base)) {
+        BOOL conflict;
+        values = merge(o.entity, base, values, stored, self._apxPolicy, &conflict);
+        if (conflict) [clashes addObject:[[NSMergeConflict alloc] initWithSource:o newVersion:stored ? 2 : 0 oldVersion:1
+                                                                  cachedSnapshot:stored persistedSnapshot:nil]];
       }
-    }
-    NSDictionary *stored = old[key][@"values"], *values = [deleted containsObject:o] ? nil : row(o)[@"values"];
-    NSDictionary *base = storedValues(o.entity, o._apxCommitted);
-    if (![inserted containsObject:o] && !same(stored, base)) {
-      NSMergePolicyType type = [_mergePolicy mergeType];
-      if (type == NSErrorMergePolicyType)
-        return ApxDataError(error, NSCoreDataError, @"Another context changed this object.");
-      values = merge(base, values, stored, type);
-    }
-    if (values && !valid(o, values, error)) return NO;
-    if (childEdits && values) {
-      for (NSPropertyDescription *p in o.entity.properties) {
-        if (!p.transient || same(o._apxValues[p.name], o._apxCommitted[p.name])) continue;
-        if (!childEdits[key]) childEdits[key] = [NSMutableDictionary dictionary];
-        childEdits[key][p.name] = o._apxValues[p.name] ?: NSNull.null;
+      if (childEdits && values) {
+        for (NSPropertyDescription *p in o.entity.properties) {
+          if (!p.transient || same(o._apxValues[p.name], o._apxCommitted[p.name])) continue;
+          if (!childEdits[key]) childEdits[key] = [NSMutableDictionary dictionary];
+          childEdits[key][p.name] = o._apxValues[p.name] ?: NSNull.null;
+        }
       }
+      rows[key] = values ? @{@"entity":o.entity.name, @"values":values} : nil;
     }
-    rows[key] = values ? @{@"entity":o.entity.name, @"values":values} : nil;
+    if (clashes.count) {
+      SEL own = @selector(resolveOptimisticLockingVersionConflicts:error:), all = @selector(resolveConflicts:error:);
+      if ([_mergePolicy methodForSelector:own] != [NSMergePolicy instanceMethodForSelector:own] ||
+          [_mergePolicy methodForSelector:all] != [NSMergePolicy instanceMethodForSelector:all])
+        apx_gap("Core Data: a merge policy's own way to resolve version conflicts (its merge type is used)");
+      if (self._apxPolicy == NSErrorMergePolicyType)
+        return conflicts(error, NSManagedObjectMergeError, clashes, @"Another context changed this object.");
+    }
+    BOOL moved = NO;
+    if (_parentContext) {
+      __block BOOL stale = NO;
+      [_parentContext performBlockAndWait:^{
+        // The parent may have serviced another queued request during validation.
+        for (NSString *key in keys) if (!same([self->_parentContext _apxCurrent:key], old[key])) { stale = YES; return; }
+        // An updated or deleted row may never have been registered in the parent.
+        for (NSString *key in keys) if (old[key]) [self->_parentContext _apxObject:key row:old[key]];
+        [self->_parentContext _apxApply:rows keys:keys childEdits:childEdits];
+      }];
+      if (!stale) break;
+    } else if (!keys.count || [self._apxStore _apxCommit:rows replacing:old context:self moved:&moved error:error]) break;
+    else if (!moved) return NO;
   }
-  if (_parentContext) {
-    __block BOOL stale = NO;
-    [_parentContext performBlockAndWait:^{
-      // The parent may have serviced another queued request during validation.
-      NSDictionary *current = self->_parentContext._apxSnapshot;
-      for (NSString *key in keys) if (!same(current[key], old[key])) { stale = YES; return; }
-      // An updated or deleted row may never have been registered in the parent.
-      for (NSString *key in keys) if (old[key]) [self->_parentContext _apxObject:key row:old[key]];
-      [self->_parentContext _apxApply:rows keys:keys childEdits:childEdits];
-    }];
-    if (stale) return ApxDataError(error, NSCoreDataError, @"The parent context changed during save.");
-  } else if (keys.count && ![self._apxStore _apxCommit:rows replacing:old context:self error:error]) return NO;
   if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStore:self._apxStore];
-  for (NSManagedObject *o in affected) {
-    NSDictionary *values = rows[o.objectID._apxKey][@"values"];
-    if (!values) [self _apxDetach:o];
-    else {
-      o.objectID.temporaryID = NO;
-      o.objectID.persistentStore = self._apxStore;
-      // Transient values belong to the registered object. Keep them in its
-      // rollback image but never include them in a store or parent snapshot.
-      NSMutableDictionary *live = [values mutableCopy];
-      for (NSPropertyDescription *p in o.entity.properties)
-        if (p.transient) live[p.name] = o._apxValues[p.name];
-      o._apxCommitted = live;
-      o._apxValues = o._apxCommitted;
-    }
-  }
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
+  NSMutableSet *merged = [NSMutableSet set];
+  for (NSManagedObject *o in affected) {
+    NSDictionary *values = rows[o.objectID._apxKey][@"values"];
+    if (!values) { [self _apxDetach:o]; continue; }
+    o.objectID.temporaryID = NO;
+    o.objectID.persistentStore = self._apxStore;
+    // Transient values belong to the registered object. Keep them in its
+    // rollback image but never include them in a store or parent snapshot.
+    NSDictionary *live = withTransients(o, values);
+    if (!o.fault && !same(live, o._apxValues)) { [merged addObject:o]; [o _apxWillChange]; }
+    o._apxValues = o._apxCommitted = live;
+  }
   for (NSManagedObject *o in affected) [o didSave];
+  if (merged.count) {
+    [self _apxNotify:@{NSRefreshedObjectsKey:merged}];
+    [self processPendingChanges];
+  }
+  if (error) *error = nil;
   [NSNotificationCenter.defaultCenter postNotificationName:NSManagedObjectContextDidSaveNotification object:self
                                                  userInfo:changes(inserted, updated, deleted)];
   return YES;
