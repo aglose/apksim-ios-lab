@@ -100,6 +100,12 @@ static NSMapTable<id, NSIndexPath *> *pathsOf(NSArray *sections) {
     [groups addObject:section];
     start = end;
   }
+  if (!groups.count && !_sectionNameKeyPath) {  // without a key path there is one section, also of nothing (GUESS, as published apps count on it)
+    ApxFetchedSection *section = [ApxFetchedSection new];
+    section.name = @"";
+    section.objects = @[];
+    [groups addObject:section];
+  }
   _sections = [groups copy];
   _paths = pathsOf(_sections);
   return YES;

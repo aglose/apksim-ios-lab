@@ -1,5 +1,7 @@
 import pathlib
 
+GAPS = {"NSXPCConnection: there is no other process to connect to", "NSXPCListener: nobody can connect to it"}
+
 
 def result(app, launch):
     lines = app.wait_for("the result", lambda: [s for s in app.log if s.endswith(" failed")][launch:])

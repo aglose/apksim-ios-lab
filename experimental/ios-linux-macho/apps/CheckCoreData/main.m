@@ -382,6 +382,7 @@ int main(void) {
     Observer *observer = [Observer new];
     results.delegate = observer;
     CHECK([results performFetch:NULL]);
+    CHECK(results.sections.count == 1 && results.sections.firstObject.numberOfObjects == 0);
     Entry *sale = [[Entry alloc] initWithContext:ctx];
     CHECK(observer.changes == 0);
     CHECK(sale.isInserted && sale.objectID.isTemporaryID);

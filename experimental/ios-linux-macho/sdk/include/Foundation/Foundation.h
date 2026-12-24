@@ -129,6 +129,7 @@
 #include <Foundation/NSValue.h>
 #include <Foundation/NSValueTransformer.h>
 #include <Foundation/NSXMLParser.h>
+#include <Foundation/NSXPCConnection.h>
 #include <Foundation/NSZone.h>
 #endif
 #endif
