@@ -309,7 +309,11 @@ static CFComparisonResult by_number(const void *a, const void *b, void *context)
   return a < b ? kCFCompareLessThan : a > b ? kCFCompareGreaterThan : kCFCompareEqualTo;
 }
 static void add_up(const void *key, const void *value, void *sum) { *(long *)sum += (long)value; }
+// How clang writes @[] and @{} for iOS 16 and later: the address of an object, not of a pointer to one.
+extern const struct { void *isa; } __NSArray0__struct, __NSDictionary0__struct;
 void check_core(void) {
+  SAME((__bridge id)(void *)&__NSArray0__struct, @[]);
+  SAME((__bridge id)(void *)&__NSDictionary0__struct, @{});
   CFMutableArrayRef a = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
   CFArrayAppendValue(a, CFSTR("x"));
   CFArrayInsertValueAtIndex(a, 0, CFSTR("y"));

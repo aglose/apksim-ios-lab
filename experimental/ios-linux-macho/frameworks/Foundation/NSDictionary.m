@@ -32,8 +32,9 @@ extern const char empty_class[] __asm__("_OBJC_CLASS_$___NSDictionary0");
 extern const char dict_i[] __asm__("_OBJC_CLASS_$___NSDictionaryI");
 extern const char dict_1[] __asm__("_OBJC_CLASS_$___NSSingleEntryDictionaryI");
 extern const char dict_m[] __asm__("_OBJC_CLASS_$___NSDictionaryM");
-static struct { const void *isa; } placeholder = {placeholder_class}, empty = {empty_class};
-const id __NSDictionary0__ = (id)&empty;  // what clang refers to for @{}
+static struct { const void *isa; } placeholder = {placeholder_class};
+const struct APXEmptyDictionary { const void *isa; } __NSDictionary0__struct = {empty_class};  // what clang refers to for @{}, from iOS 16 on
+const id __NSDictionary0__ = (id)&__NSDictionary0__struct;                                     // and before
 
 static APXTable *table_of(id d) {  // NULL for constants, the empty one and an app's subclass
   const void *isa = *(void **)d;
@@ -70,7 +71,7 @@ static void fill(id self, APXTable *t, const id __unsafe_unretained *objects, co
   }
 }
 static id make(const id __unsafe_unretained *objects, const id __unsafe_unretained *keys, NSUInteger n) {
-  if (!n) return (id)&empty;
+  if (!n) return (id)&__NSDictionary0__struct;
   __NSDictionaryI *d = class_createInstance(n == 1 ? [__NSSingleEntryDictionaryI class] : [__NSDictionaryI class], 0);
   fill(nil, &d->_t, objects, keys, n);
   return d;
@@ -104,7 +105,7 @@ NSEnumerator *APXTableEnumerator(id owner, APXTable *t, BOOL values) {
 
 @implementation __NSPlaceholderDictionary
 + (void)load { apx_class_set_immortal(self); }
-- (id)init { return (id)&empty; }
+- (id)init { return (id)&__NSDictionary0__struct; }
 - (id)initWithObjects:(const id __unsafe_unretained[])objects
               forKeys:(const id<NSCopying> __unsafe_unretained[])keys
                 count:(NSUInteger)n {
