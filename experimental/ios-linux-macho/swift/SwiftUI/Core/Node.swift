@@ -8,7 +8,9 @@ open class _ApxNode {
   public internal(set) final weak var parent: _ApxNode?
   /// The wrapper that a modifier put around this element, if any: changes of size and views go up through it.
   final weak var wrapper: _ApxWrapper?
-  final var above: _ApxNode? { wrapper ?? parent }
+  /// The view of a transition around this child of a list.
+  final weak var cover: _ApxHoleNode?
+  final var above: _ApxNode? { wrapper ?? cover ?? parent }
   public final var children: [_ApxNode] = [] { didSet { childrenChanged(from: oldValue) } }
   public final var context: _ApxContext
   /// State, subscriptions, tasks, coordinators: by slot (the offset of a dynamic property, or a number of the node's own below 0).
@@ -18,7 +20,7 @@ open class _ApxNode {
   final var isWaiting = false                       // in the host's queue
   final var isNew = false                           // while it gets its first value: nothing above has asked it for a size yet
   final var given: [_ApxView] = []                  // what the host put into `view`
-  private final var wasPlaced = false
+  private final var goal: CGRect?                   // the frame that `view` got last, or is on its way to
 
   public init(_ cx: _ApxContext) { context = cx }
 
@@ -26,7 +28,7 @@ open class _ApxNode {
     for c in children { c.parent = self }
     if old.isEmpty { return }
     if old.count == 1 && children.count == 1 {
-      if old[0] !== children[0] { old[0].parent = nil; old[0].end() }
+      if old[0] !== children[0] && old[0].parent === self { old[0].parent = nil; old[0].end() }
       return
     }
     let now = Set(children.map(ObjectIdentifier.init))
@@ -35,6 +37,8 @@ open class _ApxNode {
 
   // MARK: Structure
 
+  /// All nodes that this one keeps: the children, and the wrappers that a modifier made around their elements.
+  open var below: [_ApxNode] { children }
   /// What a container lays out. A node that is only structure (a body, a tuple, a branch, an environment) gives its children's.
   open var elements: [_ApxNode] { children.count == 1 ? children[0].elements : children.flatMap(\.elements) }
   /// The view that the node itself puts on the screen, or nil.
@@ -79,6 +83,14 @@ open class _ApxNode {
   var alone: _ApxNode? { let e = elements; return e.count == 1 && e[0] !== self ? e[0] : nil }
   /// Where the node was placed last, in the coordinates of the nearest view above.
   public final var frame: CGRect? { placed }
+  /// From the coordinates in which this node places what is in it to those that it is placed in itself. A scroll view takes off how far it is scrolled.
+  open func outward(_ r: CGRect) -> CGRect { if view != nil, let o = placed?.origin { return r.offsetBy(dx: o.x, dy: o.y) }; return r }
+  /// A rectangle in the coordinates that this node was placed in, in those of the host's container.
+  public final func inContainer(_ r: CGRect) -> CGRect {
+    var r = r, n = above
+    while let x = n { r = x.outward(r); n = x.above }
+    return r
+  }
   /// A guide of this node in a size of its own, where something set one; nil: the guide's default.
   open func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? { alone?.guide(k, d) }
   /// The answer of `measure` can have changed: this node and all above forget theirs.
@@ -98,8 +110,17 @@ open class _ApxNode {
   }
   /// Gives a view of this node its frame: the first one without animation, as it has not been anywhere before.
   public final func setFrame(_ v: _ApxView, _ r: CGRect) {
-    if wasPlaced { if v.frame != r { v.frame = r } } else { wasPlaced = true; context.host.platform.still { v.frame = r } }
+    guard let from = goal else { goal = r; context.host.platform.still { v.frame = r }; framed(r); return }
+    if from == r { if v.frame != r && _ApxAnimator.shared.find(self, _ApxRunKey.frame) == nil { v.frame = r; framed(r) }; return }
+    goal = r
+    animate(_ApxRunKey.frame, to: r, from: sizeIsFixed ? CGRect(origin: from.origin, size: r.size) : from, nodeTransaction, keeps: true) { [unowned self, unowned v] r in
+      if v.frame != r { v.frame = r; framed(r) }
+    }
   }
+  /// The view has this frame now, on the way to another one or there: for what is drawn by size and is not a view's own work.
+  open func framed(_ r: CGRect) {}
+  /// A text is as large as its letters at once, and only its place is animated.
+  open var sizeIsFixed: Bool { false }
   /// What is drawn inside this node, in order (a ZStack sorts by zIndex here).
   open var drawn: [_ApxNode] { children }
   /// The views that go into the view above.
@@ -132,8 +153,17 @@ public struct _ApxContext {
 
 /// Structure whose children are made anew or kept one by one: tuples, branches, ForEach, Group.
 public class _ApxListNode: _ApxNode {
+  /// The children that came with a transition (Motion/Transition.swift).
+  final var transits: [ObjectIdentifier: _ApxTransit] = [:]
+  private final var wasSet = false
+  private final var covered: [_ApxNode] { transits.isEmpty ? children : children.map { transits[ObjectIdentifier($0)]?.node ?? $0 } }
+  public override var elements: [_ApxNode] { transits.isEmpty ? super.elements : covered.flatMap(\.elements) }
+  public override var drawn: [_ApxNode] { covered }
+  public override func end() { if isAlive { for t in transits.values { t.node.end() }; transits = [:] }; super.end() }
   public func set(_ c: [_ApxNode]) {
+    defer { wasSet = true }
     if c.count == children.count, zip(c, children).allSatisfy({ $0 === $1 }) { return }
+    if wasSet { change(to: c) }
     children = c; sizeChanged(); viewsChanged()
   }
 }
@@ -176,14 +206,18 @@ open class _ApxWrapper: _ApxNode {
 }
 
 public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
-  var modifier: M
+  /// What the modifier is, and what of it is on the screen while a change of it is animated.
+  private var modifier: M, now: M
   private var made: [ObjectIdentifier: W] = [:], list: [W]?
   private let new: (_ApxNode, _ApxContext) -> W, tune: (W, M) -> Void
 
   init(_ m: M, _ cx: _ApxContext, _ n: @escaping (_ApxNode, _ApxContext) -> W, _ t: @escaping (W, M) -> Void) {
-    modifier = m; new = n; tune = t; super.init(cx)
+    modifier = m; now = m; new = n; tune = t; super.init(cx)
   }
+  private func show(_ m: M) { now = m; for w in made.values { tune(w, m) } }
   override func dropped() { list = nil }
+  /// After the content its wrappers: they have what a background or an overlay shows. Those of before a change go with the next layout.
+  public override var below: [_ApxNode] { children + (list ?? Array(made.values)) }
   public override var elements: [_ApxNode] {
     if let list { return list }
     var next: [ObjectIdentifier: W] = [:]
@@ -191,7 +225,7 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
       let id = ObjectIdentifier(e)
       if let w = made[id], w.inside === e { next[id] = w; return w }
       let w = new(e, context.inside); w.parent = self
-      w.isNew = true; tune(w, modifier); w.isNew = false
+      w.isNew = true; tune(w, now); w.isNew = false
       next[id] = w; return w
     }
     for (id, w) in made where next[id] !== w { w.end() }
@@ -204,11 +238,14 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode {
   /// It calls `sizeChanged` itself if the size depends on it.
   public static func make<C: View>(_ m: M, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext, new: @escaping (_ApxNode, _ApxContext) -> W,
                                    tune: @escaping (W, M) -> Void) -> _ApxNode {
-    let n = old as? _ApxEachNode<M, W> ?? _ApxEachNode(m, cx, new, tune)
-    let changed = !n.context.same(cx) || !_apxSame(n.modifier, m)
+    guard let n = old as? _ApxEachNode<M, W> else { let n = _ApxEachNode(m, cx, new, tune); n.only(c, cx); return n }
+    let was = n.modifier, changed = !n.context.same(cx) || !_apxSame(was, m)
     n.context = cx; n.modifier = m
     n.only(c, cx)
-    if changed { for w in n.made.values { w.context = cx.inside; tune(w, m) } }
+    if changed {
+      for w in n.made.values { w.context = cx.inside }
+      if !_apxAnimate(n, _ApxRunKey.modifier, from: was, to: m, { [unowned n] m in n.show(m) }) { n.show(m) }
+    }
     return n
   }
 }

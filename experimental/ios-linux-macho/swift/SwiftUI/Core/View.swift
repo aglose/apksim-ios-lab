@@ -63,13 +63,17 @@ public enum _ApxFamilies {
 public final class _ApxBodyNode<V: View>: _ApxNode {
   /// As the parent gave it. Properties are attached to a copy: an attached @Environment holds a value and no key any more.
   var value: V
-  init(_ v: V, _ cx: _ApxContext) { value = v; super.init(cx) }
+  /// The same on its way there: an `Animatable` view whose change is animated.
+  private var now: V
+  init(_ v: V, _ cx: _ApxContext) { value = v; now = v; super.init(cx) }
   func take(_ v: V, _ cx: _ApxContext) {
     if context.same(cx) && _apxSame(value, v) { return }     // nothing below can have changed by this either
-    value = v; context = cx; isWaiting = false; update()
+    let was = value
+    value = v; context = cx; isWaiting = false
+    if !_apxAnimate(self, _ApxRunKey.value, from: was, to: v, { [unowned self] v in now = v; update() }) { now = v; update() }
   }
   public override func update() {
-    var v = value
+    var v = now
     only(_apxTracking(self) { _apxAttachProperties(of: &v, self); return v.body }, context)
   }
 }
@@ -120,15 +124,18 @@ public struct _ViewModifier_Content<Modifier: ViewModifier>: View {
 }
 final class _ApxModifierNode<M: ViewModifier>: _ApxNode {
   var value: M, content: _ViewModifier_Content<M>
-  init(_ m: M, _ c: _ViewModifier_Content<M>, _ cx: _ApxContext) { value = m; content = c; super.init(cx) }
+  private var now: M
+  init(_ m: M, _ c: _ViewModifier_Content<M>, _ cx: _ApxContext) { value = m; now = m; content = c; super.init(cx) }
   func take(_ m: M, _ c: _ViewModifier_Content<M>, _ cx: _ApxContext) {
     let same = content.box.same(c.box)
     if same && context.same(cx) && _apxSame(value, m) { return }
     if !same { content = c }
-    value = m; context = cx; isWaiting = false; update()
+    let was = value
+    value = m; context = cx; isWaiting = false
+    if !_apxAnimate(self, _ApxRunKey.value, from: was, to: m, { [unowned self] m in now = m; update() }) { now = m; update() }
   }
   override func update() {
-    var m = value
+    var m = now
     only(_apxTracking(self) { _apxAttachProperties(of: &m, self); return m.body(content: content) }, context)
   }
 }

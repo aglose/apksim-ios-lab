@@ -6,10 +6,15 @@ open class _ApxView {
   public init() {}
   public var frame = CGRect.zero { didSet { if frame != oldValue { framesSet += 1 } } }
   public var subviews: [_ApxView] = [], text = "", isEnabled = true, press: (() -> Void)?
+  public var opacity = 1.0, scale = 1.0
+}
+final class _ApxBox: _ApxView {
+  func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) { frame = r; opacity = o; scale = s }
 }
 final class _ApxLabel: _ApxLeaf<_ApxView> {
   init(_ cx: _ApxContext) { super.init(_ApxView(), cx) }
   private var whole: CGSize?, lines = Int.max
+  override var sizeIsFixed: Bool { true }
   func setUp(_ e: EnvironmentValues) { lines = e.lineLimit ?? .max; sizeChanged() }
   func show(_ s: String) { if s != ui.text { ui.text = s; whole = nil; sizeChanged() } }
   /// A letter is 1 wide and high; what does not fit into the width wraps, letter by letter.
@@ -25,6 +30,17 @@ final class _ApxControl: _ApxPressable {
   init(_ cx: _ApxContext) { super.init(_ApxView(), cx); ui.press = { [unowned self] in if self.ui.isEnabled { self.press() } } }
   override func enable(_ on: Bool) { ui.isEnabled = on }
 }
+nonisolated(unsafe) private var seconds = 0.0, frames = 0
+func _apxEndlessly(_ f: () -> Void) { f() }
+func _apxFrames(_ on: Bool, _ finite: Bool) {}
+private final class Alarm { let at: Double, f: () -> Void; init(_ a: Double, _ g: @escaping () -> Void) { at = a; f = g } }
+nonisolated(unsafe) private var alarms: [() -> Alarm?] = []
+func _apxTimer(_ s: Double, _ f: @escaping () -> Void) -> AnyObject { let a = Alarm(seconds + s, f); alarms.append { [weak a] in a }; return a }
+private func ring() {
+  let all = alarms.compactMap { $0() }.sorted { $0.at < $1.at }
+  alarms = all.filter { $0.at > seconds + 1e-6 }.map { a in { [weak a] in a } }
+  for a in all where a.at <= seconds + 1e-6 { a.f() }
+}
 nonisolated(unsafe) public var measured = 0, synced = 0, framesSet = 0
 
 /// A screen of 40 by 100 letters with one tree in it.
@@ -33,7 +49,7 @@ public final class _ApxTestWindow: _ApxHostPlatform {
   public var host: _ApxHost!
   public var size = CGSize(width: 40, height: 100) { didSet { host.boundsChanged() } }
   private var next: (() -> Void)?
-  public private(set) var log: [String] = [], animations: [Double] = []
+  public private(set) var log: [String] = []
   public init<V: View>(_ root: V, _ env: EnvironmentValues = EnvironmentValues()) {
     v.frame.size = size
     host = _ApxHost(v, self, bounds: { [unowned self] in CGRect(origin: .zero, size: size) })
@@ -42,7 +58,6 @@ public final class _ApxTestWindow: _ApxHostPlatform {
   public func schedule(_ f: @escaping () -> Void) { next = f }
   public var isBusy: Bool { next != nil }
   public func setSubviews(_ v: _ApxView, from old: [_ApxView], to new: [_ApxView]) { synced += 1; v.subviews = new }
-  public func animate(_ a: Animation, _ body: () -> Void) { animations.append(a.duration); body() }
   public func still(_ body: () -> Void) { body() }
   /// The main loop until nothing is left, or `limit` turns.
   public func turn(_ limit: Int = 100) {
@@ -51,6 +66,13 @@ public final class _ApxTestWindow: _ApxHostPlatform {
       guard let f = next else { return }
       next = nil; f()
     }
+  }
+  /// Ends the tree, so that nothing in it moves any more.
+  public func close() { host.end(); _ApxAnimator.shared.sweep(); _ApxAnimator.shared.wake() }
+  /// Whether something is moving that comes to an end, and that much later, a frame every 0.1 s.
+  public var isMoving: Bool { _ApxAnimator.shared.isFinite }
+  public func wait(_ t: Double) {
+    for _ in 0 ..< Int((t * 10).rounded()) { frames += 1; seconds = Double(frames) / 10; ring(); _ApxAnimator.shared.tick(seconds); turn() }
   }
   /// What is on the screen: a line each with its place and size; a button in brackets.
   public var screen: [String] {

@@ -4,8 +4,9 @@ import Foundation
 public protocol TransactionKey { associatedtype Value; static var defaultValue: Value { get } }
 @usableFromInline final class _ApxTransactionValues {
   var animation: Animation?, disablesAnimations = false, isContinuous = false, other: [ObjectIdentifier: Any] = [:]
+  var groups: [_ApxAnimationGroup] = []
   init() {}
-  init(_ o: _ApxTransactionValues) { animation = o.animation; disablesAnimations = o.disablesAnimations; isContinuous = o.isContinuous; other = o.other }
+  init(_ o: _ApxTransactionValues) { animation = o.animation; disablesAnimations = o.disablesAnimations; isContinuous = o.isContinuous; other = o.other; groups = o.groups }
 }
 @frozen public struct Transaction {                                              // LAYOUT: probed
   @usableFromInline var values: _ApxTransactionValues?
@@ -21,6 +22,9 @@ public protocol TransactionKey { associatedtype Value; static var defaultValue: 
     set { change { $0.other[ObjectIdentifier(key)] = newValue } }
   }
 
+  /// Those who wait for the end of what the change animates.
+  var groups: [_ApxAnimationGroup] { get { now?.groups ?? [] } set { change { $0.groups = newValue } } }
+
   /// The one of the innermost `withTransaction` of this thread.
   static var current: Transaction { get { _apxThreadTransaction?.value ?? Transaction() } }
 }
@@ -35,10 +39,5 @@ public func withTransaction<Result>(_ transaction: Transaction, _ body: () throw
 public func withTransaction<R, V>(_ keyPath: WritableKeyPath<Transaction, V>, _ value: V, _ body: () throws -> R) rethrows -> R {
   var t = Transaction.current
   t[keyPath: keyPath] = value
-  return try withTransaction(t, body)
-}
-public func withAnimation<Result>(_ animation: Animation? = .default, _ body: () throws -> Result) rethrows -> Result {
-  var t = Transaction.current
-  t.animation = animation
   return try withTransaction(t, body)
 }

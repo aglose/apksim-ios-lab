@@ -120,9 +120,12 @@ struct _ApxLayoutView<L: Layout, C: View>: View {
 protocol _ApxOriented: _ApxNode { var orientation: Axis? { get } }
 public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
   var orientation: Axis? { L.layoutProperties.stackOrientation }
+  /// `goal` on its way there.
   var layout: L
+  private var goal: L
   private var cache: L.Cache?, seen: [_ApxNode]?, cacheIsOld = false
-  init(_ l: L, _ cx: _ApxContext) { layout = l; super.init(cx) }
+  init(_ l: L, _ cx: _ApxContext) { layout = l; goal = l; super.init(cx) }
+  private func show(_ l: L) { layout = l; cache = nil; sizeChanged() }
   public override var elements: [_ApxNode] { [self] }
   /// Traits are for the container that a view stands in, not for the one around that.
   public override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { nil }
@@ -154,7 +157,11 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     let n = old as? _ApxLayoutNode<L> ?? _ApxLayoutNode(l, cx)
     let turned = n.context.environment.layoutDirection != cx.environment.layoutDirection
     n.context = cx
-    if turned || !_apxSame(n.layout, l) { n.layout = l; n.cache = nil; n.sizeChanged() }
+    if turned || !_apxSame(n.goal, l) {
+      let was = n.goal
+      n.goal = l
+      if !_apxAnimate(n, _ApxRunKey.layout, from: was, to: l, { [unowned n] l in n.show(l) }) { n.show(l) }
+    }
     n.only(c, cx.inside); return n
   }
 }
