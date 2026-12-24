@@ -649,7 +649,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 32) BAD("%s is not a Mach-O file", path);
   Load l = {.path = real, .size = (size_t)st.st_size};
   l.file = mmap(NULL, l.size, PROT_READ, MAP_PRIVATE, fd, 0);
-  close(fd);
+  const uint8_t *file = l.file;
   if (l.file == MAP_FAILED) BAD("cannot map %s", path);
   const char *before = loading;
   loading = real;
@@ -763,9 +763,18 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   for (int i = 0; i < l.nseg; i++) {
     Segment *s = &l.seg[i];
     if (!s->filesize || !strncmp(s->segname, "__PAGEZERO", 16)) continue;
-    memcpy(img->base + (s->vmaddr - lo), l.file + s->fileoff, s->filesize);
+    uint8_t *to = img->base + (s->vmaddr - lo);
+    uint64_t at = (uint64_t)(l.file - file) + s->fileoff, page = (uint64_t)sysconf(_SC_PAGESIZE), mapped = 0;
+    // Foundation's Swift library is 48 MB, most of it data for the languages of the world: only what is read comes into memory.
+    // Other files may be replaced while they are in use, and are copied.
+    if (!strncmp(img->name, "libswift", 8) && s->filesize > 1 << 20 && !(at % page) && !((uintptr_t)to % page)) {
+      mapped = s->filesize / page * page;
+      if (mmap(to, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)at) == MAP_FAILED) BAD("cannot map %s", path);
+    }
+    memcpy(to + mapped, l.file + s->fileoff + mapped, s->filesize - mapped);
     if (!strncmp(s->segname, "__TEXT", 16)) { img->text = img->base + (s->vmaddr - lo); img->text_size = s->vmsize; }
   }
+  close(fd);
   if (trie.size) { img->exports = file_range(&l, trie.off, trie.size); img->exports_size = trie.size; }
   else if (info[4].size) { img->exports = file_range(&l, info[4].off, info[4].size); img->exports_size = info[4].size; }
 
