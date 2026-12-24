@@ -15,8 +15,8 @@ public enum _ApxVisualStep: Sendable {
   case opacity(Double), offset(CGSize), scale(CGSize, UnitPoint), rotation(Double, UnitPoint), turn(Double, SIMD3<Double>, UnitPoint, CGFloat, CGFloat), blur(CGFloat), matrix([Double])
 }
 extension VisualEffect { public static func _apxPart(_ e: Self) -> [_ApxVisualStep] { _apxGap("the visual effect \(Self.self)"); return [] } }
-@frozen public struct EmptyVisualEffect: VisualEffect {
-  @inlinable public init() {}
+public struct EmptyVisualEffect: VisualEffect {
+  public init() {}
   public static func _apxPart(_ e: Self) -> [_ApxVisualStep] { [] }
 }
 struct _ApxVisual<Base: VisualEffect>: VisualEffect {

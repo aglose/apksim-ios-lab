@@ -25,9 +25,9 @@ public enum AsyncImagePhase {
     n.update(); return n
   }
 }
-/// UNDOCUMENTED: the color of the standard placeholder.
-extension AsyncImage where Content == Image {
-  nonisolated public init(url: URL?, scale: CGFloat = 1) {
+extension AsyncImage {
+  /// UNDOCUMENTED: the color of the standard placeholder.
+  nonisolated public init(url: URL?, scale: CGFloat = 1) where Content == Image {
     self.init(url: url, scale: scale) { p in
       p.image ?? Image(uiImage: UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { c in UIColor.systemGray5.setFill(); c.fill(CGRect(x: 0, y: 0, width: 1, height: 1)) }).resizable()
     }
