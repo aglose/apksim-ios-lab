@@ -1,0 +1,205 @@
+// What a view says of itself to those who do not see it, given to the kit's accessibility: the runner's `nodes` and `tap-text` read it there.
+#if canImport(UIKit)
+import CoreGraphics
+import Foundation
+import UIKit
+
+public struct AccessibilityTraits: SetAlgebra, Sendable {
+  var bits: UInt64 = 0
+  public init() {}
+  init(_ b: UInt64) { bits = b }
+  init(_ t: UIAccessibilityTraits) { bits = t.rawValue }
+  public static let isButton = AccessibilityTraits(.button), isHeader = AccessibilityTraits(.header), isSelected = AccessibilityTraits(.selected), isLink = AccessibilityTraits(.link)
+  public static let isSearchField = AccessibilityTraits(.searchField), isImage = AccessibilityTraits(.image), playsSound = AccessibilityTraits(.playsSound)
+  public static let isKeyboardKey = AccessibilityTraits(.keyboardKey), isStaticText = AccessibilityTraits(.staticText), isSummaryElement = AccessibilityTraits(.summaryElement)
+  public static let updatesFrequently = AccessibilityTraits(.updatesFrequently), startsMediaSession = AccessibilityTraits(.startsMediaSession)
+  public static let allowsDirectInteraction = AccessibilityTraits(.allowsDirectInteraction), causesPageTurn = AccessibilityTraits(.causesPageTurn), isTabBar = AccessibilityTraits(.tabBar)
+  /// Those that the kit has no trait for.
+  public static let isModal = AccessibilityTraits(1 << 62), isToggle = AccessibilityTraits(1 << 61)
+  static let own: UInt64 = 3 << 61
+  public init(arrayLiteral e: AccessibilityTraits...) { bits = e.reduce(0) { $0 | $1.bits } }
+  public func contains(_ m: AccessibilityTraits) -> Bool { bits & m.bits == m.bits }
+  public func union(_ o: AccessibilityTraits) -> AccessibilityTraits { .init(bits | o.bits) }
+  public func intersection(_ o: AccessibilityTraits) -> AccessibilityTraits { .init(bits & o.bits) }
+  public func symmetricDifference(_ o: AccessibilityTraits) -> AccessibilityTraits { .init(bits ^ o.bits) }
+  @discardableResult public mutating func insert(_ m: AccessibilityTraits) -> (inserted: Bool, memberAfterInsert: AccessibilityTraits) { let had = contains(m); bits |= m.bits; return (!had, m) }
+  @discardableResult public mutating func remove(_ m: AccessibilityTraits) -> AccessibilityTraits? { let r = bits & m.bits; bits &= ~m.bits; return r == 0 ? nil : .init(r) }
+  @discardableResult public mutating func update(with m: AccessibilityTraits) -> AccessibilityTraits? { let r = bits & m.bits; bits |= m.bits; return r == 0 ? nil : .init(r) }
+  public mutating func formUnion(_ o: AccessibilityTraits) { bits |= o.bits }
+  public mutating func formIntersection(_ o: AccessibilityTraits) { bits &= o.bits }
+  public mutating func formSymmetricDifference(_ o: AccessibilityTraits) { bits ^= o.bits }
+}
+public struct AccessibilityActionKind: Equatable, Sendable {
+  enum Kind: Equatable, Sendable { case activate, escape, magicTap, delete, named(String) }
+  let kind: Kind, name: Text?
+  init(_ k: Kind, _ n: Text? = nil) { kind = k; name = n }
+  public static let `default` = AccessibilityActionKind(.activate), escape = AccessibilityActionKind(.escape), magicTap = AccessibilityActionKind(.magicTap), delete = AccessibilityActionKind(.delete)
+  public init(named name: Text) { self.init(.named(name.string(EnvironmentValues())), name) }
+}
+public struct AccessibilityChildBehavior: Hashable, Sendable {
+  let n: Int
+  public static let ignore = AccessibilityChildBehavior(n: 0), combine = AccessibilityChildBehavior(n: 1), contain = AccessibilityChildBehavior(n: 2)
+}
+public enum AccessibilityAdjustmentDirection: Hashable, Sendable { case increment, decrement }
+public enum AccessibilityHeadingLevel: UInt, Sendable { case unspecified, h1, h2, h3, h4, h5, h6 }
+
+/// One for all that is said in a row: `label("a").accessibilityValue("b")` adds to the modifier that is there. What is said last counts.
+public struct AccessibilityAttachmentModifier: ViewModifier {
+  public typealias Body = Never
+  var label: Text?, value: Text?, hint: Text?, identifier: String?, isHidden: Bool?, adds = AccessibilityTraits(), removes = AccessibilityTraits()
+  var actions: [(kind: AccessibilityActionKind, run: () -> Void)] = [], adjust: ((AccessibilityAdjustmentDirection) -> Void)?
+  var inputs: [Text]?, children: AccessibilityChildBehavior?
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxEachNode<Self, _ApxSaysWrapper>.make(m, c, old, cx, new: { _ApxSaysWrapper($0, $1) }, tune: { w, m in w.ui.say(m, w.context.environment) })
+  }
+}
+final class _ApxSaysWrapper: _ApxWrapper {
+  let ui = _ApxSaysView()
+  override var view: _ApxView? { ui }
+}
+final class _ApxSaysView: _ApxBox {
+  private var m = AccessibilityAttachmentModifier(), says: (label: String?, value: String?, hint: String?) = (nil, nil, nil)
+  func say(_ n: AccessibilityAttachmentModifier, _ e: EnvironmentValues) {
+    m = n
+    says = (n.label?.string(e), n.value?.string(e), n.hint?.string(e))
+    accessibilityIdentifier = n.identifier
+    accessibilityElementsHidden = n.isHidden ?? false
+    accessibilityViewIsModal = n.adds.contains(.isModal)
+    if let i = n.inputs { accessibilityUserInputLabels = i.map { $0.string(e) } }
+    accessibilityCustomActions = n.actions.compactMap { a in
+      guard let t = a.kind.name else { return nil }
+      return UIAccessibilityCustomAction(name: t.string(e)) { _ in a.run(); return true }
+    }
+  }
+  /// The one view in it that is an element by itself, a control or a text: what it is, this is too.
+  private var content: UIView? {
+    var v: UIView = self
+    while v.subviews.count == 1, let s = v.subviews.first { v = s; if !(v is _ApxBox) || v is _ApxSaysView { return v } }
+    return nil
+  }
+  private func texts(_ v: UIView) -> [String] {
+    if v.isHidden || v.accessibilityElementsHidden { return [] }
+    if let s = v.accessibilityLabel, !s.isEmpty { return [s] }
+    if let l = v as? UILabel { return (l.text ?? "").isEmpty ? [] : [l.text!] }
+    return v.subviews.flatMap(texts)
+  }
+  private func isKind(_ k: AccessibilityActionKind) -> Bool { m.actions.contains { $0.kind == k } }
+  private func run(_ k: AccessibilityActionKind) -> Bool { let a = m.actions.last { $0.kind == k }; a?.run(); return a != nil }
+
+  override var isAccessibilityElement: Bool {
+    get { m.isHidden != true && m.children != .contain && (m.children != nil || says.label != nil || says.value != nil || !m.adds.isEmpty || !m.actions.isEmpty) }
+    set {}
+  }
+  override var accessibilityLabel: String? {
+    get { says.label ?? (m.children == .combine ? texts(self).joined(separator: ", ") : nil) }
+    set {}
+  }
+  override var accessibilityValue: String? { get { says.value }  set {} }
+  override var accessibilityHint: String? { get { says.hint } set {} }
+  override var accessibilityTraits: UIAccessibilityTraits {
+    get {
+      var t = says.label != nil || m.children != nil || !m.adds.isEmpty ? content?.accessibilityTraits.rawValue ?? 0 : 0
+      if let c = content as? UIControl, c.isEnabled == false { t |= UIAccessibilityTraits.notEnabled.rawValue }
+      t = (t | m.adds.bits) & ~m.removes.bits & ~AccessibilityTraits.own
+      if m.adjust != nil { t |= UIAccessibilityTraits.adjustable.rawValue }
+      return UIAccessibilityTraits(rawValue: t)
+    }
+    set {}
+  }
+  override func accessibilityActivate() -> Bool { run(.default) || content?.accessibilityActivate() ?? false }
+  override func accessibilityPerformEscape() -> Bool { run(.escape) }
+  override func accessibilityPerformMagicTap() -> Bool { run(.magicTap) }
+  override func accessibilityIncrement() { m.adjust?(.increment) }
+  override func accessibilityDecrement() { m.adjust?(.decrement) }
+}
+
+private func also<C: View>(_ v: C, _ f: (inout AccessibilityAttachmentModifier) -> Void) -> ModifiedContent<C, AccessibilityAttachmentModifier> {
+  var m = AccessibilityAttachmentModifier(); f(&m); return ModifiedContent(content: v, modifier: m)
+}
+private func also<C>(_ v: ModifiedContent<C, AccessibilityAttachmentModifier>, _ f: (inout AccessibilityAttachmentModifier) -> Void) -> ModifiedContent<C, AccessibilityAttachmentModifier> {
+  var v = v; f(&v.modifier); return v
+}
+extension View {
+  nonisolated public func accessibilityLabel(_ labelKey: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.label = Text(labelKey) } }
+  nonisolated public func accessibilityLabel(_ label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.label = label } }
+  @_disfavoredOverload nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.label = Text(label) } }
+  nonisolated public func accessibilityValue(_ valueKey: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.value = Text(valueKey) } }
+  nonisolated public func accessibilityValue(_ value: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.value = value } }
+  @_disfavoredOverload nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.value = Text(value) } }
+  nonisolated public func accessibilityHint(_ hintKey: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.hint = Text(hintKey) } }
+  nonisolated public func accessibilityHint(_ hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.hint = hint } }
+  @_disfavoredOverload nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.hint = Text(hint) } }
+  nonisolated public func accessibilityIdentifier(_ identifier: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.identifier = identifier } }
+  nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { if isEnabled { $0.identifier = identifier } } }
+  nonisolated public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.isHidden = hidden } }
+  nonisolated public func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { if isEnabled { $0.isHidden = hidden } } }
+  nonisolated public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(traits); $0.removes.remove(traits) } }
+  nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.removes.formUnion(traits); $0.adds.remove(traits) } }
+  nonisolated public func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((actionKind, handler)) } }
+  nonisolated public func accessibilityAction(named name: Text, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: name), handler)) } }
+  nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(nameKey)), handler)) } }
+  @_disfavoredOverload nonisolated public func accessibilityAction<S: StringProtocol>(named name: S, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(name)), handler)) } }
+  nonisolated public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.adjust = handler } }
+  nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { _ in _ = sortPriority; _apxGap("View.accessibilitySortPriority") } }
+  nonisolated public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabelKeys.map { Text($0) } } }
+  nonisolated public func accessibilityInputLabels(_ inputLabels: [Text]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels } }
+  @_disfavoredOverload nonisolated public func accessibilityInputLabels<S: StringProtocol>(_ inputLabels: [S]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels.map { Text($0) } } }
+  nonisolated public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(.isHeader) } }
+  nonisolated public func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { _ in _ = activationPoint; _apxGap("View.accessibilityActivationPoint") } }
+  nonisolated public func accessibility(label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.label = label } }
+  nonisolated public func accessibility(value: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.value = value } }
+  nonisolated public func accessibility(hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.hint = hint } }
+  nonisolated public func accessibility(identifier: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.identifier = identifier } }
+  nonisolated public func accessibility(hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.isHidden = hidden } }
+  nonisolated public func accessibility(addTraits traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(traits); $0.removes.remove(traits) } }
+  nonisolated public func accessibility(removeTraits traits: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.removes.formUnion(traits); $0.adds.remove(traits) } }
+}
+extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
+  nonisolated public func accessibilityLabel(_ labelKey: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.label = Text(labelKey) } }
+  nonisolated public func accessibilityLabel(_ label: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.label = label } }
+  @_disfavoredOverload nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.label = Text(label) } }
+  nonisolated public func accessibilityValue(_ valueKey: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.value = Text(valueKey) } }
+  nonisolated public func accessibilityValue(_ value: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.value = value } }
+  @_disfavoredOverload nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.value = Text(value) } }
+  nonisolated public func accessibilityHint(_ hintKey: LocalizedStringKey) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.hint = Text(hintKey) } }
+  nonisolated public func accessibilityHint(_ hint: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.hint = hint } }
+  @_disfavoredOverload nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.hint = Text(hint) } }
+  nonisolated public func accessibilityIdentifier(_ identifier: String) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.identifier = identifier } }
+  nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { if isEnabled { $0.identifier = identifier } } }
+  nonisolated public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.isHidden = hidden } }
+  nonisolated public func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { if isEnabled { $0.isHidden = hidden } } }
+  nonisolated public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(traits); $0.removes.remove(traits) } }
+  nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.removes.formUnion(traits); $0.adds.remove(traits) } }
+  nonisolated public func accessibilityAction(_ actionKind: AccessibilityActionKind = .default, _ handler: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((actionKind, handler)) } }
+  nonisolated public func accessibilityAction(named name: Text, _ handler: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: name), handler)) } }
+  nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(nameKey)), handler)) } }
+  @_disfavoredOverload nonisolated public func accessibilityAction<S: StringProtocol>(named name: S, _ handler: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(name)), handler)) } }
+  nonisolated public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.adjust = handler } }
+  nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { _ in _ = sortPriority; _apxGap("View.accessibilitySortPriority") } }
+  nonisolated public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabelKeys.map { Text($0) } } }
+  nonisolated public func accessibilityInputLabels(_ inputLabels: [Text]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels } }
+  @_disfavoredOverload nonisolated public func accessibilityInputLabels<S: StringProtocol>(_ inputLabels: [S]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels.map { Text($0) } } }
+  nonisolated public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(.isHeader) } }
+  nonisolated public func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { _ in _ = activationPoint; _apxGap("View.accessibilityActivationPoint") } }
+  nonisolated public func accessibility(label: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.label = label } }
+  nonisolated public func accessibility(value: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.value = value } }
+  nonisolated public func accessibility(hint: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.hint = hint } }
+  nonisolated public func accessibility(identifier: String) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.identifier = identifier } }
+  nonisolated public func accessibility(hidden: Bool) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.isHidden = hidden } }
+  nonisolated public func accessibility(addTraits traits: AccessibilityTraits) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(traits); $0.removes.remove(traits) } }
+  nonisolated public func accessibility(removeTraits traits: AccessibilityTraits) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.removes.formUnion(traits); $0.adds.remove(traits) } }
+}
+extension View {
+  nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { also(self) { $0.children = children } }
+  /// UNDOCUMENTED: the children in one element. Their elements are still there for a reader of the tree.
+  nonisolated public func accessibilityElement<V: View>(@ViewBuilder children: () -> V) -> some View { _apxGap("View.accessibilityElement(children:) with views"); return self }
+  nonisolated public func accessibilityRepresentation<V: View>(@ViewBuilder representation: () -> V) -> some View { _apxGap("View.accessibilityRepresentation"); return self }
+  /// Only for the sizes of text that begin with `accessibility1`, which no user of this machine has set.
+  nonisolated public func accessibilityShowsLargeContentViewer() -> some View { self }
+  nonisolated public func accessibilityShowsLargeContentViewer<V: View>(@ViewBuilder _ largeContentView: () -> V) -> some View { self }
+  /// For a pointer that rests on the view, and as a hint for those who do not see it.
+  nonisolated public func help(_ textKey: LocalizedStringKey) -> some View { accessibilityHint(Text(textKey)) }
+  nonisolated public func help(_ text: Text) -> some View { accessibilityHint(text) }
+  @_disfavoredOverload nonisolated public func help<S: StringProtocol>(_ text: S) -> some View { accessibilityHint(Text(text)) }
+}
+#endif

@@ -103,7 +103,6 @@ extension View {
     public func fontWeight(_ weight: Font.Weight?) -> some View { _apxGap("View.fontWeight"); return self }
     public func unredacted() -> some View { _apxGap("View.unredacted"); return self }
     public func glassEffect<T>(_ glass: Glass, in: T) -> some View where T: Shape { _apxGap("View.glassEffect"); return self }
-    public func contentShape<T>(_ value: T, eoFill: Bool = false) -> some View where T: Shape { _apxGap("View.contentShape"); return self }
     public func symbolVariant(_ symbolVariants: SymbolVariants) -> some View { _apxGap("View.symbolVariant"); return self }
     public func dynamicTypeSize<T>(_ value: T) -> some View where T: RangeExpression, T.Bound == DynamicTypeSize { _apxGap("View.dynamicTypeSize"); return self }
     public func monospacedDigit() -> some View { _apxGap("View.monospacedDigit"); return self }
