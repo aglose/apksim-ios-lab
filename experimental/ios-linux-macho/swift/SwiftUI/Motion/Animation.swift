@@ -2,7 +2,7 @@
 // an animator of its own.
 import Foundation
 
-@frozen public struct Animation: Equatable, Sendable {                           // LAYOUT: guess
+@frozen public struct Animation: Equatable, Sendable {                           // LAYOUT: probed
   @usableFromInline final class Box: Sendable {
     let curve: Curve, duration: Double, delay: Double, repeats: Bool, reverses: Bool
     init(_ c: Curve, _ d: Double, _ w: Double = 0, _ r: Bool = false, _ b: Bool = false) { curve = c; duration = d; delay = w; repeats = r; reverses = b }

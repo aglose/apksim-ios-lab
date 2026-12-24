@@ -61,7 +61,8 @@ layout "from memory" either: a memory of an interface file is that file.
    an accessor (`...VMa`, 225 names) the layout is free. No type is in both lists. One exception: a frozen type with a field of another library's resilient type (`_TaskModifier`, `TaskPriority`) has an accessor too. An enum with `...WC` names (50 of them) is resilient: its case order is free.
 2. A generic type (`State`, `Binding`, `ModifiedContent`, `VStack`, `_ConditionalContent`) gives no answer by name. The probe does (3.4). Until then treat those with inlined use as frozen.
 3. **References in a frozen type are to native Swift classes, never to Objective-C objects.** The app copies the value with `swift_retain`. `Color` holds a Swift box that holds the `UIColor`.
-4. Until the probe agrees, the fields are a guess: those of the public initializer, in its order. Mark each with `// LAYOUT: guess`. `../check_swiftui.py` counts the marks.
+4. Until the probe agrees, the fields are a guess: those of the public initializer, in its order. Mark each with `// LAYOUT: guess`, which `../check_swiftui.py` counts, and with
+   `// LAYOUT: probed` once LayoutProbe from Xcode and from here print the same for it.
 5. `@frozen` on the types inside too: a frozen struct with a field of an `@usableFromInline` type that is not frozen is passed by reference, and an app from
    Xcode passes it in registers. Only an Xcode-built app shows that.
 6. A wrong layout can show wrong numbers with exit status 0. Never explain a strange value by the engine before the probe agrees on that type.
@@ -176,7 +177,7 @@ kernel without the runner.
 | | Contains | Test |
 |---|---|---|
 | **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths; `HelloUI` and `Counter` compiled here | `swift/SwiftUI/tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
-| **1, begun** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from Xcode was compared: @RESULT@ | LayoutProbe from both prints the same |
+| **1, begun** | the same two apps **from Xcode** 16.4 and 26.3, for iOS 15 and 17, Release and Debug, run. LayoutProbe from Xcode 16.4 was compared: the types of `Core/`, `Layout/`, `Draw/` and `Motion/` agree. Known to differ: `FocusState`, `SceneStorage`, `AnyShape`, `Path`, and the modifiers that only have a stand-in | LayoutProbe from both prints the same |
 | **2** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes` |
 | **3** | shapes, styles, gestures, animation, transitions, `Canvas` | `Layouts`, `Feed` |
 | **4** | `NavigationStack` with a path, tabs, swipe actions, all pickers, `Grid`, `Gauge` | `Todo`; 1000 rows, a change of the parent under 200 ms in emulation |

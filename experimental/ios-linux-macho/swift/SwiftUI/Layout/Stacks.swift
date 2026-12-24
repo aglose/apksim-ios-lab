@@ -89,21 +89,21 @@ private struct Line {
   }
 }
 
-@frozen public struct _VStackLayout: _VariadicView_UnaryViewRoot, Animatable {    // LAYOUT: guess
+@frozen public struct _VStackLayout: _VariadicView_UnaryViewRoot, Animatable {    // LAYOUT: probed
   public typealias Body = Never
   public var alignment: HorizontalAlignment
   public var spacing: CGFloat?
   @inlinable public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing }
   nonisolated public static func _apxRoot<C: View>(_ r: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxLayoutNode.make(VStackLayout(alignment: r.alignment, spacing: r.spacing), c, old, cx) }
 }
-@frozen public struct _HStackLayout: _VariadicView_UnaryViewRoot, Animatable {    // LAYOUT: guess
+@frozen public struct _HStackLayout: _VariadicView_UnaryViewRoot, Animatable {    // LAYOUT: probed
   public typealias Body = Never
   public var alignment: VerticalAlignment
   public var spacing: CGFloat?
   @inlinable public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) { self.alignment = alignment; self.spacing = spacing }
   nonisolated public static func _apxRoot<C: View>(_ r: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxLayoutNode.make(HStackLayout(alignment: r.alignment, spacing: r.spacing), c, old, cx) }
 }
-@frozen public struct _ZStackLayout: _VariadicView_UnaryViewRoot, Animatable {    // LAYOUT: guess
+@frozen public struct _ZStackLayout: _VariadicView_UnaryViewRoot, Animatable {    // LAYOUT: probed
   public typealias Body = Never
   public var alignment: Alignment
   @inlinable public init(alignment: Alignment = .center) { self.alignment = alignment }

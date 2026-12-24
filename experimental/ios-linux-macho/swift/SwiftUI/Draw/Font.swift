@@ -5,7 +5,7 @@ import CoreGraphics
 import UIKit
 #endif
 
-@frozen public struct Font: Hashable, @unchecked Sendable {                      // LAYOUT: guess
+@frozen public struct Font: Hashable, @unchecked Sendable {                      // LAYOUT: probed
   /// What is known of a font when it is shown.
   struct Look: Hashable { var size: CGFloat, weight: Weight = .regular, italic = false, design = Design.default, name: String? = nil, monospacedDigits = false, style: TextStyle? = nil, native: NSObject? = nil }
   indirect enum Kind: Hashable {
@@ -20,7 +20,7 @@ import UIKit
 
   public enum TextStyle: CaseIterable, Sendable { case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2 }
   public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
-  @frozen public struct Weight: Hashable, Sendable {                             // LAYOUT: guess
+  @frozen public struct Weight: Hashable, Sendable {                             // LAYOUT: probed
     var value: CGFloat
     // The numbers of UIFont.Weight.
     public static let ultraLight = Weight(value: -0.8)

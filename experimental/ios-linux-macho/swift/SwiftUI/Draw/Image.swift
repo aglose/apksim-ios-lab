@@ -5,7 +5,7 @@ import CoreGraphics
 import UIKit
 #endif
 
-@frozen public struct Image: Equatable {                                         // LAYOUT: guess
+@frozen public struct Image: Equatable {                                         // LAYOUT: probed
   enum Kind: Equatable { case system(String), named(String, Bundle?), native(NSObject) }
   @usableFromInline final class Box { let kind: Kind; init(_ k: Kind) { kind = k } }
   let box: Box

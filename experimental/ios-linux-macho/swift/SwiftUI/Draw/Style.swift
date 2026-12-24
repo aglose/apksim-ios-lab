@@ -26,7 +26,7 @@ extension _ApxFill {
   func at(level: Int) -> _ApxFill { level == 0 ? self : .opacity([1, 0.6, 0.3, 0.18][min(level, 3)], self) }
 }
 
-@frozen public struct AnyShapeStyle: ShapeStyle, @unchecked Sendable {           // LAYOUT: guess
+@frozen public struct AnyShapeStyle: ShapeStyle, @unchecked Sendable {           // LAYOUT: probed
   @usableFromInline class Box {
     func fill(_ e: EnvironmentValues, _ level: Int) -> _ApxFill { fatalError() }
     func isSame(_ o: Box) -> Bool { false }
@@ -46,7 +46,7 @@ extension _ApxFill {
 extension AnyShapeStyle: _ApxComparable { static func same(_ a: AnyShapeStyle, _ b: AnyShapeStyle) -> Bool { a.box.isSame(b.box) } }
 
 /// A level of the foreground style around it.
-@frozen public struct HierarchicalShapeStyle: ShapeStyle, Sendable {              // LAYOUT: guess
+@frozen public struct HierarchicalShapeStyle: ShapeStyle, Sendable {              // LAYOUT: probed
   var id: UInt32
   public static let primary = HierarchicalShapeStyle(id: 0)
   public static let secondary = HierarchicalShapeStyle(id: 1)
@@ -115,7 +115,7 @@ extension EnvironmentValues {
   }
 }
 
-@frozen public struct _ForegroundStyleModifier<Style: ShapeStyle>: ViewModifier { // LAYOUT: guess
+@frozen public struct _ForegroundStyleModifier<Style: ShapeStyle>: ViewModifier { // LAYOUT: probed
   public typealias Body = Never
   public var style: Style
   @inlinable public init(style: Style) { self.style = style }
@@ -123,7 +123,7 @@ extension EnvironmentValues {
     _ApxEnvironmentNode.make(m, c, old, cx) { $0.foregroundStyles = [AnyShapeStyle(m.style)] }
   }
 }
-@frozen public struct _ForegroundStyleModifier2<S1: ShapeStyle, S2: ShapeStyle>: ViewModifier { // LAYOUT: guess
+@frozen public struct _ForegroundStyleModifier2<S1: ShapeStyle, S2: ShapeStyle>: ViewModifier { // LAYOUT: probed
   public typealias Body = Never
   public var primary: S1
   public var secondary: S2
@@ -132,7 +132,7 @@ extension EnvironmentValues {
     _ApxEnvironmentNode.make(m, c, old, cx) { $0.foregroundStyles = [AnyShapeStyle(m.primary), AnyShapeStyle(m.secondary)] }
   }
 }
-@frozen public struct _ForegroundStyleModifier3<S1: ShapeStyle, S2: ShapeStyle, S3: ShapeStyle>: ViewModifier { // LAYOUT: guess
+@frozen public struct _ForegroundStyleModifier3<S1: ShapeStyle, S2: ShapeStyle, S3: ShapeStyle>: ViewModifier { // LAYOUT: probed
   public typealias Body = Never
   public var primary: S1
   public var secondary: S2
@@ -151,7 +151,7 @@ extension View {
   }
 }
 
-@frozen public struct Color: Hashable, CustomStringConvertible, @unchecked Sendable {  // LAYOUT: guess
+@frozen public struct Color: Hashable, CustomStringConvertible, @unchecked Sendable {  // LAYOUT: probed
   indirect enum Kind: Hashable {
     case rgb(Double, Double, Double, Double), system(System), native(NSObject), named(String, Bundle?), opacity(Kind, Double)
   }

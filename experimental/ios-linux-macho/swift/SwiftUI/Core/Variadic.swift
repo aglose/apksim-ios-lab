@@ -25,7 +25,7 @@ extension _VariadicView_ViewRoot {
 public enum _VariadicView {
   public typealias Root = _VariadicView_Root
   public typealias ViewRoot = _VariadicView_ViewRoot
-  @frozen public struct Tree<Root: _VariadicView_Root, Content> {                // LAYOUT: guess
+  @frozen public struct Tree<Root: _VariadicView_Root, Content> {                // LAYOUT: probed
     public var root: Root
     public var content: Content
     @inlinable public init(root: Root, content: Content) { self.root = root; self.content = content }
@@ -84,7 +84,7 @@ final class _ApxGuestNode: _ApxWrapper {
 }
 
 /// The `Root` of a Layout, which has no body: it lays the content out.
-@frozen public struct _LayoutRoot<L: Layout>: _VariadicView_UnaryViewRoot {        // LAYOUT: guess
+@frozen public struct _LayoutRoot<L: Layout>: _VariadicView_UnaryViewRoot {        // LAYOUT: probed
   public typealias Body = Never
   @usableFromInline var layout: L
   @inlinable init(_ layout: L) { self.layout = layout }

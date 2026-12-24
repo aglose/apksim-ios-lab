@@ -3,7 +3,7 @@ import Foundation
 
 // MARK: onAppear, onDisappear
 
-@frozen public struct _AppearanceActionModifier: ViewModifier {                  // LAYOUT: guess
+@frozen public struct _AppearanceActionModifier: ViewModifier {                  // LAYOUT: probed
   public typealias Body = Never
   public var appear: (() -> Void)?
   public var disappear: (() -> Void)?
@@ -44,7 +44,7 @@ extension View {
 // MARK: onChange
 
 /// The older form: the action gets the new value.
-@frozen public struct _ValueActionModifier<Value: Equatable>: ViewModifier {      // LAYOUT: guess
+@frozen public struct _ValueActionModifier<Value: Equatable>: ViewModifier {      // LAYOUT: probed
   public typealias Body = Never
   public var value: Value
   public var action: (Value) -> Void

@@ -75,7 +75,7 @@ final class _ApxEnvironmentNode<M>: _ApxNode {
   }
 }
 
-@frozen public struct _EnvironmentKeyWritingModifier<Value>: ViewModifier {      // LAYOUT: guess
+@frozen public struct _EnvironmentKeyWritingModifier<Value>: ViewModifier {      // LAYOUT: probed
   public typealias Body = Never
   public var keyPath: WritableKeyPath<EnvironmentValues, Value>
   public var value: Value
@@ -84,7 +84,7 @@ final class _ApxEnvironmentNode<M>: _ApxNode {
     _ApxEnvironmentNode.make(m, c, old, cx) { $0[keyPath: m.keyPath] = m.value }
   }
 }
-@frozen public struct _EnvironmentKeyTransformModifier<Value>: ViewModifier {    // LAYOUT: guess
+@frozen public struct _EnvironmentKeyTransformModifier<Value>: ViewModifier {    // LAYOUT: probed
   public typealias Body = Never
   public var keyPath: WritableKeyPath<EnvironmentValues, Value>
   public var transform: (inout Value) -> Void
@@ -109,7 +109,7 @@ extension View {
   }
 }
 
-@frozen @propertyWrapper public struct Environment<Value>: DynamicProperty {     // LAYOUT: guess
+@frozen @propertyWrapper public struct Environment<Value>: DynamicProperty {     // LAYOUT: probed
   @usableFromInline @frozen enum Content { case keyPath(KeyPath<EnvironmentValues, Value>), value(Value) }
   @usableFromInline var content: Content
   @inlinable public init(_ keyPath: KeyPath<EnvironmentValues, Value>) { content = .keyPath(keyPath) }
