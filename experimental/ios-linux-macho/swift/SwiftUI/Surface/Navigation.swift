@@ -58,9 +58,6 @@ extension NavigationPath {
     public var isEmpty: Bool { _apxGap("NavigationPath.isEmpty"); return false }
     public init<T>(_ value: T) where T: Sequence, T.Element: Hashable { _apxGap("NavigationPath.init(value:)") }
 }
-extension NavigationView {
-    public init(@ViewBuilder content: () -> Content) { self.content = content() }
-}
 extension NavigationStack {
     public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath { self.path = nil; self.root = root(); _apxGap("NavigationStack.init(path:)") }
     public init(path: Binding<Data>, @ViewBuilder root: () -> Root) where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable { self.path = path; self.root = root() }
@@ -80,15 +77,10 @@ extension ToolbarPlacement {
 }
 extension PresentationDetent {
     public static var large: PresentationDetent { PresentationDetent(_apx: _ApxToken("large")) }
-    public static func height(_ length: CGFloat) -> PresentationDetent { PresentationDetent(_apx: _ApxToken("height", length)) }
     public static var medium: PresentationDetent { PresentationDetent(_apx: _ApxToken("medium")) }
-    public static func fraction(_ length: CGFloat) -> PresentationDetent { PresentationDetent(_apx: _ApxToken("fraction", length)) }
 }
 extension DismissSearchAction {
     public func callAsFunction() { _apxGap("DismissSearchAction.callAsFunction") }
-}
-extension NavigationSplitView {
-    public init(columnVisibility: Binding<NavigationSplitViewVisibility>, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) where Content == EmptyView { self.visibility = columnVisibility; self.sidebar = sidebar(); self.content = nil; self.detail = detail() }
 }
 extension SearchFieldPlacement {
     public static var toolbarPrincipal: SearchFieldPlacement { SearchFieldPlacement(_apx: _ApxToken("toolbarPrincipal")) }
@@ -174,9 +166,8 @@ extension View {
     public func popoverCore<T>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdges: Edge.Set?, isDetachable: Bool, @ViewBuilder content: @escaping () -> T) -> some View where T: View { _apxGap("View.popoverCore"); return self }
     public func toolbarRole(_ toolbarRole: ToolbarRole) -> some View { _apxGap("View.toolbarRole"); return self }
     public func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View { _apxGap("View.fileImporter"); return self }
-    public func fullScreenCover<T>(isPresented: Binding<Bool>, onDismiss: ((() -> Void))?, @ViewBuilder content: @escaping () -> T) -> some View where T: View { _apxGap("View.fullScreenCover"); return self }
-    public func fullScreenCover<T, U>(item: Binding<T?>, onDismiss: ((() -> Void))?, @ViewBuilder content: @escaping (T) -> U) -> some View where T: Identifiable, U: View { _apxGap("View.fullScreenCover"); return self }
-    public func navigationTitle(_ title: LocalizedStringKey) -> some View { _apxGap("View.navigationTitle"); return self }
+    public func fullScreenCover<T>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> T) -> some View where T: View { _apxGap("View.fullScreenCover"); return self }
+    public func fullScreenCover<T, U>(item: Binding<T?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (T) -> U) -> some View where T: Identifiable, U: View { _apxGap("View.fullScreenCover"); return self }
     public func navigationTitle(_ text: Text) -> some View { _apxGap("View.navigationTitle"); return self }
     @_disfavoredOverload public func navigationTitle<T>(_ title: T) -> some View where T: StringProtocol { _apxGap("View.navigationTitle"); return self }
     public func toolbarBackground(_ visibility: Visibility, for: ToolbarPlacement...) -> some View { _apxGap("View.toolbarBackground"); return self }
@@ -219,13 +210,12 @@ extension View {
     @_disfavoredOverload public func alert<T, U, V>(_ title: T, isPresented: Binding<Bool>, @ViewBuilder actions: () -> U, @ViewBuilder message: () -> V) -> some View where T: StringProtocol, U: View, V: View { _apxGap("View.alert"); return self }
     public func alert<T>(_ title: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> T) -> some View where T: View { _apxGap("View.alert"); return self }
     @_disfavoredOverload public func alert<T, U>(_ title: T, isPresented: Binding<Bool>, @ViewBuilder actions: () -> U) -> some View where T: StringProtocol, U: View { _apxGap("View.alert"); return self }
-    public func sheet<T>(isPresented: Binding<Bool>, onDismiss: ((() -> Void))?, @ViewBuilder content: @escaping () -> T) -> some View where T: View { _apxGap("View.sheet"); return self }
-    public func sheet<T, U>(item: Binding<T?>, onDismiss: ((() -> Void))?, @ViewBuilder content: @escaping (T) -> U) -> some View where T: Identifiable, U: View { _apxGap("View.sheet"); return self }
+    public func sheet<T>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> T) -> some View where T: View { _apxGap("View.sheet"); return self }
+    public func sheet<T, U>(item: Binding<T?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (T) -> U) -> some View where T: Identifiable, U: View { _apxGap("View.sheet"); return self }
     public func popover<T>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), @ViewBuilder content: @escaping () -> T) -> some View where T: View { _apxGap("View.popover"); return self }
     public func popover<T>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge = .top, @ViewBuilder content: @escaping () -> T) -> some View where T: View { _apxGap("View.popover"); return self }
     public func tabItem<T>(@ViewBuilder _ content: () -> T) -> some View where T: View { _apxGap("View.tabItem"); return self }
     public func toolbar<T>(@ToolbarContentBuilder content: () -> T) -> some View where T: ToolbarContent { _apxGap("View.toolbar"); return self }
-    public func toolbar<T>(@ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.toolbar"); return self }
     public func toolbar(removing: ToolbarDefaultItemKind?) -> some View { _apxGap("View.toolbar"); return self }
     public func toolbar(_ visibility: Visibility, for: ToolbarPlacement...) -> some View { _apxGap("View.toolbar"); return self }
     public func statusBar(hidden: Bool) -> some View { _apxGap("View.statusBar"); return self }
@@ -235,9 +225,6 @@ extension TabRole {
 }
 extension TabView {
     public init(selection: Binding<SelectionValue>?, @ViewBuilder content: () -> Content) { self.selection = selection; self.content = content() }
-}
-extension TabView where SelectionValue == Int {
-    public init(@ViewBuilder content: () -> Content) { self.selection = nil; self.content = content() }
 }
 extension PresentationBackgroundInteraction {
     public static var automatic: PresentationBackgroundInteraction { PresentationBackgroundInteraction(_apx: _ApxToken("automatic")) }

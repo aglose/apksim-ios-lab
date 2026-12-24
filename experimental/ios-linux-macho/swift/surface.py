@@ -8,7 +8,8 @@
   surface.py names [DEMAND]   makes swiftui-names.txt from a demand list (demand.py writes them): only names, none of the apps'.
 
 A name says all of a declaration but the names of generic parameters, default values, attributes such as @ViewBuilder and `mutating`; those
-are in tables here, from the documentation. The types are in Surface/Types.swift by hand, the protocols in Surface/Protocols.swift.
+are in tables here, from the documentation. By hand are the types, Surface/Types.swift, the protocols, Surface/Protocols.swift, and what
+the documentation has beyond the names, Surface/Documented.swift.
 """
 import collections
 import functools
@@ -19,6 +20,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+BY_HAND = ("Types.swift", "Protocols.swift", "Documented.swift")
 FOLDER, SURFACE, NAMES = HERE / "SwiftUI", HERE / "SwiftUI" / "Surface", HERE / "swiftui-names.txt"
 
 
@@ -261,6 +263,7 @@ DEFAULTS = {
     ("options", "GraphicsContext.GradientOptions"): "GraphicsContext.GradientOptions()", ("options", "GraphicsContext.FilterOptions"): "GraphicsContext.FilterOptions()",
     ("lineWidth", "CGFloat"): "1", ("impact", "weight", "SensoryFeedback.Weight"): ".medium", ("impact", "intensity", "Double"): "1", ("isTargeted", "(Bool) -> Void"): "{ _ in }",
     ("removeLast", "_", "Int"): "1", ("transform", "CGAffineTransform"): "CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)", ("condition", None): None,
+    ("pinnedViews", "PinnedScrollableViews"): "PinnedScrollableViews()", ("children", "AccessibilityChildBehavior"): ".ignore", ("options", "SymbolEffectOptions"): ".default",
     ("total", "V"): "1.0", ("countsDown", "Bool"): "true", ("showsHours", "Bool"): "true", ("pauseTime", "Date?"): "nil", ("dynamicTypeSize", None): None,
     ("coordinateSpace", None): None, ("in", "Gradient.ColorSpace"): ".perceptual", ("completionCriteria", "AnimationCompletionCriteria"): ".logicallyComplete",
     ("withAnimation", "_", "Animation?"): ".default", ("specifier", "String"): None, ("limitBehavior", None): None, ("isPresented", "Binding<Bool>?"): "nil",
@@ -533,7 +536,7 @@ class Maker:
             inner = n.children[0].children[0]
             base, args = path(inner), [self.type(a) for a in n.get("TypeList").children]
             if base == ("Swift", "Optional"):
-                return args[0] + "?" if re.fullmatch(r"[\w.<>, \[\]]+", args[0]) and not args[0].startswith("any ") else f"({args[0]})?"
+                return args[0] + "?" if re.fullmatch(r"[\w.<>, \[\]]+|\((?:[^()]|\([^()]*\))*\)", args[0]) and not args[0].startswith("any ") else f"({args[0]})?"
             if base == ("Swift", "Array"):
                 return f"[{args[0]}]"
             if inner.children[0].kind.startswith("BoundGeneric"):
@@ -711,7 +714,8 @@ class Maker:
         key = (key[0], needs, owner, clause)
         group = self.members.setdefault(key, {})
         second = "@_disfavoredOverload " if ps and (re.search(r"^[TUVWXYZ]$", ps[0][3]) and "StringProtocol" in self.where.get(ps[0][3], ()) or
-                                                   f"{function}({', '.join(f'{l}: {p}' for l, _, _, p, _, _ in ps)})" in SECOND) else ""
+                                                   f"{function}({', '.join(f'{l}: {p}' for l, _, _, p, _, _ in ps)})" in SECOND or
+                                                   function in SECOND) else ""
         if n.kind == "Subscript":
             group.setdefault(("subscript", second, word, generics, written(ps), self.type(r), more, tuple(ps)), set()).add((accessor, symbol))
         elif n.kind in ("Allocator", "Constructor"):
@@ -1050,7 +1054,7 @@ def prune(extra=(), say=print):
                     continue
             here = [at for at in all_of_them if at[0].parent == SURFACE]
             if here:  # rather one that was generated than one by hand
-                at = min(here, key=lambda at: at[0].name in ("Types.swift", "Protocols.swift"))
+                at = min(here, key=lambda at: at[0].name in BY_HAND)
                 cut[at[0]].add(at[1:3])
         if not cut:
             if whole:

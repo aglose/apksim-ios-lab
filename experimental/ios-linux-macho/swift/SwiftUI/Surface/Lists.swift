@@ -20,18 +20,13 @@ import Symbols
 #endif
 
 extension LazyHStack {
-    public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews, @ViewBuilder content: () -> Content) { self.alignment = alignment; self.spacing = spacing; self.pinned = pinnedViews; self.content = content() }
+    public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = PinnedScrollableViews(), @ViewBuilder content: () -> Content) { self.alignment = alignment; self.spacing = spacing; self.pinned = pinnedViews; self.content = content() }
 }
 extension LazyVStack {
-    public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews, @ViewBuilder content: () -> Content) { self.alignment = alignment; self.spacing = spacing; self.pinned = pinnedViews; self.content = content() }
+    public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = PinnedScrollableViews(), @ViewBuilder content: () -> Content) { self.alignment = alignment; self.spacing = spacing; self.pinned = pinnedViews; self.content = content() }
 }
 extension ListItemTint {
-    public static func fixed(_ color: Color) -> ListItemTint { ListItemTint(_apx: _ApxToken("fixed", color)) }
     public static var monochrome: ListItemTint { ListItemTint(_apx: _ApxToken("monochrome")) }
-}
-extension DisclosureGroup {
-    public init(isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) { self.isExpanded = isExpanded; self.label = label(); self.content = content }
-    public init(@ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) { self.isExpanded = nil; self.label = label(); self.content = content }
 }
 extension DisclosureGroup where Label == Text {
     @_disfavoredOverload public init<T>(_ title: T, @ViewBuilder content: @escaping () -> Content) where T: StringProtocol { self.isExpanded = nil; self.label = Text(title); self.content = content }
@@ -40,7 +35,6 @@ extension ScrollViewProxy {
     public func scrollTo<T>(_ value: T, anchor: UnitPoint? = nil) where T: Hashable { _apxGap("ScrollViewProxy.scrollTo") }
 }
 extension ListSectionSpacing {
-    public static func custom(_ length: CGFloat) -> ListSectionSpacing { ListSectionSpacing(_apx: _ApxToken("custom", length)) }
     public static var `default`: ListSectionSpacing { ListSectionSpacing(_apx: _ApxToken("default")) }
     public static var compact: ListSectionSpacing { ListSectionSpacing(_apx: _ApxToken("compact")) }
 }
@@ -91,11 +85,9 @@ extension View {
     public func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View { _apxGap("View.searchable"); return self }
     public func searchable<T>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: T) -> some View where T: StringProtocol { _apxGap("View.searchable"); return self }
     public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View { _apxGap("View.searchable"); return self }
-    public func searchable<T>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: T) -> some View where T: StringProtocol { _apxGap("View.searchable"); return self }
     nonisolated public func refreshable(action: @Sendable @escaping () async -> Void) -> some View { _apxGap("View.refreshable"); return self }
     public func swipeActions<T>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some View where T: View { _apxGap("View.swipeActions"); return self }
     public func searchFocused(_ binding: FocusState<Bool>.Binding) -> some View { _apxGap("View.searchFocused"); return self }
-    public func contentMargins(_ edges: Edge.Set, _ length: CGFloat?, for: ContentMarginPlacement) -> some View { _apxGap("View.contentMargins"); return self }
     public func scrollDisabled(_ isOn: Bool) -> some View { _apxGap("View.scrollDisabled"); return self }
     public func scrollPosition<T>(id: Binding<T?>, anchor: UnitPoint? = nil) -> some View where T: Hashable { _apxGap("View.scrollPosition"); return self }
     public func listRowSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View { _apxGap("View.listRowSeparator"); return self }
@@ -113,7 +105,7 @@ extension View {
     public func listStyle<T>(_ value: T) -> some View where T: ListStyle { _apxGap("View.listStyle"); return self }
 }
 extension LazyVGrid {
-    public init(columns: [GridItem], alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews, @ViewBuilder content: () -> Content) { self.columns = columns; self.alignment = alignment; self.spacing = spacing; self.pinned = pinnedViews; self.content = content() }
+    public init(columns: [GridItem], alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = PinnedScrollableViews(), @ViewBuilder content: () -> Content) { self.columns = columns; self.alignment = alignment; self.spacing = spacing; self.pinned = pinnedViews; self.content = content() }
 }
 extension MutableCollection {
     public mutating func move(fromOffsets: IndexSet, toOffset: Int) { _apxGap("MutableCollection.move") }

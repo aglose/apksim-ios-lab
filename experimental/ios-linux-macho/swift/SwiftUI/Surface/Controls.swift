@@ -67,11 +67,8 @@ extension SharePreview where Icon == Never {
     @_disfavoredOverload public init<T>(_ title: T, image: Image) where T: StringProtocol { self.title = Text(title); self.image = image; self.icon = nil }
 }
 extension LabeledContent where Label == Text, Content: View {
-    public init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.label = Text(title); self.content = content() }
-    @_disfavoredOverload public init<T>(_ title: T, @ViewBuilder content: () -> Content) where T: StringProtocol { self.label = Text(title); self.content = content() }
 }
 extension LabeledContent where Label: View, Content: View {
-    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.label = label(); self.content = content() }
 }
 extension ButtonBorderShape {
     public static func roundedRectangle(radius: CGFloat) -> ButtonBorderShape { ButtonBorderShape(_apx: _ApxToken("roundedRectangle", radius)) }
@@ -93,17 +90,6 @@ extension TextInputAutocapitalization {
     public static var words: TextInputAutocapitalization { TextInputAutocapitalization(_apx: _ApxToken("words")) }
     public static var sentences: TextInputAutocapitalization { TextInputAutocapitalization(_apx: _ApxToken("sentences")) }
     public static var characters: TextInputAutocapitalization { TextInputAutocapitalization(_apx: _ApxToken("characters")) }
-}
-extension Link {
-    public init(destination: URL, @ViewBuilder label: () -> Label) { self.label = label(); self.destination = destination }
-}
-extension Link where Label == Text {
-    public init(_ title: LocalizedStringKey, destination: URL) { self.label = Text(title); self.destination = destination }
-    @_disfavoredOverload public init<T>(_ title: T, destination: URL) where T: StringProtocol { self.label = Text(title); self.destination = destination }
-}
-extension Menu {
-    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) { self.label = label(); self.content = content(); self.primaryAction = nil; _apxGap("Menu.init(primaryAction:)") }
-    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.label = label(); self.content = content(); self.primaryAction = nil }
 }
 extension View {
     public func progressViewStyle<T>(_ value: T) -> some View where T: ProgressViewStyle { _apxGap("View.progressViewStyle"); return self }
@@ -146,7 +132,6 @@ extension Picker {
 }
 extension Picker where Label == Text {
     public init(_ title: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.selection = selection; self.label = Text(title); self.content = content() }
-    @_disfavoredOverload public init<T>(_ title: T, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) where T: StringProtocol { self.selection = selection; self.label = Text(title); self.content = content() }
 }
 extension Slider {
     public init<T>(value: Binding<T>, in: ClosedRange<T>, onEditingChanged: @escaping (Bool) -> Void = { _ in }, minimumValueLabel: ValueLabel, maximumValueLabel: ValueLabel, @ViewBuilder label: () -> Label) where T: BinaryFloatingPoint, T.Stride: BinaryFloatingPoint { self.value = Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = T($0) }); self.bounds = Double(`in`.lowerBound)...Double(`in`.upperBound); self.step = nil; self.label = label(); self.minimum = minimumValueLabel; self.maximum = maximumValueLabel; self.onEditingChanged = onEditingChanged }
