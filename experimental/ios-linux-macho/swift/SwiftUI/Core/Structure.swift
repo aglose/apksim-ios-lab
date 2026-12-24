@@ -62,7 +62,7 @@ extension Optional: View where Wrapped: View {
   }
 }
 
-@frozen public struct Group<Content> {                                           // LAYOUT: guess
+@frozen public struct Group<Content> {                                           // LAYOUT: probed
   @usableFromInline var content: Content
 }
 extension Group: View where Content: View {
@@ -71,7 +71,7 @@ extension Group: View where Content: View {
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { Content._apxNode(v.content, old, cx) }
 }
 
-@frozen public struct AnyView: View {                                            // LAYOUT: guess
+@frozen public struct AnyView: View {                                            // LAYOUT: probed
   public typealias Body = Never
   let box: _ApxAnyBox
   nonisolated public init<V: View>(_ view: V) { box = (view as? AnyView)?.box ?? _ApxViewBox(view) }
@@ -187,7 +187,7 @@ public protocol _ApxRowSource: _ApxNode {
 // MARK: Identity and equality
 
 /// `id(_:)`: with another id it is another view, whose state begins anew.
-@frozen public struct IDView<Content: View, ID: Hashable>: View {                 // LAYOUT: guess
+@frozen public struct IDView<Content: View, ID: Hashable>: View {                 // LAYOUT: probed
   public typealias Body = Never
   @usableFromInline var content: Content
   @usableFromInline var id: ID
@@ -210,7 +210,7 @@ extension View {
 }
 
 /// `equatable()`: its body runs again when `==` says that it is another value, whatever its fields hold.
-@frozen public struct EquatableView<Content: View & Equatable>: View {            // LAYOUT: guess
+@frozen public struct EquatableView<Content: View & Equatable>: View {            // LAYOUT: probed
   public typealias Body = Never
   public var content: Content
   @inlinable nonisolated public init(content: Content) { self.content = content }
@@ -226,7 +226,7 @@ extension View where Self: Equatable { @inlinable nonisolated public func equata
 // MARK: Traits: what a view tells the container that it stands in
 
 public protocol _ViewTraitKey { associatedtype Value; static var defaultValue: Value { get } }
-@frozen public struct _TraitWritingModifier<Trait: _ViewTraitKey>: ViewModifier { // LAYOUT: guess
+@frozen public struct _TraitWritingModifier<Trait: _ViewTraitKey>: ViewModifier { // LAYOUT: probed
   public typealias Body = Never
   public let value: Trait.Value
   @inlinable public init(value: Trait.Value) { self.value = value }
@@ -248,4 +248,26 @@ public struct ZIndexTraitKey: _ViewTraitKey { public static var defaultValue: Do
 public struct TagValueTraitKey<V: Hashable>: _ViewTraitKey {
   @frozen public enum Value { case untagged, tagged(V) }
   public static var defaultValue: Value { .untagged }
+}
+/// A tag, and unless told not to one of its optional too, so that `selection: Binding<Int?>` finds `tag(11)`. Xcode 16 writes the two
+/// traits into the app itself, Xcode 26 this (LayoutProbe).
+@frozen public struct _TagTraitWritingModifier<Tag: Hashable>: ViewModifier {
+  public typealias Body = Never
+  public let value: Tag
+  public let includeOptional: Bool
+  @inlinable public init(value: Tag, includeOptional: Bool) { self.value = value; self.includeOptional = includeOptional }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    _ApxEachNode<Self, _ApxTagWrapper<Tag>>.make(m, c, old, cx, new: { _ApxTagWrapper($0, $1) }, tune: { w, m in w.value = m.value; w.optional = m.includeOptional; w.sizeChanged() })
+  }
+}
+final class _ApxTagWrapper<Tag: Hashable>: _ApxWrapper {
+  var value: Tag?, optional = true
+  override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? {
+    if k == TagValueTraitKey<Tag>.self, let value { return (TagValueTraitKey<Tag>.Value.tagged(value) as! K.Value) }
+    if k == TagValueTraitKey<Tag?>.self, optional, let value { return (TagValueTraitKey<Tag?>.Value.tagged(value) as! K.Value) }
+    return super.trait(k)
+  }
+}
+extension View {
+  nonisolated public func tag<V: Hashable>(_ tag: V, includeOptional: Bool = true) -> some View { modifier(_TagTraitWritingModifier(value: tag, includeOptional: includeOptional)) }
 }

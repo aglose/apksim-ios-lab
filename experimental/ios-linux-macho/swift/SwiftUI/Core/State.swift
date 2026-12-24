@@ -70,7 +70,7 @@ final class _ApxConstantLocation<V>: _ApxLocation<V> {
   override func leadsTo(_ o: AnyObject) -> Bool { o is _ApxConstantLocation }            // the values are compared beside it
 }
 
-@frozen @propertyWrapper public struct State<Value>: DynamicProperty {           // LAYOUT: guess
+@frozen @propertyWrapper public struct State<Value>: DynamicProperty {           // LAYOUT: probed
   @usableFromInline var _value: Value
   @usableFromInline var _location: _ApxLocation<Value>?
   public init(wrappedValue value: Value) { _value = value; _location = nil }
@@ -112,7 +112,7 @@ extension State where Value: ExpressibleByNilLiteral { @inlinable public init() 
   }
 }
 
-@frozen @propertyWrapper @dynamicMemberLookup public struct Binding<Value> {      // LAYOUT: guess
+@frozen @propertyWrapper @dynamicMemberLookup public struct Binding<Value> {      // LAYOUT: probed
   public var transaction: Transaction
   @usableFromInline var location: _ApxLocation<Value>
   @usableFromInline var _value: Value

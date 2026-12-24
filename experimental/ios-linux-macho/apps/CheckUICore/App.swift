@@ -36,6 +36,9 @@ final class Clock: ObservableObject {
   static var made = 0
   init() { Clock.made += 1; number = Clock.made }
   /// From another thread, as downloads do it: the kernel brings it to the main one.
+  /// Tells of a change, and makes it long after the main thread could have looked.
+  private(set) var late = 0
+  func change() { let me = self; Thread.detachNewThread { me.objectWillChange.send(); Thread.sleep(forTimeInterval: 0.1); me.late += 1 } }
   func tick() { let me = self; Thread.detachNewThread { me.ticks += 1 } }
 }
 
@@ -126,6 +129,7 @@ struct ObjectsPage: View {
     VStack(spacing: 6) {
       Text("clock \(clock.number) ticks \(clock.ticks)")
       Button("tick") { clock.tick() }
+      Button("late \(clock.late)") { clock.change() }
       Button("turn \(turn)") { turn += 1 }
       Watch(clock: clock)
       Button("name: \(session.name)") { session.name = "somebody" }

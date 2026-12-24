@@ -7,7 +7,7 @@ public protocol TransactionKey { associatedtype Value; static var defaultValue: 
   init() {}
   init(_ o: _ApxTransactionValues) { animation = o.animation; disablesAnimations = o.disablesAnimations; isContinuous = o.isContinuous; other = o.other }
 }
-@frozen public struct Transaction {                                              // LAYOUT: guess
+@frozen public struct Transaction {                                              // LAYOUT: probed
   @usableFromInline var values: _ApxTransactionValues?
   @inlinable public init() { values = nil }
   public init(animation: Animation?) { values = nil; self.animation = animation }

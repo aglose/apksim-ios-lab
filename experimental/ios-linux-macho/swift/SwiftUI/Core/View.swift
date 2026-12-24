@@ -42,6 +42,8 @@ public struct _ViewOutputs { var a = 0 }
 public struct _ViewListInputs { var a = 0 }
 public struct _ViewListOutputs { var a = 0 }
 public struct _ViewListCountInputs { var a = 0 }
+public struct _SceneInputs { var a = 0 }
+public struct _SceneOutputs { var a = 0 }
 
 /// The kinds of view without a body that an app can declare itself. Shapes are not one: `Shape.body` is a `_ShapeView`.
 public enum _ApxFamilies {

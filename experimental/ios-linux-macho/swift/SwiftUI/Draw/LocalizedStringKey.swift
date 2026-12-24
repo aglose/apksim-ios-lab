@@ -24,7 +24,7 @@ extension Float: _FormatSpecifiable { public var _arg: Float { self }; public va
 extension Double: _FormatSpecifiable { public var _arg: Double { self }; public var _specifier: String { "%lf" } }
 extension CGFloat: _FormatSpecifiable { public var _arg: CGFloat { self }; public var _specifier: String { "%lf" } }
 
-@frozen public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable {   // LAYOUT: guess
+@frozen public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable {   // LAYOUT: probed
   /// One interpolation: text, or a number with the format it has in the code, which a translation may change (`%.1f`).
   @usableFromInline enum Argument: Equatable {
     case text(Text), string(String), number(any CVarArg, isFloat: Bool)

@@ -25,6 +25,9 @@ MISSING = surface.HERE / "swiftui-missing.txt"
 FROZEN_BY_USE = set("""Alignment Angle AnyTransition Animation Axis Axis.Set Edge Edge.Set EventModifiers FillStyle Font.Weight GestureMask Gradient
 HorizontalAlignment HorizontalEdge MatchedGeometryProperties ProposedViewSize SafeAreaRegions StrokeStyle TextAlignment ContentMode UnitPoint
 VerticalAlignment VerticalEdge VerticalEdge.Set Visibility""".split())
+# Apps ask for its metadata although it is frozen: a field is of a type of another library that is not (TaskPriority), so no compiler knows
+# the size. They do write its fields themselves, and our build of an app that uses it imports the same.
+FROZEN_AND_ASKED = {"_TaskModifier"}
 # Objective-C classes, and what CoreGraphics and CoreText make: neither is a Swift object.
 OBJECTIVE_C = re.compile(r"\b(?:UI(?!Int\b|Int\d)[A-Z]\w+|NS[A-Z]\w+|CA[A-Z]\w+|CG(?:Color|Path|MutablePath|Image|Context|Gradient|Font|ColorSpace)|CTFont|CFString|AnyObject|Bundle|UserDefaults)\b")
 VALUES = {"UIEdgeInsets", "UIRectEdge", "NSRange", "UIUserInterfaceSizeClass", "UILayoutPriority", "NSDirectionalEdgeInsets"}
@@ -101,7 +104,7 @@ def main():
         if t in ours and not ours[t][0]:
             wrong.append(f"apps know the layout of {t}: it has to be @frozen")
     # The metadata of a generic type is always asked for: there the names say nothing.
-    for t in sorted((said["asked"] - said["direct"] - generic | said["cases"]) - FROZEN_BY_USE):
+    for t in sorted((said["asked"] - said["direct"] - generic | said["cases"]) - FROZEN_BY_USE - FROZEN_AND_ASKED):
         if t in ours and ours[t][0] and ours[t][2] != "class":
             wrong.append(f"apps ask for the metadata of {t}, or for its cases by name: it must not be @frozen")
     for t, (frozen, fields, kind) in sorted(ours.items()):

@@ -26,7 +26,7 @@ final class _ApxPreferenceNode<K: PreferenceKey>: _ApxNode {
   /// Its own value in place of those below, as documented.
   override func preference<P: PreferenceKey>(_ k: P.Type) -> P.Value? { k == K.self ? (value as! P.Value) : super.preference(k) }
 }
-@frozen public struct _PreferenceWritingModifier<Key: PreferenceKey>: ViewModifier {              // LAYOUT: guess
+@frozen public struct _PreferenceWritingModifier<Key: PreferenceKey>: ViewModifier {              // LAYOUT: probed
   public typealias Body = Never
   public var value: Key.Value
   @inlinable public init(key: Key.Type = Key.self, value: Key.Value) { self.value = value }
@@ -47,7 +47,7 @@ final class _ApxTransformNode<K: PreferenceKey>: _ApxNode {
     transform(&v); return (v as! P.Value)
   }
 }
-@frozen public struct _PreferenceTransformModifier<Key: PreferenceKey>: ViewModifier {            // LAYOUT: guess
+@frozen public struct _PreferenceTransformModifier<Key: PreferenceKey>: ViewModifier {            // LAYOUT: probed
   public typealias Body = Never
   public var transform: (inout Key.Value) -> Void
   @inlinable public init(key _: Key.Type = Key.self, transform: @escaping (inout Key.Value) -> Void) { self.transform = transform }
@@ -89,7 +89,7 @@ final class _ApxPreferenceActionNode<K: PreferenceKey>: _ApxNode {
   }
   override func end() { if let reader { context.host.unwatch(reader) }; reader = nil; super.end() }
 }
-@frozen public struct _PreferenceActionModifier<Key: PreferenceKey>: ViewModifier where Key.Value: Equatable {   // LAYOUT: guess
+@frozen public struct _PreferenceActionModifier<Key: PreferenceKey>: ViewModifier where Key.Value: Equatable {   // LAYOUT: probed
   public typealias Body = Never
   public var action: (Key.Value) -> Void
   @inlinable public init(action: @escaping (Key.Value) -> Void) { self.action = action }

@@ -5,7 +5,7 @@ import CoreGraphics
 import UIKit
 #endif
 
-@frozen public struct Text: Equatable {                                          // LAYOUT: guess
+@frozen public struct Text: Equatable {                                          // LAYOUT: probed
   @usableFromInline @frozen enum Storage { case verbatim(String), other(_ApxTextStorage) }
   @usableFromInline enum Change: Equatable { case font(Font?), weight(Font.Weight?), style(AnyShapeStyle), bold(Bool), italic(Bool), underline(Bool, Color?), strikethrough(Bool, Color?), kerning(CGFloat), baseline(CGFloat), monospacedDigits
     @usableFromInline static func == (a: Change, b: Change) -> Bool {

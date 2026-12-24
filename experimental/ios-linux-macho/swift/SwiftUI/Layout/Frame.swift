@@ -4,7 +4,7 @@ import Foundation
 import CoreGraphics
 #endif
 
-@frozen public struct _PaddingLayout: ViewModifier, Animatable {                 // LAYOUT: guess
+@frozen public struct _PaddingLayout: ViewModifier, Animatable {                 // LAYOUT: probed
   public typealias Body = Never
   public var edges: Edge.Set
   public var insets: EdgeInsets?
@@ -29,7 +29,7 @@ struct _ApxPadding: Layout {
   }
 }
 
-@frozen public struct _FrameLayout: ViewModifier, Animatable {                   // LAYOUT: guess
+@frozen public struct _FrameLayout: ViewModifier, Animatable {                   // LAYOUT: probed
   public typealias Body = Never
   let width: CGFloat?
   let height: CGFloat?
@@ -53,7 +53,7 @@ struct _ApxFixedFrame: Layout {
   }
 }
 
-@frozen public struct _FlexFrameLayout: ViewModifier, Animatable {               // LAYOUT: guess
+@frozen public struct _FlexFrameLayout: ViewModifier, Animatable {               // LAYOUT: probed
   public typealias Body = Never
   let minWidth: CGFloat?
   let idealWidth: CGFloat?

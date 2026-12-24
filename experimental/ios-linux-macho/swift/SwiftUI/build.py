@@ -16,7 +16,6 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 OURS = re.compile(r"_apx(Node|Attach|Fill|Part|Gesture|Root)\b|_apx(Node|Attach|Fill|Part|Gesture|Root)_")
-PATH = "/System/Library/Frameworks/SwiftUI.framework/SwiftUI"
 
 
 def sources():
@@ -46,7 +45,7 @@ def library(build):
             print(f"compiling {step}", flush=True)
             build.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
             build.done(step, key, rules, made)
-    link(build, b, obj, lib)
+    build.link("SwiftUI", [obj], framework="SwiftUI", cxx=False)
     names = {n for n in b.b.nm(lib, "--defined-only", "--extern-only")}
     build.stub("SwiftUI", names)
     checks = [HERE.parent / n for n in ("check_swiftui.py", "surface.py", "swiftui-names.txt", "swiftui-missing.txt")]
@@ -54,16 +53,6 @@ def library(build):
         build.run(sys.executable, "-B", checks[0], show=True)
         build.done("check-SwiftUI", "1", [lib, *checks])
     build.write(b.LIB / "libSwiftUI.tbd", (b.STUBS / "SwiftUI.framework" / "SwiftUI.tbd").read_text())
-
-
-def link(build, b, obj, lib):
-    cmd = [b.b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", b.MIN_IOS, "17.0", "-dylib", "-fixup_chains", "-undefined", "dynamic_lookup",
-           "-install_name", PATH, "-dead_strip", "--ignore-auto-link-option=-lobjc", "--ignore-auto-link-option=-lSwiftUI", "-L", b.LIB, "-o", lib, obj]
-    key = b.digest(*cmd)
-    if not build.fresh("link-SwiftUI", key, lib):
-        build.run(*cmd)
-        build.done("link-SwiftUI", key, [obj, *b.LIB.glob("libswift*.dylib")], [lib])
-        print(f"built {lib} ({lib.stat().st_size >> 10} kB)")
 
 
 def check_app(b, obj):

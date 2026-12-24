@@ -4,7 +4,7 @@ import Foundation
 public protocol _VariadicView_Root {}
 @MainActor @preconcurrency public protocol _VariadicView_ViewRoot: _VariadicView_Root {
   associatedtype Body: View
-  @ViewBuilder func body(children: _VariadicView.Children) -> Body
+  @ViewBuilder func body(children: _VariadicView_Children) -> Body
 #if !APX_CLIENT
   /// Ours: by default from `body(children:)`; a layout lays its content out.
   nonisolated static func _apxRoot<C: View>(_ r: Self, _ content: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode
@@ -25,32 +25,33 @@ extension _VariadicView_ViewRoot {
 public enum _VariadicView {
   public typealias Root = _VariadicView_Root
   public typealias ViewRoot = _VariadicView_ViewRoot
-  @frozen public struct Tree<Root: _VariadicView_Root, Content> {                // LAYOUT: guess
+  @frozen public struct Tree<Root: _VariadicView_Root, Content> {                // LAYOUT: probed
     public var root: Root
     public var content: Content
     @inlinable public init(root: Root, content: Content) { self.root = root; self.content = content }
     @inlinable public init(_ root: Root, @ViewBuilder content: () -> Content) { self.root = root; self.content = content() }
   }
-  /// The elements of the content, each a view that can be put somewhere in the body.
-  public struct Children: View, RandomAccessCollection {
+  public typealias Children = _VariadicView_Children
+}
+/// The elements of the content, each a view that can be put somewhere in the body.
+public struct _VariadicView_Children: View, RandomAccessCollection {
+  public typealias Body = Never
+  let nodes: [_ApxNode]
+  public struct Element: View, Identifiable {
     public typealias Body = Never
-    let nodes: [_ApxNode]
-    public struct Element: View, Identifiable {
-      public typealias Body = Never
-      let node: _ApxNode
-      public var id: AnyHashable { AnyHashable(ObjectIdentifier(node)) }
-      public func id<ID: Hashable>(as type: ID.Type = ID.self) -> ID? { _apxName(of: node)?.base as? ID }
-      public subscript<Trait: _ViewTraitKey>(key: Trait.Type) -> Trait.Value { get { node.trait(key) ?? Trait.defaultValue } set { _apxGap("writing a trait of _VariadicView.Children") } }
-      public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-        if let n = old as? _ApxGuestNode, n.inside === v.node { return n }
-        return _ApxGuestNode(v.node, cx)
-      }
+    let node: _ApxNode
+    public var id: AnyHashable { AnyHashable(ObjectIdentifier(node)) }
+    public func id<ID: Hashable>(as type: ID.Type = ID.self) -> ID? { _apxName(of: node)?.base as? ID }
+    public subscript<Trait: _ViewTraitKey>(key: Trait.Type) -> Trait.Value { get { node.trait(key) ?? Trait.defaultValue } set { _apxGap("writing a trait of _VariadicView.Children") } }
+    public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+      if let n = old as? _ApxGuestNode, n.inside === v.node { return n }
+      return _ApxGuestNode(v.node, cx)
     }
-    public var startIndex: Int { 0 }
-    public var endIndex: Int { nodes.count }
-    public subscript(index: Int) -> Element { Element(node: nodes[index]) }
-    public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { ForEach<Children, AnyHashable, Element>._apxNode(ForEach(v) { $0 }, old, cx) }
   }
+  public var startIndex: Int { 0 }
+  public var endIndex: Int { nodes.count }
+  public subscript(index: Int) -> Element { Element(node: nodes[index]) }
+  public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { ForEach<_VariadicView_Children, AnyHashable, Element>._apxNode(ForEach(v) { $0 }, old, cx) }
 }
 extension _VariadicView.Tree: View where Root: _VariadicView_ViewRoot, Content: View {
   public typealias Body = Never
@@ -83,7 +84,7 @@ final class _ApxGuestNode: _ApxWrapper {
 }
 
 /// The `Root` of a Layout, which has no body: it lays the content out.
-@frozen public struct _LayoutRoot<L: Layout>: _VariadicView_UnaryViewRoot {        // LAYOUT: guess
+@frozen public struct _LayoutRoot<L: Layout>: _VariadicView_UnaryViewRoot {        // LAYOUT: probed
   public typealias Body = Never
   @usableFromInline var layout: L
   @inlinable init(_ layout: L) { self.layout = layout }
