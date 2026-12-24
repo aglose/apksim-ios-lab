@@ -218,11 +218,7 @@ extension View {
     nonisolated public func projectionEffect(_ transform: ProjectionTransform) -> some View { _apxGap("View.projectionEffect"); return self }
     nonisolated public func transformEffect(_ transform: CGAffineTransform) -> some View { _apxGap("View.transformEffect"); return self }
     nonisolated public func contentShape<S: Shape>(_ kind: ContentShapeKinds, _ shape: S, eoFill: Bool = false) -> some View { modifier(_ContentShapeKindModifier(kind: kind, shape: shape, eoFill: eoFill)) }
-    nonisolated public func imageScale(_ scale: Image.Scale) -> some View { environment(\.imageScale, scale) }
     nonisolated public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> some View { environment(\.symbolRenderingMode, mode) }
-    nonisolated public func minimumScaleFactor(_ factor: CGFloat) -> some View { environment(\.minimumScaleFactor, factor) }
-    nonisolated public func lineSpacing(_ lineSpacing: CGFloat) -> some View { environment(\.lineSpacing, lineSpacing) }
-    nonisolated public func textCase(_ textCase: Text.Case?) -> some View { environment(\.textCase, textCase) }
     nonisolated public func allowsTightening(_ flag: Bool) -> some View { _apxGap("View.allowsTightening"); return self }
     nonisolated public func kerning(_ kerning: CGFloat) -> some View { _apxGap("View.kerning"); return self }
     nonisolated public func tracking(_ tracking: CGFloat) -> some View { _apxGap("View.tracking"); return self }
@@ -239,7 +235,6 @@ extension View {
     nonisolated public func redacted(reason: RedactionReasons) -> some View { _apxGap("View.redacted"); return self }
     nonisolated public func flipsForRightToLeftLayoutDirection(_ enabled: Bool) -> some View { _apxGap("View.flipsForRightToLeftLayoutDirection"); return self }
     nonisolated public func backgroundStyle<S: ShapeStyle>(_ style: S) -> some View { _apxGap("View.backgroundStyle"); return self }
-    nonisolated public func colorScheme(_ colorScheme: ColorScheme) -> some View { environment(\.colorScheme, colorScheme) }
 }
 extension Canvas where Symbols == EmptyView {
     nonisolated public init(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void) {
@@ -250,7 +245,6 @@ extension Canvas where Symbols == EmptyView {
 // MARK: Controls
 
 extension View {
-    nonisolated public func accentColor(_ accentColor: Color?) -> some View { environment(\.accentColor, accentColor) }
     nonisolated public func autocapitalization(_ style: UITextAutocapitalizationType) -> some View { _apxGap("View.autocapitalization"); return self }
     nonisolated public func autocorrectionDisabled(_ disable: Bool = true) -> some View { disableAutocorrection(disable) }
     nonisolated public func textContentType(_ textContentType: UITextContentType?) -> some View { environment(\.textContentType, textContentType?.rawValue) }

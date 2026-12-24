@@ -103,6 +103,9 @@ extension View {
     modifier(_PaddingLayout(edges: edges, insets: length.map { EdgeInsets(_all: $0) }))
   }
   @inlinable nonisolated public func padding(_ length: CGFloat) -> some View { padding(.all, length) }
+  /// UNDOCUMENTED: how much it is. On a phone the content of a window stands 16 from its edge.
+  nonisolated public func scenePadding(_ edges: Edge.Set = .all) -> some View { padding(edges, 16) }
+  nonisolated public func scenePadding(_ padding: ScenePadding, edges: Edge.Set = .all) -> some View { self.padding(edges, padding.isMinimum ? 0 : 16) }
   @inlinable nonisolated public func frame(width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
     modifier(_FrameLayout(width: width, height: height, alignment: alignment))
   }
@@ -112,4 +115,10 @@ extension View {
                                            maxHeight: CGFloat? = nil, alignment: Alignment = .center) -> some View {
     modifier(_FlexFrameLayout(minWidth: minWidth, idealWidth: idealWidth, maxWidth: maxWidth, minHeight: minHeight, idealHeight: idealHeight, maxHeight: maxHeight, alignment: alignment))
   }
+}
+
+public struct ScenePadding: Equatable, Sendable {
+  let isMinimum: Bool
+  public static let minimum = ScenePadding(isMinimum: true)
+  public static let navigationBar = ScenePadding(isMinimum: false)
 }

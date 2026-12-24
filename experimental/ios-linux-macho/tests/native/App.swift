@@ -162,6 +162,7 @@ func observation() {
 @Observable final class Shelf { var items = [Item(0, "milk"), Item(1, "eggs")]; var only = "" ; var shown: [Item] { items.filter { only.isEmpty || $0.title.contains(only) } } }
 struct Named: ButtonStyle { let item: Item; func makeBody(configuration: Configuration) -> some View { VStack(spacing: 0) { configuration.label; Text(verbatim: "for \(item.title)") } } }
 struct Counted: DynamicProperty { let item: Item; var length = 0; mutating func update() { length = item.title.count } }
+struct Renames: View { @Bindable var item: Item; var body: some View { Text(verbatim: "renames \($item.title.wrappedValue)") } }
 struct Shelves: View {
   let shelf: Shelf
   @State private var items: [Item]
@@ -174,6 +175,7 @@ struct Shelves: View {
       ForEach(items.indices, id: \.self) { i in Editor(v: .constant(i)); Text(verbatim: "\(i)\(items[i].title)") }
       ForEach(shelf.shown) { Text(verbatim: "shown \($0.title)") }
       Button("b") {}.buttonStyle(Named(item: items[1]))
+      Renames(item: items[1])
     }
   }
 }
@@ -181,13 +183,13 @@ struct Length: View { var length: Counted; var body: some View { Text(verbatim: 
 func observationInClosures() {
   let s = Shelf()
   let w = _ApxTestWindow(Shelves(s)); _ = said()
-  expect(w.texts, ["milk", "eggs", "+0", "0milk", "+1", "1eggs", "shown milk", "shown eggs", "b", "for eggs"])
+  expect(w.texts, ["milk", "eggs", "+0", "0milk", "+1", "1eggs", "shown milk", "shown eggs", "b", "for eggs", "renames eggs"])
   s.items[0].title = "bread"; w.turn()
-  expect(w.texts, ["bread", "eggs", "+0", "0bread", "+1", "1eggs", "shown bread", "shown eggs", "b", "for eggs"])
+  expect(w.texts, ["bread", "eggs", "+0", "0bread", "+1", "1eggs", "shown bread", "shown eggs", "b", "for eggs", "renames eggs"])
   s.items[1].title = "rice"; w.turn()
-  expect(w.texts, ["bread", "rice", "+0", "0bread", "+1", "1rice", "shown bread", "shown rice", "b", "for rice"])
+  expect(w.texts, ["bread", "rice", "+0", "0bread", "+1", "1rice", "shown bread", "shown rice", "b", "for rice", "renames rice"])
   _ = said(); s.items[1].title = "ricE"; w.turn(); expect(said(), [], "a row makes the rows run again, not the body")
-  s.only = "b"; w.turn(); expect(Array(w.texts[6...]), ["shown bread", "b", "for ricE"])
+  s.only = "b"; w.turn(); expect(Array(w.texts[6...]), ["shown bread", "b", "for ricE", "renames ricE"])
   let l = _ApxTestWindow(Length(length: Counted(item: s.items[0]))); expect(l.texts, ["length 5"])
   s.items[0].title = "tea"; l.turn(); expect(l.texts, ["length 3"], "what a property of the app's own reads in update()")
 }
@@ -455,6 +457,14 @@ func buttons() {
   w.tap("off"); w.tap("n 311"); expect(w.texts[0], "n 312")
 }
 func texts() {
+  func screen(_ v: some View, _ change: (inout EnvironmentValues) -> Void = { _ in }) -> [String] { var e = EnvironmentValues(); change(&e); return _ApxTestWindow(v, e).screen }
+  let long = Text(verbatim: String(repeating: "x", count: 90))
+  expect(screen(VStack(spacing: 0) { long.lineLimit(1); Text(verbatim: "below") }).last, "below at 17.5,50", "two lines in the middle of 100")
+  expect(screen(VStack(spacing: 0) { long.environment(\.lineLimit, 2); Text(verbatim: "below") }).last, "below at 17.5,50.5")
+  expect(screen(VStack(spacing: 0) { long; Text(verbatim: "below") }).last, "below at 17.5,51")
+  expect(_ApxTestWindow(Text("Up \(1)").textCase(.uppercase)).texts, ["UP 1"])
+  expect(_ApxTestWindow(VStack { Text("\(1234567) \(1234.5, specifier: "%.1f")"); Text("\(1234.5, specifier: "%.1f")").environment(\.locale, Locale(identifier: "de_DE")) }.environment(\.locale, Locale(identifier: "en_US"))).texts,
+         ["1,234,567 1,234.5", "1.234,5"], "numbers as the locale has them")
   func s(_ t: Text) -> String { _ApxTestWindow(t).texts.joined(separator: "|") }
   let n = 3, d = 2.5, name = "A%B"
   expect(s(Text("plain 100%")), "plain 100%")

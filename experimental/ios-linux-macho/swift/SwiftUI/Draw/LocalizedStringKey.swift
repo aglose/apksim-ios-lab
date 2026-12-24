@@ -3,6 +3,9 @@ import Foundation
 #if canImport(CoreGraphics)
 import CoreGraphics
 #endif
+#if canImport(UIKit)
+@_spi(SwiftUI) import Foundation
+#endif
 
 /// What an interpolation takes with a format: `%lld`, `%lf`.
 public protocol _FormatSpecifiable: Equatable {
@@ -57,11 +60,45 @@ extension CGFloat: _FormatSpecifiable { public var _arg: CGFloat { self }; publi
     }
   }
 
+  /// The table of the language of `environment(\.locale)`, where the app has one and set another than the program's.
+  private func tables(_ b: Bundle?, _ e: EnvironmentValues) -> Bundle {
+    let b = b ?? .main
+    guard let l = e.ownLocale, l != .current else { return b }
+    let name = l.identifier.replacingOccurrences(of: "_", with: "-")
+    for n in [name, String(name.prefix { $0 != "-" })] { if let p = b.path(forResource: n, ofType: "lproj"), let t = Bundle(path: p) { return t } }
+    return b
+  }
+#if canImport(UIKit)
   func runs(_ table: String?, _ bundle: Bundle?, _ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
-    let s = (bundle ?? .main).localizedString(forKey: key, value: key, table: table)
+    let f = _ApxLocalizedFormat(key, table: table, bundle: tables(bundle, e)), s = f.string
+    // Most have neither Markdown nor plural forms, and reading them as such costs much.
+    if f.isPlural || s.contains(where: { "\\`*_~[<&".contains($0) }) || s.contains("://") || s.contains("www.") {
+      // A string or a text inside goes in as a mark that no string has: it is no Markdown itself, and a text takes the look of its place.
+      let text = f.attributed(arguments.enumerated().map { i, a in
+        switch a {
+        case .number(let v, _): v
+        case .string, .text: "\u{F8F0}\(i)\u{F8F1}" as NSString
+        }
+      }, e.locale)
+      return _ApxAttributedStorage(text).runs(e, l).flatMap { r -> [_ApxTextRun] in
+        if !r.string.contains("\u{F8F0}") { return [r] }
+        return r.string.split(separator: "\u{F8F0}", omittingEmptySubsequences: false).enumerated().flatMap { i, part -> [_ApxTextRun] in
+          guard i > 0, let end = part.firstIndex(of: "\u{F8F1}"), let n = Int(part[..<end]) else { return part.isEmpty ? [] : [_ApxTextRun(string: String(part), look: r.look)] }
+          let rest = part[part.index(after: end)...]
+          let inside = switch arguments[n] { case .text(let t): t.runs(e, r.look); case .string(let v): [_ApxTextRun(string: v, look: r.look)]; default: [_ApxTextRun]() }
+          return inside + (rest.isEmpty ? [] : [_ApxTextRun(string: String(rest), look: r.look)])
+        }
+      }
+    }
     return hasFormatting ? format(s, e, l) : [_ApxTextRun(string: s, look: l)]
   }
-  /// `%@` and `%1$@`, numbers by the C library. A text inside keeps its own look.
+#else
+  func runs(_ table: String?, _ bundle: Bundle?, _ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
+    let s = tables(bundle, e).localizedString(forKey: key, value: key, table: table)
+    return hasFormatting ? format(s, e, l) : [_ApxTextRun(string: s, look: l)]
+  }
+#endif
+  /// `%@` and `%1$@`, numbers as the locale writes them: "1,234". A text inside keeps its own look.
   private func format(_ s: String, _ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
     var out: [_ApxTextRun] = [], text = "", next = 0
     let c = Array(s.unicodeScalars)
@@ -84,20 +121,10 @@ extension CGFloat: _FormatSpecifiable { public var _arg: CGFloat { self }; publi
       case .number(let v, let isFloat):
         // A translation that takes a number as an object, or as the other kind: by its value.
         let asFloat = "fFeEgGaA".contains(spec.last!), f = asFloat == isFloat && spec.last != "@" ? spec : isFloat ? "lf" : "lld"
-        text += _apxFormat("%" + f, v)
+        text += String(format: "%" + f, locale: e.locale, arguments: [v])
       }
     }
     if !text.isEmpty || out.isEmpty { out.append(_ApxTextRun(string: text, look: l)) }
     return out
   }
-}
-func _apxFormat(_ f: String, _ v: any CVarArg) -> String {
-  func once(_ n: Int) -> (Int, String) {
-    withUnsafeTemporaryAllocation(of: CChar.self, capacity: n) { b in
-      let used = withVaList([v]) { Int(vsnprintf(b.baseAddress!, n, f, $0)) }
-      return (used, String(cString: b.baseAddress!))
-    }
-  }
-  let r = once(64)
-  return r.0 < 64 ? r.1 : once(r.0 + 1).1
 }

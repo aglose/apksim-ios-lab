@@ -201,6 +201,28 @@ private struct Lookup {
     }
 }
 
+extension Lookup {
+    init(format: Any, _ values: [any CVarArg], _ locale: Locale) {
+        self.format = format
+        self.locale = locale
+        self.values = values
+        arguments = values.map(FormatArgument.init)
+    }
+}
+/// For the key of a `Text`, which SwiftUI looks up when it is shown.
+@_spi(SwiftUI) public struct _ApxLocalizedFormat {
+    private let format: Any
+    public init(_ key: String, table: String?, bundle: Bundle) { format = bundle._apxLocalizedString(forKey: key, value: key, table: table) }
+    public var string: String { format as! String }
+    /// It has forms for numbers, so all values have to go in at once.
+    public var isPlural: Bool { NSString._apxIsPlural(format) }
+    /// With Markdown, the values as they are. No values: no format either, "100%" stays.
+    public func attributed(_ values: [any CVarArg], _ locale: Locale) -> AttributedString {
+        let l = Lookup(format: format, values, locale)
+        return (try? l.attributed(false)) ?? AttributedString(l.string())
+    }
+}
+
 /// A string that is looked up where it is shown, which may be another process with another language.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public struct LocalizedStringResource: Equatable, Codable, CustomLocalizedStringResourceConvertible, ExpressibleByStringInterpolation, Sendable {

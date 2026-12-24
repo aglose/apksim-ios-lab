@@ -187,6 +187,11 @@ extension Binding: RandomAccessCollection where Value: MutableCollection, Value:
   var object: Value
   public var wrappedValue: Value { get { object } set { object = newValue } }
   public var projectedValue: Bindable<Value> { self }
+  init(object: Value) { self.object = object }
+  /// For the compiler: a view with a `@Bindable var book: Book` is made with a Book because its wrapper has an initializer from any value. The
+  /// one that is then called is in the extension.
+  @available(*, unavailable, message: "The wrapped value must be an object that conforms to Observable")
+  public init(wrappedValue: Value) { fatalError() }
 }
 @available(iOS 17, *) extension Bindable where Value: AnyObject {
   public subscript<Subject>(dynamicMember keyPath: ReferenceWritableKeyPath<Value, Subject>) -> Binding<Subject> {

@@ -89,9 +89,9 @@ struct _ApxButtonLook: Equatable { var isPlain = false, hasPlate = false, isProm
 struct _ApxLookButton: View {
   let configuration: PrimitiveButtonStyleConfiguration, look: _ApxButtonLook
   @Environment(\.isEnabled) private var isEnabled
-  @Environment(\.tint) private var tint
+  @Environment(\.tintStyle) private var tint
   var body: some View {
-    let own = configuration.role?.kind == .destructive ? AnyShapeStyle(Color.red) : tint ?? AnyShapeStyle(Color.accentColor)
+    let own = configuration.role?.kind == .destructive ? AnyShapeStyle(Color.red) : tint
     let color = isEnabled ? own : AnyShapeStyle(Color.gray.opacity(0.6))
     _ApxPress(action: configuration.action) { _ in
       if look.isPlain { configuration.label }

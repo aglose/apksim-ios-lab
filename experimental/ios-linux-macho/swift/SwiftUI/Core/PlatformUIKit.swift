@@ -60,7 +60,7 @@ extension Animation {
 }
 
 final class _ApxLabel: _ApxLeaf<UILabel> {
-  init(_ cx: _ApxContext) { super.init(UILabel(), cx); ui.numberOfLines = 0 }
+  init(_ cx: _ApxContext) { super.init(_ApxTextLabel(), cx) }
   /// In one line, once it has been asked: most of what a stack proposes is wider.
   private var whole: CGSize?
   func changed() { whole = nil; sizeChanged() }

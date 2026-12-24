@@ -87,14 +87,78 @@ final class _ApxResourceStorage: _ApxTextStorage {
   let resource: LocalizedStringResource
   init(_ r: LocalizedStringResource) { resource = r }
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxResourceStorage)?.resource == resource }
-  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [_ApxTextRun(string: String(localized: resource), look: l)] }
+  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
+    var r = resource
+    if let own = e.ownLocale { r.locale = own }
+    return _ApxAttributedStorage(AttributedString(localized: r)).runs(e, l)
+  }
+}
+/// UNDOCUMENTED: how long a date is written. What is relative to now does not go on by itself here.
+final class _ApxDateStorage: _ApxTextStorage {
+  let date: Date, style: Text.DateStyle
+  init(_ d: Date, _ s: Text.DateStyle) { date = d; style = s }
+  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxDateStorage).map { $0.date == date && $0.style == style } ?? false }
+  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [_ApxTextRun(string: string(e.locale), look: l)] }
+  private func string(_ l: Locale) -> String {
+    if style == .date || style == .time {
+      let f = DateFormatter()
+      f.locale = l; f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none
+      return f.string(from: date)
+    }
+    _apxGap("Text(Date, style: \(style._apx.name)): it does not go on by itself")
+    let s = Int(abs(date.timeIntervalSinceNow)), two = { (n: Int) in n < 10 ? "0\(n)" : "\(n)" }
+    return s >= 3600 ? "\(s / 3600):\(two(s / 60 % 60)):\(two(s % 60))" : "\(s / 60):\(two(s % 60))"
+  }
+}
+/// From one time to another, as short as the locale lets it be.
+final class _ApxIntervalStorage: _ApxTextStorage {
+  let from: Date, to: Date
+  init(_ a: Date, _ b: Date) { from = a; to = b }
+  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxIntervalStorage).map { $0.from == from && $0.to == to } ?? false }
+  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
+    let f = DateIntervalFormatter()
+    f.locale = e.locale; f.dateStyle = Calendar.current.isDate(from, inSameDayAs: to) ? .none : .medium; f.timeStyle = .short
+    return [_ApxTextRun(string: f.string(from: from, to: to), look: l)]
+  }
+}
+/// A value that a Formatter of the app's writes, each time that it is shown.
+final class _ApxFormatterStorage: _ApxTextStorage {
+  let value: Any, object: NSObject?, formatter: Formatter
+  init(_ v: Any, _ f: Formatter) { value = v; object = v as? NSObject; formatter = f }
+  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxFormatterStorage).map { $0.formatter === formatter && object != nil && $0.object == object } ?? false }
+  override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
+    let s = formatter.string(for: value)
+    if s == nil { _apxGap("a Text whose \(type(of: formatter)) has no string for its \(type(of: value))") }
+    return [_ApxTextRun(string: s ?? "", look: l)]
+  }
 }
 
 extension Text {
   init(_apx s: _ApxTextStorage) { self.init(_apx: ""); storage = .other(s) }
-  public init(_ attributedContent: AttributedString) { self.init(_apx: _ApxAttributedStorage(attributedContent)) }
+  /// Disfavoured, as this type can be made of a literal as well: `Text("Hello")` is a key.
+  @_disfavoredOverload public init(_ attributedContent: AttributedString) { self.init(_apx: _ApxAttributedStorage(attributedContent)) }
   public init<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(_apx: _ApxFormatStorage(input, format)) }
   @available(iOS 16, *) @_disfavoredOverload public init(_ resource: LocalizedStringResource) { self.init(_apx: _ApxResourceStorage(resource)) }
+  public init(_ date: Date, style: DateStyle) { self.init(_apx: _ApxDateStorage(date, style)) }
+  public init(_ dates: ClosedRange<Date>) { self.init(_apx: _ApxIntervalStorage(dates.lowerBound, dates.upperBound)) }
+  public init(_ interval: DateInterval) { self.init(_apx: _ApxIntervalStorage(interval.start, interval.end)) }
+  public init<Subject: ReferenceConvertible>(_ subject: Subject, formatter: Formatter) { self.init(_apx: _ApxFormatterStorage(subject, formatter)) }
+  public init<Subject: NSObject>(_ subject: Subject, formatter: Formatter) { self.init(_apx: _ApxFormatterStorage(subject, formatter)) }
+}
+/// Each is a text in the text: "%@" in the key.
+extension LocalizedStringKey.StringInterpolation {
+  public mutating func appendInterpolation(_ attributedString: AttributedString) { appendInterpolation(Text(attributedString)) }
+  @available(iOS 16, *) public mutating func appendInterpolation(_ resource: LocalizedStringResource) { appendInterpolation(Text(resource)) }
+  public mutating func appendInterpolation<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { appendInterpolation(Text(input, format: format)) }
+  public mutating func appendInterpolation(_ date: Date, style: Text.DateStyle) { appendInterpolation(Text(date, style: style)) }
+  public mutating func appendInterpolation(_ dates: ClosedRange<Date>) { appendInterpolation(Text(dates)) }
+  public mutating func appendInterpolation(_ interval: DateInterval) { appendInterpolation(Text(interval)) }
+  public mutating func appendInterpolation<Subject: ReferenceConvertible>(_ subject: Subject, formatter: Formatter? = nil) {
+    appendInterpolation(formatter.map { Text(subject, formatter: $0) } ?? Text(verbatim: subject.description))
+  }
+  public mutating func appendInterpolation<Subject: NSObject>(_ subject: Subject, formatter: Formatter? = nil) {
+    appendInterpolation(formatter.map { Text(subject, formatter: $0) } ?? Text(verbatim: subject.description))
+  }
 }
 
 extension Color { public init(_ resource: ColorResource) { self.init(resource._apx.name, bundle: resource._apx.bundle) } }

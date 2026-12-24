@@ -60,7 +60,7 @@ extension AnyShapeStyle: _ApxComparable { static func same(_ a: AnyShapeStyle, _
 }
 public struct TintShapeStyle: ShapeStyle, Sendable {
   public init() {}
-  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { (e.tint ?? AnyShapeStyle(Color.accentColor)).box.fill(e, level) }
+  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { e.tintStyle.box.fill(e, level) }
 }
 extension ShapeStyle where Self == HierarchicalShapeStyle {
   @_alwaysEmitIntoClient public static var primary: HierarchicalShapeStyle { .primary }
@@ -229,12 +229,14 @@ extension Color.Kind {
   func fill(_ e: EnvironmentValues) -> _ApxFill {
     switch self {
     case .rgb(let r, let g, let b, let a): return .color(red: r, green: g, blue: b, alpha: a)
-    case .native(let c): return .native(c)
+    case .native(let c): return _ApxFill.native(c).inScheme(e.ownScheme)
     case .opacity(let k, let o): return .opacity(o, k.fill(e))
     case .named(let n, let b):
-      if let c = UIColor(named: n, in: b, compatibleWith: nil) { return .native(c) }
+      if let c = UIColor(named: n, in: b, compatibleWith: nil) { return _ApxFill.native(c).inScheme(e.ownScheme) }
       _apxGap("the color \(n), which is not in the bundle"); return .color(red: 0, green: 0, blue: 0, alpha: 1)
-    case .system(let s): return .native(s.uiColor)
+    case .system(let s):
+      if s == .accent, let c = e.accentColor, c != .accentColor { return c.box.kind.fill(e) }
+      return _ApxFill.native(s.uiColor).inScheme(e.ownScheme)
     }
   }
 }
@@ -287,7 +289,9 @@ extension Color.Kind {
     case .native(let c): return .native(c)
     case .opacity(let k, let o): return .opacity(o, k.fill(e))
     case .named(let n, _): return .native(n as NSString)
-    case .system(let s): return .native(s.rawValue as NSString)
+    case .system(let s):
+      if s == .accent, let c = e.accentColor, c != .accentColor { return c.box.kind.fill(e) }
+      return .native(s.rawValue as NSString)
     }
   }
 }

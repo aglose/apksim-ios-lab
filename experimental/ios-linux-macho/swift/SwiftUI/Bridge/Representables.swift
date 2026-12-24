@@ -123,7 +123,7 @@ enum _ApxControllerBridge<R: UIViewControllerRepresentable>: _ApxBridge {
 }
 
 final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
-  private var value: B.Value, attached: B.Value, made: B.Made?, coordinator: B.Coordinator?, transaction = Transaction()
+  private var value: B.Value, attached: B.Value, made: B.Made?, coordinator: B.Coordinator?, transaction = Transaction(), scheme: ColorScheme?
   init(_ v: B.Value, _ cx: _ApxContext) { value = v; attached = v; super.init(cx) }
   static func make(_: B.Type, _ v: B.Value, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     if let n = old as? _ApxRepresentableNode<B> {
@@ -145,6 +145,8 @@ final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
         coordinator = c; made = B.make(v, c, transaction, e)
         B.enter(made!, self)
       }
+      // A scheme of the app's for the views below goes with the view, as its colors are UIKit's.
+      if e.ownScheme != scheme { scheme = e.ownScheme; B.view(made!).overrideUserInterfaceStyle = scheme.map { $0 == .dark ? .dark : .light } ?? .unspecified }
       B.update(v, made!, coordinator!, transaction, e)
     }
     sizeChanged()

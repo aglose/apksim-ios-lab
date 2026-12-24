@@ -258,7 +258,6 @@ public struct ReservedRegion {
     public static let zero = Angle()
     @inlinable public static func < (a: Angle, b: Angle) -> Bool { a.radians < b.radians }
 }
-@frozen public enum TextAlignment: Hashable, CaseIterable, Sendable { case leading, center, trailing }
 @frozen public enum ContentMode: Hashable, CaseIterable, Sendable { case fit, fill }
 @frozen public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
 public enum LayoutDirectionBehavior: Hashable, Sendable {
@@ -270,7 +269,6 @@ public enum DynamicTypeSize: Hashable, Comparable, CaseIterable, Sendable {
     case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
     public var isAccessibilitySize: Bool { self >= .accessibility1 }
 }
-public enum ColorScheme: Hashable, CaseIterable, Sendable { case light, dark }
 public enum ColorSchemeContrast: Hashable, CaseIterable, Sendable { case standard, increased }
 public enum LegibilityWeight: Hashable, Sendable { case regular, bold }
 public enum ControlSize: Hashable, CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
@@ -801,6 +799,19 @@ extension ShareLink where PreviewImage == Never, PreviewIcon == Never {
     nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<URL> { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
     nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<String> { items = CollectionOfOne(item); self.subject = subject; self.message = message; self.label = label() }
 }
+/// The arrow, with "Share..." where nothing else is said.
+public struct DefaultShareLinkLabel: View {
+    let title: Text?
+    public var body: some View { SwiftUI.Label { title ?? Text("Share\u{2026}") } icon: { Image(systemName: "square.and.arrow.up") } }
+}
+extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Label == DefaultShareLinkLabel {
+    nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: nil) } }
+    nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: nil) } }
+    nonisolated public init(_ titleKey: LocalizedStringKey, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(titleKey)) } }
+    nonisolated public init(_ titleKey: LocalizedStringKey, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(titleKey)) } }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(title)) } }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(item: item, subject: subject, message: message) { DefaultShareLinkLabel(title: Text(title)) } }
+}
 extension ToolbarItem where ID == () {
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { id = (); self.placement = placement; self.content = content() }
 }
@@ -827,15 +838,6 @@ extension Text.DateStyle {
 }
 extension Text {
     public init(_ image: Image) { _apxGap("Text(Image)"); self.init(verbatim: "") }
-    /// UNDOCUMENTED: what is relative to now does not go on by itself here.
-    public init(_ date: Date, style: DateStyle) {
-        let f = DateFormatter()
-        f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none
-        if style == .date || style == .time { self.init(verbatim: f.string(from: date)); return }
-        _apxGap("Text(Date, style: \(style))")
-        let s = Int(abs(date.timeIntervalSinceNow)), two = { (n: Int) in n < 10 ? "0\(n)" : "\(n)" }
-        self.init(verbatim: s >= 3600 ? "\(s / 3600):\(two(s / 60 % 60)):\(two(s % 60))" : "\(s / 60):\(two(s % 60))")
-    }
 }
 extension ContentUnavailableView where Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
     public static var search: Self { Self(label: { Label(text: nil) }, description: { Description(text: nil) }, actions: { Actions() }) }
@@ -906,8 +908,6 @@ extension EnvironmentValues {
 // MARK: Inside types that are elsewhere
 
 extension Text {
-    public enum Case: Hashable { case uppercase, lowercase }
-    public enum TruncationMode: Hashable { case head, tail, middle }
     public struct DateStyle: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
     public struct LineStyle: Hashable { public struct Pattern: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var pattern: Pattern?, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { self.pattern = pattern; self.color = color }; public static let single = LineStyle() }
     public struct Scale: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
@@ -915,7 +915,6 @@ extension Text {
 extension Image {
     public enum ResizingMode: Hashable { case tile, stretch }
     public enum Interpolation: Hashable { case none, low, medium, high }
-    public enum Scale: Hashable { case small, medium, large }
     public enum TemplateRenderingMode: Hashable { case template, original }
     @frozen public enum Orientation: UInt8, CaseIterable, Hashable { case up, upMirrored, down, downMirrored, left, leftMirrored, right, rightMirrored }
 }

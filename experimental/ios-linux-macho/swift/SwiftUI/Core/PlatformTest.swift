@@ -9,7 +9,8 @@ open class _ApxView {
 }
 final class _ApxLabel: _ApxLeaf<_ApxView> {
   init(_ cx: _ApxContext) { super.init(_ApxView(), cx) }
-  private var whole: CGSize?
+  private var whole: CGSize?, lines = Int.max
+  func setUp(_ e: EnvironmentValues) { lines = e.lineLimit ?? .max; sizeChanged() }
   func show(_ s: String) { if s != ui.text { ui.text = s; whole = nil; sizeChanged() } }
   /// A letter is 1 wide and high; what does not fit into the width wraps, letter by letter.
   override func measure(_ p: ProposedViewSize) -> CGSize {
@@ -17,7 +18,7 @@ final class _ApxLabel: _ApxLeaf<_ApxView> {
     measured += 1
     let n = CGFloat(ui.text.count), w = p.width.map { max(1, $0.rounded(.down)) } ?? n
     if n <= w { whole = CGSize(width: n, height: 1) }
-    return n <= w ? whole! : CGSize(width: w, height: (n / w).rounded(.up))
+    return n <= w ? whole! : CGSize(width: w, height: min(CGFloat(lines), (n / w).rounded(.up)))
   }
 }
 final class _ApxControl: _ApxPressable {

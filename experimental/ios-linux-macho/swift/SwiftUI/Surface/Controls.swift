@@ -107,8 +107,6 @@ extension View {
     public func buttonRepeatBehavior(_ buttonRepeatBehavior: ButtonRepeatBehavior) -> some View { _apxGap("View.buttonRepeatBehavior"); return self }
     public func disableAutocorrection(_ isOn: Bool? = true) -> some View { _apxGap("View.disableAutocorrection"); return self }
     public func textInputAutocapitalization(_ textInputAutocapitalization: TextInputAutocapitalization?) -> some View { _apxGap("View.textInputAutocapitalization"); return self }
-    public func tint(_ color: Color?) -> some View { _apxGap("View.tint"); return self }
-    public func tint<T>(_ value: T?) -> some View where T: ShapeStyle { _apxGap("View.tint"); return self }
     public func focused<T>(_ binding: FocusState<T>.Binding, equals: T) -> some View where T: Hashable { _apxGap("View.focused"); return self }
     public func focused(_ binding: FocusState<Bool>.Binding) -> some View { _apxGap("View.focused"); return self }
     public func onSubmit(of: SubmitTriggers = .text, _ action: @escaping () -> Void) -> some View { _apxGap("View.onSubmit"); return self }
