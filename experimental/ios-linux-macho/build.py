@@ -271,7 +271,7 @@ def app_info(folder):
 
 def fixtures():
     """The folders of swift/fixtures that need nothing beyond what is built here."""
-    more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData|Combine)\b", re.M)
+    more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData)\b", re.M)
     folders = [p for p in sorted((HERE / "swift" / "fixtures").glob("*")) if (p / "App.swift").exists()]
     return {p.name: p for p in folders if not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
 

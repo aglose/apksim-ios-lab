@@ -2,10 +2,8 @@ import Combine
 
 #if canImport(Darwin)
 import Darwin
-private typealias Thread = pthread_t?
 #else
 import Glibc
-private typealias Thread = pthread_t
 #endif
 
 final class Work { let run: () -> Void; init(_ run: @escaping () -> Void) { self.run = run } }
@@ -15,7 +13,7 @@ func inParallel(_ count: Int, _ body: @escaping (Int) -> Void) {
   for index in 0..<count {
     #if canImport(Darwin)
     var thread: pthread_t?
-    pthread_create(&thread, nil, { Unmanaged<Work>.fromOpaque($0).takeRetainedValue().run(); return nil }, Unmanaged.passRetained(Work { body(index) }).toOpaque())
+    pthread_create(&thread, nil, { Unmanaged<Work>.fromOpaque($0!).takeRetainedValue().run(); return nil }, Unmanaged.passRetained(Work { body(index) }).toOpaque())
     threads.append(thread!)
     #else
     var thread = pthread_t()
@@ -50,6 +48,51 @@ private final class Guarded<Input, Failure: Error>: Subscriber {
   func receive(completion: Subscribers.Completion<Failure>) { enter(1); ends += 1; enter(-1) }
 }
 
+/// One thread that does what is scheduled, without regard to the time.
+private final class Worker: Scheduler, @unchecked Sendable {
+  typealias SchedulerTimeType = Clock.SchedulerTimeType
+  typealias SchedulerOptions = Never
+  private var lock = pthread_mutex_t(), signal = pthread_cond_t(), tasks: [() -> Void] = [], isDone = false, isGone = false
+  let now = SchedulerTimeType(time: 0), minimumTolerance: SchedulerTimeType.Stride = 0
+  init() {
+    pthread_mutex_init(&lock, nil)
+    pthread_cond_init(&signal, nil)
+    Task.detached { inParallel(1) { _ in self.run() } }
+  }
+  private func run() {
+    pthread_mutex_lock(&lock)
+    while !tasks.isEmpty || !isDone {
+      if tasks.isEmpty { pthread_cond_wait(&signal, &lock); continue }
+      let task = tasks.removeFirst()
+      pthread_mutex_unlock(&lock)
+      task()
+      pthread_mutex_lock(&lock)
+    }
+    isGone = true
+    pthread_cond_broadcast(&signal)
+    pthread_mutex_unlock(&lock)
+  }
+  func finish() {
+    pthread_mutex_lock(&lock)
+    isDone = true
+    pthread_cond_broadcast(&signal)
+    while !isGone { pthread_cond_wait(&signal, &lock) }
+    pthread_mutex_unlock(&lock)
+  }
+  func schedule(options: Never?, _ action: @escaping () -> Void) {
+    pthread_mutex_lock(&lock)
+    tasks.append(action)
+    pthread_cond_broadcast(&signal)
+    pthread_mutex_unlock(&lock)
+  }
+  func schedule(after date: SchedulerTimeType, tolerance: SchedulerTimeType.Stride, options: Never?, _ action: @escaping () -> Void) {
+    if date == now { schedule(options: nil, action) }
+  }
+  func schedule(
+    after date: SchedulerTimeType, interval: SchedulerTimeType.Stride, tolerance: SchedulerTimeType.Stride, options: Never?, _ action: @escaping () -> Void
+  ) -> Cancellable { AnyCancellable {} }
+}
+
 func threads() {
   let rounds = 2000
   let subjects = (0..<4).map { _ in PassthroughSubject<Int, Never>() }
@@ -76,6 +119,21 @@ func threads() {
   busy.flatMap { Just($0) }.subscribe(limited)
   inParallel(4) { _ in for i in 0..<rounds { busy.send(i) } }
   expect(limited.count, 100, "no more than it asked for")
+
+  // What a scheduler delivers comes on its thread, also when the subscription is still being handed over on another.
+  for _ in 0..<50 {
+    let own = pthread_self(), strays = Box(0), worker = Worker()
+    let sinks = [
+      AnyCancellable((1...20).publisher.receive(on: worker).sink { _ in if pthread_equal(own, pthread_self()) != 0 { strays.value += 1 } }),
+      AnyCancellable((1...20).publisher.delay(for: 0, scheduler: worker).sink { _ in if pthread_equal(own, pthread_self()) != 0 { strays.value += 1 } }),
+      AnyCancellable((1...20).publisher.throttle(for: 0, scheduler: worker, latest: true).sink { _ in if pthread_equal(own, pthread_self()) != 0 { strays.value += 1 } }),
+      AnyCancellable((1...20).publisher.debounce(for: 0, scheduler: worker).sink { _ in if pthread_equal(own, pthread_self()) != 0 { strays.value += 1 } }),
+      AnyCancellable((1...20).publisher.timeout(.seconds(9), scheduler: worker).sink { _ in if pthread_equal(own, pthread_self()) != 0 { strays.value += 1 } }),
+    ]
+    worker.finish()
+    withExtendedLifetime(sinks) {}
+    if strays.value != 0 { expect(strays.value, 0, "on the thread of the scheduler") }
+  }
 
   // Coming and going while values are sent; a cancelled one is not kept.
   final class Token {}

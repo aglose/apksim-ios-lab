@@ -112,9 +112,8 @@ class Overlays:
         return files, code
 
     def features(self):
-        """What is compiled only with what is not here yet: AttributedString of Foundation (its entry in modules.py says so), and Combine."""
-        provided = [f"-D{f}" for m in config.MODULES.values() for f in m.get("provides", [])]
-        return provided + (["-DAPKSIM_COMBINE"] if (self.b.MODULES / "Combine.swiftmodule").exists() else [])
+        """What is compiled only with what is not here yet: AttributedString of Foundation (its entry in modules.py says so)."""
+        return [f"-D{f}" for m in config.MODULES.values() for f in m.get("provides", [])]
 
     def flags(self, name):
         module = config.MODULES[name]
