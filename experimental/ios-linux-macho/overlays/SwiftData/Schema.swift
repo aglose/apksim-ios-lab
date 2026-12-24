@@ -61,7 +61,21 @@ public final class Schema {
     public let version: Version
     let types: [any PersistentModel.Type]
     public init(_ types: [any PersistentModel.Type], version: Version = Version(1, 0, 0)) {
-        self.types = types
+        // A root type also registers its related models. Visit each metatype once:
+        // an inverse points back to an entity we have already inspected.
+        var discovered: [any PersistentModel.Type] = []
+        var seen = Set<ObjectIdentifier>()
+        func discover(_ type: any PersistentModel.Type) {
+            guard seen.insert(ObjectIdentifier(type)).inserted else { return }
+            discovered.append(type)
+            for property in type.schemaMetadata {
+                let value = Swift.type(of: property.keypath).valueType
+                if let target = value as? any PersistentModel.Type { discover(target) }
+                if let wrapper = value as? RelationshipTarget.Type { discover(wrapper.target) }
+            }
+        }
+        for type in types { discover(type) }
+        self.types = discovered
         self.version = version
     }
 }
@@ -85,4 +99,14 @@ public protocol RelationshipCollection {
 
 extension Array: RelationshipCollection where Element: PersistentModel {
     public typealias PersistentElement = Element
+}
+
+private protocol RelationshipTarget {
+    static var target: any PersistentModel.Type { get }
+}
+extension Optional: RelationshipTarget where Wrapped: PersistentModel {
+    static var target: any PersistentModel.Type { Wrapped.self }
+}
+extension Array: RelationshipTarget where Element: PersistentModel {
+    static var target: any PersistentModel.Type { Element.self }
 }

@@ -35,6 +35,7 @@ __attribute__((constructor)) static void policies(void) {
 }
 - (id)copyWithZone:(NSZone *)zone {
   NSFetchRequest *r = [[NSFetchRequest alloc] initWithEntityName:_entityName];
+  r.affectedStores = self.affectedStores;
   r.entity = _entity;
   r.predicate = _predicate;
   r.sortDescriptors = _sortDescriptors;
@@ -68,11 +69,14 @@ static NSDictionary *changes(NSSet *inserted, NSSet *updated, NSSet *deleted) {
            NSInsertedObjectIDsKey:[inserted valueForKey:@"objectID"], NSUpdatedObjectIDsKey:[updated valueForKey:@"objectID"],
            NSDeletedObjectIDsKey:[deleted valueForKey:@"objectID"]};
 }
-static id row(NSManagedObject *o) {
-  NSMutableDictionary *values = [o._apxValues mutableCopy];
-  for (NSPropertyDescription *p in o.entity.properties)
+static NSDictionary *storedValues(NSEntityDescription *entity, NSDictionary *live) {
+  NSMutableDictionary *values = [live mutableCopy];
+  for (NSPropertyDescription *p in entity.properties)
     if (p.transient) [values removeObjectForKey:p.name];
-  return @{@"entity":o.entity.name, @"values":[values copy]};
+  return [values copy];
+}
+static id row(NSManagedObject *o) {
+  return @{@"entity":o.entity.name, @"values":storedValues(o.entity, o._apxValues)};
 }
 static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   for (NSPropertyDescription *p in o.entity.properties) {
@@ -87,10 +91,16 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   return YES;
 }
 
+@interface NSManagedObjectContext (ApxBatch)
+- (NSPersistentStoreResult *)_apxBatch:(NSPersistentStoreRequest *)request error:(NSError **)error;
+@end
+
 @implementation NSManagedObjectContext {
   dispatch_queue_t _queue;
   NSMutableDictionary<NSString *, NSManagedObject *> *_objects;
   NSMutableSet *_inserted, *_updated, *_deleted;
+  NSMutableSet *_pendingInserts, *_pendingUpdates, *_pendingDeletes, *_pendingRefreshes;
+  BOOL _drainScheduled;
 }
 - (instancetype)initWithConcurrencyType:(NSManagedObjectContextConcurrencyType)type {
   if ((self = [super init])) {
@@ -140,7 +150,46 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   for (NSManagedObject *o in _deleted) [rows removeObjectForKey:o.objectID._apxKey];
   return [rows copy];
 }
+// A delegate must not see an insertion half way through initializing its attributes.
+// These sets cover one turn of the context queue, independently of the unsaved changes.
 - (void)_apxNotify:(NSDictionary *)info {
+  if (!_pendingInserts) {
+    _pendingInserts = [NSMutableSet set];
+    _pendingUpdates = [NSMutableSet set];
+    _pendingDeletes = [NSMutableSet set];
+    _pendingRefreshes = [NSMutableSet set];
+  }
+  for (id object in info[NSInsertedObjectsKey]) {
+    if ([_pendingDeletes containsObject:object]) {
+      [_pendingDeletes removeObject:object];
+      [_pendingUpdates addObject:object];
+    } else [_pendingInserts addObject:object];
+  }
+  for (id object in info[NSUpdatedObjectsKey])
+    if (![_pendingInserts containsObject:object] && ![_pendingDeletes containsObject:object])
+      [_pendingUpdates addObject:object];
+  for (id object in info[NSRefreshedObjectsKey]) [_pendingRefreshes addObject:object];
+  for (id object in info[NSDeletedObjectsKey]) {
+    [_pendingUpdates removeObject:object];
+    [_pendingRefreshes removeObject:object];
+    if ([_pendingInserts containsObject:object]) [_pendingInserts removeObject:object];
+    else [_pendingDeletes addObject:object];
+  }
+  if (_drainScheduled) return;
+  _drainScheduled = YES;
+  __weak NSManagedObjectContext *weak = self;
+  [self performBlock:^{
+    NSManagedObjectContext *context = weak;
+    if (!context) return;
+    context->_drainScheduled = NO;
+    [context processPendingChanges];
+  }];
+}
+- (void)processPendingChanges {
+  if (!_pendingInserts.count && !_pendingUpdates.count && !_pendingDeletes.count && !_pendingRefreshes.count) return;
+  NSMutableDictionary *info = [changes([_pendingInserts copy], [_pendingUpdates copy], [_pendingDeletes copy]) mutableCopy];
+  if (_pendingRefreshes.count) info[NSRefreshedObjectsKey] = [_pendingRefreshes copy];
+  _pendingInserts = _pendingUpdates = _pendingDeletes = _pendingRefreshes = nil;
   [NSNotificationCenter.defaultCenter postNotificationName:NSManagedObjectContextObjectsDidChangeNotification
                                                      object:self userInfo:info];
 }
@@ -151,8 +200,6 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   }
   [self _apxNotify:@{NSUpdatedObjectsKey:[NSSet setWithObject:object]}];
 }
-// Changes are delivered synchronously, so there is no deferred queue to drain.
-- (void)processPendingChanges {}
 - (void)insertObject:(NSManagedObject *)object {
   if (object.managedObjectContext && object.managedObjectContext != self)
     [NSException raise:NSInvalidArgumentException format:@"The object already belongs to a different context."];
@@ -327,6 +374,18 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   }
   if (inserted.count || updated.count || deleted.count) [self _apxNotify:changes(inserted, updated, deleted)];
 }
+- (NSPersistentStoreResult *)executeRequest:(NSPersistentStoreRequest *)request error:(NSError **)error {
+  return [self _apxBatch:request error:error];
+}
++ (void)mergeChangesFromRemoteContextSave:(NSDictionary *)changes intoContexts:(NSArray *)contexts {
+  NSMutableSet *keys = [NSMutableSet set];
+  for (NSString *field in @[NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey,
+                             NSInsertedObjectIDsKey, NSUpdatedObjectIDsKey, NSDeletedObjectIDsKey])
+    for (id oid in changes[field])
+      if ([oid isKindOfClass:NSManagedObjectID.class]) [keys addObject:[oid _apxKey]];
+  for (NSManagedObjectContext *context in contexts)
+    [context performBlockAndWait:^{ [context _apxApply:context._apxSource keys:keys fromChild:NO]; }];
+}
 - (void)_apxSaved:(NSNotification *)note {
   NSManagedObjectContext *source = note.object;
   if (source == self || !self.automaticallyMergesChangesFromParent ||
@@ -353,6 +412,7 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
   if (!self._apxStore) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
   [NSNotificationCenter.defaultCenter postNotificationName:NSManagedObjectContextWillSaveNotification object:self];
   for (NSManagedObject *o in _objects.allValues) if (o.hasChanges) [o willSave];
+  [self processPendingChanges];
   NSSet *inserted = self.insertedObjects, *updated = self.updatedObjects, *deleted = self.deletedObjects;
   NSSet *affected = [[inserted setByAddingObjectsFromSet:updated] setByAddingObjectsFromSet:deleted];
   NSDictionary *old = self._apxSource;
@@ -370,11 +430,12 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
       }
     }
     NSDictionary *stored = old[key][@"values"], *values = [deleted containsObject:o] ? nil : row(o)[@"values"];
-    if (![inserted containsObject:o] && !same(stored, o._apxCommitted)) {
+    NSDictionary *base = storedValues(o.entity, o._apxCommitted);
+    if (![inserted containsObject:o] && !same(stored, base)) {
       NSMergePolicyType type = [_mergePolicy mergeType];
       if (type == NSErrorMergePolicyType)
         return ApxDataError(error, NSCoreDataError, @"Another context changed this object.");
-      values = merge(o._apxCommitted, values, stored, type);
+      values = merge(base, values, stored, type);
     }
     if (values && !valid(o, values, error)) return NO;
     rows[key] = values ? @{@"entity":o.entity.name, @"values":values} : nil;
@@ -397,8 +458,13 @@ static BOOL valid(NSManagedObject *o, NSDictionary *values, NSError **error) {
     else {
       o.objectID.temporaryID = NO;
       o.objectID.persistentStore = self._apxStore;
-      o._apxCommitted = values;
-      o._apxValues = values;
+      // Transient values belong to the registered object. Keep them in its
+      // rollback image but never include them in a store or parent snapshot.
+      NSMutableDictionary *live = [values mutableCopy];
+      for (NSPropertyDescription *p in o.entity.properties)
+        if (p.transient) live[p.name] = o._apxValues[p.name];
+      o._apxCommitted = live;
+      o._apxValues = o._apxCommitted;
     }
   }
   [_inserted removeAllObjects];

@@ -193,26 +193,34 @@ The Objective-C checks need no Swift libraries.
   `.mom` or `.momd`. CheckCoreData's Inventory model and its compiled copy are in the app. Each context has its own
   objects, faults and pending changes. A child saves into its parent. Contexts can merge changes from other saves.
   For `@FetchRequest`, observe `NSManagedObjectContextObjectsDidChangeNotification` on the context and refetch.
-  Values send Combine's `objectWillChange` before mutation. Changes notify immediately. Fetches filter and sort in
+  Values send Combine's `objectWillChange` before mutation. Context notifications coalesce until save,
+  `processPendingChanges` or the next turn on the context queue. Fetches filter and sort in
   memory, including those of a sectioned fetched results controller. There is no disk cache for results.
   A single in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
   A stale revision fails the write. The runner supports adding fields with defaults and renaming attributes.
-  There is no compatibility with Apple's stores, model inheritance, transformables, batch requests, persistent history
-  or custom migration. CheckCoreData relaunches with the same file. CheckLedger writes on a private queue.
+  Batch inserts from dictionaries, constant updates and deletes work on SQLite entities without relationships.
+  Merge their returned IDs into existing contexts explicitly. There is no compatibility with Apple's stores, model
+  inheritance, transformables, persistent history or custom migration. CheckCoreData and CheckLedger read the saved
+  file again in a new process. CheckLedger also writes on a private queue. A request for history or remote change
+  notifications logs a gap and leaves the store usable. Attribute and relationship descriptions default to optional,
+  as observed in a small macOS client. The ordering of change notifications has not been checked on a device.
 - **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
   store. `ModelContext._apxModelsDidChange` signals pending edits. CheckSwiftData tests disk storage and conflicts.
-  CheckSwiftDataModel checks a predicate, sorting, inverse relationships and cascade deletion with Xcode's macros.
+  CheckSwiftDataModel checks a predicate, sorting, inverse relationships and cascade deletion and relaunch with Xcode's macros.
 - **CryptoKit** uses OpenSSL 3 in the host (`libssl-dev` to build). CheckCryptoKit covers incremental hashes, HMAC,
   HKDF, AES-GCM, ChaChaPoly, Ed25519 and P-256 signing and verification, including rejected signatures and altered
   tags. Only raw signing keys and a subset of encodings are supported. P-384 and P-521 only export imported private
   keys as X9.63. There is no Secure Enclave or key agreement. This is a test process with no key isolation.
 - **Network** has path monitoring, TCP connections, listeners and connected UDP. CheckNW sends data both ways
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
-  TLS fails without falling back to plaintext. Bonjour, protocol framers and UDP listeners cannot run.
+  The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
+  an idle connection is up to the caller. TLS fails without falling back to plaintext. Bonjour, protocol framers and UDP listeners cannot run.
   **Compression** has raw DEFLATE for COMPRESSION_ZLIB with buffer and stream calls and Swift filters.
   CheckCompression and CheckCompressionSwift exercise these. Other codecs report a gap.
 - **StoreKit** has no storefront or payment service. Products and entitlements are empty, event streams finish
-  and purchases and sync throw. CheckStore verifies that startup can continue. No receipts are manufactured.
+  and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
+  A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
+  There is no signature validation or receipt generation.
   **[AppIntents, Intents, WidgetKit and ActivityKit](overlays/AppIntents/README.md)** support local values and
   running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
 - **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
@@ -221,7 +229,9 @@ The Objective-C checks need no Swift libraries.
   system media picker, remote control service or payment authorization. Now Playing state is local to the app.
 - **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
   audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
-  time is approximate. There is no device I/O, rendering, explicit start time, effects processing or file decoding.
+  time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state
+  is local. EQ defaults and limits are estimates. There is no device I/O, rendering, explicit start time, effects
+  processing or file decoding.
 
 ## Work on it
 ```bash

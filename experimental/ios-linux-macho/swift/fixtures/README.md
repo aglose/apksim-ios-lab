@@ -16,12 +16,13 @@ build calls much that an optimized one has inside.
 | Feed | 15 | UIKit: scenes, a table with a diffable data source, search, alerts, `URLSession`, `Codable`, user defaults |
 | Classic | 15 | `ObservableObject`, `@Published`, Combine, `NavigationView`, `Form`, sheet, alert, `LazyVGrid`, `@AppStorage`, `@FocusState` |
 | Quotes | 15 | an actor, a task group, `AsyncStream`, `@MainActor`, `.task`, `.searchable`, Combine's `debounce` |
-| CheckLedger | 15 | Programmatic Core Data model, background writer, typed fetch, Combine and deletion |
-| CheckSwiftDataModel | 17 | Xcode-generated `@Model`, inverse relationship, predicate, sorting and cascade deletion |
+| CheckLedger | 15 | Programmatic Core Data model, background writer, typed fetch, Combine, deletion and disk relaunch |
+| CheckSwiftDataModel | 17 | Xcode-generated `@Model`, inverse relationship, predicate, sorting, cascade deletion and disk relaunch |
 | CheckCryptoKit | 15 | Digest, HMAC, HKDF, authenticated encryption and signing vectors |
 | CheckNW | 15 | Path monitor and a two-way TCP loopback exchange |
 | CheckCompressionSwift | 15 | ZLIB filters with small buffers |
-| CheckStore | 15 | Empty products, entitlements and subscription status, unsupported sync |
+| CheckDeviceAudio | 15 | PCM conversion, buffer layout, graph connections, haptic and payment availability |
+| CheckStore | 15 | Discount copying, empty products, entitlements and subscription status, unsupported sync |
 | CheckActivities | 17 | Intent parameters, timeline values and unavailable system services |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |

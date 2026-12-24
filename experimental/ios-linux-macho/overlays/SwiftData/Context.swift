@@ -22,7 +22,16 @@ public class ModelContext {
         case insertedIdentifiers, updatedIdentifiers, deletedIdentifiers
     }
 
-    public let container: ModelContainer
+    private let store: ModelStore
+    private let retainedContainer: ModelContainer?
+    private weak var mainContainer: ModelContainer?
+    public var container: ModelContainer {
+        if let owner = retainedContainer ?? mainContainer { return owner }
+        // A caller can keep only the main context. Restore a handle to the same store.
+        let owner = ModelContainer(store: store, current: self)
+        mainContainer = owner
+        return owner
+    }
     public var autosaveEnabled = false
     private var scheduled = false
     private var revision: Int
@@ -32,8 +41,16 @@ public class ModelContext {
     var deleted: Set<PersistentIdentifier> = []
 
     public init(_ container: ModelContainer) {
-        self.container = container
-        (revision, snapshot) = container.snapshot()
+        store = container.store
+        retainedContainer = container
+        (revision, snapshot) = store.snapshot()
+    }
+    init(main: ModelContainer) {
+        store = main.store
+        retainedContainer = nil
+        mainContainer = main
+        autosaveEnabled = true
+        (revision, snapshot) = store.snapshot()
     }
     public var hasChanges: Bool { !dirty.isEmpty || !deleted.isEmpty }
     public var insertedModelsArray: [any PersistentModel] {
@@ -55,7 +72,7 @@ public class ModelContext {
     func lookup(_ id: PersistentIdentifier) -> (any PersistentModel)? {
         if deleted.contains(id) { return nil }
         if let object = objects[id] { return object }
-        guard let row = snapshot[id], let type = container.types[id.entityName] else { return nil }
+        guard let row = snapshot[id], let type = store.types[id.entityName] else { return nil }
         let object = materialize(type, row: row)
         objects[id] = object
         return object
@@ -73,7 +90,7 @@ public class ModelContext {
     private func register(_ model: any PersistentModel) {
         let storage = model.storage
         let id = storage.row.id
-        guard container.types[id.entityName] == type(of: model) else { invalid("unregistered model \(id.entityName)") }
+        guard store.types[id.entityName] == type(of: model) else { invalid("unregistered model \(id.entityName)") }
         if let context = storage.context {
             guard context === self else { invalid("models from different contexts") }
             if deleted.remove(id) != nil { changed(id) }
@@ -165,8 +182,8 @@ public class ModelContext {
     }
 
     public func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) throws -> [T] {
-        guard container.types[String(describing: T.self)] == T.self else { throw StoreError.invalidSchema }
-        if !hasChanges && revision != container.snapshot().0 { rollback() }
+        guard store.types[String(describing: T.self)] == T.self else { throw StoreError.invalidSchema }
+        if !hasChanges && revision != store.snapshot().0 { rollback() }
         if !descriptor.includePendingChanges && hasChanges {
             let reader = ModelContext(container)
             return try reader.fetch(descriptor).compactMap { lookup($0.persistentModelID) as? T }
@@ -188,11 +205,11 @@ public class ModelContext {
     public func save() throws {
         guard hasChanges else { return }
         NotificationCenter.default.post(name: Self.willSave, object: self)
-        var next = snapshot
+        var edits: [PersistentIdentifier: Row] = [:]
         for id in dirty.subtracting(deleted) {
             guard let storage = objects[id]?.storage else { throw StoreError.invalidStore }
             if let error = storage.encodingErrors.values.first { throw error }
-            next[id] = storage.row
+            edits[id] = storage.row
         }
         for id in deleted {
             if let model = objects[id] {
@@ -201,23 +218,21 @@ public class ModelContext {
                     guard model.storage.related(property.name).isEmpty else { throw StoreError.invalidRelationship }
                 }
             }
-            next.removeValue(forKey: id)
         }
         let changes: [AnyHashable: Any] = [
             NotificationKey.insertedIdentifiers.rawValue: dirty.subtracting(deleted).subtracting(snapshot.keys),
             NotificationKey.updatedIdentifiers.rawValue: dirty.subtracting(deleted).intersection(snapshot.keys),
             NotificationKey.deletedIdentifiers.rawValue: deleted.intersection(snapshot.keys)
         ]
-        revision = try container.commit(next, from: revision)
-        snapshot = next
-        for id in deleted { objects.removeValue(forKey: id)?.storage.context = nil }
-        dirty.removeAll()
-        deleted.removeAll()
+        let latest = try store.commit(edits, deleting: deleted, basedOn: snapshot)
+        apply(latest)
         NotificationCenter.default.post(name: Self.didSave, object: self, userInfo: changes)
     }
 
-    public func rollback() {
-        (revision, snapshot) = container.snapshot()
+    // Refresh already registered objects in place, including rows that another context
+    // changed or removed while our own edits were pending.
+    private func apply(_ latest: (Int, [PersistentIdentifier: Row])) {
+        (revision, snapshot) = latest
         for (id, object) in objects {
             if let row = snapshot[id] {
                 object.storage.row = row
@@ -229,6 +244,10 @@ public class ModelContext {
         }
         dirty.removeAll()
         deleted.removeAll()
+    }
+
+    public func rollback() {
+        apply(store.snapshot())
         NotificationCenter.default.post(name: Self._apxModelsDidChange, object: self)
     }
 

@@ -89,11 +89,16 @@ public struct Product: Identifiable, Hashable, Sendable {
       case token(UUID), quantity(Int), ask(Bool), custom(String, String)
       case winBack(SubscriptionOffer), plan(SubscriptionInfo.BillingPlanType)
       case promo(String, String, UUID, Data, Int), eligibility(String)
+      case promotionalID(String), promotionalJWS(String)
     }
     public static func winBackOffer(_ offer: SubscriptionOffer) -> Self { Self(value: .winBack(offer)) }
     public static func billingPlanType(_ plan: SubscriptionInfo.BillingPlanType) -> Self { Self(value: .plan(plan)) }
     public static func promotionalOffer(offerID: String, keyID: String, nonce: UUID, signature: Data, timestamp: Int) -> Self {
       Self(value: .promo(offerID, keyID, nonce, signature, timestamp))
+    }
+    public static func promotionalOffer(_ offerID: String, compactJWS: String) -> [Self] {
+      // The public API returns two options in the Xcode probe. Their contents are opaque.
+      [Self(value: .promotionalID(offerID)), Self(value: .promotionalJWS(compactJWS))]
     }
     public static func introductoryOfferEligibility(compactJWS: String) -> Self { Self(value: .eligibility(compactJWS)) }
     private let value: Value

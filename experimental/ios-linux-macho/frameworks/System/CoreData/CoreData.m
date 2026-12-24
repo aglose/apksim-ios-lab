@@ -293,12 +293,17 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
       ApxDataError(error, NSPersistentStoreOpenError, @"Only a single store with the default configuration is supported.");
       return nil;
     }
-    for (NSString *key in options)
+    for (NSString *key in options) {
+      if ([key isEqual:NSPersistentHistoryTrackingKey] || [key isEqual:NSPersistentStoreRemoteChangeNotificationPostOptionKey]) {
+        if ([options[key] boolValue]) apx_gap("Core Data: persistent history and remote change notifications unavailable");
+        continue;
+      }
       if (![key isEqual:NSMigratePersistentStoresAutomaticallyOption] && ![key isEqual:NSInferMappingModelAutomaticallyOption]) {
         apx_gap("Core Data: unsupported persistent store option");
         ApxDataError(error, NSPersistentStoreOpenError, [NSString stringWithFormat:@"Unsupported store option %@", key]);
         return nil;
       }
+    }
     NSPersistentStore *store = [NSPersistentStore new];
     if (![store _apxOpen:type url:url model:_managedObjectModel options:options error:error]) return nil;
     _persistentStores = @[store];

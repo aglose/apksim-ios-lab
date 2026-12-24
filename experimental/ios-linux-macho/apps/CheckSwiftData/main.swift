@@ -85,3 +85,66 @@ do { try reader.save(); fatalError("foreign store overwritten") } catch {}
 let contents = try Data(contentsOf: url)
 precondition(contents == foreign)
 print("SwiftData context checks passed")
+
+// The main context and its settings outlive a temporary reference even without a queued autosave.
+@MainActor
+func checkSharedStore() throws {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    weak var released: ModelContext?
+    do {
+        let temporary = try ModelContainer(for: Entry.self, configurations: config)
+        released = temporary.mainContext
+        precondition(released != nil)
+        withExtendedLifetime(temporary) {}
+    }
+    precondition(released == nil, "container and context retained each other")
+    let detached = try ModelContainer(for: Entry.self, configurations: config).mainContext
+    detached.autosaveEnabled = false
+    detached.insert(Entry("Still usable"))
+    try detached.save()
+    let detachedOwner = detached.container
+    precondition(detachedOwner.mainContext === detached)
+    let detachedCount = try ModelContext(detachedOwner).fetchCount(ordered)
+    precondition(detachedCount == 1)
+
+    let store = try ModelContainer(for: Entry.self, configurations: config)
+    store.mainContext.autosaveEnabled = false
+    weak var saved = store.mainContext
+    precondition(saved != nil && saved === store.mainContext && !store.mainContext.autosaveEnabled)
+    let writer = ModelContext(store)
+    let first = Entry("First")
+    writer.insert(first)
+    try writer.save()
+    // No intervening fetch by the clean main context.
+    store.mainContext.insert(Entry("Second"))
+    try store.mainContext.save()
+    let names = try writer.fetch(ordered).map(\.title)
+    precondition(names == ["First", "Second"])
+
+    let main = store.mainContext
+    let entries = try main.fetch(ordered)
+    entries[1].pinned = true
+    first.title = "First edited"
+    try writer.save()
+    try main.save()
+    precondition(entries[0].title == "First edited", "stale registered instance after merge")
+    let combined = try ModelContext(store).fetch(ordered)
+    precondition(combined.count == 2 && combined[0].title == "First edited" && combined[1].pinned)
+
+    entries[0].title = "Conflict"
+    first.title = "Winner"
+    try writer.save()
+    do { try main.save(); fatalError("same-row conflict ignored") } catch {}
+    precondition(main.hasChanges)
+    main.rollback()
+    precondition(entries[0].title == "Winner")
+    writer.delete(first)
+    try writer.save()
+    entries[0].title = "Resurrection"
+    do { try main.save(); fatalError("deleted object resurrected") } catch {}
+    main.rollback()
+    precondition(entries[0].modelContext == nil)
+}
+
+try MainActor.assumeIsolated { try checkSharedStore() }
+print("SwiftData shared store checks passed")

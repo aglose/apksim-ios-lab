@@ -34,6 +34,15 @@ int main(void) {
     @try { input.frameLength = 33; } @catch (NSException *e) { rejected = [e.name isEqual:NSInvalidArgumentException]; }
     CHECK(rejected && input.frameLength == 7);
 
+    AVAudioApplication *app = AVAudioApplication.sharedInstance;
+    CHECK(app == AVAudioApplication.sharedInstance && (NSInteger)app.recordPermission == (NSInteger)AVAudioSession.sharedInstance.recordPermission);
+    CHECK([app setInputMuted:YES error:NULL] && app.inputMuted);
+    CHECK([app setInputMuted:NO error:NULL] && !app.inputMuted);
+    NSError *error = nil;
+    NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"unsupported.wav"]];
+    CHECK(![[AVAudioFile alloc] initForWriting:file settings:packed.settings error:&error]);
+    CHECK(error.code == AVErrorOperationNotSupportedForAsset && ![NSFileManager.defaultManager fileExistsAtPath:file.path]);
+    CHECK(![[AVAudioFile alloc] initForReading:file error:&error]);
     AVAudioEngine *engine = [AVAudioEngine new];
     AVAudioPlayerNode *player = [AVAudioPlayerNode new];
     [engine attachNode:player];
@@ -41,6 +50,32 @@ int main(void) {
     CHECK(player.engine == engine && [engine.attachedNodes containsObject:player]);
     CHECK([player outputFormatForBus:0] == planar && [engine.mainMixerNode inputFormatForBus:0] == planar);
     CHECK(engine.mainMixerNode.nextAvailableInputBus == 1 && !player.playing);
+    AVAudioUnitEQ *eq = [[AVAudioUnitEQ alloc] initWithNumberOfBands:2];
+    eq.bands[0].filterType = AVAudioUnitEQFilterTypeHighPass;
+    eq.bands[0].bypass = NO;
+    eq.bands[0].frequency = 250;
+    eq.bands[0].gain = 4;
+    eq.globalGain = -6;
+    CHECK(eq.bands.count == 2 && eq.bands[0].frequency == 250 && eq.bands[1].gain == 0 && eq.globalGain == -6);
+    AVAudioUnitTimePitch *pitch = [AVAudioUnitTimePitch new];
+    CHECK(pitch.rate == 1 && pitch.pitch == 0 && pitch.overlap == 8);
+    pitch.pitch = 50;
+    pitch.rate = 0.5;
+    CHECK(pitch.rate == 0.5 && pitch.pitch == 50);
+    __block BOOL rendered = NO;
+    AVAudioSourceNode *source = [[AVAudioSourceNode alloc] initWithFormat:packed
+        renderBlock:^OSStatus(BOOL *silent, const AudioTimeStamp *time, AVAudioFrameCount frames, AudioBufferList *data) {
+      rendered = YES;
+      return 0;
+    }];
+    CHECK(source.numberOfInputs == 0 && [source outputFormatForBus:0] == packed);
+    [engine attachNode:source];
+    [engine attachNode:eq];
+    [engine attachNode:pitch];
+    [engine connect:source to:eq format:packed];
+    [engine connect:eq to:pitch format:packed];
+    [engine connect:pitch to:engine.mainMixerNode format:packed];
+    CHECK([eq inputFormatForBus:0] == packed && engine.mainMixerNode.nextAvailableInputBus == 2);
     dispatch_semaphore_t signaled = dispatch_semaphore_create(0);
     [player scheduleBuffer:input completionHandler:^{ dispatch_semaphore_signal(signaled); }];
     [player play];
@@ -52,7 +87,7 @@ int main(void) {
     [player pause];
     CHECK(!player.playing);
     [engine stop];
-    CHECK(!engine.running);
+    CHECK(!engine.running && !rendered);
     [engine detachNode:player];
     CHECK(!player.engine && engine.mainMixerNode.nextAvailableInputBus == 0);
     return 0;

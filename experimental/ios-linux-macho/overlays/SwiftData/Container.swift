@@ -47,24 +47,22 @@ private struct Archive: Codable {
 // Keep model objects local to their context. Only value snapshots cross contexts.
 // Disk stores use the runner's own versioned format. Never rewrite a foreign or newer file.
 public class ModelContainer {
-    public let schema: Schema
-    let types: [String: any PersistentModel.Type]
-    private let configuration: ModelConfiguration
-    private let entities: [String: [String: String]]
-    private var rows: [PersistentIdentifier: Row] = [:]
-    private var lastRead: Data?
-    private var revision = 0
-    private let lock = NSLock()
-    private static let diskLock = NSLock()
-    private static let format = "apksim.swiftdata.1"
+    let store: ModelStore
+    public var schema: Schema { store.schema }
 
-    @MainActor private weak var current: ModelContext?
+    // Keep the main context alive even with autosave off. A context retained by a caller
+    // outlives this wrapper through its store, without a context -> container -> context cycle.
+    private var current: ModelContext?
     @MainActor public var mainContext: ModelContext {
         if let current { return current }
-        let context = ModelContext(self)
-        context.autosaveEnabled = true
+        let context = ModelContext(main: self)
         current = context
         return context
+    }
+
+    init(store: ModelStore, current: ModelContext) {
+        self.store = store
+        self.current = current
     }
 
     public convenience init(for types: any PersistentModel.Type..., migrationPlan: (any SchemaMigrationPlan.Type)? = nil,
@@ -83,8 +81,25 @@ public class ModelContainer {
             unavailable("migration plans and multiple configurations")
             throw StoreError.unsupportedConfiguration
         }
+        self.store = try ModelStore(schema, configuration: configurations.first ?? ModelConfiguration())
+    }
+}
+
+final class ModelStore {
+    let schema: Schema
+    let types: [String: any PersistentModel.Type]
+    private let configuration: ModelConfiguration
+    private let entities: [String: [String: String]]
+    private var rows: [PersistentIdentifier: Row] = [:]
+    private var lastRead: Data?
+    private var revision = 0
+    private let lock = NSLock()
+    private static let diskLock = NSLock()
+    private static let format = "apksim.swiftdata.1"
+
+    init(_ schema: Schema, configuration: ModelConfiguration) throws {
         self.schema = schema
-        self.configuration = configurations.first ?? ModelConfiguration()
+        self.configuration = configuration
         var byName: [String: any PersistentModel.Type] = [:]
         var entities: [String: [String: String]] = [:]
         for type in schema.types {
@@ -155,11 +170,19 @@ public class ModelContainer {
         return (revision, rows)
     }
 
-    func commit(_ next: [PersistentIdentifier: Row], from base: Int) throws -> Int {
+    func commit(_ edits: [PersistentIdentifier: Row], deleting: Set<PersistentIdentifier>,
+                basedOn original: [PersistentIdentifier: Row]) throws -> (Int, [PersistentIdentifier: Row]) {
         lock.lock()
         defer { lock.unlock() }
         guard configuration.allowsSave else { throw StoreError.readOnly }
-        guard revision == base else { throw StoreError.conflict }
+        // Compare only the rows the caller will change, under the same lock as the write.
+        // Replacing an old snapshot wholesale would erase another context's inserts.
+        for id in Set(edits.keys).union(deleting) {
+            guard rows[id] == original[id] else { throw StoreError.conflict }
+        }
+        var next = rows
+        for id in deleting { next[id] = nil }
+        for (id, row) in edits { next[id] = row }
         try validate(next)
         if !configuration.isStoredInMemoryOnly {
             Self.diskLock.lock()
@@ -174,6 +197,6 @@ public class ModelContainer {
         }
         rows = next
         revision += 1
-        return revision
+        return (revision, rows)
     }
 }

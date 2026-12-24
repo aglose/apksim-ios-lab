@@ -12,6 +12,19 @@
 @dynamic title, cents, date;
 @end
 
+@interface InventoryGroup : NSManagedObject
+@property (nonatomic, strong) NSSet *items;
+@end
+@implementation InventoryGroup
+@dynamic items;
+@end
+@interface InventoryGroup (GeneratedAccessors)
+- (void)addItemsObject:(NSManagedObject *)item;
+- (void)removeItemsObject:(NSManagedObject *)item;
+- (void)addItems:(NSSet *)items;
+- (void)removeItems:(NSSet *)items;
+@end
+
 @interface Observer : NSObject <NSFetchedResultsControllerDelegate>
 @property NSInteger changes;
 @end
@@ -48,30 +61,94 @@ static BOOL load(NSPersistentContainer *container) {
 }
 
 static int inventory(void) {
+  CHECK([NSAttributeDescription new].optional && [NSRelationshipDescription new].optional);
   NSPersistentContainer *inventory = [NSPersistentContainer persistentContainerWithName:@"Inventory"];
   inventory.persistentStoreDescriptions.firstObject.type = NSInMemoryStoreType;
   CHECK(load(inventory));
   NSManagedObjectContext *ctx = inventory.viewContext;
   NSManagedObject *item = [NSEntityDescription insertNewObjectForEntityForName:@"Item" inManagedObjectContext:ctx];
-  NSManagedObject *group = [NSEntityDescription insertNewObjectForEntityForName:@"Group" inManagedObjectContext:ctx];
+  InventoryGroup *group = [NSEntityDescription insertNewObjectForEntityForName:@"Group" inManagedObjectContext:ctx];
   CHECK([[item valueForKey:@"quantity"] isEqual:@3]);
   [item setValue:@"not a quantity" forKey:@"quantity"];
   NSError *error = nil;
   CHECK(![ctx save:&error] && error.code == NSManagedObjectValidationError);
   [item setValue:@3 forKey:@"quantity"];
+  CHECK(item.entity.attributesByName[@"draft"].transient && !item.entity.attributesByName[@"quantity"].optional);
+  [item setValue:@"unsaved draft" forKey:@"draft"];
+  [group addItemsObject:item];
+  CHECK([item valueForKey:@"group"] == group && [group.items containsObject:item]);
+  [group removeItemsObject:item];
+  CHECK(![item valueForKey:@"group"] && !group.items.count);
+  [group addItems:[NSSet setWithObject:item]];
+  CHECK([item valueForKey:@"group"] == group && [group.items containsObject:item]);
+  [group removeItems:[NSSet setWithObject:item]];
+  CHECK(![item valueForKey:@"group"] && !group.items.count);
   [item setValue:group forKey:@"group"];
   CHECK([[group valueForKey:@"items"] containsObject:item]);
   CHECK([ctx save:NULL]);
+  CHECK([[item valueForKey:@"draft"] isEqual:@"unsaved draft"] && !item.changedValues.count);
+  [item setValue:@"another draft" forKey:@"draft"];
+  [ctx rollback];
+  CHECK([[item valueForKey:@"draft"] isEqual:@"unsaved draft"]);
+  [item setValue:@7 forKey:@"quantity"];
+  CHECK([ctx save:NULL] && [[item valueForKey:@"draft"] isEqual:@"unsaved draft"]);
   NSManagedObjectID *oid = group.objectID;
   [ctx reset];
   group = [ctx existingObjectWithID:oid error:NULL];
   CHECK(group.fault);
   CHECK([[group valueForKey:@"items"] count] == 1);
   CHECK(!group.fault);
+  item = group.items.anyObject;
+  CHECK(![item valueForKey:@"draft"] && [[item valueForKey:@"quantity"] isEqual:@7]);
   [ctx deleteObject:group];
   CHECK(ctx.deletedObjects.count == 2);
   CHECK([ctx save:NULL]);
   CHECK([ctx countForFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Item"] error:NULL] == 0);
+  return 0;
+}
+
+static int batches(NSPersistentContainer *container) {
+  NSManagedObjectContext *ctx = container.viewContext;
+  Entry *pending = [[Entry alloc] initWithContext:ctx];
+  pending.title = @"Pending";
+  NSBatchInsertRequest *insert = [[NSBatchInsertRequest alloc] initWithEntityName:@"Entry"
+      objects:@[@{@"title":@"One", @"cents":@1}, @{@"title":@"Two", @"cents":@2}]];
+  insert.resultType = NSBatchInsertRequestResultTypeObjectIDs;
+  NSBatchInsertResult *inserted = [ctx executeRequest:[insert copy] error:NULL];
+  CHECK([inserted isKindOfClass:NSBatchInsertResult.class] && [inserted.result count] == 2);
+  CHECK(ctx.hasChanges && ctx.registeredObjects.count == 1);
+  NSArray *ids = inserted.result;
+  Entry *one = [ctx existingObjectWithID:ids.firstObject error:NULL];
+  CHECK(one.cents == 1 && [one.title isEqual:@"One"]);
+  NSBatchUpdateRequest *update = [NSBatchUpdateRequest batchUpdateRequestWithEntityName:@"Entry"];
+  update.propertiesToUpdate = @{@"cents":[NSExpression expressionForConstantValue:@42]};
+  update.resultType = NSUpdatedObjectsCountResultType;
+  NSBatchUpdateResult *updated = [ctx executeRequest:update error:NULL];
+  CHECK([updated.result isEqual:@2] && pending.cents == 0 && one.cents == 1);
+  [NSManagedObjectContext mergeChangesFromRemoteContextSave:@{NSUpdatedObjectsKey:ids} intoContexts:@[ctx]];
+  CHECK(one.cents == 42 && pending.isInserted);
+  update.predicate = [NSPredicate predicateWithFormat:@"title == %@", @"One"];
+  update.propertiesToUpdate = @{@"cents":@15};
+  update.resultType = NSUpdatedObjectIDsResultType;
+  CHECK([[[ctx executeRequest:update error:NULL] result] isEqual:@[one.objectID]]);
+  CHECK(one.cents == 42);
+  insert.objectsToInsert = @[@{@"title":@"Valid"}, @{@"unknown":@"Invalid"}];
+  NSError *error = nil;
+  CHECK(![ctx executeRequest:insert error:&error] && error.code == NSManagedObjectValidationError);
+  NSFetchRequest *selection = [NSFetchRequest fetchRequestWithEntityName:@"Entry"];
+  CHECK([ctx countForFetchRequest:selection error:NULL] == 3);
+  selection.predicate = [NSPredicate predicateWithFormat:@"cents == 15"];
+  NSBatchDeleteRequest *remove = [[NSBatchDeleteRequest alloc] initWithFetchRequest:selection];
+  remove.resultType = NSBatchDeleteResultTypeObjectIDs;
+  NSBatchDeleteResult *deleted = [ctx executeRequest:remove error:NULL];
+  CHECK([deleted.result isEqual:@[one.objectID]] && one.managedObjectContext == ctx);
+  [NSManagedObjectContext mergeChangesFromRemoteContextSave:@{NSDeletedObjectsKey:deleted.result} intoContexts:@[ctx]];
+  CHECK(!one.managedObjectContext && pending.managedObjectContext == ctx);
+  NSBatchDeleteRequest *last = [[NSBatchDeleteRequest alloc] initWithObjectIDs:@[ids.lastObject]];
+  CHECK([[[ctx executeRequest:last error:NULL] result] isEqual:@YES]);
+  [ctx rollback];
+  selection.predicate = nil;
+  CHECK(!ctx.hasChanges && [ctx countForFetchRequest:selection error:NULL] == 0);
   return 0;
 }
 
@@ -80,6 +157,7 @@ int main(void) {
     CHECK(inventory() == 0);
     BOOL existing = [NSFileManager.defaultManager fileExistsAtPath:ledger(NO).persistentStoreDescriptions.firstObject.URL.path];
     NSPersistentContainer *container = ledger(existing);
+    [container.persistentStoreDescriptions.firstObject setOption:@YES forKey:NSPersistentHistoryTrackingKey];
     CHECK(load(container));
     NSManagedObjectContext *ctx = container.viewContext;
     NSFetchRequest *fetch = [NSFetchRequest fetchRequestWithEntityName:@"Entry"];
@@ -96,12 +174,14 @@ int main(void) {
       return 0;
     }
 
+    CHECK(batches(container) == 0);
     NSFetchedResultsController *results = [[NSFetchedResultsController alloc] initWithFetchRequest:fetch
         managedObjectContext:ctx sectionNameKeyPath:nil cacheName:nil];
     Observer *observer = [Observer new];
     results.delegate = observer;
     CHECK([results performFetch:NULL]);
     Entry *sale = [[Entry alloc] initWithContext:ctx];
+    CHECK(observer.changes == 0);
     CHECK(sale.isInserted && sale.objectID.isTemporaryID);
     NSError *error = nil;
     CHECK(![ctx save:&error] && error.code == NSManagedObjectValidationError && ctx.hasChanges);
@@ -111,6 +191,11 @@ int main(void) {
     Entry *rent = [[Entry alloc] initWithContext:ctx];
     rent.title = @"Rent";
     rent.cents = -90000;
+    NSInteger before = observer.changes;
+    [ctx processPendingChanges];
+    CHECK(observer.changes == before + 1);
+    [ctx processPendingChanges];
+    CHECK(observer.changes == before + 1);
     CHECK([ctx save:NULL] && !ctx.hasChanges && !sale.objectID.isTemporaryID);
     CHECK(observer.changes && results.fetchedObjects.count == 2 && results.sections.firstObject.numberOfObjects == 2);
     CHECK([results objectAtIndexPath:[results indexPathForObject:sale]] == sale);

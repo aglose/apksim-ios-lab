@@ -96,7 +96,9 @@ public final class NWConnection {
     }
     private func update(_ value: State) {
         state = value
-        if let handler = stateUpdateHandler { queue?.async { handler(value) } }
+        if let handler = stateUpdateHandler {
+            queue?.async { withExtendedLifetime(self) { handler(value) } }
+        }
     }
     public func start(queue: DispatchQueue) {
         io.async {
@@ -131,8 +133,10 @@ public final class NWConnection {
     private func watchWrite() {
         guard writer == nil else { return }
         let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: io)
-        source.setEventHandler { [weak self] in
-            guard let self, self.fd >= 0 else { return }
+        // Hold the connection through the outstanding operation. Draining the queue,
+        // failure and cancellation all disarm the source and release its handler.
+        source.setEventHandler {
+            guard self.fd >= 0 else { return }
             if self.state == .preparing {
                 let error = nwError(self.fd)
                 if error != 0 { self.fail(NWError(error)); return }
@@ -239,7 +243,7 @@ public final class NWConnection {
                 if n == -Int(EAGAIN) {
                     if reader == nil {
                         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: io)
-                        source.setEventHandler { [weak self] in self?.readPending() }
+                        source.setEventHandler { self.readPending() }
                         reader = source
                         source.resume()
                     }

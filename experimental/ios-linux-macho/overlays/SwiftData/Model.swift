@@ -88,7 +88,7 @@ extension PersistentModel {
 // Store the values by schema name. A key path is meaningful only for the life of this process.
 // A detached graph owns its related objects. Once inserted, the context owns each object once,
 // and relationships are just identifiers, including both sides of a cycle.
-struct Row: Codable {
+struct Row: Codable, Equatable {
     var id: PersistentIdentifier
     var attributes: [String: Data] = [:]
     var links: [String: [PersistentIdentifier]] = [:]

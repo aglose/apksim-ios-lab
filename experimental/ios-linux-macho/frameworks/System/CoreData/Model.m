@@ -5,6 +5,10 @@
 @property (readwrite, weak) NSEntityDescription *entity;
 @end
 @implementation NSPropertyDescription
+- (instancetype)init {
+  if ((self = [super init])) _optional = YES;
+  return self;
+}
 @end
 @implementation NSAttributeDescription
 @end
@@ -46,7 +50,7 @@
 - (NSDictionary *)_apxDefaults {
   NSMutableDictionary *values = [NSMutableDictionary dictionary];
   for (NSAttributeDescription *p in _attributesByName.allValues)
-    if (p.defaultValue) values[p.name] = ApxStoredValue(p, p.defaultValue);
+    if (!p.transient && p.defaultValue) values[p.name] = ApxStoredValue(p, p.defaultValue);
   return values;
 }
 + (NSEntityDescription *)entityForName:(NSString *)name inManagedObjectContext:(NSManagedObjectContext *)context {
@@ -103,6 +107,7 @@ static NSArray *readModel(NSData *data) {
       property.name = ref(objects, p[@"NSPropertyName"]);
       if (!property.name.length) return nil;
       property.optional = [p[@"NSIsOptional"] boolValue];
+      property.transient = [p[@"NSIsTransient"] boolValue];
       property.renamingIdentifier = ref(objects, p[@"NSRenamingIdentifier"]);
       [properties addObject:property];
     }

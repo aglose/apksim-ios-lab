@@ -36,12 +36,34 @@ struct CheckLedger {
         let store = NSPersistentStoreDescription()
         store.type = NSInMemoryStoreType
         container.persistentStoreDescriptions = [store]
+        try load(container)
+        try exercise(container)
+
+        let disk = NSPersistentContainer(name: "Ledger", managedObjectModel: Entry.model)
+        try load(disk)
+        let request = NSFetchRequest<Entry>(entityName: "Entry")
+        request.sortDescriptors = [NSSortDescriptor(key: "cents", ascending: false)]
+        let existing = try disk.viewContext.fetch(request)
+        if existing.isEmpty {
+            try exercise(disk)
+            print("Ledger saved")
+        } else {
+            precondition(existing.map(\.title) == ["Salary", "Bread"])
+            precondition(existing.map(\.cents) == [250_000, -360])
+            print("Ledger reloaded")
+        }
+    }
+
+    static func load(_ container: NSPersistentContainer) throws {
         var loaded = false
         container.loadPersistentStores { _, error in
             precondition(error == nil)
             loaded = true
         }
         precondition(loaded)
+    }
+
+    static func exercise(_ container: NSPersistentContainer) throws {
         let writer = container.newBackgroundContext()
         writer.performAndWait {
             for (title, cents) in [("Rent", -90_000), ("Salary", 250_000), ("Bread", -340)] {

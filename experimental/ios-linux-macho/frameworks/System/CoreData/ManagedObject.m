@@ -16,8 +16,29 @@
 // @NSManaged and @dynamic both leave these selectors for the framework to
 // supply. Use the class's property encoding when available: an integer column
 // can be exposed as NSNumber as well as a scalar. Float arguments use FP registers.
-static NSString *setter(NSString *key) {
-  return [NSString stringWithFormat:@"set%@%@:", [key substringToIndex:1].uppercaseString, [key substringFromIndex:1]];
+static NSString *accessor(NSString *prefix, NSString *key, NSString *suffix) {
+  return [NSString stringWithFormat:@"%@%@%@%@:", prefix, [key substringToIndex:1].uppercaseString,
+          [key substringFromIndex:1], suffix];
+}
+static NSString *setter(NSString *key) { return accessor(@"set", key, @""); }
+
+// Generated to-many accessors all go through the same setter, including
+// inverse maintenance, context ownership checks and change notifications.
+static void changeMembers(NSManagedObject *o, SEL sel, id value) {
+  NSString *name = NSStringFromSelector(sel);
+  BOOL adding = [name hasPrefix:@"add"];
+  NSString *prefix = adding ? @"add" : @"remove";
+  for (NSRelationshipDescription *r in o.entity.relationshipsByName.allValues) {
+    if (!r.toMany || r.ordered) continue;
+    BOOL single = [name isEqual:accessor(prefix, r.name, @"Object")];
+    if (!single && ![name isEqual:accessor(prefix, r.name, @"")]) continue;
+    NSMutableSet *changed = [[o valueForKey:r.name] mutableCopy];
+    NSSet *items = single ? [NSSet setWithObject:value] : value;
+    if (adding) [changed unionSet:items]; else [changed minusSet:items];
+    [o setValue:changed forKey:r.name];
+    return;
+  }
+  [o doesNotRecognizeSelector:sel];
 }
 static void setObject(NSManagedObject *o, SEL sel, id v) {
   NSString *name = NSStringFromSelector(sel);
@@ -47,6 +68,13 @@ static void installAccessors(Class cls, NSEntityDescription *entity) {
   if (cls == NSManagedObject.class) return; // different entities share this class and use KVC
   for (NSString *key in entity.propertiesByName) {
     if (!key.length) continue;
+    NSRelationshipDescription *r = entity.relationshipsByName[key];
+    if (r.toMany && !r.ordered) {
+      for (NSString *prefix in @[@"add", @"remove"]) for (NSString *suffix in @[@"Object", @""]) {
+        SEL sel = NSSelectorFromString(accessor(prefix, key, suffix));
+        if (!class_getInstanceMethod(cls, sel)) class_addMethod(cls, sel, (IMP)changeMembers, "v@:@");
+      }
+    }
     SEL read = NSSelectorFromString(key), write = NSSelectorFromString(setter(key));
     if (class_getInstanceMethod(cls, read) && class_getInstanceMethod(cls, write)) continue;
     objc_property_t prop = class_getProperty(cls, key.UTF8String);
@@ -119,7 +147,10 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
     _objectID.entity = entity;
     _objectID.temporaryID = YES;
     _objectID._apxKey = NSUUID.UUID.UUIDString;
-    self._apxValues = entity._apxDefaults;
+    NSMutableDictionary *defaults = [entity._apxDefaults mutableCopy];
+    for (NSAttributeDescription *a in entity.attributesByName.allValues)
+      if (a.transient && a.defaultValue) defaults[a.name] = ApxStoredValue(a, a.defaultValue);
+    self._apxValues = defaults;
     if (context) [context insertObject:self];
   }
   return self;

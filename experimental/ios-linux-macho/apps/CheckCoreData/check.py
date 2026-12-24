@@ -1,5 +1,6 @@
 """A second runner process must see the data committed by the first."""
 EXITS = 0
+GAPS = {"Core Data: persistent history and remote change notifications unavailable"}
 
 
 def check(app):

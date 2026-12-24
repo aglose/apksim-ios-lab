@@ -18,8 +18,7 @@ typedef NS_ENUM(NSInteger, AVAudioQuality) {
   AVAudioQualityMax = 0x7F,
 };
 
-
-
+// ---- PCM formats and the engine ----
 typedef UInt32 AVAudioFrameCount, AVAudioChannelCount;
 typedef SInt64 AVAudioFramePosition;
 typedef NSUInteger AVAudioNodeBus;
@@ -97,6 +96,57 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
 @interface AVAudioOutputNode : AVAudioIONode
 @end
 @interface AVAudioInputNode : AVAudioIONode
+@end
+
+typedef OSStatus (^AVAudioSourceNodeRenderBlock)(BOOL *isSilence, const AudioTimeStamp *timestamp,
+                                                 AVAudioFrameCount frameCount, AudioBufferList *outputData);
+typedef OSStatus (^AVAudioSinkNodeReceiverBlock)(const AudioTimeStamp *timestamp, AVAudioFrameCount frameCount,
+                                                 const AudioBufferList *inputData);
+@interface AVAudioSourceNode : AVAudioNode
+- (instancetype)initWithRenderBlock:(AVAudioSourceNodeRenderBlock)block;
+- (instancetype)initWithFormat:(AVAudioFormat *)format renderBlock:(AVAudioSourceNodeRenderBlock)block;
+@property float volume, pan;
+@end
+@interface AVAudioSinkNode : AVAudioNode
+- (instancetype)initWithReceiverBlock:(AVAudioSinkNodeReceiverBlock)block;
+@end
+@interface AVAudioUnit : AVAudioNode
+@property (readonly) AudioComponentDescription audioComponentDescription;
+@end
+@interface AVAudioUnitEffect : AVAudioUnit
+@property BOOL bypass;
+- (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)description;
+@end
+@interface AVAudioUnitTimeEffect : AVAudioUnit
+@property BOOL bypass;
+- (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)description;
+@end
+@interface AVAudioUnitTimePitch : AVAudioUnitTimeEffect
+@property float pitch, rate, overlap;
+@end
+typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
+  AVAudioUnitEQFilterTypeParametric, AVAudioUnitEQFilterTypeLowPass, AVAudioUnitEQFilterTypeHighPass,
+  AVAudioUnitEQFilterTypeResonantLowPass, AVAudioUnitEQFilterTypeResonantHighPass, AVAudioUnitEQFilterTypeBandPass,
+  AVAudioUnitEQFilterTypeBandStop, AVAudioUnitEQFilterTypeLowShelf, AVAudioUnitEQFilterTypeHighShelf,
+  AVAudioUnitEQFilterTypeResonantLowShelf, AVAudioUnitEQFilterTypeResonantHighShelf,
+};
+@interface AVAudioUnitEQFilterParameters : NSObject
+@property AVAudioUnitEQFilterType filterType;
+@property float bandwidth, frequency, gain;
+@property BOOL bypass;
+@end
+@interface AVAudioUnitEQ : AVAudioUnitEffect
+- (instancetype)initWithNumberOfBands:(NSUInteger)numberOfBands;
+@property (readonly) NSArray<AVAudioUnitEQFilterParameters *> *bands;
+@property float globalGain;
+@end
+@interface AVAudioFile : NSObject
+- (nullable instancetype)initForReading:(NSURL *)fileURL error:(NSError **)error;
+- (nullable instancetype)initForReading:(NSURL *)fileURL commonFormat:(AVAudioCommonFormat)format
+                            interleaved:(BOOL)interleaved error:(NSError **)error;
+- (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings error:(NSError **)error;
+- (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings
+                           commonFormat:(AVAudioCommonFormat)format interleaved:(BOOL)interleaved error:(NSError **)error;
 @end
 
 @interface AVAudioEngine : NSObject
@@ -245,6 +295,19 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 @property (readonly) NSTimeInterval outputLatency;
 @property (readonly) NSTimeInterval IOBufferDuration;
 @property (readonly) NSTimeInterval preferredIOBufferDuration;
+@end
+
+typedef NS_ENUM(NSInteger, AVAudioApplicationRecordPermission) {
+  AVAudioApplicationRecordPermissionUndetermined = 'undt',
+  AVAudioApplicationRecordPermissionDenied = 'deny',
+  AVAudioApplicationRecordPermissionGranted = 'grnt',
+} NS_SWIFT_NAME(AVAudioApplication.recordPermission);
+@interface AVAudioApplication : NSObject
+@property (class, readonly, strong) AVAudioApplication *sharedInstance NS_SWIFT_NAME(shared);
+@property (readonly) AVAudioApplicationRecordPermission recordPermission;
++ (void)requestRecordPermissionWithCompletionHandler:(void (^)(BOOL granted))response;
+@property (readonly, getter=isInputMuted) BOOL inputMuted;
+- (BOOL)setInputMuted:(BOOL)muted error:(NSError **)error;
 @end
 
 // ---- Player: silent, in real time ----

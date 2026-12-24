@@ -9,7 +9,6 @@ import Network
     let listener = try NWListener(using: .tcp, on: .any)
     let monitor = NWPathMonitor()
     let finished = DispatchGroup()
-    var client: NWConnection?
     var server: NWConnection?
     let payload = Data((0..<131072).map { UInt8(truncatingIfNeeded: $0) })
 
@@ -41,10 +40,11 @@ import Network
             let port = listener.port!
             precondition(port.rawValue != 0)
             let connection = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
-            client = connection
-            connection.stateUpdateHandler = { state in
+            // The operation must survive start() returning, even with no external owner.
+            connection.stateUpdateHandler = { [weak connection] state in
                 switch state {
                 case .ready:
+                    guard let connection else { fatalError("Lost pending connection") }
                     precondition(connection.currentPath != nil)
                     connection.send(content: Data([1]), completion: .idempotent)
                     connection.send(content: Data([2, 3]), completion: .idempotent)

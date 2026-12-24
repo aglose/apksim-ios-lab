@@ -117,7 +117,7 @@ def build_host():
         extra = ["-fuse-ld=lld", f"-B{root}/usr/lib/aarch64-linux-gnu"]
         inc = root / "usr" / "include"
     base += ["-I", inc / "cairo", "-I", inc / "freetype2"]
-    key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")))
+    key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")) + [SDK / "CryptoKit/Bridge.h"])
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
     rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
@@ -275,6 +275,7 @@ UI_READY = {"HelloUI", "Counter"}  # the fixtures in SwiftUI whose views are all
 def fixtures(named=()):
     """The folders of swift/fixtures that need nothing beyond what is built here, and those that are named."""
     more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData)\b", re.M)
+    named = set(named) | {"CheckLedger"}  # exercises the Core Data overlay without SwiftUI
     folders = [p for p in sorted((HERE / "swift" / "fixtures").glob("*")) if (p / "App.swift").exists()]
     return {p.name: p for p in folders if p.name in UI_READY or p.name in named or not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
 
