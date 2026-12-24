@@ -62,6 +62,11 @@ PATCHES = {
 \t// Used by DispatchQueue.synchronously<T>""")],
     "UIKit/UIKit.swift": [("import _SwiftUIKitOverlayShims\n", "")],
     "Foundation/Codable.swift": [("#if !(os(iOS) && (arch(i386) || arch(arm)))", "#if canImport(Combine)")],
+    # Newer standard libraries give no buffer for nothing.
+    "Foundation/NSDictionary.swift": [("      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n",
+                                       "      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n    if d.count == 0 {\n      result = [:]\n      return\n    }\n"),
+                                      ("      result = native\n      return true\n    }\n",
+                                       "      result = native\n      return true\n    }\n    if x.count == 0 {\n      result = [:]\n      return true\n    }\n")],
     "Foundation/Locale.swift": [("CFLocaleCopyDisplayNameForPropertyValue(unsafeBitCast(_wrapped, to: CFLocale.self), .calendarIdentifier, "
                                  "Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue as CFString) as String?",
                                  "_wrapped.localizedString(forCalendarIdentifier: Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue)")],
