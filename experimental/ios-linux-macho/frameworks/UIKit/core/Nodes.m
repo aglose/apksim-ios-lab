@@ -350,7 +350,16 @@ static BOOL findView(UIView *v, NSString *wanted, int depth, NSHashTable *seen, 
   if (v.hidden || v.alpha <= 0.001 || depth > DEPTH) return NO;
   if (same(textOf(v), wanted) || same(v.accessibilityLabel, wanted) || same(hintOf(v), wanted) ||
       same(v.accessibilityIdentifier, wanted)) {
-    if (centre(v, v.bounds, at)) return YES;
+    if (centre(v, v.bounds, at)) {
+      // A view that names another place to be tapped, as the row of a switch does, is tapped there.
+      CGRect f = v.accessibilityFrame;
+      CGPoint p = v.accessibilityActivationPoint;
+      if (fabs(p.x - CGRectGetMidX(f)) > 1 || fabs(p.y - CGRectGetMidY(f)) > 1) {
+        CGRect px = scaled(CGRectMake(p.x, p.y, 0, 0));
+        if (CGRectContainsPoint(wholeScreen(), px.origin)) *at = px.origin;
+      }
+      return YES;
+    }
   }
   // A window's own subviews are presentations over what they cover: topmost first.
   NSArray *subviews = depth ? v.subviews : v.subviews.reverseObjectEnumerator.allObjects;
