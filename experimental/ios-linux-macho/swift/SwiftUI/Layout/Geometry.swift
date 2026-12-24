@@ -86,10 +86,24 @@ public protocol AlignmentID { static func defaultValue(in context: ViewDimension
 /// What `_ApxNode.guide` is asked for.
 public enum _ApxGuide { case horizontal(any AlignmentID.Type), vertical(any AlignmentID.Type) }
 
-@frozen public struct HorizontalAlignment: Equatable, @unchecked Sendable {      // LAYOUT: guess
-  let id: any AlignmentID.Type
-  public init(_ id: any AlignmentID.Type) { self.id = id }
-  public static func == (a: HorizontalAlignment, b: HorizontalAlignment) -> Bool { a.id == b.id }
+/// A type with its conformance takes two words, and an alignment in an app has room for one that is no reference (LayoutProbe): the
+/// address of an entry that stays for good, one for each type.
+@frozen @usableFromInline struct _ApxAlignmentKey: Equatable, @unchecked Sendable {
+  private final class Entry { let id: any AlignmentID.Type; init(_ i: any AlignmentID.Type) { id = i } }
+  nonisolated(unsafe) private static var known: [ObjectIdentifier: UInt] = [:]
+  let bits: UInt
+  init(_ id: any AlignmentID.Type) {
+    _apxLock.lock(); defer { _apxLock.unlock() }
+    if let b = Self.known[ObjectIdentifier(id)] { bits = b; return }
+    bits = UInt(bitPattern: Unmanaged.passRetained(Entry(id)).toOpaque())
+    Self.known[ObjectIdentifier(id)] = bits
+  }
+  var id: any AlignmentID.Type { Unmanaged<Entry>.fromOpaque(UnsafeRawPointer(bitPattern: bits)!).takeUnretainedValue().id }
+}
+@frozen public struct HorizontalAlignment: Equatable, Sendable {
+  let key: _ApxAlignmentKey
+  var id: any AlignmentID.Type { key.id }
+  public init(_ id: any AlignmentID.Type) { key = _ApxAlignmentKey(id) }
   private enum Leading: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
   private enum Center: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width / 2 } }
   private enum Trailing: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
@@ -101,10 +115,10 @@ public enum _ApxGuide { case horizontal(any AlignmentID.Type), vertical(any Alig
   public static let listRowSeparatorLeading = HorizontalAlignment(SeparatorLeading.self)
   public static let listRowSeparatorTrailing = HorizontalAlignment(SeparatorTrailing.self)
 }
-@frozen public struct VerticalAlignment: Equatable, @unchecked Sendable {        // LAYOUT: guess
-  let id: any AlignmentID.Type
-  public init(_ id: any AlignmentID.Type) { self.id = id }
-  public static func == (a: VerticalAlignment, b: VerticalAlignment) -> Bool { a.id == b.id }
+@frozen public struct VerticalAlignment: Equatable, Sendable {
+  let key: _ApxAlignmentKey
+  var id: any AlignmentID.Type { key.id }
+  public init(_ id: any AlignmentID.Type) { key = _ApxAlignmentKey(id) }
   private enum Top: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
   private enum Center: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
   private enum Bottom: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }

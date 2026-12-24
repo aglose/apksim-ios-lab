@@ -19,13 +19,14 @@ final class _ApxObserver: _ApxComparable {
   }
 }
 
-@frozen @propertyWrapper public struct ObservedObject<ObjectType: ObservableObject>: DynamicProperty {      // LAYOUT: guess
+@frozen @propertyWrapper public struct ObservedObject<ObjectType: ObservableObject>: DynamicProperty {
   @dynamicMemberLookup @frozen public struct Wrapper {
     let root: ObjectType
     public subscript<Subject>(dynamicMember keyPath: ReferenceWritableKeyPath<ObjectType, Subject>) -> Binding<Subject> {
       Binding(location: _ApxObjectLocation(root, keyPath), value: root[keyPath: keyPath])
     }
   }
+  @usableFromInline var _unused = 0                                            // LAYOUT: a word that is no reference, then the object
   public var wrappedValue: ObjectType
   public init(wrappedValue: ObjectType) { self.wrappedValue = wrappedValue }
   @_alwaysEmitIntoClient public init(initialValue: ObjectType) { self.init(wrappedValue: initialValue) }
@@ -38,30 +39,38 @@ final class _ApxObjectBox<O: ObservableObject> {
   private var observer: _ApxObserver?
   init(_ o: O, _ n: _ApxNode) { object = o; observer = _ApxObserver(o, n) }
 }
-@frozen @propertyWrapper public struct StateObject<ObjectType: ObservableObject>: DynamicProperty {         // LAYOUT: guess
-  @usableFromInline var make: () -> ObjectType
-  @usableFromInline var box: AnyObject?
-  @inlinable public init(wrappedValue thunk: @autoclosure @escaping () -> ObjectType) { make = thunk; box = nil }
+@frozen @propertyWrapper public struct StateObject<ObjectType: ObservableObject>: DynamicProperty {
+  /// The probe shows a closure in the first case, and that there is a second. What an app would keep of the second when it copies one is
+  /// not known, so there never is one: the object, once it is made, comes out of a closure too.
+  @frozen @usableFromInline enum Storage { case initially(() -> ObjectType), never(AnyObject) }
+  @usableFromInline var _storage: Storage
+  @inlinable public init(wrappedValue thunk: @autoclosure @escaping () -> ObjectType) { _storage = .initially(thunk) }
+  private var make: () -> ObjectType { if case .initially(let f) = _storage { return f }; fatalError("a StateObject of another kind") }
   public var wrappedValue: ObjectType {
-    if let box { return unsafeDowncast(box, to: _ApxObjectBox<ObjectType>.self).object }
-    _apxGap("a StateObject<\(ObjectType.self)> that is read outside of a view's body: it makes a new object each time")
-    return make()
+    _apxStateObjectIsKept = false
+    let o = make()
+    if !_apxStateObjectIsKept && _apxIsMain() { _apxGap("a StateObject<\(ObjectType.self)> that is read outside of a view's body: it makes a new object each time") }
+    return o
   }
   public var projectedValue: ObservedObject<ObjectType>.Wrapper { ObservedObject.Wrapper(root: wrappedValue) }
   public mutating func _apxAttach(_ o: _ApxNode, _ slot: Int) {
     let b = o.slots[slot] as? _ApxObjectBox<ObjectType> ?? _ApxObjectBox(make(), o)
-    o.slots[slot] = b; box = b
+    o.slots[slot] = b
+    _storage = .initially { _apxStateObjectIsKept = true; return b.object }
   }
 }
+/// Set by the closure of a StateObject that has its object.
+nonisolated(unsafe) private var _apxStateObjectIsKept = false
 
-@frozen @propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty {   // LAYOUT: guess
+@frozen @propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty {
   @dynamicMemberLookup @frozen public struct Wrapper {
     let root: ObjectType
     public subscript<Subject>(dynamicMember keyPath: ReferenceWritableKeyPath<ObjectType, Subject>) -> Binding<Subject> {
       Binding(location: _ApxObjectLocation(root, keyPath), value: root[keyPath: keyPath])
     }
   }
-  @usableFromInline var _store: ObjectType?
+  @usableFromInline var _store: ObjectType?                                    // LAYOUT: the object, then a word that is no reference
+  @usableFromInline var _unused = 0
   public init() { _store = nil }
   @inlinable public var wrappedValue: ObjectType { guard let o = _store else { error() }; return o }
   public var projectedValue: Wrapper { Wrapper(root: wrappedValue) }
