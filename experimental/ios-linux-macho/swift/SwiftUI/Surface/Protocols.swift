@@ -99,16 +99,7 @@ public protocol FormStyle {
     @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
     typealias Configuration = FormStyleConfiguration
 }
-public protocol NavigationSplitViewStyle {
-    associatedtype Body: View
-    @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
-    typealias Configuration = NavigationSplitViewStyleConfiguration
-}
 public protocol ArrangementViewStyle {}
-public protocol TabViewStyle {}
-public protocol IndexViewStyle {}
-public protocol NavigationViewStyle {}
-public protocol NavigationTransition {}
 public protocol HoverEffectContent {}
 public protocol CustomHoverEffect {
     associatedtype Body: CustomHoverEffect
@@ -157,39 +148,6 @@ extension Commands where Body == Never {
     public var body: Never { fatalError("\(Self.self) has no body") }
 }
 extension Never: Commands {}
-
-public protocol ToolbarContent {
-    associatedtype Body: ToolbarContent
-    @ToolbarContentBuilder @MainActor(unsafe) var body: Body { get }
-    static func _makeToolbar(content: _GraphValue<Self>, inputs: _ToolbarInputs) -> _ToolbarOutputs
-    static func _makeContent(content: _GraphValue<Self>, inputs: _GraphInputs, resolved: inout _ToolbarItemList)
-}
-extension ToolbarContent {
-    public static func _makeToolbar(content: _GraphValue<Self>, inputs: _ToolbarInputs) -> _ToolbarOutputs { _apxHidden("ToolbarContent._makeToolbar") }
-    public static func _makeContent(content: _GraphValue<Self>, inputs: _GraphInputs, resolved: inout _ToolbarItemList) {}
-}
-extension ToolbarContent where Body == Never {
-    public var body: Never { fatalError("\(Self.self) has no body") }
-}
-extension Never: ToolbarContent {}
-
-public protocol CustomizableToolbarContent: ToolbarContent where Body: CustomizableToolbarContent {}
-extension Never: CustomizableToolbarContent {}
-
-public protocol TabContent<TabValue> {
-    associatedtype TabValue: Hashable  // documented with `where TabValue == Body.TabValue`, which no witness table tells of and `Never` does not fulfil
-    associatedtype Body: TabContent
-    @MainActor(unsafe) var body: Body { get }
-    associatedtype _IdentifiedView: View
-    @MainActor(unsafe) var _identifiedView: _IdentifiedView { get }
-}
-extension TabContent where Body == Never {
-    public var body: Never { fatalError("\(Self.self) has no body") }
-}
-extension Never: TabContent {
-    public typealias TabValue = Never
-    public var _identifiedView: EmptyView { fatalError() }
-}
 
 public protocol Widget {
     associatedtype Body: WidgetConfiguration

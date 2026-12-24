@@ -136,7 +136,7 @@ noted there. Not watched: `transformEnvironment` closures and the methods of an 
 modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
 What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`).
 
-**`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists), `_ApxPresentation` (Navigation),
+**`Core/Seams.swift`:** `animate`/`leave` (Motion), `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),
 `_apxPart` for scenes, toolbars, commands and tabs, `_apxGesture`. Those that nothing uses yet will change when something does.
 
 ## 5. What each part becomes
@@ -154,7 +154,7 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
   with that property (`Effects.swift`). Blur, color effects, blend modes and what a material does with what is behind are `filters`, `compositingFilter` and `backgroundFilters` of a layer, in a form of our own that the
   renderer knows ("Effects" in `frameworks/QuartzCore/CARenderer.m`). Glass is a material with an edge. `visualEffect`: a gap.
 - **Lists:** `List` and `Form` are a `UITableView`, whose cells hold a host made on first sight and kept by id. Lazy stacks make rows around what is visible. `ScrollView` is a `UIScrollView`.
-- **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller whose root is a child of the stack's node, so that the environment flows. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
+- **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller with a tree of its own, which the container's node names in `trees` and gives its environment at every update. What a page says of its bars, title and sheet goes up as preferences, which its controller reads after each update. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
 - **Controls:** `Button` is a `UIControl` around the label's views; the rest are UIKit's. The control is written after an update, the binding by the control's event, never both at once. A style is a value in the environment that gets the parts of the control (`Controls/Styling.swift`). Menus and pickers read their choices from nodes that are never shown.
 - **Motion:** `UIView.animate` for frames, opacity, colours; a display link for what only Swift can interpolate (`Animatable`). Transitions are an effect at 0 and 1; a removed node leaves the screen at the end. Gestures are recognizers on the element's view.
 - **Hosting:** `UIHostingController` is a generic class that apps subclass. A representable is a leaf whose view the app makes; the coordinator lives in the node; `dismantleUIView` runs in `end()`.

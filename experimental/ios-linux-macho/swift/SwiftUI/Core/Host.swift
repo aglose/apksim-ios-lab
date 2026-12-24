@@ -106,9 +106,9 @@ public final class _ApxHost {
       if n.isWaiting { n.isWaiting = false; n.update() }
     }
   }
-  /// Every node, the outer ones first.
+  /// Every node, the outer ones first, and those of the trees that stand in them.
   public func visit(_ f: (_ApxNode) -> Void) {
-    func go(_ n: _ApxNode) { f(n); for c in n.below { go(c) } }
+    func go(_ n: _ApxNode) { f(n); for c in n.below { go(c) }; for t in n.trees { t.visit(f) } }
     if let root { go(root) }
   }
   private func layoutAndViews() {

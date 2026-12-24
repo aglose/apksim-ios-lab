@@ -58,17 +58,11 @@ func _apxStop(_ what: String) -> Never {
     public static func buildBlock() -> some Widget { _ApxNoWidget() }
     @_alwaysEmitIntoClient public static func buildExpression<Content: Widget>(_ content: Content) -> Content { content }
 }
-@resultBuilder public struct TabContentBuilder<TabValue: Hashable> {
-    public struct Content<C: TabContent>: View { public typealias Body = Never; var content: C }
-    @_alwaysEmitIntoClient public static func buildExpression<Content: TabContent>(_ content: Content) -> Content where Content.TabValue == TabValue { content }
-    @_alwaysEmitIntoClient public static func buildBlock<C: TabContent>(_ content: C) -> C where C.TabValue == TabValue { content }
-}
 @resultBuilder public struct KeyframesBuilder<Value> { public static func buildBlock<K: Keyframes>(_ content: K) -> K where K.Value == Value { content } }
 @resultBuilder public struct KeyframeTrackContentBuilder<Value: Animatable> { public static func buildBlock<K: KeyframeTrackContent>(_ content: K) -> K where K.Value == Value { content } }
 
 // MARK: Structure (1)
 
-extension ForEach: TabContent where Content: TabContent { public typealias TabValue = Content.TabValue; public typealias _IdentifiedView = EmptyView; public var _identifiedView: EmptyView { EmptyView() } }
 public struct PlaceholderContentView<Value>: View { public typealias Body = Never }
 public struct LimitedAvailabilityConfiguration {}
 
@@ -195,21 +189,6 @@ extension DatePickerStyle where Body == _ApxStyled { public func makeBody(config
 extension LabeledContentStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension DisclosureGroupStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
 extension NavigationSplitViewStyle where Body == _ApxStyled { public func makeBody(configuration: Configuration) -> _ApxStyled { _ApxStyled(style: "\(Self.self)") } }
-public struct DefaultTabViewStyle: TabViewStyle { public init() {} }
-public struct PageTabViewStyle: TabViewStyle { public struct IndexDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; var indexDisplayMode: IndexDisplayMode; public init(indexDisplayMode: IndexDisplayMode = .automatic) { self.indexDisplayMode = indexDisplayMode } }
-public struct VerticalPageTabViewStyle: TabViewStyle { public init() {} }
-public struct SidebarAdaptableTabViewStyle: TabViewStyle { public init() {} }
-public struct TabBarOnlyTabViewStyle: TabViewStyle { public init() {} }
-public struct PageIndexViewStyle: IndexViewStyle { public struct BackgroundDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }; public init(backgroundDisplayMode: BackgroundDisplayMode = .automatic) {} }
-public struct DefaultNavigationViewStyle: NavigationViewStyle { public init() {} }
-public struct StackNavigationViewStyle: NavigationViewStyle { public init() {} }
-public struct ColumnNavigationViewStyle: NavigationViewStyle { public init() {} }
-public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { public init() {} }
-public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { public init() {} }
-public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { public init() {} }
-public struct NavigationSplitViewStyleConfiguration {}
-public struct AutomaticNavigationTransition: NavigationTransition { public init() {} }
-public struct ZoomNavigationTransition: NavigationTransition { var sourceID: AnyHashable, namespace: Namespace.ID }
 public struct HighlightHoverEffect: CustomHoverEffect { public typealias Body = Never; public init() {} }
 
 // MARK: Lists and scrolling (5)
@@ -219,54 +198,11 @@ public struct PreferredColorSchemeKey: PreferenceKey { public static var default
 
 // MARK: Navigation and what comes over the screen (6)
 
-public struct NavigationView<Content: View>: View { public typealias Body = Never; var content: Content }
-public struct NavigationStack<Data, Root: View>: View { public typealias Body = Never; var path: Binding<Data>?, root: Root }
-public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: View { public typealias Body = Never; var visibility: Binding<NavigationSplitViewVisibility>?, sidebar: Sidebar, content: Content?, detail: Detail }
-public struct NavigationSplitViewVisibility: _ApxTokened, Codable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx }; public init(from d: Decoder) throws { _apx = _ApxToken(try d.singleValueContainer().decode(String.self)) }; public func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(_apx.name) } }
-public struct NavigationLink<Label: View, Destination: View>: View { public typealias Body = Never; var label: Label, destination: Destination?, value: AnyHashable?, isActive: Binding<Bool>? }
-public struct NavigationPath: Equatable { var items: [AnyHashable] = []; public init() {}; public struct CodableRepresentation: Equatable { var items: [AnyHashable] } }
-public struct NavigationBarItem { public enum TitleDisplayMode: Hashable { case automatic, inline, large } }
-public struct TabView<SelectionValue: Hashable, Content: View>: View { public typealias Body = Never; var selection: Binding<SelectionValue>?, content: Content }
-public struct Tab<Value, Content, Label> { var value: Value?, role: TabRole?, content: Content, label: Label }
-extension Tab: TabContent where Value: Hashable, Content: View, Label: View { public typealias TabValue = Value; public typealias Body = Never; public var _identifiedView: some View { EmptyView() } }
-public struct DefaultTabLabel: View { public typealias Body = Never; var title: Text?, image: Image? }
-public struct TabRole: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct _TupleTabContent<TabValue: Hashable, C>: TabContent { var value: C; public init(_ value: C) { self.value = value }; public typealias Body = Never; public var _identifiedView: EmptyView { EmptyView() } }
-public struct TabBarMinimizeBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 public enum TabViewBottomAccessoryPlacement: Hashable { case inline, expanded }
-public struct ToolbarItem<ID, Content: View>: ToolbarContent { public typealias Body = Never; var id: ID, placement: ToolbarItemPlacement, content: Content }
-extension ToolbarItem: CustomizableToolbarContent where ID == String {}
-public struct ToolbarItemGroup<Content: View>: ToolbarContent { public typealias Body = Never; var placement: ToolbarItemPlacement, content: Content }
-public struct ToolbarSpacer: CustomizableToolbarContent { public typealias Body = Never; var sizing: SpacerSizing, placement: ToolbarItemPlacement }
-public struct SpacerSizing: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct LabeledToolbarItemGroupContent<Content: View, Label: View>: View { public typealias Body = Never; var content: Content, label: Label }
-public struct TupleToolbarContent<T>: ToolbarContent, CustomizableToolbarContent { public typealias Body = Never; var value: T; public init(_ value: T) { self.value = value } }
-@frozen public struct LimitedAvailabilityToolbarContent: ToolbarContent { public typealias Body = Never; @usableFromInline final class Storage { let content: any ToolbarContent; init(_ c: any ToolbarContent) { content = c } }; @usableFromInline var storage: Storage }  // LAYOUT: guess
-extension Group: ToolbarContent where Content: ToolbarContent {}
-extension Group: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
 extension Group: Scene where Content: Scene {}
 extension Group: Commands where Content: Commands {}
-extension Optional: ToolbarContent where Wrapped: ToolbarContent {}
-extension Optional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
 extension Optional: Gesture where Wrapped: Gesture { public typealias Value = Wrapped.Value }
 extension Optional: Commands where Wrapped: Commands {}
-extension _ConditionalContent: ToolbarContent where TrueContent: ToolbarContent, FalseContent: ToolbarContent {}
-extension _ConditionalContent: CustomizableToolbarContent where TrueContent: CustomizableToolbarContent, FalseContent: CustomizableToolbarContent {}
-public struct ToolbarItemPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ToolbarPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ToolbarRole: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ToolbarTitleDisplayMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct ToolbarDefaultItemKind: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct Alert { public struct Button { var role: ButtonRole?, label: Text?, action: () -> Void }; var title: Text, message: Text?, buttons: [Button] }
-public struct ActionSheet { public typealias Button = Alert.Button; var title: Text, message: Text?, buttons: [Button]; public init(title: Text, message: Text? = nil, buttons: [Button] = [.cancel(nil)]) { self.title = title; self.message = message; self.buttons = buttons } }
-public struct PresentationDetent: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct PresentationAdaptation: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct PresentationContentInteraction: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct PresentationBackgroundInteraction: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct PresentationMode { public var isPresented: Bool; var end: () -> Void = {} }
-public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(UnitPoint) }
-public struct ContainerBackgroundPlacement: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-public struct DismissAction { var end: () -> Void }
 @usableFromInline final class _ApxResult { let url: URL; init(_ u: URL) { url = u } }
 
 // MARK: Motion, gestures, accessibility (7)
@@ -377,36 +313,6 @@ public enum Log {}
 
 // MARK: Initializers that keep what they are given where the names alone do not say how
 
-extension ToolbarItem where ID == () {
-    nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { id = (); self.placement = placement; self.content = content() }
-}
-extension ToolbarItemGroup {
-    nonisolated public init<C: View, L: View>(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> C, @ViewBuilder label: () -> L) where Content == LabeledToolbarItemGroupContent<C, L> {
-        self.placement = placement; self.content = LabeledToolbarItemGroupContent(content: content(), label: label())
-    }
-}
-extension LimitedAvailabilityToolbarContent { public init<T: ToolbarContent>(erasing content: T) { storage = Storage(content) } }
-extension Tab where Value: Hashable, Content: View, Label: View {
-    nonisolated public init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.value = value; self.role = role; self.content = content(); label = DefaultTabLabel() }
-    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
-        self.value = value; self.content = content(); label = DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage))
-    }
-}
-extension TabView {
-    nonisolated public init<C: TabContent>(selection: Binding<SelectionValue>, content: () -> C) where Content == TabContentBuilder<SelectionValue>.Content<C> {
-        self.selection = selection; self.content = TabContentBuilder<SelectionValue>.Content(content: content())
-    }
-}
-extension Alert {
-    public init(title: Text, message: Text? = nil, dismissButton: Button? = nil) { self.title = title; self.message = message; buttons = [dismissButton ?? .default(Text("OK"))] }
-    public init(title: Text, message: Text? = nil, primaryButton: Button, secondaryButton: Button) { self.title = title; self.message = message; buttons = [primaryButton, secondaryButton] }
-}
-extension Alert.Button {
-    public static func `default`(_ label: Text, action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: nil, label: label, action: action ?? {}) }
-    public static func cancel(_ label: Text, action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: .cancel, label: label, action: action ?? {}) }
-    public static func cancel(_ action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: .cancel, label: nil, action: action ?? {}) }
-    public static func destructive(_ label: Text, action: (() -> Void)? = {}) -> Alert.Button { Alert.Button(role: .destructive, label: label, action: action ?? {}) }
-}
 extension TimelineView where Content: View {
     nonisolated public init(_ schedule: Schedule, @ViewBuilder content: @escaping (Context) -> Content) { self.schedule = schedule; self.content = content }
 }
@@ -424,7 +330,6 @@ extension Path {
     /// UNDOCUMENTED: both styles of corner are arcs here.
 }
 struct _ApxNoWidget: Widget { init() {}; var body: some WidgetConfiguration { EmptyWidgetConfiguration() } }
-extension LimitedAvailabilityToolbarContent: CustomizableToolbarContent {}
 // Names that say "in an extension", as Apple's module has moved these: the compiler writes that only for an extension of another module's type.
 extension ForEach {
     @_silgen_name("$s7SwiftUI7ForEachVAAE6create_2id7contentACyxq_q0_Gx_s7KeyPathCy7ElementQzq_Gq0_AKctFZ")

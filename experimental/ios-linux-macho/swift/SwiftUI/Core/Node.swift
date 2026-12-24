@@ -126,6 +126,9 @@ open class _ApxNode {
   }
   /// What is drawn inside this node, in order (a ZStack sorts by zIndex here).
   open var drawn: [_ApxNode] { children }
+  /// Hosts of other trees that stand in this node: the pages of a stack, the content of a sheet. And of those what is on the screen now.
+  open var trees: [_ApxHost] { [] }
+  open var shownTrees: [_ApxHost] { trees }
   /// The views that go into the view above.
   public final func collect(_ out: inout [_ApxView]) { if let v = view { out.append(v) } else { for c in drawn { c.collect(&out) } } }
 

@@ -34,6 +34,7 @@ public final class _ApxAppearanceNode: _ApxNode {
   public static func show(_ shown: Bool, below n: _ApxNode) {   // rows out of sight (`isHidden`) stay so
     if n.isHidden && shown { return }
     for c in n.below { show(shown, below: c) }
+    for t in n.shownTrees { if let r = t.root { show(shown, below: r) } }
     (n as? _ApxAppearanceNode)?.isShown = shown
     (n as? _ApxTaskNode)?.isShown = shown
   }

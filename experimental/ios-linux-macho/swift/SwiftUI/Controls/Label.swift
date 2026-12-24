@@ -23,7 +23,7 @@ public struct Label<Title: View, Icon: View>: View {
   @Environment(\.labelStyling) private var style
   public var body: some View {
     // Most labels have no style, and then need no node for one.
-    if style == nil { HStack(spacing: 8) { icon; title } } else {
+    if style == nil { _ApxBarLabel(title: title, icon: icon) } else {
       _ApxStyledControl(LabelStyleConfiguration(titleView: AnyView(title), iconView: AnyView(icon))) { AnyView(DefaultLabelStyle().makeBody(configuration: $0)) }
     }
   }
