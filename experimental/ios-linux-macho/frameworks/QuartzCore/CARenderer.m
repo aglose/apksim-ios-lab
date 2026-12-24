@@ -493,15 +493,22 @@ static void drawBackdrop(Pen *pen, CALayer *p, double alpha) {
   if (w > 0 && h > 0) {
     cairo_surface_flush(under);
     // In a quarter of the size: nobody sees that in a blur, and it is what makes one of a whole screen affordable.
-    int k = 4, sw = (w + k - 1) / k, sh = (h + k - 1) / k;
+    // With as much of what is around as the blur reaches; at the end of the surface its last pixels go on.
+    double reach = 0;
+    for (id each in p->_backgroundFilters) {
+      NSArray<NSNumber *> *e = effectOf(each);
+      if (e[0].intValue == 1) reach += 3 * e[1].doubleValue * scale;
+    }
+    int k = 4, more = (int)ceil(fmin(reach, 400) / k), sw = (w + k - 1) / k + 2 * more, sh = (h + k - 1) / k + 2 * more;
     cairo_surface_t *copy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sw, sh);
     cairo_t *c = cairo_create(copy);
     cairo_scale(c, 1.0 / k, 1.0 / k);
-    cairo_set_source_surface(c, under, -floor(x0), -floor(y0));
+    cairo_set_source_surface(c, under, more * k - floor(x0), more * k - floor(y0));
+    cairo_pattern_set_extend(cairo_get_source(c), CAIRO_EXTEND_PAD);
     cairo_paint(c);
     cairo_destroy(c);
     applyEffects(copy, p->_backgroundFilters, scale / k);
-    cairo_translate(cr, floor(x0), floor(y0));
+    cairo_translate(cr, floor(x0) - more * k, floor(y0) - more * k);
     cairo_scale(cr, k, k);
     cairo_set_source_surface(cr, copy, 0, 0);
     cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
