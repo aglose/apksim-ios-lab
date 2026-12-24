@@ -18,17 +18,20 @@ NSExpression.swift NSFastEnumeration.swift NSGeometry.swift NSIndexSet.swift NSI
 NSPredicate.swift NSRange.swift NSSet.swift NSSortDescriptor.swift NSString.swift NSStringAPI.swift
 NSStringEncodings.swift NSTextCheckingResult.swift NSUndoManager.swift NSURL.swift PersonNameComponents.swift PlistEncoder.swift
 Pointers+DataProtocol.swift Progress.swift ReferenceConvertible.swift Scanner.swift String.swift TimeZone.swift URL.swift URLCache.swift
-URLComponents.swift URLRequest.swift URLSession.swift UUID.swift NSValue.swift.gyb"""
+URLComponents.swift URLRequest.swift URLSession.swift UUID.swift NSValue.swift.gyb
+CombineTypealiases.swift Publishers+KeyValueObserving.swift Publishers+Locking.swift Publishers+NotificationCenter.swift
+Publishers+Timer.swift Publishers+URLSession.swift Schedulers+Date.swift Schedulers+OperationQueue.swift Schedulers+RunLoop.swift"""
 # In the order in which they need one another. `import CoreGraphics` in Swift is the overlay, which exports the framework.
 MODULES = {
     "Darwin": {"sources": files(NEW, "Platform.swift TiocConstants.swift POSIXError.swift MachError.swift tgmath.swift.gyb Darwin.swift.gyb"),
                "flags": ["-DSWIFT_ENABLE_REFLECTION"]},
     "ObjectiveC": {"sources": files(MID, "ObjectiveC/ObjectiveC.swift")},
-    "Dispatch": {"sources": files(MID + "Dispatch/", "Dispatch.swift Block.swift Data.swift IO.swift Private.swift Queue.swift Source.swift Time.swift")},
+    "Dispatch": {"sources": files(MID + "Dispatch/", """Dispatch.swift Block.swift Data.swift IO.swift Private.swift Queue.swift Source.swift Time.swift
+        Schedulers+DispatchQueue.swift""")},
     "CoreFoundation": {"sources": files(MID, "CoreFoundation/CoreFoundation.swift")},
     "CoreGraphics": {"sources": files(MID + "CoreGraphics/", "CoreGraphics.swift Private.swift CGFloat.swift.gyb")},
     "os": {"sources": files(OLD + "os/", "os_log.swift os_signpost.swift format.m os_trace_blob.c") + files("6.2.4/stdlib/private/OSLog/", OSLOG)},
-    # The overlay as Swift last had it (iOS 14, without Combine), until all of what came later is here.
+    # The overlay as Swift last had it (iOS 14), until all of what came later is here.
     # A Foundation with AttributedString says so with "provides": ["APKSIM_ATTRIBUTED_STRING"], and the ones below use it.
     "Foundation": {"sources": files(MID + "Foundation/", FOUNDATION), "concurrency": True},
     "CoreAudio": {"sources": files(OLD, "CoreAudio/CoreAudio.swift")},
@@ -60,7 +63,6 @@ PATCHES = {
 
 \t// Used by DispatchQueue.synchronously<T>""")],
     "UIKit/UIKit.swift": [("import _SwiftUIKitOverlayShims\n", "")],
-    "Foundation/Codable.swift": [("#if !(os(iOS) && (arch(i386) || arch(arm)))", "#if canImport(Combine)")],
     "Foundation/Locale.swift": [("CFLocaleCopyDisplayNameForPropertyValue(unsafeBitCast(_wrapped, to: CFLocale.self), .calendarIdentifier, "
                                  "Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue as CFString) as String?",
                                  "_wrapped.localizedString(forCalendarIdentifier: Calendar._toNSCalendarIdentifier(calendarIdentifier).rawValue)")],
@@ -90,7 +92,8 @@ WITHOUT = {
 # {"<Framework>": [(old text, new text)]}: the same for API notes.
 NOTES = {
     # There is no NSPointerFunctions class here for its options to be in.
-    # And two names that were changed after those notes.
+    # And three names that were changed after those notes.
     "Foundation": [("- Name: NSPointerFunctionsOptions\n  SwiftName: NSPointerFunctions.Options\n", ""), ("SwiftName: rangeAt(_:)", "SwiftName: range(at:)"),
-                   ("SwiftName: resultByAdjustingRangesWithOffset(_:)", "SwiftName: adjustingRanges(offset:)")],
+                   ("SwiftName: resultByAdjustingRangesWithOffset(_:)", "SwiftName: adjustingRanges(offset:)"),
+                   ("SwiftName: RunLoopMode\n", "SwiftName: RunLoop.Mode\n")],
 }

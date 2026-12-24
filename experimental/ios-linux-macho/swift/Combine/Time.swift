@@ -79,6 +79,7 @@ private final class Handing<Downstream: Subscriber>: Relay<Downstream, Downstrea
     unlock()
     schedule(next)
   }
+  override func started() { deliver(schedule) }
   private func next() {
     lock()
     if let value = values.popFirst() { push(value) } else if let end { push(completion: end) }
@@ -172,6 +173,7 @@ private final class Debouncing<Downstream: Subscriber, Context: Scheduler>: Samp
     (self.dueTime, self.scheduler, self.options) = (dueTime, scheduler, options)
     super.init(downstream, "Debounce")
   }
+  override func started() { deliver { scheduler.schedule(options: options, $0) } }
   override func receive(_ input: Downstream.Input) -> Subscribers.Demand {
     lock()
     guard isOpen else {
@@ -217,6 +219,7 @@ private final class Throttling<Downstream: Subscriber, Context: Scheduler>: Samp
     (self.interval, self.scheduler, self.latest) = (interval, scheduler, latest)
     super.init(downstream, "Throttle")
   }
+  override func started() { deliver { scheduler.schedule(options: nil, $0) } }
   override func receive(_ input: Downstream.Input) -> Subscribers.Demand {
     let now = scheduler.now
     var old: Downstream.Input?
@@ -342,6 +345,7 @@ private final class Timing<Downstream: Subscriber, Context: Scheduler>: Relay<Do
     push(completion: completion)
     flush()
   }
+  override func started() { deliver { scheduler.schedule(options: options, $0) } }
   override func receive(_ input: Downstream.Input) -> Subscribers.Demand {
     let time = scheduler.now.advanced(by: interval)
     lock()

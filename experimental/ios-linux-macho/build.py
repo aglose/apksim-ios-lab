@@ -274,7 +274,7 @@ UI_READY = {"HelloUI", "Counter"}  # the fixtures in SwiftUI whose views are all
 
 def fixtures(named=()):
     """The folders of swift/fixtures that need nothing beyond what is built here, and those that are named."""
-    more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData|Combine)\b", re.M)
+    more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData)\b", re.M)
     folders = [p for p in sorted((HERE / "swift" / "fixtures").glob("*")) if (p / "App.swift").exists()]
     return {p.name: p for p in folders if p.name in UI_READY or p.name in named or not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
 
