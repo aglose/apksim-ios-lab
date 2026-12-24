@@ -137,7 +137,9 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     return e.enumerated().sorted { ($0.element.trait(ZIndexTraitKey.self) ?? 0, $0.offset) < ($1.element.trait(ZIndexTraitKey.self) ?? 0, $1.offset) }.map(\.element)
   }
   private var elementsInside: [_ApxNode] { if let seen { return seen }; let e = children.flatMap(\.elements); seen = e; return e }
-  override func dropped() { seen = nil; cacheIsOld = true }
+  override func dropped() { seen = nil; cacheIsOld = true; if !guides.isEmpty { guides = [:] } }
+  private struct GuideKey: Hashable { let guide: ObjectIdentifier, isVertical: Bool, width: CGFloat, height: CGFloat }
+  private var guides: [GuideKey: CGFloat?] = [:]               // a stack of a thousand rows asks each of them several times
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
     let s = LayoutSubviews(elementsInside[...], context.environment.layoutDirection, in: b)
     if cache == nil { cache = layout.makeCache(subviews: s) } else if cacheIsOld { layout.updateCache(&cache!, subviews: s) }
@@ -149,6 +151,16 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     with(in: r) { layout.placeSubviews(in: r, proposal: asked, subviews: $0, cache: &$1) }
   }
   public override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
+    let key: GuideKey
+    switch k {
+    case .horizontal(let id): key = GuideKey(guide: ObjectIdentifier(id), isVertical: false, width: d.width, height: d.height)
+    case .vertical(let id): key = GuideKey(guide: ObjectIdentifier(id), isVertical: true, width: d.width, height: d.height)
+    }
+    if let known = guides[key] { return known }
+    let g = findGuide(k, d)
+    guides[key] = .some(g); return g
+  }
+  private func findGuide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
     let r = CGRect(origin: .zero, size: d.size), p = ProposedViewSize(d.size)
     let own: CGFloat? = with { s, c in
       switch k {
@@ -157,6 +169,7 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
       }
     }
     if own != nil || (layout as? any _ApxMergesGuides)?.mergesGuides != true { return own }
+    if !elementsInside.contains(where: { $0.guide(k, ViewDimensions(node: $0, size: d.size)) != nil }) { return nil }
     let probes = elementsInside.map { _ApxProbe($0, context) }, s = LayoutSubviews((probes as [_ApxNode])[...], context.environment.layoutDirection, in: r)
     var c = layout.makeCache(subviews: s), all: [CGFloat] = []
     layout.placeSubviews(in: r, proposal: p, subviews: s, cache: &c)

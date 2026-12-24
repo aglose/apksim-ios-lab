@@ -34,10 +34,11 @@ final class _ApxUIKit: _ApxHostPlatform {
     for s in old where !keep.contains(ObjectIdentifier(s)) && s.superview === v { s.removeFromSuperview() }
     // Views that the app put into a hosting view itself stay, in front of ours. A view that is in its place is not touched:
     // to be put in again would end its touches and animations.
+    var there = v.subviews
     for (i, w) in new.enumerated() {
-      let there = v.subviews
       if i < there.count && there[i] === w { continue }
-      v.insertSubview(w, at: numericCast(i))
+      if i >= there.count && w.superview !== v { v.addSubview(w); there.append(w); continue }
+      v.insertSubview(w, at: numericCast(i)); there = v.subviews
     }
   }
   func inWindow(_ v: UIView, _ r: CGRect) -> CGRect { v.window == nil ? r : v.convert(r, to: nil) }

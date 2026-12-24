@@ -140,6 +140,8 @@ func safeArea() {
   expect(frames(bar), ["10 94 i10 6 at 0,10", "bar at 18.5,94"])
   expect(frames(GeometryReader { said($0) }.ignoresSafeArea().safeAreaInset(edge: .bottom, spacing: 0) { word("bar") }), ["0 100 i10 6 at 0,0", "bar at 18.5,94"])
   expect(frames(GeometryReader { said($0) }.safeAreaPadding(.top, 4)), ["14 95 i14 5 at 0,14"])
+  expect(frames(VStack(spacing: 0) { word("a"); GeometryReader { said($0) }.ignoresSafeArea().safeAreaInset(edge: .bottom, spacing: 0) { word("bar") } }), ["a at 19.5,10", "11 100 i0 6 at 0,11", "bar at 18.5,94"], "not over what is above it")
+  expect(frames(GeometryReader { said($0) }.ignoresSafeArea().safeAreaInset(edge: .bottom, spacing: 0) { word("bar") }.frame(height: 20)), ["42 62 i0 1 at 0,42.5", "bar at 18.5,61.5"], "in the middle of the screen: under the bar, and no further")
 }
 
 func grids() {

@@ -13,8 +13,8 @@ import CoreGraphics
 }
 /// A node that takes something of the safe area away from what is inside of it: `safeAreaInset`, `safeAreaPadding`.
 protocol _ApxSafeAreaSource: _ApxNode {
-  /// The safe area for this node below it, in the coordinates of the container; nil: the one around holds.
-  func safeArea(for below: _ApxNode) -> CGRect?
+  /// The safe area for this node below it, and how far it may go beyond, in the coordinates of the container; nil: what is around holds.
+  func safeArea(for below: _ApxNode) -> (safe: CGRect, all: CGRect)?
 }
 extension _ApxNode {
   /// The safe area at this node and how far it may go beyond, both in the coordinates of the host's container.
@@ -23,7 +23,7 @@ extension _ApxNode {
     var from = self, n = above
     while let x = n {
       if x is any _ApxScroller { return (all, all) }                          // UNDOCUMENTED: the scroll view has made room for it
-      if let s = (x as? any _ApxSafeAreaSource)?.safeArea(for: from) { return (s, all) }; from = x; n = x.above
+      if let s = (x as? any _ApxSafeAreaSource)?.safeArea(for: from) { return s }; from = x; n = x.above
     }
     return (context.host.bounds(), all)
   }
@@ -110,11 +110,11 @@ final class _ApxInsetWrapper: _ApxWrapper, _ApxSafeAreaSource {
     let i = insets(p), z = inside.size(less(p, i))
     return CGSize(width: z.width + i.leading + i.trailing, height: z.height + i.top + i.bottom)
   }
-  private var safe: CGRect?                                    // where the content is
+  private var safe: CGRect?, own: CGRect?                      // where the content is, and where all is
   override func arrange(_ r: CGRect) {
     let i = insets(asked), mirrored = context.environment.layoutDirection == .rightToLeft
     let new = CGRect(x: r.minX + (mirrored ? i.trailing : i.leading), y: r.minY + i.top, width: max(0, r.width - i.leading - i.trailing), height: max(0, r.height - i.top - i.bottom))
-    if safe != new { safe = new; inside.forgetPlaces() }
+    if safe != new || own != r { safe = new; own = r; inside.forgetPlaces() }
     inside.place(new, less(asked, i))
     guard let bar else { return }
     let z = barSize(asked), own = ViewDimensions(node: nil, size: r.size), d = ViewDimensions(node: bar, size: z)
@@ -129,7 +129,11 @@ final class _ApxInsetWrapper: _ApxWrapper, _ApxSafeAreaSource {
     bar.place(CGRect(x: r.minX + x, y: r.minY + y, width: z.width, height: z.height), ProposedViewSize(z))
   }
   override var drawn: [_ApxNode] { [inside] + children }
-  func safeArea(for below: _ApxNode) -> CGRect? { below === inside ? safe.map(inContainer) : nil }
+  /// Beyond the content is the bar, and beyond that what this node could reach itself.
+  func safeArea(for below: _ApxNode) -> (safe: CGRect, all: CGRect)? {
+    guard below === inside, let safe, let own else { return nil }
+    return (inContainer(safe), inContainer(reachingOut(own, .all)))
+  }
   func show<V: View>(_ v: V) {
     let was = children.first, n = _ApxLayoutNode.make(ZStackLayout(alignment: alignment), v, was, context)
     if n !== was { children = [n]; n.viewsChanged() }
