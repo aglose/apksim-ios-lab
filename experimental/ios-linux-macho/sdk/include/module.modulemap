@@ -150,6 +150,7 @@ module Darwin [system] {
   module netinet_tcp { header "netinet/tcp.h" export * }
   module netinet6_in6 { header "netinet6/in6.h" export * }
   module sys_s_ifmt { header "sys/_s_ifmt.h" export * }
+  module sys_attr { header "sys/attr.h" export * }
   module sys_cdefs { header "sys/cdefs.h" export * }
   module sys_clonefile { header "sys/clonefile.h" export * }
   module sys_errno { header "sys/errno.h" export * }

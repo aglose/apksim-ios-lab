@@ -239,8 +239,36 @@ static int sh_fchmodat(int dir, const char *p, uint16_t mode, int flags) { retur
 static int sh_unlinkat(int dir, const char *p, int flags) { return unlinkat(at_dir(dir), p, flags & 0x80 ? AT_REMOVEDIR : 0); }
 static int sh_mkdirat(int dir, const char *p, uint16_t mode) { return mkdirat(at_dir(dir), p, mode); }
 static int sh_renameat(int a, const char *from, int b, const char *to) { return renameat(at_dir(a), from, at_dir(b), to); }
-static int renamex_np(const char *from, const char *to, unsigned flags) {  // RENAME_SWAP 2, RENAME_EXCL 4
-  return renameat2(AT_FDCWD, from, AT_FDCWD, to, (flags & 2 ? RENAME_EXCHANGE : 0) | (flags & 4 ? RENAME_NOREPLACE : 0));
+static int renameatx_np(int a, const char *from, int b, const char *to, unsigned flags) {  // RENAME_SWAP 2, RENAME_EXCL 4
+  return renameat2(at_dir(a), from, at_dir(b), to, (flags & 2 ? RENAME_EXCHANGE : 0) | (flags & 4 ? RENAME_NOREPLACE : 0));
+}
+static int renamex_np(const char *from, const char *to, unsigned flags) { return renameatx_np(-2, from, -2, to, flags); }
+// getattrlist: of what it can ask for, the identifier of the volume. An app sees one volume with its data, so there is one identifier.
+typedef struct { uint16_t count, reserved; uint32_t common, volume, folder, file, fork; } DarwinAttrs;
+static int attributes(const DarwinAttrs *want, void *out, size_t cap) {
+  static const uint8_t volume[16] = {0xa9, 0x51, 0x3c, 0x07, 0x5d, 0x1e, 0x4b, 0x62, 0x8f, 0x30, 0x6e, 0x11, 0xd2, 0x74, 0x0b, 0x95};
+  if (want->count != 5) { errno = EINVAL; return -1; }
+  if (want->volume != 0x80040000u || want->common || want->folder || want->file || want->fork) {
+    char what[96];
+    snprintf(what, sizeof what, "getattrlist for attributes %#x %#x %#x %#x %#x", want->common, want->volume, want->folder, want->file, want->fork);
+    apx_gap(what);
+    errno = ENOTSUP;
+    return -1;
+  }
+  struct { uint32_t length; uint8_t id[16]; } r = {.length = 20};
+  memcpy(r.id, volume, 16);
+  memcpy(out, &r, cap < sizeof r ? cap : sizeof r);  // what does not fit is left out, and the length says so
+  return 0;
+}
+static int sh_fgetattrlist(int fd, const DarwinAttrs *want, void *out, size_t cap, unsigned long options) {
+  struct stat s;
+  (void)options;
+  return fstat(fd, &s) ? -1 : attributes(want, out, cap);
+}
+static int sh_getattrlist(const char *path, const DarwinAttrs *want, void *out, size_t cap, unsigned long options) {
+  struct stat s;
+  (void)options;
+  return stat(path, &s) ? -1 : attributes(want, out, cap);
 }
 static int chflags(const char *p, unsigned flags) { (void)flags; return access(p, F_OK); }
 static int sh_fgetpos(FILE *f, int64_t *at) { *at = ftello(f); return *at < 0 ? -1 : 0; }
@@ -1106,7 +1134,8 @@ const ApxSym apx_syms_system[] = {
     AS("_getfsstat", sh_getfsstat), AS("_getmntinfo", sh_getmntinfo), AS("_getprogname", sh_getprogname), AS("_setprogname", sh_setprogname),
     AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_statvfs", sh_statvfs), AS("_fstatvfs", sh_fstatvfs), AS("_utimes", sh_utimes),
     AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens), AS("_utimensat", sh_utimensat), AS("_fchmod", sh_fchmod),
-    AS("_fchmodat", sh_fchmodat), AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(chflags) X(chown) X(fchown) X(lchown)
+    AS("_fchmodat", sh_fchmodat), AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(renameatx_np)
+    AS("_getattrlist", sh_getattrlist), AS("_fgetattrlist", sh_fgetattrlist), X(chflags) X(chown) X(fchown) X(lchown)
     X(sync) X(fdatasync) AS("_fgetpos", sh_fgetpos), AS("_fsetpos", sh_fsetpos), X(fpurge) X(fgetln) X(getdelim) X(getw) X(putw)
     X(setbuf) X(setlinebuf) X(flockfile) X(funlockfile) X(getc_unlocked) X(putc_unlocked) X(getchar_unlocked) X(putchar_unlocked)
     X(mkstemps) X(mkostemp) X(fchdir) X(mlock) X(munlock) X(copyfile) X(fcopyfile) X(copyfile_state_alloc) X(copyfile_state_free) X(clonefile)
@@ -1134,7 +1163,7 @@ const ApxSym apx_syms_system[] = {
     AS("_pthread_rwlockattr_init", zero), AS("_pthread_rwlockattr_destroy", zero), AS("_pthread_rwlockattr_setpshared", zero),
     AS("_pthread_condattr_init", zero), AS("_pthread_condattr_destroy", zero), AS("_pthread_condattr_setpshared", zero),
     AS("_pthread_cancel", sh_pthread_cancel), AS("_csops", sh_csops), AS("_connectx", sh_connectx), AS("_fsctl", no_fsctl), AS("_vm_remap", sh_vm_remap), AS("_sys_icache_invalidate", sh_icache),
-    AS("_setgroups", not_permitted), AS("_initgroups", not_permitted), AS("_shm_unlink", not_permitted), AS("_close$NOCANCEL", close),
+    AS("_setgroups", not_permitted), AS("_initgroups", not_permitted), AS("_shm_unlink", not_permitted), AS("_shm_open", not_permitted), AS("_close$NOCANCEL", close),
     AS("_pthread_setcanceltype", zero), AS("_pthread_setcancelstate", zero), AS("_pthread_testcancel", zero), X(pthread_atfork)
     AS("_sched_get_priority_min", lowest_priority), AS("_sched_get_priority_max", highest_priority),
     AS("_pthread_getschedparam", sh_getschedparam), AS("_pthread_attr_getschedparam", sh_attr_getschedparam),
