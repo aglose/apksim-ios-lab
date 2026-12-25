@@ -236,6 +236,8 @@ The Objective-C checks need no Swift libraries.
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no
   compression. UNDOCUMENTED: that a redirection is followed, and which errors a broken connection has. `apps/CheckSockets` uses both against a
   server of ours, and `tests/websocket.py` checks the frames, whole and damaged, under the sanitizers.
+  Behind a close of either side a message is refused with ENOTCONN (UNDOCUMENTED: which error). A server that never pauses keeps neither the app's
+  messages nor its cancel waiting, and what nobody receives is read only up to a limit, in which empty messages count too.
 - **Bonjour** (`NWBrowser`, `NWListener.service`, `NetService`, `NetServiceBrowser`) knows the services of the apps that run with the same `--state` folder,
   and never asks the network: nothing leaves the machine, and `includePeerToPeer` is a gap. As on a phone the type has to be in the app's
   `NSBonjourServices`, and the user is asked once (`local-network` in `permission` and `--permissions`). A name that is taken gets a number. The
@@ -303,6 +305,7 @@ python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run    
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
+python3 tests/bonjour.py              # the services of runtime/bonjour.c, which one process rewrites while others look; the same
 python3 swift/check_swiftui.py        # the names that apps import of SwiftUI; tests/layouts.py compares its layouts with Xcode's
 SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on Linux itself, without the runner
 python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,

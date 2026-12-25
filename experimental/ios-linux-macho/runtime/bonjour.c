@@ -24,16 +24,21 @@ static void hex(FILE *f, const void *bytes, size_t n) { for (size_t i = 0; i < n
 
 // The line of one file, or NULL for what is no service that somebody still offers.
 static char *line_of(int dir, const char *file) {
-  int fd = openat(dir, file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  struct stat st;
-  if (fd < 0) return NULL;
   char *line = NULL;
-  if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < MAX_LINE) {
-    bool dead = !flock(fd, LOCK_SH | LOCK_NB);  // also when it is ours: each open file has a lock of its own
-    if (dead) unlinkat(dir, file, 0);
-    else if ((line = calloc(1, st.st_size + 1)) && pread(fd, line, st.st_size, 0) != st.st_size) free(line), line = NULL;
+  for (bool again = true; again;) {
+    int fd = openat(dir, file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    struct stat st, now;
+    if (fd < 0) return NULL;
+    again = false;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < MAX_LINE) {
+      if (!flock(fd, LOCK_SH | LOCK_NB)) {  // nobody's, also when it was ours: each open file has a lock of its own
+        // With a new record another file has the name before the old one is let go: see place(). That one is alive.
+        again = !fstatat(dir, file, &now, AT_SYMLINK_NOFOLLOW) && (now.st_ino != st.st_ino || now.st_dev != st.st_dev);
+        if (!again) unlinkat(dir, file, 0);
+      } else if ((line = calloc(1, st.st_size + 1)) && pread(fd, line, st.st_size, 0) != st.st_size) free(line), line = NULL;
+    }
+    close(fd);
   }
-  close(fd);
   size_t n = line ? strspn(line, "0123456789abcdef\t") : 0;
   int tabs = 0;
   for (size_t i = 0; line && i < n; i++) tabs += line[i] == '\t';
