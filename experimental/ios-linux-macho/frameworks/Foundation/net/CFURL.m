@@ -15,6 +15,70 @@ CFURLRef CFURLCreateWithBytes(CFAllocatorRef a, const UInt8 *bytes, CFIndex n, C
   NSString *s = [[NSString alloc] initWithBytes:bytes length:n encoding:CFStringConvertEncodingToNSStringEncoding(encoding)];
   return s.length ? KEEP([NSURL URLWithString:s relativeToURL:U(base)]) : NULL;
 }
+CFURLRef CFURLCreateAbsoluteURLWithBytes(CFAllocatorRef a, const UInt8 *bytes, CFIndex n, CFStringEncoding encoding, CFURLRef base, Boolean compatible) {
+  NSURL *url = CFBridgingRelease(CFURLCreateWithBytes(a, bytes, n, encoding, base));
+  return url.absoluteURL.scheme ? KEEP(url.absoluteURL) : NULL;
+}
+CFIndex CFURLGetBytes(CFURLRef url, UInt8 *buffer, CFIndex max) {  // without a buffer: how long it has to be
+  const char *s = U(url).relativeString.UTF8String;
+  CFIndex n = (CFIndex)strlen(s);
+  if (!buffer) return n;
+  if (n > max) return -1;
+  memcpy(buffer, s, n);
+  return n;
+}
+// UNDOCUMENTED: a separator is counted for the parts on both of its sides, and a part that is missing has the place where it would go.
+CFRange CFURLGetByteRangeForComponent(CFURLRef url, CFURLComponentType component, CFRange *outside) {
+  const char *s = U(url).relativeString.UTF8String;
+  CFIndex end = (CFIndex)strlen(s), at = 0, k = (CFIndex)strcspn(s, ":/?#");
+  CFIndex from[13], to[13], before[13] = {0}, after[13] = {0};
+  for (int i = 0; i < 13; i++) from[i] = -1, to[i] = 0;
+#define PART(name, a, b) (from[kCFURLComponent##name] = (a), to[kCFURLComponent##name] = (b))
+#define NONE(name, a) (to[kCFURLComponent##name] = (a))
+#define BETWEEN(name, a, b) (before[kCFURLComponent##name] = (a), after[kCFURLComponent##name] = (b))
+  BOOL hasScheme = k && s[k] == ':', hasPlace;
+  if (hasScheme) PART(Scheme, 0, k), at = k + 1;
+  hasPlace = !strncmp(s + at, "//", 2);
+  if (hasScheme) BETWEEN(Scheme, 0, hasPlace ? 3 : 1);
+  if (hasScheme && s[at] != '/') {  // mailto: and the like have nothing but this
+    PART(ResourceSpecifier, at, end); BETWEEN(ResourceSpecifier, 1, 0);
+    for (int i = kCFURLComponentNetLocation; i < 13; i++) if (from[i] < 0) to[i] = i == kCFURLComponentPath || i == kCFURLComponentNetLocation ? at : end;
+  } else {
+    CFIndex start = at + (hasPlace ? 2 : 0), stop = hasPlace ? start + (CFIndex)strcspn(s + start, "/?#") : at;
+    for (int i = kCFURLComponentUser; i <= kCFURLComponentPort; i++) to[i] = start;
+    NONE(NetLocation, start);
+    if (hasPlace) {
+      PART(NetLocation, start, stop); BETWEEN(NetLocation, hasScheme ? 3 : 2, 0);
+      CFIndex host = start;
+      for (CFIndex i = start; i < stop; i++) if (s[i] == '@') host = i + 1;
+      if (host > start) {
+        CFIndex colon = start + (CFIndex)strcspn(s + start, ":@");
+        PART(UserInfo, start, host - 1); BETWEEN(UserInfo, hasScheme ? 3 : 2, 1);
+        PART(User, start, colon); BETWEEN(User, hasScheme ? 3 : 2, 1);
+        if (s[colon] == ':') PART(Password, colon + 1, host - 1), BETWEEN(Password, 1, 1); else NONE(Password, colon);
+      }
+      CFIndex port = stop;
+      while (port > host && isdigit(s[port - 1])) port--;
+      BOOL hasPort = port > host && s[port - 1] == ':';
+      CFIndex last = hasPort ? port - 1 : stop;
+      PART(Host, host, last); BETWEEN(Host, host > start ? 1 : hasScheme ? 3 : 2, hasPort);
+      if (hasPort) PART(Port, port, stop), BETWEEN(Port, 1, 0); else NONE(Port, stop);
+    }
+    CFIndex path = stop, rest = path + (CFIndex)strcspn(s + path, "?#"), mark = s[rest] == '?' ? rest + (CFIndex)strcspn(s + rest, "#") : rest;
+    if (rest > path) PART(Path, path, rest); else NONE(Path, path);
+    if (rest < end) PART(ResourceSpecifier, rest, end); else NONE(ResourceSpecifier, end);
+    NONE(ParameterString, rest);
+    if (s[rest] == '?') PART(Query, rest + 1, mark), BETWEEN(Query, 1, s[mark] == '#'), after[kCFURLComponentPath] = 1; else NONE(Query, rest);
+    if (s[mark] == '#') { PART(Fragment, mark + 1, end); BETWEEN(Fragment, 1, 0); if (mark == rest) after[kCFURLComponentPath] = 1; } else NONE(Fragment, end);
+  }
+#undef PART
+#undef NONE
+#undef BETWEEN
+  CFIndex i = component >= kCFURLComponentScheme && component <= kCFURLComponentFragment ? component : 0;
+  BOOL there = from[i] >= 0;
+  if (outside) *outside = there ? CFRangeMake(from[i] - before[i], to[i] - from[i] + before[i] + after[i]) : CFRangeMake(to[i], 0);
+  return there ? CFRangeMake(from[i], to[i] - from[i]) : CFRangeMake(kCFNotFound, 0);
+}
 CFURLRef CFURLCreateWithFileSystemPath(CFAllocatorRef a, CFStringRef path, CFURLPathStyle style, Boolean dir) {
   return path ? KEEP([NSURL fileURLWithPath:S(path) isDirectory:dir]) : NULL;
 }
