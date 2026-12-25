@@ -278,6 +278,8 @@ final class _ApxGhost {
   init(_ t: _ApxTransit, _ p: [(CGRect, ProposedViewSize)], _ c: _ApxNode?, _ b: _ApxView?) { transit = t; places = p; container = c; isOutermost = c == nil; before = b; leave(t.child) }
   private func leave(_ n: _ApxNode) { (n as? _ApxMatchWrapper)?.leave(); for c in n.below { leave(c) } }
   func place() {
+    // It stays where it was: a lazy stack that finds itself to be larger than that asks for no other layout, which would be the same again.
+    transit.node.absorbs = true; defer { transit.node.absorbs = false }
     let e = transit.node.elements
     if e.count == places.count { for (n, p) in zip(e, places) { n.place(p.0, p.1) }; return }
     let r = places.dropFirst().reduce(places[0].0) { $0.union($1.0) }
