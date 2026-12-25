@@ -74,3 +74,6 @@ public final class OSSignpostIntervalState: Codable, @unchecked Sendable {
 @usableFromInline func checkForErrorAndConsumeState(state: OSSignpostIntervalState) -> OSSignpostError {
   state.open(consume: true) ? .none : .doubleEnd
 }
+
+/// The overlay that has it is older than Sendable; it is a number.
+extension OSSignpostID: @unchecked Sendable {}
