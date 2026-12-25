@@ -14,6 +14,7 @@
 #include <libavutil/frame.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/log.h>
+#include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 
@@ -70,6 +71,7 @@ static ApxDecoder *open_decoder(const ApxDecoderSetup *s) {
   if (!d->ctx || !d->packet || !d->frame) goto fail;
   AVCodecContext *c = d->ctx;
   c->thread_count = 1;  // the caller has a thread for it, and under emulation more of them are slower
+  c->flags |= AV_CODEC_FLAG_UNALIGNED;  // else what a stream cuts off on the left stays in part, or no picture comes: `convert` takes any place
   c->max_pixels = MOST_PIXELS;
   c->max_samples = MOST_FRAMES;
   if (s->reorder > 0 && s->reorder <= 16) c->has_b_frames = s->reorder;
@@ -118,7 +120,8 @@ static int send_bytes(ApxDecoder *d, const uint8_t *bytes, size_t n, int64_t tag
   if (av_new_packet(d->packet, (int)n) < 0) return -1;  // a copy with room behind it, as the decoders read past the end
   memcpy(d->packet->data, bytes, n);
   d->packet->pts = tag;
-  d->ctx->skip_frame = spare ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+  // What HEVC calls a picture that no other needs may be needed by those of higher temporal layers: there none is left out.
+  d->ctx->skip_frame = spare && d->ctx->codec_id != AV_CODEC_ID_HEVC ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
   int r = give(d, d->packet);
   av_packet_unref(d->packet);
   return r < 0 ? -1 : 0;
@@ -167,8 +170,15 @@ static struct SwsContext *take(const Key *k) {
   }
   pthread_mutex_unlock(&lock);
   if (s) return s;
-  s = sws_getContext(k->sw, k->sh, k->sf, k->dw, k->dh, k->df, SWS_BILINEAR | SWS_ACCURATE_RND, NULL, NULL, NULL);
-  if (!s) return NULL;
+  // The ranges are there from the beginning: by them it is decided whether planes of one size are only copied.
+  if (!(s = sws_alloc_context())) return NULL;
+  if (av_opt_set_int(s, "srcw", k->sw, 0) < 0 || av_opt_set_int(s, "srch", k->sh, 0) < 0 || av_opt_set_int(s, "src_format", k->sf, 0) < 0 ||
+      av_opt_set_int(s, "dstw", k->dw, 0) < 0 || av_opt_set_int(s, "dsth", k->dh, 0) < 0 || av_opt_set_int(s, "dst_format", k->df, 0) < 0 ||
+      av_opt_set_int(s, "src_range", k->full, 0) < 0 || av_opt_set_int(s, "dst_range", k->to, 0) < 0 ||
+      av_opt_set_int(s, "sws_flags", SWS_BILINEAR | SWS_ACCURATE_RND, 0) < 0 || sws_init_context(s, NULL, NULL) < 0) {
+    sws_freeContext(s);
+    return NULL;
+  }
   const int *from = sws_getCoefficients(k->matrix);
   // Two planes keep the picture's own matrix, only the range may change.
   sws_setColorspaceDetails(s, from, k->full, k->df == AV_PIX_FMT_BGRA ? sws_getCoefficients(SWS_CS_DEFAULT) : from, k->to, 0, 1 << 16, 1 << 16);

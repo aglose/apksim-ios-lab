@@ -11,6 +11,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parents[2]
 OUT = HERE / "apps" / "CheckVideo" / "Resources"
+MORE = HERE / "tests" / "films"  # for tests/video.py alone
 W, H = 160, 96
 LOWER = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)]
 
@@ -68,9 +69,51 @@ def clean_aperture(name, to, w, h, dx, dy):
     (OUT / to).write_bytes(data)
 
 
+def track(data, kind=b"vide"):
+    """The place of that track's box."""
+    for name, a, b in boxes(data, *(lambda t: (t[-1][0] + 8, t[-1][1]))(inside(data, [b"moov"]))):
+        if name == b"trak" and data[inside(data, [b"mdia", b"hdlr"], a + 8, b)[-1][0] + 16 :][:4] == kind:
+            return a, b
+    raise KeyError(kind)
+
+
+def table(data, path, kind=b"vide"):
+    """The places of the boxes on the way from the film's to one of a track, the outermost first."""
+    a, b = track(data, kind)
+    return [inside(data, [b"moov"])[0], (a, b)] + inside(data, path, a + 8, b)
+
+
+STBL = [b"mdia", b"minf", b"stbl"]
+
+
+def replace(data, way, content):
+    """Other content for the last box of a way. The header has to be at the end of the file, so that no sample moves."""
+    a, b = way[-1]
+    for outer, _ in way:
+        data[outer : outer + 4] = (int.from_bytes(data[outer : outer + 4], "big") + len(content) - (b - a - 8)).to_bytes(4, "big")
+    data[a + 8 : b] = content
+
+
+def edited(name, to, edits, kind=b"vide"):
+    """The same film with another edit list: (how long in thousandths, from where in the track's timescale, or -1 for nothing)."""
+    data = bytearray((OUT / name).read_bytes())
+    replace(data, table(data, [b"edts", b"elst"], kind), struct.pack(">II", 0, len(edits)) + b"".join(struct.pack(">Iii", n, at, 1 << 16) for n, at in edits))
+    a = table(data, [b"tkhd"], kind)[-1][0]
+    data[a + 28 : a + 32] = struct.pack(">I", sum(n for n, _ in edits))
+    a = inside(data, [b"moov", b"mvhd"])[-1][0]
+    data[a + 24 : a + 28] = struct.pack(">I", sum(n for n, _ in edits))
+    (OUT / to).write_bytes(data)
+
+
+def rubbish(data, a, b):
+    for i in range(a, b):
+        data[i] = i * 7 & 255
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.iterdir():
+    MORE.mkdir(parents=True, exist_ok=True)
+    for old in [*OUT.iterdir(), *MORE.iterdir()]:
         old.unlink()
     small = ["-crf", "18", "-g", "25", "-bf", "0"]
     ordered = ["-crf", "18", "-g", "25", "-bf", "3", "-x264-params", "b-adapt=0:open-gop=0"]
@@ -91,10 +134,41 @@ def main():
     # From its second second on nothing can be decoded, though all the headers are right.
     data = bytearray((OUT / "numbers.mp4").read_bytes())
     _, a, b = next(x for x in boxes(data, 0, len(data)) if x[0] == b"mdat")
-    for i in range(a + 8 + (b - a) // 3, b):
-        data[i] = i * 7 & 255
+    rubbish(data, a + 8 + (b - a) // 3, b)
     (OUT / "damaged.mp4").write_bytes(data)
-    print(*(f"{f.stat().st_size:6} {f.name}" for f in sorted(OUT.iterdir())), sep="\n")
+    # The other way round: only the first of its three seconds cannot be decoded.
+    data = bytearray((OUT / "numbers.mp4").read_bytes())
+    sizes = table(data, [*STBL, b"stsz"])[-1][0] + 20
+    rubbish(data, a + 8, a + 8 + sum(struct.unpack_from(">25I", data, sizes)))
+    (OUT / "late.mp4").write_bytes(data)
+    # Cut without encoding anew: numbers 15 to 39 are the film, though the samples begin at 0 and go on to 74.
+    edited("numbers.mp4", "trimmed.mp4", [(1000, 1024 + 15 * 512)])
+    # Half a second of nothing, and half a second of the tone.
+    edited("tone.m4a", "later.m4a", [(500, -1), (500, 1024)], b"soun")
+    # The tone stops for two seconds after 20 packets.
+    data = bytearray((OUT / "tone.m4a").read_bytes())
+    replace(data, table(data, [*STBL, b"stts"], b"soun"), struct.pack(">IIIIIIII", 0, 3, 19, 1024, 1, 1024 + 88200, 25, 1024))
+    (OUT / "pause.m4a").write_bytes(data)
+    # The stream itself cuts eight columns off on each side.
+    ffmpeg("-i", OUT / "live.mp4", "-c", "copy", "-bsf:v", "h264_mp4toannexb,h264_metadata=crop_left=8:crop_right=8", "-f", "h264", MORE / "crop.h264")
+    ffmpeg("-r", 25, "-i", MORE / "crop.h264", "-c", "copy", "-map_metadata", "-1", OUT / "crop.mp4")
+    (MORE / "crop.h264").unlink()
+    # The last picture but one has no bytes.
+    data = bytearray((OUT / "live.mp4").read_bytes())
+    a = table(data, [*STBL, b"stsz"])[-1][0]
+    data[a + 20 + 8 * 4 : a + 20 + 9 * 4] = bytes(4)
+    (OUT / "hole.mp4").write_bytes(data)
+    # A track for sound that never got any.
+    ffmpeg("-i", OUT / "live.mp4", "-i", OUT / "tone.m4a", "-t", "0.2", "-c", "copy", "-map_metadata", "-1", OUT / "silent.mp4")
+    data = bytearray((OUT / "silent.mp4").read_bytes())
+    for box, content in {b"stts": bytes(8), b"stsc": bytes(8), b"stsz": bytes(12), b"stco": bytes(8)}.items():
+        replace(data, table(data, [*STBL, box], b"soun"), content)
+    (OUT / "silent.mp4").write_bytes(data)
+    out = OUT / "vp9.mp4"
+    film("vp9.mp4", 4, "-deadline", "good", "-crf", "20", "-b:v", "0", *colours("bt601", True), codec="libvpx-vp9")
+    out.rename(MORE / "vp9.mp4")
+    ffmpeg("-f", "lavfi", "-i", tone, "-map_metadata", "-1", "-t", "0.3", "-c:a", "libmp3lame", "-b:a", "96k", MORE / "mp3.mp4")
+    print(*(f"{f.stat().st_size:6} {f.name}" for f in sorted([*OUT.iterdir(), *MORE.iterdir()])), sep="\n")
 
 
 if __name__ == "__main__":

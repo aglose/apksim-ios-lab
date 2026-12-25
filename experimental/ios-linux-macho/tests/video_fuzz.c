@@ -59,7 +59,26 @@ static int convert(const ApxMediaDecoder *d, ApxPicture *p, uint32_t format, con
   return fine;
 }
 static const uint32_t formats[] = {'BGRA', '420v', '420f', 'x420'};
-static int quiet;
+static int quiet, ranges, ordered;
+// Black and white of a film's first two pictures (tests/tools/make_films.py: the first square is black, the last one of number 1 white), at the film's
+// own size, where planes may be copied, and at half of it.
+static void ends(const ApxMediaDecoder *d, ApxPicture *p, const ApxPictureInfo *i) {
+  static const struct { uint32_t format; int black, white, off; } want[] = {{'BGRA', 0, 255, 4}, {'420v', 16, 235, 2}, {'420f', 0, 255, 3}, {'x420', 64, 940, 8}};
+  for (int f = 0; f < 4; f++)
+    for (int half = 1; half <= 2; half++) {
+      int w = i->width / half, h = i->height / half, bytes = want[f].format == 'BGRA' ? 4 : want[f].format == 'x420' ? 2 : 1;
+      uint8_t *a = calloc(1, (size_t)w * (size_t)h * 4), *b = calloc(1, (size_t)w * (size_t)h * 4);
+      ApxPictureTarget t = {.format = want[f].format, .width = w, .height = h, .plane = {a, b}, .row = {(size_t)w * 4, (size_t)w * 4}, .matrix = 6};
+      int fine = d->convert(p, &t), got[2];
+      for (int x = 0; x < 2; x++) {
+        const uint8_t *q = a + h / 4 * w * 4 + (x ? w - 4 : 4) * bytes;
+        got[x] = bytes == 2 ? (q[0] | q[1] << 8) >> 6 : q[0];
+      }
+      if (!fine || abs(got[0] - want[f].black) > want[f].off || (i->tag == 1 && ordered && abs(got[1] - want[f].white) > want[f].off))
+        printf("wrong range: picture %lld at 1/%d in %.4s: %d and %d\n", (long long)i->tag, half, (char[]){(char)(want[f].format >> 24), (char)(want[f].format >> 16), (char)(want[f].format >> 8), (char)want[f].format}, got[0], got[1]);
+      free(a), free(b);
+    }
+}
 
 static void take(const ApxMediaDecoder *d, ApxDecoder *x, int kind) {
   ApxPictureInfo i;
@@ -72,6 +91,11 @@ static void take(const ApxMediaDecoder *d, ApxDecoder *x, int kind) {
   }
   while (kind == 'vide' && (p = d->picture(x, &i))) {
     if (i.width < 1 || i.height < 1 || (int64_t)i.width * i.height > 4096 * 2304) abort();
+    if (ranges && i.tag < 2) ends(d, p, &i);
+    if (ranges) {
+      d->drop(p);
+      continue;
+    }
     int whole[4] = {0}, some[4] = {(int)dice((uint32_t)i.width), (int)dice((uint32_t)i.height), 0, 0};
     some[2] = 1 + (int)dice((uint32_t)(i.width - some[0])), some[3] = 1 + (int)dice((uint32_t)(i.height - some[1]));
     uint32_t sum = 2166136261u;
@@ -99,9 +123,11 @@ static void play(const ApxMediaDecoder *d, Whole *w, int damage) {
     if (from) memcpy(config, from, size);
     if (damage && size && dice(3) == 0)
       for (uint32_t k = dice(4); k; k--) config[dice((uint32_t)size)] ^= (uint8_t)(1 << dice(8));
-    ApxDecoderSetup setup = {.codec = t->codec, .config = from && !(damage && dice(20) == 0) ? config : NULL, .configSize = size, .reorder = damage ? (int)dice(20) - 1 : s->reorder, .rate = 44100, .channels = 2};
-    ApxDecoder *x = d->can(t->codec) ? d->open(&setup) : NULL;
+    uint32_t codec = t->codec == 'mp4a' && (t->object == 0x6b || t->object == 0x69) ? '.mp3' : t->codec;  // as Film.m
+    ApxDecoderSetup setup = {.codec = codec, .config = from && !(damage && dice(20) == 0) ? config : NULL, .configSize = size, .reorder = damage ? (int)dice(20) - 1 : s->reorder, .rate = 44100, .channels = 2};
+    ApxDecoder *x = d->can(codec) ? d->open(&setup) : NULL;
     free(config);
+    ordered = !s->reorder;  // else what is decoded second is not number 1
     for (uint32_t k = 0; x && k < s->count; k++) {
       const ApxSample *one = s->sample + (damage && dice(10) == 0 ? dice(s->count) : k);
       uint8_t *b = malloc(one->size + 1);
@@ -137,7 +163,8 @@ int main(int argc, char **argv) {
     printf("%s; %d%d%d%d%d\n", d->about, d->can('avc1'), d->can('hvc1'), d->can('vp09'), d->can('mp4a'), d->can('.mp3'));
     return 0;
   }
-  if (!strcmp(argv[2], "play")) {
+  if (!strcmp(argv[2], "play") || !strcmp(argv[2], "range")) {
+    ranges = argv[2][0] == 'r';
     Whole w = slurp(argv[3]);
     play(d, &w, 0);
     free(w.b);

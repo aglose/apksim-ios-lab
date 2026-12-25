@@ -14,6 +14,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 RUNNER = HERE.parent
+MORE = HERE / "films"  # of kinds that a phone does not play
 CLIPS = RUNNER / "apps" / "CheckVideo" / "Resources"
 OUT = RUNNER / "build" / "video-check"
 MOST = 1200  # MB of memory with the sanitizer's own
@@ -38,13 +39,18 @@ def main():
     run(*make, "--native", OUT, env={"VIDEO_DECODERS": "h264,hevc,vp9"})
     native, lib = OUT / "native", OUT / "libapxvideo.so"
     build(native, ["clang"], "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-Wl,-export-dynamic")
-    clips = sorted([*CLIPS.iterdir(), *(RUNNER / "apps" / "CheckPlayer" / "Resources").glob("unknown.mp4")])
+    clips = sorted([*CLIPS.iterdir(), *MORE.iterdir(), *(RUNNER / "apps" / "CheckPlayer" / "Resources").glob("unknown.mp4")])
     films = [c for c in clips if c.suffix in (".mp4", ".mov", ".m4a")]
     print(run(native, lib, "about", "-").strip())
     whole = {c.name: run(native, lib, "play", c) for c in films}
     for name, text in whole.items():
         if "not converted" in text or not text:
             sys.exit(f"{name}: {text[:500]}")
+    if ": 144x96," not in whole["crop.mp4"]:
+        sys.exit(f"what the stream cuts off is there: {whole['crop.mp4'][:200]}")
+    for c in films:
+        if c.suffix != ".m4a" and c.name not in ("unknown.mp4", "mp3.mp4") and (text := run(native, lib, "range", c)):
+            sys.exit(f"{c.name}: {text}") if "wrong" in text else None
     print("whole films:", ", ".join(f"{n} {t.count(chr(10))}" for n, t in whole.items()))
 
     plugin = RUNNER / "build" / "plugins" / "video" / "lib" / "libapxvideo.so"
@@ -59,7 +65,7 @@ def main():
         has = its.split("; ")[1]
         same = 0
         for c in films:
-            codec = 2 if c.name == "unknown.mp4" else 1 if c.name == "hevc.mp4" else 3 if c.suffix == ".m4a" else 0
+            codec = 2 if c.name in ("unknown.mp4", "vp9.mp4") else 4 if c.name == "mp3.mp4" else 1 if c.name == "hevc.mp4" else 3 if c.suffix == ".m4a" else 0
             if has[codec] == "0":
                 continue
             got = run(OUT / "arm64", plugin, "play", c)
