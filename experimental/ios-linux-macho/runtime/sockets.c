@@ -13,6 +13,7 @@
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -220,6 +221,41 @@ static ssize_t sh_sendmsg(int fd, const DarwinMsg *d, int flags) {
   if (d->control && d->controllen) apx_gap("sendmsg with control data, which is not sent");
   struct msghdr m = {.msg_name = len ? &l : NULL, .msg_namelen = len, .msg_iov = d->iov, .msg_iovlen = (size_t)d->iovlen};
   return sendmsg(fd, &m, flags_in(flags) | MSG_NOSIGNAL);
+}
+// The file from `at` on, `*len` bytes of it or (0) all; the headers count for `*len`, the trailers do not. What has gone out is told also
+// when it ends with an error, so that the app can go on from there. The kernel's own sendfile would raise SIGPIPE.
+typedef struct { struct iovec *headers; int header_count; struct iovec *trailers; int trailer_count; } DarwinParts;
+static bool send_all(int to, const void *p, size_t n, off_t *sent) {
+  while (n) {
+    ssize_t k = send(to, p, n, MSG_NOSIGNAL);
+    if (k < 0) return false;
+    p = (const char *)p + k; n -= (size_t)k; *sent += k;
+  }
+  return true;
+}
+static int sh_sendfile(int fd, int to, off_t at, off_t *len, const DarwinParts *parts, int flags) {
+  struct stat st;
+  int type;
+  socklen_t size = sizeof type;
+  if (fstat(fd, &st) || getsockopt(to, SOL_SOCKET, SO_TYPE, &type, &size)) return -1;
+  if (!S_ISREG(st.st_mode)) { errno = EOPNOTSUPP; return -1; }
+  if (type != SOCK_STREAM || at < 0 || !len || *len < 0 || flags) { errno = EINVAL; return -1; }
+  off_t most = *len ? *len : INT64_MAX, sent = 0;
+  bool ok = true;
+  for (int i = 0; ok && parts && i < parts->header_count; i++) {
+    off_t n = (off_t)parts->headers[i].iov_len;
+    ok = send_all(to, parts->headers[i].iov_base, (size_t)(n < most - sent ? n : most - sent), &sent);
+  }
+  char part[65536];
+  while (ok && sent < most) {
+    ssize_t n = pread(fd, part, (size_t)(most - sent < (off_t)sizeof part ? most - sent : (off_t)sizeof part), at);
+    if (n <= 0) { ok = !n; break; }
+    ok = send_all(to, part, (size_t)n, &sent);
+    at += n;
+  }
+  for (int i = 0; ok && parts && i < parts->trailer_count; i++) ok = send_all(to, parts->trailers[i].iov_base, parts->trailers[i].iov_len, &sent);
+  *len = sent;
+  return ok ? 0 : -1;
 }
 static ssize_t sh_recvmsg(int fd, DarwinMsg *d, int flags) {
   Addr l;
@@ -451,7 +487,7 @@ const ApxSym apx_syms_sockets[] = {
     AS("_socket", sh_socket), AS("_socketpair", sh_socketpair), AS("_bind", sh_bind), AS("_connect", sh_connect),
     AS("_listen", sh_listen), X(shutdown)
     AS("_accept", sh_accept), AS("_getsockname", sh_getsockname), AS("_getpeername", sh_getpeername), AS("_send", sh_send), AS("_recv", sh_recv),
-    AS("_sendto", sh_sendto), AS("_recvfrom", sh_recvfrom), AS("_sendmsg", sh_sendmsg), AS("_recvmsg", sh_recvmsg),
+    AS("_sendto", sh_sendto), AS("_recvfrom", sh_recvfrom), AS("_sendmsg", sh_sendmsg), AS("_sendfile", sh_sendfile), AS("_recvmsg", sh_recvmsg),
     AS("_setsockopt", sh_setsockopt), AS("_getsockopt", sh_getsockopt), AS("_select", sh_select), AS("_select$DARWIN_EXTSN", sh_select),
     AS("_pselect", sh_pselect), AS("_pselect$DARWIN_EXTSN", sh_pselect), AS("_poll", sh_poll), AS("___darwin_check_fd_set_overflow", fd_set_fits),
     AS("_getaddrinfo", sh_getaddrinfo), AS("_freeaddrinfo", sh_freeaddrinfo), AS("_gai_strerror", sh_gai_strerror), AS("_getnameinfo", sh_getnameinfo),

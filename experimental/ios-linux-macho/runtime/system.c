@@ -196,6 +196,29 @@ static int sh_getfsstat(DarwinStatfs *d, int bytes, int how) {
 static const char *program, *darwin_progname;
 static const char *sh_getprogname(void) { return program ?: apx_param("execName") ?: ""; }
 static void sh_setprogname(const char *name) { program = strdup(name); }
+
+// ---- err(3) ----
+char *sh_strerror(int e);
+int *sh_error(void);
+void sh_exit(int code);
+static FILE *err_file;
+static void (*err_exit)(int);
+static void err_set_file(void *f) { err_file = f; }
+static void err_set_exit(void (*f)(int)) { err_exit = f; }
+static void say_error(const char *reason, const char *fmt, char *ap) {
+  char *s = NULL;
+  if (fmt) sh_vformat(&s, fmt, ap);
+  fprintf(err_file ?: stderr, "%s: %s%s%s\n", sh_getprogname(), s ?: "", s && reason ? ": " : "", reason ?: "");
+  free(s);
+}
+static void end_with(int code) { if (err_exit) err_exit(code); sh_exit(code); }
+void sh_warnc(int e, const char *fmt, char *ap) { say_error(sh_strerror(e), fmt, ap); }
+void sh_warn(const char *fmt, char *ap) { sh_warnc(*sh_error(), fmt, ap); }
+void sh_warnx(const char *fmt, char *ap) { say_error(NULL, fmt, ap); }
+void sh_errc(int code, int e, const char *fmt, char *ap) { sh_warnc(e, fmt, ap); end_with(code); }
+void sh_err(int code, const char *fmt, char *ap) { sh_errc(code, *sh_error(), fmt, ap); }
+void sh_errx(int code, const char *fmt, char *ap) { sh_warnx(fmt, ap); end_with(code); }
+extern void apx_va_err(), apx_va_errx(), apx_va_errc(), apx_va_warn(), apx_va_warnx(), apx_va_warnc();
 static int sh_getmntinfo(DarwinStatfs **d, int how) { static DarwinStatfs all[2]; *d = all; return sh_getfsstat(all, sizeof all, how); }
 typedef struct { uint64_t bsize, frsize; uint32_t blocks, bfree, bavail, files, ffree, favail; uint64_t fsid, flag, namemax; } DarwinStatvfs;
 static int statvfs_out(int r, const struct statvfs *s, DarwinStatvfs *d) {
@@ -289,6 +312,26 @@ static int copy_data(int in, int out) {
   }
   return 0;
 }
+// mkpath_np(3) gives the number of the error back instead of setting errno. A path that is there is one: EEXIST.
+static int mkpathat_np(int dir, const char *path, uint16_t mode) {
+  char p[PATH_MAX];
+  if (!*path) return apx_to_darwin(ENOENT);
+  if (snprintf(p, sizeof p, "%s", path) >= (int)sizeof p) return apx_to_darwin(ENAMETOOLONG);
+  size_t n = strlen(p);
+  while (n > 1 && p[n - 1] == '/') p[--n] = 0;
+  int before = errno, e = 0;
+  for (char *s = p + 1; *s && !e; s++) {
+    if (*s != '/') continue;
+    *s = 0;
+    if (mkdirat(at_dir(dir), p, 0777) && errno != EEXIST) e = errno;
+    *s = '/';
+  }
+  if (!e && mkdirat(at_dir(dir), p, mode)) e = errno;
+  errno = before;
+  return e ? apx_to_darwin(e) : 0;
+}
+static int mkpath_np(const char *path, uint16_t mode) { return mkpathat_np(-2, path, mode); }
+
 // copyfile(3) and clonefile(2). There are no access control lists, no packed (AppleDouble) files and no owner to copy.
 enum {
   COPY_STAT = 1 << 1, COPY_XATTR = 1 << 2, COPY_DATA = 1 << 3, COPY_ALL = 15, COPY_RECURSIVE = 1 << 15,
@@ -1134,11 +1177,14 @@ const ApxSym apx_syms_system[] = {
     AS("_getfsstat", sh_getfsstat), AS("_getmntinfo", sh_getmntinfo), AS("_getprogname", sh_getprogname), AS("_setprogname", sh_setprogname),
     AS("_statfs", sh_statfs), AS("_fstatfs", sh_fstatfs), AS("_statvfs", sh_statvfs), AS("_fstatvfs", sh_fstatvfs), AS("_utimes", sh_utimes),
     AS("_lutimes", sh_lutimes), AS("_futimes", sh_futimes), AS("_futimens", sh_futimens), AS("_utimensat", sh_utimensat), AS("_fchmod", sh_fchmod),
-    AS("_fchmodat", sh_fchmodat), AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(renameatx_np)
+    AS("_fchmodat", sh_fchmodat), AS("_unlinkat", sh_unlinkat), AS("_mkdirat", sh_mkdirat), AS("_renameat", sh_renameat), X(renamex_np) X(renameatx_np) X(mkpath_np) X(mkpathat_np)
     AS("_getattrlist", sh_getattrlist), AS("_fgetattrlist", sh_fgetattrlist), X(chflags) X(chown) X(fchown) X(lchown)
     X(sync) X(fdatasync) AS("_fgetpos", sh_fgetpos), AS("_fsetpos", sh_fsetpos), X(fpurge) X(fgetln) X(getdelim) X(getw) X(putw)
     X(setbuf) X(setlinebuf) X(flockfile) X(funlockfile) X(getc_unlocked) X(putc_unlocked) X(getchar_unlocked) X(putchar_unlocked)
     X(mkstemps) X(mkostemp) X(fchdir) X(mlock) X(munlock) X(copyfile) X(fcopyfile) X(copyfile_state_alloc) X(copyfile_state_free) X(clonefile)
+    AS("_err", apx_va_err), AS("_errx", apx_va_errx), AS("_errc", apx_va_errc), AS("_warn", apx_va_warn), AS("_warnx", apx_va_warnx), AS("_warnc", apx_va_warnc),
+    AS("_verr", sh_err), AS("_verrx", sh_errx), AS("_verrc", sh_errc), AS("_vwarn", sh_warn), AS("_vwarnx", sh_warnx), AS("_vwarnc", sh_warnc),
+    X(err_set_file) X(err_set_exit)
     // limits, process, user
     AS("_getrlimit", sh_getrlimit), AS("_setrlimit", sh_setrlimit), AS("_getrusage", sh_getrusage), X(getpriority) X(setpriority) X(times)
     AS("_signal", sh_signal), AS("_sigaction", sh_sigaction), AS("_kill", sh_kill), AS("_raise", sh_raise), AS("_pthread_kill", sh_pthread_kill),

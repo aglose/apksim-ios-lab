@@ -2,6 +2,7 @@
 #include "Check.h"
 #include <alloca.h>
 #include <copyfile.h>
+#include <err.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -238,6 +239,34 @@ static void copies(void) {
   CHECK(clonefile(c, in_dir("copy-f"), 0) == -1 && errno == EEXIST);
 }
 
+// err(3), mkpath_np, and the header of an image that dlopen gave.
+int mkpath_np(const char *, mode_t), mkpathat_np(int, const char *, mode_t);
+const struct mach_header *_dyld_get_dlopen_image_header(void *);
+static void errors_and_paths(void) {
+  char line[256] = "";
+  FILE *f = fmemopen(line, sizeof line, "w");
+  err_set_file(f);
+  setprogname("check");
+  warnx("%d of %s", 2, "three");
+  errno = EAGAIN;
+  warn("again %d", 1);
+  warnc(ENOENT, NULL);
+  fflush(f);
+  CHECK(!strcmp(line, "check: 2 of three\ncheck: again 1: Resource temporarily unavailable\ncheck: No such file or directory\n"));
+  err_set_file(NULL);
+  fclose(f);
+  struct stat st;
+  errno = 0;
+  CHECK(mkpath_np(in_dir("path/to/here/"), 0700) == 0 && stat(in_dir("path/to/here"), &st) == 0 && (st.st_mode & 07777) == 0700);
+  CHECK(mkpath_np(in_dir("path/to/here"), 0700) == EEXIST && errno == 0);
+  put("path/file", "1");
+  CHECK(mkpath_np(in_dir("path/file/below"), 0700) == ENOTDIR);
+  CHECK(mkpathat_np(AT_FDCWD, in_dir("path/two"), 0755) == 0 && access(in_dir("path/two"), F_OK) == 0);
+  CHECK(!_dyld_get_dlopen_image_header(NULL));
+  Dl_info d = {0};
+  void *self = dlopen(_dyld_get_image_name(0), RTLD_NOW);
+  CHECK(dladdr((void *)errors_and_paths, &d) && self && _dyld_get_dlopen_image_header(self) == d.dli_fbase);
+}
 static void devices(void) {
   char s[64]; size_t n = sizeof s; int v = 0; uint64_t big = 0;
   CHECK(sysctlbyname("hw.machine", s, &n, NULL, 0) == 0 && !strncmp(s, "iPhone", 6) && n == strlen(s) + 1);
@@ -606,11 +635,13 @@ static void ended(void) { write(1, "atexit ran\n", 11); }
 int main(void) {
   if (crash_wanted("unfair")) { static os_unfair_lock l; os_unfair_lock_lock(&l); os_unfair_lock_lock(&l); }
   if (crash_wanted("raise")) raise(6);
+  if (crash_wanted("errx")) { atexit(ended); errx(3, "no %s", "way"); }
   snprintf(dir, sizeof dir, "%s/libc-check", getenv("HOME") ? getenv("HOME") : "/tmp");
   mkdir(dir, 0755);
   text();
   files();
   copies();
+  errors_and_paths();
   devices();
   maths();
   threads();

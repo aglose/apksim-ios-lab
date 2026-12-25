@@ -191,6 +191,8 @@ def run():
                                 ("hang", 124, ["the main thread is busy at:", "HostCheck`main", "exit 124: --timeout 1 reached with the main thread busy"])):
         rc, text = launch(*(["--timeout", "1"] if kind == "hang" else []), HOSTCHECK_CRASH=kind)
         check(kind, rc == status and all(w in text for w in wants), f"status {rc}, wanted {status} and {wants}\n{text}")
+    rc, text = launch(app=DIR / "LibcCheck.app", HOSTCHECK_CRASH="errx")
+    check("errx", rc == 3 and "LibcCheck: no way\n" in text and "atexit ran" in text, f"status {rc}\n{text}")
     for name in ("CxxCheck", "CxxOldCheck"):
         rc, text = launch(app=DIR / f"{name}.app")
         check(name, rc == 0 and " 0 failed" in text and "gap:" not in text, f"status {rc}\n{text}")
