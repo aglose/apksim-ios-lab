@@ -387,7 +387,16 @@ define void @branching(ptr addrspace(1) %p) {
 }
 !none = !{}
 !0 = !{}
-!air.visible = !{!1, !2, !3, !4, !5, !6, !7, !8, !9, !10, !11, !12, !13, !14}
+declare i32 @air.pack.unorm4x8.v4f32()
+declare void @air.unpack.unorm4x8.v4f32(i32)
+define float @packed(float %x) {  ; what packs nothing
+  call void @air.unpack.unorm4x8.v4f32(i32 7)
+  %a = call i32 @air.pack.unorm4x8.v4f32()
+  %b = bitcast i32 %a to float
+  ret float %b
+}
+!air.visible = !{!1, !2, !3, !4, !5, !6, !7, !8, !9, !10, !11, !12, !13, !14, !98}
+!98 = !{ptr @packed, !0, !50}
 !1 = !{ptr @defined, !0, !50}
 !2 = !{ptr @marked, !0, !50}
 !3 = !{ptr @sincos, !0, !50}
