@@ -269,7 +269,7 @@ def app_info(folder):
     return info
 
 
-UI_READY = {"HelloUI", "Counter", "CheckWidgets", "CheckUIBridges", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
+UI_READY = {"HelloUI", "Counter", "CheckWidgets", "CheckUIBridges", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
 
 
 def fixtures(named=()):

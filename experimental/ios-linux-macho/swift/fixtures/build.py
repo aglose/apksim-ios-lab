@@ -2,7 +2,7 @@
 """Builds the Swift fixture apps with Xcode, on a Mac: `build.py [--targets 15.0 17.0] [--out DIR] [NAME...]`
 
 Each app is built for the device (arm64) in Release, optimized and stripped as an archive is, without a signature, once for every
-deployment target that it can have, and packed as DIR/NAME-ios15.ipa; those of DEBUG are built in Debug as well, as DIR/NAME-ios15-debug.ipa,
+deployment target that it can have (or else for the first iOS that has what it uses), and packed as DIR/NAME-ios15.ipa; those of DEBUG are built in Debug as well, as DIR/NAME-ios15-debug.ipa,
 since such a build calls functions that an optimized one has inside. An app that does not compile does not stop the others; the exit
 status is 1 then. LayoutProbe names more of the interface than any one Xcode has: what does not compile is taken out of a copy, a line
 at a time, and named. The Xcode project is written anew each time (`--project-only` ends there, on any system).
@@ -27,7 +27,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # The first iOS that has what the app uses.
 APPS = {"HelloSwift": 15, "HelloUI": 15, "SwiftCheck": 15, "Counter": 15, "Feed": 15, "Classic": 15, "Quotes": 15, "Ledger": 15,
         "Todo": 17, "Layouts": 17, "Notebook": 17, "CheckSwiftDataModel": 17, "CheckLedger": 15, "CheckCryptoKit": 15,
-        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15}
+        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckCharts": 18, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15}
 DEBUG = ("Counter", "Layouts")
 PROBE = "LayoutProbe"
 
@@ -186,10 +186,9 @@ def main():
     if a.project_only:
         return print(xcodeproj)
     failed = []
-    for target in a.targets:
-        for name in a.apps or APPS:
-            if float(target) < APPS[name]:
-                continue
+    for name in a.apps or APPS:
+        # One that needs a newer iOS than all of the targets is built for the first that it runs on.
+        for target in [t for t in a.targets if float(t) >= APPS[name]] or [f"{APPS[name]}.0"]:
             for kind in ("", "-debug", *(["-debug-dylib"] if a.debug_dylib else [])) if name in DEBUG else ("",):
                 configuration, split = "Debug" if kind else "Release", kind == "-debug-dylib"
                 label = f"{name}-ios{target.removesuffix('.0')}{kind}"
