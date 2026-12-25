@@ -127,7 +127,7 @@ class Engine:
 
 
 def _spawn(program, args, fd, out):
-    return subprocess.Popen(['/bin/sh', '-c', f'exec "$0" "$@" 3<&{fd} {fd}<&-' if fd != 3 else 'exec "$0" "$@"', program, *args], pass_fds=(fd,), stdout=out, stderr=out)
+    return subprocess.Popen([program, *args], pass_fds=(3, fd), preexec_fn=lambda: os.dup2(fd, 3), stdout=out, stderr=out)
 
 
 class Answer:
@@ -175,7 +175,7 @@ class View:
     def took(self, m):
         self.frames += 1
         before, self.last = self.last, m
-        if before is not None and not self.hold: self.e.send('FRAME_DONE', before[0], view=self.id)
+        if before is not None and not self.hold: self.e.send('FRAME_DONE', before[0], before[1], view=self.id)
 
     def fence(self): return self.e.ask('FENCE', view=self.id, answer='FENCED')[0]
     def pixels(self):

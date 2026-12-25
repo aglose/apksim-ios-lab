@@ -14,11 +14,11 @@
 #include "names.h"
 #include "helper.h"
 
-enum { RUNNER = 3, MOST_WAITING = 256 << 20, MOST_VIEWS = 64 };
+enum { RUNNER = 3, MOST_WAITING = 256 << 20, PAGE_WAITING = 64 << 20, MOST_VIEWS = 64, PATIENCE = 5 * G_USEC_PER_SEC };
 typedef struct View View;
 typedef struct { WebKitInputMethodContext parent; View *view; bool editing; } Input;
 typedef struct { GObject parent; View *view; double x, y; guint32 when; bool may, tap; } Hands;
-typedef struct { char *kind, *address, *from, *to, *how; guint64 source, target; gboolean target_main; gint64 when; } Told;
+typedef struct { char *kind, *address, *from, *to, *how; guint64 source, target; gboolean target_main, alone; gint64 when; } Told;
 struct View {
     uint32_t id;
     unsigned flags;
@@ -37,6 +37,7 @@ struct View {
     uint64_t drawings;                     // when the last picture came
     GQueue told;
     char *own_load;                     // an address that the runner itself has asked for
+    char *main_load;                    // what the runner let into the main frame last
     char **handlers;                    // name and world in turn
     GPtrArray *scripts;                 // WebKitUserScript, without our own
 };
@@ -52,11 +53,61 @@ static char *user_agent;
 static GByteArray *incoming;
 static GQueue outgoing = G_QUEUE_INIT;
 static size_t outgoing_bytes, outgoing_at;
+static gint64 taken_at;                 // when the runner took the last byte, or had all
 static guint writer;
 static int descriptor = -1;             // came with the last bytes, for SIZE
 static uint64_t ids;
 
 uint64_t next_id(void) { return ++ids; }
+// What a page can cause, and how much of it waits, by view (0: requests whose view is not known). A page that says more than the runner takes loses its
+// process; the other views go on.
+static GHashTable *waiting;             // view -> Waits
+typedef struct { size_t bytes; bool stopped; } Waits;
+static unsigned op_of(const ApxWebOut *o) { return (unsigned)(o->p[4] | o->p[5] << 8); }
+static uint32_t view_in(const ApxWebOut *o) { uint32_t v; memcpy(&v, o->p + 6, 4); return v; }
+static bool by_page(unsigned op)
+{
+    switch (op) {
+    case APXWEB_READY: case APXWEB_ERROR: case APXWEB_PONG: case APXWEB_ENDED: case APXWEB_RESULT: case APXWEB_FENCED: case APXWEB_HISTORY_IS: case APXWEB_REQUEST_STOP: case APXWEB_TAKEN: return false;
+    }
+    return true;
+}
+static Waits *waits(uint32_t view)
+{
+    Waits *w = g_hash_table_lookup(waiting, GUINT_TO_POINTER(view));
+    if (!w) g_hash_table_insert(waiting, GUINT_TO_POINTER(view), w = g_new0(Waits, 1));
+    return w;
+}
+static void count(const ApxWebOut *o, bool more)
+{
+    if (!by_page(op_of(o))) return;
+    Waits *w = waits(view_in(o));
+    if (more) w->bytes += o->n; else if (!(w->bytes -= o->n)) { if (!w->stopped) g_hash_table_remove(waiting, GUINT_TO_POINTER(view_in(o))); }
+}
+static gboolean end_page(gpointer view)
+{
+    View *v = g_hash_table_lookup(views, view);
+    if (v) webkit_web_view_terminate_web_process(v->web);          // ENDED follows, and `stopped` ends with it
+    return G_SOURCE_REMOVE;
+}
+static void stop_page(uint32_t view)
+{
+    Waits *w = waits(view);
+    if (w->stopped) return;
+    w->stopped = true;
+    // what nobody waits for an answer to goes; not the first, of which a part may be sent
+    for (GList *l = outgoing.head ? outgoing.head->next : NULL, *next; l; l = next) {
+        ApxWebOut *o = l->data;
+        unsigned op = op_of(o);
+        next = l->next;
+        if (view_in(o) != view || (op != APXWEB_MESSAGE && op != APXWEB_GAP)) continue;
+        outgoing_bytes -= o->n; w->bytes -= o->n;
+        free(o->p); g_free(o);
+        g_queue_delete_link(&outgoing, l);
+    }
+    if (view) g_idle_add_full(G_PRIORITY_HIGH, end_page, GUINT_TO_POINTER(view), NULL); else w->stopped = false;
+    say_gap(view, "too much at once from a page, more than %d MB: %s", PAGE_WAITING >> 20, view ? "it was ended" : "its requests fail");
+}
 static gboolean writable(int fd, GIOCondition c, gpointer data)
 {
     (void)c; (void)data;
@@ -71,24 +122,56 @@ static gboolean writable(int fd, GIOCondition c, gpointer data)
         }
         outgoing_at += (size_t)n;
         outgoing_bytes -= (size_t)n;
+        taken_at = g_get_monotonic_time();
         if (outgoing_at < o->n) continue;
         outgoing_at = 0;
-        free(o->p); free(g_queue_pop_head(&outgoing));
+        count(o, false);
+        free(o->p); g_free(g_queue_pop_head(&outgoing));
     }
     writer = 0;
     return G_SOURCE_REMOVE;
 }
-void send_out(ApxWebOut *o)
+// That much waits only for a while: a runner that takes none of it has forgotten us
+static guint impatient;
+static gboolean runner_reads(gpointer data)
 {
-    if (!apxweb_end(o)) {               // the only messages that can get that long are answers to EVAL and MESSAGE, which end before; so this is a mistake here
-        g_printerr("apksim-web: a message %s of %zu bytes was not sent\n", apxweb_name(o->p[4] | o->p[5] << 8), o->n);
+    (void)data;
+    if (outgoing_bytes <= MOST_WAITING) { impatient = 0; return G_SOURCE_REMOVE; }
+    if (g_get_monotonic_time() - taken_at > PATIENCE) { g_printerr("apksim-web: the runner does not read\n"); _exit(72); }
+    return G_SOURCE_CONTINUE;
+}
+// False: it was not sent, as it is too long (an address of the page's can be) or its page has said too much. Whoever waits for its answer has to be told.
+bool send_out(ApxWebOut *o)
+{
+    unsigned op = op_of(o);
+    uint32_t view = view_in(o);
+    bool page = by_page(op);
+    if (!apxweb_end(o)) {
+        size_t n = o->n;
         free(o->p);
-        return;
+        if (op != APXWEB_GAP) say_gap(view, "%s is too long: %zu MB", apxweb_name(op), n >> 20);
+        return false;
     }
+    if (page) {
+        Waits *w = g_hash_table_lookup(waiting, GUINT_TO_POINTER(view));
+        if (op == APXWEB_GAP) { if (w && w->bytes > PAGE_WAITING + (1 << 20)) { free(o->p); return false; } } else
+        if (w && (w->stopped || w->bytes + o->n > PAGE_WAITING)) { stop_page(view); free(o->p); return false; }
+    }
+    if (!outgoing.length) taken_at = g_get_monotonic_time();
     outgoing_bytes += o->n;
-    if (outgoing_bytes > MOST_WAITING) { g_printerr("apksim-web: the runner does not read\n"); _exit(72); }
+    if (outgoing_bytes > MOST_WAITING) {        // the runner is too slow for us: whoever has the most there has to go
+        if (!impatient) impatient = g_timeout_add(500, runner_reads, NULL);
+        GHashTableIter i;
+        gpointer v, w, most = NULL;
+        size_t bytes = 0;
+        g_hash_table_iter_init(&i, waiting);
+        while (g_hash_table_iter_next(&i, &v, &w)) if (((Waits *)w)->bytes > bytes && !((Waits *)w)->stopped) { bytes = ((Waits *)w)->bytes; most = v; }
+        if (bytes) stop_page(GPOINTER_TO_UINT(most));
+    }
+    count(o, true);
     g_queue_push_tail(&outgoing, g_memdup2(o, sizeof *o));
     if (!writer) writer = g_unix_fd_add(RUNNER, G_IO_OUT, writable, NULL);
+    return true;
 }
 static void flush_now(void)
 {
@@ -126,6 +209,14 @@ void say_gap(uint32_t view, const char *format, ...)
     send_out(&o);
 }
 char *text_of(ApxWebIn *in) { ApxWebText t = apxweb_text(in); return g_strndup(t.p, t.n); }
+// Texts that are only shown. An address is never shortened: a decision may hang on it.
+static void put_short(ApxWebOut *o, const char *s)
+{
+    enum { MOST = 64 << 10 };
+    g_autofree char *v = s ? g_utf8_make_valid(s, (gssize)strnlen(s, MOST + 4)) : NULL;
+    if (v && strlen(v) > MOST) { char *end = v + MOST; while ((*end & 0xC0) == 0x80) end--; *end = 0; g_autofree char *more = g_strconcat(v, "…", NULL); apxweb_put_text(o, more); }
+    else apxweb_put_text(o, v);
+}
 static void put_valid(ApxWebOut *o, const char *s) { g_autofree char *v = s ? g_utf8_make_valid(s, -1) : NULL; apxweb_put_text(o, v); }
 uint32_t view_of(WebKitWebView *w) { View *v = w ? g_object_get_data(G_OBJECT(w), "view") : NULL; return v ? v->id : 0; }
 
@@ -135,7 +226,7 @@ static void result(uint32_t view, uint64_t id, unsigned kind, const void *value,
     ApxWebOut o = apxweb_begin(APXWEB_RESULT, view, id);
     apxweb_put_u32(&o, kind); apxweb_put(&o, n ? value : &undefined, n ? n : 1); put_valid(&o, text);
     apxweb_put_u32(&o, line); apxweb_put_u32(&o, column); put_valid(&o, address);
-    send_out(&o);
+    if (!send_out(&o)) refuse(APXWEB_EVAL, view, id, "the answer is too long");
 }
 
 // --- pictures ---
@@ -286,19 +377,22 @@ static void question(View *v, uint64_t id, const char *name, GVariant *parameter
 static void free_told(gpointer p) { Told *t = p; g_free(t->kind); g_free(t->address); g_free(t->from); g_free(t->to); g_free(t->how); g_free(t); }
 static Told *read_told(GVariant *p)
 {
-    if (!p || !g_variant_is_of_type(p, G_VARIANT_TYPE("(sststbss)"))) return NULL;
+    if (!p || !g_variant_is_of_type(p, G_VARIANT_TYPE("(sststbssb)"))) return NULL;
     Told *t = g_new0(Told, 1);
-    g_variant_get(p, "(sststbss)", &t->kind, &t->address, &t->source, &t->from, &t->target, &t->target_main, &t->to, &t->how);
+    g_variant_get(p, "(sststbssb)", &t->kind, &t->address, &t->source, &t->from, &t->target, &t->target_main, &t->to, &t->how, &t->alone);
     t->when = g_get_monotonic_time();
     return t;
 }
-typedef struct { uint32_t view; uint64_t id; WebKitPolicyDecision *decision; WebKitPolicyDecisionType type; Told *hit; } Decision;
+typedef struct { uint32_t view; uint64_t id; WebKitPolicyDecision *decision; WebKitPolicyDecisionType type; Told *hit; bool sure, into_main, late; } Decision;      // late: about the main frame, when its answer is there
 static void free_decision(gpointer p) { Decision *d = p; if (d->decision) { webkit_policy_decision_ignore(d->decision); g_object_unref(d->decision); } if (d->hit) free_told(d->hit); g_free(d); }
 static void ask_policy(Decision *d, Told *t, bool ours)
 {
     unsigned kind = APXWEB_POLICY_NAVIGATION, type = WEBKIT_NAVIGATION_TYPE_OTHER, flags = 0, status = 0;
     const char *method = "GET", *address = "", *mime = "";
-    if (d->type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+    if (d->late) {
+        address = webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(WEBKIT_RESPONSE_POLICY_DECISION(d->decision)));
+        flags = APXWEB_POLICY_TARGET | APXWEB_POLICY_TARGET_MAIN | APXWEB_POLICY_ASSUMED;
+    } else if (d->type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
         WebKitResponsePolicyDecision *r = WEBKIT_RESPONSE_POLICY_DECISION(d->decision);
         WebKitURIResponse *a = webkit_response_policy_decision_get_response(r);
         kind = APXWEB_POLICY_RESPONSE;
@@ -315,16 +409,18 @@ static void ask_policy(Decision *d, Told *t, bool ours)
         if (webkit_navigation_action_is_redirect(a)) flags |= APXWEB_POLICY_REDIRECT;
         if (d->type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) kind = APXWEB_POLICY_WINDOW;
         if (ours) flags |= APXWEB_POLICY_TARGET | APXWEB_POLICY_TARGET_MAIN;
-        if (t && t->source) flags |= APXWEB_POLICY_SOURCE | (d->hit ? APXWEB_POLICY_ASSUMED : 0);
+        if (t && t->source) flags |= APXWEB_POLICY_SOURCE;
         if (t && t->target && kind == APXWEB_POLICY_NAVIGATION) flags |= APXWEB_POLICY_TARGET | (t->target_main ? APXWEB_POLICY_TARGET_MAIN : 0);
+        if (!ours && !d->sure) flags |= APXWEB_POLICY_ASSUMED;
     }
+    d->into_main = kind == APXWEB_POLICY_NAVIGATION && flags & APXWEB_POLICY_TARGET_MAIN;
     ApxWebOut o = apxweb_begin(APXWEB_POLICY, d->view, d->id);
     apxweb_put_u32(&o, kind); apxweb_put_u32(&o, type); apxweb_put_u32(&o, flags);
     put_valid(&o, method ? method : "GET"); put_valid(&o, address);
     apxweb_put_u64(&o, t ? t->source : 0); put_valid(&o, t ? t->from : "");
     apxweb_put_u64(&o, t && kind == APXWEB_POLICY_NAVIGATION ? t->target : 0); put_valid(&o, t && kind == APXWEB_POLICY_NAVIGATION ? t->to : "");
     apxweb_put_u32(&o, status); put_valid(&o, mime);
-    send_out(&o);
+    if (!send_out(&o)) g_hash_table_remove(decisions, &d->id);          // refused, as nobody can be asked
 }
 static void found(GObject *w, GAsyncResult *r, gpointer data)
 {
@@ -332,6 +428,7 @@ static void found(GObject *w, GAsyncResult *r, gpointer data)
     g_autoptr(WebKitUserMessage) m = webkit_web_view_send_message_to_page_finish(WEBKIT_WEB_VIEW(w), r, NULL);
     Decision *d = g_hash_table_lookup(decisions, id);
     Told *t = m ? read_told(webkit_user_message_get_parameters(m)) : NULL;
+    if (d && !d->hit) d->sure = t && t->alone;
     // A script's navigation: of the frame above, if that names this address for this frame, else of the frame itself
     if (d && d->hit) ask_policy(d, t && t->source && t->target == d->hit->target ? t : d->hit, false);
     else if (d) ask_policy(d, t, false);
@@ -344,14 +441,41 @@ static bool same_address(const Told *t, const char *address)
     size_t n = strcspn(t->address, "?#"), k = strcspn(address, "?#");       // a form's fields are in the address by now
     return n == k && !strncmp(t->address, address, n);
 }
+// The newest of `kind` for this address (of taps only the last one of all counts), else the newest that a frame has said of its own navigation. All for
+// this address are used up.
+static Told *pick(View *v, const char *address, const char *kind)
+{
+    gint64 now = g_get_monotonic_time();
+    bool taps = !strcmp(kind, "tap"), tapped = false, found = false;
+    Told *hit = NULL;
+    for (GList *l = v->told.tail, *before; l; l = before) {
+        before = l->prev;
+        Told *t = l->data;
+        bool old = now - t->when > 2 * G_USEC_PER_SEC, same = same_address(t, address), is = !strcmp(t->kind, kind) && !(taps && tapped);
+        tapped |= !strcmp(t->kind, "tap");
+        if (!old && !same) continue;
+        g_queue_delete_link(&v->told, l);
+        if (!old && ((is && !found) || (!hit && !strcmp(t->kind, "navigate")))) { found |= is; if (hit) free_told(hit); hit = t; }
+        else free_told(t);
+    }
+    return hit;
+}
 static gboolean decide(WebKitWebView *w, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, gpointer data)
 {
     (void)w;
     View *v = data;
     Decision *d = g_new0(Decision, 1);
-    *d = (Decision){ v->id, next_id(), g_object_ref(decision), type, NULL };
+    *d = (Decision){ v->id, next_id(), g_object_ref(decision), type, NULL, false, false, false };
     g_hash_table_insert(decisions, &d->id, d);
-    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) { ask_policy(d, NULL, false); return TRUE; }
+    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+        // Which frame navigates is known from the page, and that can be led astray (forging in tests/protocol.py). The engine itself says it only now.
+        WebKitResponsePolicyDecision *r = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+        const char *address = webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(r));
+        size_t n = strcspn(address, "#");
+        d->late = webkit_response_policy_decision_is_main_frame_main_resource(r) && !(v->main_load && strcspn(v->main_load, "#") == n && !strncmp(v->main_load, address, n));
+        ask_policy(d, NULL, false);
+        return TRUE;
+    }
     WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
     const char *address = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
     if (v->own_load && type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && (!*v->own_load || !strcmp(v->own_load, address))) {
@@ -359,18 +483,15 @@ static gboolean decide(WebKitWebView *w, WebKitPolicyDecision *decision, WebKitP
         ask_policy(d, NULL, true);
         return TRUE;
     }
-    // What the frame itself has said just before, else whoever holds a frame for that address
-    gint64 now = g_get_monotonic_time();
-    Told *hit = NULL;
-    for (GList *l = v->told.tail, *before; l; l = before) {
-        before = l->prev;
-        Told *t = l->data;
-        if (!hit && now - t->when < 2 * G_USEC_PER_SEC && same_address(t, address)) hit = t;
-        else if (now - t->when < 2 * G_USEC_PER_SEC && !(hit && same_address(t, address))) continue;
-        else free_told(t);
-        g_queue_delete_link(&v->told, l);
-    }
-    if (hit && !*hit->how && !strcmp(hit->kind, "assumed") && type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) d->hit = g_steal_pointer(&hit);
+    // What the frame itself has said just before, else whoever holds a frame for that address. An event of the page tells only of the navigation that the
+    // engine says it is, as a page can make events that lead nowhere. A mouse button is there only when the user's own click goes where its link does, and
+    // not for click() or a location that is set in a listener: then the frame of the last tap is sure to be the source.
+    WebKitNavigationType how = webkit_navigation_action_get_navigation_type(a);
+    bool pressed = how == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED && webkit_navigation_action_get_mouse_button(a);
+    const char *kind = pressed ? "tap" : how == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED ? "click" : how == WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED || how == WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED ? "form" : "navigate";
+    Told *hit = pick(v, address, kind);
+    d->sure = hit && (hit->alone || (pressed && !strcmp(hit->kind, "tap") && (hit->target_main || *hit->how)));      // a listener can still change the target to another frame
+    if (hit && !*hit->how && !strcmp(hit->kind, "navigate") && !d->sure && type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) d->hit = g_steal_pointer(&hit);
     if (hit && !*hit->how) { ask_policy(d, hit, false); free_told(hit); return TRUE; }
     if (hit && type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) { ask_policy(d, hit, false); free_told(hit); return TRUE; }
     if (hit) free_told(hit);
@@ -412,7 +533,7 @@ static gboolean send_state(gpointer data)
     if (!v) return G_SOURCE_REMOVE;
     v->state_waits = false;
     ApxWebOut o = apxweb_begin(APXWEB_STATE, v->id, 0);
-    put_valid(&o, webkit_web_view_get_uri(v->web)); put_valid(&o, webkit_web_view_get_title(v->web));
+    put_valid(&o, webkit_web_view_get_uri(v->web)); put_short(&o, webkit_web_view_get_title(v->web));
     apxweb_put_f64(&o, webkit_web_view_get_estimated_load_progress(v->web));
     apxweb_put_u32(&o, (webkit_web_view_is_loading(v->web) ? 1 : 0) | (webkit_web_view_can_go_back(v->web) ? 2 : 0) | (webkit_web_view_can_go_forward(v->web) ? 4 : 0));
     send_out(&o);
@@ -442,7 +563,7 @@ static gboolean load_failed(WebKitWebView *w, WebKitLoadEvent e, const char *add
     }
     g_clear_pointer(&v->own_load, g_free);
     ApxWebOut o = apxweb_begin(APXWEB_FAILED, v->id, 0);
-    put_valid(&o, address); apxweb_put_u32(&o, (uint32_t)code); put_valid(&o, text);
+    put_valid(&o, address); apxweb_put_u32(&o, (uint32_t)code); put_short(&o, text);
     send_out(&o);
     return TRUE;            // no page of the engine's own
 }
@@ -451,6 +572,7 @@ static void ended(WebKitWebView *w, WebKitWebProcessTerminationReason r, gpointe
     (void)w;
     View *v = data;
     g_queue_clear_full(&v->told, free_told);
+    waits(v->id)->stopped = false;
     ApxWebOut o = apxweb_begin(APXWEB_ENDED, v->id, 0);
     apxweb_put_u32(&o, r);
     send_out(&o);
@@ -472,9 +594,9 @@ static gboolean dialog(WebKitWebView *w, WebKitScriptDialog *s, gpointer data)
     g_hash_table_insert(dialogs, &d->id, d);
     WebKitScriptDialogType type = webkit_script_dialog_get_dialog_type(s);
     ApxWebOut o = apxweb_begin(APXWEB_DIALOG, d->view, d->id);
-    apxweb_put_u32(&o, type); put_valid(&o, webkit_script_dialog_get_message(s));
-    put_valid(&o, type == WEBKIT_SCRIPT_DIALOG_PROMPT ? webkit_script_dialog_prompt_get_default_text(s) : "");
-    send_out(&o);
+    apxweb_put_u32(&o, type); put_short(&o, webkit_script_dialog_get_message(s));
+    put_short(&o, type == WEBKIT_SCRIPT_DIALOG_PROMPT ? webkit_script_dialog_prompt_get_default_text(s) : "");
+    if (!send_out(&o)) g_hash_table_remove(dialogs, &d->id);
     return TRUE;
 }
 static gboolean permission(WebKitWebView *w, WebKitPermissionRequest *r, gpointer data) { (void)w; say_gap(((View *)data)->id, "a permission: %s", G_OBJECT_TYPE_NAME(r)); webkit_permission_request_deny(r); return TRUE; }
@@ -570,7 +692,7 @@ static void free_view(gpointer p)
     g_queue_clear_full(&v->told, free_told);
     g_strfreev(v->handlers);
     g_ptr_array_unref(v->scripts);
-    g_free(v->own_load);
+    g_free(v->own_load); g_free(v->main_load);
     g_free(v);
 }
 static void open_view(uint32_t id, unsigned flags)
@@ -778,8 +900,8 @@ static void history(View *v, uint64_t id)
     apxweb_put_u32(&o, now ? g_list_length(before) : ~0u);
     apxweb_put_u32(&o, 2 * (g_list_length(before) + (now ? 1 : 0) + g_list_length(after)));
     before = g_list_concat(now ? g_list_append(before, now) : before, g_steal_pointer(&after));
-    for (GList *l = before; l; l = l->next) { put_valid(&o, webkit_back_forward_list_item_get_original_uri(l->data)); put_valid(&o, webkit_back_forward_list_item_get_title(l->data)); }
-    send_out(&o);
+    for (GList *l = before; l; l = l->next) { put_valid(&o, webkit_back_forward_list_item_get_original_uri(l->data)); put_short(&o, webkit_back_forward_list_item_get_title(l->data)); }
+    if (!send_out(&o)) refuse(APXWEB_HISTORY, v->id, id, "the list is too long");
 }
 static void set_handlers(View *v, ApxWebMessage *m)
 {
@@ -873,8 +995,9 @@ static void for_view(View *v, ApxWebMessage *m)
         break;
     }
     case APXWEB_FRAME_DONE: {
-        uint32_t i = apxweb_u32(in);
+        uint32_t i = apxweb_u32(in), generation = apxweb_u32(in);
         if (i >= APXWEB_PICTURES) broken("FRAME_DONE %u", i);
+        if (generation != v->generation) break;         // of the memory before the last SIZE
         v->held[i] = false;
         send_picture(v);
         break;
@@ -907,7 +1030,22 @@ static void message(ApxWebMessage *m, bool known)
     if (m->op == APXWEB_DECIDE) {
         Decision *d = g_hash_table_lookup(decisions, &m->id);
         if (!d) return;         // the view was closed meanwhile
-        if (apxweb_u32(&m->in)) webkit_policy_decision_use(d->decision);
+        bool yes = apxweb_u32(&m->in);
+        View *v = view_by(d->view);
+        if (yes && d->into_main && v) {
+            const char *address = d->late ? webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(WEBKIT_RESPONSE_POLICY_DECISION(d->decision)))
+                : webkit_uri_request_get_uri(webkit_navigation_action_get_request(webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d->decision))));
+            g_free(v->main_load);
+            v->main_load = g_strdup(address);
+        }
+        if (yes && d->late) {               // and now about its answer
+            g_hash_table_steal(decisions, &m->id);
+            d->late = false; d->id = next_id();
+            g_hash_table_insert(decisions, &d->id, d);
+            ask_policy(d, NULL, false);
+            return;
+        }
+        if (yes) webkit_policy_decision_use(d->decision);
         else {
             if (d->type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE)        // the engine calls it only cancelled
                 request_failure(webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(WEBKIT_RESPONSE_POLICY_DECISION(d->decision))), 102, g_strdup("Frame load interrupted"));
@@ -990,6 +1128,7 @@ int main(void)
     loop = g_main_loop_new(NULL, FALSE);
     views = g_hash_table_new_full(NULL, NULL, NULL, free_view);
     decisions = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, free_decision);
+    waiting = g_hash_table_new_full(NULL, NULL, NULL, g_free);
     dialogs = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, free_dialog);
     incoming = g_byte_array_new();
     world_names = g_ptr_array_new_with_free_func(g_free);

@@ -4,6 +4,8 @@
 // through WPE's interface for them. Either way: REQUEST, then RESPOND, DATA..., END, or FAIL.
 #define _GNU_SOURCE
 #include <poll.h>
+#include <stdio.h>
+#include <unistd.h>
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <gnutls/crypto.h>
@@ -162,13 +164,16 @@ static void filled_class_init(FilledClass *c)
 }
 
 // --- asking ---
+static void fail(Request *r, int code, char *text);
+static void drop(SoupServerMessage *m);
 static bool between_two(const char *name)       // headers about one connection, not about the request or the answer
 {
     static const char *const list[] = { "Connection", "Proxy-Connection", "Proxy-Authorization", "Keep-Alive", "TE", "Trailer", "Transfer-Encoding", "Upgrade", "Content-Length" };
     for (size_t i = 0; i < G_N_ELEMENTS(list); i++) if (!g_ascii_strcasecmp(name, list[i])) return true;
     return false;
 }
-static void ask(Request *r, uint32_t view, const char *scheme, const char *method, SoupMessageHeaders *headers, const void *body, gsize n)
+// False: it cannot be asked, and `r` is no more.
+static bool ask(Request *r, uint32_t view, const char *scheme, const char *method, SoupMessageHeaders *headers, const void *body, gsize n)
 {
     WebKitWebView *web = r->scheme ? webkit_uri_scheme_request_get_web_view(r->scheme) : NULL;
     Replacement *next = web ? g_object_get_data(G_OBJECT(web), "next") : NULL;
@@ -204,7 +209,14 @@ static void ask(Request *r, uint32_t view, const char *scheme, const char *metho
     apxweb_put_u32(&o, r->scheme != NULL);
     if (next) free_replacement(next);
     g_hash_table_insert(open_requests, &r->id, r);
-    send_out(&o);
+    if (send_out(&o)) return true;
+    static const char why[] = "The request is too long, or there are too many";
+    if (r->scheme) { fail(r, -1, g_strdup(why)); return false; }
+    request_failure(r->address, -1, g_strdup(why));
+    SoupServerMessage *m = r->message;
+    g_hash_table_remove(open_requests, &r->id);
+    drop(m);
+    return false;
 }
 
 // --- the app's own schemes ---
@@ -261,7 +273,6 @@ static unsigned *served(GSocketAddress *peer)
     if (!n) g_object_set_data_full(G_OBJECT(peer), "served", n = g_new0(unsigned, 1), g_free);
     return n;
 }
-static void drop(SoupServerMessage *m);
 // The server does not look at a connection while its message waits for the runner, so this does.
 static gboolean hung_up(gint fd, GIOCondition c, gpointer id)
 {
@@ -308,12 +319,31 @@ static void connected(SoupServerMessage *m, gpointer data)
     g_tls_connection_set_advertised_protocols(G_TLS_CONNECTION(tls), protocols);
     g_tls_connection_handshake_async(G_TLS_CONNECTION(tls), G_PRIORITY_DEFAULT, NULL, shaken, host);
 }
+// Without a network namespace of our own every user of the machine can reach the port, and would ask in the app's name, with its proxy and certificates.
+// Programs of the same user cannot be told from the engine; they can as well ask for themselves.
+static bool stranger(GSocketAddress *peer)
+{
+    if (g_object_get_data(G_OBJECT(peer), "ours")) return false;
+    unsigned port = g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(peer)), here = (unsigned)atoi(g_getenv("APXWEB_PORT")), local, remote, uid;
+    bool seen = false, wrong = false;
+    char line[512];
+    FILE *f = fopen("/proc/net/tcp", "re");
+    if (!f) return false;
+    while (!seen && fgets(line, sizeof line, f))
+        if (sscanf(line, " %*d: %*x:%x %*x:%x %*x %*x:%*x %*x:%*x %*x %u", &local, &remote, &uid) == 3 && local == port && remote == here) { seen = true; wrong = uid != getuid(); }
+    fclose(f);
+    if (!seen || wrong) return true;        // it has gone already
+    g_object_set_data(G_OBJECT(peer), "ours", peer);
+    return false;
+}
 static void proxied(SoupServer *s, SoupServerMessage *m, const char *path, GHashTable *query, gpointer data)
 {
     (void)s; (void)path; (void)query; (void)data;
     GUri *u = soup_server_message_get_uri(m);
     GSocketAddress *peer = soup_server_message_get_remote_address(m);
     const char *method = soup_server_message_get_method(m), *host = g_object_get_data(G_OBJECT(peer), "host");
+    // and not to itself, by whatever name: the runner would connect to it, and it would ask the runner again
+    if ((!host && stranger(peer)) || g_uri_get_port(u) == atoi(g_getenv("APXWEB_PORT"))) { soup_server_message_set_status(m, 403, NULL); return; }
     if (!strcmp(method, "CONNECT")) {
         const char *name = g_uri_get_host(u);
         int port = g_uri_get_port(u);
@@ -330,7 +360,9 @@ static void proxied(SoupServer *s, SoupServerMessage *m, const char *path, GHash
         rest = g_strdup_printf("https://%s%s%s", host, *g_uri_get_path(u) ? g_uri_get_path(u) : "/", q);
     } else rest = g_uri_to_string_partial(u, G_URI_HIDE_FRAGMENT);
     if (!g_strcmp0(soup_message_headers_get_one(headers, "Upgrade"), "websocket")) {
-        say_gap(0, "WebSocket: %s", rest);
+        // without the query and the user, where a token may be: this is for logs
+        g_autofree char *plain = host ? g_strdup_printf("https://%s%s", host, g_uri_get_path(u)) : g_uri_to_string_partial(u, G_URI_HIDE_QUERY | G_URI_HIDE_FRAGMENT | G_URI_HIDE_USERINFO);
+        say_gap(0, "WebSocket: %s", plain);
         soup_server_message_set_status(m, 501, NULL);
         return;
     }
@@ -356,7 +388,7 @@ static void proxied(SoupServer *s, SoupServerMessage *m, const char *path, GHash
     r->left = -1;
     gsize size;
     const void *p = g_bytes_get_data(b, &size);
-    ask(r, 0, host ? "https" : "http", method, headers, p, size);
+    if (!ask(r, 0, host ? "https" : "http", method, headers, p, size)) return;
     soup_message_body_set_accumulate(soup_server_message_get_response_body(m), FALSE);
     g_signal_connect_data(m, "wrote-body-data", G_CALLBACK(wrote), g_memdup2(&r->id, sizeof r->id), (GClosureNotify)(void *)g_free, 0);
     g_signal_connect_data(m, "finished", G_CALLBACK(finished), g_memdup2(&r->id, sizeof r->id), (GClosureNotify)(void *)g_free, 0);

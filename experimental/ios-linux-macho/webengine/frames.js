@@ -35,13 +35,18 @@
   });
 
   // --- who navigates ---
-  if (window.navigation) navigation.addEventListener('navigate', e => { if (!e.hashChange) tell('navigate', e.destination.url, path(window), path(window)); });
+  if (window.navigation) navigation.addEventListener('navigate', e => { if (e.isTrusted && !e.hashChange) tell('navigate', e.destination.url, path(window), path(window)); });
+  // 'tap': the user's own, also when no link is seen in it (a closed shadow tree), as the last one is what counts. What the page's listeners do with it
+  // afterwards, another target or nothing at all, is not seen here.
   addEventListener('click', e => {
-    const a = e.composedPath().find(n => n.href && /^a(rea)?$/i.test(n.localName || ''));
-    if (a) tell('click', String(a.href.baseVal === undefined ? a.href : a.href.baseVal), path(window), target(a.target.baseVal === undefined ? a.target : a.target.baseVal));
+    const a = e.composedPath().find(n => n.href && /^a(rea)?$/i.test(n.localName || '')), kind = e.isTrusted ? 'tap' : 'click';
+    if (!a) { if (e.isTrusted) tell(kind, '', path(window), '?'); return; }
+    tell(kind, String(a.href.baseVal === undefined ? a.href : a.href.baseVal), path(window), target(a.target.baseVal === undefined ? a.target : a.target.baseVal));
   }, true);
   addEventListener('formdata', e => {
-    const f = e.target, get = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'action').get;       // a field may be called `action`
+    const f = e.target;
+    if (!e.isTrusted || !(f instanceof HTMLFormElement)) return;       // in a closed shadow tree another element is named
+    const get = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'action').get;       // a field may be called `action`
     tell('form', get.call(f), path(window), target(f.getAttribute('target')));
   }, true);
 
@@ -124,7 +129,7 @@
   };
 
   return {
-    path: () => path(window), origin: () => self.origin, nodes, scroll, kidAt,
+    there: () => window.parent ? 'yes' : '', path: () => path(window), origin: () => self.origin, nodes, scroll, kidAt,
     // The first animation frame's picture has all changes until now. An animation without an effect makes the engine draw on, also when nothing moves, so that
     // the helper can count pictures. Three frames later the engine has long taken the first; it does not begin one before it is through with the one before.
     fence: () => document.hidden || !document.documentElement ? Promise.resolve(false) : new Promise(done => requestAnimationFrame(() => {

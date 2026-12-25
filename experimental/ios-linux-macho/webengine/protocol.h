@@ -51,7 +51,7 @@
     X(KEY, 41, 'e', "uuu")              /* 1 down 0 up, X11 keysym, WPE's modifiers */ \
     X(TEXT, 42, 'e', "s")               /* typed into what has the focus */ \
     X(SCROLL, 43, 'e', "dddd")          /* at x, y by dx, dy: RESULT [left over x, left over y, page x, page y] */ \
-    X(FRAME_DONE, 50, 'e', "u")         /* the picture of that index may be drawn over */ \
+    X(FRAME_DONE, 50, 'e', "uu")        /* index, generation: that picture may be drawn over */ \
     X(FENCE, 51, 'e', "")               /* FENCED once a picture shows all that scripts have changed until now */ \
     X(VISIBLE, 52, 'e', "u") \
     X(DIALOG_ANSWER, 60, 'e', "us")     /* 1 yes, text of a prompt */ \
@@ -93,7 +93,8 @@ enum {
     APXWEB_LOAD_STARTED = 0, APXWEB_LOAD_REDIRECTED = 1, APXWEB_LOAD_COMMITTED = 2, APXWEB_LOAD_FINISHED = 3,
     APXWEB_POLICY_NAVIGATION = 0, APXWEB_POLICY_WINDOW = 1, APXWEB_POLICY_RESPONSE = 2,
     // SOURCE and TARGET: the frame is known; TARGET_MAIN: it is the main one; SHOWS: the engine can show the answer's type;
-    // ASSUMED: a script did it, in SOURCE as far as one can see, but a script of another frame of the page could have done the same: not for a permission
+    // ASSUMED: SOURCE and TARGET are what can be seen, but a script could have made it look so: not for a permission. Nothing comes into the main frame
+    // that was not asked with TARGET_MAIN: if it turns out later, that question comes then, before the one about the answer (RESPONSE)
     APXWEB_POLICY_GESTURE = 1, APXWEB_POLICY_REDIRECT = 2, APXWEB_POLICY_SOURCE = 4, APXWEB_POLICY_TARGET = 8, APXWEB_POLICY_TARGET_MAIN = 16,
     APXWEB_POLICY_SHOWS = 32, APXWEB_POLICY_ASSUMED = 64,
     APXWEB_RESULT_VALUE = 0, APXWEB_RESULT_EXCEPTION = 1, APXWEB_RESULT_UNSUPPORTED = 2, APXWEB_RESULT_GONE = 3,

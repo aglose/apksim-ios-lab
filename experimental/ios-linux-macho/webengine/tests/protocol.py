@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the web engine's helper by itself: no app, no emulation, no outside network. protocol.py [NAME...]; $APKSIM_WEB_PLUGIN is the plugin."""
-import datetime, math, os, shutil, signal, socket, struct, sys, tempfile, threading, time, http.server, urllib.parse
+import datetime, http.server, math, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.parse
 import wire
 from engine import AGENT, PLUGIN, Answer, Engine, Failed, JavaScript, files, network
 from wire import CONSTANTS as C, UNDEFINED
@@ -94,6 +94,122 @@ def messages():
         v.load('http://site.test/')
         same(v.run("webkit.messageHandlers.late.postMessage('x'); Object.keys(webkit.messageHandlers)"), ['late'])
         same(e.expect('MESSAGE')[5], 'http://site.test')
+
+
+def forging():
+    """a page that speaks for another site, from a frame that it removes, or with a click that goes nowhere"""
+    with Engine() as e:
+        site = lambda m: Answer('<title>t</title><script>onmessage=e=>eval(e.data)</script><h1>' + m[2] + '</h1><iframe id=f src="' + ('/inner' if '//evil' in m[2] and 'inner' not in m[2] else 'about:blank') + '"></iframe>')
+        e.answer = site
+        v = e.open()
+        e.send('HANDLERS', [('login', ''), ('login', 'mine')], view=v.id)
+        v.load('http://evil.test/')
+        v.run("pm = f.contentWindow.webkit.messageHandlers.login.postMessage; f.src = 'http://bank.test/?a'; 1")
+        v.until("(() => { try { return !f.contentDocument } catch (e) { return true } })()")
+        v.run("pm('forged'); 1")
+        m = e.expect('MESSAGE'); same(m[4:7], ['http://evil.test/inner', 'http://evil.test', 'forged'], 'a function kept from the document before')
+        # its own address may change, and is then told
+        v.load('http://evil.test/'); v.run("history.pushState(0, '', '/pushed'); webkit.messageHandlers.login.postMessage(1); 1")
+        same(e.expect('MESSAGE')[4:6], ['http://evil.test/pushed', 'http://evil.test'])
+        v.run("webkit.messageHandlers.login.postMessage(2); 1", world='mine'); same(e.expect('MESSAGE')[4:6], ['http://evil.test/pushed', 'http://evil.test'])
+        v.run("f.removeAttribute('src'); f.srcdoc = '<script>webkit.messageHandlers.login.postMessage(3)</' + 'script>'; 1"); same(e.expect('MESSAGE')[4:6], ['about:srcdoc', 'http://evil.test'])
+        # getters that take the frame away while a message is read, and while the handlers are put in
+        for _ in range(5):
+            v.load('http://evil.test/')
+            v.run("h = f.contentWindow.webkit.messageHandlers.login; h.postMessage({get x() { f.remove(); for (let i = 0; i < 60; i++) new ArrayBuffer(3e7); return 1 }, y: 2}); 1")
+            m = e.expect('MESSAGE'); same(m[4:7], ['http://evil.test/inner', 'http://evil.test', {'x': 1, 'y': 2}], 'the frame is gone')
+            v.load('http://evil.test/')
+            v.run("Object.defineProperty(f.contentWindow, 'webkit', {get() { window.got = 1; f.remove(); for (let i = 0; i < 60; i++) new ArrayBuffer(3e7); return {} }}); 1")
+            e.send('HANDLERS', [('login', ''), ('login', 'mine'), ('login', 'third')], view=v.id); same(v.run('document.title'), 't')
+        same([m for m in e.log if m.op == 'ENDED'], [], 'the page lives')
+        # a frame that is gone, but not all of it
+        v.load('http://evil.test/'); inner = next(n.frame for n in v.nodes() if '/inner' in n.name)
+        v.run('kept = [f, f.contentWindow, f.contentDocument]; f.remove(); 1'); raises(lambda: v.run('1', frame=inner), 'RESULT_GONE')
+        # clicks: what is told of the frames is either true or ASSUMED, and nothing gets into the main frame that was not asked as that
+        def attack(what, script, tap=False):
+            v.load('http://evil.test/'); v.until("frames.length && f.contentDocument.title == 't'")
+            inner = next(n.frame for n in v.nodes() if '/inner' in n.name)
+            v.run(script, frame=inner); e.policies.clear()
+            if tap: v.fence(); v.tap_text('Tap me')
+            end = time.monotonic() + e.time
+            while not any(m[0] == C['POLICY_RESPONSE'] and '?b' in m[4] and m[2] & C['POLICY_TARGET_MAIN'] for m in e.policies):
+                if time.monotonic() > end: raise Failed(f'{what}: the page did not come: {e.policies}')
+                v.run('1')
+            asked = [m for m in e.policies if '?b' in m[4] and m[0] == C['POLICY_NAVIGATION']]
+            lies = [m[2] for m in asked if not m[2] & C['POLICY_TARGET_MAIN'] and not m[2] & C['POLICY_ASSUMED'] and m[2] & C['POLICY_TARGET']]
+            same([lies, any(m[2] & C['POLICY_TARGET_MAIN'] for m in asked)], [[], True], what)
+            v.finished()
+        link = "{let a = document.createElement('a'); a.id = 'a'; a.href = '/top?b'; a.textContent = 'Tap me'; document.body.prepend(a)}"
+        away = "{let d = document.createElement('a'); d.href = '/top?b'; d.target = '_top'; d.click()}"
+        attack('a click event', link + "a.onclick = e => e.preventDefault(); top.location.href = '/top?b'; a.dispatchEvent(new Event('click', {cancelable: true})); 1")
+        attack('a click event first', link + "a.onclick = e => e.preventDefault(); a.click(); top.location.href = '/top?b'; 1")
+        attack('a location in a tap', link + "a.onclick = e => { e.preventDefault(); top.location.href = '/top?b' }; 1", tap=True)
+        attack('a link that is nowhere, in a tap', link + 'a.onclick = e => { e.preventDefault(); ' + away + ' }; 1', tap=True)
+        attack('a target that changes in a tap', link + "a.onclick = e => { a.target = '_top' }; 1", tap=True)
+        attack('a form that is not sent', "{let g = document.createElement('form'); g.action = '/top?b'; document.body.append(g); new FormData(g)}" + away + '1')
+        # the user's own tap is sure
+        v.load('http://evil.test/'); v.until("frames.length && f.contentDocument.title == 't'"); v.run(link + '1'); v.fence(); e.policies.clear(); v.tap_text('Tap me')
+        end = time.monotonic() + e.time
+        while not e.policies and time.monotonic() < end: v.run('1')
+        same(e.policies[0][2], C['POLICY_GESTURE'] | C['POLICY_SOURCE'] | C['POLICY_TARGET'] | C['POLICY_TARGET_MAIN'], 'a tap')
+        # what the runner refused for the main frame does not come in as another's
+        e.allow = lambda m: 0 if m[2] & C['POLICY_TARGET_MAIN'] and '?b' in m[4] else 1
+        v.finished(); e.allow = lambda m: 1; v.load('http://evil.test/'); v.until("frames.length && f.contentDocument.title == 't'")
+        e.allow = lambda m: 0 if m[2] & C['POLICY_TARGET_MAIN'] and '?b' in m[4] else 1
+        v.run(link + "a.onclick = e => e.preventDefault(); top.location.href = '/top?b'; a.click(); 1", frame=next(n.frame for n in v.nodes() if '/inner' in n.name))
+        time.sleep(1); same(v.run('location.pathname'), '/')
+
+
+def proxy():
+    """the helper's own proxy: not for itself, not for other users, and what a gap tells of an address"""
+    with Engine() as e:
+        with open(f"/proc/{named(e.process.pid, 'apksim-web-helper')[0]}/environ") as f: port = int(f.read().split('APXWEB_PORT=')[1].split('\0')[0])
+        e.answer = lambda m: Answer('<title>t</title>')
+        v = e.open()
+        for page, socket_, told in (('https://chat.test/', 'wss://chat.test/socket?access_token=SECRET', 'https://chat.test/socket'), ('http://chat.test/', 'ws://me:SECRET@chat.test:81/plain?t=SECRET', 'ws://chat.test:81/plain')):
+            v.load(page); v.run(f"new WebSocket('{socket_}'); 1"); same(e.expect('GAP')[0], 'WebSocket: ' + told)
+        for address in (f'http://127.0.0.1:{port}/', f'http://localhost:{port}/x', f'https://names.test:{port}/'):
+            e.requests.clear(); e.send('LOAD', 'GET', address, [], b'', view=v.id); e.expect('LOAD_STATE', lambda m: m[0] == C['LOAD_FINISHED'])
+            same([m[2] for m in e.requests], [], address)
+        if e.ready[2] & C['SANDBOX_NETWORK']: return          # nobody else gets there
+        code = "import socket, sys; s = socket.create_connection(('127.0.0.1', int(sys.argv[1]))); s.sendall(b'GET http://inside.test/ HTTP/1.1\\r\\nHost: inside.test\\r\\n\\r\\n'); s.settimeout(1); print(s.recv(12))"
+        def ask(**who):
+            e.requests.clear()
+            p = subprocess.Popen([sys.executable, '-c', code, str(port)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **who)
+            end = time.monotonic() + 2
+            try:
+                while p.poll() is None: e.pump(end)
+            except TimeoutError: pass
+            p.wait(); return [m[2] for m in e.requests], p.stdout.read().strip()
+        if not os.getuid(): same(ask(user=65534, group=65534), ([], "b'HTTP/1.1 403'"), 'another user of the machine')
+
+
+def floods():
+    """one page that says too much, or too much at once: only it has the harm"""
+    with Engine() as e:
+        good, v = e.open().load('app://localhost/'), e.open()
+        e.send('HANDLERS', [('login', '')], view=v.id)
+        v.load('app://localhost/second.html')
+        e.send('EVAL', '', 0, "const x = 'x'.repeat(8e6 - 1); for (let i = 0; i < 80; i++) webkit.messageHandlers.login.postMessage(x); 1", '', UNDEFINED, view=v.id, id=99)
+        end, gap, got = time.monotonic() + 60, None, 0
+        while not any(m.op == 'ENDED' and m.view == v.id for m in e.log):
+            m = e.pump(end)
+            if m is None: raise Failed(f'the helper ended: status {e.process.wait(5)}')
+            if m.op == 'MESSAGE': got += 1; time.sleep(0.1)
+            if m.op == 'GAP': gap = m
+        same([gap and gap.view, 'too much' in gap[0], got < 40], [v.id, True, True], f'{got} messages')
+        same(good.run('document.title'), 'Test site')
+        v.load('app://localhost/second.html'); v.run("webkit.messageHandlers.login.postMessage('again'); 1"); same(e.expect('MESSAGE', lambda m: m[6] == 'again').view, v.id, 'and its view goes on')
+        # one text of 17 MB: a dialog is shown with less of it, and what cannot be asked is refused
+        v.run("setTimeout(() => { window.answer = prompt('x'.repeat(17e6), 'é'.repeat(9e6)) }, 0); 1")
+        d = e.expect('DIALOG', wait=20); same([len(d[1]), set(d[2]) <= {'é', '…'}, len(d[1]) < 100000 and len(d[2]) < 100000], [len(d[1]), True, True], 'the text of a dialog'); e.send('DIALOG_ANSWER', 1, 'yes', id=d.id)
+        v.until("window.answer == 'yes'", wait=20)
+        v.run("document.title = 'x'.repeat(17e6); 1"); v.until('document.title.length > 1e7', wait=20)
+        same(len(v.e.ask('HISTORY', view=v.id, answer='HISTORY_IS')[1]) > 0, True)
+        v.run("location.href = '/second.html?' + 'x'.repeat(17e6); 1")
+        same('too long' in e.expect('GAP', lambda m: m.view == v.id, wait=30)[0], True)
+        v.run("fetch('/' + 'x'.repeat(17e6)).catch(() => window.failed = 1); 1"); v.until('window.failed', wait=30)
+        same(good.run('document.title'), 'Test site')
 
 
 def navigation():
@@ -325,13 +441,20 @@ def pictures():
         time.sleep(0.3); v.run('1')
         if v.frames > 2: raise Failed(f'{v.frames} pictures in the memory of two')
         v.hold = False
-        e.send('FRAME_DONE', 1 - v.last[0], view=v.id); time.sleep(0.2); v.run('1'); v.fence()
+        e.send('FRAME_DONE', 1 - v.last[0], v.last[1], view=v.id); time.sleep(0.2); v.run('1'); v.fence()
         same(v.pixel(45, 90), (5, 0, 0), 'the newest')
+        # an answer about a picture of the size before frees none of this one
+        v.hold = True; before = v.last; v.size(390, 844, 2); v.frames = 0; v.fence(); shown = v.last
+        same([before[1] + 1, v.frames > 0], [shown[1], True])
+        for i in range(6): e.send('FRAME_DONE', i % 2, before[1], view=v.id); v.run(f"d.style.background='rgb(0,{i},0)'"); time.sleep(0.05)
+        time.sleep(0.3); v.run('1')
+        if v.frames > 2: raise Failed(f'{v.frames} pictures in the memory of two, after a new size')
+        v.hold = False; e.send('FRAME_DONE', 1 - v.last[0], v.last[1], view=v.id); v.fence()
         slow = e.open().load('app://localhost/slow.html')
         for i in range(4): slow.run(f"draw('rgb({i},{99 - i},7)')"); slow.fence(); same(slow.pixel(40, 40), (i, 99 - i, 7), 'a page that is slow to paint, beside one thing that moves')
         e.send('CLOSE', view=slow.id)
         two = e.open(200, 100, 1); two.load('data:text/html,<body style="background:lime">'); two.fence()
-        same([two.pixel(5, 5), v.run('innerWidth')], [(0, 255, 0), 844])
+        same([two.pixel(5, 5), v.run('innerWidth')], [(0, 255, 0), 390])
         e.send('CLOSE', view=two.id); same(e.ask('NODES', view=two.id, answer='ERROR')[1], 'no such view')
 
 
@@ -439,20 +562,28 @@ def endings():
         except ConnectionResetError: pass
         same(e.process.wait(10), -signal.SIGSEGV, 'the status tells how')
         gone(all_, tmp)
-    for how in ('close', 'term'):
+    for how in ('close', 'term', 'stopped'):
         e = Engine(); e.open().load('app://localhost/')
         all_, tmp = below(e.process.pid), [f for f in os.listdir('/tmp') if f.startswith('apksim-web.')]
+        if how == 'stopped': os.kill(named(e.process.pid, 'apksim-web-helper')[0], signal.SIGSTOP)
         if how == 'close': e.socket.close()
         else: e.process.terminate()
         e.process.wait(10); gone(all_, tmp)
+    # a runner that is killed while the helper hangs
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from engine import *; e = Engine(); e.open().load('app://localhost/'); print(e.process.pid, flush=True); time.sleep(60)"
+    p = subprocess.Popen([sys.executable, '-c', code, wire.HERE], stdout=subprocess.PIPE, text=True)
+    pid = int(p.stdout.readline())
+    all_, tmp = [pid] + below(pid), [f for f in os.listdir('/tmp') if f.startswith('apksim-web.')]
+    os.kill(named(pid, 'apksim-web-helper')[0], signal.SIGSTOP)
+    p.kill(); p.wait(); gone(all_, tmp)
 def gone(pids, folders):
-    end = time.monotonic() + 5
+    end = time.monotonic() + 10
     alive = lambda p: os.path.exists(f'/proc/{p}') and open(f'/proc/{p}/stat').read().rsplit(')', 1)[1].split()[0] != 'Z'
     while any(map(alive, pids)) and time.monotonic() < end: time.sleep(0.05)
     same([p for p in pids if alive(p)] + [f for f in folders if os.path.exists('/tmp/' + f)], [], 'left behind')
 
 
-ALL = [page, values, messages, navigation, typing, requests, pictures, scrolling, keeping, dialogs, endings]
+ALL = [page, values, messages, forging, proxy, floods, navigation, typing, requests, pictures, scrolling, keeping, dialogs, endings]
 if __name__ == '__main__':
     failed = 0
     for t in [t for t in ALL if not sys.argv[1:] or t.__name__ in sys.argv[1:]]:

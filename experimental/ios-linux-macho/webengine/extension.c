@@ -20,25 +20,46 @@ static GVariant *bytes_of(ApxWebOut *o)
 }
 
 // --- messages from a page ---
-typedef struct { guint64 frame; char *handler, *world; } Post;
-static void free_post(gpointer p, GClosure *c) { Post *m = p; (void)c; g_free(m->handler); g_free(m->world); g_free(m); }
+// Whose document it is. A page can keep a function of a document that its frame no longer shows, and call it when another site is there: so this is
+// taken when the function is made, and nothing asks the frame for it again.
+typedef struct { guint64 frame, page; bool is_main; char *address, *origin; } Whose;
+static void whose(Whose *w, WebKitFrame *frame)
+{
+    guint64 id = webkit_frame_get_id(frame);
+    g_autoptr(JSCContext) ours = webkit_frame_get_js_context_for_script_world(frame, own_world);        // `own` is there from now on
+    Frame *f = g_hash_table_lookup(frames, &id);
+    g_autoptr(JSCValue) own = f && f->own ? g_object_ref(f->own) : NULL;
+    const char *uri = webkit_frame_get_uri(frame);
+    *w = (Whose){ id, f ? f->page : 0, webkit_frame_is_main_frame(frame), g_strdup(uri ? uri : ""), NULL };
+    g_autoptr(JSCValue) origin = own ? jsc_value_object_invoke_methodv(own, "origin", 0, NULL) : NULL;
+    w->origin = origin && !threw(jsc_value_get_context(own)) && jsc_value_is_string(origin) ? jsc_value_to_string(origin) : g_strdup("null");
+}
+static void whose_free(Whose *w) { g_free(w->address); g_free(w->origin); }
+// A document's address changes with its fragment and by pushState, within its origin. To be freed.
+static char *address_now(const Whose *w)
+{
+    Frame *f = g_hash_table_lookup(frames, &w->frame);
+    const char *uri = f ? webkit_frame_get_uri(f->frame) : NULL;
+    size_t n = strlen(w->origin), plain = strcspn(w->address, "#");
+    bool same = uri && ((!strncmp(uri, w->origin, n) && (!uri[n] || strchr("/?#", uri[n]))) || (strcspn(uri, "#") == plain && !strncmp(uri, w->address, plain)));
+    return g_strdup(same ? uri : w->address);
+}
+typedef struct { Whose from; char *handler, *world; } Post;
+static void free_post(gpointer p, GClosure *c) { Post *m = p; (void)c; whose_free(&m->from); g_free(m->handler); g_free(m->world); g_free(m); }
 static void posted(JSCValue *value, gpointer data)
 {
     Post *m = data;
-    Frame *f = g_hash_table_lookup(frames, &m->frame);
     ApxWebOut o = { 0 };
-    if (!f) return;
+    g_autofree char *address = address_now(&m->from);       // before put_value: getters of the page run in there, and may take the frame away
     if (!put_value(&o, value, 0)) {
         free(o.p);
         jsc_context_throw_with_name(jsc_context_get_current(), "DataCloneError", "The object can not be cloned.");
         return;
     }
-    g_autoptr(JSCValue) origin = f->own ? jsc_value_object_invoke_methodv(f->own, "origin", 0, NULL) : NULL;
-    g_autofree char *from = origin && jsc_value_is_string(origin) ? jsc_value_to_string(origin) : g_strdup("null");
-    const char *uri = webkit_frame_get_uri(f->frame);
-    WebKitWebPage *page = webkit_web_process_extension_get_page(extension, f->page);
-    if (page) webkit_web_page_send_message_to_view(page, webkit_user_message_new("message", g_variant_new("(sstbss@ay)", m->handler, m->world, m->frame,
-        webkit_frame_is_main_frame(f->frame), uri ? uri : "", from, bytes_of(&o))), NULL, NULL, NULL);
+    WebKitWebPage *page = webkit_web_process_extension_get_page(extension, m->from.page);
+    if (!page) { free(o.p); return; }
+    webkit_web_page_send_message_to_view(page, webkit_user_message_new("message", g_variant_new("(sstbss@ay)", m->handler, m->world, m->from.frame,
+        m->from.is_main, address, m->from.origin, bytes_of(&o))), NULL, NULL, NULL);
 }
 // `list`: names and worlds in turn. The page's `webkit.messageHandlers` then holds these and no others.
 static void put_handlers(const char *world, WebKitFrame *frame, char **list)
@@ -49,7 +70,8 @@ static void put_handlers(const char *world, WebKitFrame *frame, char **list)
         if (strcmp(p[1], world)) continue;
         if (!all) all = jsc_value_new_object(c, NULL, NULL);
         Post *m = g_new0(Post, 1);
-        *m = (Post){ webkit_frame_get_id(frame), g_strdup(p[0]), g_strdup(world) };
+        *m = (Post){ { 0 }, g_strdup(p[0]), g_strdup(world) };
+        whose(&m->from, frame);
         g_autoptr(JSCValue) post = jsc_value_new_function(c, "postMessage", G_CALLBACK(posted), m, (GDestroyNotify)(void *)free_post, G_TYPE_NONE, 1, JSC_TYPE_VALUE);
         g_autoptr(JSCValue) one = jsc_value_new_object(c, NULL, NULL);
         jsc_value_object_set_property(one, "postMessage", post);
@@ -68,6 +90,7 @@ static void put_handlers(const char *world, WebKitFrame *frame, char **list)
     threw(c);
 }
 static void prepared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame, gpointer name);
+static Frame *there(guint64 id);
 static WebKitScriptWorld *world_of(const char *name)
 {
     WebKitScriptWorld *w = g_hash_table_lookup(worlds, name);
@@ -78,11 +101,16 @@ static WebKitScriptWorld *world_of(const char *name)
     }
     return w;
 }
-static void set_handlers(WebKitFrame *frame, char **list)
+static void set_handlers(guint64 id, char **list)
 {
     for (char **p = list; *p && p[1]; p += 2) world_of(p[1]);
     g_autoptr(GList) names = g_hash_table_get_keys(worlds);
-    for (GList *l = names; l; l = l->next) put_handlers(l->data, frame, list);
+    for (GList *l = names; l; l = l->next) {
+        Frame *f = there(id);           // each time: `webkit` may be a getter of the page, that takes the frame away
+        if (!f) return;
+        g_autoptr(WebKitFrame) frame = g_object_ref(f->frame);
+        put_handlers(l->data, frame, list);
+    }
 }
 // How the handlers get into a document before any script: a view may get another process at any navigation, whose extension knows nothing of the view, but
 // its user scripts go with it. So the first user script of each world with handlers is `__apksimHandlers([...])`, which removes itself; it is of that same
@@ -98,7 +126,6 @@ static void handlers(char **list, gpointer data)
     g_autoptr(JSCValue) global = jsc_context_get_global_object(c);
     jsc_value_object_delete_property(global, HANDLERS);
     if (!list) return;
-    g_autoptr(JSCContext) ours = webkit_frame_get_js_context_for_script_world(frame, own_world);        // it is there from now on: `posted` needs it
     put_handlers(l->world, frame, list);
 }
 static void prepared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame, gpointer name)
@@ -132,6 +159,14 @@ static char *told_path(Frame *f, const char *function, const char *address)
     if (threw(jsc_value_get_context(own)) || !r || !jsc_value_is_string(r)) return NULL;
     return jsc_value_to_string(r);
 }
+// NULL if it is not in the page any more. WPE's object can outlive the frame, as long as a script holds something of it, and to ask that for a context
+// ends the process.
+static Frame *there(guint64 id)
+{
+    Frame *f = g_hash_table_lookup(frames, &id);
+    g_autofree char *s = f ? told_path(f, "there", NULL) : NULL;
+    return s && *s ? g_hash_table_lookup(frames, &id) : NULL;
+}
 // The frame of a path ("0,2") in the page, 0 if there is none; its address too.
 static guint64 frame_of(guint64 page, const char *path, const char **address)
 {
@@ -159,12 +194,12 @@ static guint frames_of(guint64 page)
     while (g_hash_table_iter_next(&i, NULL, &f)) n += ((Frame *)f)->page == page && !((Frame *)f)->old;
     return n;
 }
-// (kind, address, source, its address, target, is that the main frame, its address, "" or "new" or "?")
-static GVariant *told(guint64 page, const char *kind, const char *address, const char *from, const char *to)
+// (kind, address, source, its address, target, is that the main frame, its address, "" or "new" or "?", can it be nobody else)
+static GVariant *told(guint64 page, const char *kind, const char *address, const char *from, const char *to, bool alone)
 {
     const char *from_address, *to_address = "", *how = !strcmp(to, "new") ? "new" : strchr(to, '?') ? "?" : "";
     guint64 source = frame_of(page, from, &from_address), target = *how ? 0 : frame_of(page, to, &to_address);
-    return g_variant_new("(sststbss)", kind, address, source, from_address, target, target && !*to, to_address, how);
+    return g_variant_new("(sststbssb)", kind, address, source, from_address, target, target && !*to, to_address, how, alone);
 }
 // Frames that came back with a document that the engine had kept
 static bool frame_holds(WebKitWebPage *page)
@@ -179,9 +214,9 @@ static bool frame_holds(WebKitWebPage *page)
 static void tell(const char *kind, const char *address, const char *from, const char *to, gpointer data)
 {
     WebKitWebPage *page = data;
-    // This event is the target's, and does not say who set its location: that is sure only where there is one frame
-    if (!strcmp(kind, "navigate") && (*from || frames_of(webkit_web_page_get_id(page)) > 1 || frame_holds(page))) kind = "assumed";
-    webkit_web_page_send_message_to_view(page, webkit_user_message_new("told", told(webkit_web_page_get_id(page), kind, address, from, to)), NULL, NULL, NULL);
+    guint64 id = webkit_web_page_get_id(page);
+    bool alone = !*from && frames_of(id) <= 1 && !frame_holds(page);
+    webkit_web_page_send_message_to_view(page, webkit_user_message_new("told", told(id, kind, address, from, to, alone)), NULL, NULL, NULL);
 }
 // One frame can get another object of WPE's, with the same id
 static void frame_gone(gpointer id, GObject *was)
@@ -289,7 +324,7 @@ static void eval(WebKitWebPage *page, WebKitUserMessage *m)
     g_autoptr(GVariant) args = NULL;
     ApxWebOut none = { 0 };
     g_variant_get(webkit_user_message_get_parameters(m), "(&st&s&s@ay)", &world, &id, &source, &address, &args);
-    Frame *f = id ? g_hash_table_lookup(frames, &id) : main_of(webkit_web_page_get_id(page));
+    Frame *f = id ? there(id) : main_of(webkit_web_page_get_id(page));
     WebKitFrame *frame = f && f->page == webkit_web_page_get_id(page) ? f->frame : NULL;
     if (!frame) { answer(m, APXWEB_RESULT_GONE, &none, "The frame is no longer there", 0, 0, ""); return; }
     g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, world_of(world));
@@ -379,10 +414,7 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
     else if (!strcmp(name, "handlers")) {
         g_auto(GStrv) list = g_variant_dup_strv(p, NULL);
         g_autoptr(GArray) ids = ids_of(id);
-        for (guint i = 0; i < ids->len; i++) {
-            Frame *f = g_hash_table_lookup(frames, &g_array_index(ids, guint64, i));
-            if (f) set_handlers(f->frame, list);
-        }
+        for (guint i = 0; i < ids->len; i++) set_handlers(g_array_index(ids, guint64, i), list);
     } else if (!strcmp(name, "find")) {
         const char *address = g_variant_get_string(p, NULL);
         g_autofree char *to = NULL, *from = NULL;
@@ -391,8 +423,9 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
             Frame *f = g_hash_table_lookup(frames, &g_array_index(ids, guint64, i));
             if (f && (to = told_path(f, "find", address)) && (f = g_hash_table_lookup(frames, &g_array_index(ids, guint64, i)))) from = told_path(f, "path", NULL);
         }
-        if (!to && frames_of(id) <= 1) { to = g_strdup(""); from = g_strdup(""); }      // there is only the main frame
-        webkit_user_message_send_reply(m, webkit_user_message_new("found", told(id, "found", address, from ? from : "?", to ? to : "?")));
+        bool alone = frames_of(id) <= 1;
+        if (!to && alone) { to = g_strdup(""); from = g_strdup(""); }      // there is only the main frame
+        webkit_user_message_send_reply(m, webkit_user_message_new("found", told(id, "found", address, from ? from : "?", to ? to : "?", alone)));
     } else if (!strcmp(name, "nodes")) {
         ApxWebOut o = { 0 };
         uint32_t count = 0;
