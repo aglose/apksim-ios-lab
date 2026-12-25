@@ -373,6 +373,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   // Read by the frameworks that need them.
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
+  if (IS("health")) return ApxHealthCommand(rest(raw, 1));
   if (IS("permission")) {
     if (argc < 2) return errorOf(@"permission allow|deny");
     // Each command adds to those before it, and --permissions to what was saved, also if nobody has asked yet.

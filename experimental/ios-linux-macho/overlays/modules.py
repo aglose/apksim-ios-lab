@@ -47,6 +47,7 @@ MODULES = {
     "Intents": {},
     "AlarmKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
     "WidgetKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
+    "HealthKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
     "PhotosUI": {"concurrency": True},

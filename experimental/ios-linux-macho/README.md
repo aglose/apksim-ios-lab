@@ -244,6 +244,8 @@ The Objective-C checks need no Swift libraries.
   size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
   with a gap. CheckMediaBuffers covers them. There are no IOSurfaces and no texture caches.
+- **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
+  with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth covers it.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
