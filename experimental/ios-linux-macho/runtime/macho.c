@@ -732,7 +732,10 @@ static bool metal_wanted(const char *name) {
     tried = true;
     const char *path = apx_param("metalLibrary");
     if (path && exists(path)) {
+      Lacks *of_app = lacks;  // it is loaded while an image is bound, whose list this is
+      lacks = NULL;
       ApxImage *lib = apx_image_load(path, false);
+      lacks = of_app;
       if (!current) apx_image_run_initializers(lib);  // else before those of the app: apx_image_run_initializers
       metal = lib;
     } else apx_gap("Metal: this installation of the runner has no Metal.dylib (`build.py frameworks` makes it)");
