@@ -638,8 +638,12 @@ func numbers7() {
     check(Int(MTLGPUFamily.mac1.rawValue), 2001, "MTLGPUFamily.mac1")
     check(Int(MTLGPUFamily.macCatalyst2.rawValue), 4002, "MTLGPUFamily.macCatalyst2")
     check(Int(MTLGPUFamily.macCatalyst1.rawValue), 4001, "MTLGPUFamily.macCatalyst1")
+#if compiler(>=6.2)  // Xcode 26 and later have it
     check(Int(MTLGPUFamily.apple10.rawValue), 1010, "MTLGPUFamily.apple10")
+#endif
+#if compiler(>=6.3)  // Xcode 27 and later have it
     check(Int(MTLGPUFamily.apple11.rawValue), 1011, "MTLGPUFamily.apple11")
+#endif
 }
 func numbers8() {
     // MTLArgumentBuffersTier
