@@ -34,6 +34,7 @@ struct Pages: View {
       case "Suggest": Suggest()
       case "Split": Columns()
       case "Focused": Focused()
+      case "Typing": Typing()
       case "Scoped": Scoped()
       case "Unseen": Unseen()
       case "Values": Values().springLoadingBehavior(.disabled).navigationLinkIndicatorVisibility(.hidden)

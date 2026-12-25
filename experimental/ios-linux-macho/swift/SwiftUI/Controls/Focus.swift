@@ -9,16 +9,30 @@ import UIKit
 /// A control that can have the keyboard. Its node.
 protocol _ApxFocusable: _ApxNode {
   var responder: UIResponder { get }
+  /// A `focusable` right around a field: what is meant for the two goes to the field, or no keyboard would come.
+  var isAroundField: Bool { get }
 }
+extension _ApxFocusable { var isAroundField: Bool { false } }
 /// One `focused` modifier.
 class _ApxFocusLink {
   let outer: _ApxFocusLink?
-  weak var field: _ApxFocusable?
+  private struct Weak { weak var field: _ApxFocusable? }
+  private var inside: [Weak] = []
+  /// The one of those inside that has the focus.
+  private(set) weak var holder: _ApxFocusable?
   init(_ o: _ApxFocusLink?) { outer = o }
   /// The first field inside is the one that gets the focus.
-  final func take(_ f: _ApxFocusable) { if field == nil || !field!.isAlive { field = f; came() }; outer?.take(f) }
-  final func drop(_ f: _ApxFocusable) { if field === f { field = nil }; outer?.drop(f) }
-  final func changed(_ has: Bool) { focusChanged(has); outer?.changed(has) }
+  final var field: _ApxFocusable? { let all = inside.lazy.compactMap(\.field).filter(\.isAlive); return all.first { !$0.isAroundField } ?? all.first }
+  final func take(_ f: _ApxFocusable) {
+    if !inside.contains(where: { $0.field === f }) {
+      let was = field
+      inside.removeAll { $0.field == nil }; inside.append(Weak(field: f))
+      if field !== was { came() }
+    }
+    outer?.take(f)
+  }
+  final func drop(_ f: _ApxFocusable) { inside.removeAll { $0.field === f }; outer?.drop(f) }
+  final func changed(_ has: Bool, _ f: _ApxFocusable) { if has { holder = f } else if holder === f { holder = nil }; focusChanged(has); outer?.changed(has, f) }
   /// How often an app has asked for the focus where this link shows it.
   var requests: Int { outer?.requests ?? 0 }
   func came() {}
@@ -28,7 +42,7 @@ extension EnvironmentValues {
   private enum Links {}
   var focusLink: _ApxFocusLink? { get { self[_ApxKey(Links.self, nil)] } set { self[_ApxKey(Links.self, nil)] = newValue } }
   /// Whether the nearest `focusable` view or field around has the keyboard.
-  public var isFocused: Bool { focusHere ?? focusLink?.field?.responder.isFirstResponder ?? false }
+  public var isFocused: Bool { focusHere ?? focusLink?.holder?.responder.isFirstResponder ?? false }
 }
 /// A modifier with an object of its own that stands in the environment of what is inside.
 final class _ApxFocusLinkNode<L: _ApxFocusLink>: _ApxNode {
@@ -91,10 +105,10 @@ final class _ApxFocusBox<V: Hashable>: _ApxLocation<V> {
   func apply() {
     links.removeAll { $0.link == nil }
     let all = links.compactMap(\.link)
-    if let f = all.first(where: { $0.value == value })?.field {
-      if !f.responder.isFirstResponder { _ = f.responder.becomeFirstResponder() }
-    } else if value == none {
-      for l in all { if let r = l.field?.responder, r.isFirstResponder { r.resignFirstResponder() } }
+    if let l = all.first(where: { $0.value == value }), let f = l.field {
+      if !(l.holder?.responder.isFirstResponder ?? false) { _ = f.responder.becomeFirstResponder() }
+    } else if value == none {                                                    // of several fields in one `focused` whichever has it
+      for l in all { if let r = l.holder?.responder, r.isFirstResponder { r.resignFirstResponder() } }
     }                                                                            // else: no field of that value yet; `came` tells
   }
   func add(_ l: _ApxValueLink<V>) { if !links.contains(where: { $0.link === l }) { links.append(Weak(link: l)) } }

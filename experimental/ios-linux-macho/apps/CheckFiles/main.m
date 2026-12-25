@@ -101,10 +101,10 @@ static void documents(void (^done)(void)) {
     CHECK(note.hasUnsavedChanges);
     [note closeWithCompletionHandler:^(BOOL closed) {
       CHECK(closed && note.documentState & UIDocumentStateClosed);
-      CHECK([[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] isEqual:@"second"]);
+      CHECK([[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] isEqual:@"third"]);
       Note *other = [[Note alloc] initWithFileURL:url];
       [other openWithCompletionHandler:^(BOOL opened) {
-        CHECK(opened && [other.text isEqual:@"second"] && !(other.documentState & UIDocumentStateClosed) && other.fileModificationDate);
+        CHECK(opened && [other.text isEqual:@"third"] && !(other.documentState & UIDocumentStateClosed) && other.fileModificationDate);
         Note *bad = [[Note alloc] initWithFileURL:url];
         bad.refuses = YES;
         [bad openWithCompletionHandler:^(BOOL badly) {
@@ -123,6 +123,8 @@ static void documents(void (^done)(void)) {
         }];
       }];
     }];
+    note.text = @"third";  // the save has taken the text along already: closed is what has it all
+    [note updateChangeCount:UIDocumentChangeDone];
   }];
 }
 

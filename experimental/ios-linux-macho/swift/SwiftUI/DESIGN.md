@@ -254,9 +254,11 @@ Older and missing: `DocumentGroup` for a SwiftData model (`editing:`), `fileExpo
 
 - `DocumentGroup` (`App/Documents.swift`) is a window whose content is a list of the files in the app's `Documents` folder and the open one above it, over the kit's `UIDocument`: that
   reads, saves some seconds after a change and when the page closes, and undoes. Each change of a `FileDocument`'s binding registers its undo; a `ReferenceFileDocument` has changed when the
-  app registers one. Apple's browser of documents is not here, and how ours looks is a guess. Only the first scene of an app has a window, so a `DocumentGroup` behind a `WindowGroup` is not seen.
+  app registers one. The page may still write to it in `onDisappear`: the document closes after that. One that cannot be saved then stays in memory until the user, asked by an alert, says
+  what becomes of it. Apple's browser of documents is not here, and how ours looks is a guess. Only the first scene of an app has a window, so a `DocumentGroup` behind a `WindowGroup` is not seen.
 - Commands (`Controls/Commands.swift`) are answered by a view in the chain of responders around the content, so they come only while the focus is inside: `copyable`, `cuttable`, `pasteDestination`,
-  `onCommand`, `onKeyPress`. A key that was handled is not typed into the field that has the focus. `focusable` makes a view that can have it (`Controls/FocusViews.swift`).
+  `onCommand`, `onKeyPress`. A key that was handled is not typed into the field that has the focus, but
+  `onMoveCommand` and `onDeleteCommand` leave their keys to one. `focusable` makes a view that can have it (`Controls/FocusViews.swift`).
 - `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work.
 - Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). No reader is here, so only tests ask for them.
 

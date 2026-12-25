@@ -10,13 +10,14 @@ import UniformTypeIdentifiers
     case "values": NotesApp.main()
     case "references": DrawingsApp.main()
     case "viewed": ViewerApp.main()
+    case "drafts": DraftsApp.main()
     default: CheckUIMoreApp.main()
     }
   }
 }
 struct Documents: View {
   @AppStorage("documents") private var kind = ""
-  var body: some View { VStack { Text("documents " + kind); Button("values") { kind = "values" }; Button("references") { kind = "references" }; Button("viewed") { kind = "viewed" }; Button("spoil") { spoil() } } }
+  var body: some View { VStack { Text("documents " + kind); Button("values") { kind = "values" }; Button("references") { kind = "references" }; Button("viewed") { kind = "viewed" }; Button("drafts") { kind = "drafts" }; Button("spoil") { spoil() } } }
   /// A file that no document can be read from.
   private func spoil() { try? Data("no lines".utf8).write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Broken.json")); kind = "references" }
 }
@@ -77,8 +78,55 @@ struct DrawingsApp: App {
 }
 struct Sketch: View {
   @ObservedObject var drawing: Drawing
+  @State private var isLate = false
   @Environment(\.undoManager) private var undo
-  var body: some View { VStack { Text("lines \(drawing.lines.count)"); Button("draw") { drawing.draw(undo) }; Leaves() } }
+  var body: some View {
+    VStack { Text("lines \(drawing.lines.count)"); Button("draw") { drawing.draw(undo) }; Button(isLate ? "waits" : "draw later") { isLate = true }; Leaves() }
+      .onDisappear { if isLate { drawing.draw(undo) } }
+  }
+}
+
+/// What a page writes to its document only when it goes, and a document that cannot be saved.
+struct Draft: FileDocument {
+  static let readableContentTypes = [UTType.commaSeparatedText]
+  /// How many saves fail from now on.
+  nonisolated(unsafe) static var failures = 0
+  var text = "", count = 0
+  init() {}
+  init(configuration: ReadConfiguration) throws {
+    let all = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self).split(separator: "|", omittingEmptySubsequences: false)
+    guard all.count == 2, let n = Int(all[1]) else { throw CocoaError(.fileReadCorruptFile) }
+    text = String(all[0]); count = n
+  }
+  func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+    if Self.failures > 0 { Self.failures -= 1; throw CocoaError(.fileWriteOutOfSpace) }
+    return FileWrapper(regularFileWithContents: Data("\(text)|\(count)".utf8))
+  }
+}
+struct DraftsApp: App { var body: some Scene { DocumentGroup(newDocument: Draft()) { f in DraftEditor(document: f.$document, file: f.fileURL) } } }
+struct DraftEditor: View {
+  @Binding var document: Draft
+  let file: URL?
+  @State private var draft = ""
+  @State private var saves = "saves work"
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    VStack(spacing: 12) {
+      Text("\(file?.lastPathComponent ?? "none") <\(document.text)> \(document.count)")
+      Text("draft <\(draft)>")
+      Text(saves)
+      TextField("Count", value: $document.count, format: .number).textFieldStyle(.roundedBorder).frame(width: 200)
+      Button("more") { draft += "d" }
+      Button("write") { document.text = draft }
+      Button("done") { dismiss() }
+      Button("where") { if let file { fputs("others are in \(file.deletingLastPathComponent().absoluteString)\n", stderr) } }
+      Button("fail once") { Draft.failures = 1; saves = "the next save fails" }
+      Button("fail always") { Draft.failures = .max; saves = "saves fail" }
+      Button("mend") { Draft.failures = 0; saves = "saves work" }
+      Leaves()
+    }
+    .onAppear { draft = document.text }.onDisappear { if draft != document.text { document.text = draft } }
+  }
 }
 
 // MARK: The focus and what comes to it
@@ -117,6 +165,37 @@ struct Focused: View {
         .onKeyPress("x") { last = "no x"; return .handled }
     }
     .padding().onAppear { jumps = 0 }
+  }
+}
+/// Fields in a view with commands, and fields that are said to be focusable.
+struct Typing: View {
+  @State private var word = ""
+  @State private var note = ""
+  @State private var name = ""
+  @State private var inner = ""
+  @State private var first = ""
+  @State private var second = ""
+  @State private var last = "nothing"
+  @FocusState private var named: Bool
+  @FocusState private var card: Bool
+  @FocusState private var both: Bool
+  var body: some View {
+    VStack(spacing: 14) {
+      VStack {
+        TextField("word", text: $word)
+        TextEditor(text: $note).frame(height: 60)
+      }
+      .onMoveCommand { last = "move \($0)" }.onDeleteCommand { last = "delete" }.onExitCommand { last = "exit" }
+      Text("last \(last)")
+      Text("typed <\(word)> <\(note)>")
+      TextField("name", text: $name).padding(4).focusable().focused($named)
+      VStack { Text("a card"); TextField("inner", text: $inner) }.focusable().focused($card)
+      VStack { TextField("first", text: $first); TextField("second", text: $second) }.focused($both)
+      Text("\(named ? "name on" : "name off"), \(card ? "card on" : "card off"), \(both ? "both on" : "both off")")
+      Text("name <\(name)> inner <\(inner)> second <\(second)>")
+      HStack { Button("to name") { named = true }; Button("to card") { card = true }; Button("no focus") { named = false; card = false; both = false } }
+    }
+    .textFieldStyle(.roundedBorder).padding()
   }
 }
 struct Box: View { @Environment(\.isFocused) private var isFocused; var body: some View { Text(isFocused ? "focused" : "waits").padding().border(isFocused ? .blue : .gray) } }

@@ -10,17 +10,17 @@ import UIKit
 final class _ApxFocusView: _ApxBox {
   weak var node: _ApxFocusWrapper?
   var isOn = false
-  override var canBecomeFirstResponder: Bool { isOn }
+  override var canBecomeFirstResponder: Bool { isOn && !(node?.isAroundField ?? false) }
   override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { node?.arrived() } }
-  override func becomeFirstResponder() -> Bool { let had = isFirstResponder, ok = super.becomeFirstResponder(); if ok && !had { node?.link?.changed(true) }; return ok }
-  override func resignFirstResponder() -> Bool { let had = isFirstResponder, ok = super.resignFirstResponder(); if ok && had { node?.link?.changed(false) }; return ok }
+  override func becomeFirstResponder() -> Bool { let had = isFirstResponder, ok = super.becomeFirstResponder(); if ok && !had { if let node { node.link?.changed(true, node) } }; return ok }
+  override func resignFirstResponder() -> Bool { let had = isFirstResponder, ok = super.resignFirstResponder(); if ok && had { if let node { node.link?.changed(false, node) } }; return ok }
   /// What is drawn in it takes no touches of its own as a rule, so it takes them itself.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if let deeper = super.hitTest(point, with: event) { return deeper }
     return taps && isOn && !isHidden && alpha >= 0.01 && isUserInteractionEnabled && subviews.contains { _apxDraws($0, at: convert(point, to: $0)) } ? self : nil
   }
   var taps = false
-  @objc fileprivate func touched() { if isOn && !isFirstResponder { _ = becomeFirstResponder() } }
+  @objc fileprivate func touched() { if isOn && !isFirstResponder { _ = (node?.field?.responder ?? self).becomeFirstResponder() } }
 }
 final class _ApxFocusWrapper: _ApxWrapper, _ApxFocusable {
   let ui = _ApxFocusView()
@@ -29,6 +29,13 @@ final class _ApxFocusWrapper: _ApxWrapper, _ApxFocusable {
   override init(_ e: _ApxNode, _ cx: _ApxContext) { super.init(e, cx); ui.node = self }
   override var view: _ApxView? { ui }
   var responder: UIResponder { ui }
+  /// The field that is all that there is in it, below modifiers.
+  var field: _ApxFieldNode? {
+    var n: _ApxNode? = inside
+    while let x = n { if let f = x as? _ApxFieldNode { return f }; n = (x as? _ApxWrapper)?.inside ?? x.alone }
+    return nil
+  }
+  var isAroundField: Bool { field != nil }
   func arrived() { if ui.isOn { link?.take(self) } }
   func tune(_ m: _ApxFocusTaker) {
     let e = context.environment
@@ -90,7 +97,7 @@ final class _ApxScopeLink: _ApxFocusLink {
   /// To the view that is preferred, else to the first one.
   func reset() { if let f = wish ?? field, f.isAlive { _ = f.responder.becomeFirstResponder() } }
 }
-private func _apxFirstResponder(in v: UIView?) -> UIView? { guard let v else { return nil }; return v.isFirstResponder ? v : v.subviews.lazy.compactMap { _apxFirstResponder(in: $0) }.first }
+func _apxFirstResponder(in v: UIView?) -> UIView? { guard let v else { return nil }; return v.isFirstResponder ? v : v.subviews.lazy.compactMap { _apxFirstResponder(in: $0) }.first }
 final class _ApxPreferLink: _ApxFocusLink {
   var prefers = false, id: Namespace.ID?
   func tell() { var l = outer; while let x = l { if let s = x as? _ApxScopeLink, s.id == id { s.add(self); return }; l = x.outer } }

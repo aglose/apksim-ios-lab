@@ -26,6 +26,7 @@ def check(app):
     suggestions(app)
     phases(app)
     focused(app)
+    typing(app)
     scoped(app)
     unseen(app)
     providers(app)
@@ -345,6 +346,42 @@ def focused(app):
     app.wait_text("last no x")
 
 
+def typing(app):
+    page(app, "Typing")
+    # Keys that edit belong to the field, though the view around has commands for them.
+    app.tap_text("word")
+    for key in ("a", "b", "LEFT", "DEL"):
+        app.cmd("key " + key)
+    app.wait_text("typed <b> <>")
+    app.wait_text("last nothing")
+    app.tap_node([n for n in app.nodes() if n.role == "EditText"][1])
+    for key in ("x", "ENTER", "y", "UP", "z", "DEL", "DEL"):
+        app.cmd("key " + key)
+    app.wait_text(re.compile(r"typed <b> <\n?y>|typed <b> <\\ny>"))
+    app.wait_text("last nothing")
+    app.cmd("key ESCAPE")
+    app.wait_text("last exit")
+    # A field that is also said to be focusable: the focus means the field.
+    app.tap_text("to name")
+    app.wait_text("name on, card off, both off")
+    app.type("tim")
+    app.wait_text("name <tim> inner <> second <>")
+    app.tap_text("no focus")
+    app.wait_text("name off, card off, both off")
+    app.expect("no focused text input" in app.raw("type q"), "nothing has the focus")
+    # A view with more in it than the field has it itself, and what is in it counts.
+    app.tap_text("to card")
+    app.wait_text("name off, card on, both off")
+    for label, on in (("inner", "name off, card on, both off"), ("second", "name off, card off, both on")):
+        app.tap_text(label)
+        app.wait_text(on)
+        app.type("in")
+        app.tap_text("no focus")
+        app.wait_text("name off, card off, both off")
+        app.expect("no focused text input" in app.raw("type q"), f"{label} gave up the focus")
+    app.wait_text("name <tim> inner <in> second <in>")
+
+
 def scoped(app):
     page(app, "Scoped")
     app.wait_text("in second")
@@ -511,10 +548,107 @@ def documents(app):
     app.relaunch()
     app.tap_text("Untitled")
     app.wait_text("lines 2")
+    app.tap_text("draw later")
+    app.wait_text("waits")
+    app.tap_text("Documents")
+    app.tap_text("Untitled")
+    app.wait_text("lines 3")
     app.tap_text("leave")
     app.wait_text("left")
     app.settle()
     app.relaunch()
+    drafts(app)
+
+
+def drafts(app):
+    """What a page writes only when it goes is in the file, and a save that fails is told, with the document still at hand."""
+    page(app, "Documents")
+    app.tap_text("drafts")
+    app.wait_text("documents drafts")
+    app.settle()
+    app.relaunch()
+
+    def back(name="Untitled"):
+        app.tap_text("Documents")
+        app.wait_text("Create Document")
+        app.tap_text(name)
+
+    app.tap_text("Create Document")
+    app.wait_text("Untitled.csv <> 0")
+    app.tap_text("where")
+    start = "others are in "
+    where = app.wait_for(start, lambda: [s for s in app.log if s.startswith(start)])[0][len(start):]
+    for _ in range(2):
+        app.tap_text("more")
+    back()
+    app.wait_text("Untitled.csv <dd> 0")
+    # The app closes the page while the field has the focus, whose number is written only then.
+    app.tap_text("more")
+    count(app, 7)
+    app.tap_text("done")
+    app.tap_text("Untitled")
+    app.wait_text("Untitled.csv <ddd> 7")
+    # Another document takes its place.
+    app.tap_text("Documents")
+    app.tap_text("Create Document")
+    app.wait_text("Untitled 2.csv <> 0")
+    app.tap_text("more")
+    count(app, 5)
+    app.cmd(f"open {where}Untitled.csv")
+    app.wait_text("Untitled.csv <ddd> 7")
+    back("Untitled 2")
+    app.wait_text("Untitled 2.csv <d> 5")
+    # A save that fails for once.
+    told = "The document “Untitled 2” could not be saved."
+    app.tap_text("fail once")
+    app.tap_text("more")
+    app.tap_text("Documents")
+    app.wait_text(told)
+    app.shot("unsaved")
+    app.tap_text("Try Again")
+    app.no_text(told)
+    app.tap_text("Untitled 2")
+    app.wait_text("Untitled 2.csv <dd> 5")
+    # One that goes on failing: again told, and back to the page with all that is in it.
+    app.tap_text("fail always")
+    app.tap_text("more")
+    app.tap_text("Documents")
+    app.wait_text(told)
+    app.tap_text("Try Again")
+    app.wait_text(told)
+    app.tap_text("Keep Editing")
+    app.wait_text("Untitled 2.csv <ddd> 5")
+    app.tap_text("mend")
+    back("Untitled 2")
+    app.wait_text("Untitled 2.csv <ddd> 5")
+    # While it is open: told once, and it stays open.
+    app.tap_text("fail always")
+    app.tap_text("more")
+    app.tap_text("write")
+    app.cmd("home")
+    app.cmd("resume")
+    app.wait_text(told)
+    app.tap_text("OK")
+    app.wait_text("Untitled 2.csv <dddd> 5")
+    # The document that another one took the place of.
+    app.cmd(f"open {where}Untitled.csv")
+    app.wait_text(told)
+    app.tap_text("Discard Changes")
+    app.wait_text("Untitled.csv <ddd> 7")
+    back("Untitled 2")
+    app.wait_text("Untitled 2.csv <ddd> 5")
+    app.tap_text("leave")
+    app.wait_text("left")
+    app.settle()
+    app.relaunch()
+
+
+def count(app, n):
+    """Types it into the field for a number, which keeps the focus."""
+    field = app.wait_for("the field", lambda: [m for m in app.nodes() if m.role == "EditText"])[0]
+    app.tap_node(field)
+    app.cmd("key DEL 3")
+    app.type(str(n))
 
 
 def split(app):

@@ -258,7 +258,7 @@ extension _ApxFieldNode {
   }
   func began() {
     _apxFieldInUse = self
-    link?.changed(true); editor.editing(true)
+    link?.changed(true, self); editor.editing(true)
     after(.presentation) { [weak self] in if let self, self.isAlive, self.responder.isFirstResponder { self.comeIntoSight() } }
   }
   /// UNDOCUMENTED: with the least move, and a little room below it.
@@ -272,7 +272,7 @@ extension _ApxFieldNode {
       n = x.above
     }
   }
-  func finished() { if _apxFieldInUse === self { _apxFieldInUse = nil }; link?.changed(false); editor.editing(false) }
+  func finished() { if _apxFieldInUse === self { _apxFieldInUse = nil }; link?.changed(false, self); editor.editing(false) }
   /// Return: the actions run while the field still has the focus, as they ask which one has it. If none of them moves it, or asks for this one again,
   /// the keyboard goes.
   func submit() {
@@ -338,7 +338,8 @@ final class _ApxLineFieldNode: _ApxLeaf<_ApxTextInput>, _ApxFieldNode {
     finished()
     after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
   }
-  override func end() { link?.drop(self); ui.node = nil; super.end() }
+  /// UNDOCUMENTED: gone while it is being typed in, it writes what it has.
+  override func end() { if isAlive { takeIn() }; link?.drop(self); ui.node = nil; super.end() }
   /// UNDOCUMENTED: the ideal width is that of the text or the prompt.
   override func measure(_ p: ProposedViewSize) -> CGSize {
     let s = ui.intrinsicContentSize

@@ -110,6 +110,12 @@ final class _ApxDocumentFile: UIDocument, ObservableObject {
   /// As it was read or written last: the app may keep parts of it.
   private var existing: FileWrapper?
   private(set) var failure: (any Error)?
+  /// Its pages that are on the screen, and what waits for the last of them to be gone: they may write to the document as they go.
+  var pages = 0, left: (() -> Void)?
+  /// While it is open: a save failed. Told once, until one works again.
+  var failed: (() -> Void)?
+  private var isTold = false
+  var isScoped = false, isClosing = false
   override func load(fromContents contents: Any, ofType typeName: String?) throws {
     let w = contents as? FileWrapper ?? FileWrapper(regularFileWithContents: contents as? Data ?? Data())
     if w.filename == nil { w.filename = fileURL.lastPathComponent }
@@ -121,27 +127,76 @@ final class _ApxDocumentFile: UIDocument, ObservableObject {
     existing = w; return w
   }
   override var savingFileType: String? { type.identifier }
+  override func handleError(_ error: any Error, userInteractionPermitted: Bool) {
+    super.handleError(error, userInteractionPermitted: userInteractionPermitted)
+    if documentState.contains(.savingError), !isTold, let failed { isTold = true; failed() }
+  }
+  override func updateChangeCount(withToken token: Any, for operation: UIDocumentSaveOperation) { super.updateChangeCount(withToken: token, for: operation); isTold = false }
+}
+/// Around the page of a document.
+private struct _ApxDocumentUse: ViewModifier {
+  typealias Body = Never
+  let file: _ApxDocumentFile
+  static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let n = old as? _ApxDocumentUseNode ?? _ApxDocumentUseNode(m.file, cx)
+    n.context = cx; n.only(c, cx); return n
+  }
+}
+private final class _ApxDocumentUseNode: _ApxNode {
+  let file: _ApxDocumentFile
+  init(_ f: _ApxDocumentFile, _ cx: _ApxContext) { file = f; f.pages += 1; super.init(cx) }
+  override func end() {
+    if !isAlive { return }
+    super.end()
+    // After the actions of all in it, and what they lead to in the same turn.
+    context.host.after(.disappear) { [file] in _apxOnMain { file.pages -= 1; if file.pages == 0, let f = file.left { file.left = nil; f() } } }
+  }
 }
 
+/// What the user is told about a document. `unsaved`: it was left, and is still in memory with its changes.
+enum _ApxDocumentNews {
+  case unopened(String), uncreated(String), failing(_ApxDocumentFile), unsaved(_ApxDocumentFile)
+  var file: _ApxDocumentFile? { switch self { case .failing(let f), .unsaved(let f): return f; default: return nil } }
+  var words: String {
+    func name(_ f: _ApxDocumentFile) -> String { f.fileURL.deletingPathExtension().lastPathComponent }
+    switch self {
+    case .unopened(let n): return "The document “\(n)” could not be opened."
+    case .uncreated(let n): return "The document “\(n)” could not be created."
+    case .failing(let f), .unsaved(let f): return "The document “\(name(f))” could not be saved."
+    }
+  }
+}
 /// Which document is open.
 final class _ApxOpenDocument: ObservableObject {
   @Published var file: _ApxDocumentFile?
   @Published var isShown = false
-  @Published var failure: String?
   @Published var files: [URL] = []
+  /// One alert after the other: the first is on the screen, or on its way out of it.
+  @Published private(set) var news: [_ApxDocumentNews] = []
+  @Published var tells = false
   private let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
   func look(_ kind: _ApxDocumentKind) {
     let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
     files = all.filter { kind.type(of: $0) != nil }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
   }
+  private func tell(_ n: _ApxDocumentNews) { news.append(n); if news.count == 1 { tells = true } }
+  /// The alert is gone, by one of its buttons.
+  func told() {
+    if !tells { return }
+    tells = false
+    _apxOnMain { if !self.news.isEmpty { self.news.removeFirst() }; if !self.news.isEmpty { self.tells = true } }
+  }
   func open(_ u: URL, _ kind: _ApxDocumentKind) {
-    if isShown, file?.fileURL.standardizedFileURL == u.standardizedFileURL { return }
-    guard let type = kind.type(of: u) else { failure = u.lastPathComponent; return }
+    func isThis(_ f: _ApxDocumentFile?) -> Bool { f?.fileURL.standardizedFileURL == u.standardizedFileURL }
+    if isShown, isThis(file) { return }
+    guard let type = kind.type(of: u) else { tell(.unopened(u.lastPathComponent)); return }
+    // One that could not be saved is still here, with more in it than the file has.
+    if let f = news.lazy.compactMap(\.file).first(where: isThis), !f.isClosing, !f.documentState.contains(.closed) { show(f, kind); return }
     let f = _ApxDocumentFile(fileURL: u)
     f.type = type; f.isEditable = kind.isEditable && kind.writes.contains { type.conforms(to: $0) }
     kind.fill(f, false)
-    let isScoped = u.startAccessingSecurityScopedResource()
-    f.open { ok in MainActor.assumeIsolated { if ok { self.show(f) } else { if isScoped { u.stopAccessingSecurityScopedResource() }; self.failure = u.lastPathComponent } } }
+    f.isScoped = u.startAccessingSecurityScopedResource()
+    f.open { ok in MainActor.assumeIsolated { if ok { self.show(f, kind) } else { self.letGo(f); self.tell(.unopened(u.lastPathComponent)) } } }
   }
   /// UNDOCUMENTED: the name of a new one.
   func create(_ kind: _ApxDocumentKind) {
@@ -155,15 +210,34 @@ final class _ApxOpenDocument: ObservableObject {
     let f = _ApxDocumentFile(fileURL: u)
     f.type = type; f.isEditable = true
     kind.fill(f, true)
-    f.save(to: u, for: .forCreating) { ok in MainActor.assumeIsolated { if ok { self.show(f) } else { self.failure = u.lastPathComponent } } }
+    f.save(to: u, for: .forCreating) { ok in MainActor.assumeIsolated { if ok { self.show(f, kind) } else { self.tell(.uncreated(u.lastPathComponent)) } } }
   }
-  private func show(_ f: _ApxDocumentFile) { let was = isShown ? file : nil; file = f; isShown = true; was?.close(completionHandler: nil) }
-  /// Closing saves. The page goes on showing the document while it moves away.
-  func close(_ kind: _ApxDocumentKind) {
-    isShown = false
-    let f = file
-    f?.close { _ in f?.fileURL.stopAccessingSecurityScopedResource(); MainActor.assumeIsolated { self.look(kind) } }
+  func show(_ f: _ApxDocumentFile, _ kind: _ApxDocumentKind) {
+    let was = isShown && file !== f ? file : nil
+    f.left = nil
+    f.failed = { [weak self, weak f] in if let self, let f { self.tell(.failing(f)) } }
+    file = f; isShown = true
+    if let was { leave(was, kind) }
   }
+  /// The user went back. The page goes on showing the document while it moves away.
+  func close(_ kind: _ApxDocumentKind) { isShown = false; if let f = file { leave(f, kind) } }
+  /// Its page may write to it in `onDisappear`, and a field what was typed: it is closed once they did.
+  private func leave(_ f: _ApxDocumentFile, _ kind: _ApxDocumentKind) {
+    f.failed = nil
+    f.left = { [weak f] in if let f { self.save(f, kind) } }
+    if f.pages == 0 { f.left = nil; save(f, kind) }
+  }
+  /// Closing saves. UNDOCUMENTED: what a phone does when that fails. Nothing is lost here before the user says so.
+  func save(_ f: _ApxDocumentFile, _ kind: _ApxDocumentKind) {
+    if f.undoManager.groupingLevel > 0 { f.updateChangeCount(.done) }       // an undo registered in this turn: its group counts only when it closes
+    f.isClosing = true
+    f.close { ok in MainActor.assumeIsolated {
+      f.isClosing = false
+      if ok { self.letGo(f); self.look(kind) } else { self.tell(.unsaved(f)) }
+    } }
+  }
+  func discard(_ f: _ApxDocumentFile, _ kind: _ApxDocumentKind) { f.updateChangeCount(.cleared); save(f, kind) }
+  private func letGo(_ f: _ApxDocumentFile) { if f.isScoped { f.isScoped = false; f.fileURL.stopAccessingSecurityScopedResource() } }
 }
 /// UNDOCUMENTED how it looks: a phone shows its own browser of files. The app's documents, a new one, and those elsewhere through the kit's browser;
 /// the open one is a page above the list, with its name as the title.
@@ -184,7 +258,13 @@ struct _ApxDocumentBrowser: View {
     .onAppear { open.look(kind) }
     .onOpenURL { if $0.isFileURL { open.open($0, kind) } }
     .fileImporter(isPresented: $picks, allowedContentTypes: kind.reads) { if case .success(let u) = $0 { open.open(u, kind) } }
-    .alert("The document “\(open.failure ?? "")” could not be opened.", isPresented: Binding(get: { open.failure != nil }, set: { if !$0 { open.failure = nil } })) { Button("OK", role: .cancel) {} }
+    .alert(open.news.first?.words ?? "", isPresented: Binding(get: { open.tells }, set: { if !$0 { open.told() } })) {
+      if case .unsaved(let f) = open.news.first {
+        Button("Try Again") { open.save(f, kind) }
+        Button("Keep Editing", role: .cancel) { open.show(f, kind) }
+        Button("Discard Changes", role: .destructive) { open.discard(f, kind) }
+      } else { Button("OK", role: .cancel) {} }
+    }
   }
 }
 private struct _ApxDocumentPage: View {
@@ -194,6 +274,7 @@ private struct _ApxDocumentPage: View {
       .environment(\.documentConfiguration, DocumentConfiguration(fileURL: file.fileURL, isEditable: file.isEditable))
       .environment(\.documentUndo, file.undoManager)
       .navigationTitle(file.fileURL.deletingPathExtension().lastPathComponent).navigationBarTitleDisplayMode(.inline)
+      .modifier(_ApxDocumentUse(file: file))
   }
 }
 

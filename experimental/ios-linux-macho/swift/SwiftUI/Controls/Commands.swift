@@ -12,6 +12,8 @@ public enum MoveCommandDirection: Hashable, Sendable { case up, down, left, righ
 
 final class _ApxCommandView: _ApxBox {
   var answers: [Selector: () -> Void] = [:], keys: ((KeyPress) -> KeyPress.Result)?, phases = KeyPress.Phases()
+  /// The keys are left to a field in this view while something is typed there: the arrows and Backspace are about its text.
+  var leavesTyping = false
   /// Methods that this class has by now. A view without an answer says that it has none.
   nonisolated(unsafe) private static var taught: Set<Selector> = []
   func answer(_ all: [Selector: () -> Void]) {
@@ -25,6 +27,7 @@ final class _ApxCommandView: _ApxBox {
   override func canPerformAction(_ s: Selector, withSender sender: Any?) -> Bool { Self.taught.contains(s) ? answers[s] != nil : super.canPerformAction(s, withSender: sender) }
 
   private func heard(_ all: Set<UIPress>, _ e: UIPressesEvent?, _ phase: KeyPress.Phases) -> Bool {
+    if leavesTyping, let r = _apxFirstResponder(in: window), r is UIKeyInput, (r as? UITextView)?.isEditable ?? true { return false }
     guard let keys, phases.contains(phase), let k = all.lazy.compactMap(\.key).first, let key = KeyEquivalent(k) else { return false }
     var m = EventModifiers()
     for (f, n) in [(UIKeyModifierFlags.shift, EventModifiers.shift), (.control, .control), (.alternate, .option), (.command, .command), (.alphaShift, .capsLock), (.numericPad, .numericPad)] where k.modifierFlags.contains(f) { m.insert(n) }
@@ -53,11 +56,11 @@ final class _ApxCommandWrapper: _ApxWrapper {
 }
 private struct _ApxCommandModifier: ViewModifier {
   typealias Body = Never
-  var answers: [Selector: () -> Void] = [:], keys: ((KeyPress) -> KeyPress.Result)?, phases = KeyPress.Phases()
+  var answers: [Selector: () -> Void] = [:], keys: ((KeyPress) -> KeyPress.Result)?, phases = KeyPress.Phases(), leavesTyping = false
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEachNode<Self, _ApxCommandWrapper>.make(m, c, old, cx, new: { _ApxCommandWrapper($0, $1) }, tune: { w, m in
       let isOn = cx.environment.isEnabled
-      w.ui.answer(isOn ? m.answers : [:]); w.ui.keys = isOn ? m.keys : nil; w.ui.phases = m.phases
+      w.ui.answer(isOn ? m.answers : [:]); w.ui.keys = isOn ? m.keys : nil; w.ui.phases = m.phases; w.ui.leavesTyping = m.leavesTyping
     })
   }
 }
@@ -113,15 +116,16 @@ extension View {
   nonisolated public func onCommand(_ selector: Selector, perform action: (() -> Void)?) -> some View { modifier(_ApxCommandModifier(answers: action.map { [selector: $0] } ?? [:])) }
   /// The arrow keys.
   nonisolated public func onMoveCommand(perform action: ((MoveCommandDirection) -> Void)?) -> some View {
-    _apxKeys([.upArrow, .downArrow, .leftArrow, .rightArrow], [.down, .repeat], action.map { f in { k in f(k.key == .upArrow ? .up : k.key == .downArrow ? .down : k.key == .leftArrow ? .left : .right); return .handled } })
+    _apxKeys([.upArrow, .downArrow, .leftArrow, .rightArrow], [.down, .repeat], leavesTyping: true, action.map { f in { k in f(k.key == .upArrow ? .up : k.key == .downArrow ? .down : k.key == .leftArrow ? .left : .right); return .handled } })
   }
+  /// UNDOCUMENTED: Escape in a field inside is for the view as well, as a dialog is left by it whatever has the focus.
   nonisolated public func onExitCommand(perform action: (() -> Void)?) -> some View { _apxKeys([.escape], .down, action.map { f in { _ in f(); return .handled } }) }
   /// By the key, and by whoever sends `delete:`.
   nonisolated public func onDeleteCommand(perform action: (() -> Void)?) -> some View {
-    modifier(_ApxCommandModifier(answers: action.map { [#selector(UIResponderStandardEditActions.delete(_:)): $0] } ?? [:]))._apxKeys([.delete], .down, action.map { f in { _ in f(); return .handled } })
+    modifier(_ApxCommandModifier(answers: action.map { [#selector(UIResponderStandardEditActions.delete(_:)): $0] } ?? [:]))._apxKeys([.delete], .down, leavesTyping: true, action.map { f in { _ in f(); return .handled } })
   }
-  nonisolated fileprivate func _apxKeys(_ which: Set<KeyEquivalent>?, _ phases: KeyPress.Phases, _ f: ((KeyPress) -> KeyPress.Result)?) -> some View {
-    modifier(_ApxCommandModifier(keys: f.map { f in { k in which?.contains(k.key) ?? true ? f(k) : .ignored } }, phases: phases))
+  nonisolated fileprivate func _apxKeys(_ which: Set<KeyEquivalent>?, _ phases: KeyPress.Phases, leavesTyping: Bool = false, _ f: ((KeyPress) -> KeyPress.Result)?) -> some View {
+    modifier(_ApxCommandModifier(keys: f.map { f in { k in which?.contains(k.key) ?? true ? f(k) : .ignored } }, phases: phases, leavesTyping: leavesTyping))
   }
   /// The runner's keys come and go at once: none is held, so `repeat` never comes.
   nonisolated public func onKeyPress(_ key: KeyEquivalent, action: @escaping () -> KeyPress.Result) -> some View { _apxKeys([key], [.down, .repeat]) { _ in action() } }

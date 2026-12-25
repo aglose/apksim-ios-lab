@@ -121,8 +121,11 @@ NSNotificationName const UIDocumentStateChangedNotification = @"UIDocumentStateC
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
 }
 - (void)_apxBackground { [self autosaveWithCompletionHandler:nil]; }
-- (void)closeWithCompletionHandler:(void (^)(BOOL))completion {
+- (void)closeWithCompletionHandler:(void (^)(BOOL))completion { [self _apxClose:completion again:YES]; }
+- (void)_apxClose:(void (^)(BOOL))completion again:(BOOL)again {
   void (^end)(BOOL) = ^(BOOL ok) {
+    // Changed while it was saved, or before the answer came. Once: an app may count a change each time that it is asked for the contents.
+    if (ok && again && self.hasUnsavedChanges) { [self _apxClose:completion again:NO]; return; }
     if (ok) {
       [NSFileCoordinator removeFilePresenter:self];
       [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationDidEnterBackgroundNotification object:nil];
