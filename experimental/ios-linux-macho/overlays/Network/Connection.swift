@@ -147,6 +147,7 @@ public final class NWConnection {
         source.resume()
     }
     private func ready() {
+        parameters.tune(fd)
         currentPath = NWPath(online: true, local: .address(fd, peer: false), remote: .address(fd, peer: true))
         update(.ready)
         writePending()

@@ -9,9 +9,9 @@ pass, and the 4 of LayoutProbe have no check there and are for `tests/layouts.py
 calls other functions of the system's libraries for each. Counter and Layouts are built in Debug too (`Counter-ios15-debug.ipa`): such a
 build calls much that an optimized one has inside.
 
-**Not tried: the Debug layout of Xcode 16 and later.** Xcode by itself puts all code of a Debug build into `NAME.debug.dylib`, and starts it from
-a small program that has a piece of Xcode inside. We may not pass that on, so the fixtures switch it off (`ENABLE_DEBUG_DYLIB = NO`), and no
-such app has been run here: whether the program finds its library and SwiftUI the app's types in it is unknown. On a Mac with Xcode,
+**Not tried with a fixture: the Debug layout of Xcode 16 and later.** Xcode by itself puts all code of a Debug build into `NAME.debug.dylib`, and starts it from
+a small program that has a piece of Xcode inside. We may not pass that on, so the fixtures switch it off (`ENABLE_DEBUG_DYLIB = NO`). One
+published app of that kind, Pachyderm, finds its library here and shows its first pages (`swift/SwiftUI/DESIGN.md`, section 8). On a Mac with Xcode,
 `python3 build.py --debug-dylib Counter Layouts` builds them that way too (`Counter-ios15-debug-dylib.ipa`), for use on that machine only.
 
 | App | From iOS | What it needs |

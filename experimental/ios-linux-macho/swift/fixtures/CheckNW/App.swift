@@ -3,6 +3,25 @@ import Foundation
 import Dispatch
 import Network
 
+func tuned() -> NWProtocolTCP.Options {
+  let tcp = NWProtocolTCP.Options()
+  precondition(!tcp.noDelay && !tcp.enableKeepalive)
+  tcp.noDelay = true
+  tcp.enableKeepalive = true
+  tcp.keepaliveIdle = 77
+  return tcp
+}
+/// The options of the socket of this process that has the time asked for in `tuned`.
+func socketIsTuned() -> Bool {
+  func option(_ fd: Int32, _ level: Int32, _ name: Int32) -> Int32 {
+    var v: Int32 = -1, n = socklen_t(4)
+    return getsockopt(fd, level, name, &v, &n) == 0 ? v : -1
+  }
+  return (3..<256).contains { fd in
+    option(fd, IPPROTO_TCP, TCP_KEEPALIVE) == 77 && option(fd, SOL_SOCKET, SO_KEEPALIVE) != 0 && option(fd, IPPROTO_TCP, TCP_NODELAY) != 0
+  }
+}
+
 @main struct CheckNW {
   static func main() throws {
     let queue = DispatchQueue(label: "CheckNW")
@@ -39,13 +58,13 @@ import Network
         case .ready:
             let port = listener.port!
             precondition(port.rawValue != 0)
-            let connection = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+            let connection = NWConnection(host: "127.0.0.1", port: port, using: NWParameters(tls: nil, tcp: tuned()))
             // The operation must survive start() returning, even with no external owner.
             connection.stateUpdateHandler = { [weak connection] state in
                 switch state {
                 case .ready:
                     guard let connection else { fatalError("Lost pending connection") }
-                    precondition(connection.currentPath != nil)
+                    precondition(connection.currentPath != nil && socketIsTuned())
                     connection.send(content: Data([1]), completion: .idempotent)
                     connection.send(content: Data([2, 3]), completion: .idempotent)
                     connection.send(content: payload, contentContext: .finalMessage, isComplete: true,

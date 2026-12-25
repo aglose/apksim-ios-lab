@@ -108,6 +108,7 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
 @implementation WKScriptMessage
 @end
 @implementation WKUserContentController {
+  NSMutableSet *_ruleLists;
   NSMutableArray *_scripts;
   NSMutableDictionary *_handlers;
 }
@@ -115,6 +116,7 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
   if ((self = [super init])) {
     _scripts = [NSMutableArray array];
     _handlers = [NSMutableDictionary dictionary];
+    _ruleLists = [NSMutableSet set];
   }
   return self;
 }
@@ -131,6 +133,9 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
   _handlers[name] = handler;
 }
 - (void)removeScriptMessageHandlerForName:(NSString *)name { [_handlers removeObjectForKey:name]; }
+- (void)addContentRuleList:(WKContentRuleList *)list { [_ruleLists addObject:list]; }
+- (void)removeContentRuleList:(WKContentRuleList *)list { [_ruleLists removeObject:list]; }
+- (void)removeAllContentRuleLists { [_ruleLists removeAllObjects]; }
 @end
 @implementation WKWebViewConfiguration
 - (instancetype)init {

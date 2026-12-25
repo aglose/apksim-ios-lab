@@ -1103,7 +1103,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_pthread_threadid_np", sh_threadid_np), AS("_pthread_attr_init", sh_attr_init), AS("_pthread_attr_destroy", sh_attr_ok),
     AS("_pthread_attr_setdetachstate", sh_attr_setdetachstate), AS("_pthread_attr_setstacksize", sh_attr_setstacksize),
     AS("_pthread_key_create", sh_key_create), X(pthread_key_delete) X(pthread_key_init_np) AS("_pthread_setspecific", sh_setspecific),
-    AS("_pthread_getspecific", sh_getspecific), X(sched_yield)
+    AS("_pthread_getspecific", sh_getspecific), X(sched_yield) AS("_pthread_yield_np", sched_yield),
     X(os_unfair_lock_lock) X(os_unfair_lock_trylock) X(os_unfair_lock_unlock)
     AS("_os_unfair_lock_lock_with_options", os_unfair_lock_lock),
     X(os_unfair_recursive_lock_lock_with_options) X(os_unfair_recursive_lock_unlock)
