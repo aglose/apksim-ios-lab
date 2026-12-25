@@ -37,6 +37,12 @@ static id make(const id __unsafe_unretained *objects, NSUInteger n) {
   }
   return s;
 }
+// Not inline: with the loop's buffer on its stack, allObjects would not end in a tail call, and its caller not have the array without the pool.
+__attribute__((noinline)) static NSUInteger gather(NSSet *s, id __unsafe_unretained *items, NSUInteger n) {
+  NSUInteger i = 0;
+  for (id o in s) if (i < n) items[i++] = o;
+  return i;
+}
 @implementation __NSPlaceholderSet
 + (void)load { apx_class_set_immortal(self); }
 - (id)init { return make(NULL, 0); }
@@ -99,8 +105,11 @@ STORED
 - (id)member:(id)o ABSTRACT
 - (NSEnumerator *)objectEnumerator ABSTRACT
 - (id)copyWithZone:(NSZone *)zone {
-  NSArray *all = [self allObjects];
-  return [[NSSet alloc] initWithArray:all];
+  NSUInteger n = [self count];
+  id __unsafe_unretained *items = malloc((n + 1) * sizeof(id));
+  NSSet *s = make(items, gather(self, items, n));  // no array of them all, which would keep them until a pool empties
+  free(items);
+  return s;
 }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[NSMutableSet alloc] initWithSet:self]; }
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s
@@ -147,7 +156,13 @@ STORED
 }
 + (id)setWithSet:(NSSet *)s { return [[[self alloc] initWithSet:s] autorelease]; }
 + (id)setWithArray:(NSArray *)a { return [[[self alloc] initWithArray:a] autorelease]; }
-- (id)initWithSet:(NSSet *)s { return [self initWithArray:[s allObjects]]; }
+- (id)initWithSet:(NSSet *)s {
+  NSUInteger n = [s count];
+  id __unsafe_unretained *items = malloc((n + 1) * sizeof(id));
+  self = [self initWithObjects:items count:gather(s, items, n)];
+  free(items);
+  return self;
+}
 - (id)initWithSet:(NSSet *)s copyItems:(BOOL)copy {
   return [self initWithArray:[[[NSArray alloc] initWithArray:[s allObjects] copyItems:copy] autorelease]];
 }
@@ -163,12 +178,11 @@ STORED
 
 @implementation NSSet (NSExtendedSet)
 - (NSArray *)allObjects {
-  NSUInteger n = [self count], i = 0;
+  NSUInteger n = [self count];
   id __unsafe_unretained *items = malloc((n + 1) * sizeof(id));
-  for (id o in self) if (i < n) items[i++] = o;
-  NSArray *a = [NSArray arrayWithObjects:items count:i];
+  NSArray *a = [[NSArray alloc] initWithObjects:items count:gather(self, items, n)];
   free(items);
-  return a;
+  return objc_autoreleaseReturnValue(a);
 }
 // Below: old, and what Swift's Set calls to go through an NSSet.
 - (void)getObjects:(id __unsafe_unretained[])out { [self getObjects:out count:[self count]]; }

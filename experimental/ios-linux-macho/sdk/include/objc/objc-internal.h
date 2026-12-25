@@ -9,6 +9,7 @@ void _objc_rootRelease(id), _objc_rootDealloc(id);
 uintptr_t _objc_rootRetainCount(id);
 bool _objc_rootTryRetain(id);
 id objc_retain(id), objc_autorelease(id), objc_retainAutorelease(id), objc_retainBlock(id);
+id objc_autoreleaseReturnValue(id);  // `return objc_autoreleaseReturnValue(x)`: as an autorelease, but a caller that takes part has it without the pool
 void objc_release(id);
 id objc_loadWeakRetained(id *), objc_storeWeak(id *, id), objc_initWeak(id *, id);
 void objc_destroyWeak(id *);
