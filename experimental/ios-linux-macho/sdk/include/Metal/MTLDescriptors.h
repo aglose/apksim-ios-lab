@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
     mipmapped:(BOOL)mipmapped;
 + (MTLTextureDescriptor *)textureCubeDescriptorWithPixelFormat:(MTLPixelFormat)pixelFormat size:(NSUInteger)size mipmapped:(BOOL)mipmapped;
 + (MTLTextureDescriptor *)textureBufferDescriptorWithPixelFormat:(MTLPixelFormat)pixelFormat width:(NSUInteger)width
-    resourceOptions:(MTLResourceOptions)resourceOptions usage:(MTLTextureUsage)usage;
+    resourceOptions:(MTLResourceOptions)resourceOptions usage:(MTLTextureUsage)usage NS_SWIFT_NAME(textureBufferDescriptor(with:width:resourceOptions:usage:));
 @property MTLTextureType textureType;
 @property MTLPixelFormat pixelFormat;
 @property NSUInteger width;
@@ -109,8 +109,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property NSUInteger defaultRasterSampleCount;
 @property(readonly) MTLRenderPassSampleBufferAttachmentDescriptorArray *sampleBufferAttachments;
 + (MTLRenderPassDescriptor *)renderPassDescriptor;
-- (void)setSamplePositions:(const MTLSamplePosition *)positions count:(NSUInteger)count;
-- (NSUInteger)getSamplePositions:(MTLSamplePosition *)positions count:(NSUInteger)count;
+- (void)setSamplePositions:(const MTLSamplePosition *)positions count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
+- (NSUInteger)getSamplePositions:(nullable MTLSamplePosition *)positions count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
 @end
 @interface MTLPipelineBufferDescriptor : NSObject <NSCopying>
 @property MTLMutability mutability;
@@ -227,10 +227,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(copy, nullable) NSString *label;
 @end
 @interface MTLFunctionConstantValues : NSObject <NSCopying>
-- (void)setConstantValue:(const void *)value type:(MTLDataType)type atIndex:(NSUInteger)index;
-- (void)setConstantValue:(const void *)value type:(MTLDataType)type withName:(NSString *)name;
+- (void)setConstantValue:(const void *)value type:(MTLDataType)type atIndex:(NSUInteger)index NS_SWIFT_NAME(setConstantValue(_:type:index:));
+- (void)setConstantValue:(const void *)value type:(MTLDataType)type withName:(NSString *)name NS_SWIFT_NAME(setConstantValue(_:type:withName:));
 - (void)reset;
-- (void)setConstantValues:(const void *)values type:(MTLDataType)type withRange:(NSRange)range;
+- (void)setConstantValues:(const void *)values type:(MTLDataType)type withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
 @end
 @interface MTLFunctionConstant : NSObject
 @property(readonly) NSString *name;
@@ -294,7 +294,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(readonly) MTLDataType elementType;
 @property(readonly) NSUInteger stride;
 @property(readonly) NSUInteger argumentIndexStride;
-- (nullable MTLArrayType *)elementArrayType;
+- (nullable MTLArrayType *)elementArrayType NS_SWIFT_NAME(element());
 - (nullable MTLStructType *)elementStructType;
 - (nullable MTLPointerType *)elementPointerType;
 - (nullable MTLTextureReferenceType *)elementTextureReferenceType;
@@ -361,15 +361,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property(copy, nullable) NSURL *outputURL;
 @end
 @interface MTLCaptureManager : NSObject
-+ (MTLCaptureManager *)sharedCaptureManager;
-- (BOOL)supportsDestination:(MTLCaptureDestination)destination;
-- (id<MTLCaptureScope>)newCaptureScopeWithDevice:(id<MTLDevice>)device;
-- (id<MTLCaptureScope>)newCaptureScopeWithCommandQueue:(id<MTLCommandQueue>)commandQueue;
++ (MTLCaptureManager *)sharedCaptureManager NS_SWIFT_NAME(shared());
+- (BOOL)supportsDestination:(MTLCaptureDestination)destination NS_SWIFT_NAME(supportsDestination(_:));
+- (id<MTLCaptureScope>)newCaptureScopeWithDevice:(id<MTLDevice>)device NS_SWIFT_NAME(makeCaptureScope(device:));
+- (id<MTLCaptureScope>)newCaptureScopeWithCommandQueue:(id<MTLCommandQueue>)commandQueue NS_SWIFT_NAME(makeCaptureScope(commandQueue:));
 @property(strong, nullable) id<MTLCaptureScope> defaultCaptureScope;
-- (BOOL)startCaptureWithDescriptor:(MTLCaptureDescriptor *)descriptor error:(NSError **)error;
-- (void)startCaptureWithDevice:(id<MTLDevice>)device;
-- (void)startCaptureWithCommandQueue:(id<MTLCommandQueue>)commandQueue;
-- (void)startCaptureWithScope:(id<MTLCaptureScope>)captureScope;
+- (BOOL)startCaptureWithDescriptor:(MTLCaptureDescriptor *)descriptor error:(NSError **)error NS_SWIFT_NAME(startCapture(with:));
+- (void)startCaptureWithDevice:(id<MTLDevice>)device NS_SWIFT_NAME(startCapture(device:));
+- (void)startCaptureWithCommandQueue:(id<MTLCommandQueue>)commandQueue NS_SWIFT_NAME(startCapture(commandQueue:));
+- (void)startCaptureWithScope:(id<MTLCaptureScope>)captureScope NS_SWIFT_NAME(startCapture(scope:));
 - (void)stopCapture;
 @property(readonly) BOOL isCapturing;
 - (instancetype)init;
@@ -386,7 +386,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 @interface MTLSharedEventListener : NSObject
 - (instancetype)init;
-- (instancetype)initWithDispatchQueue:(dispatch_queue_t)dispatchQueue;
+- (instancetype)initWithDispatchQueue:(dispatch_queue_t)dispatchQueue NS_SWIFT_NAME(init(dispatchQueue:));
 @property(readonly) dispatch_queue_t dispatchQueue;
 @end
 @interface MTLSharedTextureHandle : NSObject

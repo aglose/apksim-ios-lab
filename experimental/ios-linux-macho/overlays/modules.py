@@ -47,6 +47,7 @@ MODULES = {
     "Intents": {},
     "AlarmKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
     "WidgetKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
+    "Metal": {"sources": files(OLD, "Metal/Metal.swift")},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
     "PhotosUI": {"concurrency": True},
@@ -83,6 +84,10 @@ PATCHES = {
 WITHOUT = {
     "AVFoundation/AVCapturePhotoOutput.swift": ["extension AVCapturePhotoSettings"],
     "AVFoundation/NSValue.swift.gyb": ["extension CMTimeMapping:"],
+    # No indirect command buffers and no tile shaders: the device answers that it has neither.
+    "Metal/Metal.swift": [f"public func {n}" for n in ("resetCommandsInBuffer", "copyIndirectCommandBuffer", "optimizeIndirectCommandBuffer", "setTileBuffers",
+                          "setTileTextures", "setIndirectCommandBuffers", "executeCommandsInBuffer(_ buffer: MTLIndirectCommandBuffer, range")]
+                         + 2 * ["public func setTileSamplerStates"] + ["extension MTLIndirectCommandBuffer"],
     # There are no focus engine, drag and drop or paste configuration here.
     "UIKit/UIKit.swift": ["extension UIFocusEnvironment", "extension UIFocusItem", "extension UIDragDropSession", "extension UIDropSession",
                           "extension UIPasteConfiguration", "extension UIPasteboard"],
@@ -93,6 +98,13 @@ WITHOUT = {
 NOTES = {
     # Swift's own structure has its name and its type arguments.
     "UIKit": [("\nClasses:\n", "\nClasses:\n- Name: NSDiffableDataSourceSnapshot\n  SwiftImportAsNonGeneric: true\n")],
+    # The overlay has these two with a Range, over methods that Swift hides.
+    "Metal": [("  - Selector: 'fillBuffer:range:value:'\n    SwiftName: fill(buffer:range:value:)\n    MethodKind: Instance\n", ""),
+              ("  - Selector: 'newTextureViewWithPixelFormat:textureType:levels:slices:'\n"
+               "    SwiftName: makeTextureView(pixelFormat:textureType:levels:slices:)\n    MethodKind: Instance\n", ""),
+              # And three whose names were not taken as they stand there, or are others today.
+              ("SwiftName: makeDefaultLibrary\n", "SwiftName: makeDefaultLibrary()\n"),
+              ("SwiftName: updateFence(after:)", "SwiftName: updateFence(_:after:)"), ("SwiftName: waitForFence(before:)", "SwiftName: waitForFence(_:before:)")],
     # There is no NSPointerFunctions class here for its options to be in.
     # And three names that were changed after those notes.
     "Foundation": [("- Name: NSPointerFunctionsOptions\n  SwiftName: NSPointerFunctions.Options\n", ""), ("SwiftName: rangeAt(_:)", "SwiftName: range(at:)"),

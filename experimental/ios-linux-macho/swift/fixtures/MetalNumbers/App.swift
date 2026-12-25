@@ -157,9 +157,6 @@ func numbers1() {
     check(Int(MTLResourceOptions.hazardTrackingModeTracked.rawValue), 512, "MTLResourceOptions.hazardTrackingModeTracked")
     check(Int(MTLResourceOptions.hazardTrackingModeUntracked.rawValue), 256, "MTLResourceOptions.hazardTrackingModeUntracked")
     check(Int(MTLResourceOptions.optionCPUCacheModeWriteCombined.rawValue), 1, "MTLResourceOptions.optionCPUCacheModeWriteCombined")
-    check(Int(MTLResourceOptions.MTLResourceCPUCacheModeDefaultCache.rawValue), 0, "MTLResourceOptions.MTLResourceCPUCacheModeDefaultCache")
-    check(Int(MTLResourceOptions.MTLResourceHazardTrackingModeDefault.rawValue), 0, "MTLResourceOptions.MTLResourceHazardTrackingModeDefault")
-    check(Int(MTLResourceOptions.MTLResourceOptionCPUCacheModeDefault.rawValue), 0, "MTLResourceOptions.MTLResourceOptionCPUCacheModeDefault")
     // MTLStorageMode
     check(Int(MTLStorageMode.shared.rawValue), 0, "MTLStorageMode.shared")
     check(Int(MTLStorageMode.private.rawValue), 2, "MTLStorageMode.private")
@@ -219,7 +216,6 @@ func numbers1() {
 func numbers2() {
     // MTLStoreActionOptions
     check(Int(MTLStoreActionOptions.customSamplePositions.rawValue), 1, "MTLStoreActionOptions.customSamplePositions")
-    check(Int(MTLStoreActionOptions.MTLStoreActionOptionNone.rawValue), 0, "MTLStoreActionOptions.MTLStoreActionOptionNone")
     // MTLMultisampleDepthResolveFilter
     check(Int(MTLMultisampleDepthResolveFilter.sample0.rawValue), 0, "MTLMultisampleDepthResolveFilter.sample0")
     check(Int(MTLMultisampleDepthResolveFilter.min.rawValue), 1, "MTLMultisampleDepthResolveFilter.min")
@@ -268,7 +264,6 @@ func numbers2() {
     check(Int(MTLCommandBufferStatus.error.rawValue), 5, "MTLCommandBufferStatus.error")
     // MTLCommandBufferErrorOption
     check(Int(MTLCommandBufferErrorOption.encoderExecutionStatus.rawValue), 1, "MTLCommandBufferErrorOption.encoderExecutionStatus")
-    check(Int(MTLCommandBufferErrorOption.MTLCommandBufferErrorOptionNone.rawValue), 0, "MTLCommandBufferErrorOption.MTLCommandBufferErrorOptionNone")
     // MTLCommandEncoderErrorState
     check(Int(MTLCommandEncoderErrorState.completed.rawValue), 1, "MTLCommandEncoderErrorState.completed")
     check(Int(MTLCommandEncoderErrorState.pending.rawValue), 3, "MTLCommandEncoderErrorState.pending")
@@ -350,7 +345,6 @@ func numbers4() {
     check(Int(MTLColorWriteMask.blue.rawValue), 2, "MTLColorWriteMask.blue")
     check(Int(MTLColorWriteMask.green.rawValue), 4, "MTLColorWriteMask.green")
     check(Int(MTLColorWriteMask.red.rawValue), 8, "MTLColorWriteMask.red")
-    check(Int(MTLColorWriteMask.MTLColorWriteMaskNone.rawValue), 0, "MTLColorWriteMask.MTLColorWriteMaskNone")
     // MTLPrimitiveTopologyClass
     check(Int(MTLPrimitiveTopologyClass.unspecified.rawValue), 0, "MTLPrimitiveTopologyClass.unspecified")
     check(Int(MTLPrimitiveTopologyClass.point.rawValue), 1, "MTLPrimitiveTopologyClass.point")
@@ -618,7 +612,6 @@ func numbers7() {
     check(Int(MTLPipelineOption.failOnBinaryArchiveMiss.rawValue), 4, "MTLPipelineOption.failOnBinaryArchiveMiss")
     check(Int(MTLPipelineOption.argumentInfo.rawValue), 1, "MTLPipelineOption.argumentInfo")
     check(Int(MTLPipelineOption.bindingInfo.rawValue), 1, "MTLPipelineOption.bindingInfo")
-    check(Int(MTLPipelineOption.MTLPipelineOptionNone.rawValue), 0, "MTLPipelineOption.MTLPipelineOptionNone")
     // MTLMutability
     check(Int(MTLMutability.default.rawValue), 0, "MTLMutability.default")
     check(Int(MTLMutability.mutable.rawValue), 1, "MTLMutability.mutable")
@@ -627,7 +620,6 @@ func numbers7() {
     check(Int(MTLBlitOption.depthFromDepthStencil.rawValue), 1, "MTLBlitOption.depthFromDepthStencil")
     check(Int(MTLBlitOption.stencilFromDepthStencil.rawValue), 2, "MTLBlitOption.stencilFromDepthStencil")
     check(Int(MTLBlitOption.rowLinearPVRTC.rawValue), 4, "MTLBlitOption.rowLinearPVRTC")
-    check(Int(MTLBlitOption.MTLBlitOptionNone.rawValue), 0, "MTLBlitOption.MTLBlitOptionNone")
     // MTLGPUFamily
     check(Int(MTLGPUFamily.metal3.rawValue), 5001, "MTLGPUFamily.metal3")
     check(Int(MTLGPUFamily.apple9.rawValue), 1009, "MTLGPUFamily.apple9")
@@ -709,7 +701,6 @@ func numbers8() {
     check(Int(MTLFunctionOptions.compileToBinary.rawValue), 1, "MTLFunctionOptions.compileToBinary")
     check(Int(MTLFunctionOptions.storeFunctionInMetalPipelinesScript.rawValue), 2, "MTLFunctionOptions.storeFunctionInMetalPipelinesScript")
     check(Int(MTLFunctionOptions.storeFunctionInMetalScript.rawValue), 2, "MTLFunctionOptions.storeFunctionInMetalScript")
-    check(Int(MTLFunctionOptions.MTLFunctionOptionNone.rawValue), 0, "MTLFunctionOptions.MTLFunctionOptionNone")
     // MTLPatchType
     check(Int(MTLPatchType.none.rawValue), 0, "MTLPatchType.none")
     check(Int(MTLPatchType.triangle.rawValue), 1, "MTLPatchType.triangle")

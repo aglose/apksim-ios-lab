@@ -1,5 +1,7 @@
 // Libraries, functions, pipelines, argument encoders and what is told about them (reflection), over gpu_msl.c and gpu_run.c.
 #import "Metal_Private.h"
+#include "gpu_llvm.h"
+#pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"  // the protocol of the device is implemented in two files
 #include <stdlib.h>
 #include <string.h>
 
@@ -455,25 +457,37 @@ static NSString *undescribed(ApxFunction *f, const GxAttribute *a) {
 }
 @implementation ApxDevice (Shaders)
 static NSError *noSuch(void) { return ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorFileNotFound, @"There is no library with that name."); }
-static id<MTLLibrary> compiled(NSString *path, NSError **error) {  // DESIGN.md: the container and what is in it are not read yet
+// Compiled shaders are LLVM's bitcode in a container of Apple's. The bitcode is read here (gpu_llvm.c), and names the functions; what they call to
+// reach their arguments, textures and mathematics is not known yet (DESIGN.md "What is not there").
+static id<MTLLibrary> compiled(NSString *path, NSData *data, NSError **error) {
+  NSMutableArray *names = [NSMutableArray array];
+  for (int n = 0; n < 10000; n++) {
+    char *why = NULL;
+    LlModule *m = apxl_open(data.bytes, data.length, n, &why);
+    if (!m && !why) break;
+    free(why);
+    for (int k = 0; m && k < apxl_functions(m); k++) { bool own; const char *name = apxl_function(m, k, &own); if (own && *name) [names addObject:@(name) ?: @"?"]; }
+    apxl_close(m);
+  }
   apx_gap([NSString stringWithFormat:@"Metal: compiled shaders (%@) cannot be run", path.lastPathComponent].UTF8String);
-  if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorUnsupported, @"Compiled shaders cannot be run on this device.");
+  if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorUnsupported, [NSString stringWithFormat:@"Compiled shaders cannot be run on this device%@%@.",
+                                                                                           names.count ? @": " : @"", [names componentsJoinedByString:@", "]]);
   return nil;
 }
 - (id<MTLLibrary>)newDefaultLibrary { return [self newDefaultLibraryWithBundle:NSBundle.mainBundle error:NULL]; }
 - (id<MTLLibrary>)newDefaultLibraryWithBundle:(NSBundle *)bundle error:(NSError **)error {
   NSString *path = [bundle pathForResource:@"default" ofType:@"metallib"];
-  if (path) return compiled(path, error);
+  if (path) return compiled(path, [NSData dataWithContentsOfFile:path], error);
   if (error) *error = noSuch();
   return nil;
 }
 - (id<MTLLibrary>)newLibraryWithURL:(NSURL *)url error:(NSError **)error { return [self newLibraryWithFile:url.path error:error]; }
 - (id<MTLLibrary>)newLibraryWithFile:(NSString *)path error:(NSError **)error {
-  if ([NSFileManager.defaultManager fileExistsAtPath:path ?: @""]) return compiled(path, error);
+  if ([NSFileManager.defaultManager fileExistsAtPath:path ?: @""]) return compiled(path, [NSData dataWithContentsOfFile:path], error);
   if (error) *error = noSuch();
   return nil;
 }
-- (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error { return compiled(@"data", error); }
+- (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error { return compiled(@"data", (NSData *)data, error); }
 - (id<MTLLibrary>)newLibraryWithSource:(NSString *)source options:(MTLCompileOptions *)options error:(NSError **)error { return [[ApxLibrary alloc] initWithSource:source options:options error:error]; }
 - (void)newLibraryWithSource:(NSString *)source options:(MTLCompileOptions *)options completionHandler:(MTLNewLibraryCompletionHandler)done {
   MTLCompileOptions *own = [options copy];

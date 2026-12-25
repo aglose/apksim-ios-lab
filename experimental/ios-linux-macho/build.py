@@ -381,6 +381,8 @@ def build_app(folder):
     res = folder / "Resources"
     if res.is_dir():
         shutil.copytree(res, stage, dirs_exist_ok=True)
+    for p in folder.glob("*.metal"):  # what Xcode compiles into default.metallib goes along as text
+        shutil.copy(p, stage)
     if (folder / "resources.py").exists():
         load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"),
                                             *([third.src] if third else []))

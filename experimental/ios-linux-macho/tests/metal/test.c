@@ -433,7 +433,7 @@ static void more_of_the_language(MtLibrary *l) {
   }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   formats();
   samplers();
   char *source = file("swift/fixtures/CheckShaders/Shaders.metal"), *second = file("tests/metal/more.metal");
@@ -444,6 +444,7 @@ int main(void) {
     drawing(l, more);
   }
   language();
+  if (argc > 1) llvm(argv[1]);
   apxm_release(l); apxm_release(more);
   free(source); free(second);
   printf(failures ? "%d of %d checks failed\n" : "%d failed, %d checks\n", failures, checks);

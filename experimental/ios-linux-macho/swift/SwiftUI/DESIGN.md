@@ -328,7 +328,7 @@ against `client/` prove behaviour, **not** compatibility with Xcode's builds: Co
 - pictures identical to a phone's: spacing, control sizes, glass, symbols and fonts differ. Tests that read text and order are the aim;
 - widgets, Live Activities and App Intents running by themselves: their names bind, nothing calls them;
 - an app that overrides `_makeView` itself: the override is never called, its body or a gap is shown;
-- Metal shaders, maps with streets and web pages beyond their text: gaps;
+- Metal shaders as effects and styles (they wait for compiled shaders, `frameworks/System/Metal/DESIGN.md`), maps with streets and web pages beyond their text: gaps;
 - behaviour that depends on the SDK an app was built with: not modelled; the version is in the app's header if it is needed;
 - App Store builds (encrypted), simulator builds.
 
