@@ -51,5 +51,7 @@ typedef struct {
 } ApxMedia;
 
 int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out);
+// What a sound says in ID3 tags (`key`: 'TIT2', ...) or FLAC's comments (`name`: "TITLE"): only `text`, there are no tracks. MediaTags.c
+int ApxMediaTags(const uint8_t *file, size_t size, ApxMedia **out);
 void ApxMediaClose(ApxMedia *m);
 #endif

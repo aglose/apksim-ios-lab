@@ -1,0 +1,107 @@
+// AVAssetResourceLoader: the app itself delivers the bytes of a film whose URL has a scheme of its own.
+#import "AVPlayer_Private.h"
+#import "ResourceLoader_Private.h"
+
+@implementation AVAssetResourceLoadingRequestor
+- (instancetype)_initApx { return [super init]; }
+- (BOOL)providesExpiredSessionReports { return NO; }
+@end
+@implementation AVAssetResourceLoadingContentInformationRequest
+- (instancetype)_initApx { return [super init]; }
+@end
+
+@implementation AVAssetResourceLoadingDataRequest {
+  __weak AVAssetResourceLoadingRequest *_request;
+}
+- (instancetype)_initApxWithRequest:(AVAssetResourceLoadingRequest *)request at:(int64_t)at length:(int64_t)n toEnd:(BOOL)toEnd {
+  if ((self = [super init])) {
+    _request = request;
+    _requestedOffset = at;
+    _requestedLength = (NSInteger)n;
+    _requestsAllDataToEndOfResource = toEnd;
+  }
+  return self;
+}
+- (long long)currentOffset {
+  AVAssetResourceLoadingRequest *r = _request;
+  @synchronized(r) {
+    return _requestedOffset + (long long)(r ? r->_apxData.length : 0);
+  }
+}
+- (void)respondWithData:(NSData *)data {
+  AVAssetResourceLoadingRequest *r = _request;
+  if (!r) return;
+  @synchronized(r) {
+    if (r.isFinished || r.isCancelled) return;
+    // UNDOCUMENTED: more than was asked for is left out.
+    NSUInteger room = (NSUInteger)_requestedLength - MIN((NSUInteger)_requestedLength, r->_apxData.length);
+    [r->_apxData appendData:data.length > room ? [data subdataWithRange:NSMakeRange(0, room)] : data];
+  }
+}
+@end
+
+@implementation AVAssetResourceLoadingRequest {
+ @package
+  dispatch_semaphore_t _done;
+  NSError *_error;
+}
+- (instancetype)_initApxWithURL:(NSURL *)url at:(int64_t)at length:(int64_t)n toEnd:(BOOL)toEnd info:(BOOL)info {
+  if ((self = [super init])) {
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:url];
+    [r setValue:[NSString stringWithFormat:@"bytes=%lld-%lld", (long long)at, (long long)(at + n - 1)] forHTTPHeaderField:@"Range"];
+    _request = r;
+    _requestor = [[AVAssetResourceLoadingRequestor alloc] _initApx];
+    _dataRequest = [[AVAssetResourceLoadingDataRequest alloc] _initApxWithRequest:self at:at length:n toEnd:toEnd];
+    if (info) _contentInformationRequest = [[AVAssetResourceLoadingContentInformationRequest alloc] _initApx];
+    _apxData = [NSMutableData data];
+    _done = dispatch_semaphore_create(0);
+  }
+  return self;
+}
+- (BOOL)_apxEnd:(NSError *)error cancelled:(BOOL)cancelled {  // NO: it had ended before
+  @synchronized(self) {
+    if (_finished || _cancelled) return NO;
+    _error = error;
+    if (cancelled) _cancelled = YES;
+    else _finished = YES;
+    _apxRedirect = cancelled ? nil : [_redirect copy];
+  }
+  dispatch_semaphore_signal(_done);
+  return YES;
+}
+- (void)finishLoading { [self _apxEnd:nil cancelled:NO]; }
+- (void)finishLoadingWithError:(NSError *)error {
+  [self _apxEnd:error ?: ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The app could not load the resource.") cancelled:NO];
+}
+- (void)_apxWait { dispatch_semaphore_wait(_done, DISPATCH_TIME_FOREVER); }
+@end
+
+@implementation AVAssetResourceRenewalRequest
+@end
+@implementation AVAssetResourceLoader
+- (instancetype)_initApx { return [super init]; }
+- (void)setDelegate:(id<AVAssetResourceLoaderDelegate>)delegate queue:(dispatch_queue_t)queue {
+  _delegate = delegate;
+  _delegateQueue = delegate ? queue ?: dispatch_get_main_queue() : nil;
+}
+- (NSError *)_apxLoad:(AVAssetResourceLoadingRequest *)request {
+  id<AVAssetResourceLoaderDelegate> delegate = _delegate;
+  NSError *refused = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorUnsupportedURL
+                                     userInfo:@{NSLocalizedDescriptionKey : @"unsupported URL", NSURLErrorFailingURLErrorKey : request.request.URL}];
+  if (!delegate) return refused;
+  dispatch_async(_delegateQueue, ^{
+    if (![delegate respondsToSelector:@selector(resourceLoader:shouldWaitForLoadingOfRequestedResource:)] ||
+        ![delegate resourceLoader:self shouldWaitForLoadingOfRequestedResource:request])
+      [request _apxEnd:refused cancelled:NO];
+  });
+  [request _apxWait];
+  return request->_error;
+}
+- (void)_apxCancel:(AVAssetResourceLoadingRequest *)request {
+  NSError *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil];
+  if (![request _apxEnd:error cancelled:YES]) return;
+  id<AVAssetResourceLoaderDelegate> delegate = _delegate;
+  if ([delegate respondsToSelector:@selector(resourceLoader:didCancelLoadingRequest:)])
+    dispatch_async(_delegateQueue, ^{ [delegate resourceLoader:self didCancelLoadingRequest:request]; });
+}
+@end

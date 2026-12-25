@@ -9,8 +9,18 @@ GAPS = {
     "AVFoundation: video pictures (no decoder in this build)",
     "AVFoundation: video of the kind 'vp09'",
     "AVFoundation: protected media (no FairPlay and no other keys)",
+    "AVFoundation: a sound without an end (a radio station: its time passes, nothing is loaded)",
+    "AVFoundation: a value of an asset that is asked for on the main thread, while its resource loader needs that thread to load it",
     "AVFoundation: HTTP Live Streaming (playlists are not read)",
 }
+asked = []
+
+
+def large(file):
+    """The clip with 5 MB between its beginning and its headers, which are at the end."""
+    data = file.read_bytes()
+    at = data.index(b"moov") - 4
+    return data[:at] + (5 << 20).to_bytes(4, "big") + b"free" + bytes((5 << 20) - 8) + data[at:]
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -19,12 +29,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def radio(self):
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            while True:
+                self.wfile.write(bytes(2000))
+                time.sleep(0.05)
+        except OSError:
+            pass
+
+    def ranged(self, body):
+        """/ranges/NAME: what `large` makes of the clip, in parts. GET /asked: what was asked for."""
+        wanted = self.headers.get("Range", "")
+        asked.append(f"{self.path} {wanted} {self.headers.get('X-Token')} {self.headers.get('User-Agent')} {self.headers.get('Cookie')}")
+        start, end = wanted.removeprefix("bytes=").split("-")
+        part = body[int(start):int(end) + 1]
+        self.send_response(206)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Range", f"bytes {start}-{int(start) + len(part) - 1}/{len(body)}")
+        self.send_header("Content-Length", str(len(part)))
+        self.end_headers()
+        self.wfile.write(part)
+
     def do_GET(self):
         name = self.path.split("/")[-1]
+        if name == "radio":
+            return self.radio()
+        if self.path.startswith("/ranges/"):
+            return self.ranged(large(CLIPS / name))
         file = CLIPS / name
         body, status = file.read_bytes() if file.exists() else b"nothing", 200 if file.exists() else 404
         if name == "live.m3u8":
             body, status = b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\none.ts\n", 200
+        if name == "asked":
+            body, status = "\n".join(asked).encode(), 200
         if name == "forbidden.mp4":
             status = 403
         if self.path.startswith("/slow/"):

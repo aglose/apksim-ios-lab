@@ -4,7 +4,7 @@
 //   pixels FILE NAME SCALE IDIOM DARK OUT        writes BGRA bytes and prints the asset
 //   data FILE NAME OUT
 //   nib FILE                                     objects, keys and values
-//   film FILE                                    tracks, texts and length of an MPEG-4 or QuickTime file
+//   film FILE                                    tracks, texts and length of an MPEG-4 or QuickTime file, or a sound's texts
 //   picture FILE FRAMES OUT                      a GIF or PNG, animated or not: writes BGRA bytes and prints its frames
 //   rewrite FILE gif|png OUT                     reads and writes again
 //   cost FILE FRAMES                             reads it and draws the first frames and the last: peak MB, ms of CPU,
@@ -160,10 +160,11 @@ static const char *code(uint32_t c) {
   for (int i = 0; i < 4; i++) s[i] = (char)(c >> (24 - i * 8) & 255), s[i] = s[i] >= 32 && s[i] < 127 ? s[i] : '?';
   return c ? s : "-";
 }
+static bool is_sound(const uint8_t *b, size_t n) { return n >= 4 && (!memcmp(b, "ID3", 3) || !memcmp(b, "fLaC", 4)); }
 static int film(const uint8_t *b, size_t n) {
   Whole w = {b, n};
   ApxMedia *m;
-  int wrong = ApxMediaOpen(from_memory, &w, (int64_t)n, &m);
+  int wrong = is_sound(b, n) ? ApxMediaTags(b, n, &m) : ApxMediaOpen(from_memory, &w, (int64_t)n, &m);
   if (wrong) return quiet ? 1 : (printf("no film: %d\n", wrong), 1);
   volatile uint32_t sum = 0;  // reads all bytes that it points to
   for (int i = 0; i < m->count; i++) {
@@ -549,7 +550,7 @@ int main(int argc, char **argv) {
         }
         if (image) keep_small(m, size);
         parsed += !(image                                       ? picture(m, size, rnd() % 4 ? 10000 : 1, NULL)
-                    : is_film(b, n)                             ? film(m, size)
+                    : is_film(b, n) || is_sound(b, n)           ? film(m, size)
                     : n >= 10 && !memcmp(b, "NIBArchive", 10) ? nib(m, size)
                                                                 : car(m, size, 40));
         free(m);

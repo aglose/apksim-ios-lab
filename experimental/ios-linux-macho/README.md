@@ -270,12 +270,16 @@ The Objective-C checks need no Swift libraries.
 - **Films and sounds** (AVPlayer) play without their pictures: there is no decoder in this build, and no loudspeaker. Time passes, items get ready, end,
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
   would be, with the line "No video decoder: H.264 1280x720" and a gap in the log. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
-  fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. A film from a server is downloaded as a whole first. An item fails, each with a gap of
-  its own, for protected tracks, for codecs that iOS has no decoder for (VP9, AV1) and for HTTP Live Streaming; pictures from
+  fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. From a server only the parts that are needed are
+  asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, cookies and user agent;
+  URLs with a scheme of the app's own go to its `AVAssetResourceLoader`. A station that never ends counts as live. Titles, artists and covers are
+  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry. An item
+  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video, for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound`. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
   five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
-  server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files.
+  server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
+  and tags.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both

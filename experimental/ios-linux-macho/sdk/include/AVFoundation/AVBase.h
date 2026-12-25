@@ -33,6 +33,11 @@ typedef NSString *AVMediaType NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMediaType const AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeText, AVMediaTypeMetadata,
     AVMediaTypeMuxed;
 typedef NSString *AVFileType NS_TYPED_ENUM;
+typedef NSString *AVMetadataKeySpace NS_TYPED_ENUM;
+typedef NSString *AVMetadataFormat NS_TYPED_ENUM;
+typedef NSString *AVMetadataKey NS_TYPED_ENUM;
+typedef NSString *AVMetadataIdentifier NS_TYPED_ENUM;
+typedef NSString *AVMetadataExtraAttributeKey NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVFileType const AVFileTypeQuickTimeMovie NS_SWIFT_NAME(mov);
 FOUNDATION_EXPORT AVFileType const AVFileTypeMPEG4 NS_SWIFT_NAME(mp4);
 FOUNDATION_EXPORT AVFileType const AVFileTypeAppleM4A NS_SWIFT_NAME(m4a);

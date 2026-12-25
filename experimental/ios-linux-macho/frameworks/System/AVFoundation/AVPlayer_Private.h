@@ -27,8 +27,12 @@ void ApxMediaNoPictures(void);  // the gap
   NSError *_problem;  // why it cannot be played, though it was read
   CMTime _duration;
   NSArray<AVAssetTrack *> *_tracks;
+  NSArray<AVMetadataItem *> *_metadata;
   NSMutableArray<dispatch_block_t> *_waiting;
 }
+- (BOOL)_apxServes;  // its bytes come from a server or from the app
+- (int)_apxRequests:(int64_t *)bytes status:(int *)status;
+- (BOOL)_apxNeedsMain;  // while it loads, the main queue has to run
 - (void)_apxLoad:(dispatch_block_t)done;  // `done` runs on another thread, or at once when it is loaded already
 - (BOOL)_apxWait;                         // loads it if need be; NO when that failed
 - (void)_apxRead;                         // on the thread: fills in what is above
@@ -38,6 +42,11 @@ void ApxMediaNoPictures(void);  // the gap
 @end
 @interface AVAssetTrack ()
 - (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale;
+- (int)_apxGroup;  // tracks of one number are alternatives, 0: of none
+@end
+NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace keySpace);  // nil: that of iTunes or QuickTime
+@interface AVMediaSelection ()
+- (instancetype)_initApxWithAsset:(AVAsset *)asset;
 @end
 
 // ---- Items: each has a clock, which its player starts and stops ----

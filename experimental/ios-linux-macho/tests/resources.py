@@ -336,6 +336,13 @@ def films():
         ("in pieces", pieces, ["vide avc1 id 1 645/600 start 0 for 1.075 samples 33 of 3300 bytes, least 5 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "1.075 s in pieces"]),
         ("in pieces, with an index", mm.film([mm.video(tables=False)], 0, [mm.extends()], last=mm.index(1000, [1500, 2500]) + mm.fragment(1, 0, 30)),
          ["vide avc1 id 1 0/600 start 0 for 4 samples 0 of 0 bytes, least 0 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "4 s in pieces"]),
+        ("ID3 2.3", mm.id3([(b"TIT2", b"\0Caf\xe9\0"), (b"TPE1", b"\1" + "Größe 𝄞".encode("utf-16")), (b"TXXX", b"\0a\0b"), (b"COMM", b"\0engwhat\0A note"),
+                             (b"APIC", b"\0image/png\0\3front\0" + mm.PNG)]),
+         ["text TIT2  type 1 Café", "text TPE1  type 1 Größe 𝄞", "text COMM  type 1 A note", "text APIC  type 14 ", "0 s"]),
+        ("ID3 2.4, unsynchronised", mm.id3([(b"TALB", b"\3" + "Älbum".encode()), (b"APIC", b"\0image/jpeg\0\3\0\xff\xd8\xff" + b"\xff\0" * 4)], 4, 0x80),
+         ["text TALB  type 1 Älbum", "text APIC  type 13 ", "0 s"]),
+        ("ID3 2.2", mm.id3([(b"TT2", b"\2\0O\0l\0d"), (b"PIC", b"\0PNG\3\0" + mm.PNG)], 2), ["text TIT2  type 1 Old", "text APIC  type 14 ", "0 s"]),
+        ("FLAC", mm.flac({"title": "One=Two", "ARTIST": "Someone"}), ["text - TITLE type 1 One=Two", "text - ARTIST type 1 Someone", "text APIC  type 14 ", "0 s"]),
         ("cut off behind its headers", both[:-40], None),
         ("cut off in its headers", both[:200], ["no film: 2"]),
         ("a text", b"This is no film at all, and it never was.", ["no film: 1"]),
@@ -664,6 +671,7 @@ def main():
             IMAGES / "Gif.c",
             IMAGES / "Png.c",
             MEDIA / "MediaFile.c",
+            MEDIA / "MediaTags.c",
         ]
         libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc", "inflateInit2_"))]
         subprocess.run(

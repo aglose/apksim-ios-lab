@@ -24,7 +24,108 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 - (float)currentVideoFrameRate { return 0; }  // no picture is ever shown
 @end
 
-@implementation AVPlayerItem
+// ---- Logs ----
+@interface AVPlayerItemAccessLogEvent ()
+@property (nonatomic, readwrite) NSInteger numberOfMediaRequests;
+@property (nonatomic, readwrite, nullable) NSDate *playbackStartDate;
+@property (nonatomic, readwrite, nullable) NSString *URI, *playbackSessionID, *playbackType;
+@property (nonatomic, readwrite) NSTimeInterval durationWatched, startupTime, segmentsDownloadedDuration;
+@property (nonatomic, readwrite) long long numberOfBytesTransferred;
+@end
+// What is negative is not known, as the documentation says.
+@implementation AVPlayerItemAccessLogEvent
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (NSString *)serverAddress { return [NSURL URLWithString:_URI ?: @""].host; }
+- (NSInteger)numberOfServerAddressChanges { return 0; }
+- (NSTimeInterval)playbackStartOffset { return 0; }
+- (NSInteger)numberOfStalls { return 0; }
+- (NSTimeInterval)transferDuration { return -1; }
+- (double)observedBitrate { return -1; }
+- (double)indicatedBitrate { return -1; }
+- (double)indicatedAverageBitrate { return -1; }
+- (double)averageVideoBitrate { return -1; }
+- (double)averageAudioBitrate { return -1; }
+- (NSInteger)numberOfDroppedVideoFrames { return -1; }
+- (NSInteger)downloadOverdue { return -1; }
+- (double)observedBitrateStandardDeviation { return -1; }
+- (NSInteger)mediaRequestsWWAN { return 0; }
+- (double)switchBitrate { return -1; }
+@end
+@implementation AVPlayerItemAccessLog
+- (instancetype)_initApxWithEvent:(AVPlayerItemAccessLogEvent *)event {
+  if ((self = [super init])) _events = @[ event ];
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
+@implementation AVPlayerItemErrorLogEvent
+- (instancetype)_initApxWithError:(NSError *)error url:(NSURL *)url status:(int)status session:(NSString *)session {
+  if ((self = [super init])) {
+    _date = [NSDate date];
+    _URI = url.absoluteString;
+    _playbackSessionID = session;
+    _errorStatusCode = status >= 400 ? status : error.code;
+    _errorDomain = error.domain;
+    _errorComment = error.localizedDescription;
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (NSString *)serverAddress { return [NSURL URLWithString:_URI ?: @""].host; }
+@end
+@implementation AVPlayerItemErrorLog
+- (instancetype)_initApxWithEvent:(AVPlayerItemErrorLogEvent *)event {
+  if ((self = [super init])) _events = @[ event ];
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
+
+@implementation AVPlayerItem {
+  AVMutableMediaSelection *_selection;
+  NSDate *_firstPlayed;
+  double _prepared, _startup, _watched;  // _watched: seconds of the clock on the wall, without the present run
+  double _runs;                          // since when it runs, 0 when it stands
+  NSString *_session;
+  AVPlayerItemErrorLog *_errorLog;
+}
+// UNDOCUMENTED: that files on the device have no log, and what is in the log of a plain file from a server.
+- (AVPlayerItemAccessLog *)accessLog {
+  @synchronized(self) {
+    if (!_firstPlayed || !_asset._apxServes) return nil;
+    AVPlayerItemAccessLogEvent *e = [AVPlayerItemAccessLogEvent new];
+    int64_t bytes = 0;
+    int status = 0;
+    e.numberOfMediaRequests = [_asset _apxRequests:&bytes status:&status];
+    e.numberOfBytesTransferred = bytes;
+    e.playbackStartDate = _firstPlayed;
+    e.URI = [_asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)_asset).URL.absoluteString : nil;
+    e.playbackSessionID = _session;
+    e.playbackType = @"FILE";
+    e.durationWatched = _watched + (_runs ? MAX(0, apx_now() - _runs) : 0);
+    e.startupTime = _startup;
+    e.segmentsDownloadedDuration = CMTIME_IS_NUMERIC(_duration) ? CMTimeGetSeconds(_duration) : 0;
+    return [[AVPlayerItemAccessLog alloc] _initApxWithEvent:e];
+  }
+}
+- (AVPlayerItemErrorLog *)errorLog { return _errorLog; }
+- (void)_apxLogError:(NSError *)error {
+  if (!_asset._apxServes || ![_asset isKindOfClass:AVURLAsset.class]) return;
+  int64_t bytes;
+  int status = 0;
+  [_asset _apxRequests:&bytes status:&status];
+  _errorLog = [[AVPlayerItemErrorLog alloc] _initApxWithEvent:[[AVPlayerItemErrorLogEvent alloc] _initApxWithError:error url:((AVURLAsset *)_asset).URL status:status session:_session]];
+  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewErrorLogEntryNotification object:self];
+}
+- (AVMediaSelection *)currentMediaSelection { return [_selection copy]; }
+- (void)selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group {
+  [_selection selectMediaOption:option inMediaSelectionGroup:group];
+  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemMediaSelectionDidChangeNotification object:self];
+}
+- (void)selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)group {
+  NSArray *best = [AVMediaSelectionGroup mediaSelectionOptionsFromArray:group.options filteredAndSortedAccordingToPreferredLanguages:NSLocale.preferredLanguages];
+  [self selectMediaOption:best.firstObject ?: group.defaultOption inMediaSelectionGroup:group];
+}
 + (instancetype)playerItemWithURL:(NSURL *)url { return [[self alloc] initWithURL:url]; }
 + (instancetype)playerItemWithAsset:(AVAsset *)asset { return [[self alloc] initWithAsset:asset]; }
 + (instancetype)playerItemWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray *)keys {
@@ -39,6 +140,9 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVPlayerItem initWithAsset:automaticallyLoadedAssetKeys:]: invalid parameter not satisfying: asset"];
   if ((self = [super init])) {
     _asset = asset;
+    _selection = [[AVMutableMediaSelection alloc] _initApxWithAsset:asset];
+    _externalMetadata = @[];
+    _session = NSUUID.UUID.UUIDString;
     _automaticallyLoadedAssetKeys = [keys copy] ?: @[];
     _tracks = @[];
     _duration = kCMTimeIndefinite;
@@ -60,6 +164,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   i->_preferredPeakBitRateForExpensiveNetworks = _preferredPeakBitRateForExpensiveNetworks;
   i->_preferredMaximumResolution = _preferredMaximumResolution;
   i->_preferredMaximumResolutionForExpensiveNetworks = _preferredMaximumResolutionForExpensiveNetworks;
+  i->_externalMetadata = _externalMetadata;
   i->_audioTimePitchAlgorithm = _audioTimePitchAlgorithm;
   return i;
 }
@@ -69,6 +174,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   @synchronized(self) {
     if (_loading) return;
     _loading = YES;
+    _prepared = apx_now();
   }
   AVAsset *asset = _asset;
   __weak AVPlayerItem *weak = self;
@@ -81,6 +187,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   NSError *wrong = _asset->_state == AVKeyValueStatusLoaded ? _asset->_problem : _asset->_error;
   [player _apxGotReady];
   if (wrong) {
+    [self _apxLogError:wrong];
     SET("error", _error, wrong);
     SET("status", _status, AVPlayerItemStatusFailed);
     void (^sought)(BOOL) = _sought;
@@ -160,7 +267,13 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     _place = place;
     _started = when;
     _speed = speed;
+    if (_runs) _watched += MAX(0, apx_now() - _runs);
+    _runs = speed ? when : 0;
+    if (_firstPlayed || !speed) return;
+    _firstPlayed = [NSDate date];
+    _startup = apx_now() - _prepared;
   }
+  if (_asset._apxServes) ApxOnMain(^{ [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewAccessLogEntryNotification object:self]; });
 }
 - (CMTime)currentTime {
   @synchronized(self) {

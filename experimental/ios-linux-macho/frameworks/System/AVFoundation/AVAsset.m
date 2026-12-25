@@ -2,6 +2,7 @@
 #import "AVPlayer_Private.h"
 #import "AudioFile_Private.h"
 #import "MediaSource.h"
+#import "ResourceLoader_Private.h"
 
 NSString *const AVURLAssetPreferPreciseDurationAndTimingKey = @"AVURLAssetPreferPreciseDurationAndTimingKey";
 AVMediaType const AVMediaTypeVideo = @"vide", AVMediaTypeAudio = @"soun", AVMediaTypeText = @"text", AVMediaTypeMetadata = @"meta", AVMediaTypeMuxed = @"muxx";
@@ -64,6 +65,9 @@ static BOOL knowsSound(UInt32 format) {
   }
   return self;
 }
+- (NSArray *)metadata { return @[]; }  // of single tracks nothing is read
+- (NSArray *)commonMetadata { return @[]; }
+- (int)_apxGroup { return (int)_t.group; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)error {  // who has the track has all of it
   if (error) *error = nil;
@@ -183,8 +187,20 @@ static void readAsset(void *asset) {
   [_change unlock];
   for (dispatch_block_t block in told) block();
 }
+- (BOOL)_apxServes { return NO; }
+- (int)_apxRequests:(int64_t *)bytes status:(int *)status { return 0; }
+- (BOOL)_apxNeedsMain { return NO; }
 - (BOOL)_apxWait {
   [self _apxLoad:nil];
+  if (apx_is_main_thread() && self._apxNeedsMain) {  // on a phone the app would hang here
+    [_change lock];
+    BOOL loading = _state <= AVKeyValueStatusLoading;
+    [_change unlock];
+    if (loading) {
+      apx_gap("AVFoundation: a value of an asset that is asked for on the main thread, while its resource loader needs that thread to load it");
+      return NO;
+    }
+  }
   [_change lock];
   while (_state <= AVKeyValueStatusLoading) [_change wait];
   BOOL fine = _state == AVKeyValueStatusLoaded;
@@ -192,6 +208,34 @@ static void readAsset(void *asset) {
   return fine;
 }
 - (CMTime)duration { return [self _apxWait] ? _duration : kCMTimeZero; }
+- (NSArray *)metadata { return [self _apxWait] && _metadata ? _metadata : @[]; }
+- (NSArray *)commonMetadata {
+  NSMutableArray *all = [NSMutableArray array];
+  for (AVMetadataItem *i in self.metadata) if (i.commonKey) [all addObject:i];
+  return all;
+}
+static AVMetadataFormat formatOf(AVMetadataItem *i) {
+  NSString *s = i.keySpace;
+  return [s isEqual:AVMetadataKeySpaceiTunes] ? AVMetadataFormatiTunesMetadata : [s isEqual:AVMetadataKeySpaceID3] ? AVMetadataFormatID3Metadata
+         : [s isEqual:AVMetadataKeySpaceQuickTimeMetadata] ? AVMetadataFormatQuickTimeMetadata : AVMetadataFormatUnknown;
+}
+- (NSArray *)availableMetadataFormats {
+  NSMutableOrderedSet *all = [NSMutableOrderedSet orderedSet];
+  for (AVMetadataItem *i in self.metadata) [all addObject:formatOf(i)];
+  return all.array;
+}
+- (NSArray *)metadataForFormat:(AVMetadataFormat)format {
+  NSMutableArray *all = [NSMutableArray array];
+  for (AVMetadataItem *i in self.metadata) if ([formatOf(i) isEqual:format]) [all addObject:i];
+  return all;
+}
+- (AVMetadataItem *)creationDate {
+  return [AVMetadataItem metadataItemsFromArray:self.metadata withKey:AVMetadataCommonKeyCreationDate keySpace:AVMetadataKeySpaceCommon].firstObject;
+}
+- (NSString *)lyrics {
+  for (AVMetadataItem *i in self.metadata) if ([@[ @"©lyr", @"USLT", @"LYRICS" ] containsObject:i.key]) return i.stringValue;
+  return nil;
+}
 - (float)preferredRate { return 1; }
 - (float)preferredVolume { return 1; }
 - (CGAffineTransform)preferredTransform { return CGAffineTransformIdentity; }
@@ -226,6 +270,9 @@ static void readAsset(void *asset) {
 }
 - (void)loadTracksWithMediaCharacteristic:(AVMediaCharacteristic)c completionHandler:(void (^)(NSArray<AVAssetTrack *> *, NSError *))handler {
   [self _apxGive:handler value:^{ return [self tracksWithMediaCharacteristic:c]; }];
+}
+- (void)loadMetadataForFormat:(AVMetadataFormat)format completionHandler:(void (^)(NSArray<AVMetadataItem *> *, NSError *))handler {
+  [self _apxGive:handler value:^{ return [self metadataForFormat:format]; }];
 }
 - (BOOL)isPlayable { return [self _apxWait] && !_problem && _tracks.count; }
 - (BOOL)isReadable { return NO; }  // there is no AVAssetReader
@@ -276,6 +323,29 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
 @implementation AVURLAsset {
   NSDictionary *_options;
   ApxMediaSource *_source;
+  AVAssetResourceLoader *_loader;
+}
+- (AVAssetResourceLoader *)resourceLoader {
+  @synchronized(self) {
+    if (!_loader) _loader = [[AVAssetResourceLoader alloc] _initApx];
+    return _loader;
+  }
+}
+- (BOOL)_apxServes { return !_URL.isFileURL; }
+- (BOOL)_apxNeedsMain {
+  @synchronized(self) {
+    return _loader.delegateQueue == dispatch_get_main_queue();
+  }
+}
+- (int)_apxRequests:(int64_t *)bytes status:(int *)status {
+  ApxMediaSource *s;
+  @synchronized(self) {
+    s = _source;
+  }
+  if (!s) return 0;
+  *bytes = s->_transferred;
+  *status = s->_status;
+  return s->_requests;
 }
 + (NSArray *)audiovisualTypes {
   return @[ AVFileTypeMPEG4, AVFileTypeAppleM4V, AVFileTypeAppleM4A, AVFileTypeQuickTimeMovie, AVFileTypeMPEGLayer3, AVFileTypeWAVE,
@@ -322,15 +392,16 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   BOOL loading = _state == AVKeyValueStatusLoading;
   [_change unlock];
   if (!loading) return;
-  [source cancel];
   [self _apxEnd:AVKeyValueStatusCancelled error:ApxMediaError(AVErrorOperationCancelled, @"Operation Cancelled", @"The loading was cancelled.")];
+  [source cancel];
 }
 - (void)_apxRead {
-  ApxMediaSource *source = ApxMediaSourceOf(_URL, _options);
+  ApxMediaSource *source = ApxMediaSourceOf(_URL, _options, _loader);
   @synchronized(self) {
     _source = source;
   }
   NSError *error = [source open] ? [self _apxReadFrom:source] : source->_error ?: cannotOpen(NO);
+  [source close];
   [self _apxEnd:error ? AVKeyValueStatusFailed : AVKeyValueStatusLoaded error:error];
 }
 static BOOL isPlaylist(ApxMediaSource *s) {
@@ -339,6 +410,14 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 }
 - (NSError *)_apxReadFrom:(ApxMediaSource *)source {
   ApxMedia *m;
+  if (source->_live) {
+    apx_gap("AVFoundation: a sound without an end (a radio station: its time passes, nothing is loaded)");
+    ApxMediaTrack t = {.id = 1, .kind = 'soun', .codec = [source->_type hasPrefix:@"audio/aac"] ? 'mp4a' : '.mp3', .enabled = 1, .volume = 1,
+                       .matrix = {1, 0, 0, 1}, .timescale = 44100, .rate = 44100, .channels = 2};
+    _duration = kCMTimeIndefinite;
+    _tracks = @[ [[AVAssetTrack alloc] _initApxWithAsset:self track:&t scale:44100] ];
+    return nil;
+  }
   int wrong = ApxMediaOpen(readSource, (__bridge void *)source, source->_length, &m);
   if (wrong == ApxMediaUnread) return source->_error ?: cannotOpen(YES);
   if (wrong && wrong != ApxMediaUnknown) return cannotOpen(YES);
@@ -346,6 +425,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   if (!wrong) {
     _duration = CMTimeMake(m->ticks, (int32_t)m->timescale);
     for (int i = 0; i < m->count; i++) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:m->tracks + i scale:(int32_t)m->timescale]];
+    _metadata = ApxMetadataOf(m, nil);
     ApxMediaClose(m);
   } else {
     if (isPlaylist(source)) {
@@ -362,6 +442,10 @@ static BOOL isPlaylist(ApxMediaSource *s) {
     if (info.format == kAudioFormatMPEG4AAC) t.codec = 'mp4a';
     _duration = CMTimeMake(t.ticks, (int32_t)t.timescale);
     [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&t scale:(int32_t)t.timescale]];
+    if (!ApxMediaTags(all.bytes, all.length, &m)) {
+      _metadata = ApxMetadataOf(m, info.format == kAudioFormatFLAC ? AVMetadataKeySpaceAudioFile : AVMetadataKeySpaceID3);
+      ApxMediaClose(m);
+    }
   }
   _tracks = tracks;
   [self _apxJudge];

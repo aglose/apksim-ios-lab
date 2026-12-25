@@ -15,8 +15,148 @@ typedef NS_ENUM(NSInteger, AVKeyValueStatus) {
 - (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError *_Nullable *_Nullable)outError;
 - (void)loadValuesAsynchronouslyForKeys:(NSArray<NSString *> *)keys completionHandler:(nullable void (^)(void))handler;
 @end
-@class AVAsset, AVPlayer, AVPlayerItem;
+@class AVAsset, AVPlayer, AVPlayerItem, AVAssetResourceLoader, AVAssetResourceLoadingRequest;
 typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
+
+// What is known of a film or a sound: title, artist, picture. Read from MPEG-4 and QuickTime files, ID3 tags and FLAC.
+@interface AVMetadataItem : NSObject <NSCopying, NSMutableCopying, AVAsynchronousKeyValueLoading>
+@property (nonatomic, readonly, copy, nullable) AVMetadataIdentifier identifier;
+@property (nonatomic, readonly, copy, nullable) NSString *extendedLanguageTag;
+@property (nonatomic, readonly, copy, nullable) NSLocale *locale;
+@property (nonatomic, readonly) CMTime time;
+@property (nonatomic, readonly) CMTime duration;
+@property (nonatomic, readonly, copy, nullable) NSString *dataType;
+@property (nonatomic, readonly, copy, nullable) id<NSObject, NSCopying> value;
+@property (nonatomic, readonly, copy, nullable) NSDictionary<AVMetadataExtraAttributeKey, id> *extraAttributes;
+@property (nonatomic, readonly, nullable) NSDate *startDate;
+@property (nonatomic, readonly, nullable) NSString *stringValue;
+@property (nonatomic, readonly, nullable) NSNumber *numberValue;
+@property (nonatomic, readonly, nullable) NSDate *dateValue;
+@property (nonatomic, readonly, nullable) NSData *dataValue;
+@property (nonatomic, readonly, copy, nullable) id<NSObject, NSCopying> key;
+@property (nonatomic, readonly, copy, nullable) AVMetadataKey commonKey;
+@property (nonatomic, readonly, copy, nullable) AVMetadataKeySpace keySpace;
++ (nullable AVMetadataIdentifier)identifierForKey:(id)key keySpace:(AVMetadataKeySpace)keySpace;
++ (nullable AVMetadataKeySpace)keySpaceForIdentifier:(AVMetadataIdentifier)identifier NS_SWIFT_NAME(keySpace(forIdentifier:));
++ (nullable id)keyForIdentifier:(AVMetadataIdentifier)identifier NS_SWIFT_NAME(key(forIdentifier:));
++ (NSArray<AVMetadataItem *> *)metadataItemsFromArray:(NSArray<AVMetadataItem *> *)metadataItems filteredByIdentifier:(AVMetadataIdentifier)identifier;
++ (NSArray<AVMetadataItem *> *)metadataItemsFromArray:(NSArray<AVMetadataItem *> *)metadataItems
+                                              withKey:(nullable id)key
+                                             keySpace:(nullable AVMetadataKeySpace)keySpace;
++ (NSArray<AVMetadataItem *> *)metadataItemsFromArray:(NSArray<AVMetadataItem *> *)metadataItems
+            filteredAndSortedAccordingToPreferredLanguages:(NSArray<NSString *> *)preferredLanguages;
+@end
+@interface AVMutableMetadataItem : AVMetadataItem
+@property (nonatomic, readwrite, copy, nullable) AVMetadataIdentifier identifier;
+@property (nonatomic, readwrite, copy, nullable) NSString *extendedLanguageTag;
+@property (nonatomic, readwrite, copy, nullable) NSLocale *locale;
+@property (nonatomic, readwrite) CMTime time;
+@property (nonatomic, readwrite) CMTime duration;
+@property (nonatomic, readwrite, copy, nullable) NSString *dataType;
+@property (nonatomic, readwrite, copy, nullable) id<NSObject, NSCopying> value;
+@property (nonatomic, readwrite, copy, nullable) NSDictionary<AVMetadataExtraAttributeKey, id> *extraAttributes;
+@property (nonatomic, readwrite, nullable) NSDate *startDate;
+@property (nonatomic, readwrite, copy, nullable) id<NSObject, NSCopying> key;
+@property (nonatomic, readwrite, copy, nullable) AVMetadataKeySpace keySpace;
++ (AVMutableMetadataItem *)metadataItem;
+@end
+
+// ---- Tracks that are alternatives to each other: languages, subtitles. Subtitles are not drawn. ----
+@interface AVMediaSelectionOption : NSObject <NSCopying>
+@property (nonatomic, readonly) AVMediaType mediaType;
+@property (nonatomic, readonly) NSArray<NSNumber *> *mediaSubTypes;
+- (BOOL)hasMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic;
+@property (nonatomic, readonly, getter=isPlayable) BOOL playable;
+@property (nonatomic, readonly, nullable) NSString *extendedLanguageTag;
+@property (nonatomic, readonly, nullable) NSLocale *locale;
+@property (nonatomic, readonly) NSArray<AVMetadataItem *> *commonMetadata;
+@property (nonatomic, readonly) NSString *displayName;
+- (NSString *)displayNameWithLocale:(NSLocale *)locale NS_SWIFT_NAME(displayName(with:));
+- (nullable AVMediaSelectionOption *)associatedMediaSelectionOptionInMediaSelectionGroup:(id)mediaSelectionGroup;
+@end
+@interface AVMediaSelectionGroup : NSObject <NSCopying>
+@property (nonatomic, readonly) NSArray<AVMediaSelectionOption *> *options;
+@property (nonatomic, readonly, nullable) AVMediaSelectionOption *defaultOption;
+@property (nonatomic, readonly) BOOL allowsEmptySelection;
++ (NSArray<AVMediaSelectionOption *> *)playableMediaSelectionOptionsFromArray:(NSArray<AVMediaSelectionOption *> *)mediaSelectionOptions
+    NS_SWIFT_NAME(playableMediaSelectionOptions(from:));
++ (NSArray<AVMediaSelectionOption *> *)mediaSelectionOptionsFromArray:(NSArray<AVMediaSelectionOption *> *)mediaSelectionOptions
+                                                           withLocale:(NSLocale *)locale NS_SWIFT_NAME(mediaSelectionOptions(from:with:));
++ (NSArray<AVMediaSelectionOption *> *)mediaSelectionOptionsFromArray:(NSArray<AVMediaSelectionOption *> *)mediaSelectionOptions
+                       filteredAndSortedAccordingToPreferredLanguages:(NSArray<NSString *> *)preferredLanguages
+    NS_SWIFT_NAME(mediaSelectionOptions(from:filteredAndSortedAccordingToPreferredLanguages:));
++ (NSArray<AVMediaSelectionOption *> *)mediaSelectionOptionsFromArray:(NSArray<AVMediaSelectionOption *> *)mediaSelectionOptions
+                                          withMediaCharacteristics:(NSArray<AVMediaCharacteristic> *)mediaCharacteristics
+    NS_SWIFT_NAME(mediaSelectionOptions(from:withMediaCharacteristics:));
++ (NSArray<AVMediaSelectionOption *> *)mediaSelectionOptionsFromArray:(NSArray<AVMediaSelectionOption *> *)mediaSelectionOptions
+                                       withoutMediaCharacteristics:(NSArray<AVMediaCharacteristic> *)mediaCharacteristics
+    NS_SWIFT_NAME(mediaSelectionOptions(from:withoutMediaCharacteristics:));
+@end
+@interface AVMediaSelection : NSObject <NSCopying, NSMutableCopying>
+@property (nonatomic, readonly, weak, nullable) AVAsset *asset;
+- (nullable AVMediaSelectionOption *)selectedMediaOptionInMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
+- (BOOL)mediaSelectionCriteriaCanBeAppliedAutomaticallyToMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
+@end
+@interface AVMutableMediaSelection : AVMediaSelection
+- (void)selectMediaOption:(nullable AVMediaSelectionOption *)mediaSelectionOption inMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
+@end
+
+// ---- Who delivers the bytes when the URL's scheme is the app's own ----
+@interface AVAssetResourceLoadingRequestor : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) BOOL providesExpiredSessionReports;
+@end
+@interface AVAssetResourceLoadingContentInformationRequest : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, copy, nullable) NSString *contentType;
+@property (nonatomic, readonly, nullable) NSArray<NSString *> *allowedContentTypes;
+@property (nonatomic) long long contentLength;
+@property (nonatomic, getter=isByteRangeAccessSupported) BOOL byteRangeAccessSupported;
+@property (nonatomic, copy, nullable) NSDate *renewalDate;
+@property (nonatomic, getter=isEntireLengthAvailableOnDemand) BOOL entireLengthAvailableOnDemand API_AVAILABLE(ios(16.0));
+@end
+@interface AVAssetResourceLoadingDataRequest : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) long long requestedOffset;
+@property (nonatomic, readonly) NSInteger requestedLength;
+@property (nonatomic, readonly) BOOL requestsAllDataToEndOfResource;
+@property (nonatomic, readonly) long long currentOffset;
+- (void)respondWithData:(NSData *)data;
+@end
+@interface AVAssetResourceLoadingRequest : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) NSURLRequest *request;
+@property (nonatomic, readonly) AVAssetResourceLoadingRequestor *requestor;
+@property (nonatomic, readonly, getter=isFinished) BOOL finished;
+@property (nonatomic, readonly, getter=isCancelled) BOOL cancelled;
+@property (nonatomic, readonly, nullable) AVAssetResourceLoadingContentInformationRequest *contentInformationRequest;
+@property (nonatomic, readonly, nullable) AVAssetResourceLoadingDataRequest *dataRequest;
+@property (nonatomic, copy, nullable) NSURLResponse *response;
+@property (nonatomic, copy, nullable) NSURLRequest *redirect;
+- (void)finishLoading;
+- (void)finishLoadingWithError:(nullable NSError *)error;
+@end
+@interface AVAssetResourceRenewalRequest : AVAssetResourceLoadingRequest
+@end
+@protocol AVAssetResourceLoaderDelegate <NSObject>
+@optional
+- (BOOL)resourceLoader:(AVAssetResourceLoader *)resourceLoader
+    shouldWaitForLoadingOfRequestedResource:(AVAssetResourceLoadingRequest *)loadingRequest;
+- (BOOL)resourceLoader:(AVAssetResourceLoader *)resourceLoader
+    shouldWaitForRenewalOfRequestedResource:(AVAssetResourceRenewalRequest *)renewalRequest;
+- (void)resourceLoader:(AVAssetResourceLoader *)resourceLoader didCancelLoadingRequest:(AVAssetResourceLoadingRequest *)loadingRequest;
+- (BOOL)resourceLoader:(AVAssetResourceLoader *)resourceLoader
+    shouldWaitForResponseToAuthenticationChallenge:(NSURLAuthenticationChallenge *)authenticationChallenge;
+- (void)resourceLoader:(AVAssetResourceLoader *)resourceLoader
+    didCancelAuthenticationChallenge:(NSURLAuthenticationChallenge *)authenticationChallenge;
+@end
+@interface AVAssetResourceLoader : NSObject  // asked only for schemes that the runner cannot load itself
+- (instancetype)init NS_UNAVAILABLE;
+- (void)setDelegate:(nullable id<AVAssetResourceLoaderDelegate>)delegate queue:(nullable dispatch_queue_t)delegateQueue;
+@property (nonatomic, readonly, weak, nullable) id<AVAssetResourceLoaderDelegate> delegate;
+@property (nonatomic, readonly, nullable) dispatch_queue_t delegateQueue;
+@property (nonatomic) BOOL preloadsEligibleContentKeys;
+@end
 @interface AVAssetTrack : NSObject <NSCopying, AVAsynchronousKeyValueLoading>
 - (instancetype)init NS_UNAVAILABLE;
 @property (nonatomic, readonly, weak, nullable) AVAsset *asset;
@@ -40,6 +180,8 @@ typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 @property (nonatomic, readonly) float nominalFrameRate;
 @property (nonatomic, readonly) CMTime minFrameDuration;
 @property (nonatomic, readonly) BOOL requiresFrameReordering;
+@property (nonatomic, readonly) NSArray<AVMetadataItem *> *commonMetadata;
+@property (nonatomic, readonly) NSArray<AVMetadataItem *> *metadata;
 @end
 FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @interface AVAsset : NSObject <NSCopying, AVAsynchronousKeyValueLoading>
@@ -66,6 +208,22 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @property (nonatomic, readonly) BOOL hasProtectedContent;
 @property (nonatomic, readonly) BOOL containsFragments;
 - (void)cancelLoading;
+@property (nonatomic, readonly, nullable) AVMetadataItem *creationDate;
+@property (nonatomic, readonly, nullable) NSString *lyrics;
+@property (nonatomic, readonly) NSArray<AVMetadataItem *> *commonMetadata;
+@property (nonatomic, readonly) NSArray<AVMetadataItem *> *metadata;
+@property (nonatomic, readonly) NSArray<AVMetadataFormat> *availableMetadataFormats;
+- (NSArray<AVMetadataItem *> *)metadataForFormat:(AVMetadataFormat)format;
+- (void)loadMetadataForFormat:(AVMetadataFormat)format
+            completionHandler:(void (^)(NSArray<AVMetadataItem *> *_Nullable, NSError *_Nullable))completionHandler API_AVAILABLE(ios(15.0));
+@end
+@interface AVAsset (AVAssetMediaSelection)
+@property (nonatomic, readonly) NSArray<AVMediaCharacteristic> *availableMediaCharacteristicsWithMediaSelectionOptions;
+- (nullable AVMediaSelectionGroup *)mediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic;
+- (void)loadMediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic
+                                    completionHandler:(void (^)(AVMediaSelectionGroup *_Nullable, NSError *_Nullable))completionHandler
+    API_AVAILABLE(ios(15.0));
+@property (nonatomic, readonly) AVMediaSelection *preferredMediaSelection;
 @end
 @interface AVURLAsset : AVAsset
 + (NSArray<AVFileType> *)audiovisualTypes;
@@ -74,6 +232,7 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 + (instancetype)URLAssetWithURL:(NSURL *)URL options:(nullable NSDictionary<NSString *, id> *)options;
 - (instancetype)initWithURL:(NSURL *)URL options:(nullable NSDictionary<NSString *, id> *)options;
 @property (nonatomic, readonly, copy) NSURL *URL;
+@property (nonatomic, readonly) AVAssetResourceLoader *resourceLoader;
 @end
 typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
   AVAssetImageGeneratorSucceeded,
@@ -119,6 +278,48 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @property (nonatomic, readonly) float currentVideoFrameRate;
 @end
+// What it took to load an item from a server or from the app. One event for all of an item.
+@interface AVPlayerItemAccessLogEvent : NSObject <NSCopying>
+@property (nonatomic, readonly) NSInteger numberOfMediaRequests;
+@property (nonatomic, readonly, nullable) NSDate *playbackStartDate;
+@property (nonatomic, readonly, nullable) NSString *URI;
+@property (nonatomic, readonly, nullable) NSString *serverAddress;
+@property (nonatomic, readonly) NSInteger numberOfServerAddressChanges;
+@property (nonatomic, readonly, nullable) NSString *playbackSessionID;
+@property (nonatomic, readonly) NSTimeInterval playbackStartOffset;
+@property (nonatomic, readonly) NSTimeInterval segmentsDownloadedDuration;
+@property (nonatomic, readonly) NSTimeInterval durationWatched;
+@property (nonatomic, readonly) NSInteger numberOfStalls;
+@property (nonatomic, readonly) long long numberOfBytesTransferred;
+@property (nonatomic, readonly) NSTimeInterval transferDuration;
+@property (nonatomic, readonly) double observedBitrate;
+@property (nonatomic, readonly) double indicatedBitrate;
+@property (nonatomic, readonly) double indicatedAverageBitrate;
+@property (nonatomic, readonly) double averageVideoBitrate;
+@property (nonatomic, readonly) double averageAudioBitrate;
+@property (nonatomic, readonly) NSInteger numberOfDroppedVideoFrames;
+@property (nonatomic, readonly) NSTimeInterval startupTime;
+@property (nonatomic, readonly) NSInteger downloadOverdue;
+@property (nonatomic, readonly) double observedBitrateStandardDeviation;
+@property (nonatomic, readonly, nullable) NSString *playbackType;
+@property (nonatomic, readonly) NSInteger mediaRequestsWWAN;
+@property (nonatomic, readonly) double switchBitrate;
+@end
+@interface AVPlayerItemAccessLog : NSObject <NSCopying>
+@property (nonatomic, readonly) NSArray<AVPlayerItemAccessLogEvent *> *events;
+@end
+@interface AVPlayerItemErrorLogEvent : NSObject <NSCopying>
+@property (nonatomic, readonly, nullable) NSDate *date;
+@property (nonatomic, readonly, nullable) NSString *URI;
+@property (nonatomic, readonly, nullable) NSString *serverAddress;
+@property (nonatomic, readonly, nullable) NSString *playbackSessionID;
+@property (nonatomic, readonly) NSInteger errorStatusCode;
+@property (nonatomic, readonly) NSString *errorDomain;
+@property (nonatomic, readonly, nullable) NSString *errorComment;
+@end
+@interface AVPlayerItemErrorLog : NSObject <NSCopying>
+@property (nonatomic, readonly) NSArray<AVPlayerItemErrorLogEvent *> *events;
+@end
 @interface AVPlayerItem : NSObject <NSCopying>
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)playerItemWithURL:(NSURL *)URL;
@@ -160,6 +361,12 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 - (BOOL)seekToDate:(NSDate *)date completionHandler:(nullable void (^)(BOOL finished))completionHandler;
 - (void)cancelPendingSeeks;
 - (void)stepByCount:(NSInteger)stepCount;
+- (nullable AVPlayerItemAccessLog *)accessLog;
+- (nullable AVPlayerItemErrorLog *)errorLog;
+@property (nonatomic, readonly) AVMediaSelection *currentMediaSelection;
+- (void)selectMediaOption:(nullable AVMediaSelectionOption *)mediaSelectionOption inMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
+- (void)selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
+@property (nonatomic, copy) NSArray<AVMetadataItem *> *externalMetadata;
 @end
 typedef NS_ENUM(NSInteger, AVPlayerStatus) { AVPlayerStatusUnknown, AVPlayerStatusReadyToPlay, AVPlayerStatusFailed }
     NS_SWIFT_NAME(AVPlayer.Status);

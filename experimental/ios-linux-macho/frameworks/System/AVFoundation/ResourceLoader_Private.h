@@ -1,0 +1,17 @@
+// Between a source of bytes and the app that delivers them.
+#ifndef APX_RESOURCELOADER_PRIVATE_H
+#define APX_RESOURCELOADER_PRIVATE_H
+#import <AVFoundation/AVFoundation.h>
+@interface AVAssetResourceLoadingRequest () {
+ @package
+  NSMutableData *_apxData;  // what has come so far
+  NSURLRequest *_apxRedirect;
+}
+- (instancetype)_initApxWithURL:(NSURL *)url at:(int64_t)at length:(int64_t)n toEnd:(BOOL)toEnd info:(BOOL)info;
+@end
+@interface AVAssetResourceLoader ()
+- (instancetype)_initApx;
+- (NSError *)_apxLoad:(AVAssetResourceLoadingRequest *)request;  // waits until it is finished; not from the delegate's queue
+- (void)_apxCancel:(AVAssetResourceLoadingRequest *)request;     // any thread
+@end
+#endif

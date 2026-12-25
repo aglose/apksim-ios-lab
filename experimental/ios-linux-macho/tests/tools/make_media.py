@@ -1,4 +1,4 @@
-"""Writes the headers of MPEG-4 and QuickTime files, for tests: no samples that anything could decode.
+"""Writes the headers of MPEG-4 and QuickTime files, and the texts of sounds, for tests: no samples that anything could decode.
 
     film(tracks, seconds, ...) -> bytes      tracks: video(...) and sound(...)
 """
@@ -93,3 +93,27 @@ def fragment(number, start, count, lengths=None):
 
 def index(scale, lengths):
     return full("sidx", 0, 0, struct.pack(">IIIIHH", 1, scale, 0, 0, 0, len(lengths)), *(struct.pack(">III", 8, n, 0) for n in lengths))
+
+
+PNG = b"\x89PNG\r\n\x1a\n and more"
+
+
+def id3(frames, version=3, flags=0):
+    def size(n, safe):
+        return bytes(n >> s & 127 for s in (21, 14, 7, 0)) if safe else struct.pack(">I", n)
+    body = b""
+    for name, data in frames:
+        if flags & 0x80 and version == 4:
+            data = data.replace(b"\xff", b"\xff\0")
+        body += name + (struct.pack(">I", len(data))[1:] if version == 2 else size(len(data), version == 4) + b"\0\0") + data
+    body += bytes(20)
+    return b"ID3" + bytes([version, 0, flags]) + size(len(body), True) + body
+
+
+def flac(texts):
+    def block(kind, data, last=False):
+        return bytes([kind | last << 7]) + struct.pack(">I", len(data))[1:] + data
+    words = [f"{k}={v}".encode() for k, v in texts.items()]
+    comments = struct.pack("<I", 4) + b"test" + struct.pack("<I", len(words)) + b"".join(struct.pack("<I", len(w)) + w for w in words)
+    picture = struct.pack(">II", 3, 9) + b"image/png" + bytes(4) + bytes(16) + struct.pack(">I", len(PNG)) + PNG
+    return b"fLaC" + block(0, bytes(34)) + block(4, comments) + block(6, picture, True)

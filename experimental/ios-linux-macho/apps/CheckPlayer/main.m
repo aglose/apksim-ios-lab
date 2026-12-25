@@ -1,7 +1,7 @@
 // AVFoundation's player without a decoder: assertions at launch, then a film on the screen for check.py.
 #import "Clips.h"
 
-#define PARTS(X) X(tracks) X(failures) X(pictures) X(order) X(loop) X(seeks) X(rates) X(observers) X(sources) X(queue) X(looper) X(layer)
+#define PARTS(X) X(tracks) X(failures) X(pictures) X(order) X(loop) X(seeks) X(rates) X(observers) X(sources) X(ranges) X(loader) X(radio) X(metadata) X(selection) X(queue) X(looper) X(layer)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 

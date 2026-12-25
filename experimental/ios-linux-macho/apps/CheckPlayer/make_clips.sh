@@ -20,6 +20,7 @@ make -display_rotation 270 -i plain.mov -c copy $exact turned.mov
 rm plain.mov
 make -f lavfi -i "$(tone 2)" $exact -c:a aac -b:a 24k -metadata title='A Tone' sound.m4a
 make -f lavfi -i "$(tone 2)" $exact -c:a libmp3lame -b:a 32k -metadata title='Another Tone' -id3v2_version 3 sound.mp3
+make -f lavfi -i "$(tone 1)" $exact -map 0:a -map 0:a -c:a aac -b:a 24k -metadata:s:a:0 language=eng -metadata:s:a:1 language=deu languages.mp4
 make -f lavfi -i "$(tone 1)" $exact -c:a flac sound.flac
 make -f lavfi -i "$(picture 160x90 25 1)" $exact -c:v libx265 -x265-params log-level=none:crf=40 -tag:v hvc1 -pix_fmt yuv420p hevc.mp4
 make -f lavfi -i "$(picture 160x90 25 1)" $exact -c:v libvpx-vp9 -crf 60 -b:v 0 -pix_fmt yuv420p unknown.mp4
