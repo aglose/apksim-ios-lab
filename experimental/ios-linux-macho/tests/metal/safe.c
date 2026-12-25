@@ -148,7 +148,7 @@ static void wrong_functions(const char *folder) {
   static const struct { const char *list; int which; const char *name, *no; float want; } cases[] = {
       {"air.visible", 0, "defined", NULL, 0}, {"air.visible", 1, "marked", NULL, 1073741824}, {"air.visible", 2, "sincos", "air.sincos", 0}, {"air.visible", 3, "expect", "llvm.expect", 0}, {"air.visible", 4, "saturated", "llvm.fptosi.sat", 0},
       {"air.visible", 5, "reduced", "llvm.vector.reduce", 0}, {"air.visible", 6, "overflow", "llvm.sadd.with.overflow", 0}, {"air.visible", 7, "nothing", NULL, 0}, {"air.visible", 8, "large", "a call with too many numbers", 0}, {"air.visible", 9, "late", NULL, 7},
-      {"air.visible", 10, "exchanged", NULL, 3 << 8 | 5 << 4 | 1}, {"air.visible", 11, "empty", NULL, 2}, {"air.visible", 12, "doubled", "air.sample_texture_2d", 0}, {"air.visible", 14, "packed", "air.pack", 0}, {"air.visible", 13, "calls", "a function of too many blocks", 0},
+      {"air.visible", 10, "exchanged", NULL, 3 << 8 | 5 << 4 | 1}, {"air.visible", 11, "empty", NULL, 2}, {"air.visible", 12, "doubled", "air.sample_texture_2d", 0}, {"air.visible", 14, "packed", "pack.unorm4x8", 0}, {"air.visible", 13, "calls", "a function of too many blocks", 0},
       {"air.vertex", 0, "position", "air.position", 0}, {"air.vertex", 1, "attribute", "air.vertex_input", 0}, {"air.fragment", 0, "color", "air.render_target", 0}, {"air.kernel", 0, "within", "a type within itself", 0}, {"air.kernel", 1, "branching", "too large", 0}};
   size_t n = 0;
   char *b = whole_file(folder, "wrong.bc", &n);

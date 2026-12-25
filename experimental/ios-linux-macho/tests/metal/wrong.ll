@@ -388,7 +388,9 @@ define void @branching(ptr addrspace(1) %p) {
 !none = !{}
 !0 = !{}
 declare i32 @air.pack.unorm4x8.v4f32()
+declare void @air.unpack.unorm4x8.v4f32(i32)
 define float @packed(float %x) {  ; what packs nothing
+  call void @air.unpack.unorm4x8.v4f32(i32 7)
   %a = call i32 @air.pack.unorm4x8.v4f32()
   %b = bitcast i32 %a to float
   ret float %b
