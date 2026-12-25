@@ -33,11 +33,11 @@ struct Places: VectorArithmetic {
   /// What an animation shows now instead of the places of the model.
   var places: Places? = nil
 
-  init(_ m: Model, _ size: CGSize, scroll: CGPoint = .zero) {
-    let turned = m.environment.layoutDirection == .rightToLeft, (kx, ky) = m.zoom
+  init(_ m: Model, _ size: CGSize, scroll: CGPoint = .zero, room: Room? = nil) {
+    let turned = m.environment.layoutDirection == .rightToLeft, (kx, ky) = m.zoom, room = room ?? m.room(size)
     model = m; self.size = size; isTurned = turned
-    x = m.x.map { Ruler(scale: $0, length: size.width * kx, flips: turned, scroll: scroll.x) }
-    y = m.y.map { Ruler(scale: $0, length: size.height * ky, flips: true, scroll: scroll.y) }
+    x = m.x.map { Ruler(scale: $0.with(room.x), length: size.width * kx, flips: turned, scroll: scroll.x) }
+    y = m.y.map { Ruler(scale: $0.with(room.y), length: size.height * ky, flips: true, scroll: scroll.y) }
   }
   func spot(_ i: Int) -> SIMD4<Double> { places?.at[model.marks[i].id] ?? model.spots[i].at }
 

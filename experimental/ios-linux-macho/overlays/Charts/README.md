@@ -26,9 +26,10 @@ the same marks, one for each element. `Proxy.swift` answers what an app asks, an
 
 - **Charts in three dimensions** (iOS 26): `Chart3D`, `SurfacePlot`, their content and `chartZ...`. The names are not in the library, and an app that
   reaches one gets the gap of a missing name. A mark with a `z` value reports a gap and is drawn without it.
-- `AnnotationOverflowResolution.Strategy.padScale` reports a gap and moves the annotation into the chart instead.
 - `compositingLayer(style:)` reports a gap and passes the content through.
 - VoiceOver's audio graph: there is no reader here. The accessibility elements of the marks are there, those of plotted functions are not.
+- `chartGesture` puts the gesture on a view over the plot. The app can ask the proxy for the plot's frame at once; but with a `GeometryProxy` from
+  outside of the chart the right place is known only when the gesture runs, as our `GeometryReader` has no place during its first layout.
 
 ## What is guessed
 
@@ -43,11 +44,21 @@ The documentation gives few numbers. What follows is from its pictures or chosen
 - Colors in order: blue, green, orange, purple, red, cyan, yellow, pink, indigo, mint, brown, teal.
 - An annotation is 4 points away and moved into the chart; over a sector it stands at the middle of the ring.
 - A selection lasts as long as the finger is down; a range is chosen by dragging and ends with a tap. On a chart that scrolls a drag scrolls.
+- A logarithmic scale that is to begin at zero or less begins at the power of ten below the data, and reports a gap. Without any value above zero
+  it goes from 1 to 10.
+- Values that are no numbers are left out, also of what they are stacked with.
+- Of an axis with more than 200 marks those are made that are near to what is seen, and no more than one for each point. They keep the index and
+  the count that they have among all.
+- Marks at every so many hours, minutes or seconds stand at the same times of the clock on each day, also when the clock is changed, if a day can
+  be divided so; at every five hours they are counted from the first midnight.
+- `NumberBins(range:count:)` of whole numbers makes bins that differ by one when the range cannot be divided evenly.
+- `padScale` leaves the domain as it is and gives it less of the plot, so that the annotation fits beside its mark.
+- A scroll that was aligned with a value rests at a whole pixel; the app is told the value.
 - What a value-aligned scroll does with its limit, and the steps of `NumberBins` without a count (Scott's rule).
 - The layout in memory of the types that apps hold directly is taken from the names that two published apps import (`swift/wanted/Charts.tsv`).
 
 ## Checks
 
-`CheckCharts` has 29 pages. Its check measures bars, stacks, curves, sectors and scales in pixels, reads the labels, touches, scrolls and animates
-the charts, gives them no data, single values and numbers that are none, and compares the gaps. Its pictures of each page, and of five in the dark,
+`CheckCharts` has 43 pages. Its check measures bars, stacks, curves, sectors and scales in pixels, reads the labels, touches, scrolls and animates
+the charts, gives them no data, single values, very many and numbers that are none, and compares the gaps. Its pictures of each page, and of five in the dark,
 are in `build/shots`. `swift/wanted/coverage.py` compares the names: all 131 that the two apps import are there.

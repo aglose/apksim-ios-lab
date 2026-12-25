@@ -167,7 +167,7 @@ struct Field {
   init(_ l: Text, _ d: _ApxDatum, unit: Calendar.Component, _ calendar: Calendar?) {
     label = l; datum = d
     let c = calendar ?? .autoupdatingCurrent
-    if case .date(let t) = d, let i = c.dateInterval(of: unit, for: Date(timeIntervalSinceReferenceDate: t)) {
+    if case .date(let t) = d, t.isFinite, let i = c.dateInterval(of: unit, for: Date(timeIntervalSinceReferenceDate: t)) {
       datum = .date(i.start.timeIntervalSinceReferenceDate); end = .date(i.end.timeIntervalSinceReferenceDate); self.unit = DateUnit(component: unit, calendar: c)
     }
   }

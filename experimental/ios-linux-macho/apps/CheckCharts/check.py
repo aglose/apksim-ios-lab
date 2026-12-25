@@ -1,8 +1,10 @@
 """Charts as an app uses it: each page is opened by its name, and what is drawn is measured in pixels, 2 for a point."""
+import os
 import re
 import time
 
-GAPS = {"Charts: AnnotationOverflowResolution.Strategy.padScale"}
+GAPS = {"Charts: a logarithmic scale from zero or less"}
+SLOW = float(os.environ.get("APKSIM_TEST_SLOW", "1"))
 BLUE, RED, GREEN, ORANGE = (0, 122, 255), (255, 59, 48), (52, 199, 89), (255, 149, 0)
 DARK = {"blue": (10, 132, 255), "green": (48, 209, 88)}
 
@@ -412,7 +414,12 @@ def functions(app):
     right = label(app, "1.0")[0] - 8
     r = middle - up
     x = wide("0", middle + r - 4)
-    app.expect(abs(x + (right - x) - right) < 1 and line(x + (right - x) * 0.7071, middle - r * 0.7071), "the circle")
+    ends = [n.rect for n in app.nodes() if n.role == "StaticText" and n.text == "-1.0" and n.rect[1] > zero + 300]
+    left, below = min(r[0] for r in ends) - 8, min(r[1] + r[3] for r in ends) / 2
+    app.expect(abs(x - (left + right) / 2) < 3 and abs(middle - (up + below) / 2) < 3, f"zero is in the middle: {left} {x} {right}, {up} {middle} {below}")
+    for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7071, 0.7071), (-0.7071, 0.7071), (0.7071, -0.7071), (-0.7071, -0.7071)):
+        app.expect(line(x + (right - x) * a, middle - r * b), f"the circle at {a}, {b}")
+    app.expect(not line(x, middle), "and nothing in its middle")
 
 
 def own(app):
@@ -434,6 +441,246 @@ def bins(app):
     app.wait_text("whole [0, 25, 50, 75, 100] 3 1")
     m = sorted(r[2] for r in marks(app))
     app.expect(len(m) == 10 and all(0 <= b[0] - a[2] <= 4 for a, b in zip(m, m[1:])), f"side by side: {m}")
+
+
+def across(m):
+    return [(r[2][0] + r[2][2]) / 2 for r in m]
+
+
+def even(app, x, what):
+    steps = [b - a for a, b in zip(x, x[1:])]
+    app.expect(steps and min(steps) > 10 and max(steps) - min(steps) <= 2, f"{what}: {x}")
+
+
+def logzero(app):
+    """Logarithmic scales without a value above zero, or told to begin at zero or less, are there with their lines."""
+    page(app, "LogZero")
+    m, t = marks(app), texts(app)
+    app.expect(t[:5] == ["a", "1", "2", "5", "10"], f"with no value from 1 to 10: {t[:5]}")
+    for n, what in ((0, "from 0"), (3, "from -10")):
+        app.expect([r[0] for r in m[n:n + 3]] == ["20", "200", "700"], f"{m}")
+        x = across(m)[n:n + 3]
+        app.expect(abs((x[1] - x[0]) / 300 - 1) < 0.02 and abs(x[0] - 93 - 90.3) < 4, f"{what}: a tenfold is half of the plot from 10 to 1000: {x}")
+    app.expect([x for x in t if x == "1,000"] == ["1,000"] * 2, f"{t}")
+    small, big = (r[2][2] - r[2][0] for r in m[-2:])
+    app.expect(big > 2 * small, f"a size on such a scale: {small} {big}")
+    app.expect("Charts: a logarithmic scale from zero or less" in app.gaps(), "it says so")
+
+
+def bent(app):
+    page(app, "Bent")
+    x = across(marks(app))
+    for n, what in ((slice(0, 4), "the third root of cubes"), (slice(4, 9), "a symmetric logarithm"), (slice(9, 12), "one with a slope of ten"), (slice(12, 15), "roots on both sides of zero")):
+        even(app, x[n], what)
+    app.expect(abs(x[0] - 93) <= 1 and abs(x[3] - 693) <= 1, f"from end to end: {x[:4]}")
+    app.expect(abs(label(app, "-2")[0] - 8 - (x[13] - (x[13] - x[12]) * 0.7071)) <= 3, "a line stands at its root")
+
+
+def thirds(app):
+    page(app, "Thirds")
+    t = texts(app)
+    app.expect({"s0.0", "s0.3", "s0.6", "s0.9"} <= set(t), f"steps of 0.3: {t}")
+    app.expect({"t0.0", "t1.1", "t2.2", "t3.3"} <= set(t), f"steps of 1.1: {t}")
+    app.expect("ends [0.0, 0.3]" in t, f"the end of the scale: {t}")
+
+
+def clock(app):
+    page(app, "Clock")
+    t = texts(app)
+    app.expect([x for x in t if x[0] == "h"] == ["h7.0", "h7.12", "h8.0", "h8.12", "h9.0", "h9.12", "h10.0"], f"midnight and noon: {t}")
+    app.wait_text("spring 8/0 8/6 8/12 8/18 9/0 9/6")
+    app.wait_text("autumn 1/0 1/2 1/4 1/6")
+    app.wait_text("one by one 1/0 1/1 1/1 1/2 1/3")
+    app.wait_text("fives 1/0 1/5 1/10 1/15 1/20 2/1 2/6")
+
+
+def whole(app):
+    """The first and the last value of what the bins were made for are in the first and the last bin."""
+    page(app, "Whole")
+    want = ["a [0, 3, 6, 10] 3 good", "b [0, 1, 2, 3, 4, 5] good", "c [0, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 255] good", "d [-128, -100, -50, 0, 50, 100, 127] good",
+            "e [-128, -1, 127] good", "f [0, 100, 200, 255] good", "g good 3", "h good true", "k 8,765 good", "m 0 true", "n true"]
+    app.expect(texts(app) == want, f"{texts(app)}")
+
+
+def long(app):
+    page(app, "Long")
+    t = texts(app, (0, 480))
+    app.expect({"0 #0", "10 #1", "20 #2", "30 #3", "40 #4"} <= set(t), f"the axis of what is seen: {t}")
+    app.expect({"5.7.0", "5.7.15", "5.7.30", "5.7.45"} <= set(texts(app)), f"quarters of an hour among eight months of them: {texts(app)}")
+    app.expect(any(r[0] == "r200" for r in marks(app)), "a row in the middle")
+    wide = label(app, "r200")
+    app.expect(wide[0] > 210, f"there is room for the longest name: {wide}")
+    look = Look(app)
+    a, b = next(r for r in marks(app) if r[0] == "0" and r[2][1] > 600)[2], next(r for r in marks(app) if r[0] == "30,000")[2]
+    lines_ = max(sum(sum(look.at(x, y)) < 755 for x in range(a[2] + 10, b[0] - 10)) for y in range(a[3], a[3] + 40, 2))  # they are dashed
+    app.expect(lines_ > 100, f"many lines where the app asks for 30,000: {lines_}")
+    app.tap_text("Far")
+    app.wait_text("x is 60,000")
+    app.settle()
+    t = texts(app, (0, 480))
+    app.expect({"60,000 #6,000", "60,020 #6,002"} <= set(t), f"and of another part: {t}")
+    app.shot("Long-far")
+    app.tap_text("Asked")
+    asked = lambda: [int(l.split()[-2]) for l in app.log if "asked for" in l]
+    app.wait_for("the number", asked)
+    app.expect(asked()[-1] < 2000, f"only what is near is made: {asked()} of 10,001")
+
+
+def heavy(app):
+    page(app, "Heavy")
+    took = lambda: [int(l.split()[-2]) for l in app.log if "an area try" in l]
+    for n in range(1, 3):
+        app.cmd("tap-text Again")
+        app.wait_for(f"try {n}", lambda: len(took()) >= n, 60)
+    print(f"36,000 marks were worked out in {took()} ms")
+    app.expect(min(took()) < 2000 * SLOW, f"36,000 marks took {took()} ms")
+
+
+def nonumbers(app):
+    """What is no number is left out, and what it is stacked with is not."""
+    page(app, "NoNumbers")
+    m = marks(app)
+    look = Look(app)
+    for n, how in enumerate(("standard", "normalized", "center")):
+        red, green = m[2 * n][2], m[2 * n + 1][2]
+        app.expect(green[3] == red[1] and abs((green[3] - green[1]) - (red[3] - red[1])) <= 1 and red[3] - red[1] > 60, f"{how}: {red} {green}")
+        look.middle(red, RED, how)
+        look.middle(green, GREEN, how)
+    app.expect(len(m) == 6 + 3 * 8 + 2, f"{len(m)} marks")
+    for n, how in enumerate(("standard", "normalized", "center")):
+        part = m[6 + 8 * n:][:8]
+        low, high = next(r for r in part if "low" in r[1] and r[0] == "3")[2], next(r for r in part if "high" in r[1] and r[0] == "3")[2]
+        app.expect(high[3] == low[1], f"{how}, areas: {low} {high}")
+        look.expect((low[0] + low[2]) / 2, (low[1] + low[3]) / 2, RED, how + ", the low area")
+        look.expect((low[0] + low[2]) / 2, (high[1] + high[3]) / 2, GREEN, how + ", the high one")
+    a, b = m[-2][2], m[-1][2]
+    look.middle(a, RED, "half of the round")
+    look.middle(b, GREEN, "the other half")
+    app.expect(b[2] == a[0] and a[3] - a[1] == 240, f"{a} {b}")
+
+
+def gesture(app):
+    """The proxy that a gesture gets knows where the plot is."""
+    page(app, "Touches")
+    m = marks(app)
+    x, y = (m[2][2][0] + m[2][2][2]) // 2, (m[2][2][1] + m[2][2][3]) // 2
+    app.cmd(f"touch down {x} {y}")
+    app.cmd(f"touch move {x + 100} {y}")
+    app.wait_text(re.compile(r"^dragged 3 true 0 \d+$"))
+    app.cmd(f"touch up {x + 100} {y}")
+    bar = next(r for r in m if r[0] == "25")[2]
+    app.tap((bar[0] + bar[2]) // 2 + 2, bar[3] - 10)
+    # The plot begins 20 hours before what is seen, each of 300 / 12 points or a little less.
+    n = app.wait_text(re.compile(r"^tapped 25 -4\d\d 0$"))
+    app.expect(abs(int(n.text.split()[2]) + 20 * (m[8][2][0] + m[8][2][2] - m[7][2][0] - m[7][2][2]) / 4) < 60, f"{n.text}")
+
+
+def selectiony(app):
+    page(app, "SelectionY")
+    m = marks(app)
+    logged = lambda text: app.wait_for(text, lambda: any(text in l for l in app.log))
+    x, eight, three = 400, sum(m[3][2][1::2]) // 2, sum(m[2][2][1::2]) // 2
+    app.cmd(f"touch down {x} {eight}")
+    logged("height 8")
+    app.cmd(f"touch move {x} {three}")
+    logged("height 3")
+    app.cmd(f"touch up {x} {three}")
+    logged("height nil")
+    for r in m[7:10]:
+        app.cmd(f"touch down {r[2][0] + 20} {sum(r[2][1::2]) // 2}")
+        logged("row " + r[0])
+        app.cmd(f"touch up {r[2][0] + 20} {sum(r[2][1::2]) // 2}")
+    logged("row nil")
+    last = [r[2] for r in m[10:]]
+    app.cmd(f"drag {x} {sum(last[2][1::2]) // 2} {x + 40} {sum(last[3][1::2]) // 2}")
+    app.wait_text("from 3 to 8")
+    app.tap(x, sum(last[4][1::2]) // 2)
+    app.wait_text("no heights")
+
+
+def days(app):
+    """A scroll comes to rest at midnight, and a long one at the first of a month."""
+    page(app, "Days")
+    app.wait_text("day 3-4 0:0")
+    m = marks(app)
+    step, y = m[1][2][0] - m[0][2][0], m[0][2][3] - 10
+    app.expect(m[0][0] == "Mar 4", f"{m[0]}")
+    app.cmd(f"drag 500 {y} {int(500 - 2.3 * step)} {y} 600")
+    app.settle()
+    n = app.wait_text(re.compile(r"^day 3-([6-9]|1\d) \d+:\d+$"))
+    app.expect(n.text.endswith(" 0:0"), f"at midnight: {n.text}")
+    first = marks(app)[0]
+    app.expect(first[0] == "Mar " + n.text.split()[1].split("-")[1] and abs(first[2][0] - m[0][2][0]) <= 2, f"the day is at the edge: {first}, {n.text}")
+    y = 860
+    for month in (2, 3):  # 20 days are seen, and a scroll goes no farther than that
+        app.cmd(f"swipe 600 {y} 100 {y} 100")
+        app.settle()
+        app.wait_text(f"month {month}-1 0:0")
+
+
+def looks(app):
+    page(app, "Looks")
+    m, look = marks(app), Look(app)
+    size = [r[2][2] - r[2][0] for r in m]
+    def corner(r, d=3):
+        return look.at(r[2][0] + d, r[2][1] + d)
+    white = (255, 255, 255)
+    # A square fills its corner; one with a side of a circle's area is smaller than the circle, and a diamond is larger.
+    for part, order in ((m[:3], "square circle diamond"), (m[3:6], "diamond circle square")):
+        for r, name in zip(part, order.split()):
+            app.expect(near(corner(r), BLUE) == (name == "square"), f"{r[0]} is a {name}: {corner(r)}")
+        wide = dict(zip(order.split(), (r[2][2] - r[2][0] for r in part)))
+        app.expect(wide["square"] < wide["circle"] < wide["diamond"], f"{wide}")
+    app.expect([t for t in texts(app) if t in ("one", "two", "three")][6:12] != [], "legends")
+    def thick(r, x):
+        y = (r[2][1] + r[2][3]) / 2
+        return sum(near(look.at(x, y + d), BLUE, 60) for d in range(-14, 15))
+    one, two, three = (m[n] for n in (6, 8, 10))
+    app.expect(3 <= thick(one, 300) <= 5 and 15 <= thick(two, 300) <= 17, f"thin and thick: {thick(one, 300)} {thick(two, 300)}")
+    dash = [thick(three, x) > 4 for x in range(120, 640)]
+    app.expect(0.4 < sum(dash) / len(dash) < 0.6, f"half of a dashed line is not there: {sum(dash)} of {len(dash)}")
+    # From 100 to 900: the middle is 500; the sides are as the roots.
+    for part, areas_ in ((size[12:15], (100, 500, 900)), (size[15:18], (900, 400, 100))):
+        for got, area in zip(part, areas_):
+            app.expect(abs(got - 4 * (area / 3.14159) ** 0.5) <= 2, f"an area of {area}: {part}")
+    del white
+
+
+def moreplots(app):
+    page(app, "MorePlots")
+    m, look = marks(app), Look(app)
+    for r, c in zip(m, (RED, BLUE, BLUE, GREEN)):
+        app.expect((r[2][2] - r[2][0], r[2][3] - r[2][1]) == (80, 60), f"40 by 30 points: {r}")
+        look.expect(r[2][0] + 15, r[2][1] + 30, c, "a rectangle of " + r[0])
+    box = m[4][2]
+    look.middle(box, ORANGE, "a rectangle from value to value")
+    two = label(app, "2", box[3])[0] - 8 if "2" in texts(app, (box[3], 760)) else 2 * box[2] - box[0]
+    app.expect(abs((two - box[0]) / (box[2] - box[0]) - 2) < 0.03, f"half of the plot: {box} {two}")
+    for n, colors, hole in ((5, (RED, GREEN, ORANGE), False), (8, (BLUE, GREEN, ORANGE), True)):
+        r, q, last = (m[n + k][2] for k in range(3))
+        x, y, wide = (r[0] + q[2]) / 2, (r[1] + r[3]) / 2, r[2] - r[0]
+        for at, c in zip(((0.7, 0), (-0.5, 0.5), (-0.5, -0.5)), colors):
+            look.expect(x + at[0] * wide, y + at[1] * wide, c, "a sector")
+        look.expect(x + 6, y + 10, (255, 255, 255) if hole else colors[0], "the middle")
+    app.expect(near(look.at(sum((m[8][2][0], m[9][2][2])) / 2, m[8][2][1] + 30), (255, 255, 255), 40), "a gap between two sectors")
+    app.expect([t for t in texts(app) if t in ("half", "quarter", "last")] == ["half", "quarter", "last"], "a legend")
+
+
+def room(app):
+    """With padScale the scale takes less of the plot, and an annotation is beside its mark, in the plot."""
+    page(app, "Room")
+    m = marks(app)
+    tall, plain, lying_ = m[:3], m[3:6], m[6:]
+    top = plain[1][2][1]  # the bar of 9 in a scale that ends at 9
+    height = lambda r: r[2][3] - r[2][1]
+    for r, name in zip(tall, ("tall 5", "tall 9", "tall 7")):
+        n = app.find(name).rect
+        app.expect(abs(r[2][1] - (n[1] + n[3]) / 2 - 48) <= 3 and n[1] - 20 >= tall[0][2][3] - height(plain[1]) - 1, f"{name} stands on its bar: {n} {r}")
+    app.expect(80 <= height(plain[1]) - height(tall[1]) <= 96, f"room for 44 points: {height(plain[1])} {height(tall[1])}, {top}")
+    app.expect(abs(height(tall[0]) / height(tall[1]) - 5 / 9) < 0.02 and tall[0][2][3] == tall[1][2][3], "the bars are still as high as their numbers")
+    for r, name in zip(lying_, ("a wide one 5", "a wide one 9", "a wide one 7")):
+        n = app.find(name).rect
+        app.expect(4 <= n[0] - r[2][2] <= 12 and n[2] <= 694, f"{name} is beside its bar: {n} {r}")
 
 
 def odd(app):
@@ -470,7 +717,8 @@ def dark(app):
 
 def check(app):
     for part in (bars, lying, stacks, lines, curves, areas, points, rules, heat, sectors, dates, axes, titles, scales, notes, effects, proxy, selection, scrolling,
-                 changing, turned, spoken, plots, functions, own, bins, odd, many, dark):
+                 changing, turned, spoken, plots, functions, own, bins, odd, many, logzero, bent, thirds, clock, whole, long, heavy,
+                 nonumbers, gesture, selectiony, days, looks, moreplots, room, dark):
         part(app)
     page(app, "Gaps")
     app.expect(app.gaps() == GAPS, f"{app.gaps()}")

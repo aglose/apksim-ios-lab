@@ -42,12 +42,35 @@ struct Pages: View {
       case "Odd": Odd()
       case "Many": Many()
       case "Gaps": Gaps()
-      default: Text("none")
+      default: MorePages(page: page)
       }
       Spacer(minLength: 0)
     }
     .frame(maxWidth: .infinity)
     .onOpenURL { page = $0.host ?? "none" }
+  }
+}
+
+struct MorePages: View {
+  let page: String
+  var body: some View {
+    switch page {
+    case "LogZero": LogZero()
+    case "Whole": Whole()
+    case "Long": Long()
+    case "Heavy": Heavy()
+    case "NoNumbers": NoNumbers()
+    case "Clock": Clock()
+    case "Thirds": Thirds()
+    case "Touches": Touches()
+    case "MorePlots": MorePlots()
+    case "Bent": Bent()
+    case "Looks": Looks()
+    case "SelectionY": SelectionY()
+    case "Days": Days()
+    case "Room": Room()
+    default: Text("none")
+    }
   }
 }
 

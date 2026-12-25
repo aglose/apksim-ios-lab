@@ -20,7 +20,12 @@ extension EnvironmentValues { var chart: Config { get { self[ConfigKey.self] } s
 @MainActor @preconcurrency public struct ChartAxisContent: View { let view: AnyView; public var body: some View { view } }
 
 /// What a chart tells the views around it.
-struct PlotInfo { var plot: Anchor<CGRect>?, container: Anchor<CGRect>?, model: Model, scroll: CGPoint }
+struct PlotInfo {
+  var plot: Anchor<CGRect>?, container: Anchor<CGRect>?, model: Model, scroll: CGPoint
+  /// For a proxy that is made before the plot has its place.
+  var anchors: Anchors? = nil
+}
+final class Anchors { var info: PlotInfo? }
 enum PlotKey: PreferenceKey {
   static var defaultValue: PlotInfo? { nil }
   static func reduce(value: inout PlotInfo?, nextValue: () -> PlotInfo?) { if value == nil { value = nextValue() } }  // the first chart, as documented
@@ -30,13 +35,16 @@ struct ChartView: View {
   let marks: Collector
   @Environment(\.self) private var environment
   @State private var scroll = CGPoint.zero
+  @State private var plot = CGSize.zero
+  @State private var sizes: [Int: CGSize] = [:]
   var body: some View {
     GeometryReader { g in
-      if g.size.width > 0 && g.size.height > 0 { Framed(model: Model(marks, environment.chart, environment, g.size), scroll: $scroll) }
+      if g.size.width > 0 && g.size.height > 0 { Framed(model: model(g.size), scroll: $scroll, plot: $plot, sizes: $sizes) }
     }
     // UNDOCUMENTED: the size where nothing says how large it is.
     .frame(idealWidth: 300, idealHeight: 200)
   }
+  private func model(_ size: CGSize) -> Model { let m = Model(marks, environment.chart, environment, size); m.measured = sizes; return m }
 }
 
 private enum Edge4: Hashable { case leading, trailing, top, bottom }
@@ -47,11 +55,14 @@ private struct RoleKey: LayoutValueKey { static let defaultValue = Role.plot }
 struct Framed: View {
   let model: Model
   @Binding var scroll: CGPoint
+  /// How large the plot is, for an axis that is not all there.
+  @Binding var plot: CGSize
+  @Binding var sizes: [Int: CGSize]
   var body: some View {
     let c = model.config, turned = model.environment.layoutDirection == .rightToLeft
     // All places in here are counted from the left; what is shown gets its own direction back.
     ChartLayout(top: strips(.top) == nil && model.yAxis.contains { !$0.ticks.isEmpty && $0.set.preset != .inset } ? 7 : 0) {
-      styled(PlotView(model: model, scroll: $scroll), c.plotStyle.map { f in { f(ChartPlotContent(view: $0)) } }).layoutValue(key: RoleKey.self, value: .plot)
+      styled(PlotView(model: model, scroll: $scroll, known: $plot), c.plotStyle.map { f in { f(ChartPlotContent(view: $0)) } }).layoutValue(key: RoleKey.self, value: .plot)
       ForEach([Edge4.bottom, .top, .leading, .trailing], id: \.self) { e in
         if let s = strips(e) {
           let style = e == .bottom || e == .top ? c.xStyle : c.yStyle
@@ -63,13 +74,12 @@ struct Framed: View {
       legend(c.legend, turned)
     }
     .environment(\.layoutDirection, .leftToRight)
-    .overlayPreferenceValue(PlotKey.self, alignment: .topLeading) { p in if let a = p?.container, model.hasAnnotations { GeometryReader { g in Annotations(model: model, plot: g[a], scroll: scroll) } } }
+    .overlayPreferenceValue(PlotKey.self, alignment: .topLeading) { p in if let a = p?.container, model.hasAnnotations { GeometryReader { g in Annotations(model: model, plot: g[a], scroll: scroll, sizes: $sizes) } } }
   }
   private func side(_ e: Edge4, _ turned: Bool) -> Edge4 { turned ? e == .leading ? .trailing : e == .trailing ? .leading : e : e }
   private func strips(_ e: Edge4) -> Strip? {
     let isX = e == .top || e == .bottom, k: AxisMarkPosition.Kind = e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing
-    let a = (isX ? model.xAxis : model.yAxis).filter { $0.position == k }
-    let l = labels(model, a, isX)
+    let l = labels(Drawing(model, plot == .zero ? model.size : plot, scroll: scroll), isX) { $0 == k }
     return l.isEmpty ? nil : Strip(model: model, labels: l, isX: isX, isBefore: side(e, model.environment.layoutDirection == .rightToLeft) == .leading || e == .top, scroll: scroll)
   }
   @ViewBuilder private func styled<V: View>(_ v: V, _ f: ((AnyView) -> AnyView)?) -> some View { if let f { f(AnyView(v)) } else { v } }
@@ -170,11 +180,12 @@ extension [AxisPart] {
     return nil
   }
 }
-@MainActor func labels(_ model: Model, _ axes: [AxisDrawn], _ isX: Bool) -> [LabelShown] {
-  var all: [LabelShown] = [], known: Set<AnyHashable> = []
-  for (n, a) in axes.enumerated() {
+@MainActor func labels(_ d: Drawing, _ isX: Bool, at isHere: (AxisMarkPosition.Kind) -> Bool) -> [LabelShown] {
+  let model = d.model
+  var all: [LabelShown] = [], known: [AnyHashable: Int] = [:]
+  for (n, a) in (isX ? model.xAxis : model.yAxis).enumerated() where isHere(a.position) {
     let isBand = (isX ? model.x : model.y)?.kind == .category
-    for t in a.ticks {
+    for t in model.ticks(n, isX: isX, d) {
       for (k, p) in t.parts.enumerated() {
         guard case .label(var l) = p.kind else { continue }
         // UNDOCUMENTED: a label that was put over its line begins where the tick ends.
@@ -187,7 +198,9 @@ extension [AxisPart] {
         if q != 0 { let w = v!; v = AnyView(Turning(quarters: q) { w }) }
         if l.collision != .truncate { v = AnyView(v!.fixedSize()) } else { v = AnyView(v!.lineLimit(1)) }
         var id = AnyHashable([AnyHashable(t.tick.datum), AnyHashable(k), AnyHashable(n)])
-        while !known.insert(id).inserted { id = AnyHashable([id, AnyHashable(0)]) }
+        let before = known[id, default: 0]
+        known[id] = before + 1
+        if before > 0 { id = AnyHashable([id, AnyHashable(before)]) }
         all.append(LabelShown(id: id, view: v!, lo: t.tick.lo, hi: t.tick.hi, next: t.tick.next, isCentered: p.centered ?? isBand, label: l, offset: p.offset, isInset: a.set.preset == .inset, isAligned: a.set.preset == .aligned))
       }
     }
@@ -284,9 +297,9 @@ struct GridCanvas: View {
         for isX in [true, false] {
           guard let r = isX ? d.x : d.y else { continue }
           let long = isX ? size.width : size.height, wide = isX ? size.height : size.width, isBand = r.scale.kind == .category
-          for a in isX ? model.xAxis : model.yAxis {
+          for (n, a) in (isX ? model.xAxis : model.yAxis).enumerated() {
             let isFirst = isX ? a.position == .top : (a.position == .leading) != d.isTurned
-            for t in a.ticks {
+            for t in model.ticks(n, isX: isX, d) {
               for p in t.parts {
                 let isTick: Bool, length: CGFloat
                 switch p.kind {
@@ -326,9 +339,10 @@ struct GridCanvas: View {
 struct PlotView: View {
   let model: Model
   @Binding var scroll: CGPoint
+  @Binding var known: CGSize
   @State private var position = ScrollPosition()
   @State private var start = Started()
-  private final class Started { var at: _ApxDatum??, y: _ApxDatum??, told: [_ApxDatum?] = [nil, nil], isDone = false }
+  private final class Started { var at: _ApxDatum??, y: _ApxDatum??, told: [_ApxDatum?] = [nil, nil], isDone = false; let anchors = Anchors() }
   var body: some View {
     GeometryReader { g in
       let c = model.config
@@ -348,15 +362,18 @@ struct PlotView: View {
       touch(Color.clear.anchorPreference(key: PlotKey.self, value: .bounds) { PlotInfo(plot: $0, container: nil, model: model, scroll: scroll) }.frame(width: whole.width, height: whole.height), size)
     }
     .scrollPosition($position)
-    .scrollTargetBehavior(Resting(model: model, size: size))
+    .scrollTargetBehavior(Resting(model: model, size: size, anchors: start.anchors))
     .onScrollGeometryChange(for: CGPoint.self, of: { $0.contentOffset }) { _, now in
       if start.isDone { scroll = now; tell(now, size) }
     }
     .transformAnchorPreference(key: PlotKey.self, value: .bounds) { $0?.container = $1 }
+    .backgroundPreferenceValue(PlotKey.self) { i in noted(i) }
     .onAppear { begin(size, whole) }
+    .onChange(of: model.xAxis.contains(where: \.isLong) || model.yAxis.contains(where: \.isLong) ? size : .zero, initial: true) { _, n in if known != n { known = n } }
     .onChange(of: c.xScroll.now) { _, n in if let n, n != start.told[0] { go(n, nil, size, whole) } }
     .onChange(of: c.yScroll.now) { _, n in if let n, n != start.told[1] { go(nil, n, size, whole) } }
   }
+  private func noted(_ i: PlotInfo?) -> EmptyView { start.anchors.info = i; return EmptyView() }
   private func begin(_ size: CGSize, _ whole: CGSize) {
     if start.isDone { return }
     start.isDone = true
@@ -384,8 +401,16 @@ struct PlotView: View {
   }
   private func tell(_ o: CGPoint, _ size: CGSize) {
     let c = model.config, d = Drawing(model, size, scroll: o)
-    if let t = c.xScroll.tell, let r = d.x, let v = r.scale.datum(at: max(0, min(1, r.fraction(d.isTurned ? size.width : 0) + (r.scale.kind == .category ? 1e-6 : 0)))) { start.told[0] = t(v) }
-    if let t = c.yScroll.tell, let r = d.y, let v = r.scale.datum(at: max(0, min(1, r.fraction(r.scale.kind == .category ? 1 : size.height)))) { start.told[1] = t(v) }
+    if let t = c.xScroll.tell, let r = d.x, let v = r.scale.datum(at: max(0, min(1, r.fraction(d.isTurned ? size.width : 0) + (r.scale.kind == .category ? 1e-6 : 0)))) { start.told[0] = t(aligned(v, r, .horizontal)) }
+    if let t = c.yScroll.tell, let r = d.y, let v = r.scale.datum(at: max(0, min(1, r.fraction(r.scale.kind == .category ? 1 : size.height)))) { start.told[1] = t(aligned(v, r, .vertical)) }
+  }
+
+  /// The scroll rests at a whole pixel: the value that it was aligned with is less than one away from there, and is what the app is told.
+  private func aligned(_ v: _ApxDatum, _ r: Ruler, _ a: Axis) -> _ApxDatum {
+    guard let b = model.config.behavior as? ValueAlignedChartScrollTargetBehavior, let to = a == .horizontal ? b.x : b.y, let n = v.number, n.isFinite, r.scale.kind != .category else { return v }
+    let near = to.near(n, r.scale, page: .infinity)
+    guard let p = r.scale.fraction(n), let q = r.scale.fraction(near), abs(r.at(p) - r.at(q)) < 1 / max(1, model.environment.displayScale) else { return v }
+    return v.at(near)
   }
 
   /// What the fingers do. UNDOCUMENTED: a value is selected for as long as the finger is on the plot; a range is what it was drawn over,
@@ -393,8 +418,10 @@ struct PlotView: View {
   @ViewBuilder private func touch<V: View>(_ v: V, _ size: CGSize) -> some View {
     let c = model.config, values = c.selectX != nil || c.selectY != nil || c.selectAngle != nil, ranges = c.rangesX || c.rangesY
     let p = ChartProxy(info: PlotInfo(plot: nil, container: nil, model: model, scroll: scroll), size: size)
-    let w = AnyView(v.contentShape(Rectangle()))
-    let own = c.gesture.map { $0(p, w) } ?? w
+    let own = AnyView(v.contentShape(Rectangle()).overlayPreferenceValue(PlotKey.self) { i in
+      // Above the plot, as the app may ask at once where that is, which is known when the plot was laid out.
+      if let g = c.gesture, let i { g(ChartProxy(info: PlotInfo(plot: i.plot, container: i.container, model: model, scroll: scroll, anchors: start.anchors), size: size), AnyView(Color.clear.contentShape(Rectangle()))) }
+    })
     if !values && !ranges { own.allowsHitTesting(c.gesture != nil || !c.scrolls.isEmpty) }
     else {
       let far: CGFloat = c.scrolls.isEmpty ? 0 : 1
@@ -451,60 +478,124 @@ struct MarkElements: UIViewRepresentable {
 // MARK: Annotations
 
 extension Model { var hasAnnotations: Bool { groups.contains { if case .annotation = $0.kind { return true }; return false } } }
-private struct Pin { var target: CGRect, side: SIMD2<Int>, alignment: Alignment, space: CGFloat, x: CGRect?, y: CGRect? }
+struct Pin {
+  var target: CGRect, side: SIMD2<Int>, alignment: Alignment, space: CGFloat, x: CGRect?, y: CGRect?
+  func place(_ z: CGSize) -> CGPoint {
+    let p = self, t = target
+    func one(_ s: Int, _ a: CGFloat, _ e: CGFloat, _ w: CGFloat, _ align: Int) -> CGFloat { s < 0 ? a - p.space - w : s > 0 ? e + p.space : align < 0 ? a : align > 0 ? e - w : (a + e) / 2 - w / 2 }
+    var at = CGPoint(x: one(p.side.x, t.minX, t.maxX, z.width, p.alignment.horizontal == .leading ? -1 : p.alignment.horizontal == .trailing ? 1 : 0),
+                     y: one(p.side.y, t.minY, t.maxY, z.height, p.alignment.vertical == .top ? -1 : p.alignment.vertical == .bottom ? 1 : 0))
+    if let r = p.x { at.x = max(r.minX, min(r.maxX - z.width, at.x)) }
+    if let r = p.y { at.y = max(r.minY, min(r.maxY - z.height, at.y)) }
+    return at
+  }
+}
 private struct PinKey: LayoutValueKey { static let defaultValue: Pin? = nil }
 private struct Pinned: Layout {
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
   func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     for v in subviews {
       guard let p = v[PinKey.self] else { continue }
-      let z = v.sizeThatFits(p.side == SIMD2(0, 0) ? ProposedViewSize(p.target.size) : .unspecified), t = p.target
-      func one(_ s: Int, _ a: CGFloat, _ e: CGFloat, _ w: CGFloat, _ align: Int) -> CGFloat { s < 0 ? a - p.space - w : s > 0 ? e + p.space : align < 0 ? a : align > 0 ? e - w : (a + e) / 2 - w / 2 }
-      var at = CGPoint(x: one(p.side.x, t.minX, t.maxX, z.width, p.alignment.horizontal == .leading ? -1 : p.alignment.horizontal == .trailing ? 1 : 0),
-                       y: one(p.side.y, t.minY, t.maxY, z.height, p.alignment.vertical == .top ? -1 : p.alignment.vertical == .bottom ? 1 : 0))
-      if let r = p.x { at.x = max(r.minX, min(r.maxX - z.width, at.x)) }
-      if let r = p.y { at.y = max(r.minY, min(r.maxY - z.height, at.y)) }
+      let z = v.sizeThatFits(p.side == SIMD2(0, 0) ? ProposedViewSize(p.target.size) : .unspecified), at = p.place(z)
       v.place(at: CGPoint(x: b.minX + at.x, y: b.minY + at.y), anchor: .topLeading, proposal: ProposedViewSize(z))
     }
   }
 }
 private struct Annotations: View {
   let model: Model, plot: CGRect, scroll: CGPoint
+  @Binding var sizes: [Int: CGSize]
   var body: some View {
     GeometryReader { g in
       let d = Drawing(model, plot.size, scroll: scroll), all = pins(d, g.size)
-      Pinned { ForEach(all, id: \.id) { p in p.view.modifier(Back(model.environment)).layoutValue(key: PinKey.self, value: p.pin) } }
+      Pinned { ForEach(all, id: \.id) { p in measured(p.id, p.view.modifier(Back(model.environment))).layoutValue(key: PinKey.self, value: p.pin) } }
     }
   }
+  @ViewBuilder private func measured(_ n: Int, _ v: some View) -> some View {
+    if model.padded(n) != nil { v.onGeometryChange(for: CGSize.self, of: { $0.size }) { z in if sizes[n] != z { sizes[n] = z } } } else { v }
+  }
   private func pins(_ d: Drawing, _ whole: CGSize) -> [(id: Int, view: AnyView, pin: Pin)] {
-    var target: [Int: CGRect] = [:], kind: [Int: Int] = [:]
-    for i in model.marks.indices { for n in model.marks[i].look.groups { if case .annotation = model.groups[n].kind, let r = d.bounds(i) { target[n] = target[n]?.union(r) ?? r; if kind[n] == nil { kind[n] = i } } } }
-    return target.keys.sorted().compactMap { n in
-      guard case .annotation(let a) = model.groups[n].kind, var r = target[n], let i = kind[n] else { return nil }
-      if !model.config.scrolls.isEmpty, !CGRect(origin: .zero, size: plot.size).insetBy(dx: -1, dy: -1).intersects(r.insetBy(dx: -0.5, dy: -0.5)) { return nil }
-      let m = model.marks[i], turned = d.isTurned
-      // UNDOCUMENTED: by itself an annotation is above its mark, at the end of a bar that lies, and in the middle of a sector.
-      var side = a.position.side ?? (m.kind == .sector ? SIMD2(0, 0) : Model.measured(m) == .horizontal ? SIMD2(1, 0) : SIMD2(0, -1))
-      if turned { side.x = -side.x }
-      // UNDOCUMENTED: over a sector stands where the sector is, which is not the middle of what is around it.
-      if m.kind == .sector, side == SIMD2(0, 0), a.alignment == .center { let c = d.center(ofSector: i); r = CGRect(x: c.x - r.width / 2, y: c.y - r.height / 2, width: r.width, height: r.height) }
-      var align = a.alignment
-      if turned { align.horizontal = align.horizontal == .leading ? .trailing : align.horizontal == .trailing ? .leading : align.horizontal }
-      // UNDOCUMENTED: what does not fit is moved into the chart, and 4 points are between it and the mark.
+    d.targets.sorted { $0.key < $1.key }.compactMap { n, t in
+      guard case .annotation(let a) = model.groups[n].kind else { return nil }
+      if !model.config.scrolls.isEmpty, !CGRect(origin: .zero, size: plot.size).insetBy(dx: -1, dy: -1).intersects(t.rect.insetBy(dx: -0.5, dy: -0.5)) { return nil }
+      var pin = d.pin(a, t)
+      let size = pin.target.size
+      pin.target = pin.target.offsetBy(dx: plot.minX, dy: plot.minY)
+      // UNDOCUMENTED: what does not fit is moved into the chart.
       func fit(_ s: AnnotationOverflowResolution.Strategy?) -> CGRect? {
-        let chart = CGRect(origin: .zero, size: whole)
         switch s?.kind ?? .automatic {
         case .disabled: return nil
-        case .fit(let b): return b.kind == .plot ? plot : chart
-        case .padScale: gap("AnnotationOverflowResolution.Strategy.padScale"); return chart
-        case .automatic: return chart
+        case .fit(let b) where b.kind == .plot: return plot
+        default: return CGRect(origin: .zero, size: whole)                             // with padScale it is there, if the scale could make the room
         }
       }
-      let pin = Pin(target: r.offsetBy(dx: plot.minX, dy: plot.minY), side: side, alignment: align, space: a.spacing ?? 4, x: fit(a.overflow?.x), y: fit(a.overflow?.y))
-      return (n, a.content(AnnotationContext(targetSize: r.size)), pin)
+      pin.x = fit(a.overflow?.x); pin.y = fit(a.overflow?.y)
+      return (n, a.content(AnnotationContext(targetSize: size)), pin)
     }
   }
 }
+extension Drawing {
+  /// What each annotation is for: all marks of its group, and the first of them.
+  var targets: [Int: (rect: CGRect, first: Int)] {
+    var all: [Int: (rect: CGRect, first: Int)] = [:]
+    for i in model.marks.indices { for n in model.marks[i].look.groups { if case .annotation = model.groups[n].kind, let r = bounds(i) { all[n] = (all[n]?.rect.union(r) ?? r, all[n]?.first ?? i) } } }
+    return all
+  }
+  func pin(_ a: Annotation, _ t: (rect: CGRect, first: Int)) -> Pin {
+    let m = model.marks[t.first]
+    var r = t.rect
+    // UNDOCUMENTED: by itself an annotation is above its mark, at the end of a bar that lies, and in the middle of a sector.
+    var side = a.position.side ?? (m.kind == .sector ? SIMD2(0, 0) : Model.measured(m) == .horizontal ? SIMD2(1, 0) : SIMD2(0, -1))
+    if isTurned { side.x = -side.x }
+    // UNDOCUMENTED: over a sector stands where the sector is, which is not the middle of what is around it.
+    if m.kind == .sector, side == SIMD2(0, 0), a.alignment == .center { let c = center(ofSector: t.first); r = CGRect(x: c.x - r.width / 2, y: c.y - r.height / 2, width: r.width, height: r.height) }
+    var align = a.alignment
+    if isTurned { align.horizontal = align.horizontal == .leading ? .trailing : align.horizontal == .trailing ? .leading : align.horizontal }
+    return Pin(target: r, side: side, alignment: align, space: a.spacing ?? 4, x: nil, y: nil)  // UNDOCUMENTED: 4 points are between it and the mark
+  }
+}
+
+// MARK: Room for annotations
+
+extension Model {
+  /// The directions in which the scale makes room for an annotation.
+  func padded(_ n: Int) -> (x: Bool, y: Bool)? {
+    guard case .annotation(let a) = groups[n].kind, let o = a.overflow, o.x.kind == .padScale || o.y.kind == .padScale else { return nil }
+    return (o.x.kind == .padScale, o.y.kind == .padScale)
+  }
+  /// UNDOCUMENTED: how `padScale` makes room. The domain stays as it is and takes less of the plot, so that the annotation fits in the plot.
+  func room(_ size: CGSize) -> Room {
+    if measured.isEmpty { return Room() }
+    if let r = rooms, r.size == size { return r.room }
+    var room = Room()
+    let all = measured.compactMap { n, z in groups.indices.contains(n) ? padded(n).map { (n, z, $0) } : nil }
+    // As much as is missing; then the marks are elsewhere, and some is missing again.
+    for _ in 0 ..< 4 where !all.isEmpty {
+      let d = Drawing(self, size, room: room), targets = d.targets
+      var more = Room()
+      for (n, z, on) in all {
+        guard case .annotation(let a) = groups[n].kind, let t = targets[n] else { continue }
+        let at = d.pin(a, t).place(z)
+        /// What is missing before and after it, in a plot of this length; `p`, `q`: the ends of the mark.
+        func one(_ r: Ruler?, _ from: CGFloat, _ to: CGFloat, _ p: CGFloat, _ q: CGFloat) -> (CGFloat, CGFloat) {
+          guard let r, case .padding = r.scale.places, r.length > 1 else { return (0, 0) }
+          // Moving an end moves a place by as much of it as the place is near to the end.
+          func need(_ k: CGFloat, _ f: Double) -> CGFloat { k <= 0.01 ? 0 : k / CGFloat(max(0.1, min(1, f))) }
+          let first = need(-from, abs(r.fraction(r.length) - r.fraction(from < 0 ? p : 0))), last = need(to - r.length, abs(r.fraction(q) - r.fraction(0)))
+          return r.flips ? (last, first) : (first, last)
+        }
+        if on.x { let m = one(d.x, at.x, at.x + z.width, t.rect.minX, t.rect.maxX); more.x = (max(more.x.0, m.0), max(more.x.1, m.1)) }
+        if on.y { let m = one(d.y, at.y, at.y + z.height, t.rect.minY, t.rect.maxY); more.y = (max(more.y.0, m.0), max(more.y.1, m.1)) }
+      }
+      if more.x.0 + more.x.1 + more.y.0 + more.y.1 < 0.1 { break }
+      func add(_ a: (CGFloat, CGFloat), _ b: (CGFloat, CGFloat), _ long: CGFloat) -> (CGFloat, CGFloat) { let s = a.0 + b.0, e = a.1 + b.1, k = min(1, long * 0.8 / max(1, s + e)); return (s * k, e * k) }
+      room = Room(x: add(room.x, more.x, d.x?.length ?? 0), y: add(room.y, more.y, d.y?.length ?? 0))
+    }
+    rooms = (size, room)
+    return room
+  }
+}
+/// More space at the start and at the end of the scales.
+struct Room { var x: (CGFloat, CGFloat) = (0, 0), y: (CGFloat, CGFloat) = (0, 0) }
 
 // MARK: Legend
 

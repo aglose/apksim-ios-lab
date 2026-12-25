@@ -94,16 +94,40 @@ struct Steps {
     }
     return best.far == .infinity ? atLeast : best.step
   }
-  static func down(_ v: Double, _ s: Double) -> Double { (v / s + 1e-9).rounded(.down) * s }
-  static func up(_ v: Double, _ s: Double) -> Double { (v / s - 1e-9).rounded(.up) * s }
+  static func down(_ v: Double, _ s: Double) -> Double { Grid(s).at((v / s + 1e-9).rounded(.down)) }
+  static func up(_ v: Double, _ s: Double) -> Double { Grid(s).at((v / s - 1e-9).rounded(.up)) }
   /// The multiples of the step from a to b.
-  static func values(_ a: Double, _ b: Double, _ s: Double) -> [Double] {
-    guard s > 0, (b - a) / s < 1e4 else { return [] }
-    let i = Int((a / s - 1e-9).rounded(.up)), j = Int((b / s + 1e-9).rounded(.down))
-    return i > j ? [] : (i ... j).map { k in let v = Double(k) * s; return s < 1 ? (v / s).rounded() / (1 / s).rounded(toPlaces: 9) : v }
+  static func values(_ a: Double, _ b: Double, _ s: Double) -> [Double] { let g = Grid(s), r = g.range(a, b); return (0 ..< r.count).map { g.at(r.first + Double($0)) } }
+  /// How many digits after the point it takes to write a number.
+  static func digits(_ v: Double) -> Int {
+    guard v != 0, v.isFinite else { return 0 }
+    for n in 0 ..< 12 { let k = abs(v) * pow(10, Double(n)); if k.rounded() > 0, abs(k.rounded() - k) < 1e-6 * k { return n } }
+    return v.magnitude < 1 ? 12 : 6
   }
 }
-extension Double { func rounded(toPlaces n: Int) -> Double { let k = pow(10, Double(n)); return (self * k).rounded() / k } }
+/// The multiples of a step, written as people write them: three times 0.1 is 0.3.
+struct Grid {
+  let step: Double
+  /// How many steps make 1, when that is a whole number; or else a power of ten that makes the step one.
+  private let parts: Double, tens: Double
+  init(_ s: Double) {
+    let n = 1 / s, digits = Steps.digits(s)
+    step = s
+    parts = s < 1 && n.isFinite && abs(n - n.rounded()) < 1e-9 * n ? n.rounded() : 0
+    tens = parts == 0 && digits > 0 ? pow(10, Double(digits)) : 0
+  }
+  func at(_ k: Double) -> Double {
+    if parts > 0 { return k / parts }
+    let v = k * step
+    return tens > 0 && abs(v * tens) < 1e15 ? (v * tens).rounded() / tens : v
+  }
+  /// Those from a to b: the first, and how many. None where a number is so large that the next one is not one more.
+  func range(_ a: Double, _ b: Double) -> (first: Double, count: Int) {
+    guard step > 0, max(abs(a), abs(b)) / step < 1e15 else { return (0, 0) }
+    let i = (a / step - 1e-9).rounded(.up), j = (b / step + 1e-9).rounded(.down)
+    return (i, i > j ? 0 : Int(j - i) + 1)
+  }
+}
 
 /// Every so many units of the calendar.
 struct CalendarStep: Equatable { var component: Calendar.Component, count: Int
@@ -130,11 +154,15 @@ struct CalendarStep: Equatable { var component: Calendar.Component, count: Int
     let want = Double(max(1, count - 1)), least = unit.map(length) ?? 0
     return all.filter { $0.1 >= least * 0.99 }.min { abs(log((b - a) / $0.1 / want)) < abs(log((b - a) / $1.1 / want)) }?.0 ?? CalendarStep(component: .year, count: 100)
   }
+  static let limit = 1e6
+  /// More of them than anybody can look at.
+  func isTooMany(_ a: Double, _ b: Double) -> Bool { !((b - a) / (CalendarStep.length(component) * Double(count)) < CalendarStep.limit) }
   /// From the first one at or after a to the last one at or before b; `out`: one more on each side when a or b is not one itself.
   func values(_ a: Double, _ b: Double, _ calendar: Calendar, out: (Bool, Bool) = (false, false)) -> [Double] {
-    let from = Date(timeIntervalSinceReferenceDate: a)
+    guard count > 0, !isTooMany(a, b) else { return [] }
     let unit: Calendar.Component = component == .weekOfMonth ? .weekOfYear : component == .weekday ? .day : component
-    guard count > 0, (b - a) / (CalendarStep.length(unit) * Double(count)) < 5000 else { return [] }
+    if unit == .hour || unit == .minute || unit == .second, case let s = CalendarStep.length(unit) * Double(count), 86400.truncatingRemainder(dividingBy: s) == 0 { return clock(s, a, b, calendar.timeZone, out) }
+    let from = Date(timeIntervalSinceReferenceDate: a)
     // Counted from the start of the next larger unit: hours from midnight, months from January, years from 0.
     let larger: Calendar.Component? = unit == .second ? .minute : unit == .minute ? .hour : unit == .hour ? .day : unit == .day ? .month : unit == .month || unit == .quarter ? .year : nil
     var at: Date
@@ -143,16 +171,35 @@ struct CalendarStep: Equatable { var component: Calendar.Component, count: Int
     else { at = larger.flatMap { calendar.dateInterval(of: $0, for: from)?.start } ?? from }
     var v: [Double] = [], n = 0
     let origin = at
-    while n < 20000 {
+    while true {
       let t = at.timeIntervalSinceReferenceDate
-      if t < a - 1e-6 { if out.0 { v = [t] } } else { v.append(t) }
-      if t > b + 1e-6 { if !out.1 || v.count > 1 && v[v.count - 2] >= b - 1e-6 { v.removeLast() }; break }
+      if t < a { if out.0 { v = [t] } } else { v.append(t) }
+      if t > b { if !out.1 || v.count > 1 && v[v.count - 2] >= b { v.removeLast() }; break }
       n += 1
       guard let next = unit == .quarter ? calendar.date(byAdding: .month, value: 3 * count * n, to: origin) : calendar.date(byAdding: unit, value: count * n, to: origin), next > at else { break }
       at = next
     }
-    if out.0, v.count > 1, abs(v[1] - a) < 1e-6 { v.removeFirst() }
+    if out.0, v.count > 1, v[1] == a { v.removeFirst() }
     return v
+  }
+  /// Steps that a day is a multiple of are those of the clock on the wall, also after the clock was changed. UNDOCUMENTED.
+  private func clock(_ s: Double, _ a: Double, _ b: Double, _ zone: TimeZone, _ out: (Bool, Bool)) -> [Double] {
+    func ahead(_ t: Double) -> Double { Double(zone.secondsFromGMT(for: Date(timeIntervalSinceReferenceDate: t))) }
+    // One more step on both sides, and with a changed clock two may be as far apart as three hours.
+    let first = a - (out.0 ? 2 * s + 10800 : 0), last = b + (out.1 ? 2 * s + 10800 : 0)
+    var v: [Double] = [], at = first
+    while at <= last {
+      // As long as the clock is not changed, a day at a time.
+      let k = ahead(at)
+      var end = min(at + 86400, last + 1)
+      if ahead(end) != k { var lo = at, hi = end; while hi - lo > 0.25 { let m = (lo + hi) / 2; if ahead(m) == k { lo = m } else { hi = m } }; end = hi.rounded() }
+      var t = ((at + k) / s).rounded(.up) * s - k
+      while t < end { if t <= last { v.append(t) }; t += s }
+      at = end
+    }
+    let i = v.firstIndex { $0 >= a } ?? v.count, j = v.lastIndex { $0 <= b } ?? -1
+    let from = out.0 && i > 0 && (i == v.count || v[i] > a) ? i - 1 : i, to = out.1 && j + 1 < v.count && (j < 0 || v[j] < b) ? j + 1 : j
+    return from > to ? [] : Array(v[from ... to])
   }
 }
 
@@ -193,12 +240,18 @@ struct Scale {
   }
   func datum(at f: Double) -> _ApxDatum? {
     if kind == .category {
-      if categories.isEmpty || f < -1e-9 || f > 1 + 1e-9 { return nil }
+      if categories.isEmpty || !(f >= -1e-9 && f <= 1 + 1e-9) { return nil }
       let i = min(categories.count - 1, max(0, Int(f * Double(categories.count))))
       return .category(categories[isReversed ? categories.count - 1 - i : i])
     }
     let (a, b) = ends, x = type.bent(a), y = type.bent(b), v = type.straight(x + (y - x) * f)
     return kind == .date ? .date(v) : .number(v)
+  }
+  /// With more space at its ends.
+  func with(_ room: (CGFloat, CGFloat)) -> Scale {
+    guard room.0 > 0 || room.1 > 0, case .padding(let a, let b) = places else { return self }
+    var s = self
+    s.places = .padding(a + room.0, b + room.1); return s
   }
   mutating func set(_ c: [String]) {
     categories = []; index = [:]

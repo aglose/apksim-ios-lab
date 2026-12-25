@@ -50,10 +50,10 @@ typealias Outputs = _ChartContentCollectOutputs
 /// The marks of a chart, in the order of the content.
 @MainActor final class Collector {
   var marks: [Mark] = [], groups: [Group] = []
-  private var seen: Set<Int> = []
+  private var seen: Set<Int> = [], times: [Int: Int] = [:]
   func add(_ m: Mark, _ i: Inputs) {
     var m = m, id = i.id
-    while !seen.insert(id).inserted { id = id &* 31 &+ 1 }  // elements with the same id
+    while !seen.insert(id).inserted { let n = times[i.id, default: 0] + 1; times[i.id] = n; id = i.below(n).id }  // elements with the same id
     m.id = id; m.look = i.look; marks.append(m)
   }
   func group(_ g: Group) -> Int { groups.append(g); return groups.count - 1 }

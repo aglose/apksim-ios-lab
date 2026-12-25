@@ -10,9 +10,9 @@ public struct ChartProxy {
 
   public var plotSize: CGSize { guard let i = info else { return .zero }; let z = MainActor.assumeIsolated { i.model.zoom }; return CGSize(width: size.width * z.0, height: size.height * z.1) }
   public var plotAreaSize: CGSize { plotSize }
-  public var plotFrame: Anchor<CGRect>? { info?.plot }
-  public var plotContainerFrame: Anchor<CGRect>? { info?.container }
-  public var plotAreaFrame: Anchor<CGRect> { guard let p = info?.plot else { fatalError("ChartProxy.plotAreaFrame: there is no chart") }; return p }
+  public var plotFrame: Anchor<CGRect>? { info?.plot ?? info?.anchors?.info?.plot }
+  public var plotContainerFrame: Anchor<CGRect>? { info?.container ?? info?.anchors?.info?.container }
+  public var plotAreaFrame: Anchor<CGRect> { guard let p = plotFrame else { fatalError("ChartProxy.plotAreaFrame: there is no chart") }; return p }
 
   public func position<P: Plottable>(forX value: P) -> CGFloat? { MainActor.assumeIsolated { drawing?.x.flatMap { r in r.scale.fraction(value.datum).map(r.at) } } }
   public func position<P: Plottable>(forY value: P) -> CGFloat? { MainActor.assumeIsolated { drawing?.y.flatMap { r in r.scale.fraction(value.datum).map(r.at) } } }
@@ -119,10 +119,10 @@ public protocol ChartScrollTargetBehavior: ScrollTargetBehavior {
 extension ChartScrollTargetBehavior { public func updateTarget(_ target: inout ScrollTarget, context: ScrollTargetBehaviorContext) {} }
 
 struct Resting: ScrollTargetBehavior {
-  let model: Model, size: CGSize
+  let model: Model, size: CGSize, anchors: Anchors
   func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
     let b = MainActor.assumeIsolated { model.config.behavior }
-    b?.updateTarget(&target, context: ChartScrollTargetBehaviorContext(context: context, chartProxy: ChartProxy(info: PlotInfo(plot: nil, container: nil, model: model, scroll: .zero), size: size)))
+    b?.updateTarget(&target, context: ChartScrollTargetBehaviorContext(context: context, chartProxy: ChartProxy(info: PlotInfo(plot: nil, container: nil, model: model, scroll: .zero, anchors: anchors), size: size)))
   }
 }
 public struct ValueAlignedLimitBehavior: Equatable, Sendable {
@@ -136,7 +136,7 @@ enum Aligned { case page, unit(Double), matching(DateComponents)
   /// The value nearest to v that the scroll may stop at.
   func near(_ v: Double, _ s: Scale, page: Double) -> Double {
     switch self {
-    case .page: return s.a + ((v - s.a) / page).rounded() * page
+    case .page: return !page.isFinite ? v : s.a + ((v - s.a) / page).rounded() * page
     case .unit(let u): return u > 0 ? (v / u).rounded() * u : v
     case .matching(let c):
       let at = Date(timeIntervalSinceReferenceDate: v), cal = c.calendar ?? .autoupdatingCurrent

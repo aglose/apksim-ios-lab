@@ -61,13 +61,38 @@ struct Spot { var xSide = Side.points(nil, nil), ySide = Side.points(nil, nil), 
 struct Item { var marks: [Int], look: Look, kind: Mark.Kind }
 
 struct Tick { var datum: _ApxDatum, lo: Double, hi: Double, next: Double?, value: AxisValue }
-struct AxisDrawn { var set: AxisSet, position: AxisMarkPosition.Kind, ticks: [(tick: Tick, parts: [AxisPart])], digits: Int, step: CalendarStep? }
+typealias TickDrawn = (tick: Tick, parts: [AxisPart])
+/// The values of an axis: made when they are asked for, as there may be very many of them.
+enum TickValues {
+  case list([_ApxDatum]), dates([Double]), steps(Grid, first: Double, count: Int)
+  var count: Int { switch self { case .list(let d): return d.count; case .dates(let d): return d.count; case .steps(_, _, let n): return n } }
+  subscript(i: Int) -> _ApxDatum { switch self { case .list(let d): return d[i]; case .dates(let d): return .date(d[i]); case .steps(let g, let first, _): return .number(g.at(first + Double(i))) } }
+  /// Those that lie in a part of the scale.
+  func between(_ part: ClosedRange<Double>, _ s: Scale) -> [Int] {
+    if case .list(let d) = self { return d.indices.filter { s.band(d[$0]).map { $0.1 >= part.lowerBound && $0.0 <= part.upperBound } ?? false } }
+    guard count > 0, let p = s.datum(at: max(0, min(1, part.lowerBound)))?.number, let q = s.datum(at: max(0, min(1, part.upperBound)))?.number else { return [] }
+    func after(_ v: Double) -> Int { var a = 0, b = count; while a < b { let m = (a + b) / 2; if self[m].number! < v { a = m + 1 } else { b = m } }; return a }
+    return Array(max(0, after(min(p, q)) - 1) ..< min(count, after(max(p, q)) + 1))
+  }
+}
+struct AxisDrawn {
+  var set: AxisSet, position: AxisMarkPosition.Kind, digits = 0, step: CalendarStep? = nil
+  var values = TickValues.list([]), isX = true, calendar = Calendar.autoupdatingCurrent, unit: CalendarStep? = nil
+  /// All of them, or of very many those that say how much room the labels take.
+  var ticks: [(index: Int, tick: TickDrawn)] = []
+  /// So many are all there from the beginning.
+  static let few = 200
+  var isLong: Bool { values.count > AxisDrawn.few }
+}
 
 /// How the marks of one direction are measured.
 private struct Span { var lo: Double, hi: Double }
 
 @MainActor final class Model {
   let marks: [Mark], groups: [Group], config: Config, environment: EnvironmentValues, size: CGSize
+  /// How large the annotations are that the scales make room for.
+  var measured: [Int: CGSize] = [:]
+  var rooms: (size: CGSize, room: Room)?
   var x: Scale?, y: Scale?
   /// The smallest distance of two values that have no step, in parts of the scale.
   private(set) var gapX = 0.0, gapY = 0.0
@@ -136,12 +161,13 @@ private struct Span { var lo: Double, hi: Double }
     for it in items {
       for i in it.marks {
         let m = marks[i]
-        if m.kind == .sector { let v = max(0, m.angle?.datum.number ?? 0); angles[i] = Span(lo: total, hi: total + v); total += v; continue }
+        if m.kind == .sector { let n = m.angle?.datum.number ?? 0, v = n.isFinite ? max(0, n) : 0; angles[i] = Span(lo: total, hi: total + v); total += v; continue }
         guard let a = Model.measured(m) else { continue }
         let v = (a == .vertical ? m.y : m.x).field?.datum.number ?? 0, base = (a == .vertical ? m.x : m.y).field
         set(i, a, 0, v)
+        if !v.isFinite { continue }                                                    // nothing stands on what is no number
         if (m.stacking ?? .standard) == .unstacked { continue }
-        if m.kind == .area { if i == it.marks[0] { areas[a, default: []].append(it) }; continue }
+        if m.kind == .area { if areas[a]?.last?.marks[0] != it.marks[0] { areas[a, default: []].append(it) }; continue }
         let p = Pile(kind: m.kind, axis: a, base: base?.datum, to: base?.end, beside: m.look.position.map { $0.value.datum })
         if piles[p] == nil { order.append(p) }
         piles[p, default: []].append(i)
@@ -164,19 +190,28 @@ private struct Span { var lo: Double, hi: Double }
       var under: [[(Double, Double)]] = []
       func base(_ m: Mark) -> Double { let f = (a == .vertical ? m.x : m.y).field; return f?.datum.number ?? Double(place(f?.datum, a)) }
       func height(_ s: [(Double, Double)], _ at: Double) -> Double {
-        guard let j = s.firstIndex(where: { $0.0 >= at }) else { return s.last.map { $0.0 == at ? $0.1 : 0 } ?? 0 }
+        var j = 0, end = s.count
+        while j < end { let m = (j + end) / 2; if s[m].0 < at { j = m + 1 } else { end = m } }
+        if j == s.count { return 0 }
         if s[j].0 == at { return s[j].1 }
         if j == 0 { return 0 }
         let k = (at - s[j - 1].0) / (s[j].0 - s[j - 1].0)
         return s[j - 1].1 + (s[j].1 - s[j - 1].1) * k
       }
-      let lines = all.map { it in it.marks.map { (base(marks[$0]), value($0, a)) }.sorted { $0.0 < $1.0 } }
-      for (n, it) in all.enumerated() {
-        for i in it.marks {
-          let at = base(marks[i]), v = value(i, a), below = under.reduce(0) { $0 + height($1, at) }
-          let sum = lines.reduce(0) { $0 + abs(height($1, at)) }
-          set(i, a, below, below + v)
-          move(i, a, marks[i].stacking ?? .standard, sum, sum)
+      let points = all.map { it in
+        it.marks.compactMap { i -> (i: Int, at: Double, v: Double, how: MarkStackingMethod.Kind)? in
+          let m = marks[i], at = base(m), v = (a == .vertical ? m.y : m.x).field?.datum.number ?? 0, how = m.stacking ?? .standard
+          return at.isFinite && v.isFinite && how != .unstacked ? (i, at, v, how) : nil
+        }
+      }
+      let lines = points.map { p in p.map { ($0.at, $0.v) }.sorted { $0.0 < $1.0 } }
+      for n in all.indices {
+        for p in points[n] {
+          let below = under.reduce(0) { $0 + height($1, p.at) }
+          set(p.i, a, below, below + p.v)
+          if p.how == .standard { continue }
+          let sum = lines.reduce(0) { $0 + abs(height($1, p.at)) }
+          move(p.i, a, p.how, sum, sum)
         }
         under.append(lines[n])
       }
@@ -234,14 +269,20 @@ private struct Span { var lo: Double, hi: Double }
     }
     if let e = exact, let a = e.first?.number, let b = e.last?.number {
       s.a = min(a, b); s.b = max(a, b); if a > b { s.isReversed.toggle() }
+      if s.type == .log && !(s.a > 0) {                                               // UNDOCUMENTED: it begins at the power of ten below the data
+        Charts.gap("a logarithmic scale from zero or less")
+        if !(s.b > 0) { s.b = 10 }
+        s.a = Model.decade(numbers.filter { $0 > 0 && $0 < s.b }.min() ?? s.b / 10, .down)
+      }
       return (s, axes(axis, s, fields))
     }
     var given = numbers.filter { $0.isFinite && (s.type != .log || $0 > 0) }
     if s.kind != .date && s.type != .log && auto.includesZero != false { given.append(0) }
     if let change = auto.modify {
       let isDate = s.kind == .date, now = [given.min() ?? 0, given.max() ?? 0].map { isDate ? _ApxDatum.date($0) : .number($0) }
-      given = change(now).compactMap(\.number)
+      given = change(now).compactMap(\.number).filter { $0.isFinite && (s.type != .log || $0 > 0) }
     }
+    if given.isEmpty && s.type == .log { given = [1, 10] }                            // UNDOCUMENTED: without a value there is no other place for it
     s.a = given.min() ?? 0; s.b = given.max() ?? 1
     if s.a == s.b {                                                                   // UNDOCUMENTED: how wide a scale of one value is
       if s.kind == .date { s.a -= 43200; s.b += 43200 } else if s.type == .log { s.a /= 10; s.b *= 10 } else if s.a == 0 { s.b = 1 } else { s.a -= abs(s.a) / 2; s.b += abs(s.b) / 2 }
@@ -249,6 +290,8 @@ private struct Span { var lo: Double, hi: Double }
     widen(&s, axis, fields)
     return (s, axes(axis, s, fields))
   }
+  /// The power of ten at or beside a number, or the number where there is none.
+  private static func decade(_ v: Double, _ r: FloatingPointRoundingRule) -> Double { let p = pow(10, (log10(v) + (r == .down ? 1e-9 : -1e-9)).rounded(r)); return p > 0 && p.isFinite ? p : v }
   private func unique(_ d: [_ApxDatum]) -> [_ApxDatum] { var seen: Set<_ApxDatum> = []; return d.filter { seen.insert($0).inserted } }
 
   private func count(_ axis: Axis) -> Int {
@@ -270,7 +313,7 @@ private struct Span { var lo: Double, hi: Double }
         if !l && !h { continue }
         if s.kind == .date {
           let v = step(set, a, b, axis, fields).values(a, b, calendar(nil, fields), out: (l, h)); if l, let f = v.first { lo = min(lo, f) }; if h, let e = v.last { hi = max(hi, e) }
-        } else if s.type == .log { if l { lo = pow(10, floor(log10(a) + 1e-9)) }; if h { hi = pow(10, ceil(log10(b) - 1e-9)) } }
+        } else if s.type == .log { if l { lo = Model.decade(a, .down) }; if h { hi = Model.decade(b, .up) } }
         else { let k = stride(set, a, b, axis); if l { lo = Steps.down(a, k) }; if h { hi = Steps.up(b, k) } }
       }
       s.a = min(s.a, lo); s.b = max(s.b, hi)
@@ -290,52 +333,71 @@ private struct Span { var lo: Double, hi: Double }
     var a = s.a, b = s.b
     if config.scrolls.contains(isX ? .horizontal : .vertical), let v = (isX ? config.xScroll : config.yScroll).visible, v < b - a { b = a + v }
     return sets(axis).map { set in
-      var d: [_ApxDatum], digits = 0, by: CalendarStep?
+      var d: TickValues, digits = 0, by: CalendarStep?
       switch (set.values.kind, s.kind) {
-      case (.these(let v), _): d = v.filter { s.band($0).map { $0.0 >= -1e-9 && $0.1 <= 1 + 1e-9 } ?? false }
+      case (.these(let v), _): d = .list(v.filter { s.band($0).map { $0.0 >= -1e-9 && $0.1 <= 1 + 1e-9 } ?? false })
         if s.kind == .date { by = v.count > 1 ? CalendarStep.nice(s.a, s.b, count: v.count, unit: nil) : step(set, a, b, axis, fields) }
-        digits = v.compactMap(\.number).map(Model.digits).max() ?? 0
-      case (_, .category): d = s.categories.map { .category($0) }
+        digits = v.compactMap(\.number).map(Steps.digits).max() ?? 0
+      case (_, .category): d = .list(s.categories.map { .category($0) })
       case (let k, .date):
         by = step(set, a, b, axis, fields)
         var c: Calendar?
         if case .calendar(_, _, let own) = k { c = own }
-        d = by!.values(s.a, s.b, calendar(c, fields)).map { .date($0) }
+        while (s.b - s.a).isFinite, by!.isTooMany(s.a, s.b) { by!.count *= 10; Charts.gap("an axis with more than a million dates") }
+        d = .dates(by!.values(s.a, s.b, calendar(c, fields)))
       default:
         if s.type == .log, case .automatic = set.values.kind {
           let i = Int(ceil(log10(s.a) - 1e-9)), j = Int(floor(log10(s.b) + 1e-9)), every = max(1, (j - i) / max(1, count(axis)))
           var v = i <= j ? Swift.stride(from: i, through: j, by: every).map { pow(10, Double($0)) } : []
           if j - i < 2 { v = (i - 1 ... max(i, j)).flatMap { e in [1, 2, 5].map { $0 * pow(10, Double(e)) } }.filter { $0 >= s.a * 0.999 && $0 <= s.b * 1.001 } }
-          d = v.map { .number($0) }; digits = v.map(Model.digits).max() ?? 0
-        } else { let k = stride(set, a, b, axis); d = Steps.values(s.a, s.b, k).map { .number($0) }; digits = Model.digits(k) }
-      }
-      let bands = d.map { s.band($0) ?? (0, 0) }
-      let ticks = d.indices.map { i -> (tick: Tick, parts: [AxisPart]) in
-        let v = AxisValue(index: i, count: d.count, datum: d[i])
-        let unit = fields.lazy.compactMap(\.unit).first
-        // Where the stretch that a centered label is in the middle of ends.
-        var next = i + 1 < d.count ? bands[i + 1].0 : nil
-        if next == nil, case .date(let t) = d[i], let c = by ?? unit.map({ CalendarStep(component: $0.component, count: 1) }) {
-          next = calendar(nil, fields).date(byAdding: c.component == .quarter ? .month : c.component, value: c.component == .quarter ? 3 * c.count : c.count, to: Date(timeIntervalSinceReferenceDate: t)).flatMap { s.fraction($0.timeIntervalSinceReferenceDate) }
-        } else if next == nil, i > 0, s.kind != .category { next = 2 * bands[i].0 - bands[i - 1].0 }
-        return (Tick(datum: d[i], lo: bands[i].0, hi: bands[i].1, next: next, value: v), set.marks.map { $0(v) } ?? Model.usual(isX, set))
+          d = .list(v.map { .number($0) }); digits = v.map(Steps.digits).max() ?? 0
+        } else { let k = stride(set, a, b, axis), g = Grid(k), r = g.range(s.a, s.b); d = .steps(g, first: r.first, count: r.count); digits = Steps.digits(k) }
       }
       var p = set.position
       if p == .automatic || isX != (p == .top || p == .bottom) { p = isX ? .bottom : s.kind == .category ? .leading : .trailing }
-      return AxisDrawn(set: set, position: p, ticks: ticks, digits: digits, step: by)
+      let unit = fields.lazy.compactMap(\.unit).first
+      var axis = AxisDrawn(set: set, position: p, digits: digits, step: by, values: d, isX: isX, calendar: calendar(nil, fields), unit: unit.map { CalendarStep(component: $0.component, count: 1) })
+      // With very many the first, the last and the one with the longest name say how much room the labels take.
+      let longest = axis.isLong && s.kind == .category ? s.categories.indices.max { s.categories[$0].count < s.categories[$1].count } : nil
+      let first = !axis.isLong ? Array(0 ..< d.count) : Set([0, d.count - 1, longest ?? 0]).sorted()
+      axis.ticks = first.map { ($0, tick($0, axis, s)) }
+      return axis
     }
+  }
+  private func tick(_ i: Int, _ a: AxisDrawn, _ s: Scale) -> TickDrawn {
+    let d = a.values[i], n = a.values.count, v = AxisValue(index: i, count: n, datum: d), band = s.band(d) ?? (0, 0)
+    // Where the stretch that a centered label is in the middle of ends.
+    var next = i + 1 < n ? s.band(a.values[i + 1])?.0 : nil
+    if next == nil, case .date(let t) = d, let c = a.step ?? a.unit {
+      next = a.calendar.date(byAdding: c.component == .quarter ? .month : c.component, value: c.component == .quarter ? 3 * c.count : c.count, to: Date(timeIntervalSinceReferenceDate: t)).flatMap { s.fraction($0.timeIntervalSinceReferenceDate) }
+    } else if next == nil, i > 0, s.kind != .category, let before = s.band(a.values[i - 1]) { next = 2 * band.0 - before.0 }
+    return (Tick(datum: d, lo: band.0, hi: band.1, next: next, value: v), a.set.marks.map { $0(v) } ?? Model.usual(a.isX, a.set))
+  }
+  private var near: [String: [TickDrawn]] = [:]
+  /// The marks of an axis that are seen in a plot, and some on both sides of it.
+  func ticks(_ n: Int, isX: Bool, _ d: Drawing) -> [TickDrawn] {
+    let a = isX ? xAxis[n] : yAxis[n]
+    guard a.isLong, let r = isX ? d.x : d.y else { return a.ticks.map(\.tick) }
+    let long = isX ? d.size.width : d.size.height, p = r.fraction(0), q = r.fraction(long), half = abs(q - p) / 2
+    guard long >= 1, half > 0, half.isFinite else { return a.ticks.map(\.tick) }
+    // By halves of what is seen: a scroll changes them only now and then.
+    let at = (min(p, q) / half).rounded(.down), key = "\(n) \(isX) \(at) \(half)"
+    if let t = near[key] { return t }
+    let from = (at - 1) * half, to = (at + 4) * half
+    var all = a.values.between(from ... to, r.scale)
+    // UNDOCUMENTED: lines that are less than a point apart cannot be told apart.
+    let points = max(1, Double(long) * (min(1, to) - max(0, from)) / (2 * half)), every = Int((Double(all.count) / points).rounded(.up))
+    if every > 1 { all = all.filter { $0 % every == 0 } }
+    let made = Dictionary(uniqueKeysWithValues: a.ticks.map { ($0.index, $0.tick) })
+    let t = Set(all).union(made.keys).sorted().map { made[$0] ?? tick($0, a, r.scale) }
+    if near.count > 7 { near = [:] }
+    near[key] = t
+    return t
   }
   private static func usual(_ isX: Bool, _ set: AxisSet) -> [AxisPart] {
     let label = AxisPart(kind: .label(AxisLabel(format: set.format)))
     return (isX ? [AxisPart(kind: .grid, stroke: set.stroke), AxisPart(kind: .tick(.automatic), stroke: set.stroke)] : [AxisPart(kind: .grid, stroke: set.stroke)]) + [label]
   }
-  /// How many digits after the point it takes to write a number.
-  static func digits(_ v: Double) -> Int {
-    guard v != 0, v.isFinite else { return 0 }
-    for n in 0 ..< 12 { let k = abs(v) * pow(10, Double(n)); if k.rounded() > 0, abs(k.rounded() - k) < 1e-6 * k { return n } }
-    return v.magnitude < 1 ? 12 : 6
-  }
-
   private func gap(_ p: KeyPath<Mark, Place>, _ s: Scale?) -> Double {
     guard let s, s.kind != .category else { return 0 }
     let v = Set(marks.compactMap { m -> Double? in if (m.kind == .bar || m.kind == .rectangle), case .at(let f) = m[keyPath: p], f.end == nil { return s.fraction(f.datum) }; return nil }).sorted()
@@ -411,8 +473,12 @@ private struct Span { var lo: Double, hi: Double }
     var v = VisualScale(values: d, range: said.range ?? usual, map: said.map, mix: mix)
     for (i, x) in d.enumerated() where v.index[x] == nil { v.index[x] = i }
     if said.map == nil, let first = d.first, !first.isCategory, let numbers, said.type != .category {
-      let all = (exact ?? d).compactMap(\.number)
       var s = Scale(kind: first.isDate ? .date : .number(said.type ?? .linear))
+      // On a logarithmic scale only what is greater than zero has a place.
+      func usable(_ v: [_ApxDatum]) -> [Double] { v.compactMap(\.number).filter { $0.isFinite && (s.type != .log || $0 > 0) } }
+      var all = usable(exact ?? d)
+      if let e = exact, s.type == .log, all.count < e.count { Charts.gap("a logarithmic scale from zero or less"); let top = all.max() ?? .infinity; all += usable(d).filter { $0 < top } }
+      if all.isEmpty && s.type == .log { all = [1, 10] }
       s.a = all.min() ?? 0; s.b = all.max() ?? 1
       if exact == nil, !first.isDate, s.type != .log, auto.includesZero != false { s.a = min(0, s.a); s.b = max(0, s.b) }
       if let e = exact?.compactMap(\.number), let f = e.first, let l = e.last { s.isReversed = f > l }
@@ -473,7 +539,7 @@ private struct Span { var lo: Double, hi: Double }
     let m = marks[i], e = environment
     func said(_ f: Field) -> String {
       var s = text(f.datum)
-      if let u = f.unit, case .date(let t) = f.datum { s = text(f.datum, AxisDrawn(set: AxisSet(values: .automatic), position: .bottom, ticks: [], digits: 0, step: CalendarStep(component: u.component, count: 1))); _ = t }
+      if let u = f.unit, case .date(let t) = f.datum { s = text(f.datum, AxisDrawn(set: AxisSet(values: .automatic), position: .bottom, step: CalendarStep(component: u.component, count: 1))); _ = t }
       else if let end = f.end { s += " \u{2013} " + text(end) }
       return s
     }

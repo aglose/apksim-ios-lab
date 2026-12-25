@@ -13,7 +13,8 @@ private func bin<V: Comparable>(_ v: V, _ t: [V]) -> Int {
 private func bins(for v: [Double]) -> Int {
   guard v.count > 1, let a = v.min(), let b = v.max(), b > a else { return 1 }
   let m = v.reduce(0, +) / Double(v.count), s = (v.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(v.count - 1)).squareRoot()
-  return max(1, min(200, Int(((b - a) / (3.49 * s / cbrt(Double(v.count)))).rounded(.up))))
+  let n = ((b - a) / (3.49 * s / cbrt(Double(v.count)))).rounded(.up)
+  return n > 1 ? Int(min(200, n)) : 1
 }
 
 public struct NumberBins<Value: Comparable & Numeric> {
@@ -31,34 +32,52 @@ extension NumberBins: RandomAccessCollection {
   public var endIndex: Int { Swift.max(0, thresholds.count - 1) }
   public subscript(position: Int) -> ChartBinRange<Value> { ChartBinRange(thresholds[position], thresholds[position + 1], isLast: position == thresholds.count - 2) }
 }
-private func round<V>(_ a: Double, _ b: Double, _ count: Int, _ least: Double, _ make: (Double) -> V) -> [V] {
-  let s = Steps.nice(a, b, count: count + 1, atLeast: least), lo = Steps.down(a, s), hi = Swift.max(Steps.up(b, s), lo + s)
-  return Steps.values(lo, hi, s).map(make)
+/// Round steps over all from a to b. The ends are never inside of it, however they were rounded: each value is in a bin.
+private func round<V: Comparable>(_ a: V, _ b: V, _ count: Int, _ least: Double, _ number: (V) -> Double, _ make: (Double) -> V?) -> [V] {
+  let x = number(a), y = number(b), s = Steps.nice(x, y, count: count + 1, atLeast: least), lo = Steps.down(x, s), hi = Swift.max(Steps.up(y, s), lo + s)
+  // A round number that the type does not have gives way to the end of the values.
+  var t = Steps.values(lo, hi, s).map { make($0) ?? ($0 < x ? a : b) }
+  if t.count < 2 { return [a, b] }
+  if t[0] > a { t[0] = a }
+  if t[t.count - 1] < b { t[t.count - 1] = b }
+  return t
 }
 extension NumberBins where Value: BinaryFloatingPoint {
-  public init(range: ClosedRange<Value>, count: Int) { let n = Swift.max(1, count); thresholds = (0 ... n).map { range.lowerBound + (range.upperBound - range.lowerBound) * Value($0) / Value(n) } }
+  public init(range: ClosedRange<Value>, count: Int) { let n = Swift.max(1, count), a = range.lowerBound, b = range.upperBound; thresholds = (0 ... n).map { $0 == n ? b : a + (b - a) * Value($0) / Value(n) } }
   public init(size: Value, range: ClosedRange<Value>) {
     var t = [range.lowerBound]
     if size > 0 { while t.last! < range.upperBound { t.append(range.lowerBound + size * Value(t.count)) } }
     thresholds = t
   }
-  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) { thresholds = round(Double(range.lowerBound), Double(range.upperBound), desiredCount, Double(minimumStride)) { Value($0) } }
+  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) { thresholds = round(range.lowerBound, range.upperBound, desiredCount, Double(minimumStride), { Double($0) }) { Value($0) } }
   public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) {
-    let d = data.map { Double($0) }.filter(\.isFinite)
-    thresholds = d.isEmpty ? [] : round(d.min()!, d.max()!, desiredCount ?? bins(for: d), Double(minimumStride)) { Value($0) }
+    let d = data.filter(\.isFinite)
+    if let a = d.min(), let b = d.max() { self.init(range: a ... b, desiredCount: desiredCount ?? bins(for: d.map { Double($0) }), minimumStride: minimumStride) } else { self.init(thresholds: []) }
   }
 }
+/// a + b, or nil when the type has no such number.
+private func sum<V: BinaryInteger>(_ a: V, _ b: V) -> V? {
+  func one<F: FixedWidthInteger>(_ f: F) -> V? { let r = f.addingReportingOverflow(b as! F); return r.overflow ? nil : r.partialValue as? V }
+  if let f = a as? any FixedWidthInteger { return one(f) }
+  return a + b
+}
 extension NumberBins where Value: BinaryInteger {
-  public init(range: ClosedRange<Value>, count: Int) { let n = Swift.max(1, count), w = Swift.max(1, (range.upperBound - range.lowerBound) / Value(n)); thresholds = (0 ... n).map { range.lowerBound + w * Value($0) } }
+  /// UNDOCUMENTED: what a range of whole numbers cannot be divided into evenly are bins that differ by one; there are fewer than were asked
+  /// for when there are not as many numbers.
+  public init(range: ClosedRange<Value>, count: Int) {
+    let a = Int128(clamping: range.lowerBound), all = Int128(clamping: range.upperBound) - a, n = Int128(Swift.max(1, count))
+    if all == 0 { thresholds = [range.lowerBound, sum(range.lowerBound, 1) ?? range.lowerBound]; return }
+    let m = Swift.min(n, all)
+    thresholds = (0 ... Int(m)).map { Value(a + all * Int128($0) / m) }
+  }
   public init(size: Value, range: ClosedRange<Value>) {
     var t = [range.lowerBound]
-    if size > 0 { while t.last! < range.upperBound { t.append(t.last! + size) } }
+    if size > 0 { while t.last! < range.upperBound { t.append(sum(t.last!, size) ?? range.upperBound) } }
     thresholds = t
   }
-  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) { thresholds = round(Double(range.lowerBound), Double(range.upperBound), desiredCount, Swift.max(1, Double(minimumStride))) { Value($0) } }
+  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) { thresholds = round(range.lowerBound, range.upperBound, desiredCount, Swift.max(1, Double(minimumStride)), { Double($0) }) { Value(exactly: $0) } }
   public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) {
-    let d = data.map { Double($0) }
-    thresholds = d.isEmpty ? [] : round(d.min()!, d.max()!, desiredCount ?? bins(for: d), Swift.max(1, Double(minimumStride))) { Value($0) }
+    if let a = data.min(), let b = data.max() { self.init(range: a ... b, desiredCount: desiredCount ?? bins(for: data.map { Double($0) }), minimumStride: minimumStride) } else { self.init(thresholds: []) }
   }
 }
 
@@ -79,6 +98,7 @@ public struct DateBins: Equatable, Hashable, Sendable {
     self.init(range: a ... b, desiredCount: desiredCount ?? bins(for: data.map(\.timeIntervalSinceReferenceDate)), calendar: calendar)
   }
   private init(_ s: CalendarStep, _ r: ClosedRange<Date>, _ c: Calendar) {
+    if s.isTooMany(r.lowerBound.timeIntervalSinceReferenceDate, r.upperBound.timeIntervalSinceReferenceDate) { gap("DateBins of more than a million parts"); self.init(thresholds: [r.lowerBound, r.upperBound]); return }
     var v = s.values(r.lowerBound.timeIntervalSinceReferenceDate, r.upperBound.timeIntervalSinceReferenceDate, c, out: (true, true)).map { Date(timeIntervalSinceReferenceDate: $0) }
     if v.count == 1, let n = c.date(byAdding: s.component, value: s.count, to: v[0]) { v.append(n) }
     self.init(thresholds: v)
