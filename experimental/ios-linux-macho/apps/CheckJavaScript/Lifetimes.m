@@ -137,7 +137,8 @@ static void threads(void) {
   CHECK(!alive);
 }
 // One owner of many: each comes and goes without a look at all others.
-static void many(void) {
+// How long it takes for one of n values.
+static double lives(int n) {
   JSContext *c = [[JSContext alloc] init];
   JSVirtualMachine *vm = c.virtualMachine;
   Node *owner = [Node new];
@@ -146,17 +147,22 @@ static void many(void) {
   double start = seconds();
   @autoreleasepool {
     JSValue *f = [c evaluateScript:@"(i => ({i}))"];
-    for (int i = 0; i < 8000; i++) @autoreleasepool { [all addObject:[JSManagedValue managedValueWithValue:[f callWithArguments:@[@(i)]] andOwner:owner]]; }
+    for (int i = 0; i < n; i++) @autoreleasepool { [all addObject:[JSManagedValue managedValueWithValue:[f callWithArguments:@[@(i)]] andOwner:owner]]; }
   }
   collect(c);
-  @autoreleasepool { CHECK([[(JSManagedValue *)all[7999] value][@"i"] toInt32] == 7999); }
-  @autoreleasepool { for (int i = 0; i < 3000; i++) [vm removeManagedReference:all[i] withOwner:owner]; }
+  @autoreleasepool { CHECK([[(JSManagedValue *)all[n - 1] value][@"i"] toInt32] == n - 1); }
+  @autoreleasepool { for (int i = 0; i < n / 2; i++) [vm removeManagedReference:all[i] withOwner:owner]; }
   collect(c);
-  @autoreleasepool { CHECK(![all[2999] value] && [all[3000] value]); }
+  @autoreleasepool { CHECK(![all[n / 2 - 1] value] && [all[n / 2] value]); }
   @autoreleasepool { [all removeAllObjects]; }
-  double took = seconds() - start;
-  CHECK(took < 3);
-  if (took >= 3) printf("8000 managed values took %.1f seconds\n", took);
+  return (seconds() - start) / n;
+}
+// Eight times as many do not take much longer each: how fast the machine is says nothing.
+static void many(void) {
+  double few = INFINITY, much = INFINITY;
+  for (int again = 0; again < 4 && (again < 2 || much >= 3 * few); again++) few = MIN(few, lives(1000)), much = MIN(much, lives(8000));
+  CHECK(much < 3 * few);
+  if (much >= 3 * few) printf("a managed value took %.1f us of 1000 and %.1f us of 8000\n", few * 1e6, much * 1e6);
 }
 void check_lifetimes(void) {
   @autoreleasepool { contexts(); }
