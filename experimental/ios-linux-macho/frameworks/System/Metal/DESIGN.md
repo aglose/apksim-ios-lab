@@ -73,7 +73,10 @@ rasteriser do not change, as shaders from text use them already.
 
 ## What it costs an app
 
-An app that does not use Metal: the library is larger, and nothing of this runs before the first call. SIZES
+An app that does not use Metal: the library is larger, and nothing of this runs before the first call. `ApksimKit.dylib`
+grew from 10.90 to 11.78 MB. Ten launches with each library in turn, under emulation: for a small Swift app the fastest first frame 449 and 451 ms (medians 458
+and 490, on a busy machine), processor time 0.47 and 0.48 s, resident memory 62.9 and 63.5 MB; for an app of Foundation and UIKit without a window 0.33 s both, and
+37.3 and 38.0 MB. So the start is the same within the noise, and 0.6 MB more is resident.
 
 Speed was only measured under emulation (QEMU on x86-64), where it is slow: a small view is redrawn a few dozen times a second. A game's scene in full
 resolution will not be 60 pictures a second on a processor. This is for tests, which want the right picture, not a fast one.
@@ -92,8 +95,9 @@ resolution will not be 60 pictures a second on a processor. This is for tests, w
 ## Missing, and said when an app meets it
 
 Compiled shaders (above); reading compressed textures in a shader (they are stored and copied; ASTC, ETC2, EAC, PVRTC and BC are not decoded); files of the kind
-PVR and KTX in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
-object functions, ray tracing, binary archives, dynamic libraries, sparse textures, IOSurfaces, Metal 4.
+PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
+object functions, ray tracing, binary archives, dynamic libraries, sparse textures and heaps, pipelines in argument buffers, a stage-in region
+that does not begin at 0, textures shared with other processes, IOSurfaces, Metal 4.
 
 ## Checks
 
@@ -102,3 +106,6 @@ object functions, ray tracing, binary archives, dynamic libraries, sparse textur
 - `apps/CheckMetal`: the framework from Objective-C: that every method of its protocols is there, descriptors, resources, order, events, errors,
   drawing, computing, textures from pictures, and the pixels of an `MTKView` and of a `CAMetalLayer` in the runner's picture.
 - `swift/fixtures/CheckShaders`: the same from Swift, with 23 shaders compared against sums in Swift. Built here it takes the shaders' text along.
+- Published apps, with the runner's sandbox: klit (Flutter) ended when its engine was told that there is no Metal ("may only be unavailable on simulators"), and
+  still does with `--ios-metal off`; with the device it goes on to the start of the Dart VM and ends there, saying that its snapshot is invalid (not looked into). Its shaders are compiled
+  ones, so that it would need the table of names next. Delta, CasaNative and WizardChat do on their first pages what they did before.
