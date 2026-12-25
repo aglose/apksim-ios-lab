@@ -255,7 +255,7 @@ work. UNDOCUMENTED: that a definition counts for what the editor shows and write
 several ranges are shown as one, and no menu has bold and italic. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
 
 Still missing of them: `DragConfiguration`, `DragSession`, `DropSession`,
-`FindContext`, `AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
+`AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
 MapKit, StoreKit, Translation, Charts, TipKit, Image Playground).
 
 Older: `fileExporter` for `Transferable` items (`Navigation/ItemExport.swift`), `accessibilityChildren` (their elements are in the tree where they stand, unseen, for `nodes` and

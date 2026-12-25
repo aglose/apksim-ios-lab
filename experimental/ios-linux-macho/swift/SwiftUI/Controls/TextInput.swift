@@ -438,6 +438,8 @@ final class _ApxTextArea: UITextView, UITextViewDelegate {
   func textViewDidEndEditing(_ v: UITextView) { node?.finished() }
   func textViewDidChangeSelection(_ v: UITextView) { if isFirstResponder { node?.moved(text, selectedRange) } }
   func textViewDidChange(_ v: UITextView) { node?.typed() }
+  /// The kit's panel to find text came or went, by whomever.
+  @objc(_apxFindShown:) func findShown(_ isShown: Bool) { (node as? _ApxEditorNode)?.findShown(isShown) }
 }
 
 /// As large as it is let, and scrolls.
@@ -458,6 +460,8 @@ class _ApxEditorNode: _ApxTallFieldNode {
     ui.backgroundColor = .systemBackground; ui.isScrollEnabled = true
     ui.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0); ui.textContainer.lineFragmentPadding = 5
   }
+  override func setUp() { super.setUp(); setUpFind() }
+  override func arrived() { super.arrived(); setUpFind() }
   override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions(by: CGSize(width: 100, height: 100)) }
   override func arrange(_ r: CGRect) { setFrame(ui, r) }
 }

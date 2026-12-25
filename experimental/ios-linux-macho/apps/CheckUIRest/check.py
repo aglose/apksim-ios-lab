@@ -39,6 +39,21 @@ def editor(app):
     app.tap_text("Select world")
     app.settle()
     app.shot("editor")
+    app.expect(any(n.text == "no find" for n in app.nodes()), "findDisabled leaves no context")
+    app.wait_text("false false")
+    app.tap_text("Find it")
+    app.wait_text("finding")
+    app.wait_text("false true")
+    app.wait_for("the panel", lambda: any(n.desc == "Find Options" for n in app.nodes()))
+    app.type("world")
+    app.wait_text("1 of 1")
+    app.shot("editor-find")
+    app.tap_text("Done")
+    app.wait_text("not finding")  # by the user, which the binding hears
+    for word in "finding", "not finding":
+        app.tap_text("Find it")
+        app.wait_text(word)
+    app.wait_for("the panel is gone", lambda: not any(n.desc == "Find Options" for n in app.nodes()))
     app.type("W")  # over what was selected
     shows("<Hello >bu<W!>u<?\N{GRINNING FACE}>", "at 7")
     app.type("orl")

@@ -10,6 +10,7 @@ void event(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 - (void)showComposer;
 - (void)showLinks;
 - (void)showDock;
+- (void)showFind;
 @end
 @interface CTPagesController (Pickers)
 - (void)showFruit;

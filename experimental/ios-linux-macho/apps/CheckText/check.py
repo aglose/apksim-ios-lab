@@ -407,7 +407,45 @@ def old_alerts(app):
     app.expect(not any("FAIL" in line for line in app.log), "\n".join(line for line in app.log if "FAIL" in line))
 
 
+def find(app):
+    """The panel that finds text: by its keys, buttons and options, in what is far down, and replacing."""
+    app.tap_text("Find")
+    app.settle()
+    app.cmd("key f meta")
+    app.settle()
+    app.type("tree")
+    app.wait_text("2 of 4")  # the caret is in the first
+    top = app.wait_text("2 of 4").rect[1]
+    app.cmd("key g meta")
+    app.cmd("key g meta")
+    app.wait_text("4 of 4")
+    app.settle()
+    app.shot("find-last")
+    left, y, right, _ = node(app, "wood").rect
+    strong = sum(n for (r, g, b), n in app.region(left, y, right, top - 14).items() if r > 240 and 180 < g < 230 and b < 60)
+    app.expect(strong > 800, f"the last one is above the panel: {strong} pixels")
+    app.cmd("key g shift meta")
+    app.wait_text("3 of 4")
+    app.cmd("key ENTER")
+    app.wait_text("4 of 4")
+    app.tap_text("Find Next")
+    app.wait_text("1 of 4")  # around
+    app.shot("find")
+    app.tap_text("Find Options")
+    app.tap_text("Whole Words")
+    app.wait_text("2 of 3")
+    app.tap_text("Find Options")
+    app.tap_text("Ignore Case")
+    app.wait_text("2 of 2")
+    app.type("s")
+    app.wait_text("Not Found")
+    app.tap_text("Done")
+    app.wait_for("the panel is gone", lambda: not any(n.text == "Done" for n in app.nodes()))
+    app.expect(not app.gaps(), str(app.gaps()))
+
+
 def check(app):
+    find(app)
     units(app)
     editor(app)
     composer(app)

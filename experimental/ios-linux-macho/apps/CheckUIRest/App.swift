@@ -90,7 +90,17 @@ struct EditorPage: View {
       Spacer()
     }.padding()
   }
-  private var editor: some View { TextEditor(text: $text, selection: $selection).frame(height: 120).border(.gray) }
+  @State private var finds = false
+  private var editor: some View {
+    VStack {
+      TextEditor(text: $text, selection: $selection).frame(height: 120).border(.gray).findNavigator(isPresented: $finds)
+      HStack { Button("Find it") { finds.toggle() }; Text(finds ? "finding" : "not finding"); Place().findDisabled(); Place().replaceDisabled().findNavigator(isPresented: $finds) }
+    }
+  }
+  struct Place: View {
+    @Environment(\.findContext) var context
+    var body: some View { Text(context.map { "\($0.supportsReplace) \($0.isPresented?.wrappedValue ?? false)" } ?? "no find") }
+  }
 }
 
 // MARK: The others

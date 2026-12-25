@@ -230,6 +230,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
          [d textField:self shouldChangeCharactersInRange:range replacementString:text];
 }
 - (BOOL)_apxMayEdit { return YES; }
+- (BOOL)_apxMayFind:(SEL)action { return NO; }
 - (BOOL)_apxMaySelect { return YES; }
 - (NSString *)_apxPasted:(NSString *)text { return [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "]; }
 - (void)_apxTellSelection {

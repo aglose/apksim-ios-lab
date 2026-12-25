@@ -4,6 +4,7 @@
 #import <UIKit/UIColor.h>
 #import <UIKit/UIFont.h>
 #import <UIKit/UITextInput.h>
+#import <UIKit/UIFindInteraction.h>
 #import <UIKit/NSTextStorage.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
@@ -64,6 +65,7 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, null_resettable) NSDictionary<NSAttributedStringKey, id> *linkTextAttributes;
 @property (nonatomic) BOOL usesStandardTextScaling;
 @property (nonatomic, getter=isFindInteractionEnabled) BOOL findInteractionEnabled;
+@property (nonatomic, readonly, nullable) UIFindInteraction *findInteraction;
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
 @property (nonatomic) UITextAutocapitalizationType autocapitalizationType;
 @property (nonatomic) UITextAutocorrectionType autocorrectionType;
