@@ -3,7 +3,7 @@
 public enum Subscribers {
   /// How many more values a subscriber takes: a number, or no end of them.
   @frozen public struct Demand: Equatable, Comparable, Hashable, Codable, CustomStringConvertible, Sendable {
-    @usableFromInline let rawValue: UInt  // LAYOUT: guess, one word. Above Int.max: unlimited.
+    @usableFromInline let rawValue: UInt  // LAYOUT: probed, one word. Above Int.max: unlimited.
 
     @usableFromInline init(rawValue: UInt) { self.rawValue = rawValue }
     private init(clamping value: Int) { rawValue = UInt(Swift.max(value, 0)) }
@@ -287,8 +287,8 @@ extension Publisher where Failure == Never {
 /// A subscriber of any kind, or one made of three closures.
 @frozen public struct AnySubscriber<Input, Failure>: Subscriber, CustomStringConvertible, CustomReflectable, CustomPlaygroundDisplayConvertible
 where Failure: Error {
-  @usableFromInline let box: AnySubscriberBox<Input, Failure>  // LAYOUT: guess
-  public let combineIdentifier: CombineIdentifier  // LAYOUT: guess
+  @usableFromInline let box: AnySubscriberBox<Input, Failure>  // LAYOUT: apps ask the library for it
+  public let combineIdentifier: CombineIdentifier  // LAYOUT: apps ask the library for it
 
   public init<S>(_ s: S) where S: Subscriber, Input == S.Input, Failure == S.Failure {
     if let any = s as? AnySubscriber<Input, Failure> {
