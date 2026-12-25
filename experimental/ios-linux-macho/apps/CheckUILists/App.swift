@@ -9,7 +9,7 @@ struct CheckUIListsApp: App {
 }
 struct Root: View {
   @State private var page = ""
-  let pages = ["Rows", "Thousand", "Plain", "Pick", "Form", "Scroll", "Grids", "Pinned", "Paging", "Outline", "Search", "Refresh", "Nothing", "Table"]
+  let pages = ["Rows", "Thousand", "Plain", "Pick", "Form", "Scroll", "Grids", "Pinned", "Paging", "Outline", "Search", "Refresh", "Nothing", "Table", "Written"]
   var body: some View {
     VStack(spacing: 0) {
       if page.isEmpty {
@@ -40,7 +40,8 @@ struct Root: View {
     case "Search": Search()
     case "Refresh": Refresh()
     case "Nothing": ContentUnavailableView("Nothing Here", systemImage: "tray", description: Text("Try another one."))
-    default: People()
+    case "Table": People()
+    default: Written()
     }
   }
 }
@@ -233,5 +234,27 @@ struct People: View {
       TableColumn("Age") { Text("\($0.age)") }
     }
     Text("picked \(picked ?? 0)")
+  }
+}
+/// A table whose rows the app writes itself, below a bar whose buttons are of data too.
+struct Written: View {
+  @State private var picked: Int?
+  @State private var isOpen = false
+  @State private var all = [Person(id: 1, name: "Ann", age: 30), Person(id: 2, name: "Bo", age: 40)]
+  @State private var pressed = ""
+  var body: some View {
+    NavigationStack {
+      Table(of: Person.self, selection: $picked) {
+        Group { TableColumn("Name") { (p: Person) in Text(p.name) }; TableColumn("Age") { (p: Person) in Text("\(p.age)") } }
+      } rows: {
+        Section("Known") { ForEach(all) }
+        Section(isExpanded: $isOpen) { TableRow(Person(id: 9, name: "Zed", age: 1)) } header: { Text("Folded") }
+        if all.count > 2 { TableRow(Person(id: 8, name: "Eve", age: 2)).contextMenu { Button("Greet") { pressed = "greeted" } } }
+      }
+      .toolbar { ForEach(all) { p in ToolbarItem(placement: .topBarTrailing) { Button("To \(p.name)") { pressed = p.name } } } }
+    }
+    Text("chose \(picked ?? 0) \(pressed)")
+    Button("Unfold") { isOpen = true }
+    Button("Add") { all.insert(Person(id: 3, name: "Cy", age: 50), at: 1) }
   }
 }

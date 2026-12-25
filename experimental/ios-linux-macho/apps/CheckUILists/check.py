@@ -4,7 +4,7 @@
 def check(app):
     app.wait_text("Rows")
     for name, f in [("Rows", rows), ("Thousand", thousand), ("Plain", plain), ("Pick", pick), ("Form", form), ("Scroll", scroll), ("Grids", grids),
-                    ("Pinned", pinned), ("Paging", paging), ("Outline", outline), ("Search", search), ("Refresh", refresh), ("Nothing", nothing), ("Table", table)]:
+                    ("Pinned", pinned), ("Paging", paging), ("Outline", outline), ("Search", search), ("Refresh", refresh), ("Nothing", nothing), ("Table", table), ("Written", written)]:
         open_page(app, name)
         f(app)
         app.shot(name.lower())
@@ -213,3 +213,20 @@ def table(app):
     app.expect(not app.find("30"), "an iPhone shows the first column")
     app.tap_text("Bo")
     app.wait_text("picked 2")
+
+
+def written(app):
+    app.wait_text("Known")
+    app.wait_text("Folded")
+    app.expect(app.find("Ann") and not app.find("Zed") and not app.find("Eve"), "a folded section has its heading only")
+    app.tap_text("Bo")
+    app.wait_text("chose 2 ")
+    app.tap_text("Unfold")
+    app.wait_text("Zed")
+    app.tap_text("Add")
+    app.wait_text("Eve")
+    app.settle()
+    names = [app.find(n).rect[1] for n in ("Known", "Ann", "Cy", "Bo", "Folded", "Zed", "Eve")]
+    app.expect(names == sorted(names), f"the rows as they are written: {names}")
+    app.tap_text("To Cy")
+    app.wait_text("chose 2 Cy")
