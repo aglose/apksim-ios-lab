@@ -11,10 +11,55 @@
   void *_context;
   CMTime _shown, _length;
   VTDecodeInfoFlags _flags;
+  BOOL _hidden;  // the app wants to hear of it, but no picture
 }
 @end
 @implementation ApxDecodingFrame
 @end
+
+@interface ApxSentFrame : NSObject {
+ @package
+  NSData *_bytes;
+  int64_t _tag;
+}
+@end
+@implementation ApxSentFrame
+@end
+
+enum { MOST_SENT = 32 << 20 };  // bytes
+// Whether a decoder can begin with it: an IDR picture or a recovery point that is one at once (H.264), an IRAP picture (HEVC), a key frame (VP9).
+static BOOL begins(FourCharCode codec, const uint8_t *p, size_t n, int lengthSize) {
+  if (codec == 'vp09') {  // "2.2.1 uncompressed header": marker 2, profile bits 2 (and one more for 3), show_existing_frame, frame_type
+    if (n < 1 || p[0] >> 6 != 2) return NO;
+    int at = (p[0] & 0x30) == 0x30 ? 5 : 4;
+    return !(p[0] >> (7 - at) & 1) && !(p[0] >> (6 - at) & 1);
+  }
+  for (size_t at = 0; n - at > (size_t)lengthSize;) {
+    size_t length = 0;
+    for (int i = 0; i < lengthSize; i++) length = length << 8 | p[at++];
+    if (!length || length > n - at) return NO;
+    const uint8_t *unit = p + at;
+    at += length;
+    if (codec != 'avc1' && codec != 'avc3') {
+      int type = unit[0] >> 1 & 63;
+      if (type >= 16 && type <= 23) return YES;
+      continue;
+    }
+    int type = unit[0] & 31;
+    if (type == 5) return YES;
+    for (size_t i = 1; type == 6 && i + 2 < length;) {  // SEI: messages of a kind and a length, each of them in bytes of 255 and the rest
+      size_t kind = 0, size = 0;
+      while (i < length && unit[i] == 255) kind += 255, i++;
+      if (i < length) kind += unit[i++];
+      while (i < length && unit[i] == 255) size += 255, i++;
+      if (i < length) size += unit[i++];
+      if (kind == 6 && i < length && unit[i] & 0x80) return YES;  // recovery_frame_cnt 0
+      if (size > length - i) break;
+      i += size;
+    }
+  }
+  return NO;
+}
 
 @interface ApxDecodingSession : NSObject {
  @package
@@ -25,7 +70,12 @@
   id _format;
   NSMutableDictionary<NSNumber *, ApxDecodingFrame *> *_waiting;
   int64_t _tag;
-  BOOL _ended;
+  BOOL _ended, _begun;
+  FourCharCode _codec;
+  int _lengthSize;  // of the parts of a sample, by the parameter sets
+  // What was sent since a picture that needs no other one, for a decoder that was emptied in the middle of it; nil: there was none so far.
+  NSMutableArray<ApxSentFrame *> *_sent;
+  size_t _sentBytes;
   dispatch_queue_t _queue;
   int _invalid;
 }
@@ -42,7 +92,7 @@ static void queueKey(void) {}
 }
 - (void)tell:(ApxDecodingFrame *)f status:(OSStatus)status picture:(CVPixelBufferRef)picture {
   if (_to.decompressionOutputCallback && !__atomic_load_n(&_invalid, __ATOMIC_SEQ_CST))
-    _to.decompressionOutputCallback(_to.decompressionOutputRefCon, f->_context, status, f->_flags | (picture ? 0 : kVTDecodeInfo_FrameDropped), picture, f->_shown, f->_length);
+    _to.decompressionOutputCallback(_to.decompressionOutputRefCon, f->_context, status, f->_flags | (picture || (f->_hidden && !status) ? 0 : kVTDecodeInfo_FrameDropped), picture, f->_shown, f->_length);
 }
 - (void)take {
   ApxPictureInfo info;
@@ -50,7 +100,10 @@ static void queueKey(void) {}
   while ((p = _table->picture(_decoder, &info))) @autoreleasepool {
     ApxDecodingFrame *f = _waiting[@(info.tag)];
     [_waiting removeObjectForKey:@(info.tag)];
-    if (f && !(f->_flags & 1u << 31)) {
+    // UNDOCUMENTED: that the callback has no picture for a frame that is not to be output. That it is called for each one is documented.
+    if (f && f->_hidden) {
+      [self tell:f status:0 picture:NULL];
+    } else if (f) {
       CVPixelBufferRef b = ApxPictureCopyBuffer(_table, p, &info, (int[]){0, 0, info.width, info.height}, info.height >= 720 ? 1 : 6, 0, _attributes);
       [self tell:f status:b ? 0 : kVTPixelTransferNotSupportedErr picture:b];
       CVPixelBufferRelease(b);
@@ -65,33 +118,53 @@ static void queueKey(void) {}
   if (size && size < length) length = size;
   ApxDecodingFrame *f = [ApxDecodingFrame new];
   f->_context = context;
-  f->_shown = CMSampleBufferGetPresentationTimeStamp(sample);
-  f->_length = CMSampleBufferGetDuration(sample);
+  f->_shown = CMSampleBufferGetOutputPresentationTimeStamp(sample);
+  f->_length = CMSampleBufferGetOutputDuration(sample);
+  f->_hidden = !show;
   f->_flags = (later ? kVTDecodeInfo_Asynchronous : 0);
   NSMutableData *bytes = length && length <= 64 << 20 ? [NSMutableData dataWithLength:length] : nil;
   if (!bytes || CMBlockBufferCopyDataBytes(data, 0, length, bytes.mutableBytes)) {
     [self tell:f status:kVTVideoDecoderBadDataErr picture:NULL];
     return;
   }
-  if (_ended) {  // it was emptied: only a key picture goes on from here
+  BOOL first = begins(_codec, bytes.bytes, bytes.length, _lengthSize);
+  if (first) {
+    _sent = [NSMutableArray array];
+    _sentBytes = 0;
+    _begun = YES;
+  }
+  if (_ended) {  // it was emptied, and with that it has forgotten the pictures that this one may need: they are made again
     _table->reset(_decoder);
     _ended = NO;
+    for (ApxSentFrame *s in _sent) {
+      _table->send(_decoder, s->_bytes.bytes, s->_bytes.length, s->_tag, 0);
+      [self take];  // nobody waits for them any more
+    }
   }
   int64_t tag = _tag++;
-  if (!show) f->_flags |= 1u << 31;
   _waiting[@(tag)] = f;
   if (_table->send(_decoder, bytes.bytes, bytes.length, tag, 0)) {
     [_waiting removeObjectForKey:@(tag)];
-    if (show) [self tell:f status:kVTVideoDecoderBadDataErr picture:NULL];
+    [self tell:f status:kVTVideoDecoderBadDataErr picture:NULL];
+  } else if (_sent) {
+    ApxSentFrame *s = [ApxSentFrame new];
+    s->_bytes = bytes;
+    s->_tag = tag;
+    [_sent addObject:s];
+    if ((_sentBytes += bytes.length) > MOST_SENT) _sent = nil;  // then nothing comes before the next picture to begin with
   }
   [self take];
-  if (_waiting[@(tag)] && show) apx_gap("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)");
+  if (_waiting[@(tag)] && !_begun) {  // in the middle of a film: what it needs was never there
+    [_waiting removeObjectForKey:@(tag)];
+    [self tell:f status:kVTVideoDecoderBadDataErr picture:NULL];
+  }
+  if (_waiting[@(tag)]) apx_gap("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)");
   // What never came: a decoder keeps no more than 16 pictures back.
   for (NSNumber *n in _waiting.allKeys) {
     if (n.longLongValue > tag - 32) continue;
     ApxDecodingFrame *lost = _waiting[n];
     [_waiting removeObjectForKey:n];
-    if (!(lost->_flags & 1u << 31)) [self tell:lost status:kVTVideoDecoderBadDataErr picture:NULL];
+    [self tell:lost status:kVTVideoDecoderBadDataErr picture:NULL];
   }
 }
 - (void)finish {
@@ -99,6 +172,12 @@ static void queueKey(void) {}
   _ended = YES;
   _table->send(_decoder, NULL, 0, 0, 0);
   [self take];
+  for (NSNumber *n in [_waiting.allKeys sortedArrayUsingSelector:@selector(compare:)]) {  // of these nothing will come
+    ApxDecodingFrame *lost = _waiting[n];
+    if (!lost) continue;  // the app was told of one, and has called back
+    [_waiting removeObjectForKey:n];
+    [self tell:lost status:kVTVideoDecoderBadDataErr picture:NULL];
+  }
 }
 @end
 static ApxDecodingSession *of(VTDecompressionSessionRef s) {
@@ -125,6 +204,9 @@ OSStatus VTDecompressionSessionCreate(CFAllocatorRef a, CMVideoFormatDescription
   if (!config && codec != 'vp09') return kVTVideoDecoderBadDataErr;  // without its parameter sets nothing says how long the parts of a sample are
   ApxDecodingSession *s = [ApxDecodingSession new];
   s->_table = table;
+  s->_codec = codec;
+  size_t where = codec == 'avc1' || codec == 'avc3' ? 4 : 21;
+  s->_lengthSize = [config length] > where ? (((const uint8_t *)[config bytes])[where] & 3) + 1 : 4;
   s->_decoder = table->open(&(ApxDecoderSetup){.codec = codec, .config = [config bytes], .configSize = [config length]});
   if (!s->_decoder) return kVTVideoDecoderBadDataErr;
   if (callback) s->_to = *callback;
