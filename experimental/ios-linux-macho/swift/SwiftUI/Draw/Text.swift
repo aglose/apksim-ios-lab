@@ -230,7 +230,8 @@ extension _ApxTextRun {
     if let image {
       var e = e
       if image.isSymbol { e.font = Font(font) }
-      let a = NSTextAttachment()
+      let a = _ApxTextPicture()
+      a.of = image; a.color = color
       if var i = image.picture(e) {
         if i.flipsForRightToLeftLayoutDirection && e.layoutDirection == .rightToLeft { i = i.withHorizontallyFlippedOrientation() }
         a.image = i.isTinted ? i.withTintColor(color, renderingMode: .alwaysOriginal) : i
