@@ -53,6 +53,9 @@ static void traits(UIWindow *w) {
   [part layoutIfNeeded];
   SAME(says(label), @"left", "and back");
   NEAR(held.frame.origin.x, 10, 0.01, "with the constraint");
+  part.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+  [part layoutIfNeeded];
+  NEAR(CGRectGetMaxX(held.frame), 190, 0.51, "a view that is forced to the other side works it out again too");
   [part removeFromSuperview];
 }
 

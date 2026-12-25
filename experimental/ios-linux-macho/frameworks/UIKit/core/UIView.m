@@ -875,7 +875,7 @@ static void releaseFirstResponder(UIView *v) {
 - (void)setSemanticContentAttribute:(UISemanticContentAttribute)attribute {
   if (attribute == _semantic) return;
   _semantic = attribute;
-  apx_layout_geometry_changed(self);
+  apx_layout_direction_changed(self);  // its constraints are worked out from the other side
   [self setNeedsLayout];
 }
 + (UIUserInterfaceLayoutDirection)userInterfaceLayoutDirectionForSemanticContentAttribute:
@@ -933,7 +933,7 @@ static void releaseFirstResponder(UIView *v) {
   [self _apxResolveColors];
   [self setNeedsDisplay];
   if (before.layoutDirection != now.layoutDirection) {
-    apx_layout_geometry_changed(self);
+    apx_layout_direction_changed(self);
     [self setNeedsLayout];
   }
   if ([before hasDifferentColorAppearanceComparedToTraitCollection:now]) [self tintColorDidChange];

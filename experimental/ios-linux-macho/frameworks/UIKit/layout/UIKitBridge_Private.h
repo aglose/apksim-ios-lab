@@ -40,6 +40,7 @@ void apx_layout_subviews(UIView *view);
 
 // ---- Hierarchy and geometry (called by core) ------------------------------------------------------------------------
 // After bounds, center or frame changed in any way (also a scroll view's contentOffset).
+void apx_layout_direction_changed(UIView *view);  // its constraints count from the other side
 void apx_layout_geometry_changed(UIView *view);
 // safeAreaInsets or layoutMargins changed.
 void apx_layout_insets_changed(UIView *view);
