@@ -9,8 +9,25 @@ public enum WidgetFamily: Int, Hashable {
     case systemSmall, systemMedium, systemLarge, systemExtraLarge, systemExtraLargePortrait
     case accessoryCircular, accessoryCorner, accessoryRectangular, accessoryInline
 }
+extension WidgetFamily: CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+    // The name of the case, which is what `"\(family)"` gives for any enumeration. A name of its own, as `\(self)` would ask this again.
+    public var description: String {
+        switch self {
+        case .systemSmall: return "systemSmall"
+        case .systemMedium: return "systemMedium"
+        case .systemLarge: return "systemLarge"
+        case .systemExtraLarge: return "systemExtraLarge"
+        case .systemExtraLargePortrait: return "systemExtraLargePortrait"
+        case .accessoryCircular: return "accessoryCircular"
+        case .accessoryCorner: return "accessoryCorner"
+        case .accessoryRectangular: return "accessoryRectangular"
+        case .accessoryInline: return "accessoryInline"
+        }
+    }
+    public var debugDescription: String { description }
+}
 
-public struct TimelineEntryRelevance: Hashable {
+public struct TimelineEntryRelevance: Hashable, Codable {
     public var score: Float
     public var duration: TimeInterval
     public init(score: Float, duration: TimeInterval = 0) {
@@ -27,8 +44,8 @@ extension TimelineEntry {
     public var relevance: TimelineEntryRelevance? { nil }
 }
 
-public struct TimelineReloadPolicy: Hashable {
-    private enum Reload: Hashable { case never, after(Date), atEnd }
+public struct TimelineReloadPolicy: Equatable {
+    private enum Reload: Equatable { case never, after(Date), atEnd }
     private let reload: Reload
     public static let never = Self(reload: .never)
     public static let atEnd = Self(reload: .atEnd)
@@ -98,20 +115,24 @@ public struct ActivityViewContext<Attributes: ActivityAttributes> {
     public let isStale: Bool
 }
 
-public struct DynamicIslandExpandedRegionPosition: Hashable {
-    private let index: Int
+public struct DynamicIslandExpandedRegionPosition {
+    let index: Int
     public static let leading = Self(index: 0)
     public static let trailing = Self(index: 1)
     public static let center = Self(index: 2)
     public static let bottom = Self(index: 3)
 }
 
-public struct WidgetInfo {
+public struct WidgetInfo: Hashable, Identifiable, CustomDebugStringConvertible, Sendable {
+    public var id: WidgetInfo { self }
+    public var debugDescription: String { "WidgetInfo(kind: \(kind), family: \(family))" }
     public let kind: String
     public let family: WidgetFamily
     public func widgetConfigurationIntent<Intent: WidgetConfigurationIntent>(of type: Intent.Type = Intent.self) -> Intent? { nil }
 }
-public struct ControlInfo: Sendable { public let kind: String }
+public struct ControlInfo: Hashable, Identifiable, Sendable {
+    public var id: String { kind }
+    public let kind: String }
 /// Never made: there are no pushes for widgets.
 public struct WidgetPushInfo: Sendable { public let token: Data }
 extension WidgetCenter { public var currentPushInfo: WidgetPushInfo? { get async { nil } } }

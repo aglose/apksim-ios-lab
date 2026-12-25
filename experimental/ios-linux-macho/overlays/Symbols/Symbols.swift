@@ -8,7 +8,7 @@ public struct SymbolEffectConfiguration: Hashable, Sendable {
   public var _apxName: String { name }
   public var _apxDetails: [String] { details }
 }
-public protocol SymbolEffect { var configuration: SymbolEffectConfiguration { get } }
+public protocol SymbolEffect: Hashable, Sendable { var configuration: SymbolEffectConfiguration { get } }
 public protocol DiscreteSymbolEffect {}
 public protocol IndefiniteSymbolEffect {}
 public protocol TransitionSymbolEffect {}
@@ -34,7 +34,7 @@ public struct SymbolEffectOptions: Hashable, Sendable {
   }
   private func with(_ f: (inout SymbolEffectOptions) -> Void) -> SymbolEffectOptions { var o = self; f(&o); return o }
 
-  public struct RepeatBehavior: Hashable, Sendable {
+  public struct RepeatBehavior: Sendable {
     let kind: Repeating
     public static var periodic: RepeatBehavior { periodic() }
     public static func periodic(_ count: Int? = nil, delay: Double? = nil) -> RepeatBehavior { RepeatBehavior(kind: .times(count, delay: delay)) }

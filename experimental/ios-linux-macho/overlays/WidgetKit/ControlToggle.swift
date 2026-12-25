@@ -64,7 +64,7 @@ extension WidgetConfiguration {
     @_disfavoredOverload public func configurationDisplayName<S: StringProtocol>(_ name: S) -> some WidgetConfiguration { configurationDisplayName(LocalizedStringKey(String(name))) }
     @_disfavoredOverload public func description<S: StringProtocol>(_ description: S) -> some WidgetConfiguration { self.description(LocalizedStringKey(String(description))) }
 }
-public struct DynamicIslandExpandedRegionVerticalPlacement: Hashable, Sendable {
+public struct DynamicIslandExpandedRegionVerticalPlacement: Equatable, Sendable {
     let name: String
     public static let belowIfTooWide = Self(name: "belowIfTooWide")
 }

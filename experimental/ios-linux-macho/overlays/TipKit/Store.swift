@@ -15,7 +15,7 @@ final class TipStore: @unchecked Sendable {
 
   struct Record: Codable {
     var count = 0, seconds: TimeInterval = 0
-    var invalidated: Tips.InvalidationReason?
+    var invalidated: String?
   }
   struct Kept: Codable {
     var tips: [String: Record] = [:]
@@ -199,7 +199,7 @@ final class TipStore: @unchecked Sendable {
       if hide.contains(kind) { return .pending }
       if file == nil { return .pending }
       let record = kept.tips[id] ?? Record()
-      if let reason = record.invalidated { return .invalidated(reason) }
+      if let reason = record.invalidated.flatMap(Tips.InvalidationReason.init(kept:)) { return .invalidated(reason) }
       if showAll { return .available }
       if hideAll { return .pending }
       if shown[id] == nil, record.count >= most { return .invalidated(.displayCountExceeded) }
@@ -213,7 +213,7 @@ final class TipStore: @unchecked Sendable {
   }
 
   func invalidate(_ id: String, _ reason: Tips.InvalidationReason) {
-    change { kept.tips[id, default: Record()].invalidated = reason }
+    change { kept.tips[id, default: Record()].invalidated = reason.kept }
   }
   func reset(_ id: String) {
     change { kept.tips[id] = nil }
@@ -262,11 +262,12 @@ extension Tips {
     enum Kind: Sendable { case location(URL), frequency(TimeInterval), cloud(Bool) }
     let kind: Kind
 
-    public struct CloudKitContainer: Sendable {
-      public static var automatic: CloudKitContainer { CloudKitContainer() }
-      public static func named(_ containerName: String) -> CloudKitContainer { CloudKitContainer() }
+    public struct CloudKitContainer: Equatable, Sendable {
+      let name: String?
+      public static var automatic: CloudKitContainer { CloudKitContainer(name: nil) }
+      public static func named(_ containerName: String) -> CloudKitContainer { CloudKitContainer(name: containerName) }
     }
-    public struct DatastoreLocation: Sendable {
+    public struct DatastoreLocation: Equatable, Sendable {
       let url: URL
       public static var applicationDefault: DatastoreLocation {
         DatastoreLocation(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
@@ -279,7 +280,7 @@ extension Tips {
       }
       public static func url(_ url: URL) -> DatastoreLocation { DatastoreLocation(url: url) }
     }
-    public struct DisplayFrequency: Sendable {
+    public struct DisplayFrequency: Equatable, Sendable {
       let seconds: TimeInterval
       public static var immediate: DisplayFrequency { DisplayFrequency(seconds: 0) }
       public static var hourly: DisplayFrequency { DisplayFrequency(seconds: 3600) }
@@ -318,7 +319,7 @@ extension Tips {
 
 // MARK: Groups
 
-public final class TipGroup: Observable, Identifiable, @unchecked Sendable {
+public final class TipGroup: Observable, @unchecked Sendable {
   public enum Priority: Hashable, Sendable { case firstAvailable, ordered }
   private let tips: [any Tip], priority: Priority
   private let registrar = ObservationRegistrar()

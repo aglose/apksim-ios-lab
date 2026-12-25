@@ -92,7 +92,7 @@ extension WidgetConfiguration {
 }
 
 @available(iOS 16, *)
-public struct WidgetRenderingMode: Hashable, Sendable, CustomStringConvertible {
+public struct WidgetRenderingMode: Equatable, Sendable, CustomStringConvertible {
     public let description: String
     public static let fullColor = Self(description: "fullColor"), accented = Self(description: "accented"), vibrant = Self(description: "vibrant")
 }
