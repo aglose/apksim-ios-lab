@@ -24,6 +24,8 @@ int main(int argc, char **argv) {
     Dl_info d;
     CHECK(dladdr((void *)base_twice, &d) && strstr(d.dli_fname, "Base.framework/Base") && !strcmp(d.dli_sname, "base_twice"));
     CHECK(dlopen("@rpath/Base.framework/Base", RTLD_NOW) != NULL);
+    CHECK(dlopen("Base.framework/Base", RTLD_NOW) == dlopen("@rpath/Base.framework/Base", RTLD_NOW));
+    CHECK(dlopen("None.framework/None", RTLD_NOW) == NULL && dlerror() != NULL);
     CHECK(dlopen("@rpath/None.framework/None", RTLD_NOW) == NULL && dlerror() != NULL);
   }
   printf("%s\n", failed ? "failed" : "ok");

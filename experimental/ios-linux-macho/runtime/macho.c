@@ -1084,7 +1084,14 @@ ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **star
 // dlopen's work: an image of the app's bundle or data folder, loaded with what it needs and its initializers run.
 ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap) {
   static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // an initializer may open another
-  char *file = path[0] == '@' ? dependency_path(path, apx_argv[0]) : path[0] == '/' ? strdup(path) : NULL;
+  char *file = NULL, *below = NULL;
+  if (path[0] == '@') file = dependency_path(path, apx_argv[0]);
+  else if (path[0] == '/') file = strdup(path);
+  else {  // `Name.framework/Name`, as Dart asks for its native assets: along the app's run paths, then from the current folder
+    if (path[0] != '.' && asprintf(&below, "@rpath/%s", path) > 0) file = dependency_path(below, apx_argv[0]);
+    if (!file) file = strdup(path);
+    free(below);
+  }
   char *real = file ? realpath(file, NULL) : NULL;
   free(file);
   if (!real) { snprintf(why, cap, "dlopen(%s): no such file", path); return NULL; }
