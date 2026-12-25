@@ -999,7 +999,7 @@ const char *apxg_draw(const GxDraw *d) {
       x0 = fminf(x0, x), x1 = fmaxf(x1, x), y0 = fminf(y0, y), y1 = fmaxf(y1, y);
     }
     double area = fmax(0, fminf(x1, 1) - fmaxf(x0, -1)) * fmax(0, fminf(y1, 1) - fmaxf(y0, -1)) / 4 * d->width * d->height;
-    j.bands = area > 40000 && d->height >= 64 ? 8 : 1;
+    j.bands = (area > 40000 || (d->fragment && area * d->fragment->ninsts > 400000)) && d->height >= 64 ? 8 : 1;  // a blur does much for few pixels
     if (j.bands > 1) apxg_parallel(j.bands, band, &j); else band(&j, 0);
   }
   free(index); free(ids); free(j.vertices);
