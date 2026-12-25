@@ -268,3 +268,39 @@ static NSProgress *finished(void) {
   });
 }
 @end
+
+@implementation NSItemProvider (UTType)
+- (instancetype)initWithContentsOfURL:(NSURL *)url contentType:(UTType *)type openInPlace:(BOOL)openInPlace coordinated:(BOOL)coordinated
+                           visibility:(NSItemProviderRepresentationVisibility)visibility {
+  if ((self = [self init])) {
+    self.suggestedName = url.lastPathComponent;  // UNDOCUMENTED; as with a file without its type
+    [self registerFileRepresentationForContentType:type ?: [UTType typeWithFilenameExtension:url.pathExtension] ?: UTTypeData visibility:visibility
+                                       openInPlace:openInPlace loadHandler:^NSProgress *(GotFile completion) { completion(url, coordinated, nil); return nil; }];
+  }
+  return self;
+}
+static NSArray<UTType *> *types(NSArray<NSString *> *identifiers) {
+  NSMutableArray *all = [NSMutableArray array];
+  for (NSString *one in identifiers) { UTType *t = [UTType typeWithIdentifier:one]; if (t) [all addObject:t]; }
+  return all;
+}
+- (NSArray<UTType *> *)registeredContentTypes { return types(self.registeredTypeIdentifiers); }
+- (NSArray<UTType *> *)registeredContentTypesForOpenInPlace { return types([self registeredTypeIdentifiersWithFileOptions:NSItemProviderFileOptionOpenInPlace]); }
+- (NSArray<UTType *> *)registeredContentTypesConformingToContentType:(UTType *)type {
+  return [self.registeredContentTypes filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(UTType *one, NSDictionary *d) { return [one conformsToType:type]; }]];
+}
+- (void)registerDataRepresentationForContentType:(UTType *)type visibility:(NSItemProviderRepresentationVisibility)visibility loadHandler:(NSProgress * (^)(GotData))handler {
+  [self registerDataRepresentationForTypeIdentifier:type.identifier visibility:visibility loadHandler:handler];
+}
+- (void)registerFileRepresentationForContentType:(UTType *)type visibility:(NSItemProviderRepresentationVisibility)visibility openInPlace:(BOOL)openInPlace
+                                     loadHandler:(NSProgress * (^)(GotFile))handler {
+  [self registerFileRepresentationForTypeIdentifier:type.identifier fileOptions:openInPlace ? NSItemProviderFileOptionOpenInPlace : 0 visibility:visibility loadHandler:handler];
+}
+- (NSProgress *)loadDataRepresentationForContentType:(UTType *)type completionHandler:(GotData)completion {
+  return [self loadDataRepresentationForTypeIdentifier:type.identifier completionHandler:completion];
+}
+- (NSProgress *)loadFileRepresentationForContentType:(UTType *)type openInPlace:(BOOL)openInPlace completionHandler:(GotFile)completion {
+  if (openInPlace) return [self loadInPlaceFileRepresentationForTypeIdentifier:type.identifier completionHandler:completion];
+  return [self loadFileRepresentationForTypeIdentifier:type.identifier completionHandler:^(NSURL *url, NSError *error) { completion(url, NO, error); }];
+}
+@end

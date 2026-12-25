@@ -107,6 +107,33 @@ extension URL {
   public mutating func appendPathExtension(for contentType: UTType) { self = appendingPathExtension(for: contentType) }
 }
 
+extension NSItemProvider {
+  @nonobjc public convenience init(contentsOf fileURL: URL, contentType: UTType?, openInPlace: Bool = false, coordinated: Bool = false,
+                                   visibility: NSItemProviderRepresentationVisibility = .all) {
+    self.init()
+    suggestedName = fileURL.lastPathComponent  // UNDOCUMENTED here; as with a file without its type
+    registerFileRepresentation(for: contentType ?? UTType(filenameExtension: fileURL.pathExtension) ?? .data, visibility: visibility, openInPlace: openInPlace) { done in
+      done(fileURL, coordinated, nil)
+      return nil
+    }
+  }
+  @nonobjc public func registerDataRepresentation(for contentType: UTType, visibility: NSItemProviderRepresentationVisibility = .all,
+                                                  loadHandler: @escaping @Sendable (@escaping (Data?, (any Error)?) -> Void) -> Progress?) {
+    registerDataRepresentation(forTypeIdentifier: contentType.identifier, visibility: visibility, loadHandler: loadHandler)
+  }
+  @nonobjc public func registerFileRepresentation(for contentType: UTType, visibility: NSItemProviderRepresentationVisibility = .all, openInPlace: Bool = false,
+                                                  loadHandler: @escaping @Sendable (@escaping (URL?, Bool, (any Error)?) -> Void) -> Progress?) {
+    registerFileRepresentation(forTypeIdentifier: contentType.identifier, fileOptions: openInPlace ? .openInPlace : [], visibility: visibility, loadHandler: loadHandler)
+  }
+  @nonobjc public func loadDataRepresentation(for contentType: UTType, completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress {
+    loadDataRepresentation(forTypeIdentifier: contentType.identifier, completionHandler: completionHandler)
+  }
+  @nonobjc public func loadFileRepresentation(for contentType: UTType, openInPlace: Bool = false, completionHandler: @escaping @Sendable (URL?, Bool, (any Error)?) -> Void) -> Progress {
+    if openInPlace { return loadInPlaceFileRepresentation(forTypeIdentifier: contentType.identifier, completionHandler: completionHandler) }
+    return loadFileRepresentation(forTypeIdentifier: contentType.identifier) { completionHandler($0, false, $1) }
+  }
+}
+
 extension NSString {
   @nonobjc public func appendingPathComponent(_ partialName: String, conformingTo contentType: UTType) -> String {
     __appendingPathComponent(partialName, conformingTo: contentType)

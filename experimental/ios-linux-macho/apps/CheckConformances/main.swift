@@ -26,6 +26,7 @@ func sends<T: Sendable>(_ v: T) async -> T { await Task.detached { v }.value }
 
 let parts: [(String, @MainActor () async throws -> Void)] = [
   ("SwiftUI", checkSwiftUI), ("Charts", checkCharts), ("Data", checkData), ("Kits", checkKits), ("Formats", checkFormats),
+  ("Providers", checkProviders), ("Network", checkNetwork),
 ]
 for (name, body) in parts {
   let before = passed + failed
