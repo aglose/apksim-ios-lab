@@ -363,6 +363,7 @@ public struct ScrollPosition: Equatable, Sendable {
   public var y: CGFloat? { point.flatMap { $0.y.isNaN ? nil : $0.y } }
   mutating func moved(to i: AnyHashable?) { id = i; isPositionedByUser = true }
 }
+extension ScrollPosition: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { a == b && _apxSame(a.id, b.id) } }
 
 /// `scrollPosition(id:)`: brings the view into sight that the app names, and names the one that stands at the anchor.
 final class _ApxPositionHook: _ApxScrollHook {

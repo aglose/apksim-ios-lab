@@ -33,7 +33,7 @@ final class _ApxStack {
   final class Entry {
     let page: _ApxPageController
     /// In the path; nil: pushed by a view, which knows it.
-    let value: AnyHashable?
+    var value: AnyHashable?
     var ended: (() -> Void)?, isFromColumn = false, opened = _ApxOpened(), tune: (inout EnvironmentValues) -> Void = { _ in }
     init(_ p: _ApxPageController, _ v: AnyHashable?) { page = p; value = v }
   }
@@ -83,7 +83,12 @@ final class _ApxStack {
     let now = values
     var keep: [Entry] = [], i = 0
     for e in entries {
-      if let v = e.value { if i < now.count, now[i] == v { i += 1 } else { break } }
+      if let v = e.value {
+        guard i < now.count, now[i] == v else { break }
+        // The same page, though the value may have changed in what its `==` leaves out.
+        if !_apxSame(now[i], v) { e.value = now[i]; fill(e) }
+        i += 1
+      }
       keep.append(e)
     }
     if keep.count == entries.count && i == now.count { return }

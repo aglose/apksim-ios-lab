@@ -28,7 +28,7 @@ public struct EnvironmentValues: CustomStringConvertible {
     get { if let v = entry(ObjectIdentifier(key)) { return v as! K.Value }; return K.defaultValue }
     set {
       // Setting what is there already changes nothing: a modifier that always writes the same must not wake everything below.
-      if let v = entry(ObjectIdentifier(key)) as? K.Value, K._valuesEqual(v, newValue) { return }
+      if let v = entry(ObjectIdentifier(key)) as? K.Value, _apxSame(v, newValue) { return }
       enter(ObjectIdentifier(key), newValue)
     }
   }

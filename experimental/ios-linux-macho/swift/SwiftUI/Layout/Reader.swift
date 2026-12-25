@@ -11,10 +11,14 @@ public enum CoordinateSpace: Hashable {
   public var isGlobal: Bool { self == .global }
   public var isLocal: Bool { self == .local }
 }
+extension CoordinateSpace: _ApxComparable {
+  static func same(_ a: Self, _ b: Self) -> Bool { if case .named(let x) = a, case .named(let y) = b { return _apxSame(x, y) }; return a == b }
+}
 public protocol CoordinateSpaceProtocol { var coordinateSpace: CoordinateSpace { get } }
 public struct GlobalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .global } }
 public struct LocalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .local } }
 public struct NamedCoordinateSpace: CoordinateSpaceProtocol, Equatable { var name: AnyHashable; public var coordinateSpace: CoordinateSpace { .named(name) } }
+extension NamedCoordinateSpace: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { _apxSame(a.name, b.name) } }
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
   public static func named(_ name: some Hashable) -> NamedCoordinateSpace { NamedCoordinateSpace(name: AnyHashable(name)) }
   /// The scroll view around, whose content moves in it.
@@ -339,6 +343,7 @@ final class _ApxPreferenceLayerNode<Key: PreferenceKey, Layer: View>: _ApxNode {
   init(_ m: _ApxPreferenceLayer<Key, Layer>, _ cx: _ApxContext) {
     modifier = m; super.init(cx)
     let r = _ApxPreferenceReader<Key>(self) { [unowned self] v in self.value = v; self.invalidate(Transaction()) }
+    r.isExact = true
     r.source = { [unowned self] in self.content(of: self.children.first) }
     reader = r; cx.host.watch(r)
   }

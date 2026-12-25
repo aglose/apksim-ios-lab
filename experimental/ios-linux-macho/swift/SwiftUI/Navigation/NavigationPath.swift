@@ -58,3 +58,5 @@ struct _ApxPathAccess {
     removeLast = { b.wrappedValue.removeLast(Swift.min($0, b.wrappedValue.count)) }
   }
 }
+extension NavigationPath: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { _apxSame(a.items, b.items) } }
+extension NavigationPath.CodableRepresentation: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { _apxSame(a.items, b.items) } }

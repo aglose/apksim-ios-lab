@@ -9,7 +9,7 @@ struct _ApxFieldInfo { var name: UnsafePointer<CChar>?, free: (@convention(c) (U
 @_silgen_name("swift_reflectionMirror_recursiveChildMetadata") func _apxFieldType(_: Any.Type, index: Int, fieldMetadata: UnsafeMutablePointer<_ApxFieldInfo>) -> Any.Type
 @_silgen_name("swift_reflectionMirror_recursiveChildOffset") func _apxFieldOffset(_: Any.Type, index: Int) -> Int
 
-typealias _ApxField = (offset: Int, type: Any.Type)
+typealias _ApxField = (offset: Int, type: Any.Type, isStrong: Bool)
 nonisolated(unsafe) private var fieldsOf: [ObjectIdentifier: [_ApxField]] = [:]
 /// Of a struct or a tuple; other types have none.
 func _apxFields(_ t: Any.Type) -> [_ApxField] {
@@ -21,7 +21,7 @@ func _apxFields(_ t: Any.Type) -> [_ApxField] {
       var m = _ApxFieldInfo()
       let f = _apxFieldType(t, index: i, fieldMetadata: &m)
       m.free?(m.name)
-      r.append((_apxFieldOffset(t, index: i), f))
+      r.append((_apxFieldOffset(t, index: i), f, m.strong))
     }
   }
   fieldsOf[ObjectIdentifier(t)] = r
@@ -44,37 +44,110 @@ func _apxAttachProperties<T>(of v: inout T, _ owner: _ApxNode, _ base: Int = 0) 
 /// A type that knows better than its bytes when two values are the same.
 protocol _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool }
 
-private typealias Leaf = (offset: Int, size: Int, equal: ((UnsafeRawPointer, UnsafeRawPointer) -> Bool)?)
+private typealias Same = (UnsafeRawPointer, UnsafeRawPointer) -> Bool
+private typealias Leaf = (offset: Int, size: Int, equal: Same?)
 nonisolated(unsafe) private var leavesOf: [ObjectIdentifier: [Leaf]] = [:]
 /// What `Any` holds: its own bytes may be the address of a box, a new one for each value.
 private func sameInside(_ a: Any, _ b: Any) -> Bool {
   func one<T>(_ a: T) -> Bool { (b as? T).map { _apxSame(a, $0) } ?? false }
   return type(of: a) == type(of: b) && _openExistential(a, do: one)
 }
+@_silgen_name("swift_EnumCaseName") private func caseName<T>(_: T) -> UnsafePointer<CChar>?
+/// The same case with the same payload. Without the names of the cases (an app can be built so) nothing tells them apart.
+private func sameCase<E>(_ a: E, _ b: E) -> Bool {
+  guard !(E.self is any CustomReflectable.Type), let x = caseName(a), let y = caseName(b), x.pointee != 0, strcmp(x, y) == 0 else { return false }
+  switch (Mirror(reflecting: a).children.first?.value, Mirror(reflecting: b).children.first?.value) {
+  case (nil, nil): return true
+  case (let p?, let q?): return sameInside(p, q)
+  default: return false
+  }
+}
+/// Of the kit's objects those whose `isEqual` compares all there is, and which do not change.
+private func sameObject(_ a: AnyObject, _ b: AnyObject) -> Bool {
+  if a === b { return true }
+#if canImport(UIKit)
+  guard let x = a as? NSObject, let y = b as? NSObject else { return false }
+  switch x {
+  case is NSMutableString, is NSMutableData, is NSMutableAttributedString: return false
+  case is NSString, is NSNumber, is NSDate, is NSURL, is NSData, is NSAttributedString, is UIColor, is UIFont, is UIImage: return x.isEqual(y)
+  default: return false
+  }
+#else
+  return false
+#endif
+}
+/// Is `==` of this type about all that it holds? Said of those of Swift, Foundation and this module, where nothing of the app's is in them. An
+/// app's own may leave something out (often all but an `id`), and a type made of others asks theirs.
+private func isExact(_ t: Any.Type) -> Bool {
+  if t is AnyKeyPath.Type { return true }                    // by its text, and the indices in it, which are as good as always numbers or strings
+  if t is AnyObject.Type { return false }
+  if t is any SIMD.Type { return true }
+  let name = _typeName(t, qualified: true)
+  if [".URLRequest", ".Notification", ".AttributedString"].contains(where: name.hasSuffix) { return false }          // hold properties, a user's info, attributes
+  return !name.contains("<") && ["Swift.", "Foundation.", "FoundationEssentials.", "FoundationInternationalization.", "SwiftUI."].contains { name.hasPrefix($0) }
+}
 private func leaves(_ t: Any.Type) -> [Leaf] {
   if let l = leavesOf[ObjectIdentifier(t)] { return l }
   func size<X>(_: X.Type) -> Int { MemoryLayout<X>.size }
-  func equal<E: Equatable>(_: E.Type) -> (UnsafeRawPointer, UnsafeRawPointer) -> Bool { { $0.assumingMemoryBound(to: E.self).pointee == $1.assumingMemoryBound(to: E.self).pointee } }
-  func same<E: _ApxComparable>(_: E.Type) -> (UnsafeRawPointer, UnsafeRawPointer) -> Bool { { E.same($0.assumingMemoryBound(to: E.self).pointee, $1.assumingMemoryBound(to: E.self).pointee) } }
-  let eq = t == Any.self ? { sameInside($0.assumingMemoryBound(to: Any.self).pointee, $1.assumingMemoryBound(to: Any.self).pointee) }
-    : (t as? any _ApxComparable.Type).map { same($0) } ?? (t as? any Equatable.Type).map { equal($0) }
-  let n = _openExistential(t, do: size), f = _apxFields(t)
-  let l: [Leaf] = eq != nil || f.isEmpty ? [(0, n, eq)] : f.flatMap { f in leaves(f.type).map { (f.offset + $0.offset, $0.size, $0.equal) } }
+  func with<X>(_ f: @escaping (X, X) -> Bool) -> Same { { f($0.assumingMemoryBound(to: X.self).pointee, $1.assumingMemoryBound(to: X.self).pointee) } }
+  func equal<E: Equatable>(_: E.Type) -> Same { with { (a: E, b: E) in a == b } }
+  func same<E: _ApxComparable>(_: E.Type) -> Same { with(E.same) }
+  func cases<E>(_: E.Type) -> Same { with { (a: E, b: E) in sameCase(a, b) } }
+  let n = _openExistential(t, do: size), kind = unsafeBitCast(t, to: UnsafePointer<Int>.self).pointee, l: [Leaf]
+  if t == Any.self { l = [(0, n, with(sameInside))] }
+  else if let c = t as? any _ApxComparable.Type { l = [(0, n, same(c))] }
+  else if let e = t as? any Equatable.Type, isExact(t) { l = [(0, n, equal(e))] }
+  else if t is AnyObject.Type { l = [(0, n, with { (a: AnyObject, b: AnyObject) in sameObject(a, b) })] }
+  else if kind == 0x201 { l = [(0, n, _openExistential(t, do: cases))] }
+  else {
+    let f = _typeName(t, qualified: true).hasPrefix("Swift.") ? [] : _apxFields(t)          // those are made of what has no type at run time
+    // A `weak` or `unowned` field holds no object that could be read, but the same bits for the same one.
+    l = f.isEmpty ? [(0, n, nil)] : f.flatMap { f in f.isStrong ? leaves(f.type).map { (f.offset + $0.offset, $0.size, $0.equal) } : [(f.offset, 8, nil)] }
+  }
   leavesOf[ObjectIdentifier(t)] = l
   return l
 }
-/// Never wrongly true; may be false for equal values. Field by field, as the bytes between fields are garbage. Closures: the same bits.
-public func _apxSame<T>(_ a: T, _ b: T) -> Bool {
-  withUnsafeBytes(of: a) { x in
-    withUnsafeBytes(of: b) { y in
-      leaves(T.self).allSatisfy { l in
-        if l.size == 0 { return true }
-        let p = x.baseAddress! + l.offset, q = y.baseAddress! + l.offset
-        return memcmp(p, q, l.size) == 0 || (l.equal?(p, q) ?? false)
-      }
-    }
+private func same(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ l: [Leaf]) -> Bool {
+  l.allSatisfy { l in
+    if l.size == 0 { return true }
+    let p = a + l.offset, q = b + l.offset
+    return memcmp(p, q, l.size) == 0 || (l.equal?(p, q) ?? false)
   }
 }
+private func same<T>(_ a: T, _ b: T, _ l: [Leaf]) -> Bool {
+  withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in
+    guard let p = x.baseAddress, let q = y.baseAddress else { return true }             // nothing is in it
+    return same(p, q, l)
+  } }
+}
+/// Never wrongly true; may be false for equal values. Field by field, as the bytes between fields are garbage; closures: the same bits; objects:
+/// the same one. `==` of an app's type is not asked: it may leave out a member that something on the screen shows.
+public func _apxSame<T>(_ a: T, _ b: T) -> Bool { same(a, b, leaves(T.self)) }
+
+// What holds values of the app's: each of them is compared so, in place of the `==` that asks theirs.
+extension Optional: _ApxComparable {
+  static func same(_ a: Self, _ b: Self) -> Bool {
+    switch (a, b) { case (nil, nil): return true; case (let x?, let y?): return _apxSame(x, y); default: return false }
+  }
+}
+private func sameList<C: Collection>(_ a: C, _ b: C) -> Bool {
+  let l = leaves(C.Element.self)
+  return a.count == b.count && zip(a, b).allSatisfy { same($0, $1, l) }
+}
+extension Array: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { sameList(a, b) } }
+extension ArraySlice: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { a.startIndex == b.startIndex && sameList(a, b) } }
+extension ContiguousArray: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { sameList(a, b) } }
+extension Dictionary: _ApxComparable {
+  static func same(_ a: Self, _ b: Self) -> Bool {
+    a.count == b.count && a.allSatisfy { k, v in b.index(forKey: k).map { _apxSame(b[$0].key, k) && _apxSame(b[$0].value, v) } ?? false }
+  }
+}
+extension Set: _ApxComparable {
+  static func same(_ a: Self, _ b: Self) -> Bool { a.count == b.count && a.allSatisfy { x in b.firstIndex(of: x).map { _apxSame(b[$0], x) } ?? false } }
+}
+extension Range: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { _apxSame(a.lowerBound, b.lowerBound) && _apxSame(a.upperBound, b.upperBound) } }
+extension ClosedRange: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { _apxSame(a.lowerBound, b.lowerBound) && _apxSame(a.upperBound, b.upperBound) } }
+extension AnyHashable: _ApxComparable { static func same(_ a: Self, _ b: Self) -> Bool { sameInside(a.base, b.base) } }
 
 /// Runs code of the app that gives views (a body, a row, a label), and has the node run again (`update`) when an @Observable object changes
 /// that this code read. What a node calls outside of this is read once and never again.

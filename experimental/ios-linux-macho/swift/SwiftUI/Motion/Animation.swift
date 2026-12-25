@@ -50,7 +50,7 @@ public struct AnimationContext<Value: VectorArithmetic> {                       
     override func velocity<V: VectorArithmetic>(_ v: V, _ t: Double, _ c: AnimationContext<V>) -> V? { a.velocity(value: v, time: t, context: c) }
     override func merges<V: VectorArithmetic>(_ p: Animation, _ v: V, _ t: Double, _ c: inout AnimationContext<V>) -> Bool { a.shouldMerge(previous: p, value: v, time: t, context: &c) }
     override var base: any CustomAnimation { a }
-    override func same(_ o: Box) -> Bool { (o as? Of<A>)?.a == a }
+    override func same(_ o: Box) -> Bool { (o as? Of<A>).map { _apxSame($0.a, a) } ?? false }
   }
   let box: Box
   public init<A: CustomAnimation>(_ base: A) { box = Of(base) }

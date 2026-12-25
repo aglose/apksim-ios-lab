@@ -38,7 +38,7 @@ final class _ApxPreferenceNode<K: PreferenceKey>: _ApxNode {
 #endif
     let n = old as? _ApxPreferenceNode<Key> ?? _ApxPreferenceNode(m.value, cx)
     n.context = cx
-    if !Key._preferenceValuesEqual(n.value, m.value) { cx.host.schedule(looking: true) }
+    if !_apxSame(n.value, m.value) { cx.host.schedule(looking: true) }
     n.value = m.value
     n.only(c, cx); return n
   }
@@ -68,6 +68,8 @@ final class _ApxPreferenceReader<K: PreferenceKey>: _ApxWatcher {
   weak var node: _ApxNode?
   var changed: (K.Value) -> Void
   private var last: K.Value?
+  /// An action is for a change that `==` sees; what is drawn from the value is made again for any.
+  var isExact = false
   /// The nodes whose values it reads; else all below its node.
   var source: (() -> [_ApxNode])?
   init(_ n: _ApxNode, _ f: @escaping (K.Value) -> Void) { node = n; changed = f; super.init() }
@@ -79,7 +81,7 @@ final class _ApxPreferenceReader<K: PreferenceKey>: _ApxWatcher {
   }
   override func look() {
     let v = value
-    if let last, K._preferenceValuesEqual(last, v) { return }
+    if let last, isExact ? _apxSame(last, v) : K._preferenceValuesEqual(last, v) { return }
     last = v; changed(v)
   }
 }

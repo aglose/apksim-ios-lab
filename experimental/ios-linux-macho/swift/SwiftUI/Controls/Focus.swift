@@ -82,8 +82,9 @@ final class _ApxFocusBox<V: Hashable>: _ApxLocation<V> {
   /// The app wants the focus there. The field may come with the same change of the screen: so once that is right.
   override func set(_ v: V, _ t: Transaction) {
     if v != none { requests += 1 }
-    if value == v { return }
+    let was = value
     value = v
+    if _apxSame(was, v) { return }
     owner?.invalidate(t); applyLater()
   }
   func applyLater() { owner?.context.host.after(.presentation) { [weak self] in self?.apply() } }
@@ -100,7 +101,9 @@ final class _ApxFocusBox<V: Hashable>: _ApxLocation<V> {
   /// A field did it by itself.
   func moved(_ v: V, _ has: Bool) {
     let new = has ? v : value == v ? none : value
-    if new != value { value = new; owner?.invalidate(Transaction()) }
+    let was = value
+    value = new
+    if !_apxSame(was, new) { owner?.invalidate(Transaction()) }
   }
   /// A field that is new on the screen: it may be the one that the app asked for.
   func came(_ l: _ApxValueLink<V>) { if l.value == value && value != none { applyLater() } }

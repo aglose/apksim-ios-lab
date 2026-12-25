@@ -67,7 +67,7 @@ public final class _ApxBodyNode<V: View>: _ApxNode {
   private var now: V
   init(_ v: V, _ cx: _ApxContext) { value = v; now = v; super.init(cx) }
   func take(_ v: V, _ cx: _ApxContext) {
-    if context.same(cx) && _apxSame(value, v) { return }     // nothing below can have changed by this either
+    if context.same(cx) && _apxSame(value, v) { return }     // nothing below can have changed by this either; `EquatableView` is what asks for `==`
     let was = value
     value = v; context = cx; isWaiting = false
     if !_apxAnimate(self, _ApxRunKey.value, from: was, to: v, { [unowned self] v in now = v; update() }) { now = v; update() }

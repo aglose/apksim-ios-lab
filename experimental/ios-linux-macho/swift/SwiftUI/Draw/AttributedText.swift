@@ -74,7 +74,7 @@ final class _ApxAttributedStorage: _ApxTextStorage {
 final class _ApxFormatStorage<F: FormatStyle>: _ApxTextStorage where F.FormatInput: Equatable, F.FormatOutput == String {
   let input: F.FormatInput, format: F
   init(_ i: F.FormatInput, _ f: F) { input = i; format = f }
-  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxFormatStorage<F>).map { $0.input == input && $0.format == format } ?? false }
+  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxFormatStorage<F>).map { _apxSame($0.input, input) && _apxSame($0.format, format) } ?? false }
   /// The format's own locale counts unless the environment has another than the program.
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
     [_ApxTextRun(string: (e.locale == .autoupdatingCurrent || e.locale == .current ? format : format.locale(e.locale)).format(input), look: l)]
@@ -175,7 +175,7 @@ final class _ApxIntervalStorage: _ApxTextStorage {
 final class _ApxFormatterStorage: _ApxTextStorage {
   let value: Any, object: NSObject?, formatter: Formatter
   init(_ v: Any, _ f: Formatter) { value = v; object = v as? NSObject; formatter = f }
-  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxFormatterStorage).map { $0.formatter === formatter && object != nil && $0.object == object } ?? false }
+  override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxFormatterStorage).map { $0.formatter === formatter && object != nil && _apxSame($0.object, object) } ?? false }
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
     let s = formatter.string(for: value)
     if s == nil { _apxGap("a Text whose \(type(of: formatter)) has no string for its \(type(of: value))") }

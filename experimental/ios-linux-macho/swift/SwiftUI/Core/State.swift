@@ -36,10 +36,10 @@ final class _ApxStateBox<V>: _ApxLocation<V> {
   init(_ v: V, _ o: _ApxNode) { value = v; owner = o }
   override func get() -> V { _apxLock.lock(); defer { _apxLock.unlock() }; return value }
   override func set(_ v: V, _ t: Transaction) {
-    if _apxIsMain() && _apxSame(get(), v) { return }
+    let isSame = _apxIsMain() && _apxSame(get(), v)     // then no view needs to run; the value counts in any case
     var old = v                                       // let go of outside of the lock: a deinit may set state itself
     _apxLock.lock(); swap(&old, &value); _apxLock.unlock()
-    owner?.invalidate(t)
+    if !isSame { owner?.invalidate(t) }
   }
 }
 final class _ApxPathLocation<B, V>: _ApxLocation<V> {
