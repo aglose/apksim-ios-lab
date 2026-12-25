@@ -483,6 +483,10 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   if (!value) [self._apxWebScripts evaluate:script arguments:nil world:world completion:completion];
   else if (completion) ApxOnMain(^{ completion(value, nil); });
 }
+- (NSString *)_apxWebString:(NSString *)script {  // for UIWebView
+  id value = _scripts.used ? nil : [self _apxWebAnswer:script];
+  return value ? [value description] : [self._apxWebScripts stringOf:script];
+}
 - (void)callAsyncJavaScript:(NSString *)body
                   arguments:(NSDictionary *)arguments
                     inFrame:(WKFrameInfo *)frame

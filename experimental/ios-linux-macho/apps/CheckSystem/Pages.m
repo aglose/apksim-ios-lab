@@ -74,6 +74,8 @@ static void check_old_web(void) {
   [web loadHTMLString:@"<title>Old</title><p>Text with <a href='app://do'>a link</a></p>" baseURL:[NSURL URLWithString:@"https://example.com/"]];
   WAIT([pages.said.lastObject isEqual:@"finish"]);
   SAME([web stringByEvaluatingJavaScriptFromString:@"document.title"], @"Old");
+  SAME([web stringByEvaluatingJavaScriptFromString:@"var n = 20; document.title + (n + 1)"], @"Old21");
+  SAME([web stringByEvaluatingJavaScriptFromString:@"none()"], @"");
   UITextView *text = web.scrollView.subviews.firstObject;
   [text.delegate textView:text shouldInteractWithURL:[NSURL URLWithString:@"app://do"] inRange:NSMakeRange(0, 1) interaction:UITextItemInteractionInvokeDefaultAction];
   WAIT([pages.said.lastObject isEqual:@"ask 0 app://do"]);

@@ -1,11 +1,8 @@
-// UIWebView, over the WKWebView of this runner: a page's text and links, no scripts.
+// UIWebView, over the WKWebView of this runner: a page's text and links, and the app's scripts (WKScripts.m).
 #import "WebKit_Private.h"
 #import <UIKit/UIWebView.h>
 
 @interface UIWebView () <WKNavigationDelegate>
-@end
-@interface WKWebView ()
-- (id)_apxWebValueOf:(NSString *)script;
 @end
 @implementation UIWebView {
   WKWebView *_web;
@@ -49,9 +46,7 @@
 - (BOOL)canGoForward { return _web.canGoForward; }
 - (BOOL)isLoading { return _web.loading; }
 - (NSString *)stringByEvaluatingJavaScriptFromString:(NSString *)script {  // an empty string when the script fails
-  id value = [_web _apxWebValueOf:script ?: @""];
-  if (!value && script.length) apx_gap("-[UIWebView stringByEvaluatingJavaScriptFromString:] (there is no script engine)");
-  return value ? [value description] : @"";
+  return [_web _apxWebString:script ?: @""] ?: @"";
 }
 
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decide {

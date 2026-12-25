@@ -180,6 +180,12 @@ static NSError *script_error(JSValue *exception) {
   }
   return [NSError errorWithDomain:WKErrorDomain code:WKErrorJavaScriptExceptionOccurred userInfo:info];
 }
+- (NSString *)stringOf:(NSString *)script {
+  JSContext *context = engine() ? [self _apxContext:WKContentWorld.pageWorld] : nil;
+  context.exception = nil;
+  JSValue *value = [context evaluateScript:script];
+  return context.exception || value.isUndefined ? nil : value.toString;
+}
 - (void)evaluate:(NSString *)script arguments:(NSDictionary *)arguments world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
   void (^answer)(id, NSError *) = ^(id value, NSError *error) { if (completion) ApxOnMain(^{ completion(value, error); }); };
   void (^give)(JSValue *) = ^(JSValue *value) {

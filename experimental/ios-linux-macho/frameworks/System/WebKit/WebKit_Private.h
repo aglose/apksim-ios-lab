@@ -12,6 +12,7 @@
 - (void)start;  // the app's scripts for the start and for the end of a document
 - (void)end;
 // Gives the answer on the main thread, later. A function's body if there are arguments.
+- (nullable NSString *)stringOf:(NSString *)script;  // at once, for UIWebView; nil when it fails
 - (void)evaluate:(NSString *)script arguments:(nullable NSDictionary *)arguments world:(WKContentWorld *)world completion:(void (^_Nullable)(id _Nullable, NSError *_Nullable))completion;
 @property (nonatomic, readonly) BOOL used;
 @end
@@ -19,6 +20,7 @@
 @property (nonatomic, readwrite, copy) NSString *title;
 - (id)_apxWebAnswer:(NSString *)question;  // what is known of the page
 - (WKFrameInfo *)_apxWebFrame;
+- (nullable NSString *)_apxWebString:(NSString *)script;
 @end
 @interface WKUserScript ()
 @property (nonatomic, readonly) WKContentWorld *_apxWorld;
