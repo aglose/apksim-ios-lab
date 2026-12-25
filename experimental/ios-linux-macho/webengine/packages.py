@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """The web engine's packages: exact versions of Debian's unstable, by day, from snapshot.debian.org (see README.md).
 
-    packages.py lock DAY          choose the packages of that day (20261225T000000Z) and write packages.lock
+    packages.py lock DAY          choose the packages of that day (20261225T000000Z) and write packages.lock. The list is checked by Debian's
+                                  signature: needs gpgv and the package debian-archive-keyring (or its file in $DEBIAN_KEYRING)
     packages.py fetch ARCH DIR    download what the lock names (amd64 or arm64) into DIR, checked by SHA-256
     packages.py newer             is there a newer stable WPE WebKit? Status 0: no, 10: yes, 1: could not be found out
 """
-import concurrent.futures, hashlib, lzma, os, re, sys, urllib.request
+import concurrent.futures, datetime, email.utils, hashlib, lzma, os, re, subprocess, sys, tempfile, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = os.path.join(HERE, 'packages.lock')
 SNAPSHOT = 'https://snapshot.debian.org/archive/debian/'
 ARCHES = ('amd64', 'arm64')
+KEYRING = os.environ.get('DEBIAN_KEYRING', '/usr/share/keyrings/debian-archive-keyring.gpg')
 
 # What the engine is: the library with its processes, TLS for its network process, OpenGL without a display (Mesa with LLVM).
 RUN = ['libwpewebkit-2.0-1', 'glib-networking', 'libegl1', 'libegl-mesa0', 'libgl1-mesa-dri', 'libgbm1', 'libgles2', 'base-files']
@@ -37,9 +39,34 @@ def get(url, tries=4):
                 raise SystemExit(f'packages.py: {url}: {e}')
 
 
-def index(day, arch):
+def signed(day):
+    """What Debian's archive has signed for that day: path -> SHA-256. Several keys sign, and a keyring may know only the older ones, so one good signature
+    is enough and a bad one is not. How long it is valid is not asked, as a snapshot is old by nature, but it has to be of that day."""
+    if not os.path.exists(KEYRING):
+        raise SystemExit(f'packages.py: {KEYRING} is missing: apt-get install gpgv debian-archive-keyring')
+    with tempfile.TemporaryDirectory() as d:
+        with open(d + '/InRelease', 'wb') as f:
+            f.write(get(f'{SNAPSHOT}{day}/dists/sid/InRelease'))
+        p = subprocess.run(['gpgv', '--keyring', os.path.abspath(KEYRING), '--status-fd', '1', '--output', d + '/text', d + '/InRelease'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        said = [l.split()[1] for l in p.stdout.splitlines() if l.startswith('[GNUPG:] ')]
+        if 'VALIDSIG' not in said or 'BADSIG' in said:
+            raise SystemExit(f'packages.py: the list of {day} is not signed by a key of {KEYRING}: {" ".join(said)}')
+        with open(d + '/text') as f:          # only what the signature covers
+            text = f.read()
+    head = dict(l.split(': ', 1) for l in text.split('\n') if ': ' in l and l[0] != ' ')
+    age = datetime.datetime.strptime(day, '%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc) - email.utils.parsedate_to_datetime(head['Date'])
+    if head['Codename'] != 'sid' or not datetime.timedelta() <= age < datetime.timedelta(days=4):
+        raise SystemExit(f"packages.py: the list for {day} is of {head['Codename']}, {head['Date']}")
+    return {l.split()[2]: l.split()[0] for l in text.split('\nSHA256:\n', 1)[1].split('\n') if len(l.split()) == 3}
+
+
+def index(day, arch, sums):
     packages, provides = {}, {}
-    for block in lzma.decompress(get(f'{SNAPSHOT}{day}/dists/sid/main/binary-{arch}/Packages.xz')).decode().split('\n\n'):
+    path = f'main/binary-{arch}/Packages.xz'
+    data = get(f'{SNAPSHOT}{day}/dists/sid/{path}')
+    if hashlib.sha256(data).hexdigest() != sums[path]:
+        raise SystemExit(f'packages.py: {path} of {day} is not the one that Debian has signed')
+    for block in lzma.decompress(data).decode().split('\n\n'):
         d = dict(l.split(': ', 1) for l in block.split('\n') if ': ' in l and l[0] not in ' \t')
         if 'Package' in d:
             packages[d['Package']] = d
@@ -67,8 +94,9 @@ def closure(roots, packages, provides, known=()):
 
 def lock(day):
     lines = ['# Written by `packages.py lock`; the address of a file is ' + SNAPSHOT + 'DAY/PATH', f'day {day}']
+    sums = signed(day)
     for arch in ARCHES:
-        packages, provides = index(day, arch)
+        packages, provides = index(day, arch, sums)
         run = closure(RUN, packages, provides)
         for use, names in (('run', run), ('dev', closure(DEV, packages, provides, run))):
             for n in names:
