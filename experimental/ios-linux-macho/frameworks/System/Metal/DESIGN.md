@@ -177,7 +177,9 @@ that does not begin at 0, textures shared with other processes, Metal 4.
 - The packages of Xcode's in `build/swift-fixtures`: CheckShaders, MetalNumbers and the Shader... apps, by 16.4, 26.3 and 27.2.
 - Published apps, with the runner's sandbox: CasaNative and WizardChat do on their first pages what they did before, and did not ask for a shader there. Delta ends as there is no OpenGL ES, with and
   without a device. RetroArch ends at its start with a null string, before it uses Metal.
+- `swift/fixtures/CheckFlutter`: a small Flutter app in Release, by Flutter's own tool on a Mac: buttons, a text field, a slider, a dialog, an animation, a picture's pixels, a list, a second page.
 - klit (Flutter, a published app): it starts, draws its pages by Impeller, and answers touches and typing: its tabs, its search field with the cursor and what is typed, the box of
   suggestions, icons, text and the blurred bar were seen in the runner's pictures. There is no network in the container, so it has no content. Under emulation a frame takes from half a second to two
-  and a half, by the size of what is blurred; Flutter waits one second for a picture to draw into and then leaves the frame out ("Waited 1.0 seconds for a drawable"). With `voiceover on` Flutter
-  gives the root of its tree and nothing in it: why is not known. About one start in seven ended in a fault of QEMU itself (`QEMU internal SIGSEGV`).
+  and a half, by the size of what is blurred; Flutter waits one second for a picture to draw into and then leaves the frame out ("Waited 1.0 seconds for a drawable"). `nodes` stays empty: Flutter sends the
+  root of its tree and nothing in it. CheckFlutter, our own app, gives its whole tree by the same way, and an app that wraps itself in `ExcludeSemantics` sends just such a root (tried with
+  `flutter test`), so klit probably hides its own; it was not looked into. About one start in seven ended in a fault of QEMU itself (`QEMU internal SIGSEGV`).
