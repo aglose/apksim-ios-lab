@@ -384,8 +384,8 @@ struct PlotView: View {
   }
   private func tell(_ o: CGPoint, _ size: CGSize) {
     let c = model.config, d = Drawing(model, size, scroll: o)
-    if let t = c.xScroll.tell, let r = d.x, let v = r.scale.datum(at: max(0, min(1, r.fraction(d.isTurned ? size.width : 0) + (r.scale.kind == .category ? 1e-6 : 0)))), v != start.told[0] { start.told[0] = v; t(v) }
-    if let t = c.yScroll.tell, let r = d.y, let v = r.scale.datum(at: max(0, min(1, r.fraction(r.scale.kind == .category ? 1 : size.height)))), v != start.told[1] { start.told[1] = v; t(v) }
+    if let t = c.xScroll.tell, let r = d.x, let v = r.scale.datum(at: max(0, min(1, r.fraction(d.isTurned ? size.width : 0) + (r.scale.kind == .category ? 1e-6 : 0)))) { start.told[0] = t(v) }
+    if let t = c.yScroll.tell, let r = d.y, let v = r.scale.datum(at: max(0, min(1, r.fraction(r.scale.kind == .category ? 1 : size.height)))) { start.told[1] = t(v) }
   }
 
   /// What the fingers do. UNDOCUMENTED: a value is selected for as long as the finger is on the plot; a range is what it was drawn over,

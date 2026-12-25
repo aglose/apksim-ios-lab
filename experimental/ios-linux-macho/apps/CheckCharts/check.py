@@ -333,6 +333,8 @@ def scrolling(app):
     app.expect(at % 5 == 0, f"rests at a multiple of 5: {at}")
     app.expect(str(at + 5) in texts(app, (500, 560)), f"the axis came along: {texts(app, (500, 560))}")
     app.shot("Scrolling-moved")
+    line = label(app, str(at), 500)[0] - 8  # 4 points after its line, which is where the plot begins
+    app.expect(abs(line - 93) <= 3, f"the value is at the edge: {line}")
     app.tap_text("Go to 40")
     app.wait_text("x is 40")
     app.expect("45" in texts(app, (500, 560)), f"scrolled by the app: {texts(app, (500, 560))}")
@@ -434,6 +436,23 @@ def bins(app):
     app.expect(len(m) == 10 and all(0 <= b[0] - a[2] <= 4 for a, b in zip(m, m[1:])), f"side by side: {m}")
 
 
+def odd(app):
+    """Nothing to show, one value, numbers that are none: no crash, and the chart beside it is drawn."""
+    page(app, "Odd")
+    m = marks(app)
+    app.expect(any(r[0] == "category 29" for r in m), f"the last chart is there: {m[-1:]}")
+    t = texts(app)
+    app.expect(not any("nan" in x.lower() or "inf" in x.lower() for x in t), f"{t}")
+
+
+def many(app):
+    page(app, "Many")
+    start = time.time()
+    app.tap_text("Shift")
+    app.wait_text("phase 1.000000")
+    print(f"3400 marks moved in {time.time() - start:.1f} s")
+
+
 def dark(app):
     app.cmd("appearance dark")
     for name in ("Stacks", "Lines", "Sectors", "Points", "Heat"):
@@ -451,7 +470,7 @@ def dark(app):
 
 def check(app):
     for part in (bars, lying, stacks, lines, curves, areas, points, rules, heat, sectors, dates, axes, titles, scales, notes, effects, proxy, selection, scrolling,
-                 changing, turned, spoken, plots, functions, own, bins, dark):
+                 changing, turned, spoken, plots, functions, own, bins, odd, many, dark):
         part(app)
     page(app, "Gaps")
     app.expect(app.gaps() == GAPS, f"{app.gaps()}")

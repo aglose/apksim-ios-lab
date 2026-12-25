@@ -21,7 +21,7 @@ extension View {
   nonisolated public func chartXScale(type: ScaleType? = nil) -> some View { charts { $0.x.type = type?.kind ?? $0.x.type } }
   nonisolated public func chartXVisibleDomain<P: Plottable & Numeric>(length: P) -> some View { let n = length.datum.number; return charts { $0.xScroll.visible = n } }
   nonisolated public func chartScrollPosition(initialX: some Plottable) -> some View { let d = initialX.datum; return charts { $0.xScroll.initial = d } }
-  public func chartScrollPosition<P: Plottable>(x: Binding<P>) -> some View { let now = x.wrappedValue.datum; return charts { $0.xScroll.now = now; $0.xScroll.tell = { d in if let v = P.make(d, rounds: true), v.datum != x.wrappedValue.datum { x.wrappedValue = v } } } }
+  public func chartScrollPosition<P: Plottable>(x: Binding<P>) -> some View { let now = x.wrappedValue.datum; return charts { $0.xScroll.now = now; $0.xScroll.tell = { d in guard let v = P.make(d, rounds: true) else { return nil }; if v.datum != x.wrappedValue.datum { x.wrappedValue = v }; return v.datum } } }
   public func chartXSelection<P: Plottable>(value: Binding<P?>) -> some View { charts { $0.selectX = { d in let v = d.flatMap { P.make($0, rounds: true) }; if v?.datum != value.wrappedValue?.datum { value.wrappedValue = v } } } }
   public func chartXSelection<P: Plottable & Comparable>(range: Binding<ClosedRange<P>?>) -> some View {
     charts {
@@ -46,7 +46,7 @@ extension View {
   nonisolated public func chartYScale(type: ScaleType? = nil) -> some View { charts { $0.y.type = type?.kind ?? $0.y.type } }
   nonisolated public func chartYVisibleDomain<P: Plottable & Numeric>(length: P) -> some View { let n = length.datum.number; return charts { $0.yScroll.visible = n } }
   nonisolated public func chartScrollPosition(initialY: some Plottable) -> some View { let d = initialY.datum; return charts { $0.yScroll.initial = d } }
-  public func chartScrollPosition<P: Plottable>(y: Binding<P>) -> some View { let now = y.wrappedValue.datum; return charts { $0.yScroll.now = now; $0.yScroll.tell = { d in if let v = P.make(d, rounds: true), v.datum != y.wrappedValue.datum { y.wrappedValue = v } } } }
+  public func chartScrollPosition<P: Plottable>(y: Binding<P>) -> some View { let now = y.wrappedValue.datum; return charts { $0.yScroll.now = now; $0.yScroll.tell = { d in guard let v = P.make(d, rounds: true) else { return nil }; if v.datum != y.wrappedValue.datum { y.wrappedValue = v }; return v.datum } } }
   public func chartYSelection<P: Plottable>(value: Binding<P?>) -> some View { charts { $0.selectY = { d in let v = d.flatMap { P.make($0, rounds: true) }; if v?.datum != value.wrappedValue?.datum { value.wrappedValue = v } } } }
   public func chartYSelection<P: Plottable & Comparable>(range: Binding<ClosedRange<P>?>) -> some View {
     charts {

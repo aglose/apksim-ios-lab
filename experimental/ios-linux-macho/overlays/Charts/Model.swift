@@ -19,7 +19,7 @@ struct Config {
 
   struct Title { var view: AnyView, position: AnnotationPosition, alignment: Alignment?, spacing: CGFloat? }
   struct Legend { var visibility = Visibility.automatic, position = AnnotationPosition.automatic, alignment: Alignment?, spacing: CGFloat?, view: AnyView? }
-  struct ScrollSaid { var visible: Double?, initial: _ApxDatum?, now: _ApxDatum?, tell: ((_ApxDatum) -> Void)? }
+  struct ScrollSaid { var visible: Double?, initial: _ApxDatum?, now: _ApxDatum?, tell: ((_ApxDatum) -> _ApxDatum?)? }
 }
 /// What an app said about colors, symbols and the like.
 struct VisualSaid<V> {
@@ -330,7 +330,11 @@ private struct Span { var lo: Double, hi: Double }
     return (isX ? [AxisPart(kind: .grid, stroke: set.stroke), AxisPart(kind: .tick(.automatic), stroke: set.stroke)] : [AxisPart(kind: .grid, stroke: set.stroke)]) + [label]
   }
   /// How many digits after the point it takes to write a number.
-  static func digits(_ v: Double) -> Int { for n in 0 ..< 6 { let k = pow(10, Double(n)); if abs((v * k).rounded() - v * k) < 1e-6 * max(1, abs(v * k)) { return n } }; return 6 }
+  static func digits(_ v: Double) -> Int {
+    guard v != 0, v.isFinite else { return 0 }
+    for n in 0 ..< 12 { let k = abs(v) * pow(10, Double(n)); if k.rounded() > 0, abs(k.rounded() - k) < 1e-6 * k { return n } }
+    return v.magnitude < 1 ? 12 : 6
+  }
 
   private func gap(_ p: KeyPath<Mark, Place>, _ s: Scale?) -> Double {
     guard let s, s.kind != .category else { return 0 }

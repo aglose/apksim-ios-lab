@@ -39,6 +39,8 @@ struct Pages: View {
       case "Functions": Functions()
       case "Own": Own()
       case "Bins": Bins()
+      case "Odd": Odd()
+      case "Many": Many()
       case "Gaps": Gaps()
       default: Text("none")
       }
@@ -412,6 +414,35 @@ struct Bins: View {
     Text("months \(d.thresholds.map { calendar.component(.month, from: $0) }) \(d.index(for: day(2, 5)))")
     let i = NumberBins(range: 0 ... 100, desiredCount: 4)
     Text("whole \(i.thresholds) \(i.index(for: 100)) \(i.index(for: 25))")
+  }
+}
+// Data that a chart is given before there is any, and numbers that are none.
+struct Odd: View {
+  let none: [Sale] = [], strange = [1.0, .nan, .infinity, 4, -.infinity]
+  var body: some View {
+    LazyVGrid(columns: [GridItem(), GridItem(), GridItem()]) {
+      Chart(none) { BarMark(x: .value("Shop", $0.shop), y: .value("Sold", $0.count)) }.frame(height: 90)
+      Chart {}.frame(height: 90)
+      Chart { PointMark(x: .value("x", 5), y: .value("y", 5)) }.frame(height: 90)
+      Chart { LineMark(x: .value("x", day(2, 1)), y: .value("y", 0)) }.frame(height: 90)
+      Chart(strange.indices, id: \.self) { LineMark(x: .value("x", $0), y: .value("y", strange[$0])) }.frame(height: 90)
+      Chart { BarMark(x: .value("x", "a"), y: .value("y", 0)) }.frame(height: 90)
+      Chart { SectorMark(angle: .value("x", 0)) }.frame(height: 90)
+      Chart { SectorMark(angle: .value("x", 3)) }.frame(height: 90)
+      Chart { PointMark(x: .value("x", 1e12), y: .value("y", 1e-9)); PointMark(x: .value("x", 3e12), y: .value("y", 3e-9)) }.frame(height: 90)
+      Chart { PointMark(x: .value("x", 1), y: .value("y", 1)) }.chartXScale(domain: 5 ... 5).chartYScale(type: .log).frame(height: 90)
+      Chart { BarMark(x: .value("x", 1), y: .value("y", 3)); BarMark(x: .value("x", 2), y: .value("y", 5)); RuleMark(y: .value("y", 4)) }.frame(width: 0, height: 0)
+      Chart { ForEach(0 ..< 30, id: \.self) { BarMark(x: .value("x", "category \($0)"), y: .value("y", $0)) } }.frame(height: 90)
+    }
+  }
+}
+struct Many: View {
+  @State private var phase = 0.0
+  var body: some View {
+    Chart(0 ..< 3000, id: \.self) { LineMark(x: .value("n", $0), y: .value("v", sin(Double($0) / 100 + phase))) }.frame(width: 370, height: 200)
+    Chart { ForEach(0 ..< 400, id: \.self) { PointMark(x: .value("n", $0), y: .value("v", sin(Double($0) / 30 + phase))).symbolSize(9) } }.frame(width: 370, height: 200)
+    Button("Shift") { withAnimation(.linear(duration: 1)) { phase += 1 } }
+    Text("phase \(phase)")
   }
 }
 struct Gaps: View {
