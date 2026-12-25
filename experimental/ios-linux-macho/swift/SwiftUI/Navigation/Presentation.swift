@@ -127,8 +127,9 @@ final class _ApxSheetNode: _ApxNode {
     pop.delegate = delegate
     let (v, r) = _apxPlace(self)
     pop.sourceView = v; pop.sourceRect = r
-    if case .point(let u)? = modifier.anchor { pop.sourceRect = CGRect(x: r.minX + r.width * u.x, y: r.minY + r.height * u.y, width: 1, height: 1) }
-    switch modifier.edge { case .top?: pop.permittedArrowDirections = .up; case .bottom?: pop.permittedArrowDirections = .down; case .leading?: pop.permittedArrowDirections = .left; case .trailing?: pop.permittedArrowDirections = .right; case nil: pop.permittedArrowDirections = .any }
+    let e = context.environment, rtl = e.layoutDirection == .rightToLeft
+    if case .point(let p)? = modifier.anchor { let u = e.seen(p); pop.sourceRect = CGRect(x: r.minX + r.width * u.x, y: r.minY + r.height * u.y, width: 1, height: 1) }
+    switch modifier.edge { case .top?: pop.permittedArrowDirections = .up; case .bottom?: pop.permittedArrowDirections = .down; case .leading?: pop.permittedArrowDirections = rtl ? .right : .left; case .trailing?: pop.permittedArrowDirections = rtl ? .left : .right; case nil: pop.permittedArrowDirections = .any }
   }
   private func apply(_ p: _ApxPageController) {
     guard let root = p.host?.root else { return }

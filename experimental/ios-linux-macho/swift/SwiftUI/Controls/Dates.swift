@@ -135,17 +135,24 @@ public struct MultiDatePicker<Label: View>: View {
     if same.isEmpty { selection.wrappedValue.insert(p) } else { selection.wrappedValue.subtract(same) }
   }
   private func turn(_ by: Int) { month = calendar.date(byAdding: .month, value: by, to: month) ?? month }
+  private var locale: Locale { calendar.locale ?? .current }
+  /// The month and the year in the order that the locale has them.
+  private var title: String {
+    let f = DateFormatter()
+    f.locale = locale; f.calendar = calendar; f.timeZone = calendar.timeZone; f.setLocalizedDateFormatFromTemplate("yMMMM")
+    return f.string(from: month)
+  }
   private var names: [String] { let s = calendar.shortStandaloneWeekdaySymbols, f = calendar.firstWeekday - 1; return Array(s[f...] + s[..<f]) }
   public var body: some View {
     VStack(spacing: 6) {
       HStack(spacing: 24) {
         _ApxControlLabel(label: label, isHidden: true)
-        Text(verbatim: "\(calendar.standaloneMonthSymbols[calendar.component(.month, from: month) - 1]) \(String(calendar.component(.year, from: month)))").font(.headline)
+        Text(verbatim: title).font(.headline)
         Spacer(minLength: 0)
-        Button { turn(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel(Text("Previous Month"))
-        Button { turn(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel(Text("Next Month"))
+        Button { turn(-1) } label: { Image(systemName: "chevron.backward") }.accessibilityLabel(Text("Previous Month"))
+        Button { turn(1) } label: { Image(systemName: "chevron.forward") }.accessibilityLabel(Text("Next Month"))
       }
-      HStack(spacing: 0) { ForEach(names, id: \.self) { Text(verbatim: $0.uppercased()).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity) } }
+      HStack(spacing: 0) { ForEach(names, id: \.self) { Text(verbatim: $0.uppercased(with: locale)).lineLimit(1).minimumScaleFactor(0.5).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity) } }
       ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
         HStack(spacing: 0) { ForEach(0..<7, id: \.self) { i in day(week[i]).frame(maxWidth: .infinity) } }
       }
@@ -155,7 +162,7 @@ public struct MultiDatePicker<Label: View>: View {
     if let d {
       let on = isOn(d)
       Button { toggle(d) } label: {
-        Text(verbatim: "\(d)").font(on ? .body.weight(.semibold) : .body).foregroundStyle(on ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.primary)).frame(width: 40, height: 40)
+        Text(verbatim: _apxDigits(d, 1, locale)).lineLimit(1).minimumScaleFactor(0.4).font(on ? .body.weight(.semibold) : .body).foregroundStyle(on ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.primary)).frame(width: 40, height: 40)
           .modifier(_ApxPlate(style: AnyShapeStyle(TintShapeStyle()), opacity: on ? 0.15 : 0, corner: .circle))
       }.buttonStyle(PlainButtonStyle()).disabled(!isAllowed(d)).accessibilityAddTraits(on ? .isSelected : [])
     } else { Text(verbatim: " ").frame(width: 40, height: 40) }

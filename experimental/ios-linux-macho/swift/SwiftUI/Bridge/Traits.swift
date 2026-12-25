@@ -17,15 +17,29 @@ extension EnvironmentValues {
     set { self[_ApxKey(TypeSize.self, .large)] = newValue }
   }
 
+  private enum Taken {}
+  /// A page, a tab or a sheet has the environment that is around it, and a screen of its own. What the app has set there goes on; the rest is as
+  /// its own traits say: that is what has the value still that the traits outside had.
   mutating func take(_ t: UITraitCollection) {
-    layoutDirection = t.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
+    let key = _ApxKey(Taken.self, _ApxTaken?.none), was = self[key]
+    var now = was ?? _ApxTaken()
+    now.direction = t.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
+    now.width = UserInterfaceSizeClass(t.horizontalSizeClass); now.height = UserInterfaceSizeClass(t.verticalSizeClass)
+    if t.displayScale > 0 { now.scale = t.displayScale }
+    now.size = DynamicTypeSize(t.preferredContentSizeCategory) ?? .large
     screenScheme = t.userInterfaceStyle == .dark ? .dark : .light
-    horizontalSizeClass = UserInterfaceSizeClass(t.horizontalSizeClass)
-    verticalSizeClass = UserInterfaceSizeClass(t.verticalSizeClass)
-    if t.displayScale > 0 { displayScale = t.displayScale }
     colorSchemeContrast = ColorSchemeContrast(t.accessibilityContrast) ?? .standard
-    self[_ApxKey(TypeSize.self, .large)] = DynamicTypeSize(t.preferredContentSizeCategory) ?? .large
+    if was == nil || layoutDirection == was!.direction { layoutDirection = now.direction }
+    if was == nil || horizontalSizeClass == was!.width { horizontalSizeClass = now.width }
+    if was == nil || verticalSizeClass == was!.height { verticalSizeClass = now.height }
+    if was == nil || displayScale == was!.scale { displayScale = now.scale }
+    if was == nil || dynamicTypeSize == was!.size { dynamicTypeSize = now.size }
+    self[key] = now
   }
+}
+/// What the traits have said to an environment.
+struct _ApxTaken: Equatable {
+  var direction = LayoutDirection.leftToRight, width: UserInterfaceSizeClass?, height: UserInterfaceSizeClass?, scale: CGFloat = 1, size = DynamicTypeSize.large
 }
 extension DynamicTypeSize {
   public init?(_ c: UIContentSizeCategory) {
