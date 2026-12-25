@@ -251,7 +251,7 @@ What iOS 18 and 26 added is here as far as the documentation tells it (`tests/na
 
 Still missing of them: `AttributedTextSelection` and `AttributedTextFormattingDefinition` (a `TextEditor` of an `AttributedString`), `SpatialEventGesture`, `DragConfiguration`, `DragSession`, `DropSession`,
 `FindContext`, `AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
-MapKit, StoreKit, Translation, Charts, TipKit, Image Playground).
+MapKit, StoreKit, Translation, TipKit, Image Playground).
 
 Older and missing: `DocumentGroup` for a SwiftData model (`editing:`), `fileExporter` for a `Transferable` item, `Scene.backgroundTask`, `accessibilityChildren`, `accessibilityZoomAction`,
 `openDocument` and `newDocument` (for a Mac).
@@ -314,7 +314,7 @@ What had stopped or spoiled them, and what each came to; the pages of `CheckUIBe
 5. **Gestures and scrolling**: a scroll view inside a view with a drag scrolls, a long press that failed claims nothing for the tap after it, and a swipe from the edge of the screen goes back before
    a row shows its actions. UNDOCUMENTED, all three.
 6. **The version**: an app for iOS 18 or 26 is told that this is the oldest system that it is for (`runtime/main.c`), as its compiler left out the questions for older ones.
-7. **Other frameworks**, missing and not reached on the pages above: App Intents' dialogs and errors; Charts (PennyNote, ScriptWidget); CryptoKit's key agreement (CasaNative, Dabble);
+7. **Other frameworks**, missing and not reached on the pages above: App Intents' dialogs and errors; CryptoKit's key agreement (CasaNative, Dabble);
    HealthKit (Mizu, ScriptWidget); VisionKit, Vision and PencilKit (HomeRoll, Axolotl); WebSocket in Network (Imposter, to host a game); passkeys (PennyNote); printing (HomeRoll,
    Axolotl); `LPLinkMetadata` (Hackers); HomeKit, JavaScriptCore (ScriptWidget); Metal (CasaNative).
 

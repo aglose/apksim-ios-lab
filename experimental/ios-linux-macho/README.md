@@ -254,6 +254,8 @@ The Objective-C checks need no Swift libraries.
   running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
   CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island
   regions. There is no widget host to render their content or execute the controls.
+- **[Charts](overlays/Charts/README.md)** draws all marks, axes and legends of iOS 16 to 18, with selection, scrolling and the plots of functions.
+  Charts in three dimensions are missing. CheckCharts covers it.
 - **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
 - **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
   schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these

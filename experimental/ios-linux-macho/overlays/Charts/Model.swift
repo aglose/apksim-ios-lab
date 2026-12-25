@@ -476,9 +476,11 @@ private struct Span { var lo: Double, hi: Double }
     func whole(_ p: Place) -> [String] { p.fields.map { let l = $0.label._apxString(in: e); return l.isEmpty ? said($0) : "\(l): \(said($0))" } }
     var parts: [String] = []
     if let a = m.angle { parts.append(whole(.at(a))[0]) }
-    parts += whole(m.y)
+    // What is measured is the value, the other direction the label: with bars that lie that is y.
+    let lies = Model.measured(m) == .horizontal && !m.y.fields.isEmpty
+    parts += whole(lies ? m.x : m.y)
     for f in [by(m.look.paint), m.series].compactMap({ $0 }) { let s = whole(.at(f))[0]; if !parts.contains(s) { parts.append(s) } }
-    let x = m.x.fields.map(said).joined(separator: " \u{2013} ")
+    let x = (lies ? m.y : m.x).fields.map(said).joined(separator: " \u{2013} ")
     let label = m.look.label?._apxString(in: e) ?? (x.isEmpty ? parts.first ?? "" : x)
     if m.look.label == nil && x.isEmpty && !parts.isEmpty { parts.removeFirst() }
     return (label, m.look.value?._apxString(in: e) ?? parts.joined(separator: ", "))
