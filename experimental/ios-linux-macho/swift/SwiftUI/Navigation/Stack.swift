@@ -68,7 +68,7 @@ final class _ApxStack {
   func show(_ v: AnyView, _ e: EnvironmentValues, _ tune: (inout EnvironmentValues) -> Void = { _ in }) {
     if inner == nil || outer !== e.head {
       var i = e
-      i.navigation = _ApxStackRef(self); i.detail = nil; i.columnChosen = nil; i.linksAreRows = false; i.isInBar = false
+      i.navigation = _ApxStackRef(self); i.detail = nil; i.columnChosen = nil; i.columnEmptied = nil; i.linksAreRows = false; i.isInBar = false
       tune(&i)
       outer = e.head; inner = i
       // The back button, which is the kit's, too.

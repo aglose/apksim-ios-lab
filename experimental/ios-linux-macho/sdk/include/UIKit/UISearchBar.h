@@ -24,7 +24,24 @@ NS_SWIFT_UI_ACTOR
 - (void)searchBar:(UISearchBar *)searchBar selectedScopeButtonIndexDidChange:(NSInteger)selectedScope;
 @end
 NS_SWIFT_UI_ACTOR
+@interface UISearchToken : NSObject
++ (UISearchToken *)tokenWithIcon:(nullable UIImage *)icon text:(NSString *)text;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@property (nonatomic, strong, nullable) id representedObject;
+@end
+NS_SWIFT_UI_ACTOR
 @interface UISearchTextField : UITextField
+@property (nonatomic, copy) NSArray<UISearchToken *> *tokens;
+- (void)insertToken:(UISearchToken *)token atIndex:(NSInteger)tokenIndex;
+- (void)removeTokenAtIndex:(NSInteger)tokenIndex;
+- (UITextPosition *)positionOfTokenAtIndex:(NSInteger)tokenIndex;
+- (NSArray<UISearchToken *> *)tokensInRange:(UITextRange *)textRange;
+@property (nonatomic, readonly) UITextRange *textualRange;
+- (void)replaceTextualPortionOfRange:(UITextRange *)textRange withToken:(UISearchToken *)token atIndex:(NSUInteger)tokenIndex;
+@property (nonatomic, strong, null_resettable) UIColor *tokenBackgroundColor;
+@property (nonatomic) BOOL allowsDeletingTokens;
+@property (nonatomic) BOOL allowsCopyingTokens;
 @end
 NS_SWIFT_UI_ACTOR
 @interface UISearchBar : UIView <UIBarPositioning, UITextInputTraits>

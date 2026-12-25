@@ -1,4 +1,5 @@
 #import "../controls/Bars_Private.h"
+#import "../controls/Table_Private.h"
 #import "VC_Private.h"
 
 const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
@@ -35,8 +36,9 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 @implementation ApxPopGate
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return [_owner _apxBackVisible]; }
 - (void)handleNavigationTransition:(UIPanGestureRecognizer *)pan { [_owner _apxEdgePan:pan]; }
-// UNDOCUMENTED: at the edge going back comes before what scrolls only sideways.
+// UNDOCUMENTED: at the edge going back comes before the actions of a row and before what scrolls only sideways.
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)b {
+  if ([b.view isKindOfClass:[UITableView class]] && [(UITableView *)b.view _apxSwipesRowsWith:b]) return YES;
   UIScrollView *s = [b.view isKindOfClass:[UIScrollView class]] ? (UIScrollView *)b.view : nil;
   return s && s.panGestureRecognizer == b && (s.alwaysBounceHorizontal || s.contentSize.width > s.bounds.size.width) &&
          !s.alwaysBounceVertical && s.contentSize.height <= s.bounds.size.height;

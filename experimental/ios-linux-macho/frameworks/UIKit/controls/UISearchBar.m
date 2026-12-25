@@ -2,9 +2,6 @@
 #import "SearchBar_Private.h"
 #import "TextEditing_Private.h"
 
-@implementation UISearchTextField
-@end
-
 // iOS's names for the parts, which are two levels down: apps go through them to change or remove one.
 @interface UISearchBarTextField : UISearchTextField {
  @package

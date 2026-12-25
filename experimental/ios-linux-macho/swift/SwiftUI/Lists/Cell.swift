@@ -165,7 +165,8 @@ final class _ApxCellNode: _ApxWrapper {
   }
   private var canPick: Bool {
     guard let c = rows?.list.choice, c.can(self, slot), trait(IsSelectionEnabledTraitKey.self) ?? true else { return false }
-    return !c.isMany || isEditing
+    // As documented for a split view, a tap chooses one row there although the selection holds several.
+    return !c.isMany || isEditing || context.environment.columnChosen != nil
   }
   /// Of a `contextMenu(forSelectionType:)` around the list, if it is for the kind of values that the list has.
   private var selectionMenu: _ApxSelectionMenu? { rows?.list.context.environment.selectionMenu.flatMap { $0.type == rows?.list.choice?.type ? $0 : nil } }
@@ -176,7 +177,10 @@ final class _ApxCellNode: _ApxWrapper {
   }
   var canTap: Bool { canPick || !isEditing && (selectionMenu?.primary != nil && value != nil || link?.leads ?? false || !buttons.isEmpty) }
   func tapped() {
-    if canPick { rows?.list.choice?.tap(self, slot); if !isEditing { context.environment.columnChosen?() } }
+    if canPick, let c = rows?.list.choice {
+      if !isEditing, let only = c.only { only(self, slot) } else { c.tap(self, slot) }
+      if !isEditing { context.environment.columnChosen?() }
+    }
     if isEditing { return }
     if let m = selectionMenu, let p = m.primary, let own = value { p([own]); return }
     if let link, link.leads { link.follow() }
@@ -267,6 +271,8 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     if node.context.environment.editMode?.wrappedValue.isEditing ?? false { return false }
     return prepare(leading: (d.x > 0) != (node.context.environment.layoutDirection == .rightToLeft))
   }
+  /// At the edge of the screen going back comes first, if there is a page to go back to.
+  func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf o: UIGestureRecognizer) -> Bool { g is UIPanGestureRecognizer && o is UIScreenEdgePanGestureRecognizer }
   private func prepare(leading: Bool) -> Bool {
     guard let node, let a = _ApxSwipeView(node, leading: leading) else { return false }
     actions?.removeFromSuperview()

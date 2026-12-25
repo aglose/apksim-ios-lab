@@ -79,7 +79,10 @@ final class _ApxSplitNode: _ApxContainerNode {
   override func update() {
     let e = context.environment
     if let one {
-      one.show(columns.sidebar, e) { [unowned self] in $0.columnChosen = { [weak self] in self?.open(self?.columns.content == nil ? 2 : 1) } }
+      one.show(columns.sidebar, e) { [unowned self] in
+        $0.columnChosen = { [weak self] in self?.open(self?.columns.content == nil ? 2 : 1) }
+        $0.columnEmptied = { [weak self] in self?.close(after: 0) }
+      }
       for (at, entry) in pushed { one.update(entry, view(at), self) }
       if let c = columns.compact?.wrappedValue, c != compact { compact = c; goTo(c.place) }
       return
@@ -96,12 +99,16 @@ final class _ApxSplitNode: _ApxContainerNode {
   private func view(_ at: Int) -> AnyView { at == 1 ? columns.content! : columns.detail }
   private func open(_ at: Int) {
     guard let one, pushed[at] == nil else { return }
-    pushed[at] = one.push(view(at), from: self, tune: { [weak self] in if at == 1 { $0.columnChosen = { self?.open(2) } } }) { [weak self] in
+    pushed[at] = one.push(view(at), from: self, tune: { [weak self] in if at == 1 { $0.columnChosen = { self?.open(2) }; $0.columnEmptied = { self?.close(after: 1) } } }) { [weak self] in
       guard let self else { return }
       self.pushed[at] = nil
       if let b = self.columns.compact { let c: NavigationSplitViewColumn = at == 2 && self.columns.content != nil ? .content : .sidebar; self.compact = c; if b.wrappedValue != c { b.wrappedValue = c } }
     }
     if let b = columns.compact { let c: NavigationSplitViewColumn = at == 1 ? .content : .detail; compact = c; if b.wrappedValue != c { b.wrappedValue = c } }
+  }
+  /// UNDOCUMENTED: that the page of a selection goes with it; the documentation says only that the selection decides on what the detail shows.
+  private func close(after at: Int) {
+    if let one, isAlive, let next = [1, 2].first(where: { $0 > at && pushed[$0] != nil }) { one.pop(pushed[next]!) }
   }
   private func goTo(_ at: Int) {
     context.host.after(.presentation) { [weak self] in

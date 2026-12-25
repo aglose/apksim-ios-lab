@@ -20,10 +20,12 @@ public struct List<SelectionValue: Hashable, Content: View>: View {
     }
     if let selection {
       let now = selection.wrappedValue
-      return _ApxListChoice(isMany: true, type: ObjectIdentifier(SelectionValue.self), all: { Array(now) }, value: { value($0, $1) }, has: { e, s in value(e, s).map(now.contains) ?? false }, can: { value($0, $1) != nil }) { e, s in
+      var c = _ApxListChoice(isMany: true, type: ObjectIdentifier(SelectionValue.self), all: { Array(now) }, value: { value($0, $1) }, has: { e, s in value(e, s).map(now.contains) ?? false }, can: { value($0, $1) != nil }) { e, s in
         guard let v = value(e, s) else { return }
         if selection.wrappedValue.contains(v) { selection.wrappedValue.remove(v) } else { selection.wrappedValue.insert(v) }
       }
+      c.only = { e, s in if let v = value(e, s) { selection.wrappedValue = [v] } }
+      return c
     }
     guard let one else { return nil }
     let now = one.wrappedValue
@@ -31,7 +33,11 @@ public struct List<SelectionValue: Hashable, Content: View>: View {
   }
 }
 /// What can be selected, without its type.
-struct _ApxListChoice { let isMany: Bool, type: ObjectIdentifier, all: () -> [AnyHashable], value: (_ApxNode, _ApxSlot) -> AnyHashable?, has: (_ApxNode, _ApxSlot) -> Bool, can: (_ApxNode, _ApxSlot) -> Bool, tap: (_ApxNode, _ApxSlot) -> Void }
+struct _ApxListChoice {
+  /// Of several that could be chosen this one alone.
+  var only: ((_ApxNode, _ApxSlot) -> Void)? = nil
+  let isMany: Bool, type: ObjectIdentifier, all: () -> [AnyHashable], value: (_ApxNode, _ApxSlot) -> AnyHashable?, has: (_ApxNode, _ApxSlot) -> Bool, can: (_ApxNode, _ApxSlot) -> Bool, tap: (_ApxNode, _ApxSlot) -> Void
+}
 
 extension List {
   nonisolated public init(selection: Binding<Set<SelectionValue>>?, @ViewBuilder content: () -> Content) { self.selection = selection; self.content = content() }
@@ -156,8 +162,13 @@ final class _ApxListViewNode: _ApxScrollNode {
   var rows: _ApxListRows? { children.first as? _ApxListRows }
   override var reachesSides: Bool { true }
   override var alone: _ApxNode? { children.first }
+  private var hadChoice = false
   func show<C: View>(_ c: C, _ l: _ApxListLook, _ cx: _ApxContext) {
     context = cx
+    // The app takes the selection back: with one column on the screen what it showed goes.
+    let has = !(choice?.all().isEmpty ?? true)
+    if hadChoice, !has, let f = cx.environment.columnEmptied { cx.host.after(.presentation, f) }
+    hadChoice = has
     if l != look { look = l; restyled() }
     let n = rows ?? _ApxListRows(_ApxLazyLook(spacing: 0), cx.inside)
     let e = cx.environment

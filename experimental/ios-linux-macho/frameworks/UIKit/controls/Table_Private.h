@@ -82,6 +82,7 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
 @end
 @interface UITableView (ApxEditing)  // TableEditing.m
 - (void)_apxSetUpEditing;
+- (BOOL)_apxSwipesRowsWith:(UIGestureRecognizer *)recognizer;
 - (void)_apxCloseSwipe;
 - (void)_apxDressEditing:(UITableViewCell *)cell at:(NSIndexPath *)path;
 - (double)_apxAside:(NSIndexPath *)path;     // how far a row makes room for the one being dragged

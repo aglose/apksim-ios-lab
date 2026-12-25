@@ -41,7 +41,10 @@ extension EnvironmentValues {
   /// In a list of suggestions: puts a text into the field.
   var completesSearch: _ApxCompletion? { get { self[_ApxKey(Completes.self, nil)] } set { self[_ApxKey(Completes.self, nil)] = newValue } }
 }
-final class _ApxCompletion { let run: (String) -> Void; init(_ f: @escaping (String) -> Void) { run = f } }
+final class _ApxCompletion {
+  let run: (String) -> Void, token: (Any) -> Void
+  init(_ f: @escaping (String) -> Void, token t: @escaping (Any) -> Void) { run = f; token = t }
+}
 
 /// Suggestions, scopes and focus, each from a modifier of its own. The same object while that is there.
 final class _ApxSearchExtra {
@@ -64,17 +67,20 @@ private struct _ApxSearchExtraModifier: ViewModifier {
   }
 }
 
-private struct _ApxSearchModifier: ViewModifier {
+struct _ApxSearchModifier: ViewModifier {
   typealias Body = Never
   let text: Binding<String>, isPresented: Binding<Bool>?, placement: SearchFieldPlacement, prompt: Text?
+  var tokens: _ApxSearchTokens? = nil
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxSearchNode ?? _ApxSearchNode(cx)
+    n.tokens = m.tokens
     n.show(c, m.text, m.isPresented, m.placement, m.prompt?.string(cx.environment), cx); return n
   }
 }
 /// The content, above it a field if there is no navigation bar, and over it the suggestions.
 final class _ApxSearchNode: _ApxNode {
   private var text: Binding<String>?, isPresented: Binding<Bool>?, placement = SearchFieldPlacement.automatic, prompt = "Search"
+  fileprivate(set) var tokens: _ApxSearchTokens?
   private let driver = _ApxSearchDriver()
   private weak var item: UINavigationItem?
   private var bar: UISearchBar?, from: _ApxEnvironmentEntry?, inner: EnvironmentValues?, wasActive = false, isActive = false, content: ((_ApxNode?, _ApxContext) -> _ApxNode)?, over: _ApxNode?
@@ -82,6 +88,7 @@ final class _ApxSearchNode: _ApxNode {
   override init(_ cx: _ApxContext) {
     super.init(cx)
     driver.typed = { [weak self] t in guard let self else { return }; if self.text?.wrappedValue != t { self.text?.wrappedValue = t }; self.extrasChanged() }
+    driver.tokened = { [weak self] left in self?.tokens?.keep(left) }
     driver.activated = { [weak self] on in self?.activate(on) }
     driver.submitted = { [weak self] in self?.context.environment.submits?.run(.search) }
     driver.scoped = { [weak self] i in if let self, i < self.scopes.count { self.scoping?.scope?.set(self.scopes[i].value) } }
@@ -111,6 +118,7 @@ final class _ApxSearchNode: _ApxNode {
     if let p = isPresented, p.wrappedValue != on { p.wrappedValue = on }
     if let f = extras.first(where: { $0.focus != nil })?.focus, f.wrappedValue != on { f.wrappedValue = on }
     if !on, text?.wrappedValue != "" { text?.wrappedValue = "" }
+    if !on { tokens?.keep([]) }                                  // UNDOCUMENTED: cancelling takes the tokens along with the text
     invalidate(); extrasChanged()
   }
 
@@ -143,6 +151,7 @@ final class _ApxSearchNode: _ApxNode {
     let b = bar ?? driver.controller.searchBar
     if b.placeholder != prompt { b.placeholder = prompt }
     if let t = text?.wrappedValue, b.text ?? "" != t { driver.isSetting = true; b.text = t; driver.isSetting = false }
+    tokens?.show(in: b.searchTextField, context.inside)
     let hides = !extras.contains { $0.avoids }
     if driver.controller.hidesNavigationBarDuringPresentation != hides { driver.controller.hidesNavigationBarDuringPresentation = hides }
     let want = isPresented?.wrappedValue ?? extras.first { $0.focus != nil }?.focus?.wrappedValue
@@ -172,7 +181,10 @@ final class _ApxSearchNode: _ApxNode {
     if let v {
       var cx = context.inside
       cx.environment.searchExtras = []
-      cx.environment.completesSearch = _ApxCompletion { [weak self] t in self?.text?.wrappedValue = t; self?.sync() }
+      cx.environment.completesSearch = _ApxCompletion { [weak self] t in self?.text?.wrappedValue = t; self?.sync() } token: { [weak self] t in
+        guard let self else { return }
+        if self.tokens?.add(t) ?? false { self.text?.wrappedValue = ""; self.sync() }
+      }
       let n = _ApxSuggestions._apxNode(_ApxSuggestions(content: v), was, cx)
       n.parent = self; over = n
       func rows(_ n: _ApxNode) -> _ApxRowsNode? { (n as? _ApxRowsNode) ?? n.children.lazy.compactMap(rows).first }
@@ -216,7 +228,7 @@ protocol _ApxAnyTagged: _ApxNode { var anyTag: AnyHashable? { get } }
 extension _ApxTagWrapper: _ApxAnyTagged { var anyTag: AnyHashable? { value.map(_apxPlain) } }
 
 private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearchControllerDelegate, UISearchBarDelegate {
-  var typed: (String) -> Void = { _ in }, activated: (Bool) -> Void = { _ in }, scoped: (Int) -> Void = { _ in }, submitted: () -> Void = {}, isSetting = false
+  var typed: (String) -> Void = { _ in }, activated: (Bool) -> Void = { _ in }, scoped: (Int) -> Void = { _ in }, submitted: () -> Void = {}, tokened: ([AnyHashable]) -> Void = { _ in }, isSetting = false
   weak var bar: UISearchBar?
   lazy var controller: UISearchController = {
     let c = UISearchController(searchResultsController: nil)
@@ -226,11 +238,12 @@ private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearc
   }()
   func present() { if let bar { bar.becomeFirstResponder() } else { controller.isActive = true; controller.searchBar.becomeFirstResponder() } }
   func dismiss() { if let bar { searchBarCancelButtonClicked(bar) } else { controller.isActive = false } }
-  func updateSearchResults(for c: UISearchController) { if !isSetting { typed(c.searchBar.text ?? "") } }
+  func updateSearchResults(for c: UISearchController) { if !isSetting { left(c.searchBar); typed(c.searchBar.text ?? "") } }
+  private func left(_ b: UISearchBar) { tokened(b.searchTextField.tokens.compactMap { $0.representedObject as? AnyHashable }) }
   func willPresentSearchController(_ c: UISearchController) { activated(true) }
   func didDismissSearchController(_ c: UISearchController) { activated(false) }
   func searchBarTextDidBeginEditing(_ b: UISearchBar) { if b === bar { b.setShowsCancelButton(true, animated: true); activated(true) } }
-  func searchBar(_ b: UISearchBar, textDidChange t: String) { if b === bar && !isSetting { typed(t) } }
+  func searchBar(_ b: UISearchBar, textDidChange t: String) { if b === bar && !isSetting { left(b); typed(t) } }
   func searchBarCancelButtonClicked(_ b: UISearchBar) { if b === bar { b.text = ""; b.setShowsCancelButton(false, animated: true); b.resignFirstResponder(); activated(false) } }
   func searchBarSearchButtonClicked(_ b: UISearchBar) { b.resignFirstResponder(); submitted() }
   func searchBar(_ b: UISearchBar, selectedScopeButtonIndexDidChange i: Int) { scoped(i) }
@@ -243,10 +256,6 @@ extension View {
   public func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: isPresented, placement: placement, prompt: prompt)) }
   public func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: isPresented, placement: placement, prompt: Text(prompt))) }
   @_disfavoredOverload public func searchable<S: StringProtocol>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View { modifier(_ApxSearchModifier(text: text, isPresented: isPresented, placement: placement, prompt: Text(prompt))) }
-  /// The tokens are not shown in the field, which this UIKit's search field cannot do.
-  public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
-    _apxGap("the tokens of View.searchable"); return searchable(text: text, placement: placement, prompt: prompt)
-  }
   nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
   nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
   @_disfavoredOverload nonisolated public func searchable<V: View, S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder suggestions: () -> V) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
@@ -266,5 +275,5 @@ private struct _ApxCompletionModifier: ViewModifier {
   @Environment(\.completesSearch) private var completes
   func body(content: Content) -> some View { Button(action: { completes?.run(text) }) { content }.buttonStyle(_ApxSuggestionStyle()) }
 }
-private struct _ApxSuggestionStyle: PrimitiveButtonStyle { func makeBody(configuration: Configuration) -> some View { _ApxLookButton(configuration: configuration, look: _ApxButtonLook(isPlain: true)) } }
+struct _ApxSuggestionStyle: PrimitiveButtonStyle { func makeBody(configuration: Configuration) -> some View { _ApxLookButton(configuration: configuration, look: _ApxButtonLook(isPlain: true)) } }
 #endif

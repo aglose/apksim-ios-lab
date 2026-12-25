@@ -134,6 +134,7 @@ extension EnvironmentValues {
   private enum Navigation {}
   private enum Detail {}
   private enum Column {}
+  private enum Emptied {}
   private enum Rows {}
   private enum Bar {}
   var navigation: _ApxStackRef? { get { self[_ApxKey(Navigation.self, nil)] } set { self[_ApxKey(Navigation.self, nil)] = newValue } }
@@ -141,6 +142,8 @@ extension EnvironmentValues {
   var detail: _ApxStackRef? { get { self[_ApxKey(Detail.self, nil)] } set { self[_ApxKey(Detail.self, nil)] = newValue } }
   /// A list with a selection in a column of a split view calls it when the user chose a row: with one column on the screen the next one comes.
   var columnChosen: (() -> Void)? { get { self[_ApxKey(Column.self, nil)] } set { self[_ApxKey(Column.self, nil)] = newValue } }
+  /// The same when the app takes the selection of such a list back.
+  var columnEmptied: (() -> Void)? { get { self[_ApxKey(Emptied.self, nil)] } set { self[_ApxKey(Emptied.self, nil)] = newValue } }
   /// A list sets it for its rows: a NavigationLink then shows its label alone, and the row that finds an `_ApxRowLink` in it follows it when
   /// it is chosen, and draws the arrow.
   var linksAreRows: Bool { get { self[_ApxKey(Rows.self, false)] } set { self[_ApxKey(Rows.self, false)] = newValue } }
@@ -157,7 +160,7 @@ extension EnvironmentValues {
       n = x.next
     }
     for (k, v) in own.reversed() { e.enter(k, v) }
-    e.navigation = nil; e.detail = nil; e.columnChosen = nil; e.linksAreRows = false; e.isInBar = false
+    e.navigation = nil; e.detail = nil; e.columnChosen = nil; e.columnEmptied = nil; e.linksAreRows = false; e.isInBar = false
     e.tint = here.tint; e.openURL = here.openURL; e.layoutDirection = here.layoutDirection
     e.takeTimes(from: here)
     return e
