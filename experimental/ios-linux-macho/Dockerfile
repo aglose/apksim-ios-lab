@@ -72,7 +72,7 @@ RUN python3 experimental/ios-linux-macho/build.py host
 
 FROM runtime AS runner
 COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/apksim-ios-linux/
-COPY --from=macho /src/experimental/ios-linux-macho/build/ApksimKit.dylib /opt/apksim-ios-linux/
+COPY --from=macho /src/experimental/ios-linux-macho/build/ApksimKit*.dylib /opt/apksim-ios-linux/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib /opt/apksim-ios-linux/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/libcxx/LICENSE.TXT /opt/apksim-ios-linux/LICENSE.libc++.txt
 COPY --from=swift /src/experimental/ios-linux-macho/build/swift/lib/ /opt/apksim-ios-linux/swift/lib/

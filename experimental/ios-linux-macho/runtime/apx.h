@@ -41,6 +41,8 @@ enum {
 };
 void apx_count(int what);
 // "Image`symbol + offset" of a code address, for call stacks.
+// A function of a framework that is a library of its own (build.py's PARTS), "_Name"; NULL when it is not loaded and need not be.
+void *apx_kit_part_symbol(const char *part, const char *symbol, int load);
 void apx_symbolize(const void *pc, char *out, size_t cap);
 
 // ---- Launch parameters ----

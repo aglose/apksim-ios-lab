@@ -867,8 +867,11 @@ static const void *dlopen_image_header(void *handle) {
 static __thread char dl_error[256];
 static __thread bool dl_failed;
 static void *sh_dlopen(const char *path, int mode) {
-  // The system's libraries are all in one image, which RTLD_DEFAULT (-2) finds.
-  if (!path || !strncmp(path, "/System/Library/Frameworks/", 27) || !strncmp(path, "/usr/lib/", 9)) return (void *)-2;
+  // The system's libraries are in images of ours, all of which RTLD_DEFAULT (-2) finds.
+  if (!path || !strncmp(path, "/System/Library/Frameworks/", 27) || !strncmp(path, "/usr/lib/", 9)) {
+    if (path && !(mode & 0x10)) apx_kit_open(path);
+    return (void *)-2;
+  }
   void *img = apx_image_open(path, !(mode & 0x10), dl_error, sizeof dl_error);  // RTLD_NOLOAD
   if (!img) dl_failed = true;
   return img;

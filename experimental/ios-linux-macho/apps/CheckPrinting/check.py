@@ -96,6 +96,9 @@ def check(app):
     parts = [file(name) for name in ("Album", "Album 2", "Album 3")]
     app.expect([part[1][:2] for part in parts] == [(1, {(842, 595)}), (5, {(420, 595)}), (2, {(842, 595)})], [part[1][:2] for part in parts])
     app.expect([re.search(r'" \((.*?)\) to', part[0])[1] for part in parts] == ["1 page, file 1 of 3", "file 2 of 3", "2 pages, file 3 of 3"], [part[0] for part in parts])
+    app.tap_text("Open")
+    app.wait_text("Not there, HMHome of HomeKit.framework, HMErrorDomain")
+    app.expect(app.cmd("health status").startswith("auth="), "the health command brings HealthKit")
     app.tap_text("Make a PDF")
     app.wait_text("Made")
     made = read(file("File")[0].split(" to ", 1)[1].split("/Library/")[0] + "/Documents/Made.pdf")

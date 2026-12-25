@@ -59,5 +59,7 @@ thumbnails and asks the home, car and metrics; `apps/CheckTips` goes through rul
 these builds: Axolotl printed a note, Mizu asked for Health access and was connected, ScriptWidget, HomeRoll, Hackers and CasaNative show
 their first screens with no gap in these frameworks. In a Hackers run there was no network, so no link was fetched by it.
 
-An app that uses none of this starts as fast as before (CheckPrinting's first frame, five runs each, 0.39 s without and with these and HealthKit) and
-has 0.7 MB more memory of its own (28.3 and 29.0 MB): the class tables and constants of the kit, which are written to when it is loaded.
+HealthKit, HomeKit, CarPlay and MetricKit are libraries of their own (`PARTS` in build.py): an app that uses none of them does not pay for their
+class tables and constants, which are written to when a library is loaded. CheckPrinting's own memory at its first frame, eight runs each in
+turns: 30.4 MB with all in the kit, 29.7 MB so, and no difference in the time to it (0.42 s). LinkPresentation (the share sheet draws its cards) and
+printing stay in the kit, 29 kB of such data; so do older frameworks, of which Core Data (57 kB) and AVFoundation (51 kB) have the most.

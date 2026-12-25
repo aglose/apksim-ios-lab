@@ -157,6 +157,18 @@ def nm(path, *flags):
     return {line.split()[-1] for line in text.splitlines() if line.strip()}
 
 
+# Frameworks that few apps use, each a library of its own that is loaded with the first image linked with it (runtime/macho.c, kit_part):
+# the tables and constants of the kit are written to when it is loaded, and would be memory of every app. Nothing in the kit is linked
+# with one of these.
+PARTS = ["CarPlay", "HealthKit", "HomeKit", "MetricKit"]
+
+
+def tbd(path, framework, names):
+    quoted = ", ".join(f"'{n}'" for n in sorted(names))
+    path.write_text(f"--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\ninstall-name:    '{framework}'\n"
+                    f"exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
+
+
 def build_frameworks():
     srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
     key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h"]])
@@ -171,29 +183,35 @@ def build_frameworks():
                 # and its initializers do not chain as those of an app's subclass have to.
                 "-Wno-nonnull", "-Wno-objc-designated-initializers"]
 
-    objs = compile_all(srcs, OUT / "frameworks", flags, key)
-    lib = OUT / "ApksimKit.dylib"
-    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
-                    "-undefined", "dynamic_lookup", "-install_name", "/System/Library/Frameworks/UIKit.framework/UIKit",
-                    "-o", lib, *objs])
-    if rc:
-        sys.exit("build.py: frameworks link failed\n" + text)
+    groups, defined, needed = {"UIKit": []}, {}, {}
+    for src, obj in zip(srcs, compile_all(srcs, OUT / "frameworks", flags, key)):
+        part = src.parent.name if src.parent.parent.name == "System" and src.parent.name in PARTS else "UIKit"
+        groups.setdefault(part, []).append(obj)
+    for part, objs in groups.items():
+        lib, framework = OUT / ("ApksimKit.dylib" if part == "UIKit" else f"ApksimKit-{part}.dylib"), f"/System/Library/Frameworks/{part}.framework/{part}"
+        rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
+                        "-undefined", "dynamic_lookup", "-install_name", framework, "-o", lib, *objs])
+        if rc:
+            sys.exit(f"build.py: {part}: link failed\n{text}")
+        defined[part], needed[part] = nm(lib, "--defined-only", "--extern-only"), nm(lib, "--undefined-only")
+        if part != "UIKit":
+            tbd(lib.with_suffix(".tbd"), framework, defined[part])
+    for old in OUT.glob("ApksimKit-*"):
+        if old.stem.partition("-")[2] not in PARTS:
+            old.unlink()
     host = host_symbols()
-    defined = nm(lib, "--defined-only", "--extern-only")
-    missing = sorted(s for s in nm(lib, "--undefined-only") - host if not s.startswith("_cairo_"))
+    if inside := sorted(s for part in PARTS for s in needed["UIKit"] & (defined[part] - host)):
+        sys.exit("build.py: the kit is linked with a framework that is loaded later: " + " ".join(inside))
+    missing = sorted(s for part in groups for s in needed[part] - host - defined[part] - defined["UIKit"] if not s.startswith("_cairo_"))
+    kit, defined = OUT / "ApksimKit.dylib", set().union(*defined.values())
     modules = (SDK / "module.modulemap").read_text()
     for d in sorted(SDK.iterdir()):
         if (d / f"{d.name}.h").exists() and d.name[0].isupper() and f"module {d.name} " not in modules:
             print(f"build.py: WARNING: sdk/include/module.modulemap has no module {d.name}, so `@import {d.name};` fails", file=sys.stderr)
     if missing:
         print("build.py: WARNING: neither the frameworks nor the host define: " + " ".join(missing), file=sys.stderr)
-    names = sorted(defined | host)
-    quoted = ", ".join(f"'{n}'" for n in names)
-    (OUT / "sdk.tbd").write_text(
-        "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\n"
-        "install-name:    '/System/Library/Frameworks/UIKit.framework/UIKit'\n"
-        f"exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
-    print(f"built {lib} ({len(defined)} symbols, {len(host)} from the host)")
+    tbd(OUT / "sdk.tbd", "/System/Library/Frameworks/UIKit.framework/UIKit", defined | host)  # those of the parts too
+    print(f"built {kit} and {len(groups) - 1} parts ({len(defined)} symbols, {len(host)} from the host)")
 
 
 def load(path):
@@ -349,8 +367,11 @@ def build_app(folder):
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
     stage.mkdir(parents=True)
 
+    parts_have = {p: nm(p, "--defined-only", "--extern-only") for p in sorted(OUT.glob("ApksimKit-*.dylib"))}
     def link(out, *args):
         out.parent.mkdir(parents=True, exist_ok=True)
+        wanted = set().union(*(nm(a, "--undefined-only") for a in args if str(a).endswith((".o", ".a"))))
+        args += tuple(p.with_suffix(".tbd") for p, names in parts_have.items() if names & wanted)  # before sdk.tbd, which has them too
         rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-ObjC",
                         *(["-fixup_chains"] if "-no_fixup_chains" not in more else []), *more, "-o", out, *args, *cxx, OUT / "sdk.tbd"])
         if rc:

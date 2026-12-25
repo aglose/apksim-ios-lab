@@ -1,6 +1,7 @@
 // Ledger: a small app that prints as apps do: a text, a page in HTML, its own page renderer with a header and a footer, a picture and
 // what is on its screen. check.py reads the PDF.
 #import <UIKit/UIKit.h>
+#include <dlfcn.h>
 
 @interface InvoiceRenderer : UIPrintPageRenderer
 @property(nonatomic, copy) NSString *number;
@@ -41,8 +42,8 @@
   _stack.spacing = 0;
   _stack.translatesAutoresizingMaskIntoConstraints = NO;
   [self.view addSubview:_stack];
-  NSDictionary *rows = @{@"Text" : @"text", @"Letter" : @"letter", @"Invoice" : @"invoice", @"Picture" : @"picture", @"Screen" : @"screen", @"PDF file" : @"file", @"Nothing" : @"nothing", @"Choose printer" : @"choose", @"Share" : @"share", @"Share file" : @"shareFile", @"Album" : @"album", @"Make a PDF" : @"make"};
-  for (NSString *title in @[ @"Text", @"Letter", @"Invoice", @"Picture", @"Screen", @"PDF file", @"Nothing", @"Choose printer", @"Share", @"Share file", @"Album", @"Make a PDF" ]) {
+  NSDictionary *rows = @{@"Text" : @"text", @"Letter" : @"letter", @"Invoice" : @"invoice", @"Picture" : @"picture", @"Screen" : @"screen", @"PDF file" : @"file", @"Nothing" : @"nothing", @"Choose printer" : @"choose", @"Share" : @"share", @"Share file" : @"shareFile", @"Album" : @"album", @"Open" : @"openLater", @"Make a PDF" : @"make"};
+  for (NSString *title in @[ @"Text", @"Letter", @"Invoice", @"Picture", @"Screen", @"PDF file", @"Nothing", @"Choose printer", @"Share", @"Share file", @"Album", @"Open", @"Make a PDF" ]) {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
     [button addTarget:self action:NSSelectorFromString(rows[title]) forControlEvents:UIControlEventTouchUpInside];
@@ -203,6 +204,15 @@ static UIImage *lighthouse(void) {
     self->_result.text = [NSString stringWithFormat:@"Atlas shared, a note is %@", [UIPrintInteractionController canPrintURL:[NSURL fileURLWithPath:note]] ? @"printable" : @"not printable"];
   };
   [self presentViewController:sheet animated:YES completion:nil];
+}
+
+// A framework that the app is not linked with comes when it is opened.
+- (void)openLater {
+  Class before = NSClassFromString(@"HMHome");
+  void *home = dlopen("/System/Library/Frameworks/HomeKit.framework/HomeKit", RTLD_NOW);
+  Class after = NSClassFromString(@"HMHome");
+  void **domain = dlsym(home, "HMErrorDomain");
+  _result.text = [NSString stringWithFormat:@"%@, %@ of %@, %@", before ? @"There" : @"Not there", after, [NSBundle bundleForClass:after].bundlePath.lastPathComponent, domain ? (__bridge NSString *)*domain : nil];
 }
 
 - (void)album {

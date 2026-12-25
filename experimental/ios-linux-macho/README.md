@@ -59,7 +59,8 @@ still put it into an array or a set. A missing class whose name ends in `View` o
     the frameworks.
   - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
 - `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
-  smaller system frameworks. Apps bind to it as they would to Apple's. `UIKit/resources/` reads asset catalogs
+  smaller system frameworks. Apps bind to it as they would to Apple's. Those that few apps use (`PARTS` in build.py) are
+  libraries of their own, `ApksimKit-HealthKit.dylib`, loaded with what is linked with them or by `dlopen`. `UIKit/resources/` reads asset catalogs
   (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards, `ImageIO/` GIF and PNG files, whose frames are
   decoded when they are asked for; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
 - `cxx/`: LLVM's libc++ and libc++abi, compiled for arm64 iOS into one `libc++.1.dylib` with Apple's ABI (its
@@ -245,7 +246,8 @@ The Objective-C checks need no Swift libraries.
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
   with a gap. CheckMediaBuffers covers them. There are no IOSurfaces and no texture caches.
 - **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
-  with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth covers it.
+  with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
+  CheckHealthStore cover it.
 - **[Printing, LinkPresentation, QuickLookThumbnailing, MetricKit, HomeKit, CarPlay, TipKit](frameworks/UIKit/printing/README.md)**: printing makes
   a PDF in the app's container; there are no homes, cars or metrics, as on a device without them; tips keep to their rules.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish

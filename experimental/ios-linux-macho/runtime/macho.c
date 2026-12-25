@@ -757,6 +757,38 @@ static void use_linux_thread_register(uint8_t *code, size_t size) {
   }
 }
 
+// Frameworks that few apps use are libraries of their own beside the kit, ApksimKit-NAME.dylib (build.py's PARTS). One is loaded with the
+// first image that is linked with it, by dlopen of its framework, or when the kit asks for something in it. NULL if there is none.
+static pthread_mutex_t opening = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // an initializer may open another
+static ApxImage *kit_part(const char *name) {
+  char *path;
+  const char *kit = apx_image_count ? apx_images[0]->path : "", *last = strrchr(kit, '/');
+  if (!last || !*name || strchr(name, '/') || asprintf(&path, "%.*s/ApksimKit-%s.dylib", (int)(last - kit), kit, name) < 0) return NULL;
+  ApxImage *lib = exists(path) ? apx_image_load(path, false) : NULL;
+  free(path);
+  return lib;
+}
+static ApxImage *framework_part(const char *path) {
+  if (strncmp(path, "/System/Library/Frameworks/", 27) || !strstr(path + 27, ".framework/")) return NULL;
+  return kit_part(strrchr(path, '/') + 1);
+}
+void apx_kit_open(const char *framework) {
+  pthread_mutex_lock(&opening);
+  ApxImage *lib = framework_part(framework);
+  if (lib) apx_image_run_initializers(lib);
+  pthread_mutex_unlock(&opening);
+}
+void *apx_kit_part_symbol(const char *part, const char *symbol, int load) {
+  char name[128];
+  snprintf(name, sizeof name, "ApksimKit-%s.dylib", part);
+  ApxImage *lib = NULL;
+  pthread_mutex_lock(&opening);
+  for (int i = 0; i < apx_image_count && !lib; i++) if (!apx_images[i]->is_app && !strcmp(apx_images[i]->name, name)) lib = apx_images[i];
+  if (!lib && load && (lib = kit_part(part))) apx_image_run_initializers(lib);
+  pthread_mutex_unlock(&opening);
+  return lib ? apx_image_export(lib, symbol) : NULL;
+}
+
 #ifdef APX_FUZZ
 bool apx_swift_keys_in_place(void) { return true; }
 void apx_load_reset(void);
@@ -953,7 +985,17 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       }
     }
   });
-  for (int i = 0; swift && i < img->ndeps; i++) if (!img->deps[i]) img->deps[i] = swift_side(img->dep_names[i], img->name, is_app);
+  // The Objective-C side comes first, as the Swift side is bound to it.
+  int named = img->ndeps;
+  for (int i = is_app ? 0 : named; i <= named; i++) {
+    char own[64] = "";
+    if (i == named && (is_app || sscanf(img->name, "libswift%63[^.]", own) != 1)) break;
+    ApxImage *part = i < named ? img->deps[i] ? NULL : framework_part(img->dep_names[i]) : kit_part(own);
+    if (!part) continue;
+    if (img->ndeps == 256) BAD("%s needs too many libraries", real);
+    img->deps[img->ndeps++] = part;
+  }
+  for (int i = 0; swift && i < named; i++) if (!img->deps[i]) img->deps[i] = swift_side(img->dep_names[i], img->name, is_app);
   if (swift && is_app && code.addr) use_linux_thread_register(code.addr, code.size);
 
   if (cxx) {
@@ -1035,7 +1077,6 @@ ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **star
 
 // dlopen's work: an image of the app's bundle or data folder, loaded with what it needs and its initializers run.
 ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap) {
-  static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // an initializer may open another
   char *file = path[0] == '@' ? dependency_path(path, apx_argv[0]) : path[0] == '/' ? strdup(path) : NULL;
   char *real = file ? realpath(file, NULL) : NULL;
   free(file);
@@ -1045,13 +1086,13 @@ ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap) {
   bool macho = fd >= 0 && read(fd, &magic, 4) == 4 && (magic == 0xfeedfacf || magic == 0xbebafecau || magic == 0xbfbafecau);
   if (fd >= 0) close(fd);
   ApxImage *img = NULL;
-  pthread_mutex_lock(&lock);
+  pthread_mutex_lock(&opening);
   for (int i = 0; i < apx_image_count && !img; i++) if (!strcmp(apx_images[i]->path, real)) img = apx_images[i];
   if (!img && !macho) snprintf(why, cap, "dlopen(%s): not a mach-o file", path);
   else if (!img && !load) snprintf(why, cap, "dlopen(%s): not loaded", path);
   else if (!img) img = apx_image_load(real, true);
   if (img) apx_image_run_initializers(img);
-  pthread_mutex_unlock(&lock);
+  pthread_mutex_unlock(&opening);
   free(real);
   return img;
 }

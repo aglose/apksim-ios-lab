@@ -40,7 +40,7 @@ def box(nodes):
 
 def own_crash(name, log):
     """The method of the app's OWN_CRASHES that the crash in the log came from: the first frame that is not the runner's or the kit's."""
-    ours = re.compile(r"\s*#\d+ (ApksimKit\.dylib|apksim-ios-linux|libc\.so)")
+    ours = re.compile(r"\s*#\d+ (ApksimKit[-\w]*\.dylib|apksim-ios-linux|libc\.so)")
     at = next((i for i, l in enumerate(log) if "fatal: native crash" in l), None)
     if name not in CHECKS or at is None:
         return None

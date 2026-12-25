@@ -64,6 +64,7 @@ extern ApxImage *apx_main_image;  // the app's executable, once loaded
 // Loads a dylib or executable and what it needs; exits the process with a message when it cannot run here.
 ApxImage *apx_image_load(const char *path, bool is_app);
 void apx_image_run_initializers(ApxImage *img);
+void apx_kit_open(const char *framework);  // /System/Library/Frameworks/NAME.framework/NAME, where it is a library of its own
 ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap);  // dlopen; NULL and the reason
 ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **start);  // dladdr
 void *apx_image_section(ApxImage *img, const char *segment, const char *section, unsigned long *size);  // getsectiondata
