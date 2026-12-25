@@ -27,7 +27,8 @@ NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIWindowSceneGeometryPreferences.iOS)
 @property(nonatomic) UIInterfaceOrientationMask interfaceOrientations;
 @end
 NS_SWIFT_UI_ACTOR
-@interface UIWindowScene : UIScene <UITraitEnvironment>
+@interface UIWindowScene : UIScene <UITraitEnvironment, UITraitChangeObservable>
+@property(nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
 @property(nonatomic, readonly) UIScreen *screen;
 @property(nonatomic, readonly) UIInterfaceOrientation interfaceOrientation;
 @property(nonatomic, readonly) id<UICoordinateSpace> coordinateSpace;

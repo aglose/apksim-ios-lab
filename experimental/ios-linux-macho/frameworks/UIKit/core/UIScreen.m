@@ -1,5 +1,6 @@
 // The one screen: its size, orientation and safe area, and the traits everything inherits.
 #import "UIKitCore_Private.h"
+#import "UITraits_Private.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -167,6 +168,13 @@ void ApxTraitsUpdate(void (^change)(void)) {
   swapTraits(nil);
   if ([ApxMainTraits() isEqual:before]) return;
   ApxCASetDirty();
+  if (ApxScene) {
+    UITraitCollection *was = ApxMergedTraits(before, ApxOverridesOf(ApxScene)), *now = ApxScene.traitCollection;
+    if (![was isEqual:now]) {
+      [ApxScene traitCollectionDidChange:was];
+      ApxTellTraits(ApxScene, was, now);
+    }
+  }
   for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
 }
 // The names are those of `simctl ui DEVICE content_size`.

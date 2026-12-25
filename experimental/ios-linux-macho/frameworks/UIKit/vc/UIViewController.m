@@ -1,3 +1,4 @@
+#import "UITraits_Private.h"
 #import "UIKitCore_Private.h"
 #import "VC_Private.h"
 
@@ -788,8 +789,12 @@ void apx_vc_status_bar_changed(void) {}
 
 BOOL apx_vc_overrides_traits;
 UITraitCollection *apx_vc_override_traits(UIViewController *vc) {
-  return vc->_parent ? [vc->_parent overrideTraitCollectionForChildViewController:vc] : nil;
+  UITraitCollection *t = vc->_parent ? [vc->_parent overrideTraitCollectionForChildViewController:vc] : nil;
+  UIPresentationController *p = apx_vc_shown_by(vc);
+  if (p) t = ApxMergedTraits(ApxMergedTraits(p.overrideTraitCollection, ApxOverridesOf(p)), t);
+  return ApxMergedTraits(t, ApxOverridesOf(vc));
 }
+UIPresentationController *apx_vc_shown_by(UIViewController *vc) { return vc->_presentationController; }
 
 UIStatusBarStyle apx_vc_status_bar_style(UIWindow *window) {
   UIViewController *vc = window.rootViewController;

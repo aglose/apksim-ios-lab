@@ -27,6 +27,7 @@ final class AssertionsController: UIViewController {
       await queues()
       await isolation()
       await views()
+      if #available(iOS 17.0, *) { traits(self) }
       label.text = "\(passed) passed, \(failed) failed"
       Swift.print(label.text!)
     }
@@ -408,4 +409,85 @@ actor Store { private var n = 0; func next() -> Int { n += 1; return n } }
   let picker = UIDatePicker()
   picker.date = Date(timeIntervalSince1970: 86_400)
   expect(picker.date.timeIntervalSince1970, 86_400)
+}
+
+// ---- Traits ----
+private struct Flavor: Equatable { var name: String }
+@available(iOS 17.0, *) private struct FlavorTrait: UITraitDefinition {
+  static let defaultValue = Flavor(name: "plain")
+  static let affectsColorAppearance = true
+}
+@available(iOS 17.0, *) private struct DenseTrait: UITraitDefinition { static let defaultValue = false }
+@available(iOS 17.0, *) private struct WidthTrait: UITraitDefinition { static let defaultValue: CGFloat? = nil }
+private enum Mood: String { case calm, loud }
+@available(iOS 17.0, *) private struct MoodTrait: UITraitDefinition { static let defaultValue = Mood.calm }
+@available(iOS 17.0, *) extension UIMutableTraits {
+  fileprivate var flavor: Flavor { get { self[FlavorTrait.self] } set { self[FlavorTrait.self] = newValue } }
+}
+private final class Listener: UIView {
+  var heard = 0
+  @objc func changed() { heard += 1 }
+  @objc func changed(_ view: UIView, before: UITraitCollection) { heard += view === self ? 10 : 0 }
+}
+@available(iOS 17.0, *) @MainActor func traits(_ controller: UIViewController) {
+  let none = UITraitCollection()
+  expect(none[FlavorTrait.self], Flavor(name: "plain"))
+  let some = none.modifyingTraits {
+    $0.flavor = Flavor(name: "mint")
+    $0[DenseTrait.self] = true
+    $0[WidthTrait.self] = 12
+    $0[MoodTrait.self] = .loud
+    $0.userInterfaceStyle = .dark
+    $0.typesettingLanguage = Locale.Language(identifier: "th")
+  }
+  expect(some[FlavorTrait.self].name, "mint")
+  expect(some[DenseTrait.self], true)
+  expect(some[WidthTrait.self], 12)
+  expect(some.replacing(WidthTrait.self, value: nil)[WidthTrait.self], nil)
+  expect(some[MoodTrait.self], .loud)
+  expect(some.userInterfaceStyle, .dark)
+  expect(some[UITraitUserInterfaceStyle.self], .dark)
+  expect(some.typesettingLanguage?.languageCode?.identifier, "th")
+  expect(some == none.modifyingTraits { $0[DenseTrait.self] = true }, false)
+  expect(UITraitCollection(FlavorTrait.self, value: Flavor(name: "a")) == UITraitCollection { $0.flavor = Flavor(name: "a") }, true)
+  expect(UITraitCollection(FlavorTrait.self, value: Flavor(name: "a")).hasDifferentColorAppearance(comparedTo: none), true)
+  expect(UITraitCollection(DenseTrait.self, value: true).hasDifferentColorAppearance(comparedTo: none), false)
+  let changed = UITraitCollection { $0.flavor = Flavor(name: "a"); $0.userInterfaceStyle = .dark }.changedTraits(from: none)
+  expect(Set(changed.map { ObjectIdentifier($0) }), [ObjectIdentifier(FlavorTrait.self), ObjectIdentifier(UITraitUserInterfaceStyle.self)])
+  expect(FlavorTrait.name, "FlavorTrait")
+  expect(UITraitCollection.systemTraitsAffectingColorAppearance.contains { $0 == UITraitUserInterfaceStyle.self }, true)
+
+  let view = Listener()
+  controller.view.addSubview(view)
+  var flavors: [String] = [], styles = 0, pages = 0
+  let one = view.registerForTraitChanges([FlavorTrait.self]) { (v: Listener, before: UITraitCollection) in
+    flavors.append("\(before[FlavorTrait.self].name)>\(v.traitCollection[FlavorTrait.self].name)")
+  }
+  view.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (_: Listener, _) in styles += 1 }
+  view.registerForTraitChanges([FlavorTrait.self], action: #selector(Listener.changed as (Listener) -> () -> Void))
+  view.registerForTraitChanges([FlavorTrait.self, DenseTrait.self], target: view, action: #selector(Listener.changed(_:before:)))
+  controller.registerForTraitChanges([DenseTrait.self]) { (_: UIViewController, _) in pages += 1 }
+  controller.traitOverrides[FlavorTrait.self] = Flavor(name: "lime")
+  controller.traitOverrides[DenseTrait.self] = true
+  expect(flavors, ["plain>lime"])
+  expect([view.heard, styles, pages], [21, 0, 1])
+  expect(controller.traitOverrides.contains(DenseTrait.self), true)
+  controller.traitOverrides.remove(DenseTrait.self)
+  expect(controller.traitOverrides.contains(DenseTrait.self), false)
+  expect(view.traitCollection[DenseTrait.self], false)
+  view.unregisterForTraitChanges(one)
+  view.traitOverrides.flavor = Flavor(name: "own")
+  expect(flavors.count, 1)
+  expect(controller.view.traitCollection[FlavorTrait.self].name, "lime")
+  controller.view.window?.windowScene?.traitOverrides.userInterfaceStyle = .dark
+  expect([styles, view.traitCollection.userInterfaceStyle.rawValue], [1, 2])
+  controller.view.window?.windowScene?.traitOverrides.remove(UITraitUserInterfaceStyle.self)
+  let observable: any UITraitChangeObservable = view
+  observable.registerForTraitChanges([MoodTrait.self], action: #selector(Listener.changed as (Listener) -> () -> Void))
+  let before = view.heard
+  view.traitOverrides[MoodTrait.self] = .loud
+  view.updateTraitsIfNeeded()
+  expect(view.heard, before + 1)
+  controller.traitOverrides.remove(FlavorTrait.self)
+  view.removeFromSuperview()
 }

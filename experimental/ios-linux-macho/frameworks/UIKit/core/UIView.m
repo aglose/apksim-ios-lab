@@ -1,4 +1,5 @@
 #import "UIKitCore_Private.h"
+#import "UITraits_Private.h"
 #import <objc/runtime.h>
 #include <math.h>
 #include <objc/message.h>
@@ -71,18 +72,23 @@ static UITraitCollection *elevated(UITraitCollection *t) {
   return made[i];
 }
 void ApxViewElevate(UIView *view) { view->_elevated = gElevated = YES; }
+static UITraitCollection *overridesAt(UIView *v) {
+  UITraitCollection *t = v->_controller ? apx_vc_override_traits(v->_controller) : nil;
+  if ([v isKindOfClass:[UIWindow class]]) t = ApxMergedTraits(ApxOverridesOf([(UIWindow *)v windowScene]), t);
+  return v->_rare ? ApxMergedTraits(t, ApxOverridesOf(v)) : t;
+}
 UITraitCollection *ApxTraitsOfView(UIView *view) {
   BOOL above = NO;
   UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
   UITraitEnvironmentLayoutDirection direction = UITraitEnvironmentLayoutDirectionUnspecified;
-  UITraitCollection *more = nil;  // from the controllers' parents; the innermost wins
+  UITraitCollection *more = nil;  // the overrides; the innermost wins
   for (UIView *v = view; v; v = v->_superview) {
     if (!style) style = v->_overrideStyle ?: v->_controller ? v->_controller.overrideUserInterfaceStyle : 0;
     if (v->_direction && direction == UITraitEnvironmentLayoutDirectionUnspecified) direction = v->_direction - 1;
     above = above || v->_elevated;
     if (style && !apx_vc_overrides_traits && (above || !gElevated) && (!gDirections || direction != UITraitEnvironmentLayoutDirectionUnspecified))
       break;
-    UITraitCollection *t = v->_controller && apx_vc_overrides_traits ? apx_vc_override_traits(v->_controller) : nil;
+    UITraitCollection *t = apx_vc_overrides_traits ? overridesAt(v) : nil;
     if (!t) continue;
     if (!style) style = t.userInterfaceStyle;
     if (direction == UITraitEnvironmentLayoutDirectionUnspecified) direction = t.layoutDirection;
@@ -91,7 +97,7 @@ UITraitCollection *ApxTraitsOfView(UIView *view) {
   UITraitCollection *base = ApxTraitsWithStyle(style);
   if (!more) return above ? elevated(withDirection(base, direction)) : withDirection(base, direction);
   static UITraitCollection *from, *with, *made;  // the last one, for the many views of one controller
-  if (from != base || with != more) {
+  if (from != base || (with != more && ![with isEqual:more])) {
     from = base, with = more;
     made = [[UITraitCollection traitCollectionWithTraitsFromCollections:@[ base, more ]]
         traitCollectionByModifyingTraits:^(id<UIMutableTraits> m) { m.userInterfaceStyle = base.userInterfaceStyle; }];
@@ -106,19 +112,6 @@ void ApxViewSetDirection(UIView *v, UITraitEnvironmentLayoutDirection d) {
   gDirections = YES;
   if (!same) [v _apxTraitsChanged:ApxMainTraits()];
 }
-
-@interface ApxTraitRegistration : NSObject <UITraitChangeRegistration> {
- @package
-  UITraitChangeHandler _handler;
-  __weak id _target;
-  SEL _action;
-}
-@end
-@implementation ApxTraitRegistration
-- (id)copyWithZone:(NSZone *)zone {
-  return self;
-}
-@end
 
 // ---- Autoresizing, one axis: what is flexible shares the change in proportion to its size ----
 static void resizeAxis(double *origin, double *size, double before, double after, BOOL low, BOOL middle, BOOL high) {
@@ -970,48 +963,20 @@ static void releaseFirstResponder(UIView *v) {
     [self setNeedsLayout];
   }
   if ([before hasDifferentColorAppearanceComparedToTraitCollection:now]) [self tintColorDidChange];
-  [_controller traitCollectionDidChange:before];
-  [self traitCollectionDidChange:before];
-  for (ApxTraitRegistration *r in [[self _apxRare:@"traits"] copy]) {
-    if (r->_handler) {
-      r->_handler(self, before);
-      continue;
-    }
-    id target = r->_target;
-    if (!target) continue;
-    ((void (*)(id, SEL, id, id))objc_msgSend)(target, r->_action, self, before);
+  UIPresentationController *shown = _controller ? apx_vc_shown_by(_controller) : nil;
+  if (shown) {
+    [shown traitCollectionDidChange:before];
+    ApxTellTraits(shown, before, now);
   }
+  [_controller traitCollectionDidChange:before];
+  if (_controller) ApxTellTraits(_controller, before, now);
+  [self traitCollectionDidChange:before];
+  if (_rare) ApxTellTraits(self, before, now);
   ApxSwapTraits(current);
 }
 - (void)_apxTraitsChanged:(UITraitCollection *)previous {
   [self _apxOwnTraitsChanged:previous];
   for (UIView *s in [_subviews copy]) [s _apxTraitsChanged:previous];
-}
-- (id<UITraitChangeRegistration>)_apxRegister:(ApxTraitRegistration *)r {
-  NSMutableArray *all = [self _apxRare:@"traits"];
-  if (!all) [self _apxSetRare:all = [NSMutableArray array] for:@"traits"];
-  [all addObject:r];
-  return r;
-}
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
-                                             withHandler:(UITraitChangeHandler)handler {
-  ApxTraitRegistration *r = [ApxTraitRegistration new];
-  r->_handler = [handler copy];
-  return [self _apxRegister:r];
-}
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
-                                              withTarget:(id)target
-                                                  action:(SEL)action {
-  ApxTraitRegistration *r = [ApxTraitRegistration new];
-  r->_target = target;
-  r->_action = action;
-  return [self _apxRegister:r];
-}
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits withAction:(SEL)action {
-  return [self registerForTraitChanges:traits withTarget:self action:action];
-}
-- (void)unregisterForTraitChanges:(id<UITraitChangeRegistration>)registration {
-  [(NSMutableArray *)[self _apxRare:@"traits"] removeObjectIdenticalTo:registration];
 }
 - (UIContentSizeCategory)minimumContentSizeCategory {
   return [self _apxRare:@"minText"];

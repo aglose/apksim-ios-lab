@@ -43,5 +43,4 @@ SwiftUI.UIHostingController -NSExtensionRequestHandling    our UIViewController 
 SwiftUI.UIHostingController -NSTouchBarProvider    our UIViewController does not have it: no iPhone has a Touch Bar
 SwiftUI.UIHostingController -UIActivityItemsConfigurationProviding    our UIResponder does not have it
 SwiftUI.UIHostingController -UIFocusEnvironment    our UIViewController does not have it: there is no focus engine
-SwiftUI.UIHostingController -UITraitChangeObservable    a gap: only our UIView has `registerForTraitChanges`
 UIKit.UI*DiffableDataSource +NSObject    its page leaves out the superclass, which the data source protocols need

@@ -19,7 +19,9 @@ NS_SWIFT_UI_ACTOR
 - (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)presentationController;
 @end
 NS_SWIFT_UI_ACTOR
-@interface UIPresentationController : NSObject <UIContentContainer>
+@interface UIPresentationController : NSObject <UIContentContainer, UITraitEnvironment, UITraitChangeObservable>
+@property(nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
+@property(nonatomic, copy, nullable) UITraitCollection *overrideTraitCollection;
 @property (nonatomic, strong, readonly) UIViewController *presentingViewController;
 @property (nonatomic, strong, readonly) UIViewController *presentedViewController;
 @property (nonatomic, readonly) UIModalPresentationStyle presentationStyle;

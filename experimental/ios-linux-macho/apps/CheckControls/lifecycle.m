@@ -460,6 +460,121 @@ static void styles(UIWindow *w) {
   take();
 }
 
+// Registrations are told of the traits that they are for, an app's own among them; overrides go inwards from whoever has set them.
+@interface LifeRank : NSObject <UINSIntegerTraitDefinition>
+@end
+@implementation LifeRank
++ (NSInteger)defaultValue {
+  return 7;
+}
+@end
+@interface LifeTint : NSObject <UIObjectTraitDefinition>
+@end
+@implementation LifeTint
++ (id<NSObject>)defaultValue {
+  return @"plain";
+}
++ (BOOL)affectsColorAppearance {
+  return YES;
+}
++ (NSString *)identifier {
+  return @"check.tint";
+}
+@end
+static int gNone, gOne, gTwo;
+@interface LifeTold : NSObject
+@end
+@implementation LifeTold
+- (void)none {
+  gNone++;
+}
+- (void)one:(id)sender {
+  gOne += [sender isKindOfClass:[UIView class]];
+}
+- (void)two:(id)sender before:(UITraitCollection *)before {
+  gTwo += [before valueForNSIntegerTrait:[LifeRank class]];
+}
+@end
+static void traits(UIWindow *w) {
+  Page *p = root(w, @"P");
+  UIView *inner = [UIView new];
+  [p.view addSubview:inner];
+  w.windowScene.traitOverrides.userInterfaceLevel = UIUserInterfaceLevelElevated;
+  CHECK(inner.traitCollection.userInterfaceLevel == UIUserInterfaceLevelElevated &&
+            w.windowScene.traitCollection.userInterfaceLevel == UIUserInterfaceLevelElevated,
+        "a scene's go to what is in its windows", "no");
+  [w.windowScene.traitOverrides removeTrait:UITraitUserInterfaceLevel.class];
+  CHECK(inner.traitCollection.userInterfaceLevel == UIUserInterfaceLevelBase, "until removed", "no");
+
+  __block int style = 0, rank = 0, scene = 0, page = 0;
+  [inner registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+                     withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { style++; }];
+  id<UITraitChangeRegistration> r = [inner registerForTraitChanges:@[ LifeRank.class ]
+                                                       withHandler:^(UIView *v, UITraitCollection *before) {
+                                                         rank += v == inner && [before valueForNSIntegerTrait:LifeRank.class] == 7;
+                                                       }];
+  [p registerForTraitChanges:@[ LifeRank.class ]
+                 withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { page += v == p; }];
+  [w.windowScene registerForTraitChanges:@[ LifeRank.class ]
+                             withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { scene++; }];
+  LifeTold *told = [LifeTold new];
+  [inner registerForTraitChanges:@[ LifeRank.class ] withTarget:told action:@selector(none)];
+  [inner registerForTraitChanges:@[ LifeRank.class ] withTarget:told action:@selector(one:)];
+  [inner registerForTraitChanges:@[ LifeRank.class ] withTarget:told action:@selector(two:before:)];
+  CHECK([inner.traitCollection valueForNSIntegerTrait:LifeRank.class] == 7, "its value by default", "no");
+  [p.traitOverrides setNSIntegerValue:3 forTrait:LifeRank.class];
+  CHECK([inner.traitCollection valueForNSIntegerTrait:LifeRank.class] == 3, "one of the app's, from a controller", "no");
+  CHECK(style == 0 && rank == 1 && page == 1 && scene == 0, "told to those that asked", "%d %d %d %d", style, rank, page, scene);
+  CHECK(gNone == 1 && gOne == 1 && gTwo == 7, "actions with none, one and two", "%d %d %d", gNone, gOne, gTwo);
+  [p.traitOverrides setNSIntegerValue:3 forTrait:LifeRank.class];
+  CHECK(rank == 1 && [p.traitOverrides containsTrait:LifeRank.class], "nothing new, nothing told", "%d", rank);
+  [inner.traitOverrides setNSIntegerValue:4 forTrait:LifeRank.class];
+  CHECK(page == 1 && gNone == 2 && [p.view.traitCollection valueForNSIntegerTrait:LifeRank.class] == 3, "a view's own goes inwards", "%d %d",
+        page, gNone);
+  [inner unregisterForTraitChanges:r];
+  [inner.traitOverrides removeTrait:LifeRank.class];
+  [w.windowScene.traitOverrides setNSIntegerValue:9 forTrait:LifeRank.class];
+  CHECK(rank == 1 && scene == 1 && gNone == 3, "no more once it is off; the scene's", "%d %d %d", rank, scene, gNone);
+  [w.windowScene.traitOverrides removeTrait:LifeRank.class];
+  p.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+  CHECK(style == 1 && gNone == 3, "and the system's", "%d %d", style, gNone);
+
+  // Colors that depend on one.
+  UITraitCollection *red = [UITraitCollection traitCollectionWithObject:@"red" forTrait:LifeTint.class], *none = [UITraitCollection new];
+  CHECK([red hasDifferentColorAppearanceComparedToTraitCollection:none], "a trait that colors depend on", "no");
+  CHECK(![[UITraitCollection traitCollectionWithNSIntegerValue:1 forTrait:LifeRank.class]
+            hasDifferentColorAppearanceComparedToTraitCollection:none],
+        "and one that they do not", "no");
+  CHECK([[red objectForTrait:LifeTint.class] isEqual:@"red"] && [[none objectForTrait:LifeTint.class] isEqual:@"plain"], "an object", "no");
+  CHECK([[red changedTraitsFromTraitCollection:none] isEqual:[NSSet setWithObject:LifeTint.class]], "what has changed", "%@",
+        [red changedTraitsFromTraitCollection:none]);
+  CHECK([UITraitCollection.systemTraitsAffectingColorAppearance containsObject:UITraitUserInterfaceStyle.class] &&
+            [UITraitCollection.systemTraitsAffectingImageLookup containsObject:UITraitDisplayScale.class],
+        "the system's lists", "no");
+  UIColor *c = [UIColor colorWithDynamicProvider:^(UITraitCollection *t) {
+    return [[t objectForTrait:LifeTint.class] isEqual:@"red"] ? UIColor.redColor : UIColor.blueColor;
+  }];
+  CHECK([[c resolvedColorWithTraitCollection:red] isEqual:UIColor.redColor], "a color by it", "no");
+
+  // A presentation's go to what is presented.
+  Page *sheet = [Page named:@"S"];
+  sheet.modalPresentationStyle = UIModalPresentationFullScreen;
+  UIPresentationController *shown = sheet.presentationController;
+  __block int presented = 0;
+  [shown registerForTraitChanges:@[ LifeRank.class ]
+                     withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) { presented += v == shown; }];
+  [p presentViewController:sheet animated:NO completion:nil];
+  until(^{ return (BOOL)(sheet.viewIfLoaded.window != nil); });
+  presented = 0;
+  [shown.traitOverrides setNSIntegerValue:5 forTrait:LifeRank.class];
+  CHECK([sheet.traitCollection valueForNSIntegerTrait:LifeRank.class] == 5 && presented == 1, "a presentation's", "%d", presented);
+  shown.overrideTraitCollection = [UITraitCollection traitCollectionWithUserInterfaceLevel:UIUserInterfaceLevelElevated];
+  CHECK(sheet.traitCollection.userInterfaceLevel == UIUserInterfaceLevelElevated, "and the older way", "no");
+  [p dismissViewControllerAnimated:NO completion:nil];
+  until(^{ return (BOOL)(p.presentedViewController == nil); });
+  take();
+}
+
 // A child under a parent that is there already: it has appeared once the turn's layout is done.
 static void children(UIWindow *w) {
   Page *r = root(w, @"R"), *k = [Page named:@"K"];
@@ -2254,6 +2369,7 @@ void lifecycle(UIWindow *w) {
   calledOff(w);
   pages(w);
   styles(w);
+  traits(w);
   children(w);
   hidden(w);
   besides(w);
