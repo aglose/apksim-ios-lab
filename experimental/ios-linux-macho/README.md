@@ -38,6 +38,10 @@ of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 When the main thread does not answer a command, or `--timeout` finds it busy, the log says `the main thread is busy at:`
 with its stack.
 
+**Plugins.** What is large, has a licence question of its own or needs updates of its own is not in the image but in a folder that is added and named:
+`--plugin opengl`, or `APKSIM_IOS_PLUGINS=opengl` in a Dockerfile. It is checked before the app starts, opened when the app first needs it, and
+trusted code. [PLUGINS.md](PLUGINS.md) says how to add one and how to write one; the command `plugins` lists them.
+
 **Gaps.** What the runner lacks is not silent: the first use of a missing class, function, method or constant writes
 `[apksim] gap: ...`, the exit lines repeat them all, and the command `gaps` lists them. Classes an app links but never
 uses are listed as well. A test can assert that the list is empty; `tests/run.py` does. A missing constant is told from
@@ -57,6 +61,7 @@ still put it into an array or a set. A missing class whose name ends in `View` o
   - `libc.c`, `thunks.c`: the C library calls whose types, constants or calling convention differ (Apple passes variadic
     arguments on the stack). `dispatch.c`: GCD and the main loop. `net.c`, `regex.c`, `gfx.c`: curl, PCRE and cairo for
     the frameworks.
+  - `plugin.c`: which plugins a launch was given, their descriptors, and opening one at its first use.
   - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
 - `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
   smaller system frameworks. Apps bind to it as they would to Apple's. Those that few apps use (`PARTS` in build.py) are
@@ -309,8 +314,8 @@ The Objective-C checks need no Swift libraries.
 - **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
 - **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker. A saved drawing has a form of our own.
-- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work when Mesa's `libosmesa6` is installed beside the runner. It is not in the
-  image (187 MB); without it there is no `EAGLContext`, with a gap.
+- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
+  image (152 MB); without it there is no `EAGLContext`, with a gap that names it.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
@@ -356,6 +361,7 @@ python3 build.py cxx                  # one part, here libc++: downloads 155 MB 
 python3 build.py javascriptcore       # downloads 1 MB once; $APKSIM_QUICKJS_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
+python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py run  # what PLUGINS.md promises
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
@@ -379,7 +385,7 @@ The screen is painted when somebody looks: for `shot`, `--shot` and a stream. `s
 screen on which nothing moved is the picture that is there already.
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
-`tests/host.py`, `tests/control.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
+`tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
 and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and
 `scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py` and `crawl.py`.
 

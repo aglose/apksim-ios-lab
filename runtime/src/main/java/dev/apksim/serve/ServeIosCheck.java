@@ -123,6 +123,7 @@ public final class ServeIosCheck {
     expectThrows(() -> Catalog.launchOptions(List.of("--ios-backend", "bogus")), "invalid --ios-backend rejected");
     expectThrows(() -> Catalog.launchOptions(List.of("--ios-net-proxy", "127.0.0.1:9999")), "--ios-net-proxy refused from user");
     expectThrows(() -> Catalog.launchOptions(List.of("--ios-ca-cert", "/etc/passwd")), "--ios-ca-cert refused from user");
+    expectThrows(() -> Catalog.launchOptions(List.of("--plugin", "opengl")), "--plugin refused from user");
     passed++;
   }
 
