@@ -2,7 +2,7 @@
 GAPS = {
     "Vision: VNRecognizeTextRequest",
     "Vision: VNDetectFaceRectanglesRequest",
-    "Vision: barcodes of the kind VNBarcodeSymbologyPDF417 are not read",
+    "Vision: barcodes of the kind VNBarcodeSymbologyMicroPDF417 are not read",
     "CIDetector: faces are not found",
 }
 

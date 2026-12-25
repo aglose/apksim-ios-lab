@@ -60,7 +60,9 @@ func code(_ text: String, side: CGFloat) -> CGImage {
     let image = sheet()
     var request = DetectBarcodesRequest()
     expect(request.supportedSymbologies.contains(.qr), true)
-    expect(request.supportedSymbologies.contains(.pdf417), false)
+    expect(request.supportedSymbologies.contains(.pdf417), true)
+    expect(request.supportedSymbologies.contains(.dataMatrix), true)
+    expect(request.supportedSymbologies.contains(.microPDF417), false)
     request.symbologies = [.qr]
     let found = try await request.perform(on: image).sorted { $0.topLeft.y > $1.topLeft.y }
     expect(found.map(\.payloadString), ["first", "second"])

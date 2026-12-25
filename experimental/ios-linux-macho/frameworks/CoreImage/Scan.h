@@ -16,7 +16,9 @@ enum {  // kinds of codes
   APX_CODE_UPCE = 1 << 7,
   APX_CODE_ITF = 1 << 8,  // interleaved 2 of 5
   APX_CODE_CODABAR = 1 << 9,
-  APX_CODE_ALL = (1 << 10) - 1,
+  APX_CODE_MATRIX = 1 << 10,  // Data Matrix
+  APX_CODE_PDF417 = 1 << 11,
+  APX_CODE_ALL = (1 << 12) - 1,
 };
 typedef struct { double x, y; } ApxDot;  // pixels, from the upper left corner
 
@@ -33,6 +35,7 @@ typedef struct ApxCode {
   size_t word_count;
   int version, level, mask;   // QR; level 0 to 3 for L, M, Q and H
   int layers, data_words;     // Aztec
+  int rows, columns;          // Data Matrix; PDF417, whose codewords have two bytes each
   bool compact, gs1, inverted;
   int sequence, total, parity;  // of a message in several QR codes; total 0: it is one alone
   int hits;                     // how many lines through it agree (codes of bars)
@@ -79,6 +82,13 @@ bool apx_ring_corners(const ApxScan *s, double x, double y, int skip, double siz
 
 void apx_scan_qr(ApxScan *s);
 void apx_scan_aztec(ApxScan *s);
+void apx_scan_shapes(ApxScan *s);  // the kinds that begin with a shape of their own: Data Matrix, PDF417
+typedef struct { ApxDot high, low, right, high2, low2; bool last; } ApxBar;  // the left side of a bar, one module to its right, and two places on the right side of the pattern
+typedef struct { ApxBar *bar; int count, room; } ApxStacked;
+void apx_stacked_bar(ApxStacked *k, const ApxScan *s, const ApxDot *hull, int m);
+void apx_stacked_read(ApxStacked *k, ApxScan *s);
+bool apx_stacked_message(ApxCode *c, const int *words, int count);  // of a PDF417 code
+bool apx_matrix_message(ApxCode *c, const uint8_t *words, int count);  // what the words of a Data Matrix code say; false: they are none
 void apx_scan_bars(ApxScan *s);
 
 // Codes after Reed and Solomon over a field of 2^bits elements modulo `poly`. words: the message first, then `checks` of them, whose

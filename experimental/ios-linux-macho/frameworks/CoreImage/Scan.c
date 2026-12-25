@@ -39,6 +39,10 @@ float apx_scan_at(const ApxScan *s, double x, double y) {
   if (!(x > -1 && y > -1 && x < s->w && y < s->h)) return -1;
   int ix = (int)floor(x), iy = (int)floor(y);
   float fx = (float)(x - ix), fy = (float)(y - iy), v[4];
+  if (ix >= 0 && iy >= 0 && ix + 1 < s->w && iy + 1 < s->h) {  // nearly always
+    const float *p = s->dark + (long)iy * s->w + ix, *q = p + s->w;
+    return (p[0] * (1 - fx) + p[1] * fx) * (1 - fy) + (q[0] * (1 - fx) + q[1] * fx) * fy;
+  }
   for (int k = 0; k < 4; k++) {
     int px = ix + (k & 1), py = iy + (k >> 1);
     v[k] = px < 0 || py < 0 || px >= s->w || py >= s->h ? -64 : s->dark[py * s->w + px];
@@ -175,7 +179,8 @@ ApxCode *apx_codes_find(const uint8_t *gray, int w, int h, unsigned kinds) {
     for (size_t i = 0; pass == 3 && i < all; i++) s.dark[i] = -s.dark[i];
     if (kinds & APX_CODE_QR) apx_scan_qr(&s);
     if (kinds & APX_CODE_AZTEC) apx_scan_aztec(&s);
-    if (kinds & ~(unsigned)(APX_CODE_QR | APX_CODE_AZTEC)) apx_scan_bars(&s);
+    if (kinds & (APX_CODE_MATRIX | APX_CODE_PDF417)) apx_scan_shapes(&s);
+    if (kinds & ~(unsigned)(APX_CODE_QR | APX_CODE_AZTEC | APX_CODE_MATRIX | APX_CODE_PDF417)) apx_scan_bars(&s);
     for (ApxCode *c = s.found; c != before && pass == 3; c = c->next) c->inverted = true;
   }
   free(s.dark), free(soft);

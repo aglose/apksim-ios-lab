@@ -1,12 +1,12 @@
 # Codes and rectangles: Vision, Core Image, VisionKit
 
 One reader of ours (`frameworks/CoreImage/Scan*.c`, `ReedSolomon.c`) works for Vision, for `CIDetector` and against the generator filters. It is
-written from the published standards (ISO/IEC 18004 for QR, 24778 for Aztec, 15417 for Code 128, 15420 for EAN and UPC,
+written from the published standards (ISO/IEC 18004 for QR, 24778 for Aztec, 16022 for Data Matrix, 15438 for PDF417, 15417 for Code 128, 15420 for EAN and UPC,
 16388 for Code 39, 16390 for interleaved 2 of 5).
 
 ## What is there
 
-- **Read:** QR, Aztec, Code 128, 39 and 93, EAN-13 (and UPC-A), EAN-8, UPC-E, interleaved 2 of 5 (and ITF-14) and Codabar, in any direction, in several to a picture, with damage that their error correction covers.
+- **Read:** QR, Aztec, Data Matrix (ECC 200, all 30 sizes), PDF417, Code 128, 39 and 93, EAN-13 (and UPC-A), EAN-8, UPC-E, interleaved 2 of 5 (and ITF-14) and Codabar, in any direction, in several to a picture, with damage that their error correction covers.
 - **Vision:** `VNImageRequestHandler` and `VNSequenceRequestHandler` over images, pixel buffers, sample buffers, files and data, with
   orientations and regions of interest; `VNDetectBarcodesRequest`, `VNDetectRectanglesRequest`; the observations and the functions that turn
   their coordinates. In Swift the API of iOS 18 as well: `ImageRequestHandler`, `DetectBarcodesRequest`, `DetectRectanglesRequest`,
@@ -20,7 +20,9 @@ written from the published standards (ISO/IEC 18004 for QR, 24778 for Aztec, 154
 - Every other request of Vision (text, faces, bodies, classification, saliency, tracking, models) fails with `VNErrorUnsupportedRequest` and
   the gap `Vision: <class>`. In Swift it is `VisionError.unsupportedRequest`: every request of iOS 18 has its name except `CoreMLRequest`, with
   what it would find, but nothing is ever found.
-- `CIDetector` finds no faces and no text, with a gap. Kinds of code that are not read (PDF417, Data Matrix, the GS1 family, the small forms of QR) each have a gap.
+- `CIDetector` finds no faces and no text, with a gap. Kinds of code that are not read (the small forms of PDF417 and of QR, the bars of the GS1 family, MSI Plessey) each have a gap.
+- Not read, without a gap because the picture does not tell: PDF417 without its right side ("compact"), the later rectangular sizes of Data
+  Matrix (ISO/IEC 21471), messages in several codes as one. How PDF417's codewords lie in `errorCorrectedPayload` is a guess.
 - Not in the headers: anything with Core ML, what `VNDetectHumanBodyPose3DRequest` finds, `VNVideoProcessor`, depth data, matrices of `simd`.
 
 ## UNDOCUMENTED, so guessed
@@ -32,5 +34,5 @@ asked for. The confidence of a code is 1.
 
 ## How it was checked
 
-`tests/barcodes.py` (natively) lays codes into 406 pictures, one or many in each, turned, slanted, blurred, noisy and in a shadow, and random pictures in which nothing may be found; the codes in
+`tests/barcodes.py` (natively) lays codes into 715 pictures, one or many in each, turned, slanted, blurred, noisy and in a shadow, and random pictures in which nothing may be found; the codes in
 `tests/fixtures/barcodes.txt` were made by other programs. `apps/CheckVision` and `apps/CheckVisionSwift` go through the API in the runner.

@@ -5,7 +5,7 @@
 // ---- Barcodes ----
 static NSArray<VNBarcodeSymbology> *readable(void) {
   return @[
-    VNBarcodeSymbologyAztec, VNBarcodeSymbologyCode39, VNBarcodeSymbologyCode39Checksum, VNBarcodeSymbologyCode39FullASCII,
+    VNBarcodeSymbologyAztec, VNBarcodeSymbologyDataMatrix, VNBarcodeSymbologyPDF417, VNBarcodeSymbologyCode39, VNBarcodeSymbologyCode39Checksum, VNBarcodeSymbologyCode39FullASCII,
     VNBarcodeSymbologyCode39FullASCIIChecksum, VNBarcodeSymbologyCode93, VNBarcodeSymbologyCode128, VNBarcodeSymbologyEAN8, VNBarcodeSymbologyEAN13,
     VNBarcodeSymbologyI2of5, VNBarcodeSymbologyI2of5Checksum, VNBarcodeSymbologyITF14, VNBarcodeSymbologyQR, VNBarcodeSymbologyUPCE, VNBarcodeSymbologyCodabar
   ];
@@ -47,6 +47,8 @@ static VNBarcodeSymbology name_of(int kind, NSString **text, NSSet *asked) {
   NSString *s = *text;
   switch (kind) {
     case APX_CODE_QR: return VNBarcodeSymbologyQR;
+    case APX_CODE_MATRIX: return VNBarcodeSymbologyDataMatrix;
+    case APX_CODE_PDF417: return VNBarcodeSymbologyPDF417;
     case APX_CODE_AZTEC: return VNBarcodeSymbologyAztec;
     case APX_CODE_128: return VNBarcodeSymbologyCode128;
     case APX_CODE_93: return VNBarcodeSymbologyCode93;
@@ -86,8 +88,8 @@ static CGPoint place(ApxDot p, long w, long h) { return CGPointMake(p.x / w, 1 -
 - (NSArray<VNBarcodeSymbology> *)supportedSymbologiesAndReturnError:(NSError **)error { return readable(); }
 - (NSArray *)_apxResultsOf:(ApxVisionPicture *)picture error:(NSError **)error {
   NSDictionary<NSString *, NSNumber *> *kinds = @{
-    VNBarcodeSymbologyQR : @(APX_CODE_QR), VNBarcodeSymbologyAztec : @(APX_CODE_AZTEC), VNBarcodeSymbologyCode128 : @(APX_CODE_128),
-    VNBarcodeSymbologyCode93 : @(APX_CODE_93), VNBarcodeSymbologyEAN13 : @(APX_CODE_EAN13), VNBarcodeSymbologyEAN8 : @(APX_CODE_EAN8),
+    VNBarcodeSymbologyQR : @(APX_CODE_QR), VNBarcodeSymbologyAztec : @(APX_CODE_AZTEC), VNBarcodeSymbologyDataMatrix : @(APX_CODE_MATRIX),
+    VNBarcodeSymbologyPDF417 : @(APX_CODE_PDF417), VNBarcodeSymbologyCode128 : @(APX_CODE_128), VNBarcodeSymbologyCode93 : @(APX_CODE_93), VNBarcodeSymbologyEAN13 : @(APX_CODE_EAN13), VNBarcodeSymbologyEAN8 : @(APX_CODE_EAN8),
     VNBarcodeSymbologyUPCE : @(APX_CODE_UPCE), VNBarcodeSymbologyCodabar : @(APX_CODE_CODABAR), VNBarcodeSymbologyITF14 : @(APX_CODE_ITF),
     VNBarcodeSymbologyI2of5 : @(APX_CODE_ITF), VNBarcodeSymbologyI2of5Checksum : @(APX_CODE_ITF), VNBarcodeSymbologyCode39 : @(APX_CODE_39),
     VNBarcodeSymbologyCode39Checksum : @(APX_CODE_39), VNBarcodeSymbologyCode39FullASCII : @(APX_CODE_39), VNBarcodeSymbologyCode39FullASCIIChecksum : @(APX_CODE_39)

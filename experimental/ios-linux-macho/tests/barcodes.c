@@ -18,7 +18,7 @@ static const Way WAYS[] = {
 };
 static const struct { const char *name; int kind; } KINDS[] = {{"qr", APX_CODE_QR}, {"aztec", APX_CODE_AZTEC}, {"128", APX_CODE_128},
     {"39", APX_CODE_39}, {"93", APX_CODE_93}, {"ean13", APX_CODE_EAN13}, {"ean8", APX_CODE_EAN8}, {"upce", APX_CODE_UPCE},
-    {"itf", APX_CODE_ITF}, {"codabar", APX_CODE_CODABAR}};
+    {"itf", APX_CODE_ITF}, {"codabar", APX_CODE_CODABAR}, {"matrix", APX_CODE_MATRIX}, {"pdf417", APX_CODE_PDF417}};
 static int failed, passed;
 
 static unsigned seed = 7;
@@ -84,7 +84,7 @@ static double off(const ApxDot *a, const ApxDot *b) {
 }
 
 typedef struct { char name[16]; int kind, w, h; bool gs1; uint8_t *want, *dark; size_t length; } Sample;
-static Sample samples[64];
+static Sample samples[128];
 static int sample_count;
 
 static void load(const char *path) {
@@ -118,6 +118,7 @@ static void codes(void) {
     size_t length = samples[k].length;
     for (size_t i = 0; i < sizeof WAYS / sizeof *WAYS; i++) {
       if (h == 1 && !WAYS[i].bars) continue;
+      if (((kind == APX_CODE_MATRIX && w * h > 400) || (kind == APX_CODE_PDF417 && w * h > 2500)) && i != 1 && i != 3 && i != 10) continue;  // they are many, and slow to paint
       if (h > 1 && w > 120 && (WAYS[i].slant || WAYS[i].blur)) continue;  // hundreds of small modules
       int side;
       ApxDot corner[4];
@@ -199,6 +200,13 @@ static void scenes(void) {
   scene("a camera's picture", 4032, 3024, (Place[]){{qr, 1000, 1000, 40}, {ean, 3000, 700, 2}, {c128, 2800, 2200, 6, 20}}, 3);
   scene("light bars on dark, slanted", 1100, 500, (Place[]){{ean, 250, 250, 2.5, 30, true}, {c128, 750, 250, 2, 60, true}}, 2);
   scene("light on dark beside dark on light", 900, 400, (Place[]){{qr, 150, 200, 6}, {aztec, 420, 200, 6, 0, true}, {qr, 700, 200, 6, 0, true}}, 3);
+  const Sample *matrix = a("matrix", 16), *wide = samples;
+  while (wide->kind != APX_CODE_MATRIX || wide->w < 30 || wide->h > 16) wide++;
+  scene("Data Matrix codes beside others", 1300, 800, (Place[]){{matrix, 120, 120, 4}, {wide, 400, 130, 4, 20}, {qr, 800, 200, 5}, {matrix, 1100, 300, 5, 200},
+      {c128, 400, 550, 2, 15}, {matrix, 900, 600, 5, 45, true}, {aztec, 1150, 650, 5}}, 7);
+  const Sample *stacked = a("pdf417", 20);
+  scene("PDF417 beside others", 1300, 900, (Place[]){{stacked, 300, 120, 4}, {stacked, 900, 250, 4, 200}, {c128, 300, 550, 2, 15}, {matrix, 600, 450, 5}, {qr, 900, 600, 5, 20}}, 5);
+  scene("a small one in a camera's picture", 4032, 3024, (Place[]){{matrix, 2500, 900, 4, 63}, {qr, 900, 1900, 20}}, 2);
   static uint8_t dark[96][29 * 29];
   static Sample made[96];
   static uint8_t text[96][32];
@@ -294,6 +302,27 @@ static void rubbish(int rounds) {
       for (int k = 0; k < side * side; k++) other += d[k] != again[k];
       if (other > 20) failed++, printf("FAIL %d modules differ in the code that its codewords make\n", other);
     }
+    apx_codes_free(c);
+  }
+  for (int i = 0; i < rounds; i++) {  // any words may stand in a Data Matrix code; those that change what follows more often
+    static const uint8_t TURNS[] = {230, 231, 232, 233, 235, 236, 238, 239, 240, 241, 254};
+    int n = 1 + (int)(any() % 60);
+    uint8_t *words = malloc((size_t)n);  // of that size, so that reading past its end is noticed
+    ApxCode *c = calloc(1, sizeof *c);
+    if (!words || !c) abort();
+    for (int k = 0; k < n; k++) words[k] = any() % 4 ? (uint8_t)any() : TURNS[any() % sizeof TURNS];
+    apx_matrix_message(c, words, n);
+    free(words);
+    apx_codes_free(c);
+  }
+  for (int i = 0; i < rounds; i++) {  // the same for PDF417, whose first word is their number
+    static const int TURNS[] = {900, 901, 902, 913, 924, 925, 926, 927, 928};
+    int n = 1 + (int)(any() % 60), *words = malloc((size_t)n * sizeof *words);
+    ApxCode *c = calloc(1, sizeof *c);
+    if (!words || !c) abort();
+    for (int k = 0; k < n; k++) words[k] = any() % 5 ? (int)(any() % 929) : TURNS[any() % 9];
+    apx_stacked_message(c, words, n);
+    free(words);
     apx_codes_free(c);
   }
   for (int i = 0; i < rounds / 100; i++) {

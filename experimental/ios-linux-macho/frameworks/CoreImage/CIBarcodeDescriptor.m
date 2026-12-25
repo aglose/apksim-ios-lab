@@ -102,6 +102,10 @@ CIBarcodeDescriptor *apx_code_descriptor(const ApxCode *c) {
   if (c->kind == APX_CODE_QR)
     return [[CIQRCodeDescriptor alloc] initWithPayload:words symbolVersion:c->version maskPattern:(uint8_t)c->mask errorCorrectionLevel:"LMQH"[c->level & 3]];
   if (c->kind == APX_CODE_AZTEC) return [[CIAztecCodeDescriptor alloc] initWithPayload:words isCompact:c->compact layerCount:c->layers dataCodewordCount:c->data_words];
+  if (c->kind == APX_CODE_MATRIX)
+    return [[CIDataMatrixCodeDescriptor alloc] initWithPayload:words rowCount:c->rows columnCount:c->columns eccVersion:CIDataMatrixCodeECCVersion200];
+  // UNDOCUMENTED: how a codeword, which goes up to 928, stands in the payload. Here in two bytes, the high one first, without the words of correction.
+  if (c->kind == APX_CODE_PDF417) return [[CIPDF417CodeDescriptor alloc] initWithPayload:words isCompact:NO rowCount:c->rows columnCount:c->columns];
   return nil;
 }
 

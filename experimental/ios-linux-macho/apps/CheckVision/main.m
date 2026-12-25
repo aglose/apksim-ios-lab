@@ -12,7 +12,9 @@ static int failed;
 // Modules in rows, one bit each; `tall` for codes of bars.
 typedef struct { const char *hex; int w, h, tall; } Code;
 static const Code EAN = {"a353af7a259aa14285d2166a", 95, 1, 40}, C128 = {"d218a2c8650ca11ea6e4e6ce5d33664b090d0b2ef59c8b1c5aef63ac", 222, 1, 40}, AZTEC = {"073c52a1c029ffe301bafbf5154aafd45e6fa24076ffe830299eed5a80", 15, 15},
-                  GS1 = {"3fcf02dc91cabc844203d532dffd4f017b2fa3cd1614aac0b4535efb02c05baffdc0f23433e54cbf41bb6aa0a90", 19, 19};  // 010401234512345621A%B
+                  GS1 = {"3fcf02dc91cabc844203d532dffd4f017b2fa3cd1614aac0b4535efb02c05baffdc0f23433e54cbf41bb6aa0a90", 19, 19},  // 010401234512345621A%B
+                  MATRIX = {"aaaaaab60e1198989fcadc8717e293d52b75e29bffa47acaebbdd2b6c7b403ae18b46acbffffff", 26, 12},  // the same
+                  PDF417 = {"ff547abc3eaf95ef0f5787f453fea8f5787d5f2bde1eaf0fe8a7fd51eaf0fabe57bc3d5e1fd14ffaa3f51dc5c6f3647eae3fa29ff547ea3b8b8de6c8fd5c7f453fea8fd477171bcd91fab8fe8a7fd51d5f88f9a63ae3a8fdfd14ffaa3abf11f34c75c751fbfa29ff54757e23e698eb8ea3f7f453fea8af3c68983779d5e78fe8a7fd515e78d1306ef3abcf1fd14ffaa2bcf1a260dde7579e3fa29ff5475c3233e5f58eeb987f453fea8eb86467cbeb1dd730fe8a7fd51d70c8cf97d63bae61fd148", 103, 15};  // A
 static void draw(Code c, CGFloat x, CGFloat y, CGFloat unit) {
   CGContextRef g = UIGraphicsGetCurrentContext();
   CGContextSetGrayFillColor(g, 0, 1);
@@ -149,6 +151,17 @@ static void characters(void) {
   UIImage *photo = picture(CGSizeMake(200, 200), ^{ draw(GS1, 40, 40, 6); });
   VNBarcodeObservation *o = scan([[VNImageRequestHandler alloc] initWithCGImage:photo.CGImage options:@{}], nil, ALL).firstObject;
   CHECK(o.isGS1DataCarrier && [o.payloadStringValue isEqual:@"010401234512345621A%B"], @"%@ %d", o.payloadStringValue, o.isGS1DataCarrier);
+  photo = picture(CGSizeMake(300, 200), ^{ draw(MATRIX, 60, 40, 6); });
+  o = scan([[VNImageRequestHandler alloc] initWithCGImage:photo.CGImage options:@{}], nil, ALL).firstObject;
+  CHECK(o.isGS1DataCarrier && [o.payloadStringValue isEqual:@"010401234512345621A%B"] && [o.symbology isEqual:VNBarcodeSymbologyDataMatrix], @"%@", o);
+  photo = picture(CGSizeMake(460, 160), ^{ draw(PDF417, 24, 40, 4); });
+  VNBarcodeObservation *stacked = scan([[VNImageRequestHandler alloc] initWithCGImage:photo.CGImage options:@{}], nil, ALL).firstObject;
+  CIPDF417CodeDescriptor *rows = (id)stacked.barcodeDescriptor;
+  CHECK([stacked.payloadStringValue isEqual:@"A"] && [stacked.symbology isEqual:VNBarcodeSymbologyPDF417], @"%@", stacked);
+  CHECK([rows isKindOfClass:CIPDF417CodeDescriptor.class] && rows.rowCount == 5 && rows.columnCount == 2 && !rows.isCompact);
+  CIDataMatrixCodeDescriptor *d = (id)o.barcodeDescriptor;
+  CHECK([d isKindOfClass:CIDataMatrixCodeDescriptor.class] && d.rowCount == 12 && d.columnCount == 26 && d.eccVersion == CIDataMatrixCodeECCVersion200 && d.errorCorrectedPayload.length == 16);
+  CHECK(near(o.topLeft, CGPointMake(60 / 300.0, 1 - 40 / 200.0), 0.01) && near(o.bottomRight, CGPointMake((60 + 6 * 26) / 300.0, 1 - (40 + 6 * 12) / 200.0), 0.01), @"%@", o);
 }
 
 // A camera's picture lies on its side; what is found is told of the picture as one looks at it.
@@ -251,7 +264,7 @@ static void missing(void) {
   text.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
   VNDetectFaceRectanglesRequest *faces = [VNDetectFaceRectanglesRequest new];
   VNDetectBarcodesRequest *codes = [VNDetectBarcodesRequest new];
-  codes.symbologies = @[ VNBarcodeSymbologyQR, VNBarcodeSymbologyPDF417 ];
+  codes.symbologies = @[ VNBarcodeSymbologyQR, VNBarcodeSymbologyMicroPDF417 ];
   NSError *error = nil;
   BOOL all = [h performRequests:@[ text, faces, codes ] error:&error];
   CHECK(!all && error.code == VNErrorUnsupportedRequest && [told isEqual:error], @"%@", error);
