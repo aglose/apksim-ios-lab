@@ -57,6 +57,7 @@ static const double kIndexWidth = 15, kIndexStep = 14.5;
 
 - (void)_apxSetUpEditing {
   _swipe = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSwiping:)];
+  _swipe.name = ApxRowSwipeName;
   _swipe.maximumNumberOfTouches = 1;
   [self addGestureRecognizer:_swipe];
 }

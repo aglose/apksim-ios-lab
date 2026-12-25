@@ -226,7 +226,7 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
   init() {
     super.init(frame: .zero)
     let g = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
-    g.delegate = self; g.maximumNumberOfTouches = 1
+    g.delegate = self; g.maximumNumberOfTouches = 1; g.name = "apx.rowSwipe"   // ApxRowSwipeName
     addGestureRecognizer(g)
     let m = _ApxMenuInteraction { [weak self] in self?.open = self?.node?.menu(); return self?.open }
     menu = m; addInteraction(m.interaction)

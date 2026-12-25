@@ -266,10 +266,48 @@ def overflow(app):
     app.tap_node(more[0])
     app.tap_text("Hidden away")
     app.wait_text("said hidden")
+    app.tap_text("Bar")
+    entry, (w, h) = app.wait_text("Of the title").rect, app.pixels()[:2]
+    app.expect(w * 0.15 < entry[0] < w * 0.5, f"the menu of the title is below it: {entry}")
+    app.tap_text("Of the title")
+    app.wait_text("said title")
+
+
+def drag_around(app):
+    page(app, "DragAround")
+    before, (w, h) = app.wait_text("row 0").rect[1], app.pixels()[:2]
+    app.cmd(f"drag {w // 2} {h * 2 // 3} {w // 2} {h // 3} 300")
+    app.settle()
+    after = app.find("row 0")
+    app.expect(not after or after.rect[1] < before - h // 6, f"it scrolls: {before} to {after and after.rect[1]}")
+    app.expect(app.find("dragged nothing"), "the gesture around it does not take what scrolls")
+    app.cmd(f"drag {w * 3 // 4} {h // 2} {w // 4} {h // 2} 300")
+    app.wait_text("dragged left")
+
+
+def edge_swipe(app):
+    page(app, "EdgeSwipe")
+    row = app.wait_text("line 5").rect
+    w, y = app.pixels()[0], (row[1] + row[3]) // 2
+    app.cmd(f"drag {w // 4} {y} {w * 3 // 4} {y} 300")
+    app.settle()
+    app.tap_text("Do")
+    app.settle()
+    app.cmd(f"drag 4 {y} {w * 3 // 4} {y} 300")
+    app.wait_text("the root, did 5")
+
+
+def tag_menu(app):
+    page(app, "TagMenu")
+    app.wait_text("as list, grid")
+    for button, choice, then in (("Layout", "Grid", "as grid, grid"), ("Maybe", "A list", "as grid, list")):
+        app.tap_node(next(n for n in app.nodes() if n.desc == button))
+        app.tap_text(choice)
+        app.wait_text(then)
 
 
 def check(app):
     app.wait_text("page none")
     for f in (delegates, chores, drawings, numbers, barred, row_sheet, shared, kept, swiped, heads, converted, tabs, wrapped, frames, typing,
-              low_sheet, outline, split_styles, overflow):
+              low_sheet, outline, split_styles, overflow, drag_around, edge_swipe, tag_menu):
         f(app)

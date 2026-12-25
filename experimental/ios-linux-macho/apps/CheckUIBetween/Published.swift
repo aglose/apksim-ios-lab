@@ -15,6 +15,9 @@ struct AsPublished: View {
     case "Outline": Outline()
     case "SplitStyles": SplitStyles()
     case "Overflow": Overflow()
+    case "DragAround": DragAround()
+    case "EdgeSwipe": EdgeSwipe()
+    case "TagMenu": TagMenu()
     default: Text("no page \(name)")
     }
   }
@@ -140,6 +143,55 @@ struct Overflow: View {
       Text("said \(said)").navigationTitle("Bar").toolbar {
         ToolbarItem(placement: .topBarTrailing) { Button("Beside") { said = "beside" } }.visibilityPriority(.high)
         ToolbarOverflowMenu { Button("Hidden away") { said = "hidden" } }
+      }
+      .navigationBarTitleDisplayMode(.inline).toolbarTitleMenu { Button("Of the title") { said = "title" } }
+    }
+  }
+}
+
+// MARK: A drag around a scroll view, and one that begins at the edge of the screen on a row with actions
+
+struct DragAround: View {
+  @State private var said = "nothing"
+  var body: some View {
+    VStack {
+      Text("dragged \(said)")
+      ScrollView { VStack { ForEach(0 ..< 60) { n in Text("row \(n)").frame(maxWidth: .infinity).onTapGesture { said = "row \(n)" } } } }
+        .gesture(DragGesture(minimumDistance: 4).onEnded { said = $0.translation.width < 0 ? "left" : "right" })
+    }
+  }
+}
+struct EdgeSwipe: View {
+  @State private var path = [1]
+  @State private var said = "nothing"
+  var body: some View {
+    NavigationStack(path: $path) {
+      Text("the root, \(said)").navigationTitle("Root").navigationDestination(for: Int.self) { _ in
+        List(0 ..< 20) { n in Text("line \(n)").swipeActions(edge: .leading) { Button("Do") { said = "did \(n)" } } }.navigationTitle("Lines")
+      }
+    }
+  }
+}
+
+// MARK: The tags of strings as Xcode 16 writes them into an app: two traits, one for the optional
+
+extension View {
+  func asXcode<V: Hashable>(tag: V) -> some View { _trait(TagValueTraitKey<V>.self, .tagged(tag))._trait(TagValueTraitKey<V?>.self, .tagged(tag)) }
+}
+struct TagMenu: View {
+  @State private var layout = "list"
+  @State private var maybe: String? = "grid"
+  var body: some View {
+    NavigationStack {
+      Text("as \(layout), \(maybe ?? "none")").navigationTitle("Files").toolbar {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Menu("Layout", systemImage: "square.grid.2x2") {
+            Picker("Layout", selection: $layout) { Text("List").asXcode(tag: "list"); Text("Grid").asXcode(tag: "grid") }
+          }
+          Menu("Maybe", systemImage: "circle") {
+            Picker("Maybe", selection: $maybe) { Text("A list").asXcode(tag: "list"); Text("A grid").asXcode(tag: "grid") }
+          }
+        }
       }
     }
   }

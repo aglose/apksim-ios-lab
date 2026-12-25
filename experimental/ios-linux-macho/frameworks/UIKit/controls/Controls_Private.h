@@ -3,6 +3,8 @@
 #import "Resources_Private.h"
 #import "ApxTextLayout.h"
 #import "apx.h"
+// The name of the recognizers for the actions of a row, which a swipe from the edge of the screen comes before.
+#define ApxRowSwipeName @"apx.rowSwipe"
 
 // Rounded up to whole pixels, as UIKit's content sizes are.
 double apx_ceil(double points);

@@ -129,9 +129,12 @@ final class _ApxRecognizer: UIGestureRecognizer {
   // MARK: Beside others. A gesture of a view inside comes before one of a view around it, unless that has priority.
 
   private func isInside(_ o: UIGestureRecognizer) -> Bool { guard let a = view, let b = o.view, a !== b else { return false }; return a.isDescendant(of: b) }
+  private func isInside(_ o: UIGestureRecognizer, of v: UIView?) -> Bool { guard let v, let i = o.view else { return false }; return i.isDescendant(of: v) }
   override func canPrevent(_ o: UIGestureRecognizer) -> Bool { rank != .simultaneous && (o as? _ApxRecognizer)?.rank != .simultaneous }
   override func canBePrevented(by o: UIGestureRecognizer) -> Bool { rank != .simultaneous }
   override func shouldRequireFailure(of o: UIGestureRecognizer) -> Bool {
+    // UNDOCUMENTED: a scroll view inside scrolls, and what is no scrolling is for the gesture around it.
+    if rank == .normal, let s = o.view as? UIScrollView, s.panGestureRecognizer === o, s !== view, isInside(o, of: view) { return true }
     guard let o = o as? _ApxRecognizer, rank != .simultaneous, o.rank != .simultaneous else { return false }
     if o.rank == .high && isInside(o) { return true }
     // One tap waits for the second of a double tap within: only then is it one.
