@@ -469,6 +469,7 @@ static bool exit_after_first;
 static double max_fps = 60, frame_cost;
 static ApxTimer *ticker;
 static bool streaming;
+static bool current;  // `frame` is what the screen shows, but for what `needs_render` tells
 
 static bool draw(void) {
   int w = 0, h = 0;
@@ -486,6 +487,7 @@ static bool draw(void) {
   double t = apx_now();
   ui.render(frame, w, h, frame_stride);
   frame_cost = apx_now() - t;
+  current = true;
   apx_count(APX_COUNT_frames);
   if (!frames++) fprintf(stderr, "[apksim] first frame %.0f ms\n", (apx_now() - started) * 1000);
   return true;
@@ -494,7 +496,7 @@ static void push(void) { apksim_server_push_frame(server, frame, frame_w, frame_
 static void tick(void *ctx) {
   (void)ctx;
   if (!have_ui) return;
-  if (ui.needs_render() && draw() && streaming) push();
+  if ((ui.needs_render() || (streaming && !current)) && draw() && streaming) push();
   if (streaming || !frames || exit_after_first || shot_path) return;
   apx_timer_stop(ticker);  // nobody watches: draw again when somebody asks
   ticker = NULL;
@@ -592,8 +594,17 @@ static char *cmd_stats(char *raw, int argc, char **argv) {
              frames, mallinfo2().uordblks >> 20, proc_kb("/proc/self/smaps_rollup", "Pss_Anon:") / 1024,
              cpu.tv_sec * 1000 + cpu.tv_nsec / 1000000, frame_cost * 1000, getpid(), apx_param("dataDir"), w, h, apx_param("bundleId"));
 }
+// What `frame` shows is still right: a screen that nobody touched is not painted again for each picture of it.
+static bool still(void) {
+  int w = 0, h = 0;
+  double scale = 0;
+  if (!have_ui || !current) return false;
+  ui.commit();
+  ui.screen_size(&w, &h, &scale);
+  return w == frame_w && h == frame_h && !ui.needs_render() && !ui.busy();
+}
 static char *shoot(const char *path) {
-  if (!draw()) return say("error: the app has no window yet");
+  if (!still() && !draw()) return say("error: the app has no window yet");
   if (!apksim_write_png_file(path, frame, frame_w, frame_h, frame_stride, true, true)) return say("error: cannot write %s: %s", path, strerror(errno));
   return strdup("ok");
 }
@@ -615,7 +626,16 @@ static const char probe_queued[] = "work is queued on the main thread";
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
   (void)raw; (void)argc; (void)argv;
   if (!have_ui) return strdup("the app has no window yet");
-  if (ui.needs_render() == 1) { draw(); if (streaming) push(); return strdup("the screen is still changing"); }
+  if (ui.needs_render() == 1) {
+    if (streaming || !frames) {
+      if (draw() && streaming) push();
+    } else {  // nobody looks: it is painted when somebody does
+      ui.commit();
+      ui.seen();
+      current = false;
+    }
+    return strdup("the screen is still changing");
+  }
   if (ui.busy()) return strdup("animations running");
   return strdup(apx_loop_pending(probe_horizon) ? probe_queued : "");
 }

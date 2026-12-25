@@ -296,9 +296,12 @@ under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` 
 **What is slow, and what is done for nothing.** Two control commands say it. `counts` gives how often each kind of work was done since the start: SwiftUI's bodies,
 sizes, places, turns and questions for a preference; commits, layouts and displays of layers; texts laid out, symbols, pictures and catalogs decoded,
 blurs, frames. The same step twice, or a step that changes one word, and the difference tells what is repeated though nothing changed; it does not depend on
-the machine, so a check can ask for it (`app.counts()` in `apptest.py`; `tests/native/Counts.swift`).
+the machine, so a check can ask for it (`app.counts()` in `apptest.py`; the page "Calm" of `CheckUIDraw`, `tests/native/Counts.swift`).
 `profile start [MS]` and `profile stop FILE` give where the main thread was, as folded stacks for a flame graph; a function of the app's is only `app` there.
 Under emulation what works on every pixel with floating-point numbers is dearest.
+
+The screen is painted when somebody looks: for `shot`, `--shot` and a stream. `settle` takes in the changes and paints nothing, and a second `shot` of a
+screen on which nothing moved is the picture that is there already.
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
 `tests/host.py`, `tests/control.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine

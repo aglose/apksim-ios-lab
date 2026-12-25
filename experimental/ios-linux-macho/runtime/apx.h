@@ -77,6 +77,8 @@ typedef struct {
   int (*needs_render)(void);  // 1: something changed since the last render; 2: only an endless animation (a spinner) moved
   int (*busy)(void);          // an animation, a gesture or a transition is running (for `settle`)
   void (*screen_size)(int *width, int *height, double *scale);  // current device pixels, after rotation
+  void (*commit)(void);       // takes in what has changed, as `render` does first
+  void (*seen)(void);         // `needs_render` begins anew, though nothing was painted
 } ApxUI;
 void apx_ui_register(const ApxUI *ui);
 
