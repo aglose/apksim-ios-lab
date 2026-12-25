@@ -12,6 +12,9 @@ int main(void) {
     CHECK([packed isEqual:[[AVAudioFormat alloc] initWithStreamDescription:packed.streamDescription]]);
     CHECK([planar isEqual:[[AVAudioFormat alloc] initWithSettings:planar.settings]]);
     CHECK(![[AVAudioFormat alloc] initStandardFormatWithSampleRate:0 channels:2]);
+    NSData *kept = [NSKeyedArchiver archivedDataWithRootObject:packed requiringSecureCoding:YES error:nil];
+    CHECK([packed isEqual:[NSKeyedUnarchiver unarchivedObjectOfClass:AVAudioFormat.class fromData:kept error:nil]]);
+    for (id<AVAudioMixing> node in @[ [AVAudioPlayerNode new], [AVAudioMixerNode new] ]) CHECK(node.volume == 1 && node.pan == 0);
     CHECK(![[AVAudioPCMBuffer alloc] initWithPCMFormat:packed frameCapacity:UINT32_MAX]);
     AVAudioPCMBuffer *input = [[AVAudioPCMBuffer alloc] initWithPCMFormat:planar frameCapacity:32];
     AVAudioPCMBuffer *output = [[AVAudioPCMBuffer alloc] initWithPCMFormat:packed frameCapacity:32];

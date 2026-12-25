@@ -127,6 +127,18 @@ static NSString *serviceOf(AVMediaType type) {
 @end
 @implementation AVCapturePhotoSettings
 + (instancetype)photoSettings { return [self new]; }
+- (instancetype)init {
+  static _Atomic int64_t last;
+  if ((self = [super init])) _uniqueID = ++last;
+  return self;
+}
+// UNDOCUMENTED: that a copy keeps the number; +photoSettingsFromPhotoSettings: is what gives another.
+- (id)copyWithZone:(NSZone *)zone {
+  AVCapturePhotoSettings *copy = [[self.class allocWithZone:zone] init];
+  copy->_uniqueID = _uniqueID;
+  copy.flashMode = _flashMode;
+  return copy;
+}
 @end
 @implementation AVCapturePhotoOutput
 - (NSArray<NSNumber *> *)supportedFlashModes { return @[ @(AVCaptureFlashModeOff) ]; }

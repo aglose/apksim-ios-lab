@@ -258,7 +258,7 @@ class Ours:
         for p in [p for p in own if p.startswith("class ")]:
             for other in self.types:
                 if other.split(".", 1)[1] == p[6:] and other != name:
-                    return {**self.above_classes(other), **own}
+                    return {**{q: c for q, c in self.above_classes(other).items() if not q.startswith("class ")}, **own}
         return own
 
 

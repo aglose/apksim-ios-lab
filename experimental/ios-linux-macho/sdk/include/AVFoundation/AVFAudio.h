@@ -25,7 +25,7 @@ typedef NSUInteger AVAudioNodeBus;
 typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
   AVAudioOtherFormat, AVAudioPCMFormatFloat32, AVAudioPCMFormatFloat64, AVAudioPCMFormatInt16, AVAudioPCMFormatInt32,
 };
-@interface AVAudioFormat : NSObject
+@interface AVAudioFormat : NSObject <NSSecureCoding>
 - (nullable instancetype)initStandardFormatWithSampleRate:(double)sampleRate channels:(AVAudioChannelCount)channels;
 - (nullable instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)sampleRate
                                     channels:(AVAudioChannelCount)channels interleaved:(BOOL)interleaved;
@@ -78,6 +78,14 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
 @property (readonly) AudioTimeStamp audioTimeStamp;
 @end
 
+// What a mixer makes of the bus that a node is connected to. AVAudio3DMixing, for the environment node, is not here.
+@protocol AVAudioStereoMixing <NSObject>
+@property float pan;
+@end
+@protocol AVAudioMixing <AVAudioStereoMixing>
+@property float volume;
+@end
+
 @class AVAudioEngine;
 @interface AVAudioNode : NSObject
 @property (readonly, weak, nullable) AVAudioEngine *engine;
@@ -87,7 +95,8 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
 - (AVAudioFormat *)outputFormatForBus:(AVAudioNodeBus)bus;
 - (void)reset;
 @end
-@interface AVAudioMixerNode : AVAudioNode
+@interface AVAudioMixerNode : AVAudioNode <AVAudioMixing>
+@property float volume, pan;
 @property float outputVolume;
 @property (readonly) AVAudioNodeBus nextAvailableInputBus;
 @end
@@ -95,14 +104,15 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
 @end
 @interface AVAudioOutputNode : AVAudioIONode
 @end
-@interface AVAudioInputNode : AVAudioIONode
+@interface AVAudioInputNode : AVAudioIONode <AVAudioMixing>
+@property float volume, pan;
 @end
 
 typedef OSStatus (^AVAudioSourceNodeRenderBlock)(BOOL *isSilence, const AudioTimeStamp *timestamp,
                                                  AVAudioFrameCount frameCount, AudioBufferList *outputData);
 typedef OSStatus (^AVAudioSinkNodeReceiverBlock)(const AudioTimeStamp *timestamp, AVAudioFrameCount frameCount,
                                                  const AudioBufferList *inputData);
-@interface AVAudioSourceNode : AVAudioNode
+@interface AVAudioSourceNode : AVAudioNode <AVAudioMixing>
 - (instancetype)initWithRenderBlock:(AVAudioSourceNodeRenderBlock)block;
 - (instancetype)initWithFormat:(AVAudioFormat *)format renderBlock:(AVAudioSourceNodeRenderBlock)block;
 @property float volume, pan;
@@ -177,7 +187,7 @@ typedef NS_ENUM(NSInteger, AVAudioPlayerNodeCompletionCallbackType) {
 };
 typedef void (^AVAudioNodeCompletionHandler)(void);
 typedef void (^AVAudioPlayerNodeCompletionHandler)(AVAudioPlayerNodeCompletionCallbackType callbackType);
-@interface AVAudioPlayerNode : AVAudioNode
+@interface AVAudioPlayerNode : AVAudioNode <AVAudioMixing>
 @property (readonly, getter=isPlaying) BOOL playing;
 @property float volume, pan;
 - (void)play;

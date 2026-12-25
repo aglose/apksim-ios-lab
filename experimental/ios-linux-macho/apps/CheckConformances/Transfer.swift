@@ -1,5 +1,6 @@
 // Values of Transferable types in item providers and by themselves, and the protocols under a connection.
 import AppIntents
+import AVFoundation
 import CoreTransferable
 import Darwin
 import Foundation
@@ -37,6 +38,11 @@ private func load<T: Transferable>(_ type: T.Type, _ p: NSItemProvider) async th
 private func throwing(_ body: () async throws -> Void, line: Int = #line) async { do { try await body(); fail("did not throw", #fileID, line) } catch { passed += 1 } }
 
 @MainActor func checkProviders() async throws {
+  typealias Length = AVAsyncProperty<AVAsset, CMTime>.Status
+  expect(Length.loaded(.zero), .loaded(.zero))
+  expect(Length.loaded(.zero) != .loaded(.invalid) && Length.loading != .notYetLoaded)
+  let object = NSObject()
+  expect(AVAsyncProperty<AVAsset, NSObject>.Status.loaded(object), .loaded(object))
   let p = NSItemProvider()
   p.register(Note(text: "hi"))
   expect(p.registeredTypeIdentifiers, ["public.json", "public.html", "public.utf8-plain-text"])

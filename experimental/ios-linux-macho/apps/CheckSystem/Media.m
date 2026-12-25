@@ -204,6 +204,8 @@ void check_media(void) {
   CHECK(![AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo]);
   NSError *error = nil;
   CHECK(![AVCaptureDeviceInput deviceInputWithDevice:nil error:&error]);
+  AVCapturePhotoSettings *photo = [AVCapturePhotoSettings photoSettings], *same = [photo copy];
+  CHECK(same != photo && same.uniqueID == photo.uniqueID && [AVCapturePhotoSettings photoSettings].uniqueID != photo.uniqueID);
   SAME(error.domain, AVFoundationErrorDomain);
   AVCaptureSession *session = [AVCaptureSession new];
   CHECK([session canAddOutput:[AVCapturePhotoOutput new]] && ![session canAddInput:nil]);

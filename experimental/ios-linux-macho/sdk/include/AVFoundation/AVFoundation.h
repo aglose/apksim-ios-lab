@@ -654,8 +654,9 @@ NS_SWIFT_NAME(AVCaptureDevice.DiscoverySession)
 @interface AVCapturePhoto : NSObject
 - (nullable NSData *)fileDataRepresentation;
 @end
-@interface AVCapturePhotoSettings : NSObject
+@interface AVCapturePhotoSettings : NSObject <NSCopying>
 + (instancetype)photoSettings;
+@property (nonatomic, readonly) int64_t uniqueID;
 @property (nonatomic) AVCaptureFlashMode flashMode;
 @end
 @class AVCapturePhotoOutput, AVCaptureDevice;

@@ -27,8 +27,6 @@ SwiftUI.Anchor -CoordinateSpaceValue3D    coordinates in three dimensions: there
 SwiftUI.Image -JournalingSuggestionAsset    there is no Journaling Suggestions
 
 # What the documentation does not say enough about.
-AppIntents.IntentResultContainer -ShowsSnippetView    needs _SnippetViewContainer, which has no page; `result(view:)` is not there either
-AppIntents.IntentResultContainer -ShowsSnippetIntent    needs _SnippetIntentContainer, iOS 26, which has no page
 Network.NWTXTRecord -Collection    no page says what its Element and Index are
 Network.NWTXTRecord -Sequence    no page says what its Element is
 SwiftUI.ModifiedContent -Scene    its modifier is a _SceneModifier, which has no page

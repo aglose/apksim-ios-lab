@@ -122,10 +122,26 @@ public struct IntentDialog: ExpressibleByStringInterpolation, Sendable {
 /// Makes a parameter's value from one of another type.
 public protocol Resolver<Input, Output>: Hashable, Sendable {
     associatedtype Input: _IntentValue
-    associatedtype Output: _IntentValue
+    associatedtype Output: _IntentValue, Sendable
     func resolve(from input: Input, context: IntentParameterContext<Output>) async throws -> Output?
 }
-public struct IntentParameterContext<Value: _IntentValue> {}
+/// The parameter whose value is being made. Nothing here runs resolvers yet: a value of another type is not taken.
+public struct IntentParameterContext<Value: _IntentValue & Sendable>: AnyIntentValue, Sendable {
+    let parameter: IntentParameter<Value>
+    public var title: LocalizedStringResource { parameter.title }
+    public var isOptional: Bool { parameter.isOptional }
+    public func requestValue(_ dialog: IntentDialog? = nil) async throws -> Value.ValueType { try await parameter.requestValue(dialog) }
+    public func requestDisambiguation(among values: [Value.ValueType], dialog: IntentDialog? = nil) async throws -> Value.ValueType {
+        try await parameter.requestDisambiguation(among: values, dialog: dialog)
+    }
+    public func requestConfirmation(for value: Value.ValueType, dialog: IntentDialog? = nil) async throws -> Bool {
+        try await parameter.requestConfirmation(for: value, dialog: dialog)
+    }
+    public func needsValueError(_ dialog: IntentDialog? = nil) -> AppIntentError { parameter.needsValueError(dialog) }
+    public func needsDisambiguationError(among values: [Value.ValueType], dialog: IntentDialog? = nil) -> AppIntentError {
+        parameter.needsDisambiguationError(among: values, dialog: dialog)
+    }
+}
 public protocol ResolverSpecification: Hashable, Sendable, Sequence where Element == any Resolver {}
 public struct EmptyResolverSpecification<T>: ResolverSpecification {
     public func makeIterator() -> EmptyCollection<any Resolver>.Iterator { .init() }

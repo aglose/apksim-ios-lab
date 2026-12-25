@@ -53,6 +53,12 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
            AVLinearPCMIsFloatKey:@((_asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0),
            AVLinearPCMIsNonInterleaved:@(!_interleaved)};
 }
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:self.settings forKey:@"settings"]; }
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  NSSet *kinds = [NSSet setWithObjects:NSDictionary.class, NSString.class, NSNumber.class, nil];
+  return [self initWithSettings:[coder decodeObjectOfClasses:kinds forKey:@"settings"]];
+}
 - (const AudioStreamBasicDescription *)streamDescription { return &_asbd; }
 - (NSUInteger)hash { return _commonFormat ^ (_channelCount << 8); }
 - (BOOL)isEqual:(AVAudioFormat *)other {

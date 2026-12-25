@@ -27,7 +27,7 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | CheckLedger | 15 | Programmatic Core Data model, background writer, typed fetch, Combine, deletion and disk relaunch |
 | CheckSwiftDataModel | 17 | Xcode-generated `@Model`, inverse relationship, predicate, sorting, cascade deletion and disk relaunch |
 | CheckCryptoKit | 15 | Digest, HMAC, HKDF, authenticated encryption and signing vectors |
-| CheckNW | 15 | Path monitor and a two-way TCP loopback exchange |
+| CheckNW | 15 | Path monitor, a two-way TCP loopback exchange, protocol definitions and metadata |
 | CheckCompressionSwift | 15 | ZLIB, LZ4, LZMA and Brotli filters with small buffers |
 | CheckDeviceAudio | 15 | PCM conversion, buffer layout, graph connections, haptic and payment availability |
 | CheckStore | 15 | Price and verification key paths, discount copying, empty products, entitlements and subscription status, unsupported sync |

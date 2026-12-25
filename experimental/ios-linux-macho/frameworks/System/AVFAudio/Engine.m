@@ -70,7 +70,7 @@
 }
 @end
 @implementation AVAudioMixerNode
-- (instancetype)init { if ((self = [super init])) _outputVolume = 1; return self; }
+- (instancetype)init { if ((self = [super init])) _outputVolume = _volume = 1; return self; }
 - (AVAudioNodeBus)nextAvailableInputBus {
   AVAudioNodeBus bus = 0;
   while (self._apxInputs[@(bus)]) ++bus;
@@ -83,6 +83,7 @@
 @implementation AVAudioOutputNode
 @end
 @implementation AVAudioInputNode
+- (instancetype)init { if ((self = [super init])) _volume = 1; return self; }
 - (AVAudioFormat *)_apxDefault {
   // The session has no input channels. Do not offer a working microphone.
   apx_gap("AVAudioEngine: no audio input");
