@@ -943,6 +943,7 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   CGPoint p = CGPointMake(o.x + (point.x - corner.x) * (k - 1), o.y + (point.y - corner.y) * (k - 1));
   if (!_zoomingNow) p = inside(p, [self _apxRange]);
   [self _apxSetOffset:p];
+  [self setNeedsLayout];  // also when the offset stays what it was
   id<UIScrollViewDelegate> d = _scrollDelegate;
   if ([d respondsToSelector:@selector(scrollViewDidZoom:)]) [d scrollViewDidZoom:self];
 }

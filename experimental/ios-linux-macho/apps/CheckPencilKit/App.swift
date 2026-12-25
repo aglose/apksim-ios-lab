@@ -96,6 +96,35 @@ func pixel(_ image: UIImage, _ x: Int, _ y: Int) -> [Int] {
     expect(try NSKeyedUnarchiver.unarchivedObject(ofClass: PKDrawingReference.self, from: archived).map { $0 as PKDrawing }, all)
     do { _ = try PKDrawing(data: Data("wrd\u{f0} something else".utf8)); expect("read", "an error") } catch { passed += 1 }
 
+    // Damaged data is an error, whatever is in it. A property list has no other types than these.
+    let form = Data("apksim drawing 1\n".utf8)
+    func data(_ change: (inout [String: Any]) -> Void) throws -> Data {
+        var list = try PropertyListSerialization.propertyList(from: all.dataRepresentation().dropFirst(form.count), format: nil) as! [[String: Any]]
+        change(&list[2])
+        return try form + PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0)
+    }
+    expect(try PKDrawing(data: data { _ in }), all)
+    var bad = [form + (try PropertyListSerialization.data(fromPropertyList: ["x"], format: .xml, options: 0)), form + Data("nonsense".utf8), form]
+    for key in ["ink", "color", "transform", "points", "date", "seed"] {
+        bad.append(try data { $0[key] = nil })
+        bad.append(try data { $0[key] = [1] })
+        bad.append(try data { $0[key] = ["a", "b", "c", "d"] })
+    }
+    for value in [5, "text", Data([1, 2, 3]), [String: Any]()] as [Any] {
+        for key in ["mask", "points", "color", "transform"] { bad.append(try data { $0[key] = value }) }
+    }
+    bad.append(try data { $0["points"] = withUnsafeBytes(of: Double.nan) { Data($0) } + (($0["points"] as! Data).dropFirst(8)) })
+    for (i, d) in bad.enumerated() { do { _ = try PKDrawing(data: d); expect("read", "an error for \(i)") } catch { passed += 1 } }
+
+    // Of several erasers the one of that kind is picked, and the others stay what they are.
+    let erasers = PKToolPicker(toolItems: [PKToolPickerInkingItem(type: .pen), PKToolPickerEraserItem(type: .bitmap), PKToolPickerEraserItem(type: .vector)])
+    erasers.selectedTool = PKEraserTool(.vector)
+    expect(erasers.selectedToolItemIdentifier, erasers.toolItems[2].identifier)
+    expect((erasers.toolItems[1] as? PKToolPickerEraserItem)?.eraserTool.eraserType, .bitmap)
+    erasers.selectedTool = PKEraserTool(.bitmap, width: 40)
+    expect((erasers.toolItems[1] as? PKToolPickerEraserItem)?.eraserTool.width, 40)
+    expect((erasers.selectedTool as? PKEraserTool)?.eraserType, .bitmap)
+
     var tool = PKInkingTool(.pen, color: .green, width: 5)
     tool.width = 1000
     expect(tool.width, PKInkingTool.InkType.pen.validWidthRange.upperBound)
@@ -112,7 +141,7 @@ final class Screen: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver
 
     override func viewDidLoad() {
         view.backgroundColor = .systemBackground
-        label.frame = CGRect(x: 10, y: 50, width: 380, height: 24)
+        label.frame = CGRect(x: 10, y: 50, width: 180, height: 24)
         label.font = .systemFont(ofSize: 14)
         canvas.frame = CGRect(x: 0, y: 120, width: view.bounds.width, height: view.bounds.height - 120)
         canvas.contentSize = CGSize(width: view.bounds.width, height: 2000)
@@ -120,6 +149,7 @@ final class Screen: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver
         canvas.backgroundColor = .clear
         canvas.drawingPolicy = .anyInput
         canvas.maximumZoomScale = 3
+        canvas.minimumZoomScale = 0.5
         canvas.delegate = self
         canvas.tool = PKInkingTool(.pen, color: .black, width: 6)
         view.addSubview(canvas)
@@ -130,6 +160,11 @@ final class Screen: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver
         for (i, (title, action)) in [("Rub", rub), ("Whole", whole), ("Undo", undo), ("Redo", redo), ("Save", save), ("Load", load), ("Pick", pick), ("Zoom", zoom)].enumerated() {
             let b = UIButton(type: .system, primaryAction: UIAction(title: title) { _ in action() })
             b.frame = CGRect(x: 4 + i * 48, y: 78, width: 48, height: 36)
+            view.addSubview(b)
+        }
+        for (i, (title, action)) in [("Wide", wide), ("Thin", thin), ("Out", out), ("Back", back)].enumerated() {
+            let b = UIButton(type: .system, primaryAction: UIAction(title: title) { _ in action() })
+            b.frame = CGRect(x: 196 + i * 48, y: 46, width: 48, height: 32)
             view.addSubview(b)
         }
         do { try values() } catch { failed += 1; Swift.print("FAIL \(error)") }
@@ -154,7 +189,17 @@ final class Screen: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver
         picker.setVisible(true, forFirstResponder: canvas)
         canvas.becomeFirstResponder()
     }
-    func zoom() { canvas.zoomScale = 2 }
+    func zoom() {
+        canvas.zoomScale = 2
+        canvas.contentOffset = .zero
+    }
+    func wide() { canvas.tool = PKInkingTool(.pen, color: .black, width: 25) }
+    func thin() { canvas.tool = PKEraserTool(.bitmap, width: 5) }
+    func out() { canvas.zoomScale = 0.5 }  // the offset stays (0, 0)
+    func back() {
+        canvas.zoomScale = 1
+        canvas.contentOffset = .zero
+    }
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { log += "b" }
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { log += "e"; show() }
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { log = String(log.suffix(6)) + "d"; show() }

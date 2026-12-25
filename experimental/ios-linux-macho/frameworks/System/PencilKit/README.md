@@ -23,4 +23,5 @@ width is on the screen, whatever the zoom; how colours change in dark mode; the 
 
 ## How it was checked
 
-`apps/CheckPencilKit` draws, erases, undoes, scrolls and zooms by touches and looks at the pixels, and writes and reads drawings.
+`apps/CheckPencilKit` draws, erases, undoes and scrolls by touches, zooms by the canvas's `zoomScale` (not by a pinch), and looks at the
+pixels; it writes and reads drawings, damaged ones too.

@@ -7,6 +7,31 @@ static const char kName[] = "apksim drawing 1\n";
 
 static NSData *pathData(UIBezierPath *path) { return path ? [NSKeyedArchiver archivedDataWithRootObject:path requiringSecureCoding:YES error:NULL] : nil; }
 
+static BOOL numbers(id a, NSUInteger count) {
+  if (![a isKindOfClass:NSArray.class] || [a count] != count) return NO;
+  for (id n in a) if (![n isKindOfClass:NSNumber.class] || !isfinite([n doubleValue])) return NO;
+  return YES;
+}
+static PKStroke *strokeOf(NSDictionary *d) {  // nil when anything in it is not what dataRepresentation writes
+  if (![d isKindOfClass:NSDictionary.class] || !numbers(d[@"color"], 4) || !numbers(d[@"transform"], 6)) return nil;
+  NSArray *c = d[@"color"], *t = d[@"transform"];
+  NSData *points = d[@"points"], *cut = d[@"mask"];
+  if (![d[@"ink"] isKindOfClass:NSString.class] || !numbers(@[ d[@"date"] ?: @"", d[@"seed"] ?: @"" ], 2)) return nil;
+  if (![points isKindOfClass:NSData.class] || points.length % sizeof(ApxPoint) || (cut && ![cut isKindOfClass:NSData.class])) return nil;
+  for (size_t i = 0; i < points.length; i += sizeof(double)) {
+    double v;
+    memcpy(&v, (const char *)points.bytes + i, sizeof v);
+    if (!isfinite(v)) return nil;
+  }
+  UIBezierPath *mask = cut ? [NSKeyedUnarchiver unarchivedObjectOfClass:UIBezierPath.class fromData:cut error:NULL] : nil;
+  if (cut && !mask) return nil;
+  UIColor *color = [UIColor colorWithRed:[c[0] doubleValue] green:[c[1] doubleValue] blue:[c[2] doubleValue] alpha:[c[3] doubleValue]];
+  CGAffineTransform m = {[t[0] doubleValue], [t[1] doubleValue], [t[2] doubleValue], [t[3] doubleValue], [t[4] doubleValue], [t[5] doubleValue]};
+  NSDate *date = [NSDate dateWithTimeIntervalSinceReferenceDate:[d[@"date"] doubleValue]];
+  return [[PKStroke alloc] initWithInk:[[PKInk alloc] initWithInkType:d[@"ink"] color:color] strokePath:[[PKStrokePath alloc] _initApx:points date:date]
+                             transform:m mask:mask randomSeed:[d[@"seed"] unsignedIntValue]];
+}
+
 @implementation PKDrawing
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)init { return [self initWithStrokes:@[]]; }
@@ -24,20 +49,13 @@ static NSData *pathData(UIBezierPath *path) { return path ? [NSKeyedArchiver arc
     apx_gap("PencilKit: a drawing in Apple's form is not read");
   }
   NSMutableArray *strokes = [NSMutableArray array];
-  for (NSDictionary *d in list) {
-    NSArray *c = d[@"color"], *t = d[@"transform"];
-    NSData *points = d[@"points"];
-    if (c.count != 4 || t.count != 6 || points.length % sizeof(ApxPoint)) {
+  for (id d in list) {
+    PKStroke *stroke = strokeOf(d);
+    if (!stroke) {
       list = nil;
       break;
     }
-    UIColor *color = [UIColor colorWithRed:[c[0] doubleValue] green:[c[1] doubleValue] blue:[c[2] doubleValue] alpha:[c[3] doubleValue]];
-    CGAffineTransform m = {[t[0] doubleValue], [t[1] doubleValue], [t[2] doubleValue], [t[3] doubleValue], [t[4] doubleValue], [t[5] doubleValue]};
-    NSDate *date = [NSDate dateWithTimeIntervalSinceReferenceDate:[d[@"date"] doubleValue]];
-    UIBezierPath *mask = d[@"mask"] ? [NSKeyedUnarchiver unarchivedObjectOfClass:UIBezierPath.class fromData:d[@"mask"] error:NULL] : nil;
-    [strokes addObject:[[PKStroke alloc] initWithInk:[[PKInk alloc] initWithInkType:d[@"ink"] color:color]
-                                          strokePath:[[PKStrokePath alloc] _initApx:points date:date] transform:m mask:mask
-                                          randomSeed:[d[@"seed"] unsignedIntValue]]];
+    [strokes addObject:stroke];
   }
   if (!list) {
     // UNDOCUMENTED: which error.

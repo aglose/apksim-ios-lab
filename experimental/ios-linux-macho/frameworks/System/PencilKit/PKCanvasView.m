@@ -404,7 +404,7 @@ enum { TILE = 256 };
       apx_gap("PencilKit: the lasso selects nothing");
       return;
     }
-    if (!_pixels) [self _apxLayTiles];
+    if (_pixels != self.zoomScale * self._apxScreen) [self _apxLayTiles];  // zoomed, and not laid out since
     _using = _tool;
     _points = [NSMutableData data];
     _curved = 0;

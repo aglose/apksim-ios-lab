@@ -333,6 +333,7 @@ static char kShared;
       PKTool *t = item.tool;
       if (!t || t.class != tool.class) continue;
       if (exact && [t isKindOfClass:PKInkingTool.class] && ![((PKInkingTool *)t).inkType isEqual:((PKInkingTool *)tool).inkType]) continue;
+      if (exact && [t isKindOfClass:PKEraserTool.class] && ((PKEraserTool *)t).eraserType != ((PKEraserTool *)tool).eraserType) continue;
       if (!exact && [t isKindOfClass:PKInkingTool.class]) continue;
       item._apxTool = tool;
       [self _apxSelect:item];

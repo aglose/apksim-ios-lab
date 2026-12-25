@@ -211,40 +211,67 @@ ApxPoint apx_point_at(const ApxPoint *p, NSUInteger n, double u) {
   if (from >= 0) [all addObject:[[PKFloatRange alloc] initWithLowerBound:from upperBound:last]];
   return all;
 }
-- (BOOL)_apxShows {
-  NSUInteger n = _path.count;
-  if (!n) return NO;
-  if (!_mask) return YES;
-  for (double u = 0;; u = fmin(n - 1, u + 0.25)) {
-    ApxPoint p = apx_point_at(_path._apxPoints, n, u);
-    for (int a = -1; a <= 1; a++) {
-      for (int b = -1; b <= 1; b++) {
-        if ([_mask containsPoint:CGPointMake(p.x + a * p.w * 0.35, p.y + b * p.h * 0.35)]) return YES;
-      }
-    }
-    if (u >= n - 1) return NO;
-  }
-}
 static double away(CGPoint p, CGPoint a, CGPoint b) {
   double dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l : 0;
   t = fmin(1, fmax(0, t));
   return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
+static CGRect around(const CGPoint *p, NSUInteger n) {
+  double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+  for (NSUInteger i = 0; i < n; i++) x0 = fmin(x0, p[i].x), y0 = fmin(y0, p[i].y), x1 = fmax(x1, p[i].x), y1 = fmax(y1, p[i].y);
+  return CGRectMake(x0, y0, fmax(x1 - x0, 0.01), fmax(y1 - y0, 0.01));
+}
 static double side(CGPoint a, CGPoint b, CGPoint p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
+// Whether there is ink that the mask leaves, within `r` of the line; anywhere without one. The places that are looked at are at most a point
+// apart, or a sixteenth of the ink's width, along it as across: what is left may be a narrow band at its edge.
+- (BOOL)_apxInkNear:(const CGPoint *)line count:(NSUInteger)count radius:(double)r {
+  const ApxPoint *points = _path._apxPoints;
+  NSUInteger n = _path.count;
+  CGRect mask = _mask.bounds;
+  double scale = sqrt(fabs(_transform.a * _transform.d - _transform.b * _transform.c));
+  for (double u = 0; n;) {
+    ApxPoint p = apx_point_at(points, n, u);
+    double size = fmax(fmax(p.w, p.h), 1), step = fmax(1, size / 16), c = cos(p.azimuth), s = sin(p.azimuth);
+    CGPoint middle = CGPointApplyAffineTransform(CGPointMake(p.x, p.y), _transform);
+    NSUInteger first = count, last = 0;  // the parts of the line that may be near enough
+    for (NSUInteger i = 0; i < count; i++)
+      if (away(middle, line[i ? i - 1 : 0], line[i]) <= r + scale * size) first = MIN(first, i), last = i;
+    if ((!line || first < count) && CGRectIntersectsRect(mask, CGRectMake(p.x - size / 2, p.y - size / 2, size, size))) {
+      int across = (int)ceil(p.w / 2 / step), down = (int)ceil(p.h / 2 / step);
+      for (int i = -across; i <= across; i++)
+        for (int j = -down; j <= down; j++) {
+          double x = across ? 0.98 * i / across : 0, y = down ? 0.98 * j / down : 0;
+          if (x * x + y * y > 1) continue;
+          x *= p.w / 2, y *= p.h / 2;
+          CGPoint q = CGPointMake(p.x + x * c - y * s, p.y + x * s + y * c), at = CGPointApplyAffineTransform(q, _transform);
+          BOOL near = !line;
+          for (NSUInteger k = first; k <= last && k < count && !near; k++) near = away(at, line[k ? k - 1 : 0], line[k]) <= r;
+          if (near && [_mask containsPoint:q]) return YES;
+        }
+    }
+    if (u >= n - 1) break;
+    NSUInteger k = MIN((NSUInteger)u, n - 2);
+    double far = hypot(points[k + 1].x - points[k].x, points[k + 1].y - points[k].y);
+    u = fmin(n - 1, u + fmin(0.25, fmax(1.0 / 4096, step / fmax(far, 0.01))));
+  }
+  return NO;
+}
+- (BOOL)_apxShows { return _mask ? [self _apxInkNear:NULL count:0 radius:0] : _path.count > 0; }
 - (BOOL)_apxTouches:(const CGPoint *)line count:(NSUInteger)n radius:(double)r {
   NSUInteger count = _path.count;
   double scale = sqrt(fabs(_transform.a * _transform.d - _transform.b * _transform.c));
+  if (_mask) return CGRectIntersectsRect(CGRectInset(self.renderBounds, -r, -r), around(line, n)) && [self _apxInkNear:line count:n radius:r];
   CGPoint before = CGPointZero;
   for (double u = 0; count; u = fmin(count - 1, u + 0.25)) {
     ApxPoint p = apx_point_at(_path._apxPoints, count, u);
-    CGPoint own = CGPointMake(p.x, p.y), at = CGPointApplyAffineTransform(own, _transform);
+    CGPoint at = CGPointApplyAffineTransform(CGPointMake(p.x, p.y), _transform);
     if (!u) before = at;
     double reach = r + scale * fmax(p.w, p.h) / 2;
     for (NSUInteger i = 0; i < n; i++) {
       CGPoint a = line[i ? i - 1 : 0], b = line[i];
       BOOL near = away(at, a, b) <= reach || away(b, before, at) <= reach ||
                   (side(a, b, before) * side(a, b, at) < 0 && side(before, at, a) * side(before, at, b) < 0);
-      if (near && (!_mask || [_mask containsPoint:own])) return YES;
+      if (near) return YES;
     }
     before = at;
     if (u >= count - 1) break;
