@@ -49,10 +49,18 @@ NS_SWIFT_UI_ACTOR
 - (void)prepareForPopoverPresentation:(UIPopoverPresentationController *)popoverPresentationController;
 @end
 NS_SWIFT_UI_ACTOR
+@protocol UIPopoverPresentationControllerSourceItem <NSObject>
+@end
+@interface UIView (UIPopoverPresentationControllerSourceItem) <UIPopoverPresentationControllerSourceItem>
+@end
+@interface UIBarButtonItem (UIPopoverPresentationControllerSourceItem) <UIPopoverPresentationControllerSourceItem>
+@end
+NS_SWIFT_UI_ACTOR
 @interface UIPopoverPresentationController : UIPresentationController
 @property (nonatomic, weak, nullable) id<UIPopoverPresentationControllerDelegate> delegate;
 @property (nonatomic) UIPopoverArrowDirection permittedArrowDirections;
 @property(nonatomic, strong, nullable) UIView *sourceView;
+@property (nonatomic, strong, nullable) id<UIPopoverPresentationControllerSourceItem> sourceItem;
 @property (nonatomic) CGRect sourceRect;
 @property (nonatomic) BOOL canOverlapSourceViewRect;
 @property(nonatomic, strong, nullable) UIBarButtonItem *barButtonItem NS_SWIFT_NAME(barButtonItem);

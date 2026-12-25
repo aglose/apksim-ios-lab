@@ -30,8 +30,11 @@
   UIEdgeInsets align;
   int item;  // while an engine is being built
   unsigned build;
+  void (^sizeTold)(void);  // another layout than this one goes by the view's size (SwiftUI's)
 }
 @end
+// `told` is called at each invalidateIntrinsicContentSize of the view (Representables.swift).
+void ApxViewTellSize(UIView *view, void (^told)(void));
 
 @interface ApxEngine : NSObject {
  @public

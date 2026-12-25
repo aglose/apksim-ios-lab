@@ -69,6 +69,7 @@
 #import <UIKit/UIAccelerometer.h>
 #import <UIKit/UITextInputMode.h>
 #import <UIKit/UIPopoverController.h>
+#import <UIKit/UIPrint.h>
 #import <UIKit/UILocalNotification.h>
 #import <UIKit/UIKitControls.h>
 #import <UIKit/UICommand.h>

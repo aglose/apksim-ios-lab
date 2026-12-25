@@ -849,6 +849,7 @@ static const char usage[] =
     "  --data-slots NAME              app data of its own: the first free DIR/cache/data/BUNDLE-ID/NAME-0, NAME-1, ...\n"
     "  --fresh                        start with empty app data\n"
     "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
+    "  --health COMMAND[;COMMAND...]  what the Health store has, as the control command `health` takes it\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
     "  --timeout SEC                  end with status 124 after that long\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
@@ -927,7 +928,7 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof name, "%.*s", eq ? (int)(eq - a) : (int)strlen(a), a);
     static const struct { const char *opt, *param; } options[] = {
         {"--device", "device"}, {"--ios-device", "device"}, {"--appearance", "appearance"}, {"--locale", "locale"},
-        {"--timezone", "timezone"}, {"--location", "location"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
+        {"--timezone", "timezone"}, {"--location", "location"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
         {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}};

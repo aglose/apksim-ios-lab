@@ -603,6 +603,8 @@ static void explain(Build *b, int axes, int broken) {
   engine->doubts[text] = k;
 }
 
+void ApxViewTellSize(UIView *view, void (^told)(void)) { apx_state(view)->sizeTold = [told copy]; }
+
 static CGSize intrinsic_size(UIView *view, ApxLayoutState *s) {
   if (!s->intrinsicValid) {
     s->intrinsic = view.intrinsicContentSize;
@@ -992,6 +994,7 @@ void apx_layout_did_add(UIView *view) {
   s->intrinsicValid = NO;
   if (!s->translates && self.superview) apx_invalidate_place(self);
   if (s->translates) apx_input_view_changed(self);
+  if (s->sizeTold) s->sizeTold();
 }
 - (UILayoutPriority)contentHuggingPriorityForAxis:(UILayoutConstraintAxis)axis {
   float p = apx_state(self)->hug[axis == UILayoutConstraintAxisVertical];

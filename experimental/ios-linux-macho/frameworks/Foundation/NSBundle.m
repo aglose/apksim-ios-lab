@@ -218,6 +218,9 @@ static NSString *framework_folder(NSString *executable) {
     NSString *path = [NSString stringWithUTF8String:image], *dir = framework_folder(path);
     if (dir) return [self _apxAt:dir];
     if ([path hasPrefix:[[self mainBundle] bundlePath]] || ![[path lastPathComponent] hasPrefix:@"ApksimKit"]) break;
+    NSString *file = path.lastPathComponent.stringByDeletingPathExtension;
+    if ([file hasPrefix:@"ApksimKit-"])  // a framework in a library of its own
+      return [self _apxAt:[NSString stringWithFormat:SYSTEM_FRAMEWORKS @"%@.framework", [file substringFromIndex:10]]];
     const char *name = class_getName(c);
     BOOL ui = !strncmp(name, "UI", 2) || !strncmp(name, "_UI", 3);
     return [self

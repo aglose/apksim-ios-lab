@@ -474,9 +474,11 @@ def main():
         write(a.out / "missing-c.tsv", ["apps", "weak_in", "symbol", "library", "in"], [[r[0], r[1], r[3], r[6], r[5]] for r in functions])
         summary["missing_objc_classes"], summary["missing_c"] = len(classes), len(functions)
     if a.kit:
-        data = a.kit.read_bytes()
-        _, size, off = MachO(data).sections["__objc_methname"]
-        known = set(data[off:off + size].decode("utf-8", "replace").split("\0"))
+        known = set()
+        for lib in sorted(a.kit.parent.glob(a.kit.stem + "*.dylib")):  # and the frameworks that are libraries of their own
+            data = lib.read_bytes()
+            _, size, off = MachO(data).sections["__objc_methname"]
+            known.update(data[off:off + size].decode("utf-8", "replace").split("\0"))
         lacking = collections.defaultdict(list)
         for x in apps:
             for s in x.sent - x.defined - known:

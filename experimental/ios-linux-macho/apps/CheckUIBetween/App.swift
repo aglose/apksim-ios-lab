@@ -27,6 +27,7 @@ struct Pages: View {
       case "Swiped": Swiped()
       case "Heads": Heads()
       case "Converted": Converted()
+      case "Growing": Growing()
       case "none": Text("page none")
       default: AsPublished(name: page)
       }

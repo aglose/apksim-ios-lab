@@ -1,5 +1,6 @@
 // Controllers whose whole work is done by others: table and collection controllers, and the system screens a runner
 // without a system cannot offer, as placeholders that can be dismissed.
+#import <LinkPresentation/LinkPresentation.h>
 #import "VC_Private.h"
 
 @implementation UITableViewController {
@@ -233,9 +234,15 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
   for (id item in _activityItems) {
-    id shown = [item conformsToProtocol:@protocol(UIActivityItemSource)]
-                   ? [item activityViewControllerPlaceholderItem:self]
-                   : item;
+    BOOL source = [item conformsToProtocol:@protocol(UIActivityItemSource)];
+    if (source && [item respondsToSelector:@selector(activityViewControllerLinkMetadata:)]) {
+      LPLinkMetadata *metadata = [item activityViewControllerLinkMetadata:self];
+      if (metadata) {
+        [stack addArrangedSubview:[[LPLinkView alloc] initWithMetadata:metadata]];
+        continue;
+      }
+    }
+    id shown = source ? [item activityViewControllerPlaceholderItem:self] : item;
     UILabel *l = [[UILabel alloc] init];
     l.numberOfLines = 3;
     l.text = [shown isKindOfClass:[NSURL class]] ? [shown absoluteString]
@@ -251,6 +258,8 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
   };
   if (![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard])
     add(apx_kit_string(@"Copy"), @selector(_apxCopy), 0);
+  if (![_excludedActivityTypes containsObject:UIActivityTypePrint] && [self _apxPrinter:YES])
+    add(apx_kit_string(@"Print"), @selector(_apxPrint), 0);
   for (NSUInteger i = 0; i < _applicationActivities.count; i++)
     add(_applicationActivities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
   add(apx_kit_string(@"Close"), @selector(_apxClose), 0);
@@ -286,6 +295,37 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     else if ([value isKindOfClass:[UIImage class]]) UIPasteboard.generalPasteboard.image = value;
   }
   [self _apxEnd:UIActivityTypeCopyToPasteboard completed:YES];
+}
+// The items that printing takes, set up; nil if there is none.
+- (UIPrintInteractionController *)_apxPrinter:(BOOL)placeholders {
+  UIPrintInteractionController *print = [UIPrintInteractionController new];
+  NSMutableArray *items = [NSMutableArray array];
+  BOOL drawn = NO;
+  for (id item in _activityItems) {
+    id value = placeholders && [item conformsToProtocol:@protocol(UIActivityItemSource)]
+                   ? [item activityViewControllerPlaceholderItem:self]
+                   : [self _apxValue:item type:UIActivityTypePrint];
+    if ([value isKindOfClass:[UIPrintInfo class]]) print.printInfo = value;
+    else if ([value isKindOfClass:[UIPrintPageRenderer class]]) print.printPageRenderer = value, drawn = YES;
+    else if ([value isKindOfClass:[UIPrintFormatter class]]) print.printFormatter = value, drawn = YES;
+    else if ([value isKindOfClass:[UIImage class]] ||
+             (([value isKindOfClass:[NSURL class]] && [value isFileURL]) && [UIPrintInteractionController canPrintURL:value]) ||
+             ([value isKindOfClass:[NSData class]] && [UIPrintInteractionController canPrintData:value]))
+      [items addObject:value];
+  }
+  if (!drawn && !items.count) return nil;
+  if (!drawn) print.printingItems = items;
+  return print;
+}
+- (void)_apxPrint {
+  UIPrintInteractionController *print = [self _apxPrinter:NO];
+  if (_said || !print) return;
+  _said = YES;
+  [self dismissViewControllerAnimated:YES completion:^{
+    [print presentAnimated:YES completionHandler:^(UIPrintInteractionController *done, BOOL completed, NSError *error) {
+      [self _apxTell:UIActivityTypePrint completed:completed];
+    }];
+  }];
 }
 - (void)_apxOwn:(UIButton *)button {
   UIActivity *a = _applicationActivities[(NSUInteger)button.tag];

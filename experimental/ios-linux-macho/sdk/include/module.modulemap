@@ -188,3 +188,9 @@ module JavaScriptCore [system] { umbrella header "JavaScriptCore/JavaScriptCore.
 module CoreHaptics [system] { umbrella header "CoreHaptics/CoreHaptics.h" export * module * { export * } }
 module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * { export * } }
 module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }
+module HealthKit [system] { umbrella header "HealthKit/HealthKit.h" export * module * { export * } }
+module LinkPresentation [system] { umbrella header "LinkPresentation/LinkPresentation.h" export * module * { export * } }
+module QuickLookThumbnailing [system] { umbrella header "QuickLookThumbnailing/QuickLookThumbnailing.h" export * module * { export * } }
+module MetricKit [system] { umbrella header "MetricKit/MetricKit.h" export * module * { export * } }
+module HomeKit [system] { umbrella header "HomeKit/HomeKit.h" export * module * { export * } }
+module CarPlay [system] { umbrella header "CarPlay/CarPlay.h" export * module * { export * } }

@@ -102,7 +102,7 @@ static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSNumber *> *gAnswers;  // service, or "*" for all, to answer
 static NSArray *kServices(void) {
   return @[ @"location", @"camera", @"microphone", @"notifications", @"photos", @"contacts", @"calendar", @"reminders",
-            @"tracking", @"motion", @"speech", @"photos-add", @"calendar-add" ];
+            @"tracking", @"motion", @"speech", @"photos-add", @"calendar-add", @"health", @"home" ];
 }
 static void save(void) {
   NSMutableDictionary *kept = [gAnswers mutableCopy];
@@ -134,6 +134,9 @@ static void applyParameter(void) {  // with the lock held
       [gAnswers removeAllObjects];
       if (!reset) gAnswers[@"*"] = yes ? @1 : @-1;
     } else {
+      NSString *parts = [name stringByAppendingString:@"/"];  // its single answers give way to one for all
+      for (NSString *key in gAnswers.allKeys)
+        if ([key hasPrefix:parts]) [gAnswers removeObjectForKey:key];
       gAnswers[name] = reset ? @0 : yes ? @1 : @-1;
       NSString *add = [name stringByAppendingString:@"-add"];  // a question of its own, which `name` answers too
       if ([kServices() containsObject:add]) gAnswers[add] = gAnswers[name];
@@ -149,14 +152,17 @@ void ApxPermissionApply(void) {
 NSInteger ApxPermission(NSString *service) {
   os_unfair_lock_lock(&gLock);
   applyParameter();
-  NSInteger a = [gAnswers[service] ?: gAnswers[@"*"] integerValue];
+  NSRange slash = [service rangeOfString:@"/"];
+  NSNumber *whole = slash.length ? gAnswers[[service substringToIndex:slash.location]] : nil;
+  NSInteger a = [gAnswers[service] ?: whole ?: gAnswers[@"*"] integerValue];
   os_unfair_lock_unlock(&gLock);
   return a;
 }
-void ApxPermissionSet(NSString *service, NSInteger answer) {
+void ApxPermissionSet(NSString *service, NSInteger answer) { ApxPermissionSetAll(@{service : @(answer)}); }
+void ApxPermissionSetAll(NSDictionary<NSString *, NSNumber *> *answers) {
   os_unfair_lock_lock(&gLock);
   applyParameter();
-  gAnswers[service] = @(answer);
+  [gAnswers addEntriesFromDictionary:answers];
   save();
   os_unfair_lock_unlock(&gLock);
 }

@@ -194,7 +194,7 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
   A layout decides on the goal at once (`goal`), what moves is the frame shown (`framed(_:)`). A node that is taken out stays with its parent as a ghost until its transition is over. `settle` waits for all but endless ones.
   Gestures are machines fed with fingers (`Motion/Gestures.swift`), which know nothing of the kit; one recognizer for each modifier runs one and leaves the choice between several to the kit, with scroll views and controls (`Motion/Recognizer.swift`).
   A tentative word (a long press that is not over yet, `onPressingChanged`) is said at once, the others when the kit lets the recognizer begin. Accessibility goes to a view around the content (`Motion/Accessibility.swift`). Drag and drop is ours, within the app only.
-- **Hosting:** `UIHostingController` is a generic class that apps subclass. A representable is a leaf whose view the app makes; the coordinator lives in the node; `dismantleUIView` runs in `end()`.
+- **Hosting:** `UIHostingController` is a generic class that apps subclass. A representable is a leaf whose view the app makes; it is measured again when that view calls `invalidateIntrinsicContentSize` (`ApxViewTellSize`); the coordinator lives in the node; `dismantleUIView` runs in `end()`.
 - **Combine** is its own module from the documentation. **Observation** is the open one, built already.
 
 ## 6. The surface and its check
