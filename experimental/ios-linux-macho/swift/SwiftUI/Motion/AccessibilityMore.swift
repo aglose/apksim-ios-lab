@@ -84,5 +84,31 @@ extension View {
     m.children = .ignore; m.isRepresented = true
     return background { v.modifier(_ApxStandIn()).opacity(0).allowsHitTesting(false) }.modifier(m)
   }
+  /// The elements of the other views, laid out in the frame of this one, stand in its place. UNDOCUMENTED here: what the view itself has is still in the tree.
+  nonisolated public func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View {
+    let v = children()
+    var m = AccessibilityAttachmentModifier()
+    m.children = .contain; m.hasOthers = true
+    return background { v.modifier(_ApxStandIn()).opacity(0).allowsHitTesting(false) }.modifier(m)
+  }
+}
+/// A view that nobody sees, as an element where it stands.
+private final class _ApxOtherElement: UIAccessibilityElement {
+  let view: UIView
+  init(_ v: UIView, in c: UIView) { view = v; super.init(accessibilityContainer: c) }
+  override var accessibilityLabel: String? { get { view.accessibilityLabel ?? (view as? UILabel)?.text } set {} }
+  override var accessibilityValue: String? { get { view.accessibilityValue } set {} }
+  override var accessibilityHint: String? { get { view.accessibilityHint } set {} }
+  override var accessibilityIdentifier: String? { get { view.accessibilityIdentifier } set {} }
+  override var accessibilityTraits: UIAccessibilityTraits { get { view.accessibilityTraits } set {} }
+  override var accessibilityFrame: CGRect { get { UIAccessibility.convertToScreenCoordinates(view.bounds, in: view) } set {} }
+  override func accessibilityActivate() -> Bool { view.accessibilityActivate() }
+}
+func _apxElements(_ stand: UIView) -> [Any] {
+  func find(_ v: UIView) -> [UIView] {
+    if v.isHidden || v.accessibilityElementsHidden { return [] }
+    return v.isAccessibilityElement || v is UILabel || v is UIControl ? [v] : v.subviews.flatMap(find)
+  }
+  return find(stand).map { _ApxOtherElement($0, in: stand) }
 }
 #endif

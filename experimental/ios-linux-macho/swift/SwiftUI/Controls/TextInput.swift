@@ -101,9 +101,10 @@ extension SecureField where Label == Text {
 
 public struct TextEditor: View {
   let text: Binding<String>, selection: Binding<TextSelection?>?
+  var rich: _ApxRich?                                         // of an AttributedString: RichText.swift
   nonisolated public init(text: Binding<String>) { self.text = text; selection = nil }
   nonisolated public init(text: Binding<String>, selection: Binding<TextSelection?>) { self.text = text; self.selection = selection }
-  public var body: some View { _ApxEditor(source: _ApxTextSource(text), selection: selection) }
+  public var body: some View { _ApxEditor(source: _ApxTextSource(text), selection: selection, rich: rich) }
 }
 
 // MARK: Styles
@@ -442,15 +443,16 @@ final class _ApxTextArea: UITextView, UITextViewDelegate {
 /// As large as it is let, and scrolls.
 struct _ApxEditor: View {
   typealias Body = Never
-  let source: _ApxTextSource, selection: Binding<TextSelection?>?
+  let source: _ApxTextSource, selection: Binding<TextSelection?>?, rich: _ApxRich?
   static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    let n = old as? _ApxEditorNode ?? _ApxEditorNode(cx)
+    let n = v.rich.map { r in old as? _ApxRichEditorNode ?? _ApxRichEditorNode(r, cx) } ?? old as? _ApxEditorNode ?? _ApxEditorNode(cx)
+    if let r = v.rich { (n as? _ApxRichEditorNode)?.now = r }
     n.context = cx; n.link = cx.environment.focusLink; n.editor.source = v.source; n.editor.selection = v.selection
     n.setUp(); return n
   }
 }
 /// UNDOCUMENTED: the room around the text, and that it is as wide and high as is proposed.
-final class _ApxEditorNode: _ApxTallFieldNode {
+class _ApxEditorNode: _ApxTallFieldNode {
   override init(_ cx: _ApxContext) {
     super.init(cx)
     ui.backgroundColor = .systemBackground; ui.isScrollEnabled = true

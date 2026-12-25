@@ -153,7 +153,6 @@ public struct AccessibilityZoomGestureAction {
     public let direction: Direction, location: UnitPoint, point: CGPoint
 }
 extension View {
-    nonisolated public func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View { _apxGap("View.accessibilityChildren"); return self }
     nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> some View { _apxGap("View.accessibilityZoomAction"); return self }
     nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> some View { _apxGap("View.accessibilityActivationPoint"); return self }
 }

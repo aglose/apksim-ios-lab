@@ -237,7 +237,9 @@ final class ModelStore {
 
     private func read() throws -> Archive? {
         guard FileManager.default.fileExists(atPath: configuration.url.path) else { return nil }
-        var archive = try JSONDecoder().decode(Archive.self, from: Data(contentsOf: configuration.url))
+        let data = try Data(contentsOf: configuration.url)
+        if data.isEmpty { return nil }  // an empty file is an empty store, as it is for SQLite
+        var archive = try JSONDecoder().decode(Archive.self, from: data)
         guard archive.format == Self.format else { throw StoreError.invalidStore }
         // Stores of older builds have the addresses of local types in them.
         archive.entities = archive.entities.mapValues { $0.mapValues(Schema.plain) }

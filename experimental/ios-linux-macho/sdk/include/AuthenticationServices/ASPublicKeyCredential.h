@@ -1,5 +1,6 @@
 #pragma once
 // Passkeys: WebAuthn's public key credentials. AuthenticationServices.h imports it.
+#import <AuthenticationServices/AuthenticationServices.h>
 NS_ASSUME_NONNULL_BEGIN
 @class ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor;
 typedef NSString *ASAuthorizationPublicKeyCredentialUserVerificationPreference NS_TYPED_EXTENSIBLE_ENUM;

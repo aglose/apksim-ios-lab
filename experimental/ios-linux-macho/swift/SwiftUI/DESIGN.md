@@ -249,11 +249,20 @@ What iOS 18 and 26 added is here as far as the documentation tells it (`tests/na
 - accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, the ticks and the neutral value of a `Slider`,
   `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, dragging tabs, `textVariant(.sizeDependent)`.
 
-Still missing of them: `AttributedTextSelection` and `AttributedTextFormattingDefinition` (a `TextEditor` of an `AttributedString`), `SpatialEventGesture`, `DragConfiguration`, `DragSession`, `DropSession`,
+`TextEditor` of an `AttributedString` (`Controls/RichText.swift`) shows the text as `Text` would, in the kit's text view, and finds what was typed by comparing: it gets the
+attributes that are chosen, or those of the letter before it. `AttributedTextSelection`, `transformAttributes(in:)`, `replaceSelection` and formatting definitions with their constraints
+work. UNDOCUMENTED: that a definition counts for what the editor shows and writes with the next letter; the rest of the app's text it leaves alone until then. Text that is pasted is plain,
+several ranges are shown as one, and no menu has bold and italic. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
+
+Still missing of them: `DragConfiguration`, `DragSession`, `DropSession`,
 `FindContext`, `AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
 MapKit, StoreKit, Translation, Charts, TipKit, Image Playground).
 
-Older and missing: `DocumentGroup` for a SwiftData model (`editing:`), `fileExporter` for a `Transferable` item, `Scene.backgroundTask`, `accessibilityChildren`, `accessibilityZoomAction`,
+Older: `fileExporter` for `Transferable` items (`Navigation/ItemExport.swift`), `accessibilityChildren` (their elements are in the tree where they stand, unseen, for `nodes` and
+`tap-text`), and `DocumentGroup` for SwiftData models (`App/ModelDocuments.swift` and `overlays/_SwiftData_SwiftUI/Documents.swift`): each document is a store in the format of our
+SwiftData, saved as its context saves and when its page closes. A document of a phone cannot be opened, there is no undo, and no package with other files.
+
+Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nobody here would ask for it),
 `openDocument` and `newDocument` (for a Mac).
 
 **What is for documents, keys and assistive technology** has no counterpart in the kit here, or nobody who asks for it:

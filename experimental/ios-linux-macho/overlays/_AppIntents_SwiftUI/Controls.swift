@@ -67,3 +67,15 @@ extension View {
     nonisolated public func accessibilityAction<I: AppIntent>(named nameKey: LocalizedStringKey, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAddTraits([]).accessibilityAction(named: nameKey) { run(intent) } }
     @_disfavoredOverload nonisolated public func accessibilityAction<I: AppIntent>(named name: some StringProtocol, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAddTraits([]).accessibilityAction(named: name) { run(intent) } }
 }
+
+/// Leads to the app's page in Shortcuts, which is not here.
+@MainActor @preconcurrency public struct ShortcutsLink: View {
+    private let action: () -> Void
+    nonisolated public init(action: @escaping () -> Void = {}) { self.action = action }
+    public var body: some View {
+        Button {
+            apxGap("AppIntents: ShortcutsLink, as there is no Shortcuts app")
+            action()
+        } label: { Label("Shortcuts", systemImage: "square.2.layers.3d.fill").padding(.horizontal, 6) }.buttonStyle(.borderedProminent).tint(.black)
+    }
+}

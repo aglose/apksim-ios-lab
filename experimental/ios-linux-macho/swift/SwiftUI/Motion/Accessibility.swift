@@ -49,7 +49,7 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
   var actions: [(kind: AccessibilityActionKind, run: () -> Void)] = [], adjust: ((AccessibilityAdjustmentDirection) -> Void)?
   var inputs: [Text]?, children: AccessibilityChildBehavior?, more: [(_ApxNode) -> [_ApxAction]] = []
   /// AccessibilityMore.swift and Rotors.swift: what they set on the view, and that it speaks for the control in it that nobody sees.
-  var extra: [(_ApxNode, _ApxSaysView) -> Void] = [], isRepresented = false
+  var extra: [(_ApxNode, _ApxSaysView) -> Void] = [], isRepresented = false, hasOthers = false
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEachNode<Self, _ApxSaysWrapper>.make(m, c, old, cx, new: { _ApxSaysWrapper($0, $1) }, tune: { w, m in w.ui.say(m, w) })
   }
@@ -102,6 +102,7 @@ final class _ApxSaysView: _ApxBox {
     set {}
   }
   override var accessibilityValue: String? { get { says.value ?? (m.isRepresented ? content?.accessibilityValue : nil) } set {} }
+  override var accessibilityElements: [Any]? { get { m.hasOthers ? standIn.map(_apxElements) : super.accessibilityElements } set { super.accessibilityElements = newValue } }
   override var accessibilityHint: String? { get { says.hint } set {} }
   override var accessibilityTraits: UIAccessibilityTraits {
     get {
@@ -201,7 +202,7 @@ extension View {
   nonisolated public func accessibilityActions<C: View>(@ViewBuilder _ content: () -> C) -> some View { let c = content(); return also(self) { $0.more.append { _ApxMenuTree.actions(c, $0) } } }
   nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { also(self) { $0.children = children } }
   /// UNDOCUMENTED: the children in one element. Their elements are still there for a reader of the tree.
-  nonisolated public func accessibilityElement<V: View>(@ViewBuilder children: () -> V) -> some View { _apxGap("View.accessibilityElement(children:) with views"); return self }
+  nonisolated public func accessibilityElement<V: View>(@ViewBuilder children: () -> V) -> some View { accessibilityChildren(children: children) }
   /// Only for the sizes of text that begin with `accessibility1`, which no user of this machine has set.
   nonisolated public func accessibilityShowsLargeContentViewer() -> some View { self }
   nonisolated public func accessibilityShowsLargeContentViewer<V: View>(@ViewBuilder _ largeContentView: () -> V) -> some View { self }

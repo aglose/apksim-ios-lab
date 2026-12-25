@@ -1,0 +1,130 @@
+"""An editor of an AttributedString, exports of items, events of all fingers, elements that nobody sees, documents that are SwiftData stores."""
+import re
+
+SECONDS = 180
+ARGS = ["--biometrics", "auto"]
+
+
+def check(app):
+    editor(app)
+    others(app)
+    documents(app)
+
+
+def editor(app):
+    def shows(text, place):
+        app.wait_text(f"text {text}")
+        app.wait_text(place)
+    shows("<Hello world>", "at 11")
+    app.tap_text("Select world")
+    shows("<Hello world>", "from 6 to 11")
+    app.tap_text("Bold")
+    shows("<Hello >b<world>", "from 6 to 11")
+    app.tap_text("Underline")
+    shows("<Hello >bu<world>", "from 6 to 11")
+    field = next(n for n in app.nodes() if "field" in n.line)
+    left, top, right, _ = field.rect
+    app.tap(right - 20, top + 30)  # behind the text: what is typed there takes over what stands before it
+    app.type("!")
+    shows("<Hello >bu<world!>", "at 12")
+    app.tap_text("Bold")  # of what is typed next
+    app.type("?")
+    shows("<Hello >bu<world!>u<?>", "at 13")
+    app.type("\N{GRINNING FACE}\N{SMILING FACE WITH OPEN MOUTH}")
+    shows("<Hello >bu<world!>u<?\N{GRINNING FACE}\N{SMILING FACE WITH OPEN MOUTH}>", "at 15")
+    app.cmd("key DEL")
+    shows("<Hello >bu<world!>u<?\N{GRINNING FACE}>", "at 14")
+    app.tap_text("Select world")
+    app.settle()
+    app.shot("editor")
+    app.type("W")  # over what was selected
+    shows("<Hello >bu<W!>u<?\N{GRINNING FACE}>", "at 7")
+    app.type("orl")
+    shows("<Hello >bu<Worl!>u<?\N{GRINNING FACE}>", "at 10")
+    app.tap_text("Select all")
+    app.tap_text("Swap")
+    shows("<there>", "at 5")
+    # A definition changes what the editor lets in, with the next letter also what is there
+    app.tap_text("Select all")
+    app.tap_text("Underline")
+    app.tap_text("Mark")
+    shows("mu<there>", "from 0 to 5")
+    app.tap_text("Rules")
+    app.settle()
+    app.shot("rules")
+    left, top, right, _ = next(n for n in app.nodes() if "field" in n.line).rect
+    red = sum(p[0] > 200 and p[1] < 120 and p[2] < 120 for p in app.region(left, top, right, top + 80))
+    app.expect(red > 30, f"{red} red pixels of a marked word")
+    app.tap_text("End")
+    app.tap(right - 20, top + 30)
+    app.type("s")
+    shows("mr<theres>", "at 6")
+
+
+def others(app):
+    app.tap_text("Other")
+    for ask, text in (("Export card", "wrote ann.txt: card of ann"), ("Export as JSON", 'wrote own.json: {"name":"bob"}'), ("Export cards", "wrote 2")):
+        app.tap_text(ask)
+        app.tap_text("Save")
+        app.wait_text(text)
+        app.settle()
+    app.tap_text("Export card")
+    app.tap_text("Cancel")
+    app.wait_text("cancelled")
+    app.tap_text("Export bad")
+    app.wait_text("failed 512")
+    app.tap_text("Export nothing")
+    app.wait_text("none")
+    app.no_text("Save")
+    # Fingers
+    pad = app.find("no fingers").rect
+    x, y = 393, pad[3] + 28 + 140
+    app.cmd(f"touch down {x} {y}")
+    app.wait_text("1 down at 150,70")
+    app.cmd(f"touch move {x + 40} {y}")
+    app.wait_text("1 down at 170,70")
+    app.cmd(f"touch up {x + 40} {y}")
+    app.wait_text("1 ended, most 1")
+    app.cmd(f"pinch {x} {y} 80 160")
+    app.wait_text(re.compile(r"ended, most 2"))
+    # Elements
+    bars = [app.find(f"bar {i}") for i in range(3)]
+    app.expect(all(bars) and [b.rect[0] - bars[0].rect[0] for b in bars] == [0, 200, 400], [n.line for n in app.nodes()])
+    app.expect(bars[0].rect[2] - bars[0].rect[0] == 160 and bars[0].rect[3] - bars[0].rect[1] == 120, bars[0])
+    app.shot("other")
+
+
+    # Passkeys of SwiftUI's environment
+    app.tap_text("Passkey")
+    app.tap_text("Continue")
+    app.wait_text("Use a passkey for example.com?")
+    app.tap_text("Continue")
+    app.wait_text("signed in true 7")
+    app.tap_text("Cancel")
+    app.wait_text("signed in true 7, then cancelled")
+
+
+def documents(app):
+    app.tap_text("Be documents")
+    app.wait_text("documents next")
+    app.settle()
+    app.relaunch()
+    app.tap_text("Create Document")
+    app.wait_text("items first")
+    app.tap_text("add")
+    app.wait_text("items first more1")
+    app.settle()
+    app.shot("shelf")
+    app.tap_text("Documents")
+    app.tap_text("Create Document")
+    app.wait_text("items first")
+    app.no_text("items first more1")
+    app.tap_text("Documents")
+    app.tap_text("Untitled")
+    app.wait_text("items first more1")
+    app.tap_text("add")
+    app.wait_text("items first more1 more2")
+    app.settle()
+    app.relaunch()  # saved without being closed
+    app.tap_text("Untitled")
+    app.wait_text("items first more1 more2")

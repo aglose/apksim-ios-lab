@@ -75,7 +75,7 @@ extension View {
   nonisolated private func _apxOpens(_ p: Binding<Bool>, _ t: [UTType], _ many: Bool, _ done: @escaping (Result<[URL], any Error>) -> Void, _ cancelled: (() -> Void)? = nil) -> some View {
     modifier(_ApxFilesModifier(isPresented: p, make: { let c = UIDocumentPickerViewController(forOpeningContentTypes: t); c.allowsMultipleSelection = many; return c }, done: done, cancelled: cancelled))
   }
-  nonisolated private func _apxExports(_ p: Binding<Bool>, _ copies: Bool, _ files: @escaping () throws -> [URL], _ done: @escaping (Result<[URL], any Error>) -> Void, _ cancelled: (() -> Void)? = nil) -> some View {
+  nonisolated func _apxExports(_ p: Binding<Bool>, _ copies: Bool, _ files: @escaping () throws -> [URL], _ done: @escaping (Result<[URL], any Error>) -> Void, _ cancelled: (() -> Void)? = nil) -> some View {
     modifier(_ApxFilesModifier(isPresented: p, make: { UIDocumentPickerViewController(forExporting: try files(), asCopy: copies) }, done: done, cancelled: cancelled))
   }
   nonisolated public func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View { _apxOpens(isPresented, allowedContentTypes, allowsMultipleSelection, onCompletion) }
