@@ -105,7 +105,7 @@ struct _ApxDocumentKind {
 }
 final class _ApxDocumentFile: UIDocument, ObservableObject {
   let objectWillChange = ObservableObjectPublisher()
-  var read: (FileDocumentReadConfiguration) throws -> Void = { _ in }, write: (FileDocumentWriteConfiguration) throws -> FileWrapper? = { _ in nil }, show: () -> AnyView = { AnyView(EmptyView()) }
+  var read: (FileDocumentReadConfiguration) throws -> Void = { _ in }, write: (FileDocumentWriteConfiguration) throws -> FileWrapper? = { _ in nil }, show: () -> AnyView = { AnyView(EmptyView()) }, ends: () -> Void = {}
   var type = UTType.data, isEditable = false
   /// As it was read or written last: the app may keep parts of it.
   private var existing: FileWrapper?
@@ -120,6 +120,7 @@ final class _ApxDocumentFile: UIDocument, ObservableObject {
     guard let w = try write(.init(contentType: type, existingFile: existing)) else { throw CocoaError(.fileWriteUnknown) }
     existing = w; return w
   }
+  override func close(completionHandler: ((Bool) -> Void)? = nil) { ends(); super.close(completionHandler: completionHandler) }
   override var savingFileType: String? { type.identifier }
 }
 

@@ -191,7 +191,7 @@ final class ModelStore {
         if archive.entities != entities {
             rows = try migrate(rows, from: archive.entities, plan: plan)
             try validate(rows)
-            try write(rows)
+            if configuration.allowsSave { try write(rows) }  // else the file stays as it is, and is migrated each time
         } else { try validate(rows) }
     }
 

@@ -24,11 +24,10 @@ private struct _ApxItemExport<T: Transferable>: ViewModifier {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     var all: [URL] = []
-    for (i, item) in items.enumerated() {
+    for item in items {
       let forms = _apxTransferParts(of: T.self).filter { $0.export != nil && $0.isOffered(item) }
       guard let form = types.isEmpty ? forms.first : types.lazy.compactMap({ t in forms.first { $0.type.conforms(to: t) } }).first, let export = form.export else { throw _ApxTransferError.noSuchContent }
-      var u = folder.appendingPathComponent((name ?? form.suggestedName?(item) ?? "Untitled") + (i == 0 ? "" : " \(i + 1)"))
-      if u.pathExtension.isEmpty, let e = form.type.preferredFilenameExtension { u.appendPathExtension(e) }
+      let u = _apxPlace(in: folder, name ?? form.suggestedName?(item) ?? "", form.type)
       try await export(item).write(to: u)
       all.append(u)
     }

@@ -1,7 +1,9 @@
 """An editor of an AttributedString, exports of items, events of all fingers, elements that nobody sees, documents that are SwiftData stores."""
 import re
 
-SECONDS = 180
+SECONDS = 240
+GAPS = {"AuthenticationServices: passkeys above the keyboard",
+        "UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
 ARGS = ["--biometrics", "auto"]
 
 
@@ -68,6 +70,17 @@ def others(app):
         app.tap_text("Save")
         app.wait_text(text)
         app.settle()
+    app.tap_text("Export twins")
+    app.tap_text("Save")
+    app.wait_text("wrote photo.txt, photo 2.txt, 12-25.txt, Dr. No.txt, Untitled.txt")
+    app.settle()
+    app.tap_text("Share twins")
+    app.wait_text(re.compile(r"/12-25\.pdf$"))
+    app.wait_text(re.compile(r"/12-25%202\.pdf$"))
+    app.tap_text("Close")
+    app.settle()
+    app.tap_text("AutoFill")
+    app.wait_text("autofill cancelled")
     app.tap_text("Export card")
     app.tap_text("Cancel")
     app.wait_text("cancelled")
@@ -128,3 +141,55 @@ def documents(app):
     app.relaunch()  # saved without being closed
     app.tap_text("Untitled")
     app.wait_text("items first more1 more2")
+    # A page over the document's: the document stays open, and what is changed there is kept
+    app.tap_text("look inside")
+    app.wait_text("inside first")
+    app.settle()
+    app.tap_text("restyle")  # the editor is made again under it
+    app.settle()
+    app.tap_text("rename")
+    app.wait_text("inside first!")
+    app.wait_text("one context")
+    app.settle()
+    app.tap_text("done")
+    app.wait_text("look 1")
+    app.wait_text("items first! more1 more2")
+    app.tap_text("add")
+    app.wait_text("items first! more1 more2 more3")
+    app.tap_text("ask")  # one that the page has kept from before
+    app.wait_text("items first!? more1 more2 more3")
+    app.tap_text("next view")
+    app.settle()
+    app.tap_text("Documents")
+    stored = next(app.data.glob("**/Documents/Untitled.*"))
+    # One who only looks makes no documents
+    app.relaunch()
+    app.wait_text("Untitled")
+    app.no_text("Create Document")
+    was = stored.read_bytes()
+    app.tap_text("Untitled")
+    app.wait_text("items first!? more1 more2 more3")
+    app.tap_text("next view new")
+    app.settle()
+    app.relaunch()
+    app.no_text("Create Document")
+    app.tap_text("Untitled")
+    app.wait_text("new first!?/FIRST!? more1/MORE1 more2/MORE2 more3/MORE3")
+    app.tap_text("next edit new")
+    app.settle()
+    app.tap_text("Documents")
+    app.settle()
+    app.expect(stored.read_bytes() == was, "a document that was only looked at has changed")
+    # A document of the version before, in an app with a plan
+    app.relaunch()
+    app.tap_text("Untitled")
+    app.wait_text("new first!?/FIRST!? more1/MORE1 more2/MORE2 more3/MORE3")
+    app.tap_text("shout")
+    app.wait_text("new first!?/FIRST!?! more1/MORE1 more2/MORE2 more3/MORE3")
+    app.settle()
+    app.relaunch()
+    app.tap_text("Untitled")
+    app.wait_text("new first!?/FIRST!?! more1/MORE1 more2/MORE2 more3/MORE3")
+    app.tap_text("Documents")
+    app.tap_text("Create Document")
+    app.wait_text("new ")

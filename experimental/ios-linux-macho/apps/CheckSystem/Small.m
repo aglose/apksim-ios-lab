@@ -221,6 +221,11 @@ void check_absent(void) {
   }];
   WAIT(loaded);
   SAME(loaded, @"json[1]");
+  item.suggestedName = @"12/25";  // no folder
+  loaded = nil;
+  [item loadFileRepresentationForTypeIdentifier:@"public.json" completionHandler:^(NSURL *u, NSError *e) { loaded = u.lastPathComponent ?: (id)e; }];
+  WAIT(loaded);
+  SAME(loaded, @"12-25.json");
   loaded = nil;
   [item loadDataRepresentationForTypeIdentifier:@"public.png" completionHandler:^(NSData *d, NSError *e) { loaded = d ?: (id)e; }];
   WAIT(loaded);

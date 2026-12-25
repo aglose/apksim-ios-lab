@@ -260,7 +260,8 @@ MapKit, StoreKit, Translation, Charts, TipKit, Image Playground).
 
 Older: `fileExporter` for `Transferable` items (`Navigation/ItemExport.swift`), `accessibilityChildren` (their elements are in the tree where they stand, unseen, for `nodes` and
 `tap-text`), and `DocumentGroup` for SwiftData models (`App/ModelDocuments.swift` and `overlays/_SwiftData_SwiftUI/Documents.swift`): each document is a store in the format of our
-SwiftData, saved as its context saves and when its page closes. A document of a phone cannot be opened, there is no undo, and no package with other files.
+SwiftData, saved as its context saves and when it is closed (its page only being covered by another is no end). One of
+`DocumentGroup(viewing:)` is never written, also when a migration plan brings it to a newer schema. A document of a phone cannot be opened, there is no undo, and no package with other files.
 
 Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nobody here would ask for it),
 `openDocument` and `newDocument` (for a Mac).

@@ -9,7 +9,15 @@ import UniformTypeIdentifiers
 
 @main enum Start {
   /// A DocumentGroup is the first scene of its app, so it is a launch of its own.
-  static func main() { if UserDefaults.standard.bool(forKey: "documents") { Shelves.main() } else { Pages.main() } }
+  static func main() {
+    switch UserDefaults.standard.string(forKey: "documents") {
+    case "edit": Shelves.main()
+    case "view": Viewer.main()
+    case "view new": NewViewer.main()
+    case "edit new": NewShelves.main()
+    default: Pages.main()
+    }
+  }
 }
 struct Pages: App {
   var body: some Scene {
@@ -97,12 +105,17 @@ struct Card: Transferable, Codable {
     CodableRepresentation(contentType: .json)
   }
 }
+/// Only a file can stand for it.
+struct Sheet: Transferable {
+  static var transferRepresentation: some TransferRepresentation { DataRepresentation(exportedContentType: .pdf) { _ in Data([1]) }.suggestedFileName("12/25") }
+}
 struct OtherPage: View {
   @State private var one = false
   @State private var many = false
   @State private var asJSON = false
   @State private var bad = false
   @State private var none = false
+  @State private var twins = false
   @State private var done = "nothing"
   @State private var fingers = "no fingers"
   @State private var most = 0
@@ -120,6 +133,20 @@ struct OtherPage: View {
       Button("Export card") { one = true }.fileExporter(isPresented: $one, item: Card(name: "ann"), onCompletion: tell) { done = "cancelled" }
       Button("Export as JSON") { asJSON = true }.fileExporter(isPresented: $asJSON, item: Card(name: "bob"), contentTypes: [.png, .json], defaultFilename: "own", onCompletion: tell)
       Button("Export cards") { many = true }.fileExporter(isPresented: $many, items: [Card(name: "cy"), Card(name: "di")]) { if case .success(let u) = $0 { done = "wrote \(u.count)" } }
+      HStack(spacing: 14) {
+        Button("Export twins") { twins = true }.fileExporter(isPresented: $twins, items: ["photo.txt", "photo.txt", "12/25", "Dr. No", ".."].map(Card.init)) {
+          switch $0 { case .success(let u): done = "wrote " + u.map(\.lastPathComponent).joined(separator: ", "); case .failure(let e): done = "\(e)" }
+        }
+        ShareLink(items: [Sheet(), Sheet()], preview: { _ in SharePreview("sheet") }) { Text("Share twins") }
+        Button("AutoFill") {
+          Task {  // as a page does that offers passkeys above the keyboard until the user asks for the sheet
+            let waiting = Task { try await authorization.performAutoFillAssistedRequest(ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: "example.com").createCredentialAssertionRequest(challenge: Data([1]))) }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            waiting.cancel()
+            if case .failure(let e) = await waiting.result { done = "autofill \((e as? ASAuthorizationError)?.code == .canceled ? "cancelled" : "\(e)")" }
+          }
+        }
+      }
       Button("Export bad") { bad = true }.fileExporter(isPresented: $bad, item: Card(name: "bad"), onCompletion: tell)
       Button("Export nothing") { none = true; done = "none" }.fileExporter(isPresented: $none, item: nil as Card?, onCompletion: tell)
       Text(fingers)
@@ -146,7 +173,7 @@ struct OtherPage: View {
           } catch { done += (error as? ASAuthorizationError)?.code == .canceled ? ", then cancelled" : "\(error)" }
         }
       }
-      Button("Be documents") { UserDefaults.standard.set(true, forKey: "documents"); done = "documents next" }
+      Button("Be documents") { UserDefaults.standard.set("edit", forKey: "documents"); done = "documents next" }
     }
   }
 }
@@ -156,18 +183,106 @@ struct OtherPage: View {
 extension UTType { static var shelf: UTType { UTType(exportedAs: "dev.apksim.shelf") } }
 struct Shelves: App {
   var body: some Scene {
-    DocumentGroup(editing: Item.self, contentType: .shelf) { ShelfPage() } prepareDocument: { $0.insert(Item("first")) }
+    DocumentGroup(editing: Item.self, contentType: .shelf) { ShelfPage(look: Look.shared.number) } prepareDocument: { $0.insert(Item("first")) }
   }
 }
+/// Something of the app's that the editor's closure reads.
+@MainActor final class Look: Observable {
+  static let shared = Look()
+  private let registrar = ObservationRegistrar()
+  private var value = 0
+  var number: Int {
+    get { registrar.access(self, keyPath: \.number); return value }
+    set { registrar.withMutation(of: self, keyPath: \.number) { value = newValue } }
+  }
+}
+struct Viewer: App {
+  var body: some Scene { DocumentGroup(viewing: Item.self, contentType: .shelf) { ShelfPage() } }
+}
+struct NewShelves: App {
+  var body: some Scene { DocumentGroup(editing: .shelf, migrationPlan: Plan.self) { NewShelfPage() } }
+}
+struct NewViewer: App {
+  var body: some Scene { DocumentGroup(viewing: .shelf, migrationPlan: Plan.self) { NewShelfPage() } }
+}
+/// What the app is with its next launch.
+struct NextButton: View {
+  let next: String
+  init(_ s: String) { next = s }
+  var body: some View { Button("next \(next)") { UserDefaults.standard.set(next, forKey: "documents") } }
+}
 struct ShelfPage: View {
+  let look: Int
+  @State private var picked: Item?
+  init(look: Int = 0) { self.look = look }
   @Environment(\.modelContext) private var context
   private var _items: Query<Item, [Item]> = Query(sort: \Item.title)
   var body: some View {
     VStack(spacing: 12) {
+      Text("look \(look)")
       Text("items " + _items.wrappedValue.map(\.title).joined(separator: " "))
       Button("add") { context.insert(Item("more\(_items.wrappedValue.count)")) }
-      Button("leave") { UserDefaults.standard.set(false, forKey: "documents") }
+      // A page above the document's, which is covered and still open
+      if let first = _items.wrappedValue.first { NavigationLink("look inside") { ItemPage(item: first) }.simultaneousGesture(TapGesture().onEnded { picked = first }) }
+      if let picked { Button("ask") { picked.title += "?" } }
+      NextButton("view"); NextButton("view new"); NextButton("edit new")
     }
+  }
+}
+struct ItemPage: View {
+  let item: Item
+  @Environment(\.modelContext) private var context
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    VStack(spacing: 12) {
+      Text("inside \(item.title)")
+      Button("rename") { item.title += "!" }
+      Button("restyle") { Look.shared.number += 1 }
+      Text(item.modelContext === context ? "one context" : "another context")
+      Button("done") { dismiss() }
+    }
+  }
+}
+struct NewShelfPage: View {
+  private var _items: Query<V2.Item, [V2.Item]> = Query(sort: \V2.Item.title)
+  var body: some View {
+    VStack(spacing: 12) {
+      Text("new " + _items.wrappedValue.map { "\($0.title)/\($0.shout)" }.joined(separator: " "))
+      Button("shout") { _items.wrappedValue.first?.shout += "!" }
+      NextButton("view new"); NextButton("edit new")
+    }
+  }
+}
+enum V1: VersionedSchema {
+  static let versionIdentifier = Schema.Version(1, 0, 0)
+  static var models: [any PersistentModel.Type] { [Item.self] }
+}
+enum V2: VersionedSchema {
+  static let versionIdentifier = Schema.Version(2, 0, 0)
+  static var models: [any PersistentModel.Type] { [Item.self] }
+  final class Item: PersistentModel {
+    private let registrar = ObservationRegistrar()
+    private var backing: any BackingData<Item>
+    var persistentBackingData: any BackingData<Item> { get { backing } set { backing = newValue } }
+    static var schemaMetadata: [Schema.PropertyMetadata] { [.init(name: "title", keypath: \Item.title), .init(name: "shout", keypath: \Item.shout, defaultValue: "")] }
+    init(backingData: any BackingData<Item>) { backing = backingData }
+    var title: String {
+      get { registrar.access(self, keyPath: \.title); return getValue(forKey: \.title) }
+      set { registrar.withMutation(of: self, keyPath: \.title) { setValue(forKey: \.title, to: newValue) } }
+    }
+    var shout: String {
+      get { registrar.access(self, keyPath: \.shout); return getValue(forKey: \.shout) }
+      set { registrar.withMutation(of: self, keyPath: \.shout) { setValue(forKey: \.shout, to: newValue) } }
+    }
+  }
+}
+enum Plan: SchemaMigrationPlan {
+  static var schemas: [any VersionedSchema.Type] { [V1.self, V2.self] }
+  static var stages: [MigrationStage] {
+    [.custom(fromVersion: V1.self, toVersion: V2.self, willMigrate: nil, didMigrate: { context in
+      for item in try context.fetch(FetchDescriptor<V2.Item>()) { item.shout = item.title.uppercased() }
+      try context.save()
+    })]
   }
 }
 /// As `@Model` writes it.
