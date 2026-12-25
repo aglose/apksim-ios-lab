@@ -73,6 +73,16 @@ struct Links: View {
     guard let url = URL(string: address) else { return }
     self.address = ""
     said = "Loading"
+    if address.hasSuffix("race") {
+      for i in 0..<200 {
+        let provider = LPMetadataProvider()
+        provider.startFetchingMetadata(for: url) { _, _ in }
+        try? await Task.sleep(nanoseconds: UInt64(i % 40) * 500_000)
+        provider.cancel()
+      }
+      said = "Raced"
+      return
+    }
     let provider = LPMetadataProvider()
     if address.hasSuffix("slow") { provider.timeout = 1 }
     if address.hasSuffix("later") { Task { try? await Task.sleep(nanoseconds: 300_000_000); provider.cancel() } }
@@ -83,8 +93,12 @@ struct Links: View {
       if let again = try NSKeyedUnarchiver.unarchivedObject(ofClass: LPLinkMetadata.self, from: kept) { metadata = again }
       links = [metadata]
       var has = metadata.title ?? "no title"
-      if metadata.imageProvider != nil { has += ", image" }
-      if metadata.iconProvider != nil { has += ", icon" }
+      func add(_ name: String, _ provider: NSItemProvider?) {
+        guard let type = provider?.registeredTypeIdentifiers.first else { return }
+        has += ", \(name)" + (type == "public.png" ? "" : " of \(type)")
+      }
+      add("image", metadata.imageProvider)
+      add("icon", metadata.iconProvider)
       if metadata.url != metadata.originalURL { has += ", moved to \(metadata.url?.lastPathComponent ?? "")" }
       said = has
     } catch let error as LPError {
