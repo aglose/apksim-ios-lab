@@ -199,10 +199,10 @@ char *apx_plugin_configure(const char *dirs) {
   for (char *s = strtok_r(list, dirs ? "\n" : ",", &rest); s; s = strtok_r(NULL, dirs ? "\n" : ",", &rest)) {
     if (!dirs) s = trim(s);
     if (!*s) continue;
-    if ((why = add_named(s))) return say("%s %s: %s", dirs ? "restart with the plugin" : "APKSIM_IOS_PLUGINS", s, why);
+    if ((why = add_named(s))) return say("%s %.1000s: %s", dirs ? "restart with the plugin" : "APKSIM_IOS_PLUGINS", s, why);
   }
   for (int i = 0; i < nnamed && !dirs; i++)
-    if ((why = add_named(named[i]))) return say("--plugin %s: %s", named[i], why);
+    if ((why = add_named(named[i]))) return say("--plugin %.1000s: %s", named[i], why);
   free(list);
   return NULL;
 }
