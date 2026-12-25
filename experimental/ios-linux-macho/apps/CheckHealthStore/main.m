@@ -200,6 +200,7 @@ static HKCorrelation *meal(int version, double kcal, NSString *part) {
     save(@[ meal(3, 610, @"plate") ]);
     save(@[ meal(4, 620, @"plate") ]);
     expect(sum() == 620, @"a newer meal with a newer plate", @(sum()));
+    [self remember:type as:@"meal"];
     HKSample *plate = meal(5, 630, @"plate").objects.anyObject;
     save(@[ plate ]);
     HKCorrelation *has = samples(food, nil).firstObject;
@@ -268,25 +269,42 @@ static int kcalOf(HKStatistics *s) { return (int)round([s.sumQuantity doubleValu
 - (void)workoutBuilderDidCollectEvent:(HKLiveWorkoutBuilder *)builder {}
 
 // ---- Over a restart ----
-- (void)anchored:(HKQueryAnchor *)from then:(void (^)(NSArray<HKQuantitySample *> *added, HKQueryAnchor *anchor))then {
-  [gStore executeQuery:[[HKAnchoredObjectQuery alloc] initWithType:quantity(HKQuantityTypeIdentifierActiveEnergyBurned) predicate:nil anchor:from limit:HKObjectQueryNoLimit
+- (void)anchored:(HKQuantityType *)type from:(HKQueryAnchor *)from then:(void (^)(NSArray<HKQuantitySample *> *added, HKQueryAnchor *anchor))then {
+  [gStore executeQuery:[[HKAnchoredObjectQuery alloc] initWithType:type predicate:nil anchor:from limit:HKObjectQueryNoLimit
                                                     resultsHandler:^(HKAnchoredObjectQuery *q, NSArray *added, NSArray *deleted, HKQueryAnchor *anchor, NSError *error) {
                                                       then(added, anchor);
                                                     }]];
 }
+- (void)remember:(HKQuantityType *)type as:(NSString *)name {
+  await(^(void (^done)(void)) {
+    [self anchored:type from:nil then:^(NSArray *added, HKQueryAnchor *anchor) {
+      [NSUserDefaults.standardUserDefaults setObject:[NSKeyedArchiver archivedDataWithRootObject:anchor requiringSecureCoding:YES error:NULL] forKey:name];
+      done();
+    }];
+  });
+}
+- (NSString *)since:(NSString *)name of:(HKQuantityType *)type {
+  NSData *d = [NSUserDefaults.standardUserDefaults dataForKey:name];
+  NSMutableArray *kcal = [NSMutableArray array];
+  await(^(void (^done)(void)) {
+    [self anchored:type from:[NSKeyedUnarchiver unarchivedObjectOfClass:[HKQueryAnchor class] fromData:d error:NULL] then:^(NSArray<HKQuantitySample *> *added, HKQueryAnchor *anchor) {
+      for (HKQuantitySample *s in added) [kcal addObject:[NSString stringWithFormat:@"%.0f", [s.quantity doubleValueForUnit:HKUnit.kilocalorieUnit]]];
+      done();
+    }];
+  });
+  return kcal.count ? [kcal componentsJoinedByString:@" "] : @"nothing";
+}
 - (void)rememberNow {
-  [self anchored:nil then:^(NSArray *added, HKQueryAnchor *anchor) {
-    [NSUserDefaults.standardUserDefaults setObject:[NSKeyedArchiver archivedDataWithRootObject:anchor requiringSecureCoding:YES error:NULL] forKey:@"anchor"];
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    [self remember:quantity(HKQuantityTypeIdentifierActiveEnergyBurned) as:@"anchor"];
     [self say:@"Remembered"];
-  }];
+  });
 }
 - (void)newsNow {
-  NSData *d = [NSUserDefaults.standardUserDefaults dataForKey:@"anchor"];
-  [self anchored:[NSKeyedUnarchiver unarchivedObjectOfClass:[HKQueryAnchor class] fromData:d error:NULL] then:^(NSArray<HKQuantitySample *> *added, HKQueryAnchor *anchor) {
-    NSMutableArray *kcal = [NSMutableArray array];
-    for (HKQuantitySample *s in added) [kcal addObject:[NSString stringWithFormat:@"%.0f", [s.quantity doubleValueForUnit:HKUnit.kilocalorieUnit]]];
-    [self say:[NSString stringWithFormat:@"New: %@", kcal.count ? [kcal componentsJoinedByString:@" "] : @"nothing"]];
-  }];
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    [self say:[NSString stringWithFormat:@"New: %@, plate %@", [self since:@"anchor" of:quantity(HKQuantityTypeIdentifierActiveEnergyBurned)],
+                                         [self since:@"meal" of:quantity(HKQuantityTypeIdentifierDietaryEnergyConsumed)]]];
+  });
 }
 
 - (void)watchNow {

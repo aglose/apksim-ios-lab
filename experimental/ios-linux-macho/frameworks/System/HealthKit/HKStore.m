@@ -158,7 +158,10 @@ static void load(void) {  // with the lock held
   // Half of it is about what is no longer there (or its end is not whole): write it anew.
   NSMutableData *fresh = [recordOf(@{@"anchor" : @(gAnchor)}) mutableCopy];  // the last change may have left nothing that has it
   NSMutableArray<HKSample *> *all = [gByID.allValues mutableCopy];
+  // By their anchors, and a correlation behind its parts: one of them may be newer, and would be read with the correlation's anchor.
   [all sortUsingComparator:^NSComparisonResult(HKSample *a, HKSample *b) {
+    BOOL ca = [a isKindOfClass:[HKCorrelation class]], cb = [b isKindOfClass:[HKCorrelation class]];
+    if (ca != cb) return ca ? NSOrderedDescending : NSOrderedAscending;
     return a->_apxAnchor < b->_apxAnchor ? NSOrderedAscending : a->_apxAnchor > b->_apxAnchor ? NSOrderedDescending : NSOrderedSame;
   }];
   for (HKSample *s in all) [fresh appendData:recordOf(@{@"saved" : [s _apxPlist], @"anchor" : @(s->_apxAnchor)})];

@@ -53,7 +53,8 @@ def check(app):
 
     log = next(app.data.rglob("health.log"))
     # An anchor taken after samples were only given to a workout holds over a restart, and over one that writes the file anew.
-    for damage in (b"", struct.pack(">I", 1 << 20) + b"cut short"):
+    # So does one that was taken before the plate of a meal was replaced.
+    for damage in (b"", struct.pack(">I", 1 << 20) + b"cut short", b""):
         said("Remember", "^Remembered$")
         app.quit()
         with log.open("ab") as f:
@@ -61,7 +62,7 @@ def check(app):
         app.launch()
         app.cmd("health energy 5")
         text = said("News", "^New: ")
-        expect(text == "New: 5", f"{text}, not New: 5, with {len(damage)} bytes more in the file")
+        expect(text == "New: 5, plate 630", f"{text}, not New: 5, plate 630, with {len(damage)} bytes more in the file")
 
     # A sample on both sides of midnight changes two days.
     said("Watch days", "^Watching$")
