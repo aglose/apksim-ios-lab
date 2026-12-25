@@ -140,7 +140,13 @@ noted there. What draws or places is watched too: a `Canvas`, the path of a `Sha
 
 **The environment that Xcode writes.** `.lineLimit(1)`, `.tint(.red)` and the like are inlined into the app as `environment(\.lineLimit, 1)`, so a key is as much of the interface as the
 modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
-What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`).
+What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`). A page, a tab or a sheet
+is a hosting view with traits of its own: it takes from them only what the app has not set around it, which is told by the value of the traits outside.
+
+From right to left (`Core/Direction.swift`): a layout mirrors its views, a shape its path, and a `UnitPoint` of the app goes through `EnvironmentValues.seen`
+before anything is drawn or scrolled by it, once. A view of the kit fills from its own side: where the app gives a part of the screen another direction than
+the rest, each view below is told (`ApxViewSetDirection`) when it is placed. Not decided for want of a public word: whether a gesture's place and translation,
+the frames of a `GeometryProxy`, the turn of a `rotationEffect` and the offset of a shadow are mirrored; they are as on the screen.
 
 **`Core/Seams.swift`:** `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),
 `_apxPart` for scenes, toolbars, commands and tabs. Those that nothing uses yet will change when something does.
@@ -210,7 +216,7 @@ kernel without the runner.
 | **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`Anchor`, `GridLayout`, `FillShapeView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
 | **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
-| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUIBetween` |
+| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUIBetween`, `CheckUIDirection` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
 LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,
