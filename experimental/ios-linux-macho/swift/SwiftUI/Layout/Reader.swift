@@ -301,7 +301,7 @@ final class _ApxAnchorNode<Key: PreferenceKey>: _ApxNode {
   override init(_ cx: _ApxContext) { super.init(cx); _apxWritten(Key.self) }
   override func preference<P: PreferenceKey>(_ k: P.Type) -> P.Value? {
     guard k == Key.self else { return super.preference(k) }
-    guard let r = frameInWindow else { return nil }
+    guard let r = frameInWindow else { return orLater(nil) }
     var v = keeps ? super.preference(Key.self) ?? Key.defaultValue : Key.defaultValue
     write(&v, r); return (v as! P.Value)
   }

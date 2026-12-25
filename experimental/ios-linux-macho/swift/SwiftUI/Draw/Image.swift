@@ -165,8 +165,12 @@ final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
     ui.accessibilityLabel = look.isDecorative ? nil : look.label?.string(e) ?? v.name
     // An effect that makes the symbol larger does not take more room.
     if v.isSymbol, motion.larger != 1, !look.isResizable, !e.isCovered { ui.image = v.picture(e, larger: motion.larger); ui.contentMode = .center }
-    sizeChanged()
+    // One that is stretched gets its outline with its place.
+    let now = Sized(size: plain?.size ?? .zero, line: plain?.baselineOffsetFromBottom, isResizable: look.isResizable)
+    if now != sized || v.isSymbol && look.isResizable { sized = now; sizeChanged() }
   }
+  private struct Sized: Equatable { var size: CGSize, line: CGFloat?, isResizable: Bool }
+  private var sized: Sized?
   private var motion = _ApxSymbolMotion()
   override func measure(_ p: ProposedViewSize) -> CGSize {
     let own = plain?.size ?? .zero

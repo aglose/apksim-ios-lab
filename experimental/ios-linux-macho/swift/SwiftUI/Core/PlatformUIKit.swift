@@ -16,6 +16,9 @@ extension UIView {
 @_silgen_name("apx_main_async") private func mainAsync(_ f: @convention(c) (UnsafeMutableRawPointer?) -> Void, _ context: UnsafeMutableRawPointer?)
 @_silgen_name("apx_gap") private func gap(_ what: UnsafePointer<CChar>)
 
+@_silgen_name("apx_count") private func count(_ what: Int32)
+func _apxCount(_ w: _ApxCounted) { count(w.rawValue) }
+
 private final class Work { let run: () -> Void; init(_ f: @escaping () -> Void) { run = f } }
 private func call(_ p: UnsafeMutableRawPointer?) { Unmanaged<Work>.fromOpaque(p!).takeRetainedValue().run() }
 

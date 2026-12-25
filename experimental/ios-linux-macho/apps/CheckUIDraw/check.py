@@ -1,5 +1,6 @@
 """What shapes, styles, effects, Canvas, images and texts look like: the colors at places of each."""
 import re
+import time
 
 R, B, W, G, K = (255, 59, 48), (0, 122, 255), (255, 255, 255), (52, 199, 89), (0, 0, 0)
 GAPS = set()
@@ -112,6 +113,7 @@ def check(app):
     })
     texts(app, s)
     more(app, s)
+    calm(app, look, red)
     app.expect(app.gaps() == GAPS, f"gaps: {GAPS ^ app.gaps()}")
 
 
@@ -171,3 +173,35 @@ def more(app, s):
     app.cmd(f"drag {(a + c) // 2} {(b + d) // 2} {(a + c) // 2} {(b + d) // 2} 900")
     app.tap_text("Copy")
     app.expect(app.cmd("clipboard") == "copied text", app.cmd("clipboard"))
+
+
+def calm(app, look, red):
+    """With another value in the environment that nothing painted looks at, one text is drawn and nothing else."""
+    app.tap_text("Calm")
+    app.wait_text("beat 0")
+    app.settle()
+    app.shot("calm")
+
+    def counted(step):
+        was = app.counts()
+        step()
+        app.settle()
+        return {k: n - was[k] for k, n in app.counts().items()}
+
+    def beat(first):
+        for n in range(first, first + 3):
+            app.tap_text("Beat")
+            app.wait_text(f"beat {n}")
+
+    beat(1)
+    n = counted(lambda: beat(4))
+    most = {"displays": 6, "texts": 20, "measured": 60, "placed": 40, "preferences": 30, "symbols": 0, "pictures": 0, "catalogs": 0, "blurs": 0}
+    app.expect(all(n[k] <= m for k, m in most.items()), f"three beats: {n}, not at most {most}")
+    look({"radial": {(40, 20): red}})
+    app.tap_text("Other colors")
+    look({"radial": {(40, 20): lambda c: c[1] > 150 and c[0] < 100}})
+    rest = counted(lambda: time.sleep(1))
+    app.expect(not any(rest.values()), f"a screen at rest: {rest}")
+    app.pixels()
+    n = counted(lambda: (app.pixels(), app.pixels()))
+    app.expect(n["frames"] == 0, f"two pictures of a screen that shows what it did: painted {n['frames']} times")

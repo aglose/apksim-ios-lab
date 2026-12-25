@@ -60,14 +60,27 @@ static UITraitCollection *withDirection(UITraitCollection *t, UITraitEnvironment
   }
   return made[i];
 }
+static BOOL gElevated;  // some view was elevated
+static UITraitCollection *elevated(UITraitCollection *t) {
+  static UITraitCollection *from[4], *made[4];  // as above
+  int i = (t.userInterfaceStyle == UIUserInterfaceStyleDark) * 2 + (t.layoutDirection == UITraitEnvironmentLayoutDirectionRightToLeft);
+  if (from[i] != t) {
+    from[i] = t;
+    made[i] = [t traitCollectionByModifyingTraits:^(id<UIMutableTraits> m) { m.userInterfaceLevel = UIUserInterfaceLevelElevated; }];
+  }
+  return made[i];
+}
+void ApxViewElevate(UIView *view) { view->_elevated = gElevated = YES; }
 UITraitCollection *ApxTraitsOfView(UIView *view) {
+  BOOL above = NO;
   UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
   UITraitEnvironmentLayoutDirection direction = UITraitEnvironmentLayoutDirectionUnspecified;
   UITraitCollection *more = nil;  // from the controllers' parents; the innermost wins
   for (UIView *v = view; v; v = v->_superview) {
     if (!style) style = v->_overrideStyle ?: v->_controller ? v->_controller.overrideUserInterfaceStyle : 0;
     if (v->_direction && direction == UITraitEnvironmentLayoutDirectionUnspecified) direction = v->_direction - 1;
-    if (style && !apx_vc_overrides_traits && (!gDirections || direction != UITraitEnvironmentLayoutDirectionUnspecified))
+    above = above || v->_elevated;
+    if (style && !apx_vc_overrides_traits && (above || !gElevated) && (!gDirections || direction != UITraitEnvironmentLayoutDirectionUnspecified))
       break;
     UITraitCollection *t = v->_controller && apx_vc_overrides_traits ? apx_vc_override_traits(v->_controller) : nil;
     if (!t) continue;
@@ -76,14 +89,15 @@ UITraitCollection *ApxTraitsOfView(UIView *view) {
     more = more ? [UITraitCollection traitCollectionWithTraitsFromCollections:@[ t, more ]] : t;
   }
   UITraitCollection *base = ApxTraitsWithStyle(style);
-  if (!more) return withDirection(base, direction);
+  if (!more) return above ? elevated(withDirection(base, direction)) : withDirection(base, direction);
   static UITraitCollection *from, *with, *made;  // the last one, for the many views of one controller
   if (from != base || with != more) {
     from = base, with = more;
     made = [[UITraitCollection traitCollectionWithTraitsFromCollections:@[ base, more ]]
         traitCollectionByModifyingTraits:^(id<UIMutableTraits> m) { m.userInterfaceStyle = base.userInterfaceStyle; }];
   }
-  return withDirection(made, direction);
+  UITraitCollection *all = withDirection(made, direction);
+  return above && more.userInterfaceLevel == UIUserInterfaceLevelUnspecified ? elevated(all) : all;
 }
 void ApxViewSetDirection(UIView *v, UITraitEnvironmentLayoutDirection d) {
   if (v->_direction == d + 1) return;

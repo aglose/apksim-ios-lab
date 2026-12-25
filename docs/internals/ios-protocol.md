@@ -154,6 +154,8 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
 | `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
 | `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept (not `animscale` and the clipboard): the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn. `uikitmac` cannot, as the app shares its process: it answers an error (`crawl.py` then quits it and launches it again, with `--no-network` for a sweep's offline case) |
+| `counts` | `bodies=<N> measured=<N> placed=<N> turns=<N> preferences=<N> commits=<N> layouts=<N> displays=<N> texts=<N> symbols=<N> pictures=<N> catalogs=<N> blurs=<N> frames=<N>` | How often each kind of work was done since the start (`runtime/apx.h` says what each is). `linux` only |
+| `profile start [MS]`, `profile stop FILE` | `ok`, `ok <N> samples` | Where the main thread is every `MS` (10) milliseconds, as folded stacks for a flame graph; a function of the app's is only `app`. `linux` only |
 | `gaps` | `none`, or names joined with `; ` | What the app used and the runner does not implement. `linux` only |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
 

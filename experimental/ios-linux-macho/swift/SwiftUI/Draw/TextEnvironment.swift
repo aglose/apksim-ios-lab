@@ -166,16 +166,24 @@ extension View {
 }
 final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
   /// Goes into the paragraph style of the text that is set next.
-  var lineSpacing: CGFloat = 0
-  var leastLines = 0, line: CGFloat = 0, shown: [String]?, isRich = false
+  var lineSpacing: CGFloat = 0 { didSet { if lineSpacing != oldValue { isSized = false } } }
+  var leastLines = 0 { didSet { if leastLines != oldValue { isSized = false } } }
+  var line: CGFloat = 0 { didSet { if line != oldValue { isSized = false } } }
+  var shown: [String]?
+  /// What was set as `attributedText`; nil while a plain string is shown.
+  var rich: NSAttributedString?
+  /// False once something has changed that the size goes by: a text in another color need not be measured, nor all around it be laid out.
+  var isSized = false
+  override func invalidateIntrinsicContentSize() { isSized = false; super.invalidateIntrinsicContentSize() }
   var spoken: String? { didSet { if spoken != oldValue { accessibilityLabel = spoken } } }
   /// A style that is more than one color, over all of the text.
-  var painted: _ApxFill? { didSet { if painted != nil || oldValue != nil { setNeedsDisplay() } } }
+  var painted: _ApxFill? { didSet { if let painted, let oldValue, oldValue.looks(like: painted, paintedIn, traitCollection) {} else if painted != nil || oldValue != nil { setNeedsDisplay() }; paintedIn = traitCollection } }
+  private var paintedIn = UITraitCollection()
   /// Blocks in place of lines.
   var isCovered = false { didSet { if isCovered != oldValue { setNeedsDisplay() } } }
   private var open: ((URL) -> Void)?, tap: UITapGestureRecognizer?
   /// How much higher the first line is than its font.
-  var rise: CGFloat = 0
+  var rise: CGFloat = 0 { didSet { if rise != oldValue { isSized = false } } }
   /// In place of the label: `textRenderer`.
   var drawing: _ApxTextDrawing?, canvas: _ApxTextCanvas?, room = UIEdgeInsets.zero, known: Text.Layout?
   override func layoutSubviews() { super.layoutSubviews(); place() }

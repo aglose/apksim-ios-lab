@@ -47,6 +47,9 @@ private func ring() {
   alarms = all.filter { $0.at > seconds + 1e-6 }.map { a in { [weak a] in a } }
   for a in all where a.at <= seconds + 1e-6 { a.f() }
 }
+/// Bodies, sizes, places, turns and questions for a preference, as `_ApxCounted` has them.
+nonisolated(unsafe) public var _apxCounts = [Int](repeating: 0, count: 5)
+func _apxCount(_ w: _ApxCounted) { _apxCounts[Int(w.rawValue)] += 1 }
 nonisolated(unsafe) public var measured = 0, synced = 0, framesSet = 0
 
 /// The main loop of a window: apart from it, as the host keeps it and the window the host.

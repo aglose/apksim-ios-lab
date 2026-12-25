@@ -121,6 +121,11 @@ Rules inside it, each with the reason found on the way:
 4. **Sizes are kept by proposal, a place is skipped when the rectangle is the same.** `sizeChanged()` and `viewsChanged()` go up and are the only invalidation.
 5. **A modifier of several views is one of each** (`Group { a; b }.padding()`): a wrapper around each element. Changes go up through `above`, that is through the wrapper if there is one.
 6. **Views are given to the nearest view above** (`drawn`, `collect`), only where they changed.
+7. **Another environment is not another look.** A value that changes far above reaches all nodes below that carry the environment, and most do not look at it. So what a node writes to its
+   view, its wrapper or its layout is compared with what is there: a text with the same runs, a gradient with the same colors at the same path (`_ApxFill.looks(like:)`), a frame of the same size
+   are left alone, neither measured nor drawn again. Mizu painted four glows as large as the screen again when a button was tapped, ten seconds under emulation.
+8. **A node remembers which preferences nothing below it writes** (`_ApxNode.without`), until something new comes below it. Pages read their title and toolbar after every update, over the
+   whole tree. An override of `preference` whose answer can come without a new node (another page, a view without a place yet) gives it through `orLater`, and nobody above remembers it.
 
 **One turn:** bodies, outermost first → layout → views (what the transaction animates starts from what is on the screen) → actions in order (`onDisappear`, `onAppear`, `onChange`, preferences, `task`, presentations). What they write is another round,
 at most 10, then a gap line and the next turn.
@@ -175,7 +180,8 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
   tree. A scroll view conforms to `_ApxScroller` and calls `scrollMoved()`, for `containerRelativeFrame`, `onGeometryChange` and what else asked for a place outside. A node that takes from
   the safe area is a `_ApxSafeAreaSource`. Stacks and grids give on the guides that views in them set (`_ApxMergesGuides`); an app's own layout does not.
 - **Keyboard:** the content of a page gets the room above it (`Host.withoutKeyboard`), at once and not along with the keyboard's own movement, and the scroll view around the field in use brings that into sight.
-- **Drawing:** a shape is a `CAShapeLayer`, or painted by a view in it where its style is more than one color (`Paint.swift`); clips are corner radii or masks, `Canvas` a `drawRect:`; opacity, transforms and shadows one view
+- **Drawing:** a shape is a `CAShapeLayer`, or painted by a view in it where its style is more than one color (`Paint.swift`); clips are corner radii or masks, `Canvas` a `drawRect:`; a linear gradient, and one of circles around one point, is filled
+  by `draw_ramp_here` in `CGContext.m`; opacity, transforms and shadows one view
   with that property (`Effects.swift`). Blur, color effects, blend modes and what a material does with what is behind are `filters`, `compositingFilter` and `backgroundFilters` of a layer, in a form of our own that the
   renderer knows ("Effects" in `frameworks/QuartzCore/CARenderer.m`). Glass is a material with an edge. `visualEffect` and `scrollTransition` ask for the
   place of their view after each layout and scroll (`PlacedEffect.swift`).
@@ -290,12 +296,12 @@ first round found was repaired; before, five of those ended before their first p
 | Dabble 1.2.0 | asks for notifications; its lists, a project with its to-dos, the choice of a day, and the sheet for a new to-do above the keyboard |
 | CasaNative 0.3.1 | the form for a server; its demo with the dashboard, the drives, the apps, the files and the settings. The terminal over SSH was not tried |
 | MensaKA 2.0.0 | the page of the menus, search and settings; says that the server is not found |
-| Mizu 1.3.0 (AlarmKit, HealthKit) | the first page and the first two steps of its setup. A step appears after some seconds, because of its blurs and gradients under emulation. Some symbols are frames with a name |
+| Mizu 1.3.0 (AlarmKit, HealthKit) | the first page and the first two steps of its setup. The first page is there after 1.5 s and a step at once, under emulation; before a gradient was filled by us and kept while it is the same, after 12 s and some 11. Some symbols are frames with a name |
 | Axolotl 1.3.0 | its folders, the list of notes, a note in the editor, settings |
 | Hackers 5.6.4 | its feed, empty without a network, the menu of its title, search, settings. The mark and the arrow of the row "Donate" are not to be seen; why is not known |
 | AfterFees 1.0 (SDK of iOS 15.2) | the form, results as one types, its menus |
 | Gust 0.2.5 | says that it has no weather; its places, menu and settings |
-| Imposter 0.3.0 | home, rules, the players' page with the keyboard. In its rules, at the sides of the sheet, the black behind it shows: its scroll view is as wide as its content |
+| Imposter 0.3.0 | home, rules, the players' page with the keyboard. In its rules the background of the sheet shows at both sides, 4 points wide, as its scroll view is as wide as its content: on a dark screen the gray of what lies above it, no longer black |
 | Downloader 1.3.0 | its list, the sheet for an address, its settings, and its browser, which waits for the network |
 | ScriptWidget 27.2.7 | its start page, library, settings and templates with search. No widget runs: no JavaScriptCore |
 | PennyNote 1.13.2 | the form to sign in and the one to register; the rest needs its server |

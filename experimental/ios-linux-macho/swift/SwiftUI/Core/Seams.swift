@@ -2,6 +2,9 @@
 // A requirement of ours stands behind `#if !APX_CLIENT` and has exactly ONE default, in the extension of the protocol itself.
 import Foundation
 
+/// What the runner counts of the kernel's work, for the control command `counts`: in the order of APX_COUNTS in runtime/apx.h, where each is explained.
+enum _ApxCounted: Int32 { case bodies, measured, placed, turns, preferences }
+
 // MARK: Motion/ gives, everybody uses: `_ApxNode.animate(_:to:from:apply:)` in Motion/Animator.swift for a value that a node draws or lays out by
 
 // MARK: Draw/ gives `_ApxFill`, what a style is at a place, beside its painting (Draw/Paint.swift)

@@ -169,6 +169,12 @@ def sheets(app):
     app.wait_text(text.replace(str(n), str(n + 1)))
     tap(app, "Inner")
     app.wait_text("sheet in the sheet")
+    app.cmd("appearance dark")
+    app.settle()
+    w, h = app.pixels()[:2]
+    app.expect(app.pixel(4, h - 200) == (28, 28, 30), f"a sheet of a dark screen is a step brighter than the screen: {app.pixel(4, h - 200)}")
+    app.cmd("appearance light")
+    app.settle()
     tap(app, "Close it")
     app.wait_text(text.replace(str(n), str(n + 1)))
     tap(app, "Dismiss")

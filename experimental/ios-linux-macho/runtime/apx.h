@@ -16,6 +16,30 @@ void apx_log(const char *line);  // one line to stderr, prefixed
 // Something an app used that is not implemented. Logged once per name and listed by the `gaps` control command, which
 // the app tests assert on: call it rather than silently doing nothing.
 void apx_gap(const char *what);
+// How often work was done that costs something, for the control command `counts`: a test asserts with it that a screen at rest does none, and
+// that a change does no more than it has to. Any thread.
+#define APX_COUNTS(X) \
+  X(bodies)    /* a body or a modifier's body of SwiftUI was run */ \
+  X(measured)  /* a node of SwiftUI worked out its size */ \
+  X(placed)    /* a node of SwiftUI placed what is in it */ \
+  X(turns)     /* rounds of a SwiftUI host */ \
+  X(preferences) /* nodes that were asked for a preference */ \
+  X(commits)   /* of the layers */ \
+  X(layouts)   /* layoutSublayers of a layer that asked for it */ \
+  X(displays)  /* a layer's own picture was drawn */ \
+  X(texts)     /* a text was measured letter by letter and broken into lines */ \
+  X(symbols)   /* a system symbol was drawn */ \
+  X(pictures)  /* a PNG, a JPEG or a picture of an asset catalog was decoded */ \
+  X(catalogs)  /* an asset catalog was opened */ \
+  X(blurs)     /* of a picture or a shadow */ \
+  X(frames)    /* the whole screen was drawn */
+enum {
+#define APX_COUNT_(name) APX_COUNT_##name,
+  APX_COUNTS(APX_COUNT_)
+#undef APX_COUNT_
+  APX_COUNT_KINDS
+};
+void apx_count(int what);
 // "Image`symbol + offset" of a code address, for call stacks.
 void apx_symbolize(const void *pc, char *out, size_t cap);
 
@@ -53,6 +77,8 @@ typedef struct {
   int (*needs_render)(void);  // 1: something changed since the last render; 2: only an endless animation (a spinner) moved
   int (*busy)(void);          // an animation, a gesture or a transition is running (for `settle`)
   void (*screen_size)(int *width, int *height, double *scale);  // current device pixels, after rotation
+  void (*commit)(void);       // takes in what has changed, as `render` does first
+  void (*seen)(void);         // `needs_render` begins anew, though nothing was painted
 } ApxUI;
 void apx_ui_register(const ApxUI *ui);
 

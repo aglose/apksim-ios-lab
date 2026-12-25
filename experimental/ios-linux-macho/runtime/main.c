@@ -56,6 +56,31 @@ char *apx_gaps_text(void) {
   return out;
 }
 
+static char *say(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  char *s = NULL;
+  if (vasprintf(&s, fmt, ap) < 0) s = NULL;
+  va_end(ap);
+  return s;
+}
+
+static atomic_long counts[APX_COUNT_KINDS];
+void apx_count(int what) { atomic_fetch_add_explicit(&counts[what], 1, memory_order_relaxed); }
+static char *counts_text(void) {
+  static const char *const names[] = {
+#define NAME(name) #name,
+      APX_COUNTS(NAME)
+#undef NAME
+  };
+  char *out;
+  size_t n;
+  FILE *f = open_memstream(&out, &n);
+  for (int i = 0; i < APX_COUNT_KINDS; i++) fprintf(f, "%s%s=%ld", i ? " " : "", names[i], atomic_load(&counts[i]));
+  fclose(f);
+  return out;
+}
+
 static struct { char *key, *value; } params[64];
 static pthread_mutex_t param_lock = PTHREAD_MUTEX_INITIALIZER;
 const char *apx_param(const char *key) {
@@ -306,6 +331,113 @@ void apx_install_crash_handler(void) {
   sigaddset(&w.sa_mask, SIGRTMIN + 1);
   sigaction(SIGUSR2, &w, NULL);
 }
+// ---- `profile start [MS]`, `profile stop FILE`: where the main thread is, every few milliseconds ----
+// FILE gets a line for each stack, the outermost function first: "a;b;c COUNT", as flame graph tools read it. A function of the app's is
+// only "app": what the runner does for an app is the question here.
+enum { SAMPLE_DEPTH = 200, SAMPLE_WORDS = 16 << 20 };
+static uint64_t *samples;  // the number of addresses, then these
+static atomic_size_t sample_words;
+static atomic_bool sampling;
+static uint64_t stack_end;
+static void on_sample(int sig, siginfo_t *info, void *context) {
+  (void)sig; (void)info;
+  const mcontext_t *m = &((const ucontext_t *)context)->uc_mcontext;
+  size_t at = atomic_load(&sample_words);
+  if (!atomic_load(&sampling) || at + SAMPLE_DEPTH + 1 > SAMPLE_WORDS) return;
+  uint64_t *s = samples + at, n = 0, fp = m->regs[29], low = m->sp;
+  s[++n] = m->pc + 4;
+  while (n < SAMPLE_DEPTH && fp >= low && fp + 16 <= stack_end && !(fp & 15)) {
+    const uint64_t *f = (const uint64_t *)fp;
+    if (!f[1]) break;
+    s[++n] = f[1];
+    low = fp + 16;
+    fp = f[0] & ~(1ull << 60);
+  }
+  s[0] = n;
+  atomic_store(&sample_words, at + n + 1);
+}
+static void *sample_thread(void *arg) {
+  useconds_t pause_us = (useconds_t)(intptr_t)arg;
+  while (atomic_load(&sampling)) { pthread_kill(main_thread, SIGPROF); usleep(pause_us); }
+  return NULL;
+}
+static int by_address(const void *a, const void *b) {
+  uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+  return x < y ? -1 : x > y;
+}
+static int by_stack(const void *a, const void *b) {
+  const uint64_t *x = *(uint64_t *const *)a, *y = *(uint64_t *const *)b;
+  return x[0] != y[0] ? (x[0] < y[0] ? -1 : 1) : memcmp(x, y, (x[0] + 1) * 8);
+}
+static char *function_at(uint64_t back) {
+  const void *pc = (void *)(back - 4);
+  const char *name;
+  const uint8_t *start;
+  ApxImage *img = apx_image_at(pc, &name, &start);
+  if (img && img->is_app) return strdup("app");
+  char s[4096];
+  apx_symbolize(pc, s, sizeof s);
+  char *plus = img && name ? strrchr(s, '+') : NULL;
+  if (plus > s) plus[-1] = 0;
+  for (char *p = s; *p; p++) if (*p == ';' || *p == ' ') *p = '_';
+  return strdup(s);
+}
+static char *write_samples(const char *path) {
+  FILE *f = fopen(path, "w");
+  if (!f) return say("error: cannot write %s: %s", path, strerror(errno));
+  size_t words = atomic_load(&sample_words), count = 0, n = 0, different = 0;
+  uint64_t *all = malloc((words + 1) * sizeof *all), **stacks = malloc((words + 1) * sizeof *stacks);
+  for (size_t at = 0; at < words; at += samples[at] + 1) {
+    stacks[count++] = samples + at;
+    for (uint64_t i = 1; i <= samples[at]; i++) all[n++] = samples[at + i];
+  }
+  qsort(all, n, sizeof *all, by_address);
+  for (size_t i = 0; i < n; i++) if (!i || all[i] != all[i - 1]) all[different++] = all[i];
+  char **names = calloc(different + 1, sizeof *names);
+  for (size_t i = 0; i < different; i++) names[i] = function_at(all[i]);
+  qsort(stacks, count, sizeof *stacks, by_stack);
+  for (size_t i = 0, same = 1; i < count; i++, same++) {
+    if (i + 1 < count && !by_stack(&stacks[i], &stacks[i + 1])) continue;
+    for (uint64_t k = stacks[i][0]; k; k--)
+      fprintf(f, "%s%c", names[(uint64_t *)bsearch(&stacks[i][k], all, different, sizeof *all, by_address) - all], k > 1 ? ';' : ' ');
+    fprintf(f, "%zu\n", same);
+    same = 0;
+  }
+  for (size_t i = 0; i < different; i++) free(names[i]);
+  free(names), free(stacks), free(all);
+  fclose(f);
+  return say("ok %zu samples", count);
+}
+static char *profile(int argc, char **argv) {
+  static pthread_t thread;
+  if (argc > 1 && !strcmp(argv[1], "start") && !atomic_load(&sampling)) {
+    int ms = argc > 2 ? atoi(argv[2]) : 10;
+    if (ms < 1 || ms > 1000) return strdup("error: usage: profile start [1..1000]");
+    if (!samples) {
+      samples = mmap(NULL, SAMPLE_WORDS * sizeof *samples, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+      if (samples == MAP_FAILED) { samples = NULL; return strdup("error: no memory"); }
+      pthread_attr_t a;
+      void *low;
+      size_t size;
+      if (pthread_getattr_np(main_thread, &a) || pthread_attr_getstack(&a, &low, &size)) return strdup("error: the main thread's stack is not known");
+      pthread_attr_destroy(&a);
+      stack_end = (uint64_t)low + size;
+      struct sigaction s = {.sa_sigaction = on_sample, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
+      sigaction(SIGPROF, &s, NULL);
+    }
+    atomic_store(&sample_words, 0);
+    atomic_store(&sampling, true);
+    pthread_create(&thread, NULL, sample_thread, (void *)(intptr_t)(ms * 1000));
+    return strdup("ok");
+  }
+  if (argc > 2 && !strcmp(argv[1], "stop") && atomic_load(&sampling)) {
+    atomic_store(&sampling, false);
+    pthread_join(thread, NULL);
+    return write_samples(argv[2]);
+  }
+  return strdup("error: usage: profile start [MS], then profile stop FILE");
+}
+
 static sigset_t end_signals;
 static void *signal_thread(void *arg) {  // Ctrl-C, SIGTERM: taken here, so that no handler runs on the app's stack
   (void)arg;
@@ -337,6 +469,7 @@ static bool exit_after_first;
 static double max_fps = 60, frame_cost;
 static ApxTimer *ticker;
 static bool streaming;
+static bool current;  // `frame` is what the screen shows, but for what `needs_render` tells
 
 static bool draw(void) {
   int w = 0, h = 0;
@@ -354,6 +487,8 @@ static bool draw(void) {
   double t = apx_now();
   ui.render(frame, w, h, frame_stride);
   frame_cost = apx_now() - t;
+  current = true;
+  apx_count(APX_COUNT_frames);
   if (!frames++) fprintf(stderr, "[apksim] first frame %.0f ms\n", (apx_now() - started) * 1000);
   return true;
 }
@@ -361,7 +496,7 @@ static void push(void) { apksim_server_push_frame(server, frame, frame_w, frame_
 static void tick(void *ctx) {
   (void)ctx;
   if (!have_ui) return;
-  if (ui.needs_render() && draw() && streaming) push();
+  if ((ui.needs_render() || (streaming && !current)) && draw() && streaming) push();
   if (streaming || !frames || exit_after_first || shot_path) return;
   apx_timer_stop(ticker);  // nobody watches: draw again when somebody asks
   ticker = NULL;
@@ -398,14 +533,6 @@ static void call_run(void *p) {
   pthread_cond_signal(&c->cond);
   pthread_mutex_unlock(&c->lock);
   call_drop(c);
-}
-static char *say(const char *fmt, ...) {
-  va_list ap;
-  va_start(ap, fmt);
-  char *s = NULL;
-  if (vasprintf(&s, fmt, ap) < 0) s = NULL;
-  va_end(ap);
-  return s;
 }
 // Runs fn on the main thread and waits. A main thread that hangs gives an error reply, not a hung connection.
 static char *on_main(char *(*fn)(char *, int, char **), const char *raw, int argc, char **argv, double seconds) {
@@ -467,8 +594,17 @@ static char *cmd_stats(char *raw, int argc, char **argv) {
              frames, mallinfo2().uordblks >> 20, proc_kb("/proc/self/smaps_rollup", "Pss_Anon:") / 1024,
              cpu.tv_sec * 1000 + cpu.tv_nsec / 1000000, frame_cost * 1000, getpid(), apx_param("dataDir"), w, h, apx_param("bundleId"));
 }
+// What `frame` shows is still right: a screen that nobody touched is not painted again for each picture of it.
+static bool still(void) {
+  int w = 0, h = 0;
+  double scale = 0;
+  if (!have_ui || !current) return false;
+  ui.commit();
+  ui.screen_size(&w, &h, &scale);
+  return w == frame_w && h == frame_h && !ui.needs_render() && !ui.busy();
+}
 static char *shoot(const char *path) {
-  if (!draw()) return say("error: the app has no window yet");
+  if (!still() && !draw()) return say("error: the app has no window yet");
   if (!apksim_write_png_file(path, frame, frame_w, frame_h, frame_stride, true, true)) return say("error: cannot write %s: %s", path, strerror(errno));
   return strdup("ok");
 }
@@ -490,7 +626,16 @@ static const char probe_queued[] = "work is queued on the main thread";
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
   (void)raw; (void)argc; (void)argv;
   if (!have_ui) return strdup("the app has no window yet");
-  if (ui.needs_render() == 1) { draw(); if (streaming) push(); return strdup("the screen is still changing"); }
+  if (ui.needs_render() == 1) {
+    if (streaming || !frames) {
+      if (draw() && streaming) push();
+    } else {  // nobody looks: it is painted when somebody does
+      ui.commit();
+      ui.seen();
+      current = false;
+    }
+    return strdup("the screen is still changing");
+  }
   if (ui.busy()) return strdup("animations running");
   return strdup(apx_loop_pending(probe_horizon) ? probe_queued : "");
 }
@@ -626,6 +771,8 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
   const char *verb = argv[0];
   (void)cap;
   if (!strcmp(verb, "ping")) { strcpy(reply, "pong"); return 0; }
+  if (!strcmp(verb, "counts")) { *heap = counts_text(); return 0; }
+  if (!strcmp(verb, "profile")) { *heap = profile(argc, argv); return 0; }
   if (!strcmp(verb, "gaps")) { *heap = apx_gaps_text(); return 0; }
   if (!strcmp(verb, "logcat")) {
     bool off = argc > 1 && !strcmp(argv[1], "off");

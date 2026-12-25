@@ -9,7 +9,7 @@ struct Root: View {
   @State private var said = "nothing"
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      HStack(spacing: 6) { ForEach(["Shapes", "Paint", "Effects", "Canvas", "Images", "Text", "More"], id: \.self) { p in Button(p) { page = p } } }.font(.footnote)
+      HStack(spacing: 6) { ForEach(["Shapes", "Paint", "Effects", "Canvas", "Images", "Text", "More", "Calm"], id: \.self) { p in Button(p) { page = p } } }.font(.footnote)
       switch page {
       case "Shapes": Shapes()
       case "Paint": Paint()
@@ -17,6 +17,7 @@ struct Root: View {
       case "Canvas": Canvases()
       case "Images": Images()
       case "Text": Texts(said: $said)
+      case "Calm": Calm()
       default: More(said: $said)
       }
       Text("said \(said)")
@@ -61,6 +62,33 @@ struct Shapes: View {
       Row("turned") { Rectangle().size(width: 40, height: 40).rotation(.degrees(90), anchor: .center).fill(.red) }
     }
   }
+}
+private enum BeatKey: EnvironmentKey { static let defaultValue = 0 }
+extension EnvironmentValues { var beat: Int { get { self[BeatKey.self] } set { self[BeatKey.self] = newValue } } }
+/// Much that is painted, and a value of the environment above it that none of it looks at: with another one nothing here is drawn again.
+struct Calm: View {
+  private struct Heard: View { @Environment(\.beat) var beat; var body: some View { Text("beat \(beat)") } }
+  @State private var beat = 0
+  @State private var other = false
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Heard()
+      Button("Beat") { beat += 1 }
+      Button("Other colors") { other.toggle() }
+      VStack(alignment: .leading, spacing: 4) {
+        Row("radial") { RadialGradient(colors: [other ? .green : .red, .blue.opacity(0.5)], center: .center, startRadius: 0, endRadius: 40) }
+        Row("linear") { LinearGradient(colors: [.primary, .secondary.opacity(0.5)], startPoint: .leading, endPoint: .trailing) }
+        Row("shadowed") { Circle().fill(.red.gradient.shadow(.drop(radius: 3))) }
+        Row("line") { Capsule().stroke(.linearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: 4, dash: [6, 4])) }
+        Row("image") { Rectangle().fill(ImagePaint(image: Image(uiImage: Calm.dot))) }
+        Row("words") { VStack { Text("faint").foregroundStyle(.primary.opacity(0.5)); Text("wide").tracking(3).foregroundStyle(.blue) } }
+        Row("painted") { Text("painted").foregroundStyle(.linearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing)) }
+        Row("symbol") { Image(systemName: "star.fill").foregroundStyle(.red) }
+      }
+    }
+    .environment(\.beat, beat)
+  }
+  static let dot = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 5, height: 5)) }
 }
 struct Paint: View {
   let two = [Color.red, .blue]

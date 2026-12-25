@@ -1068,6 +1068,7 @@ static cairo_surface_t *decode_jpeg(const uint8_t *bytes, size_t len) {
 }
 
 void *apx_image_decode(const uint8_t *bytes, size_t len) {
+  apx_count(APX_COUNT_pictures);
   if (!bytes || len < 4) return NULL;
   if (len >= 8 && !memcmp(bytes, "\x89PNG\r\n\x1a\n", 8)) return decode_png(bytes, len);
   if (bytes[0] == 0xFF && bytes[1] == 0xD8) return decode_jpeg(bytes, len);

@@ -198,6 +198,7 @@ static BOOL pointsAlongTheText(NSString *name) {
   NSString *key = [NSString stringWithFormat:@"%@/%g/%d/%g", name, size, weight, scale];
   UIImage *image = [cache objectForKey:key];
   if (!image) {
+    apx_count(APX_COUNT_symbols);
     NSString *drawn = name;
     if (aspect == 0) {
       apx_gap([NSString stringWithFormat:@"+[UIImage systemImageNamed:]: no drawing for \"%@\"", name].UTF8String);

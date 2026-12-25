@@ -292,7 +292,7 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
   override var trees: [_ApxHost] { made.values.map(\.host) }
   override var shownTrees: [_ApxHost] { at < now.items.count ? made[now.items[at].id].map { [$0.host] } ?? [] : [] }
   override func measure(_ p: ProposedViewSize) -> CGSize { CGSize(width: p.width ?? 320, height: p.height ?? 320) }
-  override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? { k == _ApxTabItemKey.self ? nil : shownTrees.first?.root?.preference(k) }
+  override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? { k == _ApxTabItemKey.self ? nil : orLater(shownTrees.first?.root?.preference(k)) }
 
   override func update() {
     let was = at < now.items.count ? now.items[at].id : nil

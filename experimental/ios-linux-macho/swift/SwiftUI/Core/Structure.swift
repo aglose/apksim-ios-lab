@@ -250,7 +250,7 @@ public protocol _ViewTraitKey { associatedtype Value; static var defaultValue: V
   public let value: Trait.Value
   @inlinable public init(value: Trait.Value) { self.value = value }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<Self, _ApxTraitWrapper<Trait>>.make(m, c, old, cx, new: { _ApxTraitWrapper($0, $1) }, tune: { w, m in w.value = m.value; w.sizeChanged() })
+    _ApxEachNode<Self, _ApxTraitWrapper<Trait>>.make(m, c, old, cx, new: { _ApxTraitWrapper($0, $1) }, tune: { w, m in if let v = w.value, _apxSame(v, m.value) { return }; w.value = m.value; w.sizeChanged() })
   }
 }
 /// UNDOCUMENTED: of the same trait set twice the outer one counts.
@@ -277,7 +277,7 @@ public struct TagValueTraitKey<V: Hashable>: _ViewTraitKey {
   public let includeOptional: Bool
   @inlinable public init(value: Tag, includeOptional: Bool) { self.value = value; self.includeOptional = includeOptional }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<Self, _ApxTagWrapper<Tag>>.make(m, c, old, cx, new: { _ApxTagWrapper($0, $1) }, tune: { w, m in w.value = m.value; w.optional = m.includeOptional; w.sizeChanged() })
+    _ApxEachNode<Self, _ApxTagWrapper<Tag>>.make(m, c, old, cx, new: { _ApxTagWrapper($0, $1) }, tune: { w, m in if w.value == m.value, w.optional == m.includeOptional { return }; w.value = m.value; w.optional = m.includeOptional; w.sizeChanged() })
   }
 }
 final class _ApxTagWrapper<Tag: Hashable>: _ApxWrapper {

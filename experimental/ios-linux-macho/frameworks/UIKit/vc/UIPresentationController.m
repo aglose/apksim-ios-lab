@@ -632,6 +632,8 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   container.owner = pc;
   pc->_container = container;
+  // Dark backgrounds are a step brighter in what lies above the screen, so that its edges show.
+  if ([pc isKindOfClass:UISheetPresentationController.class] || [pc isKindOfClass:UIPopoverPresentationController.class]) ApxViewElevate(container);
   if (in_context) [room insertSubview:container aboveSubview:presenter->_view];
   else [room addSubview:container];
 

@@ -419,6 +419,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
 }
 
 - (void)layoutAtScale_:(CGFloat)scale {
+  apx_count(APX_COUNT_texts);
   _scale = scale;
   _cut = _brokeWord = NO;
   [self measure_];

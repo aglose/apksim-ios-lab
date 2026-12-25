@@ -28,6 +28,7 @@
   UIViewTintAdjustmentMode _tintMode;
   UISemanticContentAttribute _semantic;
   char _direction;  // 0, or 1 + the layout direction that it and what is in it has (ApxViewSetDirection)
+  BOOL _elevated;  // it and what is in it lies above the screen: a sheet, a popover (ApxViewElevate)
   id _apxLayoutState;
   __unsafe_unretained UIViewController *_controller;
   unsigned _interaction : 1, _multiTouch : 1, _exclusive : 1, _resizesSubviews : 1, _clearsContext : 1,
@@ -105,6 +106,7 @@ UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
 // SwiftUI's environment says where lines begin for a part of the screen: the trait of this view and of what is in it.
 void ApxViewSetDirection(UIView *view, UITraitEnvironmentLayoutDirection direction);
+void ApxViewElevate(UIView *view);  // before it has a window
 // A view that SwiftUI puts around another one for a modifier, where a phone may have none. What is in it can reach out of it, under the
 // bars: its safe area is worked out as if this view were not there.
 void ApxViewPassSafeArea(UIView *view);

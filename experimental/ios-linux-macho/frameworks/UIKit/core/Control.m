@@ -417,8 +417,9 @@ static void render(uint8_t *pixels, int width, int height, int stride) {
     ApxCADidRender();
   }
 }
+static void commit(void) { @autoreleasepool { ApxCACommit(); } }
 static int busy(void) { return ApxCABusy() || gPlaying || (!ApxTouchesDown() && ApxGesturesPending()); }
 void ApxUIRegister(void) {
-  static const ApxUI ui = {command, render, ApxCANeedsRenderFlag, busy, ApxScreenSize};
+  static const ApxUI ui = {command, render, ApxCANeedsRenderFlag, busy, ApxScreenSize, commit, ApxCADidRender};
   apx_ui_register(&ui);
 }

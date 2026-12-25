@@ -224,7 +224,7 @@ class _ApxContainerNode: _ApxNode {
   override func arrange(_ r: CGRect) { giveDirection(controller.view); controller.view.frame = _apxToEdges(self, r) }  // bars, tabs and the swipe back begin on that side
   override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
     if k == _ApxToolbarKey.self || k == _ApxTabItemKey.self { return nil }
-    guard let v = page?.host?.root?.preference(k) else { return nil }
+    guard let v = page?.host?.root?.preference(k) else { return orLater(nil) }       // another page, another tree
     return k == _ApxPageLookKey.self ? ((v as! _ApxPageLook).outside as! K.Value) : v
   }
   override var trees: [_ApxHost] { pages.compactMap(\.host) }

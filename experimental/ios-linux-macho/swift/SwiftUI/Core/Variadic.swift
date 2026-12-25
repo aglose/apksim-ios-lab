@@ -82,7 +82,7 @@ final class _ApxVariadicNode<R: _VariadicView_ViewRoot>: _ApxNode {
 }
 /// A node that lives elsewhere, shown here.
 final class _ApxGuestNode: _ApxWrapper {
-  override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? { inside.preference(k) }
+  override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? { orLater(inside.preference(k)) }       // what comes there does not tell this place
 }
 
 /// The `Root` of a Layout, which has no body: it lays the content out.

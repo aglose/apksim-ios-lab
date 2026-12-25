@@ -44,8 +44,8 @@ extension _ApxTextLabel {
     let base: NSWritingDirection? = e.writingDirectionStrategy == .layoutBased ? (e.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight) : nil
     let byWords = e.textAlignmentStrategy == .writingDirectionBased && e.multilineTextAlignment != .center, atEnd = e.multilineTextAlignment == .trailing
     let size = runs.map(\.look.uiFont.pointSize).max() ?? 0, heights = runs.map { ($0.look.lineHeight ?? e.lineHeight)?.points(size) }
-    guard lineSpacing != 0 || base != nil || byWords || heights.contains(where: { $0 != nil }) || runs.contains(where: { $0.look.alignment != nil }) else { return nil }
-    if let h = heights.first ?? nil { rise = h - (runs.first?.look.uiFont.lineHeight ?? h); line = heights.compactMap { $0 }.max() ?? line }
+    guard lineSpacing != 0 || base != nil || byWords || heights.contains(where: { $0 != nil }) || runs.contains(where: { $0.look.alignment != nil }) else { rise = 0; return nil }
+    if let h = heights.first ?? nil { rise = h - (runs.first?.look.uiFont.lineHeight ?? h); line = heights.compactMap { $0 }.max() ?? line } else { rise = 0 }
     return { [self] all in
       var at = 0
       for (r, h) in zip(runs, heights) {

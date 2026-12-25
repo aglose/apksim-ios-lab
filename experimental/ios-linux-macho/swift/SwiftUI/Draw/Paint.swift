@@ -20,7 +20,7 @@ public indirect enum _ApxFill {
 /// Something that paints a place in its own way.
 open class _ApxPainter {}
 public struct _ApxGradient {
-  public enum Kind {
+  public enum Kind: Equatable {
     case linear(from: UnitPoint, to: UnitPoint), radial(center: UnitPoint, from: CGFloat, to: CGFloat)
     /// In radians.
     case angular(center: UnitPoint, from: Double, to: Double)
@@ -40,6 +40,7 @@ extension _ApxFill {
     case .color(let r, let g, let b, let a): return UIColor(red: r, green: g, blue: b, alpha: a)
     case .native(let c): return (c as! UIColor)
     case .opacity(let o, let f):
+      if case .color(let r, let g, let b, let a) = f { return UIColor(red: r, green: g, blue: b, alpha: a * o) }
       guard let c = f.solid else { return nil }
       // Of a colour that follows dark mode: worked out when it is shown.
       return UIColor { t in let r = c.resolvedColor(with: t); return r.withAlphaComponent(r.cgColor.alpha * o) }
@@ -55,6 +56,22 @@ extension _ApxFill {
     case .opacity(let o, let f): let c = f.uiColor; return UIColor { t in let r = c.resolvedColor(with: t); return r.withAlphaComponent(r.cgColor.alpha * o) }
     case .blended(_, let f), .shadowed(_, let f): _apxGap("a style with a blend mode or shadow where one color is shown"); return f.uiColor
     default: _apxGap("an image where one color is shown"); return .clear
+    }
+  }
+
+  /// Whether it is drawn as `o` is, each with the traits of its view. A painter of its own way may always draw something else.
+  func looks(like o: _ApxFill, _ t: UITraitCollection, _ u: UITraitCollection) -> Bool {
+    switch (self, o) {
+    case (.color(let a, let b, let c, let d), .color(let e, let f, let g, let h)): return a == e && b == f && c == g && d == h
+    case (.native(let a), .native(let b)): return (a as! UIColor).resolvedColor(with: t).isEqual((b as! UIColor).resolvedColor(with: u))
+    case (.material(let a), .material(let b)): return a == b && t.userInterfaceStyle == u.userInterfaceStyle
+    case (.gradient(let a), .gradient(let b)): return a.kind == b.kind && a.stops.count == b.stops.count && zip(a.stops, b.stops).allSatisfy { $0.at == $1.at && $0.fill.looks(like: $1.fill, t, u) }
+    case (.image(let a), .image(let b)): return a.image === b.image && a.part == b.part && a.scale == b.scale
+    case (.opacity(let a, let f), .opacity(let b, let g)): return a == b && f.looks(like: g, t, u)
+    case (.blended(let a, let f), .blended(let b, let g)): return a == b && f.looks(like: g, t, u)
+    case (.shadowed(let a, let f), .shadowed(let b, let g)):
+      return a.radius == b.radius && a.x == b.x && a.y == b.y && a.isInner == b.isInner && a.color.looks(like: b.color, t, u) && f.looks(like: g, t, u)
+    default: return false
     }
   }
 
@@ -168,6 +185,10 @@ extension _ApxGradient {
   }
 }
 extension UIColor {
+  /// The same on a light screen and on a dark one. Two that are worked out when they are shown are not equal, though they are made alike.
+  func isAlike(_ o: UIColor) -> Bool {
+    isEqual(o) || [UIUserInterfaceStyle.light, .dark].allSatisfy { s in let t = UITraitCollection(userInterfaceStyle: s); return resolvedColor(with: t).isEqual(o.resolvedColor(with: t)) }
+  }
   func mixed(with o: UIColor, by f: Double) -> UIColor {
     let a = rgba, b = o.rgba
     return UIColor(red: a[0] + (b[0] - a[0]) * f, green: a[1] + (b[1] - a[1]) * f, blue: a[2] + (b[2] - a[2]) * f, alpha: a[3] + (b[3] - a[3]) * f)
@@ -201,7 +222,8 @@ extension _ApxTile {
 
 /// Draws what it is told, over a place that can be larger than the view that it stands in.
 final class _ApxPaintView: UIView {
-  var paint: ((CGContext, UITraitCollection) -> Void)? { didSet { setNeedsDisplay() } }
+  /// Who sets it says whether that is to be drawn.
+  var paint: ((CGContext, UITraitCollection) -> Void)?
   init() { super.init(frame: .zero); isOpaque = false; backgroundColor = .clear; isUserInteractionEnabled = false; contentMode = .redraw }
   required init?(coder: NSCoder) { fatalError("made in code only") }
   override func draw(_ r: CGRect) {
