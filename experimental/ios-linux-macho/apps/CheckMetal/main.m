@@ -149,7 +149,8 @@ static void order(void) {  // of handlers, queues and events
   [e endEncoding];
   [first commit];
   [second waitUntilCompleted];
-  CHECK(([seen isEqual:@[@"s1", @"c1", @"s2", @"c2"]]) && *(int *)b.contents == 0x02020202 && event.signaledValue == 7 && second.GPUEndTime >= second.GPUStartTime);
+  // Buffers begin in their order and end in it. That the second begins after the first's completed handler is promised nowhere: they run on another queue.
+  CHECK(([seen isEqual:@[@"s1", @"c1", @"s2", @"c2"]] || [seen isEqual:@[@"s1", @"s2", @"c1", @"c2"]]) && *(int *)b.contents == 0x02020202 && event.signaledValue == 7 && second.GPUEndTime >= second.GPUStartTime);
   dispatch_semaphore_t told = dispatch_semaphore_create(0);
   [event notifyListener:[MTLSharedEventListener new] atValue:8 block:^(id<MTLSharedEvent> x, uint64_t v) { dispatch_semaphore_signal(told); }];
   id<MTLCommandBuffer> waits = [[device newCommandQueue] commandBuffer];  // of another queue, until this one signals
