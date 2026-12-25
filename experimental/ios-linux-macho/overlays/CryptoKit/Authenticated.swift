@@ -15,8 +15,8 @@ private func crypt(sealing: Bool, chacha: Bool, key: SymmetricKey, nonce: Data, 
   return result
 }
 
-public enum AES { public enum GCM {} }
-public enum ChaChaPoly {}
+public enum AES: Sendable { public enum GCM: Sendable {} }
+public enum ChaChaPoly: Sendable {}
 
 extension AES.GCM {
   public struct Nonce: ContiguousBytes, Sequence, Sendable {

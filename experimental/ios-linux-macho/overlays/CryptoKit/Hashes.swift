@@ -1,7 +1,7 @@
 import Foundation
 @_implementationOnly import _ApxCrypto
 
-public enum CryptoKitError: Error, Equatable {
+public enum CryptoKitError: Error, Hashable {
   case incorrectKeySize, incorrectParameterSize, authenticationFailure
   case underlyingCoreCryptoError(error: Int32)
   case wrapFailure, unwrapFailure
@@ -75,7 +75,7 @@ private final class HashState: @unchecked Sendable {
   }
 }
 
-public enum Insecure {}
+public enum Insecure: Sendable {}
 
 public struct SHA256Digest: Digest {
   fileprivate let data: Data

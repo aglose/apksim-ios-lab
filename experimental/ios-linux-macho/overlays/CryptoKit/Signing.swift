@@ -1,8 +1,8 @@
 import Foundation
 @_implementationOnly import _ApxCrypto
 
-public enum Curve25519 {
-  public enum Signing {
+public enum Curve25519: Sendable {
+  public enum Signing: Sendable {
     public struct PublicKey: Sendable {
       public let rawRepresentation: Data
       public init<D: ContiguousBytes>(rawRepresentation data: D) throws {

@@ -32,17 +32,24 @@ func algorithm<H: HashFunction>(_ type: H.Type) -> String {
   fatalError("CryptoKit: unsupported hash function \(H.self)")
 }
 
-public protocol MessageAuthenticationCode: ContiguousBytes, Sequence, Hashable, Sendable where Element == UInt8 {}
+public protocol MessageAuthenticationCode: ContiguousBytes, Sequence, Hashable, CustomStringConvertible, Sendable where Element == UInt8 {
+  var byteCount: Int { get }
+}
+extension MessageAuthenticationCode {
+  // UNDOCUMENTED: the text. Here as that of a digest.
+  public var description: String { "\(Self.self): " + map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined() }
+}
 public struct HashedAuthenticationCode<H: HashFunction>: MessageAuthenticationCode {
   let data: Data
   public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
     try data.withUnsafeBytes(body)
   }
+  public var byteCount: Int { data.count }
   public func makeIterator() -> Data.Iterator { data.makeIterator() }
   public static func == (lhs: Self, rhs: Self) -> Bool { equal(lhs.data, rhs.data) }
 }
 
-public struct HMAC<H: HashFunction> {
+public struct HMAC<H: HashFunction>: Sendable {
   public static func authenticationCode<D: DataProtocol>(for data: D, using key: SymmetricKey) -> HashedAuthenticationCode<H> {
     let n = H.Digest.byteCount
     let mac = read(key.bytes) { k in read(Data(data)) { d in
@@ -57,7 +64,7 @@ public struct HMAC<H: HashFunction> {
   }
 }
 
-public struct HKDF<H: HashFunction> {
+public struct HKDF<H: HashFunction>: Sendable {
   public static func deriveKey<S: DataProtocol, I: DataProtocol>(
     inputKeyMaterial key: SymmetricKey, salt: S, info: I, outputByteCount n: Int
   ) -> SymmetricKey {

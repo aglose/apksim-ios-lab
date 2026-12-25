@@ -7,9 +7,9 @@ import Foundation
 CURVES = [("P256", 32, "SHA256"), ("P384", 48, "SHA384"), ("P521", 66, "SHA512")]
 }%
 % for curve, size, digest in CURVES:
-public enum ${curve} {
-  public enum Signing {}
-  public enum KeyAgreement {}
+public enum ${curve}: Sendable {
+  public enum Signing: Sendable {}
+  public enum KeyAgreement: Sendable {}
 }
 
 %   for use in ("Signing", "KeyAgreement"):

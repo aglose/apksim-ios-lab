@@ -1,25 +1,26 @@
 // Hybrid public key encryption: RFC 9180, whose names the code uses.
 import Foundation
 
-public protocol HPKEPublicKeySerialization {
+public protocol HPKEPublicKeySerialization: Sendable {
   init<D: ContiguousBytes>(_ serialization: D, kem: HPKE.KEM) throws
   func hpkeRepresentation(kem: HPKE.KEM) throws -> Data
 }
 public protocol HPKEDiffieHellmanPublicKey: HPKEPublicKeySerialization where EphemeralPrivateKey.PublicKey == Self {
   associatedtype EphemeralPrivateKey: HPKEDiffieHellmanPrivateKeyGeneration
 }
-public protocol HPKEDiffieHellmanPrivateKey {
-  associatedtype PublicKey: HPKEDiffieHellmanPublicKey
+public protocol DiffieHellmanKeyAgreement: Sendable {
+  associatedtype PublicKey: Sendable
   var publicKey: PublicKey { get }
   func sharedSecretFromKeyAgreement(with publicKeyShare: PublicKey) throws -> SharedSecret
 }
+public protocol HPKEDiffieHellmanPrivateKey: DiffieHellmanKeyAgreement where PublicKey: HPKEDiffieHellmanPublicKey {}
 public protocol HPKEDiffieHellmanPrivateKeyGeneration: HPKEDiffieHellmanPrivateKey {
   init() throws
 }
 
 private func I2OSP(_ value: Int, _ count: Int) -> Data { Data((0..<count).map { UInt8(truncatingIfNeeded: value >> (8 * (count - 1 - $0))) }) }
 
-public enum HPKE {
+public enum HPKE: Sendable {
   public enum Errors: Error, Equatable {
     case inconsistentParameters, inconsistentCiphersuiteAndKey, exportOnlyMode, inconsistentPSKInputs, expectedPSK, unexpectedPSK
     case outOfRangeSequenceNumber, ciphertextTooShort
