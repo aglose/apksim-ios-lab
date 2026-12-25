@@ -5,6 +5,7 @@ import Network
 public class NWProtocolOptions {}
 public class NWProtocolDefinition {}
 public class NWProtocolMetadata {}
+public class NWProtocol {}
 public class NWProtocolTCP {
     public class Options: NWProtocolOptions {
         public override init() {}
@@ -44,7 +45,7 @@ public final class NWParameters {
     public var allowLocalEndpointReuse = false
     public var requiredLocalEndpoint: NWEndpoint?
     public var includePeerToPeer = false
-    private var tlsOptions: NWProtocolTLS.Options?
+    private(set) var tlsOptions: NWProtocolTLS.Options?
     private var tcpOptions: NWProtocolTCP.Options?
     private(set) var datagram = false
     public init() {}
@@ -77,7 +78,7 @@ public final class NWParameters {
             tcp.keepaliveCount = tcpOptions.keepaliveCount
             p.tcpOptions = tcp
         }
-        p.defaultProtocolStack.applicationProtocols = defaultProtocolStack.applicationProtocols
+        p.defaultProtocolStack.applicationProtocols = defaultProtocolStack.applicationProtocols.map { ($0 as? NWProtocolWebSocket.Options)?.copy() ?? $0 }
         let ip = NWProtocolIP.Options()
         ip.version = version
         p.defaultProtocolStack.internetProtocol = ip
@@ -86,6 +87,7 @@ public final class NWParameters {
     var version: NWProtocolIP.Options.Version {
         (defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version ?? .any
     }
+    var webSocket: NWProtocolWebSocket.Options? { defaultProtocolStack.applicationProtocols.first as? NWProtocolWebSocket.Options }
     var timeout: Int { tcpOptions?.connectionTimeout ?? 0 }
     /// Sets the socket of a connection up. A failure leaves the system's way, as these only tune it.
     func tune(_ fd: Int32) {
@@ -103,8 +105,9 @@ public final class NWParameters {
     }
     func supported(listener: Bool) -> Bool {
         if includePeerToPeer { networkGap("Network: peer-to-peer Wi-Fi") }
-        if tlsOptions != nil { networkGap("Network: TLS connections"); return false }
-        if !defaultProtocolStack.applicationProtocols.isEmpty {
+        if listener && tlsOptions != nil { networkGap("Network: TLS listeners"); return false }
+        if datagram && tlsOptions != nil { networkGap("Network: DTLS"); return false }
+        if defaultProtocolStack.applicationProtocols.count > (webSocket == nil ? 0 : 1) || (webSocket != nil && datagram) {
             networkGap("Network: application protocols")
             return false
         }

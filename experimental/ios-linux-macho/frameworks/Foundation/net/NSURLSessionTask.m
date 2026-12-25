@@ -217,7 +217,6 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
 // ---- The task ----
 @implementation NSURLSessionTask {
  @package
-  NSURLSession *_session;
   NSCondition *_cond;       // guards what follows, and wakes the worker when an answer, a resume or a cancel arrives
   volatile int _cancelled;  // read by the transfer as it runs
   int _suspends;
@@ -454,7 +453,8 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   [_cond unlock];
   if (_toFile) return [self _apxOpenFile:r];
   _collect = _handler != nil;
-  id d = _handler ? nil : [self _apxDelegateFor:@selector(URLSession:dataTask:didReceiveResponse:completionHandler:)];
+  BOOL told = !_handler && [self isKindOfClass:[NSURLSessionDataTask class]];
+  id d = told ? [self _apxDelegateFor:@selector(URLSession:dataTask:didReceiveResponse:completionHandler:)] : nil;
   if (!d) return YES;
   __block NSURLSessionResponseDisposition disposition = NSURLSessionResponseCancel;
   BOOL ok = [self _apxAsk:^(dispatch_block_t done) {
@@ -1018,6 +1018,10 @@ static NSString *originOf(NSURL *u) {
   if ([self _apxDeliverResponse:c.response]) [self _apxDeliverData:c.data.bytes length:c.data.length];
 }
 
+- (int)_apxTransfer:(const ApxHttpRequest *)q stream:(const ApxHttpStream *)s cancelled:(volatile int *)cancelled text:(char *)text capacity:(size_t)cap {
+  return apx_http_stream(q, s, cancelled, text, cap);
+}
+- (BOOL)_apxWasCancelled { return _cancelled; }
 - (NSError *)_apxLoadHTTP:(NSURLRequest *)request {
   NSURL *url = request.URL;
   NSURLSessionConfiguration *config = [_session _apxConfig];
@@ -1091,7 +1095,7 @@ static NSString *originOf(NSURL *u) {
       [_cond unlock];
     }
     char text[256];
-    int code = apx_http_stream(&q, &s, &_cancelled, text, sizeof text);
+    int code = [self _apxTransfer:&q stream:&s cancelled:&_cancelled text:text capacity:sizeof text];
     BOOL own = s.trust && code < NSURLErrorSecureConnectionFailed && code >= NSURLErrorServerCertificateNotYetValid;
     if (own && !mayLoadInsecurely(url)) {
       NSLog(@"App Transport Security does not let the app itself accept the certificate of %@: that takes an exception in Info.plist.", url.host);
@@ -1100,7 +1104,7 @@ static NSString *originOf(NSURL *u) {
       _untrusted = code;
       s.unverified = 1;
       s.connections = [_session _apxConnectionsOf:asked];
-      code = apx_http_stream(&q, &s, &_cancelled, NULL, 0);
+      code = [self _apxTransfer:&q stream:&s cancelled:&_cancelled text:NULL capacity:0];
       if (_loadError == _untrusted) {
         code = (int)_loadError;
         _loadError = 0;
@@ -1310,27 +1314,6 @@ static NSString *originOf(NSURL *u) {
 @implementation NSURLSessionDataTask
 @end
 @implementation NSURLSessionUploadTask
-@end
-@implementation NSURLSessionWebSocketMessage
-- (instancetype)init { return [self initWithData:[NSData data]]; }
-- (instancetype)initWithData:(NSData *)data {
-  if ((self = [super init])) _data = [data copy];
-  return self;
-}
-- (instancetype)initWithString:(NSString *)string {
-  if ((self = [super init])) _string = [string copy], _type = NSURLSessionWebSocketMessageTypeString;
-  return self;
-}
-@end
-@implementation NSURLSessionWebSocketTask
-- (NSError *)_apxNone { return [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost userInfo:nil]; }
-- (void)sendMessage:(NSURLSessionWebSocketMessage *)m completionHandler:(void (^)(NSError *))handler { [_session _apxEnqueue:^{ handler([self _apxNone]); }]; }
-- (void)receiveMessageWithCompletionHandler:(void (^)(NSURLSessionWebSocketMessage *, NSError *))handler { [_session _apxEnqueue:^{ handler(nil, [self _apxNone]); }]; }
-- (void)sendPingWithPongReceiveHandler:(void (^)(NSError *))handler { [_session _apxEnqueue:^{ handler([self _apxNone]); }]; }
-- (void)cancelWithCloseCode:(NSURLSessionWebSocketCloseCode)code reason:(NSData *)reason {
-  _closeCode = code, _closeReason = [reason copy];
-  [self cancel];
-}
 @end
 @implementation NSURLSessionDownloadTask
 - (void)cancelByProducingResumeData:(void (^)(NSData *))handler {

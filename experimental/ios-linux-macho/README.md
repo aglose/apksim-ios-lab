@@ -7,7 +7,7 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). OpenGL ES, Metal, web sockets and video are not there either, a web view shows only the text of a page and a
+that it uses ("Swift" below). OpenGL ES, Metal and video are not there either, a web view shows only the text of a page and a
 map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
@@ -226,10 +226,20 @@ The Objective-C checks need no Swift libraries.
   key agreement with HKDF and X9.63, AES key wrap and HPKE, against the vectors of RFC 3394, 5869, 5903, 6979, 7748, 9180 and 9500, and
   damaged keys. There is no Secure Enclave: `isAvailable` is false and making a key there throws, with an error that is a guess, as are
   the errors for points beside a curve. ML-KEM, ML-DSA and X-Wing are not there. This is a test process with no key isolation.
-- **Network** has path monitoring, TCP connections, listeners and connected UDP. CheckNW sends data both ways
+- **Network** has path monitoring, TCP connections (with TLS as a client), listeners and connected UDP. CheckNW sends data both ways
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
-  an idle connection is up to the caller. TLS fails without falling back to plaintext. Bonjour, protocol framers and UDP listeners cannot run.
+  an idle connection is up to the caller. A listener with TLS, DTLS, protocol framers and UDP listeners are refused, each with a gap. Like the
+  app's own sockets, an `NWConnection` does not go through `--ios-net-proxy`.
+- **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
+  The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
+  message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no
+  compression. UNDOCUMENTED: that a redirection is followed, and which errors a broken connection has. `apps/CheckSockets` uses both against a
+  server of ours, and `tests/websocket.py` checks the frames, whole and damaged, under the sanitizers.
+- **Bonjour** (`NWBrowser`, `NWListener.service`, `NetService`, `NetServiceBrowser`) knows the services of the apps that run with the same `--state` folder,
+  and never asks the network: nothing leaves the machine, and `includePeerToPeer` is a gap. As on a phone the type has to be in the app's
+  `NSBonjourServices`, and the user is asked once (`local-network` in `permission` and `--permissions`). A name that is taken gets a number. The
+  domain is `local.` only. `apps/CheckNearby` has two apps that find and call each other, one that is killed, and a stranger.
 - **Compression** supports raw DEFLATE for COMPRESSION_ZLIB, Brotli, XZ for COMPRESSION_LZMA and framed
   LZ4 through both C streams and Swift filters. Raw LZ4 is buffer-only. Linux builds need zlib1g-dev,
   libbrotli-dev, liblzma-dev and liblz4-dev. The XZ decoder allows 128 MiB of working memory. Framed LZ4
@@ -257,7 +267,7 @@ The Objective-C checks need no Swift libraries.
   CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island
   regions. There is no widget host to render their content or execute the controls.
 - **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
-- **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
+- **CheckUnavailable** checks BackgroundTasks, Sign in with Apple, CoreSpotlight and OSLog. The runner cannot
   schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
   as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
   without a recorder. The archive format is local. The runner tracks consumed intervals without validating
@@ -287,6 +297,7 @@ python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run    
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
+python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
 python3 swift/check_swiftui.py        # the names that apps import of SwiftUI; tests/layouts.py compares its layouts with Xcode's
 SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on Linux itself, without the runner
 python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,
