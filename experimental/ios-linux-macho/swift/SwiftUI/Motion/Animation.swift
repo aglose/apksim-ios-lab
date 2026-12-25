@@ -15,7 +15,7 @@ extension CustomAnimation {
 }
 public protocol AnimationStateKey { associatedtype Value; static var defaultValue: Value { get } }
 /// What one animation of one value keeps from frame to frame.
-public struct AnimationState<Value: VectorArithmetic> {                          // LAYOUT: guess
+public struct AnimationState<Value: VectorArithmetic> {                          // LAYOUT: apps ask the library for it
   private var values: [ObjectIdentifier: Any] = [:]
   public init() {}
   public subscript<K: AnimationStateKey>(key: K.Type) -> K.Value {
@@ -23,7 +23,7 @@ public struct AnimationState<Value: VectorArithmetic> {                         
     set { values[ObjectIdentifier(key)] = newValue }
   }
 }
-public struct AnimationContext<Value: VectorArithmetic> {                        // LAYOUT: guess
+public struct AnimationContext<Value: VectorArithmetic> {                        // LAYOUT: apps ask the library for it
   public var state: AnimationState<Value>
   /// Set by the animation: what is left does not count for those who wait for its end.
   public var isLogicallyComplete = false

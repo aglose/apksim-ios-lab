@@ -7,7 +7,7 @@ import UIKit
         Progress.phase = phase
         wrappers(); structure(); containers(); leaves(); styles(); drawing(); modifiers(); small(); gestures(); scenes()
         combineTypes(); foundationTypes(); graphicsTypes(); uikitTypes()
-        if #available(iOS 16.0, *) { types16(); foundationTypes16() }
+        if #available(iOS 16.0, *) { types16(); foundationTypes16(); chartTypes() }
         if #available(iOS 16.4, *) { types16_4() }
         if #available(iOS 17.0, *) { types17(); foundationTypes17() }
         #if compiler(>=6.0)
@@ -18,7 +18,7 @@ import UIKit
         #endif
         wrapperValues(); structureValues(); containerValues(); leafValues(); drawingValues(); shapeValues(); modifierValues(); environmentValues()
         effectValues(); smallValues(); gestureValues(); frameworkValues()
-        if #available(iOS 16.0, *) { values16() }
+        if #available(iOS 16.0, *) { values16(); chartValues() }
         if #available(iOS 17.0, *) { values17() }
     }
 }
