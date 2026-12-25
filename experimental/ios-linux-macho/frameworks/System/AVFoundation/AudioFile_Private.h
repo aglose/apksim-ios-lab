@@ -1,4 +1,4 @@
-// What a sound file says about itself; nothing decodes the samples.
+// What a sound file says about itself, and where its samples are.
 #import <CoreAudioTypes/CoreAudioTypes.h>
 #import <Foundation/Foundation.h>
 #include "MediaFile.h"
@@ -9,5 +9,6 @@ typedef struct {
   double bytes;   // of the sound
   BOOL bigEndian, isFloat;
 } ApxAudioInfo;
+BOOL ApxAudioSamples(NSData *file, ApxSamples **out);  // of PCM, MP3 and ADTS without a container of MPEG-4's; for ApxMediaSamplesClose
 OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info);  // 0, or the error that AudioFile functions give
 UInt32 ApxAudioFormatOf(const ApxMediaTrack *t);  // kAudioFormat... of a sound track, or its own code for what has none

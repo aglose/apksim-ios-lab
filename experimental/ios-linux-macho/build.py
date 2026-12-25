@@ -174,7 +174,7 @@ def tbd(path, framework, names):
 
 def build_frameworks():
     srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
-    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h"]])
+    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h", HERE / "runtime" / "media_decoder.h"]])
 
     # The parts' private headers, by name alone.
     private = [x for d in sorted({h.parent for h in (HERE / "frameworks").rglob("*.h")}) for x in ("-iquote", d)]

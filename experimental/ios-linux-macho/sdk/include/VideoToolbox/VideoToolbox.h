@@ -1,6 +1,7 @@
 #ifndef APX_VIDEOTOOLBOX_H
 #define APX_VIDEOTOOLBOX_H
-// The runner has no video codecs: a session is not made, with the error of a device that lacks the codec.
+// The runner has no encoders, and decoders with the plugin "video" (PLUGINS.md). Without them a session is not made, with the error of a device that
+// lacks the codec.
 #include <CoreMedia/CoreMedia.h>
 CF_ASSUME_NONNULL_BEGIN
 CF_EXTERN_C_BEGIN
@@ -11,6 +12,12 @@ typedef uint32_t VTEncodeInfoFlags, VTDecodeInfoFlags, VTDecodeFrameFlags;
 enum {
   kVTPropertyNotSupportedErr = -12900, kVTPropertyReadOnlyErr = -12901, kVTParameterErr = -12902, kVTInvalidSessionErr = -12903, kVTAllocationFailedErr = -12904,
   kVTCouldNotFindVideoDecoderErr = -12906, kVTCouldNotCreateInstanceErr = -12907, kVTCouldNotFindVideoEncoderErr = -12908,
+  kVTVideoDecoderBadDataErr = -12909, kVTVideoDecoderUnsupportedDataFormatErr = -12910, kVTVideoDecoderMalfunctionErr = -12911, kVTPixelTransferNotSupportedErr = -12905,
+};
+enum {  // GUESS: the values, which the documentation does not give
+  kVTDecodeFrame_EnableAsynchronousDecompression = 1u << 0, kVTDecodeFrame_DoNotOutputFrame = 1u << 1, kVTDecodeFrame_1xRealTimePlayback = 1u << 2,
+  kVTDecodeFrame_EnableTemporalProcessing = 1u << 3,
+  kVTDecodeInfo_Asynchronous = 1u << 0, kVTDecodeInfo_FrameDropped = 1u << 1, kVTDecodeInfo_ImageBufferModifiable = 1u << 2,
 };
 typedef void (*VTCompressionOutputCallback)(void *_Nullable outputCallbackRefCon, void *_Nullable sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags infoFlags,
                                             CMSampleBufferRef _Nullable sampleBuffer);

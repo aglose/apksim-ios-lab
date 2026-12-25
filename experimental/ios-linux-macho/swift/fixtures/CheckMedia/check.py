@@ -1,5 +1,5 @@
 """AVFoundation's Swift side, and VideoPlayer with its controls."""
-GAPS = {"AVFoundation: video pictures (no decoder in this build)"}
+GAPS = {'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)'}
 
 
 def check(app):

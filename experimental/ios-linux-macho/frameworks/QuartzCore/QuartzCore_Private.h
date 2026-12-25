@@ -195,6 +195,7 @@ id ApxValueSubtract(id a, id b);
 CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, double velocity);
 
 // ---- Particles (CAEmitterLayer.m) ----
+int ApxFilmsState(void);     // of AVFoundation's layers: 1 while one plays, 2 when it has a new picture. Both are without an end
 int ApxEmittersState(void);  // as ApxAnimationsState: 1 while one goes on emitting, 2 while the last particles fade
 
 // ---- Transactions (CATransaction.m) ----

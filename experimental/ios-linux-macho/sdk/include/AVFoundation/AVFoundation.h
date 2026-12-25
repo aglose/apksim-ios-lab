@@ -259,7 +259,7 @@ typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
 typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGImageRef _Nullable image,
                                                        CMTime actualTime, AVAssetImageGeneratorResult result,
                                                        NSError *_Nullable error);
-@interface AVAssetImageGenerator : NSObject  // every picture fails with AVErrorDecoderNotFound
+@interface AVAssetImageGenerator : NSObject  // every picture fails with AVErrorDecoderNotFound without the plugin "video"
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset;
 - (instancetype)initWithAsset:(AVAsset *)asset;
 @property (nonatomic, readonly) AVAsset *asset;
@@ -278,7 +278,46 @@ typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGI
 - (void)cancelAllCGImageGeneration;
 @end
 
-// ---- Playing: time passes; the pictures are not decoded, and there is no loudspeaker ----
+// ---- Reading samples: as they are in the file, or decoded with the plugin "video" ----
+typedef NS_ENUM(NSInteger, AVAssetReaderStatus) {
+  AVAssetReaderStatusUnknown = 0,
+  AVAssetReaderStatusReading = 1,
+  AVAssetReaderStatusCompleted = 2,
+  AVAssetReaderStatusFailed = 3,
+  AVAssetReaderStatusCancelled = 4,
+} NS_SWIFT_NAME(AVAssetReader.Status);
+@interface AVAssetReaderOutput : NSObject
+@property (nonatomic, readonly) AVMediaType mediaType;
+@property (nonatomic) BOOL alwaysCopiesSampleData;
+@property (nonatomic) BOOL supportsRandomAccess;
+- (nullable CMSampleBufferRef)copyNextSampleBuffer CF_RETURNS_RETAINED;
+- (void)resetForReadingTimeRanges:(NSArray<NSValue *> *)timeRanges;
+- (void)markConfigurationAsFinal;
+@end
+@interface AVAssetReaderTrackOutput : AVAssetReaderOutput
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)assetReaderTrackOutputWithTrack:(AVAssetTrack *)track outputSettings:(nullable NSDictionary<NSString *, id> *)outputSettings;
+- (instancetype)initWithTrack:(AVAssetTrack *)track outputSettings:(nullable NSDictionary<NSString *, id> *)outputSettings;
+@property (nonatomic, readonly) AVAssetTrack *track;
+@property (nonatomic, readonly, nullable) NSDictionary<NSString *, id> *outputSettings;
+@property (nonatomic, copy) NSString *audioTimePitchAlgorithm;
+@end
+@interface AVAssetReader : NSObject
+- (instancetype)init NS_UNAVAILABLE;
++ (nullable instancetype)assetReaderWithAsset:(AVAsset *)asset error:(NSError *_Nullable *_Nullable)outError;
+- (nullable instancetype)initWithAsset:(AVAsset *)asset error:(NSError *_Nullable *_Nullable)outError;
+@property (nonatomic, readonly) AVAsset *asset;
+@property (readonly) AVAssetReaderStatus status;
+@property (readonly, nullable) NSError *error;
+@property (nonatomic) CMTimeRange timeRange;
+@property (nonatomic, readonly) NSArray<AVAssetReaderOutput *> *outputs;
+- (BOOL)canAddOutput:(AVAssetReaderOutput *)output;
+- (void)addOutput:(AVAssetReaderOutput *)output;
+- (BOOL)startReading;
+- (void)cancelReading;
+@end
+
+// ---- Playing: time passes; there are pictures with the plugin "video", and there is no loudspeaker ----
 typedef NS_ENUM(NSInteger, AVPlayerItemStatus) {
   AVPlayerItemStatusUnknown = 0,
   AVPlayerItemStatusReadyToPlay = 1,
@@ -337,6 +376,27 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 @interface AVPlayerItemErrorLog : NSObject <NSCopying>
 @property (nonatomic, readonly) NSArray<AVPlayerItemErrorLogEvent *> *events;
 @end
+@class AVPlayerItemOutput;
+@protocol AVPlayerItemOutputPullDelegate <NSObject>
+@optional
+- (void)outputMediaDataWillChange:(AVPlayerItemOutput *)sender;
+- (void)outputSequenceWasFlushed:(AVPlayerItemOutput *)output;
+@end
+@interface AVPlayerItemOutput : NSObject
+- (CMTime)itemTimeForHostTime:(CFTimeInterval)hostTimeInSeconds;
+- (CMTime)itemTimeForMachAbsoluteTime:(int64_t)machAbsoluteTime;
+@property (nonatomic) BOOL suppressesPlayerRendering;
+@end
+@interface AVPlayerItemVideoOutput : AVPlayerItemOutput  // BGRA, 420v, 420f and x420
+- (instancetype)initWithPixelBufferAttributes:(nullable NSDictionary<NSString *, id> *)pixelBufferAttributes;
+- (instancetype)initWithOutputSettings:(nullable NSDictionary<NSString *, id> *)outputSettings;
+- (BOOL)hasNewPixelBufferForItemTime:(CMTime)itemTime;
+- (nullable CVPixelBufferRef)copyPixelBufferForItemTime:(CMTime)itemTime itemTimeForDisplay:(nullable CMTime *)outItemTimeForDisplay CF_RETURNS_RETAINED;
+- (void)setDelegate:(nullable id<AVPlayerItemOutputPullDelegate>)delegate queue:(nullable dispatch_queue_t)delegateQueue;
+- (void)requestNotificationOfMediaDataChangeWithAdvanceInterval:(NSTimeInterval)interval;
+@property (nonatomic, readonly, weak, nullable) id<AVPlayerItemOutputPullDelegate> delegate;
+@property (nonatomic, readonly, nullable) dispatch_queue_t delegateQueue;
+@end
 @interface AVPlayerItem : NSObject <NSCopying>
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)playerItemWithURL:(NSURL *)URL;
@@ -384,6 +444,9 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 - (void)selectMediaOption:(nullable AVMediaSelectionOption *)mediaSelectionOption inMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
 - (void)selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
 @property (nonatomic, copy) NSArray<AVMetadataItem *> *externalMetadata;
+- (void)addOutput:(AVPlayerItemOutput *)output;
+- (void)removeOutput:(AVPlayerItemOutput *)output;
+@property (nonatomic, readonly) NSArray<AVPlayerItemOutput *> *outputs;
 @end
 typedef NS_ENUM(NSInteger, AVPlayerStatus) { AVPlayerStatusUnknown, AVPlayerStatusReadyToPlay, AVPlayerStatusFailed }
     NS_SWIFT_NAME(AVPlayer.Status);
@@ -501,7 +564,7 @@ typedef NS_ENUM(NSInteger, AVPlayerLooperItemOrdering) {
 @property (nonatomic, readonly) NSInteger loopCount;
 @property (nonatomic, readonly) NSArray<AVPlayerItem *> *loopingPlayerItems;
 @end
-@interface AVPlayerLayer : CALayer  // where a picture would be it says that there is no decoder
+@interface AVPlayerLayer : CALayer  // without the plugin "video" it says where a picture would be that there is no decoder
 + (AVPlayerLayer *)playerLayerWithPlayer:(nullable AVPlayer *)player;
 @property (nonatomic, nullable) AVPlayer *player;
 @property (copy) AVLayerVideoGravity videoGravity;

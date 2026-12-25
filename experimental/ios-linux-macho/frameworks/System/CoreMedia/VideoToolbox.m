@@ -14,21 +14,10 @@ OSStatus VTCompressionSessionEncodeFrame(VTCompressionSessionRef s, CVImageBuffe
   return kVTInvalidSessionErr;
 }
 OSStatus VTCompressionSessionCompleteFrames(VTCompressionSessionRef s, CMTime until) { return kVTInvalidSessionErr; }
-OSStatus VTDecompressionSessionCreate(CFAllocatorRef a, CMVideoFormatDescriptionRef format, CFDictionaryRef decoder, CFDictionaryRef image,
-                                      const VTDecompressionOutputCallbackRecord *callback, VTDecompressionSessionRef *out) {
-  apx_gap("VideoToolbox: no video decoder");
-  if (out) *out = NULL;
-  return kVTCouldNotFindVideoDecoderErr;
-}
-void VTDecompressionSessionInvalidate(VTDecompressionSessionRef s) {}
-OSStatus VTDecompressionSessionDecodeFrame(VTDecompressionSessionRef s, CMSampleBufferRef b, VTDecodeFrameFlags flags, void *context, VTDecodeInfoFlags *out) { return kVTInvalidSessionErr; }
-OSStatus VTDecompressionSessionFinishDelayedFrames(VTDecompressionSessionRef s) { return kVTInvalidSessionErr; }
-OSStatus VTDecompressionSessionWaitForAsynchronousFrames(VTDecompressionSessionRef s) { return kVTInvalidSessionErr; }
-Boolean VTDecompressionSessionCanAcceptFormatDescription(VTDecompressionSessionRef s, CMFormatDescriptionRef format) { return false; }
-Boolean VTIsHardwareDecodeSupported(CMVideoCodecType codec) { return false; }
-OSStatus VTSessionSetProperty(VTSessionRef s, CFStringRef key, CFTypeRef value) { return kVTInvalidSessionErr; }
-OSStatus VTSessionSetProperties(VTSessionRef s, CFDictionaryRef properties) { return kVTInvalidSessionErr; }
-OSStatus VTSessionCopyProperty(VTSessionRef s, CFStringRef key, CFAllocatorRef a, void *out) { return kVTInvalidSessionErr; }
+// A decoder has no property that changes anything here.
+OSStatus VTSessionSetProperty(VTSessionRef s, CFStringRef key, CFTypeRef value) { return s ? kVTPropertyNotSupportedErr : kVTInvalidSessionErr; }
+OSStatus VTSessionSetProperties(VTSessionRef s, CFDictionaryRef properties) { return s ? kVTPropertyNotSupportedErr : kVTInvalidSessionErr; }
+OSStatus VTSessionCopyProperty(VTSessionRef s, CFStringRef key, CFAllocatorRef a, void *out) { return s ? kVTPropertyNotSupportedErr : kVTInvalidSessionErr; }
 OSStatus VTCopySupportedPropertyDictionaryForEncoder(int32_t width, int32_t height, CMVideoCodecType codec, CFDictionaryRef encoder, CFStringRef *name, CFDictionaryRef *properties) {
   apx_gap("VideoToolbox: no video encoder");
   if (name) *name = NULL;

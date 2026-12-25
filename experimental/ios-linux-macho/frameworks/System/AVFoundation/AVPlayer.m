@@ -1,4 +1,4 @@
-// Players: time passes and everything that depends on it happens, but no picture is decoded and nothing is heard.
+// Players: time passes and everything that depends on it happens. The pictures are Film.m's; nothing is heard.
 #import "AVPlayer_Private.h"
 
 #define K(type, name) type const name = @ #name;
@@ -146,6 +146,14 @@ static void enlist(AVPlayer *player) {
     else [self->_layers removeObject:layer];
   });
 }
+- (void)_apxSees:(AVPlayerItem *)item {
+  if (item != _currentItem) return;
+  [self _apxTellLayers];
+  if (!item._apxRuns) [self _apxMoveLayers];
+}
+- (void)_apxMoveLayers {
+  for (AVPlayerLayer *l in _layers.allObjects) [l _apxMoved];
+}
 - (void)_apxTellLayers {
   for (AVPlayerLayer *l in _layers.allObjects) [l _apxPlayerChanged];
 }
@@ -235,6 +243,7 @@ static void enlist(AVPlayer *player) {
   if (run) _hostStart = 0;
   _running = run;
   if (turned) {
+    [self _apxMoveLayers];
     for (ApxTimeObserver *o in _observers) o->_next = NAN;
     if (item) _seen = item->_place;
     if (item && !item->_seeking) [self _apxTellTime];
@@ -339,6 +348,7 @@ static void enlist(AVPlayer *player) {
   _hostStart = 0;
   [self _apxUpdate];
   _seen = item->_place;
+  [self _apxMoveLayers];
   if (!over) [self _apxTellTime];
 }
 - (void)_apxNext {}
@@ -356,6 +366,7 @@ static void enlist(AVPlayer *player) {
   ApxOnMainNow(^{
     [old _apxRun:0 from:0];
     [old _apxDropSeek];
+    [old _apxDropScreen];
     if (self->_currentItem != item) return;
     self->_running = self->_hostStart = 0;
     [self _apxUpdate];

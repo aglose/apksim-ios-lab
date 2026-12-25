@@ -2,7 +2,7 @@ EXITS = 0
 GAPS = {
     "AudioToolbox: AudioConverterNew (AVAudioConverter converts PCM)",
     "AudioToolbox: audio units",
-    "VideoToolbox: no video decoder",
+    'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)',
     "VideoToolbox: no video encoder",
 }
 

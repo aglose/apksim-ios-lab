@@ -1,7 +1,7 @@
-// Where a film would be seen. It is as large as the film would be, black, and says why there is nothing in it.
+// Where a film is seen. Without a decoder for it, it is as large as the film would be, black, and says why there is nothing in it.
 #import "../../QuartzCore/QuartzCore_Private.h"
 #import "../../CoreGraphics/CGPrivate.h"
-#import "AVPlayer_Private.h"
+#import "Film.h"
 
 AVLayerVideoGravity const AVLayerVideoGravityResize = @"AVLayerVideoGravityResize", AVLayerVideoGravityResizeAspect = @"AVLayerVideoGravityResizeAspect",
                           AVLayerVideoGravityResizeAspectFill = @"AVLayerVideoGravityResizeAspectFill";
@@ -12,7 +12,6 @@ CGRect AVMakeRectWithAspectRatioInsideRect(CGSize ratio, CGRect r) {
   double w = ratio.width * scale, h = ratio.height * scale;
   return CGRectMake(r.origin.x + (r.size.width - w) / 2, r.origin.y + (r.size.height - h) / 2, w, h);
 }
-void ApxMediaNoPictures(void) { apx_gap("AVFoundation: video pictures (no decoder in this build)"); }
 
 @implementation AVPlayerLayer {
   AVPlayer *_player;
@@ -20,6 +19,7 @@ void ApxMediaNoPictures(void) { apx_gap("AVFoundation: video pictures (no decode
   NSString *_film;  // "H.264 1280x720" of the item that is ready, or nil
   CGSize _size;
 }
+static NSHashTable<AVPlayerLayer *> *gShown;  // those with a player; the main thread's
 + (AVPlayerLayer *)playerLayerWithPlayer:(AVPlayer *)player {
   AVPlayerLayer *l = [self layer];
   l.player = player;
@@ -42,7 +42,12 @@ void ApxMediaNoPictures(void) { apx_gap("AVFoundation: video pictures (no decode
   [_player _apxLayer:self added:NO];
   _player = player;
   [player _apxLayer:self added:YES];
-  ApxOnMainNow(^{ [self _apxPlayerChanged]; });
+  ApxOnMainNow(^{
+    if (!gShown) gShown = [NSHashTable weakObjectsHashTable];
+    if (self->_player) [gShown addObject:self];
+    else [gShown removeObject:self];
+    [self _apxPlayerChanged];
+  });
 }
 - (AVLayerVideoGravity)videoGravity { return _gravity ?: AVLayerVideoGravityResizeAspect; }
 - (void)setVideoGravity:(AVLayerVideoGravity)gravity {
@@ -53,7 +58,7 @@ void ApxMediaNoPictures(void) { apx_gap("AVFoundation: video pictures (no decode
 - (void)_apxPlayerChanged {
   AVPlayerItem *item = _player.currentItem;
   NSString *film = item._apxReady ? item.asset._apxPictureName : nil;
-  if (film) ApxMediaNoPictures();
+  ApxFilmScreen *screen = film ? item._apxScreen : nil;
   CGSize size = film ? item.presentationSize : _size;  // the name does not say how a film is turned
   if ((film != _film && ![film isEqual:_film]) || !CGSizeEqualToSize(size, _size)) {
     id<CAAction> action = ApxLayerWillChange(self, @"contents");
@@ -61,8 +66,31 @@ void ApxMediaNoPictures(void) { apx_gap("AVFoundation: video pictures (no decode
     _size = size;
     ApxLayerDidChange(self, @"contents", action);
   }
-  // YES although no picture ever comes: an app shows what waits for this, and takes its spinner away.
-  if (_readyForDisplay != (film != nil)) SET_KEY(self, "readyForDisplay", _readyForDisplay = film != nil);
+  // When the first picture is there. YES also when none will ever come: an app shows what waits for this, and takes its spinner away.
+  BOOL ready = film && (!screen || [screen pictureAt:item._apxPlace patience:0] || screen.failed);
+  if (_readyForDisplay != ready) {
+    SET_KEY(self, "readyForDisplay", _readyForDisplay = ready);
+    [self _apxMoved];
+  }
+}
+- (void)_apxMoved {
+  if (!_film) return;
+  id<CAAction> action = ApxLayerWillChange(self, @"contents");
+  ApxLayerDidChange(self, @"contents", action);
+}
+// For QuartzCore's clock: 0, nothing plays where somebody could see it; 1, something does; 2, and there is a new picture of it. A film is as
+// endless as an animation that repeats: nobody waits for it.
+int ApxFilmsState(void) {
+  int state = 0;
+  for (AVPlayerLayer *l in gShown.allObjects) {
+    AVPlayerItem *item = l->_player.currentItem;
+    ApxFilmScreen *screen = item ? item->_screen : nil;
+    if (!l->_film || !screen || screen.failed || !item._apxRuns || !ApxLayerRoot(l)->_isRoot) continue;
+    BOOL shown = YES;
+    for (CALayer *up = l; up; up = up->_superlayer) shown &= !up->_v.hidden;
+    if (shown) state = MAX(state, [screen turns:item._apxPlace] ? 2 : 1);
+  }
+  return state;
 }
 - (CGRect)videoRect {
   if (!_film) return CGRectZero;
@@ -75,13 +103,38 @@ void ApxMediaNoPictures(void) { apx_gap("AVFoundation: video pictures (no decode
 }
 - (BOOL)_apxHasOwnContent { return _film != nil; }
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha {
-  CGRect b = self.bounds, r = CGRectIntersection(self.videoRect, b);
+  CGRect b = self.bounds, whole = self.videoRect, r = CGRectIntersection(whole, b);
   if (!_film || CGRectIsEmpty(r)) return;
+  AVPlayerItem *item = _player.currentItem;
+  ApxFilmScreen *screen = item._apxScreen;
+  if (item._apxCovered) return;
+  // A film whose loader needs the main thread, which is this one, must not be waited for.
+  ApxFilmPicture *p = [screen pictureAt:item._apxPlace patience:item.asset._apxNeedsMain ? 0 : apx_render_patience()];
+  if (screen && !p && !screen.failed) return;
   cairo_rectangle(cr, r.origin.x, r.origin.y, r.size.width, r.size.height);
   cairo_clip(cr);
+  AVAssetTrack *track = item.asset._apxPicture;
+  CGSize own = track.naturalSize;
+  CGAffineTransform turn = track.preferredTransform;
+  CGRect turned = CGRectApplyAffineTransform((CGRect){CGPointZero, own}, turn);
+  if (p && turned.size.width > 0 && turned.size.height > 0) {
+    double kx = whole.size.width / turned.size.width, ky = whole.size.height / turned.size.height, dx = 1, zero = 0, dy = 0, dy1 = 1;
+    cairo_user_to_device_distance(cr, &dx, &zero);
+    cairo_user_to_device_distance(cr, &dy, &dy1);
+    double k = MAX(kx, ky) * MAX(hypot(dx, zero), hypot(dy, dy1));
+    CGSize room = CGSizeMake(own.width * k, own.height * k);
+    void *surface = [p surfaceFor:room];
+    [screen drawn:p room:room];
+    if (!surface) return;
+    cairo_translate(cr, whole.origin.x, whole.origin.y);
+    cairo_scale(cr, kx, ky);
+    cairo_translate(cr, -turned.origin.x, -turned.origin.y);
+    ApxFilmPaint(cr, surface, own, turn, alpha);
+    return;
+  }
   cairo_set_source_rgba(cr, 0, 0, 0, alpha);
   cairo_paint(cr);
-  NSString *text = [@"No video decoder: " stringByAppendingString:_film];
+  NSString *text = [screen ? @"Cannot be decoded: " : @"No video decoder: " stringByAppendingString:_film];
   NSDictionary *how = @{NSFontAttributeName : [UIFont systemFontOfSize:11], NSForegroundColorAttributeName : [UIColor colorWithWhite:0.6 alpha:alpha]};
   CGSize size = [text sizeWithAttributes:how];
   CGContextRef ctx = ApxCGContextCreateWithCairo(cr, self.contentsScale);

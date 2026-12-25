@@ -90,7 +90,7 @@ static void frame(void *unused) {
   }
 }
 static void updateTimer(void) {
-  BOOL runs = movement() != 0;
+  BOOL runs = movement() != 0 || ApxFilmsState() != 0;
   for (CADisplayLink *l in gLinks) runs |= [l _apxRuns];
   if (runs && !gTimer) {
     gTimer = apx_timer_start((floor(apx_now() / FRAME) + 1) * FRAME, FRAME, frame, NULL);
@@ -105,7 +105,7 @@ void ApxCAFrameNow(void) {
   double shown = fmin(now, floor(now / FRAME + 1e-3) * FRAME);
   for (CADisplayLink *l in [gLinks copy]) [l _apxFire:shown];
   int state = movement();
-  if (state == 1) gOnlyEndless = 1;
+  if (state == 1 || (!state && ApxFilmsState() == 2)) gOnlyEndless = 1;
   else if (state) gNeedsRender = 1;
   ApxAnimationsStep(now);
   updateTimer();

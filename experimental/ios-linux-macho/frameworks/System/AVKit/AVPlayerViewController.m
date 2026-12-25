@@ -95,7 +95,7 @@ static NSString *clockText(double seconds) {
 }
 - (void)setPixelBufferAttributes:(NSDictionary *)attributes {
   _pixelBufferAttributes = [attributes copy];
-  if (attributes) apx_gap("AVPlayerViewController: pixelBufferAttributes (there are no pictures)");
+  if (attributes) apx_gap("AVPlayerViewController: pixelBufferAttributes (they change nothing)");
 }
 + (NSSet *)keyPathsForValuesAffectingValueForKey:(NSString *)key {
   return [key isEqual:@"readyForDisplay"] ? [NSSet setWithObject:@"_apxLayer.readyForDisplay"] : [super keyPathsForValuesAffectingValueForKey:key];

@@ -14,7 +14,7 @@ import make_media as mm
 
 CLIPS = pathlib.Path(__file__).parent / "Resources"
 GAPS = {
-    "AVFoundation: video pictures (no decoder in this build)",
+    "decoders for video and sound (the plugin \"video\" is not there: PLUGINS.md)",
     "AVFoundation: video of the kind 'vp09'",
     "AVFoundation: protected media (no FairPlay and no other keys)",
     "AVFoundation: a sound without an end (a radio station: its time passes, nothing is loaded)",
@@ -23,7 +23,7 @@ GAPS = {
     "AVPlayerViewController: picture in picture",
     "AVPlayerViewController: full screen for a player inside another view",
     "AVPlayerViewController: its delegate (it is told nothing)",
-    "AVPlayerViewController: pixelBufferAttributes (there are no pictures)",
+    "AVPlayerViewController: pixelBufferAttributes (they change nothing)",
     "AVFoundation: HTTP Live Streaming (playlists are not read)",
 }
 asked = []
