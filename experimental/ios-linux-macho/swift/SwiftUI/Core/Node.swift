@@ -74,6 +74,7 @@ open class _ApxNode {
   public private(set) final var asked = ProposedViewSize.unspecified
   public final func size(_ p: ProposedViewSize) -> CGSize {
     if let s = sizes[p] { return s }
+    _apxCount(.measured)
     let s = measure(p); sizes[p] = s; return s
   }
   /// What a node answers to a proposal. Never called twice for the same one unless something changed.
@@ -83,7 +84,7 @@ open class _ApxNode {
     if !isAlive { return }                          // it would ask a host that may be gone
     let p = p ?? ProposedViewSize(r.size)
     if placed == r && asked == p { return }
-    placed = r; asked = p; arrange(r)
+    _apxCount(.placed); placed = r; asked = p; arrange(r)
   }
   open func arrange(_ r: CGRect) { alone?.place(r, asked) }
   /// The one element of a node that is only structure.
@@ -154,6 +155,7 @@ open class _ApxNode {
 
   /// nil where nothing below sets one.
   open func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
+    _apxCount(.preferences)
     var r: K.Value?
     for c in below { if let v = c.preference(k) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }
     return r

@@ -74,6 +74,7 @@ public final class _ApxBodyNode<V: View>: _ApxNode {
   }
   public override func update() {
     var v = now
+    _apxCount(.bodies)
     only(_apxTracking(self) { _apxAttachProperties(of: &v, self); return v.body }, context)
   }
 }
@@ -141,6 +142,7 @@ final class _ApxModifierNode<M: ViewModifier>: _ApxNode {
   }
   override func update() {
     var m = now
+    _apxCount(.bodies)
     only(_apxTracking(self) { _apxAttachProperties(of: &m, self); return m.body(content: content) }, context)
   }
 }

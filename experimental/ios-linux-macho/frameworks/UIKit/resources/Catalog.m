@@ -44,6 +44,7 @@ static char kSource;
     NSString *path = [folder stringByAppendingPathComponent:@"Assets.car"];
     NSData *bytes = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
     if (bytes) {
+      apx_count(APX_COUNT_catalogs);
       ApxCar *car = apx_car_open(bytes.bytes, bytes.length);
       if (car) {
         c = [[ApxCatalog alloc] init];
@@ -100,6 +101,7 @@ static void free_pixels(void *info, const void *data, size_t size) { free((void 
   const char *why = NULL;
   double scale = a->scale > 0 ? a->scale : 1;
   if (a->kind == APX_CAR_BITMAP) {
+    apx_count(APX_COUNT_pictures);
     uint8_t *pixels = apx_car_pixels(_car, a, &why);
     if (pixels) {
       size_t row = (size_t)a->width * 4;

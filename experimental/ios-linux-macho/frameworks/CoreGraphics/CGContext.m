@@ -515,6 +515,7 @@ static void blur(cairo_surface_t *s, double sigma, int channels) {
       stride = cairo_image_surface_get_stride(s);
   uint8_t *p = cairo_image_surface_get_data(s);
   if (!p || w < 1 || h < 1) return;
+  apx_count(APX_COUNT_blurs);
   // A wide blur leaves nothing fine to see: it is made of a smaller picture, k times in each direction. The means and the straight
   // lines blur too, with a variance of k * k / 4, which is taken off.
   int k = (int)fmin(sigma / 4, 16);

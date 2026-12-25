@@ -293,6 +293,13 @@ python3 tests/headers.py              # after `build.py frameworks`: every decla
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
 under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.
 
+**What is slow, and what is done for nothing.** Two control commands say it. `counts` gives how often each kind of work was done since the start: SwiftUI's bodies,
+sizes, places, turns and questions for a preference; commits, layouts and displays of layers; texts laid out, symbols, pictures and catalogs decoded,
+blurs, frames. The same step twice, or a step that changes one word, and the difference tells what is repeated though nothing changed; it does not depend on
+the machine, so a check can ask for it (`app.counts()` in `apptest.py`; `tests/native/Counts.swift`).
+`profile start [MS]` and `profile stop FILE` give where the main thread was, as folded stacks for a flame graph; a function of the app's is only `app` there.
+Under emulation what works on every pixel with floating-point numbers is dearest.
+
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
 `tests/host.py`, `tests/control.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
 and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and

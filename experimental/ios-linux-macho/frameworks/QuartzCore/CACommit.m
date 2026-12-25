@@ -124,6 +124,7 @@ void ApxCACommit(void) {
   gEndless += endless;
   if (gBefore) runBefore();
   gCommitting = 1;
+  apx_count(APX_COUNT_commits);
   NSArray<CALayer *> *roots = ApxCARoots ? ApxCARoots() : nil;
   // Drawing may ask for layout and layout for drawing; what is left after a few rounds waits for the next turn.
   for (int round = 0; round < 4; round++) {

@@ -197,7 +197,7 @@ public final class _ApxHost {
     defer { isFlushing = false; _apxLetActions() }
     var again = Set<String>()
     for round in 0 ..< 10 {
-      rounds += 1
+      rounds += 1; _apxCount(.turns)
       if round == 9 { for w in waiting { again.insert(String(String(describing: type(of: w.node)).prefix { $0 != "<" })) }; if needsLayout { again.insert("layout") }; if !stale.isEmpty || rootIsStale { again.insert("views") }; if !following.isEmpty { again.insert("following") } }
       let changed = !waiting.isEmpty || !following.isEmpty || needsLayout || rootIsStale || !stale.isEmpty || looks
       looks = false

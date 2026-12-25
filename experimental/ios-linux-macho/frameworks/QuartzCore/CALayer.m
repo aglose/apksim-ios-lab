@@ -929,6 +929,7 @@ static Way between(CALayer *from, CALayer *to) {
   if ([d respondsToSelector:@selector(layoutSublayersOfLayer:)]) [d layoutSublayersOfLayer:self];
 }
 static void layoutOne(CALayer *l) {
+  apx_count(APX_COUNT_layouts);
   l->_needsLayout = 0;
   BOOL outer = l->_inLayout;
   l->_inLayout = 1;
@@ -1019,6 +1020,7 @@ void ApxCADisplayTree(CALayer *l) {
     [d displayLayer:self];
     return;
   }
+  apx_count(APX_COUNT_displays);
   ApxLayerRemember(self);
   double scale = _v.contentsScale;
   int w = (int)ceil(_v.bounds.size.width * scale - 0.01), h = (int)ceil(_v.bounds.size.height * scale - 0.01);

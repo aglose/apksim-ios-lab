@@ -292,6 +292,10 @@ class App:
                 out[c] = out.get(c, 0) + 1
         return out
 
+    def counts(self):
+        """How much the runner has done of each kind of work so far: `counts` in README.md."""
+        return {k: int(n) for k, n in (p.split("=") for p in self.cmd("counts").split())}
+
     # ---- End ----
     def gaps(self):
         """What the app used and the runner does not implement, in this launch and in the earlier ones; also after its end."""
