@@ -214,6 +214,8 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
           break;
         case APX_WS_CLOSE:
           if (![self _apxWasCancelled]) closeFrame(answers, e.code == 1005 ? 0 : e.code, nil);
+          // First the code: who hears of the end looks at it at once.
+          @synchronized(self) { if (!_closeCode) _closeCode = e.code, _closeReason = data; }
           [self _apxEnd:posix(ENOTCONN)];
           [self _apxTell:data code:e.code];
           return 1;
