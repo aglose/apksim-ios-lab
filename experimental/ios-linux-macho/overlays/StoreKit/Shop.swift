@@ -19,8 +19,23 @@ public enum StoreKitError: Error {
   case unknown, userCancelled, networkError(URLError), systemError(Error), notAvailableInStorefront
   case notEntitled, unsupported, invalidPresentationContext
 }
+// UNDOCUMENTED: the texts of this file's errors.
+extension StoreKitError: LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .unknown: return "Unable to Complete Request"
+    case .userCancelled: return "The request was canceled."
+    case .networkError(let error): return error.localizedDescription
+    case .systemError(let error): return error.localizedDescription
+    case .notAvailableInStorefront: return "The item is not available in this storefront."
+    case .notEntitled: return "The app does not have the entitlement for this request."
+    case .unsupported: return "This device cannot complete the request."
+    case .invalidPresentationContext: return "There is no scene to show the request in."
+    }
+  }
+}
 
-public enum AppStore {
+public enum AppStore: Sendable {
   public struct Environment: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
@@ -38,15 +53,24 @@ public enum AppStore {
   }
 }
 
-public struct Storefront: Identifiable, Hashable, Sendable {
+public struct Storefront: Identifiable, Sendable {
   public let id: String
   public let countryCode: String
   public static var current: Storefront? { get async { unavailable(); return nil } }
 }
 
 @frozen public enum VerificationResult<SignedType> {
-  public enum VerificationError: Error {
+  public enum VerificationError: LocalizedError {
     case invalidCertificateChain, invalidDeviceVerification, invalidEncoding, invalidSignature, missingRequiredProperties
+    public var errorDescription: String? {
+      switch self {
+      case .invalidCertificateChain: return "The certificate chain of the signature is not valid."
+      case .invalidDeviceVerification: return "The signed data is not for this device."
+      case .invalidEncoding: return "The signed data is not encoded as it should be."
+      case .invalidSignature: return "The signature does not match the data."
+      case .missingRequiredProperties: return "The signed data lacks a required property."
+      }
+    }
   }
   case unverified(SignedType, VerificationError)
   case verified(SignedType)
@@ -66,6 +90,16 @@ public struct Storefront: Identifiable, Hashable, Sendable {
 }
 
 extension VerificationResult: Sendable where SignedType: Sendable {}
+extension VerificationResult: Equatable where SignedType: Equatable {}
+extension VerificationResult: Hashable where SignedType: Hashable {}
+extension VerificationResult: CustomDebugStringConvertible {
+  public var debugDescription: String {
+    switch self {
+    case .unverified(let payload, let error): return "unverified (\(error)): \(String(reflecting: payload))"
+    case .verified(let payload): return "verified: \(String(reflecting: payload))"
+    }
+  }
+}
 
 // VerificationResult can also hold an unverified payload. Its JWS is
 // still the original string, independent of the verification outcome.
@@ -79,7 +113,8 @@ extension VerificationResult where SignedType == Product.SubscriptionInfo.Renewa
   public var jwsRepresentation: String { unsafePayloadValue.signedRepresentation }
 }
 
-public struct AppTransaction: Sendable {
+public struct AppTransaction: Hashable, CustomDebugStringConvertible, Sendable {
+  public var debugDescription: String { "AppTransaction(bundleID: \(bundleID), originalAppVersion: \(originalAppVersion), environment: \(environment.rawValue))" }
   fileprivate let signedRepresentation: String
   public let originalAppVersion: String
   public let originalPurchaseDate: Date
@@ -90,7 +125,8 @@ public struct AppTransaction: Sendable {
   }
 }
 
-public struct Product: Identifiable, Hashable, Sendable {
+public struct Product: Identifiable, Hashable, CustomDebugStringConvertible, Sendable {
+  public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) }
   public let id: String
   public let displayName, displayPrice, description: String
   public let price: Decimal
@@ -111,7 +147,8 @@ public struct Product: Identifiable, Hashable, Sendable {
     public static let autoRenewable = Self(rawValue: "Auto-Renewable Subscription")
     public static let nonRenewable = Self(rawValue: "Non-Renewing Subscription")
   }
-  public struct PurchaseOption: Hashable, Sendable {
+  public struct PurchaseOption: Hashable, CustomDebugStringConvertible, Sendable {
+    public var debugDescription: String { "\(value)" }
     private enum Value: Hashable, Sendable {
       case token(UUID), quantity(Int), ask(Bool), custom(String, String)
       case winBack(SubscriptionOffer), plan(SubscriptionInfo.BillingPlanType)
@@ -150,7 +187,11 @@ public struct Product: Identifiable, Hashable, Sendable {
   }
 }
 
-public struct Transaction: Identifiable, Hashable, Sendable {
+public struct Transaction: Identifiable, Hashable, CustomDebugStringConvertible, Sendable {
+  public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) }
+  // UNDOCUMENTED: what makes two the same. Here what the store signed.
+  public static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.signedRepresentation == b.signedRepresentation && a.jsonRepresentation == b.jsonRepresentation }
+  public func hash(into h: inout Hasher) { h.combine(id); h.combine(signedRepresentation) }
   public let id, originalID: UInt64
   public let productID: String
   public let productType: Product.ProductType
@@ -197,13 +238,30 @@ public struct Transaction: Identifiable, Hashable, Sendable {
 // Apps switch on these values and ask for status before they display a paywall,
 // even if the device has never had a transaction.
 extension Product {
-  public enum PurchaseError: Error {
+  public enum PurchaseError: LocalizedError {
     case invalidQuantity, invalidOfferPrice, ineligibleForOffer, productUnavailable, purchaseNotAllowed
     case invalidOfferSignature, invalidOfferIdentifier, missingOfferParameters, paymentMethodBindingConfigurationRequired
+    public var errorDescription: String? {
+      switch self {
+      case .invalidQuantity: return "The quantity is not valid."
+      case .invalidOfferPrice: return "The price of the offer is not valid."
+      case .ineligibleForOffer: return "This account cannot have the offer."
+      case .productUnavailable: return "The product is not available."
+      case .purchaseNotAllowed: return "Purchases are not allowed."
+      case .invalidOfferSignature: return "The signature of the offer is not valid."
+      case .invalidOfferIdentifier: return "The identifier of the offer is not valid."
+      case .missingOfferParameters: return "The offer lacks a parameter."
+      case .paymentMethodBindingConfigurationRequired: return "The payment method has to be set up first."
+      }
+    }
   }
 
-  public struct SubscriptionPeriod: Hashable, Sendable {
-    public enum Unit: Hashable, Sendable { case day, week, month, year }
+  public struct SubscriptionPeriod: Hashable, CustomDebugStringConvertible, Sendable {
+    public enum Unit: Hashable, Comparable, CustomDebugStringConvertible, Sendable {
+      case day, week, month, year
+      public var debugDescription: String { "\(self)" }
+    }
+    public var debugDescription: String { "\(value) \(unit)" + (value == 1 ? "" : "s") }
     public let unit: Unit
     public let value: Int
     public init(unit: Unit, value: Int) { self.unit = unit; self.value = value }
@@ -249,10 +307,12 @@ extension Product {
     public struct CommitmentInfo: Hashable, Sendable {
       public let period: SubscriptionPeriod
     }
-    public struct BillingPlanType: Hashable, Sendable {
-      private let upFrontPayment: Bool
-      public static let monthly = Self(upFrontPayment: false)
-      public static let upFront = Self(upFrontPayment: true)
+    public struct BillingPlanType: RawRepresentable, Hashable, Sendable {
+      // UNDOCUMENTED: the raw values, and those of Message.Reason and NoticeType below: the pages say that there are some, not which.
+      public let rawValue: String
+      public init(rawValue: String) { self.rawValue = rawValue }
+      public static let monthly = Self(rawValue: "MONTHLY")
+      public static let upFront = Self(rawValue: "UP_FRONT")
     }
     public struct PricingTerms: Hashable, Sendable {
       public let commitmentInfo: CommitmentInfo
@@ -261,7 +321,8 @@ extension Product {
       public let billingPlanType: BillingPlanType
       public let subscriptionOffers: [SubscriptionOffer]
     }
-    public struct RenewalInfo: Sendable {
+    public struct RenewalInfo: Hashable, CustomDebugStringConvertible, Sendable {
+      public var debugDescription: String { "RenewalInfo(eligibleWinBackOfferIDs: \(eligibleWinBackOfferIDs))" }
       fileprivate let signedRepresentation: String
       public let eligibleWinBackOfferIDs: [String]
     }
@@ -274,7 +335,7 @@ extension Product {
       public static let inGracePeriod = Self(rawValue: 4)
       public static let revoked = Self(rawValue: 5)
     }
-    public struct Status: Sendable {
+    public struct Status: Hashable, Sendable {
       public let renewalInfo: VerificationResult<RenewalInfo>
       public let transaction: VerificationResult<Transaction>
       public let state: RenewalState
@@ -316,7 +377,7 @@ extension Transaction {
     public static let purchase = Self(rawValue: "PURCHASE")
     public static let renewal = Self(rawValue: "RENEWAL")
   }
-  public enum RefundRequestStatus { case success, userCancelled }
+  public enum RefundRequestStatus: Sendable { case success, userCancelled }
   @MainActor public static func beginRefundRequest(for transactionID: UInt64, in scene: UIWindowScene) async throws -> RefundRequestStatus {
     unavailable()
     throw StoreKitError.unsupported
@@ -335,7 +396,7 @@ extension Storefront {
   public static var updates: Storefronts { unavailable(); return Storefronts() }
 }
 
-public struct PurchaseIntent: Identifiable, Hashable, Sendable {
+public struct PurchaseIntent: Identifiable, Equatable, Sendable {
   public let id: String
   public let product: Product
   public let offer: Product.SubscriptionOffer?
@@ -349,12 +410,13 @@ public struct PurchaseIntent: Identifiable, Hashable, Sendable {
 }
 
 public struct Message: Hashable, Sendable {
-  public struct Reason: Hashable, Sendable {
-    private let name: String
-    public static let billingIssue = Self(name: "billingIssue")
-    public static let priceIncreaseConsent = Self(name: "priceIncreaseConsent")
-    public static let winBackOffer = Self(name: "winBackOffer")
-    public static let generic = Self(name: "generic")
+  public struct Reason: RawRepresentable, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let generic = Self(rawValue: 0)
+    public static let priceIncreaseConsent = Self(rawValue: 1)
+    public static let billingIssue = Self(rawValue: 2)
+    public static let winBackOffer = Self(rawValue: 3)
   }
   public let reason: Reason
   public struct Messages: AsyncSequence, Sendable {
@@ -367,17 +429,26 @@ public struct Message: Hashable, Sendable {
   @MainActor public func display(in scene: UIWindowScene) throws { unavailable(); throw StoreKitError.unsupported }
 }
 
-public enum ExternalPurchaseCustomLink {
-  public enum NoticeType { case browser, withinApp }
-  public enum NoticeResult: Equatable { case cancelled, continued }
-  public struct Token: Sendable { public let value: String }
+public enum ExternalPurchaseCustomLink: Sendable {
+  public enum NoticeType: Int, Sendable { case browser, withinApp }
+  public enum NoticeResult: Equatable, Sendable { case cancelled, continued }
+  public struct Token: Hashable, Sendable { public let value: String }
   public static var isEligible: Bool { get async { unavailable(); return false } }
   public static func token(for type: String) async throws -> Token? { unavailable(); throw StoreKitError.unsupported }
   public static func showNotice(type: NoticeType) async throws -> NoticeResult { unavailable(); throw StoreKitError.unsupported }
 }
 
 extension Transaction {
-  public enum RefundRequestError: Error { case duplicateRequest, ineligible, failed }
+  public enum RefundRequestError: LocalizedError {
+    case duplicateRequest, ineligible, failed
+    public var errorDescription: String? {
+      switch self {
+      case .duplicateRequest: return "A refund was requested already."
+      case .ineligible: return "This purchase cannot be refunded."
+      case .failed: return "The request failed."
+      }
+    }
+  }
   public struct Offer: Hashable, Sendable {
     public struct PaymentMode: RawRepresentable, Hashable, Sendable {
       public let rawValue: String

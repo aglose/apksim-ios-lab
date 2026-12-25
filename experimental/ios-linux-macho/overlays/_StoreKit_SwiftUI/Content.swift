@@ -84,7 +84,7 @@ public struct SubscriptionStoreButtonLabel: Hashable, Sendable {
     public var singleLine: Self { with("singleLine") }
     private func with(_ p: String) -> Self { Self(parts: parts.union([p])) }
 }
-public struct SubscriptionStoreControlBackground: Hashable, Sendable {
+public struct SubscriptionStoreControlBackground: Sendable {
     let name: String
     public static var automatic: Self { Self(name: "automatic") }
     public static var gradientMaterial: Self { Self(name: "gradientMaterial") }
