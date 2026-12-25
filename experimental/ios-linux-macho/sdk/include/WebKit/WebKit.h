@@ -23,25 +23,31 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
   WKErrorJavaScriptAppBoundDomain,
 };
 @class WKWebView, WKUserContentController;
+NS_SWIFT_UI_ACTOR
 @interface WKPreferences : NSObject
 @property (nonatomic) CGFloat minimumFontSize;
 @property (nonatomic) BOOL javaScriptEnabled;
 @property (nonatomic) BOOL javaScriptCanOpenWindowsAutomatically;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKWebpagePreferences : NSObject
 @property (nonatomic) BOOL allowsContentJavaScript;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKProcessPool : NSObject
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKHTTPCookieStore : NSObject
 - (void)getAllCookies:(void (^)(NSArray<NSHTTPCookie *> *))completionHandler;
 - (void)setCookie:(NSHTTPCookie *)cookie completionHandler:(nullable void (^)(void))completionHandler;
 - (void)deleteCookie:(NSHTTPCookie *)cookie completionHandler:(nullable void (^)(void))completionHandler;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKWebsiteDataRecord : NSObject
 @property (nonatomic, readonly, copy) NSString *displayName;
 @property (nonatomic, readonly, copy) NSSet<NSString *> *dataTypes;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKWebsiteDataStore : NSObject
 + (WKWebsiteDataStore *)defaultDataStore;
 + (WKWebsiteDataStore *)nonPersistentDataStore;
@@ -68,12 +74,14 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
   WKUserScriptInjectionTimeAtDocumentStart,
   WKUserScriptInjectionTimeAtDocumentEnd,
 };
+NS_SWIFT_UI_ACTOR
 @interface WKContentWorld : NSObject
-+ (WKContentWorld *)worldWithName:(NSString *)name;
++ (WKContentWorld *)worldWithName:(NSString *)name NS_SWIFT_NAME(world(name:));
 @property (class, nonatomic, readonly) WKContentWorld *pageWorld;
 @property (class, nonatomic, readonly) WKContentWorld *defaultClientWorld;
 @property (nonatomic, readonly, copy, nullable) NSString *name;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKUserScript : NSObject <NSCopying>
 @property (nonatomic, readonly, copy) NSString *source;
 @property (nonatomic, readonly) WKUserScriptInjectionTime injectionTime;
@@ -86,11 +94,13 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
               forMainFrameOnly:(BOOL)forMainFrameOnly
                 inContentWorld:(WKContentWorld *)contentWorld;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKFrameInfo : NSObject <NSCopying>
 @property (nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
 @property (nonatomic, readonly, copy) NSURLRequest *request;
 @property (nonatomic, readonly, weak, nullable) WKWebView *webView;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKScriptMessage : NSObject
 @property (nonatomic, readonly, copy) id body;
 @property (nonatomic, readonly, weak, nullable) WKWebView *webView;
@@ -102,16 +112,19 @@ NS_SWIFT_UI_ACTOR
 @protocol WKScriptMessageHandlerWithReply <NSObject>
 - (void)userContentController:(WKUserContentController *)userContentController
       didReceiveScriptMessage:(WKScriptMessage *)message
-                 replyHandler:(void (^)(id _Nullable reply, NSString *_Nullable errorMessage))replyHandler;
+                 replyHandler:(void (^)(id _Nullable reply, NSString *_Nullable errorMessage))replyHandler NS_SWIFT_ASYNC(3);
 @end
+NS_SWIFT_UI_ACTOR
 @protocol WKScriptMessageHandler <NSObject>
 - (void)userContentController:(WKUserContentController *)userContentController
       didReceiveScriptMessage:(WKScriptMessage *)message;
 @end
 // Rules for what a page may load beside itself. Such things are not loaded here at all, so that lists change nothing.
+NS_SWIFT_UI_ACTOR
 @interface WKContentRuleList : NSObject
 @property (nonatomic, readonly, copy) NSString *identifier;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKContentRuleListStore : NSObject
 + (instancetype)defaultStore;
 + (instancetype)storeWithURL:(NSURL *)url;
@@ -124,6 +137,7 @@ NS_SWIFT_UI_ACTOR
                          completionHandler:(void (^)(NSError *_Nullable))completionHandler;
 - (void)getAvailableContentRuleListIdentifiers:(void (^)(NSArray<NSString *> *_Nullable))completionHandler;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKUserContentController : NSObject
 - (void)addContentRuleList:(WKContentRuleList *)contentRuleList;
 - (void)removeContentRuleList:(WKContentRuleList *)contentRuleList;
@@ -167,6 +181,7 @@ typedef NS_OPTIONS(NSUInteger, WKDataDetectorTypes) {
   WKDataDetectorTypeLink = 1 << 1,
   WKDataDetectorTypeAll = NSUIntegerMax,
 };
+NS_SWIFT_UI_ACTOR
 @interface WKWebViewConfiguration : NSObject <NSCopying>
 @property (nonatomic) WKProcessPool *processPool;
 @property (nonatomic) WKPreferences *preferences;
@@ -183,6 +198,7 @@ typedef NS_OPTIONS(NSUInteger, WKDataDetectorTypes) {
 - (void)setURLSchemeHandler:(nullable id<WKURLSchemeHandler>)urlSchemeHandler forURLScheme:(NSString *)urlScheme;
 - (nullable id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)urlScheme;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKNavigation : NSObject
 @end
 typedef NS_ENUM(NSInteger, WKNavigationType) {
@@ -193,12 +209,14 @@ typedef NS_ENUM(NSInteger, WKNavigationType) {
   WKNavigationTypeFormResubmitted,
   WKNavigationTypeOther = -1,
 };
+NS_SWIFT_UI_ACTOR
 @interface WKNavigationAction : NSObject
 @property (nonatomic, readonly, copy) WKFrameInfo *sourceFrame;
 @property (nonatomic, readonly, copy, nullable) WKFrameInfo *targetFrame;
 @property (nonatomic, readonly) WKNavigationType navigationType;
 @property (nonatomic, readonly, copy) NSURLRequest *request;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKNavigationResponse : NSObject
 @property (nonatomic, readonly, getter=isForMainFrame) BOOL forMainFrame;
 @property (nonatomic, readonly, copy) NSURLResponse *response;
@@ -209,6 +227,7 @@ typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
   WKNavigationResponsePolicyCancel,
   WKNavigationResponsePolicyAllow
 };
+NS_SWIFT_UI_ACTOR
 @protocol WKNavigationDelegate <NSObject>
 @optional
 - (void)webView:(WKWebView *)webView
@@ -238,8 +257,10 @@ typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
                                                 NSURLCredential *_Nullable credential))completionHandler;
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKWindowFeatures : NSObject
 @end
+NS_SWIFT_UI_ACTOR
 @protocol WKUIDelegate <NSObject>
 @optional
 - (nullable WKWebView *)webView:(WKWebView *)webView
@@ -256,16 +277,19 @@ typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
                         initiatedByFrame:(WKFrameInfo *)frame
                        completionHandler:(void (^)(BOOL result))completionHandler;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKBackForwardListItem : NSObject
 @property (readonly, copy) NSURL *URL;
 @property (nullable, readonly, copy) NSString *title;
 @property (readonly, copy) NSURL *initialURL;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKBackForwardList : NSObject
 @property (nullable, nonatomic, readonly) WKBackForwardListItem *currentItem, *backItem, *forwardItem;
 @property (nonatomic, readonly, copy) NSArray<WKBackForwardListItem *> *backList, *forwardList;
 - (nullable WKBackForwardListItem *)itemAtIndex:(NSInteger)index;
 @end
+NS_SWIFT_UI_ACTOR
 @interface WKWebView : UIView
 @property (nonatomic, readonly, copy) WKWebViewConfiguration *configuration;
 @property (nullable, nonatomic, weak) id<WKNavigationDelegate> navigationDelegate;

@@ -77,7 +77,7 @@
 #define NS_SWIFT_NONISOLATED __attribute__((swift_attr("nonisolated")))
 #define NS_SWIFT_SENDABLE __attribute__((swift_attr("@Sendable")))
 #define NS_SWIFT_NONSENDABLE __attribute__((swift_attr("@_nonSendable")))
-#define NS_SWIFT_ASYNC(_completion) __attribute__((swift_async(swift_private, _completion)))
+#define NS_SWIFT_ASYNC(_completion) __attribute__((swift_async(not_swift_private, _completion)))
 #define NS_SWIFT_ASYNC_NAME(_name) __attribute__((swift_async_name(#_name)))
 #define NS_SWIFT_ASYNC_THROWS_ON_FALSE(_param) __attribute__((swift_async_error(zero_argument, _param)))
 #define NS_SWIFT_DISABLE_ASYNC __attribute__((swift_async(none)))
