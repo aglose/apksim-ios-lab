@@ -184,6 +184,7 @@ module BackgroundTasks [system] { umbrella header "BackgroundTasks/BackgroundTas
 module CoreSpotlight [system] { umbrella header "CoreSpotlight/CoreSpotlight.h" export * module * { export * } }
 module OSLog [system] { umbrella header "OSLog/OSLog.h" export * module * { export * } }
 module MediaPlayer [system] { umbrella header "MediaPlayer/MediaPlayer.h" export * module * { export * } }
+module JavaScriptCore [system] { umbrella header "JavaScriptCore/JavaScriptCore.h" export * module * { export * } }
 module CoreHaptics [system] { umbrella header "CoreHaptics/CoreHaptics.h" export * module * { export * } }
 module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * { export * } }
 module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the Linux iOS runner: host (ELF, arm64), frameworks, libc++ and Swift's libraries (Mach-O dylibs) and test apps (.ipa).
 
-  build.py [host] [frameworks] [cxx] [swift] [apps] [thirdparty] [APP...]
+  build.py [host] [frameworks] [cxx] [javascriptcore] [swift] [apps] [thirdparty] [APP...]
            default: all but thirdparty, 1.2 GB to download the first time; a folder's name builds only that app
 
 host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
@@ -9,6 +9,8 @@ host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-l
 frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
 cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++.1.dylib, for apps with C++ in them.
+javascriptcore  javascriptcore/*.{c,m} over QuickJS-ng, fetched by javascriptcore/fetch.py -> build/JavaScriptCore.dylib, for apps that
+            link it (LDFLAGS with `-framework JavaScriptCore`).
 swift       swift/build.py: Swift's libraries and overlays -> build/swift/lib, from sources that swift/fetch.py gets.
 apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<Name>.ipa. Files beside Info.plist change the build:
             NO_ARC (empty): compiled without ARC. LDFLAGS: more linker options, such as -no_fixup_chains for the form older
@@ -252,6 +254,36 @@ def build_cxx():
     print(f"built {out} ({out.stat().st_size >> 10} kB)")
 
 
+def build_javascriptcore():
+    folder, src = HERE / "javascriptcore", OUT / "quickjs-src"
+    fetch = load(folder / "fetch.py")
+    fetch.fetch(src)
+    own = [*sorted(folder.glob("*.c")), *sorted(folder.glob("*.m"))]
+    key = stamp([*SDK.rglob("*.h"), *folder.glob("*.h"), HERE / "runtime" / "apx.h"]) + fetch.SHA256
+
+    def flags(p):
+        ours = ["-I", src, "-I", HERE / "runtime"] if p.parent == folder else ["-w"]
+        return [tool("clang"), *MACHO, "-fvisibility=hidden", *(["-fobjc-arc"] if p.suffix == ".m" else []), *ours]
+
+    objs = compile_all([*own, *(src / n for n in fetch.SOURCES)], OUT / "javascriptcore", flags, key)
+    out, name = OUT / "JavaScriptCore.dylib", "/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore"
+    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains", "-undefined",
+                    "dynamic_lookup", "-install_name", name, "-dead_strip", "-o", out, *objs])
+    if rc:
+        sys.exit("build.py: JavaScriptCore link failed\n" + text)
+    there = host_symbols() | nm(OUT / "ApksimKit.dylib", "--defined-only", "--extern-only")
+    missing = sorted(nm(out, "--undefined-only") - there)
+    if missing:
+        print("build.py: WARNING: JavaScriptCore needs what is not there: " + " ".join(missing), file=sys.stderr)
+    names = nm(out, "--defined-only", "--extern-only")
+    stub = OUT / "javascriptcore" / "JavaScriptCore.framework" / "JavaScriptCore.tbd"
+    stub.parent.mkdir(exist_ok=True)
+    quoted = ", ".join(f"'{n}'" for n in sorted(names))
+    stub.write_text(f"--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\ninstall-name:    '{name}'\n"
+                    f"exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
+    print(f"built {out} ({out.stat().st_size >> 10} kB, {len(names)} symbols)")
+
+
 def third_party():
     if str(HERE / "thirdparty") not in sys.path:
         sys.path.insert(0, str(HERE / "thirdparty"))
@@ -352,7 +384,7 @@ def build_app(folder):
     def link(out, *args):
         out.parent.mkdir(parents=True, exist_ok=True)
         rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-ObjC",
-                        *(["-fixup_chains"] if "-no_fixup_chains" not in more else []), *more, "-o", out, *args, *cxx, OUT / "sdk.tbd"])
+                        *(["-fixup_chains"] if "-no_fixup_chains" not in more else []), "-F", OUT / "javascriptcore", *more, "-o", out, *args, *cxx, OUT / "sdk.tbd"])
         if rc:
             sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")
 
@@ -396,7 +428,7 @@ def build_app(folder):
 
 
 def main():
-    args = sys.argv[1:] or ["host", "frameworks", "cxx", "swift", "apps"]
+    args = sys.argv[1:] or ["host", "frameworks", "cxx", "javascriptcore", "swift", "apps"]
     OUT.mkdir(parents=True, exist_ok=True)
     if "host" in args:
         build_host()
@@ -404,6 +436,8 @@ def main():
         build_frameworks()
     if "cxx" in args:
         build_cxx()
+    if "javascriptcore" in args:
+        build_javascriptcore()
     if "swift" in args:
         load(HERE / "swift" / "build.py").main([])
     known = {p.name: p for p in sorted((HERE / "apps").glob("*")) if (p / "Info.plist").exists()}
@@ -412,7 +446,7 @@ def main():
     chosen = [p for n, p in [*known.items(), *third.items()] if n in args or ("thirdparty" if n in third else "apps") in args]
     known.update(third)
     for a in args:
-        if a not in ("host", "frameworks", "cxx", "swift", "apps", "thirdparty") and a not in known:
+        if a not in ("host", "frameworks", "cxx", "javascriptcore", "swift", "apps", "thirdparty") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
     for folder in chosen:
         if folder.name not in args and not (OUT / "swift" / "lib" / "libswiftCore.dylib").exists() and any(folder.rglob("*.swift")):

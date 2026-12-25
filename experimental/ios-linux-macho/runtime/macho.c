@@ -711,6 +711,18 @@ static ApxImage *cxx_library(const char *needed_by) {
   return lib;
 }
 
+// JavaScriptCore, a library of its own as few apps have scripts (javascriptcore/README.md).
+static bool is_javascript(const char *name) { return !strcmp(name, "/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore"); }
+static ApxImage *javascript_library(const char *needed_by) {
+  static ApxImage *lib;
+  const char *path = apx_param("javascriptLibrary");
+  if (lib) return lib;
+  for (int i = 0; path && i < apx_image_count; i++) if (!strcmp(apx_images[i]->path, path)) return lib = apx_images[i];  // of dlopen
+  if (!path || !exists(path))
+    BAD("%s needs JavaScriptCore, and this installation of the runner has no %s (`build.py javascriptcore` makes it)", needed_by, path ? path : "JavaScriptCore.dylib");
+  return lib = apx_image_load(path, false);
+}
+
 // Swift's libraries, which we build (swift/build.py), also where an app brings its own copy: that one is made for Apple's
 // Objective-C runtime. NULL if we have no such library.
 static bool is_swift_library(const char *name) {
@@ -941,6 +953,9 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
         cxx = true;
       } else if (!strncmp(name, "/usr/lib/libstdc++.6.", 21)) {
         img->gnu_cxx = slot + 1;
+      } else if (is_app && is_javascript(name)) {
+        if (apx_image_count == 0) BAD("the frameworks must be loaded first");
+        img->deps[slot] = javascript_library(img->name);
       } else {
         char *dep = is_app ? dependency_path(name, real) : NULL;
         if (dep) {
@@ -1036,6 +1051,8 @@ ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **star
 // dlopen's work: an image of the app's bundle or data folder, loaded with what it needs and its initializers run.
 ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap) {
   static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // an initializer may open another
+  bool script = is_javascript(path);
+  if (script && apx_param("javascriptLibrary")) path = apx_param("javascriptLibrary");
   char *file = path[0] == '@' ? dependency_path(path, apx_argv[0]) : path[0] == '/' ? strdup(path) : NULL;
   char *real = file ? realpath(file, NULL) : NULL;
   free(file);
@@ -1049,7 +1066,7 @@ ApxImage *apx_image_open(const char *path, bool load, char *why, size_t cap) {
   for (int i = 0; i < apx_image_count && !img; i++) if (!strcmp(apx_images[i]->path, real)) img = apx_images[i];
   if (!img && !macho) snprintf(why, cap, "dlopen(%s): not a mach-o file", path);
   else if (!img && !load) snprintf(why, cap, "dlopen(%s): not loaded", path);
-  else if (!img) img = apx_image_load(real, true);
+  else if (!img) img = apx_image_load(real, !script);
   if (img) apx_image_run_initializers(img);
   pthread_mutex_unlock(&lock);
   free(real);
