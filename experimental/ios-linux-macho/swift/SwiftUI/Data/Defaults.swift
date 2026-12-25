@@ -19,6 +19,7 @@ extension _ApxDefaultsForm {
   static var string: _ApxDefaultsForm<String> { .init({ $0.string(forKey: $1) }, { $0.set($2, forKey: $1) }) }
   static var url: _ApxDefaultsForm<URL> { .init({ $0.url(forKey: $1) }, { $0.set($2, forKey: $1) }) }
   static var data: _ApxDefaultsForm<Data> { .init({ $0.data(forKey: $1) }, { $0.set($2, forKey: $1) }) }
+  static var tabs: _ApxDefaultsForm<TabViewCustomization> { .init({ $0.string(forKey: $1).flatMap(TabViewCustomization.init(written:)) }, { $0.set($2.written, forKey: $1) }) }
   static func raw<R: RawRepresentable>(_ f: _ApxDefaultsForm<R.RawValue>) -> _ApxDefaultsForm<R> { .init({ f.read($0, $1).flatMap(R.init(rawValue:)) }, { f.write($0, $1, $2.rawValue) }) }
 }
 
@@ -116,6 +117,7 @@ extension AppStorage {
   public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { self.init(wrappedValue, key, store, .data) }
   public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { self.init(wrappedValue, key, store, .raw(.int)) }
   public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { self.init(wrappedValue, key, store, .raw(.string)) }
+  public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(wrappedValue, key, store, .tabs) }
 }
 extension AppStorage where Value: ExpressibleByNilLiteral {
   public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self.init(nil, key, store, .bool.optional) }
@@ -173,6 +175,7 @@ extension SceneStorage {
   public init(wrappedValue: Value, _ key: String) where Value == Data { self.init(wrappedValue, key, .data) }
   public init(wrappedValue: Value, _ key: String) where Value: RawRepresentable, Value.RawValue == Int { self.init(wrappedValue, key, .raw(.int)) }
   public init(wrappedValue: Value, _ key: String) where Value: RawRepresentable, Value.RawValue == String { self.init(wrappedValue, key, .raw(.string)) }
+  public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(wrappedValue, key, .tabs) }
 }
 extension SceneStorage where Value: ExpressibleByNilLiteral {
   public init(_ key: String) where Value == Bool? { self.init(nil, key, .bool.optional) }
