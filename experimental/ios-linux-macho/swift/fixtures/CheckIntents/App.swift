@@ -72,6 +72,20 @@ struct Tear: AppIntent {
     return .result()
   }
 }
+struct AddNote: AppIntent {
+  static let title: LocalizedStringResource = "Add Note"
+  @Parameter(title: "Text") var text: String
+  var mark = "none"  // no parameter: it goes with the button all the same
+  func perform() async throws -> some IntentResult {
+    await log("note \(text) by \(mark)")
+    Task { try await Task.sleep(nanoseconds: 100_000_000); await log("kept \(text)") }
+    return .result()
+  }
+  init() {}
+  init(mark: String) { self.mark = mark }
+}
+/// Its body does not run again, so its intent stays the same one.
+struct NoteButton: View { var body: some View { Button("Add note", intent: AddNote(mark: "me")) } }
 struct SetLamp: SetValueIntent {
   static let title: LocalizedStringResource = "Set Lamp"
   @Parameter(title: "Lamp") var value: Bool
@@ -119,6 +133,7 @@ let controls: [any ControlWidget.Type] = [LampControl.self, LouderControl.self]
       VStack(alignment: .leading, spacing: 12) {
         Button("Louder", intent: Louder())
         Toggle("Lamp", isOn: shelf.lamp, intent: SetLamp())
+        NoteButton()
         Text("lamp \(shelf.lamp ? "on" : "off")")
         Text("level \(shelf.level)")
         ForEach(shelf.lines, id: \.self) { Text($0) }

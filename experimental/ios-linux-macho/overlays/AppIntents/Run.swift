@@ -99,8 +99,28 @@ public enum _ApxIntents {
             return (label.hasPrefix("_") ? String(label.dropFirst()) : label, p)
         }
     }
+    /// The intent with parameters of its own: what a button or a control was made with stays as it is, whatever the user is asked and `perform` sets,
+    /// and what `perform` leaves behind keeps its values. A parameter is an object, so its address stands in the intent's own memory.
+    static func copy<I: AppIntent>(_ intent: I) -> I {
+        guard !(I.self is AnyClass) else { return intent }
+        var copy = intent
+        let all = parameters(intent).map(\.parameter)
+        withUnsafeMutableBytes(of: &copy) { bytes in
+            var at = 0
+            for p in all {  // in the order of the fields
+                let address = Unmanaged.passUnretained(p as AnyObject).toOpaque()
+                while at + 8 <= bytes.count, bytes.load(fromByteOffset: at, as: UnsafeMutableRawPointer?.self) != address { at += 8 }
+                guard at + 8 <= bytes.count else { return }
+                bytes.storeBytes(of: Unmanaged.passRetained(p.copy() as AnyObject).toOpaque(), toByteOffset: at, as: UnsafeMutableRawPointer.self)
+                Unmanaged.passUnretained(p as AnyObject).release()
+                at += 8
+            }
+        }
+        return copy
+    }
     /// What it answered, in words. `speaks`: its dialog is shown.
-    @discardableResult public static func run(_ intent: any AppIntent, speaks: Bool) async throws -> String {
+    @discardableResult public static func run(_ given: any AppIntent, speaks: Bool) async throws -> String {
+        let intent = copy(given)
         guard depth < 10 else { throw AppIntentError(.message("The intents open one another without end.")) }
         for (_, p) in parameters(intent) where p.isMissing { try await p.askForValue(nil) }
         var result: any IntentResult
@@ -134,7 +154,7 @@ public enum _ApxIntents {
     /// The intent with this as its value, for one that sets something.
     public static func setting<I: AppIntent>(_ intent: I, to value: Any) -> I {
         func set<S: SetValueIntent>(_ s: S) -> Any {
-            var s = s
+            var s = copy(s)
             if let v = value as? S.ValueType { s.value = v }
             return s
         }

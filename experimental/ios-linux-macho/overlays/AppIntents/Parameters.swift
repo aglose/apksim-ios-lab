@@ -51,13 +51,19 @@ public final class IntentParameter<Value: _IntentValue & Sendable> {
     private let dialog: IntentDialog?
     private let asking: Asking<Value.ValueType>?
 
-    init(_ title: LocalizedStringResource, _ description: LocalizedStringResource?, _ value: Value.UnwrappedType?, _ dialog: IntentDialog?, _ asking: Asking<Value.ValueType>?) {
+    required init(_ title: LocalizedStringResource, _ description: LocalizedStringResource?, _ value: Value.UnwrappedType?, _ dialog: IntentDialog?, _ asking: Asking<Value.ValueType>?) {
         self.title = title
         self.description = description
         self.dialog = dialog
         self.asking = asking
         defaultValue = value
         supplied = value as? Value
+    }
+    /// One of its own with the same value, for a run of the intent.
+    func copy() -> Self {
+        let p = Self(title, description, defaultValue, dialog, asking)
+        p.supplied = supplied
+        return p
     }
     public var projectedValue: IntentParameter<Value> { self }
     public var wrappedValue: Value {
@@ -96,6 +102,7 @@ public typealias Parameter<Value: _IntentValue & Sendable> = IntentParameter<Val
 
 /// What the runner does with parameters of whatever type.
 protocol AnyParameter: AnyObject {
+    func copy() -> Self
     var isMissing: Bool { get }
     var isOptional: Bool { get }
     func askForValue(_ dialog: IntentDialog?) async throws

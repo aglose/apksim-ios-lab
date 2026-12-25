@@ -17,7 +17,7 @@ def check(app):
         got = result(line.split()[0])
         app.expect(got == answer, f"{line}: {got!r}, not {answer!r}")
     listed = app.cmd("intent")
-    app.expect(listed == "Burn(book, why?) Louder ReadBook(book, speed?, pages?, note?) SetLamp(value) Sweep Tear", listed)
+    app.expect(listed == "AddNote(text) Burn(book, why?) Louder ReadBook(book, speed?, pages?, note?) SetLamp(value) Sweep Tear", listed)
     app.expect(app.raw("intent Nothing").startswith("error: the app has no intent called"), "an intent that is not there")
     app.expect(app.raw("intent Tear x=1").startswith("error: Tear has no parameter x"), "a parameter that is not there")
     app.expect(app.cmd("intent result") == "none", "nothing has run")
@@ -77,6 +77,13 @@ def check(app):
     app.wait_text("level 1")
     app.tap_text("Lamp")
     app.wait_text("lamp on")
+    for text in "milk", "eggs":  # the button asks each time
+        app.tap_text("Add note")
+        app.wait_text("Text")
+        app.type(text)
+        app.tap_text("Done")
+        app.wait_text(f"note {text} by me")
+        app.wait_text(f"kept {text}")
     # Controls
     app.expect(app.cmd("control") == "lamp louder", app.cmd("control"))
     runs("control lamp", "ok off")
