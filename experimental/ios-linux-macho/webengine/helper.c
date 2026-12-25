@@ -1,0 +1,928 @@
+// The web engine as a program of its own: WPE WebKit by its public interface, driven over descriptor 3 (protocol.h). Started by launch.c.
+// One loop, which never waits: neither for the runner, nor for a page. A page that hangs or crashes hangs or crashes in its own process.
+#include <errno.h>
+#include <fcntl.h>
+#include <glib-unix.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <wpe/headless/wpe-headless.h>
+#include <wpe/wpe-platform.h>
+#include "helper.h"
+
+enum { RUNNER = 3, MOST_WAITING = 256 << 20, MOST_VIEWS = 64 };
+typedef struct View View;
+typedef struct { WebKitInputMethodContext parent; View *view; bool editing; } Input;
+typedef struct { GObject parent; View *view; } Hands;
+typedef struct { char *kind, *address, *from, *to, *how; guint64 source, target; gboolean target_main; gint64 when; } Told;
+struct View {
+    uint32_t id;
+    unsigned flags;
+    WebKitWebView *web;
+    WPEView *wpe;
+    Input *input;
+    bool started, state_waits;
+    // the memory from SIZE, and what is in it
+    uint8_t *memory;
+    size_t bytes;
+    uint64_t generation, sequence;
+    uint32_t width, height;             // pixels
+    bool held[APXWEB_PICTURES], drawn;
+    int last;                           // the picture sent last, -1: none since SIZE
+    WPEBuffer *waiting;                 // newer than what was sent
+    gint64 arrived;                     // when the last picture came
+    GQueue told;
+    char *own_load;                     // an address that the runner itself has asked for
+    GVariant *handlers;
+};
+
+static GMainLoop *loop;
+static GHashTable *views, *decisions, *dialogs;
+static WebKitWebContext *context;
+static WebKitNetworkSession *session;
+static WPEDisplay *display;
+static char *user_agent;
+
+// --- the socket ---
+static GByteArray *incoming;
+static GQueue outgoing = G_QUEUE_INIT;
+static size_t outgoing_bytes, outgoing_at;
+static guint writer;
+static int descriptor = -1;             // came with the last bytes, for SIZE
+static uint64_t ids;
+
+uint64_t next_id(void) { return ++ids; }
+static gboolean writable(int fd, GIOCondition c, gpointer data)
+{
+    (void)c; (void)data;
+    ApxWebOut *o;
+    while ((o = g_queue_peek_head(&outgoing))) {
+        ssize_t n = send(fd, o->p + outgoing_at, o->n - outgoing_at, MSG_DONTWAIT | MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN) return G_SOURCE_CONTINUE;
+            g_main_loop_quit(loop);         // the runner is gone
+            break;
+        }
+        outgoing_at += (size_t)n;
+        outgoing_bytes -= (size_t)n;
+        if (outgoing_at < o->n) continue;
+        outgoing_at = 0;
+        free(o->p); free(g_queue_pop_head(&outgoing));
+    }
+    writer = 0;
+    return G_SOURCE_REMOVE;
+}
+void send_out(ApxWebOut *o)
+{
+    if (!apxweb_end(o)) {               // the only messages that can get that long are answers to EVAL and MESSAGE, which end before; so this is a mistake here
+        g_printerr("apksim-web: a message %s of %zu bytes was not sent\n", apxweb_name(o->p[4] | o->p[5] << 8), o->n);
+        free(o->p);
+        return;
+    }
+    outgoing_bytes += o->n;
+    if (outgoing_bytes > MOST_WAITING) { g_printerr("apksim-web: the runner does not read\n"); _exit(72); }
+    g_queue_push_tail(&outgoing, g_memdup2(o, sizeof *o));
+    if (!writer) writer = g_unix_fd_add(RUNNER, G_IO_OUT, writable, NULL);
+}
+static void flush_now(void)
+{
+    ApxWebOut *o;
+    fcntl(RUNNER, F_SETFL, fcntl(RUNNER, F_GETFL) & ~O_NONBLOCK);
+    struct timeval t = { .tv_sec = 1 };
+    setsockopt(RUNNER, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t);
+    for (; (o = g_queue_pop_head(&outgoing)); outgoing_at = 0) if (send(RUNNER, o->p + outgoing_at, o->n - outgoing_at, MSG_NOSIGNAL) < 0) return;
+}
+static void refuse(unsigned op, uint32_t view, uint64_t id, const char *why)
+{
+    ApxWebOut o = apxweb_begin(APXWEB_ERROR, view, id);
+    apxweb_put_u32(&o, op); apxweb_put_text(&o, why);
+    send_out(&o);
+}
+_Noreturn void broken(const char *format, ...)
+{
+    va_list a;
+    va_start(a, format);
+    g_autofree char *s = g_strdup_vprintf(format, a);
+    va_end(a);
+    g_printerr("apksim-web: the runner's messages make no sense: %s\n", s);
+    refuse(0, 0, 0, s);
+    flush_now();
+    _exit(70);
+}
+void say_gap(uint32_t view, const char *format, ...)
+{
+    va_list a;
+    va_start(a, format);
+    g_autofree char *s = g_strdup_vprintf(format, a), *valid = g_utf8_make_valid(s, -1);
+    va_end(a);
+    ApxWebOut o = apxweb_begin(APXWEB_GAP, view, 0);
+    apxweb_put_text(&o, valid);
+    send_out(&o);
+}
+char *text_of(ApxWebIn *in) { ApxWebText t = apxweb_text(in); return g_strndup(t.p, t.n); }
+static void put_valid(ApxWebOut *o, const char *s) { g_autofree char *v = s ? g_utf8_make_valid(s, -1) : NULL; apxweb_put_text(o, v); }
+uint32_t view_of(WebKitWebView *w) { View *v = w ? g_object_get_data(G_OBJECT(w), "view") : NULL; return v ? v->id : 0; }
+
+static void result(uint32_t view, uint64_t id, unsigned kind, const void *value, size_t n, const char *text, unsigned line, unsigned column, const char *address)
+{
+    static const uint8_t undefined = APXWEB_UNDEFINED;
+    ApxWebOut o = apxweb_begin(APXWEB_RESULT, view, id);
+    apxweb_put_u32(&o, kind); apxweb_put(&o, n ? value : &undefined, n ? n : 1); put_valid(&o, text);
+    apxweb_put_u32(&o, line); apxweb_put_u32(&o, column); put_valid(&o, address);
+    send_out(&o);
+}
+
+// --- pictures ---
+static void send_picture(View *v)
+{
+    int into = -1;
+    if (!v->waiting || !v->memory) return;
+    if ((uint32_t)wpe_buffer_get_width(v->waiting) != v->width || (uint32_t)wpe_buffer_get_height(v->waiting) != v->height) return;     // of the size before
+    for (int i = 0; i < APXWEB_PICTURES; i++) if (!v->held[i] && i != v->last) into = i;
+    if (into < 0) return;               // FRAME_DONE brings us back
+    g_autoptr(GError) e = NULL;
+    GBytes *pixels = wpe_buffer_import_to_pixels(v->waiting, &e);
+    gsize n = 0;
+    const uint8_t *from = pixels ? g_bytes_get_data(pixels, &n) : NULL;
+    size_t row = (size_t)v->width * 4;                                              // not padded, by its documentation
+    if (!from || n < row * v->height) { say_gap(v->id, "a picture that cannot be read: %s", e ? e->message : "its size is wrong"); g_clear_object(&v->waiting); return; }
+    // what is different from the picture before; the runner only reads it, so it can be compared with
+    uint32_t top = 0, bottom = v->height, left = 0, right = v->width;
+    const uint8_t *was = v->last >= 0 ? v->memory + v->bytes / APXWEB_PICTURES * (size_t)v->last : NULL;
+    if (was) {
+        while (top < bottom && !memcmp(from + row * top, was + row * top, row)) top++;
+        while (bottom > top && !memcmp(from + row * (bottom - 1), was + row * (bottom - 1), row)) bottom--;
+        if (top == bottom) { g_clear_object(&v->waiting); return; }         // the same picture is not news
+        uint32_t l = v->width, r = 0;
+        for (uint32_t y = top; y < bottom; y++) {
+            const uint32_t *a = (const uint32_t *)(const void *)(from + row * y), *b = (const uint32_t *)(const void *)(was + row * y);
+            for (uint32_t x = 0; x < l; x++) if (a[x] != b[x]) l = x;
+            for (uint32_t x = v->width; x > r; x--) if (a[x - 1] != b[x - 1]) { r = x; break; }
+        }
+        left = l; right = r;
+    }
+    uint8_t *to = v->memory + v->bytes / APXWEB_PICTURES * (size_t)into;
+    memcpy(to, from, row * v->height);
+    v->held[into] = true;
+    v->last = into;
+    g_clear_object(&v->waiting);
+    ApxWebOut o = apxweb_begin(APXWEB_FRAME, v->id, 0);
+    const uint32_t f[] = { (uint32_t)into, (uint32_t)v->generation, v->width, v->height, left, top, right - left, bottom - top };
+    for (size_t i = 0; i < G_N_ELEMENTS(f); i++) apxweb_put_u32(&o, f[i]);
+    apxweb_put_u64(&o, ++v->sequence);
+    send_out(&o);
+}
+static void rendered(WPEView *w, WPEBuffer *b, gpointer data)
+{
+    (void)w;
+    View *v = data;
+    v->arrived = g_get_monotonic_time();
+    v->drawn = true;
+    g_set_object(&v->waiting, b);
+    send_picture(v);
+}
+static void size_view(View *v, ApxWebMessage *m)
+{
+    uint32_t w = apxweb_u32(&m->in), h = apxweb_u32(&m->in);
+    double scale = apxweb_f64(&m->in);
+    uint32_t generation = apxweb_u32(&m->in);
+    uint64_t bytes = apxweb_u64(&m->in), one = apxweb_picture_bytes(w, h, scale);
+    int fd = descriptor;
+    descriptor = -1;
+    struct stat s;
+    if (!one || bytes != one * APXWEB_PICTURES || fd < 0 || fstat(fd, &s) || !S_ISREG(s.st_mode) || (uint64_t)s.st_size < bytes) broken("SIZE: %ux%u at %g with %llu bytes of memory", w, h, scale, (unsigned long long)bytes);
+    void *p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (p == MAP_FAILED) broken("SIZE: %s", g_strerror(errno));
+    if (v->memory) munmap(v->memory, v->bytes);
+    v->memory = p; v->bytes = bytes; v->generation = generation; v->last = -1;
+    v->width = apxweb_pixels(w, scale); v->height = apxweb_pixels(h, scale);
+    memset(v->held, 0, sizeof v->held);
+    g_clear_object(&v->waiting);
+    WPEToplevel *t = wpe_view_get_toplevel(v->wpe);
+    wpe_toplevel_scale_changed(t, scale);
+    wpe_toplevel_resize(t, (int)w, (int)h);
+    if (!v->started) {
+        v->started = true;
+        wpe_view_map(v->wpe);
+        wpe_view_set_visible(v->wpe, TRUE);
+        wpe_view_focus_in(v->wpe);
+    }
+}
+
+// --- a picture that shows what scripts have done ---
+typedef struct { View *view; uint32_t id; uint64_t question; gint64 asked, until; } Fence;
+static View *view_by(uint32_t id) { return g_hash_table_lookup(views, GUINT_TO_POINTER(id)); }
+static gboolean fence_look(gpointer data)
+{
+    // Two animation frames have been, so the change is painted. Its picture may still be on its way: wait until none has come for a while.
+    enum { QUIET = 60000 };
+    Fence *f = data;
+    View *v = view_by(f->id);
+    gint64 now = g_get_monotonic_time();
+    if (v && now < f->until && (now - MAX(v->arrived, f->asked) < QUIET || v->waiting)) return G_SOURCE_CONTINUE;
+    if (v) {
+        ApxWebOut o = apxweb_begin(APXWEB_FENCED, v->id, f->question);
+        apxweb_put_u64(&o, v->sequence);
+        send_out(&o);
+    }
+    g_free(f);
+    return G_SOURCE_REMOVE;
+}
+static void fence_ready(GObject *w, GAsyncResult *r, gpointer data)
+{
+    Fence *f = data;
+    g_autoptr(WebKitUserMessage) m = webkit_web_view_send_message_to_page_finish(WEBKIT_WEB_VIEW(w), r, NULL);
+    f->asked = g_get_monotonic_time();
+    f->until = f->asked + 2 * G_USEC_PER_SEC;
+    g_timeout_add(5, fence_look, f);
+}
+
+// --- questions to the page's process ---
+typedef struct { uint32_t view; uint64_t id; } Question;
+static void answered(GObject *w, GAsyncResult *r, gpointer data)
+{
+    Question *q = data;
+    g_autoptr(GError) e = NULL;
+    g_autoptr(WebKitUserMessage) m = webkit_web_view_send_message_to_page_finish(WEBKIT_WEB_VIEW(w), r, &e);
+    GVariant *p = m ? webkit_user_message_get_parameters(m) : NULL;
+    if (!p || !g_variant_is_of_type(p, G_VARIANT_TYPE("(uaysuus)"))) result(q->view, q->id, APXWEB_RESULT_GONE, NULL, 0, "The page's process ended", 0, 0, "");
+    else {
+        guint kind, line, column;
+        const char *text, *address;
+        g_autoptr(GVariant) bytes = NULL;
+        g_variant_get(p, "(u@ay&suu&s)", &kind, &bytes, &text, &line, &column, &address);
+        gsize n;
+        const void *value = g_variant_get_fixed_array(bytes, &n, 1);
+        if (kind > APXWEB_RESULT_GONE || !apxweb_is_value(value, n) || n + strlen(text) + strlen(address) > APXWEB_LIMIT - 100)
+            result(q->view, q->id, APXWEB_RESULT_UNSUPPORTED, NULL, 0, "The page's process gave what is not a value", 0, 0, "");
+        else result(q->view, q->id, kind, value, n, text, line, column, address);
+    }
+    g_free(q);
+}
+static void question(View *v, uint64_t id, const char *name, GVariant *parameters)
+{
+    Question *q = g_new0(Question, 1);
+    *q = (Question){ v->id, id };
+    webkit_web_view_send_message_to_page(v->web, webkit_user_message_new(name, parameters), NULL, answered, q);
+}
+
+// --- which frame navigates ---
+static void free_told(gpointer p) { Told *t = p; g_free(t->kind); g_free(t->address); g_free(t->from); g_free(t->to); g_free(t->how); g_free(t); }
+static Told *read_told(GVariant *p)
+{
+    if (!p || !g_variant_is_of_type(p, G_VARIANT_TYPE("(sststbss)"))) return NULL;
+    Told *t = g_new0(Told, 1);
+    g_variant_get(p, "(sststbss)", &t->kind, &t->address, &t->source, &t->from, &t->target, &t->target_main, &t->to, &t->how);
+    t->when = g_get_monotonic_time();
+    return t;
+}
+typedef struct { uint32_t view; uint64_t id; WebKitPolicyDecision *decision; WebKitPolicyDecisionType type; } Decision;
+static void free_decision(gpointer p) { Decision *d = p; if (d->decision) { webkit_policy_decision_ignore(d->decision); g_object_unref(d->decision); } g_free(d); }
+static void ask_policy(Decision *d, Told *t, bool ours)
+{
+    unsigned kind = APXWEB_POLICY_NAVIGATION, type = WEBKIT_NAVIGATION_TYPE_OTHER, flags = 0, status = 0;
+    const char *method = "GET", *address = "", *mime = "";
+    if (d->type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+        WebKitResponsePolicyDecision *r = WEBKIT_RESPONSE_POLICY_DECISION(d->decision);
+        WebKitURIResponse *a = webkit_response_policy_decision_get_response(r);
+        kind = APXWEB_POLICY_RESPONSE;
+        address = webkit_uri_response_get_uri(a); status = webkit_uri_response_get_status_code(a); mime = webkit_uri_response_get_mime_type(a);
+        if (webkit_response_policy_decision_is_main_frame_main_resource(r)) flags |= APXWEB_POLICY_TARGET | APXWEB_POLICY_TARGET_MAIN;
+        if (webkit_response_policy_decision_is_mime_type_supported(r)) flags |= APXWEB_POLICY_SHOWS;
+    } else {
+        WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d->decision));
+        WebKitURIRequest *r = webkit_navigation_action_get_request(a);
+        address = webkit_uri_request_get_uri(r);
+        method = webkit_uri_request_get_http_method(r);
+        type = webkit_navigation_action_get_navigation_type(a);
+        if (webkit_navigation_action_is_user_gesture(a)) flags |= APXWEB_POLICY_GESTURE;
+        if (webkit_navigation_action_is_redirect(a)) flags |= APXWEB_POLICY_REDIRECT;
+        if (d->type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) kind = APXWEB_POLICY_WINDOW;
+        if (ours) flags |= APXWEB_POLICY_TARGET | APXWEB_POLICY_TARGET_MAIN;
+        if (t && t->source) flags |= APXWEB_POLICY_SOURCE;
+        if (t && t->target && kind == APXWEB_POLICY_NAVIGATION) flags |= APXWEB_POLICY_TARGET | (t->target_main ? APXWEB_POLICY_TARGET_MAIN : 0);
+    }
+    ApxWebOut o = apxweb_begin(APXWEB_POLICY, d->view, d->id);
+    apxweb_put_u32(&o, kind); apxweb_put_u32(&o, type); apxweb_put_u32(&o, flags);
+    put_valid(&o, method ? method : "GET"); put_valid(&o, address);
+    apxweb_put_u64(&o, t ? t->source : 0); put_valid(&o, t ? t->from : "");
+    apxweb_put_u64(&o, t && kind == APXWEB_POLICY_NAVIGATION ? t->target : 0); put_valid(&o, t && kind == APXWEB_POLICY_NAVIGATION ? t->to : "");
+    apxweb_put_u32(&o, status); put_valid(&o, mime);
+    send_out(&o);
+}
+static void found(GObject *w, GAsyncResult *r, gpointer data)
+{
+    uint64_t *id = data;
+    g_autoptr(WebKitUserMessage) m = webkit_web_view_send_message_to_page_finish(WEBKIT_WEB_VIEW(w), r, NULL);
+    Decision *d = g_hash_table_lookup(decisions, id);
+    Told *t = m ? read_told(webkit_user_message_get_parameters(m)) : NULL;
+    if (d) ask_policy(d, t, false);
+    if (t) free_told(t);
+    g_free(id);
+}
+static bool same_address(const Told *t, const char *address)
+{
+    if (strcmp(t->kind, "form")) return !strcmp(t->address, address);
+    size_t n = strcspn(t->address, "?#"), k = strcspn(address, "?#");       // a form's fields are in the address by now
+    return n == k && !strncmp(t->address, address, n);
+}
+static gboolean decide(WebKitWebView *w, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, gpointer data)
+{
+    (void)w;
+    View *v = data;
+    Decision *d = g_new0(Decision, 1);
+    *d = (Decision){ v->id, next_id(), g_object_ref(decision), type };
+    g_hash_table_insert(decisions, &d->id, d);
+    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) { ask_policy(d, NULL, false); return TRUE; }
+    WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+    const char *address = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
+    if (v->own_load && type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && (!*v->own_load || !strcmp(v->own_load, address))) {
+        g_clear_pointer(&v->own_load, g_free);
+        ask_policy(d, NULL, true);
+        return TRUE;
+    }
+    // What the frame itself has said just before, else whoever holds a frame for that address
+    gint64 now = g_get_monotonic_time();
+    Told *hit = NULL;
+    for (GList *l = v->told.tail, *before; l; l = before) {
+        before = l->prev;
+        Told *t = l->data;
+        if (!hit && now - t->when < 2 * G_USEC_PER_SEC && same_address(t, address)) hit = t;
+        else if (now - t->when < 2 * G_USEC_PER_SEC && !(hit && same_address(t, address))) continue;
+        else free_told(t);
+        g_queue_delete_link(&v->told, l);
+    }
+    if (hit && !*hit->how) { ask_policy(d, hit, false); free_told(hit); return TRUE; }
+    if (hit && type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) { ask_policy(d, hit, false); free_told(hit); return TRUE; }
+    if (hit) free_told(hit);
+    webkit_web_view_send_message_to_page(v->web, webkit_user_message_new("find", g_variant_new_string(address)), NULL, found, g_memdup2(&d->id, sizeof d->id));
+    return TRUE;
+}
+static gboolean page_says(WebKitWebView *w, WebKitUserMessage *m, gpointer data)
+{
+    (void)w;
+    View *v = data;
+    const char *name = webkit_user_message_get_name(m);
+    GVariant *p = webkit_user_message_get_parameters(m);
+    if (!strcmp(name, "told")) {
+        Told *t = read_told(p);
+        if (t) g_queue_push_tail(&v->told, t);
+        if (v->told.length > 64) free_told(g_queue_pop_head(&v->told));
+    } else if (!strcmp(name, "message") && p && g_variant_is_of_type(p, G_VARIANT_TYPE("(sstbssay)"))) {
+        const char *handler, *world, *address, *origin, *n, *in;
+        guint64 frame;
+        gboolean is_main, ours = FALSE;
+        g_autoptr(GVariant) bytes = NULL;
+        g_variant_get(p, "(&s&stb&s&s@ay)", &handler, &world, &frame, &is_main, &address, &origin, &bytes);
+        GVariantIter i;
+        g_variant_iter_init(&i, v->handlers);
+        while (g_variant_iter_next(&i, "(&s&s)", &n, &in)) ours |= !strcmp(n, handler) && !strcmp(in, world);
+        gsize size;
+        const void *value = g_variant_get_fixed_array(bytes, &size, 1);
+        if (!ours || !apxweb_is_value(value, size) || size + strlen(address) + strlen(origin) > APXWEB_LIMIT - 4096) return TRUE;
+        ApxWebOut o = apxweb_begin(APXWEB_MESSAGE, v->id, 0);
+        apxweb_put_text(&o, handler); apxweb_put_text(&o, world); apxweb_put_u64(&o, frame); apxweb_put_u32(&o, is_main != 0);
+        put_valid(&o, address); put_valid(&o, origin); apxweb_put(&o, value, size);
+        send_out(&o);
+    }
+    return TRUE;
+}
+
+// --- what a view tells ---
+static gboolean send_state(gpointer data)
+{
+    View *v = view_by(GPOINTER_TO_UINT(data));
+    if (!v) return G_SOURCE_REMOVE;
+    v->state_waits = false;
+    ApxWebOut o = apxweb_begin(APXWEB_STATE, v->id, 0);
+    put_valid(&o, webkit_web_view_get_uri(v->web)); put_valid(&o, webkit_web_view_get_title(v->web));
+    apxweb_put_f64(&o, webkit_web_view_get_estimated_load_progress(v->web));
+    apxweb_put_u32(&o, (webkit_web_view_is_loading(v->web) ? 1 : 0) | (webkit_web_view_can_go_back(v->web) ? 2 : 0) | (webkit_web_view_can_go_forward(v->web) ? 4 : 0));
+    send_out(&o);
+    return G_SOURCE_REMOVE;
+}
+static void state(View *v) { if (!v->state_waits) { v->state_waits = true; g_idle_add_full(G_PRIORITY_DEFAULT, send_state, GUINT_TO_POINTER(v->id), NULL); } }
+static void noticed(GObject *w, GParamSpec *p, gpointer data) { (void)w; (void)p; state(data); }
+static void loads(WebKitWebView *w, WebKitLoadEvent e, gpointer data)
+{
+    View *v = data;
+    send_state(GUINT_TO_POINTER(v->id));            // so that the address and the title are known when the event is read
+    ApxWebOut o = apxweb_begin(APXWEB_LOAD_STATE, v->id, 0);
+    apxweb_put_u32(&o, e); put_valid(&o, webkit_web_view_get_uri(w));
+    send_out(&o);
+    if (e == WEBKIT_LOAD_COMMITTED) g_clear_pointer(&v->own_load, g_free);
+}
+static gboolean load_failed(WebKitWebView *w, WebKitLoadEvent e, const char *address, GError *error, gpointer data)
+{
+    (void)w; (void)e;
+    View *v = data;
+    int code = -1;
+    g_autofree char *text = NULL;
+    if (!request_error(address, &code, &text)) {
+        text = g_strdup(error->message);
+        if (error->domain == WEBKIT_NETWORK_ERROR) code = error->code == WEBKIT_NETWORK_ERROR_CANCELLED ? -999 : -1;
+        else if (error->domain == WEBKIT_POLICY_ERROR) code = error->code;      // 100 to 199, the numbers of WebKitErrorDomain
+    }
+    g_clear_pointer(&v->own_load, g_free);
+    ApxWebOut o = apxweb_begin(APXWEB_FAILED, v->id, 0);
+    put_valid(&o, address); apxweb_put_u32(&o, (uint32_t)code); put_valid(&o, text);
+    send_out(&o);
+    return TRUE;            // no page of the engine's own
+}
+static void ended(WebKitWebView *w, WebKitWebProcessTerminationReason r, gpointer data)
+{
+    (void)w;
+    View *v = data;
+    g_queue_clear_full(&v->told, free_told);
+    ApxWebOut o = apxweb_begin(APXWEB_ENDED, v->id, 0);
+    apxweb_put_u32(&o, r);
+    send_out(&o);
+}
+static void responsive(GObject *w, GParamSpec *p, gpointer data)
+{
+    (void)p;
+    ApxWebOut o = apxweb_begin(APXWEB_RESPONSIVE, ((View *)data)->id, 0);
+    apxweb_put_u32(&o, webkit_web_view_get_is_web_process_responsive(WEBKIT_WEB_VIEW(w)) != 0);
+    send_out(&o);
+}
+typedef struct { uint64_t id; uint32_t view; WebKitScriptDialog *dialog; } Dialog;
+static void free_dialog(gpointer p) { Dialog *d = p; webkit_script_dialog_close(d->dialog); webkit_script_dialog_unref(d->dialog); g_free(d); }
+static gboolean dialog(WebKitWebView *w, WebKitScriptDialog *s, gpointer data)
+{
+    (void)w;
+    Dialog *d = g_new0(Dialog, 1);
+    *d = (Dialog){ next_id(), ((View *)data)->id, webkit_script_dialog_ref(s) };
+    g_hash_table_insert(dialogs, &d->id, d);
+    WebKitScriptDialogType type = webkit_script_dialog_get_dialog_type(s);
+    ApxWebOut o = apxweb_begin(APXWEB_DIALOG, d->view, d->id);
+    apxweb_put_u32(&o, type); put_valid(&o, webkit_script_dialog_get_message(s));
+    put_valid(&o, type == WEBKIT_SCRIPT_DIALOG_PROMPT ? webkit_script_dialog_prompt_get_default_text(s) : "");
+    send_out(&o);
+    return TRUE;
+}
+static gboolean permission(WebKitWebView *w, WebKitPermissionRequest *r, gpointer data) { (void)w; say_gap(((View *)data)->id, "a permission: %s", G_OBJECT_TYPE_NAME(r)); webkit_permission_request_deny(r); return TRUE; }
+static gboolean chooser(WebKitWebView *w, WebKitFileChooserRequest *r, gpointer data) { (void)w; say_gap(((View *)data)->id, "choosing a file"); webkit_file_chooser_request_cancel(r); return TRUE; }
+static gboolean authenticate(WebKitWebView *w, WebKitAuthenticationRequest *r, gpointer data) { (void)w; (void)data; webkit_authentication_request_cancel(r); return TRUE; }    // the runner has seen the 401 before the engine
+static gboolean full_screen(WebKitWebView *w, gpointer data) { (void)w; say_gap(((View *)data)->id, "full screen"); return TRUE; }
+static WebKitWebView *window(WebKitWebView *w, WebKitNavigationAction *a, gpointer data) { (void)w; (void)a; say_gap(((View *)data)->id, "a second window"); return NULL; }
+
+// --- typing ---
+typedef struct { WebKitInputMethodContextClass parent; } InputClass;
+G_DEFINE_TYPE(Input, input, WEBKIT_TYPE_INPUT_METHOD_CONTEXT)
+static void input_init(Input *i) { (void)i; }
+static void input_tell(Input *i, bool on)
+{
+    WebKitInputMethodContext *c = WEBKIT_INPUT_METHOD_CONTEXT(i);
+    i->editing = on;
+    if (!i->view) return;
+    ApxWebOut o = apxweb_begin(APXWEB_EDITING, i->view->id, 0);
+    apxweb_put_u32(&o, on); apxweb_put_u32(&o, webkit_input_method_context_get_input_purpose(c)); apxweb_put_u32(&o, webkit_input_method_context_get_input_hints(c));
+    send_out(&o);
+}
+static void input_in(WebKitInputMethodContext *c) { input_tell((Input *)c, true); }
+static void input_out(WebKitInputMethodContext *c) { input_tell((Input *)c, false); }
+static gboolean input_key(WebKitInputMethodContext *c, gpointer e) { (void)c; (void)e; return FALSE; }
+static void input_nothing(WebKitInputMethodContext *c) { (void)c; }
+static void input_area(WebKitInputMethodContext *c, int x, int y, int w, int h) { (void)c; (void)x; (void)y; (void)w; (void)h; }
+static void input_around(WebKitInputMethodContext *c, const char *t, guint n, guint a, guint b) { (void)c; (void)t; (void)n; (void)a; (void)b; }
+static void input_preedit(WebKitInputMethodContext *c, char **t, GList **l, guint *n) { (void)c; if (t) *t = g_strdup(""); if (l) *l = NULL; if (n) *n = 0; }
+static void input_enable(WebKitInputMethodContext *c, gboolean on) { (void)c; (void)on; }
+static void input_class_init(InputClass *k)
+{
+    WebKitInputMethodContextClass *c = &k->parent;
+    c->notify_focus_in = input_in; c->notify_focus_out = input_out; c->filter_key_event = input_key; c->reset = input_nothing;
+    c->notify_cursor_area = input_area; c->notify_surrounding = input_around; c->get_preedit = input_preedit; c->set_enable_preedit = input_enable;
+}
+
+// --- touches that the page leaves over: a gesture controller that recognises nothing and tells the runner ---
+typedef struct { GObjectClass parent; } HandsClass;
+static gboolean hands_event(WPEGestureController *c, WPEEvent *e)
+{
+    View *v = ((Hands *)c)->view;
+    WPEEventType t = wpe_event_get_event_type(e);
+    double x = 0, y = 0;
+    if (!v || t < WPE_EVENT_TOUCH_DOWN || t > WPE_EVENT_TOUCH_CANCEL) return FALSE;
+    wpe_event_get_position(e, &x, &y);
+    ApxWebOut o = apxweb_begin(APXWEB_TOUCH_UNUSED, v->id, 0);
+    apxweb_put_u32(&o, t == WPE_EVENT_TOUCH_DOWN ? 0 : t == WPE_EVENT_TOUCH_MOVE ? 1 : t == WPE_EVENT_TOUCH_UP ? 2 : 3);
+    apxweb_put_u32(&o, wpe_event_touch_get_sequence_id(e)); apxweb_put_f64(&o, x); apxweb_put_f64(&o, y);
+    send_out(&o);
+    return FALSE;
+}
+static void hands_cancel(WPEGestureController *c) { (void)c; }
+static WPEGesture hands_none(WPEGestureController *c) { (void)c; return WPE_GESTURE_NONE; }
+static gboolean hands_where(WPEGestureController *c, double *x, double *y) { (void)c; (void)x; (void)y; return FALSE; }
+static gboolean hands_drag(WPEGestureController *c) { (void)c; return FALSE; }
+static void hands_interface(WPEGestureControllerInterface *i)
+{
+    i->handle_event = hands_event; i->cancel = hands_cancel; i->get_gesture = hands_none; i->get_gesture_position = hands_where; i->get_gesture_delta = hands_where; i->is_drag_begin = hands_drag;
+}
+G_DEFINE_TYPE_WITH_CODE(Hands, hands, G_TYPE_OBJECT, G_IMPLEMENT_INTERFACE(WPE_TYPE_GESTURE_CONTROLLER, hands_interface))
+static void hands_init(Hands *h) { (void)h; }
+static void hands_class_init(HandsClass *c) { (void)c; }
+
+// --- views ---
+static void free_view(gpointer p)
+{
+    View *v = p;
+    GHashTableIter i;
+    gpointer d;
+    requests_forget(v->web);
+    g_hash_table_iter_init(&i, decisions);
+    while (g_hash_table_iter_next(&i, NULL, &d)) if (((Decision *)d)->view == v->id) g_hash_table_iter_remove(&i);
+    g_hash_table_iter_init(&i, dialogs);
+    while (g_hash_table_iter_next(&i, NULL, &d)) if (((Dialog *)d)->view == v->id) g_hash_table_iter_remove(&i);
+    g_signal_handlers_disconnect_by_data(v->web, v);
+    g_signal_handlers_disconnect_by_data(v->wpe, v);
+    g_object_set_data(G_OBJECT(v->web), "view", NULL);
+    v->input->view = NULL;
+    Hands *h = g_object_get_data(G_OBJECT(v->web), "hands");
+    if (h) h->view = NULL;
+    g_object_unref(v->input);
+    g_object_unref(v->web);
+    if (v->memory) munmap(v->memory, v->bytes);
+    g_clear_object(&v->waiting);
+    g_queue_clear_full(&v->told, free_told);
+    g_variant_unref(v->handlers);
+    g_free(v->own_load);
+    g_free(v);
+}
+static void open_view(uint32_t id, unsigned flags)
+{
+    View *v = g_new0(View, 1);
+    v->id = id; v->flags = flags; v->last = -1;
+    v->handlers = g_variant_ref_sink(g_variant_new("a(ss)", NULL));
+    v->web = g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "web-context", context, "network-session", session, "user-content-manager", webkit_user_content_manager_new(), NULL);
+    g_object_ref_sink(v->web);
+    g_object_set_data(G_OBJECT(v->web), "view", v);
+    v->wpe = webkit_web_view_get_wpe_view(v->web);
+    WebKitSettings *s = webkit_web_view_get_settings(v->web);
+    if (*user_agent) webkit_settings_set_user_agent(s, user_agent);
+    webkit_settings_set_enable_javascript_markup(s, !(flags & APXWEB_OPEN_NO_SCRIPT));
+    if (g_getenv("APXWEB_DEBUG")) webkit_settings_set_enable_write_console_messages_to_stdout(s, TRUE);
+    v->input = g_object_new(input_get_type(), NULL);
+    v->input->view = v;
+    webkit_web_view_set_input_method_context(v->web, WEBKIT_INPUT_METHOD_CONTEXT(v->input));
+    if (!(flags & APXWEB_OPEN_PANS)) {
+        Hands *h = g_object_new(hands_get_type(), NULL);
+        h->view = v;
+        g_object_set_data_full(G_OBJECT(v->web), "hands", g_object_ref(h), g_object_unref);
+        wpe_view_set_gesture_controller(v->wpe, WPE_GESTURE_CONTROLLER(h));
+        g_object_unref(h);
+    }
+    g_signal_connect(v->wpe, "buffer-rendered", G_CALLBACK(rendered), v);
+    static const char *const watched[] = { "notify::title", "notify::uri", "notify::estimated-load-progress", "notify::is-loading" };
+    for (size_t i = 0; i < G_N_ELEMENTS(watched); i++) g_signal_connect(v->web, watched[i], G_CALLBACK(noticed), v);
+    g_signal_connect(v->web, "notify::is-web-process-responsive", G_CALLBACK(responsive), v);
+    g_signal_connect(v->web, "load-changed", G_CALLBACK(loads), v);
+    g_signal_connect(v->web, "load-failed", G_CALLBACK(load_failed), v);
+    g_signal_connect(v->web, "decide-policy", G_CALLBACK(decide), v);
+    g_signal_connect(v->web, "user-message-received", G_CALLBACK(page_says), v);
+    g_signal_connect(v->web, "web-process-terminated", G_CALLBACK(ended), v);
+    g_signal_connect(v->web, "script-dialog", G_CALLBACK(dialog), v);
+    g_signal_connect(v->web, "permission-request", G_CALLBACK(permission), v);
+    g_signal_connect(v->web, "run-file-chooser", G_CALLBACK(chooser), v);
+    g_signal_connect(v->web, "authenticate", G_CALLBACK(authenticate), v);
+    g_signal_connect(v->web, "enter-fullscreen", G_CALLBACK(full_screen), v);
+    g_signal_connect(v->web, "create", G_CALLBACK(window), v);
+    g_hash_table_insert(views, GUINT_TO_POINTER(id), v);
+}
+// A new process for pages, which is told every view's message handlers, as WPE may give any view another process when it navigates.
+static void new_process(WebKitWebContext *c, gpointer data)
+{
+    (void)data;
+    GVariantBuilder b;
+    GHashTableIter i;
+    gpointer p;
+    g_autofree char *folder = g_build_filename(g_getenv("APXWEB_HOME"), "engine/extension", NULL);
+    g_variant_builder_init(&b, G_VARIANT_TYPE("a(ta(ss))"));
+    g_hash_table_iter_init(&i, views);
+    while (g_hash_table_iter_next(&i, NULL, &p)) { View *v = p; g_variant_builder_add(&b, "(t@a(ss))", webkit_web_view_get_page_id(v->web), v->handlers); }
+    webkit_web_context_set_web_process_extensions_directory(c, folder);
+    webkit_web_context_set_web_process_extensions_initialization_user_data(c, g_variant_builder_end(&b));
+}
+
+// --- cookies ---
+static void cookie_done(Question *q, gboolean ok, GError *e)
+{
+    result(0, q->id, ok ? APXWEB_RESULT_VALUE : APXWEB_RESULT_GONE, NULL, 0, e ? e->message : "", 0, 0, "");
+    g_clear_error(&e);
+    g_free(q);
+}
+static void cookie_added(GObject *m, GAsyncResult *r, gpointer q) { GError *e = NULL; gboolean ok = webkit_cookie_manager_add_cookie_finish(WEBKIT_COOKIE_MANAGER(m), r, &e); cookie_done(q, ok, e); }
+static void cookie_deleted(GObject *m, GAsyncResult *r, gpointer q) { GError *e = NULL; gboolean ok = webkit_cookie_manager_delete_cookie_finish(WEBKIT_COOKIE_MANAGER(m), r, &e); cookie_done(q, ok, e); }
+static void put_pair(ApxWebOut *o, const char *name, const char *text) { apxweb_put_text(o, name); apxweb_put_u8(o, APXWEB_TEXT_); put_valid(o, text); }
+static void cookies_ready(GObject *m, GAsyncResult *r, gpointer data)
+{
+    Question *q = data;
+    GList *list = webkit_cookie_manager_get_all_cookies_finish(WEBKIT_COOKIE_MANAGER(m), r, NULL);
+    ApxWebOut o = { 0 };
+    apxweb_put_u8(&o, APXWEB_ARRAY); apxweb_put_u32(&o, g_list_length(list));
+    for (GList *l = list; l; l = l->next) {
+        SoupCookie *c = l->data;
+        GDateTime *end = soup_cookie_get_expires(c);
+        SoupSameSitePolicy site = soup_cookie_get_same_site_policy(c);
+        apxweb_put_u8(&o, APXWEB_DICTIONARY); apxweb_put_u32(&o, 8);
+        put_pair(&o, "name", soup_cookie_get_name(c)); put_pair(&o, "value", soup_cookie_get_value(c));
+        put_pair(&o, "domain", soup_cookie_get_domain(c)); put_pair(&o, "path", soup_cookie_get_path(c));
+        apxweb_put_text(&o, "expires"); apxweb_put_u8(&o, APXWEB_NUMBER); apxweb_put_f64(&o, end ? (double)g_date_time_to_unix(end) : 0);
+        apxweb_put_text(&o, "secure"); apxweb_put_u8(&o, soup_cookie_get_secure(c) ? APXWEB_TRUE : APXWEB_FALSE);
+        apxweb_put_text(&o, "httpOnly"); apxweb_put_u8(&o, soup_cookie_get_http_only(c) ? APXWEB_TRUE : APXWEB_FALSE);
+        put_pair(&o, "sameSite", site == SOUP_SAME_SITE_POLICY_LAX ? "lax" : site == SOUP_SAME_SITE_POLICY_STRICT ? "strict" : "");
+    }
+    result(0, q->id, APXWEB_RESULT_VALUE, o.p, o.n, "", 0, 0, "");
+    free(o.p);
+    g_list_free_full(list, (GDestroyNotify)(void *)soup_cookie_free);
+    g_free(q);
+}
+static void cookies_changed(WebKitCookieManager *m, gpointer data) { (void)m; (void)data; ApxWebOut o = apxweb_begin(APXWEB_COOKIES_CHANGED, 0, 0); send_out(&o); }
+
+// --- the runner's messages ---
+static char **list_of(ApxWebIn *in)
+{
+    uint32_t n = apxweb_u32(in);
+    GPtrArray *a = g_ptr_array_new();
+    while (n--) g_ptr_array_add(a, text_of(in));
+    g_ptr_array_add(a, NULL);
+    return (char **)g_ptr_array_free(a, FALSE);
+}
+static bool plain_scheme(const char *s)
+{
+    static const char *const taken[] = { "http", "https", "ws", "wss", "file", "ftp", "data", "blob", "about", "javascript", "resource", "webkit" };
+    for (size_t i = 0; i < G_N_ELEMENTS(taken); i++) if (!strcmp(s, taken[i])) return false;
+    return g_regex_match_simple("^[a-z][a-z0-9+.-]*$", s, 0, 0);
+}
+static void start(ApxWebMessage *m)
+{
+    uint32_t api = apxweb_u32(&m->in);
+    if (context) broken("START twice");
+    if (api != APXWEB_API) { g_autofree char *s = g_strdup_printf("api %u, this helper has api %d", api, APXWEB_API); broken("%s", s); }
+    user_agent = text_of(&m->in);
+    g_auto(GStrv) languages = list_of(&m->in), schemes = list_of(&m->in);
+    for (char **s = schemes; *s; s++) if (!plain_scheme(*s)) broken("START: %s cannot be an app's own scheme", *s);
+    g_autoptr(GError) e = NULL;
+    display = wpe_display_headless_new();
+    if (!wpe_display_connect(display, &e)) g_error("no display: %s", e->message);
+    wpe_display_set_available_input_devices(display, WPE_AVAILABLE_INPUT_DEVICE_TOUCHSCREEN | WPE_AVAILABLE_INPUT_DEVICE_KEYBOARD);
+    wpe_settings_set_string(wpe_display_get_settings(display), WPE_SETTING_FONT_NAME, "Inter 12", WPE_SETTINGS_SOURCE_APPLICATION, NULL);
+    context = webkit_web_context_new();
+    if (*languages) webkit_web_context_set_preferred_languages(context, (const char *const *)languages);
+    g_signal_connect(context, "initialize-web-process-extensions", G_CALLBACK(new_process), NULL);
+    const char *storage = g_getenv("APXWEB_STORAGE");
+    if (storage) {
+        g_autofree char *data = g_build_filename(storage, "data", NULL), *cache = g_build_filename(storage, "cache", NULL), *cookies = g_build_filename(storage, "cookies.sqlite", NULL);
+        session = webkit_network_session_new(data, cache);
+        webkit_cookie_manager_set_persistent_storage(webkit_network_session_get_cookie_manager(session), cookies, WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
+    } else session = webkit_network_session_new_ephemeral();
+    webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session), WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
+    webkit_network_session_set_persistent_credential_storage_enabled(session, FALSE);
+    g_signal_connect(webkit_network_session_get_cookie_manager(session), "changed", G_CALLBACK(cookies_changed), NULL);
+    requests_start(context, session, schemes);
+}
+static void load(View *v, ApxWebMessage *m)
+{
+    g_autofree char *method = text_of(&m->in), *address = text_of(&m->in);
+    g_auto(GStrv) headers = list_of(&m->in);
+    ApxWebText body = apxweb_text(&m->in);
+    g_autoptr(WebKitURIRequest) r = webkit_uri_request_new(address);
+    if (!webkit_uri_request_get_uri(r) || !*webkit_uri_request_get_uri(r)) { refuse(m->op, v->id, m->id, "not an address"); return; }
+    SoupMessageHeaders *h = webkit_uri_request_get_http_headers(r);
+    for (char **p = headers; h && *p; p += 2) if (**p && !strpbrk(p[0], "\r\n: ") && !strpbrk(p[1], "\r\n")) soup_message_headers_replace(h, p[0], p[1]);
+    if (h && (strcmp(method, "GET") || body.n)) { g_autofree char *token = request_replace(method, body); soup_message_headers_replace(h, LOAD_HEADER, token); }
+    g_free(v->own_load);
+    v->own_load = g_strdup(webkit_uri_request_get_uri(r));
+    webkit_web_view_load_request(v->web, r);
+}
+static void history(View *v, uint64_t id)
+{
+    WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(v->web);
+    WebKitBackForwardListItem *now = webkit_back_forward_list_get_current_item(list);
+    g_autoptr(GList) before = g_list_reverse(webkit_back_forward_list_get_back_list(list)), after = webkit_back_forward_list_get_forward_list(list);
+    ApxWebOut o = apxweb_begin(APXWEB_HISTORY_IS, v->id, id);
+    apxweb_put_u32(&o, now ? g_list_length(before) : ~0u);
+    apxweb_put_u32(&o, 2 * (g_list_length(before) + (now ? 1 : 0) + g_list_length(after)));
+    before = g_list_concat(now ? g_list_append(before, now) : before, g_steal_pointer(&after));
+    for (GList *l = before; l; l = l->next) { put_valid(&o, webkit_back_forward_list_item_get_original_uri(l->data)); put_valid(&o, webkit_back_forward_list_item_get_title(l->data)); }
+    send_out(&o);
+}
+static void set_handlers(View *v, ApxWebMessage *m)
+{
+    g_auto(GStrv) list = list_of(&m->in);
+    GVariantBuilder b;
+    g_variant_builder_init(&b, G_VARIANT_TYPE("a(ss)"));
+    for (char **p = list; *p; p += 2) {
+        if (!strcmp(p[1], "apksim")) { refuse(m->op, v->id, m->id, "the world \"apksim\" is taken"); g_variant_builder_clear(&b); return; }
+        g_variant_builder_add(&b, "(ss)", p[0], p[1]);
+    }
+    g_variant_unref(v->handlers);
+    v->handlers = g_variant_ref_sink(g_variant_builder_end(&b));
+    webkit_web_view_send_message_to_page(v->web, webkit_user_message_new("handlers", v->handlers), NULL, NULL, NULL);
+}
+static void key(View *v, ApxWebMessage *m)
+{
+    uint32_t down = apxweb_u32(&m->in), sym = apxweb_u32(&m->in), modifiers = apxweb_u32(&m->in);
+    g_autofree WPEKeymapEntry *entries = NULL;
+    guint n = 0, code = 0;
+    if (wpe_keymap_get_entries_for_keyval(wpe_display_get_keymap(display), sym, &entries, &n) && n) code = entries[0].keycode;
+    WPEEvent *e = wpe_event_keyboard_new(down ? WPE_EVENT_KEYBOARD_KEY_DOWN : WPE_EVENT_KEYBOARD_KEY_UP, v->wpe, WPE_INPUT_SOURCE_KEYBOARD, (guint32)(g_get_monotonic_time() / 1000), (WPEModifiers)modifiers & 0x1F, code, sym);
+    wpe_view_event(v->wpe, e);
+    wpe_event_unref(e);
+}
+static void for_view(View *v, ApxWebMessage *m)
+{
+    ApxWebIn *in = &m->in;
+    switch (m->op) {
+    case APXWEB_SIZE: size_view(v, m); break;
+    case APXWEB_CLOSE: g_hash_table_remove(views, GUINT_TO_POINTER(v->id)); break;
+    case APXWEB_LOAD: load(v, m); break;
+    case APXWEB_LOAD_DATA: {
+        ApxWebText b = apxweb_text(in);
+        g_autofree char *mime = text_of(in), *encoding = text_of(in), *base = text_of(in);
+        g_autoptr(GBytes) bytes = g_bytes_new(b.p, b.n);
+        g_free(v->own_load);
+        v->own_load = g_strdup("");
+        webkit_web_view_load_bytes(v->web, bytes, *mime ? mime : NULL, *encoding ? encoding : NULL, *base ? base : NULL);
+        break;
+    }
+    case APXWEB_RELOAD: if (apxweb_u32(in)) webkit_web_view_reload_bypass_cache(v->web); else webkit_web_view_reload(v->web); break;
+    case APXWEB_STOP: webkit_web_view_stop_loading(v->web); break;
+    case APXWEB_GO: {
+        WebKitBackForwardListItem *i = webkit_back_forward_list_get_nth_item(webkit_web_view_get_back_forward_list(v->web), (int)apxweb_u32(in));
+        if (i) webkit_web_view_go_to_back_forward_list_item(v->web, i); else refuse(m->op, v->id, m->id, "there is no such page in the list");
+        break;
+    }
+    case APXWEB_HISTORY: history(v, m->id); break;
+    case APXWEB_EVAL: {
+        g_autofree char *world = text_of(in);
+        uint64_t frame = apxweb_u64(in);
+        g_autofree char *source = text_of(in), *address = text_of(in);
+        if (!strcmp(world, "apksim")) { refuse(m->op, v->id, m->id, "the world \"apksim\" is taken"); break; }
+        question(v, m->id, "eval", g_variant_new("(stss@ay)", world, frame, source, address, g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, in->at, (gsize)(in->end - in->at), 1)));
+        break;
+    }
+    case APXWEB_HANDLERS: set_handlers(v, m); break;
+    case APXWEB_SCRIPT: {
+        g_autofree char *world = text_of(in);
+        unsigned flags = apxweb_u32(in);
+        g_autofree char *source = text_of(in);
+        if (!strcmp(world, "apksim")) { refuse(m->op, v->id, m->id, "the world \"apksim\" is taken"); break; }
+        WebKitUserContentInjectedFrames where = flags & APXWEB_SCRIPT_ALL_FRAMES ? WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES : WEBKIT_USER_CONTENT_INJECT_TOP_FRAME;
+        WebKitUserScriptInjectionTime when = flags & APXWEB_SCRIPT_AT_END ? WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END : WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START;
+        WebKitUserScript *s = *world ? webkit_user_script_new_for_world(source, where, when, world, NULL, NULL) : webkit_user_script_new(source, where, when, NULL, NULL);
+        webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(v->web), s);
+        webkit_user_script_unref(s);
+        break;
+    }
+    case APXWEB_SCRIPTS_CLEAR: webkit_user_content_manager_remove_all_scripts(webkit_web_view_get_user_content_manager(v->web)); break;
+    case APXWEB_NODES: question(v, m->id, "nodes", NULL); break;
+    case APXWEB_SCROLL: {
+        double d[4];
+        for (int i = 0; i < 4; i++) d[i] = apxweb_f64(in);
+        question(v, m->id, "scroll", g_variant_new("(dddd)", d[0], d[1], d[2], d[3]));
+        break;
+    }
+    case APXWEB_TOUCH: {
+        uint32_t phase = apxweb_u32(in), finger = apxweb_u32(in);
+        double x = apxweb_f64(in), y = apxweb_f64(in);
+        static const WPEEventType types[] = { WPE_EVENT_TOUCH_DOWN, WPE_EVENT_TOUCH_MOVE, WPE_EVENT_TOUCH_UP, WPE_EVENT_TOUCH_CANCEL };
+        if (phase > 3 || finger > 31) { refuse(m->op, v->id, m->id, "no such phase or finger"); break; }
+        WPEEvent *e = wpe_event_touch_new(types[phase], v->wpe, WPE_INPUT_SOURCE_TOUCHSCREEN, apxweb_u32(in), 0, finger, x, y);
+        wpe_view_event(v->wpe, e);
+        wpe_event_unref(e);
+        break;
+    }
+    case APXWEB_KEY: key(v, m); break;
+    case APXWEB_TEXT: {
+        g_autofree char *text = text_of(in);
+        if (v->input->editing) g_signal_emit_by_name(v->input, "committed", text); else refuse(m->op, v->id, m->id, "nothing that takes text has the focus");
+        break;
+    }
+    case APXWEB_FRAME_DONE: {
+        uint32_t i = apxweb_u32(in);
+        if (i >= APXWEB_PICTURES) broken("FRAME_DONE %u", i);
+        v->held[i] = false;
+        send_picture(v);
+        break;
+    }
+    case APXWEB_FENCE: {
+        Fence *f = g_new0(Fence, 1);
+        *f = (Fence){ v, v->id, m->id, 0, 0 };
+        webkit_web_view_send_message_to_page(v->web, webkit_user_message_new("fence", NULL), NULL, fence_ready, f);
+        break;
+    }
+    case APXWEB_VISIBLE: wpe_view_set_visible(v->wpe, apxweb_u32(in) != 0); break;
+    default: refuse(m->op, v->id, m->id, "not for a view");
+    }
+}
+static void message(ApxWebMessage *m, bool known)
+{
+    View *v = m->view ? view_by(m->view) : NULL;
+    if (!known) { refuse(m->op, m->view, m->id, "this helper does not know that op"); return; }
+    if (m->op == APXWEB_START) { start(m); return; }
+    if (m->op == APXWEB_PING) { ApxWebOut o = apxweb_begin(APXWEB_PONG, 0, m->id); send_out(&o); return; }
+    if (m->op == APXWEB_QUIT) { g_main_loop_quit(loop); return; }
+    if (!context) broken("%s before START", apxweb_name(m->op));
+    if (requests_message(m)) return;
+    if (m->op == APXWEB_OPEN) {
+        if (!m->view || v) broken("OPEN: view %u", m->view);
+        if (g_hash_table_size(views) >= MOST_VIEWS) refuse(m->op, m->view, m->id, "too many views"); else open_view(m->view, apxweb_u32(&m->in));
+        return;
+    }
+    if (m->op == APXWEB_DECIDE) {
+        Decision *d = g_hash_table_lookup(decisions, &m->id);
+        if (!d) return;         // the view was closed meanwhile
+        if (apxweb_u32(&m->in)) webkit_policy_decision_use(d->decision); else webkit_policy_decision_ignore(d->decision);
+        g_clear_object(&d->decision);
+        g_hash_table_remove(decisions, &m->id);
+        return;
+    }
+    if (m->op == APXWEB_DIALOG_ANSWER) {
+        Dialog *d = g_hash_table_lookup(dialogs, &m->id);
+        if (!d) return;
+        unsigned yes = apxweb_u32(&m->in);
+        g_autofree char *text = text_of(&m->in);
+        WebKitScriptDialogType t = webkit_script_dialog_get_dialog_type(d->dialog);
+        if (t == WEBKIT_SCRIPT_DIALOG_PROMPT) { if (yes) webkit_script_dialog_prompt_set_text(d->dialog, text); }
+        else if (t != WEBKIT_SCRIPT_DIALOG_ALERT) webkit_script_dialog_confirm_set_confirmed(d->dialog, yes != 0);
+        g_hash_table_remove(dialogs, &m->id);
+        return;
+    }
+    if (m->op == APXWEB_COOKIES || m->op == APXWEB_COOKIE_SET || m->op == APXWEB_COOKIE_DELETE) {
+        WebKitCookieManager *jar = webkit_network_session_get_cookie_manager(session);
+        Question *q = g_new0(Question, 1);
+        q->id = m->id;
+        if (m->op == APXWEB_COOKIES) { webkit_cookie_manager_get_all_cookies(jar, NULL, cookies_ready, q); return; }
+        g_autofree char *name = text_of(&m->in), *value = m->op == APXWEB_COOKIE_SET ? text_of(&m->in) : g_strdup(""), *domain = text_of(&m->in), *path = text_of(&m->in);
+        SoupCookie *c = soup_cookie_new(name, value, domain, path, -1);
+        if (m->op == APXWEB_COOKIE_SET) {
+            double end = apxweb_f64(&m->in);
+            unsigned flags = apxweb_u32(&m->in);
+            g_autoptr(GDateTime) t = end > 0 && end < 1e11 ? g_date_time_new_from_unix_utc((gint64)end) : NULL;
+            if (t) soup_cookie_set_expires(c, t);
+            soup_cookie_set_secure(c, flags & APXWEB_COOKIE_SECURE); soup_cookie_set_http_only(c, flags & APXWEB_COOKIE_HTTP_ONLY);
+            soup_cookie_set_same_site_policy(c, flags & APXWEB_COOKIE_STRICT ? SOUP_SAME_SITE_POLICY_STRICT : flags & APXWEB_COOKIE_LAX ? SOUP_SAME_SITE_POLICY_LAX : SOUP_SAME_SITE_POLICY_NONE);
+            webkit_cookie_manager_add_cookie(jar, c, NULL, cookie_added, q);
+        } else webkit_cookie_manager_delete_cookie(jar, c, NULL, cookie_deleted, q);
+        soup_cookie_free(c);
+        return;
+    }
+    if (!v) { refuse(m->op, m->view, m->id, "no such view"); return; }
+    for_view(v, m);
+}
+static gboolean readable(int fd, GIOCondition c, gpointer data)
+{
+    (void)c; (void)data;
+    static uint8_t block[1 << 18];
+    char control[CMSG_SPACE(sizeof(int) * 4)];
+    struct iovec v = { block, sizeof block };
+    struct msghdr h = { .msg_iov = &v, .msg_iovlen = 1, .msg_control = control, .msg_controllen = sizeof control };
+    ssize_t n = recvmsg(fd, &h, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return G_SOURCE_CONTINUE;
+    if (n <= 0) { g_main_loop_quit(loop); return G_SOURCE_REMOVE; }
+    for (struct cmsghdr *m = CMSG_FIRSTHDR(&h); m; m = CMSG_NXTHDR(&h, m))
+        if (m->cmsg_level == SOL_SOCKET && m->cmsg_type == SCM_RIGHTS)
+            for (size_t i = 0; i < (m->cmsg_len - CMSG_LEN(0)) / sizeof(int); i++) {
+                if (descriptor >= 0) close(descriptor);
+                memcpy(&descriptor, CMSG_DATA(m) + i * sizeof(int), sizeof(int));
+            }
+    g_byte_array_append(incoming, block, (guint)n);
+    size_t at = 0;
+    for (;;) {
+        ApxWebMessage m;
+        bool known;
+        int64_t size = apxweb_check(incoming->data + at, incoming->len - at, 'e', &m, &known);
+        if (size == APXWEB_MORE) break;
+        if (size == APXWEB_BROKEN) broken("a message that does not fit its format, byte %zu", at);
+        message(&m, known);
+        at += (size_t)size;
+    }
+    if (at) g_byte_array_remove_range(incoming, 0, (guint)at);
+    return G_SOURCE_CONTINUE;
+}
+
+int main(void)
+{
+    loop = g_main_loop_new(NULL, FALSE);
+    views = g_hash_table_new_full(NULL, NULL, NULL, free_view);
+    decisions = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, free_decision);
+    dialogs = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, free_dialog);
+    incoming = g_byte_array_new();
+    fcntl(RUNNER, F_SETFD, FD_CLOEXEC);
+    fcntl(4, F_SETFD, FD_CLOEXEC);
+    unsigned walls = (unsigned)atoi(g_getenv("APXWEB_SANDBOX"));
+    g_autofree char *engine = g_strdup_printf("WPE WebKit %u.%u.%u", webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());
+    g_autofree char *words = g_strdup_printf("files: %s; TCP: %s; other sockets and calls: %s; network namespace: %s; signals: %s",
+        walls & APXWEB_SANDBOX_FILES ? "only its own" : "NOT LIMITED (no Landlock)", walls & APXWEB_SANDBOX_NETWORK || walls & APXWEB_SANDBOX_TCP ? "only to its own proxy" : "NOT LIMITED",
+        walls & APXWEB_SANDBOX_CALLS ? "refused" : "NOT LIMITED (no seccomp)", walls & APXWEB_SANDBOX_NETWORK ? "its own" : "the container's", walls & APXWEB_SANDBOX_SIGNALS ? "only its own processes" : "NOT LIMITED");
+    ApxWebOut o = apxweb_begin(APXWEB_READY, 0, 0);
+    apxweb_put_u32(&o, APXWEB_API); apxweb_put_text(&o, engine); apxweb_put_u32(&o, walls); apxweb_put_text(&o, words);
+    send_out(&o);
+    g_unix_fd_add(RUNNER, G_IO_IN | G_IO_HUP | G_IO_ERR, readable, NULL);
+    g_main_loop_run(loop);
+    flush_now();
+    _exit(0);           // the launcher ends the engine's other processes
+}
