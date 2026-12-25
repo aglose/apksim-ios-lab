@@ -323,12 +323,12 @@ def focused(app):
     app.cmd("key c meta")
     app.settle()
     app.cmd("key v meta")
-    app.wait_text("items one,two,one")  # the validator leaves out the other one
+    app.wait_text("items <one,two,one>")  # the validator leaves out the other one
     app.cmd("key x meta")
-    app.wait_text("items ")
+    app.wait_text("items <>")
     app.settle()
     app.cmd("key v meta")
-    app.wait_text("items one,one")
+    app.wait_text("items <one>")
     app.cmd("key j meta")
     app.cmd("key j meta")
     app.cmd("key b meta")

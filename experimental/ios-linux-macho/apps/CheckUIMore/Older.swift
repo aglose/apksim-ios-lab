@@ -87,7 +87,7 @@ struct Focused: View {
   @FocusState private var isOn: Bool
   var body: some View {
     VStack(spacing: 14) {
-      Text("items " + items.joined(separator: ","))
+      Text("items <\(items.joined(separator: ","))>")
       Text("last \(last)")
       Text("jumps \(jumps)")
       Text(isOn ? "box on" : "box off")
