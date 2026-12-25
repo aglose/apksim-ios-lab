@@ -70,16 +70,16 @@ private struct Clock: Codable, Hashable, Sendable {
     // A thousandth of a step is an error of the arithmetic, not time.
     let near = (t / step(t)).rounded(); if abs(t / step(t) - near) < 0.001 { n = near }
     let t = step(t) * n, size = step(t), s = Int(t / .seconds(1) + 1e-6), h = hours ? s / 3600 : 0, m = hours ? s / 60 % 60 : s / 60
-    let two = { (n: Int) in n < 10 ? "0\(n)" : "\(n)" }
+    let two = { (n: Int) in _apxDigits(n, 2, locale) }, one = { (n: Int) in _apxDigits(n, 1, locale) }
     if size >= .seconds(60), h == 0 || precision >= .seconds(60) {
       let units: Set<Duration.UnitsFormatStyle.Unit> = hours ? [.hours, .minutes] : [.minutes]
       return t.formatted(.units(allowed: units, width: .wide, maximumUnitCount: max(1, min(2, fields)), zeroValueUnits: .hide).locale(locale))
     }
-    var out = h > 0 ? "\(size >= .seconds(60) || !twoDigits ? "\(h)" : two(h)):\(two(m))" : twoDigits ? two(m) : "\(m)"
+    var out = h > 0 ? "\(size >= .seconds(60) || !twoDigits ? one(h) : two(h)):\(two(m))" : twoDigits ? two(m) : one(m)
     if size < .seconds(60) { out += ":" + two(s % 60) }
     if size < .seconds(1) {
       let digits = max(1, Int((-log10(size / .seconds(1)) - 1e-6).rounded(.up))), part = Int(((t / .seconds(1) - Double(s)) * pow(10, Double(digits))).rounded())
-      out += (locale.decimalSeparator ?? ".") + String(repeating: "0", count: max(0, digits - String(part).count)) + String(part)
+      out += (locale.decimalSeparator ?? ".") + _apxDigits(part, digits, locale)
     }
     return out
   }

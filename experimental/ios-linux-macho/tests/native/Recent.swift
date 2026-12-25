@@ -64,6 +64,8 @@ func timeFormats() {
   expect(text(.offset(to: start), 222), "3 minutes, 42 seconds"); expect(text(.offset(to: start), 5), "5 seconds"); expect(text(.offset(to: start), -5), "\u{2212}5 seconds"); expect(text(.offset(to: start, sign: .never), -5), "5 seconds")
   expect(text(.offset(to: start, sign: .always(includingZero: false)), 5), "+5 seconds"); expect(text(.offset(to: start, sign: .always(includingZero: false)), 0), "0 seconds")
   expect(text(.offset(to: start, allowedFields: [.hour, .minute, .second], maxFieldCount: 3), 5025), "1:23:45"); expect(text(.offset(to: start), 2 * 86400 + 3 * 3600), "2 days, 3 hours")
+  let egypt = String(SystemFormatStyle.Stopwatch(startingAt: start, maxPrecision: .milliseconds(100)).locale(Locale(identifier: "ar_EG")).format(start.addingTimeInterval(65.4)).characters)
+  expect(egypt.filter(\.isNumber), "٠١٠٥٤", "a clock in the digits of the locale")
   // When it reads differently, and not before.
   let f = SystemFormatStyle.Timer(countingDownIn: start ..< start.addingTimeInterval(10)), next = f.discreteInput(after: start.addingTimeInterval(2.5))
   expect(next.map { ($0.timeIntervalSince(start) * 100).rounded() }, 300); expect(f.discreteInput(after: start.addingTimeInterval(10)), nil)
