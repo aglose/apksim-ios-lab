@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Checks the readers of asset catalogs and nibs (frameworks/UIKit/resources/Apx*.c) and of GIF, PNG and APNG files
-(frameworks/ImageIO/*.c) on generated files, whole and damaged.
+"""Checks the readers of asset catalogs and nibs (frameworks/UIKit/resources/Apx*.c), of GIF, PNG and APNG files
+(frameworks/ImageIO/*.c) and of films' headers (frameworks/System/AVFoundation/MediaFile.c) on generated files, whole and damaged.
 
 Builds them for this machine with address and undefined-behaviour sanitizers, so it needs only a C compiler, zlib's
 header and Python: no arm64 and no frameworks. The same readers without sanitizers show what the costliest small files
@@ -21,8 +21,10 @@ import zlib
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = HERE.parent / "frameworks/UIKit/resources"
 IMAGES = HERE.parent / "frameworks/ImageIO"
+MEDIA = HERE.parent / "frameworks/System/AVFoundation"
 sys.path.insert(0, str(HERE / "tools"))
 import make_car  # noqa: E402
+import make_media as mm  # noqa: E402
 import make_nib  # noqa: E402
 import make_picture as mp  # noqa: E402
 
@@ -309,6 +311,37 @@ def pictures():
     shows = mp.apng_shows(16, 12, frames)
     out.append(("apng, many places", mp.apng(16, 12, frames), "16x12 animated loops 0 frames 66: 0", shows, 0))
     return out
+
+
+def films():
+    """[(name, file, what the driver says of it)]: what a line has to begin or end with."""
+    avc = [mm.box("avcC", b"\1\x42\0\x1e\xff")]
+    both = mm.film([mm.video(more=avc), mm.sound(language=0x15C7, tag="en-GB")], more=[mm.itunes(**{"\xa9nam": "Ein Film"})])
+    turned = mm.video(more=avc, turned=mm.matrix(0, 1, -1, 0, 48, 0))
+    pieces = mm.film([mm.video(tables=False)], 0, [mm.extends()], last=mm.fragment(1, 0, 30) + mm.fragment(1, 600, 3, [20, 20, 5]))
+    return [
+        ("two tracks", both, ["vide avc1 id 1 1200/600 start 0 for 2 samples 60 of 6000 bytes, least 20 64x48 coded 64x48 turn 1 0 0 1 0 0 avcC 5",
+                              "soun mp4a id 2 88200/44100 start 0 for 2 samples 86 of 17200 bytes, least 1024 44100 Hz 2 channels 16 bits big object 40 esds 31 in eng",
+                              "text )nam  type 1 Ein Film", "2 s"]),
+        ("a turned one with long times", mm.film([turned], wide=True), ["vide avc1 id 1 1200/600 start 0 for 2 samples 60 of 6000 bytes, least 20 64x48 coded 64x48 turn 0 1 -1 0 48 0 avcC 5", "2 s"]),
+        ("long times in a track, and a late start", mm.film([mm.video(wide=True, before=0.5)], 2.5), ["vide avc1 id 1 1200/600 start 0.5 for 2.5 samples 60 of 6000 bytes, least 20 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "2.5 s"]),
+        ("QuickTime without a brand", mm.film([mm.sound("sowt", more=(), version=1)], first=b""), ["soun sowt id 2 88200/44100 start 0 for 2 samples 86 of 17200 bytes, least 1024 44100 Hz 2 channels 16 bits object 0 - 0", "2 s"]),
+        ("QuickTime's esds in a wave box", mm.film([mm.sound(more=[mm.box("wave", mm.box("frma", b"mp4a"), mm.esds())], version=1)]),
+         ["soun mp4a id 2 88200/44100 start 0 for 2 samples 86 of 17200 bytes, least 1024 44100 Hz 2 channels 16 bits big object 40 esds 31", "2 s"]),
+        ("QuickTime's third sound", mm.film([mm.sound("lpcm", 96000, 6, more=(), version=2, bits=24, big=False)]),
+         ["soun lpcm id 2 192000/96000 start 0 for 2 samples 188 of 37600 bytes, least 1024 96000 Hz 6 channels 24 bits object 0 - 0", "2 s"]),
+        ("locked", mm.film([mm.video("encv", more=avc + mm.locked("vide", "hvc1"))]), ["vide hvc1 locked id 1 1200/600 start 0 for 2 samples 60 of 6000 bytes, least 20 64x48 coded 64x48 turn 1 0 0 1 0 0 avcC 5", "2 s"]),
+        ("texts of an iPhone", mm.film([], more=[mm.quicktime({"com.apple.quicktime.make": "Nobody", "com.apple.quicktime.title": "At sea"})]),
+         ["text - com.apple.quicktime.make type 1 Nobody", "text - com.apple.quicktime.title type 1 At sea", "2 s"]),
+        ("in pieces", pieces, ["vide avc1 id 1 645/600 start 0 for 1.075 samples 33 of 3300 bytes, least 5 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "1.075 s in pieces"]),
+        ("in pieces, with an index", mm.film([mm.video(tables=False)], 0, [mm.extends()], last=mm.index(1000, [1500, 2500]) + mm.fragment(1, 0, 30)),
+         ["vide avc1 id 1 0/600 start 0 for 4 samples 0 of 0 bytes, least 0 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "4 s in pieces"]),
+        ("cut off behind its headers", both[:-40], None),
+        ("cut off in its headers", both[:200], ["no film: 2"]),
+        ("a text", b"This is no film at all, and it never was.", ["no film: 1"]),
+        ("nothing", b"", ["no film: 2"]),
+        ("headers that promise 4 GB", mm.box("ftyp", b"isom") + b"\xff\xff\xff\xf0moov" + bytes(99), ["no film: 2"]),
+    ]
 
 
 def hostile():
@@ -630,6 +663,7 @@ def main():
             IMAGES / "Movie.c",
             IMAGES / "Gif.c",
             IMAGES / "Png.c",
+            MEDIA / "MediaFile.c",
         ]
         libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc", "inflateInit2_"))]
         subprocess.run(
@@ -640,6 +674,8 @@ def main():
                 "-std=gnu11",
                 "-Wall",
                 "-Wextra",
+                "-Wno-multichar",
+                "-Wno-four-char-constants",
                 "-fsanitize=address,undefined",
                 "-fno-sanitize-recover=undefined",
                 "-DAPX_REPLAY=100",
@@ -763,6 +799,14 @@ def main():
                     f"png, cut {more} bytes after row {k}",
                     out.read_bytes() == (want[: 80 * have] + bytes(80 * (25 - have)) if have else b""),
                 )
+        shot = []
+        for i, (name, file, want) in enumerate(films()):
+            path = t / f"{i}.film"
+            path.write_bytes(file)
+            code, text = run("film", path, what=name)
+            check(f"film, {name}", text.splitlines() == want if want else code == 0, text)
+            shot += [path] if not code else []
+        parsed.append(run("fuzz", 4, count, *shot)[1])
         bad = hostile()
         for name, file in bad:
             (t / "bad").write_bytes(file)
@@ -780,7 +824,8 @@ def main():
     if failed:
         sys.exit(f"resources: {failed} failed")
     print(f"resources: {images} images, {len(written)} nibs, damaged catalogs: {parsed[0]}, damaged nibs: {parsed[1]}")
-    print(f"pictures: {len(drawn)}, hostile ones: {len(bad)}, damaged ones: {parsed[2]}")
+    print(f"pictures: {len(drawn)}, hostile ones: {len(bad)}, damaged ones: {parsed[3]}")
+    print(f"films: {len(shot)}, damaged ones: {parsed[2]}")
 
 
 if __name__ == "__main__":

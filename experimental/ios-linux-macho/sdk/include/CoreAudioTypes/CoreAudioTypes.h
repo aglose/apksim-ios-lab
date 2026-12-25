@@ -63,6 +63,10 @@ enum {
   kAudioFormatALaw = 'alaw',
   kAudioFormatMPEGLayer3 = '.mp3',
   kAudioFormatAppleLossless = 'alac',
+  kAudioFormatAC3 = 'ac-3',
+  kAudioFormatEnhancedAC3 = 'ec-3',
+  kAudioFormatFLAC = 'flac',
+  kAudioFormatOpus = 'opus',
 };
 enum {
   kAudioFormatFlagIsFloat = 1u << 0,

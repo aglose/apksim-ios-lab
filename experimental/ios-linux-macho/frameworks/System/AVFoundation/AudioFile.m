@@ -1,4 +1,4 @@
-// The headers of WAV, AIFF/AIFC, CAF, MP3 and AAC (ADTS and MPEG-4) files, by the formats' public descriptions.
+// The headers of WAV, AIFF/AIFC, CAF, FLAC, MP3 and AAC (ADTS and MPEG-4) files, by the formats' public descriptions.
 #import "AudioFile_Private.h"
 #import <AudioToolbox/AudioToolbox.h>
 
@@ -151,37 +151,60 @@ static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS:
   if (info->seconds > 0) info->bitRate = bytes * 8 / info->seconds;
   return 0;
 }
-static BOOL find(Bytes in, const char *type, Bytes *out) {  // a box inside others: "moov.trak"
-  while (in.n >= 8) {
-    uint64_t n = be32(in.p), head = 8;
-    if (n == 1 && in.n >= 16) n = be64(in.p + 8), head = 16;
-    if (n == 0) n = in.n;
-    if (n < head || n > in.n) return NO;
-    if (!memcmp(in.p + 4, type, 4)) {
-      *out = (Bytes){in.p + head, n - head};
-      return type[4] != '.' || find(*out, type + 5, out);
-    }
-    in = (Bytes){in.p + n, in.n - n};
+static OSStatus flac(Bytes b, size_t at, ApxAudioInfo *info) {  // RFC 9639: the first block is about the stream
+  const uint8_t *p = b.p + at + 8;
+  if (b.n - at < 42 || (b.p[at + 4] & 0x7f)) return kAudioFileInvalidFileError;
+  uint64_t v = be64(p + 10);  // 20 bits of rate, 3 of channels, 5 of bits, 36 of samples
+  info->format = kAudioFormatFLAC;
+  info->rate = v >> 44;
+  info->channels = (v >> 41 & 7) + 1;
+  info->bits = (v >> 36 & 31) + 1;
+  if (!info->rate) return kAudioFileUnsupportedDataFormatError;
+  info->seconds = (v & 0xfffffffff) / info->rate;
+  if (info->seconds > 0) info->bitRate = b.n * 8.0 / info->seconds;
+  return 0;
+}
+static int64_t fromMemory(void *context, int64_t at, void *to, size_t n) {
+  Bytes *b = context;
+  if (at < 0 || (size_t)at >= b->n) return 0;
+  n = MIN(n, b->n - (size_t)at);
+  memcpy(to, b->p + at, n);
+  return n;
+}
+UInt32 ApxAudioFormatOf(const ApxMediaTrack *t) {
+  switch (t->codec) {
+    case 'mp4a':
+      return t->object == 0x69 || t->object == 0x6b ? kAudioFormatMPEGLayer3
+             : !t->object || t->object == 0x40 || (t->object >= 0x66 && t->object <= 0x68) ? kAudioFormatMPEG4AAC : t->codec;
+    case '.mp3': case 'ms\0\x55': return kAudioFormatMPEGLayer3;
+    case 'fLaC': return kAudioFormatFLAC;
+    case 'lpcm': case 'sowt': case 'twos': case 'raw ': case 'in24': case 'in32': case 'fl32': case 'fl64': case 'ipcm': case 'fpcm':
+      return kAudioFormatLinearPCM;
+    default: return t->codec;
   }
-  return NO;
 }
 static OSStatus mp4(Bytes b, ApxAudioInfo *info) {
-  Bytes h, entry;
-  if (!find(b, "moov.mvhd", &h) || h.n < 32) return kAudioFileInvalidFileError;
-  BOOL wide = h.p[0] == 1;
-  double scale = be32(h.p + (wide ? 20 : 12)), length = wide ? be64(h.p + 24) : be32(h.p + 16);
-  if (scale <= 0) return kAudioFileInvalidFileError;
-  info->seconds = length / scale;
-  info->format = kAudioFormatMPEG4AAC;
-  info->rate = 44100;
-  info->channels = 2;
-  if (find(b, "moov.trak.mdia.minf.stbl.stsd", &entry) && entry.n >= 44) {
-    uint32_t kind = be32(entry.p + 12);
-    if (kind == 'alac') info->format = kind;
-    info->channels = be16(entry.p + 32);
-    info->rate = be32(entry.p + 40) >> 16;
+  ApxMedia *m;
+  if (ApxMediaOpen(fromMemory, &b, b.n, &m)) return kAudioFileInvalidFileError;
+  ApxMediaTrack *sound = NULL;
+  for (int i = 0; i < m->count && !sound; i++) {
+    if (m->tracks[i].kind == 'soun') sound = m->tracks + i;
   }
-  return 0;
+  OSStatus status = sound && sound->rate > 0 && sound->channels && !sound->encrypted ? 0 : kAudioFileUnsupportedDataFormatError;
+  if (!status) {
+    info->seconds = (double)m->ticks / m->timescale;
+    info->format = ApxAudioFormatOf(sound);
+    info->rate = sound->rate;
+    info->channels = sound->channels;
+    if (sound->bytes && info->seconds > 0) info->bitRate = sound->bytes * 8 / info->seconds;
+    if (info->format == kAudioFormatLinearPCM) {
+      info->bits = sound->bits;
+      info->isFloat = sound->isFloat;
+      info->bigEndian = sound->bigEndian;
+    }
+  }
+  ApxMediaClose(m);
+  return status;
 }
 OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
   Bytes b = {file.bytes, file.length};
@@ -190,7 +213,8 @@ OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
   if (!memcmp(b.p, "RIFF", 4) && !memcmp(b.p + 8, "WAVE", 4)) return wav(b, info);
   if (!memcmp(b.p, "FORM", 4) && !memcmp(b.p + 8, "AIF", 3)) return aiff(b, info);
   if (!memcmp(b.p, "caff", 4)) return caf(b, info);
-  if (!memcmp(b.p + 4, "ftyp", 4)) return mp4(b, info);
+  if (!memcmp(b.p + 4, "ftyp", 4) || !memcmp(b.p + 4, "moov", 4)) return mp4(b, info);
   size_t start = id3(b);
+  if (start < b.n && b.n - start >= 8 && !memcmp(b.p + start, "fLaC", 4)) return flac(b, start, info);
   return start < b.n ? mpeg(b, start, info) : kAudioFileUnsupportedFileTypeError;
 }
