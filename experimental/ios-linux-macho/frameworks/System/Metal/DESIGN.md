@@ -126,9 +126,9 @@ earlier measurement gave to Metal were not seen again.
 So 5 to 20 pictures a second of full screens on a machine without emulation, and one in a second or more with it. No arm64 machine was there to measure on. This is for tests, which want the right
 picture, not a fast one.
 
-**What makes it cheaper**, always with the same bytes as the long way, which `tests/metal/ways.c` compares on 2000 random scenes: a fragment function that gives one colour runs once, and
+**What makes it cheaper**, always with the same bytes as the long way, which `tests/metal/ways.c` compares on 2400 random scenes: a fragment function that gives one colour runs once, and
 what it does to a byte that is there is kept in a table; squares of pixels that are all inside are found by one comparison; samples that hold the same are blended, compared and resolved
-once; depth that a draw does not change is compared before the function runs, and only then; the usual blend and pictures of four bytes have loops of their own. One thing is our choice: a
+once; depth that a draw does not change is compared before the function runs, and only then; what the stencil does with a value is kept until another one comes; the usual blend and pictures of four bytes have loops of their own. One thing is our choice: a
 place within 1/512 of the middle of a pixel is that pixel alone, so that a picture drawn at its own size reads one pixel and not four. For a page of 786 x 1704 with four samples, depth and stencil,
 on one thread (native, and under QEMU after the first of these steps and after all):
 
@@ -138,6 +138,7 @@ on one thread (native, and under QEMU after the first of these steps and after a
 | draw, a picture | 325 ms | 71 ms | 1715 ms | 863 ms |
 | resolve | 51 ms | 3 ms | 93 ms | 10 ms |
 | clear of depth and stencil | 14 ms | 4 ms | 5 ms | 5 ms |
+| fill of the stencil alone | 64 ms | 27 ms | 699 ms | 321 ms |
 
 Measured and not kept: running what is the same for all pixels (loads from buffers, sums of them) once for each draw. Flutter's shaders have little of it, and its frames took as long as before.
 

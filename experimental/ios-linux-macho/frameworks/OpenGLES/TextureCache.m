@@ -9,12 +9,12 @@
 
 const CFStringRef kCVOpenGLESTextureCacheMaximumTextureAgeKey = CFSTR("MaximumTextureAge");  // GUESS: the text
 
-@interface ApxTextureCache : NSObject { @package EAGLContext *_context; }
+@interface ApxGLTextureCache : NSObject { @package EAGLContext *_context; }
 @end
-@implementation ApxTextureCache
+@implementation ApxGLTextureCache
 - (CFTypeID)_cfTypeID { return (CFTypeID)(__bridge void *)self.class; }
 @end
-@interface ApxTexture : NSObject {
+@interface ApxGLTexture : NSObject {
  @package
   EAGLContext *_context;
   CVPixelBufferRef _buffer;
@@ -25,14 +25,14 @@ const CFStringRef kCVOpenGLESTextureCacheMaximumTextureAgeKey = CFSTR("MaximumTe
 }
 @end
 // A texture that is the picture of a framebuffer. Framebuffers belong to one context, textures to all that share.
-@interface ApxDrawnInto : NSObject { @package __weak EAGLContext *_context; __weak ApxTexture *_texture; unsigned _frame, _at; BOOL _drawn; }
+@interface ApxDrawnInto : NSObject { @package __weak EAGLContext *_context; __weak ApxGLTexture *_texture; unsigned _frame, _at; BOOL _drawn; }
 @end
 @implementation ApxDrawnInto
 @end
-static NSHashTable<ApxTexture *> *textures;
+static NSHashTable<ApxGLTexture *> *textures;
 static NSMutableArray<ApxDrawnInto *> *frames;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;  // of both
-@implementation ApxTexture
+@implementation ApxGLTexture
 - (CFTypeID)_cfTypeID { return (CFTypeID)(__bridge void *)self.class; }
 - (void)dealloc {
   if (_name) [_context.sharegroup _apxDelete:_name];
@@ -50,11 +50,11 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;  // of both
 
 static void watch(int what, unsigned frame, unsigned at, unsigned name) {
   EAGLContext *now = EAGLContext.currentContext;
-  NSMutableArray<ApxTexture *> *drawn = nil;
+  NSMutableArray<ApxGLTexture *> *drawn = nil;
   pthread_mutex_lock(&lock);
   for (NSInteger i = (NSInteger)frames.count - 1; i >= 0; i--) {
     ApxDrawnInto *d = frames[(NSUInteger)i];
-    ApxTexture *t = d->_texture;
+    ApxGLTexture *t = d->_texture;
     EAGLContext *context = d->_context;
     if (!t || !context || (what == APX_GL_ATTACHED && context == now && d->_frame == frame && d->_at == at)) {
       [frames removeObjectAtIndex:(NSUInteger)i];
@@ -68,7 +68,7 @@ static void watch(int what, unsigned frame, unsigned at, unsigned name) {
     if (![drawn containsObject:t]) [drawn addObject:t];
   }
   if (what == APX_GL_ATTACHED && name)
-    for (ApxTexture *t in textures) {
+    for (ApxGLTexture *t in textures) {
       if (t->_name != name || t->_context.sharegroup != now.sharegroup) continue;
       ApxDrawnInto *d = [ApxDrawnInto new];
       d->_context = now, d->_texture = t, d->_frame = frame, d->_at = at, d->_drawn = YES;
@@ -76,13 +76,13 @@ static void watch(int what, unsigned frame, unsigned at, unsigned name) {
       break;
     }
   pthread_mutex_unlock(&lock);
-  for (ApxTexture *t in drawn) [t bringBack];
+  for (ApxGLTexture *t in drawn) [t bringBack];
 }
 
 CVReturn CVOpenGLESTextureCacheCreate(CFAllocatorRef a, CFDictionaryRef c, EAGLContext *context, CFDictionaryRef t, CVOpenGLESTextureCacheRef *out) {
   (void)a, (void)c, (void)t;
   if (!context || !out) return kCVReturnInvalidArgument;
-  ApxTextureCache *cache = [ApxTextureCache new];
+  ApxGLTextureCache *cache = [ApxGLTextureCache new];
   cache->_context = context;
   *out = (CVOpenGLESTextureCacheRef)CFBridgingRetain(cache);
   return kCVReturnSuccess;
@@ -110,7 +110,7 @@ CVReturn CVOpenGLESTextureCacheCreateTextureFromImage(CFAllocatorRef a, CVOpenGL
   size_t high = planar ? CVPixelBufferGetHeightOfPlane(image, plane) : CVPixelBufferGetHeight(image);
   if (w <= 0 || h <= 0 || (size_t)w * one > row || (size_t)h > high || row % one) return kCVReturnInvalidSize;
   // With the context of the caller's when it shares: the cache's own may be drawing on another thread.
-  EAGLContext *own = ((__bridge ApxTextureCache *)cache)->_context, *before = EAGLContext.currentContext, *context = before.sharegroup == own.sharegroup ? before : own;
+  EAGLContext *own = ((__bridge ApxGLTextureCache *)cache)->_context, *before = EAGLContext.currentContext, *context = before.sharegroup == own.sharegroup ? before : own;
   if (![EAGLContext setCurrentContext:context]) return kCVReturnError;
   [context.sharegroup _apxSweep];
   GLint bound = 0, unpack = 0, state[4];
@@ -119,7 +119,7 @@ CVReturn CVOpenGLESTextureCacheCreateTextureFromImage(CFAllocatorRef a, CVOpenGL
   glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
   for (int i = 0; i < 4; i++) { glGetIntegerv(STATE[i], &state[i]); glPixelStorei(STATE[i], i == 0 ? 1 : i == 1 ? (GLint)(row / one) : 0); }
   if (unpack) glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-  ApxTexture *texture = [ApxTexture new];
+  ApxGLTexture *texture = [ApxGLTexture new];
   texture->_context = own;
   texture->_buffer = CVPixelBufferRetain(image);
   texture->_target = target, texture->_format = format, texture->_type = type;
@@ -145,10 +145,10 @@ CVReturn CVOpenGLESTextureCacheCreateTextureFromImage(CFAllocatorRef a, CVOpenGL
 }
 void CVOpenGLESTextureCacheFlush(CVOpenGLESTextureCacheRef cache, uint64_t options) {
   (void)options;
-  if (cache) [((__bridge ApxTextureCache *)cache)->_context.sharegroup _apxSweep];  // it keeps nothing else
+  if (cache) [((__bridge ApxGLTextureCache *)cache)->_context.sharegroup _apxSweep];  // it keeps nothing else
 }
-CFTypeID CVOpenGLESTextureCacheGetTypeID(void) { return (CFTypeID)(__bridge void *)ApxTextureCache.class; }
-CFTypeID CVOpenGLESTextureGetTypeID(void) { return (CFTypeID)(__bridge void *)ApxTexture.class; }
-GLenum CVOpenGLESTextureGetTarget(CVOpenGLESTextureRef t) { return ((__bridge ApxTexture *)t)->_target; }
-GLuint CVOpenGLESTextureGetName(CVOpenGLESTextureRef t) { return ((__bridge ApxTexture *)t)->_name; }
+CFTypeID CVOpenGLESTextureCacheGetTypeID(void) { return (CFTypeID)(__bridge void *)ApxGLTextureCache.class; }
+CFTypeID CVOpenGLESTextureGetTypeID(void) { return (CFTypeID)(__bridge void *)ApxGLTexture.class; }
+GLenum CVOpenGLESTextureGetTarget(CVOpenGLESTextureRef t) { return ((__bridge ApxGLTexture *)t)->_target; }
+GLuint CVOpenGLESTextureGetName(CVOpenGLESTextureRef t) { return ((__bridge ApxGLTexture *)t)->_name; }
 Boolean CVOpenGLESTextureIsFlipped(CVOpenGLESTextureRef t) { (void)t; return true; }  // the buffer's first row is the texture's
