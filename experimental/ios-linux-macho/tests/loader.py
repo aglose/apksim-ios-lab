@@ -201,7 +201,8 @@ def main():
 
         # A library with nothing but re-exports and one import: `names` is the table of names, and starts with its name.
         # `binds`: the older table of imports, a list of instructions, instead of that.
-        def library(exports, names=b"\0", binds=None):
+        # `plain`: no list of exports, but a table of symbols, each with its kind.
+        def library(exports, names=b"\0", binds=None, plain=None):
             nodes, trie = {}, b""
             for _ in range(3):  # until the offsets fit
                 trie = b"\0" + bytes([len(exports)]) + b"".join(k + b"\0" + bytes([nodes.get(k, 0)]) for k in exports)
@@ -221,7 +222,17 @@ def main():
                 cmds += struct.pack("<4I", 0x80000033, 16, 0x4000 + len(fixups), len(trie))
             else:
                 cmds += struct.pack("<12I", 0x80000022, 48, 0, 0, 0x4000, len(binds), 0, 0, 0, 0, 0x4000 + len(fixups), len(trie))
-            header = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 3 if binds is not None else 4, len(cmds), 0, 0)
+            if plain is not None:
+                table, strings = b"", b"\0"
+                for name, kind, value in plain:
+                    table += struct.pack("<I2BHQ", len(strings), kind, 1, 0, value)
+                    strings += name + b"\0"
+                cmds = struct.pack("<2I16s4Q4I", 0x19, 72, b"__TEXT", 0, 0x4000, 0, 0x4000, 5, 5, 0, 0)
+                cmds += struct.pack("<2I16s4Q4I", 0x19, 72, b"__LINKEDIT", 0x4000, 0x4000, 0x4000, len(table + strings), 5, 5, 0, 0)
+                cmds += struct.pack("<6I", 2, 24, 0x4000, len(plain), 0x4000 + len(table), len(strings))
+                cmds += struct.pack("<20I", 0xb, 80, 0, 1, 1, len(plain) - 1, *[0] * 14)  # the first is its own, the others are for everybody
+                fixups, trie, binds = table, strings, b""
+            header = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 4 if binds is None or plain is not None else 3, len(cmds), 0, 0)
             p = t / "library"
             p.write_bytes((header + cmds).ljust(0x4000, b"\0") + fixups + trie)
             return run("macho", 1, 1, p)
@@ -231,6 +242,12 @@ def main():
                                      ("names of each other", {b"_main": b"_a", b"_a": b"_b", b"_b": b"_a"}, False)):
             rc, text = library(exports)
             check(f"re-export: {what}", rc == 0 and ("_main found" if found else "_main not found") in text, text)
+        for what, plain, found in (("for everybody", [(b"_own", 0xe, 16), (b"_mai", 0xf, 16), (b"_main", 0xf, 32)], True),
+                                   ("of its own", [(b"_main", 0xe, 16), (b"_other", 0xf, 32)], False),
+                                   ("of another library", [(b"_own", 0xe, 16), (b"_main", 1, 0)], False),
+                                   ("outside of it", [(b"_own", 0xe, 16), (b"_main", 0xf, 1 << 30)], False)):
+            rc, text = library({}, plain=plain)
+            check(f"no list of exports, a symbol {what}", rc == 0 and ("_main found" if found else "_main not found") in text, text)
         for name, gap in ((b"_kThing\0", "constant kThing"), (b"_\0kThing\0", ""), (b"\0kThing\0", ""), (b"\0", "")):
             rc, text = library({b"_main": b""}, name)
             check(f"an import called {name}", rc == 0 and text.endswith(f"gap: {gap}".strip()), text)

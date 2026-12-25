@@ -70,8 +70,19 @@ static void *follow(ApxImage *img, const char *other) {
   following--;
   return a;
 }
+// A library without a list of exports has them in its table of symbols, as the one with a Flutter app's Dart code: Dart writes the file itself.
+static void *plain_export(ApxImage *img, const char *symbol) {
+  for (uint32_t k = img->first_ext; k < img->nsyms && k - img->first_ext < img->next_ext; k++) {
+    Nlist n;
+    memcpy(&n, img->symtab + k * sizeof n, sizeof n);
+    if ((n.type & 0xe0) || !(n.type & 1) || (n.type & 0xe) != 0xe || n.strx >= img->strsize || n.value < img->min_vm || n.value - img->min_vm >= img->vm_size) continue;
+    size_t room = img->strsize - n.strx, length = strlen(symbol);
+    if (length < room && !memcmp(img->strtab + n.strx, symbol, length + 1)) return img->base + (n.value - img->min_vm);
+  }
+  return NULL;
+}
 void *apx_image_export(ApxImage *img, const char *symbol) {
-  if (!img->exports || !img->exports_size) return NULL;
+  if (!img->exports || !img->exports_size) return plain_export(img, symbol);
   const uint8_t *start = img->exports, *end = start + img->exports_size, *p = start;
   const char *s = symbol;
   for (int depth = 0; depth < 4096; depth++) {
@@ -901,6 +912,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
     } else if (cmd[0] == LC_DYSYMTAB) {
       WANT(80);
       uint32_t s[2];
+      memcpy(&img->first_ext, c + 16, 4);
+      memcpy(&img->next_ext, c + 20, 4);
       memcpy(s, c + 56, 8);
       img->indirect = file_range(&l, s[0], (uint64_t)s[1] * 4);
       img->nindirect = s[1];

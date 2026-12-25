@@ -41,7 +41,7 @@ typedef struct ApxImage {
   uint8_t *text;              // __TEXT (entryoff and init offsets are relative to it)
   uint64_t text_size;
   const uint8_t *symtab, *strtab;  // in the file mapping, for backtraces
-  uint32_t nsyms, strsize;
+  uint32_t nsyms, strsize, first_ext, next_ext;  // next_ext: how many others can see, from first_ext on
   const uint8_t *indirect;    // which symbol each stub stands for
   uint32_t nindirect;
   struct { uint32_t first, count; } stubs[4];

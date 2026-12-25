@@ -304,6 +304,13 @@ static void devices(void) {
   CHECK(vm_allocate(mach_task_self_, &at, 40000, 1) == 0 && at && !*(char *)at);
   *(char *)at = 1;
   CHECK(vm_deallocate(mach_task_self_, at, 40000) == 0);
+  at = 0;
+  CHECK(vm_map(mach_task_self_, &at, 1 << 20, (1 << 19) - 1, 1, 0, 0, 0, 3, 7, 1) == 0 && at && !(at & ((1 << 19) - 1)));  // as Dart takes its heap
+  ((char *)at)[0] = ((char *)at)[(1 << 20) - 1] = 1;
+  uintptr_t again = at;
+  CHECK(vm_map(mach_task_self_, &again, 1 << 14, 0, 0, 0, 0, 0, 3, 7, 1) == 3 && again == at);  // there is something
+  CHECK(vm_map(mach_task_self_, &again, 1 << 14, 5, 1, 0, 0, 0, 3, 7, 1) == 4);
+  CHECK(vm_deallocate(mach_task_self_, at, 1 << 20) == 0);
   struct rusage ru;
   CHECK(getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 4 << 20 && sizeof ru == 144);  // bytes
   struct rlimit rl;
