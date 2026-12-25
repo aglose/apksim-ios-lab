@@ -210,14 +210,25 @@ kernel without the runner.
 | **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`Anchor`, `GridLayout`, `FillShapeView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
 | **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
-| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUIBetween` |
+| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUINew`, `CheckUIBetween` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
-LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,
-`PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
-Documented modifiers that are not here come with iOS 18 or 26, so an app that also runs on iOS 17 asks first: `glassEffectID`, `backgroundExtensionEffect`, `tabViewCustomization`,
-`searchToolbarBehavior`, `lineHeight`, `writingToolsBehavior`, `textInputSuggestions`, `sectionActions`, `onPencilSqueeze`, `listSectionMargins`. Older and missing: `focusSection`, `focusScope`, `copyable`,
-`pasteDestination`, `onCommand` (not for a phone), `accessibilityChartDescriptor`.
+LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours
+are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
+
+What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
+
+- of effect: `ConcentricRectangle` (`Draw/Concentric.swift`), `glassEffectID` and `glassEffectUnion` (`GlassGroups.swift`; the plates are flat, and views fade where Apple's flow into each other),
+  `backgroundExtensionEffect`, `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
+  so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list
+  (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
+- accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;
+- accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, the ticks and the neutral value of a `Slider`,
+  `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, dragging tabs, `textVariant(.sizeDependent)`.
+
+Still missing of them: `AttributedTextSelection` and `AttributedTextFormattingDefinition` (a `TextEditor` of an `AttributedString`), `SpatialEventGesture`, `DragConfiguration`, `DragSession`, `DropSession`,
+`FindContext`, `AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
+MapKit, StoreKit, Translation, Charts, TipKit, Image Playground). Older and missing: `accessibilityChartDescriptor`, `onCommand`, `focusSection`, `focusScope` (the last three not for a phone). `copyable`, `cuttable` and `pasteDestination` are documented for a phone from iOS 27 on.
 
 **Published apps**, twelve open ones, unmodified, in a container without a network, under emulation (December 2026):
 
