@@ -310,6 +310,7 @@ WebViewJavascriptBridge) at fixed commits, compiles them unmodified and builds t
 `thirdparty/xctest/`, a small XCTest of ours. Its `check.py` says which tests fail here and why.
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
-can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. Storyboards, nibs and `Assets.car`
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. One that is about today or tomorrow says `TODAY = True`, and
+does not start just before midnight. Storyboards, nibs and `Assets.car`
 are written without Xcode by a `resources.py` in the app's folder, with `tests/tools/make_nib.py` and `make_car.py` (they
 describe how; `apps/CheckStoryboard`, `apps/CheckAssets`). `build.py` says which other files change the build.

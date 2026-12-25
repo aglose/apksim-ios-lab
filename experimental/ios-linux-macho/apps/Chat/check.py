@@ -13,6 +13,7 @@ import urllib.parse
 import zlib
 
 ARGS = ["--locale", "en_US", "--timezone", "UTC"]
+TODAY = True
 GAPS = set()
 LONG = ("The harbour office says that the pier stays closed until the divers have looked at every one of its forty-two "
         "piles, which takes at least until the end of next week if the weather holds.")

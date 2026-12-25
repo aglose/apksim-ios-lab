@@ -8,22 +8,35 @@ build/swift-fixtures/ (the artifact of .github/workflows/ios-swift-fixtures.yml)
 
 Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py
 does not list, or when the runner does not end with status 0. A check.py for an app whose main returns by itself says
-EXITS = 0, the status, instead of (or besides) check(app), and SECONDS when it takes more than 60. Build first: build.py host frameworks apps.
+EXITS = 0, the status, instead of (or besides) check(app), and SECONDS when it takes more than 60. One that is about today, tomorrow or in
+three days says TODAY = True: it does not start in the last minutes of a day in its time zone, but waits for the next. Build first:
+build.py host frameworks apps.
 """
 import argparse
 import concurrent.futures
+import datetime
 import os
 import pathlib
 import sys
 import threading
 import time
 import traceback
+import zoneinfo
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from apptest import App, Failure, HERE, OUT, end_apps_with_us  # noqa: E402
 
 
 LOADING = threading.Lock()
+LONGEST = 600  # seconds: more than any test that is about today takes, also under emulation
+
+
+def wait_for_midnight(zone, now=None):
+    """The seconds to wait until a day begins in the zone, when it is so near that a test would see two days; otherwise 0."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    tomorrow = now.astimezone(zone).date() + datetime.timedelta(days=1)
+    left = datetime.datetime.combine(tomorrow, datetime.time(), zone).timestamp() - now.timestamp()
+    return left + 1 if left < LONGEST else 0
 
 
 def load(path):
@@ -45,7 +58,11 @@ def run(name, path, ipa):
     lines = []
     try:
         m = load(path)
-        app = App(ipa, name, m.get("ARGS", ()), env=m.get("ENV"), exits="EXITS" in m)
+        args = m.get("ARGS", ())
+        if m.get("TODAY"):
+            time.sleep(wait_for_midnight(zoneinfo.ZoneInfo(args[args.index("--timezone") + 1])))
+            start = time.time()
+        app = App(ipa, name, args, env=m.get("ENV"), exits="EXITS" in m)
         if "EXITS" in m:
             app.wait_exit(m["EXITS"], m.get("SECONDS", 60))
         if "check" in m:

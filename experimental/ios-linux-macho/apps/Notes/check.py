@@ -3,6 +3,7 @@ import plistlib
 import re
 
 ARGS = ["--locale", "en_US", "--timezone", "America/New_York"]
+TODAY = True
 SAMPLES = ["Groceries", "Café ideas", "Call the plumber", "Zürich trip", "Books to read"]
 SCALE = 2
 # On iOS other apps and services are in the sheet too; Notes needs its Copy only, which works.
