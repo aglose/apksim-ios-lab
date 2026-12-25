@@ -158,6 +158,31 @@ func grids() {
   })), ["a at 0,0", "bbbb at 4,0", "e at 9,1", "ccc at 0,3", "d at 7,3", "- at 0,4", "wide at 0,5", "z at 9,5", "# at 0,6", "y at 7,6"])
   expect(screen(corner(Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { word("ab"); Color.red }; GridRow { word("c"); word("d") } })), ["ab at 0,49", "# at 2,0", "c at 0.5,99", "d at 20.5,99"], "a colour takes what is left")
   expect(screen(corner(HStack(spacing: 0) { GridRow { word("a"); word("b") } })), ["a at 0,0", "b at 1,0"], "a row without a grid is a group")
+  // From right to left all but the places is the same: they are those above, seen in a mirror of 40.
+  struct Turning: View {
+    @State var turned = false
+    var body: some View {
+      VStack(spacing: 0) {
+        Button("turn") { turned.toggle() }
+        Grid(alignment: .topLeading, horizontalSpacing: 1, verticalSpacing: 0) {
+          GridRow { word("a"); word("bbbb").gridColumnAlignment(.trailing) }
+          GridRow { word("ccc"); word("d") }
+          GridRow { word("wide").gridCellColumns(2) }
+          GridRow { word("y").gridCellAnchor(.trailing) }
+        }.frame(width: 40, alignment: .leading)
+      }.environment(\.layoutDirection, turned ? .rightToLeft : .leftToRight)
+    }
+  }
+  let w = _ApxTestWindow(Turning()); func x() -> [String] { w.screen.dropFirst().map { String($0.split(separator: ",")[0]) } }
+  expect(x(), ["a at 0", "bbbb at 4", "ccc at 0", "d at 7", "wide at 0", "y at 2"])
+  w.tap("turn"); expect(x(), ["a at 39", "bbbb at 32", "ccc at 37", "d at 32", "wide at 36", "y at 37"], "from right to left")
+  // An app's layout may keep its subviews too.
+  struct Keeps: Layout {
+    func makeCache(subviews: Subviews) -> [LayoutSubview] { Array(subviews) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [LayoutSubview]) -> CGSize { CGSize(width: 10, height: 1) }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [LayoutSubview]) { for (i, v) in cache.enumerated() { v.place(at: CGPoint(x: b.minX + CGFloat(i), y: b.minY), proposal: .unspecified) } }
+  }
+  expect(screen(Keeps { word("a"); word("b") }.frame(width: 40, alignment: .leading).environment(\.layoutDirection, .rightToLeft)).map { String($0.split(separator: ",")[0]) }, ["a at 39", "b at 38"])
 }
 
 /// A scroll view of 10 lines, as Lists/ has them.

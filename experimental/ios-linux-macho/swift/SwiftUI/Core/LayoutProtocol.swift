@@ -44,10 +44,16 @@ extension View {
 }
 public struct LayoutPriorityTraitKey: _ViewTraitKey { public static var defaultValue: Double { 0 } }
 
+/// Right to left: a layout works from left to right, and what it places is mirrored in its bounds, whose two sides add up to this. Kept beside the
+/// subviews and not in them: a layout may keep those that `makeCache` was given, before there were bounds.
+nonisolated(unsafe) private var mirror: CGFloat?
+private func mirroring<R>(_ d: LayoutDirection, in b: CGRect?, _ f: () -> R) -> R {
+  let was = mirror; defer { mirror = was }
+  mirror = d == .rightToLeft ? b.map { $0.minX + $0.maxX } : nil
+  return f()
+}
 public struct LayoutSubview: Equatable {
   let node: _ApxNode
-  /// Right to left: a layout works from left to right, and what it places is mirrored in its bounds.
-  var mirror: CGFloat?
   public static func == (a: LayoutSubview, b: LayoutSubview) -> Bool { a.node === b.node }
   public func _trait<K: _ViewTraitKey>(key: K.Type) -> K.Value { node.trait(K.self) ?? K.defaultValue }
   public subscript<K: LayoutValueKey>(key: K.Type) -> K.Value { node.trait(_ApxLayoutValue<K>.self) ?? K.defaultValue }
@@ -68,19 +74,14 @@ public struct LayoutSubviews: Equatable, RandomAccessCollection {
   public typealias Index = Int
   public typealias Indices = Range<Int>
   let nodes: ArraySlice<_ApxNode>
-  private var mirror: CGFloat?
   public var layoutDirection: LayoutDirection
-  init(_ n: ArraySlice<_ApxNode>, _ d: LayoutDirection, in b: CGRect? = nil) {
-    nodes = n; layoutDirection = d
-    if d == .rightToLeft, let b { mirror = b.minX + b.maxX }
-  }
-  private init(_ n: ArraySlice<_ApxNode>, like s: LayoutSubviews) { nodes = n; layoutDirection = s.layoutDirection; mirror = s.mirror }
+  init(_ n: ArraySlice<_ApxNode>, _ d: LayoutDirection) { nodes = n; layoutDirection = d }
   public static func == (a: LayoutSubviews, b: LayoutSubviews) -> Bool { a.layoutDirection == b.layoutDirection && a.elementsEqual(b) }
   public var startIndex: Int { nodes.startIndex }
   public var endIndex: Int { nodes.endIndex }
-  public subscript(index: Int) -> LayoutSubview { LayoutSubview(node: nodes[index], mirror: mirror) }
-  public subscript(bounds: Range<Int>) -> LayoutSubviews { LayoutSubviews(nodes[bounds], like: self) }
-  public subscript<S: Sequence>(indices: S) -> LayoutSubviews where S.Element == Int { LayoutSubviews(ArraySlice(indices.map { nodes[$0] }), like: self) }
+  public subscript(index: Int) -> LayoutSubview { LayoutSubview(node: nodes[index]) }
+  public subscript(bounds: Range<Int>) -> LayoutSubviews { LayoutSubviews(nodes[bounds], layoutDirection) }
+  public subscript<S: Sequence>(indices: S) -> LayoutSubviews where S.Element == Int { LayoutSubviews(ArraySlice(indices.map { nodes[$0] }), layoutDirection) }
 }
 
 @preconcurrency public protocol Layout: Animatable {
@@ -144,13 +145,13 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
   private struct GuideKey: Hashable { let guide: ObjectIdentifier, isVertical: Bool, width: CGFloat, height: CGFloat }
   private var guides: [GuideKey: CGFloat?] = [:]               // a stack of a thousand rows asks each of them several times
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
-    let s = LayoutSubviews(elementsInside[...], context.environment.layoutDirection, in: b)
+    let s = LayoutSubviews(elementsInside[...], context.environment.layoutDirection)
     // Not lent from here: a scroll view that is placed corrects its offset, which can change its size and so tell this node (`dropped`).
     var c = cache ?? layout.makeCache(subviews: s)
     if cache != nil && cacheIsOld { cache = nil; layout.updateCache(&c, subviews: s) }
     cache = nil; cacheIsOld = false
     defer { cache = c }
-    return f(s, &c)
+    return mirroring(s.layoutDirection, in: b) { f(s, &c) }
   }
   public override func measure(_ p: ProposedViewSize) -> CGSize { with { layout.sizeThatFits(proposal: p, subviews: $0, cache: &$1) } }
   public override func arrange(_ r: CGRect) {
@@ -176,9 +177,9 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     }
     if own != nil || (layout as? any _ApxMergesGuides)?.mergesGuides != true { return own }
     if !elementsInside.contains(where: { $0.guide(k, ViewDimensions(node: $0, size: d.size)) != nil }) { return nil }
-    let probes = elementsInside.map { _ApxProbe($0, context) }, s = LayoutSubviews((probes as [_ApxNode])[...], context.environment.layoutDirection, in: r)
+    let probes = elementsInside.map { _ApxProbe($0, context) }, s = LayoutSubviews((probes as [_ApxNode])[...], context.environment.layoutDirection)
     var c = layout.makeCache(subviews: s), all: [CGFloat] = []
-    layout.placeSubviews(in: r, proposal: p, subviews: s, cache: &c)
+    mirroring(s.layoutDirection, in: r) { layout.placeSubviews(in: r, proposal: p, subviews: s, cache: &c) }
     for n in probes {
       guard let at = n.frame, let g = n.real.guide(k, ViewDimensions(node: n.real, size: at.size)) else { continue }
       if case .horizontal = k { all.append(at.origin.x + g) } else { all.append(at.origin.y + g) }
@@ -209,12 +210,12 @@ public final class _ApxLayoutWrapper<L: Layout>: _ApxWrapper {
   private var cache: L.Cache?
   init(_ l: L, _ e: _ApxNode, _ cx: _ApxContext) { layout = l; super.init(e, cx) }
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
-    let s = LayoutSubviews([inside][...], context.environment.layoutDirection, in: b)
+    let s = LayoutSubviews([inside][...], context.environment.layoutDirection)
     var c = cache ?? layout.makeCache(subviews: s)       // not lent from here, see `_ApxLayoutNode`
     cache = nil
     let was = drops
     defer { if drops == was { cache = c } }
-    return f(s, &c)
+    return mirroring(s.layoutDirection, in: b) { f(s, &c) }
   }
   private var drops = 0
   override func dropped() { cache = nil; drops += 1 }
