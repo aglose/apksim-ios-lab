@@ -83,7 +83,7 @@ PATCHES = {
 WITHOUT = {
     "AVFoundation/AVCapturePhotoOutput.swift": ["extension AVCapturePhotoSettings"],
     "AVFoundation/NSValue.swift.gyb": ["extension CMTimeMapping:"],
-    # There are no focus engine, drag and drop or paste configuration here.
+    # There are no focus engine and drag and drop here, and the forms of UIPasteConfiguration and UIPasteboard for bridged types do not compile.
     "UIKit/UIKit.swift": ["extension UIFocusEnvironment", "extension UIFocusItem", "extension UIDragDropSession", "extension UIDropSession",
                           "extension UIPasteConfiguration", "extension UIPasteboard"],
     "UIKit/UIKit_FoundationExtensions.swift.gyb": ["public var thumbnailDictionary :"],

@@ -138,6 +138,12 @@ static void windows(void) {
   CHECK(window.isKeyWindow, "the key window stays", "no");
 }
 
+@interface PasteTarget : UIResponder
+@property (nonatomic) NSArray<NSItemProvider *> *got;
+@end
+@implementation PasteTarget
+- (void)pasteItemProviders:(NSArray<NSItemProvider *> *)providers { self.got = providers; }
+@end
 static void device(void) {
   UIScreen *s = [UIScreen mainScreen];
   RECT(s.bounds, 0, 0, 393, 852, "UIScreen.bounds");
@@ -167,6 +173,29 @@ static void device(void) {
         (long)board.numberOfItems);
   board.items = @[];
   CHECK(!board.hasStrings && !board.string, "an empty pasteboard", "it is not");
+  UITextView *text = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 100, 40)];
+  UIPasteControl *paste = [[UIPasteControl alloc] initWithConfiguration:[UIPasteControlConfiguration new]];
+  UIButton *button = paste.subviews.firstObject;
+  CHECK(!button.enabled && paste.intrinsicContentSize.width > 40, "a paste button without a target", "it is enabled or has no size");
+  paste.target = text;
+  CHECK(!button.enabled, "a paste button with nothing to paste", "it is enabled");
+  board.string = @"pasted";
+  CHECK(button.enabled, "a paste button with text to paste", "it is not enabled");
+  [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+  SAME(text.text, @"pasted", "what a paste button pastes");
+  PasteTarget *own = [PasteTarget new];
+  own.pasteConfiguration = [[UIPasteConfiguration alloc] initWithTypeIdentifiersForAcceptingClass:[UIImage class]];
+  paste.target = own;
+  CHECK(!button.enabled, "a paste button whose target wants an image", "it takes text");
+  own.pasteConfiguration = [[UIPasteConfiguration alloc] initWithTypeIdentifiersForAcceptingClass:[NSString class]];
+  paste.target = own;
+  [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+  CHECK(own.got.count == 1 && [own.got[0] canLoadObjectOfClass:[NSString class]], "-pasteItemProviders:", "%d", (int)own.got.count);
+  board.itemProviders = own.got;
+  NSDate *until = [NSDate dateWithTimeIntervalSinceNow:5];
+  while (!board.string && until.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  SAME(board.string, @"pasted", "what item providers put on a pasteboard");
+  board.items = @[];
   // How old apps keep an identifier: on a pasteboard of their own that is to stay.
   CHECK(![UIPasteboard pasteboardWithName:@"slot" create:NO], "a pasteboard that nobody has made", "it is there");
   UIPasteboard *slot = [UIPasteboard pasteboardWithName:@"slot" create:YES];

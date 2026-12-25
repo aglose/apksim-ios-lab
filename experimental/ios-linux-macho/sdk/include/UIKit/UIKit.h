@@ -35,6 +35,7 @@
 #import <UIKit/UITapGestureRecognizer.h>
 #import <UIKit/UIScrollView.h>
 #import <UIKit/UIMenuController.h>
+#import <UIKit/UIPasteControl.h>
 #import <UIKit/UIPasteboard.h>
 #import <UIKit/UIReferenceLibraryViewController.h>
 #import <UIKit/UIDocument.h>

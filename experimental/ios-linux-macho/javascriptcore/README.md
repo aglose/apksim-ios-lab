@@ -53,3 +53,6 @@ not there either. Questions such as `document.title` are answered without loadin
 `python3 tests/run.py CheckJavaScript CheckSwiftJavaScript CheckWebScripts`: the C interface (values, classes with every callback, lifetimes, typed arrays, promises, global
 classes, four threads), the Objective-C one (conversions both ways, exceptions, blocks, `JSExport`, managed values and cycles, eight threads), the Swift names, and the web
 view. The expected answers follow the documentation; no device was asked.
+
+ScriptWidget (a published app that draws widgets from JSX scripts) runs its templates: "An Empty Widget" and "Battery & Brightness" were looked at. Its editor is a web page
+and stays empty. For it `UIPasteControl`, `UIPasteConfiguration` and `-[UIPasteboard itemProviders]` came into UIKit (`controls/UIPasteControl.m`, in CheckUIKitCore).
