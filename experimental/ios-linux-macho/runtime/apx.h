@@ -84,6 +84,7 @@ typedef struct {
   void (*screen_size)(int *width, int *height, double *scale);  // current device pixels, after rotation
   void (*commit)(void);       // takes in what has changed, as `render` does first
   void (*seen)(void);         // `needs_render` begins anew, though nothing was painted
+  int (*late)(void);          // what was painted last lacks what was still being made then (a film's picture)
 } ApxUI;
 void apx_ui_register(const ApxUI *ui);
 

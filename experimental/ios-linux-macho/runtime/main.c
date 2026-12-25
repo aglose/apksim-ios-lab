@@ -606,7 +606,7 @@ static bool still(void) {
   if (!have_ui || !current) return false;
   ui.commit();
   ui.screen_size(&w, &h, &scale);
-  return w == frame_w && h == frame_h && !ui.needs_render() && !ui.busy();
+  return w == frame_w && h == frame_h && !ui.needs_render() && !ui.busy() && !ui.late();
 }
 static char *shoot(const char *path) {
   bool shows = still();

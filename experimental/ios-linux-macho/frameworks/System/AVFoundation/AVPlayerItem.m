@@ -27,7 +27,12 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 // UNDOCUMENTED: how it is measured. Here it is the film's own, while pictures come.
 - (float)currentVideoFrameRate {
   AVPlayerItem *item = _item;
-  return item->_screen && !item->_screen.failed && item._apxRuns ? _assetTrack.nominalFrameRate : 0;
+  if (!item) return 0;
+  ApxFilmScreen *screen;
+  @synchronized(item) {
+    screen = item->_screen;
+  }
+  return screen && !screen.failed && item._apxRuns ? _assetTrack.nominalFrameRate : 0;
 }
 @end
 
@@ -227,6 +232,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     [_outputs addObject:output];
   }
   [output _apxGoesTo:self];
+  if (output.suppressesPlayerRendering) [self _apxCoverChanged];
 }
 - (void)removeOutput:(AVPlayerItemOutput *)output {
   @synchronized(self) {
@@ -234,6 +240,10 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     [_outputs removeObject:output];
   }
   [output _apxGoesTo:nil];
+  if (output.suppressesPlayerRendering) [self _apxCoverChanged];
+}
+- (void)_apxCoverChanged {  // the layers are drawn anew, with the film or without
+  ApxOnMain(^{ [self->_player _apxCoverChanged:self]; });
 }
 - (BOOL)_apxCovered {
   for (AVPlayerItemOutput *o in self.outputs) if (o.suppressesPlayerRendering) return YES;
@@ -293,6 +303,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     [self _apxSeek:_exact done:sought];
   }
   [player _apxItemChanged:self];
+  for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxLook];
 }
 - (BOOL)_apxReady { return _status == AVPlayerItemStatusReadyToPlay; }
 // UNDOCUMENTED: which files play backwards. Here all of them do.

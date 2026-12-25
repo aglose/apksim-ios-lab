@@ -16,12 +16,14 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
 
 @implementation ApxTrackSamples {
   NSMutableData *_bytes;
+  BOOL _opened;
   BOOL _tried;
 }
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track {
   if ((self = [super init])) {
     _source = asset._apxSource;
     _track = track;
+    _ends = INFINITY;
     _t = track._apxMedia;
     if (!_source) return nil;
   }
@@ -32,25 +34,35 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   ApxMediaSamplesClose(_samples);
 }
 - (void)cancel { [_source cancel]; }
+- (double)endOfRank:(uint32_t)rank {
+  double next = rank + 1 < _samples->count ? CMTimeGetSeconds([self timeOf:_samples->shown[rank + 1]]) : INFINITY;
+  return next < _ends ? next : INFINITY;
+}
 - (BOOL)open {
   if (_tried) return _samples != NULL;
-  _tried = YES;
-  if (![_source open]) {
+  _error = nil;
+  if (!_opened && ![_source open]) {
     _error = _source->_error ?: damaged();
+    _unread = YES;
     return NO;
   }
+  _opened = YES;
   ApxMedia *m = NULL;
   int wrong = ApxMediaOpen(readSource, (__bridge void *)_source, _source->_length, &m);
   if (!wrong) {
     int number = 0;
     while (number < m->count && m->tracks[number].id != _t->id) number++;
     wrong = ApxMediaSamples(readSource, (__bridge void *)_source, _source->_length, m, number, &_samples);
+    if (_t->ends > 0 && !m->fragmented) _ends = _t->ends - 1e-3;  // which was rounded to the film's own timescale
     ApxMediaClose(m);
   } else if (wrong == ApxMediaUnknown) {  // a sound without a container, or a simple one
     NSData *all = [_source whole];
-    wrong = all && ApxAudioSamples(all, &_samples) ? ApxMediaFine : ApxMediaDamaged;
+    wrong = !all ? ApxMediaUnread : ApxAudioSamples(all, &_samples) ? ApxMediaFine : ApxMediaDamaged;
   }
-  if (wrong) _error = wrong == ApxMediaUnread && _source->_error ? _source->_error : damaged();
+  _unread = wrong == ApxMediaUnread;
+  _tried = !_unread;
+  _empty = wrong == ApxMediaEmpty;
+  if (wrong) _error = _unread && _source->_error ? _source->_error : damaged();
   else if (!_samples->whole) apx_gap("AVFoundation: a film with more than two million samples (what follows is left out)");
   if (!wrong && _t->parts > 1) apx_gap("AVFoundation: an edit list of several parts (only where the first one begins is looked at)");
   return !wrong;
@@ -69,6 +81,7 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   return CMTimeMake(ApxSampleShown(_samples->sample + number) - _t->from + before, (int32_t)MIN(_t->timescale, INT32_MAX));
 }
 - (uint32_t)rankAt:(double)seconds {
+  seconds = MAX(MIN(seconds, _ends - 1e-6), _t->start);  // before the track begins as well, what the edit list cuts off is nowhere
   double tick = (seconds - _t->start) * _t->timescale + _t->from + MIN(0.25, 1e-6 * _t->timescale);  // a time in seconds is not exact
   uint32_t low = 0, high = _samples->count;  // the last one that is not later
   while (high - low > 1) {
@@ -222,7 +235,7 @@ static const double EARLY_SECONDS = 0.3;  // so often something is shown while t
   uint32_t _next;           // the sample that is given to it next
   BOOL _begun, _drained;    // _drained: it knows that there are no more
   ApxFilmPicture *_last, *_ahead;  // the one that was asked for last, and one behind it that came too early
-  NSError *_error;    // for good: nothing can be read or decoded
+  NSError *_error;    // for good: nothing can be decoded
   NSError *_passing;  // of the last picture that was asked for
   int _cancelled;
 }
@@ -241,6 +254,8 @@ static const double EARLY_SECONDS = 0.3;  // so often something is shown while t
   if (_decoder) _table->close(_decoder);
 }
 - (NSError *)error { return _error ?: _passing; }
+- (BOOL)empty { return _file->_empty; }
+- (BOOL)unread { return !_error && _file->_unread; }
 - (void)cancel {
   __atomic_store_n(&_cancelled, 1, __ATOMIC_SEQ_CST);
   [_file cancel];
@@ -250,7 +265,8 @@ static const double EARLY_SECONDS = 0.3;  // so often something is shown while t
     if (_decoder) return _file;
     if (_error) return nil;
     if (![_file open]) {
-      _error = _file->_error;
+      if (_file->_unread) _passing = _file->_error;
+      else _error = _file->_error;
       return nil;
     }
     NSData *config = _file->_track._apxConfig;
@@ -296,6 +312,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
   if (!f) return nil;
   uint32_t key = keyBefore(f->_samples, f->_samples->shown[[f rankAt:seconds]]);
   double at = CMTimeGetSeconds([f timeOf:key]);
+  first = MAX(first, f->_t->start - 1e-6);  // what the edit list cuts off before is no picture of the film
   return f->_samples->sample[key].key && at >= first && at <= seconds + 1e-6 ? [self pictureOfRank:[self rankOf:key] early:nil] : nil;
 }
 - (double)lost:(double)seconds {
@@ -308,6 +325,8 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
   if (!self.samples) return nil;
   @synchronized(self) {
     const ApxSamples *s = _file->_samples;
+    _passing = nil;
+    _file->_unread = NO;
     if (rank >= s->count) rank = s->count - 1;
     if (_last && _last->_rank == rank) return _last;
     uint32_t target = s->shown[rank], key = keyBefore(s, target);
@@ -351,8 +370,10 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
       }
       @autoreleasepool {
         NSData *bytes = [_file bytesOf:_next];
-        if (!bytes) {
-          _error = _file->_error;
+        if (!bytes) {  // it is asked for again, from there on, for the next picture
+          _passing = _file->_error;
+          _file->_unread = YES;
+          if (best) _last = best;
           return best;
         }
         // A picture that cannot be decoded is left out; the next key picture makes good for it.
@@ -372,6 +393,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
 }
 @end
 
+static const double AGAIN_SECONDS = 1;  // after a read that failed
 @implementation ApxFilmScreen {
   ApxFilm *_film;
   dispatch_queue_t _queue;
@@ -380,8 +402,10 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
   ApxFilmPicture *_shown;
   double _from, _until;  // the times that _shown is the answer for
   double _wanted;        // NAN: nothing
+  double _again;         // INFINITY, or when what failed is tried again, on apx_now()'s clock
   BOOL _works, _failed, _stopped;
-  ApxFilmPicture *_drawn;
+  ApxFilmPicture *_drawn, *_offered;
+  unsigned _offeredAt;
   CGSize _room;
 }
 - (instancetype)initWithFilm:(ApxFilm *)film changed:(dispatch_block_t)changed {
@@ -392,6 +416,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
     _change = [NSCondition new];
     _from = INFINITY, _until = -INFINITY;
     _wanted = NAN;
+    _again = INFINITY;
   }
   return self;
 }
@@ -404,13 +429,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
   [_change unlock];
   [_film cancel];
 }
-- (BOOL)covers:(double)place { return _stopped || (place >= _from && place < _until); }
-- (BOOL)has:(double)place {
-  [_change lock];
-  BOOL has = [self covers:place];
-  [_change unlock];
-  return has;
-}
+- (BOOL)covers:(double)place { return _stopped || (place >= _from && place < _until && apx_now() < _again); }
 - (BOOL)failed {
   [_change lock];
   BOOL failed = _failed;
@@ -423,11 +442,45 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
   _room = size;
   [_change unlock];
 }
-- (BOOL)turns:(double)place {
+- (BOOL)turns:(double)place render:(unsigned)render {
   [_change lock];
-  BOOL turns = _shown != _drawn || (![self covers:place] && !_works);
+  BOOL turns = _shown != _drawn;
+  [_change unlock];
+  // The next one only once the last one was drawn, so that a film which nobody watches is not decoded to its end.
+  if (!turns) [self pictureAt:place patience:0];
+  [_change lock];
+  turns = _shown != _drawn;
+  if (turns && _offered != _shown) {
+    _offered = _shown;
+    _offeredAt = render;
+  }
+  turns = turns && render == _offeredAt;
   [_change unlock];
   return turns;
+}
+- (BOOL)late:(double)place {
+  [_change lock];
+  BOOL late = _shown != _drawn || ![self covers:place];
+  [_change unlock];
+  return late;
+}
+- (BOOL)works {
+  [_change lock];
+  BOOL works = _works;
+  [_change unlock];
+  return works;
+}
+- (BOOL)retries {
+  [_change lock];
+  BOOL retries = _again != INFINITY && !_stopped;
+  [_change unlock];
+  return retries;
+}
+- (BOOL)rests:(double)place {
+  [_change lock];
+  BOOL rests = _failed && [self covers:place] && _until == INFINITY && _again == INFINITY;
+  [_change unlock];
+  return rests;
 }
 - (ApxFilmPicture *)pictureAt:(double)place patience:(double)seconds {
   [_change lock];
@@ -447,7 +500,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
   [_change unlock];
   return p;
 }
-- (void)show:(ApxFilmPicture *)p from:(double)from until:(double)until {
+- (void)show:(ApxFilmPicture *)p from:(double)from until:(double)until again:(double)again {
   [_change lock];
   CGSize room = _room;
   [_change unlock];
@@ -456,6 +509,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
   BOOL other = p && p != _shown;
   if (p) _shown = p;
   _failed = NO;
+  _again = again;
   _from = from;
   _until = until;
   [_change broadcast];
@@ -471,7 +525,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
     if (isnan(place)) _works = NO;
     [_change unlock];
     if (isnan(place)) return;
-    ApxFilmPicture *p = [_film pictureAt:place early:^(ApxFilmPicture *e) { [self show:e from:INFINITY until:-INFINITY]; }];
+    ApxFilmPicture *p = [_film pictureAt:place early:^(ApxFilmPicture *e) { [self show:e from:INFINITY until:-INFINITY again:INFINITY]; }];
     ApxTrackSamples *f = _film.samples;
     if (!p || !f) {
       double until = f ? [_film lost:place] : INFINITY;  // the next key picture may be a good one again
@@ -479,6 +533,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
       _failed = YES;
       _from = f ? place : -INFINITY;
       _until = until;
+      _again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;
       BOOL stopped = _stopped;
       [_change broadcast];
       [_change unlock];
@@ -490,7 +545,8 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
     // Not the times of the picture, which may be only the nearest: those of the one that was asked for.
     uint32_t rank = [f rankAt:place];
     const ApxSamples *s = f->_samples;
-    [self show:p from:rank ? CMTimeGetSeconds([f timeOf:s->shown[rank]]) - 1e-6 : -INFINITY until:rank + 1 < s->count ? CMTimeGetSeconds([f timeOf:s->shown[rank + 1]]) - 1e-6 : INFINITY];
+    double again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;  // it is only the nearest one
+    [self show:p from:rank ? CMTimeGetSeconds([f timeOf:s->shown[rank]]) - 1e-6 : -INFINITY until:[f endOfRank:rank] - 1e-6 again:again];
   }
 }
 @end

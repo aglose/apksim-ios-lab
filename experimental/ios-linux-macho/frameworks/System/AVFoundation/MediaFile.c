@@ -178,6 +178,7 @@ static void edits(ApxMediaTrack *t, Bytes trak, uint32_t scale) {
       uint64_t from = wide ? be64(e + 8) : be32(e + 4);
       if (from < (uint64_t)MOST_TICKS) t->from = (int64_t)from;
       t->parts = (int)(n - i > 1000 ? 1000 : n - i);
+      if (t->parts == 1 && length > 0) t->ends = (empty + length) / scale;
       break;
     }
     empty += length;

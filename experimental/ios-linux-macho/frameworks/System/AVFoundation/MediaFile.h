@@ -7,7 +7,7 @@
 
 // Bytes from `at` on: as many as there are, at most n; -1 when they cannot be had.
 typedef int64_t (*ApxMediaRead)(void *context, int64_t at, void *to, size_t n);
-enum { ApxMediaFine, ApxMediaUnknown, ApxMediaDamaged, ApxMediaUnread, ApxMediaNoMemory };
+enum { ApxMediaFine, ApxMediaUnknown, ApxMediaDamaged, ApxMediaUnread, ApxMediaNoMemory, ApxMediaEmpty };  // the last one: of a track that says that it has no samples
 
 typedef struct {
   uint32_t id, kind, codec;  // kind: 'vide', 'soun', 'text', ...; codec: the sample entry's, behind an encryption the one it had before
@@ -25,6 +25,7 @@ typedef struct {
   uint32_t shortest;   // sample, in ticks
   uint32_t usualTicks, usualBytes, usualFlags;  // of a sample in a fragment that does not say it
   int64_t from;        // where in the samples the film begins, in the track's timescale: the edit list's
+  double ends;         // in the film: where the edit list lets the samples end, though there may be more; 0: it does not say it
   int parts;           // of the samples that the edit list puts one after the other; 0 without one
   int clean[4];        // x y w h of a picture that counts, of the coded size; w 0: all of it
   int primaries, transfer, colours, fullRange;  // of pictures, by the file: numbers of ITU-T H.273, 0 when it does not say it

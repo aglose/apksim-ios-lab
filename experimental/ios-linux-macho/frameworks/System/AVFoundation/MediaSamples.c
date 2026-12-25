@@ -107,7 +107,7 @@ static void tables(ApxSamples *s, const ApxMediaTrack *t, int64_t size) {
   }
 }
 
-static int fragment(ApxSamples *s, uint32_t *room, const ApxMediaTrack *t, Bytes moof, int64_t start, int64_t size, int64_t *ticks) {  // 0: that is enough
+static int fragment(ApxSamples *s, uint32_t *room, int *listed, const ApxMediaTrack *t, Bytes moof, int64_t start, int64_t size, int64_t *ticks) {  // 0: that is enough
   uint32_t type;
   Bytes traf;
   int64_t behind = start;  // the end of the data of the track before
@@ -140,6 +140,7 @@ static int fragment(ApxSamples *s, uint32_t *room, const ApxMediaTrack *t, Bytes
       if (f & 1) at = base + (int32_t)at32(x, from), from += 4;
       if (f & 4) firstHow = at32(x, from), from += 4;
       if (from > x.n) continue;
+      *listed |= ours && n;
       if (one && n > (x.n - from) / one) n = (uint32_t)((x.n - from) / one);
       if (!one && !bytes) continue;
       if (!ours && !(f & 0x200)) {  // all of one size: not one by one, as there may be billions in a few bytes
@@ -171,7 +172,7 @@ static int fragment(ApxSamples *s, uint32_t *room, const ApxMediaTrack *t, Bytes
   }
   return 1;
 }
-static int fragments(ApxSamples *s, ApxMediaRead read, void *context, int64_t size, const ApxMediaTrack *t) {
+static int fragments(ApxSamples *s, ApxMediaRead read, void *context, int64_t size, const ApxMediaTrack *t, int *listed) {
   int64_t at = 0, ticks = 0;
   uint32_t room = s->count;
   if (s->count) ticks = s->sample[s->count - 1].ticks + s->sample[s->count - 1].length;
@@ -187,7 +188,7 @@ static int fragments(ApxSamples *s, ApxMediaRead read, void *context, int64_t si
       uint8_t *p = malloc(length + 1);
       if (!p) return ApxMediaNoMemory;
       got = read(context, at + (int64_t)start, p, length);
-      int go = got == (int64_t)length && fragment(s, &room, t, (Bytes){p, length}, at, size, &ticks);
+      int go = got == (int64_t)length && fragment(s, &room, listed, t, (Bytes){p, length}, at, size, &ticks);
       free(p);
       if (got < 0) return ApxMediaUnread;
       if (!go) break;
@@ -210,15 +211,17 @@ int ApxMediaSamples(ApxMediaRead read, void *context, int64_t size, const ApxMed
   ApxSamples *s = calloc(1, sizeof *s);
   if (!s) return ApxMediaNoMemory;
   s->whole = 1;
+  Bytes sizes = t->table ? find((Bytes){t->table, t->tableSize}, 'stsz') : (Bytes){NULL, 0};
+  int listed = sizes.p && (sizes.n < 12 || be32(sizes.p + 8));  // whether the file claims to have some
   if (t->table) tables(s, t, size);
   int result = ApxMediaFine;
   if (m->fragmented) {
     ApxSample *exact = s->count ? realloc(s->sample, s->count * sizeof *exact) : NULL;  // `room` begins at the count
     if (exact) s->sample = exact;
-    result = fragments(s, read, context, size, t);
+    result = fragments(s, read, context, size, t, &listed);
     if (result == ApxMediaUnread && s->count) result = ApxMediaFine;  // what came so far
   }
-  if (!result && !s->count) result = ApxMediaDamaged;
+  if (!result && !s->count) result = listed ? ApxMediaDamaged : ApxMediaEmpty;
   Place *places = result ? NULL : malloc(s->count * sizeof *places);
   s->shown = result ? NULL : malloc(s->count * sizeof *s->shown);
   if (!result && (!places || !s->shown)) result = ApxMediaNoMemory;

@@ -75,7 +75,12 @@ void ApxCACommitPending(void) {
 }
 void ApxCANeedsRender(void) { changed(); }
 int ApxCANeedsRenderFlag(void) { return gNeedsRender ? 1 : gOnlyEndless ? 2 : 0; }
-void ApxCADidRender(void) { gNeedsRender = gOnlyEndless = 0; }
+static unsigned gRenders;
+void ApxCADidRender(void) {
+  gNeedsRender = gOnlyEndless = 0;
+  gRenders++;
+}
+int ApxCALate(void) { return ApxFilmsLate(); }
 
 @interface CADisplayLink (Apx)
 - (void)_apxFire:(double)shown;
@@ -90,7 +95,7 @@ static void frame(void *unused) {
   }
 }
 static void updateTimer(void) {
-  BOOL runs = movement() != 0 || ApxFilmsState() != 0;
+  BOOL runs = movement() != 0 || ApxFilmsState(gRenders) != 0;
   for (CADisplayLink *l in gLinks) runs |= [l _apxRuns];
   if (runs && !gTimer) {
     gTimer = apx_timer_start((floor(apx_now() / FRAME) + 1) * FRAME, FRAME, frame, NULL);
@@ -105,7 +110,7 @@ void ApxCAFrameNow(void) {
   double shown = fmin(now, floor(now / FRAME + 1e-3) * FRAME);
   for (CADisplayLink *l in [gLinks copy]) [l _apxFire:shown];
   int state = movement();
-  if (state == 1 || (!state && ApxFilmsState() == 2)) gOnlyEndless = 1;
+  if (state == 1 || (!state && ApxFilmsState(gRenders) == 2)) gOnlyEndless = 1;
   else if (state) gNeedsRender = 1;
   ApxAnimationsStep(now);
   updateTimer();
@@ -160,7 +165,7 @@ int ApxCABusy(void) {
     ApxCACommit();
     if (gNeedsRender) return 1;
   }
-  if ((gScheduled && gWaited) || movement() == 2) return 1;
+  if ((gScheduled && gWaited) || movement() == 2 || ApxFilmsWork()) return 1;
   for (CADisplayLink *l in gLinks) {
     if (l->_apxFinite && [l _apxRuns]) return 1;
   }

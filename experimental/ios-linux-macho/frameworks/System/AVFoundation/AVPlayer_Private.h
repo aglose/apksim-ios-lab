@@ -71,6 +71,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
   BOOL _told;                       // of the end that it stands at; only an end that was played to is told
 }
 - (ApxFilmScreen *)_apxScreen;         // nil when there is nothing to see, or no decoder for it; the gap is told
+- (void)_apxCoverChanged;
 - (BOOL)_apxCovered;                   // an app takes the pictures itself, and wants none in layers
 - (void)_apxPrepare;                   // starts to load, once
 - (double)_apxPlace;                   // seconds; any thread
@@ -100,6 +101,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 @interface AVPlayerItemVideoOutput ()
 - (void)_apxCame;     // a new picture is there
 - (void)_apxFlushed;  // the item stands somewhere else
+- (void)_apxLook;     // the item is ready, or another one: whoever waits for a picture gets it on its way
 @end
 
 // ---- Players ----
@@ -113,11 +115,15 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (void)_apxNext;                              // the current one was played to its end: a queue goes on
 - (void)_apxLayer:(CALayer *)layer added:(BOOL)added;
 - (void)_apxSees:(AVPlayerItem *)item;         // there is a new picture
+- (void)_apxCoverChanged:(AVPlayerItem *)item; // whether its layers show it
+- (BOOL)_apxHasLayers;                         // main thread, as the next one
+- (void)_apxLayersChanged;
 @end
 @interface AVQueuePlayer () {
  @package
   __weak AVPlayerLooper *_looper;
 }
+- (void)_apxAheadPicture;                      // the next item is ready to be seen
 - (void)_apxGo;                                // the first item is the current one
 - (void)_apxInsertFirst:(AVPlayerItem *)item;  // until _apxGo it is not played
 @end

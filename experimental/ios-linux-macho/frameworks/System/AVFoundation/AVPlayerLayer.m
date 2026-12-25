@@ -75,22 +75,33 @@ static NSHashTable<AVPlayerLayer *> *gShown;  // those with a player; the main t
 }
 - (void)_apxMoved {
   if (!_film) return;
-  id<CAAction> action = ApxLayerWillChange(self, @"contents");
-  ApxLayerDidChange(self, @"contents", action);
+  ApxLayerDidChange(self, nil, nil);  // no property of the layer: another picture is no reason for an animation
+}
+static ApxFilmScreen *seen(AVPlayerLayer *l) {  // what it shows, if somebody may see it
+  AVPlayerItem *item = l->_player.currentItem;
+  ApxFilmScreen *screen = item ? item->_screen : nil;
+  if (!l->_film || !screen || item._apxCovered || !ApxLayerRoot(l)->_isRoot) return nil;
+  for (CALayer *up = l; up; up = up->_superlayer) if (up->_v.hidden) return nil;
+  return screen;
 }
 // For QuartzCore's clock: 0, nothing plays where somebody could see it; 1, something does; 2, and there is a new picture of it. A film is as
-// endless as an animation that repeats: nobody waits for it.
-int ApxFilmsState(void) {
+// endless as an animation that repeats: nobody waits for it. One that has failed may go on at the next key picture, or when it is read again.
+int ApxFilmsState(unsigned render) {
   int state = 0;
   for (AVPlayerLayer *l in gShown.allObjects) {
+    ApxFilmScreen *screen = seen(l);
     AVPlayerItem *item = l->_player.currentItem;
-    ApxFilmScreen *screen = item ? item->_screen : nil;
-    if (!l->_film || !screen || screen.failed || !item._apxRuns || !ApxLayerRoot(l)->_isRoot) continue;
-    BOOL shown = YES;
-    for (CALayer *up = l; up; up = up->_superlayer) shown &= !up->_v.hidden;
-    if (shown) state = MAX(state, [screen turns:item._apxPlace] ? 2 : 1);
+    if (screen && (item._apxRuns || screen.retries) && ![screen rests:item._apxPlace]) state = MAX(state, [screen turns:item._apxPlace render:render] ? 2 : 1);
   }
   return state;
+}
+BOOL ApxFilmsLate(void) {  // a picture of the screen would not have the pictures of now
+  for (AVPlayerLayer *l in gShown.allObjects) if ([seen(l) late:l->_player.currentItem._apxPlace]) return YES;
+  return NO;
+}
+BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
+  for (AVPlayerLayer *l in gShown.allObjects) if (!l->_player.currentItem._apxRuns && seen(l).works) return YES;
+  return NO;
 }
 - (CGRect)videoRect {
   if (!_film) return CGRectZero;
@@ -105,6 +116,9 @@ int ApxFilmsState(void) {
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha {
   CGRect b = self.bounds, whole = self.videoRect, r = CGRectIntersection(whole, b);
   if (!_film || CGRectIsEmpty(r)) return;
+  double x1, y1, x2, y2;
+  cairo_clip_extents(cr, &x1, &y1, &x2, &y2);
+  if (!CGRectIntersectsRect(r, CGRectMake(x1, y1, x2 - x1, y2 - y1))) return;  // nobody sees it, and it is not decoded for that
   AVPlayerItem *item = _player.currentItem;
   ApxFilmScreen *screen = item._apxScreen;
   if (item._apxCovered) return;

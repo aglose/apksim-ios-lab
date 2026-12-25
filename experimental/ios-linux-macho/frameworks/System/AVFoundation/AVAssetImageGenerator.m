@@ -35,6 +35,9 @@
   if (!wrong) {
     double at = MAX(0, CMTimeGetSeconds(time)), before = CMTIME_IS_NUMERIC(_requestedTimeToleranceBefore) ? CMTimeGetSeconds(_requestedTimeToleranceBefore) : INFINITY;
     p = [_film keyPictureAt:at notBefore:at - before] ?: [_film pictureAt:at early:nil];
+    // When nothing near it can be decoded, the film gives the nearest picture it has, which may be one of an earlier request.
+    double after = CMTIME_IS_NUMERIC(_requestedTimeToleranceAfter) ? CMTimeGetSeconds(_requestedTimeToleranceAfter) : INFINITY, its = p ? CMTimeGetSeconds(p->_time) : 0;
+    if (p && p->_rank != [_film.samples rankAt:at] && !(its >= at - before - 1e-6 && its <= at + after + 1e-6)) p = nil;
     image = [p copyImageTurned:_appliesPreferredTrackTransform ? _asset._apxPicture : nil within:_maximumSize];
     if (!image) wrong = _film.error ?: ApxMediaError(AVErrorDecodeFailed, @"Cannot Decode", @"The picture could not be decoded.");
   }

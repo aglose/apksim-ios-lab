@@ -16,12 +16,16 @@ uint32_t ApxDecoderCodec(const ApxMediaTrack *t);  // the codec's name in media_
   const ApxMediaTrack *_t;  // the track's
   ApxSamples *_samples;     // once `open` said YES
   NSError *_error;
+  BOOL _unread;  // because of that the source gave nothing, which may be otherwise the next time
+  BOOL _empty;   // the track has no samples, and says so
+  double _ends;  // no picture begins there or behind it: the edit list's end, or INFINITY
 }
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track;  // the asset is loaded
 - (BOOL)open;                               // NO: see _error
 - (NSData *)bytesOf:(uint32_t)number;       // valid until the next call; nil: see _error
 - (CMTime)timeOf:(uint32_t)number;          // when it is shown or heard, in the film
 - (uint32_t)rankAt:(double)seconds;         // the place in _samples->shown of what is to be seen then
+- (double)endOfRank:(uint32_t)rank;         // when the next one is to be seen; INFINITY: there is none
 - (void)cancel;
 @end
 
@@ -49,6 +53,8 @@ CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, c
 - (double)lost:(double)seconds;  // where a picture is that needs none of those around that time
 - (ApxTrackSamples *)samples;  // opened; nil: see `error`
 - (NSError *)error;
+- (BOOL)empty;   // why `samples` gave nothing: there are none
+- (BOOL)unread;  // why there was no picture: the source gave nothing. It may the next time
 - (void)cancel;
 @end
 
@@ -57,10 +63,15 @@ CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, c
 - (instancetype)initWithFilm:(ApxFilm *)film changed:(dispatch_block_t)changed;  // which runs on a thread of its own
 // The newest picture that is ready, and on its way is the one of `place`. For that one it waits no longer than `patience`. nil: none yet.
 - (ApxFilmPicture *)pictureAt:(double)place patience:(double)seconds;
-- (BOOL)has:(double)place;  // or nothing more will come for it
 - (BOOL)failed;             // there is none for now that could be decoded, and none is on its way
 - (void)drawn:(ApxFilmPicture *)p room:(CGSize)size;  // so large it was needed; the next ones are made so before they are asked for
-- (BOOL)turns:(double)place;  // drawing it anew would show or bring about something else
+// For the clock of a playing film, frame by frame: brings the next picture on its way, and says whether to draw. render: how many times the screen
+// was drawn so far. A picture that a drawing left out is not seen by anybody, and drawn no more until something else brings it back.
+- (BOOL)turns:(double)place render:(unsigned)render;
+- (BOOL)late:(double)place;   // what was drawn last is not what is to be seen now
+- (BOOL)works;                // a picture is on its way
+- (BOOL)retries;             // its source gave nothing, and is asked again soon
+- (BOOL)rests:(double)place;  // it has failed for good
 - (void)stop;
 @end
 #endif

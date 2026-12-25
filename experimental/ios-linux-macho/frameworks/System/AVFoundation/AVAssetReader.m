@@ -144,11 +144,14 @@ static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
 - (CMSampleBufferRef)copyNextSampleBuffer { return [_reader _apxCopyNextOf:self]; }
 @end
 
+static const double GAP_SECONDS = 0.02;
 @implementation AVAssetReaderTrackOutput {
   CMTimeRange _range;
   double _from, _until;
+  NSLock *_lock;  // guards the next three: `cancelReading` may come while `startReading` makes them
   ApxTrackSamples *_file;
   ApxFilm *_film;
+  BOOL _cancelled;
   ApxSoundReader *_sound;
   uint32_t _next;
   // Of sound: what comes out, and where the resampling is.
@@ -158,6 +161,7 @@ static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
   float _before[8];    // the source's last frame
   int64_t _given;      // frames
   double _begins;
+  double _goesOn;      // when the next packet begins, if nothing is missing between them
 }
 + (instancetype)assetReaderTrackOutputWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary *)settings { return [[self alloc] initWithTrack:track outputSettings:settings]; }
 - (instancetype)initWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary *)settings {
@@ -165,6 +169,7 @@ static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetReaderTrackOutput initWithTrack:outputSettings:] AVAssetReaderTrackOutput can only decompress audio to linear PCM"];
   if ((self = [super init])) {
     _track = track;
+    _lock = [NSLock new];
     _outputSettings = [settings copy];
     _audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
   }
@@ -175,8 +180,21 @@ static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
 }
 - (AVMediaType)mediaType { return _track.mediaType; }
 - (void)_apxCancel {
+  [_lock lock];
+  _cancelled = YES;
   [_file cancel];
   [_film cancel];
+  [_lock unlock];
+}
+- (void)_apxFilm:(ApxFilm *)film file:(ApxTrackSamples *)file {
+  [_lock lock];
+  _film = film;
+  _file = file;
+  if (_cancelled) {
+    [file cancel];
+    [film cancel];
+  }
+  [_lock unlock];
 }
 - (NSError *)_apxStart:(CMTimeRange)range {
   AVAsset *asset = _reader.asset;
@@ -184,33 +202,40 @@ static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
   _until = CMTIME_IS_NUMERIC(range.duration) ? _from + CMTimeGetSeconds(range.duration) : INFINITY;
   BOOL seen = [_track.mediaType isEqual:AVMediaTypeVideo], heard = [_track.mediaType isEqual:AVMediaTypeAudio];
   if (_outputSettings && seen) {
-    _film = [[ApxFilm alloc] initWithAsset:asset track:_track];
+    [self _apxFilm:[[ApxFilm alloc] initWithAsset:asset track:_track] file:nil];
     if (!_film) return noDecoder();
-    _file = _film.samples;
-    if (!_file) return _film.error;
+    ApxTrackSamples *file = _film.samples;
+    if (!file) return _film.empty ? nil : _film.error;
+    [self _apxFilm:_film file:file];
+    _until = MIN(_until, _file->_ends);
     _next = [_file rankAt:_from];
     return nil;
   }
-  _file = [[ApxTrackSamples alloc] initWithAsset:asset track:_track];
+  [self _apxFilm:nil file:[[ApxTrackSamples alloc] initWithAsset:asset track:_track]];
+  if (_file && ![_file open] && _file->_empty) return nil;
   if (![_file open]) return _file ? _file->_error : ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media has no samples to read.");
   if (_outputSettings && heard) {
     if (_file->_t->channels > 8) return undecodable();
-    _until = MIN(_until, _file->_t->start + (_file->_t->seconds > 0 ? _file->_t->seconds : INFINITY));
+    _until = MIN(_until, _file->_t->seconds > 0 ? _file->_t->seconds : INFINITY);  // which counts what is left empty before it
+    _from = MAX(_from, _file->_t->start);
     _sound = [[ApxSoundReader alloc] initWithSamples:_file from:_from];
     return _sound->_error;
   }
+  _until = MIN(_until, _file->_ends);
   _next = _file->_samples->shown[[_file rankAt:_from]];
   // UNDOCUMENTED: that the samples begin with the one that the first picture needs.
   while (_next && !_file->_samples->sample[_next].key) _next--;
   return nil;
 }
 - (CMSampleBufferRef)_apxCopyNext:(NSError **)error {
+  if (!_file || !_file->_samples) return NULL;  // a track without samples
   return _sound ? [self _apxCopySound:error] : _film ? [self _apxCopyPicture:error] : [self _apxCopySample:error];
 }
 static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDescriptionRef format, CMItemCount count, CMSampleTimingInfo time, size_t each) {
   CMBlockBufferRef block = NULL;
   CMSampleBufferRef out = NULL;
-  if (CMBlockBufferCreateWithMemoryBlock(NULL, NULL, length, NULL, NULL, 0, length, kCMBlockBufferAssureMemoryNowFlag, &block)) return NULL;
+  // One without bytes is a sample as well: the picture before it stays.
+  if (length ? CMBlockBufferCreateWithMemoryBlock(NULL, NULL, length, NULL, NULL, 0, length, kCMBlockBufferAssureMemoryNowFlag, &block) : CMBlockBufferCreateEmpty(NULL, 0, 0, &block)) return NULL;
   if (!length || !CMBlockBufferReplaceDataBytes(bytes, block, 0, length)) CMSampleBufferCreateReady(NULL, block, format, count, 1, &time, 1, &each, &out);
   CFRelease(block);
   return out;
@@ -222,12 +247,10 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     const ApxSample *one = s->sample + number;
     CMTime shown = [_file timeOf:number];
     double at = CMTimeGetSeconds(shown);
-    if (at >= _until) {  // later ones may be shown earlier
-      if (!s->reorder) return NULL;
+    if (at >= _until) {  // later ones may be shown earlier, and need it
       BOOL last = YES;
-      for (uint32_t i = _next; i < s->count && i <= number + 16; i++) last &= CMTimeGetSeconds([_file timeOf:i]) >= _until;
+      for (uint32_t i = _next; s->reorder && i < s->count && i <= number + 16; i++) last &= CMTimeGetSeconds([_file timeOf:i]) >= _until;
       if (last) return NULL;
-      continue;
     }
     NSData *bytes = [_file bytesOf:number];
     if (!bytes) {
@@ -237,6 +260,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     CMSampleTimingInfo time = {.duration = CMTimeMake(one->length / one->count, shown.timescale), .presentationTimeStamp = shown,
                                .decodeTimeStamp = s->reorder ? CMTimeMake(shown.value - one->shift, shown.timescale) : kCMTimeInvalid};
     CMSampleBufferRef b = sampleOf(bytes.bytes, bytes.length, (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject, one->count, time, bytes.length / one->count);
+    if (!b) *error = undecodable();
     if (b && !one->key) {
       NSMutableDictionary *about = ((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, true)).firstObject;
       about[(__bridge id)kCMSampleAttachmentKey_NotSync] = @YES;
@@ -254,6 +278,10 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     ApxFilmPicture *p = [_film pictureOfRank:rank early:nil];
     if (!p) {
       *error = _film.error ?: undecodable();
+      return NULL;
+    }
+    if (p->_rank != rank && _film.unread) {
+      *error = _film.error;
       return NULL;
     }
     if (p->_rank != rank) continue;  // this one could not be decoded
@@ -328,6 +356,15 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
         continue;
       }
     }
+    // A pause in the track, or packets that could not be decoded: what follows has its own time. Times that are only rounded are no pause.
+    double lasts = (double)frames / _sound->_rate, next = _begins + (double)_given / _wanted.mSampleRate;
+    if (_given && _sound->_time - _goesOn > MAX(0.002, MIN(GAP_SECONDS, lasts / 2)) && _sound->_time > next) {
+      _begins = _sound->_time;
+      _given = 0;
+      _position = 0;
+      memcpy(_before, in, (size_t)channels * sizeof(float));
+    }
+    _goesOn = _sound->_time + lasts;
     int wanted = (int)_wanted.mChannelsPerFrame;
     double step = _sound->_rate / _wanted.mSampleRate;
     int64_t most = isfinite(_until) ? llround((_until - _begins) * _wanted.mSampleRate) - _given : INT64_MAX, count = 0;
@@ -411,13 +448,14 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
     apx_gap("AVAssetReader: reading on the main thread, while the film's resource loader needs that thread to load it");
     wrong = ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media cannot be read on this thread.");
   }
-  if (!_all.count) wrong = ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"There is nothing to read.");  // UNDOCUMENTED: which error
-  for (AVAssetReaderOutput *o in _all) if (!wrong) wrong = [o _apxStart:_timeRange];
+  if (!wrong && !_all.count) wrong = ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"There is nothing to read.");  // UNDOCUMENTED: which error
+  for (AVAssetReaderOutput *o in _all) if (!wrong && self.status == AVAssetReaderStatusUnknown) wrong = [o _apxStart:_timeRange];
   if (wrong) {
     [self _apxFail:wrong];
     return NO;
   }
   @synchronized(self) {
+    if (_status != AVAssetReaderStatusUnknown) return NO;  // cancelled meanwhile
     _open = [NSMutableSet setWithArray:_all];
     _status = AVAssetReaderStatusReading;
   }

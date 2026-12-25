@@ -11,6 +11,11 @@
     _item = item;
   }
 }
+- (void)setSuppressesPlayerRendering:(BOOL)suppresses {
+  if (_suppressesPlayerRendering == suppresses) return;
+  _suppressesPlayerRendering = suppresses;
+  [self._apxItem _apxCoverChanged];
+}
 - (AVPlayerItem *)_apxItem {
   @synchronized(self) {
     return _item;
@@ -47,30 +52,51 @@
   AVPlayerItem *item = self._apxItem;
   if (!item || !CMTIME_IS_NUMERIC(time) || !item._apxReady) return nil;
   ApxFilmPicture *p = [item._apxScreen pictureAt:CMTimeGetSeconds(time) patience:0];
-  return p == _given ? nil : p;
+  @synchronized(self) {
+    return p == _given ? nil : p;
+  }
 }
 - (BOOL)hasNewPixelBufferForItemTime:(CMTime)time { return [self _apxNew:time] != nil; }
 - (CVPixelBufferRef)copyPixelBufferForItemTime:(CMTime)time itemTimeForDisplay:(CMTime *)shown {
   ApxFilmPicture *p = [self _apxNew:time];
   if (!p) return NULL;
   CVPixelBufferRef b = [p copyBuffer:_attributes];
-  _given = p;
+  @synchronized(self) {
+    _given = p;
+  }
   if (b && shown) *shown = p->_time;
   return b;
 }
 - (void)requestNotificationOfMediaDataChangeWithAdvanceInterval:(NSTimeInterval)seconds {
-  _asked = YES;
-  AVPlayerItem *item = self._apxItem;
+  @synchronized(self) {
+    _asked = YES;
+  }
+  [self _apxLook];
+}
+- (void)_apxGoesTo:(AVPlayerItem *)item {
+  [super _apxGoesTo:item];
+  [self _apxLook];
+}
+- (void)_apxLook {  // brings the first picture on its way, once the item is ready and the delegate waits for one
+  BOOL asked;
+  @synchronized(self) {
+    asked = _asked;
+  }
+  AVPlayerItem *item = asked ? self._apxItem : nil;
   if (item._apxReady && [item._apxScreen pictureAt:item._apxPlace patience:0]) [self _apxCame];
 }
 - (void)_apxCame {
+  @synchronized(self) {
+    if (!_asked) return;
+    _asked = NO;
+  }
   id<AVPlayerItemOutputPullDelegate> d = _delegate;
-  if (!_asked) return;
-  _asked = NO;
   if ([d respondsToSelector:@selector(outputMediaDataWillChange:)]) dispatch_async(_delegateQueue, ^{ [d outputMediaDataWillChange:self]; });
 }
 - (void)_apxFlushed {
-  _given = nil;
+  @synchronized(self) {
+    _given = nil;
+  }
   id<AVPlayerItemOutputPullDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(outputSequenceWasFlushed:)]) dispatch_async(_delegateQueue, ^{ [d outputSequenceWasFlushed:self]; });
 }
