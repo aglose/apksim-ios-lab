@@ -95,9 +95,9 @@ Objective-C, and the unit of the clock that timers use.
   directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
   programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
   the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
-  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 649 pass, 6 fail for reasons
-  that `tests/swift_suite.txt` gives, 36 do not compile here (most need the project's own helper modules or a compiler for development), and the
-  others need another system or tools of the compiler.
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 647 pass, 9 fail and
+  33 do not compile here (most need the project's own helper modules or a compiler for development) for reasons that `tests/swift_suite.txt`
+  gives, and the others need another system or tools of the compiler. What the list does not have, or has otherwise, fails the run.
 - **Combine** is ours (`swift/Combine`), written from Apple's documentation, as its sources were never open. Apps are linked with the names
   in it, so `swift/Combine/names.txt` has them all, as the documentation gives them for its links, and `swift/check_abi.py` compares.
   Where the documentation leaves open what happens, the code says `UNDOCUMENTED:` and what it does. What lies between Combine and other
@@ -112,8 +112,8 @@ Objective-C, and the unit of the clock that timers use.
   hidden; the runner maps them from the file, so that only what an app reads takes memory. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
   `swift/Foundation/names.txt` has the names that apps were seen to import, for `swift/check_abi.py`: all are there.
   `apps/CheckSwiftFoundation` compares with what the documentation says, and `tests/foundation_suite.py` runs swift-foundation's own tests:
-  1,175 pass, 13 fail and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about what the
-  module has only for itself. An app without Swift loads none of it: its Foundation is `frameworks/Foundation`, whose dates and numbers do not come from this ICU.
+  1,176 pass, 13 fail, and 215 tests and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about
+  what the module has only for itself. An app without Swift loads none of it: its Foundation is `frameworks/Foundation`, whose dates and numbers do not come from this ICU.
 - **SwiftUI** is ours too (`swift/SwiftUI`), from Apple's documentation, and is loaded only for apps that link it. `swift/swiftui-names.txt`
   has the names that apps import. What is not implemented yet has a declaration in `swift/SwiftUI/Surface`: a type keeps what it is given,
   a function says `gap: SwiftUI NAME` and leaves the view as it is or, where it has to give a value, ends the app with that message.
@@ -277,6 +277,7 @@ python3 swift/check_abi.py            # the names of Swift's libraries against t
 python3 tests/swift_sdk.py            # the headers as Swift sees them
 ./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
+./run-dev.sh --exec python3 tests/suites.py              # the two themselves: that a failure is one, also before an expected crash
 python3 build.py cxx                  # one part, here libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
