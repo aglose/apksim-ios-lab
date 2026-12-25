@@ -309,8 +309,10 @@ static BOOL on_screen(UIResponder *r) {
   return [v isKindOfClass:[UIView class]] && v.window;
 }
 
+void (*apx_first_responder_watch)(void);
 void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
   current = now;
+  if (apx_first_responder_watch) apx_first_responder_watch();
   if (before) apx_hide_edit_menu();  // it was about what that one can do
   if ([before respondsToSelector:@selector(_apxEndedEditing)]) [(id)before _apxEndedEditing];
   if (current != now) return;  // the callback moved it on

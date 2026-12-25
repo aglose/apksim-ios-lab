@@ -192,3 +192,4 @@ module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * 
 module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }
 module Vision [system] { umbrella header "Vision/Vision.h" export * module * { export * } }
 module VisionKit [system] { umbrella header "VisionKit/VisionKit.h" export * module * { export * } }
+module PencilKit [system] { umbrella header "PencilKit/PencilKit.h" export * module * { export * } }
