@@ -527,13 +527,32 @@ def long(app):
 
 
 def heavy(app):
+    """The work grows as the number of marks does: four times as many do not take twice as long each. How fast the machine is says nothing, so
+    the time alone is only a stop. A machine that is busy with something else for a moment gets another try."""
     page(app, "Heavy")
-    took = lambda: [int(l.split()[-2]) for l in app.log if "an area try" in l]
-    for n in range(1, 3):
-        app.cmd("tap-text Again")
+    took = lambda: [(int(m[2] or 36000), int(m[3])) for m in (re.search(r"an area try (\d+)(?: of (\d+) marks)? took (\d+) ms", l) for l in app.log) if m]
+
+    def tap(name):
+        n = len(took()) + 1
+        app.tap_text(name)
         app.wait_for(f"try {n}", lambda: len(took()) >= n, 60)
-    print(f"36,000 marks were worked out in {took()} ms")
-    app.expect(min(took()) < 2000 * SLOW, f"36,000 marks took {took()} ms")
+
+    if not app.find("Fewer"):  # a package from before there were two sizes
+        tap("Again")
+        tap("Again")
+        print(f"36,000 marks were worked out in {[t for _, t in took()]} ms")
+        app.expect(min(t for _, t in took()) < 15000 * SLOW, f"36,000 marks took {took()} ms")
+        return
+    for attempt in range(4):
+        start = len(took())
+        for name in ("Fewer", "Fewer", "Again", "Again"):  # the first of each is also the change from the other size
+            tap(name)
+        few, many = (min(t / n for n, t in took()[start:] if n == size) for size in (9000, 36000))
+        print(f"a mark took {few * 1000:.0f} us of 9,000 and {many * 1000:.0f} us of 36,000")
+        app.expect(many * 36000 < 15000 * SLOW, f"36,000 marks took {many * 36000:.0f} ms")
+        if many < 2 * few:
+            return
+    app.expect(False, f"a mark of 36,000 takes {many / few:.1f} times as long as one of 9,000")
 
 
 def nonumbers(app):

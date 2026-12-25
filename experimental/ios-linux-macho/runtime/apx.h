@@ -16,6 +16,9 @@ void apx_log(const char *line);  // one line to stderr, prefixed
 // Something an app used that is not implemented. Logged once per name and listed by the `gaps` control command, which
 // the app tests assert on: call it rather than silently doing nothing.
 void apx_gap(const char *what);
+// Work for the graphics processor begins (1) and has ended with its handlers (-1): `settle` waits for it, as what it draws is not on the
+// screen before. Any thread.
+void apx_drawing(int by);
 // How often work was done that costs something, for the control command `counts`: a test asserts with it that a screen at rest does none, and
 // that a change does no more than it has to. Any thread.
 #define APX_COUNTS(X) \

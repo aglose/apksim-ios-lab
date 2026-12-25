@@ -15,6 +15,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE.parent / "build"))
 DIR = OUT / "host-check"
 # Each is an app of its own: tests/host/NAME.m, run to the end. APX_NO_ARC in the file: compiled without ARC.
+REFUSED = {"vm_remap that shares memory which can be written to"}  # LibcCheck asks for it to see the refusal
 CHECKS = ["ObjcCheck", "MemoryCheck", "GcdCheck", "LibcCheck", "NetCheck", "StressCheck"]
 # Misuse that ends an app on iOS too: the check, its HOSTCHECK_CRASH, what the report says.
 CRASHES = [
@@ -174,7 +175,8 @@ def run():
     for name in CHECKS:
         overwrite_freed = {"MALLOC_PERTURB_": "165"} if name == "StressCheck" else {}
         rc, text = launch(app=DIR / f"{name}.app", **overwrite_freed)
-        check(name, rc == 0 and " 0 failed" in text and "gap:" not in text, f"status {rc}\n{text}")
+        gaps = [x for x in re.findall(r"gap: (.*)", text) if x not in REFUSED]
+        check(name, rc == 0 and " 0 failed" in text and not gaps, f"status {rc}\n{text}")
     for name, kind, wants in CRASHES:
         rc, text = launch(app=DIR / f"{name}.app", HOSTCHECK_CRASH=kind)
         check(f"{name}: {kind}", rc == 134 and wants in text, f"status {rc}, wanted 134 and {wants}\n{text}")

@@ -114,6 +114,9 @@ void apx_run_loop_wake(void) {
 // Run loop observers (frameworks/Foundation/ApxLoop.h): fn(1) before the main loop waits, fn(0) after.
 static void (*loop_observer)(int waiting);
 void apx_loop_observe(void (*fn)(int waiting)) { loop_observer = fn; }
+static int drawing;
+void apx_drawing(int by) { __atomic_add_fetch(&drawing, by, __ATOMIC_SEQ_CST); }
+int apx_is_drawing(void) { return __atomic_load_n(&drawing, __ATOMIC_SEQ_CST) > 0; }
 static unsigned main_blocks;
 unsigned apx_loop_main_blocks(void) { return main_blocks; }
 // Whether something is queued or a one-shot timer falls due within `horizon` seconds: `settle` waits for those.

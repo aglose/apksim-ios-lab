@@ -66,13 +66,14 @@ typealias Outputs = _ChartContentCollectOutputs
 
 // MARK: What the builders make
 
-@frozen public struct BuilderEmpty { @inlinable public init() {} }                    // LAYOUT: guess
+// The app builds these itself. In our CheckCharts from Xcode the first is nothing, the second its tuple, and of the third the first case has the tag 0.
+@frozen public struct BuilderEmpty { @inlinable public init() {} }                    // LAYOUT: read
 public struct BuilderPair<First, Second> { let first: First, second: Second }
-@frozen public struct BuilderTuple<each T> {                                          // LAYOUT: guess
+@frozen public struct BuilderTuple<each T> {                                          // LAYOUT: read
   public var content: (repeat each T)
   @inlinable public init(_ content: repeat each T) { self.content = (repeat each content) }
 }
-@frozen public struct BuilderConditional<TrueContent, FalseContent> {                 // LAYOUT: guess
+@frozen public struct BuilderConditional<TrueContent, FalseContent> {                 // LAYOUT: read
   @frozen public enum Storage { case trueContent(TrueContent), falseContent(FalseContent) }
   public var storage: Storage
   @inlinable public init(storage: Storage) { self.storage = storage }
@@ -117,7 +118,8 @@ extension Optional: ChartContent where Wrapped: ChartContent {
     content.map { Wrapped._collectChartContent(content: $0, inputs: inputs) } ?? .init()
   }
 }
-@MainActor @preconcurrency @frozen public struct AnyChartContent: ChartContent {      // LAYOUT: guess
+// What a builder of Xcode 27.2 makes of its content: written out there word by word, the content or its box, the type at 24, the conformance at 32.
+@MainActor @preconcurrency @frozen public struct AnyChartContent: ChartContent {      // LAYOUT: read
   public typealias Body = Never
   @usableFromInline var content: any ChartContent
   @inlinable public init(_ content: any ChartContent) { self.content = content }
@@ -134,15 +136,15 @@ extension ForEach: ChartContent where Content: ChartContent {
     return .init()
   }
 }
-// They call SwiftUI's own functions, so nothing of them is asked for here.
+// Programs of Xcode 16.4 and 26.3 ask for the first two here, those of 27.2 have them inside and ask for SwiftUI's own functions.
 extension ForEach where Content: ChartContent {
-  @_alwaysEmitIntoClient public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ChartContentBuilder content: @escaping (Data.Element) -> Content) { self = .create(data, id: id, content: content) }
+  public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ChartContentBuilder content: @escaping (Data.Element) -> Content) { self = .create(data, id: id, content: content) }
 }
 extension ForEach where Content: ChartContent, ID == Data.Element.ID, Data.Element: Identifiable {
-  @_alwaysEmitIntoClient public init(_ data: Data, @ChartContentBuilder content: @escaping (Data.Element) -> Content) { self = .create(data, content: content) }
+  public init(_ data: Data, @ChartContentBuilder content: @escaping (Data.Element) -> Content) { self = .create(data, content: content) }
 }
 extension ForEach where Data == Range<Int>, ID == Int, Content: ChartContent {
-  @_alwaysEmitIntoClient public init(_ data: Range<Int>, @ChartContentBuilder content: @escaping (Int) -> Content) { self = .create(data, id: \.self, content: content) }
+  public init(_ data: Range<Int>, @ChartContentBuilder content: @escaping (Int) -> Content) { self = .create(data, id: \.self, content: content) }
 }
 
 @resultBuilder public struct ChartContentBuilder {

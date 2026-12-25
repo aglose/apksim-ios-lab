@@ -39,6 +39,7 @@ void ApxCGContextDrawText(CGContextRef c, struct ApxFont *font, CGFloat size, co
                           CGFloat baseline, CGFloat spacing, bool stroke);
 // The same at the text matrix, y up, moving the text position: for Core Text.
 void ApxCGContextShowText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n);
+size_t ApxCTGlyphText(struct ApxFont *font, CGGlyph glyph, uint16_t out[40]);  // CTFont.m: of what the font takes from others
 void ApxCGContextShowGlyph(CGContextRef c, struct ApxFont *font, CGFloat size, CGGlyph glyph);
 // A glyph by its number in the font's own file (runtime/gfx.c).
 int apx_font_glyph(struct ApxFont *font, uint32_t c);

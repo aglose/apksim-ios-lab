@@ -1,6 +1,6 @@
 # The Linux iOS runner. Build from the repository's root:
 #   docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
-# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in.
+# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl` is a plugin.
 # The Mach-O half (frameworks and test apps) is cross-compiled on the build machine's own CPU; only the small ELF host is
 # compiled for arm64, so an x86_64 machine emulates little.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS tools
@@ -47,7 +47,7 @@ RUN python3 javascriptcore/fetch.py build/quickjs-src
 FROM swift AS macho
 COPY --from=quickjs /src/experimental/ios-linux-macho/build/quickjs-src/ build/quickjs-src/
 COPY experimental/ios-linux-macho/ ./
-RUN python3 build.py frameworks javascriptcore swift apps && python3 tests/headers.py && python3 tests/host.py build
+RUN python3 build.py frameworks javascriptcore swift apps && python3 tests/headers.py && python3 tests/host.py build && python3 tests/plugins.py build
 
 # Apps that use open-source libraries, whose sources (checked by SHA-256) are a layer that only fetch.py changes.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS libraries
@@ -77,6 +77,41 @@ COPY native/ios/common/ native/ios/common/
 COPY experimental/ios-linux-macho/ experimental/ios-linux-macho/
 RUN python3 experimental/ios-linux-macho/build.py host
 
+# Plugins (PLUGINS.md): images that hold a folder and nothing else, made only when they are asked for by --target, from the same base as the
+# runner, so that they bring just what it lacks.
+#   docker buildx build --platform linux/arm64 --load --target plugin-opengl -t apksim-ios-plugin-opengl -f experimental/ios-linux-macho/Dockerfile .
+FROM runtime AS opengl-packages
+RUN find /usr/lib/aarch64-linux-gnu | sort > /had \
+    && apt-get update && apt-get install -y --no-install-recommends libosmesa6 && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /plugin/lib /plugin/LICENSES \
+    && for f in /usr/lib/aarch64-linux-gnu/libOSMesa.so.8 $(ldd /usr/lib/aarch64-linux-gnu/libOSMesa.so.8 | sed -n 's#.*=> /lib/\(.*\) (.*#/usr/lib/\1#p' | sort -u); do \
+         case $f in */libxml2.* | */libicu* | */libedit.* | */libbsd.* | */libmd.* | */libdrm.*) continue ;; esac; \
+         grep -qx "$f" /had && continue; \
+         p=$(dpkg -S "$(readlink -f "$f")" | sed 's/:.*//') && cp -L "$f" /plugin/lib/ && cp -L "/usr/share/doc/$p/copyright" "/plugin/LICENSES/$p.txt" || exit 1; \
+       done \
+    && for l in $(grep -ohE '/usr/share/common-licenses/[A-Za-z0-9.+-]*[A-Za-z0-9]' /plugin/LICENSES/*.txt | sort -u); do cp -L "$l" /plugin/LICENSES/ || exit 1; done
+
+FROM tools AS opengl-files
+RUN apt-get update && apt-get install -y --no-install-recommends patchelf && rm -rf /var/lib/apt/lists/*
+COPY --from=opengl-packages /plugin/ /plugins/opengl/
+COPY LICENSE /plugins/opengl/LICENSES/apksim.txt
+COPY experimental/ios-linux-macho/plugins/opengl/ plugins/opengl/
+RUN cp plugins/opengl/apksim-plugin.properties /plugins/opengl/ && cd /plugins/opengl/lib \
+    && clang-18 --target=aarch64-linux-gnu -shared -fPIC -nostdlib -fuse-ld=lld-18 -Wl,--version-script=/src/experimental/ios-linux-macho/plugins/opengl/unused.map \
+         -Wl,-soname,libapx-unused.so -o libapx-unused.so /src/experimental/ios-linux-macho/plugins/opengl/unused.c \
+    && for f in libOSMesa.so.8 libLLVM*; do \
+         patchelf --set-rpath '$ORIGIN' --replace-needed libxml2.so.2 libapx-unused.so --replace-needed libedit.so.2 libapx-unused.so \
+           --replace-needed libdrm.so.2 libapx-unused.so "$f" || exit 1; \
+       done && chmod 644 * && cd .. && chmod 644 LICENSES/* && du -a -B1 .
+
+# In the base image every library and every function is there.
+FROM runtime AS opengl-checked
+COPY --from=opengl-files /plugins/ /plugins/
+RUN ldd -r /plugins/opengl/lib/libOSMesa.so.8 > /tmp/ldd 2>&1 && cat /tmp/ldd && ! grep -E 'not found|undefined|no version' /tmp/ldd
+
+FROM scratch AS plugin-opengl
+COPY --from=opengl-checked /plugins/ /
+
 FROM runtime AS runner
 COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/apksim-ios-linux/
 COPY --from=macho /src/experimental/ios-linux-macho/build/ApksimKit*.dylib /opt/apksim-ios-linux/
@@ -103,9 +138,10 @@ COPY experimental/ios-linux-macho/thirdparty/ /opt/apksim-ios-linux/thirdparty/
 COPY experimental/ios-linux-macho/swift/fixtures/ /opt/apksim-ios-linux/swift/fixtures/
 COPY --from=thirdparty /src/experimental/ios-linux-macho/build/apps/ /opt/apksim-ios-linux/apps/
 COPY --from=macho /src/experimental/ios-linux-macho/build/host-check/ /opt/apksim-ios-linux/host-check/
+COPY --from=macho /src/experimental/ios-linux-macho/build/plugin-check/ /opt/apksim-ios-linux/plugin-check/
 ENV APKSIM_IOS_BUILD=/opt/apksim-ios-linux
 WORKDIR /opt/apksim-ios-linux
 ENTRYPOINT []
-CMD ["sh", "-c", "python3 tests/host.py run && python3 tests/control.py && python3 tests/run.py"]
+CMD ["sh", "-c", "python3 tests/host.py run && python3 tests/control.py && python3 tests/plugins.py run && python3 tests/run.py"]
 
 FROM runner

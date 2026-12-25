@@ -152,11 +152,12 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `stats` | `frames=<N> heapUsedMb=<N> footprintMb=<N> cpuMs=<N> pid=<PID> data=<DIR> width=<W> height=<H> platform=ios backend=<NAME> bundleId=<ID>` | `Session.onStats` parses `pid=` and `heapUsedMb=` from space-separated `key=value` pairs |
 | `display` | `<W>x<H> @<SCALE>x` | Current screen pixel dimensions and scale factor |
 | `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
-| `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
+| `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet, on `linux` also for work that an app gave to Metal (for half of `MAX_MS`, 5 s at most, as an engine with a fading caret always has some) |
 | `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept (not `animscale` and the clipboard): the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn. `uikitmac` cannot, as the app shares its process: it answers an error (`crawl.py` then quits it and launches it again, with `--no-network` for a sweep's offline case) |
 | `counts` | `bodies=<N> measured=<N> placed=<N> turns=<N> preferences=<N> commits=<N> layouts=<N> displays=<N> texts=<N> symbols=<N> pictures=<N> catalogs=<N> blurs=<N> frames=<N>` | How often each kind of work was done since the start (`runtime/apx.h` says what each is). `linux` only |
 | `profile start [MS]`, `profile stop FILE` | `ok`, `ok <N> samples` | Where the main thread is every `MS` (10) milliseconds, as folded stacks for a flame graph; a function of the app's is only `app`. `linux` only |
 | `gaps` | `none`, or names joined with `; ` | What the app used and the runner does not implement. `linux` only |
+| `plugins` | `none`, or for each `id=ID capability=NAME form=library\|helper api=N open=yes\|no path=PATH`, joined with `; ` | The plugins that this launch was given, and whether the app has made use of one yet. `linux` only |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
 
 ### Input synthesis
@@ -189,7 +190,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | Command | Reply | Notes |
 |---|---|---|
 | `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
-| `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. On the Linux runner for iOS only |
+| `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. Flutter's do so from the first `nodes`, `viewtree` or `tap-text` on, without this command: the first of them waits for it, 5 s at most. On the Linux runner for iOS only |
 | `text-size [SIZE]` | `ok` (or the size) | The user's text size (Dynamic Type), by the names of `simctl ui DEVICE content_size`: `large` is the default, `accessibility-extra-extra-extra-large` the largest. On the Linux runner for iOS only |
 | `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR`: the language and the region's formats. An app reads them when it starts: on `coresim` with `restart`, on `uikitmac` with the next launch on the same data slot |
 | `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York`. On `coresim` an app gets its zone when it starts (`TZ` in its environment): while it runs the reply is an error and `restart` applies the change |
@@ -200,6 +201,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has; the Linux runner: also `photos`, `contacts`, `calendar`, `reminders`, `tracking`, `motion`, `speech`, `local-network`, `health`, `home`, and `photos-add` and `calendar-add` for the right to add only |
 | `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation. `cancel` is an error on `coresim`: a simulator has a match and a non-match only |
 | `bluetooth on\|off\|unauthorized\|unsupported\|status` (`ble`), `push JSON\|KEY=VALUE\|TITLE BODY`, `pick FILE\|cancel`, `camera pattern\|image PATH\|off\|status`, `sensor accel\|gyro\|steps\|shake`, `health steps\|heart-rate\|energy\|distance\|grant\|deny` | `ok`, the status or `error: ...` | `uikitmac` only (ios.md, "service hooks"), but for `health`, which the Linux runner has too |
+| `media [N] state\|play\|pause\|seek SECONDS` | `N paused\|waiting\|playing PLACE/LENGTH rate R FILE` or `error: ...` | Linux runner: the app's `AVPlayer`s. `media` alone lists all, separated by `; `. Without a number the others act on the one that was started last. The app sees a change of rate or a seek as if it had asked for it, so `media pause` and `media seek 3.5` make a screenshot of a film repeatable |
 | `health status\|add TYPE VALUE [UNIT] [START [END]]\|workout ACTIVITY START END [KCAL [METERS]]\|set NAME VALUE\|clear` | `ok`, the status or `error: ...` | Samples in the Health store of the Linux runner, beside the shortcuts above, e.g. `health add SleepAnalysis 3 -28800 0`: types by their documented names, dates as ISO 8601 or seconds from now. `--health` takes the same at launch |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
 | `rotate left\|right\|portrait\|landscape` | `ok` or `error: ...` | Device orientation. `coresim` cannot rotate its simulator: only `portrait` is `ok` there |
@@ -236,6 +238,7 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 | `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`). `coresim` takes the newest device type that has every word of the name (`iphone-pro`, `ipad-mini`), and warns when none has |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy endpoint from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
+| `--plugin` | `ID\|DIR` | *(none)* | Repeatable, `linux` only: a trusted local plugin (`experimental/ios-linux-macho/PLUGINS.md`). Passed on to `APKSIM_IOS_RUNNER` in order, a relative folder made absolute; refused with 2 in a beamed instance, for the Mac's runners and in saved options, and `serve`, beam and `mcp.py` do not take it from a page or a model |
 
 ### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
 `apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:

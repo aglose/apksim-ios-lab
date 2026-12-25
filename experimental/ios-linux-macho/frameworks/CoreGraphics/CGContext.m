@@ -1354,10 +1354,16 @@ void ApxCGContextShowText(CGContextRef ref, ApxFont *font, CGFloat size, const u
     }
   c->textMatrix = CGAffineTransformTranslate(c->textMatrix, width + g->spacing * n, 0);
 }
-// The same for a glyph of the font's file.
+// The same for a glyph of the font, also one that it takes from others.
 void ApxCGContextShowGlyph(CGContextRef ref, ApxFont *font, CGFloat size, CGGlyph glyph) {
   STATE(ref);
   if (!font) return;
+  uint16_t text[40];
+  size_t units = ApxCTGlyphText(font, glyph, text);
+  if (units) {
+    ApxCGContextShowText(ref, font, size, text, units);
+    return;
+  }
   bool fill, stroke;
   ApxCGContextGetTextMode(ref, &fill, &stroke);
   double width = apx_glyph_advance(font, size, glyph);

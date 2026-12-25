@@ -7,7 +7,7 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). Video is not there either, a web view shows only the text of a page and a
+that it uses ("Swift" below). The pictures of films are not there either, a web view shows only the text of a page and a
 map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
@@ -38,6 +38,10 @@ of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 When the main thread does not answer a command, or `--timeout` finds it busy, the log says `the main thread is busy at:`
 with its stack.
 
+**Plugins.** What is large, has a licence question of its own or needs updates of its own is not in the image but in a folder that is added and named:
+`--plugin opengl`, or `APKSIM_IOS_PLUGINS=opengl` in a Dockerfile. It is checked before the app starts, opened when the app first needs it, and
+trusted code. [PLUGINS.md](PLUGINS.md) says how to add one and how to write one; the command `plugins` lists them.
+
 **Gaps.** What the runner lacks is not silent: the first use of a missing class, function, method or constant writes
 `[apksim] gap: ...`, the exit lines repeat them all, and the command `gaps` lists them. Classes an app links but never
 uses are listed as well. A test can assert that the list is empty; `tests/run.py` does. A missing constant is told from
@@ -57,6 +61,7 @@ still put it into an array or a set. A missing class whose name ends in `View` o
   - `libc.c`, `thunks.c`: the C library calls whose types, constants or calling convention differ (Apple passes variadic
     arguments on the stack). `dispatch.c`: GCD and the main loop. `net.c`, `regex.c`, `gfx.c`: curl, PCRE and cairo for
     the frameworks.
+  - `plugin.c`: which plugins a launch was given, their descriptors, and opening one at its first use.
   - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
 - `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
   smaller system frameworks. Apps bind to it as they would to Apple's. Those that few apps use (`PARTS` in build.py) are
@@ -188,8 +193,7 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Still missing are `pdf(configuration:)` in the WebKit overlay, asynchronous properties of
-  AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations.
+- Still missing are `pdf(configuration:)` in the WebKit overlay, `CLLocationUpdate`, and in UIKit corner configurations.
 
 ## System frameworks on Linux
 
@@ -270,6 +274,24 @@ The Objective-C checks need no Swift libraries.
   not there. CheckText and CheckUIRest cover it.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
+- **Films and sounds** (AVPlayer) play without their pictures: there is no decoder in this build, and no loudspeaker. Time passes, items get ready, end,
+  loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
+  would be, with the line "No video decoder: H.264 1280x720" and a gap in the log. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
+  fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. From a server only the parts that are needed are
+  asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
+  of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Films on the
+  device are mapped, not read, and nothing of a file is kept once its headers are read. An asset that is dropped or cancelled ends its request. A station
+  that never ends counts as live. Titles, artists and covers are
+  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
+  Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
+  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
+  and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
+  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video, for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
+  `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound`. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
+  screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
+  five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
+  server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
+  and tags, with limits for memory and time.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
@@ -284,7 +306,7 @@ The Objective-C checks need no Swift libraries.
   contents: 32BGRA is shown as it lies there, 32RGBA and 64RGBAHalf are converted, other formats are a gap. There is one process, so ports and archives are not there, and "purgeable" is only
   remembered. GUESSED: the numbers of the options and errors, the text of the keys, rows of 64 bytes, the largest sizes, that a new colour space does not change the seed. Checked by CheckSurface.
 - **Engines that draw their own screen**, as Flutter's: `CADisplayLink` on a thread's own run loop, layers that take the picture of an IOSurface, a hidden view for the text,
-  and `voiceover on` for what they say of their screen. CheckEmbedder does these as Flutter's public embedder does. Gaps by name: selecting text by touch in a view of the app's own
+  and what they say of their screen for `nodes` and `tap-text`: Flutter's from the first question on, others after `voiceover on`. CheckEmbedder does these as Flutter's public embedder does, and CheckFlutter (`swift/fixtures`) is an app of Flutter's, built on a Mac. Gaps by name: selecting text by touch in a view of the app's own
   (`UITextInteraction`), the spelling checker's dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
   out right; glyph 0, which on a device is the box for a missing character, draws nothing, and a variable font has only its default values (a gap).
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
@@ -295,8 +317,8 @@ The Objective-C checks need no Swift libraries.
 - **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
 - **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker. A saved drawing has a form of our own.
-- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work when Mesa's `libosmesa6` is installed beside the runner. It is not in the
-  image (187 MB); without it there is no `EAGLContext`, with a gap.
+- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
+  image (152 MB); without it there is no `EAGLContext`, with a gap that names it.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
@@ -343,6 +365,7 @@ python3 build.py cxx                  # one part, here libc++: downloads 155 MB 
 python3 build.py javascriptcore       # downloads 1 MB once; $APKSIM_QUICKJS_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
+python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py run  # what PLUGINS.md promises
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
@@ -366,7 +389,7 @@ The screen is painted when somebody looks: for `shot`, `--shot` and a stream. `s
 screen on which nothing moved is the picture that is there already.
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
-`tests/host.py`, `tests/control.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
+`tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
 and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and
 `scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py` and `crawl.py`.
 

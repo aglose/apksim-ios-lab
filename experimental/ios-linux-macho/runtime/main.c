@@ -4,6 +4,7 @@
 #include "archive.h"
 #include "ios_encoder.h"
 #include "ios_protocol.h"
+#include "plugin.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -22,6 +23,7 @@
 
 extern void apx_dispatch_early_init(void), apx_libc_init(void);
 extern int apx_loop_pending(double horizon);
+extern int apx_is_drawing(void);
 
 int apx_argc = 1;
 char **apx_argv;
@@ -621,7 +623,7 @@ static char *first_shot(char *raw, int argc, char **argv) {  // --shot: all of r
   (void)argc; (void)argv;
   return shoot(raw);
 }
-static double probe_horizon;
+static double probe_horizon, probe_drawing;  // probe_drawing: until when graphics work counts
 static const char probe_queued[] = "work is queued on the main thread";
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
   (void)raw; (void)argc; (void)argv;
@@ -637,6 +639,7 @@ static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise w
     return strdup("the screen is still changing");
   }
   if (ui.busy()) return strdup("animations running");
+  if (apx_now() < probe_drawing && apx_is_drawing()) return strdup("graphics work is under way");
   return strdup(apx_loop_pending(probe_horizon) ? probe_queued : "");
 }
 static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
@@ -647,6 +650,10 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   probe_horizon = horizon_ms / 1000.0;
   // Work that comes again and again and never changes the picture (an app's clock that ticks as often as `quiet_ms`) ends the wait too.
   double start = apx_now(), quiet = -1, still = -1;
+  // An engine whose caret fades draws one frame after the other: its work is waited for so long, and then only what it shows counts.
+  int work_ms = max_ms < 10000 ? max_ms / 2 : 5000;
+  if (work_ms > max_ms - quiet_ms - 200) work_ms = max_ms - quiet_ms - 200;  // the quiet time has to fit in after it
+  probe_drawing = start + work_ms / 1000.0;
   char *busy = NULL;
   for (;;) {
     char *r = on_main(probe, "", 0, NULL, 30);
@@ -659,6 +666,19 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
     if (quiet >= 0 && (now - quiet >= quiet_ms / 1000.0 || now - still >= 5 * quiet_ms / 1000.0)) { free(busy); return strdup("settled"); }
     if (now - start >= max_ms / 1000.0) { r = say("error: not settled within %d ms: %s", max_ms, busy ? busy : "it was quiet for too short a time"); free(busy); return r; }
     usleep(10000);
+  }
+}
+// An engine that draws its own screen, as Flutter's, says what is on it only from when it is first asked, and with its next picture. That is
+// waited for, once in a run: the question itself was heard by then, and an app that never says anything keeps nobody waiting again.
+static void words(void) {
+  static atomic_bool asked;
+  if (!have_ui || atomic_load(&asked)) return;
+  for (double end = apx_now() + 5; apx_now() < end; usleep(50000)) {
+    char *r = on_main(cmd_ui, "_silent", 1, (char *[]){"_silent", NULL}, 30);
+    bool silent = !strcmp(r, "yes");
+    free(r);
+    if (!silent) return;
+    atomic_store(&asked, true);
   }
 }
 static void save_defaults(void) {
@@ -774,6 +794,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
   if (!strcmp(verb, "counts")) { *heap = counts_text(); return 0; }
   if (!strcmp(verb, "profile")) { *heap = profile(argc, argv); return 0; }
   if (!strcmp(verb, "gaps")) { *heap = apx_gaps_text(); return 0; }
+  if (!strcmp(verb, "plugins")) { *heap = apx_plugins_text(); return 0; }
   if (!strcmp(verb, "logcat")) {
     bool off = argc > 1 && !strcmp(argv[1], "off");
     atomic_store(&log_on, !off);
@@ -792,6 +813,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
     *heap = settle(argc > 1 ? atoi(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0);
     return 0;
   }
+  if (!strcmp(verb, "nodes") || !strcmp(verb, "viewtree") || !strcmp(verb, "tap-text")) words();
   if (!strcmp(verb, "redraw")) { apksim_server_force_redraw(server); request_redraw(NULL); strcpy(reply, "ok"); return 0; }
   if (!strcmp(verb, "quit")) { *heap = on_main(cmd_quit, raw, argc, argv, 3); return 1; }
   if (!strcmp(verb, "restart")) {
@@ -852,6 +874,7 @@ static const char usage[] =
     "  --health COMMAND[;COMMAND...]  what the Health store has, as the control command `health` takes it\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
     "  --ios-metal on|off             a device for Metal (on), or none, as on hardware without it\n"
+    "  --plugin ID|DIR                add what the runner lacks: trusted local code (repeatable, PLUGINS.md)\n"
     "  --timeout SEC                  end with status 124 after that long\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
 
@@ -932,7 +955,7 @@ int main(int argc, char **argv) {
         {"--timezone", "timezone"}, {"--location", "location"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
-        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}};
+        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL}};
     size_t k = 0, count = sizeof options / sizeof *options;
     while (k < count && strcmp(options[k].opt, name)) k++;
     if (k == count) die("unknown option %s (see --help)", a);
@@ -948,6 +971,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(name, "--control-token-file")) cfg.token_file = v;
     else if (!strcmp(name, "--owner")) cfg.owner_name = v;
     else if (!strcmp(name, "--shot")) shot_path = v;
+    else if (!strcmp(name, "--plugin")) {
+      if (getenv("APKSIM_BEAM_SANDBOX")) die("--plugin is for local launches only");
+      apx_plugin_name(v);
+    }
     else if (!strcmp(name, "--timeout")) { timeout = atof(v); if (timeout <= 0) die("--timeout wants seconds, not %s", v); }
     else if (!strcmp(name, "--max-fps")) { max_fps = atof(v); if (max_fps < 1 || max_fps > 120) die("--max-fps wants 1..120, not %s", v); }
     else if (strstr(name, "device")) device = v;
@@ -967,6 +994,14 @@ int main(int argc, char **argv) {
     max_fps = atof(resume_each("maxfps", NULL));
     fresh = false;
     shot_path = NULL;
+  }
+  // Before anything of the app. A process that was replaced has the folders as they were: the app may be in another one since.
+  char *refused = apx_plugin_configure(resumed ? apx_param("plugins") ? apx_param("plugins") : "" : NULL);
+  if (refused) die("%s", refused);
+  if (!resumed) {
+    char *dirs = apx_plugin_dirs();
+    if (dirs) apx_set_param("plugins", dirs);
+    free(dirs);
   }
   if (control && strcmp(control, "auto")) {
     char *end;

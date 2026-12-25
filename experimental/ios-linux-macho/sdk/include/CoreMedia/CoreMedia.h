@@ -11,6 +11,8 @@ typedef struct CF_BRIDGED_TYPE(id) OpaqueCMBlockBuffer *CMBlockBufferRef;
 typedef struct { int32_t width, height; } CMVideoDimensions;
 typedef CFTypeRef CMAttachmentBearerRef;
 typedef CFIndex CMItemCount, CMItemIndex;
+typedef int32_t CMPersistentTrackID;
+enum { kCMPersistentTrackID_Invalid = 0 };
 typedef uint32_t CMAttachmentMode;
 enum { kCMAttachmentMode_ShouldNotPropagate = 0, kCMAttachmentMode_ShouldPropagate = 1 };
 typedef FourCharCode CMMediaType;

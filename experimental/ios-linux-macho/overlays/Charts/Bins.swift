@@ -42,15 +42,15 @@ private func round<V: Comparable>(_ a: V, _ b: V, _ count: Int, _ least: Double,
   if t[t.count - 1] < b { t[t.count - 1] = b }
   return t
 }
-extension NumberBins where Value: BinaryFloatingPoint {
-  public init(range: ClosedRange<Value>, count: Int) { let n = Swift.max(1, count), a = range.lowerBound, b = range.upperBound; thresholds = (0 ... n).map { $0 == n ? b : a + (b - a) * Value($0) / Value(n) } }
-  public init(size: Value, range: ClosedRange<Value>) {
+extension NumberBins {
+  public init(range: ClosedRange<Value>, count: Int) where Value: BinaryFloatingPoint { let n = Swift.max(1, count), a = range.lowerBound, b = range.upperBound; thresholds = (0 ... n).map { $0 == n ? b : a + (b - a) * Value($0) / Value(n) } }
+  public init(size: Value, range: ClosedRange<Value>) where Value: BinaryFloatingPoint {
     var t = [range.lowerBound]
     if size > 0 { while t.last! < range.upperBound { t.append(range.lowerBound + size * Value(t.count)) } }
     thresholds = t
   }
-  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) { thresholds = round(range.lowerBound, range.upperBound, desiredCount, Double(minimumStride), { Double($0) }) { Value($0) } }
-  public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) {
+  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) where Value: BinaryFloatingPoint { thresholds = round(range.lowerBound, range.upperBound, desiredCount, Double(minimumStride), { Double($0) }) { Value($0) } }
+  public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) where Value: BinaryFloatingPoint {
     let d = data.filter(\.isFinite)
     if let a = d.min(), let b = d.max() { self.init(range: a ... b, desiredCount: desiredCount ?? bins(for: d.map { Double($0) }), minimumStride: minimumStride) } else { self.init(thresholds: []) }
   }
@@ -61,22 +61,22 @@ private func sum<V: BinaryInteger>(_ a: V, _ b: V) -> V? {
   if let f = a as? any FixedWidthInteger { return one(f) }
   return a + b
 }
-extension NumberBins where Value: BinaryInteger {
+extension NumberBins {
   /// UNDOCUMENTED: what a range of whole numbers cannot be divided into evenly are bins that differ by one; there are fewer than were asked
   /// for when there are not as many numbers.
-  public init(range: ClosedRange<Value>, count: Int) {
+  public init(range: ClosedRange<Value>, count: Int) where Value: BinaryInteger {
     let a = Int128(clamping: range.lowerBound), all = Int128(clamping: range.upperBound) - a, n = Int128(Swift.max(1, count))
     if all == 0 { thresholds = [range.lowerBound, sum(range.lowerBound, 1) ?? range.lowerBound]; return }
     let m = Swift.min(n, all)
     thresholds = (0 ... Int(m)).map { Value(a + all * Int128($0) / m) }
   }
-  public init(size: Value, range: ClosedRange<Value>) {
+  public init(size: Value, range: ClosedRange<Value>) where Value: BinaryInteger {
     var t = [range.lowerBound]
     if size > 0 { while t.last! < range.upperBound { t.append(sum(t.last!, size) ?? range.upperBound) } }
     thresholds = t
   }
-  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) { thresholds = round(range.lowerBound, range.upperBound, desiredCount, Swift.max(1, Double(minimumStride)), { Double($0) }) { Value(exactly: $0) } }
-  public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) {
+  public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) where Value: BinaryInteger { thresholds = round(range.lowerBound, range.upperBound, desiredCount, Swift.max(1, Double(minimumStride)), { Double($0) }) { Value(exactly: $0) } }
+  public init(data: [Value], desiredCount: Int? = nil, minimumStride: Value = 0) where Value: BinaryInteger {
     if let a = data.min(), let b = data.max() { self.init(range: a ... b, desiredCount: desiredCount ?? bins(for: data.map { Double($0) }), minimumStride: minimumStride) } else { self.init(thresholds: []) }
   }
 }

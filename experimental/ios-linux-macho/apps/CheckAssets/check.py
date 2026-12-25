@@ -57,6 +57,7 @@ def check(app):
     for i, (what, colour) in enumerate({"flag": GREEN, "gray": (128, 128, 128), "photo": (255, 128, 0), "device": GREEN,
                                         "loose": BLUE, "shadow": GREEN}.items()):
         points.append((what, 40 + i * 60, 270, colour))
+    points.append(("plain gray", 280, 150, (100, 100, 100)))
     points += [("drawn", 320 + dx, 310 + dy, c)
                for dx, dy, c in ((5, 5, WHITE), (20, 20, RED), (40, 20, GREEN), (20, 40, BLUE), (40, 40, WHITE))]
     looks(

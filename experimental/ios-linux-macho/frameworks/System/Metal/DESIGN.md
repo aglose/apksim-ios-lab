@@ -126,9 +126,9 @@ earlier measurement gave to Metal were not seen again.
 So 5 to 20 pictures a second of full screens on a machine without emulation, and one in a second or more with it. No arm64 machine was there to measure on. This is for tests, which want the right
 picture, not a fast one.
 
-**What makes it cheaper**, always with the same bytes as the long way, which `tests/metal/ways.c` compares on 2000 random scenes: a fragment function that gives one colour runs once, and
+**What makes it cheaper**, always with the same bytes as the long way, which `tests/metal/ways.c` compares on 2400 random scenes: a fragment function that gives one colour runs once, and
 what it does to a byte that is there is kept in a table; squares of pixels that are all inside are found by one comparison; samples that hold the same are blended, compared and resolved
-once; depth that a draw does not change is compared before the function runs, and only then; the usual blend and pictures of four bytes have loops of their own. One thing is our choice: a
+once; depth that a draw does not change is compared before the function runs, and only then; what the stencil does with a value is kept until another one comes; the usual blend and pictures of four bytes have loops of their own. One thing is our choice: a
 place within 1/512 of the middle of a pixel is that pixel alone, so that a picture drawn at its own size reads one pixel and not four. For a page of 786 x 1704 with four samples, depth and stencil,
 on one thread (native, and under QEMU after the first of these steps and after all):
 
@@ -138,6 +138,7 @@ on one thread (native, and under QEMU after the first of these steps and after a
 | draw, a picture | 325 ms | 71 ms | 1715 ms | 863 ms |
 | resolve | 51 ms | 3 ms | 93 ms | 10 ms |
 | clear of depth and stencil | 14 ms | 4 ms | 5 ms | 5 ms |
+| fill of the stencil alone | 64 ms | 27 ms | 699 ms | 321 ms |
 
 Measured and not kept: running what is the same for all pixels (loads from buffers, sums of them) once for each draw. Flutter's shaders have little of it, and its frames took as long as before.
 
@@ -176,7 +177,9 @@ that does not begin at 0, textures shared with other processes, Metal 4.
 - The packages of Xcode's in `build/swift-fixtures`: CheckShaders, MetalNumbers and the Shader... apps, by 16.4, 26.3 and 27.2.
 - Published apps, with the runner's sandbox: CasaNative and WizardChat do on their first pages what they did before, and did not ask for a shader there. Delta ends as there is no OpenGL ES, with and
   without a device. RetroArch ends at its start with a null string, before it uses Metal.
+- `swift/fixtures/CheckFlutter`: a small Flutter app in Release, by Flutter's own tool on a Mac: buttons, a text field, a slider, a dialog, an animation, a picture's pixels, a list, a second page.
 - klit (Flutter, a published app): it starts, draws its pages by Impeller, and answers touches and typing: its tabs, its search field with the cursor and what is typed, the box of
   suggestions, icons, text and the blurred bar were seen in the runner's pictures. There is no network in the container, so it has no content. Under emulation a frame takes from half a second to two
-  and a half, by the size of what is blurred; Flutter waits one second for a picture to draw into and then leaves the frame out ("Waited 1.0 seconds for a drawable"). With `voiceover on` Flutter
-  gives the root of its tree and nothing in it: why is not known. About one start in seven ended in a fault of QEMU itself (`QEMU internal SIGSEGV`).
+  and a half, by the size of what is blurred; Flutter waits one second for a picture to draw into and then leaves the frame out ("Waited 1.0 seconds for a drawable"). `nodes` stays empty: Flutter sends the
+  root of its tree and nothing in it. CheckFlutter, our own app, gives its whole tree by the same way, and an app that wraps itself in `ExcludeSemantics` sends just such a root (tried with
+  `flutter test`), so klit probably hides its own; it was not looked into. About one start in seven ended in a fault of QEMU itself (`QEMU internal SIGSEGV`).

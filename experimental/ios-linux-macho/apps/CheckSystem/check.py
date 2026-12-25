@@ -5,7 +5,6 @@ import time
 GAPS = {
     "CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)",
     "AVCaptureSession (this phone has no camera)",
-    "AVFoundation: video (nothing decodes it: items, images and exports fail)",
     "Core Data (stores do not load, fetches and saves fail)",
     "StoreKit: payments (they fail)",
     "PHPickerViewController (its library is empty: Cancel is all there is)",
@@ -203,7 +202,7 @@ def media(app):
     app.settle()
     app.shot("5-video")
     app.tap_text("Close")
-    app.wait_text("video 2 -11828")
+    app.wait_text("video 2 NSURLErrorDomain -1004")
 
 
 def libraries(app):

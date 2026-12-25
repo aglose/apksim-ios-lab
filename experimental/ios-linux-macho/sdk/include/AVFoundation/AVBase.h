@@ -18,9 +18,11 @@ typedef NS_ENUM(NSInteger, AVError) {
   AVErrorDecodeFailed = -11821,
   AVErrorFileFormatNotRecognized = -11828,
   AVErrorFileFailedToParse = -11829,
+  AVErrorContentIsProtected = -11831,
   AVErrorNoImageAtTime = -11832,
   AVErrorDecoderNotFound = -11833,
   AVErrorOperationNotAllowed = -11862,
+  AVErrorOperationCancelled = -11878,
   AVErrorOperationNotSupportedForAsset = -11838,
   AVErrorDecoderTemporarilyUnavailable = -11839,
   AVErrorContentIsNotAuthorized = -11835,
@@ -31,6 +33,11 @@ typedef NSString *AVMediaType NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMediaType const AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeText, AVMediaTypeMetadata,
     AVMediaTypeMuxed;
 typedef NSString *AVFileType NS_TYPED_ENUM;
+typedef NSString *AVMetadataKeySpace NS_TYPED_ENUM;
+typedef NSString *AVMetadataFormat NS_TYPED_ENUM;
+typedef NSString *AVMetadataKey NS_TYPED_ENUM;
+typedef NSString *AVMetadataIdentifier NS_TYPED_ENUM;
+typedef NSString *AVMetadataExtraAttributeKey NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVFileType const AVFileTypeQuickTimeMovie NS_SWIFT_NAME(mov);
 FOUNDATION_EXPORT AVFileType const AVFileTypeMPEG4 NS_SWIFT_NAME(mp4);
 FOUNDATION_EXPORT AVFileType const AVFileTypeAppleM4A NS_SWIFT_NAME(m4a);

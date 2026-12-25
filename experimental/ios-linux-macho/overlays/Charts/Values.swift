@@ -148,8 +148,24 @@ extension UInt64: Plottable, PrimitivePlottableProtocol {
   public static func _apxMake(_ d: _ApxDatum, rounds: Bool) -> UInt64? { made(d, rounds) }
 }
 
-/// A unit of the calendar, which a date is anywhere in.
-struct DateUnit: Hashable { var component: Calendar.Component, calendar: Calendar }
+/// A unit of the calendar, which a date is anywhere in. An object, as nobody outside of Foundation knows how large a calendar is: every
+/// value around one would be copied and looked at through its type.
+final class DateUnit {
+  let component: Calendar.Component, calendar: Calendar
+  init(component: Calendar.Component, calendar: Calendar) { self.component = component; self.calendar = calendar }
+}
+/// A value too large to be copied at every step, as a chart has one for each of its marks: copies are one until one of them is changed.
+@dynamicMemberLookup struct Shared<Parts> {
+  private final class Box { @exclusivity(unchecked) var parts: Parts; init(_ p: Parts) { parts = p } }
+  private var box: Box
+  init(_ p: Parts) { box = Box(p) }
+  subscript<V>(dynamicMember k: WritableKeyPath<Parts, V>) -> V {
+    @inline(__always) get { box.parts[keyPath: k] }
+    @inline(__always) _modify { if !isKnownUniquelyReferenced(&box) { box = Box(box.parts) }; yield &box.parts[keyPath: k] }
+  }
+  /// The same one, not only one that is alike.
+  func isSame(_ other: Self) -> Bool { box === other.box }
+}
 
 /// A plotted value: a point of the scale, or a stretch of it for a bin or a date with a unit.
 struct Field {

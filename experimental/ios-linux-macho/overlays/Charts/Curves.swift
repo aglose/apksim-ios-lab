@@ -3,21 +3,33 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-@frozen public struct InterpolationMethod: Sendable {                                 // LAYOUT: guess
-  @usableFromInline enum Kind { case linear, monotone, cardinal, catmullRom, stepStart, stepCenter, stepEnd }
-  @usableFromInline var kind: Kind
-  @usableFromInline var value: CGFloat
-  init(_ k: Kind, _ v: CGFloat = 0) { kind = k; value = v }
+// As an array of all of them lies in our CheckCharts from Xcode 26.3 and 27.2: a number and a byte. `cardinal` 0.0 and 0, `catmullRom` 0.5 and 1,
+// the steps 0.0, 0.5 and 1.0 (where between two points the step is) and 2, `linear` 0 and 3, `monotone` 1 and 3.
+@frozen public struct InterpolationMethod: Sendable {                                 // LAYOUT: read
+  @usableFromInline @frozen enum Storage { case cardinal(CGFloat), catmullRom(CGFloat), step(CGFloat), linear, monotone }
+  @usableFromInline var storage: Storage
+  enum Kind { case linear, monotone, cardinal, catmullRom, stepStart, stepCenter, stepEnd }
+  init(_ s: Storage) { storage = s }
+  var kind: Kind {
+    switch storage {
+    case .linear: return .linear
+    case .monotone: return .monotone
+    case .cardinal: return .cardinal
+    case .catmullRom: return .catmullRom
+    case .step(let at): return at <= 0 ? .stepStart : at >= 1 ? .stepEnd : .stepCenter
+    }
+  }
+  var value: CGFloat { switch storage { case .cardinal(let v), .catmullRom(let v), .step(let v): return v; default: return 0 } }
   public static var linear: InterpolationMethod { .init(.linear) }
   public static var monotone: InterpolationMethod { .init(.monotone) }
-  // UNDOCUMENTED: the tension without a value is 0, the alpha 0.5 (centripetal).
-  public static var cardinal: InterpolationMethod { .init(.cardinal, 0) }
-  public static func cardinal(tension: CGFloat) -> InterpolationMethod { .init(.cardinal, tension) }
-  public static var catmullRom: InterpolationMethod { .init(.catmullRom, 0.5) }
-  public static func catmullRom(alpha: CGFloat) -> InterpolationMethod { .init(.catmullRom, alpha) }
-  public static var stepStart: InterpolationMethod { .init(.stepStart) }
-  public static var stepCenter: InterpolationMethod { .init(.stepCenter) }
-  public static var stepEnd: InterpolationMethod { .init(.stepEnd) }
+  // The tension without a value is 0, the alpha 0.5 (centripetal).
+  public static var cardinal: InterpolationMethod { .init(.cardinal(0)) }
+  public static func cardinal(tension: CGFloat) -> InterpolationMethod { .init(.cardinal(tension)) }
+  public static var catmullRom: InterpolationMethod { .init(.catmullRom(0.5)) }
+  public static func catmullRom(alpha: CGFloat) -> InterpolationMethod { .init(.catmullRom(alpha)) }
+  public static var stepStart: InterpolationMethod { .init(.step(0)) }
+  public static var stepCenter: InterpolationMethod { .init(.step(0.5)) }
+  public static var stepEnd: InterpolationMethod { .init(.step(1)) }
 }
 
 /// One piece of a line: from `a` to `b`, bent towards the two others.
@@ -124,8 +136,8 @@ struct StrokedSymbol<S: ChartSymbolShape>: ChartSymbolShape {
   var perceptualUnitRect: CGRect { shape.perceptualUnitRect }
   func path(in rect: CGRect) -> Path { shape.path(in: rect.insetBy(dx: style.lineWidth / 2, dy: style.lineWidth / 2)).strokedPath(style) }
 }
-extension ChartSymbolShape { public func strokeBorder(style: StrokeStyle) -> some ChartSymbolShape { StrokedSymbol(shape: self, style: style) } }
-extension ChartSymbolShape { @_disfavoredOverload public func strokeBorder(lineWidth: CGFloat = 1) -> some ChartSymbolShape { StrokedSymbol(shape: self, style: StrokeStyle(lineWidth: lineWidth)) } }
+extension ChartSymbolShape where Self: InsettableShape { public func strokeBorder(style: StrokeStyle) -> some ChartSymbolShape { StrokedSymbol(shape: self, style: style) } }
+extension ChartSymbolShape where Self: InsettableShape { @_disfavoredOverload public func strokeBorder(lineWidth: CGFloat = 1) -> some ChartSymbolShape { StrokedSymbol(shape: self, style: StrokeStyle(lineWidth: lineWidth)) } }
 extension ChartSymbolShape where Self == BasicChartSymbolShape {
   public static var circle: BasicChartSymbolShape { .init(kind: .circle) }
   public static var square: BasicChartSymbolShape { .init(kind: .square) }
@@ -136,7 +148,7 @@ extension ChartSymbolShape where Self == BasicChartSymbolShape {
   public static var cross: BasicChartSymbolShape { .init(kind: .cross) }
   public static var asterisk: BasicChartSymbolShape { .init(kind: .asterisk) }
 }
-@frozen public struct AnyChartSymbolShape: ChartSymbolShape {                         // LAYOUT: guess
+@frozen public struct AnyChartSymbolShape: ChartSymbolShape {                         // LAYOUT: guess, as AnyChartContent
   @usableFromInline let shape: any ChartSymbolShape
   public init(_ content: any ChartSymbolShape) { shape = content }
   public var perceptualUnitRect: CGRect { shape.perceptualUnitRect }

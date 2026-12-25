@@ -77,7 +77,6 @@ FOUNDATION_EXPORT NSNotificationName const AVSpeechSynthesisAvailableVoicesDidCh
 // ---- Files, tracks and settings ----
 FOUNDATION_EXPORT AVMediaType const AVMediaTypeClosedCaption, AVMediaTypeSubtitle, AVMediaTypeTimecode,
     AVMediaTypeMetadataObject, AVMediaTypeDepthData, AVMediaTypeHaptic, AVMediaTypeAuxiliaryPicture;
-typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMediaCharacteristic const AVMediaCharacteristicVisual, AVMediaCharacteristicAudible,
     AVMediaCharacteristicLegible, AVMediaCharacteristicFrameBased, AVMediaCharacteristicUsesWideGamutColorSpace,
     AVMediaCharacteristicContainsHDRVideo, AVMediaCharacteristicContainsAlphaChannel,
@@ -165,17 +164,9 @@ FOUNDATION_EXPORT NSString *const AVErrorRecordingSuccessfullyFinishedKey, *cons
     *const AVErrorPersistentTrackIDKey, *const AVErrorPresentationTimeStampKey;
 FOUNDATION_EXPORT NSErrorDomain const AVKitErrorDomain;
 // ---- Playback ----
-FOUNDATION_EXPORT NSString *const AVPlayerWaitingToMinimizeStallsReason,
-    *const AVPlayerWaitingWhileEvaluatingBufferingRateReason, *const AVPlayerWaitingWithNoItemToPlayReason,
-    *const AVPlayerWaitingForCoordinatedPlaybackReason, *const AVPlayerWaitingDuringInterstitialEventReason,
-    *const AVPlayerRateDidChangeReasonKey, *const AVPlayerRateDidChangeOriginatingParticipantKey,
-    *const AVPlayerRateDidChangeReasonSetRateCalled, *const AVPlayerRateDidChangeReasonSetRateFailed,
-    *const AVPlayerRateDidChangeReasonAudioSessionInterrupted, *const AVPlayerRateDidChangeReasonAppBackgrounded,
-    *const AVPlayerItemTimeJumpedOriginatingParticipantKey, *const AVPlayerItemTrackVideoFieldModeDeinterlaceFields;
-FOUNDATION_EXPORT NSNotificationName const AVPlayerRateDidChangeNotification,
-    AVPlayerEligibleForHDRPlaybackDidChangeNotification, AVPlayerAvailableHDRModesDidChangeNotification,
+FOUNDATION_EXPORT NSString *const AVPlayerItemTimeJumpedOriginatingParticipantKey, *const AVPlayerItemTrackVideoFieldModeDeinterlaceFields;
+FOUNDATION_EXPORT NSNotificationName const AVPlayerEligibleForHDRPlaybackDidChangeNotification, AVPlayerAvailableHDRModesDidChangeNotification,
     AVPlayerItemRecommendedTimeOffsetFromLiveDidChangeNotification, AVPlayerItemMediaSelectionDidChangeNotification;
-typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVAudioTimePitchAlgorithm const AVAudioTimePitchAlgorithmLowQualityZeroLatency,
     AVAudioTimePitchAlgorithmTimeDomain, AVAudioTimePitchAlgorithmSpectral, AVAudioTimePitchAlgorithmVarispeed;
 FOUNDATION_EXPORT NSString *const AVContentKeySystemFairPlayStreaming, *const AVContentKeySystemClearKey,
@@ -185,7 +176,6 @@ FOUNDATION_EXPORT NSNotificationName const AVSampleBufferDisplayLayerFailedToDec
     AVRouteDetectorMultipleRoutesDetectedDidChangeNotification;
 FOUNDATION_EXPORT NSString *const AVSampleBufferDisplayLayerFailedToDecodeNotificationErrorKey;
 // ---- Metadata ----
-typedef NSString *AVMetadataKeySpace NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceCommon;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceiTunes NS_SWIFT_NAME(iTunes);
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceID3 NS_SWIFT_NAME(id3);
@@ -195,7 +185,6 @@ FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceQuickTimeUserData;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceISOUserData;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceHLSDateRange;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceAudioFile;
-typedef NSString *AVMetadataFormat NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMetadataFormat const AVMetadataFormatID3Metadata;
 FOUNDATION_EXPORT AVMetadataFormat const AVMetadataFormatiTunesMetadata NS_SWIFT_NAME(iTunesMetadata);
 FOUNDATION_EXPORT AVMetadataFormat const AVMetadataFormatQuickTimeMetadata;
@@ -203,7 +192,6 @@ FOUNDATION_EXPORT AVMetadataFormat const AVMetadataFormatQuickTimeUserData;
 FOUNDATION_EXPORT AVMetadataFormat const AVMetadataFormatISOUserData;
 FOUNDATION_EXPORT AVMetadataFormat const AVMetadataFormatHLSMetadata;
 FOUNDATION_EXPORT AVMetadataFormat const AVMetadataFormatUnknown;
-typedef NSString *AVMetadataKey NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMetadataKey const AVMetadataCommonKeyTitle, AVMetadataCommonKeyCreator, AVMetadataCommonKeySubject,
     AVMetadataCommonKeyDescription, AVMetadataCommonKeyPublisher, AVMetadataCommonKeyContributor,
     AVMetadataCommonKeyCreationDate, AVMetadataCommonKeyLastModifiedDate, AVMetadataCommonKeyType,
@@ -212,7 +200,6 @@ FOUNDATION_EXPORT AVMetadataKey const AVMetadataCommonKeyTitle, AVMetadataCommon
     AVMetadataCommonKeyAlbumName, AVMetadataCommonKeyAuthor, AVMetadataCommonKeyArtist, AVMetadataCommonKeyArtwork,
     AVMetadataCommonKeyMake, AVMetadataCommonKeyModel, AVMetadataCommonKeySoftware,
     AVMetadataCommonKeyAccessibilityDescription;
-typedef NSString *AVMetadataIdentifier NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataCommonIdentifierTitle, AVMetadataCommonIdentifierCreator,
     AVMetadataCommonIdentifierSubject, AVMetadataCommonIdentifierDescription, AVMetadataCommonIdentifierPublisher,
     AVMetadataCommonIdentifierContributor, AVMetadataCommonIdentifierCreationDate,
@@ -222,6 +209,24 @@ FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataCommonIdentifierTitle, AV
     AVMetadataCommonIdentifierAlbumName, AVMetadataCommonIdentifierAuthor, AVMetadataCommonIdentifierArtist,
     AVMetadataCommonIdentifierArtwork, AVMetadataCommonIdentifierMake, AVMetadataCommonIdentifierModel,
     AVMetadataCommonIdentifierSoftware, AVMetadataCommonIdentifierAccessibilityDescription;
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataSongName NS_SWIFT_NAME(iTunesMetadataSongName);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataArtist NS_SWIFT_NAME(iTunesMetadataArtist);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataAlbum NS_SWIFT_NAME(iTunesMetadataAlbum);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataCoverArt NS_SWIFT_NAME(iTunesMetadataCoverArt);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataUserComment NS_SWIFT_NAME(iTunesMetadataUserComment);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataUserGenre NS_SWIFT_NAME(iTunesMetadataUserGenre);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataLyrics NS_SWIFT_NAME(iTunesMetadataLyrics);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataTrackSubTitle NS_SWIFT_NAME(iTunesMetadataTrackSubTitle);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifieriTunesMetadataDescription NS_SWIFT_NAME(iTunesMetadataDescription);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifierID3MetadataTitleDescription NS_SWIFT_NAME(id3MetadataTitleDescription);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifierID3MetadataLeadPerformer NS_SWIFT_NAME(id3MetadataLeadPerformer);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifierID3MetadataAlbumTitle NS_SWIFT_NAME(id3MetadataAlbumTitle);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifierID3MetadataAttachedPicture NS_SWIFT_NAME(id3MetadataAttachedPicture);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifierID3MetadataUnsynchronizedLyric NS_SWIFT_NAME(id3MetadataUnsynchronizedLyric);
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifierQuickTimeMetadataTitle, AVMetadataIdentifierQuickTimeMetadataArtist,
+    AVMetadataIdentifierQuickTimeMetadataCreationDate, AVMetadataIdentifierQuickTimeMetadataLocationISO6709,
+    AVMetadataIdentifierQuickTimeMetadataMake, AVMetadataIdentifierQuickTimeMetadataModel, AVMetadataIdentifierQuickTimeMetadataSoftware,
+    AVMetadataIdentifierQuickTimeMetadataDescription, AVMetadataIdentifierQuickTimeMetadataContentIdentifier;
 // ---- Numbers ----
 FOUNDATION_EXPORT const float AVCaptureMaxAvailableTorchLevel, AVCaptureLensPositionCurrent, AVCaptureISOCurrent,
     AVCaptureExposureTargetBiasCurrent;

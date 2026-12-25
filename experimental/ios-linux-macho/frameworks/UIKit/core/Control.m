@@ -280,6 +280,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     }
     return ApxNodes(tree, all, ids);
   }
+  if (IS("_silent")) return strdup(ApxSaysNothingYet() ? "yes" : "no");  // from the runner, before `nodes` and the like: words() in runtime/main.c
   if (IS("viewtree")) return cmdViewTree(argc > 1 ? rest(raw, 1) : NULL);
   if (IS("activity")) {
     UIViewController *top = apx_vc_top(ApxMainWindow());
@@ -382,6 +383,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   // Read by the frameworks that need them.
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
+  if (IS("media")) return ApxMediaCommand(argc, argv);
   if (IS("health")) {
     char *(*command)(const char *) = apx_kit_part_symbol("HealthKit", "_ApxHealthCommand", true);
     return command ? command(rest(raw, 1)) : errorOf(@"this runner has no HealthKit");
