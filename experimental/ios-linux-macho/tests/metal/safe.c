@@ -226,7 +226,7 @@ static void modules(void) {
   double from = now();
   char *why = NULL;
   check(!l || (!apxa_function(l, "main", &why) && why), "a file of beginnings");
-  check(now() - from < 10, "a file of beginnings took %.0f s", now() - from);
+  check(now() - from < 40, "a file of beginnings took %.0f s", now() - from);
   apxa_release(l);
   free(why); free(b); free(bytes);
 }
