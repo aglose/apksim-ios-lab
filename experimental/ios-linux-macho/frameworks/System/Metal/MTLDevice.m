@@ -198,7 +198,7 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
 }
 - (void)dealloc {
   if (self.heap || !_bytes) return;
-  apxg_memory_remove(_bytes);
+  apxg_memory_remove(_bytes, _length);
   if (_done) _done(_bytes, _length); else free(_bytes);
 }
 - (void *)contents { return self.storageMode == MTLStorageModePrivate ? NULL : _bytes; }
@@ -423,7 +423,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
 }
 - (void)dealloc {
   if (!_memory) return;
-  apxg_memory_remove(_memory);
+  apxg_memory_remove(_memory, _shape.size);
   free(_memory);
   [ApxDevice.shared _apxAllocated:-(NSInteger)_shape.size];
 }

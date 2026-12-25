@@ -442,6 +442,42 @@ static void neighbours(void) {  // two buffers side by side in a heap, and anoth
   const float *o = out.contents;
   CHECK(o[0] == 2001 && o[1] == 1000);
 }
+static float seen(id<MTLComputePipelineState> state, id<MTLBuffer> of, NSUInteger offset) {  // by a shader
+  id<MTLBuffer> out = [device newBufferWithLength:16 options:0];
+  id<MTLCommandBuffer> c = [queue commandBuffer];
+  id<MTLComputeCommandEncoder> e = [c computeCommandEncoder];
+  [e setComputePipelineState:state];
+  [e setBuffer:of offset:offset atIndex:0];
+  [e setBuffer:out offset:0 atIndex:1];
+  [e dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+  [e endEncoding];
+  finish(c);
+  return *(float *)out.contents;
+}
+static void overlapping(void) {  // buffers without a copy over the same memory, of which one goes before the other
+  enum { SIZE = 65536, PAGE = 16384 };
+  float *own = NULL;
+  CHECK(!posix_memalign((void **)&own, PAGE, SIZE));
+  for (int k = 0; k < SIZE / 4; k++) own[k] = (float)k;
+  id<MTLLibrary> l = [device newLibraryWithSource:@"kernel void one(device float *a [[buffer(0)]], device float *o [[buffer(1)]]) { o[0] = a[0]; }" options:nil error:NULL];
+  id<MTLComputePipelineState> state = [device newComputePipelineStateWithFunction:[l newFunctionWithName:@"one"] error:NULL];
+  @autoreleasepool {
+    id<MTLBuffer> all = [device newBufferWithBytesNoCopy:own length:SIZE options:0 deallocator:nil];
+    @autoreleasepool {
+      id<MTLBuffer> within = [device newBufferWithBytesNoCopy:(char *)own + PAGE length:PAGE options:0 deallocator:nil];
+      CHECK(seen(state, all, 12288 * 4) == 12288 && seen(state, all, 4) == 1 && seen(state, within, 8) == PAGE / 4 + 2);
+      within = nil;
+    }
+    CHECK(seen(state, all, PAGE + 8) == PAGE / 4 + 2 && seen(state, all, 12288 * 4) == 12288);
+    // From the same place, the shorter one first and then the longer one.
+    @autoreleasepool { id<MTLBuffer> start = [device newBufferWithBytesNoCopy:own length:PAGE options:0 deallocator:nil]; CHECK(seen(state, start, 4) == 1); start = nil; }
+    CHECK(seen(state, all, 4) == 1 && seen(state, all, 12288 * 4) == 12288);
+    id<MTLBuffer> start = [device newBufferWithBytesNoCopy:own length:PAGE options:0 deallocator:nil];
+    @autoreleasepool { all = nil; }
+    CHECK(seen(state, start, 4) == 1);
+  }
+  free(own);
+}
 static void resized(void) {  // a layer without a drawableSize of its own follows its bounds
   CAMetalLayer *l = [CAMetalLayer layer];
   l.device = device;
@@ -485,7 +521,7 @@ static void large(void) {  // a picture that no texture can hold
   error = nil;
   CHECK(![l newTextureWithData:UIImagePNGRepresentation(wide) options:nil error:&error] && error);
 }
-static void repaired(void) { waiting(); foreign(); outliving(); neighbours(); resized(); parted(); large(); }
+static void repaired(void) { waiting(); foreign(); outliving(); neighbours(); overlapping(); resized(); parted(); large(); }
 
 // ---- What is seen ----
 @interface Drawing : NSObject <MTKViewDelegate> { @public id<MTLRenderPipelineState> state; int frames, sizes; UILabel *label; }

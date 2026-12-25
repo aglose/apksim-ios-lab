@@ -205,7 +205,7 @@ static void take(void *context, int n, GxClass cls, uint32_t *column, uint64_t *
   if (handle) apxg_handle_free(handle);
   while (nimages--) apxg_handle_free(handles[nimages]);
   pictures = nil;
-  for (NSData *d in memory) apxg_memory_remove(d.bytes);
+  for (NSData *d in memory) apxg_memory_remove(d.bytes, d.length);
   free(copy);
 }
 // As a style: the colours of `box` over what the context lets be drawn.
