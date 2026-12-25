@@ -101,7 +101,7 @@ struct Card: Transferable, Codable {
     DataRepresentation(exportedContentType: .plainText) { c in
       if c.name == "bad" { throw CocoaError(.fileWriteUnknown) }
       return Data("card of \(c.name)".utf8)
-    }.suggestedFileName { $0.name }
+    }.suggestedFileName { $0.name }.exportingCondition { !$0.name.hasPrefix("only") }.exportingCondition { $0.name != "only" }
     CodableRepresentation(contentType: .json)
   }
 }
@@ -116,6 +116,7 @@ struct OtherPage: View {
   @State private var bad = false
   @State private var none = false
   @State private var twins = false
+  @State private var other = false
   @State private var done = "nothing"
   @State private var fingers = "no fingers"
   @State private var most = 0
@@ -132,6 +133,7 @@ struct OtherPage: View {
       Text(done)
       Button("Export card") { one = true }.fileExporter(isPresented: $one, item: Card(name: "ann"), onCompletion: tell) { done = "cancelled" }
       Button("Export as JSON") { asJSON = true }.fileExporter(isPresented: $asJSON, item: Card(name: "bob"), contentTypes: [.png, .json], defaultFilename: "own", onCompletion: tell)
+      Button("Export another") { other = true }.fileExporter(isPresented: $other, item: Card(name: "only json"), onCompletion: tell)
       Button("Export cards") { many = true }.fileExporter(isPresented: $many, items: [Card(name: "cy"), Card(name: "di")]) { if case .success(let u) = $0 { done = "wrote \(u.count)" } }
       HStack(spacing: 14) {
         Button("Export twins") { twins = true }.fileExporter(isPresented: $twins, items: ["photo.txt", "photo.txt", "12/25", "Dr. No", ".."].map(Card.init)) {

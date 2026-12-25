@@ -1,6 +1,18 @@
 import Foundation
 
-public struct ModelConfiguration {
+/// What describes a store. ModelConfiguration is the only one that a container opens here: `DataStore`, with which apps bring stores of their own, is not there.
+public protocol DataStoreConfiguration: Hashable {
+    var name: String { get }
+    var schema: Schema? { get }
+}
+public struct ModelConfiguration: DataStoreConfiguration, Identifiable {
+    /// UNDOCUMENTED: what tells two of them apart.
+    public static func == (a: Self, b: Self) -> Bool {
+        a.name == b.name && a.url == b.url && a.schema === b.schema && a.isStoredInMemoryOnly == b.isStoredInMemoryOnly && a.allowsSave == b.allowsSave
+    }
+    public func hash(into h: inout Hasher) { h.combine(name); h.combine(url) }
+    public var id: String { name }
+
     public struct CloudKitDatabase {
         public static let automatic = Self()
         public static let none = Self()
@@ -68,6 +80,7 @@ private struct Archive: Codable {
 public class ModelContainer {
     let store: ModelStore
     public var schema: Schema { store.schema }
+    public var configurations: Set<ModelConfiguration> { [store.configuration] }
 
     // Keep the main context alive even with autosave off. A context retained by a caller
     // outlives this wrapper through its store, without a context -> container -> context cycle.
@@ -96,13 +109,22 @@ public class ModelContainer {
 
     public init(for schema: Schema, migrationPlan: (any SchemaMigrationPlan.Type)? = nil,
                 configurations: [ModelConfiguration]) throws {
-        guard configurations.count < 2 else {
+        store = try Self.open(schema, configurations, migrationPlan)
+    }
+    /// For stores of any kind, of which one kind is here.
+    public init(for schema: Schema, configurations: [any DataStoreConfiguration]) throws {
+        store = try Self.open(schema, configurations, nil)
+    }
+    private static func open(_ schema: Schema, _ all: [any DataStoreConfiguration], _ plan: (any SchemaMigrationPlan.Type)?) throws -> ModelStore {
+        guard all.count < 2 else {
             unavailable("multiple configurations")
             throw StoreError.unsupportedConfiguration
         }
-        do {
-            self.store = try ModelStore(schema, configuration: configurations.first ?? ModelConfiguration(), plan: migrationPlan)
-        } catch let error as StoreError {
+        guard let configuration = (all.first ?? ModelConfiguration()) as? ModelConfiguration else {
+            unavailable("a store of the app's own")
+            throw StoreError.unsupportedConfiguration
+        }
+        do { return try ModelStore(schema, configuration: configuration, plan: plan) } catch let error as StoreError {
             unavailable("the store cannot be opened (\(error))")
             throw SwiftDataError.loadIssueModelContainer
         }
@@ -132,7 +154,7 @@ private func isMany(_ property: Schema.PropertyMetadata) -> Bool {
 final class ModelStore {
     let schema: Schema
     let types: [String: any PersistentModel.Type]
-    private let configuration: ModelConfiguration
+    let configuration: ModelConfiguration
     private let entities: [String: [String: String]]
     private let inverses: [String: [String: Inverse]]
     private var rows: Rows = [:]

@@ -65,7 +65,8 @@ def editor(app):
 
 def others(app):
     app.tap_text("Other")
-    for ask, text in (("Export card", "wrote ann.txt: card of ann"), ("Export as JSON", 'wrote own.json: {"name":"bob"}'), ("Export cards", "wrote 2")):
+    for ask, text in (("Export card", "wrote ann.txt: card of ann"), ("Export as JSON", 'wrote own.json: {"name":"bob"}'), ("Export cards", "wrote 2"),
+                      ("Export another", 'wrote Untitled.json: {"name":"only json"}')):
         app.tap_text(ask)
         app.tap_text("Save")
         app.wait_text(text)

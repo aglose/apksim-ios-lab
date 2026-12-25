@@ -42,6 +42,9 @@ stages run from the version of the file to that of the container; without one, o
 `loadIssueModelContainer` and a gap. Type names in the file hold no addresses, so private and local model types
 are the same ones in the next launch.
 
+`DataStoreConfiguration` is there for `ModelConfiguration` alone. `DataStore`, with which apps bring stores of their own, is not, and a container that is asked for
+such a one throws with a gap. A container whose configuration says `allowsSave: false` migrates an older file in memory only.
+
 A no-action delete rule reports a gap and nullifies the reference. The main context schedules
 autosave on the next main queue turn. A context refreshes on fetch, and the main context also in the turn after another
 context of its container saved. `save()` throws for a conflict, and the context must roll back before retrying. Autosave, whose
