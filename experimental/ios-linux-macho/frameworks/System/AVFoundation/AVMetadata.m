@@ -55,14 +55,15 @@ static AVMetadataIdentifier identifierOf(id key, AVMetadataKeySpace space) {
 }
 static NSString *spaceOf(AVMetadataIdentifier identifier) {
   NSRange slash = [identifier rangeOfString:@"/"];
-  if (slash.location == NSNotFound) return nil;
+  if (!identifier || slash.location == NSNotFound) return nil;
   NSString *front = [identifier substringToIndex:slash.location];
   return [front isEqual:@"common"] ? AVMetadataKeySpaceCommon : [front isEqual:@"id3"] ? AVMetadataKeySpaceID3 : front;
 }
 static NSString *keyOf(AVMetadataIdentifier identifier) {
   NSRange slash = [identifier rangeOfString:@"/"];
-  if (slash.location == NSNotFound) return nil;
+  if (!identifier || slash.location == NSNotFound) return nil;  // an item need not have one yet
   const char *s = [identifier substringFromIndex:slash.location + 1].UTF8String;
+  if (!s) return nil;  // half a character has no bytes
   NSMutableData *bytes = [NSMutableData data];
   while (*s) {
     unsigned v;
