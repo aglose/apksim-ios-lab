@@ -91,7 +91,45 @@ static void check_transparent_web(void) {
   other.opaque = NO;
   SAME(over_red(other), @"255 0 0");
 }
+static void check_rule_lists(void) {
+  NSURL *folder = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"rule lists"]];
+  WKContentRuleListStore *store = [WKContentRuleListStore storeWithURL:folder];
+  static id got;
+  void (^take)(WKContentRuleList *, NSError *) = ^(WKContentRuleList *list, NSError *e) { got = list ?: e; };
+  NSString *good = @"[{\"trigger\": {\"url-filter\": \"ads\"}, \"action\": {\"type\": \"block\"}}]";
+  CHECK(WKContentRuleListStore.defaultStore == WKContentRuleListStore.defaultStore);
+  for (NSString *bad in @[ @"[", @"{}", @"[{\"trigger\": {}, \"action\": {\"type\": \"block\"}}]" ]) {
+    got = nil;
+    [store compileContentRuleListForIdentifier:@"no ads/1" encodedContentRuleList:bad completionHandler:take];
+    WAIT(got);
+    CHECK([got isKindOfClass:[NSError class]] && [got code] == WKErrorContentRuleListStoreCompileFailed);
+  }
+  got = nil;
+  [store compileContentRuleListForIdentifier:@"no ads/1" encodedContentRuleList:good completionHandler:take];
+  WAIT(got);
+  CHECK([got isKindOfClass:[WKContentRuleList class]] && [[got identifier] isEqual:@"no ads/1"]);
+  WKUserContentController *content = [WKUserContentController new];
+  [content addContentRuleList:got];
+  [content removeContentRuleList:got];
+  got = nil;
+  [store getAvailableContentRuleListIdentifiers:^(NSArray *names) { got = names; }];
+  WAIT(got);
+  CHECK([got isEqual:@[ @"no ads/1" ]]);
+  got = nil;
+  [[WKContentRuleListStore storeWithURL:folder] lookUpContentRuleListForIdentifier:@"no ads/1" completionHandler:take];
+  WAIT(got);
+  CHECK([got isKindOfClass:[WKContentRuleList class]]);
+  got = nil;
+  [store removeContentRuleListForIdentifier:@"no ads/1" completionHandler:^(NSError *e) { got = e ?: @"gone"; }];
+  WAIT(got);
+  CHECK([got isEqual:@"gone"]);
+  got = nil;
+  [store lookUpContentRuleListForIdentifier:@"no ads/1" completionHandler:take];
+  WAIT(got);
+  CHECK([got isKindOfClass:[NSError class]] && [got code] == WKErrorContentRuleListStoreLookUpFailed);
+}
 void check_web(void) {
+  check_rule_lists();
   check_old_web();
   check_transparent_web();
   static Pages *pages;

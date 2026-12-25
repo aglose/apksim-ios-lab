@@ -11,6 +11,9 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
   WKErrorWebViewInvalidated,
   WKErrorJavaScriptExceptionOccurred,
   WKErrorJavaScriptResultTypeIsUnsupported,
+  WKErrorContentRuleListStoreCompileFailed,
+  WKErrorContentRuleListStoreLookUpFailed,
+  WKErrorContentRuleListStoreRemoveFailed,
 };
 @class WKWebView, WKUserContentController;
 @interface WKPreferences : NSObject
@@ -81,7 +84,26 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 - (void)userContentController:(WKUserContentController *)userContentController
       didReceiveScriptMessage:(WKScriptMessage *)message;
 @end
+// Rules for what a page may load beside itself. Such things are not loaded here at all, so that lists change nothing.
+@interface WKContentRuleList : NSObject
+@property (nonatomic, readonly, copy) NSString *identifier;
+@end
+@interface WKContentRuleListStore : NSObject
++ (instancetype)defaultStore;
++ (instancetype)storeWithURL:(NSURL *)url;
+- (void)compileContentRuleListForIdentifier:(NSString *)identifier
+                     encodedContentRuleList:(NSString *)encodedContentRuleList
+                          completionHandler:(void (^)(WKContentRuleList *_Nullable, NSError *_Nullable))completionHandler;
+- (void)lookUpContentRuleListForIdentifier:(NSString *)identifier
+                         completionHandler:(void (^)(WKContentRuleList *_Nullable, NSError *_Nullable))completionHandler;
+- (void)removeContentRuleListForIdentifier:(NSString *)identifier
+                         completionHandler:(void (^)(NSError *_Nullable))completionHandler;
+- (void)getAvailableContentRuleListIdentifiers:(void (^)(NSArray<NSString *> *_Nullable))completionHandler;
+@end
 @interface WKUserContentController : NSObject
+- (void)addContentRuleList:(WKContentRuleList *)contentRuleList;
+- (void)removeContentRuleList:(WKContentRuleList *)contentRuleList;
+- (void)removeAllContentRuleLists;
 @property (nonatomic, readonly, copy) NSArray<WKUserScript *> *userScripts;
 - (void)addUserScript:(WKUserScript *)userScript;
 - (void)removeAllUserScripts;
