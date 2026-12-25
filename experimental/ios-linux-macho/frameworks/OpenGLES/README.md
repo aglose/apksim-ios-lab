@@ -1,8 +1,8 @@
 # OpenGL ES over Mesa
 
 `runtime/gles.c` opens Mesa's `libOSMesa.so.8`, a software renderer, when an app makes its first `EAGLContext`. The library is **not in the
-image**: without it `EAGLContext` answers nil, as on a device that lacks the version asked for, with the gap
-`OpenGL ES (libOSMesa.so.8 is not installed)`. An app that only links the framework opens nothing and pays nothing.
+image** but in the plugin `opengl` ([PLUGINS.md](../../PLUGINS.md)): without it `EAGLContext` answers nil, as on a device that lacks the version asked for, with the gap
+`OpenGL ES (the plugin "opengl" is not there: PLUGINS.md)`. An app that only links the framework opens nothing and pays nothing.
 
 ## What it costs, and why it is not in the image
 
@@ -15,13 +15,18 @@ Ubuntu 24.04, arm64 (`noble-updates`), December 2026:
 | `libdrm2`, `libxml2`, `libicu74`, `libedit2`, `libbsd0` | 11.7 MB | 39 MB |
 | together | 44 MB | 187 MB |
 
-That is half again the size of the image, for the few apps that draw with OpenGL ES. EGL without a surface is larger (`mesa-libgallium` 46 MB
-and the libraries of X11, Wayland and GBM, besides LLVM). A Mesa built without LLVM would be small, and its other renderer needs
-more than 4 seconds where this one needs 0.05 (600 x 400 pixels, emulated processor). To add it:
+The plugin holds the first two, 47 MB to fetch and 152 MB on disk, and in place of the last row 6 KB of our own (`plugins/opengl/unused.c`): LLVM is
+linked with libxml2 (and so with 36 MB of ICU) for the manifests of Windows programs and with libedit for its tools' command line, Mesa with libdrm for
+graphics cards, and drawing in memory calls none of it. The Dockerfile puts the stand-ins in their place with patchelf; Mesa's and LLVM's own code
+is Ubuntu's, unchanged.
 
-    FROM the-runner's-image
-    USER root
-    RUN apt-get update && apt-get install -y --no-install-recommends libosmesa6 && rm -rf /var/lib/apt/lists/*
+That is still two fifths of the size of the image, for the few apps that draw with OpenGL ES. EGL without a surface is larger (`mesa-libgallium` 46 MB
+and the libraries of X11, Wayland and GBM, besides LLVM). A Mesa built without LLVM would be small, and its other renderer needs
+more than 4 seconds where this one needs 0.05 (600 x 400 pixels, emulated processor). What would make it smaller is a Mesa linked with an LLVM of the arm64
+back end alone, without its other targets, tools and debugging formats: by estimate a third of the size. It was not built, as LLVM would have to be
+compiled for it, an hour and more, and again for each update.
+
+An image that has Ubuntu's `libosmesa6` installed works as before: without the plugin the runner asks the system for `libOSMesa.so.8`.
 
 Mesa is under the MIT licence and LLVM under Apache 2.0 with LLVM's exception; nothing of them is in this repository. The names, values and
 signatures of `sdk/include/OpenGLES/ES2` and `ES3` are made from the Khronos registry's headers (MIT licence, notice in the files).
@@ -62,4 +67,5 @@ UNDOCUMENTED, so guessed: the texts of `kEAGL...` constants, the errors of the t
 `apps/CheckOpenGLES` reads pixels: version 2 over a layer with depth, a BGRA texture and vertices in the app's memory; version 3 in a `GLKView`
 with instances, a vertex array, a uniform block and four samples; blits, array textures, half floats, share groups on a queue, the
 older way to resolve samples, a pixel buffer's texture, and a controller's frames. Where the library is missing it checks the refusal
-only, and says so; `APKSIM_TEST_OPENGLES=1` makes it insist. CI has no Mesa, so there it is the refusal.
+only, and says so; `APKSIM_TEST_OPENGLES=1` makes it insist. CI does both on arm64: the image as it is, and with the plugin that its job
+`plugin-opengl` builds. Under emulation it is the refusal alone.

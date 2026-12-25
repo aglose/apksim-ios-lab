@@ -460,6 +460,17 @@ def check_launcher_routing(fixtures, tmp):
         assert argv[idx + 1] == pair[1], (pair, argv)
     assert "--headless" in argv and "--fresh" in argv, argv
 
+    # Plugins of the Linux runner: in order, a folder made absolute, and never for a beamed instance or an Android app
+    plugins = ["--plugin", "opengl", "--plugin", "./web/engine", "--plugin", "/opt/video"]
+    r = subprocess.run([launcher, *plugins, str(fixtures["app_zip"])], capture_output=True, text=True, env=env, cwd=tmp)
+    assert r.returncode == 0, r
+    argv = json.loads(r.stdout)["argv"]
+    got = [argv[i + 1] for i, a in enumerate(argv) if a == "--plugin"]
+    assert [os.path.realpath(p) if "/" in p else p for p in got] == ["opengl", os.path.realpath(tmp / "web/engine"), os.path.realpath("/opt/video")], argv
+    assert got[1].startswith("/"), argv
+    r = subprocess.run([launcher, *plugins, str(fixtures["app_zip"])], capture_output=True, text=True, env={**env, "APKSIM_BEAM_SANDBOX": "1"}, cwd=tmp)
+    assert r.returncode == 2 and "--plugin is for local launches only" in r.stderr and not r.stdout, r
+
     # Trailing slash on .app directory
     r = subprocess.run([launcher, str(fixtures["app_dir"]) + "/"],
                        capture_output=True, text=True, env=env, cwd=tmp)
@@ -493,6 +504,7 @@ def check_launcher_routing(fixtures, tmp):
         ["--ios-net-proxy", "not-a-host-port", str(fixtures["dev_ipa"])],
         ["--ios-ca-cert", str(tmp / "missing.pem"), str(fixtures["dev_ipa"])],
         ["--ios-backend", "coresim", str(tmp / "not-ios.apk")],
+        ["--plugin", "opengl", str(tmp / "not-ios.apk")],
         [str(tmp / "missing.ipa")],
     ):
         r = subprocess.run([launcher, *bad_args], capture_output=True, text=True, env=env, cwd=tmp)
