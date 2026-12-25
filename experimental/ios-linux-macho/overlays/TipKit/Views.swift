@@ -168,7 +168,7 @@ private struct Pointer: Shape {
 
   public var body: some View {
     let _ = watch.changes
-    if let tip, presented?.wrappedValue ?? true, tip.shouldDisplay {
+    if let tip, presented?.wrappedValue ?? true, TipStore.shared.mayShow(tip) {
       card(tip)
         .onAppear { TipStore.shared.appeared(tip) }
         .onDisappear { TipStore.shared.disappeared(tip.id) }
@@ -203,7 +203,7 @@ private struct TipPopover: ViewModifier {
 
   func body(content: Content) -> some View {
     let _ = watch.changes
-    let shows = here && tip != nil && (presented?.wrappedValue ?? true) && away != tip?.id && tip!.shouldDisplay
+    let shows = here && tip != nil && (presented?.wrappedValue ?? true) && away != tip?.id && TipStore.shared.mayShow(tip!)
     let isShown = Binding<Bool>(get: { shows }, set: { on in
       if !on {
         away = tip?.id

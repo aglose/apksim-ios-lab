@@ -46,12 +46,15 @@ connects, so none is drawn. Maximum counts are guesses. Maps, points of interest
   display frequency, `MaxDisplayCount`, `IgnoresDisplayFrequency`; `status`, `statusUpdates`, `shouldDisplayUpdates`, `TipGroup`.
 - `TipView`, `popoverTip`, `TipViewStyle` and the modifiers, `TipUIView`, `TipUIPopoverViewController` and the collection view classes.
 - What happened to tips is in `.tipkit.json` in Application Support, or where the app says; the format is ours. It is not synced (gap).
+- With a display frequency, of several new tips that could be shown at once the first gets the place; if it does not come to the screen within a
+  second (its view is not seen), another may (UNDOCUMENTED). The time on the screen is kept when the app stops being active.
 - **Published apps**: the macros `@Parameter` and `#Rule` write calls of initializers that are not in the documentation. Ours are a guess, so an app
   with rules made by Xcode may miss them, which the log then says by their names. No published app at hand uses TipKit. The look is a guess too.
 
 ## How it was checked
 `apps/CheckPrinting` reads the pages, sizes and content of the PDF files; `apps/CheckKits` fetches links from a server of the test's, makes
-thumbnails and asks the home, car and metrics; `apps/CheckTips` goes through rules, limits, launches, groups and UIKit. Published apps with
+thumbnails and asks the home, car and metrics; `apps/CheckTips` goes through rules, limits, launches, groups and UIKit, and
+`apps/CheckTipsKept` through a daily frequency, private tips, a folder of the app's and a reset. Published apps with
 these builds: Axolotl printed a note, Mizu asked for Health access and was connected, ScriptWidget, HomeRoll, Hackers and CasaNative show
 their first screens with no gap in these frameworks. In a Hackers run there was no network, so no link was fetched by it.
 

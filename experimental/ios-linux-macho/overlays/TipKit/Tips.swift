@@ -227,7 +227,9 @@ extension Tips {
     let transient: Bool
 
     public init(_ parent: Any.Type, _ name: String, _ value: Value, _ options: [ParameterOption] = []) {
-      id = "\(String(reflecting: parent)).\(name)"
+      // The name of a private or local type has an address in it, which is another at each launch.
+      let type = String(reflecting: parent).replacingOccurrences(of: #"\(unknown context at \$[0-9a-f]+\)\."#, with: "", options: .regularExpression)
+      id = "\(type).\(name)"
       initial = value
       transient = options.contains(.transient)
     }
