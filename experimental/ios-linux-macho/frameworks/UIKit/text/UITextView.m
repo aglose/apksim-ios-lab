@@ -74,6 +74,9 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   if (!container) {
     container = [[NSTextContainer alloc] initWithSize:CGSizeZero];
     container.widthTracksTextView = YES;
+  } else if (container.size.width < 1e6) {
+    // UNDOCUMENTED: apps give a text view a container of any width, never say that it follows the view, and it does.
+    container.widthTracksTextView = YES;
   }
   _container = container;
   _layoutManager = container.layoutManager ?: [[NSLayoutManager alloc] init];
