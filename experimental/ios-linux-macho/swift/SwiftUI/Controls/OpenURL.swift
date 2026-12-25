@@ -3,7 +3,7 @@
 import Foundation
 import UIKit
 
-public struct OpenURLAction {                                                    // LAYOUT: guess
+public struct OpenURLAction {                                                    // LAYOUT: apps ask the library for it
   public struct Result {
     enum Kind { case handled, discarded, system(URL?) }
     let kind: Kind

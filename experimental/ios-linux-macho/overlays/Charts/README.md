@@ -55,7 +55,23 @@ The documentation gives few numbers. What follows is from its pictures or chosen
 - `padScale` leaves the domain as it is and gives it less of the plot, so that the annotation fits beside its mark.
 - A scroll that was aligned with a value rests at a whole pixel; the app is told the value.
 - What a value-aligned scroll does with its limit, and the steps of `NumberBins` without a count (Scott's rule).
-- The layout in memory of the types that apps hold directly is taken from the names that two published apps import (`swift/wanted/Charts.tsv`).
+
+## Layouts that apps know
+
+The documentation says `@frozen` of the types below: apps have their sizes and fields inside. `// LAYOUT: read` in the code stands for what
+CheckCharts itself, built by Xcode 16.4, 26.3 and 27.2, puts into registers, objects and constants where it gives such a value to the library.
+
+| Type | Bytes | How it is known |
+|---|---|---|
+| `MarkDimension` | a number and a tag: fixed 0, ratio 1, inset 2; automatic is 0 with tag 3 | the arguments of `BarMark`, `SectorMark`, `RectangleMark`, `position(by:)`; inset is what is left over |
+| `MarkStackingMethod` | one: standard 0, normalized 1, center 2, unstacked 3 | the arguments of `BarMark` and `AreaMark`; unstacked is what is left over |
+| `InterpolationMethod` | a number and a tag: cardinal 0, catmullRom 1, step 2 (0, 0.5 and 1); linear is 0 with tag 3, monotone 1 with tag 3 | an array of all of them, which Xcode 26.3 and 27.2 make a constant; the calls in 16.4 |
+| `AnyChartContent` | `any ChartContent` | written word by word in 27.2 |
+| `BuilderEmpty`, `BuilderTuple`, `BuilderConditional` | nothing; the tuple; the content and a tag, 0 for the first branch | the builders' closures |
+| `AnyAxisMark`, `AnyAxisContent`, `AnyChartSymbolShape` | `any AxisMark` and so on | **a guess**, as `AnyChartContent`: no fixture has used them |
+
+An enum in a frozen struct has to be `@frozen` too. Without that the struct has no known size, our library takes a pointer where the app gives
+the number, and the first bar ends the app. `swift/fixtures/LayoutProbe/Charts.swift` prints all of these, for the next build by Xcode.
 
 ## Checks
 
