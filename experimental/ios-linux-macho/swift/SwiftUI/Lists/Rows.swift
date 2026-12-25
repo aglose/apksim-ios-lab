@@ -90,6 +90,10 @@ final class _ApxRowReader {
     while true {
       if let i = top as? _ApxNamed { pending.append(i.name) }
       if let s = top as? _ApxSectionNode { return section(s, w) }
+      if top is _ApxSectionActionsNode {
+        actions.append(top.children[1]); read(top.children[0], w); actions.removeLast()
+        return
+      }
       if let s = top as? _ApxRowSource { return rows(s, w) }
       if let e = top as? _ApxRowWrapper { for c in top.children { read(c, [e] + w) }; return }
       if top.children.count != 1 || top.elements.first === top { break }
@@ -99,11 +103,13 @@ final class _ApxRowReader {
       if !n.elements.isEmpty { let s = slot(n, w); first(s); last.rows.append(s) }
     } else { for c in top.children { read(c, w) } }
   }
+  /// Of `sectionActions` around what is being read, the outermost first.
+  private var actions: [_ApxNode] = []
   private func section(_ s: _ApxSectionNode, _ w: [_ApxRowWrapper]) {
     let made = _ApxRowSection(s, w)
     sections.append(made); isIn = true
     made.header = plain(s.children[0], w); first(made.header.first)
-    if s.showsRows { read(s.children[1], w) }
+    if s.showsRows { read(s.children[1], w); for a in actions.reversed() { read(a, w) } }
     made.footer = plain(s.children[2], w)
     isIn = false
   }
@@ -129,7 +135,7 @@ final class _ApxRowReader {
     if open.contains(id) { for r in slots { read(r.make(), w) } } else { first(slots.first); last.rows.append(contentsOf: slots) }
   }
   private func isStructure(_ n: _ApxNode) -> Bool {
-    if n is _ApxSectionNode || n is _ApxRowSource { return true }
+    if n is _ApxSectionNode || n is _ApxSectionActionsNode || n is _ApxRowSource { return true }
     if n.elements.first === n { return false }
     return n.children.contains(where: isStructure)
   }

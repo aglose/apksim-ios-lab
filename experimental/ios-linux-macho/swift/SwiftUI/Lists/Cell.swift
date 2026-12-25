@@ -40,7 +40,7 @@ final class _ApxCellNode: _ApxWrapper {
     rows = r
     look = r.list.look
     let e = inside.context.environment, wasInsets = insets, wasLead = lead, hadLink = link != nil, wasMinimum = minimum, hadBadge = badge != nil, wasEditing = isEditing
-    insets = (trait(ListRowInsetsTraitKey.self) ?? nil) ?? look.insets
+    insets = (trait(_ApxRowInsetsKey.self) ?? .init()).over((trait(ListRowInsetsTraitKey.self) ?? nil) ?? look.insets)
     minimum = context.environment.defaultMinListRowHeight
     isEditing = r.isEditing
     canDelete = (trait(OnDeleteTraitKey.self) ?? nil) != nil && !(trait(IsDeleteDisabledTraitKey.self) ?? false)
