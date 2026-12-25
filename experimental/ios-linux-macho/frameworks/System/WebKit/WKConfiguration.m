@@ -188,7 +188,73 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
 - (void)removeContentRuleList:(WKContentRuleList *)list { [_ruleLists removeObject:list]; }
 - (void)removeAllContentRuleLists { [_ruleLists removeAllObjects]; }
 @end
-@implementation WKWebViewConfiguration
+@implementation APXSchemeTask {
+  void (^_finished)(NSURLResponse *, NSData *, NSError *);
+  NSURLResponse *_response;
+  NSMutableData *_data;
+  enum { ApxTaskRuns, ApxTaskDone, ApxTaskStopped, ApxTaskAbandoned } _state;
+}
+@synthesize request = _request;
+- (instancetype)initWithRequest:(NSURLRequest *)request finished:(void (^)(NSURLResponse *, NSData *, NSError *))finished {
+  if ((self = [super init])) {
+    _request = [request copy];
+    _finished = [finished copy];
+    _data = [NSMutableData data];
+  }
+  return self;
+}
+// UNDOCUMENTED which exception it is.
+- (BOOL)_apxRuns:(BOOL)needsResponse {
+  if (_state == ApxTaskAbandoned) return NO;
+  if (_state != ApxTaskRuns)
+    [NSException raise:NSInternalInconsistencyException format:_state == ApxTaskDone ? @"This task has already completed" : @"This task has already been stopped"];
+  if (needsResponse && !_response) [NSException raise:NSInternalInconsistencyException format:@"This task has not been sent a response"];
+  return YES;
+}
+- (void)_apxEnd:(NSError *)error {
+  _state = ApxTaskDone;
+  void (^finished)(NSURLResponse *, NSData *, NSError *) = _finished;
+  _finished = nil;
+  NSURLResponse *response = _response;
+  NSData *data = _data;
+  ApxOnMain(^{ finished(error ? nil : response, data, error); });
+}
+- (void)didReceiveResponse:(NSURLResponse *)response { @synchronized(self) { if ([self _apxRuns:NO]) _response = [response copy]; } }
+- (void)didReceiveData:(NSData *)data { @synchronized(self) { if ([self _apxRuns:YES] && data) [_data appendData:data]; } }
+- (void)didFinish { @synchronized(self) { if ([self _apxRuns:YES]) [self _apxEnd:nil]; } }
+- (void)didFailWithError:(NSError *)error {
+  @synchronized(self) {
+    if ([self _apxRuns:NO]) [self _apxEnd:error ?: [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorUnknown userInfo:nil]];
+  }
+}
+- (BOOL)stop {
+  @synchronized(self) {
+    if (_state != ApxTaskRuns) return NO;
+    _state = ApxTaskStopped;
+    _finished = nil;
+    return YES;
+  }
+}
+- (void)abandon {
+  @synchronized(self) {
+    if (_state == ApxTaskRuns) _state = ApxTaskAbandoned;
+    _finished = nil;
+  }
+}
+@end
+@implementation WKWebViewConfiguration {
+  NSMutableDictionary<NSString *, id<WKURLSchemeHandler>> *_schemes;
+}
+static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0-9+.-]*$" options:NSRegularExpressionSearch].length == s.length && s.length; }
+- (void)setURLSchemeHandler:(id<WKURLSchemeHandler>)handler forURLScheme:(NSString *)scheme {
+  if (!is_scheme(scheme)) [NSException raise:NSInvalidArgumentException format:@"'%@' is not a valid URL scheme", scheme];
+  if ([WKWebView handlesURLScheme:scheme]) [NSException raise:NSInvalidArgumentException format:@"'%@' is a URL scheme that WKWebView handles natively", scheme];
+  // "It is a programmer error to call this method more than once for the same scheme." UNDOCUMENTED what `nil` is for: nothing is registered.
+  if (_schemes[scheme]) [NSException raise:NSInvalidArgumentException format:@"URL scheme '%@' already has a registered URL scheme handler", scheme];
+  if (!_schemes) _schemes = [NSMutableDictionary dictionary];
+  _schemes[scheme] = handler;
+}
+- (id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)scheme { return scheme ? _schemes[scheme] : nil; }
 - (instancetype)init {
   if ((self = [super init])) {
     _processPool = [WKProcessPool new];
@@ -216,6 +282,7 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
   c.allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
   c.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
   c.dataDetectorTypes = _dataDetectorTypes;
+  c->_schemes = [_schemes mutableCopy];
   return c;
 }
 @end

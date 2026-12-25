@@ -15,6 +15,12 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
   WKErrorContentRuleListStoreCompileFailed,
   WKErrorContentRuleListStoreLookUpFailed,
   WKErrorContentRuleListStoreRemoveFailed,
+  WKErrorContentRuleListStoreVersionMismatch,
+  WKErrorAttributedStringContentFailedToLoad,
+  WKErrorAttributedStringContentLoadTimedOut,
+  WKErrorJavaScriptInvalidFrameTarget,
+  WKErrorNavigationAppBoundDomain,
+  WKErrorJavaScriptAppBoundDomain,
 };
 @class WKWebView, WKUserContentController;
 @interface WKPreferences : NSObject
@@ -92,6 +98,7 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly) WKContentWorld *world;
 @end
+NS_SWIFT_UI_ACTOR
 @protocol WKScriptMessageHandlerWithReply <NSObject>
 - (void)userContentController:(WKUserContentController *)userContentController
       didReceiveScriptMessage:(WKScriptMessage *)message
@@ -129,10 +136,24 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 - (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)scriptMessageHandler contentWorld:(WKContentWorld *)world name:(NSString *)name;
 - (void)addScriptMessageHandlerWithReply:(id<WKScriptMessageHandlerWithReply>)scriptMessageHandlerWithReply
                             contentWorld:(WKContentWorld *)contentWorld
-                                    name:(NSString *)name;
+                                    name:(NSString *)name NS_SWIFT_NAME(addScriptMessageHandler(_:contentWorld:name:));
 - (void)removeScriptMessageHandlerForName:(NSString *)name contentWorld:(WKContentWorld *)contentWorld;
 - (void)removeAllScriptMessageHandlersFromContentWorld:(WKContentWorld *)contentWorld;
 - (void)removeAllScriptMessageHandlers;
+@end
+// What a page of a scheme of the app's own is loaded with. The methods of the task can be called on any thread; in the wrong order, or once the
+// handler was told to stop, they raise an exception.
+@protocol WKURLSchemeTask <NSObject>
+@property (nonatomic, readonly, copy) NSURLRequest *request;
+- (void)didReceiveResponse:(NSURLResponse *)response;
+- (void)didReceiveData:(NSData *)data;
+- (void)didFinish;
+- (void)didFailWithError:(NSError *)error;
+@end
+NS_SWIFT_UI_ACTOR
+@protocol WKURLSchemeHandler <NSObject>
+- (void)webView:(WKWebView *)webView startURLSchemeTask:(id<WKURLSchemeTask>)urlSchemeTask;
+- (void)webView:(WKWebView *)webView stopURLSchemeTask:(id<WKURLSchemeTask>)urlSchemeTask;
 @end
 typedef NS_OPTIONS(NSUInteger, WKAudiovisualMediaTypes) {
   WKAudiovisualMediaTypeNone = 0,
@@ -159,6 +180,8 @@ typedef NS_OPTIONS(NSUInteger, WKDataDetectorTypes) {
 @property (nonatomic) BOOL allowsPictureInPictureMediaPlayback;
 @property (nonatomic) WKAudiovisualMediaTypes mediaTypesRequiringUserActionForPlayback;
 @property (nonatomic) WKDataDetectorTypes dataDetectorTypes;
+- (void)setURLSchemeHandler:(nullable id<WKURLSchemeHandler>)urlSchemeHandler forURLScheme:(NSString *)urlScheme;
+- (nullable id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)urlScheme;
 @end
 @interface WKNavigation : NSObject
 @end
@@ -270,16 +293,17 @@ typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
 - (nullable WKNavigation *)reloadFromOrigin;
 - (void)stopLoading;
 - (void)evaluateJavaScript:(NSString *)javaScriptString
-         completionHandler:(void (^_Nullable)(_Nullable id, NSError *_Nullable error))completionHandler;
+         completionHandler:(void (^_Nullable)(id _Nullable_result, NSError *_Nullable error))completionHandler;
+// These two have forms of their own in Swift (overlays/WebKit).
 - (void)evaluateJavaScript:(NSString *)javaScriptString
                    inFrame:(nullable WKFrameInfo *)frame
             inContentWorld:(WKContentWorld *)contentWorld
-         completionHandler:(void (^_Nullable)(_Nullable id, NSError *_Nullable error))completionHandler;
+         completionHandler:(void (^_Nullable)(id _Nullable_result, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 - (void)callAsyncJavaScript:(NSString *)functionBody
                   arguments:(nullable NSDictionary<NSString *, id> *)arguments
                     inFrame:(nullable WKFrameInfo *)frame
              inContentWorld:(WKContentWorld *)contentWorld
-          completionHandler:(void (^_Nullable)(_Nullable id, NSError *_Nullable error))completionHandler;
+          completionHandler:(void (^_Nullable)(id _Nullable_result, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 @property (nonatomic) BOOL allowsBackForwardNavigationGestures;
 @property (nullable, nonatomic, copy) NSString *customUserAgent;
 @property (nonatomic) BOOL allowsLinkPreview;

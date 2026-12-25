@@ -16,6 +16,12 @@
 - (void)evaluate:(NSString *)script arguments:(nullable NSDictionary *)arguments world:(WKContentWorld *)world completion:(void (^_Nullable)(id _Nullable, NSError *_Nullable))completion;
 @property (nonatomic, readonly) BOOL used;
 @end
+// The load of one page by a handler of the app. `finished` comes on the main thread, once.
+@interface APXSchemeTask : NSObject <WKURLSchemeTask>
+- (instancetype)initWithRequest:(NSURLRequest *)request finished:(void (^)(NSURLResponse *_Nullable, NSData *, NSError *_Nullable))finished;
+- (BOOL)stop;     // whether the handler still works on it: it is then to be told
+- (void)abandon;  // nobody waits any more, and nobody can tell the handler
+@end
 @interface WKWebView ()
 @property (nonatomic, readwrite, copy) NSString *title;
 - (id)_apxWebAnswer:(NSString *)question;  // what is known of the page

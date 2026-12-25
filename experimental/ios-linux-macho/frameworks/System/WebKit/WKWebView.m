@@ -21,6 +21,8 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   WKNavigation *_navigation;  // the one that loads
   enum { ApxWebAsked, ApxWebStarted, ApxWebCommitted } _told;  // what its delegate has heard of it
   NSURLSessionDataTask *_task;
+  APXSchemeTask *_schemeTask;  // or one of the app's
+  id<WKURLSchemeHandler> _schemeHandler;
   NSURLSession *_session;
   NSString *_source;
   APXPageScripts *_scripts;
@@ -151,9 +153,21 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   }
   list.index = index;
 }
+// The load that the navigation waits for is not needed any more. The app may start another one when its handler hears of that.
+- (void)_apxWebCancelTask {
+  [_task cancel];
+  _task = nil;
+  APXSchemeTask *task = _schemeTask;
+  id<WKURLSchemeHandler> handler = _schemeHandler;
+  _schemeTask = nil;
+  _schemeHandler = nil;
+  if ([task stop]) [handler webView:self stopURLSchemeTask:task];
+}
 - (void)_apxWebStop {
   _navigation = nil;
   _task = nil;
+  _schemeTask = nil;
+  _schemeHandler = nil;
   self.loading = NO;
   NSURL *shown = _backForwardList.currentItem.URL;
   if (![_URL isEqual:shown]) self.URL = shown;
@@ -177,10 +191,9 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
         [d webView:self didFailNavigation:n withError:error];
     });
   }
-  [_task cancel];
-  _task = nil;
   _navigation = nil;
   _told = ApxWebAsked;
+  [self _apxWebCancelTask];
 }
 - (void)_apxWebFail:(NSError *)error navigation:(WKNavigation *)n {
   if (_navigation != n) return;
@@ -218,6 +231,16 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
     });
     return;
   }
+  __weak WKWebView *weak = self;
+  id<WKURLSchemeHandler> handler = [self _apxWebHandler:url];
+  if (handler) {
+    _schemeHandler = handler;
+    APXSchemeTask *task = _schemeTask = [[APXSchemeTask alloc] initWithRequest:item.request finished:^(NSURLResponse *response, NSData *data, NSError *error) {
+      [weak _apxWebAnswer:response data:data error:error item:item navigation:n index:index];
+    }];
+    [handler webView:self startURLSchemeTask:task];
+    return;
+  }
   if (![scheme isEqual:@"http"] && ![scheme isEqual:@"https"]) {
     ApxOnMain(^{
       [self _apxWebFail:web_error(NSURLErrorDomain, NSURLErrorUnsupportedURL, @"unsupported URL", url) navigation:n];
@@ -228,12 +251,15 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   if (_customUserAgent) [request setValue:_customUserAgent forHTTPHeaderField:@"User-Agent"];
   if (!_session)
     _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
-  __weak WKWebView *weak = self;
   _task =
       [_session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         ApxOnMain(^{ [weak _apxWebAnswer:response data:data error:error item:item navigation:n index:index]; });
       }];
   [_task _apxResume];
+}
+- (id<WKURLSchemeHandler>)_apxWebHandler:(NSURL *)url {
+  NSString *scheme = url.scheme;
+  return [_configuration urlSchemeHandlerForURLScheme:scheme] ?: [_configuration urlSchemeHandlerForURLScheme:scheme.lowercaseString];
 }
 - (void)_apxWebAnswer:(NSURLResponse *)response
               data:(NSData *)data
@@ -246,7 +272,8 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
     [self _apxWebFail:error ?: web_error(NSURLErrorDomain, NSURLErrorUnknown, @"unknown error", item.URL) navigation:n];
     return;
   }
-  if (response.URL && ![response.URL isEqual:item.URL]) {
+  // UNDOCUMENTED what another address in the answer of a handler of the app means: nothing here.
+  if (response.URL && ![response.URL isEqual:item.URL] && ![self _apxWebHandler:item.URL]) {
     item.URL = response.URL;
     self.URL = response.URL;
     if ([_navigationDelegate respondsToSelector:@selector(webView:didReceiveServerRedirectForProvisionalNavigation:)])
@@ -285,11 +312,10 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   [self _apxWebList:item index:index];
   self.estimatedProgress = 0.5;
   if (self.title.length) self.title = @"";
+  APXPageScripts *scripts = _scripts = [[APXPageScripts alloc] initWithView:self];  // what the delegate asks now is of the new page
   if ([_navigationDelegate respondsToSelector:@selector(webView:didCommitNavigation:)])
     [_navigationDelegate webView:self didCommitNavigation:n];
   [self _apxWebArrows];
-  _scripts = [[APXPageScripts alloc] initWithView:self];
-  APXPageScripts *scripts = _scripts;
   [scripts start];
   if (_navigation != n) return;
   [self _apxWebShow:data type:type ?: @"text/html" encoding:encoding];
@@ -298,6 +324,8 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   if (_navigation != n) return;
   _navigation = nil;
   _task = nil;
+  _schemeTask = nil;
+  _schemeHandler = nil;
   self.estimatedProgress = 1;
   self.loading = NO;
   if ([_navigationDelegate respondsToSelector:@selector(webView:didFinishNavigation:)])
@@ -444,7 +472,7 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
     return;
   }
   NSError *error = web_error(NSURLErrorDomain, NSURLErrorCancelled, @"cancelled", _URL);
-  [_task cancel];
+  [self _apxWebCancelTask];
   ApxOnMain(^{ [self _apxWebFail:error navigation:n]; });
 }
 - (BOOL)hasOnlySecureContent { return [_URL.scheme.lowercaseString isEqual:@"https"]; }
@@ -494,5 +522,8 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
           completionHandler:(void (^)(id, NSError *))completion {
   [self._apxWebScripts evaluate:body arguments:arguments ?: @{} world:world completion:completion];
 }
-- (void)dealloc { [_session invalidateAndCancel]; }
+- (void)dealloc {
+  [_session invalidateAndCancel];
+  [_schemeTask abandon];  // the handler cannot be told without a view
+}
 @end

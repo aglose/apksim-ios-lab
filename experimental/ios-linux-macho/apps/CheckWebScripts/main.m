@@ -1,11 +1,9 @@
-#import <UIKit/UIKit.h>
-#import <WebKit/WebKit.h>
+#import "Check.h"
 #include <dlfcn.h>
 #include <objc/runtime.h>
 
-static int checks, failed;
-#define CHECK(...) ((void)(checks++, (__VA_ARGS__) || (failed++, printf("FAIL line %d: %s\n", __LINE__, #__VA_ARGS__), 0)))
-static void wait_for(BOOL (^good)(void)) {
+_Atomic int checks, failed;
+void wait_for(BOOL (^good)(void)) {
   NSDate *until = [NSDate dateWithTimeIntervalSinceNow:20];
   while (!good() && until.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
 }
@@ -161,6 +159,7 @@ static void wait_for(BOOL (^good)(void)) {
   }
   wait_for(^{ return (BOOL)(weak == nil); });
   CHECK(!weak);
+  check_schemes();
   printf("DONE %d checks, %d failed\n", checks, failed);
   exit(failed != 0);
 }

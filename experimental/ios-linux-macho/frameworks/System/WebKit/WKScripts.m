@@ -55,7 +55,27 @@ static NSString *const prelude =
      "  if (name === 'load' && typeof win.onload === 'function') win.onload({type: name}) }};\n"
      "})";
 
+static NSError *web_script_error(NSInteger code, NSString *why) { return [NSError errorWithDomain:WKErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: why}]; }
+
+// Who waits for a promise. The functions that a script calls when it settles hold this. When nothing can call them any more, or the page is gone,
+// the answer is an error: "If the garbage collector reclaims the object before resolution finishes, WebKit returns an error". That one has a code
+// of its own, WKErrorJavaScriptAsyncFunctionResultUnreachable, whose number no document says: WKErrorUnknown here.
+@interface APXWaiting : NSObject
+@property (nonatomic, copy) void (^completion)(id, NSError *);
+@end
+@implementation APXWaiting
+- (void)settle:(id)value error:(NSError *)error {
+  void (^completion)(id, NSError *) = _completion;
+  _completion = nil;
+  if (completion) ApxOnMain(^{ completion(value, error); });
+}
+- (void)giveUp { [self settle:nil error:web_script_error(WKErrorUnknown, @"The result of the asynchronous function can no longer be reached")]; }
+- (void)dealloc { [self giveUp]; }
+@end
+
 @implementation APXPageScripts {
+  NSHashTable<APXWaiting *> *_waiting;  // weak
+  BOOL _looks;
   __weak WKWebView *_view;
   JSVirtualMachine *_machine;
   NSMapTable<WKContentWorld *, JSContext *> *_worlds;
@@ -65,12 +85,18 @@ static NSString *const prelude =
   if ((self = [super init])) _view = view;
   return self;
 }
+- (void)dealloc { for (APXWaiting *w in _waiting.allObjects) [w giveUp]; }
 - (BOOL)used { return _worlds != nil; }
 
+static void (*collect)(JSContextRef);
 static BOOL engine(void) {
   static dispatch_once_t once;
   static BOOL there;
-  dispatch_once(&once, ^{ there = dlopen("/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", RTLD_LAZY) && objc_getClass("JSContext"); });
+  dispatch_once(&once, ^{
+    void *library = dlopen("/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", RTLD_LAZY);
+    there = library && objc_getClass("JSContext");
+    if (there) collect = (void (*)(JSContextRef))dlsym(library, "JSGarbageCollect");
+  });
   if (!there) apx_gap("WKWebView: scripts (this installation of the runner has no JavaScriptCore)");
   return there;
 }
@@ -170,6 +196,22 @@ static id host_answer(WKWebView *view, NSString *question) {
   for (NSString *event in @[@"DOMContentLoaded", @"load"])
     for (JSContext *context in [_insides copy]) [[_insides objectForKey:context] invokeMethod:@"fire" withArguments:@[event]];
 }
+// An abandoned function is a cycle that only the engine's collector ends, and that runs when a script makes much. So while an answer is waited
+// for it runs now and then, ever more seldom.
+- (void)_apxLook:(NSTimeInterval)after {
+  _looks = YES;
+  __weak APXPageScripts *weak = self;
+  NSTimer *timer = [NSTimer timerWithTimeInterval:after repeats:NO block:^(NSTimer *t) { [weak _apxLooked:after]; }];
+  [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+}
+- (void)_apxLooked:(NSTimeInterval)after {
+  _looks = NO;
+  BOOL any = NO;
+  for (APXWaiting *w in _waiting.allObjects) any |= w.completion != nil;
+  if (!any) return;
+  collect([_worlds objectEnumerator].nextObject.JSGlobalContextRef);  // of all worlds, which are in one machine
+  [self _apxLook:MIN(after * 2, 60)];
+}
 static NSError *script_error(JSValue *exception) {
   NSMutableDictionary *info = [@{NSLocalizedDescriptionKey: @"A JavaScript exception occurred"} mutableCopy];
   // UNDOCUMENTED: the keys that a device's error prints.
@@ -187,16 +229,20 @@ static NSError *script_error(JSValue *exception) {
   return context.exception || value.isUndefined ? nil : value.toString;
 }
 - (void)evaluate:(NSString *)script arguments:(NSDictionary *)arguments world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
-  void (^answer)(id, NSError *) = ^(id value, NSError *error) { if (completion) ApxOnMain(^{ completion(value, error); }); };
+  @autoreleasepool { [self _apxEvaluate:script arguments:arguments world:world completion:completion]; }  // so that a promise is only kept by scripts
+}
+- (void)_apxEvaluate:(NSString *)script arguments:(NSDictionary *)arguments world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
+  APXWaiting *waiting = [APXWaiting new];
+  waiting.completion = completion;
+  void (^answer)(id, NSError *) = ^(id value, NSError *error) { [waiting settle:value error:error]; };
   void (^give)(JSValue *) = ^(JSValue *value) {
     // "a value that scripts have and the app cannot": functions, symbols, promises.
     if (value.isSymbol || (value.isObject && ([value isInstanceOf:value.context[@"Function"]] || [value isInstanceOf:value.context[@"Promise"]])))
-      answer(nil, [NSError errorWithDomain:WKErrorDomain code:WKErrorJavaScriptResultTypeIsUnsupported
-                                  userInfo:@{NSLocalizedDescriptionKey: @"JavaScript execution returned a result of an unsupported type"}]);
+      answer(nil, web_script_error(WKErrorJavaScriptResultTypeIsUnsupported, @"JavaScript execution returned a result of an unsupported type"));
     else answer(value.toObject, nil);
   };
   if (!engine()) {
-    answer(nil, [NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:@{NSLocalizedDescriptionKey: @"An unknown error occurred"}]);
+    answer(nil, web_script_error(WKErrorUnknown, @"An unknown error occurred"));
     return;
   }
   JSContext *context = [self _apxContext:world];
@@ -208,6 +254,9 @@ static NSError *script_error(JSValue *exception) {
     for (NSString *name in names) [values addObject:arguments[name]];
     JSValue *promise = [value callWithArguments:values];
     if (promise.isObject) {
+      if (!_waiting) _waiting = [NSHashTable weakObjectsHashTable];
+      [_waiting addObject:waiting];
+      if (completion && !_looks) [self _apxLook:0.5];
       [promise invokeMethod:@"then" withArguments:@[^(JSValue *v) { give(v); }, ^(JSValue *e) { answer(nil, script_error(e)); }]];
       return;
     }
