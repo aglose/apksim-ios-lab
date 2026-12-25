@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ShortcutTileColor { case blue, grape, grayBlue, grayBrown, grayGreen, lightBlue, lime, navy, orange, pink, purple, red, tangerine, teal, yellow }
+public enum ShortcutTileColor: Sendable { case blue, grape, grayBlue, grayBrown, grayGreen, lightBlue, lime, navy, orange, pink, purple, red, tangerine, teal, yellow }
 public enum AppShortcutPhraseToken { case applicationName }
 private enum Part { case literal(String), token(AppShortcutPhraseToken), parameter(AnyKeyPath) }
 

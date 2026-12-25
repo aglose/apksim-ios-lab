@@ -131,6 +131,7 @@
   if ((self = [super init])) _userActivity = activity;
   return self;
 }
+- (id)copyWithZone:(NSZone *)zone { return self; }  // nothing changes it
 @end
 
 static void unavailable(void (^completion)(NSError *)) {
@@ -200,6 +201,7 @@ static void unavailable(void (^completion)(NSError *)) {
   destination->_playlistName = [name copy];
   return destination;
 }
+- (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 @implementation INMediaUserContext
 - (void)becomeCurrent { apx_gap("Intents: no media context service"); }

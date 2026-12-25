@@ -19,7 +19,7 @@ public protocol _SupportsAppDependencies {}
 public protocol ParameterSummary { associatedtype Intent: AppIntent }
 private struct EmptySummary<Intent: AppIntent>: ParameterSummary {}
 
-public struct IntentDescription: ExpressibleByStringLiteral {
+public struct IntentDescription: ExpressibleByStringLiteral, Sendable {
     public var descriptionText: LocalizedStringResource
     public var categoryName: LocalizedStringResource?
     public var searchKeywords: [LocalizedStringResource]
@@ -32,14 +32,14 @@ public struct IntentDescription: ExpressibleByStringLiteral {
     public init(stringLiteral value: String) { self.init(LocalizedStringResource(stringLiteral: value)) }
 }
 
-public enum IntentAuthenticationPolicy { case alwaysAllowed, requiresAuthentication, requiresLocalDeviceAuthentication }
-public struct IntentModes: OptionSet {
+public enum IntentAuthenticationPolicy: Sendable { case alwaysAllowed, requiresAuthentication, requiresLocalDeviceAuthentication }
+public struct IntentModes: OptionSet, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let background = Self(rawValue: 1)
     public static let foreground = Self(rawValue: 2)
 }
-public struct IntentExecutionTargets: OptionSet {
+public struct IntentExecutionTargets: OptionSet, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let main = Self(rawValue: 1)
@@ -103,9 +103,9 @@ public protocol SetValueIntent: AppIntent {
     var value: ValueType { get set }
 }
 
-public struct IntentDialog: ExpressibleByStringInterpolation {
+public struct IntentDialog: ExpressibleByStringInterpolation, Sendable {
     let text: LocalizedStringResource
-    private var supporting: LocalizedStringResource?
+    var supporting: LocalizedStringResource?
     public init(_ text: LocalizedStringResource) { self.text = text }
     /// What is said where nothing can be shown, and what goes with a picture. Here the full one is shown.
     public init(full: LocalizedStringResource, supporting: LocalizedStringResource) { text = full; self.supporting = supporting }
@@ -117,8 +117,17 @@ public struct IntentDialog: ExpressibleByStringInterpolation {
     var spoken: String { String(localized: text) }
 }
 
-public protocol ResolverSpecification {}
-public struct EmptyResolverSpecification<T>: ResolverSpecification {}
+/// Makes a parameter's value from one of another type.
+public protocol Resolver<Input, Output>: Hashable, Sendable {
+    associatedtype Input: _IntentValue
+    associatedtype Output: _IntentValue
+    func resolve(from input: Input, context: IntentParameterContext<Output>) async throws -> Output?
+}
+public struct IntentParameterContext<Value: _IntentValue> {}
+public protocol ResolverSpecification: Hashable, Sendable, Sequence where Element == any Resolver {}
+public struct EmptyResolverSpecification<T>: ResolverSpecification {
+    public func makeIterator() -> EmptyCollection<any Resolver>.Iterator { .init() }
+}
 public protocol _IntentValue {
     associatedtype ValueType: _IntentValue = Self
     associatedtype UnwrappedType: _IntentValue = Self
@@ -208,7 +217,7 @@ extension Never: AppIntent, IntentResult, _IntentValue {
     public var value: Never? { switch self {} }
 }
 
-public struct IntentDonationIdentifier: Hashable {
+public struct IntentDonationIdentifier: Hashable, Codable, Sendable {
     private let identifier: UUID
 }
 public struct IntentDonationManager {

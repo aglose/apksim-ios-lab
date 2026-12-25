@@ -43,9 +43,20 @@ public struct AppIntentError: Error, CustomLocalizedStringResourceConvertible {
         }
     }
 }
+extension AppIntentError: Equatable {
+    /// Those with a question are the same when they are about the same parameter; what a choice is about does not show.
+    public static func == (a: Self, b: Self) -> Bool {
+        switch (a.kind, b.kind) {
+        case (.needsValue(let p, let x), .needsValue(let q, let y)): return p === q && x?.text == y?.text && x?.supporting == y?.supporting
+        case (.message(let x), .message(let y)): return x == y
+        case (.cancelled, .cancelled), (.restart, .restart): return true
+        default: return false
+        }
+    }
+}
 extension AppIntentError: CustomStringConvertible { public var description: String { String(localized: localizedStringResource) } }
 
-public struct ConfirmationActionName {
+public struct ConfirmationActionName: Sendable {
     let accept: LocalizedStringResource, deny: LocalizedStringResource
     public static func custom(acceptLabel: LocalizedStringResource, acceptAlternatives: [LocalizedStringResource] = [], denyLabel: LocalizedStringResource,
                               denyAlternatives: [LocalizedStringResource] = [], destructive: Bool = false) -> Self { Self(accept: acceptLabel, deny: denyLabel) }

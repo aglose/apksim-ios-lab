@@ -80,7 +80,7 @@ typedef NS_ENUM(NSInteger, INPersonHandleType) {
 @end
 
 NS_SWIFT_NAME(INShortcutReference)
-@interface INShortcut : NSObject
+@interface INShortcut : NSObject <NSCopying>
 - (nullable instancetype)initWithIntent:(INIntent *)intent;
 - (instancetype)initWithUserActivity:(NSUserActivity *)userActivity;
 @property(readonly, nullable) INIntent *intent;
@@ -127,7 +127,7 @@ typedef NS_ENUM(NSInteger, INInteractionDirection) {
 @end
 
 NS_SWIFT_NAME(INMediaDestinationReference)
-@interface INMediaDestination : NSObject
+@interface INMediaDestination : NSObject <NSCopying>
 + (instancetype)library;
 + (instancetype)playlistDestinationWithName:(NSString *)name NS_SWIFT_NAME(playlist(_:));
 @property(readonly, copy, nullable) NSString *playlistName;

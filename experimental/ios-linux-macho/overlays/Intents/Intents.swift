@@ -3,7 +3,8 @@ import Foundation
 
 @_silgen_name("apx_gap") private func gap(_ what: UnsafePointer<CChar>)
 
-public enum INShortcut {
+public enum INShortcut: ReferenceConvertible {
+    public typealias ReferenceType = INShortcutReference
     case intent(INIntent)
     case userActivity(NSUserActivity)
     public init?(intent: INIntent) { self = .intent(intent) }
@@ -22,9 +23,27 @@ public enum INShortcut {
         case .userActivity(let value): return INShortcutReference(userActivity: value)
         }
     }
+    public static func _forceBridgeFromObjectiveC(_ source: INShortcutReference, result: inout INShortcut?) { result = _unconditionallyBridgeFromObjectiveC(source) }
+    public static func _conditionallyBridgeFromObjectiveC(_ source: INShortcutReference, result: inout INShortcut?) -> Bool {
+        result = _unconditionallyBridgeFromObjectiveC(source)
+        return true
+    }
+    public static func _unconditionallyBridgeFromObjectiveC(_ source: INShortcutReference?) -> Self {
+        guard let source else { fatalError("nil shortcut") }
+        if let intent = source.intent { return .intent(intent) }
+        return .userActivity(source.userActivity!)
+    }
+    public var description: String {
+        switch self {
+        case .intent(let value): return "INShortcut(intent: \(value))"
+        case .userActivity(let value): return "INShortcut(userActivity: \(value.activityType))"
+        }
+    }
+    public var debugDescription: String { description }
 }
 
-public enum INMediaDestination {
+public enum INMediaDestination: ReferenceConvertible {
+    public typealias ReferenceType = INMediaDestinationReference
     case library
     case playlist(String)
     public var playlistName: String? {
@@ -36,6 +55,19 @@ public enum INMediaDestination {
         if let playlist = source.playlistName { return .playlist(playlist) }
         return .library
     }
+    public static func _forceBridgeFromObjectiveC(_ source: INMediaDestinationReference, result: inout INMediaDestination?) { result = _unconditionallyBridgeFromObjectiveC(source) }
+    public static func _conditionallyBridgeFromObjectiveC(_ source: INMediaDestinationReference, result: inout INMediaDestination?) -> Bool {
+        result = _unconditionallyBridgeFromObjectiveC(source)
+        return true
+    }
+    public func _bridgeToObjectiveC() -> INMediaDestinationReference {
+        switch self {
+        case .library: return .library()
+        case .playlist(let name): return .playlist(name)
+        }
+    }
+    public var description: String { playlistName.map { "playlist \($0)" } ?? "library" }
+    public var debugDescription: String { description }
 }
 
 public protocol _INIntentSetImageKeyPath: INIntent {}

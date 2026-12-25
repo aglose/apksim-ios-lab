@@ -40,8 +40,15 @@ struct Asking<T> {
     let read: (String) async throws -> T?
 }
 
+/// A parameter of an intent, or a property of an entity, of whatever type.
+public protocol AnyIntentValue: Sendable {
+    associatedtype Value: _IntentValue, Sendable
+    var title: LocalizedStringResource { get }
+    var isOptional: Bool { get }
+}
+
 @propertyWrapper
-public final class IntentParameter<Value: _IntentValue & Sendable> {
+public final class IntentParameter<Value: _IntentValue & Sendable>: AnyIntentValue, @unchecked Sendable {
     public enum IntControlStyle { case stepper, field, slider }
     public enum DoubleControlStyle { case stepper, field, slider }
     public let title: LocalizedStringResource
@@ -110,7 +117,7 @@ protocol AnyParameter: AnyObject {
 }
 extension IntentParameter: AnyParameter {
     var isMissing: Bool { supplied == nil && !isOptional }
-    var isOptional: Bool { Self.nothing != nil }
+    public var isOptional: Bool { Self.nothing != nil }
     func askForValue(_ dialog: IntentDialog?) async throws { _ = try await requestValue(dialog) }
     func read(_ text: String) async throws -> Bool {
         guard let value = try await asking?.read(text) as? Value else { return false }
@@ -266,7 +273,7 @@ extension IntentParameter where Value.ValueType: AppEnum {
 
 /// A property of an entity that intents and shortcuts can read.
 @propertyWrapper
-public final class EntityProperty<Value: _IntentValue & Sendable> {
+public final class EntityProperty<Value: _IntentValue & Sendable>: AnyIntentValue, @unchecked Sendable {
     public let title: LocalizedStringResource
     private var value: Value?
     init(_ title: LocalizedStringResource) { self.title = title }
@@ -277,6 +284,30 @@ public final class EntityProperty<Value: _IntentValue & Sendable> {
             return value
         }
         set { value = newValue }
+    }
+    public var isOptional: Bool { Value.self is any ExpressibleByNilLiteral.Type }
+}
+extension EntityProperty: CustomStringConvertible {
+    public var description: String { "\(String(localized: title)): \(value.map(shown) ?? "no value")" }
+}
+/// UNDOCUMENTED: what is written, as the page has no condition for the type of the value. Here the value itself, where its type can be written; a property that
+/// has none is null. What is read has no title: it is the entity's to know.
+extension EntityProperty: Codable {
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        guard let value else { return try c.encodeNil() }
+        guard let known = value as? any Encodable else {
+            throw EncodingError.invalidValue(value, .init(codingPath: encoder.codingPath, debugDescription: "\(Value.self) cannot be encoded"))
+        }
+        try c.encode(known)
+    }
+    public convenience init(from decoder: any Decoder) throws {
+        self.init("")
+        let c = try decoder.singleValueContainer()
+        guard let type = Value.self as? any Decodable.Type else {
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "\(Value.self) cannot be decoded")
+        }
+        if !c.decodeNil() || isOptional { value = try c.decode(type) as? Value }
     }
 }
 extension AppEntity { public typealias Property<Value: _IntentValue & Sendable> = EntityProperty<Value> }
