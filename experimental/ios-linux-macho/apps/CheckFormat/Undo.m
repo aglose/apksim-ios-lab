@@ -66,6 +66,7 @@ void CheckUndo(void) {
   EQN(c.value, 3);
   [c add:@5];  // a new change drops what could be redone
   OK(!u.canRedo);
+  [u redo];    // so there is nothing to redo, and the open group is let be
   [u undo];    // without waiting for the end of the turn
   EQN(c.value, 3);
   EQN(u.groupingLevel, 0);
@@ -107,6 +108,14 @@ void CheckUndo(void) {
     [gone add:@1];
     [u endUndoGrouping];
   }
+  __block NSString *raised = nil;
+  [u beginUndoGrouping];
+  [u registerUndoWithTarget:c handler:^(id target) {
+    @try { [u redo]; } @catch (NSException *e) { raised = e.name; }
+  }];
+  [u endUndoGrouping];
+  [u undo];
+  EQ(raised, NSInternalInconsistencyException);
   [u undo];  // the target is not kept
   [NSNotificationCenter.defaultCenter removeObserver:token];
 }

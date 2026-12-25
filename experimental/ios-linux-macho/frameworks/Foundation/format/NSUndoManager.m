@@ -263,7 +263,8 @@ static void post(NSUndoManager *self, NSNotificationName name, NSDictionary *inf
   [self apx_play:group redo:NO];
 }
 - (void)redo {
-  if (_undoing || _redoing) return;
+  if (_undoing) APXRaise(NSInternalInconsistencyException, @"redo was called during an undo");  // documented
+  if (_redoing || !_redo.count) return;  // "if there are any": a change of this event, whose group is still open, leaves none
   if (_level == 1 && !_open->_items.count) [self endUndoGrouping], [_undo removeLastObject];
   if (_level) APXRaise(NSInternalInconsistencyException, @"redo was called while an undo group is open");
   post(self, NSUndoManagerCheckpointNotification, nil);

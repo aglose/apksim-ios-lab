@@ -2,6 +2,7 @@
 #import "Foundation_Private.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -60,6 +61,7 @@ static void (^free_bytes)(void *, NSUInteger) = ^(void *p, NSUInteger n) { free(
 + (void)load { apx_class_set_immortal(self); }
 - (id)init { return (id)make(NULL, 0); }
 - (id)initWithBytes:(const void *)p length:(NSUInteger)n { return (id)make(p, n); }
+- (id)initWithData:(NSData *)d { return d ? [d copy] : (id)make(NULL, 0); }  // no second copy of what cannot change
 - (id)initWithBytesNoCopy:(void *)p length:(NSUInteger)n deallocator:(void (^)(void *, NSUInteger))done {
   return (id)adopt(p, n, done);
 }
@@ -85,8 +87,21 @@ static void (^free_bytes)(void *, NSUInteger) = ^(void *p, NSUInteger n) { free(
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:[[self copy] autorelease] forKey:@"NS.data"]; }
 @end
 
+// A file that is not read but mapped: only what is looked at comes into memory. Behind it are zeros, as behind one that is read.
+// Small ones are read, which costs less.
+enum { MAP_FROM = 1 << 16, MAP_BEHIND = 1 << 16 };  // the largest page that a processor of this kind has
+static void (^unmap_bytes)(void *, NSUInteger) = ^(void *p, NSUInteger n) { munmap(p, n + MAP_BEHIND); };
+static NSData *map_file(int fd, NSUInteger n) {
+  uint8_t *p = mmap(NULL, n + MAP_BEHIND, PROT_READ, MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (p == MAP_FAILED) return nil;
+  if (mmap(p, n, PROT_READ, MAP_PRIVATE | MAP_FIXED, fd, 0) == MAP_FAILED) {
+    munmap(p, n + MAP_BEHIND);
+    return nil;
+  }
+  return [(NSData *)adopt(p, n, unmap_bytes) autorelease];
+}
 // Reads a whole file. Sizes of 0 (as /proc has) are read until the end.
-static NSData *read_file(NSString *path, NSError **error) {
+static NSData *read_file(NSString *path, NSDataReadingOptions opts, NSError **error) {
   if (!path)
     APXRaise(NSInvalidArgumentException, @"*** -[NSData initWithContentsOfFile:options:error:]: nil file argument");
   int fd = open([path fileSystemRepresentation], O_RDONLY | O_CLOEXEC);
@@ -94,6 +109,10 @@ static NSData *read_file(NSString *path, NSError **error) {
   int err = fd < 0 ? errno : fstat(fd, &st) ? errno : S_ISDIR(st.st_mode) ? EISDIR : 0;
   NSUInteger cap = 0, n = 0;
   uint8_t *p = NULL;
+  if (!err && opts & (NSDataReadingMappedIfSafe | NSDataReadingMappedAlways) && S_ISREG(st.st_mode) && st.st_size >= MAP_FROM) {
+    NSData *mapped = map_file(fd, (NSUInteger)st.st_size);
+    if (mapped) { close(fd); return mapped; }
+  }
   if (!err) {
     cap = (NSUInteger)st.st_size + 1;
     p = malloc(cap);
@@ -187,7 +206,7 @@ static BOOL write_file(NSString *path, const uint8_t *p, NSUInteger n, NSDataWri
   return self;
 }
 - (id)initWithContentsOfFile:(NSString *)path options:(NSDataReadingOptions)o error:(NSError **)e {
-  NSData *d = read_file(path, e);
+  NSData *d = read_file(path, o, e);
   if (!d) { [self release]; return nil; }
   return [self initWithData:d];
 }
