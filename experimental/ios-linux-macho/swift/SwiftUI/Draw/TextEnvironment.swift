@@ -223,7 +223,7 @@ final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
   /// Only a link takes a touch: what the text stands in gets the others.
   override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { super.point(inside: p, with: e) && (open == nil || copying != nil || link(at: p) != nil) }
   private func link(at p: CGPoint) -> URL? {
-    guard isRich, let text = attributedText, text.length > 0 else { return nil }
+    guard rich != nil, let text = attributedText, text.length > 0 else { return nil }
     // As it is drawn: a line that the label cuts is one line to it, but the end of a paragraph to a style that cuts.
     guard let t = laidText() else { return nil }
     let h = t.manager.usedRect(for: t.container).height, y = p.y - (leastLines > 0 ? 0 : max(0, (bounds.height - h) / 2))
