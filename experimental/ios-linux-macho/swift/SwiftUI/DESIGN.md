@@ -115,7 +115,9 @@ Limits: the retain test sees only the enum case whose tag is 0; other cases need
 Rules inside it, each with the reason found on the way:
 1. **The value stays as the parent gave it; properties are attached to a copy.** After `@Environment` is attached it holds a value and has lost its key, so the next change would be missed.
 2. **A node is skipped when its value is the same and its environment is the same object.** Hence the environment node: it hands down the same object while nothing changed. Correctness does not depend on skipping.
-3. **`_apxSame` is never wrongly true.** Field by field, `==` where a field has it, closures by their bits.
+3. **`_apxSame` is never wrongly true.** Field by field: closures by their bits, objects by identity (but strings, dates, fonts and the like of the kit), `==` only for types of Swift, Foundation and ours that hold nothing
+   of the app's. Optionals, arrays, sets and dictionaries go element by element. An app's own `==` is not asked, as it often compares only an `id`: the documentation gives it a say in `equatable()`, `EquatableView`, `onChange` and
+   `onPreferenceChange`, and nowhere else. A write to `@State` is stored in any case; what is the same only makes no view run.
 4. **Sizes are kept by proposal, a place is skipped when the rectangle is the same.** `sizeChanged()` and `viewsChanged()` go up and are the only invalidation.
 5. **A modifier of several views is one of each** (`Group { a; b }.padding()`): a wrapper around each element. Changes go up through `above`, that is through the wrapper if there is one.
 6. **Views are given to the nearest view above** (`drawn`, `collect`), only where they changed.
@@ -133,7 +135,8 @@ A subscription to `objectWillChange` belongs to the box, and ends with the node.
 
 **`@Observable`** (`_ApxRun` in `Core/Reflection.swift`): each time that code of the app runs for a node - a body, the closures of a `ForEach`, a button's label or style, the rows
 that a container asks for later, `update()` of an app's own property - it runs in a watch, and the watch before it ends. A watch belongs to one node; a change from another thread is only
-noted there. Not watched: `transformEnvironment` closures and the methods of an app's own `Layout`.
+noted there. What draws or places is watched too: a `Canvas`, the path of a `Shape`, a `GeometryEffect`, `visualEffect`, `alignmentGuide`. Not watched: `transformEnvironment` closures, the methods of an app's own
+`Layout`, and what draws an `Image(size:)`.
 
 **The environment that Xcode writes.** `.lineLimit(1)`, `.tint(.red)` and the like are inlined into the app as `environment(\.lineLimit, 1)`, so a key is as much of the interface as the
 modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
@@ -146,7 +149,7 @@ What the system decides (color scheme, size classes, scale, type size) comes fro
 
 Public behaviour comes from the documentation. Where it says nothing (default spacing, order of `onAppear` among siblings), choose the simple thing and write `// UNDOCUMENTED:` beside it.
 
-- **App, scenes:** `App.main()` makes the app, attaches its properties, finds the first `WindowGroup`, calls `UIApplicationMain` with our delegate, which forwards to the `UIApplicationDelegateAdaptor`'s. The scene's callbacks give `scenePhase`, `onOpenURL`, user activities. `Settings`, `Commands`, widgets: bind, do nothing.
+- **App, scenes:** `App.main()` makes the app, attaches its properties, finds the first `WindowGroup`, calls `UIApplicationMain` with our delegate, which forwards to the `UIApplicationDelegateAdaptor`'s. That one, and the app's scene delegate, are in the environment when they are observable. The scene's callbacks give `scenePhase`, `onOpenURL`, user activities. `Settings`, `Commands`, widgets: bind, do nothing.
 - **Stacks:** by priority, then least flexible first (answers to 0 and infinity), each an equal share of the rest. Spacing 8 until measured. `position`, `offset`, grids, `ViewThatFits`, `safeAreaInset`, `GeometryReader` are layouts. Right to left mirrors in `arrange`.
 - **Text:** a list of runs that resolves with the environment into an `NSAttributedString` in a `UILabel`. Keys (`%@`, `%lld`) through `NSBundle`, plurals from `.stringsdict`. **Symbols:** none of Apple's; the runner's 418 drawings, else a box with a letter and a gap.
 - **Layout:** `below` of a node is its children and the wrappers it made for their elements; what goes through a whole tree (appearance, preferences) goes over it. A node that sets `absorbs`
@@ -158,7 +161,8 @@ Public behaviour comes from the documentation. Where it says nothing (default sp
   with that property (`Effects.swift`). Blur, color effects, blend modes and what a material does with what is behind are `filters`, `compositingFilter` and `backgroundFilters` of a layer, in a form of our own that the
   renderer knows ("Effects" in `frameworks/QuartzCore/CARenderer.m`). Glass is a material with an edge. `visualEffect` and `scrollTransition` ask for the
   place of their view after each layout and scroll (`PlacedEffect.swift`).
-- **Lists:** `List` and `Form` are a `UITableView`, whose cells hold a host made on first sight and kept by id. Lazy stacks make rows around what is visible. `ScrollView` is a `UIScrollView`.
+- **Lists:** `ScrollView` is a `UIScrollView`. `List` and `Form` are one too (`_ApxListViewNode`), with rows of ours in the same tree and no table view: `_ApxListRows` puts a `_ApxCellNode` around each row and a
+  `_ApxListEdge` around headers and footers. Like the lazy stacks (`RowWindow.swift`) it makes rows on first sight, around what is visible, and keeps them by id.
 - **Navigation:** `UINavigationController`, `UITabBarController`, `UISplitViewController`; each page a hosting controller with a tree of its own, which the container's node names in `trees` and gives its environment at every update. What a page says of its bars, title and sheet goes up as preferences, which its controller reads after each update. Going back by hand shortens the path binding. Sheets, covers, popovers with detents are presentations; alerts, dialogs and menus are built from `_ApxAction`s.
 - **Controls:** `Button` is a `UIControl` around the label's views; the rest are UIKit's. The control is written after an update, the binding by the control's event, never both at once. A style is a value in the environment that gets the parts of the control (`Controls/Styling.swift`). Menus and pickers read their choices from nodes that are never shown.
 - **Motion:** one animator for all (`Motion/Animator.swift`), ticked by a display link ahead of each frame; `UIView.animate` is not used, since only we know `CustomAnimation`, merging springs and completions. A node calls
@@ -206,7 +210,7 @@ kernel without the runner.
 | **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`Anchor`, `GridLayout`, `FillShapeView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
 | **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
-| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore` |
+| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUIBetween` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
 LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,
