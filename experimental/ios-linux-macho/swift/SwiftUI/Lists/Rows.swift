@@ -54,7 +54,8 @@ final class _ApxRowSection {
 /// Reads the nodes of a content that was made with `rowsOnDemand`, and keeps the slots of what is still there.
 final class _ApxRowReader {
   private(set) var sections: [_ApxRowSection] = []
-  private struct Known { let version: Int, wraps: [ObjectIdentifier]; let slots: [_ApxSlot] }
+  /// The source is kept: another one could stand at its address, and would have its rows.
+  private struct Known { let source: _ApxRowSource, version: Int, wraps: [ObjectIdentifier]; let slots: [_ApxSlot] }
   private var sources: [ObjectIdentifier: Known] = [:], views: [ObjectIdentifier: _ApxSlot] = [:]
   private var nextSources: [ObjectIdentifier: Known] = [:], nextViews: [ObjectIdentifier: _ApxSlot] = [:]
   /// Those whose rows are sections, or have rows of their own.
@@ -68,6 +69,7 @@ final class _ApxRowReader {
     for n in content { read(n, []) }
     if nextViews.count != views.count { isChanged = true }
     sources = nextSources; views = nextViews; nextSources = [:]; nextViews = [:]
+    open = open.filter { sources[$0] != nil }
   }
   private var isIn = false
   /// Names that stand around several rows, or around the wrappers of one: each belongs to the first row inside.
@@ -123,7 +125,7 @@ final class _ApxRowReader {
         return _ApxSlot(s, i, id, w)
       }
     }
-    nextSources[id] = Known(version: s.rowsVersion, wraps: wraps, slots: slots)
+    nextSources[id] = Known(source: s, version: s.rowsVersion, wraps: wraps, slots: slots)
     // The first row tells what the rows are: a section each, more rows, or a row.
     if !open.contains(id), let first = slots.first, isStructure(first.make()) { open.insert(id) }
     if open.contains(id) { for r in slots { read(r.make(), w) } } else { first(slots.first); last.rows.append(contentsOf: slots) }

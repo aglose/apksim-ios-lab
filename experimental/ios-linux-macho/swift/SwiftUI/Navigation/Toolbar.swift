@@ -25,7 +25,7 @@ extension ToolbarContent {
       n.set([Body._apxPartOfToolbar(_apxTracking(n.slots) { _apxAttachProperties(of: &s, n.slots); return s.body }, n.children.first, n.context)])
     }
     n.run()
-    n.changed = { [unowned n] in n.run(); n.context.host.schedule(looking: true) }
+    n.changed = { [weak n] in n?.run(); n?.context.host.schedule(looking: true) }   // its slots can wait in the host's queue when it is gone
     return n
   }
 }

@@ -21,7 +21,7 @@ extension Scene {
       n.children = [Body._apxPart(_apxTracking(n.slots) { _apxAttachProperties(of: &s, n.slots); return s.body }, n.children.first, n.context)]
     }
     n.run()
-    n.changed = { [unowned n] in n.run() }
+    n.changed = { [weak n] in n?.run() }                    // its slots can wait in the host's queue when it is gone
     return n
   }
 }
