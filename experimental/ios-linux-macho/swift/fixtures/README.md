@@ -41,7 +41,7 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | CheckEffects | 17 | `colorEffect`, `distortionEffect`, `layerEffect` and a shader as a style, each on a view |
 | CheckShaderArguments | 17 | Every kind of argument that SwiftUI gives to a shader, shaders in a visual effect and in text, `Shader.compile` |
 | ShaderMaths, ShaderTextures, ShaderSamplers, ShaderBorders, ShaderStages | 15 | Shaders that each use one function, method, property or attribute of the language, to see what Xcode makes of it; five apps, as one mistake takes a whole library |
-| ShaderOld, ShaderOld21, ShaderOld11 | 15 | One text in older versions of the language, 1.2, 2.1, and 1.2 for iOS 11, as engines have them (Flutter's is the last): `METAL_FLAGS` in `build.py` |
+| ShaderOld, ShaderOld21, ShaderOld11 | 15 | One text in older versions of the language, 1.2, 2.1, and 1.2 for iOS 11 to 14, as engines have them (Flutter's is the one for iOS 11): `METAL_FLAGS` and `METAL_SYSTEMS` in `build.py`. The form of some calls depends on the system, not on the language |
 | MetalNumbers | 15 | The numbers of Metal's enumerations and the sizes of its structures against those of our headers |
 | CheckCharts | 18 | Swift Charts: 43 pages with all marks, axes, scales, selection, scrolling, gestures, plots of functions |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |

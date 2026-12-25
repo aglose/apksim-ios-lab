@@ -182,7 +182,7 @@ final class Screen: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver
         picture.image = canvas.drawing.image(from: CGRect(x: 0, y: 0, width: 400, height: 400), scale: 1)
         canvas.drawing = PKDrawing()
     }
-    func load() { canvas.drawing = try! PKDrawing(data: saved) }
+    func load() { if !saved.isEmpty { canvas.drawing = try! PKDrawing(data: saved) } }
     func pick() {
         picker.addObserver(canvas)
         picker.addObserver(self)

@@ -58,7 +58,10 @@ import SwiftUI
     let names: [HKWorkoutSessionState: String] = [.running: "Running", .paused: "Paused", .stopped: "Stopped", .ended: "Ended", .prepared: "Ready"]
     Task { @MainActor in state = names[s.state] ?? "?" }
   }
-  nonisolated func workoutSession(_ s: HKWorkoutSession, didFailWithError error: any Error) { fatalError("\(error)") }
+  nonisolated func workoutSession(_ s: HKWorkoutSession, didFailWithError error: any Error) {
+    // What is documented for a session when a second one starts; two taps on the button do it.
+    guard (error as? HKError)?.code == .errorAnotherWorkoutSessionStarted else { fatalError("\(error)") }
+  }
   nonisolated func workoutBuilderDidCollectEvent(_ b: HKLiveWorkoutBuilder) {}
   nonisolated func workoutBuilder(_ b: HKLiveWorkoutBuilder, didCollectDataOf types: Set<HKSampleType>) {
     let kcal = b.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0

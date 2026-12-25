@@ -4,6 +4,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "ApxSystem_Private.h"
 #import "apx.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -136,7 +137,8 @@ static NSData *printedPictures(NSArray<UIImage *> *images, UIPrintPaper *paper, 
 // An item is a picture or a PDF document, or its data, or where that is.
 static id contentOf(id item) {
   if ([item isKindOfClass:[UIImage class]]) return item;
-  NSData *d = [item isKindOfClass:[NSURL class]] ? [NSData dataWithContentsOfURL:item] : [item isKindOfClass:[NSData class]] ? item : nil;
+  NSData *d = [item isKindOfClass:[NSURL class]] ? [NSData dataWithContentsOfURL:item options:NSDataReadingMappedIfSafe error:NULL]
+                                                      : [item isKindOfClass:[NSData class]] ? item : nil;  // a document can be larger than the memory
   if (d.length > 4 && !memcmp(d.bytes, "%PDF", 4)) return d;
   return d ? [UIImage imageWithData:d] : nil;
 }
@@ -314,6 +316,27 @@ static NSString *place(NSString *job) {
     path = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%@ %d.pdf", job, i]];
   return path;
 }
+// Piece by piece, without those that are empty: a mapped file is not in memory as a whole, and one with holes takes no more room here.
+static BOOL writeDocument(NSData *data, NSString *path) {
+  int f = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+  if (f < 0) return NO;
+  const char *from = data.bytes;
+  size_t n = data.length, piece = 1 << 20;
+  BOOL ok = YES;
+  for (size_t at = 0; ok && at < n; at += piece) {
+    size_t k = MIN(piece, n - at);
+    if (!from[at] && !memcmp(from + at, from + at + 1, k - 1)) continue;
+    for (size_t done = 0; ok && done < k;) {
+      ssize_t w = pwrite(f, from + at + done, k - done, (off_t)(at + done));
+      if (w > 0) done += (size_t)w;
+      else ok = w < 0 && errno == EINTR;
+    }
+  }
+  ok = ok && !ftruncate(f, (off_t)n);
+  if (close(f)) ok = NO;
+  if (!ok) unlink(path.fileSystemRepresentation);
+  return ok;
+}
 - (void)_apxPrint:(id)content paper:(UIPrintPaper *)paper completion:(UIPrintInteractionCompletionHandler)completion {
   apx_gap("UIKit printing: there is no printer, what is printed becomes a PDF in the app's container");
   _paper = paper;
@@ -349,7 +372,7 @@ static NSString *place(NSString *job) {
   NSError *error = files.count ? nil : errorOf(UIPrintNoContentError, @"There are no pages to print");
   for (NSUInteger i = 0; i < files.count; i++) {
     NSString *path = place(job);
-    if (![files[i] writeToFile:path atomically:YES]) {
+    if (!writeDocument(files[i], path)) {
       error = errorOf(UIPrintJobFailedError, @"The PDF could not be written");
       break;
     }
