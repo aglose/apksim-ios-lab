@@ -126,10 +126,10 @@ Objective-C, and the unit of the clock that timers use.
   **SwiftUI apps that Xcode built run**: all our fixtures from Xcode 16.4, 26.3 and 27.2, for iOS 15 and 17, pass their checks: HelloUI, Counter,
   Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
-  check each area. Of twelve published apps, unmodified, seven show their interface and can
-  be used on several pages, five in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision. Pictures are
-  not a phone's to the pixel. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was
-  never tried (`swift/fixtures/README.md`).
+  check each area. Of twenty-eight published apps, unmodified, eighteen show their interface,
+  most on several pages, sixteen of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision. Pictures are
+  not a phone's to the pixel. Of the layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, one
+  published app was tried, which runs (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
@@ -254,6 +254,7 @@ The Objective-C checks need no Swift libraries.
   running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
   CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island
   regions. There is no widget host to render their content or execute the controls.
+- **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
 - **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
   schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
   as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
