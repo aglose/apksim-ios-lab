@@ -60,3 +60,24 @@ jobs:
           path: ${{ runner.temp }}/fixtures/*.ipa
           if-no-files-found: error
           retention-days: 30
+
+  # CheckFlutter: Flutter's own tool makes the Xcode project and the app. One Xcode is enough, as Dart's compiler and the engine come from Flutter.
+  flutter:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+      # It fetches Flutter at a fixed version and compares its sha256.
+      - name: Build the app
+        run: python3 -u experimental/ios-linux-macho/swift/fixtures/CheckFlutter/build.py --out "$RUNNER_TEMP/fixtures"
+      - name: Keep the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-fixtures-flutter
+          path: ${{ runner.temp }}/fixtures/*.ipa
+          if-no-files-found: error
+          retention-days: 30
