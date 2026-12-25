@@ -87,6 +87,7 @@ def messages():
         same(v.run("try { webkit.messageHandlers.bridge.postMessage(() => 1) } catch (e) { e.name }", frame=inner[2]), 'DataCloneError')
         same(v.run('b.textContent', frame=other[2]), 'Inner button?other')
         raises(lambda: v.run('1', frame=99999), 'RESULT_GONE')
+        same(v.run("[...Object.getOwnPropertyNames(self), ...Object.getOwnPropertyNames(frames[0])].filter(n => /apksim|webkit$/i.test(n))"), ['webkit', 'webkit'], 'what a page can see of us')
         # new handlers reach the pages that are there, and pages in a new process
         e.send('HANDLERS', [('late', '')], view=v.id)
         same(v.run('Object.keys(webkit.messageHandlers)'), ['late'])
@@ -159,7 +160,7 @@ def navigation():
         e.policies.clear(); v.run("top.location='/n.html?top'", frame=frame['same']); v.until("location.search=='?top'")
         m = next(m for m in e.policies if m[4].endswith('?top'))
         same(m[2] & (C['POLICY_ASSUMED'] | C['POLICY_TARGET_MAIN']), C['POLICY_ASSUMED'] | C['POLICY_TARGET_MAIN'], 'a frame that moves the page')
-        go(blank('mainlink').replace('/inner', '/n'), '?mainlink', MAIN, MAIN); v.until("document.title=='t'")
+        go(blank('mainlink').replace('/inner', '/n'), '?mainlink', MAIN, MAIN); v.until("location.search=='?mainlink'")
         go("location.href='/n.html?mainscript'", '?mainscript', MAIN, MAIN, assumed=False); v.until("location.search=='?mainscript'")
         go("{let f=document.createElement('form');f.method='post';f.action='/n.html?mainpost';document.body.append(f);f.submit()}", '?mainpost', MAIN, MAIN); v.until("location.search=='?mainpost'")
         if wrong: raise Failed('\n    '.join(wrong))
@@ -172,7 +173,7 @@ def navigation():
         same([v.run('location.search'), [m[2] for m in e.requests if 'away' in m[2]]], ['?mainpost', []])
         e.allow = lambda m: 0 if m[0] == C['POLICY_RESPONSE'] else 1
         v.run("location.href='/second.html'")
-        same(e.expect('FAILED')[1], 102, 'a refused answer')
+        f = e.expect('FAILED'); same([f[0], f[1]], ['app://localhost/second.html', 102], 'a refused answer')
 
 
 def typing():

@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <wpe/headless/wpe-headless.h>
 #include <wpe/wpe-platform.h>
+#include "names.h"
 #include "helper.h"
 
 enum { RUNNER = 3, MOST_WAITING = 256 << 20, MOST_VIEWS = 64 };
@@ -219,6 +220,7 @@ static void size_view(View *v, ApxWebMessage *m)
 
 // --- a picture that shows what scripts have done ---
 typedef struct { uint32_t id; uint64_t question, drawings; gint64 asked, until; } Fence;
+static void put_scripts(View *v);
 static View *view_by(uint32_t id) { return g_hash_table_lookup(views, GUINT_TO_POINTER(id)); }
 static gboolean fence_look(gpointer data)
 {
@@ -581,6 +583,7 @@ static void open_view(uint32_t id, unsigned flags)
     if (*user_agent) webkit_settings_set_user_agent(s, user_agent);
     webkit_settings_set_enable_javascript_markup(s, !(flags & APXWEB_OPEN_NO_SCRIPT));
     if (g_getenv("APXWEB_DEBUG")) webkit_settings_set_enable_write_console_messages_to_stdout(s, TRUE);
+    put_scripts(v);
     v->input = g_object_new(input_get_type(), NULL);
     v->input->view = v;
     webkit_web_view_set_input_method_context(v->web, WEBKIT_INPUT_METHOD_CONTEXT(v->input));
@@ -628,18 +631,24 @@ static void put_scripts(View *v)
 {
     WebKitUserContentManager *m = webkit_web_view_get_user_content_manager(v->web);
     webkit_user_content_manager_remove_all_scripts(m);
-    if (*v->handlers) {
-        g_autoptr(GString) s = g_string_new("handlers([");
-        for (char **p = v->handlers; *p; p++) {
-            g_string_append_c(s, '"');
-            for (const char *c = *p; *c; c = g_utf8_next_char(c)) {
-                gunichar u = g_utf8_get_char(c);
-                if (u == '"' || u == '\\' || u < 32 || u == 0x2028 || u == 0x2029) g_string_append_printf(s, "\\u%04x", u); else g_string_append_unichar(s, u);
-            }
-            g_string_append(s, "\",");
+    g_autoptr(GString) s = g_string_new(HANDLERS "([");
+    g_autoptr(GPtrArray) in = g_ptr_array_new();
+    g_ptr_array_add(in, "");
+    for (char **p = v->handlers; *p; p++) {
+        if ((p - v->handlers) % 2 && !g_ptr_array_find_with_equal_func(in, *p, g_str_equal, NULL)) g_ptr_array_add(in, *p);
+        g_string_append_c(s, '"');
+        for (const char *c = *p; *c; c = g_utf8_next_char(c)) {
+            gunichar u = g_utf8_get_char(c);
+            if (u == '"' || u == '\\' || u < 32 || u == 0x2028 || u == 0x2029) g_string_append_printf(s, "\\u%04x", u); else g_string_append_unichar(s, u);
         }
-        g_string_append(s, "])");
-        WebKitUserScript *own = webkit_user_script_new_for_world(s->str, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, "apksim", NULL, NULL);
+        g_string_append(s, "\",");
+    }
+    g_string_append(s, "])");
+    for (guint i = 0; i < in->len; i++) {
+        const char *world = in->pdata[i];
+        WebKitUserContentInjectedFrames where = WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES;
+        WebKitUserScriptInjectionTime when = WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START;
+        WebKitUserScript *own = *world ? webkit_user_script_new_for_world(s->str, where, when, world, NULL, NULL) : webkit_user_script_new(s->str, where, when, NULL, NULL);
         webkit_user_content_manager_add_script(m, own);
         webkit_user_script_unref(own);
     }
@@ -796,7 +805,7 @@ static void for_view(View *v, ApxWebMessage *m)
     case APXWEB_LOAD_DATA: {
         ApxWebText b = apxweb_text(in);
         g_autofree char *mime = text_of(in), *encoding = text_of(in), *base = text_of(in);
-        g_autoptr(GBytes) bytes = g_bytes_new(b.p, b.n);
+        g_autoptr(GBytes) bytes = b.n ? g_bytes_new(b.p, b.n) : g_bytes_new_static("\n", 1);        // WPE leaves out what is empty
         g_free(v->own_load);
         v->own_load = g_strdup("");
         webkit_web_view_load_bytes(v->web, bytes, *mime ? mime : NULL, *encoding ? encoding : NULL, *base ? base : NULL);

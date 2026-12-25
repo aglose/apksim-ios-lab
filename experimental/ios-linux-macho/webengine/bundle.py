@@ -130,6 +130,7 @@ def plugin(arch, debs, built, out):
         os.makedirs(os.path.dirname(os.path.join(out, to)), exist_ok=True)
         shutil.copy(os.path.join(built, name), os.path.join(out, to))
         queue.append(to)
+    shutil.copy(os.path.join(HERE, '../plugins/web/bin/start'), os.path.join(out, 'bin/start'))
     have = {loader}
     while queue:
         file = queue.pop()

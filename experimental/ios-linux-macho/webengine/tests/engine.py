@@ -14,7 +14,7 @@ class Engine:
     def __init__(self, *args, schemes=('app',), api=None, start=True, program=None, wait=None, languages=('en-US',)):
         self.socket, theirs = socket.socketpair()
         self.errors = open(os.devnull, 'w') if not os.environ.get('APXWEB_DEBUG') else None
-        self.process = _spawn(program or os.path.join(PLUGIN, 'bin/apksim-web-engine'), args, theirs.fileno(), self.errors)
+        self.process = _spawn(program or os.path.join(PLUGIN, 'bin/start'), args, theirs.fileno(), self.errors)
         theirs.close()
         self.buffer, self.inbox, self.log = b'', collections.deque(), []
         self.time = wait or float(os.environ.get('APKSIM_WEB_WAIT', 30))
