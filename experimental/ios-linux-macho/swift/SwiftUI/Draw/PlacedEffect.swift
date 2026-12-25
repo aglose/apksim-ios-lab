@@ -10,7 +10,7 @@ final class _ApxPlacedEffect: _ApxEffect {
   private func showNow() { _apxTracking(self) { show(self) } }
   override func update() { if frame != nil { showNow() } }
   private(set) lazy var place = _ApxPlace(self)
-  private lazy var watcher = _ApxPlaceWatcher(place) { [unowned self] in self.showNow() }
+  private lazy var watcher = _ApxPlaceWatcher(place) { [weak self] in self?.showNow() }
   override func arrange(_ r: CGRect) {
     super.arrange(r)
     context.host.watch(watcher)

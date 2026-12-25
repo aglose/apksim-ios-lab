@@ -141,7 +141,7 @@ final class _ApxPlaceWatcher: _ApxWatcher {
 final class _ApxGeometryReaderNode<Content: View>: _ApxNode {
   var content: (GeometryProxy) -> Content
   private lazy var place = _ApxPlace(self)
-  private lazy var watcher = _ApxPlaceWatcher(place) { [unowned self] in self.invalidate(Transaction()) }
+  private lazy var watcher = _ApxPlaceWatcher(place) { [weak self] in self?.invalidate(Transaction()) }
   private var made: CGSize?                                    // the size that the content was made for
   init(_ c: @escaping (GeometryProxy) -> Content, _ cx: _ApxContext) { content = c; super.init(cx) }
   override var elements: [_ApxNode] { [self] }
@@ -343,9 +343,9 @@ final class _ApxPreferenceLayerNode<Key: PreferenceKey, Layer: View>: _ApxNode {
   private var content: _ViewModifier_Content<EmptyModifier>?, value: Key.Value?, reader: _ApxPreferenceReader<Key>?
   init(_ m: _ApxPreferenceLayer<Key, Layer>, _ cx: _ApxContext) {
     modifier = m; super.init(cx)
-    let r = _ApxPreferenceReader<Key>(self) { [unowned self] v in self.value = v; self.invalidate(Transaction()) }
+    let r = _ApxPreferenceReader<Key>(self) { [weak self] v in self?.value = v; self?.invalidate(Transaction()) }
     r.isExact = true
-    r.source = { [unowned self] in self.content(of: self.children.first) }
+    r.source = { [weak self] in self.map { $0.content(of: $0.children.first) } ?? [] }
     reader = r; cx.host.watch(r)
   }
   /// The preferences of the content, without those of the layer that is made from them.

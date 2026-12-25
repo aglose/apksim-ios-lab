@@ -281,7 +281,7 @@ final class _ApxWheelSource: NSObject, UIPickerViewDataSource, UIPickerViewDeleg
   }
   func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent c: Int) {
     value?.choose(r)
-    node?.context.host.after(.change) { [weak self] in self?.show(animated: true) }
+    node?.after(.change) { [weak self] in self?.show(animated: true) }
   }
 }
 #endif

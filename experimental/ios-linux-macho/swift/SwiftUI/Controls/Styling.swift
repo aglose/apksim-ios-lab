@@ -134,7 +134,7 @@ extension View {
 /// once the screen is right, as an app may have refused the new one.
 class _ApxValueNode<U: UIView>: _ApxLeaf<U> {
   func sync() {}
-  final func syncLater() { context.host.after(.change) { [weak self] in if let self, self.isAlive { self.sync() } } }
+  final func syncLater() { after(.change) { [weak self] in if let self, self.isAlive { self.sync() } } }
 }
 /// For a target of UIControl.
 final class _ApxControlTarget: NSObject {

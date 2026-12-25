@@ -133,6 +133,14 @@ Counted as such are actions and animations with an end; an animation that repeat
 an enum whose first case is the closure that makes the object. When it is attached it gets another closure, which returns the object of the box; so no other case is ever needed.
 A subscription to `objectWillChange` belongs to the box, and ends with the node.
 
+**What comes late.** A call of the kit, a timer, a task or the app's own code can take away the node that it was for, and the screen with its host.
+- `context.host` is not counted: only a node with `isAlive` may ask for it. `after`, `invalidate`, `sizeChanged`, `viewsChanged` and `place` of a node look first; after a call of the app's code look again.
+- What UIKit, a watcher or a timer keeps has its node `weak`. `unowned` is for the closures of the node's own parts and of its animations, which are not called once it ended.
+- Nothing is lent (`inout`, a mutating method, a loop over something that is stored) while code of the app runs: it gets a copy, and what changed meanwhile is asked for afterwards.
+- A node that is not laid out keeps nothing that ended: rows out of sight clear up after the layout (`tidy`), a layout whose cache is of views says so (`_ApxCachesViews`).
+
+`tests/native/Lifetimes.swift` has a test for each, and one that makes, moves and drops all kinds of views at random (`SEED=7 STEPS=5000 App-O "coming and going"`).
+
 **`@Observable`** (`_ApxRun` in `Core/Reflection.swift`): each time that code of the app runs for a node - a body, the closures of a `ForEach`, a button's label or style, the rows
 that a container asks for later, `update()` of an app's own property - it runs in a watch, and the watch before it ends. A watch belongs to one node; a change from another thread is only
 noted there. What draws or places is watched too: a `Canvas`, the path of a `Shape`, a `GeometryEffect`, `visualEffect`, `alignmentGuide`. Not watched: `transformEnvironment` closures, the methods of an app's own

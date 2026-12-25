@@ -69,7 +69,7 @@ func _apxShare(_ room: CGFloat?, _ gaps: CGFloat, _ count: Int, _ answer: (Int, 
 }
 
 /// The layout of a Grid, which AnyLayout and an app can use too.
-@frozen public struct GridLayout: Layout, _ApxMergesGuides {                     // LAYOUT: guess
+@frozen public struct GridLayout: Layout, _ApxMergesGuides, _ApxCachesViews {                     // LAYOUT: guess
   public var alignment: Alignment
   public var horizontalSpacing: CGFloat?
   public var verticalSpacing: CGFloat?

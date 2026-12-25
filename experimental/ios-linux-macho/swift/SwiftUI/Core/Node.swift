@@ -63,6 +63,9 @@ open class _ApxNode {
     slots = [:]
   }
 
+  /// `after` of the host, for what the kit or the app calls: what just ran may have taken this tree away, and the host with it.
+  final func after(_ p: _ApxPhase, _ f: @escaping () -> Void) { if isAlive { context.host.after(p, f) } }
+
   // MARK: Layout. Sizes are kept by proposal until something below changes.
 
   private final var sizes: [ProposedViewSize: CGSize] = [:]
@@ -77,6 +80,7 @@ open class _ApxNode {
   open func measure(_ p: ProposedViewSize) -> CGSize { alone?.size(p) ?? .zero }
   /// `r` is in the coordinates of the nearest view above. Does nothing when neither `r` nor anything below has changed.
   public final func place(_ r: CGRect, _ p: ProposedViewSize? = nil) {
+    if !isAlive { return }                          // it would ask a host that may be gone
     let p = p ?? ProposedViewSize(r.size)
     if placed == r && asked == p { return }
     placed = r; asked = p; arrange(r)
@@ -106,7 +110,7 @@ open class _ApxNode {
   open func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? { alone?.guide(k, d) }
   /// The answer of `measure` can have changed: this node and all above forget theirs.
   public final func sizeChanged() {
-    if isNew { return }
+    if isNew || !isAlive { return }
     var n: _ApxNode? = self
     while let x = n {
       if x !== self && (x.absorbs || x.isNew) { return }
@@ -118,6 +122,7 @@ open class _ApxNode {
   func dropped() {}
   /// A view came, went or moved in the order: the nearest view above gets its subviews again.
   public final func viewsChanged() {
+    if !isAlive { return }
     var n = above
     while let x = n, x.view == nil { n = x.above }
     context.host.viewsChanged(n)
@@ -128,6 +133,7 @@ open class _ApxNode {
     if from == r { if v.frame != r && _ApxAnimator.shared.find(self, _ApxRunKey.frame) == nil { v.frame = r; framed(r) }; return }
     goal = r
     animate(_ApxRunKey.frame, to: r, from: sizeIsFixed ? CGRect(origin: from.origin, size: r.size) : from, nodeTransaction, keeps: true) { [unowned self, unowned v] r in
+      let r = CGRect(x: r.origin.x, y: r.origin.y, width: max(0, r.width), height: max(0, r.height))      // a spring goes beyond nothing
       if v.frame != r { v.frame = r; framed(r) }
     }
   }
@@ -237,7 +243,7 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode, _ApxRowWrapper {
   private func show(_ m: M) { now = m; for w in made.values { tune(w, m) } }
   override func dropped() {
     list = nil
-    if context.rowsOnDemand { for (id, w) in made where !w.inside.isAlive { w.end(); made[id] = nil } }
+    for (id, w) in made where !w.inside.isAlive { w.end(); made[id] = nil }       // nobody may ask for `elements`: out of sight, or in rows
   }
   /// After the content its wrappers: they have what a background or an overlay shows. Those of before a change go with the next layout.
   public override var below: [_ApxNode] { children + (list ?? Array(made.values)) }

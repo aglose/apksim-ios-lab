@@ -41,7 +41,9 @@ final class _ApxAlertNode: _ApxNode {
     if let alert {
       if modifier.isPresented && modifier.id == id { if let a = modifier.actions { tree?.show(a, context.environment) }; texts(alert); return }
       isLeaving = true
-      alert.presentingViewController?.dismiss(animated: true) { [weak self] in self?.gone() }; return
+      // Its screen may have been taken away under it: then nobody would say that it is gone, and no other could come.
+      if let by = alert.presentingViewController { by.dismiss(animated: true) { [weak self] in self?.gone() } } else { gone() }
+      return
     }
     if !modifier.isPresented { isAsked = false; _ApxPresenter.forget(self); return }
     if isAsked { return }

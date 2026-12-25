@@ -147,6 +147,7 @@ final class _ApxSearchNode: _ApxNode {
     }
   }
   private func sync() {
+    if !isAlive { return }                                     // the app was just told of a choice, and may have left the page
     if let item, item.hidesSearchBarWhenScrolling == placement.isAlways { item.hidesSearchBarWhenScrolling = !placement.isAlways }
     let b = bar ?? driver.controller.searchBar
     if b.placeholder != prompt { b.placeholder = prompt }

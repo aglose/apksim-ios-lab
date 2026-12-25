@@ -33,6 +33,10 @@ final class _ApxSlot {
     return items
   }
   var isMade: Bool { node?.isAlive ?? false }
+  /// The view, the ForEach or a modifier around it that it was made of went.
+  var isGone: Bool { wraps.contains { !$0.isAlive } || !(source?.isAlive ?? isMade) }
+  /// Elements of before the change `now` are asked for anew when they are used again: until then it keeps none that went.
+  func tidy(_ now: Int) { if stamp != now { items = [] }; if !isMade { node = nil } }
   func show(_ on: Bool) {
     guard on != isShown, let node, node.isAlive else { return }
     isShown = on; node.isHidden = !on
@@ -44,7 +48,8 @@ final class _ApxSlot {
 
 final class _ApxRowSection {
   /// nil: rows that stand in no Section.
-  let node: _ApxSectionNode?, wraps: [_ApxRowWrapper]
+  private(set) weak var node: _ApxSectionNode?
+  let wraps: [_ApxRowWrapper]
   var header: [_ApxSlot] = [], footer: [_ApxSlot] = [], rows: [_ApxSlot] = []
   /// Where it is along the axis: with its header and footer, and the header's own place.
   var start: CGFloat = 0, end: CGFloat = 0, headerExtent: CGFloat = 0, footerExtent: CGFloat = 0
@@ -54,20 +59,32 @@ final class _ApxRowSection {
 /// Reads the nodes of a content that was made with `rowsOnDemand`, and keeps the slots of what is still there.
 final class _ApxRowReader {
   private(set) var sections: [_ApxRowSection] = []
-  private struct Known { let version: Int, wraps: [ObjectIdentifier]; let slots: [_ApxSlot] }
+  /// The source is kept: another one could stand at its address, and would have its rows.
+  private struct Known { let source: _ApxRowSource, version: Int, wraps: [ObjectIdentifier]; let slots: [_ApxSlot] }
   private var sources: [ObjectIdentifier: Known] = [:], views: [ObjectIdentifier: _ApxSlot] = [:]
   private var nextSources: [ObjectIdentifier: Known] = [:], nextViews: [ObjectIdentifier: _ApxSlot] = [:]
   /// Those whose rows are sections, or have rows of their own.
   private var open: Set<ObjectIdentifier> = []
   /// Did the last reading find other rows than the one before?
   private(set) var isChanged = true
+  private var isCut = false
   /// Headers and footers have no rows: a container that does not know sections takes them as rows.
   func read(_ content: [_ApxNode]) {
     names = [:]; pending = []
-    sections = []; isIn = false; nextSources = [:]; nextViews = [:]; isChanged = false
+    sections = []; isIn = false; nextSources = [:]; nextViews = [:]; isChanged = isCut; isCut = false
     for n in content { read(n, []) }
     if nextViews.count != views.count { isChanged = true }
     sources = nextSources; views = nextViews; nextSources = [:]; nextViews = [:]
+    open = open.filter { sources[$0] != nil }
+  }
+  /// Of rows that are out of sight, and of a container that is: it does not keep what went until they are seen again.
+  func tidy(_ now: Int) {
+    names = [:]
+    for (k, s) in sources { if s.source.isAlive { for r in s.slots { r.tidy(now) } } else { sources[k] = nil; isCut = true } }
+    for (k, s) in views { if s.isGone { views[k] = nil; isCut = true } else { s.tidy(now) } }
+    for s in sections {
+      s.header.removeAll(where: \.isGone); s.footer.removeAll(where: \.isGone); s.rows.removeAll(where: \.isGone)
+    }
   }
   private var isIn = false
   /// Names that stand around several rows, or around the wrappers of one: each belongs to the first row inside.
@@ -129,7 +146,7 @@ final class _ApxRowReader {
         return _ApxSlot(s, i, id, w)
       }
     }
-    nextSources[id] = Known(version: s.rowsVersion, wraps: wraps, slots: slots)
+    nextSources[id] = Known(source: s, version: s.rowsVersion, wraps: wraps, slots: slots)
     // The first row tells what the rows are: a section each, more rows, or a row.
     if !open.contains(id), let first = slots.first, isStructure(first.make()) { open.insert(id) }
     if open.contains(id) { for r in slots { read(r.make(), w) } } else { first(slots.first); last.rows.append(contentsOf: slots) }

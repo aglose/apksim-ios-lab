@@ -120,6 +120,8 @@ struct _ApxLayoutView<L: Layout, C: View>: View {
 /// A layout whose guides are those of what is in it, where that has any: `Text("a").alignmentGuide(.mine) {}` in a VStack in an HStack(alignment: .mine).
 /// UNDOCUMENTED: of several the mean; the first baseline of all, and the last. An app's own layout has no guide but those it gives.
 protocol _ApxMergesGuides { var mergesGuides: Bool { get } }
+/// Its cache is of the views, and is made anew after each change: until then it keeps none that went.
+protocol _ApxCachesViews {}
 extension _ApxMergesGuides { var mergesGuides: Bool { true } }
 
 /// Every container, ours and the app's: one node around the public protocol.
@@ -130,7 +132,8 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
   var layout: L
   private var goal: L
   private var cache: L.Cache?, seen: [_ApxNode]?, cacheIsOld = false
-  init(_ l: L, _ cx: _ApxContext) { layout = l; goal = l; super.init(cx) }
+  private let cachesViews: Bool
+  init(_ l: L, _ cx: _ApxContext) { layout = l; goal = l; cachesViews = l is any _ApxCachesViews; super.init(cx) }
   private func show(_ l: L) { layout = l; cache = nil; sizeChanged() }
   public override var elements: [_ApxNode] { [self] }
   /// Traits are for the container that a view stands in, not for the one around that.
@@ -141,7 +144,7 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     return e.enumerated().sorted { ($0.element.trait(ZIndexTraitKey.self) ?? 0, $0.offset) < ($1.element.trait(ZIndexTraitKey.self) ?? 0, $1.offset) }.map(\.element)
   }
   private var elementsInside: [_ApxNode] { if let seen { return seen }; let e = children.flatMap(\.elements); seen = e; return e }
-  override func dropped() { seen = nil; cacheIsOld = true; if !guides.isEmpty { guides = [:] } }
+  override func dropped() { seen = nil; if cachesViews { cache = nil } else { cacheIsOld = true }; if !guides.isEmpty { guides = [:] } }
   private struct GuideKey: Hashable { let guide: ObjectIdentifier, isVertical: Bool, width: CGFloat, height: CGFloat }
   private var guides: [GuideKey: CGFloat?] = [:]               // a stack of a thousand rows asks each of them several times
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {

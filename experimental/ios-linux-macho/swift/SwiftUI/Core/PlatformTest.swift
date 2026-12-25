@@ -29,7 +29,7 @@ final class _ApxLabel: _ApxLeaf<_ApxView> {
   }
 }
 final class _ApxControl: _ApxPressable {
-  init(_ cx: _ApxContext) { super.init(_ApxView(), cx); ui.press = { [unowned self] in if self.ui.isEnabled { self.press() } } }
+  init(_ cx: _ApxContext) { super.init(_ApxView(), cx); ui.press = { [weak self] in if let self, self.ui.isEnabled { self.press() } } }
   override func enable(_ on: Bool) { ui.isEnabled = on }
 }
 nonisolated(unsafe) private var seconds = 0.0, frames = 0
@@ -45,26 +45,31 @@ private func ring() {
 }
 nonisolated(unsafe) public var measured = 0, synced = 0, framesSet = 0
 
+/// The main loop of a window: apart from it, as the host keeps it and the window the host.
+private final class Loop: _ApxHostPlatform {
+  var next: (() -> Void)?
+  func schedule(_ f: @escaping () -> Void) { next = f }
+  func setSubviews(_ v: _ApxView, from old: [_ApxView], to new: [_ApxView]) { synced += 1; v.subviews = new }
+  func inWindow(_ v: _ApxView, _ r: CGRect) -> CGRect { r }
+  func still(_ body: () -> Void) { body() }
+}
 /// A screen of 40 by 100 letters with one tree in it.
-public final class _ApxTestWindow: _ApxHostPlatform {
+public final class _ApxTestWindow {
   let v = _ApxView()
   public var host: _ApxHost!
   public var size = CGSize(width: 40, height: 100) { didSet { host.boundsChanged() } }
   /// What of the screen is not safe: as with UIKit's hosting view the tree stands inside of it.
   public var insets = EdgeInsets() { didSet { host.boundsChanged() } }
-  private var next: (() -> Void)?
+  private let loop = Loop()
+  private var next: (() -> Void)? { get { loop.next } set { loop.next = newValue } }
   public private(set) var log: [String] = []
   public init<V: View>(_ root: V, _ env: EnvironmentValues = EnvironmentValues()) {
     v.frame.size = size
-    host = _ApxHost(v, self, bounds: { [unowned self] in CGRect(x: insets.leading, y: insets.top, width: size.width - insets.leading - insets.trailing, height: size.height - insets.top - insets.bottom) })
+    host = _ApxHost(v, loop, bounds: { [unowned self] in CGRect(x: insets.leading, y: insets.top, width: size.width - insets.leading - insets.trailing, height: size.height - insets.top - insets.bottom) })
     host.outside = { [unowned self] in CGRect(origin: .zero, size: size) }
     host.set(root, env); turn()
   }
-  public func schedule(_ f: @escaping () -> Void) { next = f }
   public var isBusy: Bool { next != nil }
-  public func setSubviews(_ v: _ApxView, from old: [_ApxView], to new: [_ApxView]) { synced += 1; v.subviews = new }
-  public func inWindow(_ v: _ApxView, _ r: CGRect) -> CGRect { r }
-  public func still(_ body: () -> Void) { body() }
   /// The main loop until nothing is left, or `limit` turns.
   public func turn(_ limit: Int = 100) {
     for _ in 0 ..< limit {

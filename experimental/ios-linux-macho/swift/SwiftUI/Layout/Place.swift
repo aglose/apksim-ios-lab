@@ -177,10 +177,10 @@ public struct ViewThatFits<Content: View>: View {
 }
 final class _ApxFittingNode: _ApxNode {
   var axes: Axis.Set = []
-  private var shown: _ApxNode?
+  private weak var shown: _ApxNode?                          // it may go while nobody lays this out
   override var elements: [_ApxNode] { [self] }
   override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { nil }
-  override var drawn: [_ApxNode] { shown.map { [$0] } ?? [] }
+  override var drawn: [_ApxNode] { if let shown, shown.isAlive { return [shown] }; return [] }
   private func choice(_ p: ProposedViewSize) -> _ApxNode? {
     let e = children.flatMap(\.elements), ideal = ProposedViewSize(width: axes.contains(.horizontal) ? nil : p.width, height: axes.contains(.vertical) ? nil : p.height)
     return e.dropLast().first { n in

@@ -42,8 +42,26 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
   init(_ l: _ApxLazyLook, _ cx: _ApxContext) { look = l; super.init(cx) }
   override var elements: [_ApxNode] { [self] }
   override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { nil }
-  override var drawn: [_ApxNode] { pinned.isEmpty ? shown.map(\.node) : shown.filter { !$0.isHead }.map(\.node) + shown.filter(\.isHead).map(\.node) }
-  override func dropped() { stamp += 1; isRead = false; total = nil }
+  override var drawn: [_ApxNode] {
+    let there = (pinned.isEmpty ? shown : shown.filter { !$0.isHead } + shown.filter(\.isHead)).map(\.node)
+    return total == nil ? there.filter(\.isAlive) : there       // no layout came here since the change
+  }
+  override func dropped() {
+    stamp += 1; isRead = false; total = nil
+    if !isUntidy && !isNew { isUntidy = true; after(.disappear) { [weak self] in self?.tidy() } }
+  }
+  private var isUntidy = false
+  /// After the layout, which did not come to rows out of sight, and to none at all where nobody sees this node: what went is not kept until one does.
+  private func tidy() {
+    isUntidy = false
+    if !isAlive { return }
+    reader.tidy(stamp)
+    if total != nil { return }
+    pinned.removeAll { $0.header.isEmpty }
+    shownSlots.removeAll(where: \.isGone); shown.removeAll { $0.slot.isGone }
+    made(shown)
+    shown.removeAll { !$0.node.isAlive }
+  }
   override func end() { scroll?.leave(self); super.end() }
   func take<C: View>(_ c: C, _ cx: _ApxContext) {
     context = cx

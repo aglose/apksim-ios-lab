@@ -51,6 +51,7 @@ public final class _ApxHost {
 
   /// A new root value, as `UIHostingController.rootView` gets one. State below survives where types agree.
   public func set<V: View>(_ v: V, _ env: EnvironmentValues) {
+    _apxHoldActions(); defer { _apxLetActions() }     // the end of an animation is told when the values are in
     let was = root, t = Transaction.current
     if was != nil { expect(t); transaction = t }
     defer { transaction = Transaction() }
@@ -64,13 +65,17 @@ public final class _ApxHost {
     scheduled = true                                 // nothing below may ask for a turn any more
     for g in ghosts { g.end() }
     root?.end()
-    let left = actions
+    let left = actions, open = groups + following.flatMap { $0.0.groups }
     if !left.isEmpty { _apxOnMain { for a in left where a.phase == .disappear { a.run() } } }
+    if !open.isEmpty { _apxOnMain { for g in open { g.close() } } }   // whoever waits for the end of an animation is told, also when nothing moved
   }
   /// The container has another size or safe area.
-  public func boundsChanged() { root?.forgetPlaces(); root?.sizeChanged(); for l in lazies.values { l.look() }; needsLayout = true; schedule() }
+  public func boundsChanged() { root?.forgetPlaces(); root?.sizeChanged(); lookAgain(); needsLayout = true; schedule() }
   /// The size that the root wants for a proposal, brought up to date first.
-  public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { during(coming, runWaiting); return root?.size(p) ?? .zero }
+  public func sizeThatFits(_ p: ProposedViewSize) -> CGSize {
+    _apxHoldActions(); defer { _apxLetActions() }
+    during(coming, runWaiting); return root?.size(p) ?? .zero
+  }
 
   /// The transaction of the change that is being taken in; what `_ApxNode.transaction` starts from.
   private(set) var transaction = Transaction()
@@ -118,9 +123,11 @@ public final class _ApxHost {
 
   /// What looks at the size of a scroll view.
   var lazies: [ObjectIdentifier: any _ApxLazy] = [:]
+  /// One of them can take another away.
+  private func lookAgain() { for (k, l) in lazies where lazies[k] != nil { l.look() } }
   func windowMoved() {
     if isFlushing { return }                         // the layout that moved it looks at it anyway
-    for l in lazies.values { l.look() }
+    lookAgain()
     schedule(looking: true)
   }
 
@@ -207,7 +214,8 @@ public final class _ApxHost {
       actions = []
       if round == 9 { for a in now { again.insert("\(a.element.phase)") } }
       for a in now { a.element.run() }
-      if waiting.isEmpty && following.isEmpty && actions.isEmpty && !needsLayout && stale.isEmpty && !rootIsStale && !looks { scheduled = false; updated?(); return }
+      // A change that came while this one was taken in is over as well, but not told so: whoever waits for its end would wait for the next change, which would get its animation.
+      if coming == nil && waiting.isEmpty && following.isEmpty && actions.isEmpty && !needsLayout && stale.isEmpty && !rootIsStale && !looks { scheduled = false; updated?(); return }
     }
     _apxGap("an update that changes state each time")
     if !_apxSaidLoop.contains(again) { _apxSaidLoop.insert(again); _apxNote("SwiftUI: what goes round in it: \(again.sorted().joined(separator: ", "))") }
