@@ -28,7 +28,7 @@ extension View {
 
 /// What the map itself shows can be selected on a device; there are no such things on ours.
 public struct MapFeature: Hashable {
-    public struct FeatureKind: Hashable, Sendable {
+    public struct FeatureKind: Equatable, Sendable {
         let name: String
         public static var pointOfInterest: Self { Self(name: "pointOfInterest") }
         public static var territory: Self { Self(name: "territory") }
@@ -36,6 +36,8 @@ public struct MapFeature: Hashable {
     }
     public let kind: FeatureKind, title: String?
     let latitude: Double, longitude: Double
+    public static func == (a: Self, b: Self) -> Bool { a.kind == b.kind && a.title == b.title && a.latitude == b.latitude && a.longitude == b.longitude }
+    public func hash(into h: inout Hasher) { h.combine(kind.name); h.combine(title); h.combine(latitude); h.combine(longitude) }
     public var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
     public var backgroundColor: Color? { nil }
     public var image: Image? { nil }

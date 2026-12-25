@@ -77,13 +77,6 @@ extension Float: Plottable, PrimitivePlottableProtocol {
   public var _apxDatum: _ApxDatum { .number(Double(self)) }
   public static func _apxMake(_ d: _ApxDatum, rounds: Bool) -> Float? { made(d) }
 }
-extension CGFloat: Plottable, PrimitivePlottableProtocol {
-  public typealias PrimitivePlottable = CGFloat
-  public var primitivePlottable: CGFloat { self }
-  public init?(primitivePlottable: CGFloat) { self = primitivePlottable }
-  public var _apxDatum: _ApxDatum { .number(Double(self)) }
-  public static func _apxMake(_ d: _ApxDatum, rounds: Bool) -> CGFloat? { made(d) }
-}
 extension Int: Plottable, PrimitivePlottableProtocol {
   public typealias PrimitivePlottable = Int
   public var primitivePlottable: Int { self }
@@ -179,8 +172,12 @@ public struct ChartBinRange<Bound: Comparable> {
   init(_ a: Bound, _ b: Bound, isLast: Bool) { lowerBound = a; upperBound = b; self.isLast = isLast }
   public func contains(_ v: Bound) -> Bool { v >= lowerBound && (v < upperBound || isLast && v == upperBound) }
 }
-extension ChartBinRange: Equatable {}
-extension ChartBinRange: Hashable where Bound: Hashable {}
+extension ChartBinRange: RangeExpression {
+  /// As that of `a ..< b`, and of the last one that of `a ... b`.
+  public func relative<C: Collection>(to collection: C) -> Range<Bound> where C.Index == Bound {
+    isLast ? (lowerBound ... upperBound).relative(to: collection) : lowerBound ..< upperBound
+  }
+}
 extension ChartBinRange: Sendable where Bound: Sendable {}
 
 public struct PlottableValue<Value: Plottable> {

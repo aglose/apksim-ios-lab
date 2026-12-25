@@ -128,7 +128,7 @@ extension View {
 /// The results of a range: those of an array, the colors of a gradient, or the two ends.
 private func visuals<R: ScaleRange>(_ r: R) -> [R.VisualValue] {
   if let a = r as? [R.VisualValue] { return a }
-  if let g = r as? Gradient { return g.stops.map(\.color) as? [R.VisualValue] ?? [] }
+  if let g = r as? Gradient ?? (r as? AnyGradient)?._apxGradient { return g.stops.map(\.color) as? [R.VisualValue] ?? [] }
   if let c = r as? ClosedRange<CGFloat> { return [c.lowerBound, c.upperBound] as? [R.VisualValue] ?? [] }
   gap("a scale's range of the type \(R.self)")
   return []

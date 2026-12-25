@@ -131,17 +131,18 @@ public struct AnnotationPosition: Equatable, Sendable {
   public static let leading = AnnotationPosition(-1, 0)
   public static let trailing = AnnotationPosition(1, 0)
 }
-public struct AnnotationOverflowResolution: Equatable, Sendable {
-  public struct Boundary: Equatable, Sendable {
+public struct AnnotationOverflowResolution: Sendable {
+  public struct Boundary: Sendable {
     enum Kind { case automatic, chart, plot }
     let kind: Kind
     public static let automatic = Boundary(kind: .automatic)
     public static let chart = Boundary(kind: .chart)
     public static let plot = Boundary(kind: .plot)
   }
-  public struct Strategy: Equatable, Sendable {
-    enum Kind: Equatable { case automatic, fit(Boundary), padScale, disabled }
+  public struct Strategy: Sendable {
+    enum Kind { case automatic, fit(Boundary), padScale, disabled }
     let kind: Kind
+    var padsScale: Bool { if case .padScale = kind { true } else { false } }
     public static let automatic = Strategy(kind: .automatic)
     public static let fit = Strategy(kind: .fit(.automatic))
     public static func fit(to boundary: Boundary) -> Strategy { Strategy(kind: .fit(boundary)) }

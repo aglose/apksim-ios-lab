@@ -23,7 +23,7 @@ import SwiftUI
     }
   }
 }
-@frozen public struct MarkStackingMethod: Sendable {                                  // LAYOUT: guess
+@frozen public struct MarkStackingMethod: Equatable, Sendable {                       // LAYOUT: guess
   @usableFromInline enum Kind { case standard, normalized, center, unstacked }
   @usableFromInline var kind: Kind
   init(_ k: Kind) { kind = k }

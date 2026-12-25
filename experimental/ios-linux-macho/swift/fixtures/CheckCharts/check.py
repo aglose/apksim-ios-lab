@@ -692,6 +692,18 @@ def odd(app):
     app.expect(not any("nan" in x.lower() or "inf" in x.lower() for x in t), f"{t}")
 
 
+def styles(app):
+    page(app, "Styles")
+    m, look = marks(app), Look(app)
+    dot = m[0][2]
+    look.middle(dot, BLUE, "a circle as the symbol")
+    look.expect(dot[0] + 2, dot[1] + 2, (255, 255, 255), "beside the circle, in its square")
+    for r in m[1:3]:
+        c = look.at((r[2][0] + r[2][2]) / 2, (r[2][1] + r[2][3]) / 2)
+        app.expect(c[0] > 200 and c[0] > c[1] + 60 and c[0] > c[2] + 60, f"a red of the gradient: {c}")
+    app.wait_text("bins ab cdef true")
+
+
 def many(app):
     page(app, "Many")
     start = time.time()
@@ -717,7 +729,7 @@ def dark(app):
 
 def check(app):
     for part in (bars, lying, stacks, lines, curves, areas, points, rules, heat, sectors, dates, axes, titles, scales, notes, effects, proxy, selection, scrolling,
-                 changing, turned, spoken, plots, functions, own, bins, odd, many, logzero, bent, thirds, clock, whole, long, heavy,
+                 changing, turned, spoken, plots, functions, own, bins, odd, many, logzero, bent, thirds, clock, styles, whole, long, heavy,
                  nonumbers, gesture, selectiony, days, looks, moreplots, room, dark):
         part(app)
     page(app, "Gaps")

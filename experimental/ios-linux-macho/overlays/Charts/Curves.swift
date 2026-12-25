@@ -81,11 +81,12 @@ extension Path {
 
 // MARK: Symbols
 
-public protocol ChartSymbolShape: Shape {
+public protocol ChartSymbolShape: Shape, Sendable {
   /// Where the symbol is when it has the size of a circle in the square from 0 to 1.
   var perceptualUnitRect: CGRect { get }
 }
-public struct BasicChartSymbolShape: ChartSymbolShape, Hashable {
+extension Circle: ChartSymbolShape { public var perceptualUnitRect: CGRect { CGRect(x: 0, y: 0, width: 1, height: 1) } }
+public struct BasicChartSymbolShape: ChartSymbolShape {
   enum Kind: CaseIterable { case circle, square, triangle, diamond, pentagon, plus, cross, asterisk }
   let kind: Kind
   /// UNDOCUMENTED: as large as gives them the area of the circle, or for those of strokes a little larger than it.

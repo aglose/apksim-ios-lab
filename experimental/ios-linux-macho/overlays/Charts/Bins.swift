@@ -23,13 +23,13 @@ public struct NumberBins<Value: Comparable & Numeric> {
   public func index(for value: Value) -> Int { bin(value, thresholds) }
 }
 extension NumberBins: Equatable {}
-extension NumberBins: Hashable where Value: Hashable {}
 extension NumberBins: Sendable where Value: Sendable {}
-extension NumberBins: RandomAccessCollection {
+extension NumberBins: Collection {
   public typealias Element = ChartBinRange<Value>
   public typealias Index = Int
   public var startIndex: Int { 0 }
   public var endIndex: Int { Swift.max(0, thresholds.count - 1) }
+  public func index(after i: Int) -> Int { i + 1 }
   public subscript(position: Int) -> ChartBinRange<Value> { ChartBinRange(thresholds[position], thresholds[position + 1], isLast: position == thresholds.count - 2) }
 }
 /// Round steps over all from a to b. The ends are never inside of it, however they were rounded: each value is in a bin.
@@ -81,7 +81,7 @@ extension NumberBins where Value: BinaryInteger {
   }
 }
 
-public struct DateBins: Equatable, Hashable, Sendable {
+public struct DateBins: Equatable, Sendable {
   public private(set) var thresholds: [Date]
   public init(thresholds: [Date]) { self.thresholds = thresholds }
   public init(timeInterval: TimeInterval, range: ClosedRange<Date>) {
@@ -105,10 +105,11 @@ public struct DateBins: Equatable, Hashable, Sendable {
   }
   public func index(for value: Date) -> Int { bin(value, thresholds) }
 }
-extension DateBins: RandomAccessCollection {
+extension DateBins: Collection {
   public typealias Element = ChartBinRange<Date>
   public typealias Index = Int
   public var startIndex: Int { 0 }
   public var endIndex: Int { Swift.max(0, thresholds.count - 1) }
+  public func index(after i: Int) -> Int { i + 1 }
   public subscript(position: Int) -> ChartBinRange<Date> { ChartBinRange(thresholds[position], thresholds[position + 1], isLast: position == thresholds.count - 2) }
 }

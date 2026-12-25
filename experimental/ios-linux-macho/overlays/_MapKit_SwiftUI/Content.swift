@@ -69,6 +69,11 @@ extension ForEach: MapContent where Content: MapContent {
     @MainActor public init(_ data: Data, @MapContentBuilder content: @escaping (Data.Element) -> Content) where ID == Data.Element.ID, Data.Element: Identifiable { self = .create(data, content: content) }
     public var body: Never { noBody() }
 }
+extension Group: MapContent where Content: MapContent {
+    @MainActor public init(@MapContentBuilder content: () -> Content) { self.init(_apx: content()) }
+    public var body: Never { noBody() }
+}
+extension Group: Placed where Content: MapContent { var items: [Item] { _MapKit_SwiftUI.items(of: _apxContent) } }
 extension ForEach: DynamicMapContent where Content: MapContent {}
 extension ForEach: Placed where Content: MapContent { var items: [Item] { data.flatMap { _MapKit_SwiftUI.items(of: content($0)) } } }
 
@@ -146,7 +151,7 @@ public struct MapPolygon: MapContent, Placed {
     public init(points: [MKMapPoint]) { polygon = MKPolygon(points: points, count: points.count) }
 }
 public struct MapPolyline: MapContent, Placed {
-    public struct ContourStyle: Hashable, Sendable {
+    public struct ContourStyle: Sendable {
         let isGeodesic: Bool
         public static var straight: Self { Self(isGeodesic: false) }
         public static var geodesic: Self { Self(isGeodesic: true) }

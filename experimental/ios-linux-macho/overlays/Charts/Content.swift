@@ -79,6 +79,12 @@ public struct BuilderPair<First, Second> { let first: First, second: Second }
 }
 
 extension BuilderEmpty: ChartContent { public typealias Body = Never; public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { .init() } }
+extension EmptyView: ChartContent { public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { .init() } }
+extension TupleContent: ChartContent where repeat each Content: ChartContent {
+  public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs {
+    BuilderTuple._collectChartContent(content: BuilderTuple(repeat each content.content), inputs: inputs)
+  }
+}
 extension BuilderPair: ChartContent where First: ChartContent, Second: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs {

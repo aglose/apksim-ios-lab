@@ -48,15 +48,14 @@ public struct MapCameraPosition: Equatable {
         }
     }
 }
-public struct MapCameraBounds: Equatable {
+public struct MapCameraBounds {
     let center: MKCoordinateRegion?, rect: MKMapRect?, minimum: Double?, maximum: Double?
     public init(centerCoordinateBounds: MKCoordinateRegion, minimumDistance: Double? = nil, maximumDistance: Double? = nil) { center = centerCoordinateBounds; rect = nil; minimum = minimumDistance; maximum = maximumDistance }
     public init(centerCoordinateBounds: MKMapRect, minimumDistance: Double? = nil, maximumDistance: Double? = nil) { center = nil; rect = centerCoordinateBounds; minimum = minimumDistance; maximum = maximumDistance }
     public init(minimumDistance: Double? = nil, maximumDistance: Double? = nil) { center = nil; rect = nil; minimum = minimumDistance; maximum = maximumDistance }
-    public static func == (a: Self, b: Self) -> Bool { a.minimum == b.minimum && a.maximum == b.maximum && String(describing: a.center) == String(describing: b.center) && String(describing: a.rect) == String(describing: b.rect) }
 }
 public struct MapCameraUpdateContext { public let camera: MapCamera, region: MKCoordinateRegion, rect: MKMapRect }
-public struct MapCameraUpdateFrequency: Hashable, Sendable {
+public struct MapCameraUpdateFrequency: Sendable {
     let isContinuous: Bool
     public static var onEnd: Self { Self(isContinuous: false) }
     public static var continuous: Self { Self(isContinuous: true) }
@@ -70,7 +69,10 @@ public struct MapInteractionModes: OptionSet, Sendable {
     public static let rotate = Self(rawValue: 8)
     public static let all: Self = [.pan, .zoom, .pitch, .rotate]
 }
-public struct PointOfInterestCategories: Equatable {
+public struct PointOfInterestCategories: ExpressibleByArrayLiteral {
+    public init(arrayLiteral elements: MKPointOfInterestCategory...) { self = .including(elements) }
+    private init(isAll: Bool, names: [MKPointOfInterestCategory]) { self.isAll = isAll; self.names = names }
+    var isEverything: Bool { isAll && names.isEmpty }
     let isAll: Bool, names: [MKPointOfInterestCategory]
     public static var all: Self { Self(isAll: true, names: []) }
     public static var excludingAll: Self { Self(isAll: false, names: []) }
@@ -80,13 +82,13 @@ public struct PointOfInterestCategories: Equatable {
     public static func excluding(_ categories: MKPointOfInterestCategory...) -> Self { excluding(categories) }
 }
 public struct MapStyle {
-    public struct Elevation: Hashable, Sendable {
+    public struct Elevation: Sendable {
         let name: String
         public static var automatic: Self { Self(name: "automatic") }
         public static var flat: Self { Self(name: "flat") }
         public static var realistic: Self { Self(name: "realistic") }
     }
-    public struct StandardEmphasis: Hashable, Sendable {
+    public struct StandardEmphasis: Sendable {
         let isMuted: Bool
         public static var automatic: Self { Self(isMuted: false) }
         public static var muted: Self { Self(isMuted: true) }
@@ -94,8 +96,8 @@ public struct MapStyle {
     let type: MKMapType, traffic: Bool
     init(_ t: MKMapType, _ e: Elevation, _ p: PointOfInterestCategories, _ traffic: Bool) {
         type = t; self.traffic = traffic
-        if e == .realistic { gap("realistic elevation") }
-        if p != .all { gap("choosing points of interest") }
+        if e.name == "realistic" { gap("realistic elevation") }
+        if !p.isEverything { gap("choosing points of interest") }
     }
     public static var standard: Self { standard() }
     public static func standard(elevation: Elevation = .automatic, emphasis: StandardEmphasis = .automatic, pointsOfInterest: PointOfInterestCategories = .all, showsTraffic: Bool = false) -> Self { Self(emphasis.isMuted ? .mutedStandard : .standard, elevation, pointsOfInterest, showsTraffic) }
