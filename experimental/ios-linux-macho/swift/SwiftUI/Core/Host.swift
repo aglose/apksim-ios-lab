@@ -214,7 +214,8 @@ public final class _ApxHost {
       actions = []
       if round == 9 { for a in now { again.insert("\(a.element.phase)") } }
       for a in now { a.element.run() }
-      if waiting.isEmpty && following.isEmpty && actions.isEmpty && !needsLayout && stale.isEmpty && !rootIsStale && !looks { scheduled = false; updated?(); return }
+      // A change that came while this one was taken in is over as well, but not told so: whoever waits for its end would wait for the next change, which would get its animation.
+      if coming == nil && waiting.isEmpty && following.isEmpty && actions.isEmpty && !needsLayout && stale.isEmpty && !rootIsStale && !looks { scheduled = false; updated?(); return }
     }
     _apxGap("an update that changes state each time")
     if !_apxSaidLoop.contains(again) { _apxSaidLoop.insert(again); _apxNote("SwiftUI: what goes round in it: \(again.sorted().joined(separator: ", "))") }

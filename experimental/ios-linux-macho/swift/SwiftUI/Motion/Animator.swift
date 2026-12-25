@@ -97,7 +97,8 @@ final class _ApxValueRun<V: Animatable>: _ApxAnimator.Run {
       var c = parts[i].context; c.isLogicallyComplete = false
       if a.shouldMerge(previous: parts[i].animation, value: parts[i].change, time: now - began, context: &c) {
         p.context = c; p.change += parts[i].left; p.left = p.change
-        for g in parts[i].groups where g.waitsForRemoval { g.enter(); p.groups.append(g) }
+        // UNDOCUMENTED: into a round that comes again for ever they do not follow, or they would never be told.
+        if !t.groups.contains(where: \.isEndless) { for g in parts[i].groups where g.waitsForRemoval { g.enter(); p.groups.append(g) } }
         parts[i].change = .zero; parts[i].left = .zero        // it only counts the time for those that wait for it
       }
     }
