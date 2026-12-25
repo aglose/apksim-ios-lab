@@ -3,7 +3,7 @@
 #import <AVFoundation/AVBase.h>
 #import <AVFoundation/AVFAudio.h>
 NS_ASSUME_NONNULL_BEGIN
-// ---- Assets: what files say about themselves. There is no decoder for their pictures and samples. ----
+// ---- Assets: what files say about themselves. Their pictures and samples need the plugin "video". ----
 typedef NS_ENUM(NSInteger, AVKeyValueStatus) {
   AVKeyValueStatusUnknown,
   AVKeyValueStatusLoading,

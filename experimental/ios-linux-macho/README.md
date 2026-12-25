@@ -271,9 +271,16 @@ The Objective-C checks need no Swift libraries.
   not there. CheckText and CheckUIRest cover it.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
-- **Films and sounds** (AVPlayer) play without their pictures: there is no decoder in this build, and no loudspeaker. Time passes, items get ready, end,
+- **Films' pictures** need the [plugin](PLUGINS.md) [`video`](plugins/video/README.md), FFmpeg's decoders for H.264, AAC and MP3, and for HEVC and VP9 when it is
+  built with them. With it `AVPlayerLayer`, `AVPlayerViewController` and SwiftUI's `VideoPlayer` show the picture of the time that the player is at, turned, cut
+  to its clean aperture and in its own colours; one that comes too late is left out. `AVPlayerItemVideoOutput`, `AVAssetImageGenerator`, `AVAssetReader` (samples as
+  they are, pictures, and sounds as PCM) and `VTDecompressionSession` work too. Of a film only the pictures that the decoder needs are kept, however long it is (a 1080p one of a minute: 160 MB for the whole process), and a `shot` waits for the
+  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
+  than BGRA, 420v, 420f and x420. There is no `AVSampleBufferDisplayLayer` and no `AVAssetReaderAudioMixOutput`, and AVAudioFile and AVAudioConverter do not use the decoders.
+  `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
+- **Films and sounds** (AVPlayer) play without the plugin as well, but for their pictures. Nobody hears them either way, as there is no loudspeaker. Time passes, items get ready, end,
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
-  would be, with the line "No video decoder: H.264 1280x720" and a gap in the log. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
+  would be, with the line "No video decoder: H.264 1280x720" and a gap in the log that names the plugin. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
   fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. From a server only the parts that are needed are
   asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
   of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Films on the
@@ -283,15 +290,15 @@ The Objective-C checks need no Swift libraries.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
   `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
   and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
-  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video, for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
-  `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound`. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
+  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files), for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
+  `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
   five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
   server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
   and tags, with limits for memory and time.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
-  size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
-  answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
+  size read from H.264 parameter sets) and sample buffers work on plain memory. There is no video encoder, and a decoder only with
+  the plugin `video`: VideoToolbox answers that none was found. Audio units are not found either, and `AudioConverterNew` refuses, both
   with a gap. CheckMediaBuffers covers them.
 - **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
   with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
@@ -365,6 +372,7 @@ python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py r
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
+python3 tests/video.py                # the plugin `video`: damaged films with the sanitizers, and arm64's decoders against this machine's
 python3 tests/bonjour.py              # the services of runtime/bonjour.c, which one process rewrites while others look; the same
 python3 swift/check_swiftui.py        # the names that apps import of SwiftUI; tests/layouts.py compares its layouts with Xcode's
 SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on Linux itself, without the runner

@@ -115,12 +115,13 @@ COPY --from=opengl-checked /plugins/ /
 # FFmpeg's decoders, cross-compiled with the libraries of `dev`. The sources (11 MB, checked by SHA-256) are a layer that only build.py changes.
 # Which decoders: --build-arg VIDEO_DECODERS=h264,hevc,vp9 --build-arg AUDIO_DECODERS=aac,mp3float, as in docker/Dockerfile.
 FROM tools AS video-files
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates make xz-utils && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gcc libc6-dev make xz-utils && rm -rf /var/lib/apt/lists/*
 COPY experimental/ios-linux-macho/plugins/video/build.py plugins/video/
 RUN python3 plugins/video/build.py --fetch
 COPY --from=dev /usr/include/ /arm64/usr/include/
 COPY --from=dev /usr/lib/aarch64-linux-gnu/ /arm64/usr/lib/aarch64-linux-gnu/
 COPY --from=dev /usr/lib/gcc/ /arm64/usr/lib/gcc/
+COPY --from=dev /usr/lib/ld-linux-aarch64.so.1 /arm64/usr/lib/
 COPY LICENSE /src/
 COPY experimental/ios-linux-macho/runtime/media_decoder.h runtime/
 COPY experimental/ios-linux-macho/plugins/video/ plugins/video/

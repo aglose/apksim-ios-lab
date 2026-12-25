@@ -190,10 +190,10 @@ apksim serve --apps ./builds
   [design](../experimental/ios-linux-macho/swift/SwiftUI/DESIGN.md#8-how-far-it-is) has the list and what became of each app.
 - **Refused at start, with the reason:** encrypted App Store builds, simulator builds, apps built with the C++ library of iOS 6.
 - **Plugins:** what is large or has a licence question of its own is not in the image but in a folder that you add, and `--plugin opengl` or
-  `APKSIM_IOS_PLUGINS=opengl` switches it on. It is opened when the app first needs it. The first is `opengl`, Mesa's software renderer
-  (152 MB) for apps that draw with OpenGL ES; without it the gap names the plugin. A plugin is trusted code, as a program that you
+  `APKSIM_IOS_PLUGINS=opengl` switches it on. It is opened when the app first needs it. There are `opengl`, Mesa's software renderer
+  (152 MB) for apps that draw with OpenGL ES, and `video`, FFmpeg's decoders (3 MB) for the pictures of films; without them the gap names the plugin. A plugin is trusted code, as a program that you
   install. [PLUGINS.md](../experimental/ios-linux-macho/PLUGINS.md) says how to add one and how to write one.
-- **Not there:** Metal (the one Flutter app tried ended for want of it), web sockets, video. A web view shows only the text of a page, a map
+- **Not there:** Metal (the one Flutter app tried ended for want of it), web sockets, sound that is heard. A web view shows only the text of a page, a map
   only what the app puts on it. Widgets, Live Activities and Siri never run. The first use of anything missing is logged as
   `[apksim] gap: ...`, and the `gaps` command lists them all, so a test can tell a gap of the runner from a fault of
   the app.

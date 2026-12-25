@@ -45,10 +45,10 @@ Or keep the runner's image as it is and mount the folder (`--output type=local,d
 | Plugin | Capability | Form | Holds |
 |---|---|---|---|
 | `opengl` | `opengles` | library | Mesa's software renderer with LLVM: 47 MB to fetch, 152 MB on disk ([more](frameworks/OpenGLES/README.md)) |
-| `video` | `media-decoder` | library | FFmpeg's decoders, chosen when it is built: `VIDEO_DECODERS`, `AUDIO_DECODERS`, as for the Android image |
+| `video` | `media-decoder` | library | FFmpeg's decoders for H.264, AAC and MP3, with HEVC and VP9 if `VIDEO_DECODERS` says so, as for the Android image: 3.1 MB ([more](plugins/video/README.md)) |
 | `web` | `web-engine` | helper | WPE WebKit, unmodified |
 
-`opengl` is there. `video` and `web` are planned: the runner accepts plugins with their capabilities, and nothing in it asks for one yet.
+`opengl` and `video` are there. `web` is planned: the runner accepts a plugin with its capability, and nothing in it asks for one yet.
 
 ## Write one
 
