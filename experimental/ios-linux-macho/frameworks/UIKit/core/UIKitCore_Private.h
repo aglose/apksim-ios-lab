@@ -27,6 +27,7 @@
   UITraitCollection *_told;  // the traits it was made with, or was last told of
   UIViewTintAdjustmentMode _tintMode;
   UISemanticContentAttribute _semantic;
+  char _direction;  // 0, or 1 + the layout direction that it and what is in it has (ApxViewSetDirection)
   id _apxLayoutState;
   __unsafe_unretained UIViewController *_controller;
   unsigned _interaction : 1, _multiTouch : 1, _exclusive : 1, _resizesSubviews : 1, _clearsContext : 1,
@@ -96,8 +97,12 @@ int ApxScreenResize(const char *spec);  // the same for a running app
 // UIKit/vc: tells the windows' controllers, while the screen is still the old one. Call the result after the change.
 void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInterfaceOrientation to))(void);
 const char *ApxScreenDeviceName(void);
+const char *ApxTextSizeName(void);  // of the user's text size, as `simctl ui` calls it
+BOOL ApxSetTextSize(const char *name);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
+// SwiftUI's environment says where lines begin for a part of the screen: the trait of this view and of what is in it.
+void ApxViewSetDirection(UIView *view, UITraitEnvironmentLayoutDirection direction);
 // Makes t the current one until what this returns is put back: nil for the app's own, which may change meanwhile.
 UITraitCollection *ApxSwapTraits(UITraitCollection *t);
 

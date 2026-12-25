@@ -357,6 +357,8 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
   // Below the title it keeps to the top; as the title itself it is in the middle.
   if (below) side = apx_side_margin(b.size.width);
   _promptLabel.frame = CGRectMake(8, 4, b.size.width - 16, top ? 15 : 0);
+  BOOL rtl = apx_right_to_left(self);  // then all of it is worked out from the right, and seen in a mirror
+  if (rtl) safe = UIEdgeInsetsMake(safe.top, safe.right, safe.bottom, safe.left);
   double row = b.size.height - scope - top, h = MIN(36, row), left = safe.left + side,
          right = b.size.width - safe.right - side;
   if (below) row = MIN(row, 38);
@@ -367,5 +369,10 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
   }
   _searchField.frame = CGRectMake(left, top + (row - h) / 2, MAX(0, right - left), h);
   _scopes.frame = CGRectMake(left, b.size.height - 38, b.size.width - safe.left - safe.right - 2 * side, 31);
+  if (!rtl) return;
+  for (UIView *v in _showsCancelButton ? @[ _searchField, _cancelButton ] : @[ _searchField ])
+    v.frame = CGRectMake(b.size.width - CGRectGetMaxX(v.frame), v.frame.origin.y, v.frame.size.width, v.frame.size.height);
+  if (_scopes)
+    _scopes.frame = CGRectOffset(_scopes.frame, safe.right - safe.left, 0);
 }
 @end

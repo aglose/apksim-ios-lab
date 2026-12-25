@@ -132,8 +132,7 @@ UITraitCollection *ApxMainTraits(void) {
   BOOL wide = UIInterfaceOrientationIsLandscape(ApxOrientation);
   if (!gTextSize) gTextSize = UIContentSizeCategoryLarge;
   const char *locale = apx_param("locale");
-  BOOL rtl =
-      locale && (strncmp(locale, "ar", 2) == 0 || strncmp(locale, "he", 2) == 0 || strncmp(locale, "fa", 2) == 0);
+  BOOL rtl = locale && [NSLocale characterDirectionForLanguage:@(locale)] == NSLocaleLanguageDirectionRightToLeft;
   UITraitCollection *t = [UITraitCollection traitCollectionWithTraits:^(id<UIMutableTraits> m) {
     m.userInterfaceIdiom = gModel.pad ? UIUserInterfaceIdiomPad : UIUserInterfaceIdiomPhone;
     m.userInterfaceStyle = gStyle;
@@ -164,6 +163,39 @@ void ApxTraitsUpdate(void (^change)(void)) {
   if ([ApxMainTraits() isEqual:before]) return;
   ApxCASetDirty();
   for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
+}
+// The names are those of `simctl ui DEVICE content_size`.
+static NSArray<NSArray<NSString *> *> *textSizes(void) {
+  return @[
+    @[ @"extra-small", UIContentSizeCategoryExtraSmall ], @[ @"small", UIContentSizeCategorySmall ],
+    @[ @"medium", UIContentSizeCategoryMedium ], @[ @"large", UIContentSizeCategoryLarge ],
+    @[ @"extra-large", UIContentSizeCategoryExtraLarge ],
+    @[ @"extra-extra-large", UIContentSizeCategoryExtraExtraLarge ],
+    @[ @"extra-extra-extra-large", UIContentSizeCategoryExtraExtraExtraLarge ],
+    @[ @"accessibility-medium", UIContentSizeCategoryAccessibilityMedium ],
+    @[ @"accessibility-large", UIContentSizeCategoryAccessibilityLarge ],
+    @[ @"accessibility-extra-large", UIContentSizeCategoryAccessibilityExtraLarge ],
+    @[ @"accessibility-extra-extra-large", UIContentSizeCategoryAccessibilityExtraExtraLarge ],
+    @[ @"accessibility-extra-extra-extra-large", UIContentSizeCategoryAccessibilityExtraExtraExtraLarge ]
+  ];
+}
+const char *ApxTextSizeName(void) {
+  for (NSArray<NSString *> *s in textSizes())
+    if ([s[1] isEqual:ApxMainTraits().preferredContentSizeCategory]) return s[0].UTF8String;
+  return "";
+}
+BOOL ApxSetTextSize(const char *name) {
+  for (NSArray<NSString *> *s in textSizes()) {
+    if (strcmp(s[0].UTF8String, name)) continue;
+    if (!strcmp(name, ApxTextSizeName())) return YES;
+    ApxTraitsUpdate(^{ gTextSize = s[1]; });
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:UIContentSizeCategoryDidChangeNotification
+                      object:[UIApplication sharedApplication]
+                    userInfo:@{UIContentSizeCategoryNewValueKey : s[1]}];
+    return YES;
+  }
+  return NO;
 }
 typedef struct { Model model; double scale; UIInterfaceOrientation orientation; } Screen;
 static void setScreen(Screen s) {

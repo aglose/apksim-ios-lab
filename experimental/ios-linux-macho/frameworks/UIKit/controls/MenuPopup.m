@@ -47,6 +47,9 @@
     _source = source;
     _from = from;
     _chosen = [chosen copy];
+    self.semanticContentAttribute = source.semanticContentAttribute;
+    if (apx_right_to_left(self) != apx_right_to_left(source))  // a source in a part of the screen with its own
+      ApxViewSetDirection(self, source.traitCollection.layoutDirection);
     _panel = [[UIView alloc] initWithFrame:CGRectZero];
     _panel.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
       return [UIColor colorWithWhite:t.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.15 : 0.97 alpha:0.98];
@@ -117,15 +120,14 @@
   [self _apxCollect:menu into:rows];
   while (rows.lastObject == NSNull.null) [rows removeLastObject];
   double w = 250, y = 0;
+  BOOL rtl = apx_right_to_left(self);
   BOOL marks = NO;
   for (id e in rows) marks |= [e isKindOfClass:[UIAction class]] && ((UIAction *)e).state != UIMenuElementStateOff;
   if (menu.title.length) {
-    UILabel *head = [[UILabel alloc] initWithFrame:CGRectMake(16, 0, w - 32, 30)];
-    head.text = menu.title;
-    head.font = [UIFont systemFontOfSize:13];
-    head.textColor = UIColor.secondaryLabelColor;
+    UILabel *head = [self _apxText:menu.title style:UIFontTextStyleFootnote color:UIColor.secondaryLabelColor
+                                at:CGRectMake(16, 0, w - 32, 30)];
     [_scroll addSubview:head];
-    y = 30;
+    y = CGRectGetMaxY(head.frame);
   }
   for (NSUInteger i = 0; i < rows.count; i++) {
     id e = rows[i];
@@ -138,31 +140,46 @@
     }
     y += [self _apxAddRow:e at:y width:w marks:marks line:i + 1 < rows.count && rows[i + 1] != NSNull.null];
   }
+  if (rtl)
+    for (UIView *row in _scroll.subviews)  // the marks are on the right then, and the pictures on the left
+      for (UIView *v in [row isKindOfClass:[ApxMenuRow class]] ? row.subviews : @[ row ])
+        v.frame = CGRectOffset(v.frame, w - CGRectGetMaxX(v.frame) - v.frame.origin.x, 0);
   _scroll.contentSize = CGSizeMake(w, y);
   [self _apxPlace:CGSizeMake(w, y)];
+}
+// As high as its lines are at the text size of the user, and at least as `r`.
+// UNDOCUMENTED: into how many lines a long title goes: here all of it is shown.
+- (UILabel *)_apxText:(NSString *)text style:(UIFontTextStyle)style color:(UIColor *)color at:(CGRect)r {
+  UILabel *l = [[UILabel alloc] initWithFrame:r];
+  l.text = text;
+  l.font = [UIFont preferredFontForTextStyle:style compatibleWithTraitCollection:self.traitCollection];
+  l.textColor = color;
+  l.numberOfLines = 0;
+  r.size.height = MAX(r.size.height, [l sizeThatFits:CGSizeMake(r.size.width, 1e5)].height);
+  l.frame = r;
+  return l;
 }
 - (double)_apxAddRow:(UIMenuElement *)e at:(double)y width:(double)w marks:(BOOL)marks line:(BOOL)line {
   UIAction *action = [e isKindOfClass:[UIAction class]] ? (UIAction *)e : nil;
   BOOL off = action.attributes & UIMenuElementAttributesDisabled,
        red = action.attributes & UIMenuElementAttributesDestructive;
   UIColor *color = off ? UIColor.tertiaryLabelColor : red ? UIColor.systemRedColor : UIColor.labelColor;
-  double h = e.subtitle.length ? 58 : 44, left = marks ? 34 : 16;
-  ApxMenuRow *row = [[ApxMenuRow alloc] initWithFrame:CGRectMake(0, y, w, h)];
+  double left = marks ? 34 : 16;
+  ApxMenuRow *row = [[ApxMenuRow alloc] initWithFrame:CGRectZero];
   row.element = e;
   row.enabled = !off;
   [row addTarget:self action:@selector(_apxTapped:) forControlEvents:UIControlEventTouchUpInside];
-  UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(left, e.subtitle.length ? 9 : 11, w - left - 48, 22)];
-  title.text = e.title;
-  title.font = [UIFont systemFontOfSize:17];
-  title.textColor = color;
+  UILabel *title = [self _apxText:e.title style:UIFontTextStyleBody color:color
+                               at:CGRectMake(left, e.subtitle.length ? 9 : 11, w - left - 48, 22)];
   [row addSubview:title];
+  double h = CGRectGetMaxY(title.frame) + 11;
   if (e.subtitle.length) {
-    UILabel *more = [[UILabel alloc] initWithFrame:CGRectMake(left, 31, w - left - 48, 18)];
-    more.text = e.subtitle;
-    more.font = [UIFont systemFontOfSize:13];
-    more.textColor = UIColor.secondaryLabelColor;
+    UILabel *more = [self _apxText:e.subtitle style:UIFontTextStyleFootnote color:UIColor.secondaryLabelColor
+                                at:CGRectMake(left, CGRectGetMaxY(title.frame), w - left - 48, 18)];
     [row addSubview:more];
+    h = CGRectGetMaxY(more.frame) + 9;
   }
+  row.frame = CGRectMake(0, y, w, h);
   UIImage *image = action ? action.image : e.image ?: apx_glyph(ApxGlyphChevronForward, 14);
   if (image) {
     UIImageView *v = [[UIImageView alloc] initWithFrame:CGRectMake(w - 44, (h - 28) / 2, 28, 28)];

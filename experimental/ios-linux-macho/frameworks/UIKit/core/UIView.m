@@ -49,26 +49,48 @@ UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style) {
   }
   return made[style];
 }
+static BOOL gDirections;  // some view has a direction of its own
+static UITraitCollection *withDirection(UITraitCollection *t, UITraitEnvironmentLayoutDirection d) {
+  if (d == UITraitEnvironmentLayoutDirectionUnspecified || d == t.layoutDirection) return t;
+  static UITraitCollection *from[4], *made[4];  // the last ones: light and dark, from the left and from the right
+  int i = (t.userInterfaceStyle == UIUserInterfaceStyleDark) * 2 + (d == UITraitEnvironmentLayoutDirectionRightToLeft);
+  if (from[i] != t) {
+    from[i] = t;
+    made[i] = [t traitCollectionByModifyingTraits:^(id<UIMutableTraits> m) { m.layoutDirection = d; }];
+  }
+  return made[i];
+}
 UITraitCollection *ApxTraitsOfView(UIView *view) {
   UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
+  UITraitEnvironmentLayoutDirection direction = UITraitEnvironmentLayoutDirectionUnspecified;
   UITraitCollection *more = nil;  // from the controllers' parents; the innermost wins
   for (UIView *v = view; v; v = v->_superview) {
     if (!style) style = v->_overrideStyle ?: v->_controller ? v->_controller.overrideUserInterfaceStyle : 0;
-    if (style && !apx_vc_overrides_traits) break;
+    if (v->_direction && direction == UITraitEnvironmentLayoutDirectionUnspecified) direction = v->_direction - 1;
+    if (style && !apx_vc_overrides_traits && (!gDirections || direction != UITraitEnvironmentLayoutDirectionUnspecified))
+      break;
     UITraitCollection *t = v->_controller && apx_vc_overrides_traits ? apx_vc_override_traits(v->_controller) : nil;
     if (!t) continue;
     if (!style) style = t.userInterfaceStyle;
+    if (direction == UITraitEnvironmentLayoutDirectionUnspecified) direction = t.layoutDirection;
     more = more ? [UITraitCollection traitCollectionWithTraitsFromCollections:@[ t, more ]] : t;
   }
   UITraitCollection *base = ApxTraitsWithStyle(style);
-  if (!more) return base;
+  if (!more) return withDirection(base, direction);
   static UITraitCollection *from, *with, *made;  // the last one, for the many views of one controller
   if (from != base || with != more) {
     from = base, with = more;
     made = [[UITraitCollection traitCollectionWithTraitsFromCollections:@[ base, more ]]
         traitCollectionByModifyingTraits:^(id<UIMutableTraits> m) { m.userInterfaceStyle = base.userInterfaceStyle; }];
   }
-  return made;
+  return withDirection(made, direction);
+}
+void ApxViewSetDirection(UIView *v, UITraitEnvironmentLayoutDirection d) {
+  if (v->_direction == d + 1) return;
+  BOOL same = v.traitCollection.layoutDirection == d;
+  v->_direction = (char)(d + 1);
+  gDirections = YES;
+  if (!same) [v _apxTraitsChanged:ApxMainTraits()];
 }
 
 @interface ApxTraitRegistration : NSObject <UITraitChangeRegistration> {
@@ -871,7 +893,11 @@ static void releaseFirstResponder(UIView *v) {
                                                          : UIUserInterfaceLayoutDirectionLeftToRight;
 }
 - (UIUserInterfaceLayoutDirection)effectiveUserInterfaceLayoutDirection {
-  return [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:_semantic];
+  if (_semantic != UISemanticContentAttributeUnspecified || !(gDirections || apx_vc_overrides_traits))
+    return [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:_semantic];
+  return ApxTraitsOfView(self).layoutDirection == UITraitEnvironmentLayoutDirectionRightToLeft
+             ? UIUserInterfaceLayoutDirectionRightToLeft
+             : UIUserInterfaceLayoutDirectionLeftToRight;
 }
 - (BOOL)canBecomeFocused {
   return NO;
@@ -906,6 +932,10 @@ static void releaseFirstResponder(UIView *v) {
   UITraitCollection *current = ApxSwapTraits(now);
   [self _apxResolveColors];
   [self setNeedsDisplay];
+  if (before.layoutDirection != now.layoutDirection) {
+    apx_layout_geometry_changed(self);
+    [self setNeedsLayout];
+  }
   if ([before hasDifferentColorAppearanceComparedToTraitCollection:now]) [self tintColorDidChange];
   [_controller traitCollectionDidChange:before];
   [self traitCollectionDidChange:before];

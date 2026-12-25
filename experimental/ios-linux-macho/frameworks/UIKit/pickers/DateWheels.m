@@ -233,7 +233,7 @@ static const NSCalendarUnit PARTS = NSCalendarUnitEra | NSCalendarUnitYear | NSC
 
 // ---- The wheels' texts and turns ----
 
-static NSString *filled(NSString *pattern, unichar letter, NSInteger number) {  // "d日" -> "15日"
+static NSString *filled(NSString *pattern, unichar letter, NSString *number) {  // "d日" -> "15日"
   NSMutableString *s = [NSMutableString string];
   BOOL quoted = NO, done = NO;
   for (NSUInteger i = 0; i < pattern.length; i++) {
@@ -243,12 +243,11 @@ static NSString *filled(NSString *pattern, unichar letter, NSInteger number) {  
     } else if (quoted || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
       [s appendFormat:@"%C", c];
     } else if (c == letter && !done) {
-      [s appendFormat:@"%ld", (long)number];
+      [s appendString:number];
       done = YES;
     }
   }
-  return done ? [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]
-              : [NSString stringWithFormat:@"%ld", (long)number];
+  return done ? [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] : number;
 }
 - (NSString *)_apxTitle:(unichar)kind row:(NSInteger)row {
   UIDatePicker *p = _picker;
@@ -269,18 +268,18 @@ static NSString *filled(NSString *pattern, unichar letter, NSInteger number) {  
       return [[p _apxText:day template:@"EEEMMMd"] stringByReplacingOccurrencesOfString:@"," withString:@""];
     }
     case 'M': return v < (NSInteger)_months.count ? _months[(NSUInteger)v] : @"";
-    case 'd': return filled(_dayPattern, 'd', v + 1);
-    case 'y': return filled(_yearPattern, 'y', v);
+    case 'd': return filled(_dayPattern, 'd', apx_number(v + 1, 1, [p _apxLocale]));
+    case 'y': return filled(_yearPattern, 'y', apx_number(v, 1, [p _apxLocale]));
     case 'h': {
-      if ([_hourPattern containsString:@"HH"]) return [NSString stringWithFormat:@"%02ld", (long)v];
-      if ([_hourPattern containsString:@"H"]) return [NSString stringWithFormat:@"%ld", (long)v];
-      if ([_hourPattern containsString:@"K"]) return [NSString stringWithFormat:@"%ld", (long)(v % 12)];
-      return [NSString stringWithFormat:@"%ld", (long)(v % 12 ?: 12)];
+      if ([_hourPattern containsString:@"HH"]) return apx_number(v, 2, [p _apxLocale]);
+      if ([_hourPattern containsString:@"H"]) return apx_number(v, 1, [p _apxLocale]);
+      if ([_hourPattern containsString:@"K"]) return apx_number(v % 12, 1, [p _apxLocale]);
+      return apx_number(v % 12 ?: 12, 1, [p _apxLocale]);
     }
-    case 'm': return [NSString stringWithFormat:@"%02ld", (long)v];
+    case 'm': return apx_number(v, 2, [p _apxLocale]);
     case 'a': return v ? [p _apxCalendar].PMSymbol : [p _apxCalendar].AMSymbol;
   }
-  return [NSString stringWithFormat:@"%ld", (long)v];
+  return apx_number(v, 1, [p _apxLocale]);
 }
 - (NSAttributedString *)pickerView:(UIPickerView *)v attributedTitleForRow:(NSInteger)row forComponent:(NSInteger)i {
   unichar kind = [_kinds characterAtIndex:(NSUInteger)i];
