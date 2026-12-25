@@ -54,6 +54,10 @@ import SwiftUI
     check(language == "deu", "language")
     let characteristics = try await asset.load(.availableMediaCharacteristicsWithMediaSelectionOptions)
     print("note characteristics with options: \(characteristics.map(\.rawValue))")
+    let group = try await asset.loadMediaSelectionGroup(for: .audible)
+    check(group == nil && asset.mediaSelectionGroup(forMediaCharacteristic: .audible) == nil, "no choice of sounds")
+    let absent = try await asset.loadTrack(withTrackID: 77), there = try await asset.loadTrack(withTrackID: audio[0].trackID)
+    check(absent == nil && there == audio[0], "tracks by their number")
   }
 
   static func metadata() async throws {
@@ -65,6 +69,8 @@ import SwiftUI
     let artist = AVMetadataItem.metadataItems(from: common, filteredByIdentifier: .commonIdentifierArtist).first
     let (name, value) = try await (artist?.load(.stringValue), artist?.load(.value))
     check(name == "Nobody" && value as? String == "Nobody", "artist")
+    let itunes = try await asset.loadMetadata(for: .iTunesMetadata)
+    check(itunes.count >= 2 && itunes.count == asset.metadata(forFormat: .iTunesMetadata).count, "metadata of one format")
   }
 
   static func failures() async {
@@ -114,6 +120,17 @@ import SwiftUI
     check(["item.status 1", "rate 1.0", "rate 0.0", "timeControlStatus 0"].allSatisfy(diary.said.contains), "observers")
     print("note the order: \(diary.said.joined(separator: ", "))")
     kept.removeAll()
+
+    // A film that goes away in the middle of a seek, or before it was ready: the call comes back all the same.
+    async let gone = player.seek(to: .zero)
+    try? await Task.sleep(nanoseconds: 1_000_000)
+    player.replaceCurrentItem(with: AVPlayerItem(url: url.appendingPathExtension("absent")))
+    _ = await gone
+    async let never = player.seek(to: CMTime(value: 1, timescale: 1))
+    await Task.yield()
+    player.replaceCurrentItem(with: nil)
+    let last = await never
+    check(!last, "a seek that is given up")
   }
 }
 
@@ -137,7 +154,9 @@ struct Pages: View {
     }
     .task {
       await Checks.all()
-      player = AVPlayer(url: Checks.url)
+      let one = AVPlayer(url: Checks.url)
+      one.defaultRate = 0.1  // half a minute, for check.py to find its buttons in
+      player = one
     }
   }
 }

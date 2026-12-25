@@ -196,8 +196,9 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 - (nullable AVAssetTrack *)trackWithTrackID:(CMPersistentTrackID)trackID;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaType:(AVMediaType)mediaType;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic;
+// _Nullable_result: that there is none is an answer, and no error; `async` functions return an optional.
 - (void)loadTrackWithTrackID:(CMPersistentTrackID)trackID
-           completionHandler:(void (^)(AVAssetTrack *_Nullable, NSError *_Nullable))completionHandler API_AVAILABLE(ios(15.0));
+           completionHandler:(void (^)(AVAssetTrack *_Nullable_result, NSError *_Nullable))completionHandler API_AVAILABLE(ios(15.0));
 - (void)loadTracksWithMediaType:(AVMediaType)mediaType
               completionHandler:(void (^)(NSArray<AVAssetTrack *> *_Nullable, NSError *_Nullable))completionHandler API_AVAILABLE(ios(15.0));
 - (void)loadTracksWithMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic
@@ -223,7 +224,7 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @property (nonatomic, readonly) NSArray<AVMediaCharacteristic> *availableMediaCharacteristicsWithMediaSelectionOptions;
 - (nullable AVMediaSelectionGroup *)mediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic;
 - (void)loadMediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic
-                                    completionHandler:(void (^)(AVMediaSelectionGroup *_Nullable, NSError *_Nullable))completionHandler
+                                    completionHandler:(void (^)(AVMediaSelectionGroup *_Nullable_result, NSError *_Nullable))completionHandler
     NS_SWIFT_NAME(loadMediaSelectionGroup(for:completionHandler:)) API_AVAILABLE(ios(15.0));
 @property (nonatomic, readonly) AVMediaSelection *preferredMediaSelection;
 @end
