@@ -241,7 +241,10 @@ extension View {
 // MARK: A recognizer of the app's
 
 public struct UIGestureRecognizerRepresentableCoordinateSpaceConverter {
-  weak var recognizer: UIGestureRecognizer?
+  /// The coordinator gets the converter first, and the recognizer is made with the coordinator.
+  final class Box { weak var recognizer: UIGestureRecognizer? }
+  let box = Box()
+  private var recognizer: UIGestureRecognizer? { box.recognizer }
   private func to(_ p: CGPoint, _ s: CoordinateSpace, from v: UIView?) -> CGPoint {
     if case .named = s { _apxGap("a gesture recognizer in a named coordinate space") }
     return s == .global ? v?.convert(p, to: nil) ?? p : v?.convert(p, to: recognizer?.view) ?? p
@@ -279,22 +282,29 @@ final class _ApxKitGestureWrapper<R: UIGestureRecognizerRepresentable>: _ApxWrap
   private var value: R?, coordinator: R.Coordinator?, recognizer: R.UIGestureRecognizerType?, target: Target?
   private final class Target: NSObject { var run: () -> Void = {}; @objc func fire() { run() } }
   override var view: _ApxView? { ui }
-  private var cx: R.Context { .init(coordinator: coordinator!, converter: .init(recognizer: recognizer)) }
+  private let converter = UIGestureRecognizerRepresentableCoordinateSpaceConverter()
+  private var cx: R.Context { .init(coordinator: coordinator!, converter: converter) }
   func set(_ r: R) {
     MainActor.assumeIsolated {
       var r = r
-      _apxTracking(self) { _apxAttachProperties(of: &r, self) }
-      value = r
-      if recognizer == nil {
-        coordinator = r.makeCoordinator(converter: .init(recognizer: nil))
-        let g = r.makeUIGestureRecognizer(context: cx), t = Target()
-        recognizer = g; target = t
-        t.run = { [weak self] in MainActor.assumeIsolated { if let self, let v = self.value, let g = self.recognizer { v.handleUIGestureRecognizerAction(g, context: self.cx) } } }
-        g.addTarget(t, action: #selector(Target.fire)); ui.addGestureRecognizer(g)
+      _apxTracking(self) {
+        asWritten = r
+        _apxAttachProperties(of: &r, self)
+        value = r
+        if recognizer == nil {
+          coordinator = r.makeCoordinator(converter: converter)
+          let g = r.makeUIGestureRecognizer(context: cx), t = Target()
+          recognizer = g; target = t; converter.box.recognizer = g
+          t.run = { [weak self] in MainActor.assumeIsolated { if let self, let v = self.value, let g = self.recognizer { v.handleUIGestureRecognizerAction(g, context: self.cx) } } }
+          g.addTarget(t, action: #selector(Target.fire)); ui.addGestureRecognizer(g)
+        }
+        r.updateUIGestureRecognizer(recognizer!, context: cx)
       }
-      r.updateUIGestureRecognizer(recognizer!, context: cx)
     }
   }
+  /// As the modifier has it, without what is attached to `value`.
+  private var asWritten: R?
+  override func update() { if let asWritten { set(asWritten) } }
   override func end() { if isAlive, let g = recognizer { ui.removeGestureRecognizer(g) }; super.end() }
 }
 struct _ApxKitGestureModifier<R: UIGestureRecognizerRepresentable>: ViewModifier {

@@ -44,33 +44,46 @@ extension View {
 struct _ApxMatchName: Hashable { var id: AnyHashable, space: Int }
 /// The views of one tree that have a name, and where the source of each name was last, in the coordinates of the tree's container.
 final class _ApxMatches {
-  fileprivate var all: [ObjectIdentifier: _ApxMatchWrapper] = [:]
-  fileprivate var places: [_ApxMatchName: (rect: CGRect, by: ObjectIdentifier)] = [:]
+  fileprivate var all: [_ApxMatchWrapper.Number: _ApxMatchWrapper] = [:]
+  fileprivate var places: [_ApxMatchName: Place] = [:]
+  /// `gone`: the change of the tree with which the view went. One that comes with the same change takes its place; a later one finds nothing there.
+  fileprivate struct Place { var rect: CGRect, by: _ApxMatchWrapper.Number, gone: Int? = nil }
   /// After the layout, when all have their place: those that go where another one is.
   func settle() {
     for w in all.values.sorted(by: { $0.number < $1.number }) { w.follow() }
+    if places.contains(where: { $1.gone != nil }) { places = places.filter { $1.gone == nil } }
   }
 }
 /// The layout around it knows nothing of the effect: it only gives its content another place.
 final class _ApxMatchWrapper: _ApxWrapper {
+  /// Its address would name another one, once it is gone.
+  typealias Number = Int
   nonisolated(unsafe) private static var last = 0
-  let number: Int
+  let number: Number
   /// It is on its way out: what comes in its place is where it goes.
-  var isLeaving = false
+  var isLeaving: Bool { left != nil }
+  private var left: Int?
+  func leave() { if left == nil { left = context.host.change } }
   private var name = _ApxMatchName(id: 0, space: 0), properties = MatchedGeometryProperties.frame, anchor = UnitPoint.center, isSource = true
   private var seat: CGRect?, target: CGRect?
   private var matches: _ApxMatches { context.host.matches }
-  override init(_ e: _ApxNode, _ cx: _ApxContext) { Self.last += 1; number = Self.last; super.init(e, cx); cx.host.matches.all[ObjectIdentifier(self)] = self }
-  override func end() { if isAlive { context.host.matches.all[ObjectIdentifier(self)] = nil }; super.end() }
+  override init(_ e: _ApxNode, _ cx: _ApxContext) { Self.last += 1; number = Self.last; super.init(e, cx); cx.host.matches.all[number] = self }
+  override func end() {
+    if isAlive {
+      matches.all[number] = nil
+      if matches.places[name]?.by == number { let now = context.host.change; if left ?? now == now { matches.places[name]!.gone = now } else { matches.places[name] = nil } }
+    }
+    super.end()
+  }
   func set(_ n: _ApxMatchName, _ p: MatchedGeometryProperties, _ a: UnitPoint, _ s: Bool) {
     if n == name && p == properties && a == anchor && s == isSource { return }
     name = n; properties = p; anchor = a; isSource = s; sizeChanged()
   }
   override func arrange(_ r: CGRect) {
-    let isNew = seat == nil, whole = inContainer(r), before = matches.places[name]
+    let isNew = seat == nil, whole = inContainer(r), before = matches.places[name].flatMap { $0.gone ?? context.host.change == context.host.change ? $0 : nil }
     seat = r
-    if isSource && !isLeaving { matches.places[name] = (whole, ObjectIdentifier(self)) }
-    if isNew, let before, isSource, before.by != ObjectIdentifier(self), nodeTransaction.animation != nil {
+    if isSource && !isLeaving { matches.places[name] = .init(rect: whole, by: number) }
+    if isNew, let before, isSource, before.by != number, nodeTransaction.animation != nil {
       go(r, from: matched(r, whole, before.rect))
     } else if isSource && !isLeaving { go(r) } else if target == nil { go(r) }
   }

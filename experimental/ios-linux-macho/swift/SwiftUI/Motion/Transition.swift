@@ -276,7 +276,7 @@ final class _ApxGhost {
   /// Set for the layout with which it goes to its last phase.
   var leaves: Transaction?
   init(_ t: _ApxTransit, _ p: [(CGRect, ProposedViewSize)], _ c: _ApxNode?, _ b: _ApxView?) { transit = t; places = p; container = c; isOutermost = c == nil; before = b; leave(t.child) }
-  private func leave(_ n: _ApxNode) { (n as? _ApxMatchWrapper)?.isLeaving = true; for c in n.below { leave(c) } }
+  private func leave(_ n: _ApxNode) { (n as? _ApxMatchWrapper)?.leave(); for c in n.below { leave(c) } }
   func place() {
     let e = transit.node.elements
     if e.count == places.count { for (n, p) in zip(e, places) { n.place(p.0, p.1) }; return }

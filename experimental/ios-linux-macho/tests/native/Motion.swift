@@ -109,6 +109,11 @@ private struct Comes: View {
   let how: AnyTransition
   var body: some View { VStack(spacing: 0) { Button("go") { withAnimation(.linear(duration: 1)) { on.toggle() } }; if on { Text(verbatim: "x").frame(width: 10, height: 10).transition(how) }; Text(verbatim: "end") } }
 }
+private struct Bare: View {
+  @State var on = false
+  let how: AnyTransition
+  var body: some View { VStack(spacing: 0) { Button("go") { on.toggle() }; if on { Text(verbatim: "x").frame(width: 10, height: 10).transition(how) }; Text(verbatim: "end") } }
+}
 private struct Turned: Transition { func body(content: Content, phase: TransitionPhase) -> some View { content.padding(.leading, phase.isIdentity ? 0 : phase == .willAppear ? 20 : 10) } }
 func transitions() {
   var w = window(Comes(how: .move(edge: .leading)))
@@ -121,6 +126,10 @@ func transitions() {
   w = window(Comes(how: AnyTransition(Turned())))
   w.tap("go"); w.wait(0.1); let first = x(w); w.wait(1.2); let end = x(w); near(first, 29.5); near(end, 19.5)
   w.tap("go"); w.wait(0.6); near(x(w), 24.5, 0.01, "goes on by itself"); w.wait(0.7); expect(w.texts, ["go", "end"])
+  // A transition with an animation of its own needs no other, also as one of the two sides.
+  w = window(Bare(how: .asymmetric(insertion: .move(edge: .leading).animation(.linear(duration: 1)), removal: .opacity.animation(.linear(duration: 1)))))
+  w.tap("go"); w.wait(0.6); near(x(w), 14.5, 0.01, "comes by its own animation"); w.wait(0.7); near(x(w), 19.5)
+  w.tap("go"); w.wait(0.6); expect(w.texts.contains("x"), true, "leaves by its own"); w.wait(0.7); expect(w.texts, ["go", "end"])
 }
 
 private struct Match: View {
@@ -141,6 +150,30 @@ func matched() {
   let w = window(Match())
   near(x(w, "a"), 0); w.tap("go"); w.wait(0.1); near(x(w, "b"), 0, 0.01, "from the place of the other"); w.wait(0.5); near(x(w, "b"), 19.5, 0.1); w.wait(0.6); near(x(w, "b"), 39)
   expect(w.texts, ["go", "b"])
+  let v = window(Later())
+  func b() -> Double { x(v, "b") }
+  v.tap("a"); v.wait(1.2); expect(v.texts, ["a", "b", "both", "other", "#"]); for _ in 0 ..< 8 { v.tap("other") }; v.tap("b"); v.wait(0.1); near(b(), 29.5, 0.01, "long after the other one left it comes at its own place"); v.wait(1.2); near(b(), 29.5)
+  v.tap("b"); v.wait(1.2); v.tap("a"); v.wait(1.2); v.tap("both"); v.wait(0.6); near(b(), 14.75, 0.1, "in the change in which the other one leaves it takes its place"); v.wait(0.6); near(b(), 29.5)
+}
+/// Two of one name, the first of which can be gone before the second one comes.
+private struct Later: View {
+  @Namespace var space
+  @State var a = true
+  @State var b = false
+  @State var c = 0                                            // others, one of which may get the memory of the first
+  func move(_ f: @escaping () -> Void) -> () -> Void { { withAnimation(.linear(duration: 1), f) } }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Button("a", action: move { a.toggle() }); Button("b", action: move { b.toggle() }); Button("both", action: move { a.toggle(); b.toggle() })
+      Button("other") { c += 1 }
+      ZStack(alignment: .topLeading) {
+        Color.clear
+        ForEach(0 ..< c, id: \.self) { i in Text(verbatim: "").matchedGeometryEffect(id: "c\(i)", in: space) }
+        if a { Text(verbatim: "a").matchedGeometryEffect(id: 1, in: space) }
+        if b { Text(verbatim: "b").matchedGeometryEffect(id: 1, in: space).padding(.leading, 29.5) }
+      }
+    }
+  }
 }
 
 private struct Phased: View {
