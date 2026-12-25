@@ -82,6 +82,20 @@ def check(app):
     app.tap_text("Print")
     app.wait_text(re.compile("^Shared printed: .*via Print$"))
     app.expect(file("Shared")[1][0] == 1, "one page")
+    app.tap_text("Share file")
+    app.wait_text("Copy")
+    app.expect(app.find("Print"), "a PDF document can be printed")
+    app.tap_text("Close")
+    app.wait_text("Atlas shared, a note is not printable")
+
+    # Pictures and documents are printed in their order.
+    app.tap_text("Album")
+    app.wait_text("Print Options")
+    app.tap_text("Print")
+    app.wait_text("Album printed: paper start finish")
+    parts = [file(name) for name in ("Album", "Album 2", "Album 3")]
+    app.expect([part[1][:2] for part in parts] == [(1, {(842, 595)}), (5, {(420, 595)}), (2, {(842, 595)})], [part[1][:2] for part in parts])
+    app.expect([re.search(r'" \((.*?)\) to', part[0])[1] for part in parts] == ["1 page, file 1 of 3", "file 2 of 3", "2 pages, file 3 of 3"], [part[0] for part in parts])
     app.tap_text("Make a PDF")
     app.wait_text("Made")
     made = read(file("File")[0].split(" to ", 1)[1].split("/Library/")[0] + "/Documents/Made.pdf")

@@ -1,8 +1,12 @@
 // Printing without a printer. The one that is offered is "PDF": it writes a file in the app's container and says where.
 #import "Print_Private.h"
+#import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "ApxSystem_Private.h"
 #import "apx.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 NSErrorDomain const UIPrintErrorDomain = @"UIPrintErrorDomain";
 static NSString *const kPrinter = @"ipp://localhost/apksim-pdf";
@@ -137,6 +141,24 @@ static id contentOf(id item) {
   return d ? [UIImage imageWithData:d] : nil;
 }
 
+// Whether it is one, by how it begins: a share sheet asks for each file that is shared, which may be a long film.
+static BOOL prints(id item) {
+  NSData *head = [item isKindOfClass:[NSData class]] ? item : nil;
+  if ([item isKindOfClass:[NSURL class]] && [item isFileURL]) {
+    int f = open([item fileSystemRepresentation], O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    struct stat st;
+    char b[4096];
+    ssize_t n = f >= 0 && !fstat(f, &st) && S_ISREG(st.st_mode) ? read(f, b, sizeof b) : -1;
+    if (f >= 0) close(f);
+    if (n > 0) head = [NSData dataWithBytes:b length:(NSUInteger)n];
+  } else if (!head) return contentOf(item) != nil;
+  if (head.length > 4 && !memcmp(head.bytes, "%PDF", 4)) return YES;
+  CGImageSourceRef source = head.length ? CGImageSourceCreateWithData((__bridge CFDataRef)head, NULL) : NULL;
+  BOOL picture = source && CGImageSourceGetType(source);
+  if (source) CFRelease(source);
+  return picture;
+}
+
 // ---- The options ----
 @interface ApxPrintSheet : UITableViewController
 @property (nonatomic) UIPrintInteractionController *printing;
@@ -232,8 +254,8 @@ static UIViewController *top(void) {
 + (NSSet<NSString *> *)printableUTIs {
   return [NSSet setWithArray:@[ UTTypePDF.identifier, UTTypeJPEG.identifier, UTTypePNG.identifier, UTTypeGIF.identifier, UTTypeTIFF.identifier, UTTypeHEIC.identifier, UTTypeBMP.identifier ]];
 }
-+ (BOOL)canPrintData:(NSData *)data { return contentOf(data) != nil; }
-+ (BOOL)canPrintURL:(NSURL *)url { return contentOf(url) != nil; }
++ (BOOL)canPrintData:(NSData *)data { return prints(data); }
++ (BOOL)canPrintURL:(NSURL *)url { return prints(url); }
 // One of the four at a time.
 - (void)_apxForget {
   _printingItem = nil;
@@ -299,24 +321,43 @@ static NSString *place(NSString *job) {
   if ([d respondsToSelector:@selector(printInteractionControllerWillStartJob:)]) [d printInteractionControllerWillStartJob:self];
   NSString *job = _printInfo.jobName ?: ApxAppName();
   NSMutableArray<NSData *> *files = [NSMutableArray array];
-  NSInteger pages = 0;
+  NSMutableArray<NSNumber *> *counts = [NSMutableArray array];  // pages; 0: a document of the app's
   if ([content isKindOfClass:[UIPrintPageRenderer class]]) {
+    NSInteger pages = 0;
     NSData *made = ApxPrintedPages(content, paper, job, &pages);
-    if (made) [files addObject:made];
+    if (made) [files addObject:made], [counts addObject:@(pages)];
   } else {
+    // In their order: pictures that follow each other in one file, and each document as it is.
     NSMutableArray<UIImage *> *images = [NSMutableArray array];
-    for (id one in content) [([one isKindOfClass:[UIImage class]] ? (NSMutableArray *)images : files) addObject:one];
-    pages = images.count;
-    if (images.count) [files insertObject:printedPictures(images, paper, job) atIndex:0];
+    void (^pictures)(void) = ^{
+      if (!images.count) return;
+      [files addObject:printedPictures(images, paper, job)];
+      [counts addObject:@(images.count)];
+      [images removeAllObjects];
+    };
+    for (id one in content) {
+      if ([one isKindOfClass:[UIImage class]]) {
+        [images addObject:one];
+        continue;
+      }
+      pictures();
+      [files addObject:one];
+      [counts addObject:@0];
+    }
+    pictures();
   }
   NSError *error = files.count ? nil : errorOf(UIPrintNoContentError, @"There are no pages to print");
-  for (NSData *file in files) {
+  for (NSUInteger i = 0; i < files.count; i++) {
     NSString *path = place(job);
-    if (![file writeToFile:path atomically:YES]) {
+    if (![files[i] writeToFile:path atomically:YES]) {
       error = errorOf(UIPrintJobFailedError, @"The PDF could not be written");
       break;
     }
-    apx_log([NSString stringWithFormat:@"printed \"%@\"%@ to %@", job, pages ? [NSString stringWithFormat:@" (%ld %@)", pages, pages == 1 ? @"page" : @"pages"] : @"", path].UTF8String);
+    NSMutableArray *what = [NSMutableArray array];
+    NSInteger pages = counts[i].integerValue;
+    if (pages) [what addObject:[NSString stringWithFormat:@"%ld %@", pages, pages == 1 ? @"page" : @"pages"]];
+    if (files.count > 1) [what addObject:[NSString stringWithFormat:@"file %lu of %lu", i + 1, files.count]];
+    apx_log([NSString stringWithFormat:@"printed \"%@\"%@ to %@", job, what.count ? [NSString stringWithFormat:@" (%@)", [what componentsJoinedByString:@", "]] : @"", path].UTF8String);
   }
   if ([d respondsToSelector:@selector(printInteractionControllerDidFinishJob:)]) [d printInteractionControllerDidFinishJob:self];
   if (completion) completion(self, !error, error);

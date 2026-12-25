@@ -38,11 +38,11 @@
   _calls = [NSMutableArray new];
   _stack = [UIStackView new];
   _stack.axis = UILayoutConstraintAxisVertical;
-  _stack.spacing = 4;
+  _stack.spacing = 0;
   _stack.translatesAutoresizingMaskIntoConstraints = NO;
   [self.view addSubview:_stack];
-  NSDictionary *rows = @{@"Text" : @"text", @"Letter" : @"letter", @"Invoice" : @"invoice", @"Picture" : @"picture", @"Screen" : @"screen", @"PDF file" : @"file", @"Nothing" : @"nothing", @"Choose printer" : @"choose", @"Share" : @"share", @"Make a PDF" : @"make"};
-  for (NSString *title in @[ @"Text", @"Letter", @"Invoice", @"Picture", @"Screen", @"PDF file", @"Nothing", @"Choose printer", @"Share", @"Make a PDF" ]) {
+  NSDictionary *rows = @{@"Text" : @"text", @"Letter" : @"letter", @"Invoice" : @"invoice", @"Picture" : @"picture", @"Screen" : @"screen", @"PDF file" : @"file", @"Nothing" : @"nothing", @"Choose printer" : @"choose", @"Share" : @"share", @"Share file" : @"shareFile", @"Album" : @"album", @"Make a PDF" : @"make"};
+  for (NSString *title in @[ @"Text", @"Letter", @"Invoice", @"Picture", @"Screen", @"PDF file", @"Nothing", @"Choose printer", @"Share", @"Share file", @"Album", @"Make a PDF" ]) {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
     [button addTarget:self action:NSSelectorFromString(rows[title]) forControlEvents:UIControlEventTouchUpInside];
@@ -186,6 +186,29 @@ static UIImage *lighthouse(void) {
     self->_result.text = [self->_result.text stringByAppendingFormat:@" via %@", type.pathExtension];
   };
   [self presentViewController:sheet animated:YES completion:nil];
+}
+
+// A document of two gigabytes, most of them a hole. The sheet need not read it.
+- (void)shareFile {
+  NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Atlas.pdf"];
+  [[@"%PDF-1.4\n" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:path atomically:NO];
+  NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:path];
+  [file truncateFileAtOffset:2ull << 30];
+  [file closeFile];
+  NSString *note = [NSTemporaryDirectory() stringByAppendingPathComponent:@"note.txt"];
+  [@"%PD is no document" writeToFile:note atomically:NO encoding:NSUTF8StringEncoding error:NULL];
+  UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[ [NSURL fileURLWithPath:path] ] applicationActivities:nil];
+  sheet.completionWithItemsHandler = ^(UIActivityType type, BOOL completed, NSArray *items, NSError *error) {
+    [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
+    self->_result.text = [NSString stringWithFormat:@"Atlas shared, a note is %@", [UIPrintInteractionController canPrintURL:[NSURL fileURLWithPath:note]] ? @"printable" : @"not printable"];
+  };
+  [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)album {
+  UIPrintInteractionController *print = [self job:@"Album"];
+  print.printingItems = @[ lighthouse(), [self pdf], lighthouse(), UIImagePNGRepresentation(lighthouse()) ];
+  [self present:print];
 }
 
 - (UIPrintInfo *)infoFor:(NSString *)name {

@@ -7,7 +7,8 @@ What a device without the ability answers is answered too; what is missing is a 
 There is no printer. The one offered is "PDF" and writes `Library/.apksim/printed/JOB.pdf` in the app's container (`JOB 2.pdf` when it is
 there already); the log says `printed "JOB" (N pages) to PATH`, and the run has the gap `UIKit printing: there is no printer, ...`.
 - `UIPrintInteractionController` with its sheet (paper, orientation, Cancel, Print), delegate, completion and errors; a renderer, a
-  formatter, one item or several (pictures, PDF data, file URLs); `UIPrinterPickerController`; `printToPrinter:`.
+  formatter, one item or several (pictures, PDF data, file URLs; in their order, but a PDF document is not joined with others: it is a
+  file of its own between those of the pictures before and after it, and the log says "file 2 of 3"); `UIPrinterPickerController`; `printToPrinter:`.
 - `UIPrintPageRenderer` with headers, footers and formatters by page; the text, attributed, markup and view formatters break pages at
   whole lines. They draw into any PDF context as well, which is how many apps make their PDF files.
 - The share sheet has a "Print" row when it can print what is shared.
