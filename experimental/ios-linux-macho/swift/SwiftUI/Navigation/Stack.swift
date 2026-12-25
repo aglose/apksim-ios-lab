@@ -25,6 +25,12 @@ final class _ApxNavigationController: UINavigationController, UINavigationContro
   func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) {
     (c as? _ApxPageController)?.setShown(true)
     showBars(c, animated)
+    // A swipe that is let go too early: nothing else tells of the page that stays.
+    n.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] in
+      guard $0.isCancelled, let self else { return }
+      self.stack?.stayed()
+      if let c = self.topViewController { self.showBars(c, false) }
+    }
   }
   func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) { stack?.didShow() }
 }
@@ -170,11 +176,12 @@ final class _ApxStack {
     changed?()
     owner?.context.host.schedule(looking: true)
   }
+  func stayed() { for p in pages { p.setShown(p === top) } }
   /// After a change on the screen, which the user may have made.
   func didShow() {
     let n = controller.viewControllers.count - (hidesRoot ? 0 : 1)
     if n >= 0, n < entries.count, controller.viewControllers.last === (n == 0 ? root : entries[n - 1].page) { cut(n); changed?(); owner?.context.host.schedule(looking: true) }
-    for p in pages { p.setShown(p === top) }
+    stayed()
     finish()
   }
 }

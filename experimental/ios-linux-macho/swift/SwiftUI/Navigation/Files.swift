@@ -35,7 +35,7 @@ private struct _ApxFilesModifier: ViewModifier {
       }
     }
     private func ended(_ f: () -> Void) { picker = nil; isAsked = false; f(); now?.isPresented.wrappedValue = false; _apxOnMain { _ApxPresenter.next() } }
-    override func end() { if isAlive { _ApxPresenter.forget(self); picker?.dismiss(animated: false); picker = nil }; super.end() }
+    override func end() { if isAlive { _ApxPresenter.forget(self); picker?.dismiss(animated: false) { _ApxPresenter.next() }; picker = nil }; super.end() }
   }
   private final class Answer: NSObject, UIDocumentPickerDelegate {
     let f: ([URL]?) -> Void

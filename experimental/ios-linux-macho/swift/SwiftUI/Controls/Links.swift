@@ -59,6 +59,7 @@ struct _ApxShareButton<L: View>: View {
       while let p = top.presentedViewController { top = p }
       let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
       if let subject { sheet.setValue(subject, forKey: "subject") }
+      sheet.completionWithItemsHandler = { _, _, _, _ in _apxOnMain { _ApxPresenter.next() } }        // an alert may have been asked for under it
       top.present(sheet, animated: true)
     }
   }

@@ -346,7 +346,9 @@ enum _ApxRowOfBar {
     v.setUp(all[0].node)
     v.host.controller = c
     v.width = (c.viewIfLoaded?.bounds.width).flatMap { $0 > 0 ? $0 - 32 : nil } ?? UIScreen.main.bounds.width - 32
-    let show = { [weak v] in v?.show(AnyView(_ApxRowContent(all: all.map(\.content))), all[0].environment); return }
+    struct Weak { weak var it: _ApxBarEntry? }
+    let entries = all.map(Weak.init)                           // each entry keeps this closure
+    let show = { [weak v] in let all = entries.compactMap(\.it); if let v, let first = all.first { v.show(AnyView(_ApxRowContent(all: all.map(\.content))), first.environment) } }
     for i in all { i.changed = show }
     show()
     return v
@@ -356,11 +358,12 @@ struct _ApxRowContent: View {
   let all: [AnyView]
   var body: some View { HStack(spacing: 16) { ForEach(Array(all.indices), id: \.self) { all[$0] } }.frame(maxWidth: .infinity) }
 }
-/// Gives the fields of a page a bar over the keyboard.
+/// Gives the fields of a page a bar over the keyboard. A field of the app's own (UIKit in SwiftUI) that brings something for that place keeps it.
 final class _ApxKeyboardBar {
+  private final class Bar: UIToolbar {}
   nonisolated(unsafe) private static var key: UInt8 = 0
   private weak var page: UIViewController?
-  private let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+  private let bar = Bar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
   private var watch: [NSObjectProtocol] = []
   var row: _ApxBarView? { didSet { bar.items = row.map { [UIBarButtonItem(customView: $0)] } } }
   static func of(_ c: UIViewController) -> _ApxKeyboardBar? {
@@ -377,10 +380,10 @@ final class _ApxKeyboardBar {
   deinit { for w in watch { NotificationCenter.default.removeObserver(w) } }
   private func began(_ v: UIView?) {
     guard let v, let own = page?.viewIfLoaded, v.isDescendant(of: own) else { return }
-    let new = row == nil ? nil : bar
+    let new = row == nil ? nil : bar, old = v.inputAccessoryView
+    if old === new || old != nil && !(old is Bar) || new == nil && old !== bar { return }
     bar.frame.size.width = own.bounds.width
-    if let f = v as? UITextField { if f.inputAccessoryView == nil && new == nil || f.inputAccessoryView === new { return }; f.inputAccessoryView = new }
-    else if let t = v as? UITextView { if t.inputAccessoryView == nil && new == nil || t.inputAccessoryView === new { return }; t.inputAccessoryView = new }
+    if let f = v as? UITextField { f.inputAccessoryView = new } else if let t = v as? UITextView { t.inputAccessoryView = new }
     v.reloadInputViews()
   }
 }

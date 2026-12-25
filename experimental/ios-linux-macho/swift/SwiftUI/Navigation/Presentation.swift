@@ -173,10 +173,11 @@ final class _ApxSheetNode: _ApxNode {
     // Asked for again while it was leaving, or for another item.
     if isAlive && !byUser && modifier.content != nil { set() }
   }
+  /// Who waits for the screen is not in this view, which may be freed before the sheet is gone.
   override func end() {
     if isAlive {
       _ApxPresenter.forget(self)
-      if let page, !isLeaving { isLeaving = true; (page.presentingViewController ?? page).dismiss(animated: true) }
+      if let page, !isLeaving { isLeaving = true; let h = page.host; (page.presentingViewController ?? page).dismiss(animated: true) { h?.end(); _ApxPresenter.next() } }
     }
     super.end()
   }
