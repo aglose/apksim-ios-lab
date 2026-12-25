@@ -1,0 +1,35 @@
+# NOT SWITCHED ON. It would run from .github/workflows/web-engine-update.yml: webengine/README.md, "Security updates".
+# Once a month: is there a newer stable WPE WebKit in Debian? Then pin it, build the plugin, run its tests, and open a pull request for a person to read.
+name: web-engine-update
+on:
+  schedule: [{ cron: '23 4 3 * *' }]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - id: newer
+        working-directory: experimental/ios-linux-macho/webengine
+        run: |
+          python3 packages.py newer | tee newer.txt; status=${PIPESTATUS[0]}
+          [ "$status" = 0 ] || [ "$status" = 10 ] || exit "$status"
+          if [ "$status" = 10 ] && ! grep -q 'has not packaged' newer.txt; then echo "take=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.newer.outputs.take == 'yes'
+        run: python3 experimental/ios-linux-macho/webengine/packages.py lock "$(date -u +%Y%m%d)T000000Z"
+      - if: steps.newer.outputs.take == 'yes'
+        run: docker buildx build --output type=local,dest=plugins --target plugin-web -f experimental/ios-linux-macho/Dockerfile .
+      - if: steps.newer.outputs.take == 'yes'
+        run: APKSIM_WEB_PLUGIN=$PWD/plugins/web python3 experimental/ios-linux-macho/webengine/tests/protocol.py
+      - if: steps.newer.outputs.take == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(awk '$3 == "libwpewebkit-2.0-1" && $2 == "amd64" { print $4 }' experimental/ios-linux-macho/webengine/packages.lock)
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git switch -c "web-engine-$v" && git commit -m "The web engine: WPE WebKit $v" experimental/ios-linux-macho/webengine/packages.lock
+          git push origin "web-engine-$v" && gh pr create --fill

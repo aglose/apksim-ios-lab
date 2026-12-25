@@ -1,6 +1,7 @@
 # The Linux iOS runner. Build from the repository's root:
 #   docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
-# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl` is a plugin.
+# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl` and
+# `plugin-web` are plugins.
 # The Mach-O half (frameworks and test apps) is cross-compiled on the build machine's own CPU; only the small ELF host is
 # compiled for arm64, so an x86_64 machine emulates little.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS tools
@@ -110,6 +111,38 @@ RUN ldd -r /plugins/opengl/lib/libOSMesa.so.8 > /tmp/ldd 2>&1 && cat /tmp/ldd &&
 
 FROM scratch AS plugin-opengl
 COPY --from=opengl-checked /plugins/ /
+
+# WPE WebKit in a process of its own, with its own C library: webengine/README.md. The engine is for the processor of the machine that builds it, also when
+# the runner is emulated there, as it would be too slow otherwise: --build-arg WEB_ARCH=arm64 or amd64 is for another one. The packages (150 MB, their
+# versions and SHA-256 in packages.lock) are a layer that only the lock changes.
+#   docker buildx build --platform linux/arm64 --load --target plugin-web -t apksim-ios-plugin-web -f experimental/ios-linux-macho/Dockerfile .
+FROM tools AS web-packages
+ARG BUILDARCH
+ARG WEB_ARCH=$BUILDARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY experimental/ios-linux-macho/webengine/packages.py experimental/ios-linux-macho/webengine/packages.lock webengine/
+RUN python3 webengine/packages.py fetch "$WEB_ARCH" /debs
+
+FROM web-packages AS web-files
+ARG BUILDARCH
+ARG WEB_ARCH=$BUILDARCH
+COPY experimental/ios-linux-macho/webengine/ webengine/
+COPY experimental/ios-linux-macho/plugins/web/ plugins/web/
+RUN python3 webengine/bundle.py sysroot "$WEB_ARCH" /debs /tmp/sysroot && sh webengine/build.sh "$WEB_ARCH" /tmp/sysroot /tmp/built \
+    && python3 webengine/bundle.py plugin "$WEB_ARCH" /debs /tmp/built /plugins/web && rm -rf /tmp/sysroot /tmp/built
+COPY LICENSE /plugins/web/LICENSES/apksim.txt
+
+# It draws a page here, beside a system whose C library is older than its own: all it needs is in its folder.
+FROM tools AS web-checked
+ARG BUILDARCH
+ARG WEB_ARCH=$BUILDARCH
+COPY --from=web-files /plugins/ /plugins/
+COPY experimental/ios-linux-macho/webengine/ webengine/
+RUN if [ "$WEB_ARCH" = "$BUILDARCH" ]; then APKSIM_WEB_PLUGIN=/plugins/web python3 webengine/tests/protocol.py page values messages requests; \
+    else echo "for $WEB_ARCH: not run here"; fi
+
+FROM scratch AS plugin-web
+COPY --from=web-checked /plugins/ /
 
 FROM runtime AS runner
 COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/apksim-ios-linux/
