@@ -29,10 +29,14 @@ APPS = {"HelloSwift": 15, "HelloUI": 15, "SwiftCheck": 15, "Counter": 15, "Feed"
         "Todo": 17, "Layouts": 17, "Notebook": 17, "CheckSwiftDataModel": 17, "CheckLedger": 15, "CheckCryptoKit": 15,
         "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckCharts": 18, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckIntents": 18, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15,
         "CheckShaders": 15, "CheckEffects": 17, "CheckShaderArguments": 17, "MetalNumbers": 15,
-        "ShaderMaths": 15, "ShaderTextures": 15, "ShaderSamplers": 15, "ShaderBorders": 15, "ShaderStages": 15}
+        "ShaderMaths": 15, "ShaderTextures": 15, "ShaderSamplers": 15, "ShaderBorders": 15, "ShaderStages": 15,
+        "ShaderOld": 15, "ShaderOld21": 15, "ShaderOld11": 15}
 DEBUG = ("Counter", "Layouts")
 PROBE = "LayoutProbe"
 ANY_VERSION = ("MetalNumbers",)  # it only reads numbers, those of a newer system too
+
+# Shaders in an older version of the language, as engines have them: one text (ShaderOld) in three ways. Flutter's build uses the last one.
+METAL_FLAGS = {"ShaderOld": "-std=ios-metal1.2", "ShaderOld21": "-std=ios-metal2.1", "ShaderOld11": "-std=ios-metal1.2 -mios-version-min=11.0"}
 
 
 def project(folder):
@@ -71,6 +75,8 @@ def project(folder):
             settings["INFOPLIST_FILE"] = str(HERE / app / "Info.plist")
         if app in ANY_VERSION:
             settings["OTHER_SWIFT_FLAGS"] = "$(inherited) -Xfrontend -disable-availability-checking"
+        if app in METAL_FLAGS:
+            settings["MTL_COMPILER_FLAGS"] = METAL_FLAGS[app]
         targets.append(add("PBXNativeTarget", app, name=app, productName=app, productType="com.apple.product-type.application",
                            productReference=product, buildPhases=[sources, frameworks], buildRules=[], dependencies=[],
                            buildConfigurationList=configurations(app, settings)))
