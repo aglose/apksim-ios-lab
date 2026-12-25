@@ -71,6 +71,9 @@ CG_EXTERN CFTypeRef _Nullable CTFontCopyAttribute(CTFontRef font, CFStringRef at
 CG_EXTERN CGFloat CTFontGetSize(CTFontRef font);
 CG_EXTERN CGAffineTransform CTFontGetMatrix(CTFontRef font);
 CG_EXTERN CTFontSymbolicTraits CTFontGetSymbolicTraits(CTFontRef font);
+CG_EXTERN CTFontRef CTFontCreateForStringWithLanguage(CTFontRef currentFont, CFStringRef string, CFRange range, CFStringRef _Nullable language);
+CG_EXTERN CFArrayRef _Nullable CTFontCopyVariationAxes(CTFontRef font);
+CG_EXTERN CFDictionaryRef _Nullable CTFontCopyVariation(CTFontRef font);
 CG_EXTERN CFDictionaryRef CTFontCopyTraits(CTFontRef font);
 CG_EXTERN CFStringRef CTFontCopyPostScriptName(CTFontRef font);
 CG_EXTERN CFStringRef CTFontCopyFamilyName(CTFontRef font);

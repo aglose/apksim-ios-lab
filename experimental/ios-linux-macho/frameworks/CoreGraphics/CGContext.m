@@ -1241,11 +1241,16 @@ typedef struct {
   const uint16_t *text;
   size_t n;
   bool flip, stroke, matrix;
+  int glyph;  // instead of text
 } Run;
 
 void apx_text_path(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
 
 static void run_pieces(cairo_t *cr, Run *r, bool path) {
+  if (!r->text) {
+    apx_glyph_out(cr, r->font, r->size, r->glyph, r->x, r->baseline, path);
+    return;
+  }
   if (r->spacing == 0) {
     (path ? apx_text_path : apx_text_draw)(cr, r->font, r->size, r->text, r->n, r->x, r->baseline);
     return;
@@ -1349,6 +1354,21 @@ void ApxCGContextShowText(CGContextRef ref, ApxFont *font, CGFloat size, const u
     }
   c->textMatrix = CGAffineTransformTranslate(c->textMatrix, width + g->spacing * n, 0);
 }
+// The same for a glyph of the font's file.
+void ApxCGContextShowGlyph(CGContextRef ref, ApxFont *font, CGFloat size, CGGlyph glyph) {
+  STATE(ref);
+  if (!font) return;
+  bool fill, stroke;
+  ApxCGContextGetTextMode(ref, &fill, &stroke);
+  double width = apx_glyph_advance(font, size, glyph);
+  CGRect box = CGRectApplyAffineTransform(CGRectMake(-size, -size, width + 2 * size, 3 * size), c->textMatrix);
+  for (int pass = 0; pass < 2; pass++)
+    if (pass ? stroke : fill) {
+      Run r = {.font = font, .size = size, .flip = true, .stroke = pass == 1, .matrix = true, .glyph = glyph};
+      paint(c, box, true, draw_run, &r);
+    }
+  c->textMatrix = CGAffineTransformTranslate(c->textMatrix, width + g->spacing, 0);
+}
 void CGContextShowText(CGContextRef c, const char *string, size_t length) {
   if (!c || !string || !length) return;
   uint16_t *text = malloc(length * 2);  // Mac Roman and Latin 1 agree on ASCII, which is all this is used for
@@ -1358,7 +1378,7 @@ void CGContextShowText(CGContextRef c, const char *string, size_t length) {
   ApxCGContextShowText(c, f ? f->font : apx_font(NULL, 400, 0), obj(c)->g->fontSize, text, length);
   free(text);
 }
-// Glyphs are UTF-16 units, as Core Text gives them; the positions are in text space.
+// The positions are in text space.
 void CGContextShowGlyphsAtPositions(CGContextRef c, const CGGlyph *glyphs, const CGPoint *at, size_t count) {
   if (!c || !glyphs || !at) return;
   ApxCGFont *f = obj(c)->g->font;
@@ -1368,7 +1388,7 @@ void CGContextShowGlyphsAtPositions(CGContextRef c, const CGGlyph *glyphs, const
     CGPoint p = CGPointApplyAffineTransform(at[i], m);
     obj(c)->textMatrix.tx = p.x;
     obj(c)->textMatrix.ty = p.y;
-    ApxCGContextShowText(c, f->font, obj(c)->g->fontSize, &glyphs[i], 1);
+    ApxCGContextShowGlyph(c, f->font, obj(c)->g->fontSize, glyphs[i]);
     obj(c)->textMatrix = m;
   }
 }

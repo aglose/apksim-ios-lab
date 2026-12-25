@@ -37,12 +37,17 @@ CG_EXTERN const CFStringRef kCTFontSymbolicTrait;
 CG_EXTERN const CFStringRef kCTFontWeightTrait;
 CG_EXTERN const CFStringRef kCTFontWidthTrait;
 CG_EXTERN const CFStringRef kCTFontSlantTrait;
+CG_EXTERN const CFStringRef kCTFontFormatAttribute, kCTFontCharacterSetAttribute, kCTFontVariationAttribute, kCTFontVariationAxesAttribute,
+    kCTFontFeatureTypeIdentifierKey, kCTFontFeatureSelectorIdentifierKey, kCTFontVariationAxisIdentifierKey, kCTFontVariationAxisMinimumValueKey,
+    kCTFontVariationAxisMaximumValueKey, kCTFontVariationAxisDefaultValueKey, kCTFontVariationAxisNameKey, kCTFontVariationAxisHiddenKey;
 CG_EXTERN CFTypeID CTFontDescriptorGetTypeID(void);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithNameAndSize(CFStringRef name, CGFloat size);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithAttributes(CFDictionaryRef attributes);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateCopyWithAttributes(CTFontDescriptorRef original,
                                                                        CFDictionaryRef attributes);
 CG_EXTERN CFTypeRef _Nullable CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute);
+CG_EXTERN CFArrayRef _Nullable CTFontDescriptorCreateMatchingFontDescriptors(CTFontDescriptorRef descriptor, CFSetRef _Nullable mandatoryAttributes);
+CG_EXTERN CTFontDescriptorRef _Nullable CTFontDescriptorCreateMatchingFontDescriptor(CTFontDescriptorRef descriptor, CFSetRef _Nullable mandatoryAttributes);
 CG_EXTERN CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef descriptor);
 CG_END_AUDITED
 #endif

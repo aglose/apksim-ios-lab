@@ -23,6 +23,19 @@ KEY(kCTFontSymbolicTrait, "NSCTFontSymbolicTrait");
 KEY(kCTFontWeightTrait, "NSCTFontWeightTrait");
 KEY(kCTFontWidthTrait, "NSCTFontProportionTrait");
 KEY(kCTFontSlantTrait, "NSCTFontSlantTrait");
+// GUESS: the text of these keys.
+KEY(kCTFontFormatAttribute, "NSCTFontFormatAttribute");
+KEY(kCTFontCharacterSetAttribute, "NSCTFontCharacterSetAttribute");
+KEY(kCTFontVariationAttribute, "NSCTFontVariationAttribute");
+KEY(kCTFontVariationAxesAttribute, "NSCTFontVariationAxesAttribute");
+KEY(kCTFontFeatureTypeIdentifierKey, "CTFeatureTypeIdentifier");
+KEY(kCTFontFeatureSelectorIdentifierKey, "CTFeatureSelectorIdentifier");
+KEY(kCTFontVariationAxisIdentifierKey, "NSCTVariationAxisIdentifier");
+KEY(kCTFontVariationAxisMinimumValueKey, "NSCTVariationAxisMinimumValue");
+KEY(kCTFontVariationAxisMaximumValueKey, "NSCTVariationAxisMaximumValue");
+KEY(kCTFontVariationAxisDefaultValueKey, "NSCTVariationAxisDefaultValue");
+KEY(kCTFontVariationAxisNameKey, "NSCTVariationAxisName");
+KEY(kCTFontVariationAxisHiddenKey, "NSCTVariationAxisHidden");
 KEY(kCTFontManagerErrorDomain, "com.apple.CoreText.CTFontManagerErrorDomain");
 KEY(kCTFontAttributeName, "NSFont");
 KEY(kCTForegroundColorAttributeName, "CTForegroundColor");
@@ -87,6 +100,75 @@ CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef d) {
   return d ? GIVE(CFDictionaryRef, descriptor(d).fontAttributes) : NULL;
 }
 
+// The fonts that have what a descriptor says of names and family; the other attributes put the nearest first. Which
+// attributes the caller calls mandatory makes no difference: names and family always are. GUESS
+static NSArray<UIFontDescriptor *> *matching(UIFontDescriptor *d) {
+  NSString *family = [d objectForKey:(__bridge NSString *)kCTFontFamilyNameAttribute], *name = [d objectForKey:(__bridge NSString *)kCTFontNameAttribute];
+  if (name) {
+    UIFont *one = [UIFont fontWithName:name size:d.pointSize ?: 12];
+    return one && (!family || [one.familyName caseInsensitiveCompare:family] == NSOrderedSame) ? @[one.fontDescriptor] : @[];
+  }
+  NSString *style = [d objectForKey:(__bridge NSString *)kCTFontStyleNameAttribute];
+  NSDictionary *traits = [d objectForKey:(__bridge NSString *)kCTFontTraitsAttribute];
+  id weight = traits[(__bridge NSString *)kCTFontWeightTrait];
+  double want = [weight doubleValue];
+  bool italic = [traits[(__bridge NSString *)kCTFontSymbolicTrait] unsignedIntValue] & kCTFontTraitItalic || [traits[(__bridge NSString *)kCTFontSlantTrait] doubleValue] > 0;
+  bool bold = !weight && [traits[(__bridge NSString *)kCTFontSymbolicTrait] unsignedIntValue] & kCTFontTraitBold;
+  NSMutableArray *all = [NSMutableArray array];
+  for (NSString *each in [UIFont familyNames]) {
+    if (family && [each caseInsensitiveCompare:family] != NSOrderedSame) continue;
+    for (NSString *n in [UIFont fontNamesForFamilyName:each]) {
+      UIFont *f = [UIFont fontWithName:n size:d.pointSize ?: 12];
+      if (f && (!style || [f._apxFace.styleName caseInsensitiveCompare:style] == NSOrderedSame)) [all addObject:f.fontDescriptor];
+    }
+  }
+  double (^far)(UIFontDescriptor *) = ^(UIFontDescriptor *o) {
+    NSDictionary *t = [o objectForKey:(__bridge NSString *)kCTFontTraitsAttribute];
+    double w = [t[(__bridge NSString *)kCTFontWeightTrait] doubleValue];
+    return fabs(w - (bold ? 0.4 : want)) + (!!(o.symbolicTraits & UIFontDescriptorTraitItalic) != italic ? 10 : 0);
+  };
+  if (traits) [all sortWithOptions:NSSortStable usingComparator:^(id a, id b) { return [@(far(a)) compare:@(far(b))]; }];
+  return all;
+}
+CFArrayRef CTFontDescriptorCreateMatchingFontDescriptors(CTFontDescriptorRef d, CFSetRef mandatory) {
+  NSArray *all = d ? matching(descriptor(d)) : nil;
+  return all.count ? GIVE(CFArrayRef, all) : NULL;
+}
+CTFontDescriptorRef CTFontDescriptorCreateMatchingFontDescriptor(CTFontDescriptorRef d, CFSetRef mandatory) {
+  UIFontDescriptor *first = d ? matching(descriptor(d)).firstObject : nil;
+  return first ? GIVE(CTFontDescriptorRef, first) : NULL;
+}
+
+// ---- Collections ----
+
+KEY(kCTFontCollectionRemoveDuplicatesOption, "CTFontCollectionRemoveDuplicatesOption");  // there are none
+@interface ApxCTFontCollection : NSObject { @package NSArray<UIFontDescriptor *> *_queries; }  // nil: every font
+@end
+@implementation ApxCTFontCollection
+- (CFTypeID)_cfTypeID { return (CFTypeID)(__bridge void *)self.class; }
+@end
+CFTypeID CTFontCollectionGetTypeID(void) { return (CFTypeID)(__bridge void *)[ApxCTFontCollection class]; }
+CTFontCollectionRef CTFontCollectionCreateFromAvailableFonts(CFDictionaryRef options) { return GIVE(CTFontCollectionRef, [ApxCTFontCollection new]); }
+CTFontCollectionRef CTFontCollectionCreateWithFontDescriptors(CFArrayRef queries, CFDictionaryRef options) {
+  ApxCTFontCollection *c = [ApxCTFontCollection new];
+  c->_queries = [(__bridge NSArray *)queries copy] ?: @[];
+  return GIVE(CTFontCollectionRef, c);
+}
+CTFontCollectionRef CTFontCollectionCreateCopyWithFontDescriptors(CTFontCollectionRef old, CFArrayRef queries, CFDictionaryRef options) {
+  if (!old) return NULL;
+  ApxCTFontCollection *c = [ApxCTFontCollection new];
+  NSArray *had = ((__bridge ApxCTFontCollection *)old)->_queries;
+  c->_queries = had && queries ? [had arrayByAddingObjectsFromArray:(__bridge NSArray *)queries] : had;
+  return GIVE(CTFontCollectionRef, c);
+}
+CFArrayRef CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionRef c) {
+  if (!c) return NULL;
+  NSArray *queries = ((__bridge ApxCTFontCollection *)c)->_queries;
+  NSMutableOrderedSet *all = [NSMutableOrderedSet orderedSet];
+  for (UIFontDescriptor *q in queries ?: @[[UIFontDescriptor fontDescriptorWithFontAttributes:@{}]]) [all addObjectsFromArray:matching(q)];
+  return all.count ? GIVE(CFArrayRef, all.array) : NULL;
+}
+
 // ---- Fonts ----
 
 CFTypeID CTFontGetTypeID(void) { return (CFTypeID)(__bridge void *)[UIFont class]; }
@@ -102,8 +184,18 @@ CTFontRef CTFontCreateWithNameAndOptions(CFStringRef name, CGFloat size, const C
                                          CTFontOptions options) {
   return CTFontCreateWithName(name, size, m);
 }
+static void vary(CTFontRef f, CTFontDescriptorRef d) {
+  NSDictionary *want = d ? [descriptor(d) objectForKey:(__bridge NSString *)kCTFontVariationAttribute] : nil;
+  if (!want.count || !f) return;
+  for (NSDictionary *axis in CFBridgingRelease(CTFontCopyVariationAxes(f))) {
+    NSNumber *v = want[axis[(__bridge id)kCTFontVariationAxisIdentifierKey]];
+    if (v && fabs(v.doubleValue - [axis[(__bridge id)kCTFontVariationAxisDefaultValueKey] doubleValue]) > 1e-3) apx_gap("Core Text: a variable font at other values than its default ones");
+  }
+}
 CTFontRef CTFontCreateWithFontDescriptor(CTFontDescriptorRef d, CGFloat size, const CGAffineTransform *m) {
-  return give([UIFont fontWithDescriptor:descriptor(d) size:size], m);
+  CTFontRef f = give([UIFont fontWithDescriptor:descriptor(d) size:size], m);
+  vary(f, d);
+  return f;
 }
 CTFontRef CTFontCreateUIFontForLanguage(CTFontUIFontType type, CGFloat size, CFStringRef language) {
   bool bold = type == kCTFontUIFontEmphasizedSystem || type == kCTFontUIFontSmallEmphasizedSystem;
@@ -116,6 +208,7 @@ CTFontRef CTFontCreateCopyWithAttributes(CTFontRef f, CGFloat size, const CGAffi
   if (!f) return NULL;
   UIFontDescriptor *all = font(f).fontDescriptor;
   if (d) all = [all fontDescriptorByAddingAttributes:descriptor(d).fontAttributes];
+  vary(f, d);
   return give([UIFont fontWithDescriptor:all size:size > 0 ? size : font(f).pointSize], m);
 }
 CTFontRef CTFontCreateCopyWithSymbolicTraits(CTFontRef f, CGFloat size, const CGAffineTransform *m,
@@ -132,6 +225,7 @@ CTFontRef CTFontCreateForString(CTFontRef f, CFStringRef string, CFRange range) 
   ApxFontFace *own = font(f)._apxFace, *other = [own faceForCharacters:[s substringWithRange:all]];
   return other == own ? CFRetain(f) : GIVE(CTFontRef, [UIFont _apxFontWithFace:other size:font(f).pointSize]);
 }
+CTFontRef CTFontCreateForStringWithLanguage(CTFontRef f, CFStringRef string, CFRange range, CFStringRef language) { return CTFontCreateForString(f, string, range); }  // one order of fonts for all
 CTFontRef CTFontCreateWithGraphicsFont(CGFontRef g, CGFloat size, const CGAffineTransform *m, CTFontDescriptorRef d) {
   NSString *name = CFBridgingRelease(CGFontCopyPostScriptName(g));
   return name ? CTFontCreateWithName((__bridge CFStringRef)name, size, m) : NULL;
@@ -209,7 +303,28 @@ CFDataRef CTFontCopyTable(CTFontRef f, CTFontTableTag tag, CTFontTableOptions op
   void *bytes = f && tag ? apx_font_table(font(f)._apxFace->font, tag, &size) : NULL;
   return bytes ? GIVE(CFDataRef, [NSData dataWithBytesNoCopy:bytes length:size freeWhenDone:YES]) : NULL;
 }
-CFIndex CTFontGetGlyphCount(CTFontRef f) { return f ? 0xFFFF : 0; }  // as many as there are UTF-16 units
+// The axes of the file's fvar table (OpenType). A font is always drawn at their default values: other ones are a gap.
+CFArrayRef CTFontCopyVariationAxes(CTFontRef f) {
+  NSData *d = f ? CFBridgingRelease(CTFontCopyTable(f, 'fvar', 0)) : nil;
+  const uint8_t *p = d.bytes;
+  size_t n = d.length;
+#define U16(at) ((at) + 2 <= n ? (uint32_t)p[at] << 8 | p[(at) + 1] : 0)
+#define FIXED(at) ((int32_t)(U16(at) << 16 | U16((at) + 2)) / 65536.0)
+  NSMutableArray *all = [NSMutableArray array];
+  size_t at = U16(4), each = U16(10);
+  for (size_t i = 0; n && i < U16(8) && at + 20 <= n && each >= 20; i++, at += each) {
+    uint32_t tag = U16(at) << 16 | U16(at + 2);
+    [all addObject:@{(__bridge id)kCTFontVariationAxisIdentifierKey: @(tag), (__bridge id)kCTFontVariationAxisMinimumValueKey: @(FIXED(at + 4)),
+                     (__bridge id)kCTFontVariationAxisDefaultValueKey: @(FIXED(at + 8)), (__bridge id)kCTFontVariationAxisMaximumValueKey: @(FIXED(at + 12)),
+                     (__bridge id)kCTFontVariationAxisHiddenKey: @((U16(at + 16) & 1) != 0),
+                     (__bridge id)kCTFontVariationAxisNameKey: [NSString stringWithFormat:@"%c%c%c%c", tag >> 24, tag >> 16 & 255, tag >> 8 & 255, tag & 255]}];
+  }
+#undef U16
+#undef FIXED
+  return all.count ? GIVE(CFArrayRef, all) : NULL;
+}
+CFDictionaryRef CTFontCopyVariation(CTFontRef f) { return NULL; }  // nothing but default values
+CFIndex CTFontGetGlyphCount(CTFontRef f) { return f ? apx_font_glyph_count(font(f)._apxFace->font, NULL) : 0; }
 CGRect CTFontGetBoundingBox(CTFontRef f) {
   CGFloat s = CTFontGetSize(f);
   return CGRectMake(-0.1 * s, -CTFontGetDescent(f), 1.3 * s, CTFontGetAscent(f) + CTFontGetDescent(f));
@@ -222,65 +337,78 @@ CGFloat CTFontGetXHeight(CTFontRef f) { return font(f).xHeight; }
 CGFloat CTFontGetUnderlinePosition(CTFontRef f) { return font(f).pointSize * -0.12; }
 CGFloat CTFontGetUnderlineThickness(CTFontRef f) { return font(f).pointSize * 0.05; }
 CGFloat CTFontGetSlantAngle(CTFontRef f) { return CTFontGetSymbolicTraits(f) & kCTFontTraitItalic ? -9.4 : 0; }
-unsigned CTFontGetUnitsPerEm(CTFontRef f) { return f ? 2048 : 0; }
+unsigned CTFontGetUnitsPerEm(CTFontRef f) {
+  int units = 0;
+  if (f) apx_font_glyph_count(font(f)._apxFace->font, &units);
+  return (unsigned)units;
+}
 
 // ---- Glyphs ----
 
-// A glyph is its character: the host finds the font's own number for it when it measures and draws. What takes more
-// than one UTF-16 unit has one of the numbers of surrogates, which are no characters: its place in `longer`.
-enum { FIRST_LONGER = 0xD800, MOST_LONGER = 0x800, LONGEST = 40 };
+// A glyph has its number in the font's file. What the file has no glyph for, and this font shows with those of other files or as one picture of
+// many characters, has one of the numbers after the file's last: that plus its place in `longer`. Glyph 0 stands for what is no glyph of its own,
+// such as the second half of an emoji: it has no width and draws nothing. UNLIKE a device, where it is the box for a missing character.
+enum { MOST_LONGER = 0x800, LONGEST = 40 };
 static NSMutableArray<NSString *> *longer;
+static ApxFont *file(CTFontRef f) { return font(f)._apxFace->font; }
 
-CGGlyph ApxCTGlyphOf(NSString *text) {
+CGGlyph ApxCTGlyphOf(UIFont *f, NSString *text) {
   static NSMutableDictionary<NSString *, NSNumber *> *numbers;
   unichar c = [text characterAtIndex:0];
-  if (text.length == 1) return (c & 0xF800) == 0xD800 ? 0 : c;
-  if (text.length > LONGEST) return 0;
+  if (text.length > LONGEST || (text.length == 1 && (c & 0xF800) == 0xD800)) return 0;
+  bool pair = text.length == 2 && (c & 0xFC00) == 0xD800;
+  int own = text.length == 1 ? apx_font_glyph(f._apxFace->font, c)
+            : pair ? apx_font_glyph(f._apxFace->font, 0x10000 + ((c - 0xD800u) << 10) + ([text characterAtIndex:1] - 0xDC00u)) : 0;
+  if (own) return (CGGlyph)own;
   @synchronized([UIFont class]) {
     if (!longer) longer = [NSMutableArray array], numbers = [NSMutableDictionary dictionary];
     NSNumber *known = numbers[text];
-    if (known) return known.unsignedShortValue;
-    if (longer.count == MOST_LONGER) {
-      apx_gap("Core Text: glyphs of more than 2048 characters beyond U+FFFF");
+    NSUInteger at = known ? known.unsignedIntegerValue : longer.count, g = at + (NSUInteger)apx_font_glyph_count(f._apxFace->font, NULL);
+    if ((!known && at == MOST_LONGER) || g > 0xFFFE) {
+      apx_gap("Core Text: glyphs of more than 2048 characters that a font takes from others");
       return 0;
     }
-    CGGlyph g = FIRST_LONGER + longer.count;
-    [longer addObject:[text copy]];
-    numbers[text] = @(g);
-    return g;
+    if (!known) {
+      [longer addObject:[text copy]];
+      numbers[text] = @(at);
+    }
+    return (CGGlyph)g;
   }
 }
-static size_t characters(CGGlyph g, UniChar out[LONGEST]) {  // 0 for glyph 0
-  out[0] = g;
-  if ((g & 0xF800) != FIRST_LONGER) return g != 0;
+// The characters behind one of the numbers after the file's last. 0: it is a glyph of the file, or none.
+static size_t characters(CTFontRef f, CGGlyph g, UniChar out[LONGEST]) {
+  int first = apx_font_glyph_count(file(f), NULL);
+  if (g < first) return 0;
   @synchronized([UIFont class]) {
-    NSString *text = g - FIRST_LONGER < longer.count ? longer[g - FIRST_LONGER] : nil;
+    NSString *text = (NSUInteger)(g - first) < longer.count ? longer[(NSUInteger)(g - first)] : nil;
     [text getCharacters:out range:NSMakeRange(0, text.length)];
     return text.length;
   }
 }
 
-int apx_font_has(ApxFont *font, uint32_t c);
 bool CTFontGetGlyphsForCharacters(CTFontRef f, const UniChar text[], CGGlyph glyphs[], CFIndex n) {
   bool all = f != NULL;
   for (CFIndex i = 0; i < n; i++) {
     UniChar units[2] = {text[i], i + 1 < n ? text[i + 1] : 0};
     bool pair = (units[0] & 0xFC00) == 0xD800 && (units[1] & 0xFC00) == 0xDC00;
-    uint32_t c = pair ? 0x10000 + ((units[0] - 0xD800) << 10) + (units[1] - 0xDC00) : units[0];
-    bool has = f && apx_font_has(font(f)._apxFace->font, c);
-    glyphs[i] = !has ? 0 : pair ? ApxCTGlyphOf([NSString stringWithCharacters:units length:2]) : units[0];
+    glyphs[i] = f ? (CGGlyph)apx_font_glyph(file(f), pair ? 0x10000 + ((units[0] - 0xD800u) << 10) + (units[1] - 0xDC00u) : units[0]) : 0;
     all &= glyphs[i] != 0;
     if (pair) glyphs[++i] = 0;
   }
   return all;
+}
+static double advance(CTFontRef f, CGGlyph g) {
+  if (!g) return 0;
+  UniChar text[LONGEST];
+  size_t n = characters(f, g, text);
+  return n ? apx_text_width(file(f), font(f).pointSize, text, n, NULL) : apx_glyph_advance(file(f), font(f).pointSize, g);
 }
 double CTFontGetAdvancesForGlyphs(CTFontRef f, CTFontOrientation o, const CGGlyph glyphs[], CGSize advances[],
                                   CFIndex n) {
   if (!f || n <= 0) return 0;
   double width = 0;
   for (CFIndex i = 0; i < n; i++) {
-    UniChar text[LONGEST];
-    double w = apx_text_width(font(f)._apxFace->font, font(f).pointSize, text, characters(glyphs[i], text), NULL);
+    double w = advance(f, glyphs[i]);
     if (advances) advances[i] = CGSizeMake(w, 0);
     width += w;
   }
@@ -293,14 +421,15 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef f, const CGGlyph glyphs[],
 }
 void apx_text_path(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
 CGPathRef CTFontCreatePathForGlyph(CTFontRef f, CGGlyph glyph, const CGAffineTransform *m) {
+  if (!f || !glyph) return NULL;
   UniChar text[LONGEST];
-  size_t n = characters(glyph, text);
-  if (!f || !n) return NULL;
+  size_t n = characters(f, glyph, text);
   cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
   cairo_t *cr = cairo_create(s);
   CGAffineTransform up = CGAffineTransformMakeScale(1, -1);  // glyphs have y up
   if (m) up = CGAffineTransformConcat(up, *m);
-  apx_text_path(cr, font(f)._apxFace->font, font(f).pointSize, text, n, 0, 0);
+  if (n) apx_text_path(cr, file(f), font(f).pointSize, text, n, 0, 0);
+  else apx_glyph_out(cr, file(f), font(f).pointSize, glyph, 0, 0, true);
   cairo_path_t *all = cairo_copy_path(cr);
   CGMutablePathRef p = CGPathCreateMutable();
   for (int i = 0; i < all->num_data; i += all->data[i].header.length) {
@@ -336,15 +465,16 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph glyphs[], const CGPoint at[], s
   if (!f || !c) return;
   CGPoint keep = CGContextGetTextPosition(c);
   for (size_t i = 0; i < n; i++) {
+    if (!glyphs[i]) continue;
     UniChar text[LONGEST];
-    size_t units = characters(glyphs[i], text);
-    if (!units) continue;
+    size_t units = characters(f, glyphs[i], text);
     CGPoint p = CGPointApplyAffineTransform(at[i], CGContextGetTextMatrix(c));
     CGContextSaveGState(c);
     CGAffineTransform m = CGContextGetTextMatrix(c);
     CGContextSetTextMatrix(c, CGAffineTransformConcat(font(f)._apxMatrix, m));
     CGContextSetTextPosition(c, p.x, p.y);
-    ApxCGContextShowText(c, font(f)._apxFace->font, font(f).pointSize, text, units);
+    if (units) ApxCGContextShowText(c, file(f), font(f).pointSize, text, units);
+    else ApxCGContextShowGlyph(c, file(f), font(f).pointSize, glyphs[i]);
     CGContextSetTextMatrix(c, m);
     CGContextRestoreGState(c);
   }

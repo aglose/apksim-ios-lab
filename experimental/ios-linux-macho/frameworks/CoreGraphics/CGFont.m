@@ -46,12 +46,17 @@ CGFontRef CGFontCreateWithDataProvider(CGDataProviderRef provider) {
 CGFontRef CGFontRetain(CGFontRef f) { return (CGFontRef)[(id)f retain]; }
 void CGFontRelease(CGFontRef f) { [(id)f release]; }
 #define FACE(f) ((ApxCGFont *)f)->face
-int CGFontGetUnitsPerEm(CGFontRef f) { return f ? 2048 : 0; }
-int CGFontGetAscent(CGFontRef f) { return f ? (int)lround(FACE(f)->ascent * 2048) : 0; }
-int CGFontGetDescent(CGFontRef f) { return f ? -(int)lround(FACE(f)->descent * 2048) : 0; }
-int CGFontGetLeading(CGFontRef f) { return f ? (int)lround(FACE(f)->leading * 2048) : 0; }
-int CGFontGetCapHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->capHeight * 2048) : 0; }
-int CGFontGetXHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->xHeight * 2048) : 0; }
+int CGFontGetUnitsPerEm(CGFontRef f) {
+  int units = 0;
+  if (f) apx_font_glyph_count(FACE(f)->font, &units);
+  return units;
+}
+size_t CGFontGetNumberOfGlyphs(CGFontRef f) { return f ? (size_t)apx_font_glyph_count(FACE(f)->font, NULL) : 0; }
+int CGFontGetAscent(CGFontRef f) { return f ? (int)lround(FACE(f)->ascent * CGFontGetUnitsPerEm(f)) : 0; }
+int CGFontGetDescent(CGFontRef f) { return f ? -(int)lround(FACE(f)->descent * CGFontGetUnitsPerEm(f)) : 0; }
+int CGFontGetLeading(CGFontRef f) { return f ? (int)lround(FACE(f)->leading * CGFontGetUnitsPerEm(f)) : 0; }
+int CGFontGetCapHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->capHeight * CGFontGetUnitsPerEm(f)) : 0; }
+int CGFontGetXHeight(CGFontRef f) { return f ? (int)lround(FACE(f)->xHeight * CGFontGetUnitsPerEm(f)) : 0; }
 CFStringRef CGFontCopyPostScriptName(CGFontRef f) { return f ? (CFStringRef)[[FACE(f) postScriptName] copy] : NULL; }
 CFArrayRef CGFontCopyTableTags(CGFontRef f) {
   size_t size = 0;

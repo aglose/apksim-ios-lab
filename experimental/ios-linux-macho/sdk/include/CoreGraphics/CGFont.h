@@ -12,6 +12,7 @@ CG_EXTERN CGFontRef _Nullable CGFontCreateWithDataProvider(CGDataProviderRef pro
 CG_EXTERN CGFontRef _Nullable CGFontCreateWithFontName(CFStringRef name);
 CG_EXTERN CGFontRef _Nullable CGFontRetain(CGFontRef _Nullable font);
 CG_EXTERN void CGFontRelease(CGFontRef _Nullable font);
+CG_EXTERN size_t CGFontGetNumberOfGlyphs(CGFontRef font) CF_SWIFT_NAME(getter:CGFont.numberOfGlyphs(self:));
 CG_EXTERN int CGFontGetUnitsPerEm(CGFontRef font) CF_SWIFT_NAME(getter:CGFont.unitsPerEm(self:));
 CG_EXTERN int CGFontGetAscent(CGFontRef font) CF_SWIFT_NAME(getter:CGFont.ascent(self:));
 CG_EXTERN int CGFontGetDescent(CGFontRef font) CF_SWIFT_NAME(getter:CGFont.descent(self:));

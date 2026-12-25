@@ -39,6 +39,12 @@ void ApxCGContextDrawText(CGContextRef c, struct ApxFont *font, CGFloat size, co
                           CGFloat baseline, CGFloat spacing, bool stroke);
 // The same at the text matrix, y up, moving the text position: for Core Text.
 void ApxCGContextShowText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n);
+void ApxCGContextShowGlyph(CGContextRef c, struct ApxFont *font, CGFloat size, CGGlyph glyph);
+// A glyph by its number in the font's own file (runtime/gfx.c).
+int apx_font_glyph(struct ApxFont *font, uint32_t c);
+int apx_font_glyph_count(struct ApxFont *font, int *units);
+double apx_glyph_advance(struct ApxFont *font, double size, int glyph);
+void apx_glyph_out(void *cr, struct ApxFont *font, double size, int glyph, double x, double baseline, int path);
 // Whether text is to be filled and stroked, by CGContextSetTextDrawingMode.
 void ApxCGContextGetTextMode(CGContextRef c, bool *fill, bool *stroke);
 // Gaussian-like blur (three box passes) of an A8 surface, sigma in pixels.
