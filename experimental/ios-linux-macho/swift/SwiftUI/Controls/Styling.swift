@@ -163,7 +163,7 @@ extension EnvironmentValues {
   private enum BorderShape {}
   private enum Repeat {}
   private enum Sizing {}
-  public var labelsVisibility: Visibility { labelsAreHidden ? .hidden : .automatic }
+  public var labelsVisibility: Visibility { get { labelsAreHidden ? .hidden : .automatic } set { labelsAreHidden = newValue == .hidden } }
   var labelsAreHidden: Bool { get { self[_ApxKey(LabelsHidden.self, false)] } set { self[_ApxKey(LabelsHidden.self, false)] = newValue } }
   /// In the body of a control: it stands by itself in a list or a form.
   var isRow: Bool { get { self[_ApxKey(Row.self, false)] } set { self[_ApxKey(Row.self, false)] = newValue } }
