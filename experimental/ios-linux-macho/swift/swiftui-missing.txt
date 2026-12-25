@@ -5,7 +5,6 @@ _$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvpM
 # are not here at all. A name of a function that is here with another signature does not go in here: the function is to be put right.
 _$s7SwiftUI12TabPlacementVMa
 _$s7SwiftUI12TabPlacementVMn
-_$s7SwiftUI13DocumentGroupVMn
 _$s7SwiftUI19ConcentricRectangleVMa
 _$s7SwiftUI19ConcentricRectangleVMn
 _$s7SwiftUI22PaletteSelectionEffectVMa
