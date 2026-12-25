@@ -496,6 +496,7 @@ static int sampler(LlCall *c, int slot) {  // the column of its handle, or -1
 //   gather_KIND(texture, sampler, 1 of depths, where, element, value, true, offset, component but of depths, 0)
 //   read_KIND(texture, 1 of depths, where, element, level or sample, access)      write_KIND(texture, where, element, colour, level, access)
 //   get_width_KIND(texture, level)
+// What was compiled for systems before iOS 13 has no least level, and gives the pixel alone, without the flag that says whether it is in memory (ShaderOld11).
 // Those of the fixtures are cubes, arrays of 2D and depths; for arrays of cubes, of 1D and of samples the same form is a GUESS.
 typedef struct { LlCall *c; int at; bool bad; } Read;
 static int next(Read *r, LlKind kind) {
@@ -530,6 +531,7 @@ static bool textures(LlCall *c) {
   GxProgram *p = c->program;
   const int kind = verbs[v].kind, dims = kinds[k].dims;
   const bool samples = kind <= GX_TEX_GATHER_COMPARE, cube = kinds[k].cube;
+  const bool old = kind != GX_TEX_SIZE && kind != GX_TEX_WRITE && (c->nresult == 4 || c->nresult == 1);
   Read r = {.c = c};
   GxTexOp o;
   memset(&o, -1, sizeof o);
@@ -552,14 +554,14 @@ static bool textures(LlCall *c) {
       if (grad) {
         for (int q = 0; q < dims; q++) o.dx[q] = next(&r, LL_FLOAT);
         for (int q = 0; q < dims; q++) o.dy[q] = next(&r, LL_FLOAT);
-        uint32_t least = fixed(&r, LL_FLOAT);
+        uint32_t least = old ? 0 : fixed(&r, LL_FLOAT);
         memcpy(&o.lod_min, &least, 4);
         if (!cube) shift(&r, &o, dims);
       } else {
         if (!cube) shift(&r, &o, dims);
         bool level = fixed(&r, LL_INT);
         int number = next(&r, LL_FLOAT);
-        uint32_t least = fixed(&r, LL_FLOAT);
+        uint32_t least = old ? 0 : fixed(&r, LL_FLOAT);
         memcpy(&o.lod_min, &least, 4);
         if (level) o.level = number; else if (!r.bad && !is_zero(p, number)) o.bias = number;
         if (((const Work *)c->context)->stage != 2 && !level) o.level = apxg_constant(p, 0);  // there are no neighbours to compare with
@@ -582,11 +584,11 @@ static bool textures(LlCall *c) {
     }
   }
   if (r.bad || r.at != c->nargs) return refuse(c, "%s in a way that is not known", c->name);
-  int gives = kind == GX_TEX_SIZE || kind == GX_TEX_WRITE ? 0 : c->nresult - 1;  // and whether all of the pixel is in memory, of textures that are only partly there
+  int gives = kind == GX_TEX_SIZE || kind == GX_TEX_WRITE ? 0 : c->nresult - !old;  // and whether all of the pixel is in memory, of textures that are only partly there
   if (gives && gives != 4 && gives != 1) return refuse(c, "%s in a way that is not known", c->name);
   for (int q = 0; q < c->nresult; q++) if (c->result_types[q].bits > 32) return refuse(c, "%s in a way that is not known", c->name);
   for (int q = 0; q < gives; q++) c->result[q] = o.value[q] = apxg_slots(p, 1);
-  if (gives) c->result[gives] = apxg_constant(p, 0);
+  if (gives && !old) c->result[gives] = apxg_constant(p, 0);
   apxg_emit(p, (GxInst){.op = GX_TEX, .i = apxg_texop(p, o)});
   for (int q = 0; q < gives; q++) if (!real(c->result_types[q])) c->result[q] = cut(p, c->result[q], c->result_types[q].bits);
   return true;
