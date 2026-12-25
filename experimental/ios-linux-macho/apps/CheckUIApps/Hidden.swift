@@ -24,13 +24,13 @@ struct Hidden: View {
     }
   }
 }
-final class Held {
+final class Held: ObservableObject {
   @MainActor static var count = 0
   @MainActor init() { Held.count += 1 }
   deinit { MainActor.assumeIsolated { Held.count -= 1 } }
 }
 struct Holder: View {
   let name: String
-  @State private var held = Held()
+  @StateObject private var held = Held()   // made once, not with each value of the view
   var body: some View { Text(name) }
 }
