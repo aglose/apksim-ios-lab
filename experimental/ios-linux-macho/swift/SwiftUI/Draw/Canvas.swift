@@ -51,9 +51,11 @@ final class _ApxCanvasNode: _ApxLeaf<_ApxCanvasView> {
     ui.paint = { [weak self] c, size in
       guard let self else { return }
       var g = GraphicsContext(c, _ApxCanvasWorld(environment: context.environment, traits: ui.traitCollection, symbols: symbols), CGRect(origin: .zero, size: size))
-      renderer(&g, size)
+      _apxTracking(self) { self.renderer(&g, size) }
     }
   }
+  /// The renderer has read an object that is another now.
+  override func update() { ui.setNeedsDisplay() }
   override var drawn: [_ApxNode] { [] }
   override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
   override func arrange(_ r: CGRect) {

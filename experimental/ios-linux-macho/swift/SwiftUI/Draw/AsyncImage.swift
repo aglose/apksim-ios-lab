@@ -41,7 +41,7 @@ extension AsyncImage {
 final class _ApxAsyncNode<Content: View>: _ApxNode {
   var image: _ApxAsyncImage<Content>?
   private var phase = AsyncImagePhase.empty, task: URLSessionDataTask?, turn = 0
-  override func update() { if let image { only(image.content(phase), context) } }
+  override func update() { if let image { only(_apxTracking(self) { image.content(phase) }, context) } }
   func load() {
     task?.cancel(); task = nil; phase = .empty; turn += 1
     guard let url = image?.url else { return }

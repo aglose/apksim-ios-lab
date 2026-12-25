@@ -40,6 +40,8 @@ class _ApxEffect: _ApxWrapper {
   /// Runs with each new size.
   var sized: ((CGRect) -> Void)?
   override func arrange(_ r: CGRect) { super.arrange(r); sized?(CGRect(origin: .zero, size: r.size)) }
+  /// What `sized` read has changed.
+  override func update() { if let f = frame { sized?(CGRect(origin: .zero, size: f.size)) } }
   static func make<M, C: View>(_ m: M, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext, _ tune: @escaping (_ApxEffect, M) -> Void) -> _ApxNode {
     _ApxEachNode<M, _ApxEffect>.make(m, c, old, cx, new: { _ApxEffect($0, $1) }, tune: tune)
   }
@@ -68,7 +70,7 @@ extension _ApxEffect {
   static func node<E: GeometryEffect, C: View>(of m: E, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     make(m, c, old, cx) { w, m in
       w.ui.turn(around: .topLeading)
-      w.sized = { [unowned w] r in w.ui.layer.transform = m.effectValue(size: r.size).layerTransform }
+      w.sized = { [unowned w] r in w.ui.layer.transform = _apxTracking(w) { m.effectValue(size: r.size) }.layerTransform }
       if let f = w.frame { w.sized!(CGRect(origin: .zero, size: f.size)) }
     }
   }
@@ -349,9 +351,10 @@ final class _ApxClip<S: Shape>: _ApxEffect {
     ui.limit = { [weak self] p in self.flatMap { n in n.path?.contains(p, using: n.style.isEOFilled ? .evenOdd : .winding) } ?? true }
   }
   override func arrange(_ r: CGRect) { super.arrange(r); redraw() }
+  override func update() { redraw() }
   private func redraw() {
     guard let shown, let size = frame?.size else { return }
-    let box = CGRect(origin: .zero, size: size), d = shown.drawn(in: box, at: self), l = ui.layer
+    let box = CGRect(origin: .zero, size: size), d = shown.watched(in: box, at: self), l = ui.layer
     let p = d.line.map { Path(d.path.cg).strokedPath($0).cg } ?? d.path.cg
     path = p
     // A corner radius costs less than a mask, and moves along with an animated frame.

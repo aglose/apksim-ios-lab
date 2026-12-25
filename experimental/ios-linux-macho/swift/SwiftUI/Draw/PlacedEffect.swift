@@ -7,16 +7,18 @@ import UIKit
 /// Asks for its effect after each layout, and when the view has moved with what is around it.
 final class _ApxPlacedEffect: _ApxEffect {
   var show: (_ApxPlacedEffect) -> Void = { _ in }
+  private func showNow() { _apxTracking(self) { show(self) } }
+  override func update() { if frame != nil { showNow() } }
   private(set) lazy var place = _ApxPlace(self)
-  private lazy var watcher = _ApxPlaceWatcher(place) { [unowned self] in self.show(self) }
+  private lazy var watcher = _ApxPlaceWatcher(place) { [unowned self] in self.showNow() }
   override func arrange(_ r: CGRect) {
     super.arrange(r)
     context.host.watch(watcher)
-    show(self); watcher.reset()
+    showNow(); watcher.reset()
   }
   override func end() { if isAlive { context.host.unwatch(watcher) }; super.end() }
   static func make<M: ViewModifier, C: View>(_ m: M, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext, _ f: @escaping (_ApxPlacedEffect, M) -> Void) -> _ApxNode {
-    _ApxEachNode<M, _ApxPlacedEffect>.make(m, c, old, cx, new: { _ApxPlacedEffect($0, $1) }, tune: { w, m in w.show = { f($0, m) }; if w.frame != nil { w.show(w) } })
+    _ApxEachNode<M, _ApxPlacedEffect>.make(m, c, old, cx, new: { _ApxPlacedEffect($0, $1) }, tune: { w, m in w.show = { f($0, m) }; w.update() })
   }
 }
 

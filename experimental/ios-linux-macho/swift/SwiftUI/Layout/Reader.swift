@@ -191,9 +191,10 @@ final class _ApxGeometryActionNode<Value: Equatable>: _ApxNode {
   private let watcher = Watcher()
   private var last: Value?
   override init(_ cx: _ApxContext) { super.init(cx); watcher.node = self; cx.host.watch(watcher) }
+  override func update() { context.host.schedule(looking: true) }
   func look() {
     guard isAlive, let value, elements.first?.frame != nil else { return }
-    let v = value(GeometryProxy(_ApxPlace(self))), was = last
+    let v = _apxTracking(self) { value(GeometryProxy(_ApxPlace(self))) }, was = last
     if v == was { return }
     last = v
     context.host.after(.change) { [weak self] in if let self, self.isAlive { self.action(was ?? v, v) } }

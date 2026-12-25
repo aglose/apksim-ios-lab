@@ -23,6 +23,10 @@ extension _ShapeView: ShapeView {}
 protocol _ApxStrokedKind { func line(in r: CGRect, at n: _ApxNode?) -> (Path, StrokeStyle) }
 extension _StrokedShape: _ApxStrokedKind { func line(in r: CGRect, at n: _ApxNode?) -> (Path, StrokeStyle) { (shape.outline(in: r, at: n), style) } }
 extension Shape {
+  /// `drawn` for the node that shows it, whose `update` runs when an object that the path read has changed.
+  func watched(in r: CGRect, at n: _ApxNode) -> (path: Path, line: StrokeStyle?) {
+    switch self { case is Rectangle, is RoundedRectangle, is Circle, is Capsule, is Ellipse: return drawn(in: r, at: n); default: return _apxTracking(n) { drawn(in: r, at: n) } }
+  }
   func outline(in r: CGRect, at n: _ApxNode?) -> Path { if let n, let p = self as? _ApxPlacedShape { return p.path(in: r, at: n) }; return path(in: r) }
   /// With what the direction of the text does to it.
   func drawn(in r: CGRect, at n: _ApxNode) -> (path: Path, line: StrokeStyle?) {
@@ -36,14 +40,14 @@ final class _ApxShapeNode<S: Shape, F: ShapeStyle>: _ApxLeaf<_ApxShapeUIView> {
   private var shape: S?, shown: S?, style: F?, how = FillStyle()
   init(_ cx: _ApxContext) { super.init(_ApxShapeUIView(), cx) }
   func take(_ s: S, _ f: F, _ h: FillStyle, _ cx: _ApxContext, first: Bool) {
-    let sameShape = shape.map { _apxSame($0, s) } ?? false
-    if sameShape, context.same(cx), how == h, let style, _apxSame(style, f) { return }
+    let sameShape = shape.map { _apxSame($0, s) } ?? false, sameFill = how == h
+    if sameShape, context.same(cx), sameFill, let style, _apxSame(style, f) { return }
     let was = shown, turned = context.environment.layoutDirection != cx.environment.layoutDirection
     context = cx; shape = s; how = h; style = f
     let fill = F._apxFill(f, cx.environment, level: 0)
     if fill.solid != nil { fade(1, to: fill, traits: cx.environment.traits) { [unowned self] c in ui.behind = fill.behind; ui.fill = .native(c); ui.changed() } }
     else { ui.behind = nil; ui.fill = fill; ui.changed() }
-    if sameShape && !turned { return }
+    if sameShape && !turned { if !sameFill { redraw() }; return }
     if let was, !first, S.AnimatableData.self != EmptyAnimatableData.self, was.animatableData != s.animatableData {
       animate(0, to: s, from: was) { [unowned self] in shown = $0; redraw() }
     } else { shown = s }
@@ -51,9 +55,11 @@ final class _ApxShapeNode<S: Shape, F: ShapeStyle>: _ApxLeaf<_ApxShapeUIView> {
   }
   override func measure(_ p: ProposedViewSize) -> CGSize { shape!.sizeThatFits(p) }
   override func arrange(_ r: CGRect) { super.arrange(r); redraw() }
+  /// Its path has read an object that is another now.
+  override func update() { redraw() }
   private func redraw() {
     guard let shown, let frame else { return }
-    let d = shown.drawn(in: CGRect(origin: .zero, size: frame.size), at: self)
+    let d = shown.watched(in: CGRect(origin: .zero, size: frame.size), at: self)
     ui.show(d.path.cg, d.line, how)
   }
 }

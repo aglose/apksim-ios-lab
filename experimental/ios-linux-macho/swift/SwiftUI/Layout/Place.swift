@@ -133,8 +133,10 @@ final class _ApxGuideWrapper: _ApxWrapper {
     case .horizontal(let id): mine = !key!.isVertical && key!.id == id
     case .vertical(let id): mine = key!.isVertical && key!.id == id
     }
-    return mine ? compute(ViewDimensions(node: inside, size: d.size)) : inside.guide(k, d)
+    return mine ? _apxTracking(self) { compute(ViewDimensions(node: inside, size: d.size)) } : inside.guide(k, d)
   }
+  /// What the closure read has changed.
+  override func update() { sizeChanged() }
 }
 
 extension View {
