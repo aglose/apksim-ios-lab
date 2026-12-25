@@ -3,6 +3,7 @@
 import CoreGraphics
 import Combine
 import Foundation
+import Observation
 import QuartzCore
 import UIKit
 
@@ -26,14 +27,15 @@ class _ApxAppRunner {
   private let current = _ApxScenePhase(.background)
   var phase: ScenePhase { get { current.now } set { if newValue != current.now { current.now = newValue } } }
   var hasBeenActive = false
-  init() { environment.phase = current }
+  init() { environment.phase = current; environment.enter(observed: _ApxAppDelegate.own) }
   private(set) var controllers: [_ApxWindowController] = []
   /// The window group that a new window shows.
   var windows: [_ApxWindowPart] { [] }
 
-  func show(in window: UIWindow) {
+  /// `d`: the app's delegate of the window's scene.
+  func show(in window: UIWindow, _ d: AnyObject? = nil) {
     guard let part = windows.first else { _apxGap("an app without a WindowGroup"); return }
-    let c = _ApxWindowController(rootView: part.content(), environment: part.context.environment)
+    let c = _ApxWindowController(rootView: part.content(), part.context.environment, d)
     controllers.append(c)
     window.rootViewController = c
     window.makeKeyAndVisible()
@@ -44,8 +46,23 @@ class _ApxAppRunner {
 }
 /// The content of a window. Not a UIHostingController<AnyView> of another kind: an app that looks for one finds it.
 final class _ApxWindowController: UIHostingController<AnyView> {
-  convenience init(rootView: AnyView, environment: EnvironmentValues) { self.init(rootView: rootView); given = environment }
-  func show(_ v: AnyView, _ e: EnvironmentValues) { given = e; rootView = v }
+  /// As documented, a delegate that is an observable object is in the environment: the app's in all windows, a scene's in its own.
+  private var delegate: AnyObject?, from: _ApxEnvironmentEntry?
+  convenience init(rootView: AnyView, _ e: EnvironmentValues, _ d: AnyObject?) { self.init(rootView: rootView); delegate = d; take(e) }
+  private func take(_ e: EnvironmentValues) {
+    if let from, from === e.head { return }                    // the same object while nothing in it changed
+    from = e.head
+    var e = e
+    e.enter(observed: delegate); given = e
+  }
+  func show(_ v: AnyView, _ e: EnvironmentValues) { take(e); rootView = v }
+}
+extension EnvironmentValues {
+  mutating func enter(observed d: AnyObject?) {
+    func one<T: ObservableObject>(_ o: T) { self[object: _ApxObjectKey<T>()] = o }
+    func two<T: AnyObject & Observable>(_ o: T) { self[object: _ApxObjectKey<T>()] = o }
+    if let o = d as? any ObservableObject { one(o) } else if let o = d as? any AnyObject & Observable { two(o) }
+  }
 }
 
 /// Runs the app's body, and the scenes', when their state changes. They have nodes like a view's, in a host without a screen.
@@ -75,7 +92,10 @@ private func _apxWindows(_ n: _ApxPartNode) -> [_ApxWindowPart] { if let w = n a
 @propertyWrapper public struct UIApplicationDelegateAdaptor<DelegateType: NSObject & UIApplicationDelegate>: DynamicProperty {
   public init(_ delegateType: DelegateType.Type = DelegateType.self) { if _ApxAppDelegate.own == nil { _ApxAppDelegate.own = delegateType.init() } }
   public var wrappedValue: DelegateType { _ApxAppDelegate.own as! DelegateType }
-  public mutating func _apxAttach(_ o: _ApxNode, _ slot: Int) {}
+  public mutating func _apxAttach(_ o: _ApxNode, _ slot: Int) {
+    func one<T: ObservableObject>(_ d: T) { _ApxObserver.attach(d, o, slot) }
+    if let d = _ApxAppDelegate.own as? any ObservableObject { one(d) }
+  }
 }
 extension UIApplicationDelegateAdaptor where DelegateType: ObservableObject {
   public init(_ delegateType: DelegateType.Type = DelegateType.self) { if _ApxAppDelegate.own == nil { _ApxAppDelegate.own = delegateType.init() } }
@@ -129,7 +149,12 @@ final class _ApxAppDelegate: UIResponder, UIApplicationDelegate {
 }
 final class _ApxSceneDelegate: UIResponder, UIWindowSceneDelegate {
   nonisolated(unsafe) static var ownClass: AnyClass?
-  private let own = (_ApxSceneDelegate.ownClass as? (UIResponder & UIWindowSceneDelegate).Type)?.init()
+  private let own = _ApxSceneDelegate.made()
+  private static func made() -> (NSObject & UISceneDelegate)? {
+    guard let c = ownClass else { return nil }
+    if let t = c as? (NSObject & UISceneDelegate).Type { return t.init() }
+    _apxGap("a scene delegate that is no NSObject with UISceneDelegate, \(c)"); return nil
+  }
   var window: UIWindow?
   override func responds(to s: Selector!) -> Bool { super.responds(to: s) || own?.responds(to: s) == true }
   override func forwardingTarget(for s: Selector!) -> Any? { own?.responds(to: s) == true ? own : super.forwardingTarget(for: s) }
@@ -138,7 +163,7 @@ final class _ApxSceneDelegate: UIResponder, UIWindowSceneDelegate {
     guard let scene = scene as? UIWindowScene else { return }
     let w = UIWindow(windowScene: scene)
     window = w
-    _ApxAppRunner.shared.show(in: w)
+    _ApxAppRunner.shared.show(in: w, own)
     own?.scene?(scene, willConnectTo: s, options: o)
     for c in o.urlContexts { _ApxAppRunner.shared.open(c.url) }
     for a in o.userActivities { _ApxAppRunner.shared.continue(a) }
