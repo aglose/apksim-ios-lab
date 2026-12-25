@@ -18,6 +18,10 @@ int main(int argc, char **argv)
         apxweb_put_u32(&o, 0);
         apxweb_send(&c, &o, -1);
         apxweb_size(&c, 1, &p, 40, 30, 2);
+        static const char text[] = "<body style='margin:0;background:rgb(0,0,200)'>";
+        o = apxweb_begin(APXWEB_LOAD_DATA, 1, 0);
+        apxweb_put_bytes(&o, text, sizeof text - 1); apxweb_put_text(&o, "text/html"); apxweb_put_text(&o, "utf-8"); apxweb_put_text(&o, "https://a.test/");
+        apxweb_send(&c, &o, -1);
         while (flood && c.state == APXWEB_RUNS) {
             static uint8_t page[1 << 20];
             o = apxweb_begin(APXWEB_DATA, 0, 1); apxweb_put_bytes(&o, page, sizeof page); apxweb_send(&c, &o, -1);
@@ -28,10 +32,11 @@ int main(int argc, char **argv)
             if (!got) { if (quits) break; if (!answered) { apxweb_kill(&c, APXWEB_HANGS, "no PONG"); break; } answered = false; apxweb_ping(&c); continue; }
             messages++;
             if (m.op == APXWEB_PONG && m.id == c.pings) answered = true;
+            if (m.op == APXWEB_POLICY) { o = apxweb_begin(APXWEB_DECIDE, 1, m.id); apxweb_put_u32(&o, 1); apxweb_send(&c, &o, -1); }
             ApxWebFrame f;
             if (m.op == APXWEB_FRAME && apxweb_frame(&c, &p, &m, &f)) {
                 frames++;
-                for (uint32_t y = f.y; y < f.y + f.height; y++) for (uint32_t x = f.x; x < f.x + f.width; x++) sum += f.pixels[(y * p.width + x) * 4];
+                for (uint32_t y = f.y; y < f.y + f.height; y++) for (uint32_t x = f.x; x < f.x + f.width; x++) sum += f.pixels[(y * p.width + x) * 4];      // blue
             }
         }
     }

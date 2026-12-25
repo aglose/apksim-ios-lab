@@ -75,7 +75,7 @@
     X(REQUEST_STOP, 122, 'r', "")       /* nobody waits for the answer any more */ \
     X(RESULT, 130, 'r', "uvsuus")       /* APXWEB_RESULT_, value, the error's text, line, column, address */ \
     X(MESSAGE, 131, 'r', "ssqussv")     /* handler, world, frame, 1 if it is the main one, its address, its origin, value */ \
-    X(TOUCH_UNUSED, 140, 'r', "uudd")   /* a touch that the page has not taken for itself (view opened without APXWEB_OPEN_PANS) */ \
+    X(TOUCH_UNUSED, 140, 'r', "uudd")   /* a touch that the page has not taken for itself; the runner scrolls with SCROLL */ \
     X(EDITING, 141, 'r', "uuu")         /* 1 if what has the focus takes text, WPE's purpose, WPE's hints */ \
     X(FRAME, 150, 'r', "uuuuuuuuq")     /* index, generation, width, height, damage x, y, w, h in pixels, sequence */ \
     X(FENCED, 151, 'r', "q")            /* sequence of the picture */ \
@@ -86,7 +86,7 @@ enum {
 #define X(name, number, direction, format) APXWEB_##name = number,
     APXWEB_OPS(X)
 #undef X
-    APXWEB_OPEN_PANS = 1, APXWEB_OPEN_NO_SCRIPT = 2,    // the engine scrolls by touch itself; the page's own scripts do not run
+    APXWEB_OPEN_NO_SCRIPT = 1,          // the page's own scripts do not run
     APXWEB_SCRIPT_AT_END = 1, APXWEB_SCRIPT_ALL_FRAMES = 2,
     APXWEB_COOKIE_SECURE = 1, APXWEB_COOKIE_HTTP_ONLY = 2, APXWEB_COOKIE_LAX = 4, APXWEB_COOKIE_STRICT = 8,
     APXWEB_SANDBOX_FILES = 1, APXWEB_SANDBOX_TCP = 2, APXWEB_SANDBOX_CALLS = 4, APXWEB_SANDBOX_NETWORK = 8, APXWEB_SANDBOX_SIGNALS = 16,

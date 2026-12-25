@@ -34,7 +34,6 @@ struct View {
     bool held[APXWEB_PICTURES], drawn;
     int last;                           // the picture sent last, -1: none since SIZE
     WPEBuffer *waiting;                 // newer than what was sent
-    gint64 arrived;
     uint64_t drawings;                     // when the last picture came
     GQueue told;
     char *own_load;                     // an address that the runner itself has asked for
@@ -172,7 +171,6 @@ static void send_picture(View *v)
     memcpy(to, from, row * v->height);
     v->held[into] = true;
     v->last = into;
-    v->arrived = g_get_monotonic_time();
     g_clear_object(&v->waiting);
     ApxWebOut o = apxweb_begin(APXWEB_FRAME, v->id, 0);
     const uint32_t f[] = { (uint32_t)into, (uint32_t)v->generation, v->width, v->height, left, top, right - left, bottom - top };
@@ -219,34 +217,40 @@ static void size_view(View *v, ApxWebMessage *m)
 }
 
 // --- a picture that shows what scripts have done ---
-typedef struct { uint32_t id; uint64_t question, drawings; gint64 asked, until; } Fence;
+typedef struct { uint32_t id; uint64_t question, drawings; gint64 until; bool ready; int refs; } Fence;
 static void put_scripts(View *v);
 static View *view_by(uint32_t id) { return g_hash_table_lookup(views, GUINT_TO_POINTER(id)); }
+static void fence_unref(Fence *f) { if (!--f->refs) g_free(f); }
 static gboolean fence_look(gpointer data)
 {
-    // Two animation frames have been, so the change is painted. Its picture may still be on its way: wait until no new one has come for a while,
-    // or, when something moves without an end, until so many have come that it was among them.
-    enum { QUIET = 60000, MANY = 4 };
+    // The page has drawn (frames.js); what was on its way to us then is behind these pictures
+    enum { MANY = 3 };
     Fence *f = data;
     View *v = view_by(f->id);
-    gint64 now = g_get_monotonic_time();
-    if (v && now < f->until && (v->drawings < f->drawings + MANY || v->waiting) && (now - MAX(v->arrived, f->asked) < QUIET || v->waiting)) return G_SOURCE_CONTINUE;
+    if (v && g_get_monotonic_time() < f->until && (!f->ready || v->drawings < f->drawings + MANY || v->waiting)) return G_SOURCE_CONTINUE;
     if (v) {
+        if (f->ready) webkit_web_view_send_message_to_page(v->web, webkit_user_message_new("unfence", NULL), NULL, NULL, NULL);
         ApxWebOut o = apxweb_begin(APXWEB_FENCED, v->id, f->question);
         apxweb_put_u64(&o, v->sequence);
         send_out(&o);
     }
-    g_free(f);
+    fence_unref(f);
     return G_SOURCE_REMOVE;
 }
 static void fence_ready(GObject *w, GAsyncResult *r, gpointer data)
 {
     Fence *f = data;
     g_autoptr(WebKitUserMessage) m = webkit_web_view_send_message_to_page_finish(WEBKIT_WEB_VIEW(w), r, NULL);
-    f->asked = g_get_monotonic_time();
-    if (view_by(f->id)) f->drawings = view_by(f->id)->drawings;
-    f->until = f->asked + 2 * G_USEC_PER_SEC;
-    g_timeout_add(5, fence_look, f);
+    GVariant *p = m ? webkit_user_message_get_parameters(m) : NULL;
+    View *v = view_by(f->id);
+    guint kind = 1;
+    g_autoptr(GVariant) value = NULL;
+    if (p && g_variant_is_of_type(p, G_VARIANT_TYPE("(uaysuus)"))) g_variant_get(p, "(u@aysuus)", &kind, &value, NULL, NULL, NULL, NULL);
+    gsize n = 0;
+    const uint8_t *tag = value ? g_variant_get_fixed_array(value, &n, 1) : NULL;
+    if (v && !kind && n == 1 && *tag == APXWEB_TRUE) { f->ready = true; f->drawings = v->drawings; }
+    else f->until = 0;          // there is nothing that draws: a hidden view, or a page that is gone
+    fence_unref(f);
 }
 
 // --- questions to the page's process ---
@@ -583,17 +587,19 @@ static void open_view(uint32_t id, unsigned flags)
     if (*user_agent) webkit_settings_set_user_agent(s, user_agent);
     webkit_settings_set_enable_javascript_markup(s, !(flags & APXWEB_OPEN_NO_SCRIPT));
     if (g_getenv("APXWEB_DEBUG")) webkit_settings_set_enable_write_console_messages_to_stdout(s, TRUE);
+    // WPE shows its scroll bars after a load and fades them two seconds later: a page at rest is then not at rest. The runner draws its own.
+    WebKitUserStyleSheet *bars = webkit_user_style_sheet_new("*::-webkit-scrollbar { display: none !important }", WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_STYLE_LEVEL_USER, NULL, NULL);
+    webkit_user_content_manager_add_style_sheet(webkit_web_view_get_user_content_manager(v->web), bars);
+    webkit_user_style_sheet_unref(bars);
     put_scripts(v);
     v->input = g_object_new(input_get_type(), NULL);
     v->input->view = v;
     webkit_web_view_set_input_method_context(v->web, WEBKIT_INPUT_METHOD_CONTEXT(v->input));
-    if (!(flags & APXWEB_OPEN_PANS)) {
-        Hands *h = g_object_new(hands_get_type(), NULL);
-        h->view = v;
-        g_object_set_data_full(G_OBJECT(v->web), "hands", g_object_ref(h), g_object_unref);
-        wpe_view_set_gesture_controller(v->wpe, WPE_GESTURE_CONTROLLER(h));
-        g_object_unref(h);
-    }
+    Hands *h = g_object_new(hands_get_type(), NULL);
+    h->view = v;
+    g_object_set_data_full(G_OBJECT(v->web), "hands", g_object_ref(h), g_object_unref);
+    wpe_view_set_gesture_controller(v->wpe, WPE_GESTURE_CONTROLLER(h));
+    g_object_unref(h);
     g_signal_connect(v->wpe, "buffer-rendered", G_CALLBACK(rendered), v);
     static const char *const watched[] = { "notify::title", "notify::uri", "notify::estimated-load-progress", "notify::is-loading" };
     for (size_t i = 0; i < G_N_ELEMENTS(watched); i++) g_signal_connect(v->web, watched[i], G_CALLBACK(noticed), v);
@@ -875,7 +881,8 @@ static void for_view(View *v, ApxWebMessage *m)
     }
     case APXWEB_FENCE: {
         Fence *f = g_new0(Fence, 1);
-        *f = (Fence){ v->id, m->id, 0, 0, 0 };
+        *f = (Fence){ v->id, m->id, 0, g_get_monotonic_time() + (v->started ? 30 * G_USEC_PER_SEC : 0), false, 2 };
+        g_timeout_add(4, fence_look, f);
         webkit_web_view_send_message_to_page(v->web, webkit_user_message_new("fence", NULL), NULL, fence_ready, f);
         break;
     }

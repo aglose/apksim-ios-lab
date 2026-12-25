@@ -45,6 +45,7 @@
     tell('form', get.call(f), path(window), target(f.getAttribute('target')));
   }, true);
 
+  let mark, marks = 0;
   // --- what is there ---
   const editable = e => e.isContentEditable || e.localName === 'textarea' || (e.localName === 'input' && !/^(button|submit|reset|checkbox|radio|range|file|image|color|hidden)$/.test(e.type));
   const pressable = e => /^(a|area)$/.test(e.localName) && e.hasAttribute('href') || /^(button|summary|select|textarea|input|label)$/.test(e.localName) || e.hasAttribute('onclick')
@@ -124,7 +125,15 @@
 
   return {
     path: () => path(window), origin: () => self.origin, nodes, scroll, kidAt,
-    fence: () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))),
+    // The first animation frame's picture has all changes until now. An animation without an effect makes the engine draw on, also when nothing moves, so that
+    // the helper can count pictures. Three frames later the engine has long taken the first; it does not begin one before it is through with the one before.
+    fence: () => document.hidden || !document.documentElement ? Promise.resolve(false) : new Promise(done => requestAnimationFrame(() => {
+      if (!marks++) mark = document.documentElement.animate([{ opacity: 1 }, { opacity: 1 }], 1e9);
+      let n = 3;
+      const next = () => n-- ? requestAnimationFrame(next) : done(true);
+      next();
+    })),
+    unfence: () => { if (marks && !--marks) mark.cancel(); return ''; },
     // The frame that this one holds and that is about to load `address`, or this one if a refresh tag here names it.
     find: address => {
       const k = kids().find(([e]) => e.hasAttribute('srcdoc') ? address === 'about:srcdoc' : (e.src || e.data) === address);

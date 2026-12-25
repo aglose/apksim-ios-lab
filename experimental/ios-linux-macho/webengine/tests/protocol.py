@@ -280,6 +280,10 @@ def requests():
             e.expect('REQUEST_STOP', id=moved.pop())
             same(v.run('return r', args={}), 'AbortError')
         v.load('app://localhost/')
+        ranges = []
+        e.answer = lambda m: ranges.append(dict(m[3]).get('Range')) or Answer(b'bcd', 'video/mp4', 206, [('Content-Range', 'bytes 1-3/9')]) if 'film' in m[2] else answer(m)
+        same(v.run("const r = await fetch('/film', {headers: {Range: 'bytes=1-3'}}); return [r.status, r.headers.get('Content-Range'), await r.text()]", args={}), [206, 'bytes 1-3/9', 'bcd'])
+        same(ranges, ['bytes=1-3'], 'a part of a file')
         for u in ('/big', '/big?chunked'): same(v.run(total, args={'u': u}), whole, 'app:' + u)
         v.run("window.stop = new AbortController; fetch('/slow', {signal: stop.signal}).then(async a => { window.began = 1; return a.text() }).catch(e => 1); 1"); v.until('window.began'); v.run('stop.abort()')
         e.expect('REQUEST_STOP', id=moved.pop())
@@ -292,13 +296,13 @@ def requests():
 
 
 def pictures():
-    """what is drawn: a fence, only what changed, nothing at rest, a new size, a runner that holds its pictures"""
+    """what is drawn: a fence that is never early, only what changed, nothing at rest, a new size, a runner that holds its pictures"""
     with Engine() as e:
         v = e.open().load('app://localhost/scroll.html')
         v.fence()
         time.sleep(0.3); v.run('1')
         n = v.frames
-        time.sleep(1); v.run('1'); same(v.frames, n, 'pictures at rest')
+        time.sleep(3); v.run('1'); same(v.frames, n, 'pictures at rest')
         v.run("document.body.insertAdjacentHTML('beforeend', '<div id=d style=\"position:fixed;left:10px;top:20px;width:30px;height:40px\"></div>'); 1")
         late = 0
         for i in range(60):
@@ -323,6 +327,9 @@ def pictures():
         v.hold = False
         e.send('FRAME_DONE', 1 - v.last[0], view=v.id); time.sleep(0.2); v.run('1'); v.fence()
         same(v.pixel(45, 90), (5, 0, 0), 'the newest')
+        slow = e.open().load('app://localhost/slow.html')
+        for i in range(4): slow.run(f"draw('rgb({i},{99 - i},7)')"); slow.fence(); same(slow.pixel(40, 40), (i, 99 - i, 7), 'a page that is slow to paint, beside one thing that moves')
+        e.send('CLOSE', view=slow.id)
         two = e.open(200, 100, 1); two.load('data:text/html,<body style="background:lime">'); two.fence()
         same([two.pixel(5, 5), v.run('innerWidth')], [(0, 255, 0), 844])
         e.send('CLOSE', view=two.id); same(e.ask('NODES', view=two.id, answer='ERROR')[1], 'no such view')
@@ -346,9 +353,6 @@ def scrolling():
         same([got['touchstart'], got['touchmove'] > 0, got['touchend'], left, v.run('scrollY')], [1, True, 1, [0] + [1] * 10 + [2], 0])      # moves are joined, one per picture
         v.run("prevent = 'touchmove'"); got, left = drag(); same([got['touchmove'] > 0, 1 in left], [True, False])
         v.run("prevent = 'touchstart'"); got, left = drag(); same(0 in left, False, 'the touch-down was the page\'s')
-        w = e.open(flags=C['OPEN_PANS']).load('app://localhost/scroll.html')
-        for i in range(12): e.send('TOUCH', 0 if not i else 2 if i == 11 else 1, 0, 200.0, 400.0 - 20 * min(i, 10), 5000 + 16 * i, view=w.id)
-        w.until('scrollY > 100')
         v.load('app://localhost/frames.html'); v.until("frames.length == 2 && document.readyState == 'complete'")
         n = v.node('Inner button?other')
         same(scroll(n.x + 5, n.y + 30, 0, 50.0)[1], 0); same(v.run("scrollY", frame=n.frame), 50)

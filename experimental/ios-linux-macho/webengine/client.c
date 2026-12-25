@@ -159,7 +159,13 @@ bool apxweb_start(ApxWebClient *c, const char *program, const char *const *argum
     if (!argv) abort();
     argv[0] = program;
     if (n) memcpy(argv + 1, arguments, n * sizeof *argv);
-    static char *const nothing[] = { NULL };
+    // Of the environment only what the program reads (launch.c)
+    static const char *const names[] = { "TMPDIR", "TZ", "LANG", "APXWEB_DEBUG" };
+    char *environment[5] = { NULL };
+    for (size_t i = 0, k = 0; i < 4; i++) {
+        const char *v = getenv(names[i]);
+        if (v && asprintf(&environment[k++], "%s=%s", names[i], v) < 0) abort();
+    }
     c->pid = fork();
     if (!c->pid) {              // only what is safe after a fork of a process with threads
         sigset_t none;
@@ -172,7 +178,7 @@ bool apxweb_start(ApxWebClient *c, const char *program, const char *const *argum
         if (peer < 0 || (e = fcntl(fault[1], F_DUPFD_CLOEXEC, 10)) < 0 || dup2(peer, 3) < 0 || dup3(e, 9, O_CLOEXEC) < 0) _exit(127);
         for (int i = 4; i < 9; i++) close(i);
         if (syscall(SYS_close_range, 10u, ~0u, 0u)) for (int i = 10; i < 4096; i++) close(i);
-        execve(program, (char *const *)argv, nothing);
+        execve(program, (char *const *)argv, environment);
         e = errno;
         if (write(9, &e, sizeof e) < 0) {}
         _exit(127);
@@ -183,6 +189,7 @@ bool apxweb_start(ApxWebClient *c, const char *program, const char *const *argum
     else if (read(fault[0], &e, sizeof e) == sizeof e) over(c, APXWEB_NOT_STARTED, "%s: %s", program, strerror(e));
     close(fault[0]);
     free(argv);
+    for (int i = 0; environment[i]; i++) free(environment[i]);
     c->fd = s[0];
     ApxWebMessage m;
     int got = c->state == APXWEB_RUNS ? apxweb_receive(c, &m, seconds) : -1;

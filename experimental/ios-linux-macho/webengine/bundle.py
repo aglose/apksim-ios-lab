@@ -84,7 +84,7 @@ def sysroot(arch, debs, out):
     t = TRIPLET[arch]
     rows = [p for p in packages.read()[1] if p['arch'] == arch]
     shutil.rmtree(out, ignore_errors=True)
-    keep = ('usr/include/', f'usr/lib/{t}/', 'usr/lib/gcc/', 'usr/lib/linux/', 'usr/lib64/')
+    keep = ('usr/include/', f'usr/lib/{t}/', 'usr/lib/gcc/', 'usr/lib/linux/', 'usr/lib64/', 'usr/lib/ld-linux-aarch64.so.1')
     static = ('libc.a', 'libc_nonshared.a', 'libgcc.a', 'libgcc_eh.a')
     large = ('libLLVM', 'libz3', 'libgallium', 'libasan', 'libtsan', 'liblsan', 'libhwasan', 'libubsan')
     unpack(debs, rows, out, lambda p: p.startswith(keep) and not p.startswith(('usr/include/c++', f'usr/lib/{t}/gconv', f'usr/lib/{t}/wpe-webkit'))
@@ -173,7 +173,7 @@ def plugin(arch, debs, built, out):
     with open(os.path.join(out, 'apksim-plugin.properties'), 'w') as f:
         f.write(text.replace('@HELPER_ARCH@', {'amd64': 'x86_64', 'arm64': 'arm64'}[arch]))
     shutil.copy(os.path.join(HERE, 'fonts.conf'), os.path.join(out, 'engine/fonts.conf'))
-    unused = sorted(set(by_name) - set(used))
+    unused = sorted(set(by_name) - set(used) - {'base-files'})        # that one gives the licences
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(out) for f in files)
     print(f'{out}: {size / 1e6:.0f} MB from {len(used)} packages; no file of these was needed: {" ".join(unused)}')
 

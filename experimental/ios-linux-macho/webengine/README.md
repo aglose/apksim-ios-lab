@@ -1,0 +1,89 @@
+# The web engine: a program of its own for the plugin `web`
+
+Full web pages by an **unmodified WPE WebKit** (Debian's binary packages), in a process of its own that the runner starts, talks to over one socket, and
+takes pictures from in shared memory. Written only from WPE's public API documentation and installed headers; nothing of WebKit's source was read.
+**The runner does not use it yet**: `WKWebView` shows its text view as before. What is here is the program, the runner's side of the socket
+(`client.c`), the plugin and their tests.
+
+| File | |
+|---|---|
+| `protocol.h` | what both sides say: the table of messages, the check that every message passes on both sides |
+| `launch.c` | `bin/apksim-web-engine`: static; builds the sandbox, starts the engine with its own C library, ends and cleans up everything |
+| `helper.c`, `requests.c` | views, pictures, input, scripts, cookies; every request handed to the runner |
+| `extension.c`, `frames.js` | in the page's process: which frame speaks or navigates, JavaScript's values, what can be read on the page |
+| `paths.c` | sends WebKit's compiled-in paths to the plugin's folder; no file of the engine is changed |
+| `client.h`, `client.c` | for the runner: start, check, receive, pictures, and how it ended |
+| `packages.py`, `packages.lock`, `bundle.py`, `build.sh` | the pinned packages, the plugin's folder, the compiler |
+
+## Try it
+
+    docker buildx build --platform linux/arm64 --output type=local,dest=plugins --target plugin-web -f experimental/ios-linux-macho/Dockerfile .
+    cd experimental/ios-linux-macho/webengine
+    export APKSIM_WEB_PLUGIN=$PWD/../../../plugins/web
+    python3 tests/engine.py app://localhost/ page.png      # a page of tests/site, drawn
+    python3 tests/protocol.py                              # what works, against the real engine
+    python3 tests/hostile.py; python3 tests/sandbox.py     # peers that lie; the walls from the inside (these two need built programs, see their first lines)
+
+## Why the plugin has its own C library
+
+WPE 2.54 is not in Ubuntu 24.04. Debian's packages of it need glibc 2.44, and the runner's image has 2.39. As it is a process of its own, that does not matter:
+the folder holds everything from the loader (`engine/lib/ld-linux-*`) up, and `bin/apksim-web-engine` is static. Of the system it uses the fonts, the time zones
+and the kernel. `helper=` is the script `bin/start`, because on an x86_64 machine the runner is emulated and the engine should not be: the plugin built there
+holds an x86_64 engine for an arm64 runner. `helper-arch=` in the descriptor says which one it is; the wrong one is told as such at its start.
+
+About 460 MB on disk, 150 MB to fetch: LLVM 147, WebKit 123, Mesa 50, ICU 32, Z3 27. LLVM and Mesa cannot be left out: WPE ends without an EGL display.
+
+## The network is the runner's
+
+The engine has no connection of its own. Its network process knows one address, a proxy in the helper, and is kept from others. Each request, `https` too, becomes
+a `REQUEST` to the runner, which answers with `RESPOND`, `DATA`, `END` or `FAIL`. So `--no-network`, the tap, a proxy, `--ios-ca-cert`, App Transport
+Security, trust challenges and HTTP logins (401) are the runner's to apply, once, as for `URLSession`. TLS between the engine and the helper is there only so that the page sees
+`https`; its certificate is made at each start, and WebKit is told to accept any. **The runner must check the real one**: the engine does not.
+
+## The sandbox
+
+Needs no privileges and works in a plain container, as root or not, with a read-only root and no capabilities. `tests/sandbox.py` tries each line from the inside.
+
+| | helper and network process | the page's process |
+|---|---|---|
+| Files (Landlock) | the plugin, fonts, a few of `/etc`, `/proc`, `/sys` read; its temporary and storage folder written | the same without the storage |
+| Starting programs | only the plugin's | only the plugin's |
+| TCP | only the helper's own proxy | none |
+| UDP, raw, packet sockets, `io_uring`, `ptrace`, namespaces, mounts, keys | refused (seccomp) | refused |
+| Signals, memory, environment, abstract sockets of others | refused | refused |
+| The runner's environment and open files | not passed on | not passed on |
+
+What does **not** hold:
+- The files of Unix sockets that the user may open can be reached by the helper and the network process (Landlock has no rule for that), not by the page's process.
+- `/proc` can be read, so command lines of other processes of the same machine or container can. Give no secrets to programs as arguments.
+- A network namespace of its own is only made where the kernel allows it to a user (on many hosts, not in a container).
+- Landlock needs Linux 5.13, its TCP rule 6.7, its signal rule 6.12. On an older kernel, or without it, less is held: `READY` says exactly what (`sandbox`), and the runner
+  should show it. Under emulation of an arm64 *engine* the walls depend on the emulator.
+- WebKit's own sandbox is off, because it needs namespaces. The page's processes are one user's, and share one kernel with the runner.
+- The page's process can lie about the page: about frames, messages and what is on it. It cannot name a message handler that the view does not have.
+
+## Frames
+
+A message, and most navigations, name their frame: id, address, main or not, and for messages the origin, taken from the engine and not from the page.
+For a navigation, WPE does not say it, so the extension finds out. Links, forms and new frames are sure. When a script sets a location, only the target is; the source is then
+the frame itself, or the one above it that names this address, with the flag `ASSUMED` if there is more than one frame. A new frame that is not there yet, or is in a
+closed shadow tree, has no `TARGET`: unknown is said, not guessed.
+
+## Not there
+
+Each is told as a `GAP` where the engine lets us notice: WebSocket, second windows (`WINDOW` is asked, then nothing opens), file choosers, permissions (refused), downloads, full
+screen, context menus. Not noticed: video and sound (no codecs), service workers are there although an iPhone hides them, a dialog does not say its frame,
+scroll bars inside a page (hidden: the engine's own fade in and out on
+their own), a scheme's request that is given up *before* the runner has answered gives no `REQUEST_STOP`, a form's own "fill in this field" bubble does not show,
+`postMessage` with a reply, `env(safe-area-inset-*)`, a 980 point layout for pages without a viewport tag.
+
+## Security updates
+
+`packages.lock` names every package by version, SHA-256 and the day of Debian's unstable that it is from; Debian's stable releases leave WPE's security holes open.
+`packages.py newer` says whether a newer stable WPE exists (status 10) and whether Debian has it. To take it: `packages.py lock DAY`, build the plugin, run the tests.
+`plugins/web/update.yml` does this monthly as a pull request. **It is not switched on**: it is not in `.github/workflows/`, and who answers for the updates is not decided.
+
+## Licences
+
+WPE WebKit is LGPL 2.1 and BSD. `LICENSES/` in the plugin has the copyright file of each package, the full licences that they name, and `SOURCES.txt` with the address of
+each package's source. All libraries are separate files that can be replaced. The programs here are Apache 2.0; `bin/apksim-web-engine` contains parts of glibc (LGPL 2.1).

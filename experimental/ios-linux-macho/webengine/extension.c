@@ -414,6 +414,9 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
         g_autoptr(JSCValue) r = f && f->own ? jsc_value_object_invoke_methodv(f->own, "fence", 0, NULL) : NULL;
         if (r && !threw(jsc_value_get_context(r)) && jsc_value_is_object(r)) answer_later(m, r);
         else answer(m, APXWEB_RESULT_GONE, &o, "", 0, 0, "");
+    } else if (!strcmp(name, "unfence")) {
+        Frame *f = main_of(id);
+        if (f) g_free(told_path(f, "unfence", NULL));
     } else return FALSE;
     return TRUE;
 }
