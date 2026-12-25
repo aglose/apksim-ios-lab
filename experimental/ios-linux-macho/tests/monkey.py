@@ -110,6 +110,7 @@ def main():
     p.add_argument("apps", nargs="*")
     a = p.parse_args()
     ends = {name for name, f in CHECKS.items() if "EXITS" in f.read_text()}
+    ends.add("LayoutProbe")  # copies values with false references to see which words count, and ends at some: tests/layouts.py starts it again
     ipas = [pathlib.Path(n) if n.endswith(".ipa") else OUT / "apps" / f"{n}.ipa" for n in a.apps] or sorted(
         i for i in (OUT / "apps").glob("*.ipa") if i.stem not in ends and not i.stem.startswith("Test"))
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
