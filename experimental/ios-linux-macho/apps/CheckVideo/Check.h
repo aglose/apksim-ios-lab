@@ -37,3 +37,8 @@ CMTime at(double seconds);
 // What make_films.py drew: the number in the upper half, and whether the four colours below are right. -1: it is no such picture.
 int number_in(const uint8_t *bgra, size_t row, size_t width, size_t height, BOOL colours);
 int number_of_image(CGImageRef image, BOOL colours);
+int number_of_buffer(CVPixelBufferRef b);
+AVURLAsset *film(NSString *name);
+AVAssetImageGenerator *exact(NSString *name);  // no tolerance
+int shown(AVAssetImageGenerator *g, double seconds, double *when);
+AVAssetReader *reading(NSString *name, AVMediaType type, NSDictionary *settings, CMTimeRange range, AVAssetReaderTrackOutput **out);

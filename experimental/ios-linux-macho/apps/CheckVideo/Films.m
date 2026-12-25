@@ -1,13 +1,13 @@
 #import "Check.h"
 #import <VideoToolbox/VideoToolbox.h>
 
-static AVURLAsset *film(NSString *name) { return [AVURLAsset URLAssetWithURL:clip(name) options:nil]; }
-static AVAssetImageGenerator *exact(NSString *name) {
+AVURLAsset *film(NSString *name) { return [AVURLAsset URLAssetWithURL:clip(name) options:nil]; }
+AVAssetImageGenerator *exact(NSString *name) {
   AVAssetImageGenerator *g = [AVAssetImageGenerator assetImageGeneratorWithAsset:film(name)];
   g.requestedTimeToleranceBefore = g.requestedTimeToleranceAfter = kCMTimeZero;
   return g;
 }
-static int shown(AVAssetImageGenerator *g, double seconds, double *when) {
+int shown(AVAssetImageGenerator *g, double seconds, double *when) {
   CMTime actual;
   NSError *e = nil;
   CGImageRef image = [g copyCGImageAtTime:at(seconds) actualTime:&actual error:&e];
@@ -94,7 +94,7 @@ void check_kinds(void) {
   if (t.isDecodable) INT(shown(exact(@"hevc.mp4"), 0.21, NULL), 5);
 }
 
-static int number_of_buffer(CVPixelBufferRef b) {
+int number_of_buffer(CVPixelBufferRef b) {
   CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
   int n = -1;
   if (CVPixelBufferGetPixelFormatType(b) == 'BGRA') {
@@ -173,7 +173,7 @@ void check_output(void) {
   INT(item.outputs.count, 0);
 }
 
-static AVAssetReader *reading(NSString *name, AVMediaType type, NSDictionary *settings, CMTimeRange range, AVAssetReaderTrackOutput **out) {
+AVAssetReader *reading(NSString *name, AVMediaType type, NSDictionary *settings, CMTimeRange range, AVAssetReaderTrackOutput **out) {
   AVURLAsset *a = film(name);
   NSError *e = nil;
   AVAssetReader *r = [AVAssetReader assetReaderWithAsset:a error:&e];
@@ -224,6 +224,13 @@ void check_pictures(void) {
       CVPixelBufferRef p = CMSampleBufferGetImageBuffer(b);
       INT(CVPixelBufferGetPixelFormatType(p), formats[i]);
       INT(number_of_buffer(p), next);
+      if (i) {  // the range too is what was asked for: the first square is always black, and the last one of number 1 white
+        CVPixelBufferLockBaseAddress(p, kCVPixelBufferLock_ReadOnly);
+        const uint8_t *y = (const uint8_t *)CVPixelBufferGetBaseAddressOfPlane(p, 0) + 20 * CVPixelBufferGetBytesPerRowOfPlane(p, 0);
+        NEAR(y[10], i == 1 ? 16 : 0, 3);
+        if (next & 1) NEAR(y[150], i == 1 ? 235 : 255, 3);
+        CVPixelBufferUnlockBaseAddress(p, kCVPixelBufferLock_ReadOnly);
+      }
       NEAR(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)), next / 25.0, 1e-6);
       if (i) SAME((__bridge id)CVBufferGetAttachment(p, kCVImageBufferYCbCrMatrixKey, NULL), (__bridge id)kCVImageBufferYCbCrMatrix_ITU_R_601_4);
       next++;

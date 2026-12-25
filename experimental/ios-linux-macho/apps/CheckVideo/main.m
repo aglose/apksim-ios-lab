@@ -3,7 +3,8 @@
 #import <AVKit/AVKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 
-#define PARTS(X) X(generator) X(kinds) X(output) X(passthrough) X(pictures) X(sound) X(session) X(damaged) X(layer)
+#define PARTS(X) X(generator) X(kinds) X(output) X(passthrough) X(pictures) X(sound) X(session) X(damaged) \
+  X(edges) X(gaps) X(sessions) X(cancel) X(asked) X(queue) X(layer)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 
@@ -105,7 +106,21 @@ void check_layer(void) {
     fprintf(stderr, "NO DECODER %d checks, %d failed\n", gChecks, gFailed);
     return;
   }
-  const char *only = getenv("CHECKVIDEO_ONLY");
+  const char *only = getenv("CHECKVIDEO_ONLY"), *page = getenv("CHECKVIDEO_PAGE");
+  if (page) {  // one film and nothing else, for check.py
+    [gStatus removeFromSuperview];
+    NSString *name = @(page);
+    BOOL far = getenv("CHECKVIDEO_FAR") != NULL;  // where nobody sees it, though it is not hidden
+    UIView *v = [[UIView alloc] initWithFrame:CGRectMake(20, 60, 320, 192)];
+    v.clipsToBounds = YES;
+    [_window.rootViewController.view addSubview:v];
+    gFilm = [AVPlayerLayer playerLayerWithPlayer:[AVPlayer playerWithURL:[name containsString:@"://"] ? [NSURL URLWithString:name] : clip(name)]];
+    gFilm.frame = CGRectMake(0, far ? 500 : 0, 320, 192);
+    [v.layer addSublayer:gFilm];
+    WAIT(gFilm.readyForDisplay);
+    fprintf(stderr, "PAGE\n");
+    return;
+  }
 #define RUN(name) \
   if (!only || strstr(only, #name)) { \
     @autoreleasepool { \
