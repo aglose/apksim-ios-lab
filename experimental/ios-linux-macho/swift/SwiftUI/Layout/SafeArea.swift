@@ -17,6 +17,16 @@ protocol _ApxSafeAreaSource: _ApxNode {
   func safeArea(for below: _ApxNode) -> (safe: CGRect, all: CGRect)?
 }
 extension _ApxNode {
+  /// As `inContainer`, but where the layout has it. UNDOCUMENTED: what `offset` moves keeps the safe area of the place that it was moved from, so that a
+  /// page that comes in from below has its whole background all the way.
+  func inLayout(_ r: CGRect) -> CGRect {
+    var r = r, n = above
+    while let x = n {
+      if let o = (x as? _ApxOffsetWrapper)?.offset { r = r.offsetBy(dx: -o.width, dy: -o.height) }
+      r = x.outward(r); n = x.above
+    }
+    return r
+  }
   /// The safe area at this node and how far it may go beyond, both in the coordinates of the host's container.
   private var safety: (safe: CGRect, all: CGRect) {
     let all = context.host.outside?() ?? context.host.bounds()
@@ -30,7 +40,7 @@ extension _ApxNode {
   /// How far something at `r` (in the coordinates that this node is placed in) can go beyond each edge: as far as the safe area is away from the edge of
   /// the screen, where `r` reaches the end of the safe area, else not at all. Left and right as they are on the screen.
   public final func safeAreaInsets(at r: CGRect) -> (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {
-    let (safe, all) = safety, r = inContainer(r), near: CGFloat = 0.01
+    let (safe, all) = safety, r = inLayout(r), near: CGFloat = 0.01
     if safe == all { return (0, 0, 0, 0) }
     return (r.minY <= safe.minY + near ? max(0, safe.minY - all.minY) : 0, r.minX <= safe.minX + near ? max(0, safe.minX - all.minX) : 0,
             r.maxY >= safe.maxY - near ? max(0, all.maxY - safe.maxY) : 0, r.maxX >= safe.maxX - near ? max(0, all.maxX - safe.maxX) : 0)
@@ -38,7 +48,7 @@ extension _ApxNode {
   /// `r` and the part of the unsafe area beside it: of what the bars take, of what the keyboard does, or both.
   final func reachingOut(_ r: CGRect, _ edges: Edge.Set, _ regions: SafeAreaRegions = .all) -> CGRect {
     var (safe, all) = safety
-    let at = inContainer(r), near: CGFloat = 0.01
+    let at = inLayout(r), near: CGFloat = 0.01
     if let plain = context.host.withoutKeyboard?(), case let covered = plain.maxY - context.host.bounds().maxY, covered > 0 {
       if !regions.contains(.keyboard) { all.size.height = max(0, safe.maxY - all.minY) } else if !regions.contains(.container) { all = safe; all.size.height += min(covered, max(0, plain.maxY - safe.maxY)) }
     } else if !regions.contains(.container) { return r }
@@ -135,8 +145,10 @@ final class _ApxInsetWrapper: _ApxWrapper, _ApxSafeAreaSource {
   /// Beyond the content is the bar, and beyond that what this node could reach itself.
   func safeArea(for below: _ApxNode) -> (safe: CGRect, all: CGRect)? {
     guard below === inside, let safe, let own else { return nil }
-    return (inContainer(safe), inContainer(reachingOut(own, .all)))
+    return (inLayout(safe), inLayout(reachingOut(own, .all)))
   }
+  /// How far a scroll view that ends at the content's edges goes on, all in the coordinates that this node is placed in.
+  var room: (content: CGRect, all: CGRect)? { if let safe, let own { (safe, own) } else { nil } }
   func show<V: View>(_ v: V) {
     let was = children.first, n = _ApxLayoutNode.make(ZStackLayout(alignment: alignment), v, was, context)
     if n !== was { children = [n]; n.viewsChanged() }

@@ -167,22 +167,35 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   }
   /// A List goes to the edges of the screen also beside the safe area.
   var reachesSides: Bool { false }
-  /// What the keyboard covers of it beyond the safe area.
-  private var covered: CGFloat = 0
+  /// What covers it beyond the safe area: the keyboard at the bottom, the views of `safeAreaInset` at any edge.
+  private var covered = EdgeInsets()
   /// Where the frame touches the safe area's edge, the view goes on to the edge of the screen: its content scrolls under the bars.
   private func whole(_ r: CGRect) -> CGRect {
-    covered = 0
+    covered = EdgeInsets()
     guard let c = context.host.container else { return r }
     let safe = context.host.bounds(), plain = context.host.withoutKeyboard?() ?? safe, all = CGRect(origin: .zero, size: c.frame.size)
-    var o = CGPoint.zero, n = above
-    while let x = n { if x is _ApxScrollNode { return r }; if x.view != nil, let f = x.frame { o.x += f.origin.x; o.y += f.origin.y }; n = x.above }
-    var out = r.offsetBy(dx: o.x, dy: o.y)
-    if axes.contains(.vertical) {
+    var o = CGPoint.zero, n = above, out = r
+    let vertical = axes.contains(.vertical), horizontal = axes.contains(.horizontal), rtl = context.environment.layoutDirection == .rightToLeft
+    while let x = n {
+      if x is _ApxScrollNode { break }
+      if let i = (x as? _ApxInsetWrapper)?.room {
+        if vertical, abs(out.minY - i.content.minY) < 0.5 { let d = out.minY - i.all.minY; covered.top += d; out.origin.y -= d; out.size.height += d }
+        if vertical, abs(out.maxY - i.content.maxY) < 0.5 { let d = i.all.maxY - out.maxY; covered.bottom += d; out.size.height += d }
+        if horizontal, abs(out.minX - i.content.minX) < 0.5 { let d = out.minX - i.all.minX; if rtl { covered.trailing += d } else { covered.leading += d }; out.origin.x -= d; out.size.width += d }
+        if horizontal, abs(out.maxX - i.content.maxX) < 0.5 { let d = i.all.maxX - out.maxX; if rtl { covered.leading += d } else { covered.trailing += d }; out.size.width += d }
+      }
+      var by = CGPoint.zero
+      if let m = (x as? _ApxOffsetWrapper)?.offset { by.x -= m.width; by.y -= m.height }
+      if x.view != nil, let f = x.frame { by.x += f.origin.x; by.y += f.origin.y }
+      o.x += by.x; o.y += by.y; out = out.offsetBy(dx: by.x, dy: by.y); n = x.above
+    }
+    if n != nil { return out.offsetBy(dx: -o.x, dy: -o.y) }
+    if vertical {
       if abs(out.minY - safe.minY) < 0.5 { out.size.height += out.minY - all.minY; out.origin.y = all.minY }
       // Under the keyboard too, and then it scrolls as far as that is high.
-      if abs(out.maxY - safe.maxY) < 0.5 { out.size.height += all.maxY - out.maxY; covered = plain.maxY - safe.maxY } else if abs(out.maxY - plain.maxY) < 0.5 { out.size.height += all.maxY - out.maxY }
+      if abs(out.maxY - safe.maxY) < 0.5 { out.size.height += all.maxY - out.maxY; covered.bottom += plain.maxY - safe.maxY } else if abs(out.maxY - plain.maxY) < 0.5 { out.size.height += all.maxY - out.maxY }
     }
-    if axes.contains(.horizontal) || reachesSides {
+    if horizontal || reachesSides {
       if abs(out.minX - safe.minX) < 0.5 { out.size.width += out.minX - all.minX; out.origin.x = all.minX }
       if abs(out.maxX - safe.maxX) < 0.5 { out.size.width += all.maxX - out.maxX }
     }
@@ -196,7 +209,8 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     setFrame(ui, whole(r))
     moves = .zero
     var room = m
-    room.content.bottom += covered; room.indicators.bottom += covered
+    func add(_ i: inout EdgeInsets) { i.top += covered.top; i.bottom += covered.bottom; i.leading += covered.leading; i.trailing += covered.trailing }
+    add(&room.content); add(&room.indicators)
     ui.setMargins(room, mirrored: rtl)
     guard let c = alone else { return }
     let p = ask(r.width, r.height), z = c.size(p), anchor = context.environment.scrollAnchors.small

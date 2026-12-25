@@ -71,7 +71,40 @@ def history(app):
     assert abs(place(app, "line 122") - was) < 2, "the row moved when older ones came"
 
 
+def cover(app):
+    page(app, "Cover")
+    app.tap_text("Cover")
+    app.wait_text("above")
+    app.settle()
+    for y in (10, 1000, 1690):
+        shot = app.pixel(10, y)
+        assert shot[0] > 200 and shot[1] < 90 and shot[2] < 90, f"not covered at {y}: {shot}"
+    app.cmd("swipe 400 800 400 1200")
+    app.wait_text("Cover")
+
+
+def beneath(app):
+    page(app, "Beneath")
+    a, b, c, d = app.wait_text("row 0").rect
+    assert b > 118 + 120, f"the first row is under what stands at the top: {b}"
+    grey = app.pixel(6, d)
+    for y in (200, 1600):  # the list's own ground, also behind what covers it
+        assert app.pixel(6, y) == grey, f"the list does not go on at {y}: {app.pixel(6, y)}, {grey}"
+    for _ in range(4):
+        app.cmd("swipe 400 1200 400 300")
+    app.settle()
+    a, b, c, d = app.wait_text("row 29").rect
+    assert 1200 < d < 1704 - 68 - 200, f"the last row cannot be scrolled up: {d}"
+
+
+def square(app):
+    page(app, "Square")
+    app.wait_text("late 0")
+    x, y, z, w = app.wait_text("below the squares").rect
+    assert y > 500, f"a square is none any more: {y}"
+
+
 def check(app):
     app.wait_text("page none")
-    for f in (tokens, columns, history):
+    for f in (tokens, columns, history, cover, beneath, square):
         f(app)
