@@ -200,7 +200,7 @@ typedef struct {
   int *slots;                  // V_LOCAL
   int narrow;                  // V_LOCAL: a column whose signed value it is, plus 1, when a 64-bit integer came from one
 } Value;
-typedef struct { const char *name; int type; bool constant; uint32_t space; int initial; const void *data; } Global;  // initial: a value, plus 1
+typedef struct { const char *name; int type; bool constant; uint32_t space; int initial, column; void *data; } Global;  // initial: a value, plus 1; column: that holds its address, plus 1
 typedef struct { const char *name; int type; bool defined; const Block *body; } Function;
 typedef struct { uint8_t kind; const char *text; int *parts; int n; int type, value; } Meta;  // kind: 1 text, 2 a node, 3 a value, 0 something else
 typedef struct { const char *name; int *nodes; int n; } Named;
@@ -213,7 +213,7 @@ struct LlModule {
   Function *functions; int nfunctions, cap_functions;
   Meta *meta; int nmeta, cap_meta;
   Named *named; int nnamed, cap_named;
-  bool relative;
+  bool relative, started;
 };
 #define ROOM (&m->room)
 static uint64_t arg(LlModule *m, const Record *r, uint32_t k) { if (k >= r->n) fail(ROOM, "a record that is too short"); return r->v[k]; }
@@ -504,6 +504,32 @@ const char *apxl_function_of(const LlModule *m, int id) {
   const Value *v = x && x->value >= 0 && x->value < m->nvalues ? &m->values[x->value] : NULL;
   return v && v->sort == V_FUNCTION ? m->functions[v->about].name : NULL;
 }
+int apxl_global_of(const LlModule *m, int id) {
+  const Meta *x = meta(m, id, 3);
+  const Value *v = x && x->value >= 0 && x->value < m->nvalues ? &m->values[x->value] : NULL;
+  return v && v->sort == V_GLOBAL ? v->about : -1;
+}
+bool apxl_initial(const LlModule *m, int global, uint64_t *out) {
+  const Global *g = &m->globals[global];
+  const Value *v = g->initial > 0 && g->initial <= m->nvalues ? &m->values[g->initial - 1] : NULL;
+  if (!v || !g->constant || v->sort != V_CONSTANT || m->types[v->type].kind != T_INT || m->types[v->type].bits != 64) return false;
+  if (v->record->code != 2 && (v->record->code != 4 || !v->record->n)) return false;
+  *out = v->record->code == 2 ? 0 : (uint64_t)signed_vbr(v->record->v[0]);
+  return true;
+}
+const void *apxl_memory(const LlModule *m, int global) { return m->globals[global].data; }
+void apxl_column(LlModule *m, int global, int column) { m->globals[global].column = column + 1; }
+int apxl_space(const LlModule *m, int k, int n) {
+  const Type *f = &m->types[m->functions[k].type], *t = n < f->nparts ? &m->types[f->parts[n]] : NULL;
+  return t && t->kind == T_POINTER ? (int)t->bits : -1;
+}
+int apxl_result_part(const LlModule *module, int k, int part) {
+  LlModule *m = (LlModule *)module;
+  if (setjmp(m->room.out)) return -1;
+  const Type *t = measured(m, (uint64_t)m->types[m->functions[k].type].of);
+  if (t->kind != T_STRUCT) return part ? -1 : t->nflat;
+  return part < t->nparts ? measured(m, (uint64_t)t->parts[part])->nflat : -1;
+}
 int apxl_parameters(const LlModule *m, int k) { return m->types[m->functions[k].type].nparts; }
 int apxl_parameter(const LlModule *module, int k, int n, const LlScalar **out) {
   LlModule *m = (LlModule *)module;
@@ -523,6 +549,8 @@ typedef struct {
   void *context;
   int *labels, nlabels, cap_labels;   // label -> block of the program
   int fresh, depth;                   // fresh: the column of the last operation, while nobody has it yet, or -1
+  GxProgram *owner;                   // of the constant memory: `p`, but while the module's variables are set up
+  bool starting, marked;              // marked: an address was asked for that only a column has
 } T;
 typedef struct {                      // one function that is being translated, or one place where it is called
   T *t;
@@ -534,8 +562,15 @@ typedef struct {                      // one function that is being translated, 
 } F;
 #undef ROOM
 #define ROOM (&t->m->room)
-static int emit(T *t, int op, int a, int b, int c, int i) {  // gives the new column
+static bool constant_in(const GxProgram *p, int slot, uint32_t *bits) { for (int k = 0; k < p->nconstants; k++) if (p->constants[k].slot == slot) { *bits = p->constants[k].bits; return true; } return false; }
+static int emit(T *t, int op, int a, int b, int c, int i) {  // gives the new column, or that of a constant
   GxProgram *p = t->p;
+  uint32_t v[3] = {0}, done;
+  int operands = op < GX_FADD ? 1 : op < GX_INOT ? 2 : op < GX_IADD ? 1 : op < GX_LADD ? 2 : op == GX_FMA || op == GX_SELECT ? 3 : op >= GX_F2S && op <= GX_U2F ? 1 : 0;
+  if (operands && constant_in(p, a, v) && (operands < 2 || constant_in(p, b, v + 1)) && (operands < 3 || constant_in(p, c, v + 2)) && apxg_fold(op, v[0], v[1], v[2], i, &done)) {
+    t->fresh = -1;
+    return apxg_constant(p, done);
+  }
   if (p->ninsts > 400000 || p->slots > 2000000) fail(ROOM, "a function that is too long");
   bool wide = (op >= GX_LADD && op < GX_LEQ) || op == GX_LMOV || op == GX_LSELECT || op == GX_ZEXT64 || op == GX_SEXT64 || op == GX_F2L || op == GX_F2UL || op == GX_ADDR || op == GX_LD64 || op == GX_PRIVATE;
   int d = apxg_slots(p, wide ? 2 : 1);
@@ -557,6 +592,11 @@ static void copy(T *t, LlScalar s, int to, int from) {  // of a result that was 
   if (from == t->fresh && last && last->d == from) { last->d = to, t->fresh = -1; return; }
   t->fresh = -1;
   apxg_emit(t->p, (GxInst){.op = wide(s) ? GX_LMOV : GX_MOV, .d = to, .a = from});
+}
+static void keep(T *t, LlScalar s, int *place, int from) {  // the number of a value. What comes behind it has a constant at once, so that conditions on it are known
+  uint32_t bits;
+  copy(t, s, *place, from);  // a phi before it may have the place already
+  if (!wide(s) && constant_in(t->p, from, &bits)) *place = from;
 }
 static int masked(T *t, int r, unsigned bits) { return bits < 32 ? emit(t, GX_IAND, r, number(t, (1u << bits) - 1), 0, 0) : r; }
 static int extended(T *t, int r, unsigned bits) {  // the signed value in 32 bits
@@ -656,28 +696,54 @@ static void constant_bytes(F *f, uint64_t id, uint8_t *out, int depth) {
   }
   fail(ROOM, "a constant of the kind %u", r->code);
 }
+// What only a column holds, such as memory of a group of threads, stands in constants as a number that says which variable it is and how far behind it.
+#define MARKED(n) ((n) >> 48 == 0x7a5c)
 static uint64_t address_of(T *t, int k) {
   LlModule *m = t->m;
   Global *g = &m->globals[k];
-  if (!g->constant || !g->initial) fail(ROOM, "the variable %.60s outside of functions", g->name);
-  // The data belong to the program: another program of the same module has its own.
-  if (!g->data) {
+  if (g->space == 3 && !g->column) {
     const Type *ty = measured(m, (uint64_t)g->type);
-    F outer = {.t = t, .values = m->values, .nvalues = m->nvalues};
-    void *room = take(ROOM, ty->size + 8);
-    g->data = room;  // before its contents, which may point back at it: that is refused below
-    uint8_t *bytes = take(ROOM, ty->size + 8);
-    g->data = NULL;
-    static _Thread_local int nested;
-    if (nested > 16) { nested = 0; fail(ROOM, "variables that point at one another"); }
-    nested++;
-    constant_bytes(&outer, (uint64_t)g->initial - 1, bytes, 0);
-    nested--;
-    g->data = apxg_data(t->p, bytes, ty->size);
+    uint32_t at = (t->p->threadgroup_bytes + 15) & ~15u;
+    if (ty->size > (1 << 20) - at) fail(ROOM, "more than 1 MB of memory for a group of threads");
+    t->p->threadgroup_bytes = at + (uint32_t)ty->size;
+    g->column = apxg_slots(t->p, 2) + 1;
+    apxg_bind(t->p, GX_IN_THREADGROUP, 256 + at, 0, GX_UINT, g->column - 1);
   }
+  if (g->column) {
+    if (k > 0xffff) fail(ROOM, "too many variables");
+    t->marked = true;
+    return 0x7a5cull << 48 | (uint64_t)k << 32 | 0x40000000;
+  }
+  if (g->data) return (uint64_t)(uintptr_t)g->data;
+  if (!g->initial || (!g->constant && g->space != 2)) fail(ROOM, "the variable %.60s outside of functions", g->name);
+  // The data belong to the program: another program of the same module has its own.
+  const Type *ty = measured(m, (uint64_t)g->type);
+  F outer = {.t = t, .values = m->values, .nvalues = m->nvalues};
+  uint8_t *bytes = take(ROOM, ty->size + 8);
+  if (t->depth > 60) fail(ROOM, "variables that point at one another");
+  bool before = t->marked;
+  t->depth++, t->marked = false;
+  constant_bytes(&outer, (uint64_t)g->initial - 1, bytes, 0);
+  if (t->marked) fail(ROOM, "the variable %.60s, which holds an address of another", g->name);
+  t->depth--, t->marked = before;
+  g->data = (void *)apxg_data(t->owner, bytes, ty->size);
   return (uint64_t)(uintptr_t)g->data;
 }
 
+static int plus(T *t, int base, int64_t by);
+static int *columns_of(T *t, const Type *ty, const uint8_t *bytes) {  // the numbers of a value that lies there
+  int *s = TAKE(ROOM, int, ty->nflat + 1);
+  for (int k = 0; k < ty->nflat; k++) {
+    LlScalar one = ty->flat[k];
+    uint64_t n = 0;
+    memcpy(&n, bytes + ty->offsets[k], one.bits <= 8 ? 1 : one.bits <= 16 ? 2 : one.bits <= 32 ? 4 : 8);
+    if (one.kind == LL_HALF) { float x = apxg_half_to_float((uint16_t)n); uint32_t u; memcpy(&u, &x, 4); n = u; }
+    if (one.kind == LL_INT && one.bits < 32) n &= (1u << one.bits) - 1;
+    if (one.kind == LL_POINTER && MARKED(n)) s[k] = plus(t, t->m->globals[n >> 32 & 0xffff].column - 1, (int64_t)(uint32_t)n - 0x40000000);
+    else s[k] = wide(one) ? number64(t, n) : number(t, (uint32_t)n);
+  }
+  return s;
+}
 static int *slots_of(F *f, uint64_t id, const Type **type) {
   T *t = f->t;
   LlModule *m = t->m;
@@ -686,17 +752,9 @@ static int *slots_of(F *f, uint64_t id, const Type **type) {
   if (type) *type = ty;
   if (v->sort == V_LOCAL) return v->slots;
   if (ty->nflat < 0) fail(ROOM, "a value of more than 4096 numbers");
-  int *s = TAKE(ROOM, int, ty->nflat + 1);
   uint8_t *bytes = take(ROOM, ty->size + 16);
   constant_bytes(f, id, bytes, 0);
-  for (int k = 0; k < ty->nflat; k++) {
-    LlScalar one = ty->flat[k];
-    uint64_t n = 0;
-    memcpy(&n, bytes + ty->offsets[k], one.bits <= 8 ? 1 : one.bits <= 16 ? 2 : one.bits <= 32 ? 4 : 8);
-    if (one.kind == LL_HALF) { float x = apxg_half_to_float((uint16_t)n); uint32_t u; memcpy(&u, &x, 4); n = u; }
-    s[k] = wide(one) ? number64(t, n) : number(t, (uint32_t)n);
-  }
-  return s;
+  return columns_of(t, ty, bytes);
 }
 static int single(F *f, uint64_t id, LlKind kind, const Type **type) {  // the column of an address, a condition or an index
   T *t = f->t;
@@ -952,7 +1010,7 @@ static bool intrinsic(F *f, const char *full, uint64_t *ids, int nargs, const Ty
 // ---- Functions ----
 static void function(T *t, int k, const int *args, int *result);
 static int target(F *f, uint64_t b) { T *t = f->t; if (b >= (uint64_t)f->nblocks) fail(ROOM, "a jump to nowhere"); return f->labels[b]; }
-typedef struct { const Record **records; int n, cap; int next[2]; int nsuccessors, *successors; bool reached; int depth; int first_value; } Place;  // an LLVM block
+typedef struct { const Record **records; int n, cap; int next[2]; int nsuccessors, *successors; bool reached, wanted; int depth; int first_value; } Place;  // an LLVM block
 typedef struct { F *f; Place *places; int *order, norder; } Walk;
 
 static bool gives(LlModule *m, F *f, const Record *r, int next, int *type);
@@ -1125,7 +1183,7 @@ static void instruction(F *f, const Record *r, int next) {
   uint32_t at = 0;
   if (has && into->type != type) fail(ROOM, "a value of another type than was said");
   const Type *ty = has ? measured(m, (uint64_t)type) : NULL;
-#define EACH(k, value) for (int k = 0; k < ty->nflat; k++) copy(t, ty->flat[k], into->slots[k], value)
+#define EACH(k, value) for (int k = 0; k < ty->nflat; k++) keep(t, ty->flat[k], &into->slots[k], value)
 #define SAME(x) do { if ((x).type->nflat != ty->nflat) fail(ROOM, "operands of different types"); } while (0)
   if (has && r->code != 34 && !ty->nflat) return;  // nothing in it
   switch (r->code) {
@@ -1222,8 +1280,15 @@ static void instruction(F *f, const Record *r, int next) {
       return;
     }
     case 20: case 41: {
-      int address = single(f, pair(f, r, &at, next, NULL), LL_POINTER, NULL);
+      uint64_t id = pair(f, r, &at, next, NULL);
       if (ty->kind == T_VECTOR && ty->flat[0].bits & 7) fail(ROOM, "a vector of %d-bit integers in memory", ty->flat[0].bits);
+      const Value *from = value_at(f, id);
+      if (from->sort == V_GLOBAL && !t->starting && m->globals[from->about].space == 2 && !m->globals[from->about].column && measured(m, (uint64_t)m->globals[from->about].type)->size >= ty->size) {
+        int *known = columns_of(t, ty, (const uint8_t *)(uintptr_t)address_of(t, from->about));  // it does not change any more
+        EACH(k, known[k]);
+        return;
+      }
+      int address = single(f, id, LL_POINTER, NULL);
       EACH(k, load_one(t, ty->flat[k], address, ty->offsets[k]));
       return;
     }
@@ -1392,7 +1457,7 @@ static void arrange(Walk *w) {
   w->norder = 0;
   visit(w, 0);
 }
-static void jump(F *f, Place *places, int from, int to) { enter(f, places, from, to); act(f->t, GX_JUMP, 0, 0, target(f, (uint64_t)to)); }
+static void jump(F *f, Place *places, int from, int to) { places[to].wanted = true; enter(f, places, from, to); act(f->t, GX_JUMP, 0, 0, target(f, (uint64_t)to)); }
 static void function(T *t, int k, const int *args, int *result) {
   LlModule *m = t->m;
   const Function *fn = &m->functions[k];
@@ -1450,9 +1515,11 @@ static void function(T *t, int k, const int *args, int *result) {
   const Type *rt = measured(m, (uint64_t)m->types[fn->type].of);
   f->result = new_slots(f, rt);
   act(t, GX_JUMP, 0, 0, f->labels[0]);  // always said, as the numbers in jumps are labels until the end
+  places[0].wanted = true;
   for (int j = w.norder - 1; j >= 0; j--) {
     int here_ = w.order[j];
     Place *p = &places[here_];
+    if (!p->wanted) continue;  // behind a condition that is known, such as a constant of the function
     here(t, f->labels[here_]);
     int next = p->first_value;
     for (int e = 0; e < p->n; e++) {
@@ -1475,6 +1542,9 @@ static void function(T *t, int k, const int *args, int *result) {
       else if (r->code == 11 && r->n < 3) jump(f, places, here_, (int)r->v[0]);
       else if (r->code == 11) {
         int yes = (int)r->v[0], no = (int)r->v[1], c = single(f, absolute(f, next, r->v[2]), LL_INT, NULL);
+        uint32_t is;
+        if (constant_in(t->p, c, &is)) { jump(f, places, here_, is ? yes : no); continue; }
+        places[yes].wanted = places[no].wanted = true;
         int to_yes = has_phi(&places[yes]) ? label(t) : f->labels[yes], to_no = has_phi(&places[no]) ? label(t) : f->labels[no];
         act(t, GX_BRANCH, c, to_no, to_yes);
         if (to_yes != f->labels[yes]) { here(t, to_yes); jump(f, places, here_, yes); }
@@ -1485,6 +1555,7 @@ static void function(T *t, int k, const int *args, int *result) {
         if (ct->kind != T_INT) fail(ROOM, "a switch over something else than an integer");
         for (uint32_t e2 = 3; e2 + 1 < r->n; e2 += 2) {
           int v = single(f, r->v[e2], LL_INT, NULL), to = (int)r->v[e2 + 1], other = label(t), way = has_phi(&places[to]) ? label(t) : f->labels[to];
+          places[to].wanted = true;
           act(t, GX_BRANCH, emit(t, wide(ct->flat[0]) ? GX_LEQ : GX_IEQ, c, v, 0, 0), other, way);
           if (way != f->labels[to]) { here(t, way); jump(f, places, here_, to); }
           here(t, other);
@@ -1497,8 +1568,67 @@ static void function(T *t, int k, const int *args, int *result) {
   for (int q = 0; q < rt->nflat; q++) result[q] = f->result[q];
   t->depth--;
 }
+static void whole(T *t, int k, const int *args, int *result) {
+  int before = t->p->ninsts;
+  function(t, k, args, result);
+  for (int j = before; j < t->p->ninsts; j++) {
+    GxInst *i = &t->p->insts[j];
+    if (i->op == GX_BRANCH) i->b = t->labels[i->b];
+    if (i->op == GX_BRANCH || i->op == GX_JUMP || i->op == GX_BARRIER) i->i = t->labels[i->i];
+  }
+}
+bool apxl_start(LlModule *m, GxProgram *p, const LlGiven *given, int ngiven, LlOutside outside, void *context, char **why) {
+  T *t = &(T){.m = m, .p = p, .owner = p, .fresh = -1, .outside = outside, .context = context, .starting = true};
+  GxProgram *volatile own = NULL;
+  *why = NULL;
+  for (int g = 0; g < m->nglobals; g++) m->globals[g].data = NULL, m->globals[g].column = 0;
+  m->started = false;
+  if (setjmp(m->room.out)) {
+    *why = strdup(m->room.why);
+    m->room.total = 0;
+    apxg_program_free(own);
+    return false;
+  }
+  m->room.limit += 256 << 20;
+  for (int g = 0; g < ngiven; g++) {
+    if (given[g].global < 0 || given[g].global >= m->nglobals) fail(ROOM, "a variable that is not there");
+    uint64_t size = measured(m, (uint64_t)m->globals[given[g].global].type)->size;
+    uint8_t *bytes = take(ROOM, size + 8);
+    memcpy(bytes, given[g].bytes, given[g].size < size ? given[g].size : size);
+    m->globals[given[g].global].data = (void *)apxg_data(p, bytes, size);
+  }
+  // What computes the other variables, before everything else: a list of a number, a function and an address each.
+  for (int g = 0; g < m->nglobals; g++) if (!strcmp(m->globals[g].name, "llvm.global_ctors") && m->globals[g].initial) {
+    F outer = {.t = t, .values = m->values, .nvalues = m->nvalues};
+    const Value *list = value_at(&outer, (uint64_t)m->globals[g].initial - 1);
+    for (uint32_t k = 0; list->sort == V_CONSTANT && list->record->code == 7 && k < list->record->n; k++) {
+      const Value *one = value_at(&outer, list->record->v[k]);
+      if (one->sort != V_CONSTANT || one->record->code != 7 || one->record->n < 2) fail(ROOM, "a list of functions that is not known");
+      const Value *fn = value_at(&outer, one->record->v[1]);
+      int none = 0;
+      if (fn->sort != V_FUNCTION || m->types[m->functions[fn->about].type].nparts) fail(ROOM, "a list of functions that is not known");
+      own = t->p = apxg_program();
+      whole(t, fn->about, &none, &none);
+      apxg_emit(t->p, (GxInst){.op = GX_RETURN});
+      apxg_finish(t->p);
+      GxMachine *machine = apxg_machine(t->p, 1);
+      machine->live[0] = 1;
+      apxg_run(machine);
+      const char *failed = machine->failed;
+      apxg_machine_free(machine);
+      if (failed) fail(ROOM, "%s", failed);
+      apxg_program_free(own);
+      own = NULL;
+      t->p = p, t->fresh = -1, t->nlabels = 0;
+    }
+  }
+  m->started = true;
+  return true;
+}
 bool apxl_translate(LlModule *m, int k, GxProgram *p, const int *args, int *result, LlOutside outside, void *context, char **why) {
-  T *t = &(T){.m = m, .p = p, .fresh = -1, .outside = outside, .context = context};
+  if (!m->started && !apxl_start(m, p, NULL, 0, outside, context, why)) return false;
+  m->started = false;
+  T *t = &(T){.m = m, .p = p, .owner = p, .fresh = -1, .outside = outside, .context = context};
   *why = NULL;
   if (setjmp(m->room.out)) {
     *why = strdup(m->room.why);
@@ -1506,13 +1636,6 @@ bool apxl_translate(LlModule *m, int k, GxProgram *p, const int *args, int *resu
     return false;
   }
   m->room.limit += 256 << 20;
-  for (int g = 0; g < m->nglobals; g++) m->globals[g].data = NULL;
-  int before = p->ninsts;
-  function(t, k, args, result);
-  for (int j = before; j < p->ninsts; j++) {
-    GxInst *i = &p->insts[j];
-    if (i->op == GX_BRANCH) i->b = t->labels[i->b];
-    if (i->op == GX_BRANCH || i->op == GX_JUMP || i->op == GX_BARRIER) i->i = t->labels[i->i];
-  }
+  whole(t, k, args, result);
   return true;
 }

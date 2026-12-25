@@ -85,3 +85,12 @@ CASE(zeroed) { int32_t a[20] = {0}; a[i[0] & 15] = i[1]; a[i[2] & 15] += 2; for 
 CASE(called) { out[0] = outside(f[0]) + outside(f[1]); }
 CASE(early) { if (i[0] & 1) { out[0] = 1; return; } if (i[1] & 2) { out[1] = 2; return; } out[2] = f[0]; }
 CASE(halves) { _Float16 a = (_Float16)f[0], b = (_Float16)f[1]; out[0] = (float)(a * b); out[1] = (float)a; ((_Float16 *)iout)[0] = a; ((_Float16 *)iout)[1] = b; union { _Float16 h; uint16_t u; } x = {.h = a}; iout[1] = x.u; }
+// Variables of a shader's own: function constants, which a function computes before anything runs, and memory that a group of threads shares.
+static int32_t __attribute__((address_space(2))) chosen, __attribute__((address_space(2))) off;
+static float __attribute__((address_space(2))) curve[4];
+__attribute__((constructor)) static void prepare(void) { chosen = 5; off = chosen > 7; for (int k = 0; k < 4; k++) curve[k] = (float)(k * chosen) + .5f; }
+CASE(started) { if (off) out[0] = (float)__builtin_ffsll(i[0]) + outside(3); else out[1] = curve[i[0] & 3]; iout[0] = chosen + i[1]; }
+static int32_t __attribute__((address_space(3))) common[64][2];
+static float __attribute__((address_space(3))) other[64];
+__attribute__((noinline)) static void put(int32_t __attribute__((address_space(3))) *at, int32_t v) { at[1] = v; at[0] = v * 2; }
+CASE(grouped) { put(common[id], i[0]); other[id] = f[0]; iout[0] = common[id][0] + common[id][1]; out[0] = other[id] * 2; }

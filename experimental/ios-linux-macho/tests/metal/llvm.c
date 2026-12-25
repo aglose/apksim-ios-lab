@@ -7,7 +7,7 @@
 #include "test.h"
 enum { LANES = 64, IN = 16, OUT = 32 };
 #define CASES(X) X(arithmetic) X(integers) X(small_integers) X(long_integers) X(conversions) X(comparisons) X(maths) X(bits) X(vectors) X(vector_memory) X(matrix) X(loops) X(mandelbrot) X(rotating) \
-  X(choices) X(tables) X(structs) X(arrays) X(zeroed) X(called) X(early) X(halves)
+  X(choices) X(tables) X(structs) X(arrays) X(zeroed) X(called) X(early) X(halves) X(started) X(grouped)
 typedef void Case(const float *, const int32_t *, float *, int32_t *, uint32_t);
 #define X(name) Case name;
 CASES(X)
@@ -65,15 +65,19 @@ static void compare(LlModule *m, const char *from) {
     memset(want, 0, sizeof(float) * LANES * OUT); memset(iwant, 0, sizeof(int32_t) * LANES * OUT);
     if (getenv("DUMP") && !strcmp(getenv("DUMP"), cases[c].name)) { char *d = apxg_dump(p); puts(d); free(d); }
     GxMachine *machine = apxg_machine(p, LANES);
+    uint8_t *group = shared(p->threadgroup_bytes + 16);
+    check((p->threadgroup_bytes != 0) == !strcmp(cases[c].name, "grouped"), "%s: %u bytes of a group", cases[c].name, p->threadgroup_bytes);
     for (int b = 0; b < p->nbindings; b++) for (int l = 0; l < LANES; l++) {
       const void *at[] = {f + l * IN, i + l * IN, out + l * OUT, iout + l * OUT};
       if (p->bindings[b].role == GX_IN_BUFFER) apxg_longs(machine, p->bindings[b].slot)[l] = (uint64_t)(uintptr_t)at[p->bindings[b].index];
+      if (p->bindings[b].role == GX_IN_THREADGROUP) apxg_longs(machine, p->bindings[b].slot)[l] = (uint64_t)(uintptr_t)(group + p->bindings[b].index - 256);
       if (p->bindings[b].role == GX_IN_VERTEX_ID) apxg_column(machine, p->bindings[b].slot)[l] = (uint32_t)l;
     }
     memset(machine->live, 1, LANES);
     apxg_run(machine);
     check(!machine->failed, "%s %s: %s", from, cases[c].name, machine->failed ? machine->failed : "");
     apxg_machine_free(machine);
+    unshare(group);
     float by = strcmp(cases[c].name, "halves") ? 2e-6f : 1e-3f;  // a product of halves is not rounded to one before somebody stores it
     for (int l = 0; l < LANES; l++) cases[c].run(f + l * IN, i + l * IN, want + l * OUT, iwant + l * OUT, (uint32_t)l);
     int wrong = -1;
