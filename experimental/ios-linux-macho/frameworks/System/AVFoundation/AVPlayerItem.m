@@ -1,0 +1,399 @@
+// What a player plays. Each item has a clock of its own; the item knows where it is, its player says when it moves.
+#import "AVPlayer_Private.h"
+
+#define K(type, name) type const name = @ #name;
+K(NSNotificationName, AVPlayerItemTimeJumpedNotification)
+K(NSNotificationName, AVPlayerItemDidPlayToEndTimeNotification)
+K(NSNotificationName, AVPlayerItemFailedToPlayToEndTimeNotification)
+K(NSNotificationName, AVPlayerItemPlaybackStalledNotification)
+K(NSNotificationName, AVPlayerItemNewAccessLogEntryNotification)
+K(NSNotificationName, AVPlayerItemNewErrorLogEntryNotification)
+K(NSString *, AVPlayerItemFailedToPlayToEndTimeErrorKey)
+
+enum { FINE = 1000000000 };              // the timescale of a time between two samples
+static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over at once; how long it takes depends on the film
+
+@implementation AVPlayerItemTrack
+- (instancetype)_initApxWithTrack:(AVAssetTrack *)track {
+  if ((self = [super init])) {
+    _assetTrack = track;
+    _enabled = track.isEnabled;
+  }
+  return self;
+}
+- (float)currentVideoFrameRate { return 0; }  // no picture is ever shown
+@end
+
+// ---- Logs ----
+@interface AVPlayerItemAccessLogEvent ()
+@property (nonatomic, readwrite) NSInteger numberOfMediaRequests;
+@property (nonatomic, readwrite, nullable) NSDate *playbackStartDate;
+@property (nonatomic, readwrite, nullable) NSString *URI, *playbackSessionID, *playbackType;
+@property (nonatomic, readwrite) NSTimeInterval durationWatched, startupTime, segmentsDownloadedDuration;
+@property (nonatomic, readwrite) long long numberOfBytesTransferred;
+@end
+// What is negative is not known, as the documentation says.
+@implementation AVPlayerItemAccessLogEvent
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (NSString *)serverAddress { return [NSURL URLWithString:_URI ?: @""].host; }
+- (NSInteger)numberOfServerAddressChanges { return 0; }
+- (NSTimeInterval)playbackStartOffset { return 0; }
+- (NSInteger)numberOfStalls { return 0; }
+- (NSTimeInterval)transferDuration { return -1; }
+- (double)observedBitrate { return -1; }
+- (double)indicatedBitrate { return -1; }
+- (double)indicatedAverageBitrate { return -1; }
+- (double)averageVideoBitrate { return -1; }
+- (double)averageAudioBitrate { return -1; }
+- (NSInteger)numberOfDroppedVideoFrames { return -1; }
+- (NSInteger)downloadOverdue { return -1; }
+- (double)observedBitrateStandardDeviation { return -1; }
+- (NSInteger)mediaRequestsWWAN { return 0; }
+- (double)switchBitrate { return -1; }
+@end
+@implementation AVPlayerItemAccessLog
+- (instancetype)_initApxWithEvent:(AVPlayerItemAccessLogEvent *)event {
+  if ((self = [super init])) _events = @[ event ];
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
+@implementation AVPlayerItemErrorLogEvent
+- (instancetype)_initApxWithError:(NSError *)error url:(NSURL *)url status:(int)status session:(NSString *)session {
+  if ((self = [super init])) {
+    _date = [NSDate date];
+    _URI = url.absoluteString;
+    _playbackSessionID = session;
+    _errorStatusCode = status >= 400 ? status : error.code;
+    _errorDomain = error.domain;
+    _errorComment = error.localizedDescription;
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (NSString *)serverAddress { return [NSURL URLWithString:_URI ?: @""].host; }
+@end
+@implementation AVPlayerItemErrorLog
+- (instancetype)_initApxWithEvent:(AVPlayerItemErrorLogEvent *)event {
+  if ((self = [super init])) _events = @[ event ];
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
+
+@implementation AVPlayerItem {
+  AVMutableMediaSelection *_selection;
+  NSDate *_firstPlayed;
+  double _prepared, _startup, _watched;  // _watched: seconds of the clock on the wall, without the present run
+  double _runs;                          // since when it runs, 0 when it stands
+  NSString *_session;
+  AVPlayerItemErrorLog *_errorLog;
+}
+// UNDOCUMENTED: that files on the device have no log, and what is in the log of a plain file from a server.
+- (AVPlayerItemAccessLog *)accessLog {
+  @synchronized(self) {
+    if (!_firstPlayed || !_asset._apxServes) return nil;
+    AVPlayerItemAccessLogEvent *e = [AVPlayerItemAccessLogEvent new];
+    int64_t bytes = 0;
+    int status = 0;
+    e.numberOfMediaRequests = [_asset _apxRequests:&bytes status:&status];
+    e.numberOfBytesTransferred = bytes;
+    e.playbackStartDate = _firstPlayed;
+    e.URI = [_asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)_asset).URL.absoluteString : nil;
+    e.playbackSessionID = _session;
+    e.playbackType = @"FILE";
+    e.durationWatched = _watched + (_runs ? MAX(0, apx_now() - _runs) : 0);
+    e.startupTime = _startup;
+    e.segmentsDownloadedDuration = CMTIME_IS_NUMERIC(_duration) ? CMTimeGetSeconds(_duration) : 0;
+    return [[AVPlayerItemAccessLog alloc] _initApxWithEvent:e];
+  }
+}
+- (AVPlayerItemErrorLog *)errorLog { return _errorLog; }
+- (void)_apxLogError:(NSError *)error {
+  if (!_asset._apxServes || ![_asset isKindOfClass:AVURLAsset.class]) return;
+  int64_t bytes;
+  int status = 0;
+  [_asset _apxRequests:&bytes status:&status];
+  _errorLog = [[AVPlayerItemErrorLog alloc] _initApxWithEvent:[[AVPlayerItemErrorLogEvent alloc] _initApxWithError:error url:((AVURLAsset *)_asset).URL status:status session:_session]];
+  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewErrorLogEntryNotification object:self];
+}
+- (void)setExternalMetadata:(NSArray *)metadata {
+  _externalMetadata = [metadata copy];
+  if (metadata.count) apx_gap("AVPlayerItem: externalMetadata (the player's controls show no titles)");
+}
+- (AVMediaSelection *)currentMediaSelection { return [_selection copy]; }
+- (void)_apxSelectIn:(AVMediaSelectionGroup *)group by:(void (^)(AVMutableMediaSelection *))change {
+  AVMediaSelectionOption *before = [_selection selectedMediaOptionInMediaSelectionGroup:group];
+  change(_selection);
+  AVMediaSelectionOption *after = [_selection selectedMediaOptionInMediaSelectionGroup:group];
+  if (before != after && ![before isEqual:after])
+    [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemMediaSelectionDidChangeNotification object:self];
+}
+- (void)selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group {
+  [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s selectMediaOption:option inMediaSelectionGroup:group]; }];
+}
+// Takes back what an app has chosen, when its player chooses by itself. UNDOCUMENTED: what it chooses. Here the default of the film.
+- (void)selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)group {
+  if (!_player.appliesMediaSelectionCriteriaAutomatically) return;
+  [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s _apxForgetGroup:group]; }];
+}
++ (instancetype)playerItemWithURL:(NSURL *)url { return [[self alloc] initWithURL:url]; }
++ (instancetype)playerItemWithAsset:(AVAsset *)asset { return [[self alloc] initWithAsset:asset]; }
++ (instancetype)playerItemWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray *)keys {
+  return [[self alloc] initWithAsset:asset automaticallyLoadedAssetKeys:keys];
+}
+- (instancetype)initWithURL:(NSURL *)url { return [self initWithAsset:[AVAsset assetWithURL:url]]; }
+- (instancetype)initWithAsset:(AVAsset *)asset {
+  return [self initWithAsset:asset automaticallyLoadedAssetKeys:@[ @"duration" ]];
+}
+- (instancetype)initWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray *)keys {
+  if (!asset)
+    [NSException raise:NSInvalidArgumentException format:@"*** -[AVPlayerItem initWithAsset:automaticallyLoadedAssetKeys:]: invalid parameter not satisfying: asset"];
+  if ((self = [super init])) {
+    _asset = asset;
+    _selection = [[AVMutableMediaSelection alloc] _initApxWithAsset:asset];
+    _externalMetadata = @[];
+    _session = NSUUID.UUID.UUIDString;
+    _automaticallyLoadedAssetKeys = [keys copy] ?: @[];
+    _tracks = @[];
+    _duration = kCMTimeIndefinite;
+    _loadedTimeRanges = _seekableTimeRanges = @[];
+    _playbackBufferEmpty = YES;
+    _exact = kCMTimeZero;
+    _forwardPlaybackEndTime = _reversePlaybackEndTime = kCMTimeInvalid;
+    _audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmTimeDomain;
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone {  // what an app has set, not how far it got
+  AVPlayerItem *i = [[[self class] alloc] initWithAsset:_asset automaticallyLoadedAssetKeys:_automaticallyLoadedAssetKeys];
+  i->_forwardPlaybackEndTime = _forwardPlaybackEndTime;
+  i->_reversePlaybackEndTime = _reversePlaybackEndTime;
+  i->_preferredForwardBufferDuration = _preferredForwardBufferDuration;
+  i->_canUseNetworkResourcesForLiveStreamingWhilePaused = _canUseNetworkResourcesForLiveStreamingWhilePaused;
+  i->_preferredPeakBitRate = _preferredPeakBitRate;
+  i->_preferredPeakBitRateForExpensiveNetworks = _preferredPeakBitRateForExpensiveNetworks;
+  i->_preferredMaximumResolution = _preferredMaximumResolution;
+  i->_preferredMaximumResolutionForExpensiveNetworks = _preferredMaximumResolutionForExpensiveNetworks;
+  i->_externalMetadata = _externalMetadata;
+  i->_audioTimePitchAlgorithm = _audioTimePitchAlgorithm;
+  return i;
+}
+
+- (void)dealloc { [self _apxDropSeek]; }
+
+// ---- Getting ready ----
+- (void)_apxPrepare {
+  BOOL before;
+  @synchronized(self) {
+    before = _loading;
+    if (!before) _prepared = apx_now();
+    _loading = YES;
+  }
+  if (before) {  // by another player: this one has not heard of it
+    if (_status != AVPlayerItemStatusUnknown) ApxOnMain(^{ [self->_player _apxGotReady]; });
+    return;
+  }
+  AVAsset *asset = _asset;
+  __weak AVPlayerItem *weak = self;
+  [asset _apxLoad:^{ ApxOnMain(^{ [weak _apxLoaded]; }); }];
+}
+// UNDOCUMENTED: the order of these. An app that hears of the status finds everything else in place.
+#define SET(key, field, value) SET_KEY(self, key, field = value)
+- (void)_apxLoaded {
+  AVPlayer *player = _player;
+  NSError *wrong = _asset->_state == AVKeyValueStatusLoaded ? _asset->_problem : _asset->_error;
+  [player _apxGotReady];
+  if (wrong) {
+    [self _apxLogError:wrong];
+    SET("error", _error, wrong);
+    SET("status", _status, AVPlayerItemStatusFailed);
+    void (^sought)(BOOL) = _sought;
+    _sought = nil;
+    if (sought) sought(NO);
+    [player _apxItemChanged:self];
+    return;
+  }
+  NSMutableArray *tracks = [NSMutableArray array];
+  for (AVAssetTrack *t in _asset.tracks) [tracks addObject:[[AVPlayerItemTrack alloc] _initApxWithTrack:t]];
+  CMTime length = _asset.duration;
+  BOOL known = CMTIME_IS_NUMERIC(length);  // what has no length is over at once, only what is endless goes on
+  NSArray *ranges = known ? @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, length)] ] : @[];
+  SET("tracks", _tracks, tracks);
+  SET("duration", _duration, known ? length : kCMTimeIndefinite);
+  SET("presentationSize", _presentationSize, _asset._apxPictureSize);
+  SET("seekableTimeRanges", _seekableTimeRanges, ranges);
+  SET("loadedTimeRanges", _loadedTimeRanges, ranges);
+  SET("playbackBufferEmpty", _playbackBufferEmpty, NO);
+  SET("playbackBufferFull", _playbackBufferFull, YES);
+  SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, YES);
+  if (_place > self._apxEnd) [self _apxPut:_place exactly:_duration];
+  SET("status", _status, AVPlayerItemStatusReadyToPlay);
+  if (_sought && !_seeking) {  // a seek that was asked for before
+    void (^sought)(BOOL) = _sought;
+    _sought = nil;
+    [self _apxSeek:_exact done:sought];
+  }
+  [player _apxItemChanged:self];
+}
+- (BOOL)_apxReady { return _status == AVPlayerItemStatusReadyToPlay; }
+// UNDOCUMENTED: which files play backwards. Here all of them do.
+- (BOOL)canPlayFastForward { return self._apxReady; }
+- (BOOL)canPlaySlowForward { return self._apxReady; }
+- (BOOL)canPlayReverse { return self._apxReady && CMTIME_IS_NUMERIC(_duration); }
+- (BOOL)canPlaySlowReverse { return self.canPlayReverse; }
+- (BOOL)canPlayFastReverse { return self.canPlayReverse; }
+- (BOOL)canStepForward { return self.canPlayReverse && _presentationSize.width > 0; }
+- (BOOL)canStepBackward { return self.canStepForward; }
+
+// ---- The clock ----
+- (double)_apxFirst {
+  return CMTIME_IS_NUMERIC(_reversePlaybackEndTime) ? MAX(0, CMTimeGetSeconds(_reversePlaybackEndTime)) : 0;
+}
+- (double)_apxEnd { return CMTIME_IS_NUMERIC(_duration) ? CMTimeGetSeconds(_duration) : INFINITY; }
+- (double)_apxLast {
+  double end = self._apxEnd;
+  return CMTIME_IS_NUMERIC(_forwardPlaybackEndTime) ? MAX(0, MIN(end, CMTimeGetSeconds(_forwardPlaybackEndTime))) : end;
+}
+- (double)_apxPlace {
+  @synchronized(self) {
+    if (!_speed) return _place;
+    double place = _place + MAX(0, apx_now() - _started) * _speed;
+    // Who starts behind the end that an app has set plays on to the real one.
+    return _speed > 0 ? MIN(place, _place > self._apxLast ? self._apxEnd : self._apxLast) : MAX(place, _place < self._apxFirst ? 0 : self._apxFirst);
+  }
+}
+- (double)_apxStop {  // where it will stop in the direction that it goes in
+  @synchronized(self) {
+    if (_speed < 0) return _place < self._apxFirst ? 0 : self._apxFirst;
+    return _place > self._apxLast ? self._apxEnd : self._apxLast;
+  }
+}
+- (BOOL)_apxAtEnd {  // of what is played forward from _place
+  return _place >= (_place > self._apxLast ? self._apxEnd : self._apxLast);
+}
+- (void)_apxPut:(double)place exactly:(CMTime)time {
+  @synchronized(self) {
+    // UNDOCUMENTED: what becomes of a time outside the film. Here it is the nearest one in it.
+    if (!(place >= 0)) place = 0, time = kCMTimeZero;
+    if (place > self._apxEnd) place = self._apxEnd, time = _duration;
+    _place = place;
+    _started = apx_now();
+    _exact = time;
+    _ended = NO;
+    _told = self._apxAtEnd;
+  }
+}
+- (void)_apxRun:(double)speed from:(double)when {
+  @synchronized(self) {
+    if (speed == _speed) return;
+    double place = self._apxPlace;
+    if (speed) _exact = kCMTimeInvalid;
+    else if (isfinite(self._apxEnd) && place == self._apxEnd) _exact = _duration;
+    _place = place;
+    _started = when;
+    _speed = speed;
+    if (!self._apxAtEnd) _told = NO;
+    if (_runs) _watched += MAX(0, apx_now() - _runs);
+    _runs = speed ? when : 0;
+    if (_firstPlayed || !speed) return;
+    _firstPlayed = [NSDate date];
+    _startup = apx_now() - _prepared;
+  }
+  if (_asset._apxServes) ApxOnMain(^{ [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewAccessLogEntryNotification object:self]; });
+}
+- (CMTime)currentTime {
+  @synchronized(self) {
+    if (CMTIME_IS_NUMERIC(_exact)) return _exact;
+    return CMTimeMakeWithSeconds(self._apxPlace, FINE);
+  }
+}
+- (NSDate *)currentDate { return nil; }
+// Where it is does not change with where it will stop: what has been played so far is settled before that, by the old times.
+- (void)_apxStopAt:(CMTime)time forward:(BOOL)forward {
+  @synchronized(self) {
+    if (_speed) {
+      _place = self._apxPlace;
+      _started = MAX(_started, apx_now());  // it may still wait for its time to start
+    }
+    if (forward) _forwardPlaybackEndTime = time;
+    else _reversePlaybackEndTime = time;
+    if (!self._apxAtEnd) _told = NO;
+    if (_speed < 0 ? _place > self._apxStop : !self._apxAtEnd) _ended = NO;
+  }
+  ApxOnMainNow(^{ [self->_player _apxItemChanged:self]; });
+}
+- (void)setForwardPlaybackEndTime:(CMTime)time { [self _apxStopAt:time forward:YES]; }
+- (void)setReversePlaybackEndTime:(CMTime)time { [self _apxStopAt:time forward:NO]; }
+
+// ---- Seeks ----
+- (void)seekToTime:(CMTime)time completionHandler:(void (^)(BOOL))done {
+  [self seekToTime:time toleranceBefore:kCMTimePositiveInfinity toleranceAfter:kCMTimePositiveInfinity completionHandler:done];
+}
+// UNDOCUMENTED: where a seek with tolerances ends. Here always at the time that was asked for.
+- (void)seekToTime:(CMTime)time toleranceBefore:(CMTime)before toleranceAfter:(CMTime)after completionHandler:(void (^)(BOOL))done {
+  if (CMTIME_IS_INVALID(time) || CMTIME_IS_INDEFINITE(time))
+    [NSException raise:NSInvalidArgumentException format:@"Seeking is not possible to time {INVALID}"];
+  done = [done copy];
+  ApxOnMainNow(^{ [self _apxSeek:time done:done ?: ^(BOOL finished) {}]; });
+}
+- (BOOL)seekToDate:(NSDate *)date completionHandler:(void (^)(BOOL))done { return NO; }  // no file says when it was, and then this is the answer
+- (void)cancelPendingSeeks {
+  ApxOnMainNow(^{ [self _apxSeekOver:NO]; });
+}
+- (void)stepByCount:(NSInteger)count {
+  double rate = 0;
+  for (AVAssetTrack *t in _asset.tracks) rate = MAX(rate, t.nominalFrameRate);
+  if (rate > 0 && self._apxReady) [self seekToTime:CMTimeMakeWithSeconds(MAX(0, self._apxPlace + count / rate), FINE) completionHandler:nil];
+}
+- (void)_apxSeekOver:(BOOL)finished {
+  void (^sought)(BOOL) = _sought;
+  BOOL moving = _seeking != nil;
+  ApxCancel(_seeking);
+  _seeking = nil;
+  _sought = nil;
+  if (sought && !moving && !finished) _exact = CMTimeMakeWithSeconds(_place, FINE);  // it was not ready, and has not moved
+  if (moving) [_player _apxItem:self jumped:YES];
+  if (sought) sought(finished);
+}
+- (void)_apxDropSeek {
+  void (^sought)(BOOL) = _sought;
+  if (!sought) return;
+  if (!_seeking) _exact = CMTimeMakeWithSeconds(_place, FINE);
+  ApxCancel(_seeking);
+  _seeking = nil;
+  _sought = nil;
+  ApxOnMain(^{ sought(NO); });  // not from here, as it may ask for the next one, and this may be a dealloc
+}
+- (void)_apxSeek:(CMTime)time done:(void (^)(BOOL))done {
+  [self _apxDropSeek];
+  if (_status == AVPlayerItemStatusFailed) {
+    ApxOnMain(^{ done(NO); });
+    return;
+  }
+  _sought = done;
+  if (CMTimeCompare(time, kCMTimeZero) < 0) time = kCMTimeZero;
+  if (!self._apxReady) {  // UNDOCUMENTED: it is done when the item is ready
+    _exact = time;
+    return;
+  }
+  double end = self._apxEnd, place = CMTIME_IS_POSITIVE_INFINITY(time) ? end : CMTimeGetSeconds(time);
+  if (place >= end) {
+    place = end;
+    time = _duration;
+  }
+  if (!isfinite(place)) {  // the end of what has none
+    _sought = nil;
+    ApxOnMain(^{ done(NO); });
+    return;
+  }
+  [_player _apxItemLeaves:self];
+  [self _apxRun:0 from:0];
+  [self _apxPut:place exactly:time];
+  __weak AVPlayerItem *weak = self;
+  _seeking = ApxAfter(SEEK_SECONDS, ^{ [weak _apxSeekOver:YES]; });
+  [_player _apxItem:self jumped:NO];
+  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemTimeJumpedNotification object:self];
+}
+- (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, asset = %@>", self.class, self, _asset]; }
+@end

@@ -6,7 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class AVPlayerViewController;
 @protocol AVPlayerViewControllerDelegate <NSObject>
 @end
-@interface AVPlayerViewController : UIViewController  // black, with a button that closes it
+@interface AVPlayerViewController : UIViewController  // with controls; the film itself is black
 @property (nonatomic, nullable) AVPlayer *player;
 @property (nonatomic) BOOL showsPlaybackControls;
 @property (nonatomic, copy) AVLayerVideoGravity videoGravity;
@@ -15,6 +15,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL allowsPictureInPicturePlayback;
 @property (nonatomic) BOOL entersFullScreenWhenPlaybackBegins;
 @property (nonatomic) BOOL exitsFullScreenWhenPlaybackEnds;
+@property (nonatomic) BOOL requiresLinearPlayback;
+@property (nonatomic) BOOL updatesNowPlayingInfoCenter;
+@property (nonatomic) BOOL canStartPictureInPictureAutomaticallyFromInline;
+@property (nonatomic) BOOL allowsVideoFrameAnalysis API_AVAILABLE(ios(16.0));
+@property (nonatomic, readonly) CGRect videoBounds;
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *pixelBufferAttributes;
 @property (nonatomic, weak, nullable) id<AVPlayerViewControllerDelegate> delegate;
 @end
 @class AVRoutePickerView;
