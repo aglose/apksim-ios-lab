@@ -209,7 +209,8 @@ bool apxweb_start(ApxWebClient *c, const char *program, const char *const *argum
     }
     ApxWebOut o = apxweb_begin(APXWEB_START, 0, 0);
     apxweb_put_u32(&o, APXWEB_API); apxweb_put_text(&o, user_agent); put_list(&o, languages); put_list(&o, schemes);
-    return apxweb_send(c, &o, -1);
+    // It can have closed at once: nobody receives after a start that failed, so how it ended is told here
+    return apxweb_send(c, &o, -1) || ended(c) > 0;
 }
 void apxweb_stop(ApxWebClient *c, double seconds)
 {
