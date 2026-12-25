@@ -125,7 +125,18 @@ def replace(app):
     assert len(app.region(0, 850, 400, 851)) < 6, "blurred for good"
 
 
+def hidden(app):
+    for name in ("Hidden", "HiddenPages"):
+        page(app, name)
+        app.wait_text("first")
+        for tap, kept in (("Hide", 1), ("Show", 1), ("Hide", 1), ("Away", 0)):
+            app.tap_text(tap)
+            app.settle()
+            app.tap_text("Count")
+            app.wait_text(f"kept {kept}")
+
+
 def check(app):
     app.wait_text("page none")
-    for f in (tokens, columns, history, cover, beneath, square, bars, replace):
+    for f in (tokens, columns, history, cover, beneath, square, bars, replace, hidden):
         f(app)

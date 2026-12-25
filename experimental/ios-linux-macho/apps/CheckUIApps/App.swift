@@ -17,6 +17,8 @@ struct Pages: View {
       case "Replace": Replace()
       case "Beneath": Beneath()
       case "Square": Square()
+      case "Hidden": Hidden(isPaged: false)
+      case "HiddenPages": Hidden(isPaged: true)
       case "History": NavigationStack { HistoryStart() }
       default: Text("page \(page)")
       }
