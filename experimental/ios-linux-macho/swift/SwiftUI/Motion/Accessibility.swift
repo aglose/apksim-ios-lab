@@ -41,7 +41,6 @@ public struct AccessibilityChildBehavior: Hashable, Sendable {
   public static let ignore = AccessibilityChildBehavior(n: 0), combine = AccessibilityChildBehavior(n: 1), contain = AccessibilityChildBehavior(n: 2)
 }
 public enum AccessibilityAdjustmentDirection: Hashable, Sendable { case increment, decrement }
-public enum AccessibilityHeadingLevel: UInt, Sendable { case unspecified, h1, h2, h3, h4, h5, h6 }
 
 /// One for all that is said in a row: `label("a").accessibilityValue("b")` adds to the modifier that is there. What is said last counts.
 public struct AccessibilityAttachmentModifier: ViewModifier {
@@ -49,6 +48,8 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
   var label: Text?, value: Text?, hint: Text?, identifier: String?, isHidden: Bool?, adds = AccessibilityTraits(), removes = AccessibilityTraits()
   var actions: [(kind: AccessibilityActionKind, run: () -> Void)] = [], adjust: ((AccessibilityAdjustmentDirection) -> Void)?
   var inputs: [Text]?, children: AccessibilityChildBehavior?, more: [(_ApxNode) -> [_ApxAction]] = []
+  /// AccessibilityMore.swift and Rotors.swift: what they set on the view, and that it speaks for the control in it that nobody sees.
+  var extra: [(_ApxNode, _ApxSaysView) -> Void] = [], isRepresented = false
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEachNode<Self, _ApxSaysWrapper>.make(m, c, old, cx, new: { _ApxSaysWrapper($0, $1) }, tune: { w, m in w.ui.say(m, w) })
   }
@@ -59,6 +60,7 @@ final class _ApxSaysWrapper: _ApxWrapper {
 }
 final class _ApxSaysView: _ApxBox {
   private var m = AccessibilityAttachmentModifier(), says: (label: String?, value: String?, hint: String?) = (nil, nil, nil)
+  var chart: AnyObject?, details: [(key: String, content: AnyObject?)] = []
   func say(_ n: AccessibilityAttachmentModifier, _ w: _ApxNode) {
     let e = w.context.environment
     m = n
@@ -71,13 +73,17 @@ final class _ApxSaysView: _ApxBox {
       guard let t = a.kind.name else { return nil }
       return UIAccessibilityCustomAction(name: t.string(e)) { _ in a.run(); return true }
     } + n.more.flatMap { $0(w) }.map { a in UIAccessibilityCustomAction(name: a.title) { _ in a.run(); return true } }
+    if !n.extra.isEmpty { accessibilityCustomRotors = nil; for f in n.extra { f(w, self) } }
   }
   /// The one view in it that is an element by itself, a control or a text: what it is, this is too.
   private var content: UIView? {
+    if m.isRepresented { return standIn.flatMap { control($0) ?? $0 } }
     var v: UIView = self
     while v.subviews.count == 1, let s = v.subviews.first { v = s; if !(v is _ApxBox) || v is _ApxSaysView { return v } }
     return nil
   }
+  private var standIn: UIView? { func find(_ v: UIView) -> UIView? { v is _ApxStandInView ? v : v.subviews.lazy.compactMap(find).first }; return find(self) }
+  private func control(_ v: UIView) -> UIView? { v is UIControl || (v as? _ApxSaysView)?.isAccessibilityElement ?? false ? v : v.subviews.lazy.compactMap { self.control($0) }.first }
   private func texts(_ v: UIView) -> [String] {
     if v.isHidden || v.accessibilityElementsHidden { return [] }
     if let s = v.accessibilityLabel, !s.isEmpty { return [s] }
@@ -92,10 +98,10 @@ final class _ApxSaysView: _ApxBox {
     set {}
   }
   override var accessibilityLabel: String? {
-    get { says.label ?? (m.children == .combine ? subviews.flatMap(texts).joined(separator: ", ") : isAccessibilityElement ? content?.accessibilityLabel : nil) }
+    get { says.label ?? (m.isRepresented ? standIn.map { texts($0).joined(separator: ", ") } : m.children == .combine ? subviews.flatMap(texts).joined(separator: ", ") : isAccessibilityElement ? content?.accessibilityLabel : nil) }
     set {}
   }
-  override var accessibilityValue: String? { get { says.value }  set {} }
+  override var accessibilityValue: String? { get { says.value ?? (m.isRepresented ? content?.accessibilityValue : nil) } set {} }
   override var accessibilityHint: String? { get { says.hint } set {} }
   override var accessibilityTraits: UIAccessibilityTraits {
     get {
@@ -110,8 +116,8 @@ final class _ApxSaysView: _ApxBox {
   override func accessibilityActivate() -> Bool { run(.default) || content?.accessibilityActivate() ?? false }
   override func accessibilityPerformEscape() -> Bool { run(.escape) }
   override func accessibilityPerformMagicTap() -> Bool { run(.magicTap) }
-  override func accessibilityIncrement() { m.adjust?(.increment) }
-  override func accessibilityDecrement() { m.adjust?(.decrement) }
+  override func accessibilityIncrement() { if let f = m.adjust { f(.increment) } else if m.isRepresented { content?.accessibilityIncrement() } }
+  override func accessibilityDecrement() { if let f = m.adjust { f(.decrement) } else if m.isRepresented { content?.accessibilityDecrement() } }
 }
 
 private func also<C: View>(_ v: C, _ f: (inout AccessibilityAttachmentModifier) -> Void) -> ModifiedContent<C, AccessibilityAttachmentModifier> {
@@ -196,7 +202,6 @@ extension View {
   nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { also(self) { $0.children = children } }
   /// UNDOCUMENTED: the children in one element. Their elements are still there for a reader of the tree.
   nonisolated public func accessibilityElement<V: View>(@ViewBuilder children: () -> V) -> some View { _apxGap("View.accessibilityElement(children:) with views"); return self }
-  nonisolated public func accessibilityRepresentation<V: View>(@ViewBuilder representation: () -> V) -> some View { _apxGap("View.accessibilityRepresentation"); return self }
   /// Only for the sizes of text that begin with `accessibility1`, which no user of this machine has set.
   nonisolated public func accessibilityShowsLargeContentViewer() -> some View { self }
   nonisolated public func accessibilityShowsLargeContentViewer<V: View>(@ViewBuilder _ largeContentView: () -> V) -> some View { self }

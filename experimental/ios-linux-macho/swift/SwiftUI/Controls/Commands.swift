@@ -91,7 +91,7 @@ private func _apxPut(_ providers: [NSItemProvider]) {
     }
   }
 }
-/// These are documented for a Mac, `copyable` and its like from version 13 on. A phone's keyboard sends the same commands to whoever has the focus.
+/// These are documented for a Mac from version 13 on, and for a phone from 27 on. A keyboard sends the same commands to whoever has the focus here.
 extension View {
   nonisolated public func copyable<T: Transferable>(_ payload: @autoclosure @escaping () -> [T]) -> some View { modifier(_ApxCommandModifier(answers: [copying: { _apxPut(payload()) }])) }
   nonisolated public func cuttable<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping () -> [T]) -> some View { modifier(_ApxCommandModifier(answers: [cutting: { _apxPut(action()) }])) }

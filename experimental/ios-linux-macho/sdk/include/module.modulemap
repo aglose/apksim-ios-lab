@@ -4,6 +4,7 @@ module AVFAudio [system] { umbrella header "AVFAudio/AVFAudio.h" export * module
 module AVFoundation [system] { umbrella header "AVFoundation/AVFoundation.h" export * module * { export * } }
 module AVKit [system] { umbrella header "AVKit/AVKit.h" export * module * { export * } }
 module Accelerate [system] { umbrella header "Accelerate/Accelerate.h" export * module * { export * } }
+module Accessibility [system] { umbrella header "Accessibility/Accessibility.h" export * module * { export * } }
 module AdSupport [system] { umbrella header "AdSupport/AdSupport.h" export * module * { export * } }
 module AppTrackingTransparency [system] { umbrella header "AppTrackingTransparency/AppTrackingTransparency.h" export * module * { export * } }
 module AudioToolbox [system] { umbrella header "AudioToolbox/AudioToolbox.h" export * module * { export * } }

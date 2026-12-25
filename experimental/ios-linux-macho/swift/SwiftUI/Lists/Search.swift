@@ -45,7 +45,7 @@ final class _ApxCompletion { let run: (String) -> Void; init(_ f: @escaping (Str
 
 /// Suggestions, scopes and focus, each from a modifier of its own. The same object while that is there.
 final class _ApxSearchExtra {
-  var suggestions: AnyView?, scopes: AnyView?, scope: (get: () -> AnyHashable, set: (AnyHashable) -> Void)?, activation = SearchScopeActivation.automatic, focus: FocusState<Bool>.Binding?, avoids = false
+  var suggestions: AnyView?, scopes: AnyView?, scope: (get: () -> AnyHashable, set: (AnyHashable) -> Void)?, activation = SearchScopeActivation.automatic, focus: FocusState<Bool>.Binding?, avoids = false, hides = false
   weak var node: _ApxSearchNode?
 }
 private final class _ApxSearchExtraNode: _ApxNode { let extra = _ApxSearchExtra(); var from: _ApxEnvironmentEntry?, inner: EnvironmentValues? }
@@ -168,7 +168,7 @@ final class _ApxSearchNode: _ApxNode {
   /// Suggestions stand over the content while the field is used, if there are any.
   func extrasChanged() {
     if !isAlive { return }
-    let v = isActive ? extras.first { $0.suggestions != nil }?.suggestions : nil, was = over
+    let v = isActive && !extras.contains(where: \.hides) ? extras.first { $0.suggestions != nil }?.suggestions : nil, was = over
     if let v {
       var cx = context.inside
       cx.environment.searchExtras = []
@@ -251,6 +251,7 @@ extension View {
   nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
   @_disfavoredOverload nonisolated public func searchable<V: View, S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder suggestions: () -> V) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
   nonisolated public func searchSuggestions<S: View>(@ViewBuilder _ suggestions: () -> S) -> some View { let v = AnyView(suggestions()); return modifier(_ApxSearchExtraModifier { $0.suggestions = v }) }
+  nonisolated func _apxHidingSuggestions(_ hides: Bool) -> some View { modifier(_ApxSearchExtraModifier { $0.hides = hides }) }
   nonisolated public func searchCompletion(_ completion: String) -> some View { modifier(_ApxCompletionModifier(text: completion)) }
   nonisolated public func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, @ViewBuilder scopes: () -> S) -> some View { searchScopes(scope, activation: .automatic, scopes) }
   nonisolated public func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, activation: SearchScopeActivation, @ViewBuilder _ scopes: () -> S) -> some View {

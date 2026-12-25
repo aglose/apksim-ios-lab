@@ -35,6 +35,7 @@ MODULES = {
     "UniformTypeIdentifiers": {},
     "DeveloperToolsSupport": {},
     "Symbols": {},
+    "Accessibility": {},
     "CoreTransferable": {"concurrency": True},
     "UIKit": {"sources": files(OLD + "UIKit/", "UIKit.swift UIKit_FoundationExtensions.swift.gyb DesignatedInitializers.mm"), "concurrency": True},
     "StoreKit": {"concurrency": True},
