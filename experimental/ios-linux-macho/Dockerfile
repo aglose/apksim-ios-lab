@@ -37,10 +37,17 @@ COPY experimental/ios-linux-macho/swift/ swift/
 COPY experimental/ios-linux-macho/overlays/ overlays/
 RUN python3 swift/build.py && python3 swift/check_abi.py
 
+# QuickJS-ng for JavaScriptCore (1 MB, checked by SHA-256).
+FROM tools AS quickjs
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY experimental/ios-linux-macho/javascriptcore/fetch.py javascriptcore/
+RUN python3 javascriptcore/fetch.py build/quickjs-src
+
 # `swift` again: nothing is compiled, but now that the frameworks are there it is an error if one of the libraries needs what they lack.
 FROM swift AS macho
+COPY --from=quickjs /src/experimental/ios-linux-macho/build/quickjs-src/ build/quickjs-src/
 COPY experimental/ios-linux-macho/ ./
-RUN python3 build.py frameworks swift apps && python3 tests/headers.py && python3 tests/host.py build
+RUN python3 build.py frameworks javascriptcore swift apps && python3 tests/headers.py && python3 tests/host.py build
 
 # Apps that use open-source libraries, whose sources (checked by SHA-256) are a layer that only fetch.py changes.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS libraries
@@ -74,6 +81,8 @@ FROM runtime AS runner
 COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/apksim-ios-linux/
 COPY --from=macho /src/experimental/ios-linux-macho/build/ApksimKit.dylib /opt/apksim-ios-linux/
 COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib /opt/apksim-ios-linux/
+COPY --from=macho /src/experimental/ios-linux-macho/build/JavaScriptCore.dylib /opt/apksim-ios-linux/
+COPY --from=quickjs /src/experimental/ios-linux-macho/build/quickjs-src/LICENSE /opt/apksim-ios-linux/LICENSE.quickjs-ng.txt
 COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/libcxx/LICENSE.TXT /opt/apksim-ios-linux/LICENSE.libc++.txt
 COPY --from=swift /src/experimental/ios-linux-macho/build/swift/lib/ /opt/apksim-ios-linux/swift/lib/
 COPY --from=swift /src/experimental/ios-linux-macho/build/swift/from/swift-src/LICENSE.txt /opt/apksim-ios-linux/LICENSE.swift.txt

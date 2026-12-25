@@ -20,6 +20,7 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
 LLVM = "/usr/lib/llvm-18/bin/"
 SDK = HERE / "sdk" / "include"
+PARTS = ("frameworks", "javascriptcore")  # of the kit, and in a library of its own
 # Called by the Objective-C runtime, by Swift's library or by compiled code, or Apple's own names that frameworks, old nibs and many apps use.
 KNOWN = {".cxx_destruct", "rangeCount", "_indexOfRangeContainingIndex:", "getObjects:count:", "newTaggedNSStringWithASCIIBytes_:length_:", "_fastCStringContents:", "_fastCharacterContents",
          "_cfTypeID", "attributedMessage", "setAttributedMessage:", "titleTextColor",
@@ -69,7 +70,7 @@ def headers():
 
 def bare_properties():
     """Properties of a category that no @implementation names: class_getProperty would not find them (CategoryProperties.m)."""
-    named = {m.groups() for p in (HERE / "frameworks").rglob("*.m") for m in re.finditer(r"@implementation\s+(\w+)\s*\(\s*(\w+)\s*\)", p.read_text())}
+    named = {m.groups() for folder in PARTS for p in (HERE / folder).rglob("*.m") for m in re.finditer(r"@implementation\s+(\w+)\s*\(\s*(\w+)\s*\)", p.read_text())}
     return [f"@property of {m[1]} ({m[2]})" for p in sorted(SDK.rglob("*.h"))
             for m in re.finditer(r"@interface\s+(\w+)(?:<[^>]*>)?\s*\(\s*(\w+)\s*\)(.*?)@end", p.read_text(), re.S)
             if "@property" in m[3] and (m[1], m[2]) not in named]
@@ -96,7 +97,7 @@ def faults():
 
 def main():
     declared, above, setters = headers()
-    kit = subprocess.run([LLVM + "llvm-nm", "--defined-only", "-j", *(OUT / "frameworks").rglob("*.o")], capture_output=True, text=True, check=True)
+    kit = subprocess.run([LLVM + "llvm-nm", "--defined-only", "-j", *(p for folder in PARTS for p in (OUT / folder).rglob("*.o"))], capture_output=True, text=True, check=True)
     methods = collections.defaultdict(set)
     for m in re.finditer(r"^([-+])\[(\w+)(?:\(\w*\))? (\S+)\]$", kit.stdout, re.M):
         methods[m[2]].add(m[1] + m[3])

@@ -69,6 +69,8 @@ still put it into an array or a set. A missing class whose name ends in `View` o
   is refused with a sentence. From then on an Objective-C exception is a C++ one, as on iOS, so `@catch (...)` and
   `catch (...)` see both. Its locales are `C` and `C.UTF-8`: other names with UTF-8 get the latter, with a gap. Not there:
   the time zones of `<chrono>`, and exceptions thrown by other languages' runtimes.
+- `javascriptcore/`: JavaScriptCore over QuickJS-ng 0.19.0 (MIT; fetched and checked, not in this repository), a library of its own that the runner loads for
+  apps that link it, and for scripts of an app in a web view. [Its README](javascriptcore/README.md) says what is there, what is refused and what is guessed.
 - `swift/`: Swift's own libraries, compiled for arm64 iOS from the open-source release ("Swift" below).
 - `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well, and
   `module.modulemap` makes modules of them for `@import` and for Swift. They say what Apple's documentation says of each name:
@@ -262,6 +264,9 @@ The Objective-C checks need no Swift libraries.
   log and name pairs. It does not support metadata messages or Instruments.
   **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
   system media picker, remote control service or payment authorization. Now Playing state is local to the app.
+- **[JavaScriptCore](javascriptcore/README.md)** is there with its Objective-C, Swift and C interfaces. `Intl`, `WebAssembly` and the names that `JSExportAs`
+  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds), but there is no
+  page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
 - **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
   audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
   time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state
@@ -272,7 +277,7 @@ The Objective-C checks need no Swift libraries.
 
 ## Work on it
 ```bash
-python3 build.py                      # host, frameworks, libc++, Swift, apps; needs clang and lld 18, on any CPU; downloads 1.2 GB once
+python3 build.py                      # host, frameworks, libc++, JavaScriptCore, Swift, apps; needs clang and lld 18, on any CPU; downloads 1.2 GB once
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
@@ -281,6 +286,7 @@ python3 tests/swift_sdk.py            # the headers as Swift sees them
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
 ./run-dev.sh --exec python3 tests/suites.py              # the two themselves: that a failure is one, also before an expected crash
 python3 build.py cxx                  # one part, here libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
+python3 build.py javascriptcore       # downloads 1 MB once; $APKSIM_QUICKJS_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
