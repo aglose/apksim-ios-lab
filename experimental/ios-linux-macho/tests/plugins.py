@@ -7,6 +7,7 @@
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -74,21 +75,32 @@ def plugin(folder, fields=GOOD, text=None):
     return folder
 
 
+# Root reads every file, unless this right is taken from it.
+ORDINARY = [] if os.geteuid() else ["setpriv", "--bounding-set=-dac_override,-dac_read_search", "--inh-caps=-dac_override,-dac_read_search"]
+
+
+def loaded(elf):
+    """Where the last part ends that is loaded; the sections' names, which come after it, nobody needs."""
+    at, = struct.unpack_from("<Q", elf, 32)
+    parts = [struct.unpack_from("<IIQQQQ", elf, at + 56 * i) for i in range(struct.unpack_from("<H", elf, 56)[0])]
+    return max(offset + size for kind, _, offset, _, _, size in parts if kind == 1)
+
+
 def refusals(tmp):
-    def ends(what, why, *args, env=None):
+    def ends(what, why, *args, env=None, prefix=()):
         state = tmp / "state-of-a-refusal"
-        p = subprocess.run([RUNNER, "--state", state, "--exit-after-first-frame", *args, PLAIN], capture_output=True, text=True,
+        p = subprocess.run([*prefix, RUNNER, "--state", state, "--exit-after-first-frame", *args, PLAIN], capture_output=True, text=True,
                            errors="replace", timeout=60 * SLOW, env={**os.environ, **(env or {})})
         said = [s for s in p.stderr.splitlines() if s.startswith("apksim-ios-linux: ")]
-        check(p.returncode == 2 and len(said) == 1 and why in said[0] and not state.exists() and "[plugin]" not in p.stderr,
+        check(p.returncode == 2 and len(said) == 1 and why in p.stderr and not state.exists() and "[plugin]" not in p.stderr,
               f"refused: {what}", f"status {p.returncode}, {p.stderr[-400:]}")
 
-    def bad(what, why, fields=None, text=None, change=None, base=GOOD):
+    def bad(what, why, fields=None, text=None, change=None, base=GOOD, prefix=()):
         n = sum(1 for _ in tmp.iterdir())
         folder = plugin(tmp / f"p{n}", {**base, **(fields or {})}, text)
         if change:
             change(folder)
-        ends(what, why, "--plugin", folder)
+        ends(what, why, "--plugin", folder, prefix=prefix)
 
     name = "apksim-plugin.properties"
     good, web = plugin(tmp / "good"), plugin(tmp / "web", WEB)
@@ -136,9 +148,14 @@ def refusals(tmp):
         change=lambda p: (p / "lib/cut").write_bytes((p / "lib/libplugin.so").read_bytes()[:40]))
     bad("a program for the library", "bin/helper is not a library", {"library": "bin/helper"})
     bad("a program that is not to be run", "bin/helper cannot be run", base=WEB, change=lambda p: (p / "bin/helper").chmod(0o644))
-    if os.geteuid():  # root reads everything
-        bad("a library that is not to be read", "cannot read lib/libplugin.so", change=lambda p: (p / "lib/libplugin.so").chmod(0))
-        bad("a descriptor that is not to be read", f"cannot read {name}", change=lambda p: (p / name).chmod(0))
+    bad("a library cut further on", "lib/cut is cut short", {"library": "lib/cut"}, change=lambda p: (p / "lib/cut").write_bytes(
+        (whole_lib := (p / "lib/libplugin.so").read_bytes())[:loaded(whole_lib) - 1]))
+    bad("a library cut in its headers", "lib/cut is cut short", {"library": "lib/cut"},
+        change=lambda p: (p / "lib/cut").write_bytes((p / "lib/libplugin.so").read_bytes()[:80]))
+    bad("a library that is not to be read", "cannot read lib/libplugin.so", change=lambda p: (p / "lib/libplugin.so").chmod(0), prefix=ORDINARY)
+    bad("a descriptor that is not to be read", f"cannot read {name}", change=lambda p: (p / name).chmod(0), prefix=ORDINARY)
+    ends("a line break in the path", "there is a line break in the folder's path", "--plugin", plugin(tmp / "two\nlines"))
+    ends("a path longer than any", "the path is too long", "--plugin", f"{good}{'/.' * 2100}/../nobody")
 
     bad("a descriptor that is a link out", f"{name} lies outside", change=lambda p: ((p / name).unlink(), (p / name).symlink_to(good / name)))
     bad("a pipe for a descriptor", f"{name} is not a file", change=lambda p: ((p / name).unlink(), os.mkfifo(p / name)))
@@ -194,18 +211,18 @@ def launches(tmp):
     finally:
         a.close()
 
-    # A path that is relative to where the runner was started, and `restart`, whose process may be somewhere else.
-    here = os.getcwd()
+    # Its folder ends in a blank, which is not to get lost. A path that is relative to where the runner was started, and `restart`, whose process may be somewhere else.
+    here, blank = os.getcwd(), plugin(tmp / "good ")
     os.chdir(tmp)
     try:
-        a = app(DRAWS, "again", "--plugin", "./good")
+        a = app(DRAWS, "again", "--plugin", "./good ")
     finally:
         os.chdir(here)
     try:
         a.wait_text("No OpenGL ES", 60)
         check(a.cmd("restart") == "ok", "restart")
         a.wait_text("No OpenGL ES", 60)
-        check(lines(a).count("[plugin] opened") == 2 and a.cmd("plugins") == line % "yes", "a restart keeps them", a.tail())
+        check(lines(a).count("[plugin] opened") == 2 and a.cmd("plugins") == (line % "yes").replace(str(good), str(blank)), "a restart keeps them", a.tail())
     finally:
         a.close()
 

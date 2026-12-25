@@ -164,7 +164,8 @@ func bridges() {
     .sink { if case .failure(let e) = $0 { problem = e }; ends += 1 } receiveValue: { _ in }
   until { ends == 2 }
   expect(problem != nil, true)
-  let left = URLSession.shared.dataTaskPublisher(for: file).sink { _ in ends += 10 } receiveValue: { _ in }
+  // On the main queue: a file can have been read before the next line cancels, and then its end has been said rightly.
+  let left = URLSession.shared.dataTaskPublisher(for: file).receive(on: DispatchQueue.main).sink { _ in ends += 10 } receiveValue: { _ in }
   left.cancel()
   RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
   expect(ends, 2)

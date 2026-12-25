@@ -6,7 +6,7 @@ pass, and the 4 of LayoutProbe have no check there and are for `tests/layouts.py
 (started by hand, or by a push that changes this folder) and keeps the unsigned `.ipa` files as the artifact `swift-fixtures`. Put them into
 `build/swift-fixtures/`, and `python3 tests/run.py Counter-ios15` runs one, without a name all of them. On a Mac:
 `python3 build.py [NAME...] --targets 15.0 17.0`. An app is built once for each deployment target that it can have (CheckCharts, which needs a
-newer one, for iOS 18; neither it nor CheckMedia has been built with Xcode yet), as the compiler
+newer one, for iOS 18; CheckMedia has not been built with Xcode yet), as the compiler
 calls other functions of the system's libraries for each. Counter and Layouts are built in Debug too (`Counter-ios15-debug.ipa`): such a
 build calls much that an optimized one has inside.
 
@@ -48,9 +48,10 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |
 | Notebook | 17 | SwiftData: `@Model`, `@Query`, `#Predicate`, a relationship |
+| CheckFlutter | 15 | Flutter 3.50.4: text, buttons, a text field, a slider, a dialog, an animation, a picture, Hebrew, a second page with 200 rows. `CheckFlutter/build.py` builds it on a Mac, in a job of its own (artifact `swift-fixtures-flutter`) |
 | LayoutProbe | 15 | nothing on the screen but "done": it prints what is said below |
 
-**LayoutProbe** finds out how large the value types of SwiftUI, Combine, Foundation and UIKit are to an app, and where their fields
+**LayoutProbe** finds out how large the value types of SwiftUI, Combine, Foundation, UIKit and Swift Charts (not built by Xcode yet) are to an app, and where their fields
 are. An app is compiled with that knowledge (`@frozen` types), so our libraries need the same. It is our own code, it runs on our
 runner, and it prints `MemoryLayout` of a type, the bytes of values that it makes itself with telling numbers (`padding(.leading, 11)`),
 and which words of a value are references. Each line about a frozen type comes from the compiler and does not depend on the library that

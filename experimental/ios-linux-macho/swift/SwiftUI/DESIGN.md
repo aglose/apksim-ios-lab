@@ -62,7 +62,8 @@ layout "from memory" either: a memory of an interface file is that file.
 2. A generic type (`State`, `Binding`, `ModifiedContent`, `VStack`, `_ConditionalContent`) gives no answer by name. The probe does (3.4). Until then treat those with inlined use as frozen.
 3. **References in a frozen type are to native Swift classes, never to Objective-C objects.** The app copies the value with `swift_retain`. `Color` holds a Swift box that holds the `UIColor`.
 4. Until the probe agrees, the fields are a guess: those of the public initializer, in its order. Mark each with `// LAYOUT: guess`, which `../check_swiftui.py` counts, and with
-   `// LAYOUT: probed` once LayoutProbe from Xcode and from here print the same for it.
+   `// LAYOUT: probed` once LayoutProbe from Xcode and from here print the same for it, and the one from Xcode has the size as a constant.
+   With `// LAYOUT: apps ask the library for it` that one reads the size from the type's metadata: any layout is right then.
 5. `@frozen` on the types inside too: a frozen struct with a field of an `@usableFromInline` type that is not frozen is passed by reference, and an app from
    Xcode passes it in registers. Only an Xcode-built app shows that.
 6. A wrong layout can show wrong numbers with exit status 0. Never explain a strange value by the engine before the probe agrees on that type.
@@ -231,7 +232,7 @@ kernel without the runner.
 | | Contains | Test |
 |---|---|---|
 | **0, done** | the kernel, the surface, `client/`, the checks, the loader's rules, two paths | `tests/native/run.sh`; `swift/check_swiftui.py`; `tests/run.py CheckUICore CheckUICoreDebug HelloUI Counter` |
-| **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`Anchor`, `GridLayout`, `FillShapeView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
+| **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`FillShapeView`, `_AnimationView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
 | **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
 | **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUINew`, `CheckUIBetween`, `CheckUIDirection` |

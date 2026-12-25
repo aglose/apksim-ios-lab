@@ -260,5 +260,6 @@ NSArray *ApxAccessibilityElementsOf(id container);  // nil when it has none of i
 char *ApxControlCommand(const char *raw, int argc, char **argv);
 char *ApxNodes(int tree, int all, int ids);
 char *ApxViewTree(void);
+BOOL ApxSaysNothingYet(void);  // `nodes` is empty, and the app draws its own screen: such engines make their words when they are first asked
 BOOL ApxFindText(NSString *text, CGPoint *at);  // device pixels to tap; scrolls it into view
 #endif

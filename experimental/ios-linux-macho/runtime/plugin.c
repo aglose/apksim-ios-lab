@@ -110,6 +110,19 @@ static bool stays(const char *path) {  // as it is written: whoever follows the 
     if (p[0] == '.' && p[1] == '.' && (!p[2] || p[2] == '/')) return false;
   return true;
 }
+// The file reaches as far as its own headers say: the loader does not ask, and the process would end by SIGBUS.
+static bool whole(int fd, const Elf64_Ehdr *h, ssize_t n) {
+  struct stat st;
+  if (n != sizeof *h || h->e_phentsize != sizeof(Elf64_Phdr) || fstat(fd, &st)) return false;
+  uint64_t size = (uint64_t)st.st_size;
+  if (h->e_phoff > size || h->e_phnum * sizeof(Elf64_Phdr) > size - h->e_phoff) return false;
+  for (int i = 0; i < h->e_phnum; i++) {
+    Elf64_Phdr p;
+    if (pread(fd, &p, sizeof p, (off_t)(h->e_phoff + (uint64_t)i * sizeof p)) != sizeof p) return false;
+    if (p.p_type == PT_LOAD && (p.p_offset > size || p.p_filesz > size - p.p_offset)) return false;
+  }
+  return true;
+}
 static char *check_file(const char *dir, const char *name, bool helper, char real[PATH_MAX]) {
   if (!stays(name)) return say("%s lies outside the plugin's folder", name);
   char *why = NULL;
@@ -117,6 +130,7 @@ static char *check_file(const char *dir, const char *name, bool helper, char rea
   if (fd < 0) return why;
   Elf64_Ehdr h = {0};
   ssize_t n = pread(fd, &h, sizeof h, 0);
+  bool cut = !whole(fd, &h, n);
   close(fd);
   if (helper && access(real, X_OK)) return say("%s cannot be run: %s", name, strerror(errno));
   if (helper && n > 2 && !memcmp(h.e_ident, "#!", 2)) return NULL;
@@ -124,6 +138,7 @@ static char *check_file(const char *dir, const char *name, bool helper, char rea
     return say("%s is not a %s for Linux", name, helper ? "program" : "library");
   if (h.e_ident[EI_CLASS] != ELFCLASS64 || h.e_ident[EI_DATA] != ELFDATA2LSB || h.e_machine != EM_AARCH64)
     return say("%s is for another processor (ELF machine %d), expected arm64", name, h.e_machine);
+  if (cut) return say("%s is cut short", name);
   return NULL;
 }
 #define SHOWN(s) ((s) ? (s) : "")
@@ -161,7 +176,7 @@ static char *add_named(const char *which) {
   char path[PATH_MAX], dir[PATH_MAX];
   const char *id = NULL;
   if (strchr(which, '/')) {
-    snprintf(path, sizeof path, "%s", which);
+    if (snprintf(path, sizeof path, "%s", which) >= (int)sizeof path) return say("the path is too long");
   } else {
     if (!valid_id(which)) return say("neither the id of a plugin ([a-z][a-z0-9.-]*) nor a folder, which has a slash in it");
     ssize_t n = readlink("/proc/self/exe", dir, sizeof dir - 1);
@@ -174,6 +189,7 @@ static char *add_named(const char *which) {
   struct stat st;
   if (!realpath(path, dir) || stat(dir, &st)) return errno == ENOENT ? say("no such folder: %s", path) : say("cannot read %s: %s", path, strerror(errno));
   if (!S_ISDIR(st.st_mode)) return say("%s is not a folder", path);
+  if (strchr(dir, '\n')) return say("there is a line break in the folder's path");  // `restart` hands the folders on as lines
   return add(dir, id);
 }
 char *apx_plugin_configure(const char *dirs) {
@@ -181,11 +197,12 @@ char *apx_plugin_configure(const char *dirs) {
   if (!dirs && !nnamed && (!env || !*env)) return NULL;
   char *why = NULL, *list = strdup(dirs ? dirs : env ? env : ""), *rest = NULL;
   for (char *s = strtok_r(list, dirs ? "\n" : ",", &rest); s; s = strtok_r(NULL, dirs ? "\n" : ",", &rest)) {
-    if (!*(s = trim(s))) continue;
-    if ((why = add_named(s))) return say("APKSIM_IOS_PLUGINS %s: %s", s, why);
+    if (!dirs) s = trim(s);
+    if (!*s) continue;
+    if ((why = add_named(s))) return say("%s %.1000s: %s", dirs ? "restart with the plugin" : "APKSIM_IOS_PLUGINS", s, why);
   }
   for (int i = 0; i < nnamed && !dirs; i++)
-    if ((why = add_named(named[i]))) return say("--plugin %s: %s", named[i], why);
+    if ((why = add_named(named[i]))) return say("--plugin %.1000s: %s", named[i], why);
   free(list);
   return NULL;
 }

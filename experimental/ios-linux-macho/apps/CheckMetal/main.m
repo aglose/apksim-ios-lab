@@ -149,7 +149,8 @@ static void order(void) {  // of handlers, queues and events
   [e endEncoding];
   [first commit];
   [second waitUntilCompleted];
-  CHECK(([seen isEqual:@[@"s1", @"c1", @"s2", @"c2"]]) && *(int *)b.contents == 0x02020202 && event.signaledValue == 7 && second.GPUEndTime >= second.GPUStartTime);
+  // Buffers begin in their order and end in it. That the second begins after the first's completed handler is promised nowhere: they run on another queue.
+  CHECK(([seen isEqual:@[@"s1", @"c1", @"s2", @"c2"]] || [seen isEqual:@[@"s1", @"s2", @"c1", @"c2"]]) && *(int *)b.contents == 0x02020202 && event.signaledValue == 7 && second.GPUEndTime >= second.GPUStartTime);
   dispatch_semaphore_t told = dispatch_semaphore_create(0);
   [event notifyListener:[MTLSharedEventListener new] atValue:8 block:^(id<MTLSharedEvent> x, uint64_t v) { dispatch_semaphore_signal(told); }];
   id<MTLCommandBuffer> waits = [[device newCommandQueue] commandBuffer];  // of another queue, until this one signals
@@ -598,6 +599,15 @@ static void repaired(void) { waiting(); foreign(); outliving(); neighbours(); ov
   [work commit];
   return v;
 }
+- (void)late:(UIButton *)b {  // work that takes long, of which the main thread knows nothing: `settle` waits for it
+  id<MTLSharedEvent> event = [device newSharedEvent];
+  id<MTLCommandBuffer> work = [queue commandBuffer];
+  [work encodeWaitForEvent:event value:1];
+  UILabel *state = _state;
+  [work addCompletedHandler:^(id<MTLCommandBuffer> w) { dispatch_async(dispatch_get_main_queue(), ^{ state.text = @"Late work done"; }); }];
+  [work commit];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{ event.signaledValue = 1; });
+}
 - (void)start:(UIButton *)b {  // the first tap starts it, the second stops it: an app whose screen goes on changing does not settle
   _view.paused = !_view.paused;
   _state.text = _view.paused ? @"Stopped" : @"Going";
@@ -660,6 +670,11 @@ static void repaired(void) { waiting(); foreign(); outliving(); neighbours(); ov
   b.frame = CGRectMake(20, 150, 80, 40);
   [b addTarget:self action:@selector(start:) forControlEvents:UIControlEventTouchUpInside];
   [root addSubview:b];
+  UIButton *late = [UIButton buttonWithType:UIButtonTypeSystem];
+  [late setTitle:@"Late" forState:UIControlStateNormal];
+  late.frame = CGRectMake(120, 150, 80, 40);
+  [late addTarget:self action:@selector(late:) forControlEvents:UIControlEventTouchUpInside];
+  [root addSubview:late];
   dispatch_async(dispatch_get_main_queue(), ^{ [root layoutIfNeeded]; [self->_view draw]; });
   return YES;
 }

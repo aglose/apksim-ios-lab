@@ -57,6 +57,11 @@ def catalogs(folder):
         for chunks in (None, 9):
             if method == "rle" and chunks:
                 continue
+            if method == "deepmap2-raw":  # of gray alone
+                gray = make_car.picture(37, 29, lambda x, y: (x * 6, x * 6, x * 6, 255 - y))
+                c.image(f"{method}-{chunks}", gray, scale=2, method=method, chunks=chunks, gray=True)
+                want[f"{method}-{chunks}", 2, 1, 0] = gray, "GA8"
+                continue
             pic = (flat if "palette" in method or method == "rle" else photo)(37, 29, i)
             name = f"{method}-{chunks}"
             c.image(name, pic, scale=2, method=method, chunks=chunks)

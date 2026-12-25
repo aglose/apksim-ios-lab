@@ -114,20 +114,22 @@ struct Long: View {
       .chartScrollableAxes(.vertical).chartYVisibleDomain(length: 6).chartScrollPosition(initialY: "r200").frame(width: 300, height: 130)
   }
 }
-/// How long it takes to work out a chart of many values: `n` is another one with each tap.
+/// How long it takes to work out charts of many values, of 36,000 or a quarter of that: `n` is another one with each tap.
 struct Heavy: View {
   @State private var n = 0
+  @State private var size = 4
   @State private var start = Date()
   var body: some View {
-    Button("Again") { start = Date(); n += 1 }
+    HStack { Button("Again") { again(4) }; Button("Fewer") { again(1) } }
     Text("try \(n)")
-    Chart(0 ..< 20000, id: \.self) { AreaMark(x: .value("n", $0), y: .value("v", ($0 + n) % 100)) }.frame(width: 300, height: 120)
+    Chart(0 ..< size * 5000, id: \.self) { AreaMark(x: .value("n", $0), y: .value("v", ($0 + n) % 100)) }.frame(width: 300, height: 120)
       .chartOverlay { _ in Color.clear.onChange(of: n) { _, _ in report("an area") } }
-    Chart(0 ..< 4000, id: \.self) { i in AreaMark(x: .value("n", i / 4), y: .value("v", i % 100), stacking: .normalized).foregroundStyle(by: .value("s", "s\(i % 4)")) }.frame(width: 300, height: 120)
+    Chart(0 ..< size * 1000, id: \.self) { i in AreaMark(x: .value("n", i / 4), y: .value("v", i % 100), stacking: .normalized).foregroundStyle(by: .value("s", "s\(i % 4)")) }.frame(width: 300, height: 120)
     // Most of them have the same id.
-    Chart((0 ..< 12000).map { $0 % 100 == 0 ? $0 + n : 0 }, id: \.self) { LineMark(x: .value("n", $0), y: .value("v", 1)) }.frame(width: 300, height: 120)
+    Chart((0 ..< size * 3000).map { $0 % 100 == 0 ? $0 + n : 0 }, id: \.self) { LineMark(x: .value("n", $0), y: .value("v", 1)) }.frame(width: 300, height: 120)
   }
-  func report(_ what: String) { let s = start; DispatchQueue.main.async { print("\(what) try \(n) took \(Int(Date().timeIntervalSince(s) * 1000)) ms") } }
+  func again(_ s: Int) { size = s; start = Date(); n += 1 }
+  func report(_ what: String) { let s = start; DispatchQueue.main.async { print("\(what) try \(n) of \(size * 9000) marks took \(Int(Date().timeIntervalSince(s) * 1000)) ms") } }
 }
 struct NoNumbers: View {
   func bars(_ m: MarkStackingMethod) -> some View {
