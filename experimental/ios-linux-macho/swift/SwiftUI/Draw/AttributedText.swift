@@ -17,6 +17,8 @@ extension AttributeScopes {
     public let kern: KerningAttribute
     public let tracking: TrackingAttribute
     public let baselineOffset: BaselineOffsetAttribute
+    public let lineHeight: CoreTextAttributes.LineHeightAttribute
+    public let alignment: CoreTextAttributes.TextAlignmentAttribute
     public let uiKit: UIKitAttributes
     public let foundation: FoundationAttributes
   }
@@ -60,6 +62,8 @@ final class _ApxAttributedStorage: _ApxTextStorage {
       if let s = r[Ours.StrikethroughStyleAttribute.self] { l.strikethrough = s }
       if let k = r[Ours.KerningAttribute.self] ?? r[Ours.TrackingAttribute.self] { l.kerning = k }
       if let b = r[Ours.BaselineOffsetAttribute.self] { l.baseline = b }
+      if let h = r[AttributeScopes.CoreTextAttributes.LineHeightAttribute.self] { l.lineHeight = h }
+      if let a = r[AttributeScopes.CoreTextAttributes.TextAlignmentAttribute.self] { l.alignment = a }
       if let i = r.inlinePresentationIntent {
         if i.contains(.stronglyEmphasized) { l.more.weight = .bold }
         if i.contains(.emphasized) { l.more.italic = true }

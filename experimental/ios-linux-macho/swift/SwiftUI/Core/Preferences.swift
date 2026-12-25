@@ -18,7 +18,11 @@ extension PreferenceKey where Value: Equatable { public static func _preferenceV
 extension PreferenceKey where Value: ExpressibleByNilLiteral { public static var defaultValue: Value { nil } }
 
 /// Keys that some view has written: a reader of another one need not look through the tree.
+#if canImport(UIKit)
+nonisolated(unsafe) private var written: Set<ObjectIdentifier> = [ObjectIdentifier(Text.LayoutKey.self)]       // every text has it
+#else
 nonisolated(unsafe) private var written: Set<ObjectIdentifier> = []
+#endif
 func _apxWritten<K: PreferenceKey>(_: K.Type) { written.insert(ObjectIdentifier(K.self)) }
 
 final class _ApxPreferenceNode<K: PreferenceKey>: _ApxNode {

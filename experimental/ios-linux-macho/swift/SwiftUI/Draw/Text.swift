@@ -8,7 +8,7 @@ import UIKit
 @frozen public struct Text: Equatable {                                          // LAYOUT: probed
   @usableFromInline @frozen enum Storage { case verbatim(String), other(_ApxTextStorage) }
   @usableFromInline enum Change: Equatable { case font(Font?), weight(Font.Weight?), style(AnyShapeStyle), bold(Bool), italic(Bool), underline(LineStyle?), strikethrough(LineStyle?), kerning(CGFloat), baseline(CGFloat), monospacedDigits
-    case design(Font.Design?), width(Font.Width?), monospaced(Bool), scale(CGFloat)
+    case design(Font.Design?), width(Font.Width?), monospaced(Bool), scale(CGFloat), attribute(_ApxTextAttribute)
     @usableFromInline static func == (a: Change, b: Change) -> Bool {
       switch (a, b) {
       case (.font(let x), .font(let y)): return x == y
@@ -20,6 +20,7 @@ import UIKit
       case (.width(let x), .width(let y)): return x == y
       case (.kerning(let x), .kerning(let y)), (.baseline(let x), .baseline(let y)), (.scale(let x), .scale(let y)): return x == y
       case (.monospacedDigits, .monospacedDigits): return true
+      case (.attribute(let x), .attribute(let y)): return x == y
       default: return false
       }
     }
@@ -87,6 +88,7 @@ import UIKit
       case .width(let w): if let w { l.more.width = w }
       case .monospaced(let m): l.more.monospaced = m
       case .scale(let s): l.more.scale = s
+      case .attribute(let a): l.attributes[a.type] = a.value
       }
     }
     switch storage {
@@ -103,7 +105,7 @@ struct _ApxFontChanges: Equatable {
 }
 struct _ApxTextLook {
   var font: Font.Look, more: _ApxFontChanges, fill: _ApxFill, background: _ApxFill? = nil, underline: Text.LineStyle?, strikethrough: Text.LineStyle?
-  var kerning: CGFloat, baseline: CGFloat, link: URL? = nil
+  var kerning: CGFloat, baseline: CGFloat, link: URL? = nil, attributes: [ObjectIdentifier: AnyHashable] = [:]
   init(_ e: EnvironmentValues) {
     let t = e.textLook
     font = (e.font ?? .body).look; more = t.font; fill = ForegroundStyle._apxFill(ForegroundStyle(), e, level: 0)
@@ -124,7 +126,7 @@ struct _ApxTextLook {
     return f
   }
 #if canImport(UIKit)
-  var size: DynamicTypeSize
+  var size: DynamicTypeSize, lineHeight: AttributedString.LineHeight?, alignment: AttributedString.TextAlignment?
   var uiFont: UIFont { let f = whole.uiFont(size); return more.scale == 1 ? f : f.withSize(f.pointSize * more.scale) }
 #endif
 }
@@ -176,6 +178,13 @@ final class _ApxTextNode: _ApxNode {
     timer = Timer.scheduledTimer(withTimeInterval: max(0.01, d.timeIntervalSinceNow), repeats: false) { [weak self] _ in if let self, self.isAlive { self.show() } }
   }
   override func end() { timer?.invalidate(); timer = nil; super.end() }
+#if canImport(UIKit)
+  override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
+    guard k == Text.LayoutKey.self else { return super.preference(k) }
+    guard let r = label.frameInWindow, let l = (label.ui as! _ApxTextLabel).layout() else { return nil }
+    return ([Text.LayoutKey.AnchoredLayout(origin: Anchor<CGPoint>.Source.topLeading._apx.anchor(r), layout: l)] as! K.Value)
+  }
+#endif
 }
 extension Text { var next: Date? { if case .other(let s) = storage { return s.next }; return nil } }
 
@@ -188,23 +197,21 @@ extension _ApxLabel {
     // A gradient for all of it is painted through the letters.
     label.painted = runs.allSatisfy { $0.look.fill.solid == nil } ? runs.first?.look.fill : nil
     label.line = runs.map(\.look.uiFont.lineHeight).max() ?? 0
+    label.rise = 0
+    let e = context.environment, paragraphs = label.paragraphs(runs, e)
     // UILabel measures and draws a plain string in one font faster than runs.
-    if runs.count == 1, label.lineSpacing == 0, let r = runs.first, r.isPlain {
+    if runs.count == 1, paragraphs == nil, let r = runs.first, r.isPlain {
       if label.isRich { ui.attributedText = nil; label.isRich = false }
       ui.font = r.look.uiFont; ui.textColor = label.painted == nil ? r.look.fill.uiColor : .black; ui.text = r.string
       label.follow(nil, isSelectable: context.environment.isTextSelectable)
     } else {
       let all = NSMutableAttributedString()
       for r in runs { all.append(r.attributed(context.environment, painted: label.painted != nil)) }
-      if label.lineSpacing != 0 {
-        let p = NSMutableParagraphStyle()
-        p.lineSpacing = label.lineSpacing; p.alignment = ui.textAlignment; p.lineBreakMode = ui.lineBreakMode
-        all.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: all.length))
-      }
+      paragraphs?(all)
       ui.attributedText = all; label.isRich = true
-      let e = context.environment
       label.follow(runs.contains { $0.look.link != nil } ? { e.openURL($0) } : nil, isSelectable: e.isTextSelectable)
     }
+    if e.textDrawing != nil || label.drawing != nil { label.render(with: e.textDrawing, e) }
     changed()
   }
 }
@@ -216,7 +223,7 @@ extension Text.LineStyle {
   }
 }
 extension _ApxTextRun {
-  var isPlain: Bool { look.underline == nil && look.strikethrough == nil && look.kerning == 0 && look.baseline == 0 && look.background == nil && look.link == nil && image == nil }
+  var isPlain: Bool { look.underline == nil && look.strikethrough == nil && look.kerning == 0 && look.baseline == 0 && look.background == nil && look.link == nil && look.attributes.isEmpty && image == nil }
   func attributed(_ e: EnvironmentValues, painted: Bool = false) -> NSAttributedString {
     let font = look.uiFont, color = painted ? UIColor.black : look.fill.uiColor
     let s: NSMutableAttributedString
@@ -245,6 +252,7 @@ extension _ApxTextRun {
     }
     if look.kerning != 0 { s.addAttribute(.kern, value: NSNumber(value: Double(look.kerning)), range: all) }
     if look.baseline != 0 { s.addAttribute(.baselineOffset, value: NSNumber(value: Double(look.baseline)), range: all) }
+    if !look.attributes.isEmpty { s.addAttribute(.apxAttributes, value: _ApxRunAttributes(look.attributes), range: all) }
     if let l = look.link { s.addAttribute(.apxLink, value: l as NSURL, range: all) }
     return s
   }
