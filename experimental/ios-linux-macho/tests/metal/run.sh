@@ -24,7 +24,7 @@ if [ -n "${XCODE_FIXTURES:-}" ]; then
   for p in "$XCODE_FIXTURES"/*.ipa; do
     name=$(basename "$p" .ipa)
     for lib in default ios12 ios13 ios14; do  # the last three: ShaderOld11, for these systems
-      to=$made/$name${lib#default}.metallib
+      to=$made/$name$( [ $lib = default ] || echo -$lib).metallib
       unzip -p "$p" "Payload/${name%%-*}.app/$lib.metallib" >"$to" 2>/dev/null || rm -f "$to"
     done
   done
