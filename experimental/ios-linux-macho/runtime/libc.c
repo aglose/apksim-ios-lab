@@ -394,9 +394,9 @@ static int sysctl_out(const void *v, size_t n, void *old, size_t *oldlen) {
 }
 static int sysctlbyname(const char *name, void *old, size_t *oldlen, void *new, size_t newlen) {
   (void)new; (void)newlen;
-  static const struct { const char *name, *value; } strings[] = {
+  const struct { const char *name, *value; } strings[] = {
       {"hw.machine", "iPhone15,2"}, {"hw.model", "D73AP"}, {"kern.ostype", "Darwin"}, {"kern.osrelease", "23.0.0"},
-      {"kern.osversion", "21A329"}, {"kern.osproductversion", APX_IOS_VERSION},
+      {"kern.osversion", "21A329"}, {"kern.osproductversion", apx_param("iosVersion") ?: APX_IOS_VERSION},
       {"kern.version", "Darwin Kernel Version 23.0.0 (apksim)"}, {"hw.targettype", "D73"}, {"kern.hostname", "iPhone"}};
   for (size_t i = 0; i < sizeof strings / sizeof *strings; i++)
     if (!strcmp(name, strings[i].name)) return sysctl_out(strings[i].value, strlen(strings[i].value) + 1, old, oldlen);
