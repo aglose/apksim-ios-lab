@@ -3,7 +3,7 @@ import Foundation
 @_exported import PassKit
 import SwiftUI
 
-public struct PayWithApplePayButtonLabel: Hashable, Sendable {
+public struct PayWithApplePayButtonLabel: Equatable, Sendable {
     let name: String
     public static let addMoney = Self(name: "addMoney")
     public static let book = Self(name: "book")
@@ -23,7 +23,7 @@ public struct PayWithApplePayButtonLabel: Hashable, Sendable {
     public static let tip = Self(name: "tip")
     public static let topUp = Self(name: "topUp")
 }
-public struct PayWithApplePayButtonStyle: Hashable, Sendable {
+public struct PayWithApplePayButtonStyle: Equatable, Sendable {
     let name: String
     public static let automatic = Self(name: "automatic")
     public static let black = Self(name: "black")

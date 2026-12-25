@@ -6,7 +6,8 @@ import CoreMedia
 import CoreVideo
 import Foundation
 
-public struct Joint: Codable, Hashable, Sendable {
+public struct Joint: Codable, Hashable, Sendable, CustomStringConvertible {
+    public var description: String { "\(jointName) at \(location), confidence \(confidence)" }
     public let location: NormalizedPoint
     public let jointName: String
     public let confidence: Float
@@ -23,11 +24,11 @@ public protocol PoseProviding {
 }
 
 public struct HumanBodyPoseObservation: VisionObservation, PoseProviding {
-    public enum JointName: String, CaseIterable, Codable, Hashable, Sendable {
+    public enum JointName: String, Codable, Hashable, Sendable {
         case nose, leftEye, rightEye, leftEar, rightEar, neck, leftShoulder, rightShoulder, leftElbow, rightElbow, leftWrist, rightWrist, root
         case leftHip, rightHip, leftKnee, rightKnee, leftAnkle, rightAnkle
     }
-    public enum JointsGroupName: String, CaseIterable, Codable, Hashable, Sendable { case face, torso, leftArm, rightArm, leftLeg, rightLeg }
+    public enum JointsGroupName: String, CaseIterable, Hashable, Sendable { case face, torso, leftArm, rightArm, leftLeg, rightLeg }
     public let uuid: UUID
     public let confidence: Float
     public let originatingRequestDescriptor: RequestDescriptor?
@@ -42,11 +43,11 @@ public struct HumanBodyPoseObservation: VisionObservation, PoseProviding {
     public func allJoints(in groupName: JointsGroupName? = nil) -> [JointName: Joint] { [:] }
 }
 public struct HumanHandPoseObservation: VisionObservation, PoseProviding {
-    public enum JointName: String, CaseIterable, Codable, Hashable, Sendable {
+    public enum JointName: String, Codable, Hashable, Sendable {
         case wrist, thumbCMC, thumbMP, thumbIP, thumbTip, indexMCP, indexPIP, indexDIP, indexTip, middleMCP, middlePIP, middleDIP, middleTip
         case ringMCP, ringPIP, ringDIP, ringTip, littleMCP, littlePIP, littleDIP, littleTip
     }
-    public enum JointsGroupName: String, CaseIterable, Codable, Hashable, Sendable { case thumb, indexFinger, middleFinger, ringFinger, littleFinger }
+    public enum JointsGroupName: String, CaseIterable, Hashable, Sendable { case thumb, indexFinger, middleFinger, ringFinger, littleFinger }
     public enum Chirality: Codable, Hashable, Sendable { case left, right }
     public let uuid: UUID
     public let confidence: Float
@@ -63,12 +64,12 @@ public struct HumanHandPoseObservation: VisionObservation, PoseProviding {
     public func allJoints(in groupName: JointsGroupName? = nil) -> [JointName: Joint] { [:] }
 }
 public struct AnimalBodyPoseObservation: VisionObservation, PoseProviding {
-    public enum JointName: String, CaseIterable, Codable, Hashable, Sendable {
+    public enum JointName: String, Codable, Hashable, Sendable {
         case nose, leftEye, rightEye, leftEarTop, leftEarMiddle, leftEarBottom, rightEarTop, rightEarMiddle, rightEarBottom, neck
         case leftFrontElbow, leftFrontKnee, leftFrontPaw, rightFrontElbow, rightFrontKnee, rightFrontPaw
         case leftBackElbow, leftBackKnee, leftBackPaw, rightBackElbow, rightBackKnee, rightBackPaw, tailTop, tailMiddle, tailBottom
     }
-    public enum JointsGroupName: String, CaseIterable, Codable, Hashable, Sendable { case head, trunk, forelegs, hindlegs, tail }
+    public enum JointsGroupName: String, CaseIterable, Hashable, Sendable { case head, trunk, forelegs, hindlegs, tail }
     public let uuid: UUID
     public let confidence: Float
     public let originatingRequestDescriptor: RequestDescriptor?
@@ -80,11 +81,11 @@ public struct AnimalBodyPoseObservation: VisionObservation, PoseProviding {
     public func allJoints(in groupName: JointsGroupName? = nil) -> [JointName: Joint] { [:] }
 }
 public struct HumanBodyPose3DObservation: VisionObservation {
-    public enum JointName: String, CaseIterable, Codable, Hashable, Sendable {
+    public enum JointName: String, Codable, Hashable, Sendable {
         case root, spine, centerShoulder, centerHead, topHead, leftShoulder, rightShoulder, leftElbow, rightElbow, leftWrist, rightWrist
         case leftHip, rightHip, leftKnee, rightKnee, leftAnkle, rightAnkle
     }
-    public enum JointsGroupName: String, CaseIterable, Codable, Hashable, Sendable { case head, torso, leftArm, rightArm, leftLeg, rightLeg }
+    public enum JointsGroupName: String, CaseIterable, Hashable, Sendable { case head, torso, leftArm, rightArm, leftLeg, rightLeg }
     public enum EstimationTechnique: Codable, Hashable, Sendable { case measured, reference }
     public let uuid: UUID
     public let confidence: Float
@@ -273,7 +274,8 @@ public struct ImageHomographicAlignmentObservation: VisionObservation {
     public init(_ observation: VNImageHomographicAlignmentObservation) { (uuid, confidence, originatingRequestDescriptor) = (observation.uuid, observation.confidence, nil) }
 }
 public struct ContoursObservation: VisionObservation {
-    public struct Contour: Codable, Hashable, Sendable {
+    public struct Contour: Hashable, Sendable, CustomStringConvertible {
+        public var description: String { "contour \(indexPath) of \(pointCount) points, \(childContours.count) contours in it" }
         public let indexPath: IndexPath
         public let points: [NormalizedPoint]
         public let childContours: [Contour]
@@ -290,15 +292,40 @@ public struct ContoursObservation: VisionObservation {
         return every.indices.contains(index) ? every[index] : nil
     }
     static func all(_ c: Contour) -> [Contour] { [c] + c.childContours.flatMap(all) }
+
+    // A contour alone cannot be coded, the observation can.
+    private struct Coded: Codable {
+        let indexPath: IndexPath, points: [NormalizedPoint], childContours: [Coded]
+        init(_ c: Contour) { (indexPath, points, childContours) = (c.indexPath, c.points, c.childContours.map(Coded.init)) }
+        var contour: Contour { Contour(indexPath: indexPath, points: points, childContours: childContours.map(\.contour)) }
+    }
+    private enum CodingKeys: CodingKey { case uuid, confidence, originatingRequestDescriptor, topLevelContours }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = try c.decode(UUID.self, forKey: .uuid)
+        confidence = try c.decode(Float.self, forKey: .confidence)
+        originatingRequestDescriptor = try c.decodeIfPresent(RequestDescriptor.self, forKey: .originatingRequestDescriptor)
+        topLevelContours = try c.decode([Coded].self, forKey: .topLevelContours).map(\.contour)
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(uuid, forKey: .uuid)
+        try c.encode(confidence, forKey: .confidence)
+        try c.encodeIfPresent(originatingRequestDescriptor, forKey: .originatingRequestDescriptor)
+        try c.encode(topLevelContours.map(Coded.init), forKey: .topLevelContours)
+    }
 }
 
 extension FaceObservation {
-    public struct CaptureQuality: Codable, Hashable, Sendable {
+    public struct CaptureQuality: Codable, Hashable, Sendable, CustomStringConvertible {
+        public var description: String { "capture quality \(score)" }
         public let score: Float
         public let originatingRequestDescriptor: RequestDescriptor?
     }
-    public struct Landmarks2D: Codable, Hashable, Sendable {
-        public struct Region: Codable, Hashable, Sendable {
+    public struct Landmarks2D: Codable, Hashable, Sendable, CustomStringConvertible {
+        public var description: String { "face landmarks of \(allPoints.points.count) points" }
+        public struct Region: Codable, Hashable, Sendable, CustomStringConvertible {
+            public var description: String { "\(points.count) points, \(pointsClassification)" }
             public enum PointsClassification: Codable, Hashable, Sendable { case closedPath, disconnected, openPath }
             public let points: [NormalizedPoint]
             public let pointsClassification: PointsClassification

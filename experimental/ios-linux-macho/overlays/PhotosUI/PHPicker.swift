@@ -14,8 +14,12 @@ public struct PHPickerFilter: Hashable, @unchecked Sendable {
   }
 }
 
-public struct PHPickerConfiguration: Hashable {
-  public enum AssetRepresentationMode: Int, Hashable, Sendable { case automatic, current, compatible }
+public struct PHPickerConfiguration: Hashable, @unchecked Sendable {
+  public enum AssetRepresentationMode: Hashable, Sendable {
+    case automatic, current, compatible
+    fileprivate var number: Int { switch self { case .automatic: 0; case .current: 1; case .compatible: 2 } }
+    fileprivate init(_ number: Int) { self = number == 1 ? .current : number == 2 ? .compatible : .automatic }
+  }
 
   public var preferredAssetRepresentationMode: AssetRepresentationMode = .automatic
   public var selectionLimit = 1
@@ -29,14 +33,14 @@ public struct PHPickerConfiguration: Hashable {
   var object: __PHPickerConfiguration {
     let object = library.map { __PHPickerConfiguration(photoLibrary: $0) } ?? __PHPickerConfiguration()
     object.preferredAssetRepresentationMode =
-      __PHPickerConfigurationAssetRepresentationMode(rawValue: preferredAssetRepresentationMode.rawValue)!
+      __PHPickerConfigurationAssetRepresentationMode(rawValue: preferredAssetRepresentationMode.number)!
     object.selectionLimit = selectionLimit
     object.filter = filter?.object
     object.preselectedAssetIdentifiers = preselectedAssetIdentifiers
     return object
   }
   init(_ object: __PHPickerConfiguration) {
-    preferredAssetRepresentationMode = AssetRepresentationMode(rawValue: object.preferredAssetRepresentationMode.rawValue) ?? .automatic
+    preferredAssetRepresentationMode = AssetRepresentationMode(object.preferredAssetRepresentationMode.rawValue)
     selectionLimit = object.selectionLimit
     filter = object.filter.map { PHPickerFilter(object: $0) }
     preselectedAssetIdentifiers = object.preselectedAssetIdentifiers

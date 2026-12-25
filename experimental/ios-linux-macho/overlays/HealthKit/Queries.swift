@@ -246,7 +246,7 @@ public struct HKQuantitySeriesSampleQueryDescriptor: HKAsyncSequenceQuery, @unch
     public static let includeSample = Options(rawValue: 1)
     public static let orderByQuantitySampleStartDate = Options(rawValue: 2)
   }
-  public struct Result: @unchecked Sendable {
+  public struct Result: Hashable, @unchecked Sendable {
     public let quantity: HKQuantity
     public let dateInterval: DateInterval
     public let sample: HKQuantitySample?

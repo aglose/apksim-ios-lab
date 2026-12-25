@@ -31,7 +31,7 @@ public enum ImageCropAndScaleAction: CaseIterable, Codable, Hashable, Sendable {
 // ---- Of one picture ----
 public struct CalculateImageAestheticsScoresRequest: _ApxRefused {
     public typealias Result = ImageAestheticsScoresObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -42,7 +42,7 @@ public struct CalculateImageAestheticsScoresRequest: _ApxRefused {
 }
 public struct DetectAnimalBodyPoseRequest: _ApxRefused {
     public typealias Result = [AnimalBodyPoseObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -54,7 +54,7 @@ public struct DetectAnimalBodyPoseRequest: _ApxRefused {
 }
 public struct DetectContoursRequest: _ApxRefused {
     public typealias Result = ContoursObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -68,7 +68,7 @@ public struct DetectContoursRequest: _ApxRefused {
 }
 public struct DetectDocumentSegmentationRequest: _ApxRefused {
     public typealias Result = DetectedDocumentObservation?
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -78,7 +78,7 @@ public struct DetectDocumentSegmentationRequest: _ApxRefused {
 }
 public struct DetectFaceCaptureQualityRequest: _ApxRefused {
     public typealias Result = [FaceObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision3 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision3 }
     public static let supportedRevisions: [Revision] = [.revision3]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -89,7 +89,7 @@ public struct DetectFaceCaptureQualityRequest: _ApxRefused {
 }
 public struct DetectFaceLandmarksRequest: _ApxRefused {
     public typealias Result = [FaceObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision3 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision3 }
     public static let supportedRevisions: [Revision] = [.revision3]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -100,7 +100,7 @@ public struct DetectFaceLandmarksRequest: _ApxRefused {
 }
 public struct DetectHorizonRequest: _ApxRefused {
     public typealias Result = HorizonObservation?
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -110,7 +110,7 @@ public struct DetectHorizonRequest: _ApxRefused {
 }
 public struct DetectHumanBodyPoseRequest: _ApxRefused {
     public typealias Result = [HumanBodyPoseObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision2 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -123,7 +123,7 @@ public struct DetectHumanBodyPoseRequest: _ApxRefused {
 }
 public struct DetectHumanHandPoseRequest: _ApxRefused {
     public typealias Result = [HumanHandPoseObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -136,7 +136,7 @@ public struct DetectHumanHandPoseRequest: _ApxRefused {
 }
 public struct DetectTextRectanglesRequest: _ApxRefused {
     public typealias Result = [TextObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -147,7 +147,7 @@ public struct DetectTextRectanglesRequest: _ApxRefused {
 }
 public struct GenerateAttentionBasedSaliencyImageRequest: _ApxRefused {
     public typealias Result = SaliencyImageObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision2 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -157,7 +157,7 @@ public struct GenerateAttentionBasedSaliencyImageRequest: _ApxRefused {
 }
 public struct GenerateObjectnessBasedSaliencyImageRequest: _ApxRefused {
     public typealias Result = SaliencyImageObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision2 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -167,7 +167,7 @@ public struct GenerateObjectnessBasedSaliencyImageRequest: _ApxRefused {
 }
 public struct GenerateForegroundInstanceMaskRequest: _ApxRefused {
     public typealias Result = InstanceMaskObservation?
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -177,7 +177,7 @@ public struct GenerateForegroundInstanceMaskRequest: _ApxRefused {
 }
 public struct GeneratePersonInstanceMaskRequest: _ApxRefused {
     public typealias Result = InstanceMaskObservation?
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -187,7 +187,7 @@ public struct GeneratePersonInstanceMaskRequest: _ApxRefused {
 }
 public struct GenerateImageFeaturePrintRequest: _ApxRefused {
     public typealias Result = FeaturePrintObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision2 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -198,8 +198,8 @@ public struct GenerateImageFeaturePrintRequest: _ApxRefused {
 }
 public struct RecognizeAnimalsRequest: _ApxRefused {
     public typealias Result = [RecognizedObjectObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision2 }
-    public enum Animal: String, CaseIterable, Codable, Hashable, Sendable { case cat = "Cat", dog = "Dog" }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
+    public enum Animal: String, Codable, Hashable, Sendable { case cat = "Cat", dog = "Dog" }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -212,7 +212,7 @@ public struct RecognizeAnimalsRequest: _ApxRefused {
 // ---- Of one picture after the other ----
 public final class DetectHumanBodyPose3DRequest: _ApxRefused, StatefulRequest, @unchecked Sendable {
     public typealias Result = [HumanBodyPose3DObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public let frameAnalysisSpacing: CMTime
@@ -228,7 +228,7 @@ public final class DetectHumanBodyPose3DRequest: _ApxRefused, StatefulRequest, @
 }
 public final class DetectTrajectoriesRequest: _ApxRefused, StatefulRequest, @unchecked Sendable {
     public typealias Result = [TrajectoryObservation]
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public let frameAnalysisSpacing: CMTime
@@ -248,7 +248,7 @@ public final class DetectTrajectoriesRequest: _ApxRefused, StatefulRequest, @unc
 }
 public final class GeneratePersonSegmentationRequest: _ApxRefused, StatefulRequest, @unchecked Sendable {
     public typealias Result = PixelBufferObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public enum QualityLevel: CaseIterable, Codable, Hashable, Sendable { case accurate, balanced, fast }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
@@ -266,7 +266,7 @@ public final class GeneratePersonSegmentationRequest: _ApxRefused, StatefulReque
 }
 public final class TrackObjectRequest: _ApxRefused, StatefulRequest, @unchecked Sendable {
     public typealias Result = DetectedObjectObservation?
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision2 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public let frameAnalysisSpacing: CMTime
@@ -283,7 +283,7 @@ public final class TrackObjectRequest: _ApxRefused, StatefulRequest, @unchecked 
 }
 public final class TrackRectangleRequest: _ApxRefused, StatefulRequest, @unchecked Sendable {
     public typealias Result = RectangleObservation?
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public enum TrackingLevel: CaseIterable, Codable, Hashable, Sendable { case accurate, fast }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
@@ -304,7 +304,7 @@ public final class TrackRectangleRequest: _ApxRefused, StatefulRequest, @uncheck
 }
 public final class TrackOpticalFlowRequest: _ApxRefused, StatefulRequest, TargetedRequest, @unchecked Sendable {
     public typealias Result = OpticalFlowObservation?
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public enum ComputationAccuracy: CaseIterable, Codable, Hashable, Sendable { case low, medium, high, veryHigh }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
@@ -322,7 +322,7 @@ public final class TrackOpticalFlowRequest: _ApxRefused, StatefulRequest, Target
 }
 public final class TrackHomographicImageRegistrationRequest: _ApxRefused, StatefulRequest, TargetedRequest, @unchecked Sendable {
     public typealias Result = ImageHomographicAlignmentObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public let frameAnalysisSpacing: CMTime
@@ -336,7 +336,7 @@ public final class TrackHomographicImageRegistrationRequest: _ApxRefused, Statef
 }
 public final class TrackTranslationalImageRegistrationRequest: _ApxRefused, StatefulRequest, TargetedRequest, @unchecked Sendable {
     public typealias Result = ImageTranslationAlignmentObservation
-    public enum Revision: CaseIterable, Codable, Hashable, Sendable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public let frameAnalysisSpacing: CMTime

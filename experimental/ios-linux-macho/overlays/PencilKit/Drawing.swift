@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import UIKit
 
-public struct PKInk: Hashable, @unchecked Sendable {
+public struct PKInk: @unchecked Sendable {
     public typealias InkType = PKInkingTool.InkType
     var reference: PKInkReference
     init(reference: PKInkReference) { self.reference = reference }

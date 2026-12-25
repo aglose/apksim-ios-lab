@@ -3,7 +3,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-public protocol Transferable {
+@preconcurrency public protocol Transferable: Sendable {
   associatedtype Representation: TransferRepresentation
   @TransferRepresentationBuilder<Self> static var transferRepresentation: Representation { get }
 }

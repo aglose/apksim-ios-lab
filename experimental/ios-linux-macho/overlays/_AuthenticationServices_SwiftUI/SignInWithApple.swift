@@ -4,11 +4,11 @@ import SwiftUI
 import UIKit
 
 @MainActor @preconcurrency public struct SignInWithAppleButton: View {
-    public struct Label: Hashable, Sendable {
+    public struct Label: Sendable {
         let type: Int
         public static let signIn = Label(type: 0), `continue` = Label(type: 1), signUp = Label(type: 2)
     }
-    public struct Style: Hashable, Sendable {
+    public struct Style: Sendable {
         let style: Int
         public static let black = Style(style: 2), white = Style(style: 0), whiteOutline = Style(style: 1)
     }
