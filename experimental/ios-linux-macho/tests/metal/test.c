@@ -444,7 +444,9 @@ int main(int argc, char **argv) {
     drawing(l, more);
   }
   language();
+  whole();
   if (argc > 1) llvm(argv[1]);
+  if (argc > 1) air(argc > 2 ? argv[2] : NULL);
   apxm_release(l); apxm_release(more);
   free(source); free(second);
   printf(failures ? "%d of %d checks failed\n" : "%d failed, %d checks\n", failures, checks);

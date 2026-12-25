@@ -8,3 +8,5 @@ void run_kernel(GxProgram *p, void *const *buffers, int n, uint32_t count, uint3
 void *shared(size_t n);
 void unshare(void *p);
 void llvm(const char *folder);
+void whole(void);
+void air(const char *folder);

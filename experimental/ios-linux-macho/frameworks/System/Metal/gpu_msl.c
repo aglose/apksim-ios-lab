@@ -205,7 +205,8 @@ static void define(L *l, const Token *t, int n) {
   int k = 1;
   if (n > 1 && is(&t[1], "(") && t[1].glued) {
     m.call = true;
-    for (k = 2; k < n && !is(&t[k], ")"); k++) if (t[k].kind == T_NAME) { if (m.nparams == 8) wrong(l, t, "a macro with more than 8 parameters is not supported"); name_of(&t[k], m.params[m.nparams++], 32); }
+    for (k = 2; k < n && !is(&t[k], ")"); k++) if (t[k].kind == T_PUNCT && *t[k].at == '.' && !is(&t[k - 1], ".")) snprintf(m.params[m.nparams++], 32, "__VA_ARGS__");
+    else if (t[k].kind == T_NAME) { if (m.nparams == 8) wrong(l, t, "a macro with more than 8 parameters is not supported"); name_of(&t[k], m.params[m.nparams++], 32); }
     k++;
   }
   m.body.t = copy_of(l, t + k, sizeof *t * (size_t)(n > k ? n - k : 0));
@@ -268,7 +269,7 @@ static void preprocess(L *l, Tokens in) {
     else if (is(d, "include") || is(d, "import")) {
       char file[80] = "";
       if (n > 1) snprintf(file, sizeof file, "%.*s", (int)(d[n - 1].at + d[n - 1].len - d[1].at), d[1].at);
-      if (!strstr(file, "metal") && !strstr(file, "simd")) wrong(l, d, "%s file not found", file);
+      if (!strcasestr(file, "metal") && !strstr(file, "simd")) wrong(l, d, "%s file not found", file);
     }
   }
   if (deep) wrong(l, &in.t[in.n - 1], "unterminated conditional directive");
@@ -278,12 +279,23 @@ static void preprocess(L *l, Tokens in) {
   int n = 0;
   for (int k = 0; k < out->n; k++) {
     if (k + 1 < out->n && is(&out->t[k + 1], "::") && (is(&out->t[k], "metal") || is(&out->t[k], "simd") || is(&out->t[k], "fast") || is(&out->t[k], "precise"))) { k++; continue; }
+    if (k + 2 < out->n && is(&out->t[k], "SwiftUI") && is(&out->t[k + 1], "::") && is(&out->t[k + 2], "Layer")) {
+      Token t = out->t[k];
+      k += 2;
+      t.at = "SwiftUI_Layer", t.len = 13;
+      out->t[n++] = t;
+      continue;
+    }
     out->t[n++] = out->t[k];
   }
   out->n = n;
 }
 
 // ---- Types ----
+// What SwiftUI's documentation says of its layers: a place in points gives the colour there, between pixels a mixture. How the place becomes one of
+// the texture is seen in what Xcode makes of it: two columns and an origin, and the box that it is kept in.
+static const char swiftui[] = "struct SwiftUI_Layer { texture2d<half> tex; float2 info[5]; };"
+    "half4 SwiftUI_sample(SwiftUI_Layer l, float2 p) { constexpr sampler s(filter::linear); return l.tex.sample(s, clamp(p.x * l.info[0] + p.y * l.info[1] + l.info[2], l.info[3], l.info[4])); }";
 static const struct { const char *name; MtKind kind; uint8_t size; } scalars[] = {
     {"void", MT_VOID, 0}, {"bool", MT_BOOL, 1}, {"char", MT_CHAR, 1}, {"uchar", MT_UCHAR, 1}, {"short", MT_SHORT, 2}, {"ushort", MT_USHORT, 2}, {"int", MT_INT, 4}, {"uint", MT_UINT, 4},
     {"long", MT_LONG, 8}, {"ulong", MT_ULONG, 8}, {"half", MT_HALF, 2}, {"float", MT_FLOAT, 4}, {"int8_t", MT_CHAR, 1}, {"uint8_t", MT_UCHAR, 1}, {"int16_t", MT_SHORT, 2}, {"uint16_t", MT_USHORT, 2},
@@ -482,7 +494,7 @@ static void attributes(L *l, MtMember *m) {
       if (accept(l, "::")) word(l, what, sizeof what);
       int index = -1;
       if (accept(l, "(")) {
-        if (tok(l)->kind == T_NAME) { bool number = false; for (int k = 0; k < l->nglobals; k++) number |= is(tok(l), l->globals[k].name); for (int k = 0; k < l->nenums; k++) number |= is(tok(l), l->enums[k].name); if (number) index = (int)constant_integer(l); else word(l, text, sizeof text); }
+        if (tok(l)->kind == T_NAME) { bool number = false, own = !strcmp(what, "function_constant"); for (int k = 0; k < l->nglobals; k++) number |= !own && is(tok(l), l->globals[k].name); for (int k = 0; k < l->nenums; k++) number |= is(tok(l), l->enums[k].name); if (number) index = (int)constant_integer(l); else word(l, text, sizeof text); }
         else index = (int)constant_integer(l);
         if (accept(l, ",")) { while (!is(tok(l), ")") && tok(l)->kind != T_END) l->at++; }
         expect(l, ")");
@@ -1207,6 +1219,77 @@ static Val each(G *g, int op, MtType *t, Val *a, int n) {
 static Val scale(G *g, Val v, int by) { Val o = columns(g, v.type); for (int k = 0; k < v.type->nflat; k++) o.r[k] = op2(g, GX_FMUL, v.r[k], by); return o; }
 static Val nothing(G *g) { return (Val){.type = T(g, MT_VOID), .where = V_VOID}; }
 
+// Functions of whole numbers that depend on how many bits these have.
+static int low_bits(G *g, int r, const MtType *t) { return t->size == 4 ? r : op2(g, GX_IAND, r, num(g, (1u << (t->size * 8)) - 1)); }
+static bool more_whole(G *g, const char *s, Val *a, int n, Val *out) {
+  static const struct { const char *name; uint8_t args; } all[] = {{"clz", 1}, {"ctz", 1}, {"popcount", 1}, {"reverse_bits", 1}, {"mulhi", 2}, {"rotate", 2}, {"addsat", 2}, {"subsat", 2}, {"hadd", 2}, {"rhadd", 2},
+      {"absdiff", 2}, {"mul24", 2}, {"mad24", 3}, {"madsat", 3}, {"extract_bits", 3}, {"insert_bits", 4}};
+  size_t which = 0, many = sizeof all / sizeof *all;
+  while (which < many && (strcmp(all[which].name, s) || all[which].args != n)) which++;
+  if (which == many) return false;
+  bool places = which >= 14;  // the last two arguments are places of bits
+  MtType *t = places ? a[0].type : widest(g, a, n), *e = element(t);
+  if (!scalar(e) || real(e) || e->kind == MT_BOOL || is_wide(e)) return false;
+  bool small = e->size < 4, sign = is_signed(e);
+  int bits = (int)e->size * 8;
+  for (int q = 0; q < n - (places ? 2 : 0); q++) a[q] = cast(g, a[q], t, false);
+  Val v = columns(g, t);
+  int o = -1, c = -1;
+  if (places) o = cast(g, a[n - 2], T(g, MT_UINT), true).r[0], c = cast(g, a[n - 1], T(g, MT_UINT), true).r[0];
+  for (int k = 0; k < t->nflat; k++) {
+    int x = a[0].r[k], y = n > 1 && !(places && n == 3) ? a[1].r[k] : -1, w = low_bits(g, x, e), r;
+    int lo = num(g, sign ? 0u - (1u << (bits - 1)) : 0), hi = num(g, sign ? (1u << (bits - 1)) - 1 : bits == 32 ? ~0u : (1u << bits) - 1);
+    switch (which) {
+      case 0: r = op2(g, GX_ISUB, op1(g, GX_CLZ, w), num(g, 32 - (uint32_t)bits)); break;
+      case 1: r = op2(g, GX_UMIN, op1(g, GX_CTZ, w), num(g, (uint32_t)bits)); break;
+      case 2: r = op1(g, GX_POPCOUNT, w); break;
+      case 3: r = op2(g, GX_LSHR, op1(g, GX_REVERSE, x), num(g, 32 - (uint32_t)bits)); break;
+      case 4: r = small ? op2(g, sign ? GX_ASHR : GX_LSHR, op2(g, GX_IMUL, x, y), num(g, (uint32_t)bits)) : op2(g, sign ? GX_SMULHI : GX_UMULHI, x, y); break;
+      case 5: { int by = op2(g, GX_IAND, y, num(g, (uint32_t)bits - 1)), rest = op2(g, GX_IAND, op2(g, GX_ISUB, num(g, (uint32_t)bits), by), num(g, (uint32_t)bits - 1)); r = op2(g, GX_IOR, op2(g, GX_SHL, w, by), op2(g, GX_LSHR, w, rest)); break; }
+      case 6: case 7:
+        r = op2(g, which == 6 ? GX_IADD : GX_ISUB, x, y);
+        if (small) r = op2(g, GX_SMAX, op2(g, GX_SMIN, r, hi), lo);
+        else if (!sign) r = which == 6 ? op3(g, GX_SELECT, op2(g, GX_ULT, r, x), hi, r) : op3(g, GX_SELECT, op2(g, GX_ULT, x, y), lo, r);
+        else {  // too large when the sign of the sum is that of neither
+          int flip = which == 6 ? op2(g, GX_IAND, op2(g, GX_IXOR, r, x), op2(g, GX_IXOR, r, y)) : op2(g, GX_IAND, op2(g, GX_IXOR, x, y), op2(g, GX_IXOR, r, x));
+          r = op3(g, GX_SELECT, op2(g, GX_SLT, flip, num(g, 0)), op3(g, GX_SELECT, op2(g, GX_SLT, x, num(g, 0)), lo, hi), r);
+        }
+        break;
+      case 8: r = op2(g, GX_IADD, op2(g, GX_IAND, x, y), op2(g, sign ? GX_ASHR : GX_LSHR, op2(g, GX_IXOR, x, y), num(g, 1))); break;
+      case 9: r = op2(g, GX_ISUB, op2(g, GX_IOR, x, y), op2(g, sign ? GX_ASHR : GX_LSHR, op2(g, GX_IXOR, x, y), num(g, 1))); break;
+      case 10: r = op3(g, GX_SELECT, op2(g, sign ? GX_SLT : GX_ULT, x, y), op2(g, GX_ISUB, y, x), op2(g, GX_ISUB, x, y)); break;
+      case 11: case 12: r = op2(g, GX_IMUL, x, y); if (which == 12) r = op2(g, GX_IADD, r, a[2].r[k]); break;
+      case 13: {  // in 64 bits, where nothing is too large
+        int wide[5], from[5] = {x, y, a[2].r[k], lo, hi};
+        for (int q = 0; q < 5; q++) wide[q] = wide_op(g, sign ? GX_SEXT64 : GX_ZEXT64, from[q], 0, 0, 0);
+        int sum = wide_op(g, GX_LADD, wide_op(g, GX_LMUL, wide[0], wide[1], 0, 0), wide[2], 0, 0);
+        r = op3(g, GX_SELECT, op2(g, sign ? GX_LSLT : GX_LULT, sum, wide[3]), lo, op3(g, GX_SELECT, op2(g, sign ? GX_LSLT : GX_LULT, wide[4], sum), hi, op1(g, GX_TRUNC64, sum)));
+        break;
+      }
+      default: {
+        int none = op2(g, GX_IEQ, c, num(g, 0)), rest = op2(g, GX_ISUB, num(g, 32), c);
+        if (which == 14) r = op3(g, GX_SELECT, none, num(g, 0), op2(g, sign ? GX_ASHR : GX_LSHR, op2(g, GX_SHL, x, op2(g, GX_ISUB, rest, o)), rest));
+        else {
+          int m = op3(g, GX_SELECT, none, num(g, 0), op2(g, GX_SHL, op2(g, GX_LSHR, num(g, ~0u), rest), o));
+          r = op2(g, GX_IOR, op2(g, GX_IAND, x, op1(g, GX_INOT, m)), op2(g, GX_IAND, op2(g, GX_SHL, y, o), m));
+        }
+      }
+    }
+    v.r[k] = small ? narrow(g, r, which == 10 ? basic(g->l, (MtKind)(e->kind + sign)) : e) : r;
+  }
+  if (which == 10 && sign) { MtType *u = basic(g->l, (MtKind)(e->kind + 1)); v.type = t->kind == MT_VECTOR ? vector(g->l, u, t->n) : u; }  // each signed kind stands before its unsigned one
+  *out = v;
+  return true;
+}
+static int to_srgb(G *g, int x) {
+  int curve = op2(g, GX_FSUB, op2(g, GX_FMUL, op2(g, GX_POW, x, fnum(g, 1 / 2.4f)), fnum(g, 1.055f)), fnum(g, 0.055f));
+  return op3(g, GX_SELECT, op2(g, GX_FLE, x, fnum(g, 0.0031308f)), op2(g, GX_FMUL, x, fnum(g, 12.92f)), curve);
+}
+static int from_srgb(G *g, int x) {
+  int curve = op2(g, GX_POW, op2(g, GX_FMUL, op2(g, GX_FADD, x, fnum(g, 0.055f)), fnum(g, 1 / 1.055f)), fnum(g, 2.4f));
+  return op3(g, GX_SELECT, op2(g, GX_FLE, x, fnum(g, 0.04045f)), op2(g, GX_FMUL, x, fnum(g, 1 / 12.92f)), curve);
+}
+
 static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
   char s[48];
   name_of(name, s, sizeof s);
@@ -1281,15 +1364,21 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
     *out = each(g, maths[k].op, t, a, n);
     return true;
   }
+  if ((IS("sinpi") || IS("cospi") || IS("tanpi")) && n == 1) {
+    MtType *t = real_of(g, a[0].type);
+    Val x = scale(g, cast(g, a[0], t, false), fnum(g, 0x1.921fb6p1f));
+    *out = each(g, s[0] == 's' ? GX_SIN : s[0] == 'c' ? GX_COS : GX_TAN, t, &x, 1);
+    return true;
+  }
+  if (more_whole(g, s, a, n, out)) return true;
   if ((IS("abs") || IS("fabs")) && element(a[0].type)->kind == MT_UINT) { *out = a[0]; return true; }
   for (size_t k = 0; k < sizeof numbers / sizeof *numbers; k++) if (IS(numbers[k].name)) {
     if (n != numbers[k].args) FAILG("'%s' takes %d values, not %d", s, numbers[k].args, n);
     MtType *t = widest(g, a, n), *e = element(t);
     if (is_wide(e)) FAILG("'%s' of 64-bit integers is not supported", s);
     int op = real(e) ? numbers[k].real : is_signed(e) ? numbers[k].sint : numbers[k].uint;
-    if (op < 0 || (e->size < 4 && op >= GX_INOT && strcmp(s, "abs") && strcmp(s, "min") && strcmp(s, "max") && strcmp(s, "popcount"))) FAILG("'%s' does not take '%s' here", s, say(t));
+    if (op < 0) FAILG("'%s' does not take '%s' here", s, say(t));
     for (int q = 0; q < n; q++) a[q] = cast(g, a[q], t, false);
-    if (is_signed(e) && e->size < 4 && IS("popcount")) FAILG("'%s' does not take '%s' here", s, say(t));
     *out = each(g, op, t, a, n);
     return true;
   }
@@ -1364,7 +1453,18 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
     MtType *t = real_of(g, a[0].type);
     a[0] = cast(g, a[0], t, false);
     Val second = a[1].type->kind == MT_POINTER ? at_pointer(read_value(g, a[1])) : a[1];
-    if (IS("frexp")) FAILG("'frexp' is not supported");
+    if (IS("frexp")) {  // the exponent is in the bits; what is too small for a normal number is made larger first
+      Val f = columns(g, t), whole = columns(g, t->kind == MT_VECTOR ? vector(g->l, T(g, MT_INT), t->n) : T(g, MT_INT));
+      for (int k = 0; k < t->nflat; k++) {
+        int x = a[0].r[k], tiny = op2(g, GX_FLT, op1(g, GX_FABS, x), fnum(g, FLT_MIN)), y = op3(g, GX_SELECT, tiny, op2(g, GX_FMUL, x, fnum(g, 0x1p24f)), x);
+        int e = op2(g, GX_IAND, op2(g, GX_LSHR, y, num(g, 23)), num(g, 255)), plain = op2(g, GX_IAND, op2(g, GX_FNE, x, fnum(g, 0)), op2(g, GX_INE, e, num(g, 255)));
+        f.r[k] = op3(g, GX_SELECT, plain, op2(g, GX_IOR, op2(g, GX_IAND, y, num(g, 0x807fffff)), num(g, 0x3f000000)), x);
+        whole.r[k] = op3(g, GX_SELECT, plain, op2(g, GX_ISUB, e, op3(g, GX_SELECT, tiny, num(g, 150), num(g, 126))), num(g, 0));
+      }
+      *out = f;
+      assign(g, second, whole);
+      return true;
+    }
     if (IS("sincos")) { *out = each(g, GX_SIN, t, a, 1); assign(g, second, each(g, GX_COS, t, a, 1)); return true; }
     Val w = each(g, GX_FTRUNC, t, a, 1), p[2] = {a[0], w};
     *out = each(g, GX_FSUB, t, p, 2);
@@ -1372,29 +1472,6 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
     return true;
   }
   if (IS("ldexp") && n == 2) { MtType *t = real_of(g, a[0].type); a[0] = cast(g, a[0], t, false), a[1] = cast(g, a[1], t, false); *out = each(g, GX_LDEXP, t, a, 2); return true; }
-  if ((IS("extract_bits") && n == 3) || (IS("insert_bits") && n == 4)) {
-    MtType *t = a[0].type;
-    Val v = columns(g, t), o = cast(g, a[n - 2], T(g, MT_UINT), true), c = cast(g, a[n - 1], T(g, MT_UINT), true);
-    if (element(t)->size != 4 || real(element(t))) FAILG("'%s' takes 32-bit integers here", s);
-    int none = op2(g, GX_IEQ, c.r[0], num(g, 0)), rest = op2(g, GX_ISUB, num(g, 32), c.r[0]);
-    for (int k = 0; k < t->nflat; k++) {
-      if (n == 3) v.r[k] = op3(g, GX_SELECT, none, num(g, 0), op2(g, is_signed(element(t)) ? GX_ASHR : GX_LSHR, op2(g, GX_SHL, a[0].r[k], op2(g, GX_ISUB, rest, o.r[0])), rest));
-      else {
-        int m = op3(g, GX_SELECT, none, num(g, 0), op2(g, GX_SHL, op2(g, GX_LSHR, num(g, ~0u), rest), o.r[0]));
-        v.r[k] = op2(g, GX_IOR, op2(g, GX_IAND, a[0].r[k], op1(g, GX_INOT, m)), op2(g, GX_IAND, op2(g, GX_SHL, cast(g, a[1], t, false).r[k], o.r[0]), m));
-      }
-    }
-    *out = v;
-    return true;
-  }
-  if (IS("rotate") && n == 2 && element(a[0].type)->size == 4) {
-    MtType *t = a[0].type;
-    a[1] = cast(g, a[1], t, false);
-    Val v = columns(g, t);
-    for (int k = 0; k < t->nflat; k++) v.r[k] = op2(g, GX_IOR, op2(g, GX_SHL, a[0].r[k], a[1].r[k]), op2(g, GX_LSHR, a[0].r[k], op1(g, GX_INEG, a[1].r[k])));
-    *out = v;
-    return true;
-  }
   // Geometry
   static const char *const shapes[] = {"dot", "cross", "length", "length_squared", "distance", "distance_squared", "normalize", "reflect", "refract", "faceforward"};
   int shape = -1;
@@ -1428,8 +1505,33 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
     *out = v;
     return true;
   }
+  bool packs_in = !strncmp(s, "pack_float_to_", 14) || !strncmp(s, "pack_half_to_", 13);
+  if (packs_in || !strncmp(s, "unpack_", 7)) {  // colours whose parts have several sizes, and those with sRGB's curve
+    static const struct { const char *in, *out; uint8_t parts, bits[4], at[4]; bool srgb; } mixed[] = {{"srgb_unorm4x8", "unorm4x8_srgb", 4, {8, 8, 8, 8}, {0, 8, 16, 24}, true}, {"unorm10a2", "unorm10a2", 4, {10, 10, 10, 2}, {0, 10, 20, 30}, false},
+        {"unorm565", "unorm565", 3, {5, 6, 5}, {0, 5, 11}, false}};
+    const char *kind = packs_in ? s + (s[5] == 'f' ? 14 : 13) : s + 7;
+    for (int k = 0; k < 3; k++) if (packs_in ? !strcmp(kind, mixed[k].in) : !strncmp(kind, mixed[k].out, strlen(mixed[k].out)) && !strncmp(kind + strlen(mixed[k].out), "_to_", 4)) {
+      Val v = columns(g, vector(g->l, T(g, strstr(s, "_to_half") ? MT_HALF : MT_FLOAT), mixed[k].parts));
+      int all = num(g, 0);
+      for (int c = 0; c < mixed[k].parts; c++) {
+        uint32_t max = (1u << mixed[k].bits[c]) - 1;
+        int by = num(g, k == 2 ? (uint32_t)(11 - mixed[k].at[c]) : mixed[k].at[c]);
+        if (packs_in) {
+          int x = op1(g, GX_FSAT, a[0].r[c]);
+          if (mixed[k].srgb && c < 3) x = to_srgb(g, x);
+          x = op_i(g, GX_F2U, op1(g, GX_FRINT, op2(g, GX_FMUL, x, fnum(g, (float)max))), -1, -1, 32);
+          all = op2(g, GX_IOR, all, op2(g, GX_SHL, x, by));
+        } else {
+          int x = op2(g, GX_FDIV, op1(g, GX_U2F, op2(g, GX_IAND, op2(g, GX_LSHR, a[0].r[0], by), num(g, max))), fnum(g, (float)max));
+          v.r[c] = mixed[k].srgb && c < 3 ? from_srgb(g, x) : x;
+        }
+      }
+      *out = packs_in ? one(g, T(g, k == 2 ? MT_USHORT : MT_UINT), all) : v;
+      return true;
+    }
+  }
   static const struct { const char *name; int bits, bias; bool is_signed, normal; } packs[] = {{"unorm4x8", 8, 0, false, true}, {"snorm4x8", 8, 0, true, true}, {"unorm2x16", 16, 0, false, true}, {"snorm2x16", 16, 0, true, true}};
-  if (!strncmp(s, "pack_float_to_", 14)) for (int k = 0; k < 4; k++) if (!strcmp(s + 14, packs[k].name)) {
+  if (packs_in) for (int k = 0; k < 4; k++) if (!strcmp(s + (s[5] == 'f' ? 14 : 13), packs[k].name)) {
     int r = num(g, 0), max = packs[k].is_signed ? (1 << (packs[k].bits - 1)) - 1 : (1 << packs[k].bits) - 1;
     for (int c = 0; c < 32 / packs[k].bits && c < a[0].type->nflat; c++) {
       int x = op2(g, GX_FMIN, op2(g, GX_FMAX, a[0].r[c], fnum(g, packs[k].is_signed ? -1 : 0)), fnum(g, 1));
@@ -1731,6 +1833,14 @@ static Val postfix(G *g) {
       Token *name = tok(l);
       if (name->kind != T_NAME) FAILG("expected a member");
       l->at++;
+      if (v.type->kind == MT_STRUCT && !strcmp(v.type->name, "SwiftUI_Layer") && is(name, "sample") && accept(l, "(")) {
+        Val a[3] = {v};
+        int n = 1 + arguments(g, a + 1, 2);
+        Token whole = *name;
+        whole.at = "SwiftUI_sample", whole.len = 14;
+        v = call_function(g, &whole, a, n);
+        continue;
+      }
       if (v.type->kind == MT_TEXTURE && accept(l, "(")) { Val a[12]; int n = arguments(g, a, 12); v = texture_call(g, v, name, a, n); }
       else if (v.type->kind == MT_ARRAY && is(name, "size") && accept(l, "(")) { expect(l, ")"); v = one(g, T(g, MT_UINT), num(g, v.type->count)); }
       else { l->at--; v = member(g, v, name); l->at++; }
@@ -2231,7 +2341,8 @@ static void top_level(L *l) {
         if (!strcmp(marks.role, "kernel")) f.stage = 3;
         if (!strcmp(marks.role, "early_fragment_tests")) early = true;
         if (!strcmp(marks.role, "max_total_threads_per_threadgroup")) most = (uint32_t)marks.index;
-        if (!strcmp(marks.role, "visible") || !strcmp(marks.role, "stitchable") || !strcmp(marks.role, "patch") || !strcmp(marks.role, "intersection")) wrong(l, t, "[[%s]] functions are not supported", marks.role);
+        if (!strcmp(marks.role, "visible") || !strcmp(marks.role, "stitchable")) f.stage = 5;
+        if (!strcmp(marks.role, "patch") || !strcmp(marks.role, "intersection")) wrong(l, t, "[[%s]] functions are not supported", marks.role);
         more = true;
       }
       int stage = is(tok(l), "vertex") ? 1 : is(tok(l), "fragment") ? 2 : is(tok(l), "kernel") ? 3 : 0;
@@ -2247,7 +2358,7 @@ static void top_level(L *l) {
       f.params = l->at;
       l->at--;
       skip_balanced(l);
-      while (is(tok(l), "[[")) { attributes(l, &marks); if (!strcmp(marks.role, "early_fragment_tests")) early = true; }
+      while (is(tok(l), "[[") || is(tok(l), "__attribute__")) { if (accept(l, "__attribute__")) { skip_balanced(l); continue; } attributes(l, &marks); if (!strcmp(marks.role, "early_fragment_tests")) early = true; }
       if (is(tok(l), "{")) { f.body = l->at; skip_balanced(l); f.end = l->at; }
       else expect(l, ";");
       if (f.body >= 0 && f.stage) {
@@ -2348,6 +2459,26 @@ static void entry(G *g, const Func *f, MtFunction *info) {
   }
   MtMember *arguments = NULL, *inputs = NULL;
   int narguments = 0, ninputs = 0;
+  if (f->stage == 5) {  // called by itself: its numbers one after the other
+    for (int k = 0, at = 0; k < n; k++) {
+      Val v = variable(g, params[k].m.name, params[k].m.type), from = v.where == V_COLUMNS ? v : fresh(g, v.type);
+      for (int c = 0; c < v.type->nflat; c++, at++) { const MtType *e = v.type->flat[c].type; apxg_bind(g->p, GX_IN_ARGUMENT, (uint32_t)at, is_wide(e), class_of(e), from.r[c]); }
+      if (v.where != V_COLUMNS) assign(g, v, from);
+      declare(g, params[k].m.name, v);
+    }
+    info->translated = true;
+    l->at = f->begin;
+    MtType *returns = parse_type(l, true);
+    Val out = run_body(g, f, returns);
+    if (returns->kind != MT_VOID) out = read_value(g, out);
+    for (int c = 0; c < returns->nflat; c++) {
+      const MtType *e = returns->flat[c].type;
+      int d = apxg_slots(g->p, is_wide(e) ? 2 : 1);
+      apxg_emit(g->p, (GxInst){.op = is_wide(e) ? GX_LMOV : GX_MOV, .d = d, .a = out.r[c]});
+      apxg_bind(g->p, GX_OUT_RESULT, (uint32_t)c, is_wide(e), class_of(e), d);
+    }
+    return;
+  }
   for (int k = 0; k < n; k++) {
     Param *q = &params[k];
     MtType *t = q->m.type;
@@ -2467,8 +2598,8 @@ L *apxm_compile(const char *source, const char *const *macros, int nmacros, char
       Tokens w = words(l, line);
       if (w.n > 1) define(l, w.t, w.n - 1);
     }
-    Tokens w = words(l, l->source);
-    preprocess(l, w);
+    if (strstr(source, "SwiftUI")) { preprocess(l, words(l, swiftui)); l->tokens.n--; }  // without its end
+    preprocess(l, words(l, l->source));
     l->tokens.t = copy_of(l, l->tokens.t, sizeof *l->tokens.t * (size_t)l->tokens.n);
     top_level(l);
     ok = true;
@@ -2490,4 +2621,31 @@ GxProgram *apxm_program(L *l, const char *name, const MtValue *values, int nvalu
   for (int k = 0; k < l->nfunctions; k++) if (!strcmp(l->functions[k].name, name)) { p = translate(l, &l->functions[k], values, nvalues); if (!p && why) *why = l->why ? strdup(l->why) : NULL; break; }
   pthread_mutex_unlock(&l->lock);
   return p;
+}
+bool apxm_library_function(GxProgram *p, const char *name, const MtNumbers *arguments, int n, MtKind *kind, int *result, int nresult, char **why) {
+  L *l = calloc(1, sizeof *l);
+  G *g = calloc(1, sizeof *g);
+  Token word_ = {.kind = T_NAME, .at = name, .len = (int)strlen(name), .line = 1};
+  l->tokens.t = &word_, l->tokens.n = 1;
+  l->now = g, g->l = l, g->p = p;
+  volatile bool ok = false;
+  if (!setjmp(l->fail)) {
+    Val a[8], out;
+    if (n > 8) n = 8;
+    for (int k = 0; k < n; k++) {
+      a[k] = columns(g, vector(l, T(g, arguments[k].kind), arguments[k].n));
+      memcpy(a[k].r, arguments[k].r, sizeof(int) * (size_t)arguments[k].n);
+    }
+    if (builtin(g, &word_, a, n, &out)) {
+      if (out.where != V_VOID) out = read_value(g, out);
+      ok = out.type->nflat == nresult;
+      if (ok && nresult) *kind = element(out.type)->kind, memcpy(result, out.r, sizeof(int) * (size_t)nresult);
+    }
+  } else if (why) *why = l->why ? strdup(l->why) : NULL;
+  sweep(&l->arena);
+  sweep(&l->scratch);
+  free(l->why);
+  free(g);
+  free(l);
+  return ok;
 }

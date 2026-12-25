@@ -1093,11 +1093,12 @@ static void call(F *f, const Record *r, int next, Value *into) {
     if (!intrinsic(f, fn->name, ids, n, result, got)) fail(ROOM, "the function %s", fn->name);
   } else {
     for (int k = 0; k < n; k++) total += measured(m, (uint64_t)c.type->parts[k])->nflat;
-    int *args = TAKE(ROOM, int, total + 1), at = 0;
+    int *args = TAKE(ROOM, int, total + 1), *parts = TAKE(ROOM, int, n + 1), at = 0;
     LlScalar *types = TAKE(ROOM, LlScalar, total + 1);
     for (int k = 0; k < n; k++) {
       Arg a = given(f, ids[k]);
       if (a.type->nflat != measured(m, (uint64_t)c.type->parts[k])->nflat) fail(ROOM, "an argument of another type");
+      parts[k] = a.type->nflat;
       for (int j = 0; j < a.type->nflat; j++, at++) args[at] = a.slots[j], types[at] = a.type->flat[j];
     }
     if (fn->body) {
@@ -1106,10 +1107,11 @@ static void call(F *f, const Record *r, int next, Value *into) {
       for (int k = 0; k < n; k++) if (measured(m, (uint64_t)whole->parts[k])->nflat != measured(m, (uint64_t)c.type->parts[k])->nflat) fail(ROOM, "a call with other arguments");
       function(t, callee->about, args, got);
     } else {
-      LlCall o = {t->p, fn->name, total, result->nflat, args, types, got, result->flat, t->context};
+      LlCall o = {t->p, fn->name, total, result->nflat, args, types, got, result->flat, t->context, n, parts, false};
       for (int k = 0; k < result->nflat; k++) got[k] = -1;
       if (!t->outside || !t->outside(&o)) fail(ROOM, "the function %.100s", fn->name);
       for (int k = 0; k < result->nflat; k++) if (got[k] < 0) fail(ROOM, "the function %.100s, which gave no result", fn->name);
+      if (o.barrier) { int l = label(t); act(t, GX_BARRIER, 0, 0, l); here(t, l); }
     }
   }
   for (int k = 0; out && k < result->nflat; k++) copy(t, result->flat[k], out[k], got[k]);

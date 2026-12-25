@@ -127,7 +127,7 @@ void apxg_finish(GxProgram *p) {
   if (!last->count || !ends(p->insts[last->first + last->count - 1].op)) apxg_emit(p, (GxInst){.op = GX_RETURN});
   // Results that nothing reads.
   uint8_t *used = calloc((size_t)p->slots + 2, 1);
-  for (int k = 0; k < p->nbindings; k++) if (p->bindings[k].role >= GX_OUT_POSITION) used[p->bindings[k].slot] = 1;
+  for (int k = 0; k < p->nbindings; k++) if (p->bindings[k].role >= GX_OUT_RESULT) used[p->bindings[k].slot] = 1;
   for (bool changed = true; changed;) {
     changed = false;
     for (int k = p->ninsts - 1; k >= 0; k--) {
@@ -168,7 +168,7 @@ void apxg_finish(GxProgram *p) {
   }
   for (int k = 0; k < p->nbindings; k++) {
     int role = p->bindings[k].role;
-    if (role <= GX_IN_THREADGROUP || role == GX_IN_SAMPLER_CONSTANT) wide[p->bindings[k].slot] = 1;
+    if (role <= GX_IN_THREADGROUP || role == GX_IN_SAMPLER_CONSTANT || ((role == GX_IN_ARGUMENT || role == GX_OUT_RESULT) && p->bindings[k].comp)) wide[p->bindings[k].slot] = 1;
   }
   int slots = 0;
   for (int k = 0; k < p->slots; k++) if (used[k]) { if (wide[k] && slots & 1) slots++; place[k] = slots; slots += wide[k] ? 2 : 1; }

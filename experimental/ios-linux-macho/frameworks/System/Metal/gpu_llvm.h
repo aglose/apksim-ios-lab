@@ -30,6 +30,8 @@ typedef struct LlCall {
   const int *args; const LlScalar *arg_types;
   int *result; const LlScalar *result_types;  // to be filled with columns
   void *context;
+  int nparts; const int *parts;  // how many numbers each of LLVM's arguments has
+  bool barrier;                  // to be set: all threads of the group wait for one another behind this call
 } LlCall;
 typedef bool (*LlOutside)(LlCall *call);   // false: it does not know the function
 // Puts the function's body into the program, from the last block on, and leaves its results in columns. false: `why` says what is not done here.

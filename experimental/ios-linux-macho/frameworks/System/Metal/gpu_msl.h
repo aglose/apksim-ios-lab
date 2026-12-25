@@ -49,5 +49,9 @@ void apxm_release(MtLibrary *l);
 int apxm_functions(const MtLibrary *l, const MtFunction **out);
 int apxm_constants(const MtLibrary *l, const MtConstant **out);
 GxProgram *apxm_program(MtLibrary *l, const char *name, const MtValue *values, int nvalues, char **why);
+// A function of the language's library by itself, for compiled shaders, which call the same ones: false when there is none of that name, with `why`
+// when it does not take these arguments. Each argument is `n` numbers of one kind; the result comes back likewise.
+typedef struct { MtKind kind; int n; const int *r; } MtNumbers;
+bool apxm_library_function(GxProgram *p, const char *name, const MtNumbers *arguments, int n, MtKind *kind, int *result, int nresult, char **why);
 #pragma GCC visibility pop
 #endif
