@@ -71,7 +71,8 @@ extension UTType: Hashable, @unchecked Sendable, CustomStringConvertible, Custom
   }
 }
 
-extension UTType: _ObjectiveCBridgeable {
+extension UTType: ReferenceConvertible {
+  public typealias ReferenceType = UTTypeReference
   public func _bridgeToObjectiveC() -> UTTypeReference { reference }
   public static func _forceBridgeFromObjectiveC(_ source: UTTypeReference, result: inout UTType?) { result = UTType(reference: source) }
   public static func _conditionallyBridgeFromObjectiveC(_ source: UTTypeReference, result: inout UTType?) -> Bool {
@@ -82,7 +83,9 @@ extension UTType: _ObjectiveCBridgeable {
 }
 
 /// What a tag is: a file name's extension or a MIME type.
-public struct UTTagClass: RawRepresentable, Hashable, Sendable {
+public struct UTTagClass: RawRepresentable, Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+  public var description: String { rawValue }
+  public var debugDescription: String { rawValue }
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static var filenameExtension: UTTagClass { UTTagClass(rawValue: __UTTagClassFilenameExtension) }

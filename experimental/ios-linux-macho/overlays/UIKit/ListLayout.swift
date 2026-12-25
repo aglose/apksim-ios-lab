@@ -5,7 +5,10 @@ public struct UIListSeparatorConfiguration: Hashable {
   var storage: SharedObject<__UIListSeparatorConfiguration>
   init(copying object: __UIListSeparatorConfiguration) { storage = SharedObject(copying: object) }
 
-  public enum Visibility: Int, Hashable, Sendable { case automatic, visible, hidden }
+  public enum Visibility: InOrder, Hashable, Sendable {
+    case automatic, visible, hidden
+    static var inOrder: [Self] { [.automatic, .visible, .hidden] }
+  }
   public static var automaticInsets: NSDirectionalEdgeInsets { __UIListSeparatorAutomaticInsets }
 
   public init(listAppearance: UICollectionLayoutListConfiguration.Appearance) {
@@ -45,12 +48,19 @@ public struct UICollectionLayoutListConfiguration {
   public typealias SwipeActionsConfigurationProvider = (_ indexPath: IndexPath) -> UISwipeActionsConfiguration?
   public typealias ItemSeparatorHandler =
     (_ indexPath: IndexPath, _ sectionSeparatorConfiguration: UIListSeparatorConfiguration) -> UIListSeparatorConfiguration
-  public enum Appearance: Int, Hashable, Sendable {
+  public enum Appearance: InOrder, Hashable, Sendable {
     case plain, grouped, insetGrouped, sidebar, sidebarPlain
+    static var inOrder: [Self] { [.plain, .grouped, .insetGrouped, .sidebar, .sidebarPlain] }
     var object: __UICollectionLayoutListAppearance { __UICollectionLayoutListAppearance(rawValue: rawValue)! }
   }
-  public enum HeaderMode: Int, Hashable, Sendable { case none, supplementary, firstItemInSection }
-  public enum FooterMode: Int, Hashable, Sendable { case none, supplementary }
+  public enum HeaderMode: InOrder, Hashable, Sendable {
+    case none, supplementary, firstItemInSection
+    static var inOrder: [Self] { [.none, .supplementary, .firstItemInSection] }
+  }
+  public enum FooterMode: InOrder, Hashable, Sendable {
+    case none, supplementary
+    static var inOrder: [Self] { [.none, .supplementary] }
+  }
 
   private var storage: SharedObject<__UICollectionLayoutListConfiguration>
   var object: __UICollectionLayoutListConfiguration { storage.object }
