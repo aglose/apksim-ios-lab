@@ -222,7 +222,7 @@ static BOOL runCommand(UIResponder *first, UIKey *k, BOOL priorityOnly) {
   return NO;
 }
 
-static BOOL sendPresses(UIResponder *first, UIKey *k) {
+static BOOL sendPresses(UIResponder *first, UIKey *k, BOOL *taken) {
   BOOL heard = NO;
   IMP base = class_getMethodImplementation([UIResponder class], @selector(pressesBegan:withEvent:));
   for (UIResponder *r = first; r && !heard; r = r.nextResponder) {
@@ -248,6 +248,7 @@ static BOOL sendPresses(UIResponder *first, UIKey *k) {
   e->_presses = all;
   p->_phase = UIPressPhaseBegan;
   [first pressesBegan:all withEvent:e];
+  *taken = e->_taken;
   p->_phase = UIPressPhaseEnded;
   [first pressesEnded:all withEvent:e];
   return YES;
@@ -300,7 +301,7 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags) {
   UIResponder *first = r ?: apx_vc_top(ApxMainWindow()) ?: (UIResponder *)ApxMainWindow();
   BOOL takesText = r && [r conformsToProtocol:@protocol(UIKeyInput)];
   if (runCommand(first, k, takesText && !(flags & ~UIKeyModifierShift))) return 1;
-  BOOL heard = sendPresses(first, k);
-  BOOL typed = r && typeKey(r, k);
+  BOOL taken = NO, heard = sendPresses(first, k, &taken);
+  BOOL typed = !taken && r && typeKey(r, k);
   return typed || heard;
 }

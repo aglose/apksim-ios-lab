@@ -13,13 +13,6 @@ public struct KeyPress: Sendable {
   public enum Result: Sendable { case handled, ignored }
   public let phase: Phases, key: KeyEquivalent, characters: String, modifiers: EventModifiers
 }
-extension View {
-  nonisolated public func onKeyPress(_ key: KeyEquivalent, action: @escaping () -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(_ key: KeyEquivalent, phases: KeyPress.Phases, action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(keys: Set<KeyEquivalent>, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(characters: CharacterSet, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-}
 
 public struct SpringLoadingBehavior: Hashable, Sendable { let n: Int; public static let automatic = SpringLoadingBehavior(n: 0), enabled = SpringLoadingBehavior(n: 1), disabled = SpringLoadingBehavior(n: 2) }
 extension View { nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some View { if behavior == .enabled { _apxGap("View.springLoadingBehavior") }; return self } }

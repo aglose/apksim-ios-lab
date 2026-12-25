@@ -27,8 +27,8 @@ class _ApxFocusLink {
 extension EnvironmentValues {
   private enum Links {}
   var focusLink: _ApxFocusLink? { get { self[_ApxKey(Links.self, nil)] } set { self[_ApxKey(Links.self, nil)] = newValue } }
-  /// Whether the nearest `focusable` view or field around has the keyboard. Only a field has, here.
-  public var isFocused: Bool { focusLink?.field?.responder.isFirstResponder ?? false }
+  /// Whether the nearest `focusable` view or field around has the keyboard.
+  public var isFocused: Bool { focusHere ?? focusLink?.field?.responder.isFirstResponder ?? false }
 }
 /// A modifier with an object of its own that stands in the environment of what is inside.
 final class _ApxFocusLinkNode<L: _ApxFocusLink>: _ApxNode {
@@ -131,9 +131,6 @@ extension View {
   nonisolated public func defaultFocus<V: Hashable>(_ binding: FocusState<V>.Binding, _ value: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View {
     modifier(_ApxDefaultFocus(binding: binding, value: value))
   }
-  /// UNDOCUMENTED: what else than a field can have the focus without a keyboard: nothing here.
-  nonisolated public func focusable(_ isFocusable: Bool = true) -> some View { if isFocusable { _apxGap("View.focusable: only text fields have the focus") }; return self }
-  nonisolated public func focusable(_ isFocusable: Bool = true, interactions: FocusInteractions) -> some View { if isFocusable { _apxGap("View.focusable: only text fields have the focus") }; return self }
   /// There is no effect to turn off: a field shows its focus by the cursor.
   nonisolated public func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
 }
