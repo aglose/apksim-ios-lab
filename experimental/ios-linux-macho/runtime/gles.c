@@ -92,7 +92,7 @@ void *apx_gl_stub(const char *name) {
 
 // ---- What desktop OpenGL does otherwise ----
 #define REAL(X) \
-  X(glShaderSource) X(glTexImage2D) X(glTexSubImage2D) X(glTexImage3D) X(glTexSubImage3D) X(glCompressedTexSubImage3D) X(glBlitFramebuffer) \
+  X(glShaderSource) X(glTexImage2D) X(glCompressedTexImage2D) X(glTexSubImage2D) X(glTexImage3D) X(glTexSubImage3D) X(glCompressedTexSubImage3D) X(glBlitFramebuffer) \
   X(glTexStorage2D) X(glRenderbufferStorage) X(glRenderbufferStorageMultisample) X(glGetString) X(glGetStringi) X(glGetIntegerv) X(glGetFloatv) \
   X(glEnable) X(glGetFramebufferAttachmentParameteriv) X(glGetRenderbufferParameteriv) X(glBindRenderbuffer) X(glCreateShader) \
   X(glCompileShader) X(glCreateProgram) X(glProgramParameteri) X(glGetShaderiv) X(glAttachShader) X(glLinkProgram) X(glDetachShader) X(glDeleteShader)
@@ -169,6 +169,11 @@ static GLint inside(GLint format, GLenum type) {
 static void sh_glTexImage2D(GLenum t, GLint level, GLint in, GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type, const void *p) {
   real_glTexImage2D(t, level, inside(in, type), w, h, border, format, type_of(type), p);
 }
+static void sh_glCompressedTexImage2D(GLenum t, GLint level, GLenum in, GLsizei w, GLsizei h, GLint border, GLsizei size, const void *p) {
+  if ((in >= 0x8C00 && in <= 0x8C03) || (in >= 0x8A54 && in <= 0x8A57)) apx_gap("OpenGL ES: textures in PVRTC");
+  else if ((in >= 0x93B0 && in <= 0x93BD) || (in >= 0x93D0 && in <= 0x93DD)) apx_gap("OpenGL ES: textures in ASTC");
+  real_glCompressedTexImage2D(t, level, in, w, h, border, size, p);  // which makes it an error
+}
 static void sh_glTexSubImage2D(GLenum t, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *p) {
   real_glTexSubImage2D(t, level, x, y, w, h, format, type_of(type), p);
 }
@@ -243,7 +248,7 @@ static void sh_glGetFloatv(GLenum name, GLfloat *to) { int own = own_integer(nam
 
 #define S(n) {#n, (void *)sh_##n}
 static const struct { const char *name; void *fn; } own[] = {
-    S(glShaderSource), S(glCreateShaderProgramvEXT), S(glTexImage2D), S(glTexSubImage2D), S(glTexStorage2D), S(glTexImage3D), S(glTexSubImage3D),
+    S(glShaderSource), S(glCreateShaderProgramvEXT), S(glTexImage2D), S(glTexSubImage2D), S(glCompressedTexImage2D), S(glTexStorage2D), S(glTexImage3D), S(glTexSubImage3D),
     S(glCompressedTexSubImage3D), S(glBlitFramebuffer), S(glRenderbufferStorage), S(glRenderbufferStorageMultisample),
     S(glResolveMultisampleFramebufferAPPLE), S(glGetString), S(glGetStringi), S(glGetIntegerv), S(glGetFloatv),
     {"glTexStorage2DEXT", (void *)sh_glTexStorage2D}, {"glRenderbufferStorageMultisampleAPPLE", (void *)sh_glRenderbufferStorageMultisample},
