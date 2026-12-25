@@ -59,7 +59,7 @@ public struct RoundedRectangularShapeCorners: Hashable, Sendable, Animatable {
   }
 }
 
-@frozen public struct RectangleCornerInsets: Hashable, Sendable, BitwiseCopyable {   // LAYOUT: guess
+@frozen public struct RectangleCornerInsets: Hashable, Sendable {                    // LAYOUT: guess
   public var topLeading: CGSize, topTrailing: CGSize, bottomLeading: CGSize, bottomTrailing: CGSize
   public init() { self.init(topLeading: .zero, topTrailing: .zero, bottomLeading: .zero, bottomTrailing: .zero) }
   public init(topLeading: CGSize, topTrailing: CGSize, bottomLeading: CGSize, bottomTrailing: CGSize) {
@@ -68,6 +68,9 @@ public struct RoundedRectangularShapeCorners: Hashable, Sendable, Animatable {
   public static func == (a: Self, b: Self) -> Bool { a.topLeading == b.topLeading && a.topTrailing == b.topTrailing && a.bottomLeading == b.bottomLeading && a.bottomTrailing == b.bottomTrailing }
   public func hash(into h: inout Hasher) { for z in [topLeading, topTrailing, bottomLeading, bottomTrailing] { h.combine(z.width); h.combine(z.height) } }
 }
+#if canImport(CoreGraphics)
+extension RectangleCornerInsets: BitwiseCopyable {}
+#endif
 extension EdgeInsets {
   /// More at each of `edges` by the larger of what its two corners take there, as documented.
   public func inset(by corners: RectangleCornerInsets, edges: Edge.Set = .all) -> EdgeInsets {

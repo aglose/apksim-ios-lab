@@ -20,6 +20,7 @@ struct Marked: TextRenderer {
   }
 }
 struct Texts: View {
+  @State private var start = Date()
   @State private var origin = "none"
   @Environment(\.fontResolutionContext) private var fonts
   var body: some View {
@@ -28,6 +29,7 @@ struct Texts: View {
       Text("one\ntwo").accessibilityIdentifier("usual")
       Text("one\ntwo").lineHeight(.exact(points: 40)).accessibilityIdentifier("exact")
       Text("one\ntwo").lineHeight(.multiple(factor: 3)).accessibilityIdentifier("triple")
+      HStack { Text(.currentDate, format: .timer(countingDownIn: start ..< start.addingTimeInterval(2))); Text(.currentDate, format: .offset(to: start.addingTimeInterval(-7200), maxFieldCount: 1)) }
       Text("where").onPreferenceChange(Text.LayoutKey.self) { l in Task { @MainActor in origin = "layouts \(l.count) of \(l.first?.layout.first?.first?.count ?? 0)" } }
       Text(origin)
       Text("font " + describe(.title.bold().pointSize(31)) + describe(.system(size: 10).italic().scaled(by: 2)))

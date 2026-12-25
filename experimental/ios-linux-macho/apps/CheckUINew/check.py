@@ -1,5 +1,14 @@
 """What iOS 18 and 26 added to SwiftUI: each page is opened by its name."""
 
+GAPS = {
+    "SwiftUI onPencilSqueeze: there is no Apple Pencil",
+    "SwiftUI onPencilDoubleTap: there is no Apple Pencil",
+    "SwiftUI the ticks of a Slider",
+    "SwiftUI writingToolsBehavior(.complete): there are no Writing Tools",
+    "SwiftUI View.textInputSuggestions",
+    "SwiftUI View.glassEffectTransition",
+}
+
 
 def page(app, name):
     app.cmd("open checkuinew://" + name)
@@ -26,6 +35,8 @@ def texts(app):
     said(app, "lines 1, runs [3], letters [3, 3, 2]")
     app.wait_text("layouts 1 of 5")
     app.wait_text("font 31 true false 20 false true ")
+    app.wait_text("2 hours")
+    app.wait_text("0:00")
     app.shot("texts")
     s = app.scale
     high = {i: rect(app, i)[3] - rect(app, i)[1] for i in ("usual", "exact", "triple")}

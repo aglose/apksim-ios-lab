@@ -9,8 +9,8 @@ struct Tabs: View {
     TabView(selection: $chosen) {
       Tab("One", systemImage: "1.circle", value: "one") {
         VStack {
-          Text("page one, \(arranged[tab: "check.two"] == .hidden ? "two hidden" : "two shown")")
-          Button("hide two") { arranged[tab: "check.two"] = .hidden }
+          Text("page one, \(arranged[tab: "check.two"].sidebarVisibility == .hidden ? "two hidden" : "two shown")")
+          Button("hide two") { arranged[tab: "check.two"].sidebarVisibility = .hidden }
           Button("to closed") { chosen = "closed" }
         }
       }

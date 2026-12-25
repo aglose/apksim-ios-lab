@@ -188,7 +188,6 @@ final class _ApxFormatterStorage: _ApxTextStorage {
 }
 
 extension Text {
-  init(_apx s: _ApxTextStorage) { self.init(_apx: ""); storage = .other(s) }
   /// Disfavoured, as this type can be made of a literal as well: `Text("Hello")` is a key.
   @_disfavoredOverload public init(_ attributedContent: AttributedString) { self.init(_apx: _ApxAttributedStorage(attributedContent)) }
   public init<F: FormatStyle>(_ input: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(_apx: _ApxFormatStorage(input, format)) }

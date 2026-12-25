@@ -50,4 +50,26 @@ func labels() {
   expect(screen(l.labelIconToTitleSpacing(2).labelReservedIconWidth(5)), ["i at 2,0", "t at 7,0"], "the icon is in the middle of its room")
 }
 
-let recentTests: [(String, () -> Void)] = [("section actions", sectionActions), ("corners", corners), ("geometry groups", groups), ("labels", labels)]
+/// The outputs are those of the documentation, but for what is said to be ours.
+func timeFormats() {
+  let start = Date(timeIntervalSinceReferenceDate: 700_000_000), us = Locale(identifier: "en_US")
+  func text<F: FormatStyle>(_ f: F, _ s: Double) -> String where F.FormatInput == Date, F.FormatOutput == AttributedString { String(f.locale(us).format(start.addingTimeInterval(s)).characters) }
+  func watch(_ s: Double, _ fields: Int = 4, _ precision: Duration = .milliseconds(10)) -> String { text(.stopwatch(startingAt: start, maxFieldCount: fields, maxPrecision: precision), s) }
+  expect(watch(5.23), "00:05.23"); expect(watch(83, 4, .seconds(1)), "01:23"); expect(watch(83.4, 4, .milliseconds(100)), "01:23.4"); expect(watch(1385, 4, .seconds(60)), "23 minutes"); expect(watch(3600, 4, .seconds(60)), "1 hour")
+  expect(watch(5025.67), "01:23:45.67"); expect(watch(5025.67, 3), "01:23:45"); expect(watch(5025.67, 2), "1:23"); expect(watch(-5), "00:00.00", "before it began")
+  func left(_ s: Double, of all: Double, hours: Bool = true, _ precision: Duration = .seconds(1)) -> String { text(.timer(countingDownIn: start ..< start.addingTimeInterval(all), showsHours: hours, maxPrecision: precision), s) }
+  expect(left(0, of: 600), "10:00"); expect(left(600, of: 600), "0:00"); expect(left(900, of: 600), "0:00"); expect(left(0, of: 3600), "1:00:00"); expect(left(1, of: 3600), "59:59")
+  expect(left(0, of: 5400, hours: false), "90:00"); expect(left(0, of: 300, .seconds(60)), "5 minutes"); expect(left(0.4, of: 600), "10:00", "ours: rounded up")
+  expect(text(.timer(countingUpIn: start ..< start.addingTimeInterval(600)), 272), "4:32")
+  expect(text(.offset(to: start), 222), "3 minutes, 42 seconds"); expect(text(.offset(to: start), 5), "5 seconds"); expect(text(.offset(to: start), -5), "\u{2212}5 seconds"); expect(text(.offset(to: start, sign: .never), -5), "5 seconds")
+  expect(text(.offset(to: start, sign: .always(includingZero: false)), 5), "+5 seconds"); expect(text(.offset(to: start, sign: .always(includingZero: false)), 0), "0 seconds")
+  expect(text(.offset(to: start, allowedFields: [.hour, .minute, .second], maxFieldCount: 3), 5025), "1:23:45"); expect(text(.offset(to: start), 2 * 86400 + 3 * 3600), "2 days, 3 hours")
+  // When it reads differently, and not before.
+  let f = SystemFormatStyle.Timer(countingDownIn: start ..< start.addingTimeInterval(10)), next = f.discreteInput(after: start.addingTimeInterval(2.5))
+  expect(next.map { ($0.timeIntervalSince(start) * 100).rounded() }, 300); expect(f.discreteInput(after: start.addingTimeInterval(10)), nil)
+  let now = Date()
+  expect(_ApxTestWindow(Text(.currentDate, format: .timer(countingDownIn: now ..< now.addingTimeInterval(600)))).texts, ["10:00"])
+  expect(_ApxTestWindow(Text(start, format: .stopwatch(startingAt: start))).texts, ["00:00.00"], "a value that stands still")
+}
+
+let recentTests: [(String, () -> Void)] = [("section actions", sectionActions), ("corners", corners), ("geometry groups", groups), ("labels", labels), ("time formats", timeFormats)]
