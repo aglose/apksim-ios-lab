@@ -98,7 +98,7 @@ extension View {
     _ApxLayerWrapper.make(m, behind: false, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .all, edges: $0.ignoresSafeAreaEdges)) }
   }
 }
-@frozen public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewModifier { // LAYOUT: guess: as the next one
+@frozen public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewModifier { // LAYOUT: probed
   public typealias Body = Never
   public var style: Style
   public var shape: Bounds

@@ -70,7 +70,7 @@ extension List where SelectionValue == Never {
 
 // MARK: ContentUnavailableView
 
-@frozen public struct ContentUnavailableView<Label: View, Description: View, Actions: View>: View {  // LAYOUT: guess
+@frozen public struct ContentUnavailableView<Label: View, Description: View, Actions: View>: View {  // LAYOUT: apps ask the library for it
   var label: Label
   var description: Description
   var actions: Actions
