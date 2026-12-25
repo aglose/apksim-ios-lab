@@ -177,6 +177,11 @@ void check_selection(void) {
   SAME(german, @[ g.options[1] ]);
   [i selectMediaOption:german.firstObject inMediaSelectionGroup:g];
   SAME([i.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:g], g.options[1]);
+  AVMutableMetadataItem *shown = [AVMutableMetadataItem metadataItem];
+  shown.identifier = AVMetadataCommonIdentifierTitle;
+  shown.value = @"A title";
+  i.externalMetadata = @[ shown ];  // a gap
+  SAME(((AVPlayerItem *)[i copy]).externalMetadata.firstObject.stringValue, @"A title");
   [i selectMediaOption:nil inMediaSelectionGroup:g];  // this group is never without one
   SAME([i.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:g], g.options[1]);
   CHECK(![[AVAsset assetWithURL:clip(@"film.mp4")] mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicAudible]);

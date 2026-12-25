@@ -67,6 +67,22 @@ static NSString *clockText(double seconds) {
   _requiresLinearPlayback = linear;
   if (_controls) [self _apxShow];
 }
+- (void)setCanStartPictureInPictureAutomaticallyFromInline:(BOOL)can {
+  _canStartPictureInPictureAutomaticallyFromInline = can;
+  if (can) apx_gap("AVPlayerViewController: picture in picture");
+}
+- (void)setEntersFullScreenWhenPlaybackBegins:(BOOL)enters {
+  _entersFullScreenWhenPlaybackBegins = enters;
+  if (enters) apx_gap("AVPlayerViewController: full screen for a player inside another view");
+}
+- (void)setDelegate:(id<AVPlayerViewControllerDelegate>)delegate {
+  _delegate = delegate;
+  if (delegate) apx_gap("AVPlayerViewController: its delegate (it is told nothing)");
+}
+- (void)setPixelBufferAttributes:(NSDictionary *)attributes {
+  _pixelBufferAttributes = [attributes copy];
+  if (attributes) apx_gap("AVPlayerViewController: pixelBufferAttributes (there are no pictures)");
+}
 + (NSSet *)keyPathsForValuesAffectingValueForKey:(NSString *)key {
   return [key isEqual:@"readyForDisplay"] ? [NSSet setWithObject:@"_apxLayer.readyForDisplay"] : [super keyPathsForValuesAffectingValueForKey:key];
 }

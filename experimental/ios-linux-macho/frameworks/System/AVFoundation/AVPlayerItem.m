@@ -117,6 +117,10 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   _errorLog = [[AVPlayerItemErrorLog alloc] _initApxWithEvent:[[AVPlayerItemErrorLogEvent alloc] _initApxWithError:error url:((AVURLAsset *)_asset).URL status:status session:_session]];
   [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewErrorLogEntryNotification object:self];
 }
+- (void)setExternalMetadata:(NSArray *)metadata {
+  _externalMetadata = [metadata copy];
+  if (metadata.count) apx_gap("AVPlayerItem: externalMetadata (the player's controls show no titles)");
+}
 - (AVMediaSelection *)currentMediaSelection { return [_selection copy]; }
 - (void)selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group {
   [_selection selectMediaOption:option inMediaSelectionGroup:group];

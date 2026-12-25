@@ -126,6 +126,9 @@ CMTime at(double seconds) { return CMTimeMakeWithSeconds(seconds, 600); }
 - (void)full {
   AVPlayerViewController *vc = [AVPlayerViewController new];
   vc.player = [AVPlayer playerWithURL:clip(@"film.mp4")];
+  vc.canStartPictureInPictureAutomaticallyFromInline = vc.entersFullScreenWhenPlaybackBegins = YES;  // gaps, all four
+  vc.delegate = (id)self;
+  vc.pixelBufferAttributes = @{@"PixelFormatType" : @0};
   vc.player.defaultRate = 0.3;  // ten seconds, for check.py to look around in
   [self presentViewController:vc animated:YES completion:^{ [vc.player play]; }];
 }
