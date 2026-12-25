@@ -142,6 +142,11 @@ static int fragment(ApxSamples *s, uint32_t *room, const ApxMediaTrack *t, Bytes
       if (from > x.n) continue;
       if (one && n > (x.n - from) / one) n = (uint32_t)((x.n - from) / one);
       if (!one && !bytes) continue;
+      if (!ours && !(f & 0x200)) {  // all of one size: not one by one, as there may be billions in a few bytes
+        if (!fits(at, (uint64_t)n * bytes, size)) return 0;
+        at += (int64_t)n * bytes;
+        continue;
+      }
       for (uint32_t i = 0; i < n; i++) {
         const uint8_t *e = x.p + from + i * one;
         ApxSample v = {.ticks = *ticks, .length = length, .size = bytes, .count = 1};

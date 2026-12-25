@@ -1,6 +1,7 @@
 // Films with the plugin "video": what is read, decoded and shown, picture by picture. The clips are tests/tools/make_films.py's.
 #import "Check.h"
 #import <AVKit/AVKit.h>
+#import <VideoToolbox/VideoToolbox.h>
 
 #define PARTS(X) X(generator) X(kinds) X(output) X(passthrough) X(pictures) X(sound) X(session) X(damaged) X(layer)
 #define DECLARE(name) void check_##name(void);
@@ -94,6 +95,16 @@ void check_layer(void) {
   return YES;
 }
 - (void)run {
+  if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)) {  // without the plugin: that everything says so, and ends
+    AVAssetTrack *t = [[AVURLAsset URLAssetWithURL:clip(@"live.mp4") options:nil] tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    AVAssetReader *r = [AVAssetReader assetReaderWithAsset:[AVURLAsset URLAssetWithURL:clip(@"live.mp4") options:nil] error:NULL];
+    AVAssetReaderTrackOutput *o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:[r.asset tracksWithMediaType:AVMediaTypeVideo].firstObject outputSettings:@{}];
+    [r addOutput:o];
+    CHECK(t.isPlayable && !t.isDecodable && ![r startReading] && r.status == AVAssetReaderStatusFailed && r.error.code == AVErrorDecoderNotFound);
+    check_passthrough();
+    fprintf(stderr, "NO DECODER %d checks, %d failed\n", gChecks, gFailed);
+    return;
+  }
   const char *only = getenv("CHECKVIDEO_ONLY");
 #define RUN(name) \
   if (!only || strstr(only, #name)) { \

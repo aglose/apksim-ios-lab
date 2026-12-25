@@ -1,6 +1,7 @@
 # The Linux iOS runner. Build from the repository's root:
 #   docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
-# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl` is a plugin.
+# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl` and
+# `plugin-video` are plugins.
 # The Mach-O half (frameworks and test apps) is cross-compiled on the build machine's own CPU; only the small ELF host is
 # compiled for arm64, so an x86_64 machine emulates little.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS tools
@@ -110,6 +111,29 @@ RUN ldd -r /plugins/opengl/lib/libOSMesa.so.8 > /tmp/ldd 2>&1 && cat /tmp/ldd &&
 
 FROM scratch AS plugin-opengl
 COPY --from=opengl-checked /plugins/ /
+
+# FFmpeg's decoders, cross-compiled with the libraries of `dev`. The sources (11 MB, checked by SHA-256) are a layer that only build.py changes.
+# Which decoders: --build-arg VIDEO_DECODERS=h264,hevc,vp9 --build-arg AUDIO_DECODERS=aac,mp3float, as in docker/Dockerfile.
+FROM tools AS video-files
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates make xz-utils && rm -rf /var/lib/apt/lists/*
+COPY experimental/ios-linux-macho/plugins/video/build.py plugins/video/
+RUN python3 plugins/video/build.py --fetch
+COPY --from=dev /usr/include/ /arm64/usr/include/
+COPY --from=dev /usr/lib/aarch64-linux-gnu/ /arm64/usr/lib/aarch64-linux-gnu/
+COPY --from=dev /usr/lib/gcc/ /arm64/usr/lib/gcc/
+COPY LICENSE /src/
+COPY experimental/ios-linux-macho/runtime/media_decoder.h runtime/
+COPY experimental/ios-linux-macho/plugins/video/ plugins/video/
+ARG VIDEO_DECODERS=h264
+ARG AUDIO_DECODERS=aac,mp3float
+RUN ln -s usr/lib /arm64/lib && APKSIM_ARM64_SYSROOT=/arm64 VIDEO_DECODERS="$VIDEO_DECODERS" AUDIO_DECODERS="$AUDIO_DECODERS" python3 plugins/video/build.py /plugins
+
+FROM runtime AS video-checked
+COPY --from=video-files /plugins/ /plugins/
+RUN ldd -r /plugins/video/lib/libapxvideo.so > /tmp/ldd 2>&1 && cat /tmp/ldd && ! grep -E 'not found|undefined|no version|libav|libsw' /tmp/ldd
+
+FROM scratch AS plugin-video
+COPY --from=video-checked /plugins/ /
 
 FROM runtime AS runner
 COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/apksim-ios-linux/

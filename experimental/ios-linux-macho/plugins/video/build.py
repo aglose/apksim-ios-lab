@@ -2,13 +2,14 @@
 """Builds the plugin "video" (PLUGINS.md): decoders of FFmpeg behind runtime/media_decoder.h.
 
   plugins/video/build.py [DEST]      into DEST/video, by default build/plugins/video
+  plugins/video/build.py --fetch     only gets the sources
   plugins/video/build.py --native F  the same library for this machine, with sanitizers, as the folder F for tests/video.py
 
 VIDEO_DECODERS (default h264; hevc and vp9 can be added) and AUDIO_DECODERS (default aac,mp3float; empty for none) say what is in it, as for
 the Android image (docker/Dockerfile, docs/linux-docker.md "Video"): the same release of FFmpeg, checked by SHA-256, and only its parts under
 the LGPL 2.1 or later. H.264, HEVC and AAC are under patents in many countries, and no licence here is one for those: README.md beside this.
 
-Needs make, xz, and a C compiler for arm64: cc on an arm64 machine; elsewhere clang with APKSIM_ARM64_SYSROOT, as `build.py host`.
+Needs make, xz, and a C compiler for arm64: clang with APKSIM_ARM64_SYSROOT, as `build.py host`, or without that cc on an arm64 machine.
 $APKSIM_FFMPEG_TARBALL names a copy of the archive to use instead of ffmpeg.org's. What was configured alike is not compiled again.
 """
 import hashlib
@@ -81,7 +82,7 @@ def compiler(native):
     """The command, what linking needs more, and what configure is told of it."""
     if native:
         return ["clang"], ["-fuse-ld=lld"], []
-    if platform.machine() in ("aarch64", "arm64"):
+    if platform.machine() in ("aarch64", "arm64") and not os.environ.get("APKSIM_ARM64_SYSROOT"):
         return [os.environ.get("CC", "cc")], [], []
     root = pathlib.Path(os.environ.get("APKSIM_ARM64_SYSROOT") or RUNNER / "build" / "sysroot-arm64")
     if not (root / "usr" / "include").is_dir():
@@ -134,6 +135,9 @@ def library(wanted, to, native=False):
 
 def main():
     args = sys.argv[1:]
+    if args == ["--fetch"]:
+        sources()
+        return
     wanted = decoders()
     if args[:1] == ["--native"]:
         library(wanted, pathlib.Path(args[1]) / "libapxvideo.so", native=True)
@@ -148,7 +152,7 @@ def main():
         stop(f"the library exports {names}")
     (fresh / "LICENSES").mkdir()
     shutil.copy(src / "COPYING.LGPLv2.1", fresh / "LICENSES" / "FFmpeg.LGPL-2.1.txt")
-    shutil.copy(HERE.parents[3] / "LICENSE" if (HERE.parents[3] / "LICENSE").exists() else HERE / "LICENSE", fresh / "LICENSES" / "apksim.Apache-2.0.txt")
+    shutil.copy(HERE.parents[3] / "LICENSE", fresh / "LICENSES" / "apksim.Apache-2.0.txt")
     own = [o for o in options if not o.startswith(("--cc=", "--extra-", "--ar=", "--ranlib=", "--nm=", "--strip="))]
     (fresh / "LICENSES" / "FFmpeg.txt").write_text(
         f"lib/libapxvideo.so holds parts of FFmpeg {VERSION} (libavcodec, libavutil and libswscale), unmodified, under the GNU Lesser General Public\n"
@@ -157,8 +161,7 @@ def main():
         "To put another version in its place, change plugins/video/build.py of apksim (experimental/ios-linux-macho) and run it: the rest of the\n"
         "library is its media_decoder.c, under the Apache License 2.0 (apksim.Apache-2.0.txt).\n\n"
         "These are licences of the code. They say nothing of patents on H.264, HEVC and AAC.\n")
-    (fresh / "apksim-plugin.properties").write_text(
-        f"# Decoders for the Linux iOS runner: {', '.join(wanted)}\napi=1\nid=video\nplatform=ios-linux\narch=arm64\nprovides=media-decoder\nlibrary=lib/libapxvideo.so\n")
+    shutil.copy(HERE / "apksim-plugin.properties", fresh)
     shutil.rmtree(plugin, ignore_errors=True)
     fresh.rename(plugin)
     size = (plugin / "lib" / "libapxvideo.so").stat().st_size

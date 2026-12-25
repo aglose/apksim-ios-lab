@@ -1,12 +1,16 @@
-"""Films with the plugin "video": assertions at launch, then layers on the screen. Without the plugin there is nothing to check, and
-APKSIM_TEST_VIDEO=1 insists on it (plugins/video/build.py makes it)."""
+"""Films with the plugin "video": assertions at launch, then layers on the screen. Without the plugin only the refusals are checked, and
+APKSIM_TEST_VIDEO=1 insists on it. It is named by APKSIM_IOS_PLUGINS, or is what plugins/video/build.py has made here."""
 import os
-import pathlib
 import re
 
-THERE = (pathlib.Path(__file__).parents[2] / "build" / "plugins" / "video" / "apksim-plugin.properties").exists()
-ARGS = ("--plugin", "video") if THERE else ()
-GAPS = {'AVFoundation: pictures in HEVC (the plugin "video" was built without: VIDEO_DECODERS)'}
+from apptest import OUT
+
+NAMED = "video" in os.environ.get("APKSIM_IOS_PLUGINS", "")
+THERE = NAMED or (OUT / "plugins" / "video" / "apksim-plugin.properties").exists()
+ARGS = ("--plugin", "video") if THERE and not NAMED else ()
+GAPS = {
+    'AVFoundation: pictures in HEVC (the plugin "video" was built without: VIDEO_DECODERS)' if THERE else 'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)'
+}
 RED, GREEN, BLUE, GREY = (255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)
 
 
@@ -28,8 +32,10 @@ def number(app):
 
 def check(app):
     if not THERE:
-        app.expect(not os.environ.get("APKSIM_TEST_VIDEO"), "the plugin video is not built: plugins/video/build.py")
-        print("CheckVideo: the plugin video is not built; nothing was checked")
+        app.expect(not os.environ.get("APKSIM_TEST_VIDEO"), "the plugin video is not there: plugins/video/build.py")
+        app.wait_for("the refusals", lambda: any(line.startswith("NO DECODER") for line in app.log), 60)
+        app.expect(not any(line.startswith("FAIL") for line in app.log), app.tail())
+        print("CheckVideo: the plugin video is not there; only the refusals were checked")
         return
     app.wait_for("its own checks", lambda: any(line.startswith("DONE") for line in app.log), 240)
     failed = [line for line in app.log if line.startswith("FAIL")]

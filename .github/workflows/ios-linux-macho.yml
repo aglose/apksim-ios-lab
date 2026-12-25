@@ -53,8 +53,25 @@ jobs:
           path: plugins
           if-no-files-found: error
 
+  # The plugin with FFmpeg's decoders, fuzzed with the sanitizers. HEVC and VP9 are in it for the tests only; nothing of it is published.
+  plugin-video:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          docker buildx build --output type=local,dest=plugins --target plugin-video --build-arg VIDEO_DECODERS=h264,hevc,vp9
+          -f experimental/ios-linux-macho/Dockerfile .
+      - run: mkdir -p experimental/ios-linux-macho/build/plugins && cp -R plugins/video experimental/ios-linux-macho/build/plugins/
+      - run: python3 experimental/ios-linux-macho/tests/video.py 500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-linux-plugin-video
+          path: plugins
+          if-no-files-found: error
+
   arm64:
-    needs: plugin-opengl
+    needs: [plugin-opengl, plugin-video]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -83,6 +100,14 @@ jobs:
         run: >
           docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=opengl -e APKSIM_TEST_OPENGLES=1 apksim-ios-linux:test
           python3 tests/run.py CheckOpenGLES
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-plugin-video
+          path: plugins
+      - name: Films through theirs
+        run: >
+          docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=video -e APKSIM_TEST_VIDEO=1 apksim-ios-linux:test
+          python3 tests/run.py CheckVideo
       - name: Keep the screenshots
         if: always()
         run: docker cp tests:/opt/apksim-ios-linux/shots shots || true
