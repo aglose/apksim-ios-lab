@@ -27,7 +27,12 @@ public final class _ApxAnimator {
     let r = runs[Key(node: ObjectIdentifier(n), key: k)]
     return r?.node === n ? r : nil                    // a new node can stand where one was freed
   }
-  func add(_ n: _ApxNode, _ k: Int, _ make: (Int) -> Run) { number += 1; runs[Key(node: ObjectIdentifier(n), key: k)] = make(number); wake() }
+  func add(_ n: _ApxNode, _ k: Int, _ make: (Int) -> Run) { 
+    number += 1
+    let r = make(number), old = runs.updateValue(r, forKey: Key(node: ObjectIdentifier(n), key: k))
+    old?.stop()                                      // of a node that was freed, or of another type: somebody may wait for its end
+    wake()
+  }
   func remove(_ n: _ApxNode, _ k: Int) { if let r = runs.removeValue(forKey: Key(node: ObjectIdentifier(n), key: k)) { r.stop() } }
   /// The nodes of a tree that ended: nobody sees them any more.
   func sweep() { for (k, r) in runs where !(r.node?.isAlive ?? false) { runs[k] = nil; r.stop() } }
@@ -63,6 +68,8 @@ final class _ApxValueRun<V: Animatable>: _ApxAnimator.Run {
   }
   private(set) var target: V
   private var parts: [Part] = [], apply: (V) -> Void
+  /// Counts the values that it got, and its end.
+  private var turns = 0
   init(_ n: _ApxNode, _ k: Int, _ i: Int, _ from: V, _ f: @escaping (V) -> Void) { target = from; apply = f; super.init(n, k, i) }
   override var isEndless: Bool { !parts.isEmpty && parts.allSatisfy { $0.animation.isEndless || $0.groups.contains { $0.isEndless } } }
 
@@ -74,7 +81,7 @@ final class _ApxValueRun<V: Animatable>: _ApxAnimator.Run {
   }
   /// To another value. Without an animation of its own the change is there at once, while what is still going on goes on.
   func go(to new: V, _ t: Transaction, _ f: @escaping (V) -> Void) {
-    apply = f
+    apply = f; turns += 1
     var change = new.animatableData - target.animatableData
     target = new
     guard let a = t.animation else {
@@ -82,7 +89,8 @@ final class _ApxValueRun<V: Animatable>: _ApxAnimator.Run {
     }
     // UNDOCUMENTED: what repeats for ever ends when the value is animated anew, from where it is.
     for p in parts where p.animation.isEndless { change += p.left }
-    parts.removeAll { p in if p.animation.isEndless { for g in p.groups { g.leave(p.isLogical) } }; return p.animation.isEndless }
+    let over = parts.filter { $0.animation.isEndless }
+    parts.removeAll { $0.animation.isEndless }
     let env = node?.context.environment ?? EnvironmentValues(), now = _ApxAnimator.shared.now
     var p = Part(animation: a, change: change, began: now, context: AnimationContext(environment: env), left: change, groups: t.groups)
     if let i = parts.indices.last, let now, let began = parts[i].began, parts[i].change != .zero {
@@ -95,12 +103,18 @@ final class _ApxValueRun<V: Animatable>: _ApxAnimator.Run {
     }
     for g in t.groups { g.enter() }
     parts.append(p)
+    for o in over { for g in o.groups { g.leave(o.isLogical) } }     // last, as the app may be told of it at once
   }
   override func step(_ now: Double) -> Bool {
     guard node?.isAlive ?? false else { return false }
     for i in parts.indices {
       if parts[i].began == nil { parts[i].began = now }
-      let change = parts[i].change, at = parts[i].animation.animate(value: change, time: max(0, now - parts[i].began!), context: &parts[i].context)
+      // An animation of the app's own runs with a copy, so that nothing of ours is lent, and may bring another value, or the end of this run.
+      var context = parts[i].context
+      let was = turns
+      let change = parts[i].change, at = parts[i].animation.animate(value: change, time: max(0, now - parts[i].began!), context: &context)
+      if turns != was { return !parts.isEmpty }
+      parts[i].context = context
       if let at { parts[i].left = change - at } else { parts[i].left = .zero }
       if (at == nil || parts[i].context.isLogicallyComplete) && !parts[i].isLogical { parts[i].isLogical = true; for g in parts[i].groups { g.logical() } }
       if at == nil { for g in parts[i].groups { g.removed() }; parts[i].groups = []; parts[i].began = -1 }
@@ -109,7 +123,7 @@ final class _ApxValueRun<V: Animatable>: _ApxAnimator.Run {
     apply(shown)
     return !parts.isEmpty
   }
-  private func drop() { let p = parts; parts = []; for x in p { for g in x.groups { g.leave(x.isLogical) } } }
+  private func drop() { turns += 1; let p = parts; parts = []; for x in p { for g in x.groups { g.leave(x.isLogical) } } }
   override func stop() { drop() }
 }
 
@@ -144,6 +158,7 @@ func _apxLetActions() {
 extension _ApxNode {
   /// The transaction of the change that the tree is taking in, as the modifiers around this node leave it: `animation(_:value:)`, `transaction`.
   final var nodeTransaction: Transaction {
+    guard isAlive else { return Transaction() }
     var t = context.host.transaction, around: [_ApxTransactionScope] = []
     if context.host.scopes > 0 {
       var n: _ApxNode? = self

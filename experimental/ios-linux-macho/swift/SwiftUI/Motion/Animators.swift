@@ -292,6 +292,8 @@ public struct _ApxDates: Sequence, IteratorProtocol {
   var at: Date, step: TimeInterval
   public mutating func next() -> Date? { defer { at = at.addingTimeInterval(step) }; return at }
 }
+/// UNDOCUMENTED: what no step at all means. Dates that do not go on would never come to the one that counts now.
+private func _apxStep(_ s: Double) -> Double { s > 0 ? max(s, 0.001) : 1.0 / 60 }
 public struct EveryMinuteTimelineSchedule: TimelineSchedule {
   public init() {}
   /// The first is the minute that is going on.
@@ -301,7 +303,7 @@ public struct EveryMinuteTimelineSchedule: TimelineSchedule {
 }
 public struct PeriodicTimelineSchedule: TimelineSchedule {
   private let start: Date, interval: TimeInterval
-  public init(from startDate: Date, by interval: TimeInterval) { start = startDate; self.interval = interval }
+  public init(from startDate: Date, by interval: TimeInterval) { start = startDate; self.interval = _apxStep(interval) }
   public func entries(from startDate: Date, mode: Mode) -> _ApxDates {
     let passed = max(0, (startDate.timeIntervalSince(start) / interval).rounded(.down))
     return _ApxDates(at: start.addingTimeInterval(passed * interval), step: interval)
@@ -309,7 +311,7 @@ public struct PeriodicTimelineSchedule: TimelineSchedule {
 }
 public struct AnimationTimelineSchedule: TimelineSchedule {
   let interval: Double, isPaused: Bool
-  public init(minimumInterval: Double? = nil, paused: Bool = false) { interval = minimumInterval ?? 1.0 / 60; isPaused = paused }
+  public init(minimumInterval: Double? = nil, paused: Bool = false) { interval = minimumInterval.map(_apxStep) ?? 1.0 / 60; isPaused = paused }
   public struct Entries: Sequence, IteratorProtocol {
     var dates: _ApxDates, isPaused: Bool, first = true
     public mutating func next() -> Date? { if isPaused && !first { return nil }; first = false; return dates.next() }
