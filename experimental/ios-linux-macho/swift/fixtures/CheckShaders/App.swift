@@ -125,7 +125,11 @@ final class Checks {
         encoder.endEncoding()
         finish(commands, "sumOfGroup")
         check(array(total) == [UInt32(2016)], "sumOfGroup: the atomic sum \(array(total, UInt32.self))")
-        check(array(sums) == (0..<64).map { UInt32(($0 / 16 * 16 + 7) * 16 + 8) * 100 + UInt32($0 / 16) }, "sumOfGroup: \(array(sums, UInt32.self))")
+        let wantedSums = (0..<64).map { (k: Int) -> UInt32 in
+            let group = k / 16, sum = (group * 16 + 7) * 16 + 8
+            return UInt32(sum * 100 + group)
+        }
+        check(array(sums) == wantedSums, "sumOfGroup: \(array(sums, UInt32.self))")
 
         for (on, k) in [(true, Float(3)), (false, 3)] {
             let values = MTLFunctionConstantValues()
@@ -156,7 +160,11 @@ final class Checks {
     }
     /// Four by two texels, each its own colour.
     func picture() -> (MTLTexture, [Pixel]) {
-        let t = texture(.rgba8Unorm, 4, 2, .shaderRead), values = (0..<8).map { Pixel(UInt8($0 * 30), UInt8(255 - $0 * 30), UInt8($0 % 2 * 255), 255) }
+        let t = texture(.rgba8Unorm, 4, 2, .shaderRead)
+        let values: [Pixel] = (0..<8).map { (k: Int) -> Pixel in
+            let red = UInt8(k * 30), blue = UInt8(k % 2 * 255)
+            return Pixel(red, 255 - red, blue, 255)
+        }
         t.replace(region: MTLRegionMake2D(0, 0, 4, 2), mipmapLevel: 0, withBytes: values, bytesPerRow: 16)
         return (t, values)
     }
