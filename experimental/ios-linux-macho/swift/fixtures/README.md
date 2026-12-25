@@ -48,6 +48,7 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |
 | Notebook | 17 | SwiftData: `@Model`, `@Query`, `#Predicate`, a relationship |
+| CheckFlutter | 15 | Flutter 3.50.4: text, buttons, a text field, a slider, a dialog, an animation, a picture, Hebrew, a second page with 200 rows. `CheckFlutter/build.py` builds it on a Mac, in a job of its own (artifact `swift-fixtures-flutter`) |
 | LayoutProbe | 15 | nothing on the screen but "done": it prints what is said below |
 
 **LayoutProbe** finds out how large the value types of SwiftUI, Combine, Foundation and UIKit are to an app, and where their fields

@@ -738,6 +738,12 @@ static int deepmap(Decoder *d, uint32_t y, uint32_t rows, const uint8_t *p, size
     return 0;
   }
   if (!second && memcmp(p, "dmap", 4)) return 0;
+  // Method 1: the pixels as they are. Seen for gray with alpha alone, in a picture so small that nothing was to be gained.
+  if (second && method == 1 && p[5] == 1 && p[6] == 10 && p[7] == 2 && d->components == 2) {
+    size_t size = (size_t)d->width * rows * d->bytes;
+    if (n < 12 + size || le16(p + 8) != d->width || le16(p + 10) != rows) return 0;
+    return rows_plain(d, y, rows, p + 12, size, d->width * d->bytes);
+  }
   if (p[5] != 1 || p[6] != 10 || method < 2 || method > 4) {
     d->why = "an unknown deepmap variant";
     return 0;

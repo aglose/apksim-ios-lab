@@ -11,7 +11,7 @@ In an app's apps/<Name>/resources.py (see "Test resources" in build.py):
         c.data("config", b"{}", uti="public.json")
         c.write(app)
 
-Methods of compression: raw rle zip lzvn lzfse palette deepmap2 deepmap2-palette. LZFSE's own entropy coding is not
+Methods of compression: raw rle zip lzvn lzfse palette deepmap2 deepmap2-palette deepmap2-raw (gray only). LZFSE's own entropy coding is not
 written here (its streams hold LZVN blocks), so only real catalogs test that part of the decoder.
 
     make_car.py FILE.car...      prints names and renditions
@@ -209,6 +209,11 @@ def palette(rows):
     return lzfse(head + bytes(body))
 
 
+def deepmap2_raw(rows):  # as Xcode wrote a gray picture of one pixel: nothing is compressed, and no size stands before the pixels
+    data = b"dmp2" + bytes([1, 1, 10, 2]) + struct.pack("<HH", len(rows[0]) // 2, len(rows)) + b"".join(rows)
+    return struct.pack("<IIII", 1, 1, len(data), 0) + data
+
+
 def deepmap2(rows, indexed):
     width, height = len(rows[0]) // 4, len(rows)
     head = b"dmp2" + bytes([4 if indexed else 3, 1, 10, 4]) + struct.pack("<HH", width, height)
@@ -222,7 +227,7 @@ def deepmap2(rows, indexed):
     return struct.pack("<IIII", 1, 1, len(data), 0) + data
 
 
-METHODS = {"raw": 0, "rle": 1, "zip": 2, "lzvn": 3, "lzfse": 4, "palette": 8, "deepmap2": 11, "deepmap2-palette": 11}
+METHODS = {"raw": 0, "rle": 1, "zip": 2, "lzvn": 3, "lzfse": 4, "palette": 8, "deepmap2": 11, "deepmap2-palette": 11, "deepmap2-raw": 11}
 
 
 def compress(rows, stride, method, size, chunks):
@@ -235,6 +240,8 @@ def compress(rows, stride, method, size, chunks):
             return {0: lambda: flat, 2: lambda: zlib.compress(flat, 9), 3: lambda: lzvn(flat), 4: lambda: lzfse(flat)}[
                 number
             ]()
+        if method == "deepmap2-raw":
+            return deepmap2_raw(some)
         return (
             rle(some, size)
             if number == 1

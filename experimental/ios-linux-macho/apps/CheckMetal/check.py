@@ -41,3 +41,8 @@ def check(app):
     before = frames()
     time.sleep(.5)
     app.expect(frames() == before, "it goes on drawing after it was paused")
+    # What is still being drawn is waited for, though the main thread has nothing to do.
+    x, y = ((p + q) // 2 for p, q in zip(app.find("Late").rect[:2], app.find("Late").rect[2:]))
+    app.cmd(f"tap {x} {y}")
+    app.settle()
+    app.expect(app.find("Late work done"), "it settled while work for Metal was under way")

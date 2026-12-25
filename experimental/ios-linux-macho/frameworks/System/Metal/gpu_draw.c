@@ -229,6 +229,8 @@ typedef struct {
   bool needs_z;                        // somebody looks at the depth
   bool settled;                        // the comparison before the function runs is the only one: this draw leaves the depth as it is
   bool only_depth;                     // which is a float, and the stencil lets everything through as it is
+  bool with_stencil;                   // the depth is a float or not there, and the stencil has work
+  struct { int held; bool ok; uint8_t next[3]; } known[2];  // by the side: what the stencil does with the value it met last; next: when the stencil, the depth or nothing refuses
   bool plain;                          // the fragment function gives the same for every pixel: it runs once
   int ran;                             // 1: it did, 2: the tables below are made as well
   uint32_t filled;                     // pixels since then
@@ -435,7 +437,7 @@ static bool run_plain(Fill *f) {
     const GxBinding *b = &p->bindings[k];
     if (b->role != GX_OUT_COLOR || b->index > 8 || b->comp > 3) continue;
     f->once[b->index].u[b->comp] = apxg_column(f->m, b->slot)[0];
-    if (!b->comp && b->index < 8 && d->color[b->index].texture) f->targets |= 1u << b->index;
+    if (!b->comp && b->index < 8 && d->color[b->index].texture && d->blend[b->index].mask) f->targets |= 1u << b->index;
   }
   if (d->alpha_to_one) for (int n = 0; n < 9; n++) f->once[n].f[3] = 1;
   f->ran = 1;
@@ -450,9 +452,43 @@ static bool is_plain(const GxDraw *d) {
   }
   return true;
 }
+// The same as test() for the samples of one pixel, with the stencil's sums kept for the value met last, as whole areas hold one.
+static uint32_t stenciled(Fill *f, const GxDraw *d, int x, int y, uint32_t cover, const float *z, bool front) {
+  const GxFormat *kept = d->stencil.texture->format;
+  const GxStencil *st = front ? &d->front : &d->back;
+  const size_t step = kept->bytes, deep = d->depth.texture ? d->depth.texture->format->bytes : 0;
+  uint8_t *byte = apxg_stencil_at(kept, target_at(&d->stencil, f->layer, x, y, 0));
+  uint8_t *at = deep && (d->depth_compare != 7 || d->depth_write) ? target_at(&d->depth, f->layer, x, y, 0) : NULL;
+  const int c = d->depth_compare;
+  // Four samples that all hold the same depth and stencil, in eight bytes each, and stand as far as each other: one is worked out, for all.
+  const bool four = step == 8 && cover == 15 && f->j->samples == 4 && (!at || (at == byte - 4 && !memcmp(&z[1], &z[0], 12)));
+  uint64_t *all = (uint64_t *)(void *)(byte - 4);
+  const bool one = four && all[0] == all[1] && all[1] == all[2] && all[2] == all[3];
+  for (uint32_t left = one ? 1 : cover; left; left &= left - 1) {
+    const int s = __builtin_ctz(left);
+    const uint8_t held = byte[step * (size_t)s];
+    if (f->known[front].held != held) {
+      f->known[front].held = held;
+      f->known[front].ok = apxg_compare(st->compare, (float)(st->reference & st->read & 255), (float)(held & st->read));
+      for (int k = 0; k < 3; k++) f->known[front].next[k] = (uint8_t)((held & ~st->write) | (stencil_op(k == 0 ? st->fail : k == 1 ? st->depth_fail : st->pass, held, st->reference) & st->write));
+    }
+    int end = f->known[front].ok ? 2 : 0;
+    if (end && at) {
+      float there;
+      memcpy(&there, at + deep * (size_t)s, 4);
+      if (!(c == 7 || (c == 5 ? z[s] != there : (c & 1 && z[s] < there) || (c & 2 && z[s] == there) || (c & 4 && z[s] > there)))) end = 1;
+      else if (d->depth_write) memcpy(at + deep * (size_t)s, &z[s], 4);
+    }
+    if (f->known[front].next[end] != held) byte[step * (size_t)s] = f->known[front].next[end];
+    if (end != 2) cover &= one ? 0 : ~(1u << s);
+  }
+  if (one) all[1] = all[2] = all[3] = all[0];
+  return cover;
+}
 // The samples in `cover` that stay. Mostly it is a depth held as a float, and a stencil that lets everything through.
-static uint32_t tested(const Fill *f, const GxDraw *d, int x, int y, uint32_t cover, const float *z, bool front) {
+static uint32_t tested(Fill *f, const GxDraw *d, int x, int y, uint32_t cover, const float *z, bool front) {
   const int samples = f->j->samples;
+  if (f->with_stencil) return stenciled(f, d, x, y, cover, z, front);
   if (!f->only_depth) {
     for (int s = 0; s < samples; s++) if (cover >> s & 1 && !test(d, f->layer, x, y, s, z[s], front)) cover &= ~(1u << s);
     return cover;
@@ -563,6 +599,13 @@ static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
     any |= cover[i] != 0;
   }
   if (!any) return;
+  if (!p) {
+    for (int i = 0; i < 4; i++) if (cover[i]) {
+      if (f->needs_z && !f->settled) cover[i] = tested(f, d, x + (i & 1), y + (i >> 1), cover[i], z[i], f->facing);
+      f->passed += (uint64_t)__builtin_popcount(cover[i]);
+    }
+    return;
+  }
   if (f->plain) {
     if (!f->ran && !run_plain(f)) return;
     for (int i = 0; i < 4; i++) {
@@ -901,6 +944,8 @@ static void band(void *context, int n) {
   const bool stencil = d->stencil_test && d->stencil.texture && !(IDLE(d->front) && IDLE(d->back));
   const GxFormat *held = d->depth.texture ? d->depth.texture->format : NULL;
   f->only_depth = !stencil && held && (held->number == 252 || held->number == 260);
+  f->with_stencil = stencil && (!held || held->number == 252 || held->number == 260);
+  f->known[0].held = f->known[1].held = -1;
   if (!stencil && !held && d->fragment && !d->fragment->early_tests && !d->fragment->writes_depth) f->needs_z = false;
   f->nown = 0, f->reads = false;
   for (int k = 0; d->fragment && k < d->fragment->nbindings; k++) switch (d->fragment->bindings[k].role) {

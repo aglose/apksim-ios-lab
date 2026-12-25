@@ -339,6 +339,18 @@ void apx_reload_input_views(UIResponder *responder) {
   if (responder && responder == current) update_keyboard(responder);
 }
 
+// A view of the app's own with text (UITextInput) is asked before a key changes it. It may do something else instead, as with the return key.
+static BOOL takes_key(id<UITextInput> r, NSString *key) {
+  if (![r conformsToProtocol:@protocol(UITextInput)] || ![r respondsToSelector:@selector(shouldChangeTextInRange:replacementText:)]) return YES;
+  UITextRange *range = r.markedTextRange ?: r.selectedTextRange;
+  if (!range) return YES;
+  BOOL back = [key isEqualToString:@"\b"];
+  if (back && range.empty) {  // the character in front of the cursor
+    UITextPosition *from = [r positionFromPosition:range.start offset:-1];
+    range = (from ? [r textRangeFromPosition:from toPosition:range.start] : nil) ?: range;
+  }
+  return [r shouldChangeTextInRange:range replacementText:back ? @"" : key];
+}
 int apx_type_text(UIResponder *responder, NSString *text) {
   if (!responder) responder = current;
   if (![responder conformsToProtocol:@protocol(UIKeyInput)]) return 0;
@@ -354,6 +366,7 @@ int apx_type_text(UIResponder *responder, NSString *text) {
     }
     typed = YES;
     if ([r respondsToSelector:@selector(_apxKey:)]) [(id<ApxTextEditor>)r _apxKey:key];
+    else if (!takes_key((id)r, key)) return;
     else if ([key isEqualToString:@"\b"]) [r deleteBackward];
     else [r insertText:key];
   }];
