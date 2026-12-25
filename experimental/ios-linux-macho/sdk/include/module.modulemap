@@ -191,3 +191,4 @@ module CoreHaptics [system] { umbrella header "CoreHaptics/CoreHaptics.h" export
 module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * { export * } }
 module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }
 module Vision [system] { umbrella header "Vision/Vision.h" export * module * { export * } }
+module VisionKit [system] { umbrella header "VisionKit/VisionKit.h" export * module * { export * } }

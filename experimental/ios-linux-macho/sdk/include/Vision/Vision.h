@@ -101,13 +101,30 @@ typedef NS_ENUM(NSUInteger, VNGeneratePersonSegmentationRequestQualityLevel) {
 } NS_SWIFT_NAME(VNGeneratePersonSegmentationRequest.QualityLevel);
 
 FOUNDATION_EXPORT double VNVisionVersionNumber;
-FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyAztec, VNBarcodeSymbologyCodabar, VNBarcodeSymbologyCode128,
-    VNBarcodeSymbologyCode39, VNBarcodeSymbologyCode39Checksum, VNBarcodeSymbologyCode39FullASCII,
-    VNBarcodeSymbologyCode39FullASCIIChecksum, VNBarcodeSymbologyCode93, VNBarcodeSymbologyCode93i, VNBarcodeSymbologyDataMatrix,
-    VNBarcodeSymbologyEAN13, VNBarcodeSymbologyEAN8, VNBarcodeSymbologyGS1DataBar, VNBarcodeSymbologyGS1DataBarExpanded,
-    VNBarcodeSymbologyGS1DataBarLimited, VNBarcodeSymbologyI2of5, VNBarcodeSymbologyI2of5Checksum, VNBarcodeSymbologyITF14,
-    VNBarcodeSymbologyMSIPlessey, VNBarcodeSymbologyMicroPDF417, VNBarcodeSymbologyMicroQR, VNBarcodeSymbologyPDF417, VNBarcodeSymbologyQR,
-    VNBarcodeSymbologyUPCE;
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyAztec NS_SWIFT_NAME(aztec);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCodabar NS_SWIFT_NAME(codabar);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCode128 NS_SWIFT_NAME(code128);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCode39 NS_SWIFT_NAME(code39);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCode39Checksum NS_SWIFT_NAME(code39Checksum);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCode39FullASCII NS_SWIFT_NAME(code39FullASCII);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCode39FullASCIIChecksum NS_SWIFT_NAME(code39FullASCIIChecksum);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCode93 NS_SWIFT_NAME(code93);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyCode93i NS_SWIFT_NAME(code93i);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyDataMatrix NS_SWIFT_NAME(dataMatrix);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyEAN13 NS_SWIFT_NAME(ean13);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyEAN8 NS_SWIFT_NAME(ean8);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyGS1DataBar NS_SWIFT_NAME(gs1DataBar);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyGS1DataBarExpanded NS_SWIFT_NAME(gs1DataBarExpanded);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyGS1DataBarLimited NS_SWIFT_NAME(gs1DataBarLimited);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyI2of5 NS_SWIFT_NAME(i2of5);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyI2of5Checksum NS_SWIFT_NAME(i2of5Checksum);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyITF14 NS_SWIFT_NAME(itf14);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyMSIPlessey NS_SWIFT_NAME(msiPlessey);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyMicroPDF417 NS_SWIFT_NAME(microPDF417);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyMicroQR NS_SWIFT_NAME(microQR);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyPDF417 NS_SWIFT_NAME(pdf417);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyQR NS_SWIFT_NAME(qr);
+FOUNDATION_EXPORT VNBarcodeSymbology const VNBarcodeSymbologyUPCE NS_SWIFT_NAME(upce);
 FOUNDATION_EXPORT VNImageOption const VNImageOptionCIContext, VNImageOptionCameraIntrinsics, VNImageOptionProperties;
 FOUNDATION_EXPORT VNComputeStage const VNComputeStageMain, VNComputeStagePostProcessing;
 FOUNDATION_EXPORT VNAnimalIdentifier const VNAnimalIdentifierCat, VNAnimalIdentifierDog;
@@ -435,7 +452,7 @@ FOUNDATION_EXPORT NSUInteger VNElementTypeSize(VNElementType elementType);
 
 @interface VNFaceLandmarkRegion2D : VNFaceLandmarkRegion
 @property (readonly, assign) const CGPoint *normalizedPoints NS_REFINED_FOR_SWIFT NS_RETURNS_INNER_POINTER;
-- (const CGPoint *)pointsInImageOfSize:(CGSize)imageSize NS_REFINED_FOR_SWIFT NS_RETURNS_INNER_POINTER NS_SWIFT_NAME(pointsInImage(imageSize:));
+- (const CGPoint *)pointsInImageOfSize:(CGSize)imageSize NS_RETURNS_INNER_POINTER NS_SWIFT_NAME(__pointsInImage(imageSize:));
 @property (readonly, nullable) NSArray<NSNumber *> *precisionEstimatesPerPoint NS_REFINED_FOR_SWIFT;
 @property (nonatomic, readonly) VNPointsClassification pointsClassification;
 @end
@@ -462,6 +479,7 @@ FOUNDATION_EXPORT NSUInteger VNElementTypeSize(VNElementType elementType);
 
 @interface VNFaceObservation : VNDetectedObjectObservation
 @property (nonatomic, strong, readonly, nullable) VNFaceLandmarks2D *landmarks;
+@property (nonatomic, strong, readonly, nullable) NSNumber *faceCaptureQuality NS_REFINED_FOR_SWIFT;
 @property (nonatomic, strong, readonly, nullable) NSNumber *pitch;
 @property (nonatomic, strong, readonly, nullable) NSNumber *roll;
 @property (nonatomic, strong, readonly, nullable) NSNumber *yaw;

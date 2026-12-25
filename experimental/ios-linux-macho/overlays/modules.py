@@ -52,6 +52,8 @@ MODULES = {
     "PhotosUI": {"concurrency": True},
     "AVFAudio": {"concurrency": True},
     "AVFoundation": {"sources": files(OLD + "AVFoundation/", "AVCapturePhotoOutput.swift NSValue.swift.gyb")},
+    "Vision": {"sources": files(OLD, "Vision/Vision.swift"), "concurrency": True, "flags": ["-disable-availability-checking"]},
+    "VisionKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     # What a framework has for SwiftUI. Nobody imports these by name: a file with both imports gets them ("between").
     "_SwiftData_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("SwiftData", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_AppIntents_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("AppIntents", "SwiftUI"), "flags": ["-disable-availability-checking"]},
