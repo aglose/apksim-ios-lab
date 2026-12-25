@@ -45,6 +45,10 @@ jobs:
           [ -z "$XCODE" ] || sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+      # From Xcode 26 on the compiler of shaders is a part that is fetched by itself; CheckShaders and CheckEffects need it.
+      - name: Get the compiler of shaders
+        if: ${{ !startsWith(matrix.xcode, '16') }}
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       # An app that does not compile does not keep the others from the artifact; the job fails all the same.
       - name: Build the apps
         run: python3 -u experimental/ios-linux-macho/swift/fixtures/build.py --targets $TARGETS --out "$RUNNER_TEMP/fixtures"
