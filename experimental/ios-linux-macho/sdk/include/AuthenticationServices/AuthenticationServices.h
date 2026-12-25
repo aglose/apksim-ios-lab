@@ -1,6 +1,7 @@
 #pragma once
 #import <UIKit/UIKit.h>
 NS_ASSUME_NONNULL_BEGIN
+typedef UIWindow *ASPresentationAnchor;
 FOUNDATION_EXPORT NSErrorDomain const ASWebAuthenticationSessionErrorDomain, ASAuthorizationErrorDomain;
 typedef NS_ERROR_ENUM(ASWebAuthenticationSessionErrorDomain, ASWebAuthenticationSessionErrorCode) {
   ASWebAuthenticationSessionErrorCodeCanceledLogin = 1, ASWebAuthenticationSessionErrorCodePresentationContextNotProvided,
@@ -8,7 +9,8 @@ typedef NS_ERROR_ENUM(ASWebAuthenticationSessionErrorDomain, ASWebAuthentication
 };
 typedef NS_ERROR_ENUM(ASAuthorizationErrorDomain, ASAuthorizationError) {
   ASAuthorizationErrorUnknown = 1000, ASAuthorizationErrorCanceled, ASAuthorizationErrorInvalidResponse,
-  ASAuthorizationErrorNotHandled, ASAuthorizationErrorFailed
+  ASAuthorizationErrorNotHandled, ASAuthorizationErrorFailed, ASAuthorizationErrorNotInteractive,
+  ASAuthorizationErrorMatchedExcludedCredential
 };
 @class ASWebAuthenticationSession;
 NS_SWIFT_NAME(ASWebAuthenticationSession.Callback)
@@ -43,7 +45,7 @@ typedef NSString *ASAuthorizationOpenIDOperation NS_TYPED_EXTENSIBLE_ENUM NS_SWI
 FOUNDATION_EXPORT ASAuthorizationScope const ASAuthorizationScopeFullName, ASAuthorizationScopeEmail;
 FOUNDATION_EXPORT ASAuthorizationOpenIDOperation const ASAuthorizationOperationImplicit, ASAuthorizationOperationLogin,
     ASAuthorizationOperationRefresh, ASAuthorizationOperationLogout;
-@interface ASAuthorization : NSObject  // never made: no provider here gives a credential
+@interface ASAuthorization : NSObject  // of passkeys and security keys: no other provider here gives a credential
 @property (readonly, strong) id<ASAuthorizationProvider> provider;
 @property (readonly, strong) id<ASAuthorizationCredential> credential;
 @end
@@ -96,16 +98,26 @@ typedef NS_ENUM(NSInteger, ASAuthorizationAppleIDButtonStyle) {
 @class ASAuthorizationController;
 @protocol ASAuthorizationControllerDelegate <NSObject>
 @optional
-- (void)authorizationController:(ASAuthorizationController *)controller didCompleteWithAuthorization:(ASAuthorization *)authorization;
-- (void)authorizationController:(ASAuthorizationController *)controller didCompleteWithError:(NSError *)error;
+- (void)authorizationController:(ASAuthorizationController *)controller didCompleteWithAuthorization:(ASAuthorization *)authorization
+    NS_SWIFT_NAME(authorizationController(controller:didCompleteWithAuthorization:));
+- (void)authorizationController:(ASAuthorizationController *)controller didCompleteWithError:(NSError *)error
+    NS_SWIFT_NAME(authorizationController(controller:didCompleteWithError:));
+@end
+typedef NS_OPTIONS(NSUInteger, ASAuthorizationControllerRequestOptions) {
+  ASAuthorizationControllerRequestOptionPreferImmediatelyAvailableCredentials = 1 << 0
+} NS_SWIFT_NAME(ASAuthorizationController.RequestOptions);
+@protocol ASAuthorizationControllerPresentationContextProviding <NSObject>
+- (ASPresentationAnchor)presentationAnchorForAuthorizationController:(ASAuthorizationController *)controller;
 @end
 @interface ASAuthorizationController : NSObject
 @property (readonly, copy) NSArray<ASAuthorizationRequest *> *authorizationRequests;
 @property (weak, nullable) id<ASAuthorizationControllerDelegate> delegate;
-@property (weak, nullable) id presentationContextProvider;
+@property (weak, nullable) id<ASAuthorizationControllerPresentationContextProviding> presentationContextProvider;
 - (instancetype)initWithAuthorizationRequests:(NSArray<ASAuthorizationRequest *> *)requests;
 - (void)performRequests;
-- (void)performRequestsWithOptions:(NSUInteger)options;
+- (void)performRequestsWithOptions:(ASAuthorizationControllerRequestOptions)options;
+- (void)performAutoFillAssistedRequests;
 - (void)cancel;
 @end
 NS_ASSUME_NONNULL_END
+#import <AuthenticationServices/ASPublicKeyCredential.h>
