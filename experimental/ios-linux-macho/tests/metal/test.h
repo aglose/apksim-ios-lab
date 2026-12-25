@@ -1,0 +1,9 @@
+#include "gpu_msl.h"
+extern int failures, checks;
+void check(bool ok, const char *format, ...) __attribute__((format(printf, 2, 3)));
+bool near_(double a, double b, double by);
+MtLibrary *compile(const char *source);
+GxProgram *program(MtLibrary *l, const char *name);
+void run_kernel(GxProgram *p, void *const *buffers, int n, uint32_t count, uint32_t group);
+void *shared(size_t n);
+void unshare(void *p);

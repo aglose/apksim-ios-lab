@@ -1,0 +1,900 @@
+// Draws: runs the vertex stage, cuts and fills triangles, lines and points, runs the fragment stage on quads of pixels, tests depth and stencil,
+// blends. A pixel belongs to a triangle when its centre (or a sample) is inside, and on an edge only when that is a top or a left one: positions
+// are whole 256ths of a pixel, so that triangles with a common edge neither overlap nor leave a gap.
+#include <float.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "gpu.h"
+
+enum { LANES = 64, QUADS = LANES / 4, MAX_VARYINGS = 128, SUB = 256 };
+static void in_turn(int n, void (*work)(void *, int), void *context) { for (int k = 0; k < n; k++) work(context, k); }
+void (*apxg_parallel)(int, void (*)(void *, int), void *) = in_turn;
+
+const float (*apxg_sample_positions(int samples))[2] {
+  static const float one[1][2] = {{0.5f, 0.5f}}, two[2][2] = {{0.75f, 0.75f}, {0.25f, 0.25f}},
+                     four[4][2] = {{0.375f, 0.125f}, {0.875f, 0.375f}, {0.125f, 0.625f}, {0.625f, 0.875f}},
+                     eight[8][2] = {{0.5625f, 0.3125f}, {0.4375f, 0.6875f}, {0.8125f, 0.5625f}, {0.3125f, 0.1875f}, {0.1875f, 0.8125f}, {0.0625f, 0.4375f}, {0.6875f, 0.9375f}, {0.9375f, 0.0625f}};
+  return samples == 2 ? two : samples == 4 ? four : samples == 8 ? eight : one;
+}
+
+// ---- Machines are kept, as making one costs more than a small draw ----
+static pthread_mutex_t shelf_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { const GxProgram *program; GxMachine *machine; } shelf[32];
+static unsigned shelf_turn;
+static GxMachine *take(const GxProgram *p, int lanes) {
+  GxMachine *m = NULL;
+  pthread_mutex_lock(&shelf_lock);
+  for (int k = 0; k < 32 && !m; k++) if (shelf[k].program == p && shelf[k].machine->stride >= lanes) m = shelf[k].machine, shelf[k].program = NULL, shelf[k].machine = NULL;
+  pthread_mutex_unlock(&shelf_lock);
+  if (!m) m = apxg_machine(p, lanes);
+  m->lanes = lanes;
+  m->failed = NULL;
+  for (int k = 2; k < 4; k++) m->range[k][0] = m->range[k][1] = 0;  // buffers may have gone since
+  memset(m->live, 0, (size_t)m->stride * 2);
+  return m;
+}
+static void give(GxMachine *m) {
+  GxMachine *old = NULL;
+  pthread_mutex_lock(&shelf_lock);
+  int at = -1;
+  for (int k = 0; k < 32 && at < 0; k++) if (!shelf[k].machine) at = k;
+  if (at < 0) at = shelf_turn++ & 31, old = shelf[at].machine;
+  shelf[at].program = m->program, shelf[at].machine = m;
+  pthread_mutex_unlock(&shelf_lock);
+  apxg_machine_free(old);
+}
+void apxg_forget(const GxProgram *p) {
+  GxMachine *old[32];
+  int n = 0;
+  pthread_mutex_lock(&shelf_lock);
+  for (int k = 0; k < 32; k++) if (shelf[k].machine && shelf[k].program == p) old[n++] = shelf[k].machine, shelf[k].machine = NULL, shelf[k].program = NULL;
+  pthread_mutex_unlock(&shelf_lock);
+  while (n--) apxg_machine_free(old[n]);
+}
+static void fill64(GxMachine *m, int slot, uint64_t v) { uint64_t *c = apxg_longs(m, slot); for (int k = 0; k < m->stride; k++) c[k] = v; }
+static void fill(GxMachine *m, int slot, uint32_t v) { uint32_t *c = apxg_column(m, slot); for (int k = 0; k < m->stride; k++) c[k] = v; }
+static void tables(GxMachine *m, const GxTable *t) {
+  for (int k = 0; k < m->program->nbindings; k++) {
+    const GxBinding *b = &m->program->bindings[k];
+    if (b->role == GX_IN_BUFFER) fill64(m, b->slot, b->index < 31 ? t->buffers[b->index] : 0);
+    else if (b->role == GX_IN_TEXTURE) fill64(m, b->slot, b->index < 128 ? t->textures[b->index] : 0);
+    else if (b->role == GX_IN_SAMPLER) fill64(m, b->slot, b->index < 16 ? t->samplers[b->index] : 0);
+  }
+}
+
+// ---- What the two stages have in common ----
+struct GxLink {
+  int nvaryings, nclips;               // numbers that go from stage to stage
+  struct { int32_t from; uint8_t mode; uint8_t at; } varying[MAX_VARYINGS];  // from: the column of the vertex stage
+  int32_t to[MAX_VARYINGS];            // the column of the fragment stage
+  int32_t position[4], size, clip[8], layer, viewport;
+  bool per_sample;
+};
+GxLink *apxg_link(const GxProgram *v, const GxProgram *f, char **why) {
+  GxLink *l = calloc(1, sizeof *l);
+  l->size = l->layer = l->viewport = -1;
+  for (int k = 0; k < 4; k++) l->position[k] = -1;
+  for (int k = 0; k < v->nbindings; k++) {
+    const GxBinding *b = &v->bindings[k];
+    if (b->role == GX_OUT_POSITION) l->position[b->comp] = b->slot;
+    else if (b->role == GX_OUT_POINT_SIZE) l->size = b->slot;
+    else if (b->role == GX_OUT_LAYER) l->layer = b->slot;
+    else if (b->role == GX_OUT_VIEWPORT) l->viewport = b->slot;
+    else if (b->role == GX_OUT_CLIP && b->index < 8) { l->clip[b->index] = b->slot; if ((int)b->index >= l->nclips) l->nclips = (int)b->index + 1; }
+  }
+  for (int k = 0; f && k < f->nbindings; k++) {
+    const GxBinding *b = &f->bindings[k];
+    if (b->role == GX_IN_SAMPLE_ID) l->per_sample = true;
+    if (b->role != GX_IN_VARYING) continue;
+    int from = -1;
+    for (int j = 0; j < v->nbindings && from < 0; j++) {
+      const GxBinding *o = &v->bindings[j];
+      if (o->role == GX_OUT_VARYING && o->comp == b->comp && !strcmp(o->name, b->name)) from = o->slot;
+    }
+    if (from < 0 || l->nvaryings == MAX_VARYINGS) {
+      if (why && asprintf(why, from < 0 ? "Fragment input(s) `%s` mismatching vertex shader output type(s) or not written by vertex shader" : "too many inputs of the fragment stage, at `%s`", b->name) < 0) *why = NULL;
+      free(l);
+      return NULL;
+    }
+    if (b->at == 2) l->per_sample = true;
+    l->varying[l->nvaryings].from = from;
+    l->varying[l->nvaryings].mode = b->cls != GX_FLOAT ? GX_FLAT : b->interpolation;
+    l->varying[l->nvaryings].at = b->at;
+    l->to[l->nvaryings++] = b->slot;
+  }
+  return l;
+}
+void apxg_link_free(GxLink *l) { free(l); }
+
+// ---- Vertices ----
+typedef struct { float p[4], size, clip[8]; uint32_t layer, viewport; union { float f; uint32_t u; } v[]; } Vertex;
+typedef struct {
+  const GxDraw *d;
+  size_t vertex_size;
+  int nvaryings;
+  const char *failed;
+  // Of one instance:
+  char *vertices;
+  uint32_t nvertices, *index, nindex, instance;
+  int samples;
+  const float (*sample_at)[2];
+  bool monotone;                       // a pixel that is behind now will be behind later
+  int bands;
+} Job;
+static Vertex *vertex(const Job *j, uint32_t k) { return (Vertex *)(void *)(j->vertices + j->vertex_size * k); }
+
+static void fetch(GxMachine *m, const GxAttribute *attributes, const GxLayout *layouts, const GxTable *t, const uint32_t *ids, uint32_t instance, uint32_t base_instance, const uint32_t (*positions)[3]) {
+  for (int k = 0; k < m->program->nbindings; k++) {
+    const GxBinding *b = &m->program->bindings[k];
+    if (b->role != GX_IN_ATTRIBUTE || b->comp) continue;  // the first of each brings all four
+    int32_t slots[4] = {-1, -1, -1, -1};
+    for (int c = 0; c < m->program->nbindings; c++) {
+      const GxBinding *o = &m->program->bindings[c];
+      if (o->role == GX_IN_ATTRIBUTE && o->index == b->index) slots[o->comp] = o->slot;
+    }
+    const GxAttribute *a = &attributes[b->index < 31 ? b->index : 30];
+    int size = apxg_attribute_size(a->format);
+    const GxLayout *l = &layouts[a->buffer];
+    for (int i = 0; i < m->lanes; i++) {
+      GxColor c = {.f = {0, 0, 0, b->cls == GX_FLOAT ? 1 : 0}};
+      if (b->cls != GX_FLOAT) c.u[3] = 1;
+      uint64_t n = l->step == 0 ? 0 : l->step == 2 ? base_instance + (l->rate ? instance / l->rate : 0) : l->step == 5 && positions ? positions[i][0] : l->step == 6 && positions ? positions[i][1] : ids[i];
+      uintptr_t at = t->buffers[a->buffer] + a->offset + n * l->stride;
+      if (size && t->buffers[a->buffer]) {
+        uint8_t raw[16] = {0};
+        if (apxg_reachable(at, (size_t)size)) memcpy(raw, (void *)at, (size_t)size);
+        else apxg_gap("Metal: a vertex lies beyond its buffer: it reads as 0");
+        GxClass cls = apxg_attribute_load(a->format, raw, &c);
+        if (b->cls == GX_FLOAT && cls != GX_FLOAT) for (int q = 0; q < 4; q++) c.f[q] = cls == GX_UINT ? (float)c.u[q] : (float)c.i[q];
+      }
+      for (int q = 0; q < 4; q++) if (slots[q] >= 0) apxg_column(m, slots[q])[i] = c.u[q];
+    }
+  }
+}
+static void shade_vertices(Job *j, const uint32_t *ids, uint32_t n, uint32_t instance) {
+  const GxDraw *d = j->d;
+  const GxLink *l = d->link;
+  GxMachine *m = take(d->vertex, LANES);
+  tables(m, &d->vertex_table);
+  for (uint32_t from = 0; from < n; from += LANES) {
+    int count = n - from < LANES ? (int)(n - from) : LANES;
+    m->lanes = count;
+    memset(m->live, 1, (size_t)count);
+    memset(m->killed, 0, (size_t)count);
+    for (int k = 0; k < d->vertex->nbindings; k++) {
+      const GxBinding *b = &d->vertex->bindings[k];
+      uint32_t *c = apxg_column(m, b->slot);
+      if (b->role == GX_IN_VERTEX_ID) memcpy(c, ids + from, (size_t)count * 4);
+      else if (b->role == GX_IN_INSTANCE_ID) fill(m, b->slot, instance + d->base_instance);
+      else if (b->role == GX_IN_BASE_INSTANCE) fill(m, b->slot, d->base_instance);
+      else if (b->role == GX_IN_BASE_VERTEX) fill(m, b->slot, d->indices ? (uint32_t)d->base_vertex : d->start);
+    }
+    fetch(m, d->attributes, d->layouts, &d->vertex_table, ids + from, instance, d->base_instance, NULL);
+    apxg_run(m);
+    if (m->failed) { j->failed = m->failed; break; }
+    for (int i = 0; i < count; i++) {
+      Vertex *v = vertex(j, from + (uint32_t)i);
+      for (int k = 0; k < 4; k++) v->p[k] = l->position[k] >= 0 ? apxg_floats(m, l->position[k])[i] : k == 3;
+      v->size = l->size >= 0 ? apxg_floats(m, l->size)[i] : 1;
+      for (int k = 0; k < l->nclips; k++) v->clip[k] = apxg_floats(m, l->clip[k])[i];
+      v->layer = l->layer >= 0 ? apxg_column(m, l->layer)[i] : 0;
+      v->viewport = l->viewport >= 0 ? apxg_column(m, l->viewport)[i] : 0;
+      for (int k = 0; k < l->nvaryings; k++) v->v[k].u = apxg_column(m, l->varying[k].from)[i];
+    }
+  }
+  give(m);
+}
+
+// ---- Pixels ----
+typedef struct { double a, b, c; } Plane;  // a * x + b * y + c, from the corner of the pixel of the first vertex
+typedef struct {
+  const Job *j;
+  int top, bottom;                     // the rows of this band
+  GxMachine *m;                        // NULL without a fragment stage
+  int n;                               // quads
+  int x[QUADS], y[QUADS];
+  uint32_t cover[LANES];               // samples
+  float z[LANES][8];
+  bool front[LANES];
+  uint32_t layer;
+  uint64_t passed;
+  const char *failed;
+  // Of the primitive that is filled:
+  double ox, oy;
+  Plane pw, pz, pv[MAX_VARYINGS];
+  const Vertex *flat;
+  bool facing, is_point;
+  uint32_t primitive;
+  float point[3];                      // left, top, size
+} Fill;
+
+static float blend_factor(int f, int c, const GxColor *s, const GxColor *s1, const GxColor *d, const float *k) {
+  switch (f) {
+    case 0: return 0;
+    case 1: return 1;
+    case 2: return s->f[c];
+    case 3: return 1 - s->f[c];
+    case 4: return s->f[3];
+    case 5: return 1 - s->f[3];
+    case 6: return d->f[c];
+    case 7: return 1 - d->f[c];
+    case 8: return d->f[3];
+    case 9: return 1 - d->f[3];
+    case 10: return c == 3 ? 1 : fminf(s->f[3], 1 - d->f[3]);
+    case 11: return k[c];
+    case 12: return 1 - k[c];
+    case 13: return k[3];
+    case 14: return 1 - k[3];
+    case 15: return s1->f[c];
+    case 16: return 1 - s1->f[c];
+    case 17: return s1->f[3];
+    case 18: return 1 - s1->f[3];
+    default: return 1;
+  }
+}
+static float blend_op(int op, float s, float d, float sf, float df) {
+  switch (op) {
+    case 1: return s * sf - d * df;
+    case 2: return d * df - s * sf;
+    case 3: return fminf(s, d);
+    case 4: return fmaxf(s, d);
+    default: return s * sf + d * df;
+  }
+}
+static void put_color(const GxDraw *d, int n, uint8_t *at, const GxColor *in, const GxColor *second) {
+  const GxFormat *f = d->color[n].texture->format;
+  const GxBlend *b = &d->blend[n];
+  GxColor c = *in;
+  if (!b->mask) return;
+  if (f->cls == GX_FLOAT && b->blend && apxg_fixed(f)) {  // a target of 0...1 blends numbers of 0...1
+    for (int k = 0; k < 4; k++) c.f[k] = c.f[k] > 0 ? c.f[k] < 1 ? c.f[k] : 1 : 0;
+  }
+  GxColor limited = c;
+  in = &limited;
+  if (f->cls == GX_FLOAT && b->blend) {
+    GxColor old;
+    apxg_load(f, at, &old);
+    for (int k = 0; k < 4; k++) {
+      bool alpha = k == 3;
+      c.f[k] = blend_op(alpha ? b->alpha_op : b->rgb_op, in->f[k], old.f[k], blend_factor(alpha ? b->src_alpha : b->src_rgb, k, in, second, &old, d->blend_color),
+                        blend_factor(alpha ? b->dst_alpha : b->dst_rgb, k, in, second, &old, d->blend_color));
+    }
+  }
+  if (b->mask != 15) {  // MTLColorWriteMask: red 8, green 4, blue 2, alpha 1
+    GxColor old;
+    apxg_load(f, at, &old);
+    for (int k = 0; k < 4; k++) if (!(b->mask >> (3 - k) & 1)) c.u[k] = old.u[k];
+  }
+  apxg_store(f, at, &c);
+}
+static uint8_t stencil_op(int op, uint8_t v, uint32_t reference) {
+  switch (op) {
+    case 1: return 0;
+    case 2: return (uint8_t)reference;
+    case 3: return v == 255 ? v : (uint8_t)(v + 1);
+    case 4: return v ? (uint8_t)(v - 1) : v;
+    case 5: return (uint8_t)~v;
+    case 6: return (uint8_t)(v + 1);
+    case 7: return (uint8_t)(v - 1);
+    default: return v;
+  }
+}
+static uint8_t *target_at(const GxTarget *t, uint32_t layer, int x, int y, int s) { return apxg_texel(t->texture, t->level, (uint32_t)x, (uint32_t)y, t->slice + layer, (unsigned)s); }
+// Depth and stencil of one sample: whether it stays.
+static bool test(const GxDraw *d, uint32_t layer, int x, int y, int s, float z, bool front) {
+  bool ok = true;
+  const GxStencil *st = front ? &d->front : &d->back;
+  uint8_t *byte = NULL, held = 0;
+  if (d->stencil_test && d->stencil.texture) {
+    byte = apxg_stencil_at(d->stencil.texture->format, target_at(&d->stencil, layer, x, y, s));
+    held = *byte;
+    ok = apxg_compare(st->compare, (float)(st->reference & st->read & 255), (float)(held & st->read));
+  }
+  int op = ok ? st->pass : st->fail;
+  if (ok && d->depth.texture) {
+    const GxFormat *f = d->depth.texture->format;
+    uint8_t *at = target_at(&d->depth, layer, x, y, s);
+    if (d->depth_compare != 7) {
+      if (f->bytes == 2 || f->number == 255) {  // compared as they are stored
+        uint8_t own[8] = {0};
+        apxg_store_depth(f, own, z);
+        z = apxg_load_depth(f, own);
+      }
+      ok = apxg_compare(d->depth_compare, z, apxg_load_depth(f, at));
+    }
+    if (!ok) op = st->depth_fail;
+    else if (d->depth_write) apxg_store_depth(f, at, z);
+  }
+  if (byte) *byte = (uint8_t)((held & ~st->write) | (stencil_op(op, held, st->reference) & st->write));
+  return ok;
+}
+static void flush(Fill *f) {
+  if (!f->n) return;
+  const GxDraw *d = f->j->d;
+  const GxProgram *p = d->fragment;
+  int lanes = f->n * 4, samples = f->j->samples;
+  int32_t color[9][4], depth = -1, stencil = -1, mask = -1;
+  memset(color, -1, sizeof color);
+  if (p) {
+    f->m->lanes = lanes;
+    memset(f->m->live, 1, (size_t)lanes);
+    for (int i = 0; i < lanes; i++) f->m->killed[i] = !f->cover[i];
+    apxg_run(f->m);
+    if (f->m->failed) f->failed = f->m->failed;
+    for (int k = 0; k < p->nbindings; k++) {
+      const GxBinding *b = &p->bindings[k];
+      if (b->role == GX_OUT_COLOR && b->index < 9) color[b->index][b->comp] = b->slot;
+      else if (b->role == GX_OUT_DEPTH) depth = b->slot;
+      else if (b->role == GX_OUT_STENCIL) stencil = b->slot;
+      else if (b->role == GX_OUT_SAMPLE_MASK) mask = b->slot;
+    }
+  }
+  bool early = p && p->early_tests;
+  for (int i = 0; i < lanes; i++) {
+    uint32_t cover = f->cover[i];
+    if (!cover || (p && f->m->killed[i])) continue;
+    int x = f->x[i / 4] + (i & 1), y = f->y[i / 4] + (i >> 1 & 1);
+    if (mask >= 0) cover &= apxg_column(f->m, mask)[i];
+    GxColor c[9];
+    for (int n = 0; n < 9; n++) if (color[n][0] >= 0) for (int k = 0; k < 4; k++) c[n].u[k] = color[n][k] >= 0 ? apxg_column(f->m, color[n][k])[i] : 0;
+    if (d->alpha_to_coverage && color[0][0] >= 0) {
+      int keep = (int)(fminf(fmaxf(c[0].f[3], 0), 1) * (float)samples + 0.5f);
+      cover &= (1u << keep) - 1;
+    }
+    if (d->alpha_to_one) for (int n = 0; n < 9; n++) c[n].f[3] = 1;
+    if (!early) for (int s = 0; s < samples; s++) if (cover >> s & 1) {
+      float z = depth >= 0 ? fminf(fmaxf(apxg_floats(f->m, depth)[i], 0), 1) : f->z[i][s];
+      GxDraw own;
+      const GxDraw *use = d;
+      if (stencil >= 0) own = *d, own.front.reference = own.back.reference = apxg_column(f->m, stencil)[i], use = &own;
+      if (!test(use, f->layer, x, y, s, z, f->front[i])) cover &= ~(1u << s);
+    }
+    f->passed += (uint64_t)__builtin_popcount(cover);
+    for (int n = 0; n < 8; n++) if (color[n][0] >= 0 && d->color[n].texture) for (int s = 0; s < samples; s++) if (cover >> s & 1)
+      put_color(d, n, target_at(&d->color[n], f->layer, x, y, s), &c[n], &c[8]);
+  }
+  f->n = 0;
+}
+static inline float at_plane(const Plane *p, double x, double y) { return (float)(p->a * x + p->b * y + p->c); }
+
+// Takes in a quad of which the samples in `cover` are inside.
+static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
+  const Job *j = f->j;
+  const GxDraw *d = j->d;
+  const GxProgram *p = d->fragment;
+  int samples = j->samples;
+  float z[4][8];
+  bool early = p && p->early_tests, any = false;
+  for (int i = 0; i < 4; i++) {
+    for (int s = 0; s < samples; s++) if (cover[i] >> s & 1) {
+      const float *at = j->sample_at[s];
+      float v = at_plane(&f->pz, x + (i & 1) + at[0] - f->ox, y + (i >> 1) + at[1] - f->oy);
+      z[i][s] = v = v > 0 ? v < 1 ? v : 1 : 0;
+      if (early ? !test(d, f->layer, x + (i & 1), y + (i >> 1), s, v, f->facing)
+                : j->monotone && !apxg_compare(d->depth_compare, v, apxg_load_depth(d->depth.texture->format, target_at(&d->depth, f->layer, x + (i & 1), y + (i >> 1), s)))) cover[i] &= ~(1u << s);
+    }
+    any |= cover[i] != 0;
+  }
+  if (!any) return;
+  int times = d->link && d->link->per_sample ? samples : 1;  // once for every sample, or once for the pixel
+  for (int turn = 0; turn < times; turn++) {
+    uint32_t mine[4];
+    for (int i = 0; i < 4; i++) mine[i] = times > 1 ? cover[i] & 1u << turn : cover[i];
+    if (!(mine[0] | mine[1] | mine[2] | mine[3])) continue;
+    bool reads = false;
+    for (int k = 0; p && k < p->nbindings; k++) reads |= p->bindings[k].role == GX_IN_COLOR;
+    if (reads) for (int q = 0; q < f->n; q++) if (f->x[q] == x && f->y[q] == y) { flush(f); break; }
+    if (f->n == QUADS) flush(f);
+    int q = f->n++, base = q * 4;
+    f->x[q] = x, f->y[q] = y;
+    for (int i = 0; i < 4; i++) {
+      int lane = base + i;
+      f->cover[lane] = mine[i];
+      f->front[lane] = f->facing;
+      memcpy(f->z[lane], z[i], sizeof z[i]);
+      if (!p) continue;
+      double px = x + (i & 1) - f->ox, py = y + (i >> 1) - f->oy;
+      double cx = px + 0.5, cy = py + 0.5;  // the centre, or the sample
+      if (times > 1) cx = px + j->sample_at[turn][0], cy = py + j->sample_at[turn][1];
+      float iw = at_plane(&f->pw, cx, cy), w = 1 / iw;
+      const GxLink *l = d->link;
+      for (int k = 0; k < l->nvaryings; k++) {
+        uint32_t *c = apxg_column(f->m, l->to[k]);
+        int mode = l->varying[k].mode;
+        if (mode == GX_FLAT) { c[lane] = f->flat->v[k].u; continue; }
+        double vx = cx, vy = cy;
+        float vw = w;
+        if (l->varying[k].at == 1 && mine[i] && samples > 1) {  // the middle of the samples that are inside
+          double sx = 0, sy = 0;
+          int n = 0;
+          for (int s = 0; s < samples; s++) if (mine[i] >> s & 1) sx += j->sample_at[s][0], sy += j->sample_at[s][1], n++;
+          if (n < samples) vx = px + sx / n, vy = py + sy / n, vw = 1 / at_plane(&f->pw, vx, vy);
+        }
+        float v = at_plane(&f->pv[k], vx, vy);
+        ((float *)c)[lane] = mode == GX_PERSPECTIVE ? v * vw : v;
+      }
+      for (int k = 0; k < p->nbindings; k++) {
+        const GxBinding *b = &p->bindings[k];
+        uint32_t *c = apxg_column(f->m, b->slot);
+        float *g = (float *)c;
+        switch (b->role) {
+          case GX_IN_POSITION: g[lane] = b->comp == 0 ? (float)(cx + f->ox) : b->comp == 1 ? (float)(cy + f->oy) : b->comp == 2 ? at_plane(&f->pz, cx, cy) : iw; break;
+          case GX_IN_FRONT_FACING: c[lane] = f->facing; break;
+          case GX_IN_POINT_COORD: g[lane] = f->is_point ? ((float)(b->comp ? cy + f->oy : cx + f->ox) - f->point[b->comp]) / f->point[2] : 0; break;
+          case GX_IN_SAMPLE_ID: c[lane] = (uint32_t)turn; break;
+          case GX_IN_SAMPLE_MASK: c[lane] = mine[i]; break;
+          case GX_IN_PRIMITIVE_ID: c[lane] = f->primitive; break;
+          case GX_IN_LAYER: c[lane] = f->layer; break;
+          case GX_IN_COLOR: {
+            GxColor held = {.u = {0, 0, 0, 0}};
+            const GxTarget *t = &d->color[b->index & 7];
+            int cxi = x + (i & 1), cyi = y + (i >> 1);
+            if (t->texture && (uint32_t)cxi < d->width && (uint32_t)cyi < d->height) apxg_load(t->texture->format, target_at(t, f->layer, cxi, cyi, turn), &held);
+            c[lane] = held.u[b->comp];
+            break;
+          }
+          default: break;
+        }
+      }
+    }
+  }
+}
+
+typedef struct { int x0, y0, x1, y1; } Box;  // of pixels, without the last
+static Box box_of(const Fill *f, uint32_t viewport) {
+  const GxDraw *d = f->j->d;
+  Box b = {0, f->top, (int)d->width, f->bottom};
+  if (d->nscissors) {
+    const GxScissor *s = &d->scissors[viewport < (uint32_t)d->nscissors ? viewport : 0];
+    int64_t right = (int64_t)s->x + s->width, bottom = (int64_t)s->y + s->height;
+    if ((int)s->x > b.x0) b.x0 = (int)s->x;
+    if ((int)s->y > b.y0) b.y0 = (int)s->y;
+    if (right < b.x1) b.x1 = (int)right;
+    if (bottom < b.y1) b.y1 = (int)bottom;
+  }
+  return b;
+}
+typedef struct { double x, y, z, iw; const Vertex *v; } Corner;  // on the screen
+static Corner corner(const GxDraw *d, const Vertex *v) {
+  const GxViewport *p = &d->viewports[v->viewport < (uint32_t)d->nviewports ? v->viewport : 0];
+  double iw = 1.0 / v->p[3];
+  Corner c = {p->x + (v->p[0] * iw * 0.5 + 0.5) * p->width, p->y + (0.5 - v->p[1] * iw * 0.5) * p->height, p->near + v->p[2] * iw * (p->far - p->near), iw, v};
+  c.x = rint(c.x * SUB) / SUB, c.y = rint(c.y * SUB) / SUB;
+  return c;
+}
+static Plane plane(const Corner *c, double v0, double v1, double v2, double area) {
+  double x1 = c[1].x - c[0].x, y1 = c[1].y - c[0].y, x2 = c[2].x - c[0].x, y2 = c[2].y - c[0].y, d1 = v1 - v0, d2 = v2 - v0;
+  return (Plane){(d1 * y2 - d2 * y1) / area, (d2 * x1 - d1 * x2) / area, v0};
+}
+static void constant_planes(Fill *f, const Corner *c) {
+  f->ox = c->x, f->oy = c->y;
+  f->pw = (Plane){0, 0, c->iw}, f->pz = (Plane){0, 0, c->z};
+  const GxLink *l = f->j->d->link;
+  for (int k = 0; l && k < l->nvaryings; k++) f->pv[k] = (Plane){0, 0, c->v->v[k].f * (l->varying[k].mode == GX_PERSPECTIVE ? c->iw : 1)};
+}
+static void on_layer(Fill *f, const Vertex *v) {
+  uint32_t layer = v->layer < f->j->d->layers ? v->layer : 0;
+  if (layer != f->layer) flush(f), f->layer = layer;
+}
+static void line(Fill *f, const Vertex *a, const Vertex *b);
+static void triangle(Fill *f, const Vertex *va, const Vertex *vb, const Vertex *vc, const Vertex *flat) {
+  const GxDraw *d = f->j->d;
+  Corner c[3] = {corner(d, va), corner(d, vb), corner(d, vc)};
+  double area = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y);  // more than 0: clockwise as seen, as y goes down
+  if (!(area != 0) || !isfinite(area)) return;
+  bool front = (area > 0) == d->front_clockwise;
+  if (d->cull == (front ? 1 : 2)) return;
+  f->facing = front;
+  f->flat = flat;
+  f->is_point = false;
+  on_layer(f, va);
+  if (d->lines) { line(f, va, vb); line(f, vb, vc); line(f, vc, va); return; }
+  f->ox = c[0].x, f->oy = c[0].y;
+  f->pw = plane(c, c[0].iw, c[1].iw, c[2].iw, area);
+  f->pz = plane(c, c[0].z, c[1].z, c[2].z, area);
+  if (d->bias != 0 || d->bias_slope != 0) {
+    double most = fmax(c[0].z, fmax(c[1].z, c[2].z)), unit = d->depth.texture && d->depth.texture->format->bytes == 2 ? 1 / 65535.0 : d->depth.texture && d->depth.texture->format->number == 255 ? 1 / 16777215.0 : ldexp(1, ilogb(fmax(most, 1e-30)) - 23);
+    double by = d->bias * unit + d->bias_slope * fmax(fabs(f->pz.a), fabs(f->pz.b));
+    if (d->bias_clamp > 0) by = fmin(by, d->bias_clamp); else if (d->bias_clamp < 0) by = fmax(by, d->bias_clamp);
+    f->pz.c += by;
+  }
+  const GxLink *l = d->link;
+  for (int k = 0; l && k < l->nvaryings; k++) {
+    bool deep = l->varying[k].mode == GX_PERSPECTIVE;
+    if (l->varying[k].mode != GX_FLAT)
+      f->pv[k] = plane(c, c[0].v->v[k].f * (deep ? c[0].iw : 1), c[1].v->v[k].f * (deep ? c[1].iw : 1), c[2].v->v[k].f * (deep ? c[2].iw : 1), area);
+  }
+  // Edges in 256ths: inside is where all three are more than 0, or 0 on a top or a left edge.
+  int64_t X[3], Y[3];
+  for (int k = 0; k < 3; k++) { int from = area > 0 ? k : (3 - k) % 3; X[k] = (int64_t)llrint(c[from].x * SUB), Y[k] = (int64_t)llrint(c[from].y * SUB); }
+  Box b = box_of(f, va->viewport);
+  int64_t least_x = X[0], most_x = X[0], least_y = Y[0], most_y = Y[0];
+  for (int k = 1; k < 3; k++) { least_x = X[k] < least_x ? X[k] : least_x; most_x = X[k] > most_x ? X[k] : most_x; least_y = Y[k] < least_y ? Y[k] : least_y; most_y = Y[k] > most_y ? Y[k] : most_y; }
+  if (least_x >> 8 > b.x0) b.x0 = (int)(least_x >> 8);
+  if (least_y >> 8 > b.y0) b.y0 = (int)(least_y >> 8);
+  if ((most_x >> 8) + 1 < b.x1) b.x1 = (int)(most_x >> 8) + 1;
+  if ((most_y >> 8) + 1 < b.y1) b.y1 = (int)(most_y >> 8) + 1;
+  if (b.x0 >= b.x1 || b.y0 >= b.y1) return;
+  int64_t dx[3], dy[3], at0[3], shift[8][3];
+  int samples = f->j->samples;
+  for (int k = 0; k < 3; k++) {
+    int n = (k + 1) % 3;
+    int64_t ex = X[n] - X[k], ey = Y[n] - Y[k];
+    bool top_left = ey < 0 || (ey == 0 && ex > 0);
+    dx[k] = -ey * SUB, dy[k] = ex * SUB;
+    at0[k] = -(X[k]) * -ey + -(Y[k]) * ex + (top_left ? 0 : -1);  // at 0, 0; more than -1: inside
+    for (int s = 0; s < samples; s++) shift[s][k] = -ey * (int64_t)(f->j->sample_at[s][0] * SUB) + ex * (int64_t)(f->j->sample_at[s][1] * SUB);
+  }
+  for (int y = b.y0 & ~1; y < b.y1; y += 2) {
+    // Where the row can be inside: solved for each edge, so that wide boxes of thin triangles cost little.
+    double from = b.x0, to = b.x1;
+    for (int k = 0; k < 3; k++) {
+      double top = (double)at0[k] + (double)dy[k] * y, high = fmax(top, top + (double)dy[k] * 2);  // the most of the edge in these two rows
+      if (dx[k] > 0) from = fmax(from, floor(-high / (double)dx[k]) - 2);
+      else if (dx[k] < 0) to = fmin(to, ceil(high / -(double)dx[k]) + 2);
+      else if (high < 0) to = from;
+    }
+    for (int x = (int)from & ~1; x < to; x += 2) {
+      uint32_t cover[4] = {0, 0, 0, 0}, any = 0;
+      for (int i = 0; i < 4; i++) {
+        int px = x + (i & 1), py = y + (i >> 1);
+        if (px < b.x0 || px >= b.x1 || py < b.y0 || py >= b.y1) continue;
+        for (int s = 0; s < samples; s++) {
+          int64_t e0 = at0[0] + dx[0] * px + dy[0] * py + shift[s][0], e1 = at0[1] + dx[1] * px + dy[1] * py + shift[s][1], e2 = at0[2] + dx[2] * px + dy[2] * py + shift[s][2];
+          if ((e0 | e1 | e2) >= 0) cover[i] |= 1u << s;
+        }
+        any |= cover[i];
+      }
+      if (any) quad(f, x, y, cover);
+    }
+  }
+}
+// One pixel for every step along the longer direction, without the last end.
+static void line(Fill *f, const Vertex *va, const Vertex *vb) {
+  const GxDraw *d = f->j->d;
+  Corner a = corner(d, va), b = corner(d, vb);
+  double dx = b.x - a.x, dy = b.y - a.y, len = fabs(dx) > fabs(dy) ? dx : dy, square = dx * dx + dy * dy;
+  if (!(square > 0) || !isfinite(square)) return;
+  bool wide = fabs(dx) > fabs(dy);
+  f->ox = a.x, f->oy = a.y;
+#define ALONG(v0, v1) ((Plane){((v1) - (v0)) * dx / square, ((v1) - (v0)) * dy / square, (v0)})
+  f->pw = ALONG(a.iw, b.iw), f->pz = ALONG(a.z, b.z);
+  const GxLink *l = d->link;
+  for (int k = 0; l && k < l->nvaryings; k++) {
+    bool deep = l->varying[k].mode == GX_PERSPECTIVE;
+    if (l->varying[k].mode != GX_FLAT) f->pv[k] = ALONG(va->v[k].f * (deep ? a.iw : 1), vb->v[k].f * (deep ? b.iw : 1));
+  }
+  Box box = box_of(f, va->viewport);
+  double from = wide ? a.x : a.y, to = from + len;
+  int step = len > 0 ? 1 : -1, first = step > 0 ? (int)ceil(from - 0.5) : (int)floor(from - 0.5), last = step > 0 ? (int)ceil(to - 0.5) : (int)floor(to - 0.5);
+  int lo = wide ? box.x0 : box.y0, hi = wide ? box.x1 : box.y1;
+  if (step > 0) { if (first < lo) first = lo; if (last > hi) last = hi; } else { if (first >= hi) first = hi - 1; if (last < lo - 1) last = lo - 1; }
+  uint32_t all = (1u << f->j->samples) - 1;
+  for (int k = first; (last - k) * step > 0; k += step) {
+    double t = (k + 0.5 - from) / len;
+    int o = (int)floor(wide ? a.y + dy * t : a.x + dx * t), x = wide ? k : o, y = wide ? o : k;
+    if (x < box.x0 || x >= box.x1 || y < box.y0 || y >= box.y1) continue;
+    uint32_t cover[4] = {0, 0, 0, 0};
+    cover[(x & 1) | (y & 1) << 1] = all;
+    quad(f, x & ~1, y & ~1, cover);
+  }
+}
+static void point(Fill *f, const Vertex *v) {
+  const GxDraw *d = f->j->d;
+  if (!(v->p[3] > 0) || v->p[2] < 0 || v->p[2] > v->p[3]) return;
+  Corner c = corner(d, v);
+  double size = v->size > 511 ? 511 : v->size, half = size / 2;
+  if (!(size > 0) || !isfinite(c.x) || !isfinite(c.y)) return;
+  on_layer(f, v);
+  constant_planes(f, &c);
+  f->flat = v, f->facing = true, f->is_point = true;
+  f->point[0] = (float)(c.x - half), f->point[1] = (float)(c.y - half), f->point[2] = (float)size;
+  Box b = box_of(f, v->viewport);
+  if (c.x - half - 1 > b.x0) b.x0 = (int)fmin(c.x - half - 1, b.x1);
+  if (c.y - half - 1 > b.y0) b.y0 = (int)fmin(c.y - half - 1, b.y1);
+  if (c.x + half + 1 < b.x1) b.x1 = (int)ceil(fmax(c.x + half + 1, b.x0));
+  if (c.y + half + 1 < b.y1) b.y1 = (int)ceil(fmax(c.y + half + 1, b.y0));
+  for (int y = b.y0 & ~1; y < b.y1; y += 2) for (int x = b.x0 & ~1; x < b.x1; x += 2) {
+    uint32_t cover[4] = {0, 0, 0, 0}, any = 0;
+    for (int i = 0; i < 4; i++) {
+      int px = x + (i & 1), py = y + (i >> 1);
+      if (px < b.x0 || px >= b.x1 || py < b.y0 || py >= b.y1) continue;
+      for (int s = 0; s < f->j->samples; s++) {
+        double sx = px + f->j->sample_at[s][0] - (c.x - half), sy = py + f->j->sample_at[s][1] - (c.y - half);
+        if (sx >= 0 && sx < size && sy >= 0 && sy < size) cover[i] |= 1u << s;
+      }
+      any |= cover[i];
+    }
+    if (any) quad(f, x, y, cover);
+  }
+}
+
+// ---- Cutting ----
+enum { PLANES = 7 + 8, MOST = 3 + PLANES };
+static float side(const GxDraw *d, const Vertex *v, int n) {  // how far inside of a plane
+  static const float guard = 64;  // far outside the screen, so that few are cut and all fit in the numbers of the edges
+  switch (n) {
+    case 0: return v->p[3] - 1e-7f;
+    case 1: return d->clamp_depth ? 1 : v->p[2];
+    case 2: return d->clamp_depth ? 1 : v->p[3] - v->p[2];
+    case 3: return guard * v->p[3] + v->p[0];
+    case 4: return guard * v->p[3] - v->p[0];
+    case 5: return guard * v->p[3] + v->p[1];
+    case 6: return guard * v->p[3] - v->p[1];
+    default: return v->clip[n - 7];
+  }
+}
+static void between(const Job *j, Vertex *out, const Vertex *a, const Vertex *b, float t) {
+  *out = *a;
+  for (int k = 0; k < 4; k++) out->p[k] = a->p[k] + (b->p[k] - a->p[k]) * t;
+  for (int k = 0; k < 8; k++) out->clip[k] = a->clip[k] + (b->clip[k] - a->clip[k]) * t;
+  for (int k = 0; k < j->nvaryings; k++) out->v[k].f = j->d->link->varying[k].mode == GX_FLAT ? a->v[k].f : a->v[k].f + (b->v[k].f - a->v[k].f) * t;
+}
+static void primitive(Fill *f, const Vertex *const *in, int corners) {
+  const Job *j = f->j;
+  const GxDraw *d = j->d;
+  int planes = 7 + (d->link ? d->link->nclips : 0);
+  unsigned out = 0;
+  for (int n = 0; n < planes; n++) {
+    int outside = 0;
+    for (int k = 0; k < corners; k++) outside += !(side(d, in[k], n) >= 0);
+    if (outside == corners) return;
+    if (outside) out |= 1u << n;
+  }
+  if (!out) {
+    if (corners == 3) triangle(f, in[0], in[1], in[2], in[0]);
+    else { f->flat = in[0], f->facing = true, f->is_point = false; on_layer(f, in[0]); line(f, in[0], in[1]); }
+    return;
+  }
+  char room[2][(sizeof(Vertex) + MAX_VARYINGS * 4) * MOST] __attribute__((aligned(16)));
+#define AT(which, k) ((Vertex *)(void *)(room[which] + j->vertex_size * (size_t)(k)))
+  int now = 0, n = corners;
+  for (int k = 0; k < corners; k++) memcpy(AT(0, k), in[k], j->vertex_size);
+  for (int p = 0; p < planes && n; p++) {
+    if (!(out >> p & 1)) continue;
+    int made = 0;
+    for (int k = 0; k < n; k++) {
+      const Vertex *a = AT(now, k), *b = AT(now, (k + 1) % n);
+      float sa = side(d, a, p), sb = side(d, b, p);
+      if (sa >= 0 && (corners == 3 || k < 2)) memcpy(AT(!now, made++), a, j->vertex_size);
+      if ((sa >= 0) != (sb >= 0) && !(corners == 2 && k == 1)) {
+        Vertex *v = AT(!now, made++);
+        if (sa >= 0) between(j, v, a, b, sa / (sa - sb)); else between(j, v, b, a, sb / (sb - sa));  // the same point from both sides
+      }
+    }
+    now = !now, n = made;
+  }
+  if (corners == 3) for (int k = 2; k < n; k++) triangle(f, AT(now, 0), AT(now, k - 1), AT(now, k), in[0]);
+  else if (n >= 2) { f->flat = in[0], f->facing = true, f->is_point = false; on_layer(f, in[0]); line(f, AT(now, 0), AT(now, 1)); }
+}
+
+static void band(void *context, int n) {
+  Job *j = context;
+  const GxDraw *d = j->d;
+  Fill *f = malloc(sizeof *f);
+  f->j = j, f->n = 0, f->layer = 0, f->passed = 0, f->failed = NULL;
+  int rows = ((int)d->height / j->bands + 2) & ~1;  // whole quads
+  f->top = rows * n, f->bottom = n == j->bands - 1 ? (int)d->height : rows * (n + 1) < (int)d->height ? rows * (n + 1) : (int)d->height;
+  f->m = d->fragment ? take(d->fragment, LANES) : NULL;
+  if (f->m) tables(f->m, &d->fragment_table);
+#define V(k) vertex(j, j->index[k])
+  uint32_t count = j->nindex, at = 0, id = 0;
+  const uint32_t restart = 0xffffffff;
+  if (f->top < f->bottom) switch (d->primitive) {
+    case 0: for (uint32_t k = 0; k < count; k++) if (j->index[k] != restart) f->primitive = k, point(f, V(k)); break;
+    case 1: for (uint32_t k = 0; k + 1 < count && !f->failed; k += 2) { f->primitive = k / 2; const Vertex *v[2] = {V(k), V(k + 1)}; primitive(f, v, 2); } break;
+    case 3: for (uint32_t k = 0; k + 2 < count && !f->failed; k += 3) { f->primitive = k / 3; const Vertex *v[3] = {V(k), V(k + 1), V(k + 2)}; primitive(f, v, 3); } break;
+    case 2: case 4: {
+      uint32_t corners = d->primitive == 2 ? 2 : 3;
+      for (uint32_t k = 0; k < count && !f->failed; k++) {
+        if (j->index[k] == restart) { at = 0; continue; }
+        if (++at < corners) continue;
+        f->primitive = id++;
+        const Vertex *v[3] = {V(k - corners + 1), V(k - corners + 2), V(k)};
+        if (corners == 3 && !(at & 1)) { const Vertex *t = v[1]; v[1] = v[2]; v[2] = t; }  // every other one goes round the other way
+        primitive(f, v, (int)corners);
+      }
+      break;
+    }
+  }
+  flush(f);
+  if (f->m) give(f->m);
+  if (d->visible && f->passed) __atomic_fetch_add(d->visible, f->passed, __ATOMIC_RELAXED);
+  if (f->failed) j->failed = f->failed;
+  free(f);
+}
+const char *apxg_draw(const GxDraw *d) {
+  if (!d->count || !d->instances) return NULL;
+  Job j = {.d = d, .samples = d->samples ? d->samples : 1};
+  j.sample_at = d->sample_at ? d->sample_at : apxg_sample_positions(j.samples);
+  j.nvaryings = d->link ? d->link->nvaryings : 0;
+  j.vertex_size = sizeof(Vertex) + (size_t)j.nvaryings * 4;
+  int c = d->depth_compare;
+  j.monotone = d->depth.texture && !d->stencil_test && !(d->fragment && (d->fragment->writes_depth || d->fragment->early_tests)) && (c == 1 || c == 3 || (c < 7 && !d->depth_write)) && d->depth.texture->format->bytes >= 4 && d->depth.texture->format->number != 255;
+  // Which vertices: each once, when the indices lie close together.
+  uint32_t *index = malloc(sizeof *index * d->count), *ids, n = d->count;
+  if (d->indices) {
+    uint32_t least = UINT32_MAX, most = 0, stop = d->index_bytes == 2 ? 0xffff : 0xffffffff;
+    for (uint32_t k = 0; k < d->count; k++) {
+      uint32_t v = d->index_bytes == 2 ? ((const uint16_t *)d->indices)[k] : ((const uint32_t *)d->indices)[k];
+      index[k] = v == stop ? 0xffffffff : v;
+      if (v == stop) continue;
+      if (v < least) least = v;
+      if (v > most) most = v;
+    }
+    if (least > most) { free(index); return NULL; }
+    if (most - least < d->count * 2u + 64) {
+      n = most - least + 1;
+      ids = malloc(sizeof *ids * n);
+      for (uint32_t k = 0; k < n; k++) ids[k] = least + k + (uint32_t)d->base_vertex;
+      for (uint32_t k = 0; k < d->count; k++) if (index[k] != 0xffffffff) index[k] -= least;
+    } else {
+      ids = malloc(sizeof *ids * n);
+      for (uint32_t k = 0; k < n; k++) { ids[k] = index[k] == 0xffffffff ? least : index[k] + (uint32_t)d->base_vertex; if (index[k] != 0xffffffff) index[k] = k; }
+    }
+  } else {
+    ids = malloc(sizeof *ids * n);
+    for (uint32_t k = 0; k < n; k++) ids[k] = d->start + k, index[k] = k;
+  }
+  j.index = index, j.nindex = d->count, j.nvertices = n;
+  j.vertices = malloc(j.vertex_size * n);
+  for (uint32_t i = 0; i < d->instances && !j.failed; i++) {
+    j.instance = i;
+    shade_vertices(&j, ids, n, i);
+    if (j.failed || !d->rasterize || !d->link) continue;
+    // Threads only where they pay: by what the vertices span on the screen.
+    float x0 = 1, x1 = -1, y0 = 1, y1 = -1;
+    for (uint32_t k = 0; k < n; k++) {
+      const Vertex *v = vertex(&j, k);
+      if (!(v->p[3] > 0)) { x0 = y0 = -1, x1 = y1 = 1; break; }
+      float x = v->p[0] / v->p[3], y = v->p[1] / v->p[3];
+      x0 = fminf(x0, x), x1 = fmaxf(x1, x), y0 = fminf(y0, y), y1 = fmaxf(y1, y);
+    }
+    double area = fmax(0, fminf(x1, 1) - fmaxf(x0, -1)) * fmax(0, fminf(y1, 1) - fmaxf(y0, -1)) / 4 * d->width * d->height;
+    j.bands = area > 40000 && d->height >= 64 ? 8 : 1;
+    if (j.bands > 1) apxg_parallel(j.bands, band, &j); else band(&j, 0);
+  }
+  free(index); free(ids); free(j.vertices);
+  return j.failed;
+}
+
+// ---- Computing ----
+typedef struct { const GxDispatch *d; const char *failed; uint32_t total; } Groups;
+static void run_groups(void *context, int part) {
+  Groups *g = context;
+  const GxDispatch *d = g->d;
+  const GxProgram *p = d->program;
+  int lanes = (int)(d->group[0] * d->group[1] * d->group[2]);
+  GxMachine *m = take(p, lanes);
+  tables(m, &d->table);
+  size_t shared = (p->threadgroup_bytes + 15) & ~15u, places[31];
+  for (int k = 0; k < 31; k++) places[k] = shared, shared += (d->threadgroup_lengths[k] + 15) & ~15u;
+  uint8_t *group = shared ? aligned_alloc(16, shared) : NULL;
+  if (group) {
+    apxg_memory_add(group, shared);
+    for (int k = 0; k < p->nbindings; k++) if (p->bindings[k].role == GX_IN_THREADGROUP) {
+      uint32_t i = p->bindings[k].index;  // from 256 on: the program's own, at this place
+      fill64(m, p->bindings[k].slot, (uintptr_t)group + (i >= 256 ? i - 256 : i < 31 ? places[i] : 0));
+    }
+  }
+  uint32_t (*at)[3] = malloc(sizeof *at * (size_t)lanes), *ids = calloc((size_t)lanes, 4);
+  uint32_t from = (uint32_t)((uint64_t)g->total * (uint32_t)part / 8), to = (uint32_t)((uint64_t)g->total * ((uint32_t)part + 1) / 8);
+  for (uint32_t n = from; n < to && !g->failed; n++) {
+    uint32_t place[3] = {n % d->groups[0], n / d->groups[0] % d->groups[1], n / d->groups[0] / d->groups[1]};
+    uint32_t size[3];
+    for (int k = 0; k < 3; k++) { uint32_t left = d->grid[k] - place[k] * d->group[k]; size[k] = left < d->group[k] ? left : d->group[k]; }  // the last groups may be smaller
+    int count = (int)(size[0] * size[1] * size[2]);
+    m->lanes = count;
+    memset(m->live, 1, (size_t)count);
+    if (group) memset(group, 0, shared);
+    for (int i = 0; i < count; i++) {
+      uint32_t in[3] = {(uint32_t)i % size[0], (uint32_t)i / size[0] % size[1], (uint32_t)i / size[0] / size[1]};
+      for (int k = 0; k < 3; k++) at[i][k] = place[k] * d->group[k] + in[k];
+      ids[i] = at[i][0];
+    }
+    for (int k = 0; k < p->nbindings; k++) {
+      const GxBinding *b = &p->bindings[k];
+      uint32_t *c = apxg_column(m, b->slot);
+      int q = b->comp < 3 ? b->comp : 0;
+      switch (b->role) {
+        case GX_IN_THREAD_POSITION: for (int i = 0; i < count; i++) c[i] = at[i][q]; break;
+        case GX_IN_THREAD_IN_GROUP: for (int i = 0; i < count; i++) c[i] = at[i][q] - place[q] * d->group[q]; break;
+        case GX_IN_THREAD_INDEX: for (int i = 0; i < count; i++) c[i] = (uint32_t)i; break;
+        case GX_IN_GROUP_POSITION: fill(m, b->slot, place[q]); break;
+        case GX_IN_GRID_SIZE: fill(m, b->slot, d->grid[q]); break;
+        case GX_IN_GROUP_SIZE: fill(m, b->slot, b->index ? size[q] : d->group[q]); break;  // index 1: of this group
+        case GX_IN_GROUP_COUNT: fill(m, b->slot, d->groups[q]); break;
+        default: break;
+      }
+    }
+    fetch(m, d->attributes, d->layouts, &d->table, ids, 0, 0, (const uint32_t (*)[3])at);
+    apxg_run(m);
+    if (m->failed) g->failed = m->failed;
+  }
+  give(m);
+  if (group) apxg_memory_remove(group);
+  free(group); free(at); free(ids);
+}
+const char *apxg_dispatch(const GxDispatch *d) {
+  Groups g = {d, NULL, d->groups[0] * d->groups[1] * d->groups[2]};
+  if (!g.total || !d->group[0] || !d->group[1] || !d->group[2]) return NULL;
+  if (g.total >= 8) apxg_parallel(8, run_groups, &g);
+  else for (int k = 0; k < 8; k++) run_groups(&g, k);
+  return g.failed;
+}
+
+// ---- Whole targets ----
+void apxg_clear(const GxTarget *t, uint32_t layers, const GxColor *color, double depth, uint32_t stencil, int what) {
+  const GxTexture *x = t->texture;
+  uint32_t w = apxg_mip(x->width, t->level) * x->samples, h = apxg_mip(x->height, t->level);
+  size_t bytes = x->format->bytes;
+  for (uint32_t l = 0; l < layers; l++) {
+    uint8_t *first = apxg_texel(x, t->level, 0, 0, t->slice + l, 0);
+    uint8_t value[16] = {0};
+    bool whole = what & 1 || (what & 2 && !x->format->stencil) || (what & 4 && !x->format->depth && bytes == 1);
+    if (what & 1) apxg_store(x->format, value, color);
+    if (what & 2) apxg_store_depth(x->format, value, (float)depth);
+    if (what & 4) *apxg_stencil_at(x->format, value) = (uint8_t)stencil;
+    for (uint32_t k = 0; k < w; k++) {
+      if (whole) memcpy(first + bytes * k, value, bytes);
+      else {
+        if (what & 2) apxg_store_depth(x->format, first + bytes * k, (float)depth);
+        if (what & 4) *apxg_stencil_at(x->format, first + bytes * k) = (uint8_t)stencil;
+      }
+    }
+    for (uint32_t y = 1; y < h; y++) {
+      uint8_t *row = first + x->level[t->level].row * y;
+      if (whole) memcpy(row, first, bytes * w);
+      else for (uint32_t k = 0; k < w; k++) {
+        if (what & 2) apxg_store_depth(x->format, row + bytes * k, (float)depth);
+        if (what & 4) *apxg_stencil_at(x->format, row + bytes * k) = (uint8_t)stencil;
+      }
+    }
+  }
+}
+void apxg_resolve(const GxTarget *from, const GxTarget *to, uint32_t layers, int filter, int what) {
+  const GxTexture *a = from->texture, *b = to->texture;
+  uint32_t w = apxg_mip(b->width, to->level), h = apxg_mip(b->height, to->level);
+  for (uint32_t l = 0; l < layers; l++) for (uint32_t y = 0; y < h && y < a->height; y++) for (uint32_t x = 0; x < w && x < a->width; x++) {
+    uint8_t *in = apxg_texel(a, from->level, x, y, from->slice + l, 0), *out = apxg_texel(b, to->level, x, y, to->slice + l, 0);
+    if (what & 2) {
+      float z = apxg_load_depth(a->format, in);
+      for (int s = 1; filter && s < a->samples; s++) { float v = apxg_load_depth(a->format, in + a->format->bytes * s); z = filter == 1 ? fminf(z, v) : fmaxf(z, v); }
+      apxg_store_depth(b->format, out, z);
+    }
+    if (what & 4) *apxg_stencil_at(b->format, out) = *apxg_stencil_at(a->format, in);
+    if (what & 1) {
+      GxColor sum, one;
+      apxg_load(a->format, in, &sum);
+      if (a->format->cls == GX_FLOAT) {
+        for (int s = 1; s < a->samples; s++) { apxg_load(a->format, in + a->format->bytes * s, &one); for (int k = 0; k < 4; k++) sum.f[k] += one.f[k]; }
+        for (int k = 0; k < 4; k++) sum.f[k] /= (float)a->samples;
+      }
+      apxg_store(b->format, out, &sum);
+    }
+  }
+}
+void apxg_mipmaps(const GxTexture *t) {
+  for (int l = 1; l < t->levels; l++) {
+    uint32_t w = apxg_mip(t->width, l), h = apxg_mip(t->height, l), z = t->type == GX_3D ? apxg_mip(t->depth, l) : t->slices;
+    uint32_t pw = apxg_mip(t->width, l - 1), ph = apxg_mip(t->height, l - 1), pz = t->type == GX_3D ? apxg_mip(t->depth, l - 1) : 1;
+    for (uint32_t k = 0; k < z; k++) for (uint32_t y = 0; y < h; y++) for (uint32_t x = 0; x < w; x++) {
+      // The mean of what lies under the pixel: two by two, or up to three where the size is odd.
+      GxColor sum = {.f = {0, 0, 0, 0}}, one;
+      float total = 0;
+      double x0 = (double)x * pw / w, x1 = (double)(x + 1) * pw / w, y0 = (double)y * ph / h, y1 = (double)(y + 1) * ph / h;
+      double z0 = t->type == GX_3D ? (double)k * pz / z : 0, z1 = t->type == GX_3D ? (double)(k + 1) * pz / z : 1;
+      for (uint32_t c = (uint32_t)z0; c < z1; c++) for (uint32_t b = (uint32_t)y0; b < y1; b++) for (uint32_t a = (uint32_t)x0; a < x1; a++) {
+        float share = (float)((fmin(a + 1, x1) - fmax(a, x0)) * (fmin(b + 1, y1) - fmax(b, y0)) * (fmin(c + 1, z1) - fmax(c, z0)));
+        apxg_load(t->format, apxg_texel(t, (unsigned)l - 1, a, b, t->type == GX_3D ? c : k, 0), &one);
+        for (int n = 0; n < 4; n++) sum.f[n] += one.f[n] * share;
+        total += share;
+      }
+      for (int n = 0; n < 4; n++) sum.f[n] /= total;
+      apxg_store(t->format, apxg_texel(t, (unsigned)l, x, y, k, 0), &sum);
+    }
+  }
+}

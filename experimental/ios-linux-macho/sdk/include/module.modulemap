@@ -187,3 +187,5 @@ module MediaPlayer [system] { umbrella header "MediaPlayer/MediaPlayer.h" export
 module CoreHaptics [system] { umbrella header "CoreHaptics/CoreHaptics.h" export * module * { export * } }
 module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * { export * } }
 module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }
+module Metal [system] { umbrella header "Metal/Metal.h" export * module * { export * } }
+module MetalKit [system] { umbrella header "MetalKit/MetalKit.h" export * module * { export * } }

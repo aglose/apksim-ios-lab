@@ -844,6 +844,7 @@ static const char usage[] =
     "  --fresh                        start with empty app data\n"
     "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
+    "  --ios-metal on|off             a device for Metal: always, or never; else unless the app brings compiled shaders\n"
     "  --timeout SEC                  end with status 124 after that long\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
 
@@ -922,7 +923,7 @@ int main(int argc, char **argv) {
     static const struct { const char *opt, *param; } options[] = {
         {"--device", "device"}, {"--ios-device", "device"}, {"--appearance", "appearance"}, {"--locale", "locale"},
         {"--timezone", "timezone"}, {"--location", "location"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
-        {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
+        {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
         {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}};
     size_t k = 0, count = sizeof options / sizeof *options;
