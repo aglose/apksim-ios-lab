@@ -87,7 +87,7 @@ final class _ApxFocusBox<V: Hashable>: _ApxLocation<V> {
     if _apxSame(was, v) { return }
     owner?.invalidate(t); applyLater()
   }
-  func applyLater() { owner?.context.host.after(.presentation) { [weak self] in self?.apply() } }
+  func applyLater() { owner?.after(.presentation) { [weak self] in self?.apply() } }
   func apply() {
     links.removeAll { $0.link == nil }
     let all = links.compactMap(\.link)

@@ -97,10 +97,10 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     ui.moved = { [weak self] in self?.moved() }
     ui.changed = { [weak self] p in self?.change(p) }
     ui.target = { [weak self] to, v in
-      guard let self else { return to }
+      guard let self, self.isAlive else { return to }
       self.velocity = CGVector(dx: v.x * 1000, dy: v.y * 1000); return self.hooks.reduce(to) { $1.target(self, $0, velocity: v) }
     }
-    ui.rested = { [weak self] in if let self, self.wanted != nil { self.settle(animated: false) } }
+    ui.rested = { [weak self] in if let self, self.isAlive, self.wanted != nil { self.settle(animated: false) } }
   }
   /// Several views stand along the axis. UNDOCUMENTED: a horizontal one puts them side by side.
   func take<C: View>(_ c: C, axes: Axis.Set, indicators: Bool, _ cx: _ApxContext) {
@@ -246,7 +246,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   /// Where it was when the finger came, and points per second at the end of a drag.
   private(set) var dragFrom = CGPoint.zero, velocity: CGVector?
   private func change(_ p: ScrollPhase) {
-    if p == phase { return }
+    if p == phase || !isAlive { return }
     if p == .interacting { dragFrom = ui.offset; velocity = nil; wanted = nil }        // the finger has it now: no way back to what the app asked for
     let was = phase
     phase = p
@@ -263,7 +263,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     guard axes.contains(vertical ? .vertical : .horizontal) else { return -1e9 ... 1e9 }
     let o = isPlaced ? ui.offset : CGPoint(x: 0, y: 0)
     let from = vertical ? o.y - at.y : o.x - at.x
-    return from ... from + (vertical ? z.height : z.width)
+    return from ... from + max(0, vertical ? z.height : z.width)
   }
   /// Of a node below, in the coordinates of the content.
   func origin(of n: _ApxNode) -> CGPoint {
@@ -301,7 +301,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   func go(_ g: Goal, _ anchor: UnitPoint?, _ t: Transaction) {
     wanted = (g, anchor); tries = 0
     let animated = t.animation != nil && !t.disablesAnimations && isPlaced
-    context.host.after(.presentation) { [weak self] in if let self, self.isAlive, self.isPlaced { self.settle(animated: animated) } }
+    after(.presentation) { [weak self] in if let self, self.isAlive, self.isPlaced { self.settle(animated: animated) } }
   }
   private func settle(animated: Bool) {
     guard let w = wanted else { return }

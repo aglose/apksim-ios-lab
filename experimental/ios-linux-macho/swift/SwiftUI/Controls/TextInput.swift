@@ -259,7 +259,7 @@ extension _ApxFieldNode {
   func began() {
     _apxFieldInUse = self
     link?.changed(true); editor.editing(true)
-    context.host.after(.presentation) { [weak self] in if let self, self.isAlive, self.responder.isFirstResponder { self.comeIntoSight() } }
+    after(.presentation) { [weak self] in if let self, self.isAlive, self.responder.isFirstResponder { self.comeIntoSight() } }
   }
   /// UNDOCUMENTED: with the least move, and a little room below it.
   func comeIntoSight() {
@@ -279,7 +279,7 @@ extension _ApxFieldNode {
     let asked = link?.requests
     takeIn()                                                   // the actions read the value
     editor.commit(); context.environment.submits?.run(.text)
-    context.host.after(.presentation) { [weak self] in
+    after(.presentation) { [weak self] in
       if let self, self.isAlive, self.responder.isFirstResponder, self.link?.requests == asked { self.responder.resignFirstResponder() }
     }
   }
@@ -328,7 +328,7 @@ final class _ApxLineFieldNode: _ApxLeaf<_ApxTextInput>, _ApxFieldNode {
   private func typed() {
     if editor.source.waits { isTyped = true; return }
     editor.source.set(ui.text ?? "")
-    context.host.after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
+    after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
   }
   /// Typed, and not yet written.
   private var isTyped = false
@@ -336,7 +336,7 @@ final class _ApxLineFieldNode: _ApxLeaf<_ApxTextInput>, _ApxFieldNode {
   func ended() {
     takeIn()
     finished()
-    context.host.after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
+    after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
   }
   override func end() { link?.drop(self); ui.node = nil; super.end() }
   /// UNDOCUMENTED: the ideal width is that of the text or the prompt.
@@ -406,7 +406,7 @@ class _ApxTallFieldNode: _ApxLeaf<_ApxTextArea>, _ApxFieldNode {
     ui.hint.isHidden = !ui.text.isEmpty
     editor.source.set(ui.text)
     sizeChanged()
-    context.host.after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
+    after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
   }
   override func end() { link?.drop(self); ui.node = nil; super.end() }
   override func measure(_ p: ProposedViewSize) -> CGSize {
