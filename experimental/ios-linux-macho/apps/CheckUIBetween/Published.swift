@@ -17,6 +17,7 @@ struct AsPublished: View {
     case "Overflow": Overflow()
     case "DragAround": DragAround()
     case "EdgeSwipe": EdgeSwipe()
+    case "RowGestures": RowGestures()
     case "TagMenu": TagMenu()
     default: Text("no page \(name)")
     }
@@ -161,6 +162,31 @@ struct DragAround: View {
     }
   }
 }
+struct RowGestures: View {
+  @State private var kind = 0
+  @State private var said = "nothing"
+  @ViewBuilder func row(_ n: Int) -> some View {
+    let t = Text("row \(n)").frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
+    switch kind {
+    case 0: t.onTapGesture { said = "tap" }.onLongPressGesture { said = "long" }
+    case 1: t.onLongPressGesture(minimumDuration: 0.4) { said = "long" } onPressingChanged: { _ in }
+    case 2: t.onTapGesture(count: 2) { said = "twice" }.onTapGesture { said = "tap" }
+    case 3: t.gesture(LongPressGesture().onEnded { _ in said = "long" }.exclusively(before: TapGesture().onEnded { said = "tap" }))
+    case 4: t.onTapGesture { said = "tap" }.contextMenu { Button("Menu") {} }
+    case 5: t.simultaneousGesture(LongPressGesture().onEnded { _ in said = "long" }).onTapGesture { said = "tap" }
+    case 6: t.gesture(TapGesture(count: 2).onEnded { said = "twice" }.exclusively(before: TapGesture().onEnded { said = "tap" }))
+    case 7: t.textSelection(.enabled).onTapGesture { said = "tap" }.accessibilityAddTraits(.isButton)
+    case 8: t.gesture(LongPressGesture().exclusively(before: TapGesture()).onEnded { _ in said = "either" })
+    default: t.gesture(LongPressGesture(minimumDuration: 0.3).sequenced(before: DragGesture()).onEnded { _ in said = "moved" })
+    }
+  }
+  var body: some View {
+    VStack {
+      HStack { Text("kind \(kind): \(said)"); Button("Next") { kind += 1; said = "nothing" } }
+      ScrollView { VStack { ForEach(0 ..< 60) { row($0) } } }.id(kind)
+    }
+  }
+}
 struct EdgeSwipe: View {
   @State private var path = [1]
   @State private var said = "nothing"
@@ -183,7 +209,11 @@ struct TagMenu: View {
   @State private var maybe: String? = "grid"
   var body: some View {
     NavigationStack {
-      Text("as \(layout), \(maybe ?? "none")").navigationTitle("Files").toolbar {
+      VStack {
+        Text("as \(layout), \(maybe ?? "none")")
+        // The app is made for iOS 18, and is told that this is it.
+        Text("on \(UIDevice.current.systemVersion), \(ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 18, minorVersion: 1, patchVersion: 0)))")
+      }.navigationTitle("Files").toolbar {
         ToolbarItemGroup(placement: .topBarTrailing) {
           Menu("Layout", systemImage: "square.grid.2x2") {
             Picker("Layout", selection: $layout) { Text("List").asXcode(tag: "list"); Text("Grid").asXcode(tag: "grid") }

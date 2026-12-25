@@ -266,7 +266,8 @@ final class _ApxEither<A, B>: _ApxMachine<ExclusiveGesture<A, B>.Value> where A:
   /// What the second one says is not told before the first has failed.
   private var held: [(Bool, () -> Void)] = [], told = 0
   init(_ x: _ApxMachine<A.Value>, _ y: _ApxMachine<B.Value>) { a = x; b = y }
-  override var isTentative: Bool { a.stage == .failed ? b.isTentative : a.isTentative }
+  /// Also once the first has failed while the second has not decided: what the first said claims nothing for that one.
+  override var isTentative: Bool { a.stage == .failed ? b.stage == .possible || b.isTentative : a.isTentative }
   override var due: Double? { [a.due, b.due].compactMap { $0 }.min() }
   override var taps: Int { max(a.taps, b.taps) }
   override func feed(_ f: _ApxFingers) {

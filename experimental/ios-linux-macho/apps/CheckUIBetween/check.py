@@ -285,6 +285,20 @@ def drag_around(app):
     app.wait_text("dragged left")
 
 
+def row_gestures(app):
+    """Rows with gestures that a scroll takes over from, whatever they are."""
+    page(app, "RowGestures")
+    w, h = app.pixels()[:2]
+    for kind in range(10):
+        before = app.wait_text(f"kind {kind}: nothing") and app.wait_text("row 0").rect[1]
+        app.cmd(f"drag {w // 2} {h * 2 // 3} {w // 2} {h // 3} 300")
+        app.settle()
+        after = app.find("row 0")
+        app.expect(not after or after.rect[1] < before - h // 6, f"kind {kind} scrolls: {before} to {after and after.rect[1]}")
+        app.wait_text(f"kind {kind}: nothing")
+        app.tap_text("Next")
+
+
 def edge_swipe(app):
     page(app, "EdgeSwipe")
     row = app.wait_text("line 5").rect
@@ -300,6 +314,7 @@ def edge_swipe(app):
 def tag_menu(app):
     page(app, "TagMenu")
     app.wait_text("as list, grid")
+    app.wait_text("on 18.0, false")
     for button, choice, then in (("Layout", "Grid", "as grid, grid"), ("Maybe", "A list", "as grid, list")):
         app.tap_node(next(n for n in app.nodes() if n.desc == button))
         app.tap_text(choice)
@@ -309,5 +324,5 @@ def tag_menu(app):
 def check(app):
     app.wait_text("page none")
     for f in (delegates, chores, drawings, numbers, barred, row_sheet, shared, kept, swiped, heads, converted, tabs, wrapped, frames, typing,
-              low_sheet, outline, split_styles, overflow, drag_around, edge_swipe, tag_menu):
+              low_sheet, outline, split_styles, overflow, drag_around, row_gestures, edge_swipe, tag_menu):
         f(app)
