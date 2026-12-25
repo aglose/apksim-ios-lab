@@ -49,5 +49,5 @@ The documentation gives few numbers. What follows is from its pictures or chosen
 ## Checks
 
 `CheckCharts` has 29 pages. Its check measures bars, stacks, curves, sectors and scales in pixels, reads the labels, touches, scrolls and animates
-the charts, gives them no data, single values and numbers that are none, and compares the gaps. Its pictures of each page, and of five in the dark, are in `build/shots`. `swift/wanted/coverage.py` compares the
-names: all 131 that the two apps import are there.
+the charts, gives them no data, single values and numbers that are none, and compares the gaps. Its pictures of each page, and of five in the dark,
+are in `build/shots`. `swift/wanted/coverage.py` compares the names: all 131 that the two apps import are there.
