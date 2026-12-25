@@ -39,7 +39,7 @@ KNOWN = {".cxx_destruct", "rangeCount", "_indexOfRangeContainingIndex:", "getObj
 def headers():
     """{class: {"-selector"}}, {class: superclass}, {setters of all properties}."""
     names = re.findall(r"^module (\w+) \[system\] \{ umbrella", (SDK / "module.modulemap").read_text(), re.M)
-    source = "".join(f"#import <{n}/{n}.h>\n" for n in names) + "#import <UIKit/UIGestureRecognizerSubclass.h>\n#import <objc/runtime.h>\n"
+    source = "".join(f"#import <{n}/{n}.h>\n" for n in names) + "#import <UIKit/UIGestureRecognizerSubclass.h>\n#import <CoreImage/CIFilterBuiltins.h>\n#import <objc/runtime.h>\n"
     r = subprocess.run([LLVM + "clang", "-target", "arm64-apple-ios15.0", "-fblocks", "-w", "-isysroot", SDK.parent, "-isystem", SDK, "-x",
                         "objective-c", "-fsyntax-only", "-fno-color-diagnostics", "-Xclang", "-ast-dump", "-"],
                        input=source, capture_output=True, text=True)
