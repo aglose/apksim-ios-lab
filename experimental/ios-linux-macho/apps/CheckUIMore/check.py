@@ -372,6 +372,12 @@ def unseen(app):
     app.wait_text("values true true true true true")
 
 
+def unused(app, key):
+    """A shortcut that nothing takes goes to the text field that is in use, and there is none."""
+    said = app.raw(f"key {key} meta")
+    app.expect("no focused text input" in said, f"nothing takes {key}: {said}")
+
+
 def middle(app, text):
     x1, y1, x2, y2 = app.wait_text(text).rect
     return (x1 + x2) // 2, (y1 + y2) // 2
@@ -419,7 +425,7 @@ def leaving(app):
                 app.cmd(f"touch down {(n_.rect[0] + n_.rect[2]) // 2} {(n_.rect[1] + n_.rect[3]) // 2}")
         app.wait_text(f"rounds {n + 1}")
         if held:
-            app.cmd("touch cancel")
+            app.cmd(f"touch cancel {x} {y}")
         app.settle()
         for gone in ("the menu", "one", "an alert", "a dialog", "a sheet", "a popover", "line 0", "held", "in it", "Cancel", "over"):
             app.no_text(gone)
@@ -456,7 +462,7 @@ def documents(app):
         app.wait_text(f"text <{text}>")
         app.settle()
     was = int(re.search(r"\d+", app.find(re.compile("^jumps ")).text)[0])
-    app.cmd("key j meta")  # its commands are replaced by others
+    unused(app, "j")  # its commands are replaced by others
     app.cmd("key t meta")
     app.wait_text(f"jumps {was + 10}")
     app.shot("document")
@@ -476,8 +482,8 @@ def documents(app):
     app.tap_text("Untitled")
     app.wait_text("file Untitled.txt read only")
     app.tap_text("add")
-    app.cmd("key j meta")  # its commands are removed
-    app.cmd("key t meta")
+    unused(app, "j")  # its commands are removed
+    unused(app, "t")
     app.settle()
     app.wait_text("text <aaa>")
     app.wait_text(f"jumps {was + 10}")

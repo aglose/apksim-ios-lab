@@ -18,7 +18,7 @@ struct Documents: View {
   @AppStorage("documents") private var kind = ""
   var body: some View { VStack { Text("documents " + kind); Button("values") { kind = "values" }; Button("references") { kind = "references" }; Button("viewed") { kind = "viewed" }; Button("spoil") { spoil() } } }
   /// A file that no document can be read from.
-  private func spoil() { try? Data("no lines".utf8).write(to: .documentsDirectory.appending(path: "Broken.json")); kind = "references" }
+  private func spoil() { try? Data("no lines".utf8).write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Broken.json")); kind = "references" }
 }
 struct Leaves: View { @AppStorage("documents") private var kind = ""; var body: some View { Button("leave") { kind = "" }; Text(kind.isEmpty ? "left" : "stays") } }
 

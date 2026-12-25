@@ -108,14 +108,17 @@ NSNotificationName const UIDocumentStateChangedNotification = @"UIDocumentStateC
 - (void)openWithCompletionHandler:(void (^)(BOOL))completion {
   [self _apxRead:self.fileURL then:^(BOOL ok) {
     if (ok) {
-      [NSFileCoordinator addFilePresenter:self];
-      [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationDidEnterBackgroundNotification object:nil];
-      [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+      [self _apxOpened];
       [self updateChangeCount:UIDocumentChangeCleared];
       [self _apxState:UIDocumentStateNormal];
     }
     if (completion) completion(ok);
   }];
+}
+- (void)_apxOpened {
+  [NSFileCoordinator addFilePresenter:self];
+  [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationDidEnterBackgroundNotification object:nil];
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
 }
 - (void)_apxBackground { [self autosaveWithCompletionHandler:nil]; }
 - (void)closeWithCompletionHandler:(void (^)(BOOL))completion {
@@ -227,7 +230,7 @@ static void autosave(void *context) {
       UIDocumentState state = self->_state & ~UIDocumentStateSavingError;
       if (operation == UIDocumentSaveForCreating && state & UIDocumentStateClosed) {  // a new document is open once it is saved
         state &= ~UIDocumentStateClosed;
-        [NSFileCoordinator addFilePresenter:self];
+        [self _apxOpened];
       }
       [self _apxState:state];
     }
