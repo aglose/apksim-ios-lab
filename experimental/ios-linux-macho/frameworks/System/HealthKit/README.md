@@ -18,6 +18,11 @@ was deleted, for anchored queries. The app's own samples have the app as their s
     health steps 500 | heart-rate 64 | energy 40 | distance 800        now, or over the last minute
     health status | clear | grant | deny
 
+`--health` counts as said before anything else: before the app's first question about rights and before other `health` commands.
+A record that cannot be read (damage, or a type of a newer runner) is left out with a line in the log, and stays in the file.
+A correlation holds the store's own samples. One of them that is deleted leaves it, and a newer version (`HKMetadataKeySyncIdentifier`)
+takes the old one's place there and in workouts; a newer correlation takes the parts that came with the old one with it.
+
 A type is called as in the documentation, without `HKQuantityTypeIdentifier`. A date is ISO 8601 or seconds from now.
 
 ## Rights
@@ -29,9 +34,10 @@ the text in Info.plist asking raises an exception. `permission grant|revoke|rese
 ## Queries and workouts
 
 Sample, statistics, statistics collection, anchored, observer, source, correlation, activity summary, series and route queries, with
-sort descriptors, limits, all of the predicates that go with what is there, and the updates of those that go on. A sample that
+sort descriptors, limits, the predicates that go with what is there (in a format of the app's own, the documented key paths but those
+for the statistics of a workout, which are a gap), and the updates of those that go on. A sample that
 crosses the border between two days is shared out by time. `HKLiveWorkoutBuilder` has no sensors: its data source collects what
-comes into the store while the session runs, so the control command drives it.
+comes into the store and ended while the session ran, not in a pause or before, so the control command drives it.
 
 ## Not there
 
@@ -45,7 +51,9 @@ comes into the store while the session runs, so the control command drives it.
 
 The documentation does not say these; the code calls them UNDOCUMENTED: the unit of a few newer types (effort scores, breathing
 disturbances, RMSSD, hip), the strings of the metadata keys, which source counts where two overlap (the phone's, then the one that
-began first), the resting rate in `splitTotalEnergy` (1 kcal a minute), and the earliest date.
+began first), the weight of a reading of one moment beside those that last (as the mean of those), which samples a live workout takes (by their
+end), the resting rate in `splitTotalEnergy` (1 kcal a minute), and the earliest date.
 
 `apps/CheckHealth` uses it as a fitness app does: refusing and allowing, live totals, a workout with a pause and a route,
-values and units, and the same data after a restart. Nothing was compared with a device.
+values and units, and the same data after a restart. `apps/CheckHealthStore` goes through correlations, versions, deletions, pauses,
+anchors over a restart and a damaged file. Nothing was compared with a device.

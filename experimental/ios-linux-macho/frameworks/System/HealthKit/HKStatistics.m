@@ -8,17 +8,25 @@ static NSDictionary *calculate(NSArray<ApxHKPoint *> *points, HKQuantityType *ty
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
   if (!points.count) return d;
   HKQuantityAggregationStyle style = type.aggregationStyle;
-  double min = INFINITY, max = -INFINITY, sum = 0, time = 0, weighted = 0;
+  double min = INFINITY, max = -INFINITY, sum = 0, time = 0, weighted = 0, moments = 0;
+  NSUInteger instants = 0;  // readings of one moment
   for (ApxHKPoint *p in points) {
     double seconds = [p.end timeIntervalSinceDate:p.start], v = p.value;
     min = fmin(min, v);
     max = fmax(max, v);
-    sum += style == HKQuantityAggregationStyleDiscreteEquivalentContinuousLevel ? pow(10, v / 10) : v;
-    weighted += (style == HKQuantityAggregationStyleDiscreteEquivalentContinuousLevel ? pow(10, v / 10) : v) * seconds;
+    double x = style == HKQuantityAggregationStyleDiscreteEquivalentContinuousLevel ? pow(10, v / 10) : v;
+    sum += x;
+    weighted += x * seconds;
     time += seconds;
+    if (!(seconds > 0)) moments += x, instants++;
   }
-  // By time where the type wants it and the samples have any; the equivalent level is that of the mean energy.
-  double mean = time > 0 && style != HKQuantityAggregationStyleDiscreteArithmetic ? weighted / time : sum / points.count;
+  // By time where the type wants it and the samples have any; the equivalent level is that of the mean energy. A reading of one
+  // moment counts as much as one that lasts as long as the others do on average (UNDOCUMENTED).
+  double mean = sum / points.count;
+  if (time > 0 && style != HKQuantityAggregationStyleDiscreteArithmetic) {
+    double each = time / (points.count - instants);
+    mean = (weighted + moments * each) / (time + instants * each);
+  }
   if (style == HKQuantityAggregationStyleDiscreteEquivalentContinuousLevel) mean = 10 * log10(mean);
   if (options & HKStatisticsOptionDiscreteAverage) d[@"average"] = quantity(type, mean);
   if (options & HKStatisticsOptionDiscreteMin) d[@"minimum"] = quantity(type, min);
@@ -190,6 +198,16 @@ VALUE(NSDateInterval, mostRecentQuantityDateInterval, "interval")
   while ([[self _apxStart:i + 1] compare:date] != NSOrderedDescending) i++;
   return i;
 }
+- (NSArray<NSNumber *> *)_apxIndexesOf:(HKSample *)s {
+  NSInteger from = [self _apxIndex:s.startDate], to = from;
+  if (!s.hasUndeterminedDuration && ![s.endDate isEqual:s.startDate]) {
+    to = [self _apxIndex:s.endDate];
+    if (to > from && [[self _apxStart:to] isEqual:s.endDate] && ((HKQuantitySample *)s).count == 1) to--;  // it ends where that one begins
+  }
+  NSMutableArray *all = [NSMutableArray array];
+  for (NSInteger i = from; i <= to; i++) [all addObject:@(i)];
+  return all;
+}
 - (instancetype)_initApx:(NSArray<HKQuantitySample *> *)samples type:(HKQuantityType *)type options:(HKStatisticsOptions)options
                   anchor:(NSDate *)anchor components:(NSDateComponents *)components {
   if (!(self = [super init])) return nil;
@@ -204,11 +222,9 @@ VALUE(NSDateInterval, mostRecentQuantityDateInterval, "interval")
   if (!(_length > 0)) ApxHKRaise(@"The interval components of a statistics collection must say how long an interval is");
   NSMutableDictionary<NSNumber *, NSMutableArray *> *parts = [NSMutableDictionary dictionary];
   for (HKQuantitySample *s in samples) {
-    NSInteger from = [self _apxIndex:s.startDate], to = [s.endDate isEqual:s.startDate] ? from : [self _apxIndex:s.endDate];
-    if (s.hasUndeterminedDuration) to = from;
-    for (NSInteger i = from; i <= to; i++) {
-      if (!parts[@(i)]) parts[@(i)] = [NSMutableArray array];
-      [parts[@(i)] addObject:s];
+    for (NSNumber *i in [self _apxIndexesOf:s]) {
+      if (!parts[i]) parts[i] = [NSMutableArray array];
+      [parts[i] addObject:s];
     }
   }
   for (NSNumber *i in parts) {

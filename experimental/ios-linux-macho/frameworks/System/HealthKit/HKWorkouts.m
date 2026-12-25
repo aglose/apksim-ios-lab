@@ -306,6 +306,9 @@ static HKWorkout *make(HKWorkoutActivityType type, NSDate *start, NSDate *end, N
 - (NSArray<NSString *> *)_apxSampleIDs {
   @synchronized(self) { return _sampleIDs.array.copy; }
 }
+- (BOOL)_apxHasSampleID:(NSString *)id {
+  @synchronized(self) { return [_sampleIDs containsObject:id]; }
+}
 - (void)_apxAddSampleIDs:(NSArray<NSString *> *)ids {
   @synchronized(self) { [_sampleIDs addObjectsFromArray:ids]; }
 }
@@ -560,10 +563,8 @@ static NSError *over(void) { return ApxHKError(HKErrorInvalidArgument, @"The bui
   } completion:completion];
 }
 - (NSError *)_apxAdd:(NSArray<HKSample *> *)samples {
-  for (HKSample *s in samples) {
-    NSError *no = mayNotShare(s.sampleType);
-    if (no) return no;
-  }
+  NSError *no;
+  if (!ApxHKMayShare(samples, &no)) return no;
   for (HKSample *s in samples) _samples[s.UUID] = s;
   return nil;
 }
@@ -702,6 +703,7 @@ static NSError *over(void) { return ApxHKError(HKErrorInvalidArgument, @"The bui
 @end
 @interface HKWorkoutSession ()
 - (dispatch_queue_t)_apxQueue;
+- (BOOL)_apxRanAt:(NSDate *)date;  // not in a pause, nor after its end
 @end
 @implementation HKLiveWorkoutBuilder {
   NSUInteger _seen;
@@ -730,12 +732,17 @@ static NSError *over(void) { return ApxHKError(HKErrorInvalidArgument, @"The bui
   }];
 }
 - (void)_apxCollect:(NSSet<HKSampleType *> *)types {
-  if (!_collecting || !_dataSource || _workoutSession.state == HKWorkoutSessionStatePaused) return;
+  if (!_collecting || !_dataSource) return;
   NSMutableSet *got = [NSMutableSet set];
   NSUInteger now = ApxHKAnchor();
+  // What was measured before it began, in a pause or after the end is not of this workout. A sample counts where it ends: one
+  // may cover the minute before.
+  NSPredicate *during = [NSPredicate predicateWithBlock:^BOOL(HKSample *s, NSDictionary *b) {
+    return [s.endDate compare:self.startDate] != NSOrderedAscending && (!self->_workoutSession || [self->_workoutSession _apxRanAt:s.endDate]);
+  }];
   for (HKQuantityType *t in _dataSource.typesToCollect) {
     if (![types containsObject:t]) continue;
-    NSArray *new = ApxHKSamples(t, [_dataSource _apxPredicate:t], _seen);
+    NSArray *new = [ApxHKSamples(t, [_dataSource _apxPredicate:t], _seen) filteredArrayUsingPredicate:during];
     BOOL ok;
     @synchronized(self) { ok = new.count && ![self _apxAdd:new]; }
     if (ok) [got addObject:t];
@@ -769,13 +776,23 @@ static __weak HKWorkoutSession *gCurrent;  // a second one ends the first
   HKLiveWorkoutBuilder *_builder;
   HKWorkoutSessionState _state;
   NSDate *_startDate, *_endDate;
+  NSMutableArray<NSDate *> *_pauses;  // the start and the end of each, the last perhaps without one
   dispatch_queue_t _queue;
 }
 @synthesize delegate = _delegate;
+- (BOOL)_apxRanAt:(NSDate *)date {
+  @synchronized(self) {
+    if (_endDate && [date compare:_endDate] == NSOrderedDescending) return NO;
+    for (NSUInteger i = 0; i < _pauses.count; i += 2)
+      if ([date compare:_pauses[i]] == NSOrderedDescending && (i + 1 == _pauses.count || [date compare:_pauses[i + 1]] == NSOrderedAscending)) return NO;
+    return YES;
+  }
+}
 - (instancetype)initWithHealthStore:(HKHealthStore *)healthStore configuration:(HKWorkoutConfiguration *)configuration error:(NSError **)error {
   if (!(self = [super init])) return nil;
   _configuration = [configuration copy];
   _state = HKWorkoutSessionStateNotStarted;
+  _pauses = [NSMutableArray array];
   _queue = dispatch_queue_create("HealthKit session", DISPATCH_QUEUE_SERIAL);
   _builder = [[HKLiveWorkoutBuilder alloc] initWithHealthStore:healthStore ?: [HKHealthStore new] configuration:_configuration device:[HKDevice localDevice]];
   [_builder _apxSetSession:self];
@@ -810,6 +827,7 @@ static __weak HKWorkoutSession *gCurrent;  // a second one ends the first
     if (![allowed containsObject:@(from)]) return;
     _state = to;
     if (to == HKWorkoutSessionStateRunning && !_startDate) _startDate = date;
+    if (to == HKWorkoutSessionStatePaused || from == HKWorkoutSessionStatePaused) [_pauses addObject:date];
     if (to == HKWorkoutSessionStateStopped || (to == HKWorkoutSessionStateEnded && !_endDate)) _endDate = date;
   }
   HKWorkoutEvent *e = event ? [HKWorkoutEvent workoutEventWithType:event date:date] : nil;
@@ -881,6 +899,23 @@ static void noWatch(Done completion) {
 @end
 
 // ---- Activity ----
+// The day of a summary, in a predicate of an app's own: it is compared with date components, in their calendar.
+@interface ApxHKDay : NSObject
+@end
+@implementation ApxHKDay {
+  HKActivitySummary *_summary;
+}
+- (instancetype)initWithSummary:(HKActivitySummary *)summary {
+  if ((self = [super init])) _summary = summary;
+  return self;
+}
+- (NSComparisonResult)compare:(NSDateComponents *)with {
+  if (![with isKindOfClass:[NSDateComponents class]]) ApxHKRaise(@"The day of an activity summary is compared with NSDateComponents, not %@", [with class]);
+  return [@(ApxHKDayOf([_summary dateComponentsForCalendar:with.calendar ?: [NSCalendar currentCalendar]])) compare:@(ApxHKDayOf(with))];
+}
+- (BOOL)isEqual:(id)with { return [with isKindOfClass:[NSDateComponents class]] && [self compare:with] == NSOrderedSame; }
+- (NSUInteger)hash { return 0; }
+@end
 @implementation HKActivitySummary {
   NSDate *_day;
 }
@@ -903,6 +938,7 @@ static void noWatch(Done completion) {
 - (void)setAppleExerciseTimeGoal:(HKQuantity *)goal { _exerciseTimeGoal = goal; }
 - (HKQuantity *)appleStandHoursGoal { return _standHoursGoal ?: [HKQuantity quantityWithUnit:[HKUnit countUnit] doubleValue:0]; }
 - (void)setAppleStandHoursGoal:(HKQuantity *)goal { _standHoursGoal = goal; }
+- (id)apxDateComponents { return [[ApxHKDay alloc] initWithSummary:self]; }  // for HKPredicateKeyPathDateComponents
 - (NSDateComponents *)dateComponentsForCalendar:(NSCalendar *)calendar {
   NSDateComponents *c = [calendar components:NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay
                                     fromDate:_day ?: [NSDate date]];

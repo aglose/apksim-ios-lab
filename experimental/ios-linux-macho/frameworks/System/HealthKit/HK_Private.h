@@ -54,6 +54,7 @@ id ApxHKDecode(id value);
 @interface HKObject () <ApxHKPlist> {
  @public
   NSUInteger _apxAnchor;  // of its saving; 0: not from the store
+  __weak HKCorrelation *_apxCorrelation;  // in the store: the one that it is a part of
 }
 - (void)_apxRead:(NSDictionary *)plist;
 - (void)_apxWrite:(NSMutableDictionary *)plist;
@@ -99,6 +100,7 @@ VALUE_OBJECT(HKActivityMoveModeObject)
                 duration:(NSTimeInterval)duration events:(NSArray<HKWorkoutEvent *> *)events
               activities:(NSArray<HKWorkoutActivity *> *)activities totals:(NSDictionary<NSString *, HKQuantity *> *)totals;
 - (NSArray<NSString *> *)_apxSampleIDs;  // of the samples that belong to it
+- (BOOL)_apxHasSampleID:(NSString *)id;
 - (void)_apxAddSampleIDs:(NSArray<NSString *> *)ids;
 @end
 NSTimeInterval ApxHKActiveTime(NSArray<HKWorkoutEvent *> *events, NSDate *start, NSDate *end);  // without the pauses
@@ -119,9 +121,11 @@ NSTimeInterval ApxHKActiveTime(NSArray<HKWorkoutEvent *> *events, NSDate *start,
 NSArray<__kindof HKSample *> *ApxHKSamples(HKSampleType *type, NSPredicate *predicate, NSUInteger anchor);
 NSArray<HKDeletedObject *> *ApxHKDeleted(HKSampleType *type, NSUInteger anchor);
 NSArray<HKSample *> *ApxHKSamplesOf(HKWorkout *workout, HKSampleType *type);
+HKWorkout *ApxHKWorkoutOf(HKObject *object);  // the first that it belongs to, or nil
 NSUInteger ApxHKAnchor(void);  // of the last change
 HKErrorCode ApxHKReadError(HKObjectType *type);  // 0: may be asked for
 BOOL ApxHKSave(NSArray<HKObject *> *objects, HKSourceRevision *source, HKWorkout *workout, NSError **error);
+BOOL ApxHKMayShare(NSArray<HKObject *> *objects, NSError **error);  // of a correlation, its parts
 // Calls it on some thread after each change, with the types that changed, until it is taken out.
 void ApxHKObserve(id owner, void (^changed)(NSSet<HKSampleType *> *types));
 void ApxHKUnobserve(id owner);
@@ -137,8 +141,10 @@ void ApxHKUnobserve(id owner);
                   anchor:(NSDate *)anchor components:(NSDateComponents *)components;
 - (HKStatistics *)_apxAt:(NSInteger)index;
 - (NSInteger)_apxIndex:(NSDate *)date;
+- (NSArray<NSNumber *> *)_apxIndexesOf:(HKSample *)sample;  // of the intervals that it is in
 @end
 void ApxHKCheckOptions(HKQuantityType *type, HKStatisticsOptions options);  // raises for those that the type cannot have
+NSInteger ApxHKDayOf(NSDateComponents *components);  // 20260131
 @interface HKActivitySummary ()
 + (NSArray<HKActivitySummary *> *)_apxAll;  // a day each, from the samples
 @end

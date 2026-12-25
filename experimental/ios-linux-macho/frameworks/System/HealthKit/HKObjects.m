@@ -232,6 +232,10 @@ static id objectOf(NSDictionary *p) {
   if (p[@"metadata"]) o->_metadata = ApxHKDecode(p[@"metadata"]);
   if (p[@"source"]) o->_sourceRevision = [HKSourceRevision _apxFromPlist:p[@"source"]];
   [o _apxRead:p];
+  if ([o isKindOfClass:[HKSample class]]) {
+    HKSample *s = (HKSample *)o;
+    if (!s.sampleType || ![s.startDate isKindOfClass:[NSDate class]] || ![s.endDate isKindOfClass:[NSDate class]]) return nil;
+  }
   return o;
 }
 + (instancetype)_apxFromPlist:(NSDictionary *)p { return objectOf(p); }

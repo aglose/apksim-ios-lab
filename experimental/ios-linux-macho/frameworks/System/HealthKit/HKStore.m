@@ -39,18 +39,60 @@ static NSString *syncKey(HKSample *s) {
   NSString *id = s.metadata[HKMetadataKeySyncIdentifier];
   return id ? [NSString stringWithFormat:@"%@ %@ %@", s.sampleType.identifier, s.source.bundleIdentifier, id] : nil;
 }
+// A correlation holds the store's own objects, and each of those knows the first one that it is in.
+static void hold(HKCorrelation *c, NSSet<HKSample *> *parts) {
+  for (HKSample *part in c.objects)
+    if (part->_apxCorrelation == c) part->_apxCorrelation = nil;
+  [c _apxSetObjects:parts];
+  for (HKSample *part in parts)
+    if (!part->_apxCorrelation) part->_apxCorrelation = c;
+}
 static void insert(HKSample *s, NSUInteger anchor) {
-  s->_apxAnchor = anchor;
   if (gByID[s.UUID]) return;  // a part of a correlation that was saved by itself before
+  s->_apxAnchor = anchor;
   gByID[s.UUID] = s;
   NSString *key = syncKey(s), *type = s.sampleType.identifier;
   if (key) gBySync[key] = s;
   if (!gSamples[type]) gSamples[type] = [NSMutableArray array];
   [gSamples[type] addObject:s];
-  if ([s isKindOfClass:[HKCorrelation class]])
-    for (HKSample *part in ((HKCorrelation *)s).objects) insert(part, anchor);
+  if (![s isKindOfClass:[HKCorrelation class]]) return;
+  NSMutableSet *parts = [NSMutableSet set];
+  for (HKSample *part in ((HKCorrelation *)s).objects) {
+    insert(part, anchor);
+    [parts addObject:gByID[part.UUID]];
+  }
+  hold((HKCorrelation *)s, parts);
 }
-static void removeSample(HKSample *s, NSUInteger anchor) {
+// Other parts for a correlation. The app may have the one that is there, which does not change: another takes its place.
+static void change(HKCorrelation *c, HKSample *without, HKSample *with) {
+  NSMutableSet *parts = [c.objects mutableCopy];
+  if (without) [parts removeObject:without];
+  if (with) [parts addObject:with];
+  HKCorrelation *new = [HKCorrelation _apxFromPlist:[c _apxPlist]];
+  new->_apxAnchor = c->_apxAnchor;
+  [new _apxSetObjects:nil];
+  for (HKSample *part in c.objects)
+    if (part->_apxCorrelation == c) part->_apxCorrelation = nil;
+  hold(new, parts);
+  NSString *key = syncKey(c);
+  if (key && gBySync[key] == c) gBySync[key] = new;
+  gByID[c.UUID] = new;
+  NSMutableArray *all = gSamples[c.sampleType.identifier];
+  NSUInteger at = [all indexOfObjectIdenticalTo:c];
+  if (at != NSNotFound) all[at] = new;
+}
+static HKCorrelation *correlationOf(HKSample *s) {
+  HKCorrelation *c = s->_apxCorrelation;
+  return c && gByID[c.UUID] == c ? c : nil;
+}
+static void removeSample(HKSample *s, NSUInteger anchor) {  // one that is there
+  if (correlationOf(s))
+    for (NSString *type in @[ HKCorrelationTypeIdentifierBloodPressure, HKCorrelationTypeIdentifierFood ])
+      for (HKCorrelation *c in [gSamples[type] copy])
+        if ([c.objects containsObject:s]) change(c, s, nil);
+  if ([s isKindOfClass:[HKCorrelation class]])
+    for (HKSample *part in ((HKCorrelation *)s).objects)
+      if (part->_apxCorrelation == s) part->_apxCorrelation = nil;
   NSString *key = syncKey(s);
   if (key && gBySync[key] == s) [gBySync removeObjectForKey:key];
   [gByID removeObjectForKey:s.UUID];
@@ -61,6 +103,25 @@ static void removeSample(HKSample *s, NSUInteger anchor) {
 static NSData *deletionOf(NSArray *one) {
   return recordOf(@{@"deleted" : [one[0] _apxPlist], @"anchor" : one[1], @"type" : one[2]});
 }
+static void take(NSDictionary *r, NSUInteger anchor) {  // one record; it raises for one that is damaged
+  if (r[@"saved"]) {
+    HKSample *s = [HKSample _apxFromPlist:r[@"saved"]];
+    if (!s) ApxHKRaise(@"a sample of an unknown type, %@", r[@"saved"][@"type"]);
+    insert(s, anchor);
+  } else if (r[@"deleted"]) {
+    HKDeletedObject *d = [HKDeletedObject _apxFromPlist:r[@"deleted"]];
+    if (!d || !r[@"type"]) ApxHKRaise(@"a deletion of nothing");
+    HKSample *s = gByID[d.UUID];
+    if (s) removeSample(s, anchor);
+    else [gDeleted addObject:@[ d, @(anchor), r[@"type"] ]];
+  } else if (r[@"workout"]) {
+    HKSample *w = gByID[[[NSUUID alloc] initWithUUIDString:r[@"workout"]]];
+    if ([w isKindOfClass:[HKWorkout class]]) [(HKWorkout *)w _apxAddSampleIDs:r[@"samples"]];
+  } else if (r[@"correlation"]) {  // one of its parts has another in its place
+    HKSample *c = gByID[[[NSUUID alloc] initWithUUIDString:r[@"correlation"]]], *s = gByID[[[NSUUID alloc] initWithUUIDString:r[@"sample"]]];
+    if (s && [c isKindOfClass:[HKCorrelation class]]) change((HKCorrelation *)c, nil, s);
+  }
+}
 static void load(void) {  // with the lock held
   if (gFile >= 0) close(gFile);
   gFile = -1;
@@ -70,6 +131,7 @@ static void load(void) {  // with the lock held
   gDeleted = [NSMutableArray array];
   gAnchor = 0;
   NSData *file = [NSData dataWithContentsOfFile:path()];
+  NSMutableArray<NSData *> *unread = [NSMutableArray array];  // of a newer runner, perhaps: they stay in the file
   const uint8_t *b = file.bytes;
   NSUInteger at = 0, records = 0;
   while (at + 4 <= file.length) {
@@ -78,33 +140,30 @@ static void load(void) {  // with the lock held
     @autoreleasepool {
       NSData *one = [NSData dataWithBytesNoCopy:(void *)(b + at + 4) length:n freeWhenDone:NO];
       NSDictionary *r = [NSPropertyListSerialization propertyListWithData:one options:0 format:NULL error:NULL];
-      NSUInteger anchor = [r[@"anchor"] unsignedIntegerValue];
-      gAnchor = MAX(gAnchor, anchor);
-      if (r[@"saved"]) {
-        HKSample *s = [HKSample _apxFromPlist:r[@"saved"]];
-        if (s) insert(s, anchor);
-      } else if (r[@"deleted"]) {
-        HKDeletedObject *d = [HKDeletedObject _apxFromPlist:r[@"deleted"]];
-        HKSample *s = d ? gByID[d.UUID] : nil;
-        if (s) removeSample(s, anchor);
-        else if (d) [gDeleted addObject:@[ d, @(anchor), r[@"type"] ]];
-      } else if (r[@"workout"]) {
-        HKSample *w = gByID[[[NSUUID alloc] initWithUUIDString:r[@"workout"]]];
-        if ([w isKindOfClass:[HKWorkout class]]) [(HKWorkout *)w _apxAddSampleIDs:r[@"samples"]];
+      @try {
+        if (![r isKindOfClass:[NSDictionary class]] || ![r[@"anchor"] ?: @0 isKindOfClass:[NSNumber class]]) ApxHKRaise(@"no record");
+        NSUInteger anchor = [r[@"anchor"] unsignedIntegerValue];
+        gAnchor = MAX(gAnchor, anchor);
+        take(r, anchor);
+      } @catch (NSException *e) {
+        apx_log([NSString stringWithFormat:@"HealthKit: record %lu of the store cannot be read and is left out: %@", records, e.reason].UTF8String);
+        [unread addObject:[NSData dataWithBytes:b + at length:4 + n]];
       }
     }
     at += 4 + n;
     records++;
   }
-  if (at == file.length && records < 2 * (gByID.count + gDeleted.count) + 100) return;
+  if (at < file.length) apx_log([NSString stringWithFormat:@"HealthKit: the last %lu bytes of the store are no whole record and are left out", file.length - at].UTF8String);
+  if (at == file.length && records < 2 * (gByID.count + gDeleted.count + unread.count) + 100) return;
   // Half of it is about what is no longer there (or its end is not whole): write it anew.
-  NSMutableData *fresh = [NSMutableData data];
+  NSMutableData *fresh = [recordOf(@{@"anchor" : @(gAnchor)}) mutableCopy];  // the last change may have left nothing that has it
   NSMutableArray<HKSample *> *all = [gByID.allValues mutableCopy];
   [all sortUsingComparator:^NSComparisonResult(HKSample *a, HKSample *b) {
     return a->_apxAnchor < b->_apxAnchor ? NSOrderedAscending : a->_apxAnchor > b->_apxAnchor ? NSOrderedDescending : NSOrderedSame;
   }];
   for (HKSample *s in all) [fresh appendData:recordOf(@{@"saved" : [s _apxPlist], @"anchor" : @(s->_apxAnchor)})];
   for (NSArray *one in gDeleted) [fresh appendData:deletionOf(one)];
+  for (NSData *one in unread) [fresh appendData:one];
   [fresh writeToFile:path() options:NSDataWritingAtomic error:NULL];
 }
 static void ready(void) {
@@ -117,7 +176,7 @@ static void reload(void) {
 __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, reload); }
 
 // ---- What was put in with --health, once ----
-static void begin(void) {
+void ApxHealthBegin(void) {
   static BOOL begun;
   @synchronized([HKHealthStore class]) {  // the commands come back here
     if (begun) return;
@@ -140,6 +199,7 @@ static void begin(void) {
 
 // ---- Rights ----
 static NSInteger answer(NSString *verb, HKObjectType *type) {
+  ApxHealthBegin();
   return ApxPermission([NSString stringWithFormat:@"health/%@/%@", verb, type.identifier]);
 }
 HKErrorCode ApxHKReadError(HKObjectType *type) {
@@ -181,7 +241,7 @@ static NSArray<HKSample *> *readable(NSArray<HKSample *> *samples) {
 
 // ---- Reading ----
 NSUInteger ApxHKAnchor(void) {
-  begin();
+  ApxHealthBegin();
   os_unfair_lock_lock(&gLock);
   ready();
   NSUInteger a = gAnchor;
@@ -189,7 +249,7 @@ NSUInteger ApxHKAnchor(void) {
   return a;
 }
 NSArray<__kindof HKSample *> *ApxHKSamples(HKSampleType *type, NSPredicate *predicate, NSUInteger anchor) {
-  begin();
+  ApxHealthBegin();
   os_unfair_lock_lock(&gLock);
   ready();
   NSArray<HKSample *> *all = [gSamples[type.identifier] copy] ?: @[];
@@ -223,6 +283,20 @@ NSArray<HKSample *> *ApxHKSamplesOf(HKWorkout *workout, HKSampleType *type) {
   return out;
 }
 
+HKWorkout *ApxHKWorkoutOf(HKObject *object) {
+  NSString *id = object.UUID.UUIDString;
+  HKWorkout *found = nil;
+  os_unfair_lock_lock(&gLock);
+  ready();
+  for (HKSample *w in gSamples[HKWorkoutTypeIdentifier])
+    if ([(HKWorkout *)w _apxHasSampleID:id]) {
+      found = (HKWorkout *)w;
+      break;
+    }
+  os_unfair_lock_unlock(&gLock);
+  return found;
+}
+
 // ---- Changes ----
 void ApxHKObserve(id owner, void (^changed)(NSSet<HKSampleType *> *)) {
   os_unfair_lock_lock(&gLock);
@@ -251,8 +325,58 @@ static BOOL fail(NSError **error, HKErrorCode code, NSString *format, ...) {
   va_end(args);
   return NO;
 }
+// These are for a change, with the lock held and gAnchor counted on; they write what they do to `log`.
+static void takeOut(HKSample *s, NSMutableData *log, NSMutableSet *types) {
+  if (!(s = gByID[s.UUID])) return;
+  NSUUID *in = correlationOf(s).UUID;
+  removeSample(s, gAnchor);
+  [log appendData:deletionOf(gDeleted.lastObject)];
+  [types addObject:s.sampleType];
+  HKCorrelation *left = in ? (HKCorrelation *)gByID[in] : nil;
+  if (!left) return;
+  [types addObject:left.sampleType];
+  if (!left.objects.count) takeOut(left, log, types);
+}
+// Returns the one that is in the store afterwards: that itself, or one that is there already or has a version as great.
+static HKSample *put(HKSample *s, NSMutableData *log, NSMutableSet *types) {
+  if (gByID[s.UUID]) return gByID[s.UUID];
+  NSString *key = syncKey(s);
+  HKSample *old = key ? gBySync[key] : nil;
+  if (old && [s.metadata[HKMetadataKeySyncVersion] compare:old.metadata[HKMetadataKeySyncVersion]] != NSOrderedDescending) return old;
+  NSSet<HKSample *> *parts = [s isKindOfClass:[HKCorrelation class]] ? ((HKCorrelation *)s).objects : nil;
+  NSUUID *in = old ? correlationOf(old).UUID : nil;
+  if (old) {
+    removeSample(old, gAnchor);
+    [log appendData:deletionOf(gDeleted.lastObject)];
+    if ([old isKindOfClass:[HKCorrelation class]])  // with what came into the store as a part of it
+      for (HKSample *part in ((HKCorrelation *)old).objects)
+        if (part->_apxAnchor >= old->_apxAnchor && ![parts containsObject:part]) takeOut(part, log, types);
+  }
+  if (parts) {
+    NSMutableSet *there = [NSMutableSet set];
+    for (HKSample *part in parts) [there addObject:put(part, log, types)];
+    [(HKCorrelation *)s _apxSetObjects:there];
+  }
+  insert(s, gAnchor);
+  [types addObject:s.sampleType];
+  [log appendData:recordOf(@{@"saved" : [s _apxPlist], @"anchor" : @(gAnchor)})];
+  if (!old) return s;
+  // It takes the old one's place in a correlation and in workouts (documented for HKMetadataKeySyncIdentifier).
+  HKCorrelation *c = in ? (HKCorrelation *)gByID[in] : nil;
+  if (c) {
+    change(c, nil, s);
+    [types addObject:c.sampleType];
+    [log appendData:recordOf(@{@"correlation" : in.UUIDString, @"sample" : s.UUID.UUIDString, @"anchor" : @(gAnchor)})];
+  }
+  for (HKSample *w in gSamples[HKWorkoutTypeIdentifier])
+    if ([(HKWorkout *)w _apxHasSampleID:old.UUID.UUIDString]) {
+      [(HKWorkout *)w _apxAddSampleIDs:@[ s.UUID.UUIDString ]];
+      [log appendData:recordOf(@{@"workout" : w.UUID.UUIDString, @"samples" : @[ s.UUID.UUIDString ], @"anchor" : @(gAnchor)})];
+    }
+  return s;
+}
 BOOL ApxHKSave(NSArray<HKObject *> *objects, HKSourceRevision *source, HKWorkout *workout, NSError **error) {
-  begin();
+  ApxHealthBegin();
   NSMutableArray<HKSample *> *copies = [NSMutableArray array];  // the app's own objects do not change
   for (HKSample *s in objects) {
     if (![s isKindOfClass:[HKSample class]])
@@ -282,33 +406,15 @@ BOOL ApxHKSave(NSArray<HKObject *> *objects, HKSourceRevision *source, HKWorkout
   if (workout && !stored) problem = @"The workout is not in the store";
   if (!problem) {
     gAnchor++;
-    for (HKSample *s in copies) {
-      if (gByID[s.UUID]) continue;
-      NSString *key = syncKey(s);
-      HKSample *old = key ? gBySync[key] : nil;
-      if (old) {
-        // The one with the greater version stays.
-        if ([s.metadata[HKMetadataKeySyncVersion] compare:old.metadata[HKMetadataKeySyncVersion]] != NSOrderedDescending) continue;
-        removeSample(old, gAnchor);
-        [log appendData:deletionOf(gDeleted.lastObject)];
-        for (HKSample *w in gSamples[HKWorkoutTypeIdentifier])  // and takes its place there
-          if ([[(HKWorkout *)w _apxSampleIDs] containsObject:old.UUID.UUIDString]) {
-            [(HKWorkout *)w _apxAddSampleIDs:@[ s.UUID.UUIDString ]];
-            [log appendData:recordOf(@{@"workout" : w.UUID.UUIDString, @"samples" : @[ s.UUID.UUIDString ]})];
-          }
-      }
-      insert(s, gAnchor);
-      [types addObject:s.sampleType];
-      if ([s isKindOfClass:[HKCorrelation class]])
-        for (HKSample *part in ((HKCorrelation *)s).objects) [types addObject:part.sampleType];
-      [log appendData:recordOf(@{@"saved" : [s _apxPlist], @"anchor" : @(gAnchor)})];
-    }
+    NSMutableSet<NSString *> *added = [NSMutableSet set];
+    for (HKSample *s in copies) [added addObject:put(s, log, types).UUID.UUIDString];
     if (stored) {
-      NSArray *added = [[ids.allObjects valueForKey:@"UUIDString"] sortedArrayUsingSelector:@selector(compare:)];
-      [stored _apxAddSampleIDs:added];
-      [log appendData:recordOf(@{@"workout" : stored.UUID.UUIDString, @"samples" : added})];
+      NSArray *ids = [added.allObjects sortedArrayUsingSelector:@selector(compare:)];
+      [stored _apxAddSampleIDs:ids];
+      [log appendData:recordOf(@{@"workout" : stored.UUID.UUIDString, @"samples" : ids, @"anchor" : @(gAnchor)})];
       [types addObject:stored.sampleType];
     }
+    if (!log.length) gAnchor--;  // nothing was new
     if (!append(log)) apx_log("HealthKit: cannot write the store: this is kept only until the app ends");
   }
   os_unfair_lock_unlock(&gLock);
@@ -324,11 +430,7 @@ static NSInteger removeAll(NSArray<HKSample *> *(^which)(void), NSError **error)
   if (all.count) {
     NSMutableData *log = [NSMutableData data];
     gAnchor++;
-    for (HKSample *s in all) {
-      [types addObject:s.sampleType];
-      removeSample(s, gAnchor);
-      [log appendData:deletionOf(gDeleted.lastObject)];
-    }
+    for (HKSample *s in all) takeOut(s, log, types);
     append(log);
   }
   os_unfair_lock_unlock(&gLock);
@@ -337,7 +439,15 @@ static NSInteger removeAll(NSArray<HKSample *> *(^which)(void), NSError **error)
 }
 
 // ---- The class ----
-static BOOL mayShare(NSArray<HKObject *> *objects, NSError **error) {
+static BOOL mayShareTypes(NSSet<HKObjectType *> *types, NSError **error) {
+  for (HKObjectType *t in types) {
+    NSInteger a = answer(@"share", t);
+    if (!a) return error ? *error = notDetermined(), NO : NO;
+    if (a < 0) return fail(error, HKErrorAuthorizationDenied, @"Not authorized");
+  }
+  return YES;
+}
+BOOL ApxHKMayShare(NSArray<HKObject *> *objects, NSError **error) {
   NSMutableSet<HKObjectType *> *types = [NSMutableSet set];
   for (HKSample *s in objects) {
     if (![s isKindOfClass:[HKSample class]]) continue;
@@ -345,12 +455,7 @@ static BOOL mayShare(NSArray<HKObject *> *objects, NSError **error) {
       for (HKSample *part in ((HKCorrelation *)s).objects) [types addObject:part.sampleType];
     else [types addObject:s.sampleType];
   }
-  for (HKObjectType *t in types) {
-    NSInteger a = answer(@"share", t);
-    if (!a) return error ? *error = notDetermined(), NO : NO;
-    if (a < 0) return fail(error, HKErrorAuthorizationDenied, @"Not authorized");
-  }
-  return YES;
+  return mayShareTypes(types, error);
 }
 typedef void (^Done)(BOOL success, NSError *error);
 static void later(void (^block)(void)) { dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), block); }
@@ -388,7 +493,7 @@ static void finish(Done completion, BOOL ok, NSError *error) {
   objects = [objects copy];
   later(^{
     NSError *error;
-    BOOL ok = objects.count ? mayShare(objects, &error) && ApxHKSave(objects, [HKSourceRevision _apxMine], nil, &error)
+    BOOL ok = objects.count ? ApxHKMayShare(objects, &error) && ApxHKSave(objects, [HKSourceRevision _apxMine], nil, &error)
                             : fail(&error, HKErrorInvalidArgument, @"There is nothing to save");
     finish(completion, ok, error);
   });
@@ -397,7 +502,7 @@ static void finish(Done completion, BOOL ok, NSError *error) {
   samples = [samples copy];
   later(^{
     NSError *error;
-    BOOL ok = mayShare([samples arrayByAddingObject:workout], &error) &&
+    BOOL ok = ApxHKMayShare([samples arrayByAddingObject:workout], &error) &&
               ApxHKSave(samples, [HKSourceRevision _apxMine], workout, &error);
     finish(completion, ok, error);
   });
@@ -407,7 +512,7 @@ static void finish(Done completion, BOOL ok, NSError *error) {
   objects = [objects copy];
   later(^{
     NSError *error;
-    BOOL ok = mayShare(objects, &error);
+    BOOL ok = ApxHKMayShare(objects, &error);
     if (ok) {
       HKSource *mine = [HKSourceRevision _apxMine].source;
       ok = objects.count && removeAll(^NSArray *{
@@ -428,26 +533,20 @@ static void finish(Done completion, BOOL ok, NSError *error) {
              withCompletion:(void (^)(BOOL, NSUInteger, NSError *))completion {
   later(^{
     NSError *error;
-    NSInteger a = answer(@"share", type), n = 0;
-    if (!a) error = notDetermined();
-    else if (a < 0) fail(&error, HKErrorAuthorizationDenied, @"Not authorized");
-    else {
-      HKSource *mine = [HKSourceRevision _apxMine].source;
-      NSArray *all = ApxHKSamples((HKSampleType *)type, predicate, 0);
-      n = removeAll(^NSArray *{
-        NSMutableArray *found = [NSMutableArray array];
-        for (HKSample *s in all)
-          if (gByID[s.UUID] == s && [s.source isEqual:mine]) [found addObject:s];
-        return found;
-      }, NULL);
-    }
+    NSInteger n = 0;
+    HKSource *mine = [HKSourceRevision _apxMine].source;
+    NSArray *all = [ApxHKSamples((HKSampleType *)type, predicate, 0)
+        filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(HKSample *s, NSDictionary *b) { return [s.source isEqual:mine]; }]];
+    // Nobody is asked about a correlation: the rights to its parts count.
+    if ([type isKindOfClass:[HKCorrelationType class]] ? ApxHKMayShare(all, &error) : mayShareTypes([NSSet setWithObject:type], &error))
+      n = removeAll(^NSArray *{ return all; }, NULL);
     if (completion) completion(!error, n, error);
   });
 }
 
 // What the user would have set in the Health app: `health set KEY VALUE`.
 static id characteristic(HKCharacteristicTypeIdentifier type, NSString *key, NSError **error) {
-  begin();
+  ApxHealthBegin();
   if (!answer(@"read", [HKObjectType characteristicTypeForIdentifier:type])) {
     if (error) *error = notDetermined();
     return nil;
@@ -590,6 +689,7 @@ static char *status(void) {
   return strdup([parts componentsJoinedByString:@" "].UTF8String);
 }
 char *ApxHealthCommand(const char *raw) {
+  ApxHealthBegin();  // what --health says came first
   static NSString *const usage = @"health status|steps N|heart-rate BPM|energy KCAL|distance M|grant|deny|"
                                  @"add TYPE VALUE [UNIT] [START [END]]|workout ACTIVITY START END [KCAL [METERS]]|"
                                  @"set biologicalSex|bloodType|skinType|wheelchairUse|dateOfBirth VALUE|clear";
@@ -605,7 +705,8 @@ char *ApxHealthCommand(const char *raw) {
   }
   if ([verb isEqual:@"clear"]) {
     removeAll(^NSArray * { return gByID.allValues; }, NULL);
-    ApxStoreWrite(@"health", nil);
+    NSString *option = ApxStoreRead(@"health")[@"option"];  // still done once
+    ApxStoreWrite(@"health", option ? @{@"option" : option} : nil);
     return strdup("ok");
   }
   if ([verb isEqual:@"set"] && w.count > 2) {

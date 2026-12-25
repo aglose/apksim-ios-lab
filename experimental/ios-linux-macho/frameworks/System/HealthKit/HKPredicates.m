@@ -2,9 +2,20 @@
 #import "HK_Private.h"
 
 @implementation HKObject (ApxPredicates)
-- (id)apxWorkout { return nil; }  // ApxHKSamples answers HKPredicateKeyPathWorkout itself
-- (id)apxCorrelation { return nil; }
+- (id)apxWorkout { return ApxHKWorkoutOf(self); }
+- (id)apxCorrelation { return _apxCorrelation; }
 @end
+// How a format names a type for the statistics of a workout is not documented.
+#define NO_STATISTICS(Class)                                                                                           \
+  @implementation Class (ApxKeyPaths)                                                                                  \
+  -(id)valueForUndefinedKey : (NSString *)key {                                                                        \
+    if (![key hasPrefix:@"HKPredicateKeyPath"]) return [super valueForUndefinedKey:key];                               \
+    apx_gap("HealthKit: the statistics of a workout in a predicate's format (HKQuery's methods for them work)");       \
+    return nil;                                                                                                        \
+  }                                                                                                                    \
+  @end
+NO_STATISTICS(HKObject)
+NO_STATISTICS(HKWorkoutActivity)
 static NSPredicate *test(BOOL (^block)(id object)) {
   return [NSPredicate predicateWithBlock:^BOOL(id object, id bindings) { return block(object); }];
 }
@@ -70,10 +81,11 @@ static BOOL overlaps(NSDate *start, NSDate *end, NSDate *from, NSDate *to, HKQue
       id v = o.metadata[key];
       return (BOOL)([v isKindOfClass:[HKQuantity class]] && quantityHolds(v, type, value));
     });
-  return [NSComparisonPredicate
-      predicateWithLeftExpression:[NSExpression expressionForKeyPath:[NSString stringWithFormat:@"metadata.%@", key]]
-                  rightExpression:[NSExpression expressionForConstantValue:value] modifier:NSDirectPredicateModifier type:type
-                          options:0];
+  // Not by a key path: there may be dots in the key.
+  NSPredicate *compares = [NSComparisonPredicate predicateWithLeftExpression:[NSExpression expressionForEvaluatedObject]
+                                                             rightExpression:[NSExpression expressionForConstantValue:value]
+                                                                    modifier:NSDirectPredicateModifier type:type options:0];
+  return test(^(HKObject *o) { return [compares evaluateWithObject:o.metadata[key]]; });
 }
 + (NSPredicate *)predicateForObjectsWithNoCorrelation {
   return [NSPredicate predicateWithFormat:@"%K == nil", HKPredicateKeyPathCorrelation];
@@ -173,16 +185,16 @@ BY_STATISTIC(minimumQuantity, minimumQuantity)
 BY_STATISTIC(sumQuantity, sumQuantity)
 
 // By day: a summary's is a number such as 20260131.
-static NSInteger dayOf(NSDateComponents *c) { return c.year * 10000 + c.month * 100 + c.day; }
+NSInteger ApxHKDayOf(NSDateComponents *c) { return c.year * 10000 + c.month * 100 + c.day; }
 + (NSPredicate *)predicateForActivitySummaryWithDateComponents:(NSDateComponents *)c {
   return [self predicateForActivitySummariesBetweenStartDateComponents:c endDateComponents:c];
 }
 + (NSPredicate *)predicateForActivitySummariesBetweenStartDateComponents:(NSDateComponents *)start
                                                        endDateComponents:(NSDateComponents *)end {
   if (!start.calendar || !end.calendar) ApxHKRaise(@"The date components of an activity summary need a calendar");
-  NSInteger from = dayOf(start), to = dayOf(end);
+  NSInteger from = ApxHKDayOf(start), to = ApxHKDayOf(end);
   return test(^(HKActivitySummary *s) {
-    NSInteger day = dayOf([s dateComponentsForCalendar:start.calendar]);
+    NSInteger day = ApxHKDayOf([s dateComponentsForCalendar:start.calendar]);
     return (BOOL)(day >= from && day <= to);
   });
 }

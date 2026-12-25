@@ -371,7 +371,7 @@ static HKQuantityType *quantityType(HKQuantityType *type, HKStatisticsOptions op
   if (!new.count) return _statisticsUpdateHandler(self, nil, all, nil);
   // Once for each interval that has got something.
   NSMutableOrderedSet<NSNumber *> *touched = [NSMutableOrderedSet orderedSet];
-  for (HKSample *s in new) [touched addObject:@([all _apxIndex:s.startDate])];
+  for (HKSample *s in new) [touched addObjectsFromArray:[all _apxIndexesOf:s]];
   for (NSNumber *i in touched) _statisticsUpdateHandler(self, [all _apxAt:i.integerValue], all, nil);
 }
 @end

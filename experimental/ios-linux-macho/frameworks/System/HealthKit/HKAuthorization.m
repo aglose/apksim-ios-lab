@@ -104,6 +104,7 @@ static NSArray<HKObjectType *> *sorted(NSArray<HKObjectType *> *types) {
 @end
 
 static NSArray<HKObjectType *> *unanswered(NSString *verb, NSSet<HKObjectType *> *types) {  // those without an answer
+  ApxHealthBegin();
   NSMutableArray *out = [NSMutableArray array];
   for (HKObjectType *t in types)
     if (!ApxPermission(key(verb, t))) [out addObject:t];

@@ -3,7 +3,8 @@
 #import "HK_Private.h"
 
 // name, one of its units, and how it adds up: Cumulative, Discrete, Weighted by time, equivalent Level. The documentation of
-// each type says so but for the effort scores, breathing disturbances, RMSSD and the hip (UNDOCUMENTED).
+// each type says so but for the effort scores, breathing disturbances, RMSSD and the hip (UNDOCUMENTED). PaddleSportsSpeed is
+// cumulative by its page, unlike the other speeds.
 #define QUANTITIES(Q) \
     Q(StepCount, "count", C) Q(DistanceWalkingRunning, "m", C) Q(RunningGroundContactTime, "s", D)                    \
     Q(RunningPower, "W", D) Q(RunningSpeed, "m/s", D) Q(RunningStrideLength, "m", D)                                  \

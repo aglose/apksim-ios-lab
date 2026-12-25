@@ -378,6 +378,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     if (argc < 2) return errorOf(@"permission allow|deny");
     // Each command adds to those before it, and --permissions to what was saved, also if nobody has asked yet.
     ApxPermissionApply();
+    ApxHealthBegin();  // --health may grant or deny as well, and came first
     char *reply = setParameter("permissions", rest(raw, 1));
     ApxPermissionApply();
     return reply;
