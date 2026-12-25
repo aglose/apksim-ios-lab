@@ -245,9 +245,9 @@ The Objective-C checks need no Swift libraries.
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
   with a gap. CheckMediaBuffers covers them. There are no IOSurfaces.
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
-  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders that come as text run (`makeLibrary(source:)`). Of those that Xcode has
-  compiled (`.metallib`) only SwiftUI's kind (`[[stitchable]]`) does, for `colorEffect`, `distortionEffect`, `layerEffect` and styles; an app that brings others is told
-  that there is no device, with a gap, and `--ios-metal on|off` decides otherwise. It is a library of its own, `Metal.dylib`, loaded on first use.
+  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders run as text (`makeLibrary(source:)`)
+  and as Xcode compiled them (`.metallib`), also SwiftUI's, for `colorEffect`, `distortionEffect`, `layerEffect` and styles. What a compiled one needs that is not
+  there is a gap with its name when the app asks for the function. `--ios-metal off` takes the device away. It is a library of its own, `Metal.dylib`, loaded on first use.
   CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.

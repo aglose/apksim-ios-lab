@@ -280,7 +280,7 @@ Older and missing: `DocumentGroup` for a SwiftData model (`editing:`), `fileExpo
 | Agora | stays up; its page comes from a scheme of its own into a `WKWebView`, and there is no engine. That its storyboard's class was not found is over (`NSClassFromString` finds classes that nothing has used) |
 | Delta | ends in a trap of its own code, after it was told that there is no OpenGL ES |
 | Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
-| klit (Flutter) | its engine finds a Metal device, and ends as the Dart VM calls its snapshot invalid |
+| klit (Flutter) | its engine and its Dart code start; the screen stays black, as its shaders sample textures in an older form than we know, and it draws into IOSurfaces |
 | RetroArch | not known: it did not fit into the 600 MB that the container has for files |
 
 Sixteen more, all in Swift and mostly SwiftUI, from their projects' releases on GitHub (December 2026). All show their interface. Ten of them were used again, on several pages each, after what the
