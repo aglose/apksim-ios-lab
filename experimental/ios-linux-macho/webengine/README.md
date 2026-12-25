@@ -71,6 +71,11 @@ For a navigation, WPE does not say it, so the extension finds out. Links, forms 
 the frame itself, or the one above it that names this address, with the flag `ASSUMED` if there is more than one frame. A new frame that is not there yet, or is in a
 closed shadow tree, has no `TARGET`: unknown is said, not guessed.
 
+## Titles come on their own
+
+WPE tells a page's title apart from its load: in about a third of the loads `FINISHED` is there first, and the title 1 to 4 ms later, in `STATE` and in the list of pages alike.
+Apps read `title` in `didFinish`, so the runner should ask the page (`EVAL` of `document.title`) before it calls that.
+
 ## Not there
 
 Each is told as a `GAP` where the engine lets us notice: WebSocket, second windows (`WINDOW` is asked, then nothing opens), file choosers, permissions (refused), downloads, full

@@ -81,7 +81,6 @@ def messages():
         # a page cannot speak for another frame, whatever it changes
         v.run("Object.prototype.main = 1; self.origin = 'app://evil'; webkit.messageHandlers.bridge.postMessage({origin: 'app://localhost', main: true, a: new Date(5), b: NaN, c: undefined})", frame=other[2])
         m = e.expect('MESSAGE')
-        same([m[2], m[3], m[5], m[6]['b'], m[6]['c'], m[6]['a'].timestamp()], [other[2], 0, 'app://other', math.nan, UNDEFINED, 0.005]) if False else None
         same([m[2], m[3], m[5]], [other[2], 0, 'app://other'])
         same(math.isnan(m[6]['b']) and m[6]['c'] is UNDEFINED and m[6]['a'].timestamp() == 0.005, True, repr(m[6]))
         same(v.run("try { webkit.messageHandlers.bridge.postMessage(() => 1) } catch (e) { e.name }", frame=inner[2]), 'DataCloneError')
@@ -216,14 +215,15 @@ def typing():
         v.finished()
         same(seen, [('/login', 'user=anna%40example.co&secret=pW1', 'application/x-www-form-urlencoded')])
         v.node('Welcome session=abc', 'heading')
-        e.expect('LOAD_STATE', lambda m: m[0] == C['LOAD_REDIRECTED'], 1) if False else None
         jar = e.ask('COOKIES')[1]
         same([(c['name'], c['value'], c['domain'], c['httpOnly'], c['secure']) for c in jar], [('session', 'abc', 'localhost', True, False)])
-        h = e.ask('HISTORY', view=v.id, answer='HISTORY_IS')
+        end = time.monotonic() + 1          # the title of the newest page may follow the load by some milliseconds: protocol.h
+        while True:
+            h = e.ask('HISTORY', view=v.id, answer='HISTORY_IS')
+            if h[1][-1][1] or time.monotonic() > end: break
         same([h[0], [t for _, t in h[1]]], [1, ['Test site', 'Home']])
         e.send('GO', 0xFFFFFFFF, view=v.id)
         v.until("document.title == 'Test site'")
-        s = e.expect('STATE', lambda m: m[1] == 'Test site' and m[3] == 4) if False else None
         same(e.ask('GO', 5, view=v.id, answer='ERROR')[1], 'there is no such page in the list')
     server.shutdown()
 
