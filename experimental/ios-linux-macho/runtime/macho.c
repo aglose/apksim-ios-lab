@@ -70,8 +70,19 @@ static void *follow(ApxImage *img, const char *other) {
   following--;
   return a;
 }
+// A library without a list of exports has them in its table of symbols, as the one with a Flutter app's Dart code: Dart writes the file itself.
+static void *plain_export(ApxImage *img, const char *symbol) {
+  for (uint32_t k = img->first_ext; k < img->nsyms && k - img->first_ext < img->next_ext; k++) {
+    Nlist n;
+    memcpy(&n, img->symtab + k * sizeof n, sizeof n);
+    if ((n.type & 0xe0) || !(n.type & 1) || (n.type & 0xe) != 0xe || n.strx >= img->strsize || n.value < img->min_vm || n.value - img->min_vm >= img->vm_size) continue;
+    size_t room = img->strsize - n.strx, length = strlen(symbol);
+    if (length < room && !memcmp(img->strtab + n.strx, symbol, length + 1)) return img->base + (n.value - img->min_vm);
+  }
+  return NULL;
+}
 void *apx_image_export(ApxImage *img, const char *symbol) {
-  if (!img->exports || !img->exports_size) return NULL;
+  if (!img->exports || !img->exports_size) return plain_export(img, symbol);
   const uint8_t *start = img->exports, *end = start + img->exports_size, *p = start;
   const char *s = symbol;
   for (int depth = 0; depth < 4096; depth++) {
@@ -143,6 +154,9 @@ static void *host_symbol(const char *name) {
   if (!strncmp(name, "_sqlite3_", 9)) return apx_sqlite(name + 1);
   return NULL;
 }
+static pthread_mutex_t opening = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // an initializer may open another
+static ApxImage *metal;
+static bool metal_wanted(const char *symbol);
 void *apx_find_symbol(const char *symbol) {
   void *a = NULL;
   for (int i = 0; i < apx_image_count && !a; i++)
@@ -150,6 +164,7 @@ void *apx_find_symbol(const char *symbol) {
   if (!a) a = host_symbol(symbol);
   for (int i = 0; i < apx_image_count && !a; i++)
     if (apx_images[i]->is_app) a = apx_image_export(apx_images[i], symbol);
+  if (!a && metal_wanted(symbol)) a = apx_image_export(metal, symbol);
   return a;
 }
 
@@ -723,6 +738,36 @@ static ApxImage *javascript_library(const char *needed_by) {
   return lib = apx_image_load(path, false);
 }
 
+// Metal and MetalKit, a library of its own as few apps draw with them. Many link it without a use for it, so not the link counts but the first
+// symbol or class of its names that somebody asks for: an app's imports, dlsym, a name in a storyboard, and SwiftUI for the first shader.
+static bool metal_wanted(const char *name) {
+  static bool tried;
+  static const char *const starts[] = {"MTL", "MTK", "CAMetal", "CVMetal", "ApxShaderEffect"};
+  name += *name == '_';
+  if (!strncmp(name, "OBJC_CLASS_$_", 13)) name += 13;
+  else if (!strncmp(name, "OBJC_METACLASS_$_", 17)) name += 17;
+  else if (!strncmp(name, "kCVMetal", 8)) name++;
+  bool its = false;
+  for (size_t i = 0; i < sizeof starts / sizeof *starts; i++) its |= !strncmp(name, starts[i], strlen(starts[i]));
+  if (!its || !apx_image_count) return false;
+  pthread_mutex_lock(&opening);
+  if (!tried) {
+    tried = true;
+    const char *path = apx_param("metalLibrary");
+    if (path && exists(path)) {
+      Lacks *of_app = lacks;  // it is loaded while an image is bound, whose list this is
+      lacks = NULL;
+      ApxImage *lib = apx_image_load(path, false);
+      lacks = of_app;
+      if (!current) apx_image_run_initializers(lib);  // else before those of the app: apx_image_run_initializers
+      metal = lib;
+    } else apx_gap("Metal: this installation of the runner has no Metal.dylib (`build.py frameworks` makes it)");
+  }
+  pthread_mutex_unlock(&opening);
+  return metal != NULL;
+}
+bool apx_metal_class(const char *name) { return !metal && metal_wanted(name); }
+
 // Swift's libraries, which we build (swift/build.py), also where an app brings its own copy: that one is made for Apple's
 // Objective-C runtime. NULL if we have no such library.
 static bool is_swift_library(const char *name) {
@@ -771,7 +816,6 @@ static void use_linux_thread_register(uint8_t *code, size_t size) {
 
 // Frameworks that few apps use are libraries of their own beside the kit, ApksimKit-NAME.dylib (build.py's PARTS). One is loaded with the
 // first image that is linked with it, by dlopen of its framework, or when the kit asks for something in it. NULL if there is none.
-static pthread_mutex_t opening = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // an initializer may open another
 static ApxImage *kit_part(const char *name) {
   char *path;
   const char *kit = apx_image_count ? apx_images[0]->path : "", *last = strrchr(kit, '/');
@@ -911,6 +955,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
     } else if (cmd[0] == LC_DYSYMTAB) {
       WANT(80);
       uint32_t s[2];
+      memcpy(&img->first_ext, c + 16, 4);
+      memcpy(&img->next_ext, c + 20, 4);
       memcpy(s, c + 56, 8);
       img->indirect = file_range(&l, s[0], (uint64_t)s[1] * 4);
       img->nindirect = s[1];
@@ -1055,6 +1101,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
 void apx_image_run_initializers(ApxImage *img) {
   if (img->initialized) return;
   img->initialized = true;
+  if (metal && img->is_app) apx_image_run_initializers(metal);
   for (int i = 0; i < img->ndeps; i++)
     if (img->deps[i]) apx_image_run_initializers(img->deps[i]);
   apx_objc_run_loads(img);

@@ -394,21 +394,24 @@ static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
 }
 
 // ---- Effects: `filters` and `backgroundFilters` hold what SwiftUI puts there, arrays of numbers: 1 and the radius of a
-// blur, or 2 and the five by four numbers of a color matrix. Anything else in them does nothing, as on iOS.
+// blur, or 2 and the five by four numbers of a color matrix; and what is an ApxPictureFilter. Anything else in them does nothing, as on iOS.
 static NSArray<NSNumber *> *effectOf(id e) {
   if (![e isKindOfClass:[NSArray class]] || ![[e firstObject] isKindOfClass:[NSNumber class]]) return nil;
   int kind = [[e firstObject] intValue];
   return (kind == 1 && [e count] == 2) || (kind == 2 && [e count] == 21) ? e : nil;
 }
+static id<ApxPictureFilter> filterOf(id e) {
+  return [e respondsToSelector:@selector(_apxFilter:width:height:row:matrix:bounds:)] ? e : nil;
+}
 static BOOL hasEffects(NSArray *list) {
   for (id e in list) {
-    if (effectOf(e)) return YES;
+    if (effectOf(e) || filterOf(e)) return YES;
   }
   return NO;
 }
 BOOL ApxCAKnowsFilters(NSArray *list) {
   for (id e in list) {
-    if (!effectOf(e)) return NO;
+    if (!effectOf(e) && !filterOf(e)) return NO;
   }
   return YES;
 }
@@ -439,9 +442,20 @@ static void applyMatrix(cairo_surface_t *s, NSArray<NSNumber *> *e) {
   }
   cairo_surface_mark_dirty(s);
 }
-static void applyEffects(cairo_surface_t *s, NSArray *list, double scale) {
+// `m` takes the layer's coordinates to those of what `s` is a piece of.
+static void applyFilter(cairo_surface_t *s, id<ApxPictureFilter> filter, const cairo_matrix_t *m, CGRect bounds) {
+  double dx, dy;
+  cairo_surface_get_device_offset(s, &dx, &dy);
+  cairo_surface_flush(s);
+  [filter _apxFilter:(uint32_t *)(void *)cairo_image_surface_get_data(s) width:cairo_image_surface_get_width(s) height:cairo_image_surface_get_height(s)
+                 row:(size_t)cairo_image_surface_get_stride(s) matrix:(CGAffineTransform){m->xx, m->yx, m->xy, m->yy, m->x0 + dx, m->y0 + dy} bounds:bounds];
+  cairo_surface_mark_dirty(s);
+}
+static void applyEffects(cairo_surface_t *s, NSArray *list, double scale, const cairo_matrix_t *m, CGRect bounds) {
   if (cairo_surface_get_type(s) != CAIRO_SURFACE_TYPE_IMAGE) return;
   for (id each in list) {
+    id<ApxPictureFilter> own = m ? filterOf(each) : nil;
+    if (own) applyFilter(s, own, m, bounds);
     NSArray<NSNumber *> *e = effectOf(each);
     if (!e) continue;
     if (e[0].intValue == 1) ApxBlurColors(s, e[1].doubleValue * scale); else applyMatrix(s, e);
@@ -508,7 +522,7 @@ static void drawBackdrop(Pen *pen, CALayer *p, double alpha) {
     cairo_pattern_set_extend(cairo_get_source(c), CAIRO_EXTEND_PAD);
     cairo_paint(c);
     cairo_destroy(c);
-    applyEffects(copy, p->_backgroundFilters, scale / k);
+    applyEffects(copy, p->_backgroundFilters, scale / k, NULL, CGRectZero);
     cairo_translate(cr, floor(x0) - more * k, floor(y0) - more * k);
     cairo_scale(cr, k, k);
     cairo_set_source_surface(cr, copy, 0, 0);
@@ -534,7 +548,7 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_pattern_t *drawn = cairo_pop_group(cr);
   cairo_surface_t *s;
   if (cairo_pattern_get_surface(drawn, &s) == CAIRO_STATUS_SUCCESS)
-    applyEffects(s, p->_filters, sqrt(fabs(m.xx * m.yy - m.xy * m.yx)));
+    applyEffects(s, p->_filters, sqrt(fabs(m.xx * m.yy - m.xy * m.yx)), &m, p->_v.bounds);
   if (op >= 0) cairo_set_operator(cr, op);
   cairo_set_source(cr, drawn);
   cairo_paint_with_alpha(cr, alpha);
@@ -584,6 +598,8 @@ static CGRect treeReach(Pen *pen, CALayer *layer, CALayer *p) {
   for (id each in p->_filters) {
     NSArray<NSNumber *> *e = effectOf(each);
     if (e && e[0].intValue == 1) r = CGRectInset(r, -3 * e[1].doubleValue, -3 * e[1].doubleValue);
+    CGSize more = filterOf(each) ? [filterOf(each) _apxReach] : CGSizeZero;
+    r = CGRectInset(r, -more.width, -more.height);
   }
   if (v->shadowOpacity > 0) {
     if (p->_shadowPath) r = CGRectUnion(r, CGPathGetBoundingBox(p->_shadowPath));

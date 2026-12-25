@@ -6,7 +6,7 @@
 
 host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
             with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
-frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
+frameworks  frameworks/**/*.m -> build/ApksimKit.dylib and, of System/Metal, build/Metal.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
 cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++.1.dylib, for apps with C++ in them.
 javascriptcore  javascriptcore/*.{c,m} over QuickJS-ng, fetched by javascriptcore/fetch.py -> build/JavaScriptCore.dylib, for apps that
@@ -188,22 +188,22 @@ def build_frameworks():
 
     groups, defined, needed = {"UIKit": []}, {}, {}
     for src, obj in zip(srcs, compile_all(srcs, OUT / "frameworks", flags, key)):
-        part = src.parent.name if src.parent.parent.name == "System" and src.parent.name in PARTS else "UIKit"
+        part = src.parent.name if src.parent.parent.name == "System" and src.parent.name in (*PARTS, "Metal") else "UIKit"
         groups.setdefault(part, []).append(obj)
     for part, objs in groups.items():
-        lib, framework = OUT / ("ApksimKit.dylib" if part == "UIKit" else f"ApksimKit-{part}.dylib"), f"/System/Library/Frameworks/{part}.framework/{part}"
+        lib, framework = OUT / {"UIKit": "ApksimKit.dylib", "Metal": "Metal.dylib"}.get(part, f"ApksimKit-{part}.dylib"), f"/System/Library/Frameworks/{part}.framework/{part}"
         rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
                         "-undefined", "dynamic_lookup", "-install_name", framework, "-o", lib, *objs])
         if rc:
             sys.exit(f"build.py: {part}: link failed\n{text}")
         defined[part], needed[part] = nm(lib, "--defined-only", "--extern-only"), nm(lib, "--undefined-only")
-        if part != "UIKit":
+        if part in PARTS:
             tbd(lib.with_suffix(".tbd"), framework, defined[part])
     for old in OUT.glob("ApksimKit-*"):
         if old.stem.partition("-")[2] not in PARTS:
             old.unlink()
     host = host_symbols()
-    if inside := sorted(s for part in PARTS for s in needed["UIKit"] & (defined[part] - host)):
+    if inside := sorted(s for part in groups if part != "UIKit" for s in needed["UIKit"] & (defined[part] - host)):
         sys.exit("build.py: the kit is linked with a framework that is loaded later: " + " ".join(inside))
     missing = sorted(s for part in groups for s in needed[part] - host - defined[part] - defined["UIKit"] if not s.startswith("_cairo_"))
     kit, defined = OUT / "ApksimKit.dylib", set().union(*defined.values())
@@ -320,12 +320,12 @@ def app_info(folder):
     return info
 
 
-UI_READY = {"HelloUI", "Counter", "CheckWidgets", "CheckIntents", "CheckUIBridges", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
+UI_READY = {"HelloUI", "CheckEffects", "CheckShaderArguments", "Counter", "CheckWidgets", "CheckIntents", "CheckUIBridges", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
 
 
 def fixtures(named=()):
     """The folders of swift/fixtures that need nothing beyond what is built here, and those that are named."""
-    more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData|Metal)\b", re.M)  # Metal: until it is written
+    more = re.compile(r"^\s*import (SwiftUI|SwiftData|CoreData)\b", re.M)
     named = set(named) | {"CheckLedger"}  # exercises the Core Data overlay without SwiftUI
     folders = [p for p in sorted((HERE / "swift" / "fixtures").glob("*")) if (p / "App.swift").exists()]
     return {p.name: p for p in folders if p.name in UI_READY or p.name in named or not any(more.search(s.read_text()) for s in p.glob("*.swift"))}
@@ -435,6 +435,9 @@ def build_app(folder):
     res = folder / "Resources"
     if res.is_dir():
         shutil.copytree(res, stage, dirs_exist_ok=True)
+    shaders = sorted(folder.glob("*.metal"))
+    if shaders:  # Xcode compiles them into default.metallib; here that is their text, which the runner compiles
+        (stage / "default.metallib").write_text("\n".join(p.read_text() for p in shaders))
     if (folder / "resources.py").exists():
         load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"),
                                             *([third.src] if third else []))

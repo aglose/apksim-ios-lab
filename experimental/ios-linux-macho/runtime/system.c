@@ -927,6 +927,24 @@ static int vm_allocate(uint32_t task, uint64_t *addr, uint64_t size, int flags) 
   *addr = (uint64_t)p;
   return KERN_SUCCESS;
 }
+// New memory at an address that has none of the bits of `mask`, as Dart takes it for its heap.
+static int vm_map(uint32_t task, uint64_t *addr, uint64_t size, uint64_t mask, int flags, uint32_t object, uint64_t offset, int copy, int prot, int maximum, uint32_t inheritance) {
+  (void)task; (void)offset; (void)copy; (void)maximum; (void)inheritance;
+  if (object) { apx_gap("vm_map of a memory object"); return KERN_INVALID_ARGUMENT; }
+  uint64_t page = (uint64_t)getpagesize(), room = whole_pages(size);
+  if (!room || room < size || (mask & (mask + 1))) return KERN_INVALID_ARGUMENT;
+  bool anywhere = flags & 1;
+  if (!anywhere && (*addr & (mask | (page - 1)))) return KERN_INVALID_ARGUMENT;
+  uint64_t more = anywhere && mask >= page ? mask + 1 : 0;
+  if (room + more < room) return KERN_NO_SPACE;
+  uint8_t *p = mmap(anywhere ? NULL : (void *)*addr, room + more, prot & 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (anywhere ? 0 : MAP_FIXED_NOREPLACE), -1, 0);
+  if (p == MAP_FAILED) return KERN_NO_SPACE;
+  uint8_t *at = more ? (uint8_t *)(((uint64_t)p + mask) & ~mask) : p;
+  if (at > p) munmap(p, (size_t)(at - p));
+  if (at + room < p + room + more) munmap(at + room, (size_t)(p + room + more - (at + room)));
+  *addr = (uint64_t)at;
+  return KERN_SUCCESS;
+}
 static int vm_deallocate(uint32_t task, uint64_t addr, uint64_t size) { (void)task; return !size || !munmap((void *)addr, whole_pages(size)) ? KERN_SUCCESS : KERN_INVALID_ARGUMENT; }
 static int vm_protect(uint32_t task, uint64_t addr, uint64_t size, int maximum, int prot) {
   (void)task;
@@ -1221,7 +1239,7 @@ const ApxSym apx_syms_system[] = {
     AS("_sem_destroy", no_unnamed_semaphores), AS("_sem_getvalue", no_unnamed_semaphores),
     // Mach
     X(task_info) X(thread_info) X(task_threads) X(host_info) X(host_statistics64) AS("_host_statistics", host_statistics64), X(host_page_size)
-    X(host_processor_info) X(mach_host_self) X(mach_task_self) X(os_proc_available_memory) X(vm_allocate) X(vm_deallocate) X(vm_protect) X(vm_region_64)
+    X(host_processor_info) X(mach_host_self) X(mach_task_self) X(os_proc_available_memory) X(vm_allocate) X(vm_map) AS("_mach_vm_map", vm_map), X(vm_deallocate) X(vm_protect) X(vm_region_64)
     X(vm_read_overwrite) AS("_mach_vm_allocate", vm_allocate), AS("_mach_vm_deallocate", vm_deallocate), AS("_mach_vm_protect", vm_protect),
     AS("_mach_vm_read_overwrite", vm_read_overwrite), X(mach_error_string) AS("_mach_port_deallocate", zero), AS("_thread_policy_set", zero),
     // images
@@ -1233,7 +1251,7 @@ const ApxSym apx_syms_system[] = {
     X(malloc_zone_valloc) X(malloc_zone_realloc) X(malloc_zone_memalign) X(malloc_zone_free) X(malloc_good_size) X(malloc_zone_statistics)
     AS("_malloc_set_zone_name", zero), AS("_malloc_zone_pressure_relief", zero),
     // logs
-    AS("_syslog", apx_va_syslog), AS("_openlog", zero), AS("_closelog", zero), AS("_setlogmask", zero), X(os_signpost_id_generate)
+    AS("_syslog", apx_va_syslog), AS("_vsyslog", sh_syslog), AS("_openlog", zero), AS("_closelog", zero), AS("_setlogmask", zero), X(os_signpost_id_generate)
     X(os_signpost_id_make_with_pointer) AS("_os_signpost_enabled", zero), AS("__os_signpost_emit_with_name_impl", zero),
     {"__os_activity_current", &activity_current}, {"__os_activity_none", &activity_none}, AS("__os_activity_create", os_activity_create),
     AS("__os_activity_initiate", os_activity_initiate), AS("_os_activity_apply", os_activity_apply), AS("_os_activity_scope_enter", zero),

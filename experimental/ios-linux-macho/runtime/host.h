@@ -41,7 +41,7 @@ typedef struct ApxImage {
   uint8_t *text;              // __TEXT (entryoff and init offsets are relative to it)
   uint64_t text_size;
   const uint8_t *symtab, *strtab;  // in the file mapping, for backtraces
-  uint32_t nsyms, strsize;
+  uint32_t nsyms, strsize, first_ext, next_ext;  // next_ext: how many others can see, from first_ext on
   const uint8_t *indirect;    // which symbol each stub stands for
   uint32_t nindirect;
   struct { uint32_t first, count; } stubs[4];
@@ -70,6 +70,7 @@ ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **star
 void *apx_image_section(ApxImage *img, const char *segment, const char *section, unsigned long *size);  // getsectiondata
 void *apx_image_export(ApxImage *img, const char *symbol);
 void *apx_sqlite(const char *name);  // libs.c
+bool apx_metal_class(const char *name);  // whether Metal's library was loaded now because of this name
 void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere
 bool apx_swift_keys_in_place(void);  // libc.c
 void apx_fail(int code, const char *fmt, ...) __attribute__((noreturn, format(printf, 2, 3)));

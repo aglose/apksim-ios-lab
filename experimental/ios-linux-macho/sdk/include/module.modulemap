@@ -194,3 +194,5 @@ module QuickLookThumbnailing [system] { umbrella header "QuickLookThumbnailing/Q
 module MetricKit [system] { umbrella header "MetricKit/MetricKit.h" export * module * { export * } }
 module HomeKit [system] { umbrella header "HomeKit/HomeKit.h" export * module * { export * } }
 module CarPlay [system] { umbrella header "CarPlay/CarPlay.h" export * module * { export * } }
+module Metal [system] { umbrella header "Metal/Metal.h" export * module * { export * } }
+module MetalKit [system] { umbrella header "MetalKit/MetalKit.h" export * module * { export * } }

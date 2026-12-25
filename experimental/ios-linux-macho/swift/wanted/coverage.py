@@ -15,7 +15,7 @@ def main():
     parser.add_argument("--missing", action="store_true", help="list each remaining import")
     args = parser.parse_args()
     files = [*sorted(BUILD.glob("ApksimKit*.dylib")), *sorted((BUILD / "swift/lib").glob("*.dylib"))]
-    files += [p for p in [BUILD / "JavaScriptCore.dylib"] if p.exists()]
+    files += [p for p in [BUILD / "JavaScriptCore.dylib", BUILD / "Metal.dylib"] if p.exists()]
     if not (BUILD / "ApksimKit.dylib").exists():
         parser.error("run python3 build.py first")
     names = set(subprocess.check_output(["llvm-nm-18", "--defined-only", "--extern-only", "--just-symbol-name", *files],

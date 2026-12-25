@@ -292,9 +292,9 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 | VLC (UIKit) | its library, settings, network page and a sheet |
 | AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; the tab Browse has no picture, why is not known |
 | Agora | stays up; its page comes from a scheme of its own into a `WKWebView`, and there is no engine. That its storyboard's class was not found is over (`NSClassFromString` finds classes that nothing has used) |
-| Delta | ends in a trap of its own code, after it was told that there is neither Metal nor OpenGL ES |
+| Delta | ends in a trap of its own code, after it was told that there is no OpenGL ES |
 | Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
-| klit (Flutter) | its engine ends the app without Metal |
+| klit (Flutter) | its engine and its Dart code start; the screen stays black, as its shaders sample textures in an older form than we know, and it draws into IOSurfaces |
 | RetroArch | not known: it did not fit into the 600 MB that the container has for files |
 
 Sixteen more, all in Swift and mostly SwiftUI, from their projects' releases on GitHub (December 2026). All show their interface. Ten of them were used again, on several pages each, after what the
@@ -342,7 +342,7 @@ against `client/` prove behaviour, **not** compatibility with Xcode's builds: Co
 - pictures identical to a phone's: spacing, control sizes, glass, symbols and fonts differ. Tests that read text and order are the aim;
 - widgets, Live Activities and App Intents running by themselves: their names bind, nothing calls them;
 - an app that overrides `_makeView` itself: the override is never called, its body or a gap is shown;
-- Metal shaders, maps with streets and web pages beyond their text: gaps;
+- shaders whose compiled functions use what `frameworks/System/Metal/DESIGN.md` calls not yet known (other effects and styles run), maps with streets and web pages beyond their text: gaps;
 - behaviour that depends on the SDK an app was built with: not modelled; the version is in the app's header if it is needed;
 - App Store builds (encrypted), simulator builds.
 

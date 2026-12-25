@@ -17,6 +17,7 @@ enum {
   kCVReturnInvalidPixelFormat = -6680,
   kCVReturnInvalidSize = -6681,
   kCVReturnInvalidPixelBufferAttributes = -6682,
+  kCVReturnPixelBufferNotMetalCompatible = -6684,
   kCVReturnInvalidPoolAttributes = -6691,
 };
 enum {
@@ -130,4 +131,5 @@ CVReturn CVPixelBufferPoolCreatePixelBuffer(CFAllocatorRef _Nullable allocator, 
                                             CVPixelBufferRef CF_RETURNS_RETAINED _Nullable *_Nonnull pixelBufferOut);
 CF_EXTERN_C_END
 CF_ASSUME_NONNULL_END
+#include <CoreVideo/CVMetalTexture.h>
 #endif
