@@ -70,6 +70,7 @@ ApxImage *apx_image_at(const void *pc, const char **symbol, const uint8_t **star
 void *apx_image_section(ApxImage *img, const char *segment, const char *section, unsigned long *size);  // getsectiondata
 void *apx_image_export(ApxImage *img, const char *symbol);
 void *apx_sqlite(const char *name);  // libs.c
+void *apx_gl_stub(const char *name);  // gles.c
 void *apx_find_symbol(const char *symbol);  // frameworks, host, then the app; NULL if nowhere
 bool apx_swift_keys_in_place(void);  // libc.c
 void apx_fail(int code, const char *fmt, ...) __attribute__((noreturn, format(printf, 2, 3)));

@@ -1,6 +1,7 @@
 #ifndef APX_CIIMAGE_H
 #define APX_CIIMAGE_H
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/CGImageProperties.h>
 @class CIColor, CIFilter;
@@ -45,6 +46,12 @@ FOUNDATION_EXPORT CIImageOption const kCIImageColorSpace, kCIImageProperties, kC
 @property (atomic, readonly, nullable) NSURL *url;
 @property (nonatomic, readonly, nullable) CGColorSpaceRef colorSpace;
 @property (nonatomic, readonly, nullable) CGImageRef CGImage;
+@end
+@interface CIImage (ApxPixelBuffer)
++ (CIImage *)imageWithCVPixelBuffer:(CVPixelBufferRef)pixelBuffer;  // the pixels as they are now
++ (CIImage *)imageWithCVPixelBuffer:(CVPixelBufferRef)pixelBuffer options:(nullable NSDictionary<CIImageOption, id> *)options;
+- (instancetype)initWithCVPixelBuffer:(CVPixelBufferRef)pixelBuffer;
+- (instancetype)initWithCVPixelBuffer:(CVPixelBufferRef)pixelBuffer options:(nullable NSDictionary<CIImageOption, id> *)options;
 @end
 NS_ASSUME_NONNULL_END
 #endif

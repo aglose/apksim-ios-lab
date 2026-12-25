@@ -30,7 +30,7 @@ concurrency:
 jobs:
   hostile-files:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libssl-dev
@@ -38,6 +38,7 @@ jobs:
       - run: python3 experimental/ios-linux-macho/tests/resources.py 5000
       - run: python3 experimental/ios-linux-macho/tests/websocket.py
       - run: python3 experimental/ios-linux-macho/tests/bonjour.py
+      - run: python3 experimental/ios-linux-macho/tests/barcodes.py
 
   arm64:
     runs-on: ubuntu-24.04-arm

@@ -877,8 +877,11 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   id<UIScrollViewDelegate> d = _scrollDelegate;
   return [d respondsToSelector:@selector(viewForZoomingInScrollView:)] ? [d viewForZoomingInScrollView:self] : nil;
 }
+- (BOOL)_apxCanZoom {  // PencilKit's canvas always can
+  return [(id)_scrollDelegate respondsToSelector:@selector(viewForZoomingInScrollView:)];
+}
 - (void)_apxPinchNeeded {
-  BOOL needed = _maxZoom > _minZoom && [(id)_scrollDelegate respondsToSelector:@selector(viewForZoomingInScrollView:)];
+  BOOL needed = _maxZoom > _minZoom && [self _apxCanZoom];
   if (needed && !_pinch) {
     _pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(_apxPinch:)];
     _pinch.delegate = self;
@@ -940,6 +943,7 @@ static void axisFollow(Axis *a, double t, double spring, double x, double by, do
   CGPoint p = CGPointMake(o.x + (point.x - corner.x) * (k - 1), o.y + (point.y - corner.y) * (k - 1));
   if (!_zoomingNow) p = inside(p, [self _apxRange]);
   [self _apxSetOffset:p];
+  [self setNeedsLayout];  // also when the offset stays what it was
   id<UIScrollViewDelegate> d = _scrollDelegate;
   if ([d respondsToSelector:@selector(scrollViewDidZoom:)]) [d scrollViewDidZoom:self];
 }

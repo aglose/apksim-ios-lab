@@ -8,6 +8,7 @@ typedef void (^Fill)(F4 *out, Tile t);
 @interface CIImage ()
 // Something that fills any tile; it need not care for what is outside the extent.
 + (instancetype)_apxWithExtent:(CGRect)extent fill:(Fill)fill;
+- (CIImage *)_apxSharp;  // itself; when a transform makes it larger, the pixels stay squares
 // Transparent outside the extent.
 - (void)_apxFill:(F4 *)out tile:(Tile)t;
 @end
