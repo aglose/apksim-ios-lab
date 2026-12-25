@@ -6,7 +6,6 @@ GAPS = {
     "SwiftUI the ticks of a Slider",
     "SwiftUI writingToolsBehavior(.complete): there are no Writing Tools",
     "SwiftUI View.textInputSuggestions",
-    "SwiftUI View.glassEffectTransition",
 }
 
 
@@ -26,7 +25,7 @@ def rect(app, identifier):
 def check(app):
     app.wait_text("page none")
     app.scale = app.pixels()[0] / 402
-    for f in (texts, shapes, glass, sections, index, tabs, search, controls):
+    for f in (texts, shapes, glass, sections, index, tabs, search, controls, worded, colors, snaps, finding, accepted):
         f(app)
 
 
@@ -149,3 +148,72 @@ def controls(app):
     app.settle()
     for line in ("onPencilSqueeze: there is no Apple Pencil", "the ticks of a Slider", "there are no Writing Tools"):
         app.expect(sum(line in s for s in app.log) == 1, f"said once: {line}")
+
+
+def worded(app):
+    page(app, "Worded")
+    said(app, "wrapped true truncated false")
+    app.shot("worded")
+    s = app.scale
+    plain, lowered = rect(app, "plain"), rect(app, "lowered")
+    app.expect(abs((lowered[3] - lowered[1]) - 2 * (plain[3] - plain[1])) < 3 * s, f"the renderer says how large the text is: {plain}, {lowered}")
+
+    def red(top, bottom):
+        return any(r > 200 and g < 120 for r, g, _ in app.region(lowered[0], top, lowered[2], bottom))
+    half = (lowered[1] + lowered[3]) // 2
+    app.expect(not red(lowered[1], half - 2) and red(half, lowered[3]), "and draws in the lower half")
+
+    def ink(identifier):
+        """How far the letters are from the left and the right of a text 200 points wide."""
+        x1, y1, x2, y2 = rect(app, identifier)
+        w, _, ch, rows = app.pixels()
+        x1, x2 = x1 - 2, x1 + int(200 * s)
+        dark = [x for y in range(y1, y2) for x in range(x1, x2) if max(rows[y][x * ch:x * ch + 3]) < 90]
+        return min(dark) - x1, max(dark) - x1
+    app.expect(ink("by layout")[0] < 20 * s, f"lines begin at the left as the layout does: {ink('by layout')}")
+    app.expect(ink("by words")[0] >= ink("by layout")[0], f"or where their words begin: {ink('by words')}")
+
+
+def colors(app):
+    page(app, "Colors")
+    for text in ("darker true true true", "hdr true none", "ways 2 true false", "contexts true false true"):
+        app.wait_text(text)
+    x1, y1, x2, y2 = rect(app, "round")
+    app.expect(app.pixel((x1 + x2) / 2, (y1 + y2) / 2)[2] > 200 and app.pixel(x1 + 4, y1 + 4)[0] > 200, "cut out by a shape with concentric corners")
+
+
+def snaps(app):
+    page(app, "Snaps")
+    app.wait_text("page at 0")
+    w = app.pixels()[0]
+    y = app.wait_text("board 0").rect[1]
+    app.cmd(f"swipe {w * 3 // 4} {y} {w // 2} {y} 100")
+    app.settle()
+    app.wait_text("page at 1")
+    x1, _, x2, _ = app.wait_text("board 1").rect
+    app.expect(abs((x1 + x2) / 2 - w / 2) < 3, f"a whole page on: {x1}, {x2}")
+
+
+def finding(app):
+    page(app, "Finding")
+    app.wait_text("in none")
+    app.tap_text("find")
+    app.wait_text("in search")
+    app.wait_text("Kinds")  # the title stays
+    app.no_text("never")
+    app.tap_text("select")
+    app.type("cow")
+    app.wait_text("cow dog")
+    app.shot("finding")
+    app.tap_text("stop")
+    app.wait_text("in none")
+
+
+def accepted(app):
+    page(app, "Accepted")
+    app.shot("accepted")
+    for name, text in (("tapped", "tap"), ("both", "both"), ("glass", "glass 1")):
+        app.tap_text(name)
+        app.wait_text("said " + text)
+    app.tap_text("off")
+    app.wait_text("said glass 1")

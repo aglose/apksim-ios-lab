@@ -21,6 +21,11 @@ struct Pages: View {
       case "Search": Searching(isSmall: false)
       case "Small": Searching(isSmall: true)
       case "Controls": Controls()
+      case "Worded": Worded()
+      case "Colors": Colors()
+      case "Snaps": Snaps()
+      case "Finding": Finding()
+      case "Accepted": Accepted()
       default: Text("page \(page)")
       }
     }

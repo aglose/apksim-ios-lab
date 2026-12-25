@@ -16,6 +16,9 @@ struct Pages: View {
       case "Leaves": Leaves()
       case "Around": Around()
       case "Digits": Digits()
+      case "Rows": Rows()
+      case "Tabs": Bars()
+      case "Points": Points()
       default: Text("page \(page)")
       }
     }
@@ -96,5 +99,51 @@ struct Digits: View {
       ProgressView(timerInterval: start.addingTimeInterval(-7200) ... start.addingTimeInterval(-3600), countsDown: false)
       MultiDatePicker("Days", selection: $days)
     }.environment(\.locale, Locale(identifier: "ar_EG"))
+  }
+}
+
+// MARK: Rows, the bar of tabs, and what points at a view
+
+struct Rows: View {
+  @State private var isOpen = false
+  @State private var days: Set<DateComponents> = []
+  @State private var done = "nothing"
+  var body: some View {
+    NavigationStack {
+      List {
+        Text("done \(done)")
+        NavigationLink("further") { Text("there") }
+        DisclosureGroup("group", isExpanded: $isOpen) { Text("inside") }
+        Text("slides").swipeActions(edge: .trailing) { Button("Bin") { done = "bin" }.tint(.red) }.swipeActions(edge: .leading) { Button("Pin") { done = "pin" }.tint(.green) }
+        Text("many").badge(3)
+        MultiDatePicker("Days", selection: $days)
+      }
+      .navigationTitle("Rows").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("tool") {} } }
+    }
+    .environment(\.layoutDirection, .rightToLeft)
+  }
+}
+struct Bars: View {
+  @State private var turned = true
+  var body: some View {
+    TabView {
+      Tab("One", systemImage: "1.circle") { Button("Turn") { turned.toggle() } }.badge(12)
+      Tab("Two", systemImage: "2.circle") { Text("second") }
+    }
+    .environment(\.layoutDirection, turned ? .rightToLeft : .leftToRight).environment(\.locale, Locale(identifier: "ar_EG"))
+  }
+}
+struct Points: View {
+  @State private var shown: String?
+  var body: some View {
+    VStack(spacing: 60) {
+      button("corner", .point(.bottomTrailing), .top)
+      button("side", .rect(.bounds), .leading)
+    }
+    .environment(\.layoutDirection, .rightToLeft)
+  }
+  private func button(_ name: String, _ anchor: PopoverAttachmentAnchor, _ edge: Edge) -> some View {
+    Button(name) { shown = name }.frame(width: 120, height: 40).background(.yellow)
+      .popover(isPresented: Binding(get: { shown == name }, set: { if !$0 { shown = nil } }), attachmentAnchor: anchor, arrowEdge: edge) { Text("at \(name)").padding().presentationCompactAdaptation(.popover) }
   }
 }

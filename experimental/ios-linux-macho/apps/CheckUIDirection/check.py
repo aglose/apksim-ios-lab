@@ -104,6 +104,79 @@ def digits(app):
     app.expect(not own, f"no other digits: {own}")
 
 
+def rows(app):
+    page(app, "Rows")
+    app.shot("rows")
+    w, scale = app.pixels()[0], app.pixels()[0] / 393
+
+    def sides(text):
+        x1, _, x2, _ = app.wait_text(text).rect
+        return x1, w - x2
+    for text in ("done nothing", "further", "group", "slides", "many"):
+        a, b = sides(text)
+        app.expect(b < a, f"{text} begins at the right: {a} from the left, {b} from the right")
+    for text in ("tool", "3"):
+        a, b = sides(text)
+        app.expect(a < b, f"{text} stands at the end, on the left: {a} from the left, {b} from the right")
+
+    def ink(text):
+        """What is drawn at the left end of a row, where its arrow is."""
+        _, y1, _, y2 = app.wait_text(text).rect
+        return sum(n for c, n in app.region(16 * scale, y1, 50 * scale, y2).items() if min(c) < 235)
+    app.expect(ink("further") > 10 and ink("group") > 10 and ink("slides") == 0, "an arrow on the left of what leads on or opens")
+    app.tap_text("group")
+    app.wait_text("inside")
+
+    def slide(way, label, done):
+        _, y1, _, y2 = app.wait_text("slides").rect
+        y = (y1 + y2) // 2
+        app.cmd(f"drag {w // 2} {y} {w // 2 + way * w // 4} {y} 300")
+        app.settle()
+        app.tap_text(label)
+        app.wait_text("done " + done)
+        app.settle()
+    slide(1, "Bin", "bin")
+    slide(-1, "Pin", "pin")
+    app.cmd("text-size accessibility-large")
+    app.settle()
+    app.shot("rows-large")
+    app.wait_text("done pin")
+    app.cmd("text-size large")
+
+
+def tabs(app):
+    page(app, "Tabs")
+    app.wait_text("١٢")
+    app.shot("tabs")
+
+    def order():
+        return app.wait_text("One").rect[0] - app.wait_text("Two").rect[0]
+    app.expect(order() > 0, "the first tab is at the right")
+    app.tap_text("Turn")
+    app.settle()
+    app.expect(order() < 0, "and at the left again")
+
+
+def points(app):
+    page(app, "Points")
+    scale = app.pixels()[0] / 393
+    app.tap_text("corner")
+    corner, at = app.wait_text("corner").rect, app.wait_text("at corner").rect
+    app.shot("popover")
+    middle = app.pixels()[0] / 2
+    app.expect((at[0] + at[2]) / 2 < middle and at[1] >= corner[3], f"below the lower left corner: {at}, {corner}")
+    app.cmd("back")
+    app.no_text("at corner")
+    app.settle()
+    app.tap_text("side")
+    at = app.wait_text("at side").rect
+    app.shot("popover-side")
+    # UNDOCUMENTED on a phone which side of the view an edge of the popover is: here the arrow is on the named edge of the popover.
+    app.expect(at[2] < middle - 60 * scale, f"at the left, its arrow where it begins: {at}")
+    app.cmd("back")
+    app.no_text("at side")
+
+
 def check(app):
-    for f in (fills, leaves, around, digits):
+    for f in (fills, leaves, around, digits, rows, tabs, points):
         f(app)

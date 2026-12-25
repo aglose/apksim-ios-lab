@@ -9,13 +9,16 @@ import UniformTypeIdentifiers
     switch UserDefaults.standard.string(forKey: "documents") {
     case "values": NotesApp.main()
     case "references": DrawingsApp.main()
+    case "viewed": ViewerApp.main()
     default: CheckUIMoreApp.main()
     }
   }
 }
 struct Documents: View {
   @AppStorage("documents") private var kind = ""
-  var body: some View { VStack { Text("documents " + kind); Button("values") { kind = "values" }; Button("references") { kind = "references" } } }
+  var body: some View { VStack { Text("documents " + kind); Button("values") { kind = "values" }; Button("references") { kind = "references" }; Button("viewed") { kind = "viewed" }; Button("spoil") { spoil() } } }
+  /// A file that no document can be read from.
+  private func spoil() { try? Data("no lines".utf8).write(to: .documentsDirectory.appending(path: "Broken.json")); kind = "references" }
 }
 struct Leaves: View { @AppStorage("documents") private var kind = ""; var body: some View { Button("leave") { kind = "" }; Text(kind.isEmpty ? "left" : "stays") } }
 
@@ -30,17 +33,26 @@ struct Note: FileDocument {
   func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
 }
 struct NotesApp: App {
-  var body: some Scene { DocumentGroup(newDocument: Note()) { f in Editor(text: f.$document.text, isEditable: f.isEditable) } }
+  var body: some Scene {
+    DocumentGroup(newDocument: Note()) { f in Editor(text: f.$document.text, isEditable: f.isEditable) }
+      .commands { Jumps() }.commandsReplaced { CommandMenu("Others") { if #available(iOS 17, *) { Ten() } } }
+  }
+}
+struct Ten: View { @AppStorage("jumps") private var jumps = 0; var body: some View { Button("Ten") { jumps += 10 }.keyboardShortcut("t") } }
+struct ViewerApp: App {
+  var body: some Scene { DocumentGroup(viewing: Note.self) { f in Editor(text: f.$document.text, isEditable: f.isEditable) }.commands { Jumps() }.commandsRemoved() }
 }
 struct Editor: View {
   @Binding var text: String
   let isEditable: Bool
+  @AppStorage("jumps") private var jumps = 0
   @Environment(\.undoManager) private var undo
   @Environment(\.documentConfiguration) private var configuration
   var body: some View {
     VStack(spacing: 12) {
       Text("text <\(text)>")
       Text("file \(configuration?.fileURL?.lastPathComponent ?? "none") \(isEditable ? "editable" : "read only")")
+      Text("jumps \(jumps)")
       Button("add") { text += "a" }
       Button("undo") { undo?.undo() }
       Button("redo") { undo?.redo() }

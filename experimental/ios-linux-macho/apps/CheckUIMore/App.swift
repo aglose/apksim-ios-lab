@@ -34,6 +34,9 @@ struct Pages: View {
       case "Unseen": Unseen()
       case "Values": Values().springLoadingBehavior(.disabled).navigationLinkIndicatorVisibility(.hidden)
       case "Documents": Documents()
+      case "Files": Files()
+      case "Providers": Providers()
+      case "Leaving": Leaving()
       default: Text("page \(page)")
       }
     }
