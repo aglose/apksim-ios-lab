@@ -28,6 +28,7 @@
   [methods enumerateObjectsUsingBlock:^(NSString *name, NSUInteger i, BOOL *stop) {
     [self place:[@"Methods/" stringByAppendingString:name] at:CGPointMake(20 + (i % 4) * 60, 130 + (i / 4) * 60)];
   }];
+  [self place:@"plain gray" at:CGPointMake(260, 130)];
   // The other kinds of pictures.
   NSArray *others = @[ @"flag", @"gray", @"photo", @"device", @"loose", @"shadow" ];
   [others enumerateObjectsUsingBlock:^(NSString *name, NSUInteger i, BOOL *stop) {

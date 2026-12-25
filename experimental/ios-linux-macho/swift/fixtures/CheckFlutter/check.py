@@ -1,9 +1,8 @@
 """CheckFlutter: an app of Flutter's, tapped by the texts that it says to whoever asks, with some of its pixels looked at."""
 import re
 
-# Two things that Flutter's engine names and does not need here, and the launch picture.
-GAPS = {"constant UIApplicationOpenURLOptionsEventAttributionKey", "class MPSImageBilinearScale",
-        'Assets.car: image "LaunchImage" (GA8 , file LaunchImage@2x.png): an unknown deepmap variant'}
+# Two things that Flutter's engine names and does not need here.
+GAPS = {"constant UIApplicationOpenURLOptionsEventAttributionKey", "class MPSImageBilinearScale"}
 
 
 def check(app):

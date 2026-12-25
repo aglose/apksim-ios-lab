@@ -38,6 +38,7 @@ def build(app, n, car):
     for method in METHODS:
         c.image("Methods/" + method, car.picture(80, 80, quarters(80)), scale=2, method=method)
     c.image("gray", car.picture(80, 80, lambda x, y: (128, 128, 128, 255)), scale=2, gray=True)
+    c.image("plain gray", car.picture(80, 80, lambda x, y: (100, 100, 100, 255)), scale=2, gray=True, method="deepmap2-raw")
     c.image("bubble", car.picture(40, 40, lambda x, y: BLUE if 10 <= x < 30 and 10 <= y < 30 else RED), scale=2,
             caps=(10, 10, 10, 10))
     c.image("heart", car.picture(80, 80, lambda x, y: (0, 0, 0, 255) if (x - 40) ** 2 + (y - 40) ** 2 < 900 else CLEAR),
