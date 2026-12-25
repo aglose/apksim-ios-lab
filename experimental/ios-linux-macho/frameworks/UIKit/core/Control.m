@@ -3,6 +3,7 @@
 #import "UIKitCore_Private.h"
 #import "ApxSystem_Private.h"
 #import "Biometrics_Private.h"
+#include <dlfcn.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -387,6 +388,10 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     return setParameter("biometrics", rest(raw, 1));
   }
   if (IS("network")) return cmdNetwork(argc, argv);
+  if (IS("intent") || IS("control")) {  // in overlays/AppIntents and overlays/WidgetKit, which only apps that use them load
+    char *(*run)(const char *) = (char *(*)(const char *))dlsym(RTLD_DEFAULT, IS("intent") ? "apx_command_intent" : "apx_command_control");
+    return run ? run(rest(raw, 1)) : errorOf(IS("intent") ? @"the app has no App Intents" : @"the app has no WidgetKit");
+  }
   if (IS("window") || IS("vsync")) return ok();  // there is no window and no display to keep pace with
 #undef IS
   return NULL;

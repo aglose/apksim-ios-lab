@@ -79,6 +79,11 @@ public struct IntentParameterSummary<Intent: AppIntent>: ParameterSummary {
     private let string: ParameterSummaryString<Intent>
     private let table: String?
     private let keys: [PartialKeyPath<Intent>]
+    public init() {
+        string = ""
+        table = nil
+        keys = []
+    }
     public init(_ string: ParameterSummaryString<Intent>, table: String? = nil) {
         self.string = string
         self.table = table

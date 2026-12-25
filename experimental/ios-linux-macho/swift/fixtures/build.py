@@ -27,7 +27,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # The first iOS that has what the app uses.
 APPS = {"HelloSwift": 15, "HelloUI": 15, "SwiftCheck": 15, "Counter": 15, "Feed": 15, "Classic": 15, "Quotes": 15, "Ledger": 15,
         "Todo": 17, "Layouts": 17, "Notebook": 17, "CheckSwiftDataModel": 17, "CheckLedger": 15, "CheckCryptoKit": 15,
-        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15}
+        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckIntents": 18, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15}
 DEBUG = ("Counter", "Layouts")
 PROBE = "LayoutProbe"
 

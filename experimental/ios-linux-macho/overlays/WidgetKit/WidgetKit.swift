@@ -109,7 +109,12 @@ public struct DynamicIslandExpandedRegionPosition: Hashable {
 public struct WidgetInfo {
     public let kind: String
     public let family: WidgetFamily
+    public func widgetConfigurationIntent<Intent: WidgetConfigurationIntent>(of type: Intent.Type = Intent.self) -> Intent? { nil }
 }
+public struct ControlInfo: Sendable { public let kind: String }
+/// Never made: there are no pushes for widgets.
+public struct WidgetPushInfo: Sendable { public let token: Data }
+extension WidgetCenter { public var currentPushInfo: WidgetPushInfo? { get async { nil } } }
 
 public class WidgetCenter {
     public static let shared = WidgetCenter()
@@ -126,7 +131,10 @@ public class WidgetCenter {
 public class ControlCenter {
     public static let shared = ControlCenter()
     private init() {}
-    public func reloadAllControls() { gap("WidgetKit: reloadAllControls without a control host") }
+    // Those of the runner's own page (ControlHost.swift). Controls of an extension are nowhere.
+    public func reloadAllControls() { DispatchQueue.main.async { ControlHost.shared.reload(nil) } }
+    public func reloadControls(ofKind kind: String) { DispatchQueue.main.async { ControlHost.shared.reload(kind) } }
+    public func currentControls() async throws -> [ControlInfo] { [] }  // the user has put none anywhere
 }
 
 public struct IntentRecommendation<Intent: INIntent> {

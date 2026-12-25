@@ -48,6 +48,8 @@ public struct IntentExecutionTargets: OptionSet {
     public static let `default`: Self = [.main, .appIntentsExtension, .widgetKitExtension]
 }
 
+// Kept in an app that names them nowhere: the system finds them, and so does the `intent` command.
+@_alwaysEmitConformanceMetadata
 public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies, Sendable {
     associatedtype PerformResult: IntentResult
     associatedtype SummaryContent: ParameterSummary
@@ -95,17 +97,24 @@ public protocol SystemIntent: AppIntent {}
 public protocol LiveActivityIntent: SystemIntent {}
 public protocol AudioPlaybackIntent: SystemIntent {}
 public protocol ForegroundContinuableIntent: AppIntent {}
-extension ForegroundContinuableIntent {
-    public func requestToContinueInForeground<T: Sendable>(_ dialog: IntentDialog? = nil,
-           continuation: @MainActor () async throws -> T) async throws -> T {
-        throw unsupported("foreground continuation")
-    }
+/// An intent that sets something, as a toggle does: its value is put in before it is performed.
+public protocol SetValueIntent: AppIntent {
+    associatedtype ValueType: _IntentValue
+    var value: ValueType { get set }
 }
 
-public struct IntentDialog: ExpressibleByStringLiteral {
-    private let text: LocalizedStringResource
+public struct IntentDialog: ExpressibleByStringInterpolation {
+    let text: LocalizedStringResource
+    private var supporting: LocalizedStringResource?
     public init(_ text: LocalizedStringResource) { self.text = text }
+    /// What is said where nothing can be shown, and what goes with a picture. Here the full one is shown.
+    public init(full: LocalizedStringResource, supporting: LocalizedStringResource) { text = full; self.supporting = supporting }
+    public init(full: LocalizedStringResource, systemImageName: String) { text = full }
     public init(stringLiteral value: String) { self.init(LocalizedStringResource(stringLiteral: value)) }
+    public init(stringInterpolation: String.LocalizationValue.StringInterpolation) {
+        self.init(LocalizedStringResource(String.LocalizationValue(stringInterpolation: stringInterpolation)))
+    }
+    var spoken: String { String(localized: text) }
 }
 
 public protocol ResolverSpecification {}
@@ -122,6 +131,10 @@ extension _IntentValue {
 extension String: _IntentValue {}
 extension Bool: _IntentValue {}
 extension Int: _IntentValue {}
+extension Double: _IntentValue {}
+extension Date: _IntentValue {}
+extension URL: _IntentValue {}
+extension Array: _IntentValue where Element: _IntentValue {}
 extension Optional: _IntentValue where Wrapped: _IntentValue {
     public typealias ValueType = Wrapped.ValueType
     public typealias UnwrappedType = Wrapped
@@ -135,12 +148,16 @@ public protocol IntentResult: Sendable {
     var value: Value? { get }
 }
 public protocol ProvidesDialog: IntentResult {}
+public protocol ReturnsValue<Value>: IntentResult {}
+public protocol OpensIntent: IntentResult {}
 public struct IntentResultContainer<Value: _IntentValue, OpensAppIntent: AppIntent, Snippet, Dialog>: IntentResult, @unchecked Sendable {
     public let value: Value?
     public let opensIntent: OpensAppIntent?
     public let dialog: Dialog?
 }
 extension IntentResultContainer: ProvidesDialog where Dialog == IntentDialog {}
+extension IntentResultContainer: ReturnsValue {}
+extension IntentResultContainer: OpensIntent {}
 extension IntentResult {
     public static func result() -> IntentResultContainer<Never, Never, Never, Never>
         where Self == IntentResultContainer<Never, Never, Never, Never> {
@@ -149,6 +166,30 @@ extension IntentResult {
     public static func result(dialog: IntentDialog) -> IntentResultContainer<Never, Never, Never, IntentDialog>
         where Self == IntentResultContainer<Never, Never, Never, IntentDialog> {
         Self(value: nil, opensIntent: nil, dialog: dialog)
+    }
+}
+extension IntentResult {
+    public static func result<V: _IntentValue>(value: V) -> IntentResultContainer<V, Never, Never, Never> where Self == IntentResultContainer<V, Never, Never, Never> {
+        Self(value: value, opensIntent: nil, dialog: nil)
+    }
+    public static func result<V: _IntentValue>(value: V, dialog: IntentDialog) -> IntentResultContainer<V, Never, Never, IntentDialog>
+        where Self == IntentResultContainer<V, Never, Never, IntentDialog> {
+        Self(value: value, opensIntent: nil, dialog: dialog)
+    }
+    public static func result<I: AppIntent>(opensIntent: I) -> IntentResultContainer<Never, I, Never, Never> where Self == IntentResultContainer<Never, I, Never, Never> {
+        Self(value: nil, opensIntent: opensIntent, dialog: nil)
+    }
+    public static func result<I: AppIntent>(opensIntent: I, dialog: IntentDialog) -> IntentResultContainer<Never, I, Never, IntentDialog>
+        where Self == IntentResultContainer<Never, I, Never, IntentDialog> {
+        Self(value: nil, opensIntent: opensIntent, dialog: dialog)
+    }
+    public static func result<V: _IntentValue, I: AppIntent>(value: V, opensIntent: I) -> IntentResultContainer<V, I, Never, Never>
+        where Self == IntentResultContainer<V, I, Never, Never> {
+        Self(value: value, opensIntent: opensIntent, dialog: nil)
+    }
+    public static func result<V: _IntentValue, I: AppIntent>(value: V, opensIntent: I, dialog: IntentDialog) -> IntentResultContainer<V, I, Never, IntentDialog>
+        where Self == IntentResultContainer<V, I, Never, IntentDialog> {
+        Self(value: value, opensIntent: opensIntent, dialog: dialog)
     }
 }
 public protocol ProgressReportingIntent: AppIntent {}

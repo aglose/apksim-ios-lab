@@ -10,11 +10,16 @@ preserve the position, priority and order. The island holds the presentation
 builders and optional keyline tint.
 
 The runner has no widget extension host. Constructing a configuration does not
-start a provider, perform a control action or publish a Live Activity. Widget
+start a provider or publish a Live Activity. Widget
 and bundle entry points and reload requests report a gap. WidgetCenter returns
 an empty list of installed configurations. When SwiftUI evaluates a widget view
 outside a host, the appearance modifiers report a gap and pass through the base
 view. The accessory background reports a gap and yields an empty view.
+
+**Controls** work where the app's own program has them (those of its extensions are not loaded): `control` lists their kinds, `control page` shows them
+on a page of ours (`control page off` closes it), `control KIND [on|off]` presses one and `control result` tells how that went. The value comes from the
+control's provider, the action is the app's intent, and `reloadControls` asks the provider again. An intent configuration has the values that its
+parameters begin with. A program that names its controls nowhere has none: the compiler leaves them out. `CheckIntents` checks them.
 
 A new environment defaults to `.systemMedium`. A small macOS client confirmed
 that default and the five system family raw values. The accessory raw values

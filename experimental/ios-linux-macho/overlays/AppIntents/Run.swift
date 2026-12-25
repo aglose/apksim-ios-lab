@@ -1,0 +1,223 @@
+// Runs an intent as the system would: it asks for the values that are missing, performs it, asks again when it says so, shows what it says, and
+// opens what it opens. The question's sheets are ours, and the user is the one in front of the app: there is no Siri and no Shortcuts.
+import Darwin
+import Foundation
+
+@_silgen_name("ApxSystemAlert")
+private func systemAlert(_ title: NSString?, _ message: NSString?, _ buttons: NSArray, _ done: @escaping @convention(block) (Int) -> Void)
+@_silgen_name("ApxSystemAsk")
+private func systemAsk(_ title: NSString?, _ message: NSString?, _ keyboard: Int, _ done: @escaping @convention(block) (NSString?) -> Void)
+
+func prompt(_ title: String, _ message: String?, _ buttons: [String]) async throws -> Int {
+    await withCheckedContinuation { done in
+        DispatchQueue.main.async { systemAlert(title as NSString, message as NSString?, buttons as NSArray) { done.resume(returning: $0) } }
+    }
+}
+/// The index of the one that the user picks. Cancel ends the intent.
+func choose(_ title: String, _ message: String?, _ values: [String]) async throws -> Int {
+    let i = try await prompt(title, message, values + ["Cancel"])
+    if i == values.count { throw AppIntentError(.cancelled) }
+    return i
+}
+func answer(_ title: String, _ message: String?, _ keyboard: Int) async throws -> String {
+    let text: String? = await withCheckedContinuation { done in systemAsk(title as NSString, message as NSString?, keyboard) { done.resume(returning: $0 as String?) } }
+    guard let text else { throw AppIntentError(.cancelled) }
+    return text
+}
+
+public struct AppIntentError: Error, CustomLocalizedStringResourceConvertible {
+    enum Kind {
+        case needsValue(any AnyParameter, IntentDialog?), needsChoice(IntentDialog?, () async throws -> Void)
+        case message(String), cancelled, restart
+    }
+    let kind: Kind
+    init(_ kind: Kind) { self.kind = kind }
+    var isCancelled: Bool { if case .cancelled = kind { return true } else { return false } }
+    public static var restartPerform: AppIntentError { AppIntentError(.restart) }
+    public var localizedStringResource: LocalizedStringResource {
+        switch kind {
+        case .needsValue(_, let dialog), .needsChoice(let dialog, _): return dialog?.text ?? "A value is missing."
+        case .message(let text): return LocalizedStringResource(stringLiteral: text)
+        case .cancelled: return "The request was canceled."
+        case .restart: return "The action starts again."
+        }
+    }
+}
+extension AppIntentError: CustomStringConvertible { public var description: String { String(localized: localizedStringResource) } }
+
+public struct ConfirmationActionName {
+    let accept: LocalizedStringResource, deny: LocalizedStringResource
+    public static func custom(acceptLabel: LocalizedStringResource, acceptAlternatives: [LocalizedStringResource] = [], denyLabel: LocalizedStringResource,
+                              denyAlternatives: [LocalizedStringResource] = [], destructive: Bool = false) -> Self { Self(accept: acceptLabel, deny: denyLabel) }
+    private init(accept: LocalizedStringResource, deny: LocalizedStringResource = "Cancel") { (self.accept, self.deny) = (accept, deny) }
+    public static let `continue` = Self(accept: "Continue"), add = Self(accept: "Add"), addData = Self(accept: "Add Data"), book = Self(accept: "Book"), buy = Self(accept: "Buy")
+    public static let call = Self(accept: "Call"), checkIn = Self(accept: "Check In"), create = Self(accept: "Create"), `do` = Self(accept: "Do"), download = Self(accept: "Download")
+    public static let filter = Self(accept: "Filter"), find = Self(accept: "Find"), get = Self(accept: "Get"), go = Self(accept: "Go"), log = Self(accept: "Log")
+    public static let open = Self(accept: "Open"), order = Self(accept: "Order"), pay = Self(accept: "Pay"), play = Self(accept: "Play"), playSound = Self(accept: "Play Sound")
+    public static let post = Self(accept: "Post"), request = Self(accept: "Request"), run = Self(accept: "Run"), search = Self(accept: "Search"), send = Self(accept: "Send")
+    public static let set = Self(accept: "Set"), share = Self(accept: "Share"), start = Self(accept: "Start"), startNavigation = Self(accept: "Start Navigation")
+    public static let toggle = Self(accept: "Toggle"), turnOff = Self(accept: "Turn Off"), turnOn = Self(accept: "Turn On"), view = Self(accept: "View")
+}
+public struct ConfirmationConditions: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+}
+extension AppIntent {
+    private func confirm(_ message: String?, _ action: ConfirmationActionName) async throws {
+        guard try await prompt(String(localized: Self.title), message, [String(localized: action.deny), String(localized: action.accept)]) == 1 else { throw AppIntentError(.cancelled) }
+    }
+    /// Returns when the user agrees, and throws otherwise, which ends the intent.
+    public func requestConfirmation() async throws { try await confirm(nil, .continue) }
+    public func requestConfirmation<Result: IntentResult>(result: Result, confirmationActionName: ConfirmationActionName = .continue, showPrompt: Bool = true) async throws {
+        try await confirm((result as? any AnyResult)?.said?.spoken, confirmationActionName)
+    }
+    public func requestConfirmation(conditions: ConfirmationConditions = [], actionName: ConfirmationActionName = .continue, dialog: IntentDialog) async throws {
+        try await confirm(dialog.spoken, actionName)
+    }
+}
+extension ForegroundContinuableIntent {
+    /// The app is in the foreground here at all times, so there is nothing to ask unless it has something to say.
+    public func requestToContinueInForeground<T: Sendable>(_ dialog: IntentDialog? = nil, continuation: @MainActor () async throws -> T) async throws -> T {
+        if let dialog { try await requestConfirmation(dialog: dialog) }
+        return try await continuation()
+    }
+}
+
+protocol AnyResult { var said: IntentDialog? { get }; var next: (any AppIntent)? { get }; var returned: Any? { get } }
+extension IntentResultContainer: AnyResult {
+    var said: IntentDialog? { dialog as? IntentDialog }
+    var next: (any AppIntent)? { opensIntent }
+    var returned: Any? { value }
+}
+
+/// For the overlays above this one.
+public enum _ApxIntents {
+    @TaskLocal static var depth = 0
+    static func parameters(_ intent: any AppIntent) -> [(name: String, parameter: any AnyParameter)] {
+        Mirror(reflecting: intent).children.compactMap { child in
+            guard let label = child.label, let p = child.value as? any AnyParameter else { return nil }
+            return (label.hasPrefix("_") ? String(label.dropFirst()) : label, p)
+        }
+    }
+    /// What it answered, in words. `speaks`: its dialog is shown.
+    @discardableResult public static func run(_ intent: any AppIntent, speaks: Bool) async throws -> String {
+        guard depth < 10 else { throw AppIntentError(.message("The intents open one another without end.")) }
+        for (_, p) in parameters(intent) where p.isMissing { try await p.askForValue(nil) }
+        var result: any IntentResult
+        while true {
+            do { result = try await perform(intent); break } catch let e as AppIntentError {
+                switch e.kind {
+                case .needsValue(let p, let dialog): try await p.askForValue(dialog)
+                case .needsChoice(_, let ask): try await ask()
+                case .restart: continue
+                default: throw e
+                }
+            }
+        }
+        var words = "ok"
+        guard let r = result as? any AnyResult else { return words }
+        if let v = r.returned { words += " value: \(shown(v))" }
+        if let d = r.said {
+            words += " dialog: \(d.spoken)"
+            if speaks { _ = try await prompt(title(intent), d.spoken, ["OK"]) }
+        }
+        if let next = r.next {
+            let more = try await $depth.withValue(depth + 1) { try await run(next, speaks: speaks) }
+            words += " opened \(name(type(of: next))): \(more)"
+        }
+        return words
+    }
+    private static func perform<I: AppIntent>(_ intent: I) async throws -> any IntentResult { try await intent.perform() }
+    static func title<I: AppIntent>(_ intent: I) -> String { String(localized: I.title) }
+    static func name(_ type: Any.Type) -> String { String(describing: type) }
+
+    /// The intent with this as its value, for one that sets something.
+    public static func setting<I: AppIntent>(_ intent: I, to value: Any) -> I {
+        func set<S: SetValueIntent>(_ s: S) -> Any {
+            var s = s
+            if let v = value as? S.ValueType { s.value = v }
+            return s
+        }
+        return (intent as? any SetValueIntent).map { set($0) as! I } ?? intent
+    }
+
+    // ---- The app's own: types of its image that say they are intents ----
+    // Swift lists each conformance of an image in __swift5_proto: docs/ABI/TypeMetadata.md of the Swift project.
+    public static func conforming(to descriptor: String) -> [Any.Type] {
+        guard let wanted = dlsym(UnsafeMutableRawPointer(bitPattern: -2), descriptor) else { return [] }
+        func at(_ p: UnsafeRawPointer, _ mask: Int32 = 0) -> UnsafeRawPointer? {
+            let offset = p.load(as: Int32.self)
+            guard offset != 0 else { return nil }
+            let to = p + Int(offset & ~mask)
+            return offset & mask == 0 ? to : to.load(as: UnsafeRawPointer?.self)
+        }
+        var found: [Any.Type] = []
+        let home = Bundle.main.bundlePath + "/"
+        for i in 0..<dyldCount() {
+            guard let path = dyldName(i), String(cString: path).hasPrefix(home), let header = dyldHeader(i) else { continue }
+            var size: UInt = 0
+            guard let list = sectionData(header, "__TEXT", "__swift5_proto", &size) else { continue }
+            for n in 0..<Int(size) / 4 {
+                guard let c = at(list + n * 4), at(c, 1) == UnsafeRawPointer(wanted) else { continue }
+                let kind = (c + 12).load(as: UInt32.self) >> 3 & 7
+                guard kind < 2, let d = at(c + 4).flatMap({ kind == 0 ? $0 : $0.load(as: UnsafeRawPointer?.self) }) else { continue }
+                let flags = d.load(as: UInt32.self)
+                guard (16...18).contains(flags & 31), flags & 128 == 0, let access = at(d + 12) else { continue }  // no generic ones
+                let type = unsafeBitCast(access, to: (@convention(c) (Int) -> UnsafeRawPointer).self)(0)
+                found.append(unsafeBitCast(type, to: Any.Type.self))
+            }
+        }
+        return found
+    }
+    static var all: [any AppIntent.Type] { conforming(to: "$s10AppIntents0A6IntentMp").compactMap { $0 as? any AppIntent.Type }.sorted { name($0) < name($1) } }
+
+    // ---- intent [NAME [KEY=VALUE]...] | intent result ----
+    @MainActor private static var last = "none"
+    @MainActor static func command(_ words: [String]) -> String {
+        guard let first = words.first, first != "list" else {
+            let lines = all.map { type -> String in
+                let p = parameters(type.init()).map { $0.name + ($0.parameter.isMissing ? "" : "?") }
+                return name(type) + (p.isEmpty ? "" : "(" + p.joined(separator: ", ") + ")")
+            }
+            return lines.isEmpty ? "none" : lines.joined(separator: " ")
+        }
+        if first == "result" { return last }
+        if last == "running" { return "error: another intent is running" }
+        guard let type = all.first(where: { name($0) == first || $0.persistentIdentifier == first }) else { return "error: the app has no intent called \(first)" }
+        let intent = type.init(), known = parameters(intent)
+        var values: [(any AnyParameter, String)] = []
+        for word in words.dropFirst() {
+            let split = word.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            if split.count == 2, let p = known.first(where: { $0.name == split[0] }) { values.append((p.parameter, String(split[1]))) }
+            else if values.isEmpty { return "error: \(first) has no parameter \(split[0]), only \(known.map(\.name).joined(separator: ", "))" }
+            else { values[values.count - 1].1 += " " + word }  // a value may have spaces
+        }
+        last = "running"
+        Task { @MainActor in
+            do {
+                for (p, text) in values {
+                    guard try await p.read(text) else { throw AppIntentError(.message("“\(text)” is not a value of the parameter.")) }
+                }
+                last = try await run(intent, speaks: true)
+            } catch {
+                // An error that has something to say is told, as a dialog is.
+                let text = shown(error)
+                last = "failed: \(text)"
+                if error is any CustomLocalizedStringResourceConvertible, (error as? AppIntentError)?.isCancelled != true {
+                    _ = try? await prompt(String(localized: type.title), text, ["OK"])
+                }
+            }
+        }
+        return "started"
+    }
+}
+@_silgen_name("getsectiondata") private func sectionData(_ h: UnsafeRawPointer, _ segment: UnsafePointer<CChar>, _ section: UnsafePointer<CChar>, _ size: UnsafeMutablePointer<UInt>) -> UnsafeRawPointer?
+@_silgen_name("_dyld_image_count") private func dyldCount() -> UInt32
+@_silgen_name("_dyld_get_image_name") private func dyldName(_ i: UInt32) -> UnsafePointer<CChar>?
+@_silgen_name("_dyld_get_image_header") private func dyldHeader(_ i: UInt32) -> UnsafeRawPointer?
+
+/// The control command, which UIKit finds by this name once the app has this library.
+@_cdecl("apx_command_intent") public func _apxIntentCommand(_ words: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
+    let list = String(cString: words).split(separator: " ").map(String.init)
+    return MainActor.assumeIsolated { strdup(_ApxIntents.command(list)) }
+}
