@@ -2,14 +2,16 @@
 // The runner imports these symbols at run time. There is no macro plug-in in this module.
 import Foundation
 
-public final class Schema {
-    public struct Version: Hashable, Codable {
+public final class Schema: @unchecked Sendable {
+    public struct Version: Hashable, Codable, Comparable, CustomStringConvertible, Sendable {
         public let major, minor, patch: Int
         public init(_ major: Int, _ minor: Int, _ patch: Int) {
             self.major = major
             self.minor = minor
             self.patch = patch
         }
+        public static func < (a: Self, b: Self) -> Bool { (a.major, a.minor, a.patch) < (b.major, b.minor, b.patch) }
+        public var description: String { "\(major).\(minor).\(patch)" }
     }
 
     public struct PropertyMetadata {
@@ -25,8 +27,8 @@ public final class Schema {
         }
     }
 
-    public class Attribute: SchemaProperty {
-        public struct Option: Hashable {
+    public class Attribute: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
+        public struct Option: Hashable, Codable, CustomDebugStringConvertible, Sendable {
             private let flag: Int
             public static let unique = Self(flag: 1)
             // About where and how a store keeps the value, which nothing shows.
@@ -41,6 +43,19 @@ public final class Schema {
                 unavailable("Attribute.Option.ephemeral: the value is saved")
                 return Self(flag: 6)
             }
+            private static let names = ["unique", "externalStorage", "allowsCloudEncryption", "preserveValueOnDeletion", "spotlight", "ephemeral"]
+            public var debugDescription: String { Self.names[flag - 1] }
+            // UNDOCUMENTED: what is written. Here the option's name.
+            public func encode(to encoder: any Encoder) throws {
+                var c = encoder.singleValueContainer()
+                try c.encode(debugDescription)
+            }
+            public init(from decoder: any Decoder) throws {
+                let c = try decoder.singleValueContainer(), name = try c.decode(String.self)
+                guard let at = Self.names.firstIndex(of: name) else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "no option \(name)") }
+                self.init(flag: at + 1)
+            }
+            private init(flag: Int) { self.flag = flag }
         }
         public let options: [Option]
         public let originalName, hashModifier: String?
@@ -49,11 +64,38 @@ public final class Schema {
             self.originalName = originalName
             self.hashModifier = hashModifier
         }
+        public static func == (a: Attribute, b: Attribute) -> Bool {
+            a.options == b.options && a.originalName == b.originalName && a.hashModifier == b.hashModifier
+        }
+        public func hash(into h: inout Hasher) { h.combine(options); h.combine(originalName); h.combine(hashModifier) }
+        public var debugDescription: String { Schema.described("Attribute", ["options: \(options)"], originalName, hashModifier) }
+        private enum Keys: CodingKey { case options, originalName, hashModifier }
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: Keys.self)
+            try c.encode(options, forKey: .options)
+            try c.encodeIfPresent(originalName, forKey: .originalName)
+            try c.encodeIfPresent(hashModifier, forKey: .hashModifier)
+        }
+        public required init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            options = try c.decode([Option].self, forKey: .options)
+            originalName = try c.decodeIfPresent(String.self, forKey: .originalName)
+            hashModifier = try c.decodeIfPresent(String.self, forKey: .hashModifier)
+        }
     }
 
-    public final class Relationship: SchemaProperty {
-        public enum DeleteRule { case cascade, deny, noAction, nullify }
-        public struct Option {}
+    public final class Relationship: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
+        // UNDOCUMENTED: what the raw values are. Here the names.
+        public enum DeleteRule: String, Codable { case cascade, deny, noAction, nullify }
+        public struct Option: Hashable, Codable, CustomDebugStringConvertible {
+            public static var unique: Self {
+                unavailable("Relationship.Option.unique: nothing looks for two of the same")
+                return Self(name: "unique")
+            }
+            private let name: String
+            public var debugDescription: String { name }
+        }
+        public let options: [Option]
         public let deleteRule: DeleteRule
         public let inverseKeyPath: AnyKeyPath?
         public let minimumModelCount, maximumModelCount: Int?
@@ -61,6 +103,7 @@ public final class Schema {
         public init(_ options: Option..., deleteRule: DeleteRule = .nullify, minimumModelCount: Int? = nil,
                     maximumModelCount: Int? = nil, originalName: String? = nil, inverse: AnyKeyPath? = nil,
                     hashModifier: String? = nil) {
+            self.options = options
             self.deleteRule = deleteRule
             self.inverseKeyPath = inverse
             self.minimumModelCount = minimumModelCount
@@ -68,6 +111,73 @@ public final class Schema {
             self.originalName = originalName
             self.hashModifier = hashModifier
         }
+        public static func == (a: Relationship, b: Relationship) -> Bool {
+            a.options == b.options && a.deleteRule == b.deleteRule && a.inverseKeyPath == b.inverseKeyPath && a.minimumModelCount == b.minimumModelCount
+                && a.maximumModelCount == b.maximumModelCount && a.originalName == b.originalName && a.hashModifier == b.hashModifier
+        }
+        public func hash(into h: inout Hasher) { h.combine(deleteRule); h.combine(inverseKeyPath); h.combine(originalName); h.combine(hashModifier) }
+        public var debugDescription: String {
+            let counts = [minimumModelCount.map { "minimumModelCount: \($0)" }, maximumModelCount.map { "maximumModelCount: \($0)" }, inverseName.map { "inverse: \($0)" }]
+            return Schema.described("Relationship", ["options: \(options)", "deleteRule: \(deleteRule)"] + counts.compactMap { $0 }, originalName, hashModifier)
+        }
+        /// The inverse as something to write down: the model that it starts from, and the name of the property.
+        private var inverse: (model: any PersistentModel.Type, name: String)? {
+            guard let path = inverseKeyPath, let model = type(of: path).rootType as? any PersistentModel.Type,
+                  let property = model.schemaMetadata.first(where: { $0.keypath == path }) else { return nil }
+            return (model, property.name)
+        }
+        public var inverseName: String? { inverse?.name }
+        private enum Keys: CodingKey { case options, deleteRule, minimumModelCount, maximumModelCount, originalName, hashModifier, inverseModel, inverseName }
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: Keys.self)
+            try c.encode(options, forKey: .options)
+            try c.encode(deleteRule, forKey: .deleteRule)
+            try c.encodeIfPresent(minimumModelCount, forKey: .minimumModelCount)
+            try c.encodeIfPresent(maximumModelCount, forKey: .maximumModelCount)
+            try c.encodeIfPresent(originalName, forKey: .originalName)
+            try c.encodeIfPresent(hashModifier, forKey: .hashModifier)
+            if let path = inverseKeyPath {
+                guard let inverse else {
+                    throw EncodingError.invalidValue(path, .init(codingPath: c.codingPath, debugDescription: "the inverse is no property of a model"))
+                }
+                try c.encode(Schema.nameOf(inverse.model, c.codingPath), forKey: .inverseModel)
+                try c.encode(inverse.name, forKey: .inverseName)
+            }
+        }
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            options = try c.decode([Option].self, forKey: .options)
+            deleteRule = try c.decode(DeleteRule.self, forKey: .deleteRule)
+            minimumModelCount = try c.decodeIfPresent(Int.self, forKey: .minimumModelCount)
+            maximumModelCount = try c.decodeIfPresent(Int.self, forKey: .maximumModelCount)
+            originalName = try c.decodeIfPresent(String.self, forKey: .originalName)
+            hashModifier = try c.decodeIfPresent(String.self, forKey: .hashModifier)
+            if let model = try c.decodeIfPresent(String.self, forKey: .inverseModel) {
+                let name = try c.decode(String.self, forKey: .inverseName)
+                guard let property = try Schema.modelNamed(model, c.codingPath).schemaMetadata.first(where: { $0.name == name }) else {
+                    throw DecodingError.dataCorruptedError(forKey: .inverseName, in: c, debugDescription: "no property \(name)")
+                }
+                inverseKeyPath = property.keypath
+            } else { inverseKeyPath = nil }
+        }
+    }
+
+    static func described(_ kind: String, _ parts: [String], _ originalName: String?, _ hashModifier: String?) -> String {
+        let more = [originalName.map { "originalName: \($0)" }, hashModifier.map { "hashModifier: \($0)" }].compactMap { $0 }
+        return "Schema.\(kind)(\((parts + more).joined(separator: ", ")))"
+    }
+    // A model as a text from which a program with the same model finds it again.
+    static func nameOf(_ model: any PersistentModel.Type, _ path: [any CodingKey]) throws -> String {
+        guard let name = _mangledTypeName(model) else {
+            throw EncodingError.invalidValue(model, .init(codingPath: path, debugDescription: "the model \(model) has no name that can be written"))
+        }
+        return name
+    }
+    static func modelNamed(_ name: String, _ path: [any CodingKey]) throws -> any PersistentModel.Type {
+        guard let model = _typeByName(name) as? any PersistentModel.Type else {
+            throw DecodingError.dataCorrupted(.init(codingPath: path, debugDescription: "this program has no model \(name)"))
+        }
+        return model
     }
 
     public let version: Version
@@ -118,7 +228,26 @@ public final class Schema {
     }
 }
 
-public protocol SchemaProperty {}
+/// Two schemas are the same when they have the same version and the same models.
+extension Schema: Hashable, CustomDebugStringConvertible, Codable {
+    private var models: Set<ObjectIdentifier> { Set(types.map { ObjectIdentifier($0) }) }
+    public static func == (a: Schema, b: Schema) -> Bool { a.version == b.version && a.models == b.models }
+    public func hash(into h: inout Hasher) { h.combine(version); h.combine(models) }
+    public var debugDescription: String { "Schema(version: \(version), models: \(types.map { String(describing: $0) }.sorted()))" }
+    private enum Keys: CodingKey { case version, models }
+    // UNDOCUMENTED: what is written. Here the models by their names in the program: only one that has them can read it.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(version, forKey: .version)
+        try c.encode(types.map { try Self.nameOf($0, c.codingPath) }, forKey: .models)
+    }
+    public convenience init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(try c.decode([String].self, forKey: .models).map { try Self.modelNamed($0, c.codingPath) }, version: try c.decode(Version.self, forKey: .version))
+    }
+}
+
+public protocol SchemaProperty: Codable, Hashable {}
 public protocol VersionedSchema {
     static var models: [any PersistentModel.Type] { get }
     static var versionIdentifier: Schema.Version { get }
@@ -127,13 +256,19 @@ public protocol SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] { get }
     static var stages: [MigrationStage] { get }
 }
-public enum MigrationStage {
+public enum MigrationStage: @unchecked Sendable {
     case lightweight(fromVersion: any VersionedSchema.Type, toVersion: any VersionedSchema.Type)
     case custom(fromVersion: any VersionedSchema.Type, toVersion: any VersionedSchema.Type,
                 willMigrate: ((ModelContext) throws -> Void)?, didMigrate: ((ModelContext) throws -> Void)?)
 }
 
-public struct PersistentIdentifier: Codable, Hashable, Sendable {
+public struct PersistentIdentifier: Codable, Hashable, Comparable, Identifiable, Sendable {
+    public struct ID: Hashable, Sendable { let entityName: String, key: UUID }
+    public var id: ID { ID(entityName: entityName, key: key) }
+    public static func < (a: Self, b: Self) -> Bool {  // by kind, then in the order in which they were made
+        a.entityName == b.entityName ? inOrder(a, b) : a.entityName < b.entityName
+    }
+
     public let entityName: String
     let key: UUID
 
