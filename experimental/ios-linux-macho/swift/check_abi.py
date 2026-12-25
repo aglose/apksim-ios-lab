@@ -7,6 +7,7 @@ The lists are test/abi in the release: a baseline of macOS for arm64, whose libr
 iOS's, and what was added or removed since. An app may import any of these names, so one that is missing fails the check,
 unless swift/abi-accepted.txt has it with the reason. An entry there that is no longer missing fails too. A module written here has
 its list beside its sources: swift/<Module>/names.txt says where that is from, and around.txt what other libraries have for it.
+overlays/<Module>/names.txt is of the same form as around.txt.
 """
 import importlib.util
 import pathlib
@@ -25,9 +26,9 @@ def own(library):
 
 
 def around():
-    """{library: names} of the around.txt files, where `= LIBRARY` is before its names."""
+    """{library: names} of the around.txt files and those of the overlays, where `= LIBRARY` is before its names."""
     out, library = {}, None
-    for line in (x for p in sorted(HERE.glob("*/around.txt")) for x in p.read_text().split("\n")):
+    for line in (x for p in [*sorted(HERE.glob("*/around.txt")), *sorted((HERE.parent / "overlays").glob("*/names.txt"))] for x in p.read_text().split("\n")):
         if line.startswith("= "):
             library = line[2:]
         elif line and not line.startswith("#"):

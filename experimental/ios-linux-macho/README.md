@@ -185,8 +185,7 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Still missing are `pdf(configuration:)` in the WebKit overlay, asynchronous properties of
-  AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations.
+- Still missing are `pdf(configuration:)` in the WebKit overlay, `CLLocationUpdate`, and in UIKit corner configurations.
 
 ## System frameworks on Linux
 
@@ -274,6 +273,7 @@ The Objective-C checks need no Swift libraries.
   asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, cookies and user agent;
   URLs with a scheme of the app's own go to its `AVAssetResourceLoader`. A station that never ends counts as live. Titles, artists and covers are
   `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
+  Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
   `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, and how they look is a guess. An item
   fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video, for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound`. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a

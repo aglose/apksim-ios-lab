@@ -320,6 +320,10 @@ static NSError *cannotOpen(BOOL damaged) {
 }
 static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return [(__bridge ApxMediaSource *)source readAt:at into:to length:n]; }
 
+@implementation AVAssetVariantVideoAttributes
+@end
+@implementation AVAssetVariant
+@end
 @implementation AVURLAsset {
   NSDictionary *_options;
   ApxMediaSource *_source;
@@ -331,6 +335,7 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
     return _loader;
   }
 }
+- (NSArray *)variants { return @[]; }
 - (BOOL)_apxServes { return !_URL.isFileURL; }
 - (BOOL)_apxNeedsMain {
   @synchronized(self) {

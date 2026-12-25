@@ -6,7 +6,7 @@ pass, and the 4 of LayoutProbe have no check there and are for `tests/layouts.py
 (started by hand, or by a push that changes this folder) and keeps the unsigned `.ipa` files as the artifact `swift-fixtures`. Put them into
 `build/swift-fixtures/`, and `python3 tests/run.py Counter-ios15` runs one, without a name all of them. On a Mac:
 `python3 build.py [NAME...] --targets 15.0 17.0`. An app is built once for each deployment target that it can have (CheckCharts, which needs a
-newer one, for iOS 18: it has not been built with Xcode yet), as the compiler
+newer one, for iOS 18; neither it nor CheckMedia has been built with Xcode yet), as the compiler
 calls other functions of the system's libraries for each. Counter and Layouts are built in Debug too (`Counter-ios15-debug.ipa`): such a
 build calls much that an optimized one has inside.
 
@@ -36,6 +36,7 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | CheckSignposts | 15 | Log IDs, interval coding, disabled recording and closure execution |
 | CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
 | CheckUIBridges | 17 | The modules between SwiftUI and AppIntents, AVKit, MapKit, PhotosUI, QuickLook, StoreKit and AuthenticationServices |
+| CheckMedia | 17 | AVFoundation: `load(.duration, .tracks)`, `status(of:)`, metadata, pictures, seeks with `await`, the order of a player's changes; `VideoPlayer` with its controls |
 | CheckShaders | 15 | Metal: 23 small shaders, compute and drawing, each compared with the same sums in Swift; an argument buffer, function constants |
 | CheckEffects | 17 | `colorEffect`, `distortionEffect`, `layerEffect` and a shader as a style, each on a view |
 | CheckShaderArguments | 17 | Every kind of argument that SwiftUI gives to a shader, shaders in a visual effect and in text, `Shader.compile` |

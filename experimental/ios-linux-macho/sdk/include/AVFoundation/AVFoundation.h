@@ -225,6 +225,19 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
     API_AVAILABLE(ios(15.0));
 @property (nonatomic, readonly) AVMediaSelection *preferredMediaSelection;
 @end
+// The renditions of an HTTP Live Streaming playlist. Playlists are not read, so an asset has none and nobody gets one.
+@interface AVAssetVariantVideoAttributes : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) CGSize presentationSize;
+@property (nonatomic, readonly) double nominalFrameRate NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly) NSArray<NSNumber *> *codecTypes NS_REFINED_FOR_SWIFT;
+@end
+@interface AVAssetVariant : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) double peakBitRate NS_REFINED_FOR_SWIFT;  // negative: not known
+@property (nonatomic, readonly) double averageBitRate NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly, nullable) AVAssetVariantVideoAttributes *videoAttributes;
+@end
 @interface AVURLAsset : AVAsset
 + (NSArray<AVFileType> *)audiovisualTypes;
 + (NSArray<NSString *> *)audiovisualMIMETypes;
@@ -233,6 +246,7 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 - (instancetype)initWithURL:(NSURL *)URL options:(nullable NSDictionary<NSString *, id> *)options;
 @property (nonatomic, readonly, copy) NSURL *URL;
 @property (nonatomic, readonly) AVAssetResourceLoader *resourceLoader;
+@property (nonatomic, readonly) NSArray<AVAssetVariant *> *variants API_AVAILABLE(ios(15.0));
 @end
 typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
   AVAssetImageGeneratorSucceeded,
