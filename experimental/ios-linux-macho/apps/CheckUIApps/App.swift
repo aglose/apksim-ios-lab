@@ -13,6 +13,7 @@ struct Pages: View {
       case "Tokens": Tokens()
       case "Columns": Columns()
       case "Cover": Cover()
+      case "Bars": Bars()
       case "Beneath": Beneath()
       case "Square": Square()
       case "History": NavigationStack { HistoryStart() }

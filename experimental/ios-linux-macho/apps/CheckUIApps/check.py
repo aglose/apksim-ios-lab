@@ -104,7 +104,19 @@ def square(app):
     assert y > 500, f"a square is none any more: {y}"
 
 
+def bars(app):
+    page(app, "Bars")
+    where = app.wait_text("two lines").rect, app.wait_text("More").rect
+    for go in ("words", "next page"):  # a layout that goes on for ever is a gap, and fails this check
+        app.tap_text(go)
+        app.settle()
+        app.tap_text("Cancel") if go == "words" else app.cmd("back")
+        app.settle()
+        now = app.wait_text("two lines").rect, app.wait_text("More").rect
+        assert now == where, f"the items are not where they were: {where} {now}"
+
+
 def check(app):
     app.wait_text("page none")
-    for f in (tokens, columns, history, cover, beneath, square):
+    for f in (tokens, columns, history, cover, beneath, square, bars):
         f(app)

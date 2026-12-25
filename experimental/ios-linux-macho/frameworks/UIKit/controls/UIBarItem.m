@@ -351,7 +351,8 @@ double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *it
       size = CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
     }
     if (item.width > 0) size.width = item.width;
-    size.height = MIN(MAX(size.height, 0), area.size.height);
+    // In a bar without height, which is out of sight, an item keeps its own: it is asked for it again when there is room.
+    if (area.size.height > 0) size.height = MIN(MAX(size.height, 0), area.size.height);
     if (!first) x += from_right ? -16 : 16;
     first = NO;
     if (from_right) x -= size.width;

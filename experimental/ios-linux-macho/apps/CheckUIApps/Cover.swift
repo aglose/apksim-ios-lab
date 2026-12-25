@@ -57,3 +57,19 @@ struct Square: View {
     .task { try? await Task.sleep(for: .seconds(1)); isLate = true }
   }
 }
+
+/// Bars whose items stand in views of ours: they come and go, with a search and with the next page.
+struct Bars: View {
+  @State private var words = ""
+  var body: some View {
+    NavigationStack {
+      List { NavigationLink("next page") { Text("no bars here") } }
+        .navigationTitle("Bars")
+        .searchable(text: $words, prompt: "words")
+        .toolbar {
+          ToolbarItem(placement: .topBarTrailing) { Menu("More", systemImage: "ellipsis.circle") { Button("One more") {} } }
+          ToolbarItem(placement: .bottomBar) { VStack { Text("two lines").font(.caption); Text("at the bottom").font(.caption) }.frame(maxWidth: .infinity) }
+        }
+    }
+  }
+}

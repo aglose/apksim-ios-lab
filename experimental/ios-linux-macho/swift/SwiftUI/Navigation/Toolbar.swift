@@ -276,14 +276,16 @@ final class _ApxBarView: _UIHostingView<AnyView> {
     rootView = v
     fit()
   }
+  private var fitted: CGSize?
   private func fit() {
     var s = sizeThatFits(CGSize(width: width ?? .infinity, height: 44))
     if width == nil { s = sizeThatFits(.zero) == s ? s : host.sizeThatFits(.unspecified) } else { s = CGSize(width: width!, height: max(s.height, 44)) }
-    if bounds.size == s { return }
-    bounds.size = s
+    if bounds.size != s { bounds.size = s }
+    if s == fitted { return }                                                 // a bar that has less room for it need not hear it again
+    fitted = s
     superview?.setNeedsLayout(); superview?.superview?.setNeedsLayout()
   }
-  override var intrinsicContentSize: CGSize { bounds.size }
+  override var intrinsicContentSize: CGSize { fitted ?? bounds.size }
   override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: min(0, (bounds.width - 44) / 2) - 4, dy: min(0, (bounds.height - 44) / 2)).contains(p) }
   override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
     guard let v = super.hitTest(p, with: event) else { return nil }

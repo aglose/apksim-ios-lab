@@ -395,13 +395,10 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   UIEdgeInsets margins = _content.layoutMargins;
   if (rtl) margins = UIEdgeInsetsMake(margins.top, margins.right, margins.bottom, margins.left);
 
-  // Out of sight while the user searches, the items keep their size: views that fit themselves to their content would insist on it.
-  CGRect items = area;
-  if (_searching) items.size.height = 44;
   NSMutableSet<UIView *> *now = [NSMutableSet set];
   double left = CGRectGetMinX(area) + margins.left, right = CGRectGetMaxX(area) - margins.right;
   NSArray<UIBarButtonItem *> *lefts = item.leftBarButtonItems, *rights = item.rightBarButtonItems;
-  right = apx_place_items(self, _content, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, items);
+  right = apx_place_items(self, _content, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
   BOOL back = _items.count > 1 && !item.hidesBackButton && (!lefts.count || item.leftItemsSupplementBackButton);
   if (back) {
     double title_width = MIN([self _apxTitleWidth:look], area.size.width / 2);
@@ -414,7 +411,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     [now addObject:button];
     left = CGRectGetMaxX(button.frame) + 8;
   }
-  left = apx_place_items(self, _content, lefts, look.buttonAppearance, look.doneButtonAppearance, left, NO, items);
+  left = apx_place_items(self, _content, lefts, look.buttonAppearance, look.doneButtonAppearance, left, NO, area);
   for (UIBarButtonItem *i in lefts ?: @[]) if (i.view) [now addObject:i.view];
   for (UIBarButtonItem *i in rights ?: @[]) if (i.view) [now addObject:i.view];
 
