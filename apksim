@@ -239,6 +239,7 @@ Common options (each is listed with its values in the README, "Devices and launc
   --ios-backend auto|coresim|uikitmac   iOS backend on macOS (auto: simulator -> coresim, unencrypted arm64 .ipa -> uikitmac)
   --ios-profile diet|full       CoreSimulator daemon profile (diet boots out non-essential daemons; default diet)
   --ios-device NAME             CoreSimulator device type or iOS window preset (e.g. "iPhone 16 Pro")
+  --plugin ID|DIR               add a trusted local plugin to the Linux iOS runner (repeatable, experimental/ios-linux-macho/PLUGINS.md)
   --ios-net-proxy HOST:PORT, --ios-ca-cert PATH   route iOS HTTP/HTTPS through apksim's standalone network proxy
   --control PORT|auto           command channel (scripts/drive.py, scripts/ctl.py)
   --control-token-file FILE     the channel answers only connections that first send `auth` and FILE's token
@@ -533,6 +534,7 @@ if [[ "${1:-}" == --stop-standbys ]]; then
 fi
 ORIG=("$@")
 EXTRA=()
+IOS_PLUGINS=()
 STANDBY_SOCK=""
 if [[ "${1:-}" == --standby ]]; then
   STANDBY_SOCK="$2"; shift 2
@@ -575,7 +577,7 @@ if [[ -z "${SERVE:-}" && -z "$STANDBY_SOCK" && $# -ge 1 ]]; then
       [[ "$CL" == --engine* && "$CF" == "$CONF_DIR/defaults.conf" ]] && {
         echo "$CF: $CL: not allowed in the defaults (save it under a name: apksim config set NAME $CL)" >&2; exit 2; }
       case "$CL" in
-        --config*|--no-defaults*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
+        --config*|--no-defaults*|--plugin*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
         --*[[:space:]]*) CONF_ARGS+=("${CL%%[[:space:]]*}"); CV="${CL#*[[:space:]]}"; CONF_ARGS+=("${CV#"${CV%%[![:space:]]*}"}") ;;
         --*) CONF_ARGS+=("$CL") ;;
         *) echo "$CF: expected --option [value], got: $CL" >&2; exit 2 ;;
@@ -971,6 +973,11 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --netrc) EXTRA+=("-Dapksim.downloadNetrc=true"); shift ;;
     --no-sandbox) NO_SANDBOX=1; shift ;;
     # iOS bundles (.ipa, .app, .app.zip; docs/internals/ios-protocol.md): macOS runners or APKSIM_IOS_RUNNER.
+    --plugin)
+      [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--plugin is for local launches only" >&2; exit 2; }
+      # A folder is made absolute; an ID is the runner's to find.
+      if [[ "$2" == */* && "$2" != /* ]]; then IOS_PLUGINS+=(--plugin "$PWD/${2#./}"); else IOS_PLUGINS+=(--plugin "$2"); fi
+      shift 2 ;;
     --ios-backend)
       [[ "$2" == auto || "$2" == coresim || "$2" == uikitmac ]] || { echo "--ios-backend takes auto, coresim or uikitmac" >&2; exit 2; }
       IOS_BACKEND="$2"; shift 2 ;;
@@ -1054,7 +1061,7 @@ if [[ -n "$IOS_TARGET" ]]; then
   export APKSIM_ROOT="$ROOT" APKSIM_STATE="$STATE"
   if [[ -n "${APKSIM_IOS_RUNNER:-}" ]]; then
     [[ -x "$APKSIM_IOS_RUNNER" ]] || { echo "[apksim] APKSIM_IOS_RUNNER is not executable: $APKSIM_IOS_RUNNER" >&2; exit 2; }
-    exec "$APKSIM_IOS_RUNNER" --ios-backend "${IOS_BACKEND:-auto}" "${IOS_RUN_ARGS[@]}" "$IOS_PATH"
+    exec "$APKSIM_IOS_RUNNER" --ios-backend "${IOS_BACKEND:-auto}" ${IOS_PLUGINS[@]+"${IOS_PLUGINS[@]}"} "${IOS_RUN_ARGS[@]}" "$IOS_PATH"
   fi
   if [[ "$OS" != Darwin ]]; then
     cat >&2 <<EOF
@@ -1066,6 +1073,7 @@ if [[ -n "$IOS_TARGET" ]]; then
 EOF
     exit 2
   fi
+  [[ -z "${IOS_PLUGINS:-}" ]] || { echo "[apksim] --plugin is for the Linux iOS runner (APKSIM_IOS_RUNNER)" >&2; exit 2; }
   RESOLVED_BACKEND="${IOS_BACKEND:-auto}"
   if [[ "$RESOLVED_BACKEND" == auto ]]; then
     RESOLVED_BACKEND="$(python3 -I "$ROOT/scripts/ios_archive.py" --backend "$IOS_PATH")" || exit 2
@@ -1077,6 +1085,8 @@ EOF
   esac
   [[ -x "$IOS_BIN" ]] || { echo "[apksim] iOS runner is missing at $IOS_BIN (run scripts/build-native.sh on macOS)" >&2; exit 2; }
   exec "$IOS_BIN" --ios-backend "$RESOLVED_BACKEND" "${IOS_RUN_ARGS[@]}" "$IOS_PATH"
+elif [[ -n "${IOS_PLUGINS:-}" ]]; then
+  echo "[apksim] --plugin applies only to .ipa, .app, or .app.zip targets" >&2; exit 2
 elif [[ -n "${IOS_BACKEND:-}${IOS_PROFILE:-}${IOS_DEVICE:-}${IOS_NET_PROXY:-}${IOS_CA_CERT:-}" ]]; then
   echo "[apksim] --ios-* options apply only to .ipa, .app, or .app.zip targets" >&2; exit 2
 fi
