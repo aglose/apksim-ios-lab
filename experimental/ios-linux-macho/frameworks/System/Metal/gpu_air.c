@@ -2,6 +2,7 @@
 // of the bitcode. The list has a count and for each function a size and entries: four letters, a size of two bytes, and the contents; NAME, TYPE, OFFT
 // (three places, the last in the bitcode), MDSZ (the size there), up to ENDT. Every function has a module of LLVM's of its own.
 #include <pthread.h>
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,7 +39,10 @@ struct AirLibrary {
   uint8_t *bytes;
   Entry *entries; int n;
   pthread_mutex_t lock;
-  void **kept; int nkept;
+  struct Kept { struct Kept *next; uint64_t none; } *kept;
+  size_t left;                    // how many bytes the description of a function may still take
+  int open[20];                   // the nodes of the structs that are being described
+  const char *failed; jmp_buf out;  // while a function is described
 };
 static uint64_t number(const uint8_t *p, int bytes) { uint64_t v = 0; for (int k = bytes; k--;) v = v << 8 | p[k]; return v; }
 static char *say(const char *format, ...) {
@@ -47,11 +51,26 @@ static char *say(const char *format, ...) {
   va_start(args, format);
   if (vasprintf(&s, format, args) < 0) s = NULL;
   va_end(args);
-  return s;
+  char *clean = s ? apxg_message(s) : NULL;  // names of files are in it
+  free(s);
+  return clean;
 }
+static void put(char *to, size_t n, const char *from) {  // a name of a file into a place of n bytes, as text that is UTF-8 also where it is cut
+  snprintf(to, n, "%s", from);
+  for (int k = 0; k < 2; k++) {  // what is not text gets longer, and is cut again
+    char *clean = apxg_message(to);
+    snprintf(to, n, "%s", clean ? clean : "");
+    free(clean);
+  }
+}
+__attribute__((noreturn)) static void stop(AirLibrary *l, const char *why) { l->failed = why; longjmp(l->out, 1); }
 static void *keep(AirLibrary *l, size_t n) {
-  l->kept = realloc(l->kept, sizeof *l->kept * (size_t)(l->nkept + 1));
-  return l->kept[l->nkept++] = calloc(1, n ? n : 1);
+  struct Kept *k = n + 64 <= l->left ? calloc(1, sizeof *k + n) : NULL;
+  if (!k) stop(l, "what it says about its arguments is too large");
+  l->left -= n + 64;
+  k->next = l->kept;
+  l->kept = k;
+  return k + 1;
 }
 
 AirLibrary *apxa_open(const void *from, size_t length, char **why) {
@@ -60,9 +79,10 @@ AirLibrary *apxa_open(const void *from, size_t length, char **why) {
   uint64_t list = number(b + 24, 8), size = number(b + 32, 8), code = number(b + 72, 8), code_size = number(b + 80, 8);
   if (list > length || size > length - list || size < 4 || code > length || code_size > length - code) { *why = strdup("the compiled library is cut off"); return NULL; }
   AirLibrary *l = calloc(1, sizeof *l);
+  if (l) l->bytes = malloc(length);
+  if (!l || !l->bytes) { free(l); *why = strdup("no memory"); return NULL; }
   l->references = 1;
   pthread_mutex_init(&l->lock, NULL);
-  l->bytes = malloc(length);
   memcpy(l->bytes, b, length);
   const uint8_t *p = l->bytes + list + 4, *end = l->bytes + (size + 4 > length - list ? length : list + 4 + size);  // the size does not count the count
   uint64_t count = number(l->bytes + list, 4);
@@ -78,7 +98,7 @@ AirLibrary *apxa_open(const void *from, size_t length, char **why) {
       uint64_t n = number(q + 4, 2);
       const uint8_t *v = q + 6;
       if (n > (uint64_t)(stop - v)) break;
-      if (!memcmp(q, "NAME", 4) && n && !v[n - 1] && !e.name) e.name = strdup((const char *)v);
+      if (!memcmp(q, "NAME", 4) && n && !v[n - 1] && !e.name) e.name = apxg_message((const char *)v);
       if (!memcmp(q, "TYPE", 4) && n == 1) e.kind = v[0];
       if (!memcmp(q, "OFFT", 4) && n >= 24) at = number(v + 16, 8);
       if (!memcmp(q, "MDSZ", 4) && n >= 8) e.length = number(v, 8);
@@ -95,8 +115,8 @@ void apxa_retain(AirLibrary *l) { __atomic_fetch_add(&l->references, 1, __ATOMIC
 void apxa_release(AirLibrary *l) {
   if (!l || __atomic_sub_fetch(&l->references, 1, __ATOMIC_ACQ_REL)) return;
   for (int k = 0; k < l->n; k++) { apxl_close(l->entries[k].module); free(l->entries[k].name); free(l->entries[k].why); }
-  for (int k = 0; k < l->nkept; k++) free(l->kept[k]);
-  free(l->kept); free(l->entries); free(l->bytes);
+  for (struct Kept *k = l->kept, *next; k; k = next) next = k->next, free(k);
+  free(l->entries); free(l->bytes);
   pthread_mutex_destroy(&l->lock);
   free(l);
 }
@@ -112,6 +132,11 @@ static int place_of(const LlModule *m, const int *parts, int n, const char *word
 
 // Types by their names: "uint", "packed_float3", "half4x4", "texture2d<float, sample>", "array<sampler, 3>". They are only told on (reflection).
 static MtType *made(AirLibrary *l, MtType want) { MtType *t = keep(l, sizeof *t); *t = want; return t; }
+enum { MOST_SIZE = 1 << 30 };
+static uint32_t many(AirLibrary *l, uint64_t size, uint64_t count) {
+  if (count > UINT32_MAX || size * count > MOST_SIZE) stop(l, "it has a type that is too large");
+  return (uint32_t)(size * count);
+}
 static MtType *named(AirLibrary *l, const char *s) {
   static const struct { const char *name; MtKind kind; uint8_t size; } scalars[] = {{"bool", MT_BOOL, 1}, {"char", MT_CHAR, 1}, {"uchar", MT_UCHAR, 1}, {"short", MT_SHORT, 2}, {"ushort", MT_USHORT, 2}, {"int", MT_INT, 4},
       {"uint", MT_UINT, 4}, {"long", MT_LONG, 8}, {"ulong", MT_ULONG, 8}, {"half", MT_HALF, 2}, {"float", MT_FLOAT, 4}};
@@ -138,16 +163,16 @@ static MtType *named(AirLibrary *l, const char *s) {
     snprintf(inner, sizeof inner, "%.*s", (int)(comma - open - 1), open + 1);
     const char *last = comma + 1 + strspn(comma + 1, " ");
     if (!strncmp(s, "array<", 6)) {
-      uint32_t count = (uint32_t)strtoul(last, NULL, 10);
+      unsigned long count = strtoul(last, NULL, 10);
       MtType *of = named(l, inner);
-      return made(l, (MtType){.kind = MT_ARRAY, .count = count, .of = of, .size = of->size * count, .align = of->align});
+      return made(l, (MtType){.kind = MT_ARRAY, .size = many(l, of->size, count), .count = (uint32_t)count, .of = of, .align = of->align});
     }
     for (size_t k = 0; k < sizeof textures / sizeof *textures; k++) if (strlen(textures[k].name) == (size_t)(open - s) && !strncmp(s, textures[k].name, (size_t)(open - s)))
       return made(l, (MtType){.kind = MT_TEXTURE, .of = named(l, inner), .dims = textures[k].dims, .depth = textures[k].depth, .size = 8, .align = 8, .multisample = textures[k].dims == GX_2D_MS || textures[k].dims == GX_2D_MS_ARRAY,
                              .access = !strncmp(last, "read_write", 10) ? 3 : !strncmp(last, "write", 5) ? 2 : !strncmp(last, "read", 4) ? 1 : 0});
   }
   MtType *t = made(l, (MtType){.kind = MT_STRUCT, .size = 1, .align = 1});  // whose parts nobody told
-  snprintf(t->name, sizeof t->name, "%s", s);
+  put(t->name, sizeof t->name, s);
   return t;
 }
 static MtType *pointer_to(AirLibrary *l, MtType *of, int space, bool constant) {
@@ -157,10 +182,12 @@ static MtType *pointer_to(AirLibrary *l, MtType *of, int space, bool constant) {
 static MtMember argument(AirLibrary *l, const LlModule *m, const int *parts, int n, int space, int depth);
 // The members of a struct: place, size and length of each, its type and its name; before them what it is made of, and behind them what it is as an argument.
 static MtType *structure(AirLibrary *l, const LlModule *m, int node, const char *name, int depth) {
-  const int *p, *q;
+  const int *p = NULL, *q = NULL;
   int n = apxl_node(m, node, &p);
+  for (int k = 0; k < depth && k < 20; k++) if (l->open[k] == node) stop(l, "it has a type within itself");
+  if (depth < 20) l->open[depth] = node;
   MtType *t = made(l, (MtType){.kind = MT_STRUCT, .size = 0, .align = 1});
-  snprintf(t->name, sizeof t->name, "%s", name);
+  put(t->name, sizeof t->name, name);
   t->members = keep(l, sizeof *t->members * (size_t)(n > 0 ? n / 5 + 1 : 1));
   for (int k = 0; k + 4 < n && depth < 16;) {
     MtType *of = NULL;
@@ -170,13 +197,13 @@ static MtType *structure(AirLibrary *l, const LlModule *m, int node, const char 
     int offset = number_at(m, p, n, k, -1), size = number_at(m, p, n, k + 1, 0), count = number_at(m, p, n, k + 2, 0);
     const char *type = text(m, p[k + 3]);
     if (offset < 0) break;
+    if (offset > MOST_SIZE || size > MOST_SIZE) stop(l, "it has a type that is too large");
     MtMember *w = &t->members[t->nmembers++];
     *w = (MtMember){.offset = (uint32_t)offset, .index = -1};
     of = inner >= 0 ? structure(l, m, inner, type, depth + 1) : named(l, type);
     if (of->kind == MT_STRUCT && size > 0) of->size = (uint32_t)size;
-    w->type = count > 0 ? made(l, (MtType){.kind = MT_ARRAY, .count = (uint32_t)count, .of = of, .size = of->size * (uint32_t)count, .align = of->align}) : of;
-    char own[48];
-    snprintf(own, sizeof own, "%s", text(m, p[k + 4]));
+    w->type = count > 0 ? made(l, (MtType){.kind = MT_ARRAY, .count = (uint32_t)count, .of = of, .size = many(l, of->size, (uint64_t)count), .align = of->align}) : of;
+    const char *own = text(m, p[k + 4]);
     k += 5;
     if (k + 1 < n && !strcmp(text(m, p[k]), "air.indirect_argument")) {
       int have = apxl_node(m, p[k + 1], &q), at = have > 0 ? place_of(m, q, have, "air.location_index") : -1;
@@ -185,7 +212,7 @@ static MtType *structure(AirLibrary *l, const LlModule *m, int node, const char 
       w->index = number_at(m, q, have, at + 1, -1);
       k += 2;
     }
-    snprintf(w->name, sizeof w->name, "%s", own);
+    put(w->name, sizeof w->name, own);
     if (w->type->align > t->align) t->align = w->type->align;
     uint32_t end = w->offset + w->type->size;
     if (end > t->size) t->size = (end + t->align - 1) / t->align * t->align;
@@ -198,7 +225,7 @@ static MtMember argument(AirLibrary *l, const LlModule *m, const int *parts, int
   int kind = 1, at;
   while (kind < n && !strcmp(text(m, parts[kind]), "air.function_constant")) kind += 2;
   const char *what = kind < n ? text(m, parts[kind]) : "", *type = text(m, behind(m, parts, n, "air.arg_type_name"));
-  snprintf(w.name, sizeof w.name, "%s", text(m, behind(m, parts, n, "air.arg_name")));
+  put(w.name, sizeof w.name, text(m, behind(m, parts, n, "air.arg_name")));
   if ((at = place_of(m, parts, n, "air.location_index")) < 0) return w;
   w.index = number_at(m, parts, n, at + 1, 0);
   if (!strcmp(what, "air.texture") || !strcmp(what, "air.sampler")) {
@@ -210,6 +237,8 @@ static MtMember argument(AirLibrary *l, const LlModule *m, const int *parts, int
     int info = behind(m, parts, n, "air.struct_type_info");
     MtType *of = info >= 0 ? structure(l, m, info, type, depth) : named(l, type);
     if (of->kind == MT_STRUCT) of->size = (uint32_t)number_at(m, parts, n, place_of(m, parts, n, "air.arg_type_size") + 1, (int)of->size), of->align = (uint32_t)number_at(m, parts, n, place_of(m, parts, n, "air.arg_type_align_size") + 1, (int)of->align);
+    if (of->size > MOST_SIZE) stop(l, "it has a type that is too large");
+    if (!of->align || of->align > 4096 || of->align & (of->align - 1)) of->align = 1;
     w.type = pointer_to(l, of, space, place_of(m, parts, n, "air.read") >= 0);
     snprintf(w.role, sizeof w.role, space == 3 ? "threadgroup" : "buffer");
   }
@@ -237,14 +266,16 @@ static void varying_name(char out[48], const char *s) {  // "user(tint)", or "ge
   char *end = NULL;
   unsigned long n = open && !strncmp(s, "generated", 9) ? strtoul(from, &end, 10) : 0;
   if (n && n <= strlen(end)) from = end; else n = strcspn(from, ")");
-  snprintf(out, 48, "%.*s", (int)(n > 47 ? 47 : n), from);
+  char cut[48];
+  snprintf(cut, sizeof cut, "%.*s", (int)(n > 47 ? 47 : n), from);
+  put(out, 48, cut);
 }
 static Port port(const LlModule *m, const int *parts, int n, int k, int stage, bool out) {  // from part k on
   Port o = {.sort = P_UNKNOWN, .role = -1, .if_so = -1, .count = 1};
-  const int *one;
+  const int *one = NULL;
   for (; k + 1 < n && !strcmp(text(m, parts[k]), "air.function_constant"); k += 2) if (apxl_node(m, parts[k + 1], &one) > 0) o.if_so = apxl_global_of(m, one[0]);
   const char *what = k < n ? text(m, parts[k]) : "";
-  snprintf(o.name, sizeof o.name, "%s", what);
+  put(o.name, sizeof o.name, what);
   o.unused = place_of(m, parts, n, "air.arg_unused") >= 0;
   o.is_signed = signed_name(text(m, behind(m, parts, n, "air.arg_type_name")));
   int at = place_of(m, parts, n, "air.location_index");
@@ -270,7 +301,7 @@ static Port port(const LlModule *m, const int *parts, int n, int k, int stage, b
 }
 static void describe(AirLibrary *l, Entry *e, const int *parts, int n) {  // a vertex, fragment or compute function: {function, what it gives, what it takes, more}
   LlModule *m = e->module;
-  const int *list, *one;
+  const int *list = NULL, *one = NULL;
   int have = apxl_node(m, parts[1], &list);
   MtFunction *f = &e->info;
   e->results = keep(l, sizeof *e->results * (size_t)(have > 0 ? have : 1));
@@ -293,7 +324,7 @@ static void describe(AirLibrary *l, Entry *e, const int *parts, int n) {  // a v
     if (p->sort == P_ATTRIBUTE) {
       MtMember *a = &f->inputs[f->ninputs++];
       *a = (MtMember){.type = named(l, text(m, behind(m, one, q, "air.arg_type_name"))), .index = p->index, .role = "attribute"};
-      snprintf(a->name, sizeof a->name, "%s", text(m, behind(m, one, q, "air.arg_name")));
+      put(a->name, sizeof a->name, text(m, behind(m, one, q, "air.arg_name")));
     }
   }
   for (int k = 3; k < n; k++) {
@@ -309,11 +340,13 @@ static Entry *entry(AirLibrary *l, const char *name) {  // with the lock
   for (int k = 0; k < l->n && !e; k++) if (!strcmp(l->entries[k].name, name)) e = &l->entries[k];
   if (!e || e->read) return e;
   e->read = true;
-  snprintf(e->info.name, sizeof e->info.name, "%s", name);
+  put(e->info.name, sizeof e->info.name, name);
   e->module = e->length ? apxl_open(e->bytes, e->length, 0, &e->why) : NULL;
   if (!e->module) { if (!e->why) e->why = strdup("it has no code"); return e; }
   LlModule *m = e->module;
-  const int *nodes, *parts, *inputs, *one;
+  const int *nodes = NULL, *parts = NULL, *inputs = NULL, *one = NULL;
+  l->left = 32 << 20;
+  if (setjmp(l->out)) { free(e->why); e->why = say("%s", l->failed); return e; }
   for (size_t s = 0; s < sizeof stages / sizeof *stages; s++) {
     int n = apxl_named(m, stages[s].list, &nodes);
     for (int k = 0; k < n && !e->info.stage; k++) {
@@ -336,7 +369,7 @@ static Entry *entry(AirLibrary *l, const char *name) {  // with the lock
     if (g < 0) continue;
     MtConstant *c = &e->constants[e->nconstants];
     c->type = named(l, text(m, parts[1])), c->index = number_at(m, parts, have, 3, -1), c->required = number_at(m, parts, have, 4, 0) != 0;
-    snprintf(c->name, sizeof c->name, "%s", text(m, parts[2]));
+    put(c->name, sizeof c->name, text(m, parts[2]));
     e->constant_globals[e->nconstants++] = g;
   }
   if (!e->info.stage && !e->why) e->why = strdup("it is of a kind that is not known");
@@ -382,7 +415,7 @@ static int add(GxProgram *p, int op, int a, int b, int i) { int d = apxg_slots(p
 static bool real(LlScalar s) { return s.kind == LL_FLOAT || s.kind == LL_HALF; }
 static int cut(GxProgram *p, int r, int bits) { return bits >= 32 ? r : add(p, GX_IAND, r, apxg_constant(p, (1u << bits) - 1), 0); }        // as gpu_llvm.c keeps it
 static int extended(GxProgram *p, int r, int bits) { return bits == 8 ? add(p, GX_SEXT8, r, 0, 0) : bits == 16 ? add(p, GX_SEXT16, r, 0, 0) : r; }  // as gpu_msl.c keeps it
-typedef struct { char *why; int stage; const Entry *entry; const LlGiven *given; const bool *defined; } Work;
+typedef struct { char *why; int stage; const Entry *entry; bool *defined; int64_t steps; } Work;  // steps: how many instructions it may still look at for a constant
 static bool refuse(LlCall *c, const char *format, const char *what) { Work *w = c->context; if (!w->why) w->why = say(format, what); return false; }
 static bool converts(LlCall *c, const Name *n) {  // convert.TO.TYPE.FROM.TYPE
   if (n->n < 4 || c->nargs != c->nresult) return false;
@@ -401,17 +434,17 @@ static bool converts(LlCall *c, const Name *n) {  // convert.TO.TYPE.FROM.TYPE
   }
   return true;
 }
-static bool constant(const GxProgram *p, int slot, uint32_t *bits) { for (int k = 0; k < p->nconstants; k++) if (p->constants[k].slot == slot) { *bits = p->constants[k].bits; return true; } return false; }
-static bool is_zero(const GxProgram *p, int slot) { uint32_t b; return constant(p, slot, &b) && !b; }
-static bool constant64(const GxProgram *p, int slot, int before, uint64_t *out) {  // what apxg_constant64 made, and sums with it
-  for (int k = before - 1; k >= 0; k--) {
+static bool is_zero(const GxProgram *p, int slot) { uint32_t b; return apxg_known(p, slot, &b) && !b; }
+static bool constant64(Work *w, const GxProgram *p, int slot, int before, int deep, uint64_t *out) {  // what apxg_constant64 made, and sums with it
+  for (int k = before - 1; k >= 0 && deep < 32 && w->steps > 0; k--) {
+    w->steps--;
     const GxInst *i = &p->insts[k];
     if (i->d != slot || i->op == GX_JUMP || i->op == GX_BRANCH || i->op == GX_BARRIER || i->op == GX_RETURN) continue;
     uint32_t low;
     uint64_t a, b;
-    if (i->op == GX_ZEXT64 || i->op == GX_SEXT64) { if (!constant(p, i->a, &low)) return false; *out = i->op == GX_ZEXT64 ? low : (uint64_t)(int64_t)(int32_t)low; return true; }
-    if (i->op == GX_LMOV) return constant64(p, i->a, k, out);
-    if ((i->op != GX_LOR && i->op != GX_LSHL && i->op != GX_LADD) || !constant64(p, i->a, k, &a) || !constant64(p, i->b, k, &b)) return false;
+    if (i->op == GX_ZEXT64 || i->op == GX_SEXT64) { if (!apxg_known(p, i->a, &low)) return false; *out = i->op == GX_ZEXT64 ? low : (uint64_t)(int64_t)(int32_t)low; return true; }
+    if (i->op == GX_LMOV) return constant64(w, p, i->a, k, deep + 1, out);
+    if ((i->op != GX_LOR && i->op != GX_LSHL && i->op != GX_LADD) || !constant64(w, p, i->a, k, deep + 1, &a) || !constant64(w, p, i->b, k, deep + 1, &b)) return false;
     *out = i->op == GX_LOR ? a | b : i->op == GX_LADD ? a + b : a << (b & 63);
     return true;
   }
@@ -440,16 +473,16 @@ static void samplers(LlModule *m, GxProgram *p) {  // every one that the module 
     uint64_t bits;
     GxSampler s;
     if (g < 0 || !apxl_initial(m, g, &bits) || !sampler_of(bits, &s)) continue;  // who uses it hears of it
-    if (p->nsamplers == p->cap_samplers) p->samplers = realloc(p->samplers, sizeof *p->samplers * (size_t)(p->cap_samplers = p->cap_samplers * 2 + 4));
-    p->samplers[p->nsamplers++] = s;
     int d = apxg_slots(p, 2);
-    apxg_bind(p, GX_IN_SAMPLER_CONSTANT, (uint32_t)p->nsamplers - 1, 0, GX_UINT, d);
+    apxg_bind(p, GX_IN_SAMPLER_CONSTANT, (uint32_t)apxg_sampler(p, s), 0, GX_UINT, d);
     apxl_column(m, g, d);
   }
 }
 static int sampler(LlCall *c, int slot) {  // the column of its handle, or -1
   uint64_t at, bits = 0;
-  if (!constant64(c->program, slot, c->program->ninsts, &at)) return slot;
+  Work *w = c->context;
+  for (int k = 0; k < c->program->nbindings && k < 256; k++) if (c->program->bindings[k].slot == slot) return slot;  // an argument, which nothing computes
+  if (!constant64(w, c->program, slot, c->program->ninsts, 0, &at)) return w->steps > 0 ? slot : (refuse(c, "too many samplers in %s", c->name), -1);
   if (apxg_reachable((uintptr_t)at, 8)) memcpy(&bits, (const void *)(uintptr_t)at, 8);
   char what[60];
   snprintf(what, sizeof what, "%#llx", (unsigned long long)bits);
@@ -467,10 +500,10 @@ static int sampler(LlCall *c, int slot) {  // the column of its handle, or -1
 typedef struct { LlCall *c; int at; bool bad; } Read;
 static int next(Read *r, LlKind kind) {
   const LlCall *c = r->c;
-  if (r->at >= c->nargs || (c->arg_types[r->at].kind == LL_HALF ? LL_FLOAT : c->arg_types[r->at].kind) != kind) { r->bad = true; return 0; }
+  if (r->at >= c->nargs || (c->arg_types[r->at].kind == LL_HALF ? LL_FLOAT : c->arg_types[r->at].kind) != kind || (kind == LL_INT && c->arg_types[r->at].bits > 32)) { r->bad = true; return 0; }
   return c->args[r->at++];
 }
-static uint32_t fixed(Read *r, LlKind kind) { uint32_t v = 0; int slot = next(r, kind); if (!r->bad && !constant(r->c->program, slot, &v)) r->bad = true; return v; }
+static uint32_t fixed(Read *r, LlKind kind) { uint32_t v = 0; int slot = next(r, kind); if (!r->bad && !apxg_known(r->c->program, slot, &v)) r->bad = true; return v; }
 static void shift(Read *r, GxTexOp *o, int n) {  // the offset, when it is one
   int by[3] = {0};
   bool none = true;
@@ -551,11 +584,10 @@ static bool textures(LlCall *c) {
   if (r.bad || r.at != c->nargs) return refuse(c, "%s in a way that is not known", c->name);
   int gives = kind == GX_TEX_SIZE || kind == GX_TEX_WRITE ? 0 : c->nresult - 1;  // and whether all of the pixel is in memory, of textures that are only partly there
   if (gives && gives != 4 && gives != 1) return refuse(c, "%s in a way that is not known", c->name);
+  for (int q = 0; q < c->nresult; q++) if (c->result_types[q].bits > 32) return refuse(c, "%s in a way that is not known", c->name);
   for (int q = 0; q < gives; q++) c->result[q] = o.value[q] = apxg_slots(p, 1);
   if (gives) c->result[gives] = apxg_constant(p, 0);
-  if (p->ntexops == p->cap_texops) p->texops = realloc(p->texops, sizeof o * (size_t)(p->cap_texops = p->cap_texops * 2 + 8));
-  p->texops[p->ntexops++] = o;
-  apxg_emit(p, (GxInst){.op = GX_TEX, .i = p->ntexops - 1});
+  apxg_emit(p, (GxInst){.op = GX_TEX, .i = apxg_texop(p, o)});
   for (int q = 0; q < gives; q++) if (!real(c->result_types[q])) c->result[q] = cut(p, c->result[q], c->result_types[q].bits);
   return true;
 }
@@ -583,28 +615,28 @@ static bool atomics(LlCall *c, const Name *n) {
 }
 static MtKind kind_of(LlScalar s, bool is_signed) {
   if (real(s)) return s.kind == LL_HALF ? MT_HALF : MT_FLOAT;
-  MtKind k = s.bits == 1 ? MT_BOOL : s.bits == 8 ? MT_UCHAR : s.bits == 16 ? MT_USHORT : s.bits == 32 ? MT_UINT : MT_ULONG;
+  MtKind k = s.bits == 1 ? MT_BOOL : s.bits == 8 ? MT_UCHAR : s.bits == 16 ? MT_USHORT : s.bits <= 32 ? MT_UINT : MT_ULONG;
   return is_signed && k != MT_BOOL ? (MtKind)(k - 1) : k;
 }
 static bool known(LlCall *c) {
   GxProgram *p = c->program;
   if (strncmp(c->name, "air.", 4)) return false;
   if (textures(c)) return true;
-  const Work *w = c->context;
+  Work *w = c->context;
   if (w->why) return false;
   Name n = name_of(c->name);
   if (!strcmp(n.name, "convert")) return converts(c, &n);
   if (!strcmp(n.name, "atomic")) return atomics(c, &n);
   if (!strcmp(c->name, "air.wg.barrier")) return c->barrier = !c->nresult;  // which memory it is about does not matter: all of it is seen at once
-  if (!strcmp(n.name, "is_function_constant_defined") && c->nargs == 1 && c->nresult == 1) {
+  if (!strcmp(n.name, "is_function_constant_defined") && c->nargs == 1 && c->nresult == 1 && c->result_types[0].bits <= 32) {
     uint64_t at;
-    if (!constant64(p, c->args[0], p->ninsts, &at)) return false;
+    if (c->arg_types[0].kind != LL_POINTER || !constant64(w, p, c->args[0], p->ninsts, 0, &at) || !at) return false;
     for (int k = 0; k < w->entry->nconstants; k++) if (apxl_memory(w->entry->module, w->entry->constant_globals[k]) == (const void *)(uintptr_t)at) { c->result[0] = apxg_constant(p, w->defined[k]); return true; }
     return false;
   }
-  if (!strcmp(n.name, "normalize_function_constant_predicate") && c->nargs == 1 && c->nresult == 1) { c->result[0] = add(p, GX_INE, c->args[0], apxg_constant(p, 0), 0); return true; }
+  if (!strcmp(n.name, "normalize_function_constant_predicate") && c->nargs == 1 && c->nresult == 1 && c->result_types[0].bits <= 32) { c->result[0] = add(p, GX_INE, c->args[0], apxg_constant(p, 0), 0); return true; }
   int nparts = c->nparts;
-  if (!strcmp(n.name, "sincos") && nparts == 2 && c->arg_types[c->nargs - 1].kind == LL_POINTER) {  // the cosines go to memory
+  if (!strcmp(n.name, "sincos") && nparts == 2 && c->nresult && c->parts[0] == c->nresult && c->parts[1] == 1 && real(c->arg_types[0]) && real(c->result_types[0]) && c->arg_types[c->nargs - 1].kind == LL_POINTER) {  // the cosines go to memory
     bool half = c->arg_types[0].kind == LL_HALF;
     for (int k = 0; k < c->nresult; k++) {
       c->result[k] = add(p, GX_SIN, c->args[k], 0, 0);
@@ -642,7 +674,7 @@ static bool known(LlCall *c) {
   if (!apxm_library_function(p, n.name, args, nparts, &kind, c->result, c->nresult, &why)) { if (why) refuse(c, "%s", why); free(why); return false; }
   for (int k = 0; k < c->nresult; k++) {
     bool whole = !real(c->result_types[k]);
-    if (whole != (kind != MT_HALF && kind != MT_FLOAT)) return false;
+    if (whole != (kind != MT_HALF && kind != MT_FLOAT) || (c->result_types[k].bits > 32) != (kind == MT_LONG || kind == MT_ULONG)) return false;
     if (whole && c->result_types[k].bits < 32) c->result[k] = cut(p, c->result[k], c->result_types[k].bits);
   }
   return true;
@@ -681,6 +713,7 @@ static bool staged(Entry *e, GxProgram *p, Work *w, char **why) {  // a vertex, 
   if (n != e->nports) { *why = strdup("it has other arguments than it says"); return false; }
   for (int k = 0; k < n; k++) { int have = apxl_parameter(m, e->body, k, &s); if (have < 0 || have > 64) { *why = strdup("its arguments are too large"); return false; } total += have; }
   args = calloc((size_t)total + 1, sizeof *args);
+  if (!args) { *why = strdup("no memory"); return false; }
   p->early_tests = e->info.early;
   samplers(m, p);
 #define NO(...) do { *why = say(__VA_ARGS__); free(args); return false; } while (0)
@@ -697,6 +730,7 @@ static bool staged(Entry *e, GxProgram *p, Work *w, char **why) {  // a vertex, 
       if (list) {
         if (o->count < 1 || o->count > 128) NO("an array of %d textures or samplers", o->count);
         uint32_t room = (p->private_bytes + 15) & ~15u;
+        if (room + (uint32_t)o->count * 8 > GX_MAX_OWN) NO("more than 1 MB of textures and samplers");
         p->private_bytes = room + (uint32_t)o->count * 8;
         apxg_emit(p, (GxInst){.op = GX_PRIVATE, .d = slot, .i = (int)room});
       }
@@ -708,6 +742,7 @@ static bool staged(Entry *e, GxProgram *p, Work *w, char **why) {  // a vertex, 
       }
       continue;
     }
+    if (have > 4) NO("the argument %s is of a type that is not known", o->name);
     for (int c = 0; c < have; c++, at++) {
       if (s[c].kind == LL_POINTER || s[c].bits > 32) NO("the argument %s is of a type that is not known", o->name);
       if (off || o->sort == P_UNKNOWN) { args[at] = apxg_constant(p, 0); continue; }
@@ -719,13 +754,15 @@ static bool staged(Entry *e, GxProgram *p, Work *w, char **why) {  // a vertex, 
   }
   int gives = apxl_parameter(m, e->body, -1, &s), *result = calloc((size_t)(gives > 0 ? gives : 0) + 1, sizeof *result);
   LlScalar *types = calloc((size_t)(gives > 0 ? gives : 0) + 1, sizeof *types);
+  if (!result || !types) { free(result); free(types); NO("no memory"); }
+  if (gives < 0) *why = strdup("its result is too large");
   if (gives > 0) memcpy(types, s, sizeof *types * (size_t)gives);
   bool ok = gives >= 0 && apxl_translate(m, e->body, p, args, result, known, w, why);
   int at = 0;
   for (int k = 0; ok && k < e->nresults; k++) {
     const Port *o = &e->results[k];
     int have = apxl_result_part(m, e->body, k);
-    if (o->sort == P_UNKNOWN || have < 0 || at + have > gives) { *why = say("it gives %s", o->name); ok = false; break; }
+    if (o->sort == P_UNKNOWN || have < 0 || have > (o->role == GX_OUT_CLIP ? 8 : 4) || at + have > gives) { *why = say("it gives %s", o->name); ok = false; break; }
     for (int c = 0; c < have; c++, at++) {
       int r = result[at], d = apxg_slots(p, 1);
       if (types[at].kind == LL_POINTER || types[at].bits > 32) { *why = say("%s is of a type that is not known", o->name); ok = false; break; }
@@ -744,6 +781,8 @@ static bool start(Entry *e, GxProgram *p, Work *w, const MtValue *values, int nv
   LlGiven *give = calloc((size_t)e->nconstants + 1, sizeof *give);
   bool *defined = calloc((size_t)e->nconstants + 1, sizeof *defined);
   uint8_t (*bytes)[32] = calloc((size_t)e->nconstants + 1, sizeof *bytes);
+  w->defined = defined;  // for as long as the function is translated
+  if (!give || !defined || !bytes) { free(give); free(bytes); *why = strdup("no memory"); return false; }
   for (int k = 0; k < e->nconstants; k++) {
     const MtConstant *c = &e->constants[k];
     const MtType *one = c->type->kind == MT_VECTOR ? c->type->of : c->type;
@@ -759,10 +798,8 @@ static bool start(Entry *e, GxProgram *p, Work *w, const MtValue *values, int nv
     }
     give[k] = (LlGiven){e->constant_globals[k], bytes[k], sizeof bytes[k]};
   }
-  w->defined = defined;
   bool ok = apxl_start(e->module, p, give, e->nconstants, known, w, why);
-  w->defined = NULL;
-  free(give); free(defined); free(bytes);
+  free(give); free(bytes);
   return ok;
 }
 GxProgram *apxa_program(AirLibrary *l, const char *name, const MtValue *values, int nvalues, char **why) {
@@ -770,12 +807,17 @@ GxProgram *apxa_program(AirLibrary *l, const char *name, const MtValue *values, 
   GxProgram *p = NULL;
   pthread_mutex_lock(&l->lock);
   Entry *e = entry(l, name);
-  Work w = {.stage = e ? e->info.stage : 0, .entry = e};
+  Work w = {.stage = e ? e->info.stage : 0, .entry = e, .steps = 1000000000};
   if (!e || e->why) no = strdup(e ? e->why : "there is no such function");
   else {
     p = apxg_program();
-    if (start(e, p, &w, values, nvalues, &no) && (e->info.stage == AIR_VISIBLE ? alone(e, p, &w, &no) : staged(e, p, &w, &no))) apxg_finish(p);
-    else { apxg_program_free(p); p = NULL; }
+    if (!p) no = strdup("no memory");
+    else if (start(e, p, &w, values, nvalues, &no) && (e->info.stage == AIR_VISIBLE ? alone(e, p, &w, &no) : staged(e, p, &w, &no))) {
+      const char *bad = apxg_finish(p);
+      if (bad) no = say("%s", bad);
+    } else if (!no) no = strdup("no memory");
+    if (no) { apxg_program_free(p); p = NULL; }
+    free(w.defined);
   }
   pthread_mutex_unlock(&l->lock);
   if (!p && w.why) { char *both = say("%s (%s)", no, w.why); free(no); no = both; }
@@ -787,6 +829,7 @@ GxProgram *apxa_program(AirLibrary *l, const char *name, const MtValue *values, 
 const char *apxa_call(const GxProgram *p, int lanes, AirFill fill, AirFill take, void *context) {
   enum { AT_ONCE = 256 };
   GxMachine *m = apxg_machine(p, AT_ONCE);
+  if (!m) return "there is not enough memory to run this function";
   const char *failed = NULL;
   for (int from = 0; from < lanes && !failed; from += AT_ONCE) {
     int count = lanes - from < AT_ONCE ? lanes - from : AT_ONCE;

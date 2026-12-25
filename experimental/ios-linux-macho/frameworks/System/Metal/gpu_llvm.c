@@ -12,17 +12,21 @@
 
 // ---- Memory and errors ----
 typedef struct Chunk { struct Chunk *next; size_t used, size; } Chunk;
-typedef struct { Chunk *chunks; size_t total, limit; jmp_buf out; char why[200]; } Room;
+typedef struct { Chunk *chunks, *mark; size_t total, marked, limit; int64_t work; int deep; jmp_buf out; char why[200]; } Room;  // work: what is left of it, about nanoseconds
+static const int64_t MOST_WORK = 5000000000;
+enum { MOST_BYTES = 256 << 20 };  // for one translation, and as many for reading
 __attribute__((noreturn, format(printf, 2, 3))) static void fail(Room *r, const char *format, ...) {
   va_list a;
   va_start(a, format);
   vsnprintf(r->why, sizeof r->why, format, a);
   va_end(a);
+  r->deep = 0;
   longjmp(r->out, 1);
 }
+static void spend(Room *r, int64_t n) { if ((r->work -= n) < 0) fail(r, "it takes too much work: its calls, types or constants multiply"); }
 static void *take(Room *r, size_t n) {  // zeroed
-  n = (n + 15) & ~(size_t)15;
-  if (n > r->limit || (r->total += n) > r->limit) fail(r, "the module is too large");
+  spend(r, 20 + (int64_t)(n / 16 & 0xffffffff));
+  if (n > r->limit || (r->total += n = (n + 15) & ~(size_t)15) > r->limit) fail(r, "the module is too large");
   if (!r->chunks || r->chunks->size - r->chunks->used < n) {
     size_t size = n > 65536 - sizeof(Chunk) ? n : 65536 - sizeof(Chunk);
     Chunk *c = calloc(1, sizeof *c + size);
@@ -35,7 +39,9 @@ static void *take(Room *r, size_t n) {  // zeroed
   r->chunks->used += n;
   return at;
 }
-static void drop(Room *r) { for (Chunk *c = r->chunks, *next; c; c = next) { next = c->next; free(c); } r->chunks = NULL; }
+static void drop(Room *r, Chunk *until) { for (Chunk *c = r->chunks, *next; c != until; c = next) { next = c->next; free(c); } r->chunks = until; }
+static void mark(Room *r) { r->mark = r->chunks, r->marked = r->total; if (r->chunks) r->chunks->used = r->chunks->size; }  // what is taken from here on goes with back()
+static void back(Room *r) { drop(r, r->mark); r->total = r->marked, r->deep = 0; }
 #define TAKE(r, T, n) ((T *)take(r, sizeof(T) * (size_t)(n)))
 #define APPEND(r, list, n, cap) ((n) == (cap) ? (void)((list) = grown(r, list, sizeof *(list), n, &(cap))) : (void)0, &(list)[(n)++])
 static void *grown(Room *r, void *old, size_t each, int n, int *cap) {
@@ -75,6 +81,7 @@ struct Block { uint32_t id; Record *items; int n; };
 typedef struct { uint32_t block; Abbrev *list; int n, cap; } Known;
 typedef struct { Known *known; int nknown, cap_known; } Reader;
 static Known *known_for(Room *r, Reader *in, uint32_t block) {
+  spend(r, in->nknown);
   for (int k = 0; k < in->nknown; k++) if (in->known[k].block == block) return &in->known[k];
   Known *k = APPEND(r, in->known, in->nknown, in->cap_known);
   *k = (Known){.block = block};
@@ -190,6 +197,8 @@ typedef struct Type {
   int nflat;                   // the numbers in it
   LlScalar *flat;
   uint32_t *offsets;
+  uint32_t *starts;            // of each part of a struct
+  int *firsts;                 // the first number of each part
 } Type;
 typedef enum { V_NONE, V_GLOBAL, V_FUNCTION, V_CONSTANT, V_LOCAL } Sort;
 typedef struct {
@@ -214,6 +223,8 @@ struct LlModule {
   Meta *meta; int nmeta, cap_meta;
   Named *named; int nnamed, cap_named;
   bool relative, started;
+  const Type *said; int nsaid; // the types as they stand in the file, not measured,
+  Type *first;                 // and where they are written to for each translation
 };
 #define ROOM (&m->room)
 static uint64_t arg(LlModule *m, const Record *r, uint32_t k) { if (k >= r->n) fail(ROOM, "a record that is too short"); return r->v[k]; }
@@ -225,12 +236,23 @@ static const char *letters(LlModule *m, const Record *r, uint32_t from) {
 }
 static int64_t signed_vbr(uint64_t v) { return v & 1 ? v == 1 ? INT64_MIN : -(int64_t)(v >> 1) : (int64_t)(v >> 1); }
 
+static uint64_t type_number(uint64_t id) { return id > INT32_MAX ? INT32_MAX : id; }  // checked when all are known
+static void check_types(LlModule *m) {
+  for (int k = 0; k < m->ntypes; k++) {
+    const Type *t = &m->types[k];
+    if (t->of != -1) type_at(m, (uint64_t)t->of);
+    for (int j = 0; j < t->nparts; j++) type_at(m, (uint64_t)t->parts[j]);
+    if (t->kind != T_VECTOR) continue;
+    Kind of = m->types[t->of].kind;
+    if (of != T_INT && of != T_HALF && of != T_FLOAT && of != T_DOUBLE && of != T_POINTER) fail(ROOM, "a vector of something else than numbers");
+  }
+}
 static void read_types(LlModule *m, const Block *b) {
   for (int k = 0; k < b->n; k++) {
     const Record *r = &b->items[k];
     if (r->block || r->code == 1 || r->code == 19) continue;  // how many there are; the name of the next
     Type t = {.of = -1};
-#define INNER(i) ((int)arg(m, r, i))
+#define INNER(i) ((int)type_number(arg(m, r, i)))
     switch (r->code) {
       case 2: t.kind = T_VOID; break;
       case 3: t.kind = T_FLOAT; break;
@@ -261,6 +283,7 @@ static Type *measured(LlModule *m, uint64_t id) {
   Type *t = type_at(m, id);
   if (t->measured) return t;
   if (t->busy) fail(ROOM, "a type within itself");
+  if (++m->room.deep > 200) fail(ROOM, "types that are nested too deeply");
   t->busy = true;
   LlScalar one = {0};
   uint64_t bytes = 0, most = 1;
@@ -276,7 +299,7 @@ static Type *measured(LlModule *m, uint64_t id) {
     case T_VECTOR: case T_ARRAY: {
       const Type *of = measured(m, (uint64_t)t->of);
       if (t->count && of->size > (1u << 30) / t->count) fail(ROOM, "a type that is too large");
-      uint64_t scalars = (uint64_t)of->nflat * t->count;
+      uint64_t scalars = of->nflat < 0 || (of->nflat && t->count > 4096) ? 5000 : of->nflat ? (uint64_t)of->nflat * t->count : 0;
       t->size = of->size * t->count;
       t->align = of->align;
       if (t->kind == T_VECTOR) {
@@ -288,7 +311,7 @@ static Type *measured(LlModule *m, uint64_t id) {
         t->flat = TAKE(ROOM, LlScalar, t->nflat + 1), t->offsets = TAKE(ROOM, uint32_t, t->nflat + 1);
         for (int k = 0; k < t->nflat; k++) t->flat[k] = of->flat[k % of->nflat], t->offsets[k] = (uint32_t)(of->size * (uint64_t)(k / of->nflat) + of->offsets[k % of->nflat]);
       } else t->nflat = -1;  // a table, which is only reached through its address
-      t->measured = true, t->busy = false;
+      t->measured = true, t->busy = false, m->room.deep--;
       return t;
     }
     case T_STRUCT: {
@@ -296,38 +319,40 @@ static Type *measured(LlModule *m, uint64_t id) {
       for (int k = 0; k < t->nparts; k++) { const Type *p = measured(m, (uint64_t)t->parts[k]); n = p->nflat < 0 || n > 4096 ? 5000 : n + (uint64_t)p->nflat; }
       if (n <= 4096) t->flat = TAKE(ROOM, LlScalar, n + 1), t->offsets = TAKE(ROOM, uint32_t, n + 1);
       t->nflat = n <= 4096 ? (int)n : -1;
+      t->starts = TAKE(ROOM, uint32_t, t->nparts + 1), t->firsts = TAKE(ROOM, int, t->nparts + 1);
       int at = 0;
       for (int k = 0; k < t->nparts; k++) {
         const Type *p = measured(m, (uint64_t)t->parts[k]);
         uint64_t a = t->packed ? 1 : p->align;
         bytes = (bytes + a - 1) / a * a;
         most = a > most ? a : most;
+        t->starts[k] = (uint32_t)bytes, t->firsts[k] = at;
         if (t->nflat >= 0) for (int j = 0; j < p->nflat; j++, at++) t->flat[at] = p->flat[j], t->offsets[at] = (uint32_t)bytes + p->offsets[j];
         if ((bytes += p->size) > 1u << 30) fail(ROOM, "a type that is too large");
       }
       t->size = (bytes + most - 1) / most * most, t->align = most;
-      t->measured = true, t->busy = false;
+      t->measured = true, t->busy = false, m->room.deep--;
       return t;
     }
     default: break;  // nothing in it
   }
   t->size = bytes, t->align = bytes ? bytes : 1;
   if (one.bits) t->nflat = 1, t->flat = TAKE(ROOM, LlScalar, 1), t->offsets = TAKE(ROOM, uint32_t, 1), *t->flat = one;
-  t->measured = true, t->busy = false;
+  t->measured = true, t->busy = false, m->room.deep--;
   return t;
 }
-static uint64_t part_offset(LlModule *m, const Type *t, uint64_t part) {
-  uint64_t bytes = 0;
+static uint64_t part_offset(LlModule *m, const Type *t, uint64_t part) {  // of a struct that is measured
   if (part >= (uint64_t)t->nparts) fail(ROOM, "a part that a struct does not have");
-  for (uint64_t k = 0; ; k++) {
-    const Type *p = measured(m, (uint64_t)t->parts[k]);
-    uint64_t a = t->packed ? 1 : p->align;
-    bytes = (bytes + a - 1) / a * a;
-    if (k == part) return bytes;
-    bytes += p->size;
-  }
+  return t->starts[part];
+}
+static bool alike(const Type *a, const Type *b) {  // whether they have the same numbers
+  if (a == b) return a->nflat >= 0;
+  if (a->nflat != b->nflat || a->nflat < 0) return false;
+  for (int k = 0; k < a->nflat; k++) if (a->flat[k].kind != b->flat[k].kind || a->flat[k].bits != b->flat[k].bits) return false;
+  return true;
 }
 static int find_type(LlModule *m, Kind kind) {
+  spend(ROOM, m->ntypes);
   for (int k = 0; k < m->ntypes; k++) if (m->types[k].kind == kind && (kind != T_INT || m->types[k].bits == 32)) return k;
   *APPEND(ROOM, m->types, m->ntypes, m->cap_types) = (Type){.kind = kind, .of = -1, .bits = kind == T_INT ? 32 : 0};
   return m->ntypes - 1;
@@ -393,6 +418,7 @@ static void read_module(LlModule *m, const Block *b, const Block *texts) {
   for (int k = 0; k < b->n; k++) if (!b->items[k].block && b->items[k].code == 1) version = (int)arg(m, &b->items[k], 0);
   m->relative = version >= 1;
   for (int k = 0; k < b->n; k++) if (b->items[k].block && b->items[k].block->id == 17) read_types(m, b->items[k].block);
+  check_types(m);
   uint32_t skip = version >= 2 ? 2 : 0;
   for (int k = 0; k < b->n; k++) {
     const Record *r = &b->items[k];
@@ -439,45 +465,64 @@ static void read_module(LlModule *m, const Block *b, const Block *texts) {
     }
   }
 }
+static void fresh_types(LlModule *m) { if (m->nsaid) memcpy(m->first, m->said, sizeof *m->first * (size_t)m->nsaid); m->types = m->first, m->ntypes = m->cap_types = m->nsaid; }
 LlModule *apxl_open(const void *bytes, size_t length, int n, char **why) {
-  const uint8_t *in = bytes;
   *why = NULL;
-  for (size_t at = 0; length >= 8 && at <= length - 8; at++) {
-    if (in[at] != 'B' || in[at + 1] != 'C' || in[at + 2] != 0xC0 || in[at + 3] != 0xDE) continue;
-    LlModule *m = calloc(1, sizeof *m);
-    m->room.limit = 64 * (length - at) + (1 << 20);
+  uint8_t *in = NULL;
+  LlModule *m = NULL;
+  bool any = false;
+  if (length < 8) return NULL;
+  for (size_t at = 0; at <= length - 8; at++) {
+    const uint8_t *b = (const uint8_t *)bytes + at;
+    if (b[0] != 'B' || b[1] != 'C' || b[2] != 0xC0 || b[3] != 0xDE) continue;
+    if (!in) {  // one copy for all that begin somewhere in it, and one amount of work
+      m = calloc(1, sizeof *m), in = malloc(length);
+      if (!m || !in) { free(m); free(in); *why = strdup("no memory"); return NULL; }
+      memcpy(in, bytes, length);
+      m->bytes = in;
+      m->room.work = MOST_WORK;
+      m->room.limit = length > (MOST_BYTES - (1 << 20)) / 64 ? MOST_BYTES : 64 * length + (1 << 20);
+    }
     size_t end = 0;
     Block *all = NULL;
     if (!setjmp(m->room.out)) {
-      m->bytes = malloc(length - at);
-      memcpy(m->bytes, in + at, length - at);
       Reader reader = {0};
-      Bits bits = {m->bytes, 32, (uint64_t)(length - at) * 8, ROOM};
+      Bits bits = {in + at, 32, (uint64_t)(length - at) * 8, ROOM};
       all = block(&bits, &reader, ~0u, 2, 0);
       end = (size_t)(bits.at >> 3);
     }
+    if (m->room.work < 0) break;
     const Block *module = NULL, *texts = NULL;
     for (int k = 0; all && k < all->n; k++) if (all->items[k].block) {
       if (all->items[k].block->id == 8 && !module) module = all->items[k].block;
       if (all->items[k].block->id == 23) texts = all->items[k].block;
     }
+    any |= module != NULL;
     if (!module || n-- > 0) {  // not one, or not the one
-      drop(ROOM);
-      free(m->bytes);
-      free(m);
+      drop(ROOM, NULL);
+      m->room.total = 0;
       if (module && end > 4) at += (end - 4) & ~(size_t)3;
       continue;
     }
-    if (!setjmp(m->room.out)) { read_module(m, module, texts); return m; }
-    *why = strdup(m->room.why);
+    if (!setjmp(m->room.out)) {
+      read_module(m, module, texts);
+      m->said = m->types, m->nsaid = m->ntypes, m->first = TAKE(ROOM, Type, m->ntypes + 1);
+      mark(ROOM);
+      m->room.limit = m->room.total + MOST_BYTES;
+      fresh_types(m);
+      return m;
+    }
+    *why = apxg_message(m->room.why);
     apxl_close(m);
     return NULL;
   }
+  if (m && !any && m->room.why[0]) *why = apxg_message(m->room.why);
+  apxl_close(m);
   return NULL;
 }
 void apxl_close(LlModule *m) {
   if (!m) return;
-  drop(ROOM);
+  drop(ROOM, NULL);
   free(m->bytes);
   free(m);
 }
@@ -517,7 +562,7 @@ bool apxl_initial(const LlModule *m, int global, uint64_t *out) {
   *out = v->record->code == 2 ? 0 : (uint64_t)signed_vbr(v->record->v[0]);
   return true;
 }
-const void *apxl_memory(const LlModule *m, int global) { return m->globals[global].data; }
+const void *apxl_memory(const LlModule *m, int global) { return m->types[m->globals[global].type].size ? m->globals[global].data : NULL; }  // measured before it got memory
 void apxl_column(LlModule *m, int global, int column) { m->globals[global].column = column + 1; }
 int apxl_space(const LlModule *m, int k, int n) {
   const Type *f = &m->types[m->functions[k].type], *t = n < f->nparts ? &m->types[f->parts[n]] : NULL;
@@ -525,6 +570,7 @@ int apxl_space(const LlModule *m, int k, int n) {
 }
 int apxl_result_part(const LlModule *module, int k, int part) {
   LlModule *m = (LlModule *)module;
+  m->room.work = MOST_WORK;
   if (setjmp(m->room.out)) return -1;
   const Type *t = measured(m, (uint64_t)m->types[m->functions[k].type].of);
   if (t->kind != T_STRUCT) return part ? -1 : t->nflat;
@@ -533,6 +579,7 @@ int apxl_result_part(const LlModule *module, int k, int part) {
 int apxl_parameters(const LlModule *m, int k) { return m->types[m->functions[k].type].nparts; }
 int apxl_parameter(const LlModule *module, int k, int n, const LlScalar **out) {
   LlModule *m = (LlModule *)module;
+  m->room.work = MOST_WORK;
   if (setjmp(m->room.out)) return -1;
   const Type *f = &m->types[m->functions[k].type], *t = measured(m, (uint64_t)(n < 0 ? f->of : n < f->nparts ? f->parts[n] : -1));
   *out = t->flat;
@@ -550,7 +597,9 @@ typedef struct {
   int *labels, nlabels, cap_labels;   // label -> block of the program
   int fresh, depth;                   // fresh: the column of the last operation, while nobody has it yet, or -1
   GxProgram *owner;                   // of the constant memory: `p`, but while the module's variables are set up
-  bool starting, marked;              // marked: an address was asked for that only a column has
+  bool starting;
+  struct { const uint8_t *where; int global; } *marks;  // of the constant that is written: the places of addresses that only a column has, in order
+  int nmarks, cap_marks;              // what is written there is how far behind the variable it is
 } T;
 typedef struct {                      // one function that is being translated, or one place where it is called
   T *t;
@@ -562,32 +611,37 @@ typedef struct {                      // one function that is being translated, 
 } F;
 #undef ROOM
 #define ROOM (&t->m->room)
-static bool constant_in(const GxProgram *p, int slot, uint32_t *bits) { for (int k = 0; k < p->nconstants; k++) if (p->constants[k].slot == slot) { *bits = p->constants[k].bits; return true; } return false; }
+static void work(T *t) {  // before each operation
+  spend(ROOM, 100);
+  if (t->p->wrong) fail(ROOM, "%s", t->p->wrong);
+  if (t->p->ninsts > 400000) fail(ROOM, "a function that is too long");
+}
 static int emit(T *t, int op, int a, int b, int c, int i) {  // gives the new column, or that of a constant
   GxProgram *p = t->p;
   uint32_t v[3] = {0}, done;
   int operands = op < GX_FADD ? 1 : op < GX_INOT ? 2 : op < GX_IADD ? 1 : op < GX_LADD ? 2 : op == GX_FMA || op == GX_SELECT ? 3 : op >= GX_F2S && op <= GX_U2F ? 1 : 0;
-  if (operands && constant_in(p, a, v) && (operands < 2 || constant_in(p, b, v + 1)) && (operands < 3 || constant_in(p, c, v + 2)) && apxg_fold(op, v[0], v[1], v[2], i, &done)) {
+  work(t);
+  if (operands && apxg_known(p, a, v) && (operands < 2 || apxg_known(p, b, v + 1)) && (operands < 3 || apxg_known(p, c, v + 2)) && apxg_fold(op, v[0], v[1], v[2], i, &done)) {
     t->fresh = -1;
     return apxg_constant(p, done);
   }
-  if (p->ninsts > 400000 || p->slots > 2000000) fail(ROOM, "a function that is too long");
   bool wide = (op >= GX_LADD && op < GX_LEQ) || op == GX_LMOV || op == GX_LSELECT || op == GX_ZEXT64 || op == GX_SEXT64 || op == GX_F2L || op == GX_F2UL || op == GX_ADDR || op == GX_LD64 || op == GX_PRIVATE;
   int d = apxg_slots(p, wide ? 2 : 1);
   apxg_emit(p, (GxInst){.op = (uint16_t)op, .d = d, .a = a, .b = b, .c = c, .i = i});
   return t->fresh = d;
 }
-static void act(T *t, int op, int a, int b, int i) { apxg_emit(t->p, (GxInst){.op = (uint16_t)op, .a = a, .b = b, .i = i}); }
+static void act(T *t, int op, int a, int b, int i) { work(t); t->fresh = -1; apxg_emit(t->p, (GxInst){.op = (uint16_t)op, .a = a, .b = b, .i = i}); }
 static int number(T *t, uint32_t v) { return apxg_constant(t->p, v); }
 static int number64(T *t, uint64_t v) { return apxg_constant64(t->p, v); }
 static int label(T *t) { LlModule *m = t->m; *APPEND(&m->room, t->labels, t->nlabels, t->cap_labels) = -1; return t->nlabels - 1; }
 static void here(T *t, int l) {
-  if (t->p->nblocks > 30000) fail(ROOM, "a function of too many blocks");
+  if (t->p->nblocks > GX_MAX_BLOCKS - 100) fail(ROOM, "a function of too many blocks");
   t->labels[l] = apxg_block(t->p);
 }
 static bool wide(LlScalar s) { return s.bits > 32; }
 static int blank(T *t, LlScalar s) { return apxg_slots(t->p, wide(s) ? 2 : 1); }
 static void copy(T *t, LlScalar s, int to, int from) {  // of a result that was only computed for this, no copy: it goes there itself
+  work(t);
   GxInst *last = t->p->ninsts ? &t->p->insts[t->p->ninsts - 1] : NULL;
   if (from == t->fresh && last && last->d == from) { last->d = to, t->fresh = -1; return; }
   t->fresh = -1;
@@ -596,7 +650,7 @@ static void copy(T *t, LlScalar s, int to, int from) {  // of a result that was 
 static void keep(T *t, LlScalar s, int *place, int from) {  // the number of a value. What comes behind it has a constant at once, so that conditions on it are known
   uint32_t bits;
   copy(t, s, *place, from);  // a phi before it may have the place already
-  if (!wide(s) && constant_in(t->p, from, &bits)) *place = from;
+  if (!wide(s) && apxg_known(t->p, from, &bits)) *place = from;
 }
 static int masked(T *t, int r, unsigned bits) { return bits < 32 ? emit(t, GX_IAND, r, number(t, (1u << bits) - 1), 0, 0) : r; }
 static int extended(T *t, int r, unsigned bits) {  // the signed value in 32 bits
@@ -624,19 +678,33 @@ static uint32_t own_memory(T *t, uint64_t size, uint64_t align) {
   return (uint32_t)at;
 }
 
-// The bytes of a constant, as it lies in memory.
+// The bytes of a constant, as it lies in memory. What only a column holds, such as memory of a group of threads, is marked beside them.
 static uint64_t address_of(T *t, int global);
+static bool in_column(T *t, int global);
+static void mark_at(T *t, const uint8_t *where, int global) {
+  T *in = t;
+  APPEND(ROOM, in->marks, in->nmarks, in->cap_marks)->where = where;
+  in->marks[in->nmarks - 1].global = global;
+}
 static const Value *value_at(F *f, uint64_t id) { T *t = f->t; if (id >= (uint64_t)f->nvalues || f->values[id].sort == V_NONE) fail(ROOM, "a value that is not there"); return &f->values[id]; }
-static void constant_bytes(F *f, uint64_t id, uint8_t *out, int depth) {
+static void constant_bytes(F *f, uint64_t id, uint8_t *out, uint64_t space, int depth) {  // space: how many bytes there are for it
   T *t = f->t;
   LlModule *m = t->m;
   const Value *v = value_at(f, id);
+  spend(ROOM, 20);
   if (depth > 64) fail(ROOM, "a constant within itself");
-  if (v->sort == V_GLOBAL) { uint64_t a = address_of(t, v->about); memcpy(out, &a, 8); return; }
+  if (v->sort == V_GLOBAL) {
+    if (space < 8) fail(ROOM, "a constant that does not fit");
+    uint64_t a = 0;
+    if (in_column(t, v->about)) mark_at(t, out, v->about); else a = address_of(t, v->about);
+    memcpy(out, &a, 8);
+    return;
+  }
   if (v->sort != V_CONSTANT) fail(ROOM, "the address of a function");
   const Record *r = v->record;
   const Type *ty = measured(m, (uint64_t)v->type);
   const bool list = ty->kind == T_VECTOR || ty->kind == T_ARRAY;
+  if (ty->size > space) fail(ROOM, "a constant that does not fit");
   switch (r->code) {
     case 2: case 3: case 26: return;  // null, undefined, poison: 0
     case 4: {
@@ -654,35 +722,44 @@ static void constant_bytes(F *f, uint64_t id, uint8_t *out, int depth) {
         const Value *e = value_at(f, r->v[k]);
         const Type *want = measured(m, (uint64_t)(list ? ty->of : ty->parts[k]));
         if (measured(m, (uint64_t)e->type)->size != want->size) fail(ROOM, "a constant whose parts do not fit");
-        constant_bytes(f, r->v[k], out + (list ? want->size * k : part_offset(m, ty, k)), depth + 1);
+        constant_bytes(f, r->v[k], out + (list ? want->size * k : part_offset(m, ty, k)), want->size, depth + 1);
       }
       return;
     case 8: case 9: case 22: {
       if (!list || r->n > ty->count) break;
-      uint64_t each = measured(m, (uint64_t)ty->of)->size;
-      if (each > 8) break;
+      const Type *of = measured(m, (uint64_t)ty->of);
+      uint64_t each = of->size;
+      if (of->kind != T_INT && of->kind != T_HALF && of->kind != T_FLOAT) break;
+      spend(ROOM, r->n);
       for (uint32_t k = 0; k < r->n; k++) memcpy(out + each * k, &r->v[k], each);
       return;
     }
     case 11: {  // a cast between addresses, or between an address and its number
       uint64_t op = arg(m, r, 0), id2 = arg(m, r, 2);
       const Type *from = measured(m, (uint64_t)value_at(f, id2)->type);
-      if ((op == 9 || op == 10 || op == 11 || op == 12) && from->size == 8 && ty->size == 8 && from->nflat == 1 && ty->nflat == 1) { constant_bytes(f, id2, out, depth + 1); return; }
+      if ((op == 9 || op == 10 || op == 11 || op == 12) && from->size == 8 && ty->size == 8 && from->nflat == 1 && ty->nflat == 1) { constant_bytes(f, id2, out, 8, depth + 1); return; }
       fail(ROOM, "a constant that is computed (cast %d)", (int)op);
     }
     case 12: case 20: case 24: {
       uint32_t k = 0;
       if (r->code != 24 && !(r->n & 1)) fail(ROOM, "a constant address without a type");
+      if (ty->kind != T_POINTER) fail(ROOM, "a constant address that is no address");
       const Type *at = measured(m, arg(m, r, k++));
       if (r->code == 24) k++;
       uint64_t base = 0;
-      constant_bytes(f, arg(m, r, k + 1), (uint8_t *)&base, depth + 1);
+      uint64_t from = arg(m, r, k + 1);
+      if (measured(m, (uint64_t)value_at(f, from)->type)->kind != T_POINTER) fail(ROOM, "a constant address that is no address");
+      const int marks = t->nmarks;
+      constant_bytes(f, from, (uint8_t *)&base, 8, depth + 1);
+      if (t->nmarks > marks) t->marks[marks].where = out;
+      const int own = t->nmarks;
       k += 2;
       for (bool first = true; k + 1 < r->n; k += 2, first = false) {
         const Type *it = measured(m, (uint64_t)value_at(f, r->v[k + 1])->type);
         if (it->kind != T_INT) fail(ROOM, "a constant address with an odd index");
         uint64_t raw = 0;
-        constant_bytes(f, r->v[k + 1], (uint8_t *)&raw, depth + 1);
+        constant_bytes(f, r->v[k + 1], (uint8_t *)&raw, 8, depth + 1);
+        if (t->nmarks != own) fail(ROOM, "a constant address with an odd index");
         int64_t n = it->bits < 64 ? (int64_t)(raw << (64 - it->bits)) >> (64 - it->bits) : (int64_t)raw;
         if (first) { base += (uint64_t)n * at->size; continue; }
         if (at->kind == T_STRUCT) { base += part_offset(m, at, raw); at = measured(m, (uint64_t)at->parts[raw]); }
@@ -696,9 +773,7 @@ static void constant_bytes(F *f, uint64_t id, uint8_t *out, int depth) {
   }
   fail(ROOM, "a constant of the kind %u", r->code);
 }
-// What only a column holds, such as memory of a group of threads, stands in constants as a number that says which variable it is and how far behind it.
-#define MARKED(n) ((n) >> 48 == 0x7a5c)
-static uint64_t address_of(T *t, int k) {
+static bool in_column(T *t, int k) {
   LlModule *m = t->m;
   Global *g = &m->globals[k];
   if (g->space == 3 && !g->column) {
@@ -709,11 +784,11 @@ static uint64_t address_of(T *t, int k) {
     g->column = apxg_slots(t->p, 2) + 1;
     apxg_bind(t->p, GX_IN_THREADGROUP, 256 + at, 0, GX_UINT, g->column - 1);
   }
-  if (g->column) {
-    if (k > 0xffff) fail(ROOM, "too many variables");
-    t->marked = true;
-    return 0x7a5cull << 48 | (uint64_t)k << 32 | 0x40000000;
-  }
+  return g->column;
+}
+static uint64_t address_of(T *t, int k) {  // of one that is not in a column
+  LlModule *m = t->m;
+  Global *g = &m->globals[k];
   if (g->data) return (uint64_t)(uintptr_t)g->data;
   if (!g->initial || (!g->constant && g->space != 2)) fail(ROOM, "the variable %.60s outside of functions", g->name);
   // The data belong to the program: another program of the same module has its own.
@@ -721,27 +796,29 @@ static uint64_t address_of(T *t, int k) {
   F outer = {.t = t, .values = m->values, .nvalues = m->nvalues};
   uint8_t *bytes = take(ROOM, ty->size + 8);
   if (t->depth > 60) fail(ROOM, "variables that point at one another");
-  bool before = t->marked;
-  t->depth++, t->marked = false;
-  constant_bytes(&outer, (uint64_t)g->initial - 1, bytes, 0);
-  if (t->marked) fail(ROOM, "the variable %.60s, which holds an address of another", g->name);
-  t->depth--, t->marked = before;
+  int before = t->nmarks;
+  t->depth++;
+  constant_bytes(&outer, (uint64_t)g->initial - 1, bytes, ty->size, 0);
+  if (t->nmarks != before) fail(ROOM, "the variable %.60s, which holds an address of another", g->name);
+  t->depth--;
   g->data = (void *)apxg_data(t->owner, bytes, ty->size);
   return (uint64_t)(uintptr_t)g->data;
 }
 
 static int plus(T *t, int base, int64_t by);
-static int *columns_of(T *t, const Type *ty, const uint8_t *bytes) {  // the numbers of a value that lies there
-  int *s = TAKE(ROOM, int, ty->nflat + 1);
+static int *columns_of(T *t, const Type *ty, const uint8_t *bytes) {  // the numbers of a value that lies there, with its marks
+  int *s = TAKE(ROOM, int, ty->nflat + 1), mark = 0;
   for (int k = 0; k < ty->nflat; k++) {
     LlScalar one = ty->flat[k];
     uint64_t n = 0;
     memcpy(&n, bytes + ty->offsets[k], one.bits <= 8 ? 1 : one.bits <= 16 ? 2 : one.bits <= 32 ? 4 : 8);
     if (one.kind == LL_HALF) { float x = apxg_half_to_float((uint16_t)n); uint32_t u; memcpy(&u, &x, 4); n = u; }
     if (one.kind == LL_INT && one.bits < 32) n &= (1u << one.bits) - 1;
-    if (one.kind == LL_POINTER && MARKED(n)) s[k] = plus(t, t->m->globals[n >> 32 & 0xffff].column - 1, (int64_t)(uint32_t)n - 0x40000000);
+    if (mark < t->nmarks && t->marks[mark].where == bytes + ty->offsets[k] && wide(one)) s[k] = plus(t, t->m->globals[t->marks[mark++].global].column - 1, (int64_t)n);
     else s[k] = wide(one) ? number64(t, n) : number(t, (uint32_t)n);
   }
+  if (mark != t->nmarks) fail(ROOM, "an address that is taken apart");
+  t->nmarks = 0;
   return s;
 }
 static int *slots_of(F *f, uint64_t id, const Type **type) {
@@ -753,7 +830,8 @@ static int *slots_of(F *f, uint64_t id, const Type **type) {
   if (v->sort == V_LOCAL) return v->slots;
   if (ty->nflat < 0) fail(ROOM, "a value of more than 4096 numbers");
   uint8_t *bytes = take(ROOM, ty->size + 16);
-  constant_bytes(f, id, bytes, 0);
+  t->nmarks = 0;
+  constant_bytes(f, id, bytes, ty->size < 8 ? 8 : ty->size, 0);
   return columns_of(t, ty, bytes);
 }
 static int single(F *f, uint64_t id, LlKind kind, const Type **type) {  // the column of an address, a condition or an index
@@ -770,7 +848,9 @@ static bool constant_integer(F *f, uint64_t id, int64_t *out) {
   const Type *ty = measured(t->m, (uint64_t)v->type);
   if (v->sort != V_CONSTANT || ty->kind != T_INT) return false;
   uint64_t n = 0;
-  constant_bytes(f, id, (uint8_t *)&n, 0);
+  t->nmarks = 0;
+  constant_bytes(f, id, (uint8_t *)&n, 8, 0);
+  if (t->nmarks) fail(ROOM, "the address of a variable where a number is needed");
   *out = ty->bits < 64 ? (int64_t)(n << (64 - ty->bits)) >> (64 - ty->bits) : (int64_t)n;
   return true;
 }
@@ -830,7 +910,10 @@ static int compare(T *t, int how, LlScalar s, int a, int b) {
   return emit(t, o, a, b, 0, 0);
 }
 static int converted(T *t, int op, LlScalar from, LlScalar to, int a) {
-  bool f = wide(from), w = wide(to);
+  bool f = wide(from), w = wide(to), real = from.kind == LL_HALF || from.kind == LL_FLOAT, whole = from.kind == LL_INT, to_real = to.kind == LL_HALF || to.kind == LL_FLOAT, to_whole = to.kind == LL_INT;
+  bool fits = op == 0 ? whole && to_whole && to.bits < from.bits : op == 1 || op == 2 ? whole && to_whole && to.bits > from.bits : op == 3 || op == 4 ? real && to_whole
+            : op == 5 || op == 6 ? whole && to_real : op == 7 || op == 8 ? real && to_real : op == 9 ? !real && !whole && to_whole : op == 10 ? whole && !to_real && !to_whole : op == 12 && f && w;
+  if (!fits) fail(ROOM, "an unknown conversion");
   switch (op) {
     case 0: return masked(t, f && !w ? emit(t, GX_TRUNC64, a, 0, 0, 0) : a, to.bits);
     case 1: return w && !f ? emit(t, GX_ZEXT64, a, 0, 0, 0) : a;
@@ -940,7 +1023,10 @@ static bool intrinsic(F *f, const char *full, uint64_t *ids, int nargs, const Ty
   char n[80];
   snprintf(n, sizeof n, "%s", full + 5);
   static const char *const nothing[] = {"dbg.", "lifetime.", "assume", "experimental.noalias", "invariant.", "sideeffect", "donothing", "prefetch"};
-  for (size_t k = 0; k < sizeof nothing / sizeof *nothing; k++) if (!strncmp(n, nothing[k], strlen(nothing[k]))) return true;
+  for (size_t k = 0; k < sizeof nothing / sizeof *nothing; k++) if (!strncmp(n, nothing[k], strlen(nothing[k]))) {
+    for (int j = 0; j < result->nflat; j++) out[j] = wide(result->flat[j]) ? number64(t, 0) : number(t, 0);
+    return true;
+  }
   if (!strncmp(n, "memcpy.", 7) || !strncmp(n, "memmove.", 8) || !strncmp(n, "memset.", 7)) {
     int64_t bytes, byte;
     if (nargs < 3 || !constant_integer(f, ids[2], &bytes)) fail(ROOM, "%s of a length that is only known when it runs", full);
@@ -971,9 +1057,10 @@ static bool intrinsic(F *f, const char *full, uint64_t *ids, int nargs, const Ty
   if (nargs < 1 || nargs > 4) return false;
   Arg a[4];
   for (int k = 0; k < nargs; k++) a[k] = given(f, ids[k]);
-  if (IS("expect") || IS("expect.with.probability") || IS("ssa.copy") || IS("launder.invariant.group") || IS("strip.invariant.group")) { memcpy(out, a[0].slots, sizeof *out * (size_t)result->nflat); return true; }
-  if (IS("is.constant")) { *out = number(t, 0); return true; }
+  if (IS("expect") || IS("expect.with.probability") || IS("ssa.copy") || IS("launder.invariant.group") || IS("strip.invariant.group")) { if (!alike(a[0].type, result)) return false; memcpy(out, a[0].slots, sizeof *out * (size_t)result->nflat); return true; }
+  if (IS("is.constant")) { *out = number(t, 0); return result->nflat == 1 && !wide(*result->flat); }
   if (IS("fptosi.sat") || IS("fptoui.sat")) {
+    if (a[0].type->nflat != result->nflat) return false;
     for (int k = 0; k < result->nflat; k++) out[k] = converted(t, n[4] == 's' ? 4 : 3, a[0].type->flat[k], result->flat[k], a[0].slots[k]);
     return true;
   }
@@ -983,13 +1070,16 @@ static bool intrinsic(F *f, const char *full, uint64_t *ids, int nargs, const Ty
         {"smin", 0, "smin"}, {"smax", 0, "smax"}, {"umin", 0, "umin"}, {"umax", 0, "umax"}, {"fmin", 0, "minnum"}, {"fmax", 0, "maxnum"}};
     for (size_t k = 0; k < sizeof folds / sizeof *folds; k++) if (!strcmp(o, folds[k].name)) {
       const Arg *v = &a[nargs - 1];
+      if (nargs > 2 || result->nflat != 1 || v->type->nflat < 1 || (nargs == 2 && a[0].type->nflat != 1)) return false;
+      const LlScalar s = *v->type->flat;
+      if (s.kind != result->flat->kind || s.bits != result->flat->bits || (nargs == 2 && wide(*a[0].type->flat) != wide(s))) return false;
       int r = nargs == 2 ? a[0].slots[0] : v->slots[0];
-      for (int j = nargs == 2 ? 0 : 1; j < v->type->nflat; j++) r = folds[k].each ? intrinsic_one(t, folds[k].each, v->type->flat[0], (int[]){r, v->slots[j]}, 2) : binary(t, folds[k].op, v->type->flat[0], r, v->slots[j]);
+      for (int j = nargs == 2 ? 0 : 1; r >= 0 && j < v->type->nflat; j++) r = folds[k].each ? intrinsic_one(t, folds[k].each, v->type->flat[0], (int[]){r, v->slots[j]}, 2) : binary(t, folds[k].op, v->type->flat[0], r, v->slots[j]);
       return *out = r, r >= 0;
     }
     return false;
   }
-  if (strstr(n, ".with.overflow") && nargs == 2 && a[0].type->nflat == 1 && !wide(a[0].type->flat[0]) && a[0].type->flat[0].bits == 32) {
+  if (strstr(n, ".with.overflow") && nargs == 2 && a[0].type->nflat == 1 && alike(a[0].type, a[1].type) && a[0].type->flat->kind == LL_INT && result->nflat == 2 && !wide(result->flat[0]) && !wide(result->flat[1]) && !wide(a[0].type->flat[0]) && a[0].type->flat[0].bits == 32) {
     LlScalar s = a[0].type->flat[0];
     int x = a[0].slots[0], y = a[1].slots[0], op = n[1] == 'a' ? 0 : n[1] == 's' ? 1 : 2;
     out[0] = binary(t, op, s, x, y);
@@ -999,9 +1089,10 @@ static bool intrinsic(F *f, const char *full, uint64_t *ids, int nargs, const Ty
     return true;
   }
   if (IS("abs") || IS("ctlz") || IS("cttz")) nargs = 1;  // the second says what it does not have to do
+  for (int j = 0; j < nargs; j++) if ((a[j].type->nflat != result->nflat && a[j].type->nflat != 1) || !result->nflat || wide(*a[j].type->flat) != wide(*result->flat)) return false;
   for (int k = 0; k < result->nflat; k++) {
     int one[4];
-    for (int j = 0; j < nargs; j++) { if (!a[j].type->nflat) return false; one[j] = a[j].slots[a[j].type->nflat == result->nflat ? k : 0]; }
+    for (int j = 0; j < nargs; j++) { one[j] = a[j].slots[a[j].type->nflat == result->nflat ? k : 0]; }
     if ((out[k] = intrinsic_one(t, n, result->flat[k], one, nargs)) < 0) return false;
   }
   return result->nflat > 0;
@@ -1010,7 +1101,7 @@ static bool intrinsic(F *f, const char *full, uint64_t *ids, int nargs, const Ty
 // ---- Functions ----
 static void function(T *t, int k, const int *args, int *result);
 static int target(F *f, uint64_t b) { T *t = f->t; if (b >= (uint64_t)f->nblocks) fail(ROOM, "a jump to nowhere"); return f->labels[b]; }
-typedef struct { const Record **records; int n, cap; int next[2]; int nsuccessors, *successors; bool reached, wanted; int depth; int first_value; } Place;  // an LLVM block
+typedef struct { const Record **records; int n, cap; int next[2]; int nsuccessors, *successors; bool reached, wanted, laid; int depth; int first_value; } Place;  // an LLVM block
 typedef struct { F *f; Place *places; int *order, norder; } Walk;
 
 static bool gives(LlModule *m, F *f, const Record *r, int next, int *type);
@@ -1029,12 +1120,14 @@ static uint64_t pair(F *f, const Record *r, uint32_t *at, int next, int *type) {
 static int scalar_like(LlModule *m, int type, int like) {  // the type of numbers `type`, in a vector as long as `like`, if that is one
   const Type *l = type_at(m, (uint64_t)like);
   if (l->kind != T_VECTOR) return type;
+  spend(&m->room, m->ntypes);
   for (int k = 0; k < m->ntypes; k++) if (m->types[k].kind == T_VECTOR && m->types[k].count == l->count && m->types[k].of == type) return k;
   uint64_t n = l->count;
   *APPEND(&m->room, m->types, m->ntypes, m->cap_types) = (Type){.kind = T_VECTOR, .count = n, .of = type};
   return m->ntypes - 1;
 }
 static int truth_type(LlModule *m) {
+  spend(&m->room, m->ntypes);
   for (int k = 0; k < m->ntypes; k++) if (m->types[k].kind == T_INT && m->types[k].bits == 1) return k;
   *APPEND(&m->room, m->types, m->ntypes, m->cap_types) = (Type){.kind = T_INT, .bits = 1, .of = -1};
   return m->ntypes - 1;
@@ -1099,7 +1192,10 @@ static bool gives(LlModule *m, F *f, const Record *r, int next, int *type) {
     case 46: {
       pair(f, r, &at, next, &x);
       pair(f, r, &at, next, &x);
-      int truth = truth_type(m), *parts = TAKE(&m->room, int, 2);
+      int truth = truth_type(m), *parts;
+      spend(&m->room, m->ntypes);
+      for (int k = 0; k < m->ntypes; k++) if (m->types[k].kind == T_STRUCT && m->types[k].nparts == 2 && m->types[k].parts[0] == x && m->types[k].parts[1] == truth) { *type = k; return true; }
+      parts = TAKE(&m->room, int, 2);
       parts[0] = x, parts[1] = truth;
       *APPEND(&m->room, m->types, m->ntypes, m->cap_types) = (Type){.kind = T_STRUCT, .of = -1, .parts = parts, .nparts = 2};
       *type = m->ntypes - 1;
@@ -1114,6 +1210,7 @@ static int *new_slots(F *f, const Type *ty) {
   if (ty->nflat < 0) fail(ROOM, "a value of more than 4096 numbers");
   int *s = TAKE(ROOM, int, ty->nflat + 1);
   for (int k = 0; k < ty->nflat; k++) s[k] = blank(t, ty->flat[k]);
+  if (t->p->wrong) fail(ROOM, "%s", t->p->wrong);
   return s;
 }
 static int address_plus(F *f, int base, uint64_t id, uint64_t size) {
@@ -1150,25 +1247,31 @@ static void call(F *f, const Record *r, int next, Value *into) {
     if (!strncmp(fn->name, "llvm.trap", 9) || !strncmp(fn->name, "llvm.experimental.noalias", 25)) return;
     if (!intrinsic(f, fn->name, ids, n, result, got)) fail(ROOM, "the function %s", fn->name);
   } else {
-    for (int k = 0; k < n; k++) total += measured(m, (uint64_t)c.type->parts[k])->nflat;
+    for (int k = 0; k < n; k++) {
+      const Type *part = measured(m, (uint64_t)c.type->parts[k]);
+      if (part->nflat < 0 || (total += part->nflat) > 65536) fail(ROOM, "a call with too many numbers");
+    }
+    if (result->nflat < 0) fail(ROOM, "a value of more than 4096 numbers");
     int *args = TAKE(ROOM, int, total + 1), *parts = TAKE(ROOM, int, n + 1), at = 0;
     LlScalar *types = TAKE(ROOM, LlScalar, total + 1);
     for (int k = 0; k < n; k++) {
       Arg a = given(f, ids[k]);
-      if (a.type->nflat != measured(m, (uint64_t)c.type->parts[k])->nflat) fail(ROOM, "an argument of another type");
+      if (!alike(a.type, measured(m, (uint64_t)c.type->parts[k]))) fail(ROOM, "an argument of another type");
       parts[k] = a.type->nflat;
       for (int j = 0; j < a.type->nflat; j++, at++) args[at] = a.slots[j], types[at] = a.type->flat[j];
     }
     if (fn->body) {
       const Type *whole = &m->types[fn->type];
-      if (whole->nparts != n || measured(m, (uint64_t)whole->of)->nflat != result->nflat) fail(ROOM, "a call with other arguments");
-      for (int k = 0; k < n; k++) if (measured(m, (uint64_t)whole->parts[k])->nflat != measured(m, (uint64_t)c.type->parts[k])->nflat) fail(ROOM, "a call with other arguments");
+      if (whole->nparts != n || !alike(measured(m, (uint64_t)whole->of), result)) fail(ROOM, "a call with other arguments");
+      for (int k = 0; k < n; k++) if (!alike(measured(m, (uint64_t)whole->parts[k]), measured(m, (uint64_t)c.type->parts[k]))) fail(ROOM, "a call with other arguments");
       function(t, callee->about, args, got);
     } else {
       LlCall o = {t->p, fn->name, total, result->nflat, args, types, got, result->flat, t->context, n, parts, false};
       for (int k = 0; k < result->nflat; k++) got[k] = -1;
       if (!t->outside || !t->outside(&o)) fail(ROOM, "the function %.100s", fn->name);
-      for (int k = 0; k < result->nflat; k++) if (got[k] < 0) fail(ROOM, "the function %.100s, which gave no result", fn->name);
+      t->fresh = -1;
+      work(t);
+      for (int k = 0; k < result->nflat; k++) if (got[k] < 0 || got[k] + wide(result->flat[k]) >= t->p->slots) fail(ROOM, "the function %.100s, which gave no result", fn->name);
       if (o.barrier) { int l = label(t); act(t, GX_BARRIER, 0, 0, l); here(t, l); }
     }
   }
@@ -1184,7 +1287,7 @@ static void instruction(F *f, const Record *r, int next) {
   if (has && into->type != type) fail(ROOM, "a value of another type than was said");
   const Type *ty = has ? measured(m, (uint64_t)type) : NULL;
 #define EACH(k, value) for (int k = 0; k < ty->nflat; k++) keep(t, ty->flat[k], &into->slots[k], value)
-#define SAME(x) do { if ((x).type->nflat != ty->nflat) fail(ROOM, "operands of different types"); } while (0)
+#define SAME(x) do { if (!alike((x).type, ty)) fail(ROOM, "operands of different types"); } while (0)
   if (has && r->code != 34 && !ty->nflat) return;  // nothing in it
   switch (r->code) {
     case 2: {
@@ -1201,7 +1304,7 @@ static void instruction(F *f, const Record *r, int next) {
       Arg a = given(f, id);
       int op = (int)arg(m, r, at + 1);
       if (op == 11) { int *b = reinterpreted(t, a.type, ty, a.slots); EACH(k, b[k]); return; }
-      SAME(a);
+      if (a.type->nflat != ty->nflat) fail(ROOM, "operands of different types");
       if (ty->nflat == 1 && wide(ty->flat[0]) && !wide(a.type->flat[0]) && (op == 2 || (op == 1 && a.type->flat[0].bits < 32))) {
         int s = op == 2 ? extended(t, a.slots[0], a.type->flat[0].bits) : a.slots[0];
         int own = blank(t, (LlScalar){LL_INT, 32});
@@ -1214,14 +1317,14 @@ static void instruction(F *f, const Record *r, int next) {
     case 9: case 28: {
       Arg a = given(f, pair(f, r, &at, next, NULL)), b = given(f, absolute(f, next, arg(m, r, at++)));
       int how = (int)arg(m, r, at);
-      SAME(a); SAME(b);
+      if (a.type->nflat != ty->nflat || !alike(a.type, b.type) || (how < 16) != (a.type->flat->kind == LL_HALF || a.type->flat->kind == LL_FLOAT)) fail(ROOM, "operands of different types");
       EACH(k, compare(t, how, a.type->flat[k], a.slots[k], b.slots[k]));
       return;
     }
     case 29: {
       Arg a = given(f, pair(f, r, &at, next, NULL)), b = given(f, absolute(f, next, arg(m, r, at++))), c = given(f, pair(f, r, &at, next, NULL));
       SAME(a); SAME(b);
-      if (c.type->nflat != 1 && c.type->nflat != ty->nflat) fail(ROOM, "operands of different types");
+      if ((c.type->nflat != 1 && c.type->nflat != ty->nflat) || c.type->flat->kind != LL_INT) fail(ROOM, "operands of different types");
       EACH(k, emit(t, wide(ty->flat[k]) ? GX_LSELECT : GX_SELECT, c.slots[c.type->nflat == 1 ? 0 : k], a.slots[k], b.slots[k], 0));
       return;
     }
@@ -1254,7 +1357,7 @@ static void instruction(F *f, const Record *r, int next) {
       int64_t n;
       bool fixed_ = constant_integer(f, id, &n);
       int count = v.type->nflat;
-      if (!count || (r->code == 7 && e.type->nflat != 1)) fail(ROOM, "operands of different types");
+      if (!count || (r->code == 7 && (e.type->nflat != 1 || e.type->flat->kind != ty->flat->kind || e.type->flat->bits != ty->flat->bits))) fail(ROOM, "operands of different types");
       if (fixed_) {
         if (r->code == 6) { copy(t, ty->flat[0], into->slots[0], n >= 0 && n < count ? v.slots[n] : v.slots[0]); return; }
         EACH(k, k == n ? e.slots[0] : v.slots[k]);
@@ -1273,9 +1376,10 @@ static void instruction(F *f, const Record *r, int next) {
       Arg a = given(f, pair(f, r, &at, next, NULL)), b = given(f, absolute(f, next, arg(m, r, at++)));
       uint64_t mask = pair(f, r, &at, next, NULL);
       const Type *mt = measured(m, (uint64_t)value_at(f, mask)->type);
-      if (value_at(f, mask)->sort != V_CONSTANT || mt->nflat != ty->nflat || mt->flat[0].bits != 32 || !a.type->nflat) fail(ROOM, "a shuffle that is only known when it runs");
-      uint32_t *which = TAKE(ROOM, uint32_t, mt->nflat + 4);
-      constant_bytes(f, mask, (uint8_t *)which, 0);
+      if (value_at(f, mask)->sort != V_CONSTANT || mt->nflat != ty->nflat || mt->kind != T_VECTOR || mt->flat[0].bits != 32) fail(ROOM, "a shuffle that is only known when it runs");
+      if (a.type->kind != T_VECTOR || !a.type->nflat || !alike(a.type, b.type)) fail(ROOM, "operands of different types");
+      uint32_t *which = take(ROOM, mt->size + 8);
+      constant_bytes(f, mask, (uint8_t *)which, mt->size, 0);
       EACH(k, which[k] < (uint32_t)a.type->nflat ? a.slots[which[k]] : which[k] - (uint32_t)a.type->nflat < (uint32_t)b.type->nflat ? b.slots[which[k] - (uint32_t)a.type->nflat] : a.slots[0]);
       return;
     }
@@ -1283,8 +1387,10 @@ static void instruction(F *f, const Record *r, int next) {
       uint64_t id = pair(f, r, &at, next, NULL);
       if (ty->kind == T_VECTOR && ty->flat[0].bits & 7) fail(ROOM, "a vector of %d-bit integers in memory", ty->flat[0].bits);
       const Value *from = value_at(f, id);
-      if (from->sort == V_GLOBAL && !t->starting && m->globals[from->about].space == 2 && !m->globals[from->about].column && measured(m, (uint64_t)m->globals[from->about].type)->size >= ty->size) {
-        int *known = columns_of(t, ty, (const uint8_t *)(uintptr_t)address_of(t, from->about));  // it does not change any more
+      if (from->sort == V_GLOBAL && !t->starting && m->globals[from->about].space == 2 && !m->globals[from->about].column && ty->nflat >= 0 && measured(m, (uint64_t)m->globals[from->about].type)->size >= ty->size) {
+        t->nmarks = 0;
+        const uint8_t *data = (const uint8_t *)(uintptr_t)address_of(t, from->about);
+        int *known = columns_of(t, ty, data);  // it does not change any more
         EACH(k, known[k]);
         return;
       }
@@ -1319,11 +1425,12 @@ static void instruction(F *f, const Record *r, int next) {
         const Type *in = measured(m, (uint64_t)part);
         uint64_t n = r->v[at];
         int inner = part_type(m, part, n);
-        for (uint64_t k = 0; k < n; k++) first += measured(m, (uint64_t)(in->kind == T_STRUCT ? in->parts[k] : in->of))->nflat;
+        spend(ROOM, 10);
+        if (in->kind == T_STRUCT) first += in->firsts[n]; else if (measured(m, (uint64_t)inner)->nflat) first += (int)n * measured(m, (uint64_t)inner)->nflat;
         part = inner;
       }
       if (r->code == 26) EACH(k, a.slots[first + k]);
-      else { if (e.type->nflat != measured(m, (uint64_t)part)->nflat) fail(ROOM, "operands of different types"); EACH(k, k >= first && k < first + e.type->nflat ? e.slots[k - first] : a.slots[k]); }
+      else { if (!alike(e.type, measured(m, (uint64_t)part))) fail(ROOM, "operands of different types"); EACH(k, k >= first && k < first + e.type->nflat ? e.slots[k - first] : a.slots[k]); }
       return;
     }
     case 38: case 59: {
@@ -1338,7 +1445,7 @@ static void instruction(F *f, const Record *r, int next) {
     case 46: {
       int address = single(f, pair(f, r, &at, next, NULL), LL_POINTER, NULL);
       Arg expected = given(f, pair(f, r, &at, next, NULL)), new = given(f, absolute(f, next, arg(m, r, at++)));
-      if (expected.type->nflat != 1 || expected.type->flat[0].bits != 32) fail(ROOM, "an atomic operation on something else than 32 bits");
+      if (expected.type->nflat != 1 || expected.type->flat[0].bits != 32 || !alike(expected.type, new.type)) fail(ROOM, "an atomic operation on something else than 32 bits");
       int old = emit(t, GX_ATOMIC, address, new.slots[0], expected.slots[0], GX_ATOMIC_CAS);
       copy(t, ty->flat[1], into->slots[1], emit(t, GX_IEQ, old, expected.slots[0], 0, 0));
       copy(t, ty->flat[0], into->slots[0], old);
@@ -1358,6 +1465,7 @@ static void enter(F *f, Place *places, int from, int to) {
   int (*moves)[3] = NULL, nmoves = 0, cap = 0;
   for (int k = 0; k < n; k++) {
     const Record *r = p->records[k];
+    spend(ROOM, r->n);
     int id = p->first_value + k;
     const Value *v = &f->values[id];
     const Type *ty = measured(m, (uint64_t)v->type);
@@ -1366,7 +1474,7 @@ static void enter(F *f, Place *places, int from, int to) {
       if (r->v[j + 1] != (uint64_t)from) continue;
       uint64_t what = m->relative ? (uint64_t)((int64_t)id - signed_vbr(r->v[j])) : r->v[j];
       Arg a = given(f, what);
-      if (a.type->nflat != ty->nflat) fail(ROOM, "operands of different types");
+      if (!alike(a.type, ty)) fail(ROOM, "operands of different types");
       for (int e = 0; e < ty->nflat; e++) { int *move = *APPEND(ROOM, moves, nmoves, cap); move[0] = v->slots[e], move[1] = a.slots[e], move[2] = wide(ty->flat[e]); }
       found = true;
     }
@@ -1375,6 +1483,7 @@ static void enter(F *f, Place *places, int from, int to) {
   // Only what is read after it was written needs a place in between.
   for (int k = 0; k < nmoves; k++) {
     bool read = false;
+    spend(ROOM, nmoves);
     for (int j = k + 1; j < nmoves; j++) read |= moves[j][1] == moves[k][0];
     if (!read || moves[k][0] == moves[k][1]) continue;
     int kept = blank(t, (LlScalar){LL_INT, moves[k][2] ? 64 : 32});
@@ -1420,14 +1529,16 @@ static void arrange(Walk *w) {
   for (bool changed = true; changed;) {
     changed = false;
     for (int k = count - 1; k >= 0; k--) {
-      int b = w->order[k], one = -1;
+      int b = w->order[k], one = -1, steps = 5;
       if (!b) continue;
       for (int j = 0; j < npred[b]; j++) {
         int x = pred[b][j], y = one;
         if (over[x] < 0) continue;
         if (y < 0) { one = x; continue; }
-        while (x != y) { while (number_[x] < number_[y]) x = over[x]; while (number_[y] < number_[x]) y = over[y]; }
+        while (x != y) { while (number_[x] < number_[y]) x = over[x], steps++; while (number_[y] < number_[x]) y = over[y], steps++; }
         one = x;
+        spend(ROOM, steps * 2);
+        steps = 5;
       }
       if (over[b] != one) over[b] = one, changed = true;
     }
@@ -1437,18 +1548,22 @@ static void arrange(Walk *w) {
   for (int k = 0; k < count; k++) {
     int head = w->order[k], nstack = 0;
     memset(in, 0, (size_t)n);
+    spend(ROOM, 10 + n / 16);
     for (int j = 0; j < npred[head]; j++) {
-      int x = pred[head][j], y = x;
-      while (y != head && y != 0) y = over[y];
+      int x = pred[head][j], y = x, steps = 5;
+      while (y != head && y != 0) y = over[y], steps++;
+      spend(ROOM, steps * 2);
       if (y == head && !in[x]) in[x] = true, stack[nstack++] = x;
     }
     if (!nstack) continue;
     in[head] = true;
-    while (nstack) { int x = stack[--nstack]; if (x != head) for (int j = 0; j < npred[x]; j++) if (!in[pred[x][j]]) in[pred[x][j]] = true, stack[nstack++] = pred[x][j]; }
+    spend(ROOM, n);
+    while (nstack) { int x = stack[--nstack]; spend(ROOM, 2 + npred[x]); if (x != head) for (int j = 0; j < npred[x]; j++) if (!in[pred[x][j]]) in[pred[x][j]] = true, stack[nstack++] = pred[x][j]; }
     for (int j = 0; j < n; j++) p[j].depth += in[j];
   }
   for (int b = 0; b < n; b++) {
     p[b].reached = false;
+    spend(ROOM, 5 + (int64_t)p[b].nsuccessors * p[b].nsuccessors);
     for (int j = 1; j < p[b].nsuccessors; j++) for (int e = j; e > 0 && p[p[b].successors[e]].depth < p[p[b].successors[e - 1]].depth; e--) {
       int x = p[b].successors[e];
       p[b].successors[e] = p[b].successors[e - 1], p[b].successors[e - 1] = x;
@@ -1516,10 +1631,13 @@ static void function(T *t, int k, const int *args, int *result) {
   f->result = new_slots(f, rt);
   act(t, GX_JUMP, 0, 0, f->labels[0]);  // always said, as the numbers in jumps are labels until the end
   places[0].wanted = true;
-  for (int j = w.norder - 1; j >= 0; j--) {
+  for (int j = w.norder - 1, late = 0; j >= 0 || late; j--) {
+    if (j < 0) j = w.norder - 1, late = 0;  // once more: a way back led to a block that nobody wanted when it was its turn
     int here_ = w.order[j];
     Place *p = &places[here_];
-    if (!p->wanted) continue;  // behind a condition that is known, such as a constant of the function
+    spend(ROOM, 5);
+    if (!p->wanted || p->laid) continue;  // behind a condition that is known, such as a constant of the function
+    p->laid = true;
     here(t, f->labels[here_]);
     int next = p->first_value;
     for (int e = 0; e < p->n; e++) {
@@ -1534,7 +1652,7 @@ static void function(T *t, int k, const int *args, int *result) {
         uint32_t at = 0;
         if (r->n) {
           Arg v = given(f, pair(f, r, &at, next, NULL));
-          if (v.type->nflat != rt->nflat) fail(ROOM, "a result of another type");
+          if (!alike(v.type, rt)) fail(ROOM, "a result of another type");
           for (int q = 0; q < rt->nflat; q++) copy(t, rt->flat[q], f->result[q], v.slots[q]);
         }
         act(t, GX_JUMP, 0, 0, f->done);
@@ -1543,18 +1661,19 @@ static void function(T *t, int k, const int *args, int *result) {
       else if (r->code == 11) {
         int yes = (int)r->v[0], no = (int)r->v[1], c = single(f, absolute(f, next, r->v[2]), LL_INT, NULL);
         uint32_t is;
-        if (constant_in(t->p, c, &is)) { jump(f, places, here_, is ? yes : no); continue; }
+        if (apxg_known(t->p, c, &is)) { jump(f, places, here_, is ? yes : no); continue; }
         places[yes].wanted = places[no].wanted = true;
         int to_yes = has_phi(&places[yes]) ? label(t) : f->labels[yes], to_no = has_phi(&places[no]) ? label(t) : f->labels[no];
         act(t, GX_BRANCH, c, to_no, to_yes);
         if (to_yes != f->labels[yes]) { here(t, to_yes); jump(f, places, here_, yes); }
         if (to_no != f->labels[no]) { here(t, to_no); jump(f, places, here_, no); }
       } else {  // a switch: one after the other
-        int c = single(f, absolute(f, next, arg(m, r, 1)), LL_INT, NULL);
-        const Type *ct = measured(m, r->v[0]);
-        if (ct->kind != T_INT) fail(ROOM, "a switch over something else than an integer");
+        const Type *ct = measured(m, r->v[0]), *is, *of;
+        int c = single(f, absolute(f, next, arg(m, r, 1)), LL_INT, &is);
+        if (ct->kind != T_INT || !alike(ct, is)) fail(ROOM, "a switch over something else than an integer");
         for (uint32_t e2 = 3; e2 + 1 < r->n; e2 += 2) {
-          int v = single(f, r->v[e2], LL_INT, NULL), to = (int)r->v[e2 + 1], other = label(t), way = has_phi(&places[to]) ? label(t) : f->labels[to];
+          int v = single(f, r->v[e2], LL_INT, &of), to = (int)r->v[e2 + 1], other = label(t), way = has_phi(&places[to]) ? label(t) : f->labels[to];
+          if (!alike(ct, of)) fail(ROOM, "operands of different types");
           places[to].wanted = true;
           act(t, GX_BRANCH, emit(t, wide(ct->flat[0]) ? GX_LEQ : GX_IEQ, c, v, 0, 0), other, way);
           if (way != f->labels[to]) { here(t, way); jump(f, places, here_, to); }
@@ -1563,6 +1682,7 @@ static void function(T *t, int k, const int *args, int *result) {
         jump(f, places, here_, (int)r->v[2]);
       }
     }
+    for (int e = 0; e < p->nsuccessors; e++) { const Place *to = &places[p->successors[e]]; late |= to->wanted && !to->laid; }
   }
   here(t, f->done);
   for (int q = 0; q < rt->nflat; q++) result[q] = f->result[q];
@@ -1573,23 +1693,27 @@ static void whole(T *t, int k, const int *args, int *result) {
   function(t, k, args, result);
   for (int j = before; j < t->p->ninsts; j++) {
     GxInst *i = &t->p->insts[j];
-    if (i->op == GX_BRANCH) i->b = t->labels[i->b];
-    if (i->op == GX_BRANCH || i->op == GX_JUMP || i->op == GX_BARRIER) i->i = t->labels[i->i];
+#define PLACE(l) do { if ((l) < 0 || (l) >= t->nlabels || t->labels[l] < 0) fail(ROOM, "a jump to nowhere"); (l) = t->labels[l]; } while (0)
+    if (i->op == GX_BRANCH) PLACE(i->b);
+    if (i->op == GX_BRANCH || i->op == GX_JUMP || i->op == GX_BARRIER) PLACE(i->i);
   }
 }
 bool apxl_start(LlModule *m, GxProgram *p, const LlGiven *given, int ngiven, LlOutside outside, void *context, char **why) {
   T *t = &(T){.m = m, .p = p, .owner = p, .fresh = -1, .outside = outside, .context = context, .starting = true};
   GxProgram *volatile own = NULL;
+  double took = 0;
   *why = NULL;
   for (int g = 0; g < m->nglobals; g++) m->globals[g].data = NULL, m->globals[g].column = 0;
   m->started = false;
+  back(ROOM);  // what the last translation left
+  fresh_types(m);
+  m->room.work = MOST_WORK;
   if (setjmp(m->room.out)) {
-    *why = strdup(m->room.why);
-    m->room.total = 0;
+    *why = apxg_message(m->room.why);
     apxg_program_free(own);
     return false;
   }
-  m->room.limit += 256 << 20;
+
   for (int g = 0; g < ngiven; g++) {
     if (given[g].global < 0 || given[g].global >= m->nglobals) fail(ROOM, "a variable that is not there");
     uint64_t size = measured(m, (uint64_t)m->globals[given[g].global].type)->size;
@@ -1608,18 +1732,25 @@ bool apxl_start(LlModule *m, GxProgram *p, const LlGiven *given, int ngiven, LlO
       int none = 0;
       if (fn->sort != V_FUNCTION || m->types[m->functions[fn->about].type].nparts) fail(ROOM, "a list of functions that is not known");
       own = t->p = apxg_program();
+      if (!own) fail(ROOM, "no memory");
+      if (measured(m, (uint64_t)m->types[m->functions[fn->about].type].of)->nflat) fail(ROOM, "a list of functions that is not known");
       whole(t, fn->about, &none, &none);
       apxg_emit(t->p, (GxInst){.op = GX_RETURN});
-      apxg_finish(t->p);
+      const char *bad = apxg_finish(t->p);
+      if (bad) fail(ROOM, "%s", bad);
       GxMachine *machine = apxg_machine(t->p, 1);
+      if (!machine) fail(ROOM, "there is not enough memory to run it");
       machine->live[0] = 1;
       apxg_run(machine);
       const char *failed = machine->failed;
+      took += machine->took;
       apxg_machine_free(machine);
       if (failed) fail(ROOM, "%s", failed);
+      if (took > 5) fail(ROOM, "what sets its variables up does not come to an end");
       apxg_program_free(own);
       own = NULL;
       t->p = p, t->fresh = -1, t->nlabels = 0;
+      for (int j = 0; j < m->nglobals; j++) m->globals[j].column = 0;  // those were of that program
     }
   }
   m->started = true;
@@ -1630,12 +1761,11 @@ bool apxl_translate(LlModule *m, int k, GxProgram *p, const int *args, int *resu
   m->started = false;
   T *t = &(T){.m = m, .p = p, .owner = p, .fresh = -1, .outside = outside, .context = context};
   *why = NULL;
+  m->room.work = MOST_WORK;
   if (setjmp(m->room.out)) {
-    *why = strdup(m->room.why);
-    t->m->room.total = 0;
+    *why = apxg_message(m->room.why);
     return false;
   }
-  m->room.limit += 256 << 20;
   whole(t, k, args, result);
   return true;
 }

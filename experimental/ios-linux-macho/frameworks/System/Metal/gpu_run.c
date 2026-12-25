@@ -25,11 +25,20 @@ void apxg_program_free(GxProgram *p) {
   for (int k = 0; p->sampler_handles && k < p->nsamplers; k++) apxg_handle_free(p->sampler_handles[k]);
   for (int k = 0; k < p->ntexts; k++) free(p->texts[k]);
   for (int k = 0; k < p->ndata; k++) { apxg_memory_remove(p->data[k].bytes, p->data[k].size); free(p->data[k].bytes); }
-  void *all[] = {p->insts, p->blocks, p->constants, p->bindings, p->texops, p->samplers, p->sampler_handles, p->texts, p->data, p};
+  void *all[] = {p->insts, p->blocks, p->constants, p->bindings, p->texops, p->samplers, p->sampler_handles, p->texts, p->data, p->buckets, p};
   for (size_t k = 0; k < sizeof all / sizeof *all; k++) free(all[k]);
 }
-#define PUSH(p, what) ((p)->n##what == (p)->cap_##what ? (void)((p)->what = realloc((p)->what, sizeof *(p)->what * (size_t)((p)->cap_##what = (p)->cap_##what * 2 + 16))) : (void)0, &(p)->what[(p)->n##what++])
+static void *longer(GxProgram *p, void *list, size_t each, int *n, int *cap) {  // room for one more; without memory the last one is written over, in a program that does not run
+  int more = *cap * 2 + 16;
+  void *new = realloc(list, each * (size_t)more);
+  if (new) { *cap = more; return new; }
+  p->wrong = "no memory";
+  --*n;
+  return list;
+}
+#define PUSH(p, what) ((p)->n##what == (p)->cap_##what ? (void)((p)->what = longer(p, (p)->what, sizeof *(p)->what, &(p)->n##what, &(p)->cap_##what)) : (void)0, &(p)->what[(p)->n##what++])
 int apxg_emit(GxProgram *p, GxInst i) {
+  if (p->ninsts >= GX_MAX_INSTS) { p->wrong = "a function that is too long"; return p->ninsts - 1; }
   *PUSH(p, insts) = i;
   p->blocks[p->nblocks - 1].count++;
   if (i.op == GX_KILL) p->kills = true;
@@ -47,14 +56,33 @@ int apxg_block(GxProgram *p) {
   return p->nblocks - 1;
 }
 int apxg_slots(GxProgram *p, int n) {
+  if (p->slots > GX_MAX_SLOTS - n) { p->wrong = "a function that is too long"; return 0; }
   p->slots += n;
   return p->slots - n;
 }
+static uint32_t bucket(const GxProgram *p, uint32_t bits) { return (bits * 0x9e3779b1u ^ bits >> 15) & (uint32_t)(p->nbuckets - 1); }
 int apxg_constant(GxProgram *p, uint32_t bits) {
-  for (int k = 0; k < p->nconstants; k++) if (p->constants[k].bits == bits) return p->constants[k].slot;
+  if (p->nconstants * 2 >= p->nbuckets) {
+    int n = p->nbuckets ? p->nbuckets * 2 : 64;
+    int32_t *new = calloc((size_t)n, sizeof *new);  // the number of the constant, plus 1
+    if (!new) { p->wrong = "no memory"; return 0; }
+    free(p->buckets);
+    p->buckets = new, p->nbuckets = n;
+    for (int k = 0; k < p->nconstants; k++) { uint32_t at = bucket(p, p->constants[k].bits); while (new[at]) at = (at + 1) & (uint32_t)(n - 1); new[at] = k + 1; }
+  }
+  uint32_t at = bucket(p, bits);
+  for (; p->buckets[at]; at = (at + 1) & (uint32_t)(p->nbuckets - 1)) if (p->constants[p->buckets[at] - 1].bits == bits) return p->constants[p->buckets[at] - 1].slot;
   GxConstant c = {apxg_slots(p, 1), bits};
   *PUSH(p, constants) = c;
+  p->buckets[at] = p->nconstants;
   return c.slot;
+}
+bool apxg_known(const GxProgram *p, int slot, uint32_t *bits) {  // they stand in the order in which they got their columns
+  int lo = 0, hi = p->nconstants;
+  while (lo < hi) { int mid = (lo + hi) / 2; if (p->constants[mid].slot < slot) lo = mid + 1; else hi = mid; }
+  if (lo == p->nconstants || p->constants[lo].slot != slot) return false;
+  *bits = p->constants[lo].bits;
+  return true;
 }
 int apxg_constant64(GxProgram *p, uint64_t bits) {  // made from halves by an operation, as a column of 64 bits is not two of 32
   int d = apxg_slots(p, 2);
@@ -69,6 +97,7 @@ int apxg_constant64(GxProgram *p, uint64_t bits) {  // made from halves by an op
   return d;
 }
 GxBinding *apxg_bind(GxProgram *p, GxRole role, uint32_t index, int comp, GxClass cls, int slot) {
+  if (comp < 0 || comp > 255) p->wrong = "an input or a result of more than 256 numbers", comp = 255;
   GxBinding *b = PUSH(p, bindings);
   memset(b, 0, sizeof *b);
   b->role = role, b->index = index, b->comp = (uint8_t)comp, b->cls = cls, b->slot = slot;
@@ -76,9 +105,13 @@ GxBinding *apxg_bind(GxProgram *p, GxRole role, uint32_t index, int comp, GxClas
   return b;
 }
 int apxg_text(GxProgram *p, const char *text) {
-  *PUSH(p, texts) = strdup(text);
+  char *own = strdup(text);
+  if (!own) { p->wrong = "no memory"; return 0; }
+  *PUSH(p, texts) = own;
   return p->ntexts - 1;
 }
+int apxg_texop(GxProgram *p, GxTexOp o) { *PUSH(p, texops) = o; return p->ntexops - 1; }
+int apxg_sampler(GxProgram *p, GxSampler s) { *PUSH(p, samplers) = s; return p->nsamplers - 1; }
 
 // ---- What an operation reads and writes ----
 enum { D1 = 1, D2 = 2, A1 = 4, A2 = 8, B1 = 16, B2 = 32, C1 = 64, C2 = 128, KEEP = 256 };
@@ -109,8 +142,8 @@ static int shape(int op) {
     default: return D1 | A1;
   }
 }
-static void uses(uint8_t *used, const GxProgram *p, const GxInst *i, bool *changed) {
-#define USE(slot) do { int s_ = (slot); if (s_ >= 0 && !used[s_]) used[s_] = 1, *changed = true; } while (0)
+static void uses(uint8_t *used, const GxProgram *p, const GxInst *i, int32_t *todo, int *ntodo) {  // todo: the columns that are new
+#define USE(slot) do { int s_ = (slot); if (s_ >= 0 && !used[s_]) used[s_] = 1, todo[(*ntodo)++] = s_; } while (0)
   int s = shape(i->op);
   if (s & (A1 | A2)) USE(i->a);
   if (s & (B1 | B2)) USE(i->b);
@@ -122,19 +155,88 @@ static void uses(uint8_t *used, const GxProgram *p, const GxInst *i, bool *chang
     if (t->kind == GX_TEX_WRITE) for (int k = 0; k < 4; k++) USE(t->value[k]);
   }
 }
-void apxg_finish(GxProgram *p) {
-  GxBlock *last = &p->blocks[p->nblocks - 1];
-  if (!last->count || !ends(p->insts[last->first + last->count - 1].op)) apxg_emit(p, (GxInst){.op = GX_RETURN});
-  // Results that nothing reads.
-  uint8_t *used = calloc((size_t)p->slots + 2, 1);
-  for (int k = 0; k < p->nbindings; k++) if (p->bindings[k].role >= GX_OUT_RESULT) used[p->bindings[k].slot] = 1;
-  for (bool changed = true; changed;) {
-    changed = false;
-    for (int k = p->ninsts - 1; k >= 0; k--) {
-      const GxInst *i = &p->insts[k];
-      if (shape(i->op) & KEEP || used[i->d]) uses(used, p, i, &changed);
+// How many numbers a role has at most, one for each `comp`: the stages keep them in arrays of this size.
+static int comps_of(int role) {
+  switch (role) {
+    case GX_IN_ATTRIBUTE: case GX_IN_POSITION: case GX_IN_COLOR: case GX_OUT_POSITION: case GX_OUT_COLOR: return 4;
+    case GX_IN_THREAD_POSITION: case GX_IN_THREAD_IN_GROUP: case GX_IN_GROUP_POSITION: case GX_IN_GRID_SIZE: case GX_IN_GROUP_SIZE: case GX_IN_GROUP_COUNT: return 3;
+    case GX_IN_POINT_COORD: case GX_IN_ARGUMENT: case GX_OUT_RESULT: return 2;  // of the last two: 1 for a wide one
+    case GX_IN_VARYING: case GX_OUT_VARYING: return 256;
+    default: return 1;
+  }
+}
+static const char *wrong_with(const GxProgram *p) {
+  if (p->wrong) return p->wrong;
+  if (p->nblocks > GX_MAX_BLOCKS) return "a function of too many blocks";
+  if (p->ninsts > GX_MAX_INSTS || p->slots > GX_MAX_SLOTS || p->slots < 0) return "a function that is too long";
+  if (p->private_bytes > GX_MAX_OWN) return "more than 1 MB of variables for one thread";
+  if (p->threadgroup_bytes > GX_MAX_OWN) return "more than 1 MB of variables for a group of threads";
+#define THERE(slot) ((slot) >= 0 && (slot) < p->slots)
+#define THERE_OR_NOT(slot) ((slot) == -1 || THERE(slot))
+  static const char column[] = "a mistake in the translation: a column that is not there";
+  int at = 0;
+  for (int b = 0; b < p->nblocks; b++) {
+    const GxBlock *k = &p->blocks[b];
+    if (k->first != at || k->count < 1 || k->count > p->ninsts - at) return "a mistake in the translation: a block that is not whole";
+    at += k->count;
+    for (int j = 0; j < k->count; j++) {
+      const GxInst *i = &p->insts[k->first + j];
+      if (i->op > GX_RETURN || ends(i->op) != (j == k->count - 1)) return "a mistake in the translation: an operation in the wrong place";
+      int s = shape(i->op);
+      if ((s & (D1 | D2) && !THERE(i->d)) || (s & (A1 | A2) && !THERE(i->a)) || (s & (B1 | B2) && !THERE(i->b)) || (s & (C1 | C2) && !THERE(i->c))) return column;
+      bool ok = true;
+      switch (i->op) {
+        case GX_JUMP: case GX_BARRIER: ok = i->i >= 0 && i->i < p->nblocks; break;
+        case GX_BRANCH: ok = i->i >= 0 && i->i < p->nblocks && i->b >= 0 && i->b < p->nblocks; break;
+        case GX_F2S: case GX_F2U: ok = i->i >= 1 && i->i <= 32; break;
+        case GX_COPY: ok = i->i >= 0; break;
+        case GX_ATOMIC: ok = i->i >= 0 && i->i <= GX_ATOMIC_FADD; break;
+        case GX_GAP: ok = i->i >= 0 && i->i < p->ntexts; break;
+        case GX_PRIVATE: ok = i->i >= 0 && (uint32_t)i->i <= p->private_bytes; break;
+        case GX_TEX: ok = i->i >= 0 && i->i < p->ntexops; break;
+      }
+      if (!ok) return "a mistake in the translation: an operation with an impossible number";
     }
   }
+  if (at != p->ninsts) return "a mistake in the translation: operations outside of blocks";
+  for (int k = 0; k < p->ntexops; k++) {
+    const GxTexOp *t = &p->texops[k];
+    bool ok = t->kind <= GX_TEX_SIZE && THERE(t->texture) && THERE_OR_NOT(t->sampler) && THERE_OR_NOT(t->slice) && THERE_OR_NOT(t->level) && THERE_OR_NOT(t->bias) && THERE_OR_NOT(t->sample) &&
+              THERE_OR_NOT(t->reference) && THERE_OR_NOT(t->levels) && THERE_OR_NOT(t->samples);
+    for (int c = 0; c < 3; c++) ok &= THERE_OR_NOT(t->at[c]) && THERE_OR_NOT(t->dx[c]) && THERE_OR_NOT(t->dy[c]) && THERE_OR_NOT(t->offset[c]);
+    for (int c = 0; c < 4; c++) ok &= THERE_OR_NOT(t->value[c]);
+    if (!ok) return column;
+  }
+  for (int k = 0; k < p->nconstants; k++) if (!THERE(p->constants[k].slot)) return column;
+  for (int k = 0; k < p->nbindings; k++) {
+    const GxBinding *b = &p->bindings[k];
+    if (b->role > GX_OUT_VIEWPORT || !THERE(b->slot)) return column;
+    if (b->comp >= comps_of(b->role)) return "an input or a result that has more numbers than its attribute allows";
+    if (b->role == GX_IN_SAMPLER_CONSTANT && b->index >= (uint32_t)p->nsamplers) return "a mistake in the translation: a sampler that is not there";
+  }
+  return NULL;
+#undef THERE
+#undef THERE_OR_NOT
+}
+const char *apxg_finish(GxProgram *p) {
+  GxBlock *last = &p->blocks[p->nblocks - 1];
+  if (!last->count || !ends(p->insts[last->first + last->count - 1].op)) apxg_emit(p, (GxInst){.op = GX_RETURN});
+  if ((p->wrong = wrong_with(p))) return p->wrong;
+  // Results that nothing reads. Every operation is looked at once for each time that a column it makes turns out to be used, by a list for each column.
+  uint8_t *used = calloc((size_t)p->slots + 2, 1);
+  int32_t *head = malloc(sizeof *head * ((size_t)p->slots + 2)), *also = malloc(sizeof *also * ((size_t)p->ninsts + 1)), *todo = malloc(sizeof *todo * ((size_t)p->slots + 2)), ntodo = 0;
+  int32_t *place = malloc(sizeof *place * ((size_t)p->slots + 2));
+  uint8_t *wide = calloc((size_t)p->slots + 2, 1);
+  p->sampler_handles = calloc((size_t)p->nsamplers + 1, sizeof *p->sampler_handles);
+  if (!used || !head || !also || !todo || !place || !wide || !p->sampler_handles) {
+    free(used); free(head); free(also); free(todo); free(place); free(wide);
+    return p->wrong = "no memory";
+  }
+  for (int k = 0; k < p->slots; k++) head[k] = -1;
+  for (int k = 0; k < p->ninsts; k++) if (!(shape(p->insts[k].op) & KEEP)) also[k] = head[p->insts[k].d], head[p->insts[k].d] = k;
+  for (int k = 0; k < p->nbindings; k++) if (p->bindings[k].role >= GX_OUT_RESULT && !used[p->bindings[k].slot]) used[p->bindings[k].slot] = 1, todo[ntodo++] = p->bindings[k].slot;
+  for (int k = 0; k < p->ninsts; k++) if (shape(p->insts[k].op) & KEEP) uses(used, p, &p->insts[k], todo, &ntodo);
+  while (ntodo) for (int k = head[todo[--ntodo]]; k >= 0; k = also[k]) uses(used, p, &p->insts[k], todo, &ntodo);
   int n = 0;
   for (int b = 0; b < p->nblocks; b++) {
     int first = p->blocks[b].first, end = first + p->blocks[b].count;
@@ -144,15 +246,11 @@ void apxg_finish(GxProgram *p) {
   }
   p->ninsts = n;
   // Columns are given out again: only the used ones get a place.
-  int32_t *place = malloc(sizeof *place * ((size_t)p->slots + 2));
   for (int k = 0; k < p->slots + 2; k++) place[k] = -1;
-  bool changed = false;
-  uint8_t *wide = calloc((size_t)p->slots + 2, 1);
   for (int k = 0; k < n; k++) {
     const GxInst *i = &p->insts[k];
     int s = shape(i->op);
     if (s & (D1 | D2)) used[i->d] = 1;
-    uses(used, p, i, &changed);
     if (s & D2) wide[i->d] = 1;
     if (s & A2) wide[i->a] = 1;
     if (s & B2) wide[i->b] = 1;
@@ -194,9 +292,9 @@ void apxg_finish(GxProgram *p) {
   for (int k = 0; k < p->nbindings; k++) if (used[p->bindings[k].slot]) { p->bindings[m] = p->bindings[k]; MOVE(p->bindings[m].slot); m++; }
   p->nbindings = m;
   p->slots = slots;
-  free(used); free(place); free(wide);
-  p->sampler_handles = calloc((size_t)p->nsamplers + 1, sizeof *p->sampler_handles);
+  free(used); free(place); free(wide); free(head); free(also); free(todo);
   for (int k = 0; k < p->nsamplers; k++) p->sampler_handles[k] = apxg_handle(&p->samplers[k]);
+  return NULL;
 }
 static const char *const names[] = {
 #define X(name, ...) #name,
@@ -263,6 +361,7 @@ bool apxg_fold(int op, uint32_t a, uint32_t b, uint32_t c, int i, uint32_t *out)
 }
 const void *apxg_data(GxProgram *p, const void *bytes, size_t n) {
   void *own = malloc(n ? n : 1);
+  if (!own) { p->wrong = "no memory"; return NULL; }
   memcpy(own, bytes, n);
   apxg_memory_add(own, n);
   GxData d = {own, n};
@@ -272,33 +371,35 @@ const void *apxg_data(GxProgram *p, const void *bytes, size_t n) {
 
 // ---- Handles and memory ----
 static pthread_rwlock_t lock = PTHREAD_RWLOCK_INITIALIZER;
-static const void **objects;
-static uint32_t nobjects, cap_objects, free_object;  // a free place holds the number of the next one, times two, plus one
-uint64_t apxg_handle(const void *object) {
+static struct { const void *object; uint32_t kind, next; } *objects;  // kind 0: free, and `next` is another free one
+static uint32_t nobjects, cap_objects, free_object;
+uint64_t apxg_handle_of(const void *object, GxKindOf kind) {
   pthread_rwlock_wrlock(&lock);
   uint32_t n = free_object;
-  if (n) free_object = (uint32_t)((uintptr_t)objects[n] >> 1);
+  if (n) free_object = objects[n].next;
   else {
     if (!nobjects) nobjects = 1;
-    if (nobjects >= cap_objects) objects = realloc(objects, sizeof *objects * (cap_objects = cap_objects * 2 + 64));
+    if (nobjects >= cap_objects) {
+      void *more = realloc(objects, sizeof *objects * (cap_objects * 2 + 64));
+      if (!more) { pthread_rwlock_unlock(&lock); return 0; }
+      objects = more, cap_objects = cap_objects * 2 + 64;
+    }
     n = nobjects++;
   }
-  objects[n] = object;
+  objects[n].object = object, objects[n].kind = kind, objects[n].next = 0;
   pthread_rwlock_unlock(&lock);
   return n;
 }
 void apxg_handle_free(uint64_t h) {
-  if (!h) return;
   pthread_rwlock_wrlock(&lock);
-  objects[h] = (const void *)(((uintptr_t)free_object << 1) | 1);
-  free_object = (uint32_t)h;
+  if (h && h < nobjects && objects[h].kind) objects[h].object = NULL, objects[h].kind = 0, objects[h].next = free_object, free_object = (uint32_t)h;
   pthread_rwlock_unlock(&lock);
 }
-const void *apxg_object(uint64_t h) {
+const void *apxg_object(uint64_t h, GxKindOf kind) {
   pthread_rwlock_rdlock(&lock);
-  const void *o = h && h < nobjects ? objects[h] : NULL;
+  const void *o = h && h < nobjects && objects[h].kind == kind ? objects[h].object : NULL;
   pthread_rwlock_unlock(&lock);
-  return (uintptr_t)o & 1 ? NULL : o;
+  return o;
 }
 typedef struct { uintptr_t from, to, most; } Range;  // most: the greatest end of this one and all before it
 static Range *memory;  // by address. They may overlap and hold one another, as buffers over an app's own memory do
@@ -316,7 +417,11 @@ static int range_of(uintptr_t from, uintptr_t to) {  // one that holds all of it
 static void measure_from(int k) { for (; k < nmemory; k++) memory[k].most = k && memory[k - 1].most > memory[k].to ? memory[k - 1].most : memory[k].to; }
 void apxg_memory_add(const void *at, size_t bytes) {
   pthread_rwlock_wrlock(&lock);
-  if (nmemory == cap_memory) memory = realloc(memory, sizeof *memory * (size_t)(cap_memory = cap_memory * 2 + 32));
+  if (nmemory == cap_memory) {
+    void *more = realloc(memory, sizeof *memory * (size_t)(cap_memory * 2 + 32));
+    if (!more) { pthread_rwlock_unlock(&lock); return; }  // it reads as 0
+    memory = more, cap_memory = cap_memory * 2 + 32;
+  }
   int k = range_at((uintptr_t)at) + 1;
   memmove(memory + k + 1, memory + k, sizeof *memory * (size_t)(nmemory++ - k));
   memory[k] = (Range){(uintptr_t)at, (uintptr_t)at + bytes, 0};
@@ -332,6 +437,31 @@ void apxg_memory_remove(const void *at, size_t bytes) {
     measure_from(k);
   }
   pthread_rwlock_unlock(&lock);
+}
+int apxg_utf8(const char *s, size_t n) {
+  const uint8_t *b = (const uint8_t *)s;
+  if (!n) return 0;
+  if (b[0] < 0x80) return 1;
+  int more = b[0] >= 0xc2 && b[0] < 0xe0 ? 1 : (b[0] & 0xf0) == 0xe0 ? 2 : b[0] >= 0xf0 && b[0] < 0xf5 ? 3 : 0;
+  if (!more || (size_t)more >= n) return 0;
+  for (int k = 1; k <= more; k++) if ((b[k] & 0xc0) != 0x80) return 0;
+  if ((b[0] == 0xe0 && b[1] < 0xa0) || (b[0] == 0xed && b[1] > 0x9f) || (b[0] == 0xf0 && b[1] < 0x90) || (b[0] == 0xf4 && b[1] > 0x8f)) return 0;  // too long, half of a pair, beyond the last
+  return more + 1;
+}
+char *apxg_message(const char *text) {
+  size_t n = strlen(text), at = 0;
+  char *out = malloc(n * 4 + 1);
+  if (!out) return NULL;
+  for (size_t k = 0; k < n;) {
+    int whole = apxg_utf8(text + k, n - k);
+    if (whole) { memcpy(out + at, text + k, (size_t)whole), at += (size_t)whole, k += (size_t)whole; continue; }
+    uint8_t first = (uint8_t)text[k];
+    size_t left = n - k, all = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : 2;
+    if (first >= 0xc2 && first < 0xf5 && left < all && (left < 2 || ((uint8_t)text[k + 1] & 0xc0) == 0x80) && (left < 3 || ((uint8_t)text[k + 2] & 0xc0) == 0x80)) break;  // a message that was cut in the middle of a character
+    at += (size_t)sprintf(out + at, "\\x%02x", (uint8_t)text[k++]);
+  }
+  out[at] = 0;
+  return out;
 }
 bool apxg_reachable(uintptr_t at, size_t bytes) {
   pthread_rwlock_rdlock(&lock);
@@ -357,20 +487,24 @@ static bool allowed(GxMachine *m, uintptr_t from, uintptr_t to) {
 
 // ---- Running ----
 GxMachine *apxg_machine(const GxProgram *p, int lanes) {
+  static const size_t limit = 1u << 30;
+  int stride = (lanes + 7) & ~7;
+  size_t bytes = (size_t)(p->slots + 2) * (size_t)stride * 4, own = (size_t)((p->private_bytes + 15) & ~15u) * (size_t)stride;  // for every lane that a later draw may use
+  if (p->wrong || lanes < 1 || lanes > GX_MAX_LANES || bytes > limit || own > limit) return NULL;
   GxMachine *m = calloc(1, sizeof *m);
+  if (!m) return NULL;
   m->program = p;
   m->lanes = lanes;
-  m->stride = (lanes + 7) & ~7;
-  size_t bytes = (size_t)(p->slots + 2) * (size_t)m->stride * 4;
+  m->stride = stride;
   m->columns = aligned_alloc(64, (bytes + 63) & ~(size_t)63);
-  memset(m->columns, 0, bytes);
   m->live = calloc((size_t)m->stride, 3);
+  m->pc = calloc((size_t)m->stride, sizeof *m->pc);
+  if (own) m->private_memory = aligned_alloc(16, own);
+  if (!m->columns || !m->live || !m->pc || (own && !m->private_memory)) { apxg_machine_free(m); return NULL; }
+  memset(m->columns, 0, bytes);
   m->killed = m->live + m->stride;
   m->mask = m->killed + m->stride;
-  m->pc = calloc((size_t)m->stride, sizeof *m->pc);
-  if (p->private_bytes) {
-    size_t own = (size_t)((p->private_bytes + 15) & ~15u) * (size_t)lanes;
-    m->private_memory = aligned_alloc(16, own);
+  if (own) {
     memset(m->private_memory, 0, own);
     apxg_machine_allow(m, m->private_memory, own);
   }
@@ -429,8 +563,8 @@ static void texture(GxMachine *m, const GxTexOp *o, const uint8_t *mask) {
   bool dynamic = (o->kind == GX_TEX_SAMPLE || o->kind == GX_TEX_COMPARE) && o->level < 0 && o->dx[0] < 0;
   for (int i = 0; i < m->lanes; i++) {
     if (!mask[i]) continue;
-    if (handles[i] != last || !t) t = apxg_object(last = handles[i]);
-    if (samplers && (samplers[i] != last_sampler || !s)) s = apxg_object(last_sampler = samplers[i]);
+    if (handles[i] != last || !t) t = apxg_object(last = handles[i], GX_A_TEXTURE);
+    if (samplers && (samplers[i] != last_sampler || !s)) s = apxg_object(last_sampler = samplers[i], GX_A_SAMPLER);
     if (!s) s = &plain;
     const GxSampler *use = s;
     if (o->lod_min > 0 || o->lod_max > 0) {
@@ -489,6 +623,18 @@ static void texture(GxMachine *m, const GxTexOp *o, const uint8_t *mask) {
 #undef U
 }
 
+// A loop without an end is stopped, as a processor of graphics does it after some seconds; one batch of threads gets five. `work` is about the
+// operations of single lanes that were done since the last call. true: the machine stops.
+static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
+static bool late(GxMachine *m, uint64_t work) {
+  if ((m->work += work) < 1 << 24) return false;
+  m->work = 0;
+  double now = seconds();
+  if (m->begun == 0) m->begun = now;
+  m->took = now - m->begun;
+  if (m->took > 5) m->failed = "a shader ran without coming to an end";
+  return m->failed;
+}
 // Runs one block for the lanes in `mask` (all of them when `full`) and says where they go.
 static void block(GxMachine *m, const GxBlock *b, const uint8_t *mask, bool full) {
   const GxProgram *p = m->program;
@@ -589,7 +735,7 @@ static void block(GxMachine *m, const GxBlock *b, const uint8_t *mask, bool full
         uintptr_t least = UINTPTR_MAX, most = 0; \
         for (int k = 0; k < lanes; k++) if (mask[k]) { least = at[k] < least ? at[k] : least; most = at[k] > most ? at[k] : most; } \
         const int64_t off = i->i; \
-        bool good = least <= most && allowed(m, least + (uintptr_t)off, most + (uintptr_t)off + (size)); \
+        bool good = least <= most && most - least <= UINTPTR_MAX - (size) && allowed(m, least + (uintptr_t)off, most + (uintptr_t)off + (size)); \
         if (!good) apxg_gap("Metal: a shader reached beyond its buffers: such reads give 0 and such writes are dropped");
 #define LOAD(D, T, expr) { ACCESS(sizeof(T), i->a) D *d = (D *)(void *)apxg_column(m, i->d); \
         for (int k = 0; k < lanes; k++) if (mask[k]) { T v = 0; uintptr_t w = at[k] + (uintptr_t)off; if (good || allowed(m, w, w + sizeof v)) memcpy(&v, (void *)w, sizeof v); d[k] = (D)(expr); } } break;
@@ -623,6 +769,7 @@ static void block(GxMachine *m, const GxBlock *b, const uint8_t *mask, bool full
         const uint64_t *to = apxg_longs(m, i->a), *from = apxg_longs(m, i->b);
         size_t bytes = (size_t)i->i;
         for (int k = 0; k < lanes; k++) if (mask[k] && MAY(k, to[k])) {
+          if (late(m, bytes / 16)) return;
           if (!allowed(m, to[k], to[k] + bytes)) continue;
           if (allowed(m, from[k], from[k] + bytes)) memmove((void *)to[k], (void *)from[k], bytes); else memset((void *)to[k], 0, bytes);
         }
@@ -655,13 +802,11 @@ static void block(GxMachine *m, const GxBlock *b, const uint8_t *mask, bool full
     }
   }
 }
-static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 void apxg_run(GxMachine *m) {
   const GxProgram *p = m->program;
   const int lanes = m->lanes;
   for (int k = 0; k < lanes; k++) m->pc[k] = m->live[k] ? 0 : 0xffff;
-  double stop = 0;  // a loop without an end is stopped, as a processor of graphics does it after some seconds; one batch of threads gets five
-  uint32_t rounds = 0;
+  m->work = 0, m->begun = m->took = 0;
   for (int only = -1;;) {
     unsigned next = 0xffff;
     int count = 0, alive = 0;
@@ -677,16 +822,16 @@ void apxg_run(GxMachine *m) {
       for (int k = 0; k < lanes; k++) if (m->pc[k] != 0xffff) m->pc[k] &= 0x7fff;
       continue;
     }
-    if (!(++rounds & 0xffff)) {
-      double now = seconds();
-      if (!stop) stop = now + 5;
-      else if (now > stop) { m->failed = "a shader ran without coming to an end"; return; }
-    }
     bool full = count == lanes;
     if (full) memset(m->mask, 1, (size_t)m->stride);
     else for (int k = 0; k < lanes; k++) m->mask[k] = m->pc[k] == next;
     const GxBlock *b = &p->blocks[next];
-    block(m, b, m->mask, full);
+    for (int from = 0; from < b->count; from += 256) {  // in pieces, so that a long one is stopped as well
+      GxBlock piece = {b->first + from, b->count - from < 256 ? b->count - from : 256};
+      if (late(m, (uint64_t)(piece.count + 8) * (uint64_t)lanes)) return;
+      block(m, &piece, m->mask, full);
+    }
+    if (m->failed) return;
     const GxInst *end = &p->insts[b->first + b->count - 1];
     only = full && end->op == GX_JUMP ? end->i : -1;
   }
