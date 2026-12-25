@@ -1,4 +1,5 @@
 """What iOS 18 and 26 added to SwiftUI: each page is opened by its name."""
+import time
 
 GAPS = {
     "SwiftUI onPencilSqueeze: there is no Apple Pencil",
@@ -28,7 +29,7 @@ def rect(app, identifier):
 def check(app):
     app.wait_text("page none")
     app.scale = app.pixels()[0] / 402
-    for f in (texts, shapes, glass, sections, index, tabs, search, controls, worded, colors, snaps, finding, accepted):
+    for f in (texts, shapes, glass, sections, index, tabs, search, controls, worded, colors, snaps, finding, accepted, drawn, echoes):
         f(app)
 
 
@@ -93,6 +94,20 @@ def index(app):
     app.expect(x2 > w - 10 * app.scale, "at the side of the list")
     app.tap((x1 + x2) // 2, int((y1 + y2) / 2 + 5 * 14 / 2 * app.scale - 2 * app.scale))
     app.wait_text("F row 9")
+    # A finger goes along the letters: at once, and after a rest.
+    x, y, step = (x1 + x2) // 2, (y1 + y2) / 2, 14 * app.scale
+    for rest, ends in ((0, (2.5, -2.5)), (0.4, (-2.5, 2.5)), (0, (2.5, -0.5))):
+        first, last = (int(y + e * step) for e in ends)
+        app.cmd(f"touch down {x} {first}")
+        time.sleep(rest)
+        for k in range(1, 11):
+            app.cmd(f"touch move {x} {first + (last - first) * k // 10}")
+        app.cmd(f"touch up {x} {last}")
+        app.settle()
+        letter = "ABCDEF"[round(ends[1] + 2.5)]
+        app.wait_text(f"{letter} row 0" if letter != "F" else "F row 9")
+        app.expect(letter == "A" or not app.find("A row 0"), f"the list is at {letter}")
+        app.expect(letter == "F" or not app.find("F row 9"), f"the list is at {letter}")
 
 
 def tabs(app):
@@ -221,9 +236,18 @@ def finding(app):
     app.tap_text("select")
     app.type("cow")
     app.wait_text("cow dog")
+    app.wait_text("at 3 3")
+    app.tap_text("end")
+    app.wait_text("at 7 7")
+    for letter in "dx":
+        app.type(letter)
+        app.settle()
+    app.wait_text("cow dogdx")
+    app.wait_text("at 9 9")
     app.shot("finding")
     app.tap_text("stop")
     app.wait_text("in none")
+    app.wait_text("at nothing")
 
 
 def accepted(app):
@@ -234,3 +258,66 @@ def accepted(app):
         app.wait_text("said " + text)
     app.tap_text("off")
     app.wait_text("said glass 1")
+
+
+def drawn(app):
+    page(app, "Drawn")
+    app.wait_text("layouts 1")
+    app.shot("drawn")
+    s = app.scale
+    x1, y1, x2, y2 = rect(app, "boxed")
+
+    def near(x, y, wanted):
+        return any(wanted(p) for p in app.region(x - 3 * s, y - 1, x + 3 * s, y + 1))
+
+    def is_red(p):
+        return p[0] > 200 and p[1] < 120 and p[2] < 120
+    app.expect(near(x1, (y1 + y2) / 2, is_red) and near(x2, (y1 + y2) / 2, is_red), "a box around the line that the overlay read")
+    # Between an update and the next one nothing changes: a layout that is never the same as the one before asks for another update each time.
+    app.expect(not [line for line in app.log if "changes state each time" in line], "the updates come to an end")
+    x1, y1, x2, y2 = rect(app, "painted")
+    third = (x2 - x1) // 3
+    left, right = app.region(x1, y1, x1 + third, y2), app.region(x2 - third, y1, x2, y2)
+    app.expect(any(r > 150 and b < 130 and g < 110 for r, g, b in left) and any(b > 150 and r < 130 and g < 150 for r, g, b in right), "a renderer draws in the colors of the text")
+    app.expect(not any(max(p) < 40 for p in list(left) + list(right)), "and not in black")
+    for name, says in (("painted", "painted"), ("untouched", "drawn")):
+        app.tap_text(name)
+        app.wait_text("said " + says)
+    x1, y1, x2, y2 = rect(app, "picture")
+    app.tap((x1 + x2) // 2, (y1 + y2) // 2)
+    app.wait_text("said picture")
+    # The link stands in a line that is higher than the others, below them.
+    for name, says in (("linked", "end"), ("limited", "limited end")):
+        x1, y1, x2, y2 = rect(app, name)
+        _, _, n, lines = app.pixels()
+        blue = [(x, y) for y in range(y1, y2, 2) for x in range(x1, x2, 2) if lines[y][x * n + 2] > 200 and lines[y][x * n] < 90]
+        app.expect(blue, "the link is seen in " + name)
+        top, low = min(y for _, y in blue), max(y for _, y in blue)
+        for y in (top + 8, low - 8):  # a line with one of its words each
+            app.tap_text("untouched")
+            app.wait_text("said drawn")
+            row = [x for x, k in blue if abs(k - y) <= 6]
+            app.tap((min(row) + max(row)) // 2, y)
+            app.wait_text("said " + says)
+
+
+def echoes(app):
+    page(app, "Echoes")
+    app.wait_text("appeared 1 started 1")
+    app.shot("echoes")
+    s = app.scale
+    x1, top, x2, _ = rect(app, "stripes")
+    app.expect(top > 40 * s, f"below the bar with the time: {top}")
+
+    def above(y):
+        return app.pixel((x1 + x2) // 2 - 100 * s, top - y * s)
+    r, g, b = above(10)[:3]
+    app.expect(r > 200 and b < 120, f"the view goes on above itself: {(r, g, b)}")
+    app.tap_text("Green")
+    app.settle()
+    r, g, b = above(10)[:3]
+    app.expect(g > 150 and r < 120, f"and shows what became of it: {(r, g, b)}")
+    app.wait_text("appeared 1 started 1")
+    app.tap_text("Off")
+    app.settle()
+    app.expect(min(above(10)[:3]) > 230, "off")

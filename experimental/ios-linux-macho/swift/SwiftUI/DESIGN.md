@@ -155,8 +155,10 @@ From right to left (`Core/Direction.swift`): a layout mirrors its views, a shape
 before anything is drawn or scrolled by it, once. A view of the kit fills from its own side: where the app gives a part of the screen another direction than
 the rest, each view below is told (`ApxViewSetDirection`) when it is placed. A stack, tabs and a split view tell the view of their controller, and a page the view that it
 is, so that bars, sheets and the swipe back begin on that side too. Another direction makes every place below stale, also those that wrappers inside of
-the modifier keep (`directionChanged`). Not decided for want of a public word: whether a gesture's place and translation,
-the frames of a `GeometryProxy`, the turn of a `rotationEffect` and the offset of a shadow are mirrored; they are as on the screen.
+the modifier keep (`directionChanged`). No public word says whether a gesture's place and translation,
+the frames of a `GeometryProxy`, the turn of a `rotationEffect` and the offset of a shadow are mirrored; they are as on the screen. What an app puts at such a
+point has to be there, so `offset`, `position` and the `offset` of a `VisualEffect` are not mirrored either, and a `GeometryReader` has its content at the
+upper left, where its coordinates begin (`_ApxAsSeen`). In that content the layouts are mirrored as anywhere.
 
 **`Core/Seams.swift`:** `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),
 `_apxPart` for scenes, toolbars, commands and tabs. Those that nothing uses yet will change when something does.
@@ -236,7 +238,7 @@ are of another type than Xcode's, since the name of Apple's is not known: `overl
 What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
 
 - of effect: `ConcentricRectangle` (`Draw/Concentric.swift`), `glassEffectID` and `glassEffectUnion` (`GlassGroups.swift`; the plates are flat, and views fade where Apple's flow into each other),
-  `backgroundExtensionEffect`, `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
+  `backgroundExtensionEffect` (pictures of the view, which is there once: `ApxEchoLayer` in QuartzCore), `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph; two layouts are the same when they look the same, as an app may keep one in its state), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
   so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list
   (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
 - accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;

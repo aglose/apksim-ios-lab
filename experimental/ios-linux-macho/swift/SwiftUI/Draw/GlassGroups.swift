@@ -2,6 +2,7 @@
 #if canImport(UIKit)
 import CoreGraphics
 import Foundation
+import QuartzCore
 import UIKit
 
 /// What `glassEffectID` or `glassEffectUnion` says of the effects inside.
@@ -101,23 +102,57 @@ private struct _ApxGlassTransition: ViewModifier {
   func body(content: Content) -> some View { if isNone { content.transition(.identity) } else { content } }
 }
 
-/// Mirrored and blurred copies of a view where the safe area beside it ends. They are views made of the same content, with a state of their own.
+/// Mirrored and blurred pictures of a view where the safe area beside it ends. The view is there once: its state, its tasks and what appears in it.
 private struct _ApxExtension: ViewModifier {
   let isEnabled: Bool
+  @Environment(\.layoutDirection) private var direction
   func body(content: Content) -> some View {
-    content.background { if isEnabled { GeometryReader { g in copies(content, g.size, g.safeAreaInsets) } } }
+    content.modifier(_ApxEchoed()).background { if isEnabled { GeometryReader { g in
+      let i = g.safeAreaInsets, rtl = direction == .rightToLeft
+      _ApxEchoes(room: UIEdgeInsets(top: i.top, left: rtl ? i.trailing : i.leading, bottom: i.bottom, right: rtl ? i.leading : i.trailing)).accessibilityHidden(true)
+    } } }
   }
-  @ViewBuilder private func copies(_ content: Content, _ z: CGSize, _ i: EdgeInsets) -> some View {
-    ForEach(0 ..< 9, id: \.self) { n in
-      let x = n % 3 - 1, y = n / 3 - 1, w = x < 0 ? i.leading : x > 0 ? i.trailing : z.width, h = y < 0 ? i.top : y > 0 ? i.bottom : z.height
-      if n != 4, w > 0, h > 0 {
-        // UNDOCUMENTED: how much it is blurred.
-        content.frame(width: z.width, height: z.height).scaleEffect(x: x == 0 ? 1 : -1, y: y == 0 ? 1 : -1).blur(radius: 20, opaque: true)
-          .frame(width: w, height: h, alignment: Alignment(horizontal: x < 0 ? .trailing : .leading, vertical: y < 0 ? .bottom : .top)).clipped()
-          .offset(x: x < 0 ? -w : x > 0 ? z.width : 0, y: y < 0 ? -h : y > 0 ? z.height : 0)
-          .allowsHitTesting(false).accessibilityHidden(true)
-      }
-    }
+}
+/// Around the view alone: what the pictures show.
+private struct _ApxEchoed: ViewModifier {
+  typealias Body = Never
+  static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxEffect.make(m, c, old, cx) { _, _ in } }
+}
+private struct _ApxEchoes: View {
+  typealias Body = Never
+  let room: UIEdgeInsets
+  static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let n = old as? _ApxEchoNode ?? _ApxEchoNode(cx)
+    n.context = cx
+    if n.room != v.room { n.room = v.room; n.show() }
+    return n
+  }
+}
+private final class _ApxEchoNode: _ApxLeaf<_ApxEchoView> {
+  var room = UIEdgeInsets.zero
+  init(_ cx: _ApxContext) { super.init(_ApxEchoView(), cx) }
+  override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions(by: .zero) }
+  override func arrange(_ r: CGRect) { super.arrange(r); show() }
+  func show() {
+    var n = above
+    while let x = n, !(x is _ApxLayerWrapper) { n = x.above }
+    guard let size = frame?.size, let source = (n as? _ApxLayerWrapper)?.inside.view else { return }
+    ui.show(source.layer, size, room)
+  }
+}
+@_silgen_name("ApxCAEchoOf") private func echo(_ echo: CALayer, of: CALayer, _ room: UIEdgeInsets)
+private final class _ApxEchoView: UIView {
+  private let pictures = (NSClassFromString("ApxEchoLayer") as! CALayer.Type).init()
+  init() {
+    super.init(frame: .zero)
+    isUserInteractionEnabled = false
+    layer.addSublayer(pictures)
+  }
+  required init?(coder: NSCoder) { fatalError("made in code only") }
+  func show(_ source: CALayer, _ size: CGSize, _ room: UIEdgeInsets) {
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    pictures.frame = CGRect(origin: .zero, size: size)
+    echo(pictures, of: source, room)
   }
 }
 #endif
