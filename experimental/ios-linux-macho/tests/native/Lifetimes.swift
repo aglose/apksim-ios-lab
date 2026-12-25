@@ -99,6 +99,82 @@ func shutWhileScrolled() {
   w.drag(-20); expect(w.texts, ["gone"]); expect(told, 1, "times that the phase was told, of which the view saw one")
 }
 
+private final class Knob: ObservableObject { @Published var n = 0; @Published var other = 0 }
+private struct Far: View {
+  @ObservedObject var knob: Knob
+  private var on: Bool { knob.n % 2 == 0 }
+  @ViewBuilder private var part: some View { if on { Text(verbatim: "a").padding(1) } else { Text(verbatim: "b").padding(1) } }
+  var body: some View {
+    ScrollView { LazyVStack(spacing: 0) {
+      Group { if on { Text(verbatim: "a") } else { Text(verbatim: "b") } }.padding(1)
+      Grid { GridRow { part; part }.padding(1) }
+      ScrollView(.horizontal) { LazyHStack { Section { part } header: { part }; ForEach(0 ..< 3 - knob.n % 2, id: \.self) { _ in part } } }.frame(height: 3)
+      ViewThatFits { part; Text(verbatim: "wide") }
+      ForEach(0 ..< 1000) { Text(verbatim: "\($0)") }
+    } }.frame(height: 10)
+  }
+}
+/// Rows out of sight, and what stands in them, are not laid out: what went from them is not kept until they are.
+func farAway() {
+  let knob = Knob(), w = _ApxTestWindow(Far(knob: knob))
+  w.drag(-500); expect(w.texts.contains("a"), false)
+  var seen: [Known] = []
+  for _ in 0 ..< 5 { w.host.visit { seen.append(Known(node: $0, name: "\(type(of: $0))")) }; knob.n += 1; w.turn() }
+  expect(Set(seen.filter { $0.node?.isAlive == false }.map(\.name)).sorted(), [], "ended and not freed")
+  w.drag(500); expect(w.texts.filter { $0 == "b" }.count > 3, true, "seen again: \(w.texts.prefix(12))"); expect(w.texts.contains("a"), false); w.close()
+}
+
+private struct Inner: View { @ObservedObject var knob: Knob; var body: some View { Text(verbatim: "i\(knob.n)") } }
+private struct Hears: View {
+  let knob: Knob
+  var body: some View { VStack(spacing: 0) { Shows(knob: knob); Group(subviews: Inner(knob: knob)) { all in ForEach(all) { $0 } } } }
+}
+private struct Shows: View { @ObservedObject var knob: Knob; var body: some View { Moving(n: Double(knob.other)) } }
+/// A change that asks for more while it is taken in, as views of views do: that is over with it, and not mixed with the next change.
+func toldWithTheSame() {
+  let knob = Knob(), w = _ApxTestWindow(Hears(knob: knob))
+  var told = 0
+  withAnimation(.linear(duration: 0.5), completionCriteria: .removed) { knob.n = 3 } completion: { told += 1 }
+  w.turn(); w.wait(2); expect(told, 1); expect(w.texts, ["n0", "i3"])
+  knob.other = 20; w.turn(); expect(w.texts, ["n20", "i3"], "at once"); w.close()
+}
+
+private struct Rounds: View { @ObservedObject var knob: Knob; var body: some View { PhaseAnimator([0.0, 10.0]) { Moving(n: $0 + Double(knob.n)) } animation: { _ in .spring(duration: 0.5) } } }
+/// The rounds of a PhaseAnimator go on with the spring of the app's change: whoever waits for that does not wait for ever.
+func toldBesideRounds() {
+  let knob = Knob(), w = _ApxTestWindow(Rounds(knob: knob))
+  var told = 0
+  w.wait(0.3); withAnimation(.spring(duration: 0.5), completionCriteria: .removed) { knob.n = 5 } completion: { told += 1 }
+  w.wait(8); expect(told, 1); w.close()
+}
+
+private struct Goes: View {
+  @ObservedObject var knob: Knob
+  var body: some View { VStack(spacing: 0) { Text(verbatim: "s"); if knob.n == 0 { Grows(knob: knob).transition(.opacity) } } }
+}
+private struct Grows: View {
+  @ObservedObject var knob: Knob
+  var body: some View { LazyVStack(spacing: 0) { ForEach(0 ..< 1 + knob.n, id: \.self) { Text(verbatim: "l\($0)") } } }
+}
+/// What is on its way out keeps its place, also when it finds itself to be larger than that.
+func largerThanItsPlace() {
+  let knob = Knob(), w = _ApxTestWindow(Goes(knob: knob)), before = w.host.rounds
+  withAnimation(.linear(duration: 0.5)) { knob.n = 5 }
+  w.turn(); expect(w.isBusy, false, "a turn that never ends"); expect(w.host.rounds - before < 10, true, "\(w.host.rounds - before) rounds")
+  w.wait(1); expect(w.texts, ["s"]); w.close()
+}
+
+private struct Narrow: View {
+  @ObservedObject var knob: Knob
+  var body: some View { HStack(spacing: 0) { ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(0 ..< 40) { Text(verbatim: "\($0)") } } }; Text(verbatim: "t") }.frame(width: knob.n == 0 ? 30 : 0, height: 3) }
+}
+/// A spring takes a size beyond nothing for a while.
+func beyondNothing() {
+  let knob = Knob(), w = _ApxTestWindow(Narrow(knob: knob))
+  withAnimation(.spring(duration: 0.8, bounce: 0.8)) { knob.n = 1 }
+  w.turn(); w.wait(3); knob.n = 0; w.turn(); expect(w.texts.contains("0"), true, "\(w.texts)"); w.close()
+}
+
 // MARK: All at once
 
 /// Numbers that are the same each time.
@@ -209,9 +285,11 @@ private struct Known { weak var node: _ApxNode?; let name: String }
 /// A hundred times ten steps: each makes, drops, moves or changes something, in a turn of its own, in one with others, or in the middle of
 /// what moves. At the end of the hundred all is still, and what is not in the tree is not in memory either.
 func comingAndGoing() {
-  let env = ProcessInfo.processInfo.environment
-  var dice = Dice(state: env["SEED"].flatMap(UInt64.init) ?? 20), last = 0, asked = 0, told = 0
-  let steps = env["STEPS"].flatMap(Int.init) ?? 1000
+  let env = ProcessInfo.processInfo.environment, steps = env["STEPS"].flatMap(Int.init) ?? 2000
+  for seed in env["SEED"].flatMap(UInt64.init).map({ [$0] }) ?? [9, 17, 48, 68, 74] where failures == 0 { comingAndGoing(seed, steps) }       // each found something once
+}
+private func comingAndGoing(_ seed: UInt64, _ steps: Int) {
+  var dice = Dice(state: seed), last = 0, asked = 0, told = 0
   func make(_ deep: Int) -> Spec { last += 1; let i = last, k = dice.roll(Spec.kinds); return Spec(i, k, deep == 0 ? [] : (0 ..< dice.roll(4)).map { _ in make(deep - 1) }) }
   living = 0; appeared = 0; pressed = 0
   let top = Spec(0, 0, [])
@@ -248,12 +326,12 @@ func comingAndGoing() {
     look()
     if step % 100 == 99 {
       w!.wait(4); RunLoop.main.run(until: Date().addingTimeInterval(0.01)); w!.turn(); look()
-      expect(left(false), [], "ended and not freed after step \(step)"); expect(told, asked, "ends of animations told after step \(step)")
+      expect(left(false), [], "ended and not freed after step \(step) of seed \(seed)"); expect(told, asked, "ends of animations told after step \(step) of seed \(seed)")
       seen = seen.filter { $0.value.node != nil }
       if failures > 0 { break }
     }
   }
-  expect(loops, 0, "changes that never came to rest"); expect(most > 1000 || steps < 1000, true, "\(most) nodes")
+  expect(loops, 0, "changes that never came to rest"); expect(most > 1000 || steps < 1000, true, "\(most) nodes of seed \(seed)")
   top.inside = []; w!.turn(); w!.wait(4); RunLoop.main.run(until: Date().addingTimeInterval(0.05)); w!.turn()
   expect(living, 0, "objects of the views"); expect(appeared, 0, "came, less those that went"); expect(w!.texts, [])
   top.inside = (0 ..< 5).map { _ in make(3) }; asked += 1; withAnimation(.linear(duration: 1)) { top.inside.swapAt(0, 4); top.inside[1].inside = [] } completion: { told += 1 }
@@ -266,5 +344,6 @@ func comingAndGoing() {
 
 let lifetimeTests: [(String, () -> Void)] = [
   ("rows of another", rowsOfAnother), ("no step", noStep), ("gone before", goneBefore), ("told within", toldWithin), ("meddling", meddling), ("asked late", askedLate), ("shut while scrolled", shutWhileScrolled),
+  ("far away", farAway), ("told with the same", toldWithTheSame), ("told beside rounds", toldBesideRounds), ("larger than its place", largerThanItsPlace), ("beyond nothing", beyondNothing),
   ("coming and going", comingAndGoing),
 ]
