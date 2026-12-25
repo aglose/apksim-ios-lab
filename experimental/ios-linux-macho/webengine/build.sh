@@ -17,3 +17,5 @@ $CC -static -o "$O/apksim-web-engine" "$here/launch.c"
 $CC -shared -fPIC -o "$O/paths.so" "$here/paths.c"
 $CC $I -pie -fPIE -Wl,--allow-shlib-undefined -o "$O/apksim-web-helper" "$here/helper.c" "$here/requests.c" -lWPEWebKit-2.0 -lsoup-3.0 -lgnutls $G
 $CC $I -shared -fPIC -Wl,--allow-shlib-undefined -o "$O/extension.so" "$here/extension.c" -lWPEWebKit-2.0 $G
+# For tests/sandbox.py: it runs in place of the engine, with the engine's C library
+$CC -o "$O/probe" "$here/tests/probe.c"

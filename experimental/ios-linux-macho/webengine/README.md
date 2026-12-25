@@ -22,7 +22,9 @@ takes pictures from in shared memory. Written only from WPE's public API documen
     export APKSIM_WEB_PLUGIN=$PWD/../../../plugins/web
     python3 tests/engine.py app://localhost/ page.png      # a page of tests/site, drawn
     python3 tests/protocol.py                              # what works, against the real engine
-    python3 tests/hostile.py; python3 tests/sandbox.py     # peers that lie; the walls from the inside (these two need built programs, see their first lines)
+
+The other tests need compiled programs: a peer that lies on either end (`hostile.py`), the walls from the inside (`sandbox.py`), libFuzzer over the message check
+(`fuzz.c`). `docker buildx build --target web-tests -f experimental/ios-linux-macho/Dockerfile .` runs them all, as CI does.
 
 ## Why the plugin has its own C library
 
@@ -31,7 +33,7 @@ the folder holds everything from the loader (`engine/lib/ld-linux-*`) up, and `b
 and the kernel. `helper=` is the script `bin/start`, because on an x86_64 machine the runner is emulated and the engine should not be: the plugin built there
 holds an x86_64 engine for an arm64 runner. `helper-arch=` in the descriptor says which one it is; the wrong one is told as such at its start.
 
-About 460 MB on disk, 150 MB to fetch: LLVM 147, WebKit 123, Mesa 50, ICU 32, Z3 27. LLVM and Mesa cannot be left out: WPE ends without an EGL display.
+About 460 MB on disk, 174 MB to fetch: LLVM 147, WebKit 123, Mesa 50, ICU 32, Z3 27. LLVM and Mesa cannot be left out: WPE ends without an EGL display.
 
 ## The network is the runner's
 

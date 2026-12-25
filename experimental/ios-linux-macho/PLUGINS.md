@@ -46,7 +46,7 @@ Or keep the runner's image as it is and mount the folder (`--output type=local,d
 |---|---|---|---|
 | `opengl` | `opengles` | library | Mesa's software renderer with LLVM: 47 MB to fetch, 152 MB on disk ([more](frameworks/OpenGLES/README.md)) |
 | `video` | `media-decoder` | library | FFmpeg's decoders, chosen when it is built: `VIDEO_DECODERS`, `AUDIO_DECODERS`, as for the Android image |
-| `web` | `web-engine` | helper | WPE WebKit, unmodified, with its own C library: 150 MB to fetch, 460 MB on disk ([more](webengine/README.md)) |
+| `web` | `web-engine` | helper | WPE WebKit, unmodified, with its own C library: 174 MB to fetch, 460 MB on disk ([more](webengine/README.md)) |
 
 `opengl` is there. `web` can be built (`--target plugin-web`, tag `apksim-ios-plugin-web`) and its program works by itself, but **the runner does not ask for it
 yet**: `WKWebView` stays a text view. `video` is planned: the runner accepts a plugin with its capability, and nothing asks for one.

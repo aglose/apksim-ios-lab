@@ -129,17 +129,27 @@ ARG WEB_ARCH=$BUILDARCH
 COPY experimental/ios-linux-macho/webengine/ webengine/
 COPY experimental/ios-linux-macho/plugins/web/ plugins/web/
 RUN python3 webengine/bundle.py sysroot "$WEB_ARCH" /debs /tmp/sysroot && sh webengine/build.sh "$WEB_ARCH" /tmp/sysroot /tmp/built \
-    && python3 webengine/bundle.py plugin "$WEB_ARCH" /debs /tmp/built /plugins/web && rm -rf /tmp/sysroot /tmp/built
+    && python3 webengine/bundle.py plugin "$WEB_ARCH" /debs /tmp/built /plugins/web && mv /tmp/built/probe /probe && rm -rf /tmp/sysroot /tmp/built
 COPY LICENSE /plugins/web/LICENSES/apksim.txt
 
-# It draws a page here, beside a system whose C library is older than its own: all it needs is in its folder.
+# It draws a page here, beside a system whose C library is older than its own: all it needs is in its folder, but for the fonts, which are the runner's.
 FROM tools AS web-checked
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-inter fonts-dejavu-core fonts-droid-fallback fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/*
 ARG BUILDARCH
 ARG WEB_ARCH=$BUILDARCH
 COPY --from=web-files /plugins/ /plugins/
 COPY experimental/ios-linux-macho/webengine/ webengine/
 RUN if [ "$WEB_ARCH" = "$BUILDARCH" ]; then APKSIM_WEB_PLUGIN=/plugins/web python3 webengine/tests/protocol.py page values messages requests; \
     else echo "for $WEB_ARCH: not run here"; fi
+
+# All of its tests, for CI: docker buildx build --target web-tests ...
+FROM web-checked AS web-tests
+RUN apt-get update && apt-get install -y --no-install-recommends libclang-rt-18-dev libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY --from=web-files /probe /probe
+RUN cd webengine && export APKSIM_WEB_PLUGIN=/plugins/web APXWEB_PROBE=/probe APXWEB_CLIENT=/client_test SAN="-std=gnu11 -Wall -Wextra -Werror -g -O1" \
+    && clang-18 $SAN -fsanitize=address,undefined -fno-sanitize-recover=all -o /client_test tests/client_test.c client.c \
+    && clang-18 $SAN -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -o /fuzz tests/fuzz.c \
+    && python3 tests/protocol.py && python3 tests/sandbox.py && python3 tests/hostile.py client 40 && python3 tests/hostile.py helper 10 && /fuzz -max_total_time=30 -max_len=600 -verbosity=0
 
 FROM scratch AS plugin-web
 COPY --from=web-checked /plugins/ /
