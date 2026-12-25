@@ -330,10 +330,15 @@ def films():
          ["soun mp4a id 2 88200/44100 start 0 for 2 samples 86 of 17200 bytes, least 1024 44100 Hz 2 channels 16 bits big object 40 esds 31", "2 s"]),
         ("QuickTime's third sound", mm.film([mm.sound("lpcm", 96000, 6, more=(), version=2, bits=24, big=False)]),
          ["soun lpcm id 2 192000/96000 start 0 for 2 samples 188 of 37600 bytes, least 1024 96000 Hz 6 channels 24 bits object 0 - 0", "2 s"]),
+        ("a rate that is too large for its field", mm.film([mm.sound(rate=96000, field=0)]),
+         ["soun mp4a id 2 192000/96000 start 0 for 2 samples 188 of 37600 bytes, least 1024 96000 Hz 2 channels 16 bits big object 40 esds 31", "2 s"]),
         ("locked", mm.film([mm.video("encv", more=avc + mm.locked("vide", "hvc1"))]), ["vide hvc1 locked id 1 1200/600 start 0 for 2 samples 60 of 6000 bytes, least 20 64x48 coded 64x48 turn 1 0 0 1 0 0 avcC 5", "2 s"]),
         ("texts of an iPhone", mm.film([], more=[mm.quicktime({"com.apple.quicktime.make": "Nobody", "com.apple.quicktime.title": "At sea"})]),
          ["text - com.apple.quicktime.make type 1 Nobody", "text - com.apple.quicktime.title type 1 At sea", "2 s"]),
         ("in pieces", pieces, ["vide avc1 id 1 645/600 start 0 for 1.075 samples 33 of 3300 bytes, least 5 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "1.075 s in pieces"]),
+        ("in pieces, which are described before the tracks", mm.film([mm.video(tables=False)], 0, before=[mm.extends()], last=mm.fragment(1, 0, 30)),
+         ["vide avc1 id 1 600/600 start 0 for 1 samples 30 of 3000 bytes, least 20 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "1 s in pieces"]),
+        ("names that are too long", mm.film([], more=[mm.named(1025, 1), mm.freeform(1025, 1), mm.named(3, 1)]), ["text - kkk type 1 v", "2 s"]),
         ("in pieces, with an index", mm.film([mm.video(tables=False)], 0, [mm.extends()], last=mm.index(1000, [1500, 2500]) + mm.fragment(1, 0, 30)),
          ["vide avc1 id 1 0/600 start 0 for 4 samples 0 of 0 bytes, least 0 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "4 s in pieces"]),
         ("ID3 2.3", mm.id3([(b"TIT2", b"\0Caf\xe9\0"), (b"TPE1", b"\1" + "Größe 𝄞".encode("utf-16")), (b"TXXX", b"\0a\0b"), (b"COMM", b"\0engwhat\0A note"),
@@ -343,11 +348,26 @@ def films():
          ["text TALB  type 1 Älbum", "text APIC  type 13 ", "0 s"]),
         ("ID3 2.2", mm.id3([(b"TT2", b"\2\0O\0l\0d"), (b"PIC", b"\0PNG\3\0" + mm.PNG)], 2), ["text TIT2  type 1 Old", "text APIC  type 14 ", "0 s"]),
         ("FLAC", mm.flac({"title": "One=Two", "ARTIST": "Someone"}), ["text - TITLE type 1 One=Two", "text - ARTIST type 1 Someone", "text APIC  type 14 ", "0 s"]),
+        ("FLAC behind an ID3 tag with a footer", mm.footer(mm.id3([(b"TIT2", b"\3One")], 4)) + mm.flac({"title": "Two"}),
+         ["text TIT2  type 1 One", "text - TITLE type 1 Two", "text APIC  type 14 ", "0 s"]),
         ("cut off behind its headers", both[:-40], None),
         ("cut off in its headers", both[:200], ["no film: 2"]),
         ("a text", b"This is no film at all, and it never was.", ["no film: 1"]),
         ("nothing", b"", ["no film: 2"]),
         ("headers that promise 4 GB", mm.box("ftyp", b"isom") + b"\xff\xff\xff\xf0moov" + bytes(99), ["no film: 2"]),
+    ]
+
+
+def dear():
+    """[(name, film, tracks, texts)]: small ones that ask for much memory or time. Within MOST_FILM all the same."""
+    empty, frame = mm.box("free"), mm.box("traf", mm.full("tfhd", 0, 0, struct.pack(">I", 1)))
+    still = mm.video(tables=False)
+    return [
+        ("one name of 8 MB for 500 texts", mm.film([mm.sound()], more=[mm.named(8 << 20, 500)]), 1, 0),
+        ("one name of 8 MB for 500 values", mm.film([mm.sound()], more=[mm.freeform(8 << 20, 500)]), 1, 0),
+        ("thousands of lists of texts", mm.film([mm.sound()], more=[mm.nameless(5000, 500)] * 1000), 1, 0),
+        ("many fragments, many boxes about them", mm.film([still], 0, [mm.extends(more=[empty] * (1 << 18))], last=mm.box("moof", frame * (1 << 17))), 1, 0),
+        ("many fragments behind large headers", mm.film([still], 0, [empty * (1 << 18), mm.extends()], last=mm.box("moof") * 99000), 1, 0),
     ]
 
 
@@ -652,6 +672,9 @@ MOST = (
 )  # MB (two pictures of the largest size that is drawn), ms of CPU for the frames, for finding out which there are
 
 
+MOST_FILM = (400, 5000)  # MB, ms of CPU: without the limits in the reader it is 4000 MB, or a minute and more
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
     with tempfile.TemporaryDirectory() as t:
@@ -815,6 +838,11 @@ def main():
             check(f"film, {name}", text.splitlines() == want if want else code == 0, text)
             shot += [path] if not code else []
         parsed.append(run("fuzz", 4, count, *shot)[1])
+        for name, file, tracks, words in dear():
+            (t / "bad").write_bytes(file)
+            code, text = run("filmcost", t / "bad", exe=t / "plain", what=name)
+            cost = [int(x) for x in text.split()] if code == 0 else [0] * 4
+            check(name, cost[2:] == [tracks, words] and all(a <= b for a, b in zip(cost, MOST_FILM)), f"{len(file)} bytes cost {text}, at most {MOST_FILM}")
         bad = hostile()
         for name, file in bad:
             (t / "bad").write_bytes(file)

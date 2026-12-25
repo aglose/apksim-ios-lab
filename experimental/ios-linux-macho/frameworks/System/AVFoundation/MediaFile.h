@@ -23,6 +23,7 @@ typedef struct {
   double start, seconds;  // in the film: what the edit list leaves empty before it, and how long it is with that
   uint64_t samples, bytes;
   uint32_t shortest;   // sample, in ticks
+  uint32_t usualTicks, usualBytes;  // of a sample in a fragment that does not say it
   double rate;         // of sound: samples a second
   int channels, bits, isFloat, bigEndian;
   uint32_t object;     // of 'mp4a': the object type of its decoder, 0x40 for AAC

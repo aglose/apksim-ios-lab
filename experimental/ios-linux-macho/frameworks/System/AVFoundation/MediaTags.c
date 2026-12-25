@@ -176,6 +176,7 @@ int ApxMediaTags(const uint8_t *p, size_t n, ApxMedia **out) {
   *out = NULL;
   int is_id3 = n >= 10 && !memcmp(p, "ID3", 3);
   size_t tag = is_id3 ? 10 + (size_t)safe32(p + 6) : 0;
+  if (is_id3 && p[3] == 4 && (p[5] & 0x10)) tag += 10;  // a footer, which the size leaves out
   int is_flac = n >= 8 && tag <= n - 8 && !memcmp(p + tag, "fLaC", 4);
   if (!is_id3 && !is_flac) return ApxMediaUnknown;
   size_t size = n > MOST_BYTES ? MOST_BYTES : n;

@@ -6,6 +6,7 @@ typedef struct {
   double seconds, rate;
   UInt32 format;  // kAudioFormat...
   int channels, bits, bitRate;
+  double bytes;   // of the sound
   BOOL bigEndian, isFloat;
 } ApxAudioInfo;
 OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info);  // 0, or the error that AudioFile functions give

@@ -5,6 +5,7 @@
 //   data FILE NAME OUT
 //   nib FILE                                     objects, keys and values
 //   film FILE                                    tracks, texts and length of an MPEG-4 or QuickTime file, or a sound's texts
+//   filmcost FILE                                reads it as `film` does: peak MB, ms of CPU, tracks, texts
 //   picture FILE FRAMES OUT                      a GIF or PNG, animated or not: writes BGRA bytes and prints its frames
 //   rewrite FILE gif|png OUT                     reads and writes again
 //   cost FILE FRAMES                             reads it and draws the first frames and the last: peak MB, ms of CPU,
@@ -333,22 +334,40 @@ static int picture(const uint8_t *b, size_t n, int frames, const char *out) {
   return all ? 0 : 1;
 }
 
+static long peak(void) {  // KB; ru_maxrss would be the parent's when that is larger
+  long kb = 0;
+  char line[256];
+  FILE *f = fopen("/proc/self/status", "r");
+  while (f && fgets(line, sizeof line, f)) sscanf(line, "VmHWM: %ld", &kb);
+  if (f) fclose(f);
+  return kb;
+}
+static int filmcost(const uint8_t *b, size_t n) {
+  struct rlimit room = {6ul << 30, 6ul << 30}, time = {60, 60};
+  setrlimit(RLIMIT_AS, &room), setrlimit(RLIMIT_CPU, &time);
+  Whole w = {b, n};
+  ApxMedia *m;
+  clock_t start = clock();
+  if (ApxMediaOpen(from_memory, &w, (int64_t)n, &m)) return 1;
+  long ms = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
+  printf("%ld %ld %d %d\n", peak() / 1024, ms, m->count, m->texts);
+  ApxMediaClose(m);
+  return 0;
+}
+
 // What an app costs that reads the file, plays the first frames and goes to the last one.
 static int cost(const uint8_t *b, size_t n, int frames) {
   struct rlimit room = {6ul << 30, 6ul << 30}, time = {60, 60};
   setrlimit(RLIMIT_AS, &room), setrlimit(RLIMIT_CPU, &time);
   clock_t start = clock();
   ApxMovie *m = ApxMovieRead(b, n);
-  long read = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC), kb = 0;
+  long read = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
   for (int i = 0; m && i < frames && i < m->count - 1; i++) free(drawn(m, i));
   size_t area = m ? (size_t)m->width * (size_t)m->height : 0;
   uint32_t *last = area <= APX_PICTURE_AREA ? malloc(area * 4) : NULL;
   bool there = m && last && ApxMovieDraw(m, m->count - 1, last);
   long ms = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
-  char line[256];
-  FILE *f = fopen("/proc/self/status", "r");  // ru_maxrss would be the parent's when that is larger
-  while (f && fgets(line, sizeof line, f)) sscanf(line, "VmHWM: %ld", &kb);
-  if (f) fclose(f);
+  long kb = peak();
   int asked = 1;
   while (!there && m && m->costly) there = ApxMovieDraw(m, m->count - 1, last), asked++;
   printf("%ld %ld %ld %d %d\n", kb / 1024, ms, read, m ? m->count : 0, there ? asked : 0);
@@ -508,6 +527,12 @@ int main(int argc, char **argv) {
     ApxMovieFree(m);
     free(file), free(b);
     return 0;
+  }
+  if (argc == 3 && !strcmp(argv[1], "filmcost")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int rc = filmcost(b, n);
+    free(b);
+    return rc;
   }
   if (argc == 4 && !strcmp(argv[1], "cost")) {
     uint8_t *b = slurp(argv[2], &n);

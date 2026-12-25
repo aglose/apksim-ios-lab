@@ -9,6 +9,8 @@ static uint32_t be16(const uint8_t *p) { return p[0] << 8 | p[1]; }
 static uint32_t le32(const uint8_t *p) { return __builtin_bswap32(be32(p)); }
 static uint32_t le16(const uint8_t *p) { return p[0] | p[1] << 8; }
 
+static void setBitRate(ApxAudioInfo *info, double bits) { info->bitRate = bits > 0 ? (int)MIN(bits, INT32_MAX) : 0; }  // a file may claim anything
+
 static OSStatus wav(Bytes b, ApxAudioInfo *info) {
   size_t frame = 0, at = 12;
   uint32_t bytesPerSecond = 0;
@@ -36,7 +38,8 @@ static OSStatus wav(Bytes b, ApxAudioInfo *info) {
       double bytes = MIN(n, left);
       info->seconds = info->format == kAudioFormatLinearPCM ? floor(bytes / frame) / info->rate
           : bytesPerSecond ? bytes / bytesPerSecond : 0;
-      info->bitRate = bytesPerSecond * 8;
+      info->bytes = bytes;
+      setBitRate(info, bytesPerSecond * 8.0);
       return 0;
     }
     at += 8 + n + (n & 1);
@@ -68,6 +71,7 @@ static OSStatus aiff(Bytes b, ApxAudioInfo *info) {
       }
       if (info->rate <= 0 || !info->channels) return kAudioFileUnsupportedDataFormatError;
       info->seconds = be32(c + 10) * perPacket / info->rate;
+      info->bytes = info->format == kAudioFormatLinearPCM ? (double)be32(c + 10) * info->channels * ((info->bits + 7) / 8) : 0;
       return 0;
     }
     at += 8 + n + (n & 1);
@@ -91,10 +95,13 @@ static OSStatus caf(Bytes b, ApxAudioInfo *info) {
       info->bits = be32(c + 40);
       if (!(info->rate > 0) || !info->channels) return kAudioFileUnsupportedDataFormatError;
     } else if (!memcmp(c, "pakt", 4) && left >= 24 && info->rate > 0) {
-      info->seconds = be64(c + 20) / info->rate;  // the frames that count
+      int64_t valid = (int64_t)be64(c + 20);  // the frames that count
+      if (valid < 0) return kAudioFileInvalidFileError;
+      info->seconds = valid / info->rate;
       return 0;
     } else if (!memcmp(c, "data", 4) && info->rate > 0) {
       if (n > left) n = left;  // -1: up to the end of the file
+      if (n >= 4) info->bytes = n - 4;
       if (bytesPerPacket && n >= 4) {
         info->seconds = (double)((n - 4) / bytesPerPacket) * framesPerPacket / info->rate;
         return 0;
@@ -107,7 +114,8 @@ static OSStatus caf(Bytes b, ApxAudioInfo *info) {
 }
 static size_t id3(Bytes b) {
   if (b.n < 10 || memcmp(b.p, "ID3", 3)) return 0;
-  return 10 + ((b.p[6] & 0x7f) << 21 | (b.p[7] & 0x7f) << 14 | (b.p[8] & 0x7f) << 7 | (b.p[9] & 0x7f));
+  size_t footer = b.p[3] == 4 && (b.p[5] & 0x10) ? 10 : 0;  // which the size leaves out
+  return 10 + footer + ((b.p[6] & 0x7f) << 21 | (b.p[7] & 0x7f) << 14 | (b.p[8] & 0x7f) << 7 | (b.p[9] & 0x7f));
 }
 static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS: adds up the frames
   static const int rates[] = {44100, 48000, 32000};
@@ -148,7 +156,8 @@ static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS:
     at += length;
   }
   if (!frames || (frames < 2 && at < b.n)) return kAudioFileUnsupportedFileTypeError;
-  if (info->seconds > 0) info->bitRate = bytes * 8 / info->seconds;
+  info->bytes = bytes;
+  if (info->seconds > 0) setBitRate(info, bytes * 8 / info->seconds);
   return 0;
 }
 static OSStatus flac(Bytes b, size_t at, ApxAudioInfo *info) {  // RFC 9639: the first block is about the stream
@@ -161,7 +170,8 @@ static OSStatus flac(Bytes b, size_t at, ApxAudioInfo *info) {  // RFC 9639: the
   info->bits = (v >> 36 & 31) + 1;
   if (!info->rate) return kAudioFileUnsupportedDataFormatError;
   info->seconds = (v & 0xfffffffff) / info->rate;
-  if (info->seconds > 0) info->bitRate = b.n * 8.0 / info->seconds;
+  info->bytes = b.n - at;
+  if (info->seconds > 0) setBitRate(info, b.n * 8.0 / info->seconds);
   return 0;
 }
 static int64_t fromMemory(void *context, int64_t at, void *to, size_t n) {
@@ -196,7 +206,8 @@ static OSStatus mp4(Bytes b, ApxAudioInfo *info) {
     info->format = ApxAudioFormatOf(sound);
     info->rate = sound->rate;
     info->channels = sound->channels;
-    if (sound->bytes && info->seconds > 0) info->bitRate = sound->bytes * 8 / info->seconds;
+    info->bytes = sound->bytes;
+    if (sound->bytes && info->seconds > 0) setBitRate(info, sound->bytes * 8.0 / info->seconds);
     if (info->format == kAudioFormatLinearPCM) {
       info->bits = sound->bits;
       info->isFloat = sound->isFloat;
@@ -206,7 +217,7 @@ static OSStatus mp4(Bytes b, ApxAudioInfo *info) {
   ApxMediaClose(m);
   return status;
 }
-OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
+static OSStatus readAny(NSData *file, ApxAudioInfo *info) {
   Bytes b = {file.bytes, file.length};
   memset(info, 0, sizeof *info);
   if (b.n < 12) return kAudioFileUnsupportedFileTypeError;
@@ -217,4 +228,11 @@ OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
   size_t start = id3(b);
   if (start < b.n && b.n - start >= 8 && !memcmp(b.p + start, "fLaC", 4)) return flac(b, start, info);
   return start < b.n ? mpeg(b, start, info) : kAudioFileUnsupportedFileTypeError;
+}
+OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
+  OSStatus status = readAny(file, info);
+  if (status) return status;
+  // Rates and lengths that no sound has. What is left fits a CMTime.
+  BOOL sane = info->rate >= 1 && info->rate <= 1e7 && info->seconds >= 0 && info->seconds <= 1e9;
+  return sane ? 0 : kAudioFileInvalidFileError;
 }

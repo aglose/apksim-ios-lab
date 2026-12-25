@@ -9,6 +9,7 @@
 #define MOST_BOXES 100000        // at the top of a file
 #define MOST_TRACKS 200
 #define MOST_TEXTS 500
+#define MOST_NAME 1024           // bytes of a text's name: each text has a copy
 #define MOST_SAMPLES (1 << 24)  // of one part of a fragment
 #define MOST_TICKS ((int64_t)1 << 60)
 
@@ -216,6 +217,8 @@ static void track(ApxMedia *m, Bytes trak) {
   if (b.n > 4) t->tag = copyText(b.p + 4, strnlen((const char *)b.p + 4, b.n - 4));
   edits(t, trak, m->timescale);
   table(t, find(find(mdia, 'minf'), 'stbl'));
+  // From 65536 Hz on the field for the rate is too small, and 0. Then it is the clock of the track that says it.
+  if (t->kind == 'soun' && !(t->rate > 0)) t->rate = t->timescale;
   m->count++;
 }
 
@@ -234,15 +237,17 @@ static void text(ApxMedia *m, uint32_t key, char *name, Bytes item) {  // takes 
   }
   if (!any) free(name);
 }
-static void texts(ApxMedia *m, Bytes meta) {
+static void texts(ApxMedia *m, Bytes meta, int *items) {  // items: how many more are looked at
   // A full box in MPEG-4, a plain one in QuickTime.
   if (meta.n >= 8 && at32(meta, 4) != 'hdlr') meta = (Bytes){meta.p + 4, meta.n - 4};
   Bytes list = find(meta, 'ilst'), names = find(meta, 'keys'), item;
   uint32_t key;
-  for (int i = 0; i < MOST_TEXTS && next(&list, &key, &item); i++) {
+  while (m->texts < MOST_TEXTS && *items > 0 && next(&list, &key, &item)) {
+    --*items;
     if (key == '----') {
       Bytes mean = find(item, 'mean'), name = find(item, 'name');
       size_t a = mean.n > 4 ? mean.n - 4 : 0, b = name.n > 4 ? name.n - 4 : 0;
+      if (a > MOST_NAME || b > MOST_NAME) continue;
       char *s = malloc(a + b + 2);
       if (!s) return;
       if (a) memcpy(s, mean.p + 4, a);
@@ -255,7 +260,7 @@ static void texts(ApxMedia *m, Bytes meta) {
       uint32_t kind, n = key <= 10 * MOST_TEXTS ? key : 0;
       if (!n) continue;
       while (n && next(&left, &kind, &name)) n--;
-      if (!n && name.p) text(m, 0, copyText(name.p, name.n), item);
+      if (!n && name.p && name.n <= MOST_NAME) text(m, 0, copyText(name.p, name.n), item);
     } else {
       text(m, key, NULL, item);
     }
@@ -269,7 +274,15 @@ static ApxMediaTrack *trackOf(ApxMedia *m, uint32_t id) {
   }
   return NULL;
 }
-static void fragment(ApxMedia *m, Bytes moof, Bytes mvex) {
+static void usual(ApxMedia *m, Bytes mvex) {  // once for the file, which may have very many fragments and very many of these
+  uint32_t kind;
+  Bytes x;
+  while (next(&mvex, &kind, &x)) {
+    ApxMediaTrack *t = kind == 'trex' && x.n >= 20 ? trackOf(m, be32(x.p + 4)) : NULL;
+    if (t) t->usualTicks = be32(x.p + 12), t->usualBytes = be32(x.p + 16);
+  }
+}
+static void fragment(ApxMedia *m, Bytes moof) {
   uint32_t type;
   Bytes traf;
   while (next(&moof, &type, &traf)) {
@@ -278,11 +291,8 @@ static void fragment(ApxMedia *m, Bytes moof, Bytes mvex) {
     if (b.n < 8) continue;
     ApxMediaTrack *t = trackOf(m, be32(b.p + 4));
     if (!t) continue;
-    uint32_t flags = be32(b.p) & 0xffffff, length = 0, size = 0, kind;
-    Bytes left = mvex, x;
-    while (next(&left, &kind, &x)) {
-      if (kind == 'trex' && x.n >= 20 && be32(x.p + 4) == t->id) length = be32(x.p + 12), size = be32(x.p + 16);
-    }
+    uint32_t flags = be32(b.p) & 0xffffff, length = t->usualTicks, size = t->usualBytes, kind;
+    Bytes left, x;
     size_t at = 8 + (flags & 1 ? 8 : 0) + (flags & 2 ? 4 : 0);
     if (flags & 8) length = at32(b, at), at += 4;
     if (flags & 16) size = at32(b, at);
@@ -328,13 +338,15 @@ static int head(ApxMedia *m, Bytes moov) {
   if (n < (wide ? (uint64_t)1 << 60 : UINT32_MAX)) m->ticks = (int64_t)n;
   Bytes left = moov, body;
   uint32_t type;
+  int items = MOST_TEXTS * 2;
   while (next(&left, &type, &body)) {
     if (type == 'trak') track(m, body);
-    if (type == 'meta') texts(m, body);
-    if (type == 'udta') texts(m, find(body, 'meta'));
+    if (type == 'meta') texts(m, body, &items);
+    if (type == 'udta') texts(m, find(body, 'meta'), &items);
     if (type == 'mvex') m->fragmented = 1;
   }
-  Bytes whole = find(find(moov, 'mvex'), 'mehd');
+  Bytes extends = find(moov, 'mvex'), whole = find(extends, 'mehd');  // this box may stand before the tracks
+  usual(m, extends);
   if (whole.n >= 8 && !m->ticks) {
     uint64_t t = whole.p[0] == 1 && whole.n >= 12 ? be64(whole.p + 4) : be32(whole.p + 4);
     if (t < (uint64_t)1 << 60) m->ticks = (int64_t)t;
@@ -408,7 +420,7 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
     } else if (type == 'moof' && moov.p) {
       uint8_t *p = take(read, context, at + (int64_t)start, n - start, &result);
       if (!p) break;
-      fragment(m, (Bytes){p, (size_t)(n - start)}, find(moov, 'mvex'));
+      fragment(m, (Bytes){p, (size_t)(n - start)});
       free(p);
     }
     if (n >= left) break;
