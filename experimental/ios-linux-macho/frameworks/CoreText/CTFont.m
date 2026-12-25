@@ -377,8 +377,8 @@ CGGlyph ApxCTGlyphOf(UIFont *f, NSString *text) {
   }
 }
 // The characters behind one of the numbers after the file's last. 0: it is a glyph of the file, or none.
-static size_t characters(CTFontRef f, CGGlyph g, UniChar out[LONGEST]) {
-  int first = apx_font_glyph_count(file(f), NULL);
+size_t ApxCTGlyphText(ApxFont *f, CGGlyph g, UniChar out[LONGEST]) {
+  int first = apx_font_glyph_count(f, NULL);
   if (g < first) return 0;
   @synchronized([UIFont class]) {
     NSString *text = (NSUInteger)(g - first) < longer.count ? longer[(NSUInteger)(g - first)] : nil;
@@ -386,6 +386,7 @@ static size_t characters(CTFontRef f, CGGlyph g, UniChar out[LONGEST]) {
     return text.length;
   }
 }
+static size_t characters(CTFontRef f, CGGlyph g, UniChar out[LONGEST]) { return ApxCTGlyphText(file(f), g, out); }
 
 bool CTFontGetGlyphsForCharacters(CTFontRef f, const UniChar text[], CGGlyph glyphs[], CFIndex n) {
   bool all = f != NULL;
@@ -467,15 +468,12 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph glyphs[], const CGPoint at[], s
   CGPoint keep = CGContextGetTextPosition(c);
   for (size_t i = 0; i < n; i++) {
     if (!glyphs[i]) continue;
-    UniChar text[LONGEST];
-    size_t units = characters(f, glyphs[i], text);
     CGPoint p = CGPointApplyAffineTransform(at[i], CGContextGetTextMatrix(c));
     CGContextSaveGState(c);
     CGAffineTransform m = CGContextGetTextMatrix(c);
     CGContextSetTextMatrix(c, CGAffineTransformConcat(font(f)._apxMatrix, m));
     CGContextSetTextPosition(c, p.x, p.y);
-    if (units) ApxCGContextShowText(c, file(f), font(f).pointSize, text, units);
-    else ApxCGContextShowGlyph(c, file(f), font(f).pointSize, glyphs[i]);
+    ApxCGContextShowGlyph(c, file(f), font(f).pointSize, glyphs[i]);
     CGContextSetTextMatrix(c, m);
     CGContextRestoreGState(c);
   }
