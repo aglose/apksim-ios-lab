@@ -117,6 +117,19 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
   return [[ApxTexture alloc] initWithDescriptor:d memory:NULL heap:nil offset:0];
 }
 - (id<MTLTexture>)newSharedTextureWithDescriptor:(MTLTextureDescriptor *)d {
+- (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)s plane:(NSUInteger)plane {
+  NSString *fault = ApxTextureFault(d);
+  const GxFormat *f = apxg_format((int)d.pixelFormat);
+  if (!s) fault = fault ?: @"newTextureWithDescriptor:iosurface:plane: without a surface";
+  if (!fault && (d.mipmapLevelCount != 1 || d.arrayLength != 1 || d.depth != 1 || d.sampleCount != 1 || d.textureType != MTLTextureType2D || f->block_w != 1)) fault = @"a texture over an IOSurface has two dimensions, one level and one sample";
+  if (!fault && plane >= MAX(IOSurfaceGetPlaneCount(s), 1ul)) fault = @"newTextureWithDescriptor:iosurface:plane: the surface has no such plane";
+  size_t row = fault ? 0 : IOSurfaceGetBytesPerRowOfPlane(s, plane);
+  if (!fault && (d.width > IOSurfaceGetWidthOfPlane(s, plane) || d.height > IOSurfaceGetHeightOfPlane(s, plane) || d.width * f->bytes > row)) fault = @"a texture reaches beyond its IOSurface";
+  if (fault) ApxMetalMisuse(fault);
+  ApxTexture *t = [[ApxTexture alloc] initWithDescriptor:d bytes:IOSurfaceGetBaseAddressOfPlane(s, plane) row:row keeping:(__bridge id)s];
+  t->_surface = (__bridge IOSurface *)s, t->_plane = plane;
+  return t;
+}
   apx_gap("MTLDevice newSharedTextureWithDescriptor: textures shared between processes");
   return nil;
 }
@@ -276,7 +289,8 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
 - (BOOL)allowGPUOptimizedContents { return _shape.allowGPUOptimizedContents; }
 - (BOOL)isShareable { return NO; }
 - (MTLTextureSwizzleChannels)swizzle { return _shape.swizzle; }
-- (NSUInteger)iosurfacePlane { return 0; }
+- (IOSurfaceRef)iosurface { return (__bridge IOSurfaceRef)_surface; }
+- (NSUInteger)iosurfacePlane { return _plane; }
 - (id<MTLTexture>)parentTexture { return [_keeps isKindOfClass:ApxTexture.class] ? _keeps : nil; }
 - (NSUInteger)parentRelativeLevel { return _parentLevel; }
 - (NSUInteger)parentRelativeSlice { return _parentSlice; }
@@ -317,7 +331,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   }
   t->_parentLevel = levels.location, t->_parentSlice = slices.location;
   t->_row = 0;
-  t->_drawable = _drawable;
+  t->_drawable = _drawable, t->_surface = _surface, t->_plane = _plane;
   t.label = self.label;
   return t;
 }

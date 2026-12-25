@@ -37,6 +37,8 @@ CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef allocator, CVM
   if (usage) d.usage = usage.unsignedIntegerValue;
   ApxImageTexture *t = [ApxImageTexture new];
   t->_texture = [[ApxTexture alloc] initWithDescriptor:d bytes:at row:row keeping:(__bridge id)image];
+  ApxTexture *over = (ApxTexture *)t->_texture;
+  over->_surface = (__bridge IOSurface *)CVPixelBufferGetIOSurface(image), over->_plane = over->_surface ? plane : 0;
   *out = (CVMetalTextureRef)CFBridgingRetain(t);
   return kCVReturnSuccess;
 }

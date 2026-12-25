@@ -90,6 +90,7 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   NSMutableArray<ApxEncoderInfo *> *_parts;
   NSMutableArray *_kept;
   NSMutableSet<id<ApxDrawable>> *_drawables;
+  NSMutableSet<IOSurface *> *_surfaces;  // nil: none. Busy from the commit on, as whoever encodes may wait for one himself
   NSMutableArray<MTLCommandBufferHandler> *_onSchedule, *_onCompletion;
   dispatch_group_t _scheduled, _completed;
   BOOL _open, _committed, _linedUp;  // open: an encoder has not ended
@@ -194,10 +195,15 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   [_parts removeAllObjects];
   [_kept removeAllObjects];
 }
+  if (_committed) for (IOSurface *s in _surfaces) [s _apxWork:-1];
+  _surfaces = nil;
 - (void)_apxKeep:(id)what {
   if (!what || what == _kept.lastObject) return;
   [_kept addObject:what];
-  id<ApxDrawable> d = [what isKindOfClass:ApxTexture.class] ? ((ApxTexture *)what)->_drawable : nil;
+  if (![what isKindOfClass:ApxTexture.class]) return;
+  ApxTexture *t = what;
+  if (t->_surface) { if (!_surfaces) _surfaces = [NSMutableSet new]; [_surfaces addObject:t->_surface]; }
+  id<ApxDrawable> d = t->_drawable;
   if (d && ![_drawables containsObject:d]) { [_drawables addObject:d]; [d _apxWillBeWritten]; }
 }
 // Room for the bytes that an encoder is given, until the command buffer is gone.
@@ -224,6 +230,7 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   _committed = YES;
   [_queue _apxStart];
 }
+  for (IOSurface *s in _surfaces) [s _apxWork:1];
 - (void)_apxRun {
   for (MTLCommandBufferHandler h in _onSchedule) h(self);
   [_onSchedule removeAllObjects];

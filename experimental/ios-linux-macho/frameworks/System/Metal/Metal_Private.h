@@ -5,6 +5,7 @@
 #include <os/lock.h>
 #include "apx.h"
 #include "gpu.h"
+#import "IOSurface_Private.h"
 
 NSError *ApxMetalError(NSErrorDomain domain, NSInteger code, NSString *text);
 // Ends the app with a sentence, as Metal does for calls that its documentation forbids and that nothing sensible can come of.
@@ -48,6 +49,8 @@ void ApxMetalMisuse(NSString *what) __attribute__((noreturn));
   BOOL _framebufferOnly;
   __weak id<ApxDrawable> _drawable;
 }
+  IOSurface *_surface;  // whose memory it is, or nil
+  NSUInteger _plane;
 + (NSUInteger)sizeFor:(MTLTextureDescriptor *)d;
 - (instancetype)initWithDescriptor:(MTLTextureDescriptor *)d memory:(void *)memory heap:(id<MTLHeap>)heap offset:(NSUInteger)offset;
 - (instancetype)initWithDescriptor:(MTLTextureDescriptor *)d bytes:(void *)bytes row:(NSUInteger)row keeping:(id)owner;  // one level, someone's memory

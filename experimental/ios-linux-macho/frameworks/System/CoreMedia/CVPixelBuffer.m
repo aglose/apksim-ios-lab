@@ -1,5 +1,6 @@
-// Core Video's pixel buffers: plain memory, which nothing else shares. No textures and no IOSurfaces.
+// Core Video's pixel buffers: plain memory, or an IOSurface's when the attributes ask for one or it was made from one.
 #include "Buffer_Private.h"
+#import <IOSurface/IOSurface.h>
 #include <stdlib.h>
 
 #define S(name) const CFStringRef name = CFSTR(#name);
@@ -12,7 +13,7 @@ KEY(kCVPixelBufferExtendedPixelsBottomKey, "ExtendedPixelsBottom") KEY(kCVPixelB
 KEY(kCVPixelBufferPlaneAlignmentKey, "PlaneAlignment") KEY(kCVPixelBufferCGBitmapContextCompatibilityKey, "CGBitmapContextCompatibility")
 KEY(kCVPixelBufferCGImageCompatibilityKey, "CGImageCompatibility") KEY(kCVPixelBufferOpenGLCompatibilityKey, "OpenGLCompatibility")
 KEY(kCVPixelBufferOpenGLESCompatibilityKey, "OpenGLESCompatibility") KEY(kCVPixelBufferMetalCompatibilityKey, "MetalCompatibility")
-KEY(kCVPixelBufferIOSurfacePropertiesKey, "IOSurfaceProperties") KEY(kCVPixelBufferOpenGLESTextureCacheCompatibilityKey, "OpenGLESTextureCacheCompatibility")
+KEY(kCVPixelBufferIOSurfacePropertiesKey, "IOSurfaceProperties") KEY(kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey, "IOSurfaceCoreAnimationCompatibility") KEY(kCVPixelBufferOpenGLESTextureCacheCompatibilityKey, "OpenGLESTextureCacheCompatibility")
 KEY(kCVPixelBufferPoolMinimumBufferCountKey, "MinimumBufferCount") KEY(kCVPixelBufferPoolMaximumBufferAgeKey, "MaximumBufferAge")
 KEY(kCVPixelBufferPoolAllocationThresholdKey, "BufferPoolAllocationThreshold")
 S(kCVBufferPropagatedAttachmentsKey) S(kCVBufferNonPropagatedAttachmentsKey) S(kCVImageBufferCGColorSpaceKey) S(kCVImageBufferCleanApertureKey)
@@ -37,6 +38,7 @@ S(kCVImageBufferChromaLocation_BottomLeft) S(kCVImageBufferChromaLocation_Bottom
   size_t _width, _height, _planes, _size, _wide[4], _high[4], _row[4];
   uint8_t *_memory, *_at[4];
   void *_info;  // the record that says where the planes are
+  IOSurface *_surface;  // whose memory it is, or nil
   OSType _format;
   CVPixelBufferReleaseBytesCallback _free;
   CVPixelBufferReleasePlanarBytesCallback _freePlanes;
@@ -47,7 +49,7 @@ S(kCVImageBufferChromaLocation_BottomLeft) S(kCVImageBufferChromaLocation_Bottom
 - (void)dealloc {
   if (_free) _free(_context, _at[0]);
   if (_freePlanes) _freePlanes(_context, _memory, _size, _planes, (const void **)_at);
-  if (!_free && !_freePlanes) free(_info);
+  if (!_free && !_freePlanes && !_surface) free(_info);
 }
 @end
 @interface ApxPixelBufferPool : NSObject {
@@ -187,8 +189,24 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
     b->_size = b->_row[0] * height;
   } else return no_format(format);
   void *memory;
-  if (posix_memalign(&memory, align < 64 ? 64 : align, head + b->_size)) return kCVReturnAllocationFailed;
-  memset(memory, 0, head + b->_size);
+  NSDictionary *wanted = a[ns(kCVPixelBufferIOSurfacePropertiesKey)];
+  if (wanted) {
+    NSMutableDictionary *d = [wanted isKindOfClass:NSDictionary.class] ? [wanted mutableCopy] : [NSMutableDictionary new];
+    d[ns(kIOSurfaceWidth)] = @(width), d[ns(kIOSurfaceHeight)] = @(height), d[ns(kIOSurfacePixelFormat)] = @(format);
+    d[ns(kIOSurfaceBytesPerElement)] = @(count ? 1 : size), d[ns(kIOSurfaceBytesPerRow)] = @(b->_row[0]), d[ns(kIOSurfaceAllocSize)] = @(head + b->_size);
+    NSMutableArray *planes = [NSMutableArray new];
+    size_t from = head;
+    for (int i = 0; i < count; from += b->_row[i] * b->_high[i], i++)
+      [planes addObject:@{ns(kIOSurfacePlaneWidth): @(b->_wide[i]), ns(kIOSurfacePlaneHeight): @(b->_high[i]), ns(kIOSurfacePlaneBytesPerRow): @(b->_row[i]),
+                          ns(kIOSurfacePlaneBytesPerElement): @(each * (i && count == 2 ? 2 : 1)), ns(kIOSurfacePlaneOffset): @(from)}];
+    if (count) d[ns(kIOSurfacePlaneInfo)] = planes;
+    b->_surface = [[IOSurface alloc] initWithProperties:d];
+    if (!b->_surface) return kCVReturnAllocationFailed;
+    memory = b->_surface.baseAddress;
+  } else {
+    if (posix_memalign(&memory, align < 64 ? 64 : align, head + b->_size)) return kCVReturnAllocationFailed;
+    memset(memory, 0, head + b->_size);
+  }
   b->_info = memory;
   uint8_t *at = b->_memory = (uint8_t *)memory + head;
   CVPlanarComponentInfo *parts = memory;
@@ -199,6 +217,26 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
   *out = (CVPixelBufferRef)CFBridgingRetain(b);
   return kCVReturnSuccess;
 }
+CVReturn CVPixelBufferCreateWithIOSurface(CFAllocatorRef allocator, IOSurfaceRef surface, CFDictionaryRef attributes, CVPixelBufferRef *out) {
+  if (!out || !surface) return kCVReturnInvalidArgument;
+  *out = NULL;
+  IOSurface *s = (__bridge IOSurface *)surface;
+  if (!s.width || !s.height) return kCVReturnInvalidSize;
+  ApxPixelBuffer *b = [ApxPixelBuffer new];
+  b->_surface = s;
+  b->_width = (size_t)s.width, b->_height = (size_t)s.height;
+  b->_format = s.pixelFormat;
+  b->_planes = s.planeCount;
+  b->_size = (size_t)s.allocationSize;
+  b->_memory = b->_info = s.baseAddress;
+  for (size_t i = 0; i < (b->_planes ?: 1); i++) {
+    b->_at[i] = [s baseAddressOfPlaneAtIndex:i];
+    b->_wide[i] = (size_t)[s widthOfPlaneAtIndex:i], b->_high[i] = (size_t)[s heightOfPlaneAtIndex:i], b->_row[i] = (size_t)[s bytesPerRowOfPlaneAtIndex:i];
+  }
+  *out = (CVPixelBufferRef)CFBridgingRetain(b);
+  return kCVReturnSuccess;
+}
+IOSurfaceRef CVPixelBufferGetIOSurface(CVPixelBufferRef b) { return b ? (__bridge IOSurfaceRef)px(b)->_surface : NULL; }
 CVReturn CVPixelBufferCreateWithBytes(CFAllocatorRef allocator, size_t width, size_t height, OSType format, void *base, size_t row, CVPixelBufferReleaseBytesCallback done,
                                       void *context, CFDictionaryRef attributes, CVPixelBufferRef *out) {
   if (!out || !base) return kCVReturnInvalidArgument;
@@ -242,8 +280,16 @@ CVReturn CVPixelBufferCreateWithPlanarBytes(CFAllocatorRef allocator, size_t wid
   *out = (CVPixelBufferRef)CFBridgingRetain(b);
   return kCVReturnSuccess;
 }
-CVReturn CVPixelBufferLockBaseAddress(CVPixelBufferRef b, CVPixelBufferLockFlags flags) { return b ? kCVReturnSuccess : kCVReturnInvalidArgument; }
-CVReturn CVPixelBufferUnlockBaseAddress(CVPixelBufferRef b, CVPixelBufferLockFlags flags) { return b ? kCVReturnSuccess : kCVReturnInvalidArgument; }
+CVReturn CVPixelBufferLockBaseAddress(CVPixelBufferRef b, CVPixelBufferLockFlags flags) {
+  if (!b) return kCVReturnInvalidArgument;
+  IOSurface *s = px(b)->_surface;
+  return s && [s lockWithOptions:flags & kCVPixelBufferLock_ReadOnly ? kIOSurfaceLockReadOnly : 0 seed:NULL] ? kCVReturnError : kCVReturnSuccess;
+}
+CVReturn CVPixelBufferUnlockBaseAddress(CVPixelBufferRef b, CVPixelBufferLockFlags flags) {
+  if (!b) return kCVReturnInvalidArgument;
+  [px(b)->_surface unlockWithOptions:flags & kCVPixelBufferLock_ReadOnly ? kIOSurfaceLockReadOnly : 0 seed:NULL];
+  return kCVReturnSuccess;
+}
 size_t CVPixelBufferGetWidth(CVPixelBufferRef b) { return b ? px(b)->_width : 0; }
 size_t CVPixelBufferGetHeight(CVPixelBufferRef b) { return b ? px(b)->_height : 0; }
 OSType CVPixelBufferGetPixelFormatType(CVPixelBufferRef b) { return b ? px(b)->_format : 0; }
