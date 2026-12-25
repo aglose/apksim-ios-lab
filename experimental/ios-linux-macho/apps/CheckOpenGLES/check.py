@@ -14,8 +14,9 @@ def check(app):
         app.expect(app.gaps() == GAPS, app.gaps())
         print("CheckOpenGLES: libOSMesa.so.8 is not installed; only the refusal was checked")
         return
-    app.tap_text("Start")
-    # From the log: for seconds the main thread answers nothing, where the processor is emulated.
+    app.settle()
+    app.cmd("tap-text Start")
+    # From the log: for up to a minute the main thread answers nothing, where the processor is emulated.
     app.wait_for("what is drawn out of sight", lambda: any("] checked" in line for line in app.log), 60)
     app.wait_text("OpenGL ES works")
     app.expect(app.gaps() == set(), app.gaps())
@@ -32,6 +33,7 @@ def check(app):
     # The scene lies at (40, 80), 300 x 200: the small square a quarter of it, red above green, before the black one.
     looks("version 2", {(50, 90): BLUE, (190, 165): RED, (190, 195): GREEN, (110, 180): BLACK, (190, 120): BLACK})
     looks("version 3", {(50, 330): WHITE, (115, 420): YELLOW, (265, 420): VIOLET, (190, 420): WHITE})
+    looks("a view that got its size later", {(365, 105): GREEN})
     app.keep("drawn")
     app.tap_text("Change")
     looks("version 2 again", {(50, 90): BLUE, (190, 125): RED, (190, 235): GREEN, (110, 175): RED, (190, 112): BLACK})

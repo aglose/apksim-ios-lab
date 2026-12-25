@@ -13,7 +13,7 @@
 // Every function goes through a slot of its own. Without a context a call does nothing and answers 0, as on a device.
 // SYMBOLS-BEGIN
 #define GL_NAMES(X) \
-  X(glActiveShaderProgramEXT) X(glActiveTexture) X(glAttachShader) X(glBeginQuery) X(glBeginTransformFeedback) \
+  X(glActiveShaderProgramEXT) X(glActiveTexture) X(glAttachShader) X(glBeginQuery) X(glBeginQueryEXT) X(glBeginTransformFeedback) \
   X(glBindAttribLocation) X(glBindBuffer) X(glBindBufferBase) X(glBindBufferRange) X(glBindFramebuffer) X(glBindProgramPipelineEXT) \
   X(glBindRenderbuffer) X(glBindSampler) X(glBindTexture) X(glBindTransformFeedback) X(glBindVertexArray) X(glBindVertexArrayOES) \
   X(glBlendColor) X(glBlendEquation) X(glBlendEquationSeparate) X(glBlendFunc) X(glBlendFuncSeparate) X(glBlitFramebuffer) \
@@ -22,55 +22,56 @@
   X(glCompileShader) X(glCompressedTexImage2D) X(glCompressedTexImage3D) X(glCompressedTexSubImage2D) X(glCompressedTexSubImage3D) \
   X(glCopyBufferSubData) X(glCopyTexImage2D) X(glCopyTexSubImage2D) X(glCopyTexSubImage3D) X(glCreateProgram) X(glCreateShader) \
   X(glCreateShaderProgramvEXT) X(glCullFace) X(glDeleteBuffers) X(glDeleteFramebuffers) X(glDeleteProgram) \
-  X(glDeleteProgramPipelinesEXT) X(glDeleteQueries) X(glDeleteRenderbuffers) X(glDeleteSamplers) X(glDeleteShader) X(glDeleteSync) \
-  X(glDeleteSyncAPPLE) X(glDeleteTextures) X(glDeleteTransformFeedbacks) X(glDeleteVertexArrays) X(glDeleteVertexArraysOES) \
-  X(glDepthFunc) X(glDepthMask) X(glDepthRangef) X(glDetachShader) X(glDisable) X(glDisableVertexAttribArray) \
-  X(glDiscardFramebufferEXT) X(glDrawArrays) X(glDrawArraysInstanced) X(glDrawArraysInstancedEXT) X(glDrawBuffers) X(glDrawElements) \
-  X(glDrawElementsInstanced) X(glDrawElementsInstancedEXT) X(glDrawRangeElements) X(glEnable) X(glEnableVertexAttribArray) \
-  X(glEndQuery) X(glEndTransformFeedback) X(glFenceSync) X(glFenceSyncAPPLE) X(glFinish) X(glFlush) X(glFlushMappedBufferRange) \
-  X(glFlushMappedBufferRangeEXT) X(glFramebufferRenderbuffer) X(glFramebufferTexture2D) X(glFramebufferTextureLayer) X(glFrontFace) \
-  X(glGenBuffers) X(glGenFramebuffers) X(glGenProgramPipelinesEXT) X(glGenQueries) X(glGenRenderbuffers) X(glGenSamplers) \
-  X(glGenTextures) X(glGenTransformFeedbacks) X(glGenVertexArrays) X(glGenVertexArraysOES) X(glGenerateMipmap) X(glGetActiveAttrib) \
-  X(glGetActiveUniform) X(glGetActiveUniformBlockName) X(glGetActiveUniformBlockiv) X(glGetActiveUniformsiv) X(glGetAttachedShaders) \
-  X(glGetAttribLocation) X(glGetBooleanv) X(glGetBufferParameteri64v) X(glGetBufferParameteriv) X(glGetBufferPointerv) \
-  X(glGetBufferPointervOES) X(glGetError) X(glGetFloatv) X(glGetFragDataLocation) X(glGetFramebufferAttachmentParameteriv) \
-  X(glGetInteger64i_v) X(glGetInteger64v) X(glGetInteger64vAPPLE) X(glGetIntegeri_v) X(glGetIntegerv) X(glGetInternalformativ) \
-  X(glGetObjectLabelEXT) X(glGetProgramBinary) X(glGetProgramInfoLog) X(glGetProgramPipelineInfoLogEXT) X(glGetProgramPipelineivEXT) \
-  X(glGetProgramiv) X(glGetQueryObjectuiv) X(glGetQueryiv) X(glGetRenderbufferParameteriv) X(glGetSamplerParameterfv) \
-  X(glGetSamplerParameteriv) X(glGetShaderInfoLog) X(glGetShaderPrecisionFormat) X(glGetShaderSource) X(glGetShaderiv) \
-  X(glGetString) X(glGetStringi) X(glGetSynciv) X(glGetSyncivAPPLE) X(glGetTexParameterfv) X(glGetTexParameteriv) \
-  X(glGetTransformFeedbackVarying) X(glGetUniformBlockIndex) X(glGetUniformIndices) X(glGetUniformLocation) X(glGetUniformfv) \
-  X(glGetUniformiv) X(glGetUniformuiv) X(glGetVertexAttribIiv) X(glGetVertexAttribIuiv) X(glGetVertexAttribPointerv) \
-  X(glGetVertexAttribfv) X(glGetVertexAttribiv) X(glHint) X(glInsertEventMarkerEXT) X(glInvalidateFramebuffer) \
-  X(glInvalidateSubFramebuffer) X(glIsBuffer) X(glIsEnabled) X(glIsFramebuffer) X(glIsProgram) X(glIsProgramPipelineEXT) \
-  X(glIsQuery) X(glIsRenderbuffer) X(glIsSampler) X(glIsShader) X(glIsSync) X(glIsSyncAPPLE) X(glIsTexture) X(glIsTransformFeedback) \
-  X(glIsVertexArray) X(glIsVertexArrayOES) X(glLabelObjectEXT) X(glLineWidth) X(glLinkProgram) X(glMapBufferOES) X(glMapBufferRange) \
-  X(glMapBufferRangeEXT) X(glPauseTransformFeedback) X(glPixelStorei) X(glPolygonOffset) X(glPopGroupMarkerEXT) X(glProgramBinary) \
-  X(glProgramParameteri) X(glProgramParameteriEXT) X(glProgramUniform1fEXT) X(glProgramUniform1fvEXT) X(glProgramUniform1iEXT) \
-  X(glProgramUniform1ivEXT) X(glProgramUniform1uiEXT) X(glProgramUniform1uivEXT) X(glProgramUniform2fEXT) X(glProgramUniform2fvEXT) \
-  X(glProgramUniform2iEXT) X(glProgramUniform2ivEXT) X(glProgramUniform2uiEXT) X(glProgramUniform2uivEXT) X(glProgramUniform3fEXT) \
-  X(glProgramUniform3fvEXT) X(glProgramUniform3iEXT) X(glProgramUniform3ivEXT) X(glProgramUniform3uiEXT) X(glProgramUniform3uivEXT) \
-  X(glProgramUniform4fEXT) X(glProgramUniform4fvEXT) X(glProgramUniform4iEXT) X(glProgramUniform4ivEXT) X(glProgramUniform4uiEXT) \
-  X(glProgramUniform4uivEXT) X(glProgramUniformMatrix2fvEXT) X(glProgramUniformMatrix2x3fvEXT) X(glProgramUniformMatrix2x4fvEXT) \
-  X(glProgramUniformMatrix3fvEXT) X(glProgramUniformMatrix3x2fvEXT) X(glProgramUniformMatrix3x4fvEXT) \
-  X(glProgramUniformMatrix4fvEXT) X(glProgramUniformMatrix4x2fvEXT) X(glProgramUniformMatrix4x3fvEXT) X(glPushGroupMarkerEXT) \
-  X(glReadBuffer) X(glReadPixels) X(glReleaseShaderCompiler) X(glRenderbufferStorage) X(glRenderbufferStorageMultisample) \
-  X(glRenderbufferStorageMultisampleAPPLE) X(glResolveMultisampleFramebufferAPPLE) X(glResumeTransformFeedback) X(glSampleCoverage) \
-  X(glSamplerParameterf) X(glSamplerParameterfv) X(glSamplerParameteri) X(glSamplerParameteriv) X(glScissor) X(glShaderBinary) \
-  X(glShaderSource) X(glStencilFunc) X(glStencilFuncSeparate) X(glStencilMask) X(glStencilMaskSeparate) X(glStencilOp) \
-  X(glStencilOpSeparate) X(glTexImage2D) X(glTexImage3D) X(glTexParameterf) X(glTexParameterfv) X(glTexParameteri) \
-  X(glTexParameteriv) X(glTexStorage1DEXT) X(glTexStorage2D) X(glTexStorage2DEXT) X(glTexStorage3D) X(glTexStorage3DEXT) \
-  X(glTexSubImage2D) X(glTexSubImage3D) X(glTextureStorage1DEXT) X(glTextureStorage2DEXT) X(glTextureStorage3DEXT) \
-  X(glTransformFeedbackVaryings) X(glUniform1f) X(glUniform1fv) X(glUniform1i) X(glUniform1iv) X(glUniform1ui) X(glUniform1uiv) \
-  X(glUniform2f) X(glUniform2fv) X(glUniform2i) X(glUniform2iv) X(glUniform2ui) X(glUniform2uiv) X(glUniform3f) X(glUniform3fv) \
-  X(glUniform3i) X(glUniform3iv) X(glUniform3ui) X(glUniform3uiv) X(glUniform4f) X(glUniform4fv) X(glUniform4i) X(glUniform4iv) \
-  X(glUniform4ui) X(glUniform4uiv) X(glUniformBlockBinding) X(glUniformMatrix2fv) X(glUniformMatrix2x3fv) X(glUniformMatrix2x4fv) \
-  X(glUniformMatrix3fv) X(glUniformMatrix3x2fv) X(glUniformMatrix3x4fv) X(glUniformMatrix4fv) X(glUniformMatrix4x2fv) \
-  X(glUniformMatrix4x3fv) X(glUnmapBuffer) X(glUnmapBufferOES) X(glUseProgram) X(glUseProgramStagesEXT) X(glValidateProgram) \
-  X(glValidateProgramPipelineEXT) X(glVertexAttrib1f) X(glVertexAttrib1fv) X(glVertexAttrib2f) X(glVertexAttrib2fv) \
-  X(glVertexAttrib3f) X(glVertexAttrib3fv) X(glVertexAttrib4f) X(glVertexAttrib4fv) X(glVertexAttribDivisor) \
-  X(glVertexAttribDivisorEXT) X(glVertexAttribI4i) X(glVertexAttribI4iv) X(glVertexAttribI4ui) X(glVertexAttribI4uiv) \
-  X(glVertexAttribIPointer) X(glVertexAttribPointer) X(glViewport) X(glWaitSync) X(glWaitSyncAPPLE)
+  X(glDeleteProgramPipelinesEXT) X(glDeleteQueries) X(glDeleteQueriesEXT) X(glDeleteRenderbuffers) X(glDeleteSamplers) \
+  X(glDeleteShader) X(glDeleteSync) X(glDeleteSyncAPPLE) X(glDeleteTextures) X(glDeleteTransformFeedbacks) X(glDeleteVertexArrays) \
+  X(glDeleteVertexArraysOES) X(glDepthFunc) X(glDepthMask) X(glDepthRangef) X(glDetachShader) X(glDisable) \
+  X(glDisableVertexAttribArray) X(glDiscardFramebufferEXT) X(glDrawArrays) X(glDrawArraysInstanced) X(glDrawArraysInstancedEXT) \
+  X(glDrawBuffers) X(glDrawElements) X(glDrawElementsInstanced) X(glDrawElementsInstancedEXT) X(glDrawRangeElements) X(glEnable) \
+  X(glEnableVertexAttribArray) X(glEndQuery) X(glEndQueryEXT) X(glEndTransformFeedback) X(glFenceSync) X(glFenceSyncAPPLE) X(glFinish) \
+  X(glFlush) X(glFlushMappedBufferRange) X(glFlushMappedBufferRangeEXT) X(glFramebufferRenderbuffer) X(glFramebufferTexture2D) \
+  X(glFramebufferTextureLayer) X(glFrontFace) X(glGenBuffers) X(glGenFramebuffers) X(glGenProgramPipelinesEXT) X(glGenQueries) \
+  X(glGenQueriesEXT) X(glGenRenderbuffers) X(glGenSamplers) X(glGenTextures) X(glGenTransformFeedbacks) X(glGenVertexArrays) \
+  X(glGenVertexArraysOES) X(glGenerateMipmap) X(glGetActiveAttrib) X(glGetActiveUniform) X(glGetActiveUniformBlockName) \
+  X(glGetActiveUniformBlockiv) X(glGetActiveUniformsiv) X(glGetAttachedShaders) X(glGetAttribLocation) X(glGetBooleanv) \
+  X(glGetBufferParameteri64v) X(glGetBufferParameteriv) X(glGetBufferPointerv) X(glGetBufferPointervOES) X(glGetError) X(glGetFloatv) \
+  X(glGetFragDataLocation) X(glGetFramebufferAttachmentParameteriv) X(glGetInteger64i_v) X(glGetInteger64v) X(glGetInteger64vAPPLE) \
+  X(glGetIntegeri_v) X(glGetIntegerv) X(glGetInternalformativ) X(glGetObjectLabelEXT) X(glGetProgramBinary) X(glGetProgramInfoLog) \
+  X(glGetProgramPipelineInfoLogEXT) X(glGetProgramPipelineivEXT) X(glGetProgramiv) X(glGetQueryObjectuiv) X(glGetQueryObjectuivEXT) \
+  X(glGetQueryiv) X(glGetQueryivEXT) X(glGetRenderbufferParameteriv) X(glGetSamplerParameterfv) X(glGetSamplerParameteriv) \
+  X(glGetShaderInfoLog) X(glGetShaderPrecisionFormat) X(glGetShaderSource) X(glGetShaderiv) X(glGetString) X(glGetStringi) \
+  X(glGetSynciv) X(glGetSyncivAPPLE) X(glGetTexParameterfv) X(glGetTexParameteriv) X(glGetTransformFeedbackVarying) \
+  X(glGetUniformBlockIndex) X(glGetUniformIndices) X(glGetUniformLocation) X(glGetUniformfv) X(glGetUniformiv) X(glGetUniformuiv) \
+  X(glGetVertexAttribIiv) X(glGetVertexAttribIuiv) X(glGetVertexAttribPointerv) X(glGetVertexAttribfv) X(glGetVertexAttribiv) \
+  X(glHint) X(glInsertEventMarkerEXT) X(glInvalidateFramebuffer) X(glInvalidateSubFramebuffer) X(glIsBuffer) X(glIsEnabled) \
+  X(glIsFramebuffer) X(glIsProgram) X(glIsProgramPipelineEXT) X(glIsQuery) X(glIsQueryEXT) X(glIsRenderbuffer) X(glIsSampler) \
+  X(glIsShader) X(glIsSync) X(glIsSyncAPPLE) X(glIsTexture) X(glIsTransformFeedback) X(glIsVertexArray) X(glIsVertexArrayOES) \
+  X(glLabelObjectEXT) X(glLineWidth) X(glLinkProgram) X(glMapBufferOES) X(glMapBufferRange) X(glMapBufferRangeEXT) \
+  X(glPauseTransformFeedback) X(glPixelStorei) X(glPolygonOffset) X(glPopGroupMarkerEXT) X(glProgramBinary) X(glProgramParameteri) \
+  X(glProgramParameteriEXT) X(glProgramUniform1fEXT) X(glProgramUniform1fvEXT) X(glProgramUniform1iEXT) X(glProgramUniform1ivEXT) \
+  X(glProgramUniform1uiEXT) X(glProgramUniform1uivEXT) X(glProgramUniform2fEXT) X(glProgramUniform2fvEXT) X(glProgramUniform2iEXT) \
+  X(glProgramUniform2ivEXT) X(glProgramUniform2uiEXT) X(glProgramUniform2uivEXT) X(glProgramUniform3fEXT) X(glProgramUniform3fvEXT) \
+  X(glProgramUniform3iEXT) X(glProgramUniform3ivEXT) X(glProgramUniform3uiEXT) X(glProgramUniform3uivEXT) X(glProgramUniform4fEXT) \
+  X(glProgramUniform4fvEXT) X(glProgramUniform4iEXT) X(glProgramUniform4ivEXT) X(glProgramUniform4uiEXT) X(glProgramUniform4uivEXT) \
+  X(glProgramUniformMatrix2fvEXT) X(glProgramUniformMatrix2x3fvEXT) X(glProgramUniformMatrix2x4fvEXT) X(glProgramUniformMatrix3fvEXT) \
+  X(glProgramUniformMatrix3x2fvEXT) X(glProgramUniformMatrix3x4fvEXT) X(glProgramUniformMatrix4fvEXT) \
+  X(glProgramUniformMatrix4x2fvEXT) X(glProgramUniformMatrix4x3fvEXT) X(glPushGroupMarkerEXT) X(glReadBuffer) X(glReadPixels) \
+  X(glReleaseShaderCompiler) X(glRenderbufferStorage) X(glRenderbufferStorageMultisample) X(glRenderbufferStorageMultisampleAPPLE) \
+  X(glResolveMultisampleFramebufferAPPLE) X(glResumeTransformFeedback) X(glSampleCoverage) X(glSamplerParameterf) \
+  X(glSamplerParameterfv) X(glSamplerParameteri) X(glSamplerParameteriv) X(glScissor) X(glShaderBinary) X(glShaderSource) \
+  X(glStencilFunc) X(glStencilFuncSeparate) X(glStencilMask) X(glStencilMaskSeparate) X(glStencilOp) X(glStencilOpSeparate) \
+  X(glTexImage2D) X(glTexImage3D) X(glTexParameterf) X(glTexParameterfv) X(glTexParameteri) X(glTexParameteriv) X(glTexStorage1DEXT) \
+  X(glTexStorage2D) X(glTexStorage2DEXT) X(glTexStorage3D) X(glTexStorage3DEXT) X(glTexSubImage2D) X(glTexSubImage3D) \
+  X(glTextureStorage1DEXT) X(glTextureStorage2DEXT) X(glTextureStorage3DEXT) X(glTransformFeedbackVaryings) X(glUniform1f) \
+  X(glUniform1fv) X(glUniform1i) X(glUniform1iv) X(glUniform1ui) X(glUniform1uiv) X(glUniform2f) X(glUniform2fv) X(glUniform2i) \
+  X(glUniform2iv) X(glUniform2ui) X(glUniform2uiv) X(glUniform3f) X(glUniform3fv) X(glUniform3i) X(glUniform3iv) X(glUniform3ui) \
+  X(glUniform3uiv) X(glUniform4f) X(glUniform4fv) X(glUniform4i) X(glUniform4iv) X(glUniform4ui) X(glUniform4uiv) \
+  X(glUniformBlockBinding) X(glUniformMatrix2fv) X(glUniformMatrix2x3fv) X(glUniformMatrix2x4fv) X(glUniformMatrix3fv) \
+  X(glUniformMatrix3x2fv) X(glUniformMatrix3x4fv) X(glUniformMatrix4fv) X(glUniformMatrix4x2fv) X(glUniformMatrix4x3fv) \
+  X(glUnmapBuffer) X(glUnmapBufferOES) X(glUseProgram) X(glUseProgramStagesEXT) X(glValidateProgram) X(glValidateProgramPipelineEXT) \
+  X(glVertexAttrib1f) X(glVertexAttrib1fv) X(glVertexAttrib2f) X(glVertexAttrib2fv) X(glVertexAttrib3f) X(glVertexAttrib3fv) \
+  X(glVertexAttrib4f) X(glVertexAttrib4fv) X(glVertexAttribDivisor) X(glVertexAttribDivisorEXT) X(glVertexAttribI4i) \
+  X(glVertexAttribI4iv) X(glVertexAttribI4ui) X(glVertexAttribI4uiv) X(glVertexAttribIPointer) X(glVertexAttribPointer) X(glViewport) \
+  X(glWaitSync) X(glWaitSyncAPPLE)
 // SYMBOLS-END
 static long no_context(void) { return 0; }
 #define X(n) \
@@ -95,7 +96,9 @@ void *apx_gl_stub(const char *name) {
   X(glShaderSource) X(glTexImage2D) X(glCompressedTexImage2D) X(glTexSubImage2D) X(glTexImage3D) X(glTexSubImage3D) X(glCompressedTexSubImage3D) X(glBlitFramebuffer) \
   X(glTexStorage2D) X(glRenderbufferStorage) X(glRenderbufferStorageMultisample) X(glGetString) X(glGetStringi) X(glGetIntegerv) X(glGetFloatv) \
   X(glEnable) X(glGetFramebufferAttachmentParameteriv) X(glGetRenderbufferParameteriv) X(glBindRenderbuffer) X(glCreateShader) \
-  X(glCompileShader) X(glCreateProgram) X(glProgramParameteri) X(glGetShaderiv) X(glAttachShader) X(glLinkProgram) X(glDetachShader) X(glDeleteShader)
+  X(glCompileShader) X(glCreateProgram) X(glProgramParameteri) X(glGetShaderiv) X(glAttachShader) X(glLinkProgram) X(glDetachShader) X(glDeleteShader) \
+  X(glBindTexture) X(glTexStorage1D) X(glTexStorage3D) X(glFramebufferTexture2D) X(glBindFramebuffer) X(glFlush) X(glFinish)
+void glTexStorage1D(GLenum target, GLsizei levels, GLenum in, GLsizei w);  // not in OpenGL ES without an extension
 #define X(n) static typeof(&n) real_##n;
 REAL(X)
 #undef X
@@ -178,6 +181,29 @@ static void sh_glTexSubImage2D(GLenum t, GLint level, GLint x, GLint y, GLsizei 
   real_glTexSubImage2D(t, level, x, y, w, h, format, type_of(type), p);
 }
 static void sh_glTexStorage2D(GLenum t, GLsizei levels, GLenum in, GLsizei w, GLsizei h) { real_glTexStorage2D(t, levels, (GLenum)inside((GLint)in, 0), w, h); }
+// The desktop's functions without EXT take no target.
+static GLint texture_at(GLenum t, GLuint name) {  // binds it, and tells what was bound
+  GLint before = 0;
+  real_glGetIntegerv(t == GL_TEXTURE_2D ? GL_TEXTURE_BINDING_2D : t == GL_TEXTURE_3D ? GL_TEXTURE_BINDING_3D : t == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_BINDING_CUBE_MAP
+                     : t == GL_TEXTURE_2D_ARRAY ? GL_TEXTURE_BINDING_2D_ARRAY : 0x8068 /* GL_TEXTURE_BINDING_1D */, &before);
+  real_glBindTexture(t, name);
+  return before;
+}
+static void sh_glTextureStorage1DEXT(GLuint name, GLenum t, GLsizei levels, GLenum in, GLsizei w) {
+  GLint before = texture_at(t, name);
+  real_glTexStorage1D(t, levels, (GLenum)inside((GLint)in, 0), w);
+  real_glBindTexture(t, (GLuint)before);
+}
+static void sh_glTextureStorage2DEXT(GLuint name, GLenum t, GLsizei levels, GLenum in, GLsizei w, GLsizei h) {
+  GLint before = texture_at(t, name);
+  sh_glTexStorage2D(t, levels, in, w, h);
+  real_glBindTexture(t, (GLuint)before);
+}
+static void sh_glTextureStorage3DEXT(GLuint name, GLenum t, GLsizei levels, GLenum in, GLsizei w, GLsizei h, GLsizei d) {
+  GLint before = texture_at(t, name);
+  real_glTexStorage3D(t, levels, (GLenum)inside((GLint)in, 0), w, h, d);
+  real_glBindTexture(t, (GLuint)before);
+}
 static void sh_glRenderbufferStorage(GLenum t, GLenum in, GLsizei w, GLsizei h) { real_glRenderbufferStorage(t, (GLenum)inside((GLint)in, 0), w, h); }
 static void sh_glRenderbufferStorageMultisample(GLenum t, GLsizei n, GLenum in, GLsizei w, GLsizei h) {
   real_glRenderbufferStorageMultisample(t, n, (GLenum)inside((GLint)in, 0), w, h);
@@ -217,6 +243,37 @@ static void sh_glResolveMultisampleFramebufferAPPLE(void) {
   if (w && h) real_glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 }
 static void nothing(void) {}  // labels and markers for a debugger
+static void sh_glGetObjectLabelEXT(GLenum type, GLuint name, GLsizei room, GLsizei *length, GLchar *label) {
+  (void)type, (void)name;
+  if (length) *length = 0;
+  if (label && room > 0) *label = 0;
+}
+
+// For those who have to know which textures are drawn into (frameworks/OpenGLES/TextureCache.m).
+static _Atomic(ApxGlWatch) watch;
+void apx_gl_set_watch(ApxGlWatch fn) { watch = fn; }
+static void sh_glFramebufferTexture2D(GLenum t, GLenum at, GLenum kind, GLuint name, GLint level) {
+  real_glFramebufferTexture2D(t, at, kind, name, level);
+  ApxGlWatch fn = watch;
+  if (!fn || t == GL_READ_FRAMEBUFFER) return;
+  GLint frame = 0;
+  real_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &frame);
+  fn(APX_GL_ATTACHED, (GLuint)frame, at, level ? 0 : name);
+}
+static void sh_glBindFramebuffer(GLenum t, GLuint name) {
+  real_glBindFramebuffer(t, name);
+  ApxGlWatch fn = watch;
+  if (fn && t != GL_READ_FRAMEBUFFER) fn(APX_GL_BOUND, name, 0, 0);
+}
+static void drawn(void) {
+  ApxGlWatch fn = watch;
+  GLint frame = 0;
+  if (!fn) return;
+  real_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &frame);
+  fn(APX_GL_FLUSHED, (GLuint)frame, 0, 0);
+}
+static void sh_glFlush(void) { real_glFlush(); drawn(); }
+static void sh_glFinish(void) { real_glFinish(); drawn(); }
 
 // What the context says of itself.
 static const char *const EXTENSIONS[] = {
@@ -251,6 +308,8 @@ static const struct { const char *name; void *fn; } own[] = {
     S(glShaderSource), S(glCreateShaderProgramvEXT), S(glTexImage2D), S(glTexSubImage2D), S(glCompressedTexImage2D), S(glTexStorage2D), S(glTexImage3D), S(glTexSubImage3D),
     S(glCompressedTexSubImage3D), S(glBlitFramebuffer), S(glRenderbufferStorage), S(glRenderbufferStorageMultisample),
     S(glResolveMultisampleFramebufferAPPLE), S(glGetString), S(glGetStringi), S(glGetIntegerv), S(glGetFloatv),
+    S(glTextureStorage1DEXT), S(glTextureStorage2DEXT), S(glTextureStorage3DEXT), S(glGetObjectLabelEXT), S(glFramebufferTexture2D), S(glBindFramebuffer),
+    S(glFlush), S(glFinish),
     {"glTexStorage2DEXT", (void *)sh_glTexStorage2D}, {"glRenderbufferStorageMultisampleAPPLE", (void *)sh_glRenderbufferStorageMultisample},
     {"glDiscardFramebufferEXT", NULL}, {"glLabelObjectEXT", (void *)nothing}, {"glInsertEventMarkerEXT", (void *)nothing},
     {"glPushGroupMarkerEXT", (void *)nothing}, {"glPopGroupMarkerEXT", (void *)nothing}};

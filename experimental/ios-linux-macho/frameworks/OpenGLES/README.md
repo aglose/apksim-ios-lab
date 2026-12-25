@@ -34,9 +34,11 @@ arm64 machine.
 
 - `EAGLContext` for versions 2 and 3, share groups, contexts on several threads; `CAEAGLLayer` with its three colour formats. Presenting
   reads the renderbuffer back into a picture that becomes the layer's contents.
-- The functions of OpenGL ES 3.0 and those of the extensions in `ES2/glext.h`, 323 in all, and shaders in GLSL ES 1.00 and 3.00.
+- The functions of OpenGL ES 3.0 and those of the extensions in `ES2/glext.h`, 330 in all, and shaders in GLSL ES 1.00 and 3.00.
 - `GLKView` with depth, stencil, four samples and `snapshot`, and `GLKViewController`.
-- `CVOpenGLESTextureCache`: a texture gets a **copy** of the pixel buffer. Drawing into the texture does not reach the buffer.
+- `CVOpenGLESTextureCache`: a texture gets a **copy** of the pixel buffer. What is drawn into the texture through a framebuffer is written to the buffer
+  by `glFlush` and `glFinish` (which each read such a texture back as long as its framebuffer is bound); without one of them it is not there. What is written to
+  the buffer after the texture was made does not reach the texture: an app has to ask the cache for another one, as most do for each picture.
 
 OSMesa has contexts of desktop OpenGL 3.3 only. `gles.c` holds what differs: shaders without a `#version`, formats in BGRA and unsized
 floats, what the context says of itself, the older extensions, and four functions with several arguments on the stack, which Darwin packs

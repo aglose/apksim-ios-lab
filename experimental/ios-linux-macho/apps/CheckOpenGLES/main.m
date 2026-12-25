@@ -223,6 +223,48 @@ static void check_values(EAGLContext *three) {
   CHECK((c >> 24) == 0x80 && (c >> 16 & 255) == 0x10, "%x", c);
   FINE();
 
+  // Whether anything of a drawing could be seen, by the names that OpenGL ES 2 has for it.
+  GLuint query = 0, some = 0;
+  CHECK(strstr((const char *)glGetString(GL_EXTENSIONS), "GL_EXT_occlusion_query_boolean"));
+  glGenQueriesEXT(1, &query);
+  CHECK(query);
+  for (int hidden = 0; hidden < 2 && query; hidden++) {
+    GLint open = 0;
+    if (hidden) glEnable(GL_SCISSOR_TEST), glScissor(0, 0, 0, 0);
+    glBeginQueryEXT(GL_ANY_SAMPLES_PASSED_EXT, query);
+    glGetQueryivEXT(GL_ANY_SAMPLES_PASSED_EXT, GL_CURRENT_QUERY_EXT, &open);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glEndQueryEXT(GL_ANY_SAMPLES_PASSED_EXT);
+    CHECK(open == (GLint)query && glIsQueryEXT(query));
+    GLuint ready = 0;
+    for (int i = 0; i < 1000000 && !ready; i++) glGetQueryObjectuivEXT(query, GL_QUERY_RESULT_AVAILABLE_EXT, &ready);
+    glGetQueryObjectuivEXT(query, GL_QUERY_RESULT_EXT, &some);
+    CHECK(ready && !some == hidden, "%u %u", ready, some);
+  }
+  glDisable(GL_SCISSOR_TEST);
+  glDeleteQueriesEXT(1, &query);
+  CHECK(!glIsQueryEXT(query));
+  FINE();
+  // Storage for a texture that is not bound.
+  GLuint stored[2];
+  glGenTextures(2, stored);
+  glTextureStorage2DEXT(stored[0], GL_TEXTURE_2D, 1, GL_RGBA8, 2, 2);
+  glTextureStorage3DEXT(stored[1], GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, 2, 2, 3);
+  FINE();
+  GLint bound = 0;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+  CHECK((GLuint)bound == half);
+  glBindFramebuffer(GL_FRAMEBUFFER, reads);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, stored[0], 0);
+  CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, stored[1], 0, 2);
+  CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  GLchar label[8] = "before";
+  GLsizei length = 5;
+  glGetObjectLabelEXT(GL_PROGRAM_OBJECT_EXT, scale, sizeof label, &length, label);
+  CHECK(!length && !label[0]);
+  FINE();
+
   // A plane of a camera's picture, whose rows are longer than they need to be.
   CVPixelBufferRef camera = NULL;
   CVOpenGLESTextureCacheRef cache = NULL;
@@ -235,6 +277,36 @@ static void check_values(EAGLContext *three) {
   glBindFramebuffer(GL_FRAMEBUFFER, reads);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, CVOpenGLESTextureGetName(plane), 0);
   CHECK(pixel(0, 0) == 0x03020104 && pixel(0, 1) == 0x07060508, "%x %x", pixel(0, 0), pixel(0, 1));
+  // What is drawn into the texture is in the picture's memory after glFinish, and only what belongs to it was written.
+  glClearColor(1, 0.4f, 0.2f, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glFinish();
+  const uint8_t want[8] = {51, 102, 255, 255, 51, 102, 255, 255};
+  CHECK(!memcmp(rows[0], want, 8) && !memcmp(rows[1], want, 8) && !rows[0][8] && !rows[1][8], "%d %d %d %d, %d", rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[0][8]);
+  GLint back = 0;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &back);
+  CHECK((GLuint)back == reads);
+  glBindFramebuffer(GL_FRAMEBUFFER, big);  // drawn into something else, so what the app writes stays
+  glFlush();
+  memset(rows, 9, sizeof rows);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glFlush();
+  CHECK(rows[0][0] == 9);
+  // Another thread lets go of a texture while this one draws. It is deleted here, later.
+  CVOpenGLESTextureRef other = NULL;
+  CHECK(!CVOpenGLESTextureCacheCreateTextureFromImage(NULL, cache, camera, NULL, GL_TEXTURE_2D, GL_RGBA, 2, 2, GL_BGRA, GL_UNSIGNED_BYTE, 0, &other) && other);
+  GLuint name = CVOpenGLESTextureGetName(other);
+  dispatch_group_t work = dispatch_group_create();
+  dispatch_group_async(work, dispatch_get_global_queue(0, 0), ^{
+    CFRelease(other);
+    CHECK(!EAGLContext.currentContext);
+  });
+  dispatch_group_wait(work, DISPATCH_TIME_FOREVER);
+  CHECK(glIsTexture(name));
+  CVOpenGLESTextureCacheFlush(cache, 0);
+  CHECK(!glIsTexture(name) && glIsTexture(CVOpenGLESTextureGetName(plane)));
+  CFRelease(plane);
+  FINE();
   CHECK(CVOpenGLESTextureCacheCreateTextureFromImage(NULL, cache, camera, NULL, GL_TEXTURE_2D, GL_RGBA, 9, 2, GL_BGRA, GL_UNSIGNED_BYTE, 0, &plane) != 0 && !plane);
   FINE();
   CFRelease(cache);
@@ -299,6 +371,35 @@ static void check_sharing(void) {
   CHECK(!EAGLContext.currentContext && ![a presentRenderbuffer:GL_RENDERBUFFER]);
 }
 
+// A group goes on when its first context is gone.
+static void check_group(void) {
+  EAGLContext *second;
+  @autoreleasepool {
+    EAGLContext *first = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
+    second = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2 sharegroup:first.sharegroup];
+  }
+  EAGLContext *third = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2 sharegroup:second.sharegroup];
+  CHECK(third && ![[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3 sharegroup:second.sharegroup]);
+  GLuint made = 0;
+  [EAGLContext setCurrentContext:second];
+  glGenTextures(1, &made);
+  glBindTexture(GL_TEXTURE_2D, made);
+  glFlush();
+  [EAGLContext setCurrentContext:third];
+  CHECK(made && glIsTexture(made));
+  [EAGLContext setCurrentContext:nil];
+}
+
+// ---- A view that has no size at first ----
+@interface Late : NSObject <GLKViewDelegate>
+@end
+@implementation Late
+- (void)glkView:(GLKView *)view drawInRect:(CGRect)rect {
+  glClearColor(0, 1, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+}
+@end
+
 // ---- A controller that draws by itself ----
 @interface Player : GLKViewController
 @property int updates;
@@ -340,6 +441,7 @@ static void check_sharing(void) {
   GLKView *_view;
   Painter *_painter;
   UILabel *_says;
+  Late *_late;
 }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
   _window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
@@ -392,7 +494,13 @@ static void check_sharing(void) {
   NSArray<void (^)(void)> *steps = @[
     ^{ [self->_scene render:0.25f]; },
     ^{ check_values([[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3]); },
-    ^{ check_sharing(); },
+    ^{ check_sharing(); check_group(); },
+    ^{
+      GLKView *view = [[GLKView alloc] initWithFrame:CGRectZero context:[[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2]];
+      view.delegate = self->_late = [Late new];
+      [self->_window.rootViewController.view addSubview:view];
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ view.frame = CGRectMake(350, 90, 30, 30); });
+    },
     ^{
       CHECK(!self->_painter.drawn);
       UIImage *taken = self->_view.snapshot;

@@ -139,6 +139,16 @@ void glGetSyncivAPPLE(GLsync sync, GLenum pname, GLsizei count, GLsizei *length,
 #define GL_EXT_occlusion_query_boolean 1
 #define GL_ANY_SAMPLES_PASSED_EXT 0x8C2F
 #define GL_ANY_SAMPLES_PASSED_CONSERVATIVE_EXT 0x8D6A
+#define GL_CURRENT_QUERY_EXT 0x8865
+#define GL_QUERY_RESULT_EXT 0x8866
+#define GL_QUERY_RESULT_AVAILABLE_EXT 0x8867
+void glGenQueriesEXT(GLsizei n, GLuint *ids);
+void glDeleteQueriesEXT(GLsizei n, const GLuint *ids);
+GLboolean glIsQueryEXT(GLuint id);
+void glBeginQueryEXT(GLenum target, GLuint id);
+void glEndQueryEXT(GLenum target);
+void glGetQueryivEXT(GLenum target, GLenum pname, GLint *params);
+void glGetQueryObjectuivEXT(GLuint id, GLenum pname, GLuint *params);
 #define GL_EXT_separate_shader_objects 1
 #define GL_ACTIVE_PROGRAM_EXT 0x8259
 #define GL_VERTEX_SHADER_BIT_EXT 0x00000001

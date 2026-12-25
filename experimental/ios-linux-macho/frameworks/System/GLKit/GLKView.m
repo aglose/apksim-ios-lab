@@ -1,10 +1,7 @@
 // GLKView and GLKViewController over EAGLContext.
 #import <GLKit/GLKit.h>
+#import "../../OpenGLES/EAGL_Private.h"
 #include "apx.h"
-
-@interface EAGLContext (ApxPixels)
-- (CGImageRef)apxCopyRenderbuffer:(GLuint)name opaque:(BOOL)opaque CF_RETURNS_RETAINED;
-@end
 
 @implementation GLKView {
   GLuint _frame, _color, _depth, _samples, _sampled;  // _samples: the framebuffer that is drawn to with multisampling, _sampled its colours
@@ -129,7 +126,7 @@ FORMAT(ColorFormat, format) FORMAT(DepthFormat, format) FORMAT(StencilFormat, fo
 - (void)setNeedsDisplayInRect:(CGRect)rect { if (_enableSetNeedsDisplay) [super setNeedsDisplayInRect:rect]; }
 - (void)layoutSubviews {
   [super layoutSubviews];
-  if (_frame && (_wide != self.drawableWidth || _high != self.drawableHeight)) [self setNeedsDisplay];
+  if (_wide != self.drawableWidth || _high != self.drawableHeight) [self setNeedsDisplay];  // also when there was no room to draw in until now
 }
 - (UIImage *)snapshot {
   CGImageRef image = [self apxDraw] ? [_context apxCopyRenderbuffer:_color opaque:self.opaque] : NULL;

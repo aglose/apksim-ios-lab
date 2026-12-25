@@ -1,11 +1,12 @@
 // EAGLContext and CAEAGLLayer over runtime/gles.c. A renderbuffer whose storage is a layer's gets its size, and presenting it reads
 // the pixels back into a picture that becomes the layer's contents.
 #import <OpenGLES/ES2/glext.h>
-#import <OpenGLES/ES3/gl.h>
 #import <QuartzCore/CAEAGLLayer.h>
+#import "EAGL_Private.h"
 #import "QuartzCore_Private.h"
 #include "apx.h"
 #include <pthread.h>
+#include <stdatomic.h>
 
 // GUESS: the text of these, which an app has no reason to look at.
 NSString *const kEAGLColorFormatRGBA8 = @"EAGLColorFormatRGBA8", *const kEAGLColorFormatRGB565 = @"EAGLColorFormat565",
@@ -19,11 +20,26 @@ NSString *const kEAGLColorFormatRGBA8 = @"EAGLColorFormatRGBA8", *const kEAGLCol
 @implementation EAGLSharegroup {
  @package
   NSMapTable<NSNumber *, CALayer *> *_layers;  // of the renderbuffers that have their storage from one
-  __weak EAGLContext *_first;                  // Mesa shares with a context; those that share already keep each other's objects
+  NSHashTable<EAGLContext *> *_members;        // the ones alive: Mesa shares with a context, and those that share keep each other's objects
+  NSMutableIndexSet *_gone;                    // textures to be deleted
+  atomic_bool _some;
 }
 - (instancetype)init {
-  if ((self = [super init])) _layers = [NSMapTable strongToWeakObjectsMapTable];
+  if ((self = [super init])) _layers = [NSMapTable strongToWeakObjectsMapTable], _members = [NSHashTable weakObjectsHashTable], _gone = [NSMutableIndexSet indexSet];
   return self;
+}
+- (void)_apxDelete:(GLuint)texture {
+  if (EAGLContext.currentContext.sharegroup == self) {
+    glDeleteTextures(1, &texture);
+    return;
+  }
+  @synchronized(self) { [_gone addIndex:texture], _some = true; }
+}
+- (void)_apxSweep {
+  if (!_some || EAGLContext.currentContext.sharegroup != self) return;
+  NSIndexSet *all;
+  @synchronized(self) { all = [_gone copy], [_gone removeAllIndexes], _some = false; }
+  [all enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) { glDeleteTextures(1, (GLuint[]){(GLuint)i}); }];
 }
 @end
 
@@ -43,12 +59,16 @@ static void let_go(void *context) {
 }
 - (instancetype)initWithAPI:(EAGLRenderingAPI)api sharegroup:(EAGLSharegroup *)group {
   if (!(self = [super init])) return nil;
-  EAGLContext *other = group ? group->_first : nil;
-  if (other && other->_API != api) return nil;
-  if (!(_gl = apx_gl_create((int)api, other ? other->_gl : NULL))) return nil;
+  if (!group) group = [EAGLSharegroup new];
+  @synchronized(group) {
+    EAGLContext *other = group->_members.allObjects.firstObject;
+    if (other && other->_API != api) return nil;
+    if (!(_gl = apx_gl_create((int)api, other ? other->_gl : NULL))) return nil;
+    if (!other) [group->_layers removeAllObjects], [group->_gone removeAllIndexes];  // what those names meant went with the last context
+    [group->_members addObject:self];
+  }
   _API = api;
-  _sharegroup = group ?: [EAGLSharegroup new];
-  if (!other) _sharegroup->_first = self;
+  _sharegroup = group;
   return self;
 }
 - (instancetype)initWithAPI:(EAGLRenderingAPI)api {
@@ -63,6 +83,7 @@ static void let_go(void *context) {
   if (!apx_gl_make_current(context ? context->_gl : NULL)) return NO;
   pthread_setspecific(current, context ? CFBridgingRetain(context) : NULL);
   if (before) CFRelease(before);
+  if (context) [context->_sharegroup _apxSweep];
   return YES;
 }
 
@@ -89,28 +110,33 @@ static void let_go(void *context) {
 }
 
 static void free_pixels(void *info, const void *data, size_t size) { (void)info; (void)size; free((void *)data); }
-// The renderbuffer that is bound, from the top down. The app's state is as it was afterwards.
-- (CGImageRef)apxCopyRenderbuffer:(GLuint)name opaque:(BOOL)opaque CF_RETURNS_RETAINED {
-  GLint w = 0, h = 0, reads = 0, pack = 0, state[4], buffer = 0;
+- (void)_apxRead:(GLenum)kind name:(GLuint)name width:(GLint)w height:(GLint)h format:(GLenum)format type:(GLenum)type row:(GLint)row to:(void *)pixels {
+  GLint reads = 0, pack = 0, state[4], buffer = 0;
   static const GLenum STATE[4] = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
-  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &w);
-  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &h);
-  uint8_t *pixels = w > 0 && h > 0 ? malloc((size_t)w * (size_t)h * 4) : NULL;
-  if (!pixels) return NULL;
   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &reads);
   glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
-  for (int i = 0; i < 4; i++) { glGetIntegerv(STATE[i], &state[i]); glPixelStorei(STATE[i], i ? 0 : 4); }
+  for (int i = 0; i < 4; i++) { glGetIntegerv(STATE[i], &state[i]); glPixelStorei(STATE[i], i == 0 ? 1 : i == 1 ? row : 0); }
   if (pack) glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
   if (!_reader) glGenFramebuffers(1, &_reader);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, _reader);
-  glFramebufferRenderbuffer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, name);
+  if (kind == GL_RENDERBUFFER) glFramebufferRenderbuffer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, name);
+  else glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, kind, name, 0);
   glGetIntegerv(GL_READ_BUFFER, &buffer);
   if (buffer != GL_COLOR_ATTACHMENT0) glReadBuffer(GL_COLOR_ATTACHMENT0);
-  glReadPixels(0, 0, w, h, GL_BGRA_EXT, GL_UNSIGNED_BYTE, pixels);
+  glReadPixels(0, 0, w, h, format, type, pixels);
   glFramebufferRenderbuffer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, 0);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)reads);
   if (pack) glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)pack);
   for (int i = 0; i < 4; i++) glPixelStorei(STATE[i], state[i]);
+}
+// The renderbuffer that is bound, from the top down.
+- (CGImageRef)apxCopyRenderbuffer:(GLuint)name opaque:(BOOL)opaque CF_RETURNS_RETAINED {
+  GLint w = 0, h = 0;
+  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &w);
+  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &h);
+  uint8_t *pixels = w > 0 && h > 0 ? malloc((size_t)w * (size_t)h * 4) : NULL;
+  if (!pixels) return NULL;
+  [self _apxRead:GL_RENDERBUFFER name:name width:w height:h format:GL_BGRA_EXT type:GL_UNSIGNED_BYTE row:0 to:pixels];
   size_t row = (size_t)w * 4;
   uint8_t *line = malloc(row);
   for (GLint y = 0; y < h / 2; y++) {
@@ -132,6 +158,7 @@ static void free_pixels(void *info, const void *data, size_t size) { (void)info;
   CAEAGLLayer *layer = nil;
   if (name) @synchronized (_sharegroup) { layer = (CAEAGLLayer *)[_sharegroup->_layers objectForKey:@(name)]; }
   if (!layer) return NO;
+  [_sharegroup _apxSweep];
   CGImageRef image = [self apxCopyRenderbuffer:(GLuint)name opaque:layer.opaque];
   if (!image) return NO;
   id picture = CFBridgingRelease(image);
