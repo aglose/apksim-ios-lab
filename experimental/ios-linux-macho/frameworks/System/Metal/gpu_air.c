@@ -649,8 +649,8 @@ static bool known(LlCall *c) {
   static const char *const other[][2] = {{"fmin3", "min3"}, {"fmax3", "max3"}, {"fmedian3", "median3"}, {"abs_diff", "absdiff"}, {"add_sat", "addsat"}, {"sub_sat", "subsat"}, {"mul_hi", "mulhi"}};
   for (size_t k = 0; k < sizeof other / sizeof *other; k++) if (!strcmp(n.name, other[k][0])) strcpy(n.name, other[k][1]);
   if (!strcmp(n.name, "pack") || !strcmp(n.name, "unpack")) {  // pack.unorm4x8.srgb.v4f32, pack.unorm.rgb565.v3f16
-    bool in = n.name[0] == 'p', half = (in ? c->arg_types : c->result_types)[0].kind == LL_HALF;
     if (n.n < 2 || !c->nargs || !c->nresult) return false;
+    bool in = n.name[0] == 'p', half = (in ? c->arg_types : c->result_types)[0].kind == LL_HALF;
     char kind[40];
     if (n.n == 2) snprintf(kind, sizeof kind, "%s", n.parts[0]);
     else if (!strcmp(n.parts[1], "srgb")) snprintf(kind, sizeof kind, in ? "srgb_%s" : "%s_srgb", n.parts[0]);

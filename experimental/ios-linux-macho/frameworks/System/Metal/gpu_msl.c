@@ -1076,6 +1076,7 @@ static int target(G *g) {
   if (g->p->nblocks >= GX_MAX_BLOCKS) FAILG("a function of too many blocks");
   return apxg_block(g->p);
 }
+static void aim(G *g, int jump, int block) { g->p->insts[jump].i = block; }  // a function, as what gives the block may move the instructions
 static Val operators(G *g, int level);
 // `x` decides whether what follows is worked out; `other` is the result where it is not (NULL: the second half of ?: gives it).
 static Val logic(G *g, int x, bool and) {
@@ -1402,7 +1403,7 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
   if (IS("discard_fragment")) { apxg_emit(g->p, (GxInst){.op = GX_KILL}); *out = nothing(g); return true; }
   if (IS("threadgroup_barrier") || IS("simdgroup_barrier")) {
     int b = apxg_emit(g->p, (GxInst){.op = GX_BARRIER});
-    g->p->insts[b].i = target(g);
+    aim(g, b, target(g));
     *out = nothing(g);
     return true;
   }
@@ -2147,7 +2148,7 @@ static void statement_(G *g) {
     int over = -1;
     if (is(tok(l), "else")) over = jump(g);
     int other = target(g);
-    if (accept(l, "else")) { statement(g); g->p->insts[over].i = target(g); }
+    if (accept(l, "else")) { statement(g); aim(g, over, target(g)); }
     g->p->insts[b].i = then, g->p->insts[b].b = other;
     return;
   }
@@ -2157,10 +2158,10 @@ static void statement_(G *g) {
     expect(l, "(");
     int b = branch(g, truth(g, expression(g)));
     expect(l, ")");
-    g->p->insts[b].i = target(g);
+    aim(g, b, target(g));
     body_of_loop(g);
     land(g, &g->continues, continues, top);
-    g->p->insts[jump(g)].i = top;
+    aim(g, jump(g), top);
     int end = target(g);
     g->p->insts[b].b = end;
     land(g, &g->breaks, breaks, end);
@@ -2199,7 +2200,7 @@ static void statement_(G *g) {
     l->at = step;
     if (!is(tok(l), ")")) expression(g);
     l->at = after;
-    g->p->insts[jump(g)].i = top;
+    aim(g, jump(g), top);
     int end = target(g);
     if (b >= 0) g->p->insts[b].i = body, g->p->insts[b].b = end;
     land(g, &g->breaks, breaks, end);
@@ -2231,7 +2232,8 @@ static void statement_(G *g) {
         cases[ncases].at = l->at++;
         int hit = op2(g, GX_IEQ, x, cast(g, ternary(g), v.type, false).r[0]);
         cases[ncases].branch = branch(g, hit);
-        g->p->insts[cases[ncases].branch].b = target(g);
+        int next = target(g);
+        g->p->insts[cases[ncases].branch].b = next;
         ncases++;
         l->at--;
       }
@@ -2243,7 +2245,7 @@ static void statement_(G *g) {
     g->in_switch = true;
     while (!accept(l, "}")) {
       if (is(tok(l), "case")) {
-        for (int k = 0; k < ncases; k++) if (cases[k].at == l->at) g->p->insts[cases[k].branch].i = target(g);
+        for (int k = 0; k < ncases; k++) if (cases[k].at == l->at) aim(g, cases[k].branch, target(g));
         l->at++;
         ternary(g);
         expect(l, ":");

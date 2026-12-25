@@ -148,7 +148,7 @@ static void wrong_functions(const char *folder) {
   static const struct { const char *list; int which; const char *name, *no; float want; } cases[] = {
       {"air.visible", 0, "defined", NULL, 0}, {"air.visible", 1, "marked", NULL, 1073741824}, {"air.visible", 2, "sincos", "air.sincos", 0}, {"air.visible", 3, "expect", "llvm.expect", 0}, {"air.visible", 4, "saturated", "llvm.fptosi.sat", 0},
       {"air.visible", 5, "reduced", "llvm.vector.reduce", 0}, {"air.visible", 6, "overflow", "llvm.sadd.with.overflow", 0}, {"air.visible", 7, "nothing", NULL, 0}, {"air.visible", 8, "large", "a call with too many numbers", 0}, {"air.visible", 9, "late", NULL, 7},
-      {"air.visible", 10, "exchanged", NULL, 3 << 8 | 5 << 4 | 1}, {"air.visible", 11, "empty", NULL, 2}, {"air.visible", 12, "doubled", "air.sample_texture_2d", 0}, {"air.visible", 13, "calls", "a function of too many blocks", 0},
+      {"air.visible", 10, "exchanged", NULL, 3 << 8 | 5 << 4 | 1}, {"air.visible", 11, "empty", NULL, 2}, {"air.visible", 12, "doubled", "air.sample_texture_2d", 0}, {"air.visible", 14, "packed", "air.pack", 0}, {"air.visible", 13, "calls", "a function of too many blocks", 0},
       {"air.vertex", 0, "position", "air.position", 0}, {"air.vertex", 1, "attribute", "air.vertex_input", 0}, {"air.fragment", 0, "color", "air.render_target", 0}, {"air.kernel", 0, "within", "a type within itself", 0}, {"air.kernel", 1, "branching", "too large", 0}};
   size_t n = 0;
   char *b = whole_file(folder, "wrong.bc", &n);
@@ -272,6 +272,24 @@ static void texts(void) {
     apxm_release(l);
     free(why);
   }
+}
+// Loops at each place among the instructions, whose list moves when it grows.
+static void loops(void) {
+  char s[4000];
+  float *o = shared(64);
+  for (int k = 0; k < 90; k++) {
+    int n = sprintf(s, "kernel void k(device float *o [[buffer(0)]]) { float a = 0; ");
+    for (int j = 0; j < k; j++) n += sprintf(s + n, "-a; ");  // one instruction each
+    sprintf(s + n, " for (int i = 0; i < 5; i++) { a += 1; } while (a < 9) { a += 1; } do { a += 2; } while (a < 19); switch (int(a)) { case 19: a += 1; break; default: a = 0; } if (a > 1) { a += 1; } else { a = 7; } o[0] = a; }");
+    MtLibrary *l = compile(s);
+    GxProgram *p = program(l, "k");
+    o[0] = 0;
+    run_kernel(p, (void *[]){o}, 1, 1, 1);
+    check(o[0] == 21, "loops after %d instructions: %g", k, o[0]);
+    apxg_forget(p); apxg_program_free(p);
+    apxm_release(l);
+  }
+  unshared(o);
 }
 // Texts that are small and ask for much: brackets in brackets, functions that call the next one twice, macros that name the last one twice, long lists.
 static void large_texts(void) {
@@ -452,7 +470,7 @@ static void drawing(void) {
 }
 
 void safe(const char *folder) {
-  static const struct { const char *name; void (*run)(void); } parts[] = {{"ranges", ranges}, {"programs", programs}, {"modules", modules}, {"texts", texts}, {"large_texts", large_texts}, {"own_columns", own_columns}, {"machines", machines}, {"drawing", drawing}};
+  static const struct { const char *name; void (*run)(void); } parts[] = {{"ranges", ranges}, {"programs", programs}, {"modules", modules}, {"texts", texts}, {"large_texts", large_texts}, {"loops", loops}, {"own_columns", own_columns}, {"machines", machines}, {"drawing", drawing}};
   const char *only = getenv("PART");
   for (size_t k = 0; k < sizeof parts / sizeof *parts; k++) if (!only || !strcmp(only, parts[k].name)) parts[k].run();
   if (folder && (!only || !strcmp(only, "functions"))) wrong_functions(folder);

@@ -237,7 +237,7 @@ static void compiled_round(const World *w) {
   const char *name = s->name;
   uint8_t *file = metallib(b, n, &name, 1, &size);
   free(b);
-  if (!some(8)) file[some(some(2) ? 200 : (uint32_t)size)] ^= (uint8_t)(1 << some(8));
+  if (!some(8)) file[some(some(2) && size > 200 ? 200 : (uint32_t)size)] ^= (uint8_t)(1 << some(8));
   leave(file, size);
   AirLibrary *l = apxa_open(file, size, &why);
   free(file);
@@ -354,7 +354,7 @@ void fuzz(const char *folder, const char *made) {
   uint8_t *b;
   for (int k = 0; k < 4; k++) { snprintf(path, sizeof path, "%s/cases-%s.bc", folder, (const char *const[]){"O0", "O1", "O2", "Oz"}[k]); if ((b = read_all(path, &n))) seeds_of(b, n, true); free(b); }
   snprintf(path, sizeof path, "%s/wrong.bc", folder);
-  static const struct { const char *list; int n; } lists[] = {{"air.visible", 14}, {"air.vertex", 3}, {"air.fragment", 3}, {"air.kernel", 4}};
+  static const struct { const char *list; int n; } lists[] = {{"air.visible", 15}, {"air.vertex", 3}, {"air.fragment", 3}, {"air.kernel", 4}};
   if ((b = read_all(path, &n))) for (size_t k = 0; k < sizeof lists / sizeof *lists; k++) for (int j = 0; j < lists[k].n; j++) { size_t size = 0; uint8_t *m = safe_only(b, n, lists[k].list, j, &size); if (m) add_seed(m, size, false); free(m); }
   free(b);
   DIR *d = made ? opendir(made) : NULL;
