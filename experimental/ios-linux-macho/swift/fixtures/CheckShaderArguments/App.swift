@@ -44,6 +44,7 @@ struct Tiles: View {
             Text(state)
         }
         .task {
+            guard #available(iOS 18, *) else { return }  // compile(as:) came with it
             do { try await library.fromFloat3(.float3(0.0, 0.0, 0.0)).compile(as: .shapeStyle); state = "compiled" } catch { state = "\(error)" }
         }
     }
