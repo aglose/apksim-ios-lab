@@ -235,7 +235,7 @@ static void modules(void) {
 static void texts(void) {
   static const struct { const char *text, *no; } cases[] = {
       {"constant float a[1048577][4096] = {{0},{1,2,3}};", "more than 256 MB"},
-      {"struct S { float x; S a; };\nkernel void k() {}", "not complete"}, {"struct S { S a[3]; };\nkernel void k() {}", "not complete"}, {"struct S { device array<S, 3> *a; };\nkernel void k() {}", "not complete"}, {"struct S { device S *next; float x; }; kernel void k(device S *s [[buffer(0)]]) { s->x = s->next->x; }", "*"},
+      {"struct S { float x; S a; };\nkernel void k() {}", "not complete"}, {"struct S { sampler s; device float *p[struct S {}]; };\nkernel void k() {}", "not complete"}, {"struct S { int a, b[S(1).a]; };\nkernel void k() {}", "not complete"}, {"struct S { int a, b[((device S *)0)->a]; };\nkernel void k() {}", ""}, {"struct S { S a[3]; };\nkernel void k() {}", "not complete"}, {"struct S { device array<S, 3> *a; };\nkernel void k() {}", "not complete"}, {"struct S { device S *next; float x; }; kernel void k(device S *s [[buffer(0)]]) { s->x = s->next->x; }", "*"},
       {"kernel void k(array<texture2d<float>, 3000> t, device float *o) { o[0] = 1; }", "more textures"},
       {"struct S { array<array<texture2d<float>, 100>, 100> t; }; kernel void k(constant S &s [[buffer(0)]]) {}", "*"},
       {"#define F(a,b,c,d,e,f,g,h,...) a\nkernel void k() {}", "more than 8 parameters"},
@@ -400,9 +400,9 @@ static void drawing(void) {
       "struct I { float2 uv [[attribute(0)]]; }; struct U { float4 position [[position]]; float y; };\n"
       "vertex U half_of(I in [[stage_in]], uint i [[vertex_id]]) { U v; v.position = float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1); v.y = in.uv.y; return v; }\n"
       "fragment float4 shown(U u [[stage_in]]) { return float4(u.y); }\n"
-      "struct C { float4 position [[position]]; float cut [[clip_distance]] [8]; float4 a, b, c, d, e, f, g, h; };\n"
-      "vertex C cut(uint i [[vertex_id]], constant float *n [[buffer(0)]]) { C v; v.position = float4(n[i * 12], n[i * 12 + 1], n[i * 12 + 2], n[i * 12 + 3]); for (int k = 0; k < 8; k++) v.cut[k] = n[i * 12 + 4 + k]; v.a = v.b = v.c = v.d = v.e = v.f = v.g = v.h = v.position; return v; }\n"
-      "struct D { float4 a, b, c, d, e, f, g, h; };\nfragment float4 cuts(D v [[stage_in]]) { return v.a + v.b + v.c + v.d + v.e + v.f + v.g + v.h; }\n";
+      "struct C { float4 position [[position]]; float cut [[clip_distance]] [8]; float4 a, b, c, d, e, f, g, h, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23; };\n"
+      "vertex C cut(uint i [[vertex_id]], constant float *n [[buffer(0)]]) { C v; v.position = float4(n[i * 12], n[i * 12 + 1], n[i * 12 + 2], n[i * 12 + 3]); for (int k = 0; k < 8; k++) v.cut[k] = n[i * 12 + 4 + k]; v.a = v.b = v.c = v.d = v.e = v.f = v.g = v.h = v.a0 = v.a1 = v.a2 = v.a3 = v.a4 = v.a5 = v.a6 = v.a7 = v.a8 = v.a9 = v.a10 = v.a11 = v.a12 = v.a13 = v.a14 = v.a15 = v.a16 = v.a17 = v.a18 = v.a19 = v.a20 = v.a21 = v.a22 = v.a23 = v.position; return v; }\n"
+      "struct D { float4 a, b, c, d, e, f, g, h, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23; };\nfragment float4 cuts(D v [[stage_in]]) { return v.a + v.b + v.c + v.d + v.e + v.f + v.g + v.h + v.a0 + v.a1 + v.a2 + v.a3 + v.a4 + v.a5 + v.a6 + v.a7 + v.a8 + v.a9 + v.a10 + v.a11 + v.a12 + v.a13 + v.a14 + v.a15 + v.a16 + v.a17 + v.a18 + v.a19 + v.a20 + v.a21 + v.a22 + v.a23; }\n";
   MtLibrary *l = compile(source);
   if (!l) return;
   // A number that starts strips anew is an ordinary one in a list: of a vertex far away.
@@ -429,6 +429,10 @@ static void drawing(void) {
   float *at = shared(36 * sizeof *at);
   s->d.vertex_table.buffers[0] = (uintptr_t)at;
   static const float some[] = {1e30f, -3e38f, 10, -1, 1, 3e38f, -1e-30f, 0, -1e30f, 0.5f, INFINITY, NAN};
+  static const float known[36] = {-3, 1e30f, 2, 0, -1e-30f, -10, -1e30f, -1e30f, -1e30f, -3, -10, -0.5f, -3e38f, 3e38f, 1e30f, 10, -0.5f, -1e30f, -3e38f, -3e38f, -3e38f, -1e30f, -3e38f, -3e38f, 0, 1e30f, 10, 1e30f, 1e-30f, 0.5f, 10, 2, 1, 1e-30f, 1e-30f, 0};  // makes 26 corners of 3
+  memcpy(at, known, sizeof known);
+  why = apxg_draw(&s->d);
+  check(!why, "cut: %s", why);
   unsigned seed = 5;
   for (int round = 0; round < 3000; round++) {
     for (int k = 0; k < 36; k++) at[k] = some[(unsigned)rand_r(&seed) % (round % 4 ? 10 : 12)];

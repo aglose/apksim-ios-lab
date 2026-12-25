@@ -344,7 +344,7 @@ static void text_round(const World *w) {
 }
 
 void fuzz(const char *folder, const char *made) {
-  static const char *const texts[] = {"tests/metal/more.metal", "swift/fixtures/CheckShaders/Shaders.metal"};
+  static const char *const texts[] = {"tests/metal/more.metal", "swift/fixtures/CheckShaders/Shaders.metal", "swift/fixtures/ShaderStages/Stages.metal", "swift/fixtures/ShaderTextures/Textures.metal", "swift/fixtures/ShaderMaths/Maths.metal", "swift/fixtures/ShaderSamplers/Samplers.metal", "swift/fixtures/ShaderOld/Old.metal", "swift/fixtures/CheckShaderArguments/Arguments.metal"};
   const char *rounds = getenv("FUZZ"), *seconds = getenv("FUZZ_SECONDS"), *first = getenv("FUZZ_SEED");
   uint64_t round = first ? strtoull(first, NULL, 0) : 1, last = round + (rounds ? strtoull(rounds, NULL, 0) : seconds ? 0 : 600);
   const double from = now(), end = seconds ? from + atof(seconds) : 0;
@@ -363,7 +363,7 @@ void fuzz(const char *folder, const char *made) {
   for (int k = 0; k < files; k++) { snprintf(path, sizeof path, "%s/%s", made, sorted[k]->d_name); if (strstr(path, ".metallib") && (b = read_all(path, &n))) { seeds_of(b, n, false); free(b); } free(sorted[k]); }
   free(sorted);
   if (d) closedir(d);
-  for (size_t k = 0; k < sizeof texts / sizeof *texts; k++) { b = read_all(texts[k], &n); if (b) cut_up((char *)b); free(b); }
+  for (size_t k = 0; k < sizeof texts / sizeof *texts; k++) { b = read_all(texts[k], &n); check(b != NULL, "%s is not there", texts[k]); if (b) cut_up((char *)b); free(b); }
   MtLibrary *l = compile("struct V { float4 p [[position]]; }; vertex V full(uint i [[vertex_id]]) { V v; v.p = float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1); return v; } fragment float4 white() { return float4(1); }");
   if (!l) return;
   full = program(l, "full"), white = program(l, "white");

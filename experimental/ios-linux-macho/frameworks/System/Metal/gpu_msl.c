@@ -681,7 +681,8 @@ static int wide_op(G *g, int op, int a, int b, int c, int i) {
 }
 static int move(G *g, const MtType *t, int d, int a) { work(g); if (d != a) apxg_emit(g->p, (GxInst){.op = is_wide(t) ? GX_LMOV : GX_MOV, .d = d, .a = a}); return d; }
 static int *regs(G *g, int n) { return brief(g->l, sizeof(int) * (size_t)(n ? n : 1)); }
-static Val columns(G *g, MtType *t) { Val v = {.type = t, .r = regs(g, t->nflat), .space = -1}; return v; }
+static void whole(G *g, const MtType *t) { if (t->open) FAILG("a value of the type '%s', which is not complete", t->name); }  // as in the size of an array that is a member of the struct
+static Val columns(G *g, MtType *t) { whole(g, t); Val v = {.type = t, .r = regs(g, t->nflat), .space = -1}; return v; }
 static Val fresh(G *g, MtType *t) { Val v = columns(g, t); for (int k = 0; k < t->nflat; k++) v.r[k] = apxg_slots(g->p, is_wide(t->flat[k].type) ? 2 : 1); return v; }
 static Val one(G *g, MtType *t, int r) { Val v = columns(g, t); v.r[0] = r; return v; }
 static MtType *T(G *g, MtKind k) { return basic(g->l, k); }
@@ -779,7 +780,7 @@ static Val address_value(G *g, Val v) {
   if (v.where != V_MEMORY || v.swizzled) FAILG("cannot take the address of this expression");
   return one(g, type(g->l, (MtType){.kind = MT_POINTER, .of = v.type, .space = (uint8_t)(v.space < 0 ? 0 : v.space)}), wide_op(g, GX_ADDR, v.address, num(g, 0), v.offset, 0));
 }
-static Val at_pointer(Val p) { return (Val){.type = p.type->of, .where = V_MEMORY, .address = p.r[0], .assignable = p.type->space != 2, .space = p.type->space}; }
+static Val at_pointer(G *g, Val p) { whole(g, p.type->of); return (Val){.type = p.type->of, .where = V_MEMORY, .address = p.r[0], .assignable = p.type->space != 2, .space = p.type->space}; }
 // What is assigned may be made of the columns that it goes to, as in a.xy = a.yx: those that would be written before they are read get copies.
 static Val kept_from(G *g, Val *to, Val from) {
   int n = to->type->nflat;
@@ -825,6 +826,7 @@ static void assign(G *g, Val to, Val from) {
 }
 static bool holds_array(const MtType *t) { return t->kind == MT_ARRAY || t->kind == MT_ATOMIC || t->holds_array; }
 static Val in_memory(G *g, MtType *t) {
+  whole(g, t);
   uint32_t at = (g->p->private_bytes + 15) & ~15u;
   if ((uint64_t)at + t->size > 1 << 20) FAILG("too much memory for the variables of one thread");
   g->p->private_bytes = at + t->size;
@@ -879,7 +881,7 @@ static int integer_index(G *g, Val i) {
 static Val index_value(G *g, Val v, Val at) {
   int i = integer_index(g, at);
   uint32_t n;
-  if (v.type->kind == MT_POINTER) { v = read_value(g, v); Val p = at_pointer(v); p.address = wide_op(g, GX_ADDR, v.r[0], i, 0, (int)v.type->of->size); return p; }
+  if (v.type->kind == MT_POINTER) { v = read_value(g, v); Val p = at_pointer(g, v); p.address = wide_op(g, GX_ADDR, v.r[0], i, 0, (int)v.type->of->size); return p; }
   if (v.type->kind != MT_ARRAY && v.type->kind != MT_VECTOR && v.type->kind != MT_MATRIX) FAILG("a value of type '%s' cannot be indexed", say(v.type));
   if (v.type->kind == MT_VECTOR && v.where == V_MEMORY && v.swizzled) v = read_value(g, v);
   int count = v.type->kind == MT_ARRAY ? (int)v.type->count : v.type->n;
@@ -1421,7 +1423,7 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
       if (op == GX_ATOMIC_ADD && t->kind == MT_FLOAT) op = GX_ATOMIC_FADD;
       if (op == GX_ATOMIC_SUB && t->kind == MT_FLOAT) FAILG("'%s' of a float is not supported", s);
       Val expected = {0};
-      if (op == GX_ATOMIC_CAS) { if (n < 3) FAILG("'%s' takes more arguments", s); Val at = read_value(g, a[1]); if (at.type->kind != MT_POINTER || !same(at.type->of, t)) FAILG("'%s' takes a pointer to the expected number", s); expected = at_pointer(at); c = read_value(g, expected).r[0]; v = cast(g, a[2], t, false).r[0]; }
+      if (op == GX_ATOMIC_CAS) { if (n < 3) FAILG("'%s' takes more arguments", s); Val at = read_value(g, a[1]); if (at.type->kind != MT_POINTER || !same(at.type->of, t)) FAILG("'%s' takes a pointer to the expected number", s); expected = at_pointer(g, at); c = read_value(g, expected).r[0]; v = cast(g, a[2], t, false).r[0]; }
       else if (op != GX_ATOMIC_LOAD) { if (n < 2) FAILG("'%s' takes more arguments", s); v = cast(g, a[1], t, false).r[0]; }
       int d = apxg_slots(g->p, 1);
       apxg_emit(g->p, (GxInst){.op = GX_ATOMIC, .d = d, .a = p.r[0], .b = v, .c = c, .i = op});
@@ -1555,7 +1557,7 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
   if ((IS("sincos") || IS("modf") || IS("frexp")) && n == 2) {
     MtType *t = real_of(g, a[0].type);
     a[0] = cast(g, a[0], t, false);
-    Val second = a[1].type->kind == MT_POINTER ? at_pointer(read_value(g, a[1])) : a[1];
+    Val second = a[1].type->kind == MT_POINTER ? at_pointer(g, read_value(g, a[1])) : a[1];
     if (IS("frexp")) {  // the exponent is in the bits; what is too small for a normal number is made larger first
       Val f = columns(g, t), whole = columns(g, t->kind == MT_VECTOR ? vector(g->l, T(g, MT_INT), t->n) : T(g, MT_INT));
       for (int k = 0; k < t->nflat; k++) {
@@ -1938,7 +1940,7 @@ static Val postfix(G *g) {
   for (;;) {
     if (accept(l, "[")) { Val i = expression(g); expect(l, "]"); v = index_value(g, v, i); }
     else if (is(tok(l), ".") || is(tok(l), "->")) {
-      if (accept(l, "->")) { v = read_value(g, v); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); v = at_pointer(v); }
+      if (accept(l, "->")) { v = read_value(g, v); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); v = at_pointer(g, v); }
       else l->at++;
       Token *name = tok(l);
       if (name->kind != T_NAME) FAILG("expected a member");
@@ -1983,7 +1985,7 @@ static Val unary_(G *g) {
     for (int k = 0; k < v.type->nflat; k++) o.r[k] = is(t, "-") ? real(e) ? op1(g, GX_FNEG, v.r[k]) : is_wide(e) ? wide_op(g, GX_LSUB, apxg_constant64(g->p, 0), v.r[k], 0, 0) : narrow(g, op1(g, GX_INEG, v.r[k]), e) : is_wide(e) ? wide_op(g, GX_LXOR, v.r[k], apxg_constant64(g->p, ~0ull), 0, 0) : narrow(g, op1(g, GX_INOT, v.r[k]), e);
     return o;
   }
-  if (is(t, "*")) { l->at++; Val v = unary(g); v = read_value(g, cast(g, v, v.type, false)); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); return at_pointer(v); }
+  if (is(t, "*")) { l->at++; Val v = unary(g); v = read_value(g, cast(g, v, v.type, false)); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); return at_pointer(g, v); }
   if (is(t, "&")) { l->at++; return address_value(g, unary(g)); }
   if (is(t, "++") || is(t, "--")) {
     l->at++;
@@ -2627,7 +2629,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
       apxg_bind(g->p, GX_IN_THREADGROUP, (uint32_t)q->m.index, 0, GX_UINT, v.r[0]);
       snprintf(q->m.role, sizeof q->m.role, "threadgroup");
       *GROW(l, arguments, narguments) = told(l, q->m, q->q.constant, 0);
-      declare(g, q->m.name, t->reference ? at_pointer(v) : v);
+      declare(g, q->m.name, t->reference ? at_pointer(g, v) : v);
       continue;
     }
     if (what == MT_POINTER || what == MT_TEXTURE || what == MT_SAMPLER) {
@@ -2646,7 +2648,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
         else apxg_bind(g->p, bind[kind], (uint32_t)(q->m.index + c), 0, GX_UINT, v.r[c]);
       }
       if (!off) *GROW(l, arguments, narguments) = told(l, q->m, q->q.constant, 0);
-      declare(g, q->m.name, t->reference ? at_pointer(v) : v);
+      declare(g, q->m.name, t->reference ? at_pointer(g, v) : v);
       continue;
     }
     if (!strcmp(q->m.role, "stage_in")) {
