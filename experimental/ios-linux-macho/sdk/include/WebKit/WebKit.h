@@ -2,7 +2,8 @@
 #define APX_WEBKIT_H
 #import <UIKit/UIKit.h>
 // A web view without a browser engine: it loads documents and tells its delegates as WebKit does, and shows their text
-// with links. Style sheets, scripts, images and forms are not there.
+// with links. Style sheets, scripts of the page, images and forms are not there. The app's own scripts run, with the little of a document that
+// is known: its title, text, source and size.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const WKErrorDomain;
 typedef NS_ENUM(NSInteger, WKErrorCode) {
@@ -61,6 +62,12 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
   WKUserScriptInjectionTimeAtDocumentStart,
   WKUserScriptInjectionTimeAtDocumentEnd,
 };
+@interface WKContentWorld : NSObject
++ (WKContentWorld *)worldWithName:(NSString *)name;
+@property (class, nonatomic, readonly) WKContentWorld *pageWorld;
+@property (class, nonatomic, readonly) WKContentWorld *defaultClientWorld;
+@property (nonatomic, readonly, copy, nullable) NSString *name;
+@end
 @interface WKUserScript : NSObject <NSCopying>
 @property (nonatomic, readonly, copy) NSString *source;
 @property (nonatomic, readonly) WKUserScriptInjectionTime injectionTime;
@@ -68,6 +75,10 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 - (instancetype)initWithSource:(NSString *)source
                  injectionTime:(WKUserScriptInjectionTime)injectionTime
               forMainFrameOnly:(BOOL)forMainFrameOnly;
+- (instancetype)initWithSource:(NSString *)source
+                 injectionTime:(WKUserScriptInjectionTime)injectionTime
+              forMainFrameOnly:(BOOL)forMainFrameOnly
+                inContentWorld:(WKContentWorld *)contentWorld;
 @end
 @interface WKFrameInfo : NSObject <NSCopying>
 @property (nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
@@ -79,6 +90,12 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 @property (nonatomic, readonly, weak, nullable) WKWebView *webView;
 @property (nonatomic, readonly, copy) WKFrameInfo *frameInfo;
 @property (nonatomic, readonly, copy) NSString *name;
+@property (nonatomic, readonly) WKContentWorld *world;
+@end
+@protocol WKScriptMessageHandlerWithReply <NSObject>
+- (void)userContentController:(WKUserContentController *)userContentController
+      didReceiveScriptMessage:(WKScriptMessage *)message
+                 replyHandler:(void (^)(id _Nullable reply, NSString *_Nullable errorMessage))replyHandler;
 @end
 @protocol WKScriptMessageHandler <NSObject>
 - (void)userContentController:(WKUserContentController *)userContentController
@@ -109,6 +126,13 @@ typedef NS_ENUM(NSInteger, WKUserScriptInjectionTime) {
 - (void)removeAllUserScripts;
 - (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)scriptMessageHandler name:(NSString *)name;
 - (void)removeScriptMessageHandlerForName:(NSString *)name;
+- (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)scriptMessageHandler contentWorld:(WKContentWorld *)world name:(NSString *)name;
+- (void)addScriptMessageHandlerWithReply:(id<WKScriptMessageHandlerWithReply>)scriptMessageHandlerWithReply
+                            contentWorld:(WKContentWorld *)contentWorld
+                                    name:(NSString *)name;
+- (void)removeScriptMessageHandlerForName:(NSString *)name contentWorld:(WKContentWorld *)contentWorld;
+- (void)removeAllScriptMessageHandlersFromContentWorld:(WKContentWorld *)contentWorld;
+- (void)removeAllScriptMessageHandlers;
 @end
 typedef NS_OPTIONS(NSUInteger, WKAudiovisualMediaTypes) {
   WKAudiovisualMediaTypeNone = 0,
@@ -247,6 +271,15 @@ typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
 - (void)stopLoading;
 - (void)evaluateJavaScript:(NSString *)javaScriptString
          completionHandler:(void (^_Nullable)(_Nullable id, NSError *_Nullable error))completionHandler;
+- (void)evaluateJavaScript:(NSString *)javaScriptString
+                   inFrame:(nullable WKFrameInfo *)frame
+            inContentWorld:(WKContentWorld *)contentWorld
+         completionHandler:(void (^_Nullable)(_Nullable id, NSError *_Nullable error))completionHandler;
+- (void)callAsyncJavaScript:(NSString *)functionBody
+                  arguments:(nullable NSDictionary<NSString *, id> *)arguments
+                    inFrame:(nullable WKFrameInfo *)frame
+             inContentWorld:(WKContentWorld *)contentWorld
+          completionHandler:(void (^_Nullable)(_Nullable id, NSError *_Nullable error))completionHandler;
 @property (nonatomic) BOOL allowsBackForwardNavigationGestures;
 @property (nullable, nonatomic, copy) NSString *customUserAgent;
 @property (nonatomic) BOOL allowsLinkPreview;
