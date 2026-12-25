@@ -16,32 +16,13 @@ void apxg_gap(const char *what) { apx_gap(what); }
 NSError *ApxMetalError(NSErrorDomain domain, NSInteger code, NSString *text) { return [NSError errorWithDomain:domain code:code userInfo:@{NSLocalizedDescriptionKey: text}]; }
 
 // ---- Whether there is a device ----
-// An app whose shaders cannot be run is better off without one: it says so, or draws in another way, as on hardware that lacks Metal. Shaders that
-// the app brings compiled (.metallib) are looked at: functions of a kind that cannot be run, such as those for rays, take the device away. What a
-// function of a known kind lacks is said when the app asks for it.
-static NSString *unknownShaders(void) {
-  NSString *root = NSBundle.mainBundle.bundlePath, *found = nil;
-  for (NSString *path in [NSFileManager.defaultManager enumeratorAtPath:root]) {
-    if (found || ![path.pathExtension isEqualToString:@"metallib"]) continue;
-    NSData *d = [NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:path] options:NSDataReadingMappedIfSafe error:NULL];
-    if (d.length < 4 || memcmp(d.bytes, "MTLB", 4)) continue;  // text, of an app that build.py made
-    char *why = NULL;
-    AirLibrary *l = apxa_open(d.bytes, d.length, &why);
-    if (!l) found = [NSString stringWithFormat:@"%@: %s", path, why ? why : ""];
-    for (int k = 0; l && !found && k < apxa_functions(l); k++) if (!apxa_known(l, k)) found = [NSString stringWithFormat:@"%s in %@", apxa_name(l, k), path];
-    apxa_release(l);
-    free(why);
-  }
-  return found;
-}
+// Every app gets one. What a compiled shader needs that is missing here is said by name when the app asks for the function (MTLShaders.m).
 id<MTLDevice> MTLCreateSystemDefaultDevice(void) {
   static ApxDevice *device;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     const char *wish = apx_param("metal");
     if (wish && !strcmp(wish, "off")) { apx_gap("Metal: there is no device, as --ios-metal off asked"); return; }
-    NSString *found = wish && !strcmp(wish, "on") ? nil : unknownShaders();
-    if (found) { apx_gap([NSString stringWithFormat:@"Metal: there is no device, as an app's compiled shader cannot be run (%@)", found].UTF8String); return; }
     device = [ApxDevice new];
   });
   return device;

@@ -844,7 +844,7 @@ static const char usage[] =
     "  --fresh                        start with empty app data\n"
     "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
-    "  --ios-metal on|off             a device for Metal: always, or never; else unless the app brings compiled shaders\n"
+    "  --ios-metal on|off             a device for Metal (on), or none, as on hardware without it\n"
     "  --timeout SEC                  end with status 124 after that long\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
 
