@@ -27,9 +27,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 # The first iOS that has what the app uses.
 APPS = {"HelloSwift": 15, "HelloUI": 15, "SwiftCheck": 15, "Counter": 15, "Feed": 15, "Classic": 15, "Quotes": 15, "Ledger": 15,
         "Todo": 17, "Layouts": 17, "Notebook": 17, "CheckSwiftDataModel": 17, "CheckLedger": 15, "CheckCryptoKit": 15,
-        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15}
+        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15,
+        "CheckShaders": 15, "CheckEffects": 17, "MetalNumbers": 15}
 DEBUG = ("Counter", "Layouts")
 PROBE = "LayoutProbe"
+ANY_VERSION = ("MetalNumbers",)  # it only reads numbers, those of a newer system too
 
 
 def project(folder):
@@ -50,6 +52,8 @@ def project(folder):
         files = []
         for p in sorted((copied(folder) if app == PROBE else HERE / app).glob("*.swift")):
             files.append(add("PBXFileReference", f"{app}/{p.name}", lastKnownFileType="sourcecode.swift", path=str(p), sourceTree="<absolute>"))
+        for p in sorted((HERE / app).glob("*.metal")):  # shaders, which Xcode compiles into default.metallib
+            files.append(add("PBXFileReference", f"{app}/{p.name}", lastKnownFileType="sourcecode.metal", path=str(p), sourceTree="<absolute>"))
         groups.append(add("PBXGroup", app, children=files, name=app, sourceTree="<group>"))
         product = add("PBXFileReference", f"{app}.app", explicitFileType="wrapper.application", includeInIndex="0", path=f"{app}.app",
                       sourceTree="BUILT_PRODUCTS_DIR")
@@ -64,6 +68,8 @@ def project(folder):
                     "IPHONEOS_DEPLOYMENT_TARGET": f"{first}.0"}
         if (HERE / app / "Info.plist").exists():
             settings["INFOPLIST_FILE"] = str(HERE / app / "Info.plist")
+        if app in ANY_VERSION:
+            settings["OTHER_SWIFT_FLAGS"] = "$(inherited) -Xfrontend -disable-availability-checking"
         targets.append(add("PBXNativeTarget", app, name=app, productName=app, productType="com.apple.product-type.application",
                            productReference=product, buildPhases=[sources, frameworks], buildRules=[], dependencies=[],
                            buildConfigurationList=configurations(app, settings)))

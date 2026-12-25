@@ -34,6 +34,9 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | CheckSignposts | 15 | Log IDs, interval coding, disabled recording and closure execution |
 | CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
 | CheckUIBridges | 17 | The modules between SwiftUI and AppIntents, AVKit, MapKit, PhotosUI, QuickLook, StoreKit and AuthenticationServices |
+| CheckShaders | 15 | Metal: 23 small shaders, compute and drawing, each compared with the same sums in Swift; an argument buffer, function constants |
+| CheckEffects | 17 | `colorEffect`, `distortionEffect`, `layerEffect` and a shader as a style, each on a view |
+| MetalNumbers | 15 | The numbers of Metal's enumerations and the sizes of its structures against those of our headers |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |
@@ -48,6 +51,9 @@ is there at run time: run it with two different ones, and what differs is not fr
 Names that an Xcode does not know are taken out by `build.py`, a line at a time; it says which. A step at which the app ends is left
 out at the next start, so it is started until the last line is `done`: `../../tests/layouts.py run IPA OUT` does that and leaves out what
 our libraries do not have (`DocumentGroup` and others: a line `skipped` says which), and `../../tests/layouts.py diff XCODE OURS` compares the one from Xcode with the one built here.
+
+**CheckShaders and CheckEffects** are also where we learn what Xcode makes of a shader: their `default.metallib` is made from our text alone, which
+stands beside it. Nothing else may be read to find out how such a file is laid out (`../../frameworks/System/Metal/DESIGN.md`).
 
 `check.py` drives an app as those of `apps/` do; `server.py` is the small server that the network apps are pointed at with a link.
 SwiftCheck's `Checks.swift` needs no UIKit and compiles with swift.org's compiler on Linux too, which shows whether a check is right.
