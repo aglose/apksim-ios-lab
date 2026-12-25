@@ -45,7 +45,12 @@ enum Place {
   /// A scale is needed for it.
   var field: Field? { fields.first }
 }
-struct Mark {
+typealias Mark = Shared<MarkParts>
+extension Shared where Parts == MarkParts {
+  typealias Kind = MarkParts.Kind
+  init(_ k: Kind, x: Place = .point(nil), y: Place = .point(nil)) { self.init(MarkParts(kind: k, x: x, y: y)) }
+}
+struct MarkParts {
   enum Kind { case bar, line, area, point, rule, rectangle, sector, function }
   var kind: Kind, x: Place, y: Place
   var width = MarkDimension.automatic, height = MarkDimension.automatic
@@ -54,7 +59,6 @@ struct Mark {
   var angle: Field? = nil, inner = MarkDimension.automatic, outer = MarkDimension.automatic, inset: CGFloat = 0
   var function: Function? = nil, isFilled = false
   var id = 0, look = Look()
-  init(_ k: Kind, x: Place = .point(nil), y: Place = .point(nil)) { kind = k; self.x = x; self.y = y }
 }
 
 /// A mark that is one value of a public type.
