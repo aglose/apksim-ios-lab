@@ -602,6 +602,21 @@ void CheckConnection(void) {
 @implementation OnlyTasks
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e { self.end(); }
 @end
+// Slow to take what it is given, and looks how the task is meanwhile.
+@interface Slowpoke : NSObject <NSURLSessionDataDelegate>
+@property NSURLSessionTaskState atData, atEnd;
+@property BOOL ended;
+@end
+@implementation Slowpoke
+- (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveData:(NSData *)d {
+  usleep(500000);  // all of it is there by then, and nothing is asked before the end
+  self.atData = t.state;
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e {
+  self.atEnd = t.state;
+  self.ended = YES;
+}
+@end
 void CheckSlots(void) {
   NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;
   c.HTTPMaximumConnectionsPerHost = 2;
@@ -640,6 +655,14 @@ void CheckSlots(void) {
   OK(Wait(10, ^{ return heard; }));
   [s finishTasksAndInvalidate];
   OK(Wait(5, ^{ return (BOOL)(weak == nil); }));
+  // It is completed when the delegate has heard of all but the end, not when the last byte is there.
+  Slowpoke *slow = [Slowpoke new];
+  s = [NSURLSession sessionWithConfiguration:c delegate:slow delegateQueue:nil];
+  [[s dataTaskWithURL:at(@"/text")] resume];
+  OK(Wait(10, ^{ return slow.ended; }));
+  EQI(slow.atData, NSURLSessionTaskStateRunning);
+  EQI(slow.atEnd, NSURLSessionTaskStateCompleted);
+  [s invalidateAndCancel];
   // With all of its data there, a task can still be cancelled.
   Leaver *leaver = [Leaver new];
   s = with(leaver);
