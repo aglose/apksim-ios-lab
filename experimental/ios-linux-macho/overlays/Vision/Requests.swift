@@ -1,4 +1,4 @@
-// iOS 18's requests, which are done by the older ones, and the handler. Those that are not listed here have not been written.
+// iOS 18's requests, which are done by the older ones, and the handler. Those that find nothing here are at the end and in Refused.swift.
 @_exported import Vision  // Clang module
 import CoreImage
 import CoreMedia
@@ -15,7 +15,7 @@ public protocol VisionRequest: CustomStringConvertible, Hashable, Sendable {
     associatedtype Result: Sendable
     var descriptor: RequestDescriptor { get }
     func _apxRequest() -> VNImageBasedRequest
-    func _apxResult(_ request: VNImageBasedRequest) -> Result
+    func _apxResult(_ request: VNImageBasedRequest) throws -> Result
     func _apxAnswer(_ result: Result) -> VisionResult
 }
 extension VisionRequest {
@@ -93,8 +93,9 @@ public final class ImageRequestHandler: @unchecked Sendable {
     func now<T: VisionRequest>(_ request: T) throws -> T.Result {
         if Task.isCancelled { throw VisionError.requestCancelled("The request was cancelled") }
         let old = request._apxRequest()
+        if let r = request as? any ImageProcessingRequest { old.regionOfInterest = r.regionOfInterest.cgRect }
         do { try handler.perform([old]) } catch { throw VisionError(error) }
-        return request._apxResult(old)
+        return try request._apxResult(old)
     }
     /// Not on the actor of whoever asks, who may be the main one.
     static func away<R: Sendable>(_ work: @escaping @Sendable () throws -> R) async throws -> R {
@@ -104,40 +105,136 @@ public final class ImageRequestHandler: @unchecked Sendable {
 }
 
 public enum RequestDescriptor: Codable, Hashable, Sendable, CustomStringConvertible {
+    case calculateImageAestheticsScoresRequest(CalculateImageAestheticsScoresRequest.Revision)
     case classifyImageRequest(ClassifyImageRequest.Revision)
+    case detectAnimalBodyPoseRequest(DetectAnimalBodyPoseRequest.Revision)
     case detectBarcodesRequest(DetectBarcodesRequest.Revision)
+    case detectContoursRequest(DetectContoursRequest.Revision)
+    case detectDocumentSegmentationRequest(DetectDocumentSegmentationRequest.Revision)
+    case detectFaceCaptureQualityRequest(DetectFaceCaptureQualityRequest.Revision)
+    case detectFaceLandmarksRequest(DetectFaceLandmarksRequest.Revision)
     case detectFaceRectanglesRequest(DetectFaceRectanglesRequest.Revision)
+    case detectHorizonRequest(DetectHorizonRequest.Revision)
+    case detectHumanBodyPose3DRequest(DetectHumanBodyPose3DRequest.Revision)
+    case detectHumanBodyPoseRequest(DetectHumanBodyPoseRequest.Revision)
+    case detectHumanHandPoseRequest(DetectHumanHandPoseRequest.Revision)
     case detectHumanRectanglesRequest(DetectHumanRectanglesRequest.Revision)
     case detectRectanglesRequest(DetectRectanglesRequest.Revision)
+    case detectTextRectanglesRequest(DetectTextRectanglesRequest.Revision)
+    case detectTrajectoriesRequest(DetectTrajectoriesRequest.Revision)
+    case generateAttentionBasedSaliencyImageRequest(GenerateAttentionBasedSaliencyImageRequest.Revision)
+    case generateForegroundInstanceMaskRequest(GenerateForegroundInstanceMaskRequest.Revision)
+    case generateImageFeaturePrintRequest(GenerateImageFeaturePrintRequest.Revision)
+    case generateObjectnessBasedSaliencyImageRequest(GenerateObjectnessBasedSaliencyImageRequest.Revision)
+    case generatePersonInstanceMaskRequest(GeneratePersonInstanceMaskRequest.Revision)
+    case generatePersonSegmentationRequest(GeneratePersonSegmentationRequest.Revision)
+    case recognizeAnimalsRequest(RecognizeAnimalsRequest.Revision)
     case recognizeTextRequest(RecognizeTextRequest.Revision)
+    case trackHomographicImageRegistrationRequest(TrackHomographicImageRegistrationRequest.Revision)
+    case trackObjectRequest(TrackObjectRequest.Revision)
+    case trackOpticalFlowRequest(TrackOpticalFlowRequest.Revision)
+    case trackRectangleRequest(TrackRectangleRequest.Revision)
+    case trackTranslationalImageRegistrationRequest(TrackTranslationalImageRegistrationRequest.Revision)
     public var description: String {
         switch self {
+        case .calculateImageAestheticsScoresRequest(let r): return "CalculateImageAestheticsScoresRequest, \(r)"
         case .classifyImageRequest(let r): return "ClassifyImageRequest, \(r)"
+        case .detectAnimalBodyPoseRequest(let r): return "DetectAnimalBodyPoseRequest, \(r)"
         case .detectBarcodesRequest(let r): return "DetectBarcodesRequest, \(r)"
+        case .detectContoursRequest(let r): return "DetectContoursRequest, \(r)"
+        case .detectDocumentSegmentationRequest(let r): return "DetectDocumentSegmentationRequest, \(r)"
+        case .detectFaceCaptureQualityRequest(let r): return "DetectFaceCaptureQualityRequest, \(r)"
+        case .detectFaceLandmarksRequest(let r): return "DetectFaceLandmarksRequest, \(r)"
         case .detectFaceRectanglesRequest(let r): return "DetectFaceRectanglesRequest, \(r)"
+        case .detectHorizonRequest(let r): return "DetectHorizonRequest, \(r)"
+        case .detectHumanBodyPose3DRequest(let r): return "DetectHumanBodyPose3DRequest, \(r)"
+        case .detectHumanBodyPoseRequest(let r): return "DetectHumanBodyPoseRequest, \(r)"
+        case .detectHumanHandPoseRequest(let r): return "DetectHumanHandPoseRequest, \(r)"
         case .detectHumanRectanglesRequest(let r): return "DetectHumanRectanglesRequest, \(r)"
         case .detectRectanglesRequest(let r): return "DetectRectanglesRequest, \(r)"
+        case .detectTextRectanglesRequest(let r): return "DetectTextRectanglesRequest, \(r)"
+        case .detectTrajectoriesRequest(let r): return "DetectTrajectoriesRequest, \(r)"
+        case .generateAttentionBasedSaliencyImageRequest(let r): return "GenerateAttentionBasedSaliencyImageRequest, \(r)"
+        case .generateForegroundInstanceMaskRequest(let r): return "GenerateForegroundInstanceMaskRequest, \(r)"
+        case .generateImageFeaturePrintRequest(let r): return "GenerateImageFeaturePrintRequest, \(r)"
+        case .generateObjectnessBasedSaliencyImageRequest(let r): return "GenerateObjectnessBasedSaliencyImageRequest, \(r)"
+        case .generatePersonInstanceMaskRequest(let r): return "GeneratePersonInstanceMaskRequest, \(r)"
+        case .generatePersonSegmentationRequest(let r): return "GeneratePersonSegmentationRequest, \(r)"
+        case .recognizeAnimalsRequest(let r): return "RecognizeAnimalsRequest, \(r)"
         case .recognizeTextRequest(let r): return "RecognizeTextRequest, \(r)"
+        case .trackHomographicImageRegistrationRequest(let r): return "TrackHomographicImageRegistrationRequest, \(r)"
+        case .trackObjectRequest(let r): return "TrackObjectRequest, \(r)"
+        case .trackOpticalFlowRequest(let r): return "TrackOpticalFlowRequest, \(r)"
+        case .trackRectangleRequest(let r): return "TrackRectangleRequest, \(r)"
+        case .trackTranslationalImageRegistrationRequest(let r): return "TrackTranslationalImageRegistrationRequest, \(r)"
         }
     }
 }
 
 public enum VisionResult: Sendable, CustomStringConvertible {
+    case calculateImageAestheticsScores(CalculateImageAestheticsScoresRequest, ImageAestheticsScoresObservation)
     case classifyImage(ClassifyImageRequest, [ClassificationObservation])
+    case detectAnimalBodyPose(DetectAnimalBodyPoseRequest, [AnimalBodyPoseObservation])
     case detectBarcodes(DetectBarcodesRequest, [BarcodeObservation])
+    case detectContours(DetectContoursRequest, ContoursObservation)
+    case detectDocumentSegmentation(DetectDocumentSegmentationRequest, DetectedDocumentObservation?)
+    case detectFaceCaptureQuality(DetectFaceCaptureQualityRequest, [FaceObservation])
+    case detectFaceLandmarks(DetectFaceLandmarksRequest, [FaceObservation])
     case detectFaceRectangles(DetectFaceRectanglesRequest, [FaceObservation])
+    case detectHorizon(DetectHorizonRequest, HorizonObservation?)
+    case detectHumanBodyPose3D(DetectHumanBodyPose3DRequest, [HumanBodyPose3DObservation])
+    case detectHumanBodyPose(DetectHumanBodyPoseRequest, [HumanBodyPoseObservation])
+    case detectHumanHandPose(DetectHumanHandPoseRequest, [HumanHandPoseObservation])
     case detectHumanRectangles(DetectHumanRectanglesRequest, [HumanObservation])
     case detectRectangles(DetectRectanglesRequest, [RectangleObservation])
+    case detectTextRectangles(DetectTextRectanglesRequest, [TextObservation])
+    case detectTrajectories(DetectTrajectoriesRequest, [TrajectoryObservation])
+    case generateAttentionBasedSaliencyImage(GenerateAttentionBasedSaliencyImageRequest, SaliencyImageObservation)
+    case generateForegroundInstanceMask(GenerateForegroundInstanceMaskRequest, InstanceMaskObservation?)
+    case generateImageFeaturePrint(GenerateImageFeaturePrintRequest, FeaturePrintObservation)
+    case generateObjectnessBasedSaliencyImage(GenerateObjectnessBasedSaliencyImageRequest, SaliencyImageObservation)
+    case generatePersonInstanceMask(GeneratePersonInstanceMaskRequest, InstanceMaskObservation?)
+    case generatePersonSegmentation(GeneratePersonSegmentationRequest, PixelBufferObservation)
+    case recognizeAnimals(RecognizeAnimalsRequest, [RecognizedObjectObservation])
     case recognizeText(RecognizeTextRequest, [RecognizedTextObservation])
+    case trackHomographicImageRegistration(TrackHomographicImageRegistrationRequest, ImageHomographicAlignmentObservation)
+    case trackObject(TrackObjectRequest, DetectedObjectObservation?)
+    case trackOpticalFlow(TrackOpticalFlowRequest, OpticalFlowObservation?)
+    case trackRectangle(TrackRectangleRequest, RectangleObservation?)
+    case trackTranslationalImageRegistration(TrackTranslationalImageRegistrationRequest, ImageTranslationAlignmentObservation)
     case error(any VisionRequest, any Error)
     public var description: String {
         switch self {
+        case .calculateImageAestheticsScores(let r, let o): return "\(r): \(o)"
         case .classifyImage(let r, let o): return "\(r): \(o)"
+        case .detectAnimalBodyPose(let r, let o): return "\(r): \(o)"
         case .detectBarcodes(let r, let o): return "\(r): \(o)"
+        case .detectContours(let r, let o): return "\(r): \(o)"
+        case .detectDocumentSegmentation(let r, let o): return "\(r): \(o.map { "\($0)" } ?? "nil")"
+        case .detectFaceCaptureQuality(let r, let o): return "\(r): \(o)"
+        case .detectFaceLandmarks(let r, let o): return "\(r): \(o)"
         case .detectFaceRectangles(let r, let o): return "\(r): \(o)"
+        case .detectHorizon(let r, let o): return "\(r): \(o.map { "\($0)" } ?? "nil")"
+        case .detectHumanBodyPose3D(let r, let o): return "\(r): \(o)"
+        case .detectHumanBodyPose(let r, let o): return "\(r): \(o)"
+        case .detectHumanHandPose(let r, let o): return "\(r): \(o)"
         case .detectHumanRectangles(let r, let o): return "\(r): \(o)"
         case .detectRectangles(let r, let o): return "\(r): \(o)"
+        case .detectTextRectangles(let r, let o): return "\(r): \(o)"
+        case .detectTrajectories(let r, let o): return "\(r): \(o)"
+        case .generateAttentionBasedSaliencyImage(let r, let o): return "\(r): \(o)"
+        case .generateForegroundInstanceMask(let r, let o): return "\(r): \(o.map { "\($0)" } ?? "nil")"
+        case .generateImageFeaturePrint(let r, let o): return "\(r): \(o)"
+        case .generateObjectnessBasedSaliencyImage(let r, let o): return "\(r): \(o)"
+        case .generatePersonInstanceMask(let r, let o): return "\(r): \(o.map { "\($0)" } ?? "nil")"
+        case .generatePersonSegmentation(let r, let o): return "\(r): \(o)"
+        case .recognizeAnimals(let r, let o): return "\(r): \(o)"
         case .recognizeText(let r, let o): return "\(r): \(o)"
+        case .trackHomographicImageRegistration(let r, let o): return "\(r): \(o)"
+        case .trackObject(let r, let o): return "\(r): \(o.map { "\($0)" } ?? "nil")"
+        case .trackOpticalFlow(let r, let o): return "\(r): \(o.map { "\($0)" } ?? "nil")"
+        case .trackRectangle(let r, let o): return "\(r): \(o.map { "\($0)" } ?? "nil")"
+        case .trackTranslationalImageRegistration(let r, let o): return "\(r): \(o)"
         case .error(let r, let e): return "\(r): \(e)"
         }
     }
@@ -160,7 +257,6 @@ public struct DetectBarcodesRequest: ImageProcessingRequest {
     public func _apxRequest() -> VNImageBasedRequest {
         let r = VNDetectBarcodesRequest()
         r.symbologies = symbologies.compactMap { BarcodeSymbology.names[$0] }
-        r.regionOfInterest = regionOfInterest.cgRect
         return r
     }
     public func _apxResult(_ request: VNImageBasedRequest) -> [BarcodeObservation] {
@@ -186,7 +282,6 @@ public struct DetectRectanglesRequest: ImageProcessingRequest {
         let r = VNDetectRectanglesRequest()
         (r.minimumAspectRatio, r.maximumAspectRatio, r.quadratureTolerance) = (minimumAspectRatio, maximumAspectRatio, quadratureToleranceDegrees)
         (r.minimumSize, r.minimumConfidence, r.maximumObservations) = (minimumSize, minimumConfidence, max(0, maximumObservations))
-        r.regionOfInterest = regionOfInterest.cgRect
         return r
     }
     public func _apxResult(_ request: VNImageBasedRequest) -> [RectangleObservation] {

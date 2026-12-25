@@ -11,7 +11,8 @@ static int failed;
 
 // Modules in rows, one bit each; `tall` for codes of bars.
 typedef struct { const char *hex; int w, h, tall; } Code;
-static const Code EAN = {"a353af7a259aa14285d2166a", 95, 1, 40}, C128 = {"d218a2c8650ca11ea6e4e6ce5d33664b090d0b2ef59c8b1c5aef63ac", 222, 1, 40}, AZTEC = {"073c52a1c029ffe301bafbf5154aafd45e6fa24076ffe830299eed5a80", 15, 15};
+static const Code EAN = {"a353af7a259aa14285d2166a", 95, 1, 40}, C128 = {"d218a2c8650ca11ea6e4e6ce5d33664b090d0b2ef59c8b1c5aef63ac", 222, 1, 40}, AZTEC = {"073c52a1c029ffe301bafbf5154aafd45e6fa24076ffe830299eed5a80", 15, 15},
+                  GS1 = {"3fcf02dc91cabc844203d532dffd4f017b2fa3cd1614aac0b4535efb02c05baffdc0f23433e54cbf41bb6aa0a90", 19, 19};  // 010401234512345621A%B
 static void draw(Code c, CGFloat x, CGFloat y, CGFloat unit) {
   CGContextRef g = UIGraphicsGetCurrentContext();
   CGContextSetGrayFillColor(g, 0, 1);
@@ -30,9 +31,9 @@ static UIImage *picture(CGSize size, void (^with)(void)) {
     with();
   }];
 }
-static UIImage *qr(NSString *text, CGFloat unit) {
+static UIImage *qr_of(NSData *message, CGFloat unit) {
   CIFilter<CIQRCodeGenerator> *f = [CIFilter QRCodeGenerator];
-  f.message = [text dataUsingEncoding:NSUTF8StringEncoding];
+  f.message = message;
   f.correctionLevel = @"M";
   CIImage *big = [f.outputImage imageByApplyingTransform:CGAffineTransformMakeScale(unit, unit)];
   CGImageRef image = [[CIContext context] createCGImage:big fromRect:big.extent];
@@ -40,6 +41,7 @@ static UIImage *qr(NSString *text, CGFloat unit) {
   CGImageRelease(image);
   return out;
 }
+static UIImage *qr(NSString *text, CGFloat unit) { return qr_of([text dataUsingEncoding:NSUTF8StringEncoding], unit); }
 static BOOL near(CGPoint a, CGPoint b, double by) { return fabs(a.x - b.x) <= by && fabs(a.y - b.y) <= by; }
 
 // The counter of a shop: a QR code askew on a card, an EAN and a Code 128 label, an Aztec ticket. 600 by 800.
@@ -114,6 +116,12 @@ static void images(void) {
   wrong.regionOfInterest = CGRectMake(0.5, 0.5, 0.7, 0.2);
   NSError *error = nil;
   CHECK(![h performRequests:@[ wrong ] error:&error] && [error.domain isEqual:VNErrorDomain] && error.code == VNErrorInvalidArgument, @"%@", error);
+  // What an earlier picture had is not there after a call that fails.
+  __block NSArray *seen = nil;
+  VNDetectBarcodesRequest *again_ = [[VNDetectBarcodesRequest alloc] initWithCompletionHandler:^(VNRequest *r, NSError *e) { seen = r.results; }];
+  CHECK([h performRequests:@[ again_ ] error:nil] && seen.count == 4 && again_.results.count == 4);
+  again_.regionOfInterest = wrong.regionOfInterest;
+  CHECK(![h performRequests:@[ again_ ] error:nil] && !seen && !again_.results, @"%@ %@", seen, again_.results);
 
   if (!q.barcodeDescriptor) return;
   // The descriptor makes the same code again.
@@ -125,6 +133,22 @@ static void images(void) {
   VNBarcodeObservation *back = [NSKeyedUnarchiver unarchivedObjectOfClass:[VNBarcodeObservation class] fromData:kept error:&error];
   CHECK([back isEqual:q] && [back.payloadStringValue isEqual:q.payloadStringValue] && CGPointEqualToPoint(back.topLeft, q.topLeft) &&
         [back.barcodeDescriptor isEqual:q.barcodeDescriptor], @"%@ %@", back, error);
+}
+
+// Bytes of which the code does not say what characters they are, and data after GS1's rules.
+static void characters(void) {
+  const struct { NSString *text; NSStringEncoding as; } ALL_[] = {
+      {@"Stra\u00dfe \u00c4\u00d6\u00dc", NSISOLatin1StringEncoding}, {@"\u00e9lan, pi\u00f1ata", NSISOLatin1StringEncoding}, {@"Gr\u00f6\u00dfe", NSUTF8StringEncoding},
+      {@"\u6771\u4eac\u99c5", NSShiftJISStringEncoding}, {@"\u30ab\u30e1\u30e9 100\u5186", NSShiftJISStringEncoding}};
+  for (size_t i = 0; i < sizeof ALL_ / sizeof *ALL_; i++) {
+    UIImage *code = qr_of([ALL_[i].text dataUsingEncoding:ALL_[i].as], 5);
+    UIImage *photo = picture(CGSizeMake(code.size.width + 60, code.size.height + 60), ^{ [code drawAtPoint:CGPointMake(30, 30)]; });
+    NSString *got = scan([[VNImageRequestHandler alloc] initWithCGImage:photo.CGImage options:@{}], nil, ALL).firstObject.payloadStringValue;
+    CHECK([got isEqual:ALL_[i].text], @"%@, not %@", got, ALL_[i].text);
+  }
+  UIImage *photo = picture(CGSizeMake(200, 200), ^{ draw(GS1, 40, 40, 6); });
+  VNBarcodeObservation *o = scan([[VNImageRequestHandler alloc] initWithCGImage:photo.CGImage options:@{}], nil, ALL).firstObject;
+  CHECK(o.isGS1DataCarrier && [o.payloadStringValue isEqual:@"010401234512345621A%B"], @"%@ %d", o.payloadStringValue, o.isGS1DataCarrier);
 }
 
 // A camera's picture lies on its side; what is found is told of the picture as one looks at it.
@@ -295,6 +319,7 @@ static void missing(void) {
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
   images();
+  characters();
   buffers();
   sheets();
   detector();

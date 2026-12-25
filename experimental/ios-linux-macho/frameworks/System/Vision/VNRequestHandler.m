@@ -178,11 +178,13 @@ SEQUENCE(onImageURL, NSURL *, url, url)
   *error = apx_vision_missing(NSStringFromClass(self.class));
   return nil;
 }
+- (NSError *)_apxWrong { return nil; }  // with what it was asked for
 - (void)_apxPerformOn:(ApxVisionPicture *)picture error:(NSError **)error {
-  NSError *e = nil;
+  NSError *e = [self _apxWrong];
   NSArray *found = nil;
-  _results = nil;
-  if (![[self.class supportedRevisions] containsIndex:_revision])
+  _results = nil;  // in every case: what is there afterwards is of this picture
+  if (e) {
+  } else if (![[self.class supportedRevisions] containsIndex:_revision])
     e = apx_vision_error(VNErrorUnsupportedRevision, [NSString stringWithFormat:@"%@ does not support revision %lu", self.class, (unsigned long)_revision]);
   else if (!atomic_load(&_cancelled)) found = [self _apxResultsOf:picture error:&e];
   if (atomic_exchange(&_cancelled, false)) found = nil, e = apx_vision_error(VNErrorRequestCancelled, @"The request was cancelled");
@@ -199,13 +201,9 @@ SEQUENCE(onImageURL, NSURL *, url, url)
   _regionOfInterest = VNNormalizedIdentityRect;
   return self;
 }
-- (void)_apxPerformOn:(ApxVisionPicture *)picture error:(NSError **)error {
+- (NSError *)_apxWrong {
   CGRect r = _regionOfInterest;
-  if (!(r.origin.x >= 0 && r.origin.y >= 0 && r.size.width > 0 && r.size.height > 0 && CGRectGetMaxX(r) <= 1 + 1e-9 && CGRectGetMaxY(r) <= 1 + 1e-9)) {
-    *error = apx_vision_error(VNErrorInvalidArgument, [NSString stringWithFormat:@"The region of interest %@ is not within the normalized bounds of [0 0 1 1]", NSStringFromCGRect(r)]);
-    if (self.completionHandler) self.completionHandler(self, *error);
-    return;
-  }
-  [super _apxPerformOn:picture error:error];
+  if (r.origin.x >= 0 && r.origin.y >= 0 && r.size.width > 0 && r.size.height > 0 && CGRectGetMaxX(r) <= 1 + 1e-9 && CGRectGetMaxY(r) <= 1 + 1e-9) return nil;
+  return apx_vision_error(VNErrorInvalidArgument, [NSString stringWithFormat:@"The region of interest %@ is not within the normalized bounds of [0 0 1 1]", NSStringFromCGRect(r)]);
 }
 @end

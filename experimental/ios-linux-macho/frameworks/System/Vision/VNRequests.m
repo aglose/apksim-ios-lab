@@ -229,6 +229,7 @@ JOINTS(VNDetectHumanHandPoseRequest)
 }
 - (NSInteger)minimumLatencyFrameCount { return 1; }
 @end
+@implementation VNDetectHumanBodyPose3DRequest @end
 @implementation VNDetectTrajectoriesRequest
 @dynamic results;
 - (instancetype)initWithFrameAnalysisSpacing:(CMTime)spacing trajectoryLength:(NSInteger)length completionHandler:(VNRequestCompletionHandler)handler {

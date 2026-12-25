@@ -419,6 +419,9 @@ FOUNDATION_EXPORT NSUInteger VNElementTypeSize(VNElementType elementType);
 - (instancetype)initWithFrameAnalysisSpacing:(CMTime)frameAnalysisSpacing completionHandler:(nullable VNRequestCompletionHandler)completionHandler NS_SWIFT_NAME(init(frameAnalysisSpacing:completionHandler:));
 @end
 
+@interface VNDetectHumanBodyPose3DRequest : VNStatefulRequest  // without its results, which are of simd's types
+@end
+
 @interface VNDetectTrajectoriesRequest : VNStatefulRequest
 @property (nonatomic, assign) float maximumObjectSize;
 @property (nonatomic, assign) float minimumObjectSize;

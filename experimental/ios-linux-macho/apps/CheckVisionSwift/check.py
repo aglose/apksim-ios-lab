@@ -1,7 +1,14 @@
 """Vision's Swift API of iOS 18 and VisionKit: codes and rectangles are found, the rest fails with the documented error and is named."""
+REFUSED = """
+    CalculateImageAestheticsScores ClassifyImage DetectAnimalBodyPose DetectContours DetectDocumentSegmentation DetectFaceCaptureQuality
+    DetectFaceLandmarks DetectFaceRectangles DetectHorizon DetectHumanBodyPose3D DetectHumanBodyPose DetectHumanHandPose
+    DetectHumanRectangles DetectTextRectangles DetectTrajectories GenerateAttentionBasedSaliencyImage GenerateForegroundInstanceMask
+    GenerateImageFeaturePrint GenerateObjectnessBasedSaliencyImage GeneratePersonInstanceMask GeneratePersonSegmentation
+    RecognizeAnimals RecognizeText TrackHomographicImageRegistration TrackObject TrackOpticalFlow TrackRectangle
+    TrackTranslationalImageRegistration
+"""
 GAPS = {
-    "Vision: VNRecognizeTextRequest",
-    "Vision: VNDetectFaceRectanglesRequest",
+    *(f"Vision: VN{n}Request" for n in REFUSED.split()),
     "VisionKit: the data scanner has no camera",
     "VisionKit: there is no camera for documents",
     "VisionKit: images are not analyzed",

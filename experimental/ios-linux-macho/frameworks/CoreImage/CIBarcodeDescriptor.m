@@ -105,6 +105,18 @@ CIBarcodeDescriptor *apx_code_descriptor(const ApxCode *c) {
   return nil;
 }
 
+// Shift JIS has a first byte of 81 to 9F in nearly all of its text: the kana, the punctuation and most characters of Chinese origin. In
+// Latin 1 these are control characters. The other bytes of Shift JIS may as well be letters with accents, so they decide nothing.
+static BOOL japanese(NSData *text) {
+  const uint8_t *p = text.bytes;
+  BOOL some = NO;
+  for (NSUInteger i = 0, n = text.length; i < n; i++) {
+    if (p[i] < 0x81 || (p[i] >= 0xA0 && p[i] < 0xE0)) continue;
+    if (p[i] > 0xFC || i + 1 == n || p[i + 1] < 0x40 || p[i + 1] == 0x7F || p[i + 1] > 0xFC) return NO;
+    some |= p[i++] < 0xA0;
+  }
+  return some;
+}
 // The numbers are those of ECI. Where a code says nothing of its characters, they are what the bytes can be: UTF-8, which most writers
 // use, Shift JIS, or Latin 1, which the standard says.
 NSString *apx_code_text(const ApxCode *c) {
@@ -127,7 +139,7 @@ NSString *apx_code_text(const ApxCode *c) {
     }
     NSString *s = e ? [[NSString alloc] initWithData:bytes encoding:e] : nil;
     if (!e) {
-      s = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:bytes encoding:NSShiftJISStringEncoding]
+      s = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] ?: (japanese(bytes) ? [[NSString alloc] initWithData:bytes encoding:NSShiftJISStringEncoding] : nil)
           ?: [[NSString alloc] initWithData:bytes encoding:NSISOLatin1StringEncoding];
     }
     if (!s) return nil;

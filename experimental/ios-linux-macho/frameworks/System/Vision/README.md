@@ -18,10 +18,10 @@ written from the published standards (ISO/IEC 18004 for QR, 24778 for Aztec, 154
 ## What is refused
 
 - Every other request of Vision (text, faces, bodies, classification, saliency, tracking, models) fails with `VNErrorUnsupportedRequest` and
-  the gap `Vision: <class>`. In Swift that holds for `RecognizeTextRequest`, `DetectFaceRectanglesRequest`, `DetectHumanRectanglesRequest` and
-  `ClassifyImageRequest`; **the other requests of iOS 18 have no names here**, so an app that uses one ends there, with that name.
+  the gap `Vision: <class>`. In Swift it is `VisionError.unsupportedRequest`: every request of iOS 18 has its name except `CoreMLRequest`, with
+  what it would find, but nothing is ever found.
 - `CIDetector` finds no faces and no text, with a gap. Kinds of code that are not read (PDF417, Data Matrix, the GS1 family, the small forms of QR) each have a gap.
-- Not in the headers: anything with Core ML, poses in 3D, `VNVideoProcessor`, depth data, matrices of `simd`.
+- Not in the headers: anything with Core ML, what `VNDetectHumanBodyPose3DRequest` finds, `VNVideoProcessor`, depth data, matrices of `simd`.
 
 ## UNDOCUMENTED, so guessed
 

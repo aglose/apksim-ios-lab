@@ -83,8 +83,34 @@ func code(_ text: String, side: CGFloat) -> CGImage {
 
     // Text is not read: an error, and the others of the same call still answer.
     await expectError("") { _ = try await RecognizeTextRequest().perform(on: image) }
-    do { _ = try await RecognizeTextRequest().perform(on: image) } catch VisionError.unsupportedRequest { passed += 1 }
-    do { _ = try await DetectBarcodesRequest().perform(on: Data("no picture".utf8)) } catch VisionError.invalidImage { passed += 1 }
+    do { _ = try await RecognizeTextRequest().perform(on: image); expect("no error", "unsupportedRequest") } catch VisionError.unsupportedRequest { passed += 1 }
+    do { _ = try await DetectBarcodesRequest().perform(on: Data("no picture".utf8)); expect("no error", "invalidImage") } catch VisionError.invalidImage { passed += 1 }
+    // So with everything that needs a trained model: each names itself, and the app goes on.
+    let old = VNRectangleObservation(requestRevision: 1, topLeft: CGPoint(x: 0, y: 1), topRight: CGPoint(x: 1, y: 1), bottomRight: CGPoint(x: 1, y: 0), bottomLeft: .zero)
+    let refused: [any VisionRequest] = [
+        CalculateImageAestheticsScoresRequest(), ClassifyImageRequest(), DetectAnimalBodyPoseRequest(), DetectContoursRequest(), DetectDocumentSegmentationRequest(),
+        DetectFaceCaptureQualityRequest(), DetectFaceLandmarksRequest(), DetectHorizonRequest(), DetectHumanBodyPose3DRequest(), DetectHumanBodyPoseRequest(),
+        DetectHumanHandPoseRequest(), DetectHumanRectanglesRequest(), DetectTextRectanglesRequest(), DetectTrajectoriesRequest(trajectoryLength: 6),
+        GenerateAttentionBasedSaliencyImageRequest(), GenerateForegroundInstanceMaskRequest(), GenerateImageFeaturePrintRequest(), GenerateObjectnessBasedSaliencyImageRequest(),
+        GeneratePersonInstanceMaskRequest(), GeneratePersonSegmentationRequest(), RecognizeAnimalsRequest(), TrackHomographicImageRegistrationRequest(),
+        TrackObjectRequest(detectedObject: DetectedObjectObservation(boundingBox: .fullImage)), TrackOpticalFlowRequest(),
+        TrackRectangleRequest(detectedRectangle: RectangleObservation(old)), TrackTranslationalImageRegistrationRequest(),
+    ]
+    var refusals = 0
+    for await answer in ImageRequestHandler(image).performAll(refused) {
+        guard case .error(let r, VisionError.unsupportedRequest(let why)) = answer else { expect("\(answer)", "a refusal"); continue }
+        expect(r.description, refused[refusals].description)
+        expect(why.contains("VN"), true)
+        refusals += 1
+    }
+    expect(refusals, 26)
+    do { _ = try await DetectHumanBodyPoseRequest().perform(on: image).first?.joint(for: .leftWrist); expect("no error", "unsupportedRequest") } catch VisionError.unsupportedRequest { passed += 1 }
+    let pair = TargetedImageRequestHandler(source: image, target: image)
+    do { _ = try await pair.perform(TrackOpticalFlowRequest()); expect("no error", "unsupportedRequest") } catch VisionError.unsupportedRequest { passed += 1 }
+    var contours = DetectContoursRequest()
+    contours.regionOfInterest = NormalizedRect(x: 0.5, y: 0.5, width: 1, height: 1)
+    do { _ = try await contours.perform(on: image); expect("no error", "invalidArgument") } catch VisionError.invalidArgument { passed += 1 }
+
     var answers: [String] = []
     let both: [any VisionRequest] = [DetectBarcodesRequest(), DetectFaceRectanglesRequest()]
     for await answer in ImageRequestHandler(image).performAll(both) {
