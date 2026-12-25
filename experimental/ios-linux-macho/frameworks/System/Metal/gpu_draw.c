@@ -815,7 +815,7 @@ static void run_groups(void *context, int part) {
     if (m->failed) g->failed = m->failed;
   }
   give(m);
-  if (group) apxg_memory_remove(group);
+  if (group) apxg_memory_remove(group, shared);
   free(group); free(at); free(ids);
 }
 const char *apxg_dispatch(const GxDispatch *d) {

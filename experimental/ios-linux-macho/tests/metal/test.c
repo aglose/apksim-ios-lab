@@ -55,8 +55,17 @@ void run_kernel(GxProgram *p, void *const *buffers, int n, uint32_t count, uint3
   const char *why = apxg_dispatch(&d);
   check(!why, "dispatch: %s", why);
 }
-void *shared(size_t n) { void *p = calloc(1, n); apxg_memory_add(p, n); return p; }
-void unshared(void *p) { apxg_memory_remove(p); free(p); }
+void *shared(size_t n) {  // its size stands in front of it
+  size_t *p = calloc(1, n + 16);
+  *p = n;
+  apxg_memory_add(p + 2, n);
+  return p + 2;
+}
+void unshared(void *p) {
+  size_t *own = (size_t *)p - 2;
+  apxg_memory_remove(p, *own);
+  free(own);
+}
 
 static void formats(void) {
   // Every format of a pixel: what is stored comes back, as near as its bits allow.
@@ -444,6 +453,7 @@ int main(int argc, char **argv) {
     drawing(l, more);
   }
   language();
+  safe();
   whole();
   if (getenv("SPEED")) speed();
   if (argc > 1) llvm(argv[1]);

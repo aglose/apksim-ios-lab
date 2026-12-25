@@ -12,3 +12,4 @@ void whole(void);
 void air(const char *folder);
 void compiled(const void *bytes, size_t n, const char *source, const char *file);
 void speed(void);
+void safe(void);

@@ -24,7 +24,7 @@ void apxg_program_free(GxProgram *p) {
   if (!p) return;
   for (int k = 0; p->sampler_handles && k < p->nsamplers; k++) apxg_handle_free(p->sampler_handles[k]);
   for (int k = 0; k < p->ntexts; k++) free(p->texts[k]);
-  for (int k = 0; k < p->ndata; k++) { apxg_memory_remove(p->data[k]); free(p->data[k]); }
+  for (int k = 0; k < p->ndata; k++) { apxg_memory_remove(p->data[k].bytes, p->data[k].size); free(p->data[k].bytes); }
   void *all[] = {p->insts, p->blocks, p->constants, p->bindings, p->texops, p->samplers, p->sampler_handles, p->texts, p->data, p};
   for (size_t k = 0; k < sizeof all / sizeof *all; k++) free(all[k]);
 }
@@ -265,7 +265,8 @@ const void *apxg_data(GxProgram *p, const void *bytes, size_t n) {
   void *own = malloc(n ? n : 1);
   memcpy(own, bytes, n);
   apxg_memory_add(own, n);
-  *PUSH(p, data) = own;
+  GxData d = {own, n};
+  *PUSH(p, data) = d;
   return own;
 }
 
@@ -299,32 +300,42 @@ const void *apxg_object(uint64_t h) {
   pthread_rwlock_unlock(&lock);
   return (uintptr_t)o & 1 ? NULL : o;
 }
-typedef struct { uintptr_t from, to; } Range;
-static Range *memory;  // by address; they do not overlap, except that a heap holds its buffers, which are not told apart
+typedef struct { uintptr_t from, to, most; } Range;  // most: the greatest end of this one and all before it
+static Range *memory;  // by address. They may overlap and hold one another, as buffers over an app's own memory do
 static int nmemory, cap_memory;
 static int range_at(uintptr_t at) {  // the last that starts at or before `at`, or -1
   int lo = 0, hi = nmemory;
   while (lo < hi) { int mid = (lo + hi) / 2; if (memory[mid].from <= at) lo = mid + 1; else hi = mid; }
   return lo - 1;
 }
+static int range_of(uintptr_t from, uintptr_t to) {  // one that holds all of it, or -1
+  if (to < from) return -1;
+  for (int k = range_at(from); k >= 0 && memory[k].most >= to; k--) if (memory[k].to >= to) return k;
+  return -1;
+}
+static void measure_from(int k) { for (; k < nmemory; k++) memory[k].most = k && memory[k - 1].most > memory[k].to ? memory[k - 1].most : memory[k].to; }
 void apxg_memory_add(const void *at, size_t bytes) {
   pthread_rwlock_wrlock(&lock);
   if (nmemory == cap_memory) memory = realloc(memory, sizeof *memory * (size_t)(cap_memory = cap_memory * 2 + 32));
   int k = range_at((uintptr_t)at) + 1;
   memmove(memory + k + 1, memory + k, sizeof *memory * (size_t)(nmemory++ - k));
-  memory[k] = (Range){(uintptr_t)at, (uintptr_t)at + bytes};
+  memory[k] = (Range){(uintptr_t)at, (uintptr_t)at + bytes, 0};
+  measure_from(k);
   pthread_rwlock_unlock(&lock);
 }
-void apxg_memory_remove(const void *at) {
+void apxg_memory_remove(const void *at, size_t bytes) {
   pthread_rwlock_wrlock(&lock);
   int k = range_at((uintptr_t)at);
-  if (k >= 0 && memory[k].from == (uintptr_t)at) memmove(memory + k, memory + k + 1, sizeof *memory * (size_t)(--nmemory - k));
+  while (k >= 0 && memory[k].from == (uintptr_t)at && memory[k].to != (uintptr_t)at + bytes) k--;
+  if (k >= 0 && memory[k].from == (uintptr_t)at) {
+    memmove(memory + k, memory + k + 1, sizeof *memory * (size_t)(--nmemory - k));
+    measure_from(k);
+  }
   pthread_rwlock_unlock(&lock);
 }
 bool apxg_reachable(uintptr_t at, size_t bytes) {
   pthread_rwlock_rdlock(&lock);
-  int k = range_at(at);
-  bool ok = k >= 0 && at + bytes >= at && at + bytes <= memory[k].to;
+  bool ok = range_of(at, at + bytes) >= 0;
   pthread_rwlock_unlock(&lock);
   return ok;
 }
@@ -332,12 +343,13 @@ void apxg_machine_allow(GxMachine *m, const void *at, size_t bytes) {
   for (int k = 0; k < 2; k++) if (!m->range[k][1]) { m->range[k][0] = (uintptr_t)at; m->range[k][1] = (uintptr_t)at + bytes; return; }
 }
 static bool allowed(GxMachine *m, uintptr_t from, uintptr_t to) {
+  if (to < from) return false;  // it went round the end of the numbers
   for (int k = 0; k < 4; k++) if (from >= m->range[k][0] && to <= m->range[k][1]) return true;
   pthread_rwlock_rdlock(&lock);
-  int k = range_at(from);
-  Range r = k >= 0 ? memory[k] : (Range){0, 0};
+  int k = range_of(from, to);
+  Range r = k >= 0 ? memory[k] : (Range){0, 0, 0};
   pthread_rwlock_unlock(&lock);
-  if (to < from || to > r.to || from < r.from) return false;
+  if (k < 0) return false;
   int at = 2 + (m->ranges++ & 1);
   m->range[at][0] = r.from, m->range[at][1] = r.to;
   return true;

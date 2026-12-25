@@ -148,6 +148,7 @@ typedef struct {
 } GxBinding;
 typedef struct { int32_t first, count; } GxBlock;
 typedef struct { int32_t slot; uint32_t bits; } GxConstant;
+typedef struct { void *bytes; size_t size; } GxData;
 typedef struct GxProgram {
   GxInst *insts;
   GxBlock *blocks;
@@ -157,7 +158,7 @@ typedef struct GxProgram {
   GxSampler *samplers;
   uint64_t *sampler_handles;
   char **texts;
-  void **data;           // constant memory of the program itself
+  GxData *data;          // constant memory of the program itself
   int ninsts, nblocks, nconstants, nbindings, ntexops, nsamplers, ntexts, ndata, slots;
   int cap_insts, cap_blocks, cap_constants, cap_bindings, cap_texops, cap_samplers, cap_texts, cap_data;
   uint32_t private_bytes, threadgroup_bytes;
@@ -197,7 +198,7 @@ static inline uint64_t *apxg_longs(const GxMachine *m, int slot) { return (uint6
 void apxg_run(GxMachine *m);
 // Memory that programs may reach. Everything else reads as 0 and is not written, as on a processor that checks its accesses.
 void apxg_memory_add(const void *at, size_t bytes);
-void apxg_memory_remove(const void *at);
+void apxg_memory_remove(const void *at, size_t bytes);  // as it was added: another may start at the same place
 bool apxg_reachable(uintptr_t at, size_t bytes);
 void apxg_machine_allow(GxMachine *m, const void *at, size_t bytes);  // for this machine only: one of its first two
 // Textures and samplers go through programs and argument buffers as numbers.
