@@ -11,7 +11,9 @@ nonisolated(unsafe) private(set) var _apxHasDirections = false
 
 extension _ApxNode {
   /// What is below has another direction than before, or than what is around it: all is placed again, which is when the views get theirs (`setFrame`).
-  final func directionChanged() { _apxHasDirections = true; forgetPlaces(); sizeChanged() }
+  final func directionChanged() { _apxHasDirections = true; forgetPlaces(); sizeChanged(); aroundChanged() }
+  /// The same for what stands around single elements of this node, which is not above the node itself: a frame that was set outside of the direction.
+  private func aroundChanged() { wrapper?.sizeChanged(); for c in below { c.aroundChanged() } }
   /// A slider, a switch or a view of the app's fills from the side where the text around it begins.
   final func giveDirection(_ v: _ApxView) { if _apxHasDirections { _apxTurn(v, context.environment.layoutDirection) } }
 }

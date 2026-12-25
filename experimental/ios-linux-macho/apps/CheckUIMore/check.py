@@ -1,4 +1,5 @@
 """What the other checks of SwiftUI leave out: each page is opened by its name."""
+import re
 import time
 
 
@@ -27,6 +28,9 @@ def check(app):
     focused(app)
     scoped(app)
     unseen(app)
+    providers(app)
+    leaving(app)
+    files(app)
     documents(app)
     split(app)
 
@@ -328,7 +332,7 @@ def focused(app):
     app.wait_text("items <>")
     app.settle()
     app.cmd("key v meta")
-    app.wait_text("items <one>")
+    app.wait_text("items <one,one>")  # what was cut, without the other one again
     app.cmd("key j meta")
     app.cmd("key j meta")
     app.cmd("key b meta")
@@ -368,6 +372,75 @@ def unseen(app):
     app.wait_text("values true true true true true")
 
 
+def middle(app, text):
+    x1, y1, x2, y2 = app.wait_text(text).rect
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def providers(app):
+    page(app, "Providers")
+    app.tap_text("waits")  # a view for editing takes the focus by a tap
+    app.wait_text("focused")
+    app.cmd("key c meta")
+    app.settle()
+    app.cmd("key v meta")
+    app.wait_text("words first+first")
+    app.cmd("key x meta")
+    app.wait_text("words ")
+    app.settle()
+    app.cmd("key v meta")
+    app.wait_text("words +first+first")
+    for key, text in (("ESCAPE", "exit"), ("MOVE_HOME", "home"), ("MOVE_END", "end")):
+        app.cmd("key " + key)
+        app.wait_text("last " + text)
+    (x, y), (to_x, to_y) = middle(app, "carry"), middle(app, "dropped nothing")
+    app.cmd(f"touch down {x} {y}")
+    time.sleep(1.2)
+    for k in range(1, 9):
+        app.cmd(f"touch move {x + (to_x - x) * k // 8} {y + (to_y - y) * k // 8}")
+        time.sleep(0.05)
+    app.cmd(f"touch up {to_x} {to_y}")
+    app.wait_text("dropped carried")
+
+
+def leaving(app):
+    """What is used when it goes takes nothing with it, and leaves nothing behind that takes the touches."""
+    page(app, "Leaving")
+    kinds = ("menu", "picker", "dates", "field", "search", "alert", "dialog", "sheet", "popover", "list", "hold")
+    for n, kind in enumerate(kinds):
+        app.wait_text(f"rounds {n}")
+        app.settle()
+        x, y = middle(app, "with " + kind)
+        app.cmd(f"tap {x} {y}")
+        held = {"menu": "the menu", "list": "line 0", "hold": "held", "picker": "choice 1"}.get(kind)
+        if held:
+            n_ = next((n for n in app.nodes() if held in (n.text, n.desc)), None)
+            if n_:
+                app.cmd(f"touch down {(n_.rect[0] + n_.rect[2]) // 2} {(n_.rect[1] + n_.rect[3]) // 2}")
+        app.wait_text(f"rounds {n + 1}")
+        if held:
+            app.cmd("touch cancel")
+        app.settle()
+        for gone in ("the menu", "one", "an alert", "a dialog", "a sheet", "a popover", "line 0", "held", "in it", "Cancel", "over"):
+            app.no_text(gone)
+
+
+def files(app):
+    page(app, "Files")
+    for ask, text in (("value", "value note.txt"), ("drawing", "drawing drawing.json"), ("both", "both 2")):
+        app.tap_text("ask " + ask)
+        app.tap_text("Save")
+        app.wait_text("done " + text)
+    app.tap_text("ask drawing")
+    app.tap_text("Cancel")
+    app.wait_text("done cancelled")
+    app.tap_text("ask bring")
+    app.tap_text("drawing")
+    app.wait_text("done brought [1,2]")
+    app.tap_text("review")
+    app.wait_text("done review")
+
+
 def documents(app):
     """An app whose scene is a DocumentGroup: each kind is a launch of its own."""
     page(app, "Documents")
@@ -382,6 +455,10 @@ def documents(app):
         app.tap_text(button)
         app.wait_text(f"text <{text}>")
         app.settle()
+    was = int(re.search(r"\d+", app.find(re.compile("^jumps ")).text)[0])
+    app.cmd("key j meta")  # its commands are replaced by others
+    app.cmd("key t meta")
+    app.wait_text(f"jumps {was + 10}")
     app.shot("document")
     app.tap_text("Documents")
     app.tap_text("Untitled")
@@ -391,17 +468,41 @@ def documents(app):
     app.settle()
     app.relaunch()
     page(app, "Documents")
-    app.tap_text("references")
+    app.tap_text("viewed")
+    app.wait_text("documents viewed")
+    app.settle()
+    app.relaunch()
+    app.no_text("Create Document")
+    app.tap_text("Untitled")
+    app.wait_text("file Untitled.txt read only")
+    app.tap_text("add")
+    app.cmd("key j meta")  # its commands are removed
+    app.cmd("key t meta")
+    app.settle()
+    app.wait_text("text <aaa>")
+    app.wait_text(f"jumps {was + 10}")
+    app.tap_text("leave")
+    app.wait_text("left")
+    app.settle()
+    app.relaunch()
+    page(app, "Documents")
+    app.tap_text("spoil")
     app.wait_text("documents references")
     app.settle()
     app.relaunch()
+    app.tap_text("Broken")
+    app.wait_text("The document “Broken.json” could not be opened.")
+    app.tap_text("OK")
     app.tap_text("Create Document")
     app.wait_text("lines 0")
     app.tap_text("draw")
     app.tap_text("draw")
     app.wait_text("lines 2")
     app.settle()
-    app.tap_text("Documents")
+    app.cmd("home")  # saves without closing
+    app.cmd("resume")
+    app.settle()
+    app.relaunch()
     app.tap_text("Untitled")
     app.wait_text("lines 2")
     app.tap_text("leave")

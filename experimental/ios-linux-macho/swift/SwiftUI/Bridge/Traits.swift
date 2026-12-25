@@ -18,6 +18,8 @@ extension EnvironmentValues {
   }
 
   private enum Taken {}
+  /// It comes from a page and says what that one's traits did; what a scene begins with does not.
+  var isOfPage: Bool { self[_ApxKey(Taken.self, _ApxTaken?.none)] != nil }
   /// A page, a tab or a sheet has the environment that is around it, and a screen of its own. What the app has set there goes on; the rest is as
   /// its own traits say: that is what has the value still that the traits outside had.
   mutating func take(_ t: UITraitCollection) {

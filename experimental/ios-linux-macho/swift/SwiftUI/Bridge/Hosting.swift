@@ -33,7 +33,9 @@ open class _UIHostingView<Content: View>: UIView, _ApxAvoidsKeyboard {
   private(set) var host: _ApxHost!
   private var shown: (CGSize, UIEdgeInsets, CGFloat)?
   /// What a scene, a row or a page gives to its content.
-  var given = EnvironmentValues() { didSet { shownEnvironment = nil } }
+  var given = EnvironmentValues() { didSet { shownEnvironment = nil; giveDirection() } }
+  /// A page has the direction that the app set around where it was opened, also as a trait: a sheet stands in no view of ours that has it.
+  private func giveDirection() { if _apxHasDirections && given.isOfPage { _apxTurn(self, given.layoutDirection) } }
   private var shownEnvironment: EnvironmentValues?
   var keepsToSafeArea = true { didSet { if keepsToSafeArea != oldValue { shown = nil; setNeedsLayout() } } }
 
