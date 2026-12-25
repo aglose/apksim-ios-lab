@@ -66,6 +66,7 @@ extension DocumentGroup where Document: FileDocument {
           guard file.isEditable, let was = now else { return }
           now = v
           file.undoManager.registerUndo(withTarget: file) { _ in set(was) }
+          file.updateChangeCount(.done)                       // the group of the undo closes only with the turn, and the document may close before
           file.objectWillChange.send()
         }
         return AnyView(editor(.init(document: Binding(get: { now ?? first }, set: { set($0) }), fileURL: file.fileURL, isEditable: file.isEditable)))

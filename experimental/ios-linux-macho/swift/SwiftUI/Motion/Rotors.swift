@@ -1,7 +1,7 @@
 // Rotors: lists of places through which who does not see the screen steps. Their content is worked out here; the kit's rotor, which steps, asks it.
-import CoreGraphics
 import Foundation
 #if canImport(UIKit)
+import CoreGraphics
 import UIKit
 #endif
 

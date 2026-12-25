@@ -18,7 +18,7 @@ final class _ApxCommandView: _ApxBox {
     answers = all
     for s in all.keys where Self.taught.insert(s).inserted {
       let run: @convention(block) (_ApxCommandView, Any?) -> Void = { v, _ in v.answers[s]?() }
-      class_replaceMethod(_ApxCommandView.self, s, imp_implementationWithBlock(run), "v@:@")
+      class_replaceMethod(_ApxCommandView.self, s, imp_implementationWithBlock(unsafeBitCast(run, to: AnyObject.self)), "v@:@")
     }
   }
   override func responds(to s: Selector!) -> Bool { if let s, Self.taught.contains(s) { return answers[s] != nil }; return super.responds(to: s) }
