@@ -13,6 +13,7 @@ MTLCommonCounter const MTLCommonCounterTimestamp = @"timestamp";
 MTLCommonCounterSet const MTLCommonCounterSetTimestamp = @"timestamp";
 
 void apxg_gap(const char *what) { apx_gap(what); }
+NSString *ApxText(const char *c) { return !c ? @"" : [NSString stringWithUTF8String:c] ?: [NSString stringWithCString:c encoding:NSISOLatin1StringEncoding] ?: @"?"; }
 NSError *ApxMetalError(NSErrorDomain domain, NSInteger code, NSString *text) { return [NSError errorWithDomain:domain code:code userInfo:@{NSLocalizedDescriptionKey: text}]; }
 
 // ---- Whether there is a device ----
@@ -116,7 +117,6 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
   if (fault) ApxMetalMisuse(fault);
   return [[ApxTexture alloc] initWithDescriptor:d memory:NULL heap:nil offset:0];
 }
-- (id<MTLTexture>)newSharedTextureWithDescriptor:(MTLTextureDescriptor *)d {
 - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)s plane:(NSUInteger)plane {
   NSString *fault = ApxTextureFault(d);
   const GxFormat *f = apxg_format((int)d.pixelFormat);
@@ -130,6 +130,7 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
   t->_surface = (__bridge IOSurface *)s, t->_plane = plane;
   return t;
 }
+- (id<MTLTexture>)newSharedTextureWithDescriptor:(MTLTextureDescriptor *)d {
   apx_gap("MTLDevice newSharedTextureWithDescriptor: textures shared between processes");
   return nil;
 }

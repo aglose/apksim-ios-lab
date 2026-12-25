@@ -3,8 +3,7 @@
 #import <MetalKit/MetalKit.h>
 #import <objc/runtime.h>
 #include <string.h>
-#include "apx.h"
-#include "gpu.h"
+#import "Metal_Private.h"
 
 @interface MTKView ()
 - (void)_apxTick;
@@ -168,6 +167,17 @@ static id fail(NSError **error, NSString *text) {
   size_t w = image ? CGImageGetWidth(image) : 0, h = image ? CGImageGetHeight(image) : 0;
   if (!w || !h) return fail(error, @"There is no image.");
   if (!_device) return fail(error, @"There is no device.");
+  NSNumber *srgb = o[MTKTextureLoaderOptionSRGB];
+  BOOL levels = [o[MTKTextureLoaderOptionGenerateMipmaps] boolValue], cube = o[MTKTextureLoaderOptionCubeLayout] != nil;
+  if (cube && h != w * 6) return fail(error, @"The image is not six squares one above the other.");
+  MTLPixelFormat format = !srgb || srgb.boolValue ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+  MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:cube ? w : h mipmapped:levels || [o[MTKTextureLoaderOptionAllocateMipmaps] boolValue]];
+  if (cube) d.textureType = MTLTextureTypeCube;
+  if (o[MTKTextureLoaderOptionTextureUsage]) d.usage = [o[MTKTextureLoaderOptionTextureUsage] unsignedIntegerValue];
+  if (o[MTKTextureLoaderOptionTextureCPUCacheMode]) d.cpuCacheMode = [o[MTKTextureLoaderOptionTextureCPUCacheMode] unsignedIntegerValue];
+  if (o[MTKTextureLoaderOptionTextureStorageMode]) d.storageMode = [o[MTKTextureLoaderOptionTextureStorageMode] unsignedIntegerValue];
+  NSString *fault = ApxTextureFault(d);  // a picture from outside must not end the app, as a wrong descriptor does
+  if (fault) return fail(error, fault);
   NSMutableData *bytes = [NSMutableData dataWithLength:w * h * 4];
   CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
   CGContextRef c = CGBitmapContextCreate(bytes.mutableBytes, w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
@@ -178,15 +188,6 @@ static id fail(NSError **error, NSString *text) {
   CGContextSetBlendMode(c, kCGBlendModeCopy);
   CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
   CGContextRelease(c);
-  NSNumber *srgb = o[MTKTextureLoaderOptionSRGB];
-  BOOL levels = [o[MTKTextureLoaderOptionGenerateMipmaps] boolValue], cube = o[MTKTextureLoaderOptionCubeLayout] != nil;
-  if (cube && h != w * 6) return fail(error, @"The image is not six squares one above the other.");
-  MTLPixelFormat format = !srgb || srgb.boolValue ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
-  MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:cube ? w : h mipmapped:levels || [o[MTKTextureLoaderOptionAllocateMipmaps] boolValue]];
-  if (cube) d.textureType = MTLTextureTypeCube;
-  if (o[MTKTextureLoaderOptionTextureUsage]) d.usage = [o[MTKTextureLoaderOptionTextureUsage] unsignedIntegerValue];
-  if (o[MTKTextureLoaderOptionTextureCPUCacheMode]) d.cpuCacheMode = [o[MTKTextureLoaderOptionTextureCPUCacheMode] unsignedIntegerValue];
-  if (o[MTKTextureLoaderOptionTextureStorageMode]) d.storageMode = [o[MTKTextureLoaderOptionTextureStorageMode] unsignedIntegerValue];
   id<MTLTexture> t = [_device newTextureWithDescriptor:d];
   for (NSUInteger k = 0; k < (cube ? 6 : 1); k++)
     [t replaceRegion:MTLRegionMake2D(0, 0, w, d.height) mipmapLevel:0 slice:k withBytes:(uint8_t *)bytes.mutableBytes + k * w * w * 4 bytesPerRow:w * 4 bytesPerImage:0];

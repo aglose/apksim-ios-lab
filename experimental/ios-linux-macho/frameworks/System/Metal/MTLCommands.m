@@ -94,6 +94,7 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   NSMutableArray<MTLCommandBufferHandler> *_onSchedule, *_onCompletion;
   dispatch_group_t _scheduled, _completed;
   BOOL _open, _committed, _linedUp;  // open: an encoder has not ended
+  BOOL _part;  // only keeps things for one of a parallel encoder's; never runs itself
   uint8_t *_bytes;
   NSUInteger _bytesLeft;
   _Atomic MTLCommandBufferStatus _status;
@@ -112,7 +113,8 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   if (!(self = [super init])) return nil;
   _places = dispatch_semaphore_create((long)(max ?: 64));
   _line = [NSMutableArray new];
-  _work = dispatch_queue_create("Metal", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+  dispatch_queue_attr_t serial = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0);
+  _work = dispatch_queue_create("Metal", serial), _tell = dispatch_queue_create("Metal handlers", serial);
   return self;
 }
 - (id<MTLDevice>)device { return ApxDevice.shared; }
@@ -155,6 +157,7 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   ApxCommandBuffer *_buffer;
   ApxEncoderInfo *_info;
   BOOL _ended;
+  ApxBuffer *_bound[2][31];  // what the tables' addresses are of: those of the vertex stage (or the only one), of the fragment stage
 }
 - (instancetype)initIn:(ApxCommandBuffer *)buffer;
 - (void)_apxDo:(ApxWork)work;
@@ -185,18 +188,18 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
 - (void)dealloc {
   if (!_committed) {  // it never ran
     [self _apxLetGo];
-    dispatch_semaphore_signal(_queue->_places);
+    if (!_part) dispatch_semaphore_signal(_queue->_places);
     dispatch_group_leave(_scheduled), dispatch_group_leave(_completed);
   }
 }
 - (void)_apxLetGo {
   for (id<ApxDrawable> d in _drawables) [d _apxWritten];
   [_drawables removeAllObjects];
+  if (_committed) for (IOSurface *s in _surfaces) [s _apxWork:-1];
+  _surfaces = nil;
   [_parts removeAllObjects];
   [_kept removeAllObjects];
 }
-  if (_committed) for (IOSurface *s in _surfaces) [s _apxWork:-1];
-  _surfaces = nil;
 - (void)_apxKeep:(id)what {
   if (!what || what == _kept.lastObject) return;
   [_kept addObject:what];
@@ -227,10 +230,10 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   if (_open) ApxMetalMisuse(@"MTLCommandBuffer: commit while an encoder has not ended");
   [_queue _apxLineUp:self];
   _status = MTLCommandBufferStatusCommitted;
+  for (IOSurface *s in _surfaces) [s _apxWork:1];
   _committed = YES;
   [_queue _apxStart];
 }
-  for (IOSurface *s in _surfaces) [s _apxWork:1];
 - (void)_apxRun {
   for (MTLCommandBufferHandler h in _onSchedule) h(self);
   [_onSchedule removeAllObjects];
@@ -254,9 +257,15 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   [self _apxLetGo];
   _status = why ? MTLCommandBufferStatusError : MTLCommandBufferStatusCompleted;
   dispatch_semaphore_signal(_queue->_places);
-  for (MTLCommandBufferHandler h in _onCompletion) h(self);
-  [_onCompletion removeAllObjects];
-  dispatch_group_leave(_completed);
+  // Who waits is woken after the handlers; without any at once, even while those of an earlier buffer still run.
+  if (!_onCompletion.count) { dispatch_group_leave(_completed); return; }
+  dispatch_async(_queue->_tell, ^{
+    @autoreleasepool {
+      for (MTLCommandBufferHandler h in self->_onCompletion) h(self);
+      [self->_onCompletion removeAllObjects];
+    }
+    dispatch_group_leave(self->_completed);
+  });
 }
 - (void)addScheduledHandler:(MTLCommandBufferHandler)block {
   if (_committed) ApxMetalMisuse(@"MTLCommandBuffer: a handler was added after commit");
@@ -345,27 +354,23 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
 - (void)useHeap:(id<MTLHeap>)heap stages:(MTLRenderStages)stages { [_buffer _apxKeep:heap]; }
 - (void)useHeaps:(id<MTLHeap> const[])heaps count:(NSUInteger)n stages:(MTLRenderStages)stages { [self useHeaps:heaps count:n]; }
 
-- (void)_apxTable:(GxTable *)t buffer:(id<MTLBuffer>)b offset:(NSUInteger)offset at:(NSUInteger)i {
+- (void)_apxTable:(GxTable *)t stage:(int)stage buffer:(id<MTLBuffer>)b offset:(NSUInteger)offset at:(NSUInteger)i {
   if (i >= 31) ApxMetalMisuse([NSString stringWithFormat:@"a buffer at index %lu: there are 31", i]);
   if (b && offset > b.length) ApxMetalMisuse([NSString stringWithFormat:@"the offset %lu lies beyond the end of a buffer of %lu bytes", offset, b.length]);
   t->buffers[i] = b ? (uintptr_t)((ApxBuffer *)b)->_bytes + offset : 0;
+  _bound[stage][i] = (ApxBuffer *)b;
   [_buffer _apxKeep:b];
 }
-// The same buffer at another place: found by its address, as only addresses are kept.
-- (void)_apxMove:(GxTable *)t offset:(NSUInteger)offset at:(NSUInteger)i {
-  uint64_t was = i < 31 ? t->buffers[i] : 0;
-  for (id o in _buffer->_kept.reverseObjectEnumerator) if ([o isKindOfClass:ApxBuffer.class]) {
-    ApxBuffer *b = o;
-    if (was < (uintptr_t)b->_bytes || was > (uintptr_t)b->_bytes + b->_length) continue;
-    [self _apxTable:t buffer:b offset:offset at:i];
-    return;
-  }
-  ApxMetalMisuse([NSString stringWithFormat:@"the offset of a buffer at index %lu, where there is none", i]);
+- (void)_apxMove:(GxTable *)t stage:(int)stage offset:(NSUInteger)offset at:(NSUInteger)i {
+  ApxBuffer *b = i < 31 ? _bound[stage][i] : nil;
+  if (!b) ApxMetalMisuse([NSString stringWithFormat:@"the offset of a buffer at index %lu, where there is none", i]);
+  [self _apxTable:t stage:stage buffer:b offset:offset at:i];
 }
-- (void)_apxTable:(GxTable *)t bytes:(const void *)bytes length:(NSUInteger)n at:(NSUInteger)i {
+- (void)_apxTable:(GxTable *)t stage:(int)stage bytes:(const void *)bytes length:(NSUInteger)n at:(NSUInteger)i {
   if (i >= 31) ApxMetalMisuse([NSString stringWithFormat:@"bytes at index %lu: there are 31", i]);
   if (!bytes || !n) ApxMetalMisuse(@"setBytes: there are none");
   t->buffers[i] = (uintptr_t)[_buffer _apxBytes:bytes length:n];
+  _bound[stage][i] = nil;
 }
 - (void)_apxTable:(GxTable *)t texture:(id<MTLTexture>)x at:(NSUInteger)i {
   if (i >= 128) ApxMetalMisuse([NSString stringWithFormat:@"a texture at index %lu: there are 128", i]);
@@ -628,16 +633,16 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
 }
 - (void)setThreadgroupMemoryLength:(NSUInteger)n offset:(NSUInteger)offset atIndex:(NSUInteger)i { if (n) apx_gap("Metal: memory of a tile"); }
 
-- (void)setVertexBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->vertex_table buffer:b offset:offset at:i]; }
+- (void)setVertexBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->vertex_table stage:0 buffer:b offset:offset at:i]; }
 - (void)setVertexBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setVertexBuffer:b offset:offset atIndex:i]; [self _apxStride:stride at:i]; }
-- (void)setVertexBytes:(const void *)bytes length:(NSUInteger)n atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->vertex_table bytes:bytes length:n at:i]; }
+- (void)setVertexBytes:(const void *)bytes length:(NSUInteger)n atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->vertex_table stage:0 bytes:bytes length:n at:i]; }
 - (void)setVertexBytes:(const void *)bytes length:(NSUInteger)n attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setVertexBytes:bytes length:n atIndex:i]; [self _apxStride:stride at:i]; }
 - (void)_apxStride:(NSUInteger)stride at:(NSUInteger)i {
   [self _apxChange];
   _state->_strides[i] = stride == MTLAttributeStrideStatic ? NO_STRIDE : (uint32_t)stride;
   if (stride != MTLAttributeStrideStatic) _state->_d.layouts[i].stride = (uint32_t)stride;
 }
-- (void)setVertexBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->vertex_table offset:offset at:i]; }
+- (void)setVertexBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->vertex_table stage:0 offset:offset at:i]; }
 - (void)setVertexBufferOffset:(NSUInteger)offset attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setVertexBufferOffset:offset atIndex:i]; [self _apxStride:stride at:i]; }
 - (void)setVertexTexture:(id<MTLTexture>)t atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->vertex_table texture:t at:i]; }
 - (void)setVertexSamplerState:(id<MTLSamplerState>)s atIndex:(NSUInteger)i { [self setVertexSamplerState:s lodMinClamp:0 lodMaxClamp:INFINITY atIndex:i]; }
@@ -651,9 +656,9 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
 - (void)setVertexSamplerStates:(id<MTLSamplerState> const[])s lodMinClamps:(const float[])least lodMaxClamps:(const float[])most withRange:(NSRange)r {
   for (NSUInteger k = 0; k < r.length; k++) [self setVertexSamplerState:s[k] lodMinClamp:least[k] lodMaxClamp:most[k] atIndex:r.location + k];
 }
-- (void)setFragmentBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->fragment_table buffer:b offset:offset at:i]; }
-- (void)setFragmentBytes:(const void *)bytes length:(NSUInteger)n atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->fragment_table bytes:bytes length:n at:i]; }
-- (void)setFragmentBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->fragment_table offset:offset at:i]; }
+- (void)setFragmentBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->fragment_table stage:1 buffer:b offset:offset at:i]; }
+- (void)setFragmentBytes:(const void *)bytes length:(NSUInteger)n atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->fragment_table stage:1 bytes:bytes length:n at:i]; }
+- (void)setFragmentBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->fragment_table stage:1 offset:offset at:i]; }
 - (void)setFragmentTexture:(id<MTLTexture>)t atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->fragment_table texture:t at:i]; }
 - (void)setFragmentSamplerState:(id<MTLSamplerState>)s atIndex:(NSUInteger)i { [self setFragmentSamplerState:s lodMinClamp:0 lodMaxClamp:INFINITY atIndex:i]; }
 - (void)setFragmentSamplerState:(id<MTLSamplerState>)s lodMinClamp:(float)least lodMaxClamp:(float)most atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->fragment_table sampler:s from:least to:most at:i]; }
@@ -671,6 +676,7 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
 @implementation ApxParallelEncoder {
   ApxPass *_pass;
   _Atomic int _living;
+  NSMutableArray<ApxCommandBuffer *> *_owns;  // what the encoders keep
 }
 - (instancetype)initIn:(ApxCommandBuffer *)b pass:(MTLRenderPassDescriptor *)d {
   if (!(self = [super initIn:b])) return nil;
@@ -683,8 +689,8 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
   ApxEncoderInfo *part = [ApxEncoderInfo new];
   ApxCommandBuffer *own = [[ApxCommandBuffer alloc] init];  // what it keeps, kept apart from the other threads'
   own->_queue = _buffer->_queue;
-  own->_committed = YES;
-  @synchronized (self) { [_buffer->_parts addObject:part]; [_buffer->_kept addObject:own]; }
+  own->_part = YES;
+  @synchronized (self) { [_buffer->_parts addObject:part]; [_buffer->_kept addObject:own]; if (!_owns) _owns = [NSMutableArray new]; [_owns addObject:own]; }
   ApxPartEncoder *e = [[ApxPartEncoder alloc] initPartIn:own info:part pass:_pass];
   e->_whose = self;
   _living++;
@@ -693,6 +699,12 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
 - (void)_apxOneEnded { _living--; }
 - (void)_apxLast {
   if (_living) ApxMetalMisuse(@"MTLParallelRenderCommandEncoder: endEncoding while one of its encoders has not ended");
+  for (ApxCommandBuffer *own in _owns) {  // drawables and surfaces are busy as long as the whole command buffer
+    for (IOSurface *s in own->_surfaces) { if (!_buffer->_surfaces) _buffer->_surfaces = [NSMutableSet new]; [_buffer->_surfaces addObject:s]; }
+    for (id<ApxDrawable> d in own->_drawables) if ([_buffer->_drawables containsObject:d]) [d _apxWritten]; else [_buffer->_drawables addObject:d];
+    [own->_drawables removeAllObjects];
+  }
+  _owns = nil;
   ApxEncoderInfo *last = [ApxEncoderInfo new];
   ApxPass *pass = _pass;
   [last->_work addObject:^{ return [pass finish]; }];
@@ -749,16 +761,16 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
   _state->_pipeline = p;
   [_buffer _apxKeep:p];
 }
-- (void)setBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->table buffer:b offset:offset at:i]; }
+- (void)setBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->table stage:0 buffer:b offset:offset at:i]; }
 - (void)setBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setBuffer:b offset:offset atIndex:i]; [self _apxStride:stride at:i]; }
 - (void)_apxStride:(NSUInteger)stride at:(NSUInteger)i {
   [self _apxChange];
   _state->_strides[i] = stride == MTLAttributeStrideStatic ? NO_STRIDE : (uint32_t)stride;
   if (stride != MTLAttributeStrideStatic) _state->_d.layouts[i].stride = (uint32_t)stride;
 }
-- (void)setBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->table offset:offset at:i]; }
+- (void)setBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->table stage:0 offset:offset at:i]; }
 - (void)setBufferOffset:(NSUInteger)offset attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setBufferOffset:offset atIndex:i]; [self _apxStride:stride at:i]; }
-- (void)setBytes:(const void *)bytes length:(NSUInteger)n atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->table bytes:bytes length:n at:i]; }
+- (void)setBytes:(const void *)bytes length:(NSUInteger)n atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->table stage:0 bytes:bytes length:n at:i]; }
 - (void)setBytes:(const void *)bytes length:(NSUInteger)n attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setBytes:bytes length:n atIndex:i]; [self _apxStride:stride at:i]; }
 - (void)setTexture:(id<MTLTexture>)t atIndex:(NSUInteger)i { [self _apxTable:&[self _apxChange]->table texture:t at:i]; }
 - (void)setSamplerState:(id<MTLSamplerState>)s atIndex:(NSUInteger)i { [self setSamplerState:s lodMinClamp:0 lodMaxClamp:INFINITY atIndex:i]; }
