@@ -205,7 +205,7 @@ class View:
         r = self.e.ask('EVAL', world, frame, source, address, args, view=self.id, wait=wait)
         if r[0]: raise JavaScript(*r)
         return r[1]
-    def nodes(self): return [Node(*n) for n in self.e.ask('NODES', view=self.id)[1]]
+    def nodes(self): return [Node(*n[:7], *map(int, n[7:])) for n in self.e.ask('NODES', view=self.id)[1]]
     def node(self, name, role=None):
         for n in self.nodes():
             if name in (n.name, n.value) and role in (None, n.role): return n

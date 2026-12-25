@@ -5,10 +5,9 @@
 #include "values.h"
 #include "frames.js.h"
 
-typedef struct { WebKitFrame *frame; guint64 page; JSCValue *own; } Frame;      // `own`: what frames.js gave
+typedef struct { WebKitFrame *frame; guint64 page; JSCValue *own; bool old; } Frame;      // `own`: what frames.js gave; `old`: of the document before, which the engine may keep
 static GHashTable *frames;                  // id -> Frame
 static GHashTable *worlds;                  // name -> WebKitScriptWorld; "" is the page's
-static GHashTable *handlers;                // page id -> GVariant a(ss)
 static WebKitScriptWorld *own_world;
 static WebKitWebProcessExtension *extension;
 
@@ -39,26 +38,20 @@ static void posted(JSCValue *value, gpointer data)
     webkit_web_page_send_message_to_view(m->page, webkit_user_message_new("message", g_variant_new("(sstbss@ay)", m->handler, m->world, m->frame,
         webkit_frame_is_main_frame(f->frame), uri ? uri : "", from, bytes_of(&o))), NULL, NULL, NULL);
 }
-static void put_handlers(const char *world, WebKitWebPage *page, WebKitFrame *frame)
+// `list`: names and worlds in turn. The page's `webkit.messageHandlers` then holds these and no others.
+static void put_handlers(const char *world, WebKitWebPage *page, WebKitFrame *frame, char **list)
 {
-    guint64 id = webkit_web_page_get_id(page);
-    GVariant *list = g_hash_table_lookup(handlers, &id);
-    WebKitScriptWorld *w = g_hash_table_lookup(worlds, world);
-    if (!list || !w) return;
-    g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, w);
+    g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, g_hash_table_lookup(worlds, world));
     g_autoptr(JSCValue) all = NULL;
-    const char *name, *in;
-    GVariantIter i;
-    g_variant_iter_init(&i, list);
-    while (g_variant_iter_next(&i, "(&s&s)", &name, &in)) {
-        if (strcmp(in, world)) continue;
+    for (char **p = list; *p && p[1]; p += 2) {
+        if (strcmp(p[1], world)) continue;
         if (!all) all = jsc_value_new_object(c, NULL, NULL);
         Post *m = g_new0(Post, 1);
-        *m = (Post){ page, webkit_frame_get_id(frame), g_strdup(name), g_strdup(world) };
+        *m = (Post){ page, webkit_frame_get_id(frame), g_strdup(p[0]), g_strdup(world) };
         g_autoptr(JSCValue) post = jsc_value_new_function(c, "postMessage", G_CALLBACK(posted), m, (GDestroyNotify)(void *)free_post, G_TYPE_NONE, 1, JSC_TYPE_VALUE);
         g_autoptr(JSCValue) one = jsc_value_new_object(c, NULL, NULL);
         jsc_value_object_set_property(one, "postMessage", post);
-        jsc_value_object_set_property(all, name, one);
+        jsc_value_object_set_property(all, p[0], one);
     }
     g_autoptr(JSCValue) global = jsc_context_get_global_object(c);
     g_autoptr(JSCValue) webkit = jsc_value_object_get_property(global, "webkit");
@@ -71,6 +64,28 @@ static void put_handlers(const char *world, WebKitWebPage *page, WebKitFrame *fr
     if (!all) all = jsc_value_new_object(c, NULL, NULL);
     jsc_value_object_define_property_data(webkit, "messageHandlers", JSC_VALUE_PROPERTY_CONFIGURABLE | JSC_VALUE_PROPERTY_ENUMERABLE, all);
     threw(c);
+}
+static WebKitScriptWorld *world_of(const char *name)
+{
+    WebKitScriptWorld *w = g_hash_table_lookup(worlds, name);
+    if (!w) g_hash_table_insert(worlds, g_strdup(name), w = webkit_script_world_new_with_name(name));
+    return w;
+}
+static void set_handlers(WebKitWebPage *page, WebKitFrame *frame, char **list)
+{
+    for (char **p = list; *p && p[1]; p += 2) world_of(p[1]);
+    GHashTableIter i;
+    gpointer world;
+    g_hash_table_iter_init(&i, worlds);
+    while (g_hash_table_iter_next(&i, &world, NULL)) put_handlers(world, page, frame, list);
+}
+// `handlers([...])` in our own world: the helper has it called by a user script of the view at the start of every document, because a view may get another
+// process, with another number for its page, at any navigation; its user scripts are what goes with it.
+static void handlers(char **list, gpointer data)
+{
+    Frame *f = g_hash_table_lookup(frames, data);
+    WebKitWebPage *page = f ? webkit_web_process_extension_get_page(extension, f->page) : NULL;
+    if (page && list) set_handlers(page, f->frame, list);
 }
 
 // --- frames ---
@@ -100,6 +115,15 @@ static guint64 frame_of(guint64 page, const char *path, const char **address)
     }
     return 0;
 }
+static guint frames_of(guint64 page)
+{
+    guint n = 0;
+    GHashTableIter i;
+    gpointer f;
+    g_hash_table_iter_init(&i, frames);
+    while (g_hash_table_iter_next(&i, NULL, &f)) n += ((Frame *)f)->page == page && !((Frame *)f)->old;
+    return n;
+}
 // (kind, address, source, its address, target, is that the main frame, its address, "" or "new" or "?")
 static GVariant *told(guint64 page, const char *kind, const char *address, const char *from, const char *to)
 {
@@ -107,54 +131,56 @@ static GVariant *told(guint64 page, const char *kind, const char *address, const
     guint64 source = frame_of(page, from, &from_address), target = *how ? 0 : frame_of(page, to, &to_address);
     return g_variant_new("(sststbss)", kind, address, source, from_address, target, target && !*to, to_address, how);
 }
+// Frames that came back with a document that the engine had kept
+static bool frame_holds(WebKitWebPage *page)
+{
+    const char *address;
+    guint64 id = frame_of(webkit_web_page_get_id(page), "", &address);
+    Frame *f = id ? g_hash_table_lookup(frames, &id) : NULL;
+    g_autoptr(JSCContext) c = f ? webkit_frame_get_js_context_for_script_world(f->frame, own_world) : NULL;
+    g_autoptr(JSCValue) n = c ? jsc_context_evaluate(c, "window.length", -1) : NULL;
+    return !n || jsc_value_to_int32(n) > 0;
+}
 static void tell(const char *kind, const char *address, const char *from, const char *to, gpointer data)
 {
     WebKitWebPage *page = data;
+    // This event is the target's, and does not say who set its location: that is sure only where there is one frame
+    if (!strcmp(kind, "navigate") && (*from || frames_of(webkit_web_page_get_id(page)) > 1 || frame_holds(page))) kind = "assumed";
     webkit_web_page_send_message_to_view(page, webkit_user_message_new("told", told(webkit_web_page_get_id(page), kind, address, from, to)), NULL, NULL, NULL);
 }
 static void frame_gone(gpointer id, GObject *was) { (void)was; g_hash_table_remove(frames, id); g_free(id); }
 static void free_frame(gpointer p) { Frame *f = p; g_clear_object(&f->own); g_free(f); }
 
-static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame, gpointer name)
+static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame, gpointer data)
 {
-    if (world != own_world) { put_handlers(name, page, frame); return; }
+    (void)data;
     guint64 id = webkit_frame_get_id(frame);
     Frame *f = g_hash_table_lookup(frames, &id);
     if (!f) {
         f = g_new0(Frame, 1);
-        *f = (Frame){ frame, webkit_web_page_get_id(page), NULL };
+        *f = (Frame){ frame, webkit_web_page_get_id(page), NULL, false };
         g_hash_table_insert(frames, g_memdup2(&id, sizeof id), f);
         g_object_weak_ref(G_OBJECT(frame), frame_gone, g_memdup2(&id, sizeof id));
     }
+    f->old = false;
     g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, world);
     g_autoptr(JSCValue) t = jsc_value_new_function(c, "tell", G_CALLBACK(tell), page, NULL, G_TYPE_NONE, 4, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
     jsc_context_set_value(c, "tell", t);
+    g_autoptr(JSCValue) h = jsc_value_new_function(c, "handlers", G_CALLBACK(handlers), g_memdup2(&id, sizeof id), g_free, G_TYPE_NONE, 1, G_TYPE_STRV);
+    jsc_context_set_value(c, "handlers", h);
     JSCValue *own = jsc_context_evaluate_with_source_uri(c, FRAMES_JS, -1, "apksim:frames.js", 1);
     JSCException *e = jsc_context_get_exception(c);
     if (e) { g_autofree char *s = jsc_exception_report(e); g_printerr("apksim-web: %s\n", s); jsc_context_clear_exception(c); g_clear_object(&own); }
     g_clear_object(&f->own);
     f->own = own;
-}
-static WebKitScriptWorld *world_of(const char *name)
-{
-    WebKitScriptWorld *w = g_hash_table_lookup(worlds, name);
-    if (!w) {
-        w = *name ? webkit_script_world_new_with_name(name) : g_object_ref(webkit_script_world_get_default());
-        char *key = g_strdup(name);
-        g_hash_table_insert(worlds, key, w);
-        g_signal_connect(w, "window-object-cleared", G_CALLBACK(cleared), key);
+    g_autofree char *path = told_path(f, "path", NULL);
+    if (path && !*path) {
+        GHashTableIter i;
+        gpointer other;
+        g_hash_table_iter_init(&i, frames);
+        while (g_hash_table_iter_next(&i, NULL, &other)) if (other != f && ((Frame *)other)->page == f->page) ((Frame *)other)->old = true;
     }
-    return w;
 }
-static void set_handlers(guint64 page, GVariant *list)
-{
-    GVariantIter i;
-    const char *name, *world;
-    g_variant_iter_init(&i, list);
-    while (g_variant_iter_next(&i, "(&s&s)", &name, &world)) world_of(world);
-    g_hash_table_replace(handlers, g_memdup2(&page, sizeof page), g_variant_ref(list));
-}
-
 // --- answers ---
 static void answer(WebKitUserMessage *m, unsigned kind, ApxWebOut *o, const char *text, guint line, guint column, const char *address)
 {
@@ -308,26 +334,23 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
     guint64 id = webkit_web_page_get_id(page);
     if (!strcmp(name, "eval")) eval(page, m);
     else if (!strcmp(name, "handlers")) {
-        set_handlers(id, p);
-        GHashTableIter i, j;
-        gpointer v, world;
+        g_auto(GStrv) list = g_variant_dup_strv(p, NULL);
+        GHashTableIter i;
+        gpointer v;
         g_hash_table_iter_init(&i, frames);
-        while (g_hash_table_iter_next(&i, NULL, &v))
-            if (((Frame *)v)->page == id) { g_hash_table_iter_init(&j, worlds); while (g_hash_table_iter_next(&j, &world, NULL)) put_handlers(world, page, ((Frame *)v)->frame); }
+        while (g_hash_table_iter_next(&i, NULL, &v)) if (((Frame *)v)->page == id) set_handlers(page, ((Frame *)v)->frame, list);
     } else if (!strcmp(name, "find")) {
         const char *address = g_variant_get_string(p, NULL);
         GHashTableIter i;
         gpointer v;
         g_autofree char *to = NULL, *from = NULL;
-        guint count = 0;
         g_hash_table_iter_init(&i, frames);
         while (g_hash_table_iter_next(&i, NULL, &v)) {
             Frame *f = v;
             if (f->page != id) continue;
-            count++;
             if (!to && (to = told_path(f, "find", address))) from = told_path(f, "path", NULL);
         }
-        if (!to && count <= 1) { to = g_strdup(""); from = g_strdup(""); }      // there is only the main frame
+        if (!to && frames_of(id) <= 1) { to = g_strdup(""); from = g_strdup(""); }      // there is only the main frame
         webkit_user_message_send_reply(m, webkit_user_message_new("found", told(id, "found", address, from ? from : "?", to ? to : "?")));
     } else if (!strcmp(name, "nodes")) {
         ApxWebOut o = { 0 };
@@ -355,22 +378,22 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
 }
 static void page_created(WebKitWebProcessExtension *e, WebKitWebPage *page, gpointer data) { (void)e; (void)data; g_signal_connect(page, "user-message-received", G_CALLBACK(asked), NULL); }
 
-// `data`: a(ta(ss)), the handlers of every page, as a page may get a new process at any navigation
-G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(WebKitWebProcessExtension *e, const GVariant *data)
+static void know(GVariant *names) { g_autofree const char **l = g_variant_get_strv(names, NULL); for (const char **p = l; *p; p++) world_of(*p); }
+static void told_all(WebKitWebProcessExtension *e, WebKitUserMessage *m, gpointer data)
+{
+    (void)e; (void)data;
+    if (!strcmp(webkit_user_message_get_name(m), "worlds")) know(webkit_user_message_get_parameters(m));
+}
+// `data`: the names of the worlds that there are. A world has to be known here before the engine meets its name in a user script, or there are two of it.
+G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(WebKitWebProcessExtension *e, GVariant *data)
 {
     extension = e;
     frames = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, free_frame);
     worlds = g_hash_table_new(g_str_hash, g_str_equal);
-    handlers = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, (GDestroyNotify)g_variant_unref);
+    g_hash_table_insert(worlds, "", webkit_script_world_get_default());
     own_world = webkit_script_world_new_with_name("apksim");
     g_signal_connect(own_world, "window-object-cleared", G_CALLBACK(cleared), NULL);
-    world_of("");
-    GVariantIter i;
-    guint64 page;
-    GVariant *list;
-    if (data && g_variant_is_of_type((GVariant *)data, G_VARIANT_TYPE("a(ta(ss))"))) {
-        g_variant_iter_init(&i, (GVariant *)data);
-        while (g_variant_iter_next(&i, "(t@a(ss))", &page, &list)) { set_handlers(page, list); g_variant_unref(list); }
-    }
+    if (data && g_variant_is_of_type(data, G_VARIANT_TYPE_STRING_ARRAY)) know(data);
     g_signal_connect(e, "page-created", G_CALLBACK(page_created), NULL);
+    g_signal_connect(e, "user-message-received", G_CALLBACK(told_all), NULL);
 }

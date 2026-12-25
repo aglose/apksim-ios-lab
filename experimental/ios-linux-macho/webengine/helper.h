@@ -13,8 +13,10 @@ uint32_t view_of(WebKitWebView *v);
 // requests.c: every request of the engine is a question to the runner. Pages by http and https come through a proxy that only this process has.
 void requests_start(WebKitWebContext *context, WebKitNetworkSession *session, char **schemes);
 bool requests_message(ApxWebMessage *m);        // RESPOND, DATA, END, FAIL: false if it is another op
+void request_failure(const char *address, int code, char *text);    // what request_error then gives; takes the text
 bool request_error(const char *address, int *code, char **text);       // what FAIL said about it, once
 char *request_replace(const char *method, ApxWebText body);            // a header's value that makes the next load use that method and body
+void requests_replace_next(WebKitWebView *v, const char *address, const char *method, char **headers, ApxWebText body);     // the same for one of the app's schemes
 void requests_forget(WebKitWebView *v);
 #define LOAD_HEADER "X-Apksim-Load"
 #endif

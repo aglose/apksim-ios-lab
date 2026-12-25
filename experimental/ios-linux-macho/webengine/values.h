@@ -24,12 +24,17 @@ static bool put_value(ApxWebOut *o, JSCValue *v, int depth)
     else if (jsc_value_is_number(v)) { apxweb_put_u8(o, APXWEB_NUMBER); apxweb_put_f64(o, jsc_value_to_double(v)); }
     else if (jsc_value_is_string(v)) {
         g_autoptr(GBytes) b = jsc_value_to_string_as_bytes(v);
+        if (!g_bytes_get_size(b)) {     // empty, or it has half of a surrogate pair, which has no UTF-8
+            g_autoptr(JSCValue) mend = jsc_context_evaluate(c, "(s => s.toWellFormed())", -1);
+            g_autoptr(JSCValue) whole = jsc_value_function_call(mend, JSC_TYPE_VALUE, v, G_TYPE_NONE);
+            if (!threw(c) && jsc_value_is_string(whole)) { g_bytes_unref(b); b = jsc_value_to_string_as_bytes(whole); }
+        }
         gsize n;
         const char *s = g_bytes_get_data(b, &n);
         if (n > APXWEB_LIMIT / 2) return false;
         apxweb_put_u8(o, APXWEB_TEXT_);
         if (apxweb_utf8((const uint8_t *)s, n, true)) apxweb_put_bytes(o, s, n);
-        else { g_autofree char *valid = g_utf8_make_valid(s, (gssize)n); apxweb_put_bytes(o, valid, strlen(valid)); }       // half of a pair of surrogates
+        else { g_autofree char *valid = g_utf8_make_valid(s, (gssize)n); apxweb_put_bytes(o, valid, strlen(valid)); }
     } else if (!jsc_value_is_object(v) || jsc_value_is_function(v) || is_a(v, "Node") || is_a(v, "Promise") || is_a(v, "Window")) return false;
     else if (is_a(v, "Date")) {
         g_autoptr(JSCValue) t = jsc_value_object_invoke_methodv(v, "getTime", 0, NULL);

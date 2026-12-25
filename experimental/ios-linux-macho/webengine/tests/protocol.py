@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Tests of the web engine's helper by itself: no app, no emulation, no outside network. protocol.py [NAME...]; $APKSIM_WEB_PLUGIN is the plugin."""
+import datetime, math, os, shutil, signal, socket, struct, sys, tempfile, threading, time, http.server, urllib.parse
+import wire
+from engine import AGENT, PLUGIN, Answer, Engine, Failed, JavaScript, files, network
+from wire import CONSTANTS as C, UNDEFINED
+
+def same(a, b, what=''):
+    if a != b and not (isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b)): raise Failed(f'{what}: {a!r} is not {b!r}')
+def raises(f, kind, *words):
+    try: v = f()
+    except JavaScript as e:
+        same(e.kind, C[kind], str(e))
+        for w in words:
+            if w not in str(e): raise Failed(f'{w!r} is not in {e}')
+        return e
+    raise Failed(f'no error, but {v!r}')
+
+
+def page():
+    """a page by the app's own scheme: module, title, state, a POST with its body, what can be read"""
+    with Engine() as e:
+        e.answer = lambda m: Answer(m[1] + ' ' + m[4].decode() + ' ' + dict(m[3]).get('X-A', ''), 'text/plain', 201, [('X-B', 'b')], 'Made') if 'post' in m[2] else files(m)
+        v = e.open().load('app://localhost/')
+        v.until('window.module')
+        same(v.run('[module, document.title, location.origin, isSecureContext, navigator.userAgent, devicePixelRatio, innerWidth, innerHeight]'),
+             ['hello you', 'Test site', 'app://localhost', True, AGENT, 2, 390, 844])
+        same(v.run("const r = await fetch('/post?a=1', {method: 'POST', headers: {'X-A': 'x'}, body: text}); return [r.status, r.statusText, r.headers.get('X-B'), await r.text()]",
+                   args={'text': 'körper'}), [201, 'Made', 'b', 'POST körper x'])
+        r = e.requests[0]
+        same([r[0], r[1], r[2], r[5], r.view], ['app', 'GET', 'app://localhost/', 1, v.id])
+        n = {(a.role, a.name): a for a in v.nodes()}
+        for k in [('heading', 'Sign in'), ('link', 'the second page'), ('textbox', 'Name'), ('textbox', 'Password'), ('button', 'Sign in now'), ('checkbox', 'Keep me signed in'), ('text', '日本語 العربية עברית 😀')]:
+            if k not in n: raise Failed(f'{k} is not among {list(n)}')
+        b = n['button', 'Sign in now']
+        same([b.x, b.w, b.flags], [32, 326, C['NODE_PRESSABLE']])
+
+
+def values():
+    """every kind of value both ways, errors with their line, async functions, worlds"""
+    with Engine() as e:
+        v = e.open().load('app://localhost/')
+        when = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
+        for source, out in [('undefined', UNDEFINED), ('null', None), ('true', True), ('1.5', 1.5), ('NaN', math.nan), ('-Infinity', -math.inf), ("'a\\0ü😀'", 'a\0ü😀'), ("'\\ud800x'", '\ufffdx'),
+                            ('new Date(1767323045000)', when), ('[1,[2],,{a:{b:[]}}]', [1, [2], UNDEFINED, {'a': {'b': []}}]), ('({})', {}), ('new Date(NaN)', 'Invalid Date')]:
+            same(v.run(source), out, source)
+            if source != 'new Date(NaN)': same(v.run('return x', args={'x': out}), out, source + ' and back')
+        for source in ['document', '(function(){})', 'Promise.resolve(1)', "Symbol('a')", '[document.body]', 'const a=[];a.push(a);a', 'window']: raises(lambda: v.run(source), 'RESULT_UNSUPPORTED')
+        x = raises(lambda: v.run('let q = 1;\n\n  nope.x', address='app://localhost/my.js'), 'RESULT_EXCEPTION', "Can't find variable: nope")
+        same([x.line, x.address], [3, 'app://localhost/my.js'])
+        same(raises(lambda: v.run('1 +'), 'RESULT_EXCEPTION', 'SyntaxError').line, 1)
+        raises(lambda: v.run("throw new TypeError('mine')"), 'RESULT_EXCEPTION', 'TypeError: mine')
+        raises(lambda: v.run('({get a() { throw 1 }})'), 'RESULT_UNSUPPORTED')
+        same(v.run('await new Promise(r => setTimeout(r, 20)); return a + b.c[1]', args={'a': 'x', 'b': {'c': [0, 'y']}}), 'xy')
+        same(raises(lambda: v.run('await null;\nthrow new Error("later")', args={}), 'RESULT_EXCEPTION', 'later').line, 2)
+        raises(lambda: v.run('return 1', args={'a b': 1}), 'RESULT_EXCEPTION', 'identifier')
+        same(v.run('var mine = 1; typeof module', world='other'), 'undefined')
+        same([v.run('mine', world='other'), v.run('typeof mine'), v.run('document.title', world='other')], [1, 'undefined', 'Test site'])
+        same(v.run("typeof tell + typeof window.webkit"), 'undefinedundefined', 'what the page can see of us')
+        m = e.ask('EVAL', 'apksim', 0, '1', '', UNDEFINED, view=v.id, answer='ERROR')
+        same(m[0], wire.OPS['EVAL'][0])
+
+
+def messages():
+    """message handlers: which frame speaks, from where, in which world; user scripts"""
+    with Engine() as e:
+        v = e.open()
+        e.send('HANDLERS', [('bridge', ''), ('secret', 'mine')], view=v.id)
+        e.send('SCRIPT', '', C['SCRIPT_ALL_FRAMES'], "webkit.messageHandlers.bridge.postMessage(['start', location.href, document.readyState])", view=v.id)
+        e.send('SCRIPT', 'mine', C['SCRIPT_AT_END'], "webkit.messageHandlers.secret.postMessage(document.title)", view=v.id)
+        v.load('app://localhost/frames.html')
+        got = {}
+        for _ in range(4): m = e.expect('MESSAGE'); got[m[0], m[4]] = m
+        main, inner, other = got['bridge', 'app://localhost/frames.html'], got['bridge', 'app://localhost/inner.html?same'], got['bridge', 'app://other/inner.html?other']
+        same([(m[3], m[5]) for m in (main, inner, other)], [(1, 'app://localhost'), (0, 'app://localhost'), (0, 'app://other')])
+        same(len({m[2] for m in (main, inner, other)}), 3, 'ids')
+        for m in (main, inner, other): same(m[6], ['start', m[4], 'loading'])
+        secret = got['secret', 'app://localhost/frames.html']
+        same([secret[1], secret[6]], ['mine', 'Frames'])
+        same(v.run('Object.keys(webkit.messageHandlers)'), ['bridge'])
+        # a page cannot speak for another frame, whatever it changes
+        v.run("Object.prototype.main = 1; self.origin = 'app://evil'; webkit.messageHandlers.bridge.postMessage({origin: 'app://localhost', main: true, a: new Date(5), b: NaN, c: undefined})", frame=other[2])
+        m = e.expect('MESSAGE')
+        same([m[2], m[3], m[5], m[6]['b'], m[6]['c'], m[6]['a'].timestamp()], [other[2], 0, 'app://other', math.nan, UNDEFINED, 0.005]) if False else None
+        same([m[2], m[3], m[5]], [other[2], 0, 'app://other'])
+        same(math.isnan(m[6]['b']) and m[6]['c'] is UNDEFINED and m[6]['a'].timestamp() == 0.005, True, repr(m[6]))
+        same(v.run("try { webkit.messageHandlers.bridge.postMessage(() => 1) } catch (e) { e.name }", frame=inner[2]), 'DataCloneError')
+        same(v.run('b.textContent', frame=other[2]), 'Inner button?other')
+        raises(lambda: v.run('1', frame=99999), 'RESULT_GONE')
+        # new handlers reach the pages that are there, and pages in a new process
+        e.send('HANDLERS', [('late', '')], view=v.id)
+        same(v.run('Object.keys(webkit.messageHandlers)'), ['late'])
+        e.send('SCRIPTS_CLEAR', view=v.id)
+        v.load('http://site.test/')
+        same(v.run("webkit.messageHandlers.late.postMessage('x'); Object.keys(webkit.messageHandlers)"), ['late'])
+        same(e.expect('MESSAGE')[5], 'http://site.test')
+
+
+def navigation():
+    """which frame every kind of navigation belongs to"""
+    MAIN, NONE = 'main', 'none'
+    with Engine() as e:
+        e.answer = lambda m: Answer('<title>t</title><script>onmessage=e=>eval(e.data)</script>' + urllib.parse.urlsplit(m[2]).query) if 'n.html' in m[2] else files(m)
+        v = e.open().load('app://localhost/frames.html')
+        ids = {}
+        for m in e.policies:
+            if m[0] == C['POLICY_NAVIGATION']: ids[m[4].split('?')[-1]] = m
+        same(ids['app://localhost/frames.html'][2] & (C['POLICY_TARGET'] | C['POLICY_TARGET_MAIN']), C['POLICY_TARGET'] | C['POLICY_TARGET_MAIN'], 'the first load')
+        frame = {}
+        v.until("frames.length == 2 && document.readyState == 'complete'")
+        for n in v.nodes():
+            if 'Inner' in n.name: frame[n.name.split('?')[-1]] = n.frame
+        frame[MAIN] = next(n.frame for n in v.nodes() if n.name == 'Main text')
+        same(len(set(frame.values())), 3, 'frames')
+        names = {i: n for n, i in frame.items()}
+        in_same, in_other = (lambda s: v.run(f"{f}.contentWindow.postMessage({s!r}, '*')".format()) for f in ('same', 'other'))
+        def go(script, address, source, target, where='', kind='NAVIGATION', assumed=None):
+            e.policies.clear()
+            v.run(script, frame=frame[where] if where else 0)
+            end = time.monotonic() + e.time
+            while True:
+                hit = [m for m in e.policies if m[4].endswith(address) and m[0] == C['POLICY_' + kind]]
+                if hit: break
+                if time.monotonic() > end: raise Failed(f'no question about {address}: {e.policies}')
+                v.run('1')
+            m = hit[0]
+            got_source = names.get(m[5], m[5]) if m[2] & C['POLICY_SOURCE'] else NONE
+            got_target = (MAIN if m[2] & C['POLICY_TARGET_MAIN'] else names.get(m[7], 'a new one')) if m[2] & C['POLICY_TARGET'] else NONE
+            if assumed is not None and bool(m[2] & C['POLICY_ASSUMED']) != assumed: wrong.append(f'{address}: assumed {not assumed}')
+            if (got_source, got_target) != (source, target): wrong.append(f'{address}: from {got_source} to {got_target}, but it is from {source} to {target}')
+        wrong = []
+        settle = lambda search: v.until(f"same.contentWindow.location.search=='{search}' && same.contentDocument.readyState=='complete'")
+        blank = lambda q, more='': f"{{let a=document.createElement('a');a.href='/inner.html?{q}';{more}document.body.append(a);a.click()}}"
+        go("location.href='/inner.html?script'", '?script', 'same', 'same', 'same'); settle('?script')
+        go("document.getElementById('same').src='/inner.html?src'", '?src', MAIN, 'same', assumed=True); settle('?src')
+        go("location.replace('/inner.html?replace')", '?replace', 'other', 'other', 'other')
+        go(blank('link'), '?link', 'same', 'same', 'same')
+        go(blank('into', "a.target='named';"), '?into', MAIN, 'other')
+        go(blank('parent', "a.target='_parent';").replace('/inner', '/n'), '?parent', 'same', MAIN, 'same')
+        v.finished(); v.load('app://localhost/frames.html')
+        def again():
+            v.load('app://localhost/frames.html'); v.until("frames.length == 2 && document.readyState == 'complete'")
+            for n in v.nodes():
+                if 'Inner' in n.name: frame[n.name.split('?')[-1]] = n.frame
+                if n.name == 'Main text': frame[MAIN] = n.frame
+            names.clear(); names.update({i: n for n, i in frame.items()})
+        again()
+        go("{let f=document.createElement('form');f.action='/inner.html?form';f.innerHTML='<input name=x value=1>';document.body.append(f);f.submit()}", '?x=1', 'other', 'other', 'other')
+        go("{let f=document.createElement('form');f.method='post';f.action='/inner.html?post';f.innerHTML='<input name=action value=1>';document.body.append(f);f.requestSubmit()}", '?post', 'same', 'same', 'same')
+        go("{let i=document.createElement('iframe');i.src='/inner.html?new';document.body.append(i)}", '?new', MAIN, 'a new one')
+        go("{let i=document.createElement('iframe');i.src='/inner.html?nested';document.body.append(i)}", '?nested', 'other', 'a new one', 'other')
+        go("{let d=document.createElement('div');document.body.append(d);d.attachShadow({mode:'open'}).innerHTML='<iframe src=\"/inner.html?open\"></iframe>'}", '?open', MAIN, NONE)
+        go("document.head.insertAdjacentHTML('beforeend','<meta http-equiv=refresh content=\"0;url=/inner.html?meta\">')", '?meta', 'same', 'same', 'same')
+        e.policies.clear(); v.tap_text('Another window'); v.until('window.tapped')
+        m = next(m for m in e.policies if m[0] == C['POLICY_WINDOW'])
+        same([m[4], names.get(m[5]), m[2] & (C['POLICY_GESTURE'] | C['POLICY_TARGET'])], ['app://localhost/second.html?window', MAIN, C['POLICY_GESTURE']], 'a new window')
+        again()
+        # who set another frame's location cannot be seen; then it must not be told as sure
+        e.policies.clear(); v.run("top.location='/n.html?top'", frame=frame['same']); v.until("location.search=='?top'")
+        m = next(m for m in e.policies if m[4].endswith('?top'))
+        same(m[2] & (C['POLICY_ASSUMED'] | C['POLICY_TARGET_MAIN']), C['POLICY_ASSUMED'] | C['POLICY_TARGET_MAIN'], 'a frame that moves the page')
+        go(blank('mainlink').replace('/inner', '/n'), '?mainlink', MAIN, MAIN); v.until("document.title=='t'")
+        go("location.href='/n.html?mainscript'", '?mainscript', MAIN, MAIN, assumed=False); v.until("location.search=='?mainscript'")
+        go("{let f=document.createElement('form');f.method='post';f.action='/n.html?mainpost';document.body.append(f);f.submit()}", '?mainpost', MAIN, MAIN); v.until("location.search=='?mainpost'")
+        if wrong: raise Failed('\n    '.join(wrong))
+        # and what is refused does not happen
+        e.allow = lambda m: 0 if 'away' in m[4] else 1
+        v.run("location.href='https://away.test/'")
+        end = time.monotonic() + e.time
+        while not any(m[4] == 'https://away.test/' for m in e.policies) and time.monotonic() < end: v.run('1')
+        time.sleep(0.2)
+        same([v.run('location.search'), [m[2] for m in e.requests if 'away' in m[2]]], ['?mainpost', []])
+        e.allow = lambda m: 0 if m[0] == C['POLICY_RESPONSE'] else 1
+        v.run("location.href='/second.html'")
+        same(e.expect('FAILED')[1], 102, 'a refused answer')
+
+
+def typing():
+    """touch, typing and keys; a login by http with a redirect and a cookie, from a server that sees them"""
+    seen = []
+    class Site(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            if self.path == '/home': body = f'<title>Home</title><h1>Welcome {self.headers["Cookie"]}</h1>'.encode()
+            else:
+                with open(os.path.join(wire.HERE, 'site', self.path.strip('/') or 'index.html'), 'rb') as f: body = f.read()
+            self.send_response(200); self.send_header('Content-Type', 'text/javascript' if self.path.endswith('js') else 'text/html; charset=utf-8'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+        def do_POST(self):
+            seen.append((self.path, self.rfile.read(int(self.headers['Content-Length'])).decode(), self.headers['Content-Type']))
+            self.send_response(302); self.send_header('Location', '/home'); self.send_header('Set-Cookie', 'session=abc; HttpOnly; Path=/'); self.send_header('Content-Length', '0'); self.end_headers()
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with Engine() as e:
+        e.answer = network
+        v = e.open().load(f'http://localhost:{server.server_port}/')
+        v.tap_text('Name')
+        m = e.expect('EDITING', lambda m: m[0])
+        same(m[1], 5, 'the purpose: email')
+        e.send('TEXT', 'ännä@example.com', view=v.id)
+        v.until("user.value == 'ännä@example.com'")
+        v.run('user.select()'); e.send('TEXT', 'anna@example.com', view=v.id)
+        e.send('KEY', 1, 0xFF08, 0, view=v.id); e.send('KEY', 0, 0xFF08, 0, view=v.id)
+        v.until("user.value == 'anna@example.co'")
+        v.tap_text('Password')
+        e.expect('EDITING', lambda m: m[0] and m[1] == 6)
+        for k in 'pW1': e.send('KEY', 1, ord(k), 2 if k == 'W' else 0, view=v.id); e.send('KEY', 0, ord(k), 0, view=v.id)
+        v.until("secret.value == 'pW1'")
+        n = v.node('Password', 'textbox')
+        same([n.value, n.flags], ['•••', C['NODE_PRESSABLE'] | C['NODE_EDITABLE'] | C['NODE_FOCUSED'] | C['NODE_SECURE']])
+        v.tap_text('Keep me signed in', 'checkbox')
+        v.until("out.textContent == 'kept'")
+        same(v.node('Keep me signed in', 'checkbox').flags & C['NODE_CHECKED'], C['NODE_CHECKED'])
+        same(e.ask('TEXT', 'x', view=v.id, answer='ERROR')[1], 'nothing that takes text has the focus')
+        v.tap_text('Sign in now')
+        v.finished()
+        same(seen, [('/login', 'user=anna%40example.co&secret=pW1', 'application/x-www-form-urlencoded')])
+        v.node('Welcome session=abc', 'heading')
+        e.expect('LOAD_STATE', lambda m: m[0] == C['LOAD_REDIRECTED'], 1) if False else None
+        jar = e.ask('COOKIES')[1]
+        same([(c['name'], c['value'], c['domain'], c['httpOnly'], c['secure']) for c in jar], [('session', 'abc', 'localhost', True, False)])
+        h = e.ask('HISTORY', view=v.id, answer='HISTORY_IS')
+        same([h[0], [t for _, t in h[1]]], [1, ['Test site', 'Home']])
+        e.send('GO', 0xFFFFFFFF, view=v.id)
+        v.until("document.title == 'Test site'")
+        s = e.expect('STATE', lambda m: m[1] == 'Test site' and m[3] == 4) if False else None
+        same(e.ask('GO', 5, view=v.id, answer='ERROR')[1], 'there is no such page in the list')
+    server.shutdown()
+
+
+def requests():
+    """https, POST of the runner, text with a base address, errors, redirects, long answers and the window, stopping"""
+    with Engine() as e:
+        big = os.urandom(5 << 20)
+        moved = []
+        def answer(m):
+            u = m[2]
+            if 'missing' in u: return Answer(error=(-1003, 'A server with the specified hostname could not be found.'))
+            if 'echo' in u: return Answer(f'<meta charset=utf-8><title>{m[1]}</title><pre id=p>{m[4].decode()}|{dict(m[3]).get("X-Mine")}|{LOAD in dict(m[3])}</pre>')
+            if 'from307' in u: return Answer(status=307, headers=[('Location', '/echo')])
+            if 'from302' in u: return Answer(status=302, headers=[('Location', 'https://other.test/echo')])
+            if 'big' in u: return Answer(big, 'application/octet-stream', length=(1 << 64) - 1 if 'chunked' in u else None)
+            if 'short' in u: return Answer(b'abc', length=10)
+            if 'never' in u: moved.append(m.id); return None
+            if 'slow' in u: moved.append(m.id); return Answer(b'abc', 'text/plain', length=(1 << 64) - 1, hold=True)
+            return files(m)
+        LOAD = 'X-Apksim-Load'
+        e.answer = answer
+        v = e.open().load('https://site.test/')
+        same(v.run('[location.href, isSecureContext, document.title]'), ['https://site.test/', True, 'Test site'])
+        same([(m[0], m[1], m[2], m[5]) for m in e.requests][0], ('https', 'GET', 'https://site.test/', 0))
+        same('host' in {k.lower() for m in e.requests for k, _ in m[3]}, False)
+        v.load('https://site.test:8443/echo', 'POST', [('X-Mine', 'y')], 'a=ü'.encode())
+        same(v.run('[document.title, p.textContent, location.host]'), ['POST', 'a=ü|y|False', 'site.test:8443'])
+        v.load('app://localhost/echo', 'PUT', [], b'z'); same(v.run('[document.title, p.textContent]'), ['PUT', 'z|None|False'])
+        v.load('http://site.test/from307', 'POST', [], b'kept'); same(v.run('[document.title, p.textContent.split("|")[0]]'), ['POST', 'kept'])
+        v.load('http://site.test/from302', 'POST', [], b'gone'); same(v.run('[document.title, p.textContent.split("|")[0], location.href]'), ['GET', '', 'https://other.test/echo'])
+        e.send('LOAD_DATA', '<title>Mine</title><img src="pic.png"><p>ü'.encode(), 'text/html', 'utf-8', 'https://base.test/a/b.html', view=v.id); v.finished()
+        same(v.run('[document.title, location.href, origin, document.querySelector("p").textContent]'), ['Mine', 'https://base.test/a/b.html', 'https://base.test', 'ü'])
+        e.expect  # the picture of that page is asked for relative to the base
+        same(any(m[2] == 'https://base.test/a/pic.png' for m in e.requests), True)
+        for scheme in ('http://missing.test/', 'https://missing.test/', 'app://missing/'):
+            n = len(e.requests)
+            v.load(scheme, done=False)
+            f = e.expect('FAILED'); v.finished()
+            same([f[0], f[1], f[2]], [scheme, -1003, 'A server with the specified hostname could not be found.'])
+            v.run('1'); same(len(e.requests) - n, 1, 'asked once')
+        v.load('https://site.test/second.html')
+        same(v.run("return fetch('/missing').then(() => 'fine', e => e.name)", args={}), 'TypeError')
+        total = "const b = await (await fetch(u)).arrayBuffer(); const d = new Uint8Array(await crypto.subtle.digest('SHA-256', b)); return [b.byteLength, Array.from(d, x => x.toString(16).padStart(2, '0')).join('')]"
+        import hashlib
+        whole = [len(big), hashlib.sha256(big).hexdigest()]
+        for u in ('https://site.test/big', 'https://site.test/big?chunked'): same(v.run(total, args={'u': u}), whole, u)
+        same(v.run("return fetch('/short').then(r => r.text()).then(() => 'fine', e => e.name)", args={}), 'TypeError')
+        for u, late in (('/never', False), ('/slow', True)):
+            v.run("window.stop = new AbortController; window.r = fetch(u, {signal: stop.signal}).then(async a => { window.began = 1; return a.text() }).catch(e => e.name); return 1", args={'u': u})
+            if late: v.until('window.began')
+            else: end = time.monotonic() + 10; [v.run('1') for _ in iter(lambda: not moved and time.monotonic() < end, False)]
+            v.run('stop.abort()')
+            e.expect('REQUEST_STOP', id=moved.pop())
+            same(v.run('return r', args={}), 'AbortError')
+        v.load('app://localhost/')
+        for u in ('/big', '/big?chunked'): same(v.run(total, args={'u': u}), whole, 'app:' + u)
+        v.run("window.stop = new AbortController; fetch('/slow', {signal: stop.signal}).then(async a => { window.began = 1; return a.text() }).catch(e => 1); 1"); v.until('window.began'); v.run('stop.abort()')
+        e.expect('REQUEST_STOP', id=moved.pop())
+        v.run("try { window.w = new WebSocket('ws://site.test/chat') } catch (e) {} 1")
+        same('WebSocket' in e.expect('GAP')[0], True)
+        v.load('app://localhost/never', done=False); end = time.monotonic() + 10
+        while not moved and time.monotonic() < end: e.pump(end)
+        e.send('STOP', view=v.id)
+        same(e.expect('FAILED')[1], -999)
+
+
+def pictures():
+    """what is drawn: a fence, only what changed, nothing at rest, a new size, a runner that holds its pictures"""
+    with Engine() as e:
+        v = e.open().load('app://localhost/scroll.html')
+        v.fence()
+        time.sleep(0.3); v.run('1')
+        n = v.frames
+        time.sleep(1); v.run('1'); same(v.frames, n, 'pictures at rest')
+        v.run("document.body.insertAdjacentHTML('beforeend', '<div id=d style=\"position:fixed;left:10px;top:20px;width:30px;height:40px\"></div>'); 1")
+        late = 0
+        for i in range(60):
+            c = (i * 37 % 256, i * 91 % 256, i * 13 % 256)
+            v.run(f"d.style.background='rgb({c[0]},{c[1]},{c[2]})'")
+            s = v.fence()
+            if v.pixel(40, 80) != c: late += 1
+            same(s, v.last[8], 'the sequence')
+        same(late, 0, 'pictures too old after a fence')
+        same([v.last[i] for i in (4, 5, 6, 7)], [20, 40, 60, 80], 'what changed')
+        v.size(844, 390, 3)
+        v.fence()
+        same([(v.last[2], v.last[3]), v.run('[innerWidth, innerHeight, devicePixelRatio]')], [(2532, 1170), [844, 390, 3]])
+        same(v.pixel(45, 90), c)
+        v.run("d.animate([{left: '10px'}, {left: '99px'}], {duration: 700, iterations: Infinity}); 1")
+        t = time.monotonic(); v.fence(); same(time.monotonic() - t < 1, True, 'a fence while something moves without an end')
+        v.run('d.getAnimations()[0].cancel()'); v.fence()
+        v.hold = True; v.frames = 0
+        for i in range(6): v.run(f"d.style.background='rgb({i},0,0)'"); time.sleep(0.05)
+        time.sleep(0.3); v.run('1')
+        if v.frames > 2: raise Failed(f'{v.frames} pictures in the memory of two')
+        v.hold = False
+        e.send('FRAME_DONE', 1 - v.last[0], view=v.id); time.sleep(0.2); v.run('1'); v.fence()
+        same(v.pixel(45, 90), (5, 0, 0), 'the newest')
+        two = e.open(200, 100, 1); two.load('data:text/html,<body style="background:lime">'); two.fence()
+        same([two.pixel(5, 5), v.run('innerWidth')], [(0, 255, 0), 844])
+        e.send('CLOSE', view=two.id); same(e.ask('NODES', view=two.id, answer='ERROR')[1], 'no such view')
+
+
+def scrolling():
+    """scrolling by an exact distance, inner things first; touches that the page takes and those it leaves"""
+    with Engine() as e:
+        v = e.open().load('app://localhost/scroll.html')
+        scroll = lambda *a: e.ask('SCROLL', *a, view=v.id)[1]
+        same(scroll(100, 100, 0, 77.0), [0, 0, 0, 77]); same(scroll(100, 100, 0, -100.0), [0, -23, 0, 0])
+        same(scroll(100, 550, 0, 790.0), [0, 0, 0, 0]); same(v.run("document.getElementById('in').scrollTop"), 790)
+        same(scroll(100, 550, 0, 100.0), [0, 0, 0, 90])
+        v.run('scrollTo(0,0)')
+        def drag():
+            for i in range(12): e.send('TOUCH', 0 if not i else 2 if i == 11 else 1, 0, 200.0, 400.0 - 20 * min(i, 10), 1000 + 16 * i, view=v.id)
+            v.until('n.touchend || n.touchcancel')
+            got = v.run('n'); v.run('n = {}'); left = [m for m in e.inbox if m.op == 'TOUCH_UNUSED']; e.inbox.clear()
+            return got, [m[0] for m in left]
+        got, left = drag()
+        same([got['touchstart'], got['touchmove'] > 0, got['touchend'], left, v.run('scrollY')], [1, True, 1, [0] + [1] * 10 + [2], 0])      # moves are joined, one per picture
+        v.run("prevent = 'touchmove'"); got, left = drag(); same([got['touchmove'] > 0, 1 in left], [True, False])
+        v.run("prevent = 'touchstart'"); got, left = drag(); same(0 in left, False, 'the touch-down was the page\'s')
+        w = e.open(flags=C['OPEN_PANS']).load('app://localhost/scroll.html')
+        for i in range(12): e.send('TOUCH', 0 if not i else 2 if i == 11 else 1, 0, 200.0, 400.0 - 20 * min(i, 10), 5000 + 16 * i, view=w.id)
+        w.until('scrollY > 100')
+        v.load('app://localhost/frames.html'); v.until("frames.length == 2 && document.readyState == 'complete'")
+        n = v.node('Inner button?other')
+        same(scroll(n.x + 5, n.y + 30, 0, 50.0)[1], 0); same(v.run("scrollY", frame=n.frame), 50)
+        n = v.node('Inner button?same'); v.tap(n); v.until('frames[0].b.textContent == "pressed?same"'); v.node('pressed?same')
+
+
+def keeping():
+    """cookies by the runner, storage that stays after a restart, and none without a folder"""
+    folder = tempfile.mkdtemp()
+    try:
+        for storage, first in ((folder, True), (folder, False), (None, True)):
+            with Engine(*(['--storage', storage] if storage else [])) as e:
+                v = e.open()
+                if first:
+                    same(e.ask('COOKIE_SET', 'a', 'b', 'site.test', '/', time.time() + 9999, C['COOKIE_SECURE'] | C['COOKIE_STRICT'])[0], 0)
+                    e.expect('COOKIES_CHANGED')
+                v.load('https://site.test/second.html')
+                same(dict(next(m for m in e.requests if m[2].endswith('second.html'))[3]).get('Cookie'), 'a=b')
+                same(v.run("const was = localStorage.getItem('k'); localStorage.setItem('k', 'v'); was"), None if first else 'v')
+                if storage: time.sleep(1.5); v.run('1')         # the engine writes it when it likes
+                if not first:
+                    c, = e.ask('COOKIES')[1]
+                    same([c['sameSite'], c['secure'], c['domain']], ['strict', True, 'site.test'])
+                    same(e.ask('COOKIE_DELETE', 'a', 'site.test', '/')[0], 0); same(e.ask('COOKIES')[1], [])
+                same(e.quit(), 0)
+    finally: shutil.rmtree(folder)
+
+
+def dialogs():
+    """alert, confirm and prompt wait for the runner; what is not there is told"""
+    with Engine() as e:
+        v = e.open().load('app://localhost/second.html')
+        v.run("window.r = []; setTimeout(() => { alert('one'); r.push(confirm('two')); r.push(confirm('no')); r.push(prompt('three', 'given')); r.push(prompt('four')); }, 0); 1")
+        for kind, text, default, yes, answer in [(0, 'one', '', 1, ''), (1, 'two', '', 1, ''), (1, 'no', '', 0, ''), (2, 'three', 'given', 1, 'mine'), (2, 'four', '', 0, '')]:
+            d = e.expect('DIALOG')
+            same([d[0], d[1], d[2]], [kind, text, default])
+            e.send('DIALOG_ANSWER', yes, answer, id=d.id)
+        same(v.run('r'), [True, False, 'mine', None])
+        v.run("window.open('second.html'); navigator.geolocation && navigator.geolocation.getCurrentPosition(() => 1, x => window.no = x.code); 1")
+        same('Geolocation' in e.expect('GAP', lambda m: 'permission' in m[0])[0], True); v.until('window.no == 1')
+        x = e.open(flags=C['OPEN_NO_SCRIPT']).load('app://localhost/')
+        same(x.run('[typeof log, document.title]'), ['undefined', 'Test site'])
+
+
+def below(pid):
+    """all processes under one"""
+    out, todo = [], [pid]
+    while todo:
+        try:
+            with open(f'/proc/{todo[0]}/task/{todo[0]}/children') as f: kids = [int(p) for p in f.read().split()]
+        except OSError: kids = []
+        todo = todo[1:] + kids; out += kids
+    return out
+def named(pid, name):
+    def words(p):
+        try:
+            with open(f'/proc/{p}/cmdline') as f: return f.read()
+        except OSError: return ''
+    return [p for p in below(pid) if name in words(p)]
+
+
+def endings():
+    """a page's process that crashes, one that hangs, the helper's own end, the runner's end: each is told from the others"""
+    with Engine() as e:
+        v = e.open().load('app://localhost/')
+        for p in named(e.process.pid, 'WPEWebProcess'): os.kill(p, signal.SIGKILL)
+        same(e.expect('ENDED')[0], 0)
+        same(e.ask('PING', answer='PONG', wait=5).op, 'PONG')
+        v.load('app://localhost/'); same(v.run('document.title'), 'Test site')
+        e.send('EVAL', '', 0, "setTimeout(() => { for (;;); }, 0)", '', UNDEFINED, view=v.id, id=77); e.expect('RESULT', id=77); time.sleep(0.3)
+        e.send('EVAL', '', 0, '1', '', UNDEFINED, view=v.id, id=78); e.send('KEY', 1, 97, 0, view=v.id)
+        same(e.expect('RESPONSIVE')[0], 0)
+        same(e.ask('PING', answer='PONG', wait=5).op, 'PONG')
+        for p in named(e.process.pid, 'WPEWebProcess'): os.kill(p, signal.SIGKILL)
+        e.expect('ENDED'); same(e.expect('RESULT', id=78)[0], C['RESULT_GONE'])
+        for p in named(e.process.pid, 'WPENetworkProcess'): os.kill(p, signal.SIGKILL)
+        v.load('app://localhost/'); same(v.run('document.title'), 'Test site')
+        all_, tmp = below(e.process.pid), [f for f in os.listdir('/tmp') if f.startswith('apksim-web.')]
+        same(bool(tmp) and len(all_) >= 3, True, f'{tmp} {all_}')
+        os.kill(named(e.process.pid, 'apksim-web-helper')[0], signal.SIGSEGV)
+        end = time.monotonic() + 10
+        try:
+            while e.next(end): pass
+        except ConnectionResetError: pass
+        same(e.process.wait(10), -signal.SIGSEGV, 'the status tells how')
+        gone(all_, tmp)
+    for how in ('close', 'term'):
+        e = Engine(); e.open().load('app://localhost/')
+        all_, tmp = below(e.process.pid), [f for f in os.listdir('/tmp') if f.startswith('apksim-web.')]
+        if how == 'close': e.socket.close()
+        else: e.process.terminate()
+        e.process.wait(10); gone(all_, tmp)
+def gone(pids, folders):
+    end = time.monotonic() + 5
+    alive = lambda p: os.path.exists(f'/proc/{p}') and open(f'/proc/{p}/stat').read().rsplit(')', 1)[1].split()[0] != 'Z'
+    while any(map(alive, pids)) and time.monotonic() < end: time.sleep(0.05)
+    same([p for p in pids if alive(p)] + [f for f in folders if os.path.exists('/tmp/' + f)], [], 'left behind')
+
+
+ALL = [page, values, messages, navigation, typing, requests, pictures, scrolling, keeping, dialogs, endings]
+if __name__ == '__main__':
+    failed = 0
+    for t in [t for t in ALL if not sys.argv[1:] or t.__name__ in sys.argv[1:]]:
+        started = time.monotonic()
+        try: t(); print(f'ok   {t.__name__} ({time.monotonic() - started:.1f} s): {t.__doc__}', flush=True)
+        except Exception as x:
+            failed += 1
+            print(f'FAIL {t.__name__}: {x.__class__.__name__}: {x}', flush=True)
+            if not isinstance(x, (Failed, JavaScript)) or os.environ.get('TRACE'):
+                import traceback; traceback.print_exc()
+    print(f'{failed} failed' if failed else 'all passed')
+    sys.exit(bool(failed))

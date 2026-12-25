@@ -2,7 +2,10 @@
 // it (launch.c). The proxy ends TLS with a certificate of its own, so that the runner is asked for https addresses too: the runner makes the real
 // connection, checks the real certificate, and keeps its rules (no network, a tap, another proxy, a test's certificates). The app's own schemes come
 // through WPE's interface for them. Either way: REQUEST, then RESPOND, DATA..., END, or FAIL.
+#define _GNU_SOURCE
+#include <poll.h>
 #include <gio/gio.h>
+#include <glib-unix.h>
 #include <gnutls/crypto.h>
 #include <gnutls/x509.h>
 #include <libsoup/soup.h>
@@ -15,20 +18,22 @@ struct Request {
     SoupServerMessage *message; GSocketAddress *peer;       // by the proxy
     WebKitURISchemeRequest *scheme; GInputStream *stream;   // one of the app's schemes; `stream` once it is answered
     bool answered, head;
+    guint watch;                // tells that the engine has hung up
     int64_t left;               // of the length that RESPOND told, -1 if it told none
     uint32_t untaken;           // sent by the runner, not yet taken by the engine
 };
-typedef struct { char *method; GBytes *body; unsigned status; } Replacement;
+typedef struct { char *method; GBytes *body; unsigned status; char *address, **headers; } Replacement;
 typedef struct { int code; char *text; } Failure;
 static GHashTable *open_requests, *replacements, *failures, *dropped;
 static GTlsCertificate *certificate;
 static SoupServer *server;
 
-static void free_replacement(gpointer p) { Replacement *r = p; g_free(r->method); g_bytes_unref(r->body); g_free(r); }
+static void free_replacement(gpointer p) { Replacement *r = p; g_free(r->method); g_bytes_unref(r->body); g_free(r->address); g_strfreev(r->headers); g_free(r); }
 static void free_failure(gpointer p) { Failure *f = p; g_free(f->text); g_free(f); }
 static void free_request(gpointer p)
 {
     Request *r = p;
+    if (r->watch) g_source_remove(r->watch);
     g_free(r->address); g_free(r->token);
     g_clear_object(&r->scheme); g_clear_object(&r->stream); g_clear_object(&r->peer);
     g_free(r);
@@ -37,9 +42,22 @@ char *request_replace(const char *method, ApxWebText body)
 {
     char *token = g_uuid_string_random();
     Replacement *r = g_new0(Replacement, 1);
-    *r = (Replacement){ g_strdup(method), g_bytes_new(body.p, body.n), 0 };
+    *r = (Replacement){ g_strdup(method), g_bytes_new(body.p, body.n), 0, NULL, NULL };
     g_hash_table_insert(replacements, g_strdup(token), r);
     return token;
+}
+void requests_replace_next(WebKitWebView *v, const char *address, const char *method, char **headers, ApxWebText body)
+{
+    Replacement *r = g_new0(Replacement, 1);
+    *r = (Replacement){ g_strdup(method), g_bytes_new(body.p, body.n), 0, g_strdup(address), g_strdupv(headers) };
+    g_object_set_data_full(G_OBJECT(v), "next", r, free_replacement);
+}
+void request_failure(const char *address, int code, char *text)
+{
+    Failure *f = g_new0(Failure, 1);
+    *f = (Failure){ code, text };
+    if (g_hash_table_size(failures) > 256) g_hash_table_remove_all(failures);
+    g_hash_table_replace(failures, g_strdup(address), f);
 }
 bool request_error(const char *address, int *code, char **text)
 {
@@ -59,13 +77,15 @@ static void taken(Request *r, size_t n)
 // The engine no longer waits.
 static void stopped(Request *r)
 {
-    ApxWebOut o = apxweb_begin(APXWEB_REQUEST_STOP, 0, r->id);
-    send_out(&o);
+    if (r->left || !r->answered) {      // else the answer is whole, and only END is still under way
+        ApxWebOut o = apxweb_begin(APXWEB_REQUEST_STOP, 0, r->id);
+        send_out(&o);
+    }
     g_hash_table_remove(open_requests, &r->id);
 }
 
 // --- a stream that the runner fills, for the app's own schemes ---
-typedef struct { GInputStream parent; GQueue chunks; gsize at; bool ended; GError *error; GTask *waiting; void *into; gsize room; uint64_t id; } Filled;
+typedef struct { GInputStream parent; GQueue chunks; gsize at; bool ended; GError *error; GTask *waiting; void *into; gsize room; uint64_t id; bool watched; } Filled;
 typedef struct { GInputStreamClass parent; } FilledClass;
 G_DEFINE_TYPE(Filled, filled, G_TYPE_INPUT_STREAM)
 static void filled_init(Filled *s) { g_queue_init(&s->chunks); }
@@ -91,7 +111,15 @@ static void filled_go(Filled *s)
     else return;
     g_object_unref(t);
 }
-static gboolean filled_later(gpointer p) { filled_go(p); return G_SOURCE_REMOVE; }
+// The engine cancels, but does not close
+static gboolean filled_later(gpointer p)
+{
+    Filled *s = p;
+    filled_go(s);
+    Request *r = g_hash_table_lookup(open_requests, &s->id);
+    if (r && !s->ended && !s->error) stopped(r);
+    return G_SOURCE_REMOVE;
+}
 static void filled_cancelled(GCancellable *c, gpointer p) { (void)c; g_idle_add_full(G_PRIORITY_DEFAULT, filled_later, g_object_ref(p), g_object_unref); }
 static void filled_read(GInputStream *stream, void *into, gsize room, int priority, GCancellable *c, GAsyncReadyCallback ready, gpointer data)
 {
@@ -99,7 +127,7 @@ static void filled_read(GInputStream *stream, void *into, gsize room, int priori
     (void)priority;
     s->waiting = g_task_new(stream, c, ready, data);
     s->into = into; s->room = room;
-    if (c) g_signal_connect_object(c, "cancelled", G_CALLBACK(filled_cancelled), s, 0);
+    if (c && !s->watched) s->watched = g_signal_connect_object(c, "cancelled", G_CALLBACK(filled_cancelled), s, 0);
     filled_go(s);
 }
 static gssize filled_finish(GInputStream *s, GAsyncResult *r, GError **e) { (void)s; return g_task_propagate_int(G_TASK(r), e); }
@@ -142,6 +170,8 @@ static bool between_two(const char *name)       // headers about one connection,
 }
 static void ask(Request *r, uint32_t view, const char *scheme, const char *method, SoupMessageHeaders *headers, const void *body, gsize n)
 {
+    WebKitWebView *web = r->scheme ? webkit_uri_scheme_request_get_web_view(r->scheme) : NULL;
+    Replacement *next = web ? g_object_get_data(G_OBJECT(web), "next") : NULL;
     r->id = next_id();
     const char *token = headers ? soup_message_headers_get_one(headers, LOAD_HEADER) : NULL;
     Replacement *other = token ? g_hash_table_lookup(replacements, token) : NULL;
@@ -150,6 +180,9 @@ static void ask(Request *r, uint32_t view, const char *scheme, const char *metho
         method = other->method;
         body = g_bytes_get_data(other->body, &n);
     }
+    char **more = NULL;
+    if (next && !strcmp(next->address, r->address)) { g_object_steal_data(G_OBJECT(web), "next"); method = next->method; body = g_bytes_get_data(next->body, &n); more = next->headers; }
+    else next = NULL;
     r->head = !strcmp(method, "HEAD");
     ApxWebOut o = apxweb_begin(APXWEB_REQUEST, view, r->id), pairs = { 0 };
     apxweb_put_text(&o, scheme); apxweb_put_text(&o, method); apxweb_put_text(&o, r->address);
@@ -165,9 +198,11 @@ static void ask(Request *r, uint32_t view, const char *scheme, const char *metho
             count += 2;
         }
     }
+    for (; more && *more; more++, count++) apxweb_put_text(&pairs, *more);
     apxweb_put_u32(&o, count); apxweb_put(&o, pairs.p, pairs.n); free(pairs.p);
     apxweb_put_bytes(&o, body, n);
     apxweb_put_u32(&o, r->scheme != NULL);
+    if (next) free_replacement(next);
     g_hash_table_insert(open_requests, &r->id, r);
     send_out(&o);
 }
@@ -226,6 +261,20 @@ static unsigned *served(GSocketAddress *peer)
     if (!n) g_object_set_data_full(G_OBJECT(peer), "served", n = g_new0(unsigned, 1), g_free);
     return n;
 }
+static void drop(SoupServerMessage *m);
+// The server does not look at a connection while its message waits for the runner, so this does.
+static gboolean hung_up(gint fd, GIOCondition c, gpointer id)
+{
+    (void)fd; (void)c;
+    Request *r = g_hash_table_lookup(open_requests, id);
+    if (!r) return G_SOURCE_REMOVE;
+    r->watch = 0;
+    SoupServerMessage *m = r->message;
+    r->message = NULL;
+    stopped(r);
+    if (m) drop(m);
+    return G_SOURCE_REMOVE;
+}
 static void drop(SoupServerMessage *m)
 {
     g_autoptr(GIOStream) s = soup_server_message_steal_connection(m);
@@ -240,14 +289,19 @@ static void shaken(GObject *o, GAsyncResult *result, gpointer data)
     // the address object of a connection is how its messages are known to belong to it
     g_autoptr(GSocketAddress) peer = g_inet_socket_address_new_from_string("127.0.0.1", 1), here = g_inet_socket_address_new_from_string("127.0.0.1", 443);
     g_object_set_data_full(G_OBJECT(peer), "host", g_strdup(host), g_free);
+    g_autoptr(GIOStream) base = NULL;
+    g_object_get(tls, "base-io-stream", &base, NULL);
+    g_object_set_data_full(G_OBJECT(peer), "socket", g_object_ref(g_object_get_data(G_OBJECT(base), "socket")), g_object_unref);
     g_autoptr(GError) e = NULL;
     if (!soup_server_accept_iostream(server, G_IO_STREAM(tls), here, peer, &e)) g_printerr("apksim-web: %s\n", e->message);
 }
 static void connected(SoupServerMessage *m, gpointer data)
 {
     char *host = g_strdup(data);
+    GSocket *socket = soup_server_message_get_socket(m);
     g_autoptr(GIOStream) s = soup_server_message_steal_connection(m);
     g_autoptr(GError) e = NULL;
+    if (s) g_object_set_data_full(G_OBJECT(s), "socket", g_object_ref(socket), g_object_unref);
     GIOStream *tls = s ? g_tls_server_connection_new(s, certificate, &e) : NULL;
     if (!tls) { g_printerr("apksim-web: TLS: %s\n", e ? e->message : "no connection"); g_free(host); return; }
     static const char *const protocols[] = { "http/1.1", NULL };
@@ -307,6 +361,8 @@ static void proxied(SoupServer *s, SoupServerMessage *m, const char *path, GHash
     g_signal_connect_data(m, "wrote-body-data", G_CALLBACK(wrote), g_memdup2(&r->id, sizeof r->id), (GClosureNotify)(void *)g_free, 0);
     g_signal_connect_data(m, "finished", G_CALLBACK(finished), g_memdup2(&r->id, sizeof r->id), (GClosureNotify)(void *)g_free, 0);
     g_signal_connect_data(m, "disconnected", G_CALLBACK(finished), g_memdup2(&r->id, sizeof r->id), (GClosureNotify)(void *)g_free, 0);
+    GSocket *socket = host ? g_object_get_data(G_OBJECT(peer), "socket") : soup_server_message_get_socket(m);
+    if (socket) r->watch = g_unix_fd_add_full(G_PRIORITY_DEFAULT, g_socket_get_fd(socket), (GIOCondition)(POLLRDHUP | POLLHUP), hung_up, g_memdup2(&r->id, sizeof r->id), g_free);
     soup_server_message_pause(m);
 }
 
@@ -348,10 +404,8 @@ static void respond(Request *r, ApxWebIn *in)
 }
 static void fail(Request *r, int code, char *text)
 {
-    Failure *f = g_new0(Failure, 1);
-    *f = (Failure){ code, text };
-    if (g_hash_table_size(failures) > 256) g_hash_table_remove_all(failures);
-    g_hash_table_replace(failures, g_strdup(r->address), f);
+    request_failure(r->address, code, g_strdup(text));
+    g_autofree char *reason = text;
     if (r->message) {
         SoupServerMessage *m = r->message;
         if (!r->answered && *served(r->peer) > 1) {
@@ -364,7 +418,7 @@ static void fail(Request *r, int code, char *text)
         drop(m);
         return;
     }
-    g_autoptr(GError) e = g_error_new(g_quark_from_static_string("NSURLErrorDomain"), code, "%s", text);
+    g_autoptr(GError) e = g_error_new(g_quark_from_static_string("NSURLErrorDomain"), code, "%s", reason);
     if (r->stream) { Filled *s = (Filled *)g_object_ref(r->stream); s->error = g_error_copy(e); g_hash_table_remove(open_requests, &r->id); filled_go(s); g_object_unref(s); }
     else { g_autoptr(WebKitURISchemeRequest) q = g_object_ref(r->scheme); g_hash_table_remove(open_requests, &r->id); webkit_uri_scheme_request_finish_error(q, e); }
 }

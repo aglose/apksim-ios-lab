@@ -63,7 +63,7 @@
     X(PONG, 102, 'r', "") \
     X(GAP, 103, 'r', "s")               /* what the page wanted and this helper has not */ \
     X(LOAD_STATE, 110, 'r', "us")       /* APXWEB_LOAD_, address */ \
-    X(FAILED, 111, 'r', "sis")          /* address, NSURLError's number, text */ \
+    X(FAILED, 111, 'r', "sis")          /* address, NSURLError's number, text; LOAD_STATE with APXWEB_LOAD_FINISHED follows */ \
     X(STATE, 112, 'r', "ssdu")          /* address, title, progress, 1 loading 2 back 4 forward */ \
     X(HISTORY_IS, 113, 'r', "uP")       /* index of the current one, ~0 if none; address, title of each */ \
     X(POLICY, 114, 'r', "uuussqsqsus")  /* APXWEB_POLICY_ kind, WPE's navigation type, APXWEB_POLICY_ flags, method, address, source frame, its address,
@@ -92,9 +92,10 @@ enum {
     APXWEB_SANDBOX_FILES = 1, APXWEB_SANDBOX_TCP = 2, APXWEB_SANDBOX_CALLS = 4, APXWEB_SANDBOX_NETWORK = 8, APXWEB_SANDBOX_SIGNALS = 16,
     APXWEB_LOAD_STARTED = 0, APXWEB_LOAD_REDIRECTED = 1, APXWEB_LOAD_COMMITTED = 2, APXWEB_LOAD_FINISHED = 3,
     APXWEB_POLICY_NAVIGATION = 0, APXWEB_POLICY_WINDOW = 1, APXWEB_POLICY_RESPONSE = 2,
-    // SOURCE and TARGET: the frame is known; TARGET_MAIN: it is the main one; SHOWS: the engine can show the answer's type
+    // SOURCE and TARGET: the frame is known; TARGET_MAIN: it is the main one; SHOWS: the engine can show the answer's type;
+    // ASSUMED: a script did it, in SOURCE as far as one can see, but a script of another frame of the page could have done the same: not for a permission
     APXWEB_POLICY_GESTURE = 1, APXWEB_POLICY_REDIRECT = 2, APXWEB_POLICY_SOURCE = 4, APXWEB_POLICY_TARGET = 8, APXWEB_POLICY_TARGET_MAIN = 16,
-    APXWEB_POLICY_SHOWS = 32,
+    APXWEB_POLICY_SHOWS = 32, APXWEB_POLICY_ASSUMED = 64,
     APXWEB_RESULT_VALUE = 0, APXWEB_RESULT_EXCEPTION = 1, APXWEB_RESULT_UNSUPPORTED = 2, APXWEB_RESULT_GONE = 3,
     APXWEB_NODE_PRESSABLE = 1, APXWEB_NODE_EDITABLE = 2, APXWEB_NODE_FOCUSED = 4, APXWEB_NODE_DISABLED = 8, APXWEB_NODE_CHECKED = 16,
     APXWEB_NODE_SECURE = 32,
