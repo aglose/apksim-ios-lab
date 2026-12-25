@@ -103,13 +103,14 @@ CFDictionaryRef CTFontDescriptorCopyAttributes(CTFontDescriptorRef d) {
 // The fonts that have what a descriptor says of names and family; the other attributes put the nearest first. Which
 // attributes the caller calls mandatory makes no difference: names and family always are. GUESS
 static NSArray<UIFontDescriptor *> *matching(UIFontDescriptor *d) {
-  NSString *family = [d objectForKey:(__bridge NSString *)kCTFontFamilyNameAttribute], *name = [d objectForKey:(__bridge NSString *)kCTFontNameAttribute];
+  NSDictionary *said = d.fontAttributes;  // and not what it comes to
+  NSString *family = said[(__bridge NSString *)kCTFontFamilyNameAttribute], *name = said[(__bridge NSString *)kCTFontNameAttribute];
   if (name) {
     UIFont *one = [UIFont fontWithName:name size:d.pointSize ?: 12];
     return one && (!family || [one.familyName caseInsensitiveCompare:family] == NSOrderedSame) ? @[one.fontDescriptor] : @[];
   }
-  NSString *style = [d objectForKey:(__bridge NSString *)kCTFontStyleNameAttribute];
-  NSDictionary *traits = [d objectForKey:(__bridge NSString *)kCTFontTraitsAttribute];
+  NSString *style = said[(__bridge NSString *)kCTFontStyleNameAttribute];
+  NSDictionary *traits = said[(__bridge NSString *)kCTFontTraitsAttribute];
   id weight = traits[(__bridge NSString *)kCTFontWeightTrait];
   double want = [weight doubleValue];
   bool italic = [traits[(__bridge NSString *)kCTFontSymbolicTrait] unsignedIntValue] & kCTFontTraitItalic || [traits[(__bridge NSString *)kCTFontSlantTrait] doubleValue] > 0;
