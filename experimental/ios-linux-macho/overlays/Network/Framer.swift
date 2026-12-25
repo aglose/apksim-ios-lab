@@ -30,6 +30,7 @@ public class NWProtocolFramer: NWProtocol {
     public class Message: NWProtocolMetadata {
         let definition: Definition
         private var values: [String: Any] = [:]
+        override var of: NWProtocolDefinition? { definition }
         public required init(definition: Definition) { self.definition = definition }
         public subscript(key: String) -> Any? {
             get { values[key] }
