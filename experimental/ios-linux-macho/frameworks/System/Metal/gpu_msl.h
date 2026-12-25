@@ -14,6 +14,7 @@ typedef struct {
   int index;              // the number in it, or -1
   char text[48];          // the name in user(name)
   uint8_t interpolation, at;
+  bool constant;          // what it leads to is only read
 } MtMember;
 struct MtType {
   MtKind kind;
@@ -52,7 +53,7 @@ int apxm_constants(const MtLibrary *l, const MtConstant **out);
 GxProgram *apxm_program(MtLibrary *l, const char *name, const MtValue *values, int nvalues, char **why);
 // A function of the language's library by itself, for compiled shaders, which call the same ones: false when there is none of that name, with `why`
 // when it does not take these arguments. Each argument is `n` numbers of one kind; the result comes back likewise.
-typedef struct { MtKind kind; int n; const int *r; } MtNumbers;
+typedef struct { MtKind kind; int n, r[4]; } MtNumbers;
 bool apxm_library_function(GxProgram *p, const char *name, const MtNumbers *arguments, int n, MtKind *kind, int *result, int nresult, char **why);
 #pragma GCC visibility pop
 #endif

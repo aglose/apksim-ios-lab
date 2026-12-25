@@ -10,7 +10,6 @@ AirLibrary *apxa_open(const void *bytes, size_t length, char **why);  // with a 
 void apxa_retain(AirLibrary *l);
 void apxa_release(AirLibrary *l);
 int apxa_functions(const AirLibrary *l);
-bool apxa_known(const AirLibrary *l, int k);  // whether functions of its kind can be run at all; reads no code
 const char *apxa_name(const AirLibrary *l, int k);
 // What a function is: known once somebody asked, as its module is only read then. NULL: `why`.
 const MtFunction *apxa_function(AirLibrary *l, const char *name, char **why);

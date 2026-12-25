@@ -542,9 +542,9 @@ static MtType *parse_struct(L *l) {  // after "struct"
     if (is(tok(l), "union") || is(tok(l), "struct") || is(tok(l), "enum") || is(tok(l), "static") || is(tok(l), "template")) if (!is(tok(l), "struct") || is(peek(l, 1), "{") || is(peek(l, 2), "{")) wrong(l, tok(l), "'%.*s' inside of a struct is not supported", tok(l)->len, tok(l)->at);
     MtMember first = {0};
     attributes(l, &first);
-    MtType *base = parse_type(l, true);
+    MtType q = {0}, *base = full_type(l, &q, true);
     do {
-      MtMember m = {.index = -1};
+      MtMember m = {.index = -1, .constant = q.constant};
       word(l, m.name, sizeof m.name);
       if (is(tok(l), "(")) wrong(l, tok(l), "functions of a struct are not supported");
       m.type = array_suffix(l, base);
@@ -645,7 +645,8 @@ static Val read_value(G *g, Val v) {  // its numbers in columns
       int r = v.r[k];
       for (int q = 1; q < v.picks; q++) {
         int hit = op2(g, GX_IEQ, v.pick, num(g, (uint32_t)q));
-        r = op3(g, GX_SELECT, hit, v.r[q * v.type->nflat + k], r);
+        int other = v.r[q * v.type->nflat + k];
+        r = is_wide(v.type->flat[k].type) ? wide_op(g, GX_LSELECT, hit, other, r, 0) : op3(g, GX_SELECT, hit, other, r);
       }
       out.r[k] = r;
     }
@@ -731,7 +732,7 @@ static void assign(G *g, Val to, Val from) {
     else if (to.where == V_MEMORY) store_scalar(g, to.swizzled ? to.type->of : s, to.address, flat_offset(&to, k), from.r[k]);
     else for (int q = 0; q < to.picks; q++) {
       int r = to.r[q * to.type->nflat + k], hit = op2(g, GX_IEQ, to.pick, num(g, (uint32_t)q));
-      apxg_emit(g->p, (GxInst){.op = GX_SELECT, .d = r, .a = hit, .b = from.r[k], .c = r});
+      apxg_emit(g->p, (GxInst){.op = is_wide(s) ? GX_LSELECT : GX_SELECT, .d = r, .a = hit, .b = from.r[k], .c = r});
     }
   }
 }
@@ -2444,6 +2445,17 @@ static bool switched_off(G *g, const MtMember *m) {  // [[function_constant(name
   }
   return false;
 }
+static MtMember told(L *l, MtMember m, bool constant, int depth) {  // to reflection, whether it is only read is a matter of what the pointer leads to
+  if (m.type->kind != MT_POINTER || depth > 4) return m;
+  MtType of = *m.type->of, at = *m.type;
+  of.constant = constant;
+  if (of.kind == MT_STRUCT && of.nmembers) {
+    of.members = copy_of(l, of.members, sizeof *of.members * (size_t)of.nmembers);
+    for (int k = 0; k < of.nmembers; k++) of.members[k] = told(l, of.members[k], of.members[k].constant, depth + 1);
+  }
+  at.of = copy_of(l, &of, sizeof of), m.type = copy_of(l, &at, sizeof at);
+  return m;
+}
 static void entry(G *g, const Func *f, MtFunction *info) {
   L *l = g->l;
   g->stage = f->stage;
@@ -2489,7 +2501,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
       if (q->m.index < 0) q->m.index = 0;
       apxg_bind(g->p, GX_IN_THREADGROUP, (uint32_t)q->m.index, 0, GX_UINT, v.r[0]);
       snprintf(q->m.role, sizeof q->m.role, "threadgroup");
-      *GROW(l, arguments, narguments) = q->m;
+      *GROW(l, arguments, narguments) = told(l, q->m, q->q.constant, 0);
       declare(g, q->m.name, t->reference ? at_pointer(v) : v);
       continue;
     }
@@ -2507,7 +2519,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
         if (off) { int z = apxg_constant64(g->p, 0); apxg_emit(g->p, (GxInst){.op = GX_LMOV, .d = v.r[c], .a = z}); }
         else apxg_bind(g->p, bind[kind], (uint32_t)(q->m.index + c), 0, GX_UINT, v.r[c]);
       }
-      if (!off) *GROW(l, arguments, narguments) = q->m;
+      if (!off) *GROW(l, arguments, narguments) = told(l, q->m, q->q.constant, 0);
       declare(g, q->m.name, t->reference ? at_pointer(v) : v);
       continue;
     }

@@ -14,10 +14,11 @@ done
 made=
 if [ -n "${XCODE_FIXTURES:-}" ]; then
   made=$OUT/compiled
+  rm -rf "$made"
   mkdir -p "$made"
   for p in "$XCODE_FIXTURES"/*.ipa; do
-    name=$(basename "$p"); name=${name%%-ios*}
-    unzip -p "$p" "Payload/$name.app/default.metallib" >"$made/$name.metallib" 2>/dev/null || rm -f "$made/$name.metallib"
+    name=$(basename "$p" .ipa)
+    unzip -p "$p" "Payload/${name%%-*}.app/default.metallib" >"$made/$name.metallib" 2>/dev/null || rm -f "$made/$name.metallib"
   done
 fi
 "$OUT/test" "$OUT" $made

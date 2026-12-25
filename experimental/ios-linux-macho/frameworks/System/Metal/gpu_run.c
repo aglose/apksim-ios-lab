@@ -22,7 +22,7 @@ GxProgram *apxg_program(void) {
 }
 void apxg_program_free(GxProgram *p) {
   if (!p) return;
-  for (int k = 0; k < p->nsamplers; k++) apxg_handle_free(p->sampler_handles[k]);
+  for (int k = 0; p->sampler_handles && k < p->nsamplers; k++) apxg_handle_free(p->sampler_handles[k]);
   for (int k = 0; k < p->ntexts; k++) free(p->texts[k]);
   for (int k = 0; k < p->ndata; k++) { apxg_memory_remove(p->data[k]); free(p->data[k]); }
   void *all[] = {p->insts, p->blocks, p->constants, p->bindings, p->texops, p->samplers, p->sampler_handles, p->texts, p->data, p};

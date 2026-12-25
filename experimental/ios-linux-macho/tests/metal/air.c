@@ -1,5 +1,6 @@
-// Shaders that Xcode compiled from texts of ours: swift/fixtures. The files are not in the repository; XCODE_FIXTURES is a folder that has them, as
-// NAME.metallib or NAME-*.metallib (tests/metal/run.sh takes them out of the packages). Without it this part says that it did not run.
+// Shaders that Xcode compiled from texts of ours: swift/fixtures. The files are not in the repository; XCODE_FIXTURES is a folder that has them in
+// packages, of which tests/metal/run.sh takes them as NAME-*.metallib. Without it this part says that it did not run.
+#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,36 +84,56 @@ void effects(const void *bytes, size_t n) {  // CheckEffects: against the same s
   unshare(stops);
   apxa_release(l);
 }
-static uint8_t *bytes_of(const char *folder, const char *name, size_t *n) {
-  char path[600];
-  snprintf(path, sizeof path, "%s/%s.metallib", folder, name);
+static char *bytes_of(const char *path, size_t *n) {
   FILE *f = fopen(path, "rb");
   if (!f) return NULL;
   fseek(f, 0, SEEK_END);
   *n = (size_t)ftell(f);
   rewind(f);
-  uint8_t *b = malloc(*n + 1);
+  char *b = calloc(1, *n + 1);
   *n = fread(b, 1, *n, f);
   fclose(f);
   return b;
 }
-void air(const char *folder) {
-  size_t n;
-  uint8_t *b = folder ? bytes_of(folder, "CheckEffects", &n) : NULL;
-  if (!b) { puts("CheckEffects.metallib is not there: what Xcode compiled was not tested"); return; }
-  effects(b, n);
-  // Cut off and damaged ones end in an answer.
+static void damaged(const char *b, size_t n, int rounds) {  // cut off and damaged ones end in an answer
   unsigned seed = 1;
-  for (int round = 0; round < 300; round++) {
-    uint8_t *bad = malloc(n);
+  for (int round = 0; round < rounds; round++) {
+    char *bad = malloc(n);
     size_t length = round % 3 ? n : (size_t)rand_r(&seed) % n;
     memcpy(bad, b, n);
-    for (int k = 0; k < 1 + round % 20; k++) bad[(size_t)rand_r(&seed) % (round % 2 ? 0x400 : n)] ^= (uint8_t)(1 << rand_r(&seed) % 8);
+    for (int k = 0; k < 1 + round % 20; k++) bad[(size_t)rand_r(&seed) % (round % 2 ? 0x400 : n)] ^= (char)(1 << rand_r(&seed) % 8);
     char *why = NULL;
     AirLibrary *l = apxa_open(bad, length, &why);
-    for (int k = 0; l && k < apxa_functions(l); k++) { char *no = NULL; GxProgram *p = apxa_program(l, apxa_name(l, k), NULL, 0, &no); apxg_program_free(p); free(no); }
+    int count = l ? apxa_functions(l) : 0;
+    for (int j = 0; j < count && j < 12; j++) { int k = count <= 12 ? j : rand_r(&seed) % count; char *no = NULL; GxProgram *p = apxa_program(l, apxa_name(l, k), NULL, 0, &no); apxg_program_free(p); free(no); }
     apxa_release(l);
     free(why); free(bad);
   }
-  free(b);
+}
+void air(const char *folder) {
+  DIR *d = folder ? opendir(folder) : NULL;
+  int found = 0;
+  for (struct dirent *e; d && (e = readdir(d));) {
+    char path[700], name[64], text[200] = "";
+    size_t length = strlen(e->d_name), n, m;
+    if (length < 10 || strcmp(e->d_name + length - 9, ".metallib")) continue;
+    snprintf(path, sizeof path, "%s/%s", folder, e->d_name);
+    char *b = bytes_of(path, &n), *source;
+    snprintf(name, sizeof name, "%.*s", (int)strcspn(e->d_name, "-."), e->d_name);
+    if (!b || !n) { free(b); continue; }
+    found++;
+    if (!strcmp(name, "CheckEffects")) effects(b, n);
+    else {
+      snprintf(path, sizeof path, "swift/fixtures/%s", name);
+      DIR *of = opendir(path);
+      for (struct dirent *q; of && (q = readdir(of));) if (strstr(q->d_name, ".metal")) snprintf(text, sizeof text, "swift/fixtures/%.60s/%.60s", name, q->d_name);
+      if (of) closedir(of);
+      if ((source = bytes_of(text, &m))) compiled(b, n, source, e->d_name);
+      free(source);
+    }
+    damaged(b, n, getenv("DAMAGED") ? atoi(getenv("DAMAGED")) : 100);
+    free(b);
+  }
+  if (d) closedir(d);
+  if (!found) puts("there are no .metallib files: what Xcode compiled was not tested");
 }
