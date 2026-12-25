@@ -2,11 +2,16 @@ import Darwin
 import Foundation
 import Network
 
-public class NWProtocolOptions {}
-public class NWProtocolDefinition {}
-public class NWProtocolMetadata {}
-public class NWProtocol {}
-public class NWProtocolTCP {
+public class NWProtocolOptions: @unchecked Sendable {}
+public class NWProtocolDefinition: Equatable, CustomDebugStringConvertible, @unchecked Sendable {
+    public let name: String
+    init(name: String) { self.name = name }
+    public static func == (a: NWProtocolDefinition, b: NWProtocolDefinition) -> Bool { a === b }
+    public var debugDescription: String { name }
+}
+public class NWProtocolMetadata: @unchecked Sendable {}
+public class NWProtocol: @unchecked Sendable {}
+public class NWProtocolTCP: NWProtocol {
     public class Options: NWProtocolOptions {
         public override init() {}
         public var connectionTimeout: Int = 0
@@ -18,14 +23,14 @@ public class NWProtocolTCP {
         public var keepaliveCount = 0
     }
 }
-public class NWProtocolIP {
+public class NWProtocolIP: NWProtocol {
     public class Options: NWProtocolOptions {
         public enum Version { case any, v4, v6 }
         public var version: Version = .any
     }
 }
 private final class TLSConfiguration: NSObject, OS_sec_protocol_options {}
-public class NWProtocolTLS {
+public class NWProtocolTLS: NWProtocol {
     public class Options: NWProtocolOptions {
         public override init() {}
         private let configuration = TLSConfiguration()
@@ -36,8 +41,17 @@ public class NWProtocolTLS {
     }
 }
 
-public final class NWParameters {
-    public class ProtocolStack {
+public final class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
+    public var debugDescription: String {
+        var said = [datagram ? "udp" : "tcp"]
+        if tlsOptions != nil { said.append("tls") }
+        if webSocket != nil { said.append("ws") }
+        if let requiredLocalEndpoint { said.append("local: \(requiredLocalEndpoint)") }
+        if allowLocalEndpointReuse { said.append("reuse local address") }
+        if includePeerToPeer { said.append("include peer to peer") }
+        return said.joined(separator: ", ")
+    }
+    public class ProtocolStack: @unchecked Sendable {
         public var internetProtocol: NWProtocolOptions? = NWProtocolIP.Options()
         public var applicationProtocols: [NWProtocolOptions] = []
     }

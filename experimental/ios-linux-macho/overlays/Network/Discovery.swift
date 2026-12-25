@@ -2,7 +2,8 @@ import Foundation
 import Dispatch
 import Darwin
 
-public struct NWTXTRecord: Hashable {
+public struct NWTXTRecord: Equatable, CustomDebugStringConvertible, Sendable {
+    public var debugDescription: String { dictionary.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ") }
     public private(set) var dictionary: [String: String]
     public init(_ values: [String: String]) { dictionary = values }
     /// As it is on the wire: each entry behind the byte that says how long it is.
@@ -24,16 +25,21 @@ public struct NWTXTRecord: Hashable {
     }
 }
 
-public final class NWBrowser {
-    public enum Descriptor {
+public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable {
+    public var debugDescription: String { "NWBrowser(\(descriptor), state: \(state))" }
+    public enum Descriptor: Sendable {
         case bonjour(type: String, domain: String?)
         case bonjourWithTXTRecord(type: String, domain: String?)
     }
-    public enum State: Equatable { case setup, ready, waiting(NWError), failed(NWError), cancelled }
-    public struct Result: Hashable {
-        public enum Metadata: Hashable { case none, bonjour(NWTXTRecord) }
-        public enum Change: Hashable {
-            public struct Flags: OptionSet, Hashable {
+    public enum State: Equatable, Sendable { case setup, ready, waiting(NWError), failed(NWError), cancelled }
+    public struct Result: Hashable, Sendable {
+        public enum Metadata: Equatable, CustomDebugStringConvertible, Sendable {
+            case none, bonjour(NWTXTRecord)
+            public var debugDescription: String { if case .bonjour(let record) = self { return "\(record)" } else { return "none" } }
+        }
+        public func hash(into h: inout Hasher) { h.combine(endpoint) }
+        public enum Change: Hashable, Sendable {
+            public struct Flags: OptionSet, Hashable, Sendable {
                 public let rawValue: UInt64
                 public init(rawValue: UInt64) { self.rawValue = rawValue }
                 public static let identical = Flags([]), interfaceAdded = Flags(rawValue: 1), interfaceRemoved = Flags(rawValue: 2)

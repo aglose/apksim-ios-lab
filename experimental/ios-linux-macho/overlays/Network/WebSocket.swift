@@ -25,13 +25,14 @@ private func wsHeader(_ head: UnsafePointer<CChar>, _ name: UnsafePointer<CChar>
 private final class WebSocketDefinition: NWProtocolDefinition {}
 
 public class NWProtocolWebSocket: NWProtocol {
-    private static let shared = WebSocketDefinition()
+    private static let shared = WebSocketDefinition(name: "websocket")
     public static var definition: NWProtocolDefinition { shared }
 
-    public enum Version { case version13 }
-    public enum Opcode: Equatable { case cont, text, binary, close, ping, pong }
-    public enum CloseCode: Hashable {
-        public enum Defined: UInt16, CaseIterable {
+    public enum Version: Sendable { case version13 }
+    // The numbers of RFC 6455, 5.2.  UNDOCUMENTED: that they are the raw values, and of which type.
+    public enum Opcode: Int, Sendable { case cont = 0, text = 1, binary = 2, close = 8, ping = 9, pong = 10 }
+    public enum CloseCode: Equatable, Sendable {
+        public enum Defined: UInt16, Sendable {
             case normalClosure = 1000, goingAway, protocolError, unsupportedData
             case noStatusReceived = 1005, abnormalClosure, invalidFramePayloadData, policyViolation, messageTooBig, mandatoryExtension, internalServerError
             case tlsHandshake = 1015
@@ -47,8 +48,8 @@ public class NWProtocolWebSocket: NWProtocol {
         }
     }
 
-    public struct Response {
-        public enum Status { case accept, reject }
+    public struct Response: Sendable {
+        public enum Status: Sendable { case accept, reject }
         public let status: Status, selectedSubprotocol: String?, additionalHeaders: [(name: String, value: String)]?
         public init(status: Status, subprotocol: String?, additionalHeaders: [(name: String, value: String)]? = nil) {
             (self.status, selectedSubprotocol, self.additionalHeaders) = (status, subprotocol, additionalHeaders)

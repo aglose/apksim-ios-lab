@@ -69,15 +69,16 @@ extension NWEndpoint {
     }
 }
 
-public final class NWConnection {
-    public enum State: Equatable {
+public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendable {
+    public var debugDescription: String { "NWConnection(\(endpoint), \(parameters), state: \(state))" }
+    public enum State: Equatable, Sendable {
         case setup, waiting(NWError), preparing, ready, failed(NWError), cancelled
     }
     public enum SendCompletion {
         case idempotent
         case contentProcessed((NWError?) -> Void)
     }
-    public class ContentContext {
+    public class ContentContext: @unchecked Sendable {
         public static let defaultMessage = ContentContext(identifier: "default")
         public static let finalMessage = ContentContext(identifier: "final", isFinal: true)
         public let identifier: String

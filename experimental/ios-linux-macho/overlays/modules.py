@@ -30,7 +30,7 @@ MODULES = {
     "CoreData": {"sources": files(OLD + "CoreData/", "CocoaError.swift NSManagedObjectContext.swift CoreData.mm"), "concurrency": True},
     "SwiftData": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     "CryptoKit": {},
-    "Network": {},
+    "Network": {"concurrency": True},
     "Compression": {},
     "Contacts": {"sources": files(OLD, "Contacts/CNError.swift")},
     "UniformTypeIdentifiers": {},
