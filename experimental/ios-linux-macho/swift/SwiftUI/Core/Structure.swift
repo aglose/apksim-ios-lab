@@ -108,6 +108,8 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
   let id: (Data.Element) -> ID
 }
 extension ForEach {
+  /// For the content of charts, which is not a view.
+  public func _apxID(_ e: Data.Element) -> ID { id(e) }
   public static func create(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) -> ForEach { ForEach(data: data, content: content, id: { $0[keyPath: id] }) }
 }
 extension ForEach where ID == Data.Element.ID, Data.Element: Identifiable {
