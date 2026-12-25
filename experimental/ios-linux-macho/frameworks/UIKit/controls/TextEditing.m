@@ -346,8 +346,18 @@ static BOOL takes_key(id<UITextInput> r, NSString *key) {
   if (!range) return YES;
   BOOL back = [key isEqualToString:@"\b"];
   if (back && range.empty) {  // the character in front of the cursor
-    UITextPosition *from = [r positionFromPosition:range.start offset:-1];
-    range = (from ? [r textRangeFromPosition:from toPosition:range.start] : nil) ?: range;
+    // All of it, as with an emoji; how many positions that is, is the view's to say.
+    UITextRange *all = [r textRangeFromPosition:r.beginningOfDocument toPosition:range.start], *last = nil;
+    NSString *before = all ? [r textInRange:all] : nil;
+    NSUInteger n = before.length ? [before rangeOfComposedCharacterSequenceAtIndex:before.length - 1].length : 1;
+    for (NSInteger k = 1; k <= (NSInteger)n; k++) {
+      UITextPosition *from = [r positionFromPosition:range.start offset:-k];
+      UITextRange *wider = from ? [r textRangeFromPosition:from toPosition:range.start] : nil;
+      if (!wider) break;
+      last = wider;
+      if ([r textInRange:last].length >= n) break;
+    }
+    range = last ?: range;
   }
   return [r shouldChangeTextInRange:range replacementText:back ? @"" : key];
 }

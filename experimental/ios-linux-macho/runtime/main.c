@@ -651,7 +651,9 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   // Work that comes again and again and never changes the picture (an app's clock that ticks as often as `quiet_ms`) ends the wait too.
   double start = apx_now(), quiet = -1, still = -1;
   // An engine whose caret fades draws one frame after the other: its work is waited for so long, and then only what it shows counts.
-  probe_drawing = start + (max_ms < 10000 ? max_ms / 2000.0 : 5);
+  int work_ms = max_ms < 10000 ? max_ms / 2 : 5000;
+  if (work_ms > max_ms - quiet_ms - 200) work_ms = max_ms - quiet_ms - 200;  // the quiet time has to fit in after it
+  probe_drawing = start + work_ms / 1000.0;
   char *busy = NULL;
   for (;;) {
     char *r = on_main(probe, "", 0, NULL, 30);

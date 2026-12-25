@@ -180,6 +180,7 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
 // Asked before the keyboard changes something: return is an action here and no text, and the first letter stays.
 - (BOOL)shouldChangeTextInRange:(UITextRange *)range replacementText:(NSString *)s {
   NSRange r = ((Stretch *)range)->r;
+  if (!s.length) NSLog(@"asked to delete %@", NSStringFromRange(r));
   if ([s isEqual:@"\n"]) { [self replace:NSMakeRange(0, text.length) with:@"ok"]; return NO; }
   return s.length || r.location || r.length != 1;
 }

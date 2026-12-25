@@ -88,7 +88,8 @@ RUN find /usr/lib/aarch64-linux-gnu | sort > /had \
          case $f in */libxml2.* | */libicu* | */libedit.* | */libbsd.* | */libmd.* | */libdrm.*) continue ;; esac; \
          grep -qx "$f" /had && continue; \
          p=$(dpkg -S "$(readlink -f "$f")" | sed 's/:.*//') && cp -L "$f" /plugin/lib/ && cp -L "/usr/share/doc/$p/copyright" "/plugin/LICENSES/$p.txt" || exit 1; \
-       done
+       done \
+    && for l in $(grep -ohE '/usr/share/common-licenses/[A-Za-z0-9.+-]*[A-Za-z0-9]' /plugin/LICENSES/*.txt | sort -u); do cp -L "$l" /plugin/LICENSES/ || exit 1; done
 
 FROM tools AS opengl-files
 RUN apt-get update && apt-get install -y --no-install-recommends patchelf && rm -rf /var/lib/apt/lists/*
