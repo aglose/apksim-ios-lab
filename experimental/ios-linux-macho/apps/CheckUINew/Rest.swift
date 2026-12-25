@@ -22,11 +22,11 @@ struct Worded: View {
       Text(words).frame(width: 160).accessibilityIdentifier("plain")
       Text(words).textRenderer(Lowered()).frame(width: 160).accessibilityIdentifier("lowered")
       Group {
-        Text("שלום\nעולם").multilineTextAlignment(strategy: .writingDirectionBased).accessibilityIdentifier("by words")
-        Text("שלום\nעולם").multilineTextAlignment(strategy: .layoutBased).accessibilityIdentifier("by layout")
+        Text("שלום לכולם\nעולם").multilineTextAlignment(strategy: .writingDirectionBased).accessibilityIdentifier("by words")
+        Text("שלום לכולם\nעולם").multilineTextAlignment(strategy: .layoutBased).accessibilityIdentifier("by layout")
       }
       .frame(width: 200, alignment: .leading).background(.yellow)
-      Text("one, two").writingDirection(strategy: .layoutBased).environment(\.layoutDirection, .rightToLeft)
+      Text("one, two!").accessibilityIdentifier("turned").writingDirection(strategy: .layoutBased).environment(\.layoutDirection, .rightToLeft)
     }
   }
 }

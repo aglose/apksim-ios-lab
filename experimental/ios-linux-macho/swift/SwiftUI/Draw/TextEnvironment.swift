@@ -147,7 +147,6 @@ extension _ApxLabel {
     ui.lineBreakMode = switch e.truncationMode { case .tail: .byTruncatingTail; case .head: .byTruncatingHead; case .middle: .byTruncatingMiddle }
     let rtl = e.layoutDirection == .rightToLeft
     ui.textAlignment = switch e.multilineTextAlignment { case .center: .center; case .leading: rtl ? .right : .left; case .trailing: rtl ? .left : .right }
-    if e.textAlignmentStrategy == .writingDirectionBased, e.multilineTextAlignment == .leading { ui.textAlignment = .natural }
     ui.adjustsFontSizeToFitWidth = e.minimumScaleFactor < 1
     ui.minimumScaleFactor = e.minimumScaleFactor
     ui.allowsDefaultTighteningForTruncation = e.allowsTightening

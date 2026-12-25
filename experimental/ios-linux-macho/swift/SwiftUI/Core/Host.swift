@@ -120,6 +120,8 @@ public final class _ApxHost {
 
   /// What looks at the size of a scroll view.
   var lazies: [ObjectIdentifier: any _ApxLazy] = [:]
+  /// In a layout, before the content of a scroll view is measured in its new room.
+  func containerChanged() { for l in lazies.values { l.look() } }
   func windowMoved() {
     if isFlushing { return }                         // the layout that moved it looks at it anyway
     for l in lazies.values { l.look() }

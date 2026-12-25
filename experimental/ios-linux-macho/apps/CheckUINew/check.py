@@ -6,6 +6,9 @@ GAPS = {
     "SwiftUI the ticks of a Slider",
     "SwiftUI writingToolsBehavior(.complete): there are no Writing Tools",
     "SwiftUI View.textInputSuggestions",
+    "SwiftUI the glass of a button: a flat plate",
+    "SwiftUI Image(systemName:variableValue:): all of the symbol is drawn",
+    "SwiftUI Image.symbolVariableValueMode(.draw): the layers appear one by one",
 }
 
 
@@ -162,6 +165,7 @@ def worded(app):
         return any(r > 200 and g < 120 for r, g, _ in app.region(lowered[0], top, lowered[2], bottom))
     half = (lowered[1] + lowered[3]) // 2
     app.expect(not red(lowered[1], half - 2) and red(half, lowered[3]), "and draws in the lower half")
+    app.expect(red(lowered[3] - int(4 * s), lowered[3]), "down to its end")
 
     def ink(identifier):
         """How far the letters are from the left and the right of a text 200 points wide."""
@@ -171,7 +175,20 @@ def worded(app):
         dark = [x for y in range(y1, y2) for x in range(x1, x2) if max(rows[y][x * ch:x * ch + 3]) < 90]
         return min(dark) - x1, max(dark) - x1
     app.expect(ink("by layout")[0] < 20 * s, f"lines begin at the left as the layout does: {ink('by layout')}")
-    app.expect(ink("by words")[0] >= ink("by layout")[0], f"or where their words begin: {ink('by words')}")
+    # The second line is the shorter one: at the left it ends before the first one does, at the right it begins after it.
+    w, _, ch, rows = app.pixels()
+
+    def second(identifier):
+        x1, y1, x2, y2 = rect(app, identifier)
+        dark = [x for y in range((y1 + y2) // 2, y2) for x in range(x1, x2) if max(rows[y][x * ch:x * ch + 3]) < 90]
+        return min(dark) - x1, x2 - max(dark)
+    a, b = second("by layout"), second("by words")
+    app.expect(a[0] < 4 * s < a[1] and b[1] < 4 * s < b[0], f"or where their words begin: {a}, {b}")
+    x1, y1, x2, y2 = rect(app, "turned")
+    # From right to left the mark at the end stands at the left: one narrow stroke, then a gap.
+    columns = [any(max(rows[y][x * ch:x * ch + 3]) < 120 for y in range(y1, y2)) for x in range(x1, x2)]
+    first = columns.index(True)
+    app.expect(not all(columns[first:first + int(7 * s)]), "the mark after the words stands before them")
 
 
 def colors(app):

@@ -156,12 +156,15 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   }
   /// UNDOCUMENTED: along its axes it takes what it is offered, across it is as large as its content.
   override func measure(_ p: ProposedViewSize) -> CGSize {
+    if !isPlaced { let m = context.environment.scrollMargins.content, z = context.host.bounds().size; offered = CGSize(width: max(0, (p.width ?? z.width) - m.leading - m.trailing), height: max(0, (p.height ?? z.height) - m.top - m.bottom)) }
     if let w = p.width, w <= 0, axes == .vertical { return CGSize(width: 0, height: p.height ?? 0) }
     guard let c = alone else { return CGSize(width: p.width ?? 0, height: p.height ?? 0) }
     let m = context.environment.scrollMargins.content, z = c.size(ask(p.width, p.height))
     let w = z.width + m.leading + m.trailing, h = z.height + m.top + m.bottom
     return CGSize(width: axes.contains(.horizontal) ? p.width ?? w : min(w, p.width ?? w), height: axes.contains(.vertical) ? p.height ?? h : min(h, p.height ?? h))
   }
+  /// Before it has a place: the room that its content will have, as far as is known. Views as large as their container are measured with it.
+  private var offered: CGSize?, seen: CGSize?
   /// A List goes to the edges of the screen also beside the safe area.
   var reachesSides: Bool { false }
   /// What the keyboard covers of it beyond the safe area.
@@ -194,6 +197,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     var room = m
     room.content.bottom += covered; room.indicators.bottom += covered
     ui.setMargins(room, mirrored: rtl)
+    if seen != sight.size { seen = sight.size; context.host.containerChanged() }
     guard let c = alone else { return }
     let p = ask(r.width, r.height), z = c.size(p), e = context.environment, anchor = e.scrollAnchors.small.map(e.seen)
     let free = CGSize(width: max(0, r.width - m.content.leading - m.content.trailing), height: max(0, r.height - m.content.top - m.content.bottom))
@@ -229,7 +233,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   // MARK: Moving
 
   var scrollAxes: Axis.Set { axes }
-  var containerSize: CGSize { sight.size }
+  var containerSize: CGSize { isPlaced ? sight.size : offered ?? context.host.bounds().size }
   private func moved() {
     if isShifting || !isAlive { return }
     for n in rows { n.node?.scrolled() }

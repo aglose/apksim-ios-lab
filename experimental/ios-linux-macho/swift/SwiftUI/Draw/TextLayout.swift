@@ -20,15 +20,13 @@ final class _ApxRunAttributes: NSObject { let all: [ObjectIdentifier: AnyHashabl
 /// A text in its place, which TextKit laid out. Its glyphs are the characters here.
 final class _ApxLaidText {
   let storage: NSTextStorage, manager = NSLayoutManager(), container: NSTextContainer, traits: UITraitCollection
-  /// Where it begins in the view.
-  let start: CGPoint
+  /// Where it begins in the view. UNDOCUMENTED: at the top also when the renderer wants more room than the text has.
+  let start = CGPoint.zero
   init(_ s: NSAttributedString, _ size: CGSize, lines: Int, _ mode: NSLineBreakMode, _ t: UITraitCollection) {
     storage = NSTextStorage(attributedString: s); traits = t
     container = NSTextContainer(size: CGSize(width: size.width + 0.01, height: 1e6))
     container.lineFragmentPadding = 0; container.maximumNumberOfLines = lines; container.lineBreakMode = mode
     manager.addTextContainer(container); storage.addLayoutManager(manager)
-    let scale = max(1, t.displayScale)
-    start = CGPoint(x: 0, y: ((size.height - manager.usedRect(for: container).height) / 2 * scale).rounded() / scale)
   }
   /// The characters of a range that stand together.
   func letters(_ r: NSRange) -> [NSRange] {
@@ -80,7 +78,7 @@ final class _ApxLaidText {
     }
   }
 }
-private extension unichar { var isRightToLeft: Bool { (0x590 ... 0x8ff).contains(self) || (0xfb1d ... 0xfdff).contains(self) || (0xfe70 ... 0xfeff).contains(self) } }
+extension unichar { var isRightToLeft: Bool { (0x590 ... 0x8ff).contains(self) || (0xfb1d ... 0xfdff).contains(self) || (0xfe70 ... 0xfeff).contains(self) } }
 
 extension Text {
   public struct Layout: RandomAccessCollection, Equatable {
@@ -215,11 +213,12 @@ extension _ApxTextLabel {
   func layout() -> Text.Layout? {
     guard let text = attributedText, bounds.width > 0 else { return nil }
     let s = NSMutableAttributedString(attributedString: text)
-    // The label's own way to align is no attribute of the text.
+    // The label's own way to align is no attribute of the text. Where it ends with dots is said by the number of lines: a paragraph that is
+    // cut by its own style has one line only.
     s.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: s.length)) { v, r, _ in
-      if v != nil { return }
-      let p = NSMutableParagraphStyle()
-      p.alignment = textAlignment
+      let own = v as? NSParagraphStyle, p = (own?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+      if own == nil { p.alignment = textAlignment }
+      p.lineBreakMode = .byWordWrapping
       s.addAttribute(.paragraphStyle, value: p, range: r)
     }
     return Text.Layout(_ApxLaidText(s, bounds.size, lines: numberOfLines, lineBreakMode, traitCollection))
