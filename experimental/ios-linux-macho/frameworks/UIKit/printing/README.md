@@ -19,8 +19,9 @@ there already); the log says `printed "JOB" (N pages) to PATH`, and the run has 
 - `LPMetadataProvider` fetches the page by NSURLSession and reads title, Open Graph, `twitter:` and icon tags; then picture and icon, unless
   `shouldFetchSubresources` is off. One provider fetches once. Cancel, time-out and failure are `LPError`s. A file URL gives its name.
 - `LPLinkView` draws the card, small without a picture, and opens the URL. A link's video is not played (gap). Its sizes are guesses.
-- In SwiftUI the card keeps the height it had when it was measured first, so a picture that arrives later can be cut: SwiftUI here does not
-  hear of `invalidateIntrinsicContentSize` from a represented view.
+- A page is read up to 2 MB, a picture up to 10 MB, and nothing else than its headers of what is neither. Pictures and icons come from `http`, `https` and
+  `data` addresses only. The text is read by the charset of the header, the page or, without one, the bytes; HTML 5's names of characters that HTML 4
+  has not stay as they are written. The type of a picture is that of its bytes.
 - Not there: `LinkMetadata` of iOS 26.4.
 
 ## QuickLookThumbnailing (`frameworks/System/QuickLookThumbnailing`)

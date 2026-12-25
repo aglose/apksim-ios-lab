@@ -4,6 +4,8 @@ import CoreGraphics
 import Foundation
 import UIKit
 
+@_silgen_name("ApxViewTellSize") private func tellSize(_ v: UIView, _ told: @escaping @convention(block) () -> Void)
+
 public struct _LayoutTraits { var a = 0 }
 public struct _ProposedSize { var a = 0 }
 public struct _PlatformViewRepresentableLayoutOptions { var a = 0 }
@@ -124,6 +126,7 @@ enum _ApxControllerBridge<R: UIViewControllerRepresentable>: _ApxBridge {
 
 final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
   private var value: B.Value, attached: B.Value, made: B.Made?, coordinator: B.Coordinator?, transaction = Transaction(), scheme: ColorScheme?
+  private var isAsking = false  // the app's code runs for the size: what it says meanwhile is part of the answer
   init(_ v: B.Value, _ cx: _ApxContext) { value = v; attached = v; super.init(cx) }
   static func make(_: B.Type, _ v: B.Value, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     if let n = old as? _ApxRepresentableNode<B> {
@@ -144,6 +147,7 @@ final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
         let c = B.coordinator(v)
         coordinator = c; made = B.make(v, c, transaction, e)
         B.enter(made!, self)
+        tellSize(B.view(made!)) { [weak self] in if let self, !isAsking { sizeChanged() } }
       }
       // A scheme of the app's for the views below goes with the view, as its colors are UIKit's.
       if e.ownScheme != scheme { scheme = e.ownScheme; B.view(made!).overrideUserInterfaceStyle = scheme.map { $0 == .dark ? .dark : .light } ?? .unspecified }
@@ -162,6 +166,9 @@ final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
   /// how willing it is to be larger or smaller than that. A view without a size of its own takes what it is offered.
   override func measure(_ p: ProposedViewSize) -> CGSize {
     guard let m = made, let c = coordinator, let v = view else { return .zero }
+    let was = isAsking
+    isAsking = true
+    defer { isAsking = was }
     if let s = B.size(attached, m, p, c, transaction, context.environment) { return s }
     let own = v.intrinsicContentSize
     func side(_ p: CGFloat?, _ own: CGFloat, _ axis: NSLayoutConstraint.Axis) -> CGFloat {

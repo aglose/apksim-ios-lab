@@ -321,8 +321,26 @@ def tag_menu(app):
         app.wait_text(then)
 
 
+def growing(app):
+    page(app, "Growing")
+    scale = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])
+    names = ["top", "under one", "under two", "under three"]
+
+    def gaps():
+        app.settle()
+        rects = [app.find(n).rect for n in names]
+        return [round((b[1] - a[3]) / scale) for a, b in zip(rects, rects[1:])]
+
+    want = [20, 20, 40]
+    app.expect(gaps() == want, gaps())
+    for i, (button, height) in enumerate((("Grow one", 70), ("Grow two", 70), ("Grow three", 90))):
+        app.tap_text(button)
+        want[i] = height
+        app.expect(gaps() == want, f"{button}: {gaps()}, not {want}")
+
+
 def check(app):
     app.wait_text("page none")
     for f in (delegates, chores, drawings, numbers, barred, row_sheet, shared, kept, swiped, heads, converted, tabs, wrapped, frames, typing,
-              low_sheet, outline, split_styles, overflow, drag_around, row_gestures, edge_swipe, tag_menu):
+              low_sheet, outline, split_styles, overflow, drag_around, row_gestures, edge_swipe, tag_menu, growing):
         f(app)

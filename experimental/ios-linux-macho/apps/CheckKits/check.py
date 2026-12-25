@@ -115,6 +115,10 @@ def check(app):
     app.wait_text("Harbour & Pier – opening hours, 127.0.0.1")
     app.settle()
     app.shot("card")
+    # Its picture came after the card was measured, and has its whole height (half the width) between the two texts.
+    title = app.wait_text("Harbour & Pier – opening hours").rect
+    line, wide = app.wait_text("Harbour & Pier – opening hours, image, icon").rect, app.pixels()[0]
+    app.expect(title[1] - line[3] > wide * 0.4, f"the card is cut: {line} and {title}")
     app.expect("/tab.png" not in Handler.seen and "/favicon.ico" not in Handler.seen, Handler.seen)
     app.tap_text("Share link")
     app.wait_text("Copy")

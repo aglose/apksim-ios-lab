@@ -37,9 +37,6 @@ struct Card: UIViewRepresentable {
   let metadata: LPLinkMetadata
   func makeUIView(context: Context) -> LPLinkView { LPLinkView(metadata: metadata) }
   func updateUIView(_ view: LPLinkView, context: Context) { view.metadata = metadata }
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView: LPLinkView, context: Context) -> CGSize? {
-    uiView.sizeThatFits(CGSize(width: proposal.width ?? 300, height: .infinity))
-  }
 }
 
 struct Links: View {
