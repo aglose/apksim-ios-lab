@@ -42,7 +42,7 @@ int apxg_emit(GxProgram *p, GxInst i) {
   *PUSH(p, insts) = i;
   p->blocks[p->nblocks - 1].count++;
   if (i.op == GX_KILL) p->kills = true;
-  if ((i.op >= GX_ST8 && i.op <= GX_COPY) || (i.op == GX_TEX && p->texops[i.i].kind == GX_TEX_WRITE)) p->writes_memory = true;
+  if ((i.op >= GX_ST8 && i.op <= GX_COPY) || (i.op == GX_TEX && i.i >= 0 && i.i < p->ntexops && p->texops[i.i].kind == GX_TEX_WRITE)) p->writes_memory = true;
   return p->ninsts - 1;
 }
 static bool ends(int op) { return op >= GX_JUMP; }
@@ -626,13 +626,14 @@ static void texture(GxMachine *m, const GxTexOp *o, const uint8_t *mask) {
 // A loop without an end is stopped, as a processor of graphics does it after some seconds; one batch of threads gets five. `work` is about the
 // operations of single lanes that were done since the last call. true: the machine stops.
 static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
+double apxg_patience = 5;
 static bool late(GxMachine *m, uint64_t work) {
   if ((m->work += work) < 1 << 24) return false;
   m->work = 0;
   double now = seconds();
   if (m->begun == 0) m->begun = now;
   m->took = now - m->begun;
-  if (m->took > 5) m->failed = "a shader ran without coming to an end";
+  if (m->took > apxg_patience) m->failed = "a shader ran without coming to an end";
   return m->failed;
 }
 // Runs one block for the lanes in `mask` (all of them when `full`) and says where they go.

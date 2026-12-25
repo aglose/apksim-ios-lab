@@ -13,7 +13,7 @@
 // ---- Memory and errors ----
 typedef struct Chunk { struct Chunk *next; size_t used, size; } Chunk;
 typedef struct { Chunk *chunks, *mark; size_t total, marked, limit; int64_t work; int deep; jmp_buf out; char why[200]; } Room;  // work: what is left of it, about nanoseconds
-static const int64_t MOST_WORK = 5000000000;
+#define MOST_WORK ((int64_t)(apxg_patience * 1e9))
 enum { MOST_BYTES = 256 << 20 };  // for one translation, and as many for reading
 __attribute__((noreturn, format(printf, 2, 3))) static void fail(Room *r, const char *format, ...) {
   va_list a;
@@ -481,7 +481,7 @@ LlModule *apxl_open(const void *bytes, size_t length, int n, char **why) {
       memcpy(in, bytes, length);
       m->bytes = in;
       m->room.work = MOST_WORK;
-      m->room.limit = length > (MOST_BYTES - (1 << 20)) / 64 ? MOST_BYTES : 64 * length + (1 << 20);
+      m->room.limit = length > (MOST_BYTES - (1 << 20)) / 128 ? MOST_BYTES : 128 * length + (1 << 20);
     }
     size_t end = 0;
     Block *all = NULL;
@@ -1746,7 +1746,7 @@ bool apxl_start(LlModule *m, GxProgram *p, const LlGiven *given, int ngiven, LlO
       took += machine->took;
       apxg_machine_free(machine);
       if (failed) fail(ROOM, "%s", failed);
-      if (took > 5) fail(ROOM, "what sets its variables up does not come to an end");
+      if (took > apxg_patience) fail(ROOM, "what sets its variables up does not come to an end");
       apxg_program_free(own);
       own = NULL;
       t->p = p, t->fresh = -1, t->nlabels = 0;

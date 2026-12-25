@@ -210,6 +210,7 @@ void apxg_run(GxMachine *m);
 void apxg_memory_add(const void *at, size_t bytes);
 void apxg_memory_remove(const void *at, size_t bytes);  // as it was added: another may start at the same place
 bool apxg_reachable(uintptr_t at, size_t bytes);
+extern double apxg_patience;                // 5 seconds: for one batch of lanes, and for the work of translating one program. Tests have less
 void apxg_machine_allow(GxMachine *m, const void *at, size_t bytes);  // for this machine only: one of its first two
 // Textures and samplers go through programs and argument buffers as numbers. A shader can make any number, so that each knows of which kind it is.
 typedef enum { GX_A_TEXTURE = 1, GX_A_SAMPLER } GxKindOf;

@@ -89,7 +89,7 @@ static Picture picture(const MtType *t) {
   return p;
 }
 
-typedef struct { GxTable table; uint8_t *buffers[31]; const MtType *types[31]; size_t sizes[31]; Picture pictures[16]; int npictures; Things things; } World;
+typedef struct { GxTable table; uint8_t *buffers[31]; const MtType *types[31]; size_t sizes[31]; Picture pictures[16]; int npictures; Things things; uint64_t given[256]; } World;  // given: the addresses among the numbers of a function that is called by itself
 static World *world(const MtFunction *f, unsigned from, uint64_t how) {  // the same for the same `from`
   World *w = calloc(1, sizeof *w);
   seed = from;
@@ -120,6 +120,18 @@ static World *world(const MtFunction *f, unsigned from, uint64_t how) {  // the 
       *p = picture(t->kind == MT_ARRAY ? t->of : t);
       w->table.textures[a->index + (int)q] = p->handle = apxg_handle(&p->t);
     }
+  }
+  for (int k = 0, at = 0, next = 12; f->stage == 5 && k < f->narguments; k++) for (int c = 0; c < f->arguments[k].type->nflat; c++, at++) {
+    const MtType *t = f->arguments[k].type->flat[c].type;
+    if (at >= 256) break;
+    if (t->kind == MT_POINTER && next < 30) {
+      const MtType *of = t->of->kind == MT_VOID ? &four : t->of;
+      uint8_t *b = shared(LANES * of->size);
+      for (int q = 0; q < LANES; q++) make(of, b + (size_t)q * of->size, &w->things);
+      w->buffers[next] = b, w->types[next] = of, w->sizes[next++] = LANES, w->given[at] = (uintptr_t)b;
+    }
+    if (t->kind == MT_TEXTURE && w->npictures < 16) { Picture *p = &w->pictures[w->npictures++]; *p = picture(t), w->given[at] = p->handle = apxg_handle(&p->t); }
+    if (t->kind == MT_SAMPLER) w->given[at] = how;
   }
   return w;
 }
@@ -160,6 +172,7 @@ static GxMachine *stage(const GxProgram *p, const World *w, const char **failed)
       if (b->role == GX_IN_BUFFER) wide[q] = w->table.buffers[b->index];
       else if (b->role == GX_IN_TEXTURE) wide[q] = w->table.textures[b->index];
       else if (b->role == GX_IN_SAMPLER) wide[q] = w->table.samplers[b->index];
+      else if (b->role == GX_IN_ARGUMENT && b->comp) wide[q] = w->given[b->index] ? w->given[b->index] : n;
       else if (b->role == GX_IN_SAMPLER_CONSTANT || b->role >= GX_OUT_POSITION) break;
       else if (b->role == GX_IN_FRONT_FACING) c[q] = n & 1;
       else if (b->role == GX_IN_VERTEX_ID) c[q] = (uint32_t)q;

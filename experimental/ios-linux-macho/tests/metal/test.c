@@ -443,6 +443,7 @@ static void more_of_the_language(MtLibrary *l) {
 }
 
 int main(int argc, char **argv) {
+  setvbuf(stdout, NULL, _IOLBF, 0);
   formats();
   samplers();
   char *source = file("swift/fixtures/CheckShaders/Shaders.metal"), *second = file("tests/metal/more.metal");
@@ -453,11 +454,12 @@ int main(int argc, char **argv) {
     drawing(l, more);
   }
   language();
-  safe();
+  safe(argc > 1 ? argv[1] : NULL);
   whole();
   if (getenv("SPEED")) speed();
   if (argc > 1) llvm(argv[1]);
   if (argc > 1) air(argc > 2 ? argv[2] : NULL);
+  if (argc > 1) fuzz(argv[1], argc > 2 ? argv[2] : NULL);
   apxm_release(l); apxm_release(more);
   free(source); free(second);
   printf(failures ? "%d of %d checks failed\n" : "%d failed, %d checks\n", failures, checks);

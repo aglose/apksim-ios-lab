@@ -38,7 +38,7 @@ static GxMachine *take(const GxProgram *p, int lanes) {
 }
 static const char too_large[] = "there is not enough memory to run this shader", endless[] = "a shader ran without coming to an end";
 // The time of one draw or dispatch: batches that each end just before they are stopped add up. 60 seconds of those that take more than one are enough.
-static bool in_time(uint32_t *slow, const GxMachine *m) { return m->took < 1 || __atomic_add_fetch(slow, (uint32_t)(m->took * 1000), __ATOMIC_RELAXED) < 60000; }
+static bool in_time(uint32_t *slow, const GxMachine *m) { return m->took < apxg_patience / 5 || __atomic_add_fetch(slow, (uint32_t)(m->took * 1000), __ATOMIC_RELAXED) < apxg_patience * 12000; }
 static void give(GxMachine *m) {
   if (((size_t)m->program->slots * 4 + m->program->private_bytes) * (size_t)m->stride > 16 << 20) { apxg_machine_free(m); return; }  // too large to be kept
   GxMachine *old = NULL;

@@ -66,7 +66,7 @@ __attribute__((noreturn, format(printf, 3, 4))) static void wrong(L *l, const To
 static Token *tok(L *l);
 // A source is not believed either: it has so much work, so much memory and so much depth, and ends with an error when that is used up.
 enum { MOST_DEPTH = 200, MOST_STACK = 350 << 10 };  // a thread of an app that is not its first has 512 KB
-static const int64_t MOST_WORK = 20000000000;
+#define MOST_WORK ((int64_t)(apxg_patience * 1e9))
 static const size_t MOST_BYTES = 512u << 20;
 static void spend(L *l, int64_t n) {
   if ((l->work -= n) < 0) wrong(l, l->tokens.n ? tok(l) : NULL, "this source takes too much work: its macros, calls or expressions multiply");
@@ -345,7 +345,11 @@ static MtType *flatten(L *l, MtType *t) {
     case MT_MATRIX: n = t->n * t->rows; break;
     case MT_ARRAY: n = (int64_t)t->of->nflat * t->count > 4096 ? 0 : t->of->nflat * (int)t->count; break;
     case MT_STRUCT:
-      for (int k = 0; k < t->nmembers; k++) if ((n += t->members[k].type->nflat) > 65536) wrong(l, tok(l), "the struct '%s' has more than 65536 numbers", t->name);
+      for (int k = 0; k < t->nmembers; k++) {
+        const MtType *of = t->members[k].type;
+        if ((n += of->nflat) > 65536) wrong(l, tok(l), "the struct '%s' has more than 65536 numbers", t->name);
+        t->holds_array |= of->kind == MT_ARRAY || of->kind == MT_ATOMIC || of->holds_array;
+      }
       break;
     default: n = 1;
   }
@@ -359,6 +363,7 @@ static MtType *flatten(L *l, MtType *t) {
   return t;
 }
 static MtType *type(L *l, MtType want) {
+  if (want.kind == MT_ARRAY && want.of->open) wrong(l, tok(l), "an array of '%s', which is not complete", want.of->name);
   spend(l, 10 + l->ntypes);
   for (int k = 0; k < l->ntypes; k++) {
     MtType *t = l->types[k];
@@ -534,7 +539,7 @@ static MtType *full_type(L *l, MtType *q, bool must) {
   }
   return t;
 }
-static MtType *parse_type(L *l, bool must) { return full_type(l, NULL, must); }
+static MtType *parse_type(L *l, bool must) { deeper(l); MtType *t = full_type(l, NULL, must); l->deep--; return t; }
 
 // [[ name(argument), ... ]]: into the member or the argument that it stands behind.
 static void attributes(L *l, MtMember *m) {
@@ -584,7 +589,7 @@ static MtType *parse_struct(L *l) {  // after "struct"
   if (!is(tok(l), "{")) { if (is(tok(l), ":")) wrong(l, tok(l), "a struct that inherits is not supported"); return NULL; }
   l->at++;
   MtType *t = room(l, sizeof *t);
-  t->kind = MT_STRUCT, t->align = 1;
+  t->kind = MT_STRUCT, t->align = 1, t->open = true;
   snprintf(t->name, sizeof t->name, "%s", name);
   Alias a = {.type = t};
   snprintf(a.name, sizeof a.name, "%s", name);
@@ -602,6 +607,7 @@ static MtType *parse_struct(L *l) {  // after "struct"
       attributes(l, &m);
       m.type = array_suffix(l, m.type);
       if (accept(l, "=")) wrong(l, tok(l), "a member with a value of its own is not supported");
+      if (m.type->open) wrong(l, tok(l), "a member of the type '%s', which is not complete", m.type->name);
       t->size = (t->size + m.type->align - 1) & ~(m.type->align - 1);
       m.offset = t->size;
       t->size += m.type->size;
@@ -614,6 +620,7 @@ static MtType *parse_struct(L *l) {  // after "struct"
   }
   t->size = (t->size + t->align - 1) & ~(t->align - 1);
   if (!t->size) t->size = 1;
+  t->open = false;
   return flatten(l, t);
 }
 
@@ -816,11 +823,7 @@ static void assign(G *g, Val to, Val from) {
     }
   }
 }
-static bool holds_array(const MtType *t) {
-  if (t->kind == MT_ARRAY || t->kind == MT_ATOMIC) return true;
-  if (t->kind == MT_STRUCT) for (int k = 0; k < t->nmembers; k++) if (holds_array(t->members[k].type)) return true;
-  return false;
-}
+static bool holds_array(const MtType *t) { return t->kind == MT_ARRAY || t->kind == MT_ATOMIC || t->holds_array; }
 static Val in_memory(G *g, MtType *t) {
   uint32_t at = (g->p->private_bytes + 15) & ~15u;
   if ((uint64_t)at + t->size > 1 << 20) FAILG("too much memory for the variables of one thread");
@@ -1096,7 +1099,9 @@ static MtType *either(G *g, Val *a, Val *b) {
   if (b->type->kind == MT_POINTER) return b->type;
   return common(g, a, b);
 }
-static Val ternary(G *g) {
+static Val ternary_(G *g);
+static Val ternary(G *g) { deeper(g->l); Val v = ternary_(g); g->l->deep--; return v; }
+static Val ternary_(G *g) {
   Val c = operators(g, 1);
   if (!accept(g->l, "?")) return c;
   int x = truth(g, c);
@@ -1416,7 +1421,7 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
       if (op == GX_ATOMIC_ADD && t->kind == MT_FLOAT) op = GX_ATOMIC_FADD;
       if (op == GX_ATOMIC_SUB && t->kind == MT_FLOAT) FAILG("'%s' of a float is not supported", s);
       Val expected = {0};
-      if (op == GX_ATOMIC_CAS) { if (n < 3) FAILG("'%s' takes more arguments", s); expected = at_pointer(read_value(g, a[1])); c = read_value(g, expected).r[0]; v = cast(g, a[2], t, false).r[0]; }
+      if (op == GX_ATOMIC_CAS) { if (n < 3) FAILG("'%s' takes more arguments", s); Val at = read_value(g, a[1]); if (at.type->kind != MT_POINTER || !same(at.type->of, t)) FAILG("'%s' takes a pointer to the expected number", s); expected = at_pointer(at); c = read_value(g, expected).r[0]; v = cast(g, a[2], t, false).r[0]; }
       else if (op != GX_ATOMIC_LOAD) { if (n < 2) FAILG("'%s' takes more arguments", s); v = cast(g, a[1], t, false).r[0]; }
       int d = apxg_slots(g->p, 1);
       apxg_emit(g->p, (GxInst){.op = GX_ATOMIC, .d = d, .a = p.r[0], .b = v, .c = c, .i = op});
