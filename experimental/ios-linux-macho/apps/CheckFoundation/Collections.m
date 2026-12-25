@@ -181,6 +181,28 @@ void check_collections(void) {
   NSMapTable *weak = [NSMapTable strongToWeakObjectsMapTable];
   @autoreleasepool { id o = [NSObject new]; [weak setObject:o forKey:@"k"]; CHECK([weak objectForKey:@"k"] == o); }
   SAME([weak objectForKey:@"k"], nil);
+  // Nothing of these is left in the pool, which would keep the objects until it empties: Swift's sets and dictionaries go this way.
+#define LETS_GO(uses) do { \
+    __weak id member; \
+    { \
+      id o = [[NSObject alloc] init]; \
+      member = o; \
+      NSMutableSet *set = [[NSMutableSet alloc] initWithCapacity:1]; \
+      NSMutableDictionary *dictionary = [[NSMutableDictionary alloc] initWithCapacity:1]; \
+      [set addObject:o]; \
+      dictionary[@"k"] = o; \
+      CHECK(uses); \
+    } \
+    CHECK(!member); \
+  } while (0)
+  LETS_GO([[set copy] count] == 1);
+  LETS_GO([[[NSSet alloc] initWithSet:set] count] == 1);
+  LETS_GO(set.objectEnumerator.nextObject == o);
+  LETS_GO(dictionary.objectEnumerator.nextObject == o);
+  LETS_GO(set.allObjects.count == 1);
+  LETS_GO(dictionary.allValues.count == 1);
+  LETS_GO(dictionary.allValues.objectEnumerator.nextObject == o);
+  LETS_GO(dictionary.allValues.reverseObjectEnumerator.nextObject == o);
   check_differences();
   NSHashTable *h = [NSHashTable weakObjectsHashTable];
   @autoreleasepool { [h addObject:[NSObject new]]; }

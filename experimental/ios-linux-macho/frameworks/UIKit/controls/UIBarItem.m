@@ -351,7 +351,8 @@ double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *it
       size = CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
     }
     if (item.width > 0) size.width = item.width;
-    // In a bar without height, which is out of sight, an item keeps its own: it is asked for it again when there is room.
+    // A bar without a row, while a search is on or out of sight, does not show them: an item keeps its own height, as a view that is squeezed there has no
+    // size to come back with, or asks for its own for ever.
     if (area.size.height > 0) size.height = MIN(MAX(size.height, 0), area.size.height);
     if (!first) x += from_right ? -16 : 16;
     first = NO;

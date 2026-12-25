@@ -327,6 +327,10 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     return ok();
   }
   if (IS("appearance")) return cmdAppearance(argc, argv);
+  if (IS("text-size"))
+    return argc < 2 ? strdup(ApxTextSizeName())
+           : ApxSetTextSize(argv[1]) ? ok()
+                                     : errorOf(@"text-size [extra-small|...|large|...|accessibility-extra-extra-extra-large]");
   if (IS("rotate")) return cmdRotate(argc > 1 ? argv[1] : "");
   if (IS("device"))
     return argc > 1 ? resize([NSString stringWithUTF8String:rest(raw, 1)]) : strdup(ApxScreenDeviceName());

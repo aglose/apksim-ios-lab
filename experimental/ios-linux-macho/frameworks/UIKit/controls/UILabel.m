@@ -157,6 +157,7 @@ SET(UIColor *, setShadowColor, _shadowColor, [self _apxColorChanged])
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
   [super traitCollectionDidChange:previous];
   UITraitCollection *now = self.traitCollection;
+  if (previous.layoutDirection != now.layoutDirection) [self _apxColorChanged];  // its lines begin at the other side
   if (!_adjustsFontForContentSizeCategory || !apx_text_size_differs(previous, now)) return;
   _font = apx_font_for_traits(_font, now);
   _rich = [apx_text_for_traits(_rich, now) copy];

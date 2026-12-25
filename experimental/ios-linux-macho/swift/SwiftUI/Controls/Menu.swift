@@ -184,7 +184,8 @@ final class _ApxMenuInteraction: NSObject, UIContextMenuInteractionDelegate {
   var preview: (() -> UIViewController?)?
   private(set) lazy var interaction = UIContextMenuInteraction(delegate: self)
   init(_ t: @escaping () -> _ApxMenuTree?) { tree = t }
-  func remove() { interaction.view?.removeInteraction(interaction) }
+  /// UNDOCUMENTED: a menu that is open goes with the view that it was for.
+  func remove() { interaction.dismissMenu(); interaction.view?.removeInteraction(interaction) }
   func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
     at = p
     guard let t = tree() else { return nil }
@@ -221,6 +222,7 @@ final class _ApxContextMenuWrapper: _ApxWrapper {
     let i = _ApxMenuInteraction { [weak self] in guard let self, self.isAlive, self.context.environment.isEnabled else { return nil }; self.open = self.tree(); return self.open }
     interaction = i; area.addInteraction(i.interaction)
   }
+  override func end() { interaction?.remove(); interaction = nil; super.end() }
 }
 extension View {
   nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some View { modifier(_ApxContextMenuModifier<M, EmptyView>(items: menuItems(), preview: nil)) }

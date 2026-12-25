@@ -8,6 +8,7 @@ import re
 import zoneinfo
 
 ARGS = ["--locale", "en_US", "--timezone", "America/New_York"]
+TODAY = True
 SHADE = (242, 242, 247)  # secondarySystemBackground, light
 
 

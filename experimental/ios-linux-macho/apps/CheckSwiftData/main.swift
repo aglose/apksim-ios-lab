@@ -153,4 +153,5 @@ func checkSharedStore() throws {
 try MainActor.assumeIsolated { try checkSharedStore() }
 print("SwiftData shared store checks passed")
 try checkStores()
+try MainActor.assumeIsolated { try checkAutosave() }
 print("SwiftData store checks passed")

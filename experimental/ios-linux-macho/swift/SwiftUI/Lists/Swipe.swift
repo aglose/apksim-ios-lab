@@ -57,7 +57,7 @@ final class _ApxSwipeView: UIView {
       let b = UIButton(type: .custom)
       b.backgroundColor = f.color
       if let i = f.action.image as? UIImage { b.setImage(i, for: .normal); b.tintColor = .white; b.accessibilityLabel = f.action.title } else { b.setTitle(f.action.title, for: .normal) }
-      b.titleLabel?.font = .systemFont(ofSize: 15)
+      b.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
       b.setTitleColor(.white, for: .normal)
       b.isEnabled = f.action.isEnabled
       let run = f.action.run, w = max(74, b.sizeThatFits(CGSize(width: 1000, height: 1000)).width + 30)

@@ -23,6 +23,7 @@
 #include <semaphore.h>
 #include <setjmp.h>
 #include <signal.h>
+#include <sys/attr.h>
 #include <sys/clonefile.h>
 #include <sys/errno.h>
 #include <sys/file.h>
@@ -182,6 +183,22 @@ static void copies(void) {
   }
   CHECK(clonefile(a, b, 0) == 0 && holds(b, "0123456789") && getxattr(b, "com.example.a", NULL, 0, 0, 0) == 5);
   CHECK(clonefile(a, b, 0) == -1 && errno == EEXIST && unlink(b) == 0);
+  // The volume of both has one identifier. What is not known here is said to be unsupported.
+  struct attrlist want = {.bitmapcount = ATTR_BIT_MAP_COUNT, .volattr = ATTR_VOL_INFO | ATTR_VOL_UUID};
+  struct { uint32_t length; uint8_t id[16]; } id1 = {0}, id2 = {0};
+  int at = open(a, O_RDONLY), folder = open(in_dir("."), O_RDONLY | O_DIRECTORY);
+  CHECK(fgetattrlist(at, &want, &id1, sizeof id1, 0) == 0 && id1.length == 20 && id1.id[0]);
+  CHECK(getattrlist(in_dir("."), &want, &id2, sizeof id2, 0) == 0 && !memcmp(&id1, &id2, sizeof id1));
+  want.volattr = 0;
+  want.bitmapcount = 1;
+  CHECK(getattrlist(a, &want, &id2, sizeof id2, 0) == -1 && errno == EINVAL);
+  // Renaming in a folder that is open; 4: only if the name is free, 2: both change places.
+  put("at-1", "one");
+  put("at-2", "two");
+  CHECK(renameatx_np(folder, "at-1", folder, "at-2", 4) == -1 && errno == EEXIST);
+  CHECK(renameatx_np(folder, "at-1", folder, "at-2", 2) == 0 && holds(in_dir("at-1"), "two") && holds(in_dir("at-2"), "one"));
+  close(at);
+  close(folder);
   // Onto itself, by its own name or another one.
   chmod(a, 0644);
   CHECK(copyfile(a, a, NULL, COPYFILE_DATA) == 0 && holds(a, "0123456789"));

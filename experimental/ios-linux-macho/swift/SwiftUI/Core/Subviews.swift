@@ -68,6 +68,7 @@ public struct SectionConfiguration: Identifiable {
   public let id: ID
   public let containerValues: ContainerValues
   public let header: SubviewsCollection, content: SubviewsCollection, footer: SubviewsCollection
+  public internal(set) var actions = Actions(nodes: [])
 }
 /// Views that stand between sections are a section without header and footer, as documented.
 public struct SectionCollection: RandomAccessCollection {
@@ -83,6 +84,13 @@ public struct SectionCollection: RandomAccessCollection {
     }
     func hasSection(_ n: _ApxNode) -> Bool { n is _ApxSectionNode || n.children.contains(where: hasSection) }
     func walk(_ n: _ApxNode) {
+      if n is _ApxSectionActionsNode, let c = n.children.first, hasSection(c) {
+        flush()
+        let first = all.count
+        walk(c); flush()
+        for i in first ..< all.count { all[i].actions = SectionConfiguration.Actions(nodes: all[i].actions.nodes + n.children[1].elements) }
+        return
+      }
       if n is _ApxSectionNode, n.children.count == 3 {
         flush()
         let p = n.children.map { SubviewsCollection(nodes: $0.elements) }

@@ -4,6 +4,7 @@ import json
 import re
 
 ARGS = ["--locale", "de_DE", "--timezone", "UTC"]
+TODAY = True
 MONTHS = {"de": "Januar Februar März April Mai Juni Juli August September Oktober November Dezember".split(),
           "en": "January February March April May June July August September October November December".split()}
 TINT = (0, 122, 89)

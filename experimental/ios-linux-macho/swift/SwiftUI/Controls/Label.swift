@@ -1,5 +1,8 @@
 // Label: a title and an icon, and the styles that show one of them or both.
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 public struct LabelStyleConfiguration {
   public struct Title: View { public typealias Body = Never; let view: AnyView; init(_ v: AnyView) { view = v }
@@ -28,7 +31,7 @@ public struct Label<Title: View, Icon: View>: View {
     }
   }
 #else
-  public var body: some View { HStack(spacing: 8) { icon; title } }
+  public var body: some View { _ApxIconAndTitle(icon: icon, title: title) }
 #endif
 }
 extension Label where Title == Text, Icon == Image {
@@ -42,8 +45,26 @@ extension Label where Title == LabelStyleConfiguration.Title, Icon == LabelStyle
   nonisolated public init(_ configuration: LabelStyleConfiguration) { title = configuration.title; icon = configuration.icon }
 }
 
-public struct DefaultLabelStyle: LabelStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { HStack(spacing: 8) { configuration.icon; configuration.title } } }
-public struct TitleAndIconLabelStyle: LabelStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { HStack(spacing: 8) { configuration.icon; configuration.title } } }
+/// Both in a row, with the room that the environment asks for.
+struct _ApxIconAndTitle<I: View, T: View>: View {
+  let icon: I, title: T
+  @Environment(\.labelIconToTitleSpacing) private var spacing
+  @Environment(\.labelReservedIconWidth) private var width
+  var body: some View { HStack(spacing: spacing ?? 8) { if let width { icon.frame(minWidth: width) } else { icon }; title } }
+}
+extension EnvironmentValues {
+  private enum Spacing {}
+  private enum Width {}
+  public internal(set) var labelIconToTitleSpacing: CGFloat? { get { self[_ApxKey(Spacing.self, nil)] } set { self[_ApxKey(Spacing.self, nil)] = newValue } }
+  public internal(set) var labelReservedIconWidth: CGFloat? { get { self[_ApxKey(Width.self, nil)] } set { self[_ApxKey(Width.self, nil)] = newValue } }
+}
+extension View {
+  nonisolated public func labelIconToTitleSpacing(_ value: CGFloat) -> some View { environment(\.labelIconToTitleSpacing, value) }
+  nonisolated public func labelReservedIconWidth(_ value: CGFloat) -> some View { environment(\.labelReservedIconWidth, value) }
+}
+
+public struct DefaultLabelStyle: LabelStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { _ApxIconAndTitle(icon: configuration.icon, title: configuration.title) } }
+public struct TitleAndIconLabelStyle: LabelStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { _ApxIconAndTitle(icon: configuration.icon, title: configuration.title) } }
 public struct TitleOnlyLabelStyle: LabelStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { configuration.title } }
 public struct IconOnlyLabelStyle: LabelStyle {
   nonisolated public init() {}

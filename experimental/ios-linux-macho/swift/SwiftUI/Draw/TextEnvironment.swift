@@ -175,6 +175,11 @@ final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
   /// Blocks in place of lines.
   var isCovered = false { didSet { if isCovered != oldValue { setNeedsDisplay() } } }
   private var open: ((URL) -> Void)?, tap: UITapGestureRecognizer?
+  /// How much higher the first line is than its font.
+  var rise: CGFloat = 0
+  /// In place of the label: `textRenderer`.
+  var drawing: _ApxTextDrawing?, canvas: _ApxTextCanvas?, room = UIEdgeInsets.zero
+  override func layoutSubviews() { super.layoutSubviews(); place() }
 
   override func sizeThatFits(_ z: CGSize) -> CGSize {
     var s = super.sizeThatFits(z)
@@ -182,6 +187,7 @@ final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
     return s
   }
   override func drawText(in r: CGRect) {
+    if drawing != nil && !isCovered { return }
     guard let c = UIGraphicsGetCurrentContext(), isCovered || painted != nil else { super.drawText(in: at(r)); return }
     if isCovered {
       let lines = max(1, Int((bounds.height / max(1, line + lineSpacing)).rounded())), h = bounds.height / CGFloat(lines)

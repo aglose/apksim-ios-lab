@@ -1,5 +1,6 @@
 """Streaks: a habit tracker on Core Data. Imports, checks, draws, reminds, and still knows it all after a relaunch."""
-ARGS = ["--locale", "en_US"]
+ARGS = ["--locale", "en_US", "--timezone", "UTC"]
+TODAY = True
 GAPS = {"WidgetKit: reloadTimelines without a widget host"}
 
 

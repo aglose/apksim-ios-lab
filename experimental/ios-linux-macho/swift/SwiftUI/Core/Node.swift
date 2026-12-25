@@ -129,6 +129,7 @@ open class _ApxNode {
   }
   /// Gives a view of this node its frame: the first one without animation, as it has not been anywhere before.
   public final func setFrame(_ v: _ApxView, _ r: CGRect) {
+    giveDirection(v)
     guard let from = goal else { goal = r; context.host.platform.still { v.frame = r }; framed(r); return }
     if from == r { if v.frame != r && _ApxAnimator.shared.find(self, _ApxRunKey.frame) == nil { v.frame = r; framed(r) }; return }
     goal = r

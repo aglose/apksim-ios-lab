@@ -64,12 +64,17 @@ final class _ApxEnvironmentNode<M>: _ApxNode {
   }
   static func make<C: View>(_ m: M, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext, _ change: (inout EnvironmentValues) -> Void) -> _ApxNode {
     let n = old as? _ApxEnvironmentNode<M> ?? _ApxEnvironmentNode(m, cx, change)
+    var turns = n !== old && n.inner.layoutDirection != cx.environment.layoutDirection
     if n.from !== cx.environment.head || !_apxSame(n.modifier, m) {
+      let was = n.inner.layoutDirection
       n.modifier = m; n.from = cx.environment.head; n.inner = cx.environment; change(&n.inner)
+      turns = turns || was != n.inner.layoutDirection
     }
     n.context = cx
     var down = cx; down.environment = n.inner
-    n.only(c, down); return n
+    n.only(c, down)
+    if turns { n.directionChanged() }
+    return n
   }
 }
 

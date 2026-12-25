@@ -1,4 +1,5 @@
 """What the other checks of SwiftUI leave out: each page is opened by its name."""
+import re
 import time
 
 
@@ -24,6 +25,13 @@ def check(app):
     sets(app)
     suggestions(app)
     phases(app)
+    focused(app)
+    scoped(app)
+    unseen(app)
+    providers(app)
+    leaving(app)
+    files(app)
+    documents(app)
     split(app)
 
 
@@ -304,6 +312,209 @@ def suggestions(app):
     app.tap_text("Search")
     app.tap_text("Apple")
     app.wait_text("text apple")
+
+
+def focused(app):
+    page(app, "Focused")
+    app.wait_text("box off")
+    app.wait_text("waits")
+    app.tap_text("focus")
+    app.wait_text("box on")
+    app.wait_text("focused")
+    for key, text in (("SPACE", "space"), ("7", "digit 7 up"), ("UP", "move up"), ("LEFT", "move left"), ("DEL", "delete"), ("a meta", "all")):
+        app.cmd("key " + key)
+        app.wait_text("last " + text)
+    app.cmd("key c meta")
+    app.settle()
+    app.cmd("key v meta")
+    app.wait_text("items <one,two,one>")  # the validator leaves out the other one
+    app.cmd("key x meta")
+    app.wait_text("items <>")
+    app.settle()
+    app.cmd("key v meta")
+    app.wait_text("items <one,one>")  # what was cut, without the other one again
+    app.cmd("key j meta")
+    app.cmd("key j meta")
+    app.cmd("key b meta")
+    app.wait_text("jumps 1")
+    app.tap_text("word")
+    app.wait_text("box off")
+    for key in "axb":
+        app.cmd("key " + key)
+    app.wait_text("ab")
+    app.wait_text("last no x")
+
+
+def scoped(app):
+    page(app, "Scoped")
+    app.wait_text("in second")
+    app.tap_text("to first")
+    app.wait_text("in first")
+    app.tap_text("reset")
+    app.wait_text("in second")
+
+
+def unseen(app):
+    page(app, "Unseen")
+    for button, text in (("forward", "row 0"), ("forward", "row 2"), ("forward", "row 4"), ("forward", "apart"), ("forward", "nothing"),
+                         ("backward", "row 4"), ("heading", "row 5")):
+        app.tap_text(button)
+        app.wait_text("found " + text)
+    app.tap_text("tell")
+    said(app, 'chart Sales Month 0.0...100.0 7 units ["May 10.0", "June 20.0"]')
+    said(app, "content Age=5 Name=Tom!")
+    app.wait_for("the slider that stands for the stars", lambda: [s for s in app.log if s.startswith("stands Stars")])
+    app.tap_text("grow")
+    app.settle()
+    app.tap_text("tell")
+    said(app, 'chart Sales Month 0.0...100.0 7 units ["May 30.0", "June 40.0"]')
+    page(app, "Values")
+    app.wait_text("values true true true true true")
+
+
+def unused(app, key):
+    """A shortcut that nothing takes goes to the text field that is in use, and there is none."""
+    said = app.raw(f"key {key} meta")
+    app.expect("no focused text input" in said, f"nothing takes {key}: {said}")
+
+
+def middle(app, text):
+    x1, y1, x2, y2 = app.wait_text(text).rect
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def providers(app):
+    page(app, "Providers")
+    app.tap_text("waits")  # a view for editing takes the focus by a tap
+    app.wait_text("focused")
+    app.cmd("key c meta")
+    app.settle()
+    app.cmd("key v meta")
+    app.wait_text("words first+first")
+    app.cmd("key x meta")
+    app.wait_text("words ")
+    app.settle()
+    app.cmd("key v meta")
+    app.wait_text("words +first+first")
+    for key, text in (("ESCAPE", "exit"), ("MOVE_HOME", "home"), ("MOVE_END", "end")):
+        app.cmd("key " + key)
+        app.wait_text("last " + text)
+    (x, y), (to_x, to_y) = middle(app, "carry"), middle(app, "dropped nothing")
+    app.cmd(f"touch down {x} {y}")
+    time.sleep(1.2)
+    for k in range(1, 9):
+        app.cmd(f"touch move {x + (to_x - x) * k // 8} {y + (to_y - y) * k // 8}")
+        time.sleep(0.05)
+    app.cmd(f"touch up {to_x} {to_y}")
+    app.wait_text("dropped carried")
+
+
+def leaving(app):
+    """What is used when it goes takes nothing with it, and leaves nothing behind that takes the touches."""
+    page(app, "Leaving")
+    kinds = ("menu", "picker", "dates", "field", "search", "alert", "dialog", "sheet", "popover", "list", "hold")
+    for n, kind in enumerate(kinds):
+        app.wait_text(f"rounds {n}")
+        app.settle()
+        x, y = middle(app, "with " + kind)
+        app.cmd(f"tap {x} {y}")
+        held = {"menu": "the menu", "list": "line 0", "hold": "held", "picker": "choice 1"}.get(kind)
+        if held:
+            n_ = next((n for n in app.nodes() if held in (n.text, n.desc)), None)
+            if n_:
+                app.cmd(f"touch down {(n_.rect[0] + n_.rect[2]) // 2} {(n_.rect[1] + n_.rect[3]) // 2}")
+        app.wait_text(f"rounds {n + 1}")
+        if held:
+            app.cmd(f"touch cancel {x} {y}")
+        app.settle()
+        for gone in ("the menu", "one", "an alert", "a dialog", "a sheet", "a popover", "line 0", "held", "in it", "Cancel", "over"):
+            app.no_text(gone)
+
+
+def files(app):
+    page(app, "Files")
+    for ask, text in (("value", "value note.txt"), ("drawing", "drawing drawing.json"), ("both", "both 2")):
+        app.tap_text("ask " + ask)
+        app.tap_text("Save")
+        app.wait_text("done " + text)
+    app.tap_text("ask drawing")
+    app.tap_text("Cancel")
+    app.wait_text("done cancelled")
+    app.tap_text("ask bring")
+    app.tap_text("drawing")
+    app.wait_text("done brought [1,2]")
+    app.tap_text("review")
+    app.wait_text("done review")
+
+
+def documents(app):
+    """An app whose scene is a DocumentGroup: each kind is a launch of its own."""
+    page(app, "Documents")
+    app.tap_text("values")
+    app.wait_text("documents values")
+    app.settle()
+    app.relaunch()
+    app.tap_text("Create Document")
+    app.wait_text("text <>")
+    app.wait_text("file Untitled.txt editable")
+    for button, text in (("add", "a"), ("add", "aa"), ("undo", "a"), ("redo", "aa"), ("add", "aaa")):
+        app.tap_text(button)
+        app.wait_text(f"text <{text}>")
+        app.settle()
+    was = int(re.search(r"\d+", app.find(re.compile("^jumps ")).text)[0])
+    unused(app, "j")  # its commands are replaced by others
+    app.cmd("key t meta")
+    app.wait_text(f"jumps {was + 10}")
+    app.shot("document")
+    app.tap_text("Documents")
+    app.tap_text("Untitled")
+    app.wait_text("text <aaa>")
+    app.tap_text("leave")
+    app.wait_text("left")
+    app.settle()
+    app.relaunch()
+    page(app, "Documents")
+    app.tap_text("viewed")
+    app.wait_text("documents viewed")
+    app.settle()
+    app.relaunch()
+    app.no_text("Create Document")
+    app.tap_text("Untitled")
+    app.wait_text("file Untitled.txt read only")
+    app.tap_text("add")
+    unused(app, "j")  # its commands are removed
+    unused(app, "t")
+    app.settle()
+    app.wait_text("text <aaa>")
+    app.wait_text(f"jumps {was + 10}")
+    app.tap_text("leave")
+    app.wait_text("left")
+    app.settle()
+    app.relaunch()
+    page(app, "Documents")
+    app.tap_text("spoil")
+    app.wait_text("documents references")
+    app.settle()
+    app.relaunch()
+    app.tap_text("Broken")
+    app.wait_text("The document “Broken.json” could not be opened.")
+    app.tap_text("OK")
+    app.tap_text("Create Document")
+    app.wait_text("lines 0")
+    app.tap_text("draw")
+    app.tap_text("draw")
+    app.wait_text("lines 2")
+    app.settle()
+    app.cmd("home")  # saves without closing
+    app.cmd("resume")
+    app.settle()
+    app.relaunch()
+    app.tap_text("Untitled")
+    app.wait_text("lines 2")
+    app.tap_text("leave")
+    app.wait_text("left")
+    app.settle()
+    app.relaunch()
 
 
 def split(app):

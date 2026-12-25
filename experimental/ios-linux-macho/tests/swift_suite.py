@@ -7,7 +7,8 @@ They are those of swift/fetch.py's sources whose RUN lines build programs and li
 print with CHECK lines: this script does what those lines ask for, with each program as an app without a window. StdlibUnittest, which many use, is
 compiled from the same sources; it runs all of a file's tests in one process, and after a test that has to crash the app is started
 again for those that follow.
-A test that this SDK or compiler cannot build is counted apart. Known failures, with reasons: tests/swift_suite.txt.
+A test that this SDK or compiler cannot build is counted apart. Known failures and those known not to build, with reasons:
+tests/swift_suite.txt. Any other makes the run fail, and so does one of them that behaves in another way than it says.
 Build first: build.py host frameworks, and swift/build.py.
 """
 import argparse
@@ -150,7 +151,7 @@ def commands(path, root):
     text = re.sub(r"\\\n\s*//\s*(?:RUN:)?", " ", source)
     runs = [r.strip() for r in re.findall(r"RUN:(.*)", text)]
     need, not_for = (" ".join(re.findall(rf"(?:{k}): *(.*)", source)) for k in ("REQUIRES", "UNSUPPORTED|XFAIL"))
-    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|synchronization_backdeploy|remote_mirror|leak-checker|swift_task_debug_log|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded",
+    if re.search(r"OS=(?!ios)|swift_swift_parser|asserts|rdar|long_test|stress_test|synchronization_backdeploy|remote_mirror|leak-checker|swift_task_debug_log|swift_stdlib_debug_preconditions_in_release|lto|asan|tsan|PTRSIZE=32|embedded|stdlib_static_print",
                  need) and "OS=ios" not in need:
         raise Other("is for another system: " + need)
     if re.search(r"\*|OS=ios\b|CPU=arm64\b|objc_interop|device_run|executable_test", not_for):
@@ -254,7 +255,7 @@ class Unbuilt(Exception):
     pass
 
 
-WITH_ONE = {"-swift-version", "-I", "-Xcc", "-Xllvm", "-enable-experimental-feature", "-enable-upcoming-feature", "-assert-config", "-package-name", "-module-link-name", "-define-availability",
+WITH_ONE = {"-swift-version", "-I", "-D", "-Xcc", "-Xllvm", "-enable-experimental-feature", "-enable-upcoming-feature", "-assert-config", "-package-name", "-module-link-name", "-define-availability",
             "-import-objc-header", "-F", "-access-notes-path", "-plugin-path", "-load-plugin-library", "-load-plugin-executable", "-external-plugin-path", "-module-alias", "-public-autolink-library"}
 DROP_ONE = {"-module-cache-path", "-target", "-sdk", "-num-threads", "-target-variant", "-tools-directory", "-j", "-emit-module-interface-path", "-emit-objc-header-path", "-working-directory", "-runtime-compatibility-version"}
 DROP = {"-disable-bridging-pch", "-emit-executable", "-emit-module-interface", "-v", "-Xlinker", "-enable-batch-mode", "-incremental", "-lswiftCore", "-lswift_Concurrency", "-lswiftObjectiveC", "-sil-verify-all", "-gnone", "-lc++", "-static-stdlib"}
@@ -393,7 +394,7 @@ class Script:
             elif w not in DROP:
                 flags.append(w)
         out = out or self.work / "main"
-        stem = re.sub(r"^lib(?=.*\.dylib$)|\..*", "", out.name)
+        stem = pathlib.PurePath(re.sub(r"^lib(?=.*\.dylib$)", "", out.name)).stem  # "a.O.out" is "a.O", which is no name: "main", as with the driver
         module = module or (stem if re.fullmatch(r"[A-Za-z_]\w*", stem) else "main")
         if want and not path:
             path = out.parent / f"{module}.swiftmodule"
@@ -434,7 +435,7 @@ class Script:
         with (app / "Info.plist").open("wb") as f:
             plistlib.dump({"CFBundleExecutable": "main", "CFBundleIdentifier": "dev.apksim.suite", "CFBundleName": "main", "CFBundlePackageType": "APPL", "MinimumOSVersion": "15.0"}, f)
         with tempfile.TemporaryDirectory(prefix="apksim-suite-") as state:
-            said, errors, done = "", "", 0
+            said, errors, done, earlier = "", "", 0, []
             while True:
                 try:
                     r = subprocess.run([RUNNER, "--state", state, "--fresh", "--timeout", str(int(limit)), app, *(["--", *args[1:]] if args[1:] else [])], stdout=subprocess.PIPE,
@@ -443,14 +444,16 @@ class Script:
                     raise Mismatch("did not end")
                 out, err = r.stdout.decode(errors="replace"), (r.stderr or b"").decode(errors="replace")
                 said, errors = said + out, errors + err
+                earlier += failures(out)
                 last = out.rfind("[ RUN      ]")
-                if r.returncode != 134 or last < 0 or ";expectCrash;false" not in out[last:] and "(XFAIL: " not in out[last:]:
+                # A crash that was announced, or a TestSuite that ends the process at its end, as something in it failed: there may be others.
+                if r.returncode != 134 or last < 0 or not any(x in out[last:] for x in (";expectCrash;false", "(XFAIL: ", ": Some tests failed, aborting")):
+                    earlier = earlier if done else must_crash(out)  # what this process alone has seen is in its status
                     break
                 done += out.count("[ RUN      ]")
         (self.work / "output.txt").write_text(said + "\n---- stderr\n" + errors)
-        if bool(r.returncode) != c.crash:
-            failed = re.findall(r"^\[     FAIL \] (.*)|^\[apksim\] exit \d+: (.*)", out + "\n" + err, re.M)
-            raise Mismatch(f"status {r.returncode}: " + "; ".join(x or y for x, y in failed)[:300])
+        if bool(r.returncode or earlier) != c.crash:
+            raise Mismatch(f"status {r.returncode}: " + "; ".join(dict.fromkeys([*earlier, *failures(out), *re.findall(r"^\[apksim\] exit \d+: (.*)", out + "\n" + err, re.M)]))[:300])
         if c.check:
             prefixes, names, sources, more = [], {}, [], list(c.check[1:])
             while more:
@@ -468,13 +471,35 @@ class Script:
             file_check(pathlib.Path(sources[0]).read_text(errors="replace"), said, prefixes or ["CHECK"], names)
 
 
-def known_failures():
-    path, out = HERE / "swift_suite.txt", {}
-    for line in path.read_text().splitlines() if path.exists() else []:
+def must_crash(out):
+    """The tests of StdlibUnittest that said that they would crash, and did not: in one process it does not notice."""
+    return [f"{m[1]} did not crash" for part in out.split("[ RUN      ] ")[1:] if ";expectCrash;" in part and (m := re.search(r"^\[       OK \] (.*)", part, re.M))]
+
+
+def failures(out):
+    """What failed in one run of a StdlibUnittest app, which may have been started again after it."""
+    # One that is known to fail, and that does so by not crashing, is told as a surprise.
+    surprises = [m[1] for part in out.split("[ RUN      ] ")[1:] if ";expectCrash;" not in part and (m := re.search(r"^\[   UXPASS \] (.*)", part, re.M))]
+    return re.findall(r"^\[     FAIL \] (.*)", out, re.M) + surprises + must_crash(out)
+
+
+def expected():
+    """{the name of a test: what comes of it ("FAIL" or "unbuilt")}, of those that do not pass"""
+    out = {}
+    for line in (HERE / "swift_suite.txt").read_text().splitlines():
         if line.strip() and not line.startswith("#"):
-            name, _, why = line.partition(" ")
-            out[name] = why.strip()
+            word = line.split()
+            out[word[word[0] == "unbuilt"]] = "unbuilt" if word[0] == "unbuilt" else "FAIL"
     return out
+
+
+def judge(result, why, want):
+    """(what to call the result, why, is it as expected?); `want` is None for a test that is to pass or is not for this script"""
+    if want is None:
+        return result, why, result in ("PASS", "-")
+    if result == want:
+        return "known" if want == "FAIL" else result, why, True
+    return result, (why + "\n    " if why else "") + f"tests/swift_suite.txt says {want}: " + ("take it out there" if result == "PASS" else "correct it there"), False
 
 
 def main():
@@ -484,7 +509,7 @@ def main():
     p.add_argument("-o", type=pathlib.Path, help="write every result into this file")
     p.add_argument("patterns", nargs="*")
     a = p.parse_args()
-    suite, known = Suite(), known_failures()
+    suite, known = Suite(), expected()
     root = suite.build.src
     if not (root / FOLDERS[0]).is_dir():
         sys.exit(f"swift_suite.py: {root} has no {FOLDERS[0]}: fetch the sources again (swift/fetch.py)")
@@ -497,20 +522,18 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
         for f, (result, why, seconds) in zip(files, pool.map(lambda f: suite.run(f, root), files)):
             name = str(f.relative_to(root))
-            if result == "FAIL" and name in known:
-                result = "known"
-            elif result == "FAIL":
-                bad += 1
-            elif result == "PASS" and name in known:
-                result, why = "FAIL", "passes: take it out of tests/swift_suite.txt"
-                bad += 1
+            result, why, good = judge(result, why, known.pop(name, None))
+            bad += not good
             count[result] += 1
             line = f"{result:7} {name}  ({seconds:.1f} s)" + (f"\n    {why}" if why else "")
             lines.append(line)
-            if a.v or result == "FAIL":
+            if a.v or not good:
                 print(line, flush=True)
+    for name in known if not a.patterns else ():
+        print(f"gone    {name}: tests/swift_suite.txt has it, and there is no such test")
+        bad += 1
     count["not for this script"] = count.pop("-", 0)
-    print(", ".join(f"{n} {k}" for k, n in sorted(count.items())))
+    print(", ".join(f"{n} {k}" for k, n in sorted(count.items())) + (f"; {bad} not as expected" if bad else ""))
     if a.o:
         a.o.write_text("\n".join(lines) + "\n")
     sys.exit(bool(bad))

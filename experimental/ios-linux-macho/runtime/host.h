@@ -134,6 +134,8 @@ void apx_watch_again(void);    // a socket was asked to connect or to listen, so
 
 // ---- Sockets (sockets.c) ----
 int apx_queue_copied(int fd, int copy);  // kqueue.c, likewise
+void apx_queue_closing(int fd);  // kqueue.c, before a close
+int sh_close(int fd);            // libc.c
 int apx_socket_copied(int fd, int copy);  // after a dup of fd: the limit of its datagrams goes for the copy too, which it returns
 
 // ---- Thunks (thunks.c): executable stubs that carry one pointer ----

@@ -55,7 +55,9 @@ public final class _ApxHost {
     let was = root, t = Transaction.current
     if was != nil { expect(t); transaction = t }
     defer { transaction = Transaction() }
+    let turns = was.map { $0.context.environment.layoutDirection != env.layoutDirection } ?? false
     let new = _ApxRoot._apxNode(_ApxRoot(content: v), was, _ApxContext(environment: env, host: self))
+    if turns { new.directionChanged() }
     if new !== was { root = new; was?.end(); viewsChanged(nil); needsLayout = true }
     schedule()
   }
@@ -125,6 +127,8 @@ public final class _ApxHost {
   var lazies: [ObjectIdentifier: any _ApxLazy] = [:]
   /// One of them can take another away.
   private func lookAgain() { for (k, l) in lazies where lazies[k] != nil { l.look() } }
+  /// In a layout, before the content of a scroll view is measured in its new room.
+  func containerChanged() { lookAgain() }
   func windowMoved() {
     if isFlushing { return }                         // the layout that moved it looks at it anyway
     lookAgain()

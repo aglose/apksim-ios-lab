@@ -8,10 +8,13 @@ open class _ApxView {
   public var subviews: [_ApxView] = [], text = "", isEnabled = true, press: (() -> Void)?
   var scrolled = CGPoint.zero
   var zero: CGPoint { CGPoint(x: frame.origin.x - scrolled.x, y: frame.origin.y - scrolled.y) }
-  public var opacity = 1.0, scale = 1.0
+  public var opacity = 1.0, scale = 1.0, anchor = UnitPoint.center
+  /// As a control of the kit has it: that of the screen, until it is told.
+  public var direction = LayoutDirection.leftToRight
 }
+func _apxTurn(_ v: _ApxView, _ d: LayoutDirection) { v.direction = d }
 final class _ApxBox: _ApxView {
-  func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) { frame = r; opacity = o; scale = s }
+  func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) { frame = r; opacity = o; scale = s; self.anchor = anchor }
 }
 final class _ApxLabel: _ApxLeaf<_ApxView> {
   init(_ cx: _ApxContext) { super.init(_ApxView(), cx) }
@@ -99,6 +102,13 @@ public final class _ApxTestWindow {
     return out
   }
   private func words(_ v: _ApxView) -> [String] { (v.text.isEmpty ? [] : [v.text]) + v.subviews.flatMap(words) }
+  /// Each text and button with the direction that its view has.
+  public var directions: [String] {
+    func go(_ v: _ApxView) -> [String] { let t = v.press != nil ? words(v).joined(separator: " ") : v.text; return (t.isEmpty ? [] : ["\(t) \(v.direction == .rightToLeft ? "right" : "left")"]) + (v.press == nil ? v.subviews.flatMap(go) : []) }
+    return go(v)
+  }
+  /// Around which point of each view that is made smaller, from the left.
+  public var anchors: [UnitPoint] { func go(_ v: _ApxView) -> [UnitPoint] { (v.scale != 1 ? [v.anchor] : []) + v.subviews.flatMap(go) }; return go(v) }
   /// The same without places.
   public var texts: [String] { words(v) }
   public func tap(_ t: String) {
@@ -149,3 +159,15 @@ nonisolated(unsafe) public var _apxGaps: [String] = []
 func _apxGapSink(_ s: String) { _apxGaps.append(s) }
 func _apxNote(_ s: String) {}
 #endif
+
+/// Walks through the entries of a rotor as the kit's does, with those left out whose id is in `gone`.
+public final class _ApxTestRotor {
+  private let items: () -> [_ApxRotorItem], gone: Set<AnyHashable>
+  private var at: Int?
+  public init<C: AccessibilityRotorContent>(gone: Set<AnyHashable> = [], @AccessibilityRotorContentBuilder _ c: @escaping () -> C) { items = { c()._apxPartItems() }; self.gone = gone }
+  public func step(_ forward: Bool) -> String? {
+    let all = items()
+    guard let (i, _) = _apxRotorStep(from: at, forward: forward, count: all.count, { i -> Bool? in all[i].prepare(); return all[i].id.map(gone.contains) ?? false ? nil : true }) else { return nil }
+    at = i; return all[i].label?.string(EnvironmentValues()) ?? "-"
+  }
+}

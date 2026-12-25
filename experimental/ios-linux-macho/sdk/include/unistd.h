@@ -38,7 +38,7 @@ pid_t getpid(void), getppid(void);
 uid_t getuid(void);
 char *getcwd(char *, size_t);
 void _exit(int) __attribute__((noreturn));
-int dup(int), dup2(int, int), pipe(int *), link(const char *, const char *), symlink(const char *, const char *), truncate(const char *, off_t), fchdir(int), chown(const char *, uid_t, gid_t), fchown(int, uid_t, gid_t), lchown(const char *, uid_t, gid_t), unlinkat(int, const char *, int), getpagesize(void), issetugid(void), renamex_np(const char *, const char *, unsigned), execv(const char *, char *const *), execve(const char *, char *const *, char *const *), execvp(const char *, char *const *);
+int dup(int), dup2(int, int), pipe(int *), link(const char *, const char *), symlink(const char *, const char *), truncate(const char *, off_t), fchdir(int), chown(const char *, uid_t, gid_t), fchown(int, uid_t, gid_t), lchown(const char *, uid_t, gid_t), unlinkat(int, const char *, int), getpagesize(void), issetugid(void), renamex_np(const char *, const char *, unsigned), renameatx_np(int, const char *, int, const char *, unsigned), execv(const char *, char *const *), execve(const char *, char *const *, char *const *), execvp(const char *, char *const *);
 ssize_t readlink(const char *__restrict, char *__restrict, size_t);
 long sysconf(int), pathconf(const char *, int);
 size_t confstr(int, char *, size_t);

@@ -49,6 +49,7 @@
 #import <UIKit/UIFeedbackGenerator.h>
 #import <UIKit/UIMotionEffect.h>
 #import <UIKit/UIAccessibility.h>
+#import <UIKit/UIAccessibilityCustomRotor.h>
 #import <UIKit/UIAccessibilityElement.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/UIFont.h>

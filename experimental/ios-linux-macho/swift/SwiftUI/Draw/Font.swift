@@ -8,11 +8,11 @@ import UIKit
 
 @frozen public struct Font: Hashable, @unchecked Sendable {                      // LAYOUT: probed
   /// What is known of a font when it is shown.
-  struct Look: Hashable { var size: CGFloat, weight: Weight = .regular, italic = false, design = Design.default, name: String? = nil, monospacedDigits = false, style: TextStyle? = nil, native: NSObject? = nil, width: Width? = nil, isFixed = false, monospaced = false, caps: Caps? = nil }
+  struct Look: Hashable { var size: CGFloat, weight: Weight = .regular, italic = false, design = Design.default, name: String? = nil, monospacedDigits = false, style: TextStyle? = nil, native: NSObject? = nil, width: Width? = nil, isFixed = false, monospaced = false, caps: Caps? = nil, factor: CGFloat = 1 }
   enum Caps { case small, lowercase, uppercase }
   indirect enum Kind: Hashable {
     case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), custom(String, CGFloat, TextStyle?), native(NSObject)
-    case weight(Kind, Weight), italic(Kind, Bool), monospacedDigits(Kind), monospaced(Kind, Bool), width(Kind, Width), leading(Kind, Leading), caps(Kind, Caps)
+    case weight(Kind, Weight), italic(Kind, Bool), monospacedDigits(Kind), monospaced(Kind, Bool), width(Kind, Width), leading(Kind, Leading), caps(Kind, Caps?), sized(Kind, CGFloat), scaled(Kind, CGFloat)
   }
   @usableFromInline final class Box { let kind: Kind; init(_ k: Kind) { kind = k } }
   let box: Box
@@ -75,6 +75,12 @@ import UIKit
   public func smallCaps() -> Font { Font(.caps(box.kind, .small)) }
   public func lowercaseSmallCaps() -> Font { Font(.caps(box.kind, .lowercase)) }
   public func uppercaseSmallCaps() -> Font { Font(.caps(box.kind, .uppercase)) }
+  public func smallCaps(_ isActive: Bool) -> Font { Font(.caps(box.kind, isActive ? .small : nil)) }
+  public func lowercaseSmallCaps(_ isActive: Bool) -> Font { Font(.caps(box.kind, isActive ? .lowercase : nil)) }
+  public func uppercaseSmallCaps(_ isActive: Bool) -> Font { Font(.caps(box.kind, isActive ? .uppercase : nil)) }
+  /// UNDOCUMENTED: the size no longer follows the one that the user chose.
+  public func pointSize(_ size: CGFloat) -> Font { Font(.sized(box.kind, size)) }
+  public func scaled(by factor: CGFloat) -> Font { Font(.scaled(box.kind, factor)) }
 
   var look: Look { Font.look(box.kind) }
   private static func look(_ k: Kind) -> Look {
@@ -90,7 +96,9 @@ import UIKit
     case .monospaced(let k, let on): l = look(k); l.monospaced = on
     case .width(let k, let w): l = look(k); l.width = w
     case .leading(let k, let s): l = look(k); if s != .standard { _apxGap("Font.leading: the lines are as far apart as ever") }
-    case .caps(let k, let c): l = look(k); l.caps = c; _apxGap("small capitals: the letters are as ever")
+    case .caps(let k, let c): l = look(k); l.caps = c; if c != nil { _apxGap("small capitals: the letters are as ever") }
+    case .sized(let k, let s): l = look(k); l.size = s; l.style = nil; l.isFixed = true; l.factor = 1
+    case .scaled(let k, let f): l = look(k); l.factor *= f
     }
     return l
   }
@@ -152,7 +160,8 @@ extension Font.Look {
   func uiFont(_ t: DynamicTypeSize) -> UIFont {
     if let native {
       // An app's own UIFont, with what modifiers of the text add to it.
-      let f = native as! UIFont
+      var f = native as! UIFont
+      if isFixed || factor != 1 { f = f.withSize((isFixed ? size : f.pointSize) * factor) }
       var traits = f.fontDescriptor.symbolicTraits
       if weight.value >= Font.Weight.semibold.value { traits.insert(.traitBold) }
       if italic { traits.insert(.traitItalic) }
@@ -161,8 +170,8 @@ extension Font.Look {
     }
     let traits = UITraitCollection(preferredContentSizeCategory: t.category)
     // A text style follows the size that the user chose; an app's font in proportion to one.
-    let size = isFixed ? size : name != nil ? UIFontMetrics(forTextStyle: (style ?? .body).native).scaledValue(forValue: size, compatibleWith: traits)
-      : style.map { UIFont.preferredFont(forTextStyle: $0.native, compatibleWith: traits).pointSize } ?? size
+    let usual = isFixed ? size : name != nil ? UIFontMetrics(forTextStyle: (style ?? .body).native).scaledValue(forValue: size, compatibleWith: traits)
+      : style.map { UIFont.preferredFont(forTextStyle: $0.native, compatibleWith: traits).pointSize } ?? size, size = usual * factor
     let weight = UIFont.Weight(rawValue: weight.value)
     var f: UIFont
     if let name {

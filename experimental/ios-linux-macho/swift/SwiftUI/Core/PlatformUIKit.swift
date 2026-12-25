@@ -19,6 +19,8 @@ extension UIView {
 private final class Work { let run: () -> Void; init(_ f: @escaping () -> Void) { run = f } }
 private func call(_ p: UnsafeMutableRawPointer?) { Unmanaged<Work>.fromOpaque(p!).takeRetainedValue().run() }
 
+@_silgen_name("ApxViewSetDirection") private func setDirection(_ v: UIView, _ d: Int)
+func _apxTurn(_ v: UIView, _ d: LayoutDirection) { setDirection(v, d == .rightToLeft ? 1 : 0) }
 func _apxIsMain() -> Bool { pthread_main_np() != 0 }
 func _apxOnMain(_ f: @escaping () -> Void) { mainAsync(call, Unmanaged.passRetained(Work(f)).toOpaque()) }
 func _apxGapSink(_ s: String) { gap(s) }
@@ -89,7 +91,8 @@ final class _ApxLabel: _ApxLeaf<UILabel> {
   private var whole: CGSize?
   override var sizeIsFixed: Bool { true }
   func changed() { whole = nil; sizeChanged() }
-  override func measure(_ p: ProposedViewSize) -> CGSize {
+  override func measure(_ p: ProposedViewSize) -> CGSize { (ui as! _ApxTextLabel).drawing?.size(p, TextProxy { [weak self] in self?.usual($0) ?? .zero }) ?? usual(p) }
+  private func usual(_ p: ProposedViewSize) -> CGSize {
     if let whole, (p.width ?? .infinity) >= whole.width, (p.height ?? .infinity) >= whole.height { return whole }
     let most: CGFloat = 1e5, s = ui.sizeThatFits(CGSize(width: min(p.width ?? most, most), height: min(p.height ?? most, most)))
     if p.width ?? most >= most && p.height ?? most >= most { whole = s }
@@ -98,7 +101,7 @@ final class _ApxLabel: _ApxLeaf<UILabel> {
   /// The lines of a text stand by its font; a view that has none stands on its lower edge.
   override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? {
     guard case .vertical(let id) = k, let f = ui.font else { return nil }
-    if id == VerticalAlignment.FirstBaseline.self { return f.ascender }
+    if id == VerticalAlignment.FirstBaseline.self { return f.ascender + (ui as! _ApxTextLabel).rise }
     return id == VerticalAlignment.LastBaseline.self ? d.height + f.descender : nil
   }
 }

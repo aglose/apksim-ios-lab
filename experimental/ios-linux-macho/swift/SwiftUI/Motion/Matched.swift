@@ -91,7 +91,7 @@ final class _ApxMatchWrapper: _ApxWrapper {
   private func matched(_ r: CGRect, _ mine: CGRect, _ other: CGRect) -> CGRect {
     var t = mine
     if properties.contains(.size) { t.size = other.size }
-    let at = properties.contains(.position) ? other : mine
+    let at = properties.contains(.position) ? other : mine, anchor = context.environment.seen(anchor)
     t.origin = CGPoint(x: at.minX + at.width * anchor.x - t.width * anchor.x, y: at.minY + at.height * anchor.y - t.height * anchor.y)
     return t.offsetBy(dx: r.minX - mine.minX, dy: r.minY - mine.minY)
   }

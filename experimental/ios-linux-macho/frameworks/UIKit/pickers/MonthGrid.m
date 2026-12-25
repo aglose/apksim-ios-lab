@@ -55,9 +55,9 @@ static const double HEAD = 44, NAMES = 22, CELL = 44;
     _names = [[UIView alloc] initWithFrame:CGRectZero];
     _days = [[UIView alloc] initWithFrame:CGRectZero];
     for (UIView *v in @[ _title, _names, _days ]) [self addSubview:v];
-    UISwipeGestureRecognizer *left = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_apxOn)];
+    UISwipeGestureRecognizer *left = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSwiped:)];
     left.direction = UISwipeGestureRecognizerDirectionLeft;
-    UISwipeGestureRecognizer *right = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_apxBack)];
+    UISwipeGestureRecognizer *right = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSwiped:)];
     right.direction = UISwipeGestureRecognizerDirectionRight;
     [_days addGestureRecognizer:left];
     [_days addGestureRecognizer:right];
@@ -89,6 +89,9 @@ static const double HEAD = 44, NAMES = 22, CELL = 44;
 }
 - (void)_apxBack { [self _apxMove:-1]; }
 - (void)_apxOn { [self _apxMove:1]; }
+- (void)_apxSwiped:(UISwipeGestureRecognizer *)s {
+  [self _apxMove:(s.direction == UISwipeGestureRecognizerDirectionLeft) != apx_right_to_left(self) ? 1 : -1];
+}
 - (void)_apxToggleWheels {
   if (_wheels) {
     [_wheels removeFromSuperview];
@@ -143,7 +146,7 @@ static const double HEAD = 44, NAMES = 22, CELL = 44;
     cell.tag = (NSInteger)(i + blank);
     cell.accessibilityLabel = [p _apxText:day template:@"EEEEMMMMd"];
     UILabel *l = cell.number;
-    l.text = [NSString stringWithFormat:@"%lu", (unsigned long)i + 1];
+    l.text = apx_number((NSInteger)i + 1, 1, [p _apxLocale]);
     l.font = [UIFont systemFontOfSize:chosen ? 24 : 20 weight:chosen ? UIFontWeightMedium : UIFontWeightRegular];
     UIColor *tint = self.tintColor;
     l.backgroundColor = !chosen ? UIColor.clearColor : today ? tint : [tint colorWithAlphaComponent:0.12];

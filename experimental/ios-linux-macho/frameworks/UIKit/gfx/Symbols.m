@@ -306,6 +306,8 @@ static const Symbol symbols[] = {
     {"chart.bar", 24, "R 3 13 4 8 1 s R 10 8 4 13 1 s R 17 3 4 18 1 s",
      "R 2.3 12.3 5.4 9.4 1.2 f R 9.3 7.3 5.4 14.4 1.2 f R 16.3 2.3 5.4 19.4 1.2 f"},
     {"book", 28, BOOK " s M 14 6 L 14 20.5 s", BOOK " f " BOOK " s M 14 6 L 14 20.5 k"},
+    {"book.pages", 28, BOOK " s M 14 6 L 14 20.5 M 5.5 9 L 11 10 M 5.5 13 L 11 14 M 22.5 9 L 17 10 M 22.5 13 L 17 14 s",
+     BOOK " f " BOOK " s M 14 6 L 14 20.5 M 5.5 9 L 11 10 M 5.5 13 L 11 14 M 22.5 9 L 17 10 M 22.5 13 L 17 14 k"},
     {"newspaper", 26, "R 2.5 4 21 16.5 2.5 s R 6 8 6 5 .5 s M 15 8.5 L 20 8.5 M 15 12.5 L 20 12.5 M 6 16.7 L 20 16.7 s",
      "R 2 3.5 22 17.5 2.5 f R 6 8 6 5 .5 k M 15 8.5 L 20 8.5 M 15 12.5 L 20 12.5 M 6 16.7 L 20 16.7 k"},
     {"square.stack", 24, "R 3 9 18 12.5 2.5 s M 5.5 6 L 18.5 6 M 7.5 3 L 16.5 3 s",
@@ -321,6 +323,8 @@ static const Symbol symbols[] = {
      "M 3.5 17 L 3.5 12.5 C 3.5 1.5 20.5 1.5 20.5 12.5 L 20.5 17 s R 3 13.5 4 7.5 1.5 f R 17 13.5 4 7.5 1.5 f", 0},
     {"tv", 28, "R 2.5 4 23 13.5 2 s M 9 20.8 L 19 20.8 s", "R 2 3.5 24 14.5 2.2 f M 9 20.8 L 19 20.8 s"},
     {"iphone", 18, "R 3.5 2 11 20 2.5 s M 7.5 4.5 L 10.5 4.5 s", 0},
+    {"laptopcomputer.and.iphone", 34,
+     "R 5 4.5 20 13 1.8 s M 2 20 L 21 20 s R 23.5 8.5 8 13.5 2 x R 23.5 8.5 8 13.5 2 s", 0},
     {"laptopcomputer", 32, "R 6 4.5 20 13 1.8 s M 2.5 20 L 29.5 20 s", 0},
     {"shield", 22, SHIELD " s", SHIELD " f " SHIELD " s"},
     {"checkmark.shield", 22, SHIELD " s M 7 12 L 10 15.5 L 15.5 7.8 s",
@@ -444,6 +448,9 @@ static const Symbol symbols[] = {
     {"eye", 24, EYE " s O 12 12 3.3 s", EYE " f " EYE " s O 12 12 3.5 k"},
     {"hand.thumbsup", 24, THUMB " s", THUMB " f " THUMB " s"},
     {"cart", 24, CART " s O 9 19.5 1.6 f O 17.5 19.5 1.6 f", CART " Z f " CART " s O 9 19.5 1.9 f O 17.5 19.5 1.9 f"},
+    {"wallet.bifold", 26,
+     "R 2.5 5.5 21 15 2.5 s M 4 5.5 L 17 2.5 L 19.5 5.5 M 23.5 10.5 L 17.5 10.5 C 14 10.5 14 15.5 17.5 15.5 L 23.5 15.5 s",
+     "R 2 5 22 16 3 f M 4 5.5 L 17 2.5 L 19.5 5.5 s M 24 10.5 L 17.5 10.5 C 14 10.5 14 15.5 17.5 15.5 L 24 15.5 k"},
     {"creditcard", 26, "R 2.5 5 21 14.5 2.5 s M 2.5 9.5 L 23.5 9.5 M 5.5 15.5 L 9.5 15.5 s",
      "R 2 4.5 22 15.5 2.5 f M 2 9.5 L 24 9.5 M 5.5 15.5 L 9.5 15.5 k"},
     {"gift", 24,
@@ -479,6 +486,11 @@ static const Symbol symbols[] = {
     {"exclamationmark", 10, "T !", 0},
     {"info", 10, "T i", 0},
     {"circle", 24, "O 12 12 9.3 s", "O 12 12 10.2 f"},
+    {"square.dashed", 24,
+     "M 3 7 L 3 5 C 3 3.7 3.7 3 5 3 L 7 3 M 10.5 3 L 13.5 3 M 17 3 L 19 3 C 20.3 3 21 3.7 21 5 L 21 7 M 21 10.5 L 21 13.5 "
+     "M 21 17 L 21 19 C 21 20.3 20.3 21 19 21 L 17 21 M 13.5 21 L 10.5 21 M 7 21 L 5 21 C 3.7 21 3 20.3 3 19 L 3 17 M 3 "
+     "13.5 L 3 10.5 s",
+     0},
     {"square", 24, "R 3 3 18 18 3.5 s", "R 2 2 20 20 4 f"},
     {"rectangle", 28, "R 2.5 4.5 23 15 2.5 s", "R 2 4 24 16 3 f"},
     {"app", 24, "R 3 3 18 18 5 s", "R 2 2 20 20 5.5 f"},
@@ -529,6 +541,10 @@ static const Symbol symbols[] = {
     {"photo.on.rectangle", 28,
      "R 6.5 7 19 14 2.5 s M 3.5 17 L 2.5 17 L 2.5 3 L 21 3 L 21 4 s O 11.5 11.5 1.6 f M 7 19 L 12.5 "
      "15 L 15 17 L 19.5 12.5 L 25 17 s",
+     0},
+    {"photo.on.rectangle.angled", 30,
+     "R 8 8.5 19.5 13 2.5 s M 5.5 18 L 2.5 6 L 20 2 L 21 5.5 s O 13 13 1.6 f M 8.5 20 L 14.5 16 L 17 18 L 21.5 13.5 L 27 "
+     "18 s",
      0},
     {"photo.stack", 26,
      "R 2.5 7.5 21 13.5 2.5 s M 5 5 L 21 5 M 7.5 2.5 L 18.5 2.5 s O 8 12 1.6 f M 3 19 L 9.5 15 L "
@@ -754,6 +770,8 @@ static const Symbol symbols[] = {
      "9.2 5.6 5.6 1 f R 15.9 9.2 5.6 5.6 1 f R 2.5 15.9 5.6 5.6 1 f R 9.2 15.9 5.6 5.6 1 f R 15.9 "
      "15.9 5.6 5.6 1 f"},
     {"rectangle.grid.1x2", 24, "R 3 3 18 7.5 2 s R 3 13.5 18 7.5 2 s", "R 2.5 2.5 19 8.5 2 f R 2.5 13 19 8.5 2 f"},
+    {"checkmark.rectangle.stack", 24, "R 3 9 18 12 2.5 s M 5 6 L 19 6 M 7 3 L 17 3 M 8.5 15 L 11 17.8 L 15.8 12 s",
+     "R 2.5 8.5 19 13 3 f M 5 6 L 19 6 M 7 3 L 17 3 s M 8.5 15 L 11 17.8 L 15.8 12 k"},
     {"rectangle.stack", 24,
      "R 3 9 18 12 2.5 s M 5 6 L 19 6 M 7 3 L 17 3 s",
      "R 2.5 8.5 19 13 3 f M 5 6 L 19 6 M 7 3 L 17 3 s"},
@@ -780,6 +798,10 @@ static const Symbol symbols[] = {
     {"externaldrive", 28,
      "M 5 5 L 23 5 L 25.5 13 L 2.5 13 Z s R 2.5 13 23 6.5 1.5 s O 21 16.2 1.1 f",
      "M 5 4.5 L 23 4.5 L 25.5 11.5 L 2.5 11.5 Z f R 2.3 13 23.4 7 1.8 f O 21 16.5 1.1 x"},
+    {"externaldrive.connected.to.line.below", 28,
+     "M 6 2.5 L 22 2.5 L 24 9 L 4 9 Z s R 4 9 20 5.5 1.5 s O 20 11.8 1 f M 14 14.5 L 14 19 M 2.5 21 L 10.5 21 M 17.5 21 L "
+     "25.5 21 s O 14 21 2 s",
+     0},
     {"internaldrive", 28, "R 2.5 5 23 14 2.5 s M 2.5 14 L 25.5 14 s O 21 16.5 1 f", 0},
     {"opticaldisc", 24, "O 12 12 9.3 s O 12 12 3 s A 12 12 6 -80 -10 s", 0},
     {"cpu", 24,
@@ -809,7 +831,7 @@ static const Symbol symbols[] = {
      "15.5 L 4.5 17 Z s",
      "M 3 13 C 8 7 20 7 25 13 L 23.5 17 L 18.5 15.5 L 18 12.5 C 15.5 11.6 12.5 11.6 10 12.5 L 9.5 "
      "15.5 L 4.5 17 Z f"},
-    {"quote.bubble", 24, BUBBLE " s M 8 13 L 9.5 9 M 13.5 13 L 15 9 s", 0},
+    {"quote.bubble", 24, BUBBLE " s M 8 13 L 9.5 9 M 13.5 13 L 15 9 s", BUBBLE " f " BUBBLE " s M 8 13 L 9.5 9 M 13.5 13 L 15 9 k"},
     {"text.bubble", 24,
      BUBBLE
      " s M 7.5 9.5 L 16.5 9.5 M 7.5 13.5 L 13.5 13.5 s",

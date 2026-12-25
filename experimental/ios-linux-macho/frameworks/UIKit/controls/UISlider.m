@@ -175,7 +175,7 @@ LOOK(UIImage *, setMaximumValueImage, _maximumValueImage)
 - (UIAccessibilityTraits)accessibilityTraits { return [super accessibilityTraits] | UIAccessibilityTraitAdjustable; }
 - (NSString *)accessibilityValue {
   double span = _maximumValue - _minimumValue;
-  return [NSString stringWithFormat:@"%d%%", (int)lround(span > 0 ? (_value - _minimumValue) / span * 100 : 0)];
+  return apx_percent(span > 0 ? (_value - _minimumValue) / span : 0);
 }
 - (void)_apxStep:(int)direction {
   self.value = _value + direction * (_maximumValue - _minimumValue) / 10;

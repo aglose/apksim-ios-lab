@@ -54,6 +54,7 @@ public class ModelContext {
         mainContainer = main
         autosaveEnabled = true
         (revision, snapshot) = store.snapshot()
+        store.main = self
     }
     func hasSnapshot(_ id: PersistentIdentifier) -> Bool { snapshot[id] != nil }
     public var hasChanges: Bool { !dirty.isEmpty || !deleted.isEmpty }
@@ -177,7 +178,7 @@ public class ModelContext {
             DispatchQueue.main.async { [self] in
                 scheduled = false
                 guard autosaveEnabled && hasChanges else { return }
-                do { try save() } catch { unavailable("autosave failed: \(error)") }
+                do { try save(winning: true) } catch { unavailable("autosave failed: \(error)") }
             }
         }
     }
@@ -216,7 +217,10 @@ public class ModelContext {
         didSet { if undoManager != nil { unavailable("a context does not register its changes with the undo manager") } }
     }
 
-    public func save() throws {
+    public func save() throws { try save(winning: false) }
+    // `winning`: nobody hears of a conflict with another context, which would keep this one from saving anything from then on. UNDOCUMENTED
+    // is what wins; here the later one, as in Core Data's merge policy for properties.
+    private func save(winning: Bool) throws {
         guard hasChanges else { return }
         NotificationCenter.default.post(name: Self.willSave, object: self)
         var edits: [PersistentIdentifier: Row] = [:]
@@ -234,8 +238,8 @@ public class ModelContext {
             }
         }
         let known = Set(snapshot.keys)
-        let (latest, replaced) = try store.commit(edits, deleting: deleted, basedOn: snapshot)
-        let saved = Set(dirty.subtracting(deleted).map { replaced[$0] ?? $0 }), gone = deleted.intersection(known)
+        let (latest, replaced) = try store.commit(edits, deleting: deleted, basedOn: snapshot, winning: winning)
+        let saved = Set(dirty.subtracting(deleted).map { replaced[$0] ?? $0 }).filter { latest.1[$0] != nil }, gone = deleted.intersection(known)
         let changes: [AnyHashable: Any] = [
             NotificationKey.insertedIdentifiers.rawValue: saved.subtracting(known).subtracting(replaced.values),
             NotificationKey.updatedIdentifiers.rawValue: saved.intersection(known).union(replaced.values),
@@ -243,6 +247,8 @@ public class ModelContext {
         ]
         apply(latest, replaced: replaced)
         NotificationCenter.default.post(name: Self.didSave, object: self, userInfo: changes)
+        // The main context has it in the next turn, so that what a screen shows is not old until something fetches.
+        DispatchQueue.main.async { [store, own = ObjectIdentifier(self)] in if let main = store.main, ObjectIdentifier(main) != own { main.refresh() } }
     }
 
     // Refresh already registered objects in place, including rows that another context

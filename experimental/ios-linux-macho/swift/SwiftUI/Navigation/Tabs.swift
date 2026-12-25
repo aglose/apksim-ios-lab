@@ -12,6 +12,8 @@ import UIKit
 struct _ApxTabItem {
   /// Its place among the others, and the id where a ForEach made it.
   var id: AnyHashable, tag: AnyHashable? = nil, view: AnyView, label: AnyView? = nil, badge: Text? = nil, isSearch = false
+  /// `isHidden`: not in the bar, but its view keeps what it has.
+  var isSearchTab = false, isDisabled = false, isHidden = false, names = _ApxTabNames()
 }
 /// A view that is only structure around tabs. Called while the TabView is brought up to date, so what the app's closures read is watched.
 protocol _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) }
@@ -121,6 +123,7 @@ final class _ApxTabBarController: UITabBarController, UITabBarControllerDelegate
   weak var node: _ApxTabsNode?
   func tabBarController(_ t: UITabBarController, shouldSelect c: UIViewController) -> Bool {
     // As on a phone the tab that is shown goes back to its first page.
+    if !c.tabBarItem.isEnabled { return false }
     if c === selectedViewController { func look(_ c: UIViewController) { for x in c.children { if let n = x as? _ApxNavigationController { n.stack?.popToRoot() } else { look(x) } } }; look(c) }
     return true
   }
@@ -129,6 +132,7 @@ final class _ApxTabBarController: UITabBarController, UITabBarControllerDelegate
 final class _ApxTabsNode: _ApxContainerNode {
   private let tabs = _ApxTabBarController()
   var make: ((_ApxNode) -> _ApxTabs)!
+  private var inside = _ApxTabInside(), before = 0
   private var now = _ApxTabs(items: []), made: [AnyHashable: _ApxPageController] = [:], order: [_ApxPageController] = [], hasOwnView: Set<AnyHashable> = []
   override init(_ cx: _ApxContext) {
     super.init(cx)
@@ -139,16 +143,19 @@ final class _ApxTabsNode: _ApxContainerNode {
   override var page: _ApxPageController? { index < order.count ? order[index] : nil }
   override var pages: [_ApxPageController] { order }
   private var index = 0
+  override func end() { if isAlive { for p in made.values where !order.contains(p) { p.host?.end() } }; super.end() }
 
   override func update() {
     var t = _apxTracking(self) { make(self) }, next: [AnyHashable: _ApxPageController] = [:]
-    let e = context.environment
+    let e = context.environment, within = inside.of(e, .bottomBar)
+    for x in t.items where x.isHidden { if let p = made[x.id] { next[x.id] = p } }
+    t.items.removeAll(where: \.isHidden)
     for (i, x) in t.items.enumerated() {
       if next[x.id] != nil { _apxWarn("two tabs of a TabView with one id"); continue }
       let p = made[x.id] ?? _ApxPageController(self)
       next[x.id] = p
       if made[x.id] == nil { p.setShown(false); p.changed = { [weak self, weak p] in if let self, let p, p === self.page { self.bar() } } }
-      p.show(x.view, e)
+      p.show(x.view, within)
       var label = x.label
       if label == nil {
         // It may be in the body of the tab's own view.
@@ -161,14 +168,17 @@ final class _ApxTabsNode: _ApxContainerNode {
         }
       }
       show(label, t.items[i].badge, x.isSearch, on: p.tabBarItem, e)
+      if p.tabBarItem.isEnabled == x.isDisabled { p.tabBarItem.isEnabled = !x.isDisabled }
+      x.names.write(to: p.tabBarItem, e)
     }
+    for (id, p) in made where next[id] == nil && !order.contains(p) { p.host?.end() }      // it was hidden, so the bar does not have it
     now = t; made = next
     let all = t.items.compactMap { next[$0.id] }
     if all != order {
       let shown = page, gone = order.filter { !all.contains($0) }
       order = all
       tabs.setViewControllers(all, animated: false)
-      for p in gone { p.host?.end() }
+      for p in gone { if made.values.contains(where: { $0 === p }) { p.setShown(false) } else { p.host?.end() } }
       if t.select == nil, let shown, let i = all.firstIndex(of: shown) { index = i }
       index = min(index, max(0, all.count - 1))
     }
@@ -186,12 +196,26 @@ final class _ApxTabsNode: _ApxContainerNode {
   }
   func selectedByUser() {
     guard let c = tabs.selectedViewController as? _ApxPageController, let i = order.firstIndex(of: c) else { return }
+    if i != index { before = index }
+    defer { search(i) }
     if let select = now.select {
       guard let tag = now.items[i].tag else { _apxWarn("a tab without a tag, in a TabView with a selection"); index = i; shown(); return }
       index = i
       select(tag); shown()
       invalidate()                                     // the app may have kept another one
     } else { index = i; shown() }
+  }
+  /// `tabViewSearchActivation(.searchTabSelection)`: the field comes with the tab, and without it the tab before comes back.
+  private func search(_ i: Int) {
+    guard context.environment.tabSearchActivation.followsTab, i < now.items.count, now.items[i].isSearchTab else { return }
+    after(.presentation) { [weak self] in
+      guard let self, self.isAlive, let s = _apxSearch(of: self, self.page?.host?.root) else { return }
+      s.dismissed = { [weak self] in
+        guard let self, self.isAlive, self.index == i, self.before < self.order.count else { return }
+        self.tabs.selectedIndex = self.before; self.selectedByUser()
+      }
+      s.present()
+    }
   }
   /// What the shown page says about the bar.
   private func bar() {
@@ -256,6 +280,7 @@ final class _ApxPagesView: UIView, UIScrollViewDelegate {
 }
 final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
   var make: ((_ApxNode) -> _ApxTabs)!, index = "automatic", isVertical = false
+  private var inside = _ApxTabInside()
   private var now = _ApxTabs(items: []), made: [AnyHashable: _UIHostingView<AnyView>] = [:], at = 0, wasLaidOut = false
   init(_ cx: _ApxContext) {
     super.init(_ApxPagesView(), cx)
@@ -272,24 +297,34 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
   override func update() {
     let was = at < now.items.count ? now.items[at].id : nil
     now = _apxTracking(self) { make(self) }
+    let hidden = Set(now.items.filter(\.isHidden).map(\.id))
+    now.items.removeAll(where: \.isHidden)
     if let s = now.selected { if let i = now.items.firstIndex(where: { $0.tag == s }), i != at || now.items[i].id != was { go(i, was != nil && now.items[i].id != was) } }
     else if let was, let i = now.items.firstIndex(where: { $0.id == was }), i != at { go(i, false) }
     at = min(at, max(0, now.items.count - 1))
     let there = Set(now.items.map(\.id))
-    for (id, v) in made where !there.contains(id) { v.removeFromSuperview(); v.host.end(); made[id] = nil }
+    for (id, v) in made { v.isHidden = hidden.contains(id) }
+    for (id, v) in made where !there.contains(id) && !hidden.contains(id) { v.removeFromSuperview(); v.host.end(); made[id] = nil }
     for x in now.items { if let v = made[x.id] { give(v, x) } }
     ui.dots.numberOfPages = now.items.count; ui.dots.currentPage = at
     ui.dots.isHidden = index == "never" || isVertical || (index == "automatic" && now.items.count < 2)
     ui.setNeedsLayout()
   }
-  private func give(_ v: _UIHostingView<AnyView>, _ x: _ApxTabItem) { if v.given.head !== context.environment.head { v.given = context.environment }; v.rootView = x.view }
+  private func give(_ v: _UIHostingView<AnyView>, _ x: _ApxTabItem) { let e = inside.of(context.environment, .pageIndicator); if v.given.head !== e.head { v.given = e }; v.rootView = x.view }
   private var step: CGFloat { isVertical ? ui.bounds.height : ui.bounds.width }
+  /// UNDOCUMENTED: from right to left the next page comes from the left, as the text goes. The first one is at the far right then.
+  private var isTurned: Bool { !isVertical && context.environment.layoutDirection == .rightToLeft }
+  private var wasTurned = false
+  /// Which one from the left, or from the top, the page `i` is, and the other way round.
+  private func seat(_ i: Int) -> Int { isTurned ? now.items.count - 1 - i : i }
+  private func offset(_ i: Int) -> CGPoint { let o = step * CGFloat(seat(i)); return isVertical ? CGPoint(x: 0, y: o) : CGPoint(x: o, y: 0) }
   private func layout() {
     if step <= 0 { return }
     let b = ui.bounds, n = CGFloat(now.items.count), content = isVertical ? CGSize(width: b.width, height: b.height * n) : CGSize(width: b.width * n, height: b.height)
-    if ui.scroll.frame != b || ui.scroll.contentSize != content || !wasLaidOut {
+    if ui.scroll.frame != b || ui.scroll.contentSize != content || !wasLaidOut || wasTurned != isTurned {
+      wasTurned = isTurned
       ui.scroll.frame = b; ui.scroll.contentSize = content
-      ui.scroll.contentOffset = isVertical ? CGPoint(x: 0, y: step * CGFloat(at)) : CGPoint(x: step * CGFloat(at), y: 0)
+      ui.scroll.contentOffset = offset(at)
       wasLaidOut = true
     }
     let d = ui.dots.sizeThatFits(b.size)
@@ -302,14 +337,14 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
     let o = (isVertical ? ui.scroll.contentOffset.y : ui.scroll.contentOffset.x) / step
     let first = max(0, Int(o.rounded(.down))), last = min(now.items.count - 1, Int(o.rounded(.up)))
     for (i, x) in now.items.enumerated() {
-      let f = CGRect(x: isVertical ? 0 : step * CGFloat(i), y: isVertical ? step * CGFloat(i) : 0, width: ui.bounds.width, height: ui.bounds.height)
+      let f = CGRect(origin: offset(i), size: ui.bounds.size)
       if let v = made[x.id] { if v.frame != f { v.frame = f }; continue }
-      if i < first || i > last { continue }
+      if seat(i) < first || seat(i) > last { continue }
       let v = _UIHostingView(rootView: x.view)
       v.keepsToSafeArea = false
       v.host.owner = self; v.host.controller = context.host.controller
       v.host.updated = { [weak self] in if let self, self.isAlive { self.context.host.schedule(looking: true) } }
-      v.given = context.environment; v.frame = f
+      v.given = inside.of(context.environment, .pageIndicator); v.frame = f
       made[x.id] = v
       ui.scroll.addSubview(v)
     }
@@ -318,7 +353,7 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
     if i == at && wasLaidOut { return }
     let was = at
     at = i
-    if wasLaidOut { ui.scroll.setContentOffset(isVertical ? CGPoint(x: 0, y: step * CGFloat(i)) : CGPoint(x: step * CGFloat(i), y: 0), animated: animated && ui.window != nil) }
+    if wasLaidOut { ui.scroll.setContentOffset(offset(i), animated: animated && ui.window != nil) }
     appear(was); ui.dots.currentPage = numericCast(i)
   }
   private func appear(_ was: Int) {
@@ -327,8 +362,9 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
   }
   private func settled() {
     if step <= 0 { return }
-    let i = min(max(0, Int(((isVertical ? ui.scroll.contentOffset.y : ui.scroll.contentOffset.x) / step).rounded())), now.items.count - 1), was = at
-    if i == at || i < 0 { return }
+    if now.items.isEmpty { return }
+    let i = seat(min(max(0, Int(((isVertical ? ui.scroll.contentOffset.y : ui.scroll.contentOffset.x) / step).rounded())), now.items.count - 1)), was = at
+    if i == at { return }
     at = i; appear(was); ui.dots.currentPage = numericCast(i); tell()
   }
   private func tell() { if at < now.items.count, let t = now.items[at].tag { now.select?(t) } }
@@ -429,7 +465,7 @@ extension Tab: TabContent where Value: Hashable, Content: View, Label: View {
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
     let d = s.label as? DefaultTabLabel, isEmpty = d.map { $0.title == nil && $0.image == nil } ?? false
     let v = s.value.map { _apxPlain($0) }
-    out.append(_ApxTabItem_(item: _ApxTabItem(id: AnyHashable(at + [v ?? AnyHashable("")]), tag: v, view: AnyView(s.content), label: AnyView(s.label), badge: nil, isSearch: s.role == .search && isEmpty)))
+    out.append(_ApxTabItem_(item: _ApxTabItem(id: AnyHashable(at + [v ?? AnyHashable("")]), tag: v, view: AnyView(s.content), label: AnyView(s.label), badge: nil, isSearch: s.role == .search && isEmpty, isSearchTab: s.role == .search)))
   }
 }
 extension Tab where Value: Hashable, Content: View, Label == DefaultTabLabel {
@@ -522,26 +558,18 @@ struct _ApxTabChange<C: TabContent>: TabContent {
   static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
     let first = out.count
     C._apxPartOfTabs(s.content, at, &out, n)
-    for i in first ..< out.count { s.change(&out[i].item) }
+    if first < out.count { for i in first ..< out.count { s.change(&out[i].item) } }
   }
 }
 extension TabContent {
-  public func badge(_ count: Int) -> some TabContent<TabValue> { badge(count == 0 ? nil : Text(verbatim: "\(count)")) }
+  public func badge(_ count: Int) -> some TabContent<TabValue> { badge(count == 0 ? nil : Text("\(count)")) }
   public func badge(_ label: Text?) -> some TabContent<TabValue> { _ApxTabChange(content: self) { $0.badge = label } }
   public func badge(_ key: LocalizedStringKey?) -> some TabContent<TabValue> { badge(key.map { Text($0) }) }
   @_disfavoredOverload public func badge<S: StringProtocol>(_ label: S?) -> some TabContent<TabValue> { badge(label.map { Text($0) }) }
   /// What only a sidebar or a user who arranges the tabs would show.
   public func customizationID(_ id: String) -> some TabContent<TabValue> { self }
-  public func hidden(_ hidden: Bool = true) -> some TabContent<TabValue> { _ApxTabHidden(content: self, isHidden: hidden) }
+  public func hidden(_ hidden: Bool = true) -> some TabContent<TabValue> { _ApxTabChange(content: self) { if hidden { $0.isHidden = true } } }
 }
-struct _ApxTabHidden<C: TabContent>: TabContent {
-  typealias TabValue = C.TabValue
-  typealias Body = Never
-  let content: C, isHidden: Bool
-  var _identifiedView: EmptyView { EmptyView() }
-  static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { if !s.isHidden { C._apxPartOfTabs(s.content, at, &out, n) } }
-}
-
 public struct TabBarMinimizeBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 extension TabBarMinimizeBehavior {
   public static var onScrollDown: TabBarMinimizeBehavior { TabBarMinimizeBehavior(_apx: _ApxToken("onScrollDown")) }

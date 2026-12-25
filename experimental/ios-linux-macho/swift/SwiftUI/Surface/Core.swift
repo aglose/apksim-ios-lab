@@ -13,12 +13,6 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
-extension CommandMenu {
-    @_disfavoredOverload public init<T>(_ title: T, @ViewBuilder content: () -> Content) where T: StringProtocol { self.content = content(); _apxGap("CommandMenu.init(title:)") }
-}
-extension CommandGroup {
-    public init(replacing: CommandGroupPlacement, @ViewBuilder addition: () -> Content) { self.content = addition(); _apxGap("CommandGroup.init(replacing:)") }
-}
 extension PreferenceKey where Self.Value: Equatable {
 }
 extension EnvironmentKey where Self.Value: Equatable {
@@ -64,9 +58,6 @@ extension LimitedAvailabilityWidget {
 }
 extension Log {
     public static var runtimeIssuesLog: OSLog { _apxStop("Log.runtimeIssuesLog") }
-}
-extension Scene {
-    public func commands<T>(@CommandsBuilder content: () -> T) -> some Scene where T: Commands { _apxGap("Scene.commands"); return self }
 }
 extension Binding where Value: MutableCollection {
 }

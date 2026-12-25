@@ -172,6 +172,15 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
   return image;
 }
 
+// Of a pair of symbols "left" and "right" say where they point, "backward" and "forward" where that is in the text's
+// direction. Those that begin with the word are the ones for playing, which stay as they are.
+static BOOL pointsAlongTheText(NSString *name) {
+  for (NSString *word in @[ @".backward", @".forward" ]) {
+    NSRange r = [name rangeOfString:word];
+    if (r.length && (NSMaxRange(r) == name.length || [name characterAtIndex:NSMaxRange(r)] == '.')) return YES;
+  }
+  return NO;
+}
 + (UIImage *)systemImageNamed:(NSString *)name { return [self systemImageNamed:name withConfiguration:nil]; }
 + (UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(UITraitCollection *)traits {
   return [self systemImageNamed:name withConfiguration:nil];
@@ -211,6 +220,7 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
     CGImageRelease(cg);
     CGContextRelease(c);
     image->_symbol = [name copy];
+    image->_flips = pointsAlongTheText(name);
     image->_hasBaseline = YES;
     image->_baseline = h / 2 - size * 0.7046 / 2;  // capital letters beside it are centred on it
     [cache setObject:image forKey:key];

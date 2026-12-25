@@ -514,6 +514,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
 - (void)_apxLayoutContainer {
   [self _apxStartPending];
   _content.frame = _view.bounds;
+  _edgePan.edges = apx_right_to_left(_view) ? UIRectEdgeRight : UIRectEdgeLeft;
   UIViewController *vc = _shown;
   if (!_move && vc) {
     apx_vc_watch_scroll(apx_vc_content_scroll(vc), self);

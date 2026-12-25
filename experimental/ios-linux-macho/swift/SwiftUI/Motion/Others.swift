@@ -13,16 +13,8 @@ public struct KeyPress: Sendable {
   public enum Result: Sendable { case handled, ignored }
   public let phase: Phases, key: KeyEquivalent, characters: String, modifiers: EventModifiers
 }
-extension View {
-  nonisolated public func onKeyPress(_ key: KeyEquivalent, action: @escaping () -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(_ key: KeyEquivalent, phases: KeyPress.Phases, action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(keys: Set<KeyEquivalent>, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(characters: CharacterSet, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-  nonisolated public func onKeyPress(phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { _apxGap("View.onKeyPress"); return self }
-}
 
 public struct SpringLoadingBehavior: Hashable, Sendable { let n: Int; public static let automatic = SpringLoadingBehavior(n: 0), enabled = SpringLoadingBehavior(n: 1), disabled = SpringLoadingBehavior(n: 2) }
-extension View { nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some View { if behavior == .enabled { _apxGap("View.springLoadingBehavior") }; return self } }
 
 public struct AccessibilityTechnologies: SetAlgebra, Sendable {
   var bits = 0
@@ -52,12 +44,6 @@ public struct AccessibilityCustomContentKey: Equatable, Sendable {
   public init(_ labelKey: LocalizedStringKey, id: String) { self.init(Text(labelKey), id: id) }
   public init(_ labelKey: LocalizedStringKey) { label = Text(labelKey); id = label.string(EnvironmentValues()) }
 }
-public struct AccessibilitySystemRotor: Sendable {
-  let n: Int
-  public static let links = AccessibilitySystemRotor(n: 0), headings = AccessibilitySystemRotor(n: 1), boldText = AccessibilitySystemRotor(n: 2), italicText = AccessibilitySystemRotor(n: 3), underlineText = AccessibilitySystemRotor(n: 4)
-  public static let misspelledWords = AccessibilitySystemRotor(n: 5), images = AccessibilitySystemRotor(n: 6), textFields = AccessibilitySystemRotor(n: 7), tables = AccessibilitySystemRotor(n: 8), lists = AccessibilitySystemRotor(n: 9), landmarks = AccessibilitySystemRotor(n: 10)
-}
-public struct AccessibilityRotorEntry<ID: Hashable> { let id: ID }
 extension View {
   nonisolated public func accessibilityTextContentType(_ value: AccessibilityTextContentType) -> some View { _apxGap("View.accessibilityTextContentType"); return self }
 }
@@ -79,7 +65,6 @@ extension View {
   nonisolated public func accessibilityFocused(_ condition: AccessibilityFocusState<Bool>.Binding) -> some View { _apxGap("View.accessibilityFocused"); return self }
   nonisolated public func accessibilityFocused<V: Hashable>(_ binding: AccessibilityFocusState<V>.Binding, equals value: V) -> some View { _apxGap("View.accessibilityFocused"); return self }
   nonisolated public func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void) -> some View { _apxGap("View.accessibilityScrollAction"); return self }
-  nonisolated public func accessibilityRotorEntry<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View { self }
 }
 
 /// UNDOCUMENTED here: symbols come and go without their effect.

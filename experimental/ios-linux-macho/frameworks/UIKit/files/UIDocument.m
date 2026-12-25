@@ -4,6 +4,11 @@
 
 NSNotificationName const UIDocumentStateChangedNotification = @"UIDocumentStateChangedNotification";
 
+// The main thread may wait in a coordinated access that this document has to let go on.
+@interface NSFileCoordinator (ApxMain)
++ (void)_apxOnMain:(dispatch_block_t)work;
+@end
+
 // Changes are counted, as a token says which of them a save took along: those made while it ran stay unsaved.
 @implementation UIDocument {
   dispatch_queue_t _files;
@@ -69,7 +74,15 @@ NSNotificationName const UIDocumentStateChangedNotification = @"UIDocumentStateC
     ok = [self loadFromContents:contents ofType:self.fileType error:&e];
     failure = e;
   };
-  if (NSThread.isMainThread) load(); else dispatch_sync(dispatch_get_main_queue(), load);
+  if (NSThread.isMainThread) load();
+  else {
+    dispatch_semaphore_t loaded = dispatch_semaphore_create(0);
+    [NSFileCoordinator _apxOnMain:^{
+      load();
+      dispatch_semaphore_signal(loaded);
+    }];
+    dispatch_semaphore_wait(loaded, DISPATCH_TIME_FOREVER);
+  }
   if (!ok && error) *error = failure;
   return ok;
 }
@@ -85,24 +98,27 @@ NSNotificationName const UIDocumentStateChangedNotification = @"UIDocumentStateC
       failure = e;
     }];
     NSDate *date = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL].fileModificationDate;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    [NSFileCoordinator _apxOnMain:^{
       if (ok) self.fileModificationDate = date;
       else [self handleError:denied ?: failure ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError userInfo:nil] userInteractionPermitted:YES];
       done(ok);
-    });
+    }];
   }];
 }
 - (void)openWithCompletionHandler:(void (^)(BOOL))completion {
   [self _apxRead:self.fileURL then:^(BOOL ok) {
     if (ok) {
-      [NSFileCoordinator addFilePresenter:self];
-      [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationDidEnterBackgroundNotification object:nil];
-      [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+      [self _apxOpened];
       [self updateChangeCount:UIDocumentChangeCleared];
       [self _apxState:UIDocumentStateNormal];
     }
     if (completion) completion(ok);
   }];
+}
+- (void)_apxOpened {
+  [NSFileCoordinator addFilePresenter:self];
+  [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationDidEnterBackgroundNotification object:nil];
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
 }
 - (void)_apxBackground { [self autosaveWithCompletionHandler:nil]; }
 - (void)closeWithCompletionHandler:(void (^)(BOOL))completion {
@@ -115,7 +131,7 @@ NSNotificationName const UIDocumentStateChangedNotification = @"UIDocumentStateC
     if (completion) completion(ok);
   };
   if (self.hasUnsavedChanges) [self autosaveWithCompletionHandler:end];
-  else dispatch_async(dispatch_get_main_queue(), ^{ end(YES); });
+  else [NSFileCoordinator _apxOnMain:^{ end(YES); }];
 }
 - (void)revertToContentsOfURL:(NSURL *)url completionHandler:(void (^)(BOOL))completion {
   [self disableEditing];
@@ -214,28 +230,28 @@ static void autosave(void *context) {
       UIDocumentState state = self->_state & ~UIDocumentStateSavingError;
       if (operation == UIDocumentSaveForCreating && state & UIDocumentStateClosed) {  // a new document is open once it is saved
         state &= ~UIDocumentStateClosed;
-        [NSFileCoordinator addFilePresenter:self];
+        [self _apxOpened];
       }
       [self _apxState:state];
     }
     if (completion) completion(!failure);
   };
   NSError *unknown = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
-  if (!contents) { dispatch_async(dispatch_get_main_queue(), ^{ end(error ?: unknown); }); return; }
+  if (!contents) { [NSFileCoordinator _apxOnMain:^{ end(error ?: unknown); }]; return; }
   [self performAsynchronousFileAccessUsingBlock:^{
     NSError *failure = nil;
     NSDictionary *attributes = [self fileAttributesToWriteToURL:url forSaveOperation:operation error:&failure];
     BOOL ok = attributes && [self writeContents:contents andAttributes:attributes safelyToURL:url forSaveOperation:operation error:&failure];
     NSDate *date = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL].fileModificationDate;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    [NSFileCoordinator _apxOnMain:^{
       if (ok) self.fileModificationDate = date;
       end(ok ? nil : failure ?: unknown);
-    });
+    }];
   }];
 }
 - (void)autosaveWithCompletionHandler:(void (^)(BOOL))completion {
   if (self.hasUnsavedChanges) [self saveToURL:self.fileURL forSaveOperation:UIDocumentSaveForOverwriting completionHandler:completion];
-  else if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
+  else if (completion) [NSFileCoordinator _apxOnMain:^{ completion(YES); }];
 }
 
 // ---- Errors and other writers ----
@@ -247,16 +263,16 @@ static void autosave(void *context) {
 - (void)userInteractionNoLongerPermittedForError:(NSError *)error {}
 - (void)presentedItemDidMoveToURL:(NSURL *)url { @synchronized (self) { _url = [url copy]; } }
 - (void)presentedItemDidChange {
-  dispatch_async(dispatch_get_main_queue(), ^{
+  [NSFileCoordinator _apxOnMain:^{
     NSDate *date = [NSFileManager.defaultManager attributesOfItemAtPath:self.fileURL.path error:NULL].fileModificationDate;
     if (!date || [date isEqual:self.fileModificationDate] || self->_state & UIDocumentStateClosed) return;
     if (self.hasUnsavedChanges) [self _apxState:self->_state | UIDocumentStateInConflict];
     else [self revertToContentsOfURL:self.fileURL completionHandler:nil];
-  });
+  }];
 }
 - (void)savePresentedItemChangesWithCompletionHandler:(void (^)(NSError *))completion {
-  dispatch_async(dispatch_get_main_queue(), ^{
+  [NSFileCoordinator _apxOnMain:^{
     [self autosaveWithCompletionHandler:^(BOOL ok) { completion(ok ? nil : [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil]); }];
-  });
+  }];
 }
 @end

@@ -148,7 +148,15 @@ noted there. What draws or places is watched too: a `Canvas`, the path of a `Sha
 
 **The environment that Xcode writes.** `.lineLimit(1)`, `.tint(.red)` and the like are inlined into the app as `environment(\.lineLimit, 1)`, so a key is as much of the interface as the
 modifier, and has to be read by what it is about (`Draw/TextEnvironment.swift`). A key that nothing reads yet says so when something else than the default is written (`_apxUnread`).
-What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`).
+What the system decides (color scheme, size classes, scale, type size) comes from the hosting view's traits (`Bridge/Traits.swift`). A page, a tab or a sheet
+is a hosting view with traits of its own: it takes from them only what the app has not set around it, which is told by the value of the traits outside.
+
+From right to left (`Core/Direction.swift`): a layout mirrors its views, a shape its path, and a `UnitPoint` of the app goes through `EnvironmentValues.seen`
+before anything is drawn or scrolled by it, once. A view of the kit fills from its own side: where the app gives a part of the screen another direction than
+the rest, each view below is told (`ApxViewSetDirection`) when it is placed. A stack, tabs and a split view tell the view of their controller, and a page the view that it
+is, so that bars, sheets and the swipe back begin on that side too. Another direction makes every place below stale, also those that wrappers inside of
+the modifier keep (`directionChanged`). Not decided for want of a public word: whether a gesture's place and translation,
+the frames of a `GeometryProxy`, the turn of a `rotationEffect` and the offset of a shadow are mirrored; they are as on the screen.
 
 **`Core/Seams.swift`:** `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),
 `_apxPart` for scenes, toolbars, commands and tabs. Those that nothing uses yet will change when something does.
@@ -218,17 +226,41 @@ kernel without the runner.
 | **1, done** | apps **from Xcode** 16.4, 26.3 and 27.2, for iOS 15 and 17, Release and Debug. LayoutProbe from 16.4 and 26.3 finds no type with another layout; what is still marked `LAYOUT: guess` no line of it settles (`Anchor`, `GridLayout`, `FillShapeView`, a few styles) | `tests/layouts.py run`, `diff`; `tests/run.py` with the packages in `build/swift-fixtures` |
 | **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
 | **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
-| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUIBetween` |
+| **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUINew`, `CheckUIBetween`, `CheckUIDirection` |
 | **six apps** | written from the documentation, without a look at this library, each several screens: mail, shop, habits on Core Data, chat, music, places in three languages. What they showed to be wrong has a page each in `CheckUIApps` | `Courier`, `Storefront`, `Streaks`, `Parlor`, `Turntable`, `Wayfarer`; `CheckUIApps` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
-LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,
-`PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
-Documented modifiers that are not here come with iOS 18 or 26, so an app that also runs on iOS 17 asks first: `glassEffectID`, `backgroundExtensionEffect`, `tabViewCustomization`,
-`searchToolbarBehavior`, `lineHeight`, `writingToolsBehavior`, `textInputSuggestions`, `sectionActions`, `onPencilSqueeze`, `listSectionMargins`. Older and missing: `focusSection`, `focusScope`, `copyable`,
-`pasteDestination`, `onCommand` (not for a phone), `accessibilityChartDescriptor`.
+LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours
+are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
 
-**Published apps**, twelve open ones, unmodified, in a container without a network, under emulation (December 2026):
+What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
+
+- of effect: `ConcentricRectangle` (`Draw/Concentric.swift`), `glassEffectID` and `glassEffectUnion` (`GlassGroups.swift`; the plates are flat, and views fade where Apple's flow into each other),
+  `backgroundExtensionEffect`, `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
+  so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list
+  (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
+- accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;
+- accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, the ticks and the neutral value of a `Slider`,
+  `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, dragging tabs, `textVariant(.sizeDependent)`.
+
+Still missing of them: `AttributedTextSelection` and `AttributedTextFormattingDefinition` (a `TextEditor` of an `AttributedString`), `SpatialEventGesture`, `DragConfiguration`, `DragSession`, `DropSession`,
+`FindContext`, `AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
+MapKit, StoreKit, Translation, Charts, TipKit, Image Playground).
+
+Older and missing: `DocumentGroup` for a SwiftData model (`editing:`), `fileExporter` for a `Transferable` item, `Scene.backgroundTask`, `accessibilityChildren`, `accessibilityZoomAction`,
+`openDocument` and `newDocument` (for a Mac).
+
+**What is for documents, keys and assistive technology** has no counterpart in the kit here, or nobody who asks for it:
+
+- `DocumentGroup` (`App/Documents.swift`) is a window whose content is a list of the files in the app's `Documents` folder and the open one above it, over the kit's `UIDocument`: that
+  reads, saves some seconds after a change and when the page closes, and undoes. Each change of a `FileDocument`'s binding registers its undo; a `ReferenceFileDocument` has changed when the
+  app registers one. Apple's browser of documents is not here, and how ours looks is a guess. Only the first scene of an app has a window, so a `DocumentGroup` behind a `WindowGroup` is not seen.
+- Commands (`Controls/Commands.swift`) are answered by a view in the chain of responders around the content, so they come only while the focus is inside: `copyable`, `cuttable`, `pasteDestination`,
+  `onCommand`, `onKeyPress`. A key that was handled is not typed into the field that has the focus. `focusable` makes a view that can have it (`Controls/FocusViews.swift`).
+- `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work.
+- Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). No reader is here, so only tests ask for them.
+
+**Published apps**, twenty-eight open ones, unmodified, in a container without a network, under emulation (December 2026):
 
 | App | What happens |
 |---|---|
@@ -244,6 +276,45 @@ Documented modifiers that are not here come with iOS 18 or 26, so an app that al
 | Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
 | klit (Flutter) | its engine ends the app without Metal |
 | RetroArch | not known: it did not fit into the 600 MB that the container has for files |
+
+Sixteen more, all in Swift and mostly SwiftUI, from their projects' releases on GitHub (December 2026; eleven show their interface, five end before it):
+
+| App | What happens |
+|---|---|
+| CatholicDaily 1.0 (SwiftData) | the day's text, the books of the Bible, the readings, its settings. Two pages begin below the bar's buttons (cause 2) |
+| Dabble 1.2.0 | asks for notifications, shows its lists with counts, its settings and the sheet for a new to-do, whose fields the keyboard covers (cause 4); ends when a list with to-dos opens (cause 3) |
+| Downloader 1.3.0 | its list, the sheet for an address, its settings, and its browser, which waits for the network. Until `WKContentRuleListStore` was there, the browser's tab ended it |
+| ScriptWidget 27.2.7 | its start page, library, settings and templates with search. Until `fgetattrlist` gave the identifier of the volume, it said that its library was unavailable. No widget runs: no JavaScriptCore |
+| PennyNote 1.13.2 | the form to sign in and the one to register; the rest needs its server |
+| BitClient 1.0.2 (SDK of iOS 15) | its lists, the page about it, a form, and says that a request failed |
+| Pachyderm 0.1.1 (a Debug build, `Pachyderm.debug.dylib`) | the welcome page; takes the name of a server and says that it is not found |
+| Imposter 0.3.0 | home, rules, the page to host a game, and the players' page, black where the keyboard was asked for (cause 4) |
+| HomeRoll 1.0.36 | the form to sign in, which moves up for the keyboard; the rest needs its server |
+| CasaNative 0.3.1 | the form for a server; ends when its demo opens (cause 1) |
+| Gust 0.2.5 | says that it has no weather, below the bar (cause 2); its places, menu and settings |
+| MensaKA 2.0.0 | ends at once (cause 1) |
+| Mizu 1.3.0 (AlarmKit, HealthKit) | ends at its first layout (cause 3). Before `overlays/AlarmKit` it ended for want of that |
+| Axolotl 1.3.0 | ends: `OutlineGroup.init(_:children:content:)` with one root whose elements are `Identifiable` |
+| Hackers 5.6.4 | ends: `NavigationSplitViewStyle.balanced`, which it calls as a function, and ours is `@_alwaysEmitIntoClient` and so not in the library; then it will want `DefaultToolbarItem`, `searchToolbarBehavior`, `TupleContent`, `LPLinkMetadata` |
+| AfterFees 1.0 (SDK of iOS 15.2) | ends: `View.tag(_:)`, which that SDK's compiler calls as a function and does not put into the app |
+
+What stops or spoils them, by the number of apps; all but the last group is in SwiftUI and open:
+
+1. **Tabs written as `Tab { }`** (MensaKA, CasaNative; the apps for iOS 18 and later). The builder that Xcode puts into the app gives `_TupleTabContent` a tuple of what
+   `_identifiedView` of each `Tab` returns, not the tabs: ours then has bare views, and some `Optional`, and stops with "which are not all tab content". So
+   `Tab._identifiedView` has to be a view that still carries its tab. `TabView.init(content:)` and `Tab.init(_:systemImage:content:)` without a selection (`Never`) are missing.
+2. **A scroll view inside a view of ours** (CatholicDaily, Gust): with `.accessibilityIdentifier` or `.simultaneousGesture` on it, in a `NavigationStack`, its content begins
+   at y = 16 pixels where it should at 222. The scroll view reaches up under the bar (`_ApxScrollNode.whole`), but the view around it begins below the bar, so UIKit gives that view a safe area of 0
+   on top and the scroll view inherits 0. A `ScrollView` with a `Text` in it, a `Button` in the toolbar and an identifier shows it.
+3. **`keyframeAnimator(initialValue:trigger:content:keyframes:)`** (Dabble, Mizu): ours is there, but the documentation has
+   `content: @escaping @Sendable (…)`, which is part of the name in the app; ours is without `@Sendable`, as is the one with `repeating:`.
+4. **The keyboard**: `.background(Color)` ends above it, so that the window shows, black in the dark (Imposter); a sheet at `.medium` stays where it is, and a list in it has no room left (Dabble). UNDOCUMENTED what
+   a phone does in either.
+5. **Newer names**, for apps that get further: `searchToolbarBehavior`, `DefaultToolbarItem` (Hackers, MensaKA), `glassEffectID` (HomeRoll, MensaKA), `ConcentricRectangle`,
+   `Edge.Corner.Style` (MensaKA).
+6. **Other frameworks**, imported and not reached on the pages above: App Intents' dialogs and errors (five apps); Charts (PennyNote, ScriptWidget); CryptoKit's key agreement (CasaNative, Dabble);
+   HealthKit (Mizu, ScriptWidget); VisionKit, Vision and PencilKit (HomeRoll, Axolotl); WebSocket in Network (Imposter, to host a game); passkeys (PennyNote); printing (HomeRoll,
+   Axolotl); HomeKit, JavaScriptCore (ScriptWidget); Metal (CasaNative).
 
 Nobody has gone further into these apps than the pages named.
 

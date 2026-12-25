@@ -100,7 +100,7 @@ NSEnumerator *APXTableEnumerator(id owner, APXTable *t, BOOL values) {
   e->_owner = [owner retain];
   e->_t = t;
   e->_values = values;
-  return [e autorelease];
+  return objc_autoreleaseReturnValue(e);
 }
 
 @implementation __NSPlaceholderDictionary
@@ -403,9 +403,9 @@ static NSArray *half(NSDictionary *d, BOOL values) {
   NSUInteger n = [d count];
   id __unsafe_unretained *items = malloc((n + 1) * sizeof(id));
   [d getObjects:values ? items : NULL andKeys:values ? NULL : items count:n];
-  NSArray *a = [NSArray arrayWithObjects:items count:n];
+  NSArray *a = [[NSArray alloc] initWithObjects:items count:n];
   free(items);
-  return a;
+  return objc_autoreleaseReturnValue(a);
 }
 - (NSArray *)allKeys { return half(self, NO); }
 - (NSArray *)allValues { return half(self, YES); }

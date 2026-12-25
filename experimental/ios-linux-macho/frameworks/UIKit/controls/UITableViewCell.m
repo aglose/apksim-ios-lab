@@ -496,14 +496,14 @@ static CGSize size_of(UIView *v) {
   _edit.accessibilityTraits = UIAccessibilityTraitButton;
   if (!made) return;
   [_edit addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSignTapped)]];
-  _edit.frame = CGRectOffset(frame, -38, 0);
+  _edit.frame = CGRectOffset(frame, apx_right_to_left(self) ? 38 : -38, 0);
 }
 - (void)_apxMakeReorderSign:(CGRect)frame {
   BOOL made = !_reorder;
   _reorder = [self _apxSign:_reorder class:[UITableViewCellReorderControl class] image:apx_glyph(ApxGlyphReorder, 22)
                       color:UIColor.tertiaryLabelColor fill:UIColor.clearColor];
   if (!made) return;
-  _reorder.frame = CGRectOffset(frame, kReorderWidth, 0);
+  _reorder.frame = CGRectOffset(frame, apx_right_to_left(self) ? -kReorderWidth : kReorderWidth, 0);
   _reorder.userInteractionEnabled = YES;
   _reorder.isAccessibilityElement = YES;
   _reorder.accessibilityLabel = apx_kit_string(@"Reorder");
@@ -514,8 +514,9 @@ static CGSize size_of(UIView *v) {
 }
 // Only their places are animated: they slide in.
 - (void)_apxPlaceSigns:(CGRect)b {
+  BOOL rtl = apx_right_to_left(self);
   if ([self _apxShowsEdit]) {
-    CGRect f = CGRectMake(_safe.left + 16 + _shift, apx_pixel(b.size.height / 2 - 11), 22, 22);
+    CGRect f = CGRectMake((rtl ? b.size.width - _safe.left - 16 - 22 : _safe.left + 16) + _shift, apx_pixel(b.size.height / 2 - 11), 22, 22);
     [UIView performWithoutAnimation:^{ [self _apxMakeEditSign:f]; }];
     _edit.frame = f;
   } else if (_edit) {
@@ -523,7 +524,7 @@ static CGSize size_of(UIView *v) {
     _edit = nil;
   }
   if ([self _apxMoves]) {
-    CGRect f = CGRectMake(b.size.width - _safe.right - kReorderWidth - 4, 0, kReorderWidth, b.size.height);
+    CGRect f = CGRectMake(rtl ? _safe.right + 4 : b.size.width - _safe.right - kReorderWidth - 4, 0, kReorderWidth, b.size.height);
     [UIView performWithoutAnimation:^{ [self _apxMakeReorderSign:f]; }];
     _reorder.frame = f;
   } else if (_reorder) {
@@ -580,7 +581,8 @@ static CGSize size_of(UIView *v) {
     i.left = rtl ? f.size.width - CGRectGetMaxX(_textLabel.frame) : CGRectGetMinX(_textLabel.frame);
   if ([self _apxShowsEdit]) i.left += kEditWidth;
   if (rtl) i = UIEdgeInsetsMake(i.top, i.right, i.bottom, i.left);  // the left inset is the leading one
-  double left = closing ? 0 : i.left + _safe.left, right = closing ? 0 : i.right + _safe.right;
+  double left = closing ? 0 : i.left + (rtl ? _safe.right : _safe.left),
+         right = closing ? 0 : i.right + (rtl ? _safe.left : _safe.right);
   _line = [self _apxLine:_line shown:_lines && !(closing && _corners)
                    frame:CGRectMake(left, b.size.height - line, MAX(0, b.size.width - left - right), line)];
   _topLine = [self _apxLine:_topLine shown:_lines && _grouped && _first && !_corners

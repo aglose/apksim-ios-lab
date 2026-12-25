@@ -52,7 +52,7 @@ struct _ApxDisclosure: View {
       HStack(spacing: 8) {
         configuration.label
         Spacer(minLength: 0)
-        Image(systemName: on ? "chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(isEnabled ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.gray))
+        Image(systemName: on ? "chevron.down" : "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(isEnabled ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.gray))
       }
     }.accessibilityValue(on ? "Expanded" : "Collapsed")
     if isRow {

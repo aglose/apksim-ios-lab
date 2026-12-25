@@ -312,7 +312,9 @@ static void slide(UITableViewCell *c, double shift, void (^then)(void)) {
   if (!_index) return;
   CGRect b = self.bounds;
   UIEdgeInsets in = self.adjustedContentInset;
-  CGRect f = CGRectMake(CGRectGetMaxX(b) - self.safeAreaInsets.right - kIndexWidth, b.origin.y + in.top, kIndexWidth,
+  double x = apx_right_to_left(self) ? b.origin.x + self.safeAreaInsets.left
+                                     : CGRectGetMaxX(b) - self.safeAreaInsets.right - kIndexWidth;
+  CGRect f = CGRectMake(x, b.origin.y + in.top, kIndexWidth,
                         MAX(0, b.size.height - in.top - in.bottom));
   if (!CGRectEqualToRect(_index.frame, f)) _index.frame = f;
   if (_index.superview != self || self.subviews.lastObject != _index) [self addSubview:_index];

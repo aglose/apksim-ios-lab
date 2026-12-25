@@ -120,6 +120,17 @@ func threads() {
   inParallel(4) { _ in for i in 0..<rounds { busy.send(i) } }
   expect(limited.count, 100, "no more than it asked for")
 
+  // A value that is sent while a subscriber comes is not told twice, as the kept one and as the new one.
+  let counter = CurrentValueSubject<Int, Never>(0), twice = Box(0)
+  inParallel(2) { n in
+    if n == 0 { for i in 1...30 * rounds { counter.send(i) } }
+    while n == 1, counter.value < 30 * rounds {
+      var last = -1
+      counter.sink { if $0 == last { twice.value += 1 }; last = $0 }.cancel()
+    }
+  }
+  expect(twice.value, 0, "values told twice")
+
   // What a scheduler delivers comes on its thread, also when the subscription is still being handed over on another.
   for _ in 0..<50 {
     let own = pthread_self(), strays = Box(0), worker = Worker()

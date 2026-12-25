@@ -13,6 +13,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 @interface UIPageViewController ()
 - (void)_apxScrolledTo:(double)pages;
 - (void)_apxSettled;
+- (BOOL)_apxTurned;
 @end
 @implementation ApxPageScroller
 - (void)scrollViewDidScroll:(UIScrollView *)s {
@@ -20,7 +21,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   double at = p.navigationOrientation == UIPageViewControllerNavigationOrientationVertical
                   ? s.contentOffset.y / MAX(1, s.bounds.size.height)
                   : s.contentOffset.x / MAX(1, s.bounds.size.width);
-  if (s.dragging || s.decelerating) [p _apxScrolledTo:at - 1];
+  if (s.dragging || s.decelerating) [p _apxScrolledTo:[p _apxTurned] ? 1 - at : at - 1];
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)s willDecelerate:(BOOL)more {
   if (!more) [_owner _apxSettled];
@@ -219,7 +220,12 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   [apx_vc_gather(vc) removeFromSuperview];
   [vc removeFromParentViewController];
 }
+// UNDOCUMENTED: from right to left the next page is on the left, as the next column of a collection view is.
+- (BOOL)_apxTurned {
+  return _navigationOrientation == UIPageViewControllerNavigationOrientationHorizontal && apx_right_to_left(_view);
+}
 - (CGRect)_apxPlace:(int)slot {
+  if ([self _apxTurned]) slot = 2 - slot;
   CGSize page = _scroll.bounds.size;
   if (_navigationOrientation == UIPageViewControllerNavigationOrientationVertical)
     return CGRectMake(0, slot * page.height + _gap / 2, page.width, page.height - _gap);
@@ -263,7 +269,8 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   double one = vertical ? page.height : page.width;
   // Without a page on a side the scroll view ends there, and bounces.
   _scroll.contentSize = vertical ? CGSizeMake(page.width, one * 3) : CGSizeMake(one * 3, page.height);
-  double start = _before ? 0 : -one, end = _after ? 0 : -one;
+  BOOL turned = [self _apxTurned];
+  double start = (turned ? _after : _before) ? 0 : -one, end = (turned ? _before : _after) ? 0 : -one;
   _scroll.contentInset = vertical ? UIEdgeInsetsMake(start, 0, end, 0) : UIEdgeInsetsMake(0, start, 0, end);
   [_scroll setContentOffset:vertical ? CGPointMake(0, one) : CGPointMake(one, 0) animated:NO];  // which also stops it
   _scroll.scrollEnabled = _dataSource != nil;
@@ -326,7 +333,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   if (moved) {
     _coming = nil;
     _now = to;
-    BOOL forward = at > 1;
+    BOOL forward = (at > 1) != [self _apxTurned];
     apx_vc_take_out(from, _scroll, NO);
     apx_vc_end(from);
     apx_vc_arrive(to);

@@ -52,8 +52,8 @@ extension EnvironmentValues {
   public var backgroundMaterial: Material? { get { self[_ApxKey(Material_.self, nil)] } set { if newValue != nil { _apxGap("the environment's backgroundMaterial: nothing here looks at it") }; self[_ApxKey(Material_.self, nil)] = newValue } }
   public var isLuminanceReduced: Bool { get { self[_ApxKey(Luminance.self, false)] } set { _apxUnread("isLuminanceReduced", newValue, false); self[_ApxKey(Luminance.self, false)] = newValue } }
   public var defaultWheelPickerItemHeight: CGFloat { get { self[_ApxKey(Wheel.self, 32)] } set { _apxUnread("defaultWheelPickerItemHeight", newValue, 32); self[_ApxKey(Wheel.self, 32)] = newValue } }
-  /// UNDOCUMENTED which: that of the window that the user works in.
-  public var undoManager: UndoManager? { UIApplication.shared.windows.first { $0.isKeyWindow }?.undoManager }
+  /// Of the document around, or, UNDOCUMENTED which, of the window that the user works in.
+  public var undoManager: UndoManager? { documentUndo ?? UIApplication.shared.windows.first { $0.isKeyWindow }?.undoManager }
 
   // As on a phone that nobody has set up in another way: UIKit answers the same questions.
   public var accessibilityEnabled: Bool { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }

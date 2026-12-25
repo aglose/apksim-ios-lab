@@ -40,7 +40,7 @@ final class _ApxCellNode: _ApxWrapper {
     rows = r
     look = r.list.look
     let e = inside.context.environment, wasInsets = insets, wasLead = lead, hadLink = link != nil, wasMinimum = minimum, hadBadge = badge != nil, wasEditing = isEditing
-    insets = (trait(ListRowInsetsTraitKey.self) ?? nil) ?? look.insets
+    insets = (trait(_ApxRowInsetsKey.self) ?? .init()).over((trait(ListRowInsetsTraitKey.self) ?? nil) ?? look.insets)
     minimum = context.environment.defaultMinListRowHeight
     isEditing = r.isEditing
     canDelete = (trait(OnDeleteTraitKey.self) ?? nil) != nil && !(trait(IsDeleteDisabledTraitKey.self) ?? false)
@@ -85,8 +85,7 @@ final class _ApxCellNode: _ApxWrapper {
   private func setArrow(_ on: Bool) {
     if on == (arrow != nil) { return }
     if !on { arrow?.removeFromSuperview(); arrow = nil; return }
-    let rtl = context.environment.layoutDirection == .rightToLeft
-    let v = UIImageView(image: UIImage(systemName: rtl ? "chevron.left" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+    let v = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
     v.tintColor = .tertiaryLabel; v.contentMode = .center
     ui.addSubview(v); arrow = v
   }
@@ -200,7 +199,7 @@ final class _ApxCellNode: _ApxWrapper {
     guard let rows else { return }
     if on { if rows.opened !== self { rows.opened?.ui.close(); rows.opened = self } } else if rows.opened === self { rows.opened = nil }
   }
-  override func end() { if isAlive { ui.close(animated: false); background?.end(); badgeNode?.end() }; super.end() }
+  override func end() { if isAlive { ui.close(animated: false); ui.closeMenu(); background?.end(); badgeNode?.end() }; super.end() }
 }
 /// The nodes of a kind that an element of a row is in, or that are in it. A button is above the view that is the element.
 func _apxInRow(_ e: _ApxNode, _ s: _ApxSlot, _ isIt: (_ApxNode) -> Bool) -> [_ApxNode] {
@@ -237,6 +236,7 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     menu = m; addInteraction(m.interaction)
   }
   private var menu: _ApxMenuInteraction?, open: _ApxMenuTree?
+  func closeMenu() { menu?.remove(); menu = nil; open = nil }
   required init?(coder: NSCoder) { fatalError("made in code only") }
 
   // A touch that no control in the row takes comes up to here.

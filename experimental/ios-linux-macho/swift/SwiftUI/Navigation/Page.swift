@@ -221,7 +221,7 @@ class _ApxContainerNode: _ApxNode {
   override var view: _ApxView? { controller.view }
   override func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { nil }
   override func measure(_ p: ProposedViewSize) -> CGSize { CGSize(width: p.width ?? 320, height: p.height ?? 480) }
-  override func arrange(_ r: CGRect) { controller.view.frame = _apxToEdges(self, r) }
+  override func arrange(_ r: CGRect) { giveDirection(controller.view); controller.view.frame = _apxToEdges(self, r) }  // bars, tabs and the swipe back begin on that side
   override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
     if k == _ApxToolbarKey.self || k == _ApxTabItemKey.self { return nil }
     guard let v = page?.host?.root?.preference(k) else { return nil }

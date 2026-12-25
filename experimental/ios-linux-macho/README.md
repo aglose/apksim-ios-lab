@@ -96,9 +96,9 @@ Objective-C, and the unit of the clock that timers use.
   directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
   programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
   the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
-  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 649 pass, 6 fail for reasons
-  that `tests/swift_suite.txt` gives, 36 do not compile here (most need the project's own helper modules or a compiler for development), and the
-  others need another system or tools of the compiler.
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 647 pass, 9 fail and
+  33 do not compile here (most need the project's own helper modules or a compiler for development) for reasons that `tests/swift_suite.txt`
+  gives, and the others need another system or tools of the compiler. What the list does not have, or has otherwise, fails the run.
 - **Combine** is ours (`swift/Combine`), written from Apple's documentation, as its sources were never open. Apps are linked with the names
   in it, so `swift/Combine/names.txt` has them all, as the documentation gives them for its links, and `swift/check_abi.py` compares.
   Where the documentation leaves open what happens, the code says `UNDOCUMENTED:` and what it does. What lies between Combine and other
@@ -113,8 +113,8 @@ Objective-C, and the unit of the clock that timers use.
   hidden; the runner maps them from the file, so that only what an app reads takes memory. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
   `swift/Foundation/names.txt` has the names that apps were seen to import, for `swift/check_abi.py`: all are there.
   `apps/CheckSwiftFoundation` compares with what the documentation says, and `tests/foundation_suite.py` runs swift-foundation's own tests:
-  1,175 pass, 13 fail and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about what the
-  module has only for itself. An app without Swift loads none of it: its Foundation is `frameworks/Foundation`, whose dates and numbers do not come from this ICU.
+  1,176 pass, 13 fail, and 215 tests and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about
+  what the module has only for itself. An app without Swift loads none of it: its Foundation is `frameworks/Foundation`, whose dates and numbers do not come from this ICU.
 - **SwiftUI** is ours too (`swift/SwiftUI`), from Apple's documentation, and is loaded only for apps that link it. `swift/swiftui-names.txt`
   has the names that apps import. What is not implemented yet has a declaration in `swift/SwiftUI/Surface`: a type keeps what it is given,
   a function says `gap: SwiftUI NAME` and leaves the view as it is or, where it has to give a value, ends the app with that message.
@@ -122,14 +122,14 @@ Objective-C, and the unit of the clock that timers use.
   `swift/surface.py prune` takes out what is declared elsewhere: what gets implemented goes into another folder, and prune does the rest.
   `swift/check_swiftui.py`, in every build, compares the names; those in `swift/swiftui-missing.txt` are known to be missing. `LAYOUT: guess`
   marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
-  and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
+  and `tests/layouts.py` runs it and compares. `Symbols`, `Accessibility` and `CoreTransferable`, which its interface names, are small modules in `overlays/`, and so is the Swift side of `CoreText` (the height of lines).
   **SwiftUI apps that Xcode built run**: all our fixtures from Xcode 16.4, 26.3 and 27.2, for iOS 15 and 17, pass their checks: HelloUI, Counter,
   Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
-  check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. Of twelve published apps, unmodified, seven show their interface and can
-  be used on several pages, five in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision. Pictures are
-  not a phone's to the pixel. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was
-  never tried (`swift/fixtures/README.md`).
+  check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. Of twenty-eight published apps,
+  unmodified, eighteen show their interface, most on several pages, sixteen of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision.
+  Pictures are not a phone's to the pixel. Of the layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, one
+  published app was tried, which runs (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
   are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
   `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
@@ -254,6 +254,7 @@ The Objective-C checks need no Swift libraries.
   running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
   CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island
   regions. There is no widget host to render their content or execute the controls.
+- **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
 - **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
   schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
   as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
@@ -278,6 +279,7 @@ python3 swift/check_abi.py            # the names of Swift's libraries against t
 python3 tests/swift_sdk.py            # the headers as Swift sees them
 ./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
+./run-dev.sh --exec python3 tests/suites.py              # the two themselves: that a failure is one, also before an expected crash
 python3 build.py cxx                  # one part, here libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
 python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
@@ -309,6 +311,7 @@ WebViewJavascriptBridge) at fixed commits, compiles them unmodified and builds t
 `thirdparty/xctest/`, a small XCTest of ours. Its `check.py` says which tests fail here and why.
 
 A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
-can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. Storyboards, nibs and `Assets.car`
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. One that is about today or tomorrow says `TODAY = True`, and
+does not start just before midnight. Storyboards, nibs and `Assets.car`
 are written without Xcode by a `resources.py` in the app's folder, with `tests/tools/make_nib.py` and `make_car.py` (they
 describe how; `apps/CheckStoryboard`, `apps/CheckAssets`). `build.py` says which other files change the build.

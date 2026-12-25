@@ -36,6 +36,7 @@ void tables(UIWindow *window);
 void controls(UIWindow *window);
 void controllers(UIWindow *window);
 void private_names(UIWindow *window);
+void direction(UIWindow *window);
 UIViewController *panel(void);
 UITabBarController *tabs(void);
 void split(UIWindow *window);

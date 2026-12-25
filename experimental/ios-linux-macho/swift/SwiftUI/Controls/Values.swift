@@ -70,6 +70,7 @@ struct _ApxSlider: View {
     let n = old as? _ApxSliderNode ?? _ApxSliderNode(v, cx), e = cx.environment
     n.context = cx; n.value = v
     n.ui.isEnabled = e.isEnabled; n.ui.minimumTrackTintColor = e.tintColorNow
+    n.setThumb(e.sliderThumbVisibility != .hidden)
     if v.bounds.upperBound <= v.bounds.lowerBound { _apxGap("a Slider whose bounds are the same") }
     n.sync(); return n
   }
@@ -84,6 +85,8 @@ final class _ApxSliderNode: _ApxValueNode<UISlider> {
     on(ui, .valueChanged, -11) { [weak self] in self?.moved() }
     on(ui, [.touchUpInside, .touchUpOutside, .touchCancel], -12) { [weak self] in self?.hold(false) }
   }
+  private var hasThumb = true
+  func setThumb(_ on: Bool) { if on != hasThumb { hasThumb = on; ui.setThumbImage(on ? nil : UIImage(), for: .normal) } }
   private var length: Double { value.bounds.upperBound - value.bounds.lowerBound }
   private func hold(_ on: Bool) { if on == isHeld { return }; isHeld = on; value.editing(on); if !on { syncLater() } }
   private func moved() {
@@ -174,12 +177,13 @@ extension ProgressView where Label == ProgressViewStyleConfiguration.Label, Curr
 /// The time that is left, or that has passed.
 public struct DefaultDateProgressLabel: View {
   let interval: ClosedRange<Date>, countsDown: Bool
+  @Environment(\.locale) private var locale
   public var body: some View {
     _ApxEverySecond(until: interval.upperBound) { now in
       let at = min(max(now, interval.lowerBound), interval.upperBound)
       let s = Int((countsDown ? interval.upperBound.timeIntervalSince(at) : at.timeIntervalSince(interval.lowerBound)).rounded(countsDown ? .up : .down))
-      let tail = String(format: "%02d", s % 60)
-      Text(verbatim: s >= 3600 ? "\(s / 3600):" + String(format: "%02d", s / 60 % 60) + ":\(tail)" : "\(s / 60):\(tail)").monospacedDigit()
+      let tail = _apxDigits(s % 60, 2, locale)
+      Text(verbatim: s >= 3600 ? "\(_apxDigits(s / 3600, 1, locale)):\(_apxDigits(s / 60 % 60, 2, locale)):\(tail)" : "\(_apxDigits(s / 60, 1, locale)):\(tail)").monospacedDigit()
     }
   }
 }
@@ -411,6 +415,7 @@ final class _ApxGaugeBarView: UIView {
     let h = bounds.height, d = h + 4
     layer.cornerRadius = h / 2; part.layer.cornerRadius = (isFilled ? h : d) / 2
     part.frame = isFilled ? CGRect(x: 0, y: 0, width: value > 0 ? max(h, bounds.width * value) : 0, height: h) : CGRect(x: (bounds.width - d) * value, y: -2, width: d, height: d)
+    if effectiveUserInterfaceLayoutDirection == .rightToLeft { part.frame.origin.x = bounds.width - part.frame.maxX }
   }
 }
 /// A ring, whole or open at the bottom.
@@ -442,7 +447,8 @@ final class _ApxDialView: UIView {
       front.path = value > 0 ? UIBezierPath(arcCenter: c, radius: r, startAngle: from, endAngle: from + all * value, clockwise: true).cgPath : nil
     } else {
       back.strokeColor = color.cgColor; front.strokeColor = UIColor.label.cgColor
-      let a = from + all * value                                               // the dot at the value
+      // The dot at the value. UNDOCUMENTED from right to left: that it begins where the label for the least one is.
+      let a = from + all * (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 - value : value)
       front.path = UIBezierPath(arcCenter: c, radius: r, startAngle: a - 0.01, endAngle: a + 0.01, clockwise: true).cgPath
     }
   }

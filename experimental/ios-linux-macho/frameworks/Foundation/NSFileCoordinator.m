@@ -20,20 +20,35 @@ static NSFileAccessIntent *intent(NSURL *url, BOOL writes, NSUInteger options) {
 + (instancetype)writingIntentWithURL:(NSURL *)url options:(NSFileCoordinatorWritingOptions)options { return intent(url, YES, options); }
 @end
 
-// One access that goes on.
+// One access that goes on. First it asks the presenters to step back. Until it holds the items, those may use them once more, to save what
+// they have: with a coordinator that knows its presenter, as documented.
 @interface APXFileAccess : NSObject {
  @package
   NSArray<NSFileAccessIntent *> *_intents;
   NSString *_purpose;
   NSThread *_thread;
+  BOOL _holds;
 }
 @end
 @implementation APXFileAccess
 @end
 
-static NSCondition *turn;  // guards both
+static NSCondition *turn;  // guards these, and tells of every change
 static NSMutableArray<APXFileAccess *> *active;
 static NSMutableArray<id<NSFilePresenter>> *presenters;
+static NSMutableArray<dispatch_block_t> *forMain;
+
+// With `turn` locked: waits for a change. The main thread does meanwhile what was given to _apxOnMain:, as others may need that to go on.
+static BOOL do_main(void) {
+  dispatch_block_t work = forMain.firstObject;
+  if (!work) return NO;
+  [forMain removeObjectAtIndex:0];
+  [turn unlock];
+  @autoreleasepool { work(); }
+  [turn lock];
+  return YES;
+}
+static void pause_here(void) { if (!NSThread.isMainThread || !do_main()) [turn wait]; }
 
 // 0: neither is in the other, 1: the same item, 2: `url` is inside `folder`.
 static int within(NSURL *url, NSURL *folder) {
@@ -56,6 +71,19 @@ static BOOL collide(NSArray<NSFileAccessIntent *> *a, NSArray<NSFileAccessIntent
   turn = [[NSCondition alloc] init];
   active = [NSMutableArray array];
   presenters = [NSMutableArray array];
+  forMain = [NSMutableArray array];
+}
+// As dispatch_async on the main queue, but the main thread does it also while it waits for a file here. UIDocument uses it.
++ (void)_apxOnMain:(dispatch_block_t)work {
+  [turn lock];
+  [forMain addObject:[work copy]];
+  [turn broadcast];
+  [turn unlock];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [turn lock];
+    do_main();
+    [turn unlock];
+  });
 }
 + (void)addFilePresenter:(id<NSFilePresenter>)p {
   [turn lock];
@@ -91,11 +119,19 @@ static BOOL collide(NSArray<NSFileAccessIntent *> *a, NSArray<NSFileAccessIntent
 // Runs `ask` on a presenter's queue and waits until the block that it hands on has been called.
 static void ask(id<NSFilePresenter> p, void (^what)(dispatch_block_t done)) {
   NSOperationQueue *queue = p.presentedItemOperationQueue;
-  dispatch_semaphore_t told = dispatch_semaphore_create(0);
-  dispatch_block_t done = ^{ dispatch_semaphore_signal(told); };
+  __block BOOL told = NO;
+  dispatch_block_t done = ^{
+    [turn lock];
+    told = YES;
+    [turn broadcast];
+    [turn unlock];
+  };
   if (!queue || queue == NSOperationQueue.currentQueue) what(done);  // to wait for this queue's next turn would be forever
+  else if (queue == NSOperationQueue.mainQueue) [NSFileCoordinator _apxOnMain:^{ what(done); }];
   else [queue addOperationWithBlock:^{ what(done); }];
-  dispatch_semaphore_wait(told, DISPATCH_TIME_FOREVER);
+  [turn lock];
+  while (!told) pause_here();
+  [turn unlock];
 }
 - (NSArray<id<NSFilePresenter>> *)_apxOthersOf:(NSURL *)url {
   NSMutableArray *some = [NSMutableArray array];
@@ -125,32 +161,43 @@ static void ask(id<NSFilePresenter> p, void (^what)(dispatch_block_t done)) {
   }
   return failed;
 }
+// With `turn` locked. YES: `a` has to wait for its turn; one that only asks is in the way of those that have no presenter.
+- (BOOL)_apxWaits:(APXFileAccess *)a toAsk:(BOOL)asks {
+  if (_cancelled) return NO;
+  for (APXFileAccess *o in active) {
+    if (o == a || [o->_purpose isEqual:a->_purpose] || o->_thread == a->_thread) continue;
+    if ((o->_holds || (asks && !_presenter)) && collide(o->_intents, a->_intents)) return YES;
+  }
+  return NO;
+}
 - (void)_apxAccess:(NSArray<NSFileAccessIntent *> *)intents by:(void(NS_NOESCAPE ^)(NSError *))accessor {
   APXFileAccess *a = [[APXFileAccess alloc] init];
   a->_intents = intents;
   a->_purpose = self.purposeIdentifier;
   a->_thread = NSThread.currentThread;
   [turn lock];
-  for (;;) {
-    BOOL wait = NO;
-    for (APXFileAccess *o in active)
-      if (![o->_purpose isEqual:a->_purpose] && o->_thread != a->_thread && collide(o->_intents, intents)) wait = YES;
-    if (!wait || _cancelled) break;
-    [turn wait];
-  }
-  BOOL cancelled = _cancelled;
-  if (!cancelled) [active addObject:a];
+  while ([self _apxWaits:a toAsk:YES]) pause_here();
+  NSError *cancelled = [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil], *error = _cancelled ? cancelled : nil;
+  if (!error) [active addObject:a];
   [turn unlock];
-  if (cancelled) {
-    accessor([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
+  if (error) {
+    accessor(error);
     return;
   }
   NSMutableArray *after = [NSMutableArray array];
-  NSError *error = nil;
   for (NSFileAccessIntent *i in intents) error = error ?: [self _apxAsk:i after:after];
+  [turn lock];
+  while (!error && [self _apxWaits:a toAsk:NO]) pause_here();
+  if (!error && _cancelled) error = cancelled;
+  a->_holds = !error;
+  [turn unlock];
   @try {
     accessor(error);
   } @finally {
+    [turn lock];
+    a->_holds = NO;  // a presenter that has the item back may write at once
+    [turn broadcast];
+    [turn unlock];
     for (dispatch_block_t again in after) again();
     [turn lock];
     [active removeObjectIdenticalTo:a];

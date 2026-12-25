@@ -385,7 +385,7 @@ final class _ApxPositionHook: _ApxScrollHook {
   override func moved(_ s: _ApxScrollNode) {
     if s.wanted != nil || s.phase == .animating { return }
     if s.phase != .idle { isAtEdge = false; byUser() }
-    let sight = s.sight, a = anchor ?? (s.isTurned ? .topTrailing : .topLeading), p = CGPoint(x: sight.minX + sight.width * a.x, y: sight.minY + sight.height * a.y)
+    let sight = s.sight, a = s.context.environment.seen(anchor ?? .topLeading), p = CGPoint(x: sight.minX + sight.width * a.x, y: sight.minY + sight.height * a.y)
     var best: (d: CGFloat, id: AnyHashable)?
     for t in s.targets {
       let q = CGPoint(x: t.rect.minX + t.rect.width * a.x, y: t.rect.minY + t.rect.height * a.y)

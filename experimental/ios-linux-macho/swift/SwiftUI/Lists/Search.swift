@@ -48,11 +48,11 @@ final class _ApxCompletion {
 
 /// Suggestions, scopes and focus, each from a modifier of its own. The same object while that is there.
 final class _ApxSearchExtra {
-  var suggestions: AnyView?, scopes: AnyView?, scope: (get: () -> AnyHashable, set: (AnyHashable) -> Void)?, activation = SearchScopeActivation.automatic, focus: FocusState<Bool>.Binding?, avoids = false
+  var suggestions: AnyView?, scopes: AnyView?, scope: (get: () -> AnyHashable, set: (AnyHashable) -> Void)?, activation = SearchScopeActivation.automatic, focus: (get: () -> Bool, set: (Bool) -> Void)?, avoids = false, hides = false, minimizes = false, selection: Binding<TextSelection?>?
   weak var node: _ApxSearchNode?
 }
 private final class _ApxSearchExtraNode: _ApxNode { let extra = _ApxSearchExtra(); var from: _ApxEnvironmentEntry?, inner: EnvironmentValues? }
-private struct _ApxSearchExtraModifier: ViewModifier {
+struct _ApxSearchExtraModifier: ViewModifier {
   typealias Body = Never
   let tune: (_ApxSearchExtra) -> Void
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
@@ -112,11 +112,15 @@ final class _ApxSearchNode: _ApxNode {
     let was = children.first, k = content!(was, down)
     if k !== was { children = [k]; sizeChanged(); viewsChanged() }
   }
+  /// Of a search tab: what goes on once the user is done.
+  var dismissed: (() -> Void)?
+  func present() { if !isActive { driver.present() } }
   private func activate(_ on: Bool) {
     if on == isActive { return }
     isActive = on
+    if !on, let f = dismissed { dismissed = nil; after(.presentation, f) }
     if let p = isPresented, p.wrappedValue != on { p.wrappedValue = on }
-    if let f = extras.first(where: { $0.focus != nil })?.focus, f.wrappedValue != on { f.wrappedValue = on }
+    if let f = extras.first(where: { $0.focus != nil })?.focus, f.get() != on { f.set(on) }
     if !on, text?.wrappedValue != "" { text?.wrappedValue = "" }
     if !on { tokens?.keep([]) }                                  // UNDOCUMENTED: cancelling takes the tokens along with the text
     invalidate(); extrasChanged()
@@ -131,7 +135,27 @@ final class _ApxSearchNode: _ApxNode {
     func stack(_ c: UIViewController) -> UINavigationController? { (c as? UINavigationController) ?? c.children.lazy.compactMap(stack).first }
     return stack(c)?.topViewController
   }
+  /// The item of a toolbar that has the field, if one does.
+  private weak var seat: _ApxToolbarSearchNode?
+  private var isSeated: Bool { seat?.isAlive == true }
+  func sit(in s: _ApxToolbarSearchNode) { seat = s; attach(); sync() }
+  func leave(_ s: _ApxToolbarSearchNode) {
+    guard seat === s else { return }
+    seat = nil; bar?.removeFromSuperview(); bar = nil; item = nil
+    after(.presentation) { [weak self] in if let self, self.isAlive { self.attach(); self.sync() } }
+  }
+  private func newBar() -> UISearchBar {
+    let b = UISearchBar()
+    b.searchBarStyle = .minimal; b.delegate = driver
+    bar = b; driver.bar = b; barLeaf = nil
+    sizeChanged(); viewsChanged(); return b
+  }
   private func attach() {
+    if isSeated {
+      if item?.searchController === driver.controller { item?.searchController = nil }
+      if bar == nil { _ = newBar() }
+      return
+    }
     let now = page?.navigationItem
     if let now, now === item, now.searchController === driver.controller { return }
     if item?.searchController === driver.controller { item?.searchController = nil }
@@ -140,24 +164,39 @@ final class _ApxSearchNode: _ApxNode {
       if bar != nil { bar = nil; sizeChanged(); viewsChanged() }
       now.searchController = driver.controller
     } else if bar == nil {
-      let b = UISearchBar()
-      b.searchBarStyle = .minimal; b.delegate = driver
-      bar = b; driver.bar = b
-      sizeChanged(); viewsChanged()
+      _ = newBar()
     }
   }
   private func sync() {
     if !isAlive { return }                                     // the app was just told of a choice, and may have left the page
     if let item, item.hidesSearchBarWhenScrolling == placement.isAlways { item.hidesSearchBarWhenScrolling = !placement.isAlways }
-    let b = bar ?? driver.controller.searchBar
+    let b = bar ?? driver.controller.searchBar, minimizes = extras.contains { $0.minimizes }
+    if isSeated, let seat { seat.show(b, isButton: minimizes && !isActive) } else if minimizes { noticeNoSeat() }
     if b.placeholder != prompt { b.placeholder = prompt }
     if let t = text?.wrappedValue, b.text ?? "" != t { driver.isSetting = true; b.text = t; driver.isSetting = false }
     tokens?.show(in: b.searchTextField, context.inside)
     let hides = !extras.contains { $0.avoids }
     if driver.controller.hidesNavigationBarDuringPresentation != hides { driver.controller.hidesNavigationBarDuringPresentation = hides }
-    let want = isPresented?.wrappedValue ?? extras.first { $0.focus != nil }?.focus?.wrappedValue
+    let want = isPresented?.wrappedValue ?? extras.first { $0.focus != nil }?.focus?.get()
     if let want, want != wanted { wanted = want; if want != isActive { if want { driver.present() } else { driver.dismiss() } } }
-    sync(scopes: b)
+    if !isAlive { return }                                     // the app is told of both at once
+    sync(scopes: b); sync(selection: b)
+  }
+  /// The items of a toolbar are made after the page, so whether one has the field is known only later.
+  private func noticeNoSeat() {
+    if noticed { return }
+    noticed = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+      guard let self, self.isAlive else { return }
+      if self.isSeated { self.noticed = false } else if self.extras.contains(where: \.minimizes) { _apxGap("searchToolbarBehavior(.minimize) for a field that no toolbar has") }
+    }
+  }
+  private var noticed = false
+  /// The app's selection when it is another one. What the user selects is told with the next letter.
+  private func sync(selection b: UISearchBar) {
+    guard let s = extras.first(where: { $0.selection != nil })?.selection, isActive else { return }
+    let f = b.searchTextField, now = f.text ?? ""
+    if let r = s.wrappedValue?.range(in: now), let from = f.position(from: f.beginningOfDocument, offset: r.location), let to = f.position(from: from, offset: r.length), f.selectedTextRange != f.textRange(from: from, to: to) { f.selectedTextRange = f.textRange(from: from, to: to) }
   }
   private var wanted = false                                    // what the app's binding said last: a change of it counts
   private var extras: [_ApxSearchExtra] { context.environment.searchExtras }
@@ -178,7 +217,7 @@ final class _ApxSearchNode: _ApxNode {
   /// Suggestions stand over the content while the field is used, if there are any.
   func extrasChanged() {
     if !isAlive { return }
-    let v = isActive ? extras.first { $0.suggestions != nil }?.suggestions : nil, was = over
+    let v = isActive && !extras.contains(where: \.hides) ? extras.first { $0.suggestions != nil }?.suggestions : nil, was = over
     if let v {
       var cx = context.inside
       cx.environment.searchExtras = []
@@ -201,11 +240,11 @@ final class _ApxSearchNode: _ApxNode {
 
   // MARK: The node: as the content is, unless something stands over or above it
 
-  override var elements: [_ApxNode] { bar == nil && over == nil ? super.elements : [self] }
+  override var elements: [_ApxNode] { (bar == nil || isSeated) && over == nil ? super.elements : [self] }
   override var drawn: [_ApxNode] { [barNode].compactMap { $0 } + super.drawn + [over].compactMap { $0 } }
-  private var barNode: _ApxNode? { bar.map { b in barLeaf ?? { let l = _ApxLeaf<_ApxView>(b, context); l.parent = self; barLeaf = l; return l }() } }
+  private var barNode: _ApxNode? { (isSeated ? nil : bar).map { b in barLeaf ?? { let l = _ApxLeaf<_ApxView>(b, context); l.parent = self; barLeaf = l; return l }() } }
   private var barLeaf: _ApxNode?
-  private var top: CGFloat { bar.map { max(52, $0.sizeThatFits(CGSize(width: 320, height: 1000)).height) } ?? 0 }
+  private var top: CGFloat { (isSeated ? nil : bar).map { max(52, $0.sizeThatFits(CGSize(width: 320, height: 1000)).height) } ?? 0 }
   override func measure(_ p: ProposedViewSize) -> CGSize {
     let z = children[0].elements.first?.size(ProposedViewSize(width: p.width, height: p.height.map { max(0, $0 - top) })) ?? .zero
     return CGSize(width: p.width ?? z.width, height: p.height ?? z.height + top)
@@ -237,7 +276,7 @@ private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearc
     c.searchResultsUpdater = self; c.delegate = self; c.searchBar.delegate = self
     return c
   }()
-  func present() { if let bar { bar.becomeFirstResponder() } else { controller.isActive = true; controller.searchBar.becomeFirstResponder() } }
+  func present() { if let bar { bar.isHidden = false; bar.becomeFirstResponder() } else { controller.isActive = true; controller.searchBar.becomeFirstResponder() } }
   func dismiss() { if let bar { searchBarCancelButtonClicked(bar) } else { controller.isActive = false } }
   func updateSearchResults(for c: UISearchController) { if !isSetting { left(c.searchBar); typed(c.searchBar.text ?? "") } }
   private func left(_ b: UISearchBar) { tokened(b.searchTextField.tokens.compactMap { $0.representedObject as? AnyHashable }) }
@@ -261,13 +300,14 @@ extension View {
   nonisolated public func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
   @_disfavoredOverload nonisolated public func searchable<V: View, S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder suggestions: () -> V) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
   nonisolated public func searchSuggestions<S: View>(@ViewBuilder _ suggestions: () -> S) -> some View { let v = AnyView(suggestions()); return modifier(_ApxSearchExtraModifier { $0.suggestions = v }) }
+  nonisolated func _apxHidingSuggestions(_ hides: Bool) -> some View { modifier(_ApxSearchExtraModifier { $0.hides = hides }) }
   nonisolated public func searchCompletion(_ completion: String) -> some View { modifier(_ApxCompletionModifier(text: completion)) }
   nonisolated public func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, @ViewBuilder scopes: () -> S) -> some View { searchScopes(scope, activation: .automatic, scopes) }
   nonisolated public func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, activation: SearchScopeActivation, @ViewBuilder _ scopes: () -> S) -> some View {
     let v = AnyView(scopes())
     return modifier(_ApxSearchExtraModifier { $0.scopes = v; $0.activation = activation; $0.scope = ({ AnyHashable(scope.wrappedValue) }, { if let x = $0.base as? V { scope.wrappedValue = x } }) })
   }
-  public func searchFocused(_ binding: FocusState<Bool>.Binding) -> some View { modifier(_ApxSearchExtraModifier { $0.focus = binding }) }
+  public func searchFocused(_ binding: FocusState<Bool>.Binding) -> some View { modifier(_ApxSearchExtraModifier { $0.focus = ({ binding.wrappedValue }, { binding.wrappedValue = $0 }) }) }
   public func searchPresentationToolbarBehavior(_ behavior: SearchPresentationToolbarBehavior) -> some View { modifier(_ApxSearchExtraModifier { $0.avoids = behavior.avoids }) }
 }
 /// A suggestion that is tapped puts its text into the field.

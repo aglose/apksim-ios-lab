@@ -216,7 +216,7 @@ private final class _ApxMotionWrapper: _ApxBoxWrapper {
   func show() {
     let left: CGFloat = context.environment.layoutDirection == .rightToLeft ? -1 : 1
     ui.show(CGRect(x: (motion.by.x * size.width + motion.offset.width) * left, y: motion.by.y * size.height + motion.offset.height, width: size.width, height: size.height),
-            opacity: motion.opacity, scale: motion.scale, anchor: motion.anchor)
+            opacity: motion.opacity, scale: motion.scale, anchor: context.environment.seen(motion.anchor))
   }
 }
 /// A view around an element that nobody sees: what is in it moves with it.

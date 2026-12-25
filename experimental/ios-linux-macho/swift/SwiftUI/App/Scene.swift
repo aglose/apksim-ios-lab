@@ -87,7 +87,11 @@ extension WindowGroup {
   nonisolated public init<D: Codable & Hashable, C: View>(for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D) where Content == PresentedWindowContent<D, C> { self.init(nil, nil, defaultValue, given: content) }
 }
 /// Calls the closure in a view's body: what it reads makes it run again.
+#if canImport(UIKit)
+struct _ApxWindowRoot<Content: View>: View { let content: () -> Content; var body: some View { content().modifier(_ApxCommandButtons()) } }
+#else
 struct _ApxWindowRoot<Content: View>: View { let content: () -> Content; var body: some View { content() } }
+#endif
 final class _ApxWindowPart: _ApxPartNode { var content: () -> AnyView = { AnyView(EmptyView()) } }
 
 public enum ScenePhase: Comparable, Sendable { case background, inactive, active }

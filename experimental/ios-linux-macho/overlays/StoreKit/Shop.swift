@@ -30,6 +30,8 @@ public enum AppStore {
   }
   public static var canMakePayments: Bool { false }
   public static func sync() async throws { unavailable(); throw StoreKitError.unsupported }
+  /// The system decides whether it asks at all, so an app cannot tell that nobody is asked here.
+  @MainActor public static func requestReview(in scene: UIWindowScene) {}
   @MainActor public static func showManageSubscriptions(in scene: UIWindowScene) async throws {
     unavailable()
     throw StoreKitError.unsupported
