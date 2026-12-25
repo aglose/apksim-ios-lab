@@ -4,6 +4,8 @@
 //   pixels FILE NAME SCALE IDIOM DARK OUT        writes BGRA bytes and prints the asset
 //   data FILE NAME OUT
 //   nib FILE                                     objects, keys and values
+//   film FILE                                    tracks, texts and length of an MPEG-4 or QuickTime file, or a sound's texts
+//   filmcost FILE                                reads it as `film` does: peak MB, ms of CPU, tracks, texts
 //   picture FILE FRAMES OUT                      a GIF or PNG, animated or not: writes BGRA bytes and prints its frames
 //   rewrite FILE gif|png OUT                     reads and writes again
 //   cost FILE FRAMES                             reads it and draws the first frames and the last: peak MB, ms of CPU,
@@ -20,6 +22,7 @@
 #include <zlib.h>
 
 #include "../frameworks/ImageIO/Gif.h"
+#include "../frameworks/System/AVFoundation/MediaFile.h"
 #include "../frameworks/UIKit/resources/ApxCar.h"
 #include "../frameworks/UIKit/resources/ApxNib.h"
 
@@ -142,6 +145,48 @@ static int nib(const uint8_t *b, size_t n) {
   return 0;
 }
 
+// ---- Films ----
+typedef struct { const uint8_t *b; size_t n; } Whole;
+static int64_t from_memory(void *context, int64_t at, void *to, size_t n) {
+  Whole *w = context;
+  if (at < 0 || (size_t)at >= w->n) return 0;
+  if (n > w->n - (size_t)at) n = w->n - (size_t)at;
+  memcpy(to, w->b + at, n);
+  return (int64_t)n;
+}
+static const char *code(uint32_t c) {
+  static char all[4][5];
+  static int turn;
+  char *s = all[turn = (turn + 1) % 4];
+  for (int i = 0; i < 4; i++) s[i] = (char)(c >> (24 - i * 8) & 255), s[i] = s[i] >= 32 && s[i] < 127 ? s[i] : '?';
+  return c ? s : "-";
+}
+static bool is_sound(const uint8_t *b, size_t n) { return n >= 4 && (!memcmp(b, "ID3", 3) || !memcmp(b, "fLaC", 4)); }
+static int film(const uint8_t *b, size_t n) {
+  Whole w = {b, n};
+  ApxMedia *m;
+  int wrong = is_sound(b, n) ? ApxMediaTags(b, n, &m) : ApxMediaOpen(from_memory, &w, (int64_t)n, &m);
+  if (wrong) return quiet ? 1 : (printf("no film: %d\n", wrong), 1);
+  volatile uint32_t sum = 0;  // reads all bytes that it points to
+  for (int i = 0; i < m->count; i++) {
+    ApxMediaTrack *t = m->tracks + i;
+    if (t->config) sum ^= hash(t->config, t->configSize);
+    if (quiet) continue;
+    printf("%s %s%s id %u %d/%u start %g for %g samples %llu of %llu bytes, least %u", code(t->kind), code(t->codec), t->encrypted ? " locked" : "", t->id,
+           (int)t->ticks, t->timescale, t->start, t->seconds, (unsigned long long)t->samples, (unsigned long long)t->bytes, t->shortest);
+    if (t->kind == 'vide') printf(" %gx%g coded %dx%d turn %g %g %g %g %g %g%s", t->width, t->height, t->codedWidth, t->codedHeight, t->matrix[0], t->matrix[1], t->matrix[2], t->matrix[3], t->matrix[4], t->matrix[5], t->reorders ? " reorders" : "");
+    if (t->kind == 'soun') printf(" %g Hz %d channels %d bits%s%s object %x", t->rate, t->channels, t->bits, t->isFloat ? " float" : "", t->bigEndian ? " big" : "", t->object);
+    printf(" %s %zu%s%s%s\n", code(t->configKind), t->configSize, *t->language ? " in " : "", t->language, t->enabled ? "" : " off");
+  }
+  for (int i = 0; i < m->texts; i++) {
+    sum ^= hash(m->text[i].bytes, m->text[i].size);
+    if (!quiet) printf("text %s %s type %u %.*s\n", code(m->text[i].key & 0x7fffffff), m->text[i].name ? m->text[i].name : "", m->text[i].type, m->text[i].type == 1 ? (int)m->text[i].size : 0, (const char *)m->text[i].bytes);
+  }
+  if (!quiet) printf("%g s%s\n", (double)m->ticks / m->timescale, m->fragmented ? " in pieces" : "");
+  ApxMediaClose(m);
+  return 0;
+}
+
 static uint64_t state;
 static uint32_t rnd(void) {
   state = state * 6364136223846793005ull + 1442695040888963407ull;
@@ -151,6 +196,7 @@ static uint32_t rnd(void) {
 // ---- Pictures ----
 
 static bool is_png(const uint8_t *b, size_t n) { return n >= 4 && !memcmp(b, "\x89PNG", 4); }
+static bool is_film(const uint8_t *b, size_t n) { return n >= 8 && (!memcmp(b + 4, "ftyp", 4) || !memcmp(b + 4, "moov", 4)); }
 static bool is_picture(const uint8_t *b, size_t n) { return is_png(b, n) || (n >= 4 && !memcmp(b, "GIF8", 4)); }
 
 static void wrong(const char *what, int i) {
@@ -288,22 +334,40 @@ static int picture(const uint8_t *b, size_t n, int frames, const char *out) {
   return all ? 0 : 1;
 }
 
+static long peak(void) {  // KB; ru_maxrss would be the parent's when that is larger
+  long kb = 0;
+  char line[256];
+  FILE *f = fopen("/proc/self/status", "r");
+  while (f && fgets(line, sizeof line, f)) sscanf(line, "VmHWM: %ld", &kb);
+  if (f) fclose(f);
+  return kb;
+}
+static int filmcost(const uint8_t *b, size_t n) {
+  struct rlimit room = {6ul << 30, 6ul << 30}, time = {60, 60};
+  setrlimit(RLIMIT_AS, &room), setrlimit(RLIMIT_CPU, &time);
+  Whole w = {b, n};
+  ApxMedia *m;
+  clock_t start = clock();
+  if (ApxMediaOpen(from_memory, &w, (int64_t)n, &m)) return 1;
+  long ms = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
+  printf("%ld %ld %d %d\n", peak() / 1024, ms, m->count, m->texts);
+  ApxMediaClose(m);
+  return 0;
+}
+
 // What an app costs that reads the file, plays the first frames and goes to the last one.
 static int cost(const uint8_t *b, size_t n, int frames) {
   struct rlimit room = {6ul << 30, 6ul << 30}, time = {60, 60};
   setrlimit(RLIMIT_AS, &room), setrlimit(RLIMIT_CPU, &time);
   clock_t start = clock();
   ApxMovie *m = ApxMovieRead(b, n);
-  long read = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC), kb = 0;
+  long read = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
   for (int i = 0; m && i < frames && i < m->count - 1; i++) free(drawn(m, i));
   size_t area = m ? (size_t)m->width * (size_t)m->height : 0;
   uint32_t *last = area <= APX_PICTURE_AREA ? malloc(area * 4) : NULL;
   bool there = m && last && ApxMovieDraw(m, m->count - 1, last);
   long ms = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
-  char line[256];
-  FILE *f = fopen("/proc/self/status", "r");  // ru_maxrss would be the parent's when that is larger
-  while (f && fgets(line, sizeof line, f)) sscanf(line, "VmHWM: %ld", &kb);
-  if (f) fclose(f);
+  long kb = peak();
   int asked = 1;
   while (!there && m && m->costly) there = ApxMovieDraw(m, m->count - 1, last), asked++;
   printf("%ld %ld %ld %d %d\n", kb / 1024, ms, read, m ? m->count : 0, there ? asked : 0);
@@ -401,6 +465,12 @@ int main(int argc, char **argv) {
     free(b);
     return rc;
   }
+  if (argc == 3 && !strcmp(argv[1], "film")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int rc = film(b, n);
+    free(b);
+    return rc;
+  }
   if (argc == 8 && !strcmp(argv[1], "pixels")) {
     uint8_t *b = slurp(argv[2], &n);
     ApxCar *c = apx_car_open(b, n);
@@ -458,6 +528,12 @@ int main(int argc, char **argv) {
     free(file), free(b);
     return 0;
   }
+  if (argc == 3 && !strcmp(argv[1], "filmcost")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int rc = filmcost(b, n);
+    free(b);
+    return rc;
+  }
   if (argc == 4 && !strcmp(argv[1], "cost")) {
     uint8_t *b = slurp(argv[2], &n);
     int rc = cost(b, n, atoi(argv[3]));
@@ -499,6 +575,7 @@ int main(int argc, char **argv) {
         }
         if (image) keep_small(m, size);
         parsed += !(image                                       ? picture(m, size, rnd() % 4 ? 10000 : 1, NULL)
+                    : is_film(b, n) || is_sound(b, n)           ? film(m, size)
                     : n >= 10 && !memcmp(b, "NIBArchive", 10) ? nib(m, size)
                                                                 : car(m, size, 40));
         free(m);

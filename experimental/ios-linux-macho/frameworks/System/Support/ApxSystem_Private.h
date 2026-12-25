@@ -53,6 +53,7 @@ void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIV
 void ApxDismiss(UIViewController *vc);
 
 char *ApxHealthCommand(const char *arguments);  // the reply of the control command `health` (HealthKit/HKStore.m)
+char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
 void ApxHealthBegin(void);  // does what --health says, once; before anything that the option could change is looked at
 
 // Calls `changed` on the main thread when a launch parameter gets another value through a control command.

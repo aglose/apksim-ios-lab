@@ -180,7 +180,7 @@ void check_audio(void) {
 @implementation Watcher
 - (void)observeValueForKeyPath:(NSString *)key ofObject:(id)item change:(NSDictionary *)change context:(void *)context {
   AVPlayerItem *i = item;
-  status(F(@"video %ld %ld", (long)i.status, (long)i.error.code));
+  status(F(@"video %ld %@ %ld", (long)i.status, i.error.domain, (long)i.error.code));
 }
 @end
 void check_media(void) {
@@ -218,7 +218,7 @@ void check_media(void) {
     static Watcher *watcher;
     watcher = [Watcher new];
     AVPlayerViewController *vc = [AVPlayerViewController new];
-    vc.player = [AVPlayer playerWithURL:[NSURL URLWithString:@"https://example.com/film.mp4"]];
+    vc.player = [AVPlayer playerWithURL:[NSURL URLWithString:@"http://127.0.0.1:1/film.mp4"]];
     [vc.player.currentItem addObserver:watcher forKeyPath:@"status" options:0 context:NULL];
     [root() presentViewController:vc animated:YES completion:^{ [vc.player play]; }];
   });
