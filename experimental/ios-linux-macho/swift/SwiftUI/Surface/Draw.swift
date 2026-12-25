@@ -13,16 +13,10 @@ import UIKit
 import UniformTypeIdentifiers
 import os
 
-extension GlassEffectTransition {
-    public static var materialize: GlassEffectTransition { GlassEffectTransition(_apx: _ApxToken("materialize")) }
-    public static var identity: GlassEffectTransition { GlassEffectTransition(_apx: _ApxToken("identity")) }
-    public static var matchedGeometry: GlassEffectTransition { GlassEffectTransition(_apx: _ApxToken("matchedGeometry")) }
-}
 extension SymbolColorRenderingMode {
     public static var gradient: SymbolColorRenderingMode { SymbolColorRenderingMode(_apx: _ApxToken("gradient")) }
     public static var flat: SymbolColorRenderingMode { SymbolColorRenderingMode(_apx: _ApxToken("flat")) }
 }
 extension View {
     public func invalidatableContent(_ isOn: Bool) -> some View { _apxGap("View.invalidatableContent"); return self }
-    public func glassEffectTransition(_ glassEffectTransition: GlassEffectTransition) -> some View { _apxGap("View.glassEffectTransition"); return self }
 }
