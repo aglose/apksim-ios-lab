@@ -51,6 +51,7 @@ def visits(app):
     app.type("A bridge, and it is old")
     app.tap_text("Done")
     app.cmd("back")
+    app.settle()
     app.wait_text("6 places")
     app.wait_text("Visited")
     y = app.wait_text("Lake Arden").rect[1]
@@ -67,6 +68,7 @@ def journal(app):
     app.tap_text("Oldbridge")
     app.wait_text("Height profile")
     app.cmd("back")
+    app.settle()
     app.wait_text("6 places")
 
 

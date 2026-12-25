@@ -34,6 +34,7 @@ def looks(app):
     blues = sum(n for (r, g, b), n in app.region(x + 180, y - 100, x + 340, y + 100).items() if b > 200 and r < 140)
     app.expect(blues > 5000, f"no bar for this week: {blues}")
     app.cmd("back")
+    app.settle()
 
 
 def adds(app):
@@ -59,6 +60,7 @@ def reminds(app):
     app.tap_text("Remind Me Now")
     app.wait_text("Coming")
     app.cmd("back")
+    app.settle()
     app.wait_text("Streaks")
     app.wait_text("Time for Écrire")  # over the app, for which its delegate asks
     app.settle()
