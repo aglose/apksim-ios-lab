@@ -74,10 +74,11 @@ Xcode 16.4 and 26.3 made for iOS 15 and 17 (`CheckEffects` by 27.2 too), which d
 - how names are made: `air.`, `fast_` or not, a function of the language's library, and types (`air.fast_clamp.v2f32`, `air.clamp.s.i32`). So the name leads to the
   function that `gpu_msl.c` has for shaders from text. A name that leads nowhere is a gap with that name.
 
-**Not known**, refused by name: arrays of cubes, of 1D textures and of textures with several samples, and gradients of cubes, are read in the form of the others (GUESS, no fixture has
-them); functions for tiles, meshes, tessellation and rays, `simd_` and `quad_` functions, `[[barycentric_coord]]`, a second colour for blending, `[[stage_in]]` of
+GUESS, as no fixture has them: arrays of cubes, of 1D textures and of textures with several samples, and gradients of cubes, called in the form of the others.
+
+**Not known**, refused by name: functions for tiles, meshes, tessellation and rays, `simd_` and `quad_` functions, `[[barycentric_coord]]`, a second colour for blending, `[[stage_in]]` of
 compute functions. **Shaders in an old version of the language** (`-std=ios-metal1.2`, as Flutter compiles its own) call `sample` in another form, which none of our
-fixtures shows yet: `ShaderOld`, `ShaderOld21` and `ShaderOld11` are there to learn it from once Xcode has built them. All else in Flutter's shaders was accepted.
+fixtures shows yet: `ShaderOld`, `ShaderOld21` and `ShaderOld11` are there to learn it from once Xcode has built them. The other functions that Flutter's engine asked for at its start were accepted.
 
 An app that `build.py` makes here has the text of its shaders in `default.metallib`, as Apple's compiler is not there; a library that does not start as a
 compiled one is taken for text.
