@@ -597,7 +597,7 @@ func turned() {
       ("rows on demand", rowsOnDemand), ("lazy places", lazyPlaces), ("from right to left", turned), ("under a heading", underHead), ("a grabbed scroll", grabbed),
       ("curves", curves), ("animation", animation), ("completion", completion), ("animated values", animatedValues), ("transitions", transitions), ("matched", matched),
       ("phases", phases), ("keyframes", keyframes),
-    ] + layoutTests + equalityTests
+    ] + layoutTests + equalityTests + directionTests
     let only = CommandLine.arguments.dropFirst()
     for (name, f) in all where only.isEmpty || only.contains(name) {
       let before = failures
