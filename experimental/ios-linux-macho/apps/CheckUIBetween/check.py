@@ -326,6 +326,26 @@ def drag_around(app):
     app.wait_text("dragged left")
 
 
+def hold_around(app):
+    """A press is long enough while the finger is still down, also on a scroll view inside; a finger that moves scrolls that."""
+    page(app, "HoldAround")
+    w = app.pixels()[0]
+    for kind, says in enumerate(("long", "held", "long", "long", "long")):
+        app.wait_text(f"kind {kind}: nothing")
+        x1, y1, x2, y2 = app.wait_text("tag 2").rect
+        x, y = (x1 + x2) // 2, (y1 + y2) // 2
+        app.cmd(f"swipe {w * 3 // 4} {y} {w // 4} {y} 200")
+        app.settle()
+        after = app.find("tag 2")
+        app.expect(not after or after.rect[0] < x1 - w // 6, f"kind {kind} scrolls: {x1} to {after and after.rect[0]}")
+        app.wait_text(f"kind {kind}: nothing")
+        app.cmd(f"touch down {x} {y}")
+        app.wait_text(f"kind {kind}: {says}")
+        app.cmd(f"touch up {x} {y}")
+        app.settle()
+        app.tap_text("Next")
+
+
 def row_gestures(app):
     """Rows with gestures that a scroll takes over from, whatever they are."""
     page(app, "RowGestures")
@@ -365,5 +385,5 @@ def tag_menu(app):
 def check(app):
     app.wait_text("page none")
     for f in (delegates, chores, drawings, numbers, barred, row_sheet, shared, kept, swiped, heads, converted, tabs, wrapped, frames, typing,
-              low_sheet, heights, outline, split_styles, overflow, drag_around, row_gestures, edge_swipe, tag_menu):
+              low_sheet, heights, outline, split_styles, overflow, drag_around, hold_around, row_gestures, edge_swipe, tag_menu):
         f(app)

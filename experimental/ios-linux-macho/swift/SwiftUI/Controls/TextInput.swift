@@ -43,7 +43,7 @@ public struct TextSelection: Equatable, Hashable, Sendable {
   func range(in s: String) -> NSRange? {
     switch indices {
     case .selection(let r): return r.upperBound <= s.endIndex ? NSRange(r, in: s) : nil
-    case .multiSelection(let m): return m.ranges.isEmpty ? nil : NSRange(m.ranges.first!.lowerBound..<min(m.ranges.last!.upperBound, s.endIndex), in: s)
+    case .multiSelection(let m): return m.ranges.isEmpty || m.ranges.first!.lowerBound > s.endIndex ? nil : NSRange(m.ranges.first!.lowerBound..<min(m.ranges.last!.upperBound, s.endIndex), in: s)
     }
   }
 }

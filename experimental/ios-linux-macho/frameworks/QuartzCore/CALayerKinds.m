@@ -608,3 +608,73 @@ CAScrollLayerScrollMode const kCAScrollNone = @"none", kCAScrollVertically = @"v
   return self;
 }
 @end
+
+// ---- Beside another layer its reflections, blurred: SwiftUI's backgroundExtensionEffect ----
+@interface ApxEchoLayer : CALayer
+@end
+@implementation ApxEchoLayer {
+  __weak CALayer *_source;
+  UIEdgeInsets _room;  // how far they reach at each side of the bounds, which are as large as the source
+}
+static const double kEchoBlur = 20;  // UNDOCUMENTED: how much
+- (instancetype)initWithLayer:(id)layer {
+  if ((self = [super initWithLayer:layer]) && [layer isKindOfClass:[ApxEchoLayer class]]) {
+    _source = ((ApxEchoLayer *)layer)->_source;
+    _room = ((ApxEchoLayer *)layer)->_room;
+  }
+  return self;
+}
+- (BOOL)_apxHasOwnContent { return _source != nil; }
+- (CGRect)_apxContentReach { return CGRectMake(-_room.left, -_room.top, _v.bounds.size.width + _room.left + _room.right, _v.bounds.size.height + _room.top + _room.bottom); }
+// What the other one shows now, whatever is animated in it, but not where it is or how it is turned.
+- (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha {
+  static _Thread_local int depth;
+  CALayer *source = _source;
+  double w = _v.bounds.size.width, h = _v.bounds.size.height, more = 3 * kEchoBlur;
+  if (!source || depth > 3 || w <= 0 || h <= 0) return;  // one that is in its own picture would have no end
+  CGRect all = [self _apxContentReach];
+  if (CGRectEqualToRect(all, _v.bounds)) return;
+  cairo_matrix_t m;
+  cairo_get_matrix(cr, &m);
+  // Small, which nobody sees in a blur, and with as much around as the blur reaches: it has no edge of its own then.
+  double scale = fmin(sqrt(fabs(m.xx * m.yy - m.xy * m.yx)) / 4, 2048 / (fmax(all.size.width, all.size.height) + 2 * more));
+  CGRect made = CGRectInset(all, -more, -more);
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)ceil(made.size.width * scale), (int)ceil(made.size.height * scale));
+  cairo_t *c = cairo_create(s);
+  cairo_scale(c, scale, scale);
+  cairo_translate(c, -made.origin.x, -made.origin.y);
+  depth++;
+  for (int y = (int)floor(CGRectGetMinY(made) / h); y * h < CGRectGetMaxY(made); y++) {
+    for (int x = (int)floor(CGRectGetMinX(made) / w); x * w < CGRectGetMaxX(made); x++) {
+      if (abs(x) > 8 || abs(y) > 8) continue;  // of a view that is all but a line
+      cairo_save(c);
+      cairo_translate(c, (x + (x & 1)) * w, (y + (y & 1)) * h);
+      cairo_scale(c, x & 1 ? -1 : 1, y & 1 ? -1 : 1);
+      cairo_rectangle(c, 0, 0, w, h);
+      cairo_clip(c);
+      ApxCARenderLayer(source, c, 1, YES);
+      cairo_restore(c);
+    }
+  }
+  depth--;
+  cairo_destroy(c);
+  ApxBlurColors(s, kEchoBlur * scale);
+  cairo_save(cr);
+  cairo_new_path(cr);
+  cairo_rectangle(cr, all.origin.x, all.origin.y, all.size.width, all.size.height);
+  cairo_rectangle(cr, 0, 0, w, h);
+  cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+  cairo_clip(cr);
+  cairo_translate(cr, made.origin.x, made.origin.y);
+  cairo_scale(cr, 1 / scale, 1 / scale);
+  cairo_set_source_surface(cr, s, 0, 0);
+  cairo_paint_with_alpha(cr, alpha);
+  cairo_restore(cr);
+  cairo_surface_destroy(s);
+}
+void ApxCAEchoOf(ApxEchoLayer *echo, CALayer *source, UIEdgeInsets room) {
+  echo->_source = source;
+  echo->_room = room;
+  [echo setNeedsLayout];  // for a frame
+}
+@end

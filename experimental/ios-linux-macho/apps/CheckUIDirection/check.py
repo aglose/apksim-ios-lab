@@ -180,6 +180,36 @@ def points(app):
     app.no_text("at side")
 
 
+def frames(app):
+    """What an app puts at a frame that it was told is there, from right to left as well."""
+    page(app, "Frames")
+    app.shot("frames")
+    w, _, channels, lines = app.pixels()
+    scale = w / 393
+
+    def color(x, y):
+        r, g, b = lines[int(y)][int(x) * channels:int(x) * channels + 3]
+        return "red" if r > b + 60 else "blue" if b > r + 60 else "other"
+    x1, y1, x2, y2 = app.wait_text("marked").rect
+    got = [color(x, y2 - 4) for x in (x1 + 4, x2 - 4, x1 - 6 * scale, x2 + 6 * scale)]
+    app.expect(got == ["red", "red", "other", "other"], f"a view at the frame of another one: {got} around {(x1, y1, x2, y2)}")
+    row = {i: next(n.rect for n in app.nodes() if n.id == i) for i in ("offset", "effect", "extended")}
+
+    def red(i):
+        x1, y1, x2, y2 = row[i]
+        xs = [x for x in range(0, w, 2) if color(x, (y1 + y2) // 2) == "red"]
+        return min(xs, default=None), max(xs, default=None)
+    app.expect(red("offset") == red("effect") != (None, None), f"an effect moves as offset does: {red('offset')}, {red('effect')}")
+    first, second, third = (app.wait_text(f"p{i}").rect for i in range(3))
+    y = (first[1] + first[3]) // 2
+    app.expect(first[0] > second[0] > third[0], "the plates begin at the right")
+    app.expect(color((second[2] + first[0]) // 2, y) == "red", "one plate behind two, also between them")
+    app.expect(color((third[2] + second[0]) // 2, y) == "other", "and not beside them")
+    _, y1, x2, y2 = row["extended"]
+    app.expect(x2 < w - 40 * scale, f"room at the right: {x2}")
+    app.expect(color(x2 + 10 * scale, (y1 + y2) // 2) == "red", "the view goes on there as it ends there")
+
+
 def check(app):
-    for f in (fills, leaves, around, digits, rows, tabs, points):
+    for f in (fills, leaves, around, digits, rows, tabs, points, frames):
         f(app)

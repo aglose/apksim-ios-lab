@@ -31,3 +31,29 @@ struct Plates: View {
     }
   }
 }
+
+/// A view that goes on under the bars: there once, whatever is seen of it.
+struct Echoes: View {
+  @State private var appeared = 0
+  @State private var started = 0
+  @State private var isOn = true
+  @State private var isGreen = false
+  var body: some View {
+    VStack(spacing: 20) {
+      Stripes(isGreen: isGreen, appeared: $appeared, started: $started).backgroundExtensionEffect(isEnabled: isOn).accessibilityIdentifier("stripes")
+      Text("appeared \(appeared) started \(started)")
+      Button("Green") { isGreen = true }
+      Button("Off") { isOn = false }
+      Spacer()
+    }
+  }
+}
+struct Stripes: View {
+  let isGreen: Bool
+  @Binding var appeared: Int
+  @Binding var started: Int
+  var body: some View {
+    VStack(spacing: 0) { (isGreen ? Color.green : .red).frame(height: 80); Color.blue.frame(height: 60) }
+      .onAppear { appeared += 1 }.task { started += 1 }
+  }
+}

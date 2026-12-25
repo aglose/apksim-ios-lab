@@ -122,6 +122,8 @@ struct _ApxLayoutView<L: Layout, C: View>: View {
 protocol _ApxMergesGuides { var mergesGuides: Bool { get } }
 /// Its cache is of the views, and is made anew after each change: until then it keeps none that went.
 protocol _ApxCachesViews {}
+/// Its points are those of a coordinate space, which is as on the screen, and not mirrored.
+protocol _ApxAsSeen {}
 extension _ApxMergesGuides { var mergesGuides: Bool { true } }
 
 /// Every container, ours and the app's: one node around the public protocol.
@@ -132,8 +134,8 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
   var layout: L
   private var goal: L
   private var cache: L.Cache?, seen: [_ApxNode]?, cacheIsOld = false
-  private let cachesViews: Bool
-  init(_ l: L, _ cx: _ApxContext) { layout = l; goal = l; cachesViews = l is any _ApxCachesViews; super.init(cx) }
+  private let cachesViews: Bool, isAsSeen: Bool
+  init(_ l: L, _ cx: _ApxContext) { layout = l; goal = l; cachesViews = l is any _ApxCachesViews; isAsSeen = l is any _ApxAsSeen; super.init(cx) }
   private func show(_ l: L) { layout = l; cache = nil; sizeChanged() }
   public override var elements: [_ApxNode] { [self] }
   /// Traits are for the container that a view stands in, not for the one around that.
@@ -144,7 +146,7 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     return e.enumerated().sorted { ($0.element.trait(ZIndexTraitKey.self) ?? 0, $0.offset) < ($1.element.trait(ZIndexTraitKey.self) ?? 0, $1.offset) }.map(\.element)
   }
   private var elementsInside: [_ApxNode] { if let seen { return seen }; let e = children.flatMap(\.elements); seen = e; return e }
-  override func dropped() { seen = nil; if cachesViews { cache = nil } else { cacheIsOld = true }; if !guides.isEmpty { guides = [:] } }
+  override func dropped() { seen = nil; cacheIsOld = true; if cachesViews { cache = nil }; if !guides.isEmpty { guides = [:] } }
   private struct GuideKey: Hashable { let guide: ObjectIdentifier, isVertical: Bool, width: CGFloat, height: CGFloat }
   private var guides: [GuideKey: CGFloat?] = [:]               // a stack of a thousand rows asks each of them several times
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
@@ -153,8 +155,8 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     var c = cache ?? layout.makeCache(subviews: s)
     if cache != nil && cacheIsOld { cache = nil; layout.updateCache(&c, subviews: s) }
     cache = nil; cacheIsOld = false
-    defer { cache = c }
-    return mirroring(s.layoutDirection, in: b) { f(s, &c) }
+    defer { if !cachesViews || !cacheIsOld { cache = c } }
+    return mirroring(isAsSeen ? .leftToRight : s.layoutDirection, in: b) { f(s, &c) }
   }
   public override func measure(_ p: ProposedViewSize) -> CGSize { with { layout.sizeThatFits(proposal: p, subviews: $0, cache: &$1) } }
   public override func arrange(_ r: CGRect) {
@@ -182,7 +184,7 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
     if !elementsInside.contains(where: { $0.guide(k, ViewDimensions(node: $0, size: d.size)) != nil }) { return nil }
     let probes = elementsInside.map { _ApxProbe($0, context) }, s = LayoutSubviews((probes as [_ApxNode])[...], context.environment.layoutDirection)
     var c = layout.makeCache(subviews: s), all: [CGFloat] = []
-    mirroring(s.layoutDirection, in: r) { layout.placeSubviews(in: r, proposal: p, subviews: s, cache: &c) }
+    mirroring(isAsSeen ? .leftToRight : s.layoutDirection, in: r) { layout.placeSubviews(in: r, proposal: p, subviews: s, cache: &c) }
     for n in probes {
       guard let at = n.frame, let g = n.real.guide(k, ViewDimensions(node: n.real, size: at.size)) else { continue }
       if case .horizontal = k { all.append(at.origin.x + g) } else { all.append(at.origin.y + g) }
@@ -211,14 +213,15 @@ public final class _ApxLayoutNode<L: Layout>: _ApxNode, _ApxOriented {
 public final class _ApxLayoutWrapper<L: Layout>: _ApxWrapper {
   var layout: L { didSet { cache = nil } }
   private var cache: L.Cache?
-  init(_ l: L, _ e: _ApxNode, _ cx: _ApxContext) { layout = l; super.init(e, cx) }
+  private let isAsSeen: Bool
+  init(_ l: L, _ e: _ApxNode, _ cx: _ApxContext) { layout = l; isAsSeen = l is any _ApxAsSeen; super.init(e, cx) }
   private func with<R>(in b: CGRect? = nil, _ f: (LayoutSubviews, inout L.Cache) -> R) -> R {
     let s = LayoutSubviews([inside][...], context.environment.layoutDirection)
     var c = cache ?? layout.makeCache(subviews: s)       // not lent from here, see `_ApxLayoutNode`
     cache = nil
     let was = drops
     defer { if drops == was { cache = c } }
-    return mirroring(s.layoutDirection, in: b) { f(s, &c) }
+    return mirroring(isAsSeen ? .leftToRight : s.layoutDirection, in: b) { f(s, &c) }
   }
   private var drops = 0
   override func dropped() { cache = nil; drops += 1 }

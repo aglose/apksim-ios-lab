@@ -25,8 +25,9 @@ final class _ApxOffsetWrapper: _ApxWrapper {
   @inlinable public init(position: CGPoint) { self.position = position }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { _ApxLayoutWrapper.make(_ApxPosition(at: m.position), c, old, cx) }
 }
-/// Takes all the room, and puts the middle of the view at a point of it.
-struct _ApxPosition: Layout {
+/// Takes all the room, and puts the middle of the view at a point of it: "in its parent's coordinate space", which is as on the screen (a GeometryProxy and the
+/// place of a gesture have their points from there).
+struct _ApxPosition: Layout, _ApxAsSeen {
   var at: CGPoint
   func sizeThatFits(proposal p: ProposedViewSize, subviews s: Subviews, cache: inout ()) -> CGSize {
     if let w = p.width, let h = p.height { return CGSize(width: w, height: h) }
@@ -86,10 +87,10 @@ struct _ApxAspectRatio: Layout {
 final class _ApxRelativeFrame: _ApxWrapper, _ApxLazy {
   var axes: Axis.Set = [], alignment = Alignment.center, length: (CGFloat, Axis) -> CGFloat = { v, _ in v }
   private var last: CGSize?
-  private var container: CGSize { scroller?.containerSize ?? context.host.bounds().size }
+  private var container: CGSize { scroller?.roomSize ?? context.host.bounds().size }
   override init(_ e: _ApxNode, _ cx: _ApxContext) { super.init(e, cx); cx.host.lazies[ObjectIdentifier(self)] = self }
   override func end() { if isAlive { context.host.lazies[ObjectIdentifier(self)] = nil }; super.end() }
-  func look() { if last != nil && last != container { sizeChanged() } }
+  func look() { if last != nil && last != container { last = nil; sizeChanged() } }
   private func ask(_ p: ProposedViewSize) -> ProposedViewSize {
     let z = container
     last = z

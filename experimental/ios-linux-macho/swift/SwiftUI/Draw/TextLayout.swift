@@ -15,18 +15,69 @@ import UIKit
 
 extension NSAttributedString.Key { static let apxAttributes = NSAttributedString.Key("apx.attributes") }
 /// The values of one run: an object, as those of an attributed string are.
-final class _ApxRunAttributes: NSObject { let all: [ObjectIdentifier: AnyHashable]; init(_ a: [ObjectIdentifier: AnyHashable]) { all = a } }
+final class _ApxRunAttributes: NSObject { let all: [ObjectIdentifier: AnyHashable]; init(_ a: [ObjectIdentifier: AnyHashable]) { all = a }
+  override func isEqual(_ o: Any?) -> Bool { (o as? _ApxRunAttributes)?.all == all }
+  override var hash: Int { all.count }
+}
+/// An image among the letters, made anew each time the text is shown.
+final class _ApxTextPicture: NSTextAttachment {
+  var of: Image?, color = UIColor.clear
+  func isSame(_ o: _ApxTextPicture) -> Bool { of == o.of && bounds == o.bounds && color == o.color }
+}
+private extension NSAttributedString {
+  /// As it looks: a color or picture is another object when the text was put together again.
+  func looksLike(_ o: NSAttributedString, _ t: UITraitCollection) -> Bool {
+    if self === o || isEqual(o) { return true }
+    if string != o.string { return false }
+    func same(_ a: Any, _ b: Any) -> Bool {
+      if let x = a as? UIColor, let y = b as? UIColor { return x == y || x.resolvedColor(with: t) == y.resolvedColor(with: t) }
+      if let x = a as? _ApxTextPicture, let y = b as? _ApxTextPicture { return x === y || x.isSame(y) }
+      return (a as AnyObject).isEqual(b)
+    }
+    var i = 0
+    while i < length {
+      var r = NSRange(), q = NSRange()
+      let a = attributes(at: i, effectiveRange: &r), b = o.attributes(at: i, effectiveRange: &q)
+      if a.count != b.count || !a.allSatisfy({ k, v in b[k].map { same(v, $0) } ?? false }) { return false }
+      i = max(i + 1, min(NSMaxRange(r), NSMaxRange(q)))
+    }
+    return true
+  }
+}
+private func looksLike(_ a: _ApxFill, _ b: _ApxFill, _ t: UITraitCollection) -> Bool {
+  switch (a, b) {
+  case (.gradient(let x), .gradient(let y)): return _apxSame(x.kind, y.kind) && x.stops.count == y.stops.count && zip(x.stops, y.stops).allSatisfy { $0.at == $1.at && looksLike($0.fill, $1.fill, t) }
+  case (.opacity(let p, let x), .opacity(let q, let y)): return p == q && looksLike(x, y, t)
+  case (.blended(let p, let x), .blended(let q, let y)): return p == q && looksLike(x, y, t)
+  case (.shadowed(let p, let x), .shadowed(let q, let y)): return p.radius == q.radius && p.x == q.x && p.y == q.y && p.isInner == q.isInner && looksLike(p.color, q.color, t) && looksLike(x, y, t)
+  case (.material(let p), .material(let q)): return p == q
+  case (.image(let p), .image(let q)): return p.image === q.image && p.part == q.part && p.scale == q.scale
+  case (.other(let p), .other(let q)): return p === q
+  default: if a.solid != nil && b.solid != nil { return a.uiColor.resolvedColor(with: t) == b.uiColor.resolvedColor(with: t) }; return false
+  }
+}
 
 /// A text in its place, which TextKit laid out. Its glyphs are the characters here.
 final class _ApxLaidText {
   let storage: NSTextStorage, manager = NSLayoutManager(), container: NSTextContainer, traits: UITraitCollection
   /// Where it begins in the view. UNDOCUMENTED: at the top also when the renderer wants more room than the text has.
   let start = CGPoint.zero
-  init(_ s: NSAttributedString, _ size: CGSize, lines: Int, _ mode: NSLineBreakMode, _ t: UITraitCollection) {
-    storage = NSTextStorage(attributedString: s); traits = t
-    container = NSTextContainer(size: CGSize(width: size.width + 0.01, height: 1e6))
+  /// A style that is more than one color, over all of the text.
+  let painted: _ApxFill?
+  private let source: NSAttributedString, size: CGSize
+  init(_ s: NSAttributedString, _ z: CGSize, lines: Int, _ mode: NSLineBreakMode, _ t: UITraitCollection, _ fill: _ApxFill?) {
+    storage = NSTextStorage(attributedString: s); traits = t; painted = fill; source = s; size = z
+    container = NSTextContainer(size: CGSize(width: z.width + 0.01, height: 1e6))
     container.lineFragmentPadding = 0; container.maximumNumberOfLines = lines; container.lineBreakMode = mode
     manager.addTextContainer(container); storage.addLayoutManager(manager)
+  }
+  /// Two are the same when they look the same: who reads a layout in each update must not see another one each time.
+  func looksLike(_ o: _ApxLaidText) -> Bool {
+    if self === o { return true }
+    let a = container, b = o.container
+    if size != o.size || a.maximumNumberOfLines != b.maximumNumberOfLines || a.lineBreakMode != b.lineBreakMode || traits != o.traits || (painted == nil) != (o.painted == nil) { return false }
+    if let p = painted, let q = o.painted, !SwiftUI.looksLike(p, q, traits) { return false }
+    return source.looksLike(o.source, traits)
   }
   /// The characters of a range that stand together.
   func letters(_ r: NSRange) -> [NSRange] {
@@ -73,7 +124,10 @@ final class _ApxLaidText {
   func draw(_ r: NSRange, moved: CGPoint, in g: GraphicsContext) {
     g._apx.draw { c in
       UIGraphicsPushContext(c)
-      traits.performAsCurrent { manager.drawGlyphs(forGlyphRange: r, at: CGPoint(x: start.x + moved.x, y: start.y + moved.y)) }
+      let at = CGPoint(x: start.x + moved.x, y: start.y + moved.y)
+      func letters() { traits.performAsCurrent { manager.drawGlyphs(forGlyphRange: r, at: at) } }
+      // UNDOCUMENTED: a part that the renderer moves takes its colors along.
+      if let painted { painted.paint(through: letters, in: c, CGRect(origin: at, size: size), traits) } else { letters() }
       UIGraphicsPopContext()
     }
   }
@@ -115,7 +169,7 @@ extension Text {
       let text: _ApxLaidText, range: NSRange, baseline: CGFloat, isRightToLeft: Bool, letters: [NSRange]
       var moved = CGPoint.zero
       init(text t: _ApxLaidText, range r: NSRange, baseline b: CGFloat, isRightToLeft d: Bool) { text = t; range = r; baseline = b; isRightToLeft = d; letters = t.letters(r) }
-      public static func == (a: Run, b: Run) -> Bool { a.text === b.text && a.range == b.range && a.moved == b.moved }
+      public static func == (a: Run, b: Run) -> Bool { a.range == b.range && a.moved == b.moved && a.text.looksLike(b.text) }
       public var startIndex: Int { 0 }
       public var endIndex: Int { letters.count }
       public subscript(i: Int) -> RunSlice { RunSlice(run: self, indices: i ..< i + 1) }
@@ -146,9 +200,10 @@ extension Text {
       public var typographicBounds: TypographicBounds { run.text.bounds(range, baseline: run.baseline).moved(run.moved) }
       public var characterIndices: [CharacterIndex] { indices.map { CharacterIndex(value: run.letters[$0].location) } }
     }
-    let lines: [Line]
+    let lines: [Line], text: _ApxLaidText
     public let isTruncated: Bool
-    init(_ t: _ApxLaidText) { isTruncated = t.isTruncated; lines = t.lines() }
+    public static func == (a: Layout, b: Layout) -> Bool { a.text.looksLike(b.text) }
+    init(_ t: _ApxLaidText) { text = t; isTruncated = t.isTruncated; lines = t.lines() }
     public var startIndex: Int { 0 }
     public var endIndex: Int { lines.count }
     public subscript(i: Int) -> Line { lines[i] }
@@ -211,6 +266,11 @@ final class _ApxTextCanvas: UIView {
 extension _ApxTextLabel {
   /// As it is drawn, without the smaller size that `minimumScaleFactor` may have chosen.
   func layout() -> Text.Layout? {
+    guard let new = laidText() else { return nil }
+    if let known, known.text.looksLike(new) { return known }
+    known = Text.Layout(new); return known
+  }
+  func laidText() -> _ApxLaidText? {
     guard let text = attributedText, bounds.width > 0 else { return nil }
     let s = NSMutableAttributedString(attributedString: text)
     // The label's own way to align is no attribute of the text. Where it ends with dots is said by the number of lines: a paragraph that is
@@ -221,7 +281,7 @@ extension _ApxTextLabel {
       p.lineBreakMode = .byWordWrapping
       s.addAttribute(.paragraphStyle, value: p, range: r)
     }
-    return Text.Layout(_ApxLaidText(s, bounds.size, lines: numberOfLines, lineBreakMode, traitCollection))
+    return _ApxLaidText(s, bounds.size, lines: numberOfLines, lineBreakMode, traitCollection, painted)
   }
   func render(with d: _ApxTextDrawing?, _ e: EnvironmentValues) {
     drawing = d

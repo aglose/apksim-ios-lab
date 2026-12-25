@@ -9,7 +9,7 @@ struct CheckUIDirectionApp: App {
 }
 struct Pages: View {
   private static let names = [
-    "Fills", "Leaves", "Around", "Digits", "Rows", "Tabs", "Points"
+    "Fills", "Leaves", "Around", "Digits", "Rows", "Tabs", "Points", "Frames"
   ]
   @State private var page = "none"
   var body: some View {
@@ -22,6 +22,7 @@ struct Pages: View {
       case "Rows": Rows()
       case "Tabs": Bars()
       case "Points": Points()
+      case "Frames": Frames()
       default:
         // Named here too, so that random taps (tests/monkey.py) get to them.
         VStack(spacing: 4) { Text("page \(page)"); ForEach(Self.names, id: \.self) { n in Button(n) { page = n } } }
@@ -151,5 +152,31 @@ struct Points: View {
   private func button(_ name: String, _ anchor: PopoverAttachmentAnchor, _ edge: Edge) -> some View {
     Button(name) { shown = name }.frame(width: 120, height: 40).background(.yellow)
       .popover(isPresented: Binding(get: { shown == name }, set: { if !$0 { shown = nil } }), attachmentAnchor: anchor, arrowEdge: edge) { Text("at \(name)").padding().presentationCompactAdaptation(.popover) }
+  }
+}
+
+// MARK: Places that are reckoned from frames: those are as on the screen from right to left too
+
+struct Frames: View {
+  @Namespace private var space
+  private struct Anchored: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = nextValue() ?? value }
+  }
+  var body: some View {
+    VStack(spacing: 30) {
+      HStack(spacing: 20) { Text("first"); Text("marked").anchorPreference(key: Anchored.self, value: .bounds) { $0 }; Spacer() }
+        .overlayPreferenceValue(Anchored.self) { a in GeometryReader { g in if let a { Color.red.opacity(0.5).frame(width: g[a].width, height: g[a].height).offset(x: g[a].minX, y: g[a].minY) } } }
+      HStack { Color.red.frame(width: 60, height: 30).offset(x: 40); Spacer() }.accessibilityElement().accessibilityIdentifier("offset")
+      HStack { Color.red.frame(width: 60, height: 30).visualEffect { e, _ in e.offset(x: 40) }; Spacer() }.accessibilityElement().accessibilityIdentifier("effect")
+      GlassEffectContainer {
+        HStack(spacing: 40) {
+          ForEach(0 ..< 3) { i in Text("p\(i)").frame(width: 50, height: 50).glassEffect(.regular.tint(i < 2 ? .red : .blue)).glassEffectUnion(id: i < 2 ? 0 : 1, namespace: space) }
+          Spacer()
+        }
+      }
+      HStack(spacing: 0) { Color.red; Color.blue }.frame(height: 60).accessibilityElement().accessibilityIdentifier("extended").backgroundExtensionEffect().safeAreaPadding(.leading, 50)
+    }
+    .environment(\.layoutDirection, .rightToLeft)
   }
 }

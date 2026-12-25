@@ -87,8 +87,9 @@ final class _ApxSearchNode: _ApxNode {
 
   override init(_ cx: _ApxContext) {
     super.init(cx)
-    driver.typed = { [weak self] t in guard let self else { return }; if self.text?.wrappedValue != t { self.text?.wrappedValue = t }; self.extrasChanged() }
+    driver.typed = { [weak self] t in guard let self else { return }; self.say(t); self.extrasChanged() }
     driver.tokened = { [weak self] left in self?.tokens?.keep(left) }
+    driver.selected = { [weak self] f in self?.selected(f) }
     driver.activated = { [weak self] on in self?.activate(on) }
     driver.submitted = { [weak self] in self?.context.environment.submits?.run(.search) }
     driver.scoped = { [weak self] i in if let self, i < self.scopes.count { self.scoping?.scope?.set(self.scopes[i].value) } }
@@ -115,13 +116,19 @@ final class _ApxSearchNode: _ApxNode {
   /// Of a search tab: what goes on once the user is done.
   var dismissed: (() -> Void)?
   func present() { if !isActive { driver.present() } }
+  /// The app's text. A selection that was in the one before and is beyond the end of this goes first: its indices would end an app that asks about them.
+  private func say(_ t: String) {
+    guard let text, text.wrappedValue != t else { return }
+    if let s = extras.first(where: { $0.selection != nil })?.selection, let now = s.wrappedValue, now.range(in: t) == nil || !isActive { chosen = nil; s.wrappedValue = nil }
+    text.wrappedValue = t
+  }
   private func activate(_ on: Bool) {
     if on == isActive { return }
     isActive = on
     if !on, let f = dismissed { dismissed = nil; after(.presentation, f) }
     if let p = isPresented, p.wrappedValue != on { p.wrappedValue = on }
     if let f = extras.first(where: { $0.focus != nil })?.focus, f.get() != on { f.set(on) }
-    if !on, text?.wrappedValue != "" { text?.wrappedValue = "" }
+    if !on { say("") }
     if !on { tokens?.keep([]) }                                  // UNDOCUMENTED: cancelling takes the tokens along with the text
     invalidate(); extrasChanged()
   }
@@ -192,9 +199,20 @@ final class _ApxSearchNode: _ApxNode {
     }
   }
   private var noticed = false
-  /// The app's selection when it is another one. What the user selects is told with the next letter.
+  /// What the app's binding held when it was last looked at or written.
+  private var chosen: TextSelection?
+  /// The user typed, or moved the cursor. What the app has chosen since comes first: `sync` shows it.
+  private func selected(_ f: UITextField) {
+    guard isAlive, let s = extras.first(where: { $0.selection != nil })?.selection, s.wrappedValue == chosen, let t = f.selectedTextRange else { return }
+    let r = NSRange(location: f.offset(from: f.beginningOfDocument, to: t.start), length: f.offset(from: t.start, to: t.end))
+    guard let r = Range(r, in: f.text ?? "") else { return }
+    let new = TextSelection(range: r)
+    if new != chosen { chosen = new; s.wrappedValue = new }
+  }
+  /// The app's selection when it has chosen another one: only then, as the user goes on from there.
   private func sync(selection b: UISearchBar) {
-    guard let s = extras.first(where: { $0.selection != nil })?.selection, isActive else { return }
+    guard let s = extras.first(where: { $0.selection != nil })?.selection, isActive, s.wrappedValue != chosen else { return }
+    chosen = s.wrappedValue
     let f = b.searchTextField, now = f.text ?? ""
     if let r = s.wrappedValue?.range(in: now), let from = f.position(from: f.beginningOfDocument, offset: r.location), let to = f.position(from: from, offset: r.length), f.selectedTextRange != f.textRange(from: from, to: to) { f.selectedTextRange = f.textRange(from: from, to: to) }
   }
@@ -221,9 +239,9 @@ final class _ApxSearchNode: _ApxNode {
     if let v {
       var cx = context.inside
       cx.environment.searchExtras = []
-      cx.environment.completesSearch = _ApxCompletion { [weak self] t in self?.text?.wrappedValue = t; self?.sync() } token: { [weak self] t in
+      cx.environment.completesSearch = _ApxCompletion { [weak self] t in self?.say(t); self?.sync() } token: { [weak self] t in
         guard let self else { return }
-        if self.tokens?.add(t) ?? false { self.text?.wrappedValue = ""; self.sync() }
+        if self.tokens?.add(t) ?? false { self.say(""); self.sync() }
       }
       let n = _ApxSuggestions._apxNode(_ApxSuggestions(content: v), was, cx)
       n.parent = self; over = n
@@ -268,7 +286,7 @@ protocol _ApxAnyTagged: _ApxNode { var anyTag: AnyHashable? { get } }
 extension _ApxTagWrapper: _ApxAnyTagged { var anyTag: AnyHashable? { value.map(_apxPlain) } }
 
 private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearchControllerDelegate, UISearchBarDelegate {
-  var typed: (String) -> Void = { _ in }, activated: (Bool) -> Void = { _ in }, scoped: (Int) -> Void = { _ in }, submitted: () -> Void = {}, tokened: ([AnyHashable]) -> Void = { _ in }, isSetting = false
+  var typed: (String) -> Void = { _ in }, activated: (Bool) -> Void = { _ in }, scoped: (Int) -> Void = { _ in }, submitted: () -> Void = {}, tokened: ([AnyHashable]) -> Void = { _ in }, selected: (UITextField) -> Void = { _ in }, isSetting = false
   weak var bar: UISearchBar?
   lazy var controller: UISearchController = {
     let c = UISearchController(searchResultsController: nil)
@@ -285,6 +303,8 @@ private final class _ApxSearchDriver: NSObject, UISearchResultsUpdating, UISearc
   func searchBarTextDidBeginEditing(_ b: UISearchBar) { if b === bar { b.setShowsCancelButton(true, animated: true); activated(true) } }
   func searchBar(_ b: UISearchBar, textDidChange t: String) { if b === bar && !isSetting { left(b); typed(t) } }
   func searchBarCancelButtonClicked(_ b: UISearchBar) { if b === bar { b.text = ""; b.setShowsCancelButton(false, animated: true); b.resignFirstResponder(); activated(false) } }
+  /// UIKit has nothing for this: the runner's search bar tells it.
+  @objc func _apxSearchBarDidChangeSelection(_ b: UISearchBar) { selected(b.searchTextField) }
   func searchBarSearchButtonClicked(_ b: UISearchBar) { b.resignFirstResponder(); submitted() }
   func searchBar(_ b: UISearchBar, selectedScopeButtonIndexDidChange i: Int) { scoped(i) }
 }

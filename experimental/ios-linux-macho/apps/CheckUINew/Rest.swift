@@ -64,13 +64,19 @@ struct Finding: View {
   @State private var text = "cat dog"
   @State private var selection: TextSelection?
   @FocusState private var place: Place?
+  private var chosen: String {
+    guard case .selection(let r) = selection?.indices else { return "nothing" }
+    return "\(r.lowerBound.utf16Offset(in: text)) \(r.upperBound.utf16Offset(in: text))"
+  }
   var body: some View {
     NavigationStack {
       VStack(spacing: 20) {
         Text("in \(place.map { "\($0)" } ?? "none")")
         Button("find") { place = .search }
         Button("select") { selection = TextSelection(range: text.startIndex ..< (text.index(text.startIndex, offsetBy: 3, limitedBy: text.endIndex) ?? text.endIndex)) }
+        Button("end") { selection = TextSelection(insertionPoint: text.endIndex) }
         Button("stop") { place = nil }
+        Text("at \(chosen)")
       }
       .navigationTitle("Kinds")
       .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always)).searchFocused($place, equals: .search).searchSelection($selection)

@@ -162,12 +162,30 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     if !isPlaced { let m = context.environment.scrollMargins.content, z = context.host.bounds().size; offered = CGSize(width: max(0, (p.width ?? z.width) - m.leading - m.trailing), height: max(0, (p.height ?? z.height) - m.top - m.bottom)) }
     if let w = p.width, w <= 0, axes == .vertical { return CGSize(width: 0, height: p.height ?? 0) }
     guard let c = alone else { return CGSize(width: p.width ?? 0, height: p.height ?? 0) }
+    // The answer is to follow from the proposal alone, or a stack that asks for several goes back and forth between two layouts.
+    if isPlaced {
+      let r = room(for: p)
+      if r != roomInSight { measured = r; lookBelow() }
+    }
+    defer { if measured != nil { measured = nil; lookBelow() } }
     let m = context.environment.scrollMargins.content, z = c.size(ask(p.width, p.height))
     let w = z.width + m.leading + m.trailing, h = z.height + m.top + m.bottom
     return CGSize(width: axes.contains(.horizontal) ? p.width ?? w : min(w, p.width ?? w), height: axes.contains(.vertical) ? p.height ?? h : min(h, p.height ?? h))
   }
   /// Before it has a place: the room that its content will have, as far as is known. Views as large as their container are measured with it.
-  private var offered: CGSize?, seen: CGSize?
+  private var offered: CGSize?, seen: CGSize?, measured: CGSize?, spareRoom = CGSize.zero
+  /// Across the axes what `p` offers, whatever the content makes of that; along them what is seen of the content.
+  private func room(for p: ProposedViewSize) -> CGSize {
+    let m = context.environment.scrollMargins.content, z = context.host.bounds().size, s = sight.size
+    func offer(_ v: CGFloat?, _ all: CGFloat) -> CGFloat { v.map { $0.isFinite ? $0 : all } ?? all }
+    return CGSize(width: axes.contains(.horizontal) ? s.width : max(0, offer(p.width, z.width) - m.leading - m.trailing), height: axes.contains(.vertical) ? s.height : max(0, offer(p.height, z.height) - m.top - m.bottom))
+  }
+  /// Tells the parts of this container that it has another size for now: they forget theirs, and nothing around the scroll view does.
+  private func lookBelow() {
+    absorbs = true; defer { absorbs = false }
+    for (k, l) in context.host.lazies where context.host.lazies[k] != nil && l.scroller === self { l.look() }
+  }
+  private var roomInSight: CGSize { let s = sight.size; return CGSize(width: max(0, s.width + spareRoom.width), height: max(0, s.height + spareRoom.height)) }
   /// A List goes to the edges of the screen also beside the safe area.
   var reachesSides: Bool { false }
   /// What covers it beyond the safe area: the keyboard at the bottom, the views of `safeAreaInset` at any edge.
@@ -215,7 +233,11 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     func add(_ i: inout EdgeInsets) { i.top += covered.top; i.bottom += covered.bottom; i.leading += covered.leading; i.trailing += covered.trailing }
     add(&room.content); add(&room.indicators)
     ui.setMargins(room, mirrored: rtl)
-    if seen != sight.size { seen = sight.size; context.host.containerChanged() }
+    // Across its axes it is as large as its content, also larger than what it was offered. The content must not count with that: a part of it would be another one each time.
+    let screen = context.host.bounds().size
+    func spare(_ asked: CGFloat?, _ all: CGFloat, _ own: CGFloat) -> CGFloat { (asked.map { $0.isFinite ? $0 : all } ?? all) - own }
+    spareRoom = CGSize(width: axes.contains(.horizontal) ? 0 : spare(asked.width, screen.width, r.width), height: axes.contains(.vertical) ? 0 : spare(asked.height, screen.height, r.height))
+    if seen != roomInSight { seen = roomInSight; context.host.containerChanged() }
     guard let c = alone else { return }
     let p = ask(r.width, r.height), z = c.size(p), e = context.environment, anchor = e.scrollAnchors.small.map(e.seen)
     let free = CGSize(width: max(0, r.width - m.content.leading - m.content.trailing), height: max(0, r.height - m.content.top - m.content.bottom))
@@ -257,6 +279,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
 
   var scrollAxes: Axis.Set { axes }
   var containerSize: CGSize { isPlaced ? sight.size : offered ?? context.host.bounds().size }
+  var roomSize: CGSize { measured ?? (isPlaced ? roomInSight : containerSize) }
   private func moved() {
     if isShifting || !isAlive { return }
     rested = isAtEnd

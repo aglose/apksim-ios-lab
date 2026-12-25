@@ -94,10 +94,31 @@ private func directions() {
   expect(w.directions.prefix(2), ["go right", "more right"], "all of a window")
 }
 
+/// The frames of a proxy, `offset` and `position` are of one space, whose origin is the upper left corner of the reader: what an app puts at a frame is there.
+private struct Marks: PreferenceKey {
+  static var defaultValue: [Anchor<CGRect>] { [] }
+  static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
+}
+private func frames() {
+  for rtl in [false, true] {
+    func seen<V: View>(_ what: String, line: Int = #line, @ViewBuilder _ mark: @escaping (CGRect) -> V) {
+      let w = _ApxTestWindow(HStack(spacing: 3) { word("abc"); word("de").anchorPreference(key: Marks.self, value: .bounds) { [$0] }; word("f") }.frame(width: 40, alignment: .leading)
+        .overlayPreferenceValue(Marks.self) { a in GeometryReader { g in ForEach(a.indices, id: \.self) { mark(g[a[$0]]) } } }.turned(rtl))
+      expect(place(w, "<>"), place(w, "de"), "\(what), \(rtl ? "right to left" : "left to right")", line: line)
+    }
+    seen("offset") { word("<>").offset(x: $0.minX, y: $0.minY) }
+    seen("a frame and offset") { word("<>").frame(width: $0.width, height: $0.height).offset(x: $0.minX, y: $0.minY) }
+    seen("position") { word("<>").position(x: $0.midX, y: $0.midY) }
+    // What stands in a reader is laid out in the direction of the text all the same.
+    let w = _ApxTestWindow(GeometryReader { g in HStack(spacing: 0) { word("a"); Spacer(); word("b") }.frame(width: g.size.width) }.turned(rtl))
+    expect([place(w, "a"), place(w, "b")], rtl ? ["39,0", "0,0"] : ["0,0", "39,0"])
+  }
+}
+
 private func digits() {
   expect(_apxDigits(7, 2, Locale(identifier: "en_US")), "07"); expect(_apxDigits(2025, 1, Locale(identifier: "de_DE")), "2025")
   expect(_apxDigits(28, 1, Locale(identifier: "ar_EG")), "٢٨", "a day in the digits of the locale")
 }
 
-let directionTests: [(String, () -> Void)] = [("gradients from the right", gradients), ("anchors from the right", points), ("scroll anchors from the right", scrollAnchors), ("directions", directions),
+let directionTests: [(String, () -> Void)] = [("gradients from the right", gradients), ("anchors from the right", points), ("scroll anchors from the right", scrollAnchors), ("directions", directions), ("frames from the right", frames),
   ("digits", digits)]

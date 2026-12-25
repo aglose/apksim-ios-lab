@@ -55,6 +55,8 @@ public class _ApxMachine<Value> {
   var due: Double? { nil }
   /// How many taps, if that is what it is.
   var taps: Int { 0 }
+  /// What it has recognized is a movement, as scrolling is one.
+  var isByMovement: Bool { false }
   func feed(_ f: _ApxFingers) {}
   /// Back to the start: after an end, or because others took the touches.
   func reset() { stage = .possible; value = nil }
@@ -119,6 +121,7 @@ struct _ApxTrace {
 final class _ApxDrag: _ApxMachine<DragGesture.Value> {
   var g = DragGesture()
   private var trace = _ApxTrace(), finger: ObjectIdentifier?, start = CGPoint.zero
+  override var isByMovement: Bool { true }
   override func feed(_ f: _ApxFingers) {
     if isDone { return }
     if finger == nil, let t = f.down.first { finger = t.id; start = t.down; trace.add(t.down, f.time) }
@@ -137,6 +140,7 @@ final class _ApxPair<V>: _ApxMachine<V> {
   var starts: (Now) -> Bool, make: (_ApxFingers, Now) -> V
   private var first: (CGFloat, CGPoint)?, last = 0.0, turned = 0.0, trace = _ApxTrace()
   init(_ s: @escaping (Now) -> Bool, _ m: @escaping (_ApxFingers, Now) -> V) { starts = s; make = m }
+  override var isByMovement: Bool { true }
   override func feed(_ f: _ApxFingers) {
     if isDone { return }
     guard f.all.count >= 2 else {
@@ -165,6 +169,7 @@ class _ApxAround<A, V>: _ApxMachine<V> {
   override var isTentative: Bool { base.isTentative }
   override var due: Double? { base.due }
   override var taps: Int { base.taps }
+  override var isByMovement: Bool { base.isByMovement }
   override func feed(_ f: _ApxFingers) {
     if isDone { return }
     base.feed(f)
@@ -226,6 +231,8 @@ final class _ApxSequenced<A, B>: _ApxMachine<SequenceGesture<A, B>.Value> where 
   private var told = 0
   init(_ x: _ApxMachine<A.Value>, _ y: _ApxMachine<B.Value>) { a = x; b = y }
   override var isTentative: Bool { a.stage != .ended && a.isTentative }
+  /// A press that was long enough has the finger for the movement that follows.
+  override var isByMovement: Bool { a.taps > 0 ? b.isByMovement : a.isByMovement }
   override var due: Double? { a.stage == .ended ? b.due : a.due }
   override func feed(_ f: _ApxFingers) {
     if isDone { return }
@@ -247,6 +254,7 @@ final class _ApxTogether<A, B>: _ApxMachine<SimultaneousGesture<A, B>.Value> whe
   init(_ x: _ApxMachine<A.Value>, _ y: _ApxMachine<B.Value>) { a = x; b = y }
   private func firm<T>(_ m: _ApxMachine<T>) -> Bool { m.stage == .ended || (m.stage == .active && !m.isTentative) }
   override var isTentative: Bool { !firm(a) && !firm(b) }
+  override var isByMovement: Bool { (firm(a) || firm(b)) && (!firm(a) || a.isByMovement) && (!firm(b) || b.isByMovement) }
   override var due: Double? { [a.due, b.due].compactMap { $0 }.min() }
   override var taps: Int { max(a.taps, b.taps) }
   override func feed(_ f: _ApxFingers) {
@@ -268,6 +276,7 @@ final class _ApxEither<A, B>: _ApxMachine<ExclusiveGesture<A, B>.Value> where A:
   init(_ x: _ApxMachine<A.Value>, _ y: _ApxMachine<B.Value>) { a = x; b = y }
   /// Also once the first has failed while the second has not decided: what the first said claims nothing for that one.
   override var isTentative: Bool { a.stage == .failed ? b.stage == .possible || b.isTentative : a.isTentative }
+  override var isByMovement: Bool { a.stage == .failed ? b.isByMovement : a.isByMovement }
   override var due: Double? { [a.due, b.due].compactMap { $0 }.min() }
   override var taps: Int { max(a.taps, b.taps) }
   override func feed(_ f: _ApxFingers) {

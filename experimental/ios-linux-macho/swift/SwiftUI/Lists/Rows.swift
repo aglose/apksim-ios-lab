@@ -109,8 +109,10 @@ final class _ApxRowReader {
     while true {
       if let i = top as? _ApxNamed { pending.append(i.name) }
       if let s = top as? _ApxSectionNode { return section(s, w) }
-      if top is _ApxSectionActionsNode {
-        actions.append(top.children[1]); read(top.children[0], w); actions.removeLast()
+      if let a = top as? _ApxSectionActionsNode {
+        acting.append(Around(node: a, wraps: w)); read(a.children[0], w)
+        if acting.last!.hasLoose || !acting.last!.hasSections { readActions(acting.count - 1) }
+        acting.removeLast(); a.hasAll()
         return
       }
       if let s = top as? _ApxRowSource { return rows(s, w) }
@@ -119,7 +121,7 @@ final class _ApxRowReader {
       top = top.children[0]
     }
     if top.children.isEmpty || (top.elements.count == 1 && top.elements[0] === top) {
-      if !n.elements.isEmpty { let s = slot(n, w); first(s); last.rows.append(s) }
+      if !n.elements.isEmpty { let s = slot(n, w); first(s); add([s]) }
     } else { for c in top.children { read(c, w) } }
   }
   /// One view, whatever is around it: its slot begins at the outermost modifier, whose `onAppear` or `task` goes with the row.
@@ -128,13 +130,32 @@ final class _ApxRowReader {
     if n.children.isEmpty || !(n is _ApxRowWrapper) && n.elements.first === n { return true }
     return n.children.count == 1 && isAlone(n.children[0])
   }
-  /// Of `sectionActions` around what is being read, the outermost first.
-  private var actions: [_ApxNode] = []
+  /// The `sectionActions` around what is being read, the outermost first, up to the section that it is in.
+  private struct Around { let node: _ApxSectionActionsNode, wraps: [_ApxRowWrapper]; var hasLoose = false, hasSections = false, runs = 0 }
+  private var acting: [Around] = []
+  private func add(_ s: [_ApxSlot]) {
+    if s.isEmpty { return }
+    last.rows.append(contentsOf: s)
+    for i in acting.indices { acting[i].hasLoose = true }
+  }
+  /// Those of views without a section of their own: after them.
+  private func readActions(_ i: Int) {
+    let a = acting[i]; acting[i].hasLoose = false; acting[i].runs += 1
+    readActions([a], nil)
+  }
+  /// UNDOCUMENTED: a section among the actions is one more, without these.
+  private func readActions(_ all: [Around], _ s: _ApxNode?) {
+    let was = acting; acting = []
+    for a in all.reversed() { read(a.node.actions(of: s, loose: a.runs), a.wraps) }
+    acting = was
+  }
   private func section(_ s: _ApxSectionNode, _ w: [_ApxRowWrapper]) {
-    let made = _ApxRowSection(s, w)
+    for i in acting.indices.reversed() where acting[i].hasLoose { readActions(i) }
+    for i in acting.indices { acting[i].hasSections = true }
+    let made = _ApxRowSection(s, w), outside = acting
     sections.append(made); isIn = true
     made.header = plain(s.children[0], w); first(made.header.first)
-    if s.showsRows { read(s.children[1], w); for a in actions.reversed() { read(a, w) } }
+    if s.showsRows { acting = []; read(s.children[1], w); readActions(outside, s); acting = outside }
     made.footer = plain(s.children[2], w)
     isIn = false
   }
@@ -157,7 +178,7 @@ final class _ApxRowReader {
     nextSources[id] = Known(source: s, version: s.rowsVersion, wraps: wraps, slots: slots)
     // The first row tells what the rows are: a section each, more rows, or a row.
     if !open.contains(id), let first = slots.first, isStructure(first.make()) { open.insert(id) }
-    if open.contains(id) { for r in slots { read(r.make(), w) } } else { first(slots.first); last.rows.append(contentsOf: slots) }
+    if open.contains(id) { for r in slots { read(r.make(), w) } } else { first(slots.first); add(slots) }
   }
   private func isStructure(_ n: _ApxNode) -> Bool {
     if n is _ApxSectionNode || n is _ApxSectionActionsNode || n is _ApxRowSource { return true }

@@ -33,6 +33,10 @@
 @implementation UINavigationButton
 @end
 
+// What UIKit does not tell a delegate: SwiftUI's searchSelection asks for it.
+@protocol ApxSearchBarSelection
+- (void)_apxSearchBarDidChangeSelection:(UISearchBar *)bar;
+@end
 @interface UISearchBar () <UITextFieldDelegate>
 @end
 @implementation UISearchBar {
@@ -316,6 +320,10 @@ FORWARD(BOOL, enablesReturnKeyAutomatically, setEnablesReturnKeyAutomatically)
 - (void)textFieldDidEndEditing:(UITextField *)field {
   id<UISearchBarDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(searchBarTextDidEndEditing:)]) [d searchBarTextDidEndEditing:self];
+}
+- (void)textFieldDidChangeSelection:(UITextField *)field {
+  id d = _delegate;
+  if ([d respondsToSelector:@selector(_apxSearchBarDidChangeSelection:)]) [d _apxSearchBarDidChangeSelection:self];
 }
 - (BOOL)textField:(UITextField *)field shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)text {
   id<UISearchBarDelegate> d = _delegate;

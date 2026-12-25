@@ -3,7 +3,6 @@
 import Foundation
 #if canImport(UIKit)
 import CoreGraphics
-import CoreText
 import UIKit
 #endif
 
@@ -178,7 +177,7 @@ final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
   /// How much higher the first line is than its font.
   var rise: CGFloat = 0
   /// In place of the label: `textRenderer`.
-  var drawing: _ApxTextDrawing?, canvas: _ApxTextCanvas?, room = UIEdgeInsets.zero
+  var drawing: _ApxTextDrawing?, canvas: _ApxTextCanvas?, room = UIEdgeInsets.zero, known: Text.Layout?
   override func layoutSubviews() { super.layoutSubviews(); place() }
 
   override func sizeThatFits(_ z: CGSize) -> CGSize {
@@ -198,14 +197,7 @@ final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
       }
       return
     }
-    c.beginTransparencyLayer(auxiliaryInfo: nil)
-    super.drawText(in: at(r))
-    c.setBlendMode(.sourceIn)
-    c.beginTransparencyLayer(auxiliaryInfo: nil)
-    c.setBlendMode(.normal)
-    painted!.paint(CGPath(rect: bounds, transform: nil), nil, FillStyle(), in: c, box: bounds, traitCollection)
-    c.endTransparencyLayer()
-    c.endTransparencyLayer()
+    painted!.paint(through: { super.drawText(in: at(r)) }, in: c, bounds, traitCollection)
   }
   /// A text with more room than it has lines begins at the top.
   private func at(_ r: CGRect) -> CGRect {
@@ -223,21 +215,36 @@ final class _ApxTextLabel: UILabel, UIGestureRecognizerDelegate {
   /// Only a link takes a touch: what the text stands in gets the others.
   override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { super.point(inside: p, with: e) && (open == nil || copying != nil || link(at: p) != nil) }
   private func link(at p: CGPoint) -> URL? {
-    guard let text = attributedText, text.length > 0, bounds.width > 0 else { return nil }
-    let frame = CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(text), CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: bounds.width + 0.5, height: 1e5), transform: nil), nil)
-    let lines = CTFrameGetLines(frame) as! [CTLine]
-    if lines.isEmpty { return nil }
-    let i = Int(p.y / (bounds.height / CGFloat(lines.count)))
-    guard lines.indices.contains(i) else { return nil }
-    let w = CGFloat(CTLineGetTypographicBounds(lines[i], nil, nil, nil)), x = p.x - (textAlignment == .center ? (bounds.width - w) / 2 : textAlignment == .right ? bounds.width - w : 0)
-    if x < 0 || x > w { return nil }
-    let n = CTLineGetStringIndexForPosition(lines[i], CGPoint(x: x, y: 0))
-    // The index is that of the nearest gap between two letters.
-    for k in [n, n - 1] where k >= 0 && k < text.length {
-      let from = CTLineGetOffsetForStringIndex(lines[i], k, nil), to = CTLineGetOffsetForStringIndex(lines[i], k + 1, nil)
-      if x >= min(from, to) - 0.5, x <= max(from, to) + 0.5, let u = text.attribute(.apxLink, at: k, effectiveRange: nil) as? URL { return u }
+    guard isRich, let text = attributedText, text.length > 0 else { return nil }
+    // As it is drawn: a line that the label cuts is one line to it, but the end of a paragraph to a style that cuts.
+    guard let t = laidText() else { return nil }
+    let h = t.manager.usedRect(for: t.container).height, y = p.y - (leastLines > 0 ? 0 : max(0, (bounds.height - h) / 2))
+    var found: URL?
+    t.manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: text.length)) { line, _, _, r, stop in
+      guard y >= line.minY, y < line.maxY else { return }
+      stop.pointee = true
+      text.enumerateAttribute(.apxLink, in: r) { u, part, stop in
+        guard let u = u as? URL else { return }
+        for l in t.letters(part) {
+          let b = t.manager.boundingRect(forGlyphRange: l, in: t.container)
+          if p.x >= b.minX - 0.5, p.x <= b.maxX + 0.5 { found = u; stop.pointee = true; return }
+        }
+      }
     }
-    return nil
+    return found
+  }
+}
+extension _ApxFill {
+  /// In place of the colors of what `draw` draws, as on `box`.
+  func paint(through draw: () -> Void, in c: CGContext, _ box: CGRect, _ t: UITraitCollection) {
+    c.beginTransparencyLayer(auxiliaryInfo: nil)
+    draw()
+    c.setBlendMode(.sourceIn)
+    c.beginTransparencyLayer(auxiliaryInfo: nil)
+    c.setBlendMode(.normal)
+    paint(CGPath(rect: box, transform: nil), nil, FillStyle(), in: c, box: box, t)
+    c.endTransparencyLayer()
+    c.endTransparencyLayer()
   }
 }
 extension Image.Scale { var symbolScale: UIImage.SymbolScale { switch self { case .small: .small; case .medium: .medium; case .large: .large } } }

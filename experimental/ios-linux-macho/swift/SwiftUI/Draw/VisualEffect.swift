@@ -47,7 +47,7 @@ extension _ApxEffect {
   func show(steps: [_ApxVisualStep], _ size: CGSize) {
     var t = CATransform3DIdentity, alpha = 1.0, filters: [Any] = []
     let center = CGPoint(x: size.width / 2, y: size.height / 2)
-    let e = context.environment, side: CGFloat = e.layoutDirection == .rightToLeft ? -1 : 1
+    let e = context.environment
     func around(_ a: UnitPoint, _ m: CATransform3D) -> CATransform3D {
       let a = e.seen(a)
       let x = a.x * size.width - center.x, y = a.y * size.height - center.y
@@ -56,7 +56,8 @@ extension _ApxEffect {
     for s in steps {
       switch s {
       case .opacity(let o): alpha *= max(0, min(1, o))
-      case .offset(let o): t = CATransform3DConcat(t, CATransform3DMakeTranslation(o.width * side, o.height, 0))
+      // UNDOCUMENTED: to the right from right to left too, as `offset` of a view, and as the frames of the proxy that it is reckoned from.
+      case .offset(let o): t = CATransform3DConcat(t, CATransform3DMakeTranslation(o.width, o.height, 0))
       case .scale(let z, let a): t = CATransform3DConcat(t, around(a, CATransform3DMakeScale(z.width, z.height, 1)))
       case .rotation(let r, let a): t = CATransform3DConcat(t, around(a, CATransform3DMakeRotation(CGFloat(r), 0, 0, 1)))
       case .turn(let r, let x, let a, let z, let p):
