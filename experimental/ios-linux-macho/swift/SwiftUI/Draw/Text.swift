@@ -98,6 +98,7 @@ import UIKit
   }
   /// The characters alone, for a title of a bar, an alert, a menu.
   func string(_ e: EnvironmentValues) -> String { shown(e).map(\.string).joined() }
+  public func _apxString(in e: EnvironmentValues) -> String { string(e) }
 }
 /// What is said about a font from outside of it.
 struct _ApxFontChanges: Equatable {

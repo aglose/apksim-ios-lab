@@ -5,7 +5,8 @@ is a macro that only Xcode has. From Xcode 16.4, 26.3 and 27.2 there are 104 pac
 pass, and the 4 of LayoutProbe have no check there and are for `tests/layouts.py`. `.github/workflows/ios-swift-fixtures.yml` runs Xcode on a Mac
 (started by hand, or by a push that changes this folder) and keeps the unsigned `.ipa` files as the artifact `swift-fixtures`. Put them into
 `build/swift-fixtures/`, and `python3 tests/run.py Counter-ios15` runs one, without a name all of them. On a Mac:
-`python3 build.py [NAME...] --targets 15.0 17.0`. An app is built once for each deployment target that it can have, as the compiler
+`python3 build.py [NAME...] --targets 15.0 17.0`. An app is built once for each deployment target that it can have (CheckCharts, which needs a
+newer one, for iOS 18: it has not been built with Xcode yet), as the compiler
 calls other functions of the system's libraries for each. Counter and Layouts are built in Debug too (`Counter-ios15-debug.ipa`): such a
 build calls much that an optimized one has inside.
 
@@ -38,6 +39,7 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | CheckEffects | 17 | `colorEffect`, `distortionEffect`, `layerEffect` and a shader as a style, each on a view |
 | ShaderMaths, ShaderTextures, ShaderSamplers, ShaderBorders, ShaderStages | 15 | Shaders that each use one function, method, property or attribute of the language, to see what Xcode makes of it; five apps, as one mistake takes a whole library |
 | MetalNumbers | 15 | The numbers of Metal's enumerations and the sizes of its structures against those of our headers |
+| CheckCharts | 18 | Swift Charts: 43 pages with all marks, axes, scales, selection, scrolling, gestures, plots of functions |
 | Ledger | 15 | Core Data: `NSManagedObject`, a background context, `@FetchRequest` |
 | Todo | 17 | `@Observable`, `@Bindable`, `NavigationStack` with a path, form controls, `Grid`, swipe actions, error alerts |
 | Layouts | 17 | `Layout`, `PreferenceKey`, `ViewModifier`, `Shape`, styles, `Canvas`, gestures, animations, `AsyncImage`, UIKit views |
