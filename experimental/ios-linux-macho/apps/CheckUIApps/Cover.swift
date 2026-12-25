@@ -73,3 +73,15 @@ struct Bars: View {
     }
   }
 }
+
+/// On its way out and in, what `blurReplace` changes has soft edges.
+struct Replace: View {
+  @State private var isBlue = false
+  var body: some View {
+    ZStack {
+      if isBlue { Color.blue.frame(width: 200, height: 200).transition(.blurReplace) } else { Color.red.frame(width: 200, height: 200).transition(.blurReplace) }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .overlay(alignment: .bottom) { Button("Swap") { withAnimation(.linear(duration: 3)) { isBlue.toggle() } } }
+  }
+}

@@ -116,7 +116,16 @@ def bars(app):
         assert now == where, f"the items are not where they were: {where} {now}"
 
 
+def replace(app):
+    page(app, "Replace")
+    a, b, c, d = app.wait_text("Swap").rect
+    app.cmd(f"tap {(a + c) // 2} {(b + d) // 2}")
+    app.wait_for("a soft edge on the way", lambda: len(app.region(0, 850, 400, 851)) > 12)
+    app.settle()
+    assert len(app.region(0, 850, 400, 851)) < 6, "blurred for good"
+
+
 def check(app):
     app.wait_text("page none")
-    for f in (tokens, columns, history, cover, beneath, square, bars):
+    for f in (tokens, columns, history, cover, beneath, square, bars, replace):
         f(app)

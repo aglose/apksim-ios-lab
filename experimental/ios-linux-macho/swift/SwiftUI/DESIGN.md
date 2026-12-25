@@ -211,6 +211,7 @@ kernel without the runner.
 | **2, done** | lists, forms, `NavigationView`, sheet, alert, lazy grid, `AppStorage`, focus, search | `Classic`, `Quotes`; `CheckUILists`, `CheckUINavigation`, `CheckUIControls`, `CheckUIText` |
 | **3, done** | layouts, shapes, styles, gestures, animation, transitions, `Canvas`, pictures, UIKit views | `Layouts`; `CheckUILayout`, `CheckUIDraw`, `CheckUIMotion` |
 | **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUIBetween` |
+| **six apps** | written from the documentation, without a look at this library, each several screens: mail, shop, habits on Core Data, chat, music, places in three languages. What they showed to be wrong has a page each in `CheckUIApps` | `Courier`, `Storefront`, `Streaks`, `Parlor`, `Turntable`, `Wayfarer`; `CheckUIApps` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
 LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,

@@ -85,7 +85,7 @@ public struct AsymmetricTransition<Insertion: Transition, Removal: Transition>: 
                        content: _ApxTransitionView(transition: insertion, phase: phase == .didDisappear ? .identity : phase, content: content))
   }
 }
-/// Blurred, smaller and transparent. UNDOCUMENTED: by how much. The blur is not drawn, which a gap says.
+/// Blurred, smaller and transparent. UNDOCUMENTED: by how much.
 public struct BlurReplaceTransition: Transition {
   public struct Configuration: Equatable, Sendable {
     let up: Bool
@@ -94,7 +94,9 @@ public struct BlurReplaceTransition: Transition {
   public var configuration: Configuration
   public init(configuration: Configuration) { self.configuration = configuration }
   public func body(content: Content, phase: TransitionPhase) -> some View {
-    if !phase.isIdentity { _apxGap("the blur of BlurReplaceTransition") }
+#if canImport(UIKit)
+    let content = content.blur(radius: phase.isIdentity ? 0 : 10)   // the native tests are built without effects
+#endif
     return content.modifier(_ApxMotion(opacity: phase.isIdentity ? 1 : 0, scale: phase.isIdentity ? 1 : configuration.up && phase == .didDisappear ? 1.2 : 0.8))
   }
 }

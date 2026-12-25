@@ -126,7 +126,7 @@ Objective-C, and the unit of the clock that timers use.
   **SwiftUI apps that Xcode built run**: all our fixtures from Xcode 16.4, 26.3 and 27.2, for iOS 15 and 17, pass their checks: HelloUI, Counter,
   Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
-  check each area. Of twelve published apps, unmodified, seven show their interface and can
+  check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. Of twelve published apps, unmodified, seven show their interface and can
   be used on several pages, five in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision. Pictures are
   not a phone's to the pixel. The layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, was
   never tried (`swift/fixtures/README.md`).

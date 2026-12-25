@@ -14,6 +14,7 @@ struct Pages: View {
       case "Columns": Columns()
       case "Cover": Cover()
       case "Bars": Bars()
+      case "Replace": Replace()
       case "Beneath": Beneath()
       case "Square": Square()
       case "History": NavigationStack { HistoryStart() }
