@@ -133,13 +133,7 @@ V(AVVideoProfileLevelH264HighAutoLevel, "H264_High_AutoLevel") V(AVVideoH264Entr
 V(AVVideoH264EntropyModeCAVLC, "CAVLC") V(AVVideoH264EntropyModeCABAC, "CABAC")
 
 // ---- Playback ----
-K(AVPlayerWaitingToMinimizeStallsReason) K(AVPlayerWaitingWhileEvaluatingBufferingRateReason)
-K(AVPlayerWaitingWithNoItemToPlayReason) K(AVPlayerWaitingForCoordinatedPlaybackReason)
-K(AVPlayerWaitingDuringInterstitialEventReason) K(AVPlayerRateDidChangeReasonKey)
-K(AVPlayerRateDidChangeOriginatingParticipantKey) K(AVPlayerRateDidChangeReasonSetRateCalled)
-K(AVPlayerRateDidChangeReasonSetRateFailed) K(AVPlayerRateDidChangeReasonAudioSessionInterrupted)
-K(AVPlayerRateDidChangeReasonAppBackgrounded) K(AVPlayerItemTimeJumpedOriginatingParticipantKey)
-K(AVPlayerItemTrackVideoFieldModeDeinterlaceFields) K(AVPlayerRateDidChangeNotification)
+K(AVPlayerItemTimeJumpedOriginatingParticipantKey) K(AVPlayerItemTrackVideoFieldModeDeinterlaceFields)
 K(AVPlayerEligibleForHDRPlaybackDidChangeNotification) K(AVPlayerAvailableHDRModesDidChangeNotification)
 K(AVPlayerItemRecommendedTimeOffsetFromLiveDidChangeNotification) K(AVPlayerItemMediaSelectionDidChangeNotification)
 K(AVContentKeySystemFairPlayStreaming) K(AVContentKeySystemClearKey) K(AVContentKeySystemAuthorizationToken)

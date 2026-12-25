@@ -1,0 +1,437 @@
+// Assets and their tracks: what the headers of a file say. Nothing here decodes a sample.
+#import "AVPlayer_Private.h"
+#import "AudioFile_Private.h"
+#import "MediaSource.h"
+
+NSString *const AVURLAssetPreferPreciseDurationAndTimingKey = @"AVURLAssetPreferPreciseDurationAndTimingKey";
+AVMediaType const AVMediaTypeVideo = @"vide", AVMediaTypeAudio = @"soun", AVMediaTypeText = @"text", AVMediaTypeMetadata = @"meta", AVMediaTypeMuxed = @"muxx";
+AVFileType const AVFileTypeQuickTimeMovie = @"com.apple.quicktime-movie", AVFileTypeMPEG4 = @"public.mpeg-4",
+                 AVFileTypeAppleM4A = @"com.apple.m4a-audio", AVFileTypeAppleM4V = @"com.apple.m4v-video",
+                 AVFileTypeWAVE = @"com.microsoft.waveform-audio", AVFileTypeCoreAudioFormat = @"com.apple.coreaudio-format",
+                 AVFileTypeAIFF = @"public.aiff-audio", AVFileTypeMPEGLayer3 = @"public.mp3";
+
+NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why) {
+  return [NSError errorWithDomain:AVFoundationErrorDomain code:code
+                         userInfo:@{NSLocalizedDescriptionKey : what, NSLocalizedFailureReasonErrorKey : why}];
+}
+NSString *ApxMediaCode(uint32_t code) {
+  char s[5] = {0};
+  for (int i = 0; i < 4; i++) {
+    char c = (char)(code >> (24 - i * 8));
+    s[i] = c >= ' ' && c < 127 ? c : '?';
+  }
+  return @(s);
+}
+void ApxOnMainNow(void (^block)(void)) {
+  if (apx_is_main_thread()) block();
+  else ApxOnMain(block);
+}
+
+// ---- Codecs: what a phone plays, whether or not something here could ----
+static NSString *pictureCodec(uint32_t code) {
+  switch (code) {
+    case 'avc1': case 'avc3': return @"H.264";
+    case 'hvc1': case 'hev1': case 'dvh1': case 'dvhe': return @"HEVC";
+    case 'mp4v': return @"MPEG-4 Visual";
+    case 'jpeg': return @"Motion JPEG";
+    default: return nil;
+  }
+}
+static BOOL knowsSound(UInt32 format) {
+  switch (format) {
+    case kAudioFormatMPEG4AAC: case kAudioFormatMPEGLayer3: case kAudioFormatAppleLossless: case kAudioFormatFLAC: case kAudioFormatLinearPCM:
+    case kAudioFormatULaw: case kAudioFormatALaw: case kAudioFormatAppleIMA4: case kAudioFormatAC3: case kAudioFormatEnhancedAC3: return YES;
+    default: return NO;
+  }
+}
+
+@implementation AVAssetTrack {
+  ApxMediaTrack _t;  // without the pointers in it
+  NSString *_tag;
+  NSData *_config;
+  CMTime _length;
+  NSArray *_formats;
+}
+- (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale {
+  if ((self = [super init])) {
+    _asset = asset;
+    _t = *t;
+    _tag = t->tag ? [NSString stringWithUTF8String:t->tag] : nil;
+    _config = t->config ? [NSData dataWithBytes:t->config length:t->configSize] : nil;
+    _t.tag = NULL;
+    _t.config = NULL;
+    _length = CMTimeMakeWithSeconds(t->seconds, scale);
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)error {  // who has the track has all of it
+  if (error) *error = nil;
+  return AVKeyValueStatusLoaded;
+}
+- (void)loadValuesAsynchronouslyForKeys:(NSArray *)keys completionHandler:(void (^)(void))handler {
+  if (handler) dispatch_async(dispatch_get_global_queue(0, 0), handler);
+}
+- (CMPersistentTrackID)trackID { return (CMPersistentTrackID)_t.id; }
+- (AVMediaType)mediaType { return ApxMediaCode(_t.kind); }
+- (NSString *)_apxCodec { return pictureCodec(_t.codec) ?: ApxMediaCode(_t.codec); }
+- (BOOL)_apxEncrypted { return _t.encrypted; }
+- (BOOL)isPlayable {
+  if (_t.encrypted) return NO;
+  return _t.kind == 'vide' ? pictureCodec(_t.codec) != nil : _t.kind == 'soun' ? knowsSound(ApxAudioFormatOf(&_t)) : YES;
+}
+- (BOOL)isDecodable { return NO; }
+- (BOOL)isEnabled { return _t.enabled; }
+- (BOOL)isSelfContained { return YES; }
+- (long long)totalSampleDataLength { return (long long)_t.bytes; }
+- (BOOL)hasMediaCharacteristic:(AVMediaCharacteristic)c {
+  if ([c isEqual:AVMediaCharacteristicVisual]) return _t.kind == 'vide' || _t.kind == 'sbtl' || _t.kind == 'clcp' || _t.kind == 'text';
+  if ([c isEqual:AVMediaCharacteristicAudible]) return _t.kind == 'soun';
+  if ([c isEqual:AVMediaCharacteristicLegible]) return _t.kind == 'sbtl' || _t.kind == 'clcp' || _t.kind == 'text';
+  return [c isEqual:AVMediaCharacteristicFrameBased] && _t.kind == 'vide';
+}
+- (CMTimeRange)timeRange { return CMTimeRangeMake(kCMTimeZero, _length); }
+- (CMTimeScale)naturalTimeScale { return (CMTimeScale)MIN(_t.timescale, INT32_MAX); }
+- (double)_apxOwnSeconds { return _t.timescale && _t.ticks > 0 ? _t.ticks / (double)_t.timescale : 0; }
+- (float)estimatedDataRate { return self._apxOwnSeconds > 0 ? _t.bytes * 8 / self._apxOwnSeconds : 0; }
+- (NSString *)languageCode { return _t.language[0] ? @(_t.language) : nil; }
+- (NSString *)extendedLanguageTag { return _tag; }
+- (CGSize)naturalSize {
+  if (_t.kind != 'vide') return CGSizeMake(_t.width, _t.height);
+  return _t.width > 0 && _t.height > 0 ? CGSizeMake(_t.width, _t.height) : CGSizeMake(_t.codedWidth, _t.codedHeight);
+}
+- (CGAffineTransform)preferredTransform {
+  const double *m = _t.matrix;
+  return CGAffineTransformMake(m[0], m[1], m[2], m[3], m[4], m[5]);
+}
+- (float)preferredVolume { return _t.volume; }
+- (float)nominalFrameRate { return _t.kind == 'vide' && self._apxOwnSeconds > 0 ? _t.samples / self._apxOwnSeconds : 0; }
+- (CMTime)minFrameDuration {
+  return _t.kind == 'vide' && _t.shortest && self.naturalTimeScale ? CMTimeMake(_t.shortest, self.naturalTimeScale) : kCMTimeInvalid;
+}
+- (BOOL)requiresFrameReordering { return _t.reorders; }
+- (NSArray *)formatDescriptions {
+  @synchronized(self) {
+    if (_formats) return _formats;
+    CMFormatDescriptionRef d = NULL;
+    if (_t.kind == 'vide') {
+      NSDictionary *more = _config ? @{(__bridge id)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms : @{ApxMediaCode(_t.configKind) : _config}} : nil;
+      CMVideoFormatDescriptionCreate(NULL, _t.codec, _t.codedWidth, _t.codedHeight, (__bridge CFDictionaryRef)more, &d);
+    } else if (_t.kind == 'soun') {
+      AudioStreamBasicDescription a = {.mSampleRate = _t.rate, .mFormatID = ApxAudioFormatOf(&_t), .mChannelsPerFrame = _t.channels};
+      if (a.mFormatID == kAudioFormatLinearPCM) {
+        a.mBitsPerChannel = _t.bits;
+        a.mFramesPerPacket = 1;
+        a.mBytesPerFrame = a.mBytesPerPacket = (_t.bits + 7) / 8 * _t.channels;
+        a.mFormatFlags = kAudioFormatFlagIsPacked | (_t.isFloat ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger) |
+                         (_t.bigEndian ? kAudioFormatFlagIsBigEndian : 0);
+      } else {
+        a.mFramesPerPacket = a.mFormatID == kAudioFormatMPEG4AAC ? 1024 : a.mFormatID == kAudioFormatMPEGLayer3 ? 1152 : 0;
+      }
+      CMAudioFormatDescriptionCreate(NULL, &a, 0, NULL, _config.length, _config.bytes, NULL, &d);
+    } else {
+      CMFormatDescriptionCreate(NULL, _t.kind, _t.codec, NULL, &d);
+    }
+    _formats = d ? @[ CFBridgingRelease(d) ] : @[];
+    return _formats;
+  }
+}
+- (NSString *)description {
+  return [NSString stringWithFormat:@"<%@: %p, trackID = %d, mediaType = %@>", self.class, self, self.trackID, self.mediaType];
+}
+@end
+
+// ---- AVAsset ----
+@implementation AVAsset
++ (instancetype)assetWithURL:(NSURL *)url { return (id)[[AVURLAsset alloc] initWithURL:url options:nil]; }
+- (instancetype)init {
+  if ((self = [super init])) {
+    _change = [NSCondition new];
+    _duration = kCMTimeZero;
+    _tracks = @[];
+    _waiting = [NSMutableArray array];
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (void)_apxRead { [self _apxEnd:AVKeyValueStatusLoaded error:nil]; }
+- (void)_apxLoad:(dispatch_block_t)done {
+  [_change lock];
+  BOOL over = _state > AVKeyValueStatusLoading, begin = _state == AVKeyValueStatusUnknown;
+  if (!over && done) [_waiting addObject:done];
+  if (begin) _state = AVKeyValueStatusLoading;
+  [_change unlock];
+  if (over && done) done();
+  if (begin) apx_worker(readAsset, (void *)CFBridgingRetain(self));
+}
+static void readAsset(void *asset) {
+  @autoreleasepool {
+    [(AVAsset *)CFBridgingRelease(asset) _apxRead];
+  }
+}
+- (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error {
+  [_change lock];
+  NSArray *told = _waiting;
+  if (_state <= AVKeyValueStatusLoading) {
+    _error = error;
+    _state = state;
+    _waiting = nil;
+  } else {
+    told = nil;
+  }
+  [_change broadcast];
+  [_change unlock];
+  for (dispatch_block_t block in told) block();
+}
+- (BOOL)_apxWait {
+  [self _apxLoad:nil];
+  [_change lock];
+  while (_state <= AVKeyValueStatusLoading) [_change wait];
+  BOOL fine = _state == AVKeyValueStatusLoaded;
+  [_change unlock];
+  return fine;
+}
+- (CMTime)duration { return [self _apxWait] ? _duration : kCMTimeZero; }
+- (float)preferredRate { return 1; }
+- (float)preferredVolume { return 1; }
+- (CGAffineTransform)preferredTransform { return CGAffineTransformIdentity; }
+- (BOOL)providesPreciseDurationAndTiming { return YES; }
+- (NSArray *)tracks { return [self _apxWait] ? _tracks : @[]; }
+- (NSArray *)_apxTracks:(BOOL (^)(AVAssetTrack *))fits {
+  NSArray *all = self.tracks;
+  return [all objectsAtIndexes:[all indexesOfObjectsPassingTest:^BOOL(id t, NSUInteger i, BOOL *stop) { return fits(t); }]];
+}
+- (AVAssetTrack *)trackWithTrackID:(CMPersistentTrackID)number {
+  return [self _apxTracks:^(AVAssetTrack *t) { return (BOOL)(t.trackID == number); }].firstObject;
+}
+- (NSArray *)tracksWithMediaType:(AVMediaType)type {
+  return [self _apxTracks:^(AVAssetTrack *t) { return [t.mediaType isEqual:type]; }];
+}
+- (NSArray *)tracksWithMediaCharacteristic:(AVMediaCharacteristic)c {
+  return [self _apxTracks:^(AVAssetTrack *t) { return [t hasMediaCharacteristic:c]; }];
+}
+- (void)_apxGive:(void (^)(id, NSError *))handler value:(id (^)(void))value {  // UNDOCUMENTED: on which queue
+  [self _apxLoad:^{
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      if (self->_state == AVKeyValueStatusLoaded) handler(value(), nil);
+      else handler(nil, self->_error);
+    });
+  }];
+}
+- (void)loadTrackWithTrackID:(CMPersistentTrackID)number completionHandler:(void (^)(AVAssetTrack *, NSError *))handler {
+  [self _apxGive:handler value:^{ return [self trackWithTrackID:number]; }];
+}
+- (void)loadTracksWithMediaType:(AVMediaType)type completionHandler:(void (^)(NSArray<AVAssetTrack *> *, NSError *))handler {
+  [self _apxGive:handler value:^{ return [self tracksWithMediaType:type]; }];
+}
+- (void)loadTracksWithMediaCharacteristic:(AVMediaCharacteristic)c completionHandler:(void (^)(NSArray<AVAssetTrack *> *, NSError *))handler {
+  [self _apxGive:handler value:^{ return [self tracksWithMediaCharacteristic:c]; }];
+}
+- (BOOL)isPlayable { return [self _apxWait] && !_problem && _tracks.count; }
+- (BOOL)isReadable { return NO; }  // there is no AVAssetReader
+- (BOOL)isExportable { return NO; }
+- (BOOL)isComposable { return NO; }
+- (BOOL)hasProtectedContent {
+  for (AVAssetTrack *t in self.tracks) if (t._apxEncrypted) return YES;
+  return NO;
+}
+- (BOOL)containsFragments { return NO; }
+- (void)cancelLoading {}
+- (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)error {
+  [_change lock];
+  AVKeyValueStatus state = _state;
+  if (error) *error = _error;
+  [_change unlock];
+  return state;
+}
+- (void)loadValuesAsynchronouslyForKeys:(NSArray *)keys completionHandler:(void (^)(void))handler {
+  handler = [handler copy];
+  [self _apxLoad:^{
+    if (handler) dispatch_async(dispatch_get_global_queue(0, 0), handler);
+  }];
+}
+- (AVAssetTrack *)_apxPicture {
+  for (AVAssetTrack *t in _tracks) if (t.isEnabled && [t.mediaType isEqual:AVMediaTypeVideo]) return t;
+  return nil;
+}
+- (NSString *)_apxPictureName {
+  AVAssetTrack *t = self._apxPicture;
+  return t ? [NSString stringWithFormat:@"%@ %gx%g", t._apxCodec, t.naturalSize.width, t.naturalSize.height] : nil;
+}
+- (CGSize)_apxPictureSize {
+  AVAssetTrack *t = self._apxPicture;
+  if (!t) return CGSizeZero;
+  CGRect r = CGRectApplyAffineTransform((CGRect){CGPointZero, t.naturalSize}, t.preferredTransform);
+  return r.size;
+}
+@end
+
+// ---- AVURLAsset ----
+static NSError *cannotOpen(BOOL damaged) {
+  return damaged ? ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged.")
+                 : ApxMediaError(AVErrorFileFormatNotRecognized, @"Cannot Open", @"This media format is not supported.");
+}
+static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return [(__bridge ApxMediaSource *)source readAt:at into:to length:n]; }
+
+@implementation AVURLAsset {
+  NSDictionary *_options;
+  ApxMediaSource *_source;
+}
++ (NSArray *)audiovisualTypes {
+  return @[ AVFileTypeMPEG4, AVFileTypeAppleM4V, AVFileTypeAppleM4A, AVFileTypeQuickTimeMovie, AVFileTypeMPEGLayer3, AVFileTypeWAVE,
+            AVFileTypeAIFF, AVFileTypeAIFC, AVFileTypeCoreAudioFormat, @"public.aac-audio", @"org.xiph.flac" ];
+}
++ (NSArray *)audiovisualMIMETypes {
+  return @[ @"video/mp4", @"video/x-m4v", @"video/quicktime", @"audio/mp4", @"audio/x-m4a", @"audio/mpeg", @"audio/mp3", @"audio/aac", @"audio/aacp",
+            @"audio/wav", @"audio/x-wav", @"audio/aiff", @"audio/x-aiff", @"audio/x-caf", @"audio/flac" ];
+}
++ (BOOL)isPlayableExtendedMIMEType:(NSString *)type {  // `video/mp4; codecs="avc1.42E01E, mp4a.40.2"`
+  NSArray *parts = [type componentsSeparatedByString:@";"];
+  NSCharacterSet *around = [NSCharacterSet characterSetWithCharactersInString:@" \"'"];
+  if (![self.audiovisualMIMETypes containsObject:[[parts.firstObject stringByTrimmingCharactersInSet:around] lowercaseString]]) return NO;
+  for (NSUInteger i = 1; i < parts.count; i++) {
+    NSString *part = [parts[i] stringByTrimmingCharactersInSet:around];
+    if (![part.lowercaseString hasPrefix:@"codecs="]) continue;
+    for (NSString *one in [[part substringFromIndex:7] componentsSeparatedByString:@","]) {
+      NSString *codec = [[one stringByTrimmingCharactersInSet:around] componentsSeparatedByString:@"."].firstObject;
+      const char *c = codec.UTF8String;
+      if (codec.length != 4) return NO;
+      ApxMediaTrack t = {.codec = (uint32_t)c[0] << 24 | c[1] << 16 | c[2] << 8 | c[3]};
+      if (!pictureCodec(t.codec) && !knowsSound(ApxAudioFormatOf(&t))) return NO;
+    }
+  }
+  return YES;
+}
++ (instancetype)URLAssetWithURL:(NSURL *)url options:(NSDictionary *)options { return [[self alloc] initWithURL:url options:options]; }
+- (instancetype)initWithURL:(NSURL *)url options:(NSDictionary *)options {
+  if (!url)
+    [NSException raise:NSInvalidArgumentException format:@"*** -[AVURLAsset initWithURL:options:]: invalid parameter not satisfying: URL"];
+  if ((self = [super init])) {
+    _URL = [url copy];
+    _options = [options copy];
+  }
+  return self;
+}
+- (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, URL = %@>", self.class, self, _URL]; }
+- (void)cancelLoading {
+  ApxMediaSource *source;
+  @synchronized(self) {
+    source = _source;
+  }
+  [_change lock];
+  BOOL loading = _state == AVKeyValueStatusLoading;
+  [_change unlock];
+  if (!loading) return;
+  [source cancel];
+  [self _apxEnd:AVKeyValueStatusCancelled error:ApxMediaError(AVErrorOperationCancelled, @"Operation Cancelled", @"The loading was cancelled.")];
+}
+- (void)_apxRead {
+  ApxMediaSource *source = ApxMediaSourceOf(_URL, _options);
+  @synchronized(self) {
+    _source = source;
+  }
+  NSError *error = [source open] ? [self _apxReadFrom:source] : source->_error ?: cannotOpen(NO);
+  [self _apxEnd:error ? AVKeyValueStatusFailed : AVKeyValueStatusLoaded error:error];
+}
+static BOOL isPlaylist(ApxMediaSource *s) {
+  char start[7] = {0};
+  return [s readAt:0 into:start length:7] == 7 && !memcmp(start, "#EXTM3U", 7);
+}
+- (NSError *)_apxReadFrom:(ApxMediaSource *)source {
+  ApxMedia *m;
+  int wrong = ApxMediaOpen(readSource, (__bridge void *)source, source->_length, &m);
+  if (wrong == ApxMediaUnread) return source->_error ?: cannotOpen(YES);
+  if (wrong && wrong != ApxMediaUnknown) return cannotOpen(YES);
+  NSMutableArray *tracks = [NSMutableArray array];
+  if (!wrong) {
+    _duration = CMTimeMake(m->ticks, (int32_t)m->timescale);
+    for (int i = 0; i < m->count; i++) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:m->tracks + i scale:(int32_t)m->timescale]];
+    ApxMediaClose(m);
+  } else {
+    if (isPlaylist(source)) {
+      apx_gap("AVFoundation: HTTP Live Streaming (playlists are not read)");
+      return cannotOpen(NO);
+    }
+    ApxAudioInfo info;
+    NSData *all = [source whole];
+    if (!all) return source->_error ?: cannotOpen(YES);
+    if (ApxAudioRead(all, &info)) return cannotOpen(NO);
+    ApxMediaTrack t = {.id = 1, .kind = 'soun', .codec = info.format, .enabled = 1, .volume = 1, .matrix = {1, 0, 0, 1}, .timescale = (uint32_t)info.rate,
+                       .ticks = llround(info.seconds * info.rate), .seconds = info.seconds, .bytes = info.bitRate * info.seconds / 8, .rate = info.rate,
+                       .channels = info.channels, .bits = info.bits, .isFloat = info.isFloat, .bigEndian = info.bigEndian};
+    if (info.format == kAudioFormatMPEG4AAC) t.codec = 'mp4a';
+    _duration = CMTimeMake(t.ticks, (int32_t)t.timescale);
+    [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&t scale:(int32_t)t.timescale]];
+  }
+  _tracks = tracks;
+  [self _apxJudge];
+  return nil;
+}
+// Whether it plays. UNDOCUMENTED: that a film with a sound of an unknown kind does, without that sound, and which errors the others have.
+- (void)_apxJudge {
+  int fine = 0;
+  for (AVAssetTrack *t in _tracks) {
+    BOOL seen = [t.mediaType isEqual:AVMediaTypeVideo], heard = [t.mediaType isEqual:AVMediaTypeAudio];
+    if (!seen && !heard) continue;
+    if (t._apxEncrypted) {
+      apx_gap("AVFoundation: protected media (no FairPlay and no other keys)");
+      _problem = ApxMediaError(AVErrorContentIsProtected, @"Cannot Open", @"This content is protected.");
+      return;
+    }
+    if (t.isPlayable) {
+      fine++;
+      continue;
+    }
+    apx_gap([NSString stringWithFormat:@"AVFoundation: %s of the kind '%@'", seen ? "video" : "sound", t._apxCodec].UTF8String);
+    if (seen) _problem = ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found.");
+  }
+  if (!fine && !_problem) _problem = ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found.");
+}
+@end
+
+// ---- Pictures of a film ----
+@implementation AVAssetImageGenerator {
+  int _round;  // all requests of earlier rounds are cancelled
+}
++ (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset { return [[self alloc] initWithAsset:asset]; }
+- (instancetype)initWithAsset:(AVAsset *)asset {
+  if ((self = [super init])) {
+    _asset = asset;
+    _requestedTimeToleranceBefore = _requestedTimeToleranceAfter = kCMTimePositiveInfinity;
+  }
+  return self;
+}
+- (NSError *)_apxFail {  // why there is no picture; waits for the asset
+  if (![_asset _apxWait]) return _asset->_error;
+  if (_asset->_problem) return _asset->_problem;
+  if (!_asset._apxPictureName) return ApxMediaError(AVErrorNoImageAtTime, @"Cannot Create Image", @"There is no picture in this media.");
+  ApxMediaNoPictures();
+  return ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found.");
+}
+- (CGImageRef)copyCGImageAtTime:(CMTime)time actualTime:(CMTime *)actual error:(NSError **)error {
+  NSError *e = [self _apxFail];
+  if (actual) *actual = kCMTimeInvalid;
+  if (error) *error = e;
+  return NULL;
+}
+- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)times completionHandler:(AVAssetImageGeneratorCompletionHandler)handler {
+  int round = __atomic_load_n(&_round, __ATOMIC_SEQ_CST);
+  NSArray *all = [times copy];
+  [_asset _apxLoad:^{
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      NSError *e = [self _apxFail];
+      for (NSValue *time in all) {
+        BOOL cancelled = round != __atomic_load_n(&self->_round, __ATOMIC_SEQ_CST);
+        handler(time.CMTimeValue, NULL, kCMTimeInvalid, cancelled ? AVAssetImageGeneratorCancelled : AVAssetImageGeneratorFailed, cancelled ? nil : e);
+      }
+    });
+  }];
+}
+- (void)generateCGImageAsynchronouslyForTime:(CMTime)time completionHandler:(void (^)(CGImageRef, CMTime, NSError *))handler {
+  [self generateCGImagesAsynchronouslyForTimes:@[ [NSValue valueWithCMTime:time] ]
+                             completionHandler:^(CMTime asked, CGImageRef image, CMTime actual, AVAssetImageGeneratorResult result, NSError *error) {
+                               handler(image, actual, error ?: ApxMediaError(AVErrorOperationCancelled, @"Operation Cancelled", @"The picture was cancelled."));
+                             }];
+}
+- (void)cancelAllCGImageGeneration { __atomic_add_fetch(&_round, 1, __ATOMIC_SEQ_CST); }
+@end

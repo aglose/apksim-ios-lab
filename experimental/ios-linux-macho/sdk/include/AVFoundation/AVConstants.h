@@ -77,7 +77,6 @@ FOUNDATION_EXPORT NSNotificationName const AVSpeechSynthesisAvailableVoicesDidCh
 // ---- Files, tracks and settings ----
 FOUNDATION_EXPORT AVMediaType const AVMediaTypeClosedCaption, AVMediaTypeSubtitle, AVMediaTypeTimecode,
     AVMediaTypeMetadataObject, AVMediaTypeDepthData, AVMediaTypeHaptic, AVMediaTypeAuxiliaryPicture;
-typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMediaCharacteristic const AVMediaCharacteristicVisual, AVMediaCharacteristicAudible,
     AVMediaCharacteristicLegible, AVMediaCharacteristicFrameBased, AVMediaCharacteristicUsesWideGamutColorSpace,
     AVMediaCharacteristicContainsHDRVideo, AVMediaCharacteristicContainsAlphaChannel,
@@ -165,17 +164,9 @@ FOUNDATION_EXPORT NSString *const AVErrorRecordingSuccessfullyFinishedKey, *cons
     *const AVErrorPersistentTrackIDKey, *const AVErrorPresentationTimeStampKey;
 FOUNDATION_EXPORT NSErrorDomain const AVKitErrorDomain;
 // ---- Playback ----
-FOUNDATION_EXPORT NSString *const AVPlayerWaitingToMinimizeStallsReason,
-    *const AVPlayerWaitingWhileEvaluatingBufferingRateReason, *const AVPlayerWaitingWithNoItemToPlayReason,
-    *const AVPlayerWaitingForCoordinatedPlaybackReason, *const AVPlayerWaitingDuringInterstitialEventReason,
-    *const AVPlayerRateDidChangeReasonKey, *const AVPlayerRateDidChangeOriginatingParticipantKey,
-    *const AVPlayerRateDidChangeReasonSetRateCalled, *const AVPlayerRateDidChangeReasonSetRateFailed,
-    *const AVPlayerRateDidChangeReasonAudioSessionInterrupted, *const AVPlayerRateDidChangeReasonAppBackgrounded,
-    *const AVPlayerItemTimeJumpedOriginatingParticipantKey, *const AVPlayerItemTrackVideoFieldModeDeinterlaceFields;
-FOUNDATION_EXPORT NSNotificationName const AVPlayerRateDidChangeNotification,
-    AVPlayerEligibleForHDRPlaybackDidChangeNotification, AVPlayerAvailableHDRModesDidChangeNotification,
+FOUNDATION_EXPORT NSString *const AVPlayerItemTimeJumpedOriginatingParticipantKey, *const AVPlayerItemTrackVideoFieldModeDeinterlaceFields;
+FOUNDATION_EXPORT NSNotificationName const AVPlayerEligibleForHDRPlaybackDidChangeNotification, AVPlayerAvailableHDRModesDidChangeNotification,
     AVPlayerItemRecommendedTimeOffsetFromLiveDidChangeNotification, AVPlayerItemMediaSelectionDidChangeNotification;
-typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVAudioTimePitchAlgorithm const AVAudioTimePitchAlgorithmLowQualityZeroLatency,
     AVAudioTimePitchAlgorithmTimeDomain, AVAudioTimePitchAlgorithmSpectral, AVAudioTimePitchAlgorithmVarispeed;
 FOUNDATION_EXPORT NSString *const AVContentKeySystemFairPlayStreaming, *const AVContentKeySystemClearKey,

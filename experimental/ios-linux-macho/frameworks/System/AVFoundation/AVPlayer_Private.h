@@ -1,0 +1,85 @@
+// Between the files of AVFoundation's player: assets, items, players and layers.
+#ifndef APX_AVPLAYER_PRIVATE_H
+#define APX_AVPLAYER_PRIVATE_H
+#import <AVFoundation/AVFoundation.h>
+#import "ApxSystem_Private.h"
+#include "MediaFile.h"
+
+NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why);  // in AVFoundationErrorDomain
+NSString *ApxMediaCode(uint32_t code);  // "avc1"
+void ApxOnMainNow(void (^block)(void));  // at once on the main thread, else as ApxOnMain does
+void ApxMediaNoPictures(void);  // the gap
+
+#define SET_KEY(object, key, change)          \
+  do {                                        \
+    [object willChangeValueForKey:@key];      \
+    change;                                   \
+    [object didChangeValueForKey:@key];       \
+  } while (0)
+
+// ---- Assets ----
+// An asset is read once, as a whole, on a thread of its own: its state is that of all its keys. UNDOCUMENTED: iOS loads them one by one.
+@interface AVAsset () {
+ @package
+  NSCondition *_change;  // guards what follows until _state is one of the last three; from then on nothing changes
+  AVKeyValueStatus _state;
+  NSError *_error;    // why it could not be read
+  NSError *_problem;  // why it cannot be played, though it was read
+  CMTime _duration;
+  NSArray<AVAssetTrack *> *_tracks;
+  NSMutableArray<dispatch_block_t> *_waiting;
+}
+- (void)_apxLoad:(dispatch_block_t)done;  // `done` runs on another thread, or at once when it is loaded already
+- (BOOL)_apxWait;                         // loads it if need be; NO when that failed
+- (void)_apxRead;                         // on the thread: fills in what is above
+- (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error;
+- (NSString *)_apxPictureName;  // "H.264 1280x720" of the first track with pictures, nil when there is none
+- (CGSize)_apxPictureSize;      // as it is shown
+@end
+@interface AVAssetTrack ()
+- (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale;
+@end
+
+// ---- Items: each has a clock, which its player starts and stops ----
+@interface AVPlayerItem () {
+ @package
+  __weak AVPlayer *_player;
+  double _place, _started, _speed;  // where it was at _started on apx_now()'s clock, and how fast it goes on
+  CMTime _exact;                    // the time that a seek asked for, while nothing has moved since
+  id _seeking;                      // the end of the seek that is under way
+  void (^_sought)(BOOL finished);   // whom to tell of it
+  BOOL _loading, _ended;            // _ended: its end was reached and told
+}
+- (void)_apxPrepare;                   // starts to load, once
+- (double)_apxPlace;                   // seconds; any thread
+- (double)_apxStop;                    // where it stops in the direction that it goes in; INFINITY when it does not
+- (BOOL)_apxReady;
+- (void)_apxPut:(double)place exactly:(CMTime)time;  // a jump; the main thread's
+- (void)_apxRun:(double)speed from:(double)when;     // 0: stops
+- (void)_apxSeek:(CMTime)time done:(void (^)(BOOL finished))done;
+@end
+
+// ---- Players ----
+@interface AVPlayer ()
+- (void)_apxGotReady;                          // the first item has been looked at
+- (void)_apxItemChanged:(AVPlayerItem *)item;  // it is ready, has failed, or its end was moved
+- (void)_apxItem:(AVPlayerItem *)item jumped:(BOOL)over;  // a seek began, or is over
+- (void)_apxTake:(AVPlayerItem *)item;         // it belongs to this player from now on; raises when it has another one
+- (void)_apxShow:(AVPlayerItem *)item;         // makes it the current one
+- (void)_apxNext;                              // the current one was played to its end: a queue goes on
+- (void)_apxLayer:(CALayer *)layer added:(BOOL)added;
+@end
+@interface AVQueuePlayer () {
+ @package
+  __weak AVPlayerLooper *_looper;
+}
+- (void)_apxGo;                                // the first item is the current one
+- (void)_apxInsertFirst:(AVPlayerItem *)item;  // until _apxGo it is not played
+@end
+@interface AVPlayerLooper ()
+- (void)_apxPlayed:(AVPlayerItem *)item;  // to its end; it is no longer in the queue
+@end
+@interface AVPlayerLayer ()
+- (void)_apxPlayerChanged;
+@end
+#endif

@@ -374,6 +374,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   // Read by the frameworks that need them.
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
+  if (IS("media")) return ApxMediaCommand(argc, argv);
   if (IS("health")) {
     char *(*command)(const char *) = apx_kit_part_symbol("HealthKit", "_ApxHealthCommand", true);
     return command ? command(rest(raw, 1)) : errorOf(@"this runner has no HealthKit");

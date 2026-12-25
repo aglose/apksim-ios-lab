@@ -7,7 +7,7 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). Metal and video are not there either, a web view shows only the text of a page and a
+that it uses ("Swift" below). Metal and the pictures of films are not there either, a web view shows only the text of a page and a
 map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
@@ -267,6 +267,15 @@ The Objective-C checks need no Swift libraries.
   not there. CheckText and CheckUIRest cover it.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
+- **Films and sounds** (AVPlayer) play without their pictures: there is no decoder in this build, and no loudspeaker. Time passes, items get ready, end,
+  loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
+  would be, with the line "No video decoder: H.264 1280x720" and a gap in the log. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
+  fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. A film from a server is downloaded as a whole first. An item fails, each with a gap of
+  its own, for protected tracks, for codecs that iOS has no decoder for (VP9, AV1) and for HTTP Live Streaming; pictures from
+  `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound`. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
+  screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
+  five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
+  server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
