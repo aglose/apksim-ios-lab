@@ -70,6 +70,7 @@ struct _ApxSlider: View {
     let n = old as? _ApxSliderNode ?? _ApxSliderNode(v, cx), e = cx.environment
     n.context = cx; n.value = v
     n.ui.isEnabled = e.isEnabled; n.ui.minimumTrackTintColor = e.tintColorNow
+    n.setThumb(e.sliderThumbVisibility != .hidden)
     if v.bounds.upperBound <= v.bounds.lowerBound { _apxGap("a Slider whose bounds are the same") }
     n.sync(); return n
   }
@@ -84,6 +85,8 @@ final class _ApxSliderNode: _ApxValueNode<UISlider> {
     on(ui, .valueChanged, -11) { [weak self] in self?.moved() }
     on(ui, [.touchUpInside, .touchUpOutside, .touchCancel], -12) { [weak self] in self?.hold(false) }
   }
+  private var hasThumb = true
+  func setThumb(_ on: Bool) { if on != hasThumb { hasThumb = on; ui.setThumbImage(on ? nil : UIImage(), for: .normal) } }
   private var length: Double { value.bounds.upperBound - value.bounds.lowerBound }
   private func hold(_ on: Bool) { if on == isHeld { return }; isHeld = on; value.editing(on); if !on { syncLater() } }
   private func moved() {

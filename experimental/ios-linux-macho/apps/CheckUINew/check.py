@@ -1,0 +1,151 @@
+"""What iOS 18 and 26 added to SwiftUI: each page is opened by its name."""
+
+GAPS = {
+    "SwiftUI onPencilSqueeze: there is no Apple Pencil",
+    "SwiftUI onPencilDoubleTap: there is no Apple Pencil",
+    "SwiftUI the ticks of a Slider",
+    "SwiftUI writingToolsBehavior(.complete): there are no Writing Tools",
+    "SwiftUI View.textInputSuggestions",
+    "SwiftUI View.glassEffectTransition",
+}
+
+
+def page(app, name):
+    app.cmd("open checkuinew://" + name)
+    app.settle()
+
+
+def said(app, line):
+    app.wait_for(line, lambda: [s for s in app.log if s.strip() == line])
+
+
+def rect(app, identifier):
+    return next(n.rect for n in app.nodes() if n.id == identifier)
+
+
+def check(app):
+    app.wait_text("page none")
+    app.scale = app.pixels()[0] / 402
+    for f in (texts, shapes, glass, sections, index, tabs, search, controls):
+        f(app)
+
+
+def texts(app):
+    page(app, "Texts")
+    said(app, "lines 1, runs [3], letters [3, 3, 2]")
+    app.wait_text("layouts 1 of 5")
+    app.wait_text("font 31 true false 20 false true ")
+    app.wait_text("2 hours")
+    app.wait_text("0:00")
+    app.shot("texts")
+    s = app.scale
+    high = {i: rect(app, i)[3] - rect(app, i)[1] for i in ("usual", "exact", "triple")}
+    app.expect(abs(high["exact"] - 80 * s) <= 3 * s, f"two lines of 40 points: {high}")
+    app.expect(high["triple"] > high["usual"] * 2, f"lines three times as far apart: {high}")
+    x1, y1, x2, y2 = rect(app, "drawn")
+    red = [p for p in app.region(x1, y1, x2, y2) if p[0] > 200 and p[1] < 100]
+    app.expect(red, "the box that the renderer paints behind a run")
+
+
+def shapes(app):
+    page(app, "Shapes")
+    app.shot("shapes")
+    s = app.scale
+    w, h, ch, rows = app.pixels()
+    column = [r[w // 2 * ch:w // 2 * ch + 3] for r in rows]
+    top = next(y for y, p in enumerate(column) if p[0] > 200 and p[1] < 100 and p[2] < 100)
+    left = w / 2 - 100 * s
+    # A radius of 40 with 10 between leaves 30: its corner is covered from 0.29 of that on, along the diagonal.
+    app.expect(app.pixel(left + (10 + 5) * s, top + (10 + 5) * s)[0] > 200, "outside of the inner corner")
+    app.expect(app.pixel(left + (10 + 13) * s, top + (10 + 13) * s)[2] > 200, "inside of the inner corner")
+
+
+def glass(app):
+    page(app, "Glass")
+    app.wait_text("p2")
+    app.shot("glass")
+    app.tap_text("open")
+    app.wait_text("second")
+    app.settle()
+    app.shot("glass-open")
+
+
+def sections(app):
+    page(app, "Sections")
+    app.shot("sections")
+    s = app.scale
+    near, usual, moved = (app.wait_text(t).rect[0] for t in ("near 0", "usual", "moved"))
+    app.expect(near - usual > 30 * s, f"margins of a section: {near}, {usual}")
+    app.expect(abs(moved - usual - 34 * s) < 4 * s, f"an inset of 50 for 16: {moved}, {usual}")
+    app.tap_text("Add near")
+    app.wait_text("near 1")
+    app.expect(app.wait_text("Add near").rect[1] > app.wait_text("near 1").rect[1], "the actions stay after the rows")
+
+
+def index(app):
+    page(app, "Index")
+    app.wait_text("A row 0")
+    app.shot("index")
+    w, h = app.pixels()[:2]
+    x1, y1, x2, y2 = next(n.rect for n in app.nodes() if n.desc == "Section index")
+    app.expect(x2 > w - 10 * app.scale, "at the side of the list")
+    app.tap((x1 + x2) // 2, int((y1 + y2) / 2 + 5 * 14 / 2 * app.scale - 2 * app.scale))
+    app.wait_text("F row 9")
+
+
+def tabs(app):
+    page(app, "Tabs")
+    app.wait_text("page one, two shown")
+    app.shot("tabs")
+    app.tap_text("hide two")
+    app.wait_text("page one, two hidden")
+    app.tap_text("Closed")
+    app.settle()
+    app.wait_text("page one, two hidden")
+    app.tap_text("Search")
+    app.wait_text("found ")
+    app.type("ab")
+    app.wait_text("found ab")
+    app.shot("tabs-search")
+    app.relaunch()
+    page(app, "Tabs")
+    app.wait_text("page one, two hidden")
+
+
+def search(app):
+    page(app, "Search")
+    app.shot("search")
+    h = app.pixels()[1]
+    left = app.wait_text("left").rect
+    field = app.wait_text("find a kind").rect
+    app.expect(field[1] > h * 0.8 and abs(field[1] - left[1]) < 30 * app.scale, f"the field is in the bar at the bottom: {field}, {left}")
+    app.tap_text("find a kind")
+    app.settle()
+    app.type("cat")
+    app.wait_text("looking for cat")
+    page(app, "Small")
+    app.settle()
+    app.shot("small")
+    app.expect(not [n for n in app.nodes() if n.text == "find a kind"], "a button only")
+    app.tap_text("Search")
+    app.settle()
+    app.type("dog")
+    app.wait_text("looking for dog")
+
+
+def controls(app):
+    page(app, "Controls")
+    app.shot("controls")
+    x1, y1, x2, y2 = rect(app, "bounded")
+    app.tap(x2 - 3, (y1 + y2) // 2)
+    y = (y1 + y2) // 2
+    app.cmd(f"touch down {(x1 + x2) // 2} {y}")
+    for k in range(1, 9):
+        app.cmd(f"touch move {(x1 + x2) // 2 + (x2 - x1) // 2 * k // 8} {y}")
+    app.cmd(f"touch up {x2} {y}")
+    app.wait_text("value 0.75")
+    app.wait_text("pencil")
+    app.tap_text("press")
+    app.settle()
+    for line in ("onPencilSqueeze: there is no Apple Pencil", "the ticks of a Slider", "there are no Writing Tools"):
+        app.expect(sum(line in s for s in app.log) == 1, f"said once: {line}")

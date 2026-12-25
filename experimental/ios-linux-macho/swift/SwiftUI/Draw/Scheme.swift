@@ -67,21 +67,6 @@ extension View {
 }
 struct _ApxGlassEffect<S: Shape>: ViewModifier {
   var glass: Glass, shape: S
-  func body(content: Content) -> some View {
-    content.background {
-      if glass.kind != .identity {
-        ZStack {
-          shape.fill(glass.kind == .clear ? Material.ultraThin : Material.thin)
-          if let c = glass.color { shape.fill(c.opacity(0.7)) }
-          shape.stroke(Color.white.opacity(0.4), lineWidth: 0.5)
-        }
-      }
-    }
-  }
-}
-public struct GlassEffectContainer<Content: View>: View {
-  var spacing: CGFloat?, content: Content
-  public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { self.spacing = spacing; self.content = content() }
-  public var body: some View { content }
+  func body(content: Content) -> some View { content.background { _ApxGlassBack(glass: glass, shape: AnyShape(shape)) } }
 }
 #endif

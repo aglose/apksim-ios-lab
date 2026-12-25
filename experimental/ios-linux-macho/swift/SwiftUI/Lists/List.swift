@@ -209,17 +209,31 @@ final class _ApxListRows: _ApxRowsNode {
 
   // MARK: Sections. UNDOCUMENTED: the distances
 
+  private func margins(_ s: _ApxRowSection) -> _ApxEdgeLengths { (s.node?.context ?? context).environment.listSectionMargins }
+  override func track(of s: _ApxRowSection, _ w: CGFloat?) -> _ApxTrack? {
+    let m = margins(s)
+    if m.leading == nil && m.trailing == nil { return nil }
+    let from = m.leading ?? style.side
+    return _ApxTrack(at: from, width: max(0, (w ?? 320) - from - (m.trailing ?? style.side)), alignment: nil)
+  }
+  /// The margin at the bottom of the section before, half of the usual distance if it has none.
+  private var under: CGFloat?
   private func spacing(_ s: _ApxRowSection) -> CGFloat {
     // Asked for as what it is: what `parts` makes for a slot stays.
     let own = (s.rows.first ?? s.header.first).flatMap { $0.isMade && !$0.wraps.isEmpty ? parts($0, s.rows.isEmpty ? .header : .row).first?.trait(ListSectionSpacingTraitKey.self) : nil }
     return ((own ?? nil) ?? context.environment.listSectionSpacing)?.points ?? (style.isGrouped ? 35 : 0)
   }
   override func gap(before s: _ApxRowSection, isFirst: Bool) -> CGFloat {
+    let over = margins(s).top
+    if over != nil || !isFirst && under != nil { return (over ?? (isFirst ? 0 : spacing(s) / 2)) + (isFirst ? 0 : under ?? spacing(s) / 2) }
     if !style.isGrouped { return 0 }
     if isFirst { return s.header.isEmpty ? 20 : 12 }
     return s.header.isEmpty ? spacing(s) : max(0, spacing(s) - 17)
   }
-  override func gap(after s: _ApxRowSection, isLast: Bool) -> CGFloat { isLast && style.isGrouped ? 20 : 0 }
+  override func gap(after s: _ApxRowSection, isLast: Bool) -> CGFloat {
+    under = margins(s).bottom
+    return isLast ? under ?? (style.isGrouped ? 20 : 0) : 0
+  }
   override func gap(afterHeader s: _ApxRowSection) -> CGFloat { 0 }
   override func gap(beforeFooter s: _ApxRowSection) -> CGFloat { 0 }
 
@@ -232,8 +246,11 @@ final class _ApxListRows: _ApxRowsNode {
       c.dress(self, isFirst: row == 0 && i == 0, isLast: row == s.rows.count - 1 && i == items.count - 1, isAlone: alone)
     }
   }
+  private let index = _ApxListIndex()
+  override func arranged(_ r: CGRect) { index.update(self, list.ui) }
+  override func scrolled() { super.scrolled(); index.place(list.ui, context.environment.layoutDirection == .rightToLeft) }
   /// The selection or the edit mode may be another.
-  func dress() { for p in shown { (p.node as? _ApxCellNode)?.dress(self) } }
+  func dress() { index.update(self, list.ui); for p in shown { (p.node as? _ApxCellNode)?.dress(self) } }
 
   // MARK: Moving a row
 
@@ -281,7 +298,14 @@ final class _ApxListEdge: _ApxWrapper {
   var isHeader = true
   override var view: _ApxView? { ui }
   private var look: _ApxListLook { inside.context.environment.listLook ?? _ApxListLook() }
-  private var insets: EdgeInsets { (inside.trait(ListRowInsetsTraitKey.self) ?? nil) ?? (isHeader ? look.headerInsets : look.footerInsets) }
+  /// Within the margins of the section.
+  private var insets: EdgeInsets {
+    let m = inside.context.environment.listSectionMargins
+    var i = (inside.trait(_ApxRowInsetsKey.self) ?? .init()).over((inside.trait(ListRowInsetsTraitKey.self) ?? nil) ?? (isHeader ? look.headerInsets : look.footerInsets))
+    if let l = m.leading { i.leading += l - look.side }
+    if let t = m.trailing { i.trailing += t - look.side }
+    return i
+  }
   override func measure(_ p: ProposedViewSize) -> CGSize {
     let i = insets, w = p.width ?? 320, h = inside.size(ProposedViewSize(width: max(0, w - i.leading - i.trailing), height: nil)).height
     return CGSize(width: w, height: h == 0 ? 0 : max(h + i.top + i.bottom, isHeader ? context.environment.defaultMinListHeaderHeight ?? 0 : 0))

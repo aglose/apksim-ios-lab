@@ -3,13 +3,7 @@
 _$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvpMV
 # Names that only the test apps built with Xcode import (fixtures/, of which LayoutProbe names all that it can). They belong to types that
 # are not here at all. A name of a function that is here with another signature does not go in here: the function is to be put right.
-_$s7SwiftUI12TabPlacementVMa
-_$s7SwiftUI12TabPlacementVMn
-_$s7SwiftUI19ConcentricRectangleVMa
-_$s7SwiftUI19ConcentricRectangleVMn
 _$s7SwiftUI22PaletteSelectionEffectVMa
 _$s7SwiftUI22PaletteSelectionEffectVMn
-_$s7SwiftUI24AdaptableTabBarPlacementVMa
-_$s7SwiftUI24AdaptableTabBarPlacementVMn
 _$s7SwiftUI4TextV8ModifierOMn
 # Xcode 27.2's probe asks whether two anchors are equal. To be added with the anchors themselves, which are stand-ins.

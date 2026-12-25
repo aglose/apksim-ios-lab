@@ -18,10 +18,6 @@ extension View {
 extension DynamicViewContent {
     nonisolated public func onInsert(of supportedContentTypes: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void) -> some DynamicViewContent { _apxGap("DynamicViewContent.onInsert"); return self }
 }
-extension Group where Content: View {
-    nonisolated public init<Base: View, Result: View>(sections view: Base, @ViewBuilder transform: @escaping (Any) -> Result) where Content == Result { _apxGap("Group(sections:)"); self.init { transform(view) } }
-}
-
 // MARK: Layout
 
 // MARK: Drawing
@@ -161,63 +157,3 @@ extension View {
     nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> some View { _apxGap("View.accessibilityZoomAction"); return self }
     nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> some View { _apxGap("View.accessibilityActivationPoint"); return self }
 }
-
-// MARK: A text drawn by the app
-
-public protocol TextAttribute {}
-/// Nothing makes one: a text with a renderer is drawn as any other.
-@preconcurrency public protocol TextRenderer: Animatable {
-    func draw(layout: Text.Layout, in ctx: inout GraphicsContext)
-    func sizeThatFits(proposal: ProposedViewSize, text: TextProxy) -> CGSize
-    var displayPadding: EdgeInsets { get }
-}
-extension TextRenderer {
-    public func sizeThatFits(proposal: ProposedViewSize, text: TextProxy) -> CGSize { text.sizeThatFits(proposal) }
-    public var displayPadding: EdgeInsets { EdgeInsets() }
-}
-public struct TextProxy { let size: (ProposedViewSize) -> CGSize; public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { size(proposal) } }
-extension Text {
-    public struct Layout: RandomAccessCollection, Equatable {
-        public struct TypographicBounds: Equatable, Sendable {
-            public var origin = CGPoint.zero, width: CGFloat = 0, ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
-            public init() {}
-            public var rect: CGRect { CGRect(x: origin.x, y: origin.y - ascent, width: width, height: ascent + descent) }
-        }
-        public struct Line: RandomAccessCollection, Equatable {
-            let runs: [Run]
-            public var origin: CGPoint
-            public var startIndex: Int { 0 }
-            public var endIndex: Int { runs.count }
-            public subscript(i: Int) -> Run { runs[i] }
-            public var typographicBounds: TypographicBounds { TypographicBounds() }
-        }
-        public struct Run: RandomAccessCollection, Equatable {
-            let slices: [RunSlice]
-            public var startIndex: Int { 0 }
-            public var endIndex: Int { slices.count }
-            public subscript(i: Int) -> RunSlice { slices[i] }
-            public subscript<T: TextAttribute>(key: T.Type) -> T? { nil }
-            public var typographicBounds: TypographicBounds { TypographicBounds() }
-            public var layoutDirection: LayoutDirection { .leftToRight }
-        }
-        public struct RunSlice: Equatable { public var typographicBounds: TypographicBounds { TypographicBounds() } }
-        let lines: [Line]
-        public var isTruncated: Bool { false }
-        public var startIndex: Int { 0 }
-        public var endIndex: Int { lines.count }
-        public subscript(i: Int) -> Line { lines[i] }
-    }
-    /// UNDOCUMENTED here: no text says where its lines are.
-    public struct LayoutKey: PreferenceKey {
-        public struct AnchoredLayout: Equatable { public var origin: Anchor<CGPoint>, layout: Text.Layout; public static func == (a: Self, b: Self) -> Bool { a.layout == b.layout } }
-        public static var defaultValue: [AnchoredLayout] { [] }
-        public static func reduce(value: inout [AnchoredLayout], nextValue: () -> [AnchoredLayout]) { value += nextValue() }
-    }
-    nonisolated public func customAttribute<T: TextAttribute>(_ value: T) -> Text { _apxGap("Text.customAttribute"); return self }
-}
-extension GraphicsContext {
-    public func draw(_ line: Text.Layout.Line) { _apxGap("GraphicsContext.draw of a line of text") }
-    public func draw(_ run: Text.Layout.Run) { _apxGap("GraphicsContext.draw of a run of text") }
-    public func draw(_ slice: Text.Layout.RunSlice) { _apxGap("GraphicsContext.draw of a slice of text") }
-}
-extension View { nonisolated public func textRenderer<T: TextRenderer>(_ renderer: T) -> some View { _apxGap("View.textRenderer: the text is drawn as any other"); return self } }

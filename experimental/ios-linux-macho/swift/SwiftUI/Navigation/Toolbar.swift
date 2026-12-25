@@ -187,6 +187,12 @@ struct _ApxToolbarTuple<T>: CustomizableToolbarContent {
 extension ToolbarContent {
   /// UNDOCUMENTED: the bars here have no glass, so there is nothing to hide.
   public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { self }
+  /// The zoom that would begin there is missing: `navigationTransition` says so.
+  nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some ToolbarContent { self }
+}
+extension CustomizableToolbarContent {
+  nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some CustomizableToolbarContent { self }
+  nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some CustomizableToolbarContent { self }
 }
 
 // MARK: Modifiers
@@ -311,6 +317,7 @@ func _apxShow(_ all: [_ApxBarEntry], in c: UIViewController, _ e: EnvironmentVal
     case "bottomBar", "status": bottom.append(i)
     case "keyboard": keyboard.append(i)
     case "secondaryAction": more.append(i)
+    case "subtitle", "largeSubtitle": _apxGap("the toolbar placement .\(i.placement)")
     default: trailing.append(i.item)                     // UNDOCUMENTED: what is automatic is on the trailing side
     }
   }
@@ -392,7 +399,7 @@ final class _ApxKeyboardBar {
 struct _ApxBarLabel<Title: View, Icon: View>: View {
   let title: Title, icon: Icon
   @Environment(\.isInBar) private var isInBar
-  var body: some View { if isInBar { _ApxIconOnly(title: title, icon: icon) } else { HStack(spacing: 8) { icon; title } } }
+  var body: some View { if isInBar { _ApxIconOnly(title: title, icon: icon) } else { _ApxIconAndTitle(icon: icon, title: title) } }
 }
 struct _ApxIconOnly<Title: View, Icon: View>: View {
   typealias Body = Never
@@ -433,6 +440,8 @@ extension ToolbarItemPlacement {
   public static var principal: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("principal")) }
   public static var title: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("title")) }
   public static var largeTitle: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("largeTitle")) }
+  public static var subtitle: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("subtitle")) }
+  public static var largeSubtitle: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("largeSubtitle")) }
   public static var navigation: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("navigation")) }
   public static var status: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("status")) }
 }

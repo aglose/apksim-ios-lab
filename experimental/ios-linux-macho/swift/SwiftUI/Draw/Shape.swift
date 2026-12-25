@@ -152,9 +152,9 @@ extension ContainerRelativeShape._Inset: _ApxPlacedShape { func path(in r: CGRec
 /// A shape whose outline depends on where it is.
 protocol _ApxPlacedShape { func path(in r: CGRect, at n: _ApxNode) -> Path }
 final class _ApxContainerShape {
-  let outline: (CGRect, CGFloat) -> Path
+  let outline: (CGRect, CGFloat) -> Path, corners: ((CGSize) -> RoundedRectangularShapeCorners?)?
   weak var node: _ApxNode?
-  init<S: InsettableShape>(_ s: S) { outline = { s.inset(by: $1).path(in: $0) } }
+  init<S: InsettableShape>(_ s: S) { outline = { s.inset(by: $1).path(in: $0) }; corners = (s as? any RoundedRectangularShape).map { s in { s.corners(in: $0) } } }
   func path(in r: CGRect, at n: _ApxNode, by: CGFloat) -> Path {
     guard let node, let all = node.placeInHost, let own = n.placeInHost else { return outline(r, 0) }
     // UNDOCUMENTED: how the distance counts. Here the smallest of the four; the outline is the container's, inset by it, at the size of the place.

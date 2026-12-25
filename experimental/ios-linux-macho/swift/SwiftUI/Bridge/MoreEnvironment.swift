@@ -17,17 +17,9 @@ public struct SearchSuggestionsPlacement: Equatable, Sendable {
     public static let menu = Set(rawValue: 1), content = Set(rawValue: 2)
   }
 }
-extension Font {
-  /// What a font depends on beside itself. For a custom font that resolves with it.
-  public struct Context: Hashable, CustomDebugStringConvertible, Sendable {
-    let size: DynamicTypeSize, isBold: Bool
-    public var debugDescription: String { "Font.Context(\(size))" }
-  }
-}
 extension EnvironmentValues {
   private enum Row {}
   private enum Spring {}
-  public var fontResolutionContext: Font.Context { Font.Context(size: dynamicTypeSize, isBold: legibilityWeight == .bold) }
   /// A setting of a Mac. UNDOCUMENTED: that of a phone.
   public var sidebarRowSize: SidebarRowSize { get { self[_ApxKey(Row.self, .medium)] } set { _apxUnread("sidebarRowSize", newValue, .medium); self[_ApxKey(Row.self, .medium)] = newValue } }
   /// They are over the content of the page here, wherever the view that asks stands.

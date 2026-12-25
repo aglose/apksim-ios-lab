@@ -56,6 +56,8 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
 
   func around(_ e: _ApxNode, _ s: _ApxSlot, _ part: _ApxPart) -> _ApxNode { e }
   func gap(before s: _ApxRowSection, isFirst: Bool) -> CGFloat { isFirst ? 0 : look.spacing }
+  /// One that is not as wide as the others.
+  func track(of s: _ApxRowSection, _ w: CGFloat?) -> _ApxTrack? { nil }
   func gap(after s: _ApxRowSection, isLast: Bool) -> CGFloat { 0 }
   func gap(afterHeader s: _ApxRowSection) -> CGFloat { look.spacing }
   func gap(beforeFooter s: _ApxRowSection) -> CGFloat { look.spacing }
@@ -99,8 +101,8 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
   }
   /// false: a row was more than one, so the content has to be read again.
   private func lines(_ w: CGFloat?) -> Bool {
-    let l = line, see = visible(), lo = see.lowerBound, hi = see.upperBound, tracks = tracks(w), n = tracks.count
-    let ask = tracks.map { l.ask($0.width.isNaN ? nil : $0.width) }, usual = average ?? 44
+    let l = line, see = visible(), lo = see.lowerBound, hi = see.upperBound, usualTracks = tracks(w), n = usualTracks.count
+    let usualAsk = usualTracks.map { l.ask($0.width.isNaN ? nil : $0.width) }, usual = average ?? 44
     var next: [Place] = [], slots: [_ApxSlot] = [], at: CGFloat = 0, widest: CGFloat = 0, sum: CGFloat = 0, count = 0
     var from: CGFloat = -1e9, to: CGFloat = 1e9, stick: [_ApxRowSection] = []
     func band(_ s: [_ApxSlot], _ p: _ApxPart) -> (places: [Place], extent: CGFloat) {
@@ -123,6 +125,7 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
       }
     }
     for (number, s) in reader.sections.enumerated() {
+      let own = track(of: s, w), tracks = own.map { [$0] } ?? usualTracks, ask = own.map { [l.ask($0.width)] } ?? usualAsk
       at += gap(before: s, isFirst: number == 0)
       s.start = at
       let head = band(s.header, .header)
