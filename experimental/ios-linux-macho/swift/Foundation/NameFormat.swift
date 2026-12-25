@@ -3,7 +3,7 @@
 @available(macOS 12.0, iOS 15.0, tvOS 15.0, watchOS 8.0, *)
 extension PersonNameComponents {
     public struct FormatStyle: Foundation.FormatStyle, Sendable {
-        public enum Style: Int, Codable, Hashable, CaseIterable, Sendable { case short, medium, long, abbreviated }
+        public enum Style: Int, Codable, Hashable, Sendable { case short, medium, long, abbreviated }
         public var style: Style
         public var locale: Locale
         public init(style: Style = .medium, locale: Locale = .autoupdatingCurrent) { (self.style, self.locale) = (style, locale) }

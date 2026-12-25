@@ -5,11 +5,11 @@ internal import _ForSwiftFoundation
 /// What is known of a word's grammar.
 @available(macOS 12, iOS 15, tvOS 15, watchOS 8, *)
 public struct Morphology: Hashable, Codable, Sendable {
-    public enum GrammaticalGender: Int, Hashable, Codable, CaseIterable, Sendable { case feminine = 1, masculine, neuter }
-    public enum PartOfSpeech: Int, Hashable, Codable, CaseIterable, Sendable {
+    public enum GrammaticalGender: Int, Hashable, Codable, Sendable { case feminine = 1, masculine, neuter }
+    public enum PartOfSpeech: Int, Hashable, Codable, Sendable {
         case determiner = 1, pronoun, letter, adverb, particle, adjective, adposition, verb, noun, conjunction, numeral, interjection, preposition, abbreviation
     }
-    public enum GrammaticalNumber: Int, Hashable, Codable, CaseIterable, Sendable { case singular = 1, zero, plural, pluralTwo, pluralFew, pluralMany }
+    public enum GrammaticalNumber: Int, Hashable, Codable, Sendable { case singular = 1, zero, plural, pluralTwo, pluralFew, pluralMany }
 
     public var grammaticalGender: GrammaticalGender?
     public var partOfSpeech: PartOfSpeech?
@@ -115,9 +115,10 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
 @available(macOS 12, iOS 15, tvOS 15, watchOS 8, *)
 extension AttributedString {
     public struct MarkdownParsingOptions: Sendable {
+        // UNDOCUMENTED: their raw values. Here numbers in the order of the documentation of the cases.
         /// What of Markdown is read: all of it, or only what formats text within a paragraph.
-        public enum InterpretedSyntax: Hashable, Codable, Sendable { case full, inlineOnly, inlineOnlyPreservingWhitespace }
-        public enum FailurePolicy: Hashable, Codable, Sendable { case throwError, returnPartiallyParsedIfPossible }
+        public enum InterpretedSyntax: Int, Sendable { case full, inlineOnly, inlineOnlyPreservingWhitespace }
+        public enum FailurePolicy: Int, Sendable { case throwError, returnPartiallyParsedIfPossible }
 
         public var allowsExtendedAttributes: Bool
         public var interpretedSyntax: InterpretedSyntax

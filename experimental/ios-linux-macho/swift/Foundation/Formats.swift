@@ -73,9 +73,7 @@ extension Date {
 @available(macOS 12.0, iOS 15.0, tvOS 15.0, watchOS 8.0, *)
 extension Date.ComponentsFormatStyle: FormatStyle {
     public func format(_ interval: Range<Date>) -> String {
-        let clock = style.option == .timeDuration
-        let asked = fields ?? (clock ? [.hour, .minute, .second] : [.year, .month, .day, .hour, .minute, .second])
-        let options = Field.Option.allCases.filter { asked.contains(Field(option: $0)) }
+        let clock = style.option == .timeDuration, options = options
         let parts = calendar.dateComponents(Set(options.map(\.component)), from: interval.lowerBound, to: interval.upperBound)
         var values = options.map { ($0, parts.value(for: $0.component) ?? 0) }
         if clock {
@@ -91,6 +89,12 @@ extension Date.ComponentsFormatStyle: FormatStyle {
         case .narrow, .condensedAbbreviated: return texts.joined(separator: " ")
         default: return texts.joined(separator: ", ")
         }
+    }
+
+    /// The fields that are shown, from the largest.
+    var options: [Field.Option] {
+        let asked = fields ?? (style.option == .timeDuration ? [.hour, .minute, .second] : [.year, .month, .day, .hour, .minute, .second])
+        return Field.Option.allCases.filter { asked.contains(Field(option: $0)) }
     }
 
     private func text(_ value: Int, _ field: Field.Option) -> String {
