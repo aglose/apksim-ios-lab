@@ -29,7 +29,7 @@ final class _ApxLabel: _ApxLeaf<_ApxView> {
   }
 }
 final class _ApxControl: _ApxPressable {
-  init(_ cx: _ApxContext) { super.init(_ApxView(), cx); ui.press = { [unowned self] in if self.ui.isEnabled { self.press() } } }
+  init(_ cx: _ApxContext) { super.init(_ApxView(), cx); ui.press = { [weak self] in if let self, self.ui.isEnabled { self.press() } } }
   override func enable(_ on: Bool) { ui.isEnabled = on }
 }
 nonisolated(unsafe) private var seconds = 0.0, frames = 0

@@ -243,7 +243,7 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode, _ApxRowWrapper {
   private func show(_ m: M) { now = m; for w in made.values { tune(w, m) } }
   override func dropped() {
     list = nil
-    if context.rowsOnDemand { for (id, w) in made where !w.inside.isAlive { w.end(); made[id] = nil } }
+    for (id, w) in made where !w.inside.isAlive { w.end(); made[id] = nil }       // nobody may ask for `elements`: out of sight, or in rows
   }
   /// After the content its wrappers: they have what a background or an overlay shows. Those of before a change go with the next layout.
   public override var below: [_ApxNode] { children + (list ?? Array(made.values)) }
