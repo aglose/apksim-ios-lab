@@ -125,7 +125,8 @@ final class _ApxPlaceWatcher: _ApxWatcher {
 
 // MARK: GeometryReader
 
-/// Takes all the room, and makes its content when it knows how much that is; the content stands in the upper leading corner.
+/// Takes all the room, and makes its content when it knows how much that is; the content stands in the upper left corner. UNDOCUMENTED: from right to left too. There
+/// its coordinate space begins, whose frames an app gives to `offset` and `position`.
 @frozen public struct GeometryReader<Content: View>: View {                      // LAYOUT: probed
   public typealias Body = Never
   public var content: (GeometryProxy) -> Content
@@ -137,6 +138,11 @@ final class _ApxPlaceWatcher: _ApxWatcher {
     if n === old { n.changed() }
     return n
   }
+}
+private struct _ApxReaderLayout: Layout, _ApxAsSeen, _ApxMergesGuides {
+  private var stack: ZStackLayout { ZStackLayout(alignment: .topLeading) }
+  func sizeThatFits(proposal p: ProposedViewSize, subviews s: Subviews, cache: inout ()) -> CGSize { stack.sizeThatFits(proposal: p, subviews: s) }
+  func placeSubviews(in b: CGRect, proposal p: ProposedViewSize, subviews s: Subviews, cache: inout ()) { stack.placeSubviews(in: b, proposal: p, subviews: s) }
 }
 final class _ApxGeometryReaderNode<Content: View>: _ApxNode {
   var content: (GeometryProxy) -> Content
@@ -158,7 +164,7 @@ final class _ApxGeometryReaderNode<Content: View>: _ApxNode {
     made = frame?.size
     absorbs = true; defer { absorbs = false }
     let was = children.first, v = _apxTracking(self) { content(GeometryProxy(place)) }
-    let n = _ApxLayoutNode.make(ZStackLayout(alignment: .topLeading), v, was, context.inside)
+    let n = _ApxLayoutNode.make(_ApxReaderLayout(), v, was, context.inside)
     if n !== was { children = [n]; n.viewsChanged() }
     if place.asksOutside { watcher.reset(); context.host.watch(watcher) }
   }

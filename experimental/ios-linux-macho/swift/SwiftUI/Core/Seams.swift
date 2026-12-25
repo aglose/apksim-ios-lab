@@ -22,6 +22,8 @@ public protocol _ApxScroller: _ApxNode {
   var scrollAxes: Axis.Set { get }
   /// The room for content without what covers it: `containerRelativeFrame`.
   var containerSize: CGSize { get }
+  /// What `containerRelativeFrame` counts with: `containerSize`, but where the scroll view is as large as its content the room that it was offered.
+  var roomSize: CGSize { get }
 }
 extension _ApxNode {
   /// The scroll view that this node is in, within its host.

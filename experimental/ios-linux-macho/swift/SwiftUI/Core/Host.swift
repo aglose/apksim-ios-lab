@@ -236,7 +236,7 @@ class _ApxWatcher {
 }
 
 /// What depends on the size of a container, and is asked to look when they change.
-protocol _ApxLazy: AnyObject { func look() }
+protocol _ApxLazy: _ApxNode { func look() }
 
 /// The root of a tree: one element in the middle of the space, several one below the other.
 struct _ApxRoot<Content: View>: View {

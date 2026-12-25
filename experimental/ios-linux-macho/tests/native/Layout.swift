@@ -185,6 +185,47 @@ func grids() {
   expect(screen(Keeps { word("a"); word("b") }.frame(width: 40, alignment: .leading).environment(\.layoutDirection, .rightToLeft)).map { String($0.split(separator: ",")[0]) }, ["a at 39", "b at 38"])
 }
 
+/// What changes its size while the grid is being laid out: the text in it knows only then how wide its scroll view is.
+func gridsInMotion() {
+  let w = _ApxTestWindow(corner(Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+    GridRow { ScrollView(.horizontal) { word("abcdefghijklmnopqrst").containerRelativeFrame(.horizontal) } }
+    GridRow { word("below") }
+  }))
+  func below() -> String { w.screen.first { $0.hasPrefix("below") }.map { String($0.split(separator: ",")[1]) } ?? "nowhere" }
+  expect(below(), "1")
+  w.size = CGSize(width: 10, height: 100); w.turn(); expect(below(), "2", "two lines now")
+  w.size = CGSize(width: 5, height: 100); w.turn(); expect(below(), "4")
+  w.size = CGSize(width: 40, height: 100); w.turn(); expect(below(), "1")
+}
+/// A part of a container that is only as large as its content.
+private struct Shares: View {
+  let axes: Axis.Set, share: AnyView
+  @State var n = 0
+  var body: some View { VStack(spacing: 0) { Button { n += 1 } label: { word("again") }; ScrollView(axes) { VStack(spacing: 0) { share; word("\(n)") } } } }
+}
+func sharesOfContainers() {
+  _apxGaps = []
+  func sizes(_ axes: Axis.Set, _ v: some View) -> [String] {
+    var seen: [String] = []
+    let w = _ApxTestWindow(Shares(axes: axes, share: AnyView(v.onGeometryChange(for: CGSize.self) { $0.size } action: { seen.append("\(Int($0.width))x\(Int($0.height))") })))
+    for _ in 0 ..< 3 { w.tap("again"); w.drag(1) }
+    let was = seen
+    w.size.width = 20; w.size.height = 51; w.turn(); w.tap("again")
+    return was + ["|"] + seen.dropFirst(was.count)
+  }
+  expect(sizes(.vertical, Color.red.frame(height: 5).containerRelativeFrame(.horizontal) { w, _ in w / 2 }), ["20x5", "|", "10x5"], "half of what the scroll view was offered")
+  expect(sizes(.vertical, Color.red.frame(height: 5).containerRelativeFrame(.horizontal, count: 4, span: 1, spacing: 0)), ["10x5", "|", "5x5"])
+  expect(sizes(.horizontal, Color.red.frame(width: 5).containerRelativeFrame(.vertical) { h, _ in h / 9 }), ["5x11", "|", "5x5"], "the other way")
+  let wide = Color.red.frame(height: 5).containerRelativeFrame(.horizontal) { w, _ in w / 2 }
+  var parts: [Int] = []
+  let narrow = _ApxTestWindow(ScrollView { VStack(spacing: 0) { Color.blue.frame(width: 60, height: 1); wide.onGeometryChange(for: Int.self) { Int($0.size.width) } action: { parts.append($0) } } }.frame(width: 16))
+  for _ in 0 ..< 3 { narrow.drag(1) }
+  expect(parts, [8], "beside something that is wider than the room")
+  expect(_apxGaps, [], "no layout without an end")
+  let w = _ApxTestWindow(ScrollView { word("ab").containerRelativeFrame(.horizontal) { w, _ in w / 2 } }.fixedSize(horizontal: true, vertical: false))
+  let was = w.screen; for _ in 0 ..< 3 { w.drag(1) }; expect(w.screen, was, "and where nothing is offered")
+}
+
 /// A scroll view of 10 lines, as Lists/ has them.
 private struct Scrolls: View {
   @State var top = 0
@@ -224,6 +265,7 @@ func thousand() {
 
 let layoutTests: [(String, () -> Void)] = [
   ("layers", layers), ("subviews", subviews), ("placing", placing), ("guides", guides), ("geometry", geometry), ("measures", measures), ("anchors", anchors), ("fitting", fitting), ("safe area", safeArea), ("grids", grids),
+  ("grids in motion", gridsInMotion), ("shares of containers", sharesOfContainers),
   ("scrolling", scrolling), ("thousand rows", thousand),
 ]
 

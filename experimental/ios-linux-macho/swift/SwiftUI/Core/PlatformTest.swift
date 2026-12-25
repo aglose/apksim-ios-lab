@@ -61,9 +61,9 @@ private final class Loop: _ApxHostPlatform {
 public final class _ApxTestWindow {
   let v = _ApxView()
   public var host: _ApxHost!
-  public var size = CGSize(width: 40, height: 100) { didSet { host.boundsChanged() } }
+  public var size = CGSize(width: 40, height: 100) { didSet { v.frame.size = size; host.boundsChanged() } }
   /// What of the screen is not safe: as with UIKit's hosting view the tree stands inside of it.
-  public var insets = EdgeInsets() { didSet { host.boundsChanged() } }
+  public var insets = EdgeInsets() { didSet { v.frame.size = size; host.boundsChanged() } }
   private let loop = Loop()
   private var next: (() -> Void)? { get { loop.next } set { loop.next = newValue } }
   public private(set) var log: [String] = []
@@ -138,6 +138,7 @@ public final class _ApxTestScroller: _ApxLeaf<_ApxView>, _ApxScroller {
   public func scroll(to y: CGFloat) { ui.scrolled.y = y; scrollMoved() }
   public var scrollAxes: Axis.Set { .vertical }
   public var containerSize: CGSize { CGSize(width: frame?.width ?? 0, height: height) }
+  public var roomSize: CGSize { containerSize }
   public override func measure(_ p: ProposedViewSize) -> CGSize { CGSize(width: p.width ?? 10, height: height) }
   public override func arrange(_ r: CGRect) {
     super.arrange(r)
