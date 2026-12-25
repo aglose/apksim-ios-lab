@@ -807,6 +807,99 @@ static void add_stops(cairo_pattern_t *p, ApxCGGradient *g, bool swapped) {
   if (s->at < 1) cairo_pattern_add_color_stop_rgba(p, 1, s->rgba[r], s->rgba[1], s->rgba[b], s->rgba[3]);
 }
 
+// The place in the gradient of each pixel here, in place of pixman's, which works each one out with a dozen floating-point operations and
+// a search. Along a row a line moves on by the same amount, and the square of the distance to a centre by an amount that grows by the same,
+// so two additions and a step in a table of the colours do. Circles around two centres, and what is not a picture in memory, are pixman's.
+static bool draw_ramp_here(ApxCGContext *c, cairo_t *cr, const Ramp *r, double alpha) {
+  enum { MOST = 4096 };
+  if (cairo_surface_get_type(cairo_get_group_target(cr)) != CAIRO_SURFACE_TYPE_IMAGE) return false;
+  double dx = r->b.x - r->a.x, dy = r->b.y - r->a.y, len2 = dx * dx + dy * dy;
+  if (r->radial ? len2 > 1e-12 || r->r1 - r->r0 < 1e-6 : len2 < 1e-12) return false;
+  cairo_matrix_t m, back;
+  cairo_get_matrix(cr, &m);
+  back = m;
+  if (cairo_matrix_invert(&back) != CAIRO_STATUS_SUCCESS) return false;
+  double x0, y0, x1, y1;
+  cairo_save(cr);
+  cairo_identity_matrix(cr);
+  cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
+  x0 = floor(x0), y0 = floor(y0);
+  double wide = ceil(x1) - x0, high = ceil(y1) - y0;
+  if (!(wide >= 1 && high >= 1 && wide <= 16384 && high <= 16384)) {
+    cairo_restore(cr);
+    return wide < 1 || high < 1;  // nothing to see
+  }
+  int w = (int)wide, h = (int)high;
+  // As many colours as the ramp has pixels, within reason.
+  double px = (r->radial ? r->r1 - r->r0 : sqrt(len2)) * sqrt(fabs(m.xx * m.yy - m.xy * m.yx));
+  int n = (int)fmin(MOST, fmax(256, px * 1.5));
+  uint32_t colours[MOST + 2];  // [0] before the start, [n + 1] after the end
+  size_t s = 0;
+  const ApxStop *stops = r->g->stops;
+  bool opaque = true;
+  for (int i = 0; i < n + 2; i++) {
+    double t = i == 0 ? 0 : i == n + 1 ? 1 : (i - 0.5) / n, v[4];
+    if (i == n + 1) s = r->g->count - 1;
+    else while (s + 1 < r->g->count && i && stops[s + 1].at <= t) s++;
+    const ApxStop *a = &stops[s], *b = s + 1 < r->g->count ? a + 1 : a;
+    double f = b->at > a->at ? fmin(1, fmax(0, (t - a->at) / (b->at - a->at))) : 0;
+    for (int k = 0; k < 4; k++) v[k] = fmin(1, fmax(0, a->rgba[k] + (b->rgba[k] - a->rgba[k]) * f));
+    uint32_t p[4] = {lround(v[c->swapped ? 2 : 0] * v[3] * 255), lround(v[1] * v[3] * 255), lround(v[c->swapped ? 0 : 2] * v[3] * 255), lround(v[3] * 255)};
+    if (p[3] < 255) opaque = false;
+    colours[i] = p[3] << 24 | p[0] << 16 | p[1] << 8 | p[2];
+  }
+  cairo_surface_t *made = cairo_image_surface_create(opaque ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32, w, h);
+  if (cairo_surface_status(made) != CAIRO_STATUS_SUCCESS) {
+    cairo_surface_destroy(made);
+    cairo_restore(cr);
+    return false;
+  }
+  unsigned char *data = cairo_image_surface_get_data(made);
+  int stride = cairo_image_surface_get_stride(made);
+  double far[MOST + 1];  // the square of the distance at which the colour `i + 1` begins
+  if (r->radial)
+    for (int i = 0; i <= n; i++) { double d = r->r0 + (r->r1 - r->r0) * i / n; far[i] = d * d; }
+  for (int y = 0; y < h; y++) {
+    uint32_t *row = (uint32_t *)(data + (size_t)y * stride);
+    double X = x0 + 0.5, Y = y0 + y + 0.5;
+    double ux = back.xx * X + back.xy * Y + back.x0 - r->a.x, uy = back.yx * X + back.yy * Y + back.y0 - r->a.y;
+    if (r->radial) {
+      double d = ux * ux + uy * uy, second = 2 * (back.xx * back.xx + back.yx * back.yx);
+      double step = 2 * (ux * back.xx + uy * back.yx) + second / 2;
+      int i = 0;
+      for (int x = 0; x < w; x++) {
+        while (i <= n && d >= far[i]) i++;
+        while (i > 0 && d < far[i - 1]) i--;
+        row[x] = colours[i];
+        d += step;
+        step += second;
+      }
+    } else {
+      // 32 bits after the point: exact enough for any row, and a shift in place of a conversion.
+      double t = (ux * dx + uy * dy) / len2 * n, by = (back.xx * dx + back.yx * dy) / len2 * n;
+      if (fabs(t) > 1e9 || fabs(by) > 1e5) {
+        for (int x = 0; x < w; x++) { double at = t + by * x; row[x] = colours[at < 0 ? 0 : at >= n ? n + 1 : (int)at + 1]; }
+        continue;
+      }
+      int64_t at = (int64_t)(t * 4294967296.0), more = (int64_t)(by * 4294967296.0);
+      if (!more) {
+        int64_t i = at >> 32;
+        uint32_t one = colours[i < 0 ? 0 : i >= n ? n + 1 : i + 1];
+        for (int x = 0; x < w; x++) row[x] = one;
+      } else {
+        for (int x = 0; x < w; x++, at += more) { int64_t i = at >> 32; row[x] = colours[i < 0 ? 0 : i >= n ? n + 1 : i + 1]; }
+      }
+    }
+  }
+  cairo_surface_mark_dirty(made);
+  cairo_set_source_surface(cr, made, x0, y0);
+  cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
+  if (alpha < 1) cairo_paint_with_alpha(cr, alpha); else cairo_paint(cr);
+  cairo_restore(cr);
+  cairo_surface_destroy(made);
+  return true;
+}
+
 static void draw_ramp(ApxCGContext *c, cairo_t *cr, void *ctx) {
   Ramp *r = ctx;
   double alpha = c->g->alpha;
@@ -849,9 +942,11 @@ static void draw_ramp(ApxCGContext *c, cairo_t *cr, void *ctx) {
     }
     before = after = true;
   }
-  cairo_pattern_set_extend(p, before && after ? CAIRO_EXTEND_PAD : CAIRO_EXTEND_NONE);
-  cairo_set_source(cr, p);
-  if (alpha < 1) cairo_paint_with_alpha(cr, alpha); else cairo_paint(cr);
+  if (!(before && after && draw_ramp_here(c, cr, r, alpha))) {
+    cairo_pattern_set_extend(p, before && after ? CAIRO_EXTEND_PAD : CAIRO_EXTEND_NONE);
+    cairo_set_source(cr, p);
+    if (alpha < 1) cairo_paint_with_alpha(cr, alpha); else cairo_paint(cr);
+  }
   cairo_restore(cr);
   cairo_pattern_destroy(p);
 }
