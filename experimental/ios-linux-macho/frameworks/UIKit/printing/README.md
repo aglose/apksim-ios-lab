@@ -53,3 +53,6 @@ connects, so none is drawn. Maximum counts are guesses. Maps, points of interest
 thumbnails and asks the home, car and metrics; `apps/CheckTips` goes through rules, limits, launches, groups and UIKit. Published apps with
 these builds: Axolotl printed a note, Mizu asked for Health access and was connected, ScriptWidget, HomeRoll, Hackers and CasaNative show
 their first screens with no gap in these frameworks. In a Hackers run there was no network, so no link was fetched by it.
+
+An app that uses none of this starts as fast as before (CheckPrinting's first frame, five runs each, 0.39 s without and with these and HealthKit) and
+has 0.7 MB more memory of its own (28.3 and 29.0 MB): the class tables and constants of the kit, which are written to when it is loaded.
