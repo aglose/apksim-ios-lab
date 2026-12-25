@@ -507,7 +507,7 @@ extension Tab where Value == Never, Content: View, Label: View {
 }
 /// On a phone the tabs of a section stand in the bar like the others, and its header nowhere.
 public struct TabSection<Header, Content, Footer, SelectionValue> { let header: Header, content: Content }
-extension TabSection: TabContent where Header: View, Content: TabContent, SelectionValue: Hashable, SelectionValue == Content.TabValue {
+extension TabSection: TabContent where Header: View, Content: TabContent, Footer: View, SelectionValue: Hashable, SelectionValue == Content.TabValue {
   public typealias TabValue = SelectionValue
   public typealias Body = Never
   public var _identifiedView: some View { _ApxTabView(tab: self) }
@@ -589,7 +589,7 @@ extension TabContent {
   public func customizationID(_ id: String) -> some TabContent<TabValue> { self }
   public func hidden(_ hidden: Bool = true) -> some TabContent<TabValue> { _ApxTabChange(content: self) { if hidden { $0.isHidden = true } } }
 }
-public struct TabBarMinimizeBehavior: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
+public struct TabBarMinimizeBehavior: _ApxTokened, Hashable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 extension TabBarMinimizeBehavior {
   public static var onScrollDown: TabBarMinimizeBehavior { TabBarMinimizeBehavior(_apx: _ApxToken("onScrollDown")) }
   public static var automatic: TabBarMinimizeBehavior { TabBarMinimizeBehavior(_apx: _ApxToken("automatic")) }

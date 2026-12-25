@@ -6,7 +6,7 @@ import CoreGraphics
 
 @frozen public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
 
-public struct ScrollIndicatorVisibility: Hashable, Sendable {
+public struct ScrollIndicatorVisibility: Equatable, Sendable {
   enum Kind { case automatic, visible, hidden, never }
   let kind: Kind
   public static var automatic: ScrollIndicatorVisibility { Self(kind: .automatic) }
@@ -15,7 +15,7 @@ public struct ScrollIndicatorVisibility: Hashable, Sendable {
   public static var never: ScrollIndicatorVisibility { Self(kind: .never) }
   var isHidden: Bool { kind == .hidden || kind == .never }
 }
-public struct ScrollBounceBehavior: Hashable, Sendable {
+public struct ScrollBounceBehavior: Sendable {
   enum Kind { case automatic, always, basedOnSize }
   let kind: Kind
   public static var automatic: ScrollBounceBehavior { Self(kind: .automatic) }
@@ -31,7 +31,7 @@ public struct ScrollDismissesKeyboardMode: Hashable, Sendable {
   public static var interactively: ScrollDismissesKeyboardMode { Self(kind: .interactively) }
   public static var never: ScrollDismissesKeyboardMode { Self(kind: .never) }
 }
-public struct ContentMarginPlacement: Hashable, Sendable {
+public struct ContentMarginPlacement: Sendable {
   enum Kind { case automatic, scrollContent, scrollIndicators }
   let kind: Kind
   public static var automatic: ContentMarginPlacement { Self(kind: .automatic) }
@@ -198,7 +198,7 @@ public struct ScrollTargetBehaviorContext {
   public let originalTarget: ScrollTarget, velocity: CGVector, contentSize: CGSize, containerSize: CGSize, axes: Axis.Set
   weak var scroll: _ApxScrollNode?
 }
-public struct ScrollTargetBehaviorProperties { public init() {}; public var limitsScrolls = false }
+public struct ScrollTargetBehaviorProperties: Equatable { public init() {}; public var limitsScrolls = false }
 public struct ScrollTargetBehaviorPropertiesContext {}
 public struct _ScrollTargetBehaviorEnvironmentContext {}
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
@@ -222,7 +222,7 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
   }
 }
 public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
-  public struct LimitBehavior: Hashable, Sendable {
+  public struct LimitBehavior: Sendable {
     enum Kind { case automatic, always, alwaysByFew, alwaysByOne, never }
     let kind: Kind
     public static var automatic: LimitBehavior { Self(kind: .automatic) }

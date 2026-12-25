@@ -220,7 +220,7 @@ extension _ApxLabel {
 extension NSAttributedString.Key { static let apxLink = NSAttributedString.Key("apx.link") }
 extension Text.LineStyle {
   var native: NSNumber {
-    let p: NSUnderlineStyle = switch pattern?.kind { case .dot: .patternDot; case .dash: .patternDash; case .dashDot: .patternDashDot; case .dashDotDot: .patternDashDotDot; case .solid, nil: [] }
+    let p: NSUnderlineStyle = switch pattern { case .dot: .patternDot; case .dash: .patternDash; case .dashDot: .patternDashDot; case .dashDotDot: .patternDashDotDot; case .solid: [] }
     return NSNumber(value: NSUnderlineStyle.single.rawValue | p.rawValue)
   }
 }

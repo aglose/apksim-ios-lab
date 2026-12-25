@@ -16,12 +16,12 @@ public struct SearchFieldPlacement: Sendable {
   /// UNDOCUMENTED: the automatic one goes away with the title when the list scrolls.
   var isAlways: Bool { if case .drawer(let a) = kind { return a }; return false }
 }
-public struct SearchPresentationToolbarBehavior: Hashable, Sendable {
+public struct SearchPresentationToolbarBehavior: Sendable {
   let avoids: Bool
   public static var automatic: SearchPresentationToolbarBehavior { Self(avoids: false) }
   public static var avoidHidingContent: SearchPresentationToolbarBehavior { Self(avoids: true) }
 }
-public struct SearchScopeActivation: Hashable, Sendable {
+public struct SearchScopeActivation: Sendable {
   enum Kind { case automatic, onTextEntry, onSearchPresentation }
   let kind: Kind
   public static var automatic: SearchScopeActivation { Self(kind: .automatic) }

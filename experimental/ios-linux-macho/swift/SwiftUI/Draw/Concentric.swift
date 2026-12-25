@@ -23,7 +23,7 @@ extension RectangleCornerRadii {
   }
 }
 
-public struct ConcentricRectangle: RoundedRectangularShape, Sendable {
+public struct ConcentricRectangle: Shape {
   var styles: RoundedRectangularShapeCorners
   /// Groups of corners that all get the largest radius of the group.
   var same: [Edge.Corner.Set] = []
@@ -52,7 +52,6 @@ public struct ConcentricRectangle: RoundedRectangularShape, Sendable {
     self.init(.init(topLeading: topLeadingCorner, topTrailing: uniformTrailingCorners, bottomLeading: bottomLeadingCorner, bottomTrailing: uniformTrailingCorners), [.trailing])
   }
   public var animatableData: RoundedRectangularShapeCorners.AnimatableData { get { styles.animatableData } set { styles.animatableData = newValue } }
-  public func corners(in size: CGSize?) -> Corners? { styles }
 
   /// UNDOCUMENTED: in no container, or where the place is not known, a concentric corner has its minimum.
   func radii(in r: CGRect, at n: _ApxNode?) -> RectangleCornerRadii {
@@ -68,16 +67,8 @@ public struct ConcentricRectangle: RoundedRectangularShape, Sendable {
     return RectangleCornerRadii(topLeading: out[0], bottomLeading: out[2], bottomTrailing: out[3], topTrailing: out[1])
   }
   public func path(in rect: CGRect) -> Path { Path(roundedRect: rect, cornerRadii: radii(in: rect, at: nil)) }
-  public func inset(by amount: CGFloat) -> some InsettableShape { _ApxConcentricInset(base: self, amount: amount) }
 }
 extension ConcentricRectangle: _ApxPlacedShape { func path(in r: CGRect, at n: _ApxNode) -> Path { Path(roundedRect: r, cornerRadii: radii(in: r, at: n)) } }
-struct _ApxConcentricInset: InsettableShape, _ApxPlacedShape {
-  var base: ConcentricRectangle, amount: CGFloat
-  var animatableData: AnimatablePair<ConcentricRectangle.AnimatableData, CGFloat> { get { .init(base.animatableData, amount) } set { base.animatableData = newValue.first; amount = newValue.second } }
-  func path(in r: CGRect) -> Path { Path(roundedRect: r.inset(amount), cornerRadii: base.radii(in: r, at: nil).less(amount)) }
-  func path(in r: CGRect, at n: _ApxNode) -> Path { Path(roundedRect: r.inset(amount), cornerRadii: base.radii(in: r, at: n).less(amount)) }
-  func inset(by more: CGFloat) -> Self { Self(base: base, amount: amount + more) }
-}
 extension Shape where Self == ConcentricRectangle {
   @inlinable public static func rect(corners: Edge.Corner.Style, isUniform: Bool = false) -> ConcentricRectangle { ConcentricRectangle(corners: corners, isUniform: isUniform) }
   @inlinable public static func rect(topLeadingCorner: Edge.Corner.Style, topTrailingCorner: Edge.Corner.Style, bottomLeadingCorner: Edge.Corner.Style, bottomTrailingCorner: Edge.Corner.Style) -> ConcentricRectangle {

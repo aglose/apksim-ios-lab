@@ -312,7 +312,7 @@ extension PresentationAdaptation {
   public static var sheet: PresentationAdaptation { PresentationAdaptation(_apx: _ApxToken("sheet")) }
   public static var fullScreenCover: PresentationAdaptation { PresentationAdaptation(_apx: _ApxToken("fullScreenCover")) }
 }
-public struct PresentationContentInteraction: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
+public struct PresentationContentInteraction: _ApxTokened, Equatable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 extension PresentationContentInteraction {
   public static var scrolls: PresentationContentInteraction { PresentationContentInteraction(_apx: _ApxToken("scrolls")) }
   public static var automatic: PresentationContentInteraction { PresentationContentInteraction(_apx: _ApxToken("automatic")) }

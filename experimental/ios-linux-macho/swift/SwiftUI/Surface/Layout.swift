@@ -14,13 +14,11 @@ import UniformTypeIdentifiers
 import os
 
 extension GeometryProxy {
-    public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.QueryOptions, layoutDirectionBehavior: LayoutDirectionBehavior) -> [ReservedRegion] { _apxGap("GeometryProxy.reservedRegions"); return [] }
+    public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.QueryOptions = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }
 }
 extension ReservedRegion.Kind {
     public static var division: ReservedRegion.Kind { ReservedRegion.Kind(_apx: _ApxToken("division")) }
-}
-extension ReservedRegion {
-    public var frame: CGRect { _apxStop("ReservedRegion.frame") }
+    public static var occlusion: ReservedRegion.Kind { ReservedRegion.Kind(_apx: _ApxToken("occlusion")) }
 }
 extension ArrangementView {
     public init(@ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) { self.primary = primary(); self.secondary = secondary() }

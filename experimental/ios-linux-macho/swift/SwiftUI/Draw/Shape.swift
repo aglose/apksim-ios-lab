@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 import UIKit
 
-public protocol Shape: Animatable, View {
+public protocol Shape: Sendable, Animatable, View {
   func path(in rect: CGRect) -> Path
   static var role: ShapeRole { get }
   var layoutDirectionBehavior: LayoutDirectionBehavior { get }
@@ -343,8 +343,6 @@ extension Shape {
 }
 extension OffsetShape: InsettableShape where Content: InsettableShape { public func inset(by amount: CGFloat) -> OffsetShape<Content.InsetShape> { OffsetShape<Content.InsetShape>(shape: shape.inset(by: amount), offset: offset) } }
 extension RotatedShape: InsettableShape where Content: InsettableShape { public func inset(by amount: CGFloat) -> RotatedShape<Content.InsetShape> { RotatedShape<Content.InsetShape>(shape: shape.inset(by: amount), angle: angle, anchor: anchor) } }
-extension ScaledShape: InsettableShape where Content: InsettableShape { public func inset(by amount: CGFloat) -> ScaledShape<Content.InsetShape> { ScaledShape<Content.InsetShape>(shape: shape.inset(by: amount), scale: scale, anchor: anchor) } }
-extension TransformedShape: InsettableShape where Content: InsettableShape { public func inset(by amount: CGFloat) -> TransformedShape<Content.InsetShape> { TransformedShape<Content.InsetShape>(shape: shape.inset(by: amount), transform: transform) } }
 
 extension Shape where Self == Rectangle { @inlinable public static var rect: Rectangle { Rectangle() } }
 extension Shape where Self == Capsule { @inlinable public static var capsule: Capsule { Capsule() } }

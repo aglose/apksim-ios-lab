@@ -69,14 +69,15 @@ open class _ApxNode {
 
   // MARK: Layout. Sizes are kept by proposal until something below changes.
 
-  private final var sizes: [ProposedViewSize: CGSize] = [:]
+  private final var sizes: [_ApxAsked: CGSize] = [:]
   private final var placed: CGRect?
   /// The proposal that the node's size in `arrange` was the answer to.
   public private(set) final var asked = ProposedViewSize.unspecified
   public final func size(_ p: ProposedViewSize) -> CGSize {
-    if let s = sizes[p] { return s }
+    let key = _ApxAsked(p)
+    if let s = sizes[key] { return s }
     _apxCount(.measured)
-    let s = measure(p); sizes[p] = s; return s
+    let s = measure(p); sizes[key] = s; return s
   }
   /// What a node answers to a proposal. Never called twice for the same one unless something changed.
   open func measure(_ p: ProposedViewSize) -> CGSize { alone?.size(p) ?? .zero }

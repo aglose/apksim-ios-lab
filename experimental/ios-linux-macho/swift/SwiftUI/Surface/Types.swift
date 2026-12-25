@@ -34,7 +34,8 @@ public struct _ApxToken: Hashable {
 }
 
 /// A public type that is nothing but such a value.
-public protocol _ApxTokened: Hashable {
+/// Only some of them can be compared, and are then declared so: Xcode refuses `==` for the others.
+public protocol _ApxTokened: Sendable {
     var _apx: _ApxToken { get }
     init(_apx: _ApxToken)
 }
@@ -61,7 +62,8 @@ func _apxStop(_ what: String) -> Never {
 
 // MARK: Structure (1)
 
-public struct LimitedAvailabilityConfiguration {}
+/// Nothing makes one: no widget is shown here.
+@frozen public struct LimitedAvailabilityConfiguration: WidgetConfiguration { public typealias Body = Never; public var body: Never { fatalError("\(Self.self) has no body") } }
 
 // MARK: State (1)
 
@@ -95,13 +97,14 @@ open class _ApxGeometry { public init() {}; open var size: CGSize { .zero }; ope
 public struct ArrangementView<Primary: View, Secondary: View>: View { public typealias Body = Never; var primary: Primary, secondary: Secondary }
 public struct SplitArrangementViewStyle: ArrangementViewStyle { public init() {} }
 public struct ReservedRegion {
-    public struct Kind: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
-    @frozen public struct QueryOptions: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue } }
+    public let id: ID, kind: Kind, frame: CGRect, margins: EdgeInsets, isActive: Bool
+    public struct Kind: _ApxTokened, Hashable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
+    @frozen public struct QueryOptions: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static var includeInactive: QueryOptions { QueryOptions(rawValue: 1) } }
 }
 
 // MARK: Geometry
 
-@frozen public struct Angle: Hashable, Comparable, Animatable, Sendable {  // LAYOUT: probed
+@frozen public struct Angle: Hashable, Comparable, Codable, Animatable, Sendable {  // LAYOUT: probed
     public var radians: Double
     @inlinable public var degrees: Double { get { radians * 180 / .pi } set { radians = newValue * .pi / 180 } }
     @inlinable public init() { radians = 0 }
@@ -121,8 +124,8 @@ public enum DynamicTypeSize: Hashable, Comparable, CaseIterable, Sendable {
     case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
     public var isAccessibilitySize: Bool { self >= .accessibility1 }
 }
-public enum ControlSize: Hashable, CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
-@frozen public struct ProjectionTransform { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; @inlinable public init() {} }  // LAYOUT: probed
+public enum ControlSize: Hashable, Comparable, CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
+@frozen public struct ProjectionTransform: Equatable { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; @inlinable public init() {} }  // LAYOUT: probed
 @frozen public struct EventModifiers: OptionSet { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let capsLock = EventModifiers(rawValue: 1), shift = EventModifiers(rawValue: 2), control = EventModifiers(rawValue: 4), option = EventModifiers(rawValue: 8), command = EventModifiers(rawValue: 16), numericPad = EventModifiers(rawValue: 32), all = EventModifiers(rawValue: 63) }
 
 // MARK: Text and pictures (3)
@@ -132,7 +135,7 @@ open class _ApxText { init() {} }
 open class _ApxImage { init() {} }
 /// What a font was asked for: `Font.title.weight(.bold)` is "weight" of (.bold, title's).
 @usableFromInline final class _ApxFont { let token: _ApxToken; init(_ t: _ApxToken) { token = t } }
-public struct SymbolColorRenderingMode: _ApxTokened { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
+public struct SymbolColorRenderingMode: _ApxTokened, Equatable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }
 
 // MARK: Colors, styles, shapes (3)
 

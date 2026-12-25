@@ -30,7 +30,7 @@ public struct ReferenceFileDocumentConfiguration<Document: ReferenceFileDocument
   public var isEditable: Bool
 }
 /// What a view inside asks for with `\.documentConfiguration`.
-public struct DocumentConfiguration: Equatable, Sendable {
+public struct DocumentConfiguration: Sendable {
   public var fileURL: URL?
   public var isEditable: Bool
 }

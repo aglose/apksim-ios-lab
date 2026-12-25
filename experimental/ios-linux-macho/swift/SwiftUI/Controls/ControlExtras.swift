@@ -109,7 +109,7 @@ extension View {
   nonisolated public func highPriorityGesture<T: Gesture>(_ gesture: T, name: String, isEnabled: Bool = true) -> some View { highPriorityGesture(gesture, isEnabled: isEnabled) }
   nonisolated public func simultaneousGesture<T: Gesture>(_ gesture: T, name: String, isEnabled: Bool = true) -> some View { simultaneousGesture(gesture, isEnabled: isEnabled) }
 }
-public struct WindowToolbarFullScreenVisibility: Hashable, Sendable {
+public struct WindowToolbarFullScreenVisibility: Sendable {
   let n: Int
   public static let automatic = WindowToolbarFullScreenVisibility(n: 0), visible = WindowToolbarFullScreenVisibility(n: 1), onHover = WindowToolbarFullScreenVisibility(n: 2)
 }

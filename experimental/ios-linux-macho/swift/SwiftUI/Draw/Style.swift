@@ -5,7 +5,7 @@ import CoreGraphics
 import UIKit
 #endif
 
-public protocol ShapeStyle {
+public protocol ShapeStyle: Sendable {
   associatedtype Resolved: ShapeStyle = Never
   func resolve(in environment: EnvironmentValues) -> Resolved
 #if !APX_CLIENT

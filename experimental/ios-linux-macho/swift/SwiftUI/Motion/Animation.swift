@@ -2,7 +2,7 @@
 // change is there. Motion/Animator.swift runs them.
 import Foundation
 
-public protocol CustomAnimation: Hashable {
+public protocol CustomAnimation: Hashable, Sendable {
   /// `value` is the whole change; nil: it is over, and all of it is there.
   func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V?
   func velocity<V: VectorArithmetic>(value: V, time: TimeInterval, context: AnimationContext<V>) -> V?

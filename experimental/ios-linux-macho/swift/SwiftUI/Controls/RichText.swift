@@ -6,14 +6,13 @@ import UIKit
 
 // MARK: The selection
 
-public struct AttributedTextSelection: Equatable, Hashable, Sendable {
+public struct AttributedTextSelection: Equatable, Sendable {
   public enum Indices: Equatable, Sendable {
     case insertionPoint(AttributedString.Index)
     case ranges(RangeSet<AttributedString.Index>)
   }
   /// nil: nothing was selected yet, which is the end of the text.
   var indices: Indices?, typing: AttributeContainer?
-  public func hash(into h: inout Hasher) { h.combine(typing) }    // an index of a text cannot be hashed
   public init() {}
   public init(insertionPoint: AttributedString.Index, typingAttributes: AttributeContainer? = nil) { indices = .insertionPoint(insertionPoint); typing = typingAttributes }
   public init(range: Range<AttributedString.Index>) { indices = range.isEmpty ? .insertionPoint(range.lowerBound) : .ranges(RangeSet(range)) }
@@ -125,7 +124,7 @@ public protocol AttributedTextFormattingDefinition<Scope> {
 extension AttributedTextFormattingDefinition where Body == Never { public var body: Never { fatalError("\(Self.self) has no body") } }
 extension Never: AttributedTextFormattingDefinition { public typealias Scope = AttributeScopes.SwiftUIAttributes }
 /// Changes one attribute, as the others of its run say.
-public protocol AttributedTextValueConstraint<Scope, AttributeKey>: AttributedTextFormattingDefinition where Body == Never {
+public protocol AttributedTextValueConstraint<Scope, AttributeKey>: Hashable, Sendable, AttributedTextFormattingDefinition where Body == Never {
   associatedtype AttributeKey: AttributedStringKey
   typealias Attributes = AttributedTextFormatting.Attributes<Scope>
   func constrain(_ container: inout Attributes)

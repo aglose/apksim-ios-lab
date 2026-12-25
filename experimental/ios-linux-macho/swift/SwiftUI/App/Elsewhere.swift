@@ -40,7 +40,7 @@ private struct _ApxSizing: ViewModifier {
   func body(content: Content) -> some View { if width == .regular { let _ = _apxGap("View.presentationSizing"); content } else { content } }
 }
 
-public struct DialogSeverity: Hashable, Sendable {
+public struct DialogSeverity: Equatable, Sendable {
   let n: Int
   public static let automatic = DialogSeverity(n: 0), standard = DialogSeverity(n: 1), critical = DialogSeverity(n: 2)
 }
@@ -50,7 +50,7 @@ extension View {
   nonisolated public func typesettingLanguage(_ language: TypesettingLanguage, isEnabled: Bool = true) -> some View { _apxGap("View.typesettingLanguage"); return self }
   nonisolated public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> some View { _apxGap("View.typesettingLanguage"); return self }
 }
-public struct TypesettingLanguage: Hashable, Sendable {
+public struct TypesettingLanguage: Equatable, Sendable {
   let language: Locale.Language?
   public static let automatic = TypesettingLanguage(language: nil)
   public static func explicit(_ language: Locale.Language) -> TypesettingLanguage { TypesettingLanguage(language: language) }
@@ -62,7 +62,7 @@ public struct PreviewDevice: RawRepresentable, ExpressibleByStringLiteral, Senda
   public init(rawValue: String) { self.rawValue = rawValue }
   public init(stringLiteral s: String) { rawValue = s }
 }
-public struct InterfaceOrientation: Hashable, Identifiable, CaseIterable, Sendable {
+public struct InterfaceOrientation: Equatable, Identifiable, CaseIterable, Sendable {
   let n: Int
   public var id: String { ["portrait", "portraitUpsideDown", "landscapeLeft", "landscapeRight"][n] }
   public static let portrait = InterfaceOrientation(n: 0), portraitUpsideDown = InterfaceOrientation(n: 1), landscapeLeft = InterfaceOrientation(n: 2), landscapeRight = InterfaceOrientation(n: 3)
