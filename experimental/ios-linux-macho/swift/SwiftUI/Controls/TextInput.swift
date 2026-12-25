@@ -246,8 +246,10 @@ struct _ApxFieldState {
 }
 /// The field that has the keyboard, or had it last.
 nonisolated(unsafe) weak var _apxFieldInUse: _ApxFieldNode?
-protocol _ApxFieldNode: _ApxFocusable { var editor: _ApxFieldState { get set }; var link: _ApxFocusLink? { get set }; func setUp() }
+protocol _ApxFieldNode: _ApxFocusable { var editor: _ApxFieldState { get set }; var link: _ApxFocusLink? { get set }; func setUp(); func takeIn() }
 extension _ApxFieldNode {
+  /// Writes what was typed, where that waits for the end.
+  func takeIn() {}
   /// The user moved the cursor: `text` and `r` are what the control has.
   func moved(_ text: String, _ r: NSRange) {
     guard let b = editor.selection, let r = Range(r, in: text) else { return }
@@ -275,6 +277,7 @@ extension _ApxFieldNode {
   /// the keyboard goes.
   func submit() {
     let asked = link?.requests
+    takeIn()                                                   // the actions read the value
     editor.commit(); context.environment.submits?.run(.text)
     context.host.after(.presentation) { [weak self] in
       if let self, self.isAlive, self.responder.isFirstResponder, self.link?.requests == asked { self.responder.resignFirstResponder() }
@@ -323,12 +326,15 @@ final class _ApxLineFieldNode: _ApxLeaf<_ApxTextInput>, _ApxFieldNode {
     if let want = editor.selection?.wrappedValue?.range(in: s), ui.isFirstResponder, ui.range != want { ui.range = want }
   }
   private func typed() {
-    if editor.source.waits { return }
+    if editor.source.waits { isTyped = true; return }
     editor.source.set(ui.text ?? "")
     context.host.after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
   }
+  /// Typed, and not yet written.
+  private var isTyped = false
+  func takeIn() { if isTyped { isTyped = false; editor.source.set(ui.text ?? "") } }
   func ended() {
-    if editor.source.waits { editor.source.set(ui.text ?? "") }
+    takeIn()
     finished()
     context.host.after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
   }
