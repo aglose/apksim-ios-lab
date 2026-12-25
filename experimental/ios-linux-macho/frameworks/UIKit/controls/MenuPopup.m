@@ -211,6 +211,9 @@
   BOOL below = under >= size.height || under >= over;
   double h = MIN(size.height, MAX(88, below ? under : over));
   double x = CGRectGetMidX(_from) < CGRectGetMidX(room) ? _from.origin.x : CGRectGetMaxX(_from) - size.width;
+  // UNDOCUMENTED: a menu of something short in the middle of the screen, such as the title in a bar, is in the middle.
+  if (_from.size.width < size.width && fabs(CGRectGetMidX(_from) - CGRectGetMidX(room)) < 20)
+    x = CGRectGetMidX(_from) - size.width / 2;
   x = MAX(room.origin.x, MIN(x, CGRectGetMaxX(room) - size.width));
   _panel.frame = CGRectMake(x, below ? CGRectGetMaxY(_from) + 8 : _from.origin.y - 8 - h, size.width, h);
   _scroll.frame = _panel.bounds;
