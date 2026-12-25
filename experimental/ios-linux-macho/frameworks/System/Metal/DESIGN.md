@@ -5,13 +5,14 @@ graphics processor in the container, so this is one: a device that runs its comm
 
 ## When an app gets a device
 
-`MTLCreateSystemDefaultDevice()` gives one **unless the app brings compiled shaders** (`*.metallib` anywhere in its bundle). Then it answers nil,
-as before there was any Metal here, and a gap names the file.
+`MTLCreateSystemDefaultDevice()` gives one, **unless the app brings compiled shaders of a kind that cannot be run**: every function in every
+`*.metallib` of its bundle has a kind in the container, and so far only visible (`[[stitchable]]`) ones are known. Then it answers nil, and a gap
+names the function and the file.
 
-Why not always: an app with compiled shaders that gets a device goes on, makes its library, gets an error for it, and most such apps end there
-(`try!`, a fatal error in an engine). With nil it takes the way that it has for a device without Metal, if it has one, and that is the way which it
-took until now. So nobody is worse off. An app without compiled shaders only clears and copies, or brings its shaders as text
-(`makeLibrary(source:)`), and both work. The runner's option `--ios-metal on|off` decides otherwise. When compiled shaders run, the rule goes.
+Why: an app that gets a device goes on, makes its library, asks for a function that it does not get, and most such apps end there (`try!`, a fatal
+error in an engine). With nil it takes the way that it has for a device without Metal. An app without compiled shaders only clears and copies, or
+brings its shaders as text (`makeLibrary(source:)`), and both work. What a function of a known kind lacks is said by name when the app asks for it.
+The runner's option `--ios-metal on|off` decides otherwise. SwiftUI's effects do not need a device and run in any case.
 
 The device says it is `apksim software renderer`, of the families Apple 1 and 2 and Common 1, so that apps ask for nothing newer: no ray tracing, no
 mesh or tile shaders, no indirect command buffers, no counters (`counterSets` is nil), no capture (`MTLCaptureErrorNotSupported`). Buffers are at
@@ -27,8 +28,10 @@ most 256 MB, textures 16384 wide, samples 1, 2 or 4. Asking for more ends the ap
 | `gpu_draw.c` | vertices, triangles, lines, points, depth, stencil, blending, several samples, resolving, mipmaps; and groups of threads |
 | `gpu_msl.c` | the Metal Shading Language, from text to a program |
 | `gpu_llvm.c` | LLVM's bitcode, from a module to a program |
+| `gpu_air.c` | compiled libraries (`.metallib`): the container, and what compiled shaders call |
 | `MTLDevice.m`, `MTLDescriptors.m`, `MTLCommands.m`, `MTLShaders.m` | the framework: resources, descriptors, encoders, pipelines and reflection |
 | `CAMetalLayer.m`, `CVMetalTexture.m`, `MetalKit.m` | drawables and the way into the runner's picture, textures over pixel buffers, `MTKView`, `MTKTextureLoader` |
+| `Effects.m` | SwiftUI's shaders over the pixels of a layer |
 
 **A program** is a list of simple operations on columns. A column has one 32-bit value for every lane: every vertex, pixel or thread of a batch. An
 operation does the same to all lanes, so that its loop becomes vector instructions of this processor. Lanes that go different ways are kept apart
@@ -57,26 +60,50 @@ own, tessellation, mesh, tile and ray tracing, imageblocks, `long` atomics, prin
 in a file it stands: types with and without typed pointers, constants, global tables, functions, metadata, and all instructions that code for such a
 processor has. Calls are put in place, the blocks are put into the order that the executor wants, and phis become copies. What it refuses it
 names: 64-bit floating point, integers of odd widths above 32 bits, vectors of addresses, indirect calls, recursion, variables
-of threadgroup memory outside of functions. Pointers with types are read as described and not tested: clang 18 cannot write them.
+of threadgroup memory outside of functions.
 It is checked against clang: 22 functions, compiled at four levels for a phone's processor, have to give on 64 lanes what the same functions
 give when they are compiled for this machine, and hundreds of damaged files have to end in an answer.
 
-**What is missing between the two** is what Apple adds to LLVM: which metadata say that an argument is `[[position]]` or `[[buffer(1)]]`, and what the
-functions are called that sample a texture or take a sine. That is not published, and is learnt here only from files that our own Xcode builds make from
-shaders of our own: `swift/fixtures/CheckShaders` and `CheckEffects` were written for it, a small function for each thing. They are built by
-`.github/workflows/ios-swift-fixtures.yml` and have not been so far. With them the work that remains is a table of names in a file beside
-`gpu_llvm.c`, over the hook for functions from outside (`LlOutside`) and `apxl_node` for the metadata; the executor and the
-rasteriser do not change, as shaders from text use them already.
+What Apple adds to LLVM is not published: the container, which metadata say what an argument is, what the functions are called that sample a texture or
+take a sine. It is **learnt only from files that our own Xcode builds made of our own shaders** (`swift/fixtures`), and `gpu_air.c` has it. Known so
+far, from `CheckEffects` as Xcode 16.4, 26.3 and 27.2 made it:
 
-**SwiftUI's shader effects** (`colorEffect`, `distortionEffect`, `layerEffect`, a shader as a style) are the next to use this. Their functions come from the app's
-`default.metallib` too, so that they wait for the same table; then each is a compute dispatch over the layer's pixels. Today they are left out with a gap.
+- the list of functions in the container, with name, kind and place of the module, one module for each function;
+- the metadata of visible functions (`air.visible`) and of their arguments;
+- how names are made: `air.`, `fast_` or not, a function of the language's library, and types (`air.fast_clamp.v2f32`, `air.clamp.s.i32`). So the name leads to the
+  function that `gpu_msl.c` has for shaders from text, and all of those are there at once. Only the names that were seen are tested, and a name that leads nowhere is
+  a gap with that name. Conversions (`air.convert.f.f32.s.i32`) are apart;
+- `air.sample_texture_2d` with an offset and nothing else, and the bits of one sampler, that of SwiftUI's layers.
+
+**Not yet known**, as no file was there to learn it from: vertex, fragment and kernel functions, function constants, the other methods of textures, the
+other samplers, atomics and barriers. `ShaderMaths`, `ShaderTextures`, `ShaderSamplers`, `ShaderBorders`, `ShaderStages` and `CheckShaders` in
+`swift/fixtures` have a small shader for each. The executor and the rasteriser do them all for shaders from text already.
+
+An app that `build.py` makes here has the text of its shaders in `default.metallib`, as Apple's compiler is not there; a library that does not start as a
+compiled one is taken for text.
+
+## SwiftUI's shaders
+
+`colorEffect`, `distortionEffect`, `layerEffect` (on a view and in a `visualEffect`), a `Shader` as a style and `Shader.compile(as:)`. SwiftUI describes the
+effect (`swift/SwiftUI/Draw/Shader.swift`), `Effects.m` finds the function, and QuartzCore's renderer gives it the pixels of the layer and all in it
+(`ApxPictureFilter`). The function runs for the middle of each pixel, with the place in points, and colours premultiplied in sRGB's own curve. A
+layer comes as Xcode's functions take it: the texture, two columns and an origin that lead from points to it, and the box that a place is kept in.
+From the documentation: the arguments in front, what `maxSampleOffset` allows, and that a layer is sampled with a mixture of neighbours.
+
+UNDOCUMENTED here: that an effect also runs for clear pixels of the view's rectangle; that a shader cannot give more colour than alpha (such light is cut);
+that arguments jump when they change in an animation; the names `_float2`, `_float3`, `_float4` that apps may call (`_float` was seen). What is
+outside of the screen or of a clip around the view is clear for `layer.sample`. `dithersColor` is a gap. A shader that is not there, or whose
+arguments do not fit, leaves the view as it is and a style clear, with a gap.
 
 ## What it costs an app
 
-An app that does not use Metal: the library is larger, and nothing of this runs before the first call. `ApksimKit.dylib`
-grew from 10.90 to 11.78 MB. Ten launches with each library in turn, under emulation: for a small Swift app the fastest first frame 449 and 451 ms (medians 458
-and 490, on a busy machine), processor time 0.47 and 0.48 s, resident memory 62.9 and 63.5 MB; for an app of Foundation and UIKit without a window 0.33 s both, and
-37.3 and 38.0 MB. So the start is the same within the noise, and 0.6 MB more is resident.
+Metal and MetalKit are a library of their own, `build/Metal.dylib` (1 MB). The runner loads it when an app imports one of its symbols, or somebody asks for one by
+name (`dlsym`, a class in a storyboard, SwiftUI for its first shader), and not because the app links it, as many Swift apps do that have no use for it
+(`metal_wanted` in `runtime/macho.c`). `ApksimKit.dylib` has the 10.90 MB again that it had before.
+
+Twelve launches with one library and with two in turn, under emulation: the start is the same within the noise, and so is almost the resident
+memory: a small Swift app 63.3 and 63.2 MB (0.16 MB less of it written to), an app of UIKit without a window 37.7 and 37.9, Todo 110.8 and 110.9. The 0.6 MB that an
+earlier measurement gave to Metal were not seen again.
 
 Speed was only measured under emulation (QEMU on x86-64), where it is slow: a small view is redrawn a few dozen times a second. A game's scene in full
 resolution will not be 60 pictures a second on a processor. This is for tests, which want the right picture, not a fast one.
@@ -94,7 +121,7 @@ resolution will not be 60 pictures a second on a processor. This is for tests, w
 
 ## Missing, and said when an app meets it
 
-Compiled shaders (above); reading compressed textures in a shader (they are stored and copied; ASTC, ETC2, EAC, PVRTC and BC are not decoded); files of the kind
+Compiled vertex, fragment and kernel functions (above); reading compressed textures in a shader (they are stored and copied; ASTC, ETC2, EAC, PVRTC and BC are not decoded); files of the kind
 PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
 object functions, ray tracing, binary archives, dynamic libraries, sparse textures and heaps, pipelines in argument buffers, a stage-in region
 that does not begin at 0, textures shared with other processes, IOSurfaces, Metal 4.
@@ -103,6 +130,10 @@ that does not begin at 0, textures shared with other processes, IOSurfaces, Meta
 
 - `tests/metal/run.sh`: the engine on this machine, a few seconds (`SANITIZE=1` for the address and undefined behaviour checks, `ROUNDS=20000` for
   more damaged files).
+- With `XCODE_FIXTURES` set to a folder of packages that Xcode made, `tests/metal/run.sh` runs their compiled functions against sums in C, and hundreds of damaged
+  copies. It says so when there are none.
+- `swift/fixtures/CheckEffects` and `CheckShaderArguments`: each kind of effect and of argument, by the colours in the runner's picture. Packages of Xcode's in
+  `build/swift-fixtures` go through the same check.
 - `apps/CheckMetal`: the framework from Objective-C: that every method of its protocols is there, descriptors, resources, order, events, errors,
   drawing, computing, textures from pictures, and the pixels of an `MTKView` and of a `CAMetalLayer` in the runner's picture.
 - `swift/fixtures/CheckShaders`: the same from Swift, with 23 shaders compared against sums in Swift. Built here it takes the shaders' text along.

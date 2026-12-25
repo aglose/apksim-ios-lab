@@ -7,7 +7,7 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). OpenGL ES, compiled Metal shaders, web sockets and video are not there either, a web view shows only the text of a page and a
+that it uses ("Swift" below). OpenGL ES, most compiled Metal shaders, web sockets and video are not there either, a web view shows only the text of a page and a
 map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
@@ -245,9 +245,10 @@ The Objective-C checks need no Swift libraries.
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
   with a gap. CheckMediaBuffers covers them. There are no IOSurfaces.
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
-  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders that come as text run (`makeLibrary(source:)`). Those that Xcode has
-  compiled (`.metallib`) do not, so an app that brings any is told that there is no device, with a gap; `--ios-metal on|off` decides otherwise.
-  CheckMetal and the fixture CheckShaders cover it, and `tests/metal/run.sh` its engine without the runner.
+  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders that come as text run (`makeLibrary(source:)`). Of those that Xcode has
+  compiled (`.metallib`) only SwiftUI's kind (`[[stitchable]]`) does, for `colorEffect`, `distortionEffect`, `layerEffect` and styles; an app that brings others is told
+  that there is no device, with a gap, and `--ios-metal on|off` decides otherwise. It is a library of its own, `Metal.dylib`, loaded on first use.
+  CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
