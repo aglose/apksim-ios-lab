@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "host.h"
+#include "websocket.h"
 
 enum { TIMED_OUT = -1001, OFFLINE = -1009, CANCELLED = -999, LOST = -1005 };
 
@@ -211,11 +212,20 @@ static void trust_anchors(CURL *curl) {
   if (ca) curl_easy_setopt(curl, CURLOPT_CAINFO, ca);
 }
 
+// Without either, curl follows the environment's http_proxy, HTTPS_PROXY and no_proxy.
+static void proxies(CURL *curl, const char *of_session) {
+  const char *proxy = apx_param("proxy");
+  if (!proxy || !*proxy) proxy = of_session;
+  if (!proxy || !*proxy) return;
+  curl_easy_setopt(curl, CURLOPT_PROXY, proxy);
+  curl_easy_setopt(curl, CURLOPT_NOPROXY, "");
+}
+
 int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile int *cancel, char *text, size_t cap) {
   static pthread_once_t once = PTHREAD_ONCE_INIT;
   pthread_once(&once, init);
   if (text && cap) *text = 0;
-  const char *offline = apx_param("noNetwork"), *proxy = apx_param("proxy"), *v;
+  const char *offline = apx_param("noNetwork"), *v;
   if (offline && !strcmp(offline, "1")) return OFFLINE;
   Transfer t = {.req = req, .s = s, .curl = curl_easy_init(), .digest = s->user != NULL, .active = apx_now()};
   char message[CURL_ERROR_SIZE] = "";
@@ -236,12 +246,7 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
     SET(MAXREDIRS, 20L);
   }
   trust_anchors(t.curl);
-  // Without either, curl follows the environment's http_proxy, HTTPS_PROXY and no_proxy.
-  if (!proxy || !*proxy) proxy = s->proxy;
-  if (proxy && *proxy) {
-    SET(PROXY, proxy);
-    SET(NOPROXY, "");
-  }
+  proxies(t.curl, s->proxy);
 
   if (!strcasecmp(req->method, "HEAD")) SET(NOBODY, 1L);
   else if (has_body) {
@@ -385,6 +390,139 @@ long apx_tls_recv(ApxTls *tls, void *bytes, size_t n) {
 void apx_tls_close(ApxTls *tls) {
   if (tls) curl_easy_cleanup(tls->curl);
   free(tls);
+}
+
+// ---- A connection that is a web socket's after its first request ----
+static int stop_when_told(void *cancel, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t d) {
+  (void)a, (void)b, (void)c, (void)d;
+  return cancel && *(volatile int *)cancel;
+}
+int apx_tls_socket(ApxTls *tls) { return tls->fd; }
+ApxTls *apx_ws_open(const ApxHttpRequest *req, const ApxHttpStream *s, volatile int *cancel, char *text, size_t cap, int *error) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, init);
+  const char *offline = apx_param("noNetwork");
+  char message[CURL_ERROR_SIZE] = "", key[25], accept[29], got[64];
+  double timeout = req->timeout > 0 ? req->timeout : 60, start = apx_now();
+  if (text && cap) *text = 0;
+  if (offline && !strcmp(offline, "1")) { *error = OFFLINE; return NULL; }
+  CURL *c = curl_easy_init();
+  curl_easy_setopt(c, CURLOPT_URL, req->url);
+  curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
+  curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(c, CURLOPT_ERRORBUFFER, message);
+  curl_easy_setopt(c, CURLOPT_CONNECT_ONLY, 1L);
+  curl_easy_setopt(c, CURLOPT_HTTPPROXYTUNNEL, 1L);  // also without TLS: a proxy does not speak web sockets
+  curl_easy_setopt(c, CURLOPT_SSL_ENABLE_ALPN, 0L);  // HTTP/1.1 only
+  curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, (long)(timeout * 1000));
+  curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+  curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, stop_when_told);
+  curl_easy_setopt(c, CURLOPT_XFERINFODATA, (void *)cancel);
+  trust_anchors(c);
+  proxies(c, s->proxy);
+  if (s->trust) {
+    curl_easy_setopt(c, CURLOPT_CERTINFO, 1L);
+    curl_easy_setopt(c, CURLOPT_SSL_SESSIONID_CACHE, 0L);
+    if (s->unverified) {
+      curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);
+      curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
+    }
+  }
+  CURLcode done = curl_easy_perform(c);
+  long verify = 0;
+  curl_easy_getinfo(c, CURLINFO_SSL_VERIFYRESULT, &verify);
+  *error = cancel && *cancel ? CANCELLED : code_of(done, verify);
+  if (*error && text && cap) snprintf(text, cap, "%s", *message ? message : curl_easy_strerror(done));
+  if (!*error && s->trust) {
+    struct curl_certinfo *info = NULL;
+    const char *pem[16];
+    curl_easy_getinfo(c, CURLINFO_CERTINFO, &info);
+    int count = certificates(info, pem);
+    if (!count || s->trust(s->ctx, pem, count)) *error = CANCELLED;
+  }
+  curl_socket_t fd = -1;
+  if (!*error && (curl_easy_getinfo(c, CURLINFO_ACTIVESOCKET, &fd) || fd < 0)) *error = LOST;
+  char *head = NULL, *host = NULL, *port = NULL, *path = NULL, *query = NULL, *scheme = NULL;
+  size_t length = 0;
+  if (!*error) {  // the request
+    CURLU *u = curl_url();
+    curl_url_set(u, CURLUPART_URL, req->url, CURLU_PATH_AS_IS);
+    curl_url_get(u, CURLUPART_HOST, &host, 0);
+    curl_url_get(u, CURLUPART_PORT, &port, 0);
+    curl_url_get(u, CURLUPART_PATH, &path, 0);
+    curl_url_get(u, CURLUPART_QUERY, &query, 0);
+    curl_url_get(u, CURLUPART_SCHEME, &scheme, 0);
+    curl_url_cleanup(u);
+    apx_ws_key(key);
+    FILE *f = open_memstream(&head, &length);
+    fprintf(f, "GET %s%s%s HTTP/1.1\r\n", path ? path : "/", query ? "?" : "", query ? query : "");
+    if (!has_header(req->headers, "Host", NULL)) fprintf(f, port ? "Host: %s:%s\r\n" : "Host: %s\r\n", host ? host : "", port);
+    fprintf(f, "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n", key);
+    for (const char *const *h = req->headers; h && *h; h++) {
+      static const char *const ours[] = {"Upgrade:", "Connection:", "Sec-WebSocket-Key:", "Sec-WebSocket-Version:", "Content-Length:", "Transfer-Encoding:"};
+      int own = 0;
+      for (size_t i = 0; i < sizeof ours / sizeof *ours; i++) own |= !strncasecmp(*h, ours[i], strlen(ours[i]));
+      if (!own) fprintf(f, "%s\r\n", *h);
+    }
+    fputs("\r\n", f);
+    fclose(f);
+    curl_free(host), curl_free(port), curl_free(path), curl_free(query), curl_free(scheme);
+  }
+  size_t at = 0;
+  while (!*error && at < length) {
+    size_t n = 0;
+    CURLcode r = curl_easy_send(c, head + at, length - at, &n);
+    if (r == CURLE_OK) at += n;
+    else if (r != CURLE_AGAIN) *error = LOST;
+    else if (apx_now() - start > timeout) *error = TIMED_OUT;
+    else if (cancel && *cancel) *error = CANCELLED;
+    else apx_fd_wait(fd, 1, 50);
+  }
+  free(head);
+  // The answer, a byte at a time, so that nothing behind its empty line is taken: that belongs to the frames.
+  enum { MOST = 1 << 16 };
+  char *answer = malloc(MOST);
+  length = 0;
+  while (!*error) {
+    size_t n = 0;
+    CURLcode r = curl_easy_recv(c, answer + length, 1, &n);
+    if (r == CURLE_AGAIN) {
+      if (apx_now() - start > timeout) *error = TIMED_OUT;
+      else if (cancel && *cancel) *error = CANCELLED;
+      else apx_fd_wait(fd, 0, 50);
+      continue;
+    }
+    if (r != CURLE_OK || !n) { *error = LOST; break; }
+    length += n;
+    if ((length >= 2 && !memcmp(answer + length - 2, "\n\n", 2)) || (length >= 4 && !memcmp(answer + length - 4, "\r\n\r\n", 4))) break;
+    if (length == MOST - 1 || memchr(answer + length - 1, 0, 1)) *error = -1011;
+  }
+  answer[length] = 0;
+  int status = 0;
+  if (!*error && (sscanf(answer, "HTTP/1.%*1[01] %3d", &status) != 1 || status < 100)) *error = -1017;
+  if (!*error && status == 101) {
+    apx_ws_accept(key, accept);
+    if (!apx_ws_is_upgrade(answer) || !apx_ws_header(answer, "Sec-WebSocket-Accept", got, sizeof got) || strcmp(got, accept) ||
+        apx_ws_header(answer, "Sec-WebSocket-Extensions", got, sizeof got) > 1) *error = -1011;  // none was offered
+  }
+  if (!*error) {
+    size_t to = 0;
+    for (size_t i = 0; i < length; i++) if (answer[i] != '\r') answer[to++] = answer[i];
+    while (to && answer[to - 1] == '\n') to--;
+    answer[to] = 0;
+    if (s->response && s->response(s->ctx, status, answer)) *error = CANCELLED;
+    else if (status != 101) *error = -1011;
+  }
+  free(answer);
+  if (*error) {
+    curl_easy_cleanup(c);
+    return NULL;
+  }
+  curl_easy_setopt(c, CURLOPT_NOPROGRESS, 1L);
+  curl_easy_setopt(c, CURLOPT_ERRORBUFFER, NULL);
+  ApxTls *t = malloc(sizeof *t);
+  *t = (ApxTls){c, fd};
+  return t;
 }
 
 // ---- The whole response at once ----

@@ -2,23 +2,27 @@ import Foundation
 import Dispatch
 import Darwin
 
+@_silgen_name("apx_bonjour_publish")
+private func bonjourPublish(_ name: UnsafePointer<CChar>, _ type: UnsafePointer<CChar>, _ port: Int32, _ txt: UnsafeRawPointer?, _ count: Int, _ rename: Int32,
+                            _ actual: UnsafeMutablePointer<CChar>) -> Int32
+@_silgen_name("ApxLocalNetworkName") private func ownName() -> UnsafeMutablePointer<CChar>
+private func deviceName() -> String {
+    let name = ownName()
+    defer { free(name) }
+    return String(cString: name)
+}
+@_silgen_name("apx_bonjour_unpublish") private func bonjourUnpublish(_ handle: Int32)
+
 public final class NWListener {
     public enum State: Equatable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
-    /// What is published of the listener by Bonjour: a gap here.
+    /// What is published of the listener, to the apps on this machine.
     public struct Service: Equatable {
         public let name: String?, type: String, domain: String?
         /// As it is on the wire: each entry behind the byte that says how long it is.
         public let txtRecord: Data?
         public var noAutoRename = false
         public var txtRecordObject: NWTXTRecord? {
-            guard let txtRecord else { return nil }
-            var all: [String: String] = [:], rest = txtRecord[...]
-            while let n = rest.popFirst() {
-                let entry = String(decoding: rest.prefix(Int(n)), as: UTF8.self).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-                if let key = entry.first, !key.isEmpty { all[String(key)] = entry.count > 1 ? String(entry[1]) : "" }
-                rest = rest.dropFirst(Int(n))
-            }
-            return NWTXTRecord(all)
+            txtRecord.map(NWTXTRecord.init(wire:))
         }
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) {
             self.name = name
@@ -42,7 +46,42 @@ public final class NWListener {
     @_ApxNetworkLocked public var stateUpdateHandler: ((State) -> Void)? = nil
     @_ApxNetworkLocked public var newConnectionHandler: ((NWConnection) -> Void)? = nil
     @_ApxNetworkLocked public var service: Service? = nil {
-        didSet { if service != nil { networkGap("Network: Bonjour advertising") } }
+        didSet { io.async { self.publish() } }
+    }
+
+    /// Told with the endpoint under which others find it: its name may be another than the wanted one.
+    public enum ServiceRegistrationChange { case add(NWEndpoint), remove(NWEndpoint) }
+    @_ApxNetworkLocked public var serviceRegistrationUpdateHandler: ((ServiceRegistrationChange) -> Void)? = nil
+    private var published: (service: Service, handle: Int32, endpoint: NWEndpoint)?
+    private func withdraw() {
+        guard let p = published else { return }
+        bonjourUnpublish(p.handle)
+        published = nil
+        if let handler = serviceRegistrationUpdateHandler { queue?.async { handler(.remove(p.endpoint)) } }
+    }
+    private func publish() {
+        guard fd >= 0, let port, published?.service != service else { return }
+        withdraw()
+        guard let service else { return }
+        localNetworkAsk(nil) { [weak self] error in
+            self?.io.async {
+                guard let self, self.fd >= 0, self.published == nil, self.service == service else { return }
+                if error != 0 { return self.update(.waiting(.dns(error))) }
+                let type = bonjourType(service.type), record = service.txtRecord ?? Data()
+                var actual = [CChar](repeating: 0, count: 256)
+                let name = service.name.flatMap { $0.isEmpty ? nil : $0 } ?? deviceName()
+                let handle = record.withUnsafeBytes {
+                    bonjourPublish(name, type, Int32(port.rawValue), $0.baseAddress, $0.count, service.noAutoRename ? 0 : 1, &actual)
+                }
+                guard handle > 0 else {  // kDNSServiceErr_NameConflict, kDNSServiceErr_BadParam
+                    self.stop()
+                    return self.update(.failed(.dns(handle == -1 ? -65548 : -65540)))
+                }
+                let endpoint = NWEndpoint.service(name: String(cString: actual), type: type, domain: "local.", interface: nil)
+                self.published = (service, handle, endpoint)
+                if let handler = self.serviceRegistrationUpdateHandler { self.queue?.async { handler(.add(endpoint)) } }
+            }
+        }
     }
 
     private let io = DispatchQueue(label: "Network.listener")
@@ -81,6 +120,7 @@ public final class NWListener {
             self.source = source
             self.update(.ready)
             source.resume()
+            self.publish()
         }
     }
     private func accept() {
@@ -100,6 +140,7 @@ public final class NWListener {
         queue?.async { handler(connection) }
     }
     private func stop() {
+        withdraw()
         source?.cancel()
         source = nil
         if fd >= 0 { _ = close(fd); fd = -1 }
@@ -113,6 +154,7 @@ public final class NWListener {
             self.update(.cancelled)
             self.stateUpdateHandler = nil
             self.newConnectionHandler = nil
+            self.serviceRegistrationUpdateHandler = nil
         }
     }
 }

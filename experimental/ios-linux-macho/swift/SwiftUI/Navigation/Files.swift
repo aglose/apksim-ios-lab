@@ -56,14 +56,26 @@ public struct FileDocumentWriteConfiguration { public let contentType: UTType, e
 }
 extension FileDocument { public static var writableContentTypes: [UTType] { readableContentTypes } }
 
+/// The place in a folder for a file of that name, whatever is in the name. What names no type that is known is no extension ("Dr. No"); a name that is
+/// taken gets a number. UNDOCUMENTED: all of it.
+func _apxPlace(in folder: URL, _ name: String, _ type: UTType) -> URL {
+  var base = name.replacingOccurrences(of: "/", with: "-")
+  if ["", ".", ".."].contains(base) { base = "Untitled" }
+  var end = (base as NSString).pathExtension
+  if !end.isEmpty, let t = UTType(filenameExtension: end), !t.isDynamic || t.conforms(to: type) { base = (base as NSString).deletingPathExtension } else { end = type.preferredFilenameExtension ?? "" }
+  if !end.isEmpty { end = "." + end }
+  var n = 1, u: URL
+  repeat { u = folder.appendingPathComponent(base + (n == 1 ? "" : " \(n)") + end); n += 1 } while FileManager.default.fileExists(atPath: u.path)
+  return u
+}
+
 /// The documents, written to a folder of their own, from where the browser copies them. UNDOCUMENTED: the name of one without any.
 private func _apxWritten<D: FileDocument>(_ all: [D], _ t: UTType?, _ name: String?) throws -> [URL] {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-" + UUID().uuidString)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  return try all.enumerated().map { i, d in
+  return try all.map { d in
     let type = t ?? D.writableContentTypes.first ?? .data, w = try d.fileWrapper(configuration: .init(contentType: type, existingFile: nil))
-    var u = folder.appendingPathComponent((name ?? w.preferredFilename ?? "Untitled") + (i == 0 ? "" : " \(i + 1)"))
-    if u.pathExtension.isEmpty, let e = type.preferredFilenameExtension { u.appendPathExtension(e) }
+    let u = _apxPlace(in: folder, name ?? w.preferredFilename ?? "", type)
     try w.write(to: u, options: .atomic, originalContentsURL: nil)
     return u
   }
@@ -75,7 +87,7 @@ extension View {
   nonisolated private func _apxOpens(_ p: Binding<Bool>, _ t: [UTType], _ many: Bool, _ done: @escaping (Result<[URL], any Error>) -> Void, _ cancelled: (() -> Void)? = nil) -> some View {
     modifier(_ApxFilesModifier(isPresented: p, make: { let c = UIDocumentPickerViewController(forOpeningContentTypes: t); c.allowsMultipleSelection = many; return c }, done: done, cancelled: cancelled))
   }
-  nonisolated private func _apxExports(_ p: Binding<Bool>, _ copies: Bool, _ files: @escaping () throws -> [URL], _ done: @escaping (Result<[URL], any Error>) -> Void, _ cancelled: (() -> Void)? = nil) -> some View {
+  nonisolated func _apxExports(_ p: Binding<Bool>, _ copies: Bool, _ files: @escaping () throws -> [URL], _ done: @escaping (Result<[URL], any Error>) -> Void, _ cancelled: (() -> Void)? = nil) -> some View {
     modifier(_ApxFilesModifier(isPresented: p, make: { UIDocumentPickerViewController(forExporting: try files(), asCopy: copies) }, done: done, cancelled: cancelled))
   }
   nonisolated public func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View { _apxOpens(isPresented, allowedContentTypes, allowsMultipleSelection, onCompletion) }

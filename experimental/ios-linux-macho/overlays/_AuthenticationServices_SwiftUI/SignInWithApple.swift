@@ -36,8 +36,8 @@ private struct Control: UIViewRepresentable {
             running = c
             c.performRequests()
         }
-        func authorizationController(_ c: ASAuthorizationController, didCompleteWith authorization: ASAuthorization) { running = nil; control.onCompletion(.success(authorization)) }
-        func authorizationController(_ c: ASAuthorizationController, didCompleteWithError error: any Error) { running = nil; control.onCompletion(.failure(error)) }
+        func authorizationController(controller c: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) { running = nil; control.onCompletion(.success(authorization)) }
+        func authorizationController(controller c: ASAuthorizationController, didCompleteWithError error: any Error) { running = nil; control.onCompletion(.failure(error)) }
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {

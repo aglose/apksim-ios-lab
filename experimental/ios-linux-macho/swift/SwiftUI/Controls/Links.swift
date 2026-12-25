@@ -79,7 +79,7 @@ final class _ApxGivenNode: _ApxNode {}
 /// The compiler does not know that the items of a type's representation are of the type.
 func _apxTransferParts<T: Transferable>(of t: T.Type) -> [_ApxTransferPart<T>] { T.transferRepresentation._apxParts() as Any as? [_ApxTransferPart<T>] ?? [] }
 /// As UIKit's sheet takes it: a URL, a string or a picture as such, anything else as a file of its first type that can be written.
-private func shared<T: Transferable>(_ v: T) async -> Any? {
+private func shared<T: Transferable>(_ v: T, _ folder: URL) async -> Any? {
   switch v {
   case let u as URL: return u
   case let s as String: return s
@@ -90,13 +90,20 @@ private func shared<T: Transferable>(_ v: T) async -> Any? {
     guard let export = p.export, p.isOffered(v), let data = try? await export(v) else { continue }
     if p.type.conforms(to: .image), let i = UIImage(data: data) { return i }
     if p.type.conforms(to: .text), let s = String(data: data, encoding: .utf8) { return s }
-    let name = p.suggestedName?(v) ?? "Item", ext = p.type.preferredFilenameExtension
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent(ext == nil || name.hasSuffix("." + ext!) ? name : name + "." + ext!)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = _apxPlace(in: folder, p.suggestedName?(v) ?? "Item", p.type)
     if (try? data.write(to: file)) != nil { return file }
   }
   _apxGap("ShareLink: a \(T.self) that gives nothing to others"); return nil
 }
-private func loader<C: Collection>(_ c: C) -> () async -> [Any] where C.Element: Transferable { { var all: [Any] = []; for v in c { if let x = await shared(v) { all.append(x) } }; return all } }
+private func loader<C: Collection>(_ c: C) -> () async -> [Any] where C.Element: Transferable {
+  {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shared-" + UUID().uuidString)
+    var all: [Any] = []
+    for v in c { if let x = await shared(v, folder) { all.append(x) } }
+    return all
+  }
+}
 
 extension ShareLink where Data.Element: Transferable {
   nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil, preview: @escaping (Data.Element) -> SharePreview<PreviewImage, PreviewIcon>, @ViewBuilder label: () -> Label) { self.init(loader(items), subject, message, label()) }

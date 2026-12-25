@@ -137,4 +137,21 @@ static void keep(UIView *view, id object) { objc_setAssociatedObject(view, "kept
   keep(v, d);
   [self.page addSubview:v];
 }
+
+- (void)showFind {
+  UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(10, 0, self.page.bounds.size.width - 20, self.page.bounds.size.height - 10)];
+  v.font = [UIFont systemFontOfSize:17];
+  NSMutableString *s = [NSMutableString stringWithString:@"A tree, a street and a Tree."];
+  for (int i = 0; i < 60; i++) [s appendFormat:@"\nline %d", i];
+  [s appendString:@"\nthe last tree"];
+  v.text = s;
+  v.accessibilityIdentifier = @"wood";
+  v.selectedRange = NSMakeRange(4, 0);
+  v.findInteractionEnabled = YES;
+  CTEditor *d = [[CTEditor alloc] init];
+  v.delegate = d;
+  keep(v, d);
+  [self.page addSubview:v];
+  [v becomeFirstResponder];
+}
 @end

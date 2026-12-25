@@ -246,7 +246,45 @@ static void check_exclusion(void) {
   NEAR([manager usedRectForTextContainer:box].size.height, plain);
 }
 
+static void check_find(UIView *place) {
+  UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 200, 100)];
+  [place addSubview:v];
+  v.text = @"one, one more and Someone";
+  v.selectedRange = NSMakeRange(0, 0);
+  CHECK(!v.findInteractionEnabled && !v.findInteraction);
+  v.findInteractionEnabled = YES;
+  UIFindInteraction *f = v.findInteraction;
+  CHECK(f && f.view == v && !f.findNavigatorVisible && !f.activeFindSession);
+  __block NSUInteger offered = 0;
+  f.optionsMenuProvider = ^UIMenu *(NSArray<UIMenuElement *> *all) { offered = all.count; return [UIMenu menuWithChildren:all]; };
+  f.searchText = @"ONE";
+  f.replacementText = @"two";
+  [f presentFindNavigatorShowingReplace:YES];
+  UIFindSession *s = f.activeFindSession;
+  CHECK(f.findNavigatorVisible && offered == 2 && s.supportsReplacement && s.allowsReplacementForCurrentlyHighlightedResult);
+  CHECK(s.resultCount == 3 && s.highlightedResultIndex == 0 && s.searchResultDisplayStyle == UIFindSessionSearchResultDisplayStyleCurrentAndTotal);
+  [f findPrevious];
+  CHECK(s.highlightedResultIndex == 2);
+  [f findNext];
+  [s performSingleReplacementWithSearchQuery:@"one" replacementString:@"two" options:nil];
+  SAME(v.text, @"two, one more and Someone");
+  CHECK(s.resultCount == 2 && s.highlightedResultIndex == 0);
+  [s replaceAllInstancesOfSearchQuery:@"one" withReplacementString:@"1" options:nil];
+  SAME(v.text, @"two, 1 more and Some1");
+  CHECK(s.resultCount == 0 && !s.allowsReplacementForCurrentlyHighlightedResult);
+  [v.undoManager undo];  // of both, which are of one event
+  SAME(v.text, @"one, one more and Someone");
+  v.editable = NO;
+  CHECK(!s.supportsReplacement);
+  double room = v.contentInset.bottom;
+  [f dismissFindNavigator];
+  CHECK(!f.findNavigatorVisible && !f.activeFindSession && s.resultCount == 0 && v.contentInset.bottom <= room && v.contentInset.bottom == 0);
+  v.findInteractionEnabled = NO;
+  CHECK(!v.findInteraction);
+  [v removeFromSuperview];
+}
 void check_text_view(UIView *place) {
+  check_find(place);
   check_exclusion();
   UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 200, 100)];
   CTDelegate *d = [[CTDelegate alloc] init];

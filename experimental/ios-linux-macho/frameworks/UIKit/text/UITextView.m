@@ -3,6 +3,7 @@
 #import "TextEditing_Private.h"
 #import "UIKit/gfx/UIFont_Private.h"
 #import "TextKit_Private.h"
+#import "Find_Private.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
 
 NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextViewTextDidBeginEditingNotification",
@@ -31,7 +32,7 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
 @implementation ApxTyping
 @end
 
-@interface UITextView () <ApxTextContainerOwner, UIGestureRecognizerDelegate>
+@interface UITextView () <ApxTextContainerOwner, UIGestureRecognizerDelegate, UITextSearching, UIFindInteractionDelegate>
 - (void)_apxDrawText:(UIView *)into;
 @end
 @interface ApxTextContent : UIView
@@ -55,6 +56,8 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   NSUndoManager *_undo;
   ApxTyping *_run;
   CGSize _shownSize;
+  NSMutableDictionary<NSValue *, NSNumber *> *_found;  // how what was found is decorated
+  BOOL _findAgain;
   BOOL _editing, _forced, _replacing, _sizeKnown, _linksSet;
 }
 @dynamic delegate;
@@ -142,10 +145,6 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   if (!a[NSFontAttributeName]) a[NSFontAttributeName] = [UIFont fontWithName:@"Helvetica" size:12];
   if (!a[NSForegroundColorAttributeName]) a[NSForegroundColorAttributeName] = UIColor.labelColor;
   return a;
-}
-- (void)setFindInteractionEnabled:(BOOL)enabled {
-  _findInteractionEnabled = enabled;
-  if (enabled) apx_gap("UITextView.findInteractionEnabled: there is no panel to find text with");
 }
 - (NSString *)text { return [_storage.string copy]; }
 - (void)setText:(NSString *)text {
@@ -297,6 +296,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   _layoutManager._apxEmptyFont = font;
   _placeholderLabel.hidden = _storage.length > 0;
   [self _apxLayoutInvalidated];
+  [self _apxFindAgain];
 }
 - (void)_apxStorageEdited:(NSTextStorageEditActions)mask range:(NSRange)range changeInLength:(NSInteger)delta {
   if (_replacing) return;
@@ -306,6 +306,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
     else if (_sel.location > range.location) _sel = NSMakeRange(end, 0);
     _sel = [self _apxClamp:_sel];
     [self _apxForgetEdits];
+    [self _apxFindAgain];
   }
   _layoutManager._apxEmptyFont = [self _apxTypingFor:NSMakeRange(_storage.length, 0)][NSFontAttributeName];
 }
@@ -414,6 +415,12 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
     for (UITextSelectionRect *s in [self selectionRectsForRange:self.selectedTextRange])
       UIRectFillUsingBlendMode(s.rect, kCGBlendModeNormal);
   }
+  for (NSValue *v in _found) {  // UNDOCUMENTED: the colours
+    BOOL now = _found[v].integerValue == UITextSearchFoundTextStyleHighlighted;
+    [[UIColor.systemYellowColor colorWithAlphaComponent:now ? 0.9 : 0.35] setFill];
+    for (UITextSelectionRect *s in [self selectionRectsForRange:[ApxTextRange range:[self _apxClamp:v.rangeValue]]])
+      if (CGRectIntersectsRect(s.rect, content.frame)) UIRectFillUsingBlendMode(s.rect, kCGBlendModeNormal);
+  }
   CGPoint at = CGPointMake(_textContainerInset.left, _textContainerInset.top);
   CGRect seen = CGRectOffset(content.frame, -at.x, -at.y);
   NSRange glyphs = [_layoutManager glyphRangeForBoundingRect:seen inTextContainer:_container];
@@ -452,6 +459,10 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
          [d textView:self shouldChangeTextInRange:range replacementText:text];
 }
 - (BOOL)_apxMayEdit { return _editable; }
+- (BOOL)_apxMayFind:(SEL)action {
+  if (action == @selector(findAndReplace:)) return _findInteraction && _editable;
+  return _findInteraction && (action == @selector(find:) || _findInteraction.activeFindSession);
+}
 - (BOOL)_apxMaySelect { return _selectable; }
 - (NSString *)_apxPasted:(NSString *)text { return text; }
 - (void)_apxReplace:(NSRange)range with:(id)text {
@@ -605,6 +616,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (void)didMoveToWindow {
   [super didMoveToWindow];
   if (self.window) [self _apxTintLinks];
+  else [_findInteraction dismissFindNavigator];
 }
 - (void)reloadInputViews { apx_reload_input_views(self); }
 
@@ -621,6 +633,101 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   r.origin.x = self.bounds.origin.x;
   r.size.width = 1;
   [self scrollRectToVisible:r animated:NO];
+}
+
+// ---- Finding text ----
+
+- (BOOL)isFindInteractionEnabled { return _findInteraction != nil; }
+- (void)setFindInteractionEnabled:(BOOL)enabled {
+  if (enabled == (_findInteraction != nil)) return;
+  if (enabled) {
+    [self addInteraction:_findInteraction = [[UIFindInteraction alloc] initWithSessionDelegate:self]];
+  } else {
+    [_findInteraction dismissFindNavigator];
+    [self removeInteraction:_findInteraction];
+    _findInteraction = nil;
+  }
+}
+- (UIFindSession *)findInteraction:(UIFindInteraction *)interaction sessionForView:(UIView *)view {
+  return [[UITextSearchingFindSession alloc] initWithSearchableObject:self];
+}
+- (NSArray<UIKeyCommand *> *)keyCommands {
+  NSArray *own = [super keyCommands];
+  if (!_findInteraction) return own;
+  return [own ?: @[] arrayByAddingObjectsFromArray:apx_find_commands(YES)];
+}
+- (void)find:(id)sender { [_findInteraction presentFindNavigatorShowingReplace:NO]; }
+- (void)findAndReplace:(id)sender { [_findInteraction presentFindNavigatorShowingReplace:YES]; }
+- (void)findNext:(id)sender { [_findInteraction findNext]; }
+- (void)findPrevious:(id)sender { [_findInteraction findPrevious]; }
+// The text is another one: what was found in it no longer holds.
+- (void)_apxFindAgain {
+  if (_findAgain || !_findInteraction.activeFindSession) return;
+  _findAgain = YES;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    self->_findAgain = NO;
+    UIFindSession *s = self->_findInteraction.activeFindSession;
+    if ([s isKindOfClass:[UITextSearchingFindSession class]]) [(UITextSearchingFindSession *)s _apxAgain];
+  });
+}
+static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
+- (NSComparisonResult)compareFoundRange:(UITextRange *)a toRange:(UITextRange *)b inDocument:(UITextSearchDocumentIdentifier)document {
+  NSUInteger x = range_of(a).location, y = range_of(b).location;
+  return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
+}
+- (NSArray<NSValue *> *)_apxAll:(NSString *)query options:(UITextSearchOptions *)options {
+  NSString *text = _storage.string;
+  NSMutableArray *all = [NSMutableArray array];
+  NSCharacterSet *inside = NSCharacterSet.alphanumericCharacterSet;
+  BOOL (^word)(NSUInteger) = ^(NSUInteger at) { return (BOOL)(at < text.length && [inside characterIsMember:[text characterAtIndex:at]]); };
+  NSStringCompareOptions how = options.stringCompareOptions & ~(NSUInteger)(NSBackwardsSearch | NSAnchoredSearch);
+  for (NSUInteger at = 0; query.length && at < text.length;) {
+    NSRange r = [text rangeOfString:query options:how range:NSMakeRange(at, text.length - at)];
+    if (r.location == NSNotFound || !r.length) break;
+    at = NSMaxRange(r);
+    if (options.wordMatchMethod != UITextSearchMatchMethodContains && r.location && word(r.location - 1) && word(r.location)) continue;
+    if (options.wordMatchMethod == UITextSearchMatchMethodFullWord && word(at) && word(at - 1)) continue;
+    [all addObject:[NSValue valueWithRange:r]];
+  }
+  return all;
+}
+- (void)performTextSearchWithQueryString:(NSString *)string usingOptions:(UITextSearchOptions *)options
+                        resultAggregator:(id<UITextSearchAggregator>)aggregator {
+  for (NSValue *v in [self _apxAll:string options:options])
+    [aggregator foundRange:[ApxTextRange range:v.rangeValue] forSearchString:string inDocument:nil];
+  [aggregator finishedSearching];
+}
+- (void)decorateFoundTextRange:(UITextRange *)range inDocument:(UITextSearchDocumentIdentifier)document
+                    usingStyle:(UITextSearchFoundTextStyle)style {
+  if (!_found) _found = [NSMutableDictionary dictionary];
+  _found[[NSValue valueWithRange:range_of(range)]] = style == UITextSearchFoundTextStyleNormal ? nil : @(style);
+  [_content setNeedsDisplay];
+}
+- (void)clearAllDecoratedFoundText {
+  _found = nil;
+  [_content setNeedsDisplay];
+}
+- (void)scrollRangeToVisible:(UITextRange *)range inDocument:(UITextSearchDocumentIdentifier)document {
+  [self _apxReveal:range_of(range)];
+}
+- (BOOL)supportsTextReplacement { return _editable; }
+- (void)replaceFoundTextInRange:(UITextRange *)range inDocument:(UITextSearchDocumentIdentifier)document withText:(NSString *)text {
+  NSRange r = [self _apxClamp:range_of(range)];
+  _run = nil;  // a step of its own to undo
+  if ([self _apxMayReplace:r with:text]) [self _apxReplace:r with:text];
+  _run = nil;
+}
+// UNDOCUMENTED: that it is one change, for the delegate and to undo.
+- (void)replaceAllOccurrencesOfQueryString:(NSString *)query usingOptions:(UITextSearchOptions *)options withText:(NSString *)text {
+  NSArray<NSValue *> *all = [self _apxAll:query options:options];
+  if (!all.count) return;
+  NSRange whole = NSUnionRange(all.firstObject.rangeValue, all.lastObject.rangeValue);
+  NSMutableAttributedString *new = [[_storage attributedSubstringFromRange:whole] mutableCopy];
+  for (NSValue *v in all.reverseObjectEnumerator)
+    [new replaceCharactersInRange:NSMakeRange(v.rangeValue.location - whole.location, v.rangeValue.length) withString:text];
+  _run = nil;
+  if ([self _apxMayReplace:whole with:new.string]) [self _apxReplace:whole with:new];
+  _run = nil;
 }
 
 // ---- Fingers ----

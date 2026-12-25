@@ -24,7 +24,7 @@ void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void));
 
 // ---- Permissions ----
 // Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,
-// speech, health, home; photos-add and calendar-add for the right to add only. One with several questions calls them
+// speech, local-network, health, home; photos-add and calendar-add for the right to add only. One with several questions calls them
 // "health/read/TYPE" and so on, and an answer for "health" is one for all of them. The answer: 0 not asked yet, -1 no, 1 yes, others as
 // the service defines them. The last of --permissions, a `permission` command and the user's choice in an alert counts.
 enum { ApxPermissionThisTime = 3 };  // yes, and the next launch asks again

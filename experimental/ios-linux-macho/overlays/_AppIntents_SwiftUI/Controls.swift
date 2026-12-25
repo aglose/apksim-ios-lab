@@ -10,9 +10,7 @@ import SwiftUI
 private func run<I: AppIntent>(_ intent: I) {
     Task { @MainActor in
         do {
-            let result = try await intent.perform()
-            if I.PerformResult.OpensAppIntent.self != Never.self { apxGap("AppIntents in SwiftUI: an intent that opens another one") }
-            _ = result
+            try await _ApxIntents.run(intent, speaks: false)
         } catch { NSLog("the intent %@ failed: %@", String(describing: I.self), String(describing: error)) }
     }
 }
@@ -52,7 +50,7 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
 
 extension Toggle {
     /// The toggle shows `isOn` as given: the intent changes what the app makes it from.
-    nonisolated public init<I: AppIntent>(isOn: Bool, intent: I, @ViewBuilder label: () -> Label) { self.init(isOn: Binding(get: { isOn }, set: { _ in run(intent) }), label: label) }
+    nonisolated public init<I: AppIntent>(isOn: Bool, intent: I, @ViewBuilder label: () -> Label) { self.init(isOn: Binding(get: { isOn }, set: { run(_ApxIntents.setting(intent, to: $0)) }), label: label) }
 }
 extension Toggle where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, isOn: Bool, intent: some AppIntent) { self.init(isOn: isOn, intent: intent) { Text(titleKey) } }
@@ -68,4 +66,16 @@ extension View {
     nonisolated public func accessibilityAction<I: AppIntent>(named name: Text, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAddTraits([]).accessibilityAction(named: name) { run(intent) } }
     nonisolated public func accessibilityAction<I: AppIntent>(named nameKey: LocalizedStringKey, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAddTraits([]).accessibilityAction(named: nameKey) { run(intent) } }
     @_disfavoredOverload nonisolated public func accessibilityAction<I: AppIntent>(named name: some StringProtocol, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAddTraits([]).accessibilityAction(named: name) { run(intent) } }
+}
+
+/// Leads to the app's page in Shortcuts, which is not here.
+@MainActor @preconcurrency public struct ShortcutsLink: View {
+    private let action: () -> Void
+    nonisolated public init(action: @escaping () -> Void = {}) { self.action = action }
+    public var body: some View {
+        Button {
+            apxGap("AppIntents: ShortcutsLink, as there is no Shortcuts app")
+            action()
+        } label: { Label("Shortcuts", systemImage: "square.2.layers.3d.fill").padding(.horizontal, 6) }.buttonStyle(.borderedProminent).tint(.black)
+    }
 }

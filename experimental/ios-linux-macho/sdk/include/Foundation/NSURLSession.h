@@ -101,7 +101,6 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityDefault, NSURLSessionTaskP
 @interface NSURLSessionDownloadTask : NSURLSessionTask
 - (void)cancelByProducingResumeData:(void (^)(NSData *_Nullable resumeData))completionHandler;
 @end
-// Web sockets are a gap: every call ends with an error.
 typedef NS_ENUM(NSInteger, NSURLSessionWebSocketMessageType) { NSURLSessionWebSocketMessageTypeData = 0, NSURLSessionWebSocketMessageTypeString = 1 } NS_REFINED_FOR_SWIFT;
 NS_REFINED_FOR_SWIFT
 @interface NSURLSessionWebSocketMessage : NSObject
@@ -243,6 +242,17 @@ typedef NS_ENUM(NSInteger, NSURLSessionResponseDisposition) {
 - (void)URLSession:(NSURLSession *)session
                     task:(NSURLSessionTask *)task
     didCompleteWithError:(nullable NSError *)error;
+@end
+NS_SWIFT_NAME(URLSessionWebSocketDelegate)
+@protocol NSURLSessionWebSocketDelegate <NSURLSessionTaskDelegate>
+@optional
+- (void)URLSession:(NSURLSession *)session
+          webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+    didOpenWithProtocol:(nullable NSString *)protocol;
+- (void)URLSession:(NSURLSession *)session
+       webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+    didCloseWithCode:(NSURLSessionWebSocketCloseCode)closeCode
+              reason:(nullable NSData *)reason;
 @end
 @protocol NSURLSessionDataDelegate <NSURLSessionTaskDelegate>
 @optional

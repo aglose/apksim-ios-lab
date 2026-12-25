@@ -107,7 +107,7 @@ class Overlays:
             to = self.build.write(self.gen / name / p.name.removesuffix(".gyb"), text)
             (files if to.suffix == ".swift" else code).append(to)
         ours = sorted((HERE / name).glob("*")) if (HERE / name).is_dir() else []
-        files += [p for p in ours if p.suffix == ".swift"]
+        files += [p if p.suffix == ".swift" else self.build.gyb(p) for p in ours if p.suffix in (".swift", ".gyb")]
         code += [p for p in ours if p.suffix in (".m", ".c", ".mm")]
         return files, code
 

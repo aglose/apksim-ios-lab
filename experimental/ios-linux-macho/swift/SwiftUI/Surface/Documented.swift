@@ -103,10 +103,6 @@ extension View { nonisolated public func previewLayout(_ value: PreviewLayout) -
 // MARK: What is accepted and has no effect here
 
 extension View {
-    /// Nothing here searches the text of a field, so there is nothing to keep from it.
-    nonisolated public func findDisabled(_ isDisabled: Bool = true) -> some View { self }
-    nonisolated public func replaceDisabled(_ isDisabled: Bool = true) -> some View { self }
-    nonisolated public func findNavigator(isPresented: Binding<Bool>) -> some View { if isPresented.wrappedValue { _apxGap("View.findNavigator") }; return self }
     nonisolated public func navigationDocument(_ url: URL) -> some View { _apxGap("View.navigationDocument"); return self }
     nonisolated public func navigationDocument<D: Transferable>(_ document: D) -> some View { _apxGap("View.navigationDocument"); return self }
     nonisolated public func navigationDocument<D: Transferable, I1: Transferable, I2: Transferable>(_ document: D, preview: SharePreview<I1, I2>) -> some View { _apxGap("View.navigationDocument"); return self }
@@ -153,7 +149,6 @@ public struct AccessibilityZoomGestureAction {
     public let direction: Direction, location: UnitPoint, point: CGPoint
 }
 extension View {
-    nonisolated public func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View { _apxGap("View.accessibilityChildren"); return self }
     nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> some View { _apxGap("View.accessibilityZoomAction"); return self }
     nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> some View { _apxGap("View.accessibilityActivationPoint"); return self }
 }

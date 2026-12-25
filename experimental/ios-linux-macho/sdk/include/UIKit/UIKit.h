@@ -24,6 +24,7 @@
 #import <UIKit/UIControl.h>
 #import <UIKit/UIInteraction.h>
 #import <UIKit/UIEditMenuInteraction.h>
+#import <UIKit/UIFindInteraction.h>
 #import <UIKit/UIGestureRecognizer.h>
 #import <UIKit/UIHoverGestureRecognizer.h>
 #import <UIKit/UILongPressGestureRecognizer.h>

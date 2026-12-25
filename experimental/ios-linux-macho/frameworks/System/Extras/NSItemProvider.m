@@ -243,7 +243,7 @@ static NSProgress *finished(void) {
     }) ?: finished();
   return [self loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *data, NSError *error) {
     if (!data) { completion(nil, error); return; }
-    NSString *ending = [UTType typeWithIdentifier:r ? r->_type : type].preferredFilenameExtension, *name = suggested ?: @"file";
+    NSString *ending = [UTType typeWithIdentifier:r ? r->_type : type].preferredFilenameExtension, *name = suggested.length ? [suggested stringByReplacingOccurrencesOfString:@"/" withString:@"-"] : @"file";
     if (ending && !name.pathExtension.length) name = [name stringByAppendingPathExtension:ending];
     with(name, ^BOOL(NSURL *to, NSError **e) { return [data writeToURL:to options:0 error:e]; });
   }];

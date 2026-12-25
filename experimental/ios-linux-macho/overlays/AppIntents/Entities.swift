@@ -14,6 +14,7 @@ public struct DisplayRepresentation: ExpressibleByStringLiteral {
     public struct Image {
         public let systemName: String
         public init(systemName: String) { self.systemName = systemName }
+        public init(systemName: String, isTemplate: Bool? = nil) { self.systemName = systemName }
     }
     public let title: LocalizedStringResource
     public let subtitle: LocalizedStringResource?
@@ -68,6 +69,14 @@ extension String: EntityIdentifierConvertible {
     public var entityIdentifierString: String { self }
     public static func entityIdentifier(for string: String) -> String? { string }
 }
+extension UUID: EntityIdentifierConvertible {
+    public var entityIdentifierString: String { uuidString }
+    public static func entityIdentifier(for string: String) -> UUID? { UUID(uuidString: string) }
+}
+extension Int: EntityIdentifierConvertible {
+    public var entityIdentifierString: String { String(self) }
+    public static func entityIdentifier(for string: String) -> Int? { Int(string) }
+}
 public protocol AppEntity: AppValue, DisplayRepresentable, Identifiable
     where Self == ValueType, ID: EntityIdentifierConvertible & Sendable {
     associatedtype DefaultQuery: EntityQuery where DefaultQuery.Entity == Self
@@ -111,4 +120,14 @@ extension EntityQuery {
 }
 public protocol EntityStringQuery: EntityQuery {
     func entities(matching string: String) async throws -> Result
+}
+/// A query that knows all its entities, and needs to say no more.
+public protocol EnumerableEntityQuery: EntityQuery {
+    func allEntities() async throws -> Result
+}
+extension EnumerableEntityQuery {
+    public func suggestedEntities() async throws -> Result { try await allEntities() }
+    public func entities(for identifiers: [Entity.ID]) async throws -> [Entity] {
+        Array(_apx: try await allEntities()).filter { (e: Entity) in identifiers.contains(e.id) }
+    }
 }

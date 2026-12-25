@@ -1,6 +1,7 @@
 #ifndef APX_URLSESSION_PRIVATE_H
 #define APX_URLSESSION_PRIVATE_H
 #import "URLLoading_Private.h"
+#include "../../../runtime/apx.h"
 
 @interface NSURLSession ()
 - (BOOL)_apxIsShared;
@@ -29,6 +30,7 @@ enum { APXTaskData, APXTaskUpload, APXTaskDownload };
 @interface NSURLSessionTask () {
  @package
   NSUInteger _identifier;
+  NSURLSession *_session;
   NSString *_hostKey;  // while it holds a connection or waits for one
 }
 - (instancetype)_initApxWithSession:(NSURLSession *)session request:(NSURLRequest *)request handler:(id)handler;
@@ -37,6 +39,13 @@ enum { APXTaskData, APXTaskUpload, APXTaskDownload };
 - (void)_apxRun;  // on a worker thread
 // Starts a task that is another class's own affair: apps replace -resume to see the tasks they made, and only those.
 - (void)_apxResume;
+// What is a web socket's own way: the transfer itself, and its end.
+- (int)_apxTransfer:(const ApxHttpRequest *)q stream:(const ApxHttpStream *)s cancelled:(volatile int *)cancelled text:(char *)text capacity:(size_t)cap;
+- (void)_apxFinish:(NSError *)error;
+- (NSError *)_apxErrorFor:(NSError *)error resumeData:(NSData *)resume;
+- (BOOL)_apxWasCancelled;
+- (void)_apxSetCurrent:(NSURLRequest *)request;
+- (id)_apxDelegateFor:(SEL)method;
 @end
 
 @interface NSURLSessionTaskTransactionMetrics () {

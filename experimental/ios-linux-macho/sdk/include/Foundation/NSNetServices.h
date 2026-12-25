@@ -6,7 +6,7 @@
 @class NSArray<__covariant ObjectType>, NSData, NSDictionary<__covariant KeyType, __covariant ObjectType>, NSInputStream, NSNumber, NSOutputStream, NSRunLoop, NSString;
 @protocol NSNetServiceDelegate, NSNetServiceBrowserDelegate;
 NS_ASSUME_NONNULL_BEGIN
-// Bonjour is not there: a service is not published and none is found, and the delegate is told so.
+// Services of the apps on this machine; the network hears of none and none of its own is found.
 FOUNDATION_EXPORT NSString *const NSNetServicesErrorCode, *const NSNetServicesErrorDomain;
 typedef NS_ENUM(NSInteger, NSNetServicesError) {
   NSNetServicesUnknownError = -72000, NSNetServicesCollisionError = -72001, NSNetServicesNotFoundError = -72002, NSNetServicesActivityInProgress = -72003,

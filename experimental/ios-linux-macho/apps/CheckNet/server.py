@@ -234,7 +234,7 @@ def certificates(folder):
         subprocess.run(["openssl", *args], cwd=folder, check=True, capture_output=True)
 
     ec = ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
-    names, server = "subjectAltName=DNS:localhost,IP:127.0.0.1", "extendedKeyUsage=serverAuth"
+    names, server = "subjectAltName=DNS:localhost,DNS:named.test,IP:127.0.0.1", "extendedKeyUsage=serverAuth"
 
     def own(name, subject, *extensions):
         new = ["-newkey", *ec, "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.pem"]
@@ -284,6 +284,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     def do_CONNECT(self):
         self.seen.append(f"CONNECT {self.path}")
         host, port = self.path.rsplit(":", 1)
+        if host == "none.test":
+            return self.send_error(502)
         host = "localhost" if host.endswith(".test") else host
         with socket.create_connection((host, int(port))) as there:
             self.send_response(200, "Connection established")

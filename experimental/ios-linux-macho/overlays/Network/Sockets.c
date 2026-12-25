@@ -4,8 +4,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 static int failed(int fd) {
@@ -39,6 +42,52 @@ int apx_nw_socket(const char *host, int port, int listener, int datagram, int re
   }
   freeaddrinfo(list);
   return fd;
+}
+
+// ---- --ios-net-proxy ----
+const char *apx_param(const char *key);
+
+// HOST:PORT, with http:// or without. 0: there is none, or the place is on this device, where the app's own listeners are.
+int apx_nw_proxy(const char *to, char *host, size_t cap) {
+  const char *proxy = apx_param("proxy"), *offline = apx_param("noNetwork");
+  if (!proxy || !*proxy || (offline && *offline == '1')) return 0;
+  if (!strcasecmp(to, "localhost") || !strncmp(to, "127.", 4) || !strcmp(to, "::1")) return 0;
+  if (!strncasecmp(proxy, "http://", 7)) proxy += 7;
+  const char *colon = strrchr(proxy, ':');
+  size_t n = colon ? (size_t)(colon - proxy) : 0;
+  if (n > 2 && *proxy == '[' && proxy[n - 1] == ']') proxy++, n -= 2;
+  int port = colon ? atoi(colon + 1) : 0;
+  if (!n || n >= cap || port < 1 || port > 65535) return -EINVAL;
+  memcpy(host, proxy, n);
+  host[n] = 0;
+  return port;
+}
+
+// Asks the proxy at the other end of `fd` for a tunnel, and waits for it. The answer is read byte by byte: what follows it is the peer's.
+int apx_nw_tunnel(int fd, const char *host, int port, int milliseconds) {
+  char text[1024];
+  const char *open = strchr(host, ':') ? "[" : "", *shut = *open ? "]" : "";
+  int n = snprintf(text, sizeof text, "CONNECT %s%s%s:%d HTTP/1.1\r\nHost: %s%s%s:%d\r\n\r\n", open, host, shut, port, open, host, shut, port);
+  if (n >= (int)sizeof text || strpbrk(host, "\r\n ")) return EINVAL;
+  if (send(fd, text, n, 0) != n) return EPIPE;  // the first bytes of a new connection
+  size_t got = 0;
+  char last[4] = "", status[16] = "";
+  while (memcmp(last, "\r\n\r\n", 4)) {
+    struct pollfd p = {.fd = fd, .events = POLLIN};
+    int ready = poll(&p, 1, milliseconds);
+    if (ready < 0 && errno == EINTR) continue;
+    if (ready <= 0) return ready ? errno : ETIMEDOUT;
+    char c;
+    ssize_t r = recv(fd, &c, 1, 0);
+    if (r < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+    if (r <= 0) return r ? errno : ECONNRESET;
+    if (got < sizeof status - 1) status[got] = c;
+    if (++got > 65536) return EPROTO;
+    memmove(last, last + 1, 3);
+    last[3] = c;
+  }
+  // UNDOCUMENTED: which error. The proxy did not reach the place, or does not let it be reached.
+  return !strncmp(status, "HTTP/1.", 7) && !strncmp(status + 8, " 2", 2) ? 0 : ECONNREFUSED;
 }
 
 int apx_nw_error(int fd) {

@@ -162,6 +162,8 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   if (action == @selector(delete:)) return [self _apxMayEdit] && _sel.length > 0;
   if (action == @selector(select:)) return [self _apxMaySelect] && !_sel.length && [self hasText];
   if (action == @selector(selectAll:)) return [self _apxMaySelect] && _sel.length < [self _apxString].length;
+  if (action == @selector(find:) || action == @selector(findAndReplace:) || action == @selector(findNext:) || action == @selector(findPrevious:))
+    return [self _apxMayFind:action];
   return [super canPerformAction:action withSender:sender];
 }
 - (void)copy:(id)sender {

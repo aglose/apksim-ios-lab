@@ -7,7 +7,7 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). OpenGL ES, Metal, web sockets and video are not there either, a web view shows only the text of a page and a
+that it uses ("Swift" below). OpenGL ES, Metal and video are not there either, a web view shows only the text of a page and a
 map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
@@ -225,12 +225,32 @@ The Objective-C checks need no Swift libraries.
   cascade deletion and relaunch.
 - **CryptoKit** uses OpenSSL 3 in the host (`libssl-dev` to build). CheckCryptoKit covers incremental hashes, HMAC,
   HKDF, AES-GCM, ChaChaPoly, Ed25519 and P-256 signing and verification, including rejected signatures and altered
-  tags. Only raw signing keys and a subset of encodings are supported. P-384 and P-521 only export imported private
-  keys as X9.63. There is no Secure Enclave or key agreement. This is a test process with no key isolation.
-- **Network** has path monitoring, TCP connections, listeners and connected UDP. CheckNW sends data both ways
+  tags. CheckKeys has the keys of P-256, P-384, P-521 and Curve25519 in all their forms (raw, X9.63, compact, compressed, DER, PEM), signatures,
+  key agreement with HKDF and X9.63, AES key wrap and HPKE, against the vectors of RFC 3394, 5869, 5903, 6979, 7748, 9180 and 9500, and
+  damaged keys. There is no Secure Enclave: `isAvailable` is false and making a key there throws, with an error that is a guess, as are
+  the errors for points beside a curve. ML-KEM, ML-DSA and X-Wing are not there. This is a test process with no key isolation.
+- **Network** has path monitoring, TCP connections (with TLS as a client), listeners and connected UDP. CheckNW sends data both ways
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
-  an idle connection is up to the caller. TLS fails without falling back to plaintext. Bonjour, protocol framers and UDP listeners cannot run.
+  an idle connection is up to the caller. A listener with TLS, DTLS, protocol framers and UDP listeners are refused, each with a gap. An
+  `NWConnection` over TCP asks the proxy of `--ios-net-proxy` for a tunnel (`CONNECT`, names are left to the proxy), unless it goes to this device or to a
+  Bonjour service; one over UDP and the app's own sockets do not. UNDOCUMENTED: that a refused tunnel is ECONNREFUSED.
+- **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
+  The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
+  message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no
+  compression. UNDOCUMENTED: that a redirection is followed, and which errors a broken connection has. `apps/CheckSockets` uses both against a
+  server of ours, and `tests/websocket.py` checks the frames, whole and damaged, under the sanitizers.
+  Behind a close of either side a message is refused with ENOTCONN (UNDOCUMENTED: which error). A server that never pauses keeps neither the app's
+  messages nor its cancel waiting, and what nobody receives is read only up to a limit, in which empty messages count too.
+- **Bonjour** (`NWBrowser`, `NWListener.service`, `NetService`, `NetServiceBrowser`) knows the services of the apps that run with the same `--state` folder,
+  and never asks the network: nothing leaves the machine, and `includePeerToPeer` is a gap. As on a phone the type has to be in the app's
+  `NSBonjourServices`, and the user is asked once (`local-network` in `permission` and `--permissions`). A name that is taken gets a number. The
+  domain is `local.` only. `apps/CheckNearby` has two apps that find and call each other, one that is killed, and a stranger.
+- **Passkeys and security keys.** `ASAuthorizationController` makes and uses WebAuthn credentials with an authenticator of ours: a sheet asks, Face ID
+  (`--biometrics`) says who is there, and the keys (ES256) stay in the app's data. **They are for tests**: anybody who can read that folder has them,
+  the attestation is `none`, and the relying party's associated domain is not looked up. A security key is the same with a counter and without a name to
+  find it by. AutoFill of passkeys (its request waits, with a gap, until it is cancelled), other algorithms, large blobs and PRF
+  are not there. `apps/CheckPasskeys` checks what comes back with openssl, as a server does, and what a cancelled, excluded or withdrawn request answers. Sign in with Apple and saved passwords answer `notHandled` with a gap.
 - **Compression** supports raw DEFLATE for COMPRESSION_ZLIB, Brotli, XZ for COMPRESSION_LZMA and framed
   LZ4 through both C streams and Swift filters. Raw LZ4 is buffer-only. Linux builds need zlib1g-dev,
   libbrotli-dev, liblzma-dev and liblz4-dev. The XZ decoder allows 128 MiB of working memory. Framed LZ4
@@ -241,6 +261,10 @@ The Objective-C checks need no Swift libraries.
   the phone's file providers: put files there for an app to open, and find there what it exports. A copy that the app
   asks for goes to `tmp/<bundle identifier>-Inbox`. `UIDocument` and `NSFileWrapper` read and write files and packages
   in the container; there is no iCloud. QuickLook shows pictures and text, anything else by its name with a gap.
+- **Finding text** (`UIFindInteraction`, `UITextView.isFindInteractionEnabled`, SwiftUI's `findNavigator` and `FindContext`) has a panel above the
+  keyboard with next and previous, options and replacing; Command-F and Command-G work as well. Other views bring a `UIFindSession` of their own.
+  How the panel looks is a guess, its words are English except "Done", and Swift's own form of `UITextSearching`, with a type for documents, is
+  not there. CheckText and CheckUIRest cover it.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
@@ -259,13 +283,13 @@ The Objective-C checks need no Swift libraries.
 - **[The modules between SwiftUI and another framework](overlays/SwiftUIBridges.md)** (`_SwiftData_SwiftUI` and eight more) come with the two
   imports, as in Xcode. CheckUIData covers SwiftData's and the fixture CheckUIBridges the others.
 - **[AppIntents, Intents, WidgetKit and ActivityKit](overlays/AppIntents/README.md)** support local values and
-  running an app's own intent. CheckActivities covers this and the absence of widget, Siri and Live Activity services.
-  CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md), controls and Dynamic Island
-  regions. There is no widget host to render their content or execute the controls.
+  running an app's own intent, with its questions, dialogs and errors, also by the control command `intent`. CheckIntents covers that and
+  controls (`control`), CheckActivities the absence of widget, Siri and Live Activity services.
+  CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md) and Dynamic Island regions. There is no widget host to render them.
 - **[Charts](overlays/Charts/README.md)** draws all marks, axes and legends of iOS 16 to 18, with selection, scrolling and the plots of functions.
   Charts in three dimensions are missing. The fixture CheckCharts covers it.
 - **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
-- **CheckUnavailable** checks BackgroundTasks, AuthenticationServices, CoreSpotlight and OSLog. The runner cannot
+- **CheckUnavailable** checks BackgroundTasks, Sign in with Apple, CoreSpotlight and OSLog. The runner cannot
   schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
   as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
   without a recorder. The archive format is local. The runner tracks consumed intervals without validating
@@ -299,6 +323,8 @@ python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run    
 ./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
+python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
+python3 tests/bonjour.py              # the services of runtime/bonjour.c, which one process rewrites while others look; the same
 python3 swift/check_swiftui.py        # the names that apps import of SwiftUI; tests/layouts.py compares its layouts with Xcode's
 SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on Linux itself, without the runner
 python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,

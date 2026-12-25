@@ -32,6 +32,7 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | CheckDeviceAudio | 15 | PCM conversion, buffer layout, graph connections, haptic and payment availability |
 | CheckStore | 15 | Price and verification key paths, discount copying, empty products, entitlements and subscription status, unsupported sync |
 | CheckActivities | 17 | Intent parameters, timeline values and unavailable system services |
+| CheckIntents | 18 | App Intents that ask for their values, confirm, answer, fail and open one another, and controls: all by the runner's `intent` and `control` commands |
 | CheckSignposts | 15 | Log IDs, interval coding, disabled recording and closure execution |
 | CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
 | CheckUIBridges | 17 | The modules between SwiftUI and AppIntents, AVKit, MapKit, PhotosUI, QuickLook, StoreKit and AuthenticationServices |

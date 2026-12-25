@@ -10,10 +10,10 @@ documentation lists and is missing here is named below.
 
 | Module | What works | What does not |
 |---|---|---|
-| `_SwiftData_SwiftUI` | `modelContainer`, `modelContext` on scenes and views, `@Query` in every form with `fetchError`, sections (iOS 27) | `isUndoEnabled` is a gap |
-| `_AppIntents_SwiftUI` | buttons and toggles perform an intent in the app; accessibility actions as far as SwiftUI has them | `onAppIntentExecution`; an intent that opens another one |
+| `_SwiftData_SwiftUI` | `modelContainer`, `modelContext` on scenes and views, `DocumentGroup(editing:)` and `(viewing:)` with a store for each document, `@Query` in every form with `fetchError`, sections (iOS 27) | `isUndoEnabled` is a gap |
+| `_AppIntents_SwiftUI` | buttons and toggles perform an intent in the app; accessibility actions as far as SwiftUI has them | `onAppIntentExecution`; `ShortcutsLink` leads nowhere |
 | `_AVKit_SwiftUI` | `VideoPlayer` over `AVPlayerViewController`, with its overlay | what that controller lacks |
-| `_AuthenticationServices_SwiftUI` | `webAuthenticationSession` in the environment, over `ASWebAuthenticationSession`; `SignInWithAppleButton`, whose completion gets an error | `authorizationController`; header fields are not sent |
+| `_AuthenticationServices_SwiftUI` | `webAuthenticationSession` in the environment, over `ASWebAuthenticationSession`; `SignInWithAppleButton`, whose completion gets an error; `authorizationController` for passkeys and security keys (`apps/CheckUIRest`) | custom methods; header fields are not sent |
 | `_MapKit_SwiftUI` | `Map` in all forms, `Marker`, `Annotation`, circles, polygons, lines, `MapContent` of the app's own, camera, selection, `onMapCameraChange`, `MapReader`, the button for the user's place, the forms of iOS 14 | compass, scale and 3D controls, several scopes, bounds of the camera, Look Around, features of the map; heading and pitch; a style that is not a `Color` |
 | `_PassKit_SwiftUI` | `PayWithApplePayButton` shows its fallback, as on a device that cannot pay | `AddPassToWalletButton`, the changes of a payment sheet |
 | `_PhotosUI_SwiftUI` | `PhotosPicker`, `photosPicker` over `PHPickerViewController`, `PhotosPickerItem.loadTransferable` | continuous selection, inline and compact styles, the additions of iOS 27. The runner's library is empty, so no item was ever loaded |

@@ -22,7 +22,7 @@ void event(NSString *format, ...) {
   UIStackView *line = nil;
   for (NSString *name in @[
          @"Unit", @"Editor", @"Composer", @"Links", @"Fruit", @"Wheels", @"Compact", @"Inline", @"Old", @"Dock",
-         @"Menu", @"Rows", @"Newer", @"Preview"
+         @"Menu", @"Rows", @"Newer", @"Preview", @"Find"
        ]) {
     if (!line || line.arrangedSubviews.count == 5) {
       line = [[UIStackView alloc] init];

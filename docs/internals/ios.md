@@ -211,8 +211,8 @@ It runs unencrypted arm64 device builds in Objective-C or Swift, with UIKit or S
   method silently.
 - Private methods of public classes start with `_apx`: an app's subclass or category with the same selector replaces them.
 - Checks, all in `tests/`: `host.py` and `control.py` (the host), `run.py` (every app), `monkey.py` (random input), `loader.py` and
-  `resources.py` (damaged files), `headers.py` and `swift_sdk.py` (the headers), `layouts.py` (SwiftUI's layouts against an app from
-  Xcode). `.github/workflows/ios-linux-macho.yml` runs the first six, and `headers.py` as part of the image;
+  `resources.py` (damaged files), `websocket.py` (damaged frames), `bonjour.py` (services that change while others look), `headers.py` and `swift_sdk.py` (the headers), `layouts.py` (SwiftUI's layouts against an app from
+  Xcode). `.github/workflows/ios-linux-macho.yml` runs the first eight, and `headers.py` as part of the image;
   `ios-swift-fixtures.yml` has Xcode build the apps of `swift/fixtures/`.
 
 ## Standalone network proxy (`dev.apksim.net.StandaloneProxy`)

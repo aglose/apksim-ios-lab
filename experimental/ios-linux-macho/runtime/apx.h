@@ -156,6 +156,10 @@ ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void 
 long apx_tls_send(ApxTls *tls, const void *bytes, size_t n);
 long apx_tls_recv(ApxTls *tls, void *bytes, size_t n);
 void apx_tls_close(ApxTls *tls);
+int apx_tls_socket(ApxTls *tls);
+// A web socket (websocket.h): connects as apx_http_stream does, sends the handshake with req's headers and tells `response` of the answer.
+// The connection when that was a proper 101; its bytes are frames. NULL otherwise: *error is -1011 for any other answer.
+ApxTls *apx_ws_open(const ApxHttpRequest *req, const ApxHttpStream *stream, volatile int *cancel, char *text, size_t cap, int *error);
 void apx_worker(apx_fn fn, void *ctx);  // fn on a new thread
 int apx_pipe(int fd[2]);  // pipe, closed on exec
 int apx_fd_wait(int fd, int writing, int timeout_ms);  // poll: 1 when it can be read (or written) or has ended, 0 not yet, -1

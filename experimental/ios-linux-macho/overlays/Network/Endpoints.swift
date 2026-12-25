@@ -1,8 +1,17 @@
 import Darwin
 import Foundation
 
-public enum NWError: Error, Equatable {
+public enum NWError: Error, Equatable, CustomDebugStringConvertible {
     case posix(POSIXErrorCode), dns(Int32), tls(Int32)
+    public var debugDescription: String {
+        switch self {
+        case .posix(let code): return "\(code): \(String(cString: strerror(code.rawValue)))"
+        case .dns(let code):
+            let names: [Int32: String] = [-65540: "BadParam", -65548: "NameConflict", -65555: "NoAuth", -65570: "PolicyDenied"]
+            return "\(code)" + (names[code].map { ": \($0)" } ?? "")
+        case .tls(let code): return "\(code)"
+        }
+    }
     init(_ code: Int32) { self = .posix(POSIXErrorCode(rawValue: code) ?? .EIO) }
 }
 

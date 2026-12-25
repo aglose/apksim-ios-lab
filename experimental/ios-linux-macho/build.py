@@ -149,7 +149,8 @@ def host_symbols():
                 names.add(n)
     if twice:
         sys.exit("build.py: more than one entry in the host's tables for: " + " ".join(sorted(twice)))
-    names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", (HERE / "runtime" / "apx.h").read_text()))
+    for header in HERE / "runtime" / "apx.h", HERE / "runtime" / "websocket.h", HERE / "runtime" / "bonjour.h", SDK / "CryptoKit" / "Bridge.h":
+        names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", header.read_text()))
     names.update(["_apx_set_forward_handler", "_apx_invoke", "_apx_class_missing"])  # sdk/include/objc/objc-internal.h
     return names
 
@@ -319,7 +320,7 @@ def app_info(folder):
     return info
 
 
-UI_READY = {"HelloUI", "Counter", "CheckWidgets", "CheckUIBridges", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
+UI_READY = {"HelloUI", "Counter", "CheckWidgets", "CheckIntents", "CheckUIBridges", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
 
 
 def fixtures(named=()):

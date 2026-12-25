@@ -69,3 +69,15 @@ private func kept(_ file: URL?) -> URL? {
   do { try FileManager.default.moveItem(at: file, to: mine) } catch { return nil }
   return mine
 }
+
+@available(iOS 13.0, *)
+extension URLSessionWebSocketTask {
+  public func send(_ message: Message) async throws {
+    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+      send(message) { if let error = $0 { done.resume(throwing: error) } else { done.resume() } }
+    }
+  }
+  public func receive() async throws -> Message {
+    try await withCheckedThrowingContinuation { done in receive { done.resume(with: $0) } }
+  }
+}

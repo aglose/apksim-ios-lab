@@ -33,9 +33,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libssl-dev
       - run: python3 experimental/ios-linux-macho/tests/loader.py 20000
       - run: python3 experimental/ios-linux-macho/tests/resources.py 5000
+      - run: python3 experimental/ios-linux-macho/tests/websocket.py
+      - run: python3 experimental/ios-linux-macho/tests/bonjour.py
 
   arm64:
     runs-on: ubuntu-24.04-arm

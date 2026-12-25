@@ -42,18 +42,22 @@ extension Never: TransferRepresentation {
   public static func buildExpression<Content: TransferRepresentation>(_ content: Content) -> Content where Content.Item == Item { content }
   public static func buildBlock<Content: TransferRepresentation>(_ content: Content) -> Content where Content.Item == Item { content }
   public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation>(_ c1: C1, _ c2: C2)
-    -> TupleTransferRepresentation<Item, (C1, C2)> where C1.Item == Item, C2.Item == Item { .init(c1._apxParts() + c2._apxParts()) }
+    -> TupleTransferRepresentation<Item, (C1, C2)> where C1.Item == Item, C2.Item == Item { .init((c1, c2)) }
   public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation>(_ c1: C1, _ c2: C2, _ c3: C3)
-    -> TupleTransferRepresentation<Item, (C1, C2, C3)> where C1.Item == Item, C2.Item == Item, C3.Item == Item { .init(c1._apxParts() + c2._apxParts() + c3._apxParts()) }
+    -> TupleTransferRepresentation<Item, (C1, C2, C3)> where C1.Item == Item, C2.Item == Item, C3.Item == Item { .init((c1, c2, c3)) }
   public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4)
     -> TupleTransferRepresentation<Item, (C1, C2, C3, C4)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item {
-    .init(c1._apxParts() + c2._apxParts() + c3._apxParts() + c4._apxParts())
+    .init((c1, c2, c3, c4))
   }
 }
 public struct TupleTransferRepresentation<Item: Transferable, Value>: TransferRepresentation {
   public typealias Body = Never
   let parts: [_ApxTransferPart<Item>]
-  init(_ p: [_ApxTransferPart<Item>]) { parts = p }
+  /// Of a tuple of representations.
+  public init(_ value: Value) {
+    func of<R: TransferRepresentation>(_ r: R) -> [_ApxTransferPart<Item>] { r._apxParts() as Any as? [_ApxTransferPart<Item>] ?? [] }
+    parts = Mirror(reflecting: value).children.flatMap { child in (child.value as? any TransferRepresentation).map { of($0) } ?? [] }
+  }
   public var body: Never { return fatalError() }
   public func _apxParts() -> [_ApxTransferPart<Item>] { parts }
 }
@@ -139,6 +143,14 @@ public struct ProxyRepresentation<Item: Transferable, ProxyRepresentation: Trans
   public func _apxParts() -> [_ApxTransferPart<Item>] { parts }
 }
 
+/// One that is there for some items only.
+public struct _ConditionalTransferRepresentation<Content: TransferRepresentation>: TransferRepresentation {
+  public typealias Item = Content.Item
+  public typealias Body = Never
+  let parts: [_ApxTransferPart<Item>]
+  public var body: Never { return fatalError() }
+  public func _apxParts() -> [_ApxTransferPart<Item>] { parts }
+}
 /// A representation with a changed part.
 public struct _ApxChangedRepresentation<Item: Transferable>: TransferRepresentation {
   public typealias Body = Never
@@ -150,7 +162,9 @@ extension TransferRepresentation {
   private func with(_ f: (inout _ApxTransferPart<Item>) -> Void) -> _ApxChangedRepresentation<Item> { .init(parts: _apxParts().map { var p = $0; f(&p); return p }) }
   public func suggestedFileName(_ fileName: String) -> some TransferRepresentation<Item> { with { $0.suggestedName = { _ in fileName } } }
   public func suggestedFileName(_ fileName: @escaping @Sendable (Item) -> String?) -> some TransferRepresentation<Item> { with { $0.suggestedName = fileName } }
-  public func exportingCondition(_ condition: @escaping @Sendable (Item) -> Bool) -> some TransferRepresentation<Item> { with { $0.isOffered = condition } }
+  public func exportingCondition(_ condition: @escaping @Sendable (Item) -> Bool) -> _ConditionalTransferRepresentation<Self> {
+    .init(parts: with { p in let was = p.isOffered; p.isOffered = { was($0) && condition($0) } }.parts)
+  }
 }
 
 extension String: Transferable {

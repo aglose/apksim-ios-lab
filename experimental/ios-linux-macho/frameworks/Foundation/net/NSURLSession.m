@@ -212,12 +212,23 @@ static int64_t newConnections(void) {
   if (info) [t _apxSetResume:info];
   return t;
 }
+// The request is one over HTTP, so that currentRequest has http: or https:.  UNDOCUMENTED: that one can see it. Nothing of it is cached.
 - (NSURLSessionWebSocketTask *)webSocketTaskWithRequest:(NSURLRequest *)r {
-  APXGap(self, _cmd, "web sockets");
-  return [self _apxTask:[NSURLSessionWebSocketTask class] request:r handler:nil];
+  NSString *scheme = r.URL.scheme.lowercaseString;
+  NSURLSessionWebSocketTask *t = [self _apxTask:[NSURLSessionWebSocketTask class] request:r handler:nil];
+  NSMutableURLRequest *over = [t.currentRequest mutableCopy];
+  over.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+  if ([@[@"ws", @"wss"] containsObject:scheme ?: @""])
+    over.URL = [NSURL URLWithString:[[scheme isEqualToString:@"ws"] ? @"http" : @"https" stringByAppendingString:[r.URL.absoluteString substringFromIndex:scheme.length]]];
+  [t _apxSetCurrent:over];
+  return t;
 }
 - (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)u { return [self webSocketTaskWithRequest:[NSURLRequest requestWithURL:u]]; }
-- (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)u protocols:(NSArray<NSString *> *)p { return [self webSocketTaskWithURL:u]; }
+- (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)u protocols:(NSArray<NSString *> *)p {
+  NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:u];
+  if (p.count) [r setValue:[p componentsJoinedByString:@", "] forHTTPHeaderField:@"Sec-WebSocket-Protocol"];
+  return [self webSocketTaskWithRequest:r];
+}
 
 // ---- The session as a whole ----
 - (void)finishTasksAndInvalidate {

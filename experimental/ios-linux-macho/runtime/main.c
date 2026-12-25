@@ -1014,6 +1014,7 @@ int main(int argc, char **argv) {
   }
   free(minimum);
   apx_set_param("bundlePath", bundle);
+  apx_set_param("stateDir", state);
   apx_set_param("bundleId", id);
   apx_set_param("execName", exec);
 
