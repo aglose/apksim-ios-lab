@@ -456,6 +456,7 @@ int main(int argc, char **argv) {
   language();
   safe(argc > 1 ? argv[1] : NULL);
   whole();
+  ways();
   if (getenv("SPEED")) speed();
   if (argc > 1) llvm(argv[1]);
   if (argc > 1) air(argc > 2 ? argv[2] : NULL);

@@ -100,6 +100,21 @@ static void sample_level(const Look *k, const float at[3], bool linear, const in
     if (!(w[d] >= 0 && w[d] <= 1)) w[d] = 0;
     if (offset) i[d] += offset[d];
   }
+  const GxFormat *f = k->t->format;
+  if (k->dims == 2 && (f->number == 70 || f->number == 80) && i[0] >= 0 && i[1] >= 0 && i[0] < k->n[0] - 1 && i[1] < k->n[1] - 1) {  // what most are, by the same sums
+    typedef float Four __attribute__((vector_size(16)));
+    typedef uint8_t FourBytes __attribute__((vector_size(4)));
+    const uint8_t *from = apxg_texel(k->t, k->level, (uint32_t)i[0], (uint32_t)i[1], k->slice, 0);
+    const size_t right = 4 * (size_t)k->t->samples, below = k->t->level[k->level].row;
+    Four all = {0, 0, 0, 0};
+#define ONE(place, share) do { FourBytes b; memcpy(&b, from + (place), 4); all += __builtin_convertvector(b, Four) * (1 / 255.0f) * (share); } while (0)
+    ONE(0, (1 - w[0]) * (1 - w[1]));
+    if (w[0] != 0) ONE(right, w[0] * (1 - w[1]));
+    if (w[1] != 0) { ONE(below, (1 - w[0]) * w[1]); if (w[0] != 0) ONE(below + right, w[0] * w[1]); }
+    const int red = f->bgra ? 2 : 0;
+    out->f[0] = all[red], out->f[1] = all[1], out->f[2] = all[2 - red], out->f[3] = all[3];
+    return;
+  }
   GxColor sum = {{0, 0, 0, 0}};
   for (int c = 0; c < 1 << k->dims; c++) {
     float share = 1;

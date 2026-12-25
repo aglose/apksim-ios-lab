@@ -9,6 +9,7 @@ void *shared(size_t n);
 void unshared(void *p);
 void llvm(const char *folder);
 void whole(void);
+void ways(void);
 void air(const char *folder);
 void compiled(const void *bytes, size_t n, const char *source, const char *file);
 void speed(void);
