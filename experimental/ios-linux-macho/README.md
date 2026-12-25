@@ -222,8 +222,10 @@ The Objective-C checks need no Swift libraries.
   cascade deletion and relaunch.
 - **CryptoKit** uses OpenSSL 3 in the host (`libssl-dev` to build). CheckCryptoKit covers incremental hashes, HMAC,
   HKDF, AES-GCM, ChaChaPoly, Ed25519 and P-256 signing and verification, including rejected signatures and altered
-  tags. Only raw signing keys and a subset of encodings are supported. P-384 and P-521 only export imported private
-  keys as X9.63. There is no Secure Enclave or key agreement. This is a test process with no key isolation.
+  tags. CheckKeys has the keys of P-256, P-384, P-521 and Curve25519 in all their forms (raw, X9.63, compact, compressed, DER, PEM), signatures,
+  key agreement with HKDF and X9.63, AES key wrap and HPKE, against the vectors of RFC 3394, 5869, 5903, 6979, 7748, 9180 and 9500, and
+  damaged keys. There is no Secure Enclave: `isAvailable` is false and making a key there throws, with an error that is a guess, as are
+  the errors for points beside a curve. ML-KEM, ML-DSA and X-Wing are not there. This is a test process with no key isolation.
 - **Network** has path monitoring, TCP connections, listeners and connected UDP. CheckNW sends data both ways
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of

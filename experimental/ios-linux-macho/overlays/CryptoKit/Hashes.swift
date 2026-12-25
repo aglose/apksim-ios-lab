@@ -4,6 +4,7 @@ import Foundation
 public enum CryptoKitError: Error, Equatable {
   case incorrectKeySize, incorrectParameterSize, authenticationFailure
   case underlyingCoreCryptoError(error: Int32)
+  case wrapFailure, unwrapFailure
 }
 
 func read<R>(_ data: Data, _ body: (ApxBytes) throws -> R) rethrows -> R {

@@ -23,7 +23,7 @@ public struct SymmetricKey: ContiguousBytes, Equatable, Sendable {
   public static func == (lhs: Self, rhs: Self) -> Bool { equal(lhs.bytes, rhs.bytes) }
 }
 
-private func algorithm<H: HashFunction>(_ type: H.Type) -> String {
+func algorithm<H: HashFunction>(_ type: H.Type) -> String {
   if type == SHA256.self { return "SHA256" }
   if type == SHA384.self { return "SHA384" }
   if type == SHA512.self { return "SHA512" }
@@ -34,7 +34,7 @@ private func algorithm<H: HashFunction>(_ type: H.Type) -> String {
 
 public protocol MessageAuthenticationCode: ContiguousBytes, Sequence, Hashable, Sendable where Element == UInt8 {}
 public struct HashedAuthenticationCode<H: HashFunction>: MessageAuthenticationCode {
-  fileprivate let data: Data
+  let data: Data
   public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
     try data.withUnsafeBytes(body)
   }
