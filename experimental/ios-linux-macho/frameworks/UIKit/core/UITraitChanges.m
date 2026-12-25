@@ -117,7 +117,7 @@ static id<UITraitOverrides> overrides(id owner) {
   return o;
 }
 
-#define OBSERVES(name)                                                                                           \
+#define TELLS(name)                                                                                              \
   @interface name (ApxTraits) <ApxTraitObservable>                                                               \
   @end                                                                                                           \
   @implementation name (ApxTraits)                                                                               \
@@ -125,8 +125,8 @@ static id<UITraitOverrides> overrides(id owner) {
       : (UITraitChangeHandler)handler target : (id)target action : (SEL)action {                                 \
     return observe(self, traits, handler, target, action);                                                       \
   }                                                                                                              \
-  @end                                                                                                           \
-  @implementation name (UITraitChangeObservable)                                                                 \
+  @end
+#define OBSERVABLE                                                                                               \
   -(id<UITraitChangeRegistration>)registerForTraitChanges : (NSArray<UITrait> *)traits withHandler               \
       : (UITraitChangeHandler)handler {                                                                          \
     return observe(self, ApxTraitIdentifiers(traits), handler, nil, NULL);                                       \
@@ -143,12 +143,23 @@ static id<UITraitOverrides> overrides(id owner) {
   }                                                                                                              \
   -(id<UITraitOverrides>)traitOverrides {                                                                        \
     return overrides(self);                                                                                      \
-  }                                                                                                              \
-  @end
-OBSERVES(UIView)
-OBSERVES(UIViewController)
-OBSERVES(UIPresentationController)
-OBSERVES(UIWindowScene)
+  }
+TELLS(UIView)
+@implementation UIView (UITraitChangeObservable)
+OBSERVABLE
+@end
+TELLS(UIViewController)
+@implementation UIViewController (UITraitChangeObservable)
+OBSERVABLE
+@end
+TELLS(UIPresentationController)
+@implementation UIPresentationController (UITraitChangeObservable)
+OBSERVABLE
+@end
+TELLS(UIWindowScene)
+@implementation UIWindowScene (UITraitChangeObservable)
+OBSERVABLE
+@end
 
 @implementation UIView (UpdateTraits)
 - (void)updateTraitsIfNeeded {
