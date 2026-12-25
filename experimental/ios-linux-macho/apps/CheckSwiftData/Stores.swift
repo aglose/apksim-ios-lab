@@ -156,6 +156,17 @@ func checkStores() throws {
     titles = try context.fetch(FetchDescriptor<V1.Person>())[0].items.map(\.title).sorted()
     check(titles == ["mine", "second", "theirs"])
 
+    // Two properties of one model, changed in two contexts, are both kept.
+    let here = try context.fetch(FetchDescriptor<V1.Item>(predicate: #Predicate { $0.title == "sixth" }))[0]
+    let there = try other.fetch(FetchDescriptor<V1.Item>(predicate: #Predicate { $0.title == "sixth" }))[0]
+    there.mood = Mood(level: 6)
+    try other.save()
+    here.code = "six"
+    try context.save()
+    check(here.mood.level == 6 && here.code == "six")
+    count = try other.fetchCount(FetchDescriptor<V1.Item>())
+    check(count == 9 && there.mood.level == 6 && there.code == "six")
+
     // Private and local types keep their description, so the store opens again. This process has the same addresses, so what
     // is in the file is looked at too.
     let text = try String(decoding: Data(contentsOf: config.url), as: UTF8.self)
@@ -188,4 +199,46 @@ func checkStores() throws {
         done.signal()
     }
     check(done.wait(timeout: .now() + 20) == .success)
+}
+
+// The main context, for whose autosave nobody hears of an error: what another context saved comes into it without a fetch, and what
+// both changed does not keep the rest from being saved.
+@MainActor
+func checkAutosave() throws {
+    func turn(_ what: String, until isDone: () -> Bool) {
+        for _ in 0..<500 where !isDone() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        check(isDone(), what)
+    }
+    let container = try ModelContainer(for: V1.Item.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let main = container.mainContext, writer = ModelContext(container)
+    let ann = V1.Person("Ann"), bob = V1.Person("Bob"), item = V1.Item("item"), old = V1.Item("old"), gone = V1.Item("gone")
+    for model in [item, old, gone] { main.insert(model) }
+    main.insert(ann)
+    main.insert(bob)
+    try main.save()
+    func other(_ title: String) throws -> V1.Item { try writer.fetch(FetchDescriptor<V1.Item>(predicate: #Predicate { $0.title == title }))[0] }
+    let theirs = try other("item"), theirOld = try other("old"), theirGone = try other("gone")
+    let people = try writer.fetch(FetchDescriptor<V1.Person>())
+    theirs.mood = Mood(level: 5)
+    try writer.save()
+    turn("what another context saved") { item.mood.level == 5 }
+
+    theirs.title = "theirs"
+    theirs.owner = people.first { $0.name == "Ann" }
+    theirOld.mood = Mood(level: 9)
+    writer.delete(theirGone)
+    try writer.save()
+    item.title = "mine"
+    item.owner = bob
+    gone.title = "edited"
+    main.delete(old)
+    let new = V1.Item("new")
+    main.insert(new)
+    turn("autosave") { !main.hasChanges }
+    check(item.title == "mine" && item.mood.level == 5 && gone.modelContext == nil && old.modelContext == nil)
+    let titles = try ModelContext(container).fetch(FetchDescriptor<V1.Item>()).map(\.title)
+    check(titles == ["mine", "new"], "\(titles)")
+    check(item.owner === bob && bob.items.count == 1 && ann.items.isEmpty)
+    new.title = "newer"
+    turn("autosave after a conflict") { !main.hasChanges }
 }

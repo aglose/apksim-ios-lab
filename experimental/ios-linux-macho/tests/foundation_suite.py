@@ -6,7 +6,8 @@
 Each file is an app without a window, compiled as its authors do it for Apple's framework (FOUNDATION_FRAMEWORK). They are written for
 swift-testing, which is not here: @Test functions are called one after the other, #expect and #require are functions. A test that
 uses what is not public in the library is left out and counted, and so is one that has to end its process. After a crash the app
-is started again for the tests that follow. Known failures, with reasons: tests/foundation_suite.txt. One that passes has to go from there.
+is started again for the tests that follow. Known failures and the tests that are left out, with reasons: tests/foundation_suite.txt. Any
+other makes the run fail, and one that passes or is compiled has to go from there.
 Build first: build.py host frameworks, and swift/build.py.
 """
 import argparse
@@ -220,6 +221,38 @@ def translate(text):
     return text, found, adds, helpers
 
 
+def note(results, test, ok, notes):
+    """Several tests may have one name: each of them has to pass."""
+    before = results.get(test, (True, ""))
+    results[test] = ok and before[0], "\n".join(n for n in (before[1], notes) if n)
+
+
+def expected():
+    """(the tests that fail and the files that cannot be built, the tests that are left out as they cannot be compiled)"""
+    known, unbuilt = set(), set()
+    for line in (HERE / "foundation_suite.txt").read_text().splitlines():
+        if line and not line.startswith("#"):
+            word = line.split()
+            (unbuilt if word[0] == "unbuilt" else known).add(word[word[0] == "unbuilt"])
+    return known, unbuilt
+
+
+def judge(stem, results, left, why, known, unbuilt):
+    """What is not as expected of a file: `results` is None when it cannot be built."""
+    if results is None:
+        return [] if stem in known else [f"UNBUILT {stem} {why}"]
+    out = [f"BUILT, but is in foundation_suite.txt: {stem}"] if stem in known else []
+    # In the form that foundation_suite.txt has.
+    out += [f"LEFT OUT: unbuilt {key} {reason}" for key, reason in {f"{stem}/{test}": reason for test, reason in left}.items() if key not in unbuilt]
+    for test, (ok, notes) in results.items():
+        key = f"{stem}/{test}"
+        if key in unbuilt and all(test != other for other, _ in left):
+            out.append(f"BUILT, but is in foundation_suite.txt: {key}")
+        if ok == (key in known):
+            out.append(f"{'PASSES, but is in foundation_suite.txt:' if ok else 'FAIL'} {key}\n{notes}".rstrip())
+    return out
+
+
 class Suite:
     def __init__(self):
         self.build = swift.Build()
@@ -320,7 +353,7 @@ class Suite:
                     if m := re.match(r"RUN (\d+) (.*)", line):
                         at, notes = (int(m[1]), m[2]), []
                     elif m := re.match(r"(OK|BAD) (\d+) (.*)", line):
-                        results[m[3]] = (m[1] == "OK", "\n".join(notes))
+                        note(results, m[3], m[1] == "OK", "\n".join(notes))
                         at = None
                     elif at:
                         notes.append(line)
@@ -328,7 +361,7 @@ class Suite:
                     break
                 if at is None:
                     raise Unbuilt("does not start: " + out[-600:])
-                results[at[1]] = False, "CRASH " + (end or "\n".join([n for n in notes if "control port" not in n][:14]))
+                note(results, at[1], False, "CRASH " + (end or "\n".join([n for n in notes if "control port" not in n][:14])))
                 first = at[0] + 1
         except (Unbuilt, ValueError, OSError) as e:
             return name, None, left, str(e)
@@ -339,42 +372,36 @@ class Suite:
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("-j", type=int, default=int(os.environ.get("JOBS", max(1, (os.cpu_count() or 2) // 2))))
-    p.add_argument("-v", action="store_true", help="print what was left out")
+    p.add_argument("-v", action="store_true", help="print what is left out")
     p.add_argument("patterns", nargs="*")
     a = p.parse_args()
     suite = Suite()
-    known = {}
-    for line in (HERE / "foundation_suite.txt").read_text().splitlines() if (HERE / "foundation_suite.txt").exists() else ():
-        if line and not line.startswith("#"):
-            known[line.split()[0]] = line.partition(" ")[2]
+    known, unbuilt = expected()
     files = [f for f in suite.files() if not a.patterns or any(re.search(q, str(f.relative_to(suite.root))) for q in a.patterns)]
     count, bad, seen = {"passed": 0, "failed as known": 0, "left out": 0, "files left out": 0}, 0, set()
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
         for name, results, left, why in pool.map(suite.run, files):
-            count["left out"] += len(left)
             stem = pathlib.PurePath(name).stem
+            seen.add(stem)
+            wrong = judge(stem, results, left, why, known, unbuilt)
+            bad += len(wrong)
+            count["left out"] += len(left)
             if results is None:
                 count["files left out"] += 1
-                if f"{stem}" not in known:
-                    print(f"UNBUILT {name}: {why}", flush=True)
-                    bad += 1
-                seen.add(stem)
-                continue
-            good = sum(ok for ok, _ in results.values())
-            print(f"{name}: {good} of {len(results)} pass" + (f", {len(left)} left out" if left else ""), flush=True)
+            else:
+                good = sum(ok for ok, _ in results.values())
+                print(f"{name}: {good} of {len(results)} pass" + (f", {len(left)} left out" if left else ""), flush=True)
+                count["passed"] += good
+                count["failed as known"] += sum(not ok and f"{stem}/{test}" in known for test, (ok, _) in results.items())
+                seen.update(f"{stem}/{test}" for test in [*results, *(test for test, _ in left)])
             for test, reason in left if a.v else ():
                 print(f"  left out {test}: {reason}")
-            for test, (ok, notes) in results.items():
-                key = f"{stem}/{test}"
-                seen.add(key)
-                if ok and key not in known:
-                    count["passed"] += 1
-                elif ok or key not in known:
-                    bad += 1
-                    print(f"  {'FAIL' if not ok else 'PASSES, but is in foundation_suite.txt:'} {key}\n{notes}".rstrip(), flush=True)
-                else:
-                    count["failed as known"] += 1
-    print(", ".join(f"{n} {k}" for k, n in count.items()) + (f", {bad} unexpected" if bad else ""))
+            for line in wrong:
+                print("  " + line, flush=True)
+    for key in sorted((known | unbuilt) - seen) if not a.patterns else ():
+        bad += 1
+        print(f"foundation_suite.txt has {key}, and there is no such test")
+    print(", ".join(f"{n} {k}" for k, n in count.items()) + (f"; {bad} not as expected" if bad else ""))
     sys.exit(1 if bad else 0)
 
 

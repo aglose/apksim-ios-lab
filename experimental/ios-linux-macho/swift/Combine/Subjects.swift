@@ -131,7 +131,9 @@ private final class SubjectSubscription<Downstream: Subscriber>: Hub<Downstream>
   // The order of the locks is the subject's first, then this one's.
   override func offer(_ value: Downstream.Input) {
     lock()
-    if demand > 0 { push(value) } else { isBehind = keeps }
+    let isTaken = demand > 0
+    if isTaken { push(value) }
+    isBehind = keeps && !isTaken  // another thread may be in asked(_:), and is not to tell this one again
     unlock()
   }
   override func offer(completion: Subscribers.Completion<Downstream.Failure>) {

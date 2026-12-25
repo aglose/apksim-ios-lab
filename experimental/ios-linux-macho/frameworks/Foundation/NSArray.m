@@ -538,17 +538,15 @@ static id plist_file(NSData *data, Class wanted, BOOL mutable, NSError **error) 
   return self == other || ([other isKindOfClass:[NSArray class]] && [self isEqualToArray:other]);
 }
 - (NSUInteger)hash { return [self count]; }  // as iOS: arrays change too often to hash their contents
-- (NSEnumerator *)objectEnumerator {
+static NSEnumerator *enumerator(NSArray *a, BOOL reverse) {
   __NSArrayEnumerator *e = [[__NSArrayEnumerator alloc] init];
-  e->_array = [self retain];
-  return [e autorelease];
+  e->_array = [a retain];
+  e->_reverse = reverse;
+  if (reverse) e->_next = [a count];
+  return objc_autoreleaseReturnValue(e);
 }
-- (NSEnumerator *)reverseObjectEnumerator {
-  __NSArrayEnumerator *e = (__NSArrayEnumerator *)[self objectEnumerator];
-  e->_reverse = YES;
-  e->_next = [self count];
-  return e;
-}
+- (NSEnumerator *)objectEnumerator { return enumerator(self, NO); }
+- (NSEnumerator *)reverseObjectEnumerator { return enumerator(self, YES); }
 - (NSArray *)subarrayWithRange:(NSRange)r {
   CHECK_RANGE(r, [self count]);
   id __unsafe_unretained *items = malloc((r.length + 1) * sizeof(id));

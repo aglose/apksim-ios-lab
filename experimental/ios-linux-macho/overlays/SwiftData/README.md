@@ -20,7 +20,7 @@ compatibility with device store files. The archive includes a schema version and
 entity name, JSON-encoded attribute values and ordered arrays of related identifiers. The runner rejects
 incompatible stores. Under the store lock a save compares only the rows it edits or deletes with their original
 values. Non-overlapping changes from other contexts survive the save and refresh already registered objects.
-Two edits of one row conflict, even on separate fields. A container reads the file again before a fetch and a save
+Edits of separate properties of one row are both kept; two of the same property conflict. A container reads the file again before a fetch and a save
 when another container, of this process or another, has written it. The file is replaced atomically, but two
 processes that save in the same instant are not coordinated.
 
@@ -43,8 +43,9 @@ stages run from the version of the file to that of the container; without one, o
 are the same ones in the next launch.
 
 A no-action delete rule reports a gap and nullifies the reference. The main context schedules
-autosave on the next main queue turn. A clean context refreshes on fetch. A conflicting dirty context must roll
-back before retrying. Identity uses a UUID from construction, including before the first save. These are runner
+autosave on the next main queue turn. A context refreshes on fetch, and the main context also in the turn after another
+context of its container saved. `save()` throws for a conflict, and the context must roll back before retrying. Autosave, whose
+errors nobody hears, has no conflicts: the main context's values win, but what another context deleted stays deleted. Identity uses a UUID from construction, including before the first save. These are runner
 choices, and the timing and conflict behavior have not been compared with a device.
 
 The implementation follows Apple's public descriptions of [PersistentModel](https://developer.apple.com/documentation/swiftdata/persistentmodel),

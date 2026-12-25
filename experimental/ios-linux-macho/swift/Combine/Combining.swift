@@ -571,6 +571,8 @@ private class Joining<Downstream: Subscriber>: Junction<Downstream> {
 private final class LatestJoining<Downstream: Subscriber>: Joining<Downstream> {
   private var values: [Any?]
   private var missing: Int
+  /// Something is in `values` that the subscriber sent from inside, and that no tuple had yet.
+  private var isBehind = false
   private let make: ([Any?]) -> Downstream.Input
   init(_ downstream: Downstream, _ count: Int, _ make: @escaping ([Any?]) -> Downstream.Input) {
     (values, missing, self.make) = (Array(repeating: nil, count: count), count, make)
@@ -583,10 +585,22 @@ private final class LatestJoining<Downstream: Subscriber>: Joining<Downstream> {
     // What the subscriber sends while it is told a tuple is in the next one and makes none itself: Apple's loses a last value that comes
     // while the subscriber is busy (forums.swift.org/t/39226), and apps send to one of the publishers from the sink, which would not end.
     // UNDOCUMENTED. Here only for the same thread: a value of another one is told when the subscriber is done.
-    if isInside, requests == 0 { return }
-    if missing == 0, demand > 0 { push(make(values)) }
+    if isInside, requests == 0 {
+      isBehind = true
+      return
+    }
+    tell()
   }
-  override func finished(_ index: Int) { if sources.active == 0 { push(completion: .finished) } }
+  private func tell() {
+    guard missing == 0, demand > 0 else { return }
+    isBehind = false
+    push(make(values))
+  }
+  override func finished(_ index: Int) {
+    guard sources.active == 0 else { return }
+    if isBehind { tell() }  // there is no next one
+    push(completion: .finished)
+  }
 }
 private final class ZipJoining<Downstream: Subscriber>: Joining<Downstream> {
   private var values: [Queue<Any>]
