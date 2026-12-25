@@ -83,6 +83,12 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
   return self;
 }
 - (BOOL)shouldRemovePresentersView { return NO; }
+// Either of the two others, under one name.
+- (id<UIPopoverPresentationControllerSourceItem>)sourceItem { return _sourceView ?: _barButtonItem; }
+- (void)setSourceItem:(id<UIPopoverPresentationControllerSourceItem>)item {
+  _sourceView = [item isKindOfClass:UIView.class] ? (UIView *)item : nil;
+  _barButtonItem = [item isKindOfClass:UIBarButtonItem.class] ? (UIBarButtonItem *)item : nil;
+}
 - (UIView *)presentedView {
   if (!_bubble) {
     _bubble = [[ApxPopoverView alloc] initWithContent:_presentedVC.view];
