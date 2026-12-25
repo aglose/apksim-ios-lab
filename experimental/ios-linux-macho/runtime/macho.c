@@ -141,6 +141,7 @@ static void *host_symbol(const char *name) {
   // The host's own API, and cairo's, whose calls are the same in both conventions.
   if (!strncmp(name, "_apx_", 5) || !strncmp(name, "_cairo_", 7)) return dlsym(RTLD_DEFAULT, name + 1);
   if (!strncmp(name, "_sqlite3_", 9)) return apx_sqlite(name + 1);
+  if (!strncmp(name, "_gl", 3)) return apx_gl_stub(name + 1);
   return NULL;
 }
 void *apx_find_symbol(const char *symbol) {

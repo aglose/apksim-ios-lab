@@ -204,6 +204,12 @@ int apx_lz4_process(void *state, const uint8_t **src, size_t *src_size, uint8_t 
 void apx_lz4_free(void *state);
 size_t apx_lz4_raw(int encode, uint8_t *dst, size_t cap, const uint8_t *src, size_t n);
 
+// ---- OpenGL ES (runtime/gles.c): contexts of Mesa's software renderer, which the first one opens ----
+// api 2 or 3; NULL, with a gap, when the library is not installed or the version is another. The gl functions are names of their own.
+void *apx_gl_create(int api, void *share);
+int apx_gl_make_current(void *context);  // on this thread; NULL for none. 0: failed
+void apx_gl_destroy(void *context);      // current on no thread
+
 // ---- Runtime extras (runtime/objc.c), beyond <objc/runtime.h> ----
 // Extra bytes after the ivars of an instance made with class_createInstance(cls, extra).
 void *apx_extra_bytes(void *obj);
