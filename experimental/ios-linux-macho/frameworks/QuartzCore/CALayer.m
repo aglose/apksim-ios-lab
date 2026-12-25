@@ -577,7 +577,7 @@ COLOR(shadowColor, ShadowColor)
 }
 - (void)setContents:(id)contents {
   if (contents == _contents && !_backing) {
-    if (showing(contents)) ApxCASetDirty();  // its pixels may be others now. GUESS
+    if (showing(contents)) _needsDisplay = 0, ApxCASetDirty();  // its pixels may be others now. GUESS
     return;
   }
   id<CAAction> action = willChange(self, @"contents");

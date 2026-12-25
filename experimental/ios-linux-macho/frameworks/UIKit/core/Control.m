@@ -327,6 +327,14 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     return ok();
   }
   if (IS("appearance")) return cmdAppearance(argc, argv);
+  if (IS("voiceover")) {  // apps such as Flutter's say what is on their screen only while someone listens
+    if (argc < 2) return strdup(UIAccessibilityIsVoiceOverRunning() ? "on" : "off");
+    if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) return errorOf(@"voiceover [on|off]");
+    apx_set_param("voiceOver", strcmp(argv[1], "on") ? NULL : "1");
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
+    ApxTraitsUpdate(^{});
+    return ok();
+  }
   if (IS("text-size"))
     return argc < 2 ? strdup(ApxTextSizeName())
            : ApxSetTextSize(argv[1]) ? ok()

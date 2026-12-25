@@ -1,0 +1,40 @@
+"""An engine that draws its own screen, as Flutter's does: frames from a thread of its own, touches, hidden text input, and words for VoiceOver."""
+
+
+def check(app):
+    app.wait_text("Ready")
+    scale = 2
+    top = 100 * scale
+
+    def is_at(x, y, want):
+        def look():
+            w, h, ch, px = app.pixels()
+            return tuple(px[y][x * ch:x * ch + 3]) == want
+        app.wait_for(f"{want} at {x}, {y}", look)
+
+    # A square follows the finger.
+    is_at(300, top + 500, (255, 255, 255))
+    app.tap(300, top + 500)
+    is_at(300, top + 500, (255, 0, 0))
+    app.cmd(f"drag 300 {top + 500} 600 {top + 700} 300")
+    is_at(600, top + 700, (255, 0, 0))
+    is_at(300, top + 500, (255, 255, 255))
+    app.expect(app.find("1 snapshots"), "the layer drew itself, and not only before it had a picture")
+    # A bar grows with the text.
+    app.type("hello")
+    is_at(5 * 40 - 10, top + 20, (0, 0, 255))
+    is_at(5 * 40 + 10, top + 20, (255, 255, 255))
+    app.cmd("key backspace")
+    is_at(5 * 40 - 10, top + 20, (255, 255, 255))
+    is_at(4 * 40 - 10, top + 20, (0, 0, 255))
+    app.keep("view")
+    # What it says of its screen, and only when someone listens.
+    app.no_text("Send the letter")
+    app.expect(app.cmd("voiceover") == "off", "voiceover")
+    app.cmd("voiceover on")
+    app.wait_text("Drawn by an engine")
+    app.tap_text("Send the letter")
+    is_at(150 * scale, top + 320 * scale, (255, 0, 0))
+    app.cmd("voiceover off")
+    app.no_text("Send the letter")
+    app.expect(app.gaps() == set(), app.tail())
