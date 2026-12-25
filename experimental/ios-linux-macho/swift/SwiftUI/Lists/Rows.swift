@@ -91,13 +91,19 @@ final class _ApxRowReader {
       if let i = top as? _ApxNamed { pending.append(i.name) }
       if let s = top as? _ApxSectionNode { return section(s, w) }
       if let s = top as? _ApxRowSource { return rows(s, w) }
-      if let e = top as? _ApxRowWrapper { for c in top.children { read(c, [e] + w) }; return }
+      if let e = top as? _ApxRowWrapper, !isAlone(top) { for c in top.children { read(c, [e] + w) }; return }
       if top.children.count != 1 || top.elements.first === top { break }
       top = top.children[0]
     }
     if top.children.isEmpty || (top.elements.count == 1 && top.elements[0] === top) {
       if !n.elements.isEmpty { let s = slot(n, w); first(s); last.rows.append(s) }
     } else { for c in top.children { read(c, w) } }
+  }
+  /// One view, whatever is around it: its slot begins at the outermost modifier, whose `onAppear` or `task` goes with the row.
+  private func isAlone(_ n: _ApxNode) -> Bool {
+    if n is _ApxSectionNode || n is _ApxRowSource { return false }
+    if n.children.isEmpty || !(n is _ApxRowWrapper) && n.elements.first === n { return true }
+    return n.children.count == 1 && isAlone(n.children[0])
   }
   private func section(_ s: _ApxSectionNode, _ w: [_ApxRowWrapper]) {
     let made = _ApxRowSection(s, w)

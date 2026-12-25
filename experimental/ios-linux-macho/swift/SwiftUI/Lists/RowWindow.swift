@@ -85,17 +85,45 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
 
   /// Goes through all lines, and makes and measures those that are visible. The others count with the size that they had, or the average.
   private func pass(_ w: CGFloat?) {
+    let isNew = !isRead
     if !isRead { isRead = true; reader.read(children) }
+    let kept = isNew && reader.isChanged ? standing : nil
     let anchors = reader.isChanged ? [] : shown
     var tries = 0
     while !lines(w) && tries < 100 { tries += 1; reader.read(children) }
     // What was measured for the first time above the edge has another size than it counted with: what is in sight stays where it is.
     let l = line, top = visible().lowerBound
-    if scroll != nil, frame != nil, let was = anchors.first(where: { !$0.isHead && l.along(CGSize(width: $0.rect.maxX, height: $0.rect.maxY)) > top }),
+    if let kept, let now = start(of: kept.slot) { if abs(now - kept.at) > 0.01 { scroll?.shift(l.vertical || scroll?.isTurned != true ? now - kept.at : kept.at - now, vertical: l.vertical) } }
+    else if scroll != nil, frame != nil, let was = anchors.first(where: { !$0.isHead && l.along(CGSize(width: $0.rect.maxX, height: $0.rect.maxY)) > top }),
        let now = shown.first(where: { $0.node === was.node }) {
       let by = l.vertical ? now.rect.minY - was.rect.minY : now.rect.minX - was.rect.minX
       if by != 0 { scroll?.shift(!l.vertical && scroll?.isTurned == true ? -by : by, vertical: l.vertical) }
     }
+  }
+  /// As documented, a scroll view with a position keeps the view that it names in sight when the data change. UNDOCUMENTED: it stays exactly where it was.
+  private var standing: (slot: _ApxSlot, at: CGFloat)? {
+    guard let scroll, seat != nil, let end = scroll.keeps else { return nil }
+    let l = line, see = visible(), seen = shown.filter { !$0.isHead && (l.vertical ? $0.rect.maxY > see.lowerBound && $0.rect.minY < see.upperBound : $0.rect.maxX > see.lowerBound && $0.rect.minX < see.upperBound) }
+    // Of the rows in sight the last or the first one that is still there.
+    let there = Set(reader.sections.flatMap(\.rows).map(ObjectIdentifier.init))
+    guard let p = (end ? seen.reversed() : seen).first(where: { there.contains(ObjectIdentifier($0.slot)) }) else { return nil }
+    return (p.slot, l.vertical ? p.rect.minY : p.rect.minX)
+  }
+  private func start(of slot: _ApxSlot) -> CGFloat? {
+    let l = line, n = tracks(width).count, usual = average ?? 44
+    if let p = shown.first(where: { $0.slot === slot && !$0.isHead }) { return l.vertical ? p.rect.minY : p.rect.minX }
+    for s in reader.sections {
+      var at = s.start + s.headerExtent, isFirst = true
+      for i in stride(from: 0, to: s.rows.count, by: n) {
+        let some = s.rows[i ..< min(i + n, s.rows.count)]
+        if some.allSatisfy({ $0.extent == 0 }) { continue }
+        at += isFirst ? (s.headerExtent > 0 ? gap(afterHeader: s) : 0) : look.spacing
+        isFirst = false
+        if some.contains(where: { $0 === slot }) { return at }
+        at += some.map { $0.extent ?? usual }.max()!
+      }
+    }
+    return nil
   }
   /// false: a row was more than one, so the content has to be read again.
   private func lines(_ w: CGFloat?) -> Bool {
@@ -228,7 +256,8 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
     if abs(line.along(now) - line.along(r.size)) > 0.01 { sizeChanged() }
   }
   private func put(_ r: CGRect) {
-    let l = line, top = visible().lowerBound
+    // UNDOCUMENTED: a pinned header stands below the bars and margins that cover the scroll view.
+    let l = line, top = visible().lowerBound + (scroll.map { l.vertical ? $0.ui.barred : $0.covers.leading } ?? 0)
     var by: [ObjectIdentifier: CGFloat] = [:]                  // of the headers at the edge: the end of the section takes its header along
     for s in pinned where s.start < top { for h in s.header { by[ObjectIdentifier(h)] = min(top, s.end - s.headerExtent) - s.start } }
     let mirrored = context.environment.layoutDirection == .rightToLeft
@@ -241,6 +270,7 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
     }
     arranged(r)
   }
+  func barsMoved() { if !pinned.isEmpty { putAgain() } }
   func putAgain() { if let r = frame, total != nil { put(r) } }
   /// A line that is being moved, or makes room for one.
   func aside(_ s: _ApxSlot) -> CGFloat { 0 }

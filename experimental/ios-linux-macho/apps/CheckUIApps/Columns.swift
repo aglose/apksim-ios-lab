@@ -9,6 +9,7 @@ struct Columns: View {
     NavigationSplitView(preferredCompactColumn: $column) { Text("the first column") } content: {
       List(1 ..< 9, id: \.self, selection: $picked) { n in
         Text("letter \(n)").frame(height: 60).swipeActions(edge: .leading) { Button("Like") { liked += 1 } }
+          .contextMenu { Button("Like \(n) a lot") { liked += 10 } }
       }
       .navigationTitle("Letters \(liked)")
       .toolbar { EditButton() }

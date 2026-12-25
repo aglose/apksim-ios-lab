@@ -482,7 +482,9 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   double status = [self _apxStatusHeight], palette = [self _apxPaletteHeight], full = [_navigationBar _apxLargeTitleHeight];
   UIScrollView *scroll = _shown ? apx_vc_content_scroll(_stack.lastObject) : nil;
   double moved = scroll && !_move ? scroll.contentOffset.y + scroll.adjustedContentInset.top : 0;
+  double collapsed = _collapsed;
   _collapsed = MAX(0, MIN(full, moved));
+  if (collapsed != _collapsed) [scroll setNeedsLayout];  // its pinned headers stand under the bar
   _scrollIsUnder = scroll.adjustedContentInset.top > scroll.contentInset.top;
   double large = full > 0 ? MAX(0, full - moved) : 0;
   [_navigationBar _apxSetScrolled:moved > full + 0.5 large:large];

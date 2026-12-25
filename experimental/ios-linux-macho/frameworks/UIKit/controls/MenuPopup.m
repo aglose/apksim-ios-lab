@@ -239,7 +239,11 @@ void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
 }
 @end
 
+@interface UIContextMenuInteraction (ApxPress) <UIGestureRecognizerDelegate>
+@end
+
 @implementation UIContextMenuInteraction {
+  UIMenu *_next;
   UILongPressGestureRecognizer *_press;
   __weak ApxMenuPopup *_shown;
 }
@@ -255,14 +259,22 @@ void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
   _view = view;
   if (!view) return;
   _press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(_apxPressed:)];
+  _press.delegate = self;
   [view addGestureRecognizer:_press];
+}
+// As documented, without a configuration it does not begin, and leaves the touch to an interaction further in or out.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)press {
+  UIView *view = _view;
+  if (!view.window) return NO;
+  _next = [[_delegate contextMenuInteraction:self configurationForMenuAtLocation:[press locationInView:view]] _apxMenu];
+  return _next != nil;
 }
 - (void)_apxPressed:(UILongPressGestureRecognizer *)press {
   UIView *view = _view;
   if (press.state != UIGestureRecognizerStateBegan || !view.window) return;
   CGPoint p = [press locationInView:view];
-  UIContextMenuConfiguration *c = [_delegate contextMenuInteraction:self configurationForMenuAtLocation:p];
-  UIMenu *menu = [c _apxMenu];
+  UIMenu *menu = _next;
+  _next = nil;
   if (!menu) return;
   ApxMenuPopup *popup = [[ApxMenuPopup alloc] initWithMenu:menu
                                                     source:view

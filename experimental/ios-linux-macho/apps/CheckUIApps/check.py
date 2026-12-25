@@ -26,14 +26,18 @@ def tokens(app):
 
 def columns(app):
     page(app, "Columns")
+    a, b, c, d = app.wait_text("letter 5").rect
+    app.cmd(f"tap {(a + c) // 2} {(b + d) // 2} 900")  # held: the row's own menu, though the list looks for one too
+    app.tap_text("Like 5 a lot")
+    app.wait_text("Letters 10")
     app.tap_text("letter 2")
     app.wait_text("shows 2")
     app.cmd("back")
-    app.wait_text("Letters 0")
+    app.wait_text("Letters 10")
     app.tap_text("letter 3")
     app.wait_text("shows 3")
     app.tap_text("Throw away")
-    app.wait_text("Letters 0")
+    app.wait_text("Letters 10")
     app.no_text("Throw away")
     app.tap_text("Edit")
     app.tap_text("letter 1")
@@ -44,7 +48,30 @@ def columns(app):
     app.wait_text("the first column")
 
 
+def place(app, text):
+    return next(n.rect[1] for n in app.nodes() if n.text == text)
+
+
+def history(app):
+    page(app, "History")
+    app.tap_text("Read")
+    app.wait_text("Older lines")
+    app.wait_text("at 129, top seen 0")
+    assert 206 <= place(app, "day 15") < 230, "the pinned header does not stand below the bar"
+    was = place(app, "line 125")
+    app.tap_text("Older")
+    app.cmd("settle")
+    assert abs(place(app, "line 125") - was) < 2, "the row moved when older ones came"
+    app.wait_text("at 129, top seen 0")
+    app.cmd("drag 400 600 400 1000 400")  # and not only at the end
+    app.settle()
+    was = place(app, "line 122")
+    app.tap_text("Older")
+    app.settle()
+    assert abs(place(app, "line 122") - was) < 2, "the row moved when older ones came"
+
+
 def check(app):
     app.wait_text("page none")
-    for f in (tokens, columns):
+    for f in (tokens, columns, history):
         f(app)

@@ -4,8 +4,9 @@ import Foundation
 import CoreGraphics
 import UIKit
 
+@_silgen_name("apx_vc_visible_top") private func visibleTop(_ s: UIScrollView) -> Double
 final class _ApxScrollBox: UIScrollView, UIScrollViewDelegate {
-  var moved: () -> Void = {}, changed: (ScrollPhase) -> Void = { _ in }, target: (CGPoint, CGPoint) -> CGPoint = { t, _ in t }, rested: () -> Void = {}, insetsChanged: () -> Void = {}
+  var moved: () -> Void = {}, changed: (ScrollPhase) -> Void = { _ in }, target: (CGPoint, CGPoint) -> CGPoint = { t, _ in t }, rested: () -> Void = {}, insetsChanged: () -> Void = {}, barsMoved: () -> Void = {}
   private var refresh: (() async -> Void)?, isRightToLeft = false
   init() {
     super.init(frame: .zero)
@@ -58,8 +59,21 @@ final class _ApxScrollBox: UIScrollView, UIScrollViewDelegate {
     return EdgeInsets(top: i.top, leading: isRightToLeft ? i.right : i.left, bottom: i.bottom, trailing: isRightToLeft ? i.left : i.right)
   }
   var offset: CGPoint { contentOffset }
+  /// What the bars cover now: less than the inset while a large title is folded in.
+  var barred: CGFloat { visibleTop(self) }
+  private var wasBarred: CGFloat = 0
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let b = barred
+    if b != wasBarred { wasBarred = b; barsMoved() }
+  }
   func jump(to p: CGPoint) { if contentOffset != p { contentOffset = p } }
-  func shift(_ d: CGPoint) { contentOffset = CGPoint(x: contentOffset.x + d.x, y: contentOffset.y + d.y) }
+  /// The content has grown by as much, or will have in a moment: a scroll that is still going on must not turn back at the old end.
+  func shift(_ d: CGPoint) {
+    let z = contentSize
+    if d.x > 0 || d.y > 0 { contentSize = CGSize(width: z.width + max(0, d.x), height: z.height + max(0, d.y)) }
+    contentOffset = CGPoint(x: contentOffset.x + d.x, y: contentOffset.y + d.y)
+  }
   func flash() { flashScrollIndicators() }
   func scroll(to p: CGPoint) {
     if contentOffset == p { return }
@@ -98,7 +112,7 @@ final class _ApxScrollBox: UIScrollView, UIScrollViewDelegate {
 #else
 public struct CGVector: Equatable { public var dx: CGFloat = 0, dy: CGFloat = 0; public static let zero = CGVector() }
 final class _ApxScrollBox: _ApxView {
-  var moved: () -> Void = {}, changed: (ScrollPhase) -> Void = { _ in }, target: (CGPoint, CGPoint) -> CGPoint = { t, _ in t }, rested: () -> Void = {}, insetsChanged: () -> Void = {}
+  var moved: () -> Void = {}, changed: (ScrollPhase) -> Void = { _ in }, target: (CGPoint, CGPoint) -> CGPoint = { t, _ in t }, rested: () -> Void = {}, insetsChanged: () -> Void = {}, barsMoved: () -> Void = {}
   var canScroll = true, isClipped = true, contentSize = CGSize.zero, insets = EdgeInsets(), offset = CGPoint.zero, refresh: (() async -> Void)?
   func show(vertical: Bool, horizontal: Bool) {}
   func bounces(vertical: Bool, horizontal: Bool) {}
@@ -112,6 +126,7 @@ final class _ApxScrollBox: _ApxView {
   func jump(to p: CGPoint) { if p != offset { offset = p; moved() } }
   func shift(_ d: CGPoint) { offset = CGPoint(x: offset.x + d.x, y: offset.y + d.y); moved() }
   func flash() {}
+  var barred: CGFloat { insets.top }
   /// Without the kit's animation it is there at once, unless a test stops it on its way.
   nonisolated(unsafe) static var stops = false
   func scroll(to p: CGPoint) {

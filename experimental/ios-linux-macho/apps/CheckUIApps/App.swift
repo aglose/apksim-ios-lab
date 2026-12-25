@@ -12,6 +12,7 @@ struct Pages: View {
       switch page {
       case "Tokens": Tokens()
       case "Columns": Columns()
+      case "History": NavigationStack { HistoryStart() }
       default: Text("page \(page)")
       }
     }

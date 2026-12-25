@@ -7,7 +7,7 @@ import UIKit
 public struct NavigationBarItem { public enum TitleDisplayMode: Hashable { case automatic, inline, large } }
 extension View {
   nonisolated public func navigationTitle(_ title: Text) -> some View { _apxLook { $0.title = title } }
-  @_disfavoredOverload nonisolated public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { navigationTitle(Text(titleKey)) }
+  nonisolated public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { navigationTitle(Text(titleKey)) }
   @_disfavoredOverload nonisolated public func navigationTitle<S: StringProtocol>(_ title: S) -> some View { navigationTitle(Text(title)) }
   /// UNDOCUMENTED here: the menu under the title in which the user can write another one is missing.
   nonisolated public func navigationTitle(_ title: Binding<String>) -> some View { _apxGapped("navigationTitle with a binding, whose title the user cannot edit").navigationTitle(Text(title.wrappedValue)) }

@@ -369,19 +369,22 @@ extension ScrollPosition: _ApxComparable { static func same(_ a: Self, _ b: Self
 final class _ApxPositionHook: _ApxScrollHook {
   var anchor: UnitPoint?, tell: (AnyHashable?) -> Void = { _ in }, isOf: (AnyHashable) -> AnyHashable? = { $0 }
   private var known: AnyHashable?
+  override var keeps: Bool? { known == nil || isAtEdge ? nil : (anchor?.y ?? 0) > 0.5 || (anchor?.x ?? 0) > 0.5 }
   func want(_ id: AnyHashable?) {
     if id == known { return }
     known = id
     if let id { asked = (.id(id), anchor); start() }
   }
   private var asked: (goal: _ApxScrollNode.Goal, anchor: UnitPoint?)?
-  func want(_ g: _ApxScrollNode.Goal, _ a: UnitPoint?) { asked = (g, a); start() }
+  func want(_ g: _ApxScrollNode.Goal, _ a: UnitPoint?) { asked = (g, a); if case .edge = g { isAtEdge = true } else { isAtEdge = false }; start() }
+  /// It was sent to an edge and stays there.
+  private var isAtEdge = false
   private func start() { if let a = asked, let s = scroll { asked = nil; s.go(a.goal, a.anchor, Transaction.current) } }
   override func entered(_ s: _ApxScrollNode) { super.entered(s); start() }
   var byUser: () -> Void = {}
   override func moved(_ s: _ApxScrollNode) {
     if s.wanted != nil || s.phase == .animating { return }
-    if s.phase != .idle { byUser() }
+    if s.phase != .idle { isAtEdge = false; byUser() }
     let sight = s.sight, a = anchor ?? (s.isTurned ? .topTrailing : .topLeading), p = CGPoint(x: sight.minX + sight.width * a.x, y: sight.minY + sight.height * a.y)
     var best: (d: CGFloat, id: AnyHashable)?
     for t in s.targets {

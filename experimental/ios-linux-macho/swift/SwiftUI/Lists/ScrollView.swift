@@ -21,7 +21,7 @@ import CoreGraphics
 }
 
 /// A container in a scroll view that makes what is visible.
-protocol _ApxScrolled: _ApxNode { func scrolled() }
+protocol _ApxScrolled: _ApxNode { func scrolled(); func barsMoved() }
 
 /// What a modifier around a scroll view wants of it. It is the same object for as long as the modifier's node is there, so that what it is
 /// told anew does not change the environment of all rows.
@@ -31,6 +31,8 @@ class _ApxScrollHook {
   func left() { scroll = nil }
   /// The content has its place, or has moved.
   func moved(_ s: _ApxScrollNode) {}
+  /// A row in sight is to stay there when the data change: whether it is looked for from the end.
+  var keeps: Bool? { nil }
   func phase(_ s: _ApxScrollNode, _ old: ScrollPhase, _ new: ScrollPhase) {}
   /// Where the content should come to rest: a behaviour may choose another place.
   func target(_ s: _ApxScrollNode, _ to: CGPoint, velocity: CGPoint) -> CGPoint { to }
@@ -100,6 +102,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
       guard let self else { return to }
       self.velocity = CGVector(dx: v.x * 1000, dy: v.y * 1000); return self.hooks.reduce(to) { $1.target(self, $0, velocity: v) }
     }
+    ui.barsMoved = { [weak self] in if let self, self.isAlive, self.isPlaced { for n in self.rows { n.node?.barsMoved() } } }
     ui.rested = { [weak self] in if let self, self.wanted != nil { self.settle(animated: false) } }
   }
   /// Several views stand along the axis. UNDOCUMENTED: a horizontal one puts them side by side.
@@ -189,8 +192,9 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   var isTurned: Bool { axes.contains(.horizontal) && context.environment.layoutDirection == .rightToLeft }
   override func arrange(_ r: CGRect) {
     let m = context.environment.scrollMargins, rtl = context.environment.layoutDirection == .rightToLeft
-    let was = ui.contentSize, atEnd = isPlaced && isAtEnd, before = was.width - sight.maxX
+    let was = ui.contentSize, atEnd = isPlaced && rested, before = was.width - sight.maxX
     setFrame(ui, whole(r))
+    moves = .zero
     var room = m
     room.content.bottom += covered; room.indicators.bottom += covered
     ui.setMargins(room, mirrored: rtl)
@@ -213,12 +217,17 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
       isPlaced = true
       if let anchor = context.environment.scrollAnchors.start, wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), anchor)) }
       else if rtl && axes.contains(.horizontal) && wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), .topTrailing)) }
-    } else if let anchor = context.environment.scrollAnchors.growth, atEnd, anchor.y == 1 || anchor.x == 1, all != was, phase == .idle, wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), anchor)) }
+    } else if let anchor = context.environment.scrollAnchors.growth, atEnd, anchor.y == 1 || anchor.x == 1, all != was || !isAtEnd, phase == .idle, wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), anchor)) }
     if wanted != nil { settle(animated: false) }
+    rested = isAtEnd
     tell()
   }
+  /// Whether it stood at its end when it was last looked at: bars and margins may have grown since.
+  private var rested = false
+  /// By how much `shift` moved it since the size of the content was set.
+  private var moves = CGSize.zero
   private var isAtEnd: Bool {
-    let o = ui.offset, e = offset(CGRect(origin: .zero, size: ui.contentSize), .bottomTrailing)
+    let o = CGPoint(x: ui.offset.x - moves.width, y: ui.offset.y - moves.height), e = offset(CGRect(origin: .zero, size: ui.contentSize), .bottomTrailing)
     return (!axes.contains(.vertical) || o.y >= e.y - 1) && (!axes.contains(.horizontal) || o.x >= e.x - 1)
   }
 
@@ -228,6 +237,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   var containerSize: CGSize { sight.size }
   private func moved() {
     if isShifting || !isAlive { return }
+    rested = isAtEnd
     for n in rows { n.node?.scrolled() }
     scrollMoved()
     tell()
@@ -252,9 +262,12 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     phase = p
     for h in hooks { h.phase(self, was, p) }
   }
+  /// With a position that names a view: whether it is looked for from the end.
+  var keeps: Bool? { wanted == nil ? hooks.lazy.compactMap(\.keeps).first : nil }
   /// The content above what is in sight turned out to be larger or smaller by that much.
   func shift(_ by: CGFloat, vertical: Bool) {
     isShifting = true; defer { isShifting = false }
+    if vertical { moves.height += by } else { moves.width += by }
     ui.shift(vertical ? CGPoint(x: 0, y: by) : CGPoint(x: by, y: 0))
   }
   /// What is visible of a container inside that stands at `at`, along an axis and in its own coordinates.
