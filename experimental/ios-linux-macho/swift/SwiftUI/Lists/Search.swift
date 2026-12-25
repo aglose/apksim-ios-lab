@@ -162,7 +162,7 @@ final class _ApxSearchNode: _ApxNode {
   private func sync() {
     if let item, item.hidesSearchBarWhenScrolling == placement.isAlways { item.hidesSearchBarWhenScrolling = !placement.isAlways }
     let b = bar ?? driver.controller.searchBar, minimizes = extras.contains { $0.minimizes }
-    if isSeated, let seat { seat.show(b, isButton: minimizes && !isActive) } else if minimizes { _apxGap("searchToolbarBehavior(.minimize) for a field that no toolbar has") }
+    if isSeated, let seat { seat.show(b, isButton: minimizes && !isActive) } else if minimizes { noticeNoSeat() }
     if b.placeholder != prompt { b.placeholder = prompt }
     if let t = text?.wrappedValue, b.text ?? "" != t { driver.isSetting = true; b.text = t; driver.isSetting = false }
     let hides = !extras.contains { $0.avoids }
@@ -171,6 +171,16 @@ final class _ApxSearchNode: _ApxNode {
     if let want, want != wanted { wanted = want; if want != isActive { if want { driver.present() } else { driver.dismiss() } } }
     sync(scopes: b); sync(selection: b)
   }
+  /// The items of a toolbar are made after the page, so whether one has the field is known only later.
+  private func noticeNoSeat() {
+    if noticed { return }
+    noticed = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+      guard let self, self.isAlive else { return }
+      if self.isSeated { self.noticed = false } else if self.extras.contains(where: \.minimizes) { _apxGap("searchToolbarBehavior(.minimize) for a field that no toolbar has") }
+    }
+  }
+  private var noticed = false
   /// The app's selection when it is another one. What the user selects is told with the next letter.
   private func sync(selection b: UISearchBar) {
     guard let s = extras.first(where: { $0.selection != nil })?.selection, isActive else { return }
