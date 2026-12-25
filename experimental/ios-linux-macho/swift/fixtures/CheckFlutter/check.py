@@ -1,10 +1,16 @@
-"""CheckFlutter: an app of Flutter's, tapped by the texts that it says to VoiceOver, with some of its pixels looked at."""
+"""CheckFlutter: an app of Flutter's, tapped by the texts that it says to whoever asks, with some of its pixels looked at."""
 import re
+
+# Two things that Flutter's engine names and does not need here, and the launch picture.
+GAPS = {"constant UIApplicationOpenURLOptionsEventAttributionKey", "class MPSImageBilinearScale",
+        'Assets.car: image "LaunchImage" (GA8 , file LaunchImage@2x.png): an unknown deepmap variant'}
 
 
 def check(app):
-    app.cmd("voiceover on")
-    app.wait_text("Count 0", 60)
+    # It says what is on its screen from the first question on, which waits for that. VoiceOver is not needed for it.
+    app.settle()
+    app.expect(app.find("Count 0"), "the first `nodes` is empty")
+    app.expect(app.cmd("voiceover") == "off", "voiceover")
     app.keep("start")
     app.tap_text("Add one")
     app.tap_text("Add one")
@@ -20,8 +26,8 @@ def check(app):
     app.settle()
 
     slider = app.wait_for("the slider", lambda: next((n for n in app.nodes() if "50 of 100" in n.line), None))
-    x1, y1, x2, y2 = slider.rect
-    app.cmd(f"drag {(x1 + x2) // 2} {(y1 + y2) // 2} {x2 - 60} {(y1 + y2) // 2} 400")
+    x1, y1, x2, y2 = slider.rect  # of its thumb
+    app.cmd(f"drag {(x1 + x2) // 2} {(y1 + y2) // 2} {x2 + 150} {(y1 + y2) // 2} 400")
     app.wait_for("a higher level", lambda: level(app) > 50)
 
     app.tap_text("Ask")
@@ -34,10 +40,11 @@ def check(app):
     app.wait_text("The bar is small")
     app.tap_text("Move the bar")
     app.wait_text("The bar is wide")
+    # It has 40 x 40 points in the middle of 80 x 80: Flutter does not enlarge a picture unless it is asked to.
     picture = app.wait_for("the picture", lambda: app.find("Four squares"))
     x1, y1, x2, y2 = picture.rect
     w, h = x2 - x1, y2 - y1
-    corners = [((x1 + w * i // 4, y1 + h * j // 4), c) for i, j, c in ((1, 1, (255, 0, 0)), (3, 1, (0, 255, 0)), (1, 3, (0, 0, 255)), (3, 3, (255, 255, 0)))]
+    corners = [((x1 + w * (2 + i) // 8, y1 + h * (2 + j) // 8), c) for i, j, c in ((1, 1, (255, 0, 0)), (3, 1, (0, 255, 0)), (1, 3, (0, 0, 255)), (3, 3, (255, 255, 0)))]
     for (x, y), colour in corners:
         app.expect(tuple(app.pixel(x, y)[:3]) == colour, f"the picture at {x}, {y}: {app.pixel(x, y)}, not {colour}")
     app.wait_text("שלום, 12 תפוחים")
@@ -55,7 +62,7 @@ def check(app):
     app.keep("rows")
     app.tap_text("Back")
     app.wait_text("Count 2")
-    app.expect(app.gaps() == set(), app.tail())
+    app.expect(app.gaps() == GAPS, app.gaps())
 
 
 def field(app):

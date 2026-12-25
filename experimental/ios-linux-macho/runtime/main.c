@@ -22,6 +22,7 @@
 
 extern void apx_dispatch_early_init(void), apx_libc_init(void);
 extern int apx_loop_pending(double horizon);
+extern int apx_is_drawing(void);
 
 int apx_argc = 1;
 char **apx_argv;
@@ -621,7 +622,7 @@ static char *first_shot(char *raw, int argc, char **argv) {  // --shot: all of r
   (void)argc; (void)argv;
   return shoot(raw);
 }
-static double probe_horizon;
+static double probe_horizon, probe_drawing;  // probe_drawing: until when graphics work counts
 static const char probe_queued[] = "work is queued on the main thread";
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
   (void)raw; (void)argc; (void)argv;
@@ -637,6 +638,7 @@ static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise w
     return strdup("the screen is still changing");
   }
   if (ui.busy()) return strdup("animations running");
+  if (apx_now() < probe_drawing && apx_is_drawing()) return strdup("graphics work is under way");
   return strdup(apx_loop_pending(probe_horizon) ? probe_queued : "");
 }
 static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
@@ -647,6 +649,8 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   probe_horizon = horizon_ms / 1000.0;
   // Work that comes again and again and never changes the picture (an app's clock that ticks as often as `quiet_ms`) ends the wait too.
   double start = apx_now(), quiet = -1, still = -1;
+  // An engine whose caret fades draws one frame after the other: its work is waited for so long, and then only what it shows counts.
+  probe_drawing = start + (max_ms < 10000 ? max_ms / 2000.0 : 5);
   char *busy = NULL;
   for (;;) {
     char *r = on_main(probe, "", 0, NULL, 30);
@@ -659,6 +663,19 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
     if (quiet >= 0 && (now - quiet >= quiet_ms / 1000.0 || now - still >= 5 * quiet_ms / 1000.0)) { free(busy); return strdup("settled"); }
     if (now - start >= max_ms / 1000.0) { r = say("error: not settled within %d ms: %s", max_ms, busy ? busy : "it was quiet for too short a time"); free(busy); return r; }
     usleep(10000);
+  }
+}
+// An engine that draws its own screen, as Flutter's, says what is on it only from when it is first asked, and with its next picture. That is
+// waited for, once in a run: the question itself was heard by then, and an app that never says anything keeps nobody waiting again.
+static void words(void) {
+  static atomic_bool asked;
+  if (!have_ui || atomic_load(&asked)) return;
+  for (double end = apx_now() + 5; apx_now() < end; usleep(50000)) {
+    char *r = on_main(cmd_ui, "_silent", 1, (char *[]){"_silent", NULL}, 30);
+    bool silent = !strcmp(r, "yes");
+    free(r);
+    if (!silent) return;
+    atomic_store(&asked, true);
   }
 }
 static void save_defaults(void) {
@@ -792,6 +809,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
     *heap = settle(argc > 1 ? atoi(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0);
     return 0;
   }
+  if (!strcmp(verb, "nodes") || !strcmp(verb, "viewtree") || !strcmp(verb, "tap-text")) words();
   if (!strcmp(verb, "redraw")) { apksim_server_force_redraw(server); request_redraw(NULL); strcpy(reply, "ok"); return 0; }
   if (!strcmp(verb, "quit")) { *heap = on_main(cmd_quit, raw, argc, argv, 3); return 1; }
   if (!strcmp(verb, "restart")) {

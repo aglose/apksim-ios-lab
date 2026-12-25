@@ -152,7 +152,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `stats` | `frames=<N> heapUsedMb=<N> footprintMb=<N> cpuMs=<N> pid=<PID> data=<DIR> width=<W> height=<H> platform=ios backend=<NAME> bundleId=<ID>` | `Session.onStats` parses `pid=` and `heapUsedMb=` from space-separated `key=value` pairs |
 | `display` | `<W>x<H> @<SCALE>x` | Current screen pixel dimensions and scale factor |
 | `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
-| `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
+| `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet, on `linux` also for work that an app gave to Metal (for half of `MAX_MS`, 5 s at most, as an engine with a fading caret always has some) |
 | `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept (not `animscale` and the clipboard): the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn. `uikitmac` cannot, as the app shares its process: it answers an error (`crawl.py` then quits it and launches it again, with `--no-network` for a sweep's offline case) |
 | `counts` | `bodies=<N> measured=<N> placed=<N> turns=<N> preferences=<N> commits=<N> layouts=<N> displays=<N> texts=<N> symbols=<N> pictures=<N> catalogs=<N> blurs=<N> frames=<N>` | How often each kind of work was done since the start (`runtime/apx.h` says what each is). `linux` only |
 | `profile start [MS]`, `profile stop FILE` | `ok`, `ok <N> samples` | Where the main thread is every `MS` (10) milliseconds, as folded stacks for a flame graph; a function of the app's is only `app`. `linux` only |
@@ -189,7 +189,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | Command | Reply | Notes |
 |---|---|---|
 | `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
-| `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. On the Linux runner for iOS only |
+| `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. Flutter's do so from the first `nodes`, `viewtree` or `tap-text` on, without this command: the first of them waits for it, 5 s at most. On the Linux runner for iOS only |
 | `text-size [SIZE]` | `ok` (or the size) | The user's text size (Dynamic Type), by the names of `simctl ui DEVICE content_size`: `large` is the default, `accessibility-extra-extra-extra-large` the largest. On the Linux runner for iOS only |
 | `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR`: the language and the region's formats. An app reads them when it starts: on `coresim` with `restart`, on `uikitmac` with the next launch on the same data slot |
 | `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York`. On `coresim` an app gets its zone when it starts (`TZ` in its environment): while it runs the reply is an error and `restart` applies the change |
