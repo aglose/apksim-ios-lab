@@ -105,9 +105,13 @@ final class WebSocketLayer {
     private(set) var inbox: [Message] = [], held = 0
     private var early: [() -> Void] = []  // sends from before the handshake's end
     private var fragmenting = false, closing = false
+    private var end = NWError.posix(.ENOTCONN)  // why nothing more is sent
 
     // The connection's part
     var write: (Data, NWConnection.SendCompletion?) -> Void = { _, _ in }
+    var pong: (Data) -> Void = { _ in }
+    var goOn: () -> Void = {}
+    var refused: (NWConnection.SendCompletion, NWError) -> Void = { _, _ in }
     var opened: () -> Void = {}
     var failed: (NWError) -> Void = { _ in }
 
@@ -118,11 +122,13 @@ final class WebSocketLayer {
     }
     deinit { wsFree(frames) }
     /// The app does not take what has arrived: nothing more is read for now.
+    /// Each message counts, also an empty one.
+    private static let each = 64
     var isFull: Bool { held > max(options.maximumMessageSize, 1 << 20) }
     func take() -> Message? {
         guard !inbox.isEmpty else { return nil }
         let m = inbox.removeFirst()
-        held -= m.data?.count ?? 0
+        held -= Self.each + (m.data?.count ?? 0)
         return m
     }
 
@@ -230,9 +236,14 @@ final class WebSocketLayer {
     /// Back on the connection's queue.
     var later: (@escaping () -> Void) -> Void = { $0() }
 
-    private func pump() {
-        var e = WSEvent()
+    /// There may be frames that have arrived and were not looked at: `pump` takes some at a time, and asks to be called again.
+    private(set) var hasMore = false
+    func pump() {
+        var e = WSEvent(), left = 256
+        hasMore = false
         while phase == .open {
+            if left == 0 { hasMore = true; return goOn() }
+            left -= 1
             let r = wsNext(frames, &e)
             if r == 0 { return }
             if r < 0 {
@@ -242,7 +253,7 @@ final class WebSocketLayer {
             let data = Data(UnsafeBufferPointer(start: e.data, count: e.count))
             switch e.opcode {
             case 9:
-                if options.autoReplyPing { write(frame(10, true, data), nil) } else { got(.ping, data) }
+                if options.autoReplyPing { pong(frame(10, true, data)) } else { got(.ping, data) }
             case 10:
                 if pongs.isEmpty { got(.pong, data); break }
                 let pong = pongs.removeFirst()
@@ -264,7 +275,7 @@ final class WebSocketLayer {
         m.selectedSubprotocol = subprotocol
         m.additionalServerHeaders = serverHeaders
         set(m)
-        held += data.count
+        held += Self.each + data.count
         inbox.append(Message(data: data, metadata: m))
     }
 
@@ -281,8 +292,10 @@ final class WebSocketLayer {
         return out
     }
     func send(_ data: Data?, _ metadata: NWProtocolWebSocket.Metadata?, complete: Bool, _ completion: NWConnection.SendCompletion) {
+        // Behind a close of either side nothing may follow: RFC 6455, 5.5.1.  UNDOCUMENTED: which error
+        if phase == .over || closing { return refused(completion, end) }
         guard phase == .open else {
-            if phase == .over { write(Data(), completion) } else { early.append { self.send(data, metadata, complete: complete, completion) } }
+            early.append { self.send(data, metadata, complete: complete, completion) }
             return
         }
         let data = data ?? Data()
@@ -302,6 +315,7 @@ final class WebSocketLayer {
     }
     func finish(_ error: NWError) {
         phase = .over
+        end = error
         for p in pongs { p.queue.async { p.handler(error) } }
         pongs = []
         let waiting = early

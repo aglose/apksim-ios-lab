@@ -1,8 +1,10 @@
 """A WebSocket server of ours, by RFC 6455 and without a library: what it says is what its path asks for."""
 import base64
 import hashlib
+import socket
 import socketserver
 import struct
+import threading
 import time
 
 
@@ -49,6 +51,9 @@ class Socket(socketserver.StreamRequestHandler):
         send = self.wfile.write
         if path == "/moved":
             return send(b"HTTP/1.1 302 Found\r\nLocation: /echo\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        if path == "/stream":  # no web socket: bytes without an end
+            while True:
+                send(b"x" * 65536)
         if path == "/plain":
             return send(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno")
         accept = base64.b64encode(hashlib.sha1((head["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
@@ -85,23 +90,40 @@ class Socket(socketserver.StreamRequestHandler):
             send(frame(1, f"{head.get('origin')} {head.get('x-app')} {head.get('cookie')} {head.get('sec-websocket-protocol')}".encode()))
         elif path == "/ping":
             send(frame(9, b"there?"))
+        elif path in ("/pings", "/empties"):  # without a pause, until the client has said its close
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("@ll", 1, 0))
+            threading.Thread(target=self.flood, args=(frame(9) if path == "/pings" else frame(1),), daemon=True).start()
         while True:
             final, opcode, body = self.read()
             if opcode in (1, 2, 0):
                 self.note(f"{opcode} {len(body)} {body[:20]!r}{'' if final else ' more'}")
-                if path == "/deaf":
+                if path in ("/deaf", "/pings", "/empties"):
                     continue
                 send(frame(opcode, body, final))
             elif opcode == 9:
                 self.note(f"ping {body!r}")
                 send(frame(10, body))
+            elif opcode == 10 and path == "/pings":
+                if ("/pings", "a pong") not in self.seen:
+                    self.note("a pong")
             elif opcode == 10:
                 self.note(f"pong {body!r}")
                 send(frame(1, b"pong came"))
             else:
                 self.note(f"close {int.from_bytes(body[:2], 'big')} {body[2:]!r}")
-                if path not in ("/close", "/nocode", "/reserved", "/badtext", "/big", "/deaf"):
+                if path not in ("/close", "/nocode", "/reserved", "/badtext", "/big", "/deaf", "/pings", "/empties"):
                     send(frame(8, body[:2]))
                 if path == "/deaf":  # it never answers the close
                     time.sleep(5)
                 return
+
+    def flood(self, one):
+        """Notes when the client takes no more."""
+        block, end = one * 8192, time.time() + 20
+        try:
+            while time.time() < end:
+                self.connection.sendall(block)
+        except BlockingIOError:
+            self.note("stalled")
+        except OSError:
+            pass

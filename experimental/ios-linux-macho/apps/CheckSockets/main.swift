@@ -83,6 +83,56 @@ func sessions() async {
   expect(await received(t), "NSPOSIXErrorDomain \(EMSGSIZE)", "more than the limit")
 }
 
+/// What `body` gives, or "nothing" when it takes too long: a wait that never ends would say less.
+func within(_ seconds: Double, _ body: @escaping @Sendable () async -> String) async -> String {
+  await withCheckedContinuation { done in
+    let once = Once()
+    Task { let s = await body(); if once.first() { done.resume(returning: s) } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { if once.first() { done.resume(returning: "nothing") } }
+  }
+}
+final class Once: @unchecked Sendable {
+  private let lock = NSLock()
+  private var done = false
+  func first() -> Bool { lock.withLock { defer { done = true }; return !done } }
+}
+/// Servers that never pause: the app is still heard, and what nobody takes does not pile up.
+func floods() async {
+  let session = URLSession(configuration: .ephemeral)
+  for path in ["/pings", "/empties"] {
+    let t = session.webSocketTask(with: url(plain, path))
+    t.resume()
+    expect(await within(10) { do { try await t.send(.string("hello")); return "sent" } catch { return show(error) } }, "sent", "URLSession sends, \(path)")
+    if path == "/empties" {
+      try? await Task.sleep(nanoseconds: 4_000_000_000)  // the server finds that no more is taken
+      expect(await within(10) { await received(t) }, "s:", "an empty message")
+    }
+    let started = Date()
+    async let end = within(10) { while true { let s = await received(t); if s != "s:" { return s } } }
+    t.cancel(with: .normalClosure, reason: nil)
+    expect(await end, "NSURLErrorDomain -999", "URLSession ends, \(path)")
+    expect(Date().timeIntervalSince(started) < 8, true, "in time")
+
+    let l = connect(path)
+    expect(await within(10) { await l.send(.text, "hello").map { "\($0)" } ?? "sent" }, "sent", "Network sends, \(path)")
+    if path == "/empties" {
+      try? await Task.sleep(nanoseconds: 4_000_000_000)
+      expect(await within(10) { await l.line() }, "text ", "an empty message")
+    }
+    expect(await l.settled(), "ready", "it is there")
+    l.connection.cancel()
+    expect(await within(10) { await l.settled() }, "cancelled", "Network ends, \(path)")
+  }
+  // The same without a web socket
+  let parts = plain.split(separator: ":"), c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(String(parts.last!))!, using: .tcp), l = Line(c)
+  c.send(content: Data("GET /stream HTTP/1.1\r\n\r\n".utf8), completion: .idempotent)
+  async let all = within(10) { await withCheckedContinuation { done in c.receiveMessage { _, _, _, e in done.resume(returning: e.map { "\($0)" } ?? "all") } } }
+  expect(await l.settled(), "ready", "a stream")
+  try? await Task.sleep(nanoseconds: 300_000_000)
+  c.cancel()
+  expect(await all, "\(NWError.posix(.ECANCELED))", "a stream without an end")
+}
+
 func delegates() async {
   func run(_ path: String, _ protocols: [String] = [], _ body: (URLSessionWebSocketTask) async -> Void) async -> [String] {
     let w = Witness(), session = URLSession(configuration: .ephemeral, delegate: w, delegateQueue: nil)
@@ -222,6 +272,10 @@ func connections() async {
   let closed = connect("/close")
   expect(await closed.line(), "text last", "before a close")
   expect(await closed.line(), "close enough privateCode(4001)", "a close")
+  expect(await closed.send(.text, "late"), .posix(.ENOTCONN), "a message after the server's close")
+  let left = connect("/echo")
+  _ = await left.send(.close, "")
+  expect(await left.send(.text, "late"), .posix(.ENOTCONN), "a message after its own close")
   for path in ["/plain", "/forged"] { expect(await connect(path).settled(), "failed \(NWError.posix(.ECONNABORTED))", path) }
   for path in ["/reserved", "/badtext"] {
     let bad = connect(path)
@@ -295,6 +349,7 @@ Task {
       try await t.send(.string("through"))
       expect(await received(t), "s:through", "by the proxy")
       t.cancel()
+    case "flood": await floods()
     default:
       await sessions()
       await delegates()

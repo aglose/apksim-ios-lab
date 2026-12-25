@@ -212,6 +212,15 @@ public final class NWConnection {
             self.writes.append(Write(data: data, final: false, completion: completion ?? .idempotent))
             self.writePending()
         }
+        // RFC 6455, 5.5.3: a server that does not take the answers to its pings gets that to the last one only.
+        layer.pong = { [weak self] data in
+            guard let self else { return }
+            if self.writes.count > 64, self.writes.last?.isPong == true { self.writes.removeLast() }
+            self.writes.append(Write(data: data, final: false, completion: .idempotent, isPong: true))
+            if self.writer == nil { self.writePending() }
+        }
+        layer.goOn = { [weak self] in self?.later(NWConnection.hear) }
+        layer.refused = { [weak self] completion, error in self?.sent(completion, error) }
         layer.later = { [weak self] work in self?.io.async(execute: work) }
         layer.opened = { [weak self] in self?.ready() }
         layer.failed = { [weak self] error in self?.fail(error) }
@@ -238,15 +247,23 @@ public final class NWConnection {
         source.resume()
         hear()  // TLS may hold bytes that the socket does not show
     }
+    /// Another side that never pauses does not keep `io` from what the app wants: after each piece the others there have their turn.
+    private var goesOn = false
+    private func later(_ work: @escaping (NWConnection) -> () -> Void) {
+        if goesOn { return }
+        goesOn = true
+        io.async { self.goesOn = false; work(self)() }
+    }
     private func hear() {
         guard let socket else { return }
-        var bytes = [UInt8](repeating: 0, count: 65536)
-        while fd >= 0 && !eof && !socket.isFull {
+        if fd >= 0 && !eof && !socket.isFull && socket.hasMore {
+            socket.pump()
+        } else if fd >= 0 && !eof && !socket.isFull {
+            var bytes = [UInt8](repeating: 0, count: 65536)
             let n = bytes.withUnsafeMutableBytes { rawRead($0.baseAddress, $0.count) }
-            if n == -Int(EINTR) { continue }
-            if n == -Int(EAGAIN) { break }
-            if n <= 0 { deliver(); fail(n < 0 ? NWError(Int32(-n)) : .posix(.ECONNRESET)); return }  // without a close
-            bytes.withUnsafeBytes { socket.feed(UnsafeRawBufferPointer(rebasing: $0[..<n])) }
+            if n > 0 { bytes.withUnsafeBytes { socket.feed(UnsafeRawBufferPointer(rebasing: $0[..<n])) } }
+            else if n != -Int(EINTR) && n != -Int(EAGAIN) { deliver(); fail(n < 0 ? NWError(Int32(-n)) : .posix(.ECONNRESET)); return }  // without a close
+            if n != -Int(EAGAIN) { later(NWConnection.hear) }
         }
         if eof || socket.isFull {
             reader?.cancel()
@@ -298,6 +315,7 @@ public final class NWConnection {
         let data: Data
         let final: Bool
         let completion: SendCompletion
+        var isPong = false
         var offset = 0
     }
     private var writes: [Write] = []
@@ -379,6 +397,7 @@ public final class NWConnection {
     private func readPending() {
         guard state == .ready else { return }
         if socket != nil { return deliver() }
+        var left = 16
         while let r = reads.first {
             guard r.maxBytes > 0 && r.minBytes >= 0 && r.minBytes <= r.maxBytes else {
                 reads.removeFirst()
@@ -386,6 +405,8 @@ public final class NWConnection {
                 continue
             }
             if !eof {
+                if left == 0 { return later(NWConnection.readPending) }
+                left -= 1
                 var bytes = [UInt8](repeating: 0, count: min(65536, r.maxBytes - r.data.count))
                 let n = bytes.withUnsafeMutableBytes { rawRead($0.baseAddress, $0.count) }
                 if n == -Int(EINTR) { continue }

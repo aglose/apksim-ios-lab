@@ -25,6 +25,7 @@
  @public
   NSData *_bytes;
   void (^_sent)(NSError *);
+  BOOL _pong;
 }
 @end
 @implementation __APXFrame
@@ -41,6 +42,12 @@ static void frame(NSMutableArray *to, int opcode, NSData *data, void (^sent)(NSE
   f->_sent = [sent copy];
   [to addObject:f];
 }
+// RFC 6455, 5.5.3: a server that does not take the answers to its pings gets that to the last one only.
+static void pongFrame(NSMutableArray<__APXFrame *> *to, NSData *data) {
+  if (to.count > 64 && to.lastObject->_pong) [to removeLastObject];
+  frame(to, APX_WS_PONG, data, nil);
+  to.lastObject->_pong = YES;
+}
 static void closeFrame(NSMutableArray *to, int code, NSData *reason) {
   uint8_t bytes[140];
   __APXFrame *f = [__APXFrame new];
@@ -48,13 +55,15 @@ static void closeFrame(NSMutableArray *to, int code, NSData *reason) {
   [to addObject:f];
 }
 
+static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.length + m.string.length; }  // empty ones pile up too
+
 @implementation NSURLSessionWebSocketTask {
   // Guarded by the object's lock
   NSMutableArray<__APXFrame *> *_frames;
   NSMutableArray<NSURLSessionWebSocketMessage *> *_messages;
   NSMutableArray<Receiver> *_receivers;
   NSMutableArray<Pong> *_pongs;
-  NSUInteger _held;  // bytes in _messages
+  NSUInteger _held;  // the weight of _messages
   NSError *_end;     // why nothing more is sent or received
   BOOL _closed;      // by the server, as it should be: no error of the task's
   int _wake[2];
@@ -93,7 +102,7 @@ static void closeFrame(NSMutableArray *to, int code, NSData *reason) {
   @synchronized(self) {
     if ((m = _messages.firstObject)) {
       [_messages removeObjectAtIndex:0];
-      _held -= m.data.length + m.string.length;
+      _held -= weight(m);
     } else if (!(end = _end)) [_receivers addObject:[handler copy]];
   }
   if (m || end) [_session _apxEnqueue:^{ handler(m, m ? nil : end); }];
@@ -164,56 +173,59 @@ static void closeFrame(NSMutableArray *to, int code, NSData *reason) {
   Receiver r;
   @synchronized(self) {
     if ((r = _receivers.firstObject)) [_receivers removeObjectAtIndex:0];
-    else if (!_end) [_messages addObject:m], _held += m.data.length + m.string.length;
+    else if (!_end) [_messages addObject:m], _held += weight(m);
   }
   if (r) [_session _apxEnqueue:^{ r(m, nil); }];
 }
 
-// 0 to go on, 1 at the end, which _closed or _end describes.
+- (BOOL)_apxFull {  // the app reads slower than the server sends
+  @synchronized(self) { return _held > (NSUInteger)MAX(_maximumMessageSize, 1 << 20); }
+}
+// One piece, as a server that never pauses would keep the app's messages and its cancel waiting.
+// 0: nothing more for now. 1: the end, which _closed or _end describes. 2: there may be more.
 - (int)_apxRead:(ApxTls *)tls frames:(ApxWs *)ws into:(NSMutableArray *)answers buffer:(uint8_t *)buffer size:(size_t)size {
-  for (;;) {
-    @synchronized(self) { if (_held > (NSUInteger)MAX(_maximumMessageSize, 1 << 20)) return 0; }  // the app reads slower than the server sends
-    long n = apx_tls_recv(tls, buffer, size);
-    if (n == -1) return 0;
-    if (n <= 0) {
-      @synchronized(self) { if (!_closeCode) _closeCode = NSURLSessionWebSocketCloseCodeAbnormalClosure; }
-      [self _apxEnd:APXURLError(NSURLErrorNetworkConnectionLost, self.currentRequest.URL)];  // UNDOCUMENTED: which error
-      return 1;
-    }
-    apx_ws_limit(ws, MAX(0, _maximumMessageSize));
-    if (apx_ws_feed(ws, buffer, n)) return 1;
-    ApxWsEvent e;
-    int r;
-    while ((r = apx_ws_next(ws, &e)) > 0) {
-      @autoreleasepool {
-        NSData *data = [NSData dataWithBytes:e.data length:e.len];
-        Pong pong = nil;
-        switch (e.opcode) {
-          case APX_WS_TEXT:
-            [self _apxGot:[[NSURLSessionWebSocketMessage alloc] initWithString:[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @""]];
-            break;
-          case APX_WS_BINARY: [self _apxGot:[[NSURLSessionWebSocketMessage alloc] initWithData:data]]; break;
-          case APX_WS_PING: frame(answers, APX_WS_PONG, data, nil); break;
-          case APX_WS_PONG:
-            @synchronized(self) {
-              if ((pong = _pongs.firstObject)) [_pongs removeObjectAtIndex:0];
-            }
-            if (pong) [_session _apxEnqueue:^{ pong(nil); }];
-            break;
-          case APX_WS_CLOSE:
-            if (![self _apxWasCancelled]) closeFrame(answers, e.code == 1005 ? 0 : e.code, nil);
-            [self _apxEnd:posix(ENOTCONN)];
-            [self _apxTell:data code:e.code];
-            return 1;
-        }
+  if ([self _apxFull]) return 0;
+  long n = apx_tls_recv(tls, buffer, size);
+  if (n == -1) return 0;
+  if (n <= 0) {
+    @synchronized(self) { if (!_closeCode) _closeCode = NSURLSessionWebSocketCloseCodeAbnormalClosure; }
+    [self _apxEnd:APXURLError(NSURLErrorNetworkConnectionLost, self.currentRequest.URL)];  // UNDOCUMENTED: which error
+    return 1;
+  }
+  apx_ws_limit(ws, MAX(0, _maximumMessageSize));
+  if (apx_ws_feed(ws, buffer, n)) return 1;
+  ApxWsEvent e;
+  int r;
+  while ((r = apx_ws_next(ws, &e)) > 0) {
+    @autoreleasepool {
+      NSData *data = [NSData dataWithBytes:e.data length:e.len];
+      Pong pong = nil;
+      switch (e.opcode) {
+        case APX_WS_TEXT:
+          [self _apxGot:[[NSURLSessionWebSocketMessage alloc] initWithString:[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @""]];
+          break;
+        case APX_WS_BINARY: [self _apxGot:[[NSURLSessionWebSocketMessage alloc] initWithData:data]]; break;
+        case APX_WS_PING: pongFrame(answers, data); break;
+        case APX_WS_PONG:
+          @synchronized(self) {
+            if ((pong = _pongs.firstObject)) [_pongs removeObjectAtIndex:0];
+          }
+          if (pong) [_session _apxEnqueue:^{ pong(nil); }];
+          break;
+        case APX_WS_CLOSE:
+          if (![self _apxWasCancelled]) closeFrame(answers, e.code == 1005 ? 0 : e.code, nil);
+          [self _apxEnd:posix(ENOTCONN)];
+          [self _apxTell:data code:e.code];
+          return 1;
       }
     }
-    if (r < 0) {
-      closeFrame(answers, -r, nil);
-      [self _apxEnd:posix(r == -1009 ? EMSGSIZE : EPROTO)];  // UNDOCUMENTED: the latter
-      return 1;
-    }
   }
+  if (r < 0) {
+    closeFrame(answers, -r, nil);
+    [self _apxEnd:posix(r == -1009 ? EMSGSIZE : EPROTO)];  // UNDOCUMENTED: the latter
+    return 1;
+  }
+  return 2;
 }
 
 - (int)_apxTransfer:(const ApxHttpRequest *)q stream:(const ApxHttpStream *)s cancelled:(volatile int *)cancelled text:(char *)text capacity:(size_t)cap {
@@ -250,7 +262,8 @@ static void closeFrame(NSMutableArray *to, int code, NSData *reason) {
       if (_frames.count) [out addObjectsFromArray:_frames];
       [_frames removeAllObjects];
     }
-    if (!end) end = [self _apxRead:tls frames:ws into:out buffer:buffer size:Chunk];
+    int heard = end ? 0 : [self _apxRead:tls frames:ws into:out buffer:buffer size:Chunk];
+    if (heard == 1) end = 1;
     BOOL lost = NO;
     while (out.count && !lost) {
       __APXFrame *f = out[0];
@@ -272,10 +285,8 @@ static void closeFrame(NSMutableArray *to, int code, NSData *reason) {
     }
     const char *offline = apx_param("noNetwork");
     if ((until && apx_now() > until) || (offline && *offline == '1')) break;
-    BOOL full;
-    @synchronized(self) { full = _held > (NSUInteger)MAX(_maximumMessageSize, 1 << 20); }
-    struct pollfd p[2] = {{fd, (full || end ? 0 : POLLIN) | (out.count ? POLLOUT : 0), 0}, {_wake[0], POLLIN, 0}};
-    poll(p, 2, until || end ? 100 : 1000);
+    struct pollfd p[2] = {{fd, ([self _apxFull] || end ? 0 : POLLIN) | (out.count ? POLLOUT : 0), 0}, {_wake[0], POLLIN, 0}};
+    poll(p, 2, heard == 2 ? 0 : until || end ? 100 : 1000);
     char sink[64];
     while (read(_wake[0], sink, sizeof sink) > 0) {}
   }

@@ -24,7 +24,7 @@ tls = net.serve(good, net.QuietTwo, ours.Socket)
 ENV = {"SOCKETS_PLAIN": f"ws://127.0.0.1:{port}", "SOCKETS_TLS": f"wss://localhost:{tls}",
        "SOCKETS_UNTRUSTED": f"wss://localhost:{net.serve(bad, net.QuietTwo, ours.Socket)}"}
 ARGS = ["--ios-ca-cert", str(ca)]
-EXITS, SECONDS = 0, 120
+EXITS, SECONDS = 0, 180
 
 
 def results(app):
@@ -43,12 +43,14 @@ def check(app):
     for what in "close 1002 b''", "close 1009 b''":  # from both of them
         app.expect(sum(w == what for _, w in seen) >= 2, f"only one {what}: {seen}")
     proxy, asked = net.proxy()
-    for name, args in ("offline", ["--no-network"]), ("proxy", ["--ios-net-proxy", f"127.0.0.1:{proxy}"]):
+    for name, args in ("flood", []), ("offline", ["--no-network"]), ("proxy", ["--ios-net-proxy", f"127.0.0.1:{proxy}"]):
         other = App(app.ipa, name, [*ARGS, *args], env={**ENV, "SOCKETS_ONLY": name}, exits=True)
         try:
-            other.wait_exit(0, 60)
+            other.wait_exit(0, 100)
             results(other)
         finally:
             other.close()
     for place in f"localhost:{tls}", f"allowed.test:{port}":
         app.expect(f"CONNECT {place}" in asked, f"the proxy got {asked}")
+    app.expect(("/pings", "a pong") in seen, "the flood of pings has no answer")
+    app.expect(seen.count(("/empties", "stalled")) == 2, f"empty messages were taken without an end: {[w for p, w in seen if p == '/empties']}")
