@@ -40,7 +40,22 @@ jobs:
       - run: python3 experimental/ios-linux-macho/tests/bonjour.py
       - run: python3 experimental/ios-linux-macho/tests/barcodes.py
 
+  # The plugin with Mesa (experimental/ios-linux-macho/PLUGINS.md), which `arm64` draws with. The image has nothing of it.
+  plugin-opengl:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker buildx build --output type=local,dest=plugins --target plugin-opengl -f experimental/ios-linux-macho/Dockerfile .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-linux-plugin-opengl
+          path: plugins
+          if-no-files-found: error
+
   arm64:
+    needs: plugin-opengl
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -49,6 +64,14 @@ jobs:
         run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
       - name: Run the host's tests and every test app
         run: docker run --name tests apksim-ios-linux:test
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-plugin-opengl
+          path: plugins
+      - name: OpenGL ES through its plugin
+        run: >
+          docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=opengl -e APKSIM_TEST_OPENGLES=1 apksim-ios-linux:test
+          python3 tests/run.py CheckOpenGLES
       - name: The launcher, ctl.py, drive.py, mcp.py and crawl.py with this runner
         run: >
           docker run -e HOME=/tmp -v "$PWD:/src:ro" apksim-ios-linux:test
