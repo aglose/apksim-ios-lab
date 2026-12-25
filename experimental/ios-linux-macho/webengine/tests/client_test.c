@@ -10,7 +10,7 @@ int main(int argc, char **argv)
     ApxWebPictures p = { .fd = -1 };
     const char *none[] = { NULL }, *schemes[] = { "app", NULL };
     if (argc < 2) return 64;
-    bool quits = argc > 2 && !strcmp(argv[2], "quit"), flood = argc > 2 && !strcmp(argv[2], "deaf");
+    bool quits = argc > 2 && !strcmp(argv[2], "quit"), flood = argc > 2 && (!strcmp(argv[2], "deaf") || !strcmp(argv[2], "tidies"));
     unsigned long messages = 0, frames = 0, sum = 0;
     if (apxweb_start(&c, argv[1], (const char *const *)argv + 2, "test", none, schemes, 3)) {
         ApxWebMessage m;

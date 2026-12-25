@@ -48,28 +48,40 @@ Needs no privileges and works in a plain container, as root or not, with a read-
 
 | | helper and network process | the page's process |
 |---|---|---|
+| What the owner, mode or times of a file are | nothing changed, their own files included | the same |
 | Files (Landlock) | the plugin, fonts, a few of `/etc`, `/proc`, `/sys` read; its temporary and storage folder written | the same without the storage |
 | Starting programs | only the plugin's | only the plugin's |
 | TCP | only the helper's own proxy | none |
 | UDP, raw, packet sockets, `io_uring`, `ptrace`, namespaces, mounts, keys | refused (seccomp) | refused |
 | Signals, memory, environment, abstract sockets of others | refused | refused |
-| The runner's environment and open files | not passed on | not passed on |
+| The runner's environment, open files and terminal | not passed on; standard error goes through a pipe and is printed without control characters | the same |
+| Shared memory of others (`/dev/shm`) | refused | refused |
 
 What does **not** hold:
 - The files of Unix sockets that the user may open can be reached by the helper and the network process (Landlock has no rule for that), not by the page's process.
 - `/proc` can be read, so command lines of other processes of the same machine or container can. Give no secrets to programs as arguments.
-- A network namespace of its own is only made where the kernel allows it to a user (on many hosts, not in a container).
+- Whether a file outside is there, and its size and times, can be asked (`stat`); not its contents.
+- A network namespace of its own is only made where the kernel allows it to a user (on many hosts, not in a container, and not where
+  AppArmor takes its rights away). Without one, the helper's proxy can be reached by other programs of the same user on the machine, and then the runner's network
+  too; other users are refused.
 - Landlock needs Linux 5.13, its TCP rule 6.7, its signal rule 6.12. On an older kernel, or without it, less is held: `READY` says exactly what (`sandbox`), and the runner
   should show it. Under emulation of an arm64 *engine* the walls depend on the emulator.
 - WebKit's own sandbox is off, because it needs namespaces. The page's processes are one user's, and share one kernel with the runner.
 - The page's process can lie about the page: about frames, messages and what is on it. It cannot name a message handler that the view does not have.
+- A page that says more than 64 MB faster than the runner takes it loses its process, with a `GAP`; the other views go on.
 
 ## Frames
 
-A message, and most navigations, name their frame: id, address, main or not, and for messages the origin, taken from the engine and not from the page.
-For a navigation, WPE does not say it, so the extension finds out. Links, forms and new frames are sure. When a script sets a location, only the target is; the source is then
-the frame itself, or the one above it that names this address, with the flag `ASSUMED` if there is more than one frame. A new frame that is not there yet, or is in a
-closed shadow tree, has no `TARGET`: unknown is said, not guessed.
+A message names its frame: id, address, main or not, and the origin. They are of the document whose handler it is, taken when the handler was made: a page that keeps
+the function while its frame goes to another site still speaks as itself.
+
+For a navigation, WPE does not say the frames, so the extension looks at the page's events, and a page can make events that lead nowhere. So **`ASSUMED` is the rule**: on
+a page with several frames, source and target are what it looks like, and right for every page that does not lie. Sure (no flag) are only: a page with one frame, a load of the
+runner's own, and the user's own tap on a link for the main frame or a new window, which the engine tells from a click by a script. A new frame that is not there yet, or is
+in a closed shadow tree, has no `TARGET`: unknown is said, not guessed.
+
+Which answer is for the main frame, the engine does say, though late. So **no page comes into the main frame that was not asked with `TARGET_MAIN`**: if it turns out only
+then, that question comes first, and the one about the answer after it.
 
 ## Titles come on their own
 
@@ -86,7 +98,7 @@ their own), a scheme's request that is given up *before* the runner has answered
 
 ## Security updates
 
-`packages.lock` names every package by version, SHA-256 and the day of Debian's unstable that it is from; Debian's stable releases leave WPE's security holes open.
+`packages.lock` names every package by version, SHA-256 and the day of Debian's unstable that it is from; `lock` takes them only from a list with Debian's signature. Debian's stable releases leave WPE's security holes open.
 `packages.py newer` says whether a newer stable WPE exists (status 10) and whether Debian has it. To take it: `packages.py lock DAY`, build the plugin, run the tests.
 `plugins/web/update.yml` does this monthly as a pull request. **It is not switched on**: it is not in `.github/workflows/`, and who answers for the updates is not decided.
 

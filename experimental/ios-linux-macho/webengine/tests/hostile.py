@@ -30,6 +30,12 @@ def fake(mode):
     if mode == 'escape': say(pack('READY', C['API'], '\x1b]0;evil\x07' + 'x' * 500, 0, 'y')); os._exit(3)
     say(pack(*READY))
     if mode == 'deaf': time.sleep(60)
+    if mode == 'tidies':                    # as the launcher does: SIGTERM is its sign to clean up, and SIGKILL would leave no time for that
+        def tidy(*_):
+            with open(os.path.join(os.environ['TMPDIR'], 'tidied'), 'w'): pass
+            os._exit(0)
+        signal.signal(signal.SIGTERM, tidy)
+        while True: time.sleep(60)
     if mode == 'hang': time.sleep(60)
     if mode == 'segv': os.kill(os.getpid(), signal.SIGSEGV)
     if mode in ('quit', 'pongs', 'stubborn'):
@@ -95,6 +101,10 @@ def client(seeds):
             check(p.returncode == 0 and 'Sanitizer' not in p.stderr and time.monotonic() - started < most and any(out.startswith(w) for w in word) and '\x1b' not in out, f'a helper: {mode or program}: {out}', f'{p.returncode} {out} {p.stderr[-1500:]}')
         for mode, word in [('silent', 'hangs: the web engine did not begin'), ('early', 'crashed: the web engine ended with status 9'), ('nothing', 'crashed: the web engine ended with status 0'), ('api', 'other api: the plugin\'s web engine speaks version 99'), ('first', 'hostile'), ('escape', 'crashed'),
                            ('deaf', 'hangs: the web engine takes no messages'), ('hang', 'hangs: no PONG'), ('segv', 'crashed: the web engine crashed: Segmentation'), ('quit', 'quit'), ('closes', 'hangs: the web engine closed')]: run(mode, word)
+        before, os.environ['TMPDIR'] = os.environ.get('TMPDIR'), d
+        run('tidies', 'hangs: the web engine takes no messages'); check(os.path.exists(d + '/tidied'), 'a helper that takes nothing can still clean up')
+        if before is None: del os.environ['TMPDIR']
+        else: os.environ['TMPDIR'] = before
         for mode in SAYS: run(mode, 'hostile')
         run('', 'not started: /nobody: No such', program='/nobody'); run('', 'not started: ', program=__file__[:-10] + 'site/index.html')
         other = os.path.join(d, 'other')                    # the plugin for another processor: its script runs, its program does not

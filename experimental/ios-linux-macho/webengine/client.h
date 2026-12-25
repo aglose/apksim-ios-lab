@@ -12,7 +12,7 @@ typedef enum {
     APXWEB_NOT_STARTED,         // no such program, or not for this machine
     APXWEB_OTHER_API,           // a plugin for another version of protocol.h
     APXWEB_HOSTILE,             // said what the protocol does not allow; it was killed
-    APXWEB_HANGS,               // did not take what was sent, or did not answer PING; it was killed
+    APXWEB_HANGS,               // did not take what was sent, or did not answer PING; it was told to end
     APXWEB_CRASHED,             // ended by a signal, or with a status
     APXWEB_HAS_QUIT,               // ended as it was asked to
 } ApxWebState;
@@ -25,6 +25,7 @@ typedef struct {
     char version[64];           // of the engine
     unsigned sandbox;           // APXWEB_SANDBOX_...
     pthread_mutex_t lock;       // of sending: any thread may
+    pthread_mutex_t process;    // of `pid`: nobody signals a number that is nobody's any more
     uint8_t *in;                // read, not yet used up
     size_t used, n, room;
     uint64_t pings;
@@ -50,12 +51,13 @@ int apxweb_receive(ApxWebClient *c, ApxWebMessage *m, double seconds);
 bool apxweb_send(ApxWebClient *c, ApxWebOut *o, int fd);
 bool apxweb_ping(ApxWebClient *c);              // answered by PONG with the id `pings`; who hears nothing for a while calls apxweb_kill
 void apxweb_kill(ApxWebClient *c, ApxWebState state, const char *why);
-void apxweb_stop(ApxWebClient *c, double seconds);      // QUIT, then without mercy. Frees all but `why`
+void apxweb_stop(ApxWebClient *c, double seconds);      // QUIT, then without mercy. Frees all but `why`. Needed after every end, HANGS too:
+                                                        // only here is it made sure that nothing of the engine is left
 
 // Memory for a view's pictures, and SIZE with it. *p is zeroes, or the size before, whose memory is given back.
 bool apxweb_size(ApxWebClient *c, uint32_t view, ApxWebPictures *p, uint32_t wide, uint32_t high, double scale);
 // The fields of FRAME. False for a picture of the size before, which is to be left out; a picture that cannot be ends the helper. Send FRAME_DONE with
-// `index` when the picture after it is there. The helper can write the memory at any time: copy it before a decision hangs on it.
+// `index` and the generation when the picture after it is there. The helper can write the memory at any time: copy it before a decision hangs on it.
 bool apxweb_frame(ApxWebClient *c, const ApxWebPictures *p, ApxWebMessage *m, ApxWebFrame *f);
 void apxweb_pictures_free(ApxWebPictures *p);
 #endif

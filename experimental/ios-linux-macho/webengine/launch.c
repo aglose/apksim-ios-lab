@@ -101,7 +101,7 @@ static void allow_common(int set)
     for (size_t i = 0; i < sizeof etc / sizeof *etc; i++) allow(set, etc[i], READ_FILES);
     allow(set, "/dev/null", READ_FILES | LANDLOCK_ACCESS_FS_WRITE_FILE);
     allow(set, temporary, ~0ull);
-    allow(set, "/dev/shm", READ_FILES | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE);
+    // not /dev/shm, where everybody's shared memory is: the engine takes its own by memfd_create
 }
 
 // --- seccomp ---
@@ -125,6 +125,15 @@ static bool filter(bool sockets)
         DENY(unshare), DENY(setns), DENY(keyctl), DENY(add_key), DENY(request_key), DENY(bpf), DENY(perf_event_open), DENY(userfaultfd),
         DENY(init_module), DENY(finit_module), DENY(delete_module), DENY(kexec_load), DENY(reboot), DENY(swapon), DENY(swapoff), DENY(syslog),
         DENY(acct), DENY(quotactl), DENY(sethostname), DENY(setdomainname), DENY(settimeofday), DENY(clock_settime), DENY(open_by_handle_at), DENY(name_to_handle_at),
+        // Landlock has no right for what a file is, only for what is in it
+        DENY(fchmod), DENY(fchmodat), DENY(fchown), DENY(fchownat), DENY(setxattr), DENY(lsetxattr), DENY(fsetxattr), DENY(removexattr), DENY(lremovexattr), DENY(fremovexattr),
+#ifdef SYS_chmod
+        DENY(chmod), DENY(chown), DENY(lchown), DENY(utime), DENY(utimes), DENY(futimesat),
+#endif
+        IF(452, 0, 1), FAILS(EPERM), IF(463, 0, 1), FAILS(EPERM), IF(466, 0, 1), FAILS(EPERM), IF(469, 0, 1), FAILS(EPERM),     // fchmodat2, setxattrat, removexattrat, file_setattr: one number everywhere
+        IF(SYS_utimensat, 0, 6), LOAD(ARG(1)), IF(0, 0, 3), LOAD(ARG(1) + 4), IF(0, 0, 1), DO(SECCOMP_RET_ALLOW), FAILS(EPERM),     // of an open file: no path
+        // letters typed into a terminal, whose shell would run them
+        IF(SYS_ioctl, 0, 5), LOAD(ARG(1)), IF(TIOCSTI, 1, 0), IF(TIOCLINUX, 0, 1), FAILS(EPERM), DO(SECCOMP_RET_ALLOW),
         IF(SYS_io_uring_setup, 0, 1), FAILS(ENOSYS),        // would open sockets past this filter
         IF(SYS_clone3, 0, 1), FAILS(ENOSYS),                // its flags cannot be read here; the C library then takes clone
         IF(SYS_clone, 0, 4), LOAD(ARG(0)), ANY(CLONE_NEWUSER | CLONE_NEWNET | CLONE_NEWNS | CLONE_NEWPID | CLONE_NEWIPC | CLONE_NEWUTS | CLONE_NEWCGROUP, 0, 1), FAILS(EPERM),
@@ -133,6 +142,8 @@ static bool filter(bool sockets)
         IF(SYS_sendto, 0, 4), LOAD(ARG(3)), ANY(MSG_FASTOPEN, 0, 1), FAILS(EPERM), DO(SECCOMP_RET_ALLOW),
         IF(SYS_sendmsg, 0, 4), LOAD(ARG(2)), ANY(MSG_FASTOPEN, 0, 1), FAILS(EPERM), DO(SECCOMP_RET_ALLOW),
         IF(SYS_sendmmsg, 0, 4), LOAD(ARG(3)), ANY(MSG_FASTOPEN, 0, 1), FAILS(EPERM), DO(SECCOMP_RET_ALLOW),
+        // a pair of datagram sockets can send to any address, as if it were made by socket()
+        IF(SYS_socketpair, 0, 5), LOAD(ARG(1)), BPF_STMT(BPF_ALU | BPF_AND | BPF_K, 0xF), IF(SOCK_DGRAM, 0, 1), DO(sockets ? SECCOMP_RET_ALLOW : SECCOMP_RET_ERRNO | EACCES), DO(SECCOMP_RET_ALLOW),
         IF(SYS_socket, 1, 0), DO(SECCOMP_RET_ALLOW),
         LOAD(ARG(0)), IF(AF_UNIX, 0, 1), DO(sockets ? SECCOMP_RET_ALLOW : SECCOMP_RET_ERRNO | EACCES),
         IF(AF_NETLINK, 0, 1), DO(sockets ? SECCOMP_RET_ALLOW : SECCOMP_RET_ERRNO | EACCES),
@@ -177,7 +188,20 @@ static _Noreturn void child(int argc, char **argv)
     _exit(71);
 }
 
+// Some systems allow the namespace, and then no rights in it (AppArmor's rule for user namespaces). So a child tries first: who is in one that is half
+// made cannot leave it.
+static bool try_network(void);
 static bool own_network(void)
+{
+    int status = 1;
+    pid_t child = fork();
+    if (!child) _exit(try_network() ? 0 : 1);
+    while (child > 0 && waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+    if (child < 0 || status) return false;
+    if (!try_network()) stop("the network namespace");
+    return true;
+}
+static bool try_network(void)
 {
     uid_t u = getuid(); gid_t g = getgid();
     if (unshare(CLONE_NEWUSER | CLONE_NEWNET)) return false;
@@ -186,14 +210,15 @@ static bool own_network(void)
     for (int i = 0; i < 3; i++) {
         int n = i == 0 ? snprintf(map, sizeof map, "deny") : snprintf(map, sizeof map, "%u %u 1", i == 1 ? u : g, i == 1 ? u : g);
         int f = open(files[i], O_WRONLY | O_CLOEXEC);
-        if (f < 0 || write(f, map, (size_t)n) != n) stop(files[i]);
-        close(f);
+        bool done = f >= 0 && write(f, map, (size_t)n) == n;
+        if (f >= 0) close(f);
+        if (!done) return false;
     }
     struct ifreq r = { .ifr_name = "lo", .ifr_flags = IFF_UP };
     int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    if (s < 0 || ioctl(s, SIOCSIFFLAGS, &r)) stop("the network namespace's loopback");
-    close(s);
-    return true;
+    bool up = s >= 0 && !ioctl(s, SIOCSIFFLAGS, &r);
+    if (s >= 0) close(s);
+    return up;
 }
 static int listener(void)
 {
@@ -207,6 +232,17 @@ static int listener(void)
 static int removed(const char *p, const struct stat *s, int type, struct FTW *f) { (void)s; (void)type; (void)f; remove(p); return 0; }
 static void set(const char *name, const char *value) { if (setenv(name, value, 1)) stop(name); }
 
+// What the engine wrote to its standard error, as plain text. False at its end.
+static bool pass_on(int from)
+{
+    unsigned char text[4096];
+    ssize_t n = read(from, text, sizeof text);
+    if (n <= 0) return n < 0 && errno == EINTR;
+    for (ssize_t i = 0; i < n; i++) if ((text[i] < 32 && text[i] != '\n' && text[i] != '\t') || text[i] == 127) text[i] = '?';
+    struct pollfd out = { 2, POLLOUT, 0 };          // who reads nothing there does not stop us
+    if (poll(&out, 1, 0) > 0 && write(2, text, (size_t)n) < 0) {}
+    return true;
+}
 int main(int argc, char **argv)
 {
     ssize_t n = readlink("/proc/self/exe", home, sizeof home - 1);
@@ -235,11 +271,18 @@ int main(int argc, char **argv)
     sigemptyset(&mask); sigaddset(&mask, SIGCHLD); sigaddset(&mask, SIGTERM); sigaddset(&mask, SIGINT); sigaddset(&mask, SIGHUP);
     sigprocmask(SIG_BLOCK, &mask, NULL);
     prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
-    pid_t parent = getpid(), helper = fork();
+    // The runner's terminal is not the engine's: it could read what is typed there, and write what looks like the runner's own words. What it has to say
+    // comes through a pipe, without control characters.
+    int nothing = open("/dev/null", O_RDWR | O_CLOEXEC), said[2];
+    if (nothing < 0 || dup2(nothing, 0) < 0 || dup2(nothing, 1) < 0 || pipe2(said, O_CLOEXEC)) stop("standard input and output");
+    setsid();
+    pid_t runner = getppid(), parent = getpid(), helper = fork();
     if (helper < 0) stop("fork");
     if (!helper) {
         prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
         if (getppid() != parent) _exit(0);
+        if (dup2(said[1], 2) < 0) stop("standard error");
+        close(said[0]); close(said[1]);
         sigprocmask(SIG_UNBLOCK, &mask, NULL);
         struct rlimit none = { 0, 0 };
         setrlimit(RLIMIT_CORE, &none);
@@ -292,17 +335,25 @@ int main(int argc, char **argv)
         with_loader(in_home("engine/apksim-web-helper"), none_, 1);
     }
     close(3);       // so that the runner sees the end of the helper at once
+    close(said[1]);
 
     int status = 0, signals = signalfd(-1, &mask, SFD_CLOEXEC);
     bool ended = false;
     while (!ended) {
+        struct pollfd on[2] = { { signals, POLLIN, 0 }, { said[0], POLLIN, 0 } };
+        // The helper ends with its socket, unless it hangs; and with a session of its own no terminal tells us that the runner is gone
+        poll(on, 2, 2000);
+        if (getppid() != runner) kill(helper, SIGKILL);
+        if (on[1].revents && !pass_on(said[0])) { close(said[0]); said[0] = -1; }
         struct signalfd_siginfo s;
+        if (!on[0].revents) continue;
         if (read(signals, &s, sizeof s) != sizeof s) { if (errno == EINTR) continue; break; }
         if (s.ssi_signo != SIGCHLD) kill(helper, SIGKILL);
         int st;
         for (pid_t p; (p = waitpid(-1, &st, WNOHANG)) > 0;)
             if (p == helper) { status = st; ended = true; }
     }
+    while (said[0] >= 0 && poll(&(struct pollfd){ said[0], POLLIN, 0 }, 1, 0) > 0 && pass_on(said[0])) {}
     // What the helper leaves behind (its processes end with it, but one that hangs does not) is this process's child now.
     for (int tries = 0; tries < 200; tries++) {
         char path[64], line[4096];

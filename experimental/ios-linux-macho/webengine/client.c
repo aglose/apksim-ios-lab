@@ -40,24 +40,32 @@ static void over(ApxWebClient *c, ApxWebState state, const char *format, ...)
     for (char *s = c->why; *s; s++) if ((unsigned char)*s < 32 || *s == 127) *s = '?';
     __atomic_store_n(&c->state, state, __ATOMIC_RELEASE);       // `why` is there by now
 }
+// The pid is read, signalled and given back under one lock: 0 would be the runner's whole group, and another number a stranger's by then.
+static void tell_process(ApxWebClient *c, int sign)
+{
+    pthread_mutex_lock(&c->process);
+    if (c->pid > 0) kill(c->pid, sign);
+    pthread_mutex_unlock(&c->process);
+}
 static bool reap(ApxWebClient *c, double seconds, int *status)
 {
-    for (double until = now() + seconds; c->pid > 0;) {
-        pid_t p = waitpid(c->pid, status, WNOHANG);
-        if (p == c->pid || (p < 0 && errno != EINTR)) { c->pid = 0; return p > 0; }
-        if (now() > until) return false;
-        usleep(2000);
+    for (double until = now() + seconds;; usleep(2000)) {
+        pthread_mutex_lock(&c->process);
+        pid_t p = c->pid > 0 ? waitpid(c->pid, status, WNOHANG) : -1;
+        bool over = c->pid <= 0 || p == c->pid || (p < 0 && errno != EINTR);
+        if (over) c->pid = 0;
+        pthread_mutex_unlock(&c->process);
+        if (over || now() > until) return over && p > 0;
     }
-    return false;
 }
 void apxweb_kill(ApxWebClient *c, ApxWebState state, const char *why)
 {
     over(c, state, "%s", why);
     // The program is the engine's parent: SIGTERM lets it end all of the engine, and what cannot be ended so gets no mercy
     int status;
-    if (c->pid > 0) kill(c->pid, SIGTERM);
+    tell_process(c, SIGTERM);
     if (c->fd >= 0) shutdown(c->fd, SHUT_RDWR);
-    if (c->pid > 0 && !reap(c, 2, &status) && c->pid > 0) { kill(c->pid, SIGKILL); reap(c, 2, &status); }
+    if (c->pid > 0 && !reap(c, 2, &status) && c->pid > 0) { tell_process(c, SIGKILL); reap(c, 2, &status); }
 }
 static int ended(ApxWebClient *c)
 {
@@ -126,7 +134,7 @@ bool apxweb_send(ApxWebClient *c, ApxWebOut *o, int fd)
         if (n < 0 && errno == EAGAIN && c->state == APXWEB_RUNS) { if (wait_for(c->fd, POLLOUT, until)) continue; }
         else { fine = false; break; }                   // its end: apxweb_receive will say how
         over(c, APXWEB_HANGS, "the web engine takes no messages any more");
-        kill(c->pid, SIGKILL); shutdown(c->fd, SHUT_RDWR);
+        tell_process(c, SIGTERM); shutdown(c->fd, SHUT_RDWR);        // apxweb_kill says why not SIGKILL, and does the rest
         fine = false;
     }
     pthread_mutex_unlock(&c->lock);
@@ -148,6 +156,7 @@ bool apxweb_start(ApxWebClient *c, const char *program, const char *const *argum
 {
     *c = (ApxWebClient){ .fd = -1 };
     pthread_mutex_init(&c->lock, NULL);
+    pthread_mutex_init(&c->process, NULL);
     c->room = 65536;
     if (!(c->in = malloc(c->room))) abort();
     int s[2], fault[2];
