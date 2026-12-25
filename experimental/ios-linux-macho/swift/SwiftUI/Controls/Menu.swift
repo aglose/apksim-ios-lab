@@ -92,13 +92,18 @@ extension View {
 /// The nodes of the content while its menu is open.
 final class _ApxMenuTree {
   let root: _ApxNode, make: () -> [UIMenuElement]
+  /// UIKit keeps the actions, and the tree with them, for as long as it likes: the nodes end with the one that shows the menu, while there is a host.
+  private weak var shownBy: _ApxNode?
+  private let slot: Int
+  nonisolated(unsafe) private static var last = 0
+  private static func tie(_ r: _ApxNode, _ n: _ApxNode) -> Int { last += 1; n.slots[-1000 - last] = _ApxAtEnd { [weak r] in r?.end() }; return -1000 - last }
   init<C: View>(_ c: C, _ n: _ApxNode) {
     let r = _ApxNode(n.context.inside)
     r.only(c, n.context.inside)
-    root = r; make = { _ApxMenuTree.elements(r) }
+    root = r; make = { _ApxMenuTree.elements(r) }; shownBy = n; slot = _ApxMenuTree.tie(r, n)
   }
-  init(_ a: @escaping () -> [_ApxAction], _ n: _ApxNode) { root = _ApxNode(n.context); make = { a().flatMap { $0.isInline ? $0.children : [$0] }.map(_ApxMenuTree.element) } }
-  deinit { root.end() }
+  init(_ a: @escaping () -> [_ApxAction], _ n: _ApxNode) { root = _ApxNode(n.context); make = { a().flatMap { $0.isInline ? $0.children : [$0] }.map(_ApxMenuTree.element) }; shownBy = n; slot = _ApxMenuTree.tie(root, n) }
+  deinit { root.end(); if let n = shownBy, n.isAlive { n.slots[slot] = nil } }
   var menu: UIMenu { UIMenu(title: "", children: make()) }
 
   static func actions<C: View>(_ c: C, _ n: _ApxNode) -> [_ApxAction] {
