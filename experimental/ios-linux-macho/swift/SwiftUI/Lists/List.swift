@@ -165,6 +165,7 @@ final class _ApxListViewNode: _ApxScrollNode {
     n.look.spacing = e.listRowSpacing ?? 0
     n.look.pinned = l.kind == .plain || l.kind == .inset ? .sectionHeaders : []
     n.take(c, inside(cx))
+    n.give()
     if children.isEmpty { children = [n]; sizeChanged(); n.viewsChanged() }
     if !_apxSame(was, n.look) { n.sizeChanged() }
     setUp(true)
@@ -201,6 +202,8 @@ final class _ApxListRows: _ApxRowsNode {
     let c = _ApxListEdge(e, context.inside)
     c.parent = self; c.isHeader = part == .header; edges[id] = c; return c
   }
+  /// What stands around the rows sees the environment that the list has now, not the one that it was made in.
+  func give() { for c in cells.values { c.context = context.inside }; for c in edges.values { c.context = context.inside } }
   override func made(_ all: [Place]) {
     for (id, c) in cells where !c.inside.isAlive { c.end(); cells[id] = nil }
     for (id, c) in edges where !c.inside.isAlive { c.end(); edges[id] = nil }

@@ -145,7 +145,9 @@ is a hosting view with traits of its own: it takes from them only what the app h
 
 From right to left (`Core/Direction.swift`): a layout mirrors its views, a shape its path, and a `UnitPoint` of the app goes through `EnvironmentValues.seen`
 before anything is drawn or scrolled by it, once. A view of the kit fills from its own side: where the app gives a part of the screen another direction than
-the rest, each view below is told (`ApxViewSetDirection`) when it is placed. Not decided for want of a public word: whether a gesture's place and translation,
+the rest, each view below is told (`ApxViewSetDirection`) when it is placed. A stack, tabs and a split view tell the view of their controller, and a page the view that it
+is, so that bars, sheets and the swipe back begin on that side too. Another direction makes every place below stale, also those that wrappers inside of
+the modifier keep (`directionChanged`). Not decided for want of a public word: whether a gesture's place and translation,
 the frames of a `GeometryProxy`, the turn of a `rotationEffect` and the offset of a shadow are mirrored; they are as on the screen.
 
 **`Core/Seams.swift`:** `_ApxFill` (Draw), `_ApxAction` (Controls; read by alerts, menus, bars, swipes), `_ApxRowSource`, `_ApxScroller` (Lists),

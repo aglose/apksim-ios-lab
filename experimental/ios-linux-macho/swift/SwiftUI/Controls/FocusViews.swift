@@ -14,6 +14,12 @@ final class _ApxFocusView: _ApxBox {
   override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { node?.arrived() } }
   override func becomeFirstResponder() -> Bool { let had = isFirstResponder, ok = super.becomeFirstResponder(); if ok && !had { node?.link?.changed(true) }; return ok }
   override func resignFirstResponder() -> Bool { let had = isFirstResponder, ok = super.resignFirstResponder(); if ok && had { node?.link?.changed(false) }; return ok }
+  /// What is drawn in it takes no touches of its own as a rule, so it takes them itself.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if let deeper = super.hitTest(point, with: event) { return deeper }
+    return taps && isOn && !isHidden && alpha >= 0.01 && isUserInteractionEnabled && subviews.contains { _apxDraws($0, at: convert(point, to: $0)) } ? self : nil
+  }
+  var taps = false
   @objc fileprivate func touched() { if isOn && !isFirstResponder { _ = becomeFirstResponder() } }
 }
 final class _ApxFocusWrapper: _ApxWrapper, _ApxFocusable {
@@ -31,7 +37,7 @@ final class _ApxFocusWrapper: _ApxWrapper, _ApxFocusable {
     if !ui.isOn { if ui.isFirstResponder { _ = ui.resignFirstResponder() }; link?.drop(self) } else if ui.window != nil { arrived() }
     // Documented for `edit`: a click gives it the focus.
     if m.taps && tap == nil { let t = UITapGestureRecognizer(target: ui, action: #selector(_ApxFocusView.touched)); t.cancelsTouchesInView = false; ui.addGestureRecognizer(t); tap = t }
-    tap?.isEnabled = m.taps && ui.isOn
+    ui.taps = m.taps; tap?.isEnabled = m.taps && ui.isOn
   }
   override func end() { if isAlive { if ui.isFirstResponder { _ = ui.resignFirstResponder() }; link?.drop(self); ui.node = nil }; super.end() }
 }

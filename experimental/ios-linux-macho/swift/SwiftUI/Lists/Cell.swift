@@ -195,7 +195,7 @@ final class _ApxCellNode: _ApxWrapper {
     guard let rows else { return }
     if on { if rows.opened !== self { rows.opened?.ui.close(); rows.opened = self } } else if rows.opened === self { rows.opened = nil }
   }
-  override func end() { if isAlive { ui.close(animated: false); background?.end(); badgeNode?.end() }; super.end() }
+  override func end() { if isAlive { ui.close(animated: false); ui.closeMenu(); background?.end(); badgeNode?.end() }; super.end() }
 }
 /// The nodes of a kind that an element of a row is in, or that are in it. A button is above the view that is the element.
 func _apxInRow(_ e: _ApxNode, _ s: _ApxSlot, _ isIt: (_ApxNode) -> Bool) -> [_ApxNode] {
@@ -232,6 +232,7 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     menu = m; addInteraction(m.interaction)
   }
   private var menu: _ApxMenuInteraction?, open: _ApxMenuTree?
+  func closeMenu() { menu?.remove(); menu = nil; open = nil }
   required init?(coder: NSCoder) { fatalError("made in code only") }
 
   // A touch that no control in the row takes comes up to here.

@@ -8,6 +8,9 @@ struct CheckUIDirectionApp: App {
   var body: some Scene { WindowGroup { Pages() } }
 }
 struct Pages: View {
+  private static let names = [
+    "Fills", "Leaves", "Around", "Digits", "Rows", "Tabs", "Points"
+  ]
   @State private var page = "none"
   var body: some View {
     Group {
@@ -16,7 +19,12 @@ struct Pages: View {
       case "Leaves": Leaves()
       case "Around": Around()
       case "Digits": Digits()
-      default: Text("page \(page)")
+      case "Rows": Rows()
+      case "Tabs": Bars()
+      case "Points": Points()
+      default:
+        // Named here too, so that random taps (tests/monkey.py) get to them.
+        VStack(spacing: 4) { Text("page \(page)"); ForEach(Self.names, id: \.self) { n in Button(n) { page = n } } }
       }
     }
     .onOpenURL { page = $0.host ?? "none" }
@@ -38,6 +46,7 @@ struct Fills: View {
       row("progress") { ProgressView(value: 0.5).tint(.red) }
       row("gauge") { Gauge(value: 0.5) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity).tint(.red) }
       row("symbol") { Image(systemName: "rectangle.portrait.and.arrow.forward").resizable().foregroundStyle(.red) }
+      row("word") { Text(Image(systemName: "rectangle.portrait.and.arrow.forward")).font(.system(size: 26)).foregroundStyle(.red) }
     }
   }
   /// The name stays where it is; what is beside it is 200 wide and begins 110 further on.
@@ -96,5 +105,51 @@ struct Digits: View {
       ProgressView(timerInterval: start.addingTimeInterval(-7200) ... start.addingTimeInterval(-3600), countsDown: false)
       MultiDatePicker("Days", selection: $days)
     }.environment(\.locale, Locale(identifier: "ar_EG"))
+  }
+}
+
+// MARK: Rows, the bar of tabs, and what points at a view
+
+struct Rows: View {
+  @State private var isOpen = false
+  @State private var days: Set<DateComponents> = []
+  @State private var done = "nothing"
+  var body: some View {
+    NavigationStack {
+      List {
+        Text("done \(done)")
+        NavigationLink("further") { Text("there") }
+        DisclosureGroup("group", isExpanded: $isOpen) { Text("inside") }
+        Text("slides").swipeActions(edge: .trailing) { Button("Bin") { done = "bin" }.tint(.red) }.swipeActions(edge: .leading) { Button("Pin") { done = "pin" }.tint(.green) }
+        Text("many").badge(3)
+        MultiDatePicker("Days", selection: $days)
+      }
+      .navigationTitle("Rows").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("tool") {} } }
+    }
+    .environment(\.layoutDirection, .rightToLeft)
+  }
+}
+struct Bars: View {
+  @State private var turned = true
+  var body: some View {
+    TabView {
+      Tab("One", systemImage: "1.circle") { Button("Turn") { turned.toggle() } }.badge(12)
+      Tab("Two", systemImage: "2.circle") { Text("second") }
+    }
+    .environment(\.layoutDirection, turned ? .rightToLeft : .leftToRight).environment(\.locale, Locale(identifier: "ar_EG"))
+  }
+}
+struct Points: View {
+  @State private var shown: String?
+  var body: some View {
+    VStack(spacing: 60) {
+      button("corner", .point(.bottomTrailing), .top)
+      button("side", .rect(.bounds), .leading)
+    }
+    .environment(\.layoutDirection, .rightToLeft)
+  }
+  private func button(_ name: String, _ anchor: PopoverAttachmentAnchor, _ edge: Edge) -> some View {
+    Button(name) { shown = name }.frame(width: 120, height: 40).background(.yellow)
+      .popover(isPresented: Binding(get: { shown == name }, set: { if !$0 { shown = nil } }), attachmentAnchor: anchor, arrowEdge: edge) { Text("at \(name)").padding().presentationCompactAdaptation(.popover) }
   }
 }

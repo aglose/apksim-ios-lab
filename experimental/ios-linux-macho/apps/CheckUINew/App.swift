@@ -8,6 +8,10 @@ struct CheckUINewApp: App {
 }
 
 struct Pages: View {
+  private static let names = [
+    "Texts", "Shapes", "Glass", "Sections", "Index", "Tabs", "Search", "Small", "Controls", "Worded", "Colors", "Snaps", "Finding",
+    "Accepted"
+  ]
   @State private var page = "none"
   var body: some View {
     Group {
@@ -21,7 +25,14 @@ struct Pages: View {
       case "Search": Searching(isSmall: false)
       case "Small": Searching(isSmall: true)
       case "Controls": Controls()
-      default: Text("page \(page)")
+      case "Worded": Worded()
+      case "Colors": Colors()
+      case "Snaps": Snaps()
+      case "Finding": Finding()
+      case "Accepted": Accepted()
+      default:
+        // Named here too, so that random taps (tests/monkey.py) get to them.
+        VStack(spacing: 4) { Text("page \(page)"); ForEach(Self.names, id: \.self) { n in Button(n) { page = n } } }
       }
     }
     .onOpenURL { page = $0.host ?? "none" }
