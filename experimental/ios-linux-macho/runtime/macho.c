@@ -143,6 +143,8 @@ static void *host_symbol(const char *name) {
   if (!strncmp(name, "_sqlite3_", 9)) return apx_sqlite(name + 1);
   return NULL;
 }
+static ApxImage *metal;
+static bool metal_wanted(const char *symbol);
 void *apx_find_symbol(const char *symbol) {
   void *a = NULL;
   for (int i = 0; i < apx_image_count && !a; i++)
@@ -150,6 +152,7 @@ void *apx_find_symbol(const char *symbol) {
   if (!a) a = host_symbol(symbol);
   for (int i = 0; i < apx_image_count && !a; i++)
     if (apx_images[i]->is_app) a = apx_image_export(apx_images[i], symbol);
+  if (!a && metal_wanted(symbol)) a = apx_image_export(metal, symbol);
   return a;
 }
 
@@ -711,6 +714,34 @@ static ApxImage *cxx_library(const char *needed_by) {
   return lib;
 }
 
+// Metal and MetalKit, a library of its own as few apps draw with them. Many link it without a use for it, so not the link counts but the first
+// symbol or class of its names that somebody asks for: an app's imports, dlsym, a name in a storyboard, and SwiftUI for the first shader.
+static bool metal_wanted(const char *name) {
+  static bool tried;
+  static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+  static const char *const starts[] = {"MTL", "MTK", "CAMetal", "CVMetal", "ApxShaderEffect"};
+  name += *name == '_';
+  if (!strncmp(name, "OBJC_CLASS_$_", 13)) name += 13;
+  else if (!strncmp(name, "OBJC_METACLASS_$_", 17)) name += 17;
+  else if (!strncmp(name, "kCVMetal", 8)) name++;
+  bool its = false;
+  for (size_t i = 0; i < sizeof starts / sizeof *starts; i++) its |= !strncmp(name, starts[i], strlen(starts[i]));
+  if (!its || !apx_image_count) return false;
+  pthread_mutex_lock(&lock);
+  if (!tried) {
+    tried = true;
+    const char *path = apx_param("metalLibrary");
+    if (path && exists(path)) {
+      ApxImage *lib = apx_image_load(path, false);
+      if (!current) apx_image_run_initializers(lib);  // else before those of the app: apx_image_run_initializers
+      metal = lib;
+    } else apx_gap("Metal: this installation of the runner has no Metal.dylib (`build.py frameworks` makes it)");
+  }
+  pthread_mutex_unlock(&lock);
+  return metal != NULL;
+}
+bool apx_metal_class(const char *name) { return !metal && metal_wanted(name); }
+
 // Swift's libraries, which we build (swift/build.py), also where an app brings its own copy: that one is made for Apple's
 // Objective-C runtime. NULL if we have no such library.
 static bool is_swift_library(const char *name) {
@@ -998,6 +1029,7 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
 void apx_image_run_initializers(ApxImage *img) {
   if (img->initialized) return;
   img->initialized = true;
+  if (metal && img->is_app) apx_image_run_initializers(metal);
   for (int i = 0; i < img->ndeps; i++)
     if (img->deps[i]) apx_image_run_initializers(img->deps[i]);
   apx_objc_run_loads(img);

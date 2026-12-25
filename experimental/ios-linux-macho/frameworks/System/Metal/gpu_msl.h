@@ -40,6 +40,7 @@ typedef struct {
   MtMember *inputs;       // [[stage_in]]
   int ninputs;
   bool early, translated;
+  int numbers;            // that a visible function takes, one for each scalar, pointer and texture
   uint32_t total_threads; // [[max_total_threads_per_threadgroup]], or 0
 } MtFunction;
 typedef struct MtLibrary MtLibrary;

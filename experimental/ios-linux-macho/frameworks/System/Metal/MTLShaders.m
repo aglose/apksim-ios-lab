@@ -1,6 +1,5 @@
 // Libraries, functions, pipelines, argument encoders and what is told about them (reflection), over gpu_msl.c and gpu_run.c.
 #import "Metal_Private.h"
-#include "gpu_llvm.h"
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"  // the protocol of the device is implemented in two files
 #include <stdlib.h>
 #include <string.h>
@@ -255,19 +254,35 @@ ATTRIBUTE(MTLAttribute)
   if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorCompileFailure, text);
   return nil;
 }
-- (void)dealloc { if (_l) apxm_release(_l); }
+- (instancetype)initWithCompiled:(NSData *)data name:(NSString *)name error:(NSError **)error {
+  if (!(self = [super init])) return nil;
+  char *why = NULL;
+  _air = apxa_open(data.bytes, data.length, &why);
+  if (_air) return self;
+  NSString *text = why ? @(why) : @"";
+  free(why);
+  apx_gap([NSString stringWithFormat:@"Metal: the library %@ cannot be read: %@", name, text].UTF8String);
+  if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorInternal, text);
+  return nil;
+}
+- (void)dealloc { if (_l) apxm_release(_l); apxa_release(_air); }
 - (id<MTLDevice>)device { return ApxDevice.shared; }
 - (MTLLibraryType)type { return MTLLibraryTypeExecutable; }
 - (NSArray<NSString *> *)functionNames {
   NSMutableArray *names = [NSMutableArray new];
   const MtFunction *all;
-  for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) [names addObject:@(all[k].name)];
+  for (int k = 0; _air && k < apxa_functions(_air); k++) [names addObject:@(apxa_name(_air, k)) ?: @"?"];
+  if (_l) for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) [names addObject:@(all[k].name)];
   return names;
 }
 - (id<MTLFunction>)_apxFunction:(NSString *)name values:(MTLFunctionConstantValues *)values error:(NSError **)error {
   const MtFunction *all, *f = NULL;
-  for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) if ([name isEqualToString:@(all[k].name)]) f = &all[k];
-  if (!f) {
+  BOOL there = NO;
+  char *why = NULL;
+  for (int k = 0; _air && k < apxa_functions(_air); k++) there |= [name isEqualToString:@(apxa_name(_air, k))];
+  if (there) f = apxa_function(_air, name.UTF8String, &why);
+  if (_l) for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) if ([name isEqualToString:@(all[k].name)]) f = &all[k];
+  if (!f && !there) {
     if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorFunctionNotFound, [NSString stringWithFormat:@"There is no function named %@.", name]);
     return nil;
   }
@@ -278,8 +293,7 @@ ATTRIBUTE(MTLAttribute)
     if ([key isKindOfClass:NSString.class]) v[n].name = [key UTF8String], v[n].index = -1; else v[n].index = [key intValue];
     memcpy(v[n++].bits, bits.bytes, 16);
   }];
-  char *why = NULL;
-  GxProgram *p = apxm_program(_l, f->name, v, n, &why);
+  GxProgram *p = !f ? NULL : _air ? apxa_program(_air, f->name, v, n, &why) : apxm_program(_l, f->name, v, n, &why);
   free(v);
   if (!p) {
     NSString *text = why ? @(why) : @"";
@@ -333,7 +347,7 @@ ATTRIBUTE(MTLAttribute)
 - (NSDictionary<NSString *, MTLFunctionConstant *> *)functionConstantsDictionary {  // of the whole library: which of them a function uses is not told apart
   NSMutableDictionary *all = [NSMutableDictionary new];
   const MtConstant *c;
-  for (int k = 0, n = apxm_constants(_library->_l, &c); k < n; k++) { MTLFunctionConstant *o = [MTLFunctionConstant new]; o->_c = &c[k]; all[o.name] = o; }
+  for (int k = 0, n = _library->_air ? apxa_constants(_library->_air, _info->name, &c) : apxm_constants(_library->_l, &c); k < n; k++) { MTLFunctionConstant *o = [MTLFunctionConstant new]; o->_c = &c[k]; all[o.name] = o; }
   return all;
 }
 - (id<MTLArgumentEncoder>)newArgumentEncoderWithBufferIndex:(NSUInteger)i {
@@ -457,22 +471,12 @@ static NSString *undescribed(ApxFunction *f, const GxAttribute *a) {
 }
 @implementation ApxDevice (Shaders)
 static NSError *noSuch(void) { return ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorFileNotFound, @"There is no library with that name."); }
-// Compiled shaders are LLVM's bitcode in a container of Apple's. The bitcode is read here (gpu_llvm.c), and names the functions; what they call to
-// reach their arguments, textures and mathematics is not known yet (DESIGN.md "What is not there").
+// A library that Xcode compiled, or text: build.py puts the shaders of an app that is built here, without Apple's compiler, into default.metallib so.
 static id<MTLLibrary> compiled(NSString *path, NSData *data, NSError **error) {
-  NSMutableArray *names = [NSMutableArray array];
-  for (int n = 0; n < 10000; n++) {
-    char *why = NULL;
-    LlModule *m = apxl_open(data.bytes, data.length, n, &why);
-    if (!m && !why) break;
-    free(why);
-    for (int k = 0; m && k < apxl_functions(m); k++) { bool own; const char *name = apxl_function(m, k, &own); if (own && *name) [names addObject:@(name) ?: @"?"]; }
-    apxl_close(m);
-  }
-  apx_gap([NSString stringWithFormat:@"Metal: compiled shaders (%@) cannot be run", path.lastPathComponent].UTF8String);
-  if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorUnsupported, [NSString stringWithFormat:@"Compiled shaders cannot be run on this device%@%@.",
-                                                                                           names.count ? @": " : @"", [names componentsJoinedByString:@", "]]);
-  return nil;
+  if (data.length >= 4 && !memcmp(data.bytes, "MTLB", 4)) return [[ApxLibrary alloc] initWithCompiled:data name:path.lastPathComponent error:error];
+  NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  if (text) return [[ApxLibrary alloc] initWithSource:text options:nil error:error];
+  return [[ApxLibrary alloc] initWithCompiled:data name:path.lastPathComponent error:error];
 }
 - (id<MTLLibrary>)newDefaultLibrary { return [self newDefaultLibraryWithBundle:NSBundle.mainBundle error:NULL]; }
 - (id<MTLLibrary>)newDefaultLibraryWithBundle:(NSBundle *)bundle error:(NSError **)error {

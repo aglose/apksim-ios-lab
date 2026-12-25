@@ -332,7 +332,7 @@ ObjcClass *objc_lookUpClass(const char *name) {
   void **slot = named_slot(&classes, name, 'C');
   ObjcClass *c = slot ? *slot : NULL;
   UNLOCK();
-  return c;
+  return c || !apx_metal_class(name) ? c : objc_lookUpClass(name);
 }
 static void objc_setHook_getClass(GetClassHook hook, GetClassHook *old) {
   *old = get_class_hook;

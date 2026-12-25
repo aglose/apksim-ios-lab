@@ -6,7 +6,7 @@
 
 host        runtime/*.c, *.S and the shared control server -> build/apksim-ios-linux. Natively on arm64 with cc; elsewhere
             with clang and APKSIM_ARM64_SYSROOT (a copy of the Dockerfile's dev stage /usr).
-frameworks  frameworks/**/*.m -> build/ApksimKit.dylib, and build/sdk.tbd (what apps link against): every symbol of the
+frameworks  frameworks/**/*.m -> build/ApksimKit.dylib and, of System/Metal, build/Metal.dylib, and build/sdk.tbd (what apps link against): every symbol of the
             dylib and of the host. An app that uses something missing fails to link, by name.
 cxx         LLVM's libc++ and libc++abi, fetched by cxx/fetch.py -> build/libc++.1.dylib, for apps with C++ in them.
 swift       swift/build.py: Swift's libraries and overlays -> build/swift/lib, from sources that swift/fetch.py gets.
@@ -171,16 +171,20 @@ def build_frameworks():
                 # and its initializers do not chain as those of an app's subclass have to.
                 "-Wno-nonnull", "-Wno-objc-designated-initializers"]
 
-    objs = compile_all(srcs, OUT / "frameworks", flags, key)
-    lib = OUT / "ApksimKit.dylib"
-    rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
-                    "-undefined", "dynamic_lookup", "-install_name", "/System/Library/Frameworks/UIKit.framework/UIKit",
-                    "-o", lib, *objs])
-    if rc:
-        sys.exit("build.py: frameworks link failed\n" + text)
-    host = host_symbols()
-    defined = nm(lib, "--defined-only", "--extern-only")
-    missing = sorted(s for s in nm(lib, "--undefined-only") - host if not s.startswith("_cairo_"))
+    objs = dict(zip(srcs, compile_all(srcs, OUT / "frameworks", flags, key)))
+    lib, metal = OUT / "ApksimKit.dylib", OUT / "Metal.dylib"  # the runner loads the second one when an app asks for it
+    host, defined, wanted = host_symbols(), set(), set()
+    for out, framework, its in ((lib, "UIKit", False), (metal, "Metal", True)):
+        rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
+                        "-undefined", "dynamic_lookup", "-install_name", f"/System/Library/Frameworks/{framework}.framework/{framework}",
+                        "-o", out, *(o for p, o in objs.items() if (p.parent.name == "Metal") == its)])
+        if rc:
+            sys.exit("build.py: frameworks link failed\n" + text)
+        if not its and any(re.match(r"_(OBJC_CLASS_\$_)?(MTL|MTK|CAMetal|CVMetal)", s) for s in nm(out, "--undefined-only")):
+            print("build.py: WARNING: the frameworks use Metal, which every app would load with them", file=sys.stderr)
+        defined |= nm(out, "--defined-only", "--extern-only")
+        wanted |= nm(out, "--undefined-only")
+    missing = sorted(s for s in wanted - host - defined if not s.startswith("_cairo_"))
     modules = (SDK / "module.modulemap").read_text()
     for d in sorted(SDK.iterdir()):
         if (d / f"{d.name}.h").exists() and d.name[0].isupper() and f"module {d.name} " not in modules:
@@ -193,7 +197,7 @@ def build_frameworks():
         "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\n"
         "install-name:    '/System/Library/Frameworks/UIKit.framework/UIKit'\n"
         f"exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
-    print(f"built {lib} ({len(defined)} symbols, {len(host)} from the host)")
+    print(f"built {lib} and {metal.name} ({len(defined)} symbols, {len(host)} from the host)")
 
 
 def load(path):
@@ -381,8 +385,9 @@ def build_app(folder):
     res = folder / "Resources"
     if res.is_dir():
         shutil.copytree(res, stage, dirs_exist_ok=True)
-    for p in folder.glob("*.metal"):  # what Xcode compiles into default.metallib goes along as text
-        shutil.copy(p, stage)
+    shaders = sorted(folder.glob("*.metal"))
+    if shaders:  # Xcode compiles them into default.metallib; here that is their text, which the runner compiles
+        (stage / "default.metallib").write_text("\n".join(p.read_text() for p in shaders))
     if (folder / "resources.py").exists():
         load(folder / "resources.py").build(stage, load(HERE / "tests/tools/make_nib.py"), load(HERE / "tests/tools/make_car.py"),
                                             *([third.src] if third else []))

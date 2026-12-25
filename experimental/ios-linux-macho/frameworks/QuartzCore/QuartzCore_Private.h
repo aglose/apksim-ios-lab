@@ -147,6 +147,12 @@ extern void (*ApxCAPrepareLayout)(CALayer *root);
 extern void (*ApxCADidCommit)(void);
 // Draws the roots into a cairo context scaled to device pixels.
 // Whether the renderer does all of them, see "Effects" there.
+// An effect that somebody else computes: a shader of SwiftUI's (Metal). `pixels` are premultiplied, 0xAARRGGBB; `matrix` takes the layer's
+// coordinates to those of the picture.
+@protocol ApxPictureFilter
+- (void)_apxFilter:(uint32_t *)pixels width:(int)width height:(int)height row:(size_t)row matrix:(CGAffineTransform)matrix bounds:(CGRect)bounds;
+- (CGSize)_apxReach;  // how far out of the layer it may draw
+@end
 BOOL ApxCAKnowsFilters(NSArray *filters);
 BOOL ApxCAKnowsCompositing(id filter);
 void ApxCARenderRoots(cairo_t *cr, double scale);

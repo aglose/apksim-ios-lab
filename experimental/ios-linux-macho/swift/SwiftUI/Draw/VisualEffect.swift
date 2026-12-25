@@ -13,6 +13,7 @@ public protocol VisualEffect: Sendable, Animatable {
 }
 public enum _ApxVisualStep: Sendable {
   case opacity(Double), offset(CGSize), scale(CGSize, UnitPoint), rotation(Double, UnitPoint), turn(Double, SIMD3<Double>, UnitPoint, CGFloat, CGFloat), blur(CGFloat), matrix([Double])
+  case shader(Shader, Shader.UsageType, CGSize, Bool)
 }
 extension VisualEffect { public static func _apxPart(_ e: Self) -> [_ApxVisualStep] { _apxGap("the visual effect \(Self.self)"); return [] } }
 public struct EmptyVisualEffect: VisualEffect {
@@ -66,6 +67,7 @@ extension _ApxEffect {
         t = CATransform3DConcat(t, around(a, CATransform3DConcat(m, eye)))
       case .blur(let r): if r > 0 { filters.append([1, Double(r)]) }
       case .matrix(let m): filters.append(_ApxColorMatrix(m: m).filter)
+      case .shader(let s, let use, let reach, let isEnabled): if isEnabled, let f = s.effect(e, use, reach: reach) { filters.append(f) }
       }
     }
     ui.alpha = CGFloat(alpha); ui.layer.transform = t; ui.layer.filters = filters.isEmpty ? nil : filters

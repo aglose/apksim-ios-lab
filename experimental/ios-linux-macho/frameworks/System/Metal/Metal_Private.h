@@ -88,11 +88,15 @@ NSString *ApxTextureFault(MTLTextureDescriptor *d);  // why there can be no such
 
 // ---- Shaders ----
 #include "gpu_msl.h"
+#include "gpu_air.h"
 @interface ApxLibrary : NSObject <MTLLibrary> {
  @package
   MtLibrary *_l;
+  AirLibrary *_air;  // instead of it, when Xcode compiled the library
 }
 - (instancetype)initWithSource:(NSString *)source options:(MTLCompileOptions *)options error:(NSError **)error;
+- (instancetype)initWithCompiled:(NSData *)data name:(NSString *)name error:(NSError **)error;
+- (id<MTLFunction>)_apxFunction:(NSString *)name values:(MTLFunctionConstantValues *)values error:(NSError **)error;
 @end
 @interface ApxFunction : NSObject <MTLFunction> {
  @package

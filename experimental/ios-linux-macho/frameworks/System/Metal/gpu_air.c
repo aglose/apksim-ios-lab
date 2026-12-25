@@ -11,6 +11,7 @@
 
 typedef struct {
   char *name;
+  int kind;                       // the number after TYPE: 4 of visible functions
   const uint8_t *bytes; size_t length;
   LlModule *module;
   int body;                       // which function of the module
@@ -66,6 +67,7 @@ AirLibrary *apxa_open(const void *from, size_t length, char **why) {
       const uint8_t *v = q + 6;
       if (n > (uint64_t)(stop - v)) break;
       if (!memcmp(q, "NAME", 4) && n && !v[n - 1] && !e.name) e.name = strdup((const char *)v);
+      if (!memcmp(q, "TYPE", 4) && n == 1) e.kind = v[0];
       if (!memcmp(q, "OFFT", 4) && n >= 24) at = number(v + 16, 8);
       if (!memcmp(q, "MDSZ", 4) && n >= 8) e.length = number(v, 8);
       q = v + n;
@@ -88,6 +90,7 @@ void apxa_release(AirLibrary *l) {
 }
 int apxa_functions(const AirLibrary *l) { return l->n; }
 const char *apxa_name(const AirLibrary *l, int k) { return l->entries[k].name; }
+bool apxa_known(const AirLibrary *l, int k) { return l->entries[k].kind == 4; }
 
 // ---- What a function is ----
 static const char *text(const LlModule *m, int id) { const char *s = id < 0 ? NULL : apxl_string(m, id); return s ? s : ""; }
@@ -289,6 +292,7 @@ static bool alone(Entry *e, GxProgram *p, Work *w, char **why) {  // a visible f
       apxg_bind(p, GX_IN_ARGUMENT, (uint32_t)total, s[q].bits > 32, class_of(s[q]), args[total]);
     }
   }
+  e->info.numbers = total;
   int gives = apxl_parameter(m, e->body, -1, &s);
   if (gives < 0 || gives > 64) { *why = strdup("its result is too large"); return false; }
   if (!apxl_translate(m, e->body, p, args, result, known, w, why)) return false;

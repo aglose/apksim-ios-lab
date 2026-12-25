@@ -2462,7 +2462,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
   if (f->stage == 5) {  // called by itself: its numbers one after the other
     for (int k = 0, at = 0; k < n; k++) {
       Val v = variable(g, params[k].m.name, params[k].m.type), from = v.where == V_COLUMNS ? v : fresh(g, v.type);
-      for (int c = 0; c < v.type->nflat; c++, at++) { const MtType *e = v.type->flat[c].type; apxg_bind(g->p, GX_IN_ARGUMENT, (uint32_t)at, is_wide(e), class_of(e), from.r[c]); }
+      for (int c = 0; c < v.type->nflat; c++, at++) { const MtType *e = v.type->flat[c].type; apxg_bind(g->p, GX_IN_ARGUMENT, (uint32_t)at, is_wide(e), class_of(e), from.r[c]); info->numbers = at + 1; }
       if (v.where != V_COLUMNS) assign(g, v, from);
       declare(g, params[k].m.name, v);
     }

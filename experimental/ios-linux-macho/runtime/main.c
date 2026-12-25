@@ -1044,6 +1044,8 @@ int main(int argc, char **argv) {
   if (!kit) { snprintf(path, sizeof path, "%s/ApksimKit.dylib", exe); kit = strdup(path); }
   snprintf(path, sizeof path, "%s/libc++.1.dylib", exe);
   apx_set_param("cxxLibrary", getenv("APKSIM_IOS_CXX") ? getenv("APKSIM_IOS_CXX") : path);
+  snprintf(path, sizeof path, "%s/Metal.dylib", exe);
+  apx_set_param("metalLibrary", getenv("APKSIM_IOS_METAL") ? getenv("APKSIM_IOS_METAL") : path);
   snprintf(path, sizeof path, "%s/swift/lib", exe);
   apx_set_param("swiftLibraries", getenv("APKSIM_IOS_SWIFT") ? getenv("APKSIM_IOS_SWIFT") : path);
   snprintf(path, sizeof path, "%s/%s", bundle, exec);
