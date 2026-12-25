@@ -147,17 +147,22 @@ struct Counts: View { @State var n = 0; var body: some View { Button("count \(n)
 /// Many rows, of which one changes.
 struct Scale: View {
     @State var changed = 0
+    @State var all = 0
     var body: some View {
         VStack(spacing: 0) {
-            Button("change \(changed)") {
-                let start = Date()
-                changed += 1
-                CATransaction.flush()
-                NSLog("%@", "changed one in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+            HStack {
+                Button("change \(changed)") { time("one") { changed += 1 } }
+                Button("all \(all)") { time("all") { all += 1 } }
             }
-            ForEach(0..<1000) { i in Row(n: i, mark: i == 3 ? changed : 0).equatable() }
+            ForEach(0..<1000) { i in Row(n: i, mark: i == 3 ? changed : all).equatable() }
         }
         .frame(height: 500, alignment: .top)
+    }
+    func time(_ what: String, _ change: () -> Void) {
+        let start = Date()
+        change()
+        CATransaction.flush()
+        NSLog("%@", "changed \(what) in \(Date().timeIntervalSince(start) * 1000) ms")
     }
 }
 struct Row: View, Equatable { let n: Int, mark: Int; var body: some View { HStack(spacing: 4) { Text("row \(n)"); Text("mark \(mark)") } } }

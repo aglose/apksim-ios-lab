@@ -84,14 +84,22 @@ void check_snapshot(void) {
 
   // Many items: each mutation is about what it touches, and finding an index is quick.
   s = [[NSDiffableDataSourceSnapshot alloc] init];
-  NSMutableArray *many = [NSMutableArray array];
-  for (int i = 0; i < 5000; i++) [many addObject:@(i)];
+  // The time for one index is compared with that in a small snapshot, as nobody knows how fast the machine is.
   [s appendSectionsWithIdentifiers:@[ @"A" ]];
-  [s appendItemsWithIdentifiers:many];
-  NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
-  long sum = 0;
-  for (int i = 0; i < 5000; i++) sum += [s indexOfItemIdentifier:@(i)];
-  INT(sum, 5000L * 4999 / 2);
-  double took = NSProcessInfo.processInfo.systemUptime - start;
-  report(took < 2, __FILE__, __LINE__, "5000 indexes", F(@"took %.1f s", took));
+  double few = 0, much = 0;
+  for (int n = 500; n <= 8000; n *= 16) {
+    NSMutableArray *many = [NSMutableArray array];
+    for (int i = (int)s.numberOfItems; i < n; i++) [many addObject:@(i)];
+    [s appendItemsWithIdentifiers:many];
+    double best = INFINITY;
+    for (int again = 0; again < 5; again++) {
+      NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
+      long sum = 0;
+      for (int i = 0; i < n; i++) sum += [s indexOfItemIdentifier:@(i)];
+      best = MIN(best, (NSProcessInfo.processInfo.systemUptime - start) / n);
+      INT(sum, (long)n * (n - 1) / 2);
+    }
+    if (n == 500) few = best; else much = best;
+  }
+  report(much < 5 * few, __FILE__, __LINE__, "8000 indexes", F(@"%.2f us for one of 500, %.2f us for one of 8000", few * 1e6, much * 1e6));
 }

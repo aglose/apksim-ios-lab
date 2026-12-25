@@ -11,34 +11,30 @@ extension PlottableProjection {
   public static func value(_ labelKey: LocalizedStringKey, _ value: DataValue) -> PlottableProjection<DataElement, DataValue> { let l = Text(labelKey); return .init { _ in Field(l, value.datum) } }
   public static func value(_ labelKey: LocalizedStringKey, _ start: KeyPath<DataElement, DataValue>, _ end: KeyPath<DataElement, DataValue>) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = Text(labelKey); return .init { Field(l, $0[keyPath: start].datum, to: $0[keyPath: end].datum) } }
   public static func value(_ labelKey: LocalizedStringKey, _ start: DataValue, _ end: DataValue) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = Text(labelKey); return .init { _ in Field(l, start.datum, to: end.datum) } }
-  public static func value(_ labelKey: LocalizedStringKey, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = Text(labelKey); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  public static func value(_ labelKey: LocalizedStringKey, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = Text(labelKey); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ labelKey: LocalizedStringKey, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = Text(labelKey); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ labelKey: LocalizedStringKey, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = Text(labelKey); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
   @_disfavoredOverload public static func value(_ label: some StringProtocol, _ value: KeyPath<DataElement, DataValue>) -> PlottableProjection<DataElement, DataValue> { let l = Text(label); return .init { Field(l, $0[keyPath: value].datum) } }
   @_disfavoredOverload public static func value(_ label: some StringProtocol, _ value: DataValue) -> PlottableProjection<DataElement, DataValue> { let l = Text(label); return .init { _ in Field(l, value.datum) } }
   @_disfavoredOverload public static func value(_ label: some StringProtocol, _ start: KeyPath<DataElement, DataValue>, _ end: KeyPath<DataElement, DataValue>) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = Text(label); return .init { Field(l, $0[keyPath: start].datum, to: $0[keyPath: end].datum) } }
   @_disfavoredOverload public static func value(_ label: some StringProtocol, _ start: DataValue, _ end: DataValue) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = Text(label); return .init { _ in Field(l, start.datum, to: end.datum) } }
-  @_disfavoredOverload public static func value(_ label: some StringProtocol, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = Text(label); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ label: some StringProtocol, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = Text(label); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ label: some StringProtocol, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = Text(label); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ label: some StringProtocol, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = Text(label); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
   @_disfavoredOverload public static func value(_ label: Text, _ value: KeyPath<DataElement, DataValue>) -> PlottableProjection<DataElement, DataValue> { let l = label; return .init { Field(l, $0[keyPath: value].datum) } }
   @_disfavoredOverload public static func value(_ label: Text, _ value: DataValue) -> PlottableProjection<DataElement, DataValue> { let l = label; return .init { _ in Field(l, value.datum) } }
   @_disfavoredOverload public static func value(_ label: Text, _ start: KeyPath<DataElement, DataValue>, _ end: KeyPath<DataElement, DataValue>) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = label; return .init { Field(l, $0[keyPath: start].datum, to: $0[keyPath: end].datum) } }
   @_disfavoredOverload public static func value(_ label: Text, _ start: DataValue, _ end: DataValue) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = label; return .init { _ in Field(l, start.datum, to: end.datum) } }
-  @_disfavoredOverload public static func value(_ label: Text, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = label; return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ label: Text, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = label; return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ label: Text, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = label; return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ label: Text, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = label; return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
   @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ value: KeyPath<DataElement, DataValue>) -> PlottableProjection<DataElement, DataValue> { let l = Text(labelResource); return .init { Field(l, $0[keyPath: value].datum) } }
   @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ value: DataValue) -> PlottableProjection<DataElement, DataValue> { let l = Text(labelResource); return .init { _ in Field(l, value.datum) } }
   @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ start: KeyPath<DataElement, DataValue>, _ end: KeyPath<DataElement, DataValue>) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = Text(labelResource); return .init { Field(l, $0[keyPath: start].datum, to: $0[keyPath: end].datum) } }
   @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ start: DataValue, _ end: DataValue) -> PlottableProjection<DataElement, DataValue> where DataValue: Comparable { let l = Text(labelResource); return .init { _ in Field(l, start.datum, to: end.datum) } }
-  @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = Text(labelResource); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue == Date { let l = Text(labelResource); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = Text(labelResource); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
-  @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> where DataValue.PrimitivePlottable == Date { let l = Text(labelResource); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
+}
+extension PlottableProjection where DataValue.PrimitivePlottable == Date {
+  public static func value(_ labelKey: LocalizedStringKey, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = Text(labelKey); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
+  @_disfavoredOverload public static func value(_ label: some StringProtocol, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = Text(label); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
+  @_disfavoredOverload public static func value(_ label: Text, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = label; return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
+  @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ date: KeyPath<DataElement, DataValue>, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = Text(labelResource); return .init { Field(l, $0[keyPath: date].datum, unit: unit, calendar) } }
+}
+extension PlottableProjection where DataValue == Date {
+  public static func value(_ labelKey: LocalizedStringKey, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = Text(labelKey); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
+  @_disfavoredOverload public static func value(_ label: some StringProtocol, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = Text(label); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
+  @_disfavoredOverload public static func value(_ label: Text, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = label; return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
+  @_disfavoredOverload public static func value(_ labelResource: LocalizedStringResource, _ date: DataValue, unit: Calendar.Component, calendar: Calendar? = nil) -> PlottableProjection<DataElement, DataValue> { let l = Text(labelResource); return .init { _ in Field(l, date.datum, unit: unit, calendar) } }
 }
 
 public struct MarkDimensions<DataElement>: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral {
@@ -105,7 +101,7 @@ extension VectorizedChartContent {
   let data: Data, mark: (Data.Element) -> Mark
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { collectMany(content.data, content.mark, inputs) }
 }
-@MainActor @preconcurrency public struct BarPlot<Content> { let content: Content }
+public struct BarPlot<Content> { let content: Content }
 extension BarPlot: ChartContent where Content: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { Content._collectChartContent(content: content.content, inputs: inputs) }
@@ -153,7 +149,7 @@ extension BarPlot {
   let data: Data, mark: (Data.Element) -> Mark
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { collectMany(content.data, content.mark, inputs) }
 }
-@MainActor @preconcurrency public struct RectanglePlot<Content> { let content: Content }
+public struct RectanglePlot<Content> { let content: Content }
 extension RectanglePlot: ChartContent where Content: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { Content._collectChartContent(content: content.content, inputs: inputs) }
@@ -207,7 +203,7 @@ extension RectanglePlot {
   let data: Data, mark: (Data.Element) -> Mark
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { collectMany(content.data, content.mark, inputs) }
 }
-@MainActor @preconcurrency public struct RulePlot<Content> { let content: Content }
+public struct RulePlot<Content> { let content: Content }
 extension RulePlot: ChartContent where Content: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { Content._collectChartContent(content: content.content, inputs: inputs) }
@@ -252,7 +248,7 @@ extension RulePlot {
   let data: Data, mark: (Data.Element) -> Mark
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { collectMany(content.data, content.mark, inputs) }
 }
-@MainActor @preconcurrency public struct PointPlot<Content> { let content: Content }
+public struct PointPlot<Content> { let content: Content }
 extension PointPlot: ChartContent where Content: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { Content._collectChartContent(content: content.content, inputs: inputs) }
@@ -282,7 +278,7 @@ extension PointPlot {
   let data: Data, mark: (Data.Element) -> Mark
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { collectMany(content.data, content.mark, inputs) }
 }
-@MainActor @preconcurrency public struct LinePlot<Content> { let content: Content }
+public struct LinePlot<Content> { let content: Content }
 extension LinePlot: ChartContent where Content: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { Content._collectChartContent(content: content.content, inputs: inputs) }
@@ -303,7 +299,7 @@ extension LinePlot {
   let data: Data, mark: (Data.Element) -> Mark
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { collectMany(content.data, content.mark, inputs) }
 }
-@MainActor @preconcurrency public struct AreaPlot<Content> { let content: Content }
+public struct AreaPlot<Content> { let content: Content }
 extension AreaPlot: ChartContent where Content: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { Content._collectChartContent(content: content.content, inputs: inputs) }
@@ -336,7 +332,7 @@ extension AreaPlot {
   let data: Data, mark: (Data.Element) -> Mark
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { collectMany(content.data, content.mark, inputs) }
 }
-@MainActor @preconcurrency public struct SectorPlot<Content> { let content: Content }
+public struct SectorPlot<Content> { let content: Content }
 extension SectorPlot: ChartContent where Content: ChartContent {
   public typealias Body = Never
   public static func _collectChartContent(content: Self, inputs: _ChartContentCollectInputs) -> _ChartContentCollectOutputs { Content._collectChartContent(content: content.content, inputs: inputs) }

@@ -3,6 +3,7 @@ import os
 import re
 
 SLOW = float(os.environ.get("APKSIM_TEST_SLOW", 1))
+LESS = 5
 
 
 def check(app):
@@ -32,11 +33,19 @@ def check(app):
     page("Fit", "short")
     fit(app, box, near)
     page("Scale", "row 3")
-    app.tap_text("change 0")
-    app.wait_text("change 1")
-    app.wait_text("mark 1")
-    took = int(app.wait_for("the time that it took", lambda: [m for m in map(re.compile(r"changed one in (\d+) ms").search, app.log) if m])[0][1])
-    app.expect(took < 200 * SLOW, f"one of 1000 rows took {took} ms")
+    # One of a thousand rows costs little beside all of them, however fast the machine is; the time alone is only a stop.
+    took = lambda what: [float(m[1]) for m in map(re.compile(rf"changed {what} in ([\d.]+) ms").search, app.log) if m]
+    for n in range(4):
+        app.tap_text(f"change {n}")
+        app.wait_text(f"change {n + 1}")
+        app.wait_text(f"mark {n + 1}")
+        app.tap_text(f"all {n}")
+        app.wait_text(f"all {n + 1}", 60)
+        one, every = min(took("one")), min(took("all"))
+        if n and one * LESS < every:
+            break
+    print(f"one of 1000 rows took {one:.0f} ms, all of them {every:.0f} ms")
+    app.expect(one * LESS < every and one < 5000 * SLOW, f"one of 1000 rows took {one:.0f} ms, all of them {every:.0f} ms")
 
 
 def places(app, box, near):
