@@ -6,4 +6,3 @@ _$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvpM
 _$s7SwiftUI22PaletteSelectionEffectVMa
 _$s7SwiftUI22PaletteSelectionEffectVMn
 _$s7SwiftUI4TextV8ModifierOMn
-# Xcode 27.2's probe asks whether two anchors are equal. To be added with the anchors themselves, which are stand-ins.
