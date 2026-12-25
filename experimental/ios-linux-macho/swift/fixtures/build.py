@@ -35,8 +35,12 @@ DEBUG = ("Counter", "Layouts")
 PROBE = "LayoutProbe"
 ANY_VERSION = ("MetalNumbers",)  # it only reads numbers, those of a newer system too
 
-# Shaders in an older version of the language, as engines have them: one text (ShaderOld) in three ways. Flutter's build uses the last one.
-METAL_FLAGS = {"ShaderOld": "-std=ios-metal1.2", "ShaderOld21": "-std=ios-metal2.1", "ShaderOld11": "-std=ios-metal1.2 -mios-version-min=11.0"}
+# Shaders in an older version of the language, as engines have them: one text (ShaderOld) in three ways.
+METAL_FLAGS = {"ShaderOld": "-std=ios-metal1.2", "ShaderOld21": "-std=ios-metal2.1", "ShaderOld11": "-std=ios-metal1.2"}
+# And for older systems, for which calls take another form. Xcode gives the compiler its own deployment target, whatever MTL_COMPILER_FLAGS say, so
+# these are compiled beside it, with the flags of Flutter's public build (impeller/tools/metal_library.py). The first becomes default.metallib,
+# the others iosN.metallib.
+METAL_SYSTEMS = {"ShaderOld11": (11, 12, 13, 14)}
 
 
 def project(folder):
@@ -182,6 +186,15 @@ def build(xcodeproj, name, configuration, target, out, label, *settings):
     raise RuntimeError("\n  ".join(["it does not build:", *lines[:40]]))
 
 
+def for_older_systems(name, app):
+    for system in METAL_SYSTEMS.get(name, ()):
+        to = app / ("default.metallib" if system == METAL_SYSTEMS[name][0] else f"ios{system}.metallib")
+        r = subprocess.run(["xcrun", "-sdk", "iphoneos", "metal", "-Oz", "-ffast-math", METAL_FLAGS[name], f"-mios-version-min={system}.0", "-o", to, *sorted((HERE / name).glob("*.metal"))],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if r.returncode:
+            raise RuntimeError(f"its shaders for iOS {system}: {r.stdout}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("apps", nargs="*", metavar="NAME", help=", ".join(APPS))
@@ -208,6 +221,7 @@ def main():
                 label = f"{name}-ios{target.removesuffix('.0')}{kind}"
                 try:
                     built = build(xcodeproj, name, configuration, target, a.out, label, *(["ENABLE_DEBUG_DYLIB=YES"] if split else []))
+                    for_older_systems(name, built)
                     info = plistlib.loads((built / "Info.plist").read_bytes())
                     pack(built, a.out / f"{label}.ipa", (f"{name}.debug.dylib", "__preview.dylib") if split else ())
                     print(f"{label}: {(a.out / f'{label}.ipa').stat().st_size >> 10} KB, SDK {info.get('DTSDKName')}, Xcode {info.get('DTXcode')}", flush=True)
