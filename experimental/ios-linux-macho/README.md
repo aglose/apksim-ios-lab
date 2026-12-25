@@ -229,8 +229,9 @@ The Objective-C checks need no Swift libraries.
 - **Network** has path monitoring, TCP connections (with TLS as a client), listeners and connected UDP. CheckNW sends data both ways
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
-  an idle connection is up to the caller. A listener with TLS, DTLS, protocol framers and UDP listeners are refused, each with a gap. Like the
-  app's own sockets, an `NWConnection` does not go through `--ios-net-proxy`.
+  an idle connection is up to the caller. A listener with TLS, DTLS, protocol framers and UDP listeners are refused, each with a gap. An
+  `NWConnection` over TCP asks the proxy of `--ios-net-proxy` for a tunnel (`CONNECT`, names are left to the proxy), unless it goes to this device or to a
+  Bonjour service; one over UDP and the app's own sockets do not. UNDOCUMENTED: that a refused tunnel is ECONNREFUSED.
 - **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
   The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no

@@ -50,7 +50,8 @@ def check(app):
             results(other)
         finally:
             other.close()
-    for place in f"localhost:{tls}", f"allowed.test:{port}":
+    for place in f"localhost:{tls}", f"allowed.test:{port}", f"network.test:{port}", f"none.test:{port}", f"other.test:{tls}":
         app.expect(f"CONNECT {place}" in asked, f"the proxy got {asked}")
+    app.expect(f"CONNECT 127.0.0.1:{port}" not in asked, "loopback went by the proxy")
     app.expect(("/pings", "a pong") in seen, "the flood of pings has no answer")
     app.expect(seen.count(("/empties", "stalled")) == 2, f"empty messages were taken without an end: {[w for p, w in seen if p == '/empties']}")

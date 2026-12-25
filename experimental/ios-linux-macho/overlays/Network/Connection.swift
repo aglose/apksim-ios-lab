@@ -5,6 +5,8 @@ import Darwin
 @_silgen_name("apx_nw_socket")
 private func nwSocket(_ host: UnsafePointer<CChar>, _ port: Int32, _ listener: Int32, _ datagram: Int32,
                       _ reuse: Int32, _ version: Int32) -> Int32
+@_silgen_name("apx_nw_proxy") private func nwProxy(_ to: UnsafePointer<CChar>, _ host: UnsafeMutablePointer<CChar>, _ capacity: Int) -> Int32
+@_silgen_name("apx_nw_tunnel") private func nwTunnel(_ fd: Int32, _ host: UnsafePointer<CChar>, _ port: Int32, _ milliseconds: Int32) -> Int32
 @_silgen_name("apx_nw_error") private func nwError(_ fd: Int32) -> Int32
 @_silgen_name("apx_nw_accept") func nwAccept(_ fd: Int32) -> Int32
 @_silgen_name("apx_nw_address") private func nwAddress(_ fd: Int32, _ peer: Int32, _ host: UnsafeMutablePointer<CChar>) -> Int32
@@ -25,6 +27,7 @@ extension NWEndpoint {
         guard port >= 0 else { return nil }
         return .hostPort(host: Host(String(cString: text)), port: Port(rawValue: UInt16(port))!)
     }
+    private var isService: Bool { if case .service = self { true } else { false } }
     /// Where a connection to it goes. For an address of the web: its host, and its port or the one of its scheme.
     var place: NWEndpoint {
         switch self {
@@ -37,7 +40,9 @@ extension NWEndpoint {
         default: return self
         }
     }
-    func open(_ p: NWParameters, listener: Bool) -> Int32 {
+    /// `tunnel`: set when the socket goes to the proxy of `--ios-net-proxy`, which is still to be asked for the place. Services of the local
+    /// network and this device are reached without it.
+    func open(_ p: NWParameters, listener: Bool, tunnel: UnsafeMutablePointer<Bool>? = nil) -> Int32 {
         guard p.supported(listener: listener) else { return -ENOTSUP }
         let place = place
         if case .service = place { return -EHOSTUNREACH }
@@ -51,6 +56,14 @@ extension NWEndpoint {
         }
         let name = host.debugDescription
         guard !name.isEmpty && !name.utf8.contains(0) else { return -EINVAL }
+        if let tunnel, !p.datagram, !isService {
+            var at = [CChar](repeating: 0, count: 256)
+            let to = nwProxy(name, &at, at.count)
+            if to != 0 {
+                tunnel.pointee = true
+                return to < 0 ? to : nwSocket(at, to, 0, 0, 0, 0)
+            }
+        }
         return nwSocket(name, Int32(port.rawValue), listener ? 1 : 0, p.datagram ? 1 : 0,
                         p.allowLocalEndpointReuse ? 1 : 0, p.version == .v6 ? 6 : p.version == .v4 ? 4 : 0)
     }
@@ -143,7 +156,8 @@ public final class NWConnection {
     private func prepare() {
         update(.preparing)
         if inbound { connected(); return }
-        fd = endpoint.open(parameters, listener: false)
+        tunnelled = false
+        fd = endpoint.open(parameters, listener: false, tunnel: &tunnelled)
         if fd < 0 {
             let error = NWError(-fd)
             if error == .posix(.ENETUNREACH) { update(.waiting(error)) }
@@ -175,16 +189,19 @@ public final class NWConnection {
         writer = source
         source.resume()
     }
-    /// The socket has its peer. TLS and a web socket's handshake come before the app hears of it.
+    private var tunnelled = false
+    /// The socket has its peer, or the proxy. The proxy's tunnel, TLS and a web socket's handshake come before the app hears of it.
     private func connected() {
         writer?.cancel()
         writer = nil
-        guard parameters.tlsOptions != nil, !inbound else { return secured() }
-        guard case .hostPort(let host, _) = endpoint.place else { return fail(.posix(.EINVAL)) }
+        let secure = parameters.tlsOptions != nil, tunnelled = tunnelled
+        guard secure || tunnelled, !inbound else { return secured() }
+        guard case .hostPort(let host, let port) = endpoint.place else { return fail(.posix(.EINVAL)) }
         let fd = self.fd, limit = parameters.timeout > 0 ? parameters.timeout : 60
         DispatchQueue.global().async {  // it waits for the other side
             var error: Int32 = 0
-            let tls = tlsOpen(fd, host.debugDescription, 2, Int32(clamping: limit * 1000), nil, nil, &error)
+            let refusal = tunnelled ? nwTunnel(fd, host.debugDescription, Int32(port.rawValue), Int32(clamping: limit * 1000)) : 0
+            let tls = refusal != 0 || !secure ? nil : tlsOpen(fd, host.debugDescription, 2, Int32(clamping: limit * 1000), nil, nil, &error)
             self.io.async {
                 guard self.state == .preparing else {  // cancelled: the socket was left for here
                     tlsClose(tls)
@@ -192,7 +209,9 @@ public final class NWConnection {
                     return
                 }
                 self.securing = false
+                if refusal != 0 { return self.fail(NWError(refusal)) }
                 guard let tls else {
+                    if !secure { return self.secured() }
                     // UNDOCUMENTED: which code. These are errSSLXCertChainInvalid and errSSLPeerHandshakeFail.
                     return self.fail(error == -1001 ? .posix(.ETIMEDOUT) : .tls((-1204 ... -1201).contains(error) ? -9807 : -9824))
                 }
