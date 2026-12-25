@@ -8,9 +8,45 @@ ARGS = ["--biometrics", "auto"]
 
 
 def check(app):
+    snippets(app)
     editor(app)
     others(app)
     documents(app)
+
+
+def snippets(app):
+    """What an intent shows, by the runner's `intent` command."""
+    def ends(answer):
+        app.wait_for(answer, lambda: app.cmd("intent result") == answer)
+    app.cmd("intent ShowText")
+    app.wait_text("Some example text.")
+    app.wait_text("Said beside it.")
+    app.no_text("Said without a view.")
+    app.settle()
+    app.shot("snippet")
+    app.tap_text("Done")
+    ends("ok value: 3 dialog: Said without a view. view")
+    app.no_text("Some example text.")
+    app.cmd("intent ShowTwo")
+    app.wait_text("what it will be")
+    app.tap_text("Go")
+    app.wait_text("another view")
+    app.wait_text("one view")
+    app.no_text("what it will be")
+    app.tap_text("Done")
+    ends("ok view")
+    app.cmd("intent ShowLikes")
+    app.wait_text("Dune has 0 likes")
+    app.tap_text("Like it")
+    app.wait_text("Dune has 1 likes")
+    app.tap_text("Like it")
+    app.wait_text("Dune has 2 likes")
+    app.expect(app.cmd("intent result") == "running", "the card is still there")
+    app.settle()
+    app.shot("snippet-likes")
+    app.tap_text("Done")
+    ends("ok dialog: Its likes. view of LikesView")
+    app.expect(app.cmd("intent").split()[:4] == ["Like", "LikeLater", "LikesView(of)", "ShowLikes"], app.cmd("intent"))
 
 
 def editor(app):

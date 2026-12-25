@@ -1,5 +1,6 @@
 // What came to SwiftUI late or was left for last: an editor of an AttributedString, an exporter of items, events of all fingers, elements that
 // nobody sees, and documents that are stores of SwiftData.
+import AppIntents
 import AuthenticationServices
 import CoreTransferable
 import Observation
@@ -28,6 +29,45 @@ struct Pages: App {
       }
     }
   }
+}
+
+// MARK: What intents show
+
+@MainActor final class Likes { static let shared = Likes(); var count = 0 }
+struct ShowText: AppIntent {
+  static let title: LocalizedStringResource = "Show Text"
+  func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog & ShowsSnippetView {
+    .result(value: 3, dialog: IntentDialog(full: "Said without a view.", supporting: "Said beside it."), view: Text("Some example text.").font(.title))
+  }
+}
+struct ShowTwo: AppIntent {
+  static let title: LocalizedStringResource = "Show Two"
+  func perform() async throws -> some IntentResult & ShowsSnippetView {
+    try await requestConfirmation(result: .result(dialog: "Two of them?") { Text("what it will be") }, confirmationActionName: .go)
+    return .result { Text("one view"); Text("another view") }
+  }
+}
+struct Like: AppIntent {
+  static let title: LocalizedStringResource = "Like"
+  func perform() async throws -> some IntentResult { await MainActor.run { Likes.shared.count += 1 }; return .result() }
+}
+struct LikesView: SnippetIntent {
+  static let title: LocalizedStringResource = "Likes"
+  @Parameter(title: "Of") var of: String
+  init() {}
+  init(of: String) { self.of = of }
+  func perform() async throws -> some IntentResult & ShowsSnippetView {
+    let n = await Likes.shared.count
+    return .result(view: VStack { Text("\(of) has \(n) likes"); Button("Like it", intent: Like()) })
+  }
+}
+struct ShowLikes: AppIntent {
+  static let title: LocalizedStringResource = "Show Likes"
+  func perform() async throws -> some IntentResult & ShowsSnippetIntent & ProvidesDialog { .result(dialog: "Its likes.", snippetIntent: LikesView(of: "Dune")) }
+}
+struct LikeLater: AppIntent {
+  static let title: LocalizedStringResource = "Like Later"
+  func perform() async throws -> some IntentResult { await MainActor.run { Likes.shared.count = 40 }; LikesView.reload(); return .result() }
 }
 
 // MARK: The editor

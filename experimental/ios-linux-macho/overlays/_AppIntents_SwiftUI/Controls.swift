@@ -11,6 +11,7 @@ private func run<I: AppIntent>(_ intent: I) {
     Task { @MainActor in
         do {
             try await _ApxIntents.run(intent, speaks: false)
+            await _ApxIntents.again()
         } catch { NSLog("the intent %@ failed: %@", String(describing: I.self), String(describing: error)) }
     }
 }

@@ -107,7 +107,7 @@ public struct IntentDialog: ExpressibleByStringInterpolation, Sendable {
     let text: LocalizedStringResource
     var supporting: LocalizedStringResource?
     public init(_ text: LocalizedStringResource) { self.text = text }
-    /// What is said where nothing can be shown, and what goes with a picture. Here the full one is shown.
+    /// What is said where nothing can be shown, and what goes with a view.
     public init(full: LocalizedStringResource, supporting: LocalizedStringResource) { text = full; self.supporting = supporting }
     public init(full: LocalizedStringResource, systemImageName: String) { text = full }
     public init(stringLiteral value: String) { self.init(LocalizedStringResource(stringLiteral: value)) }
@@ -115,6 +115,8 @@ public struct IntentDialog: ExpressibleByStringInterpolation, Sendable {
         self.init(LocalizedStringResource(String.LocalizationValue(stringInterpolation: stringInterpolation)))
     }
     var spoken: String { String(localized: text) }
+    /// Beside a view.
+    var beside: String { String(localized: supporting ?? text) }
 }
 
 /// Makes a parameter's value from one of another type.
@@ -149,58 +151,6 @@ extension Optional: _IntentValue where Wrapped: _IntentValue {
     public typealias UnwrappedType = Wrapped
 }
 
-public protocol IntentResult: Sendable {
-    associatedtype Value: _IntentValue = Never
-    associatedtype OpensAppIntent: AppIntent = Never
-    associatedtype Snippet = Never
-    associatedtype Dialog = Never
-    var value: Value? { get }
-}
-public protocol ProvidesDialog: IntentResult {}
-public protocol ReturnsValue<Value>: IntentResult {}
-public protocol OpensIntent: IntentResult {}
-public struct IntentResultContainer<Value: _IntentValue, OpensAppIntent: AppIntent, Snippet, Dialog>: IntentResult, @unchecked Sendable {
-    public let value: Value?
-    public let opensIntent: OpensAppIntent?
-    public let dialog: Dialog?
-}
-extension IntentResultContainer: ProvidesDialog where Dialog == IntentDialog {}
-extension IntentResultContainer: ReturnsValue {}
-extension IntentResultContainer: OpensIntent {}
-extension IntentResult {
-    public static func result() -> IntentResultContainer<Never, Never, Never, Never>
-        where Self == IntentResultContainer<Never, Never, Never, Never> {
-        Self(value: nil, opensIntent: nil, dialog: nil)
-    }
-    public static func result(dialog: IntentDialog) -> IntentResultContainer<Never, Never, Never, IntentDialog>
-        where Self == IntentResultContainer<Never, Never, Never, IntentDialog> {
-        Self(value: nil, opensIntent: nil, dialog: dialog)
-    }
-}
-extension IntentResult {
-    public static func result<V: _IntentValue>(value: V) -> IntentResultContainer<V, Never, Never, Never> where Self == IntentResultContainer<V, Never, Never, Never> {
-        Self(value: value, opensIntent: nil, dialog: nil)
-    }
-    public static func result<V: _IntentValue>(value: V, dialog: IntentDialog) -> IntentResultContainer<V, Never, Never, IntentDialog>
-        where Self == IntentResultContainer<V, Never, Never, IntentDialog> {
-        Self(value: value, opensIntent: nil, dialog: dialog)
-    }
-    public static func result<I: AppIntent>(opensIntent: I) -> IntentResultContainer<Never, I, Never, Never> where Self == IntentResultContainer<Never, I, Never, Never> {
-        Self(value: nil, opensIntent: opensIntent, dialog: nil)
-    }
-    public static func result<I: AppIntent>(opensIntent: I, dialog: IntentDialog) -> IntentResultContainer<Never, I, Never, IntentDialog>
-        where Self == IntentResultContainer<Never, I, Never, IntentDialog> {
-        Self(value: nil, opensIntent: opensIntent, dialog: dialog)
-    }
-    public static func result<V: _IntentValue, I: AppIntent>(value: V, opensIntent: I) -> IntentResultContainer<V, I, Never, Never>
-        where Self == IntentResultContainer<V, I, Never, Never> {
-        Self(value: value, opensIntent: opensIntent, dialog: nil)
-    }
-    public static func result<V: _IntentValue, I: AppIntent>(value: V, opensIntent: I, dialog: IntentDialog) -> IntentResultContainer<V, I, Never, IntentDialog>
-        where Self == IntentResultContainer<V, I, Never, IntentDialog> {
-        Self(value: value, opensIntent: opensIntent, dialog: dialog)
-    }
-}
 public protocol ProgressReportingIntent: AppIntent {}
 extension ProgressReportingIntent {
     public var progress: Progress {
