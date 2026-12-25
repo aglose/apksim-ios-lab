@@ -38,6 +38,7 @@ const ApxSym apx_syms_objc[] = {{NULL, NULL}};
 void apx_eh_use_cxx(ApxImage *i) { (void)i; }
 void apx_images_added(void) {}
 void *apx_sqlite(const char *n) { (void)n; return NULL; }
+void *apx_gl_stub(const char *n) { (void)n; return NULL; }
 
 void apx_load_reset(void);
 static uint64_t state;

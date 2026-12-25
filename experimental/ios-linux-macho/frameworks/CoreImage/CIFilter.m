@@ -1,6 +1,7 @@
 // CIFilter: a table of the filters that are there, each with its inputs, their defaults and a block that makes the output.
 // Any other name gives nil, as it does for a name Core Image does not know, and a gap.
 #import "CoreImage_Private.h"
+#import <CoreImage/CIFilterBuiltins.h>
 #include "QRCode.h"
 #include <math.h>
 
@@ -62,20 +63,35 @@ static F4 with_spread(F4 c, float want) {
 }
 
 // One pixel for each module, and one of white around them all.
-static CIImage *qr_code(NSData *message, NSString *level) {
-  NSUInteger which = [@"LMQH" rangeOfString:level ?: @"M"].location;
-  if (![message isKindOfClass:[NSData class]] || which == NSNotFound) return nil;
-  NSMutableData *dark = [NSMutableData dataWithLength:APX_QR_MOST * APX_QR_MOST];
-  int side = apx_qr_code(message.bytes, message.length, (int)which, -1, dark.mutableBytes);
-  if (!side) return nil;  // there is no code for so many
-  return [CIImage _apxWithExtent:CGRectMake(0, 0, side + 2, side + 2) fill:^(F4 *out, Tile t) {
+static CIImage *modules(NSData *dark, int side) {
+  return [[CIImage _apxWithExtent:CGRectMake(0, 0, side + 2, side + 2) fill:^(F4 *out, Tile t) {
     const uint8_t *modules = dark.bytes;
     for (long i = 0; i < t.w * t.h; i++) {
       long x = t.x + i % t.w - 1, y = side - (t.y + i / t.w);  // the first row is the uppermost
       bool on = x >= 0 && y >= 0 && x < side && y < side && modules[y * side + x];
       out[i] = on ? (F4){0, 0, 0, 1} : (F4){1, 1, 1, 1};
     }
-  }];
+  }] _apxSharp];
+}
+static CIImage *qr_code(NSData *message, NSString *level) {
+  NSUInteger which = [@"LMQH" rangeOfString:level ?: @"M"].location;
+  if (![message isKindOfClass:[NSData class]] || which == NSNotFound) return nil;
+  NSMutableData *dark = [NSMutableData dataWithLength:APX_QR_MOST * APX_QR_MOST];
+  int side = apx_qr_code(message.bytes, message.length, (int)which, -1, dark.mutableBytes);
+  if (!side) return nil;  // there is no code for so many
+  return modules(dark, side);
+}
+static CIImage *code_of(CIBarcodeDescriptor *d) {
+  if (![d isKindOfClass:[CIQRCodeDescriptor class]]) {
+    if (d) apx_gap("CIBarcodeGenerator: codes that are not QR codes");
+    return nil;
+  }
+  CIQRCodeDescriptor *q = (CIQRCodeDescriptor *)d;
+  NSMutableData *dark = [NSMutableData dataWithLength:APX_QR_MOST * APX_QR_MOST];
+  static const char levels[] = "LMQH";
+  const char *level = strchr(levels, (int)q.errorCorrectionLevel);
+  int side = level ? apx_qr_words(q.errorCorrectedPayload.bytes, q.errorCorrectedPayload.length, (int)q.symbolVersion, (int)(level - levels), q.maskPattern, dark.mutableBytes) : 0;
+  return side ? modules(dark, side) : nil;
 }
 
 static NSMutableDictionary<NSString *, ApxFilterKind *> *kinds;
@@ -212,6 +228,8 @@ static void add_all(void) {
       @{@"inputCorrectionLevel" : @"M"}, ^(CIFilter *f, CIImage *i) {
     return qr_code([f valueForKey:@"inputMessage"], [f valueForKey:@"inputCorrectionLevel"]);
   });
+  add(kCICategoryGenerator, @"CIBarcodeGenerator", @[ @"inputBarcodeDescriptor" ], @{},
+      ^(CIFilter *f, CIImage *i) { return code_of([f valueForKey:@"inputBarcodeDescriptor"]); });
   add(kCICategoryGeometryAdjustment, @"CIAffineTransform", @[ kCIInputImageKey, kCIInputTransformKey ],
       @{kCIInputTransformKey : [NSValue valueWithBytes:&CGAffineTransformIdentity objCType:@encode(CGAffineTransform)]}, ^(CIFilter *f, CIImage *i) {
     CGAffineTransform t = CGAffineTransformIdentity;
@@ -348,4 +366,19 @@ static ApxFilterKind *kind(NSString *name) {
 }
 - (void)setNilValueForKey:(NSString *)key { [_inputs removeObjectForKey:key]; }
 - (NSString *)description { return [NSString stringWithFormat:@"<CIFilter: %p %@ %@>", self, _name, _inputs]; }
+@end
+
+@interface CIFilter (ApxBuiltins) <CIQRCodeGenerator, CIBarcodeGenerator>
+@end
+@implementation CIFilter (Builtins)
++ (CIFilter<CIQRCodeGenerator> *)QRCodeGenerator { return [self filterWithName:@"CIQRCodeGenerator"]; }
++ (CIFilter<CIBarcodeGenerator> *)barcodeGeneratorFilter { return [self filterWithName:@"CIBarcodeGenerator"]; }
+@end
+@implementation CIFilter (ApxBuiltins)
+#define INPUT(type, get, set, key) \
+  -(type)get { return [self valueForKey:key]; } \
+  -(void)set : (type)v { [self setValue:v forKey:key]; }
+INPUT(NSData *, message, setMessage, @"inputMessage")
+INPUT(NSString *, correctionLevel, setCorrectionLevel, @"inputCorrectionLevel")
+INPUT(CIBarcodeDescriptor *, barcodeDescriptor, setBarcodeDescriptor, @"inputBarcodeDescriptor")
 @end

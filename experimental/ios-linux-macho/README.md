@@ -7,7 +7,7 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). OpenGL ES and video are not there either, a web view shows only the text of a page and a
+that it uses ("Swift" below). Video is not there either, a web view shows only the text of a page and a
 map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
@@ -281,6 +281,11 @@ The Objective-C checks need no Swift libraries.
   and as Xcode compiled them (`.metallib`), also SwiftUI's, for `colorEffect`, `distortionEffect`, `layerEffect` and styles. What a compiled one needs that is not
   there is a gap with its name when the app asks for the function. `--ios-metal off` takes the device away. It is a library of its own, `Metal.dylib`, loaded on first use.
   CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
+- **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
+  rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
+- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker. A saved drawing has a form of our own.
+- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work when Mesa's `libosmesa6` is installed beside the runner. It is not in the
+  image (187 MB); without it there is no `EAGLContext`, with a gap.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
   A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.

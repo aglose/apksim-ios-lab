@@ -17,7 +17,10 @@ module CoreAudioTypes [system] { umbrella header "CoreAudioTypes/CoreAudioTypes.
 module CoreData [system] { umbrella header "CoreData/CoreData.h" export * module * { export * } }
 module CoreFoundation [system] { umbrella header "CoreFoundation/CoreFoundation.h" export * module * { export * } }
 module CoreGraphics [system] { umbrella header "CoreGraphics/CoreGraphics.h" export * module * { export * } }
-module CoreImage [system] { umbrella header "CoreImage/CoreImage.h" export * module * { export * } }
+module CoreImage [system] {
+  umbrella header "CoreImage/CoreImage.h" export * module * { export * }
+  explicit module CIFilterBuiltins { header "CoreImage/CIFilterBuiltins.h" export * }
+}
 module CoreLocation [system] { umbrella header "CoreLocation/CoreLocation.h" export * module * { export * } }
 module CoreMedia [system] { umbrella header "CoreMedia/CoreMedia.h" export * module * { export * } }
 module CoreMotion [system] { umbrella header "CoreMotion/CoreMotion.h" export * module * { export * } }
@@ -196,3 +199,8 @@ module HomeKit [system] { umbrella header "HomeKit/HomeKit.h" export * module * 
 module CarPlay [system] { umbrella header "CarPlay/CarPlay.h" export * module * { export * } }
 module Metal [system] { umbrella header "Metal/Metal.h" export * module * { export * } }
 module MetalKit [system] { umbrella header "MetalKit/MetalKit.h" export * module * { export * } }
+module Vision [system] { umbrella header "Vision/Vision.h" export * module * { export * } }
+module VisionKit [system] { umbrella header "VisionKit/VisionKit.h" export * module * { export * } }
+module PencilKit [system] { umbrella header "PencilKit/PencilKit.h" export * module * { export * } }
+module OpenGLES [system] { umbrella header "OpenGLES/OpenGLES.h" export * explicit module ES2 { header "OpenGLES/ES2/gl.h" header "OpenGLES/ES2/glext.h" export * } explicit module ES3 { header "OpenGLES/ES3/gl.h" header "OpenGLES/ES3/glext.h" export * } }
+module GLKit [system] { umbrella header "GLKit/GLKit.h" export * module * { export * } }

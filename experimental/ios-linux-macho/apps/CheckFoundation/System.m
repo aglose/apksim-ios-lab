@@ -124,6 +124,26 @@ void check_files(void) {
   CHECK(![NSString stringWithContentsOfURL:nowhere usedEncoding:NULL error:NULL]);
   CHECK(![NSArray arrayWithContentsOfURL:nowhere] && ![NSMutableArray arrayWithContentsOfURL:nowhere]);
   CHECK(![NSDictionary dictionaryWithContentsOfURL:nowhere] && ![NSMutableDictionary dictionaryWithContentsOfURL:nowhere]);
+  // Mapped, a file of 1 TB takes no memory but for what is looked at. It stays when its name goes, and zeros follow it.
+  NSString *film = path(@"film");
+  for (NSNumber *size in @[ @(1ll << 40), @((1ll << 20) + 5), @(1ll << 20) ]) {
+    long long n = size.longLongValue;
+    [[@"begin" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:film atomically:NO];
+    if (truncate(film.fileSystemRepresentation, n)) continue;
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:film];
+    [h seekToFileOffset:n - 3];
+    [h writeData:[@"end" dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+    for (NSNumber *how in @[ @(NSDataReadingMappedIfSafe), @(NSDataReadingMappedAlways) ]) {
+      NSData *mapped = [NSData dataWithContentsOfURL:[NSURL fileURLWithPath:film] options:how.unsignedIntegerValue error:&e];
+      INT(mapped.length, n);
+      if (how.intValue == NSDataReadingMappedAlways) [f removeItemAtPath:film error:NULL];
+      if (mapped.length == n) CHECK(!memcmp(mapped.bytes, "begin", 6) && !memcmp((const char *)mapped.bytes + n - 3, "end", 4));
+      CHECK([NSData dataWithData:mapped].bytes == mapped.bytes && [mapped copy] == mapped);
+    }
+  }
+  CHECK(![NSData dataWithContentsOfFile:film options:NSDataReadingMappedIfSafe error:&e]);
+  INT(e.code, NSFileReadNoSuchFileError);
   // More than there is memory for.
   NSString *huge = path(@"huge");
   [NSData.data writeToFile:huge atomically:NO];

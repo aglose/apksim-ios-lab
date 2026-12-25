@@ -22,8 +22,8 @@ kernel void sizes(texture2d<float> b [[texture(0)]], texture2d_array<float> c [[
 }
 kernel void maths(device const float4 *in [[buffer(0)]], device float4 *out [[buffer(1)]], uint i [[thread_position_in_grid]]) {
     float4 a = in[i]; half4 h = half4(a); float c; float n = sincos(a.x, c); uint u = as_type<uint>(a.x);
-    out[i * 6] = float4(n, c, pow(abs(a.x), a.y), exp2(a.z)); out[i * 6 + 1] = mix(a, a.wzyx, clamp(a.x, 0.0f, 1.0f)); out[i * 6 + 2] = float4(normalize(h.xyz), length(h));
-    out[i * 6 + 3] = float4(popcount(u), clz(u), reverse_bits(u) & 255, extract_bits(u, 3, 5)); out[i * 6 + 4] = float4(fract(a.xy), smoothstep(0.0f, 1.0f, a.zw)); out[i * 6 + 5] = float4(max3(a.x, a.y, a.z), min(a.x, a.y), floor(a.z), rint(a.w));
+    out[i * 6] = float4(n, c, pow(abs(a.x), a.y), exp2(a.z)); out[i * 6 + 1] = mix(a, a.wzyx, clamp(a.x, 0.0f, 1.0f)); out[i * 6 + 2] = float4(float3(normalize(h.xyz)), length(h));
+    out[i * 6 + 3] = float4(popcount(u), clz(u), reverse_bits(u) & 255, extract_bits(u, 3, 5)); out[i * 6 + 4] = float4(fract(a.xy), smoothstep(0.0f, 1.0f, a.zw)); out[i * 6 + 5] = float4(max(a.x, max(a.y, a.z)), min(a.x, a.y), floor(a.z), rint(a.w));
 }
 kernel void counts(device atomic_uint *n [[buffer(0)]], device atomic_int *m [[buffer(1)]], threadgroup atomic_uint *g [[threadgroup(0)]], device uint *out [[buffer(2)]],
                    uint at [[thread_index_in_threadgroup]], uint group [[threadgroup_position_in_grid]]) {

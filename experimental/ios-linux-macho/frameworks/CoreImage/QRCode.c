@@ -1,5 +1,6 @@
 // QR codes after ISO/IEC 18004: the bytes of a message in the smallest version that has room for them.
 #include "QRCode.h"
+#include "Scan.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -57,6 +58,14 @@ static void name_format(Code *q, int level, int mask) {
   }
   set(q, 8, n - 8, true);
 }
+int apx_qr_marks(int side, int at[7]) {
+  int v = (side - 17) / 4;
+  if (v < 2) return 0;
+  int marks = v / 7 + 2, step = v == 32 ? 26 : (v * 4 + marks * 2 + 1) / (marks * 2 - 2) * 2;
+  at[0] = 6;
+  for (int i = marks - 1, p = side - 7; i > 0; i--, p -= step) at[i] = p;
+  return marks;
+}
 static void draw_patterns(Code *q) {
   int n = q->side, v = q->version;
   for (int i = 0; i < n; i++) set(q, 6, i, i % 2 == 0), set(q, i, 6, i % 2 == 0);
@@ -68,8 +77,7 @@ static void draw_patterns(Code *q) {
         set(q, corners[k][0] + dx, corners[k][1] + dy, d != 2 && d != 4);
       }
   if (v >= 2) {
-    int marks = v / 7 + 2, step = v == 32 ? 26 : (v * 4 + marks * 2 + 1) / (marks * 2 - 2) * 2, at[7] = {6};
-    for (int i = marks - 1, p = n - 7; i > 0; i--, p -= step) at[i] = p;
+    int at[7], marks = apx_qr_marks(n, at);
     for (int i = 0; i < marks; i++)
       for (int j = 0; j < marks; j++) {
         if ((!i && !j) || (!i && j == marks - 1) || (i == marks - 1 && !j)) continue;  // a corner's place
@@ -108,7 +116,7 @@ static void checks_of(const uint8_t *data, int n, int count, uint8_t *out) {  //
   }
 }
 
-static void place(Code *q, const uint8_t *words, int count) {  // in columns of two, up and down, from the right
+static void place(Code *q, uint8_t *words, int count, bool read) {  // in columns of two, up and down, from the right
   int n = q->side, bit = 0;
   for (int right = n - 1; right > 0; right -= 2) {
     if (right == 6) right = 5;
@@ -117,7 +125,8 @@ static void place(Code *q, const uint8_t *words, int count) {  // in columns of 
       for (int x = right; x > right - 2; x--) {
         int y = up ? n - 1 - k : k, at = y * n + x;
         if (q->fixed[at] || bit >= count * 8) continue;
-        q->dark[at] = words[bit / 8] >> (7 - bit % 8) & 1;
+        if (read) words[bit / 8] |= (uint8_t)(q->dark[at] << (7 - bit % 8));
+        else q->dark[at] = words[bit / 8] >> (7 - bit % 8) & 1;
         bit++;
       }
   }
@@ -172,10 +181,8 @@ int apx_qr_code(const uint8_t *data, size_t length, int level, int mask, uint8_t
     if (4 + head + (int)length * 8 <= room * 8) break;
   }
   if (version > 40) return 0;
-  int all = codewords(version), blocks = BLOCKS[level][version], checks = CHECKS[level][version];
-  uint8_t *words = calloc((size_t)room + 2, 1), *mixed = calloc((size_t)all, 1), *sums = malloc((size_t)(blocks * checks));
-  Code *q = calloc(1, sizeof *q), *best = calloc(1, sizeof *q);
-  if (!words || !mixed || !sums || !q || !best) abort();
+  uint8_t *words = calloc((size_t)room + 2, 1);
+  if (!words) abort();
 
   // The mode (bytes) in four bits, the length, the bytes, and four bits of zero, so everything stands half a byte off.
   size_t at = 0;
@@ -186,6 +193,18 @@ int apx_qr_code(const uint8_t *data, size_t length, int level, int mask, uint8_t
 #undef NIBBLE
   size_t used = (at + 1 + 1) / 2;
   for (int i = (int)used, k = 0; i < room; i++, k++) words[i] = k % 2 ? 0x11 : 0xEC;
+  int side = apx_qr_words(words, (size_t)room, version, level, mask, dark);
+  free(words);
+  return side;
+}
+
+int apx_qr_words(const uint8_t *words, size_t count, int version, int level, int mask, uint8_t *dark) {
+  if (version < 1 || version > 40 || level < 0 || level > 3 || mask > 7) return 0;
+  int all = codewords(version), blocks = BLOCKS[level][version], checks = CHECKS[level][version];
+  if (count != (size_t)(all - blocks * checks)) return 0;
+  uint8_t *mixed = calloc((size_t)all, 1), *sums = malloc((size_t)(blocks * checks));
+  Code *q = calloc(1, sizeof *q), *best = calloc(1, sizeof *q);
+  if (!mixed || !sums || !q || !best) abort();
 
   // The blocks take turns, first with their data and then with their checks; the last ones may be a byte longer.
   int brief = blocks - all % blocks, size = all / blocks - checks, put = 0;
@@ -206,7 +225,7 @@ int apx_qr_code(const uint8_t *data, size_t length, int level, int mask, uint8_t
   q->version = version;
   q->side = 17 + 4 * version;
   draw_patterns(q);
-  place(q, mixed, all);
+  place(q, mixed, all, false);
   long least = -1;
   for (int m = 0; m < 8; m++) {
     if (mask >= 0 && m != mask) continue;
@@ -218,6 +237,157 @@ int apx_qr_code(const uint8_t *data, size_t length, int level, int mask, uint8_t
   }
   int side = q->side;
   memcpy(dark, best->dark, (size_t)(side * side));
-  free(words), free(mixed), free(sums), free(q), free(best);
+  free(mixed), free(sums), free(q), free(best);
   return side;
+}
+
+// ---- Reading ----
+
+static int apart(unsigned a, unsigned b) { return __builtin_popcount(a ^ b); }
+// The nearest of the 32 words for level and mask in the two copies, if it is near enough to be sure.
+static bool read_format(const uint8_t *dark, int n, int *level, int *mask) {
+  static const int LEVEL[4] = {1, 0, 3, 2};
+  unsigned copy[2] = {0, 0};
+  for (int i = 0; i < 15; i++) {
+    int x = i < 8 ? n - 1 - i : i == 8 ? 7 : 14 - i, y = i < 6 ? i : i < 8 ? i + 1 : n - 15 + i;
+    copy[0] |= (unsigned)dark[y * n + 8] << i;
+    copy[1] |= (unsigned)dark[8 * n + x] << i;
+  }
+  int least = 4;
+  for (int data = 0; data < 32; data++) {
+    int rest = data;
+    for (int i = 0; i < 10; i++) rest = rest << 1 ^ (rest >> 9) * 0x537;
+    unsigned word = (unsigned)((data << 10 | rest) ^ 0x5412);
+    for (int k = 0; k < 2; k++)
+      if (apart(word, copy[k]) < least) least = apart(word, copy[k]), *level = LEVEL[data >> 3], *mask = data & 7;
+  }
+  return least < 4;
+}
+
+typedef struct { const uint8_t *bytes; size_t count, at; } Bits;  // at: in bits
+static long take(Bits *b, int n) {  // -1 behind the end
+  if (b->at + (size_t)n > b->count * 8) return -1;
+  long v = 0;
+  for (; n > 0; n--, b->at++) v = v << 1 | (b->bytes[b->at / 8] >> (7 - b->at % 8) & 1);
+  return v;
+}
+static bool read_message(ApxCode *c) {
+  static const char ALPHABET[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+  Bits b = {c->words, c->word_count, 0};
+  int size = c->version < 10 ? 0 : c->version < 27 ? 1 : 2, charset = 0;
+  for (;;) {
+    long mode = take(&b, 4);
+    if (mode <= 0) return true;  // the end, by its mark or for want of room
+    if (mode == 7) {             // the characters from here on
+      long v = take(&b, 8);
+      if (v < 0) return false;
+      if ((v & 0xC0) == 0x80) v = (v & 0x3F) << 8 | take(&b, 8);
+      else if ((v & 0xE0) == 0xC0) v = (v & 0x1F) << 16 | take(&b, 16);
+      if (v < 0) return false;
+      charset = (int)v;
+    } else if (mode == 3) {  // one of several codes
+      c->sequence = (int)take(&b, 4), c->total = (int)take(&b, 4) + 1, c->parity = (int)take(&b, 8);
+      if (c->parity < 0) return false;
+    } else if (mode == 5 || mode == 9) {
+      c->gs1 = true;
+      if (mode == 9 && take(&b, 8) < 0) return false;
+    } else if (mode == 1) {
+      long n = take(&b, (const int[]){10, 12, 14}[size]);
+      if (n < 0) return false;
+      while (n > 0) {
+        int digits = n > 3 ? 3 : (int)n;
+        long v = take(&b, digits * 3 + 1);
+        char text[4] = {(char)('0' + v / 100 % 10), (char)('0' + v / 10 % 10), (char)('0' + v % 10)};
+        if (v < 0 || v >= (const int[]){0, 10, 100, 1000}[digits]) return false;
+        apx_code_put(c, charset, text + 3 - digits, (size_t)digits);
+        n -= digits;
+      }
+    } else if (mode == 2) {
+      long n = take(&b, (const int[]){9, 11, 13}[size]);
+      if (n < 0) return false;
+      bool percent = false;  // the one before was one, and it is not known yet what for
+      while (n > 0) {
+        int letters = n > 1 ? 2 : 1;
+        long v = take(&b, letters == 2 ? 11 : 6);
+        if (v < 0 || v >= (letters == 2 ? 45 * 45 : 45)) return false;
+        char text[2] = {ALPHABET[letters == 2 ? v / 45 : v], ALPHABET[v % 45]};
+        for (int i = 0; i < letters; i++) {
+          bool again = c->gs1 && text[i] == '%';  // stands for the separator of fields, twice for itself
+          if (percent) apx_code_put(c, charset, again ? "%" : "\x1d", 1);
+          if (!again) apx_code_put(c, charset, text + i, 1);
+          percent = again && !percent;
+        }
+        n -= letters;
+      }
+      if (percent) apx_code_put(c, charset, "\x1d", 1);
+    } else if (mode == 4) {
+      long n = take(&b, size ? 16 : 8);
+      if (n < 0 || b.at + (size_t)n * 8 > b.count * 8) return false;
+      for (long i = 0; i < n; i++) {
+        uint8_t v = (uint8_t)take(&b, 8);
+        apx_code_put(c, charset, &v, 1);
+      }
+    } else if (mode == 8) {
+      long n = take(&b, (const int[]){8, 10, 12}[size]);
+      if (n < 0) return false;
+      for (long i = 0; i < n; i++) {
+        long v = take(&b, 13);
+        if (v < 0) return false;
+        v = v / 0xC0 << 8 | v % 0xC0;
+        v += v < 0x1F00 ? 0x8140 : 0xC140;
+        apx_code_put(c, 20, (const uint8_t[]){(uint8_t)(v >> 8), (uint8_t)v}, 2);  // Shift JIS
+      }
+    } else return false;
+  }
+}
+
+static Code *patterns(int side) {
+  if (side < 21 || side > APX_QR_MOST || side % 4 != 1) return NULL;
+  Code *q = calloc(1, sizeof *q);
+  if (!q) abort();
+  q->side = side;
+  q->version = (side - 17) / 4;
+  draw_patterns(q);
+  return q;
+}
+int apx_qr_fixed(const uint8_t *dark, int side, int *alike) {
+  Code *q = patterns(side);
+  int all = 0;
+  *alike = 0;
+  for (int y = 0; q && y < side; y++)
+    for (int x = 0; x < side; x++) {
+      bool format = (y == 8 && (x < 9 || x >= side - 8)) || (x == 8 && (y < 9 || y >= side - 8));
+      if (!q->fixed[y * side + x] || (format && x != 6 && y != 6)) continue;
+      all++;
+      *alike += q->dark[y * side + x] == dark[y * side + x];
+    }
+  free(q);
+  return all;
+}
+
+bool apx_qr_read(const uint8_t *dark, int side, ApxCode *c) {
+  int level, mask;
+  Code *q = patterns(side);
+  if (!q || !read_format(dark, side, &level, &mask)) return free(q), false;
+  memcpy(q->dark, dark, (size_t)(side * side));
+  apply_mask(q, mask);
+  int all = codewords(q->version), blocks = BLOCKS[level][q->version], checks = CHECKS[level][q->version];
+  int brief = blocks - all % blocks, size = all / blocks - checks, room = all - blocks * checks;
+  uint8_t *mixed = calloc((size_t)all, 1);
+  uint16_t block[256];
+  c->words = malloc((size_t)room);
+  if (!mixed || !c->words) abort();
+  place(q, mixed, all, true);
+  c->kind = APX_CODE_QR, c->version = q->version, c->level = level, c->mask = mask, c->word_count = (size_t)room;
+  bool good = true;
+  for (int b = 0, put = 0; b < blocks && good; b++) {
+    int own = size + (b >= brief), n = 0;
+    for (int i = 0; i < size; i++) block[n++] = mixed[i * blocks + b];
+    if (own > size) block[n++] = mixed[size * blocks + b - brief];
+    for (int i = 0; i < checks; i++) block[n++] = mixed[room + i * blocks + b];
+    good = apx_rs_correct(block, n, checks, 8, 0x11D, 0) >= 0;
+    for (int i = 0; i < own; i++) c->words[put++] = (uint8_t)block[i];
+  }
+  free(mixed), free(q);
+  return good && read_message(c);
 }

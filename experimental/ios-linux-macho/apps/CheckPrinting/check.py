@@ -1,4 +1,5 @@
 """Ledger: printing by formatters, a page renderer, items and the share sheet. What comes out is read from the PDF files."""
+import os
 import re
 import zlib
 
@@ -86,6 +87,17 @@ def check(app):
     app.wait_text("Copy")
     app.expect(app.find("Print"), "a PDF document can be printed")
     app.tap_text("Close")
+    app.wait_text("Atlas shared, a note is not printable")
+
+    # It is not read into memory for that either (the app would be ended for it), and its holes stay holes.
+    app.tap_text("Share file")
+    app.wait_text("Copy")
+    app.tap_text("Print")
+    app.wait_text("Print Options")
+    app.tap_text("Print")
+    line = app.wait_for("the printed atlas", lambda: next((x for x in app.log if 'printed "' in x and x.endswith("/Ledger.pdf")), None))
+    there = os.stat(line.split(" to ", 1)[1])
+    app.expect(there.st_size == 2 << 30 and there.st_blocks * 512 < 1 << 22, there)
     app.wait_text("Atlas shared, a note is not printable")
 
     # Pictures and documents are printed in their order.

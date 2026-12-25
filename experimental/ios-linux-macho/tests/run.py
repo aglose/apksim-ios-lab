@@ -123,6 +123,9 @@ def main():
             if not r[1]:
                 failed.append(name)
                 print("  " + r[4].replace("\n", "\n  "), flush=True)
+                said = [x for x in r[5] if "FAIL " in x and x not in r[4]]  # which of the app's own checks
+                if said:
+                    print("  " + "\n  ".join(said[:20]), flush=True)
             if a.v:
                 print("  | " + "\n  | ".join(r[5]), flush=True)
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:

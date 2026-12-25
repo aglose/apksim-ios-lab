@@ -5,4 +5,7 @@
 #import <CoreImage/CIVector.h>
 #import <CoreImage/CIContext.h>
 #import <CoreImage/CIFilter.h>
+#import <CoreImage/CIBarcodeDescriptor.h>
+#import <CoreImage/CIFeature.h>
+#import <CoreImage/CIDetector.h>
 #endif
