@@ -1,7 +1,7 @@
 // AVFoundation's player without a decoder: assertions at launch, then a film on the screen for check.py.
 #import "Clips.h"
 
-#define PARTS(X) X(tracks) X(failures) X(pictures) X(order) X(loop) X(seeks) X(rates) X(observers) X(sources) X(ranges) X(loader) X(radio) X(metadata) X(selection) X(queue) X(looper) X(layer)
+#define PARTS(X) X(tracks) X(failures) X(pictures) X(order) X(loop) X(seeks) X(rates) X(observers) X(handlers) X(crossings) X(ends) X(starts) X(sources) X(ranges) X(answers) X(leaving) X(memory) X(loader) X(redirects) X(radio) X(headers) X(metadata) X(selection) X(queue) X(looper) X(layer) X(controls) X(small)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 
@@ -69,6 +69,29 @@ CMTime at(double seconds) { return CMTimeMakeWithSeconds(seconds, 600); }
 }
 @end
 
+@implementation Hook {
+  id _object;
+  NSString *_key;
+  void (^_block)(void);
+}
++ (instancetype)on:(id)object key:(NSString *)key do:(void (^)(void))block {
+  Hook *h = [Hook new];
+  h->_object = object;
+  h->_key = key;
+  h->_block = [block copy];
+  [object addObserver:h forKeyPath:key options:0 context:NULL];
+  return h;
+}
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)object change:(NSDictionary *)change context:(void *)context { _block(); }
+- (void)stop {
+  [_object removeObserver:self forKeyPath:_key];
+  _object = nil;
+}
+@end
+void busy(BOOL (^until)(void)) {
+  while (!until()) usleep(2000);
+}
+
 @interface FilmView : UIView
 @end
 @implementation FilmView
@@ -133,6 +156,8 @@ CMTime at(double seconds) { return CMTimeMakeWithSeconds(seconds, 600); }
   [self presentViewController:vc animated:YES completion:^{ [vc.player play]; }];
 }
 @end
+
+UIViewController *root(void) { return UIApplication.sharedApplication.windows.firstObject.rootViewController; }
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic) UIWindow *window;

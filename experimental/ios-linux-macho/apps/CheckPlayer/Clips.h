@@ -15,3 +15,14 @@ CMTime at(double seconds);
 - (void)stop;  // before its objects go away
 - (NSUInteger)count:(NSString *)line;
 @end
+// Runs a block at each change of a key, until it is stopped.
+@interface Hook : NSObject
++ (instancetype)on:(id)object key:(NSString *)key do:(void (^)(void))block;
+- (void)stop;
+@end
+void busy(BOOL (^until)(void));  // keeps the main thread from everything else as long as that is NO
+#define PASS(seconds)  \
+  do { \
+    NSDate *over_ = [NSDate dateWithTimeIntervalSinceNow:(seconds)]; \
+    WAIT(over_.timeIntervalSinceNow < 0); \
+  } while (0)
