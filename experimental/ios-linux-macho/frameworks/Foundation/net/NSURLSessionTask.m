@@ -362,11 +362,15 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   if (_become) _become->_current = _current;
   [_cond unlock];
 }
+// Nothing comes after the end, nor a pause after a cancel: the thread that reports one of them may be overtaken by that of the other.
 - (void)setState:(NSURLSessionTaskState)state {
   NSURLSessionTask *face = self._apxFace;
   [self willChangeValueForKey:@"state"];
   if (face != self) [face willChangeValueForKey:@"state"];
   [_cond lock];
+  if (_state == NSURLSessionTaskStateCompleted) state = _state;
+  else if (state != NSURLSessionTaskStateCompleted)
+    state = _cancelled ? NSURLSessionTaskStateCanceling : _suspends > 0 ? NSURLSessionTaskStateSuspended : NSURLSessionTaskStateRunning;
   _state = face->_state = state;
   [_cond unlock];
   if (face != self) [face didChangeValueForKey:@"state"];
@@ -663,7 +667,6 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   [_cond lock];
   _error = face->_error = error;
   [_cond unlock];
-  [self setState:NSURLSessionTaskStateCompleted];
   NSURLSession *session = _session;
   void (^resumeHandler)(NSData *) = _resumeHandler;
   id handler = _handler;
@@ -682,6 +685,8 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   id completed = handler ? nil : [self _apxDelegateFor:@selector(URLSession:task:didCompleteWithError:)];
   NSURLResponse *response = _response;
   [session _apxEnqueue:^{
+    // Completed means that the delegate hears nothing more but this end: what waits in the queue, the last progress too, comes before.
+    [self setState:NSURLSessionTaskStateCompleted];
     // Off the session's list first: a handler that counts the tasks, itself or on another thread, does not find this one.
     BOOL last = [session _apxTaskFinished:face];
     if (face != self) last |= [session _apxTaskFinished:self];
