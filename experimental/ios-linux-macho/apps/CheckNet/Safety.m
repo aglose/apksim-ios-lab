@@ -596,6 +596,12 @@ void CheckConnection(void) {
 }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e { self.error = e; }
 @end
+@interface OnlyTasks : NSObject <NSURLSessionDataDelegate>
+@property(copy) void (^end)(void);
+@end
+@implementation OnlyTasks
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e { self.end(); }
+@end
 void CheckSlots(void) {
   NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;
   c.HTTPMaximumConnectionsPerHost = 2;
@@ -620,6 +626,20 @@ void CheckSlots(void) {
   }
   OK(Wait(5, ^{ return (BOOL)(answers == 3); }));
   [s invalidateAndCancel];
+  // Nobody but the task has its delegate.
+  __block BOOL heard = NO;
+  __weak OnlyTasks *weak;
+  @autoreleasepool {
+    s = [NSURLSession sessionWithConfiguration:c];
+    NSURLSessionTask *t = [s dataTaskWithURL:at(@"/text")];
+    OnlyTasks *own = [OnlyTasks new];
+    own.end = ^{ heard = YES; };
+    t.delegate = weak = own;
+    [t resume];
+  }
+  OK(Wait(10, ^{ return heard; }));
+  [s finishTasksAndInvalidate];
+  OK(Wait(5, ^{ return (BOOL)(weak == nil); }));
   // With all of its data there, a task can still be cancelled.
   Leaver *leaver = [Leaver new];
   s = with(leaver);

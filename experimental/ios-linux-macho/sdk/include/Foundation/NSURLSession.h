@@ -76,7 +76,7 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityDefault, NSURLSessionTaskP
 @property(nullable, readonly, copy) NSURLRequest *originalRequest;
 @property(nullable, readonly, copy) NSURLRequest *currentRequest;
 @property(nullable, readonly, copy) NSURLResponse *response;
-@property(nullable, weak) id<NSURLSessionTaskDelegate> delegate;
+@property(nullable, strong) id<NSURLSessionTaskDelegate> delegate;
 @property(readonly, strong) NSProgress *progress;
 @property(nullable, copy) NSDate *earliestBeginDate;
 @property int64_t countOfBytesClientExpectsToSend;
