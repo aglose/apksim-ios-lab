@@ -25,7 +25,12 @@ int apx_mkdirs(const char *path) {
   if (snprintf(p, sizeof p, "%s", path) >= (int)sizeof p) { errno = ENAMETOOLONG; return -1; }
   for (char *s = p + 1; *s; s++)
     if (*s == '/') { *s = 0; if (mkdir(p, 0755) && errno != EEXIST) return -1; *s = '/'; }
-  return mkdir(p, 0755) && errno != EEXIST ? -1 : 0;
+  if (!mkdir(p, 0755)) return 0;
+  struct stat st;
+  if (errno != EEXIST) return -1;
+  if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) return 0;
+  errno = ENOTDIR;
+  return -1;
 }
 static int remove_one(const char *p, const struct stat *s, int type, struct FTW *f) { (void)s; (void)type; (void)f; return remove(p); }
 char *apx_remove_tree(const char *path) {

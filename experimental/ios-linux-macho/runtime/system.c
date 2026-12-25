@@ -312,13 +312,13 @@ static int copy_data(int in, int out) {
   }
   return 0;
 }
-// mkpath_np(3) gives the number of the error back instead of setting errno. A path that is there is one: EEXIST.
+// mkpath_np(3) gives the number of the error back instead of setting errno. A folder that is there is one: EEXIST.
 static int mkpathat_np(int dir, const char *path, uint16_t mode) {
   char p[PATH_MAX];
   if (!*path) return apx_to_darwin(ENOENT);
   if (snprintf(p, sizeof p, "%s", path) >= (int)sizeof p) return apx_to_darwin(ENAMETOOLONG);
   size_t n = strlen(p);
-  while (n > 1 && p[n - 1] == '/') p[--n] = 0;
+  while (n > 1 && (p[n - 1] == '/' || (p[n - 1] == '.' && p[n - 2] == '/'))) p[--n] = 0;
   int before = errno, e = 0;
   for (char *s = p + 1; *s && !e; s++) {
     if (*s != '/') continue;
@@ -326,7 +326,11 @@ static int mkpathat_np(int dir, const char *path, uint16_t mode) {
     if (mkdirat(at_dir(dir), p, 0777) && errno != EEXIST) e = errno;
     *s = '/';
   }
-  if (!e && mkdirat(at_dir(dir), p, mode)) e = errno;
+  if (!e && mkdirat(at_dir(dir), p, mode)) {
+    e = errno;
+    struct stat st;
+    if (e == EEXIST && !(fstatat(at_dir(dir), p, &st, 0) == 0 && S_ISDIR(st.st_mode))) e = ENOTDIR;  // UNDOCUMENTED: which error
+  }
   errno = before;
   return e ? apx_to_darwin(e) : 0;
 }

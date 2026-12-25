@@ -261,6 +261,11 @@ static void errors_and_paths(void) {
   CHECK(mkpath_np(in_dir("path/to/here"), 0700) == EEXIST && errno == 0);
   put("path/file", "1");
   CHECK(mkpath_np(in_dir("path/file/below"), 0700) == ENOTDIR);
+  // EEXIST says that the folder is there, as the manual has it: something else in its place is an error.
+  CHECK(mkpath_np(in_dir("path/file"), 0700) == ENOTDIR && mkpathat_np(AT_FDCWD, in_dir("path/file/"), 0700) == ENOTDIR);
+  CHECK(symlink("here", in_dir("path/to/link")) == 0 && mkpath_np(in_dir("path/to/link"), 0700) == EEXIST);
+  CHECK(symlink("nowhere", in_dir("path/to/lost")) == 0 && mkpath_np(in_dir("path/to/lost"), 0700) == ENOTDIR);
+  CHECK(mkpath_np(in_dir("path/new/."), 0700) == 0 && stat(in_dir("path/new"), &st) == 0 && (st.st_mode & 07777) == 0700);
   CHECK(mkpathat_np(AT_FDCWD, in_dir("path/two"), 0755) == 0 && access(in_dir("path/two"), F_OK) == 0);
   CHECK(!_dyld_get_dlopen_image_header(NULL));
   Dl_info d = {0};

@@ -69,6 +69,7 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
         silent = Channel(port)  # has not said its token yet
         a("settle")
         data = pathlib.Path(dict(w.split("=", 1) for w in a("stats").split() if "=" in w)["data"])
+        check(b("text-size accessibility-large") == "ok" and b("device 1000x2000@2") == "ok" and b("rotate left") == "ok", "the device's settings")
         check(stream("stream 60") == "ok stream", "a stream")
         size = stream.frame()
         stream.send("viewport 393 852\n")
@@ -91,7 +92,9 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
         b("appearance dark")
         b("locale de_DE")
         b("location 3,4")
-        before = {c: b(c) for c in ("display", "gaps")}
+        b("logcat off")
+        before = {c: b(c) for c in ("display", "gaps", "text-size", "appearance")}
+        check(before["text-size"] == "accessibility-large" and "2000x1000" in before["display"], "the device is as it was asked for", before)
         # A path is the rest of its line: an installed release's state folder has a space in it.
         folder = tmp / "a  folder"
         folder.mkdir()
@@ -118,6 +121,11 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
             check(got == small and got[2], "the stream goes on, at the size its viewer asked for", f"{got}, before {small}")
             check({c: b(c) for c in before} == before, "device and gaps are the same", {c: b(c) for c in before})
             print(f"     {time.time() - since:.2f} s")
+        b("open nobody://quiet")
+        quiet = "no handler for this URL" in log.read_text()
+        b("logcat on")
+        b("open nobody://loud")
+        check(not quiet and "no handler for this URL" in log.read_text(), "`logcat off` is kept, and undone", quiet)
         check(silent("ping").startswith("error:"), "a connection without a token is still refused", "answered")
         late = Channel(port, TOKEN)
         check(late("ping") == "pong", "new connections are accepted")

@@ -47,6 +47,7 @@ static UITraitCollection *swapTraits(UITraitCollection *t) {
 static UIUserInterfaceStyle gStyle;
 static NSString *gTextSize;
 static BOOL gRead;
+static NSArray<NSArray<NSString *> *> *textSizes(void);
 
 // An app that is not for the screen as it is, such as a game that is played sideways, starts the other way round.
 static void launchTurned(void) {
@@ -68,6 +69,10 @@ static void readLaunch(void) {
     snprintf(line, sizeof line, "unknown device %.100s: the screen stays 393x852 points", device);
     apx_log(line);
   }
+  const char *held = apx_param("orientation"), *size = apx_param("textSize");  // of before a `restart`
+  if (held && *held) ApxOrientation = ApxDeviceTurned = (UIInterfaceOrientation)atoi(held);
+  for (NSArray<NSString *> *s in size ? textSizes() : nil)
+    if (!strcmp(s[0].UTF8String, size)) gTextSize = s[1];
   launchTurned();
 }
 const char *ApxScreenDeviceName(void) {
@@ -188,6 +193,7 @@ BOOL ApxSetTextSize(const char *name) {
   for (NSArray<NSString *> *s in textSizes()) {
     if (strcmp(s[0].UTF8String, name)) continue;
     if (!strcmp(name, ApxTextSizeName())) return YES;
+    apx_set_param("textSize", name);
     ApxTraitsUpdate(^{ gTextSize = s[1]; });
     [[NSNotificationCenter defaultCenter]
         postNotificationName:UIContentSizeCategoryDidChangeNotification
@@ -231,8 +237,14 @@ static void turn(UIInterfaceOrientation to, BOOL forced) {
   gForced = forced;
   if (to != ApxOrientation) changeScreen(^BOOL { ApxOrientation = to; return YES; });
 }
+void ApxDeviceHeld(UIInterfaceOrientation how) {
+  ApxDeviceTurned = how;
+  char number[8];
+  snprintf(number, sizeof number, "%d", (int)how);
+  apx_set_param("orientation", number);
+}
 void ApxScreenRotate(UIInterfaceOrientation to) {
-  ApxDeviceTurned = to;
+  ApxDeviceHeld(to);
   turn(to, NO);
 }
 // The window whose controller decides. One that lies over the app's own, such as an alert or a floating button, does
@@ -264,7 +276,13 @@ void ApxFollowDevice(void) {
 void ApxFollowTop(void) {
   if (gForced || !ApxOrientationAllowed(ApxOrientation)) ApxFollowDevice();
 }
-int ApxScreenResize(const char *spec) { return changeScreen(^BOOL { return ApxScreenSetSize(spec) != 0; }); }
+int ApxScreenResize(const char *spec) {
+  UIInterfaceOrientation was = ApxOrientation;
+  if (!changeScreen(^BOOL { return ApxScreenSetSize(spec) != 0; })) return 0;
+  apx_set_param("device", spec);
+  if (ApxOrientation != was) ApxDeviceHeld(ApxOrientation);  // a size that is given wide is a device held sideways
+  return 1;
+}
 
 // ---- UIScreen ----
 @implementation UIScreenMode {

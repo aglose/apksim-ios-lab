@@ -207,7 +207,7 @@ static char *cmdRotate(const char *to) {
     return ok();
   }
   apx_log("the app does not support this orientation: as on a device, it stays as it is");
-  ApxDeviceTurned = next;  // which it hears of: some players then turn a view of their own
+  ApxDeviceHeld(next);  // which it hears of: some players then turn a view of their own
   [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
                                                       object:[UIDevice currentDevice]];
   return ok();

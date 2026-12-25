@@ -627,7 +627,13 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
   (void)cap;
   if (!strcmp(verb, "ping")) { strcpy(reply, "pong"); return 0; }
   if (!strcmp(verb, "gaps")) { *heap = apx_gaps_text(); return 0; }
-  if (!strcmp(verb, "logcat")) { atomic_store(&log_on, !(argc > 1 && !strcmp(argv[1], "off"))); strcpy(reply, "ok"); return 0; }
+  if (!strcmp(verb, "logcat")) {
+    bool off = argc > 1 && !strcmp(argv[1], "off");
+    atomic_store(&log_on, !off);
+    apx_set_param("logcat", off ? "off" : NULL);  // a restart hands the parameters over
+    strcpy(reply, "ok");
+    return 0;
+  }
   if (!strcmp(verb, "maxfps")) {
     double f = argc > 1 ? atof(argv[1]) : 0;
     if (f < 1 || f > 120) { strcpy(reply, "error: usage: maxfps 1..120"); return 0; }
@@ -802,6 +808,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 64 && params[i].key; i++) params[i].value = NULL;
     resume_each("param", resume_param);
     resume_each("gap", resume_gap);
+    atomic_store(&log_on, !(apx_param("logcat") && !strcmp(apx_param("logcat"), "off")));
     state = resume_each("state", NULL);
     target = resume_each("bundle", NULL);
     data = resume_each("data", NULL);

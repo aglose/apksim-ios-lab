@@ -90,6 +90,7 @@ extern UIInterfaceOrientation ApxOrientation;
 UIInterfaceOrientationMask ApxInfoOrientations(BOOL pad);  // what the app's Info.plist allows
 int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pixels; 0 when it is neither
 void ApxScreenRotate(UIInterfaceOrientation to);
+void ApxDeviceHeld(UIInterfaceOrientation how);  // the user turned it: it stays so over a `restart`
 extern UIInterfaceOrientation ApxDeviceTurned;  // how the device is held, which the interface follows when it may
 BOOL ApxOrientationAllowed(UIInterfaceOrientation to);  // by the app and the controller on top
 void ApxFollowDevice(void);  // turns the interface as the device is held, or to what is allowed now
