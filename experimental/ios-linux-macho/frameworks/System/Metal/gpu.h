@@ -34,6 +34,13 @@ int apxg_attribute_size(int format);
 int apxg_attribute_comps(int format);
 GxClass apxg_attribute_load(int format, const uint8_t *at, GxColor *out);
 
+// What a byte of a pixel stands for, 0...1: (float)b * (1 / 255.0f).
+#define GX_B1(b) ((float)(b) * (1 / 255.0f))
+#define GX_B4(b) GX_B1(b), GX_B1(b + 1), GX_B1(b + 2), GX_B1(b + 3)
+#define GX_B16(b) GX_B4(b), GX_B4(b + 4), GX_B4(b + 8), GX_B4(b + 12)
+#define GX_B64(b) GX_B16(b), GX_B16(b + 16), GX_B16(b + 32), GX_B16(b + 48)
+static const float gx_byte[256] = {GX_B64(0), GX_B64(64), GX_B64(128), GX_B64(192)};
+
 // ---- Textures ----
 enum { GX_MAX_LEVELS = 16 };
 typedef enum { GX_1D, GX_1D_ARRAY, GX_2D, GX_2D_ARRAY, GX_2D_MS, GX_CUBE, GX_CUBE_ARRAY, GX_3D, GX_2D_MS_ARRAY, GX_BUFFER } GxTextureType;  // MTLTextureType's numbers
@@ -59,6 +66,7 @@ typedef struct {
 } GxSampler;
 // What one sample asks for. lod: the level itself; coordinates as the type of the texture wants them.
 void apxg_sample(const GxTexture *t, const GxSampler *s, const float at[3], uint32_t slice, float lod, const int offset[3], GxColor *out);
+bool apxg_sample_row(const GxTexture *t, const GxSampler *s, int n, const uint8_t *mask, const float *x, const float *y, float *const out[4]);  // false: not of the kind that it knows
 float apxg_sample_compare(const GxTexture *t, const GxSampler *s, const float at[3], uint32_t slice, float lod, const int offset[3], float reference);
 void apxg_gather(const GxTexture *t, const GxSampler *s, const float at[3], uint32_t slice, const int offset[3], int component, const float *reference, GxColor *out);
 // The level that goes with coordinates which change by dx and dy from pixel to pixel.

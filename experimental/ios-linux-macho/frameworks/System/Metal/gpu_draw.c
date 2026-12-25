@@ -227,6 +227,7 @@ typedef struct {
   float point[3];                      // left, top, size
   // What saves work, without another result:
   bool needs_z;                        // somebody looks at the depth
+  bool settled;                        // the comparison before the function runs is the only one: this draw leaves the depth as it is
   bool only_depth;                     // which is a float, and the stencil lets everything through as it is
   bool plain;                          // the fragment function gives the same for every pixel: it runs once
   int ran;                             // 1: it did, 2: the tables below are made as well
@@ -280,15 +281,13 @@ static void put_color(const GxDraw *d, int n, uint8_t *at, const GxColor *in, co
   // What most are: four bytes, and a colour that was multiplied by its alpha goes over what is there, or replaces it. The sums are those below.
   if ((f->number == 80 || f->number == 70) && b->mask == 15 && (!b->blend || (!b->rgb_op && !b->alpha_op && b->src_rgb == 1 && b->src_alpha == 1 && (b->dst_rgb == 5 || b->dst_rgb == 0) && b->dst_alpha == b->dst_rgb))) {
     Four v = f->bgra ? (Four){in->f[2], in->f[1], in->f[0], in->f[3]} : (Four){in->f[0], in->f[1], in->f[2], in->f[3]};
-    v = (Four)((FourInts)v & (v > 0));  // no number: 0
-    FourInts one = v >= 1;
-    v = (Four)(((FourInts)v & ~one) | ((FourInts)(Four){1, 1, 1, 1} & one));
+    // Between 0 and 1, by the bits, which order floats as they order integers; what is no number is 0.
+    const FourInts bits = (FourInts)v, unit = {0x3f800000, 0x3f800000, 0x3f800000, 0x3f800000};
+#define UNIT(x) ((((x) & ((x) < unit)) | (unit & ((x) >= unit))))
+    v = (Four)(UNIT(bits) & (bits > 0) & (bits <= 0x7f800000));
     if (b->blend && b->dst_rgb == 5 && v[3] < 1) {
-      FourBytes held;
-      memcpy(&held, at, 4);
-      v = v + __builtin_convertvector(held, Four) * (1 / 255.0f) * (1 - v[3]);
-      one = v >= 1;
-      v = (Four)(((FourInts)v & ~one) | ((FourInts)(Four){1, 1, 1, 1} & one));
+      v = v + (Four){gx_byte[at[0]], gx_byte[at[1]], gx_byte[at[2]], gx_byte[at[3]]} * (1 - v[3]);
+      v = (Four)UNIT((FourInts)v);
     }
     FourBytes out = __builtin_convertvector(__builtin_convertvector(v * 255 + 0.5f, FourInts), FourBytes);
     memcpy(at, &out, 4);
@@ -363,7 +362,10 @@ static bool stopped(const Fill *f) { return f->failed || __atomic_load_n(&f->j->
 // Colours of one pixel, for the samples in `cover`. They lie one after the other, and mostly hold the same: then it is worked out once.
 static void put_samples(const GxDraw *d, int n, uint8_t *at, uint32_t cover, int samples, const GxColor *in, const GxColor *second) {
   const size_t bytes = d->color[n].texture->format->bytes;
-  if (samples > 1 && cover == (1u << samples) - 1 && !memcmp(at, at + bytes, bytes * (size_t)(samples - 1))) {
+  if (bytes == 4 && samples == 4 && cover == 15) {
+    uint32_t *held = (uint32_t *)(void *)at;
+    if (held[0] == held[1] && held[1] == held[2] && held[2] == held[3]) { put_color(d, n, at, in, second); held[1] = held[2] = held[3] = held[0]; return; }
+  } else if (samples > 1 && cover == (1u << samples) - 1 && !memcmp(at, at + bytes, bytes * (size_t)(samples - 1))) {
     put_color(d, n, at, in, second);
     for (int s = 1; s < samples; s++) memcpy(at + bytes * (size_t)s, at, bytes);
     return;
@@ -458,7 +460,13 @@ static uint32_t tested(const Fill *f, const GxDraw *d, int x, int y, uint32_t co
   const size_t bytes = d->depth.texture->format->bytes;
   uint8_t *at = target_at(&d->depth, f->layer, x, y, 0);
   uint32_t less = 0, equal = 0, more = 0;
-  for (int s = 0; s < samples; s++) {
+  bool one = true;  // all samples stand as far as the first, and so does what is there
+  for (int s = 1; one && s < samples; s++) one = !memcmp(&z[s], &z[0], 4) && !memcmp(at + bytes * (size_t)s, at, 4);
+  if (one) {
+    float held;
+    memcpy(&held, at, 4);
+    if (z[0] < held) less = ~0u; else if (z[0] == held) equal = ~0u; else if (z[0] > held) more = ~0u;
+  } else for (int s = 0; s < samples; s++) {
     float held;
     memcpy(&held, at + bytes * (size_t)s, 4);
     less |= (uint32_t)(z[s] < held) << s, equal |= (uint32_t)(z[s] == held) << s, more |= (uint32_t)(z[s] > held) << s;
@@ -506,7 +514,7 @@ static void flush(Fill *f) {
       cover &= (1u << keep) - 1;
     }
     if (d->alpha_to_one) for (int n = 0; n < 9; n++) c[n].f[3] = 1;
-    if (!early && depth < 0 && stencil < 0) { if (f->needs_z) cover = tested(f, d, x, y, cover, f->z[i], f->front[i]); }
+    if (!early && depth < 0 && stencil < 0) { if (f->needs_z && !f->settled) cover = tested(f, d, x, y, cover, f->z[i], f->front[i]); }
     else if (!early) for (int s = 0; s < samples; s++) if (cover >> s & 1) {
       float z = depth >= 0 ? fminf(fmaxf(apxg_floats(f->m, depth)[i], 0), 1) : f->z[i][s];
       GxDraw own;
@@ -530,7 +538,21 @@ static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
   int samples = j->samples;
   float z[4][8];
   bool early = p && p->early_tests, any = !f->needs_z, level = f->pz.a == 0 && f->pz.b == 0;
-  for (int i = 0; f->needs_z && i < 4; i++) {
+  if (level && f->needs_z) {
+    float v = (float)f->pz.c;
+    v = v > 0 ? v < 1 ? v : 1 : 0;
+    for (int i = 0; i < 4; i++) for (int s = 0; s < samples; s++) z[i][s] = v;
+  }
+  if (f->settled) for (int i = 0; i < 4; i++) {
+    if (!level && cover[i]) for (int s = 0; s < samples; s++) {
+      const float *at = j->sample_at[s];
+      float v = at_plane(&f->pz, x + (i & 1) + at[0] - f->ox, y + (i >> 1) + at[1] - f->oy);
+      z[i][s] = v > 0 ? v < 1 ? v : 1 : 0;
+    }
+    if (cover[i]) cover[i] = tested(f, d, x + (i & 1), y + (i >> 1), cover[i], z[i], f->facing);
+    any |= cover[i] != 0;
+  }
+  else for (int i = 0; f->needs_z && i < 4; i++) {
     for (int s = 0; s < samples; s++) if (cover[i] >> s & 1) {
       const float *at = j->sample_at[s];
       float v = level ? (float)f->pz.c : at_plane(&f->pz, x + (i & 1) + at[0] - f->ox, y + (i >> 1) + at[1] - f->oy);
@@ -544,11 +566,16 @@ static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
   if (f->plain) {
     if (!f->ran && !run_plain(f)) return;
     for (int i = 0; i < 4; i++) {
-      if (f->needs_z && cover[i]) cover[i] = tested(f, d, x + (i & 1), y + (i >> 1), cover[i], z[i], f->facing);
+      if (f->needs_z && !f->settled && cover[i]) cover[i] = tested(f, d, x + (i & 1), y + (i >> 1), cover[i], z[i], f->facing);
       if (cover[i]) plain_pixel(f, x + (i & 1), y + (i >> 1), cover[i]);
     }
     return;
   }
+  double ax[MAX_VARYINGS][2], by[MAX_VARYINGS][2];
+  const bool usual = p && !(d->link && d->link->per_sample), upright = f->pw.a == 0 && f->pw.b == 0;
+  float same_w = upright ? 1 / (float)f->pw.c : 0;
+  if (usual) for (int k = 0; k < d->link->nvaryings; k++) if (d->link->varying[k].mode != GX_FLAT) for (int i = 0; i < 2; i++)
+    ax[k][i] = f->pv[k].a * (x + i - f->ox + 0.5), by[k][i] = f->pv[k].b * (y + i - f->oy + 0.5);
   int times = d->link && d->link->per_sample ? samples : 1;  // once for every sample, or once for the pixel
   for (int turn = 0; turn < times; turn++) {
     uint32_t mine[4];
@@ -562,18 +589,23 @@ static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
       int lane = base + i;
       f->cover[lane] = mine[i];
       f->front[lane] = f->facing;
-      if (f->needs_z) memcpy(f->z[lane], z[i], sizeof z[i]);
+      if (f->needs_z && !f->settled) memcpy(f->z[lane], z[i], sizeof z[i]);
       if (!p) continue;
       double px = x + (i & 1) - f->ox, py = y + (i >> 1) - f->oy;
       double cx = px + 0.5, cy = py + 0.5;  // the centre, or the sample
       if (times > 1) cx = px + j->sample_at[turn][0], cy = py + j->sample_at[turn][1];
-      float iw = at_plane(&f->pw, cx, cy), w = 1 / iw;
+      float iw = upright ? (float)f->pw.c : at_plane(&f->pw, cx, cy), w = upright ? same_w : 1 / iw;
       const GxLink *l = d->link;
       const bool middles = times == 1 && samples > 1 && mine[i] && mine[i] != (1u << samples) - 1;
       for (int k = 0; k < l->nvaryings; k++) {
         uint32_t *c = apxg_column(f->m, l->to[k]);
         int mode = l->varying[k].mode;
         if (mode == GX_FLAT) { c[lane] = f->flat->v[k].u; continue; }
+        if (usual && !(middles && l->varying[k].at == 1)) {
+          float v = (float)(ax[k][i & 1] + by[k][i >> 1] + f->pv[k].c);
+          ((float *)c)[lane] = mode == GX_PERSPECTIVE && w != 1 ? v * w : v;
+          continue;
+        }
         double vx = cx, vy = cy;
         float vw = w;
         if (middles && l->varying[k].at == 1) {  // the middle of the samples that are inside
@@ -879,6 +911,8 @@ static void band(void *context, int n) {
       break;
     default: break;
   }
+  f->settled = f->only_depth && !d->depth_write && !(d->fragment && (d->fragment->early_tests || d->fragment->writes_depth));
+  for (int k = 0; d->fragment && k < d->fragment->nbindings; k++) if (d->fragment->bindings[k].role == GX_OUT_STENCIL) f->settled = false;
   f->plain = is_plain(d), f->ran = 0, f->filled = f->targets = f->tabled = f->same = 0, f->table = NULL;
   int rows = ((int)d->height / j->bands + 2) & ~1;  // whole quads
   f->top = rows * n, f->bottom = n == j->bands - 1 ? (int)d->height : rows * (n + 1) < (int)d->height ? rows * (n + 1) : (int)d->height;
@@ -1084,10 +1118,24 @@ void apxg_clear(const GxTarget *t, uint32_t layers, const GxColor *color, double
     }
   }
 }
-void apxg_resolve(const GxTarget *from, const GxTarget *to, uint32_t layers, int filter, int what) {
+typedef struct { const GxTarget *from, *to; uint32_t layers; int filter, what, bands; } Resolve;
+static void resolve_band(void *context, int band) {
+  const Resolve *r = context;
+  const GxTarget *from = r->from, *to = r->to;
+  const uint32_t layers = r->layers;
+  const int filter = r->filter, what = r->what;
   const GxTexture *a = from->texture, *b = to->texture;
   uint32_t w = apxg_mip(b->width, to->level), h = apxg_mip(b->height, to->level);
-  for (uint32_t l = 0; l < layers; l++) for (uint32_t y = 0; y < h && y < a->height; y++) for (uint32_t x = 0; x < w && x < a->width; x++) {
+  if (w > a->width) w = a->width;
+  if (h > a->height) h = a->height;
+  const bool four = what == 1 && a->format == b->format && a->format->bytes == 4 && a->samples == 4;
+  for (uint32_t l = 0; l < layers; l++) for (uint32_t y = h * (uint32_t)band / (uint32_t)r->bands; y < h * (uint32_t)(band + 1) / (uint32_t)r->bands; y++) for (uint32_t x = 0; x < w; x++) {
+    if (four) {  // samples that are all the same, as inside of most things: a row of them at once
+      const uint32_t *in = (const uint32_t *)(void *)apxg_texel(a, from->level, x, y, from->slice + l, 0);
+      uint32_t *out = (uint32_t *)(void *)apxg_texel(b, to->level, x, y, to->slice + l, 0);
+      for (; x < w && in[0] == in[1] && in[1] == in[2] && in[2] == in[3]; x++, in += 4) *out++ = in[0];
+      if (x == w) break;
+    }
     uint8_t *in = apxg_texel(a, from->level, x, y, from->slice + l, 0), *out = apxg_texel(b, to->level, x, y, to->slice + l, 0);
     if (what & 2) {
       float z = apxg_load_depth(a->format, in);
@@ -1096,7 +1144,7 @@ void apxg_resolve(const GxTarget *from, const GxTarget *to, uint32_t layers, int
     }
     if (what & 4) *apxg_stencil_at(b->format, out) = *apxg_stencil_at(a->format, in);
     if (what & 1) {
-      if (a->format == b->format && !memcmp(in, in + a->format->bytes, a->format->bytes * (size_t)(a->samples - 1))) { memcpy(out, in, a->format->bytes); continue; }  // as inside of most things
+      if (a->format == b->format && !memcmp(in, in + a->format->bytes, a->format->bytes * (size_t)(a->samples - 1))) { memcpy(out, in, a->format->bytes); continue; }
       GxColor sum, one;
       apxg_load(a->format, in, &sum);
       if (a->format->cls == GX_FLOAT) {
@@ -1106,6 +1154,11 @@ void apxg_resolve(const GxTarget *from, const GxTarget *to, uint32_t layers, int
       apxg_store(b->format, out, &sum);
     }
   }
+}
+void apxg_resolve(const GxTarget *from, const GxTarget *to, uint32_t layers, int filter, int what) {
+  const GxTexture *b = to->texture;
+  Resolve r = {from, to, layers, filter, what, (uint64_t)apxg_mip(b->width, to->level) * apxg_mip(b->height, to->level) > 40000 ? 8 : 1};
+  if (r.bands > 1) apxg_parallel(r.bands, resolve_band, &r); else resolve_band(&r, 0);
 }
 void apxg_mipmaps(const GxTexture *t) {
   for (int l = 1; l < t->levels; l++) {

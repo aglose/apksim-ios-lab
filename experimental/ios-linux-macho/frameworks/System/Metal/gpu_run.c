@@ -561,6 +561,16 @@ static void texture(GxMachine *m, const GxTexOp *o, const uint8_t *mask) {
 #define F(slot, i) (((slot) >= 0) ? apxg_floats(m, slot)[i] : 0)
 #define U(slot, i) (((slot) >= 0) ? apxg_column(m, slot)[i] : 0)
   bool dynamic = (o->kind == GX_TEX_SAMPLE || o->kind == GX_TEX_COMPARE) && o->level < 0 && o->dx[0] < 0;
+  if (o->kind == GX_TEX_SAMPLE && samplers && o->slice < 0 && o->offset[0] < 0 && o->offset[1] < 0 && o->at[0] >= 0 && o->at[1] >= 0) {  // mostly all are of one picture
+    int first = 0;
+    while (first < m->lanes && !mask[first]) first++;
+    if (first == m->lanes) return;
+    bool one = true;
+    for (int i = first; i < m->lanes; i++) one &= !mask[i] || (handles[i] == handles[first] && samplers[i] == samplers[first]);
+    float *out[4];
+    for (int k = 0; k < 4; k++) out[k] = o->value[k] >= 0 ? apxg_floats(m, o->value[k]) : NULL;
+    if (one && apxg_sample_row(apxg_object(handles[first], GX_A_TEXTURE), apxg_object(samplers[first], GX_A_SAMPLER), m->lanes, mask, apxg_floats(m, o->at[0]), apxg_floats(m, o->at[1]), out)) return;
+  }
   for (int i = 0; i < m->lanes; i++) {
     if (!mask[i]) continue;
     if (handles[i] != last || !t) t = apxg_object(last = handles[i], GX_A_TEXTURE);
