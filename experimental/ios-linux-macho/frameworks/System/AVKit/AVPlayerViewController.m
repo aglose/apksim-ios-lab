@@ -35,12 +35,24 @@ static NSString *clockText(double seconds) {
   UIImageView *_broken;
   AVPlayer *_watched;  // whose changes the controls follow
   id _time, _end;
+  BOOL _skips, _mutes, _scrubs, _tells;  // whether there is room for them
+}
+- (void)_apxSetUp {
+  _showsPlaybackControls = _allowsPictureInPicturePlayback = _updatesNowPlayingInfoCenter = _allowsVideoFrameAnalysis = YES;
+  _videoGravity = AVLayerVideoGravityResizeAspect;
 }
 - (instancetype)initWithNibName:(NSString *)name bundle:(NSBundle *)bundle {
   if ((self = [super initWithNibName:nil bundle:nil])) {
-    _showsPlaybackControls = _allowsPictureInPicturePlayback = _updatesNowPlayingInfoCenter = _allowsVideoFrameAnalysis = YES;
-    _videoGravity = AVLayerVideoGravityResizeAspect;
+    [self _apxSetUp];
     self.modalPresentationStyle = UIModalPresentationFullScreen;
+  }
+  return self;
+}
+// UNDOCUMENTED: the names of AVKit's own settings in a storyboard. They are not read: the defaults count.
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super initWithCoder:c])) {
+    [self _apxSetUp];
+    if (![c containsValueForKey:@"UIModalPresentationStyle"]) self.modalPresentationStyle = UIModalPresentationFullScreen;
   }
   return self;
 }
@@ -49,7 +61,9 @@ static NSString *clockText(double seconds) {
 - (void)setPlayer:(AVPlayer *)player {
   _player = player;
   self._apxLayer.player = player;
-  if (_controls) [self _apxWatch:player];
+  if (!_controls) return;
+  [self _apxWatch:player];
+  [self _apxShow];  // also that there is none
 }
 - (void)setVideoGravity:(AVLayerVideoGravity)gravity {
   _videoGravity = [gravity copy];
@@ -111,7 +125,9 @@ static NSString *clockText(double seconds) {
 - (void)viewDidLoad {
   [super viewDidLoad];
   self.view.backgroundColor = UIColor.blackColor;
+  [self willChangeValueForKey:@"_apxLayer"];  // who observes readyForDisplay since before there was a view
   _film = [[ApxFilmView alloc] initWithFrame:self.view.bounds];
+  [self didChangeValueForKey:@"_apxLayer"];
   _overlay = [[UIView alloc] initWithFrame:self.view.bounds];
   _controls = [[ApxFilmControls alloc] initWithFrame:self.view.bounds];
   for (UIView *v in @[ _film, _overlay, _controls ]) {
@@ -147,7 +163,7 @@ static NSString *clockText(double seconds) {
   [super viewDidLayoutSubviews];
   UIEdgeInsets safe = self.view.safeAreaInsets;
   CGRect r = UIEdgeInsetsInsetRect(self.view.bounds, safe);
-  double w = r.size.width, x = CGRectGetMidX(r), y = CGRectGetMidY(r), bottom = CGRectGetMaxY(r) - 30;
+  double w = r.size.width, h = r.size.height, x = CGRectGetMidX(r), y = CGRectGetMidY(r), bottom = CGRectGetMaxY(r) - 30;
   _close.frame = CGRectMake(r.origin.x + 8, r.origin.y + 4, 44, 44);
   _mute.frame = CGRectMake(CGRectGetMaxX(r) - 52, r.origin.y + 4, 44, 44);
   _play.frame = CGRectMake(x - 30, y - 30, 60, 60);
@@ -157,6 +173,12 @@ static NSString *clockText(double seconds) {
   _gone.frame = CGRectMake(r.origin.x + 16, bottom, 56, 20);
   _left.frame = CGRectMake(CGRectGetMaxX(r) - 72, bottom, 56, 20);
   _place.frame = CGRectMake(r.origin.x + 76, bottom - 5, MAX(0, w - 152), 30);
+  // In a small player only what lies beside the large button, inside the view and not on top of something else.
+  _skips = w >= 208 && (w >= 312 || h >= 146);
+  _mutes = w >= 164 || h >= 156;
+  _tells = w >= 144 && h >= 78 && (w >= 204 || h >= 120) && (!_skips || w >= 352 || h >= 110);
+  _scrubs = _tells && h >= 130 && w >= 212;
+  [self _apxShow];
 }
 
 // ---- What they show ----
@@ -189,9 +211,10 @@ static NSString *clockText(double seconds) {
   [_play setImage:[UIImage systemImageNamed:runs ? @"pause.fill" : @"play.fill"] forState:UIControlStateNormal];
   _mute.accessibilityLabel = _player.muted ? @"Unmute" : @"Mute";
   [_mute setImage:[UIImage systemImageNamed:_player.muted ? @"speaker.slash.fill" : @"speaker.wave.2.fill"] forState:UIControlStateNormal];
-  _play.hidden = _mute.hidden = !item || failed;
+  _play.hidden = !item || failed;
+  _mute.hidden = _play.hidden || !_mutes;
   _broken.hidden = !failed;
-  _back.hidden = _forward.hidden = !ready || CMTIME_IS_INDEFINITE(item.duration) || _requiresLinearPlayback;
+  _back.hidden = _forward.hidden = !_skips || !ready || CMTIME_IS_INDEFINITE(item.duration) || _requiresLinearPlayback;
   _close.hidden = self.parentViewController || !self.presentingViewController;  // embedded there is nothing to close
   [self _apxShowTime];
 }
@@ -201,10 +224,10 @@ static NSString *clockText(double seconds) {
   double length = ready && !live ? CMTimeGetSeconds(item.duration) : 0, now = CMTimeGetSeconds(_player.currentTime);
   int endless = _player.timeControlStatus == AVPlayerTimeControlStatusPlaying;  // `settle` does not wait for the clock of a film that plays
   ApxCAEndless(endless);
-  _place.hidden = !ready || live;
+  _place.hidden = !_scrubs || !ready || live;
   _place.userInteractionEnabled = !_requiresLinearPlayback;
-  _gone.hidden = !ready;
-  _left.hidden = !ready || live;
+  _gone.hidden = !_tells || !ready;
+  _left.hidden = !_tells || !ready || live;
   _gone.text = live ? @"LIVE" : clockText(now);
   _left.text = [@"-" stringByAppendingString:clockText(ceil(length - floor(now) - 1e-6))];
   _place.maximumValue = length > 0 ? length : 1;
@@ -221,7 +244,7 @@ static NSString *clockText(double seconds) {
 - (void)_apxPlay {
   AVPlayerItem *item = _player.currentItem;
   if (_player.rate) [_player pause];
-  else if (CMTIME_IS_NUMERIC(item.duration) && CMTimeCompare(_player.currentTime, item.duration) >= 0) {  // from the beginning again
+  else if (item && item._apxPlace >= item._apxStop) {  // at its end, or at the one that the app has set: from the beginning again
     AVPlayer *player = _player;
     [player seekToTime:kCMTimeZero completionHandler:^(BOOL finished) { if (finished) [player play]; }];
   } else [_player play];
