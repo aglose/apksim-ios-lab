@@ -16,9 +16,9 @@ struct _ApxTabItem {
   var isSearchTab = false, isDisabled = false, isHidden = false, names = _ApxTabNames()
 }
 /// A view that is only structure around tabs. Called while the TabView is brought up to date, so what the app's closures read is watched.
-protocol _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) }
-private func _apxTabs(_ v: Any, _ at: [AnyHashable], _ out: inout [_ApxTabItem]) {
-  if let m = v as? _ApxManyTabs { m.tabs(at, &out); return }
+protocol _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) }
+private func _apxTabs(_ v: Any, _ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) {
+  if let m = v as? _ApxManyTabs { m.tabs(at, &out, n); return }
   guard let w = v as? any View else { return }
   var i = _ApxTabItem(id: AnyHashable(at), view: AnyView(w)), x: Any = w
   // From the outside in, the outermost of a kind counts.
@@ -49,18 +49,18 @@ func _apxPlain<V: Hashable>(_ v: V) -> AnyHashable {
   return (v as? AnyHashable) ?? AnyHashable(v)
 }
 
-extension TupleView: _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) { for (i, p) in parts.enumerated() { _apxTabs((p.box as! _ApxBoxed).inside, at + [i], &out) } } }
-extension Group: _ApxManyTabs where Content: View { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) { _apxTabs(content, at, &out) } }
-extension Optional: _ApxManyTabs where Wrapped: View { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) { if let v = self { _apxTabs(v, at, &out) } } }
+extension TupleView: _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) { for (i, p) in parts.enumerated() { _apxTabs((p.box as! _ApxBoxed).inside, at + [i], &out, n) } } }
+extension Group: _ApxManyTabs where Content: View { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) { _apxTabs(content, at, &out, n) } }
+extension Optional: _ApxManyTabs where Wrapped: View { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) { if let v = self { _apxTabs(v, at, &out, n) } } }
 extension _ConditionalContent: _ApxManyTabs where TrueContent: View, FalseContent: View {
-  func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) { switch storage { case .trueContent(let v): _apxTabs(v, at + [true], &out); case .falseContent(let v): _apxTabs(v, at + [false], &out) } }
+  func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) { switch storage { case .trueContent(let v): _apxTabs(v, at + [true], &out, n); case .falseContent(let v): _apxTabs(v, at + [false], &out, n) } }
 }
-extension EmptyView: _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) {} }
+extension EmptyView: _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) {} }
 extension ForEach: _ApxManyTabs where Content: View {
-  func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem]) {
+  func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) {
     for x in data {
       let i = id(x), first = out.count
-      _apxTabs(content(x), at + [AnyHashable(i)], &out)
+      _apxTabs(content(x), at + [AnyHashable(i)], &out, n)
       // As in a Picker the id is the tag of a view that has none.
       if out.count == first + 1 && out[first].tag == nil { out[first].tag = _apxPlain(i) }
     }
@@ -90,11 +90,14 @@ public struct TabView<SelectionValue: Hashable, Content: View>: View {
   nonisolated public init<C: TabContent>(selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C) where Content == TabContentBuilder<SelectionValue>.Content<C> {
     self.selection = selection; self.content = TabContentBuilder<SelectionValue>.Content(content: content())
   }
+  nonisolated public init<C: TabContent>(@TabContentBuilder<Never> content: () -> C) where SelectionValue == Never, Content == TabContentBuilder<Never>.Content<C> {
+    selection = nil; self.content = TabContentBuilder<Never>.Content(content: content())
+  }
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let s = v.selection
     let make: (_ApxNode) -> _ApxTabs = { n in
       var items: [_ApxTabItem] = []
-      if let c = v.content as? _ApxTabContents { c.items(&items, n) } else { _apxTabs(v.content, [], &items) }
+      if let c = v.content as? _ApxTabContents { c.items(&items, n) } else { _apxTabs(v.content, [], &items, n) }
       var t = _ApxTabs(items: items, selected: s.map { _apxPlain($0.wrappedValue) })
       if let s { t.select = { if let x = $0.base as? SelectionValue ?? $0 as? SelectionValue, x != s.wrappedValue { s.wrappedValue = x } } }
       t.tag = { n in
@@ -112,9 +115,6 @@ public struct TabView<SelectionValue: Hashable, Content: View>: View {
   }
 }
 extension TabView where SelectionValue == Int { nonisolated public init(@ViewBuilder content: () -> Content) { selection = nil; self.content = content() } }
-extension TabView where SelectionValue == Never {
-  nonisolated public init<C: TabContent>(@TabContentBuilder<Never> content: () -> C) where Content == TabContentBuilder<Never>.Content<C> { selection = nil; self.content = TabContentBuilder<Never>.Content(content: content()) }
-}
 struct _ApxTabs {
   var items: [_ApxTabItem], selected: AnyHashable? = nil, select: ((AnyHashable) -> Void)? = nil, tag: (_ApxNode) -> AnyHashable? = { _ in nil }
 }
@@ -442,6 +442,13 @@ extension TabContent {
   }
 }
 extension TabContent where Body == Never { public var body: Never { fatalError("\(Self.self) has no body") } }
+/// What the builder that Xcode puts into an app makes of a tab: it hands on the `_identifiedView` of each and not the tab itself, so that view still
+/// carries it. No tree has it in it. Where a structure has a fixed layout the app counts on the same structure of views: an optional tab gives an optional view.
+struct _ApxTabView<T: TabContent>: View, _ApxManyTabs {
+  let tab: T
+  var body: some View { EmptyView() }
+  func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) { var all: [_ApxTabItem_] = []; T._apxPartOfTabs(tab, at, &all, n); out += all.map(\.item) }
+}
 extension Never: TabContent {
   public typealias TabValue = Never
   public var _identifiedView: EmptyView { fatalError() }
@@ -457,40 +464,51 @@ public struct Tab<Value, Content, Label> { let value: Value?, role: TabRole?, co
 extension Tab: TabContent where Value: Hashable, Content: View, Label: View {
   public typealias TabValue = Value
   public typealias Body = Never
-  public var _identifiedView: some View { content }
-  nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.value = value; self.role = role; self.content = content(); self.label = label() }
-  nonisolated public init(value: Value, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.value = value; role = nil; self.content = content(); self.label = label() }
+  public var _identifiedView: some View { _ApxTabView(tab: self) }
+  nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(value, role, content, label()) }
+  nonisolated public init(value: Value, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(value, nil, content, label()) }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
-    let d = s.label as? DefaultTabLabel, isEmpty = d.map { $0.title == nil && $0.image == nil } ?? false
+    let d = s.label as? DefaultTabLabel, isEmpty = d.map { $0.title == nil && $0.image == nil } ?? (s.label is EmptyView)
     let v = s.value.map { _apxPlain($0) }
     out.append(_ApxTabItem_(item: _ApxTabItem(id: AnyHashable(at + [v ?? AnyHashable("")]), tag: v, view: AnyView(s.content), label: AnyView(s.label), badge: nil, isSearch: s.role == .search && isEmpty, isSearchTab: s.role == .search)))
   }
 }
-extension Tab where Value: Hashable, Content: View, Label == DefaultTabLabel {
-  nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content) { self.init(value: value, content: content) { DefaultTabLabel(title: Text(titleKey), image: Image(systemName: systemImage)) } }
-  nonisolated public init(_ titleKey: LocalizedStringKey, image: String, value: Value, @ViewBuilder content: () -> Content) { self.init(value: value, content: content) { DefaultTabLabel(title: Text(titleKey), image: Image(image)) } }
-  nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(title: Text(titleKey), image: Image(systemName: systemImage)) } }
+extension Tab {
+  nonisolated private init(_ v: Value?, _ r: TabRole?, _ c: () -> Content, _ l: Label) { value = v; role = r; content = c(); label = l }
 }
+// The names of these say which of them are for a tab with a value and which for one without, and that the label is what the initializer makes of it.
 extension Tab where Value: Hashable, Content: View, Label: View {
-  nonisolated public init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value: value, role: role, content: content) { DefaultTabLabel(title: nil, image: nil) } }
-  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel {
-    self.init(value: value, content: content) { DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage)) }
-  }
+  nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, role, content, DefaultTabLabel(title: nil, image: nil)) }
+  nonisolated public init(value: Value, @ViewBuilder content: () -> Content) where Label == EmptyView { self.init(value, nil, content, EmptyView()) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, nil, content, DefaultTabLabel(title: Text(titleKey), image: Image(systemName: systemImage))) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, role, content, DefaultTabLabel(title: Text(titleKey), image: Image(systemName: systemImage))) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, image: String, value: Value, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, nil, content, DefaultTabLabel(title: Text(titleKey), image: Image(image))) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, role, content, DefaultTabLabel(title: Text(titleKey), image: Image(image))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, nil, content, DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, role, content, DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: String, value: Value, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, nil, content, DefaultTabLabel(title: Text(title), image: Image(image))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(value, role, content, DefaultTabLabel(title: Text(title), image: Image(image))) }
 }
 extension Tab where Value == Never, Content: View, Label: View {
-  nonisolated public init(role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { value = nil; self.role = role; self.content = content(); self.label = label() }
-  nonisolated public init(role: TabRole, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { value = nil; self.role = role; self.content = content(); label = DefaultTabLabel(title: nil, image: nil) }
-}
-extension Tab where Value == Never, Content: View, Label == DefaultTabLabel {
-  nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { value = nil; self.role = role; self.content = content(); label = DefaultTabLabel(title: Text(titleKey), image: Image(systemName: systemImage)) }
-  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { value = nil; self.role = role; self.content = content(); label = DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage)) }
+  nonisolated public init(role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(nil, role, content, label()) }
+  nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(nil, nil, content, label()) }
+  nonisolated public init(role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, role, content, DefaultTabLabel(title: nil, image: nil)) }
+  nonisolated public init(@ViewBuilder content: () -> Content) where Label == EmptyView { self.init(nil, nil, content, EmptyView()) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, nil, content, DefaultTabLabel(title: Text(titleKey), image: Image(systemName: systemImage))) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, role, content, DefaultTabLabel(title: Text(titleKey), image: Image(systemName: systemImage))) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, image: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, nil, content, DefaultTabLabel(title: Text(titleKey), image: Image(image))) }
+  nonisolated public init(_ titleKey: LocalizedStringKey, image: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, role, content, DefaultTabLabel(title: Text(titleKey), image: Image(image))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, nil, content, DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, role, content, DefaultTabLabel(title: Text(title), image: Image(systemName: systemImage))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, nil, content, DefaultTabLabel(title: Text(title), image: Image(image))) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, role, content, DefaultTabLabel(title: Text(title), image: Image(image))) }
 }
 /// On a phone the tabs of a section stand in the bar like the others, and its header nowhere.
 public struct TabSection<Header, Content, Footer, SelectionValue> { let header: Header, content: Content }
 extension TabSection: TabContent where Header: View, Content: TabContent, SelectionValue: Hashable, SelectionValue == Content.TabValue {
   public typealias TabValue = SelectionValue
   public typealias Body = Never
-  public var _identifiedView: some View { EmptyView() }
+  public var _identifiedView: some View { _ApxTabView(tab: self) }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { Content._apxPartOfTabs(s.content, at, &out, n) }
 }
 extension TabSection where Header: View, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
@@ -505,45 +523,46 @@ public struct _TupleTabContent<TabValue: Hashable, C>: TabContent {
   public typealias Body = Never
   let value: C
   public init(_ value: C) { self.value = value }
-  public var _identifiedView: EmptyView { EmptyView() }
+  public var _identifiedView: TupleView<C> { TupleView(value) }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
-    func one<T: TabContent>(_: T.Type, _ p: UnsafeRawPointer, _ i: Int) { T._apxPartOfTabs(p.assumingMemoryBound(to: T.self).pointee, at + [i], &out, n) }
+    var all: [_ApxTabItem] = []
+    func one<V: View>(_: V.Type, _ p: UnsafeRawPointer, _ i: Int) { _apxTabs(p.assumingMemoryBound(to: V.self).pointee, at + [i], &all, n) }
     withUnsafeBytes(of: s.value) { b in
       for (i, f) in _apxFields(C.self).enumerated() {
-        guard let t = f.type as? any TabContent.Type else { fatalError("tabs of \(C.self), which are not all tab content") }
+        guard let t = f.type as? any View.Type else { fatalError("tabs of \(C.self), which are not all views of tabs") }
         one(t, b.baseAddress! + f.offset, i)
       }
     }
+    out += all.map { _ApxTabItem_(item: $0) }
   }
 }
 extension ForEach: TabContent where Content: TabContent {
   public typealias TabValue = Content.TabValue
-  public typealias _IdentifiedView = EmptyView
-  public var _identifiedView: EmptyView { EmptyView() }
+  public var _identifiedView: ForEach<Data, ID, Content._IdentifiedView> { ForEach<Data, ID, Content._IdentifiedView>(data: data, content: { [content] in content($0)._identifiedView }, id: id) }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { for x in s.data { Content._apxPartOfTabs(s.content(x), at + [AnyHashable(s.id(x))], &out, n) } }
   nonisolated public init<V: Hashable>(_ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TabValue { self.init(data: data, content: content, id: { $0[keyPath: id] }) }
   nonisolated public init<V: Hashable>(_ data: Data, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TabValue, Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, content: content, id: { $0.id }) }
 }
 extension Optional: TabContent where Wrapped: TabContent {
   public typealias TabValue = Wrapped.TabValue
-  public typealias _IdentifiedView = EmptyView
-  public var _identifiedView: EmptyView { EmptyView() }
+  public var _identifiedView: Wrapped._IdentifiedView? { map { $0._identifiedView } }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { if let s { Wrapped._apxPartOfTabs(s, at, &out, n) } }
 }
 extension _ConditionalContent: TabContent where TrueContent: TabContent, FalseContent: TabContent, TrueContent.TabValue == FalseContent.TabValue {
   public typealias TabValue = TrueContent.TabValue
-  public typealias _IdentifiedView = EmptyView
-  public var _identifiedView: EmptyView { EmptyView() }
+  public var _identifiedView: _ConditionalContent<TrueContent._IdentifiedView, FalseContent._IdentifiedView> {
+    switch storage { case .trueContent(let v): .init(storage: .trueContent(v._identifiedView)); case .falseContent(let v): .init(storage: .falseContent(v._identifiedView)) }
+  }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
     switch s.storage { case .trueContent(let v): TrueContent._apxPartOfTabs(v, at + [true], &out, n); case .falseContent(let v): FalseContent._apxPartOfTabs(v, at + [false], &out, n) }
   }
 }
 @resultBuilder public struct TabContentBuilder<TabValue: Hashable> {
   public struct Content<C: TabContent>: View { public typealias Body = Never; let content: C }
-  @_alwaysEmitIntoClient public static func buildExpression<Content: TabContent>(_ content: Content) -> Content where Content.TabValue == TabValue { content }
-  @_alwaysEmitIntoClient public static func buildBlock<C: TabContent>(_ content: C) -> C where C.TabValue == TabValue { content }
-  @_disfavoredOverload @_alwaysEmitIntoClient public static func buildBlock<each C: TabContent>(_ content: repeat each C) -> _TupleTabContent<TabValue, (repeat each C)> { _TupleTabContent((repeat each content)) }
-  @_alwaysEmitIntoClient public static func buildIf<C: TabContent>(_ content: C?) -> C? where C.TabValue == TabValue { content }
+  @inlinable public static func buildExpression<Content: TabContent>(_ content: Content) -> Content where Content.TabValue == TabValue { content }
+  @inlinable public static func buildBlock<C: TabContent>(_ content: C) -> C where C.TabValue == TabValue { content }
+  @_disfavoredOverload @inlinable public static func buildBlock<each C: TabContent>(_ content: repeat each C) -> _TupleTabContent<TabValue, (repeat (each C)._IdentifiedView)> { _TupleTabContent((repeat (each content)._identifiedView)) }
+  @inlinable public static func buildIf<C: TabContent>(_ content: C?) -> C? where C.TabValue == TabValue { content }
   public static func buildEither<T: TabContent, F: TabContent>(first: T) -> _ConditionalContent<T, F> where T.TabValue == TabValue, F.TabValue == TabValue { _ConditionalContent(storage: .trueContent(first)) }
   public static func buildEither<T: TabContent, F: TabContent>(second: F) -> _ConditionalContent<T, F> where T.TabValue == TabValue, F.TabValue == TabValue { _ConditionalContent(storage: .falseContent(second)) }
 }
@@ -552,7 +571,7 @@ struct _ApxTabChange<C: TabContent>: TabContent {
   typealias TabValue = C.TabValue
   typealias Body = Never
   let content: C, change: (inout _ApxTabItem) -> Void
-  var _identifiedView: EmptyView { EmptyView() }
+  var _identifiedView: some View { _ApxTabView(tab: self) }
   static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
     let first = out.count
     C._apxPartOfTabs(s.content, at, &out, n)

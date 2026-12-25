@@ -71,7 +71,8 @@ struct _ApxSymbolMotion {
       if e.isActive {
         switch c._apxName {
         case "scale": scale *= c._apxDetails.contains("down") ? 0.8 : c._apxDetails.contains("up") ? 1.25 : 1; continue
-        case "disappear": isGone = true; continue
+        // UNDOCUMENTED: a symbol with `.drawOn` waits unseen while the effect is active, and is drawn when it no longer is.
+        case "disappear", "drawOff", "drawOn": isGone = true; continue
         case "appear": if old?.isActive == false { fade(ui, from: 0) }; continue
         default: break
         }

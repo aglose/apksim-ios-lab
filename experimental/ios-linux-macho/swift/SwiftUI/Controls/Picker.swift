@@ -46,13 +46,13 @@ public struct SegmentedPickerStyle: PickerStyle { nonisolated public init() {} }
 public struct WheelPickerStyle: PickerStyle { nonisolated public init() {} }
 public struct PalettePickerStyle: PickerStyle { nonisolated public init() {} }
 public struct NavigationLinkPickerStyle: PickerStyle { nonisolated public init() {} }
-extension PickerStyle where Self == DefaultPickerStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultPickerStyle { DefaultPickerStyle() } }
-extension PickerStyle where Self == InlinePickerStyle { @_alwaysEmitIntoClient nonisolated public static var inline: InlinePickerStyle { InlinePickerStyle() } }
-extension PickerStyle where Self == MenuPickerStyle { @_alwaysEmitIntoClient nonisolated public static var menu: MenuPickerStyle { MenuPickerStyle() } }
-extension PickerStyle where Self == SegmentedPickerStyle { @_alwaysEmitIntoClient nonisolated public static var segmented: SegmentedPickerStyle { SegmentedPickerStyle() } }
-extension PickerStyle where Self == WheelPickerStyle { @_alwaysEmitIntoClient nonisolated public static var wheel: WheelPickerStyle { WheelPickerStyle() } }
-extension PickerStyle where Self == PalettePickerStyle { @_alwaysEmitIntoClient nonisolated public static var palette: PalettePickerStyle { PalettePickerStyle() } }
-extension PickerStyle where Self == NavigationLinkPickerStyle { @_alwaysEmitIntoClient nonisolated public static var navigationLink: NavigationLinkPickerStyle { NavigationLinkPickerStyle() } }
+extension PickerStyle where Self == DefaultPickerStyle { @inlinable nonisolated public static var automatic: DefaultPickerStyle { DefaultPickerStyle() } }
+extension PickerStyle where Self == InlinePickerStyle { @inlinable nonisolated public static var inline: InlinePickerStyle { InlinePickerStyle() } }
+extension PickerStyle where Self == MenuPickerStyle { @inlinable nonisolated public static var menu: MenuPickerStyle { MenuPickerStyle() } }
+extension PickerStyle where Self == SegmentedPickerStyle { @inlinable nonisolated public static var segmented: SegmentedPickerStyle { SegmentedPickerStyle() } }
+extension PickerStyle where Self == WheelPickerStyle { @inlinable nonisolated public static var wheel: WheelPickerStyle { WheelPickerStyle() } }
+extension PickerStyle where Self == PalettePickerStyle { @inlinable nonisolated public static var palette: PalettePickerStyle { PalettePickerStyle() } }
+extension PickerStyle where Self == NavigationLinkPickerStyle { @inlinable nonisolated public static var navigationLink: NavigationLinkPickerStyle { NavigationLinkPickerStyle() } }
 
 enum _ApxPickerLook { case menu, segments, wheel, inline, link }
 extension EnvironmentValues {

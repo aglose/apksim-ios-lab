@@ -169,9 +169,9 @@ public protocol NavigationSplitViewStyle {
 public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { EmptyView() } }
 public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { EmptyView() } }
 public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { EmptyView() } }
-extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: AutomaticNavigationSplitViewStyle { AutomaticNavigationSplitViewStyle() } }
-extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle { @_alwaysEmitIntoClient nonisolated public static var balanced: BalancedNavigationSplitViewStyle { BalancedNavigationSplitViewStyle() } }
-extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle { @_alwaysEmitIntoClient nonisolated public static var prominentDetail: ProminentDetailNavigationSplitViewStyle { ProminentDetailNavigationSplitViewStyle() } }
+extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle { @inlinable nonisolated public static var automatic: AutomaticNavigationSplitViewStyle { AutomaticNavigationSplitViewStyle() } }
+extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle { @inlinable nonisolated public static var balanced: BalancedNavigationSplitViewStyle { BalancedNavigationSplitViewStyle() } }
+extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle { @inlinable nonisolated public static var prominentDetail: ProminentDetailNavigationSplitViewStyle { ProminentDetailNavigationSplitViewStyle() } }
 extension EnvironmentValues {
   private enum Behavior {}
   var splitBehavior: UISplitViewController.SplitBehavior? { get { self[_ApxKey(Behavior.self, nil)] } set { self[_ApxKey(Behavior.self, nil)] = newValue } }

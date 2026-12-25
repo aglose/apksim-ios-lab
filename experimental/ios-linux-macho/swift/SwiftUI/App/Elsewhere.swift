@@ -69,12 +69,20 @@ public struct InterfaceOrientation: Hashable, Identifiable, CaseIterable, Sendab
   public static var allCases: [InterfaceOrientation] { [portrait, portraitUpsideDown, landscapeLeft, landscapeRight] }
 }
 /// Its previews are made by Xcode alone.
-public protocol PreviewProvider {
+public protocol _PreviewProvider {
+  static var _previews: Any { get }
+  static var _platform: PreviewPlatform? { get }
+}
+public protocol PreviewProvider: _PreviewProvider {
   associatedtype Previews: View
   @ViewBuilder @MainActor(unsafe) static var previews: Previews { get }
   @MainActor(unsafe) static var platform: PreviewPlatform? { get }
 }
-extension PreviewProvider { public static var platform: PreviewPlatform? { nil } }
+extension PreviewProvider {
+  public static var platform: PreviewPlatform? { nil }
+  public static var _previews: Any { previews }
+  public static var _platform: PreviewPlatform? { platform }
+}
 public enum PreviewPlatform: Sendable { case iOS, macOS, tvOS, watchOS }
 public protocol PreviewContextKey { associatedtype Value; static var defaultValue: Value { get } }
 public protocol PreviewContext { subscript<Key: PreviewContextKey>(key: Key.Type) -> Key.Value { get } }

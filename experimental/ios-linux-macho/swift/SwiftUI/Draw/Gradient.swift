@@ -193,9 +193,9 @@ public struct ShadowStyle: Equatable, Sendable {
 }
 
 extension ShapeStyle {
-  @_alwaysEmitIntoClient public func opacity(_ opacity: Double) -> some ShapeStyle { _OpacityShapeStyle(style: self, opacity: Float(opacity)) }
-  @_alwaysEmitIntoClient public func blendMode(_ mode: BlendMode) -> some ShapeStyle { _BlendModeShapeStyle(style: self, blendMode: mode) }
-  @_alwaysEmitIntoClient public func shadow(_ style: ShadowStyle) -> some ShapeStyle { _ShadowShapeStyle(style: self, shadowStyle: style) }
+  @inlinable public func opacity(_ opacity: Double) -> some ShapeStyle { _OpacityShapeStyle(style: self, opacity: Float(opacity)) }
+  @inlinable public func blendMode(_ mode: BlendMode) -> some ShapeStyle { _BlendModeShapeStyle(style: self, blendMode: mode) }
+  @inlinable public func shadow(_ style: ShadowStyle) -> some ShapeStyle { _ShadowShapeStyle(style: self, shadowStyle: style) }
   public var secondary: some ShapeStyle { HierarchicalShapeStyleModifier(self, 1) }
   public var tertiary: some ShapeStyle { HierarchicalShapeStyleModifier(self, 2) }
   public var quaternary: some ShapeStyle { HierarchicalShapeStyleModifier(self, 3) }
@@ -209,21 +209,21 @@ struct _ApxAnchoredStyle<Style: ShapeStyle>: ShapeStyle {
 }
 
 extension ShapeStyle where Self == Material {
-  @_alwaysEmitIntoClient public static var ultraThinMaterial: Material { .ultraThin }
-  @_alwaysEmitIntoClient public static var thinMaterial: Material { .thin }
-  @_alwaysEmitIntoClient public static var regularMaterial: Material { .regular }
-  @_alwaysEmitIntoClient public static var thickMaterial: Material { .thick }
-  @_alwaysEmitIntoClient public static var ultraThickMaterial: Material { .ultraThick }
-  @_alwaysEmitIntoClient public static var bar: Material { .bar }
+  @inlinable public static var ultraThinMaterial: Material { .ultraThin }
+  @inlinable public static var thinMaterial: Material { .thin }
+  @inlinable public static var regularMaterial: Material { .regular }
+  @inlinable public static var thickMaterial: Material { .thick }
+  @inlinable public static var ultraThickMaterial: Material { .ultraThick }
+  @inlinable public static var bar: Material { .bar }
 }
-extension ShapeStyle where Self == BackgroundStyle { @_alwaysEmitIntoClient public static var background: BackgroundStyle { BackgroundStyle() } }
-extension ShapeStyle where Self == SelectionShapeStyle { @_alwaysEmitIntoClient public static var selection: SelectionShapeStyle { SelectionShapeStyle() } }
-extension ShapeStyle where Self == SeparatorShapeStyle { @_alwaysEmitIntoClient public static var separator: SeparatorShapeStyle { SeparatorShapeStyle() } }
-extension ShapeStyle where Self == PlaceholderTextShapeStyle { @_alwaysEmitIntoClient public static var placeholder: PlaceholderTextShapeStyle { PlaceholderTextShapeStyle() } }
-extension ShapeStyle where Self == LinkShapeStyle { @_alwaysEmitIntoClient public static var link: LinkShapeStyle { LinkShapeStyle() } }
-extension ShapeStyle where Self == FillShapeStyle { @_alwaysEmitIntoClient public static var fill: FillShapeStyle { FillShapeStyle() } }
-extension ShapeStyle where Self == WindowBackgroundShapeStyle { @_alwaysEmitIntoClient public static var windowBackground: WindowBackgroundShapeStyle { WindowBackgroundShapeStyle() } }
-extension ShapeStyle where Self == ImagePaint { @_alwaysEmitIntoClient public static func image(_ image: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> ImagePaint { ImagePaint(image: image, sourceRect: sourceRect, scale: scale) } }
+extension ShapeStyle where Self == BackgroundStyle { @inlinable public static var background: BackgroundStyle { BackgroundStyle() } }
+extension ShapeStyle where Self == SelectionShapeStyle { @inlinable public static var selection: SelectionShapeStyle { SelectionShapeStyle() } }
+extension ShapeStyle where Self == SeparatorShapeStyle { @inlinable public static var separator: SeparatorShapeStyle { SeparatorShapeStyle() } }
+extension ShapeStyle where Self == PlaceholderTextShapeStyle { @inlinable public static var placeholder: PlaceholderTextShapeStyle { PlaceholderTextShapeStyle() } }
+extension ShapeStyle where Self == LinkShapeStyle { @inlinable public static var link: LinkShapeStyle { LinkShapeStyle() } }
+extension ShapeStyle where Self == FillShapeStyle { @inlinable public static var fill: FillShapeStyle { FillShapeStyle() } }
+extension ShapeStyle where Self == WindowBackgroundShapeStyle { @inlinable public static var windowBackground: WindowBackgroundShapeStyle { WindowBackgroundShapeStyle() } }
+extension ShapeStyle where Self == ImagePaint { @inlinable public static func image(_ image: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> ImagePaint { ImagePaint(image: image, sourceRect: sourceRect, scale: scale) } }
 
 // MARK: Blend modes
 

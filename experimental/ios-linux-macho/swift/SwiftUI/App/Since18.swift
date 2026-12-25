@@ -168,9 +168,13 @@ extension EnvironmentValues {
 /// Several things as one, without a word of what they are for.
 @frozen public struct TupleContent<each Content> {
   public var content: (repeat each Content)
-  @_alwaysEmitIntoClient public init(_ content: (repeat each Content)) { self.content = content }
+  @inlinable public init(_ content: (repeat each Content)) { self.content = content }
 }
 extension TupleContent: View where repeat each Content: View {
   public typealias Body = Never
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { TupleView<(repeat each Content)>._apxNode(TupleView(v.content), old, cx) }
 }
+extension TupleContent: ToolbarContent where repeat each Content: ToolbarContent {
+  public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode { _apxToolbarParts(s.content, old, cx) }
+}
+extension TupleContent: CustomizableToolbarContent where repeat each Content: CustomizableToolbarContent {}

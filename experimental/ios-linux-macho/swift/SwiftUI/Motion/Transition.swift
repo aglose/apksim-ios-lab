@@ -98,22 +98,22 @@ public struct BlurReplaceTransition: Transition {
     return content.modifier(_ApxMotion(opacity: phase.isIdentity ? 1 : 0, scale: phase.isIdentity ? 1 : configuration.up && phase == .didDisappear ? 1.2 : 0.8))
   }
 }
-extension Transition where Self == IdentityTransition { @_alwaysEmitIntoClient public static var identity: IdentityTransition { IdentityTransition() } }
-extension Transition where Self == OpacityTransition { @_alwaysEmitIntoClient public static var opacity: OpacityTransition { OpacityTransition() } }
-extension Transition where Self == SlideTransition { @_alwaysEmitIntoClient public static var slide: SlideTransition { SlideTransition() } }
-extension Transition where Self == MoveTransition { @_alwaysEmitIntoClient public static func move(edge: Edge) -> Self { MoveTransition(edge: edge) } }
-extension Transition where Self == PushTransition { @_alwaysEmitIntoClient public static func push(from edge: Edge) -> Self { PushTransition(edge: edge) } }
+extension Transition where Self == IdentityTransition { @inlinable public static var identity: IdentityTransition { IdentityTransition() } }
+extension Transition where Self == OpacityTransition { @inlinable public static var opacity: OpacityTransition { OpacityTransition() } }
+extension Transition where Self == SlideTransition { @inlinable public static var slide: SlideTransition { SlideTransition() } }
+extension Transition where Self == MoveTransition { @inlinable public static func move(edge: Edge) -> Self { MoveTransition(edge: edge) } }
+extension Transition where Self == PushTransition { @inlinable public static func push(from edge: Edge) -> Self { PushTransition(edge: edge) } }
 extension Transition where Self == OffsetTransition {
-  @_alwaysEmitIntoClient public static func offset(_ offset: CGSize) -> Self { OffsetTransition(offset) }
-  @_alwaysEmitIntoClient public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self { OffsetTransition(CGSize(width: x, height: y)) }
+  @inlinable public static func offset(_ offset: CGSize) -> Self { OffsetTransition(offset) }
+  @inlinable public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self { OffsetTransition(CGSize(width: x, height: y)) }
 }
 extension Transition where Self == ScaleTransition {
-  @_alwaysEmitIntoClient public static var scale: ScaleTransition { ScaleTransition(1e-5) }
-  @_alwaysEmitIntoClient public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { ScaleTransition(scale, anchor: anchor) }
+  @inlinable public static var scale: ScaleTransition { ScaleTransition(1e-5) }
+  @inlinable public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { ScaleTransition(scale, anchor: anchor) }
 }
 extension Transition where Self == BlurReplaceTransition {
-  @_alwaysEmitIntoClient public static var blurReplace: BlurReplaceTransition { BlurReplaceTransition(configuration: .downUp) }
-  @_alwaysEmitIntoClient public static func blurReplace(_ config: BlurReplaceTransition.Configuration = .downUp) -> Self { BlurReplaceTransition(configuration: config) }
+  @inlinable public static var blurReplace: BlurReplaceTransition { BlurReplaceTransition(configuration: .downUp) }
+  @inlinable public static func blurReplace(_ config: BlurReplaceTransition.Configuration = .downUp) -> Self { BlurReplaceTransition(configuration: config) }
 }
 extension UnitPoint {
   static func towards(_ e: Edge) -> UnitPoint {

@@ -59,9 +59,9 @@ struct _ApxMenuButton: View {
 public struct DefaultMenuStyle: MenuStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { _ApxMenuButton(configuration: configuration) } }
 public struct ButtonMenuStyle: MenuStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { _ApxMenuButton(configuration: configuration) } }
 public struct BorderlessButtonMenuStyle: MenuStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { _ApxMenuButton(configuration: configuration).buttonStyle(BorderlessButtonStyle()) } }
-extension MenuStyle where Self == DefaultMenuStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultMenuStyle { DefaultMenuStyle() } }
-extension MenuStyle where Self == ButtonMenuStyle { @_alwaysEmitIntoClient nonisolated public static var button: ButtonMenuStyle { ButtonMenuStyle() } }
-extension MenuStyle where Self == BorderlessButtonMenuStyle { @_alwaysEmitIntoClient nonisolated public static var borderlessButton: BorderlessButtonMenuStyle { BorderlessButtonMenuStyle() } }
+extension MenuStyle where Self == DefaultMenuStyle { @inlinable nonisolated public static var automatic: DefaultMenuStyle { DefaultMenuStyle() } }
+extension MenuStyle where Self == ButtonMenuStyle { @inlinable nonisolated public static var button: ButtonMenuStyle { ButtonMenuStyle() } }
+extension MenuStyle where Self == BorderlessButtonMenuStyle { @inlinable nonisolated public static var borderlessButton: BorderlessButtonMenuStyle { BorderlessButtonMenuStyle() } }
 
 public struct MenuOrder: Hashable, Sendable {
   let kind: Int

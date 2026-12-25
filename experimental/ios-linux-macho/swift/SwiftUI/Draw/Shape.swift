@@ -176,6 +176,17 @@ public struct _ContainerShapeModifier<S: InsettableShape>: ViewModifier {
     return n
   }
 }
+/// The same for a shape that knows its corners, which is another function of its own since 26.
+public struct _ContainerRoundedRectangularShapeModifier<S: RoundedRectangularShape>: ViewModifier {
+  public typealias Body = Never
+  public var shape: S
+  public init(shape: S) { self.shape = shape }
+  public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let n = _ApxEnvironmentNode.make(m, c, old, cx) { $0.containerShape = _ApxContainerShape(m.shape) }
+    (n as! _ApxEnvironmentNode<Self>).inner.containerShape?.node = n
+    return n
+  }
+}
 extension View {
   nonisolated public func containerShape<T: InsettableShape>(_ shape: T) -> some View { modifier(_ContainerShapeModifier(shape: shape)) }
 }
@@ -335,12 +346,12 @@ extension RotatedShape: InsettableShape where Content: InsettableShape { public 
 extension ScaledShape: InsettableShape where Content: InsettableShape { public func inset(by amount: CGFloat) -> ScaledShape<Content.InsetShape> { ScaledShape<Content.InsetShape>(shape: shape.inset(by: amount), scale: scale, anchor: anchor) } }
 extension TransformedShape: InsettableShape where Content: InsettableShape { public func inset(by amount: CGFloat) -> TransformedShape<Content.InsetShape> { TransformedShape<Content.InsetShape>(shape: shape.inset(by: amount), transform: transform) } }
 
-extension Shape where Self == Rectangle { @_alwaysEmitIntoClient public static var rect: Rectangle { Rectangle() } }
-extension Shape where Self == Capsule { @_alwaysEmitIntoClient public static var capsule: Capsule { Capsule() } }
-extension Shape where Self == Circle { @_alwaysEmitIntoClient public static var circle: Circle { Circle() } }
-extension Shape where Self == Ellipse { @_alwaysEmitIntoClient public static var ellipse: Ellipse { Ellipse() } }
-extension Shape where Self == ContainerRelativeShape { @_alwaysEmitIntoClient public static var containerRelative: ContainerRelativeShape { ContainerRelativeShape() } }
+extension Shape where Self == Rectangle { @inlinable public static var rect: Rectangle { Rectangle() } }
+extension Shape where Self == Capsule { @inlinable public static var capsule: Capsule { Capsule() } }
+extension Shape where Self == Circle { @inlinable public static var circle: Circle { Circle() } }
+extension Shape where Self == Ellipse { @inlinable public static var ellipse: Ellipse { Ellipse() } }
+extension Shape where Self == ContainerRelativeShape { @inlinable public static var containerRelative: ContainerRelativeShape { ContainerRelativeShape() } }
 extension Shape where Self == UnevenRoundedRectangle {
-  @_alwaysEmitIntoClient public static func rect(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style) }
+  @inlinable public static func rect(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style) }
 }
 #endif

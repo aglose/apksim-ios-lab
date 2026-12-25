@@ -27,7 +27,8 @@ struct Pages: View {
       case "Swiped": Swiped()
       case "Heads": Heads()
       case "Converted": Converted()
-      default: Text("page \(page)")
+      case "none": Text("page none")
+      default: AsPublished(name: page)
       }
     }
     .onOpenURL { page = $0.host ?? "none" }

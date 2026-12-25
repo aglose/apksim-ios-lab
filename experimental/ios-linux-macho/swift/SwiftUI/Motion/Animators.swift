@@ -272,10 +272,10 @@ final class _ApxKeyframeNode<V, K: Keyframes, C: View>: _ApxNode where V == K.Va
   }
 }
 extension View {
-  nonisolated public func keyframeAnimator<Value>(initialValue: Value, repeating: Bool = true, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> some View, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>) -> some View {
+  nonisolated public func keyframeAnimator<Value>(initialValue: Value, repeating: Bool = true, @ViewBuilder content: @escaping @Sendable (PlaceholderContentView<Self>, Value) -> some View, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>) -> some View {
     KeyframeAnimator(initialValue: initialValue, repeating: repeating, content: { content(PlaceholderContentView(content: self), $0) }, keyframes: keyframes)
   }
-  nonisolated public func keyframeAnimator<Value>(initialValue: Value, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, Value) -> some View, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>) -> some View {
+  nonisolated public func keyframeAnimator<Value>(initialValue: Value, trigger: some Equatable, @ViewBuilder content: @escaping @Sendable (PlaceholderContentView<Self>, Value) -> some View, @KeyframesBuilder<Value> keyframes: @escaping (Value) -> some Keyframes<Value>) -> some View {
     KeyframeAnimator(initialValue: initialValue, trigger: trigger, content: { content(PlaceholderContentView(content: self), $0) }, keyframes: keyframes)
   }
 }
@@ -321,13 +321,13 @@ public struct ExplicitTimelineSchedule<Entries: Sequence>: TimelineSchedule wher
   public init(_ dates: Entries) { self.dates = dates }
   public func entries(from startDate: Date, mode: Mode) -> Entries { dates }
 }
-extension TimelineSchedule where Self == EveryMinuteTimelineSchedule { @_alwaysEmitIntoClient public static var everyMinute: EveryMinuteTimelineSchedule { EveryMinuteTimelineSchedule() } }
-extension TimelineSchedule where Self == PeriodicTimelineSchedule { @_alwaysEmitIntoClient public static func periodic(from startDate: Date, by interval: TimeInterval) -> PeriodicTimelineSchedule { PeriodicTimelineSchedule(from: startDate, by: interval) } }
+extension TimelineSchedule where Self == EveryMinuteTimelineSchedule { @inlinable public static var everyMinute: EveryMinuteTimelineSchedule { EveryMinuteTimelineSchedule() } }
+extension TimelineSchedule where Self == PeriodicTimelineSchedule { @inlinable public static func periodic(from startDate: Date, by interval: TimeInterval) -> PeriodicTimelineSchedule { PeriodicTimelineSchedule(from: startDate, by: interval) } }
 extension TimelineSchedule where Self == AnimationTimelineSchedule {
-  @_alwaysEmitIntoClient public static var animation: AnimationTimelineSchedule { AnimationTimelineSchedule() }
-  @_alwaysEmitIntoClient public static func animation(minimumInterval: Double? = nil, paused: Bool = false) -> AnimationTimelineSchedule { AnimationTimelineSchedule(minimumInterval: minimumInterval, paused: paused) }
+  @inlinable public static var animation: AnimationTimelineSchedule { AnimationTimelineSchedule() }
+  @inlinable public static func animation(minimumInterval: Double? = nil, paused: Bool = false) -> AnimationTimelineSchedule { AnimationTimelineSchedule(minimumInterval: minimumInterval, paused: paused) }
 }
-extension TimelineSchedule { @_alwaysEmitIntoClient public static func explicit<S: Sequence>(_ dates: S) -> ExplicitTimelineSchedule<S> where Self == ExplicitTimelineSchedule<S>, S.Element == Date { ExplicitTimelineSchedule(dates) } }
+extension TimelineSchedule { @inlinable public static func explicit<S: Sequence>(_ dates: S) -> ExplicitTimelineSchedule<S> where Self == ExplicitTimelineSchedule<S>, S.Element == Date { ExplicitTimelineSchedule(dates) } }
 
 public struct TimelineView<Schedule: TimelineSchedule, Content> {
   public struct Context {
@@ -341,7 +341,7 @@ public struct TimelineView<Schedule: TimelineSchedule, Content> {
 extension TimelineView: View where Content: View {
   public typealias Body = Never
   @_disfavoredOverload nonisolated public init(_ schedule: Schedule, @ViewBuilder content: @escaping (Context) -> Content) { self.schedule = schedule; self.content = content }
-  @_alwaysEmitIntoClient nonisolated public init(_ schedule: Schedule, @ViewBuilder content: @escaping (TimelineViewDefaultContext) -> Content) {
+  @inlinable nonisolated public init(_ schedule: Schedule, @ViewBuilder content: @escaping (TimelineViewDefaultContext) -> Content) {
     self.init(schedule) { (context: Context) -> Content in content(unsafeBitCast(context, to: TimelineViewDefaultContext.self)) }
   }
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {

@@ -12,11 +12,18 @@ public struct _ApxRotorItem {
 public protocol AccessibilityRotorContent {
   associatedtype Body: AccessibilityRotorContent
   @AccessibilityRotorContentBuilder @MainActor(unsafe) var body: Body { get }
+  static func _makeEntries(content: _GraphValue<Self>, inputs: _AccessibilityRotorEntryInputs) -> _AccessibilityRotorEntryOutputs
+  static func _entryCount(inputs: _AccessibilityRotorEntryInputs) -> Int?
 #if !APX_CLIENT
   func _apxPartItems() -> [_ApxRotorItem]
 #endif
 }
+// The engine of Apple's that asks these is not here.
+public struct _AccessibilityRotorEntryInputs { var a = 0 }
+public struct _AccessibilityRotorEntryOutputs { var a = 0 }
 extension AccessibilityRotorContent {
+  public static func _makeEntries(content: _GraphValue<Self>, inputs: _AccessibilityRotorEntryInputs) -> _AccessibilityRotorEntryOutputs { _apxNotRun("AccessibilityRotorContent._makeEntries") }
+  public static func _entryCount(inputs: _AccessibilityRotorEntryInputs) -> Int? { nil }
   public func _apxPartItems() -> [_ApxRotorItem] { Body.self == Never.self ? [] : body._apxPartItems() }
 }
 extension Never: AccessibilityRotorContent {}

@@ -40,7 +40,7 @@ public struct AutomaticDisclosureGroupStyle: DisclosureGroupStyle {
   nonisolated public init() {}
   public func makeBody(configuration: Configuration) -> some View { _ApxDisclosure(configuration: configuration) }
 }
-extension DisclosureGroupStyle where Self == AutomaticDisclosureGroupStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: AutomaticDisclosureGroupStyle { AutomaticDisclosureGroupStyle() } }
+extension DisclosureGroupStyle where Self == AutomaticDisclosureGroupStyle { @inlinable nonisolated public static var automatic: AutomaticDisclosureGroupStyle { AutomaticDisclosureGroupStyle() } }
 /// In a list the label and each view of the content are rows of their own.
 struct _ApxDisclosure: View {
   let configuration: DisclosureGroupStyleConfiguration

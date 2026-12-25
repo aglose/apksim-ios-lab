@@ -59,10 +59,10 @@ public struct GraphicalDatePickerStyle: DatePickerStyle {
   public func makeBody(configuration c: Configuration) -> some View { VStack(spacing: 0) { _ApxControlLabel(label: c.label, isHidden: true); _ApxDateWell(configuration: c, style: .inline) }.modifier(_ApxNamedControl()) }
 }
 public struct WheelDatePickerStyle: DatePickerStyle { nonisolated public init() {}; public func makeBody(configuration c: Configuration) -> some View { _ApxControlRow(c.label) { _ApxDateWell(configuration: c, style: .wheels) } } }
-extension DatePickerStyle where Self == DefaultDatePickerStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultDatePickerStyle { DefaultDatePickerStyle() } }
-extension DatePickerStyle where Self == CompactDatePickerStyle { @_alwaysEmitIntoClient nonisolated public static var compact: CompactDatePickerStyle { CompactDatePickerStyle() } }
-extension DatePickerStyle where Self == GraphicalDatePickerStyle { @_alwaysEmitIntoClient nonisolated public static var graphical: GraphicalDatePickerStyle { GraphicalDatePickerStyle() } }
-extension DatePickerStyle where Self == WheelDatePickerStyle { @_alwaysEmitIntoClient nonisolated public static var wheel: WheelDatePickerStyle { WheelDatePickerStyle() } }
+extension DatePickerStyle where Self == DefaultDatePickerStyle { @inlinable nonisolated public static var automatic: DefaultDatePickerStyle { DefaultDatePickerStyle() } }
+extension DatePickerStyle where Self == CompactDatePickerStyle { @inlinable nonisolated public static var compact: CompactDatePickerStyle { CompactDatePickerStyle() } }
+extension DatePickerStyle where Self == GraphicalDatePickerStyle { @inlinable nonisolated public static var graphical: GraphicalDatePickerStyle { GraphicalDatePickerStyle() } }
+extension DatePickerStyle where Self == WheelDatePickerStyle { @inlinable nonisolated public static var wheel: WheelDatePickerStyle { WheelDatePickerStyle() } }
 extension View {
   nonisolated public func datePickerStyle<S: DatePickerStyle>(_ style: S) -> some View { modifier(_ApxStyleModifier<S, DatePickerStyleConfiguration>(style: style) { AnyView($0.makeBody(configuration: $1)) }) }
 }

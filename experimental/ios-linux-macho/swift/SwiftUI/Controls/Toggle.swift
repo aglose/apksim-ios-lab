@@ -69,9 +69,9 @@ struct _ApxToggleButton: View {
     }
   }
 }
-extension ToggleStyle where Self == DefaultToggleStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultToggleStyle { DefaultToggleStyle() } }
-extension ToggleStyle where Self == SwitchToggleStyle { @_alwaysEmitIntoClient nonisolated public static var `switch`: SwitchToggleStyle { SwitchToggleStyle() } }
-extension ToggleStyle where Self == ButtonToggleStyle { @_alwaysEmitIntoClient nonisolated public static var button: ButtonToggleStyle { ButtonToggleStyle() } }
+extension ToggleStyle where Self == DefaultToggleStyle { @inlinable nonisolated public static var automatic: DefaultToggleStyle { DefaultToggleStyle() } }
+extension ToggleStyle where Self == SwitchToggleStyle { @inlinable nonisolated public static var `switch`: SwitchToggleStyle { SwitchToggleStyle() } }
+extension ToggleStyle where Self == ButtonToggleStyle { @inlinable nonisolated public static var button: ButtonToggleStyle { ButtonToggleStyle() } }
 extension View {
   nonisolated public func toggleStyle<S: ToggleStyle>(_ style: S) -> some View { modifier(_ApxStyleModifier<S, ToggleStyleConfiguration>(style: style) { AnyView($0.makeBody(configuration: $1)) }) }
 }

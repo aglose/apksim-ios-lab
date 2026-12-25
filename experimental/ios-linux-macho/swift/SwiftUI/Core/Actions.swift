@@ -224,7 +224,7 @@ public final class _ApxTaskNode: _ApxNode {
   Task(executorPreference: on, priority: p) { await f() }
 }
 extension View {
-  @_alwaysEmitIntoClient nonisolated public func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View {
+  @inlinable nonisolated public func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View {
     modifier(_TaskModifier(priority: priority, action: action))
   }
   nonisolated public func task<T: Equatable>(id value: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View {

@@ -45,7 +45,7 @@ def library(build):
             print(f"compiling {step}", flush=True)
             build.run(*cmd, "-track-system-dependencies", "-emit-dependencies-path", rules)
             build.done(step, key, rules, made)
-    build.link("SwiftUI", [obj], framework="SwiftUI", cxx=False)
+    build.link("SwiftUI", [obj], framework="SwiftUI", cxx=False, options=aliases({n for n in b.b.nm(obj, "--defined-only", "--extern-only")}))
     names = {n for n in b.b.nm(lib, "--defined-only", "--extern-only")}
     build.stub("SwiftUI", names)
     checks = [HERE.parent / n for n in ("check_swiftui.py", "surface.py", "swiftui-names.txt", "swiftui-missing.txt")]
@@ -53,6 +53,17 @@ def library(build):
         build.run(sys.executable, "-B", checks[0], show=True)
         build.done("check-SwiftUI", "1", [lib, *checks])
     build.write(b.LIB / "libSwiftUI.tbd", (b.STUBS / "SwiftUI.framework" / "SwiftUI.tbd").read_text())
+
+
+def aliases(there):
+    """Apple's module has some of its types in one library and what was added to them in another, and then a name says "in an extension"
+    (AAE after the type). The compiler does not write that for a type of the module it compiles: ours get such a name from the linker."""
+    out = []
+    for name in (HERE.parent / "swiftui-names.txt").read_text().split():
+        ours = re.sub(r"(?<=[VOC])AAE", "", name)
+        if ours != name and name not in there and ours in there:
+            out += ["-alias", ours, name]
+    return out
 
 
 def check_app(b, obj):

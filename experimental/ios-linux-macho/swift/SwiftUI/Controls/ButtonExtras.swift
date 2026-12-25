@@ -111,8 +111,8 @@ public struct GlassProminentButtonStyle: PrimitiveButtonStyle {
   nonisolated public init() {}
   public func makeBody(configuration: Configuration) -> some View { let _ = _apxGap("the glass of a button: a flat plate"); _ApxLookButton(configuration: configuration, look: _ApxButtonLook(hasPlate: true, isProminent: true)).buttonBorderShape(.capsule) }
 }
-extension PrimitiveButtonStyle where Self == GlassButtonStyle { @_alwaysEmitIntoClient nonisolated public static var glass: GlassButtonStyle { GlassButtonStyle() } }
-extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle { @_alwaysEmitIntoClient nonisolated public static var glassProminent: GlassProminentButtonStyle { GlassProminentButtonStyle() } }
+extension PrimitiveButtonStyle where Self == GlassButtonStyle { @inlinable nonisolated public static var glass: GlassButtonStyle { GlassButtonStyle() } }
+extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle { @inlinable nonisolated public static var glassProminent: GlassProminentButtonStyle { GlassProminentButtonStyle() } }
 
 // MARK: RenameButton
 

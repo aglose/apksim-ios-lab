@@ -1,0 +1,146 @@
+// What published apps do that no page of ours did before: each of these stopped one, or spoiled its screen.
+import SwiftUI
+import UIKit
+
+struct AsPublished: View {
+  let name: String
+  var body: some View {
+    switch name {
+    case "Tabs": SomeTabs()
+    case "ChosenTabs": ChosenTabs()
+    case "Wrapped": Wrapped()
+    case "Frames": Frames()
+    case "Typing": Typing()
+    case "LowSheet": LowSheet()
+    case "Outline": Outline()
+    case "SplitStyles": SplitStyles()
+    case "Overflow": Overflow()
+    default: Text("no page \(name)")
+    }
+  }
+}
+
+// MARK: Tabs. The builder gives the `_identifiedView` of each and not the tab
+
+struct SomeTabs: View {
+  @State private var hasMore = false
+  var body: some View {
+    TabView {
+      Tab("First", systemImage: "1.circle") { Button("More tabs") { hasMore = true } }
+      if hasMore { Tab("Extra", systemImage: "star") { Text("the extra one") } }
+      if hasMore { Tab("Yes", systemImage: "checkmark") { Text("has more") } } else { Tab("No", systemImage: "xmark") { Text("has no more") } }
+      Tab(role: .search) { Text("searching") }
+      Tab { Text("own label") } label: { Label("Own", systemImage: "leaf") }
+    }
+  }
+}
+struct ChosenTabs: View {
+  enum Page: Hashable { case a, b, each(Int) }
+  @State private var page = Page.b
+  var body: some View {
+    TabView(selection: $page) {
+      Tab("Aa", systemImage: "a.circle", value: Page.a) { Text("page a") }
+      Tab("Bb", systemImage: "b.circle", value: Page.b) { Button("page b") { page = .each(2) } }
+      ForEach(1 ..< 3, id: \.self) { n in Tab("Each \(n)", systemImage: "circle", value: Page.each(n)) { Text("each page \(n)") } }
+    }
+  }
+}
+
+// MARK: A scroll view in a view that some modifier makes, below a bar
+
+struct Wrapped: View {
+  @State private var kind = 0
+  @State private var n = 0
+  var rows: some View { ScrollView { VStack(alignment: .leading) { ForEach(0 ..< 60) { Text("row \($0)").frame(maxWidth: .infinity, alignment: .leading) } } } }
+  @ViewBuilder var page: some View {
+    switch kind {
+    case 0: rows
+    case 1: rows.accessibilityIdentifier("rows")
+    case 2: rows.simultaneousGesture(TapGesture().onEnded { n += 1 })
+    case 3: rows.accessibilityIdentifier("rows").simultaneousGesture(DragGesture().onEnded { _ in n += 1 }).onTapGesture { n += 1 }
+    case 4: rows.opacity(0.9).contextMenu { Button("Menu") {} }
+    case 5: rows.accessibilityElement(children: .contain).allowsHitTesting(true).disabled(false).id(kind)
+    case 6: rows.compositingGroup().clipped().shadow(radius: 1)
+    case 7: rows.onDrag { NSItemProvider() }.hoverEffect().focusable()
+    default: List { ForEach(0 ..< 60) { Text("row \($0)") } }.accessibilityIdentifier("rows").simultaneousGesture(TapGesture().onEnded { n += 1 })
+    }
+  }
+  var body: some View {
+    NavigationStack {
+      page.navigationTitle("Kind \(kind)").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Another") { kind += 1 } } }
+    }
+  }
+}
+
+// MARK: Keyframes, whose content is @Sendable
+
+struct Frames: View {
+  struct Place { var x = 0.0, scale = 1.0 }
+  @State private var n = 0
+  var body: some View {
+    VStack(spacing: 40) {
+      Button("Go") { n += 1 }
+      Text("box").keyframeAnimator(initialValue: Place(), trigger: n) { v, p in v.offset(x: p.x).scaleEffect(p.scale) } keyframes: { _ in
+        KeyframeTrack(\.x) { LinearKeyframe(80, duration: 0.2); LinearKeyframe(60, duration: 0.1) }
+        KeyframeTrack(\.scale) { CubicKeyframe(1.2, duration: 0.2); CubicKeyframe(1, duration: 0.1) }
+      }
+    }
+  }
+}
+
+// MARK: The keyboard
+
+struct Typing: View {
+  @State private var text = ""
+  var body: some View {
+    VStack { TextField("Type here", text: $text); Spacer(); Text("at the end") }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.red)
+  }
+}
+struct LowSheet: View {
+  @State private var isOpen = false
+  @State private var text = ""
+  @FocusState private var isTyping: Bool
+  var body: some View {
+    Button("Open low") { isOpen = true }.sheet(isPresented: $isOpen) {
+      VStack { Text("top of the sheet"); Button("Type") { isTyping = true }; Button("Done") { isTyping = false }; Spacer(); TextField("In the sheet", text: $text).focused($isTyping) }.padding(20)
+        .presentationDetents([.medium])
+    }
+  }
+}
+
+// MARK: One root, and what only its attributes hid from apps
+
+struct Outline: View {
+  struct Item: Identifiable { let id: String; var children: [Item]? }
+  let tree = Item(id: "root", children: [Item(id: "leaf"), Item(id: "branch", children: [Item(id: "twig")])])
+  @State private var picked = 2
+  var body: some View {
+    List {
+      OutlineGroup(tree, children: \.children) { Text($0.id) }
+      Picker("Pick", selection: $picked) { Text("one").tag(1); Text("two").tag(2) }.pickerStyle(.segmented)
+      Text("picked \(picked)")
+    }
+  }
+}
+struct SplitStyles: View {
+  @State private var isBalanced = true
+  @ViewBuilder var split: some View { NavigationSplitView { Text("side") } detail: { Text("detail") } }
+  var body: some View {
+    if isBalanced { split.navigationSplitViewStyle(.balanced).overlay(alignment: .bottom) { Button("Prominent") { isBalanced = false } } } else { split.navigationSplitViewStyle(.prominentDetail) }
+  }
+}
+
+// MARK: What stands in the menu of a bar
+
+struct Overflow: View {
+  @State private var said = "nothing"
+  var body: some View {
+    NavigationStack {
+      Text("said \(said)").navigationTitle("Bar").toolbar {
+        ToolbarItem(placement: .topBarTrailing) { Button("Beside") { said = "beside" } }.visibilityPriority(.high)
+        ToolbarOverflowMenu { Button("Hidden away") { said = "hidden" } }
+      }
+    }
+  }
+}

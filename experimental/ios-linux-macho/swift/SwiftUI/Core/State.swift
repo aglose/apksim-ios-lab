@@ -74,7 +74,7 @@ final class _ApxConstantLocation<V>: _ApxLocation<V> {
   @usableFromInline var _value: Value
   @usableFromInline var _location: _ApxLocation<Value>?
   public init(wrappedValue value: Value) { _value = value; _location = nil }
-  @_alwaysEmitIntoClient public init(initialValue value: Value) { self.init(wrappedValue: value) }
+  @inlinable public init(initialValue value: Value) { self.init(wrappedValue: value) }
   public var wrappedValue: Value {
     get { _location?.get() ?? _value }
     nonmutating set { _location?.set(newValue, Transaction.current) }            // before it is in a view: nothing, as documented
@@ -98,7 +98,7 @@ extension State where Value: ExpressibleByNilLiteral { @inlinable public init() 
   @usableFromInline var storage: Storage
   @usableFromInline var _location: _ApxLocation<Value>?
   public init(wrappedValue: @autoclosure @escaping () -> Value) { storage = .make(wrappedValue); _location = nil }
-  @_alwaysEmitIntoClient public init(initialValue value: Value) { storage = .value(value); _location = nil }
+  @inlinable public init(initialValue value: Value) { storage = .value(value); _location = nil }
   private var first: Value { switch storage { case .value(let v): return v; case .make(let f): return f() } }
   public var wrappedValue: Value {
     get { _location?.get() ?? first }

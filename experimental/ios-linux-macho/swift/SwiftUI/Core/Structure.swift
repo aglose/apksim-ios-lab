@@ -2,14 +2,14 @@
 import Foundation
 
 @resultBuilder public struct ViewBuilder {
-  @_alwaysEmitIntoClient nonisolated public static func buildExpression<Content: View>(_ content: Content) -> Content { content }
-  @_alwaysEmitIntoClient nonisolated public static func buildBlock() -> EmptyView { EmptyView() }
-  @_alwaysEmitIntoClient nonisolated public static func buildBlock<Content: View>(_ content: Content) -> Content { content }
-  @_disfavoredOverload @_alwaysEmitIntoClient nonisolated public static func buildBlock<each Content: View>(_ content: repeat each Content) -> TupleView<(repeat each Content)> { TupleView((repeat each content)) }
-  @_alwaysEmitIntoClient nonisolated public static func buildIf<Content: View>(_ content: Content?) -> Content? { content }
-  @_alwaysEmitIntoClient nonisolated public static func buildEither<TrueContent: View, FalseContent: View>(first: TrueContent) -> _ConditionalContent<TrueContent, FalseContent> { .init(storage: .trueContent(first)) }
-  @_alwaysEmitIntoClient nonisolated public static func buildEither<TrueContent: View, FalseContent: View>(second: FalseContent) -> _ConditionalContent<TrueContent, FalseContent> { .init(storage: .falseContent(second)) }
-  @_alwaysEmitIntoClient nonisolated public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
+  @inlinable nonisolated public static func buildExpression<Content: View>(_ content: Content) -> Content { content }
+  @inlinable nonisolated public static func buildBlock() -> EmptyView { EmptyView() }
+  @inlinable nonisolated public static func buildBlock<Content: View>(_ content: Content) -> Content { content }
+  @_disfavoredOverload @inlinable nonisolated public static func buildBlock<each Content: View>(_ content: repeat each Content) -> TupleView<(repeat each Content)> { TupleView((repeat each content)) }
+  @inlinable nonisolated public static func buildIf<Content: View>(_ content: Content?) -> Content? { content }
+  @inlinable nonisolated public static func buildEither<TrueContent: View, FalseContent: View>(first: TrueContent) -> _ConditionalContent<TrueContent, FalseContent> { .init(storage: .trueContent(first)) }
+  @inlinable nonisolated public static func buildEither<TrueContent: View, FalseContent: View>(second: FalseContent) -> _ConditionalContent<TrueContent, FalseContent> { .init(storage: .falseContent(second)) }
+  @inlinable nonisolated public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
 }
 
 @frozen public struct EmptyView: View {
@@ -289,5 +289,7 @@ final class _ApxTagWrapper<Tag: Hashable>: _ApxWrapper {
   }
 }
 extension View {
+  /// What the SDKs before 16 had, and an app that calls it knows the type of the result.
+  @_disfavoredOverload @inlinable nonisolated public func tag<V: Hashable>(_ tag: V) -> some View { modifier(_TraitWritingModifier<TagValueTraitKey<V>>(value: .tagged(tag))) }
   nonisolated public func tag<V: Hashable>(_ tag: V, includeOptional: Bool = true) -> some View { modifier(_TagTraitWritingModifier(value: tag, includeOptional: includeOptional)) }
 }

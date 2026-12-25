@@ -258,9 +258,9 @@ public protocol NavigationViewStyle {}
 public struct DefaultNavigationViewStyle: NavigationViewStyle { nonisolated public init() {} }
 public struct StackNavigationViewStyle: NavigationViewStyle { nonisolated public init() {} }
 public struct ColumnNavigationViewStyle: NavigationViewStyle { nonisolated public init() {} }
-extension NavigationViewStyle where Self == DefaultNavigationViewStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultNavigationViewStyle { DefaultNavigationViewStyle() } }
-extension NavigationViewStyle where Self == StackNavigationViewStyle { @_alwaysEmitIntoClient nonisolated public static var stack: StackNavigationViewStyle { StackNavigationViewStyle() } }
-extension NavigationViewStyle where Self == ColumnNavigationViewStyle { @_alwaysEmitIntoClient nonisolated public static var columns: ColumnNavigationViewStyle { ColumnNavigationViewStyle() } }
+extension NavigationViewStyle where Self == DefaultNavigationViewStyle { @inlinable nonisolated public static var automatic: DefaultNavigationViewStyle { DefaultNavigationViewStyle() } }
+extension NavigationViewStyle where Self == StackNavigationViewStyle { @inlinable nonisolated public static var stack: StackNavigationViewStyle { StackNavigationViewStyle() } }
+extension NavigationViewStyle where Self == ColumnNavigationViewStyle { @inlinable nonisolated public static var columns: ColumnNavigationViewStyle { ColumnNavigationViewStyle() } }
 struct _ApxNavigationViewStyleModifier: ViewModifier {
   typealias Body = Never
   let isStack: Bool
