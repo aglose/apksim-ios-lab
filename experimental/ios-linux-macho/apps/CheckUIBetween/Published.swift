@@ -12,6 +12,7 @@ struct AsPublished: View {
     case "Frames": Frames()
     case "Typing": Typing()
     case "LowSheet": LowSheet()
+    case "Heights": Heights()
     case "Outline": Outline()
     case "SplitStyles": SplitStyles()
     case "Overflow": Overflow()
@@ -109,6 +110,26 @@ struct LowSheet: View {
     Button("Open low") { isOpen = true }.sheet(isPresented: $isOpen) {
       VStack { Text("top of the sheet"); Button("Type") { isTyping = true }; Button("Done") { isTyping = false }; Spacer(); TextField("In the sheet", text: $text).focused($isTyping) }.padding(20)
         .presentationDetents([.medium])
+    }
+  }
+}
+
+/// Sheets whose heights are said, with the keyboard up.
+struct Heights: View {
+  @State private var isSmall = false
+  @State private var isTall = false
+  @State private var height = PresentationDetent.large
+  @State private var text = ""
+  @FocusState private var isTyping: Bool
+  private var content: some View {
+    VStack { Text("top of it"); Text(height == .large ? "is large" : "is lower"); Button("Type") { isTyping = true }; TextField("In it", text: $text).focused($isTyping); Spacer() }.padding(20)
+  }
+  var body: some View {
+    VStack {
+      Button("Open small") { isSmall = true }.sheet(isPresented: $isSmall) { content.presentationDetents([.height(200)]) }
+      Button("Open tall") { height = .large; isTall = true }.sheet(isPresented: $isTall) {
+        content.presentationDetents([.height(500), .large], selection: $height).presentationBackgroundInteraction(.enabled(upThrough: .height(500)))
+      }
     }
   }
 }

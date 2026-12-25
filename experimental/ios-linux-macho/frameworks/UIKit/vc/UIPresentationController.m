@@ -162,10 +162,14 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
   c.containerTraitCollection = _container.traitCollection;
   return detent->_resolver(c);
 }
-- (CGFloat)_apxHeightOf:(UISheetPresentationControllerDetent *)detent {
-  // UNDOCUMENTED: a detent is a height above the keyboard as it is one above the safe area. Of several sheets the upper one has the keyboard.
+// UNDOCUMENTED: a detent is a height above the keyboard as it is one above the safe area. Of several sheets the upper one has the keyboard.
+- (CGFloat)_apxBottom {
   double bottom = _container.safeAreaInsets.bottom;
-  if (!self.presentedViewController.presentedViewController) bottom = MAX(bottom, apx_keyboard_overlap(_container));
+  return self.presentedViewController.presentedViewController ? bottom : MAX(bottom, apx_keyboard_overlap(_container));
+}
+// On the screen: above the keyboard two detents can be as high as each other. Which is the larger one, `_apxResolve:` tells.
+- (CGFloat)_apxHeightOf:(UISheetPresentationControllerDetent *)detent {
+  double bottom = [self _apxBottom];
   double most = _container.bounds.size.height - [self _apxTop] - bottom;
   return MIN([self _apxResolve:detent], most) + bottom;
 }
@@ -173,7 +177,7 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
   UISheetPresentationControllerDetent *smallest = nil;
   for (UISheetPresentationControllerDetent *d in [self _apxActive]) {
     if ([d.identifier isEqualToString:_selectedDetentIdentifier]) return d;
-    if (!smallest || [self _apxHeightOf:d] < [self _apxHeightOf:smallest]) smallest = d;
+    if (!smallest || [self _apxResolve:d] < [self _apxResolve:smallest]) smallest = d;
   }
   return smallest ?: [UISheetPresentationControllerDetent largeDetent];
 }
@@ -188,7 +192,7 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
   if (!_largestUndimmedDetentIdentifier) return NO;
   for (UISheetPresentationControllerDetent *d in [self _apxActive])
     if ([d.identifier isEqualToString:_largestUndimmedDetentIdentifier])
-      return [self _apxHeightOf:[self _apxDetent]] <= [self _apxHeightOf:d];
+      return [self _apxResolve:[self _apxDetent]] <= [self _apxResolve:d];
   return NO;
 }
 - (void)_apxWillTransition:(ApxTransition *)t presenting:(BOOL)presenting {
@@ -315,15 +319,18 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
     case UIGestureRecognizerStateEnded: case UIGestureRecognizerStateCancelled: {
       _dragging = NO;
       double speed = [pan velocityInView:_container].y;
-      double height = _container.bounds.size.height - (rest.origin.y + dy) - speed * 0.2, nearest = 0;
-      UISheetPresentationControllerDetent *best = nil;
+      double height = _container.bounds.size.height - (rest.origin.y + dy) - speed * 0.2;
+      // Of detents that are as high as each other above the keyboard, the one that it had.
+      UISheetPresentationControllerDetent *best = [self _apxDetent];
+      double nearest = [self _apxHeightOf:best];
       for (UISheetPresentationControllerDetent *d in [self _apxActive]) {
         double h = [self _apxHeightOf:d];
-        if (!best || fabs(h - height) < fabs(nearest - height)) best = d, nearest = h;
+        if (fabs(h - height) < fabs(nearest - height)) best = d, nearest = h;
       }
       double smallest = [self _apxHeightOf:_detents[0]];
       for (UISheetPresentationControllerDetent *d in [self _apxActive]) smallest = MIN(smallest, [self _apxHeightOf:d]);
-      if (pan.state == UIGestureRecognizerStateEnded && height < smallest / 2 && dy > 0 && [self _apxUserDismiss])
+      double lift = [self _apxBottom] - _container.safeAreaInsets.bottom;  // the keyboard makes the way out no longer
+      if (pan.state == UIGestureRecognizerStateEnded && height - lift < (smallest - lift) / 2 && dy > 0 && [self _apxUserDismiss])
         return;
       BOOL changed = _detents.count > 1 && ![best.identifier isEqualToString:[self _apxDetent].identifier];
       if (changed) _selectedDetentIdentifier = best.identifier;

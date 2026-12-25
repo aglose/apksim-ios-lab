@@ -253,6 +253,18 @@ def new_menu(app):
     app.cmd("key ESCAPE")
 
 
+def previews(app):
+    """A long press that a context menu takes is no tap, also when it has only a preview, which is not shown here."""
+    app.tap_text("Preview")
+    app.wait_text("preview row 2")
+    for name, tapped in (("preview row {}", "selected row {}"), ("preview item {}", "selected item {}"), ("button {}", "fired {}")):
+        for i in range(3):
+            press(app, app.find(name.format(i)))
+            events(app, tapped.format(0) if i == 0 else "")  # with no configuration it is a slow tap
+        app.tap_node(app.find(name.format(1)))
+        events(app, tapped.format(1))
+
+
 def fruit(app):
     app.tap_text("Fruit")
     left, top, right, bottom = node(app, "fruit").rect
@@ -416,6 +428,7 @@ def check(app):
     menus(app)
     cell_menus(app)
     new_menu(app)
+    previews(app)
     fruit(app)
     picker_for_keyboard(app)
     wheels(app)

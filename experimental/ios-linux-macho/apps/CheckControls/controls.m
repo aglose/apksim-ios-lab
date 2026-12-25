@@ -555,6 +555,81 @@ static void skins(UIWindow *w) {
   COLOR(d, 50, 13, 0xff0000ff, "the image of a page");
 }
 
+// The tokens of a search field: with many of them there is still room to type, and they stay in the field.
+@interface Clears : NSObject <UITextFieldDelegate>
+@property(nonatomic) BOOL agrees;
+@property(nonatomic) int asked, told;
+@end
+@implementation Clears
+- (BOOL)textFieldShouldClear:(UITextField *)f {
+  _asked++;
+  return _agrees;
+}
+- (void)changed:(UITextField *)f { _told++; }
+@end
+static void find(UIView *v, NSString *title, UIView **found) {
+  if ([v isKindOfClass:UIButton.class] && [((UIButton *)v).currentTitle isEqual:title]) *found = v;
+  for (UIView *s in v.subviews) find(s, title, found);
+}
+static void tokens(UIWindow *w) {
+  UISearchTextField *f = [[UISearchTextField alloc] initWithFrame:CGRectMake(16, 100, 361, 36)];
+  f.clearButtonMode = UITextFieldViewModeAlways;
+  [w.rootViewController.view addSubview:f];
+  f.text = @"with the clear button";
+  double free = [f editingRectForBounds:f.bounds].size.width;
+  f.text = nil;
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < 4; i++) {
+    [all addObject:[UISearchToken tokenWithIcon:nil text:[NSString stringWithFormat:@"%d Wide Token", i]]];
+    if (i == 0) {
+      f.tokens = all;
+      [f layoutIfNeeded];
+      UIView *chip = nil;
+      find(f, @"0 Wide Token", &chip);
+      CGRect r = [chip convertRect:chip.bounds toView:f], text = [f editingRectForBounds:f.bounds];
+      NEAR(CGRectGetMaxX(r) + 4, text.origin.x, 0.01, "the text begins after the only token");
+      NEAR(text.size.width, free - r.size.width - 4, 0.01, "and has the rest");
+    }
+  }
+  for (NSNumber *side in @[ @(UISemanticContentAttributeForceLeftToRight), @(UISemanticContentAttributeForceRightToLeft) ]) {
+    f.semanticContentAttribute = side.integerValue;
+    f.tokens = all;
+    [f setNeedsLayout];
+    [f layoutIfNeeded];
+    BOOL rtl = side.integerValue == UISemanticContentAttributeForceRightToLeft;
+    CGRect text = [f editingRectForBounds:f.bounds];
+    CHECK(text.size.width >= free / 4, "room for the text beside four tokens", "%g of %g", text.size.width, free);
+    CHECK([f textRectForBounds:f.bounds].size.width >= free / 4, "also while it is not edited", "%g", [f textRectForBounds:f.bounds].size.width);
+    UIView *last = nil, *first = nil;
+    find(f, @"3 Wide Token", &last);
+    find(f, @"0 Wide Token", &first);
+    CGRect r = [last convertRect:last.bounds toView:f];
+    NEAR(rtl ? r.origin.x - 4 : CGRectGetMaxX(r) + 4, rtl ? CGRectGetMaxX(text) : text.origin.x, 0.01, "the last token is beside the text");
+    // What is outside of a view that clips is not seen.
+    r = [first convertRect:first.bounds toView:f];
+    for (UIView *v = first.superview; v != f; v = v.superview)
+      if (v.clipsToBounds) r = CGRectIntersection(r, [v convertRect:v.bounds toView:f]);
+    CHECK(CGRectIsEmpty(r) || CGRectContainsRect(CGRectInset(f.bounds, 4, 0), r), "the first one is not outside of the field", "%s",
+          NSStringFromCGRect(r).UTF8String);
+  }
+  f.semanticContentAttribute = UISemanticContentAttributeUnspecified;
+
+  Clears *d = [[Clears alloc] init];
+  f.delegate = d;
+  [f addTarget:d action:@selector(changed:) forControlEvents:UIControlEventEditingChanged];
+  f.text = @"typed";
+  [f layoutIfNeeded];
+  UIButton *clear = [f valueForKey:@"_clearButton"];
+  [clear sendActionsForControlEvents:UIControlEventTouchUpInside];
+  CHECK(d.asked == 1 && d.told == 0 && f.tokens.count == 4 && [f.text isEqual:@"typed"], "a delegate that does not let it be cleared",
+        "asked %d, told %d, %d tokens, %s", d.asked, d.told, (int)f.tokens.count, f.text.UTF8String);
+  d.agrees = YES;
+  [clear sendActionsForControlEvents:UIControlEventTouchUpInside];
+  CHECK(d.asked == 2 && d.told == 1 && f.tokens.count == 0 && !f.text.length, "one that does", "asked %d, told %d, %d tokens, %s", d.asked,
+        d.told, (int)f.tokens.count, f.text.UTF8String);
+  [f removeFromSuperview];
+}
+
 void controls(UIWindow *w) {
   switches();
   sliders();
@@ -565,4 +640,5 @@ void controls(UIWindow *w) {
   frames(w);
   contents();
   skins(w);
+  tokens(w);
 }

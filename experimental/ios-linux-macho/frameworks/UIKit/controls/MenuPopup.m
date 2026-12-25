@@ -47,9 +47,9 @@
     _source = source;
     _from = from;
     _chosen = [chosen copy];
-    self.semanticContentAttribute = source.semanticContentAttribute;
-    if (apx_right_to_left(self) != apx_right_to_left(source))  // a source in a part of the screen with its own
-      ApxViewSetDirection(self, source.traitCollection.layoutDirection);
+    // Of the part of the screen that the source is in. Its own semanticContentAttribute is about where it puts its picture and title.
+    UITraitEnvironmentLayoutDirection direction = source.traitCollection.layoutDirection;
+    if (self.traitCollection.layoutDirection != direction) ApxViewSetDirection(self, direction);
     _panel = [[UIView alloc] initWithFrame:CGRectZero];
     _panel.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
       return [UIColor colorWithWhite:t.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.15 : 0.97 alpha:0.98];
@@ -263,7 +263,7 @@ void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
 @end
 
 @implementation UIContextMenuInteraction {
-  UIMenu *_next;
+  UIContextMenuConfiguration *_next;
   UILongPressGestureRecognizer *_press;
   __weak ApxMenuPopup *_shown;
 }
@@ -286,16 +286,16 @@ void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)press {
   UIView *view = _view;
   if (!view.window) return NO;
-  _next = [[_delegate contextMenuInteraction:self configurationForMenuAtLocation:[press locationInView:view]] _apxMenu];
+  _next = [_delegate contextMenuInteraction:self configurationForMenuAtLocation:[press locationInView:view]];
   return _next != nil;
 }
 - (void)_apxPressed:(UILongPressGestureRecognizer *)press {
   UIView *view = _view;
   if (press.state != UIGestureRecognizerStateBegan || !view.window) return;
   CGPoint p = [press locationInView:view];
-  UIMenu *menu = _next;
+  UIMenu *menu = [_next _apxMenu];
   _next = nil;
-  if (!menu) return;
+  if (!menu) return;  // one with a preview alone, which is not shown here: the press is over with it, and is no tap
   ApxMenuPopup *popup = [[ApxMenuPopup alloc] initWithMenu:menu
                                                     source:view
                                                       from:[view convertRect:[view _apxMenuPlace:p] toView:nil]

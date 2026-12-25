@@ -145,8 +145,8 @@ static void menu(UIWindow *w) {
   UIAction *a = [UIAction actionWithTitle:@"First" image:[UIImage systemImageNamed:@"star"] identifier:nil handler:^(UIAction *x) {}];
   a.state = UIMenuElementStateOn;
   UIView *source = [[UIView alloc] initWithFrame:CGRectMake(100, 100, 50, 50)];
-  source.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
   [w.rootViewController.view addSubview:source];
+  void (*set)(UIView *, NSInteger) = dlsym(RTLD_DEFAULT, "ApxViewSetDirection");
   UILabel *(^title)(void) = ^UILabel * {
     show([UIMenu menuWithChildren:@[ a ]], source, nil);
     UIView *popup = w.subviews.lastObject;
@@ -154,8 +154,20 @@ static void menu(UIWindow *w) {
       if ([l.text isEqual:@"First"]) return l;
     return nil;
   };
-  UILabel *l = title();
-  NSArray<UIView *> *pictures = all(l.superview, UIImageView.class);
+  UILabel *l = nil;
+  NSArray<UIView *> *pictures = nil;
+  // A button puts its picture after the title like this. It says nothing about the menu, which is as those around it.
+  source.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+  l = title(), pictures = all(l.superview, UIImageView.class);
+  CHECK(pictures.count == 2 && pictures[0].frame.origin.x > CGRectGetMaxX(l.frame) && pictures[1].frame.origin.x < l.frame.origin.x,
+        "the picture is right of the title and the mark left", "%s", pictures.description.UTF8String);
+  SAME(says(l), @"left", "the title from the left");
+  [w.subviews.lastObject removeFromSuperview];
+  source.semanticContentAttribute = UISemanticContentAttributeUnspecified;
+  // In a part of the screen that is from right to left.
+  set(source, UITraitEnvironmentLayoutDirectionRightToLeft);
+  l = title(), pictures = all(l.superview, UIImageView.class);
+  SAME(says(l), @"right", "the title from the right, beside its mark");
   CHECK(pictures.count == 2 && pictures[0].frame.origin.x < l.frame.origin.x && pictures[1].frame.origin.x > CGRectGetMaxX(l.frame),
         "the picture is left of the title and the mark right", "%s", pictures.description.UTF8String);
   NEAR(l.superview.frame.size.height, 44, 0.01, "a row");

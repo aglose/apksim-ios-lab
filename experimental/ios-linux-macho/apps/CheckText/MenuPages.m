@@ -161,7 +161,76 @@
 }
 @end
 
+// Context menus with nothing in them: the first row has none, the second one a preview alone, the third one actions that turn out to be none.
+@interface CTPreviews : NSObject <UITableViewDataSource, UITableViewDelegate, UICollectionViewDataSource,
+                                  UICollectionViewDelegate, UIContextMenuInteractionDelegate>
+@end
+@implementation CTPreviews
+static UIContextMenuConfiguration *previews(NSInteger i) {
+  if (!i) return nil;
+  return [UIContextMenuConfiguration
+      configurationWithIdentifier:nil
+                  previewProvider:^{ return [[UIViewController alloc] init]; }
+                   actionProvider:i == 1 ? nil : ^UIMenu *(NSArray<UIMenuElement *> *suggested) { return nil; }];
+}
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)section { return 3; }
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path {
+  UITableViewCell *row = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+  row.textLabel.text = [NSString stringWithFormat:@"preview row %ld", path.row];
+  return row;
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)path { event(@"selected row %ld", path.row); }
+- (UIContextMenuConfiguration *)tableView:(UITableView *)t
+    contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)path
+                                        point:(CGPoint)point {
+  return previews(path.row);
+}
+- (NSInteger)collectionView:(UICollectionView *)c numberOfItemsInSection:(NSInteger)section { return 3; }
+- (UICollectionViewCell *)collectionView:(UICollectionView *)c cellForItemAtIndexPath:(NSIndexPath *)path {
+  UICollectionViewCell *cell = [c dequeueReusableCellWithReuseIdentifier:@"item" forIndexPath:path];
+  cell.backgroundColor = UIColor.systemTealColor;
+  cell.isAccessibilityElement = YES;
+  cell.accessibilityLabel = [NSString stringWithFormat:@"preview item %ld", path.item];
+  return cell;
+}
+- (void)collectionView:(UICollectionView *)c didSelectItemAtIndexPath:(NSIndexPath *)path { event(@"selected item %ld", path.item); }
+- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)c
+     contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)path
+                                          point:(CGPoint)point {
+  return previews(path.item);
+}
+- (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+                        configurationForMenuAtLocation:(CGPoint)location {
+  return previews(interaction.view.tag);
+}
+@end
+
 @implementation CTPagesController (Menu)
+- (void)showPreview {
+  static CTPreviews *all;
+  all = [[CTPreviews alloc] init];
+  UITableView *t = [[UITableView alloc] initWithFrame:CGRectMake(0, 60, 320, 150)];
+  t.rowHeight = 50;
+  t.dataSource = all;
+  t.delegate = all;
+  [self.page addSubview:t];
+  UICollectionViewFlowLayout *flow = [[UICollectionViewFlowLayout alloc] init];
+  UICollectionView *c = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 220, 320, 60) collectionViewLayout:flow];
+  [c registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"item"];
+  c.dataSource = all;
+  c.delegate = all;
+  [self.page addSubview:c];
+  for (NSInteger i = 0; i < 3; i++) {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    b.frame = CGRectMake(10 + 100 * i, 290, 90, 40);
+    b.tag = i;
+    [b setTitle:[NSString stringWithFormat:@"button %ld", i] forState:UIControlStateNormal];
+    [b addAction:[UIAction actionWithHandler:^(UIAction *a) { event(@"fired %ld", i); }]
+        forControlEvents:UIControlEventTouchUpInside];
+    [b addInteraction:[[UIContextMenuInteraction alloc] initWithDelegate:all]];
+    [self.page addSubview:b];
+  }
+}
 - (void)showNewer {
   UITextField *draft = [[UITextField alloc] initWithFrame:CGRectMake(20, 20, 300, 40)];
   draft.borderStyle = UITextBorderStyleRoundedRect;

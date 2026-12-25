@@ -6,7 +6,7 @@
 - (BOOL)_apxShows:(UITextFieldViewMode)mode;
 - (BOOL)_apxShowsClear;
 - (void)_apxTellChanged;
-- (void)_apxClear;
+- (void)_apxClearTokens;
 @end
 
 @implementation UISearchToken {
@@ -24,6 +24,7 @@
 
 @implementation UISearchTextField {
   NSArray<UISearchToken *> *_tokens;
+  UIView *_row;  // of the chips, which it clips
   NSArray<UIView *> *_chips;
   UIColor *_tokenColor;
   BOOL _keepsTokens;
@@ -33,6 +34,12 @@
   if ([self.tokens isEqualToArray:tokens ?: @[]]) return;
   _tokens = [tokens copy];
   [_chips makeObjectsPerformSelector:@selector(removeFromSuperview)];
+  if (!_row) {
+    _row = [[UIView alloc] initWithFrame:CGRectZero];
+    _row.clipsToBounds = YES;
+    _row.userInteractionEnabled = NO;
+    [self addSubview:_row];
+  }
   NSMutableArray *chips = [NSMutableArray new];
   for (UISearchToken *t in _tokens) {
     UIButton *chip = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -43,7 +50,7 @@
     chip.tintColor = UIColor.whiteColor;
     chip.backgroundColor = self.tokenBackgroundColor;
     chip.layer.cornerRadius = 5;
-    [self addSubview:chip];
+    [_row addSubview:chip];
     [chips addObject:chip];
   }
   _chips = chips;
@@ -96,9 +103,8 @@
 - (BOOL)_apxShowsClear {
   return [super _apxShowsClear] || (_tokens.count && !_keepsTokens && self.enabled && [self _apxShows:self.clearButtonMode]);
 }
-- (void)_apxClear {
+- (void)_apxClearTokens {
   if (!_keepsTokens) self.tokens = @[];
-  [super _apxClear];
 }
 
 - (NSString *)accessibilityValue {
@@ -113,10 +119,15 @@
 // ---- Layout ----
 
 - (double)_apxChipWidth:(UIView *)chip { return MIN(ceil([chip sizeThatFits:CGSizeZero].width) + 12, self.bounds.size.width / 2); }
-- (CGRect)_apxBesideChips:(CGRect)r {
+- (double)_apxChipsWidth {
   double w = 0;
   for (UIView *chip in _chips) w += [self _apxChipWidth:chip] + 4;
-  w = MIN(w, r.size.width);
+  return w;
+}
+// UNDOCUMENTED: what becomes of tokens that do not fit. The text keeps a third of the field, and the last tokens, which the delete key takes,
+// stay in sight: the others are cut off at the start.
+- (CGRect)_apxBesideChips:(CGRect)r {
+  double w = MIN([self _apxChipsWidth], floor(r.size.width * 2 / 3));
   return CGRectMake(r.origin.x + (apx_right_to_left(self) ? 0 : w), r.origin.y, r.size.width - w, r.size.height);
 }
 - (CGRect)textRectForBounds:(CGRect)bounds { return [self _apxBesideChips:[super textRectForBounds:bounds]]; }
@@ -128,11 +139,13 @@
   [super layoutSubviews];
   CGRect r = [super textRectForBounds:self.bounds];
   BOOL rtl = apx_right_to_left(self);
-  double x = rtl ? CGRectGetMaxX(r) : r.origin.x;
+  double room = r.size.width - [self _apxBesideChips:r].size.width, x = room - [self _apxChipsWidth];
+  _row.frame = CGRectMake(rtl ? CGRectGetMaxX(r) - room : r.origin.x, CGRectGetMidY(r) - 12, room, 24);
+  _row.hidden = !_chips.count;
   for (UIView *chip in _chips) {
     double w = [self _apxChipWidth:chip];
-    chip.frame = CGRectMake(rtl ? x - w : x, CGRectGetMidY(r) - 12, w, 24);
-    x += rtl ? -w - 4 : w + 4;
+    chip.frame = CGRectMake(rtl ? room - x - w : x, 0, w, 24);
+    x += w + 4;
   }
 }
 @end

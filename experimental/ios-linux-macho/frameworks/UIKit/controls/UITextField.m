@@ -555,8 +555,11 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
 - (void)_apxClear {
   id<UITextFieldDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(textFieldShouldClear:)] && ![d textFieldShouldClear:self]) return;
+  [self _apxClearTokens];
   [self _apxReplace:NSMakeRange(0, _storage.length) with:@""];
 }
+
+- (void)_apxClearTokens {}  // UISearchTextField
 
 - (void)drawRect:(CGRect)dirty {
   CGRect b = self.bounds, border = [self borderRectForBounds:b];

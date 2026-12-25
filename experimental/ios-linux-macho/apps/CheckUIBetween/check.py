@@ -235,6 +235,47 @@ def low_sheet(app):
     app.settle()
 
 
+def heights(app):
+    """The keyboard lifts a sheet, and changes neither how far it is dragged to close it nor which of its heights it has."""
+    page(app, "Heights")
+    point = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])
+
+    def drag(points):
+        a, b, c, d = app.find("top of it").rect
+        x, y = (a + c) // 2, (b + d) // 2
+        app.cmd(f"touch down {x} {y}")
+        for i in range(1, 11):
+            app.cmd(f"touch move {x} {int(y + points * point * i / 10)}")
+            time.sleep(0.03)
+        time.sleep(0.3)  # held, so that it is not thrown
+        app.cmd(f"touch move {x} {int(y + points * point)}")
+        app.cmd(f"touch up {x} {int(y + points * point)}")
+        app.settle()
+
+    for keyboard in (False, True):
+        app.tap_text("Open small")
+        app.wait_text("top of it")
+        app.settle()
+        if keyboard:
+            app.tap_text("Type")
+        was = app.find("top of it").rect
+        drag(80)
+        app.expect(app.find("top of it").rect == was, f"it comes back after a short way, keyboard {keyboard}")
+        drag(150)
+        app.no_text("top of it")
+        app.settle()
+    app.tap_text("Open tall")
+    app.wait_text("is large")
+    app.settle()
+    app.tap_text("Type")
+    drag(20)
+    app.wait_text("is large")
+    # With what is behind it out of reach, as it is not as low as it may be for that.
+    app.tap(app.pixels()[0] // 2, 64 * point)
+    app.no_text("top of it")
+    app.settle()
+
+
 def outline(app):
     page(app, "Outline")
     app.wait_text("root")
@@ -324,5 +365,5 @@ def tag_menu(app):
 def check(app):
     app.wait_text("page none")
     for f in (delegates, chores, drawings, numbers, barred, row_sheet, shared, kept, swiped, heads, converted, tabs, wrapped, frames, typing,
-              low_sheet, outline, split_styles, overflow, drag_around, row_gestures, edge_swipe, tag_menu):
+              low_sheet, heights, outline, split_styles, overflow, drag_around, row_gestures, edge_swipe, tag_menu):
         f(app)
