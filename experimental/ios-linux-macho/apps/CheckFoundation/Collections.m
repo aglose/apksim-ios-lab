@@ -360,7 +360,39 @@ static void bytesOfURLs(void) {
 static void add_up(const void *key, const void *value, void *sum) { *(long *)sum += (long)value; }
 // How clang writes @[] and @{} for iOS 16 and later: the address of an object, not of a pointer to one.
 extern const struct { void *isa; } __NSArray0__struct, __NSDictionary0__struct;
+static int freed_with, info_kept, info_let_go;
+static const void *keep_info(const void *info) { info_kept++; return info; }
+static void let_info_go(const void *info) { info_let_go++; }
+static void *own_allocate(CFIndex n, CFOptionFlags hint, void *info) { return (char *)calloc(1, (size_t)n + 16) + 16; }  // an address that free() does not take
+static void own_free(void *p, void *info) { freed_with += *(int *)info; free((char *)p - 16); }
+static void check_allocators(void) {
+  int seven = 7;
+  CFAllocatorContext c = {.info = &seven, .retain = keep_info, .release = let_info_go, .allocate = own_allocate, .deallocate = own_free}, got = {0};
+  @autoreleasepool {
+    CFAllocatorRef a = CFAllocatorCreate(kCFAllocatorDefault, &c);
+    CHECK(a && CFGetTypeID(a) == CFAllocatorGetTypeID() && info_kept == 1);
+    CFAllocatorGetContext(a, &got);
+    CHECK(got.info == &seven && got.deallocate == own_free);
+    CHECK(CFAllocatorGetPreferredSizeForSize(a, 5, 0) == 5 && !CFAllocatorAllocate(a, 0, 0));
+    char *p = CFAllocatorAllocate(a, 4, 0);
+    memcpy(p, "abc", 4);
+    CFDataRef d = CFDataCreateWithBytesNoCopy(NULL, (const UInt8 *)p, 4, a);
+    CFRelease(a);
+    CHECK(CFDataGetBytePtr(d) == (const UInt8 *)p && !freed_with && !info_let_go);  // the data keeps it
+    CFRelease(d);
+    CHECK(freed_with == 7 && info_let_go == 1);
+    a = CFAllocatorCreate(NULL, &c);
+    p = CFAllocatorAllocate(a, 4, 0);
+    memcpy(p, "xyz", 4);
+    CFStringRef s = CFStringCreateWithCStringNoCopy(NULL, p, kCFStringEncodingUTF8, a);
+    CHECK([(__bridge NSString *)s isEqual:@"xyz"]);
+    CFRelease(s);
+    CFRelease(a);
+  }
+  CHECK(freed_with == 14 && info_let_go == 2);
+}
 void check_core(void) {
+  check_allocators();
   SAME((__bridge id)(void *)&__NSArray0__struct, @[]);
   SAME((__bridge id)(void *)&__NSDictionary0__struct, @{});
   CFMutableArrayRef a = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
