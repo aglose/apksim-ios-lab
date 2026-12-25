@@ -37,7 +37,7 @@ static NSString *shorter(NSString *code) {
   NSString *tag = self.extendedLanguageTag;
   return (tag ? [locale localizedStringForLocaleIdentifier:tag] : nil) ?: @"Unknown language";
 }
-- (AVMediaSelectionOption *)associatedMediaSelectionOptionInMediaSelectionGroup:(id)group { return nil; }
+- (AVMediaSelectionOption *)associatedMediaSelectionOptionInMediaSelectionGroup:(AVMediaSelectionGroup *)group { return nil; }
 @end
 
 @implementation AVMediaSelectionGroup
@@ -59,10 +59,21 @@ static NSString *shorter(NSString *code) {
 static NSArray *filter(NSArray *all, BOOL (^fits)(AVMediaSelectionOption *)) {
   return [all objectsAtIndexes:[all indexesOfObjectsPassingTest:^BOOL(id o, NSUInteger i, BOOL *stop) { return fits(o); }]];
 }
+static NSString *scriptOf(NSLocale *l) {  // nil: not known. Chinese is written in two ways, and the country says in which.
+  if (l.scriptCode || ![shorter(l.languageCode) isEqual:@"zh"] || !l.countryCode) return l.scriptCode;
+  return [@[ @"TW", @"HK", @"MO" ] containsObject:l.countryCode] ? @"Hant" : [@[ @"CN", @"SG" ] containsObject:l.countryCode] ? @"Hans" : nil;
+}
 static BOOL speaks(AVMediaSelectionOption *o, NSString *language) {
   NSLocale *own = o.locale, *wanted = [NSLocale localeWithLocaleIdentifier:language];
   if (!own.languageCode || !wanted.languageCode) return NO;
+  NSString *script = scriptOf(own), *other = scriptOf(wanted);
+  if (script && other && ![script isEqual:other]) return NO;
   return [shorter(own.languageCode) isEqual:shorter(wanted.languageCode)] && (!own.countryCode || !wanted.countryCode || [own.countryCode isEqual:wanted.countryCode]);
+}
+static int fit(AVMediaSelectionOption *o, NSString *language) {  // 0: exactly this one, 1: its country or its script, 2: the language
+  NSLocale *own = o.locale, *wanted = [NSLocale localeWithLocaleIdentifier:language];
+  if ([[language stringByReplacingOccurrencesOfString:@"_" withString:@"-"] caseInsensitiveCompare:o.extendedLanguageTag] == NSOrderedSame) return 0;
+  return (own.countryCode && [own.countryCode isEqual:wanted.countryCode]) || (scriptOf(own) && [scriptOf(own) isEqual:scriptOf(wanted)]) ? 1 : 2;
 }
 + (NSArray *)playableMediaSelectionOptionsFromArray:(NSArray *)all { return filter(all, ^(AVMediaSelectionOption *o) { return o.playable; }); }
 + (NSArray *)mediaSelectionOptionsFromArray:(NSArray *)all withLocale:(NSLocale *)locale {
@@ -71,7 +82,8 @@ static BOOL speaks(AVMediaSelectionOption *o, NSString *language) {
 + (NSArray *)mediaSelectionOptionsFromArray:(NSArray *)all filteredAndSortedAccordingToPreferredLanguages:(NSArray *)languages {
   NSMutableArray *out = [NSMutableArray array];
   for (NSString *language in languages)
-    for (AVMediaSelectionOption *o in all) if (speaks(o, language) && ![out containsObject:o]) [out addObject:o];
+    for (int how = 0; how < 3; how++)
+      for (AVMediaSelectionOption *o in all) if (speaks(o, language) && fit(o, language) == how && ![out containsObject:o]) [out addObject:o];
   return out;
 }
 static BOOL hasAll(AVMediaSelectionOption *o, NSArray *characteristics) {
@@ -122,6 +134,7 @@ static NSNumber *nameOf(AVMediaSelectionGroup *group) { return @(group.options.f
   if (option ? ![group.options containsObject:option] : !group.allowsEmptySelection) return;
   _chosen[nameOf(group)] = option ?: (id)NSNull.null;
 }
+- (void)_apxForgetGroup:(AVMediaSelectionGroup *)group { [_chosen removeObjectForKey:nameOf(group)]; }
 @end
 
 @implementation AVAsset (AVAssetMediaSelection)

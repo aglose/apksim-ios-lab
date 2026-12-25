@@ -80,7 +80,7 @@ static __weak AVPlayer *gLast;                      // the one that was started 
   NSHashTable<CALayer *> *_layers;
   id _event;       // the next thing that time brings
   double _seen;    // the place up to which boundaries were told
-  double _hostStart;  // of setRate:time:atHostTime:, else 0
+  double _hostStart, _hostNext;  // of setRate:time:atHostTime:, else 0. It counts until the clock starts or something else is asked for
   double _running; // how fast the current item was last told to go
 }
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key {
@@ -167,6 +167,8 @@ static void enlist(AVPlayer *player) {
     [self didChangeValueForKey:@"rate"];
   }
   ApxOnMainNow(^{
+    self->_hostStart = self->_hostNext;
+    self->_hostNext = 0;
     if (rate) gLast = self;
     if (rate && changed && self->_currentItem) self->_currentItem->_ended = NO;
     [self _apxUpdate];
@@ -184,12 +186,13 @@ static void enlist(AVPlayer *player) {
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVPlayer setRate:time:atHostTime:] cannot be used while automaticallyWaitsToMinimizeStalling is YES"];
   ApxOnMainNow(^{
     AVPlayerItem *item = self->_currentItem;
+    [self _apxPass];
+    [item _apxDropSeek];
     [item _apxRun:0 from:0];
     if (CMTIME_IS_NUMERIC(time)) [item _apxPut:CMTimeGetSeconds(time) exactly:time];
     self->_running = 0;
-    self->_hostStart = CMTIME_IS_NUMERIC(host) ? CMTimeGetSeconds(host) : 0;
+    self->_hostNext = CMTIME_IS_NUMERIC(host) ? CMTimeGetSeconds(host) : 0;
     [self _apxRate:rate why:AVPlayerRateDidChangeReasonSetRateCalled];
-    self->_hostStart = 0;
   });
 }
 - (void)prerollAtRate:(float)rate completionHandler:(void (^)(BOOL))done {
@@ -219,14 +222,17 @@ static void enlist(AVPlayer *player) {
   }
   if (_reasonForWaitingToPlay != why) {
     SET_KEY(self, "reasonForWaitingToPlay", _reasonForWaitingToPlay = why);
+    if (self.rate != rate || _currentItem != item) return;  // an observer went on from here
   }
   if (_timeControlStatus != now) {
     SET_KEY(self, "timeControlStatus", _timeControlStatus = now);
     if (self.rate != rate || _currentItem != item) return;  // an observer went on from here
   }
-  double run = now == AVPlayerTimeControlStatusPlaying && !item->_seeking ? rate : 0;
-  if (item) [item _apxRun:run from:_hostStart ?: apx_now()];
+  double run = now == AVPlayerTimeControlStatusPlaying && !item->_sought ? rate : 0;
   BOOL turned = run != _running;
+  if (turned && !item->_sought) [self _apxPass];  // a seek has told of it, and stands somewhere else by now
+  if (item) [item _apxRun:run from:_hostStart ?: apx_now()];
+  if (run) _hostStart = 0;
   _running = run;
   if (turned) {
     for (ApxTimeObserver *o in _observers) o->_next = NAN;
@@ -238,6 +244,28 @@ static void enlist(AVPlayer *player) {
 - (void)_apxTellTime {
   CMTime time = _currentItem.currentTime;
   for (ApxTimeObserver *o in [_observers copy]) if (o->_periodic) [o tell:time];
+}
+// Tells of the boundaries between the place that was looked at last and the present one. A timer does so when it comes; when the main thread
+// was busy, or something changes, others have to do it before.
+- (void)_apxPass {
+  AVPlayerItem *item = _currentItem;
+  double speed = _running, from = _seen;
+  if (!item || !speed) return;
+  double place = item._apxPlace;
+  CMTime time = item.currentTime;
+  _seen = place;
+  for (ApxTimeObserver *o in [_observers copy]) {
+    for (NSNumber *n in o->_times) {
+      double t = n.doubleValue;
+      if (speed > 0 ? t > from + NEAR && t <= place + NEAR : t < from - NEAR && t >= place - NEAR) {
+        [o tell:time];
+        break;
+      }
+    }
+  }
+}
+- (void)_apxItemLeaves:(AVPlayerItem *)item {
+  if (item == _currentItem) [self _apxPass];
 }
 // Sets the timer for whatever comes next.
 - (void)_apxPlan {
@@ -269,19 +297,11 @@ static void enlist(AVPlayer *player) {
   if (!item || !speed) return;
   double place = item._apxPlace;
   CMTime time = item.currentTime;
-  double from = _seen;
-  _seen = place;
+  [self _apxPass];
   for (ApxTimeObserver *o in [_observers copy]) {
     if (o->_periodic && (speed > 0 ? place >= o->_next - NEAR : place <= o->_next + NEAR)) {
       [o tell:time];
       [o aimFrom:place speed:speed];
-    }
-    for (NSNumber *n in o->_times) {
-      double t = n.doubleValue;
-      if (speed > 0 ? t > from + NEAR && t <= place + NEAR : t < from - NEAR && t >= place - NEAR) {
-        [o tell:time];
-        break;
-      }
     }
   }
   double stop = item._apxStop;
@@ -290,8 +310,9 @@ static void enlist(AVPlayer *player) {
 }
 // UNDOCUMENTED: that the action comes before the notification. An app that starts again from there needs it that way.
 - (void)_apxOver:(AVPlayerItem *)item forward:(BOOL)forward {
-  BOOL again = item->_place >= item._apxStop && forward;  // it was started at its end: it stops, and that is no news
+  BOOL again = item->_told;  // it was started at its end: it stops, and that is no news
   item->_ended = YES;
+  if (forward) item->_told = YES;
   if (!forward || _actionAtItemEnd == AVPlayerActionAtItemEndPause) [self _apxRate:0 why:AVPlayerRateDidChangeReasonSetRateCalled];
   else if (_actionAtItemEnd == AVPlayerActionAtItemEndAdvance) [self _apxNext];
   if (forward && !again) [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemDidPlayToEndTimeNotification object:item];
@@ -315,6 +336,7 @@ static void enlist(AVPlayer *player) {
 }
 - (void)_apxItem:(AVPlayerItem *)item jumped:(BOOL)over {
   if (item != _currentItem) return;
+  _hostStart = 0;
   [self _apxUpdate];
   _seen = item->_place;
   if (!over) [self _apxTellTime];
@@ -325,12 +347,17 @@ static void enlist(AVPlayer *player) {
   if (item) [self _apxTake:item];
   AVPlayerItem *old = _currentItem;
   if (item) item->_ended = NO;
+  if (apx_is_main_thread()) {
+    [self _apxPass];
+    _running = 0;
+  }
   SET_KEY(self, "currentItem", _currentItem = item);
   [item _apxPrepare];
   ApxOnMainNow(^{
     [old _apxRun:0 from:0];
+    [old _apxDropSeek];
     if (self->_currentItem != item) return;
-    self->_running = 0;
+    self->_running = self->_hostStart = 0;
     [self _apxUpdate];
     [self _apxTellLayers];
   });
@@ -363,6 +390,7 @@ static void enlist(AVPlayer *player) {
   o->_next = NAN;
   ApxOnMainNow(^{
     if (o->_removed) return;
+    [self _apxPass];  // what lies behind is no news for this one
     [self->_observers addObject:o];
     if (o->_periodic && self->_currentItem._apxReady) [o tell:self.currentTime];  // UNDOCUMENTED: once at the beginning
     [self _apxPlan];
@@ -569,6 +597,9 @@ char *ApxMediaCommand(int argc, char **argv) {
   if (_disabled || !player) return;
   AVAsset *asset = item.asset;
   NSError *wrong = asset->_state == AVKeyValueStatusLoaded ? asset->_problem : asset->_error;
+  // UNDOCUMENTED: which error a range has that nothing of the film is in. It would be a loop without an end that takes no time.
+  if (!wrong && CMTIME_IS_NUMERIC(asset.duration) && CMTimeCompare(CMTIMERANGE_IS_VALID(_range) ? _range.start : kCMTimeZero, asset.duration) >= 0)
+    wrong = ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"There is nothing to loop in the time range.");
   if (wrong) {
     SET_KEY(self, "error", _error = wrong);
     SET_KEY(self, "status", _status = AVPlayerLooperStatusFailed);

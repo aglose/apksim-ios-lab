@@ -122,13 +122,20 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   if (metadata.count) apx_gap("AVPlayerItem: externalMetadata (the player's controls show no titles)");
 }
 - (AVMediaSelection *)currentMediaSelection { return [_selection copy]; }
-- (void)selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group {
-  [_selection selectMediaOption:option inMediaSelectionGroup:group];
-  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemMediaSelectionDidChangeNotification object:self];
+- (void)_apxSelectIn:(AVMediaSelectionGroup *)group by:(void (^)(AVMutableMediaSelection *))change {
+  AVMediaSelectionOption *before = [_selection selectedMediaOptionInMediaSelectionGroup:group];
+  change(_selection);
+  AVMediaSelectionOption *after = [_selection selectedMediaOptionInMediaSelectionGroup:group];
+  if (before != after && ![before isEqual:after])
+    [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemMediaSelectionDidChangeNotification object:self];
 }
+- (void)selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group {
+  [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s selectMediaOption:option inMediaSelectionGroup:group]; }];
+}
+// Takes back what an app has chosen, when its player chooses by itself. UNDOCUMENTED: what it chooses. Here the default of the film.
 - (void)selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)group {
-  NSArray *best = [AVMediaSelectionGroup mediaSelectionOptionsFromArray:group.options filteredAndSortedAccordingToPreferredLanguages:NSLocale.preferredLanguages];
-  [self selectMediaOption:best.firstObject ?: group.defaultOption inMediaSelectionGroup:group];
+  if (!_player.appliesMediaSelectionCriteriaAutomatically) return;
+  [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s _apxForgetGroup:group]; }];
 }
 + (instancetype)playerItemWithURL:(NSURL *)url { return [[self alloc] initWithURL:url]; }
 + (instancetype)playerItemWithAsset:(AVAsset *)asset { return [[self alloc] initWithAsset:asset]; }
@@ -173,12 +180,19 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   return i;
 }
 
+- (void)dealloc { [self _apxDropSeek]; }
+
 // ---- Getting ready ----
 - (void)_apxPrepare {
+  BOOL before;
   @synchronized(self) {
-    if (_loading) return;
+    before = _loading;
+    if (!before) _prepared = apx_now();
     _loading = YES;
-    _prepared = apx_now();
+  }
+  if (before) {  // by another player: this one has not heard of it
+    if (_status != AVPlayerItemStatusUnknown) ApxOnMain(^{ [self->_player _apxGotReady]; });
+    return;
   }
   AVAsset *asset = _asset;
   __weak AVPlayerItem *weak = self;
@@ -203,7 +217,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   NSMutableArray *tracks = [NSMutableArray array];
   for (AVAssetTrack *t in _asset.tracks) [tracks addObject:[[AVPlayerItemTrack alloc] _initApxWithTrack:t]];
   CMTime length = _asset.duration;
-  BOOL known = CMTIME_IS_NUMERIC(length) && length.value > 0;
+  BOOL known = CMTIME_IS_NUMERIC(length);  // what has no length is over at once, only what is endless goes on
   NSArray *ranges = known ? @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, length)] ] : @[];
   SET("tracks", _tracks, tracks);
   SET("duration", _duration, known ? length : kCMTimeIndefinite);
@@ -213,8 +227,9 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   SET("playbackBufferEmpty", _playbackBufferEmpty, NO);
   SET("playbackBufferFull", _playbackBufferFull, YES);
   SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, YES);
+  if (_place > self._apxEnd) [self _apxPut:_place exactly:_duration];
   SET("status", _status, AVPlayerItemStatusReadyToPlay);
-  if (_sought) {  // a seek that was asked for before
+  if (_sought && !_seeking) {  // a seek that was asked for before
     void (^sought)(BOOL) = _sought;
     _sought = nil;
     [self _apxSeek:_exact done:sought];
@@ -254,12 +269,19 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     return _place > self._apxLast ? self._apxEnd : self._apxLast;
   }
 }
+- (BOOL)_apxAtEnd {  // of what is played forward from _place
+  return _place >= (_place > self._apxLast ? self._apxEnd : self._apxLast);
+}
 - (void)_apxPut:(double)place exactly:(CMTime)time {
   @synchronized(self) {
+    // UNDOCUMENTED: what becomes of a time outside the film. Here it is the nearest one in it.
+    if (!(place >= 0)) place = 0, time = kCMTimeZero;
+    if (place > self._apxEnd) place = self._apxEnd, time = _duration;
     _place = place;
     _started = apx_now();
     _exact = time;
     _ended = NO;
+    _told = self._apxAtEnd;
   }
 }
 - (void)_apxRun:(double)speed from:(double)when {
@@ -271,6 +293,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     _place = place;
     _started = when;
     _speed = speed;
+    if (!self._apxAtEnd) _told = NO;
     if (_runs) _watched += MAX(0, apx_now() - _runs);
     _runs = speed ? when : 0;
     if (_firstPlayed || !speed) return;
@@ -281,23 +304,27 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 }
 - (CMTime)currentTime {
   @synchronized(self) {
-    if (CMTIME_IS_VALID(_exact)) return _exact;
+    if (CMTIME_IS_NUMERIC(_exact)) return _exact;
     return CMTimeMakeWithSeconds(self._apxPlace, FINE);
   }
 }
 - (NSDate *)currentDate { return nil; }
-- (void)setForwardPlaybackEndTime:(CMTime)time {
+// Where it is does not change with where it will stop: what has been played so far is settled before that, by the old times.
+- (void)_apxStopAt:(CMTime)time forward:(BOOL)forward {
   @synchronized(self) {
-    _forwardPlaybackEndTime = time;
+    if (_speed) {
+      _place = self._apxPlace;
+      _started = MAX(_started, apx_now());  // it may still wait for its time to start
+    }
+    if (forward) _forwardPlaybackEndTime = time;
+    else _reversePlaybackEndTime = time;
+    if (!self._apxAtEnd) _told = NO;
+    if (_speed < 0 ? _place > self._apxStop : !self._apxAtEnd) _ended = NO;
   }
   ApxOnMainNow(^{ [self->_player _apxItemChanged:self]; });
 }
-- (void)setReversePlaybackEndTime:(CMTime)time {
-  @synchronized(self) {
-    _reversePlaybackEndTime = time;
-  }
-  ApxOnMainNow(^{ [self->_player _apxItemChanged:self]; });
-}
+- (void)setForwardPlaybackEndTime:(CMTime)time { [self _apxStopAt:time forward:YES]; }
+- (void)setReversePlaybackEndTime:(CMTime)time { [self _apxStopAt:time forward:NO]; }
 
 // ---- Seeks ----
 - (void)seekToTime:(CMTime)time completionHandler:(void (^)(BOOL))done {
@@ -325,15 +352,21 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   ApxCancel(_seeking);
   _seeking = nil;
   _sought = nil;
+  if (sought && !moving && !finished) _exact = CMTimeMakeWithSeconds(_place, FINE);  // it was not ready, and has not moved
   if (moving) [_player _apxItem:self jumped:YES];
   if (sought) sought(finished);
 }
-- (void)_apxSeek:(CMTime)time done:(void (^)(BOOL))done {
-  void (^before)(BOOL) = _sought;
+- (void)_apxDropSeek {
+  void (^sought)(BOOL) = _sought;
+  if (!sought) return;
+  if (!_seeking) _exact = CMTimeMakeWithSeconds(_place, FINE);
   ApxCancel(_seeking);
   _seeking = nil;
   _sought = nil;
-  if (before) ApxOnMain(^{ before(NO); });
+  ApxOnMain(^{ sought(NO); });  // not from here, as it may ask for the next one, and this may be a dealloc
+}
+- (void)_apxSeek:(CMTime)time done:(void (^)(BOOL))done {
+  [self _apxDropSeek];
   if (_status == AVPlayerItemStatusFailed) {
     ApxOnMain(^{ done(NO); });
     return;
@@ -354,6 +387,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     ApxOnMain(^{ done(NO); });
     return;
   }
+  [_player _apxItemLeaves:self];
   [self _apxRun:0 from:0];
   [self _apxPut:place exactly:time];
   __weak AVPlayerItem *weak = self;

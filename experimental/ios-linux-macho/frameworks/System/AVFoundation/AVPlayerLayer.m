@@ -54,10 +54,11 @@ void ApxMediaNoPictures(void) { apx_gap("AVFoundation: video pictures (no decode
   AVPlayerItem *item = _player.currentItem;
   NSString *film = item._apxReady ? item.asset._apxPictureName : nil;
   if (film) ApxMediaNoPictures();
-  if (film != _film && ![film isEqual:_film]) {
+  CGSize size = film ? item.presentationSize : _size;  // the name does not say how a film is turned
+  if ((film != _film && ![film isEqual:_film]) || !CGSizeEqualToSize(size, _size)) {
     id<CAAction> action = ApxLayerWillChange(self, @"contents");
     _film = film;
-    _size = item.presentationSize;
+    _size = size;
     ApxLayerDidChange(self, @"contents", action);
   }
   // YES although no picture ever comes: an app shows what waits for this, and takes its spinner away.

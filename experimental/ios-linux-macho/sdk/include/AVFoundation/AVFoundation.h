@@ -62,6 +62,7 @@ typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 @end
 
 // ---- Tracks that are alternatives to each other: languages, subtitles. Subtitles are not drawn. ----
+@class AVMediaSelectionGroup;
 @interface AVMediaSelectionOption : NSObject <NSCopying>
 @property (nonatomic, readonly) AVMediaType mediaType;
 @property (nonatomic, readonly) NSArray<NSNumber *> *mediaSubTypes;
@@ -72,7 +73,7 @@ typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 @property (nonatomic, readonly) NSArray<AVMetadataItem *> *commonMetadata;
 @property (nonatomic, readonly) NSString *displayName;
 - (NSString *)displayNameWithLocale:(NSLocale *)locale NS_SWIFT_NAME(displayName(with:));
-- (nullable AVMediaSelectionOption *)associatedMediaSelectionOptionInMediaSelectionGroup:(id)mediaSelectionGroup;
+- (nullable AVMediaSelectionOption *)associatedMediaSelectionOptionInMediaSelectionGroup:(AVMediaSelectionGroup *)mediaSelectionGroup;
 @end
 @interface AVMediaSelectionGroup : NSObject <NSCopying>
 @property (nonatomic, readonly) NSArray<AVMediaSelectionOption *> *options;
@@ -215,14 +216,15 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @property (nonatomic, readonly) NSArray<AVMetadataFormat> *availableMetadataFormats;
 - (NSArray<AVMetadataItem *> *)metadataForFormat:(AVMetadataFormat)format;
 - (void)loadMetadataForFormat:(AVMetadataFormat)format
-            completionHandler:(void (^)(NSArray<AVMetadataItem *> *_Nullable, NSError *_Nullable))completionHandler API_AVAILABLE(ios(15.0));
+            completionHandler:(void (^)(NSArray<AVMetadataItem *> *_Nullable, NSError *_Nullable))completionHandler
+    NS_SWIFT_NAME(loadMetadata(for:completionHandler:)) API_AVAILABLE(ios(15.0));
 @end
 @interface AVAsset (AVAssetMediaSelection)
 @property (nonatomic, readonly) NSArray<AVMediaCharacteristic> *availableMediaCharacteristicsWithMediaSelectionOptions;
 - (nullable AVMediaSelectionGroup *)mediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic;
 - (void)loadMediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic
                                     completionHandler:(void (^)(AVMediaSelectionGroup *_Nullable, NSError *_Nullable))completionHandler
-    API_AVAILABLE(ios(15.0));
+    NS_SWIFT_NAME(loadMediaSelectionGroup(for:completionHandler:)) API_AVAILABLE(ios(15.0));
 @property (nonatomic, readonly) AVMediaSelection *preferredMediaSelection;
 @end
 // The renditions of an HTTP Live Streaming playlist. Playlists are not read, so an asset has none and nobody gets one.
