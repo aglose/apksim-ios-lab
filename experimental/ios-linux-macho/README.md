@@ -184,7 +184,7 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Still missing are the WebKit overlay, asynchronous properties of
+- Still missing are `pdf(configuration:)` in the WebKit overlay, asynchronous properties of
   AVFoundation, `CLLocationUpdate`, and in UIKit corner configurations.
 
 ## System frameworks on Linux
@@ -265,7 +265,7 @@ The Objective-C checks need no Swift libraries.
   **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
   system media picker, remote control service or payment authorization. Now Playing state is local to the app.
 - **[JavaScriptCore](javascriptcore/README.md)** is there with its Objective-C, Swift and C interfaces. `Intl`, `WebAssembly` and the names that `JSExportAs`
-  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds), but there is no
+  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes, but there is no
   page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
 - **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
   audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion

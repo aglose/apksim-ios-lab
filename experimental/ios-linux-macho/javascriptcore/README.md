@@ -46,13 +46,20 @@ reply, and content worlds, each world a context of its own that ends with the pa
 and size of the page, `location`, `navigator.userAgent`, timers, `scrollTo` and the two events of loading are there; everything else that belongs to a page
 throws an error and is a gap with its name (`WKWebView: document.querySelector for a script of the app ...`). The page's own scripts do not run, so what they define is
 not there either. Questions such as `document.title` are answered without loading the engine. Frames other than the main one do not exist. The Swift forms with a
-`Result` and `async` are in the WebKit overlay, which is missing.
+`Result` and `async` are in `overlays/WebKit`; `pdf(configuration:)` is not.
+
+Every `callAsyncJavaScript` has an end. If its page is replaced, its web view goes, or nothing can settle its promise any more, the answer is an error: while an answer is
+waited for, the engine's collector runs after 0.5 s, 1 s, 2 s and so on up to every minute to find that out. Apple gives this error a code of its own and documents no
+number for it, so the code here is `WKErrorUnknown`.
+
+`WKURLSchemeHandler` gives a page of the app's own scheme, for the page itself only: images, style sheets and scripts in it are not asked for, as the view shows text.
+UNDOCUMENTED: a call of the task in the wrong order raises `NSInternalInconsistencyException`; another address in the response than was asked for is no redirect.
 
 ## Checks
 
-`python3 tests/run.py CheckJavaScript CheckSwiftJavaScript CheckWebScripts`: the C interface (values, classes with every callback, lifetimes, typed arrays, promises, global
+`python3 tests/run.py CheckJavaScript CheckSwiftJavaScript CheckWebScripts CheckSwiftWebScripts`: the C interface (values, classes with every callback, lifetimes, typed arrays, promises, global
 classes, four threads), the Objective-C one (conversions both ways, exceptions, blocks, `JSExport`, managed values and cycles, eight threads), the Swift names, and the web
-view. The expected answers follow the documentation; no device was asked.
+view with its scheme handlers, from both languages. The expected answers follow the documentation; no device was asked.
 
 ScriptWidget (a published app that draws widgets from JSX scripts) runs its templates: "An Empty Widget" and "Battery & Brightness" were looked at. Its editor is a web page
-and stays empty. For it `UIPasteControl`, `UIPasteConfiguration` and `-[UIPasteboard itemProviders]` came into UIKit (`controls/UIPasteControl.m`, in CheckUIKitCore).
+that comes through a scheme handler: its text is shown, but its own scripts do not run, so nothing can be edited. For it `UIPasteControl`, `UIPasteConfiguration` and `-[UIPasteboard itemProviders]` came into UIKit (`controls/UIPasteControl.m`, in CheckUIKitCore).
