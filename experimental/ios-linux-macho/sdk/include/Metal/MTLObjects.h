@@ -220,7 +220,7 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(memoryBarrier(scope:after:before:));
 - (void)sampleCountersInBuffer:(id<MTLCounterSampleBuffer>)sampleBuffer atSampleIndex:(NSUInteger)sampleIndex withBarrier:(BOOL)barrier
     NS_SWIFT_NAME(sampleCounters(sampleBuffer:sampleIndex:barrier:));
-- (void)memoryBarrierWithResources:(id<MTLResource> const[])resources count:(NSUInteger)count afterStages:(MTLRenderStages)after
+- (void)memoryBarrierWithResources:(id<MTLResource> const[_Nonnull])resources count:(NSUInteger)count afterStages:(MTLRenderStages)after
     beforeStages:(MTLRenderStages)before NS_SWIFT_NAME(memoryBarrierWithResources:count:afterStages:beforeStages:);
 - (void)setRenderPipelineState:(id<MTLRenderPipelineState>)pipelineState NS_SWIFT_NAME(setRenderPipelineState(_:));
 - (void)setColorStoreAction:(MTLStoreAction)storeAction atIndex:(NSUInteger)colorAttachmentIndex NS_SWIFT_NAME(setColorStoreAction(_:index:));
@@ -243,8 +243,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setScissorRect:(MTLScissorRect)rect NS_SWIFT_NAME(setScissorRect(_:));
 - (void)setVisibilityResultMode:(MTLVisibilityResultMode)mode offset:(NSUInteger)offset NS_SWIFT_NAME(setVisibilityResultMode(_:offset:));
 - (void)setThreadgroupMemoryLength:(NSUInteger)length offset:(NSUInteger)offset atIndex:(NSUInteger)index NS_SWIFT_NAME(setThreadgroupMemoryLength(_:offset:index:));
-- (void)setViewports:(const MTLViewport[])viewports count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
-- (void)setScissorRects:(const MTLScissorRect[])scissorRects count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
+- (void)setViewports:(const MTLViewport[_Nonnull])viewports count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
+- (void)setScissorRects:(const MTLScissorRect[_Nonnull])scissorRects count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
 - (void)setVertexBuffer:(nullable id<MTLBuffer>)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index NS_SWIFT_NAME(setVertexBuffer(_:offset:index:));
 - (void)setVertexBuffer:(nullable id<MTLBuffer>)buffer offset:(NSUInteger)offset attributeStride:(NSUInteger)stride atIndex:(NSUInteger)index
     NS_SWIFT_NAME(setVertexBuffer(_:offset:attributeStride:index:));
@@ -258,13 +258,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setVertexSamplerState:(nullable id<MTLSamplerState>)sampler atIndex:(NSUInteger)index NS_SWIFT_NAME(setVertexSamplerState(_:index:));
 - (void)setVertexSamplerState:(nullable id<MTLSamplerState>)sampler lodMinClamp:(float)lodMinClamp lodMaxClamp:(float)lodMaxClamp
     atIndex:(NSUInteger)index NS_SWIFT_NAME(setVertexSamplerState(_:lodMinClamp:lodMaxClamp:index:));
-- (void)setVertexBuffers:(id<MTLBuffer> _Nullable const[])buffers offsets:(const NSUInteger[])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setVertexBuffers:(id<MTLBuffer> _Nullable const[])buffers offsets:(const NSUInteger[])offsets attributeStrides:(const NSUInteger[])strides
+- (void)setVertexBuffers:(id<MTLBuffer> _Nullable const[_Nonnull])buffers offsets:(const NSUInteger[_Nonnull])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setVertexBuffers:(id<MTLBuffer> _Nullable const[_Nonnull])buffers offsets:(const NSUInteger[_Nonnull])offsets attributeStrides:(const NSUInteger[_Nonnull])strides
     withRange:(NSRange)range NS_SWIFT_NAME(setVertexBuffers:offsets:attributeStrides:withRange:);
-- (void)setVertexTextures:(id<MTLTexture> _Nullable const[])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setVertexSamplerStates:(id<MTLSamplerState> _Nullable const[])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setVertexSamplerStates:(id<MTLSamplerState> _Nullable const[])samplers lodMinClamps:(const float[])lodMinClamps
-    lodMaxClamps:(const float[])lodMaxClamps withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setVertexTextures:(id<MTLTexture> _Nullable const[_Nonnull])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setVertexSamplerStates:(id<MTLSamplerState> _Nullable const[_Nonnull])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setVertexSamplerStates:(id<MTLSamplerState> _Nullable const[_Nonnull])samplers lodMinClamps:(const float[_Nonnull])lodMinClamps
+    lodMaxClamps:(const float[_Nonnull])lodMaxClamps withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)setFragmentBuffer:(nullable id<MTLBuffer>)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index NS_SWIFT_NAME(setFragmentBuffer(_:offset:index:));
 - (void)setFragmentBytes:(const void *)bytes length:(NSUInteger)length atIndex:(NSUInteger)index NS_SWIFT_NAME(setFragmentBytes(_:length:index:));
 - (void)setFragmentBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)index NS_SWIFT_NAME(setFragmentBufferOffset(_:index:));
@@ -272,19 +272,19 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setFragmentSamplerState:(nullable id<MTLSamplerState>)sampler atIndex:(NSUInteger)index NS_SWIFT_NAME(setFragmentSamplerState(_:index:));
 - (void)setFragmentSamplerState:(nullable id<MTLSamplerState>)sampler lodMinClamp:(float)lodMinClamp lodMaxClamp:(float)lodMaxClamp
     atIndex:(NSUInteger)index NS_SWIFT_NAME(setFragmentSamplerState(_:lodMinClamp:lodMaxClamp:index:));
-- (void)setFragmentBuffers:(id<MTLBuffer> _Nullable const[])buffers offsets:(const NSUInteger[])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setFragmentTextures:(id<MTLTexture> _Nullable const[])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setFragmentSamplerStates:(id<MTLSamplerState> _Nullable const[])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setFragmentSamplerStates:(id<MTLSamplerState> _Nullable const[])samplers lodMinClamps:(const float[])lodMinClamps
-    lodMaxClamps:(const float[])lodMaxClamps withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setFragmentBuffers:(id<MTLBuffer> _Nullable const[_Nonnull])buffers offsets:(const NSUInteger[_Nonnull])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setFragmentTextures:(id<MTLTexture> _Nullable const[_Nonnull])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setFragmentSamplerStates:(id<MTLSamplerState> _Nullable const[_Nonnull])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setFragmentSamplerStates:(id<MTLSamplerState> _Nullable const[_Nonnull])samplers lodMinClamps:(const float[_Nonnull])lodMinClamps
+    lodMaxClamps:(const float[_Nonnull])lodMaxClamps withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)useResource:(id<MTLResource>)resource usage:(MTLResourceUsage)usage stages:(MTLRenderStages)stages NS_SWIFT_NAME(useResource(_:usage:stages:));
 - (void)useHeap:(id<MTLHeap>)heap stages:(MTLRenderStages)stages NS_SWIFT_NAME(useHeap(_:stages:));
-- (void)useResources:(id<MTLResource> const[])resources count:(NSUInteger)count usage:(MTLResourceUsage)usage stages:(MTLRenderStages)stages NS_REFINED_FOR_SWIFT;
-- (void)useHeaps:(id<MTLHeap> const[])heaps count:(NSUInteger)count stages:(MTLRenderStages)stages NS_REFINED_FOR_SWIFT;
+- (void)useResources:(id<MTLResource> const[_Nonnull])resources count:(NSUInteger)count usage:(MTLResourceUsage)usage stages:(MTLRenderStages)stages NS_REFINED_FOR_SWIFT;
+- (void)useHeaps:(id<MTLHeap> const[_Nonnull])heaps count:(NSUInteger)count stages:(MTLRenderStages)stages NS_REFINED_FOR_SWIFT;
 - (void)useResource:(id<MTLResource>)resource usage:(MTLResourceUsage)usage NS_SWIFT_NAME(useResource(_:usage:));
 - (void)useHeap:(id<MTLHeap>)heap NS_SWIFT_NAME(useHeap(_:));
-- (void)useResources:(id<MTLResource> const[])resources count:(NSUInteger)count usage:(MTLResourceUsage)usage NS_REFINED_FOR_SWIFT;
-- (void)useHeaps:(id<MTLHeap> const[])heaps count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
+- (void)useResources:(id<MTLResource> const[_Nonnull])resources count:(NSUInteger)count usage:(MTLResourceUsage)usage NS_REFINED_FOR_SWIFT;
+- (void)useHeaps:(id<MTLHeap> const[_Nonnull])heaps count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
 @end
 @protocol MTLParallelRenderCommandEncoder <MTLCommandEncoder>
 - (nullable id<MTLRenderCommandEncoder>)renderCommandEncoder;
@@ -371,16 +371,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)memoryBarrierWithScope:(MTLBarrierScope)scope NS_SWIFT_NAME(memoryBarrier(scope:));
 - (void)sampleCountersInBuffer:(id<MTLCounterSampleBuffer>)sampleBuffer atSampleIndex:(NSUInteger)sampleIndex withBarrier:(BOOL)barrier
     NS_SWIFT_NAME(sampleCounters(sampleBuffer:sampleIndex:barrier:));
-- (void)setBuffers:(id<MTLBuffer> _Nullable const[])buffers offsets:(const NSUInteger[])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setBuffers:(id<MTLBuffer> _Nullable const[])buffers offsets:(const NSUInteger[])offsets attributeStrides:(const NSUInteger[])strides
+- (void)setBuffers:(id<MTLBuffer> _Nullable const[_Nonnull])buffers offsets:(const NSUInteger[_Nonnull])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setBuffers:(id<MTLBuffer> _Nullable const[_Nonnull])buffers offsets:(const NSUInteger[_Nonnull])offsets attributeStrides:(const NSUInteger[_Nonnull])strides
     withRange:(NSRange)range NS_SWIFT_NAME(setBuffers:offsets:attributeStrides:withRange:);
-- (void)setTextures:(id<MTLTexture> _Nullable const[])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setSamplerStates:(id<MTLSamplerState> _Nullable const[])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setSamplerStates:(id<MTLSamplerState> _Nullable const[])samplers lodMinClamps:(const float[])lodMinClamps lodMaxClamps:(const float[])lodMaxClamps
+- (void)setTextures:(id<MTLTexture> _Nullable const[_Nonnull])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setSamplerStates:(id<MTLSamplerState> _Nullable const[_Nonnull])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setSamplerStates:(id<MTLSamplerState> _Nullable const[_Nonnull])samplers lodMinClamps:(const float[_Nonnull])lodMinClamps lodMaxClamps:(const float[_Nonnull])lodMaxClamps
     withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)useResources:(id<MTLResource> const[])resources count:(NSUInteger)count usage:(MTLResourceUsage)usage NS_REFINED_FOR_SWIFT;
-- (void)useHeaps:(id<MTLHeap> const[])heaps count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
-- (void)memoryBarrierWithResources:(id<MTLResource> const[])resources count:(NSUInteger)count NS_SWIFT_NAME(__memoryBarrier(resources:count:));
+- (void)useResources:(id<MTLResource> const[_Nonnull])resources count:(NSUInteger)count usage:(MTLResourceUsage)usage NS_REFINED_FOR_SWIFT;
+- (void)useHeaps:(id<MTLHeap> const[_Nonnull])heaps count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
+- (void)memoryBarrierWithResources:(id<MTLResource> const[_Nonnull])resources count:(NSUInteger)count NS_SWIFT_NAME(__memoryBarrier(resources:count:));
 @end
 @protocol MTLDepthStencilState <NSObject>
 @property(readonly) id<MTLDevice> device;
@@ -444,11 +444,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property(readonly) NSUInteger alignment;
 @property(copy, nullable) NSString *label;
 @property(readonly) id<MTLDevice> device;
-- (void)setBuffers:(id<MTLBuffer> _Nullable const[])buffers offsets:(const NSUInteger[])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setTextures:(id<MTLTexture> _Nullable const[])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setSamplerStates:(id<MTLSamplerState> _Nullable const[])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setRenderPipelineStates:(id<MTLRenderPipelineState> _Nullable const[])pipelines withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
-- (void)setComputePipelineStates:(id<MTLComputePipelineState> _Nullable const[])pipelines withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setBuffers:(id<MTLBuffer> _Nullable const[_Nonnull])buffers offsets:(const NSUInteger[_Nonnull])offsets withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setTextures:(id<MTLTexture> _Nullable const[_Nonnull])textures withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setSamplerStates:(id<MTLSamplerState> _Nullable const[_Nonnull])samplers withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setRenderPipelineStates:(id<MTLRenderPipelineState> _Nullable const[_Nonnull])pipelines withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setComputePipelineStates:(id<MTLComputePipelineState> _Nullable const[_Nonnull])pipelines withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
 @end
 @protocol MTLDrawable <NSObject>
 @property(readonly) NSUInteger drawableID;
