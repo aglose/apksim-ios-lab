@@ -44,9 +44,24 @@ static char *address_now(const Whose *w)
     bool same = uri && ((!strncmp(uri, w->origin, n) && (!uri[n] || strchr("/?#", uri[n]))) || (strcspn(uri, "#") == plain && !strncmp(uri, w->address, plain)));
     return g_strdup(same ? uri : w->address);
 }
-typedef struct { Whose from; char *handler, *world; } Post;
+typedef struct { Whose from; char *handler, *world; bool replies; } Post;
 static void free_post(gpointer p, GClosure *c) { Post *m = p; (void)c; whose_free(&m->from); g_free(m->handler); g_free(m->world); g_free(m); }
-static void posted(JSCValue *value, gpointer data)
+// A message whose sender waits for a REPLY: what settles its promise
+typedef struct { JSCValue *resolve, *reject; } Settle;
+static GHashTable *waiting;                 // number -> Settle
+static guint64 last_wait;
+static guint64 now_waiting;                 // the number that `posted` gives to the message that it sends
+static void free_settle(gpointer p) { Settle *s = p; g_object_unref(s->resolve); g_object_unref(s->reject); g_free(s); }
+static void settles(JSCValue *resolve, JSCValue *reject, gpointer data)
+{
+    guint64 *number = data;
+    Settle *s = g_new0(Settle, 1);
+    *s = (Settle){ g_object_ref(resolve), g_object_ref(reject) };
+    g_hash_table_insert(waiting, g_memdup2(number, sizeof *number), s);
+}
+static JSCValue *posted(JSCValue *value, gpointer data);
+static void posted_only(JSCValue *value, gpointer data) { g_autoptr(JSCValue) none = posted(value, data); }
+static JSCValue *posted(JSCValue *value, gpointer data)
 {
     Post *m = data;
     ApxWebOut o = { 0 };
@@ -54,25 +69,28 @@ static void posted(JSCValue *value, gpointer data)
     if (!put_value(&o, value, 0)) {
         free(o.p);
         jsc_context_throw_with_name(jsc_context_get_current(), "DataCloneError", "The object can not be cloned.");
-        return;
+        return NULL;
     }
     WebKitWebPage *page = webkit_web_process_extension_get_page(extension, m->from.page);
-    if (!page) { free(o.p); return; }
-    webkit_web_page_send_message_to_view(page, webkit_user_message_new("message", g_variant_new("(sstbss@ay)", m->handler, m->world, m->from.frame,
-        m->from.is_main, address, m->from.origin, bytes_of(&o))), NULL, NULL, NULL);
+    if (!page) { free(o.p); return NULL; }
+    now_waiting = m->replies ? ++last_wait : 0;
+    JSCValue *promise = m->replies ? jsc_value_new_promise(jsc_context_get_current(), settles, &now_waiting) : NULL;
+    webkit_web_page_send_message_to_view(page, webkit_user_message_new("message", g_variant_new("(sstbsst@ay)", m->handler, m->world, m->from.frame,
+        m->from.is_main, address, m->from.origin, now_waiting, bytes_of(&o))), NULL, NULL, NULL);
+    return promise;
 }
-// `list`: names and worlds in turn. The page's `webkit.messageHandlers` then holds these and no others.
+// `list`: name, world, "reply" or "" of each. The page's `webkit.messageHandlers` then holds these and no others.
 static void put_handlers(const char *world, WebKitFrame *frame, char **list)
 {
     g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, g_hash_table_lookup(worlds, world));
     g_autoptr(JSCValue) all = NULL;
-    for (char **p = list; *p && p[1]; p += 2) {
+    for (char **p = list; *p && p[1] && p[2]; p += 3) {
         if (strcmp(p[1], world)) continue;
         if (!all) all = jsc_value_new_object(c, NULL, NULL);
         Post *m = g_new0(Post, 1);
-        *m = (Post){ { 0 }, g_strdup(p[0]), g_strdup(world) };
+        *m = (Post){ { 0 }, g_strdup(p[0]), g_strdup(world), *p[2] != 0 };
         whose(&m->from, frame);
-        g_autoptr(JSCValue) post = jsc_value_new_function(c, "postMessage", G_CALLBACK(posted), m, (GDestroyNotify)(void *)free_post, G_TYPE_NONE, 1, JSC_TYPE_VALUE);
+        g_autoptr(JSCValue) post = jsc_value_new_function(c, "postMessage", m->replies ? G_CALLBACK(posted) : G_CALLBACK(posted_only), m, (GDestroyNotify)(void *)free_post, m->replies ? JSC_TYPE_VALUE : G_TYPE_NONE, 1, JSC_TYPE_VALUE);
         g_autoptr(JSCValue) one = jsc_value_new_object(c, NULL, NULL);
         jsc_value_object_set_property(one, "postMessage", post);
         jsc_value_object_set_property(all, p[0], one);
@@ -103,7 +121,7 @@ static WebKitScriptWorld *world_of(const char *name)
 }
 static void set_handlers(guint64 id, char **list)
 {
-    for (char **p = list; *p && p[1]; p += 2) world_of(p[1]);
+    for (char **p = list; *p && p[1] && p[2]; p += 3) world_of(p[1]);
     g_autoptr(GList) names = g_hash_table_get_keys(worlds);
     for (GList *l = names; l; l = l->next) {
         Frame *f = there(id);           // each time: `webkit` may be a getter of the page, that takes the frame away
@@ -117,6 +135,33 @@ static void set_handlers(guint64 id, char **list)
 // world, as the engine keeps no order between the scripts of two. A page's world always has that script, so that no page sees the function.
 typedef struct { GWeakRef frame; char *world; } Place;
 static void free_place(gpointer p, GClosure *c) { Place *l = p; (void)c; g_weak_ref_clear(&l->frame); g_free(l->world); g_free(l); }
+// Dialogs: the engine tells the helper of one, but not whose it is. So in the page's world these three say it first, and then do as ever. While a
+// dialog is up nothing else runs in this process, so that what was said last is about it.
+typedef struct { Whose from; JSCValue *real; } Asks;
+static void free_asks(gpointer p, GClosure *c) { Asks *a = p; (void)c; whose_free(&a->from); g_object_unref(a->real); g_free(a); }
+static JSCValue *asks(GPtrArray *arguments, gpointer data)
+{
+    Asks *a = data;
+    g_autofree char *address = address_now(&a->from);
+    WebKitWebPage *page = webkit_web_process_extension_get_page(extension, a->from.page);
+    if (page) webkit_web_page_send_message_to_view(page, webkit_user_message_new("asks", g_variant_new("(tbss)", a->from.frame, a->from.is_main, address, a->from.origin)), NULL, NULL, NULL);
+    return jsc_value_function_callv(a->real, arguments->len, (JSCValue **)arguments->pdata);
+}
+static void say_who_asks(JSCContext *c, WebKitFrame *frame)
+{
+    static const char *const names[] = { "alert", "confirm", "prompt" };
+    g_autoptr(JSCValue) global = jsc_context_get_global_object(c);
+    for (int i = 0; i < 3; i++) {
+        g_autoptr(JSCValue) real = jsc_value_object_get_property(global, names[i]);
+        if (threw(c) || !real || !jsc_value_is_function(real)) continue;
+        Asks *a = g_new0(Asks, 1);
+        a->real = g_object_ref(real);
+        whose(&a->from, frame);
+        g_autoptr(JSCValue) f = jsc_value_new_function_variadic(c, names[i], G_CALLBACK(asks), a, (GDestroyNotify)(void *)free_asks, JSC_TYPE_VALUE);
+        jsc_value_object_set_property(global, names[i], f);
+        threw(c);
+    }
+}
 static void handlers(char **list, gpointer data)
 {
     Place *l = data;
@@ -125,6 +170,7 @@ static void handlers(char **list, gpointer data)
     g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, g_hash_table_lookup(worlds, l->world));
     g_autoptr(JSCValue) global = jsc_context_get_global_object(c);
     jsc_value_object_delete_property(global, HANDLERS);
+    if (!*l->world) say_who_asks(c, frame);
     if (!list) return;
     put_handlers(l->world, frame, list);
 }
@@ -404,6 +450,13 @@ static void scroll_in(guint64 page, Frame *f, double x, double y, double left[4]
     if (!threw(jsc_value_get_context(own)) && r && jsc_value_is_array(r)) for (guint i = 0; i < 4; i++) left[i] = item(r, i);
 }
 
+static GHashTable *reads;                   // page -> the folder that its files may be in, without links
+static char *realpath_of(const char *path) { char *p = realpath(path, NULL), *q = g_strdup(p); free(p); return q; }
+static void set_reads(guint64 page, const char *folder)
+{
+    char *plain = *folder ? realpath_of(folder) : NULL;
+    if (plain) g_hash_table_replace(reads, g_memdup2(&page, sizeof page), plain); else g_hash_table_remove(reads, &page);
+}
 static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
 {
     (void)data;
@@ -415,6 +468,28 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
         g_auto(GStrv) list = g_variant_dup_strv(p, NULL);
         g_autoptr(GArray) ids = ids_of(id);
         for (guint i = 0; i < ids->len; i++) set_handlers(g_array_index(ids, guint64, i), list);
+    } else if (!strcmp(name, "reads")) set_reads(id, g_variant_get_string(p, NULL));
+    else if (!strcmp(name, "reply")) {
+        guint64 number;
+        guint bad;
+        const char *text;
+        g_autoptr(GVariant) bytes = NULL;
+        g_variant_get(p, "(tu&s@ay)", &number, &bad, &text, &bytes);
+        gsize n;
+        const uint8_t *v = g_variant_get_fixed_array(bytes, &n, 1);
+        Settle *s = g_hash_table_lookup(waiting, &number);
+        if (!s || !apxweb_is_value(v, n)) return TRUE;
+        g_autoptr(JSCValue) settle = g_object_ref(bad ? s->reject : s->resolve);
+        g_hash_table_remove(waiting, &number);
+        JSCContext *c = jsc_value_get_context(settle);
+        ApxWebIn in = { v, v + n, false };
+        g_autoptr(JSCValue) value = NULL;
+        if (bad) {
+            g_autoptr(JSCValue) make = jsc_context_evaluate(c, "(t => new Error(t))", -1);
+            value = jsc_value_function_call(make, G_TYPE_STRING, text, G_TYPE_NONE);
+        } else value = get_value(c, &in);
+        if (!threw(c)) { g_autoptr(JSCValue) r = jsc_value_function_callv(settle, 1, &value); }
+        threw(c);
     } else if (!strcmp(name, "find")) {
         const char *address = g_variant_get_string(p, NULL);
         g_autofree char *to = NULL, *from = NULL;
@@ -453,7 +528,40 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
     } else return FALSE;
     return TRUE;
 }
-static void page_created(WebKitWebProcessExtension *e, WebKitWebPage *page, gpointer data) { (void)e; (void)data; g_signal_connect(page, "user-message-received", G_CALLBACK(asked), NULL); }
+// --- what a page loads ---
+// The runner answers all requests but those for files, which the engine reads itself, so that a page's folder is held here. (A file: page or frame is
+// asked for by POLICY too.) And a request for http(s) says whose it is, which the proxy cannot know; the helper takes that out again.
+static gboolean request(WebKitWebPage *page, WebKitURIRequest *r, WebKitURIResponse *redirect, gpointer data)
+{
+    (void)redirect; (void)data;
+    guint64 id = webkit_web_page_get_id(page);
+    const char *address = webkit_uri_request_get_uri(r);
+    if (g_ascii_strncasecmp(address, "file:", 5)) {
+        SoupMessageHeaders *h = webkit_uri_request_get_http_headers(r);
+        g_autofree char *number = g_strdup_printf("%" G_GUINT64_FORMAT, id);
+        if (h) soup_message_headers_replace(h, VIEW_HEADER, number);
+        return FALSE;
+    }
+    const char *folder = g_hash_table_lookup(reads, &id);
+    g_autofree char *path = g_filename_from_uri(address, NULL, NULL), *plain = path ? realpath_of(path) : NULL;
+    size_t n = folder ? strlen(folder) : 0;
+    return !(n && plain && !strncmp(plain, folder, n) && (!plain[n] || plain[n] == '/' || folder[n - 1] == '/'));
+}
+static void reads_told(GObject *page, GAsyncResult *r, gpointer data)
+{
+    (void)data;
+    g_autoptr(WebKitUserMessage) m = webkit_web_page_send_message_to_view_finish(WEBKIT_WEB_PAGE(page), r, NULL);
+    GVariant *p = m ? webkit_user_message_get_parameters(m) : NULL;
+    if (p && g_variant_is_of_type(p, G_VARIANT_TYPE_STRING)) set_reads(webkit_web_page_get_id(WEBKIT_WEB_PAGE(page)), g_variant_get_string(p, NULL));
+}
+static void page_created(WebKitWebProcessExtension *e, WebKitWebPage *page, gpointer data)
+{
+    (void)e; (void)data;
+    g_signal_connect(page, "user-message-received", G_CALLBACK(asked), NULL);
+    g_signal_connect(page, "send-request", G_CALLBACK(request), NULL);
+    // The answer is here before the first document is, which waits for a POLICY that goes the same way. Until then no file is read.
+    webkit_web_page_send_message_to_view(page, webkit_user_message_new("reads?", NULL), NULL, reads_told, NULL);
+}
 
 static void know(GVariant *names) { g_autofree const char **l = g_variant_get_strv(names, NULL); for (const char **p = l; *p; p++) world_of(*p); }
 static void told_all(WebKitWebProcessExtension *e, WebKitUserMessage *m, gpointer data)
@@ -467,6 +575,8 @@ G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(WebK
     extension = e;
     frames = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, free_frame);
     worlds = g_hash_table_new(g_str_hash, g_str_equal);
+    waiting = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, free_settle);
+    reads = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
     g_hash_table_insert(worlds, "", webkit_script_world_get_default());
     g_signal_connect(webkit_script_world_get_default(), "window-object-cleared", G_CALLBACK(prepared), "");
     own_world = webkit_script_world_new_with_name("apksim");

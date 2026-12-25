@@ -83,6 +83,14 @@ in a closed shadow tree, has no `TARGET`: unknown is said, not guessed.
 Which answer is for the main frame, the engine does say, though late. So **no page comes into the main frame that was not asked with `TARGET_MAIN`**: if it turns out only
 then, that question comes first, and the one about the answer after it.
 
+`REQUEST` says whose view it is, as far as the extension can (it marks each request, and the helper takes the mark out again). A `file:` page reads only what is in the folder of
+`READS`, held in the page's process: a page that has taken that over reads all of `--read`, and never more.
+
+## Windows
+
+For a link with a target the runner is asked twice, as an iPhone's delegates are: `WINDOW`, whether it may go there, and `OPEN`, for a view. `window.open` asks only the second. The runner
+opens the view with the number of its opener and names it in `DECIDE`; until then the page's script waits, and all other views go on.
+
 ## Titles come on their own
 
 WPE tells a page's title apart from its load: in about a third of the loads `FINISHED` is there first, and the title 1 to 4 ms later, in `STATE` and in the list of pages alike.
@@ -90,11 +98,11 @@ Apps read `title` in `didFinish`, so the runner should ask the page (`EVAL` of `
 
 ## Not there
 
-Each is told as a `GAP` where the engine lets us notice: WebSocket, second windows (`WINDOW` is asked, then nothing opens), file choosers, permissions (refused), downloads, full
-screen, context menus. Not noticed: video and sound (no codecs), service workers are there although an iPhone hides them, a dialog does not say its frame,
+Each is told as a `GAP` where the engine lets us notice: WebSocket, file choosers, permissions (refused), downloads, full
+screen, context menus. Not noticed: video and sound (no codecs), service workers are there although an iPhone hides them,
 scroll bars inside a page (hidden: the engine's own fade in and out on
 their own), a scheme's request that is given up *before* the runner has answered gives no `REQUEST_STOP`, a form's own "fill in this field" bubble does not show,
-`postMessage` with a reply, `env(safe-area-inset-*)`, a 980 point layout for pages without a viewport tag.
+`env(safe-area-inset-*)`, a 980 point layout for pages without a viewport tag.
 
 ## Security updates
 

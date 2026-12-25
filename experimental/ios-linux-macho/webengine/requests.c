@@ -12,6 +12,7 @@
 #include <gnutls/x509.h>
 #include <libsoup/soup.h>
 #include "helper.h"
+#include "names.h"
 
 typedef struct Request Request;
 struct Request {
@@ -197,7 +198,7 @@ static bool ask(Request *r, uint32_t view, const char *scheme, const char *metho
         const char *name, *value;
         soup_message_headers_iter_init(&i, headers);
         while (soup_message_headers_iter_next(&i, &name, &value)) {
-            if (between_two(name) || !g_ascii_strcasecmp(name, LOAD_HEADER) || !g_ascii_strcasecmp(name, "Accept-Encoding") || !g_ascii_strcasecmp(name, "Host")) continue;
+            if (between_two(name) || !g_ascii_strcasecmp(name, LOAD_HEADER) || !g_ascii_strcasecmp(name, VIEW_HEADER) || !g_ascii_strcasecmp(name, "Accept-Encoding") || !g_ascii_strcasecmp(name, "Host")) continue;
             g_autofree char *n8 = g_utf8_make_valid(name, -1), *v8 = g_utf8_make_valid(value, -1);
             apxweb_put_text(&pairs, n8); apxweb_put_text(&pairs, v8);
             count += 2;
@@ -388,7 +389,8 @@ static void proxied(SoupServer *s, SoupServerMessage *m, const char *path, GHash
     r->left = -1;
     gsize size;
     const void *p = g_bytes_get_data(b, &size);
-    if (!ask(r, 0, host ? "https" : "http", method, headers, p, size)) return;
+    const char *page = soup_message_headers_get_one(headers, VIEW_HEADER);
+    if (!ask(r, page ? view_of_page(g_ascii_strtoull(page, NULL, 10)) : 0, host ? "https" : "http", method, headers, p, size)) return;
     soup_message_body_set_accumulate(soup_server_message_get_response_body(m), FALSE);
     g_signal_connect_data(m, "wrote-body-data", G_CALLBACK(wrote), g_memdup2(&r->id, sizeof r->id), (GClosureNotify)(void *)g_free, 0);
     g_signal_connect_data(m, "finished", G_CALLBACK(finished), g_memdup2(&r->id, sizeof r->id), (GClosureNotify)(void *)g_free, 0);
@@ -544,8 +546,15 @@ void requests_start(WebKitWebContext *context, WebKitNetworkSession *session, ch
     webkit_network_session_set_proxy_settings(session, WEBKIT_NETWORK_PROXY_MODE_CUSTOM, proxy);
     webkit_network_proxy_settings_free(proxy);
     webkit_network_session_set_tls_errors_policy(session, WEBKIT_TLS_ERRORS_POLICY_IGNORE);
+    schemes_add(context, schemes);
+}
+void schemes_add(WebKitWebContext *context, char **schemes)
+{
+    static GHashTable *known;
+    if (!known) known = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     WebKitSecurityManager *rules = webkit_web_context_get_security_manager(context);
     for (; *schemes; schemes++) {
+        if (!g_hash_table_add(known, g_strdup(*schemes))) continue;
         webkit_web_context_register_uri_scheme(context, *schemes, scheme_request, NULL, NULL);
         webkit_security_manager_register_uri_scheme_as_secure(rules, *schemes);
         webkit_security_manager_register_uri_scheme_as_cors_enabled(rules, *schemes);

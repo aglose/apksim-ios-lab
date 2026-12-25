@@ -26,27 +26,31 @@
 // X(name, number, direction: 'e' to the engine or 'r' to the runner, format)
 #define APXWEB_OPS(X) \
     X(START, 1, 'e', "usLL")            /* api, user agent, languages, the app's own schemes */ \
-    X(OPEN, 2, 'e', "u")                /* APXWEB_OPEN_ flags: a new view, which draws after its first SIZE */ \
+    X(OPEN, 2, 'e', "u")                /* the view whose page opens this one as a window (its POLICY of the kind OPEN is answered next), or 0. It draws after its first SIZE */ \
     X(SIZE, 3, 'e', "uuduq")            /* width, height in points; pixels per point; generation; bytes of memory, whose descriptor comes with it */ \
     X(CLOSE, 4, 'e', "") \
     X(QUIT, 5, 'e', "") \
     X(PING, 6, 'e', "")                 /* PONG with the same id: the helper's loop runs */ \
+    X(SCHEMES, 7, 'e', "L")             /* more of the app's own schemes */ \
+    X(SETTINGS, 8, 'e', "usd")          /* APXWEB_SETTING_ flags, user agent ("": that of START), smallest size of text */ \
+    X(READS, 9, 'e', "s")               /* the folder (or file) that this view's file: pages may read, inside one of --read; "": none, as at the start */ \
     X(LOAD, 10, 'e', "ssPb")            /* method, address, headers, body */ \
     X(LOAD_DATA, 11, 'e', "bsss")       /* contents, MIME type, encoding, base address */ \
     X(RELOAD, 12, 'e', "u")             /* 1: without the cache */ \
     X(STOP, 13, 'e', "") \
     X(GO, 14, 'e', "u")                 /* steps in the list, as an i32 */ \
     X(HISTORY, 15, 'e', "")             /* HISTORY_IS */ \
-    X(DECIDE, 16, 'e', "u")             /* answers POLICY: 0 no, 1 yes */ \
+    X(DECIDE, 16, 'e', "uu")            /* answers POLICY: 0 no, 1 yes; for one of the kind OPEN the view that it becomes, which was opened for it, or 0 */ \
     X(RESPOND, 20, 'e', "usPq")         /* answers REQUEST: status, reason, headers, length or ~0; then DATA and END, or FAIL at any time */ \
     X(DATA, 21, 'e', "b") \
     X(END, 22, 'e', "") \
     X(FAIL, 23, 'e', "is")              /* an NSURLError's number, text: comes back in FAILED */ \
     X(EVAL, 30, 'e', "sqssv")           /* world ("": the page's), frame (0: main), source, its address, arguments (a dictionary: an async function's body) */ \
-    X(HANDLERS, 31, 'e', "P")           /* all message handlers of the view: name, world */ \
+    X(HANDLERS, 31, 'e', "L")           /* all message handlers of the view, three texts each: name, world, "reply" if postMessage gives a promise, or "" */ \
     X(SCRIPT, 32, 'e', "sus")           /* one more user script: world, APXWEB_SCRIPT_ flags, source */ \
     X(SCRIPTS_CLEAR, 33, 'e', "") \
     X(NODES, 34, 'e', "")               /* RESULT with what can be read on the page: [[role, name, value, x, y, w, h, flags, frame], ...] */ \
+    X(REPLY, 35, 'e', "usv")            /* answers a MESSAGE that has an id: 0 value, 1 error; the error's text; value */ \
     X(TOUCH, 40, 'e', "uuddu")          /* phase, finger, x, y in points, milliseconds */ \
     X(KEY, 41, 'e', "uuu")              /* 1 down 0 up, X11 keysym, WPE's modifiers */ \
     X(TEXT, 42, 'e', "s")               /* typed into what has the focus */ \
@@ -58,6 +62,8 @@
     X(COOKIES, 61, 'e', "")             /* RESULT [{name, value, domain, path, expires, secure, httpOnly, sameSite}, ...] */ \
     X(COOKIE_SET, 62, 'e', "ssssdu")    /* name, value, domain, path, Unix time it ends at or 0, APXWEB_COOKIE_ flags; RESULT */ \
     X(COOKIE_DELETE, 63, 'e', "sss")    /* name, domain, path; RESULT */ \
+    X(SITES, 64, 'e', "u")              /* APXWEB_DATA_ kinds: RESULT [[site's name, kinds that it has kept], ...] */ \
+    X(SITES_CLEAR, 65, 'e', "udL")      /* kinds; of the last so many seconds, 0: all; only of these sites, none named: of all; RESULT */ \
     X(READY, 100, 'r', "usus")          /* first message: api, engine and version, APXWEB_SANDBOX_ flags, the same in words */ \
     X(ERROR, 101, 'r', "us")            /* op that could not be done, why */ \
     X(PONG, 102, 'r', "") \
@@ -70,28 +76,33 @@
                                            target frame, its address, status, MIME type */ \
     X(ENDED, 115, 'r', "u")             /* the page's process is gone: 0 crashed, 1 too much memory, 2 ended by us. The view can load again */ \
     X(RESPONSIVE, 116, 'r', "u")        /* 0: the page's process does not answer, 1: it does again */ \
-    X(REQUEST, 120, 'r', "sssPbu")      /* scheme, method, address, headers, body, 1: one of the app's own schemes */ \
+    X(REQUEST, 120, 'r', "sssPbu")      /* view: 0 if it is not known; scheme, method, address, headers, body, 1: one of the app's own schemes */ \
     X(TAKEN, 121, 'r', "u")             /* bytes of the answer that the engine has taken */ \
     X(REQUEST_STOP, 122, 'r', "")       /* nobody waits for the answer any more */ \
     X(RESULT, 130, 'r', "uvsuus")       /* APXWEB_RESULT_, value, the error's text, line, column, address */ \
-    X(MESSAGE, 131, 'r', "ssqussv")     /* handler, world, frame, 1 if it is the main one, its address, its origin, value */ \
+    X(MESSAGE, 131, 'r', "ssqussv")     /* id: 0, or a REPLY is awaited; handler, world, frame, 1 if it is the main one, its address, its origin, value */ \
     X(TOUCH_UNUSED, 140, 'r', "uudd")   /* a touch that the page has not taken for itself; the runner scrolls with SCROLL */ \
     X(EDITING, 141, 'r', "uuu")         /* 1 if what has the focus takes text, WPE's purpose, WPE's hints */ \
     X(FRAME, 150, 'r', "uuuuuuuuq")     /* index, generation, width, height, damage x, y, w, h in pixels, sequence */ \
     X(FENCED, 151, 'r', "q")            /* sequence of the picture */ \
-    X(DIALOG, 160, 'r', "uss")          /* 0 alert, 1 confirm, 2 prompt, 3 leave the page?; message, a prompt's text */ \
+    X(DIALOG, 160, 'r', "ussquss")      /* 0 alert, 1 confirm, 2 prompt, 3 leave the page?; message, a prompt's text; frame (0: not known), 1 if it is the main one, its address, its origin */ \
     X(COOKIES_CHANGED, 161, 'r', "")
 
 enum {
 #define X(name, number, direction, format) APXWEB_##name = number,
     APXWEB_OPS(X)
 #undef X
-    APXWEB_OPEN_NO_SCRIPT = 1,          // the page's own scripts do not run
+    APXWEB_SETTING_SCRIPT = 1, APXWEB_SETTING_WINDOWS = 2, APXWEB_SETTING_MEDIA = 4,    // the page's own scripts run (at the start: yes); scripts may open windows
+                                        // without a touch; media plays without one
+    // WPE's numbers for what a site can keep
+    APXWEB_DATA_MEMORY_CACHE = 1, APXWEB_DATA_DISK_CACHE = 2, APXWEB_DATA_SESSION = 8, APXWEB_DATA_LOCAL = 16, APXWEB_DATA_DATABASES = 32, APXWEB_DATA_COOKIES = 64,
+    APXWEB_DATA_SALT = 128, APXWEB_DATA_WORKERS = 1024, APXWEB_DATA_FETCH_CACHE = 2048,
     APXWEB_SCRIPT_AT_END = 1, APXWEB_SCRIPT_ALL_FRAMES = 2,
     APXWEB_COOKIE_SECURE = 1, APXWEB_COOKIE_HTTP_ONLY = 2, APXWEB_COOKIE_LAX = 4, APXWEB_COOKIE_STRICT = 8,
     APXWEB_SANDBOX_FILES = 1, APXWEB_SANDBOX_TCP = 2, APXWEB_SANDBOX_CALLS = 4, APXWEB_SANDBOX_NETWORK = 8, APXWEB_SANDBOX_SIGNALS = 16,
     APXWEB_LOAD_STARTED = 0, APXWEB_LOAD_REDIRECTED = 1, APXWEB_LOAD_COMMITTED = 2, APXWEB_LOAD_FINISHED = 3,
     APXWEB_POLICY_NAVIGATION = 0, APXWEB_POLICY_WINDOW = 1, APXWEB_POLICY_RESPONSE = 2,
+    APXWEB_POLICY_OPEN = 3,             // the page wants a view for its window now, by window.open or after a WINDOW that was let through; its script waits
     // SOURCE and TARGET: the frame is known; TARGET_MAIN: it is the main one; SHOWS: the engine can show the answer's type;
     // ASSUMED: SOURCE and TARGET are what can be seen, but a script could have made it look so: not for a permission. Nothing comes into the main frame
     // that was not asked with TARGET_MAIN: if it turns out later, that question comes then, before the one about the answer (RESPONSE)

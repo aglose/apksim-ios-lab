@@ -21,10 +21,10 @@ typedef struct { GObject parent; View *view; double x, y; guint32 when; bool may
 typedef struct { char *kind, *address, *from, *to, *how; guint64 source, target; gboolean target_main, alone; gint64 when; } Told;
 struct View {
     uint32_t id;
-    unsigned flags;
     WebKitWebView *web;
     WPEView *wpe;
     Input *input;
+    WebKitWebView *opener;              // only to compare with
     bool started, state_waits;
     // the memory from SIZE, and what is in it
     uint8_t *memory;
@@ -38,12 +38,14 @@ struct View {
     GQueue told;
     char *own_load;                     // an address that the runner itself has asked for
     char *main_load;                    // what the runner let into the main frame last
-    char **handlers;                    // name and world in turn
+    char **handlers;                    // name, world, "reply" or "" of each
+    char *reads;                        // READS
+    struct { gint64 when; guint64 frame; gboolean is_main; char *address, *origin; } asks;     // who said last that it opens a dialog
     GPtrArray *scripts;                 // WebKitUserScript, without our own
 };
 
 static GMainLoop *loop;
-static GHashTable *views, *decisions, *dialogs;
+static GHashTable *views, *decisions, *dialogs, *replies;
 static WebKitWebContext *context;
 static WebKitNetworkSession *session;
 static WPEDisplay *display;
@@ -218,6 +220,14 @@ static void put_short(ApxWebOut *o, const char *s)
     else apxweb_put_text(o, v);
 }
 static void put_valid(ApxWebOut *o, const char *s) { g_autofree char *v = s ? g_utf8_make_valid(s, -1) : NULL; apxweb_put_text(o, v); }
+uint32_t view_of_page(guint64 page)
+{
+    GHashTableIter i;
+    gpointer v;
+    g_hash_table_iter_init(&i, views);
+    while (g_hash_table_iter_next(&i, NULL, &v)) if (webkit_web_view_get_page_id(((View *)v)->web) == page) return ((View *)v)->id;
+    return 0;
+}
 uint32_t view_of(WebKitWebView *w) { View *v = w ? g_object_get_data(G_OBJECT(w), "view") : NULL; return v ? v->id : 0; }
 
 static void result(uint32_t view, uint64_t id, unsigned kind, const void *value, size_t n, const char *text, unsigned line, unsigned column, const char *address)
@@ -384,6 +394,7 @@ static Told *read_told(GVariant *p)
     return t;
 }
 typedef struct { uint32_t view; uint64_t id; WebKitPolicyDecision *decision; WebKitPolicyDecisionType type; Told *hit; bool sure, into_main, late; } Decision;      // late: about the main frame, when its answer is there
+typedef struct { uint64_t id; uint32_t view; guint64 number; } Reply;      // a MESSAGE that waits for its REPLY; number: the page's process gave it
 static void free_decision(gpointer p) { Decision *d = p; if (d->decision) { webkit_policy_decision_ignore(d->decision); g_object_unref(d->decision); } if (d->hit) free_told(d->hit); g_free(d); }
 static void ask_policy(Decision *d, Told *t, bool ours)
 {
@@ -508,21 +519,31 @@ static gboolean page_says(WebKitWebView *w, WebKitUserMessage *m, gpointer data)
         Told *t = read_told(p);
         if (t) g_queue_push_tail(&v->told, t);
         if (v->told.length > 64) free_told(g_queue_pop_head(&v->told));
-    } else if (!strcmp(name, "message") && p && g_variant_is_of_type(p, G_VARIANT_TYPE("(sstbssay)"))) {
+    } else if (!strcmp(name, "message") && p && g_variant_is_of_type(p, G_VARIANT_TYPE("(sstbsstay)"))) {
         const char *handler, *world, *address, *origin;
-        guint64 frame;
+        guint64 frame, number;
         gboolean is_main, ours = FALSE;
         g_autoptr(GVariant) bytes = NULL;
-        g_variant_get(p, "(&s&stb&s&s@ay)", &handler, &world, &frame, &is_main, &address, &origin, &bytes);
-        for (char **p = v->handlers; *p; p += 2) ours |= !strcmp(p[0], handler) && !strcmp(p[1], world);
+        g_variant_get(p, "(&s&stb&s&st@ay)", &handler, &world, &frame, &is_main, &address, &origin, &number, &bytes);
+        for (char **p = v->handlers; *p; p += 3) ours |= !strcmp(p[0], handler) && !strcmp(p[1], world) && !*p[2] == !number;
         gsize size;
         const void *value = g_variant_get_fixed_array(bytes, &size, 1);
         if (!ours || !apxweb_is_value(value, size) || size + strlen(address) + strlen(origin) > APXWEB_LIMIT - 4096) return TRUE;
-        ApxWebOut o = apxweb_begin(APXWEB_MESSAGE, v->id, 0);
+        uint64_t id = 0;
+        if (number) {
+            Reply *r = g_new0(Reply, 1);
+            *r = (Reply){ id = next_id(), v->id, number };
+            g_hash_table_insert(replies, &r->id, r);
+        }
+        ApxWebOut o = apxweb_begin(APXWEB_MESSAGE, v->id, id);
         apxweb_put_text(&o, handler); apxweb_put_text(&o, world); apxweb_put_u64(&o, frame); apxweb_put_u32(&o, is_main != 0);
         put_valid(&o, address); put_valid(&o, origin); apxweb_put(&o, value, size);
         send_out(&o);
-    }
+    } else if (!strcmp(name, "asks") && p && g_variant_is_of_type(p, G_VARIANT_TYPE("(tbss)"))) {
+        g_free(v->asks.address); g_free(v->asks.origin);
+        g_variant_get(p, "(tbss)", &v->asks.frame, &v->asks.is_main, &v->asks.address, &v->asks.origin);
+        v->asks.when = g_get_monotonic_time();
+    } else if (!strcmp(name, "reads?")) webkit_user_message_send_reply(m, webkit_user_message_new("reads", g_variant_new_string(v->reads ? v->reads : "")));
     return TRUE;
 }
 
@@ -567,12 +588,20 @@ static gboolean load_failed(WebKitWebView *w, WebKitLoadEvent e, const char *add
     send_out(&o);
     return TRUE;            // no page of the engine's own
 }
+static void forget_replies(uint32_t view)
+{
+    GHashTableIter i;
+    gpointer r;
+    g_hash_table_iter_init(&i, replies);
+    while (g_hash_table_iter_next(&i, NULL, &r)) if (((Reply *)r)->view == view) g_hash_table_iter_remove(&i);
+}
 static void ended(WebKitWebView *w, WebKitWebProcessTerminationReason r, gpointer data)
 {
     (void)w;
     View *v = data;
     g_queue_clear_full(&v->told, free_told);
     waits(v->id)->stopped = false;
+    forget_replies(v->id);
     ApxWebOut o = apxweb_begin(APXWEB_ENDED, v->id, 0);
     apxweb_put_u32(&o, r);
     send_out(&o);
@@ -596,6 +625,11 @@ static gboolean dialog(WebKitWebView *w, WebKitScriptDialog *s, gpointer data)
     ApxWebOut o = apxweb_begin(APXWEB_DIALOG, d->view, d->id);
     apxweb_put_u32(&o, type); put_short(&o, webkit_script_dialog_get_message(s));
     put_short(&o, type == WEBKIT_SCRIPT_DIALOG_PROMPT ? webkit_script_dialog_prompt_get_default_text(s) : "");
+    View *v = data;
+    bool known = v->asks.when && g_get_monotonic_time() - v->asks.when < G_USEC_PER_SEC && type != WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM;
+    v->asks.when = 0;
+    apxweb_put_u64(&o, known ? v->asks.frame : 0); apxweb_put_u32(&o, known && v->asks.is_main);
+    put_valid(&o, known ? v->asks.address : ""); put_valid(&o, known ? v->asks.origin : "");
     if (!send_out(&o)) g_hash_table_remove(dialogs, &d->id);
     return TRUE;
 }
@@ -603,7 +637,33 @@ static gboolean permission(WebKitWebView *w, WebKitPermissionRequest *r, gpointe
 static gboolean chooser(WebKitWebView *w, WebKitFileChooserRequest *r, gpointer data) { (void)w; say_gap(((View *)data)->id, "choosing a file"); webkit_file_chooser_request_cancel(r); return TRUE; }
 static gboolean authenticate(WebKitWebView *w, WebKitAuthenticationRequest *r, gpointer data) { (void)w; (void)data; webkit_authentication_request_cancel(r); return TRUE; }    // the runner has seen the 401 before the engine
 static gboolean full_screen(WebKitWebView *w, gpointer data) { (void)w; say_gap(((View *)data)->id, "full screen"); return TRUE; }
-static WebKitWebView *window(WebKitWebView *w, WebKitNavigationAction *a, gpointer data) { (void)w; (void)a; say_gap(((View *)data)->id, "a second window"); return NULL; }
+// window.open wants its window now, and the runner's answer takes a while: the page waits, and all else goes on in a loop of its own.
+typedef struct Opening { uint64_t id; uint32_t view, answer; GMainLoop *loop; struct Opening *next; } Opening;
+static Opening *openings;
+static bool opened(uint64_t id, uint32_t view, uint32_t answer)     // false: there is no such question
+{
+    bool found = false;
+    for (Opening *o = openings; o; o = o->next)
+        if (id ? o->id == id : o->view == view) { o->answer = answer; g_main_loop_quit(o->loop); found = true; }
+    return found;
+}
+static WebKitWebView *window(WebKitWebView *w, WebKitNavigationAction *a, gpointer data)
+{
+    uint32_t id = ((View *)data)->id;
+    WebKitURIRequest *r = webkit_navigation_action_get_request(a);
+    g_autoptr(WebKitWebView) held = g_object_ref(w);
+    Opening q = { next_id(), id, 0, g_main_loop_new(NULL, false), openings };
+    ApxWebOut o = apxweb_begin(APXWEB_POLICY, id, q.id);
+    apxweb_put_u32(&o, APXWEB_POLICY_OPEN); apxweb_put_u32(&o, webkit_navigation_action_get_navigation_type(a));
+    apxweb_put_u32(&o, APXWEB_POLICY_ASSUMED | (webkit_navigation_action_is_user_gesture(a) ? APXWEB_POLICY_GESTURE : 0));
+    put_valid(&o, webkit_uri_request_get_http_method(r) ? webkit_uri_request_get_http_method(r) : "GET"); put_valid(&o, webkit_uri_request_get_uri(r));
+    apxweb_put_u64(&o, 0); apxweb_put_text(&o, ""); apxweb_put_u64(&o, 0); apxweb_put_text(&o, ""); apxweb_put_u32(&o, 0); apxweb_put_text(&o, "");
+    if (send_out(&o)) { openings = &q; g_main_loop_run(q.loop); }
+    for (Opening **p = &openings; *p; p = &(*p)->next) if (*p == &q) { *p = q.next; break; }
+    g_main_loop_unref(q.loop);
+    View *v = q.answer ? view_by(q.answer) : NULL;
+    return v && v->opener == w ? v->web : NULL;
+}
 
 // --- typing ---
 typedef struct { WebKitInputMethodContextClass parent; } InputClass;
@@ -691,23 +751,26 @@ static void free_view(gpointer p)
     g_clear_object(&v->waiting);
     g_queue_clear_full(&v->told, free_told);
     g_strfreev(v->handlers);
+    forget_replies(v->id);
+    opened(0, v->id, 0);
+    g_free(v->reads); g_free(v->asks.address); g_free(v->asks.origin);
     g_ptr_array_unref(v->scripts);
     g_free(v->own_load); g_free(v->main_load);
     g_free(v);
 }
-static void open_view(uint32_t id, unsigned flags)
+static void open_view(uint32_t id, View *opener)
 {
     View *v = g_new0(View, 1);
-    v->id = id; v->flags = flags; v->last = -1;
+    v->id = id; v->last = -1; v->opener = opener ? opener->web : NULL;
     v->handlers = g_new0(char *, 1);
     v->scripts = g_ptr_array_new_with_free_func((GDestroyNotify)(void *)webkit_user_script_unref);
-    v->web = g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "web-context", context, "network-session", session, "user-content-manager", webkit_user_content_manager_new(), NULL);
+    v->web = opener ? g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "related-view", opener->web, "settings", webkit_settings_new(), "user-content-manager", webkit_user_content_manager_new(), NULL)
+        : g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "web-context", context, "network-session", session, "user-content-manager", webkit_user_content_manager_new(), NULL);
     g_object_ref_sink(v->web);
     g_object_set_data(G_OBJECT(v->web), "view", v);
     v->wpe = webkit_web_view_get_wpe_view(v->web);
     WebKitSettings *s = webkit_web_view_get_settings(v->web);
     if (*user_agent) webkit_settings_set_user_agent(s, user_agent);
-    webkit_settings_set_enable_javascript_markup(s, !(flags & APXWEB_OPEN_NO_SCRIPT));
     if (g_getenv("APXWEB_DEBUG")) webkit_settings_set_enable_write_console_messages_to_stdout(s, TRUE);
     // WPE shows its scroll bars after a load and fades them two seconds later: a page at rest is then not at rest. The runner draws its own.
     WebKitUserStyleSheet *bars = webkit_user_style_sheet_new("*::-webkit-scrollbar { display: none !important }", WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_STYLE_LEVEL_USER, NULL, NULL);
@@ -763,7 +826,7 @@ static void put_scripts(View *v)
     g_autoptr(GPtrArray) in = g_ptr_array_new();
     g_ptr_array_add(in, "");
     for (char **p = v->handlers; *p; p++) {
-        if ((p - v->handlers) % 2 && !g_ptr_array_find_with_equal_func(in, *p, g_str_equal, NULL)) g_ptr_array_add(in, *p);
+        if ((p - v->handlers) % 3 == 1 && !g_ptr_array_find_with_equal_func(in, *p, g_str_equal, NULL)) g_ptr_array_add(in, *p);
         g_string_append_c(s, '"');
         for (const char *c = *p; *c; c = g_utf8_next_char(c)) {
             gunichar u = g_utf8_get_char(c);
@@ -833,6 +896,43 @@ static void cookies_ready(GObject *m, GAsyncResult *r, gpointer data)
     g_free(q);
 }
 static void cookies_changed(WebKitCookieManager *m, gpointer data) { (void)m; (void)data; ApxWebOut o = apxweb_begin(APXWEB_COOKIES_CHANGED, 0, 0); send_out(&o); }
+
+// --- what sites keep ---
+typedef struct { uint64_t id; unsigned kinds; char **names; } Clearing;
+static void clearing_done(Clearing *c, GError *e)
+{
+    result(0, c->id, e ? APXWEB_RESULT_GONE : APXWEB_RESULT_VALUE, NULL, 0, e ? e->message : "", 0, 0, "");
+    g_clear_error(&e);
+    g_strfreev(c->names);
+    g_free(c);
+}
+static void sites_ready(GObject *m, GAsyncResult *r, gpointer data)
+{
+    Clearing *c = data;
+    GList *list = webkit_website_data_manager_fetch_finish(WEBKIT_WEBSITE_DATA_MANAGER(m), r, NULL);
+    ApxWebOut o = { 0 };
+    apxweb_put_u8(&o, APXWEB_ARRAY); apxweb_put_u32(&o, g_list_length(list));
+    for (GList *l = list; l; l = l->next) {
+        apxweb_put_u8(&o, APXWEB_ARRAY); apxweb_put_u32(&o, 2);
+        apxweb_put_u8(&o, APXWEB_TEXT_); put_valid(&o, webkit_website_data_get_name(l->data));
+        apxweb_put_u8(&o, APXWEB_NUMBER); apxweb_put_f64(&o, webkit_website_data_get_types(l->data));
+    }
+    result(0, c->id, APXWEB_RESULT_VALUE, o.p, o.n, "", 0, 0, "");
+    free(o.p);
+    g_list_free_full(list, (GDestroyNotify)(void *)webkit_website_data_unref);
+    g_free(c);
+}
+static void sites_cleared(GObject *m, GAsyncResult *r, gpointer data) { GError *e = NULL; webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(m), r, &e); clearing_done(data, e); }
+static void sites_removed(GObject *m, GAsyncResult *r, gpointer data) { GError *e = NULL; webkit_website_data_manager_remove_finish(WEBKIT_WEBSITE_DATA_MANAGER(m), r, &e); clearing_done(data, e); }
+static void sites_to_clear(GObject *m, GAsyncResult *r, gpointer data)
+{
+    Clearing *c = data;
+    GList *list = webkit_website_data_manager_fetch_finish(WEBKIT_WEBSITE_DATA_MANAGER(m), r, NULL), *named = NULL;
+    for (GList *l = list; l; l = l->next) if (g_strv_contains((const char *const *)c->names, webkit_website_data_get_name(l->data))) named = g_list_prepend(named, l->data);
+    if (named) webkit_website_data_manager_remove(WEBKIT_WEBSITE_DATA_MANAGER(m), c->kinds, named, NULL, sites_removed, c); else clearing_done(c, NULL);
+    g_list_free(named);
+    g_list_free_full(list, (GDestroyNotify)(void *)webkit_website_data_unref);
+}
 
 // --- the runner's messages ---
 static char **list_of(ApxWebIn *in)
@@ -906,8 +1006,9 @@ static void history(View *v, uint64_t id)
 static void set_handlers(View *v, ApxWebMessage *m)
 {
     g_auto(GStrv) list = list_of(&m->in);
-    for (char **p = list; *p; p += 2) if (!strcmp(p[1], "apksim")) { refuse(m->op, v->id, m->id, "the world \"apksim\" is taken"); return; }
-    for (char **p = list; *p; p += 2) know_world(p[1]);
+    if (g_strv_length(list) % 3) { refuse(m->op, v->id, m->id, "not three texts each"); return; }
+    for (char **p = list; *p; p += 3) if (!strcmp(p[1], "apksim")) { refuse(m->op, v->id, m->id, "the world \"apksim\" is taken"); return; }
+    for (char **p = list; *p; p += 3) know_world(p[1]);
     g_strfreev(v->handlers);
     v->handlers = g_steal_pointer(&list);
     put_scripts(v);
@@ -971,6 +1072,33 @@ static void for_view(View *v, ApxWebMessage *m)
         break;
     }
     case APXWEB_SCRIPTS_CLEAR: g_ptr_array_set_size(v->scripts, 0); put_scripts(v); break;
+    case APXWEB_SETTINGS: {
+        WebKitSettings *s = webkit_web_view_get_settings(v->web);
+        unsigned flags = apxweb_u32(in);
+        g_autofree char *agent = text_of(in);
+        double size = apxweb_f64(in);
+        webkit_settings_set_enable_javascript_markup(s, (flags & APXWEB_SETTING_SCRIPT) != 0);
+        webkit_settings_set_javascript_can_open_windows_automatically(s, (flags & APXWEB_SETTING_WINDOWS) != 0);
+        webkit_settings_set_media_playback_requires_user_gesture(s, !(flags & APXWEB_SETTING_MEDIA));
+        if (strpbrk(agent, "\r\n")) { refuse(m->op, v->id, m->id, "not a user agent"); break; }
+        if (*agent || *user_agent) webkit_settings_set_user_agent(s, *agent ? agent : user_agent);
+        webkit_settings_set_minimum_font_size(s, size > 0 && size < 1000 ? (guint32)size : 0);
+        break;
+    }
+    case APXWEB_READS:
+        g_free(v->reads);
+        v->reads = text_of(in);
+        webkit_web_view_send_message_to_page(v->web, webkit_user_message_new("reads", g_variant_new_string(v->reads)), NULL, NULL, NULL);
+        break;
+    case APXWEB_REPLY: {
+        Reply *r = g_hash_table_lookup(replies, &m->id);
+        if (!r || r->view != v->id) { refuse(m->op, v->id, m->id, "nobody waits for this reply"); break; }
+        unsigned bad = apxweb_u32(in);
+        g_autofree char *text = text_of(in);
+        webkit_web_view_send_message_to_page(v->web, webkit_user_message_new("reply", g_variant_new("(tus@ay)", r->number, bad, text, g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, in->at, (gsize)(in->end - in->at), 1))), NULL, NULL, NULL);
+        g_hash_table_remove(replies, &m->id);
+        break;
+    }
     case APXWEB_NODES: question(v, m->id, "nodes", NULL); break;
     case APXWEB_SCROLL: {
         double d[4];
@@ -1022,15 +1150,24 @@ static void message(ApxWebMessage *m, bool known)
     if (m->op == APXWEB_QUIT) { g_main_loop_quit(loop); return; }
     if (!context) broken("%s before START", apxweb_name(m->op));
     if (requests_message(m)) return;
+    if (m->op == APXWEB_SCHEMES) {
+        g_auto(GStrv) schemes = list_of(&m->in);
+        for (char **s = schemes; *s; s++) if (!plain_scheme(*s)) { refuse(m->op, 0, m->id, "one of them cannot be an app's own scheme"); return; }
+        schemes_add(context, schemes);
+        return;
+    }
     if (m->op == APXWEB_OPEN) {
+        uint32_t opener = apxweb_u32(&m->in);
+        if (opener && !view_by(opener)) { refuse(m->op, m->view, m->id, "its opener is closed"); return; }
         if (!m->view || v) broken("OPEN: view %u", m->view);
-        if (g_hash_table_size(views) >= MOST_VIEWS) refuse(m->op, m->view, m->id, "too many views"); else open_view(m->view, apxweb_u32(&m->in));
+        if (g_hash_table_size(views) >= MOST_VIEWS) refuse(m->op, m->view, m->id, "too many views"); else open_view(m->view, opener ? view_by(opener) : NULL);
         return;
     }
     if (m->op == APXWEB_DECIDE) {
+        bool yes = apxweb_u32(&m->in);
+        if (opened(m->id, 0, yes ? apxweb_u32(&m->in) : 0)) return;
         Decision *d = g_hash_table_lookup(decisions, &m->id);
         if (!d) return;         // the view was closed meanwhile
-        bool yes = apxweb_u32(&m->in);
         View *v = view_by(d->view);
         if (yes && d->into_main && v) {
             const char *address = d->late ? webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(WEBKIT_RESPONSE_POLICY_DECISION(d->decision)))
@@ -1089,6 +1226,18 @@ static void message(ApxWebMessage *m, bool known)
         soup_cookie_free(c);
         return;
     }
+    if (m->op == APXWEB_SITES || m->op == APXWEB_SITES_CLEAR) {
+        WebKitWebsiteDataManager *all = webkit_network_session_get_website_data_manager(session);
+        Clearing *c = g_new0(Clearing, 1);
+        c->id = m->id;
+        c->kinds = apxweb_u32(&m->in) & WEBKIT_WEBSITE_DATA_ALL;
+        if (m->op == APXWEB_SITES) { webkit_website_data_manager_fetch(all, c->kinds, NULL, sites_ready, c); return; }
+        double seconds = apxweb_f64(&m->in);
+        c->names = list_of(&m->in);
+        if (*c->names) webkit_website_data_manager_fetch(all, c->kinds, NULL, sites_to_clear, c);
+        else webkit_website_data_manager_clear(all, c->kinds, seconds > 0 && seconds < 1e10 ? (GTimeSpan)(seconds * G_USEC_PER_SEC) : 0, NULL, sites_cleared, c);
+        return;
+    }
     if (!v) { refuse(m->op, m->view, m->id, "no such view"); return; }
     for_view(v, m);
 }
@@ -1129,6 +1278,7 @@ int main(void)
     views = g_hash_table_new_full(NULL, NULL, NULL, free_view);
     decisions = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, free_decision);
     waiting = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+    replies = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, g_free);
     dialogs = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, free_dialog);
     incoming = g_byte_array_new();
     world_names = g_ptr_array_new_with_free_func(g_free);

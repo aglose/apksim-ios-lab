@@ -9,6 +9,8 @@ _Noreturn void broken(const char *format, ...) G_GNUC_PRINTF(1, 2);     // the r
 char *text_of(ApxWebIn *in);                    // to be freed
 uint64_t next_id(void);
 uint32_t view_of(WebKitWebView *v);
+uint32_t view_of_page(guint64 page);           // the number that WPE gives it, 0 if there is none
+void schemes_add(WebKitWebContext *context, char **schemes);
 
 // requests.c: every request of the engine is a question to the runner. Pages by http and https come through a proxy on the loopback,
 // which other programs of the same user can reach too where the engine has no network namespace of its own (READY says that).

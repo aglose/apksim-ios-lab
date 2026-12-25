@@ -131,6 +131,8 @@ def plugin(arch, debs, built, out):
         shutil.copy(os.path.join(built, name), os.path.join(out, to))
         queue.append(to)
     shutil.copy(os.path.join(HERE, '../plugins/web/bin/start'), os.path.join(out, 'bin/start'))
+    os.makedirs(os.path.join(out, 'engine/share/mime'))
+    shutil.copy(os.path.join(HERE, 'types'), os.path.join(out, 'engine/share/mime/globs2'))
     have = {loader}
     while queue:
         file = queue.pop()

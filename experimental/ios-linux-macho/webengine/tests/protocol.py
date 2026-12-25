@@ -65,7 +65,7 @@ def messages():
     """message handlers: which frame speaks, from where, in which world; user scripts"""
     with Engine() as e:
         v = e.open()
-        e.send('HANDLERS', [('bridge', ''), ('secret', 'mine')], view=v.id)
+        e.send('HANDLERS', ['bridge', '', '', 'secret', 'mine', ''], view=v.id)
         e.send('SCRIPT', '', C['SCRIPT_ALL_FRAMES'], "webkit.messageHandlers.bridge.postMessage(['start', location.href, document.readyState])", view=v.id)
         e.send('SCRIPT', 'mine', C['SCRIPT_AT_END'], "webkit.messageHandlers.secret.postMessage(document.title)", view=v.id)
         v.load('app://localhost/frames.html')
@@ -88,7 +88,7 @@ def messages():
         raises(lambda: v.run('1', frame=99999), 'RESULT_GONE')
         same(v.run("[...Object.getOwnPropertyNames(self), ...Object.getOwnPropertyNames(frames[0])].filter(n => /apksim|webkit$/i.test(n))"), ['webkit', 'webkit'], 'what a page can see of us')
         # new handlers reach the pages that are there, and pages in a new process
-        e.send('HANDLERS', [('late', '')], view=v.id)
+        e.send('HANDLERS', ['late', '', ''], view=v.id)
         same(v.run('Object.keys(webkit.messageHandlers)'), ['late'])
         e.send('SCRIPTS_CLEAR', view=v.id)
         v.load('http://site.test/')
@@ -102,7 +102,7 @@ def forging():
         site = lambda m: Answer('<title>t</title><script>onmessage=e=>eval(e.data)</script><h1>' + m[2] + '</h1><iframe id=f src="' + ('/inner' if '//evil' in m[2] and 'inner' not in m[2] else 'about:blank') + '"></iframe>')
         e.answer = site
         v = e.open()
-        e.send('HANDLERS', [('login', ''), ('login', 'mine')], view=v.id)
+        e.send('HANDLERS', ['login', '', '', 'login', 'mine', ''], view=v.id)
         v.load('http://evil.test/')
         v.run("pm = f.contentWindow.webkit.messageHandlers.login.postMessage; f.src = 'http://bank.test/?a'; 1")
         v.until("(() => { try { return !f.contentDocument } catch (e) { return true } })()")
@@ -120,7 +120,7 @@ def forging():
             m = e.expect('MESSAGE'); same(m[4:7], ['http://evil.test/inner', 'http://evil.test', {'x': 1, 'y': 2}], 'the frame is gone')
             v.load('http://evil.test/')
             v.run("Object.defineProperty(f.contentWindow, 'webkit', {get() { window.got = 1; f.remove(); for (let i = 0; i < 60; i++) new ArrayBuffer(3e7); return {} }}); 1")
-            e.send('HANDLERS', [('login', ''), ('login', 'mine'), ('login', 'third')], view=v.id); same(v.run('document.title'), 't')
+            e.send('HANDLERS', ['login', '', '', 'login', 'mine', '', 'login', 'third', ''], view=v.id); same(v.run('document.title'), 't')
         same([m for m in e.log if m.op == 'ENDED'], [], 'the page lives')
         # a frame that is gone, but not all of it
         v.load('http://evil.test/'); inner = next(n.frame for n in v.nodes() if '/inner' in n.name)
@@ -188,7 +188,7 @@ def floods():
     """one page that says too much, or too much at once: only it has the harm"""
     with Engine() as e:
         good, v = e.open().load('app://localhost/'), e.open()
-        e.send('HANDLERS', [('login', '')], view=v.id)
+        e.send('HANDLERS', ['login', '', ''], view=v.id)
         v.load('app://localhost/second.html')
         e.send('EVAL', '', 0, "const x = 'x'.repeat(8e6 - 1); for (let i = 0; i < 80; i++) webkit.messageHandlers.login.postMessage(x); 1", '', UNDEFINED, view=v.id, id=99)
         end, gap, got = time.monotonic() + 60, None, 0
@@ -512,12 +512,115 @@ def dialogs():
         for kind, text, default, yes, answer in [(0, 'one', '', 1, ''), (1, 'two', '', 1, ''), (1, 'no', '', 0, ''), (2, 'three', 'given', 1, 'mine'), (2, 'four', '', 0, '')]:
             d = e.expect('DIALOG')
             same([d[0], d[1], d[2]], [kind, text, default])
+            same([d[3] > 0, d[4], d[5], d[6]], [True, 1, 'app://localhost/second.html', 'app://localhost'], 'whose dialog it is')
             e.send('DIALOG_ANSWER', yes, answer, id=d.id)
         same(v.run('r'), [True, False, 'mine', None])
         v.run("window.open('second.html'); navigator.geolocation && navigator.geolocation.getCurrentPosition(() => 1, x => window.no = x.code); 1")
         same('Geolocation' in e.expect('GAP', lambda m: 'permission' in m[0])[0], True); v.until('window.no == 1')
-        x = e.open(flags=C['OPEN_NO_SCRIPT']).load('app://localhost/')
-        same(x.run('[typeof log, document.title]'), ['undefined', 'Test site'])
+        f = e.open().load('app://localhost/frames.html')
+        f.run("const i = document.createElement('iframe'); i.srcdoc = '<script>setTimeout(() => alert(1), 0)</' + 'script>'; document.body.append(i); 1")
+        d = e.expect('DIALOG')
+        same([d[3] > 0, d[4]], [True, 0], 'the dialog of an inner frame'); e.send('DIALOG_ANSWER', 1, '', id=d.id)
+        x = e.open()
+        e.send('SETTINGS', 0, 'Another/1', 0.0, view=x.id)
+        x.load('app://localhost/')
+        same(x.run('[typeof log, document.title, navigator.userAgent]'), ['undefined', 'Test site', 'Another/1'])
+
+
+def replies():
+    """handlers that reply, windows, more schemes, whose request it is"""
+    with Engine() as e:
+        v = e.open()
+        e.send('HANDLERS', ['ask', '', 'reply', 'ask', 'mine', 'reply', 'tell', '', ''], view=v.id)
+        v.load('app://localhost/')
+        for world in ('', 'mine'):
+            v.run("window.got = []; for (const q of ['one', 'two', 'bad']) webkit.messageHandlers.ask.postMessage(q).then(a => got.push(a), x => got.push([x instanceof Error, x.message])); 1", world=world)
+            asked = [e.expect('MESSAGE') for _ in range(3)]
+            same([(m[0], m[1], m[6], m.id > 0) for m in asked], [('ask', world, q, True) for q in ('one', 'two', 'bad')])
+            e.send('REPLY', 0, '', {'n': [1, None]}, view=v.id, id=asked[1].id); e.send('REPLY', 1, 'refused', UNDEFINED, view=v.id, id=asked[2].id); e.send('REPLY', 0, '', UNDEFINED, view=v.id, id=asked[0].id)
+            while v.run('got.length', world=world) < 3: time.sleep(.02)
+            same(v.run('got', world=world), [{'n': [1, None]}, [True, 'refused'], UNDEFINED])
+            e.send('REPLY', 0, '', 1, view=v.id, id=asked[0].id)
+            same(e.expect('ERROR')[1], 'nobody waits for this reply')
+        same(v.run("String(webkit.messageHandlers.tell.postMessage(1))"), 'undefined'); same(e.expect('MESSAGE').id, 0)
+        # whose request
+        e.answer = lambda m: Answer(b'<title>W</title>' if m[0] != 'more' else b'more', headers=[('Access-Control-Allow-Origin', '*')])
+        w = e.open().load('https://a.test/')
+        same([m.view for m in e.requests if m[2] == 'https://a.test/'], [w.id])
+        w.run("fetch('https://a.test/sub').then(r => r.text()).then(t => window.sub = t); 1"); w.until('window.sub')
+        m = next(m for m in e.requests if m[2] == 'https://a.test/sub')
+        same([m.view, [k for k, _ in m[3] if 'apksim' in k.lower()]], [w.id, []])
+        # a window: the runner opens the view while the question waits
+        opened = []
+        def allow(m):
+            if m[0] != C['POLICY_OPEN']: return 1
+            n = e.open(opener=w.id); opened.append(n)
+            e.send('DECIDE', 1, n.id, id=m.id)
+        e.allow = allow
+        e.send('SETTINGS', C['SETTING_SCRIPT'] | C['SETTING_WINDOWS'], '', 0.0, view=w.id)
+        w.run("window.other = open('https://a.test/two'); 1")
+        until = time.monotonic() + 10
+        while not opened: e.pump(until)
+        n = opened[0]; n.finished()
+        same(n.run('[location.href, !!opener]'), ['https://a.test/two', True]); w.until("other.document.title == 'W'")
+        # one that is refused, and a link to another window: first whether it may, then the view for it
+        seen = []
+        e.allow = lambda m: seen.append(m[0]) or (0 if m[0] == C['POLICY_OPEN'] else 1)
+        same(w.run("open('https://a.test/three')"), None); same(seen, [C['POLICY_OPEN']])
+        seen.clear()
+        w.run("const a = document.createElement('a'); a.href = 'https://a.test/four'; a.target = '_blank'; a.rel = 'opener'; document.body.append(a); a.click(); 1")
+        until = time.monotonic() + 10
+        while len(seen) < 2: e.pump(until)
+        same(seen, [C['POLICY_WINDOW'], C['POLICY_OPEN']])
+        # its page goes while it waits
+        e.allow = lambda m: None if m[0] == C['POLICY_OPEN'] else 1
+        x = e.open(); e.send('SETTINGS', C['SETTING_SCRIPT'] | C['SETTING_WINDOWS'], '', 0.0, view=x.id); x.load('https://a.test/')
+        e.send('EVAL', '', 0, "open('https://a.test/five')", '', UNDEFINED, view=x.id, id=505); e.expect('POLICY', lambda m: m[0] == C['POLICY_OPEN'])
+        same(w.run('1'), 1, 'the others go on'); e.send('CLOSE', view=x.id); same(e.ask('PING', answer='PONG').op, 'PONG')
+        e.allow = lambda m: 1
+        # a scheme that comes later
+        e.send('SCHEMES', ['more', 'app'])
+        n.load('more://x/'); same(n.run('document.body.textContent'), 'more')
+
+
+def folders():
+    """file: pages read only the folder that the view may"""
+    d = tempfile.mkdtemp()
+    try:
+        for n, t in {'in/page.html': '<title>P</title><img src="a.svg" onload="A=1" onerror="A=0"><img src="../out/a.svg" onload="B=1" onerror="B=0"><img src="link.svg" onload="L=1" onerror="L=0"><iframe src="../out/f.html"></iframe>',
+                     'in/a.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>', 'out/a.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>', 'out/f.html': 'secret'}.items():
+            os.makedirs(os.path.dirname(f'{d}/{n}'), exist_ok=True)
+            with open(f'{d}/{n}', 'w') as f: f.write(t)
+        os.symlink(f'{d}/out/a.svg', f'{d}/in/link.svg')
+        with Engine('--read', d) as e:
+            for folder, want in ((f'{d}/in', [1, 0, 0]), (d, [1, 1, 1]), (f'{d}/in/page.html', [0, 0, 0]), (f'{d}/i', None)):
+                v = e.open()
+                e.send('READS', folder, view=v.id)
+                e.send('LOAD', 'GET', f'file://{d}/in/page.html', [], b'', view=v.id)
+                e.expect('LOAD_STATE', lambda m: m.view == v.id and m[0] == C['LOAD_FINISHED'])
+                if want is None: same(v.run('document.title'), '', 'a page outside its folder'); continue
+                v.until('window.L !== undefined'); same(v.run('[A, B, L]'), want, folder)
+                seen = [m[4] for m in e.policies if m.view == v.id]
+                same(f'file://{d}/out/f.html' in seen, True, 'the runner is asked for an inner page')
+    finally: shutil.rmtree(d)
+
+
+def sites():
+    """what sites have kept, and its end"""
+    d = tempfile.mkdtemp()
+    try:
+        with Engine('--storage', d) as e:
+            e.answer = lambda m: Answer(b'<title>S</title>', headers=[('Set-Cookie', 'k=v; Max-Age=9999')])
+            v = e.open()
+            for host in ('one.test', 'two.test'): v.load(f'https://{host}/'); v.run("localStorage.setItem('a', 'b'); 1")
+            local = C['DATA_LOCAL']
+            def names(kinds): return sorted(n for n, k in e.ask('SITES', kinds)[1])
+            until = time.monotonic() + 10
+            while names(local) != ['one.test', 'two.test'] and time.monotonic() < until: time.sleep(.1)
+            same(names(local), ['one.test', 'two.test'])
+            same(e.ask('SITES_CLEAR', local, 0.0, ['one.test'])[0], 0); same(names(local), ['two.test'])
+            same(e.ask('SITES_CLEAR', local | C['DATA_COOKIES'], 0.0, [])[0], 0); same(names(local), []); same(e.ask('COOKIES')[1], [])
+    finally: shutil.rmtree(d)
 
 
 def below(pid):
@@ -583,7 +686,7 @@ def gone(pids, folders):
     same([p for p in pids if alive(p)] + [f for f in folders if os.path.exists('/tmp/' + f)], [], 'left behind')
 
 
-ALL = [page, values, messages, forging, proxy, floods, navigation, typing, requests, pictures, scrolling, keeping, dialogs, endings]
+ALL = [page, values, messages, forging, proxy, floods, replies, folders, sites, navigation, typing, requests, pictures, scrolling, keeping, dialogs, endings]
 if __name__ == '__main__':
     failed = 0
     for t in [t for t in ALL if not sys.argv[1:] or t.__name__ in sys.argv[1:]]:

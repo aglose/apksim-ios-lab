@@ -32,7 +32,7 @@ int main(int argc, char **argv)
             if (!got) { if (quits) break; if (!answered) { apxweb_kill(&c, APXWEB_HANGS, "no PONG"); break; } answered = false; apxweb_ping(&c); continue; }
             messages++;
             if (m.op == APXWEB_PONG && m.id == c.pings) answered = true;
-            if (m.op == APXWEB_POLICY) { o = apxweb_begin(APXWEB_DECIDE, 1, m.id); apxweb_put_u32(&o, 1); apxweb_send(&c, &o, -1); }
+            if (m.op == APXWEB_POLICY) { o = apxweb_begin(APXWEB_DECIDE, 1, m.id); apxweb_put_u32(&o, 1); apxweb_put_u32(&o, 0); apxweb_send(&c, &o, -1); }
             ApxWebFrame f;
             if (m.op == APXWEB_FRAME && apxweb_frame(&c, &p, &m, &f)) {
                 frames++;

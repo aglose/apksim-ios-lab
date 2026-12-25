@@ -66,7 +66,7 @@ class Engine:
         elif m.op == 'POLICY':
             self.policies.append(m)
             a = self.allow(m)
-            if a is not None: self.send('DECIDE', a, id=m.id)
+            if a is not None: self.send('DECIDE', a, 0, id=m.id)
         elif m.op == 'FRAME':
             v = self.views.get(m.view)
             if v and m[1] == v.generation: v.took(m)
@@ -105,10 +105,10 @@ class Engine:
             p[0], p[1] = p[0][len(b):], p[1] - len(b)
         if not p[0] and not p[3]: self.send('END', id=id); del self.pending[id]
 
-    def open(self, width=390, height=844, scale=2.0, flags=0):
+    def open(self, width=390, height=844, scale=2.0, opener=0):
         n = max(self.views, default=0) + 1
         self.views[n] = v = View(self, n)
-        self.send('OPEN', flags, view=n)
+        self.send('OPEN', opener, view=n)
         v.size(width, height, scale)
         return v
 
