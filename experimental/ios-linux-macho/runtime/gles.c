@@ -1,9 +1,10 @@
-// OpenGL ES over Mesa's software renderer, the library libOSMesa. It is not part of the image by default (frameworks/OpenGLES/README.md
-// says why and how to add it), and it is opened by the first EAGLContext, never by linking the framework.
+// OpenGL ES over Mesa's software renderer, the library libOSMesa. It is not in the base image but in the plugin `opengl` (PLUGINS.md,
+// frameworks/OpenGLES/README.md), and it is opened by the first EAGLContext, never by linking the framework.
 //
 // OSMesa gives contexts of desktop OpenGL only. Those take shaders of OpenGL ES (GL_ARB_ES2_compatibility, GL_ARB_ES3_compatibility) and
 // have nearly all of its calls under the same names. What differs is below: the handful of functions named sh_.
 #include "host.h"
+#include "plugin.h"
 
 #include <dlfcn.h>
 #undef X
@@ -321,8 +322,9 @@ static unsigned char (*mesa_current)(void *, void *, GLenum, GLsizei, GLsizei);
 static void (*mesa_destroy)(void *);
 static bool ready;
 static void open_mesa(void) {
-  void *lib = dlopen("libOSMesa.so.8", RTLD_NOW | RTLD_LOCAL);
-  if (!lib) { apx_gap("OpenGL ES (libOSMesa.so.8 is not installed)"); return; }
+  // The plugin that was named, and without one a libOSMesa.so.8 that somebody has installed in the system.
+  void *lib = apx_plugin_for(APX_CAP_OPENGLES) ? apx_plugin_open(APX_CAP_OPENGLES, APX_API_OPENGLES) : dlopen("libOSMesa.so.8", RTLD_NOW | RTLD_LOCAL);
+  if (!lib) { if (!apx_plugin_for(APX_CAP_OPENGLES)) apx_plugin_gap(APX_CAP_OPENGLES); return; }
   void *(*get)(const char *) = (typeof(get))dlsym(lib, "OSMesaGetProcAddress");
   mesa_create = (typeof(mesa_create))dlsym(lib, "OSMesaCreateContextAttribs");
   mesa_current = (typeof(mesa_current))dlsym(lib, "OSMesaMakeCurrent");

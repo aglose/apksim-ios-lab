@@ -90,6 +90,7 @@ exact reason).
 | `--ios-device` | `NAME` | `iPhone 16` | Simulator device type or window preset (e.g. `"iPhone 16 Pro"`, `"iPad Air"`) |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate trusted for HTTPS interception |
+| `--plugin` | `ID\|DIR` | *(none)* | A [plugin of the Linux runner](#ios-apps-on-linux-experimental); repeatable, only on the local command line |
 
 Common `apksim` flags — `--headless`, `--fresh`, `--control auto|PORT`, `--control-token-file`, `--device`,
 `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`,
@@ -188,7 +189,11 @@ apksim serve --apps ./builds
   modifiers such as `focusScope`, `copyable`, `glassEffectID` and `writingToolsBehavior`; the
   [design](../experimental/ios-linux-macho/swift/SwiftUI/DESIGN.md#8-how-far-it-is) has the list and what became of each app.
 - **Refused at start, with the reason:** encrypted App Store builds, simulator builds, apps built with the C++ library of iOS 6.
-- **Not there:** OpenGL ES, Metal (the one Flutter app tried ended for want of it), web sockets, video. A web view shows only the text of a page, a map
+- **Plugins:** what is large or has a licence question of its own is not in the image but in a folder that you add, and `--plugin opengl` or
+  `APKSIM_IOS_PLUGINS=opengl` switches it on. It is opened when the app first needs it. The first is `opengl`, Mesa's software renderer
+  (152 MB) for apps that draw with OpenGL ES; without it the gap names the plugin. A plugin is trusted code, as a program that you
+  install. [PLUGINS.md](../experimental/ios-linux-macho/PLUGINS.md) says how to add one and how to write one.
+- **Not there:** Metal (the one Flutter app tried ended for want of it), web sockets, video. A web view shows only the text of a page, a map
   only what the app puts on it. Widgets, Live Activities and Siri never run. The first use of anything missing is logged as
   `[apksim] gap: ...`, and the `gaps` command lists them all, so a test can tell a gap of the runner from a fault of
   the app.

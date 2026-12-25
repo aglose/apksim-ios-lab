@@ -3,16 +3,16 @@ import os
 import re
 
 RED, GREEN, BLUE, BLACK, WHITE, YELLOW, VIOLET = (255, 0, 0), (0, 255, 0), (0, 0, 255), (0, 0, 0), (255, 255, 255), (255, 255, 0), (128, 0, 255)
-GAPS = {"OpenGL ES (libOSMesa.so.8 is not installed)", "EAGLContext: OpenGL ES 1 is not available"}  # without the library
+GAPS = {'OpenGL ES (the plugin "opengl" is not there: PLUGINS.md)', "EAGLContext: OpenGL ES 1 is not available"}  # without the library
 
 
 def check(app):
     app.wait_text(re.compile("OpenGL ES|Failed"), seconds=60)
     app.expect(not any("FAILED" in line for line in app.log), app.tail())
     if app.find("No OpenGL ES"):
-        app.expect(not os.environ.get("APKSIM_TEST_OPENGLES"), "libOSMesa.so.8 is not there")
+        app.expect(not os.environ.get("APKSIM_TEST_OPENGLES"), "neither the plugin nor libOSMesa.so.8 is there")
         app.expect(app.gaps() == GAPS, app.gaps())
-        print("CheckOpenGLES: libOSMesa.so.8 is not installed; only the refusal was checked")
+        print("CheckOpenGLES: the plugin opengl is not there; only the refusal was checked")
         return
     app.settle()
     app.cmd("tap-text Start")

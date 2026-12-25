@@ -157,6 +157,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `counts` | `bodies=<N> measured=<N> placed=<N> turns=<N> preferences=<N> commits=<N> layouts=<N> displays=<N> texts=<N> symbols=<N> pictures=<N> catalogs=<N> blurs=<N> frames=<N>` | How often each kind of work was done since the start (`runtime/apx.h` says what each is). `linux` only |
 | `profile start [MS]`, `profile stop FILE` | `ok`, `ok <N> samples` | Where the main thread is every `MS` (10) milliseconds, as folded stacks for a flame graph; a function of the app's is only `app`. `linux` only |
 | `gaps` | `none`, or names joined with `; ` | What the app used and the runner does not implement. `linux` only |
+| `plugins` | `none`, or for each `id=ID capability=NAME form=library\|helper api=N open=yes\|no path=PATH`, joined with `; ` | The plugins that this launch was given, and whether the app has made use of one yet. `linux` only |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
 
 ### Input synthesis
@@ -237,6 +238,7 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 | `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`). `coresim` takes the newest device type that has every word of the name (`iphone-pro`, `ipad-mini`), and warns when none has |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy endpoint from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
+| `--plugin` | `ID\|DIR` | *(none)* | Repeatable, `linux` only: a trusted local plugin (`experimental/ios-linux-macho/PLUGINS.md`). Passed on to `APKSIM_IOS_RUNNER` in order, a relative folder made absolute; refused with 2 in a beamed instance, for the Mac's runners and in saved options, and `serve`, beam and `mcp.py` do not take it from a page or a model |
 
 ### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
 `apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:

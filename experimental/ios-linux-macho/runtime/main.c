@@ -4,6 +4,7 @@
 #include "archive.h"
 #include "ios_encoder.h"
 #include "ios_protocol.h"
+#include "plugin.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -791,6 +792,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
   if (!strcmp(verb, "counts")) { *heap = counts_text(); return 0; }
   if (!strcmp(verb, "profile")) { *heap = profile(argc, argv); return 0; }
   if (!strcmp(verb, "gaps")) { *heap = apx_gaps_text(); return 0; }
+  if (!strcmp(verb, "plugins")) { *heap = apx_plugins_text(); return 0; }
   if (!strcmp(verb, "logcat")) {
     bool off = argc > 1 && !strcmp(argv[1], "off");
     atomic_store(&log_on, !off);
@@ -870,6 +872,7 @@ static const char usage[] =
     "  --health COMMAND[;COMMAND...]  what the Health store has, as the control command `health` takes it\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
     "  --ios-metal on|off             a device for Metal (on), or none, as on hardware without it\n"
+    "  --plugin ID|DIR                add what the runner lacks: trusted local code (repeatable, PLUGINS.md)\n"
     "  --timeout SEC                  end with status 124 after that long\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
 
@@ -950,7 +953,7 @@ int main(int argc, char **argv) {
         {"--timezone", "timezone"}, {"--location", "location"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
-        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}};
+        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL}};
     size_t k = 0, count = sizeof options / sizeof *options;
     while (k < count && strcmp(options[k].opt, name)) k++;
     if (k == count) die("unknown option %s (see --help)", a);
@@ -966,6 +969,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(name, "--control-token-file")) cfg.token_file = v;
     else if (!strcmp(name, "--owner")) cfg.owner_name = v;
     else if (!strcmp(name, "--shot")) shot_path = v;
+    else if (!strcmp(name, "--plugin")) {
+      if (getenv("APKSIM_BEAM_SANDBOX")) die("--plugin is for local launches only");
+      apx_plugin_name(v);
+    }
     else if (!strcmp(name, "--timeout")) { timeout = atof(v); if (timeout <= 0) die("--timeout wants seconds, not %s", v); }
     else if (!strcmp(name, "--max-fps")) { max_fps = atof(v); if (max_fps < 1 || max_fps > 120) die("--max-fps wants 1..120, not %s", v); }
     else if (strstr(name, "device")) device = v;
@@ -985,6 +992,14 @@ int main(int argc, char **argv) {
     max_fps = atof(resume_each("maxfps", NULL));
     fresh = false;
     shot_path = NULL;
+  }
+  // Before anything of the app. A process that was replaced has the folders as they were: the app may be in another one since.
+  char *refused = apx_plugin_configure(resumed ? apx_param("plugins") ? apx_param("plugins") : "" : NULL);
+  if (refused) die("%s", refused);
+  if (!resumed) {
+    char *dirs = apx_plugin_dirs();
+    if (dirs) apx_set_param("plugins", dirs);
+    free(dirs);
   }
   if (control && strcmp(control, "auto")) {
     char *end;
