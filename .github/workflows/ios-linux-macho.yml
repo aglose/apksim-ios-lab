@@ -64,14 +64,6 @@ jobs:
         run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
       - name: Run the host's tests and every test app
         run: docker run --name tests apksim-ios-linux:test
-      - uses: actions/download-artifact@v4
-        with:
-          name: ios-linux-plugin-opengl
-          path: plugins
-      - name: OpenGL ES through its plugin
-        run: >
-          docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=opengl -e APKSIM_TEST_OPENGLES=1 apksim-ios-linux:test
-          python3 tests/run.py CheckOpenGLES
       - name: The launcher, ctl.py, drive.py, mcp.py and crawl.py with this runner
         run: >
           docker run -e HOME=/tmp -v "$PWD:/src:ro" apksim-ios-linux:test
@@ -83,6 +75,14 @@ jobs:
           python3 experimental/ios-linux-macho/tests/loader.py 20000 built
       - name: Random input to every app
         run: docker run apksim-ios-linux:test python3 tests/monkey.py -s 20 -j 4 --seed ${{ github.run_number }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-plugin-opengl
+          path: plugins
+      - name: OpenGL ES through its plugin
+        run: >
+          docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=opengl -e APKSIM_TEST_OPENGLES=1 apksim-ios-linux:test
+          python3 tests/run.py CheckOpenGLES
       - name: Keep the screenshots
         if: always()
         run: docker cp tests:/opt/apksim-ios-linux/shots shots || true
