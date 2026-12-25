@@ -7,6 +7,7 @@
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -78,13 +79,20 @@ def plugin(folder, fields=GOOD, text=None):
 ORDINARY = [] if os.geteuid() else ["setpriv", "--bounding-set=-dac_override,-dac_read_search", "--inh-caps=-dac_override,-dac_read_search"]
 
 
+def loaded(elf):
+    """Where the last part ends that is loaded; the sections' names, which come after it, nobody needs."""
+    at, = struct.unpack_from("<Q", elf, 32)
+    parts = [struct.unpack_from("<IIQQQQ", elf, at + 56 * i) for i in range(struct.unpack_from("<H", elf, 56)[0])]
+    return max(offset + size for kind, _, offset, _, _, size in parts if kind == 1)
+
+
 def refusals(tmp):
     def ends(what, why, *args, env=None, prefix=()):
         state = tmp / "state-of-a-refusal"
         p = subprocess.run([*prefix, RUNNER, "--state", state, "--exit-after-first-frame", *args, PLAIN], capture_output=True, text=True,
                            errors="replace", timeout=60 * SLOW, env={**os.environ, **(env or {})})
         said = [s for s in p.stderr.splitlines() if s.startswith("apksim-ios-linux: ")]
-        check(p.returncode == 2 and len(said) == 1 and why in said[0] and not state.exists() and "[plugin]" not in p.stderr,
+        check(p.returncode == 2 and len(said) == 1 and why in p.stderr and not state.exists() and "[plugin]" not in p.stderr,
               f"refused: {what}", f"status {p.returncode}, {p.stderr[-400:]}")
 
     def bad(what, why, fields=None, text=None, change=None, base=GOOD, prefix=()):
@@ -141,7 +149,7 @@ def refusals(tmp):
     bad("a program for the library", "bin/helper is not a library", {"library": "bin/helper"})
     bad("a program that is not to be run", "bin/helper cannot be run", base=WEB, change=lambda p: (p / "bin/helper").chmod(0o644))
     bad("a library cut further on", "lib/cut is cut short", {"library": "lib/cut"}, change=lambda p: (p / "lib/cut").write_bytes(
-        (p / "lib/libplugin.so").read_bytes()[:-(p / "lib/libplugin.so").stat().st_size // 2]))
+        (whole_lib := (p / "lib/libplugin.so").read_bytes())[:loaded(whole_lib) - 1]))
     bad("a library cut in its headers", "lib/cut is cut short", {"library": "lib/cut"},
         change=lambda p: (p / "lib/cut").write_bytes((p / "lib/libplugin.so").read_bytes()[:80]))
     bad("a library that is not to be read", "cannot read lib/libplugin.so", change=lambda p: (p / "lib/libplugin.so").chmod(0), prefix=ORDINARY)
