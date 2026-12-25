@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "QRCode.h"
 #include "Scan.h"
@@ -82,23 +83,39 @@ static double off(const ApxDot *a, const ApxDot *b) {
   return most;
 }
 
-static void codes(const char *path) {
+typedef struct { char name[16]; int kind, w, h; bool gs1; uint8_t *want, *dark; size_t length; } Sample;
+static Sample samples[64];
+static int sample_count;
+
+static void load(const char *path) {
   FILE *f = fopen(path, "r");
-  static char line[1 << 20], name[16], message[1 << 16], rows[1 << 19];
-  int w, h;
+  static char line[1 << 20], message[1 << 16], rows[1 << 19];
   if (!f) perror(path), exit(2);
   while (fgets(line, sizeof line, f)) {
-    if (line[0] == '#' || sscanf(line, "%15s %65535s %d %d %524287s", name, message, &w, &h, rows) != 5) continue;
-    size_t length = strlen(message) / 2;
-    uint8_t *want = malloc(length), *dark = malloc((size_t)(w * h));
-    if (!want || !dark) abort();
-    for (size_t i = 0; i < length; i++) sscanf(message + 2 * i, "%2hhx", &want[i]);
-    for (int i = 0; i < w * h; i++) {
+    Sample s = {0};
+    if (line[0] == '#' || sscanf(line, "%15s %65535s %d %d %524287s", s.name, message, &s.w, &s.h, rows) != 5) continue;
+    s.length = strlen(message) / 2;
+    s.want = malloc(s.length), s.dark = malloc((size_t)(s.w * s.h));
+    if (!s.want || !s.dark || sample_count == sizeof samples / sizeof *samples) abort();
+    for (size_t i = 0; i < s.length; i++) sscanf(message + 2 * i, "%2hhx", &s.want[i]);
+    for (int i = 0; i < s.w * s.h; i++) {
       char digit[2] = {rows[i / 4], 0};
-      dark[i] = strtol(digit, NULL, 16) >> (3 - i % 4) & 1;
+      s.dark[i] = strtol(digit, NULL, 16) >> (3 - i % 4) & 1;
     }
-    int kind = 0;
-    for (size_t i = 0; i < sizeof KINDS / sizeof *KINDS; i++) kind |= strcmp(name, KINDS[i].name) ? 0 : KINDS[i].kind;
+    char *plus = strchr(s.name, '+');
+    if (plus) s.gs1 = true, *plus = 0;
+    for (size_t i = 0; i < sizeof KINDS / sizeof *KINDS; i++) s.kind |= strcmp(s.name, KINDS[i].name) ? 0 : KINDS[i].kind;
+    samples[sample_count++] = s;
+  }
+  fclose(f);
+}
+
+static void codes(void) {
+  for (int k = 0; k < sample_count; k++) {
+    const char *name = samples[k].name;
+    const uint8_t *want = samples[k].want, *dark = samples[k].dark;
+    int w = samples[k].w, h = samples[k].h, kind = samples[k].kind;
+    size_t length = samples[k].length;
     for (size_t i = 0; i < sizeof WAYS / sizeof *WAYS; i++) {
       if (h == 1 && !WAYS[i].bars) continue;
       if (h > 1 && w > 120 && (WAYS[i].slant || WAYS[i].blur)) continue;  // hundreds of small modules
@@ -107,7 +124,8 @@ static void codes(const char *path) {
       uint8_t *g = photo(dark, w, h, h == 1 ? 40 : 1, &WAYS[i], &side, corner, 250, 12);
       ApxCode *found = apx_codes_find(g, side, side, APX_CODE_ALL);
       const char *bad = !found ? "not found" : found->next ? "more than one" : found->kind != kind ? "another kind"
-          : found->length != length || memcmp(found->message, want, length) ? "another message" : NULL;
+          : found->length != length || memcmp(found->message, want, length) ? "another message"
+          : (h > 1 || samples[k].gs1) && found->gs1 != samples[k].gs1 ? "wrong about GS1" : NULL;
       double d = found && h > 1 ? off(found->corner, corner) : 0;
       if (!bad && d > 1.2 * WAYS[i].scale) bad = "corners elsewhere";
       if (bad) failed++, printf("FAIL %s of %zu bytes, %s: %s (%.1f)\n", name, length, WAYS[i].name, bad, d);
@@ -119,9 +137,94 @@ static void codes(const char *path) {
       apx_codes_free(found);
       free(g);
     }
-    free(want), free(dark);
   }
-  fclose(f);
+}
+
+// ---- Several codes in a picture ----
+
+typedef struct { const Sample *s; double x, y, scale, angle; bool light; } Place;  // the middle; light: the code is light on a dark sheet
+
+// Paints each onto its own sheet, has the picture read, and wants all of them and nothing else.
+static void scene(const char *name, int w, int h, const Place *places, int count) {
+  uint8_t *g = malloc((size_t)w * (size_t)h);
+  if (!g) abort();
+  memset(g, 235, (size_t)w * (size_t)h);
+  for (int k = 0; k < count; k++) {
+    const Place *p = &places[k];
+    const Sample *s = p->s;
+    int tall = s->h == 1 ? 40 : 1;
+    double c = cos(p->angle * M_PI / 180), d = sin(p->angle * M_PI / 180), quiet = tall > 1 ? 10 : 4, reach = (hypot(s->w, s->h * tall) / 2 + quiet * 1.5) * p->scale;
+    for (int y = (int)fmax(0, p->y - reach); y < h && y < p->y + reach; y++)
+      for (int x = (int)fmax(0, p->x - reach); x < w && x < p->x + reach; x++) {
+        double sum = 0;
+        int on = 0;
+        for (int i = 0; i < 9; i++) {
+          double px = x + (i % 3 + 0.5) / 3 - p->x, py = y + (i / 3 + 0.5) / 3 - p->y;
+          double u = (px * c + py * d) / p->scale + s->w / 2.0, v = (py * c - px * d) / p->scale / tall + s->h / 2.0;
+          if (u < -quiet || v < -quiet / tall || u >= s->w + quiet || v >= s->h + quiet / tall) continue;
+          bool ink = u >= 0 && v >= 0 && u < s->w && v < s->h && s->dark[(int)v * s->w + (int)u];
+          on++, sum += ink != p->light ? 15 : 250;
+        }
+        if (on) g[(size_t)y * (size_t)w + (size_t)x] = (uint8_t)((sum + (9 - on) * g[(size_t)y * (size_t)w + (size_t)x]) / 9);
+      }
+  }
+  clock_t from = clock();
+  ApxCode *found = apx_codes_find(g, w, h, APX_CODE_ALL);
+  double took = (double)(clock() - from) / CLOCKS_PER_SEC;
+  if (getenv("VERBOSE")) printf("%s: %.2f s\n", name, took);
+  int missing = 0, extra = 0;
+  for (int k = 0; k < count; k++) {
+    bool have = false;
+    for (ApxCode *o = found; o; o = o->next)
+      have |= o->kind == places[k].s->kind && o->length == places[k].s->length && !memcmp(o->message, places[k].s->want, o->length) && o->inverted == places[k].light &&
+              hypot((o->corner[0].x + o->corner[2].x) / 2 - places[k].x, (o->corner[0].y + o->corner[2].y) / 2 - places[k].y) < 40 * places[k].scale;
+    if (!have) printf("FAIL %s: %s at %.0f, %.0f was not found\n", name, places[k].s->name, places[k].x, places[k].y), missing++;
+  }
+  for (ApxCode *o = found; o; o = o->next) extra++;
+  extra -= count - missing;
+  if (extra) printf("FAIL %s: %d too many\n", name, extra);
+  if (missing || extra) failed++;
+  else passed++;
+  apx_codes_free(found), free(g);
+}
+static const Sample *a(const char *name, size_t length) {  // a sample of the kind, no longer than that
+  for (int i = 0; i < sample_count; i++) if (!strcmp(samples[i].name, name) && samples[i].length <= length) return &samples[i];
+  abort();
+}
+static void scenes(void) {
+  const Sample *qr = a("qr", 60), *aztec = a("aztec", 60), *c128 = a("128", 60), *ean = a("ean13", 60), *c39 = a("39", 60);
+  scene("a square and a slanted label", 1100, 700, (Place[]){{qr, 160, 160, 5}, {c128, 700, 350, 2.2, 45}}, 2);
+  scene("labels each its own way", 1300, 1100, (Place[]){{ean, 200, 100, 2}, {c128, 900, 300, 2, 30}, {c39, 300, 700, 2, 105}, {ean, 900, 800, 2, 135}}, 4);
+  scene("a large square and small labels", 2700, 2000, (Place[]){{qr, 700, 700, 30}, {ean, 1900, 400, 2}, {aztec, 2000, 1500, 3, 10}}, 3);
+  scene("a camera's picture", 4032, 3024, (Place[]){{qr, 1000, 1000, 40}, {ean, 3000, 700, 2}, {c128, 2800, 2200, 6, 20}}, 3);
+  scene("light bars on dark, slanted", 1100, 500, (Place[]){{ean, 250, 250, 2.5, 30, true}, {c128, 750, 250, 2, 60, true}}, 2);
+  scene("light on dark beside dark on light", 900, 400, (Place[]){{qr, 150, 200, 6}, {aztec, 420, 200, 6, 0, true}, {qr, 700, 200, 6, 0, true}}, 3);
+  static uint8_t dark[96][29 * 29];
+  static Sample made[96];
+  static uint8_t text[96][32];
+  for (int i = 0; i < 96; i++) {
+    static uint8_t big[APX_QR_MOST * APX_QR_MOST];
+    snprintf((char *)text[i], sizeof text[i], "https://example.com/%03d/%03d", i * 7 % 100, i);
+    int length = (int)strlen((char *)text[i]), side = apx_qr_code(text[i], (size_t)length, 1, -1, big);
+    if (side != 29) abort();
+    memcpy(dark[i], big, sizeof dark[i]);
+    made[i] = (Sample){.name = "qr", .kind = APX_CODE_QR, .w = side, .h = side, .want = text[i], .dark = dark[i], .length = (size_t)length};
+  }
+  static const struct { int across, down; double angle, scale, pitch; } SHEETS[] = {
+      {3, 4, 0, 4, 44}, {4, 4, 0, 4, 44}, {4, 4, 9, 3.3, 44}, {5, 8, 0, 3, 40}, {8, 10, 0, 3, 38}, {6, 6, -33, 3, 58}};
+  for (size_t k = 0; k < sizeof SHEETS / sizeof *SHEETS; k++) {
+    Place p[96];
+    int n = SHEETS[k].across * SHEETS[k].down;
+    double c = cos(SHEETS[k].angle * M_PI / 180), d = sin(SHEETS[k].angle * M_PI / 180), gap = SHEETS[k].pitch * SHEETS[k].scale;
+    int w = (int)((SHEETS[k].across * fabs(c) + SHEETS[k].down * fabs(d)) * gap) + 60, h = (int)((SHEETS[k].down * fabs(c) + SHEETS[k].across * fabs(d)) * gap) + 60;
+    for (int i = 0; i < n; i++) {
+      double u = (i % SHEETS[k].across - (SHEETS[k].across - 1) / 2.0) * gap, v = (i / SHEETS[k].across - (SHEETS[k].down - 1) / 2.0) * gap;
+      p[i] = (Place){&made[i], w / 2.0 + u * c - v * d, h / 2.0 + u * d + v * c, SHEETS[k].scale, SHEETS[k].angle};
+    }
+    char name[60];
+    snprintf(name, sizeof name, "%d by %d squares, turned by %.0f", SHEETS[k].across, SHEETS[k].down, SHEETS[k].angle);
+    scene(name, w, h, p, n);
+  }
 }
 
 static void sheets(void) {
@@ -208,7 +311,7 @@ static void rubbish(int rounds) {
 int main(int count, char **argument) {
   if (count < 3) return 2;
   if (atoi(argument[2])) rubbish(atoi(argument[2]));
-  else codes(argument[1]), sheets(), nothing();
+  else load(argument[1]), scenes(), codes(), sheets(), nothing();
   printf("%d read, %d failed\n", passed, failed);
   return failed > 0;
 }

@@ -305,20 +305,21 @@ static bool read_message(ApxCode *c) {
     } else if (mode == 2) {
       long n = take(&b, (const int[]){9, 11, 13}[size]);
       if (n < 0) return false;
+      bool percent = false;  // the one before was one, and it is not known yet what for
       while (n > 0) {
         int letters = n > 1 ? 2 : 1;
         long v = take(&b, letters == 2 ? 11 : 6);
         if (v < 0 || v >= (letters == 2 ? 45 * 45 : 45)) return false;
         char text[2] = {ALPHABET[letters == 2 ? v / 45 : v], ALPHABET[v % 45]};
         for (int i = 0; i < letters; i++) {
-          if (c->gs1 && text[i] == '%') {  // stands for the separator of fields, twice for itself
-            if (i + 1 < letters && text[1] == '%') i++;
-            else text[i] = 29;
-          }
-          apx_code_put(c, charset, text + i, 1);
+          bool again = c->gs1 && text[i] == '%';  // stands for the separator of fields, twice for itself
+          if (percent) apx_code_put(c, charset, again ? "%" : "\x1d", 1);
+          if (!again) apx_code_put(c, charset, text + i, 1);
+          percent = again && !percent;
         }
         n -= letters;
       }
+      if (percent) apx_code_put(c, charset, "\x1d", 1);
     } else if (mode == 4) {
       long n = take(&b, size ? 16 : 8);
       if (n < 0 || b.at + (size_t)n * 8 > b.count * 8) return false;

@@ -134,24 +134,25 @@ ApxCode *apx_codes_find(const uint8_t *gray, int w, int h, unsigned kinds) {
   int least = 255, most = 0;
   for (size_t i = 0; i < (size_t)w * (size_t)h; i++) least = gray[i] < least ? gray[i] : least, most = gray[i] > most ? gray[i] : most;
   if (most - least < 24) return NULL;  // nothing to be seen
-  if (w > 2400 || h > 2400) {  // a camera's picture: half of it says as much, and in a quarter of the time
+  ApxCode *known = NULL;
+  if (w > 2400 || h > 2400) {  // a camera's picture: large codes are clearer in half of it, small ones can only be read in the whole
     int hw = w / 2, hh = h / 2;
     uint8_t *small = room((size_t)hw * (size_t)hh, 1);
     for (int y = 0; y < hh; y++) {
       const uint8_t *p = gray + (size_t)(2 * y) * (size_t)w, *q = p + w;
       for (int x = 0; x < hw; x++) small[(size_t)y * (size_t)hw + (size_t)x] = (uint8_t)((p[2 * x] + p[2 * x + 1] + q[2 * x] + q[2 * x + 1] + 2) / 4);
     }
-    ApxCode *found = apx_codes_find(small, hw, hh, kinds);
+    known = apx_codes_find(small, hw, hh, kinds);
     free(small);
-    for (ApxCode *c = found; c; c = c->next)
+    for (ApxCode *c = known; c; c = c->next)
       for (int i = 0; i < 4; i++) c->corner[i].x *= 2, c->corner[i].y *= 2;
-    if (found) return found;
   }
-  ApxScan s = {.w = w, .h = h, .kinds = kinds, .dark = room((size_t)w * (size_t)h, sizeof(float))};
+  ApxScan s = {.w = w, .h = h, .kinds = kinds, .found = known, .dark = room((size_t)w * (size_t)h, sizeof(float))};
   uint8_t *soft = NULL;
-  // With thresholds for each place, with one for all, smoothed against noise: what one of them misses another finds. Then light on dark,
-  // when there was nothing.
-  for (int pass = 0; pass < (s.found ? 3 : 4); pass++) {
+  // With thresholds for each place, with one for all, smoothed against noise: what one of them misses another finds. Then light on dark.
+  // What was found so far never ends the search: there may be more in the picture, in another direction, size or colour.
+  for (int pass = 0; pass < 4; pass++) {
+    ApxCode *before = s.found;
     size_t all = (size_t)w * (size_t)h;
     if (pass == 1) {
       int t = one_threshold(gray, w, h);
@@ -174,8 +175,8 @@ ApxCode *apx_codes_find(const uint8_t *gray, int w, int h, unsigned kinds) {
     for (size_t i = 0; pass == 3 && i < all; i++) s.dark[i] = -s.dark[i];
     if (kinds & APX_CODE_QR) apx_scan_qr(&s);
     if (kinds & APX_CODE_AZTEC) apx_scan_aztec(&s);
-    if (kinds & ~(unsigned)(APX_CODE_QR | APX_CODE_AZTEC)) apx_scan_bars(&s, pass > 0);
-    for (ApxCode *c = s.found; c && pass == 3; c = c->next) c->inverted = true;
+    if (kinds & ~(unsigned)(APX_CODE_QR | APX_CODE_AZTEC)) apx_scan_bars(&s);
+    for (ApxCode *c = s.found; c != before && pass == 3; c = c->next) c->inverted = true;
   }
   free(s.dark), free(soft);
   ApxCode *sorted = NULL;
@@ -334,7 +335,7 @@ static bool is_finder(const ApxScan *s, ApxDot *at, double dx, double dy, double
   return true;
 }
 
-enum { MOST_FINDERS = 64 };
+enum { MOST_FINDERS = 255 };  // of 85 codes
 static int finders(const ApxScan *s, Finder *out) {
   int count = 0;
   double *edge = room((size_t)s->w + 2, sizeof *edge);
@@ -412,7 +413,19 @@ static int find_mark(const ApxScan *s, const ApxMap *map, double x, double y, do
   return best;
 }
 
-static bool read_square(ApxScan *s, Finder *f[3], uint8_t *dark) {  // upper left, upper right, lower left
+// The part of the modules between the finders that are dark and light by turns, as they are in every code.
+static double turns(const ApxScan *s, const ApxMap *map, int side) {
+  int right = 0;
+  for (int i = 8; i < side - 8; i++) {
+    ApxDot p = apx_map(map, i + 0.5, 6.5), q = apx_map(map, 6.5, i + 0.5);
+    right += ((apx_scan_at(s, p.x, p.y) > 0) == !(i & 1)) + ((apx_scan_at(s, q.x, q.y) > 0) == !(i & 1));
+  }
+  return right / (2.0 * (side - 16));
+}
+
+// The finders at the upper left, upper right and lower left. When less than `least` of what is between them is right, nothing more is tried.
+enum { READ, NO_CODE, UNLIKELY };
+static int read_square(ApxScan *s, Finder *f[3], uint8_t *dark, double least) {
   ApxDot a = f[0]->at, u = {f[1]->at.x - a.x, f[1]->at.y - a.y}, v = {f[2]->at.x - a.x, f[2]->at.y - a.y};
   double area = u.x * v.y - u.y * v.x;
   ApxDot place[3][4], to[15 + 49];  // of each finder, the corners at upper left, upper right, lower right, lower left
@@ -423,7 +436,7 @@ static bool read_square(ApxScan *s, Finder *f[3], uint8_t *dark) {  // upper lef
       ApxDot d = {f[k]->corner[i].x - f[k]->at.x, f[k]->corner[i].y - f[k]->at.y};
       double x = (d.x * v.y - d.y * v.x) / area, y = (u.x * d.y - u.y * d.x) / area;
       int q = y < 0 ? (x < 0 ? 0 : 1) : (x < 0 ? 3 : 2);
-      if (have[q]) return false;
+      if (have[q]) return NO_CODE;
       have[q] = true, place[k][q] = f[k]->corner[i];
       wide += fabs(x) / 6, high += fabs(y) / 6;  // twelve corners, each half a finder away
     }
@@ -433,6 +446,7 @@ static bool read_square(ApxScan *s, Finder *f[3], uint8_t *dark) {  // upper lef
   int sides[2] = {0, 0};
   double good[2] = {0, 0};
   ApxMap maps[2];
+  bool likely = false;
   for (int side = 21; side <= APX_QR_MOST; side += 4) {
     if (fabs(side - guess) > 4 + guess * 0.12) continue;
     ApxDot from[15];
@@ -443,7 +457,8 @@ static bool read_square(ApxScan *s, Finder *f[3], uint8_t *dark) {  // upper lef
       for (int i = 0; i < 5; i++) from[n] = square[i], to[n++] = i < 4 ? place[k][i] : f[k]->at;
     }
     ApxMap map;
-    if (!apx_map_fit(from, to, n, &map)) continue;
+    if (!apx_map_fit(from, to, n, &map) || turns(s, &map, side) < least) continue;
+    likely = true;
     sample(s, &map, side, dark);
     int alike, all = apx_qr_fixed(dark, side, &alike);
     double part = (double)alike / all;
@@ -483,41 +498,61 @@ static bool read_square(ApxScan *s, Finder *f[3], uint8_t *dark) {  // upper lef
         const int x[4] = {0, side, side, 0}, y[4] = {0, 0, side, side};
         for (int i = 0; i < 4; i++) c->corner[i] = apx_map(m, x[i], y[i]);
         apx_scan_add(s, c);
-        return true;
+        return READ;
       }
       apx_codes_free(c);
     }
   }
-  return false;
+  return likely ? NO_CODE : UNLIKELY;
 }
 
-typedef struct { uint8_t f[3]; float off; } Triple;
+typedef struct { uint8_t f[3], done; float off; } Triple;
 static int by_off(const void *a, const void *b) {
   float x = ((const Triple *)a)->off, y = ((const Triple *)b)->off;
   return x < y ? -1 : x > y;
 }
 void apx_scan_qr(ApxScan *s) {
   Finder *f = room(MOST_FINDERS, sizeof *f);
-  int n = finders(s, f), count = 0;
-  Triple *all = room((size_t)(n * n * n) / 2 + 1, sizeof *all);
+  int n = finders(s, f);
+  size_t count = 0, space = 0;
+  Triple *all = NULL;
+  for (int a = 0; a < n; a++) f[a].used = apx_scan_covered(s, APX_CODE_QR, f[a].at.x, f[a].at.y);
   for (int a = 0; a < n; a++)
-    for (int b = 0; b < n; b++)
+    for (int b = 0; b < n && !f[a].used; b++) {
+      ApxDot u = {f[b].at.x - f[a].at.x, f[b].at.y - f[a].at.y};
+      double lu = hypot(u.x, u.y);
+      if (a == b || f[b].used || lu < f[a].size * 1.4 || lu > f[a].size * 2 * 28) continue;
       for (int c = b + 1; c < n; c++) {
-        if (a == b || a == c) continue;
-        ApxDot u = {f[b].at.x - f[a].at.x, f[b].at.y - f[a].at.y}, v = {f[c].at.x - f[a].at.x, f[c].at.y - f[a].at.y};
-        double lu = hypot(u.x, u.y), lv = hypot(v.x, v.y), slant = fabs(u.x * v.x + u.y * v.y) / (lu * lv), legs = fabs(log(lu / lv));
+        if (a == c || f[c].used) continue;
+        ApxDot v = {f[c].at.x - f[a].at.x, f[c].at.y - f[a].at.y};
+        double lv = hypot(v.x, v.y);
+        if (lv < lu * 0.44 || lv > lu * 2.3) continue;
+        double slant = fabs(u.x * v.x + u.y * v.y) / (lu * lv), legs = fabs(log(lu / lv));
         double small = fmin(f[a].size, fmin(f[b].size, f[c].size)), large = fmax(f[a].size, fmax(f[b].size, f[c].size));
         if (slant > 0.6 || legs > 0.8 || large > small * 2 || fmin(lu, lv) < large * 1.4 || fmax(lu, lv) > large * 28) continue;
-        all[count++] = (Triple){{(uint8_t)a, (uint8_t)b, (uint8_t)c}, (float)(slant + legs + log(large / small) * 2)};
+        if (count == space) {
+          space = space * 2 + 256;
+          all = realloc(all, space * sizeof *all);
+          if (!all) abort();
+        }
+        // Between codes in rows and columns the finders of different ones stand as evenly as those of one, but not nearer together.
+        all[count++] = (Triple){{(uint8_t)a, (uint8_t)b, (uint8_t)c}, 0, (float)(slant + legs + log(large / small) * 2 + 0.05 * fmax(lu, lv) / large)};
       }
-  qsort(all, (size_t)count, sizeof *all, by_off);
+    }
+  if (count) qsort(all, count, sizeof *all, by_off);
   uint8_t *dark = room(APX_QR_MOST * APX_QR_MOST, 1);
-  for (int i = 0; i < count && i < 200; i++) {
-    Finder *a = &f[all[i].f[0]], *b = &f[all[i].f[1]], *c = &f[all[i].f[2]];
-    if (a->used || b->used || c->used) continue;
-    bool turned = (b->at.x - a->at.x) * (c->at.y - a->at.y) - (b->at.y - a->at.y) * (c->at.x - a->at.x) < 0;
-    Finder *way[3] = {a, turned ? c : b, turned ? b : c}, *mirrored[3] = {a, way[2], way[1]};
-    if (read_square(s, way, dark) || read_square(s, mirrored, dark)) a->used = b->used = c->used = true;
-  }
+  // First those between which there is what has to be, then the best of the others, as that part may be damaged. Only the ones that were
+  // sampled count against the limits.
+  for (int round = 0; round < 2; round++)
+    for (size_t i = 0, tries = 0; i < count && tries < (round ? 200 : 2000); i++) {
+      Finder *a = &f[all[i].f[0]], *b = &f[all[i].f[1]], *c = &f[all[i].f[2]];
+      if (all[i].done || a->used || b->used || c->used) continue;
+      bool turned = (b->at.x - a->at.x) * (c->at.y - a->at.y) - (b->at.y - a->at.y) * (c->at.x - a->at.x) < 0;
+      Finder *way[3] = {a, turned ? c : b, turned ? b : c}, *mirrored[3] = {a, way[2], way[1]};
+      int one = read_square(s, way, dark, round ? 0 : 0.8), other = one == READ ? NO_CODE : read_square(s, mirrored, dark, round ? 0 : 0.8);
+      if (one == READ || other == READ) a->used = b->used = c->used = true;
+      all[i].done = one != UNLIKELY || other != UNLIKELY;
+      tries += all[i].done;
+    }
   free(f), free(all), free(dark);
 }

@@ -79,7 +79,7 @@ bool apx_ring_corners(const ApxScan *s, double x, double y, int skip, double siz
 
 void apx_scan_qr(ApxScan *s);
 void apx_scan_aztec(ApxScan *s);
-void apx_scan_bars(ApxScan *s, bool brief);  // brief: only level and upright lines
+void apx_scan_bars(ApxScan *s);
 
 // Codes after Reed and Solomon over a field of 2^bits elements modulo `poly`. words: the message first, then `checks` of them, whose
 // polynomial is 0 at the powers of 2 from `first` on. Corrects it in place; -1 when there are too many errors, or how many there were.

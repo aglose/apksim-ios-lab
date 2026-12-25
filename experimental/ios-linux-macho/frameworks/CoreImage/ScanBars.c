@@ -393,10 +393,7 @@ static void scan_direction(ApxScan *s, double angle) {
   free(seen.all);
 }
 
-void apx_scan_bars(ApxScan *s, bool brief) {
+void apx_scan_bars(ApxScan *s) {
   static const int DEGREES[] = {0, 90, 45, 135, 15, 75, 105, 165, 30, 60, 120, 150};
-  for (int i = 0; i < (brief ? 2 : 12); i++) {
-    if (i > 1 && s->found) return;
-    scan_direction(s, DEGREES[i] * M_PI / 180);
-  }
+  for (int i = 0; i < 12; i++) scan_direction(s, DEGREES[i] * M_PI / 180);
 }

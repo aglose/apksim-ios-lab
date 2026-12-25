@@ -32,5 +32,5 @@ asked for. The confidence of a code is 1.
 
 ## How it was checked
 
-`tests/barcodes.py` (natively) lays codes into 298 pictures, turned, slanted, blurred, noisy and in a shadow, and random pictures in which nothing may be found; the codes in
+`tests/barcodes.py` (natively) lays codes into 406 pictures, one or many in each, turned, slanted, blurred, noisy and in a shadow, and random pictures in which nothing may be found; the codes in
 `tests/fixtures/barcodes.txt` were made by other programs. `apps/CheckVision` and `apps/CheckVisionSwift` go through the API in the runner.

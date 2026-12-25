@@ -72,15 +72,20 @@ static bool read_message(ApxCode *c, const uint8_t *bits, int count) {
   static const char MIX[28] = {0, ' ', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 27, 28, 29, 30, 31, '@', '\\', '^', '_', '`', '|', '~', 127};
   Bits b = {bits, count, 0};
   int set = UPPER, shift = -1, charset = 0;
-  bool first = true;
-  for (;; first = false) {
+  for (;;) {
+    // The filling, less than a word of ones. It looks like the beginning of 31 bytes when a word has 12 bits.
+    if (count - b.at < 12) {
+      int ones = b.at;
+      while (ones < count && bits[ones]) ones++;
+      if (ones == count) return true;
+    }
     int now = shift >= 0 ? shift : set, v = take(&b, now == DIGIT ? 4 : 5);
     shift = -1;
     if (v < 0) return true;
     if (now != PUNCT && now != DIGIT && v == 31) {  // bytes
       int n = take(&b, 5);
       if (!n) n = (n = take(&b, 11)) < 0 ? -1 : n + 31;
-      if (n < 0) return true;  // nothing but filling is this short
+      if (n < 0) return true;
       for (int i = 0; i < n; i++) {
         int byte = take(&b, 8);
         if (byte < 0) return false;
@@ -119,7 +124,7 @@ static bool read_message(ApxCode *c, const uint8_t *bits, int count) {
           int n = take(&b, 3);
           if (n < 0) return true;
           if (n == 7) return false;
-          if (!n && first) c->gs1 = true;
+          if (!n && !c->length && !c->gs1) c->gs1 = true;  // before everything else
           else if (!n) apx_code_put(c, charset, "\x1d", 1);
           for (int k = charset * !n; n > 0; n--) {
             int d = take(&b, 4);
@@ -276,14 +281,14 @@ void apx_scan_aztec(ApxScan *s) {
   float *edge = malloc(((size_t)s->w + 2) * sizeof *edge);
   if (!edge) abort();
   int tries = 0;
-  for (int row = 0; row < s->h && tries < 400; row += s->h / 1500 + 1) {
+  for (int row = 0; row < s->h && tries < 4000; row += s->h / 1500 + 1) {
     const float *line = s->dark + (long)row * s->w;
     int n = 0;
     for (int x = 0; x <= s->w; x++) {
       float a = x ? line[x - 1] : -64, b = x < s->w ? line[x] : -64;
       if ((a > 0) != (b > 0)) edge[n++] = (float)x - 0.5f + a / (a - b);
     }
-    for (int i = 1; i + 7 < n && tries < 400; i += 2) {  // begins with a light stripe
+    for (int i = 1; i + 7 < n && tries < 4000; i += 2) {  // begins with a light stripe
       if (!stripes(edge, i)) continue;
       double x = (edge[i + 3] + edge[i + 4]) / 2, y = row + 0.5, size = edge[i + 7] - edge[i];
       if (apx_scan_covered(s, APX_CODE_AZTEC, x, y) || !upright(s, x, &y, size)) continue;
