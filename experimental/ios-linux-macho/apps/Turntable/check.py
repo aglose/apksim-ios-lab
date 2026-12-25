@@ -88,11 +88,22 @@ def queues(app):
 def sleeps(app):
     press(app, "Play")
     app.wait_text("Pause")
+    place = rect(app, "Sleep Timer")
     press(app, "Sleep Timer")
     time.sleep(1)
-    press(app, "In 3 Seconds")
-    app.wait_text(re.compile(r"^0:0\d$"))
-    app.wait_text("Play", 8)
+    press(app, "In 10 Seconds")
+
+    def left():
+        """What the button says where it said Sleep Timer: the place in the piece is a time like it, elsewhere."""
+        for n in app.nodes():
+            m = re.match(r"0:(\d\d)$", n.text or n.desc)
+            if m and n.rect[1] < place[3] and place[1] < n.rect[3] and n.rect[0] < place[2] and place[0] < n.rect[2]:
+                return int(m[1])
+    first = app.wait_for("the time that is left", left)
+    app.expect(first <= 10, f"more than was chosen: {first}")
+    app.no_text("Sleep Timer")
+    app.wait_for("less time left", lambda: (left() or first) < first)
+    app.wait_text("Play", 20)
     app.settle()
     app.wait_text("Sleep Timer")
     w, h = app.pixels()[:2]

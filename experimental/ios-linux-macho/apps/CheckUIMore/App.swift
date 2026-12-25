@@ -47,6 +47,6 @@ struct Pages: View {
         VStack(spacing: 4) { Text("page \(page)"); ForEach(Self.names, id: \.self) { n in Button(n) { page = n } } }
       }
     }
-    .onOpenURL { page = $0.host ?? "none" }
+    .onOpenURL { if $0.host == "leave" { NotificationCenter.default.post(name: Leaving.leave, object: nil) } else { page = $0.host ?? "none" } }
   }
 }

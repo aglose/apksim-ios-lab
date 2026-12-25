@@ -48,8 +48,13 @@ protocol ChatService: Sendable {
     func send(_ content: ChatMessage.Content, to room: Room.ID) async
 }
 
-/// Everything happens in the process: the others answer to what is sent.
+/// Everything happens in the process: the others answer to what is sent. As long as there is a file `wait` in Documents, nobody does,
+/// and nothing older comes: so that check.py can look at the app meanwhile, however slow the machine is.
 actor LocalChatService: ChatService {
+    private let wait = URL.documentsDirectory.appending(path: "wait")
+    private func others(after delay: Duration) async throws {
+        repeat { try await Task.sleep(for: delay) } while FileManager.default.fileExists(atPath: wait.path)
+    }
     private var listeners: [UUID: AsyncStream<ChatEvent>.Continuation] = [:]
     private var nextID = 1000
     private let start = Date(timeIntervalSince1970: 1_767_258_000)
@@ -72,7 +77,7 @@ actor LocalChatService: ChatService {
     private func emit(_ event: ChatEvent) { listeners.values.forEach { $0.yield(event) } }
 
     func history(of room: Room.ID, before id: ChatMessage.ID?) async throws -> [ChatMessage] {
-        try await Task.sleep(for: .milliseconds(150))
+        try await others(after: .milliseconds(150))
         let end = id ?? 60
         guard end > 0, end <= 60 else { return [] }
         return (max(0, end - 20)..<end).map { i in
@@ -95,7 +100,7 @@ actor LocalChatService: ChatService {
         try? await Task.sleep(for: .milliseconds(200))
         emit(.status(sent.id, room: room, .delivered))
         emit(.typing("Iris", room: room))
-        try? await Task.sleep(for: .milliseconds(700))
+        try? await others(after: .milliseconds(700))
         emit(.typing(nil, room: room))
         emit(.status(sent.id, room: room, .read))
         nextID += 1

@@ -1,4 +1,5 @@
 """Parlor: a chat. Older messages come above what is read, new ones at the end; the keyboard, reactions, attachments."""
+import contextlib
 import re
 
 ARGS = ["--locale", "en_US"]
@@ -11,6 +12,17 @@ def lines(app):
 
 def field(app):
     return next(n for n in app.nodes() if n.role == "EditText")
+
+
+@contextlib.contextmanager
+def waiting(app):
+    """The others neither answer nor send anything older meanwhile."""
+    wait = app.data / "Documents" / "wait"
+    wait.touch()
+    try:
+        yield
+    finally:
+        wait.unlink()
 
 
 def reads(app):
@@ -40,6 +52,22 @@ def stands(app):
     app.wait_text("59: The ending is worth it.")
     app.expect(max(lines(app)) == 59, f"not at the end: {lines(app)}")
 
+    def waits():
+        """That older ones are on their way is on the screen."""
+        return any((n.text or n.desc) == "In progress" and n.rect[3] > 206 for n in app.nodes())
+    for _ in range(2):  # twice twenty come
+        with waiting(app):
+            app.wait_for("the first message", lambda: app.cmd("swipe 400 500 400 900") and app.settle() and waits())
+            app.settle()
+            before = lines(app)
+        app.wait_for("the older ones", lambda: not waits())
+        app.settle()
+        after = lines(app)
+        app.expect(before and all(abs(after.get(n, 0) - y) <= 2 for n, y in before.items()), f"what is read moved: {before}, then {after}")
+    app.tap_text("Latest")
+    app.wait_text("59: The ending is worth it.")
+    app.no_text("Latest")
+
 
 def writes(app):
     app.tap_node(field(app))
@@ -49,9 +77,10 @@ def writes(app):
     app.expect(lines(app)[59] < before[1], "the last message is behind the field")
     app.type("I like the sea")
     app.wait_text("Send")
-    app.cmd("tap-text Send")  # without waiting for a still screen: the next line is there for less than a second
-    app.wait_text("Iris is typing")
-    app.wait_text("I like the sea")
+    with waiting(app):
+        app.tap_text("Send")
+        app.wait_text("Iris is typing")
+        app.wait_text("I like the sea")
     app.wait_text("You said 4 words.")
     app.no_text("Iris is typing")
     app.expect(app.wait_text("You said 4 words.").rect[3] < field(app).rect[1], "the answer is behind the field")
@@ -85,9 +114,11 @@ def leaves(app):
     app.tap_node(field(app))
     app.type("Are you there?")
     app.wait_text("Send")
-    app.cmd("tap-text Send")  # and out of the room before the answer
-    app.cmd("back")
-    app.settle()
+    with waiting(app):
+        app.tap_text("Send")  # and out of the room before the answer
+        app.cmd("back")
+        app.settle()
+        app.wait_text("Iris is typing")  # in the list of rooms
     app.wait_text("1 unread")
     app.wait_text("Good question.")
     app.tap_text("Garden Club")

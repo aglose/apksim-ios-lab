@@ -83,7 +83,7 @@ struct NowPlayingView: View {
             }
             Spacer()
             Menu {
-                Button("In 3 Seconds") { player.sleep(after: .seconds(3)) }
+                Button("In 10 Seconds") { player.sleep(after: .seconds(10)) }
                 Button("In an Hour") { player.sleep(after: .seconds(3600)) }
                 Button("Never") { player.sleep(after: nil) }
             } label: {

@@ -52,8 +52,9 @@ struct Providers: View {
   }
 }
 
-/// Whatever is in use here when the button below is reached by a timer is taken out in that moment.
+/// Whatever is in use here is taken out when check.py says so.
 struct Leaving: View {
+  static let leave = Notification.Name("leave")
   enum Kind: String, CaseIterable { case menu, picker, dates, field, search, alert, dialog, sheet, popover, list, hold }
   @State private var kind: Kind?
   @State private var rounds = 0
@@ -61,11 +62,12 @@ struct Leaving: View {
     VStack(spacing: 6) {
       Text("rounds \(rounds)")
       ForEach(Kind.allCases, id: \.self) { k in
-        Button("with \(k.rawValue)") { kind = k; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { kind = nil; rounds += 1 } }
+        Button("with \(k.rawValue)") { kind = k }
       }
       if let kind { Used(kind: kind) }
       Spacer()
     }
+    .onReceive(NotificationCenter.default.publisher(for: Self.leave)) { _ in kind = nil; rounds += 1 }
   }
 }
 struct Used: View {
@@ -81,7 +83,7 @@ struct Used: View {
       case .menu: Menu("the menu") { Button("one") {}; Menu("more") { Button("two") {} } }
       case .picker: Picker("the picker", selection: $choice) { ForEach(0 ..< 3) { Text("choice \($0)") } }.pickerStyle(.wheel)
       case .dates: DatePicker("the day", selection: $day)
-      case .field: TextField("the field", text: $text).focused($isTyping).onAppear { isTyping = true }.toolbar { ToolbarItemGroup(placement: .keyboard) { Button("over") {} } }
+      case .field: NavigationStack { TextField("the field", text: $text).focused($isTyping).onAppear { isTyping = true }.toolbar { ToolbarItemGroup(placement: .keyboard) { Button("over") {} } } }
       case .search: NavigationStack { Text("page").searchable(text: $text, isPresented: $isOn).toolbar { Button("tool") {} } }
       case .alert: Text("page").alert("an alert", isPresented: $isOn) { TextField("in it", text: $text); Button("fine") {} }
       case .dialog: Text("page").confirmationDialog("a dialog", isPresented: $isOn, titleVisibility: .visible) { Button("fine") {} }

@@ -449,22 +449,24 @@ def providers(app):
 def leaving(app):
     """What is used when it goes takes nothing with it, and leaves nothing behind that takes the touches."""
     page(app, "Leaving")
-    kinds = ("menu", "picker", "dates", "field", "search", "alert", "dialog", "sheet", "popover", "list", "hold")
-    for n, kind in enumerate(kinds):
+    # What is on the screen of each, and whether a finger is on it when it goes.
+    kinds = {"menu": ("the menu", True), "picker": ("choice 1", True), "dates": ("the day", False), "field": ("over", False),
+             "search": ("Cancel", False), "alert": ("an alert", False), "dialog": ("a dialog", False), "sheet": ("a sheet", False),
+             "popover": ("a popover", False), "list": ("line 0", True), "hold": ("held", True)}
+    for n, (kind, (shown, held)) in enumerate(kinds.items()):
         app.wait_text(f"rounds {n}")
         app.settle()
         x, y = middle(app, "with " + kind)
         app.cmd(f"tap {x} {y}")
-        held = {"menu": "the menu", "list": "line 0", "hold": "held", "picker": "choice 1"}.get(kind)
+        there = middle(app, shown)  # and no waiting for a still screen: a sheet is on its way in
         if held:
-            n_ = next((n for n in app.nodes() if held in (n.text, n.desc)), None)
-            if n_:
-                app.cmd(f"touch down {(n_.rect[0] + n_.rect[2]) // 2} {(n_.rect[1] + n_.rect[3]) // 2}")
+            app.cmd("touch down %d %d" % there)
+        app.cmd("open checkuimore://leave")
         app.wait_text(f"rounds {n + 1}")
         if held:
             app.cmd(f"touch cancel {x} {y}")
         app.settle()
-        for gone in ("the menu", "one", "an alert", "a dialog", "a sheet", "a popover", "line 0", "held", "in it", "Cancel", "over"):
+        for gone in (shown, "the menu", "one", "an alert", "a dialog", "a sheet", "a popover", "line 0", "held", "in it", "Cancel", "over"):
             app.no_text(gone)
 
 
@@ -654,14 +656,19 @@ def count(app, n):
 def split(app):
     app.relaunch("--device", "iPad")
     page(app, "Split")
+    a, b, c, d = app.wait_text("the detail").rect
+    wide, high = c - a, d - b
+    app.expect(wide > 2 * high, f"the words are on one line: {wide} by {high}")
     app.tap_text("inspect")
     app.wait_text("inspected")
     app.settle()
     app.shot("split")
     detail = app.wait_text("the detail").rect
-    app.expect(detail[2] > detail[0], f"three columns leave no room beside the inspector, but the content keeps its width: {detail}")
+    app.expect(detail[2] - detail[0] >= wide and detail[3] - detail[1] <= high,
+               f"three columns leave no room beside the inspector, but the content keeps its width: {detail}, needs {wide} by {high}")
     app.tap_text("fewer")
     app.settle()
     app.shot("split-two")
     detail, own = app.wait_text("the detail").rect, app.wait_text("inspected").rect
     app.expect(detail[2] <= own[0], f"side by side: {detail}, {own}")
+    app.expect(detail[2] - detail[0] >= wide and detail[3] - detail[1] <= high, f"on one line: {detail}, needs {wide} by {high}")
