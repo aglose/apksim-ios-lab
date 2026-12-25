@@ -16,7 +16,8 @@ public struct FetchDescriptor<T: PersistentModel> {
     }
 }
 
-public class ModelContext {
+public class ModelContext: Equatable {
+    public static func == (a: ModelContext, b: ModelContext) -> Bool { a === b }
     public static let willSave = Notification.Name("SwiftData.ModelContext.willSave")
     public static let didSave = Notification.Name("SwiftData.ModelContext.didSave")
     // For the SwiftUI overlay. Re-fetch on this signal to include pending edits.
