@@ -7,6 +7,10 @@ struct CheckUIMoreApp: App {
 }
 
 struct Pages: View {
+  private static let names = [
+    "Cells", "Grid", "Fields", "Chat", "Bottom", "Ignores", "Long", "Scopes", "Effects", "Keys", "Phases", "Rows", "Offered", "Menus",
+    "Title", "Sets", "Suggest", "Split", "Focused", "Scoped", "Unseen", "Values", "Documents", "Files", "Providers", "Leaving"
+  ]
   @State private var page = "none"
   var body: some View {
     Group {
@@ -37,7 +41,9 @@ struct Pages: View {
       case "Files": Files()
       case "Providers": Providers()
       case "Leaving": Leaving()
-      default: Text("page \(page)")
+      default:
+        // Named here too, so that random taps (tests/monkey.py) get to them.
+        VStack(spacing: 4) { Text("page \(page)"); ForEach(Self.names, id: \.self) { n in Button(n) { page = n } } }
       }
     }
     .onOpenURL { page = $0.host ?? "none" }

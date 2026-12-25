@@ -23,19 +23,22 @@ def fills(app):
             app.expect(got == wanted, f"red at the left and the right of {name}: {got}")
 
     look([True, False])
-    a, b, _, d = app.find("symbol").rect
 
-    def halves():
+    def half(name):
         """How much red is in the left and in the right half of the symbol."""
+        a, b, _, d = app.find(name).rect
         sides = [app.region(a + (110 + x) * scale, b, a + (210 + x) * scale, d) for x in (0, 100)]
         return [sum(n for (r, g, *_), n in s.items() if r > 150 and g < 120) for s in sides]
 
+    def halves():
+        return half("symbol") + half("word")
+
     before = halves()
-    app.expect(abs(before[0] - before[1]) > 50, f"a symbol that is not the same in a mirror: {before}")
+    app.expect(abs(before[0] - before[1]) > 50 and abs(before[2] - before[3]) > 50, f"symbols that are not the same in a mirror: {before}")
     app.tap_text("Turn")
     look([False, True])
     after = halves()
-    app.expect(all(abs(x - y) < 50 for x, y in zip(after, before[::-1])), f"a symbol that points forward has turned: {before} {after}")
+    app.expect(all(abs(x - y) < 50 for x, y in zip(after, (before[1], before[0], before[3], before[2]))), f"symbols that point forward have turned: {before} {after}")
     app.tap_text("Turn")
     look([True, False])
     app.expect(halves() == before, "and back")

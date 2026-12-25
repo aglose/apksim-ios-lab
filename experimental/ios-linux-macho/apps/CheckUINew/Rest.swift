@@ -69,7 +69,7 @@ struct Finding: View {
       VStack(spacing: 20) {
         Text("in \(place.map { "\($0)" } ?? "none")")
         Button("find") { place = .search }
-        Button("select") { selection = TextSelection(range: text.startIndex ..< text.index(text.startIndex, offsetBy: 3)) }
+        Button("select") { selection = TextSelection(range: text.startIndex ..< (text.index(text.startIndex, offsetBy: 3, limitedBy: text.endIndex) ?? text.endIndex)) }
         Button("stop") { place = nil }
       }
       .navigationTitle("Kinds")

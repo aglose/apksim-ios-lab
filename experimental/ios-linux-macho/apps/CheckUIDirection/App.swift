@@ -8,6 +8,9 @@ struct CheckUIDirectionApp: App {
   var body: some Scene { WindowGroup { Pages() } }
 }
 struct Pages: View {
+  private static let names = [
+    "Fills", "Leaves", "Around", "Digits", "Rows", "Tabs", "Points"
+  ]
   @State private var page = "none"
   var body: some View {
     Group {
@@ -19,7 +22,9 @@ struct Pages: View {
       case "Rows": Rows()
       case "Tabs": Bars()
       case "Points": Points()
-      default: Text("page \(page)")
+      default:
+        // Named here too, so that random taps (tests/monkey.py) get to them.
+        VStack(spacing: 4) { Text("page \(page)"); ForEach(Self.names, id: \.self) { n in Button(n) { page = n } } }
       }
     }
     .onOpenURL { page = $0.host ?? "none" }
@@ -41,6 +46,7 @@ struct Fills: View {
       row("progress") { ProgressView(value: 0.5).tint(.red) }
       row("gauge") { Gauge(value: 0.5) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity).tint(.red) }
       row("symbol") { Image(systemName: "rectangle.portrait.and.arrow.forward").resizable().foregroundStyle(.red) }
+      row("word") { Text(Image(systemName: "rectangle.portrait.and.arrow.forward")).font(.system(size: 26)).foregroundStyle(.red) }
     }
   }
   /// The name stays where it is; what is beside it is 200 wide and begins 110 further on.
