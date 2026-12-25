@@ -247,7 +247,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   private(set) var dragFrom = CGPoint.zero, velocity: CGVector?
   private func change(_ p: ScrollPhase) {
     if p == phase { return }
-    if p == .interacting { dragFrom = ui.offset; velocity = nil }
+    if p == .interacting { dragFrom = ui.offset; velocity = nil; wanted = nil }        // the finger has it now: no way back to what the app asked for
     let was = phase
     phase = p
     for h in hooks { h.phase(self, was, p) }
@@ -257,11 +257,11 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     isShifting = true; defer { isShifting = false }
     ui.shift(vertical ? CGPoint(x: 0, y: by) : CGPoint(x: by, y: 0))
   }
-  /// What is visible of a container inside, along an axis and in its own coordinates.
-  func visible(in n: _ApxNode, vertical: Bool) -> ClosedRange<CGFloat> {
+  /// What is visible of a container inside that stands at `at`, along an axis and in its own coordinates.
+  func visible(from at: CGPoint, vertical: Bool) -> ClosedRange<CGFloat> {
     let z = isPlaced ? ui.frame.size : context.host.bounds().size
     guard axes.contains(vertical ? .vertical : .horizontal) else { return -1e9 ... 1e9 }
-    let at = origin(of: n), o = isPlaced ? ui.offset : CGPoint(x: 0, y: 0)
+    let o = isPlaced ? ui.offset : CGPoint(x: 0, y: 0)
     let from = vertical ? o.y - at.y : o.x - at.x
     return from ... from + (vertical ? z.height : z.width)
   }

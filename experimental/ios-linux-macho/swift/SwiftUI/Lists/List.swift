@@ -210,7 +210,8 @@ final class _ApxListRows: _ApxRowsNode {
   // MARK: Sections. UNDOCUMENTED: the distances
 
   private func spacing(_ s: _ApxRowSection) -> CGFloat {
-    let own = (s.rows.first ?? s.header.first).flatMap { $0.isMade ? $0.wraps.isEmpty ? nil : parts($0, .row).first?.trait(ListSectionSpacingTraitKey.self) : nil }
+    // Asked for as what it is: what `parts` makes for a slot stays.
+    let own = (s.rows.first ?? s.header.first).flatMap { $0.isMade && !$0.wraps.isEmpty ? parts($0, s.rows.isEmpty ? .header : .row).first?.trait(ListSectionSpacingTraitKey.self) : nil }
     return ((own ?? nil) ?? context.environment.listSectionSpacing)?.points ?? (style.isGrouped ? 35 : 0)
   }
   override func gap(before s: _ApxRowSection, isFirst: Bool) -> CGFloat {

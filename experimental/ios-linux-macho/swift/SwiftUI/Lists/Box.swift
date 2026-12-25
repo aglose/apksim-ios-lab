@@ -112,6 +112,22 @@ final class _ApxScrollBox: _ApxView {
   func jump(to p: CGPoint) { if p != offset { offset = p; moved() } }
   func shift(_ d: CGPoint) { offset = CGPoint(x: offset.x + d.x, y: offset.y + d.y); moved() }
   func flash() {}
-  func scroll(to p: CGPoint) { changed(.animating); jump(to: p); changed(.idle); rested() }
+  /// Without the kit's animation it is there at once, unless a test stops it on its way.
+  nonisolated(unsafe) static var stops = false
+  func scroll(to p: CGPoint) {
+    changed(.animating)
+    if Self.stops { jump(to: CGPoint(x: (offset.x + p.x) / 2, y: (offset.y + p.y) / 2)); return }
+    jump(to: p); changed(.idle); rested()
+  }
+}
+extension _ApxTestWindow {
+  /// Animated scrolls come half the way, and stay there until `drag`.
+  public static var scrollsStop: Bool { get { _ApxScrollBox.stops } set { _ApxScrollBox.stops = newValue } }
+  /// A finger moves the content of the first scroll view, and lets go.
+  public func drag(_ by: CGFloat) {
+    func find(_ v: _ApxView) -> _ApxScrollBox? { v as? _ApxScrollBox ?? v.subviews.lazy.compactMap(find).first }
+    guard let b = find(v) else { return }
+    b.changed(.interacting); b.jump(to: CGPoint(x: b.offset.x, y: b.offset.y - by)); b.changed(.idle); b.rested(); turn()
+  }
 }
 #endif

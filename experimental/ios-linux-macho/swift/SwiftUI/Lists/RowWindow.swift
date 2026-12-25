@@ -72,12 +72,15 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
     return _apxTracks(look.items, w, look.vertical ? look.horizontal : nil)
   }
   func parts(_ s: _ApxSlot, _ p: _ApxPart) -> [_ApxNode] { s.elements(stamp) { [unowned self] in self.around($0, $1, p) } }
+  /// Where it was in the scroll view, which has not moved since: while it is measured after a change it has no place.
+  private var seat: (at: CGPoint, width: CGFloat)?
   /// From the leading side, as all is counted here; only `put` and `rect` turn it round for a layout from right to left.
   func visible() -> ClosedRange<CGFloat> {
     guard let scroll else { return -1e9 ... 1e9 }
-    let v = scroll.visible(in: self, vertical: look.vertical)
-    guard !look.vertical, scroll.isTurned, scroll.isPlaced, let r = frame else { return v }
-    return r.width - v.upperBound ... r.width - v.lowerBound
+    if let r = frame { seat = (scroll.origin(of: self), r.width) }
+    let v = scroll.visible(from: seat?.at ?? .zero, vertical: look.vertical)
+    guard !look.vertical, scroll.isTurned, scroll.isPlaced, let w = seat?.width else { return v }
+    return w - v.upperBound ... w - v.lowerBound
   }
 
   /// Goes through all lines, and makes and measures those that are visible. The others count with the size that they had, or the average.

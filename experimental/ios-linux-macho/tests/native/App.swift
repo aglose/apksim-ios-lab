@@ -515,6 +515,42 @@ func rowsOnDemand() {
   w.tap("to0"); expect(w.texts.contains("r0 1"), true, "the state is kept out of sight"); expect(w.texts.contains("r500 0"), false)
   bodies = 0; w.tap("drop"); expect(w.texts.contains("r1 0"), false); expect(w.texts.contains("r0 1"), true); expect(bodies < 5, true, "\(bodies) bodies for one row that goes")
 }
+struct UnderHead: View {
+  @State var n = 1000
+  var body: some View {
+    ScrollViewReader { p in
+      VStack(spacing: 0) {
+        Button(action: { p.scrollTo("list", anchor: .top) }) { Text(verbatim: "down") }
+        Button(action: { n += 1 }) { Text(verbatim: "more") }
+        ScrollView { VStack(spacing: 0) { Text(verbatim: "head").frame(height: 500); LazyVStack(spacing: 0) { ForEach(0 ..< n, id: \.self) { i in Text(verbatim: "k\(columns(i))") } }.id("list") } }
+      }
+    }
+  }
+}
+func underHead() {
+  let w = _ApxTestWindow(UnderHead())
+  w.tap("down"); expect([w.texts.contains("k0"), w.texts.contains("k97")], [true, true])
+  columnsMade = []; w.tap("more"); expect(columnsMade.max()! < 200, true, "only rows in sight are made, not row \(columnsMade.max()!)")
+}
+func grabbed() {
+  let w = _ApxTestWindow(Asks())
+  func first() -> Int { Int(w.texts.filter { $0.hasPrefix("r") }[0].dropFirst(1).split(separator: " ")[0])! }
+  _ApxTestWindow.scrollsStop = true; defer { _ApxTestWindow.scrollsStop = false }
+  w.tap("n0"); w.tap("to500"); w.wait(0.1); let way = first(); expect(way > 100 && way < 400, true, "on its way, at \(way)")
+  w.drag(-20); w.wait(1); expect(first(), way + 20, "the finger took it"); w.tap("n1"); expect(first(), way + 20, "and nothing takes it back")
+}
+struct Asks: View {
+  @State var n = 0
+  var body: some View {
+    ScrollViewReader { p in
+      VStack(spacing: 0) {
+        Button(action: { withAnimation { p.scrollTo(500, anchor: .top) } }) { Text(verbatim: "to500") }
+        Button(action: { n += 1 }) { Text(verbatim: "n\(n)") }
+        ScrollView { LazyVStack(spacing: 0) { ForEach(0 ..< 1000 + n, id: \.self) { i in Text(verbatim: "r\(i) ") } } }
+      }
+    }
+  }
+}
 func lazyPlaces() {
   let h = _ApxTestWindow(Heads()); h.size = CGSize(width: 40, height: 1000); h.turn()
   expect(h.texts, ["c00", "c01", "F0", "c10", "c11", "F1", "c20", "c21", "F2", "H0", "H1", "H2"], "pinned headers are in front")
@@ -532,11 +568,13 @@ struct FromTheRight: View {
         Button(action: { p.scrollTo(50) }) { Text(verbatim: "to50") }
         Button(action: { p.scrollTo(0) }) { Text(verbatim: "to0") }
         Button(action: { n = 200 }) { Text(verbatim: "more") }
-        ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(0 ..< n, id: \.self) { i in Text(verbatim: "k\(i)").frame(width: 10) } } }
+        ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(0 ..< n, id: \.self) { i in Text(verbatim: "k\(columns(i))").frame(width: 10) } } }
       }
     }.environment(\.layoutDirection, .rightToLeft)
   }
 }
+nonisolated(unsafe) var columnsMade: Set<Int> = []
+func columns(_ i: Int) -> Int { columnsMade.insert(i); return i }
 /// A row of columns from right to left begins at its right end, where the first ones are made.
 func turned() {
   let w = _ApxTestWindow(FromTheRight())
@@ -545,6 +583,8 @@ func turned() {
   w.tap("to50"); expect(has("k0", "k50", "k99"), [false, true, false], "scrolled to it")
   w.tap("more"); expect(has("k0", "k50", "k149", "k199"), [false, true, false, false], "more at the end moves nothing")
   w.tap("to0"); expect(has("k0", "k50"), [true, false], "and back")
+  let v = _ApxTestWindow(FromTheRight());
+  v.tap("to50"); v.tap("to0"); columnsMade = []; v.tap("more"); expect(v.texts.contains("k0"), true); expect(columnsMade.max()! < 60, true, "with more columns only those in sight are made, not \(columnsMade.sorted())")
 }
 
 @main struct Main {
@@ -554,7 +594,7 @@ func turned() {
       ("observation", observation), ("observation in closures", observationInClosures),
       ("observation from threads", observationFromThreads), ("observation memory", observationMemory), ("actions", actions), ("receiving", receiving), ("tasks", tasks), ("threads", threads), ("structure", structure), ("variadic", variadic),
       ("preferences", preferences), ("layout", layout), ("buttons", buttons), ("texts", texts),
-      ("rows on demand", rowsOnDemand), ("lazy places", lazyPlaces), ("from right to left", turned),
+      ("rows on demand", rowsOnDemand), ("lazy places", lazyPlaces), ("from right to left", turned), ("under a heading", underHead), ("a grabbed scroll", grabbed),
       ("curves", curves), ("animation", animation), ("completion", completion), ("animated values", animatedValues), ("transitions", transitions), ("matched", matched),
       ("phases", phases), ("keyframes", keyframes),
     ] + layoutTests
