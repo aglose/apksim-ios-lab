@@ -7,16 +7,40 @@ import CoreGraphics
 // MARK: Actions
 
 /// A section, and the actions that stand after its rows. Outside a container that knows sections: after all of it.
-final class _ApxSectionActionsNode: _ApxNode {}
+/// Around several sections each has actions of its own, as with any modifier around several views. Its children: the content, the first actions, and those of the others.
+final class _ApxSectionActionsNode: _ApxNode {
+  /// Whose actions a child is: a section's, or those of the views before, between or after sections, which are one too.
+  private struct Owner { weak var section: _ApxNode?; var loose: Int?; var isUsed = true }
+  private var owners: [Owner?] = [nil], actions = AnyView(EmptyView())
+  override var elements: [_ApxNode] { children.prefix(2).flatMap(\.elements) }
+  func show(_ a: AnyView, _ content: _ApxNode) {
+    actions = a
+    let was = children, now = [content] + (was.isEmpty ? [AnyView._apxNode(a, nil, context)] : was.dropFirst().map { AnyView._apxNode(a, $0, context) })
+    if was.count != now.count || !zip(was, now).allSatisfy({ $0 === $1 }) { children = now; sizeChanged(); viewsChanged() }
+  }
+  /// A container that knows sections asks for them one after the other, and says when it has them all.
+  func actions(of section: _ApxNode?, loose: Int = 0) -> _ApxNode {
+    let is_ = { (o: Owner?) -> Bool in if let o { if let section { return o.section === section }; return o.loose == loose }; return false }
+    let i = owners.firstIndex(where: is_) ?? owners.firstIndex { $0 == nil } ?? owners.count, new = Owner(section: section, loose: section == nil ? loose : nil)
+    if i == owners.count { owners.append(new); children.append(AnyView._apxNode(actions, nil, context)) } else { owners[i] = new }
+    return children[i + 1]
+  }
+  func hasAll() {
+    var now = children, all = owners
+    for i in owners.indices.reversed() where owners[i].map({ !$0.isUsed && $0.section?.isAlive != true }) ?? false {
+      if i == 0 { now[1] = AnyView._apxNode(actions, nil, context); all[0] = nil } else { now.remove(at: i + 1); all.remove(at: i) }
+    }
+    let isOther = now.count != children.count || now[1] !== children[1]
+    owners = all.map { o in var o = o; o?.isUsed = false; return o }
+    if isOther { children = now }
+  }
+}
 struct _ApxSectionActions: ViewModifier {
   typealias Body = Never
   let actions: AnyView
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    let n = old as? _ApxSectionActionsNode ?? _ApxSectionActionsNode(cx), was = n.children
-    n.context = cx
-    let now = [C._apxNode(c, was.first, cx), AnyView._apxNode(m.actions, was.last, cx)]
-    if was.isEmpty || !zip(was, now).allSatisfy({ $0 === $1 }) { n.children = now; n.sizeChanged(); n.viewsChanged() }
-    return n
+    let n = old as? _ApxSectionActionsNode ?? _ApxSectionActionsNode(cx)
+    n.context = cx; n.show(m.actions, C._apxNode(c, n.children.first, cx)); return n
   }
 }
 extension View {
@@ -105,6 +129,8 @@ final class _ApxSectionIndex: UIView {
     let i = min(max(Int(((p.y - top) / pitch).rounded(.down)), 0), letters.count - 1)
     if i != last { last = i; picked(i) }
   }
+  /// A finger that goes along the letters scrolls nothing: neither the list nor what that is in. Asked of the view that is touched, also before it has heard of the touch.
+  override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !(g is UIPanGestureRecognizer) || g is UIScreenEdgePanGestureRecognizer }
   override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { last = -1; touch(t) }
   override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { touch(t) }
   override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {}

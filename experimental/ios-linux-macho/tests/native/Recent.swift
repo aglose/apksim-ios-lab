@@ -23,6 +23,40 @@ func sectionActions() {
   expect(w.texts, ["n2", "h", "a", "f", "add", "more2", "2 2", "one", "two2", "b", "c", "1 0", "d"])
 }
 
+/// In containers that know sections, wherever the actions stand: each section has its own.
+private struct Sectioned: View {
+  @State var both = true
+  @State var n = 0
+  private var button: some View { Counts() }
+  private struct Counts: View { @State private var n = 0; var body: some View { Button { n += 1 } label: { word("add\(n)") } } }
+  var body: some View {
+    VStack(spacing: 0) {
+      Button { both.toggle() } label: { word("less") }; Button { n += 1 } label: { word("n") }
+      ScrollView { LazyVStack(spacing: 0) {
+        Group { Section { word("a") } header: { word("A") }; if both { Section { word("b") } header: { word("B") } } }.sectionActions { button; word("\(n)") }
+      } }
+    }
+  }
+}
+func actionsInRows() {
+  func texts(_ v: some View) -> [String] { _ApxTestWindow(ScrollView { v }).texts }
+  expect(texts(LazyVStack(spacing: 0) { ForEach(0 ..< 2) { word("r\($0)") }.sectionActions { word("add") }; word("z") }), ["r0", "r1", "add", "z"], "no section around")
+  expect(texts(LazyVStack(spacing: 0) { Section { ForEach(0 ..< 2) { word("r\($0)") }.sectionActions { word("add") } } header: { word("h") } footer: { word("f") } }), ["r0", "r1", "add", "f", "h"], "within one, whose header is put on last")
+  expect(texts(LazyVGrid(columns: [GridItem(.fixed(9))], spacing: 0) { ForEach(0 ..< 2) { word("r\($0)") }.sectionActions { word("add") } }), ["r0", "r1", "add"], "in a grid")
+  expect(texts(LazyVStack(spacing: 0) { Section { word("a") }.sectionActions { Section { word("own") } } }), ["a", "own"], "a section among the actions is one after it")
+  // Two at different places, each with a state of its own.
+  let w = _ApxTestWindow(Sectioned()); func rows() -> [String] { Array(w.texts.dropFirst(2)) }
+  expect(rows().sorted(), ["0", "0", "A", "B", "a", "add0", "add0", "b"])
+  expect(Set(w.screen.filter { $0.contains("add0") }).count, 2, "at two places")
+  w.tap("add0"); expect(rows().filter { $0.hasPrefix("add") }, ["add1", "add0"], "the first one was pressed")
+  w.tap("n"); expect(rows().filter { $0 == "1" }.count, 2, "both are brought up to date"); expect(rows().filter { $0.hasPrefix("add") }, ["add1", "add0"], "and keep their state")
+  w.tap("less"); expect(rows().filter { $0.hasPrefix("add") }, ["add1"])
+  w.tap("less"); expect(rows().filter { $0.hasPrefix("add") }, ["add1", "add0"], "a new section, new actions")
+  // The same in what an app makes of sections itself.
+  let g = _ApxTestWindow(VStack(spacing: 0) { Group(sections: Group { Section { word("a") }; Section { word("b") } }.sectionActions { word("add") }) { all in ForEach(all) { s in s.content; s.actions } } })
+  expect(g.texts, ["a", "add", "b", "add"]); expect(Set(g.screen.filter { $0.hasPrefix("add") }).count, 2, "at two places")
+}
+
 func corners() {
   expect(Edge.Corner.Set.top.contains(.topTrailing), true); expect(Edge.Corner.Set.top.contains(.bottomLeading), false)
   expect(Edge.Corner.Set.top.union(.bottom), .all); expect(Edge.Corner.Set.leading.intersection(.top), .topLeading)
@@ -74,4 +108,4 @@ func timeFormats() {
   expect(_ApxTestWindow(Text(start, format: .stopwatch(startingAt: start))).texts, ["00:00.00"], "a value that stands still")
 }
 
-let recentTests: [(String, () -> Void)] = [("section actions", sectionActions), ("corners", corners), ("geometry groups", groups), ("labels", labels), ("time formats", timeFormats)]
+let recentTests: [(String, () -> Void)] = [("section actions", sectionActions), ("actions in rows", actionsInRows), ("corners", corners), ("geometry groups", groups), ("labels", labels), ("time formats", timeFormats)]

@@ -77,24 +77,25 @@ public struct SectionCollection: RandomAccessCollection {
   public var endIndex: Int { all.count }
   public subscript(index: Int) -> SectionConfiguration { all[index] }
   init(_ root: _ApxNode) {
-    var loose: [_ApxNode] = []
+    var loose: [_ApxNode] = [], owners: [_ApxNode?] = []
     func flush() {
       guard let f = loose.first else { return }
-      all.append(SectionConfiguration(id: .init(node: ObjectIdentifier(f)), containerValues: ContainerValues(), header: .init(nodes: []), content: .init(nodes: loose), footer: .init(nodes: []))); loose = []
+      all.append(SectionConfiguration(id: .init(node: ObjectIdentifier(f)), containerValues: ContainerValues(), header: .init(nodes: []), content: .init(nodes: loose), footer: .init(nodes: []))); owners.append(nil); loose = []
     }
     func hasSection(_ n: _ApxNode) -> Bool { n is _ApxSectionNode || n.children.contains(where: hasSection) }
     func walk(_ n: _ApxNode) {
-      if n is _ApxSectionActionsNode, let c = n.children.first, hasSection(c) {
+      if let a = n as? _ApxSectionActionsNode, let c = n.children.first, hasSection(c) {
         flush()
         let first = all.count
         walk(c); flush()
-        for i in first ..< all.count { all[i].actions = SectionConfiguration.Actions(nodes: all[i].actions.nodes + n.children[1].elements) }
+        for i in first ..< all.count { all[i].actions = SectionConfiguration.Actions(nodes: all[i].actions.nodes + a.actions(of: owners[i], loose: i - first).elements) }
+        a.hasAll()
         return
       }
       if n is _ApxSectionNode, n.children.count == 3 {
         flush()
         let p = n.children.map { SubviewsCollection(nodes: $0.elements) }
-        all.append(SectionConfiguration(id: .init(node: ObjectIdentifier(n)), containerValues: ContainerValues(n), header: p[0], content: p[1], footer: p[2]))
+        all.append(SectionConfiguration(id: .init(node: ObjectIdentifier(n)), containerValues: ContainerValues(n), header: p[0], content: p[1], footer: p[2])); owners.append(n)
       } else if hasSection(n) { n.children.forEach(walk) } else { loose += n.elements }
     }
     walk(root); flush()
