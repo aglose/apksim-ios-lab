@@ -457,16 +457,10 @@ static void box_blur(uint8_t *data, int n, int step, int radius, uint8_t *line) 
   }
 }
 
-static void blur(cairo_surface_t *s, double sigma, int channels) {
-  cairo_surface_flush(s);
-  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s),
-      stride = cairo_image_surface_get_stride(s);
-  uint8_t *p = cairo_image_surface_get_data(s), *line = malloc(w > h ? w : h);
-  if (!p || !line) {
-    free(line);
-    return;
-  }
-  // Three boxes whose variances add up to sigma's.
+// Three boxes, one after the other, whose variances add up to sigma's.
+static void blur_bytes(uint8_t *p, int w, int h, int stride, double sigma, int channels) {
+  uint8_t *line = malloc(w > h ? w : h);
+  if (!line) return;
   int wide = (int)floor(sqrt(4 * sigma * sigma + 1)), low = (wide - 1) / 2;
   double have = (2 * low + 1) * (2 * low + 1) - 1, more = (2 * low + 3) * (2 * low + 3) - 1;
   int high = (int)round((12 * sigma * sigma - 3 * have) / (more - have));
@@ -478,6 +472,63 @@ static void blur(cairo_surface_t *s, double sigma, int channels) {
     for (int x = 0; x < w * channels; x++) box_blur(p + x, h, stride, radii[pass], line);
   }
   free(line);
+}
+// The means of squares of k by k pixels; past the end there is nothing.
+static void shrink(const uint8_t *p, int w, int h, int stride, uint8_t *to, int sw, int sh, int k, int channels) {
+  uint32_t *sums = malloc((size_t)sw * channels * sizeof *sums);
+  if (!sums) return;
+  for (int y = 0; y < sh; y++) {
+    memset(sums, 0, (size_t)sw * channels * sizeof *sums);
+    for (int v = y * k; v < (y + 1) * k && v < h; v++) {
+      const uint8_t *from = p + (size_t)v * stride;
+      for (int x = 0; x < w; x++)
+        for (int c = 0; c < channels; c++) sums[x / k * channels + c] += *from++;
+    }
+    for (int x = 0; x < sw * channels; x++) *to++ = (sums[x] + k * k / 2) / (k * k);
+  }
+  free(sums);
+}
+// Back to the full size, with straight lines from the middle of one square to the next.
+static void grow(const uint8_t *from, int sw, int sh, uint8_t *p, int w, int h, int stride, int k, int channels) {
+  int *at = malloc((size_t)w * 2 * sizeof *at), *row = malloc((size_t)sw * channels * sizeof *row);
+  for (int x = 0; at && x < w; x++) {
+    double s = fmin(fmax((x + 0.5) / k - 0.5, 0), sw - 1);
+    at[2 * x] = (int)s, at[2 * x + 1] = (int)((s - (int)s) * 256);
+  }
+  for (int y = 0; at && row && y < h; y++) {
+    double s = fmin(fmax((y + 0.5) / k - 0.5, 0), sh - 1);
+    int above = (int)s, part = (int)((s - above) * 256), below = above + 1 < sh ? above + 1 : above;
+    const uint8_t *a = from + (size_t)above * sw * channels, *b = from + (size_t)below * sw * channels;
+    for (int i = 0; i < sw * channels; i++) row[i] = a[i] * (256 - part) + b[i] * part;
+    uint8_t *to = p + (size_t)y * stride;
+    for (int x = 0; x < w; x++) {
+      const int *l = row + at[2 * x] * channels, *r = at[2 * x] + 1 < sw ? l + channels : l;
+      for (int c = 0; c < channels; c++) *to++ = (l[c] * (256 - at[2 * x + 1]) + r[c] * at[2 * x + 1] + 32768) >> 16;
+    }
+  }
+  free(at);
+  free(row);
+}
+static void blur(cairo_surface_t *s, double sigma, int channels) {
+  cairo_surface_flush(s);
+  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s),
+      stride = cairo_image_surface_get_stride(s);
+  uint8_t *p = cairo_image_surface_get_data(s);
+  if (!p || w < 1 || h < 1) return;
+  // A wide blur leaves nothing fine to see: it is made of a smaller picture, k times in each direction. The means and the straight
+  // lines blur too, with a variance of k * k / 4, which is taken off.
+  int k = (int)fmin(sigma / 4, 16);
+  uint8_t *little = NULL;
+  int sw = 0, sh = 0;
+  if (k > 1) sw = (w + k - 1) / k, sh = (h + k - 1) / k, little = malloc((size_t)sw * sh * channels);
+  if (little) {
+    shrink(p, w, h, stride, little, sw, sh, k, channels);
+    blur_bytes(little, sw, sh, sw * channels, sqrt(sigma * sigma / (k * k) - 0.25), channels);
+    grow(little, sw, sh, p, w, h, stride, k, channels);
+    free(little);
+  } else {
+    blur_bytes(p, w, h, stride, sigma, channels);
+  }
   cairo_surface_mark_dirty(s);
 }
 
