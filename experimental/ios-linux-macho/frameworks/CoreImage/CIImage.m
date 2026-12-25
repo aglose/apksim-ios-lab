@@ -41,6 +41,7 @@ static Tile tile(CGRect r) {
 
 @implementation CIImage {
   Fill _fill;
+  BOOL _sharp;  // made larger, its pixels stay squares: the generators of codes
   CGRect _extent;
   CGImageRef _source;
   NSDictionary *_properties;
@@ -164,12 +165,17 @@ static Tile tile(CGRect r) {
   return [NSString stringWithFormat:@"<CIImage: %p extent [%g %g %g %g]>", self, _extent.origin.x, _extent.origin.y, _extent.size.width, _extent.size.height];
 }
 
+- (CIImage *)_apxSharp {
+  _sharp = YES;
+  return self;
+}
 - (CIImage *)imageByApplyingTransform:(CGAffineTransform)m {
   if (CGAffineTransformIsIdentity(m) || CGRectIsNull(_extent)) return self;
   CGRect extent = endless(_extent) ? _extent : CGRectApplyAffineTransform(_extent, m);
   CGAffineTransform back = CGAffineTransformInvert(m);
   BOOL whole = m.a == 1 && m.d == 1 && !m.b && !m.c && m.tx == round(m.tx) && m.ty == round(m.ty);
-  return [CIImage _apxWithExtent:extent fill:^(F4 *out, Tile t) {
+  BOOL sharp = _sharp;
+  CIImage *moved = [CIImage _apxWithExtent:extent fill:^(F4 *out, Tile t) {
     if (whole) {
       [self _apxFill:out tile:(Tile){t.x - (long)m.tx, t.y - (long)m.ty, t.w, t.h}];
       return;
@@ -188,6 +194,7 @@ static Tile tile(CGRect r) {
       for (long x = 0; x < t.w; x++) {
         CGPoint p = CGPointApplyAffineTransform(CGPointMake(t.x + x + 0.5, t.y + y + 0.5), back);
         double px = p.x - 0.5 - from.x, py = p.y - 0.5 - from.y;
+        if (sharp) px = round(px), py = round(py);
         long ix = (long)floor(px), iy = (long)floor(py);
         float fx = (float)(px - ix), fy = (float)(py - iy);
         F4 low = at(ix, iy) * (1 - fx), high = at(ix, iy + 1) * (1 - fx);
@@ -196,6 +203,8 @@ static Tile tile(CGRect r) {
       }
     free(in);
   }];
+  moved->_sharp = sharp;
+  return moved;
 }
 - (CGAffineTransform)imageTransformForOrientation:(int)o {
   // As the EXIF orientations are defined, and back to the origin of the extent.

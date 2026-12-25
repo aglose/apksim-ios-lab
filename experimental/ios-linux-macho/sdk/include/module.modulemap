@@ -17,7 +17,10 @@ module CoreAudioTypes [system] { umbrella header "CoreAudioTypes/CoreAudioTypes.
 module CoreData [system] { umbrella header "CoreData/CoreData.h" export * module * { export * } }
 module CoreFoundation [system] { umbrella header "CoreFoundation/CoreFoundation.h" export * module * { export * } }
 module CoreGraphics [system] { umbrella header "CoreGraphics/CoreGraphics.h" export * module * { export * } }
-module CoreImage [system] { umbrella header "CoreImage/CoreImage.h" export * module * { export * } }
+module CoreImage [system] {
+  umbrella header "CoreImage/CoreImage.h" export * module * { export * }
+  explicit module CIFilterBuiltins { header "CoreImage/CIFilterBuiltins.h" export * }
+}
 module CoreLocation [system] { umbrella header "CoreLocation/CoreLocation.h" export * module * { export * } }
 module CoreMedia [system] { umbrella header "CoreMedia/CoreMedia.h" export * module * { export * } }
 module CoreMotion [system] { umbrella header "CoreMotion/CoreMotion.h" export * module * { export * } }
@@ -187,3 +190,4 @@ module MediaPlayer [system] { umbrella header "MediaPlayer/MediaPlayer.h" export
 module CoreHaptics [system] { umbrella header "CoreHaptics/CoreHaptics.h" export * module * { export * } }
 module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * { export * } }
 module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }
+module Vision [system] { umbrella header "Vision/Vision.h" export * module * { export * } }
