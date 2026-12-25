@@ -156,7 +156,7 @@ vertex Corner screenVertex(uint id [[vertex_id]], constant float &depth [[buffer
 fragment float4 textured(Corner in [[stage_in]], texture2d<float> picture [[texture(0)]], sampler s [[sampler(0)]], constant float4 &tint [[buffer(0)]]) {
     return picture.sample(s, in.place) * tint;
 }
-fragment float4 disc(Corner in [[stage_in]], float4 at [[position]], constant float2 &size [[buffer(0)]]) {
+fragment float4 disc(float4 at [[position]], constant float2 &size [[buffer(0)]]) {
     float d = distance(at.xy, size * 0.5f) - size.x * 0.4f;
     if (d > 1.0f) discard_fragment();
     return float4(1.0f, 0.5f, 0.0f, 1.0f) * (1.0f - smoothstep(0.0f, 1.0f, d));
