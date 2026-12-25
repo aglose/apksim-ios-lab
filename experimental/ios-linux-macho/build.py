@@ -263,7 +263,7 @@ def build_javascriptcore():
 
     def flags(p):
         ours = ["-I", src, "-I", HERE / "runtime"] if p.parent == folder else ["-w"]
-        return [tool("clang"), *MACHO, "-fvisibility=hidden", *(["-fobjc-arc"] if p.suffix == ".m" else []), *ours]
+        return [tool("clang"), *MACHO, "-fvisibility=hidden", *(["-fobjc-arc", "-fobjc-arc-exceptions"] if p.suffix == ".m" else []), *ours]
 
     objs = compile_all([*own, *(src / n for n in fetch.SOURCES)], OUT / "javascriptcore", flags, key)
     out, name = OUT / "JavaScriptCore.dylib", "/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore"
