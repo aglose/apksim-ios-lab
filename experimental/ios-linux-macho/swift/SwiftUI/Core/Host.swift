@@ -54,7 +54,9 @@ public final class _ApxHost {
     let was = root, t = Transaction.current
     if was != nil { expect(t); transaction = t }
     defer { transaction = Transaction() }
+    let turns = was.map { $0.context.environment.layoutDirection != env.layoutDirection } ?? false
     let new = _ApxRoot._apxNode(_ApxRoot(content: v), was, _ApxContext(environment: env, host: self))
+    if turns { new.directionChanged() }
     if new !== was { root = new; was?.end(); viewsChanged(nil); needsLayout = true }
     schedule()
   }

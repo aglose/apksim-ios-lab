@@ -85,8 +85,7 @@ final class _ApxCellNode: _ApxWrapper {
   private func setArrow(_ on: Bool) {
     if on == (arrow != nil) { return }
     if !on { arrow?.removeFromSuperview(); arrow = nil; return }
-    let rtl = context.environment.layoutDirection == .rightToLeft
-    let v = UIImageView(image: UIImage(systemName: rtl ? "chevron.left" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+    let v = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
     v.tintColor = .tertiaryLabel; v.contentMode = .center
     ui.addSubview(v); arrow = v
   }

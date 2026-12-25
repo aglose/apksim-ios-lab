@@ -23,6 +23,7 @@ NSString *raised(void (^block)(void)) {
   [self.window makeKeyAndVisible];
   tables(self.window);
   controls(self.window);
+  direction(self.window);
   // The rest waits for turns of the run loop, which need the app to have started: check.py says when.
   if (!getenv("CHECK_CONTROLLERS")) {  // tests/monkey.py plays on what they leave
     self.window.rootViewController = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? splitDemo() : demo();

@@ -224,7 +224,8 @@ extension _ApxTextRun {
       var e = e
       if image.isSymbol { e.font = Font(font) }
       let a = NSTextAttachment()
-      if let i = image.picture(e) {
+      if var i = image.picture(e) {
+        if i.flipsForRightToLeftLayoutDirection && e.layoutDirection == .rightToLeft { i = i.withHorizontallyFlippedOrientation() }
         a.image = i.isTinted ? i.withTintColor(color, renderingMode: .alwaysOriginal) : i
         // A symbol stands on the line as its letters do; a picture has its lower edge there.
         a.bounds = CGRect(x: 0, y: -(i.baselineOffsetFromBottom ?? 0), width: i.size.width, height: i.size.height)

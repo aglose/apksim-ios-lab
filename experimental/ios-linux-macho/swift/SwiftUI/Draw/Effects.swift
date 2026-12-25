@@ -96,7 +96,7 @@ extension _ApxEffect {
   @inlinable public init(scale: CGSize, anchor: UnitPoint = .center) { self.scale = scale; self.anchor = anchor }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEffect.make(m, c, old, cx) { w, m in
-      w.ui.turn(around: m.anchor)
+      w.ui.turn(around: w.context.environment.seen(m.anchor))
       w.fade(0, to: [Double(m.scale.width), Double(m.scale.height)]) { w.ui.transform = CGAffineTransform(scaleX: CGFloat($0[0]), y: CGFloat($0[1])) }
     }
   }
@@ -108,7 +108,7 @@ extension _ApxEffect {
   @inlinable public init(angle: Angle, anchor: UnitPoint = .center) { self.angle = angle; self.anchor = anchor }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEffect.make(m, c, old, cx) { w, m in
-      w.ui.turn(around: m.anchor)
+      w.ui.turn(around: w.context.environment.seen(m.anchor))
       w.fade(0, to: [m.angle.radians]) { w.ui.transform = CGAffineTransform(rotationAngle: CGFloat($0[0])) }
     }
   }
@@ -126,7 +126,7 @@ extension _ApxEffect {
   }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEffect.make(m, c, old, cx) { w, m in
-      w.ui.turn(around: m.anchor)
+      w.ui.turn(around: w.context.environment.seen(m.anchor))
       var n = [m.angle.radians, Double(m.axis.x), Double(m.axis.y), Double(m.axis.z), Double(m.anchorZ), Double(m.perspective)], size = w.frame?.size ?? .zero
       func apply() {
         var eye = CATransform3DIdentity

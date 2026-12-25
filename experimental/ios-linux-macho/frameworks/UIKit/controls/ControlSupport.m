@@ -17,6 +17,20 @@ BOOL apx_right_to_left(UIView *view) {
   return view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
 }
 
+NSString *apx_number(NSInteger number, NSUInteger digits, NSLocale *locale) {
+  static NSNumberFormatter *last;  // for the many rows of one wheel
+  if (!last || ![last.locale isEqual:locale]) {
+    last = [[NSNumberFormatter alloc] init];
+    last.locale = locale;
+    last.usesGroupingSeparator = NO;
+  }
+  last.minimumIntegerDigits = digits;
+  return [last stringFromNumber:@(number)];
+}
+NSString *apx_percent(double part) {
+  return [NSNumberFormatter localizedStringFromNumber:@(round(part * 100) / 100) numberStyle:NSNumberFormatterPercentStyle];
+}
+
 CGRect apx_content_rect(CGSize c, CGRect b, UIViewContentMode mode) {
   double x = CGRectGetMinX(b), y = CGRectGetMinY(b), w = b.size.width, h = b.size.height;
   double cx = x + (w - c.width) / 2, cy = y + (h - c.height) / 2, rx = x + w - c.width, by = y + h - c.height;

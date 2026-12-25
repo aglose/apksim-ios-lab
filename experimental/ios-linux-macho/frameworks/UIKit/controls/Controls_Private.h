@@ -11,6 +11,7 @@ CGSize apx_ceil_size(CGSize size);
 CGRect apx_content_rect(CGSize content, CGRect bounds, UIViewContentMode mode);
 // NSTextAlignmentNatural and leading/trailing resolved for a view.
 BOOL apx_right_to_left(UIView *view);
+void ApxViewSetDirection(UIView *view, UITraitEnvironmentLayoutDirection direction);  // core/UIView.m
 // The system's side margin for a width: what controllers' views, bars and tables have.
 static inline double apx_side_margin(double width) { return width >= 414 ? 20 : 16; }
 // An image of a symbol by name for the controls' own marks (checkmark, chevron...), drawn as strokes in a square of the
@@ -33,6 +34,9 @@ typedef NS_ENUM(NSInteger, ApxGlyph) {
 UIImage *apx_glyph(ApxGlyph glyph, CGFloat size);
 // A word of the kit's own ("Cancel") in the app's language, or as it is when there is no translation (KitStrings.m).
 NSString *apx_kit_string(NSString *english);
+// In the digits of the locale, ungrouped and at least that many of them.
+NSString *apx_number(NSInteger number, NSUInteger digits, NSLocale *locale);
+NSString *apx_percent(double part);  // of 1, for VoiceOver
 
 // What iOS 13 and later do when key-value coding asks a class for a private variable that they protect.
 void apx_forbidden_key(NSString *class_name, NSString *key);

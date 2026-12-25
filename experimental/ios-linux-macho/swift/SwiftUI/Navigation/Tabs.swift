@@ -284,12 +284,19 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
   }
   private func give(_ v: _UIHostingView<AnyView>, _ x: _ApxTabItem) { if v.given.head !== context.environment.head { v.given = context.environment }; v.rootView = x.view }
   private var step: CGFloat { isVertical ? ui.bounds.height : ui.bounds.width }
+  /// UNDOCUMENTED: from right to left the next page comes from the left, as the text goes. The first one is at the far right then.
+  private var isTurned: Bool { !isVertical && context.environment.layoutDirection == .rightToLeft }
+  private var wasTurned = false
+  /// Which one from the left, or from the top, the page `i` is, and the other way round.
+  private func seat(_ i: Int) -> Int { isTurned ? now.items.count - 1 - i : i }
+  private func offset(_ i: Int) -> CGPoint { let o = step * CGFloat(seat(i)); return isVertical ? CGPoint(x: 0, y: o) : CGPoint(x: o, y: 0) }
   private func layout() {
     if step <= 0 { return }
     let b = ui.bounds, n = CGFloat(now.items.count), content = isVertical ? CGSize(width: b.width, height: b.height * n) : CGSize(width: b.width * n, height: b.height)
-    if ui.scroll.frame != b || ui.scroll.contentSize != content || !wasLaidOut {
+    if ui.scroll.frame != b || ui.scroll.contentSize != content || !wasLaidOut || wasTurned != isTurned {
+      wasTurned = isTurned
       ui.scroll.frame = b; ui.scroll.contentSize = content
-      ui.scroll.contentOffset = isVertical ? CGPoint(x: 0, y: step * CGFloat(at)) : CGPoint(x: step * CGFloat(at), y: 0)
+      ui.scroll.contentOffset = offset(at)
       wasLaidOut = true
     }
     let d = ui.dots.sizeThatFits(b.size)
@@ -302,9 +309,9 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
     let o = (isVertical ? ui.scroll.contentOffset.y : ui.scroll.contentOffset.x) / step
     let first = max(0, Int(o.rounded(.down))), last = min(now.items.count - 1, Int(o.rounded(.up)))
     for (i, x) in now.items.enumerated() {
-      let f = CGRect(x: isVertical ? 0 : step * CGFloat(i), y: isVertical ? step * CGFloat(i) : 0, width: ui.bounds.width, height: ui.bounds.height)
+      let f = CGRect(origin: offset(i), size: ui.bounds.size)
       if let v = made[x.id] { if v.frame != f { v.frame = f }; continue }
-      if i < first || i > last { continue }
+      if seat(i) < first || seat(i) > last { continue }
       let v = _UIHostingView(rootView: x.view)
       v.keepsToSafeArea = false
       v.host.owner = self; v.host.controller = context.host.controller
@@ -318,7 +325,7 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
     if i == at && wasLaidOut { return }
     let was = at
     at = i
-    if wasLaidOut { ui.scroll.setContentOffset(isVertical ? CGPoint(x: 0, y: step * CGFloat(i)) : CGPoint(x: step * CGFloat(i), y: 0), animated: animated && ui.window != nil) }
+    if wasLaidOut { ui.scroll.setContentOffset(offset(i), animated: animated && ui.window != nil) }
     appear(was); ui.dots.currentPage = numericCast(i)
   }
   private func appear(_ was: Int) {
@@ -327,8 +334,9 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
   }
   private func settled() {
     if step <= 0 { return }
-    let i = min(max(0, Int(((isVertical ? ui.scroll.contentOffset.y : ui.scroll.contentOffset.x) / step).rounded())), now.items.count - 1), was = at
-    if i == at || i < 0 { return }
+    if now.items.isEmpty { return }
+    let i = seat(min(max(0, Int(((isVertical ? ui.scroll.contentOffset.y : ui.scroll.contentOffset.x) / step).rounded())), now.items.count - 1)), was = at
+    if i == at { return }
     at = i; appear(was); ui.dots.currentPage = numericCast(i); tell()
   }
   private func tell() { if at < now.items.count, let t = now.items[at].tag { now.select?(t) } }
@@ -526,7 +534,7 @@ struct _ApxTabChange<C: TabContent>: TabContent {
   }
 }
 extension TabContent {
-  public func badge(_ count: Int) -> some TabContent<TabValue> { badge(count == 0 ? nil : Text(verbatim: "\(count)")) }
+  public func badge(_ count: Int) -> some TabContent<TabValue> { badge(count == 0 ? nil : Text("\(count)")) }
   public func badge(_ label: Text?) -> some TabContent<TabValue> { _ApxTabChange(content: self) { $0.badge = label } }
   public func badge(_ key: LocalizedStringKey?) -> some TabContent<TabValue> { badge(key.map { Text($0) }) }
   @_disfavoredOverload public func badge<S: StringProtocol>(_ label: S?) -> some TabContent<TabValue> { badge(label.map { Text($0) }) }

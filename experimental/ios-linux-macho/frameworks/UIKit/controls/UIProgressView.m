@@ -85,5 +85,5 @@ LOOK(UIProgressViewStyle, setProgressViewStyle, _progressViewStyle)
 - (UIAccessibilityTraits)accessibilityTraits {
   return [super accessibilityTraits] | UIAccessibilityTraitUpdatesFrequently;
 }
-- (NSString *)accessibilityValue { return [NSString stringWithFormat:@"%d%%", (int)lroundf(_progress * 100)]; }
+- (NSString *)accessibilityValue { return apx_percent(_progress); }
 @end

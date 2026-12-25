@@ -345,7 +345,8 @@ extension _ApxPair {
 /// Where the fingers were at first, in the view, and which part of the view that is.
 private func anchor(_ f: _ApxFingers, _ p: CGPoint, _ n: _ApxNode?) -> (CGPoint, UnitPoint) {
   let at = f.place(p, .local), z = (n?.view as? _ApxTouchView)?.bounds.size ?? .zero
-  return (at, UnitPoint(x: z.width > 0 ? at.x / z.width : 0, y: z.height > 0 ? at.y / z.height : 0))
+  let part = UnitPoint(x: z.width > 0 ? at.x / z.width : 0, y: z.height > 0 ? at.y / z.height : 0)
+  return (at, n?.context.environment.seen(part) ?? part)         // an app hands it on to scaleEffect as an anchor
 }
 public struct MagnificationGesture: Gesture {
   public typealias Value = CGFloat

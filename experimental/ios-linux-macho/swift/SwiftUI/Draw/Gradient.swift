@@ -58,7 +58,7 @@ extension Color {
   nonisolated public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) { self.gradient = gradient; self.startPoint = startPoint; self.endPoint = endPoint }
   nonisolated public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(colors: colors), startPoint: startPoint, endPoint: endPoint) }
   nonisolated public init(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(stops: stops), startPoint: startPoint, endPoint: endPoint) }
-  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .linear(from: s.startPoint, to: s.endPoint), level) }
+  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .linear(from: s.startPoint, to: s.endPoint)._apxSeen(e), level) }
 }
 @frozen public struct RadialGradient: ShapeStyle, View, Sendable {               // LAYOUT: probed
   public typealias Body = _ShapeView<Rectangle, RadialGradient>
@@ -69,7 +69,7 @@ extension Color {
   nonisolated public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.gradient = gradient; self.center = center; self.startRadius = startRadius; self.endRadius = endRadius }
   nonisolated public init(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(colors: colors), center: center, startRadius: startRadius, endRadius: endRadius) }
   nonisolated public init(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(stops: stops), center: center, startRadius: startRadius, endRadius: endRadius) }
-  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .radial(center: s.center, from: s.startRadius, to: s.endRadius), level) }
+  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .radial(center: s.center, from: s.startRadius, to: s.endRadius)._apxSeen(e), level) }
 }
 @frozen public struct AngularGradient: ShapeStyle, View, Sendable {              // LAYOUT: probed
   public typealias Body = _ShapeView<Rectangle, AngularGradient>
@@ -83,7 +83,7 @@ extension Color {
   nonisolated public init(gradient: Gradient, center: UnitPoint, angle: Angle = .zero) { self.init(gradient: gradient, center: center, startAngle: angle, endAngle: .radians(angle.radians + 2 * .pi)) }
   nonisolated public init(colors: [Color], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(colors: colors), center: center, angle: angle) }
   nonisolated public init(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(stops: stops), center: center, angle: angle) }
-  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .angular(center: s.center, from: s.startAngle.radians, to: s.endAngle.radians), level) }
+  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .angular(center: s.center, from: s.startAngle.radians, to: s.endAngle.radians)._apxSeen(e), level) }
 }
 @frozen public struct EllipticalGradient: ShapeStyle, View, Sendable {           // LAYOUT: probed
   public typealias Body = _ShapeView<Rectangle, EllipticalGradient>
@@ -96,7 +96,7 @@ extension Color {
   }
   nonisolated public init(colors: [Color], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) { self.init(gradient: Gradient(colors: colors), center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
   nonisolated public init(stops: [Gradient.Stop], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) { self.init(gradient: Gradient(stops: stops), center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction) }
-  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .elliptical(center: s.center, from: s.startRadiusFraction, to: s.endRadiusFraction), level) }
+  public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { s.gradient.fill(e, .elliptical(center: s.center, from: s.startRadiusFraction, to: s.endRadiusFraction)._apxSeen(e), level) }
 }
 
 // MARK: Material

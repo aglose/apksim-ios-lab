@@ -195,7 +195,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     room.content.bottom += covered; room.indicators.bottom += covered
     ui.setMargins(room, mirrored: rtl)
     guard let c = alone else { return }
-    let p = ask(r.width, r.height), z = c.size(p), anchor = context.environment.scrollAnchors.small
+    let p = ask(r.width, r.height), z = c.size(p), e = context.environment, anchor = e.scrollAnchors.small.map(e.seen)
     let free = CGSize(width: max(0, r.width - m.content.leading - m.content.trailing), height: max(0, r.height - m.content.top - m.content.bottom))
     var at = CGPoint.zero, all = z
     if !axes.contains(.horizontal) || z.width < free.width && (axes.contains(.vertical) || anchor != nil) { at.x = (free.width - z.width) * (anchor?.x ?? 0.5); all.width = free.width }
@@ -211,15 +211,19 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     c.place(CGRect(origin: at, size: z), p)
     if !isPlaced {
       isPlaced = true
-      if let anchor = context.environment.scrollAnchors.start, wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), anchor)) }
+      if let anchor = e.scrollAnchors.start, wanted == nil {
+        let to = offset(CGRect(origin: .zero, size: all), e.seen(anchor)), stays = ui.offset == to
+        ui.jump(to: to)
+        if stays && isTurned { moved() }                         // no move tells the rows, which began at the right
+      }
       else if rtl && axes.contains(.horizontal) && wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), .topTrailing)) }
-    } else if let anchor = context.environment.scrollAnchors.growth, atEnd, anchor.y == 1 || anchor.x == 1, all != was, phase == .idle, wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), anchor)) }
+    } else if let anchor = e.scrollAnchors.growth, atEnd, anchor.y == 1 || anchor.x == 1, all != was, phase == .idle, wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), e.seen(anchor))) }
     if wanted != nil { settle(animated: false) }
     tell()
   }
   private var isAtEnd: Bool {
-    let o = ui.offset, e = offset(CGRect(origin: .zero, size: ui.contentSize), .bottomTrailing)
-    return (!axes.contains(.vertical) || o.y >= e.y - 1) && (!axes.contains(.horizontal) || o.x >= e.x - 1)
+    let o = ui.offset, e = offset(CGRect(origin: .zero, size: ui.contentSize), context.environment.seen(.bottomTrailing))
+    return (!axes.contains(.vertical) || o.y >= e.y - 1) && (!axes.contains(.horizontal) || (isTurned ? o.x <= e.x + 1 : o.x >= e.x - 1))
   }
 
   // MARK: Moving
@@ -307,7 +311,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     guard let w = wanted else { return }
     tries += 1
     guard let r = place(of: w.goal) else { if tries > 3 { wanted = nil }; return }
-    var to = offset(r, w.anchor)
+    var to = offset(r, w.anchor.map(context.environment.seen))
     if case .point = w.goal { to = offset(r, .topLeading) }
     let o = ui.offset
     if abs(to.x - o.x) < 0.5 && abs(to.y - o.y) < 0.5 { wanted = nil; return }

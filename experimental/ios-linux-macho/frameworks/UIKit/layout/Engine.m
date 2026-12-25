@@ -877,6 +877,10 @@ void apx_layout_geometry_changed(UIView *view) {
   if (!placed_at(view, target_frame(view, s, up, outer->host), &center)) apx_invalidate_content(up);
 }
 
+void apx_layout_direction_changed(UIView *view) {
+  if (view._apxLayout) apx_invalidate_content(view);
+}
+
 void apx_layout_insets_changed(UIView *view) {
   ApxLayoutState *s = view._apxLayout;
   if (s && s->insetsUsed) apx_invalidate_content(view);

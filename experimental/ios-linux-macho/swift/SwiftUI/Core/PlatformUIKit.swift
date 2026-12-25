@@ -19,6 +19,8 @@ extension UIView {
 private final class Work { let run: () -> Void; init(_ f: @escaping () -> Void) { run = f } }
 private func call(_ p: UnsafeMutableRawPointer?) { Unmanaged<Work>.fromOpaque(p!).takeRetainedValue().run() }
 
+@_silgen_name("ApxViewSetDirection") private func setDirection(_ v: UIView, _ d: Int)
+func _apxTurn(_ v: UIView, _ d: LayoutDirection) { setDirection(v, d == .rightToLeft ? 1 : 0) }
 func _apxIsMain() -> Bool { pthread_main_np() != 0 }
 func _apxOnMain(_ f: @escaping () -> Void) { mainAsync(call, Unmanaged.passRetained(Work(f)).toOpaque()) }
 func _apxGapSink(_ s: String) { gap(s) }
