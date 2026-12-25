@@ -15,7 +15,7 @@ final class _ApxOffsetWrapper: _ApxWrapper {
   public var offset: CGSize
   @inlinable public init(offset: CGSize) { self.offset = offset }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<Self, _ApxOffsetWrapper>.make(m, c, old, cx, new: { _ApxOffsetWrapper($0, $1) }, tune: { w, m in w.offset = m.offset; w.sizeChanged() })
+    _ApxEachNode<Self, _ApxOffsetWrapper>.make(m, c, old, cx, new: { _ApxOffsetWrapper($0, $1) }, tune: { w, m in if w.offset != m.offset { w.offset = m.offset; w.sizeChanged() } })
   }
 }
 
@@ -199,7 +199,7 @@ final class _ApxFittingNode: _ApxNode {
   }
   private var viewAbove: _ApxNode? { var n = above; while let x = n, x.view == nil { n = x.above }; return n }
   override func guide(_ k: _ApxGuide, _ d: ViewDimensions) -> CGFloat? { shown?.guide(k, d) }
-  override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? { shown?.preference(k) }
+  override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? { orLater(shown?.preference(k)) }
 }
 
 // MARK: Divider

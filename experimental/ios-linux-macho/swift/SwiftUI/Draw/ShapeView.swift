@@ -70,6 +70,8 @@ final class _ApxShapeUIView: UIView {
   /// Filters of the renderer for what is behind a material.
   var behind: [Any]?
   private var path: CGPath?, line: StrokeStyle?, how = FillStyle(), painting: _ApxPaintView?
+  /// What `painting` was told to draw last.
+  private var painted: (path: CGPath, line: StrokeStyle?, how: FillStyle, box: CGRect, fill: _ApxFill, traits: UITraitCollection)?
   init() { super.init(frame: .zero) }
   required init?(coder: NSCoder) { fatalError("made in code only") }
 
@@ -93,11 +95,14 @@ final class _ApxShapeUIView: UIView {
       var reach = path.isEmpty ? .zero : path.boundingBoxOfPath
       if let line { reach = reach.insetBy(dx: -line.reach, dy: -line.reach) }
       view.frame = reach.insetBy(dx: -1, dy: -1).integral
-      let (fill, line, how, box) = (fill, line, how, bounds)
+      let (fill, line, how, box, traits) = (fill, line, how, bounds, traitCollection)
       view.paint = { c, t in fill.paint(path, line, how, in: c, box: box, t) }
+      // Whatever else changed around it, a gradient over the whole screen is not drawn again for it.
+      if let p = painted, p.box == box, p.how == how, p.line == line, p.path == path, p.fill.looks(like: fill, p.traits, traits) {} else { view.setNeedsDisplay() }
+      painted = (path, line, how, box, fill, traits)
       return
     }
-    painting?.removeFromSuperview(); painting = nil
+    painting?.removeFromSuperview(); painting = nil; painted = nil
     let shown = color.resolvedColor(with: traitCollection).cgColor
     layer.path = path; layer.backgroundFilters = line == nil ? behind : nil
     layer.fillRule = how.isEOFilled ? .evenOdd : .nonZero

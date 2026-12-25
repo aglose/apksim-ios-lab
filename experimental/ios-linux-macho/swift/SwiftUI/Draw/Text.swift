@@ -181,7 +181,7 @@ final class _ApxTextNode: _ApxNode {
 #if canImport(UIKit)
   override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
     guard k == Text.LayoutKey.self else { return super.preference(k) }
-    guard let r = label.frameInWindow, let l = (label.ui as! _ApxTextLabel).layout() else { return nil }
+    guard let r = label.frameInWindow, let l = (label.ui as! _ApxTextLabel).layout() else { return orLater(nil) }
     return ([Text.LayoutKey.AnchoredLayout(origin: Anchor<CGPoint>.Source.topLeading._apx.anchor(r), layout: l)] as! K.Value)
   }
 #endif
@@ -197,22 +197,23 @@ extension _ApxLabel {
     // A gradient for all of it is painted through the letters.
     label.painted = runs.allSatisfy { $0.look.fill.solid == nil } ? runs.first?.look.fill : nil
     label.line = runs.map(\.look.uiFont.lineHeight).max() ?? 0
-    label.rise = 0
     let e = context.environment, paragraphs = label.paragraphs(runs, e)
     // UILabel measures and draws a plain string in one font faster than runs.
     if runs.count == 1, paragraphs == nil, let r = runs.first, r.isPlain {
-      if label.isRich { ui.attributedText = nil; label.isRich = false }
-      ui.font = r.look.uiFont; ui.textColor = label.painted == nil ? r.look.fill.uiColor : .black; ui.text = r.string
+      if label.rich != nil { ui.attributedText = nil; label.rich = nil }
+      let color = label.painted == nil ? r.look.fill.uiColor : .black
+      ui.font = r.look.uiFont; ui.text = r.string
+      if !ui.textColor.isAlike(color) { ui.textColor = color }
       label.follow(nil, isSelectable: context.environment.isTextSelectable)
     } else {
       let all = NSMutableAttributedString()
       for r in runs { all.append(r.attributed(context.environment, painted: label.painted != nil)) }
       paragraphs?(all)
-      ui.attributedText = all; label.isRich = true
+      if label.rich.map({ !$0.isEqual(to: all) }) ?? true { ui.attributedText = all; label.rich = NSAttributedString(attributedString: all) }
       label.follow(runs.contains { $0.look.link != nil } ? { e.openURL($0) } : nil, isSelectable: e.isTextSelectable)
     }
-    if e.textDrawing != nil || label.drawing != nil { label.render(with: e.textDrawing, e) }
-    changed()
+    if e.textDrawing != nil || label.drawing != nil { label.render(with: e.textDrawing, e); label.isSized = false }
+    if !label.isSized { label.isSized = true; changed() }
   }
 }
 extension NSAttributedString.Key { static let apxLink = NSAttributedString.Key("apx.link") }

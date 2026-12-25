@@ -28,6 +28,7 @@ open class _ApxNode {
 
   private final func childrenChanged(from old: [_ApxNode]) {
     for c in children { c.parent = self }
+    if !children.isEmpty { mayGive() }
     if old.isEmpty { return }
     if children.count == old.count + 1 && zip(old, children).allSatisfy({ $0 === $1 }) { return }       // one more at the end: a row was made
     if old.count == 1 && children.count == 1 {
@@ -153,16 +154,29 @@ open class _ApxNode {
 
   // MARK: Values that go up
 
-  /// nil where nothing below sets one.
+  /// The keys that nothing below gives a value for, until something new comes below. Bars and sheets ask a whole page for the few
+  /// that they look at after every update, and all but a handful of its nodes have none to give.
+  private final var without: [ObjectIdentifier] = []
+  /// nil where nothing below sets one. An override that has nothing to give now but may later, though nothing came below it, answers with `orLater`.
   open func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
+    if without.contains(ObjectIdentifier(k)) { return nil }
     _apxCount(.preferences)
+    let around = _apxNotYet; _apxNotYet = false
     var r: K.Value?
     for c in below { if let v = c.preference(k) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } }
+    if r == nil && !_apxNotYet { without.append(ObjectIdentifier(k)) }
+    _apxNotYet = _apxNotYet || around
     return r
   }
+  final func orLater<V>(_ v: V?) -> V? { if v == nil { _apxNotYet = true }; return v }
+  /// Something is below that has not been asked yet.
+  final func mayGive() { var n: _ApxNode? = self; while let x = n { if !x.without.isEmpty { x.without = [] }; n = x.parent } }
   /// A trait of an element, for the container that it stands in. A structure with one element answers for that one.
   open func trait<K: _ViewTraitKey>(_ k: K.Type) -> K.Value? { alone?.trait(k) }
 }
+
+/// One of the nodes asked just now had nothing to give and may have later: none around it keeps the answer.
+nonisolated(unsafe) private var _apxNotYet = false
 
 /// Goes down by value. Two contexts are the same when their environments are the same object (see `_ApxEnvironmentNode`).
 public struct _ApxContext {
@@ -248,13 +262,13 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode, _ApxRowWrapper {
     list = nil
     for (id, w) in made where !w.inside.isAlive { w.end(); made[id] = nil }       // nobody may ask for `elements`: out of sight, or in rows
   }
-  /// After the content its wrappers: they have what a background or an overlay shows. Those of before a change go with the next layout.
+  /// After the content its wrappers: they have what a background, an overlay or a mask shows. Those of before a change go with the next layout.
   public override var below: [_ApxNode] { children + (list ?? Array(made.values)) }
   private func wrapper(_ e: _ApxNode) -> W {
     if let w = made[ObjectIdentifier(e)], w.inside === e { return w }
     let w = new(e, context.inside); w.parent = self
     w.isNew = true; tune(w, now); w.isNew = false
-    return w
+    mayGive(); return w
   }
   func wrap(_ e: _ApxNode) -> _ApxNode { let w = wrapper(e); made[ObjectIdentifier(e)] = w; return w }
   public override var elements: [_ApxNode] {
@@ -266,13 +280,6 @@ public final class _ApxEachNode<M, W: _ApxWrapper>: _ApxNode, _ApxRowWrapper {
   }
   public override func end() { if isAlive { for w in made.values { w.end() } }; super.end() }
   public override var drawn: [_ApxNode] { elements }
-  /// The content's, and those of what a wrapper has beside its element: a background, a mask.
-  public override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
-    var r = super.preference(k)
-    for w in list ?? [] { for c in w.children { if let v = c.preference(k) { if r == nil { r = v } else { K.reduce(value: &r!, nextValue: { v }) } } } }
-    return r
-  }
-
   /// `new` makes the wrapper, `tune` gives it a value: a first, a changed one, or the same one in another environment.
   /// It calls `sizeChanged` itself if the size depends on it.
   public static func make<C: View>(_ m: M, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext, new: @escaping (_ApxNode, _ApxContext) -> W,

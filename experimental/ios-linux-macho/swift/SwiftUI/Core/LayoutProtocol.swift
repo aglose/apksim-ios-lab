@@ -240,7 +240,8 @@ public final class _ApxLayoutWrapper<L: Layout>: _ApxWrapper {
     if case .horizontal = k { return at.origin.x + g } else { return at.origin.y + g }
   }
   static func make<C: View>(_ l: L, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<L, _ApxLayoutWrapper<L>>.make(l, c, old, cx, new: { _ApxLayoutWrapper(l, $0, $1) }, tune: { w, l in w.layout = l; w.sizeChanged() })
+    _ApxEachNode<L, _ApxLayoutWrapper<L>>.make(l, c, old, cx, new: { _ApxLayoutWrapper(l, $0, $1) },
+                                                 tune: { w, l in if !_apxSame(w.layout, l) { w.layout = l; w.sizeChanged() } })      // in another environment it is the same frame
   }
 }
 /// Stands for an element to find out where a layout would put it, without moving it.
