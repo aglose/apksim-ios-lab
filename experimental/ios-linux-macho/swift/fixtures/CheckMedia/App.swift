@@ -122,15 +122,15 @@ import SwiftUI
     kept.removeAll()
 
     // A film that goes away in the middle of a seek, or before it was ready: the call comes back all the same.
-    async let gone = player.seek(to: .zero)
-    try? await Task.sleep(nanoseconds: 1_000_000)
-    player.replaceCurrentItem(with: AVPlayerItem(url: url.appendingPathExtension("absent")))
-    _ = await gone
-    async let never = player.seek(to: CMTime(value: 1, timescale: 1))
-    await Task.yield()
-    player.replaceCurrentItem(with: nil)
-    let last = await never
-    check(!last, "a seek that is given up")
+    for ready in [true, false] {
+      let short = AVPlayer(url: url)
+      while ready && short.currentItem?.status != .readyToPlay { try? await Task.sleep(nanoseconds: 10_000_000) }
+      let seek = Task { await short.seek(to: CMTime(value: 1, timescale: 1)) }
+      while short.currentTime().seconds != 1 { await Task.yield() }  // it has begun
+      short.replaceCurrentItem(with: nil)
+      _ = await seek.value
+      check(short.currentItem == nil, "a seek that is given up, \(ready ? "ready" : "early")")
+    }
   }
 }
 

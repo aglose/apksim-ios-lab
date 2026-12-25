@@ -6,7 +6,7 @@ def check(app):
     app.wait_for("the checks", lambda: [s for s in app.log if s.strip() == "DONE"], 40)
     said = [s.strip() for s in app.log]
     app.expect(not [s for s in said if s.startswith("FAIL")], "; ".join(s for s in said if s.startswith("FAIL")))
-    app.expect(sum(s.startswith("ok ") for s in said) == 24, f"{sum(s.startswith('ok ') for s in said)} checks, not 24")
+    app.expect(sum(s.startswith("ok ") for s in said) == 25, f"{sum(s.startswith('ok ') for s in said)} checks, not 25")
     app.wait_text("over the film")
     app.wait_text("0:00")
     app.expect(not app.find("Close"), "there is nothing to close in a view")
