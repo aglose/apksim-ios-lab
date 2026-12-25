@@ -426,7 +426,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
       CGSize fit = [title systemLayoutSizeFittingSize:UILayoutFittingCompressedSize], own = title.intrinsicContentSize;
       size = CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
     }
-    size.width = MIN(size.width, MAX(0, right - left - 16)), size.height = MIN(size.height, row);
+    size.width = MIN(size.width, MAX(0, right - left - 16)), size.height = row > 0 ? MIN(size.height, row) : size.height;
     double x = MAX(left + 8, MIN(CGRectGetMidX(area) - size.width / 2, right - 8 - size.width));
     title.bounds = CGRectMake(0, 0, size.width, size.height);
     title.center = CGPointMake(apx_pixel(x + size.width / 2), apx_pixel(CGRectGetMidY(area)));
