@@ -16,6 +16,7 @@ struct AsPublished: View {
     case "SplitStyles": SplitStyles()
     case "Overflow": Overflow()
     case "DragAround": DragAround()
+    case "HoldAround": HoldAround()
     case "EdgeSwipe": EdgeSwipe()
     case "RowGestures": RowGestures()
     case "TagMenu": TagMenu()
@@ -159,6 +160,27 @@ struct DragAround: View {
       Text("dragged \(said)")
       ScrollView { VStack { ForEach(0 ..< 60) { n in Text("row \(n)").frame(maxWidth: .infinity).onTapGesture { said = "row \(n)" } } } }
         .gesture(DragGesture(minimumDistance: 4).onEnded { said = $0.translation.width < 0 ? "left" : "right" })
+    }
+  }
+}
+/// Gestures of a card on the scroll view in it: a finger that rests is theirs, one that moves is the scroll view's.
+struct HoldAround: View {
+  @State private var kind = 0
+  @State private var said = "nothing"
+  private var tags: some View { ScrollView(.horizontal) { HStack { ForEach(0 ..< 30) { Text("tag \($0)").frame(width: 60, height: 80) } } }.padding(20).background(.yellow) }
+  @ViewBuilder private var card: some View {
+    switch kind {
+    case 0: tags.onLongPressGesture { said = "long" }
+    case 1: tags.gesture(LongPressGesture(minimumDuration: 0.3).sequenced(before: DragGesture()).onChanged { if case .second(true, _) = $0 { said = "held" } })
+    case 2: tags.gesture(LongPressGesture().onEnded { _ in said = "long" }.exclusively(before: DragGesture().onEnded { _ in said = "dragged" }))
+    case 3: tags.gesture(LongPressGesture().onEnded { _ in said = "long" }.simultaneously(with: DragGesture().onEnded { _ in said = "dragged" }))
+    default: tags.gesture(AnyGesture(LongPressGesture().map { _ in 1 }).onEnded { _ in said = "long" })
+    }
+  }
+  var body: some View {
+    VStack(spacing: 30) {
+      HStack { Text("kind \(kind): \(said)"); Button("Next") { kind += 1; said = "nothing" } }
+      card.id(kind)
     }
   }
 }

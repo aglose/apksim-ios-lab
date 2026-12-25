@@ -13,7 +13,10 @@ import UIKit.UIGestureRecognizerSubclass
 
 /// Whether a touch at a point hits something that is drawn. UNDOCUMENTED: a picture or text counts with the whole of its frame.
 func _apxDraws(_ v: UIView, at p: CGPoint) -> Bool {
-  if v.isHidden || v.alpha < 0.01 || !v.isUserInteractionEnabled && !v.subviews.isEmpty { return false }
+  if v.isHidden || v.alpha < 0.01 { return false }
+  // Whatever is put into them to paint them.
+  if v is _ApxTextLabel || v is _ApxImageView { return v.bounds.contains(p) }
+  if !v.isUserInteractionEnabled && !v.subviews.isEmpty { return false }
   if let s = v as? _ApxShapeView { return s.contains(p) }
   if v.subviews.isEmpty { return !(v is _ApxBox) && v.bounds.contains(p) }
   return v.layer.backgroundColor.map { $0.alpha > 0 } == true && v.bounds.contains(p) || v.subviews.contains { _apxDraws($0, at: v.convert(p, to: $0)) }
@@ -44,6 +47,7 @@ protocol _ApxAnyMachine: AnyObject {
   var isTentative: Bool { get }
   var due: Double? { get }
   var taps: Int { get }
+  var isByMovement: Bool { get }
   var isDone: Bool { get }
   func feed(_ f: _ApxFingers)
   func reset()
@@ -133,8 +137,9 @@ final class _ApxRecognizer: UIGestureRecognizer {
   override func canPrevent(_ o: UIGestureRecognizer) -> Bool { rank != .simultaneous && (o as? _ApxRecognizer)?.rank != .simultaneous }
   override func canBePrevented(by o: UIGestureRecognizer) -> Bool { rank != .simultaneous }
   override func shouldRequireFailure(of o: UIGestureRecognizer) -> Bool {
-    // UNDOCUMENTED: a scroll view inside scrolls, and what is no scrolling is for the gesture around it.
-    if rank == .normal, let s = o.view as? UIScrollView, s.panGestureRecognizer === o, s !== view, isInside(o, of: view) { return true }
+    // UNDOCUMENTED: a scroll view inside scrolls, and what is no scrolling is for the gesture around it. A finger that rests is nothing to wait for: a long press
+    // is due while the scroll view could still scroll. Asked when the gesture has recognized something.
+    if rank == .normal, machine?.isByMovement == true, let s = o.view as? UIScrollView, s.panGestureRecognizer === o, s !== view, isInside(o, of: view) { return true }
     guard let o = o as? _ApxRecognizer, rank != .simultaneous, o.rank != .simultaneous else { return false }
     if o.rank == .high && isInside(o) { return true }
     // One tap waits for the second of a double tap within: only then is it one.
