@@ -10,7 +10,9 @@ final class _ApxSlot {
   var index: Int, id: AnyHashable
   /// The node that was made for it: all below belongs to this slot.
   private(set) var node: _ApxNode?
-  private var items: [_ApxNode] = [], stamp = -1
+  private var items: [_ApxNode] = []
+  /// Which reading of the elements this is.
+  private(set) var stamp = -1
   /// How much it took along the axis, when it was measured last.
   var extent: CGFloat?
   /// nil: nobody has decided yet. Its views and its `onAppear` follow it.
@@ -139,7 +141,7 @@ final class _ApxRowReader {
     if n.elements.first === n { return false }
     return n.children.contains(where: isStructure)
   }
-  /// A row that was made later turned out to be more than one: the next reading opens its ForEach.
+  /// A row that was made later, or has changed since, turned out to be more than one: the next reading opens its ForEach.
   func opens(_ s: _ApxSlot) -> Bool {
     guard let source = s.source, let n = s.node, !open.contains(ObjectIdentifier(source)), isStructure(n) else { return false }
     open.insert(ObjectIdentifier(source)); return true
