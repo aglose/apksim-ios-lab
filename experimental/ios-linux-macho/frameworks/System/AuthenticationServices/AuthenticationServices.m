@@ -137,7 +137,7 @@ NSNotificationName const ASAuthorizationAppleIDProviderCredentialRevokedNotifica
 @end
 @implementation ASAuthorizationController {
   NSUInteger _generation;
-  void (^_withdraw)(void);  // of the passkeys' sheet
+  void (^_withdraw)(void);  // what runs: the passkeys' sheet, or nothing that is seen
 }
 - (instancetype)initWithAuthorizationRequests:(NSArray *)requests {
   if ((self = [super init])) _authorizationRequests = [requests copy];
@@ -160,8 +160,11 @@ NSNotificationName const ASAuthorizationAppleIDProviderCredentialRevokedNotifica
   if (passkeys) _withdraw = ApxPasskeyPerform(_authorizationRequests, options & ASAuthorizationControllerRequestOptionPreferImmediatelyAvailableCredentials, done);
   else ApxOnMain(^{ done(nil, nil, [NSError errorWithDomain:ASAuthorizationErrorDomain code:ASAuthorizationErrorNotHandled userInfo:nil]); });
 }
-// A device offers what it has above the keyboard and says nothing when it has nothing.
-- (void)performAutoFillAssistedRequests { apx_gap("AuthenticationServices: passkeys above the keyboard"); }
+// A device offers what it has above the keyboard and says nothing when it has nothing. The request is there until it is cancelled.
+- (void)performAutoFillAssistedRequests {
+  apx_gap("AuthenticationServices: passkeys above the keyboard");
+  if (!_withdraw) _withdraw = ^{};
+}
 - (void)cancel {
   void (^withdraw)(void) = _withdraw;
   if (!withdraw) return;

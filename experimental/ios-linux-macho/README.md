@@ -245,8 +245,8 @@ The Objective-C checks need no Swift libraries.
 - **Passkeys and security keys.** `ASAuthorizationController` makes and uses WebAuthn credentials with an authenticator of ours: a sheet asks, Face ID
   (`--biometrics`) says who is there, and the keys (ES256) stay in the app's data. **They are for tests**: anybody who can read that folder has them,
   the attestation is `none`, and the relying party's associated domain is not looked up. A security key is the same with a counter and without a name to
-  find it by. AutoFill of passkeys, other algorithms, large blobs and PRF are not there. `apps/CheckPasskeys` checks what comes back with openssl, as a
-  server does, and what a cancelled, excluded or withdrawn request answers. Sign in with Apple and saved passwords answer `notHandled` with a gap.
+  find it by. AutoFill of passkeys (its request waits, with a gap, until it is cancelled), other algorithms, large blobs and PRF
+  are not there. `apps/CheckPasskeys` checks what comes back with openssl, as a server does, and what a cancelled, excluded or withdrawn request answers. Sign in with Apple and saved passwords answer `notHandled` with a gap.
 - **Compression** supports raw DEFLATE for COMPRESSION_ZLIB, Brotli, XZ for COMPRESSION_LZMA and framed
   LZ4 through both C streams and Swift filters. Raw LZ4 is buffer-only. Linux builds need zlib1g-dev,
   libbrotli-dev, liblzma-dev and liblz4-dev. The XZ decoder allows 128 MiB of working memory. Framed LZ4
