@@ -3,11 +3,15 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-@frozen public struct MarkDimension: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral, Sendable {  // LAYOUT: guess
-  @usableFromInline enum Kind { case automatic, fixed, inset, ratio }
-  @usableFromInline var kind: Kind
-  @usableFromInline var value: CGFloat
-  init(_ k: Kind, _ v: CGFloat = 0) { kind = k; value = v }
+// Programs that Xcode built make these values themselves and hand them over in registers: a number, and a byte that says which case it is.
+// Read off our CheckCharts from three Xcodes: `.fixed(20)` is 20.0 and 0, `.ratio(0.6)` is 0.6 and 1, `.automatic` is 0 and 3; 2 is left for `inset`.
+@frozen public struct MarkDimension: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral, Sendable {  // LAYOUT: read
+  @usableFromInline @frozen enum Storage { case fixed(CGFloat), ratio(CGFloat), inset(CGFloat), automatic }
+  @usableFromInline var storage: Storage
+  enum Kind { case automatic, fixed, inset, ratio }
+  init(_ k: Kind, _ v: CGFloat = 0) { switch k { case .automatic: storage = .automatic; case .fixed: storage = .fixed(v); case .inset: storage = .inset(v); case .ratio: storage = .ratio(v) } }
+  var kind: Kind { switch storage { case .automatic: return .automatic; case .fixed: return .fixed; case .inset: return .inset; case .ratio: return .ratio } }
+  var value: CGFloat { switch storage { case .automatic: return 0; case .fixed(let v), .inset(let v), .ratio(let v): return v } }
   public static var automatic: MarkDimension { .init(.automatic) }
   public static func fixed(_ value: CGFloat) -> MarkDimension { .init(.fixed, value) }
   public static func inset(_ value: CGFloat) -> MarkDimension { .init(.inset, value) }
@@ -23,8 +27,9 @@ import SwiftUI
     }
   }
 }
-@frozen public struct MarkStackingMethod: Sendable {                                  // LAYOUT: guess
-  @usableFromInline enum Kind { case standard, normalized, center, unstacked }
+// One byte: 0, 1 and 2 are the first three in the same programs, so 3 is left for the fourth.
+@frozen public struct MarkStackingMethod: Sendable {                                  // LAYOUT: read
+  @usableFromInline @frozen enum Kind { case standard, normalized, center, unstacked }
   @usableFromInline var kind: Kind
   init(_ k: Kind) { kind = k }
   public static var standard: MarkStackingMethod { .init(.standard) }
