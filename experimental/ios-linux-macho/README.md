@@ -180,6 +180,9 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
 - **The names of an overlay's symbols hold the types of the headers.** A wrong `nullable`, or an enumeration that is an integer, gives a
   function another name than the one an app imports, so a change to a header is a change to the ABI. `tests/swift/types.swift` checks
   types to the letter, and that what may be nil has to be unwrapped.
+- **A conformance is a symbol too.** An app that uses one which is missing ends at start or at first use, and one that only ours has lets
+  code compile here that Xcode refuses. `tests/conformances.py` compares both ways; `tests/conformances.txt` has the differences that
+  stay, each with its reason, and `apps/CheckConformances` uses what the documentation lists.
 - A method that Swift code reaches through an overlay is `NS_REFINED_FOR_SWIFT` (`__name` in Swift). Frameworks with structs in Swift
   where Objective-C has classes (configurations, `UTType`) have them in the overlay, around the Objective-C object, copied when a
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
@@ -332,6 +335,7 @@ python3 build.py                      # host, frameworks, libc++, JavaScriptCore
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
 python3 tests/swift_sdk.py            # the headers as Swift sees them
+python3 tests/conformances.py         # the protocols of our Swift types against those in Apple's documentation; --fetch gets the pages once
 ./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
 ./run-dev.sh --exec python3 tests/suites.py              # the two themselves: that a failure is one, also before an expected crash
