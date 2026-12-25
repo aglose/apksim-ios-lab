@@ -430,8 +430,8 @@ struct Bins: View {
   let numbers = (0 ..< 200).map { Double(($0 * 7919) % 100) }
   var body: some View {
     let b = NumberBins(data: numbers, desiredCount: 10)
-    let counted = Dictionary(grouping: numbers) { b.index(for: $0) }.map { (range: b[$0.key], count: $0.value.count) }
-    Chart(counted, id: \.range) { BarMark(x: .value("Number", $0.range), y: .value("Count", $0.count)) }.frame(width: 300, height: 200)
+    let counted = Dictionary(grouping: numbers) { b.index(for: $0) }.map { (bin: $0.key, range: b[$0.key], count: $0.value.count) }
+    Chart(counted, id: \.bin) { BarMark(x: .value("Number", $0.range), y: .value("Count", $0.count)) }.frame(width: 300, height: 200)
     Text("bins \(b.thresholds.map { Int($0) })").font(.caption)
     let d = DateBins(unit: .month, range: day(1, 9) ... day(4, 2), calendar: calendar)
     Text("months \(d.thresholds.map { calendar.component(.month, from: $0) }) \(d.index(for: day(2, 5)))")
