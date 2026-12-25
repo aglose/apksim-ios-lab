@@ -144,3 +144,15 @@ nonisolated(unsafe) public var _apxGaps: [String] = []
 func _apxGapSink(_ s: String) { _apxGaps.append(s) }
 func _apxNote(_ s: String) {}
 #endif
+
+/// Walks through the entries of a rotor as the kit's does, with those left out whose id is in `gone`.
+public final class _ApxTestRotor {
+  private let items: () -> [_ApxRotorItem], gone: Set<AnyHashable>
+  private var at: Int?
+  public init<C: AccessibilityRotorContent>(gone: Set<AnyHashable> = [], @AccessibilityRotorContentBuilder _ c: @escaping () -> C) { items = { c()._apxPartItems() }; self.gone = gone }
+  public func step(_ forward: Bool) -> String? {
+    let all = items()
+    guard let (i, _) = _apxRotorStep(from: at, forward: forward, count: all.count, { i -> Bool? in all[i].prepare(); return all[i].id.map(gone.contains) ?? false ? nil : true }) else { return nil }
+    at = i; return all[i].label?.string(EnvironmentValues()) ?? "-"
+  }
+}

@@ -122,7 +122,7 @@ Objective-C, and the unit of the clock that timers use.
   `swift/surface.py prune` takes out what is declared elsewhere: what gets implemented goes into another folder, and prune does the rest.
   `swift/check_swiftui.py`, in every build, compares the names; those in `swift/swiftui-missing.txt` are known to be missing. `LAYOUT: guess`
   marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
-  and `tests/layouts.py` runs it and compares. `Symbols` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
+  and `tests/layouts.py` runs it and compares. `Symbols`, `Accessibility` and `CoreTransferable`, which its interface names, are small modules in `overlays/`.
   **SwiftUI apps that Xcode built run**: all our fixtures from Xcode 16.4, 26.3 and 27.2, for iOS 15 and 17, pass their checks: HelloUI, Counter,
   Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`

@@ -198,6 +198,7 @@ void ApxTouchTimerStop(ApxTouchTimer **timer);  // and sets it to NULL
 @interface UIPressesEvent () {
  @package
   NSSet<UIPress *> *_presses;
+  BOOL _taken;  // SwiftUI's onKeyPress handled it: a field does not type it too
 }
 @end
 @interface UIGestureRecognizer () {

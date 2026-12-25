@@ -23,6 +23,5 @@ extension SymbolColorRenderingMode {
     public static var flat: SymbolColorRenderingMode { SymbolColorRenderingMode(_apx: _ApxToken("flat")) }
 }
 extension View {
-    public func invalidatableContent(_ isOn: Bool) -> some View { _apxGap("View.invalidatableContent"); return self }
     public func glassEffectTransition(_ glassEffectTransition: GlassEffectTransition) -> some View { _apxGap("View.glassEffectTransition"); return self }
 }

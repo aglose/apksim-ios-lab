@@ -126,7 +126,6 @@ extension View {
     nonisolated public func fileDialogDefaultDirectory(_ defaultDirectory: URL?) -> some View { if defaultDirectory != nil { _apxGap("View.fileDialogDefaultDirectory") }; return self }
     nonisolated public func fileDialogBrowserOptions(_ options: FileDialogBrowserOptions) -> some View { _apxGap("View.fileDialogBrowserOptions"); return self }
     nonisolated public func fileDialogCustomizationID(_ id: String) -> some View { self }
-    nonisolated public func itemProvider(_ action: (() -> NSItemProvider?)?) -> some View { if action != nil { _apxGap("View.itemProvider") }; return self }
     /// For the measurements that Apple gives to developers.
     nonisolated public func interactionActivityTrackingTag(_ tag: String) -> some View { self }
     /// A list chooses no row by its first letters here.
@@ -157,59 +156,10 @@ public struct AccessibilityZoomGestureAction {
     public enum Direction: Sendable { case zoomIn, zoomOut }
     public let direction: Direction, location: UnitPoint, point: CGPoint
 }
-public protocol AccessibilityRotorContent {
-    associatedtype Body: AccessibilityRotorContent
-    @AccessibilityRotorContentBuilder @MainActor(unsafe) var body: Body { get }
-}
-extension Never: AccessibilityRotorContent {}
-extension AccessibilityRotorContent where Body == Never { public var body: Never { fatalError("\(Self.self) has no body") } }
-extension AccessibilityRotorEntry: AccessibilityRotorContent { public typealias Body = Never }
-extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorContent {}
-extension Group: AccessibilityRotorContent where Content: AccessibilityRotorContent {}
-extension Optional: AccessibilityRotorContent where Wrapped: AccessibilityRotorContent { public typealias Body = Never }
-@resultBuilder public struct AccessibilityRotorContentBuilder {
-    public static func buildExpression<C: AccessibilityRotorContent>(_ content: C) -> C { content }
-    public static func buildBlock<C: AccessibilityRotorContent>(_ content: C) -> C { content }
-    public static func buildIf<C: AccessibilityRotorContent>(_ content: C?) -> C? { content }
-}
-extension AccessibilityRotorEntry {
-    public init(_ label: Text, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.id = id }
-    public init(_ label: Text, id: ID, in namespace: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.id = id }
-    public init(_ labelKey: LocalizedStringKey, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.id = id }
-    public init(_ labelKey: LocalizedStringKey, id: ID, in namespace: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.id = id }
-    @_disfavoredOverload public init<S: StringProtocol>(_ label: S, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.id = id }
-    @_disfavoredOverload public init<S: StringProtocol>(_ label: S, id: ID, in namespace: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.id = id }
-}
-extension AccessibilityRotorEntry where ID == Never { public init(_ label: Text? = nil, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) { fatalError("a rotor entry of a range of text") } }
 extension View {
     nonisolated public func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View { _apxGap("View.accessibilityChildren"); return self }
     nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> some View { _apxGap("View.accessibilityZoomAction"); return self }
     nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> some View { _apxGap("View.accessibilityActivationPoint"); return self }
-    nonisolated public func accessibilityRotor<C: AccessibilityRotorContent>(_ label: Text, @AccessibilityRotorContentBuilder entries: () -> C) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<E: Identifiable>(_ label: Text, entries: [E], entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<E, ID: Hashable>(_ label: Text, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor(_ label: Text, textRanges: [Range<String.Index>]) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<C: AccessibilityRotorContent>(_ labelKey: LocalizedStringKey, @AccessibilityRotorContentBuilder entries: () -> C) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<E: Identifiable>(_ labelKey: LocalizedStringKey, entries: [E], entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<E, ID: Hashable>(_ labelKey: LocalizedStringKey, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor(_ labelKey: LocalizedStringKey, textRanges: [Range<String.Index>]) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    @_disfavoredOverload nonisolated public func accessibilityRotor<S: StringProtocol, C: AccessibilityRotorContent>(_ label: S, @AccessibilityRotorContentBuilder entries: () -> C) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    @_disfavoredOverload nonisolated public func accessibilityRotor<S: StringProtocol, E: Identifiable>(_ label: S, entries: [E], entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    @_disfavoredOverload nonisolated public func accessibilityRotor<S: StringProtocol, E, ID: Hashable>(_ label: S, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    @_disfavoredOverload nonisolated public func accessibilityRotor<S: StringProtocol>(_ label: S, textRanges: [Range<String.Index>]) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<C: AccessibilityRotorContent>(_ systemRotor: AccessibilitySystemRotor, @AccessibilityRotorContentBuilder entries: () -> C) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<E: Identifiable>(_ systemRotor: AccessibilitySystemRotor, entries: [E], entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor<E, ID: Hashable>(_ systemRotor: AccessibilitySystemRotor, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { _apxGap("View.accessibilityRotor"); return self }
-    nonisolated public func accessibilityRotor(_ systemRotor: AccessibilitySystemRotor, textRanges: [Range<String.Index>]) -> some View { _apxGap("View.accessibilityRotor"); return self }
-}
-extension View {
-    nonisolated public func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ value: Text?) -> some View { _apxGap("View.accessibilityCustomContent"); return self }
-    nonisolated public func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ valueKey: LocalizedStringKey) -> some View { _apxGap("View.accessibilityCustomContent"); return self }
-    nonisolated public func accessibilityCustomContent(_ label: Text, _ value: Text) -> some View { _apxGap("View.accessibilityCustomContent"); return self }
-    nonisolated public func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ value: Text) -> some View { _apxGap("View.accessibilityCustomContent"); return self }
-    nonisolated public func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ valueKey: LocalizedStringKey) -> some View { _apxGap("View.accessibilityCustomContent"); return self }
-    @_disfavoredOverload nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ key: AccessibilityCustomContentKey, _ value: V) -> some View { _apxGap("View.accessibilityCustomContent"); return self }
-    @_disfavoredOverload nonisolated public func accessibilityCustomContent<V: StringProtocol>(_ labelKey: LocalizedStringKey, _ value: V) -> some View { _apxGap("View.accessibilityCustomContent"); return self }
 }
 
 // MARK: A text drawn by the app

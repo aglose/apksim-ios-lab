@@ -238,6 +238,7 @@ UIScrollView *ApxScrollViewAround(UIView *view) {
 - (NSSet<UIPress *> *)pressesForGestureRecognizer:(UIGestureRecognizer *)gesture {
   return [NSSet set];
 }
+- (void)_apxTake { _taken = YES; }
 @end
 
 // ---- To the views ----

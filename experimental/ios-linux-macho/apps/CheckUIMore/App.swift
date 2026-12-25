@@ -1,10 +1,9 @@
 // One page for each group of things, opened by its name in a URL: checkuimore://Cells.
 import SwiftUI
 
-@main
 struct CheckUIMoreApp: App {
   init() { setvbuf(stdout, nil, _IOLBF, 0) }
-  var body: some Scene { WindowGroup { Pages() } }
+  var body: some Scene { WindowGroup { Pages() }.commands { Jumps() } }
 }
 
 struct Pages: View {
@@ -30,6 +29,11 @@ struct Pages: View {
       case "Sets": Sets()
       case "Suggest": Suggest()
       case "Split": Columns()
+      case "Focused": Focused()
+      case "Scoped": Scoped()
+      case "Unseen": Unseen()
+      case "Values": Values().springLoadingBehavior(.disabled).navigationLinkIndicatorVisibility(.hidden)
+      case "Documents": Documents()
       default: Text("page \(page)")
       }
     }

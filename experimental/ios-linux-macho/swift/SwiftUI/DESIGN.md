@@ -213,11 +213,21 @@ kernel without the runner.
 | **4, done** | `NavigationStack` with a path, tabs, swipe actions, pickers, `Grid`, `Gauge`; Core Data and SwiftData in views | `Todo`, `Ledger`, `Notebook`; `CheckUIData`, `CheckUIBridges`, `CheckUIMore`, `CheckUIBetween` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
-LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `DocumentGroup`, `ConcentricRectangle`, `TabPlacement`,
+LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `ConcentricRectangle`, `TabPlacement`,
 `PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
 Documented modifiers that are not here come with iOS 18 or 26, so an app that also runs on iOS 17 asks first: `glassEffectID`, `backgroundExtensionEffect`, `tabViewCustomization`,
-`searchToolbarBehavior`, `lineHeight`, `writingToolsBehavior`, `textInputSuggestions`, `sectionActions`, `onPencilSqueeze`, `listSectionMargins`. Older and missing: `focusSection`, `focusScope`, `copyable`,
-`pasteDestination`, `onCommand` (not for a phone), `accessibilityChartDescriptor`.
+`searchToolbarBehavior`, `lineHeight`, `writingToolsBehavior`, `textInputSuggestions`, `sectionActions`, `onPencilSqueeze`, `listSectionMargins`. Older and missing: `DocumentGroup` for a SwiftData
+model (`editing:`), `fileExporter` for a `Transferable` item, `Scene.backgroundTask`, `accessibilityChildren`, `accessibilityZoomAction`, `openDocument` and `newDocument` (for a Mac).
+
+**What is for documents, keys and assistive technology** has no counterpart in the kit here, or nobody who asks for it:
+
+- `DocumentGroup` (`App/Documents.swift`) is a window whose content is a list of the files in the app's `Documents` folder and the open one above it, over the kit's `UIDocument`: that
+  reads, saves some seconds after a change and when the page closes, and undoes. Each change of a `FileDocument`'s binding registers its undo; a `ReferenceFileDocument` has changed when the
+  app registers one. Apple's browser of documents is not here, and how ours looks is a guess. Only the first scene of an app has a window, so a `DocumentGroup` behind a `WindowGroup` is not seen.
+- Commands (`Controls/Commands.swift`) are answered by a view in the chain of responders around the content, so they come only while the focus is inside: `copyable`, `cuttable`, `pasteDestination`,
+  `onCommand`, `onKeyPress`. A key that was handled is not typed into the field that has the focus. `focusable` makes a view that can have it (`Controls/FocusViews.swift`).
+- `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work.
+- Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). No reader is here, so only tests ask for them.
 
 **Published apps**, twenty-eight open ones, unmodified, in a container without a network, under emulation (December 2026):
 
