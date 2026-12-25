@@ -136,10 +136,33 @@ static void threads(void) {
   @autoreleasepool { collect(c); }
   CHECK(!alive);
 }
+// One owner of many: each comes and goes without a look at all others.
+static void many(void) {
+  JSContext *c = [[JSContext alloc] init];
+  JSVirtualMachine *vm = c.virtualMachine;
+  Node *owner = [Node new];
+  c[@"owner"] = owner;
+  NSMutableArray *all = [NSMutableArray array];
+  double start = seconds();
+  @autoreleasepool {
+    JSValue *f = [c evaluateScript:@"(i => ({i}))"];
+    for (int i = 0; i < 8000; i++) @autoreleasepool { [all addObject:[JSManagedValue managedValueWithValue:[f callWithArguments:@[@(i)]] andOwner:owner]]; }
+  }
+  collect(c);
+  @autoreleasepool { CHECK([[(JSManagedValue *)all[7999] value][@"i"] toInt32] == 7999); }
+  @autoreleasepool { for (int i = 0; i < 3000; i++) [vm removeManagedReference:all[i] withOwner:owner]; }
+  collect(c);
+  @autoreleasepool { CHECK(![all[2999] value] && [all[3000] value]); }
+  @autoreleasepool { [all removeAllObjects]; }
+  double took = seconds() - start;
+  CHECK(took < 3);
+  if (took >= 3) printf("8000 managed values took %.1f seconds\n", took);
+}
 void check_lifetimes(void) {
   @autoreleasepool { contexts(); }
   @autoreleasepool { wrappers(); }
   @autoreleasepool { managed(); }
+  @autoreleasepool { many(); }
   @autoreleasepool { threads(); }
   CHECK(!alive);
 }

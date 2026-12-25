@@ -440,36 +440,73 @@ id APXNativeOf(JSValueRef value) {
 static NSLocale *locale_of(JSContextRef ctx, size_t argc, const JSValueRef argv[], JSValueRef *e) {
   if (!argc || JSValueIsUndefined(ctx, argv[0])) return [NSLocale currentLocale];
   JSValueRef v = argv[0];
-  if (JSValueIsArray(ctx, v)) v = JSObjectGetPropertyAtIndex(ctx, (JSObjectRef)v, 0, e);
+  if (!JSValueIsString(ctx, v)) {  // a list, or something that is taken for an empty one
+    JSObjectRef list = JSValueToObject(ctx, v, e);
+    v = list ? JSObjectGetPropertyAtIndex(ctx, list, 0, e) : NULL;
+  }
   NSString *name = v && !JSValueIsUndefined(ctx, v) ? APXToString(ctx, v, e) : nil;
   return name ? [NSLocale localeWithLocaleIdentifier:name] : [NSLocale currentLocale];
 }
-static NSDictionary *options_of(JSContextRef ctx, size_t argc, const JSValueRef argv[], JSValueRef *e, NSArray *known, const char *of) {
-  NSDictionary *options = argc > 1 && JSValueIsObject(ctx, argv[1]) ? APXToDictionary(APXContextFor(ctx), argv[1], e) : nil;
-  for (NSString *key in options)
+// What a script gives as options can be anything. As ECMA-402 has it, each is converted to the kind that it should be, which can throw, and what
+// is then not in the range or in the list is a RangeError. After one exception all others are as if they were not there.
+typedef struct { JSContextRef ctx; JSObjectRef object; JSValueRef *e; } Options;
+static Options options_of(JSContextRef ctx, size_t argc, const JSValueRef argv[], JSValueRef *e, NSArray *known, const char *of) {
+  Options o = {ctx, argc > 1 && !*e && !JSValueIsUndefined(ctx, argv[1]) ? JSValueToObject(ctx, argv[1], e) : NULL, e};
+  JSPropertyNameArrayRef names = o.object ? JSObjectCopyPropertyNames(ctx, o.object) : NULL;
+  for (size_t i = 0; i < JSPropertyNameArrayGetCount(names); i++) {
+    NSString *key = CFBridgingRelease(JSStringCopyCFString(NULL, JSPropertyNameArrayGetNameAtIndex(names, i)));
     if (![known containsObject:key]) apx_gap([NSString stringWithFormat:@"JavaScriptCore: %s with the option %@", of, key].UTF8String);
-  return options;
+  }
+  JSPropertyNameArrayRelease(names);
+  return o;
 }
+static void wrong(Options o, const char *kind, NSString *name) {
+  if (!*o.e) *o.e = jsc_error(o.ctx, kind, [NSString stringWithFormat:@"the option %@ has a value that is not possible", name].UTF8String);
+}
+static JSValueRef option(Options o, NSString *name) {  // NULL if there is none
+  JSValueRef v = o.object && !*o.e ? JSObjectGetPropertyForKey(o.ctx, o.object, APXString(o.ctx, name), o.e) : NULL;
+  return v && !JSValueIsUndefined(o.ctx, v) ? v : NULL;
+}
+static NSString *word(Options o, NSString *name, NSArray *possible) {
+  JSValueRef v = option(o, name);
+  NSString *s = v ? APXToString(o.ctx, v, o.e) : nil;
+  if (s && possible && ![possible containsObject:s]) { wrong(o, "RangeError", name); return nil; }
+  return s;
+}
+static int digits(Options o, NSString *name) {  // -1 if there is none
+  JSValueRef v = option(o, name);
+  double n = v ? JSValueToNumber(o.ctx, v, o.e) : -1;
+  if (!v || *o.e) return -1;
+  if (n >= 0 && n <= 100) return (int)n;
+  wrong(o, "RangeError", name);
+  return -1;
+}
+static BOOL yes(Options o, NSString *name, BOOL otherwise) { JSValueRef v = option(o, name); return v ? JSValueToBoolean(o.ctx, v) : otherwise; }
 static JSValueRef number_text(JSContextRef ctx, JSObjectRef f, JSValueRef this, size_t argc, const JSValueRef argv[], bool construct, void *info, JSValueRef *e) {
   @autoreleasepool {
     double n = JSValueToNumber(ctx, this, e);
     NSLocale *locale = locale_of(ctx, argc, argv, e);
-    NSDictionary *o = options_of(ctx, argc, argv, e, @[@"style", @"currency", @"minimumFractionDigits", @"maximumFractionDigits", @"useGrouping"], "Number.toLocaleString");
+    Options o = options_of(ctx, argc, argv, e, @[@"style", @"currency", @"minimumFractionDigits", @"maximumFractionDigits", @"useGrouping"], "Number.toLocaleString");
+    NSString *style = word(o, @"style", @[@"decimal", @"percent", @"currency", @"unit"]), *currency = word(o, @"currency", nil).uppercaseString;
+    BOOL money = [style isEqual:@"currency"], percent = [style isEqual:@"percent"];
+    if (currency && [currency rangeOfString:@"^[A-Z]{3}$" options:NSRegularExpressionSearch].length != 3) wrong(o, "RangeError", @"currency");
+    if (money && !currency) wrong(o, "TypeError", @"currency");
+    int least = digits(o, @"minimumFractionDigits"), most = digits(o, @"maximumFractionDigits");
+    if (least >= 0 && most >= 0 && least > most) wrong(o, "RangeError", @"maximumFractionDigits");
+    JSValueRef groups = option(o, @"useGrouping");
+    BOOL grouped = !groups || JSValueToBoolean(ctx, groups);
+    if (grouped && groups && !JSValueIsBoolean(ctx, groups)) word(o, @"useGrouping", @[@"min2", @"auto", @"always", @"true", @"false"]);  // these last mean nothing
     if (*e) return NULL;
     if (isnan(n)) return APXString(ctx, @"NaN");
     NSNumberFormatter *format = [[NSNumberFormatter alloc] init];
     format.locale = locale;
-    NSString *style = o[@"style"];
-    BOOL money = [style isEqual:@"currency"], percent = [style isEqual:@"percent"];
     format.numberStyle = money ? NSNumberFormatterCurrencyStyle : percent ? NSNumberFormatterPercentStyle : NSNumberFormatterDecimalStyle;
-    if (money && o[@"currency"]) format.currencyCode = [[o[@"currency"] description] uppercaseString];
+    if (money) format.currencyCode = currency;
     if (!money) { format.minimumFractionDigits = 0; format.maximumFractionDigits = percent ? 0 : 3; }
-    if (o[@"minimumFractionDigits"]) {
-      format.minimumFractionDigits = [o[@"minimumFractionDigits"] unsignedIntegerValue];
-      if (format.maximumFractionDigits < format.minimumFractionDigits) format.maximumFractionDigits = format.minimumFractionDigits;
-    }
-    if (o[@"maximumFractionDigits"]) format.maximumFractionDigits = [o[@"maximumFractionDigits"] unsignedIntegerValue];
-    if (o[@"useGrouping"]) format.usesGroupingSeparator = [o[@"useGrouping"] boolValue];
+    NSUInteger low = least >= 0 ? (NSUInteger)least : format.minimumFractionDigits, high = most >= 0 ? (NSUInteger)most : format.maximumFractionDigits;
+    format.maximumFractionDigits = most < 0 ? MAX(low, high) : high;
+    format.minimumFractionDigits = least < 0 ? MIN(low, high) : low;
+    if (!grouped) format.usesGroupingSeparator = NO;
     return APXString(ctx, [format stringFromNumber:@(n)] ?: @"");
   }
 }
@@ -479,26 +516,31 @@ static JSValueRef date_text(JSContextRef ctx, JSObjectRef f, JSValueRef this, si
     double ms = JSValueToNumber(ctx, this, e);
     if (isnan(ms)) return APXString(ctx, @"Invalid Date");
     NSLocale *locale = locale_of(ctx, argc, argv, e);
-    NSDictionary *o = options_of(ctx, argc, argv, e, @[@"weekday", @"year", @"month", @"day", @"hour", @"minute", @"second", @"hour12", @"timeZone", @"dateStyle", @"timeStyle"],
-                                 "Date.toLocaleString");
+    Options o = options_of(ctx, argc, argv, e, @[@"weekday", @"year", @"month", @"day", @"hour", @"minute", @"second", @"hour12", @"timeZone", @"dateStyle", @"timeStyle"],
+                           "Date.toLocaleString");
+    NSArray *numbers = @[@"numeric", @"2-digit"], *names = @[@"narrow", @"short", @"long"], *styles = @[@"short", @"medium", @"long", @"full"];
+    NSMutableDictionary *parts = [NSMutableDictionary dictionary];
+    for (NSString *key in @[@"weekday", @"year", @"month", @"day", @"hour", @"minute", @"second"])
+      parts[key] = word(o, key, [key isEqual:@"weekday"] ? names : [key isEqual:@"month"] ? [numbers arrayByAddingObjectsFromArray:names] : numbers);
+    NSString *hour = !option(o, @"hour12") ? @"j" : yes(o, @"hour12", NO) ? @"h" : @"H", *zone = word(o, @"timeZone", nil);
+    NSString *day_style = word(o, @"dateStyle", styles), *time_style = word(o, @"timeStyle", styles);
+    NSTimeZone *in_zone = zone ? [NSTimeZone timeZoneWithName:zone] : nil;
+    if (zone && !in_zone) wrong(o, "RangeError", @"timeZone");
     if (*e) return NULL;
     NSDateFormatter *format = [[NSDateFormatter alloc] init];
     format.locale = locale;
-    if (o[@"timeZone"]) format.timeZone = [NSTimeZone timeZoneWithName:[o[@"timeZone"] description]] ?: format.timeZone;
-    if (o[@"dateStyle"] || o[@"timeStyle"]) {
-      NSArray *styles = @[@"", @"short", @"medium", @"long", @"full"];
-      NSUInteger d = o[@"dateStyle"] ? [styles indexOfObject:o[@"dateStyle"]] : 0, t = o[@"timeStyle"] ? [styles indexOfObject:o[@"timeStyle"]] : 0;
-      format.dateStyle = d == NSNotFound ? NSDateFormatterMediumStyle : (NSDateFormatterStyle)d;
-      format.timeStyle = t == NSNotFound ? NSDateFormatterMediumStyle : (NSDateFormatterStyle)t;
+    if (in_zone) format.timeZone = in_zone;
+    if (day_style || time_style) {
+      format.dateStyle = day_style ? (NSDateFormatterStyle)([styles indexOfObject:day_style] + 1) : NSDateFormatterNoStyle;
+      format.timeStyle = time_style ? (NSDateFormatterStyle)([styles indexOfObject:time_style] + 1) : NSDateFormatterNoStyle;
       return APXString(ctx, [format stringFromDate:[NSDate dateWithTimeIntervalSince1970:ms / 1000]]);
     }
     NSMutableString *days = [NSMutableString string], *times = [NSMutableString string];
     void (^add)(NSMutableString *, NSString *, NSString *, NSString *, NSString *, NSString *) =
         ^(NSMutableString *to, NSString *key, NSString *numeric, NSString *two, NSString *brief, NSString *full) {
-          NSString *how = [o[key] description];
+          NSString *how = parts[key];
           if (how) [to appendString:[how isEqual:@"2-digit"] ? two : [how isEqual:@"short"] ? brief : [how isEqual:@"long"] ? full : [how isEqual:@"narrow"] ? [full stringByAppendingString:[full substringToIndex:1]] : numeric];
         };
-    NSString *hour = !o[@"hour12"] ? @"j" : [o[@"hour12"] boolValue] ? @"h" : @"H";
     add(days, @"weekday", @"EEE", @"EEE", @"EEE", @"EEEE");
     add(days, @"year", @"y", @"yy", @"y", @"y");
     add(days, @"month", @"M", @"MM", @"MMM", @"MMMM");
@@ -510,13 +552,13 @@ static JSValueRef date_text(JSContextRef ctx, JSObjectRef f, JSValueRef this, si
     if (which == 1 ? !days.length : which == 0 && !any) [days appendString:@"yMd"];
     if (which == 2 ? !times.length : which == 0 && !any) [times appendFormat:@"%@mmss", hour];
     NSDate *date = [NSDate dateWithTimeIntervalSince1970:ms / 1000];
-    NSMutableArray *parts = [NSMutableArray array];
+    NSMutableArray *texts = [NSMutableArray array];
     for (NSString *template in @[days, times]) {
       if (!template.length) continue;
       [format setLocalizedDateFormatFromTemplate:template];
-      [parts addObject:[format stringFromDate:date]];
+      [texts addObject:[format stringFromDate:date]];
     }
-    return APXString(ctx, [parts componentsJoinedByString:@", "]);
+    return APXString(ctx, [texts componentsJoinedByString:@", "]);
   }
 }
 #define DATE(name, which) \
@@ -529,11 +571,12 @@ static JSValueRef compare(JSContextRef ctx, JSObjectRef f, JSValueRef this, size
     NSString *a = APXToString(ctx, this, e), *b = *e ? nil : APXToString(ctx, argc ? argv[0] : JSValueMakeUndefined(ctx), e);
     if (*e) return NULL;
     NSLocale *locale = argc > 1 ? locale_of(ctx, argc - 1, argv + 1, e) : [NSLocale currentLocale];
-    NSDictionary *o = argc > 1 ? options_of(ctx, argc - 1, argv + 1, e, @[@"sensitivity", @"numeric"], "String.localeCompare") : nil;
+    Options o = options_of(ctx, argc ? argc - 1 : 0, argv + 1, e, @[@"sensitivity", @"numeric"], "String.localeCompare");
+    NSString *s = word(o, @"sensitivity", @[@"base", @"accent", @"case", @"variant"]);
+    BOOL numeric = yes(o, @"numeric", NO);
     if (*e) return NULL;
-    NSString *s = o[@"sensitivity"];
     NSStringCompareOptions how = ([s isEqual:@"base"] ? NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch : [s isEqual:@"accent"] ? NSCaseInsensitiveSearch
-                                  : [s isEqual:@"case"] ? NSDiacriticInsensitiveSearch : 0) | ([o[@"numeric"] boolValue] ? NSNumericSearch : 0);
+                                  : [s isEqual:@"case"] ? NSDiacriticInsensitiveSearch : 0) | (numeric ? NSNumericSearch : 0);
     return JSValueMakeNumber(ctx, [a compare:b options:how range:NSMakeRange(0, a.length) locale:locale]);
   }
 }

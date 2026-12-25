@@ -2,6 +2,7 @@
 #include <JavaScriptCore/JavaScript.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include "Check.h"
@@ -352,6 +353,131 @@ static void globals(void) {
   JSClassRelease(k);
   ctx = old;
 }
+// The private data of a global object with a class, from its first callback to its last.
+static int state, begun, ended[4], ends;
+static void state_first(JSContextRef c, JSObjectRef o) { CHECK(begun++ == 0 && !JSObjectGetPrivate(o)); }
+static void state_begin(JSContextRef c, JSObjectRef o) { CHECK(begun++ == 1 && JSObjectSetPrivate(o, &state)); }
+static void state_last(JSObjectRef o) { ended[ends++ & 3] = 2; }
+static void state_end(JSObjectRef o) { CHECK(JSObjectGetPrivate(o) == &state); ended[ends++ & 3] = 1; }
+static JSValueRef state_add(JSContextRef c, JSObjectRef f, JSObjectRef this, size_t n, const JSValueRef argv[], JSValueRef *e) {
+  int *at = JSObjectGetPrivate(this);
+  return at ? JSValueMakeNumber(c, ++*at) : JSValueMakeNull(c);
+}
+static JSValueRef state_get(JSContextRef c, JSObjectRef o, JSStringRef name, JSValueRef *e) {
+  int *at = JSObjectGetPrivate(o);
+  return at ? JSValueMakeNumber(c, *at) : NULL;
+}
+static JSValueRef state_text(JSContextRef c, JSObjectRef o, JSType type, JSValueRef *e) { return type == kJSTypeString ? JSValueMakeString(c, S("the state")) : NULL; }
+static bool state_has(JSContextRef c, JSObjectRef o, JSValueRef v, JSValueRef *e) { return JSObjectGetPrivate(o) && JSValueIsNumber(c, v); }
+static JSClassRef state_class(JSClassRef parent) {
+  JSClassDefinition d = kJSClassDefinitionEmpty;
+  JSStaticFunction functions[] = {{"add", state_add, kJSPropertyAttributeNone}, {0}};
+  JSStaticValue values[] = {{"now", state_get, NULL, kJSPropertyAttributeReadOnly}, {0}};
+  d.className = "State";
+  d.parentClass = parent;
+  d.initialize = state_begin;
+  d.finalize = state_end;
+  d.staticFunctions = functions;
+  d.staticValues = values;
+  d.convertToType = state_text;
+  d.hasInstance = state_has;
+  return JSClassCreate(&d);
+}
+static void global_state(void) {
+  JSClassDefinition d = kJSClassDefinitionEmpty;
+  d.initialize = state_first;
+  d.finalize = state_last;
+  JSClassRef base = JSClassCreate(&d), k = state_class(base);
+  JSGlobalContextRef one = JSGlobalContextCreate(k), old = ctx;
+  JSObjectRef g = JSContextGetGlobalObject(one);
+  ctx = one;
+  CHECK(begun == 2 && JSObjectGetPrivate(g) == &state && says("add(); add() + ' ' + now + ' ' + this.now", "2 2 2"));
+  CHECK(JSValueIsObjectOfClass(one, g, k) && JSValueIsObjectOfClass(one, g, base) && !JSValueIsObjectOfClass(one, run("({})"), k));
+  CHECK(says("`${this}` + (5 instanceof globalThis) + ('' instanceof globalThis)", "the statetruefalse"));
+  // Data of its own for each, also in one group, and none for an ordinary object.
+  JSGlobalContextRef two = JSGlobalContextCreateInGroup(JSContextGetGroup(one), NULL);
+  int other = 0;
+  CHECK(!JSObjectGetPrivate(JSContextGetGlobalObject(two)) && !JSObjectSetPrivate(JSContextGetGlobalObject(two), &other) && !JSObjectSetPrivate((JSObjectRef)run("({})"), &other));
+  CHECK(!JSValueIsObjectOfClass(two, JSContextGetGlobalObject(two), k) && JSValueIsObjectOfClass(two, g, k));
+  // A script that gives the global object another prototype does not end it.
+  run("Object.setPrototypeOf(globalThis, null); 0");
+  JSGarbageCollect(one);
+  CHECK(!ends && JSObjectSetPrivate(g, &state) && JSObjectGetPrivate(g) == &state);
+  JSGlobalContextRelease(two);
+  JSGlobalContextRelease(one);
+  CHECK(ends == 2 && ended[0] == 1 && ended[1] == 2);
+  // The usual end, and one while a function of the context is still held.
+  begun = ends = 0;
+  JSGlobalContextRelease(JSGlobalContextCreate(k));
+  CHECK(ends == 2);
+  begun = ends = 0;
+  two = JSGlobalContextCreate(NULL);
+  ctx = one = JSGlobalContextCreateInGroup(JSContextGetGroup(two), k);
+  JSObjectRef f = (JSObjectRef)run("(() => globalThis.add())");
+  JSValueProtect(two, f);
+  JSGlobalContextRelease(one);
+  double before = state;
+  CHECK(!ends && JSValueToNumber(two, JSObjectCallAsFunction(two, f, NULL, 0, NULL, NULL), NULL) == before + 1);
+  JSValueUnprotect(two, f);
+  f = NULL;
+  JSGlobalContextRelease(two);
+  CHECK(ends == 2);
+  JSClassRelease(k);
+  JSClassRelease(base);
+  ctx = old;
+}
+// Questions that count references for a moment, beside a script that does the same with the same things.
+static JSClassRef asked;
+static atomic_bool asking;
+static void *ask(void *text) {
+  JSValueRef none = JSValueMakeNull(ctx), big = text;
+  JSObjectRef plain = JSContextGetGlobalObject(ctx);
+  while (atomic_load(&asking)) {
+    JSValueIsObjectOfClass(ctx, none, asked);
+    JSValueIsObjectOfClass(ctx, plain, asked);
+    if (!JSValueToBoolean(ctx, big)) return NULL;
+    JSStringRef name = JSGlobalContextCopyName((JSGlobalContextRef)ctx);
+    if (!name) return NULL;
+    JSStringRelease(name);
+  }
+  return text;
+}
+static void questions(void) {
+  JSClassRef base = JSClassCreate(&kJSClassDefinitionEmpty), k = state_class(base);
+  JSGlobalContextRef old = ctx;
+  asked = base;
+  begun = 1;
+  ends = 0;
+  ctx = JSGlobalContextCreate(k);
+  JSGlobalContextSetName(ctx, S("asked"));
+  JSValueRef text = run("var text = 'a' + Math.random(); text");
+  JSValueProtect(ctx, text);
+  atomic_store(&asking, true);
+  pthread_t t;
+  pthread_create(&t, NULL, ask, (void *)text);
+  for (int i = 0; i < 40; i++) { run("for (let i = 0, g, s; i < 20000; i++) { g = globalThis; s = text; g = s = 0 }"); JSGlobalContextSetName(ctx, S("asked")); }
+  atomic_store(&asking, false);
+  void *well;
+  pthread_join(t, &well);
+  CHECK(well && says("text[0] + typeof globalThis.add", "afunction"));
+  JSValueUnprotect(ctx, text);
+  JSGlobalContextRelease(ctx);
+  CHECK(ends == 1);  // no reference too many
+  JSClassRelease(k);
+  JSClassRelease(base);
+  ctx = old;
+}
+// Names in a time that grows with their number.
+static void many_names(void) {
+  JSObjectRef o = (JSObjectRef)run("let many = {}; for (let i = 0; i < 100000; i++) many['id' + i] = i; Object.setPrototypeOf(many, {id5: 0, above: 1}); many");
+  double start = seconds();
+  JSPropertyNameArrayRef names = JSObjectCopyPropertyNames(ctx, o);
+  double took = seconds() - start;
+  CHECK(JSPropertyNameArrayGetCount(names) == 100001 && JSStringIsEqualToUTF8CString(JSPropertyNameArrayGetNameAtIndex(names, 100000), "above"));
+  if (took >= 5) printf("100000 names took %.1f seconds\n", took);
+  CHECK(took < 5);
+  JSPropertyNameArrayRelease(names);
+}
 static void *thread(void *p) {
   JSObjectRef f = p;
   for (int i = 0; i < 300; i++) {
@@ -379,7 +505,7 @@ static void threads(void) {
 }
 void check_c(void) {
   ctx = JSGlobalContextCreate(NULL);
-  void (*all[])(void) = {strings, values, scripts, properties, classes, lifetimes, typed_arrays, promises, globals, threads};
+  void (*all[])(void) = {strings, values, scripts, properties, classes, lifetimes, typed_arrays, promises, globals, global_state, questions, many_names, threads};
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) all[i]();
   JSGlobalContextRelease(ctx);
   CHECK(!alive);

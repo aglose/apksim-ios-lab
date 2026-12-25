@@ -172,7 +172,7 @@ JSValueRef APXCallback(JSContext *context, JSValueRef callee, JSValueRef thisVal
   @public
   __weak id owner;
   JSObjectRef node;  // cleared when it ends
-  NSMutableArray<APXOwned *> *owned;
+  NSMutableDictionary<NSValue *, APXOwned *> *owned;  // by the object
 }
 @end
 @implementation APXOwner
@@ -231,7 +231,7 @@ static APXOwner *entry_of(JSVirtualMachine *vm, id owner, BOOL make) {
   }
   entry = [[APXOwner alloc] init];  // also for another object at the place of one that is gone
   entry->owner = owner;
-  entry->owned = [NSMutableArray array];
+  entry->owned = [NSMutableDictionary dictionary];
   vm->_owners[key] = entry;
   return entry;
 }
@@ -243,9 +243,9 @@ static void hold(JSVirtualMachine *vm, JSContextRef ctx, APXOwner *entry, APXOwn
 }
 static JSObjectRef node_of(JSVirtualMachine *vm, JSContextRef ctx, APXOwner *entry) {
   if (entry->node) return entry->node;
-  for (APXOwned *o in entry->owned) o->held = NULL;  // of a node before
+  for (NSValue *key in entry->owned) entry->owned[key]->held = NULL;  // of a node before
   JSObjectRef node = jsc_node_make(ctx, &entry->node, (__bridge_retained void *)entry);
-  for (APXOwned *o in entry->owned) hold(vm, ctx, entry, o, o->there);
+  for (APXOwned *o in entry->owned.allValues) hold(vm, ctx, entry, o, o->there);
   return node;
 }
 static void attach(JSContextRef ctx, JSObjectRef wrapper, void *node) { jsc_wrapper_set_node(ctx, wrapper, node); }
@@ -254,18 +254,24 @@ void APXAttachManaged(JSContext *context, id object, JSObjectRef wrapper) {
   APXOwner *entry = vm->_owners.count ? entry_of(vm, object, NO) : nil;
   if (entry) jsc_wrapper_set_node(context.JSGlobalContextRef, wrapper, node_of(vm, context.JSGlobalContextRef, entry));
 }
+static void let_go(JSContextGroupRef group, APXOwner *entry, APXOwned *owned) {
+  JSContextRef ctx = jsc_any_context(group);
+  if (owned->held && entry->node && ctx) jsc_node_remove(ctx, entry->node, owned->held);
+  owned->held = NULL;
+  [entry->owned removeObjectForKey:key_of(owned->object)];
+}
 - (void)addManagedReference:(id)object withOwner:(id)owner {
   if (!object || !owner) return;
   jsc_lock(_group);
   JSContextRef ctx = jsc_any_context(_group);
   APXOwner *entry = entry_of(self, owner, YES);
-  APXOwned *owned = nil;
-  for (APXOwned *o in entry->owned) if (o->object == (__bridge void *)object) owned = o;
+  APXOwned *owned = entry->owned[key_of((__bridge void *)object)];
+  if (owned && owned->there != object) { let_go(_group, entry, owned); owned = nil; }  // of one at the same place that is gone
   if (!owned) {
     owned = [[APXOwned alloc] init];
     owned->object = (__bridge void *)object;
     owned->there = object;
-    [entry->owned addObject:owned];
+    entry->owned[key_of(owned->object)] = owned;
     if ([object isKindOfClass:[JSManagedValue class]]) {
       JSManagedValue *managed = object;
       if (!managed->_owners) managed->_owners = [NSMutableArray array];
@@ -281,19 +287,13 @@ void APXAttachManaged(JSContext *context, id object, JSObjectRef wrapper) {
   }
   jsc_unlock(_group);
 }
-static void let_go(JSContextGroupRef group, APXOwner *entry, APXOwned *owned) {
-  JSContextRef ctx = jsc_any_context(group);
-  if (owned->held && entry->node && ctx) jsc_node_remove(ctx, entry->node, owned->held);
-  owned->held = NULL;
-  [entry->owned removeObject:owned];
-}
 - (void)removeManagedReference:(id)object withOwner:(id)owner {
   if (!object || !owner) return;
   jsc_lock(_group);
   APXOwner *entry = entry_of(self, owner, NO);
-  for (APXOwned *o in [entry->owned copy]) {
-    if (o->object != (__bridge void *)object || --o->count) continue;
-    let_go(_group, entry, o);
+  APXOwned *owned = entry->owned[key_of((__bridge void *)object)];
+  if (owned && !--owned->count) {
+    let_go(_group, entry, owned);
     if ([object isKindOfClass:[JSManagedValue class]]) [((JSManagedValue *)object)->_owners removeObject:entry];
   }
   if (entry && !entry->owned.count && !entry->node) [_owners removeObjectForKey:key_of((__bridge void *)owner)];
@@ -339,8 +339,10 @@ static void let_go(JSContextGroupRef group, APXOwner *entry, APXOwned *owned) {
   if (!machine) return;  // and with it all values
   JSContextGroupRef group = machine._apxGroup;
   jsc_lock(group);
-  for (APXOwner *entry in _owners)
-    for (APXOwned *o in [entry->owned copy]) if (o->object == (__bridge void *)self) let_go(group, entry, o);
+  for (APXOwner *entry in _owners) {
+    APXOwned *owned = entry->owned[key_of((__bridge void *)self)];
+    if (owned) let_go(group, entry, owned);
+  }
   jsc_unprotect_soon(group, _weak ?: _ref);
   jsc_unlock(group);
 }

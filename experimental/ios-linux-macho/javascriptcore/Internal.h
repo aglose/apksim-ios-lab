@@ -58,6 +58,9 @@ struct Home {  // what we know of one context; freed with the group, as function
   Prototype *prototypes;
   size_t prototype_count;
   JSClassRef global_class;
+  JSObjectRef global;  // while an object of that class: until its last callback
+  void *global_private;
+  Home *next_global;
   JSCContextData objc;
 };
 static inline Home *home(JSContextRef ctx) { return JS_GetContextOpaque((JSContext *)ctx); }
@@ -92,5 +95,6 @@ struct OpaqueJSClass {
 void classes_register(JSRuntime *rt);
 JSValue class_prototype(Home *h, JSClassRef cls);
 void global_class_install(Home *h);
+void global_class_end(Home *h);
 JSValue native_function(JSContext *c, JSStringRef name, JSObjectCallAsFunctionCallback callback, JSCNative function, void *info, unsigned length);
 #endif

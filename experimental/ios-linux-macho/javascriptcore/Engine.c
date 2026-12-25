@@ -307,6 +307,7 @@ static void vm_end(VM *vm) {
   JS_FreeRuntime(vm->rt);
   for (Home *h = vm->homes, *next; h; h = next) {
     next = h->next;
+    global_class_end(h);
     if (h->name) JSStringRelease(h->name);
     if (h->global_class) JSClassRelease(h->global_class);
     free(h);
@@ -468,7 +469,13 @@ JSObjectRef JSContextGetGlobalObject(JSContextRef ctx) {
 }
 JSContextGroupRef JSContextGetGroup(JSContextRef ctx) { return ctx ? home(ctx)->vm : NULL; }
 JSGlobalContextRef JSContextGetGlobalContext(JSContextRef ctx) { return (JSGlobalContextRef)ctx; }
-JSStringRef JSGlobalContextCopyName(JSGlobalContextRef ctx) { return ctx && home(ctx)->name ? JSStringRetain(home(ctx)->name) : NULL; }
+JSStringRef JSGlobalContextCopyName(JSGlobalContextRef ctx) {
+  if (!ctx) return NULL;
+  IN(ctx);
+  JSStringRef name = JSStringRetain(home(ctx)->name);
+  vm_leave(vm);
+  return name;
+}
 void JSGlobalContextSetName(JSGlobalContextRef ctx, JSStringRef name) {
   if (!ctx) return;
   IN(ctx);
@@ -815,7 +822,13 @@ JSStringRef JSValueCreateJSONString(JSContextRef ctx, JSValueRef value, unsigned
   vm_leave(vm);
   return s;
 }
-bool JSValueToBoolean(JSContextRef ctx, JSValueRef value) { return ctx && JS_ToBool(js(ctx), value_of(value)) > 0; }
+bool JSValueToBoolean(JSContextRef ctx, JSValueRef value) {
+  if (!ctx || !jsc_is_heap(value)) return ctx && JS_ToBool(js(ctx), value_of(value)) > 0;
+  IN(ctx);  // the engine counts a reference of its own meanwhile
+  bool is = JS_ToBool(c, value_of(value)) > 0;
+  vm_leave(vm);
+  return is;
+}
 double JSValueToNumber(JSContextRef ctx, JSValueRef value, JSValueRef *exception) {
   if (!ctx) return NAN;
   if ((uint64_t)value >= DOUBLES) { uint64_t bits = (uint64_t)value - DOUBLES; double d; memcpy(&d, &bits, 8); return d; }

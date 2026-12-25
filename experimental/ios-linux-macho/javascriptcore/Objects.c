@@ -50,6 +50,22 @@ static Object *object_of(JSValueConst v) {
   JSClassID id = JS_GetClassID(v);
   return id == plain_id || id == callable_id ? JS_GetOpaque(v, id) : NULL;
 }
+// A global object is one of the engine's own, with no place for us. These are the contexts whose global object has a class, the newest first.
+static pthread_mutex_t globals_lock = PTHREAD_MUTEX_INITIALIZER;
+static Home *_Atomic globals;
+static Home *home_of_global(JSValueRef object) {
+  if (!atomic_load(&globals)) return NULL;
+  pthread_mutex_lock(&globals_lock);
+  Home *h = globals;
+  while (h && h->global != object) h = h->next_global;
+  pthread_mutex_unlock(&globals_lock);
+  return h;
+}
+static JSClassRef class_of(JSValueConst v) {
+  Object *o = object_of(v);
+  Home *h = o || !JS_IsObject(v) ? NULL : home_of_global(ref_of(v));
+  return o ? o->cls : h ? h->global_class : NULL;
+}
 // What the callbacks get as the object: for the class of a global object, that.
 static JSValue self_of(JSContext *c, JSValueConst v, Object *o) { return o->global ? JS_GetGlobalObject(o->global->js) : JS_DupValue(c, v); }
 
@@ -81,12 +97,12 @@ static bool wants(JSClassRef k, size_t callback) { EACH(p, k) if (*(void **)((ch
 #define WANTS(k, callback) wants(k, offsetof(JSClassDefinition, callback))
 
 static JSValue to_primitive(JSContext *c, JSValueConst this, int argc, JSValueConst *argv) {
-  Object *o = object_of(this);
-  if (!o) return JS_ThrowTypeError(c, "not an object of the class");
+  JSClassRef of = class_of(this);
+  if (!of) return JS_ThrowTypeError(c, "not an object of the class");
   const char *hint = argc ? JS_ToCString(c, argv[0]) : NULL;
   JSType type = hint && !strcmp(hint, "string") ? kJSTypeString : kJSTypeNumber;
   if (hint) JS_FreeCString(c, hint);
-  EACH(k, o->cls) {
+  EACH(k, of) {
     if (!k->d.convertToType) continue;
     JSValueRef e = NULL;
     Called call = call_app(c);
@@ -106,8 +122,7 @@ static JSValue to_primitive(JSContext *c, JSValueConst this, int argc, JSValueCo
   return JS_ThrowTypeError(c, "cannot convert the object to a primitive value");
 }
 static JSValue has_instance(JSContext *c, JSValueConst this, int argc, JSValueConst *argv) {
-  Object *o = object_of(this);
-  if (o && argc) EACH(k, o->cls) {
+  if (argc) EACH(k, class_of(this)) {
     if (!k->d.hasInstance) continue;
     JSValueRef e = NULL;
     Called call = call_app(c);
@@ -163,9 +178,9 @@ static int get_own(JSContext *c, JSPropertyDescriptor *d, JSValueConst obj, JSAt
   int flags;
   JSStringRef name = callback_name(c, atom);
   int found = from_callbacks(c, obj, o, name, &v, &flags);
-  if (!name && !o->global) {
+  if (!name) {
     JSAtom primitive = symbol_atom(c, "toPrimitive"), instance = symbol_atom(c, "hasInstance");
-    found = (atom == primitive && WANTS(o->cls, convertToType)) || atom == instance;
+    found = (atom == primitive && WANTS(o->cls, convertToType)) || (atom == instance && (!o->global || WANTS(o->cls, hasInstance)));
     if (found) {
       v = atom == instance ? JS_NewCFunction(c, has_instance, "[Symbol.hasInstance]", 1) : JS_NewCFunction(c, to_primitive, "[Symbol.toPrimitive]", 1);
       flags = JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE;
@@ -186,9 +201,10 @@ static int get_own(JSContext *c, JSPropertyDescriptor *d, JSValueConst obj, JSAt
   }
   return JS_IsObject(o->own) ? JS_GetOwnProperty(c, d, o->own, atom) : 0;
 }
-struct OpaqueJSPropertyNameAccumulator { JSContext *c; JSPropertyEnum *at; uint32_t n, room; };
+struct OpaqueJSPropertyNameAccumulator { JSContext *c; JSPropertyEnum *at; uint32_t n, room; Map known; };
 static void add_name(JSPropertyNameAccumulatorRef a, JSAtom atom) {  // takes the atom
-  for (uint32_t i = 0; i < a->n; i++) if (a->at[i].atom == atom) { JS_FreeAtom(a->c, atom); return; }
+  if (map_find(&a->known, atom, 0)) { JS_FreeAtom(a->c, atom); return; }
+  map_set(&a->known, atom, 0, a);
   if (a->n == a->room) a->at = js_realloc(a->c, a->at, (a->room = a->room ? a->room * 2 : 16) * sizeof *a->at);
   a->at[a->n++] = (JSPropertyEnum){true, atom};
 }
@@ -216,6 +232,7 @@ static int own_names(JSContext *c, JSPropertyEnum **names, uint32_t *n, JSValueC
       JS_FreePropertyEnum(c, own, count);
     }
   }
+  map_free(&a.known);
   if (!a.at) a.at = js_malloc(c, sizeof *a.at);
   *names = a.at;
   *n = a.n;
@@ -355,10 +372,12 @@ static JSValue call_object(JSContext *c, JSValueConst f, JSValueConst this, int 
   if (construct && !JS_IsException(answer) && !JS_IsObject(answer)) { JS_FreeValue(c, answer); return JS_ThrowTypeError(c, "the constructor returned no object"); }
   return answer;
 }
+static void finalize(JSClassRef cls, JSObjectRef object) { EACH(k, cls) if (k->d.finalize) k->d.finalize(object); }
 static void object_end(JSRuntime *rt, JSValueConst v) {
   Object *o = object_of(v);
   if (!o) return;
-  if (!o->global) EACH(k, o->cls) if (k->d.finalize) k->d.finalize((JSObjectRef)ref_of(v));
+  if (!o->global) finalize(o->cls, (JSObjectRef)ref_of(v));
+  else if (o->global->freed) global_class_end(o->global);  // the global object goes with this one. Otherwise a script has parted them.
   JS_FreeValueRT(rt, o->own);
   JSClassRelease(o->cls);
   free(o);
@@ -518,30 +537,42 @@ JSObjectRef JSObjectMake(JSContextRef ctx, JSClassRef jsClass, void *data) {
   return o;
 }
 // The engine's global object is not of a class of ours. An object of the class stands right behind it instead, where every name that the
-// global object itself does not have is looked for, and hands the callbacks the global object. Its private data are that object's.
+// global object itself does not have is looked for, and hands the callbacks the global object. The private data are in the context's Home.
 void global_class_install(Home *h) {
   JSContext *c = h->js;
   JSValue global = JS_GetGlobalObject(c), v = object_make(c, h->global_class, NULL, h);
   JS_SetPrototype(c, global, v);
+  h->global = (JSObjectRef)ref_of(global);
+  pthread_mutex_lock(&globals_lock);
+  h->next_global = globals;
+  globals = h;
+  pthread_mutex_unlock(&globals_lock);
   WANTS(h->global_class, initialize) ? initialize(c, h->global_class, (JSObjectRef)ref_of(global)) : (void)0;
   JS_FreeValue(c, global);
   JS_FreeValue(c, v);
 }
-static Object *private_of(JSObjectRef object) {
+// The last callbacks: when the global object is freed, or with the group.
+void global_class_end(Home *h) {
+  if (!h->global) return;
+  finalize(h->global_class, h->global);
+  pthread_mutex_lock(&globals_lock);
+  Home *newest = globals, **at = &newest;
+  while (*at != h) at = &(*at)->next_global;
+  *at = h->next_global;
+  globals = newest;
+  h->global = NULL;
+  pthread_mutex_unlock(&globals_lock);
+}
+static void **private_of(JSObjectRef object) {
   if (!object) return NULL;
   Object *o = object_of(value_of(object));
-  return o;
+  Home *h = o ? NULL : home_of_global(object);
+  return o ? &o->private : h ? &h->global_private : NULL;
 }
-void *JSObjectGetPrivate(JSObjectRef object) { Object *o = private_of(object); return o ? o->private : NULL; }
-bool JSObjectSetPrivate(JSObjectRef object, void *data) { Object *o = private_of(object); if (o) o->private = data; return o; }
+void *JSObjectGetPrivate(JSObjectRef object) { void **p = private_of(object); return p ? *p : NULL; }
+bool JSObjectSetPrivate(JSObjectRef object, void *data) { void **p = private_of(object); if (p) *p = data; return p; }
 bool JSValueIsObjectOfClass(JSContextRef ctx, JSValueRef value, JSClassRef jsClass) {
-  Object *o = value && jsClass ? object_of(value_of(value)) : NULL;
-  if (o) { EACH(k, o->cls) if (k == jsClass) return true; }
-  else if (ctx && value && home(ctx)->global_class) {
-    JSValue g = JS_GetGlobalObject(js(ctx));
-    if (ref_of(g) == value) EACH(k, home(ctx)->global_class) if (k == jsClass) { JS_FreeValue(js(ctx), g); return true; }
-    JS_FreeValue(js(ctx), g);
-  }
+  if (value && jsClass) EACH(k, class_of(value_of(value))) if (k == jsClass) return true;
   return false;
 }
 
@@ -687,6 +718,7 @@ JSPropertyNameArrayRef JSObjectCopyPropertyNames(JSContextRef ctx, JSObjectRef o
     JS_FreeAtom(c, all.at[i].atom);
   }
   js_free(c, all.at);
+  map_free(&all.known);
   free(enumerable);
   vm_leave(vm);
   return array;

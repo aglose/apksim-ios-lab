@@ -16,6 +16,8 @@ static void wait_for(BOOL (^good)(void)) {
   WKWebView *_web;
   NSMutableArray<NSString *> *_said;
   int _finished;
+  void (^_later)(id, NSString *);
+  void (^_committed)(Delegate *);
 }
 - (id)value:(NSString *)script world:(WKContentWorld *)world {
   __block id got;
@@ -42,13 +44,15 @@ static void wait_for(BOOL (^good)(void)) {
   [_web loadHTMLString:html baseURL:[NSURL URLWithString:@"https://example.com:8080/dir/page.html?q=1#top"]];
   wait_for(^{ return (BOOL)(self->_finished > before); });
 }
+- (void)webView:(WKWebView *)web didCommitNavigation:(WKNavigation *)navigation { if (_committed) _committed(self); }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation { _finished++; [_said addObject:@"finished"]; }
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
   CHECK(m.webView == _web && m.frameInfo.mainFrame);
   [_said addObject:[NSString stringWithFormat:@"%@ %@", m.name, [m.body isKindOfClass:[NSDictionary class]] ? m.body[@"k"] : m.body]];
 }
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id, NSString *))reply {
-  if ([m.body isEqual:@"bad"]) reply(nil, @"refused");
+  if ([m.name isEqual:@"never"]) _later = reply;
+  else if ([m.body isEqual:@"bad"]) reply(nil, @"refused");
   else reply([@"reply to " stringByAppendingString:m.body], nil);
 }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
@@ -99,6 +103,7 @@ static void wait_for(BOOL (^good)(void)) {
   WKContentWorld *own = [WKContentWorld worldWithName:@"own"];
   CHECK(own == [WKContentWorld worldWithName:@"own"] && [own.name isEqual:@"own"] && !WKContentWorld.pageWorld.name && WKContentWorld.pageWorld != WKContentWorld.defaultClientWorld);
   [content addScriptMessageHandlerWithReply:self contentWorld:own name:@"ask"];
+  [content addScriptMessageHandlerWithReply:self contentWorld:own name:@"never"];
   [content addUserScript:[[WKUserScript alloc] initWithSource:@"var shared = 1; webkit.messageHandlers.app.postMessage('end ' + document.body.innerText.trim())"
                                                 injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
   [content addUserScript:[[WKUserScript alloc] initWithSource:@"webkit.messageHandlers.app.postMessage({k: 'start ' + document.readyState});"
@@ -117,6 +122,32 @@ static void wait_for(BOOL (^good)(void)) {
   CHECK([[self value:@"answer + ', ' + no" world:own] isEqual:@"reply to x, refused"]);
   [content removeScriptMessageHandlerForName:@"app"];
   CHECK([[self value:@"typeof webkit.messageHandlers.app"] isEqual:@"undefined"]);
+
+  // A promise that never settles is an error: at once if nothing can settle it any more, with the page, and with the view.
+  error = [self call:@"await new Promise(() => {})" with:nil];
+  CHECK([error isKindOfClass:[NSError class]] && [error.domain isEqual:WKErrorDomain]);
+  NSMutableArray *answers = [NSMutableArray array];
+  void (^add)(id, NSError *) = ^(id value, NSError *e) { [answers addObject:e ?: value ?: NSNull.null]; };
+  [_web evaluateJavaScript:@"var before = 1" completionHandler:nil];
+  [_web callAsyncJavaScript:@"await new Promise(yes => setTimeout(yes, 300)); return 1" arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:add];
+  [_web callAsyncJavaScript:@"globalThis.kept = new Promise(yes => globalThis.go = yes); return kept" arguments:nil inFrame:nil inContentWorld:own completionHandler:add];
+  [_web callAsyncJavaScript:@"return webkit.messageHandlers.never.postMessage('x')" arguments:nil inFrame:nil inContentWorld:own completionHandler:add];
+  _committed = ^(Delegate *d) { [d->_web evaluateJavaScript:@"typeof before" completionHandler:add]; };
+  [self load:page];
+  _committed = nil;
+  wait_for(^{ return (BOOL)(answers.count >= 4); });
+  CHECK(answers.count == 4);
+  NSArray *errors = [answers filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^(id o, NSDictionary *b) { return [o isKindOfClass:[NSError class]]; }]];
+  CHECK(errors.count == 3 && [answers containsObject:@"undefined"]);  // and what the delegate asks on the commit is of the new page
+  for (NSError *e in errors) CHECK([e.domain isEqual:WKErrorDomain] && e.localizedDescription.length);
+  if (_later) _later(@"too late", nil);
+  [answers removeAllObjects];
+  @autoreleasepool {
+    WKWebView *other = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+    [other callAsyncJavaScript:@"await new Promise(yes => setTimeout(yes, 60000))" arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:add];
+  }
+  wait_for(^{ return (BOOL)(answers.count >= 1); });
+  CHECK(answers.count == 1 && [answers[0] isKindOfClass:[NSError class]]);
 
   // Nothing of a page keeps its view.
   [content removeAllScriptMessageHandlers];

@@ -18,6 +18,11 @@ static void conversions(void) {
   CHECK([[c evaluateScript:@"({length: 2, 0: 'a', 1: 'b'})"].toArray isEqual:(@[@"a", @"b"])]);
   CHECK([[c evaluateScript:@"[{a: 1}]"] toDictionary].count == 1);
 
+  // Many keys, and what one owner has many of, in a time that grows with their number.
+  double start = seconds();
+  NSDictionary *many = [c evaluateScript:@"let many = {}; for (let i = 0; i < 60000; i++) many['id' + i] = i; many"].toDictionary;
+  CHECK(many.count == 60000 && [many[@"id59999"] isEqual:@59999] && seconds() - start < 5);
+
   // What holds itself, both ways.
   NSArray *loop = [c evaluateScript:@"let l = [1]; l.push(l); l"].toArray;
   CHECK(loop.count == 2 && loop[1] == loop);
@@ -146,6 +151,22 @@ static void promises(void) {
 }
 static void language(void) {
   JSContext *c = [[JSContext alloc] init];
+  // Options are whatever a script puts there: they become numbers, truths and words as in any other call.
+  [c evaluateScript:@"function to(options, n = 1234.5678) { try { return n.toLocaleString('en-US', options) } catch (e) { return e.name } }"
+                     "function when(options) { try { return new Date(Date.UTC(2024, 1, 3, 15, 4, 5)).toLocaleString('en-US', {timeZone: 'UTC', ...options}) } catch (e) { return e.name } }"
+                     "function order(options, a = 'a10', b = 'a9') { try { return a.localeCompare(b, 'en', options) } catch (e) { return e.name } }"];
+  CHECK(gives(c, @"to({maximumFractionDigits: '2'})", @"1,234.57") && gives(c, @"to({maximumFractionDigits: 1.9})", @"1,234.6") && gives(c, @"to({minimumFractionDigits: null})", @"1,234.568"));
+  CHECK(gives(c, @"to({maximumFractionDigits: {valueOf() { return 1 }}})", @"1,234.6") && gives(c, @"to({minimumFractionDigits: '5', useGrouping: undefined})", @"1,234.56780"));
+  CHECK(gives(c, @"to({useGrouping: null})", @"1234.568") && gives(c, @"to({useGrouping: false})", @"1234.568") && gives(c, @"to({useGrouping: 'always'})", @"1,234.568"));
+  CHECK(gives(c, @"[-1, 'x', {}, NaN, 1e9, Infinity].map(n => to({maximumFractionDigits: n})).join()", @"RangeError,RangeError,RangeError,RangeError,RangeError,RangeError"));
+  CHECK(gives(c, @"[to({minimumFractionDigits: 3, maximumFractionDigits: 2}), to({useGrouping: 'x'}), to({style: null}), to({style: 'currency'}), to({style: 'currency', currency: 5}), to(null)].join()",
+              @"RangeError,RangeError,RangeError,TypeError,RangeError,TypeError"));
+  CHECK(gives(c, @"to({style: 'currency', currency: 'usd'})", @"$1,234.57") && gives(c, @"to({style: 'currency', currency: 'USD', maximumFractionDigits: 0})", @"$1,235") && gives(c, @"to(5)", @"1,234.568"));
+  CHECK(gives(c, @"to({get style() { throw new Error('mine') }})", @"Error") && gives(c, @"to({maximumFractionDigits: Symbol()})", @"TypeError"));
+  CHECK(gives(c, @"when({hour12: null})", @"2/3/2024, 15:04:05") && gives(c, @"when({hour: 'numeric', minute: '2-digit', hour12: 0})", @"15:04"));
+  CHECK(gives(c, @"[{timeZone: null}, {timeZone: 'Nowhere/None'}, {dateStyle: null}, {timeStyle: 5}, {month: null}, {year: 'long'}].map(when).join()", @"RangeError,RangeError,RangeError,RangeError,RangeError,RangeError"));
+  CHECK(gives(c, @"order({numeric: null}) < 0 && order({numeric: 'yes'}) > 0 && order({numeric: true}) > 0 && order({sensitivity: 'base'}, 'a', 'A') === 0", @"true") && gives(c, @"order({sensitivity: null}) + order(null)", @"RangeErrorTypeError"));
+  CHECK(gives(c, @"try { (5).toLocaleString(null) } catch (e) { e.name }", @"TypeError") && gives(c, @"(5.5).toLocaleString([]) === (5.5).toLocaleString() && (5.5).toLocaleString(7) === (5.5).toLocaleString()", @"true"));
   CHECK(gives(c, @"(1234567.891).toLocaleString('en-US')", @"1,234,567.891") && gives(c, @"(0.256).toLocaleString('en-US', {style: 'percent'})", @"26%"));
   CHECK(gives(c, @"(5).toLocaleString('en-US', {minimumFractionDigits: 2})", @"5.00") && gives(c, @"(1234.5).toLocaleString('de-DE')", @"1.234,5"));
   CHECK(gives(c, @"new Date(Date.UTC(2024, 1, 3, 15, 4, 5)).toLocaleDateString('en-US', {timeZone: 'UTC'})", @"2/3/2024"));
