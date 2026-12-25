@@ -29,14 +29,18 @@ static GxMachine *take(const GxProgram *p, int lanes) {
   pthread_mutex_lock(&shelf_lock);
   for (int k = 0; k < 32 && !m; k++) if (shelf[k].program == p && shelf[k].machine->stride >= lanes) m = shelf[k].machine, shelf[k].program = NULL, shelf[k].machine = NULL;
   pthread_mutex_unlock(&shelf_lock);
-  if (!m) m = apxg_machine(p, lanes);
+  if (!m && !(m = apxg_machine(p, lanes))) return NULL;
   m->lanes = lanes;
   m->failed = NULL;
   for (int k = 2; k < 4; k++) m->range[k][0] = m->range[k][1] = 0;  // buffers may have gone since
   memset(m->live, 0, (size_t)m->stride * 2);
   return m;
 }
+static const char too_large[] = "there is not enough memory to run this shader", endless[] = "a shader ran without coming to an end";
+// The time of one draw or dispatch: batches that each end just before they are stopped add up. 60 seconds of those that take more than one are enough.
+static bool in_time(uint32_t *slow, const GxMachine *m) { return m->took < apxg_patience / 5 || __atomic_add_fetch(slow, (uint32_t)(m->took * 1000), __ATOMIC_RELAXED) < apxg_patience * 12000; }
 static void give(GxMachine *m) {
+  if (((size_t)m->program->slots * 4 + m->program->private_bytes) * (size_t)m->stride > 16 << 20) { apxg_machine_free(m); return; }  // too large to be kept
   GxMachine *old = NULL;
   pthread_mutex_lock(&shelf_lock);
   int at = -1;
@@ -75,11 +79,13 @@ struct GxLink {
 };
 GxLink *apxg_link(const GxProgram *v, const GxProgram *f, char **why) {
   GxLink *l = calloc(1, sizeof *l);
+  if (!l) return NULL;
   l->size = l->layer = l->viewport = -1;
   for (int k = 0; k < 4; k++) l->position[k] = -1;
+  for (int k = 0; k < 8; k++) l->clip[k] = -1;
   for (int k = 0; k < v->nbindings; k++) {
     const GxBinding *b = &v->bindings[k];
-    if (b->role == GX_OUT_POSITION) l->position[b->comp] = b->slot;
+    if (b->role == GX_OUT_POSITION) { if (b->comp < 4) l->position[b->comp] = b->slot; }
     else if (b->role == GX_OUT_POINT_SIZE) l->size = b->slot;
     else if (b->role == GX_OUT_LAYER) l->layer = b->slot;
     else if (b->role == GX_OUT_VIEWPORT) l->viewport = b->slot;
@@ -116,6 +122,7 @@ typedef struct {
   size_t vertex_size;
   int nvaryings;
   const char *failed;
+  uint32_t slow;                       // milliseconds of long batches
   // Of one instance:
   char *vertices;
   uint32_t nvertices, *index, nindex, instance;
@@ -129,13 +136,18 @@ static Vertex *vertex(const Job *j, uint32_t k) { return (Vertex *)(void *)(j->v
 static void fetch(GxMachine *m, const GxAttribute *attributes, const GxLayout *layouts, const GxTable *t, const uint32_t *ids, uint32_t instance, uint32_t base_instance, const uint32_t (*positions)[3]) {
   for (int k = 0; k < m->program->nbindings; k++) {
     const GxBinding *b = &m->program->bindings[k];
-    if (b->role != GX_IN_ATTRIBUTE || b->comp) continue;  // the first of each brings all four
+    if (b->role != GX_IN_ATTRIBUTE) continue;
     int32_t slots[4] = {-1, -1, -1, -1};
+    bool first = true;  // of its attribute: it brings all four numbers. That is not always the one of comp 0, as those that nobody reads are gone
     for (int c = 0; c < m->program->nbindings; c++) {
       const GxBinding *o = &m->program->bindings[c];
-      if (o->role == GX_IN_ATTRIBUTE && o->index == b->index) slots[o->comp] = o->slot;
+      if (o->role != GX_IN_ATTRIBUTE || o->index != b->index) continue;
+      if (c < k) first = false;
+      if (o->comp < 4) slots[o->comp] = o->slot;
     }
-    const GxAttribute *a = &attributes[b->index < 31 ? b->index : 30];
+    if (!first) continue;
+    static const GxAttribute none;
+    const GxAttribute *a = b->index < 31 && attributes[b->index].buffer < 31 ? &attributes[b->index] : &none;
     int size = apxg_attribute_size(a->format);
     const GxLayout *l = &layouts[a->buffer];
     for (int i = 0; i < m->lanes; i++) {
@@ -158,6 +170,7 @@ static void shade_vertices(Job *j, const uint32_t *ids, uint32_t n, uint32_t ins
   const GxDraw *d = j->d;
   const GxLink *l = d->link;
   GxMachine *m = take(d->vertex, LANES);
+  if (!m) { j->failed = too_large; return; }
   tables(m, &d->vertex_table);
   for (uint32_t from = 0; from < n; from += LANES) {
     int count = n - from < LANES ? (int)(n - from) : LANES;
@@ -175,11 +188,12 @@ static void shade_vertices(Job *j, const uint32_t *ids, uint32_t n, uint32_t ins
     fetch(m, d->attributes, d->layouts, &d->vertex_table, ids + from, instance, d->base_instance, NULL);
     apxg_run(m);
     if (m->failed) { j->failed = m->failed; break; }
+    if (!in_time(&j->slow, m)) { j->failed = endless; break; }
     for (int i = 0; i < count; i++) {
       Vertex *v = vertex(j, from + (uint32_t)i);
       for (int k = 0; k < 4; k++) v->p[k] = l->position[k] >= 0 ? apxg_floats(m, l->position[k])[i] : k == 3;
       v->size = l->size >= 0 ? apxg_floats(m, l->size)[i] : 1;
-      for (int k = 0; k < l->nclips; k++) v->clip[k] = apxg_floats(m, l->clip[k])[i];
+      for (int k = 0; k < l->nclips; k++) v->clip[k] = l->clip[k] >= 0 ? apxg_floats(m, l->clip[k])[i] : 0;
       v->layer = l->layer >= 0 ? apxg_column(m, l->layer)[i] : 0;
       v->viewport = l->viewport >= 0 ? apxg_column(m, l->viewport)[i] : 0;
       for (int k = 0; k < l->nvaryings; k++) v->v[k].u = apxg_column(m, l->varying[k].from)[i];
@@ -191,7 +205,7 @@ static void shade_vertices(Job *j, const uint32_t *ids, uint32_t n, uint32_t ins
 // ---- Pixels ----
 typedef struct { double a, b, c; } Plane;  // a * x + b * y + c, from the corner of the pixel of the first vertex
 typedef struct {
-  const Job *j;
+  Job *j;
   int top, bottom;                     // the rows of this band
   GxMachine *m;                        // NULL without a fragment stage
   int n;                               // quads
@@ -311,8 +325,11 @@ static bool test(const GxDraw *d, uint32_t layer, int x, int y, int s, float z, 
   if (byte) *byte = (uint8_t)((held & ~st->write) | (stencil_op(op, held, st->reference) & st->write));
   return ok;
 }
+// Whether a batch of this draw was stopped, here or in another band: then nothing more is drawn.
+static bool stopped(const Fill *f) { return f->failed || __atomic_load_n(&f->j->failed, __ATOMIC_RELAXED); }
 static void flush(Fill *f) {
   if (!f->n) return;
+  if (stopped(f)) { f->n = 0; return; }
   const GxDraw *d = f->j->d;
   const GxProgram *p = d->fragment;
   int lanes = f->n * 4, samples = f->j->samples;
@@ -324,9 +341,11 @@ static void flush(Fill *f) {
     for (int i = 0; i < lanes; i++) f->m->killed[i] = !f->cover[i];
     apxg_run(f->m);
     if (f->m->failed) f->failed = f->m->failed;
+    else if (!in_time(&f->j->slow, f->m)) f->failed = endless;
+    if (f->failed) { __atomic_store_n(&f->j->failed, f->failed, __ATOMIC_RELAXED); f->n = 0; return; }
     for (int k = 0; k < p->nbindings; k++) {
       const GxBinding *b = &p->bindings[k];
-      if (b->role == GX_OUT_COLOR && b->index < 9) color[b->index][b->comp] = b->slot;
+      if (b->role == GX_OUT_COLOR) { if (b->index < 9 && b->comp < 4) color[b->index][b->comp] = b->slot; }
       else if (b->role == GX_OUT_DEPTH) depth = b->slot;
       else if (b->role == GX_OUT_STENCIL) stencil = b->slot;
       else if (b->role == GX_OUT_SAMPLE_MASK) mask = b->slot;
@@ -339,6 +358,7 @@ static void flush(Fill *f) {
     int x = f->x[i / 4] + (i & 1), y = f->y[i / 4] + (i >> 1 & 1);
     if (mask >= 0) cover &= apxg_column(f->m, mask)[i];
     GxColor c[9];
+    memset(&c[8], 0, sizeof c[8]);  // the second colour, which not every function gives
     for (int n = 0; n < 9; n++) if (color[n][0] >= 0) for (int k = 0; k < 4; k++) c[n].u[k] = color[n][k] >= 0 ? apxg_column(f->m, color[n][k])[i] : 0;
     if (d->alpha_to_coverage && color[0][0] >= 0) {
       int keep = (int)(fminf(fmaxf(c[0].f[3], 0), 1) * (float)samples + 0.5f);
@@ -362,6 +382,7 @@ static inline float at_plane(const Plane *p, double x, double y) { return (float
 
 // Takes in a quad of which the samples in `cover` are inside.
 static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
+  if (f->failed) return;
   const Job *j = f->j;
   const GxDraw *d = j->d;
   const GxProgram *p = d->fragment;
@@ -423,7 +444,7 @@ static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
         switch (b->role) {
           case GX_IN_POSITION: g[lane] = b->comp == 0 ? (float)(cx + f->ox) : b->comp == 1 ? (float)(cy + f->oy) : b->comp == 2 ? at_plane(&f->pz, cx, cy) : iw; break;
           case GX_IN_FRONT_FACING: c[lane] = f->facing; break;
-          case GX_IN_POINT_COORD: g[lane] = f->is_point ? ((float)(b->comp ? cy + f->oy : cx + f->ox) - f->point[b->comp]) / f->point[2] : 0; break;
+          case GX_IN_POINT_COORD: g[lane] = f->is_point ? ((float)(b->comp ? cy + f->oy : cx + f->ox) - f->point[b->comp & 1]) / f->point[2] : 0; break;
           case GX_IN_SAMPLE_ID: c[lane] = (uint32_t)turn; break;
           case GX_IN_SAMPLE_MASK: c[lane] = mine[i]; break;
           case GX_IN_PRIMITIVE_ID: c[lane] = f->primitive; break;
@@ -433,7 +454,7 @@ static void quad(Fill *f, int x, int y, uint32_t cover[4]) {
             const GxTarget *t = &d->color[b->index & 7];
             int cxi = x + (i & 1), cyi = y + (i >> 1);
             if (t->texture && (uint32_t)cxi < d->width && (uint32_t)cyi < d->height) apxg_load(t->texture->format, target_at(t, f->layer, cxi, cyi, turn), &held);
-            c[lane] = held.u[b->comp];
+            c[lane] = held.u[b->comp & 3];
             break;
           }
           default: break;
@@ -450,8 +471,8 @@ static Box box_of(const Fill *f, uint32_t viewport) {
   if (d->nscissors) {
     const GxScissor *s = &d->scissors[viewport < (uint32_t)d->nscissors ? viewport : 0];
     int64_t right = (int64_t)s->x + s->width, bottom = (int64_t)s->y + s->height;
-    if ((int)s->x > b.x0) b.x0 = (int)s->x;
-    if ((int)s->y > b.y0) b.y0 = (int)s->y;
+    if (s->x > (uint32_t)b.x0) b.x0 = s->x < d->width ? (int)s->x : (int)d->width;
+    if (s->y > (uint32_t)b.y0) b.y0 = s->y < d->height ? (int)s->y : (int)d->height;
     if (right < b.x1) b.x1 = (int)right;
     if (bottom < b.y1) b.y1 = (int)bottom;
   }
@@ -513,6 +534,7 @@ static void triangle(Fill *f, const Vertex *va, const Vertex *vb, const Vertex *
   Box b = box_of(f, va->viewport);
   int64_t least_x = X[0], most_x = X[0], least_y = Y[0], most_y = Y[0];
   for (int k = 1; k < 3; k++) { least_x = X[k] < least_x ? X[k] : least_x; most_x = X[k] > most_x ? X[k] : most_x; least_y = Y[k] < least_y ? Y[k] : least_y; most_y = Y[k] > most_y ? Y[k] : most_y; }
+  if (least_x >> 8 >= b.x1 || least_y >> 8 >= b.y1 || most_x >> 8 < b.x0 || most_y >> 8 < b.y0) return;  // from here on all of them fit into an int
   if (least_x >> 8 > b.x0) b.x0 = (int)(least_x >> 8);
   if (least_y >> 8 > b.y0) b.y0 = (int)(least_y >> 8);
   if ((most_x >> 8) + 1 < b.x1) b.x1 = (int)(most_x >> 8) + 1;
@@ -528,7 +550,7 @@ static void triangle(Fill *f, const Vertex *va, const Vertex *vb, const Vertex *
     at0[k] = -(X[k]) * -ey + -(Y[k]) * ex + (top_left ? 0 : -1);  // at 0, 0; more than -1: inside
     for (int s = 0; s < samples; s++) shift[s][k] = -ey * (int64_t)(f->j->sample_at[s][0] * SUB) + ex * (int64_t)(f->j->sample_at[s][1] * SUB);
   }
-  for (int y = b.y0 & ~1; y < b.y1; y += 2) {
+  for (int y = b.y0 & ~1; y < b.y1 && !stopped(f); y += 2) {
     // Where the row can be inside: solved for each edge, so that wide boxes of thin triangles cost little.
     double from = b.x0, to = b.x1;
     for (int k = 0; k < 3; k++) {
@@ -537,6 +559,7 @@ static void triangle(Fill *f, const Vertex *va, const Vertex *vb, const Vertex *
       else if (dx[k] < 0) to = fmin(to, ceil(high / -(double)dx[k]) + 2);
       else if (high < 0) to = from;
     }
+    if (!(from < to)) continue;
     for (int x = (int)from & ~1; x < to; x += 2) {
       uint32_t cover[4] = {0, 0, 0, 0}, any = 0;
       for (int i = 0; i < 4; i++) {
@@ -569,13 +592,13 @@ static void line(Fill *f, const Vertex *va, const Vertex *vb) {
   }
   Box box = box_of(f, va->viewport);
   double from = wide ? a.x : a.y, to = from + len;
-  int step = len > 0 ? 1 : -1, first = step > 0 ? (int)ceil(from - 0.5) : (int)floor(from - 0.5), last = step > 0 ? (int)ceil(to - 0.5) : (int)floor(to - 0.5);
-  int lo = wide ? box.x0 : box.y0, hi = wide ? box.x1 : box.y1;
-  if (step > 0) { if (first < lo) first = lo; if (last > hi) last = hi; } else { if (first >= hi) first = hi - 1; if (last < lo - 1) last = lo - 1; }
+  int step = len > 0 ? 1 : -1, lo = wide ? box.x0 : box.y0, hi = wide ? box.x1 : box.y1;
+#define WITHIN(v, least, most) ((int)fmin(fmax(v, least), most))
+  int first = step > 0 ? WITHIN(ceil(from - 0.5), lo, hi) : WITHIN(floor(from - 0.5), lo - 1, hi - 1), last = step > 0 ? WITHIN(ceil(to - 0.5), lo, hi) : WITHIN(floor(to - 0.5), lo - 1, hi - 1);
   uint32_t all = (1u << f->j->samples) - 1;
-  for (int k = first; (last - k) * step > 0; k += step) {
+  for (int k = first; (last - k) * step > 0 && !f->failed; k += step) {
     double t = (k + 0.5 - from) / len;
-    int o = (int)floor(wide ? a.y + dy * t : a.x + dx * t), x = wide ? k : o, y = wide ? o : k;
+    int o = WITHIN(floor(wide ? a.y + dy * t : a.x + dx * t), -1, INT32_MAX - 1), x = wide ? k : o, y = wide ? o : k;
     if (x < box.x0 || x >= box.x1 || y < box.y0 || y >= box.y1) continue;
     uint32_t cover[4] = {0, 0, 0, 0};
     cover[(x & 1) | (y & 1) << 1] = all;
@@ -597,7 +620,7 @@ static void point(Fill *f, const Vertex *v) {
   if (c.y - half - 1 > b.y0) b.y0 = (int)fmin(c.y - half - 1, b.y1);
   if (c.x + half + 1 < b.x1) b.x1 = (int)ceil(fmax(c.x + half + 1, b.x0));
   if (c.y + half + 1 < b.y1) b.y1 = (int)ceil(fmax(c.y + half + 1, b.y0));
-  for (int y = b.y0 & ~1; y < b.y1; y += 2) for (int x = b.x0 & ~1; x < b.x1; x += 2) {
+  for (int y = b.y0 & ~1; y < b.y1 && !stopped(f); y += 2) for (int x = b.x0 & ~1; x < b.x1; x += 2) {
     uint32_t cover[4] = {0, 0, 0, 0}, any = 0;
     for (int i = 0; i < 4; i++) {
       int px = x + (i & 1), py = y + (i >> 1);
@@ -613,7 +636,7 @@ static void point(Fill *f, const Vertex *v) {
 }
 
 // ---- Cutting ----
-enum { PLANES = 7 + 8, MOST = 3 + PLANES };
+enum { PLANES = 7 + 8, MOST = 3 + PLANES };  // each plane adds a corner at most. With numbers so large that they are rounded it can be more: such a triangle is not drawn
 static float side(const GxDraw *d, const Vertex *v, int n) {  // how far inside of a plane
   static const float guard = 64;  // far outside the screen, so that few are cut and all fit in the numbers of the edges
   switch (n) {
@@ -659,6 +682,7 @@ static void primitive(Fill *f, const Vertex *const *in, int corners) {
     for (int k = 0; k < n; k++) {
       const Vertex *a = AT(now, k), *b = AT(now, (k + 1) % n);
       float sa = side(d, a, p), sb = side(d, b, p);
+      if (made > MOST - 2) return;
       if (sa >= 0 && (corners == 3 || k < 2)) memcpy(AT(!now, made++), a, j->vertex_size);
       if ((sa >= 0) != (sb >= 0) && !(corners == 2 && k == 1)) {
         Vertex *v = AT(!now, made++);
@@ -675,16 +699,18 @@ static void band(void *context, int n) {
   Job *j = context;
   const GxDraw *d = j->d;
   Fill *f = malloc(sizeof *f);
+  if (!f) { __atomic_store_n(&j->failed, too_large, __ATOMIC_RELAXED); return; }
   f->j = j, f->n = 0, f->layer = 0, f->passed = 0, f->failed = NULL;
   int rows = ((int)d->height / j->bands + 2) & ~1;  // whole quads
   f->top = rows * n, f->bottom = n == j->bands - 1 ? (int)d->height : rows * (n + 1) < (int)d->height ? rows * (n + 1) : (int)d->height;
   f->m = d->fragment ? take(d->fragment, LANES) : NULL;
   if (f->m) tables(f->m, &d->fragment_table);
+  else if (d->fragment) f->failed = too_large;
 #define V(k) vertex(j, j->index[k])
   uint32_t count = j->nindex, at = 0, id = 0;
   const uint32_t restart = 0xffffffff;
   if (f->top < f->bottom) switch (d->primitive) {
-    case 0: for (uint32_t k = 0; k < count; k++) if (j->index[k] != restart) f->primitive = k, point(f, V(k)); break;
+    case 0: for (uint32_t k = 0; k < count && !f->failed; k++) f->primitive = k, point(f, V(k)); break;
     case 1: for (uint32_t k = 0; k + 1 < count && !f->failed; k += 2) { f->primitive = k / 2; const Vertex *v[2] = {V(k), V(k + 1)}; primitive(f, v, 2); } break;
     case 3: for (uint32_t k = 0; k + 2 < count && !f->failed; k += 3) { f->primitive = k / 3; const Vertex *v[3] = {V(k), V(k + 1), V(k + 2)}; primitive(f, v, 3); } break;
     case 2: case 4: {
@@ -703,7 +729,7 @@ static void band(void *context, int n) {
   flush(f);
   if (f->m) give(f->m);
   if (d->visible && f->passed) __atomic_fetch_add(d->visible, f->passed, __ATOMIC_RELAXED);
-  if (f->failed) j->failed = f->failed;
+  if (f->failed) __atomic_store_n(&j->failed, f->failed, __ATOMIC_RELAXED);
   free(f);
 }
 const char *apxg_draw(const GxDraw *d) {
@@ -715,32 +741,37 @@ const char *apxg_draw(const GxDraw *d) {
   int c = d->depth_compare;
   j.monotone = d->depth.texture && !d->stencil_test && !(d->fragment && (d->fragment->writes_depth || d->fragment->early_tests)) && (c == 1 || c == 3 || (c < 7 && !d->depth_write)) && d->depth.texture->format->bytes >= 4 && d->depth.texture->format->number != 255;
   // Which vertices: each once, when the indices lie close together.
-  uint32_t *index = malloc(sizeof *index * d->count), *ids, n = d->count;
+  static const char many[] = "there is not enough memory for the vertices of this draw";
+  uint32_t *index = malloc(sizeof *index * (size_t)d->count), *ids, n = d->count;
+  if (!index) return many;
   if (d->indices) {
+    const bool strips = d->primitive == 2 || d->primitive == 4;  // only these begin anew at the greatest index; in a list it is one like the others
     uint32_t least = UINT32_MAX, most = 0, stop = d->index_bytes == 2 ? 0xffff : 0xffffffff;
     for (uint32_t k = 0; k < d->count; k++) {
       uint32_t v = d->index_bytes == 2 ? ((const uint16_t *)d->indices)[k] : ((const uint32_t *)d->indices)[k];
-      index[k] = v == stop ? 0xffffffff : v;
-      if (v == stop) continue;
+      index[k] = v == stop && strips ? 0xffffffff : v;
+      if (v == stop && strips) continue;
       if (v < least) least = v;
       if (v > most) most = v;
     }
     if (least > most) { free(index); return NULL; }
-    if (most - least < d->count * 2u + 64) {
+#define RESTART(k) (strips && index[k] == 0xffffffff)
+    if (most - least < d->count * 2ull + 64 && most - least < UINT32_MAX) {
       n = most - least + 1;
-      ids = malloc(sizeof *ids * n);
-      for (uint32_t k = 0; k < n; k++) ids[k] = least + k + (uint32_t)d->base_vertex;
-      for (uint32_t k = 0; k < d->count; k++) if (index[k] != 0xffffffff) index[k] -= least;
+      ids = malloc(sizeof *ids * (size_t)n);
+      for (uint32_t k = 0; ids && k < n; k++) ids[k] = least + k + (uint32_t)d->base_vertex;
+      for (uint32_t k = 0; k < d->count; k++) if (!RESTART(k)) index[k] -= least;
     } else {
-      ids = malloc(sizeof *ids * n);
-      for (uint32_t k = 0; k < n; k++) { ids[k] = index[k] == 0xffffffff ? least : index[k] + (uint32_t)d->base_vertex; if (index[k] != 0xffffffff) index[k] = k; }
+      ids = malloc(sizeof *ids * (size_t)n);
+      for (uint32_t k = 0; ids && k < n; k++) { ids[k] = RESTART(k) ? least : index[k] + (uint32_t)d->base_vertex; if (!RESTART(k)) index[k] = k; }
     }
   } else {
-    ids = malloc(sizeof *ids * n);
-    for (uint32_t k = 0; k < n; k++) ids[k] = d->start + k, index[k] = k;
+    ids = malloc(sizeof *ids * (size_t)n);
+    for (uint32_t k = 0; ids && k < n; k++) ids[k] = d->start + k, index[k] = k;
   }
   j.index = index, j.nindex = d->count, j.nvertices = n;
   j.vertices = malloc(j.vertex_size * n);
+  if (!ids || !j.vertices) j.failed = many;
   for (uint32_t i = 0; i < d->instances && !j.failed; i++) {
     j.instance = i;
     shade_vertices(&j, ids, n, i);
@@ -762,33 +793,42 @@ const char *apxg_draw(const GxDraw *d) {
 }
 
 // ---- Computing ----
-typedef struct { const GxDispatch *d; const char *failed; uint32_t total; } Groups;
+typedef struct { const GxDispatch *d; const char *failed; uint64_t total; uint32_t slow; } Groups;
+static void run_all(Groups *g, GxMachine *m, uint64_t from, uint64_t to, uint8_t *group, size_t shared, uint32_t (*at)[3], uint32_t *ids);
 static void run_groups(void *context, int part) {
   Groups *g = context;
   const GxDispatch *d = g->d;
   const GxProgram *p = d->program;
   int lanes = (int)(d->group[0] * d->group[1] * d->group[2]);
   GxMachine *m = take(p, lanes);
+  if (!m) { __atomic_store_n(&g->failed, too_large, __ATOMIC_RELAXED); return; }
   tables(m, &d->table);
   size_t shared = (p->threadgroup_bytes + 15) & ~15u, places[31];
-  for (int k = 0; k < 31; k++) places[k] = shared, shared += (d->threadgroup_lengths[k] + 15) & ~15u;
+  for (int k = 0; k < 31; k++) places[k] = shared, shared += ((size_t)d->threadgroup_lengths[k] + 15) & ~(size_t)15;
   uint8_t *group = shared ? aligned_alloc(16, shared) : NULL;
-  if (group) {
-    apxg_memory_add(group, shared);
-    for (int k = 0; k < p->nbindings; k++) if (p->bindings[k].role == GX_IN_THREADGROUP) {
-      uint32_t i = p->bindings[k].index;  // from 256 on: the program's own, at this place
-      fill64(m, p->bindings[k].slot, (uintptr_t)group + (i >= 256 ? i - 256 : i < 31 ? places[i] : 0));
-    }
+  if (group) apxg_memory_add(group, shared);
+  for (int k = 0; k < p->nbindings; k++) if (p->bindings[k].role == GX_IN_THREADGROUP) {
+    uint32_t i = p->bindings[k].index;  // from 256 on: the program's own, at this place
+    fill64(m, p->bindings[k].slot, !group ? 0 : (uintptr_t)group + (i >= 256 ? i - 256 : i < 31 ? places[i] : 0));
   }
   uint32_t (*at)[3] = malloc(sizeof *at * (size_t)lanes), *ids = calloc((size_t)lanes, 4);
-  uint32_t from = (uint32_t)((uint64_t)g->total * (uint32_t)part / 8), to = (uint32_t)((uint64_t)g->total * ((uint32_t)part + 1) / 8);
-  for (uint32_t n = from; n < to && !g->failed; n++) {
-    uint32_t place[3] = {n % d->groups[0], n / d->groups[0] % d->groups[1], n / d->groups[0] / d->groups[1]};
+  if (!at || !ids || (shared && !group)) __atomic_store_n(&g->failed, too_large, __ATOMIC_RELAXED);
+  else run_all(g, m, g->total / 8 * (uint32_t)part + g->total % 8 * (uint32_t)part / 8, g->total / 8 * ((uint32_t)part + 1) + g->total % 8 * ((uint32_t)part + 1) / 8, group, shared, at, ids);
+  give(m);
+  if (group) apxg_memory_remove(group, shared);
+  free(group); free(at); free(ids);
+}
+static void run_all(Groups *g, GxMachine *m, uint64_t from, uint64_t to, uint8_t *group, size_t shared, uint32_t (*at)[3], uint32_t *ids) {
+  const GxDispatch *d = g->d;
+  const GxProgram *p = d->program;
+  for (uint64_t n = from; n < to && !__atomic_load_n(&g->failed, __ATOMIC_RELAXED); n++) {
+    uint32_t place[3] = {(uint32_t)(n % d->groups[0]), (uint32_t)(n / d->groups[0] % d->groups[1]), (uint32_t)(n / d->groups[0] / d->groups[1])};
     uint32_t size[3];
     for (int k = 0; k < 3; k++) { uint32_t left = d->grid[k] - place[k] * d->group[k]; size[k] = left < d->group[k] ? left : d->group[k]; }  // the last groups may be smaller
     int count = (int)(size[0] * size[1] * size[2]);
     m->lanes = count;
     memset(m->live, 1, (size_t)count);
+    memset(m->killed, 0, (size_t)count);
     if (group) memset(group, 0, shared);
     for (int i = 0; i < count; i++) {
       uint32_t in[3] = {(uint32_t)i % size[0], (uint32_t)i / size[0] % size[1], (uint32_t)i / size[0] / size[1]};
@@ -812,15 +852,15 @@ static void run_groups(void *context, int part) {
     }
     fetch(m, d->attributes, d->layouts, &d->table, ids, 0, 0, (const uint32_t (*)[3])at);
     apxg_run(m);
-    if (m->failed) g->failed = m->failed;
+    const char *failed = m->failed ? m->failed : in_time(&g->slow, m) ? NULL : endless;
+    if (failed) __atomic_store_n(&g->failed, failed, __ATOMIC_RELAXED);
   }
-  give(m);
-  if (group) apxg_memory_remove(group);
-  free(group); free(at); free(ids);
 }
 const char *apxg_dispatch(const GxDispatch *d) {
-  Groups g = {d, NULL, d->groups[0] * d->groups[1] * d->groups[2]};
-  if (!g.total || !d->group[0] || !d->group[1] || !d->group[2]) return NULL;
+  if (!d->group[0] || !d->group[1] || !d->group[2] || !d->groups[0] || !d->groups[1] || !d->groups[2]) return NULL;
+  if ((double)d->group[0] * d->group[1] * d->group[2] > GX_MAX_LANES) return "a group of more threads than there can be";
+  if ((double)d->groups[0] * d->groups[1] * d->groups[2] > 0x1p60) return "more groups of threads than there can be";
+  Groups g = {d, NULL, (uint64_t)d->groups[0] * d->groups[1] * d->groups[2], 0};
   if (g.total >= 8) apxg_parallel(8, run_groups, &g);
   else for (int k = 0; k < 8; k++) run_groups(&g, k);
   return g.failed;

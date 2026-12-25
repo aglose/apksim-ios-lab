@@ -19,6 +19,9 @@ typedef struct {
 struct MtType {
   MtKind kind;
   uint8_t n, rows;        // of a vector, or the columns of a matrix
+  uint8_t nesting;        // how many types lie within each other
+  bool holds_array;       // of a struct: an array or an atomic is somewhere in it
+  bool open;              // of a struct: its members are still being read
   bool packed, constant, depth, multisample, reference;
   uint8_t space;          // of a pointer: 0 thread, 1 device, 2 constant, 3 threadgroup
   uint8_t access;         // of a texture: 0 sample, 1 read, 2 write, 3 read and write

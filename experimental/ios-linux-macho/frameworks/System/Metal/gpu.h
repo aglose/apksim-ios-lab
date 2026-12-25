@@ -148,6 +148,7 @@ typedef struct {
 } GxBinding;
 typedef struct { int32_t first, count; } GxBlock;
 typedef struct { int32_t slot; uint32_t bits; } GxConstant;
+typedef struct { void *bytes; size_t size; } GxData;
 typedef struct GxProgram {
   GxInst *insts;
   GxBlock *blocks;
@@ -157,11 +158,13 @@ typedef struct GxProgram {
   GxSampler *samplers;
   uint64_t *sampler_handles;
   char **texts;
-  void **data;           // constant memory of the program itself
+  GxData *data;          // constant memory of the program itself
   int ninsts, nblocks, nconstants, nbindings, ntexops, nsamplers, ntexts, ndata, slots;
   int cap_insts, cap_blocks, cap_constants, cap_bindings, cap_texops, cap_samplers, cap_texts, cap_data;
   uint32_t private_bytes, threadgroup_bytes;
   bool kills, early_tests, writes_depth, writes_memory;
+  int32_t *buckets; int nbuckets;  // constants by their bits
+  const char *wrong;     // why it cannot be run, when something did not fit while it was made
 } GxProgram;
 GxProgram *apxg_program(void);
 void apxg_program_free(GxProgram *p);
@@ -170,11 +173,17 @@ int apxg_block(GxProgram *p);                   // starts the next block and giv
 int apxg_slots(GxProgram *p, int n);            // new columns
 int apxg_constant(GxProgram *p, uint32_t bits);
 int apxg_constant64(GxProgram *p, uint64_t bits);
+bool apxg_known(const GxProgram *p, int slot, uint32_t *bits);  // whether the column is that of a constant; before apxg_finish
 GxBinding *apxg_bind(GxProgram *p, GxRole role, uint32_t index, int comp, GxClass cls, int slot);
 int apxg_text(GxProgram *p, const char *text);
+int apxg_texop(GxProgram *p, GxTexOp o);         // the number of the new one, which must be there before the operation that names it
+int apxg_sampler(GxProgram *p, GxSampler s);
 const void *apxg_data(GxProgram *p, const void *bytes, size_t n);  // a copy that the program may read
 bool apxg_fold(int op, uint32_t a, uint32_t b, uint32_t c, int i, uint32_t *out);  // false: not one that can be done ahead
-void apxg_finish(GxProgram *p);                 // after the last block: joins blocks and drops what nobody uses
+// After the last block: checks that every column, block, text, texture operation and sampler that the program names is there, whoever made it, joins
+// blocks and drops what nobody uses. What is wrong with it, or NULL: only then may it run.
+const char *apxg_finish(GxProgram *p);
+enum { GX_MAX_BLOCKS = 0x7ffe, GX_MAX_SLOTS = 1 << 20, GX_MAX_INSTS = 1 << 21, GX_MAX_LANES = 1 << 16, GX_MAX_OWN = 1 << 20 };  // GX_MAX_OWN: bytes of variables, of a thread or a group
 char *apxg_dump(const GxProgram *p);            // for tests and for DESIGN.md; malloc'd
 
 // Lanes that run a program together. Not for two threads at once.
@@ -188,8 +197,10 @@ typedef struct GxMachine {
   uintptr_t range[4][2];   // where the last accesses were allowed
   int ranges;
   const char *failed;      // why it was stopped
+  uint64_t work;           // since somebody last looked at the clock
+  double begun, took;      // when that was first; the seconds of the last run, or 0 when it was too short to look
 } GxMachine;
-GxMachine *apxg_machine(const GxProgram *p, int lanes);
+GxMachine *apxg_machine(const GxProgram *p, int lanes);  // NULL: there is not enough memory for so many lanes
 void apxg_machine_free(GxMachine *m);
 static inline uint32_t *apxg_column(const GxMachine *m, int slot) { return m->columns + (size_t)slot * (size_t)m->stride; }
 static inline float *apxg_floats(const GxMachine *m, int slot) { return (float *)apxg_column(m, slot); }
@@ -197,13 +208,19 @@ static inline uint64_t *apxg_longs(const GxMachine *m, int slot) { return (uint6
 void apxg_run(GxMachine *m);
 // Memory that programs may reach. Everything else reads as 0 and is not written, as on a processor that checks its accesses.
 void apxg_memory_add(const void *at, size_t bytes);
-void apxg_memory_remove(const void *at);
+void apxg_memory_remove(const void *at, size_t bytes);  // as it was added: another may start at the same place
 bool apxg_reachable(uintptr_t at, size_t bytes);
+extern double apxg_patience;                // 5 seconds: for one batch of lanes, and for the work of translating one program. Tests have less
 void apxg_machine_allow(GxMachine *m, const void *at, size_t bytes);  // for this machine only: one of its first two
-// Textures and samplers go through programs and argument buffers as numbers.
-uint64_t apxg_handle(const void *object);
+// Textures and samplers go through programs and argument buffers as numbers. A shader can make any number, so that each knows of which kind it is.
+typedef enum { GX_A_TEXTURE = 1, GX_A_SAMPLER } GxKindOf;
+uint64_t apxg_handle_of(const void *object, GxKindOf kind);
+#define apxg_handle(object) apxg_handle_of(object, _Generic((object), GxTexture *: GX_A_TEXTURE, const GxTexture *: GX_A_TEXTURE, GxSampler *: GX_A_SAMPLER, const GxSampler *: GX_A_SAMPLER))
 void apxg_handle_free(uint64_t handle);
-const void *apxg_object(uint64_t handle);  // NULL for a number that nothing has
+const void *apxg_object(uint64_t handle, GxKindOf kind);  // NULL for a number that nothing of this kind has
+// Texts from files and shaders that go into messages. The length of the character of UTF-8 at `s`, of which `n` bytes are there; 0: it is none.
+int apxg_utf8(const char *s, size_t n);
+char *apxg_message(const char *text);  // a copy in which what is not UTF-8 is written as \x and its number, without half a character at the end; malloc'd
 void apxg_gap(const char *what);           // given by whoever uses this: apx_gap, or a test
 
 // ---- Drawing and computing (gpu_draw.c) ----
