@@ -87,7 +87,7 @@ struct ProductImage: View {
             @unknown default: EmptyView()
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .aspectRatio(1, contentMode: .fit)
         .background(.fill.tertiary)
         .clipShape(.rect(cornerRadius: 12))
