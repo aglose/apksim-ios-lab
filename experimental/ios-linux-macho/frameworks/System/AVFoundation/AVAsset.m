@@ -158,7 +158,10 @@ static BOOL knowsSound(UInt32 format) {
   return self;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (void)_apxRead { [self _apxEnd:AVKeyValueStatusLoaded error:nil]; }
+- (void)dealloc {  // who still waits is told, though nothing came
+  for (dispatch_block_t block in _waiting) block();
+}
+- (void)_apxBegin { [self _apxEnd:AVKeyValueStatusLoaded error:nil]; }
 - (void)_apxLoad:(dispatch_block_t)done {
   [_change lock];
   BOOL over = _state > AVKeyValueStatusLoading, begin = _state == AVKeyValueStatusUnknown;
@@ -166,12 +169,7 @@ static BOOL knowsSound(UInt32 format) {
   if (begin) _state = AVKeyValueStatusLoading;
   [_change unlock];
   if (over && done) done();
-  if (begin) apx_worker(readAsset, (void *)CFBridgingRetain(self));
-}
-static void readAsset(void *asset) {
-  @autoreleasepool {
-    [(AVAsset *)CFBridgingRelease(asset) _apxRead];
-  }
+  if (begin) [self _apxBegin];
 }
 - (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error {
   [_change lock];
@@ -320,6 +318,68 @@ static NSError *cannotOpen(BOOL damaged) {
 }
 static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return [(__bridge ApxMediaSource *)source readAt:at into:to length:n]; }
 
+// One reading of a file, on a thread of its own. It knows the asset only weakly: an asset that nobody wants any more stops it.
+@interface ApxReading : NSObject {
+ @package
+  __weak AVURLAsset *_asset;
+  ApxMediaSource *_source;
+  ApxMedia *_media;     // of a film; or
+  ApxMediaTrack _only;  // the one track of a sound
+  CMTime _length;
+  NSArray<AVMetadataItem *> *_metadata;
+}
+@end
+@implementation ApxReading
+- (void)dealloc {
+  if (_media) ApxMediaClose(_media);
+}
+static BOOL isPlaylist(ApxMediaSource *s) {
+  char start[7] = {0};
+  return [s readAt:0 into:start length:7] == 7 && !memcmp(start, "#EXTM3U", 7);
+}
+- (NSError *)read {
+  if (_source->_live) {
+    apx_gap("AVFoundation: a sound without an end (a radio station: its time passes, nothing is loaded)");
+    _only = (ApxMediaTrack){.id = 1, .kind = 'soun', .codec = [_source->_type hasPrefix:@"audio/aac"] ? 'mp4a' : '.mp3', .enabled = 1, .volume = 1,
+                            .matrix = {1, 0, 0, 1}, .timescale = 44100, .rate = 44100, .channels = 2};
+    _length = kCMTimeIndefinite;
+    return nil;
+  }
+  int wrong = ApxMediaOpen(readSource, (__bridge void *)_source, _source->_length, &_media);
+  if (!wrong) {
+    _length = CMTimeMake(_media->ticks, (int32_t)_media->timescale);
+    _metadata = ApxMetadataOf(_media, nil);
+    return nil;
+  }
+  _media = NULL;
+  if (wrong == ApxMediaUnread) return _source->_error ?: cannotOpen(YES);
+  if (wrong != ApxMediaUnknown) return cannotOpen(YES);
+  if (isPlaylist(_source)) {
+    apx_gap("AVFoundation: HTTP Live Streaming (playlists are not read)");
+    return cannotOpen(NO);
+  }
+  ApxAudioInfo info;
+  NSData *all = [_source whole];
+  if (!all) return _source->_error ?: cannotOpen(YES);
+  if (ApxAudioRead(all, &info)) return cannotOpen(NO);
+  uint32_t scale = (uint32_t)lround(info.rate);
+  _only = (ApxMediaTrack){.id = 1, .kind = 'soun', .codec = info.format, .enabled = 1, .volume = 1, .matrix = {1, 0, 0, 1}, .timescale = scale,
+                          .ticks = llround(info.seconds * scale), .seconds = info.seconds, .bytes = (uint64_t)info.bytes, .rate = info.rate,
+                          .channels = info.channels, .bits = info.bits, .isFloat = info.isFloat, .bigEndian = info.bigEndian};
+  if (info.format == kAudioFormatMPEG4AAC) _only.codec = 'mp4a';
+  _length = CMTimeMake(_only.ticks, (int32_t)scale);
+  ApxMedia *texts;
+  if (!ApxMediaTags(all.bytes, all.length, &texts)) {
+    _metadata = ApxMetadataOf(texts, info.format == kAudioFormatFLAC ? AVMetadataKeySpaceAudioFile : AVMetadataKeySpaceID3);
+    ApxMediaClose(texts);
+  }
+  return nil;
+}
+@end
+@interface AVURLAsset ()
+- (void)_apxTake:(ApxReading *)r;
+@end
+
 @implementation AVAssetVariantVideoAttributes
 @end
 @implementation AVAssetVariant
@@ -339,7 +399,7 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
 - (BOOL)_apxServes { return !_URL.isFileURL; }
 - (BOOL)_apxNeedsMain {
   @synchronized(self) {
-    return _loader.delegateQueue == dispatch_get_main_queue();
+    return ApxMediaAsksLoader(_URL, _loader) && _loader.delegateQueue == dispatch_get_main_queue();
   }
 }
 - (int)_apxRequests:(int64_t *)bytes status:(int *)status {
@@ -388,73 +448,54 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   return self;
 }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, URL = %@>", self.class, self, _URL]; }
-- (void)cancelLoading {
-  ApxMediaSource *source;
-  @synchronized(self) {
-    source = _source;
-  }
+- (void)dealloc { [_source cancel]; }
+- (void)cancelLoading {  // first the state, then the source: _apxBegin does it the other way round, so that one of the two sees the other
   [_change lock];
   BOOL loading = _state == AVKeyValueStatusLoading;
   [_change unlock];
   if (!loading) return;
   [self _apxEnd:AVKeyValueStatusCancelled error:ApxMediaError(AVErrorOperationCancelled, @"Operation Cancelled", @"The loading was cancelled.")];
+  ApxMediaSource *source;
+  @synchronized(self) {
+    source = _source;
+  }
   [source cancel];
 }
-- (void)_apxRead {
-  ApxMediaSource *source = ApxMediaSourceOf(_URL, _options, _loader);
+- (void)_apxBegin {
+  ApxReading *r = [ApxReading new];
+  r->_asset = self;
+  r->_source = ApxMediaSourceOf(_URL, _options, self.resourceLoader);
   @synchronized(self) {
-    _source = source;
+    _source = r->_source;
   }
-  NSError *error = [source open] ? [self _apxReadFrom:source] : source->_error ?: cannotOpen(NO);
-  [source close];
-  [self _apxEnd:error ? AVKeyValueStatusFailed : AVKeyValueStatusLoaded error:error];
+  [_change lock];
+  BOOL loading = _state == AVKeyValueStatusLoading;
+  [_change unlock];
+  if (loading) apx_worker(readAsset, (void *)CFBridgingRetain(r));
 }
-static BOOL isPlaylist(ApxMediaSource *s) {
-  char start[7] = {0};
-  return [s readAt:0 into:start length:7] == 7 && !memcmp(start, "#EXTM3U", 7);
-}
-- (NSError *)_apxReadFrom:(ApxMediaSource *)source {
-  ApxMedia *m;
-  if (source->_live) {
-    apx_gap("AVFoundation: a sound without an end (a radio station: its time passes, nothing is loaded)");
-    ApxMediaTrack t = {.id = 1, .kind = 'soun', .codec = [source->_type hasPrefix:@"audio/aac"] ? 'mp4a' : '.mp3', .enabled = 1, .volume = 1,
-                       .matrix = {1, 0, 0, 1}, .timescale = 44100, .rate = 44100, .channels = 2};
-    _duration = kCMTimeIndefinite;
-    _tracks = @[ [[AVAssetTrack alloc] _initApxWithAsset:self track:&t scale:44100] ];
-    return nil;
+static void readAsset(void *context) {
+  ApxReading *r = CFBridgingRelease(context);
+  @autoreleasepool {
+    NSError *error = [r->_source open] ? [r read] : r->_source->_error ?: cannotOpen(NO);
+    [r->_source close];
+    AVURLAsset *asset = r->_asset;
+    if (!error) [asset _apxTake:r];
+    [asset _apxEnd:error ? AVKeyValueStatusFailed : AVKeyValueStatusLoaded error:error];
   }
-  int wrong = ApxMediaOpen(readSource, (__bridge void *)source, source->_length, &m);
-  if (wrong == ApxMediaUnread) return source->_error ?: cannotOpen(YES);
-  if (wrong && wrong != ApxMediaUnknown) return cannotOpen(YES);
+}
+- (void)_apxTake:(ApxReading *)r {
+  [_change lock];
+  BOOL loading = _state == AVKeyValueStatusLoading;
+  [_change unlock];
+  if (!loading) return;
+  const ApxMedia *m = r->_media;
   NSMutableArray *tracks = [NSMutableArray array];
-  if (!wrong) {
-    _duration = CMTimeMake(m->ticks, (int32_t)m->timescale);
-    for (int i = 0; i < m->count; i++) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:m->tracks + i scale:(int32_t)m->timescale]];
-    _metadata = ApxMetadataOf(m, nil);
-    ApxMediaClose(m);
-  } else {
-    if (isPlaylist(source)) {
-      apx_gap("AVFoundation: HTTP Live Streaming (playlists are not read)");
-      return cannotOpen(NO);
-    }
-    ApxAudioInfo info;
-    NSData *all = [source whole];
-    if (!all) return source->_error ?: cannotOpen(YES);
-    if (ApxAudioRead(all, &info)) return cannotOpen(NO);
-    ApxMediaTrack t = {.id = 1, .kind = 'soun', .codec = info.format, .enabled = 1, .volume = 1, .matrix = {1, 0, 0, 1}, .timescale = (uint32_t)info.rate,
-                       .ticks = llround(info.seconds * info.rate), .seconds = info.seconds, .bytes = info.bitRate * info.seconds / 8, .rate = info.rate,
-                       .channels = info.channels, .bits = info.bits, .isFloat = info.isFloat, .bigEndian = info.bigEndian};
-    if (info.format == kAudioFormatMPEG4AAC) t.codec = 'mp4a';
-    _duration = CMTimeMake(t.ticks, (int32_t)t.timescale);
-    [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&t scale:(int32_t)t.timescale]];
-    if (!ApxMediaTags(all.bytes, all.length, &m)) {
-      _metadata = ApxMetadataOf(m, info.format == kAudioFormatFLAC ? AVMetadataKeySpaceAudioFile : AVMetadataKeySpaceID3);
-      ApxMediaClose(m);
-    }
-  }
+  for (int i = 0; m && i < m->count; i++) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:m->tracks + i scale:r->_length.timescale]];
+  if (!m) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&r->_only scale:(int32_t)r->_only.timescale]];
+  _duration = r->_length;
+  _metadata = r->_metadata;
   _tracks = tracks;
-  [self _apxJudge];
-  return nil;
+  if (!r->_source->_live) [self _apxJudge];
 }
 // Whether it plays. UNDOCUMENTED: that a film with a sound of an unknown kind does, without that sound, and which errors the others have.
 - (void)_apxJudge {

@@ -35,7 +35,7 @@ void ApxMediaNoPictures(void);  // the gap
 - (BOOL)_apxNeedsMain;  // while it loads, the main queue has to run
 - (void)_apxLoad:(dispatch_block_t)done;  // `done` runs on another thread, or at once when it is loaded already
 - (BOOL)_apxWait;                         // loads it if need be; NO when that failed
-- (void)_apxRead;                         // on the thread: fills in what is above
+- (void)_apxBegin;                        // starts the reading, which ends with _apxEnd; the reader does not keep the asset
 - (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error;
 - (NSString *)_apxPictureName;  // "H.264 1280x720" of the first track with pictures, nil when there is none
 - (CGSize)_apxPictureSize;      // as it is shown
@@ -48,6 +48,9 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 @interface AVMediaSelection ()
 - (instancetype)_initApxWithAsset:(AVAsset *)asset;
 @end
+@interface AVMutableMediaSelection ()
+- (void)_apxForgetGroup:(AVMediaSelectionGroup *)group;  // what was chosen there: it is chosen automatically again
+@end
 
 // ---- Items: each has a clock, which its player starts and stops ----
 @interface AVPlayerItem () {
@@ -56,8 +59,9 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
   double _place, _started, _speed;  // where it was at _started on apx_now()'s clock, and how fast it goes on
   CMTime _exact;                    // the time that a seek asked for, while nothing has moved since
   id _seeking;                      // the end of the seek that is under way
-  void (^_sought)(BOOL finished);   // whom to tell of it
-  BOOL _loading, _ended;            // _ended: its end was reached and told
+  void (^_sought)(BOOL finished);   // whom to tell of it; there from the time that a seek is asked for, also before the item is ready
+  BOOL _loading, _ended;            // _ended: it stands at its end, there is nothing to wait for
+  BOOL _told;                       // of the end that it stands at; only an end that was played to is told
 }
 - (void)_apxPrepare;                   // starts to load, once
 - (double)_apxPlace;                   // seconds; any thread
@@ -66,12 +70,14 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (void)_apxPut:(double)place exactly:(CMTime)time;  // a jump; the main thread's
 - (void)_apxRun:(double)speed from:(double)when;     // 0: stops
 - (void)_apxSeek:(CMTime)time done:(void (^)(BOOL finished))done;
+- (void)_apxDropSeek;                  // one that is not over ends here: whoever waits for it hears so, but later
 @end
 
 // ---- Players ----
 @interface AVPlayer ()
 - (void)_apxGotReady;                          // the first item has been looked at
 - (void)_apxItemChanged:(AVPlayerItem *)item;  // it is ready, has failed, or its end was moved
+- (void)_apxItemLeaves:(AVPlayerItem *)item;   // the place where it is: a seek is about to begin
 - (void)_apxItem:(AVPlayerItem *)item jumped:(BOOL)over;  // a seek began, or is over
 - (void)_apxTake:(AVPlayerItem *)item;         // it belongs to this player from now on; raises when it has another one
 - (void)_apxShow:(AVPlayerItem *)item;         // makes it the current one

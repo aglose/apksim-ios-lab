@@ -6,6 +6,7 @@
  @package
   NSMutableData *_apxData;  // what has come so far
   NSURLRequest *_apxRedirect;
+  BOOL _apxAsked;  // the delegate knows of it
 }
 - (instancetype)_initApxWithURL:(NSURL *)url at:(int64_t)at length:(int64_t)n toEnd:(BOOL)toEnd info:(BOOL)info;
 @end

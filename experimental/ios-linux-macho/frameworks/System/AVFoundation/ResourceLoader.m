@@ -84,22 +84,40 @@
   _delegate = delegate;
   _delegateQueue = delegate ? queue ?: dispatch_get_main_queue() : nil;
 }
-- (NSError *)_apxLoad:(AVAssetResourceLoadingRequest *)request {
+// The delegate is not held while its answer is waited for: it often holds the asset, and when both go the loading ends.
+- (NSError *)_apxAsk:(AVAssetResourceLoadingRequest *)request {
   id<AVAssetResourceLoaderDelegate> delegate = _delegate;
   NSError *refused = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorUnsupportedURL
                                      userInfo:@{NSLocalizedDescriptionKey : @"unsupported URL", NSURLErrorFailingURLErrorKey : request.request.URL}];
   if (!delegate) return refused;
-  dispatch_async(_delegateQueue, ^{
-    if (![delegate respondsToSelector:@selector(resourceLoader:shouldWaitForLoadingOfRequestedResource:)] ||
-        ![delegate resourceLoader:self shouldWaitForLoadingOfRequestedResource:request])
-      [request _apxEnd:refused cancelled:NO];
-  });
+  @synchronized(request) {  // so that nobody hears of an end before the beginning
+    if (request.isCancelled) return nil;
+    request->_apxAsked = YES;
+    dispatch_async(_delegateQueue, ^{
+      if (![delegate respondsToSelector:@selector(resourceLoader:shouldWaitForLoadingOfRequestedResource:)] ||
+          ![delegate resourceLoader:self shouldWaitForLoadingOfRequestedResource:request])
+        [request _apxEnd:refused cancelled:NO];
+    });
+  }
+  return nil;
+}
+- (NSError *)_apxLoad:(AVAssetResourceLoadingRequest *)request {
+  NSError *refused;
+  @autoreleasepool {
+    refused = [self _apxAsk:request];
+  }
+  if (refused) return refused;
   [request _apxWait];
   return request->_error;
 }
 - (void)_apxCancel:(AVAssetResourceLoadingRequest *)request {
   NSError *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil];
-  if (![request _apxEnd:error cancelled:YES]) return;
+  BOOL asked;
+  @synchronized(request) {
+    if (![request _apxEnd:error cancelled:YES]) return;
+    asked = request->_apxAsked;
+  }
+  if (!asked) return;
   id<AVAssetResourceLoaderDelegate> delegate = _delegate;
   if ([delegate respondsToSelector:@selector(resourceLoader:didCancelLoadingRequest:)])
     dispatch_async(_delegateQueue, ^{ [delegate resourceLoader:self didCancelLoadingRequest:request]; });

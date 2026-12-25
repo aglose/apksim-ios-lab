@@ -18,8 +18,9 @@
 - (int64_t)readAt:(int64_t)at into:(void *)to length:(size_t)n;  // as ApxMediaRead
 - (NSData *)whole;  // nil: see _error
 - (void)cancel;
-- (void)close;  // no more reads
+- (void)close;  // no more reads; what was read is given back
 @end
 ApxMediaSource *ApxMediaSourceOf(NSURL *url, NSDictionary *options, AVAssetResourceLoader *loader);  // the options of an AVURLAsset, which may have a loader
+BOOL ApxMediaAsksLoader(NSURL *url, AVAssetResourceLoader *loader);  // whether the app itself delivers it
 NSError *ApxMediaMissing(NSURL *url);  // as for a file that is not there and for a server's 404
 #endif

@@ -270,18 +270,20 @@ The Objective-C checks need no Swift libraries.
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
   would be, with the line "No video decoder: H.264 1280x720" and a gap in the log. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
   fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. From a server only the parts that are needed are
-  asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, cookies and user agent;
-  URLs with a scheme of the app's own go to its `AVAssetResourceLoader`. A station that never ends counts as live. Titles, artists and covers are
+  asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
+  of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Films on the
+  device are mapped, not read, and nothing of a file is kept once its headers are read. An asset that is dropped or cancelled ends its request. A station
+  that never ends counts as live. Titles, artists and covers are
   `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
   `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
-  and nothing for its delegate or the lock screen's titles, and how they look is a guess. An item
+  and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
   fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video, for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound`. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
   five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
   server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
-  and tags.
+  and tags, with limits for memory and time.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
