@@ -12,6 +12,7 @@ open class _ApxView {
   /// As a control of the kit has it: that of the screen, until it is told.
   public var direction = LayoutDirection.leftToRight
 }
+func _apxPassSafeArea(_ v: _ApxView) {}
 func _apxTurn(_ v: _ApxView, _ d: LayoutDirection) { v.direction = d }
 final class _ApxBox: _ApxView {
   func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) { frame = r; opacity = o; scale = s; self.anchor = anchor }

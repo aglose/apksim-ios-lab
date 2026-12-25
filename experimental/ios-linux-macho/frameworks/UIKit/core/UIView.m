@@ -142,6 +142,15 @@ void ApxAutoresize(UIView *v, CGSize before, CGSize after) {
 }
 
 static BOOL noInsets(UIEdgeInsets i) { return i.top == 0 && i.left == 0 && i.bottom == 0 && i.right == 0; }
+// The view whose safe area counts for what is in `up`: not that of one which SwiftUI only put around a view (ApxViewPassSafeArea).
+static UIView *safeAreaSource(UIView *up) {
+  while (up->_safeAreaPasses && up->_superview) up = up->_superview;
+  return up;
+}
+static BOOL hasSafeArea(UIView *v, UIView *up) {
+  return v->_controller || !noInsets(v->_safeArea) || !noInsets(safeAreaSource(up)->_safeArea);
+}
+void ApxViewPassSafeArea(UIView *v) { v->_safeAreaPasses = 1; }
 
 // Any change of a view's bounds, position or transform, however it was made.
 void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL boundsChanged) {
@@ -155,8 +164,8 @@ void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL bou
   apx_layout_geometry_changed(v);
   UIView *up = v->_superview;
   if (!up) return;
-  if (v->_controller || !noInsets(v->_safeArea) || !noInsets(up->_safeArea)) [v _apxSafeAreaFromParent];
-  if (resized && !noInsets(v->_safeArea)) {
+  if (hasSafeArea(v, up)) [v _apxSafeAreaFromParent];
+  if (resized && !noInsets(v->_safeArea) && !v->_safeAreaPasses) {
     for (UIView *s in [v->_subviews copy]) [s _apxSafeAreaFromParent];
   }
 }
@@ -494,7 +503,7 @@ static void releaseFirstResponder(UIView *v) {
   if (from != to) assignWindow(view, to);
   [self _apxPlaceLayerOf:view at:index];
   apx_layout_did_add(view);
-  if (view->_controller || !noInsets(_safeArea) || !noInsets(view->_safeArea)) [view _apxSafeAreaFromParent];
+  if (hasSafeArea(view, self)) [view _apxSafeAreaFromParent];
   if (view->_preservesMargins) apx_layout_insets_changed(view);
   if (tint && ![tint isEqual:view.tintColor]) [view _apxTintChanged];
   if (from != to) didMoveTree(view, to);
@@ -603,12 +612,16 @@ static void releaseFirstResponder(UIView *v) {
 - (void)safeAreaInsetsDidChange {
 }
 - (UIEdgeInsets)_apxInheritedSafeArea {
-  UIView *up = _superview;
-  if (!up) return UIEdgeInsetsZero;
+  if (!_superview) return UIEdgeInsetsZero;
+  UIView *up = safeAreaSource(_superview);
   UIEdgeInsets s =
       [up isKindOfClass:[UIScrollView class]] ? [(UIScrollView *)up _apxSafeAreaLeftForContent] : up->_safeArea;
   if (noInsets(s)) return s;
   CGRect f = self.frame, b = up->_layer->_v.bounds;
+  for (UIView *v = _superview; v != up; v = v->_superview) {
+    CGPoint at = v.frame.origin, zero = v->_layer->_v.bounds.origin;
+    f.origin.x += at.x - zero.x, f.origin.y += at.y - zero.y;
+  }
   // A view that is wholly outside may be on its way in, as a sheet that begins below the screen: it has what covers it
   // where it comes in, and not all of the way there.
   if (CGRectGetMinY(f) >= CGRectGetMaxY(b)) f.origin.y = CGRectGetMaxY(b) - f.size.height;
@@ -624,7 +637,13 @@ static void releaseFirstResponder(UIView *v) {
 - (void)_apxSafeAreaFromParent {
   UIEdgeInsets now = [self _apxInheritedSafeArea];
   if (_controller) now = apx_vc_safe_area(_controller, now);
-  if (UIEdgeInsetsEqualToEdgeInsets(now, _safeArea)) return;
+  if (UIEdgeInsetsEqualToEdgeInsets(now, _safeArea)) {
+    // It can stay as it is while what is in it reaches further.
+    if (_safeAreaPasses) {
+      for (UIView *s in [_subviews copy]) [s _apxSafeAreaFromParent];
+    }
+    return;
+  }
   _safeArea = now;
   [self safeAreaInsetsDidChange];
   [_controller viewSafeAreaInsetsDidChange];

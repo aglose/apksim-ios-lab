@@ -211,7 +211,7 @@ open class _ApxWrapper: _ApxNode {
   public final let inside: _ApxNode
   public init(_ e: _ApxNode, _ cx: _ApxContext) {
     inside = e; super.init(cx); e.wrapper = self
-    if view != nil { cx.host.viewsChanged(self) }
+    if let v = view { _apxPassSafeArea(v); cx.host.viewsChanged(self) }
   }
   open override var elements: [_ApxNode] { [self] }
   open override var drawn: [_ApxNode] { [inside] }
