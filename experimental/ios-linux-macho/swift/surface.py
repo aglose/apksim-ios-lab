@@ -742,7 +742,7 @@ class Maker:
                 if (name,) in self.types and self.types[(name,)].home.parent == SURFACE:
                     group = self.members.setdefault((self.area(name, ""), protocol, f" where Self == {name}"), {})
                     if not any(k[0] == "var" and k[2] == w for k in group):
-                        group[("func", f"@_alwaysEmitIntoClient public static var {tick(w)}: {name}")] = ("", f"{name}()")
+                        group[("func", f"@inlinable public static var {tick(w)}: {name}")] = ("", f"{name}()")
 
     # -- bodies --
     def area(self, owner, member):

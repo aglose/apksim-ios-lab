@@ -31,7 +31,8 @@
   id _apxLayoutState;
   __unsafe_unretained UIViewController *_controller;
   unsigned _interaction : 1, _multiTouch : 1, _exclusive : 1, _resizesSubviews : 1, _clearsContext : 1,
-      _preservesMargins : 1, _ignoreSafeAreaInMargins : 1, _marginsSet : 1, _marginsAreDirectional : 1, _tintSeen : 1;
+      _preservesMargins : 1, _ignoreSafeAreaInMargins : 1, _marginsSet : 1, _marginsAreDirectional : 1, _tintSeen : 1,
+      _safeAreaPasses : 1;
 }
 - (void)_apxStart;  // before a frame or a nib says anything; both ways of making a view call it
 - (void)_apxSetWindow:(UIWindow *)window;
@@ -103,6 +104,9 @@ UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
 // SwiftUI's environment says where lines begin for a part of the screen: the trait of this view and of what is in it.
 void ApxViewSetDirection(UIView *view, UITraitEnvironmentLayoutDirection direction);
+// A view that SwiftUI puts around another one for a modifier, where a phone may have none. What is in it can reach out of it, under the
+// bars: its safe area is worked out as if this view were not there.
+void ApxViewPassSafeArea(UIView *view);
 // Makes t the current one until what this returns is put back: nil for the app's own, which may change meanwhile.
 UITraitCollection *ApxSwapTraits(UITraitCollection *t);
 

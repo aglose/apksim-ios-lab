@@ -41,7 +41,7 @@ public struct DefaultGroupBoxStyle: GroupBoxStyle {
       .padding(16).modifier(_ApxPlate(style: AnyShapeStyle(Color(uiColor: .secondarySystemBackground)), opacity: 1, corner: .radius(10)))
   }
 }
-extension GroupBoxStyle where Self == DefaultGroupBoxStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultGroupBoxStyle { DefaultGroupBoxStyle() } }
+extension GroupBoxStyle where Self == DefaultGroupBoxStyle { @inlinable nonisolated public static var automatic: DefaultGroupBoxStyle { DefaultGroupBoxStyle() } }
 
 // MARK: ControlGroup
 
@@ -82,11 +82,11 @@ public struct NavigationControlGroupStyle: ControlGroupStyle { nonisolated publi
 public struct PaletteControlGroupStyle: ControlGroupStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { AutomaticControlGroupStyle().makeBody(configuration: configuration) } }
 public struct MenuControlGroupStyle: ControlGroupStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { Menu { configuration.content } label: { configuration.label } } }
 public struct CompactMenuControlGroupStyle: ControlGroupStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { Menu { configuration.content } label: { configuration.label } } }
-extension ControlGroupStyle where Self == AutomaticControlGroupStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: AutomaticControlGroupStyle { AutomaticControlGroupStyle() } }
-extension ControlGroupStyle where Self == NavigationControlGroupStyle { @_alwaysEmitIntoClient nonisolated public static var navigation: NavigationControlGroupStyle { NavigationControlGroupStyle() } }
-extension ControlGroupStyle where Self == PaletteControlGroupStyle { @_alwaysEmitIntoClient nonisolated public static var palette: PaletteControlGroupStyle { PaletteControlGroupStyle() } }
-extension ControlGroupStyle where Self == MenuControlGroupStyle { @_alwaysEmitIntoClient nonisolated public static var menu: MenuControlGroupStyle { MenuControlGroupStyle() } }
-extension ControlGroupStyle where Self == CompactMenuControlGroupStyle { @_alwaysEmitIntoClient nonisolated public static var compactMenu: CompactMenuControlGroupStyle { CompactMenuControlGroupStyle() } }
+extension ControlGroupStyle where Self == AutomaticControlGroupStyle { @inlinable nonisolated public static var automatic: AutomaticControlGroupStyle { AutomaticControlGroupStyle() } }
+extension ControlGroupStyle where Self == NavigationControlGroupStyle { @inlinable nonisolated public static var navigation: NavigationControlGroupStyle { NavigationControlGroupStyle() } }
+extension ControlGroupStyle where Self == PaletteControlGroupStyle { @inlinable nonisolated public static var palette: PaletteControlGroupStyle { PaletteControlGroupStyle() } }
+extension ControlGroupStyle where Self == MenuControlGroupStyle { @inlinable nonisolated public static var menu: MenuControlGroupStyle { MenuControlGroupStyle() } }
+extension ControlGroupStyle where Self == CompactMenuControlGroupStyle { @inlinable nonisolated public static var compactMenu: CompactMenuControlGroupStyle { CompactMenuControlGroupStyle() } }
 
 extension View {
   nonisolated public func groupBoxStyle<S: GroupBoxStyle>(_ style: S) -> some View { modifier(_ApxStyleModifier<S, GroupBoxStyleConfiguration>(style: style) { AnyView($0.makeBody(configuration: $1)) }) }

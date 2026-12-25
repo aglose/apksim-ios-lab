@@ -73,9 +73,9 @@ public struct _ApxSomeCommands: Commands, _ApxCommandContent {
   public init<C: Commands>(_ c: C) { made = SwiftUI.buttons(c) }
 }
 extension CommandsBuilder {
-  @_alwaysEmitIntoClient public static func buildBlock() -> EmptyCommands { EmptyCommands() }
-  @_disfavoredOverload @_alwaysEmitIntoClient public static func buildBlock<each C: Commands>(_ content: repeat each C) -> TupleCommandContent<(repeat each C)> { TupleCommandContent((repeat each content)) }
-  @_alwaysEmitIntoClient public static func buildIf<C: Commands>(_ content: C?) -> C? { content }
+  @inlinable public static func buildBlock() -> EmptyCommands { EmptyCommands() }
+  @_disfavoredOverload @inlinable public static func buildBlock<each C: Commands>(_ content: repeat each C) -> TupleCommandContent<(repeat each C)> { TupleCommandContent((repeat each content)) }
+  @inlinable public static func buildIf<C: Commands>(_ content: C?) -> C? { content }
   public static func buildEither<C: Commands>(first: C) -> _ApxSomeCommands { _ApxSomeCommands(first) }
   public static func buildEither<C: Commands>(second: C) -> _ApxSomeCommands { _ApxSomeCommands(second) }
   public static func buildLimitedAvailability<C: Commands>(_ content: C) -> _ApxSomeCommands { _ApxSomeCommands(content) }

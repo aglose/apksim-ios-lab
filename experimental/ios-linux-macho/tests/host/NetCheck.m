@@ -17,6 +17,7 @@
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <sys/un.h>
 #include <termios.h>
 
@@ -58,6 +59,18 @@ static void sockets(void) {
   struct iovec io[2] = {{"ab", 2}, {"cd", 2}};
   struct msghdr m = {.msg_iov = io, .msg_iovlen = 2}, r = {.msg_iov = &(struct iovec){buf, sizeof buf}, .msg_iovlen = 1};
   CHECK(sendmsg(c, &m, 0) == 4 && recvmsg(s, &r, 0) == 4 && !memcmp(buf, "abcd", 4));
+  // A file, with what stands before and after it.
+  char path[256];
+  snprintf(path, sizeof path, "%s/sendfile-check", getenv("HOME") ?: "/tmp");
+  int file = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  off_t sent = 0;
+  CHECK(write(file, "0123456789", 10) == 10 && sendfile(file, c, 4, &sent, NULL, 0) == 0 && sent == 6 && recv(s, buf, sizeof buf, 0) == 6 && !memcmp(buf, "456789", 6));
+  struct sf_hdtr around = {&(struct iovec){"<<", 2}, 1, &(struct iovec){">", 1}, 1};
+  sent = 5;
+  CHECK(sendfile(file, c, 1, &sent, &around, 0) == 0 && sent == 6 && recv(s, buf, sizeof buf, MSG_WAITALL | MSG_DONTWAIT) == 6 && !memcmp(buf, "<<123>", 6));
+  sent = 0;
+  CHECK(sendfile(file, c, -1, &sent, NULL, 0) == -1 && errno == EINVAL && sendfile(file, file, 0, &sent, NULL, 0) == -1 && errno == ENOTSOCK);
+  close(file); unlink(path);
   // Waiting.
   fd_set set;
   FD_ZERO(&set); FD_SET(s, &set);

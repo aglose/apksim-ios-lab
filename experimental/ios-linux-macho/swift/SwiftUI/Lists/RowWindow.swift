@@ -190,8 +190,8 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
         i = begin
         var cells: [(node: _ApxNode, slot: _ApxSlot)] = []
         while i < s.rows.count && cells.count < n {
-          let r = s.rows[i], isNew = !r.isMade, e = parts(r, .row)
-          if isNew && reader.opens(r) { return false }
+          let r = s.rows[i], before = r.stamp, e = parts(r, .row)
+          if before != r.stamp && reader.opens(r) { return false }
           if e.isEmpty { r.extent = 0; if !slots.contains(where: { $0 === r }) { slots.append(r) } }
           showing(s, i, e)
           cells += e.map { ($0, r) }; i += 1

@@ -158,6 +158,26 @@ public struct ReplaceSymbolEffect: SymbolEffect, ContentTransitionSymbolEffect, 
   public var wholeSymbol: RotateSymbolEffect { with("wholeSymbol") }
 }
 
+/// A symbol is drawn line by line: here it fades, as one that appears does.
+@available(iOS 26, *) public struct DrawOnSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, TransitionSymbolEffect, Hashable, Sendable {
+  public private(set) var configuration = SymbolEffectConfiguration(name: "drawOn")
+  public init() {}
+  func with(_ s: String) -> Self { var e = self; e.configuration = more(configuration, s); return e }
+  public var byLayer: DrawOnSymbolEffect { with("byLayer") }
+  public var individually: DrawOnSymbolEffect { with("individually") }
+  public var wholeSymbol: DrawOnSymbolEffect { with("wholeSymbol") }
+}
+@available(iOS 26, *) public struct DrawOffSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, TransitionSymbolEffect, Hashable, Sendable {
+  public private(set) var configuration = SymbolEffectConfiguration(name: "drawOff")
+  public init() {}
+  func with(_ s: String) -> Self { var e = self; e.configuration = more(configuration, s); return e }
+  public var byLayer: DrawOffSymbolEffect { with("byLayer") }
+  public var individually: DrawOffSymbolEffect { with("individually") }
+  public var nonReversed: DrawOffSymbolEffect { with("nonReversed") }
+  public var reversed: DrawOffSymbolEffect { with("reversed") }
+  public var wholeSymbol: DrawOffSymbolEffect { with("wholeSymbol") }
+}
+
 extension SymbolEffect where Self == AutomaticSymbolEffect { public static var automatic: AutomaticSymbolEffect { .init() } }
 extension SymbolEffect where Self == AppearSymbolEffect { public static var appear: AppearSymbolEffect { .init() } }
 extension SymbolEffect where Self == DisappearSymbolEffect { public static var disappear: DisappearSymbolEffect { .init() } }
@@ -169,3 +189,5 @@ extension SymbolEffect where Self == ReplaceSymbolEffect { public static var rep
 @available(iOS 18, *) extension SymbolEffect where Self == WiggleSymbolEffect { public static var wiggle: WiggleSymbolEffect { .init() } }
 @available(iOS 18, *) extension SymbolEffect where Self == BreatheSymbolEffect { public static var breathe: BreatheSymbolEffect { .init() } }
 @available(iOS 18, *) extension SymbolEffect where Self == RotateSymbolEffect { public static var rotate: RotateSymbolEffect { .init() } }
+@available(iOS 26, *) extension SymbolEffect where Self == DrawOnSymbolEffect { public static var drawOn: DrawOnSymbolEffect { .init() } }
+@available(iOS 26, *) extension SymbolEffect where Self == DrawOffSymbolEffect { public static var drawOff: DrawOffSymbolEffect { .init() } }

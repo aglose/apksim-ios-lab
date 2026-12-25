@@ -103,7 +103,7 @@ private func _apxHaving(_ p: Binding<Bool>, _ has: Bool) -> Binding<Bool> { has 
 public protocol NavigationTransition {}
 public struct AutomaticNavigationTransition: NavigationTransition { public init() {} }
 public struct ZoomNavigationTransition: NavigationTransition { let id: AnyHashable, namespace: Namespace.ID }
-extension NavigationTransition where Self == AutomaticNavigationTransition { @_alwaysEmitIntoClient public static var automatic: AutomaticNavigationTransition { AutomaticNavigationTransition() } }
+extension NavigationTransition where Self == AutomaticNavigationTransition { @inlinable public static var automatic: AutomaticNavigationTransition { AutomaticNavigationTransition() } }
 extension NavigationTransition where Self == ZoomNavigationTransition { public static func zoom<T: Hashable>(sourceID: T, in namespace: Namespace.ID) -> ZoomNavigationTransition { ZoomNavigationTransition(id: sourceID, namespace: namespace) } }
 extension View {
   nonisolated public func navigationTransition<T: NavigationTransition>(_ style: T) -> some View { _apxGapped(style is AutomaticNavigationTransition ? nil : "navigationTransition(.zoom): the page comes in as others do") }

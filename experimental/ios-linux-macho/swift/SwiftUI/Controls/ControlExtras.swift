@@ -118,7 +118,7 @@ public struct SymbolVariableValueMode: Equatable, Sendable {
   public static let color = SymbolVariableValueMode(n: 0), draw = SymbolVariableValueMode(n: 1)
 }
 extension View {
-  @_alwaysEmitIntoClient nonisolated public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> some View { environment(\.symbolVariableValueMode, mode) }
+  @inlinable nonisolated public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> some View { environment(\.symbolVariableValueMode, mode) }
 }
 extension Image {
   public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> Image { if mode == .draw { _apxGap("Image.symbolVariableValueMode(.draw): the layers appear one by one") }; return self }
@@ -227,8 +227,8 @@ extension _ConditionalContent: SliderTickContent where TrueContent: SliderTickCo
 }
 @resultBuilder public struct SliderTickBuilder<V: BinaryFloatingPoint> {
   public static func buildBlock() -> some SliderTickContent<V> { TupleSliderTickContent<V, Void>([]) }
-  @_alwaysEmitIntoClient public static func buildExpression(_ content: some SliderTickContent<V>) -> some SliderTickContent<V> { content }
-  @_alwaysEmitIntoClient public static func buildBlock(_ content: some SliderTickContent<V>) -> some SliderTickContent<V> { content }
+  @inlinable public static func buildExpression(_ content: some SliderTickContent<V>) -> some SliderTickContent<V> { content }
+  @inlinable public static func buildBlock(_ content: some SliderTickContent<V>) -> some SliderTickContent<V> { content }
   public static func buildBlock(_ c0: some SliderTickContent<V>, _ c1: some SliderTickContent<V>) -> some SliderTickContent<V> { TupleSliderTickContent<V, Void>(Array(c0.body) + Array(c1.body)) }
   public static func buildBlock(_ c0: some SliderTickContent<V>, _ c1: some SliderTickContent<V>, _ c2: some SliderTickContent<V>) -> some SliderTickContent<V> { TupleSliderTickContent<V, Void>(Array(c0.body) + Array(c1.body) + Array(c2.body)) }
   public static func buildBlock(_ c0: some SliderTickContent<V>, _ c1: some SliderTickContent<V>, _ c2: some SliderTickContent<V>, _ c3: some SliderTickContent<V>) -> some SliderTickContent<V> { TupleSliderTickContent<V, Void>(Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body)) }
@@ -238,7 +238,7 @@ extension _ConditionalContent: SliderTickContent where TrueContent: SliderTickCo
   public static func buildBlock(_ c0: some SliderTickContent<V>, _ c1: some SliderTickContent<V>, _ c2: some SliderTickContent<V>, _ c3: some SliderTickContent<V>, _ c4: some SliderTickContent<V>, _ c5: some SliderTickContent<V>, _ c6: some SliderTickContent<V>, _ c7: some SliderTickContent<V>) -> some SliderTickContent<V> { TupleSliderTickContent<V, Void>(Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body) + Array(c5.body) + Array(c6.body) + Array(c7.body)) }
   public static func buildBlock(_ c0: some SliderTickContent<V>, _ c1: some SliderTickContent<V>, _ c2: some SliderTickContent<V>, _ c3: some SliderTickContent<V>, _ c4: some SliderTickContent<V>, _ c5: some SliderTickContent<V>, _ c6: some SliderTickContent<V>, _ c7: some SliderTickContent<V>, _ c8: some SliderTickContent<V>) -> some SliderTickContent<V> { TupleSliderTickContent<V, Void>(Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body) + Array(c5.body) + Array(c6.body) + Array(c7.body) + Array(c8.body)) }
   public static func buildBlock(_ c0: some SliderTickContent<V>, _ c1: some SliderTickContent<V>, _ c2: some SliderTickContent<V>, _ c3: some SliderTickContent<V>, _ c4: some SliderTickContent<V>, _ c5: some SliderTickContent<V>, _ c6: some SliderTickContent<V>, _ c7: some SliderTickContent<V>, _ c8: some SliderTickContent<V>, _ c9: some SliderTickContent<V>) -> some SliderTickContent<V> { TupleSliderTickContent<V, Void>(Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body) + Array(c5.body) + Array(c6.body) + Array(c7.body) + Array(c8.body) + Array(c9.body)) }
-  @_alwaysEmitIntoClient public static func buildIf<C: SliderTickContent>(_ content: C?) -> some SliderTickContent<V> where C.Value == V { content }
+  @inlinable public static func buildIf<C: SliderTickContent>(_ content: C?) -> some SliderTickContent<V> where C.Value == V { content }
   public static func buildEither<T: SliderTickContent, F: SliderTickContent>(first: T) -> _ConditionalContent<T, F> where V == T.Value, T.Body == F.Body { _ConditionalContent(storage: .trueContent(first)) }
   public static func buildEither<T: SliderTickContent, F: SliderTickContent>(second: F) -> _ConditionalContent<T, F> where V == T.Value, T.Body == F.Body { _ConditionalContent(storage: .falseContent(second)) }
 }

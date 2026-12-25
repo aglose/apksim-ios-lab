@@ -3,12 +3,20 @@
 #include <CoreFoundation/CFString.h>
 typedef const struct CF_BRIDGED_TYPE(NSURL) __CFURL *CFURLRef;
 typedef CF_ENUM(CFIndex, CFURLPathStyle) { kCFURLPOSIXPathStyle = 0, kCFURLHFSPathStyle, kCFURLWindowsPathStyle };
+typedef CF_ENUM(CFIndex, CFURLComponentType) {
+  kCFURLComponentScheme = 1, kCFURLComponentNetLocation, kCFURLComponentPath, kCFURLComponentResourceSpecifier, kCFURLComponentUser, kCFURLComponentPassword,
+  kCFURLComponentUserInfo, kCFURLComponentHost, kCFURLComponentPort, kCFURLComponentParameterString, kCFURLComponentQuery, kCFURLComponentFragment
+};
 CF_EXTERN_C_BEGIN
 CF_IMPLICIT_BRIDGING_ENABLED
 CFTypeID CFURLGetTypeID(void);
 CFURLRef CFURLCreateWithString(CFAllocatorRef allocator, CFStringRef URLString, CFURLRef baseURL);
 CFURLRef CFURLCreateWithBytes(CFAllocatorRef allocator, const UInt8 *URLBytes, CFIndex length, CFStringEncoding encoding,
                               CFURLRef baseURL);
+CFURLRef CFURLCreateAbsoluteURLWithBytes(CFAllocatorRef alloc, const UInt8 *relativeURLBytes, CFIndex length, CFStringEncoding encoding,
+                                         CFURLRef baseURL, Boolean useCompatibilityMode);
+CFIndex CFURLGetBytes(CFURLRef url, UInt8 *buffer, CFIndex bufferLength);
+CFRange CFURLGetByteRangeForComponent(CFURLRef url, CFURLComponentType component, CFRange *rangeIncludingSeparators);
 CFURLRef CFURLCreateWithFileSystemPath(CFAllocatorRef allocator, CFStringRef filePath, CFURLPathStyle pathStyle,
                                        Boolean isDirectory);
 CFURLRef CFURLCreateFromFileSystemRepresentation(CFAllocatorRef allocator, const UInt8 *buffer, CFIndex bufLen,

@@ -63,30 +63,30 @@ public struct TintShapeStyle: ShapeStyle, Sendable {
   public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { e.tintStyle.box.fill(e, level) }
 }
 extension ShapeStyle where Self == HierarchicalShapeStyle {
-  @_alwaysEmitIntoClient public static var primary: HierarchicalShapeStyle { .primary }
-  @_alwaysEmitIntoClient public static var secondary: HierarchicalShapeStyle { .secondary }
-  @_alwaysEmitIntoClient public static var tertiary: HierarchicalShapeStyle { .tertiary }
-  @_alwaysEmitIntoClient public static var quaternary: HierarchicalShapeStyle { .quaternary }
+  @inlinable public static var primary: HierarchicalShapeStyle { .primary }
+  @inlinable public static var secondary: HierarchicalShapeStyle { .secondary }
+  @inlinable public static var tertiary: HierarchicalShapeStyle { .tertiary }
+  @inlinable public static var quaternary: HierarchicalShapeStyle { .quaternary }
 }
-extension ShapeStyle where Self == ForegroundStyle { @_alwaysEmitIntoClient public static var foreground: ForegroundStyle { ForegroundStyle() } }
-extension ShapeStyle where Self == TintShapeStyle { @_alwaysEmitIntoClient public static var tint: TintShapeStyle { TintShapeStyle() } }
+extension ShapeStyle where Self == ForegroundStyle { @inlinable public static var foreground: ForegroundStyle { ForegroundStyle() } }
+extension ShapeStyle where Self == TintShapeStyle { @inlinable public static var tint: TintShapeStyle { TintShapeStyle() } }
 extension ShapeStyle where Self == Color {
-  @_alwaysEmitIntoClient public static var red: Color { .red }
-  @_alwaysEmitIntoClient public static var orange: Color { .orange }
-  @_alwaysEmitIntoClient public static var yellow: Color { .yellow }
-  @_alwaysEmitIntoClient public static var green: Color { .green }
-  @_alwaysEmitIntoClient public static var mint: Color { .mint }
-  @_alwaysEmitIntoClient public static var teal: Color { .teal }
-  @_alwaysEmitIntoClient public static var cyan: Color { .cyan }
-  @_alwaysEmitIntoClient public static var blue: Color { .blue }
-  @_alwaysEmitIntoClient public static var indigo: Color { .indigo }
-  @_alwaysEmitIntoClient public static var purple: Color { .purple }
-  @_alwaysEmitIntoClient public static var pink: Color { .pink }
-  @_alwaysEmitIntoClient public static var brown: Color { .brown }
-  @_alwaysEmitIntoClient public static var white: Color { .white }
-  @_alwaysEmitIntoClient public static var gray: Color { .gray }
-  @_alwaysEmitIntoClient public static var black: Color { .black }
-  @_alwaysEmitIntoClient public static var clear: Color { .clear }
+  @inlinable public static var red: Color { .red }
+  @inlinable public static var orange: Color { .orange }
+  @inlinable public static var yellow: Color { .yellow }
+  @inlinable public static var green: Color { .green }
+  @inlinable public static var mint: Color { .mint }
+  @inlinable public static var teal: Color { .teal }
+  @inlinable public static var cyan: Color { .cyan }
+  @inlinable public static var blue: Color { .blue }
+  @inlinable public static var indigo: Color { .indigo }
+  @inlinable public static var purple: Color { .purple }
+  @inlinable public static var pink: Color { .pink }
+  @inlinable public static var brown: Color { .brown }
+  @inlinable public static var white: Color { .white }
+  @inlinable public static var gray: Color { .gray }
+  @inlinable public static var black: Color { .black }
+  @inlinable public static var clear: Color { .clear }
 }
 
 extension EnvironmentValues {

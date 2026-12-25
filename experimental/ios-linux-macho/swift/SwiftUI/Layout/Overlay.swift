@@ -79,13 +79,14 @@ extension View {
   public func background<T, U>(_ value: T, in shape: U, fillStyle: FillStyle = FillStyle()) -> some View where T: ShapeStyle, U: InsettableShape { modifier(_InsettableBackgroundShapeModifier(style: value, shape: shape, fillStyle: fillStyle)) }
   public func background<T, U>(_ value: T, in shape: U, fillStyle: FillStyle = FillStyle()) -> some View where T: ShapeStyle, U: Shape { modifier(_BackgroundShapeModifier(style: value, shape: shape, fillStyle: fillStyle)) }
 }
+/// The edges are those of the whole safe area, so a background goes on under the keyboard as well.
 @frozen public struct _BackgroundStyleModifier<Style: ShapeStyle>: ViewModifier { // LAYOUT: probed
   public typealias Body = Never
   @usableFromInline var style: Style
   @usableFromInline var ignoresSafeAreaEdges: Edge.Set
   @inlinable init(style: Style, ignoresSafeAreaEdges: Edge.Set) { self.style = style; self.ignoresSafeAreaEdges = ignoresSafeAreaEdges }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxLayerWrapper.make(m, behind: true, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .container, edges: $0.ignoresSafeAreaEdges)) }
+    _ApxLayerWrapper.make(m, behind: true, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .all, edges: $0.ignoresSafeAreaEdges)) }
   }
 }
 @frozen public struct _OverlayStyleModifier<Style: ShapeStyle>: ViewModifier {   // LAYOUT: probed
@@ -94,7 +95,7 @@ extension View {
   @usableFromInline var ignoresSafeAreaEdges: Edge.Set
   init(style: Style, ignoresSafeAreaEdges: Edge.Set) { self.style = style; self.ignoresSafeAreaEdges = ignoresSafeAreaEdges }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxLayerWrapper.make(m, behind: false, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .container, edges: $0.ignoresSafeAreaEdges)) }
+    _ApxLayerWrapper.make(m, behind: false, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .all, edges: $0.ignoresSafeAreaEdges)) }
   }
 }
 @frozen public struct _BackgroundShapeModifier<Style: ShapeStyle, Bounds: Shape>: ViewModifier { // LAYOUT: guess: as the next one

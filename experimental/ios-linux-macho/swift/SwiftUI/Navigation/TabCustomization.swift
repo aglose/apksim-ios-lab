@@ -98,19 +98,18 @@ public struct AnyTabContent<SelectionValue: Hashable>: TabContent {
   public typealias Body = Never
   let content: any TabContent
   nonisolated public init<T: TabContent>(_ tabContent: T) where SelectionValue == T.TabValue { content = tabContent }
-  public var _identifiedView: EmptyView { EmptyView() }
+  public var _identifiedView: some View { _ApxTabView(tab: self) }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
     func one<T: TabContent>(_ t: T) { T._apxPartOfTabs(t, at + [AnyHashable(ObjectIdentifier(T.self))], &out, n) }
     one(s.content)
   }
 }
 extension TabContentBuilder {
-  @_alwaysEmitIntoClient public static func buildLimitedAvailability<T: TabContent>(_ content: T) -> AnyTabContent<T.TabValue> { AnyTabContent(content) }
+  @inlinable public static func buildLimitedAvailability<T: TabContent>(_ content: T) -> AnyTabContent<T.TabValue> { AnyTabContent(content) }
 }
 extension Group: TabContent where Content: TabContent {
   public typealias TabValue = Content.TabValue
-  public typealias _IdentifiedView = EmptyView
-  public var _identifiedView: EmptyView { EmptyView() }
+  public var _identifiedView: Group<Content._IdentifiedView> { Group<Content._IdentifiedView>(_apx: content._identifiedView) }
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { Content._apxPartOfTabs(s.content, at, &out, n) }
   nonisolated public init<V: Hashable>(@TabContentBuilder<V> content: () -> Content) where V == Content.TabValue { self.init(_apx: content()) }
 }

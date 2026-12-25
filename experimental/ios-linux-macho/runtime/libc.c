@@ -48,7 +48,7 @@ int apx_to_darwin(int e) {
 #define to_darwin apx_to_darwin
 // errno is read right after a failure and set to 0 before a call that may fail, so moving Linux's value over whenever the
 // address is taken gives both.
-static int *sh_error(void) {
+int *sh_error(void) {
   static __thread int value;
   if (errno) { value = to_darwin(errno); errno = 0; }
   return &value;
@@ -81,7 +81,7 @@ static const char *const messages[] = {
     "Previous owner died", "Interface output queue is full"};
 enum { MESSAGES = sizeof messages / sizeof *messages };
 static const int message_count = MESSAGES;
-static char *sh_strerror(int e) {
+char *sh_strerror(int e) {
   static __thread char unknown[40];
   if (e >= 0 && e < MESSAGES) return (char *)messages[e];
   snprintf(unknown, sizeof unknown, "Unknown error: %d", e);
@@ -394,9 +394,9 @@ static int sysctl_out(const void *v, size_t n, void *old, size_t *oldlen) {
 }
 static int sysctlbyname(const char *name, void *old, size_t *oldlen, void *new, size_t newlen) {
   (void)new; (void)newlen;
-  static const struct { const char *name, *value; } strings[] = {
+  const struct { const char *name, *value; } strings[] = {
       {"hw.machine", "iPhone15,2"}, {"hw.model", "D73AP"}, {"kern.ostype", "Darwin"}, {"kern.osrelease", "23.0.0"},
-      {"kern.osversion", "21A329"}, {"kern.osproductversion", APX_IOS_VERSION},
+      {"kern.osversion", "21A329"}, {"kern.osproductversion", apx_param("iosVersion") ?: APX_IOS_VERSION},
       {"kern.version", "Darwin Kernel Version 23.0.0 (apksim)"}, {"hw.targettype", "D73"}, {"kern.hostname", "iPhone"}};
   for (size_t i = 0; i < sizeof strings / sizeof *strings; i++)
     if (!strcmp(name, strings[i].name)) return sysctl_out(strings[i].value, strlen(strings[i].value) + 1, old, oldlen);
@@ -838,7 +838,7 @@ static int lower_rune(int c) { return c >= 0 && c < 128 ? sh_tolower(c) : apx_wi
 static int upper_rune(int c) { return c >= 0 && c < 128 ? sh_toupper(c) : apx_wide_upper(c); }
 
 // ---- Process ----
-static void sh_exit(int code) { apx_exit_handlers(); fflush(NULL); apx_exit(code, "the app called exit"); }
+void sh_exit(int code) { apx_exit_handlers(); fflush(NULL); apx_exit(code, "the app called exit"); }
 static void sh_quick_exit(int code) { apx_exit(code, "the app called _exit"); }
 static void sh_assert_rtn(const char *fn, const char *file, int line, const char *expr) {
   apx_fail(134, "Assertion failed: (%s), function %s, file %s, line %d.", expr, fn ? fn : "?", file, line);
@@ -859,6 +859,11 @@ static uint32_t image_count(void) { return (uint32_t)apx_image_count; }
 static const char *image_name(uint32_t i) { ApxImage *img = apx_image_by_index(i); return img ? img->path : NULL; }
 static const void *image_header(uint32_t i) { ApxImage *img = apx_image_by_index(i); return img ? img->text : NULL; }
 static intptr_t image_slide(uint32_t i) { ApxImage *img = apx_image_by_index(i); return img ? img->slide : 0; }
+// UNDOCUMENTED what it says for a library that is not an image of its own here, as the system's are: nothing.
+static const void *dlopen_image_header(void *handle) {
+  for (int i = 0; i < apx_image_count; i++) if (apx_images[i] == handle) return apx_images[i]->text;
+  return NULL;
+}
 static __thread char dl_error[256];
 static __thread bool dl_failed;
 static void *sh_dlopen(const char *path, int mode) {
@@ -1070,7 +1075,7 @@ const ApxSym apx_syms_libc[] = {
     AS("___chkstk_darwin", sh_chkstk), {"_environ", &environ},
     AS("__NSGetExecutablePath", get_executable_path), AS("__NSGetEnviron", ns_environ), AS("__NSGetArgc", ns_argc),
     AS("__NSGetArgv", ns_argv), AS("__dyld_image_count", image_count), AS("__dyld_get_image_name", image_name),
-    AS("__dyld_get_image_header", image_header), AS("__dyld_get_image_vmaddr_slide", image_slide),
+    AS("__dyld_get_image_header", image_header), AS("__dyld_get_dlopen_image_header", dlopen_image_header), AS("__dyld_get_image_vmaddr_slide", image_slide),
     AS("_dlopen", sh_dlopen), AS("_dlsym", sh_dlsym), AS("_dlerror", sh_dlerror), AS("_dlclose", sh_dlclose), AS("_dladdr", sh_dladdr),
     AS("_dlopen_preflight", sh_dlopen_preflight),
     AS("_setjmp", apx_setjmp), AS("__setjmp", apx_setjmp), AS("_longjmp", apx_longjmp), AS("__longjmp", apx_longjmp),

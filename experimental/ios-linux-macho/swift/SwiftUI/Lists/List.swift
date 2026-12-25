@@ -73,12 +73,12 @@ public struct GroupedListStyle: ListStyle { public init() {}; public static var 
 public struct InsetListStyle: ListStyle { public init() {}; public static var _apxListKind: _ApxListKindBox { _ApxListKindBox(kind: .inset) } }
 public struct InsetGroupedListStyle: ListStyle { public init() {}; public static var _apxListKind: _ApxListKindBox { _ApxListKindBox(kind: .insetGrouped) } }
 public struct SidebarListStyle: ListStyle { public init() {}; public static var _apxListKind: _ApxListKindBox { _ApxListKindBox(kind: .sidebar) } }
-extension ListStyle where Self == DefaultListStyle { @_alwaysEmitIntoClient public static var automatic: DefaultListStyle { DefaultListStyle() } }
-extension ListStyle where Self == PlainListStyle { @_alwaysEmitIntoClient public static var plain: PlainListStyle { PlainListStyle() } }
-extension ListStyle where Self == GroupedListStyle { @_alwaysEmitIntoClient public static var grouped: GroupedListStyle { GroupedListStyle() } }
-extension ListStyle where Self == InsetListStyle { @_alwaysEmitIntoClient public static var inset: InsetListStyle { InsetListStyle() } }
-extension ListStyle where Self == InsetGroupedListStyle { @_alwaysEmitIntoClient public static var insetGrouped: InsetGroupedListStyle { InsetGroupedListStyle() } }
-extension ListStyle where Self == SidebarListStyle { @_alwaysEmitIntoClient public static var sidebar: SidebarListStyle { SidebarListStyle() } }
+extension ListStyle where Self == DefaultListStyle { @inlinable public static var automatic: DefaultListStyle { DefaultListStyle() } }
+extension ListStyle where Self == PlainListStyle { @inlinable public static var plain: PlainListStyle { PlainListStyle() } }
+extension ListStyle where Self == GroupedListStyle { @inlinable public static var grouped: GroupedListStyle { GroupedListStyle() } }
+extension ListStyle where Self == InsetListStyle { @inlinable public static var inset: InsetListStyle { InsetListStyle() } }
+extension ListStyle where Self == InsetGroupedListStyle { @inlinable public static var insetGrouped: InsetGroupedListStyle { InsetGroupedListStyle() } }
+extension ListStyle where Self == SidebarListStyle { @inlinable public static var sidebar: SidebarListStyle { SidebarListStyle() } }
 extension View { public func listStyle<S: ListStyle>(_ style: S) -> some View { environment(\.listKind, S._apxListKind.kind) } }
 
 // MARK: What rows say

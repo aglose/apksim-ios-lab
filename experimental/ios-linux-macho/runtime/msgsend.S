@@ -326,6 +326,12 @@ FUNC apx_va_\name
     VARIADIC sscanf, x2
     VARIADIC fscanf, x2
     VARIADIC dprintf, x2
+    VARIADIC err, x2
+    VARIADIC errx, x2
+    VARIADIC errc, x3
+    VARIADIC warn, x1
+    VARIADIC warnx, x1
+    VARIADIC warnc, x2
     VARIADIC open, x2
     VARIADIC openat, x3
     VARIADIC fcntl, x2

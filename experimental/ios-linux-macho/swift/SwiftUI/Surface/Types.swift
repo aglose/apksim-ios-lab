@@ -48,15 +48,15 @@ func _apxStop(_ what: String) -> Never {
 // MARK: Builders
 
 @resultBuilder @frozen public struct ToolbarContentBuilder {
-    @_alwaysEmitIntoClient public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
+    @inlinable public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
 }
 @resultBuilder @frozen public struct CommandsBuilder {
-    @_alwaysEmitIntoClient public static func buildExpression<Content: Commands>(_ content: Content) -> Content { content }
-    @_alwaysEmitIntoClient public static func buildBlock<Content: Commands>(_ content: Content) -> Content { content }
+    @inlinable public static func buildExpression<Content: Commands>(_ content: Content) -> Content { content }
+    @inlinable public static func buildBlock<Content: Commands>(_ content: Content) -> Content { content }
 }
 @resultBuilder @frozen public struct WidgetBundleBuilder {
     public static func buildBlock() -> some Widget { _ApxNoWidget() }
-    @_alwaysEmitIntoClient public static func buildExpression<Content: Widget>(_ content: Content) -> Content { content }
+    @inlinable public static func buildExpression<Content: Widget>(_ content: Content) -> Content { content }
 }
 
 // MARK: Structure (1)
@@ -199,15 +199,5 @@ extension Path {
     /// UNDOCUMENTED: both styles of corner are arcs here.
 }
 struct _ApxNoWidget: Widget { init() {}; var body: some WidgetConfiguration { EmptyWidgetConfiguration() } }
-// Names that say "in an extension", as Apple's module has moved these: the compiler writes that only for an extension of another module's type.
-extension ForEach {
-    @_silgen_name("$s7SwiftUI7ForEachVAAE6create_2id7contentACyxq_q0_Gx_s7KeyPathCy7ElementQzq_Gq0_AKctFZ")
-    public static func _apxCreate(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) -> ForEach { create(data, id: id, content: content) }
-}
-extension EnvironmentValues {
-    @_silgen_name("$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvg") public func _apxSymbolColorRenderingMode() -> SymbolColorRenderingMode? { symbolColorRenderingMode }
-    @_silgen_name("$s7SwiftUI17EnvironmentValuesVAAE24symbolColorRenderingModeAA06SymbolfgH0VSgvs") public mutating func _apxSetSymbolColorRenderingMode(_ v: __owned SymbolColorRenderingMode?) { symbolColorRenderingMode = v }
-}
-
 // MARK: Inside types that are elsewhere
 

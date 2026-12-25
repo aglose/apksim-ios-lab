@@ -4,16 +4,35 @@ import Darwin
 
 public final class NWListener {
     public enum State: Equatable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
-    public struct Service {
-        public var name: String?
-        public var type: String
-        public var domain: String?
-        public var txtRecord: NWTXTRecord
-        public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) {
+    /// What is published of the listener by Bonjour: a gap here.
+    public struct Service: Equatable {
+        public let name: String?, type: String, domain: String?
+        /// As it is on the wire: each entry behind the byte that says how long it is.
+        public let txtRecord: Data?
+        public var noAutoRename = false
+        public var txtRecordObject: NWTXTRecord? {
+            guard let txtRecord else { return nil }
+            var all: [String: String] = [:], rest = txtRecord[...]
+            while let n = rest.popFirst() {
+                let entry = String(decoding: rest.prefix(Int(n)), as: UTF8.self).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                if let key = entry.first, !key.isEmpty { all[String(key)] = entry.count > 1 ? String(entry[1]) : "" }
+                rest = rest.dropFirst(Int(n))
+            }
+            return NWTXTRecord(all)
+        }
+        public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) {
             self.name = name
             self.type = type
             self.domain = domain
             self.txtRecord = txtRecord
+        }
+        public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) {
+            var d = Data()
+            for (key, value) in txtRecord.dictionary.sorted(by: { $0.key < $1.key }) {
+                let entry = Data("\(key)=\(value)".utf8.prefix(255))
+                d.append(UInt8(entry.count)); d.append(entry)
+            }
+            self.init(name: name, type: type, domain: domain, txtRecord: d)
         }
     }
     public let parameters: NWParameters

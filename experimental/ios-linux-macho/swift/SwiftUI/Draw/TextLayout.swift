@@ -92,7 +92,7 @@ extension Text {
       public let rawValue: UInt32
       @inlinable public init(rawValue: UInt32) { self.rawValue = rawValue }
       /// Nothing here moves a letter to a whole pixel.
-      @_alwaysEmitIntoClient public static var disablesSubpixelQuantization: DrawingOptions { DrawingOptions(rawValue: 1) }
+      @inlinable public static var disablesSubpixelQuantization: DrawingOptions { DrawingOptions(rawValue: 1) }
     }
     @frozen public struct TypographicBounds: Equatable, Sendable, BitwiseCopyable {              // LAYOUT: guess
       public var origin: CGPoint, width: CGFloat, ascent: CGFloat, descent: CGFloat, leading: CGFloat

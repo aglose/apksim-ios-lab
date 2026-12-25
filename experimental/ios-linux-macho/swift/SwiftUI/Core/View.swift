@@ -34,7 +34,7 @@ extension Never { public var body: Never { fatalError("Never has no body") } }
 extension View where Body == Never { public var body: Never { fatalError("\(Self.self) has no body") } }
 
 // The engine of Apple's that these belong to is not here: they are types without a use.
-public struct _GraphValue<Value> { var a = 0 }
+public struct _GraphValue<Value> { var a = 0; public subscript<U>(keyPath: KeyPath<Value, U>) -> _GraphValue<U> { _GraphValue<U>() } }
 public struct _Graph { var a = 0 }
 public struct _GraphInputs { var a = 0 }
 public struct _ViewInputs { var a = 0 }

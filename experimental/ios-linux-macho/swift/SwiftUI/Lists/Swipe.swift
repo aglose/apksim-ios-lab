@@ -25,6 +25,8 @@ extension View {
   public func swipeActions<T: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some View {
     modifier(_ApxSwipeModifier(value: _ApxSwipe(isLeading: edge == .leading, isFull: allowsFullSwipe, content: AnyView(content()))))
   }
+  /// For rows that are not in a List, which does by itself what this asks for.
+  nonisolated public func swipeActionsContainer() -> some View { _apxGapped("swipeActionsContainer: only the rows of a List can be swiped") }
 }
 
 /// The buttons, in the room that the row leaves them. The first one is at the edge.

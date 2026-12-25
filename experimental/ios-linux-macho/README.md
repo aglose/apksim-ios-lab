@@ -127,7 +127,7 @@ Objective-C, and the unit of the clock that timers use.
   Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
   check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. Of twenty-eight published apps,
-  unmodified, eighteen show their interface, most on several pages, sixteen of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision.
+  unmodified, twenty-three show their interface, most on several pages, twenty-one of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision.
   Pictures are not a phone's to the pixel. Of the layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, one
   published app was tried, which runs (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that

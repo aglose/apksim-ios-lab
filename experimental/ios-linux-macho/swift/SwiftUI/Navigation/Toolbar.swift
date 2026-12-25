@@ -86,6 +86,27 @@ final class _ApxTitleMenu: UIButton {
     sizeToFit()
   }
 }
+/// What always stands in the menu that takes in what the bar has no room for: here that of `.secondaryAction`.
+public struct ToolbarOverflowMenu<Content: View>: ToolbarContent {
+  public typealias Body = Never
+  let content: Content
+  nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
+  public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode { _ApxBarPart.make(.secondaryAction, AnyView(s.content), old, cx) }
+}
+/// Which items go into the overflow menu first when the bar is full. The bar here gives each its room and moves none.
+public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
+  let level: Int
+  public static let automatic = ToolbarItemVisibilityPriority(level: 0), low = ToolbarItemVisibilityPriority(level: -100), high = ToolbarItemVisibilityPriority(level: 100)
+  init(level: Int) { self.level = level }
+  public init(higherThan other: ToolbarItemVisibilityPriority) { level = other.level + 1 }
+  public init(lowerThan other: ToolbarItemVisibilityPriority) { level = other.level - 1 }
+}
+/// For a device that has a bar at its side. All bars here are horizontal, and an item of any kind can stand there.
+public struct ToolbarItemAxisBehavior: Hashable, Sendable {
+  let n: Int
+  public static let automatic = ToolbarItemAxisBehavior(n: 0), horizontalOnly = ToolbarItemAxisBehavior(n: 1), verticalPreferred = ToolbarItemAxisBehavior(n: 2)
+}
+extension EnvironmentValues { public var toolbarVerticalEdge: HorizontalEdge? { nil } }
 public struct ToolbarSpacer: CustomizableToolbarContent {
   public typealias Body = Never
   let sizing: SpacerSizing, placement: ToolbarItemPlacement
@@ -100,7 +121,7 @@ public struct TupleToolbarContent<T>: ToolbarContent, CustomizableToolbarContent
   public init(_ value: T) { self.value = value }
   public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode { _apxToolbarParts(s.value, old, cx) }
 }
-private func _apxToolbarParts<T>(_ v: T, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
+func _apxToolbarParts<T>(_ v: T, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
   let n = old as? _ApxPartList ?? _ApxPartList(cx)
   func one<C: ToolbarContent>(_: C.Type, _ p: UnsafeRawPointer, _ old: _ApxPartNode?) -> _ApxPartNode { C._apxPartOfToolbar(p.assumingMemoryBound(to: C.self).pointee, old, cx) }
   n.context = cx
@@ -187,11 +208,15 @@ struct _ApxToolbarTuple<T>: CustomizableToolbarContent {
 extension ToolbarContent {
   /// UNDOCUMENTED: the bars here have no glass, so there is nothing to hide.
   public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { self }
+  public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent { self }
+  nonisolated public func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some ToolbarContent { self }
   /// The zoom that would begin there is missing: `navigationTransition` says so.
   nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some ToolbarContent { self }
 }
 extension CustomizableToolbarContent {
   nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some CustomizableToolbarContent { self }
+  public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some CustomizableToolbarContent { self }
+  nonisolated public func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some CustomizableToolbarContent { self }
   nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some CustomizableToolbarContent { self }
 }
 
@@ -228,6 +253,7 @@ extension View {
   @_disfavoredOverload nonisolated public func toolbar<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: ToolbarItemGroup { content() })) }
   nonisolated public func toolbar<C: CustomizableToolbarContent>(id: String, @ToolbarContentBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: content())) }
   nonisolated public func toolbarTitleMenu<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: ToolbarTitleMenu(content: content))) }
+  nonisolated public func toolbarOverflowMenu<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(_ApxToolbarModifier(content: ToolbarOverflowMenu(content: content))) }
   nonisolated public func navigationBarItems<L: View, T: View>(leading: L, trailing: T) -> some View {
     modifier(_ApxToolbarModifier(content: _ApxToolbarTuple(content: (ToolbarItem(placement: .navigationBarLeading) { leading }, ToolbarItem(placement: .navigationBarTrailing) { trailing }))))
   }
@@ -329,7 +355,8 @@ func _apxShow(_ all: [_ApxBarEntry], in c: UIViewController, _ e: EnvironmentVal
     b.menu = menu([titleMenu]); b.showsMenuAsPrimaryAction = true; b.show(c.navigationItem.title ?? ""); title = b
   }
   if !more.isEmpty {
-    trailing.append(UIBarButtonItem(title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil, menu: menu(more)))
+    let b = UIBarButtonItem(title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil, menu: menu(more))
+    b.accessibilityLabel = "More"; trailing.append(b)
   }
   let item = c.navigationItem
   item.leftItemsSupplementBackButton = true
@@ -430,6 +457,8 @@ extension ToolbarItemPlacement {
   public static var primaryAction: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("primaryAction")) }
   public static var topBarLeading: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("topBarLeading")) }
   public static var topBarTrailing: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("topBarTrailing")) }
+  /// Never moved into the overflow menu, as no item is here.
+  public static var topBarPinnedTrailing: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("topBarPinnedTrailing")) }
   public static var secondaryAction: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("secondaryAction")) }
   public static var destructiveAction: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("destructiveAction")) }
   public static var cancellationAction: ToolbarItemPlacement { ToolbarItemPlacement(_apx: _ApxToken("cancellationAction")) }

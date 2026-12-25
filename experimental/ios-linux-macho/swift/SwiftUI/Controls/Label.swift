@@ -75,10 +75,10 @@ public struct IconOnlyLabelStyle: LabelStyle {
   public func makeBody(configuration: Configuration) -> some View { configuration.icon }
 #endif
 }
-extension LabelStyle where Self == DefaultLabelStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultLabelStyle { DefaultLabelStyle() } }
-extension LabelStyle where Self == TitleAndIconLabelStyle { @_alwaysEmitIntoClient nonisolated public static var titleAndIcon: TitleAndIconLabelStyle { TitleAndIconLabelStyle() } }
-extension LabelStyle where Self == TitleOnlyLabelStyle { @_alwaysEmitIntoClient nonisolated public static var titleOnly: TitleOnlyLabelStyle { TitleOnlyLabelStyle() } }
-extension LabelStyle where Self == IconOnlyLabelStyle { @_alwaysEmitIntoClient nonisolated public static var iconOnly: IconOnlyLabelStyle { IconOnlyLabelStyle() } }
+extension LabelStyle where Self == DefaultLabelStyle { @inlinable nonisolated public static var automatic: DefaultLabelStyle { DefaultLabelStyle() } }
+extension LabelStyle where Self == TitleAndIconLabelStyle { @inlinable nonisolated public static var titleAndIcon: TitleAndIconLabelStyle { TitleAndIconLabelStyle() } }
+extension LabelStyle where Self == TitleOnlyLabelStyle { @inlinable nonisolated public static var titleOnly: TitleOnlyLabelStyle { TitleOnlyLabelStyle() } }
+extension LabelStyle where Self == IconOnlyLabelStyle { @inlinable nonisolated public static var iconOnly: IconOnlyLabelStyle { IconOnlyLabelStyle() } }
 #if canImport(UIKit)
 extension EnvironmentValues { var labelStyling: _ApxStyling<LabelStyleConfiguration>? { self[styling: LabelStyleConfiguration.self] } }
 extension View {

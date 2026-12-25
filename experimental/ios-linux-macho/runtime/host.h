@@ -147,7 +147,7 @@ void apx_missing_called(const char *name);  // what such a function does
 
 // ---- The system that apps are told they are on ----
 #define APX_IOS_VERSION "17.0"
-enum { APX_IOS_MAJOR = 17 };
+enum { APX_IOS_MAJOR = 17, APX_IOS_MINOR = 0 };  // or, by the parameter iosVersion, the least that the app is for
 
 // ---- What an app in Swift lacks (macho.c) ----
 const char *apx_absent_at(const void *slot);  // the Swift symbol for which this pointer of an app is 0, or NULL

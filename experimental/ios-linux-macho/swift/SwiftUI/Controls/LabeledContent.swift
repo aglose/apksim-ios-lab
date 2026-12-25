@@ -52,7 +52,7 @@ struct _ApxLabeledLine: View {
     }
   }
 }
-extension LabeledContentStyle where Self == AutomaticLabeledContentStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: AutomaticLabeledContentStyle { AutomaticLabeledContentStyle() } }
+extension LabeledContentStyle where Self == AutomaticLabeledContentStyle { @inlinable nonisolated public static var automatic: AutomaticLabeledContentStyle { AutomaticLabeledContentStyle() } }
 
 extension View {
   nonisolated public func labeledContentStyle<S: LabeledContentStyle>(_ style: S) -> some View { modifier(_ApxStyleModifier<S, LabeledContentStyleConfiguration>(style: style) { AnyView($0.makeBody(configuration: $1)) }) }

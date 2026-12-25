@@ -320,6 +320,7 @@
   if (on == (_swipePan != nil)) return;
   if (on) {
     _swipePan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSwiping:)];
+    _swipePan.name = ApxRowSwipeName;
     _swipePan.maximumNumberOfTouches = 1;
     [self addGestureRecognizer:_swipePan];
   } else {

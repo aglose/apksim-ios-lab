@@ -163,7 +163,10 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
   return detent->_resolver(c);
 }
 - (CGFloat)_apxHeightOf:(UISheetPresentationControllerDetent *)detent {
-  double bottom = _container.safeAreaInsets.bottom, most = _container.bounds.size.height - [self _apxTop] - bottom;
+  // UNDOCUMENTED: a detent is a height above the keyboard as it is one above the safe area. Of several sheets the upper one has the keyboard.
+  double bottom = _container.safeAreaInsets.bottom;
+  if (!self.presentedViewController.presentedViewController) bottom = MAX(bottom, apx_keyboard_overlap(_container));
+  double most = _container.bounds.size.height - [self _apxTop] - bottom;
   return MIN([self _apxResolve:detent], most) + bottom;
 }
 - (UISheetPresentationControllerDetent *)_apxDetent {
@@ -205,6 +208,8 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
     view.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     view.clipsToBounds = YES;
     [self _apxShowGrabber];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxKeyboardMoved:)
+                                               name:UIKeyboardWillChangeFrameNotification object:nil];
   }
   UIView *dim = _dim;
   BOOL dark = presenting && ![self _apxUndimmed];
@@ -240,6 +245,11 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
   if (_dragging) return;
   [super _apxLayout];
   if (_grabber) [self.presentedView bringSubviewToFront:_grabber];
+}
+- (void)_apxKeyboardMoved:(NSNotification *)note {
+  if (!_container || _dragging) return;
+  NSTimeInterval time = [note.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
+  [UIView animateWithDuration:time animations:^{ [self _apxChanged]; }];
 }
 - (void)_apxChanged {
   if (!_container) return;

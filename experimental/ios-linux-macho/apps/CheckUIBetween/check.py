@@ -156,7 +156,173 @@ def converted(app):
     app.wait_text(re.compile(r"^tapped at (99|100|101) (49|50|51)$"))
 
 
+def tabs(app):
+    page(app, "Tabs")
+    for tab, text in (("No", "has no more"), ("Own", "own label"), ("First", "More tabs")):
+        app.tap_text(tab)
+        app.wait_text(text)
+    app.tap_text("More tabs")
+    for tab, text in (("Extra", "the extra one"), ("Yes", "has more")):
+        app.tap_text(tab)
+        app.wait_text(text)
+    app.no_text("No")
+    page(app, "ChosenTabs")
+    app.wait_text("page b")
+    app.tap_text("page b")
+    app.wait_text("each page 2")
+    app.tap_text("Aa")
+    app.wait_text("page a")
+
+
+def wrapped(app):
+    """Below the bar, wherever the scroll view is, and on under it when it is moved."""
+    page(app, "Wrapped")
+    first = None
+    for kind in range(9):
+        app.wait_text(f"Kind {kind}")
+        app.settle()
+        row, bar = app.find("row 0"), app.find(f"Kind {kind}")
+        app.expect(row and row.rect[1] >= bar.rect[3], f"kind {kind}: the first row is below the bar: {row and row.rect}, {bar.rect}")
+        if kind == 0:
+            first = row.rect[1]
+        elif kind < 8:
+            app.expect(row.rect[1] == first, f"kind {kind}: the first row is where it is in the plain one, at {first}: {row.rect[1]}")
+        w, h = app.pixels()[:2]
+        last = app.find("row 12").rect
+        app.cmd(f"drag {w // 2} {last[1]} {w // 2} {last[1] - 150} 300")
+        app.settle()
+        app.expect(not (n := app.find("row 0")) or n.rect[1] < row.rect[1], f"kind {kind}: it scrolls")
+        app.tap_text("Another")
+
+
+def frames(app):
+    page(app, "Frames")
+    scale = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])
+    before = app.wait_text("box").rect[0]
+    app.tap_text("Go")
+    app.settle()
+    app.wait_for("the box to be moved by 60", lambda: abs(app.find("box").rect[0] - before - 60 * scale) <= 2)
+
+
+def typing(app):
+    page(app, "Typing")
+    app.tap_text("Type here")
+    app.settle()
+    w, h = app.pixels()[:2]
+    end = app.find("at the end").rect
+    app.expect(end[3] < h * 0.75, f"the page ends above the keyboard: {end}")
+    # The keyboard has round corners, or lets some of the page through: what is there is the page's colour.
+    r, g, b = app.pixel(w // 2, end[3] + 4)[:3]
+    app.expect(r > 200 and g < 120, f"the page's background goes on below its content: {r} {g} {b}")
+    app.cmd("key ENTER")
+    app.settle()
+
+
+def low_sheet(app):
+    page(app, "LowSheet")
+    app.tap_text("Open low")
+    app.settle()
+    top, field = app.wait_text("top of the sheet").rect, app.find("In the sheet").rect
+    app.tap_text("Type")
+    app.settle()
+    up, above = app.find("top of the sheet").rect, app.find("In the sheet").rect
+    app.expect(up[1] < top[1] - 200, f"the sheet goes up with the keyboard: {top} to {up}")
+    app.expect(abs((above[1] - up[1]) - (field[1] - top[1])) < 120, f"it stays as high as it was: {field}, {above}")
+    app.tap_text("Done")
+    app.settle()
+    app.wait_for("the sheet to come down", lambda: app.find("top of the sheet").rect == top)
+    app.cmd("back")
+    app.settle()
+
+
+def outline(app):
+    page(app, "Outline")
+    app.wait_text("root")
+    app.no_text("leaf")
+    app.tap_text("root")
+    app.wait_text("leaf")
+    app.tap_text("branch")
+    app.wait_text("twig")
+    app.wait_text("picked 2")
+    app.tap_text("one")
+    app.wait_text("picked 1")
+
+
+def split_styles(app):
+    page(app, "SplitStyles")
+    app.wait_text("side")
+    app.tap_text("Prominent")
+    app.no_text("Prominent")
+    app.wait_text("side")
+
+
+def overflow(app):
+    page(app, "Overflow")
+    app.tap_text("Beside")
+    app.wait_text("said beside")
+    app.no_text("Hidden away")
+    more = [n for n in app.nodes() if "more" in (n.text or n.desc or "").lower()]
+    app.expect(more, "a button for the menu")
+    app.tap_node(more[0])
+    app.tap_text("Hidden away")
+    app.wait_text("said hidden")
+    app.tap_text("Bar")
+    entry, (w, h) = app.wait_text("Of the title").rect, app.pixels()[:2]
+    app.expect(w * 0.15 < entry[0] < w * 0.5, f"the menu of the title is below it: {entry}")
+    app.tap_text("Of the title")
+    app.wait_text("said title")
+
+
+def drag_around(app):
+    page(app, "DragAround")
+    before, (w, h) = app.wait_text("row 0").rect[1], app.pixels()[:2]
+    app.cmd(f"drag {w // 2} {h * 2 // 3} {w // 2} {h // 3} 300")
+    app.settle()
+    after = app.find("row 0")
+    app.expect(not after or after.rect[1] < before - h // 6, f"it scrolls: {before} to {after and after.rect[1]}")
+    app.expect(app.find("dragged nothing"), "the gesture around it does not take what scrolls")
+    app.cmd(f"drag {w * 3 // 4} {h // 2} {w // 4} {h // 2} 300")
+    app.wait_text("dragged left")
+
+
+def row_gestures(app):
+    """Rows with gestures that a scroll takes over from, whatever they are."""
+    page(app, "RowGestures")
+    w, h = app.pixels()[:2]
+    for kind in range(10):
+        before = app.wait_text(f"kind {kind}: nothing") and app.wait_text("row 0").rect[1]
+        app.cmd(f"drag {w // 2} {h * 2 // 3} {w // 2} {h // 3} 300")
+        app.settle()
+        after = app.find("row 0")
+        app.expect(not after or after.rect[1] < before - h // 6, f"kind {kind} scrolls: {before} to {after and after.rect[1]}")
+        app.wait_text(f"kind {kind}: nothing")
+        app.tap_text("Next")
+
+
+def edge_swipe(app):
+    page(app, "EdgeSwipe")
+    row = app.wait_text("line 5").rect
+    w, y = app.pixels()[0], (row[1] + row[3]) // 2
+    app.cmd(f"drag {w // 4} {y} {w * 3 // 4} {y} 300")
+    app.settle()
+    app.tap_text("Do")
+    app.settle()
+    app.cmd(f"drag 4 {y} {w * 3 // 4} {y} 300")
+    app.wait_text("the root, did 5")
+
+
+def tag_menu(app):
+    page(app, "TagMenu")
+    app.wait_text("as list, grid")
+    app.wait_text("on 18.0, false")
+    for button, choice, then in (("Layout", "Grid", "as grid, grid"), ("Maybe", "A list", "as grid, list")):
+        app.tap_node(next(n for n in app.nodes() if n.desc == button))
+        app.tap_text(choice)
+        app.wait_text(then)
+
+
 def check(app):
     app.wait_text("page none")
-    for f in (delegates, chores, drawings, numbers, barred, row_sheet, shared, kept, swiped, heads, converted):
+    for f in (delegates, chores, drawings, numbers, barred, row_sheet, shared, kept, swiped, heads, converted, tabs, wrapped, frames, typing,
+              low_sheet, outline, split_styles, overflow, drag_around, row_gestures, edge_swipe, tag_menu):
         f(app)

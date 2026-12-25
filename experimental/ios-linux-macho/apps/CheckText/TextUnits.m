@@ -467,4 +467,15 @@ void check_text_view(UIView *place) {
   [custom insertText:@"blue red"];
   SAME(own.string, @"blue red");
   SAME([own attribute:NSForegroundColorAttributeName atIndex:6 effectiveRange:NULL], UIColor.redColor);
+  // One with a container that nobody told to follow the view.
+  NSTextStorage *words = [[NSTextStorage alloc] initWithString:@"a text of quite a few words, for more than one line"];
+  NSLayoutManager *lines2 = [[NSLayoutManager alloc] init];
+  NSTextContainer *wide = [[NSTextContainer alloc] initWithSize:CGSizeMake(600, CGFLOAT_MAX)];
+  [words addLayoutManager:lines2];
+  [lines2 addTextContainer:wide];
+  UITextView *follows = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 150, 80) textContainer:wide];
+  [place addSubview:follows];
+  [follows layoutIfNeeded];
+  CHECK(wide.widthTracksTextView);
+  NEAR(wide.size.width, 150);
 }

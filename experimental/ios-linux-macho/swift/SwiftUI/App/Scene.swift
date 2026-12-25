@@ -5,6 +5,7 @@ import Observation
 @MainActor @preconcurrency public protocol Scene {
   associatedtype Body: Scene
   @SceneBuilder var body: Body { get }
+  static func _makeScene(scene: _GraphValue<Self>, inputs: _SceneInputs) -> _SceneOutputs
 #if !APX_CLIENT
   nonisolated static func _apxPart(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode
 #endif
@@ -12,6 +13,7 @@ import Observation
 extension Never: Scene {}
 extension Scene where Body == Never { public var body: Never { fatalError("\(Self.self) has no body") } }
 extension Scene {
+  public static func _makeScene(scene: _GraphValue<Self>, inputs: _SceneInputs) -> _SceneOutputs { _apxNotRun("Scene._makeScene") }
   nonisolated public static func _apxPart(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
     let n = old as? _ApxScenePart ?? _ApxScenePart(cx)
     n.context = cx; n.slots.context = cx
@@ -28,7 +30,7 @@ extension Scene {
 final class _ApxScenePart: _ApxPartNode { var run: () -> Void = {} }
 
 @resultBuilder public struct SceneBuilder {
-  @_alwaysEmitIntoClient public static func buildExpression<Content: Scene>(_ content: Content) -> Content { content }
+  @inlinable public static func buildExpression<Content: Scene>(_ content: Content) -> Content { content }
   public static func buildBlock<Content: Scene>(_ content: Content) -> Content { content }
   public static func buildBlock<C0: Scene, C1: Scene>(_ c0: C0, _ c1: C1) -> some Scene { _ApxSceneList([.init(c0), .init(c1)]) }
   public static func buildBlock<C0: Scene, C1: Scene, C2: Scene>(_ c0: C0, _ c1: C1, _ c2: C2) -> some Scene { _ApxSceneList([.init(c0), .init(c1), .init(c2)]) }
@@ -55,11 +57,11 @@ public struct WindowGroup<Content: View>: Scene {
   /// The names in apps say that this one does not keep the closure: it is run once, here.
   nonisolated public init(@ViewBuilder content: () -> Content) { id = nil; title = nil; let c = content(); self.content = { c } }
   nonisolated public init(id: String? = nil, title: Text? = nil, @ViewBuilder lazyContent: @escaping () -> Content) { self.id = id; self.title = title; content = lazyContent }
-  @_alwaysEmitIntoClient nonisolated public init(id: String, @ViewBuilder content: @escaping () -> Content) { self.init(id: id, title: nil, lazyContent: content) }
-  @_alwaysEmitIntoClient nonisolated public init(_ title: Text, id: String, @ViewBuilder content: @escaping () -> Content) { self.init(id: id, title: title, lazyContent: content) }
-  @_alwaysEmitIntoClient nonisolated public init(_ title: Text, @ViewBuilder content: @escaping () -> Content) { self.init(id: nil, title: title, lazyContent: content) }
-  @_alwaysEmitIntoClient nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) { self.init(id: nil, title: Text(titleKey), lazyContent: content) }
-  @_disfavoredOverload @_alwaysEmitIntoClient nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: @escaping () -> Content) { self.init(id: nil, title: Text(title), lazyContent: content) }
+  @inlinable nonisolated public init(id: String, @ViewBuilder content: @escaping () -> Content) { self.init(id: id, title: nil, lazyContent: content) }
+  @inlinable nonisolated public init(_ title: Text, id: String, @ViewBuilder content: @escaping () -> Content) { self.init(id: id, title: title, lazyContent: content) }
+  @inlinable nonisolated public init(_ title: Text, @ViewBuilder content: @escaping () -> Content) { self.init(id: nil, title: title, lazyContent: content) }
+  @inlinable nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) { self.init(id: nil, title: Text(titleKey), lazyContent: content) }
+  @_disfavoredOverload @inlinable nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: @escaping () -> Content) { self.init(id: nil, title: Text(title), lazyContent: content) }
   public static func _apxPart(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
     let n = old as? _ApxWindowPart ?? _ApxWindowPart(cx)
     n.context = cx; n.content = { AnyView(_ApxWindowRoot(content: s.content)) }

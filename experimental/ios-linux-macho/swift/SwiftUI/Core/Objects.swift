@@ -43,7 +43,7 @@ final class _ApxObserver: _ApxComparable {
   @usableFromInline var _unused = 0                                            // LAYOUT: a word that is no reference, then the object
   public var wrappedValue: ObjectType
   public init(wrappedValue: ObjectType) { self.wrappedValue = wrappedValue }
-  @_alwaysEmitIntoClient public init(initialValue: ObjectType) { self.init(wrappedValue: initialValue) }
+  @inlinable public init(initialValue: ObjectType) { self.init(wrappedValue: initialValue) }
   public var projectedValue: Wrapper { Wrapper(root: wrappedValue) }
   public mutating func _apxAttach(_ o: _ApxNode, _ slot: Int) { _ApxObserver.attach(wrappedValue, o, slot) }
 }

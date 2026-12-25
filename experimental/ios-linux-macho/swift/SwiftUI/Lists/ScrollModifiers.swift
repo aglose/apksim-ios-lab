@@ -253,10 +253,10 @@ public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
     if down { target.rect.origin.y = edges[i] } else { target.rect.origin.x = isTurned ? edges[i] - target.rect.width : edges[i] }
   }
 }
-extension ScrollTargetBehavior where Self == PagingScrollTargetBehavior { @_alwaysEmitIntoClient public static var paging: PagingScrollTargetBehavior { PagingScrollTargetBehavior() } }
+extension ScrollTargetBehavior where Self == PagingScrollTargetBehavior { @inlinable public static var paging: PagingScrollTargetBehavior { PagingScrollTargetBehavior() } }
 extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior {
-  @_alwaysEmitIntoClient public static var viewAligned: ViewAlignedScrollTargetBehavior { ViewAlignedScrollTargetBehavior() }
-  @_alwaysEmitIntoClient public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior) -> Self { ViewAlignedScrollTargetBehavior(limitBehavior: limitBehavior) }
+  @inlinable public static var viewAligned: ViewAlignedScrollTargetBehavior { ViewAlignedScrollTargetBehavior() }
+  @inlinable public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior) -> Self { ViewAlignedScrollTargetBehavior(limitBehavior: limitBehavior) }
 }
 final class _ApxTargetHook: _ApxScrollHook {
   var behavior: (any ScrollTargetBehavior)?

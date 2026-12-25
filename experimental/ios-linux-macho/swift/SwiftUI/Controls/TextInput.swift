@@ -112,14 +112,14 @@ public protocol TextFieldStyle {}
 public struct DefaultTextFieldStyle: TextFieldStyle { nonisolated public init() {} }
 public struct PlainTextFieldStyle: TextFieldStyle { nonisolated public init() {} }
 public struct RoundedBorderTextFieldStyle: TextFieldStyle { nonisolated public init() {} }
-extension TextFieldStyle where Self == DefaultTextFieldStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultTextFieldStyle { DefaultTextFieldStyle() } }
-extension TextFieldStyle where Self == PlainTextFieldStyle { @_alwaysEmitIntoClient nonisolated public static var plain: PlainTextFieldStyle { PlainTextFieldStyle() } }
-extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { @_alwaysEmitIntoClient nonisolated public static var roundedBorder: RoundedBorderTextFieldStyle { RoundedBorderTextFieldStyle() } }
+extension TextFieldStyle where Self == DefaultTextFieldStyle { @inlinable nonisolated public static var automatic: DefaultTextFieldStyle { DefaultTextFieldStyle() } }
+extension TextFieldStyle where Self == PlainTextFieldStyle { @inlinable nonisolated public static var plain: PlainTextFieldStyle { PlainTextFieldStyle() } }
+extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { @inlinable nonisolated public static var roundedBorder: RoundedBorderTextFieldStyle { RoundedBorderTextFieldStyle() } }
 public protocol TextEditorStyle {}
 public struct AutomaticTextEditorStyle: TextEditorStyle { nonisolated public init() {} }
 public struct PlainTextEditorStyle: TextEditorStyle { nonisolated public init() {} }
-extension TextEditorStyle where Self == AutomaticTextEditorStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: AutomaticTextEditorStyle { AutomaticTextEditorStyle() } }
-extension TextEditorStyle where Self == PlainTextEditorStyle { @_alwaysEmitIntoClient nonisolated public static var plain: PlainTextEditorStyle { PlainTextEditorStyle() } }
+extension TextEditorStyle where Self == AutomaticTextEditorStyle { @inlinable nonisolated public static var automatic: AutomaticTextEditorStyle { AutomaticTextEditorStyle() } }
+extension TextEditorStyle where Self == PlainTextEditorStyle { @inlinable nonisolated public static var plain: PlainTextEditorStyle { PlainTextEditorStyle() } }
 
 public struct SubmitLabel: Sendable {
   let key: UIReturnKeyType
@@ -151,8 +151,8 @@ public struct TextInputAutocapitalization: Sendable {
 public protocol TextSelectability { static var allowsSelection: Bool { get } }
 public struct EnabledTextSelectability: TextSelectability { public init() {}; public static var allowsSelection: Bool { true } }
 public struct DisabledTextSelectability: TextSelectability { public init() {}; public static var allowsSelection: Bool { false } }
-extension TextSelectability where Self == EnabledTextSelectability { @_alwaysEmitIntoClient public static var enabled: EnabledTextSelectability { EnabledTextSelectability() } }
-extension TextSelectability where Self == DisabledTextSelectability { @_alwaysEmitIntoClient public static var disabled: DisabledTextSelectability { DisabledTextSelectability() } }
+extension TextSelectability where Self == EnabledTextSelectability { @inlinable public static var enabled: EnabledTextSelectability { EnabledTextSelectability() } }
+extension TextSelectability where Self == DisabledTextSelectability { @inlinable public static var disabled: DisabledTextSelectability { DisabledTextSelectability() } }
 
 extension EnvironmentValues {
   private enum Border {}

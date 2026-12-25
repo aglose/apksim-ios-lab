@@ -257,9 +257,9 @@ public struct CircularProgressViewStyle: ProgressViewStyle {
     VStack(spacing: 8) { _ApxSpinner(tint: tint); c.label.foregroundStyle(.secondary) }
   }
 }
-extension ProgressViewStyle where Self == DefaultProgressViewStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultProgressViewStyle { DefaultProgressViewStyle() } }
-extension ProgressViewStyle where Self == LinearProgressViewStyle { @_alwaysEmitIntoClient nonisolated public static var linear: LinearProgressViewStyle { LinearProgressViewStyle() } }
-extension ProgressViewStyle where Self == CircularProgressViewStyle { @_alwaysEmitIntoClient nonisolated public static var circular: CircularProgressViewStyle { CircularProgressViewStyle() } }
+extension ProgressViewStyle where Self == DefaultProgressViewStyle { @inlinable nonisolated public static var automatic: DefaultProgressViewStyle { DefaultProgressViewStyle() } }
+extension ProgressViewStyle where Self == LinearProgressViewStyle { @inlinable nonisolated public static var linear: LinearProgressViewStyle { LinearProgressViewStyle() } }
+extension ProgressViewStyle where Self == CircularProgressViewStyle { @inlinable nonisolated public static var circular: CircularProgressViewStyle { CircularProgressViewStyle() } }
 extension View {
   nonisolated public func progressViewStyle<S: ProgressViewStyle>(_ style: S) -> some View { modifier(_ApxStyleModifier<S, ProgressViewStyleConfiguration>(style: style) { AnyView($0.makeBody(configuration: $1)) }) }
 }
@@ -377,12 +377,12 @@ public struct AccessoryCircularCapacityGaugeStyle: GaugeStyle {
     _ApxDial(value: c.value, isFull: true).overlay { if let v = c.currentValueLabel { v.font(.title3) } else { c.label.font(.caption2) } }
   }
 }
-extension GaugeStyle where Self == DefaultGaugeStyle { @_alwaysEmitIntoClient nonisolated public static var automatic: DefaultGaugeStyle { DefaultGaugeStyle() } }
-extension GaugeStyle where Self == LinearCapacityGaugeStyle { @_alwaysEmitIntoClient nonisolated public static var linearCapacity: LinearCapacityGaugeStyle { LinearCapacityGaugeStyle() } }
-extension GaugeStyle where Self == AccessoryLinearGaugeStyle { @_alwaysEmitIntoClient nonisolated public static var accessoryLinear: AccessoryLinearGaugeStyle { AccessoryLinearGaugeStyle() } }
-extension GaugeStyle where Self == AccessoryLinearCapacityGaugeStyle { @_alwaysEmitIntoClient nonisolated public static var accessoryLinearCapacity: AccessoryLinearCapacityGaugeStyle { AccessoryLinearCapacityGaugeStyle() } }
-extension GaugeStyle where Self == AccessoryCircularGaugeStyle { @_alwaysEmitIntoClient nonisolated public static var accessoryCircular: AccessoryCircularGaugeStyle { AccessoryCircularGaugeStyle() } }
-extension GaugeStyle where Self == AccessoryCircularCapacityGaugeStyle { @_alwaysEmitIntoClient nonisolated public static var accessoryCircularCapacity: AccessoryCircularCapacityGaugeStyle { AccessoryCircularCapacityGaugeStyle() } }
+extension GaugeStyle where Self == DefaultGaugeStyle { @inlinable nonisolated public static var automatic: DefaultGaugeStyle { DefaultGaugeStyle() } }
+extension GaugeStyle where Self == LinearCapacityGaugeStyle { @inlinable nonisolated public static var linearCapacity: LinearCapacityGaugeStyle { LinearCapacityGaugeStyle() } }
+extension GaugeStyle where Self == AccessoryLinearGaugeStyle { @inlinable nonisolated public static var accessoryLinear: AccessoryLinearGaugeStyle { AccessoryLinearGaugeStyle() } }
+extension GaugeStyle where Self == AccessoryLinearCapacityGaugeStyle { @inlinable nonisolated public static var accessoryLinearCapacity: AccessoryLinearCapacityGaugeStyle { AccessoryLinearCapacityGaugeStyle() } }
+extension GaugeStyle where Self == AccessoryCircularGaugeStyle { @inlinable nonisolated public static var accessoryCircular: AccessoryCircularGaugeStyle { AccessoryCircularGaugeStyle() } }
+extension GaugeStyle where Self == AccessoryCircularCapacityGaugeStyle { @inlinable nonisolated public static var accessoryCircularCapacity: AccessoryCircularCapacityGaugeStyle { AccessoryCircularCapacityGaugeStyle() } }
 extension View {
   nonisolated public func gaugeStyle<S: GaugeStyle>(_ style: S) -> some View { modifier(_ApxStyleModifier<S, GaugeStyleConfiguration>(style: style) { AnyView($0.makeBody(configuration: $1)) }) }
 }

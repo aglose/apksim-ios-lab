@@ -330,6 +330,33 @@ static CFComparisonResult by_number(const void *a, const void *b, void *context)
   ++*(int *)context;
   return a < b ? kCFCompareLessThan : a > b ? kCFCompareGreaterThan : kCFCompareEqualTo;
 }
+// A URL's bytes and where its parts are in them.
+static void bytesOfURLs(void) {
+  const char *text = "http://me:pw@host.org:81/a/b?q=1#end";
+  NSURL *url = [NSURL URLWithString:@(text)];
+  UInt8 bytes[64];
+  INT(CFURLGetBytes((__bridge CFURLRef)url, NULL, 0), (CFIndex)strlen(text));
+  INT(CFURLGetBytes((__bridge CFURLRef)url, bytes, 5), -1);
+  INT(CFURLGetBytes((__bridge CFURLRef)url, bytes, sizeof bytes), (CFIndex)strlen(text));
+  static const struct { CFURLComponentType type; const char *part; } parts[] = {
+      {kCFURLComponentScheme, "http"}, {kCFURLComponentNetLocation, "me:pw@host.org:81"}, {kCFURLComponentPath, "/a/b"},
+      {kCFURLComponentResourceSpecifier, "?q=1#end"}, {kCFURLComponentUser, "me"}, {kCFURLComponentPassword, "pw"},
+      {kCFURLComponentUserInfo, "me:pw"}, {kCFURLComponentHost, "host.org"}, {kCFURLComponentPort, "81"},
+      {kCFURLComponentQuery, "q=1"}, {kCFURLComponentFragment, "end"}};
+  for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
+    CFRange r = CFURLGetByteRangeForComponent((__bridge CFURLRef)url, parts[i].type, NULL);
+    CHECK(r.length == (CFIndex)strlen(parts[i].part) && r.location != kCFNotFound && !memcmp(bytes + r.location, parts[i].part, r.length));
+  }
+  CFRange around;
+  CFURLGetByteRangeForComponent((__bridge CFURLRef)url, kCFURLComponentQuery, &around);
+  CHECK(!strncmp((char *)bytes + around.location, "?q=1#", around.length) && around.length == 5);
+  INT(CFURLGetByteRangeForComponent((__bridge CFURLRef)[NSURL URLWithString:@"http://host/"], kCFURLComponentQuery, &around).location, kCFNotFound);
+  INT(around.length, 0);
+  INT(CFURLGetByteRangeForComponent((__bridge CFURLRef)[NSURL URLWithString:@"mailto:a@b.org"], kCFURLComponentResourceSpecifier, NULL).location, 7);
+  NSURL *made = CFBridgingRelease(CFURLCreateAbsoluteURLWithBytes(NULL, (const UInt8 *)"../c?x", 6, kCFStringEncodingUTF8, (__bridge CFURLRef)url, true));
+  CHECK([made.relativeString isEqual:@"http://me:pw@host.org:81/c?x"] && !made.baseURL);
+  CHECK(!CFURLCreateAbsoluteURLWithBytes(NULL, (const UInt8 *)"a/b", 3, kCFStringEncodingUTF8, NULL, true));
+}
 static void add_up(const void *key, const void *value, void *sum) { *(long *)sum += (long)value; }
 // How clang writes @[] and @{} for iOS 16 and later: the address of an object, not of a pointer to one.
 extern const struct { void *isa; } __NSArray0__struct, __NSDictionary0__struct;
@@ -463,6 +490,7 @@ void check_core(void) {
                                                                                  kCFStringEncodingUTF8)),
        @"a b%2Fc");
   SAME(CFBridgingRelease(CFURLCreateStringByReplacingPercentEscapes(NULL, CFSTR("a%20b"), NULL)), @"a%20b");
+  bytesOfURLs();
   CHECK(!CFURLCreateStringByReplacingPercentEscapes(NULL, CFSTR("%FF"), CFSTR("")));  // no UTF-8
   id object = [NSObject new];
   CFTypeRef held = CFBridgingRetain(object);

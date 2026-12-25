@@ -230,7 +230,7 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
   init() {
     super.init(frame: .zero)
     let g = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
-    g.delegate = self; g.maximumNumberOfTouches = 1
+    g.delegate = self; g.maximumNumberOfTouches = 1; g.name = "apx.rowSwipe"   // ApxRowSwipeName
     addGestureRecognizer(g)
     let m = _ApxMenuInteraction { [weak self] in self?.open = self?.node?.menu(); return self?.open }
     menu = m; addInteraction(m.interaction)
@@ -271,8 +271,6 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     if node.context.environment.editMode?.wrappedValue.isEditing ?? false { return false }
     return prepare(leading: (d.x > 0) != (node.context.environment.layoutDirection == .rightToLeft))
   }
-  /// At the edge of the screen going back comes first, if there is a page to go back to.
-  func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf o: UIGestureRecognizer) -> Bool { g is UIPanGestureRecognizer && o is UIScreenEdgePanGestureRecognizer }
   private func prepare(leading: Bool) -> Bool {
     guard let node, let a = _ApxSwipeView(node, leading: leading) else { return false }
     actions?.removeFromSuperview()

@@ -30,26 +30,35 @@ final class _ApxStyledNode: _ApxNode { var make: ((_ApxNode) -> AnyView)?; overr
 public struct OutlineSubgroupChildren: View { let _apx: AnyView; public var body: some View { _ApxGivenView(view: _apx) } }
 /// A tree of data: an element with children is a DisclosureGroup, another one its row.
 public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Parent, Leaf, Subgroup> {
-  let data: Data, id: KeyPath<Data.Element, ID>, children: (Data.Element) -> Data?, row: (Data.Element) -> Leaf
+  /// `root`: the one element that is above all others, and no `data` then.
+  let root: Data.Element?, data: Data?, id: KeyPath<Data.Element, ID>, children: (Data.Element) -> Data?, row: (Data.Element) -> Leaf
 }
 extension OutlineGroup: View where Parent: View, Leaf: View, Subgroup: View {
   public var body: some View {
-    ForEach(data, id: id) { e in
-      if let c = children(e) {
-        DisclosureGroup(nil, row(e)) { OutlineSubgroupChildren(_apx: AnyView(OutlineGroup(data: c, id: id, children: children, row: row))) }
-      } else { row(e) }
-    }
+    if let root { one(root) }
+    if let data { ForEach(data, id: id, content: one) }
+  }
+  @ViewBuilder private func one(_ e: Data.Element) -> some View {
+    if let c = children(e) {
+      DisclosureGroup(nil, row(e)) { OutlineSubgroupChildren(_apx: AnyView(OutlineGroup(root: nil, data: c, id: id, children: children, row: row))) }
+    } else { row(e) }
+  }
+}
+// The names of these say that the element is Identifiable by the extension, and not by the initializer.
+extension OutlineGroup where ID == Data.Element.ID, Parent: View, Parent == Leaf, Subgroup == DisclosureGroup<Parent, OutlineSubgroupChildren>, Data.Element: Identifiable {
+  public init<DataElement: Identifiable>(_ data: Data, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement == Data.Element {
+    self.init(root: nil, data: data, id: \.id, children: { $0[keyPath: children] }, row: content)
+  }
+  public init<DataElement: Identifiable>(_ root: DataElement, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement == Data.Element {
+    self.init(root: root, data: nil, id: \.id, children: { $0[keyPath: children] }, row: content)
   }
 }
 extension OutlineGroup where Parent: View, Parent == Leaf, Subgroup == DisclosureGroup<Parent, OutlineSubgroupChildren> {
-  public init<DataElement: Identifiable>(_ data: Data, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement == Data.Element {
-    self.init(data: data, id: \.id, children: { $0[keyPath: children] }, row: content)
-  }
   public init<DataElement>(_ data: Data, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where DataElement == Data.Element {
-    self.init(data: data, id: id, children: { $0[keyPath: children] }, row: content)
+    self.init(root: nil, data: data, id: id, children: { $0[keyPath: children] }, row: content)
   }
-  public init<DataElement: Identifiable>(_ root: DataElement, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement == Data.Element, Data: RangeReplaceableCollection {
-    self.init(data: Data([root]), id: \.id, children: { $0[keyPath: children] }, row: content)
+  public init<DataElement>(_ root: DataElement, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where DataElement == Data.Element {
+    self.init(root: root, data: nil, id: id, children: { $0[keyPath: children] }, row: content)
   }
 }
 extension List where SelectionValue == Never {

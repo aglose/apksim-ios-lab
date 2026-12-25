@@ -849,8 +849,14 @@ int main(int argc, char **argv) {
   if (!exec || strchr(exec, '/')) die("%s: no usable CFBundleExecutable in Info.plist", bundle);
   if (!id || strchr(id, '/') || id[0] == '.') die("%s: no usable CFBundleIdentifier in Info.plist", bundle);
   char *minimum = apx_plist_string(path, "MinimumOSVersion");
-  // iOS would not install it. It starts here, and what it uses of the newer system is a gap when it does.
-  if (minimum && atoi(minimum) > APX_IOS_MAJOR) fprintf(stderr, "[apksim] the app is made for iOS %s and later; the runner is iOS %d\n", minimum, APX_IOS_MAJOR);
+  // iOS would not install it. It starts here, and what it uses of the newer system is a gap when it does. It is told that this is the
+  // oldest system that it knows: its compiler took out every question for a version that all of them have, but not in the descriptors of
+  // Swift's opaque types, and a type that answers with the old system's layout does not fit code for the new one.
+  int major = 0, minor = 0;
+  if (minimum && sscanf(minimum, "%d.%d", &major, &minor) >= 1 && (major > APX_IOS_MAJOR || (major == APX_IOS_MAJOR && minor > APX_IOS_MINOR))) {
+    fprintf(stderr, "[apksim] the app is made for iOS %s and later, and is told that this is it; the runner is like iOS %s\n", minimum, APX_IOS_VERSION);
+    apx_set_param("iosVersion", minimum);
+  }
   free(minimum);
   apx_set_param("bundlePath", bundle);
   apx_set_param("bundleId", id);

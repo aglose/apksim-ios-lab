@@ -18,17 +18,17 @@ extension LabeledContent where Label == Text, Content: View {
 extension LabeledContent where Label: View, Content: View {
 }
 extension TabViewStyle where Self == DefaultTabViewStyle {
-    @_alwaysEmitIntoClient public static var automatic: DefaultTabViewStyle { DefaultTabViewStyle() }
+    @inlinable public static var automatic: DefaultTabViewStyle { DefaultTabViewStyle() }
 }
 extension TabViewStyle where Self == PageTabViewStyle {
-    @_alwaysEmitIntoClient public static var page: PageTabViewStyle { PageTabViewStyle() }
+    @inlinable public static var page: PageTabViewStyle { PageTabViewStyle() }
 }
 extension TabViewStyle where Self == SidebarAdaptableTabViewStyle {
-    @_alwaysEmitIntoClient public static var sidebarAdaptable: SidebarAdaptableTabViewStyle { SidebarAdaptableTabViewStyle() }
+    @inlinable public static var sidebarAdaptable: SidebarAdaptableTabViewStyle { SidebarAdaptableTabViewStyle() }
 }
 extension TabViewStyle where Self == TabBarOnlyTabViewStyle {
-    @_alwaysEmitIntoClient public static var tabBarOnly: TabBarOnlyTabViewStyle { TabBarOnlyTabViewStyle() }
+    @inlinable public static var tabBarOnly: TabBarOnlyTabViewStyle { TabBarOnlyTabViewStyle() }
 }
 extension IndexViewStyle where Self == PageIndexViewStyle {
-    @_alwaysEmitIntoClient public static var page: PageIndexViewStyle { PageIndexViewStyle() }
+    @inlinable public static var page: PageIndexViewStyle { PageIndexViewStyle() }
 }
