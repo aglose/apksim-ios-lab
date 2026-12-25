@@ -9,7 +9,10 @@ enum SymbolLook { case shape(AnyChartSymbolShape), view(AnyView), by(Field) }
 enum SizeLook { case area(CGFloat), size(CGSize), by(Field) }
 struct Shift: Equatable { var x0: CGFloat = 0, x1: CGFloat = 0, y0: CGFloat = 0, y1: CGFloat = 0 }
 
-struct Look {
+typealias Look = Shared<LookParts>
+private let plain = Look(LookParts())
+extension Shared where Parts == LookParts { init() { self = plain } }
+struct LookParts {
   var paint: Paint?, line: LineLook?, symbol: SymbolLook?, size: SizeLook?
   var interpolation: InterpolationMethod?, corner: (radius: CGFloat, style: RoundedCornerStyle)?
   var opacity = 1.0, shift = Shift(), z = 0.0, isAligned = false

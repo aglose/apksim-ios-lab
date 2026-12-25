@@ -339,6 +339,28 @@ void apx_reload_input_views(UIResponder *responder) {
   if (responder && responder == current) update_keyboard(responder);
 }
 
+// A view of the app's own with text (UITextInput) is asked before a key changes it. It may do something else instead, as with the return key.
+static BOOL takes_key(id<UITextInput> r, NSString *key) {
+  if (![r conformsToProtocol:@protocol(UITextInput)] || ![r respondsToSelector:@selector(shouldChangeTextInRange:replacementText:)]) return YES;
+  UITextRange *range = r.markedTextRange ?: r.selectedTextRange;
+  if (!range) return YES;
+  BOOL back = [key isEqualToString:@"\b"];
+  if (back && range.empty) {  // the character in front of the cursor
+    // All of it, as with an emoji; how many positions that is, is the view's to say.
+    UITextRange *all = [r textRangeFromPosition:r.beginningOfDocument toPosition:range.start], *last = nil;
+    NSString *before = all ? [r textInRange:all] : nil;
+    NSUInteger n = before.length ? [before rangeOfComposedCharacterSequenceAtIndex:before.length - 1].length : 1;
+    for (NSInteger k = 1; k <= (NSInteger)n; k++) {
+      UITextPosition *from = [r positionFromPosition:range.start offset:-k];
+      UITextRange *wider = from ? [r textRangeFromPosition:from toPosition:range.start] : nil;
+      if (!wider) break;
+      last = wider;
+      if ([r textInRange:last].length >= n) break;
+    }
+    range = last ?: range;
+  }
+  return [r shouldChangeTextInRange:range replacementText:back ? @"" : key];
+}
 int apx_type_text(UIResponder *responder, NSString *text) {
   if (!responder) responder = current;
   if (![responder conformsToProtocol:@protocol(UIKeyInput)]) return 0;
@@ -354,6 +376,7 @@ int apx_type_text(UIResponder *responder, NSString *text) {
     }
     typed = YES;
     if ([r respondsToSelector:@selector(_apxKey:)]) [(id<ApxTextEditor>)r _apxKey:key];
+    else if (!takes_key((id)r, key)) return;
     else if ([key isEqualToString:@"\b"]) [r deleteBackward];
     else [r insertText:key];
   }];

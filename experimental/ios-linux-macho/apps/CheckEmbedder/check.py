@@ -27,6 +27,21 @@ def check(app):
     app.cmd("key backspace")
     is_at(5 * 40 - 10, top + 20, (255, 255, 255))
     is_at(4 * 40 - 10, top + 20, (0, 0, 255))
+    # The view is asked first: return makes it "ok" there, and the first letter cannot be deleted.
+    app.cmd("key enter")
+    is_at(2 * 40 + 10, top + 20, (255, 255, 255))
+    is_at(2 * 40 - 10, top + 20, (0, 0, 255))
+    app.cmd("key backspace")
+    is_at(1 * 40 + 10, top + 20, (255, 255, 255))
+    app.cmd("key backspace")
+    app.settle()
+    is_at(1 * 40 - 10, top + 20, (0, 0, 255))
+    # A character is deleted whole, and the view is asked about all of it.
+    app.type("\U0001F600")
+    app.cmd("key backspace")
+    app.settle()
+    is_at(1 * 40 + 10, top + 20, (255, 255, 255))
+    app.expect(any("asked to delete {1, 2}" in l for l in app.log), "asked about the whole emoji")
     app.keep("view")
     # What it says of its screen, and only when someone listens.
     app.no_text("Send the letter")

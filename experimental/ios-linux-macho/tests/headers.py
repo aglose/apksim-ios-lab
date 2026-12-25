@@ -95,6 +95,16 @@ def faults():
         return len(names), sorted({s for found in pool.map(lambda job: said(*job), jobs) for s in found})
 
 
+def same_names():
+    """Classes that two of our libraries have, which an app may load together: by name only the first is found."""
+    where = {}
+    for library in sorted(OUT.glob("*.dylib")):
+        names = subprocess.run([LLVM + "llvm-nm", "--defined-only", "-j", library], capture_output=True, text=True, check=True).stdout
+        for c in set(re.findall(r"^_OBJC_CLASS_\$_(\w+)$", names, re.M)):
+            where.setdefault(c, []).append(library.name)
+    return sorted((c, libraries) for c, libraries in where.items() if len(libraries) > 1)
+
+
 def main():
     declared, above, setters = headers()
     kit = subprocess.run([LLVM + "llvm-nm", "--defined-only", "-j", *(p for folder in PARTS for p in (OUT / folder).rglob("*.o"))], capture_output=True, text=True, check=True)
@@ -119,7 +129,9 @@ def main():
     count, wrong = faults()
     print(f"{count} headers: {len(wrong)} errors where one is compiled alone or two declare the same")
     print("".join(f"  {s}\n" for s in wrong), end="")
-    return bool(missing or private or wrong)
+    twice = same_names()
+    print("".join(f"  a class of this name is in {' and '.join(libraries)}: {c}\n" for c, libraries in twice), end="")
+    return bool(missing or private or wrong or twice)
 
 
 if __name__ == "__main__":

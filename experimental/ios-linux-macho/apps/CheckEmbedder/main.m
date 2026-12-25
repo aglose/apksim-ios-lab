@@ -177,6 +177,13 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
   if (!selected.length && selected.location) selected = [text rangeOfComposedCharacterSequenceAtIndex:selected.location - 1];
   [self replace:selected with:@""];
 }
+// Asked before the keyboard changes something: return is an action here and no text, and the first letter stays.
+- (BOOL)shouldChangeTextInRange:(UITextRange *)range replacementText:(NSString *)s {
+  NSRange r = ((Stretch *)range)->r;
+  if (!s.length) NSLog(@"asked to delete %@", NSStringFromRange(r));
+  if ([s isEqual:@"\n"]) { [self replace:NSMakeRange(0, text.length) with:@"ok"]; return NO; }
+  return s.length || r.location || r.length != 1;
+}
 - (NSString *)textInRange:(UITextRange *)r { return [text substringWithRange:((Stretch *)r)->r]; }
 - (void)replaceRange:(UITextRange *)r withText:(NSString *)s { [self replace:((Stretch *)r)->r with:s]; }
 - (UITextRange *)selectedTextRange { return stretch(selected.location, NSMaxRange(selected)); }

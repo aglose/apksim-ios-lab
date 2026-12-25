@@ -1,6 +1,7 @@
 // `nodes`, `viewtree` and `tap-text`: the texts of the other iOS runners (docs/internals/ios-protocol.md), which the
 // tools parse. Rects are device pixels.
 #import "UIKitCore_Private.h"
+#import <IOSurface/IOSurfaceObjC.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -237,6 +238,28 @@ char *ApxNodes(int tree, int all, int ids) {
     viewNodes(window, 0, &w, newSeen(), out);
   }
   return copied(out);
+}
+// A view on the screen, half as large as that or more, with a picture that the app drew by itself.
+static BOOL drawsItself(UIView *v, CGFloat least, int depth) {
+  if (!shows(v) || depth > DEPTH) return NO;
+  CGRect r = CGRectIntersection(screenRect(v), wholeScreen());
+  if (!CGRectIsNull(r) && r.size.width * r.size.height >= least) {
+    if ([v.layer.contents isKindOfClass:IOSurface.class]) return YES;
+    for (Class c = [v.layer class]; c; c = [c superclass])
+      if (!strcmp(class_getName(c), "CAMetalLayer") || !strcmp(class_getName(c), "CAEAGLLayer")) return YES;
+  }
+  for (UIView *s in v.subviews) if (drawsItself(s, least, depth + 1)) return YES;
+  return NO;
+}
+BOOL ApxSaysNothingYet(void) {
+  CGRect all = wholeScreen();
+  BOOL engine = NO;
+  for (UIWindow *w in [ApxWindows copy]) engine |= drawsItself(w, all.size.width * all.size.height / 2, 0);
+  if (!engine) return NO;
+  char *nodes = ApxNodes(0, 0, 0);
+  BOOL nothing = !*nodes;
+  free(nodes);
+  return nothing;
 }
 
 // ---- viewtree ----

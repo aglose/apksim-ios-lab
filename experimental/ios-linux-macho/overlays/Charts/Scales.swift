@@ -64,7 +64,7 @@ extension PositionScaleRange where Self == PlotDimensionScaleRange {
   public static func plotDimension(padding: CGFloat) -> PlotDimensionScaleRange { .init(start: padding, end: padding) }
   public static func plotDimension(startPadding: CGFloat = 0, endPadding: CGFloat = 0) -> PlotDimensionScaleRange { .init(start: startPadding, end: endPadding) }
 }
-extension ClosedRange: ScaleRange { public typealias VisualValue = Bound }
+extension ClosedRange: ScaleRange where Bound: BinaryFloatingPoint { public typealias VisualValue = Bound }
 extension ClosedRange: PositionScaleRange where Bound == CGFloat { public var _apxPlaces: _ApxPlaces { .points(lowerBound, upperBound) } }
 extension Array: ScaleRange { public typealias VisualValue = Element }
 extension Array: PositionScaleRange where Element == CGFloat { public var _apxPlaces: _ApxPlaces { .points(first ?? 0, last ?? 0) } }

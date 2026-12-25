@@ -221,7 +221,7 @@ extension View {
 // MARK: Anchors
 
 /// A place in some view, which the proxy of another one gives in its own coordinates: `proxy[anchor]`.
-@frozen public struct Anchor<Value> {                                            // LAYOUT: guess
+@frozen public struct Anchor<Value> {                                            // LAYOUT: probed
   @frozen public struct Source {
     @usableFromInline var _apx: _ApxAnchorSource<Value>
     init(_ s: _ApxAnchorSource<Value>) { _apx = s }
@@ -318,7 +318,7 @@ final class _ApxAnchorNode<Key: PreferenceKey>: _ApxNode {
     _ApxPreferenceLayer<Key, Content>._apxNode(.init(isBehind: false, alignment: m.alignment, layer: m.transform), c, old, cx)
   }
 }
-@frozen public struct _BackgroundPreferenceModifier<Key: PreferenceKey, Content: View>: ViewModifier {   // LAYOUT: guess
+@frozen public struct _BackgroundPreferenceModifier<Key: PreferenceKey, Content: View>: ViewModifier {   // LAYOUT: probed
   public typealias Body = Never
   public var transform: (Key.Value) -> Content
   public var alignment: Alignment

@@ -4,17 +4,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include "test.h"
-enum { W = 61, H = 47, SCENES = 2000 };
-enum { ONCE, AT_ONCE, PICTURE, DEPTH, QUADS, WAYS };
+enum { W = 61, H = 47, SCENES = 2400 };
+enum { ONCE, AT_ONCE, PICTURE, DEPTH, QUADS, STENCIL, WAYS };
 static const char *const says[WAYS] = {"a function that runs once, and for every pixel", "colour and alpha at once, and one after the other", "a picture of bytes, and the same of floats",
-                                       "depth alone, and with a stencil that lets everything through", "whole squares of pixels, and column by column"};
+                                       "depth alone, and with a stencil that lets everything through", "whole squares of pixels, and column by column",
+                                       "a stencil's own reference, and the same given by the function"};
 static const char *source =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct V { float4 position [[position]]; float2 at; };\n"
     "vertex V all(uint i [[vertex_id]], constant float4 *p [[buffer(0)]]) { V v; v.position = p[i]; v.at = p[i].yx * 0.7f + 0.4f; return v; }\n"
     "fragment float4 plain(constant float4 &c [[buffer(0)]]) { return c; }\n"
     "fragment float4 each(V v [[stage_in]], constant float4 &c [[buffer(0)]]) { return v.position.x < -1 ? float4(0) : c; }\n"
-    "fragment float4 picture(V v [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]]) { return t.sample(s, v.at); }\n";
+    "fragment float4 picture(V v [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]]) { return t.sample(s, v.at); }\n"
+    "struct F { float4 c [[color(0)]]; uint s [[stencil]]; };\n"
+    "fragment F stencils(V v [[stage_in]], constant float4 &c [[buffer(0)]], constant uint &s [[buffer(1)]]) { F f; f.c = c; f.s = s; return f; }\n";
 static unsigned seed;
 static int below(int n) { return (int)(rand_r(&seed) % (unsigned)n); }
 static uint8_t some(int n) { return (uint8_t)below(n); }
@@ -25,7 +28,8 @@ static GxTexture texture(int format, int samples, const GxTexture *like) {
   t.level[0].row = (size_t)W * (size_t)samples * f->bytes, t.level[0].image = t.level[0].row * H;
   t.level[0].data = calloc(1, t.level[0].image);
   if (like) memcpy(t.level[0].data, like->level[0].data, t.level[0].image);
-  else if (f->depth) for (size_t k = 0; k < t.level[0].image; k += f->bytes) apxg_store_depth(f, t.level[0].data + k, (float)below(3) / 2);
+  if (like) return t;
+  if (f->depth) for (size_t k = 0; k < t.level[0].image; k += f->bytes) apxg_store_depth(f, t.level[0].data + k, (float)below(3) / 2);
   else if (f->bytes == 4) for (size_t k = 0; k < t.level[0].image; k++) t.level[0].data[k] = some(256);
   return t;
 }
@@ -33,9 +37,9 @@ static bool same(const GxTexture *a, const GxTexture *b) { return !memcmp(a->lev
 void ways(void) {
   MtLibrary *l = compile(source);
   if (!l) return;
-  GxProgram *v = program(l, "all"), *p[3] = {program(l, "plain"), program(l, "each"), program(l, "picture")};
-  GxLink *link[3];
-  for (int k = 0; k < 3; k++) {
+  GxProgram *v = program(l, "all"), *p[4] = {program(l, "plain"), program(l, "each"), program(l, "picture"), program(l, "stencils")};
+  GxLink *link[4];
+  for (int k = 0; k < 4; k++) {
     char *why = NULL;
     link[k] = apxg_link(v, p[k], &why);
     check(link[k] != NULL, "ways: %s", why ? why : "");
@@ -43,14 +47,16 @@ void ways(void) {
     if (!link[k]) return;
   }
   float (*corners)[4] = shared(12 * 16), *color = shared(16);
-  static const int formats[] = {80, 70, 81, 71, 115, 10, 90}, depths[] = {252, 260, 250}, counts[] = {1, 2, 4, 8};
+  uint32_t *reference = shared(16);
+  static const int formats[] = {80, 70, 81, 71, 115, 10, 90}, depths[] = {252, 260, 250}, stencils[] = {260, 260, 253}, counts[] = {1, 2, 4, 8};
   int bad[WAYS] = {0}, failed = 0;
   uint64_t drawn[WAYS] = {0};
   for (int n = 0; n < SCENES; n++) {
     seed = (unsigned)n + 1;
     const int way = n % WAYS, samples = counts[below(4)];
     GxTexture a = texture(formats[below(way == AT_ONCE ? 2 : 7)], samples, NULL), b = texture(a.format->number, samples, &a);
-    GxTexture z = texture(way == DEPTH ? 260 : depths[below(3)], samples, NULL), y = texture(z.format->number, samples, &z);
+    GxTexture z = texture(way == DEPTH ? 260 : way == STENCIL ? stencils[below(3)] : depths[below(3)], samples, NULL), y = texture(z.format->number, samples, &z);
+    if (way == STENCIL) for (size_t k = 0; k < z.level[0].image; k += z.format->bytes) *apxg_stencil_at(z.format, z.level[0].data + k) = *apxg_stencil_at(y.format, y.level[0].data + k) = some(4);
     GxTexture bytes = texture(formats[below(2)], 1, NULL), floats = texture(125, 1, NULL);
     for (size_t k = 0; k < W * H; k++) {
       GxColor c;
@@ -76,13 +82,20 @@ void ways(void) {
           d.front = d.back = (GxStencil){some(8), some(8), some(8), some(8), 255, (uint32_t)below(256), (uint32_t)below(256)};
         }
       }
+      if (way == STENCIL) {
+        d.stencil = (GxTarget){.texture = &z}, d.stencil_test = true;
+        if (!z.format->depth) d.depth = (GxTarget){0};
+        *reference = (uint32_t)below(4);  // the picture has few values, so that they meet
+        for (int k = 0; k < 2; k++) *(k ? &d.front : &d.back) = (GxStencil){some(8), some(8), some(8), below(3) ? some(8) : 7, below(2) ? 255 : (uint32_t)below(256), below(2) ? 255 : (uint32_t)below(256), *reference};
+        d.fragment_table.buffers[1] = (uintptr_t)reference;
+      }
       if (way == AT_ONCE) d.blend[0] = (GxBlend){.mask = 15, .blend = below(4), .src_rgb = 1, .src_alpha = 1, .dst_rgb = 5, .dst_alpha = 5};
       else d.blend[0] = (GxBlend){.mask = below(3) ? 15 : some(16), .blend = below(3), .rgb_op = some(5), .alpha_op = some(5), .src_rgb = some(15), .dst_rgb = some(15), .src_alpha = some(15), .dst_alpha = some(15)};
       for (int k = 0; k < 4; k++) d.blend_color[k] = number();
       d.vertex_table.buffers[0] = (uintptr_t)corners, d.fragment_table.buffers[0] = (uintptr_t)color, d.fragment_table.samplers[0] = sampler;
       const int any = below(3);
       for (int side = 0; side < 2; side++) {
-        const int which = way == ONCE ? side : way == AT_ONCE ? 1 : way == PICTURE ? 2 : any;
+        const int which = way == ONCE ? side : way == AT_ONCE ? 1 : way == PICTURE ? 2 : way == STENCIL ? (side ? 3 : any % 2) : any;
         uint64_t seen = 0;
         d.fragment = p[which], d.link = link[which], d.fragment_table.textures[0] = pictures[way == PICTURE && side], d.visible = &seen;
         d.color[0] = (GxTarget){.texture = side ? &b : &a};
@@ -117,8 +130,8 @@ void ways(void) {
   }
   for (int k = 0; k < WAYS; k++) check(!bad[k] && drawn[k] > 100000, "%s: %d scenes differ, %llu samples drawn", says[k], bad[k], (unsigned long long)drawn[k]);
   check(!failed, "ways: %d draws failed", failed);
-  unshared(corners), unshared(color);
-  for (int k = 0; k < 3; k++) apxg_link_free(link[k]), apxg_forget(p[k]), apxg_program_free(p[k]);
+  unshared(corners), unshared(color), unshared(reference);
+  for (int k = 0; k < 4; k++) apxg_link_free(link[k]), apxg_forget(p[k]), apxg_program_free(p[k]);
   apxg_forget(v), apxg_program_free(v);
   apxm_release(l);
 }

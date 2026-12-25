@@ -17,7 +17,7 @@ Rules, the same as on Android:
    that adds one sets. The option can be repeated, and adds to the variable; the same plugin in both is one id twice. The command `restart` keeps them.
 3. **Checked before the app starts**: a descriptor that is not there, another `api`, `platform` or `arch`, an id that is not
    `[a-z][a-z0-9.-]*`, one id or one capability twice, a capability that the runner does not know, a file that is not there, lies outside the folder
-   (also by a link) or is for another processor, a descriptor that is damaged or larger than 16 KB: one sentence and status 2.
+   (also by a link) or is for another processor, a descriptor that is damaged or larger than 16 KB, or a file that is cut short (what it brings besides is not looked at): one sentence and status 2.
 4. **Opened at the first use**, by capability (`provides`). An app that does not use it pays nothing. The control command `plugins` says which
    there are and which are open: `id=opengl capability=opengles form=library api=1 open=no path=...`.
 5. **It is trusted code.** `library=` is opened in the runner's process. `helper=` is a program of its own, for what reads other people's content

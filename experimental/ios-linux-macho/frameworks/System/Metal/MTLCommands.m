@@ -232,6 +232,7 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   _status = MTLCommandBufferStatusCommitted;
   for (IOSurface *s in _surfaces) [s _apxWork:1];
   _committed = YES;
+  apx_drawing(1);
   [_queue _apxStart];
 }
 - (void)_apxRun {
@@ -258,13 +259,14 @@ typedef const char *(^ApxWork)(void);  // what went wrong, or NULL
   _status = why ? MTLCommandBufferStatusError : MTLCommandBufferStatusCompleted;
   dispatch_semaphore_signal(_queue->_places);
   // Who waits is woken after the handlers; without any at once, even while those of an earlier buffer still run.
-  if (!_onCompletion.count) { dispatch_group_leave(_completed); return; }
+  if (!_onCompletion.count) { dispatch_group_leave(_completed), apx_drawing(-1); return; }
   dispatch_async(_queue->_tell, ^{
     @autoreleasepool {
       for (MTLCommandBufferHandler h in self->_onCompletion) h(self);
       [self->_onCompletion removeAllObjects];
     }
     dispatch_group_leave(self->_completed);
+    apx_drawing(-1);
   });
 }
 - (void)addScheduledHandler:(MTLCommandBufferHandler)block {

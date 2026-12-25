@@ -280,6 +280,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     }
     return ApxNodes(tree, all, ids);
   }
+  if (IS("_silent")) return strdup(ApxSaysNothingYet() ? "yes" : "no");  // from the runner, before `nodes` and the like: words() in runtime/main.c
   if (IS("viewtree")) return cmdViewTree(argc > 1 ? rest(raw, 1) : NULL);
   if (IS("activity")) {
     UIViewController *top = apx_vc_top(ApxMainWindow());
