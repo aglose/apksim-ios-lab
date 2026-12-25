@@ -64,6 +64,6 @@ void whole(void) {
     }
     apxg_forget(p); apxg_program_free(p);
   }
-  unshare(in); unshare(out); unshare(f);
+  unshared(in); unshared(out); unshared(f);
   apxm_release(l);
 }

@@ -81,7 +81,7 @@ void effects(const void *bytes, size_t n) {  // CheckEffects: against the same s
     free(r);
     apxg_program_free(p);
   }
-  unshare(stops);
+  unshared(stops);
   apxa_release(l);
 }
 static char *bytes_of(const char *path, size_t *n) {

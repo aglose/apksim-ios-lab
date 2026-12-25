@@ -77,7 +77,7 @@ static void compare(LlModule *m, const char *from) {
     apxg_run(machine);
     check(!machine->failed, "%s %s: %s", from, cases[c].name, machine->failed ? machine->failed : "");
     apxg_machine_free(machine);
-    unshare(group);
+    unshared(group);
     float by = strcmp(cases[c].name, "halves") ? 2e-6f : 1e-3f;  // a product of halves is not rounded to one before somebody stores it
     for (int l = 0; l < LANES; l++) cases[c].run(f + l * IN, i + l * IN, want + l * OUT, iwant + l * OUT, (uint32_t)l);
     int wrong = -1;
@@ -90,7 +90,7 @@ static void compare(LlModule *m, const char *from) {
     else { wrong -= LANES * OUT; check(false, "%s %s: lane %d, iout[%d]: %x, not %x", from, cases[c].name, wrong / OUT, wrong % OUT, (unsigned)iout[wrong], (unsigned)iwant[wrong]); }
     apxg_program_free(p);
   }
-  unshare(f); unshare(i); unshare(out); unshare(iout);
+  unshared(f); unshared(i); unshared(out); unshared(iout);
   free(want); free(iwant);
 }
 static uint8_t *bytes_of(const char *path, size_t *n) {

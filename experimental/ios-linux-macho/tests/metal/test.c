@@ -56,7 +56,7 @@ void run_kernel(GxProgram *p, void *const *buffers, int n, uint32_t count, uint3
   check(!why, "dispatch: %s", why);
 }
 void *shared(size_t n) { void *p = calloc(1, n); apxg_memory_add(p, n); return p; }
-void unshare(void *p) { apxg_memory_remove(p); free(p); }
+void unshared(void *p) { apxg_memory_remove(p); free(p); }
 
 static void formats(void) {
   // Every format of a pixel: what is stored comes back, as near as its bits allow.
@@ -263,7 +263,7 @@ static void kernels(MtLibrary *l) {
   check(out[9] == 1 && strstr(last_gap, "beyond"), "beyond a buffer: %g, '%s'", out[9], last_gap);
   apxg_forget(p); apxg_program_free(p);
   apxg_handle_free(hf); apxg_handle_free(ht);
-  unshare(few); unshare(in); unshare(out); unshare(u); unshare(ii); unshare(io); unshare(un); unshare(uo); unshare(limit); unshare(total); unshare(count); unshare(hi); unshare(ho); unshare(scene);
+  unshared(few); unshared(in); unshared(out); unshared(u); unshared(ii); unshared(io); unshared(un); unshared(uo); unshared(limit); unshared(total); unshared(count); unshared(hi); unshared(ho); unshared(scene);
 }
 
 // ---- Drawing ----
@@ -402,7 +402,7 @@ static void drawing(MtLibrary *l, MtLibrary *more) {
   for (int k = 0; k < 64; k++) dark += s.pixels[k * 4] == 50;
   check(dark == 64, "each side is culled once: %d", dark);
   done(&s);
-  unshare(z); unshare(size); unshare(points); unshare(u);
+  unshared(z); unshared(size); unshared(points); unshared(u);
 }
 
 static void language(void) {
@@ -429,7 +429,7 @@ static void more_of_the_language(MtLibrary *l) {
     run_kernel(p, (void *[]){out, in}, 2, 4, 4);
     for (int t = 0; t < 4; t++) for (int q = 0; q < 64; q++) { float got = out[t * 128 + q * 2], want = out[t * 128 + q * 2 + 1]; check(near_(got, want, 1e-3 + fabs(want) * 1e-5), "%s, thread %d, number %d: %g, not %g", all[k].name, t, q, got, want); }
     apxg_forget(p); apxg_program_free(p);
-    unshare(out); unshare(in);
+    unshared(out); unshared(in);
   }
 }
 
@@ -445,6 +445,7 @@ int main(int argc, char **argv) {
   }
   language();
   whole();
+  if (getenv("SPEED")) speed();
   if (argc > 1) llvm(argv[1]);
   if (argc > 1) air(argc > 2 ? argv[2] : NULL);
   apxm_release(l); apxm_release(more);

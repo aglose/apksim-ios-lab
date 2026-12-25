@@ -124,7 +124,7 @@ static World *world(const MtFunction *f, unsigned from, uint64_t how) {  // the 
   return w;
 }
 static void world_end(World *w) {
-  for (int k = 0; k < 31; k++) if (w->buffers[k]) unshare(w->buffers[k]);
+  for (int k = 0; k < 31; k++) if (w->buffers[k]) unshared(w->buffers[k]);
   for (int k = 0; k < w->npictures; k++) { apxg_handle_free(w->pictures[k].handle); free(w->pictures[k].data); }
   free(w);
 }

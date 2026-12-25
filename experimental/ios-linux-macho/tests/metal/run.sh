@@ -10,6 +10,7 @@ for level in O0 O1 O2 Oz; do  # as LLVM's bitcode for a processor of Apple's, wh
   "$CLANG" -target arm64-apple-ios15.0 -std=gnu11 -"$level" -ffreestanding -fno-stack-protector -Wno-deprecated-non-prototype -emit-llvm -c -o "$OUT/cases-$level.bc" tests/metal/llvm_cases.c
 done
 "$CLANG" "${flags[@]}" -o "$OUT/test" tests/metal/*.c frameworks/System/Metal/gpu_*.c -lm -lpthread
+# SPEED=1: how long full screens take.
 # XCODE_FIXTURES: a folder of the packages that Xcode made of swift/fixtures; their compiled shaders are tested as well.
 made=
 if [ -n "${XCODE_FIXTURES:-}" ]; then
