@@ -1,14 +1,17 @@
 """Metal's API over the software processor, and the picture that a MetalKit view and a CAMetalLayer of the app's own show."""
 import time
 
-GAPS = {"Metal: shader source that does not compile here: program_source:1: error: use of undeclared function 'b', or one that is not supported",
+# Texts that are not ASCII, by the first byte of what the message names, or by all of it.
+ODD = {f"Metal: shader source that does not compile here: program_source:1: error: unexpected character '{c}'" for c in "Ãé\u00ef\ufeff\u00c2\u00a0\u00e2\u201c"}
+GAPS = ODD | {"Metal: shader source that does not compile here: program_source:1: error: use of undeclared function 'b', or one that is not supported",
         "Metal: a command buffer failed: a shader ran without coming to an end",
+        "Metal: the library data cannot be read: the compiled library is cut off",
         "MTKTextureLoader: PVR files"}
 
 
 def check(app):
     app.wait_text("Checks passed", seconds=60)
-    app.expect(app.gaps() == GAPS, app.tail())
+    app.expect(len(app.gaps() & ODD) == 4 and app.gaps() - ODD == GAPS - ODD, app.tail())
     app.wait_text("Drawn", seconds=30)
     app.settle()
     app.keep("view")

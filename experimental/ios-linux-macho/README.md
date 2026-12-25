@@ -270,12 +270,20 @@ The Objective-C checks need no Swift libraries.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There are no video codecs: VideoToolbox
   answers that no encoder or decoder was found. Audio units are not found either, and `AudioConverterNew` refuses, both
-  with a gap. CheckMediaBuffers covers them. There are no IOSurfaces.
+  with a gap. CheckMediaBuffers covers them.
 - **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
   with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
   CheckHealthStore cover it.
 - **[Printing, LinkPresentation, QuickLookThumbnailing, MetricKit, HomeKit, CarPlay, TipKit](frameworks/UIKit/printing/README.md)**: printing makes
   a PDF in the app's container; there are no homes, cars or metrics, as on a device without them; tips keep to their rules.
+- **IOSurface** (`frameworks/System/IOSurface`), from Apple's public documentation: creating, planes, locking (which waits for Metal work that was committed, and refuses with
+  `avoidSync`), seeds, values, use counts, looking one up by its number. Core Video's buffers have one when they are asked to, Metal's textures can lie over one, and one can be a layer's
+  contents: 32BGRA is shown as it lies there, 32RGBA and 64RGBAHalf are converted, other formats are a gap. There is one process, so ports and archives are not there, and "purgeable" is only
+  remembered. GUESSED: the numbers of the options and errors, the text of the keys, rows of 64 bytes, the largest sizes, that a new colour space does not change the seed. Checked by CheckSurface.
+- **Engines that draw their own screen**, as Flutter's: `CADisplayLink` on a thread's own run loop, layers that take the picture of an IOSurface, a hidden view for the text,
+  and `voiceover on` for what they say of their screen. CheckEmbedder does these as Flutter's public embedder does. Gaps by name: selecting text by touch in a view of the app's own
+  (`UITextInteraction`), the spelling checker's dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
+  out right; glyph 0, which on a device is the box for a missing character, draws nothing, and a variable font has only its default values (a gap).
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
   samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders run as text (`makeLibrary(source:)`)
   and as Xcode compiled them (`.metallib`), also SwiftUI's, for `colorEffect`, `distortionEffect`, `layerEffect` and styles. What a compiled one needs that is not

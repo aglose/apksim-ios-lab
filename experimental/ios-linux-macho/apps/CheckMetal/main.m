@@ -357,6 +357,172 @@ static void loader(void) {
   CHECK(![l newTextureWithData:[@"PVR\3 and so on" dataUsingEncoding:NSUTF8StringEncoding] options:nil error:&error] && error.domain == MTKTextureLoaderErrorDomain);
 }
 
+// ---- Faults that a review found ----
+static void waiting(void) {  // a completed handler that waits for what comes after it does not stop the queue
+  dispatch_semaphore_t scheduled = dispatch_semaphore_create(0);
+  __block BOOL came = NO, whole = NO;
+  id<MTLCommandBuffer> first = [queue commandBuffer];
+  [first addCompletedHandler:^(id<MTLCommandBuffer> b) {
+    id<MTLCommandBuffer> second = [queue commandBuffer];
+    [second addScheduledHandler:^(id<MTLCommandBuffer> x) { dispatch_semaphore_signal(scheduled); }];
+    [second commit];
+    came = !dispatch_semaphore_wait(scheduled, dispatch_time(DISPATCH_TIME_NOW, 2 * (int64_t)NSEC_PER_SEC));
+    if (came) [second waitUntilCompleted];
+    whole = b.status == MTLCommandBufferStatusCompleted;
+  }];
+  finish(first);
+  CHECK(came && whole);  // and waitUntilCompleted came back after the handler
+}
+static void foreign(void) {  // texts that are not ASCII
+  for (NSString *text in @[@"kernel void g(){ int é = 1; }", @"\ufeff kernel void g(){}", @"kernel void g(){\u00a0}", @"kernel void g(){ “x”; }"]) {
+    NSError *error = nil;
+    @try {
+      if (![device newLibraryWithSource:text options:nil error:&error]) CHECK(error.localizedDescription.length);
+      [device newLibraryWithSource:text options:nil error:NULL];
+    } @catch (NSException *e) { NSLog(@"FAIL %@: %@", text, e); exit(1); }
+  }
+  // A name that is not UTF-8 in a compiled library, or a message with a piece of one, comes to nobody as nil.
+  NSMutableData *bad = [NSMutableData dataWithBytes:"MTLB\xe9\xe9\xe9\xe9" length:8];
+  bad.length = 300;
+  NSError *error = nil;
+  CHECK(![device newLibraryWithData:dispatch_data_create(bad.bytes, bad.length, NULL, NULL) error:&error] && error.localizedDescription.length);
+}
+static void outliving(void) {  // what is told of a function, when the function and its library are gone
+  NSArray<MTLVertexAttribute *> *a;
+  NSArray<MTLAttribute *> *in;
+  MTLFunctionConstant *constant;
+  id<MTLArgumentEncoder> outer, inner;
+  __weak id gone;
+  @autoreleasepool {
+    id<MTLLibrary> l = [device newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;\nconstant int often [[function_constant(4)]];\n"
+        "struct In { float2 place [[attribute(0)]]; float4 paint [[attribute(1)]]; };\nvertex float4 v(In in [[stage_in]]) { return in.paint + float4(in.place, 0, 1); }\n"
+        "struct Within { float one [[id(0)]]; device float *two [[id(1)]]; };\nstruct Around { constant Within *w [[id(0)]]; };\n"
+        "kernel void k(constant Around &a [[buffer(0)]]) { a.w->two[0] = a.w->one + often; }\n" options:nil error:NULL];
+    CHECK(l);
+    gone = l;
+    id<MTLFunction> v = [l newFunctionWithName:@"v"];
+    a = v.vertexAttributes, in = v.stageInputAttributes;
+    constant = v.functionConstantsDictionary[@"often"];
+    MTLFunctionConstantValues *values = [MTLFunctionConstantValues new];
+    int two = 2;
+    [values setConstantValue:&two type:MTLDataTypeInt atIndex:4];
+    outer = [[l newFunctionWithName:@"k" constantValues:values error:NULL] newArgumentEncoderWithBufferIndex:0];
+  }
+  CHECK(gone);  // held by those five
+  NSMutableArray *over = [NSMutableArray new];  // takes the memory, if it was given back
+  for (int k = 0; k < 20; k++) [over addObject:[device newLibraryWithSource:[NSString stringWithFormat:@"kernel void other%d(device float *x [[buffer(0)]]) { x[0] = %d; }", k, k] options:nil error:NULL]];
+  CHECK([a[0].name isEqual:@"place"] && a[1].attributeIndex == 1 && a[1].attributeType == MTLDataTypeFloat4 && [in[1].name isEqual:@"paint"]);
+  CHECK([constant.name isEqual:@"often"] && constant.index == 4 && constant.type == MTLDataTypeInt && constant.required);
+  a = nil, in = nil, constant = nil;
+  inner = [outer newArgumentEncoderForBufferAtIndex:0];
+  outer = nil;
+  CHECK(inner.encodedLength == 16);
+  inner = nil;
+  @autoreleasepool {}
+  CHECK(!gone);
+}
+static void neighbours(void) {  // two buffers side by side in a heap, and another offset for one of them
+  MTLHeapDescriptor *h = [MTLHeapDescriptor new];
+  h.size = 4096;
+  id<MTLHeap> heap = [device newHeapWithDescriptor:h];
+  id<MTLBuffer> x = [heap newBufferWithLength:256 options:0], y = [heap newBufferWithLength:256 options:0], out = [device newBufferWithLength:16 options:0];
+  CHECK(y.gpuAddress == x.gpuAddress + 256);
+  for (int k = 0; k < 64; k++) ((float *)x.contents)[k] = 1000 + k, ((float *)y.contents)[k] = 2000 + k;
+  id<MTLLibrary> l = [device newLibraryWithSource:@"kernel void two(device float *y [[buffer(0)]], device float *x [[buffer(1)]], device float *o [[buffer(2)]]) { o[0] = y[0]; o[1] = x[0]; }" options:nil error:NULL];
+  id<MTLCommandBuffer> c = [queue commandBuffer];
+  id<MTLComputeCommandEncoder> e = [c computeCommandEncoder];
+  [e setComputePipelineState:[device newComputePipelineStateWithFunction:[l newFunctionWithName:@"two"] error:NULL]];
+  [e setBuffer:y offset:0 atIndex:0];
+  [e setBuffer:x offset:0 atIndex:1];
+  [e setBuffer:out offset:0 atIndex:2];
+  [e setBufferOffset:4 atIndex:0];
+  [e dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+  [e endEncoding];
+  finish(c);
+  const float *o = out.contents;
+  CHECK(o[0] == 2001 && o[1] == 1000);
+}
+static float seen(id<MTLComputePipelineState> state, id<MTLBuffer> of, NSUInteger offset) {  // by a shader
+  id<MTLBuffer> out = [device newBufferWithLength:16 options:0];
+  id<MTLCommandBuffer> c = [queue commandBuffer];
+  id<MTLComputeCommandEncoder> e = [c computeCommandEncoder];
+  [e setComputePipelineState:state];
+  [e setBuffer:of offset:offset atIndex:0];
+  [e setBuffer:out offset:0 atIndex:1];
+  [e dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+  [e endEncoding];
+  finish(c);
+  return *(float *)out.contents;
+}
+static void overlapping(void) {  // buffers without a copy over the same memory, of which one goes before the other
+  enum { SIZE = 65536, PAGE = 16384 };
+  float *own = NULL;
+  CHECK(!posix_memalign((void **)&own, PAGE, SIZE));
+  for (int k = 0; k < SIZE / 4; k++) own[k] = (float)k;
+  id<MTLLibrary> l = [device newLibraryWithSource:@"kernel void one(device float *a [[buffer(0)]], device float *o [[buffer(1)]]) { o[0] = a[0]; }" options:nil error:NULL];
+  id<MTLComputePipelineState> state = [device newComputePipelineStateWithFunction:[l newFunctionWithName:@"one"] error:NULL];
+  @autoreleasepool {
+    id<MTLBuffer> all = [device newBufferWithBytesNoCopy:own length:SIZE options:0 deallocator:nil];
+    @autoreleasepool {
+      id<MTLBuffer> within = [device newBufferWithBytesNoCopy:(char *)own + PAGE length:PAGE options:0 deallocator:nil];
+      CHECK(seen(state, all, 12288 * 4) == 12288 && seen(state, all, 4) == 1 && seen(state, within, 8) == PAGE / 4 + 2);
+      within = nil;
+    }
+    CHECK(seen(state, all, PAGE + 8) == PAGE / 4 + 2 && seen(state, all, 12288 * 4) == 12288);
+    // From the same place, the shorter one first and then the longer one.
+    @autoreleasepool { id<MTLBuffer> start = [device newBufferWithBytesNoCopy:own length:PAGE options:0 deallocator:nil]; CHECK(seen(state, start, 4) == 1); start = nil; }
+    CHECK(seen(state, all, 4) == 1 && seen(state, all, 12288 * 4) == 12288);
+    id<MTLBuffer> start = [device newBufferWithBytesNoCopy:own length:PAGE options:0 deallocator:nil];
+    @autoreleasepool { all = nil; }
+    CHECK(seen(state, start, 4) == 1);
+  }
+  free(own);
+}
+static void resized(void) {  // a layer without a drawableSize of its own follows its bounds
+  CAMetalLayer *l = [CAMetalLayer layer];
+  l.device = device;
+  l.bounds = CGRectMake(0, 0, 100, 100);
+  for (int k = 0; k < 3; k++) @autoreleasepool { CHECK([l nextDrawable].texture.width == 100); }
+  l.bounds = CGRectMake(0, 0, 50, 200);
+  @autoreleasepool {
+    id<CAMetalDrawable> a = [l nextDrawable], b = [l nextDrawable], c = [l nextDrawable];  // three again, none of them lost
+    CHECK(a.texture.width == 50 && a.texture.height == 200 && b.texture.height == 200 && c.texture.height == 200);
+  }
+  l.contentsScale = 2;
+  @autoreleasepool { CHECK([l nextDrawable].texture.height == 400); }
+}
+static void parted(void) {  // a drawable that only an encoder of a parallel encoder names is shown
+  CAMetalLayer *l = [CAMetalLayer layer];
+  l.device = device;
+  l.framebufferOnly = NO;
+  l.drawableSize = CGSizeMake(8, 8);
+  dispatch_semaphore_t shown = dispatch_semaphore_create(0);
+  @autoreleasepool {
+    id<CAMetalDrawable> d = [l nextDrawable];
+    [d addPresentedHandler:^(id<MTLDrawable> x) { dispatch_semaphore_signal(shown); }];
+    id<MTLCommandBuffer> c = [queue commandBuffer];
+    id<MTLParallelRenderCommandEncoder> all = [c parallelRenderCommandEncoderWithDescriptor:pass(texture(MTLPixelFormatRGBA8Unorm, 8, 8, MTLTextureUsageRenderTarget), MTLLoadActionClear, MTLClearColorMake(0, 0, 0, 1))];
+    id<MTLRenderCommandEncoder> one = [all renderCommandEncoder], other = [all renderCommandEncoder];
+    [one setFragmentTexture:d.texture atIndex:0];
+    [other useResource:d.texture usage:MTLResourceUsageRead];
+    [one endEncoding], [other endEncoding], [all endEncoding];
+    [c presentDrawable:d];
+    finish(c);
+  }
+  CHECK(!dispatch_semaphore_wait(shown, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)));
+}
+static void large(void) {  // a picture that no texture can hold
+  UIGraphicsBeginImageContextWithOptions(CGSizeMake(20000, 1), YES, 1);
+  UIImage *wide = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  MTKTextureLoader *l = [[MTKTextureLoader alloc] initWithDevice:device];
+  NSError *error = nil;
+  CHECK(wide.CGImage && ![l newTextureWithCGImage:wide.CGImage options:nil error:&error] && [error.domain isEqual:MTKTextureLoaderErrorDomain] && error.localizedDescription.length);
+  error = nil;
+  CHECK(![l newTextureWithData:UIImagePNGRepresentation(wide) options:nil error:&error] && error);
+}
+static void repaired(void) { waiting(); foreign(); outliving(); neighbours(); overlapping(); resized(); parted(); large(); }
+
 // ---- What is seen ----
 @interface Drawing : NSObject <MTKViewDelegate> { @public id<MTLRenderPipelineState> state; int frames, sizes; UILabel *label; }
 @end
@@ -457,6 +623,7 @@ static void loader(void) {
   drawing();
   computing();
   loader();
+  repaired();
   CHECK(![MTLCaptureManager.sharedCaptureManager startCaptureWithDescriptor:[MTLCaptureDescriptor new] error:&error] && !MTLCaptureManager.sharedCaptureManager.isCapturing);
 
   self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];

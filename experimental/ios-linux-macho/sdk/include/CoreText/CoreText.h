@@ -1,6 +1,7 @@
 #ifndef CORETEXT_H
 #define CORETEXT_H
 #include <CoreText/CTFont.h>
+#include <CoreText/CTFontCollection.h>
 #include <CoreText/CTFontDescriptor.h>
 #include <CoreText/CTFontManager.h>
 #include <CoreText/CTFrame.h>

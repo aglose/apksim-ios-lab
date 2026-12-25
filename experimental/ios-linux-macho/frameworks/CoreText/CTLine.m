@@ -214,11 +214,12 @@ CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
 }
 // The glyphs of characters of a run, in their order. What shows as one emoji is one glyph, at the first of its units,
 // and 0 for the rest of them, also when `range` has only some of its units.
-CGGlyph ApxCTGlyphOf(NSString *text);
+CGGlyph ApxCTGlyphOf(UIFont *font, NSString *text);
+static UIFont *font_of(ApxCTRun *r) { return r->attributes[NSFontAttributeName] ?: [UIFont fontWithName:@"Helvetica" size:12]; }
 static void glyphs_of(ApxCTRun *r, NSRange range, CGGlyph out[]) {
   if (!range.length) return;
   ApxTextLayout *l = r->line->layout;
-  [l getCharacters:out range:range];
+  UIFont *f = font_of(r);
   NSString *s = l.attributedString.string;
   NSUInteger first = range.location, last = NSMaxRange(range), end = NSMaxRange(r->range);
   // The range may begin in the middle of an emoji. What begins before the run is drawn apart, so it has its own glyph.
@@ -228,22 +229,24 @@ static void glyphs_of(ApxCTRun *r, NSRange range, CGGlyph out[]) {
     // It has a character beyond U+FFFF, which may come second as a skin tone does, or asks for a picture with U+FE0F.
     BOOL far = ([s characterAtIndex:at] & 0xF800) == 0xD800;
     unichar next = i < end ? [s characterAtIndex:i] : 0;
+    if (at >= first && !far) out[at - first] = ApxCTGlyphOf(f, [s substringWithRange:NSMakeRange(at, 1)]);
     if (!far && (next & 0xF800) != 0xD800 && next != 0xFE0F) continue;
     i = MIN(NSMaxRange([s rangeOfComposedCharacterSequenceAtIndex:at]), end);
     if (!far && i == at + 1) continue;  // a character by itself, with an emoji after it
-    if (at >= first) out[at - first] = ApxCTGlyphOf([s substringWithRange:NSMakeRange(at, i - at)]);
+    if (at >= first) out[at - first] = ApxCTGlyphOf(f, [s substringWithRange:NSMakeRange(at, i - at)]);
     for (NSUInteger k = MAX(at + 1, first); k < MIN(i, last); k++) out[k - first] = 0;
   }
 }
 // The ink of a part of a run, from the outlines of its letters.
 static CGRect ink(ApxCTRun *r, NSRange range) {
   CGRect all = CGRectNull;
-  CTFontRef f = (__bridge CTFontRef)(r->attributes[NSFontAttributeName] ?: [UIFont fontWithName:@"Helvetica" size:12]);
+  CTFontRef f = (__bridge CTFontRef)font_of(r);
+  NSString *string = r->line->layout.attributedString.string;
   NSMutableData *glyphs = [NSMutableData dataWithLength:range.length * sizeof(CGGlyph)];
   CGGlyph *g = glyphs.mutableBytes;
   glyphs_of(r, range, g);
   for (NSUInteger i = 0; i < range.length; i++) {
-    if (g[i] == NSAttachmentCharacter) continue;
+    if ([string characterAtIndex:range.location + i] == NSAttachmentCharacter) continue;
     CGRect box = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationDefault, &g[i], NULL, 1);
     NSValue *at = [r->line->layout rectsForRange:NSMakeRange(range.location + i, 1)].firstObject;
     if (!CGRectIsEmpty(box)) all = CGRectUnion(all, CGRectOffset(box, at.CGRectValue.origin.x - left_of(r->line), 0));

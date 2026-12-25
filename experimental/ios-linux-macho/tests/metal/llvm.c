@@ -18,7 +18,7 @@ static const struct { const char *name; Case *run; } cases[] = {
 #undef X
 };
 float outside(float x) { return x * 3 + 1; }
-static bool known(LlCall *c) {  // what the module only declares
+bool llvm_known(LlCall *c) {  // what the module only declares
   GxProgram *p = c->program;
   static const struct { const char *name; int op; } maths[] = {{"sinf", GX_SIN}, {"powf", GX_POW}, {"fmaf", GX_FMA}, {"fminf", GX_FMIN}, {"fmaxf", GX_FMAX}, {"sqrtf", GX_FSQRT}, {"fabsf", GX_FABS}, {"floorf", GX_FFLOOR}, {"ceilf", GX_FCEIL}, {"roundf", GX_FROUND}, {"truncf", GX_FTRUNC}, {"copysignf", GX_COPYSIGN}};
   if (c->nresult != 1) return false;
@@ -39,7 +39,7 @@ static GxProgram *translated(LlModule *m, int k, int args[9], char **why) {  // 
   GxProgram *p = apxg_program();
   for (int a = 0; a < 5; a++) args[a] = apxg_slots(p, a < 4 ? 2 : 1), apxg_bind(p, a < 4 ? GX_IN_BUFFER : GX_IN_VERTEX_ID, (uint32_t)a, 0, GX_UINT, args[a]);
   int result[1];
-  if (!apxl_translate(m, k, p, args, result, known, NULL, why)) { apxg_program_free(p); return NULL; }
+  if (!apxl_translate(m, k, p, args, result, llvm_known, NULL, why)) { apxg_program_free(p); return NULL; }
   apxg_finish(p);
   return p;
 }

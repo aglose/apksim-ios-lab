@@ -42,7 +42,12 @@ static int wrapped(int mode, int i, int n) {
     default: return i < 0 || i >= n ? -1 : i;
   }
 }
-static int whole(float v) { return v > -1e9f && v < 1e9f ? (int)floorf(v) : v >= 1e9f ? 1000000000 : -1000000000; }
+static int whole(float v) {
+  uint32_t bits;
+  memcpy(&bits, &v, 4);
+  if (bits < 0x4e000000) return (int)v;  // 0 up to 2 to the 29th
+  return v > -1e9f && v < 1e9f ? (int)floorf(v) : v >= 1e9f ? 1000000000 : -1000000000;
+}
 
 // The direction of a cube's coordinates: its face, and where on it, 0...1. The faces are +x, -x, +y, -y, +z, -z.
 static int face_of(const float d[3], float *s, float *t) {
@@ -83,6 +88,16 @@ static bool texel(const Look *k, const int at[3], GxColor *out) {
 static void scaled(const Look *k, const float at[3], float out[3]) {
   for (int d = 0; d < 3; d++) out[d] = d >= k->dims ? 0 : k->s->pixels ? at[d] : at[d] * (float)k->n[d];
 }
+// The pixel before a place, and how far the place is from its middle to the next one's. So near to a middle that a byte would not show it, it is that
+// pixel alone (our choice; processors have eight bits or so for this share): then a picture that is drawn at its own size costs one pixel each, not four.
+static int between(float at, float *part) {
+  float v = at - 0.5f;
+  int i = whole(v);
+  float w = v - (float)i;
+  if (!(w >= 1 / 512.0f && w <= 1)) w = 0; else if (w > 1 - 1 / 512.0f) w = 0, i++;
+  *part = w;
+  return i;
+}
 static void sample_level(const Look *k, const float at[3], bool linear, const int offset[3], GxColor *out) {
   float p[3];
   int i[3];
@@ -94,11 +109,23 @@ static void sample_level(const Look *k, const float at[3], bool linear, const in
   }
   float w[3] = {0, 0, 0};
   for (int d = 0; d < k->dims; d++) {
-    float v = p[d] - 0.5f;
-    i[d] = whole(v);
-    w[d] = v - (float)i[d];
-    if (!(w[d] >= 0 && w[d] <= 1)) w[d] = 0;
+    i[d] = between(p[d], &w[d]);
     if (offset) i[d] += offset[d];
+  }
+  const GxFormat *f = k->t->format;
+  if (k->dims == 2 && (f->number == 70 || f->number == 80) && i[0] >= 0 && i[1] >= 0 && i[0] < k->n[0] - 1 && i[1] < k->n[1] - 1) {  // what most are, by the same sums
+    typedef float Four __attribute__((vector_size(16)));
+    const uint8_t *from = apxg_texel(k->t, k->level, (uint32_t)i[0], (uint32_t)i[1], k->slice, 0);
+    const size_t right = 4 * (size_t)k->t->samples, below = k->t->level[k->level].row;
+    Four all = {0, 0, 0, 0};
+#define ONE(place, share) do { const uint8_t *b = from + (place); all += (Four){gx_byte[b[0]], gx_byte[b[1]], gx_byte[b[2]], gx_byte[b[3]]} * (share); } while (0)
+    ONE(0, (1 - w[0]) * (1 - w[1]));
+    if (w[0] != 0) ONE(right, w[0] * (1 - w[1]));
+    if (w[1] != 0) { ONE(below, (1 - w[0]) * w[1]); if (w[0] != 0) ONE(below + right, w[0] * w[1]); }
+    const int red = f->bgra ? 2 : 0;
+#undef ONE
+    out->f[0] = all[red], out->f[1] = all[1], out->f[2] = all[2 - red], out->f[3] = all[3];
+    return;
   }
   GxColor sum = {{0, 0, 0, 0}};
   for (int c = 0; c < 1 << k->dims; c++) {
@@ -111,6 +138,42 @@ static void sample_level(const Look *k, const float at[3], bool linear, const in
     for (int n = 0; n < 4; n++) sum.f[n] += one.f[n] * share;
   }
   *out = sum;
+}
+// A row of samples from a picture of bytes with one level and no borders: true when it is one. Most are.
+bool apxg_sample_row(const GxTexture *t, const GxSampler *s, int n, const uint8_t *mask, const float *x, const float *y, float *const out[4]) {
+  typedef float Four __attribute__((vector_size(16)));
+  if (!t || !s || t->type != GX_2D || t->samples != 1 || t->levels != 1 || t->swizzled || !t->level[0].data || s->min != s->mag || (t->format->number != 70 && t->format->number != 80) || s->wrap[0] == BORDER || s->wrap[1] == BORDER || s->wrap[0] == 4 || s->wrap[1] == 4) return false;
+  const uint8_t *data = t->level[0].data;
+  const size_t row = t->level[0].row;
+  const int w = (int)t->width, h = (int)t->height, red = t->format->bgra ? 2 : 0;
+  const float across = s->pixels ? 1 : (float)w, down = s->pixels ? 1 : (float)h;
+  for (int i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    Four all;
+    if (!s->mag) {
+      const uint8_t *b = data + row * (size_t)wrapped(s->wrap[1], whole(y[i] * down), h) + 4 * (size_t)wrapped(s->wrap[0], whole(x[i] * across), w);
+      all = (Four){gx_byte[b[0]], gx_byte[b[1]], gx_byte[b[2]], gx_byte[b[3]]};
+    } else {
+      float wx, wy;
+      int left = between(x[i] * across, &wx), top = between(y[i] * down, &wy), right = left + 1, below = top + 1;
+      if (left < 0 || right >= w) left = wrapped(s->wrap[0], left, w), right = wrapped(s->wrap[0], right, w);
+      if (top < 0 || below >= h) top = wrapped(s->wrap[1], top, h), below = wrapped(s->wrap[1], below, h);
+      const uint8_t *a = data + row * (size_t)top, *z = data + row * (size_t)below;
+      all = (Four){0, 0, 0, 0};
+#define PIXEL(b) (Four){gx_byte[(b)[0]], gx_byte[(b)[1]], gx_byte[(b)[2]], gx_byte[(b)[3]]}
+#define ONE(from, share) all += PIXEL(from) * (share)
+      if (wx == 0 && wy == 0) { const uint8_t *b = a + 4 * (size_t)left; for (int k = 0; k < 4; k++) if (out[k]) out[k][i] = gx_byte[b[k == 0 ? red : k == 2 ? 2 - red : k]]; continue; }
+      else {
+        ONE(a + 4 * (size_t)left, (1 - wx) * (1 - wy));
+        if (wx != 0) ONE(a + 4 * (size_t)right, wx * (1 - wy));
+        if (wy != 0) { ONE(z + 4 * (size_t)left, (1 - wx) * wy); if (wx != 0) ONE(z + 4 * (size_t)right, wx * wy); }
+      }
+#undef ONE
+#undef PIXEL
+    }
+    for (int k = 0; k < 4; k++) if (out[k]) out[k][i] = all[k == 0 ? red : k == 2 ? 2 - red : k];
+  }
+  return true;
 }
 static void faced(const GxTexture *t, const float at[3], uint32_t *slice, float on[3]) {
   if (is_cube(t)) {

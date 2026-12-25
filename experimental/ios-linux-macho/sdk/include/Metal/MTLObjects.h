@@ -1,6 +1,7 @@
 // Metal's protocols: the device and what it makes, from Apple's documentation.
 #ifndef MTLOBJECTS_H
 #define MTLOBJECTS_H
+#import <IOSurface/IOSurfaceRef.h>
 #import <Metal/MTLDescriptors.h>
 NS_ASSUME_NONNULL_BEGIN
 @protocol MTLAllocation <NSObject>
@@ -65,6 +66,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable id<MTLBuffer>)newBufferWithBytesNoCopy:(void *)pointer length:(NSUInteger)length options:(MTLResourceOptions)options
     deallocator:(nullable void (^)(void *pointer, NSUInteger length))deallocator;
 - (nullable id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)descriptor;
+- (nullable id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)descriptor iosurface:(IOSurfaceRef)iosurface plane:(NSUInteger)plane;
 - (nullable id<MTLTexture>)newSharedTextureWithDescriptor:(MTLTextureDescriptor *)descriptor NS_SWIFT_NAME(makeSharedTexture(descriptor:));
 - (nullable id<MTLTexture>)newSharedTextureWithHandle:(MTLSharedTextureHandle *)sharedHandle NS_SWIFT_NAME(makeSharedTexture(handle:));
 - (NSUInteger)minimumLinearTextureAlignmentForPixelFormat:(MTLPixelFormat)format NS_SWIFT_NAME(minimumLinearTextureAlignment(for:));
@@ -152,6 +154,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(readonly) BOOL allowGPUOptimizedContents;
 @property(readonly, getter=isShareable) BOOL shareable;
 @property(readonly) MTLTextureSwizzleChannels swizzle;
+@property(readonly, nullable) IOSurfaceRef iosurface;
 @property(readonly) NSUInteger iosurfacePlane;
 @property(readonly, nullable) id<MTLTexture> parentTexture;
 @property(readonly) NSUInteger parentRelativeLevel;

@@ -30,9 +30,14 @@
 // first contract.
 // SYMBOLS-BEGIN
 // X(apx_text_path) X(apx_font_has) X(apx_font_fallback)
+// X(apx_font_glyph) X(apx_font_glyph_count) X(apx_glyph_advance) X(apx_glyph_out)
 // SYMBOLS-END
 void apx_text_path(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
 int apx_font_has(ApxFont *font, uint32_t c);
+int apx_font_glyph(ApxFont *font, uint32_t c);
+int apx_font_glyph_count(ApxFont *font, int *units);
+double apx_glyph_advance(ApxFont *font, double size, int glyph);
+void apx_glyph_out(void *cr, ApxFont *font, double size, int glyph, double x, double baseline, int path);
 int apx_font_fallback(ApxFont *font, const uint16_t *text, size_t n, char *name, size_t room);
 
 // One lock for FreeType, the font index and the glyph caches. cairo draws from faces of its own (see cairo_face).
@@ -132,6 +137,18 @@ static void describe(File *f) {
   f->weight = os2 && os2->usWeightClass >= 100 && os2->usWeightClass <= 1000 ? os2->usWeightClass
               : (f->face->style_flags & FT_STYLE_FLAG_BOLD)                  ? 700
                                                                              : 400;
+}
+
+static cairo_font_options_t *font_options(void) {
+  static cairo_font_options_t *options;
+  if (!options) {
+    cairo_font_options_t *o = cairo_font_options_create();
+    cairo_font_options_set_antialias(o, CAIRO_ANTIALIAS_GRAY);
+    cairo_font_options_set_hint_style(o, CAIRO_HINT_STYLE_NONE);
+    cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_OFF);
+    options = o;
+  }
+  return options;
 }
 
 static FT_Face face_of(int i) {
@@ -685,6 +702,78 @@ int apx_font_has(ApxFont *f, uint32_t c) {
   return has;
 }
 
+// ---- Glyphs by the numbers of the font's own file, for Core Text ----
+// Apps that shape text themselves take the numbers from its tables. Both cuts of the system font number their glyphs alike.
+static int cut_of(ApxFont *f, double size) {
+  if (!f || f->primary < 0) return -1;
+  return f->display >= 0 && size >= 20 && face_of(f->display)->num_glyphs == face_of(f->primary)->num_glyphs ? f->display : f->primary;
+}
+
+int apx_font_glyph(ApxFont *f, uint32_t c) {
+  pthread_mutex_lock(&lock);
+  FT_Face face = f && f->primary >= 0 ? face_of(f->primary) : NULL;
+  int gid = face ? (int)FT_Get_Char_Index(face, c) : 0;
+  pthread_mutex_unlock(&lock);
+  return gid;
+}
+
+int apx_font_glyph_count(ApxFont *f, int *units) {  // and the units per em
+  pthread_mutex_lock(&lock);
+  FT_Face face = f && f->primary >= 0 ? face_of(f->primary) : NULL;
+  int n = face ? (int)face->num_glyphs : 0;
+  if (units) *units = face && face->units_per_EM ? face->units_per_EM : 1000;
+  pthread_mutex_unlock(&lock);
+  return n;
+}
+
+// The advance; *x: how far to the right of its place it is drawn.
+static double glyph_advance(ApxFont *f, double size, int gid, double *x) {
+  int file = cut_of(f, size);
+  FT_Face face = file >= 0 ? face_of(file) : NULL;
+  *x = 0;
+  if (!face || gid < 0 || gid >= face->num_glyphs || !(size > 0)) return 0;
+  Glyph g = {0};
+  measure(&g, face, (FT_UInt)gid, 0);
+  double w = g.advance * size * f->scale, want = w;
+  if (f->kind == KIND_MONO) want = SF_MONO_ADVANCE * size;
+  for (uint32_t c = '0'; f->tabular && c <= '9'; c++)
+    if ((int)FT_Get_Char_Index(face, c) == gid) want = f->digit * size * f->scale;
+  *x = (want - w) / 2;
+  return f->kind == KIND_SYSTEM && w > 0 ? want + sf_tracking(size) * size : want;
+}
+double apx_glyph_advance(ApxFont *f, double size, int gid) {
+  double x;
+  pthread_mutex_lock(&lock);
+  double w = glyph_advance(f, size, gid, &x);
+  pthread_mutex_unlock(&lock);
+  return w;
+}
+
+void apx_glyph_out(void *context, ApxFont *f, double size, int gid, double x, double baseline, int path) {
+  cairo_t *cr = context;
+  if (!cr || !f || !(size > 0) || !isfinite(x) || !isfinite(baseline)) return;
+  double right;
+  pthread_mutex_lock(&lock);
+  int file = cut_of(f, size);
+  cairo_font_face_t *face = file >= 0 && gid >= 0 && gid < face_of(file)->num_glyphs ? cairo_face(file) : NULL;
+  int slant = face && f->slant && !files[file].italic && !files[file].color;
+  glyph_advance(f, size, gid, &right);
+  cairo_font_options_t *options = font_options();
+  pthread_mutex_unlock(&lock);
+  if (!face) return;
+  cairo_save(cr);
+  cairo_set_font_options(cr, options);
+  cairo_matrix_t m;
+  cairo_matrix_init_scale(&m, size * f->scale, size * f->scale);
+  if (slant) m.xy = -0.21 * size * f->scale;
+  cairo_set_font_face(cr, face);
+  cairo_set_font_matrix(cr, &m);
+  cairo_glyph_t one = {(unsigned long)gid, x + right, baseline};
+  if (path) cairo_glyph_path(cr, &one, 1);
+  else cairo_show_glyphs(cr, &one, 1);
+  cairo_restore(cr);  // which keeps the path
+}
+
 // The font that shows the first of the characters that f itself does not show, as a family for apx_font. 0 when f shows
 // them all, or no other does.
 int apx_font_fallback(ApxFont *f, const uint16_t *text, size_t n, char *name, size_t room) {
@@ -726,18 +815,6 @@ static void box(cairo_t *cr, double size, double x, double baseline) {
   cairo_new_path(cr);
   cairo_rectangle(cr, x + inset, baseline - size * 0.7, w - 2 * inset, size * 0.7);
   cairo_rectangle(cr, x + inset + line, baseline - size * 0.7 + line, w - 2 * inset - 2 * line, size * 0.7 - 2 * line);
-}
-
-static cairo_font_options_t *font_options(void) {
-  static cairo_font_options_t *options;
-  if (!options) {
-    cairo_font_options_t *o = cairo_font_options_create();
-    cairo_font_options_set_antialias(o, CAIRO_ANTIALIAS_GRAY);
-    cairo_font_options_set_hint_style(o, CAIRO_HINT_STYLE_NONE);
-    cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_OFF);
-    options = o;
-  }
-  return options;
 }
 
 static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text, size_t n, double x, double baseline,

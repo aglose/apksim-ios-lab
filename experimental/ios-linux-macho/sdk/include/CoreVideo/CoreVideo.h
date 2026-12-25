@@ -2,6 +2,7 @@
 #define APX_COREVIDEO_H
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <IOSurface/IOSurfaceRef.h>
 typedef struct CF_BRIDGED_TYPE(id) __CVBuffer *CVBufferRef;
 typedef CVBufferRef CVImageBufferRef;
 typedef CVImageBufferRef CVPixelBufferRef;
@@ -57,6 +58,7 @@ extern const CFStringRef kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKe
     kCVPixelBufferExtendedPixelsLeftKey, kCVPixelBufferExtendedPixelsTopKey, kCVPixelBufferExtendedPixelsRightKey, kCVPixelBufferExtendedPixelsBottomKey,
     kCVPixelBufferBytesPerRowAlignmentKey, kCVPixelBufferPlaneAlignmentKey, kCVPixelBufferCGBitmapContextCompatibilityKey, kCVPixelBufferCGImageCompatibilityKey,
     kCVPixelBufferOpenGLCompatibilityKey, kCVPixelBufferOpenGLESCompatibilityKey, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferIOSurfacePropertiesKey,
+    kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey,
     kCVPixelBufferOpenGLESTextureCacheCompatibilityKey, kCVPixelBufferPoolMinimumBufferCountKey, kCVPixelBufferPoolMaximumBufferAgeKey,
     kCVPixelBufferPoolAllocationThresholdKey;
 extern const CFStringRef kCVBufferPropagatedAttachmentsKey, kCVBufferNonPropagatedAttachmentsKey, kCVImageBufferCGColorSpaceKey, kCVImageBufferCleanApertureKey,
@@ -103,6 +105,9 @@ CVReturn CVPixelBufferCreateWithPlanarBytes(CFAllocatorRef _Nullable allocator, 
                                             CVPixelBufferReleasePlanarBytesCallback _Nullable releaseCallback, void *_Nullable releaseRefCon,
                                             CFDictionaryRef _Nullable pixelBufferAttributes,
                                             CVPixelBufferRef CF_RETURNS_RETAINED _Nullable *_Nonnull pixelBufferOut);
+CVReturn CVPixelBufferCreateWithIOSurface(CFAllocatorRef _Nullable allocator, IOSurfaceRef surface, CFDictionaryRef _Nullable pixelBufferAttributes,
+                                          CVPixelBufferRef CF_RETURNS_RETAINED _Nullable *_Nonnull pixelBufferOut);
+IOSurfaceRef _Nullable CVPixelBufferGetIOSurface(CVPixelBufferRef _Nullable pixelBuffer);
 CVReturn CVPixelBufferLockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags lockFlags);
 CVReturn CVPixelBufferUnlockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags unlockFlags);
 size_t CVPixelBufferGetWidth(CVPixelBufferRef pixelBuffer);

@@ -60,7 +60,7 @@ static id described(Class kind, const MtType *t, ApxLibrary *keeps, MtKind wante
 @end
 @interface MTLStructMember () { @package const MtMember *_m; NSUInteger _index; ApxLibrary *_keeps; } @end
 @implementation MTLStructMember
-- (NSString *)name { return @(_m->name); }
+- (NSString *)name { return ApxText(_m->name); }
 - (MTLDataType)dataType { return data_type(_m->type); }
 - (NSUInteger)offset { return _m->offset; }
 - (NSUInteger)argumentIndex { return _index; }
@@ -124,7 +124,7 @@ static BOOL holds_handles(const MtType *t) {
 @end
 static BOOL is_kind(const MtMember *m, const char *role) { return !strcmp(m->role, role); }
 @implementation MTLArgument  // _t: what a buffer is made of, or the texture
-- (NSString *)name { return @(_m->name); }
+- (NSString *)name { return ApxText(_m->name); }
 - (BOOL)isActive { return YES; }
 - (NSUInteger)index { return (NSUInteger)_m->index; }
 - (MTLArgumentType)type {
@@ -178,11 +178,11 @@ static NSArray *arguments(ApxFunction *f, Class kind) {
 - (NSArray<MTLArgument *> *)arguments { return arguments(_function, MTLArgument.class); }
 - (NSArray<id<MTLBinding>> *)bindings { return arguments(_function, ApxBinding.class); }
 @end
-@interface MTLVertexAttribute () { @package const MtMember *_m; } @end
-@interface MTLAttribute () { @package const MtMember *_m; } @end
+@interface MTLVertexAttribute () { @package const MtMember *_m; ApxLibrary *_keeps; } @end
+@interface MTLAttribute () { @package const MtMember *_m; ApxLibrary *_keeps; } @end
 #define ATTRIBUTE(name_) \
   @implementation name_ \
-  - (NSString *)name { return @(_m->name); } \
+  - (NSString *)name { return ApxText(_m->name); } \
   - (NSUInteger)attributeIndex { return (NSUInteger)_m->index; } \
   - (MTLDataType)attributeType { return data_type(_m->type); } \
   - (BOOL)isActive { return YES; } \
@@ -190,9 +190,9 @@ static NSArray *arguments(ApxFunction *f, Class kind) {
   @end
 ATTRIBUTE(MTLVertexAttribute)
 ATTRIBUTE(MTLAttribute)
-@interface MTLFunctionConstant () { @package const MtConstant *_c; } @end
+@interface MTLFunctionConstant () { @package const MtConstant *_c; ApxLibrary *_keeps; } @end
 @implementation MTLFunctionConstant
-- (NSString *)name { return @(_c->name); }
+- (NSString *)name { return ApxText(_c->name); }
 - (MTLDataType)type { return data_type(_c->type); }
 - (NSUInteger)index { return (NSUInteger)_c->index; }
 - (BOOL)required { return _c->required; }
@@ -247,7 +247,7 @@ ATTRIBUTE(MTLAttribute)
   _l = apxm_compile(source.UTF8String ?: "", macros, (int)texts.count / 2, &why);
   free(macros);
   if (_l) return self;
-  NSString *text = why ? @(why) : @"";
+  NSString *text = ApxText(why);
   free(why);
   // What an app sees as an error of its own may be something that is missing here: both go to the log.
   apx_gap([@"Metal: shader source that does not compile here: " stringByAppendingString:text].UTF8String);
@@ -259,7 +259,7 @@ ATTRIBUTE(MTLAttribute)
   char *why = NULL;
   _air = apxa_open(data.bytes, data.length, &why);
   if (_air) return self;
-  NSString *text = why ? @(why) : @"";
+  NSString *text = ApxText(why);
   free(why);
   apx_gap([NSString stringWithFormat:@"Metal: the library %@ cannot be read: %@", name, text].UTF8String);
   if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorInternal, text);
@@ -271,17 +271,17 @@ ATTRIBUTE(MTLAttribute)
 - (NSArray<NSString *> *)functionNames {
   NSMutableArray *names = [NSMutableArray new];
   const MtFunction *all;
-  for (int k = 0; _air && k < apxa_functions(_air); k++) [names addObject:@(apxa_name(_air, k)) ?: @"?"];
-  if (_l) for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) [names addObject:@(all[k].name)];
+  for (int k = 0; _air && k < apxa_functions(_air); k++) [names addObject:ApxText(apxa_name(_air, k))];
+  if (_l) for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) [names addObject:ApxText(all[k].name)];
   return names;
 }
 - (id<MTLFunction>)_apxFunction:(NSString *)name values:(MTLFunctionConstantValues *)values error:(NSError **)error {
   const MtFunction *all, *f = NULL;
   BOOL there = NO;
   char *why = NULL;
-  for (int k = 0; _air && k < apxa_functions(_air); k++) there |= [name isEqualToString:@(apxa_name(_air, k))];
+  for (int k = 0; _air && k < apxa_functions(_air); k++) there |= [name isEqualToString:ApxText(apxa_name(_air, k))];
   if (there) f = apxa_function(_air, name.UTF8String, &why);
-  if (_l) for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) if ([name isEqualToString:@(all[k].name)]) f = &all[k];
+  if (_l) for (int k = 0, n = apxm_functions(_l, &all); k < n; k++) if ([name isEqualToString:ApxText(all[k].name)]) f = &all[k];
   if (!f && !there) {
     if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorFunctionNotFound, [NSString stringWithFormat:@"There is no function named %@.", name]);
     return nil;
@@ -296,7 +296,7 @@ ATTRIBUTE(MTLAttribute)
   GxProgram *p = !f ? NULL : _air ? apxa_program(_air, f->name, v, n, &why) : apxm_program(_l, f->name, v, n, &why);
   free(v);
   if (!p) {
-    NSString *text = why ? @(why) : @"";
+    NSString *text = ApxText(why);
     free(why);
     apx_gap([NSString stringWithFormat:@"Metal: the shader %@ cannot be run: %@", name, text].UTF8String);
     if (error) *error = ApxMetalError(MTLLibraryErrorDomain, MTLLibraryErrorCompileFailure, text);
@@ -327,7 +327,7 @@ ATTRIBUTE(MTLAttribute)
 - (void)dealloc { if (_program) { apxg_forget(_program); apxg_program_free(_program); } }
 - (id<MTLDevice>)device { return ApxDevice.shared; }
 - (MTLFunctionType)functionType { return (MTLFunctionType)_info->stage; }
-- (NSString *)name { return _name ?: @(_info->name); }
+- (NSString *)name { return _name ?: ApxText(_info->name); }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p> name = %@", self.class, self, self.name]; }
 - (MTLFunctionOptions)options { return MTLFunctionOptionNone; }
 - (MTLPatchType)patchType { return MTLPatchTypeNone; }
@@ -335,25 +335,25 @@ ATTRIBUTE(MTLAttribute)
 - (NSArray<MTLVertexAttribute *> *)vertexAttributes {
   if (_info->stage != MTLFunctionTypeVertex) return nil;
   NSMutableArray *all = [NSMutableArray new];
-  for (int k = 0; k < _info->ninputs; k++) { MTLVertexAttribute *a = [MTLVertexAttribute new]; a->_m = &_info->inputs[k]; [all addObject:a]; }
+  for (int k = 0; k < _info->ninputs; k++) { MTLVertexAttribute *a = [MTLVertexAttribute new]; a->_m = &_info->inputs[k], a->_keeps = _library; [all addObject:a]; }
   return all;
 }
 - (NSArray<MTLAttribute *> *)stageInputAttributes {
   if (_info->stage == MTLFunctionTypeFragment) return nil;
   NSMutableArray *all = [NSMutableArray new];
-  for (int k = 0; k < _info->ninputs; k++) { MTLAttribute *a = [MTLAttribute new]; a->_m = &_info->inputs[k]; [all addObject:a]; }
+  for (int k = 0; k < _info->ninputs; k++) { MTLAttribute *a = [MTLAttribute new]; a->_m = &_info->inputs[k], a->_keeps = _library; [all addObject:a]; }
   return all;
 }
 - (NSDictionary<NSString *, MTLFunctionConstant *> *)functionConstantsDictionary {  // of the whole library: which of them a function uses is not told apart
   NSMutableDictionary *all = [NSMutableDictionary new];
   const MtConstant *c;
-  for (int k = 0, n = _library->_air ? apxa_constants(_library->_air, _info->name, &c) : apxm_constants(_library->_l, &c); k < n; k++) { MTLFunctionConstant *o = [MTLFunctionConstant new]; o->_c = &c[k]; all[o.name] = o; }
+  for (int k = 0, n = _library->_air ? apxa_constants(_library->_air, _info->name, &c) : apxm_constants(_library->_l, &c); k < n; k++) { MTLFunctionConstant *o = [MTLFunctionConstant new]; o->_c = &c[k], o->_keeps = _library; all[o.name] = o; }
   return all;
 }
 - (id<MTLArgumentEncoder>)newArgumentEncoderWithBufferIndex:(NSUInteger)i {
   for (int k = 0; k < _info->narguments; k++) {
     const MtMember *m = &_info->arguments[k];
-    if (is_kind(m, "buffer") && (NSUInteger)m->index == i && m->type->kind == MT_POINTER && m->type->of->kind == MT_STRUCT) return ApxArgumentEncoderFor(m->type->of);
+    if (is_kind(m, "buffer") && (NSUInteger)m->index == i && m->type->kind == MT_POINTER && m->type->of->kind == MT_STRUCT) return ApxArgumentEncoderFor(m->type->of, _library);
   }
   ApxMetalMisuse([NSString stringWithFormat:@"newArgumentEncoderWithBufferIndex: the function %@ has no argument buffer at %lu", self.name, i]);
 }
@@ -368,7 +368,7 @@ ATTRIBUTE(MTLAttribute)
 // They lie in memory as the struct does in the language: a pointer is an address, a texture and a sampler are numbers of eight bytes.
 // UNDOCUMENTED on a device; an app fills them through an encoder, or by gpuAddress and gpuResourceID, and both fit this.
 typedef struct { NSUInteger index, offset; MTLDataType type; const MtType *inner; } Slot;
-@interface ApxArgumentEncoder : NSObject <MTLArgumentEncoder> { @package Slot *_slots; int _n; NSUInteger _size, _align; ApxBuffer *_buffer; NSUInteger _offset; }
+@interface ApxArgumentEncoder : NSObject <MTLArgumentEncoder> { @package Slot *_slots; int _n; NSUInteger _size, _align; ApxLibrary *_keeps; ApxBuffer *_buffer; NSUInteger _offset; }
 @end
 static void slot(ApxArgumentEncoder *e, NSUInteger index, NSUInteger offset, MTLDataType type, const MtType *inner) {
   e->_slots = realloc(e->_slots, sizeof(Slot) * (size_t)(e->_n + 1));
@@ -381,8 +381,9 @@ static void slots_of(ApxArgumentEncoder *e, const MtType *t, NSUInteger offset, 
   } else if (t->kind == MT_ARRAY) for (uint32_t k = 0; k < t->count; k++) slots_of(e, t->of, offset + k * t->of->size, next);
   else slot(e, (*next)++, offset, data_type(t), t->kind == MT_POINTER ? t->of : NULL);
 }
-id<MTLArgumentEncoder> ApxArgumentEncoderFor(const MtType *t) {
+id<MTLArgumentEncoder> ApxArgumentEncoderFor(const MtType *t, ApxLibrary *whose) {
   ApxArgumentEncoder *e = [ApxArgumentEncoder new];
+  e->_keeps = whose;
   NSUInteger next = 0;
   slots_of(e, t, 0, &next);
   e->_size = t->size, e->_align = t->align;
@@ -417,7 +418,7 @@ static void put(uint8_t *at, uint64_t v) { memcpy(at, &v, 8); }
 - (void)setComputePipelineStates:(id<MTLComputePipelineState> const[])p withRange:(NSRange)r { apx_gap("Metal: pipelines in argument buffers"); }
 - (void *)constantDataAtIndex:(NSUInteger)i { return [self _apxAt:i type:MTLDataTypeNone slot:NULL]; }
 - (id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex:(NSUInteger)i {
-  for (int k = 0; k < _n; k++) if (_slots[k].index == i && _slots[k].inner && _slots[k].inner->kind == MT_STRUCT) return ApxArgumentEncoderFor(_slots[k].inner);
+  for (int k = 0; k < _n; k++) if (_slots[k].index == i && _slots[k].inner && _slots[k].inner->kind == MT_STRUCT) return ApxArgumentEncoderFor(_slots[k].inner, _keeps);
   return nil;
 }
 @end
@@ -466,7 +467,7 @@ static BOOL refuse(NSError **error, NSString *text) {
 }
 // Every [[attribute(n)]] that a stage reads has to be described.
 static NSString *undescribed(ApxFunction *f, const GxAttribute *a) {
-  for (int k = 0; k < f->_info->ninputs; k++) { int i = f->_info->inputs[k].index; if (is_kind(&f->_info->inputs[k], "attribute") && (i < 0 || i > 30 || !a[i].format)) return [NSString stringWithFormat:@"The attribute %s (%d) of %@ is missing from the vertex descriptor.", f->_info->inputs[k].name, i, f.name]; }
+  for (int k = 0; k < f->_info->ninputs; k++) { int i = f->_info->inputs[k].index; if (is_kind(&f->_info->inputs[k], "attribute") && (i < 0 || i > 30 || !a[i].format)) return [NSString stringWithFormat:@"The attribute %@ (%d) of %@ is missing from the vertex descriptor.", ApxText(f->_info->inputs[k].name), i, f.name]; }
   return nil;
 }
 @implementation ApxDevice (Shaders)
@@ -533,7 +534,7 @@ static id<MTLLibrary> compiled(NSString *path, NSData *data, NSError **error) {
   g->samples = (int)d.rasterSampleCount;
   char *why = NULL;
   g->link = p->_link = apxg_link(g->vertex, g->fragment, &why);
-  if (!g->link) { NSString *text = why ? @(why) : @""; free(why); return refuse(error, text), nil; }
+  if (!g->link) { NSString *text = ApxText(why); free(why); return refuse(error, text), nil; }
   if (reflection) { MTLRenderPipelineReflection *r = [MTLRenderPipelineReflection new]; r->_vertex = v, r->_fragment = f; *reflection = r; }
   return p;
 }
@@ -597,6 +598,6 @@ static MTLComputePipelineDescriptor *of(id<MTLFunction> f) { MTLComputePipelineD
 - (id<MTLArgumentEncoder>)newArgumentEncoderWithBufferBinding:(id<MTLBufferBinding>)binding {
   const MtType *t = ((ApxBinding *)binding)->_t;
   if (t->kind != MT_STRUCT) ApxMetalMisuse(@"newArgumentEncoderWithBufferBinding: this is no argument buffer");
-  return ApxArgumentEncoderFor(t);
+  return ApxArgumentEncoderFor(t, ((ApxBinding *)binding)->_keeps);
 }
 @end

@@ -55,8 +55,17 @@ void run_kernel(GxProgram *p, void *const *buffers, int n, uint32_t count, uint3
   const char *why = apxg_dispatch(&d);
   check(!why, "dispatch: %s", why);
 }
-void *shared(size_t n) { void *p = calloc(1, n); apxg_memory_add(p, n); return p; }
-void unshared(void *p) { apxg_memory_remove(p); free(p); }
+void *shared(size_t n) {  // its size stands in front of it
+  size_t *p = calloc(1, n + 16);
+  *p = n;
+  apxg_memory_add(p + 2, n);
+  return p + 2;
+}
+void unshared(void *p) {
+  size_t *own = (size_t *)p - 2;
+  apxg_memory_remove(p, *own);
+  free(own);
+}
 
 static void formats(void) {
   // Every format of a pixel: what is stored comes back, as near as its bits allow.
@@ -434,6 +443,7 @@ static void more_of_the_language(MtLibrary *l) {
 }
 
 int main(int argc, char **argv) {
+  setvbuf(stdout, NULL, _IOLBF, 0);
   formats();
   samplers();
   char *source = file("swift/fixtures/CheckShaders/Shaders.metal"), *second = file("tests/metal/more.metal");
@@ -444,10 +454,13 @@ int main(int argc, char **argv) {
     drawing(l, more);
   }
   language();
+  safe(argc > 1 ? argv[1] : NULL);
   whole();
+  ways();
   if (getenv("SPEED")) speed();
   if (argc > 1) llvm(argv[1]);
   if (argc > 1) air(argc > 2 ? argv[2] : NULL);
+  if (argc > 1) fuzz(argv[1], argc > 2 ? argv[2] : NULL);
   apxm_release(l); apxm_release(more);
   free(source); free(second);
   printf(failures ? "%d of %d checks failed\n" : "%d failed, %d checks\n", failures, checks);

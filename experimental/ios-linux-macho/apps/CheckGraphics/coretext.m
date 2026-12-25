@@ -49,6 +49,70 @@ static void fonts(void) {
   CFRelease(system);
 }
 
+// Who shapes text himself reads the font's tables, so a glyph has the number that it has there.
+static unsigned u16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
+static unsigned u32(const uint8_t *p) { return u16(p) << 16 | u16(p + 2); }
+static unsigned mapped(NSData *cmap, unsigned c) {  // by the table's format 4
+  const uint8_t *t = cmap.bytes, *m = NULL;
+  for (unsigned i = 0; i < u16(t + 2); i++) if (u16(t + u32(t + 8 + 8 * i)) == 4) m = t + u32(t + 8 + 8 * i);
+  if (!m) return 0;
+  unsigned n = u16(m + 6);  // twice the number of segments
+  for (unsigned i = 0; i < n; i += 2) {
+    if (c > u16(m + 14 + i)) continue;
+    const uint8_t *start = m + 16 + n + i, *offset = start + 2 * n;
+    if (c < u16(start)) return 0;
+    if (!u16(offset)) return (c + u16(start + n)) & 0xFFFF;
+    unsigned g = u16(offset + u16(offset) + 2 * (c - u16(start)));
+    return g ? (g + u16(start + n)) & 0xFFFF : 0;
+  }
+  return 0;
+}
+static void numbers(void) {
+  for (NSString *name in @[@"Helvetica", @"Courier"]) for (int size = 10; size <= 40; size += 30) {
+    id keep = CFBridgingRelease(CTFontCreateWithName((__bridge CFStringRef)name, size, NULL));
+    CTFontRef f = (__bridge CTFontRef)keep;
+    NSData *(^table)(CTFontTableTag) = ^(CTFontTableTag tag) { return (NSData *)CFBridgingRelease(CTFontCopyTable(f, tag, 0)); };
+    NSData *cmap = table('cmap'), *hmtx = table('hmtx'), *maxp = table('maxp'), *head = table('head'), *hhea = table('hhea');
+    CHECK(cmap && hmtx && maxp && head && hhea, "the tables of a font", "%s", name.UTF8String);
+    CHECK(CTFontGetGlyphCount(f) == u16((const uint8_t *)maxp.bytes + 4) && CTFontGetUnitsPerEm(f) == u16((const uint8_t *)head.bytes + 18), "numbers of a font", "%ld glyphs, %u units",
+          (long)CTFontGetGlyphCount(f), CTFontGetUnitsPerEm(f));
+    UniChar text[] = {'a', 'W', 'i', 0xE9, '-'};
+    CGGlyph g[5];
+    CGSize advances[5];
+    CHECK(CTFontGetGlyphsForCharacters(f, text, g, 5), "glyphs of a font", "missing");
+    CTFontGetAdvancesForGlyphs(f, kCTFontOrientationDefault, g, advances, 5);
+    unsigned wide = u16((const uint8_t *)hhea.bytes + 34);
+    double w[5];
+    for (int i = 0; i < 5; i++) {
+      CHECK(g[i] == mapped(cmap, text[i]), "a glyph's number", "%d, and %u in the table", g[i], mapped(cmap, text[i]));
+      w[i] = u16((const uint8_t *)hmtx.bytes + 4 * MIN(g[i], wide - 1));
+    }
+    // What the table says, and the same for every glyph on top. From 20 points on the system's font has a cut of its own.
+    double unit = w[1] == w[2] ? 0 : (advances[1].width - advances[2].width) / (w[1] - w[2]);
+    for (int i = 0; i < 5 && size < 20; i++) NEAR(advances[i].width, advances[1].width + (w[i] - w[1]) * unit, 0.01, "a glyph's advance");
+  }
+}
+static void looking(void) {  // for fonts
+  NSString *family = (__bridge NSString *)kCTFontFamilyNameAttribute, *traits = (__bridge NSString *)kCTFontTraitsAttribute, *symbolic = (__bridge NSString *)kCTFontSymbolicTrait;
+  NSString *large = nil;
+  for (NSString *each in [UIFont familyNames])
+    for (NSString *n in [UIFont fontNamesForFamilyName:each]) if ([UIFont fontWithName:n size:12].fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold && [UIFont fontNamesForFamilyName:each].count > 1) large = each;
+  CHECK(large, "a family with a bold font", "none");
+  id d = CFBridgingRelease(CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)@{family: large, traits: @{symbolic: @(kCTFontTraitBold)}}));
+  NSArray *all = CFBridgingRelease(CTFontDescriptorCreateMatchingFontDescriptors((__bridge CTFontDescriptorRef)d, NULL));
+  CHECK(all.count >= 2, "the fonts of a family", "%lu", (unsigned long)all.count);
+  for (id one in all) SAME([CFBridgingRelease(CTFontDescriptorCopyAttribute((__bridge CTFontDescriptorRef)one, kCTFontFamilyNameAttribute)) description], large, "the family of a match");
+  id first = CFBridgingRelease(CTFontDescriptorCreateMatchingFontDescriptor((__bridge CTFontDescriptorRef)d, NULL));
+  id font = CFBridgingRelease(CTFontCreateWithFontDescriptor((__bridge CTFontDescriptorRef)first, 12, NULL));
+  CHECK(CTFontGetSymbolicTraits((__bridge CTFontRef)font) & kCTFontTraitBold, "the nearest match comes first", "it is not bold");
+  id none = CFBridgingRelease(CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)@{family: @"No Such Family"}));
+  CHECK(!CTFontDescriptorCreateMatchingFontDescriptor((__bridge CTFontDescriptorRef)none, NULL), "a family that is not there", "it was found");
+  id every = CFBridgingRelease(CTFontCollectionCreateFromAvailableFonts(NULL)), some = CFBridgingRelease(CTFontCollectionCreateWithFontDescriptors((__bridge CFArrayRef)@[d, none], NULL));
+  NSArray *found = CFBridgingRelease(CTFontCollectionCreateMatchingFontDescriptors((__bridge CTFontCollectionRef)every));
+  NSArray *few = CFBridgingRelease(CTFontCollectionCreateMatchingFontDescriptors((__bridge CTFontCollectionRef)some));
+  CHECK(found.count > few.count && few.count == all.count, "font collections", "%lu, %lu", (unsigned long)found.count, (unsigned long)few.count);
+}
+
 // Whichever glyphs of a run are asked for, they are the same: apps go through them one by one.
 static void parts(CTRunRef run, const char *name) {
   CGGlyph all[32], some[32];
@@ -297,6 +361,8 @@ static void html(void) {
 
 void core_text(void) {
   fonts();
+  numbers();
+  looking();
   glyphs();
   line();
   frame();

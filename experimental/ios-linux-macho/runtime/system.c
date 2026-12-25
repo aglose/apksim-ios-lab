@@ -744,7 +744,6 @@ static int sh_pthread_cancel(pthread_t t) { (void)t; apx_gap("pthread_cancel: th
 static int sh_csops(void) { apx_gap("csops: the app's code signature"); errno = EPERM; return -1; }
 static int sh_connectx(void) { apx_gap("connectx"); errno = EOPNOTSUPP; return -1; }
 static int no_fsctl(void) { errno = ENOTTY; return -1; }
-static int sh_vm_remap(void) { apx_gap("vm_remap"); return 5; }  // KERN_FAILURE
 static void sh_icache(void *start, size_t length) { __builtin___clear_cache((char *)start, (char *)start + length); }
 static void *no_stream(void) { errno = EPERM; return NULL; }
 static int zero(void) { return 0; }
@@ -969,6 +968,38 @@ static int vm_region_64(uint32_t task, uint64_t *addr, uint64_t *size, int flavo
       prot, 7, 1, access[3] == 's', 0, 0, 0, 0, 0};
   struct { int prot, max; uint32_t inherit, shared, reserved, offset; int behavior; uint16_t wired, pad; } narrow = {prot, 7, 1, access[3] == 's', 0, 0, 0, 0, 0};
   return flavor == 9 ? copy_info(info, count, &wide, sizeof wide) : copy_info(info, count, &narrow, sizeof narrow);
+}
+// The same memory at a second address, as Dart takes it for the code behind its callbacks. Memory that nobody can write to is copied, which nobody can
+// tell from sharing it; what can be written to has to be shared, which only a mapping that was made so allows.
+static int vm_remap(uint32_t task, uint64_t *addr, uint64_t size, uint64_t mask, int flags, uint32_t from_task, uint64_t from, int copy, int *now, int *most, uint32_t inheritance) {
+  uint64_t page = (uint64_t)getpagesize(), room = whole_pages(size);
+  if (!room || room < size || from & (page - 1) || from + room < from) return KERN_INVALID_ARGUMENT;
+  int prot = -1;
+  for (uint64_t at = from; at < from + room;) {  // all of it has to be there, and of one kind
+    struct { int prot, max; uint32_t inherit, shared, reserved, offset; int behavior; uint16_t wired, pad; } region;
+    uint64_t begins = at, length = 0;
+    uint32_t count = sizeof region / 4;
+    if (vm_region_64(from_task, &begins, &length, 10, &region, &count, NULL) || begins > at) return KERN_INVALID_ADDRESS;
+    if (prot >= 0 && prot != region.prot) { apx_gap("vm_remap of memory with several protections"); return KERN_FAILURE; }
+    prot = region.prot;
+    if (!(prot & 1) || (prot & 2 && !copy)) { apx_gap(prot & 1 ? "vm_remap that shares memory which can be written to" : "vm_remap of memory that cannot be read"); return KERN_FAILURE; }
+    at = begins + length;
+  }
+  uint64_t to = *addr;
+  if (!(flags & 1) && flags & 0x4000) {  // VM_FLAGS_OVERWRITE: whatever is there now
+    if (to & (page - 1) || to & mask) return KERN_INVALID_ARGUMENT;
+    if (mmap((void *)to, room, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) return KERN_NO_SPACE;
+  } else {
+    int failed = vm_map(task, &to, size, mask, flags, 0, 0, 0, 3, 7, inheritance);
+    if (failed) return failed;
+  }
+  memcpy((void *)to, (const void *)from, room);
+  if (prot & 4) __builtin___clear_cache((char *)to, (char *)to + room);
+  if (mprotect((void *)to, room, prot)) { munmap((void *)to, room); return KERN_FAILURE; }
+  *addr = to;
+  if (now) *now = prot;
+  if (most) *most = prot;
+  return KERN_SUCCESS;
 }
 static int vm_read_overwrite(uint32_t task, uint64_t from, uint64_t size, uint64_t to, uint64_t *got) {  // of an address that may be bad:
   (void)task;                                                                                           // write() reports that
@@ -1230,7 +1261,7 @@ const ApxSym apx_syms_system[] = {
     AS("_pthread_setschedparam", zero), AS("_pthread_mutexattr_setprotocol", zero), AS("_pthread_mutexattr_setpshared", zero),
     AS("_pthread_rwlockattr_init", zero), AS("_pthread_rwlockattr_destroy", zero), AS("_pthread_rwlockattr_setpshared", zero),
     AS("_pthread_condattr_init", zero), AS("_pthread_condattr_destroy", zero), AS("_pthread_condattr_setpshared", zero),
-    AS("_pthread_cancel", sh_pthread_cancel), AS("_csops", sh_csops), AS("_connectx", sh_connectx), AS("_fsctl", no_fsctl), AS("_vm_remap", sh_vm_remap), AS("_sys_icache_invalidate", sh_icache),
+    AS("_pthread_cancel", sh_pthread_cancel), AS("_csops", sh_csops), AS("_connectx", sh_connectx), AS("_fsctl", no_fsctl), AS("_vm_remap", vm_remap), AS("_mach_vm_remap", vm_remap), AS("_sys_icache_invalidate", sh_icache),
     AS("_setgroups", not_permitted), AS("_initgroups", not_permitted), AS("_shm_unlink", not_permitted), AS("_shm_open", not_permitted), AS("_close$NOCANCEL", sh_close),
     AS("_pthread_setcanceltype", zero), AS("_pthread_setcancelstate", zero), AS("_pthread_testcancel", zero), X(pthread_atfork)
     AS("_sched_get_priority_min", lowest_priority), AS("_sched_get_priority_max", highest_priority),

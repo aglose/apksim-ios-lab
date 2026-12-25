@@ -189,6 +189,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | Command | Reply | Notes |
 |---|---|---|
 | `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
+| `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. On the Linux runner for iOS only |
 | `text-size [SIZE]` | `ok` (or the size) | The user's text size (Dynamic Type), by the names of `simctl ui DEVICE content_size`: `large` is the default, `accessibility-extra-extra-extra-large` the largest. On the Linux runner for iOS only |
 | `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR`: the language and the region's formats. An app reads them when it starts: on `coresim` with `restart`, on `uikitmac` with the next launch on the same data slot |
 | `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York`. On `coresim` an app gets its zone when it starts (`TZ` in its environment): while it runs the reply is an error and `restart` applies the change |

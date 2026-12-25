@@ -1,4 +1,5 @@
 // Draws layer trees with cairo: per layer the shadow, background, contents, sublayers and border, bottom to top.
+#import "IOSurface_Private.h"
 #import "QuartzCore_Private.h"
 #include <math.h>
 #include <string.h>
@@ -78,8 +79,10 @@ static void drawPart(cairo_t *cr, cairo_surface_t *s, CGRect src, CGRect dst, do
     cairo_restore(cr);
   }
 }
+static BOOL shows(CALayer *p) { return p->_contents || p->_backing; }
 static cairo_surface_t *surfaceOf(CALayer *p) {
   if (p->_contents) {
+    if ([p->_contents isKindOfClass:IOSurface.class]) return [(IOSurface *)p->_contents _apxPicture];
     if (CFGetTypeID((__bridge CFTypeRef)p->_contents) != CGImageGetTypeID()) return NULL;
     return ApxCGImageGetSurface((__bridge CGImageRef)p->_contents);
   }
@@ -298,7 +301,7 @@ static void drawParts(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
 
 // How many things are drawn on top of each other: with one, its opacity can go straight into its colour.
 static int overlapping(Pen *pen, CALayer *layer, CALayer *p) {
-  int n = (alphaOf(p->_backgroundColor) > 0) + (surfaceOf(p) != NULL) + ([p _apxHasOwnContent] ? 1 : 0) +
+  int n = (alphaOf(p->_backgroundColor) > 0) + shows(p) + ([p _apxHasOwnContent] ? 1 : 0) +
           (p->_v.borderWidth > 0 && alphaOf(p->_borderColor) > 0) + (p->_v.shadowOpacity > 0 && !p->_v.masksToBounds);
   for (CALayer *s in layer->_sublayers) n += opacityOfBody(pen, s, s) > 0;
   return n;
@@ -385,7 +388,7 @@ static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
   if (!p->_v.masksToBounds) {
     NSString *g = p->_contentsGravity;
     if (mask->_sublayers.count || p->_v.shadowOpacity > 0) return NO;
-    if (surfaceOf(p) && g && ![g isEqualToString:kCAGravityResize]) return NO;
+    if (shows(p) && g && ![g isEqualToString:kCAGravityResize]) return NO;
     r = [p _apxContentReach];
   }
   if (CGRectIsNull(r) || CGRectIsInfinite(r)) return NO;

@@ -34,8 +34,14 @@ by the number of the block that each wants next, and the lowest block runs first
 and no library for it: LLVM's own would be 50 MB or more in the image, and the whole engine here is 0.4 MB. What an operation costs is about
 one indirect jump for 64 lanes, not for each.
 
-**Memory** that a shader reaches is checked: outside of the buffers of the app, a read gives 0 and a write is dropped, and a gap says so once. A
-shader that comes to no end is stopped after 5 seconds a batch, and its command buffer fails with `MTLCommandBufferErrorTimeout`.
+**Memory** that a shader reaches is checked: outside of the buffers of the app, a read gives 0 and a write is dropped, and a gap says so once. Pieces of memory may
+overlap, as buffers without a copy do; each is taken away by its address and its length. Textures and samplers are numbers for a shader (handles), which hold a kind and a
+place in a list: a number that an app made up, or one of a sampler where a texture is wanted, gives nothing.
+
+**What shaders may not do**, whoever made them. `apxg_finish` checks each program before it may run: that every column, block, text, texture operation and sampler it names is there, that
+blocks are whole, and that no input or result has more numbers than its attribute allows. At most 32766 blocks, 2 million operations, a million columns, 65536 lanes at once, 1 MB of
+variables for a thread and for a group. `apxg_patience`, 5 seconds, is what one batch of lanes may take, and what the translation of one program may; a draw or a dispatch whose batches are each a
+bit faster than that ends after 60. Its command buffer fails with `MTLCommandBufferErrorTimeout`.
 
 **Commands** are kept as blocks and run on a queue of their own, in the order in which the buffers were enqueued, with their handlers, errors and
 events. A buffer waits 10 seconds for an event at most. What a command mentions is retained until it has run.
@@ -77,8 +83,9 @@ Xcode 16.4 and 26.3 made for iOS 15 and 17 (`CheckEffects` by 27.2 too), which d
 GUESS, as no fixture has them: arrays of cubes, of 1D textures and of textures with several samples, and gradients of cubes, called in the form of the others.
 
 **Not known**, refused by name: functions for tiles, meshes, tessellation and rays, `simd_` and `quad_` functions, `[[barycentric_coord]]`, a second colour for blending, `[[stage_in]]` of
-compute functions. **Shaders in an old version of the language** (`-std=ios-metal1.2`, as Flutter compiles its own) call `sample` in another form, which none of our
-fixtures shows yet: `ShaderOld`, `ShaderOld21` and `ShaderOld11` are there to learn it from once Xcode has built them. The other functions that Flutter's engine asked for at its start were accepted.
+compute functions. What is compiled for iOS 11 and 12 (as Flutter's own shaders are) calls `sample` in an older form: without a least level, and
+the pixel comes without the flag that says whether it is in memory. `ShaderOld11` showed it, whose libraries Xcode's compiler made for iOS 11, 12, 13 and 14; the version of the language alone
+(`ShaderOld`, `ShaderOld21`) does not change the calls.
 
 An app that `build.py` makes here has the text of its shaders in `default.metallib`, as Apple's compiler is not there; a library that does not start as a
 compiled one is taken for text.
@@ -92,7 +99,7 @@ layer comes as Xcode's functions take it: the texture, two columns and an origin
 From the documentation: the arguments in front, what `maxSampleOffset` allows, and that a layer is sampled with a mixture of neighbours.
 
 UNDOCUMENTED here: that an effect also runs for clear pixels of the view's rectangle; that a shader cannot give more colour than alpha (such light is cut);
-that arguments jump when they change in an animation; the names `_float2`, `_float3`, `_float4` that apps may call (`_float` was seen). What is
+that arguments jump when they change in an animation; what is
 outside of the screen or of a clip around the view is clear for `layer.sample`. `dithersColor` is a gap. A shader that is not there, or whose
 arguments do not fit, leaves the view as it is and a style clear, with a gap.
 
@@ -119,38 +126,57 @@ earlier measurement gave to Metal were not seen again.
 So 5 to 20 pictures a second of full screens on a machine without emulation, and one in a second or more with it. No arm64 machine was there to measure on. This is for tests, which want the right
 picture, not a fast one.
 
+**What makes it cheaper**, always with the same bytes as the long way, which `tests/metal/ways.c` compares on 2000 random scenes: a fragment function that gives one colour runs once, and
+what it does to a byte that is there is kept in a table; squares of pixels that are all inside are found by one comparison; samples that hold the same are blended, compared and resolved
+once; depth that a draw does not change is compared before the function runs, and only then; the usual blend and pictures of four bytes have loops of their own. One thing is our choice: a
+place within 1/512 of the middle of a pixel is that pixel alone, so that a picture drawn at its own size reads one pixel and not four. For a page of 786 x 1704 with four samples, depth and stencil,
+on one thread (native, and under QEMU after the first of these steps and after all):
+
+| | before | now | QEMU, first steps | QEMU, now |
+|---|---|---|---|---|
+| draw, one colour | 268 ms | about 32 ms | 382 ms | 191 ms |
+| draw, a picture | 325 ms | 71 ms | 1715 ms | 863 ms |
+| resolve | 51 ms | 3 ms | 93 ms | 10 ms |
+| clear of depth and stencil | 14 ms | 4 ms | 5 ms | 5 ms |
+
+Measured and not kept: running what is the same for all pixels (loads from buffers, sums of them) once for each draw. Flutter's shaders have little of it, and its frames took as long as before.
+
 ## Guessed (UNDOCUMENTED)
 
 - The texts of `MTLCommandBufferEncoderInfoErrorKey`, of the options and errors of `MTKTextureLoader`, and of the keys of `CVMetalTextureCache`.
 - The domain and the code of a pipeline's error (`AGXMetalSoftware`, 3), and what errors say: a device's come from its driver.
 - That `MTKTextureLoader` gives `rgba8Unorm`, or `rgba8Unorm_srgb` when the option for sRGB is not given.
 - That a `CAMetalLayer` is opaque from the start. `presentsWithTransaction` changes nothing, and `colorspace` is kept and not used.
+- That a command buffer makes the IOSurfaces of its textures busy from its commit until it is done. A completed handler runs on a queue of its own, one after the other; a
+  scheduled handler runs before the work.
 - `gpuAddress` is the address in this process, `gpuResourceID` a small number. An argument buffer is laid out as the C struct would be, 8 bytes for each resource.
 - Halves are calculated as floats and rounded when they are stored.
 - The numbers of the enumerations are from the reference of .NET for iOS (learn.microsoft.com), which prints them; Apple's pages have only the names.
-  `swift/fixtures/MetalNumbers` compares them, and the sizes of the structures, with those of Xcode: built by 16.4 and 26.3 all agree.
+  `swift/fixtures/MetalNumbers` compares them, and the sizes of the structures, with those of Xcode: built by 16.4, 26.3 and 27.2 all agree.
 
 ## Missing, and said when an app meets it
 
 What compiled shaders lack (above); reading compressed textures in a shader (they are stored and copied; ASTC, ETC2, EAC, PVRTC and BC are not decoded); files of the kind
 PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
 object functions, ray tracing, binary archives, dynamic libraries, sparse textures and heaps, pipelines in argument buffers, a stage-in region
-that does not begin at 0, textures shared with other processes, IOSurfaces, Metal 4.
+that does not begin at 0, textures shared with other processes, Metal 4.
 
 ## Checks
 
 - `tests/metal/run.sh`: the engine on this machine, a few seconds (`SANITIZE=1` for the address and undefined behaviour checks, `ROUNDS=20000` for
-  more damaged files).
-- With `XCODE_FIXTURES` set to a folder of packages that Xcode made, `tests/metal/run.sh` runs their compiled functions: every one of the six libraries of shaders (377 functions, each for
-  two systems) against what `gpu_msl.c` makes of the same text, on the same random numbers and pictures, with several values of the function constants: results, memory, pictures,
+  more damaged files). `safe.c` has what files, texts and programs that are wrong must not do, `fuzz.c` changes compiled libraries and texts at random places and runs what is still
+  accepted (with `SANITIZE=1`, 600 rounds; `FUZZ=1 FUZZ_SEED=n` does the round n again).
+- With `XCODE_FIXTURES` set to a folder of packages that Xcode made, `tests/metal/run.sh` runs their compiled functions: every library of the Shader... apps, for two systems each and those of ShaderOld11 for iOS 11 to 14, against what `gpu_msl.c` makes of the same text, on the same random numbers and pictures, with several values of the function constants: results, memory, pictures,
   discarded pixels and reflection have to be the same. Effects are compared with sums in C. Then hundreds of damaged copies. It says so when there are none.
 - `swift/fixtures/CheckEffects` and `CheckShaderArguments`: each kind of effect and of argument, by the colours in the runner's picture. Packages of Xcode's in
   `build/swift-fixtures` go through the same check.
 - `apps/CheckMetal`: the framework from Objective-C: that every method of its protocols is there, descriptors, resources, order, events, errors,
   drawing, computing, textures from pictures, and the pixels of an `MTKView` and of a `CAMetalLayer` in the runner's picture.
 - `swift/fixtures/CheckShaders`: the same from Swift, with 23 shaders compared against sums in Swift. Built here it takes the shaders' text along.
-- The packages of Xcode's in `build/swift-fixtures`: CheckShaders, MetalNumbers and the five Shader... apps, by 16.4 and 26.3 and for iOS 15 and 17.
+- The packages of Xcode's in `build/swift-fixtures`: CheckShaders, MetalNumbers and the Shader... apps, by 16.4, 26.3 and 27.2.
 - Published apps, with the runner's sandbox: CasaNative and WizardChat do on their first pages what they did before, and did not ask for a shader there. Delta ends as there is no OpenGL ES, with and
-  without a device. RetroArch ends at its start with a null string, before it uses Metal. klit (Flutter): its Dart code was not found, as Dart writes that library itself, with a table of
-  symbols and no list of exports, which the loader did not read. Now the engine and the Dart code start. The screen stays black: the 18 shaders with textures are refused (above),
-  and Flutter's own layer draws into IOSurfaces, which are not there.
+  without a device. RetroArch ends at its start with a null string, before it uses Metal.
+- klit (Flutter, a published app): it starts, draws its pages by Impeller, and answers touches and typing: its tabs, its search field with the cursor and what is typed, the box of
+  suggestions, icons, text and the blurred bar were seen in the runner's pictures. There is no network in the container, so it has no content. Under emulation a frame takes from half a second to two
+  and a half, by the size of what is blurred; Flutter waits one second for a picture to draw into and then leaves the frame out ("Waited 1.0 seconds for a drawable"). With `voiceover on` Flutter
+  gives the root of its tree and nothing in it: why is not known. About one start in seven ended in a fault of QEMU itself (`QEMU internal SIGSEGV`).

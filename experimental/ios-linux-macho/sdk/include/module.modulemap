@@ -31,6 +31,7 @@ module CoreVideo [system] { umbrella header "CoreVideo/CoreVideo.h" export * mod
 module EventKit [system] { umbrella header "EventKit/EventKit.h" export * module * { export * } }
 module Foundation [system] { umbrella header "Foundation/Foundation.h" export * module * { export * } }
 module ImageIO [system] { umbrella header "ImageIO/ImageIO.h" export * module * { export * } }
+module IOSurface [system] { umbrella header "IOSurface/IOSurface.h" export * module * { export * } }
 module Intents [system] { umbrella header "Intents/Intents.h" export * module * { export * } }
 module LocalAuthentication [system] { umbrella header "LocalAuthentication/LocalAuthentication.h" export * module * { export * } }
 module MapKit [system] { umbrella header "MapKit/MapKit.h" export * module * { export * } }

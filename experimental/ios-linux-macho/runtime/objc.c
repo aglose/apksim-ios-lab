@@ -69,6 +69,7 @@ enum { OBJ_DEALLOCATING = 1, OBJ_WEAK = 2, OBJ_ASSOC = 4, OBJ_ALIGNED = 8 /* `ex
 static struct { uint64_t mask, pad; struct { SEL sel; void *imp; } e[1]; } empty_cache;  // an ApxCache with no entry
 #define EMPTY_CACHE ((ApxCache *)(void *)&empty_cache)
 ObjcClass _NSConcreteStackBlock, _NSConcreteGlobalBlock, _NSConcreteMallocBlock;
+static ObjcClass collected_blocks[3];  // of the garbage collector, which iOS never had: names to compare with, no block is one
 static ObjcClass block_metas[3];
 static pthread_mutex_t rt_lock;  // recursive
 static pthread_cond_t init_cond = PTHREAD_COND_INITIALIZER;
@@ -2116,7 +2117,8 @@ const ApxSym apx_syms_objc[] = {
     X(imp_implementationWithBlock) X(imp_getBlock) X(imp_removeBlock)
     X(_Block_copy) X(_Block_release) X(_Block_object_assign) X(_Block_object_dispose) X(_Block_signature)
     {"__NSConcreteStackBlock", &_NSConcreteStackBlock}, {"__NSConcreteGlobalBlock", &_NSConcreteGlobalBlock},
-    {"__NSConcreteMallocBlock", &_NSConcreteMallocBlock},
+    {"__NSConcreteMallocBlock", &_NSConcreteMallocBlock}, {"__NSConcreteAutoBlock", &collected_blocks[0]},
+    {"__NSConcreteFinalizingBlock", &collected_blocks[1]}, {"__NSConcreteWeakBlockVariable", &collected_blocks[2]},
     {"_objc_debug_isa_class_mask", (void *)&isa_class_mask}, {"__objc_empty_cache", &empty_cache}, {"__objc_empty_vtable", &empty_cache},
     // SYMBOLS-END
     {NULL, NULL}};

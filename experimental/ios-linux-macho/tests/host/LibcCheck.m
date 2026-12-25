@@ -272,6 +272,7 @@ static void errors_and_paths(void) {
   void *self = dlopen(_dyld_get_image_name(0), RTLD_NOW);
   CHECK(dladdr((void *)errors_and_paths, &d) && self && _dyld_get_dlopen_image_header(self) == d.dli_fbase);
 }
+__attribute__((noinline)) static int leaf(int x) { return x * 3 + 1; }
 static void devices(void) {
   char s[64]; size_t n = sizeof s; int v = 0; uint64_t big = 0;
   CHECK(sysctlbyname("hw.machine", s, &n, NULL, 0) == 0 && !strncmp(s, "iPhone", 6) && n == strlen(s) + 1);
@@ -315,6 +316,15 @@ static void devices(void) {
   uintptr_t again = at;
   CHECK(vm_map(mach_task_self_, &again, 1 << 14, 0, 0, 0, 0, 0, 3, 7, 1) == 3 && again == at);  // there is something
   CHECK(vm_map(mach_task_self_, &again, 1 << 14, 5, 1, 0, 0, 0, 3, 7, 1) == 4);
+  // Code at a second address, as Dart has it for its callbacks; and memory that is written to is not quietly copied.
+  uintptr_t code = (uintptr_t)leaf & ~(uintptr_t)(getpagesize() - 1), length = (uintptr_t)leaf + 64 - code;
+  vm_prot_t now = 0, most = 0;
+  CHECK(vm_remap(mach_task_self_, &at, length, 0, 0x4000, mach_task_self_, code, 0, &now, &most, 1) == 0 && now == 5 && most == 5);
+  CHECK(((int (*)(int))(at + ((uintptr_t)leaf - code)))(5) == 16);
+  uintptr_t other = 0;
+  CHECK(vm_remap(mach_task_self_, &other, 1 << 14, 0, 1, mach_task_self_, at + (1 << 19), 0, &now, &most, 1) == 5);
+  CHECK(vm_remap(mach_task_self_, &other, 1 << 14, 0, 1, mach_task_self_, at + (1 << 19), 1, &now, &most, 1) == 0 && ((char *)other)[0] == 0 && other != at + (1 << 19));
+  CHECK(vm_deallocate(mach_task_self_, other, 1 << 14) == 0);
   CHECK(vm_deallocate(mach_task_self_, at, 1 << 20) == 0);
   struct rusage ru;
   CHECK(getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 4 << 20 && sizeof ru == 144);  // bytes

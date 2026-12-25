@@ -18,7 +18,7 @@ typedef struct { TokenKind kind; const char *at; int len, line; bool glued, bol;
 typedef struct { Token *t; int n, cap; } Tokens;
 typedef struct { const char *name; int len; Tokens body; char params[8][32]; int nparams; bool call, busy; } Macro;
 
-typedef struct Func { char name[64]; int stage; int begin, params, body, end; bool is_static; } Func;  // places in the tokens
+typedef struct Func { char name[64]; int stage; int begin, params, body, end; bool open; } Func;  // places in the tokens; open: a call of it is being translated
 typedef struct { char name[48]; MtType *type; int init; int constant; } Global;  // init: the place of its value; constant: which function constant, or -1
 typedef struct { char name[48]; MtType *type; } Alias;
 typedef struct { char name[48]; int64_t value; MtType *type; } Enumerator;
@@ -41,42 +41,63 @@ struct MtLibrary {
   // While something is translated:
   jmp_buf fail;
   char *why;
+  size_t bytes, brief_bytes;  // in the two arenas
+  int64_t work;            // what is left of it, about nanoseconds
+  int deep;                // how many expressions, statements and macros lie within each other
+  const char *stack;       // where it was when that was 0
+  GxProgram *loose;        // of a number outside of functions
   int at;
   struct G *now;           // the function that is translated
 };
 typedef MtLibrary L;
 
-static void *room(L *l, size_t n) {
-  Arena *a = calloc(1, sizeof *a + 8 + n);
-  a->next = l->arena;
-  l->arena = a;
-  return (char *)(a + 1) + 8;
-}
-static void *brief(L *l, size_t n) {
-  Arena *a = calloc(1, sizeof *a + 8 + n);
-  a->next = l->scratch;
-  l->scratch = a;
-  return (char *)(a + 1) + 8;
-}
-static void *longer(L *l, void *old, size_t had, size_t n) { void *p = brief(l, n); if (had) memcpy(p, old, had); return p; }
-static void sweep(Arena **from) { for (Arena *a = *from, *next; a; a = next) next = a->next, free(a); *from = NULL; }
-static void *copy_of(L *l, const void *from, size_t n) { void *p = room(l, n); memcpy(p, from, n); return p; }
-#define GROW(l, list, count) ((count) % 16 == 0 ? (void)((list) = memcpy(room(l, sizeof *(list) * ((size_t)(count) + 16)), (list) ? (void *)(list) : (void *)"", (list) ? sizeof *(list) * (size_t)(count) : 0)) : (void)0, &(list)[(count)++])
 __attribute__((noreturn, format(printf, 3, 4))) static void wrong(L *l, const Token *t, const char *format, ...) {
   char text[400];
   va_list args;
   va_start(args, format);
   vsnprintf(text, sizeof text, format, args);
   va_end(args);
+  char *clean = apxg_message(text);
   free(l->why);
-  if (asprintf(&l->why, "program_source:%d: error: %s", t ? t->line : 0, text) < 0) l->why = NULL;
+  if (asprintf(&l->why, "program_source:%d: error: %s", t ? t->line : 0, clean ? clean : "no memory") < 0) l->why = NULL;
+  free(clean);
   longjmp(l->fail, 1);
 }
+static Token *tok(L *l);
+// A source is not believed either: it has so much work, so much memory and so much depth, and ends with an error when that is used up.
+enum { MOST_DEPTH = 200, MOST_STACK = 350 << 10 };  // a thread of an app that is not its first has 512 KB
+#define MOST_WORK ((int64_t)(apxg_patience * 1e9))
+static const size_t MOST_BYTES = 512u << 20;
+static void spend(L *l, int64_t n) {
+  if ((l->work -= n) < 0) wrong(l, l->tokens.n ? tok(l) : NULL, "this source takes too much work: its macros, calls or expressions multiply");
+}
+static void deeper(L *l) {
+  ptrdiff_t used = l->stack - (const char *)__builtin_frame_address(0);
+  if (++l->deep > MOST_DEPTH || used > MOST_STACK || used < -MOST_STACK) wrong(l, l->tokens.n ? tok(l) : NULL, "this is nested too deeply");
+}
+static void begin(L *l) { l->work = MOST_WORK, l->deep = 0, l->stack = __builtin_frame_address(0); }
+static void *take(L *l, Arena **from, size_t *bytes, size_t n) {
+  spend(l, 50 + (int64_t)(n / 16));
+  if (n > MOST_BYTES || (*bytes += n + 32) > MOST_BYTES) wrong(l, l->tokens.n ? tok(l) : NULL, "this source takes more than %zu MB of memory", MOST_BYTES >> 20);
+  Arena *a = calloc(1, sizeof *a + 8 + n);
+  if (!a) wrong(l, NULL, "no memory");
+  a->next = *from;
+  *from = a;
+  return (char *)(a + 1) + 8;
+}
+static void *room(L *l, size_t n) { return take(l, &l->arena, &l->bytes, n); }
+static void *brief(L *l, size_t n) { return take(l, &l->scratch, &l->brief_bytes, n); }
+static void *longer(L *l, void *old, size_t had, size_t n) { void *p = brief(l, n); if (had) memcpy(p, old, had); return p; }
+static void sweep(Arena **from) { for (Arena *a = *from, *next; a; a = next) next = a->next, free(a); *from = NULL; }
+static void *copy_of(L *l, const void *from, size_t n) { void *p = room(l, n); if (n) memcpy(p, from, n); return p; }
+#define FULL(count) ((count) == 0 || ((count) >= 16 && !((count) & ((count) - 1))))  // room is for 16, 32, 64, ...
+#define GROW(l, list, count) (FULL(count) ? (void)((list) = memcpy(room(l, sizeof *(list) * ((count) ? (size_t)(count) * 2 : 16)), (list) ? (void *)(list) : (void *)"", (list) ? sizeof *(list) * (size_t)(count) : 0)) : (void)0, &(list)[(count)++])
 
 // ---- Words ----
 static bool is(const Token *t, const char *s) { return (t->kind == T_NAME || t->kind == T_PUNCT) && (int)strlen(s) == t->len && !memcmp(t->at, s, (size_t)t->len); }
 static void name_of(const Token *t, char *out, size_t cap) { snprintf(out, cap, "%.*s", t->len, t->at); }
 static void add(L *l, Tokens *a, Token t) {
+  spend(l, 10);
   if (a->n == a->cap) a->t = longer(l, a->t, sizeof *a->t * (size_t)a->n, sizeof *a->t * (size_t)(a->cap = a->cap * 2 + 64));
   a->t[a->n++] = t;
 }
@@ -113,7 +134,11 @@ static Tokens words(L *l, const char *s) {
     } else {
       for (int k = 0; three[k] && t.len == 1; k++) if (!strncmp(s, three[k], 3)) t.len = 3;
       for (int k = 0; two[k] && t.len == 1; k++) if (!strncmp(s, two[k], 2)) t.len = 2;
-      if (t.len == 1 && !strchr("{}()[]<>;:,.?~!+-*/%&|^=#", *s)) wrong(l, &t, "unexpected character '%c'", *s);
+      if (t.len == 1 && !strchr("{}()[]<>;:,.?~!+-*/%&|^=#", *s)) {
+        int whole = apxg_utf8(s, strnlen(s, 4));
+        if (!whole) wrong(l, &t, "unexpected byte '\\x%02x', which is not UTF-8", (uint8_t)*s);
+        wrong(l, &t, "unexpected character '%.*s'", whole, s);
+      }
       s += t.len;
     }
     add(l, &out, t);
@@ -124,6 +149,7 @@ static Tokens words(L *l, const char *s) {
 
 // ---- The preprocessor ----
 static Macro *macro(L *l, const Token *t) {
+  spend(l, l->nmacros);
   for (int k = l->nmacros - 1; k >= 0; k--) if (l->macros[k].len == t->len && !memcmp(l->macros[k].name, t->at, (size_t)t->len)) return l->macros[k].call || l->macros[k].name ? &l->macros[k] : NULL;
   return NULL;
 }
@@ -163,6 +189,7 @@ static void expand(L *l, Tokens *out, const Token *t, int n, int depth) {
         memcpy(s, a->at, (size_t)a->len);
         memcpy(s + a->len, b->at, (size_t)b->len);
         Tokens w = words(l, s);
+        if (w.t[0].kind == T_END) wrong(l, a, "'%.*s' and '%.*s' cannot be joined", a->len, a->at, b->len, b->at);
         *a = w.t[0];
       } else add(l, &glued, made.t[k]);
       glued.t[glued.n - 1].line = line;
@@ -173,15 +200,17 @@ static void expand(L *l, Tokens *out, const Token *t, int n, int depth) {
   }
 }
 typedef struct { L *l; Token *t; int n, at; } Cond;
+static int64_t cond(Cond *c, int level);
+static int64_t cond_one(Cond *c) { deeper(c->l); int64_t v = cond(c, 10); c->l->deep--; return v; }
 static int64_t cond(Cond *c, int level) {
   static const char *const ops[10][5] = {{"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<"}, {"+", "-"}, {"*", "/", "%"}};
   if (level == 10) {
     if (c->at >= c->n) return 0;
     Token *t = &c->t[c->at++];
-    if (is(t, "!")) return !cond(c, 10);
-    if (is(t, "-")) return -cond(c, 10);
-    if (is(t, "~")) return ~cond(c, 10);
-    if (is(t, "(")) { int64_t v = cond(c, 0); c->at++; return v; }
+    if (is(t, "!")) return !cond_one(c);
+    if (is(t, "-")) return -cond_one(c);
+    if (is(t, "~")) return ~cond_one(c);
+    if (is(t, "(")) { deeper(c->l); int64_t v = cond(c, 0); c->l->deep--; c->at++; return v; }
     return t->kind == T_INT ? (int64_t)t->whole : is(t, "true");
   }
   int64_t v = cond(c, level + 1);
@@ -196,7 +225,7 @@ static int64_t cond(Cond *c, int level) {
       case 0: v = v || w; break;   case 10: v = v && w; break;  case 20: v |= w; break;     case 30: v ^= w; break;     case 40: v &= w; break;
       case 50: v = v == w; break;  case 51: v = v != w; break;  case 60: v = v < w; break;  case 61: v = v > w; break;  case 62: v = v <= w; break; case 63: v = v >= w; break;
       case 70: v <<= w & 63; break; case 80: v += w; break;   case 81: v -= w; break;     case 90: v *= w; break;
-      case 91: v = w ? v / w : 0; break; case 92: v = w ? v % w : 0; break;
+      case 91: v = !w ? 0 : w == -1 ? -v : v / w; break; case 92: v = !w || w == -1 ? 0 : v % w; break;  // the least number by -1 would end the process
     }
   }
 }
@@ -205,8 +234,12 @@ static void define(L *l, const Token *t, int n) {
   int k = 1;
   if (n > 1 && is(&t[1], "(") && t[1].glued) {
     m.call = true;
-    for (k = 2; k < n && !is(&t[k], ")"); k++) if (t[k].kind == T_PUNCT && *t[k].at == '.' && !is(&t[k - 1], ".")) snprintf(m.params[m.nparams++], 32, "__VA_ARGS__");
-    else if (t[k].kind == T_NAME) { if (m.nparams == 8) wrong(l, t, "a macro with more than 8 parameters is not supported"); name_of(&t[k], m.params[m.nparams++], 32); }
+    for (k = 2; k < n && !is(&t[k], ")"); k++) {
+      bool rest = t[k].kind == T_PUNCT && *t[k].at == '.' && !is(&t[k - 1], ".");
+      if (!rest && t[k].kind != T_NAME) continue;
+      if (m.nparams == 8) wrong(l, t, "a macro with more than 8 parameters is not supported");
+      if (rest) snprintf(m.params[m.nparams++], 32, "__VA_ARGS__"); else name_of(&t[k], m.params[m.nparams++], 32);
+    }
     k++;
   }
   m.body.t = copy_of(l, t + k, sizeof *t * (size_t)(n > k ? n - k : 0));
@@ -264,7 +297,7 @@ static void preprocess(L *l, Tokens in) {
       live = stack[--deep].live;
     } else if (!live) continue;
     else if (is(d, "define") && n > 1) define(l, d + 1, n - 1);
-    else if (is(d, "undef") && n > 1) { Macro *m = macro(l, &d[1]); if (m) m->len = 0; }
+    else if (is(d, "undef") && n > 1) for (Macro *m; (m = macro(l, &d[1]));) m->len = 0;  // also those that it was before
     else if (is(d, "error")) wrong(l, d, "#error %.*s", (int)(d[n - 1].at + d[n - 1].len - d[1].at), n > 1 ? d[1].at : "");
     else if (is(d, "include") || is(d, "import")) {
       char file[80] = "";
@@ -303,14 +336,21 @@ static const struct { const char *name; MtKind kind; uint8_t size; } scalars[] =
 static bool scalar(const MtType *t) { return t->kind >= MT_BOOL && t->kind <= MT_FLOAT; }
 static bool real(const MtType *t) { return t->kind == MT_FLOAT || t->kind == MT_HALF; }
 static bool is_wide(const MtType *t) { return t->kind == MT_LONG || t->kind == MT_ULONG || t->kind == MT_POINTER || t->kind == MT_TEXTURE || t->kind == MT_SAMPLER; }
+enum { MOST_SIZE = 1 << 28 };  // bytes of a type
 static MtType *flatten(L *l, MtType *t) {
   int n = 0;
   switch (t->kind) {
     case MT_VOID: return t;
     case MT_VECTOR: n = t->n; break;
     case MT_MATRIX: n = t->n * t->rows; break;
-    case MT_ARRAY: n = t->of->nflat * (int)t->count > 4096 ? 0 : t->of->nflat * (int)t->count; break;
-    case MT_STRUCT: for (int k = 0; k < t->nmembers; k++) n += t->members[k].type->nflat; break;
+    case MT_ARRAY: n = (int64_t)t->of->nflat * t->count > 4096 ? 0 : t->of->nflat * (int)t->count; break;
+    case MT_STRUCT:
+      for (int k = 0; k < t->nmembers; k++) {
+        const MtType *of = t->members[k].type;
+        if ((n += of->nflat) > 65536) wrong(l, tok(l), "the struct '%s' has more than 65536 numbers", t->name);
+        t->holds_array |= of->kind == MT_ARRAY || of->kind == MT_ATOMIC || of->holds_array;
+      }
+      break;
     default: n = 1;
   }
   t->nflat = n;
@@ -323,6 +363,8 @@ static MtType *flatten(L *l, MtType *t) {
   return t;
 }
 static MtType *type(L *l, MtType want) {
+  if (want.kind == MT_ARRAY && want.of->open) wrong(l, tok(l), "an array of '%s', which is not complete", want.of->name);
+  spend(l, 10 + l->ntypes);
   for (int k = 0; k < l->ntypes; k++) {
     MtType *t = l->types[k];
     if (t->kind == want.kind && t->n == want.n && t->rows == want.rows && t->packed == want.packed && t->depth == want.depth && t->space == want.space && t->access == want.access && t->dims == want.dims && t->count == want.count && t->of == want.of && t->reference == want.reference && t->kind != MT_STRUCT) return t;
@@ -334,7 +376,11 @@ static MtType *type(L *l, MtType want) {
   t->align = t->size ? t->size : 1;
   if (t->kind == MT_VECTOR) t->size = t->of->size * (t->packed || t->n != 3 ? t->n : 4), t->align = t->packed ? t->of->align : t->size;
   if (t->kind == MT_MATRIX) t->size = t->of->size * t->n, t->align = t->of->align;
-  if (t->kind == MT_ARRAY) t->size = t->of->size * t->count, t->align = t->of->align;
+  if (t->kind == MT_ARRAY) {
+    if ((uint64_t)t->of->size * t->count > MOST_SIZE) wrong(l, tok(l), "an array of more than %d MB", MOST_SIZE >> 20);
+    t->size = t->of->size * t->count, t->align = t->of->align;
+  }
+  if (t->of && (t->nesting = (uint8_t)(t->of->nesting + 1)) > 30) wrong(l, tok(l), "a type that is nested too deeply");
   *GROW(l, l->types, l->ntypes) = t;
   return flatten(l, t);
 }
@@ -343,23 +389,30 @@ static MtType *vector(L *l, MtType *of, int n) { return n == 1 ? of : type(l, (M
 static MtType *matrix(L *l, MtType *of, int columns, int rows) { return type(l, (MtType){.kind = MT_MATRIX, .of = vector(l, of, rows), .n = (uint8_t)columns, .rows = (uint8_t)rows}); }
 static MtType *unpacked(L *l, MtType *t) { return t->kind == MT_VECTOR && t->packed ? vector(l, t->of, t->n) : t; }
 static MtType *element(MtType *t) { return t->kind == MT_VECTOR ? t->of : t->kind == MT_MATRIX ? t->of->of : t; }
+static void name_type(const MtType *t, char s[80]) {
+  char of[80] = "";
+  s[0] = 0;
+  if (t->kind == MT_VECTOR || t->kind == MT_ARRAY || t->kind == MT_POINTER || t->kind == MT_ATOMIC) name_type(t->of, of);
+  if (t->kind == MT_MATRIX) name_type(t->of->of, of);
+  if (t->kind <= MT_FLOAT) for (size_t k = 0; k < 12; k++) if (scalars[k].kind == t->kind) snprintf(s, 80, "%s", scalars[k].name);
+  if (t->kind == MT_VECTOR) snprintf(s, 80, "%s%.60s%d", t->packed ? "packed_" : "", of, t->n);
+  if (t->kind == MT_MATRIX) snprintf(s, 80, "%.60s%dx%d", of, t->n, t->rows);
+  if (t->kind == MT_ARRAY) snprintf(s, 80, "%.60s[%u]", of, t->count);
+  if (t->kind == MT_STRUCT) snprintf(s, 80, "%s", t->name);
+  if (t->kind == MT_POINTER) snprintf(s, 80, "%.70s *", of);
+  if (t->kind == MT_TEXTURE) snprintf(s, 80, "texture");
+  if (t->kind == MT_SAMPLER) snprintf(s, 80, "sampler");
+  if (t->kind == MT_ATOMIC) snprintf(s, 80, "atomic<%.60s>", of);
+}
 static const char *say(const MtType *t) {
   static _Thread_local char text[4][80];
   static _Thread_local int turn;
   char *s = text[turn++ & 3];
-  if (t->kind <= MT_FLOAT) for (size_t k = 0; k < 12; k++) if (scalars[k].kind == t->kind) snprintf(s, 80, "%s", scalars[k].name);
-  if (t->kind == MT_VECTOR) snprintf(s, 80, "%s%s%d", t->packed ? "packed_" : "", say(t->of), t->n);
-  if (t->kind == MT_MATRIX) snprintf(s, 80, "%s%dx%d", say(t->of->of), t->n, t->rows);
-  if (t->kind == MT_ARRAY) snprintf(s, 80, "%.60s[%u]", say(t->of), t->count);
-  if (t->kind == MT_STRUCT) snprintf(s, 80, "%s", t->name);
-  if (t->kind == MT_POINTER) snprintf(s, 80, "%.70s *", say(t->of));
-  if (t->kind == MT_TEXTURE) snprintf(s, 80, "texture");
-  if (t->kind == MT_SAMPLER) snprintf(s, 80, "sampler");
-  if (t->kind == MT_ATOMIC) snprintf(s, 80, "atomic<%.60s>", say(t->of));
+  name_type(t, s);
   return s;
 }
 
-static Token *tok(L *l) { return &l->tokens.t[l->at]; }
+static Token *tok(L *l) { return &l->tokens.t[l->at < l->tokens.n ? l->at : l->tokens.n - 1]; }  // behind the last one it is always the end
 static Token *peek(L *l, int n) { int k = l->at + n; return &l->tokens.t[k < l->tokens.n ? k : l->tokens.n - 1]; }
 static bool accept(L *l, const char *s) { if (!is(tok(l), s)) return false; l->at++; return true; }
 static void expect(L *l, const char *s) { if (!accept(l, s)) wrong(l, tok(l), "expected '%s' before '%.*s'", s, tok(l)->len, tok(l)->at); }
@@ -423,7 +476,7 @@ static MtType *one_type(L *l) {  // without qualifiers and stars; NULL: not a ty
   if (is(t, "atomic")) {
     l->at += 2;
     MtType *of = parse_type(l, true);
-    if (of->size != 4) wrong(l, t, "atomic<%s> is not supported", say(of));
+    if (of->size != 4 || !scalar(of)) wrong(l, t, "atomic<%s> is not supported", say(of));
     if (!close_angle(l)) expect(l, ">");
     return type(l, (MtType){.kind = MT_ATOMIC, .of = of});
   }
@@ -435,11 +488,14 @@ static MtType *one_type(L *l) {  // without qualifiers and stars; NULL: not a ty
     if (is(t, "matrix")) { expect(l, ","); b = (int)constant_integer(l); }
     if (!close_angle(l)) expect(l, ">");
     if (!is(t, "array") && (a < 2 || a > 4 || (is(t, "matrix") && (b < 2 || b > 4)))) wrong(l, t, "a vector has 2, 3 or 4 components");
+    if (!is(t, "array") && !scalar(of)) wrong(l, t, "a vector of '%s' is not supported", say(of));
+    if (a < 0 || a > 1 << 24) wrong(l, t, "array size is out of range");
     return is(t, "vec") ? vector(l, of, a) : is(t, "matrix") ? matrix(l, of, a, b) : type(l, (MtType){.kind = MT_ARRAY, .of = of, .count = (uint32_t)a});
   }
   for (size_t k = 0; k < sizeof textures / sizeof *textures; k++) if (is(t, textures[k].name)) {
     l->at += 2;
     MtType x = {.kind = MT_TEXTURE, .dims = textures[k].dims, .depth = textures[k].depth, .of = parse_type(l, true)};
+    if (!scalar(x.of)) wrong(l, t, "a texture of '%s' is not supported", say(x.of));
     if (accept(l, ",")) {
       expect(l, "access");
       expect(l, "::");
@@ -483,7 +539,7 @@ static MtType *full_type(L *l, MtType *q, bool must) {
   }
   return t;
 }
-static MtType *parse_type(L *l, bool must) { return full_type(l, NULL, must); }
+static MtType *parse_type(L *l, bool must) { deeper(l); MtType *t = full_type(l, NULL, must); l->deep--; return t; }
 
 // [[ name(argument), ... ]]: into the member or the argument that it stands behind.
 static void attributes(L *l, MtMember *m) {
@@ -533,7 +589,7 @@ static MtType *parse_struct(L *l) {  // after "struct"
   if (!is(tok(l), "{")) { if (is(tok(l), ":")) wrong(l, tok(l), "a struct that inherits is not supported"); return NULL; }
   l->at++;
   MtType *t = room(l, sizeof *t);
-  t->kind = MT_STRUCT, t->align = 1;
+  t->kind = MT_STRUCT, t->align = 1, t->open = true;
   snprintf(t->name, sizeof t->name, "%s", name);
   Alias a = {.type = t};
   snprintf(a.name, sizeof a.name, "%s", name);
@@ -551,9 +607,12 @@ static MtType *parse_struct(L *l) {  // after "struct"
       attributes(l, &m);
       m.type = array_suffix(l, m.type);
       if (accept(l, "=")) wrong(l, tok(l), "a member with a value of its own is not supported");
+      if (m.type->open) wrong(l, tok(l), "a member of the type '%s', which is not complete", m.type->name);
       t->size = (t->size + m.type->align - 1) & ~(m.type->align - 1);
       m.offset = t->size;
       t->size += m.type->size;
+      if (t->size > MOST_SIZE) wrong(l, tok(l), "a struct of more than %d MB", MOST_SIZE >> 20);
+      if (m.type->nesting >= t->nesting && (t->nesting = (uint8_t)(m.type->nesting + 1)) > 30) wrong(l, tok(l), "a type that is nested too deeply");
       if (m.type->align > t->align) t->align = m.type->align;
       *GROW(l, t->members, t->nmembers) = m;
     } while (accept(l, ","));
@@ -561,6 +620,7 @@ static MtType *parse_struct(L *l) {  // after "struct"
   }
   t->size = (t->size + t->align - 1) & ~(t->align - 1);
   if (!t->size) t->size = 1;
+  t->open = false;
   return flatten(l, t);
 }
 
@@ -587,20 +647,22 @@ typedef struct G {
   bool in_loop, in_switch;
   Val result;
   MtType *returns_type;
-  int depth, stage;
+  int stage;
   const MtValue *values; int nvalues;
   const char *taken[64]; int taken_len[64]; int ntaken;  // names that & is taken of
   Val specials[16]; char special[16][28]; int nspecials;
 } G;
 #define FAILG(...) wrong(g->l, tok(g->l), __VA_ARGS__)
 
-static bool known(G *g, int slot, uint32_t *bits) {
-  for (int k = 0; k < g->p->nconstants; k++) if (g->p->constants[k].slot == slot) { *bits = g->p->constants[k].bits; return true; }
-  return false;
-}
+static bool known(G *g, int slot, uint32_t *bits) { return apxg_known(g->p, slot, bits); }
 static int num(G *g, uint32_t v) { return apxg_constant(g->p, v); }
 static int fnum(G *g, float v) { uint32_t u; memcpy(&u, &v, 4); return apxg_constant(g->p, u); }
+static void work(G *g) {  // before each operation
+  spend(g->l, 100);
+  if (g->p->wrong) FAILG("%s", g->p->wrong);
+}
 static int op_i(G *g, int op, int a, int b, int c, int i) {  // one number, wherever its operands are
+  work(g);
   uint32_t x = 0, y = 0, z = 0, out;
   bool two = op >= GX_LADD && op < GX_FMA;
   if (!two && a >= 0 && known(g, a, &x) && (b < 0 || known(g, b, &y)) && (c < 0 || known(g, c, &z)) && apxg_fold(op, x, y, z, i, &out)) return num(g, out);
@@ -612,24 +674,28 @@ static int op1(G *g, int op, int a) { return op_i(g, op, a, -1, -1, 0); }
 static int op2(G *g, int op, int a, int b) { return op_i(g, op, a, b, -1, 0); }
 static int op3(G *g, int op, int a, int b, int c) { return op_i(g, op, a, b, c, 0); }
 static int wide_op(G *g, int op, int a, int b, int c, int i) {
+  work(g);
   int d = apxg_slots(g->p, 2);
   apxg_emit(g->p, (GxInst){.op = (uint16_t)op, .d = d, .a = a, .b = b, .c = c, .i = i});
   return d;
 }
-static int move(G *g, const MtType *t, int d, int a) { if (d != a) apxg_emit(g->p, (GxInst){.op = is_wide(t) ? GX_LMOV : GX_MOV, .d = d, .a = a}); return d; }
+static int move(G *g, const MtType *t, int d, int a) { work(g); if (d != a) apxg_emit(g->p, (GxInst){.op = is_wide(t) ? GX_LMOV : GX_MOV, .d = d, .a = a}); return d; }
 static int *regs(G *g, int n) { return brief(g->l, sizeof(int) * (size_t)(n ? n : 1)); }
-static Val columns(G *g, MtType *t) { Val v = {.type = t, .r = regs(g, t->nflat), .space = -1}; return v; }
+static void whole(G *g, const MtType *t) { if (t->open) FAILG("a value of the type '%s', which is not complete", t->name); }  // as in the size of an array that is a member of the struct
+static Val columns(G *g, MtType *t) { whole(g, t); Val v = {.type = t, .r = regs(g, t->nflat), .space = -1}; return v; }
 static Val fresh(G *g, MtType *t) { Val v = columns(g, t); for (int k = 0; k < t->nflat; k++) v.r[k] = apxg_slots(g->p, is_wide(t->flat[k].type) ? 2 : 1); return v; }
 static Val one(G *g, MtType *t, int r) { Val v = columns(g, t); v.r[0] = r; return v; }
 static MtType *T(G *g, MtKind k) { return basic(g->l, k); }
 
 static int load_scalar(G *g, const MtType *t, int address, int offset) {
+  work(g);
   int op = t->kind == MT_ATOMIC ? GX_LD32 : t->kind == MT_BOOL || t->kind == MT_UCHAR ? GX_LD8U : t->kind == MT_CHAR ? GX_LD8S : t->kind == MT_USHORT ? GX_LD16U : t->kind == MT_SHORT ? GX_LD16S : t->kind == MT_HALF ? GX_LDH : is_wide(t) ? GX_LD64 : GX_LD32;
   int d = apxg_slots(g->p, op == GX_LD64 ? 2 : 1);
   apxg_emit(g->p, (GxInst){.op = (uint16_t)op, .d = d, .a = address, .i = offset});
   return d;
 }
 static void store_scalar(G *g, const MtType *t, int address, int offset, int r) {
+  work(g);
   int op = t->size == 1 ? GX_ST8 : t->kind == MT_HALF ? GX_STH : t->size == 2 ? GX_ST16 : is_wide(t) ? GX_ST64 : GX_ST32;
   apxg_emit(g->p, (GxInst){.op = (uint16_t)op, .a = address, .b = r, .i = offset});
 }
@@ -714,7 +780,28 @@ static Val address_value(G *g, Val v) {
   if (v.where != V_MEMORY || v.swizzled) FAILG("cannot take the address of this expression");
   return one(g, type(g->l, (MtType){.kind = MT_POINTER, .of = v.type, .space = (uint8_t)(v.space < 0 ? 0 : v.space)}), wide_op(g, GX_ADDR, v.address, num(g, 0), v.offset, 0));
 }
-static Val at_pointer(Val p) { return (Val){.type = p.type->of, .where = V_MEMORY, .address = p.r[0], .assignable = p.type->space != 2, .space = p.type->space}; }
+static Val at_pointer(G *g, Val p) { whole(g, p.type->of); return (Val){.type = p.type->of, .where = V_MEMORY, .address = p.r[0], .assignable = p.type->space != 2, .space = p.type->space}; }
+// What is assigned may be made of the columns that it goes to, as in a.xy = a.yx: those that would be written before they are read get copies.
+static Val kept_from(G *g, Val *to, Val from) {
+  int n = to->type->nflat;
+  Val out = from;
+  bool own = false;
+  int *r = to->r;
+  int least = n ? r[0] : 0, most = least;
+  bool exact = to->where == V_COLUMNS && n <= 16;
+  for (int j = 1; j < n * (to->where == V_PICK ? to->picks : 1); j++) least = r[j] < least ? r[j] : least, most = r[j] > most ? r[j] : most;
+  for (int k = 0; k < n; k++) {
+    bool hit = false;
+    if (exact) { for (int j = 0; j < k && !hit; j++) hit = r[j] == from.r[k] && r[j] != from.r[j]; }
+    else hit = from.r[k] >= least && from.r[k] <= most && (to->where == V_PICK || from.r[k] != r[k]);
+    if (!hit) continue;
+    const MtType *s = to->type->flat[k].type;
+    if (!own) { own = true; out = columns(g, from.type); memcpy(out.r, from.r, sizeof(int) * (size_t)n); }
+    out.r[k] = move(g, s, apxg_slots(g->p, is_wide(s) ? 2 : 1), from.r[k]);
+  }
+  if (to->where == V_PICK && n && to->pick >= least && to->pick <= most) to->pick = move(g, T(g, MT_INT), apxg_slots(g->p, 1), to->pick);  // a[a.x] = b
+  return out;
+}
 static void assign(G *g, Val to, Val from) {
   if (!to.assignable) FAILG("this expression is not assignable");
   from = cast(g, from, to.type, false);
@@ -726,6 +813,7 @@ static void assign(G *g, Val to, Val from) {
     }
     from = read_value(g, from);
   }
+  if (to.where != V_MEMORY) from = kept_from(g, &to, from);
   for (int k = 0; k < to.type->nflat; k++) {
     const MtType *s = to.type->flat[k].type;
     if (to.where == V_COLUMNS) move(g, s, to.r[k], from.r[k]);
@@ -736,12 +824,9 @@ static void assign(G *g, Val to, Val from) {
     }
   }
 }
-static bool holds_array(const MtType *t) {
-  if (t->kind == MT_ARRAY || t->kind == MT_ATOMIC) return true;
-  if (t->kind == MT_STRUCT) for (int k = 0; k < t->nmembers; k++) if (holds_array(t->members[k].type)) return true;
-  return false;
-}
+static bool holds_array(const MtType *t) { return t->kind == MT_ARRAY || t->kind == MT_ATOMIC || t->holds_array; }
 static Val in_memory(G *g, MtType *t) {
+  whole(g, t);
   uint32_t at = (g->p->private_bytes + 15) & ~15u;
   if ((uint64_t)at + t->size > 1 << 20) FAILG("too much memory for the variables of one thread");
   g->p->private_bytes = at + t->size;
@@ -757,6 +842,7 @@ static Val variable(G *g, const char *name, MtType *t) {
   return v;
 }
 static void declare(G *g, const char *name, Val v) {
+  spend(g->l, 20);
   if (g->nvars == g->cap_vars) g->vars = longer(g->l, g->vars, sizeof *g->vars * (size_t)g->nvars, sizeof *g->vars * (size_t)(g->cap_vars = g->cap_vars * 2 + 32));
   Var *x = &g->vars[g->nvars++];
   snprintf(x->name, sizeof x->name, "%s", name);
@@ -795,7 +881,7 @@ static int integer_index(G *g, Val i) {
 static Val index_value(G *g, Val v, Val at) {
   int i = integer_index(g, at);
   uint32_t n;
-  if (v.type->kind == MT_POINTER) { v = read_value(g, v); Val p = at_pointer(v); p.address = wide_op(g, GX_ADDR, v.r[0], i, 0, (int)v.type->of->size); return p; }
+  if (v.type->kind == MT_POINTER) { v = read_value(g, v); Val p = at_pointer(g, v); p.address = wide_op(g, GX_ADDR, v.r[0], i, 0, (int)v.type->of->size); return p; }
   if (v.type->kind != MT_ARRAY && v.type->kind != MT_VECTOR && v.type->kind != MT_MATRIX) FAILG("a value of type '%s' cannot be indexed", say(v.type));
   if (v.type->kind == MT_VECTOR && v.where == V_MEMORY && v.swizzled) v = read_value(g, v);
   int count = v.type->kind == MT_ARRAY ? (int)v.type->count : v.type->n;
@@ -980,13 +1066,17 @@ static bool harmless(G *g, Mark m, int columns_before) {
   return true;
 }
 static void go_back(G *g, Mark m) { g->p->ninsts = m.insts, g->p->nblocks = m.blocks, g->p->blocks[m.blocks - 1].count = m.count, g->l->at = m.at, g->nvars = m.vars; }
-static void note(G *g, Patches *p, int at) { if (p->n == p->cap) p->at = longer(g->l, p->at, sizeof *p->at * (size_t)p->n, sizeof *p->at * (size_t)(p->cap = p->cap * 2 + 8)); p->at[p->n++] = at; }
+static void note(G *g, Patches *p, int at) { spend(g->l, 10); if (p->n == p->cap) p->at = longer(g->l, p->at, sizeof *p->at * (size_t)p->n, sizeof *p->at * (size_t)(p->cap = p->cap * 2 + 8)); p->at[p->n++] = at; }
 static int branch(G *g, int condition) { return apxg_emit(g->p, (GxInst){.op = GX_BRANCH, .a = condition}); }  // both targets are set later
 static int jump(G *g) { return apxg_emit(g->p, (GxInst){.op = GX_JUMP}); }
 static void land(G *g, Patches *p, int from, int block) { for (int k = from; k < p->n; k++) g->p->insts[p->at[k]].i = block; p->n = from; }
 
 
-static int target(G *g) { return apxg_block(g->p); }
+static int target(G *g) {
+  if (g->p->nblocks >= GX_MAX_BLOCKS) FAILG("a function of too many blocks");
+  return apxg_block(g->p);
+}
+static void aim(G *g, int jump, int block) { g->p->insts[jump].i = block; }  // a function, as what gives the block may move the instructions
 static Val operators(G *g, int level);
 // `x` decides whether what follows is worked out; `other` is the result where it is not (NULL: the second half of ?: gives it).
 static Val logic(G *g, int x, bool and) {
@@ -1012,7 +1102,9 @@ static MtType *either(G *g, Val *a, Val *b) {
   if (b->type->kind == MT_POINTER) return b->type;
   return common(g, a, b);
 }
-static Val ternary(G *g) {
+static Val ternary_(G *g);
+static Val ternary(G *g) { deeper(g->l); Val v = ternary_(g); g->l->deep--; return v; }
+static Val ternary_(G *g) {
   Val c = operators(g, 1);
   if (!accept(g->l, "?")) return c;
   int x = truth(g, c);
@@ -1051,16 +1143,16 @@ static char shift_at(G *g) {  // ">>" and ">>=" are written as two words that to
   Token *a = tok(g->l), *b = peek(g->l, 1);
   return is(a, ">") && b->glued ? is(b, ">") ? 'r' : is(b, ">=") ? 'R' : 0 : 0;
 }
-static Val operators(G *g, int level) {
+static Val operators(G *g, int level) {  // what binds as `level` does or closer: a chain of the same level goes on here, a closer one in a call
   static const struct { const char *s; char o; int level; } all[] = {{"||", 'O', 1}, {"&&", 'A', 2}, {"|", '|', 3}, {"^", '^', 4}, {"&", '&', 5}, {"==", '=', 6}, {"!=", '!', 6},
       {"<", '<', 7}, {">", '>', 7}, {"<=", 'l', 7}, {">=", 'g', 7}, {"<<", 'l', 8}, {"+", '+', 9}, {"-", '-', 9}, {"*", '*', 10}, {"/", '/', 10}, {"%", '%', 10}};
-  if (level > 10) return unary(g);
-  Val a = operators(g, level + 1);
-  for (;;) {
+  Val a = unary(g);
+  if (level > 10) return a;
+  for (const int least = level;;) {
     char o = 0, shift = shift_at(g);
     if (shift == 'R') return a;
-    if (shift) { if (level == 8) o = 'r'; }
-    else for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (all[k].level == level && is(tok(g->l), all[k].s)) o = all[k].o;
+    if (shift) { if (least <= 8) o = 'r', level = 8; }
+    else for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (all[k].level >= least && is(tok(g->l), all[k].s)) o = all[k].o, level = all[k].level;
     if (!o) return a;
     g->l->at += shift ? 2 : 1;
     if (level <= 2) { a = logic(g, truth(g, a), level == 2); continue; }
@@ -1084,7 +1176,9 @@ static Val operators(G *g, int level) {
     a = level == 6 || level == 7 ? comparison(g, o, a, b) : binary(g, o, a, b);
   }
 }
-static Val assignment(G *g) {
+static Val assignment_(G *g);
+static Val assignment(G *g) { deeper(g->l); Val v = assignment_(g); g->l->deep--; return v; }
+static Val assignment_(G *g) {
   Val a = ternary(g);
   Token *t = tok(g->l);
   char o = 0;
@@ -1112,10 +1206,12 @@ static int64_t constant_integer(L *l) {
     if (!scalar(v.type) || is_wide(v.type) || !known(l->now, cast(l->now, v, basic(l, MT_INT), true).r[0], &bits)) wrong(l, tok(l), "this has to be a constant");
     return (int32_t)bits;
   }
-  G g = {.l = l, .p = apxg_program()};  // outside of functions: a program of its own that is thrown away
-  Val v = read_value(&g, operators(&g, l->tokens.t[l->at + 1].kind == T_PUNCT && (is(peek(l, 1), ">") || is(peek(l, 1), ",")) ? 11 : 8));
+  G g = {.l = l, .p = l->loose = apxg_program()};  // outside of functions: a program of its own that is thrown away
+  l->now = &g;  // for numbers within this one
+  Val v = read_value(&g, operators(&g, is(peek(l, 1), ">") || is(peek(l, 1), ",") ? 11 : 8));
   uint32_t bits = 0;
   bool ok = scalar(v.type) && known(&g, cast(&g, v, basic(l, MT_INT), true).r[0], &bits);
+  l->now = NULL, l->loose = NULL;
   apxg_program_free(g.p);
   if (!ok) wrong(l, tok(l), "this has to be a constant");
   return (int32_t)bits;
@@ -1124,10 +1220,19 @@ static int64_t constant_integer(L *l) {
 // Values of an initialiser in braces.
 static void fill_from_braces(G *g, Val to);
 static void initial(G *g, Val to) {
+  deeper(g->l);
   if (is(tok(g->l), "{")) fill_from_braces(g, to);
   else assign(g, to, assignment(g));
+  g->l->deep--;
 }
 static void zero(G *g, Val to) {
+  if (to.where == V_MEMORY && to.type->kind == MT_ARRAY && !to.type->nflat && to.type->size) {  // of more numbers than are looked at one by one
+    if (to.type->size > GX_MAX_OWN) FAILG("too much memory for the variables of one thread");
+    const void *zeros = apxg_data(g->p, brief(g->l, to.type->size), to.type->size);
+    int a = wide_op(g, GX_ADDR, to.address, num(g, 0), to.offset, 0);
+    apxg_emit(g->p, (GxInst){.op = GX_COPY, .a = a, .b = apxg_constant64(g->p, (uintptr_t)zeros), .i = (int)to.type->size});
+    return;
+  }
   for (int k = 0; k < to.type->nflat; k++) {
     const MtType *s = to.type->flat[k].type;
     int r = is_wide(s) ? apxg_constant64(g->p, 0) : num(g, 0);
@@ -1298,7 +1403,7 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
   if (IS("discard_fragment")) { apxg_emit(g->p, (GxInst){.op = GX_KILL}); *out = nothing(g); return true; }
   if (IS("threadgroup_barrier") || IS("simdgroup_barrier")) {
     int b = apxg_emit(g->p, (GxInst){.op = GX_BARRIER});
-    g->p->insts[b].i = target(g);
+    aim(g, b, target(g));
     *out = nothing(g);
     return true;
   }
@@ -1319,7 +1424,7 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
       if (op == GX_ATOMIC_ADD && t->kind == MT_FLOAT) op = GX_ATOMIC_FADD;
       if (op == GX_ATOMIC_SUB && t->kind == MT_FLOAT) FAILG("'%s' of a float is not supported", s);
       Val expected = {0};
-      if (op == GX_ATOMIC_CAS) { if (n < 3) FAILG("'%s' takes more arguments", s); expected = at_pointer(read_value(g, a[1])); c = read_value(g, expected).r[0]; v = cast(g, a[2], t, false).r[0]; }
+      if (op == GX_ATOMIC_CAS) { if (n < 3) FAILG("'%s' takes more arguments", s); Val at = read_value(g, a[1]); if (at.type->kind != MT_POINTER || !same(at.type->of, t)) FAILG("'%s' takes a pointer to the expected number", s); expected = at_pointer(g, at); c = read_value(g, expected).r[0]; v = cast(g, a[2], t, false).r[0]; }
       else if (op != GX_ATOMIC_LOAD) { if (n < 2) FAILG("'%s' takes more arguments", s); v = cast(g, a[1], t, false).r[0]; }
       int d = apxg_slots(g->p, 1);
       apxg_emit(g->p, (GxInst){.op = GX_ATOMIC, .d = d, .a = p.r[0], .b = v, .c = c, .i = op});
@@ -1453,7 +1558,7 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
   if ((IS("sincos") || IS("modf") || IS("frexp")) && n == 2) {
     MtType *t = real_of(g, a[0].type);
     a[0] = cast(g, a[0], t, false);
-    Val second = a[1].type->kind == MT_POINTER ? at_pointer(read_value(g, a[1])) : a[1];
+    Val second = a[1].type->kind == MT_POINTER ? at_pointer(g, read_value(g, a[1])) : a[1];
     if (IS("frexp")) {  // the exponent is in the bits; what is too small for a normal number is made larger first
       Val f = columns(g, t), whole = columns(g, t->kind == MT_VECTOR ? vector(g->l, T(g, MT_INT), t->n) : T(g, MT_INT));
       for (int k = 0; k < t->nflat; k++) {
@@ -1507,11 +1612,15 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
     return true;
   }
   bool packs_in = !strncmp(s, "pack_float_to_", 14) || !strncmp(s, "pack_half_to_", 13);
+  if ((packs_in || !strncmp(s, "unpack_", 7)) && n != 1) return false;
+  if (packs_in) a[0] = cast(g, a[0], real_of(g, a[0].type), false);
+  else if (!strncmp(s, "unpack_", 7)) { if (!scalar(a[0].type)) FAILG("'%s' takes one number", s); a[0] = cast(g, a[0], T(g, MT_UINT), false); }
   if (packs_in || !strncmp(s, "unpack_", 7)) {  // colours whose parts have several sizes, and those with sRGB's curve
     static const struct { const char *in, *out; uint8_t parts, bits[4], at[4]; bool srgb; } mixed[] = {{"srgb_unorm4x8", "unorm4x8_srgb", 4, {8, 8, 8, 8}, {0, 8, 16, 24}, true}, {"unorm10a2", "unorm10a2", 4, {10, 10, 10, 2}, {0, 10, 20, 30}, false},
         {"unorm565", "unorm565", 3, {5, 6, 5}, {0, 5, 11}, false}};
     const char *kind = packs_in ? s + (s[5] == 'f' ? 14 : 13) : s + 7;
     for (int k = 0; k < 3; k++) if (packs_in ? !strcmp(kind, mixed[k].in) : !strncmp(kind, mixed[k].out, strlen(mixed[k].out)) && !strncmp(kind + strlen(mixed[k].out), "_to_", 4)) {
+      if (packs_in && a[0].type->nflat != mixed[k].parts) FAILG("'%s' takes a vector of %d", s, mixed[k].parts);
       Val v = columns(g, vector(g->l, T(g, strstr(s, "_to_half") ? MT_HALF : MT_FLOAT), mixed[k].parts));
       int all = num(g, 0);
       for (int c = 0; c < mixed[k].parts; c++) {
@@ -1534,7 +1643,8 @@ static bool builtin(G *g, const Token *name, Val *a, int n, Val *out) {
   static const struct { const char *name; int bits, bias; bool is_signed, normal; } packs[] = {{"unorm4x8", 8, 0, false, true}, {"snorm4x8", 8, 0, true, true}, {"unorm2x16", 16, 0, false, true}, {"snorm2x16", 16, 0, true, true}};
   if (packs_in) for (int k = 0; k < 4; k++) if (!strcmp(s + (s[5] == 'f' ? 14 : 13), packs[k].name)) {
     int r = num(g, 0), max = packs[k].is_signed ? (1 << (packs[k].bits - 1)) - 1 : (1 << packs[k].bits) - 1;
-    for (int c = 0; c < 32 / packs[k].bits && c < a[0].type->nflat; c++) {
+    if (a[0].type->nflat != 32 / packs[k].bits) FAILG("'%s' takes a vector of %d", s, 32 / packs[k].bits);
+    for (int c = 0; c < 32 / packs[k].bits; c++) {
       int x = op2(g, GX_FMIN, op2(g, GX_FMAX, a[0].r[c], fnum(g, packs[k].is_signed ? -1 : 0)), fnum(g, 1));
       x = op_i(g, GX_F2S, op1(g, GX_FRINT, op2(g, GX_FMUL, x, fnum(g, (float)max))), -1, -1, 32);
       r = op2(g, GX_IOR, r, op2(g, GX_SHL, op2(g, GX_IAND, x, num(g, (1u << packs[k].bits) - 1)), num(g, (uint32_t)(c * packs[k].bits))));
@@ -1580,9 +1690,7 @@ static Val texture_call(G *g, Val t, const Token *name, Val *a, int n) {
     o.kind = GX_TEX_SIZE;
     o.level = n ? cast(g, a[0], u, false).r[0] : num(g, 0);
     if (q < 4) o.value[q] = d; else if (q == 4) o.levels = d; else o.samples = d;
-    if (g->p->ntexops == g->p->cap_texops) g->p->texops = realloc(g->p->texops, sizeof o * (size_t)(g->p->cap_texops = g->p->cap_texops * 2 + 8));
-    g->p->texops[g->p->ntexops++] = o;
-    apxg_emit(g->p, (GxInst){.op = GX_TEX, .i = g->p->ntexops - 1});
+    apxg_emit(g->p, (GxInst){.op = GX_TEX, .i = apxg_texop(g->p, o)});
     return one(g, u, d);
   }
   if (IS("fence")) return nothing(g);
@@ -1625,9 +1733,7 @@ static Val texture_call(G *g, Val t, const Token *name, Val *a, int n) {
   } else FAILG("no member named '%s' in this texture", s);
   Val out = o.kind == GX_TEX_WRITE ? nothing(g) : fresh(g, x->depth && o.kind != GX_TEX_GATHER && !compares ? e : o.kind == GX_TEX_COMPARE ? e : vector(g->l, e, 4));
   if (o.kind != GX_TEX_WRITE) for (int q = 0; q < out.type->nflat; q++) o.value[q] = out.r[q];
-  if (g->p->ntexops == g->p->cap_texops) g->p->texops = realloc(g->p->texops, sizeof o * (size_t)(g->p->cap_texops = g->p->cap_texops * 2 + 8));
-  g->p->texops[g->p->ntexops++] = o;
-  apxg_emit(g->p, (GxInst){.op = GX_TEX, .i = g->p->ntexops - 1});
+  apxg_emit(g->p, (GxInst){.op = GX_TEX, .i = apxg_texop(g->p, o)});
   return out;
 }
 
@@ -1685,7 +1791,7 @@ static Val global_value(G *g, const Global *v) {
   g->nvars = nvars;
   if (to.where == V_COLUMNS || v->type->nflat == 0) return to;
   // An array of constants becomes memory of the program: the stores are looked at and taken back.
-  uint8_t *bytes = calloc(1, v->type->size);
+  uint8_t *bytes = brief(l, v->type->size);
   bool plain = g->p->nblocks == blocks;
   for (int k = first; k < g->p->ninsts && plain; k++) {
     const GxInst *i = &g->p->insts[k];
@@ -1693,7 +1799,10 @@ static Val global_value(G *g, const Global *v) {
     uint32_t bits;
     if (i->a != to.address || !known(g, i->b, &bits) || i->op == GX_ST64) { plain = false; break; }
     if (i->op == GX_STH) { float f; memcpy(&f, &bits, 4); bits = apxg_float_to_half(f); }
-    memcpy(bytes + i->i - to.offset, &bits, i->op == GX_ST8 ? 1 : i->op == GX_ST32 ? 4 : 2);
+    size_t width = i->op == GX_ST8 ? 1 : i->op == GX_ST32 ? 4 : 2;
+    int64_t place = (int64_t)i->i - to.offset;
+    if (place < 0 || (uint64_t)place + width > v->type->size) { plain = false; break; }
+    memcpy(bytes + place, &bits, width);
   }
   (void)slots;
   if (plain) {
@@ -1701,16 +1810,17 @@ static Val global_value(G *g, const Global *v) {
     const void *at = apxg_data(g->p, bytes, v->type->size);
     to.address = apxg_constant64(g->p, (uintptr_t)at);
   }
-  free(bytes);
   to.assignable = false;
   to.space = 2;
   return to;
 }
 static MtType *template_argument(G *g) { expect(g->l, "<"); MtType *t = parse_type(g->l, true); if (!close_angle(g->l)) expect(g->l, ">"); return t; }
 
+static Val enumerator(G *g, const Enumerator *e) { return one(g, e->type, is_wide(e->type) ? apxg_constant64(g->p, (uint64_t)e->value) : num(g, (uint32_t)e->value)); }
 static Val primary(G *g) {
   L *l = g->l;
   Token *t = tok(l);
+  spend(l, 20 + g->nvars + l->nenums + l->nglobals + l->nfuncs);
   if (t->kind == T_INT) {
     l->at++;
     if (t->suffix == 'l' || t->suffix == 'L') return one(g, T(g, t->suffix == 'L' ? MT_ULONG : MT_LONG), apxg_constant64(g->p, t->whole));
@@ -1739,10 +1849,12 @@ static Val primary(G *g) {
     expect(l, "(");
     Val v = read_value(g, expression(g));
     expect(l, ")");
-    if (v.type->size != to->size && !(v.type->nflat == to->nflat)) FAILG("as_type: '%s' and '%s' have not the same size", say(v.type), say(to));
     if (same(v.type, to)) return v;
-    Val o = columns(g, to);
     const MtType *a = element(v.type), *b = element(to);
+#define PLAIN(e) (scalar(e) || (e)->kind == MT_POINTER)
+    if (!PLAIN(a) || !PLAIN(b)) FAILG("as_type from '%s' to '%s' is not supported", say(v.type), say(to));
+    if (a->size == b->size ? v.type->nflat != to->nflat : v.type->size != to->size) FAILG("as_type: '%s' and '%s' have not the same size", say(v.type), say(to));
+    Val o = columns(g, to);
     if (a->size == b->size) {
       for (int k = 0; k < to->nflat; k++) {
         int r = v.r[k];
@@ -1770,10 +1882,10 @@ static Val primary(G *g) {
   if (!is(peek(l, 1), "::")) {
     for (int k = g->nvars - 1; k >= 0; k--) if (is(t, g->vars[k].name)) { l->at++; return g->vars[k].v; }
   }
-  for (int k = l->nenums - 1; k >= 0; k--) if (is(t, l->enums[k].name)) { l->at++; return one(g, l->enums[k].type, num(g, (uint32_t)l->enums[k].value)); }
+  for (int k = l->nenums - 1; k >= 0; k--) if (is(t, l->enums[k].name)) { l->at++; return enumerator(g, &l->enums[k]); }
   if (is(peek(l, 1), "::")) {
     Token *w = peek(l, 2);
-    for (int k = l->nenums - 1; k >= 0; k--) if (is(w, l->enums[k].name)) { l->at += 3; return one(g, l->enums[k].type, num(g, (uint32_t)l->enums[k].value)); }
+    for (int k = l->nenums - 1; k >= 0; k--) if (is(w, l->enums[k].name)) { l->at += 3; return enumerator(g, &l->enums[k]); }
     if (is(t, "component")) { l->at += 3; Val v = {.type = T(g, MT_VOID), .where = V_OPTION, .option = 'o'}; v.more[0] = is(w, "y") ? 1 : is(w, "z") ? 2 : is(w, "w") ? 3 : 0; return v; }
     if (is(t, "mem_flags") || is(t, "memory_order") || is(t, "memory_scope")) { l->at += 3; return one(g, T(g, MT_INT), num(g, 0)); }
     if (is(t, "numeric_limits")) FAILG("numeric_limits is not supported");
@@ -1791,8 +1903,8 @@ static Val primary(G *g) {
   int from = l->at;
   MtType *made = one_type(l);
   if (made) {
-    if (is(tok(l), "{")) { Val v = holds_array(made) ? in_memory(g, made) : fresh(g, unpacked(l, made)); v.assignable = true; if (made->kind == MT_VECTOR || made->kind == MT_MATRIX || scalar(made)) { Val a[16]; int n = 0; l->at++; while (!accept(l, "}")) { if (n == 16) FAILG("too many values"); a[n++] = assignment(g); if (!accept(l, ",")) { expect(l, "}"); break; } } return construct(g, made, a, n); } fill_from_braces(g, v); return v; }
-    if (accept(l, "(")) { Val a[16]; int n = arguments(g, a, 16); return construct(g, made, a, n); }
+    if (is(tok(l), "{")) { Val v = holds_array(made) ? in_memory(g, made) : fresh(g, unpacked(l, made)); v.assignable = true; if (made->kind == MT_VECTOR || made->kind == MT_MATRIX || scalar(made)) { Val *a = brief(l, sizeof *a * 16); int n = 0; l->at++; while (!accept(l, "}")) { if (n == 16) FAILG("too many values"); a[n++] = assignment(g); if (!accept(l, ",")) { expect(l, "}"); break; } } return construct(g, made, a, n); } fill_from_braces(g, v); return v; }
+    if (accept(l, "(")) { Val *a = brief(l, sizeof *a * 16); int n = arguments(g, a, 16); return construct(g, made, a, n); }
     FAILG("unexpected type name '%.*s'", l->tokens.t[from].len, l->tokens.t[from].at);
   }
   l->at++;
@@ -1810,7 +1922,7 @@ static Val primary(G *g) {
     bool own = false;
     for (int k = 0; k < l->nfuncs; k++) own |= is(t, l->funcs[k].name);
     if (kind && !own) return option(g, kind);
-    Val a[24];
+    Val *a = brief(l, sizeof *a * 24);  // not on the stack, as calls lie within calls
     int n = arguments(g, a, 24);
     Val out;
     if (own) return call_function(g, t, a, n);
@@ -1829,7 +1941,7 @@ static Val postfix(G *g) {
   for (;;) {
     if (accept(l, "[")) { Val i = expression(g); expect(l, "]"); v = index_value(g, v, i); }
     else if (is(tok(l), ".") || is(tok(l), "->")) {
-      if (accept(l, "->")) { v = read_value(g, v); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); v = at_pointer(v); }
+      if (accept(l, "->")) { v = read_value(g, v); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); v = at_pointer(g, v); }
       else l->at++;
       Token *name = tok(l);
       if (name->kind != T_NAME) FAILG("expected a member");
@@ -1842,7 +1954,7 @@ static Val postfix(G *g) {
         v = call_function(g, &whole, a, n);
         continue;
       }
-      if (v.type->kind == MT_TEXTURE && accept(l, "(")) { Val a[12]; int n = arguments(g, a, 12); v = texture_call(g, v, name, a, n); }
+      if (v.type->kind == MT_TEXTURE && accept(l, "(")) { Val *a = brief(l, sizeof *a * 12); int n = arguments(g, a, 12); v = texture_call(g, v, name, a, n); }
       else if (v.type->kind == MT_ARRAY && is(name, "size") && accept(l, "(")) { expect(l, ")"); v = one(g, T(g, MT_UINT), num(g, v.type->count)); }
       else { l->at--; v = member(g, v, name); l->at++; }
     } else if (is(tok(l), "++") || is(tok(l), "--")) {
@@ -1856,7 +1968,9 @@ static Val postfix(G *g) {
     } else return v;
   }
 }
-static Val unary(G *g) {
+static Val unary_(G *g);
+static Val unary(G *g) { deeper(g->l); Val v = unary_(g); g->l->deep--; return v; }
+static Val unary_(G *g) {
   L *l = g->l;
   Token *t = tok(l);
   if (is(t, "+")) { l->at++; return read_value(g, unary(g)); }
@@ -1872,7 +1986,7 @@ static Val unary(G *g) {
     for (int k = 0; k < v.type->nflat; k++) o.r[k] = is(t, "-") ? real(e) ? op1(g, GX_FNEG, v.r[k]) : is_wide(e) ? wide_op(g, GX_LSUB, apxg_constant64(g->p, 0), v.r[k], 0, 0) : narrow(g, op1(g, GX_INEG, v.r[k]), e) : is_wide(e) ? wide_op(g, GX_LXOR, v.r[k], apxg_constant64(g->p, ~0ull), 0, 0) : narrow(g, op1(g, GX_INOT, v.r[k]), e);
     return o;
   }
-  if (is(t, "*")) { l->at++; Val v = unary(g); v = read_value(g, cast(g, v, v.type, false)); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); return at_pointer(v); }
+  if (is(t, "*")) { l->at++; Val v = unary(g); v = read_value(g, cast(g, v, v.type, false)); if (v.type->kind != MT_POINTER) FAILG("'%s' is not a pointer", say(v.type)); return at_pointer(g, v); }
   if (is(t, "&")) { l->at++; return address_value(g, unary(g)); }
   if (is(t, "++") || is(t, "--")) {
     l->at++;
@@ -1896,6 +2010,7 @@ static void skip_balanced(L *l) {  // from an opening bracket to behind its end
   int deep = 0;
   do {
     Token *t = tok(l);
+    spend(l, 5);
     if (t->kind == T_END) wrong(l, t, "a bracket is not closed");
     if (is(t, "(") || is(t, "{") || is(t, "[")) deep++;
     if (is(t, "[[")) deep += 2;
@@ -1935,10 +2050,9 @@ static void sampler_variable(G *g, const char *name) {  // constexpr sampler s(.
     accept(l, ",");
   }
   GxProgram *p = g->p;
-  if (p->nsamplers == p->cap_samplers) p->samplers = realloc(p->samplers, sizeof s * (size_t)(p->cap_samplers = p->cap_samplers * 2 + 4));
-  p->samplers[p->nsamplers++] = s;
+  work(g);
   Val v = one(g, T(g, MT_SAMPLER), apxg_slots(p, 2));
-  apxg_bind(p, GX_IN_SAMPLER_CONSTANT, (uint32_t)p->nsamplers - 1, 0, GX_UINT, v.r[0]);
+  apxg_bind(p, GX_IN_SAMPLER_CONSTANT, (uint32_t)apxg_sampler(p, s), 0, GX_UINT, v.r[0]);
   declare(g, name, v);
 }
 static bool declaration(G *g) {
@@ -1972,6 +2086,7 @@ static bool declaration(G *g) {
     else if (t->kind == MT_POINTER && t->reference) { expect(l, "="); declare(g, name, assignment(g)); }
     else if (q.n && q.space == 3 && t->kind != MT_POINTER) {  // shared by the threads of a group
       uint32_t at = (g->p->threadgroup_bytes + 15) & ~15u;
+      if ((uint64_t)at + t->size > GX_MAX_OWN) FAILG("more than 1 MB of memory for a group of threads");
       g->p->threadgroup_bytes = at + t->size;
       Val v = {.type = t, .where = V_MEMORY, .address = apxg_slots(g->p, 2), .assignable = true, .space = 3};
       apxg_bind(g->p, GX_IN_THREADGROUP, 256 + at, 0, GX_UINT, v.address);
@@ -1980,7 +2095,7 @@ static bool declaration(G *g) {
       if (t->kind == MT_ARRAY && !t->count) {  // the values say how many
         if (!is(tok(l), "=")) FAILG("the size of the array '%s' is missing", name);
         int back = l->at++, n = 0, deep = 0;
-        for (; tok(l)->kind != T_END; l->at++) { Token *w = tok(l); if (is(w, "{") || is(w, "(") || is(w, "[")) { if (deep++ == 0) n = 1; } else if (is(w, "}") || is(w, ")") || is(w, "]")) { if (!--deep) break; } else if (deep == 1 && is(w, ",") && !is(peek(l, 1), "}")) n++; }
+        for (; tok(l)->kind != T_END; l->at++) { Token *w = tok(l); spend(l, 5); if (is(w, "{") || is(w, "(") || is(w, "[")) { if (deep++ == 0) n = 1; } else if (is(w, "}") || is(w, ")") || is(w, "]")) { if (!--deep) break; } else if (deep == 1 && is(w, ",") && !is(peek(l, 1), "}")) n++; }
         l->at = back;
         t = type(l, (MtType){.kind = MT_ARRAY, .of = t->of, .count = (uint32_t)n});
       }
@@ -1995,7 +2110,7 @@ static bool declaration(G *g) {
           for (int k = 0; fixed && k < t->nflat; k++) fixed = !is_wide(t->flat[k].type) && known(g, x.r[k], &bits);
           if (fixed) v = x; else assign(g, v, x);  // a constant stays one, for the sizes of arrays
         }
-      } else if (accept(l, "(")) { Val a[16]; int n = arguments(g, a, 16); assign(g, v, construct(g, t, a, n)); }
+      } else if (accept(l, "(")) { Val *a = brief(l, sizeof *a * 16); int n = arguments(g, a, 16); assign(g, v, construct(g, t, a, n)); }
       else if (is(tok(l), "{")) fill_from_braces(g, v);
       if (q.constant) v.assignable = false;
       declare(g, name, v);
@@ -2012,7 +2127,9 @@ static void body_of_loop(G *g) {
   statement(g);
   g->in_loop = a, g->in_switch = b;
 }
-static void statement(G *g) {
+static void statement_(G *g);
+static void statement(G *g) { deeper(g->l); work(g); statement_(g); g->l->deep--; }
+static void statement_(G *g) {
   L *l = g->l;
   Token *t = tok(l);
   int vars = g->nvars;
@@ -2031,7 +2148,7 @@ static void statement(G *g) {
     int over = -1;
     if (is(tok(l), "else")) over = jump(g);
     int other = target(g);
-    if (accept(l, "else")) { statement(g); g->p->insts[over].i = target(g); }
+    if (accept(l, "else")) { statement(g); aim(g, over, target(g)); }
     g->p->insts[b].i = then, g->p->insts[b].b = other;
     return;
   }
@@ -2041,10 +2158,10 @@ static void statement(G *g) {
     expect(l, "(");
     int b = branch(g, truth(g, expression(g)));
     expect(l, ")");
-    g->p->insts[b].i = target(g);
+    aim(g, b, target(g));
     body_of_loop(g);
     land(g, &g->continues, continues, top);
-    g->p->insts[jump(g)].i = top;
+    aim(g, jump(g), top);
     int end = target(g);
     g->p->insts[b].b = end;
     land(g, &g->breaks, breaks, end);
@@ -2074,7 +2191,7 @@ static void statement(G *g) {
     if (!is(tok(l), ";")) b = branch(g, truth(g, expression(g)));
     expect(l, ";");
     int step = l->at, deep = 0;
-    while (!(is(tok(l), ")") && !deep)) { if (tok(l)->kind == T_END) FAILG("expected ')'"); if (is(tok(l), "(")) deep++; if (is(tok(l), ")")) deep--; l->at++; }
+    while (!(is(tok(l), ")") && !deep)) { spend(l, 5); if (tok(l)->kind == T_END) FAILG("expected ')'"); if (is(tok(l), "(")) deep++; if (is(tok(l), ")")) deep--; l->at++; }
     l->at++;
     int body = target(g);
     body_of_loop(g);
@@ -2083,7 +2200,7 @@ static void statement(G *g) {
     l->at = step;
     if (!is(tok(l), ")")) expression(g);
     l->at = after;
-    g->p->insts[jump(g)].i = top;
+    aim(g, jump(g), top);
     int end = target(g);
     if (b >= 0) g->p->insts[b].i = body, g->p->insts[b].b = end;
     land(g, &g->breaks, breaks, end);
@@ -2100,11 +2217,12 @@ static void statement(G *g) {
     expect(l, ")");
     // First the comparisons, for which the body is looked through; then the body in one piece.
     int start = l->at, ncases = 0, deep = 0;
-    struct { int at, branch; } cases[128];
+    struct { int at, branch; } *cases = brief(l, sizeof *cases * 128);
     if (!is(tok(l), "{")) FAILG("expected '{'");
     int fallback = -1;
     for (l->at = start; tok(l)->kind != T_END; l->at++) {
       Token *w = tok(l);
+      spend(l, 5);
       if (is(w, "{")) deep++;
       if (is(w, "}") && !--deep) break;
       if (is(w, "switch") && deep) { while (!is(tok(l), "{") && tok(l)->kind != T_END) l->at++; skip_balanced(l); l->at--; continue; }
@@ -2114,7 +2232,8 @@ static void statement(G *g) {
         cases[ncases].at = l->at++;
         int hit = op2(g, GX_IEQ, x, cast(g, ternary(g), v.type, false).r[0]);
         cases[ncases].branch = branch(g, hit);
-        g->p->insts[cases[ncases].branch].b = target(g);
+        int next = target(g);
+        g->p->insts[cases[ncases].branch].b = next;
         ncases++;
         l->at--;
       }
@@ -2126,7 +2245,7 @@ static void statement(G *g) {
     g->in_switch = true;
     while (!accept(l, "}")) {
       if (is(tok(l), "case")) {
-        for (int k = 0; k < ncases; k++) if (cases[k].at == l->at) g->p->insts[cases[k].branch].i = target(g);
+        for (int k = 0; k < ncases; k++) if (cases[k].at == l->at) aim(g, cases[k].branch, target(g));
         l->at++;
         ternary(g);
         expect(l, ":");
@@ -2189,6 +2308,7 @@ static int parameters(L *l, Param *out, int cap) {  // after "("
   return n;
 }
 static void find_taken(G *g, int from, int to) {  // names behind an & that stands alone
+  spend(g->l, 2 * (int64_t)(to - from));
   Token *t = g->l->tokens.t;
   for (int k = from + 1; k < to; k++) if (is(&t[k], "&") && t[k + 1].kind == T_NAME) {
     const Token *before = &t[k - 1];
@@ -2229,7 +2349,8 @@ static int fits(G *g, const MtType *want, const Val *given, bool reference) {  /
 static Val call_function(G *g, const Token *name, Val *a, int n) {
   L *l = g->l;
   int back = l->at, best = -1, best_cost = 1 << 20;
-  Param params[24];
+  Param *params = brief(l, sizeof *params * 24);
+  spend(l, l->nfuncs);
   for (int k = 0; k < l->nfuncs; k++) if (is(name, l->funcs[k].name)) {
     l->at = l->funcs[k].params;
     int np = parameters(l, params, 24), cost = 0;
@@ -2238,17 +2359,17 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
   }
   l->at = back;
   if (best < 0) wrong(l, name, "no matching function for call to '%.*s'", name->len, name->at);
-  if (g->depth > 40) wrong(l, name, "'%.*s' calls itself, which the language does not allow", name->len, name->at);
-  const Func *f = &l->funcs[best];
+  Func *f = &l->funcs[best];
+  if (f->open) wrong(l, name, "'%.*s' calls itself, which the language does not allow", name->len, name->at);
   l->at = f->params;
   parameters(l, params, 24);
   int vars = g->nvars, taken = g->ntaken;
   g->ntaken = 0;
-  const char *taken_names[64];
-  int taken_lens[64];
-  memcpy(taken_names, g->taken, sizeof taken_names), memcpy(taken_lens, g->taken_len, sizeof taken_lens);
+  const char **taken_names = brief(l, sizeof g->taken);
+  int *taken_lens = brief(l, sizeof g->taken_len);
+  memcpy(taken_names, g->taken, sizeof g->taken), memcpy(taken_lens, g->taken_len, sizeof g->taken_len);
   find_taken(g, f->body, f->end);
-  Val given[24];
+  Val *given = brief(l, sizeof *given * 24);
   for (int k = 0; k < n; k++) {
     if (params[k].m.type->reference) { given[k] = a[k]; if (params[k].q.constant) given[k].assignable = false; continue; }
     Val from = cast(g, a[k], params[k].m.type, false);
@@ -2262,32 +2383,33 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
   for (int k = 0; k < n; k++) declare(g, params[k].m.name, given[k]);
   l->at = f->begin;
   MtType *returns = parse_type(l, true);
-  g->depth++;
+  f->open = true;
   Val out = run_body(g, f, returns);
-  g->depth--;
+  f->open = false;
   g->vars = mine, g->nvars = vars, g->cap_vars = cap;
   g->ntaken = taken;
-  memcpy(g->taken, taken_names, sizeof taken_names), memcpy(g->taken_len, taken_lens, sizeof taken_lens);
+  memcpy(g->taken, taken_names, sizeof g->taken), memcpy(g->taken_len, taken_lens, sizeof g->taken_len);
   l->at = back;
   return out;
 }
 
 // ---- The whole source ----
+static void skip_line(L *l) { while (!accept(l, ";")) { if (tok(l)->kind == T_END) wrong(l, tok(l), "expected ';'"); l->at++; } }
 static void top_level(L *l) {
   while (tok(l)->kind != T_END) {
     Token *t = tok(l);
     if (accept(l, ";")) continue;
     if (accept(l, "using")) {
-      if (accept(l, "namespace")) { while (!accept(l, ";")) l->at++; continue; }
+      if (accept(l, "namespace")) { skip_line(l); continue; }
       Alias a;
       word(l, a.name, sizeof a.name);
-      if (!accept(l, "=")) { while (!accept(l, ";")) l->at++; continue; }
+      if (!accept(l, "=")) { skip_line(l); continue; }
       a.type = parse_type(l, true);
       *GROW(l, l->aliases, l->naliases) = a;
       expect(l, ";");
       continue;
     }
-    if (is(t, "static_assert")) { while (!accept(l, ";")) l->at++; continue; }
+    if (is(t, "static_assert")) { skip_line(l); continue; }
     if (is(t, "template")) wrong(l, t, "templates are not supported");
     if (is(t, "namespace")) wrong(l, t, "a namespace of the source's own is not supported");
     if (is(t, "class") || is(t, "union")) wrong(l, t, "'%.*s' is not supported", t->len, t->at);
@@ -2298,6 +2420,7 @@ static void top_level(L *l) {
       Alias a = {.type = basic(l, MT_INT)};
       if (tok(l)->kind == T_NAME) word(l, a.name, sizeof a.name);
       if (accept(l, ":")) a.type = parse_type(l, true);
+      if (!scalar(a.type) || real(a.type)) wrong(l, tok(l), "an enum of the type '%s'", say(a.type));
       if (a.name[0]) *GROW(l, l->aliases, l->naliases) = a;
       expect(l, "{");
       for (int64_t next = 0; !accept(l, "}"); next++) {
@@ -2377,6 +2500,7 @@ static void top_level(L *l) {
       MtMember m = {.index = -1};
       attributes(l, &m);
       if (!strcmp(m.role, "function_constant")) {
+        if (!scalar(element(v.type)) || v.type->kind == MT_MATRIX || is_wide(element(v.type))) wrong(l, tok(l), "a function constant of the type '%s' is not supported", say(v.type));
         MtConstant c = {.type = v.type, .index = m.index, .required = true};
         snprintf(c.name, sizeof c.name, "%s", v.name);
         v.constant = l->nconstants;
@@ -2409,10 +2533,13 @@ static const struct { const char *name; int stage; GxRole role; int index; } giv
     {"render_target_array_index", 2, GX_IN_LAYER, 0}, {"color", 2, GX_IN_COLOR, -1}, {"thread_position_in_grid", 3, GX_IN_THREAD_POSITION, 0}, {"thread_position_in_threadgroup", 3, GX_IN_THREAD_IN_GROUP, 0},
     {"thread_index_in_threadgroup", 3, GX_IN_THREAD_INDEX, 0}, {"threadgroup_position_in_grid", 3, GX_IN_GROUP_POSITION, 0}, {"threads_per_grid", 3, GX_IN_GRID_SIZE, 0}, {"threads_per_threadgroup", 3, GX_IN_GROUP_SIZE, 1},
     {"dispatch_threads_per_threadgroup", 3, GX_IN_GROUP_SIZE, 0}, {"threadgroups_per_grid", 3, GX_IN_GROUP_COUNT, 0}};
+static void few(G *g, const MtMember *m, const MtType *t) {  // stages take and give numbers and vectors, not matrices and arrays
+  if (!scalar(element((MtType *)t)) || t->kind == MT_MATRIX) wrong(g->l, tok(g->l), "[[%s]] of type '%s' is not supported", m->role, say(t));
+}
 static bool bring(G *g, const MtMember *m, Val v) {  // a value that the device gives
   for (size_t k = 0; k < sizeof given / sizeof *given; k++) if (given[k].stage == g->stage && !strcmp(given[k].name, m->role)) {
     MtType *e = element(v.type);
-    if (!scalar(e)) wrong(g->l, tok(g->l), "[[%s]] of type '%s' is not supported", m->role, say(v.type));
+    few(g, m, v.type);
     bool whole = given[k].role != GX_IN_POSITION && given[k].role != GX_IN_POINT_COORD && given[k].role != GX_IN_COLOR;
     for (int c = 0; c < v.type->nflat; c++) {
       if (is_wide(e)) { int r = apxg_slots(g->p, 1); apxg_bind(g->p, given[k].role, (uint32_t)(given[k].index < 0 ? m->index : given[k].index), c, GX_UINT, r); apxg_emit(g->p, (GxInst){.op = GX_ZEXT64, .d = v.r[c], .a = r}); continue; }
@@ -2429,6 +2556,8 @@ static void leave(G *g, const MtMember *m, Val v) {  // a number that the functi
   for (size_t k = 0; k < sizeof gives / sizeof *gives; k++) if (gives[k].stage == g->stage && !strcmp(gives[k].name, m->role)) role = gives[k].role;
   if (role < 0 && g->stage == 2) wrong(g->l, tok(g->l), "the output '%s' of a fragment function has no attribute that is known", m->name);
   if (role < 0) role = GX_OUT_VARYING;
+  if (role == GX_OUT_CLIP) { if (v.type->nflat > 8 || !real(v.type->kind == MT_ARRAY ? v.type->of : v.type)) wrong(g->l, tok(g->l), "[[clip_distance]] of type '%s' is not supported", say(v.type)); }
+  else if (role != GX_OUT_VARYING) few(g, m, v.type);
   v = read_value(g, v);
   for (int c = 0; c < v.type->nflat; c++) {
     int r = v.r[c];
@@ -2460,7 +2589,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
   L *l = g->l;
   g->stage = f->stage;
   l->at = f->params;
-  Param params[64];
+  Param *params = brief(l, sizeof *params * 64);
   int n = parameters(l, params, 64), next[3] = {0, 0, 0};
   bool taken[3][160] = {{0}};
   find_taken(g, f->body, f->end);
@@ -2502,15 +2631,16 @@ static void entry(G *g, const Func *f, MtFunction *info) {
       apxg_bind(g->p, GX_IN_THREADGROUP, (uint32_t)q->m.index, 0, GX_UINT, v.r[0]);
       snprintf(q->m.role, sizeof q->m.role, "threadgroup");
       *GROW(l, arguments, narguments) = told(l, q->m, q->q.constant, 0);
-      declare(g, q->m.name, t->reference ? at_pointer(v) : v);
+      declare(g, q->m.name, t->reference ? at_pointer(g, v) : v);
       continue;
     }
     if (what == MT_POINTER || what == MT_TEXTURE || what == MT_SAMPLER) {
       int kind = what == MT_POINTER ? 0 : what == MT_TEXTURE ? 1 : 2, count = many ? (int)t->count : 1;
+      if (many && t->count > 128) wrong(l, tok(l), "the argument '%s' has more textures or samplers than there can be", q->m.name);
       static const char *const roles[] = {"buffer", "texture", "sampler"};
       static const GxRole bind[] = {GX_IN_BUFFER, GX_IN_TEXTURE, GX_IN_SAMPLER};
       if (q->m.role[0] && strcmp(q->m.role, roles[kind])) wrong(l, tok(l), "[[%s]] of the argument '%s' is not supported", q->m.role, q->m.name);
-      if (q->m.index < 0) { while (taken[kind][next[kind]]) next[kind]++; q->m.index = next[kind]; for (int c = 0; c < count; c++) taken[kind][next[kind]++] = true; }
+      if (q->m.index < 0) { while (next[kind] < 160 && taken[kind][next[kind]]) next[kind]++; if (next[kind] + count > 160) wrong(l, tok(l), "more [[%s]] arguments than there can be, at '%s'", roles[kind], q->m.name); q->m.index = next[kind]; for (int c = 0; c < count; c++) taken[kind][next[kind]++] = true; }
       snprintf(q->m.role, sizeof q->m.role, "%s", roles[kind]);
       bool off = switched_off(g, &q->m);
       Val v = columns(g, t);
@@ -2520,7 +2650,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
         else apxg_bind(g->p, bind[kind], (uint32_t)(q->m.index + c), 0, GX_UINT, v.r[c]);
       }
       if (!off) *GROW(l, arguments, narguments) = told(l, q->m, q->q.constant, 0);
-      declare(g, q->m.name, t->reference ? at_pointer(v) : v);
+      declare(g, q->m.name, t->reference ? at_pointer(g, v) : v);
       continue;
     }
     if (!strcmp(q->m.role, "stage_in")) {
@@ -2533,6 +2663,8 @@ static void entry(G *g, const Func *f, MtFunction *info) {
         first += w->type->nflat;
         if (f->stage != 2) {
           if (strcmp(w->role, "attribute")) wrong(l, tok(l), "the member '%s' of [[stage_in]] has no [[attribute(n)]]", w->name);
+          few(g, w, w->type);
+          if (is_wide(element(w->type))) wrong(l, tok(l), "[[attribute(%d)]] of type '%s' is not supported", w->index, say(w->type));
           for (int c = 0; c < w->type->nflat; c++) {
             int r = from.r[c];
             const MtType *e = w->type->flat[c].type;
@@ -2576,13 +2708,21 @@ static GxProgram *translate(L *l, MtFunction *info, const MtValue *values, int n
   const Func *f = NULL;
   for (int k = 0; k < l->nfuncs; k++) if (l->funcs[k].stage && l->funcs[k].body >= 0 && !strcmp(l->funcs[k].name, info->name)) f = &l->funcs[k];
   G *g = calloc(1, sizeof *g);
-  g->l = l, g->p = apxg_program(), g->values = values, g->nvalues = nvalues;
+  GxProgram *volatile p = g ? apxg_program() : NULL;
+  if (!p) { free(g); return NULL; }
+  g->l = l, g->p = p, g->values = values, g->nvalues = nvalues;
   l->now = g;
-  GxProgram *volatile p = g->p;
+  l->deep = 0, l->stack = __builtin_frame_address(0);
+  for (int k = 0; k < l->nfuncs; k++) l->funcs[k].open = false;
   if (setjmp(l->fail)) { apxg_program_free(p); p = NULL; }
-  else { entry(g, f, info); apxg_finish(p); }
+  else {
+    entry(g, f, info);
+    const char *bad = apxg_finish(p);
+    if (bad) wrong(l, &l->tokens.t[f->begin], "%s", bad);
+  }
   l->now = NULL;
   sweep(&l->scratch);
+  l->brief_bytes = 0;
   free(g);
   return p;
 }
@@ -2591,16 +2731,19 @@ void apxm_release(L *l) {
   if (!l || __atomic_sub_fetch(&l->references, 1, __ATOMIC_ACQ_REL)) return;
   sweep(&l->arena);
   sweep(&l->scratch);
+  apxg_program_free(l->loose);
   free(l->source); free(l->why);
   pthread_mutex_destroy(&l->lock);
   free(l);
 }
 L *apxm_compile(const char *source, const char *const *macros, int nmacros, char **why) {
   L *l = calloc(1, sizeof *l);
+  if (l) l->source = strdup(source);
+  if (!l || !l->source) { if (why) *why = strdup("no memory"); free(l); return NULL; }
   l->references = 1;
   pthread_mutex_init(&l->lock, NULL);
-  l->source = strdup(source);
-  bool ok = false;
+  volatile bool ok = false;
+  begin(l);
   if (!setjmp(l->fail)) {
     static const char *const own[] = {"__METAL_VERSION__", "310", "__METAL__", "1", "__METAL_IOS__", "1", "TARGET_OS_IPHONE", "1", "TARGET_OS_IOS", "1", "TARGET_OS_SIMULATOR", "0", "TARGET_OS_OSX", "0"};
     for (int k = 0; k < 14 + nmacros * 2; k += 2) {
@@ -2630,6 +2773,7 @@ int apxm_constants(const L *l, const MtConstant **out) { *out = l->constants; re
 GxProgram *apxm_program(L *l, const char *name, const MtValue *values, int nvalues, char **why) {
   GxProgram *p = NULL;
   pthread_mutex_lock(&l->lock);
+  begin(l);
   for (int k = 0; k < l->nfunctions; k++) if (!strcmp(l->functions[k].name, name)) { p = translate(l, &l->functions[k], values, nvalues); if (!p && why) *why = l->why ? strdup(l->why) : NULL; break; }
   pthread_mutex_unlock(&l->lock);
   return p;
@@ -2637,18 +2781,22 @@ GxProgram *apxm_program(L *l, const char *name, const MtValue *values, int nvalu
 bool apxm_library_function(GxProgram *p, const char *name, const MtNumbers *arguments, int n, MtKind *kind, int *result, int nresult, char **why) {
   L *l = calloc(1, sizeof *l);
   G *g = calloc(1, sizeof *g);
+  const int blocks = p->nblocks;
+  if (!l || !g || !*name) { free(l); free(g); return false; }
+  for (int k = 0; k < n; k++) if (k > 7 || arguments[k].n < 1 || arguments[k].n > 4) { free(l); free(g); return false; }
+  begin(l);
   Token word_ = {.kind = T_NAME, .at = name, .len = (int)strlen(name), .line = 1};
   l->tokens.t = &word_, l->tokens.n = 1;
   l->now = g, g->l = l, g->p = p;
   volatile bool ok = false;
   if (!setjmp(l->fail)) {
     Val a[8], out;
-    if (n > 8) n = 8;
     for (int k = 0; k < n; k++) {
       a[k] = columns(g, vector(l, T(g, arguments[k].kind), arguments[k].n));
       memcpy(a[k].r, arguments[k].r, sizeof(int) * (size_t)arguments[k].n);
     }
     if (builtin(g, &word_, a, n, &out)) {
+      if (p->nblocks != blocks) wrong(l, NULL, "the function %s", name);  // who calls this counts the blocks itself
       if (out.where != V_VOID) out = read_value(g, out);
       ok = out.type->nflat == nresult;
       if (ok && nresult) *kind = element(out.type)->kind, memcpy(result, out.r, sizeof(int) * (size_t)nresult);

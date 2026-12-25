@@ -1,3 +1,4 @@
+#import "IOSurface_Private.h"
 #import "QuartzCore_Private.h"
 #import <UIKit/UIView.h>
 #import <objc/runtime.h>
@@ -231,6 +232,7 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
   return done;
 }
 
+static IOSurface *showing(id contents) { return [contents isKindOfClass:IOSurface.class] ? contents : nil; }  // which counts who shows it
 @implementation CALayer
 + (BOOL)resolveInstanceMethod:(SEL)sel {
   if (self != [CALayer class] && addDynamicAccessor(self, sel)) return YES;
@@ -317,7 +319,7 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
     _borderColor = CGColorRetain(o->_borderColor);
     _shadowColor = CGColorRetain(o->_shadowColor);
     _shadowPath = CGPathRetain(o->_shadowPath);
-    _contents = o->_contents;
+    [showing(_contents = o->_contents) _apxShown:1];
     _contentsGravity = o->_contentsGravity;
     _name = o->_name;
     _minificationFilter = o->_minificationFilter;
@@ -352,6 +354,7 @@ static BOOL addDynamicAccessor(Class cls, SEL sel) {
   CGColorRelease(_borderColor);
   CGColorRelease(_shadowColor);
   CGPathRelease(_shadowPath);
+  [showing(_contents) _apxShown:-1];
   if (_backing) cairo_surface_destroy(_backing);
   if (_shadowCache) cairo_surface_destroy(_shadowCache);
   CGPathRelease(_shadowCachePath);
@@ -573,8 +576,13 @@ COLOR(shadowColor, ShadowColor)
   return CFBridgingRelease(ApxCGImageCreateWithSurface(_backing));  // what was drawn, which another layer may show too
 }
 - (void)setContents:(id)contents {
-  if (contents == _contents && !_backing) return;
+  if (contents == _contents && !_backing) {
+    if (showing(contents)) _needsDisplay = 0, ApxCASetDirty();  // its pixels may be others now. GUESS
+    return;
+  }
   id<CAAction> action = willChange(self, @"contents");
+  [showing(contents) _apxShown:1];
+  [showing(_contents) _apxShown:-1];
   _contents = contents;
   if (_backing) {
     cairo_surface_destroy(_backing);
@@ -1026,6 +1034,7 @@ void ApxCADisplayTree(CALayer *l) {
   int w = (int)ceil(_v.bounds.size.width * scale - 0.01), h = (int)ceil(_v.bounds.size.height * scale - 0.01);
   if (_backing) cairo_surface_destroy(_backing);
   _backing = NULL;
+  [showing(_contents) _apxShown:-1];
   _contents = nil;
   if (w <= 0 || h <= 0) return;
   if (w > 16384 || h > 16384) {

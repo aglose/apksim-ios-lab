@@ -85,4 +85,5 @@
 #import <UIKit/UIGravityBehavior.h>
 #import <UIKit/UIPushBehavior.h>
 #import <UIKit/UISnapBehavior.h>
+#import <UIKit/UITextAids.h>
 #endif

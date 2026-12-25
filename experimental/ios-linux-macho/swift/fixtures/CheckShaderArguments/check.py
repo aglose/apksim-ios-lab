@@ -3,7 +3,8 @@ import re
 
 
 def check(app):
-    app.wait_text("compiled")
+    older = "drawn without compile(as:), which came with iOS 18"
+    app.wait_for("the end of compile(as:)", lambda: app.find("compiled") or app.find(older))
     app.cmd("settle")
     app.shot("tiles")
     s = float(re.search(r"@([\d.]+)x", app.cmd("display"))[1])

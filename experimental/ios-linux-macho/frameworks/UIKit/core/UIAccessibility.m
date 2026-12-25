@@ -79,9 +79,9 @@ void UIAccessibilityPostNotification(UIAccessibilityNotifications notification, 
   });
 }
 id UIAccessibilityFocusedElement(NSString *identifier) { return nil; }
-// Everything is off, as on a phone out of its box.
+// Everything is off, as on a phone out of its box. The control command `voiceover on` says that VoiceOver runs; nobody speaks.
+BOOL UIAccessibilityIsVoiceOverRunning(void) { return apx_param("voiceOver") != NULL; }
 #define OFF(name) BOOL name(void) { return NO; }
-OFF(UIAccessibilityIsVoiceOverRunning)
 OFF(UIAccessibilityIsMonoAudioEnabled)
 OFF(UIAccessibilityIsClosedCaptioningEnabled)
 OFF(UIAccessibilityIsInvertColorsEnabled)

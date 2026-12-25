@@ -25,13 +25,12 @@ public struct Shader: Equatable, Sendable {
   public struct Argument: Equatable, Sendable {
     enum Kind: Equatable, @unchecked Sendable { case floats([Float]), array([Float]), box, color(Color), colors([Color]), image(Image), data(Data) }
     let kind: Kind
-    // Apps have the generic ones within them, and call `_float` (imported by what Xcode makes of swift/fixtures/CheckEffects).
+    // Apps have the generic ones within them, and call `_float` and so on (imported by what Xcode makes of swift/fixtures/CheckEffects and CheckShaderArguments).
     @inlinable public static func float<T: BinaryFloatingPoint>(_ x: T) -> Argument { _float(Float(x)) }
     @inlinable public static func float2<T: BinaryFloatingPoint>(_ x: T, _ y: T) -> Argument { _float2(Float(x), Float(y)) }
     @inlinable public static func float3<T: BinaryFloatingPoint>(_ x: T, _ y: T, _ z: T) -> Argument { _float3(Float(x), Float(y), Float(z)) }
     @inlinable public static func float4<T: BinaryFloatingPoint>(_ x: T, _ y: T, _ z: T, _ w: T) -> Argument { _float4(Float(x), Float(y), Float(z), Float(w)) }
     public static func _float(_ x: Float) -> Argument { Argument(kind: .floats([x])) }
-    // GUESS: that these are called so too. swift/fixtures/CheckShaderArguments is there to say it.
     public static func _float2(_ x: Float, _ y: Float) -> Argument { Argument(kind: .floats([x, y])) }
     public static func _float3(_ x: Float, _ y: Float, _ z: Float) -> Argument { Argument(kind: .floats([x, y, z])) }
     public static func _float4(_ x: Float, _ y: Float, _ z: Float, _ w: Float) -> Argument { Argument(kind: .floats([x, y, z, w])) }

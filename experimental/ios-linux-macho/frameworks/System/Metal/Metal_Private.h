@@ -5,7 +5,9 @@
 #include <os/lock.h>
 #include "apx.h"
 #include "gpu.h"
+#import "IOSurface_Private.h"
 
+NSString *ApxText(const char *c);  // never nil: what is not UTF-8 is read as Latin-1
 NSError *ApxMetalError(NSErrorDomain domain, NSInteger code, NSString *text);
 // Ends the app with a sentence, as Metal does for calls that its documentation forbids and that nothing sensible can come of.
 void ApxMetalMisuse(NSString *what) __attribute__((noreturn));
@@ -47,6 +49,8 @@ void ApxMetalMisuse(NSString *what) __attribute__((noreturn));
   uint64_t _handle;
   BOOL _framebufferOnly;
   __weak id<ApxDrawable> _drawable;
+  IOSurface *_surface;  // whose memory it is, or nil
+  NSUInteger _plane;
 }
 + (NSUInteger)sizeFor:(MTLTextureDescriptor *)d;
 - (instancetype)initWithDescriptor:(MTLTextureDescriptor *)d memory:(void *)memory heap:(id<MTLHeap>)heap offset:(NSUInteger)offset;
@@ -72,6 +76,7 @@ NSString *ApxTextureFault(MTLTextureDescriptor *d);  // why there can be no such
 @interface ApxCommandQueue : NSObject <MTLCommandQueue> {
  @package
   dispatch_semaphore_t _places;  // for command buffers that are not done
+  dispatch_queue_t _tell;  // runs completion handlers, in their order: the queue goes on, whatever they wait for
 }
 - (instancetype)initWithMax:(NSUInteger)max;
 - (void)_apxLineUp:(ApxCommandBuffer *)buffer;
@@ -133,5 +138,5 @@ NSString *ApxTextureFault(MTLTextureDescriptor *d);  // why there can be no such
 @end
 @interface ApxDevice (Shaders)
 @end
-id<MTLArgumentEncoder> ApxArgumentEncoderFor(const MtType *type) NS_RETURNS_RETAINED;
+id<MTLArgumentEncoder> ApxArgumentEncoderFor(const MtType *type, ApxLibrary *whose) NS_RETURNS_RETAINED;
 #endif

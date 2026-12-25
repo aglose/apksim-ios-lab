@@ -212,7 +212,8 @@ static void slanted(void) {
     CGContextRef c = bitmap(60, 60);
     CTFontRef made = CTFontCreateWithName(CFSTR("Helvetica"), 40, i ? &m : NULL);
     if (i < 2) {
-      CGGlyph l = 'l';
+      CGGlyph l = 0;
+      CTFontGetGlyphsForCharacters(made, (const UniChar[]){'l'}, &l, 1);
       CTFontDrawGlyphs(made, &l, &(CGPoint){10, 15}, 1, c);
     } else {
       CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc]

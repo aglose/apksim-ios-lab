@@ -9,6 +9,12 @@ void *shared(size_t n);
 void unshared(void *p);
 void llvm(const char *folder);
 void whole(void);
+void ways(void);
 void air(const char *folder);
 void compiled(const void *bytes, size_t n, const char *source, const char *file);
 void speed(void);
+void safe(const char *folder);  // PART=name: one part of it
+uint8_t *safe_only(const uint8_t *bytes, size_t n, const char *list, int which, size_t *size);
+struct LlCall;
+bool llvm_known(struct LlCall *c);
+void fuzz(const char *folder, const char *made);

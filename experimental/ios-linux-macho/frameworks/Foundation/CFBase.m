@@ -114,7 +114,7 @@ CFTypeID CFDateGetTypeID(void) { return TypeDate; }
 CFTypeID CFCharacterSetGetTypeID(void) { return TypeCharacterSet; }
 CFTypeID CFURLGetTypeID(void) { return TypeURL; }
 
-// ---- Allocators: there is only malloc, and the one that does nothing ----
+// ---- Allocators: malloc, the one that does nothing, and those of the app ----
 @interface __APXAllocator : NSObject
 @end
 @implementation __APXAllocator
@@ -130,16 +130,62 @@ const CFAllocatorRef kCFAllocatorDefault = NULL, kCFAllocatorSystemDefault = (CF
                      kCFAllocatorUseContext = (CFAllocatorRef)0x3ab;
 CFAllocatorRef CFAllocatorGetDefault(void) { return kCFAllocatorSystemDefault; }
 CFAllocatorRef CFGetAllocator(CFTypeRef o) { return kCFAllocatorSystemDefault; }
+// One of the app's own, which mostly says how memory that it gives away ("no copy") is to be freed. What the Create functions make themselves always
+// comes from malloc, whatever allocator they are given.
+@interface __APXOwnAllocator : NSObject {  // not of the class above, whose objects are never freed
+@package
+  CFAllocatorContext _context;
+}
+@end
+@implementation __APXOwnAllocator
+- (CFTypeID)_cfTypeID { return TypeAllocator; }
+- (void)dealloc {
+  if (_context.release && _context.info) _context.release(_context.info);
+  [super dealloc];
+}
+- (NSString *)description {
+  CFStringRef own = _context.copyDescription ? _context.copyDescription(_context.info) : NULL;
+  return own ? [(NSString *)own autorelease] : [super description];
+}
+@end
+static CFAllocatorContext *context_of(CFAllocatorRef a) {
+  return a && object_getClass((id)a) == [__APXOwnAllocator class] ? &((__APXOwnAllocator *)a)->_context : NULL;
+}
+CFAllocatorRef CFAllocatorCreate(CFAllocatorRef a, CFAllocatorContext *context) {
+  __APXOwnAllocator *own = [__APXOwnAllocator new];
+  own->_context = *context;
+  if (context->retain && context->info) own->_context.info = (void *)context->retain(context->info);
+  return (CFAllocatorRef)own;
+}
+void CFAllocatorGetContext(CFAllocatorRef a, CFAllocatorContext *context) {
+  CFAllocatorContext *own = context_of(a);
+  if (context->version == 0) *context = own ? *own : (CFAllocatorContext){0};
+}
+CFIndex CFAllocatorGetPreferredSizeForSize(CFAllocatorRef a, CFIndex size, CFOptionFlags hint) {
+  CFAllocatorContext *own = context_of(a);
+  CFIndex n = own && own->preferredSize && size > 0 ? own->preferredSize(size, hint, own->info) : size;
+  return n > size ? n : size;
+}
 void *CFAllocatorAllocate(CFAllocatorRef a, CFIndex size, CFOptionFlags hint) {
+  CFAllocatorContext *own = context_of(a);
+  if (own) return own->allocate && size > 0 ? own->allocate(size, hint, own->info) : NULL;
   return a == kCFAllocatorNull || size <= 0 ? NULL : malloc((size_t)size);
 }
 void *CFAllocatorReallocate(CFAllocatorRef a, void *p, CFIndex size, CFOptionFlags hint) {
+  CFAllocatorContext *own = context_of(a);
   if (a == kCFAllocatorNull) return NULL;
+  if (own && !p) return CFAllocatorAllocate(a, size, hint);
+  if (own && size > 0) return own->reallocate ? own->reallocate(p, size, hint, own->info) : NULL;
+  if (own) return CFAllocatorDeallocate(a, p), NULL;
   if (size > 0) return realloc(p, (size_t)size);
   free(p);
   return NULL;
 }
-void CFAllocatorDeallocate(CFAllocatorRef a, void *p) { if (a != kCFAllocatorNull) free(p); }
+void CFAllocatorDeallocate(CFAllocatorRef a, void *p) {
+  CFAllocatorContext *own = context_of(a);
+  if (!own) { if (a != kCFAllocatorNull) free(p); }
+  else if (own->deallocate && p) own->deallocate(p, own->info);
+}
 
 // ---- Numbers ----
 extern const char number_class[] __asm__("_OBJC_CLASS_$_NSConstantDoubleNumber");
@@ -222,6 +268,10 @@ CFDataRef CFDataCreate(CFAllocatorRef a, const UInt8 *bytes, CFIndex n) {
   return (CFDataRef)[[NSData alloc] initWithBytes:bytes length:(NSUInteger)n];
 }
 CFDataRef CFDataCreateWithBytesNoCopy(CFAllocatorRef a, const UInt8 *bytes, CFIndex n, CFAllocatorRef deallocator) {
+  if (context_of(deallocator)) {
+    id kept = (id)deallocator;  // which the block retains
+    return (CFDataRef)[[NSData alloc] initWithBytesNoCopy:(void *)bytes length:(NSUInteger)n deallocator:^(void *p, NSUInteger length) { CFAllocatorDeallocate((CFAllocatorRef)kept, p); }];
+  }
   return (CFDataRef)[[NSData alloc] initWithBytesNoCopy:(void *)bytes length:(NSUInteger)n
                                            freeWhenDone:deallocator != kCFAllocatorNull];
 }
