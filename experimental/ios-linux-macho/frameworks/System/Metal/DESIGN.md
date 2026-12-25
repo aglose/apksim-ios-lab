@@ -125,6 +125,8 @@ picture, not a fast one.
 - The domain and the code of a pipeline's error (`AGXMetalSoftware`, 3), and what errors say: a device's come from its driver.
 - That `MTKTextureLoader` gives `rgba8Unorm`, or `rgba8Unorm_srgb` when the option for sRGB is not given.
 - That a `CAMetalLayer` is opaque from the start. `presentsWithTransaction` changes nothing, and `colorspace` is kept and not used.
+- That a command buffer makes the IOSurfaces of its textures busy from its commit until it is done. A completed handler runs on a queue of its own, one after the other; a
+  scheduled handler runs before the work.
 - `gpuAddress` is the address in this process, `gpuResourceID` a small number. An argument buffer is laid out as the C struct would be, 8 bytes for each resource.
 - Halves are calculated as floats and rounded when they are stored.
 - The numbers of the enumerations are from the reference of .NET for iOS (learn.microsoft.com), which prints them; Apple's pages have only the names.
@@ -135,7 +137,7 @@ picture, not a fast one.
 What compiled shaders lack (above); reading compressed textures in a shader (they are stored and copied; ASTC, ETC2, EAC, PVRTC and BC are not decoded); files of the kind
 PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
 object functions, ray tracing, binary archives, dynamic libraries, sparse textures and heaps, pipelines in argument buffers, a stage-in region
-that does not begin at 0, textures shared with other processes, IOSurfaces, Metal 4.
+that does not begin at 0, textures shared with other processes, Metal 4.
 
 ## Checks
 
@@ -153,4 +155,4 @@ that does not begin at 0, textures shared with other processes, IOSurfaces, Meta
 - Published apps, with the runner's sandbox: CasaNative and WizardChat do on their first pages what they did before, and did not ask for a shader there. Delta ends as there is no OpenGL ES, with and
   without a device. RetroArch ends at its start with a null string, before it uses Metal. klit (Flutter): its Dart code was not found, as Dart writes that library itself, with a table of
   symbols and no list of exports, which the loader did not read. Now the engine and the Dart code start. The screen stays black: the 18 shaders with textures are refused (above),
-  and Flutter's own layer draws into IOSurfaces, which are not there.
+  and nothing else that it asked Metal for is missing.
