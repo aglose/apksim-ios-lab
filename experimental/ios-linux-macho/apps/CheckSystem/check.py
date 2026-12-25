@@ -11,7 +11,6 @@ GAPS = {
     "PHPickerViewController (its library is empty: Cancel is all there is)",
     "CNContactPickerViewController (its address book is empty: Cancel is all there is)",
     "WKWebView shows the text of pages (no style sheets, scripts, images or forms)",
-    "-[WKWebView evaluateJavaScript:completionHandler:] (there is no script engine)",
     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
     "UNLocationNotificationTrigger: notifications when a region is entered or left (never fire)",
     "constant AVCaptureDeviceTypeOfTomorrow",  # Constants.m: what the loader makes of a name that nothing defines
