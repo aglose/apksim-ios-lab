@@ -273,7 +273,8 @@ The Objective-C checks need no Swift libraries.
   fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. From a server only the parts that are needed are
   asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, cookies and user agent;
   URLs with a scheme of the app's own go to its `AVAssetResourceLoader`. A station that never ends counts as live. Titles, artists and covers are
-  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry. An item
+  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
+  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, and how they look is a guess. An item
   fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video, for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound`. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than

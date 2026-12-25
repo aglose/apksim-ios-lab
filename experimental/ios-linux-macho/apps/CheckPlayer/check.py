@@ -118,8 +118,29 @@ def check(app):
     app.expect(app.raw("media 999 play").startswith("error"), "there is no such player")
 
     app.tap_text("Full screen")
-    app.wait_for("the system's player", lambda: "playing" in app.cmd("media"))
+    app.wait_text("Pause")  # it plays
+    app.settle()
+    app.tap_text("Pause")
+    app.wait_text("Play")
+    app.cmd("media seek 1.2")
+    app.wait_text("0:01")
+    app.wait_text("-0:02")
     app.settle()
     app.shot("2-full")
+    slider = app.find("Current position")
+    x1, y1, x2, y2 = slider.rect
+    app.cmd(f"drag {x1 + (x2 - x1) * 2 // 5} {(y1 + y2) // 2} {x2 + 40} {(y1 + y2) // 2} 400")
+    app.wait_text("-0:00")
+    app.expect("paused 3.0" in app.cmd("media"), "the scrubber leads to the end")
+    app.tap_text("Skip Backward 10 Seconds")
+    app.wait_text("0:00")
+    app.tap_text("Skip Forward 10 Seconds")
+    app.wait_text("-0:00")
+    app.tap_text("Play")  # at the end: from the beginning again
+    app.wait_text("Pause")
+    app.tap_text("Mute")
+    app.wait_text("Unmute")
+    app.wait_text("Play", 25)  # it has come to its end
     app.tap_text("Close")
-    app.wait_for("it stops", lambda: "playing" not in app.cmd("media"))
+    app.no_text("Unmute")
+    app.expect("playing" not in app.cmd("media"), "it stops when it is closed")

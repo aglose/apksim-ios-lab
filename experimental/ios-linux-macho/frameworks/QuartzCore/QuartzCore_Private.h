@@ -133,6 +133,8 @@ typedef struct {
 // ---- The commit cycle (CACommit.m) ----
 // Something changed: a commit (layout, display, start of animations) runs at the end of this turn of the main loop.
 void ApxCASetDirty(void);
+// Between 1 and -1 on the main thread: what changes is a frame of something that goes on for ever, and `settle` does not wait for it.
+void ApxCAEndless(int by);
 // The picture changed without needing a commit (an animation frame).
 void ApxCANeedsRender(void);
 int ApxCANeedsRenderFlag(void);
