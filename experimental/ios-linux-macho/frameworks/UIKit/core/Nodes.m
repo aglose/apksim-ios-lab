@@ -239,14 +239,18 @@ char *ApxNodes(int tree, int all, int ids) {
   }
   return copied(out);
 }
-// A view on the screen, half as large as that or more, with a picture that the app drew by itself.
+// A view on the screen, half as large as that or more, with a picture that the app draws by itself.
 static BOOL drawsItself(UIView *v, CGFloat least, int depth) {
   if (!shows(v) || depth > DEPTH) return NO;
   CGRect r = CGRectIntersection(screenRect(v), wholeScreen());
   if (!CGRectIsNull(r) && r.size.width * r.size.height >= least) {
     if ([v.layer.contents isKindOfClass:IOSurface.class]) return YES;
-    for (Class c = [v.layer class]; c; c = [c superclass])
-      if (!strcmp(class_getName(c), "CAMetalLayer") || !strcmp(class_getName(c), "CAEAGLLayer")) return YES;
+    // Or that it is going to draw: its first picture may take a while, and until then only the kind of layer tells. Flutter's is its own.
+    const char *app = NSBundle.mainBundle.bundlePath.fileSystemRepresentation;
+    for (Class c = [v.layer class]; c && c != CALayer.class; c = [c superclass]) {
+      const char *image = class_getImageName(c);
+      if (!strcmp(class_getName(c), "CAMetalLayer") || !strcmp(class_getName(c), "CAEAGLLayer") || (app && image && !strncmp(image, app, strlen(app)))) return YES;
+    }
   }
   for (UIView *s in v.subviews) if (drawsItself(s, least, depth + 1)) return YES;
   return NO;
