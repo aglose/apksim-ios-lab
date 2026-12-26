@@ -53,7 +53,9 @@ contents, at most 60 times a second. `nextDrawable` waits one second and gives n
 
 *As text*: `gpu_msl.c` is written from Apple's published specification of the language. It has the preprocessor, scalars, vectors, matrices, structs,
 arrays, pointers, references, functions, templates' uses in the library (`texture2d<float>`), function constants, argument buffers, atomics, barriers
-and threadgroup memory, and the mathematics, geometry, integer, texture and derivative functions. Not: templates, classes and lambdas of the app's
+and threadgroup memory, and the mathematics, geometry, integer, texture and derivative functions. A global `constexpr sampler` can
+use parentheses for its settings. A struct with `__attribute__((packed))` before its name or after the closing brace has byte alignment
+and no padding between members. The member types keep their own sizes. Not: templates, classes and lambdas of the app's
 own, tessellation, mesh, tile and ray tracing, imageblocks, `long` atomics, printing. What it does not know is a compile error with its line, as
 `MTLLibraryErrorCompileFailure`, and a gap.
 
@@ -169,7 +171,8 @@ that does not begin at 0, textures shared with other processes, Metal 4.
 - `tests/metal/run.sh`: the engine on this machine, a few seconds (`SANITIZE=1` for the address and undefined behaviour checks, `ROUNDS=20000` for
   more damaged files). `safe.c` has what files, texts and programs that are wrong must not do, `fuzz.c` changes compiled libraries and texts at random places and runs what is still
   accepted (with `SANITIZE=1`, 600 rounds; `FUZZ=1 FUZZ_SEED=n` does the round n again).
-- With `XCODE_FIXTURES` set to a folder of packages that Xcode made, `tests/metal/run.sh` runs their compiled functions: every library of the Shader... apps, for two systems each and those of ShaderOld11 for iOS 11 to 14, against what `gpu_msl.c` makes of the same text, on the same random numbers and pictures, with several values of the function constants: results, memory, pictures,
+- With `XCODE_FIXTURES` set to a folder of packages that Xcode made, `tests/metal/run.sh` uses Python's zipfile to extract the libraries
+  and fails when it finds none. It runs their compiled functions: every library of the Shader... apps, for two systems each and those of ShaderOld11 for iOS 11 to 14, against what `gpu_msl.c` makes of the same text, on the same random numbers and pictures, with several values of the function constants: results, memory, pictures,
   discarded pixels and reflection have to be the same. Effects are compared with sums in C. Then hundreds of damaged copies. It says so when there are none.
 - `swift/fixtures/CheckEffects` and `CheckShaderArguments`: each kind of effect and of argument, by the colours in the runner's picture. Packages of Xcode's in
   `build/swift-fixtures` go through the same check.

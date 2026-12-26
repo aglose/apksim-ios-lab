@@ -415,6 +415,16 @@ static void drawing(MtLibrary *l, MtLibrary *more) {
 }
 
 static void language(void) {
+  MtLibrary *library = compile("constexpr sampler tile(filter::linear, address::repeat);\n"
+                               "fragment float4 lookup(texture2d<float> image [[texture(0)]]) { return image.sample(tile, float2(0.5)); }");
+  if (library) {
+    GxProgram *p = program(library, "lookup");
+    check(p->nsamplers == 1 && p->samplers[0].min && p->samplers[0].mag && p->samplers[0].wrap[0] == 2,
+          "global sampler preserves filter and address mode");
+    apxg_forget(p);
+    apxg_program_free(p);
+    apxm_release(library);
+  }
   static const char *const wrong[][2] = {{"kernel void a(device float *x) { x[0] = y; }", "undeclared identifier 'y'"}, {"kernel void a() { float x = 1 }", "expected ';'"}, {"fragment float4 a() { return float3(1) * float4(1); }", "invalid operands"},
       {"template <typename T> T f(T x) { return x; }", "templates"}, {"struct S { float x; };\nkernel void a() {\n  S s;\n  s.y = 1;\n}", "program_source:4"}, {"#if 1\nfloat x", "unterminated"}, {"float f(float x) { return f(x); } kernel void a() { f(1); }", "calls itself"},
       {"kernel void a() { const float x = 1; x = 2; }", "not assignable"}, {"kernel void a(device float *x) { x[0] = frobnicate(1.0); }", "frobnicate"}, {"kernel void a(float x) {}", "no attribute"}, {"constant int x;", "no value"}};

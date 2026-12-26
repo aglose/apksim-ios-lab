@@ -102,3 +102,15 @@ vertex Out corners(uint id [[vertex_id]]) {
 fragment float4 white(In in [[stage_in]]) { return 1; }
 fragment float4 spot(In in [[stage_in]], float2 at [[point_coord]]) { return float4(at.x > 0 && at.x < 1 && at.y > 0 && at.y < 1); }
 fragment float4 darker(In in [[stage_in]], float4 before [[color(0)]]) { return before * 0.5; }
+
+typedef struct { uchar tag; uint value; ushort end; } __attribute__((packed)) Compact;
+struct __attribute__((packed)) Header { ushort version; Compact record; };
+kernel void packedRecords(device float *results [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+    device float *o = results + i * 128;
+    int n = 0;
+    PAIR(sizeof(Compact), 7);
+    PAIR(sizeof(Header), 9);
+    Header h = {1, {2, 3, 4}};
+    PAIR(h.record.value, 3);
+    PAIR(h.record.end, 4);
+}

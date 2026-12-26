@@ -581,7 +581,17 @@ static MtType *array_suffix(L *l, MtType *t) {
   }
   return t;
 }
+static bool packed_attribute(L *l) {
+  if (!accept(l, "__attribute__")) return false;
+  expect(l, "(");
+  expect(l, "(");
+  if (!accept(l, "packed")) expect(l, "__packed__");
+  expect(l, ")");
+  expect(l, ")");
+  return true;
+}
 static MtType *parse_struct(L *l) {  // after "struct"
+  bool packed = packed_attribute(l);
   char name[48] = "";
   if (tok(l)->kind == T_NAME) word(l, name, sizeof name);
   MtMember none = {0};
@@ -608,15 +618,21 @@ static MtType *parse_struct(L *l) {  // after "struct"
       m.type = array_suffix(l, m.type);
       if (accept(l, "=")) wrong(l, tok(l), "a member with a value of its own is not supported");
       if (m.type->open) wrong(l, tok(l), "a member of the type '%s', which is not complete", m.type->name);
-      t->size = (t->size + m.type->align - 1) & ~(m.type->align - 1);
-      m.offset = t->size;
-      t->size += m.type->size;
-      if (t->size > MOST_SIZE) wrong(l, tok(l), "a struct of more than %d MB", MOST_SIZE >> 20);
       if (m.type->nesting >= t->nesting && (t->nesting = (uint8_t)(m.type->nesting + 1)) > 30) wrong(l, tok(l), "a type that is nested too deeply");
-      if (m.type->align > t->align) t->align = m.type->align;
       *GROW(l, t->members, t->nmembers) = m;
     } while (accept(l, ","));
     expect(l, ";");
+  }
+  // The packed attribute can follow the closing brace. It changes the offsets and the
+  // alignment of this record, without changing the layout inside a member.
+  t->packed = packed_attribute(l) || packed;
+  for (int k = 0; k < t->nmembers; k++) {
+    MtMember *m = &t->members[k];
+    uint32_t align = t->packed ? 1 : m->type->align;
+    if (align > t->align) t->align = align;
+    m->offset = (t->size + align - 1) & ~(align - 1);
+    t->size = m->offset + m->type->size;
+    if (t->size > MOST_SIZE) wrong(l, tok(l), "a struct of more than %d MB", MOST_SIZE >> 20);
   }
   t->size = (t->size + t->align - 1) & ~(t->align - 1);
   if (!t->size) t->size = 1;
@@ -2435,7 +2451,7 @@ static void top_level(L *l) {
       expect(l, ";");
       continue;
     }
-    if (is(tok(l), "struct") && (is(peek(l, 1), "{") || is(peek(l, 2), "{") || is(peek(l, 2), ";") || is(peek(l, 2), ":") || is(peek(l, 2), "[["))) {
+    if (is(tok(l), "struct") && (is(peek(l, 1), "__attribute__") || is(peek(l, 1), "{") || is(peek(l, 2), "{") || is(peek(l, 2), ";") || is(peek(l, 2), ":") || is(peek(l, 2), "[["))) {
       l->at++;
       MtType *s = parse_struct(l);
       if (named && s) { Alias a = {.type = s}; word(l, a.name, sizeof a.name); if (!s->name[0]) snprintf(s->name, sizeof s->name, "%s", a.name); *GROW(l, l->aliases, l->naliases) = a; }
@@ -2477,7 +2493,8 @@ static void top_level(L *l) {
     MtType *base = full_type(l, &q, true);
     char name[64];
     word(l, name, sizeof name);
-    if (accept(l, "(")) {
+    // A global constexpr sampler's parentheses contain its options, not a parameter list.
+    if (!(q.packed && base->kind == MT_SAMPLER) && accept(l, "(")) {
       snprintf(f.name, sizeof f.name, "%s", name);
       f.params = l->at;
       l->at--;

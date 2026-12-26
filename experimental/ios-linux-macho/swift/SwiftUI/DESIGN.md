@@ -297,7 +297,7 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 | Delta (UIKit, SwiftUI) | with `--plugin opengl` its sheet of news, its empty library and its settings. In 2.0.1 the footer now centers across the full width after scrolling. No game was tried. Without the plugin it ends in a trap of its own code, after it was told that there is no OpenGL ES |
 | Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
 | klit (Flutter) | its pages, tabs, search field and typing work, without content as the container has no network; a frame takes half a second to two and a half under emulation |
-| RetroArch | 1.22.2 unpacks with `TMP_MB=1600` in the isolated runner. Startup fails when the app passes a null source to `strlcpy` |
+| RetroArch | 1.22.2 unpacks with `TMP_MB=1600` in the isolated runner. Extension-only resource URLs now have a base directory, fixing a null path at startup. The Vulkan renderer reaches Metal, where its command shaders require unsupported templates. With Metal off and the OpenGL plugin loaded it still crashes after Vulkan initialization fails |
 
 Sixteen more, all in Swift and mostly SwiftUI, from their projects' releases on GitHub (December 2026). All show their interface. Ten of them were used again, on several pages each, after what the
 first round found was repaired; before, five of those ended before their first page:
