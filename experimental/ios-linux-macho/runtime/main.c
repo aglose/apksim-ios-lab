@@ -539,6 +539,12 @@ static void call_run(void *p) {
   pthread_mutex_unlock(&c->lock);
   call_drop(c);
 }
+// How long a command may take: less than the 30 s that scripts/drive.py waits, which would then learn nothing. The tests, on slow machines, have more.
+static double patience(void) {
+  const char *s = getenv("APKSIM_COMMAND_SECONDS");
+  double seconds = s ? atof(s) : 0;
+  return seconds > 0 ? seconds : 25;
+}
 // Runs fn on the main thread and waits. A main thread that hangs gives an error reply, not a hung connection.
 static char *on_main(char *(*fn)(char *, int, char **), const char *raw, int argc, char **argv, double seconds) {
   Call *c = calloc(1, sizeof *c);
@@ -560,7 +566,8 @@ static char *on_main(char *(*fn)(char *, int, char **), const char *raw, int arg
     if ((t.tv_nsec += 100000000) >= 1000000000) { t.tv_sec++; t.tv_nsec -= 1000000000; }
     pthread_cond_timedwait(&c->cond, &c->lock, &t);
   }
-  char *reply = c->done ? c->reply : atomic_load(&exiting) ? strdup("error: the app has ended") : say("error: the main thread did not answer for %.0f s", seconds);
+  char *reply = c->done ? c->reply : atomic_load(&exiting) ? strdup("error: the app has ended")
+                             : say("error: the main thread did not answer for %.0f s, where it is busy is in the log", seconds);
   if (c->done) c->reply = NULL;
   bool late = !c->done && !atomic_load(&exiting);
   pthread_mutex_unlock(&c->lock);
@@ -663,7 +670,8 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   probe_drawing = start + work_ms / 1000.0;
   char *busy = NULL;
   for (;;) {
-    char *r = on_main(probe, "", 0, NULL, 30);
+    double left = start + max_ms / 1000.0 - apx_now();
+    char *r = on_main(probe, "", 0, NULL, fmin(patience(), fmax(0, left) + 5));
     double now = apx_now();
     bool queued = !strcmp(r, probe_queued);
     if (*r && !queued) still = -1;
@@ -681,7 +689,7 @@ static void words(void) {
   static atomic_bool asked;
   if (!have_ui || atomic_load(&asked)) return;
   for (double end = apx_now() + 5; apx_now() < end; usleep(50000)) {
-    char *r = on_main(cmd_ui, "_silent", 1, (char *[]){"_silent", NULL}, 30);
+    char *r = on_main(cmd_ui, "_silent", 1, (char *[]){"_silent", NULL}, patience());
     bool silent = !strcmp(r, "yes");
     free(r);
     if (!silent) return;
@@ -840,7 +848,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
       {"display", cmd_display}, {"stats", cmd_stats}, {"shot", cmd_shot}, {"export-data", cmd_export}, {"import-data", cmd_import}};
   char *(*fn)(char *, int, char **) = cmd_ui;
   for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcmp(verb, own[i].verb)) fn = own[i].fn;
-  *heap = on_main(fn, raw, argc, argv, 60);
+  *heap = on_main(fn, raw, argc, argv, fn == cmd_export || fn == cmd_import ? 60 : patience());
   return 0;
 }
 static void *server_thread(void *arg) {  // ends the process after `quit`

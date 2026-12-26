@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-public struct AxisMarkPosition: Equatable, Sendable {
+public struct AxisMarkPosition: Sendable {
   enum Kind { case automatic, leading, trailing, top, bottom }
   let kind: Kind
   public static var automatic: AxisMarkPosition { .init(kind: .automatic) }
@@ -12,7 +12,7 @@ public struct AxisMarkPosition: Equatable, Sendable {
   public static var top: AxisMarkPosition { .init(kind: .top) }
   public static var bottom: AxisMarkPosition { .init(kind: .bottom) }
 }
-public struct AxisMarkPreset: Equatable, Sendable {
+public struct AxisMarkPreset: Sendable {
   enum Kind { case automatic, aligned, extended, inset }
   let kind: Kind
   public static var automatic: AxisMarkPreset { .init(kind: .automatic) }
@@ -33,7 +33,7 @@ public struct AxisMarkValues: Sendable {
 }
 
 /// The value that some marks of an axis are for.
-public struct AxisValue {
+public struct AxisValue: Sendable {
   public let index: Int, count: Int
   let datum: _ApxDatum
   public func `as`<P: Plottable>(_ type: P.Type) -> P? { P.make(datum) }
@@ -72,7 +72,7 @@ public struct AxisTick: AxisMark {
   @_disfavoredOverload public init(centered: Bool? = nil, length: CGFloat, stroke: StrokeStyle? = nil) { part = AxisPart(kind: .tick(.points(length)), centered: centered, stroke: stroke) }
   public func _apxParts(_ value: AxisValue) -> _ApxAxisParts { .init(all: [part]) }
 }
-public struct AxisValueLabelOrientation: Equatable, Sendable {
+public struct AxisValueLabelOrientation: Sendable {
   enum Kind { case automatic, horizontal, vertical, verticalReversed }
   let kind: Kind
   public static var automatic: AxisValueLabelOrientation { .init(kind: .automatic) }
@@ -80,7 +80,7 @@ public struct AxisValueLabelOrientation: Equatable, Sendable {
   public static var vertical: AxisValueLabelOrientation { .init(kind: .vertical) }
   public static var verticalReversed: AxisValueLabelOrientation { .init(kind: .verticalReversed) }
 }
-public struct AxisValueLabelCollisionResolution: Equatable, Sendable {
+public struct AxisValueLabelCollisionResolution: Sendable {
   enum Kind: Equatable { case automatic, greedy(Double, CGFloat?), truncate, disabled }
   let kind: Kind
   public static var automatic: AxisValueLabelCollisionResolution { .init(kind: .automatic) }

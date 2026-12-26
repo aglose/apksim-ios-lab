@@ -34,11 +34,11 @@ public struct ContentToolbarPlacement: Hashable, Sendable { public static let ta
 
 /// What the user changed, which an app keeps. UNDOCUMENTED: how it is written.
 public struct TabViewCustomization: Equatable, Codable, Sendable {
-  public struct SectionCustomization: Equatable, Sendable {
+  public struct SectionCustomization: Sendable {
     public internal(set) var tabOrder: [String]?
     public mutating func resetTabOrder() { tabOrder = nil }
   }
-  public struct TabCustomization: Equatable, Sendable {
+  public struct TabCustomization: Sendable {
     var sidebar = Bool?.none, bar = Bool?.none
     public var sidebarVisibility: Visibility { get { visibility(sidebar) } set { sidebar = isShown(newValue) } }
     public var tabBarVisibility: Visibility { visibility(bar) }

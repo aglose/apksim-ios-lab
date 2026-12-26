@@ -171,7 +171,7 @@ public enum RequestDescriptor: Codable, Hashable, Sendable, CustomStringConverti
     }
 }
 
-public enum VisionResult: Sendable, CustomStringConvertible {
+public enum VisionResult: Equatable, Sendable, CustomStringConvertible {
     case calculateImageAestheticsScores(CalculateImageAestheticsScoresRequest, ImageAestheticsScoresObservation)
     case classifyImage(ClassifyImageRequest, [ClassificationObservation])
     case detectAnimalBodyPose(DetectAnimalBodyPoseRequest, [AnimalBodyPoseObservation])
@@ -203,6 +203,44 @@ public enum VisionResult: Sendable, CustomStringConvertible {
     case trackRectangle(TrackRectangleRequest, RectangleObservation?)
     case trackTranslationalImageRegistration(TrackTranslationalImageRegistrationRequest, ImageTranslationAlignmentObservation)
     case error(any VisionRequest, any Error)
+    // UNDOCUMENTED: when two errors are the same. Here those of one domain and code for requests of one kind.
+    public static func == (lhs: VisionResult, rhs: VisionResult) -> Bool {
+        switch (lhs, rhs) {
+        case (.calculateImageAestheticsScores(let r, let o), .calculateImageAestheticsScores(let s, let p)): return r == s && o == p
+        case (.classifyImage(let r, let o), .classifyImage(let s, let p)): return r == s && o == p
+        case (.detectAnimalBodyPose(let r, let o), .detectAnimalBodyPose(let s, let p)): return r == s && o == p
+        case (.detectBarcodes(let r, let o), .detectBarcodes(let s, let p)): return r == s && o == p
+        case (.detectContours(let r, let o), .detectContours(let s, let p)): return r == s && o == p
+        case (.detectDocumentSegmentation(let r, let o), .detectDocumentSegmentation(let s, let p)): return r == s && o == p
+        case (.detectFaceCaptureQuality(let r, let o), .detectFaceCaptureQuality(let s, let p)): return r == s && o == p
+        case (.detectFaceLandmarks(let r, let o), .detectFaceLandmarks(let s, let p)): return r == s && o == p
+        case (.detectFaceRectangles(let r, let o), .detectFaceRectangles(let s, let p)): return r == s && o == p
+        case (.detectHorizon(let r, let o), .detectHorizon(let s, let p)): return r == s && o == p
+        case (.detectHumanBodyPose3D(let r, let o), .detectHumanBodyPose3D(let s, let p)): return r == s && o == p
+        case (.detectHumanBodyPose(let r, let o), .detectHumanBodyPose(let s, let p)): return r == s && o == p
+        case (.detectHumanHandPose(let r, let o), .detectHumanHandPose(let s, let p)): return r == s && o == p
+        case (.detectHumanRectangles(let r, let o), .detectHumanRectangles(let s, let p)): return r == s && o == p
+        case (.detectRectangles(let r, let o), .detectRectangles(let s, let p)): return r == s && o == p
+        case (.detectTextRectangles(let r, let o), .detectTextRectangles(let s, let p)): return r == s && o == p
+        case (.detectTrajectories(let r, let o), .detectTrajectories(let s, let p)): return r == s && o == p
+        case (.generateAttentionBasedSaliencyImage(let r, let o), .generateAttentionBasedSaliencyImage(let s, let p)): return r == s && o == p
+        case (.generateForegroundInstanceMask(let r, let o), .generateForegroundInstanceMask(let s, let p)): return r == s && o == p
+        case (.generateImageFeaturePrint(let r, let o), .generateImageFeaturePrint(let s, let p)): return r == s && o == p
+        case (.generateObjectnessBasedSaliencyImage(let r, let o), .generateObjectnessBasedSaliencyImage(let s, let p)): return r == s && o == p
+        case (.generatePersonInstanceMask(let r, let o), .generatePersonInstanceMask(let s, let p)): return r == s && o == p
+        case (.generatePersonSegmentation(let r, let o), .generatePersonSegmentation(let s, let p)): return r == s && o == p
+        case (.recognizeAnimals(let r, let o), .recognizeAnimals(let s, let p)): return r == s && o == p
+        case (.recognizeText(let r, let o), .recognizeText(let s, let p)): return r == s && o == p
+        case (.trackHomographicImageRegistration(let r, let o), .trackHomographicImageRegistration(let s, let p)): return r == s && o == p
+        case (.trackObject(let r, let o), .trackObject(let s, let p)): return r == s && o == p
+        case (.trackOpticalFlow(let r, let o), .trackOpticalFlow(let s, let p)): return r == s && o == p
+        case (.trackRectangle(let r, let o), .trackRectangle(let s, let p)): return r == s && o == p
+        case (.trackTranslationalImageRegistration(let r, let o), .trackTranslationalImageRegistration(let s, let p)): return r == s && o == p
+        case (.error(let r, let e), .error(let s, let f)):
+            return r.descriptor == s.descriptor && (e as NSError).domain == (f as NSError).domain && (e as NSError).code == (f as NSError).code
+        default: return false
+        }
+    }
     public var description: String {
         switch self {
         case .calculateImageAestheticsScores(let r, let o): return "\(r): \(o)"
@@ -241,7 +279,7 @@ public enum VisionResult: Sendable, CustomStringConvertible {
 }
 
 public struct DetectBarcodesRequest: ImageProcessingRequest {
-    public enum Revision: Codable, Hashable, Sendable, CaseIterable { case revision4 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision4 }
     public static let supportedRevisions: [Revision] = [.revision4]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -266,7 +304,7 @@ public struct DetectBarcodesRequest: ImageProcessingRequest {
 }
 
 public struct DetectRectanglesRequest: ImageProcessingRequest {
-    public enum Revision: Codable, Hashable, Sendable, CaseIterable { case revision1 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision1 }
     public static let supportedRevisions: [Revision] = [.revision1]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -292,8 +330,8 @@ public struct DetectRectanglesRequest: ImageProcessingRequest {
 
 // ---- What fails: the older request says so, and names itself as a gap ----
 public struct RecognizeTextRequest: ImageProcessingRequest {
-    public enum Revision: Codable, Hashable, Sendable, CaseIterable { case revision3 }
-    public enum RecognitionLevel: Codable, Hashable, Sendable { case accurate, fast }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision3 }
+    public enum RecognitionLevel: CaseIterable, Codable, Hashable, Sendable { case accurate, fast }
     public static let supportedRevisions: [Revision] = [.revision3]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -311,7 +349,7 @@ public struct RecognizeTextRequest: ImageProcessingRequest {
     public func _apxAnswer(_ result: [RecognizedTextObservation]) -> VisionResult { .recognizeText(self, result) }
 }
 public struct DetectFaceRectanglesRequest: ImageProcessingRequest {
-    public enum Revision: Codable, Hashable, Sendable, CaseIterable { case revision3 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision3 }
     public static let supportedRevisions: [Revision] = [.revision3]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -322,7 +360,7 @@ public struct DetectFaceRectanglesRequest: ImageProcessingRequest {
     public func _apxAnswer(_ result: [FaceObservation]) -> VisionResult { .detectFaceRectangles(self, result) }
 }
 public struct DetectHumanRectanglesRequest: ImageProcessingRequest {
-    public enum Revision: Codable, Hashable, Sendable, CaseIterable { case revision2 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage
@@ -334,7 +372,7 @@ public struct DetectHumanRectanglesRequest: ImageProcessingRequest {
     public func _apxAnswer(_ result: [HumanObservation]) -> VisionResult { .detectHumanRectangles(self, result) }
 }
 public struct ClassifyImageRequest: ImageProcessingRequest {
-    public enum Revision: Codable, Hashable, Sendable, CaseIterable { case revision2 }
+    public enum Revision: Codable, Comparable, Hashable, Sendable { case revision2 }
     public static let supportedRevisions: [Revision] = [.revision2]
     public let revision: Revision
     public var regionOfInterest = NormalizedRect.fullImage

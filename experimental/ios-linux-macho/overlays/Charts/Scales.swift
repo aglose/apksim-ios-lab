@@ -69,6 +69,7 @@ extension ClosedRange: PositionScaleRange where Bound == CGFloat { public var _a
 extension Array: ScaleRange { public typealias VisualValue = Element }
 extension Array: PositionScaleRange where Element == CGFloat { public var _apxPlaces: _ApxPlaces { .points(first ?? 0, last ?? 0) } }
 extension Gradient: ScaleRange { public typealias VisualValue = Color }
+extension AnyGradient: ScaleRange { public typealias VisualValue = Color }
 
 /// What an app said about a scale of places.
 struct ScaleSaid { var domain: _ApxDomain?, places: _ApxPlaces?, type: ScaleType.Kind? }

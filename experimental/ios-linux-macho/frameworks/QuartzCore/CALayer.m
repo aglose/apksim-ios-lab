@@ -936,7 +936,32 @@ static Way between(CALayer *from, CALayer *to) {
   id d = _view ?: (id)_delegate;
   if ([d respondsToSelector:@selector(layoutSublayersOfLayer:)]) [d layoutSublayersOfLayer:self];
 }
+// A layer that asks for its layout again from inside of it gets it, as it may need a few to come to rest, but not for
+// ever, and what is around it does not multiply that. One that came to no rest gets a few more the next time only: on a
+// screen that never settles every frame and every touch would cost a hundred layouts.
+enum { LAYOUTS = 100, LAYOUTS_AGAIN = 4 };
+static _Atomic unsigned gRuns;
+static __thread unsigned gRun;  // one ApxCALayoutTree: an app may measure with one cell a thousand times, each a run of its own
+static __thread char gNames[400];  // of the layers that did not settle in this one, or of their views
+static void neverSettles(CALayer *l) {
+  if (l->_restless) return;
+  l->_restless = 1;
+  const char *name = object_getClassName(l->_view ?: (id)l);
+  size_t n = strlen(gNames);
+  if (!strstr(gNames, name) && n + strlen(name) + 3 < sizeof gNames) snprintf(gNames + n, sizeof gNames - n, "%s%s", n ? ", " : "", name);
+}
 static void layoutOne(CALayer *l) {
+  if (l->_layoutRun != gRun) {
+    if (l->_layouts < LAYOUTS_AGAIN) l->_restless = 0;
+    l->_layoutRun = gRun;
+    l->_layouts = 0;
+  }
+  if (l->_layouts >= (l->_restless ? LAYOUTS_AGAIN : LAYOUTS)) {
+    l->_needsLayout = 0;
+    neverSettles(l);
+    return;
+  }
+  l->_layouts++;
   apx_count(APX_COUNT_layouts);
   l->_needsLayout = 0;
   BOOL outer = l->_inLayout;
@@ -946,12 +971,11 @@ static void layoutOne(CALayer *l) {
 }
 // Top down: a layer, then all its sublayers, and only then what is in those. So by the time a view's subviews are laid
 // out its siblings have their own in place, which views that talk to a sibling from down there rely on.
-void ApxCALayoutTree(CALayer *l) {
+static void layoutTree(CALayer *l) {
   for (int pass = 0; l->_needsLayout || l->_subNeedsLayout; pass++) {
-    if (pass == 100) {
-      apx_gap("a layout that never settles (setNeedsLayout from its own layoutSubviews)");
+    if (pass == 10 * LAYOUTS) {  // runs in runs, which begin to count again
       l->_needsLayout = l->_subNeedsLayout = 0;
-      return;
+      return neverSettles(l);
     }
     if (l->_needsLayout) layoutOne(l);
     if (l->_subNeedsLayout) {
@@ -960,11 +984,22 @@ void ApxCALayoutTree(CALayer *l) {
         if (s->_needsLayout && s->_superlayer == l) layoutOne(s);
       }
       for (CALayer *s in [l->_sublayers copy]) {
-        if ((s->_needsLayout || s->_subNeedsLayout) && s->_superlayer == l) ApxCALayoutTree(s);
+        if ((s->_needsLayout || s->_subNeedsLayout) && s->_superlayer == l) layoutTree(s);
       }
-      if (l->_mask) ApxCALayoutTree(l->_mask);
+      if (l->_mask) layoutTree(l->_mask);
     }
   }
+}
+void ApxCALayoutTree(CALayer *l) {
+  unsigned outer = gRun;
+  gRun = ++gRuns;
+  layoutTree(l);
+  gRun = outer;
+  if (outer || !*gNames) return;
+  apx_gap("a layout that never settles (setNeedsLayout from its own layoutSubviews)");
+  static _Atomic int told;
+  if (told++ < 5) apx_log([NSString stringWithFormat:@"asking for layout again and again: %s", gNames].UTF8String);
+  *gNames = 0;
 }
 - (void)layoutIfNeeded {
   CALayer *top = self;

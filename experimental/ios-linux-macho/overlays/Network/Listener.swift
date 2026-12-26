@@ -13,10 +13,12 @@ private func deviceName() -> String {
 }
 @_silgen_name("apx_bonjour_unpublish") private func bonjourUnpublish(_ handle: Int32)
 
-public final class NWListener {
-    public enum State: Equatable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
+public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable {
+    public var debugDescription: String { "NWListener(port: \(port.map { "\($0)" } ?? "none"), state: \(state))" }
+    public enum State: Equatable, Sendable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
     /// What is published of the listener, to the apps on this machine.
-    public struct Service: Equatable {
+    public struct Service: Equatable, CustomDebugStringConvertible, Sendable {
+        public var debugDescription: String { ([name, type, domain].compactMap { $0 }.joined(separator: ".")) + (txtRecordObject.map { " \($0)" } ?? "") }
         public let name: String?, type: String, domain: String?
         /// As it is on the wire: each entry behind the byte that says how long it is.
         public let txtRecord: Data?
@@ -50,7 +52,7 @@ public final class NWListener {
     }
 
     /// Told with the endpoint under which others find it: its name may be another than the wanted one.
-    public enum ServiceRegistrationChange { case add(NWEndpoint), remove(NWEndpoint) }
+    public enum ServiceRegistrationChange: Sendable { case add(NWEndpoint), remove(NWEndpoint) }
     @_ApxNetworkLocked public var serviceRegistrationUpdateHandler: ((ServiceRegistrationChange) -> Void)? = nil
     private var published: (service: Service, handle: Int32, endpoint: NWEndpoint)?
     private func withdraw() {

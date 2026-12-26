@@ -750,6 +750,9 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   }
   _showing = NO;
 }
+- (BOOL)_apxSizesOwnContent {
+  return YES;
+}
 - (void)layoutSubviews {
   [super layoutSubviews];
   if (_backgroundView) {

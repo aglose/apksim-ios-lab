@@ -128,10 +128,14 @@ struct Says: View {
 struct Drops: View {
   @State private var got = "empty"
   @State private var isOver = false
+  @State private var paint: Color.Resolved?
   var body: some View {
     VStack(spacing: 40) {
       Text("cargo").padding(20).contentShape(Area()).draggable("a crate")
       Text(isOver ? "over" : got).frame(width: 300, height: 80).contentShape(Area()).dropDestination(for: String.self) { s, _ in got = "got \(s.joined())"; return true } isTargeted: { isOver = $0 }
+      Text("paint").padding(20).contentShape(Area()).draggable(Color(.sRGB, red: 0.5, green: 0.25, blue: 1, opacity: 1))
+      Text(paint.map { "painted \(Int($0.red * 4)) \(Int($0.green * 4)) \(Int($0.blue * 4))" } ?? "bare").frame(width: 300, height: 80).contentShape(Area())
+        .dropDestination(for: Color.self) { c, _ in paint = c.first?.resolve(in: EnvironmentValues()); return true }
     }
   }
 }

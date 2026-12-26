@@ -69,7 +69,7 @@ public struct MenuOrder: Hashable, Sendable {
   public static var priority: MenuOrder { MenuOrder(kind: 1) }
   public static var fixed: MenuOrder { MenuOrder(kind: 2) }
 }
-public struct MenuActionDismissBehavior: Hashable, Sendable {
+public struct MenuActionDismissBehavior: Equatable, Sendable {
   let kind: Int
   public static let automatic = MenuActionDismissBehavior(kind: 0), enabled = MenuActionDismissBehavior(kind: 1), disabled = MenuActionDismissBehavior(kind: 2)
 }

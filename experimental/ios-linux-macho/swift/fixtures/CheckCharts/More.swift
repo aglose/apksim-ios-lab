@@ -57,6 +57,21 @@ struct Clock: View {
 
 // MARK: Bins
 
+/// Types of SwiftUI in the places of a chart's own: a shape as the symbol, a color's gradient as the range of a scale, no view as no mark; and a
+/// bin as what it is, a range that takes a part of an array.
+struct Styles: View {
+  let bins = NumberBins(thresholds: [0, 2, 5])
+  let words = ["a", "b", "c", "d", "e", "f"]
+  var body: some View {
+    Chart {
+      PointMark(x: .value("x", 1), y: .value("y", 1)).symbol(Circle()).symbolSize(2000)
+      EmptyView()
+    }.chartXScale(domain: 0 ... 2).chartYScale(domain: 0 ... 2).frame(width: 300, height: 200)
+    Chart([0.0, 1], id: \.self) { BarMark(x: .value("x", "x\($0)"), y: .value("y", 1)).foregroundStyle(by: .value("Heat", $0)) }
+      .chartForegroundStyleScale(domain: 0 ... 1, range: Color.red.gradient).frame(width: 300, height: 200)
+    Text("bins \(bins.map { words[$0].joined() }.joined(separator: " ")) \(bins == NumberBins(thresholds: [0, 2, 5]))")
+  }
+}
 struct Whole: View {
   func isGood<V>(_ b: NumberBins<V>, _ r: ClosedRange<V>) -> String {
     let i = b.index(for: r.lowerBound), j = b.index(for: r.upperBound)

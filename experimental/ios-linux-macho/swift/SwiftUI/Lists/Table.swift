@@ -53,12 +53,33 @@ public struct TupleTableColumnContent<RowValue: Identifiable, Sort: SortComparat
     TupleTableColumnContent(value: (c, repeat each d), first: c._apxCell)
   }
 }
-public struct Table<Value: Identifiable, Rows, Columns: TableColumnContent>: View where Columns.TableRowValue == Value {
+public struct Table<Value, Rows: TableRowContent, Columns: TableColumnContent>: View where Value == Rows.TableRowValue, Columns.TableRowValue == Value {
   let list: AnyView
   public var body: some View { list }
 }
-/// The rows of a table made of data.
-public struct TableForEachContent<Data: RandomAccessCollection> { let data: Data }
+/// How the rows are shown, by what may be selected.
+extension Table {
+  private init(_ cell: @escaping (Value) -> AnyView, _ rows: Rows, _ show: ([_ApxTableRow], @escaping (_ApxTableRow) -> _ApxTableRowView<Value>) -> AnyView) {
+    list = show(Rows._apxPartRows(rows)) { _ApxTableRowView(row: $0, cell: cell) }
+  }
+  private init<C: TableColumnContent>(_ c: C, _ rows: Rows) where C.TableRowValue == Value { self.init(c._apxCell, rows) { r, v in AnyView(List { ForEach(r) { v($0) } }) } }
+  private init<C: TableColumnContent>(_ c: C, _ rows: Rows, _ one: Binding<Value.ID?>) where C.TableRowValue == Value { self.init(c._apxCell, rows) { r, v in AnyView(List(selection: one) { ForEach(r) { v($0) } }) } }
+  private init<C: TableColumnContent>(_ c: C, _ rows: Rows, _ some: Binding<Set<Value.ID>>) where C.TableRowValue == Value { self.init(c._apxCell, rows) { r, v in AnyView(List(selection: some) { ForEach(r) { v($0) } }) } }
+
+  public init(of valueType: Value.Type, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) { self.init(columns(), rows()) }
+  public init(of valueType: Value.Type, selection: Binding<Value.ID?>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) { self.init(columns(), rows(), selection) }
+  public init(of valueType: Value.Type, selection: Binding<Set<Value.ID>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) { self.init(columns(), rows(), selection) }
+  public init<Sort: SortComparator>(of valueType: Value.Type, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableRowValue == Sort.Compared { self.init(columns(), rows()) }
+  public init<Sort: SortComparator>(of valueType: Value.Type, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableRowValue == Sort.Compared { self.init(columns(), rows(), selection) }
+  public init<Sort: SortComparator>(of valueType: Value.Type, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableRowValue == Sort.Compared { self.init(columns(), rows(), selection) }
+}
+struct _ApxTableRowView<Value>: View {
+  let row: _ApxTableRow, cell: (Value) -> AnyView
+  var body: some View {
+    if let h = row.heading { h.font(.headline).foregroundStyle(.secondary).selectionDisabled() } else if let v = row.value as? Value { row.look(cell(v)) }
+  }
+}
+/// Rows of data: as many as it has, made when they are seen.
 extension Table {
   public init<Data: RandomAccessCollection>(_ data: Data, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Data.Element == Value {
     let cell = columns()._apxCell; list = AnyView(List(data) { cell($0) })
@@ -81,3 +102,12 @@ extension Table {
   }
 }
 #endif
+/// Columns written together. What the table shows on an iPhone is the first of them.
+extension Group: TableColumnContent where Content: TableColumnContent {
+  public typealias TableRowValue = Content.TableRowValue
+  public typealias TableColumnSortComparator = Content.TableColumnSortComparator
+  nonisolated public init<R, C>(@TableColumnBuilder<R, C> content: () -> Content) where R == Content.TableRowValue, C == Content.TableColumnSortComparator { self.init(_apx: content()) }
+#if !APX_CLIENT
+  public var _apxCell: (Content.TableRowValue) -> AnyView { _apxContent._apxCell }
+#endif
+}

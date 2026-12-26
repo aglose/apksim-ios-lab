@@ -57,6 +57,7 @@ struct MorePages: View {
     switch page {
     case "LogZero": LogZero()
     case "Whole": Whole()
+    case "Styles": Styles()
     case "Long": Long()
     case "Heavy": Heavy()
     case "NoNumbers": NoNumbers()

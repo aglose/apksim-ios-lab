@@ -1,3 +1,4 @@
+#import "UITraits_Private.h"
 #import "UIKitCore_Private.h"
 #import "VC_Private.h"
 
@@ -19,7 +20,9 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
 }
 @end
 
-@implementation UIPresentationController
+@implementation UIPresentationController {
+  UITraitCollection *_overrides, *_toldTraits;
+}
 @synthesize delegate = _delegate;
 - (instancetype)initWithPresentedViewController:(UIViewController *)presented
                        presentingViewController:(UIViewController *)presenting {
@@ -29,6 +32,24 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
     _style = UIModalPresentationCustom;
   }
   return self;
+}
+// What it lies in, and what it sets for what it presents.
+- (UITraitCollection *)traitCollection {
+  UITraitCollection *around = self.containerView ? self.containerView.traitCollection : self.presentingViewController.traitCollection;
+  return ApxMergedTraits(around ?: ApxMainTraits(), ApxMergedTraits(self.overrideTraitCollection, ApxOverridesOf(self)));
+}
+BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollection *before) {
+  return ApxTellOwner(shown, &shown->_toldTraits, before, shown.traitCollection);
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+}
+- (UITraitCollection *)overrideTraitCollection {
+  return _overrides;
+}
+- (void)setOverrideTraitCollection:(UITraitCollection *)traits {
+  _overrides = [traits copy];
+  if (traits) apx_vc_overrides_traits = YES;
+  [self.presentedViewController.viewIfLoaded _apxTraitsChanged:ApxMainTraits()];
 }
 - (UIViewController *)presentedViewController { return _presentedVC; }
 - (UIViewController *)presentingViewController { return _presentingVC ?: _presentedVC.presentingViewController; }

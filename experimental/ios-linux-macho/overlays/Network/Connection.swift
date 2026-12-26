@@ -4,7 +4,8 @@ import Darwin
 
 @_silgen_name("apx_nw_socket")
 private func nwSocket(_ host: UnsafePointer<CChar>, _ port: Int32, _ listener: Int32, _ datagram: Int32,
-                      _ reuse: Int32, _ version: Int32) -> Int32
+                      _ reuse: Int32, _ version: Int32,
+                      _ tune: @convention(c) (Int32, UnsafeRawPointer) -> Void, _ context: UnsafeRawPointer) -> Int32
 @_silgen_name("apx_nw_proxy") private func nwProxy(_ to: UnsafePointer<CChar>, _ host: UnsafeMutablePointer<CChar>, _ capacity: Int) -> Int32
 @_silgen_name("apx_nw_tunnel") private func nwTunnel(_ fd: Int32, _ host: UnsafePointer<CChar>, _ port: Int32, _ milliseconds: Int32) -> Int32
 @_silgen_name("apx_nw_error") private func nwError(_ fd: Int32) -> Int32
@@ -56,50 +57,57 @@ extension NWEndpoint {
         }
         let name = host.debugDescription
         guard !name.isEmpty && !name.utf8.contains(0) else { return -EINVAL }
+        func socket(_ host: UnsafePointer<CChar>, _ port: Int32, listener: Bool = false, datagram: Bool = false, reuse: Bool = false, version: Int32 = 0) -> Int32 {
+            withExtendedLifetime(p) {
+                nwSocket(host, port, listener ? 1 : 0, datagram ? 1 : 0, reuse ? 1 : 0, version, { fd, p in
+                    Unmanaged<NWParameters>.fromOpaque(p).takeUnretainedValue().tune(fd)
+                }, Unmanaged.passUnretained(p).toOpaque())
+            }
+        }
         if let tunnel, !p.datagram, !isService {
             var at = [CChar](repeating: 0, count: 256)
             let to = nwProxy(name, &at, at.count)
             if to != 0 {
                 tunnel.pointee = true
-                return to < 0 ? to : nwSocket(at, to, 0, 0, 0, 0)
+                return to < 0 ? to : socket(at, to)
             }
         }
-        return nwSocket(name, Int32(port.rawValue), listener ? 1 : 0, p.datagram ? 1 : 0,
-                        p.allowLocalEndpointReuse ? 1 : 0, p.version == .v6 ? 6 : p.version == .v4 ? 4 : 0)
+        return socket(name, Int32(port.rawValue), listener: listener, datagram: p.datagram, reuse: p.allowLocalEndpointReuse,
+                      version: p.version == .v6 ? 6 : p.version == .v4 ? 4 : 0)
     }
 }
 
-public final class NWConnection {
-    public enum State: Equatable {
+public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendable {
+    public var debugDescription: String { "NWConnection(\(endpoint), \(parameters), state: \(state))" }
+    public enum State: Equatable, Sendable {
         case setup, waiting(NWError), preparing, ready, failed(NWError), cancelled
     }
     public enum SendCompletion {
         case idempotent
         case contentProcessed((NWError?) -> Void)
     }
-    public class ContentContext {
+    public class ContentContext: @unchecked Sendable {
         public static let defaultMessage = ContentContext(identifier: "default")
+        /// The bytes of a connection as one message. UNDOCUMENTED: that it is final, so that `isComplete` with it ends them.
+        public static let defaultStream = ContentContext(identifier: "stream", isFinal: true)
         public static let finalMessage = ContentContext(identifier: "final", isFinal: true)
         public let identifier: String
-        public let expiration: UInt64
-        public let priority: Double
+        public let expirationMilliseconds: UInt64
+        public let relativePriority: Double
         public let isFinal: Bool
         public let antecedent: ContentContext?
-        public let protocolMetadata: [NWProtocolMetadata]?
+        public let protocolMetadata: [NWProtocolMetadata]
         public init(identifier: String, expiration: UInt64 = 0, priority: Double = 0.5, isFinal: Bool = false,
                     antecedent: ContentContext? = nil, metadata: [NWProtocolMetadata]? = []) {
             self.identifier = identifier
-            self.expiration = expiration
-            self.priority = priority
+            expirationMilliseconds = expiration
+            relativePriority = priority
             self.isFinal = isFinal
             self.antecedent = antecedent
-            protocolMetadata = metadata
+            protocolMetadata = metadata ?? []
         }
         public func protocolMetadata(definition: NWProtocolDefinition) -> NWProtocolMetadata? {
-            protocolMetadata?.first {
-                ($0 as? NWProtocolFramer.Message)?.definition === definition ||
-                    ($0 is NWProtocolWebSocket.Metadata && definition === NWProtocolWebSocket.definition)
-            }
+            protocolMetadata.first { $0.of === definition }
         }
     }
     public let endpoint: NWEndpoint
@@ -126,6 +134,7 @@ public final class NWConnection {
     public init(to endpoint: NWEndpoint, using parameters: NWParameters) {
         self.endpoint = endpoint
         self.parameters = parameters.copy()
+        io.setSpecific(key: Self.onIO, value: ObjectIdentifier(self))
     }
     public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using parameters: NWParameters) {
         self.init(to: .hostPort(host: host, port: port), using: parameters)
@@ -320,7 +329,7 @@ public final class NWConnection {
     }
 
     private func ready() {
-        parameters.tune(fd)
+        if inbound { parameters.tune(fd) }
         currentPath = NWPath(online: true, local: .address(fd, peer: false), remote: .address(fd, peer: true))
         update(.ready)
         let early = early
@@ -345,9 +354,9 @@ public final class NWConnection {
                      isComplete: Bool = true, completion: SendCompletion) {
         io.async {
             if let error = self.terminal { self.sent(completion, error); return }
-            let metadata = contentContext.protocolMetadata?.first { $0 is NWProtocolWebSocket.Metadata } as? NWProtocolWebSocket.Metadata
-            if contentContext.expiration != 0 || contentContext.priority != 0.5 ||
-                contentContext.antecedent != nil || contentContext.protocolMetadata?.contains(where: { $0 !== metadata }) == true {
+            let metadata = contentContext.protocolMetadata.first { $0 is NWProtocolWebSocket.Metadata } as? NWProtocolWebSocket.Metadata
+            if contentContext.expirationMilliseconds != 0 || contentContext.relativePriority != 0.5 ||
+                contentContext.antecedent != nil || contentContext.protocolMetadata.contains(where: { $0 !== metadata && !($0 is NWProtocolUDP.Metadata) && !(($0 as? NWProtocolIP.Metadata)?.isPlain ?? false) }) {
                 networkGap("Network: send scheduling and protocol metadata")
             }
             if self.parameters.datagram && !isComplete {
@@ -364,6 +373,10 @@ public final class NWConnection {
                                      completion: completion))
             self.writePending()
         }
+    }
+    public func send<Content: DataProtocol>(content: Content?, contentContext: ContentContext = .defaultMessage,
+                                            isComplete: Bool = true, completion: SendCompletion) {
+        send(content: content.map { Data($0) }, contentContext: contentContext, isComplete: isComplete, completion: completion)
     }
     private var early: [() -> Void] = []  // a web socket's messages from before there is a connection
     private func writePending() {
@@ -445,13 +458,37 @@ public final class NWConnection {
             }
             reads.removeFirst()
             let complete = eof || parameters.datagram
-            let context: ContentContext = eof ? .finalMessage : .defaultMessage
+            var context: ContentContext = eof ? .finalMessage : .defaultMessage
+            if parameters.datagram {  // UNDOCUMENTED: that each has them
+                let ip = NWProtocolIP.Metadata()
+                if parameters.ip?.shouldCalculateReceiveTime == true { ip.receiveTime = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
+                context = ContentContext(identifier: "Datagram", metadata: [ip, NWProtocolUDP.Metadata()])
+            }
             let data = eof && r.data.isEmpty ? nil : r.data
             queue?.async { r.handler(data, context, complete, nil) }
         }
         reader?.cancel()
         reader = nil
     }
+
+    /// What is known of one of the connection's protocols. UNDOCUMENTED: that there is nothing before it is ready, and that `definition` may be
+    /// one that has data with each message only, as IP and UDP.
+    public func metadata(definition: NWProtocolDefinition) -> NWProtocolMetadata? {
+        guard state == .ready else { return nil }
+        switch definition {
+        case NWProtocolTCP.definition: return parameters.datagram ? nil : NWProtocolTCP.Metadata(self)
+        case NWProtocolTLS.definition: return parameters.tlsOptions == nil ? nil : NWProtocolTLS.Metadata()
+        case NWProtocolUDP.definition: return parameters.datagram ? NWProtocolUDP.Metadata() : nil
+        case NWProtocolIP.definition: return NWProtocolIP.Metadata()
+        default: return socket?.metadata(definition)
+        }
+    }
+    /// The socket stays while `use` runs, which must not wait for the connection's queue.
+    func withSocket<T>(_ use: (Int32) -> T) -> T? {
+        guard state == .ready else { return nil }
+        return DispatchQueue.getSpecific(key: Self.onIO) == ObjectIdentifier(self) ? use(fd) : io.sync { fd >= 0 ? use(fd) : nil }
+    }
+    private static let onIO = DispatchSpecificKey<ObjectIdentifier>()
 
     private func disconnect() {
         writer?.cancel()

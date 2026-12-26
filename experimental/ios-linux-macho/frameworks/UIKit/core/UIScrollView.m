@@ -247,6 +247,7 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
 - (void)setContentSize:(CGSize)size {
   if (CGSizeEqualToSize(size, _contentSize)) return;
   _contentSize = size;
+  apx_layout_content_size_changed(self);
   [self _apxAdjust];
   [self _apxKeepInside];
 }
@@ -301,6 +302,9 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   if (b != UIScrollViewContentInsetAdjustmentAutomatic && b != UIScrollViewContentInsetAdjustmentScrollableAxes) return;
   *across = [self _apxLong:NO] || _bounceX;
   *down = [self _apxLong:YES] || _bounceY || (b == UIScrollViewContentInsetAdjustmentAutomatic && [self _apxInBars]);
+}
+- (BOOL)_apxSizesOwnContent {
+  return NO;
 }
 - (UIEdgeInsets)_apxSafeAreaLeftForContent {
   BOOL across, down;

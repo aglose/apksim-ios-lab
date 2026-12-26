@@ -49,6 +49,10 @@ a missing function by its name (`looks_like_constant` in `runtime/macho.c`) and 
 still put it into an array or a set. A missing class whose name ends in `View` or `ViewController` is an empty one
 (`stand_in_base` in `runtime/objc.c`), so the rest of the screen is there.
 
+A command answers within 25 s (`APKSIM_COMMAND_SECONDS`): if the app keeps its main thread busy for longer, the answer is an error, and the log has the
+stack of that thread. A layout that asks for itself again and again ends after a hundred rounds, and after four the next time; the log names the views.
+A change of traits lays out again only the views whose last layout looked at them, and counts as any other round.
+
 ## How it works
 - `runtime/` (C, one ELF executable): the host.
   - `macho.c` maps the app and its embedded frameworks, applies both forms of fixups (chained, and `LC_DYLD_INFO` of
@@ -185,6 +189,9 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
 - **The names of an overlay's symbols hold the types of the headers.** A wrong `nullable`, or an enumeration that is an integer, gives a
   function another name than the one an app imports, so a change to a header is a change to the ABI. `tests/swift/types.swift` checks
   types to the letter, and that what may be nil has to be unwrapped.
+- **A conformance is a symbol too.** An app that uses one which is missing ends at start or at first use, and one that only ours has lets
+  code compile here that Xcode refuses. `tests/conformances.py` compares both ways; `tests/conformances.txt` has the differences that
+  stay, each with its reason, and `apps/CheckConformances` uses what the documentation lists.
 - A method that Swift code reaches through an overlay is `NS_REFINED_FOR_SWIFT` (`__name` in Swift). Frameworks with structs in Swift
   where Objective-C has classes (configurations, `UTType`) have them in the overlay, around the Objective-C object, copied when a
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
@@ -238,7 +245,8 @@ The Objective-C checks need no Swift libraries.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
   an idle connection is up to the caller. A listener with TLS, DTLS, protocol framers and UDP listeners are refused, each with a gap. An
   `NWConnection` over TCP asks the proxy of `--ios-net-proxy` for a tunnel (`CONNECT`, names are left to the proxy), unless it goes to this device or to a
-  Bonjour service; one over UDP and the app's own sockets do not. UNDOCUMENTED: that a refused tunnel is ECONNREFUSED.
+  Bonjour service; one over UDP and the app's own sockets do not. TCP, UDP, IP and TLS have their `definition`, options and metadata
+  (buffers of a TCP connection, time of arrival of a datagram); TLS has no `sec_protocol` options, and there is no QUIC. UNDOCUMENTED: that a refused tunnel is ECONNREFUSED.
 - **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
   The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no
@@ -375,6 +383,7 @@ python3 build.py                      # host, frameworks, libc++, JavaScriptCore
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
 python3 tests/swift_sdk.py            # the headers as Swift sees them
+python3 tests/conformances.py         # the protocols of our Swift types against those in Apple's documentation; --fetch gets the pages once
 ./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
 ./run-dev.sh --exec python3 tests/suites.py              # the two themselves: that a failure is one, also before an expected crash

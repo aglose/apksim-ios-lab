@@ -3,24 +3,24 @@
 import CoreMedia
 import Foundation
 
-open class AVAnyAsyncProperty: CustomStringConvertible {
+open class AVAnyAsyncProperty: CustomStringConvertible, @unchecked Sendable {
     let key: String
     init(key: String) { self.key = key }
     open var description: String { key }
 }
 // The names that apps import show that `Root` is any type, and that `backDeployedKey` cannot be overridden.
-public class AVPartialAsyncProperty<Root>: AVAnyAsyncProperty {
+public class AVPartialAsyncProperty<Root>: AVAnyAsyncProperty, @unchecked Sendable {
     /// Code for systems before the asynchronous properties loads by this name.
     public final var backDeployedKey: String { key }
 }
-public class AVAsyncProperty<Root, Value>: AVPartialAsyncProperty<Root> {
+public class AVAsyncProperty<Root, Value>: AVPartialAsyncProperty<Root>, @unchecked Sendable {
     let get: (Root) -> Value
     init(_ key: String, _ get: @escaping (Root) -> Value) {
         self.get = get
         super.init(key: key)
     }
 
-    public enum Status: CustomStringConvertible {
+    @frozen public enum Status: CustomStringConvertible, Equatable, @unchecked Sendable {
         case notYetLoaded
         case loading
         case loaded(Value)
@@ -32,6 +32,18 @@ public class AVAsyncProperty<Root, Value>: AVPartialAsyncProperty<Root> {
             case .loading: return "loading"
             case .loaded(let value): return "loaded(\(value))"
             case .failed(let error): return "failed(\(error))"
+            }
+        }
+        // UNDOCUMENTED: when two values are equal whose type cannot tell. Here: if they are the same object.
+        public static func == (a: Status, b: Status) -> Bool {
+            switch (a, b) {
+            case (.notYetLoaded, .notYetLoaded), (.loading, .loading): return true
+            case (.loaded(let a), .loaded(let b)):
+                func same<T: Equatable>(_ a: T) -> Bool { a == (b as? T) }
+                if let a = a as? any Equatable { return same(a) }
+                return a as AnyObject === b as AnyObject
+            case (.failed(let a), .failed(let b)): return a == b
+            default: return false
             }
         }
     }

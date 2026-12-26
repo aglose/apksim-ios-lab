@@ -33,11 +33,12 @@
   __unsafe_unretained UIViewController *_controller;
   unsigned _interaction : 1, _multiTouch : 1, _exclusive : 1, _resizesSubviews : 1, _clearsContext : 1,
       _preservesMargins : 1, _ignoreSafeAreaInMargins : 1, _marginsSet : 1, _marginsAreDirectional : 1, _tintSeen : 1,
-      _safeAreaPasses : 1;
+      _safeAreaPasses : 1, _layoutReadsTraits : 1;
 }
 - (void)_apxStart;  // before a frame or a nib says anything; both ways of making a view call it
 - (void)_apxSetWindow:(UIWindow *)window;
 - (void)_apxTraitsChanged:(UITraitCollection *)previous;
+- (void)_apxCatchUpWithTraits;  // of a window: with its scene's, and what happened while it was away
 - (void)_apxTintChanged;
 - (void)_apxSafeAreaFromParent;
 - (UIEdgeInsets)_apxInheritedSafeArea;
@@ -104,6 +105,9 @@ const char *ApxTextSizeName(void);  // of the user's text size, as `simctl ui` c
 BOOL ApxSetTextSize(const char *name);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);
+UITraitCollection *ApxTraitsAround(UIView *view);  // of its controller: without what the view sets for itself and what is in it
+extern BOOL ApxStylesVary;  // a view or a controller had a style of its own in this run
+void ApxTraitsRead(void);   // somebody asks for traits: a view that is laying out does it again when they change
 // SwiftUI's environment says where lines begin for a part of the screen: the trait of this view and of what is in it.
 void ApxViewSetDirection(UIView *view, UITraitEnvironmentLayoutDirection direction);
 void ApxViewElevate(UIView *view);  // before it has a window

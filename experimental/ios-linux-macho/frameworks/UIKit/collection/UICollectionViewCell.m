@@ -197,18 +197,8 @@ CGSize apx_fitting_size(UIView *content, UIView *configured, CGSize size, BOOL f
   }
   UIColor *color = c.backgroundColor;
   if (c.backgroundColorTransformer) color = c.backgroundColorTransformer(color ?: self.tintColor);
-  _fill.backgroundColor = color;
   _fill.userInteractionEnabled = c.customView != nil;
-  for (UIView *v in _fill.subviews)
-    if (v != c.customView) [v removeFromSuperview];
-  if (c.visualEffect) [_fill addSubview:[[UIVisualEffectView alloc] initWithEffect:c.visualEffect]];
-  if (c.image) [_fill addSubview:[[UIImageView alloc] initWithImage:c.image]];
-  if (c.customView && c.customView.superview != _fill) [_fill addSubview:c.customView];
-  for (UIView *v in _fill.subviews) {
-    v.frame = _fill.bounds;
-    v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  }
-  if (_fill.subviews.count) _fill.clipsToBounds = YES;
+  apx_fill_background(_fill, c, color);
   [self setNeedsLayout];
 }
 

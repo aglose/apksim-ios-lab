@@ -17,7 +17,7 @@ import UIKit
 }
 @frozen public enum VerticalDirection: Int8, CaseIterable, Codable, Sendable {
   case up, down
-  @frozen public struct Set: OptionSet, Equatable, Hashable, Sendable {
+  @frozen public struct Set: OptionSet, Sendable {
     public typealias Element = Set
     public let rawValue: Int8
     public init(rawValue: Int8) { self.rawValue = rawValue }
@@ -30,7 +30,7 @@ import UIKit
 
 public struct SceneRestorationBehavior: Sendable { let n: Int; public static let automatic = SceneRestorationBehavior(n: 0), disabled = SceneRestorationBehavior(n: 1) }
 public struct WindowManagerRole: Sendable { let n: Int; public static let automatic = WindowManagerRole(n: 0), principal = WindowManagerRole(n: 1), associated = WindowManagerRole(n: 2) }
-public struct ToolbarLabelStyle: Hashable, Sendable {
+public struct ToolbarLabelStyle: Equatable, Sendable {
   let n: Int
   public static var automatic: ToolbarLabelStyle { .init(n: 0) }
   public static var titleAndIcon: ToolbarLabelStyle { .init(n: 1) }
@@ -101,7 +101,7 @@ extension Color {
     })
   }
   public func headroom(_ headroom: Double?) -> Color { self }
-  @frozen public struct ResolvedHDR: Hashable, Sendable {                            // LAYOUT: guess
+  @frozen public struct ResolvedHDR: Hashable, Codable, Sendable {                            // LAYOUT: guess
     @usableFromInline var color: Color.Resolved
     public var headroom: Float?
     public init(_ color: Color.Resolved, headroom: Float? = nil) { self.color = color; self.headroom = headroom }

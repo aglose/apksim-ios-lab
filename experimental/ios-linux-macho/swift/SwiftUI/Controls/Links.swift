@@ -76,8 +76,7 @@ struct _ApxWithNode<C: View>: View {
 }
 final class _ApxGivenNode: _ApxNode {}
 
-/// The compiler does not know that the items of a type's representation are of the type.
-func _apxTransferParts<T: Transferable>(of t: T.Type) -> [_ApxTransferPart<T>] { T.transferRepresentation._apxParts() as Any as? [_ApxTransferPart<T>] ?? [] }
+func _apxTransferParts<T: Transferable>(of t: T.Type) -> [_ApxTransferPart<T>] { T._apxTransferParts }
 /// As UIKit's sheet takes it: a URL, a string or a picture as such, anything else as a file of its first type that can be written.
 private func shared<T: Transferable>(_ v: T, _ folder: URL) async -> Any? {
   switch v {
@@ -86,7 +85,7 @@ private func shared<T: Transferable>(_ v: T, _ folder: URL) async -> Any? {
   case let a as AttributedString: return String(a.characters)
   default: break
   }
-  for p in _apxTransferParts(of: T.self) {
+  for p in _apxTransferParts(of: T.self) where p._apxIsForOthers {
     guard let export = p.export, p.isOffered(v), let data = try? await export(v) else { continue }
     if p.type.conforms(to: .image), let i = UIImage(data: data) { return i }
     if p.type.conforms(to: .text), let s = String(data: data, encoding: .utf8) { return s }

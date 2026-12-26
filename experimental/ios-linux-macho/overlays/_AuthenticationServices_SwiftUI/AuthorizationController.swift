@@ -3,7 +3,7 @@ import AuthenticationServices
 import SwiftUI
 import UIKit
 
-public enum ASAuthorizationResult {
+public enum ASAuthorizationResult: @unchecked Sendable {
     case password(ASPasswordCredential), appleID(ASAuthorizationAppleIDCredential)
     case passkeyAssertion(ASAuthorizationPlatformPublicKeyCredentialAssertion), passkeyRegistration(ASAuthorizationPlatformPublicKeyCredentialRegistration)
     case securityKeyAssertion(ASAuthorizationSecurityKeyPublicKeyCredentialAssertion), securityKeyRegistration(ASAuthorizationSecurityKeyPublicKeyCredentialRegistration)

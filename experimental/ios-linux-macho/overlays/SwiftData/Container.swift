@@ -5,15 +5,18 @@ public protocol DataStoreConfiguration: Hashable {
     var name: String { get }
     var schema: Schema? { get }
 }
-public struct ModelConfiguration: DataStoreConfiguration, Identifiable {
+public struct ModelConfiguration: DataStoreConfiguration, Identifiable, CustomDebugStringConvertible, Sendable {
     /// UNDOCUMENTED: what tells two of them apart.
     public static func == (a: Self, b: Self) -> Bool {
         a.name == b.name && a.url == b.url && a.schema === b.schema && a.isStoredInMemoryOnly == b.isStoredInMemoryOnly && a.allowsSave == b.allowsSave
     }
     public func hash(into h: inout Hasher) { h.combine(name); h.combine(url) }
     public var id: String { name }
+    public var debugDescription: String {
+        "ModelConfiguration(name: \(name), url: \(url), isStoredInMemoryOnly: \(isStoredInMemoryOnly), allowsSave: \(allowsSave), schema: \(schema.map { "\($0)" } ?? "nil"))"
+    }
 
-    public struct CloudKitDatabase {
+    public struct CloudKitDatabase: Sendable {
         public static let automatic = Self()
         public static let none = Self()
         public static func `private`(_ privateDBName: String) -> Self {
@@ -21,7 +24,7 @@ public struct ModelConfiguration: DataStoreConfiguration, Identifiable {
             return Self()
         }
     }
-    public struct GroupContainer {
+    public struct GroupContainer: Sendable {
         var group: String?
         public static let automatic = Self()
         public static let none = Self()
@@ -58,7 +61,7 @@ public struct ModelConfiguration: DataStoreConfiguration, Identifiable {
     }
 }
 
-public struct SwiftDataError: Error, Equatable {
+public struct SwiftDataError: Error, Hashable {
     let kind: String
     // The only one that this module throws.
     public static let loadIssueModelContainer = SwiftDataError(kind: "loadIssueModelContainer")
@@ -77,7 +80,8 @@ private struct Archive: Codable {
 
 // Keep model objects local to their context. Only value snapshots cross contexts.
 // Disk stores use the runner's own versioned format. Never rewrite a foreign or newer file.
-public class ModelContainer {
+public class ModelContainer: Equatable, @unchecked Sendable {
+    public static func == (a: ModelContainer, b: ModelContainer) -> Bool { a === b }
     let store: ModelStore
     public var schema: Schema { store.schema }
     public var configurations: Set<ModelConfiguration> { [store.configuration] }

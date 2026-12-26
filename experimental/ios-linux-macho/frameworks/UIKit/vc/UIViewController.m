@@ -1,3 +1,4 @@
+#import "UITraits_Private.h"
 #import "UIKitCore_Private.h"
 #import "VC_Private.h"
 
@@ -229,7 +230,7 @@ void apx_vc_status_bar_changed(void) {}
   BOOL _editing;
   UIEdgeInsets _extraInsets;
   __weak UIScrollView *_contentScroll;
-  UITraitCollection *_traitsForParent;
+  UITraitCollection *_traitsForParent, *_toldTraits;
   __weak UIViewController *_traitsParent;  // who set them; they count while it is the parent
   BOOL _viewRespectsSystemMinimumLayoutMargins, _hidesBottomBarWhenPushed;
   NSArray<UIBarButtonItem *> *_toolbarItems;
@@ -350,7 +351,11 @@ void apx_vc_status_bar_changed(void) {}
 
 - (UIResponder *)nextResponder { return _view.superview; }
 - (UITraitCollection *)traitCollection {
-  UITraitCollection *t = _view.window ? _view.traitCollection
+  ApxTraitsRead();
+  return [self _apxTraits];
+}
+- (UITraitCollection *)_apxTraits {
+  UITraitCollection *t = _view.window ? ApxTraitsAround(_view)
                          : _parent    ? _parent.traitCollection
                                       : UIScreen.mainScreen.traitCollection;
   UITraitCollection *own = _view.window ? nil : apx_vc_override_traits(self);
@@ -361,10 +366,14 @@ void apx_vc_status_bar_changed(void) {}
     ]];
   return t;
 }
+BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
+  return ApxTellOwner(vc, &vc->_toldTraits, before, [vc _apxTraits]);
+}
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {}
 - (void)setOverrideUserInterfaceStyle:(UIUserInterfaceStyle)style {
   if (style == _overrideUserInterfaceStyle) return;
   _overrideUserInterfaceStyle = style;
+  ApxStylesVary = YES;
   // Views take it from their controller, so a view that is not loaded yet has it from the start.
   [_view _apxTraitsChanged:ApxMainTraits()];
 }
@@ -788,8 +797,12 @@ void apx_vc_status_bar_changed(void) {}
 
 BOOL apx_vc_overrides_traits;
 UITraitCollection *apx_vc_override_traits(UIViewController *vc) {
-  return vc->_parent ? [vc->_parent overrideTraitCollectionForChildViewController:vc] : nil;
+  UITraitCollection *t = vc->_parent ? [vc->_parent overrideTraitCollectionForChildViewController:vc] : nil;
+  UIPresentationController *p = apx_vc_shown_by(vc);
+  if (p) t = ApxMergedTraits(ApxMergedTraits(p.overrideTraitCollection, ApxOverridesOf(p)), t);
+  return ApxMergedTraits(t, ApxOverridesOf(vc));
 }
+UIPresentationController *apx_vc_shown_by(UIViewController *vc) { return vc->_presentationController; }
 
 UIStatusBarStyle apx_vc_status_bar_style(UIWindow *window) {
   UIViewController *vc = window.rootViewController;

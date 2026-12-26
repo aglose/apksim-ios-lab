@@ -483,6 +483,9 @@ static id from_nib(id nib) {
 
 // ---- Layout ----
 
+- (BOOL)_apxSizesOwnContent {
+  return YES;
+}
 - (void)layoutSubviews {
   [super layoutSubviews];
   [self _apxLayoutRows];

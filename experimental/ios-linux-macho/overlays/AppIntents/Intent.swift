@@ -19,7 +19,7 @@ public protocol _SupportsAppDependencies {}
 public protocol ParameterSummary { associatedtype Intent: AppIntent }
 private struct EmptySummary<Intent: AppIntent>: ParameterSummary {}
 
-public struct IntentDescription: ExpressibleByStringLiteral {
+public struct IntentDescription: ExpressibleByStringLiteral, Sendable {
     public var descriptionText: LocalizedStringResource
     public var categoryName: LocalizedStringResource?
     public var searchKeywords: [LocalizedStringResource]
@@ -32,14 +32,14 @@ public struct IntentDescription: ExpressibleByStringLiteral {
     public init(stringLiteral value: String) { self.init(LocalizedStringResource(stringLiteral: value)) }
 }
 
-public enum IntentAuthenticationPolicy { case alwaysAllowed, requiresAuthentication, requiresLocalDeviceAuthentication }
-public struct IntentModes: OptionSet {
+public enum IntentAuthenticationPolicy: Sendable { case alwaysAllowed, requiresAuthentication, requiresLocalDeviceAuthentication }
+public struct IntentModes: OptionSet, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let background = Self(rawValue: 1)
     public static let foreground = Self(rawValue: 2)
 }
-public struct IntentExecutionTargets: OptionSet {
+public struct IntentExecutionTargets: OptionSet, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let main = Self(rawValue: 1)
@@ -103,11 +103,11 @@ public protocol SetValueIntent: AppIntent {
     var value: ValueType { get set }
 }
 
-public struct IntentDialog: ExpressibleByStringInterpolation {
+public struct IntentDialog: ExpressibleByStringInterpolation, Sendable {
     let text: LocalizedStringResource
-    private var supporting: LocalizedStringResource?
+    var supporting: LocalizedStringResource?
     public init(_ text: LocalizedStringResource) { self.text = text }
-    /// What is said where nothing can be shown, and what goes with a picture. Here the full one is shown.
+    /// What is said where nothing can be shown, and what goes with a view.
     public init(full: LocalizedStringResource, supporting: LocalizedStringResource) { text = full; self.supporting = supporting }
     public init(full: LocalizedStringResource, systemImageName: String) { text = full }
     public init(stringLiteral value: String) { self.init(LocalizedStringResource(stringLiteral: value)) }
@@ -115,10 +115,37 @@ public struct IntentDialog: ExpressibleByStringInterpolation {
         self.init(LocalizedStringResource(String.LocalizationValue(stringInterpolation: stringInterpolation)))
     }
     var spoken: String { String(localized: text) }
+    /// Beside a view.
+    var beside: String { String(localized: supporting ?? text) }
 }
 
-public protocol ResolverSpecification {}
-public struct EmptyResolverSpecification<T>: ResolverSpecification {}
+/// Makes a parameter's value from one of another type.
+public protocol Resolver<Input, Output>: Hashable, Sendable {
+    associatedtype Input: _IntentValue
+    associatedtype Output: _IntentValue, Sendable
+    func resolve(from input: Input, context: IntentParameterContext<Output>) async throws -> Output?
+}
+/// The parameter whose value is being made. Nothing here runs resolvers yet: a value of another type is not taken.
+public struct IntentParameterContext<Value: _IntentValue & Sendable>: AnyIntentValue, Sendable {
+    let parameter: IntentParameter<Value>
+    public var title: LocalizedStringResource { parameter.title }
+    public var isOptional: Bool { parameter.isOptional }
+    public func requestValue(_ dialog: IntentDialog? = nil) async throws -> Value.ValueType { try await parameter.requestValue(dialog) }
+    public func requestDisambiguation(among values: [Value.ValueType], dialog: IntentDialog? = nil) async throws -> Value.ValueType {
+        try await parameter.requestDisambiguation(among: values, dialog: dialog)
+    }
+    public func requestConfirmation(for value: Value.ValueType, dialog: IntentDialog? = nil) async throws -> Bool {
+        try await parameter.requestConfirmation(for: value, dialog: dialog)
+    }
+    public func needsValueError(_ dialog: IntentDialog? = nil) -> AppIntentError { parameter.needsValueError(dialog) }
+    public func needsDisambiguationError(among values: [Value.ValueType], dialog: IntentDialog? = nil) -> AppIntentError {
+        parameter.needsDisambiguationError(among: values, dialog: dialog)
+    }
+}
+public protocol ResolverSpecification: Hashable, Sendable, Sequence where Element == any Resolver {}
+public struct EmptyResolverSpecification<T>: ResolverSpecification {
+    public func makeIterator() -> EmptyCollection<any Resolver>.Iterator { .init() }
+}
 public protocol _IntentValue {
     associatedtype ValueType: _IntentValue = Self
     associatedtype UnwrappedType: _IntentValue = Self
@@ -140,58 +167,6 @@ extension Optional: _IntentValue where Wrapped: _IntentValue {
     public typealias UnwrappedType = Wrapped
 }
 
-public protocol IntentResult: Sendable {
-    associatedtype Value: _IntentValue = Never
-    associatedtype OpensAppIntent: AppIntent = Never
-    associatedtype Snippet = Never
-    associatedtype Dialog = Never
-    var value: Value? { get }
-}
-public protocol ProvidesDialog: IntentResult {}
-public protocol ReturnsValue<Value>: IntentResult {}
-public protocol OpensIntent: IntentResult {}
-public struct IntentResultContainer<Value: _IntentValue, OpensAppIntent: AppIntent, Snippet, Dialog>: IntentResult, @unchecked Sendable {
-    public let value: Value?
-    public let opensIntent: OpensAppIntent?
-    public let dialog: Dialog?
-}
-extension IntentResultContainer: ProvidesDialog where Dialog == IntentDialog {}
-extension IntentResultContainer: ReturnsValue {}
-extension IntentResultContainer: OpensIntent {}
-extension IntentResult {
-    public static func result() -> IntentResultContainer<Never, Never, Never, Never>
-        where Self == IntentResultContainer<Never, Never, Never, Never> {
-        Self(value: nil, opensIntent: nil, dialog: nil)
-    }
-    public static func result(dialog: IntentDialog) -> IntentResultContainer<Never, Never, Never, IntentDialog>
-        where Self == IntentResultContainer<Never, Never, Never, IntentDialog> {
-        Self(value: nil, opensIntent: nil, dialog: dialog)
-    }
-}
-extension IntentResult {
-    public static func result<V: _IntentValue>(value: V) -> IntentResultContainer<V, Never, Never, Never> where Self == IntentResultContainer<V, Never, Never, Never> {
-        Self(value: value, opensIntent: nil, dialog: nil)
-    }
-    public static func result<V: _IntentValue>(value: V, dialog: IntentDialog) -> IntentResultContainer<V, Never, Never, IntentDialog>
-        where Self == IntentResultContainer<V, Never, Never, IntentDialog> {
-        Self(value: value, opensIntent: nil, dialog: dialog)
-    }
-    public static func result<I: AppIntent>(opensIntent: I) -> IntentResultContainer<Never, I, Never, Never> where Self == IntentResultContainer<Never, I, Never, Never> {
-        Self(value: nil, opensIntent: opensIntent, dialog: nil)
-    }
-    public static func result<I: AppIntent>(opensIntent: I, dialog: IntentDialog) -> IntentResultContainer<Never, I, Never, IntentDialog>
-        where Self == IntentResultContainer<Never, I, Never, IntentDialog> {
-        Self(value: nil, opensIntent: opensIntent, dialog: dialog)
-    }
-    public static func result<V: _IntentValue, I: AppIntent>(value: V, opensIntent: I) -> IntentResultContainer<V, I, Never, Never>
-        where Self == IntentResultContainer<V, I, Never, Never> {
-        Self(value: value, opensIntent: opensIntent, dialog: nil)
-    }
-    public static func result<V: _IntentValue, I: AppIntent>(value: V, opensIntent: I, dialog: IntentDialog) -> IntentResultContainer<V, I, Never, IntentDialog>
-        where Self == IntentResultContainer<V, I, Never, IntentDialog> {
-        Self(value: value, opensIntent: opensIntent, dialog: dialog)
-    }
-}
 public protocol ProgressReportingIntent: AppIntent {}
 extension ProgressReportingIntent {
     public var progress: Progress {
@@ -208,7 +183,7 @@ extension Never: AppIntent, IntentResult, _IntentValue {
     public var value: Never? { switch self {} }
 }
 
-public struct IntentDonationIdentifier: Hashable {
+public struct IntentDonationIdentifier: Hashable, Codable, Sendable {
     private let identifier: UUID
 }
 public struct IntentDonationManager {

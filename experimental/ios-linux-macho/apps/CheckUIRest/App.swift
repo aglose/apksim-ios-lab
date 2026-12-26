@@ -1,5 +1,6 @@
 // What came to SwiftUI late or was left for last: an editor of an AttributedString, an exporter of items, events of all fingers, elements that
 // nobody sees, and documents that are stores of SwiftData.
+import AppIntents
 import AuthenticationServices
 import CoreTransferable
 import Observation
@@ -28,6 +29,66 @@ struct Pages: App {
       }
     }
   }
+}
+
+// MARK: What intents show
+
+@MainActor final class Likes { static let shared = Likes(); var count = 0, slow = false }
+struct ShowText: AppIntent {
+  static let title: LocalizedStringResource = "Show Text"
+  func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog & ShowsSnippetView {
+    .result(value: 3, dialog: IntentDialog(full: "Said without a view.", supporting: "Said beside it."), view: Text("Some example text.").font(.title))
+  }
+}
+struct ShowTwo: AppIntent {
+  static let title: LocalizedStringResource = "Show Two"
+  func perform() async throws -> some IntentResult & ShowsSnippetView {
+    try await requestConfirmation(result: .result(dialog: "Two of them?") { Text("what it will be") }, confirmationActionName: .go)
+    return .result { Text("one view"); Text("another view") }
+  }
+}
+struct Like: AppIntent {
+  static let title: LocalizedStringResource = "Like"
+  func perform() async throws -> some IntentResult { await MainActor.run { Likes.shared.count += 1 }; return .result() }
+}
+struct LikesCard: View {
+  let of: String, count: Int
+  var body: some View {
+    VStack {
+      Text("\(of) has \(count) likes")
+      Button("Like it", intent: Like())
+      Button("Tell", intent: ShowText())
+      Button("Later") { Likes.shared.count = 40; LikesView.reload() }
+      Button("Twice") {
+        Likes.shared.slow = true
+        LikesView.reload()
+        Task { try await Task.sleep(nanoseconds: 200_000_000); Likes.shared.count = 41; LikesView.reload() }
+      }
+    }
+  }
+}
+struct LikesView: SnippetIntent {
+  static let title: LocalizedStringResource = "Likes"
+  @Parameter(title: "Of") var of: String
+  init() {}
+  init(of: String) { self.of = of }
+  func perform() async throws -> some IntentResult & ShowsSnippetView {
+    let (n, slow) = await MainActor.run { defer { Likes.shared.slow = false }; return (Likes.shared.count, Likes.shared.slow) }
+    if slow { try await Task.sleep(nanoseconds: 700_000_000) }
+    return .result(view: LikesCard(of: of, count: n))
+  }
+}
+struct ShowLikes: AppIntent {
+  static let title: LocalizedStringResource = "Show Likes"
+  func perform() async throws -> some IntentResult & ShowsSnippetIntent & ProvidesDialog { .result(dialog: "Its likes.", snippetIntent: LikesView(of: "Dune")) }
+}
+struct OnlySays: AppIntent {
+  static let title: LocalizedStringResource = "Only Says"
+  func perform() async throws -> some IntentResult & ShowsSnippetIntent & ProvidesDialog { .result(dialog: "Nothing to see.", snippetIntent: EmptySnippetIntent()) }
+}
+struct LikeLater: AppIntent {
+  static let title: LocalizedStringResource = "Like Later"
+  func perform() async throws -> some IntentResult { await MainActor.run { Likes.shared.count = 40 }; LikesView.reload(); return .result() }
 }
 
 // MARK: The editor
@@ -108,6 +169,7 @@ struct EditorPage: View {
 struct Card: Transferable, Codable {
   var name: String
   static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(exportedContentType: .html) { _ in Data("for this app only".utf8) }.visibility(.ownProcess)
     DataRepresentation(exportedContentType: .plainText) { c in
       if c.name == "bad" { throw CocoaError(.fileWriteUnknown) }
       return Data("card of \(c.name)".utf8)
@@ -117,7 +179,10 @@ struct Card: Transferable, Codable {
 }
 /// Only a file can stand for it.
 struct Sheet: Transferable {
-  static var transferRepresentation: some TransferRepresentation { DataRepresentation(exportedContentType: .pdf) { _ in Data([1]) }.suggestedFileName("12/25") }
+  static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(exportedContentType: .utf8PlainText) { _ in Data("for this app only".utf8) }.visibility(.ownProcess)
+    DataRepresentation(exportedContentType: .pdf) { _ in Data([1]) }.suggestedFileName("12/25")
+  }
 }
 struct OtherPage: View {
   @State private var one = false

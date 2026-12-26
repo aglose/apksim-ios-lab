@@ -89,7 +89,10 @@ import Foundation
     }
   }
   public struct OutlineDisclosureOptions {
-    public enum Style: Int, Hashable, Sendable { case automatic, header, cell }
+    public enum Style: InOrder, Hashable, Sendable {
+      case automatic, header, cell
+      static var inOrder: [Self] { [.automatic, .header, .cell] }
+    }
     public var style: Style?, isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?
     public init(
       style: Style? = nil, isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil

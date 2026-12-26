@@ -118,6 +118,10 @@ public protocol ChartScrollTargetBehavior: ScrollTargetBehavior {
 }
 extension ChartScrollTargetBehavior { public func updateTarget(_ target: inout ScrollTarget, context: ScrollTargetBehaviorContext) {} }
 
+/// The pages are those of the scroll view, as without a chart.
+extension PagingScrollTargetBehavior: ChartScrollTargetBehavior {
+  public func updateTarget(_ target: inout ScrollTarget, context: ChartScrollTargetBehaviorContext) { updateTarget(&target, context: context.context) }
+}
 struct Resting: ScrollTargetBehavior {
   let model: Model, size: CGSize, anchors: Anchors
   func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
@@ -125,7 +129,7 @@ struct Resting: ScrollTargetBehavior {
     b?.updateTarget(&target, context: ChartScrollTargetBehaviorContext(context: context, chartProxy: ChartProxy(info: PlotInfo(plot: nil, container: nil, model: model, scroll: .zero, anchors: anchors), size: size)))
   }
 }
-public struct ValueAlignedLimitBehavior: Equatable, Sendable {
+public struct ValueAlignedLimitBehavior: Sendable {
   enum Kind { case automatic, always, never }
   let kind: Kind
   public static var automatic: ValueAlignedLimitBehavior { .init(kind: .automatic) }
@@ -169,7 +173,7 @@ public struct ValueAlignedChartScrollTargetBehavior: ChartScrollTargetBehavior {
       func one(_ r: Ruler?, _ to: CGFloat, _ from: CGFloat, _ long: CGFloat, _ whole: CGFloat, _ a: Aligned?, _ major: Aligned?, isEnd: Bool) -> CGFloat {
         guard let r, let a, whole > long else { return to }
         var to = to
-        if limit != .never { to = max(from - long, min(from + long, to)) }
+        if limit.kind != .never { to = max(from - long, min(from + long, to)) }
         // At the end it stays there: nothing is left to align.
         if to <= 0.5 || to >= whole - long - 0.5 { return max(0, min(whole - long, to)) }
         if r.scale.kind == .category {

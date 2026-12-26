@@ -140,7 +140,7 @@ public enum ProductIconPhase: Sendable {
 
 // MARK: Buttons of a store
 
-public struct StoreButtonKind: Hashable, Sendable {
+public struct StoreButtonKind: Sendable {
     let name: String
     public static var cancellation: Self { Self(name: "cancellation") }
     public static var restorePurchases: Self { Self(name: "restorePurchases") }
@@ -153,12 +153,13 @@ public struct SubscriptionStorePolicyKind: Hashable, Sendable {
     public static var privacyPolicy: Self { Self(name: "Privacy Policy") }
     public static var termsOfService: Self { Self(name: "Terms of Service") }
 }
-struct StoreButtonsKey: EnvironmentKey { static let defaultValue: [StoreButtonKind: Visibility] = [:] }
+struct StoreButtonsKey: EnvironmentKey { static let defaultValue: [String: Visibility] = [:] }
 struct PoliciesKey: EnvironmentKey { static let defaultValue: [SubscriptionStorePolicyKind: URL] = [:] }
 struct PolicyViewsKey: EnvironmentKey { static let defaultValue: [SubscriptionStorePolicyKind: AnyView] = [:] }
 struct SignInKey: EnvironmentKey { static let defaultValue: (() -> ())? = nil }
 extension EnvironmentValues {
-    var storeButtons: [StoreButtonKind: Visibility] { get { self[StoreButtonsKey.self] } set { self[StoreButtonsKey.self] = newValue } }
+    /// By the names of the kinds.
+    var storeButtons: [String: Visibility] { get { self[StoreButtonsKey.self] } set { self[StoreButtonsKey.self] = newValue } }
     var storePolicies: [SubscriptionStorePolicyKind: URL] { get { self[PoliciesKey.self] } set { self[PoliciesKey.self] = newValue } }
     var storePolicyViews: [SubscriptionStorePolicyKind: AnyView] { get { self[PolicyViewsKey.self] } set { self[PolicyViewsKey.self] = newValue } }
     var storeSignIn: (() -> ())? { get { self[SignInKey.self] } set { self[SignInKey.self] = newValue } }
@@ -174,7 +175,7 @@ struct StoreButtons: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var policy: SubscriptionStorePolicyKind?
-    private func shows(_ k: StoreButtonKind, else automatic: Bool) -> Bool { switch visible[k] ?? .automatic { case .visible: return true; case .hidden: return false; default: return automatic } }
+    private func shows(_ k: StoreButtonKind, else automatic: Bool) -> Bool { switch visible[k.name] ?? .automatic { case .visible: return true; case .hidden: return false; default: return automatic } }
     var body: some View {
         VStack(spacing: 12) {
             if isSubscription, shows(.signIn, else: true), let signIn { Button("Sign In", action: signIn) }
@@ -192,7 +193,7 @@ struct StoreButtons: View {
     }
 }
 extension View {
-    nonisolated public func storeButton(_ visibility: Visibility, for buttonKinds: StoreButtonKind...) -> some View { transformEnvironment(\.storeButtons) { for k in buttonKinds { $0[k] = visibility } } }
+    nonisolated public func storeButton(_ visibility: Visibility, for buttonKinds: StoreButtonKind...) -> some View { transformEnvironment(\.storeButtons) { for k in buttonKinds { $0[k.name] = visibility } } }
     nonisolated public func subscriptionStorePolicyDestination(url: URL, for button: SubscriptionStorePolicyKind) -> some View { transformEnvironment(\.storePolicies) { $0[button] = url } }
     nonisolated public func subscriptionStorePolicyDestination(for button: SubscriptionStorePolicyKind, @ViewBuilder destination: () -> some View) -> some View {
         let v = AnyView(destination())

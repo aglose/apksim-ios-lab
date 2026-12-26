@@ -43,6 +43,8 @@ int main(int argc, char **argv) {
   @autoreleasepool {
     solver();
     guides();
+    scrolled();
+    restless();
     visual();
     stacks();
     questions();

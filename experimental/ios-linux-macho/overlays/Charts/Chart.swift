@@ -559,8 +559,8 @@ extension Drawing {
 extension Model {
   /// The directions in which the scale makes room for an annotation.
   func padded(_ n: Int) -> (x: Bool, y: Bool)? {
-    guard case .annotation(let a) = groups[n].kind, let o = a.overflow, o.x.kind == .padScale || o.y.kind == .padScale else { return nil }
-    return (o.x.kind == .padScale, o.y.kind == .padScale)
+    guard case .annotation(let a) = groups[n].kind, let o = a.overflow, o.x.padsScale || o.y.padsScale else { return nil }
+    return (o.x.padsScale, o.y.padsScale)
   }
   /// UNDOCUMENTED: how `padScale` makes room. The domain stays as it is and takes less of the plot, so that the annotation fits in the plot.
   func room(_ size: CGSize) -> Room {

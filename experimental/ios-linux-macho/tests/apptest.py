@@ -32,6 +32,7 @@ OUT = pathlib.Path(os.environ.get("APKSIM_IOS_BUILD", HERE / "build"))
 # Installed next to the runner in the image, below build/ in a checkout.
 RUNNER = pathlib.Path(os.environ.get("APKSIM_IOS_RUNNER", OUT / "apksim-ios-linux"))
 SLOW = float(os.environ.get("APKSIM_TEST_SLOW", "1"))  # multiplies every wait: emulation on a busy machine
+os.environ.setdefault("APKSIM_COMMAND_SECONDS", str(60 * SLOW))  # that a command may take in the runner
 MAX_MB = 1500  # of memory that an app may use here
 Node = namedtuple("Node", "text desc id role rect line")
 

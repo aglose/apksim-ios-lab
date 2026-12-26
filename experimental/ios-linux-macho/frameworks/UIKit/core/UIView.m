@@ -1,4 +1,5 @@
 #import "UIKitCore_Private.h"
+#import "UITraits_Private.h"
 #import <objc/runtime.h>
 #include <math.h>
 #include <objc/message.h>
@@ -71,18 +72,28 @@ static UITraitCollection *elevated(UITraitCollection *t) {
   return made[i];
 }
 void ApxViewElevate(UIView *view) { view->_elevated = gElevated = YES; }
-UITraitCollection *ApxTraitsOfView(UIView *view) {
+BOOL ApxStylesVary;
+static UIView *gLaying;  // the view whose layoutSubviews runs, with its controller's callbacks around it
+void ApxTraitsRead(void) {
+  if (gLaying && apx_is_main_thread()) gLaying->_layoutReadsTraits = YES;
+}
+static UITraitCollection *overridesAt(UIView *v, BOOL own) {
+  UITraitCollection *t = v->_controller ? apx_vc_override_traits(v->_controller) : nil;
+  if ([v isKindOfClass:[UIWindow class]]) t = ApxMergedTraits(ApxOverridesOf([(UIWindow *)v windowScene]), t);
+  return v->_rare && own ? ApxMergedTraits(t, ApxOverridesOf(v)) : t;
+}
+static UITraitCollection *traitsFrom(UIView *view, BOOL own) {
   BOOL above = NO;
   UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
   UITraitEnvironmentLayoutDirection direction = UITraitEnvironmentLayoutDirectionUnspecified;
-  UITraitCollection *more = nil;  // from the controllers' parents; the innermost wins
+  UITraitCollection *more = nil;  // the overrides; the innermost wins
   for (UIView *v = view; v; v = v->_superview) {
-    if (!style) style = v->_overrideStyle ?: v->_controller ? v->_controller.overrideUserInterfaceStyle : 0;
+    if (!style) style = (own || v != view ? v->_overrideStyle : 0) ?: v->_controller ? v->_controller.overrideUserInterfaceStyle : 0;
     if (v->_direction && direction == UITraitEnvironmentLayoutDirectionUnspecified) direction = v->_direction - 1;
     above = above || v->_elevated;
     if (style && !apx_vc_overrides_traits && (above || !gElevated) && (!gDirections || direction != UITraitEnvironmentLayoutDirectionUnspecified))
       break;
-    UITraitCollection *t = v->_controller && apx_vc_overrides_traits ? apx_vc_override_traits(v->_controller) : nil;
+    UITraitCollection *t = apx_vc_overrides_traits ? overridesAt(v, own || v != view) : nil;
     if (!t) continue;
     if (!style) style = t.userInterfaceStyle;
     if (direction == UITraitEnvironmentLayoutDirectionUnspecified) direction = t.layoutDirection;
@@ -91,7 +102,7 @@ UITraitCollection *ApxTraitsOfView(UIView *view) {
   UITraitCollection *base = ApxTraitsWithStyle(style);
   if (!more) return above ? elevated(withDirection(base, direction)) : withDirection(base, direction);
   static UITraitCollection *from, *with, *made;  // the last one, for the many views of one controller
-  if (from != base || with != more) {
+  if (from != base || (with != more && ![with isEqual:more])) {
     from = base, with = more;
     made = [[UITraitCollection traitCollectionWithTraitsFromCollections:@[ base, more ]]
         traitCollectionByModifyingTraits:^(id<UIMutableTraits> m) { m.userInterfaceStyle = base.userInterfaceStyle; }];
@@ -99,6 +110,9 @@ UITraitCollection *ApxTraitsOfView(UIView *view) {
   UITraitCollection *all = withDirection(made, direction);
   return above && more.userInterfaceLevel == UIUserInterfaceLevelUnspecified ? elevated(all) : all;
 }
+UITraitCollection *ApxTraitsOfView(UIView *view) { return traitsFrom(view, YES); }
+// The direction stays: SwiftUI gives a controller's view the one that the controller is to have.
+UITraitCollection *ApxTraitsAround(UIView *view) { return traitsFrom(view, NO); }
 void ApxViewSetDirection(UIView *v, UITraitEnvironmentLayoutDirection d) {
   if (v->_direction == d + 1) return;
   BOOL same = v.traitCollection.layoutDirection == d;
@@ -106,19 +120,6 @@ void ApxViewSetDirection(UIView *v, UITraitEnvironmentLayoutDirection d) {
   gDirections = YES;
   if (!same) [v _apxTraitsChanged:ApxMainTraits()];
 }
-
-@interface ApxTraitRegistration : NSObject <UITraitChangeRegistration> {
- @package
-  UITraitChangeHandler _handler;
-  __weak id _target;
-  SEL _action;
-}
-@end
-@implementation ApxTraitRegistration
-- (id)copyWithZone:(NSZone *)zone {
-  return self;
-}
-@end
 
 // ---- Autoresizing, one axis: what is flexible shares the change in proportion to its size ----
 static void resizeAxis(double *origin, double *size, double before, double after, BOOL low, BOOL middle, BOOL high) {
@@ -437,11 +438,12 @@ static void assignWindow(UIView *v, UIWindow *w) {
   v->_window = w;
   for (UIView *s in v->_subviews) assignWindow(s, w);
 }
+static BOOL traitsVary(void) { return apx_vc_overrides_traits || ApxStylesVary || gDirections || gElevated; }
 static void didMoveTree(UIView *v, UIWindow *w) {
   if (v->_window != w) return;
   if (w) {
     UITraitCollection *now = ApxTraitsOfView(v);
-    if (now != v->_told || (v->_shownStyle && now.userInterfaceStyle != v->_shownStyle))
+    if (now != v->_told || (v->_shownStyle && now.userInterfaceStyle != v->_shownStyle) || (v->_controller && traitsVary()))
       [v _apxOwnTraitsChanged:v->_told];
   }
   apx_view_did_move_to_window(v);
@@ -521,6 +523,7 @@ static void releaseFirstResponder(UIView *v) {
   if (view->_preservesMargins) apx_layout_insets_changed(view);
   if (tint && ![tint isEqual:view.tintColor]) [view _apxTintChanged];
   if (from != to) didMoveTree(view, to);
+  else if (to && traitsVary()) [view _apxTraitsMoved];
   [view didMoveToSuperview];
   if (view->_superview == self) [self didAddSubview:view];
   if (from != to && to && view->_window == to) {
@@ -613,10 +616,17 @@ static void releaseFirstResponder(UIView *v) {
   if (layer != _layer) return;
   UIViewController *vc = _controller;
   UITraitCollection *before = ApxSwapTraits(ApxTraitsOfView(self));
-  [vc viewWillLayoutSubviews];
-  [self layoutSubviews];
-  [vc viewDidLayoutSubviews];
-  ApxSwapTraits(before);
+  UIView *outer = gLaying;
+  gLaying = self;
+  _layoutReadsTraits = NO;
+  @try {
+    [vc viewWillLayoutSubviews];
+    [self layoutSubviews];
+    [vc viewDidLayoutSubviews];
+  } @finally {
+    gLaying = outer;
+    ApxSwapTraits(before);
+  }
 }
 
 // ---- Safe area and margins ----
@@ -642,11 +652,12 @@ static void releaseFirstResponder(UIView *v) {
   else if (CGRectGetMaxY(f) <= CGRectGetMinY(b)) f.origin.y = CGRectGetMinY(b);
   if (CGRectGetMinX(f) >= CGRectGetMaxX(b)) f.origin.x = CGRectGetMaxX(b) - f.size.width;
   else if (CGRectGetMaxX(f) <= CGRectGetMinX(b)) f.origin.x = CGRectGetMinX(b);
-  // An edge where nothing covers the superview stays 0, however far this view reaches past it (a page on its way in).
-  return UIEdgeInsetsMake(s.top > 0 ? fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))) : 0,
-                          s.left > 0 ? fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))) : 0,
-                          s.bottom > 0 ? fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))) : 0,
-                          s.right > 0 ? fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))) : 0);
+  // Only what is covered counts, and what covers the superview ends at its edge: a view that reaches past it has no more
+  // than the superview. One that is sized by what is in its safe area would grow for ever otherwise.
+  return UIEdgeInsetsMake(fmax(0, s.top - fmax(0, CGRectGetMinY(f) - CGRectGetMinY(b))),
+                          fmax(0, s.left - fmax(0, CGRectGetMinX(f) - CGRectGetMinX(b))),
+                          fmax(0, s.bottom - fmax(0, CGRectGetMaxY(b) - CGRectGetMaxY(f))),
+                          fmax(0, s.right - fmax(0, CGRectGetMaxX(b) - CGRectGetMaxX(f))));
 }
 - (void)_apxSafeAreaFromParent {
   UIEdgeInsets now = [self _apxInheritedSafeArea];
@@ -941,6 +952,7 @@ static void releaseFirstResponder(UIView *v) {
 
 // ---- Traits ----
 - (UITraitCollection *)traitCollection {
+  ApxTraitsRead();
   return ApxTraitsOfView(self);
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
@@ -951,16 +963,27 @@ static void releaseFirstResponder(UIView *v) {
 - (void)setOverrideUserInterfaceStyle:(UIUserInterfaceStyle)style {
   if (style == _overrideStyle) return;
   _overrideStyle = style;
+  ApxStylesVary = YES;
   [self _apxTraitsChanged:ApxMainTraits()];
   ApxCASetDirty();
 }
+// From outside to inside, each from what it was told last. A callback may set overrides, which are told at once: what comes after it looks
+// at the traits anew.
 - (void)_apxOwnTraitsChanged:(UITraitCollection *)previous {
-  UITraitCollection *now = ApxTraitsOfView(self), *before = previous = _told ?: previous;
-  _told = now;
+  UITraitCollection *before = previous = _told ?: previous;
   if (_shownStyle && _shownStyle != previous.userInterfaceStyle) {
     UIUserInterfaceStyle style = _shownStyle;
     before = [previous traitCollectionByModifyingTraits:^(id<UIMutableTraits> t) { t.userInterfaceStyle = style; }];
   }
+  UIViewController *vc = _controller;
+  if (vc) {
+    UIPresentationController *shown = apx_vc_shown_by(vc);
+    if (shown) apx_presentation_tell_traits(shown, before);
+    if (apx_vc_tell_traits(vc, before) && _layoutReadsTraits) [self setNeedsLayout];
+    if (_told != previous && _told) return;  // of all this by a callback's change
+  }
+  UITraitCollection *now = ApxTraitsOfView(self);
+  _told = now;
   if (before == now || [before isEqual:now]) return;
   UITraitCollection *current = ApxSwapTraits(now);
   [self _apxResolveColors];
@@ -968,50 +991,30 @@ static void releaseFirstResponder(UIView *v) {
   if (before.layoutDirection != now.layoutDirection) {
     apx_layout_direction_changed(self);
     [self setNeedsLayout];
+  } else if (_layoutReadsTraits) {
+    [self setNeedsLayout];
   }
   if ([before hasDifferentColorAppearanceComparedToTraitCollection:now]) [self tintColorDidChange];
-  [_controller traitCollectionDidChange:before];
   [self traitCollectionDidChange:before];
-  for (ApxTraitRegistration *r in [[self _apxRare:@"traits"] copy]) {
-    if (r->_handler) {
-      r->_handler(self, before);
-      continue;
-    }
-    id target = r->_target;
-    if (!target) continue;
-    ((void (*)(id, SEL, id, id))objc_msgSend)(target, r->_action, self, before);
-  }
+  if (_rare && _told == now) ApxTellTraits(self, before, now, ^{ return (BOOL)(self->_told != now); });
   ApxSwapTraits(current);
 }
 - (void)_apxTraitsChanged:(UITraitCollection *)previous {
   [self _apxOwnTraitsChanged:previous];
-  for (UIView *s in [_subviews copy]) [s _apxTraitsChanged:previous];
+  for (UIView *s in [_subviews copy])
+    if (s->_superview == self) [s _apxTraitsChanged:previous];
 }
-- (id<UITraitChangeRegistration>)_apxRegister:(ApxTraitRegistration *)r {
-  NSMutableArray *all = [self _apxRare:@"traits"];
-  if (!all) [self _apxSetRare:all = [NSMutableArray array] for:@"traits"];
-  [all addObject:r];
-  return r;
+// To another place in its window. What is in it has the same as before if it has itself.
+- (void)_apxTraitsMoved {
+  UITraitCollection *before = _told;
+  [self _apxOwnTraitsChanged:before];
+  if (before == _told || [before isEqual:_told]) return;
+  for (UIView *s in [_subviews copy])
+    if (s->_superview == self) [s _apxTraitsChanged:before];
 }
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
-                                             withHandler:(UITraitChangeHandler)handler {
-  ApxTraitRegistration *r = [ApxTraitRegistration new];
-  r->_handler = [handler copy];
-  return [self _apxRegister:r];
-}
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
-                                              withTarget:(id)target
-                                                  action:(SEL)action {
-  ApxTraitRegistration *r = [ApxTraitRegistration new];
-  r->_target = target;
-  r->_action = action;
-  return [self _apxRegister:r];
-}
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits withAction:(SEL)action {
-  return [self registerForTraitChanges:traits withTarget:self action:action];
-}
-- (void)unregisterForTraitChanges:(id<UITraitChangeRegistration>)registration {
-  [(NSMutableArray *)[self _apxRare:@"traits"] removeObjectIdenticalTo:registration];
+- (void)_apxCatchUpWithTraits {
+  UITraitCollection *before = _told, *now = ApxTraitsOfView(self);
+  if (before != now && ![before isEqual:now]) [self _apxTraitsChanged:before];
 }
 - (UIContentSizeCategory)minimumContentSizeCategory {
   return [self _apxRare:@"minText"];

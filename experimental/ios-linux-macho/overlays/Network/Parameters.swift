@@ -2,42 +2,18 @@ import Darwin
 import Foundation
 import Network
 
-public class NWProtocolOptions {}
-public class NWProtocolDefinition {}
-public class NWProtocolMetadata {}
-public class NWProtocol {}
-public class NWProtocolTCP {
-    public class Options: NWProtocolOptions {
-        public override init() {}
-        public var connectionTimeout: Int = 0
-        // These are options of the socket. 0: what the system does.
-        public var noDelay = false
-        public var enableKeepalive = false
-        public var keepaliveIdle = 0
-        public var keepaliveInterval = 0
-        public var keepaliveCount = 0
+public final class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
+    public var debugDescription: String {
+        var said = [datagram ? "udp" : "tcp"]
+        if tlsOptions != nil { said.append("tls") }
+        if webSocket != nil { said.append("ws") }
+        if let requiredLocalEndpoint { said.append("local: \(requiredLocalEndpoint)") }
+        if allowLocalEndpointReuse { said.append("reuse local address") }
+        if includePeerToPeer { said.append("include peer to peer") }
+        return said.joined(separator: ", ")
     }
-}
-public class NWProtocolIP {
-    public class Options: NWProtocolOptions {
-        public enum Version { case any, v4, v6 }
-        public var version: Version = .any
-    }
-}
-private final class TLSConfiguration: NSObject, OS_sec_protocol_options {}
-public class NWProtocolTLS {
-    public class Options: NWProtocolOptions {
-        public override init() {}
-        private let configuration = TLSConfiguration()
-        public var securityProtocolOptions: sec_protocol_options_t {
-            networkGap("Network: TLS security options")
-            return configuration
-        }
-    }
-}
-
-public final class NWParameters {
-    public class ProtocolStack {
+    public class ProtocolStack: @unchecked Sendable {
+        public var transportProtocol: NWProtocolOptions?
         public var internetProtocol: NWProtocolOptions? = NWProtocolIP.Options()
         public var applicationProtocols: [NWProtocolOptions] = []
     }
@@ -46,62 +22,44 @@ public final class NWParameters {
     public var requiredLocalEndpoint: NWEndpoint?
     public var includePeerToPeer = false
     private(set) var tlsOptions: NWProtocolTLS.Options?
-    private var tcpOptions: NWProtocolTCP.Options?
-    private(set) var datagram = false
+    private var tcpOptions: NWProtocolTCP.Options? { defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options }
+    var datagram: Bool { defaultProtocolStack.transportProtocol is NWProtocolUDP.Options }
+    public enum ServiceClass: Sendable { case background, bestEffort, interactiveVideo, interactiveVoice, responsiveData, signaling }
     public init() {}
-    public convenience init(tls: NWProtocolTLS.Options?, tcp: NWProtocolTCP.Options) {
+    public convenience init(tls: NWProtocolTLS.Options?, tcp: NWProtocolTCP.Options = NWProtocolTCP.Options()) {
         self.init()
         tlsOptions = tls
-        tcpOptions = tcp
+        defaultProtocolStack.transportProtocol = tcp
+    }
+    public convenience init(dtls: NWProtocolTLS.Options?, udp: NWProtocolUDP.Options = NWProtocolUDP.Options()) {
+        self.init()
+        tlsOptions = dtls
+        defaultProtocolStack.transportProtocol = udp
     }
     public static var tcp: NWParameters { NWParameters(tls: nil, tcp: .init()) }
     public static var tls: NWParameters { NWParameters(tls: .init(), tcp: .init()) }
-    public static var udp: NWParameters {
-        let p = NWParameters()
-        p.datagram = true
-        return p
-    }
+    public static var udp: NWParameters { NWParameters(dtls: nil) }
+    public static var dtls: NWParameters { NWParameters(dtls: .init()) }
     public func copy() -> NWParameters {
         let p = NWParameters()
         p.allowLocalEndpointReuse = allowLocalEndpointReuse
         p.requiredLocalEndpoint = requiredLocalEndpoint
         p.includePeerToPeer = includePeerToPeer
-        p.datagram = datagram
         p.tlsOptions = tlsOptions
-        if let tcpOptions {
-            let tcp = NWProtocolTCP.Options()
-            tcp.connectionTimeout = tcpOptions.connectionTimeout
-            tcp.noDelay = tcpOptions.noDelay
-            tcp.enableKeepalive = tcpOptions.enableKeepalive
-            tcp.keepaliveIdle = tcpOptions.keepaliveIdle
-            tcp.keepaliveInterval = tcpOptions.keepaliveInterval
-            tcp.keepaliveCount = tcpOptions.keepaliveCount
-            p.tcpOptions = tcp
-        }
-        p.defaultProtocolStack.applicationProtocols = defaultProtocolStack.applicationProtocols.map { ($0 as? NWProtocolWebSocket.Options)?.copy() ?? $0 }
-        let ip = NWProtocolIP.Options()
-        ip.version = version
-        p.defaultProtocolStack.internetProtocol = ip
+        let from = defaultProtocolStack, to = p.defaultProtocolStack
+        to.applicationProtocols = from.applicationProtocols.map { $0.copy() }
+        to.transportProtocol = from.transportProtocol?.copy()
+        to.internetProtocol = from.internetProtocol?.copy()
         return p
     }
-    var version: NWProtocolIP.Options.Version {
-        (defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version ?? .any
-    }
+    var ip: NWProtocolIP.Options? { defaultProtocolStack.internetProtocol as? NWProtocolIP.Options }
+    var version: NWProtocolIP.Options.Version { ip?.version ?? .any }
     var webSocket: NWProtocolWebSocket.Options? { defaultProtocolStack.applicationProtocols.first as? NWProtocolWebSocket.Options }
     var timeout: Int { tcpOptions?.connectionTimeout ?? 0 }
-    /// Sets the socket of a connection up. A failure leaves the system's way, as these only tune it.
+    /// Sets the socket of a connection up.
     func tune(_ fd: Int32) {
-        guard !datagram, let tcp = tcpOptions else { return }
-        func set(_ level: Int32, _ option: Int32, _ value: Int) {
-            var v = Int32(clamping: value)
-            _ = setsockopt(fd, level, option, &v, socklen_t(MemoryLayout<Int32>.size))
-        }
-        if tcp.noDelay { set(IPPROTO_TCP, TCP_NODELAY, 1) }
-        guard tcp.enableKeepalive else { return }
-        set(SOL_SOCKET, SO_KEEPALIVE, 1)
-        if tcp.keepaliveIdle > 0 { set(IPPROTO_TCP, TCP_KEEPALIVE, tcp.keepaliveIdle) }
-        if tcp.keepaliveInterval > 0 { set(IPPROTO_TCP, TCP_KEEPINTVL, tcp.keepaliveInterval) }
-        if tcp.keepaliveCount > 0 { set(IPPROTO_TCP, TCP_KEEPCNT, tcp.keepaliveCount) }
+        if !datagram { tcpOptions?.tune(fd) }
+        ip?.tune(fd)
     }
     func supported(listener: Bool) -> Bool {
         if includePeerToPeer { networkGap("Network: peer-to-peer Wi-Fi") }

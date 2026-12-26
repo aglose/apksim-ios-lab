@@ -9,7 +9,7 @@ import UIKit
   indirect enum Kind: Equatable { case system(String, value: Double? = nil), named(String, Bundle?), native(NSObject), drawn(NSObject) }
   /// What the modifiers of an Image itself say.
   struct Look: Equatable {
-    var isResizable = false, caps = EdgeInsets(), tiles = false, mode: TemplateRenderingMode?, interpolation: Interpolation?, isAntialiased: Bool?, symbolMode: SymbolRenderingMode?
+    var isResizable = false, caps = EdgeInsets(), tiles = false, mode: TemplateRenderingMode?, interpolation: Interpolation?, isAntialiased: Bool?, symbolMode: SymbolRenderingMode.Kind?
     var label: Text?, isDecorative = false
   }
   @usableFromInline final class Box { let kind: Kind, look: Look; init(_ k: Kind, _ l: Look) { kind = k; look = l } }
@@ -33,9 +33,9 @@ import UIKit
   public func renderingMode(_ renderingMode: TemplateRenderingMode?) -> Image { with { $0.mode = renderingMode } }
   public func interpolation(_ interpolation: Interpolation) -> Image { with { $0.interpolation = interpolation } }
   public func antialiased(_ isAntialiased: Bool) -> Image { with { $0.isAntialiased = isAntialiased } }
-  public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> Image { with { $0.symbolMode = mode } }
+  public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> Image { with { $0.symbolMode = mode?.kind } }
 }
-public struct SymbolRenderingMode: Hashable, Sendable {
+public struct SymbolRenderingMode: Sendable {
   enum Kind { case monochrome, hierarchical, palette, multicolor }
   let kind: Kind
   public static let monochrome = SymbolRenderingMode(kind: .monochrome)
@@ -119,8 +119,8 @@ extension Image {
       var c = UIImage.SymbolConfiguration(font: _ApxTextLook(e).uiFont, scale: e.imageScale.symbolScale)
       if larger != 1 { let f = _ApxTextLook(e).uiFont; c = UIImage.SymbolConfiguration(font: f.withSize(f.pointSize * larger), scale: e.imageScale.symbolScale) }
       // Several styles for the foreground are a palette by themselves.
-      let mode = box.look.symbolMode ?? e.symbolRenderingMode ?? (e.foregroundStyles.count > 1 ? .palette : nil)
-      switch mode?.kind {
+      let mode = box.look.symbolMode ?? e.symbolRenderingMode?.kind ?? (e.foregroundStyles.count > 1 ? .palette : nil)
+      switch mode {
       case .hierarchical: c = c.applying(UIImage.SymbolConfiguration(hierarchicalColor: e.fill(level: 0).uiColor))
       case .palette: c = c.applying(UIImage.SymbolConfiguration(paletteColors: (0 ..< max(1, min(3, e.foregroundStyles.count))).map { e.fill(level: $0).uiColor }))
       case .multicolor: c = c.applying(UIImage.SymbolConfiguration.configurationPreferringMulticolor())

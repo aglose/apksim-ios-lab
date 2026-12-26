@@ -28,7 +28,7 @@ import SwiftUI
   }
 }
 // One byte: 0, 1 and 2 are the first three in the same programs, so 3 is left for the fourth.
-@frozen public struct MarkStackingMethod: Sendable {                                  // LAYOUT: read
+@frozen public struct MarkStackingMethod: Equatable, Sendable {                       // LAYOUT: read
   @usableFromInline @frozen enum Kind { case standard, normalized, center, unstacked }
   @usableFromInline var kind: Kind
   init(_ k: Kind) { kind = k }

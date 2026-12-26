@@ -127,6 +127,10 @@ public struct UIBackgroundConfiguration: Hashable {
     get { storage.object.image }
     set { storage.own().image = newValue }
   }
+  public var imageContentMode: UIView.ContentMode {
+    get { storage.object.imageContentMode }
+    set { storage.own().imageContentMode = newValue }
+  }
   public var strokeColor: UIColor? {
     get { storage.object.strokeColor }
     set { storage.own().strokeColor = newValue }
@@ -252,8 +256,14 @@ public struct UIListContentConfiguration: UIContentConfiguration, Hashable {
       other.transform = from.transform
     }
 
-    public enum TextAlignment: Int, Hashable, Sendable { case natural, center, justified }
-    public enum TextTransform: Int, Hashable, Sendable { case none, uppercase, lowercase, capitalized }
+    public enum TextAlignment: InOrder, Hashable, Sendable {
+      case natural, center, justified
+      static var inOrder: [Self] { [.natural, .center, .justified] }
+    }
+    public enum TextTransform: InOrder, Hashable, Sendable {
+      case none, uppercase, lowercase, capitalized
+      static var inOrder: [Self] { [.none, .uppercase, .lowercase, .capitalized] }
+    }
 
     public var font: UIFont {
       get { storage.object.font }

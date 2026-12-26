@@ -199,6 +199,7 @@ ATTRIBUTE(MTLAttribute)
 @end
 @implementation MTLArchitecture  // GUESS: a name that no device has, so that nobody takes it for one
 - (NSString *)name { return @"apksim"; }
+- (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 
 // ---- Constants of functions ----

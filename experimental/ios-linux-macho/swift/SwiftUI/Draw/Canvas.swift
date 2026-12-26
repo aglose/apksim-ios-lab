@@ -3,6 +3,7 @@
 import Combine
 import CoreGraphics
 import Foundation
+import Observation
 import QuartzCore
 import UIKit
 
@@ -445,15 +446,22 @@ final class _ApxDrawing: NSObject {
   init(_ l: Text?, _ m: @escaping (EnvironmentValues) -> UIImage) { label = l; make = m }
 }
 
-/// A picture of views, made whenever one is asked for.
-public final class ImageRenderer<Content: View>: ObservableObject {
-  public var content: Content { didSet { objectWillChange.send() } }
-  public var proposedSize = ProposedViewSize.unspecified { didSet { objectWillChange.send() } }
-  public var scale: CGFloat = 1 { didSet { objectWillChange.send() } }
-  public var isOpaque = false { didSet { objectWillChange.send() } }
-  public var colorMode = ColorRenderingMode.nonLinear
+/// A picture of views, made whenever one is asked for. Who read one of its values hears of a change, with Observation as with Combine.
+public final class ImageRenderer<Content: View>: ObservableObject, Observable {
+  private struct Said { var content: Content, proposedSize = ProposedViewSize.unspecified, scale: CGFloat = 1, isOpaque = false, colorMode = ColorRenderingMode.nonLinear }
+  private var said: Said
+  private let seen = ObservationRegistrar()
+  private subscript<T>(_ own: ReferenceWritableKeyPath<ImageRenderer, T>, _ p: WritableKeyPath<Said, T>) -> T {
+    get { seen.access(self, keyPath: own); return said[keyPath: p] }
+    set { objectWillChange.send(); seen.withMutation(of: self, keyPath: own) { said[keyPath: p] = newValue } }
+  }
+  public var content: Content { get { self[\.content, \.content] } set { self[\.content, \.content] = newValue } }
+  public var proposedSize: ProposedViewSize { get { self[\.proposedSize, \.proposedSize] } set { self[\.proposedSize, \.proposedSize] = newValue } }
+  public var scale: CGFloat { get { self[\.scale, \.scale] } set { self[\.scale, \.scale] = newValue } }
+  public var isOpaque: Bool { get { self[\.isOpaque, \.isOpaque] } set { self[\.isOpaque, \.isOpaque] = newValue } }
+  public var colorMode: ColorRenderingMode { get { self[\.colorMode, \.colorMode] } set { self[\.colorMode, \.colorMode] = newValue } }
   public let objectWillChange = PassthroughSubject<Void, Never>()
-  public init(content: Content) { self.content = content }
+  public init(content: Content) { said = Said(content: content) }
   public func render(rasterizationScale: CGFloat = 1, renderer: (CGSize, (CGContext) -> Void) -> Void) {
     let box = UIView()
     let host = _ApxHost(box, _ApxUIKit.shared, bounds: { [unowned box] in box.bounds })

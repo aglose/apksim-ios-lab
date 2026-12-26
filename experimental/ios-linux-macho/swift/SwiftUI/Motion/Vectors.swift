@@ -9,7 +9,7 @@ public protocol VectorArithmetic: AdditiveArithmetic {
   var magnitudeSquared: Double { get }
 }
 extension VectorArithmetic {
-  func scaled(by k: Double) -> Self { var v = self; v.scale(by: k); return v }
+  @_alwaysEmitIntoClient public func scaled(by k: Double) -> Self { var v = self; v.scale(by: k); return v }
   public mutating func interpolate(towards other: Self, amount: Double) { self = interpolated(towards: other, amount: amount) }
   public func interpolated(towards other: Self, amount: Double) -> Self { self + (other - self).scaled(by: amount) }
 }

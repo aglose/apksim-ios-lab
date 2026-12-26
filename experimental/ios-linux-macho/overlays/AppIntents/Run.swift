@@ -13,6 +13,28 @@ func prompt(_ title: String, _ message: String?, _ buttons: [String]) async thro
         DispatchQueue.main.async { systemAlert(title as NSString, message as NSString?, buttons as NSArray) { done.resume(returning: $0) } }
     }
 }
+@_silgen_name("ApxSystemCard")
+private func systemCard(_ title: NSString, _ message: NSString?, _ content: AnyObject, _ buttons: NSArray, _ done: @escaping @convention(block) (Int) -> Void) -> Unmanaged<AnyObject>
+@_silgen_name("ApxSystemCardShow") private func systemCardShow(_ card: AnyObject, _ content: AnyObject)
+
+/// The cards on the screen, the last in front, each with the intent that makes its view, if one does.
+@MainActor private var cards: [Card] = []
+@MainActor private final class Card {
+    let card: AnyObject, intent: (any AppIntent)?
+    /// How often the view was asked for again, and which of these it shows: an answer that comes after a later one's is of the past.
+    var asked = 0, shown = 0
+    init(_ card: AnyObject, _ intent: (any AppIntent)?) { (self.card, self.intent) = (card, intent) }
+}
+/// The index of the button. `from`: the intent that made the view and makes it again.
+@MainActor func show(_ view: _SnippetViewContainer, _ title: String, _ message: String?, _ buttons: [String], from intent: (any AppIntent)? = nil) async -> Int {
+    var card: AnyObject?
+    let i = await withCheckedContinuation { done in
+        card = systemCard(title as NSString, message as NSString?, view.make(), buttons as NSArray) { done.resume(returning: $0) }.takeUnretainedValue()
+        cards.append(Card(card!, intent))
+    }
+    cards.removeAll { $0.card === card }
+    return i
+}
 /// The index of the one that the user picks. Cancel ends the intent.
 func choose(_ title: String, _ message: String?, _ values: [String]) async throws -> Int {
     let i = try await prompt(title, message, values + ["Cancel"])
@@ -43,9 +65,20 @@ public struct AppIntentError: Error, CustomLocalizedStringResourceConvertible {
         }
     }
 }
+extension AppIntentError: Equatable {
+    /// Those with a question are the same when they are about the same parameter; what a choice is about does not show.
+    public static func == (a: Self, b: Self) -> Bool {
+        switch (a.kind, b.kind) {
+        case (.needsValue(let p, let x), .needsValue(let q, let y)): return p === q && x?.text == y?.text && x?.supporting == y?.supporting
+        case (.message(let x), .message(let y)): return x == y
+        case (.cancelled, .cancelled), (.restart, .restart): return true
+        default: return false
+        }
+    }
+}
 extension AppIntentError: CustomStringConvertible { public var description: String { String(localized: localizedStringResource) } }
 
-public struct ConfirmationActionName {
+public struct ConfirmationActionName: Sendable {
     let accept: LocalizedStringResource, deny: LocalizedStringResource
     public static func custom(acceptLabel: LocalizedStringResource, acceptAlternatives: [LocalizedStringResource] = [], denyLabel: LocalizedStringResource,
                               denyAlternatives: [LocalizedStringResource] = [], destructive: Bool = false) -> Self { Self(accept: acceptLabel, deny: denyLabel) }
@@ -63,13 +96,16 @@ public struct ConfirmationConditions: OptionSet, Sendable {
     public init(rawValue: Int) { self.rawValue = rawValue }
 }
 extension AppIntent {
-    private func confirm(_ message: String?, _ action: ConfirmationActionName) async throws {
-        guard try await prompt(String(localized: Self.title), message, [String(localized: action.deny), String(localized: action.accept)]) == 1 else { throw AppIntentError(.cancelled) }
+    private func confirm(_ message: String?, _ action: ConfirmationActionName, _ view: _SnippetViewContainer? = nil) async throws {
+        let title = String(localized: Self.title), buttons = [String(localized: action.deny), String(localized: action.accept)]
+        let i = if let view { await show(view, title, message, buttons) } else { try await prompt(title, message, buttons) }
+        if i != 1 { throw AppIntentError(.cancelled) }
     }
     /// Returns when the user agrees, and throws otherwise, which ends the intent.
     public func requestConfirmation() async throws { try await confirm(nil, .continue) }
     public func requestConfirmation<Result: IntentResult>(result: Result, confirmationActionName: ConfirmationActionName = .continue, showPrompt: Bool = true) async throws {
-        try await confirm((result as? any AnyResult)?.said?.spoken, confirmationActionName)
+        let r = result as? any AnyResult, view = r?.shows as? _SnippetViewContainer
+        try await confirm(view == nil ? r?.said?.spoken : r?.said?.beside, confirmationActionName, view)
     }
     public func requestConfirmation(conditions: ConfirmationConditions = [], actionName: ConfirmationActionName = .continue, dialog: IntentDialog) async throws {
         try await confirm(dialog.spoken, actionName)
@@ -81,13 +117,6 @@ extension ForegroundContinuableIntent {
         if let dialog { try await requestConfirmation(dialog: dialog) }
         return try await continuation()
     }
-}
-
-protocol AnyResult { var said: IntentDialog? { get }; var next: (any AppIntent)? { get }; var returned: Any? { get } }
-extension IntentResultContainer: AnyResult {
-    var said: IntentDialog? { dialog as? IntentDialog }
-    var next: (any AppIntent)? { opensIntent }
-    var returned: Any? { value }
 }
 
 /// For the overlays above this one.
@@ -118,14 +147,47 @@ public enum _ApxIntents {
         }
         return copy
     }
-    /// What it answered, in words. `speaks`: its dialog is shown.
-    @discardableResult public static func run(_ given: any AppIntent, speaks: Bool) async throws -> String {
+    /// What it answered, in words. `speaks`: its dialog and its view are shown. `tapped`: by a button or a toggle, whose view is made again; what
+    /// it answers is shown if that is on a card, documented as the next of a sequence of snippets, and has no place otherwise.
+    /// UNDOCUMENTED: what becomes of the card before; here it is under the new one.
+    @discardableResult public static func run(_ given: any AppIntent, speaks: Bool, tapped: Bool = false) async throws -> String {
+        let shows: Bool = if tapped { await !cards.isEmpty } else { speaks }
         let intent = copy(given)
         guard depth < 10 else { throw AppIntentError(.message("The intents open one another without end.")) }
+        let result = try await finish(intent)
+        if tapped { await again() }
+        var words = "ok"
+        guard let r = result as? any AnyResult else { return words }
+        if let v = r.returned { words += " value: \(shown(v))" }
+        if let d = r.said {
+            words += " dialog: \(d.spoken)"
+        }
+        var view: _SnippetViewContainer?, maker: (any AppIntent)?
+        // UNDOCUMENTED: what goes round the view; here the intent's title, its dialog and a button.
+        if let v = r.shows as? _SnippetViewContainer {
+            words += " view"
+            view = v
+            if #available(iOS 26.0, *), intent is any SnippetIntent { maker = intent }
+        } else if let s = (r.shows as? _SnippetIntentContainer)?.intent {
+            words += " view of \(name(type(of: s)))"
+            if shows {
+                maker = copy(s)
+                view = try await self.view(of: maker!)
+            }
+        }
+        if let view, shows { _ = await show(view, title(intent), r.said?.beside, ["Done"], from: maker) }
+        else if let d = r.said, speaks { _ = try await prompt(title(intent), d.spoken, ["OK"]) }
+        if let next = r.next {
+            let more = try await $depth.withValue(depth + 1) { try await run(next, speaks: speaks, tapped: tapped) }
+            words += " opened \(name(type(of: next))): \(more)"
+        }
+        return words
+    }
+    /// Asks for what is missing, and performs it until it is content.
+    private static func finish(_ intent: any AppIntent) async throws -> any IntentResult {
         for (_, p) in parameters(intent) where p.isMissing { try await p.askForValue(nil) }
-        var result: any IntentResult
         while true {
-            do { result = try await perform(intent); break } catch let e as AppIntentError {
+            do { return try await perform(intent) } catch let e as AppIntentError {
                 switch e.kind {
                 case .needsValue(let p, let dialog): try await p.askForValue(dialog)
                 case .needsChoice(_, let ask): try await ask()
@@ -134,18 +196,20 @@ public enum _ApxIntents {
                 }
             }
         }
-        var words = "ok"
-        guard let r = result as? any AnyResult else { return words }
-        if let v = r.returned { words += " value: \(shown(v))" }
-        if let d = r.said {
-            words += " dialog: \(d.spoken)"
-            if speaks { _ = try await prompt(title(intent), d.spoken, ["OK"]) }
+    }
+    private static func view(of intent: any AppIntent) async throws -> _SnippetViewContainer? { (try await finish(intent) as? any AnyResult)?.shows as? _SnippetViewContainer }
+    /// Makes the views again that intents have made, those of one type or all: documented after each button and toggle in them.
+    @MainActor public static func again(_ type: String? = nil) async {
+        for c in cards {
+            guard let intent = c.intent, type == nil || fullName(of: Swift.type(of: intent)) == type else { continue }
+            c.asked += 1
+            let mine = c.asked
+            do {
+                guard let v = try await view(of: intent), mine > c.shown, cards.contains(where: { $0 === c }) else { continue }
+                c.shown = mine
+                systemCardShow(c.card, v.make())
+            } catch { NSLog("the view of %@ failed: %@", name(Swift.type(of: intent)), String(describing: error)) }
         }
-        if let next = r.next {
-            let more = try await $depth.withValue(depth + 1) { try await run(next, speaks: speaks) }
-            words += " opened \(name(type(of: next))): \(more)"
-        }
-        return words
     }
     private static func perform<I: AppIntent>(_ intent: I) async throws -> any IntentResult { try await intent.perform() }
     static func title<I: AppIntent>(_ intent: I) -> String { String(localized: I.title) }

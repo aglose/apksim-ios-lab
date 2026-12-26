@@ -59,9 +59,10 @@ def run(name, path, ipa):
     try:
         m = load(path)
         args = m.get("ARGS", ())
-        if m.get("TODAY"):
-            time.sleep(wait_for_midnight(zoneinfo.ZoneInfo(args[args.index("--timezone") + 1])))
-            start = time.time()
+        if m.get("TODAY") and (left := wait_for_midnight(zoneinfo.ZoneInfo(args[args.index("--timezone") + 1]))):
+            time.sleep(left)
+            m = load(path)  # its dates were those of the day before
+            args, start = m.get("ARGS", ()), time.time()
         app = App(ipa, name, args, env=m.get("ENV"), exits="EXITS" in m)
         if "EXITS" in m:
             app.wait_exit(m["EXITS"], m.get("SECONDS", 60))

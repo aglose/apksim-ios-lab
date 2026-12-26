@@ -42,7 +42,7 @@ extension EnvironmentValues {
   public var headerProminence: Prominence { get { self[_ApxKey(Prominent.self, .standard)] } set { self[_ApxKey(Prominent.self, .standard)] = newValue } }
 }
 public enum Prominence: Hashable, Sendable { case standard, increased }
-public struct ListSectionSpacing: Hashable, Sendable {
+public struct ListSectionSpacing: Sendable {
   /// nil: the usual one.
   let points: CGFloat?
   public static var `default`: ListSectionSpacing { Self(points: nil) }

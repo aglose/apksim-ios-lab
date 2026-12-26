@@ -15,9 +15,9 @@ public struct DefaultToolbarItem: ToolbarContent {
   let kind: ToolbarDefaultItemKind, placement: ToolbarItemPlacement
   nonisolated public init(kind: ToolbarDefaultItemKind, placement: ToolbarItemPlacement = .automatic) { self.kind = kind; self.placement = placement }
   public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
-    if s.kind == .search { return _ApxBarPart.make(s.placement, AnyView(_ApxToolbarSearch()), old, cx) }
+    if s.kind._apx.name == "search" { return _ApxBarPart.make(s.placement, AnyView(_ApxToolbarSearch()), old, cx) }
     // The title has its place already, and there is no button for a sidebar.
-    if s.kind != .title { _apxGap("DefaultToolbarItem(kind: .\(s.kind._apx.name))") }
+    if s.kind._apx.name != "title" { _apxGap("DefaultToolbarItem(kind: .\(s.kind._apx.name))") }
     let n = old as? _ApxPartList ?? _ApxPartList(cx)
     n.context = cx; return n
   }

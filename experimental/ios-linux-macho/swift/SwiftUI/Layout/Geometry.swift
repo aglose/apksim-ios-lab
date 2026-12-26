@@ -30,7 +30,7 @@ import CoreGraphics
     public static let vertical = Set(rawValue: 5)
   }
 }
-@frozen public enum HorizontalEdge: Int8, CaseIterable, Sendable {
+@frozen public enum HorizontalEdge: Int8, CaseIterable, Codable, Sendable {
   case leading, trailing
   @frozen public struct Set: OptionSet, Sendable {
     public typealias Element = HorizontalEdge.Set
@@ -42,7 +42,7 @@ import CoreGraphics
     public static let all = Set(rawValue: 3)
   }
 }
-@frozen public enum VerticalEdge: Int8, CaseIterable, Sendable {
+@frozen public enum VerticalEdge: Int8, CaseIterable, Codable, Sendable {
   case top, bottom
   @frozen public struct Set: OptionSet, Sendable {
     public typealias Element = VerticalEdge.Set
@@ -63,7 +63,7 @@ import CoreGraphics
   @inlinable public init() { self.init(top: 0, leading: 0, bottom: 0, trailing: 0) }
   public init(_all all: CGFloat) { self.init(top: all, leading: all, bottom: all, trailing: all) }
 }
-@frozen public struct UnitPoint: Hashable, Sendable {
+@frozen public struct UnitPoint: Hashable, Codable, Sendable {
   public var x: CGFloat
   public var y: CGFloat
   @inlinable public init() { self.init(x: 0, y: 0) }

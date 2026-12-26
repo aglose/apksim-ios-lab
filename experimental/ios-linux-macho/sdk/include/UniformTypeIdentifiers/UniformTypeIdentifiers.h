@@ -1,5 +1,6 @@
 #ifndef APX_UNIFORMTYPEIDENTIFIERS_H
 #define APX_UNIFORMTYPEIDENTIFIERS_H
+#include <Foundation/NSItemProvider.h>
 #import <Foundation/Foundation.h>
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NS_REFINED_FOR_SWIFT NSString *const UTTagClassFilenameExtension, *const UTTagClassMIMEType;
@@ -81,6 +82,31 @@ FOUNDATION_EXPORT NS_REFINED_FOR_SWIFT UTType
 @interface NSURL (UTAdditions)
 - (NSURL *)URLByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
 - (NSURL *)URLByAppendingPathExtensionForType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
+@end
+@interface NSItemProvider (UTType)
+- (instancetype)initWithContentsOfURL:(NSURL *)fileURL
+                          contentType:(nullable UTType *)contentType
+                          openInPlace:(BOOL)openInPlace
+                          coordinated:(BOOL)coordinated
+                           visibility:(NSItemProviderRepresentationVisibility)visibility NS_REFINED_FOR_SWIFT;
+@property (copy, readonly) NSArray<UTType *> *registeredContentTypes;
+@property (copy, readonly) NSArray<UTType *> *registeredContentTypesForOpenInPlace;
+- (NSArray<UTType *> *)registeredContentTypesConformingToContentType:(UTType *)contentType
+    NS_SWIFT_NAME(registeredContentTypes(conformingTo:));
+- (void)registerDataRepresentationForContentType:(UTType *)contentType
+                                      visibility:(NSItemProviderRepresentationVisibility)visibility
+                                     loadHandler:(NSProgress *_Nullable (^)(void (^completionHandler)(NSData *_Nullable data, NSError *_Nullable error)))loadHandler
+    NS_REFINED_FOR_SWIFT;
+- (void)registerFileRepresentationForContentType:(UTType *)contentType
+                                      visibility:(NSItemProviderRepresentationVisibility)visibility
+                                     openInPlace:(BOOL)openInPlace
+                                     loadHandler:(NSProgress *_Nullable (^)(void (^completionHandler)(NSURL *_Nullable url, BOOL coordinated, NSError *_Nullable error)))loadHandler
+    NS_REFINED_FOR_SWIFT;
+- (NSProgress *)loadDataRepresentationForContentType:(UTType *)contentType
+                                   completionHandler:(void (^)(NSData *_Nullable data, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
+- (NSProgress *)loadFileRepresentationForContentType:(UTType *)contentType
+                                         openInPlace:(BOOL)openInPlace
+                                   completionHandler:(void (^)(NSURL *_Nullable url, BOOL openedInPlace, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 @end
 NS_ASSUME_NONNULL_END
 #endif

@@ -22,8 +22,23 @@ func socketIsTuned() -> Bool {
   }
 }
 
+/// The protocols by their definitions, and what a message and a connection say of them.
+func protocols() {
+  let all = [NWProtocolTCP.definition, NWProtocolUDP.definition, NWProtocolIP.definition, NWProtocolTLS.definition]
+  precondition(all.allSatisfy { a in all.filter { $0 == a }.count == 1 && !a.name.isEmpty })
+  let ip = NWProtocolIP.Metadata()
+  ip.ecn = .ect0
+  let context = NWConnection.ContentContext(identifier: "one", metadata: [ip, NWProtocolUDP.Metadata()])
+  precondition((context.protocolMetadata(definition: NWProtocolIP.definition) as? NWProtocolIP.Metadata)?.ecn == .ect0)
+  precondition(context.protocolMetadata(definition: NWProtocolUDP.definition) is NWProtocolUDP.Metadata)
+  precondition(context.protocolMetadata(definition: NWProtocolTCP.definition) == nil && context.protocolMetadata.count == 2)
+  precondition(NWParameters.tcp.defaultProtocolStack.transportProtocol is NWProtocolTCP.Options)
+  precondition(NWParameters.udp.defaultProtocolStack.transportProtocol is NWProtocolUDP.Options)
+}
+
 @main struct CheckNW {
   static func main() throws {
+    protocols()
     let queue = DispatchQueue(label: "CheckNW")
     let listener = try NWListener(using: .tcp, on: .any)
     let monitor = NWPathMonitor()
@@ -65,6 +80,9 @@ func socketIsTuned() -> Bool {
                 case .ready:
                     guard let connection else { fatalError("Lost pending connection") }
                     precondition(connection.currentPath != nil && socketIsTuned())
+                    let tcp = connection.metadata(definition: NWProtocolTCP.definition) as? NWProtocolTCP.Metadata
+                    precondition(tcp!.availableSendBuffer > 0 && tcp!.availableReceiveBuffer > 0)
+                    precondition(connection.metadata(definition: NWProtocolUDP.definition) == nil)
                     connection.send(content: Data([1]), completion: .idempotent)
                     connection.send(content: Data([2, 3]), completion: .idempotent)
                     connection.send(content: payload, contentContext: .finalMessage, isComplete: true,

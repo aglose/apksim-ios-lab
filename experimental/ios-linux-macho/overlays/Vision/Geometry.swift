@@ -85,7 +85,7 @@ public protocol QuadrilateralProviding: BoundingBoxProviding {
     var bottomLeft: NormalizedPoint { get }
 }
 
-public enum VisionError: Error, LocalizedError, CustomStringConvertible, Sendable {
+public enum VisionError: Error, LocalizedError, Sendable {
     case dataUnavailable(String), internalError(String), invalidArgument(String), invalidFormat(String), invalidImage(String), invalidModel(String)
     case invalidOperation(String), ioError(String), operationFailed(String), outOfBoundsError(String), outOfMemory(String)
     case pixelBufferCreationFailed(CVReturn)

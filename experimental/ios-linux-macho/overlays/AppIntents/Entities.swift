@@ -1,6 +1,6 @@
 import Foundation
 
-public struct TypeDisplayRepresentation: ExpressibleByStringLiteral {
+public struct TypeDisplayRepresentation: ExpressibleByStringLiteral, Sendable {
     public let name: LocalizedStringResource
     public let numericFormat: LocalizedStringResource?
     public init(name: LocalizedStringResource, numericFormat: LocalizedStringResource? = nil) {
@@ -10,8 +10,8 @@ public struct TypeDisplayRepresentation: ExpressibleByStringLiteral {
     public init(stringLiteral value: String) { self.init(name: LocalizedStringResource(stringLiteral: value)) }
 }
 
-public struct DisplayRepresentation: ExpressibleByStringLiteral {
-    public struct Image {
+public struct DisplayRepresentation: ExpressibleByStringLiteral, Equatable, Sendable {
+    public struct Image: Equatable, Codable, Sendable {
         public let systemName: String
         public init(systemName: String) { self.systemName = systemName }
         public init(systemName: String, isTemplate: Bool? = nil) { self.systemName = systemName }
@@ -130,4 +130,17 @@ extension EnumerableEntityQuery {
     public func entities(for identifiers: [Entity.ID]) async throws -> [Entity] {
         Array(_apx: try await allEntities()).filter { (e: Entity) in identifiers.contains(e.id) }
     }
+}
+
+/// How a value is written into the URL of an intent or an entity. nil: it has none now.
+@available(iOS 18, *) public protocol CustomURLRepresentationParameterConvertible {
+    var urlRepresentationParameter: String? { get }
+}
+@available(iOS 18, *) extension URL: CustomURLRepresentationParameterConvertible {
+    public var urlRepresentationParameter: String? { absoluteString }
+}
+// UNDOCUMENTED: the name of the type. Of a person's name the locale's usual form is shown.
+extension PersonNameComponents: DisplayRepresentable {
+    public static var typeDisplayRepresentation: TypeDisplayRepresentation { "Person Name" }
+    public var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(formatted())") }
 }

@@ -4,11 +4,11 @@ import Foundation
 import LocalAuthentication
 import Security
 
-public enum SecureEnclave {
+public enum SecureEnclave: Sendable {
   public static var isAvailable: Bool { false }
-  public enum P256 {
-    public enum Signing {}
-    public enum KeyAgreement {}
+  public enum P256: Sendable {
+    public enum Signing: Sendable {}
+    public enum KeyAgreement: Sendable {}
   }
 }
 /// UNDOCUMENTED: which error there is. This one is errSecUnimplemented.
@@ -32,3 +32,6 @@ extension SecureEnclave.P256.${use} {
   }
 }
 % end
+
+// The key never exists, but code that takes any private key can be written with its type.
+extension SecureEnclave.P256.KeyAgreement.PrivateKey: HPKEDiffieHellmanPrivateKey {}

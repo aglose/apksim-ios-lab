@@ -1,4 +1,5 @@
 #import "UIKitCore_Private.h"
+#import "UITraits_Private.h"
 
 NSNotificationName const UISceneWillConnectNotification = @"UISceneWillConnectNotification",
                          UISceneDidDisconnectNotification = @"UISceneDidDisconnectNotification",
@@ -220,7 +221,7 @@ void ApxKeep(id object) {
   return [UIScreen mainScreen].coordinateSpace;
 }
 - (UITraitCollection *)traitCollection {
-  return ApxMainTraits();
+  return ApxMergedTraits(ApxMainTraits(), ApxOverridesOf(self));
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
 }

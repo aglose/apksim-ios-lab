@@ -34,7 +34,7 @@ public struct SharedSecret: ContiguousBytes, Hashable, CustomStringConvertible, 
 
 // X25519, RFC 7748.
 extension Curve25519 {
-  public enum KeyAgreement {
+  public enum KeyAgreement: Sendable {
     public struct PublicKey: Sendable {
       public let rawRepresentation: Data
       public init<D: ContiguousBytes>(rawRepresentation data: D) throws {
@@ -90,7 +90,7 @@ extension HKDF {
   }
 }
 extension AES {
-  public enum KeyWrap {
+  public enum KeyWrap: Sendable {
     public static func wrap(_ key: SymmetricKey, using wrapping: SymmetricKey) throws -> Data {
       let result = read(wrapping.bytes) { w in read(key.bytes) { k in output(key.bytes.count + 8) { apx_aes_wrap(1, w, k, $0) } } }
       guard let result else { throw CryptoKitError.wrapFailure }

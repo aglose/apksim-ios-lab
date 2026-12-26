@@ -183,6 +183,7 @@ module Darwin [system] {
   export *
 }
 module _ApxCrypto [system] { header "CryptoKit/Bridge.h" export * }
+module _ApxTraits [system] { header "ApxTraits.h" export * }
 module Compression [system] { header "compression.h" export * }
 module BackgroundTasks [system] { umbrella header "BackgroundTasks/BackgroundTasks.h" export * module * { export * } }
 module CoreSpotlight [system] { umbrella header "CoreSpotlight/CoreSpotlight.h" export * module * { export * } }

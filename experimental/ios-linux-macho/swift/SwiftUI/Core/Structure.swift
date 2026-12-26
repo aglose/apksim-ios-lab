@@ -14,6 +14,8 @@ import Foundation
 
 @frozen public struct EmptyView: View {
   public typealias Body = Never
+  /// By itself: a view, commands and toolbar content each have one for those without a body.
+  public var body: Never { fatalError("EmptyView has no body") }
   @inlinable nonisolated public init() {}
   public static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { let n = old as? _ApxListNode ?? _ApxListNode(cx); n.context = cx; return n }
 }

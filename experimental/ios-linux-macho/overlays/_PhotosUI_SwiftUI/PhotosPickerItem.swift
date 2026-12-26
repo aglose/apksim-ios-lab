@@ -24,16 +24,10 @@ public struct PhotosPickerItem: Equatable, Hashable, @unchecked Sendable {
     /// nil when the item has no form that the type takes, as documented.
     public func loadTransferable<T: Transferable>(type: T.Type) async throws -> T? {
         guard let provider = result?.itemProvider else { gap("an item made from its identifier"); return nil }
-        for part in T.transferRepresentation._apxParts() {
-            guard let take = part.import, let name = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: part.type) ?? ($0 == part.type.identifier) }) else { continue }
-            let data: Data = try await withCheckedThrowingContinuation { k in
-                _ = provider.loadDataRepresentation(forTypeIdentifier: name) { data, error in
-                    if let data { k.resume(returning: data) } else { k.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
-                }
-            }
-            return try await take(data) as? T
+        guard T._apxTransferParts.contains(where: { $0.import != nil && provider.hasItemConformingToTypeIdentifier($0.type.identifier) }) else { return nil }
+        return try await withCheckedThrowingContinuation { k in
+            _ = provider.loadTransferable(type: type) { nonisolated(unsafe) let r = $0; k.resume(with: r) }
         }
-        return nil
     }
     @preconcurrency @discardableResult
     public func loadTransferable<T: Transferable>(type: T.Type, completionHandler: @escaping @Sendable (Result<T?, any Error>) -> Void) -> Progress {

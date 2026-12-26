@@ -41,6 +41,8 @@ extension ShapeStyle where Self: View, Body == _ShapeView<Rectangle, Self> {
 }
 @frozen public struct AnyGradient: ShapeStyle, Hashable, Sendable {              // LAYOUT: probed
   var gradient: Gradient
+  /// For the scales of charts.
+  public var _apxGradient: Gradient { gradient }
   public init(_ gradient: Gradient) { self.gradient = gradient }
   public func colorSpace(_ space: Gradient.ColorSpace) -> AnyGradient { gradient.colorSpace(space) }
   public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { Gradient._apxFill(s.gradient, e, level: level) }
@@ -114,7 +116,7 @@ public struct Material: ShapeStyle, Sendable {
   public func materialActiveAppearance(_ appearance: MaterialActiveAppearance) -> Material { self }
   public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.material(s.cover).at(level: level) }
 }
-public struct MaterialActiveAppearance: Hashable, Sendable {
+public struct MaterialActiveAppearance: Equatable, Sendable {
   let name: String
   public static var automatic: Self { .init(name: "automatic") }
   public static var active: Self { .init(name: "active") }
@@ -260,7 +262,7 @@ extension BlendMode {
 // MARK: What a color is
 
 extension Color {
-  @frozen public struct Resolved: Hashable, Sendable {                           // LAYOUT: probed
+  @frozen public struct Resolved: Hashable, Codable, Sendable {                           // LAYOUT: probed
     public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float
     public init(colorSpace: RGBColorSpace = .sRGB, red: Float, green: Float, blue: Float, opacity: Float = 1) {
       func f(_ v: Float) -> Float { colorSpace == .sRGBLinear ? v : Float(_apxLinear(Double(v))) }

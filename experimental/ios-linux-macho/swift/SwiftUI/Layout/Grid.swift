@@ -78,7 +78,7 @@ func _apxShare(_ room: CGFloat?, _ gaps: CGFloat, _ count: Int, _ answer: (Int, 
   }
   struct Cell { let view: LayoutSubview, column: Int, span: Int, unsized: Axis.Set, anchor: UnitPoint? }
   struct Row { var cells: [Cell], alignment: VerticalAlignment? }
-  public struct Cache { var rows: [Row] = [], columns = 0, alignments: [HorizontalAlignment?] = [], known: [ProposedViewSize: ([CGFloat], [CGFloat])] = [:] }
+  public struct Cache { var rows: [Row] = [], columns = 0, alignments: [HorizontalAlignment?] = [], known: [_ApxAsked: ([CGFloat], [CGFloat])] = [:] }
   public func makeCache(subviews: Subviews) -> Cache {
     var c = Cache(), last: _ApxGridRow?
     for v in subviews {
@@ -103,7 +103,7 @@ func _apxShare(_ room: CGFloat?, _ gaps: CGFloat, _ count: Int, _ answer: (Int, 
   }
   /// Columns by their widest cell of one column, then cells over several, which widen all of theirs alike; then rows, whose cells know their width.
   private func solve(_ p: ProposedViewSize, _ c: inout Cache) -> (widths: [CGFloat], heights: [CGFloat]) {
-    if let k = c.known[p] { return k }
+    if let k = c.known[_ApxAsked(p)] { return k }
     let rows = c.rows, n = c.columns, gaps = across * CGFloat(max(0, n - 1))
     var single = Array(repeating: [Cell](), count: n), wide: [Cell] = []
     for r in rows { for x in r.cells where !x.unsized.contains(.horizontal) { if x.span == 1 { single[x.column].append(x) } else { wide.append(x) } } }
@@ -123,7 +123,7 @@ func _apxShare(_ room: CGFloat?, _ gaps: CGFloat, _ count: Int, _ answer: (Int, 
       }
       return up + low
     }
-    c.known[p] = (w, h); return (w, h)
+    c.known[_ApxAsked(p)] = (w, h); return (w, h)
   }
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
     let s = solve(proposal, &cache)

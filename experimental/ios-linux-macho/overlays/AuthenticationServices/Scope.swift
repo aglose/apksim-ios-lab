@@ -4,8 +4,9 @@ import UIKit
 
 @_silgen_name("apx_gap") private func gap(_ text: UnsafePointer<CChar>)
 
-public struct ASAutoFillURLScope: Hashable, Sendable {
-  public enum Scheme: Hashable, Sendable { case http, https }
+public struct ASAutoFillURLScope: Hashable, Codable, Sendable {
+  // UNDOCUMENTED: what the raw values are.
+  public enum Scheme: String, Codable, Sendable { case http, https }
   public let scheme: Scheme
   public let host: String
   public let port: Int?

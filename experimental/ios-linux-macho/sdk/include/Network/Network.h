@@ -10,6 +10,9 @@
 @protocol OS_sec_protocol_options <NSObject>
 @end
 typedef id<OS_sec_protocol_options> sec_protocol_options_t;
+@protocol OS_sec_protocol_metadata <NSObject>
+@end
+typedef id<OS_sec_protocol_metadata> sec_protocol_metadata_t;
 #define APX_NW_DECL(name) \
   @protocol OS_##name <NSObject> \
   @end \

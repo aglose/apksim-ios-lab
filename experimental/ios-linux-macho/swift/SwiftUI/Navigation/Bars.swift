@@ -36,10 +36,10 @@ extension View {
   nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View { _apxLook { for b in _apxBars(bars) { $0.schemes[b] = colorScheme } } }
   nonisolated public func toolbar(removing defaultItemKind: ToolbarDefaultItemKind?) -> some View {
     _apxLook {
-      if defaultItemKind == .title { $0.hidesTitle = true } else if let defaultItemKind { _apxGap("toolbar(removing: .\(defaultItemKind._apx.name))") }
+      if defaultItemKind?._apx.name == "title" { $0.hidesTitle = true } else if let defaultItemKind { _apxGap("toolbar(removing: .\(defaultItemKind._apx.name))") }
     }
   }
-  nonisolated public func toolbarRole(_ role: ToolbarRole) -> some View { _apxGapped(role == .automatic || role == .navigationStack ? nil : "toolbarRole(.\(role._apx.name))") }
+  nonisolated public func toolbarRole(_ role: ToolbarRole) -> some View { _apxGapped(["automatic", "navigationStack"].contains(role._apx.name) ? nil : "toolbarRole(.\(role._apx.name))") }
 
   /// Says what is not there and goes on without it.
   nonisolated func _apxGapped(_ what: String?) -> Self { if let what { _apxGap(what) }; return self }

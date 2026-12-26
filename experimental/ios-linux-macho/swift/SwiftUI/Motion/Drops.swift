@@ -90,27 +90,12 @@ struct _ApxDragModifier: ViewModifier {
   }
 }
 
-private func provider<T: Transferable>(_ v: T) -> NSItemProvider {
-  let p = NSItemProvider()
-  for part in T.transferRepresentation._apxParts() as Any as? [_ApxTransferPart<T>] ?? [] where part.isOffered(v) {
-    guard let export = part.export else { continue }
-    p.registerDataRepresentation(forTypeIdentifier: part.type.identifier, visibility: .all) { done in
-      nonisolated(unsafe) let v = v, done = done
-      Task { do { done(try await export(v), nil) } catch { done(nil, error) } }
-      return nil
-    }
-  }
-  return p
-}
-private func types<T: Transferable>(_: T.Type) -> [_ApxTransferPart<T>] { (T.transferRepresentation._apxParts() as Any as? [_ApxTransferPart<T>] ?? []).filter { $0.import != nil } }
+private func provider<T: Transferable>(_ v: T) -> NSItemProvider { let p = NSItemProvider(); p.register(v); return p }
+private func types<T: Transferable>(_: T.Type) -> [_ApxTransferPart<T>] { T._apxTransferParts.filter { $0.import != nil } }
 private func load<T: Transferable>(_ i: _ApxDragged, _ done: @escaping (T?) -> Void) {
   if let v = i.value as? T { done(v); return }
-  guard let part = types(T.self).first(where: { i.provider.hasItemConformingToTypeIdentifier($0.type.identifier) }) else { done(nil); return }
-  _ = i.provider.loadDataRepresentation(forTypeIdentifier: part.type.identifier) { data, _ in
-    nonisolated(unsafe) let done = done
-    guard let data else { _apxOnMain { done(nil) }; return }
-    Task { nonisolated(unsafe) let v = try? await part.import!(data); _apxOnMain { done(v) } }
-  }
+  nonisolated(unsafe) let done = done
+  _ = i.provider.loadTransferable(type: T.self) { r in _apxOnMain { done(try? r.get()) } }
 }
 
 extension View {

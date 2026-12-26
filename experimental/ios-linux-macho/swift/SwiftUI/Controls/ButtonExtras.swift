@@ -28,7 +28,11 @@ public struct KeyEquivalent: Hashable, Sendable, ExpressibleByExtendedGraphemeCl
   }
 }
 public struct KeyboardShortcut: Hashable, Sendable {
-  public enum Localization: Hashable, Sendable { case automatic, withoutMirroring, custom }
+  /// The keys of a keyboard here are where the app says.
+  public struct Localization: Sendable {
+    let n: Int
+    public static let automatic = Localization(n: 0), withoutMirroring = Localization(n: 1), custom = Localization(n: 2)
+  }
   public var key: KeyEquivalent, modifiers: EventModifiers, localization = Localization.automatic
   public init(_ key: KeyEquivalent, modifiers: EventModifiers = .command) { self.key = key; self.modifiers = modifiers }
   public init(_ key: KeyEquivalent, modifiers: EventModifiers = .command, localization: Localization) { self.key = key; self.modifiers = modifiers; self.localization = localization }

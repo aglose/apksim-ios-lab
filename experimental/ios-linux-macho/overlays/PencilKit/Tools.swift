@@ -21,8 +21,8 @@ private func swiftTool(_ tool: PKToolReference) -> any PKTool {
     }
 }
 
-public struct PKInkingTool: PKTool, Hashable, @unchecked Sendable {
-    public enum InkType: String, Codable, Hashable, Sendable {
+public struct PKInkingTool: PKTool, Equatable, @unchecked Sendable {
+    public enum InkType: String, Sendable {
         case pen = "com.apple.ink.pen"
         case pencil = "com.apple.ink.pencil"
         case marker = "com.apple.ink.marker"
@@ -72,7 +72,7 @@ public struct PKInkingTool: PKTool, Hashable, @unchecked Sendable {
     }
 }
 
-public struct PKEraserTool: PKTool, Hashable, @unchecked Sendable {
+public struct PKEraserTool: PKTool, Equatable, @unchecked Sendable {
     public enum EraserType: Hashable, Sendable {
         case vector, bitmap, fixedWidthBitmap
         var reference: __PKEraserType { self == .vector ? .vector : self == .bitmap ? .bitmap : .fixedWidthBitmap }
@@ -95,7 +95,7 @@ public struct PKEraserTool: PKTool, Hashable, @unchecked Sendable {
     }
 }
 
-public struct PKLassoTool: PKTool, Hashable, Sendable {
+public struct PKLassoTool: PKTool, Equatable, Sendable {
     public init() {}
     var reference: PKLassoToolReference { PKLassoToolReference() }
 }

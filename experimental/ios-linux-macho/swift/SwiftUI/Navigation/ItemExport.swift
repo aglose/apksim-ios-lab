@@ -25,7 +25,7 @@ private struct _ApxItemExport<T: Transferable>: ViewModifier {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     var all: [URL] = []
     for item in items {
-      let forms = _apxTransferParts(of: T.self).filter { $0.export != nil && $0.isOffered(item) }
+      let forms = _apxTransferParts(of: T.self).filter { $0.export != nil && $0._apxIsForOthers && $0.isOffered(item) }
       guard let form = types.isEmpty ? forms.first : types.lazy.compactMap({ t in forms.first { $0.type.conforms(to: t) } }).first, let export = form.export else { throw _ApxTransferError.noSuchContent }
       let u = _apxPlace(in: folder, name ?? form.suggestedName?(item) ?? "", form.type)
       try await export(item).write(to: u)

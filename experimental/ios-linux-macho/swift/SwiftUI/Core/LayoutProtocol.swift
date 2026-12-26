@@ -1,7 +1,9 @@
 // The public `Layout`, which every container here is one of, and the nodes around it.
 import Foundation
 
-@frozen public struct ProposedViewSize: Equatable, Hashable {
+/// One as the key of a dictionary, which Apple's cannot be.
+struct _ApxAsked: Hashable { let width: CGFloat?, height: CGFloat?; init(_ p: ProposedViewSize) { width = p.width; height = p.height } }
+@frozen public struct ProposedViewSize: Equatable {
   public var width: CGFloat?
   public var height: CGFloat?
   public static let zero = ProposedViewSize(width: 0, height: 0)
@@ -84,7 +86,7 @@ public struct LayoutSubviews: Equatable, RandomAccessCollection {
   public subscript<S: Sequence>(indices: S) -> LayoutSubviews where S.Element == Int { LayoutSubviews(ArraySlice(indices.map { nodes[$0] }), layoutDirection) }
 }
 
-@preconcurrency public protocol Layout: Animatable {
+@preconcurrency public protocol Layout: Sendable, Animatable {
   static var layoutProperties: LayoutProperties { get }
   associatedtype Cache = Void
   typealias Subviews = LayoutSubviews

@@ -14,6 +14,9 @@
 // safeAreaInsetsDidChange and apx_layout_insets_changed where it differs.
 - (void)_apxInvalidateSafeArea;
 @end
+@interface UIScrollView (ApxBridge)
+- (BOOL)_apxSizesOwnContent;  // tables, collections and text: what is tied to their edges does not size their content
+@end
 @interface UIControl (ApxBridge)
 // YES when a tap is what the control is there for: the tap recognizers of the views around it leave it alone. The kit's
 // buttons and text fields say so; an app's own subclass of UIControl does not, and there the recognizer gets the tap.
@@ -44,6 +47,7 @@ void apx_layout_direction_changed(UIView *view);  // its constraints count from 
 void apx_layout_geometry_changed(UIView *view);
 // safeAreaInsets or layoutMargins changed.
 void apx_layout_insets_changed(UIView *view);
+void apx_layout_content_size_changed(UIScrollView *view);
 // Before view leaves its superview (also when it moves to another one), while the superview link is still there.
 void apx_layout_will_remove(UIView *view);
 // After view got a new superview.
@@ -61,7 +65,11 @@ void apx_view_did_move_to_window(UIView *view);
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited);
 // What the controller's parent set for it with setOverrideTraitCollection:forChildViewController:, or nil.
 UITraitCollection *apx_vc_override_traits(UIViewController *vc);
-extern BOOL apx_vc_overrides_traits;  // some controller did so in this run
+// Tells the one of its traits if they are not those that it was told of last; `before` if it never was. YES: they are not.
+BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before);
+BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollection *before);
+UIPresentationController *apx_vc_shown_by(UIViewController *vc);  // if it is presented, or is about to be
+extern BOOL apx_vc_overrides_traits;  // somebody did so in this run: a controller, a view, a scene
 // A window with controllers in it goes out of sight (hide does it), or has come back: they hear of it like the
 // controllers of a view that leaves the window. Those whose views come with the window hear of it from the views.
 void apx_vc_window_hides(UIWindow *window, void (^hide)(void));

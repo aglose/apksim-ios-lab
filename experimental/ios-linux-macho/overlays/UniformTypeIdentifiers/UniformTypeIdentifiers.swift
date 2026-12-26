@@ -71,7 +71,8 @@ extension UTType: Hashable, @unchecked Sendable, CustomStringConvertible, Custom
   }
 }
 
-extension UTType: _ObjectiveCBridgeable {
+extension UTType: ReferenceConvertible {
+  public typealias ReferenceType = UTTypeReference
   public func _bridgeToObjectiveC() -> UTTypeReference { reference }
   public static func _forceBridgeFromObjectiveC(_ source: UTTypeReference, result: inout UTType?) { result = UTType(reference: source) }
   public static func _conditionallyBridgeFromObjectiveC(_ source: UTTypeReference, result: inout UTType?) -> Bool {
@@ -82,7 +83,9 @@ extension UTType: _ObjectiveCBridgeable {
 }
 
 /// What a tag is: a file name's extension or a MIME type.
-public struct UTTagClass: RawRepresentable, Hashable, Sendable {
+public struct UTTagClass: RawRepresentable, Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+  public var description: String { rawValue }
+  public var debugDescription: String { rawValue }
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static var filenameExtension: UTTagClass { UTTagClass(rawValue: __UTTagClassFilenameExtension) }
@@ -102,6 +105,33 @@ extension URL {
   }
   public func appendingPathExtension(for contentType: UTType) -> URL { (self as NSURL).__appendingPathExtension(for: contentType) }
   public mutating func appendPathExtension(for contentType: UTType) { self = appendingPathExtension(for: contentType) }
+}
+
+extension NSItemProvider {
+  @nonobjc public convenience init(contentsOf fileURL: URL, contentType: UTType?, openInPlace: Bool = false, coordinated: Bool = false,
+                                   visibility: NSItemProviderRepresentationVisibility = .all) {
+    self.init()
+    suggestedName = fileURL.lastPathComponent  // UNDOCUMENTED here; as with a file without its type
+    registerFileRepresentation(for: contentType ?? UTType(filenameExtension: fileURL.pathExtension) ?? .data, visibility: visibility, openInPlace: openInPlace) { done in
+      done(fileURL, coordinated, nil)
+      return nil
+    }
+  }
+  @nonobjc public func registerDataRepresentation(for contentType: UTType, visibility: NSItemProviderRepresentationVisibility = .all,
+                                                  loadHandler: @escaping @Sendable (@escaping (Data?, (any Error)?) -> Void) -> Progress?) {
+    registerDataRepresentation(forTypeIdentifier: contentType.identifier, visibility: visibility, loadHandler: loadHandler)
+  }
+  @nonobjc public func registerFileRepresentation(for contentType: UTType, visibility: NSItemProviderRepresentationVisibility = .all, openInPlace: Bool = false,
+                                                  loadHandler: @escaping @Sendable (@escaping (URL?, Bool, (any Error)?) -> Void) -> Progress?) {
+    registerFileRepresentation(forTypeIdentifier: contentType.identifier, fileOptions: openInPlace ? .openInPlace : [], visibility: visibility, loadHandler: loadHandler)
+  }
+  @nonobjc public func loadDataRepresentation(for contentType: UTType, completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress {
+    loadDataRepresentation(forTypeIdentifier: contentType.identifier, completionHandler: completionHandler)
+  }
+  @nonobjc public func loadFileRepresentation(for contentType: UTType, openInPlace: Bool = false, completionHandler: @escaping @Sendable (URL?, Bool, (any Error)?) -> Void) -> Progress {
+    if openInPlace { return loadInPlaceFileRepresentation(forTypeIdentifier: contentType.identifier, completionHandler: completionHandler) }
+    return loadFileRepresentation(forTypeIdentifier: contentType.identifier) { completionHandler($0, false, $1) }
+  }
 }
 
 extension NSString {

@@ -95,7 +95,10 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   return self;
 }
 - (instancetype)initWithWindowScene:(UIWindowScene *)scene {
-  if ((self = [self initWithFrame:[UIScreen mainScreen].bounds])) _scene = scene;
+  if ((self = [self initWithFrame:[UIScreen mainScreen].bounds])) {
+    _scene = scene;
+    if (apx_vc_overrides_traits) _told = ApxTraitsOfView(self);
+  }
   return self;
 }
 - (UIResponder *)nextResponder {
@@ -106,6 +109,7 @@ NSArray<UIWindow *> *apx_app_windows(void) {
 }
 - (void)setWindowScene:(UIWindowScene *)scene {
   _scene = scene;
+  [self _apxCatchUpWithTraits];
   BOOL shown = [ApxWindows containsObject:self];
   if (scene && !shown && !self.hidden) [self _apxShow];
 }
@@ -164,6 +168,7 @@ NSArray<UIWindow *> *apx_app_windows(void) {
   [self _apxShow];
 }
 - (void)_apxShow {
+  [self _apxCatchUpWithTraits];
   [ApxWindows addObject:self];
   sortWindows();
   ApxFollowTop();  // before the first controller's view is made, which then has its size from the start

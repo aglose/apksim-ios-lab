@@ -296,6 +296,8 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy) UIContentSizeCategory maximumContentSizeCategory;
 @end
 @interface UIView (UITraitChangeObservable) <UITraitChangeObservable>
+@property(nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
+- (void)updateTraitsIfNeeded;
 @end
 @interface UIView (UIInteraction)
 - (void)addInteraction:(id<UIInteraction>)interaction;

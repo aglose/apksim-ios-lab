@@ -11,7 +11,7 @@ extension Text {
   public enum Case: Hashable { case uppercase, lowercase }
   public enum TruncationMode: Hashable { case head, tail, middle }
   public struct LineStyle: Hashable, Sendable {
-    public struct Pattern: Hashable, Sendable {
+    public struct Pattern: Sendable {
       enum Kind { case solid, dot, dash, dashDot, dashDotDot }
       let kind: Kind
       public static let solid = Pattern(kind: .solid)
@@ -20,8 +20,8 @@ extension Text {
       public static let dashDot = Pattern(kind: .dashDot)
       public static let dashDotDot = Pattern(kind: .dashDotDot)
     }
-    var pattern: Pattern?, color: Color?
-    public init(pattern: Pattern = .solid, color: Color? = nil) { self.pattern = pattern; self.color = color }
+    var pattern: Pattern.Kind, color: Color?
+    public init(pattern: Pattern = .solid, color: Color? = nil) { self.pattern = pattern.kind; self.color = color }
     public static let single = LineStyle()
   }
 }

@@ -1,7 +1,7 @@
 import Dispatch
 import Foundation
 
-public struct FetchDescriptor<T: PersistentModel> {
+public struct FetchDescriptor<T: PersistentModel>: Equatable, @unchecked Sendable {
     public var predicate: Predicate<T>?
     public var sortBy: [SortDescriptor<T>]
     public var fetchLimit: Int?
@@ -13,6 +13,12 @@ public struct FetchDescriptor<T: PersistentModel> {
     public init(predicate: Predicate<T>? = nil, sortBy: [SortDescriptor<T>] = []) {
         self.predicate = predicate
         self.sortBy = sortBy
+    }
+    /// Predicates are the same when they are written the same and hold the same values.
+    public static func == (a: Self, b: Self) -> Bool {
+        a.predicate.map { String(reflecting: $0) } == b.predicate.map { String(reflecting: $0) } && a.sortBy == b.sortBy && a.fetchLimit == b.fetchLimit
+            && a.fetchOffset == b.fetchOffset && a.includePendingChanges == b.includePendingChanges && a.propertiesToFetch == b.propertiesToFetch
+            && a.relationshipKeyPathsForPrefetching == b.relationshipKeyPathsForPrefetching
     }
 }
 

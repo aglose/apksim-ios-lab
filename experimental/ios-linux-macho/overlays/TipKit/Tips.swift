@@ -57,8 +57,9 @@ public struct AnyTip: Tip {
 
 public protocol TipOption: Sendable {}
 
-public struct TipKitError: Error, Hashable, CustomStringConvertible, Sendable {
+public struct TipKitError: LocalizedError, Hashable, Sendable {
   public let description: String
+  public var errorDescription: String? { description }
   public static let invalidPredicateValueType = TipKitError(description: "The predicate's value has a type that rules cannot use.")
   public static let missingGroupContainerEntitlements = TipKitError(description: "The app has no such app group.")
   public static let tipsDatastoreAlreadyConfigured = TipKitError(description: "The tips datastore is configured already.")
@@ -72,8 +73,14 @@ extension Tips {
     case invalidated(InvalidationReason)
   }
 
-  public enum InvalidationReason: String, Hashable, Codable, Sendable {
+  public enum InvalidationReason: Hashable, Sendable {
     case actionPerformed, displayCountExceeded, displayDurationExceeded, tipClosed
+    /// As the store writes it.
+    init?(kept: String) {
+      guard let same = [Self.actionPerformed, .displayCountExceeded, .displayDurationExceeded, .tipClosed].first(where: { $0.kept == kept }) else { return nil }
+      self = same
+    }
+    var kept: String { "\(self)" }
   }
 
   public struct IgnoresDisplayFrequency: TipOption {
@@ -122,7 +129,7 @@ extension Tips {
 extension Tips {
   public struct EmptyDonation: Codable, Sendable { public init() {} }
 
-  public struct DonationTimeRange: Hashable, Sendable {
+  public struct DonationTimeRange: Hashable, Codable, Sendable {
     let seconds: TimeInterval
     public static var minute: DonationTimeRange { .minutes(1) }
     public static var hour: DonationTimeRange { .hours(1) }
@@ -148,7 +155,7 @@ extension Tips {
     public let id: String
     let limit: DonationLimit?
 
-    @dynamicMemberLookup public struct Donation: Sendable {
+    @dynamicMemberLookup public struct Donation: Codable, Sendable {
       public let date: Date
       let info: DonationInfo
       public subscript<Value>(dynamicMember keyPath: KeyPath<DonationInfo, Value>) -> Value { info[keyPath: keyPath] }
@@ -216,7 +223,7 @@ extension Sequence {
 // published app whose macros wrote others stops at the first with the name of the missing symbol, as with any gap.
 
 extension Tips {
-  public struct ParameterOption: Hashable, Sendable {
+  public struct ParameterOption: Sendable {
     let name: String
     public static var transient: ParameterOption { ParameterOption(name: "transient") }
   }
@@ -231,7 +238,7 @@ extension Tips {
       let type = String(reflecting: parent).replacingOccurrences(of: #"\(unknown context at \$[0-9a-f]+\)\."#, with: "", options: .regularExpression)
       id = "\(type).\(name)"
       initial = value
-      transient = options.contains(.transient)
+      transient = options.contains { $0.name == ParameterOption.transient.name }
     }
     public var wrappedValue: Value {
       get { TipStore.shared.value(of: id, transient: transient).flatMap { try? JSONDecoder().decode([Value].self, from: $0).first } ?? initial }

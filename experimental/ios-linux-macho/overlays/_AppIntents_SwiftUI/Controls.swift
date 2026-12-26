@@ -6,11 +6,11 @@ import SwiftUI
 
 @_silgen_name("apx_gap") private func apxGap(_ what: UnsafePointer<CChar>)
 
-/// Performs an intent of the app in the app. What it answers has nowhere to show here, and an error goes to the log.
+/// Performs an intent of the app in the app. What it answers shows only from a card (`_ApxIntents.run`), and an error goes to the log.
 private func run<I: AppIntent>(_ intent: I) {
     Task { @MainActor in
         do {
-            try await _ApxIntents.run(intent, speaks: false)
+            try await _ApxIntents.run(intent, speaks: false, tapped: true)
         } catch { NSLog("the intent %@ failed: %@", String(describing: I.self), String(describing: error)) }
     }
 }

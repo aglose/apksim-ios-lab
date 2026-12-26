@@ -112,7 +112,7 @@ public struct ToolbarSpacer: CustomizableToolbarContent {
   let sizing: SpacerSizing, placement: ToolbarItemPlacement
   public init(_ sizing: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) { self.sizing = sizing; self.placement = placement }
   public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
-    _ApxBarPart.make(s.placement, s.sizing == .fixed ? AnyView(Color.clear.frame(width: 8, height: 1)) : AnyView(Spacer()), old, cx)
+    _ApxBarPart.make(s.placement, s.sizing._apx == SpacerSizing.fixed._apx ? AnyView(Color.clear.frame(width: 8, height: 1)) : AnyView(Spacer()), old, cx)
   }
 }
 public struct TupleToolbarContent<T>: ToolbarContent, CustomizableToolbarContent {
@@ -147,7 +147,8 @@ extension Group: ToolbarContent where Content: ToolbarContent {
   public init(@ToolbarContentBuilder content: () -> Content) { self.init(_apx: content()) }
   public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode { Content._apxPartOfToolbar(s.content, old, cx) }
 }
-extension Group { init(_apx c: Content) { content = c } }
+/// For the content of maps too, which is not a view.
+extension Group { public init(_apx c: Content) { content = c }; public var _apxContent: Content { content } }
 extension Group: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
 extension Optional: ToolbarContent where Wrapped: ToolbarContent {
   public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {

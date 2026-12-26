@@ -7,7 +7,41 @@
 #import <UIKit/UITouch.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
+// Swift has traits of its own for these, in the overlay (overlays/UIKit/Traits.swift).
+NS_REFINED_FOR_SWIFT
+@protocol UITraitDefinition <NSObject>
+@optional
+@property(class, nonatomic, readonly) NSString *identifier;
+@property(class, nonatomic, readonly) NSString *name;
+@property(class, nonatomic, readonly) BOOL affectsColorAppearance;
+@end
+NS_REFINED_FOR_SWIFT
+@protocol UINSIntegerTraitDefinition <UITraitDefinition>
+@required
+@property(class, nonatomic, readonly) NSInteger defaultValue;
+@end
+NS_REFINED_FOR_SWIFT
+@protocol UICGFloatTraitDefinition <UITraitDefinition>
+@required
+@property(class, nonatomic, readonly) CGFloat defaultValue;
+@end
+NS_REFINED_FOR_SWIFT
+@protocol UIObjectTraitDefinition <UITraitDefinition>
+@required
+@property(class, nonatomic, readonly, nullable) id<NSObject> defaultValue;
+@end
+typedef Class<UITraitDefinition> UITrait NS_REFINED_FOR_SWIFT;
+typedef Class<UINSIntegerTraitDefinition> UINSIntegerTrait NS_REFINED_FOR_SWIFT;
+typedef Class<UICGFloatTraitDefinition> UICGFloatTrait NS_REFINED_FOR_SWIFT;
+typedef Class<UIObjectTraitDefinition> UIObjectTrait NS_REFINED_FOR_SWIFT;
+NS_REFINED_FOR_SWIFT
 @protocol UIMutableTraits
+- (void)setNSIntegerValue:(NSInteger)value forTrait:(UINSIntegerTrait)trait;
+- (NSInteger)valueForNSIntegerTrait:(UINSIntegerTrait)trait;
+- (void)setCGFloatValue:(CGFloat)value forTrait:(UICGFloatTrait)trait;
+- (CGFloat)valueForCGFloatTrait:(UICGFloatTrait)trait;
+- (void)setObject:(nullable id<NSObject>)object forTrait:(UIObjectTrait)trait;
+- (nullable id<NSObject>)objectForTrait:(UIObjectTrait)trait;
 @property(nonatomic) UIUserInterfaceIdiom userInterfaceIdiom;
 @property(nonatomic) UIUserInterfaceStyle userInterfaceStyle;
 @property(nonatomic) UITraitEnvironmentLayoutDirection layoutDirection;
@@ -21,13 +55,29 @@ typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
 @property(nonatomic) UIUserInterfaceLevel userInterfaceLevel;
 @property(nonatomic) UILegibilityWeight legibilityWeight;
 @property(nonatomic) UIUserInterfaceActiveAppearance activeAppearance;
+@property(nonatomic, copy, nullable) NSString *typesettingLanguage;
 @end
 @interface UITraitCollection : NSObject <NSCopying, NSSecureCoding>
 - (BOOL)containsTraitsInCollection:(nullable UITraitCollection *)trait;
 + (UITraitCollection *)traitCollectionWithTraitsFromCollections:(NSArray<UITraitCollection *> *)traitCollections;
-+ (UITraitCollection *)traitCollectionWithTraits:(void (^)(id<UIMutableTraits> mutableTraits))mutations NS_SWIFT_NAME(init(mutations:));
++ (UITraitCollection *)traitCollectionWithTraits:(void (^)(id<UIMutableTraits> mutableTraits))mutations NS_REFINED_FOR_SWIFT;
 - (UITraitCollection *)traitCollectionByModifyingTraits:(void (^)(id<UIMutableTraits> mutableTraits))mutations
-    NS_SWIFT_NAME(modifyingTraits(_:));
+    NS_REFINED_FOR_SWIFT;
+- (NSInteger)valueForNSIntegerTrait:(UINSIntegerTrait)trait NS_REFINED_FOR_SWIFT;
+- (CGFloat)valueForCGFloatTrait:(UICGFloatTrait)trait NS_REFINED_FOR_SWIFT;
+- (nullable id<NSObject>)objectForTrait:(UIObjectTrait)trait NS_REFINED_FOR_SWIFT;
++ (UITraitCollection *)traitCollectionWithNSIntegerValue:(NSInteger)value forTrait:(UINSIntegerTrait)trait NS_REFINED_FOR_SWIFT;
++ (UITraitCollection *)traitCollectionWithCGFloatValue:(CGFloat)value forTrait:(UICGFloatTrait)trait NS_REFINED_FOR_SWIFT;
++ (UITraitCollection *)traitCollectionWithObject:(nullable id<NSObject>)object forTrait:(UIObjectTrait)trait NS_REFINED_FOR_SWIFT;
+- (UITraitCollection *)traitCollectionByReplacingNSIntegerValue:(NSInteger)value forTrait:(UINSIntegerTrait)trait NS_REFINED_FOR_SWIFT;
+- (UITraitCollection *)traitCollectionByReplacingCGFloatValue:(CGFloat)value forTrait:(UICGFloatTrait)trait NS_REFINED_FOR_SWIFT;
+- (UITraitCollection *)traitCollectionByReplacingObject:(nullable id<NSObject>)object
+                                                forTrait:(UIObjectTrait)trait NS_REFINED_FOR_SWIFT;
+- (NSSet<UITrait> *)changedTraitsFromTraitCollection:(nullable UITraitCollection *)traitCollection NS_REFINED_FOR_SWIFT;
+@property(class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingColorAppearance NS_REFINED_FOR_SWIFT;
+@property(class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingImageLookup NS_REFINED_FOR_SWIFT;
++ (UITraitCollection *)traitCollectionWithTypesettingLanguage:(nullable NSString *)language NS_REFINED_FOR_SWIFT;
+@property(nonatomic, copy, readonly, nullable) NSString *typesettingLanguage NS_REFINED_FOR_SWIFT;
 + (UITraitCollection *)traitCollectionWithUserInterfaceIdiom:(UIUserInterfaceIdiom)idiom;
 @property(nonatomic, readonly) UIUserInterfaceIdiom userInterfaceIdiom;
 + (UITraitCollection *)traitCollectionWithUserInterfaceStyle:(UIUserInterfaceStyle)userInterfaceStyle;
@@ -67,48 +117,66 @@ NS_SWIFT_UI_ACTOR
 NS_SWIFT_UI_ACTOR
 @protocol UITraitChangeRegistration <NSObject, NSCopying>
 @end
-NS_SWIFT_UI_ACTOR
-@protocol UITraitDefinition <NSObject>
-@end
-typedef Class<UITraitDefinition> UITrait;
 typedef void (^UITraitChangeHandler)(__kindof id<UITraitEnvironment> traitEnvironment,
                                      UITraitCollection *previousCollection);
 NS_SWIFT_UI_ACTOR
-@protocol UITraitChangeObservable <NSObject>
+NS_REFINED_FOR_SWIFT
+@protocol UITraitChangeObservable
 - (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
-                                             withHandler:(UITraitChangeHandler)handler;
+                                             withHandler:(UITraitChangeHandler)handler NS_REFINED_FOR_SWIFT;
 - (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
                                               withTarget:(id)target
-                                                  action:(SEL)action;
-- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits withAction:(SEL)action;
-- (void)unregisterForTraitChanges:(id<UITraitChangeRegistration>)registration;
+                                                  action:(SEL)action NS_REFINED_FOR_SWIFT;
+- (id<UITraitChangeRegistration>)registerForTraitChanges:(NSArray<UITrait> *)traits
+                                              withAction:(SEL)action NS_REFINED_FOR_SWIFT;
+- (void)unregisterForTraitChanges:(id<UITraitChangeRegistration>)registration NS_REFINED_FOR_SWIFT;
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitUserInterfaceStyle : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@protocol UITraitOverrides <UIMutableTraits>
+- (BOOL)containsTrait:(UITrait)trait;
+- (void)removeTrait:(UITrait)trait;
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitHorizontalSizeClass : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitUserInterfaceIdiom : NSObject <UINSIntegerTraitDefinition>
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitVerticalSizeClass : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitUserInterfaceStyle : NSObject <UINSIntegerTraitDefinition>
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitPreferredContentSizeCategory : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitLayoutDirection : NSObject <UINSIntegerTraitDefinition>
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitLayoutDirection : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitHorizontalSizeClass : NSObject <UINSIntegerTraitDefinition>
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitDisplayScale : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitVerticalSizeClass : NSObject <UINSIntegerTraitDefinition>
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitUserInterfaceLevel : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitForceTouchCapability : NSObject <UINSIntegerTraitDefinition>
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitLegibilityWeight : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitDisplayGamut : NSObject <UINSIntegerTraitDefinition>
 @end
-NS_SWIFT_UI_ACTOR
-@interface UITraitAccessibilityContrast : NSObject <UITraitDefinition>
+NS_REFINED_FOR_SWIFT
+@interface UITraitAccessibilityContrast : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitUserInterfaceLevel : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitLegibilityWeight : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitActiveAppearance : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitDisplayScale : NSObject <UICGFloatTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitPreferredContentSizeCategory : NSObject <UIObjectTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitTypesettingLanguage : NSObject <UIObjectTraitDefinition>
 @end
 UIKIT_EXTERN UIContentSizeCategory const UIContentSizeCategoryUnspecified, UIContentSizeCategoryExtraSmall,
     UIContentSizeCategorySmall, UIContentSizeCategoryMedium, UIContentSizeCategoryLarge,

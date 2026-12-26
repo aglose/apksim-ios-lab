@@ -1,9 +1,10 @@
 // The module CoreTransferable: how a value is given to other programs, by the documentation. A representation can be asked for its data
-// and make the value again (`_apx...`); nothing drags or pastes with it here yet.
+// and make the value again (`_apx...`): item providers do (Providers.swift), and through them what drags, pastes and picks.
+import Combine
 import Foundation
 import UniformTypeIdentifiers
 
-public protocol Transferable {
+@preconcurrency public protocol Transferable: Sendable {
   associatedtype Representation: TransferRepresentation
   @TransferRepresentationBuilder<Self> static var transferRepresentation: Representation { get }
 }
@@ -25,7 +26,22 @@ public struct _ApxTransferPart<Item>: Sendable {
   public var export: (@Sendable (Item) async throws -> Data)?
   public var `import`: (@Sendable (Data) async throws -> Item)?
   public var suggestedName: (@Sendable (Item) -> String?)?
-  public var isOffered: @Sendable (Item) -> Bool = { _ in true }
+  /// Files as such, where the representation is of one: the item is there as a file, and is made of one.
+  var exportFile: (@Sendable (Item) async throws -> SentTransferredFile)?, importFile: (@Sendable (ReceivedTransferredFile) async throws -> Item)?
+  var opensInPlace = false
+  var condition: (@Sendable (Item) -> Bool)?
+  var visibility = TransferRepresentationVisibility.all
+  public func isOffered(_ item: Item) -> Bool { condition?(item) ?? true }
+  /// It may leave this app.
+  public var _apxIsForOthers: Bool { visibility != .ownProcess }
+}
+/// Who may have an item, or one of its representations.
+public struct TransferRepresentationVisibility: Sendable, Equatable {
+  /// How narrow it is.
+  let rank: Int
+  public static let all = Self(rank: 0)
+  public static let team = Self(rank: 1)
+  public static let ownProcess = Self(rank: 3)
 }
 public enum _ApxTransferError: Error { case noSuchContent }
 
@@ -41,16 +57,37 @@ extension Never: TransferRepresentation {
 @resultBuilder public struct TransferRepresentationBuilder<Item: Transferable> {
   public static func buildExpression<Content: TransferRepresentation>(_ content: Content) -> Content where Content.Item == Item { content }
   public static func buildBlock<Content: TransferRepresentation>(_ content: Content) -> Content where Content.Item == Item { content }
-  public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation>(_ c1: C1, _ c2: C2)
-    -> TupleTransferRepresentation<Item, (C1, C2)> where C1.Item == Item, C2.Item == Item { .init((c1, c2)) }
-  public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation>(_ c1: C1, _ c2: C2, _ c3: C3)
-    -> TupleTransferRepresentation<Item, (C1, C2, C3)> where C1.Item == Item, C2.Item == Item, C3.Item == Item { .init((c1, c2, c3)) }
-  public static func buildBlock<C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4)
-    -> TupleTransferRepresentation<Item, (C1, C2, C3, C4)> where C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item {
-    .init((c1, c2, c3, c4))
-  }
+  public static func buildExpression<Encoder, Decoder>(_ content: CodableRepresentation<Item, Encoder, Decoder>) -> CodableRepresentation<Item, Encoder, Decoder>
+  where Item: Codable, Encoder: TopLevelEncoder, Decoder: TopLevelDecoder, Encoder.Output == Data, Decoder.Input == Data { content }
+  public static func buildBlock<C1, C2>(_ c1: C1, _ c2: C2) -> TupleTransferRepresentation<Item, (C1, C2)>
+  where C1: TransferRepresentation, C2: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item { .init((c1, c2)) }
+  public static func buildBlock<C1, C2, C3>(_ c1: C1, _ c2: C2, _ c3: C3) -> TupleTransferRepresentation<Item, (C1, C2, C3)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item { .init((c1, c2, c3)) }
+  public static func buildBlock<C1, C2, C3, C4>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item { .init((c1, c2, c3, c4)) }
+  public static func buildBlock<C1, C2, C3, C4, C5>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item { .init((c1, c2, c3, c4, c5)) }
+  public static func buildBlock<C1, C2, C3, C4, C5, C6>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item { .init((c1, c2, c3, c4, c5, c6)) }
+  public static func buildBlock<C1, C2, C3, C4, C5, C6, C7>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item { .init((c1, c2, c3, c4, c5, c6, c7)) }
+  public static func buildBlock<C1, C2, C3, C4, C5, C6, C7, C8>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7, C8)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation, C8: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item, C8.Item == Item { .init((c1, c2, c3, c4, c5, c6, c7, c8)) }
+  public static func buildBlock<C1, C2, C3, C4, C5, C6, C7, C8, C9>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7, C8, C9)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation, C8: TransferRepresentation, C9: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item, C8.Item == Item, C9.Item == Item { .init((c1, c2, c3, c4, c5, c6, c7, c8, c9)) }
+  public static func buildBlock<C1, C2, C3, C4, C5, C6, C7, C8, C9, C10>(_ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6, _ c7: C7, _ c8: C8, _ c9: C9, _ c10: C10) -> TupleTransferRepresentation<Item, (C1, C2, C3, C4, C5, C6, C7, C8, C9, C10)>
+  where C1: TransferRepresentation, C2: TransferRepresentation, C3: TransferRepresentation, C4: TransferRepresentation, C5: TransferRepresentation, C6: TransferRepresentation, C7: TransferRepresentation, C8: TransferRepresentation, C9: TransferRepresentation, C10: TransferRepresentation,
+        C1.Item == Item, C2.Item == Item, C3.Item == Item, C4.Item == Item, C5.Item == Item, C6.Item == Item, C7.Item == Item, C8.Item == Item, C9.Item == Item, C10.Item == Item { .init((c1, c2, c3, c4, c5, c6, c7, c8, c9, c10)) }
 }
-public struct TupleTransferRepresentation<Item: Transferable, Value>: TransferRepresentation {
+public struct TupleTransferRepresentation<Item: Transferable, Value: Sendable>: TransferRepresentation {
   public typealias Body = Never
   let parts: [_ApxTransferPart<Item>]
   /// Of a tuple of representations.
@@ -76,16 +113,18 @@ public struct DataRepresentation<Item: Transferable>: TransferRepresentation {
 }
 
 /// A Codable value, as JSON unless the app has coders of its own.
-public struct CodableRepresentation<Item: Transferable & Codable, Encoder, Decoder>: TransferRepresentation {
+@preconcurrency public struct CodableRepresentation<Item: Transferable & Codable, Encoder: TopLevelEncoder & Sendable, Decoder: TopLevelDecoder & Sendable>: TransferRepresentation
+where Encoder.Output == Data, Decoder.Input == Data {
   public typealias Body = Never
   var part: _ApxTransferPart<Item>
+  public init(for itemType: Item.Type = Item.self, contentType: UTType, encoder: Encoder, decoder: Decoder) {
+    part = .init(type: contentType, export: { try encoder.encode($0) }, import: { try decoder.decode(Item.self, from: $0) })
+  }
+  public init(for itemType: Item.Type = Item.self, contentType: UTType) where Encoder == JSONEncoder, Decoder == JSONDecoder {
+    self.init(for: itemType, contentType: contentType, encoder: JSONEncoder(), decoder: JSONDecoder())
+  }
   public var body: Never { return fatalError() }
   public func _apxParts() -> [_ApxTransferPart<Item>] { [part] }
-}
-extension CodableRepresentation where Encoder == JSONEncoder, Decoder == JSONDecoder {
-  public init(for itemType: Item.Type = Item.self, contentType: UTType) {
-    part = .init(type: contentType, export: { try JSONEncoder().encode($0) }, import: { try JSONDecoder().decode(Item.self, from: $0) })
-  }
 }
 
 public struct SentTransferredFile: Sendable {
@@ -103,13 +142,13 @@ public struct FileRepresentation<Item: Transferable>: TransferRepresentation {
   var part: _ApxTransferPart<Item>
   public init(contentType: UTType, shouldAttemptToOpenInPlace: Bool = false, exporting: @escaping @Sendable (Item) async throws -> SentTransferredFile,
               importing: @escaping @Sendable (ReceivedTransferredFile) async throws -> Item) {
-    part = .init(type: contentType, export: Self.bytes(exporting), import: Self.file(contentType, importing))
+    part = .init(type: contentType, export: Self.bytes(exporting), import: Self.file(contentType, importing), exportFile: exporting, importFile: importing, opensInPlace: shouldAttemptToOpenInPlace)
   }
   public init(exportedContentType: UTType, shouldAllowToOpenInPlace: Bool = false, exporting: @escaping @Sendable (Item) async throws -> SentTransferredFile) {
-    part = .init(type: exportedContentType, export: Self.bytes(exporting))
+    part = .init(type: exportedContentType, export: Self.bytes(exporting), exportFile: exporting, opensInPlace: shouldAllowToOpenInPlace)
   }
   public init(importedContentType: UTType, shouldAttemptToOpenInPlace: Bool = false, importing: @escaping @Sendable (ReceivedTransferredFile) async throws -> Item) {
-    part = .init(type: importedContentType, import: Self.file(importedContentType, importing))
+    part = .init(type: importedContentType, import: Self.file(importedContentType, importing), importFile: importing, opensInPlace: shouldAttemptToOpenInPlace)
   }
   private static func bytes(_ f: @escaping @Sendable (Item) async throws -> SentTransferredFile) -> @Sendable (Item) async throws -> Data { { try Data(contentsOf: await f($0).file) } }
   private static func file(_ type: UTType, _ f: @escaping @Sendable (ReceivedTransferredFile) async throws -> Item) -> @Sendable (Data) async throws -> Item {
@@ -128,14 +167,48 @@ public struct FileRepresentation<Item: Transferable>: TransferRepresentation {
 public struct ProxyRepresentation<Item: Transferable, ProxyRepresentation: Transferable>: TransferRepresentation {
   public typealias Body = Never
   let parts: [_ApxTransferPart<Item>]
-  public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) { parts = Self.parts(exporting, importing) }
-  public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation) { parts = Self.parts(exporting, nil) }
+  public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) {
+    parts = Self.parts(exporting, importing, now: exporting)
+  }
+  public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation) { parts = Self.parts(exporting, nil, now: exporting) }
   public init(importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) { parts = Self.parts(nil, importing) }
-  private static func parts(_ out: (@Sendable (Item) throws -> ProxyRepresentation)?, _ back: (@Sendable (ProxyRepresentation) throws -> Item)?) -> [_ApxTransferPart<Item>] {
-    (ProxyRepresentation.transferRepresentation._apxParts() as Any as? [_ApxTransferPart<ProxyRepresentation>] ?? []).compactMap { p in
+  @available(iOS 16.1, *) @_disfavoredOverload
+  public init(exporting: @escaping @Sendable (Item) async throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) {
+    parts = Self.parts(exporting, importing)
+  }
+  @available(iOS 17.2, *) @_disfavoredOverload
+  public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) {
+    parts = Self.parts(exporting, importing, now: exporting)
+  }
+  @available(iOS 16.1, *) @_disfavoredOverload
+  public init(exporting: @escaping @Sendable (Item) async throws -> ProxyRepresentation) { parts = Self.parts(exporting, nil) }
+  @available(iOS 16.1, *) @_disfavoredOverload
+  public init(importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) { parts = Self.parts(nil, importing) }
+  /// The other value's conditions and names hold for this one too. They are asked for without waiting: with an exporter that waits (no `now`),
+  /// a condition is looked at when the value is there, and a name is not known.
+  private static func parts(_ out: (@Sendable (Item) async throws -> ProxyRepresentation)?, _ back: (@Sendable (ProxyRepresentation) async throws -> Item)?,
+                            now: (@Sendable (Item) throws -> ProxyRepresentation)? = nil) -> [_ApxTransferPart<Item>] {
+    ProxyRepresentation._apxTransferParts.compactMap { p in
       var part = _ApxTransferPart<Item>(type: p.type)
-      if let out, let give = p.export { part.export = { try await give(out($0)) } }
-      if let back, let take = p.import { part.import = { try await back(take($0)) } }
+      part.visibility = p.visibility
+      part.opensInPlace = p.opensInPlace
+      if let out {
+        let allowed: @Sendable (Item) async throws -> ProxyRepresentation = {
+          let value = try await out($0)
+          guard p.isOffered(value) else { throw _ApxTransferError.noSuchContent }
+          return value
+        }
+        if let give = p.export { part.export = { try await give(allowed($0)) } }
+        if let give = p.exportFile { part.exportFile = { try await give(allowed($0)) } }
+        if let now {  // one that fails is offered, and says why when it is asked for
+          if p.condition != nil { part.condition = { (try? now($0)).map(p.isOffered) ?? true } }
+          if let name = p.suggestedName { part.suggestedName = { (try? now($0)).flatMap(name) } }
+        }
+      }
+      if let back {
+        if let take = p.import { part.import = { try await back(take($0)) } }
+        if let take = p.importFile { part.importFile = { try await back(take($0)) } }
+      }
       return part.export == nil && part.import == nil ? nil : part
     }
   }
@@ -163,8 +236,9 @@ extension TransferRepresentation {
   public func suggestedFileName(_ fileName: String) -> some TransferRepresentation<Item> { with { $0.suggestedName = { _ in fileName } } }
   public func suggestedFileName(_ fileName: @escaping @Sendable (Item) -> String?) -> some TransferRepresentation<Item> { with { $0.suggestedName = fileName } }
   public func exportingCondition(_ condition: @escaping @Sendable (Item) -> Bool) -> _ConditionalTransferRepresentation<Self> {
-    .init(parts: with { p in let was = p.isOffered; p.isOffered = { was($0) && condition($0) } }.parts)
+    .init(parts: with { p in let was = p.condition; p.condition = { was?($0) ?? true && condition($0) } }.parts)
   }
+  public func visibility(_ visibility: TransferRepresentationVisibility) -> some TransferRepresentation<Item> { with { $0.visibility = visibility } }
 }
 
 extension String: Transferable {

@@ -90,8 +90,8 @@ extension View {
   nonisolated public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View { environment(\.glassUnion, id.map { _ApxGlassName(id: AnyHashable($0), space: namespace) }) }
   /// A view with glass comes and goes as any other: it fades, but for the one that has no transition. No shape comes out of one beside it.
   public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View {
-    if transition == .matchedGeometry { _apxGap("GlassEffectTransition.matchedGeometry: the view fades") }
-    return modifier(_ApxGlassTransition(isNone: transition == .identity))
+    if transition._apx == GlassEffectTransition.matchedGeometry._apx { _apxGap("GlassEffectTransition.matchedGeometry: the view fades") }
+    return modifier(_ApxGlassTransition(isNone: transition._apx == GlassEffectTransition.identity._apx))
   }
 
   nonisolated public func backgroundExtensionEffect() -> some View { modifier(_ApxExtension(isEnabled: true)) }

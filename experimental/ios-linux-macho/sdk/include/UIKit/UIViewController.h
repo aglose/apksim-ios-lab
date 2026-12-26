@@ -100,6 +100,10 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, readonly) UIUserInterfaceStyle preferredUserInterfaceStyle;
 @property (nonatomic, readonly) UITraitCollection *traitCollection;
 @end
+@interface UIViewController (UITraitChangeObservable) <UITraitChangeObservable>
+@property(nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
+- (void)updateTraitsIfNeeded;
+@end
 @interface UIViewController (UIViewControllerRotation)
 + (void)attemptRotationToDeviceOrientation;
 - (void)setNeedsUpdateOfSupportedInterfaceOrientations;

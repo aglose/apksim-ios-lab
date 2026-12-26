@@ -125,7 +125,7 @@ extension View {
 
 // MARK: Behind the page, and around it
 
-public struct ContainerBackgroundPlacement: _ApxTokened {                         // WidgetKit and StoreKit have more of them
+public struct ContainerBackgroundPlacement: _ApxTokened, Hashable {                         // WidgetKit and StoreKit have more of them
   public var _apx: _ApxToken
   public init(_apx: _ApxToken) { self._apx = _apx }
   public static var navigation: ContainerBackgroundPlacement { ContainerBackgroundPlacement(_apx: _ApxToken("navigation")) }
