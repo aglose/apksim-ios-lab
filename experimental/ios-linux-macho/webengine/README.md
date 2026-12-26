@@ -40,7 +40,7 @@ data store, cookies, what sites keep), `WebRequests.m` (the network), `WebPage.m
 - **App schemes** go to the handlers of the view that asked. **Files**: only what is in the app's bundle or data, whatever folder `allowingReadAccessToURL:` names, and of that only this folder.
 - **Frames**: one that is `ASSUMED` is told as not the main frame, with an empty origin.
 - **Safari's pages** have a store of their own in memory: the app's web views do not see their cookies, and they do not outlive the app.
-- **Not there yet**: `mediaType`, safe area, 980-point default viewport, and Capacitor/Cordova apps.
+- **Viewport, safe area, `mediaType`, hybrid apps**: pages without `<meta name="viewport">` lay out at 980 points scaled to fit; `safeAreaInsets` feed `env(safe-area-inset-*)` and `--safe-area-inset-*`; `WKWebView.mediaType` switches `@media` rules and `window.matchMedia`; transparent `WKWebView` backgrounds, `allowsBackForwardNavigationGestures`, case-insensitive custom URL schemes, and `allowFileAccessFromFileURLs` (still bounded by `READS`) support Capacitor and Cordova apps.
 
 ## Why the plugin has its own C library
 
@@ -117,8 +117,7 @@ Apps read `title` in `didFinish`, so the runner asks the page (`EVAL` of `docume
 Each is told as a `GAP` where the engine lets us notice: WebSocket, file choosers, permissions (refused), downloads, full
 screen, context menus. Not noticed: video and sound (no codecs), service workers are there although an iPhone hides them,
 scroll bars inside a page (hidden: the engine's own fade in and out on
-their own), a scheme's request that is given up *before* the runner has answered gives no `REQUEST_STOP`, a form's own "fill in this field" bubble does not show,
-`env(safe-area-inset-*)`, a 980 point layout for pages without a viewport tag.
+their own), a scheme's request that is given up *before* the runner has answered gives no `REQUEST_STOP`, a form's own "fill in this field" bubble does not show.
 
 ## Security updates
 

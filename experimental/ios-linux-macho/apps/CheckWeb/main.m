@@ -145,7 +145,7 @@ static Web *web(void (^change)(WKWebViewConfiguration *)) { return [[Web alloc] 
 static void check_loads(void) {
   Web *w = web(nil);
   SAME([w run:@"1 + 1"], @2);  // before any page
-  WKNavigation *n = [w.view loadHTMLString:@"<title>A &amp; é</title><p id=p>hello" baseURL:nil];
+  WKNavigation *n = [w.view loadHTMLString:@"<meta name=viewport content='width=device-width'><title>A &amp; é</title><p id=p>hello" baseURL:nil];
   CHECK(w.view.loading && w.told.count == 0);
   CHECK([w waitFor:@"finish"]);
   SAME(w.order, @"action start commit finish title A & é");
@@ -556,7 +556,7 @@ static void check_rest(void) {
   SAME([old stringByEvaluatingJavaScriptFromString:@"[1, [true, null]]"], @"1,true,");
   SAME([old stringByEvaluatingJavaScriptFromString:@"nothing.here"], @"");
   // pageZoom and scrollView in step with the page
-  [w html:@"<style>body{margin:0}#tall{height:2000px}</style><div id=tall>hi</div>"];
+  [w html:@"<meta name=viewport content='width=device-width,initial-scale=1'><style>body{margin:0}#tall{height:2000px}</style><div id=tall>hi</div>"];
   CHECK(w.view.scrollView.contentSize.height >= 2000);
   w.view.scrollView.contentOffset = CGPointMake(0, 250);
   CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.scrollY)"] intValue] == 250); }, 10));
@@ -615,6 +615,100 @@ static void check_rest(void) {
     [d cancel:^(NSData *resume) { cancelDone = YES; }];
   }];
   CHECK(until_true(^{ return cancelDone; }, 10));
+  // 980-pt default viewport for pages without <meta name="viewport">, and explicit viewport overrides
+  [w load:at(@"HTTP", @"/desktop")];
+  CHECK(until_true(^{ int iw = [[w run:@"Math.round(window.innerWidth)"] intValue]; return (BOOL)(iw >= 978 && iw <= 982); }, 10));
+  [w html:@"<meta name=viewport content='width=600'><p>six hundred</p>"];
+  CHECK(until_true(^{ int iw = [[w run:@"Math.round(window.innerWidth)"] intValue]; return (BOOL)(iw >= 598 && iw <= 602); }, 10));
+  [w html:@"<meta name=viewport content='width=device-width,initial-scale=1'><p>mobile</p>"];
+  CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 300); }, 10));
+  // mediaType override: @media print and window.matchMedia('print'), live toggle and reset
+  [w html:@"<meta name=viewport content='width=device-width'><style>#p{display:none}#s{display:none}#np{display:none}"
+           "@media print{#p{display:block}}@media screen{#s{display:block}}@media not print{#np{display:block}}</style>"
+           "<div id=p>p</div><div id=s>s</div><div id=np>np</div>"
+           "<script>window.changes=[]; const mq=matchMedia('print'); mq.addEventListener('change', e => window.changes.push(e.matches));</script>"];
+  SAME([w run:@"[matchMedia('screen').matches, matchMedia('print').matches, getComputedStyle(p).display, getComputedStyle(s).display, getComputedStyle(np).display]"],
+       (@[@YES, @NO, @"none", @"block", @"block"]));
+  w.view.mediaType = @"print";
+  CHECK(until_true(^{ return (BOOL)([[w run:@"matchMedia('print').matches"] boolValue]); }, 10));
+  SAME([w run:@"[matchMedia('screen').matches, matchMedia('print').matches, getComputedStyle(p).display, getComputedStyle(s).display, getComputedStyle(np).display, window.changes]"],
+       (@[@NO, @YES, @"block", @"none", @"none", @[@YES]]));
+  w.view.mediaType = nil;
+  CHECK(until_true(^{ return (BOOL)([[w run:@"matchMedia('screen').matches"] boolValue]); }, 10));
+  SAME([w run:@"[matchMedia('screen').matches, matchMedia('print').matches, getComputedStyle(p).display, getComputedStyle(s).display, window.changes]"],
+       (@[@YES, @NO, @"none", @"block", @[@YES, @NO]]));
+  // Safe area insets: env(safe-area-inset-*) and live updates via additionalSafeAreaInsets
+  UIViewController *saVC = [UIViewController new];
+  saVC.view.frame = CGRectMake(0, 100, 300, 400);
+  saVC.additionalSafeAreaInsets = UIEdgeInsetsMake(47, 0, 34, 0);
+  [screen.window.rootViewController addChildViewController:saVC];
+  [screen addSubview:saVC.view];
+  Web *sa = [[Web alloc] initWith:nil configuration:[WKWebViewConfiguration new] in:saVC.view];
+  UIEdgeInsets in1 = sa.view.safeAreaInsets;
+  CHECK(in1.top >= 47 && in1.bottom >= 34);
+  NSString *top1 = [NSString stringWithFormat:@"%gpx", in1.top], *bot1 = [NSString stringWithFormat:@"%gpx", in1.bottom];
+  [sa html:@"<meta name=viewport content='width=device-width,viewport-fit=cover'>"
+            "<style>#a{padding-top:env(safe-area-inset-top);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}</style>"
+            "<div id=a style='padding-left:env(safe-area-inset-left, 5px)'>safe</div>"];
+  CHECK(until_true(^{ return [[sa run:@"getComputedStyle(a).paddingTop"] isEqual:top1]; }, 10));
+  SAME([sa run:@"[getComputedStyle(a).paddingTop, getComputedStyle(a).paddingBottom, getComputedStyle(a).paddingLeft]"], (@[top1, bot1, @"0px"]));
+  saVC.additionalSafeAreaInsets = UIEdgeInsetsMake(20, 4, 10, 8);
+  [saVC.view layoutIfNeeded];
+  UIEdgeInsets in2 = sa.view.safeAreaInsets;
+  NSString *top2 = [NSString stringWithFormat:@"%gpx", in2.top], *right2 = [NSString stringWithFormat:@"%gpx", in2.right],
+           *bot2 = [NSString stringWithFormat:@"%gpx", in2.bottom], *left2 = [NSString stringWithFormat:@"%gpx", in2.left];
+  CHECK(until_true(^{ return [[sa run:@"getComputedStyle(a).paddingTop"] isEqual:top2]; }, 10));
+  SAME([sa run:@"[getComputedStyle(a).paddingTop, getComputedStyle(a).paddingRight, getComputedStyle(a).paddingBottom, getComputedStyle(a).paddingLeft]"],
+       (@[top2, right2, bot2, left2]));
+  [saVC.view removeFromSuperview];
+  [saVC removeFromParentViewController];
+  // Capacitor / Cordova style: mixed-case custom scheme + fetch + bridge + transparent background + allowFileAccessFromFileURLs
+  __block NSString *bridgeGot = nil;
+  Web *cap = web(^(WKWebViewConfiguration *c) {
+    c.limitsNavigationsToAppBoundDomains = YES;
+    CHECK(c.upgradeKnownHostsToHTTPS);
+    [c.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
+    [c setURLSchemeHandler:nil forURLScheme:@"unused"];
+  });
+  Web *capApp = [[Web alloc] initWith:^(WKWebViewConfiguration *c) {
+    [c.userContentController addScriptMessageHandler:cap name:@"bridge"];
+    [c setURLSchemeHandler:cap forURLScheme:@"Capacitor"];
+    CHECK([c urlSchemeHandlerForURLScheme:@"capacitor"] == cap);
+  } configuration:[WKWebViewConfiguration new] in:screen];
+  cap.message = ^(WKScriptMessage *m) { bridgeGot = [m.body description]; };
+  cap.task = ^(id<WKURLSchemeTask> t) {
+    NSString *path = t.request.URL.path;
+    NSString *body = [path isEqual:@"/data.json"] ? @"{\"ok\":42}"
+        : @"<meta name=viewport content='width=device-width'><style>html,body{background:transparent;margin:0}</style>"
+           "<script>fetch('capacitor://localhost/data.json').then(r=>r.json()).then(d=>{window.capData=d.ok;webkit.messageHandlers.bridge.postMessage('cap:'+d.ok)})</script>";
+    NSString *mime = [path isEqual:@"/data.json"] ? @"application/json" : @"text/html";
+    NSData *d = [body dataUsingEncoding:NSUTF8StringEncoding];
+    [t didReceiveResponse:[[NSHTTPURLResponse alloc] initWithURL:t.request.URL statusCode:200 HTTPVersion:@"HTTP/1.1"
+                                                    headerFields:@{@"Content-Type": mime, @"Content-Length": @(d.length).stringValue}]];
+    [t didReceiveData:d];
+    [t didFinish];
+  };
+  capApp.view.opaque = NO;
+  capApp.view.backgroundColor = UIColor.clearColor;
+  [capApp load:[NSURL URLWithString:@"capacitor://localhost/index.html"]];
+  CHECK(until_true(^{ return [bridgeGot isEqual:@"cap:42"]; }, 15));
+  SAME([capApp run:@"window.capData"], @42);
+  // Cordova-style file:// XHR within allowingReadAccessToURL:, still blocked outside
+  NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"checkweb-cordova"];
+  NSString *sub = [dir stringByAppendingPathComponent:@"www"];
+  [NSFileManager.defaultManager createDirectoryAtPath:sub withIntermediateDirectories:YES attributes:nil error:nil];
+  [@"{\"v\":7}" writeToFile:[sub stringByAppendingPathComponent:@"ok.json"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  [@"secret" writeToFile:[dir stringByAppendingPathComponent:@"secret.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  NSString *idxPath = [sub stringByAppendingPathComponent:@"index.html"];
+  [@"<meta name=viewport content='width=device-width'><script>"
+    "function xhr(u){var x=new XMLHttpRequest();try{x.open('GET',u,false);x.send();return x.responseText}catch(e){return 'ERR'}}"
+    "window.res=[xhr('ok.json'),xhr('../secret.txt')];"
+    "</script>" writeToFile:idxPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  [cap.told removeAllObjects];
+  [cap.view loadFileURL:[NSURL fileURLWithPath:idxPath] allowingReadAccessToURL:[NSURL fileURLWithPath:sub]];
+  CHECK([cap waitFor:@"finish"]);
+  SAME([cap run:@"window.res[0]"], @"{\"v\":7}");
+  CHECK(![[cap run:@"window.res[1]"] isEqual:@"secret"]);
 }
 @interface SignIn : NSObject <ASWebAuthenticationPresentationContextProviding, SFSafariViewControllerDelegate>
 @property (nonatomic) NSMutableArray *told;

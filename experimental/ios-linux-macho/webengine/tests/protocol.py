@@ -715,6 +715,11 @@ def filters():
         e.send('FILTERS_CLEAR', view=v.id)
         v.load('https://site.test/')
         same(v.run('getComputedStyle(ad).display'), 'block')
+        # Transparent background colour and range check
+        e.send('BACKGROUND', 0.0, 0.0, 0.0, 0.0, view=v.id)
+        e.send('BACKGROUND', 2.0, 0.0, 0.0, 1.0, view=v.id)
+        same(e.expect('ERROR')[1], 'colour out of range')
+        same(e.ask('PING', answer='PONG').op, 'PONG')
 
 
 ALL = [page, values, messages, forging, proxy, floods, replies, folders, sites, navigation, typing, requests, pictures, scrolling, keeping, dialogs, filters, endings]

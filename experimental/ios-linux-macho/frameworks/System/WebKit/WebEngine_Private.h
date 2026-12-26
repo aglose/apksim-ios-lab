@@ -66,6 +66,9 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 - (void)resize;
 - (void)changed;   // the settings of the view
 - (void)zoomChanged;
+- (void)backgroundChanged;
+- (void)safeAreaChanged;
+- (void)mediaTypeChanged;
 - (void)handlersChanged;
 - (void)scriptsChanged;
 - (void)filtersChanged;
@@ -98,9 +101,13 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 @property (nonatomic, readonly) NSHashTable<APXWebPage *> *_apxPages;  // weak
 - (NSArray<NSArray *> *)_apxAllHandlers;  // [name, world, whether it replies]
 @end
+@interface WKPreferences ()
+@property (nonatomic) BOOL allowFileAccessFromFileURLs, developerExtrasEnabled;
+@end
 @interface WKWebViewConfiguration ()
 - (NSArray<NSString *> *)_apxSchemes;
 @property (nonatomic, weak) APXWebPage *_apxOpener;  // for a window that a page opens; copies have it too
+@property (nonatomic) BOOL allowUniversalAccessFromFileURLs;
 @end
 @interface WKWebsiteDataStore ()
 @property (nonatomic, nullable) APXWebEngine *_apxEngine;

@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define APXWEB_API 3                    // changes whenever a line of the table, or the meaning of one, does
+#define APXWEB_API 4                    // changes whenever a line of the table, or the meaning of one, does
 #define APXWEB_HEAD 18                  // bytes before the fields, with the length itself
 #define APXWEB_LIMIT (16u << 20)        // bytes of a message
 #define APXWEB_DEPTH 64                 // arrays and dictionaries in one another
@@ -61,6 +61,7 @@
     X(FENCE, 51, 'e', "")               /* FENCED once a picture shows all that scripts have changed until now */ \
     X(VISIBLE, 52, 'e', "u") \
     X(ZOOM, 53, 'e', "d")               /* pageZoom level (1.0 default) */ \
+    X(BACKGROUND, 54, 'e', "dddd")      /* default view background RGBA in [0, 1] */ \
     X(DIALOG_ANSWER, 60, 'e', "us")     /* 1 yes, text of a prompt */ \
     X(COOKIES, 61, 'e', "")             /* RESULT [{name, value, domain, path, expires, secure, httpOnly, sameSite}, ...] */ \
     X(COOKIE_SET, 62, 'e', "ssssdu")    /* name, value, domain, path, Unix time it ends at or 0, APXWEB_COOKIE_ flags; RESULT */ \
@@ -98,6 +99,7 @@ enum {
 #undef X
     APXWEB_SETTING_SCRIPT = 1, APXWEB_SETTING_WINDOWS = 2, APXWEB_SETTING_MEDIA = 4,    // the page's own scripts run (at the start: yes); scripts may open windows
                                         // without a touch; media plays without one
+    APXWEB_SETTING_FILE_ACCESS = 8, APXWEB_SETTING_UNIVERSAL_ACCESS = 16,               // file: pages may fetch other files within READS, or across origins
     // WPE's numbers for what a site can keep
     APXWEB_DATA_MEMORY_CACHE = 1, APXWEB_DATA_DISK_CACHE = 2, APXWEB_DATA_SESSION = 8, APXWEB_DATA_LOCAL = 16, APXWEB_DATA_DATABASES = 32, APXWEB_DATA_COOKIES = 64,
     APXWEB_DATA_SALT = 128, APXWEB_DATA_WORKERS = 1024, APXWEB_DATA_FETCH_CACHE = 2048,

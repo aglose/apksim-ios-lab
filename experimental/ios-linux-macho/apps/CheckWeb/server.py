@@ -65,7 +65,9 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif name == "inner":
             self.page("inner", "<script>addEventListener('message', e => webkit.messageHandlers.note.postMessage(e.data)); webkit.messageHandlers.note.postMessage('inner is here')</script>")
         elif name == "colours":
-            self.page("colours", "<style>body { margin: 0; background: #0a0 } div { width: 100px; height: 100px; background: #c00 }</style><div></div>")
+            self.page("colours", "<meta name=viewport content='width=device-width,initial-scale=1'><style>body { margin: 0; background: #0a0 } div { width: 100px; height: 100px; background: #c00 }</style><div></div>")
+        elif name == "desktop":
+            self.page("desktop", "<style>body { margin: 0 } #box { width: 900px; height: 40px }</style><div id=box>Desktop layout</div>")
         else:
             self.page(name)
 

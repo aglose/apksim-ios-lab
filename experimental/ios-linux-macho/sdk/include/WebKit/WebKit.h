@@ -217,6 +217,8 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) BOOL allowsPictureInPictureMediaPlayback;
 @property (nonatomic) WKAudiovisualMediaTypes mediaTypesRequiringUserActionForPlayback;
 @property (nonatomic) WKDataDetectorTypes dataDetectorTypes;
+@property (nonatomic) BOOL limitsNavigationsToAppBoundDomains;
+@property (nonatomic) BOOL upgradeKnownHostsToHTTPS;
 - (void)setURLSchemeHandler:(nullable id<WKURLSchemeHandler>)urlSchemeHandler forURLScheme:(NSString *)urlScheme;
 - (nullable id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)urlScheme;
 @end

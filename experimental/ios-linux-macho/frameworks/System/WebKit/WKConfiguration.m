@@ -16,13 +16,7 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
                 *const WKWebsiteDataTypeServiceWorkerRegistrations = @"WKWebsiteDataTypeServiceWorkerRegistrations",
                 *const WKWebsiteDataTypeWebSQLDatabases = @"WKWebsiteDataTypeWebSQLDatabases";
 
-// Private on iOS too, and set by many apps with setValue:forKey:. No script runs here that could make use of them.
-@interface WKPreferences ()
-@property(nonatomic) BOOL allowFileAccessFromFileURLs, developerExtrasEnabled;
-@end
-@interface WKWebViewConfiguration ()
-@property(nonatomic) BOOL allowUniversalAccessFromFileURLs;
-@end
+// Private on iOS too, and set by many apps with setValue:forKey:; declared in WebEngine_Private.h and forwarded to the web engine.
 
 @implementation WKPreferences
 - (instancetype)init {
@@ -243,13 +237,14 @@ static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0
 - (void)setURLSchemeHandler:(id<WKURLSchemeHandler>)handler forURLScheme:(NSString *)scheme {
   if (!is_scheme(scheme)) [NSException raise:NSInvalidArgumentException format:@"'%@' is not a valid URL scheme", scheme];
   if ([WKWebView handlesURLScheme:scheme]) [NSException raise:NSInvalidArgumentException format:@"'%@' is a URL scheme that WKWebView handles natively", scheme];
+  NSString *key = scheme.lowercaseString;
   // "It is a programmer error to call this method more than once for the same scheme." UNDOCUMENTED what `nil` is for: nothing is registered.
-  if (_schemes[scheme]) [NSException raise:NSInvalidArgumentException format:@"URL scheme '%@' already has a registered URL scheme handler", scheme];
+  if (_schemes[key]) [NSException raise:NSInvalidArgumentException format:@"URL scheme '%@' already has a registered URL scheme handler", scheme];
   if (!_schemes) _schemes = [NSMutableDictionary dictionary];
-  _schemes[scheme] = handler;
+  _schemes[key] = handler;
 }
-- (NSArray<NSString *> *)_apxSchemes { return [_schemes.allKeys valueForKey:@"lowercaseString"] ?: @[]; }
-- (id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)scheme { return scheme ? _schemes[scheme] : nil; }
+- (NSArray<NSString *> *)_apxSchemes { return _schemes.allKeys ?: @[]; }
+- (id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)scheme { return scheme ? _schemes[scheme.lowercaseString] : nil; }
 - (instancetype)init {
   if ((self = [super init])) {
     _processPool = [WKProcessPool new];
@@ -258,6 +253,7 @@ static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0
     _websiteDataStore = [WKWebsiteDataStore defaultDataStore];
     _defaultWebpagePreferences = [WKWebpagePreferences new];
     _allowsAirPlayForMediaPlayback = _allowsPictureInPictureMediaPlayback = YES;
+    _upgradeKnownHostsToHTTPS = YES;
     _mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
   }
   return self;
@@ -277,6 +273,9 @@ static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0
   c.allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
   c.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
   c.dataDetectorTypes = _dataDetectorTypes;
+  c.limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
+  c.upgradeKnownHostsToHTTPS = _upgradeKnownHostsToHTTPS;
+  c.allowUniversalAccessFromFileURLs = _allowUniversalAccessFromFileURLs;
   c->_schemes = [_schemes mutableCopy];
   c._apxOpener = self._apxOpener;
   return c;

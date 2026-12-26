@@ -1118,6 +1118,8 @@ static void for_view(View *v, ApxWebMessage *m)
         webkit_settings_set_enable_javascript_markup(s, (flags & APXWEB_SETTING_SCRIPT) != 0);
         webkit_settings_set_javascript_can_open_windows_automatically(s, (flags & APXWEB_SETTING_WINDOWS) != 0);
         webkit_settings_set_media_playback_requires_user_gesture(s, !(flags & APXWEB_SETTING_MEDIA));
+        webkit_settings_set_allow_file_access_from_file_urls(s, (flags & APXWEB_SETTING_FILE_ACCESS) != 0);
+        webkit_settings_set_allow_universal_access_from_file_urls(s, (flags & APXWEB_SETTING_UNIVERSAL_ACCESS) != 0);
         if (strpbrk(agent, "\r\n")) { refuse(m->op, v->id, m->id, "not a user agent"); break; }
         if (*agent || *user_agent) webkit_settings_set_user_agent(s, *agent ? agent : user_agent);
         webkit_settings_set_minimum_font_size(s, size > 0 && size < 1000 ? (guint32)size : 0);
@@ -1180,6 +1182,14 @@ static void for_view(View *v, ApxWebMessage *m)
         double z = apxweb_f64(in);
         if (z > 0.05 && z < 20) webkit_web_view_set_zoom_level(v->web, z);
         else refuse(m->op, v->id, m->id, "zoom out of range");
+        break;
+    }
+    case APXWEB_BACKGROUND: {
+        double r = apxweb_f64(in), g = apxweb_f64(in), b = apxweb_f64(in), a = apxweb_f64(in);
+        if (r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1 && a >= 0 && a <= 1) {
+            WebKitColor color = { r, g, b, a };
+            webkit_web_view_set_background_color(v->web, &color);
+        } else refuse(m->op, v->id, m->id, "colour out of range");
         break;
     }
     default: refuse(m->op, v->id, m->id, "not for a view");

@@ -79,14 +79,20 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   BOOL _asked;                         // the app has loaded something, or a script has had its empty page
   BOOL _has;                           // a page is there, or was
   NSMutableArray *_waiting;            // what is to be done after that page
-  BOOL _dragging;
-  CGPoint _dragPoint, _scrollOffset;
+  BOOL _dragging, _edgeSwiped;
+  CGPoint _dragStart, _dragPoint, _scrollOffset;
   NSUInteger _pendingFilters;
+  CGFloat _viewportZoom;
+  NSString *_viewportMeta;
+  BOOL _viewportKnown, _viewportHasContent;
+  UIEdgeInsets _safeArea;
 }
 - (instancetype)initWithView:(WKWebView *)view {
   if ((self = [super init])) {
     _view = view;
     _script = YES;
+    _viewportZoom = 1.0;
+    _safeArea = view.safeAreaInsets;
     _answers = [NSMutableDictionary dictionary];
     [self delegateChanged];
     APXWebSurface *s = [APXWebSurface new];
@@ -124,7 +130,9 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   apxweb_put_u32(&o, opener && opener->_engine == _engine ? opener->_number : 0);
   [_engine send:o];
   [self changed];
-  if (view.pageZoom != 1 || view.scrollView.zoomScale != 1) [self zoomChanged];
+  [self backgroundChanged];
+  _safeArea = view.safeAreaInsets;
+  if (fabs([self _apxEffectiveZoom] - 1.0) > 1e-4) [self zoomChanged];
   [self scriptsChanged];
   [self filtersChanged];
   [self handlersChanged];
@@ -160,6 +168,7 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   _size = size;
   _scale = scale;
   [_engine size:size scale:scale of:_number];
+  if (_viewportKnown) [self _apxUpdateViewport:_viewportMeta hasContent:_viewportHasContent];
 }
 - (void)changed {
   if (!_number) return;
@@ -168,18 +177,243 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   NSString *agent = view.customUserAgent, *name = c.applicationNameForUserAgent;
   if (!agent.length && name.length) agent = [NSString stringWithFormat:@"%@ %@", APXWebPhoneAgent(), name];
   [self _apxSend:APXWEB_SETTINGS with:^(ApxWebOut *o) {
-    apxweb_put_u32(o, (self->_script && c.preferences.javaScriptEnabled ? APXWEB_SETTING_SCRIPT : 0) | (c.preferences.javaScriptCanOpenWindowsAutomatically ? APXWEB_SETTING_WINDOWS : 0) |
-                          (c.mediaTypesRequiringUserActionForPlayback == WKAudiovisualMediaTypeNone ? APXWEB_SETTING_MEDIA : 0));
+    apxweb_put_u32(o, (self->_script && c.preferences.javaScriptEnabled ? APXWEB_SETTING_SCRIPT : 0) |
+                          (c.preferences.javaScriptCanOpenWindowsAutomatically ? APXWEB_SETTING_WINDOWS : 0) |
+                          (c.mediaTypesRequiringUserActionForPlayback == WKAudiovisualMediaTypeNone ? APXWEB_SETTING_MEDIA : 0) |
+                          (c.preferences.allowFileAccessFromFileURLs ? APXWEB_SETTING_FILE_ACCESS : 0) |
+                          (c.allowUniversalAccessFromFileURLs ? APXWEB_SETTING_UNIVERSAL_ACCESS : 0));
     APXWebPutString(o, agent);
     apxweb_put_f64(o, c.preferences.minimumFontSize);
   }];
 }
+- (CGFloat)_apxEffectiveZoom {
+  CGFloat s = _view.scrollView ? _view.scrollView.zoomScale : 1.0;
+  CGFloat vp = _viewportZoom > 0 ? _viewportZoom : 1.0;
+  CGFloat zoom = _view.pageZoom * (isfinite(s) && s > 0 ? s : 1.0) * vp;
+  return isfinite(zoom) && zoom > 0 ? zoom : 1.0;
+}
 - (void)zoomChanged {
   if (!_number) return;
-  CGFloat s = _view.scrollView ? _view.scrollView.zoomScale : 1.0;
-  CGFloat zoom = _view.pageZoom * (isfinite(s) && s > 0 ? s : 1.0);
+  CGFloat zoom = [self _apxEffectiveZoom];
   if (!isfinite(zoom) || zoom <= 0.05 || zoom >= 20) return;
   [self _apxSend:APXWEB_ZOOM with:^(ApxWebOut *o) { apxweb_put_f64(o, zoom); }];
+}
+- (void)backgroundChanged {
+  WKWebView *view = _view;
+  UIColor *color = view.backgroundColor ?: view.underPageBackgroundColor ?: UIColor.whiteColor;
+  CGFloat r = 1, g = 1, b = 1, a = 1;
+  if (![color getRed:&r green:&g blue:&b alpha:&a]) {
+    CGFloat w = 1;
+    if ([color getWhite:&w alpha:&a]) r = g = b = w;
+  }
+  if (view.opaque) a = 1;
+  else if (a < 0.001) r = g = b = a = 0;
+  r = fmin(1, fmax(0, r)); g = fmin(1, fmax(0, g)); b = fmin(1, fmax(0, b)); a = fmin(1, fmax(0, a));
+  _surface.opaque = (a >= 0.999);
+  _surface.backgroundColor = a < 0.999 ? UIColor.clearColor : color;
+  if (!_number) return;
+  [self _apxSend:APXWEB_BACKGROUND with:^(ApxWebOut *o) {
+    apxweb_put_f64(o, r); apxweb_put_f64(o, g); apxweb_put_f64(o, b); apxweb_put_f64(o, a);
+  }];
+}
+static NSString *sanitize_media_type(NSString *raw) {
+  if (!raw.length) return @"";
+  NSString *trimmed = [[raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
+  NSMutableString *out = [NSMutableString string];
+  for (NSUInteger i = 0; i < trimmed.length && out.length < 32; i++) {
+    unichar c = [trimmed characterAtIndex:i];
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') [out appendFormat:@"%c", (char)c];
+    else return @"";
+  }
+  return out;
+}
+static NSString *media_type_script(NSString *initial) {
+  return [NSString stringWithFormat:
+      @"(() => {\n"
+       "  const key = Symbol.for('apksim.mediaType');\n"
+       "  const realMM = window.matchMedia ? window.matchMedia.bind(window) : null;\n"
+       "  let current = '%@';\n"
+       "  const orig = new WeakMap();\n"
+       "  const lists = new Set();\n"
+       "  const rewrite = (q, t) => !t ? q : q.split(',').map(part => {\n"
+       "    const m = part.match(/^(\\s*)(not\\s+|only\\s+)?([a-z][a-z0-9-]*)(\\s+and\\b.*|\\s*)$/i);\n"
+       "    if (!m) return part;\n"
+       "    const pre = m[1], mod = (m[2] || '').trim().toLowerCase(), ty = m[3].toLowerCase(), rest = m[4];\n"
+       "    if (ty === 'all') return part;\n"
+       "    if (ty === t) return pre + (mod ? mod + ' ' : '') + 'screen' + rest;\n"
+       "    if (ty === 'screen') return pre + (mod === 'not' ? 'all' : 'not all');\n"
+       "    return part;\n"
+       "  }).join(',');\n"
+       "  const applyMedia = list => {\n"
+       "    if (!list) return;\n"
+       "    if (!orig.has(list)) orig.set(list, list.mediaText);\n"
+       "    const next = rewrite(orig.get(list), current);\n"
+       "    if (list.mediaText !== next) list.mediaText = next;\n"
+       "  };\n"
+       "  const walk = rules => {\n"
+       "    for (const r of rules) {\n"
+       "      if (r.type === 4 && r.media) applyMedia(r.media);\n"
+       "      if (r.cssRules) try { walk(r.cssRules); } catch (e) {}\n"
+       "    }\n"
+       "  };\n"
+       "  const applySheets = () => {\n"
+       "    for (const el of document.querySelectorAll('link[rel~=\"stylesheet\"][media], style[media]')) {\n"
+       "      if (!orig.has(el)) orig.set(el, el.getAttribute('media') || '');\n"
+       "      const next = rewrite(orig.get(el), current);\n"
+       "      if (el.getAttribute('media') !== next) el.setAttribute('media', next);\n"
+       "    }\n"
+       "    for (const s of document.styleSheets) {\n"
+       "      try {\n"
+       "        if (s.media && s.media.mediaText) applyMedia(s.media);\n"
+       "        if (s.cssRules) walk(s.cssRules);\n"
+       "      } catch (e) {}\n"
+       "    }\n"
+       "  };\n"
+       "  if (realMM) {\n"
+       "    window.matchMedia = q => {\n"
+       "      const raw = String(q);\n"
+       "      let inner = realMM(rewrite(raw, current));\n"
+       "      const listeners = new Set();\n"
+       "      const rec = { raw, matches: inner.matches, listeners, onchange: null, proxy: null, inner: null };\n"
+       "      const fire = now => {\n"
+       "        if (now === rec.matches) return;\n"
+       "        rec.matches = now;\n"
+       "        const ev = { type: 'change', media: rec.raw, matches: now, target: rec.proxy };\n"
+       "        if (rec.onchange) rec.onchange(ev);\n"
+       "        for (const fn of listeners) fn(ev);\n"
+       "      };\n"
+       "      const onNative = () => fire(rec.inner.matches);\n"
+       "      const rebind = () => {\n"
+       "        if (rec.inner && rec.inner.removeEventListener) rec.inner.removeEventListener('change', onNative);\n"
+       "        rec.inner = realMM(rewrite(raw, current));\n"
+       "        if (rec.inner && rec.inner.addEventListener) rec.inner.addEventListener('change', onNative);\n"
+       "        return rec.inner;\n"
+       "      };\n"
+       "      rebind();\n"
+       "      const proxy = {\n"
+       "        get media() { return raw; },\n"
+       "        get matches() { return rec.inner.matches; },\n"
+       "        get onchange() { return rec.onchange; },\n"
+       "        set onchange(f) { rec.onchange = f; },\n"
+       "        addEventListener(type, fn) { if (type === 'change' && fn) listeners.add(fn); },\n"
+       "        removeEventListener(type, fn) { if (type === 'change') listeners.delete(fn); },\n"
+       "        addListener(fn) { if (fn) listeners.add(fn); },\n"
+       "        removeListener(fn) { listeners.delete(fn); },\n"
+       "        dispatchEvent(ev) { if (rec.onchange) rec.onchange(ev); for (const fn of listeners) fn(ev); return true; }\n"
+       "      };\n"
+       "      rec.proxy = proxy;\n"
+       "      rec.rebind = () => fire(rebind().matches);\n"
+       "      lists.add(rec);\n"
+       "      return proxy;\n"
+       "    };\n"
+       "  }\n"
+       "  const update = t => {\n"
+       "    current = t || '';\n"
+       "    if (document.readyState !== 'loading') applySheets();\n"
+       "    if (realMM) for (const rec of lists) rec.rebind();\n"
+       "  };\n"
+       "  Object.defineProperty(window, key, { value: update, configurable: true });\n"
+       "  if (current) {\n"
+       "    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applySheets, { once: true });\n"
+       "    else applySheets();\n"
+       "  }\n"
+       "})()",
+      initial ?: @""];
+}
+static NSString *safe_area_script(UIEdgeInsets i) {
+  double t = isfinite(i.top) && i.top > 0 ? i.top : 0, r = isfinite(i.right) && i.right > 0 ? i.right : 0,
+         b = isfinite(i.bottom) && i.bottom > 0 ? i.bottom : 0, l = isfinite(i.left) && i.left > 0 ? i.left : 0;
+  return [NSString stringWithFormat:
+      @"(() => {\n"
+       "  const top = %.2f, right = %.2f, bottom = %.2f, left = %.2f;\n"
+       "  const apply = () => {\n"
+       "    const r = document.documentElement;\n"
+       "    if (!r) return;\n"
+       "    r.style.setProperty('--safe-area-inset-top', top + 'px');\n"
+       "    r.style.setProperty('--safe-area-inset-right', right + 'px');\n"
+       "    r.style.setProperty('--safe-area-inset-bottom', bottom + 'px');\n"
+       "    r.style.setProperty('--safe-area-inset-left', left + 'px');\n"
+       "    if (!top && !right && !bottom && !left) return;\n"
+       "    const rx = /env\\(\\s*safe-area-inset-(top|right|bottom|left)(\\s*,[^)]*)?\\)/gi;\n"
+       "    const sub = s => s.replace(rx, 'var(--safe-area-inset-$1$2)');\n"
+       "    const walk = rules => {\n"
+       "      for (const rule of rules) {\n"
+       "        if (rule.style && rule.style.cssText && rule.style.cssText.indexOf('safe-area-inset-') !== -1) {\n"
+       "          for (let k = 0; k < rule.style.length; k++) {\n"
+       "            const p = rule.style[k], v = rule.style.getPropertyValue(p);\n"
+       "            if (v && v.indexOf('safe-area-inset-') !== -1)\n"
+       "              rule.style.setProperty(p, sub(v), rule.style.getPropertyPriority(p));\n"
+       "          }\n"
+       "        }\n"
+       "        if (rule.cssRules) try { walk(rule.cssRules); } catch (e) {}\n"
+       "      }\n"
+       "    };\n"
+       "    for (const sheet of document.styleSheets) { try { if (sheet.cssRules) walk(sheet.cssRules); } catch (e) {} }\n"
+       "    for (const el of document.querySelectorAll('[style*=\"safe-area-inset-\"]')) {\n"
+       "      const t = el.getAttribute('style');\n"
+       "      if (t && t.indexOf('safe-area-inset-') !== -1) el.setAttribute('style', sub(t));\n"
+       "    }\n"
+       "  };\n"
+       "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, { once: true });\n"
+       "  else apply();\n"
+       "})()",
+      t, r, b, l];
+}
+- (void)safeAreaChanged {
+  UIEdgeInsets now = _view.safeAreaInsets;
+  if (UIEdgeInsetsEqualToEdgeInsets(now, _safeArea)) return;
+  _safeArea = now;
+  if (!_number) return;
+  [self scriptsChanged];
+  if (_has && _engine.runs && !_waiting)
+    [self _apxEvaluate:safe_area_script(_safeArea) arguments:nil frame:nil world:WKContentWorld.defaultClientWorld completion:nil];
+}
+- (void)mediaTypeChanged {
+  if (!_number) return;
+  [self scriptsChanged];
+  if (_has && _engine.runs && !_waiting) {
+    NSString *t = sanitize_media_type(_view.mediaType);
+    NSString *call = [NSString stringWithFormat:@"(() => { const f = window[Symbol.for('apksim.mediaType')]; if (f) f('%@'); })()", t];
+    [self _apxEvaluate:call arguments:nil frame:nil world:WKContentWorld.pageWorld completion:nil];
+  }
+}
+- (void)_apxUpdateViewport:(NSString *)meta hasContent:(BOOL)hasContent {
+  _viewportKnown = YES;
+  _viewportMeta = [meta copy];
+  _viewportHasContent = hasContent;
+  CGFloat w = _view.bounds.size.width;
+  CGFloat target = 1.0;
+  if (w > 0 && hasContent) {
+    if (!meta) {
+      target = w < 980.0 ? w / 980.0 : 1.0;
+    } else {
+      CGFloat wScale = 0, iScale = 0;
+      NSCharacterSet *sep = [NSCharacterSet characterSetWithCharactersInString:@",;"];
+      for (NSString *raw in [meta componentsSeparatedByCharactersInSet:sep]) {
+        NSArray<NSString *> *kv = [raw componentsSeparatedByString:@"="];
+        if (kv.count != 2) continue;
+        NSString *k = [[kv[0] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
+        NSString *v = [[kv[1] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
+        if ([k isEqual:@"width"]) {
+          if ([v isEqual:@"device-width"]) wScale = 1.0;
+          else {
+            double n = v.doubleValue;
+            if (isfinite(n) && n > 0) wScale = w / n;
+          }
+        } else if ([k isEqual:@"initial-scale"]) {
+          double s = v.doubleValue;
+          if (isfinite(s) && s > 0) iScale = s;
+        }
+      }
+      if (iScale > 0) target = iScale;
+      else if (wScale > 0) target = wScale;
+      target = fmin(5.0, fmax(0.1, target));
+    }
+  }
+  if (fabs(target - _viewportZoom) > 1e-4) {
+    _viewportZoom = target;
+    [self zoomChanged];
+  }
 }
 - (void)handlersChanged {
   if (!_number) return;
@@ -197,6 +431,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   if (!_number) return;
   [self _apxSend:APXWEB_SCRIPTS_CLEAR with:nil];
   [self _apxScript:phone world:@"" flags:APXWEB_SCRIPT_ALL_FRAMES];
+  [self _apxScript:media_type_script(sanitize_media_type(_view.mediaType)) world:@"" flags:APXWEB_SCRIPT_ALL_FRAMES];
+  [self _apxScript:safe_area_script(_safeArea) world:clientWorld flags:APXWEB_SCRIPT_AT_END | APXWEB_SCRIPT_ALL_FRAMES];
   for (WKUserScript *s in _view.configuration.userContentController.userScripts)
     [self _apxScript:s.source world:name_of(s._apxWorld)
                flags:(s.injectionTime == WKUserScriptInjectionTimeAtDocumentEnd ? APXWEB_SCRIPT_AT_END : 0) | (s.forMainFrameOnly ? 0 : APXWEB_SCRIPT_ALL_FRAMES)];
@@ -477,6 +713,13 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       _has = YES;
       _scrollOffset = CGPointZero;
       _dragging = NO;
+      _viewportKnown = NO;
+      _viewportMeta = nil;
+      _viewportHasContent = NO;
+      if (fabs(_viewportZoom - 1.0) > 1e-4) {
+        _viewportZoom = 1.0;
+        [self zoomChanged];
+      }
       if ([view.scrollView isKindOfClass:APXWebScrollView.class]) [(APXWebScrollView *)view.scrollView _apxSyncOffset:CGPointZero];
       _surface.frame = (CGRect){CGPointZero, view.bounds.size};
       if (![[NSURL URLWithString:url].scheme.lowercaseString isEqual:@"file"]) [self _apxSetReads:nil];
@@ -504,7 +747,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       [_engine ask:^(uint64_t q) {
         ApxWebOut o = apxweb_begin(APXWEB_EVAL, page, q);
         APXWebPutString(&o, clientWorld); apxweb_put_u64(&o, 0);
-        APXWebPutString(&o, @"[document.title, document.scrollingElement ? document.scrollingElement.scrollWidth : 0, document.scrollingElement ? document.scrollingElement.scrollHeight : 0]");
+        APXWebPutString(&o, @"[document.title, document.scrollingElement ? document.scrollingElement.scrollWidth : 0, document.scrollingElement ? document.scrollingElement.scrollHeight : 0, (() => { const m = document.querySelector('meta[name=\"viewport\" i]'); return m ? (m.getAttribute('content') || '') : null; })(), Boolean(document.body && document.body.childNodes.length)]");
         APXWebPutString(&o, @""); apxweb_put_u8(&o, APXWEB_UNDEFINED);
         return o;
       } page:page answer:^(ApxWebIn *in) {
@@ -514,8 +757,15 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
           if ([raw isKindOfClass:NSArray.class] && [raw count] >= 3) {
             NSString *title = raw[0];
             if ([title isKindOfClass:NSString.class] && ![title isEqual:self->_view.title ?: @""]) self->_view.title = title;
-            if ([raw[1] isKindOfClass:NSNumber.class] && [raw[2] isKindOfClass:NSNumber.class])
-              [self _apxUpdateContentSize:CGSizeMake([raw[1] doubleValue], [raw[2] doubleValue])];
+            if ([raw count] >= 5) {
+              NSString *meta = [raw[3] isKindOfClass:NSString.class] ? raw[3] : nil;
+              BOOL hasContent = [raw[4] isKindOfClass:NSNumber.class] && [raw[4] boolValue];
+              [self _apxUpdateViewport:meta hasContent:hasContent];
+            }
+            if ([raw[1] isKindOfClass:NSNumber.class] && [raw[2] isKindOfClass:NSNumber.class]) {
+              CGFloat z = [self _apxEffectiveZoom];
+              [self _apxUpdateContentSize:CGSizeMake([raw[1] doubleValue] * z, [raw[2] doubleValue] * z)];
+            }
           }
         }
         [self _apxGoOn];
@@ -967,7 +1217,8 @@ static void picture_over(void *keep) { apx_web_picture_done(keep); }
   if (![raw[2] isKindOfClass:NSNumber.class] || ![raw[3] isKindOfClass:NSNumber.class]) return;
   double x = [raw[2] doubleValue], y = [raw[3] doubleValue];
   if (!isfinite(x) || !isfinite(y)) return;
-  _scrollOffset = CGPointMake(x, y);
+  CGFloat z = [self _apxEffectiveZoom];
+  _scrollOffset = CGPointMake(x * z, y * z);
   APXWebScrollView *sv = (APXWebScrollView *)_view.scrollView;
   if ([sv isKindOfClass:APXWebScrollView.class]) [sv _apxSyncOffset:_scrollOffset];
   _surface.frame = (CGRect){_scrollOffset, _view.bounds.size};
@@ -976,19 +1227,25 @@ static void picture_over(void *keep) { apx_web_picture_done(keep); }
   uint32_t phase = apxweb_u32(in), finger = apxweb_u32(in);
   double x = apxweb_f64(in), y = apxweb_f64(in);
   if (finger != 0) return;
-  if (phase == 0) { _dragging = YES; _dragPoint = CGPointMake(x, y); }
+  if (phase == 0) { _dragging = YES; _edgeSwiped = NO; _dragStart = _dragPoint = CGPointMake(x, y); }
   else if (phase == 1 && _dragging) {
     CGPoint delta = CGPointMake(_dragPoint.x - x, _dragPoint.y - y);
     _dragPoint = CGPointMake(x, y);
+    if (_view.allowsBackForwardNavigationGestures && !_edgeSwiped) {
+      CGFloat dx = x - _dragStart.x, dy = y - _dragStart.y;
+      if (_dragStart.x <= 24 && dx >= 60 && fabs(dx) > 2 * fabs(dy) && _view.canGoBack) { _edgeSwiped = YES; [_view goBack]; return; }
+      if (_dragStart.x >= _view.bounds.size.width - 24 && dx <= -60 && fabs(dx) > 2 * fabs(dy) && _view.canGoForward) { _edgeSwiped = YES; [_view goForward]; return; }
+    }
     if (_view.scrollView.scrollEnabled && (fabs(delta.x) > 0.25 || fabs(delta.y) > 0.25)) [self scrollAt:CGPointMake(x, y) by:delta];
-  } else { _dragging = NO; }
+  } else { _dragging = NO; _edgeSwiped = NO; }
 }
 - (void)scrollAt:(CGPoint)point by:(CGPoint)delta {
   if (!_number || !_engine.runs || !isfinite(delta.x) || !isfinite(delta.y)) return;
+  CGFloat z = [self _apxEffectiveZoom];
   uint32_t page = _number;
   [_engine ask:^(uint64_t q) {
     ApxWebOut o = apxweb_begin(APXWEB_SCROLL, page, q);
-    apxweb_put_f64(&o, point.x); apxweb_put_f64(&o, point.y); apxweb_put_f64(&o, delta.x); apxweb_put_f64(&o, delta.y);
+    apxweb_put_f64(&o, point.x / z); apxweb_put_f64(&o, point.y / z); apxweb_put_f64(&o, delta.x / z); apxweb_put_f64(&o, delta.y / z);
     return o;
   } page:page answer:^(ApxWebIn *in) { [self _apxApplyScrollResult:in]; }];
 }
@@ -1009,11 +1266,12 @@ static void picture_over(void *keep) { apx_web_picture_done(keep); }
   else if (CGRectGetMinX(rect) < CGRectGetMinX(b)) dx = CGRectGetMinX(rect) - CGRectGetMinX(b) - 20;
   if (fabs(dx) < 1 && fabs(dy) < 1) return NO;
   CGPoint before = _scrollOffset;
+  CGFloat z = [self _apxEffectiveZoom];
   __block BOOL done = NO;
   uint32_t page = _number;
   [_engine ask:^(uint64_t q) {
     ApxWebOut o = apxweb_begin(APXWEB_SCROLL, page, q);
-    apxweb_put_f64(&o, b.size.width / 2); apxweb_put_f64(&o, b.size.height / 2); apxweb_put_f64(&o, dx); apxweb_put_f64(&o, dy);
+    apxweb_put_f64(&o, (b.size.width / 2) / z); apxweb_put_f64(&o, (b.size.height / 2) / z); apxweb_put_f64(&o, dx / z); apxweb_put_f64(&o, dy / z);
     return o;
   } page:page answer:^(ApxWebIn *in) { [self _apxApplyScrollResult:in]; done = YES; }];
   [_engine waitUntil:^{ return done; } seconds:2];
@@ -1042,10 +1300,11 @@ static void picture_over(void *keep) { apx_web_picture_done(keep); }
         ![row[6] isKindOfClass:NSNumber.class] || ![row[7] isKindOfClass:NSNumber.class]) continue;
     double x = [row[3] doubleValue], y = [row[4] doubleValue], w = [row[5] doubleValue], h = [row[6] doubleValue];
     if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) || w <= 0 || h <= 0) continue;
+    CGFloat z = [self _apxEffectiveZoom];
     NSString *role = row[0], *name = row[1], *value = row[2];
     uint32_t flags = [row[7] unsignedIntValue];
     UIAccessibilityElement *el = [[UIAccessibilityElement alloc] initWithAccessibilityContainer:sv];
-    el.accessibilityFrame = [sv convertRect:CGRectMake(off.x + x, off.y + y, w, h) toCoordinateSpace:screen];
+    el.accessibilityFrame = [sv convertRect:CGRectMake(off.x + x * z, off.y + y * z, w * z, h * z) toCoordinateSpace:screen];
     el.accessibilityLabel = name.length ? name : value;
     if (value.length && ![value isEqual:el.accessibilityLabel]) el.accessibilityValue = value;
     UIAccessibilityTraits traits = UIAccessibilityTraitNone;

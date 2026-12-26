@@ -75,6 +75,18 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   if (__apxPage) [__apxPage resize];
   else if (_width != self.bounds.size.width) [self _apxWebMeasure];
 }
+- (void)safeAreaInsetsDidChange {
+  [super safeAreaInsetsDidChange];
+  [__apxPage safeAreaChanged];
+}
+- (void)setOpaque:(BOOL)opaque {
+  [super setOpaque:opaque];
+  [__apxPage backgroundChanged];
+}
+- (void)setBackgroundColor:(UIColor *)backgroundColor {
+  [super setBackgroundColor:backgroundColor];
+  [__apxPage backgroundChanged];
+}
 - (void)_apxWebMeasure {
   _width = self.bounds.size.width;
   if (_width <= 0) return;
@@ -580,10 +592,14 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
 }
 - (void)setMediaType:(NSString *)type {
   _mediaType = [type copy];
-  if (type) apx_gap("WKWebView: mediaType");
+  if (__apxPage) [__apxPage mediaTypeChanged];
+  else if (type) apx_gap("WKWebView: mediaType");
 }
 - (UIColor *)underPageBackgroundColor { return _under ?: self.backgroundColor; }
-- (void)setUnderPageBackgroundColor:(UIColor *)color { _under = [color copy]; }
+- (void)setUnderPageBackgroundColor:(UIColor *)color {
+  _under = [color copy];
+  [__apxPage backgroundChanged];
+}
 - (void)takeSnapshotWithConfiguration:(WKSnapshotConfiguration *)c completionHandler:(void (^)(UIImage *, NSError *))completion {
   if (__apxPage) { [__apxPage snapshot:c completion:completion]; return; }
   CGRect whole = self.bounds, rect = !c || CGRectIsNull(c.rect) ? whole : CGRectIntersection(c.rect, whole);
