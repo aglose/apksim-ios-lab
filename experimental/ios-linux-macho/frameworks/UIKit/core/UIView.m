@@ -523,7 +523,10 @@ static void releaseFirstResponder(UIView *v) {
   if (view->_preservesMargins) apx_layout_insets_changed(view);
   if (tint && ![tint isEqual:view.tintColor]) [view _apxTintChanged];
   if (from != to) didMoveTree(view, to);
-  else if (to && traitsVary()) [view _apxTraitsMoved];
+  else if (to) {
+    if (traitsVary()) [view _apxTraitsMoved];
+    if (view->_window == to && view->_controller) apx_view_did_move_in_window(view);
+  }
   [view didMoveToSuperview];
   if (view->_superview == self) [self didAddSubview:view];
   if (from != to && to && view->_window == to) {

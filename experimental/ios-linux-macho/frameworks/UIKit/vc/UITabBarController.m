@@ -112,9 +112,9 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
       }
       if (vc == _shown) {
         _shown = nil;
-        apx_vc_take_out(vc, _content, YES);
+        apx_vc_take_out(vc, self, YES, NO);
       }
-      [vc _apxLeaveParent];
+      if (vc->_parent == self) [vc _apxLeaveParent];
     }
   NSArray *old = _tabs;
   _tabs = [controllers copy];
@@ -273,10 +273,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     [to loadViewIfNeeded];
   } while (to != [self _apxScreen]);
   _shown = to;
-  BOOL seen = _appearance == ApxAppeared && from && apx_vc_seen(from) == ApxAppeared && to;
+  BOOL seen = _appearance == ApxAppeared && from && !apx_vc_is_given_away(from, self) &&
+              apx_vc_seen(from) == ApxAppeared && to;
   if (!seen) {
-    [apx_vc_gather(from) removeFromSuperview];
-    if (to) apx_vc_show(to, _content, [self _apxFrameFor:to]);
+    apx_vc_take_out(from, self, NO, NO);
+    if (to) apx_vc_show(to, self, _content, [self _apxFrameFor:to]);
     return;
   }
   // The new tab's controller hears first, unlike with a navigation controller.
@@ -286,8 +287,8 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   UIView *view = apx_vc_gather(to);
   apx_vc_place(to, [self _apxFrameFor:to]);
   void (^done)(BOOL) = ^(BOOL completed) {
-    apx_vc_show(to, self->_content, view.frame);
-    apx_vc_take_out(from, self->_content, from->_parent == self && ![self->_tabs containsObject:from]);
+    apx_vc_show(to, self, self->_content, view.frame);
+    apx_vc_take_out(from, self, ![self->_tabs containsObject:from], animator != nil);
     apx_vc_end(from);
     apx_vc_arrive(to);
     apx_vc_release(from), apx_vc_release(to);
@@ -388,7 +389,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (void)_apxLayoutContainer {
   if (_shown != [self _apxScreen]) [self _apxShowSelected:nil];
   _content.frame = _view.bounds;
-  if (_shown && !_move) apx_vc_place(_shown, [self _apxFrameFor:_shown]);
+  if (_shown && !_move && !apx_vc_is_elsewhere(_shown, self)) apx_vc_place(_shown, [self _apxFrameFor:_shown]);
   [_shown.viewIfLoaded _apxInvalidateSafeArea];
   CGRect b = _view.bounds;
   double h = [self _apxBarHeight];

@@ -94,6 +94,10 @@ void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
   apx_vc_begin(vc, window != nil, parent && parent->_appearance == ApxAppearing && parent->_appearAnimated);
 }
 
+void apx_view_did_move_in_window(UIView *view) {
+  UIViewController *vc = view._apxViewController;
+  if (vc && vc->_presented) apx_vc_view_moved(vc);
+}
 void apx_view_did_move_to_window(UIView *view) {
   UIViewController *vc = view._apxViewController;
   if (!vc) return;
@@ -553,7 +557,10 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
   }
   [_children addObject:child];
   child->_parent = self;
-  apx_vc_context_follows(child);
+  // Now its parent holds it. A presentation that began when it had none does so too, but would not let go of it.
+  UIPresentationController *pc = apx_vc_in_context(child);
+  if (pc) pc->_presentingVC = nil;
+  apx_vc_view_moved(child);  // the app may have moved it while its old container still had it
 }
 - (BOOL)_apxHasAncestor:(UIViewController *)vc {
   for (UIViewController *p = _parent; p; p = p->_parent)
@@ -575,6 +582,7 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
   _removed = NO;
   _parent = nil;
   [old->_children removeObjectIdenticalTo:self];
+  apx_vc_view_moved(keep);
   [keep didMoveToParentViewController:nil];
 }
 // By their views, also in the containers of UIKit: an app may give those a child of its own beside the one they show.
@@ -613,10 +621,10 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
   void (^add)(void) = ^{
     CGRect frame = to.view.frame;
     [container addSubview:apx_vc_gather(to)];
-    apx_vc_show(to, container, frame);
+    apx_vc_show(to, self, container, frame);
   };
   void (^done)(BOOL) = ^(BOOL finished) {
-    apx_vc_take_out(from, container, NO);
+    apx_vc_take_out(from, self, NO, YES);
     apx_vc_place(to, to.view.frame);  // the app may have moved it
     if (forward) apx_vc_end(from), apx_vc_arrive(to);
     apx_vc_release(from), apx_vc_release(to);

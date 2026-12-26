@@ -58,6 +58,8 @@ void apx_layout_hidden_changed(UIView *view);
 // didMoveToWindow. Drives appearance callbacks of controllers' views and the UIAppearance proxies.
 void apx_view_will_move_to_window(UIView *view, UIWindow *window);
 void apx_view_did_move_to_window(UIView *view);
+// After view, a controller's, has gone from one superview to another in its window.
+void apx_view_did_move_in_window(UIView *view);
 
 // ---- View controllers (called by core) ------------------------------------------------------------------------------
 // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the

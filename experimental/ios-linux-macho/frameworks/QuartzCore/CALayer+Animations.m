@@ -413,7 +413,10 @@ void ApxAnimationsCommit(double now) {
       continue;
     }
     if (!shown) {
-      release(r);
+      // That of a UIView block was made in a window: the view has gone since, and what comes after the block does not
+      // wait for it to come back.
+      if (r->_anim->_apxDone && !r->_anim->_apxClock) end(r, NO);
+      else release(r);
       continue;
     }
     CAAnimation *a = r->_anim;

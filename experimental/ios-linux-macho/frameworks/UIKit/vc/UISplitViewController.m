@@ -125,7 +125,7 @@ enum {
 - (void)_apxLeave:(UIViewController *)child {
   if (child.parentViewController != self) return;
   [child willMoveToParentViewController:nil];
-  [apx_vc_gather(child) removeFromSuperview];
+  apx_vc_take_out(child, self, NO, NO);
   [child removeFromParentViewController];
 }
 
@@ -220,7 +220,7 @@ enum {
     _main = main;
     if (main) {
       [self addChildViewController:main];
-      apx_vc_show(main, _view, _view.bounds);
+      apx_vc_show(main, self, _view, _view.bounds);
       main.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
       [main didMoveToParentViewController:self];
     }

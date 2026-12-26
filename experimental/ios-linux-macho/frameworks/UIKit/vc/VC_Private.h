@@ -67,14 +67,22 @@ BOOL apx_vc_is_covered(UIViewController *vc);  // that is there in place of the 
 ApxAppearance apx_vc_seen(UIViewController *vc);  // of the one that is seen there
 UIView *apx_vc_gather(UIViewController *vc);  // all in one view, to be moved or taken out
 void apx_vc_place(UIViewController *vc, CGRect frame);
-void apx_vc_show(UIViewController *vc, UIView *room, CGRect frame);  // puts it in there, each by itself again
-void apx_vc_take_out(UIViewController *vc, UIView *room, BOOL leaves);  // unless another container has it by now
+// The child's views belong to the container that is its parent now. One that has it on its list still, or in a move that
+// is not over, leaves them alone when that is another one.
+BOOL apx_vc_is_elsewhere(UIViewController *vc, UIViewController *container);
+// That, or the app has put its view in a place of its own, outside the container's: there it stays when the child leaves.
+// An animator does the same for as long as its move runs, so this is asked before one, or where there was none.
+BOOL apx_vc_is_given_away(UIViewController *vc, UIViewController *container);
+// Puts it in there, each by itself again.
+void apx_vc_show(UIViewController *vc, UIViewController *container, UIView *room, CGRect frame);
+// With an animator, which may have put its views anywhere, it is from there.
+void apx_vc_take_out(UIViewController *vc, UIViewController *container, BOOL leaves, BOOL animator);
 // A child that is popped, or is no tab any more, ends what it presents there. One that the app removes from its parent
 // may only be on its way to another, or come back: it goes on presenting, out of sight.
 void apx_vc_context_ends(UIViewController *vc);
 void apx_vc_context_leaves(UIViewController *vc);
-void apx_vc_context_follows(UIViewController *vc);  // to where the child's view is, in a container of the app's own
-void apx_vc_view_moved(UIViewController *vc);  // into a window, or out of it
+void apx_vc_view_moved(UIViewController *vc);  // into a window, out of it, or in it: in a container of the app's own
+                                               // what it presents follows
 void apx_vc_finish_presentations(UIViewController *vc);
 void apx_vc_present_beside(UIViewController *vc);  // where its view is now, or in its place
 

@@ -101,6 +101,15 @@ static void blocks(void) {
   [UIView animateWithDuration:0.2 animations:^{ inner.alpha = 0.5; } completion:^(BOOL f) { second = ++order; }];
   spinUntil(^{ return (BOOL)(order == 2); });
   CHECK(first == 1 && second == 2, "completion order", "%d %d", first, second);
+
+  // The view goes before the turn is over: there is nothing to be seen of it, but its end.
+  UIView *goes = box();
+  __block int ended = 0;
+  __block BOOL whole = YES;
+  [UIView animateWithDuration:0.1 animations:^{ goes.alpha = 0; } completion:^(BOOL f) { ended++, whole = f; }];
+  [goes removeFromSuperview];
+  spinUntil(^{ return (BOOL)(ended != 0); });
+  CHECK(ended == 1 && !whole && !goes.layer.animationKeys.count, "completion without the view", "%d %d", ended, whole);
 }
 
 static void springs(void) {
