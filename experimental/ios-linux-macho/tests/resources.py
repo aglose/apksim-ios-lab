@@ -368,6 +368,16 @@ STREAMS = [
             "  9 turn 4 three.ts 0+0 at 7.96 for 0 map -1",
         ],
     ),
+    (
+        b'#EXTM3U\n#EXT-X-MAP:URI="open"\n#EXT-X-KEY:METHOD=AES-128,URI="k1",IV=0x1\n#EXTINF:1,\na\n#EXT-X-MAP:URI="shut",BYTERANGE="5@6"\n#EXT-X-KEY:METHOD=AES-128,URI="k2"\n'
+        b"#EXTINF:1,\nb\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:1,\nc\n",
+        [
+            "media 3 segments 3 s, 2 maps, 3 keys, 0 renditions target 0 begin nan",
+            "  0 turn 0 a 0+0 at 0 for 1 map 0 key 1 k1 iv 1 00..01",
+            "  1 turn 0 b 0+0 at 1 for 1 map 1 locked by k1 key 1 k2 iv 0 00..00",
+            "  2 turn 0 c 0+0 at 2 for 1 map 1 locked by k1",
+        ],
+    ),
     (b"#EXTM3U", [
             "media 0 segments 0 s, 0 maps, 0 keys, 0 renditions target 0 begin nan",
         ]),

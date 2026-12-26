@@ -17,6 +17,10 @@ NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why) {
   return [NSError errorWithDomain:AVFoundationErrorDomain code:code
                          userInfo:@{NSLocalizedDescriptionKey : what, NSLocalizedFailureReasonErrorKey : why}];
 }
+NSError *ApxMediaRaised(NSException *e) {
+  apx_log([NSString stringWithFormat:@"a film could not be read: %@: %@", e.name, e.reason].UTF8String);
+  return ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged.");
+}
 NSString *ApxMediaCode(uint32_t code) {
   char s[5] = {0};
   for (int i = 0; i < 4; i++) {
@@ -397,6 +401,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 }
 - (NSError *)readStream {
   AVURLAsset *asset = _asset;
+  if (_source->_length > ApxStreamMostText) return cannotOpen(YES);
   NSData *text = [_source whole];
   if (!asset || !text) return _source->_error ?: cannotOpen(YES);
   _stream = [asset _apxStreamAt:_source->_final ?: _source->_url];
@@ -412,7 +417,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   }
   // What is in it is known only from a segment.
   ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:_stream asset:_asset];
-  ApxStreamSegment *first = [_stream segmentAt:_stream->_begin];
+  ApxStreamSegment *first = [_stream segmentAt:_stream.begin];
   if (first->_missing) first = [_stream behind:first->_number] ?: [_stream before:first->_number];
   @synchronized(self) {
     _loader = loader;
@@ -565,7 +570,12 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 static void readAsset(void *context) {
   ApxReading *r = CFBridgingRelease(context);
   @autoreleasepool {
-    NSError *error = [r->_source open] ? [r read] : r->_source->_error ?: cannotOpen(NO);
+    NSError *error;
+    @try {
+      error = [r->_source open] ? [r read] : r->_source->_error ?: cannotOpen(NO);
+    } @catch (NSException *e) {
+      error = ApxMediaRaised(e);
+    }
     [r->_source close];
     AVURLAsset *asset = r->_asset;
     if (!error) [asset _apxTake:r];

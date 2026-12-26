@@ -69,6 +69,10 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
 }
 - (NSData *)bytesOf:(uint32_t)number {
   const ApxSample *s = _samples->sample + number;
+  if (s->size > 256 << 20) {  // no picture and no sound is that large, whatever the headers say
+    _error = damaged();
+    return nil;
+  }
   if (!_bytes) _bytes = [NSMutableData data];
   _bytes.length = s->size;
   int64_t got = [_source readAt:s->at into:_bytes.mutableBytes length:s->size];
@@ -397,7 +401,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
     if (!best) {
       _begun = NO;
       _passing = damaged();
-      return _last;
+      return goesOn ? _last : nil;  // the one from before a jump is no answer
     }
     if (best == _ahead) _ahead = nil;
     return _last = best;
@@ -491,10 +495,10 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
   [_change unlock];
   return stale;
 }
-// Whoever is not seen asks for nothing; but an app may wait for the first picture before it shows its layer.
+// Whoever is not seen asks for nothing; but an app may wait for the first picture before it shows its layer, or for that of a seek in an output.
 - (void)tryAgain {
   [_change lock];
-  BOOL needed = !_stopped && !_shown && !_works && _again != INFINITY;
+  BOOL needed = !_stopped && !_works && _again != INFINITY;
   double place = _asked;
   [_change unlock];
   if (needed) [self pictureAt:place patience:0];
@@ -538,6 +542,10 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
   [_change unlock];
   return p;
 }
+- (void)tryLater {
+  __weak ApxFilmScreen *weak = self;
+  ApxAfter(AGAIN_SECONDS + 0.01, ^{ [weak tryAgain]; });
+}
 - (void)show:(ApxFilmPicture *)p from:(double)from until:(double)until again:(double)again answers:(unsigned)jumps {
   [_change lock];
   CGSize room = _room;
@@ -565,7 +573,12 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
     if (isnan(place)) _works = NO;
     [_change unlock];
     if (isnan(place)) return;
-    ApxFilmPicture *p = [_film pictureAt:place early:^(ApxFilmPicture *e) { [self show:e from:INFINITY until:-INFINITY again:INFINITY answers:before]; }];
+    ApxFilmPicture *p = nil;
+    @try {
+      p = [_film pictureAt:place early:^(ApxFilmPicture *e) { [self show:e from:INFINITY until:-INFINITY again:INFINITY answers:before]; }];
+    } @catch (NSException *e) {
+      ApxMediaRaised(e);
+    }
     BOOL opened = _film.opened;
     if (!p || !opened) {
       double until = opened ? [_film lost:place] : INFINITY;  // the next key picture may be a good one again
@@ -574,14 +587,11 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
       _from = opened ? place : -INFINITY;
       _until = until;
       _again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;
-      BOOL stopped = _stopped, alone = _again != INFINITY && !_shown;
+      BOOL stopped = _stopped, again = _again != INFINITY;
       [_change broadcast];
       [_change unlock];
       if (stopped) continue;
-      if (alone) {
-        __weak ApxFilmScreen *weak = self;
-        ApxAfter(AGAIN_SECONDS + 0.01, ^{ [weak tryAgain]; });
-      }
+      if (again) [self tryLater];
       apx_log([NSString stringWithFormat:@"a film's pictures cannot be decoded: %@", _film.error.localizedDescription].UTF8String);
       _changed();
       continue;
@@ -590,6 +600,7 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
     [_film from:&from until:&until of:place];
     double again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;  // it is only the nearest one
     [self show:p from:from until:until again:again answers:jumps];
+    if (again != INFINITY) [self tryLater];
   }
 }
 @end

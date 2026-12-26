@@ -204,6 +204,7 @@ static void enlist(AVPlayer *player) {
   double run = now == AVPlayerTimeControlStatusPlaying && !item->_sought ? rate : 0;
   BOOL turned = run != _running;
   if (turned && !item->_sought) [self _apxPass];  // a seek has told of it, and stands somewhere else by now
+  if (run && !item._apxRuns) [item _apxCatchUp];
   if (item) [item _apxRun:run from:_hostStart ?: apx_now()];
   if (run) _hostStart = 0;
   _running = run;

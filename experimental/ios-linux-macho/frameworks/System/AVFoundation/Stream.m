@@ -2,6 +2,9 @@
 #import <CommonCrypto/CommonCrypto.h>
 
 static NSError *unreadable(void) { return ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged."); }
+// More than these is no playlist, key, header or segment, but an attack on the memory or the disk.
+static const int64_t MOST_KEY = 4096, MOST_MAP = 16 << 20, MOST_SEGMENT = 512 << 20;
+static const size_t MOST_NAMES = 512 << 20;
 static NSError *lockedError(void) { return ApxMediaError(AVErrorContentIsProtected, @"Cannot Open", @"This content is protected."); }
 
 @implementation ApxStreamSegment
@@ -47,10 +50,11 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
 
 // ---- Playlists ----
 @interface ApxStream ()
-- (ApxMediaSource *)sourceOf:(NSURL *)url;
+- (ApxMediaSource *)sourceOf:(NSURL *)url most:(int64_t)most;
 - (void)count:(int)requests bytes:(int64_t)bytes;
 @end
 @implementation ApxStream {
+  double _begin;    // as EXT-X-START has it: from the beginning, or from the end when it is negative; NAN: it is not there
   NSArray<ApxStreamSegment *> *_segments;  // with _ended and the counters under @synchronized(self)
   BOOL _ended, _cancelled;
   ApxMediaSource *(^_source)(NSURL *);
@@ -62,13 +66,17 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
   if ((self = [super init])) {
     _url = url;
     _source = [source copy];
-    _begin = 0;
+    _begin = NAN;
     _peak = _average = -1;
     _variants = @[];
   }
   return self;
 }
-- (ApxMediaSource *)sourceOf:(NSURL *)url { return _source(url); }
+- (ApxMediaSource *)sourceOf:(NSURL *)url most:(int64_t)most {
+  ApxMediaSource *s = _source(url);
+  s->_most = most;
+  return s;
+}
 - (void)count:(int)requests bytes:(int64_t)bytes {
   @synchronized(self) {
     _requests += requests;
@@ -131,56 +139,111 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
     return nil;
   }
 }
-static NSURL *urlOf(const char *text, NSURL *base) { return text ? [NSURL URLWithString:@(text) ?: @"" relativeToURL:base].absoluteURL : nil; }
+static NSURL *urlOf(const char *text, NSURL *base) {  // nil: it is none, or none that this playlist may name
+  NSString *name = text ? @(text) : nil;
+  NSURL *url = name ? [NSURL URLWithString:name relativeToURL:base].absoluteURL : nil;
+  if (!url.isFileURL || base.isFileURL) return url;
+  apx_gap("AVFoundation: a file of the device that a playlist from elsewhere names (it is not read)");
+  return nil;
+}
+// All names of one list, each made once, however many segments share it. nil: they are too much for anybody's memory.
+static NSArray *urlsOf(int count, NSURL *base, size_t *room, const char *(^name)(int)) {
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < count; i++) @autoreleasepool {
+    const char *text = name(i);
+    size_t size = 2 * ((text ? strlen(text) : 0) + base.absoluteString.length) + 200;
+    if (size > *room) return nil;
+    *room -= size;
+    [all addObject:urlOf(text, base) ?: (id)NSNull.null];
+  }
+  return all;
+}
+static NSURL *urlAt(NSArray *all, int i) { return i < 0 || all[(NSUInteger)i] == NSNull.null ? nil : all[(NSUInteger)i]; }
+static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
+  uint8_t iv[16] = {0};
+  if (k->hasIV) memcpy(iv, k->iv, 16);
+  else for (int b = 0; b < 8; b++) iv[15 - b] = (uint8_t)((uint64_t)number >> b * 8);
+  return [NSData dataWithBytes:iv length:16];
+}
 
 // Takes over a playlist of segments. Those that are known already keep their places in the film.
 - (NSError *)take:(const ApxPlaylist *)p base:(NSURL *)base {
   if (p->variables) apx_gap("AVFoundation: variables in a playlist (EXT-X-DEFINE; what they stand for is not put in)");
+  if (!p->segmentCount) return unreadable();
+  size_t room = MOST_NAMES;
+  NSArray *places = urlsOf(p->segmentCount, base, &room, ^(int i) { return p->segments[i].place.uri; });
+  NSArray *maps = urlsOf(p->mapCount, base, &room, ^(int i) { return p->maps[i].place.uri; });
+  NSArray *keys = urlsOf(p->keyCount, base, &room, ^(int i) { return p->keys[i].uri; });
+  if (!places || !maps || !keys) return unreadable();
   NSMutableArray<ApxStreamSegment *> *all = [NSMutableArray array];
   @synchronized(self) {
     double start = 0;
-    if (_segments.count && p->segmentCount) {
-      ApxStreamSegment *last = _segments.lastObject, *old = _segments[0];
-      int64_t first = p->segments[0].number;
-      if (first < old->_number || first > last->_number) start = last->_start + last->_seconds + MAX(0, first - last->_number - 1) * _target;  // others, or some were missed
-      else start = _segments[(NSUInteger)(first - old->_number)]->_start;
+    ApxStreamSegment *old = _segments.firstObject, *last = _segments.lastObject;
+    int64_t first = p->segments[0].number, end = p->segments[p->segmentCount - 1].number;
+    BOOL same = old && first <= last->_number && end >= old->_number;  // there are segments in both
+    if (same) {
+      // One that knows less than the last one is older: a server may have several copies, and answers may overtake each other.
+      if (!p->ended && (end < last->_number || (end == last->_number && first < old->_number))) return nil;
+      int64_t both = MAX(first, old->_number);
+      start = _segments[(NSUInteger)(both - old->_number)]->_start - p->segments[both - first].start;
+    } else if (old) {
+      start = last->_start + last->_seconds + MAX(0, first - last->_number - 1) * _target;  // others, or some were missed
     }
-    for (int i = 0; i < p->segmentCount; i++) {
+    for (int i = 0; i < p->segmentCount; i++) @autoreleasepool {
       const ApxSegment *s = p->segments + i;
+      if (start + s->start < -1e-6 && i + 1 < p->segmentCount) continue;  // before the beginning of the film, as it was when somebody came
       ApxStreamSegment *one = [ApxStreamSegment new];
       one->_number = s->number;
       one->_turn = s->turn;
-      one->_start = start + s->start;
+      one->_start = MAX(0, start + s->start);
       one->_seconds = s->seconds;
-      one->_url = urlOf(s->place.uri, base);
+      one->_url = urlAt(places, i);
       one->_at = s->place.at;
       one->_length = s->place.length;
       one->_missing = s->missing || !one->_url;
       if (s->map >= 0) {
-        const ApxPlace *m = p->maps + s->map;
-        one->_map = urlOf(m->uri, base);
-        one->_mapAt = m->at;
-        one->_mapLength = m->length;
+        const ApxPlaylistMap *m = p->maps + s->map;
+        one->_map = urlAt(maps, s->map);
+        one->_mapAt = m->place.at;
+        one->_mapLength = m->place.length;
+        if (!one->_map) one->_missing = YES;
+        if (m->key >= 0) {
+          const ApxPlaylistKey *k = p->keys + m->key;
+          if (k->method != ApxKeyWhole) _locked = YES;
+          one->_mapKey = urlAt(keys, m->key);
+          one->_mapIV = ivOf(k, s->number);
+          if (!one->_mapKey) one->_missing = YES;
+          if (!k->hasIV) apx_gap("AVFoundation: a locked EXT-X-MAP without an IV (RFC 8216 wants one; the segment's number is taken)");
+        }
       }
       if (s->key >= 0) {
         const ApxPlaylistKey *k = p->keys + s->key;
         if (k->method != ApxKeyWhole) _locked = YES;
-        one->_key = urlOf(k->uri, base);
-        uint8_t iv[16] = {0};
-        if (k->hasIV) memcpy(iv, k->iv, 16);
-        else for (int b = 0; b < 8; b++) iv[15 - b] = (uint8_t)((uint64_t)s->number >> b * 8);
-        one->_iv = [NSData dataWithBytes:iv length:16];
+        one->_key = urlAt(keys, s->key);
+        one->_iv = ivOf(k, s->number);
+        if (!one->_key) one->_missing = YES;
       }
       [all addObject:one];
     }
-    if (all.count) _segments = all;
+    _segments = all;
     _target = p->target > 0 ? p->target : 1;
     _ended = p->ended;
   }
-  return all.count ? nil : unreadable();
+  return nil;
+}
+// Where to play from when nobody says it, by what is there now.
+- (double)begin {
+  double from = self.from, until = self.until;
+  if (!isnan(_begin)) return MAX(from, MIN(until, _begin < 0 ? until + _begin : from + _begin));
+  return self.ended ? from : self.live;
+}
+// RFC 8216, 6.3.3: no nearer to the end of what is still growing than three times the longest segment.
+- (double)live {
+  ApxStreamSegment *s = [self segmentAt:MAX(self.from, self.until - 3 * _target)];
+  return s ? s->_start : 0;
 }
 - (NSData *)read:(NSURL **)url error:(NSError **)error {  // a whole playlist; the url is where it was in the end
-  ApxMediaSource *s = [self sourceOf:*url];
+  ApxMediaSource *s = [self sourceOf:*url most:ApxStreamMostText];
   @synchronized(self) {
     _now = s;
     if (_cancelled) [s cancel];
@@ -196,13 +259,30 @@ static NSURL *urlOf(const char *text, NSURL *base) { return text ? [NSURL URLWit
   ApxPlaylist *p;
   if (ApxPlaylistRead(text.bytes, text.length, &p)) return unreadable();
   NSError *wrong = p->master ? unreadable() : [self take:p base:base];
-  if (!wrong && !isnan(p->begin)) _begin = MAX(0, MIN(self.until, p->begin < 0 ? self.until + p->begin : self.from + p->begin));
-  // RFC 8216, 6.3.3: no nearer to the end of what is still growing than three times the longest segment.
-  if (!wrong && isnan(p->begin) && !p->ended) _begin = [self segmentAt:MAX(self.from, self.until - 3 * _target)]->_start;
+  if (!wrong) _begin = p->begin;
   ApxPlaylistFree(p);
   return wrong;
 }
+// Whether a variant's CODECS name only pictures that are played here, and that there is a decoder for, if there is one at all.
+static BOOL plays(const ApxVariant *v) {
+  const ApxMediaDecoder *d = apx_media_decoder();
+  BOOL seen = NO, fine = NO;
+  for (NSString *one in [@(v->codecs ?: "") componentsSeparatedByString:@","]) {
+    NSString *code = [[one stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] componentsSeparatedByString:@"."].firstObject;
+    // Pictures of kinds that are not played: AV1, VP8 and VP9, VVC, Dolby Vision on other ways than HEVC. What is not a picture does not decide.
+    if ([@[ @"av01", @"vp08", @"vp09", @"vvc1", @"vvi1", @"dav1", @"dva1", @"dvav" ] containsObject:code]) return NO;
+    if (code.length != 4) continue;
+    const char *c = code.UTF8String;
+    uint32_t number = strlen(c) == 4 ? (uint32_t)(uint8_t)c[0] << 24 | (uint32_t)(uint8_t)c[1] << 16 | (uint32_t)(uint8_t)c[2] << 8 | (uint8_t)c[3] : 0;
+    if (!isPicture(number)) continue;
+    seen = YES;
+    fine = !d || d->can(number);
+    if (!fine) return NO;
+  }
+  return !seen || fine;
+}
 - (NSError *)open:(NSData *)text {
+  if ((int64_t)text.length > ApxStreamMostText) return unreadable();
   ApxPlaylist *p;
   if (ApxPlaylistRead(text.bytes, text.length, &p)) return unreadable();
   if (!p->master) {
@@ -214,9 +294,12 @@ static NSURL *urlOf(const char *text, NSURL *base) { return text ? [NSURL URLWit
   NSMutableArray *variants = [NSMutableArray array];
   for (int i = 0; i < p->variantCount; i++) [variants addObject:variantOf(p->variants + i)];
   _variants = variants;
-  // The first one is what a phone begins with, as Apple's rules for authors say. The next one is for when that cannot be read.
+  // The first one is what a phone begins with, as Apple's rules for authors say. The next one is for when that cannot be read, and those that say
+  // themselves that their pictures are of a kind which is not played here come last.
   NSURL *main = _url;
-  for (int i = 0; i < p->variantCount; i++) {
+  for (int n = 0; n < p->variantCount * 2; n++) {
+    int i = n % p->variantCount;
+    if (plays(p->variants + i) != (n < p->variantCount)) continue;
     NSURL *url = urlOf(p->variants[i].uri, main);
     NSError *its = url ? nil : unreadable();
     NSData *own = url ? [self read:&url error:&its] : nil;
@@ -237,13 +320,18 @@ static NSURL *urlOf(const char *text, NSURL *base) { return text ? [NSURL URLWit
 - (BOOL)refresh {
   if (self.ended) return YES;
   NSError *error;
-  NSURL *url = _url;
-  NSData *text = [self read:&url error:&error];
-  ApxPlaylist *p;
-  if (!text || ApxPlaylistRead(text.bytes, text.length, &p)) return NO;
-  if (!p->master) [self take:p base:url];
-  ApxPlaylistFree(p);
-  return YES;
+  @try {
+    NSURL *url = _url;
+    NSData *text = [self read:&url error:&error];
+    ApxPlaylist *p;
+    if (!text || ApxPlaylistRead(text.bytes, text.length, &p)) return NO;
+    if (!p->master) [self take:p base:url];
+    ApxPlaylistFree(p);
+    return YES;
+  } @catch (NSException *e) {
+    ApxMediaRaised(e);
+    return NO;
+  }
 }
 @end
 
@@ -272,6 +360,7 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     u[order[i]].length = usual;
   }
   _first = _count ? u[order[0]].shown : 0;
+  _last = _count ? u[order[_count - 1]].shown + usual : 0;
   free(order);
 }
 - (NSError *)readTransport:(NSData *)data asset:(AVAsset *)asset {
@@ -361,6 +450,7 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
 }
 @end
 
+enum { SMALL = 6 };  // keys and maps that are kept
 enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and the one before for a small step back
 @implementation ApxStreamLoader {
   ApxStream *_stream;
@@ -374,7 +464,8 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   ApxMediaSource *_source;  // the last one: a file may have all segments
   int _requests;            // of it, that are counted already
   int64_t _transferred;
-  NSMutableDictionary<NSURL *, NSData *> *_small;  // keys and maps; the worker's
+  NSMutableDictionary<NSURL *, NSData *> *_small;  // keys and maps; the worker's, as the next one
+  NSMutableArray<NSURL *> *_names;  // of them, the oldest first
 }
 - (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset {
   if ((self = [super init])) {
@@ -385,6 +476,7 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
     _order = [NSMutableArray array];
     _wanted = [NSMutableArray array];
     _small = [NSMutableDictionary dictionary];
+    _names = [NSMutableArray array];
   }
   return self;
 }
@@ -434,11 +526,15 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   [_change unlock];
   return got;
 }
-- (NSData *)bytesOf:(NSURL *)url at:(int64_t)at length:(int64_t)n error:(NSError **)error {
+- (NSData *)bytesOf:(NSURL *)url at:(int64_t)at length:(int64_t)n most:(int64_t)most error:(NSError **)error {
+  if (n > most) {
+    *error = unreadable();
+    return nil;
+  }
   ApxMediaSource *s = _source;
   if (!s || s->_cancelled || ![s->_url isEqual:url]) {
     [s close];
-    s = [_stream sourceOf:url];
+    s = [_stream sourceOf:url most:at || n ? 0 : most];  // a part may be of a file of any size
     [_change lock];
     _source = s;
     _requests = 0;
@@ -453,7 +549,7 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
     }
   }
   NSData *got = nil;
-  if (s->_live || at > s->_length || n > s->_length - at) {
+  if (s->_live || at > s->_length || n > s->_length - at || (n ?: s->_length - at) > most) {
     *error = unreadable();
   } else if (!n && !at) {
     got = [s whole];
@@ -468,36 +564,43 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   if (!got) [s cancel];
   return [got copy];
 }
-- (NSData *)small:(NSURL *)url at:(int64_t)at length:(int64_t)n error:(NSError **)error {
+// Keys and maps, which many segments have in common.
+- (NSData *)small:(NSURL *)url at:(int64_t)at length:(int64_t)n most:(int64_t)most error:(NSError **)error {
   NSURL *name = at || n ? [NSURL URLWithString:[NSString stringWithFormat:@"#%lld+%lld", (long long)at, (long long)n] relativeToURL:url].absoluteURL : url;
   NSData *d = _small[name];
   if (d) return d;
-  d = [self bytesOf:url at:at length:n error:error];
-  if (d && name) _small[name] = d;
+  d = [self bytesOf:url at:at length:n most:most error:error];
+  if (!d || !name) return d;
+  if (_names.count >= SMALL) {
+    [_small removeObjectForKey:_names[0]];
+    [_names removeObjectAtIndex:0];
+  }
+  _small[name] = d;
+  [_names addObject:name];
   return d;
 }
+- (NSData *)open:(NSData *)bytes with:(NSURL *)place iv:(NSData *)iv error:(NSError **)error {  // place: of the key; nil: it is not locked
+  if (!bytes || !place) return bytes;
+  NSData *key = [self small:place at:0 length:0 most:MOST_KEY error:error];
+  if (!key) return nil;
+  if (key.length != kCCKeySizeAES128) {
+    *error = lockedError();
+    return nil;
+  }
+  NSMutableData *open = [NSMutableData dataWithLength:bytes.length + kCCBlockSizeAES128];
+  size_t n = 0;
+  if (CCCrypt(kCCDecrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding, key.bytes, key.length, iv.bytes, bytes.bytes, bytes.length, open.mutableBytes, open.length, &n)) {
+    *error = unreadable();
+    return nil;
+  }
+  open.length = n;
+  return open;
+}
 - (ApxStreamPart *)load:(ApxStreamSegment *)s error:(NSError **)error {
-  NSData *map = nil, *key = nil;
-  if (s->_map && !(map = [self small:s->_map at:s->_mapAt length:s->_mapLength error:error])) return nil;
-  if (s->_key) {
-    if (!(key = [self small:s->_key at:0 length:0 error:error])) return nil;
-    if (key.length != kCCKeySizeAES128) {
-      *error = lockedError();
-      return nil;
-    }
-  }
-  NSData *bytes = [self bytesOf:s->_url at:s->_at length:s->_length error:error];
+  NSData *map = s->_map ? [self small:s->_map at:s->_mapAt length:s->_mapLength most:MOST_MAP error:error] : nil;
+  if (s->_map && !(map = [self open:map with:s->_mapKey iv:s->_mapIV error:error])) return nil;
+  NSData *bytes = [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:MOST_SEGMENT error:error] with:s->_key iv:s->_iv error:error];
   if (!bytes) return nil;
-  if (key) {
-    NSMutableData *open = [NSMutableData dataWithLength:bytes.length + kCCBlockSizeAES128];
-    size_t n = 0;
-    if (CCCrypt(kCCDecrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding, key.bytes, key.length, s->_iv.bytes, bytes.bytes, bytes.length, open.mutableBytes, open.length, &n)) {
-      *error = unreadable();
-      return nil;
-    }
-    open.length = n;
-    bytes = open;
-  }
   ApxStreamPart *part = [ApxStreamPart new];
   part->_segment = s;
   *error = [part read:bytes map:map asset:_asset];
@@ -513,7 +616,13 @@ static void loadParts(void *context) {
     [l->_change unlock];
     if (!s) return;
     NSError *error = nil;
-    id got = [l load:s error:&error] ?: error ?: unreadable();
+    id got = nil;
+    @try {
+      got = [l load:s error:&error];
+    } @catch (NSException *e) {
+      error = ApxMediaRaised(e);
+    }
+    got = got ?: error ?: unreadable();
     [l->_change lock];
     NSNumber *number = @(s->_number);
     if (l->_order.count >= PARTS && ![l->_order containsObject:number]) {
@@ -531,6 +640,17 @@ static void loadParts(void *context) {
 @end
 
 // ---- Pictures ----
+// The segment that was looked at last between two discontinuities.
+@interface ApxStreamPlace : NSObject {
+ @package
+  int64_t _number;
+  double _start, _first;  // in the playlist, and by the stream's clock
+  double _zero;           // where that clock stands when the film is at 0
+  double _end;            // of its last picture, in the film
+}
+@end
+@implementation ApxStreamPlace
+@end
 static const double EARLY_SECONDS = 0.3;  // as Film.m
 static const double NEAR = 1e-4;          // a clock of 90000 a second, and lengths that are rounded in playlists
 enum { SENT = 64 };                       // more than a decoder keeps back
@@ -545,7 +665,7 @@ enum { SENT = 64 };                       // more than a decoder keeps back
   BOOL _drained;
   int64_t _tag;
   struct { int64_t tag; double shown, length; } _sent[SENT];
-  NSMutableDictionary<NSNumber *, NSNumber *> *_zeros;  // of a discontinuity's number: the stream's clock where the film is at 0
+  NSMutableDictionary<NSNumber *, ApxStreamPlace *> *_places;  // by the discontinuity's number
   ApxFilmPicture *_last, *_ahead;
   double _lastShown, _lastEnd, _aheadShown, _aheadEnd;
   double _from, _until;
@@ -563,7 +683,7 @@ enum { SENT = 64 };                       // more than a decoder keeps back
   }
   _stream = stream;
   _loader = [[ApxStreamLoader alloc] initWithStream:stream asset:asset];
-  _zeros = [NSMutableDictionary dictionary];
+  _places = [NSMutableDictionary dictionary];
   return self;
 }
 - (void)dealloc {
@@ -585,17 +705,33 @@ enum { SENT = 64 };                       // more than a decoder keeps back
   *from = _from;
   *until = _until;
 }
-- (double)shown:(const struct ApxStreamUnit *)u of:(ApxStreamPart *)p {
-  // Where the clock stands at the beginning of the film follows from the first segment that is seen between two discontinuities, so that they join
-  // without a hole although playlists round. UNDOCUMENTED: what a phone goes by. It is the pictures' clock here.
+// Finds out where in the film a segment's pictures are, before they are asked for. Where the clock stands at the beginning of the film follows from the
+// first segment that is seen between two discontinuities, so that they join without a hole although playlists round: whole seconds are usual in old ones,
+// and that adds up. So a segment is compared with the one that was looked at before it, and not with the sum of all lengths; only who jumps (jumped) goes
+// by the playlist again, when the two are far apart. UNDOCUMENTED: what a phone goes by. It is the pictures' clock here.
+- (void)place:(ApxStreamPart *)p jumped:(BOOL)jumped {
+  if (!p->_count) return;
   NSNumber *turn = @(p->_segment->_turn);
-  double start = p->_segment->_start, zero = _zeros[turn] ? _zeros[turn].doubleValue : p->_first - start, shown = u->shown;
-  if (p->_wraps) shown += p->_wraps * round((zero + start - shown) / p->_wraps);
-  double first = p->_first + (shown - u->shown);
-  if (fabs(first - zero - start) > 5 + p->_segment->_seconds) return u->shown - p->_first + start;  // a clock that jumps, though the playlist does not say it
-  if (!_zeros[turn]) _zeros[turn] = @(zero);
-  return shown - zero;
+  ApxStreamPlace *old = _places[turn], *now = [ApxStreamPlace new];
+  double start = p->_segment->_start, seconds = p->_segment->_seconds, first = p->_first;
+  now->_zero = first - start;
+  if (old) {
+    int64_t between = p->_segment->_number - old->_number;
+    double wanted = old->_first + start - old->_start;
+    if (p->_wraps) first += p->_wraps * round((wanted - first) / p->_wraps);
+    now->_zero = old->_zero;
+    if (fabs(first - wanted) > 5 + seconds + fabs((double)between) / 2) now->_zero = first - (between == 1 ? old->_end : start);  // a clock that jumps, though the playlist does not say it
+    else if (jumped && fabs(first - old->_zero - start) > 1 + seconds / 2) now->_zero = first - start;
+  }
+  now->_number = p->_segment->_number;
+  now->_start = start;
+  now->_first = first;
+  p->_moved = first - p->_first - now->_zero;
+  p->_end = now->_end = p->_last + p->_moved;
+  if (_places.count > 64) [_places removeAllObjects];
+  _places[turn] = now;
 }
+- (double)shown:(const struct ApxStreamUnit *)u of:(ApxStreamPart *)p { return u->shown + p->_moved; }
 - (BOOL)begin:(ApxStreamPart *)p at:(uint32_t)number {  // with an empty decoder
   _part = p;
   _next = number;
@@ -651,6 +787,7 @@ enum { SENT = 64 };                       // more than a decoder keeps back
       return NO;
     }
     BOOL found = NO;
+    [self place:p jumped:!back];
     for (uint32_t i = 0; i < p->_count; i++) {
       if (!p->_units[i].key) continue;
       BOOL before = [self shown:p->_units + i of:p] <= seconds + NEAR;
@@ -679,8 +816,12 @@ enum { SENT = 64 };                       // more than a decoder keeps back
     _until = _lastEnd - NEAR;
     return _last;
   }
-  ApxStreamSegment *there = [_stream segmentAt:seconds];
-  BOOL goesOn = _part && _last && there && seconds >= _lastShown - NEAR && there->_number <= (_after ?: _part)->_segment->_number + 1;
+  // It goes on when that place is in what the decoder gets now, or in the next segment: by the pictures' own times, as those of a playlist may be others.
+  ApxStreamPart *at = _after ?: _part;
+  ApxStreamSegment *behind = at ? [_stream behind:at->_segment->_number] : nil;
+  BOOL goesOn = at && _last && seconds >= _lastShown - NEAR;
+  if (goesOn && at->_count) goesOn = seconds < at->_end + (behind ? behind->_seconds : 0) + NEAR;
+  else if (goesOn) goesOn = [_stream segmentAt:seconds]->_number <= at->_segment->_number + 1;
   ApxFilmPicture *best = goesOn ? _last : nil, *was = _last;
   if (!goesOn && ![self jumpTo:seconds]) {
     _last = was;
@@ -734,6 +875,7 @@ enum { SENT = 64 };                       // more than a decoder keeps back
         return [self failed:wrong best:best at:seconds];
       }
       [_loader ahead:[_stream behind:s->_number]];
+      [self place:part jumped:NO];
       NSData *config = part->_picture._apxConfig, *old = _track._apxConfig;
       if (!part->_picture || (_track && part->_segment->_turn == _part->_segment->_turn && part->_picture._apxMedia->codec == _track._apxMedia->codec && (config == old || [config isEqual:old]))) {
         _part = part;

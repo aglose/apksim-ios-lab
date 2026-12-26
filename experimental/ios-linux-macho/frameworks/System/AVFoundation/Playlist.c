@@ -154,16 +154,17 @@ int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) {
     } else if ((v = after(line, "#EXT-X-START:"))) {
       while (attribute(&v, &name, &value)) if (!strcmp(name, "TIME-OFFSET")) p->begin = number(value);
     } else if ((v = after(line, "#EXT-X-MAP:"))) {
-      ApxPlace *m = more(&maps, sizeof *m);
+      ApxPlaylistMap *m = more(&maps, sizeof *m);
       if (!m) {
         full = 1;
         break;
       }
       while (attribute(&v, &name, &value)) {
-        if (!strcmp(name, "URI")) m->uri = value;
-        if (!strcmp(name, "BYTERANGE")) range(value, &m->at, &m->length);
+        if (!strcmp(name, "URI")) m->place.uri = value;
+        if (!strcmp(name, "BYTERANGE")) range(value, &m->place.at, &m->place.length);
       }
-      map = m->uri ? maps.count - 1 : -1;
+      m->key = key;  // 4.3.2.4: a key is for the maps behind it, too
+      map = m->place.uri ? maps.count - 1 : -1;
     } else if ((v = after(line, "#EXT-X-KEY:"))) {
       ApxPlaylistKey *k = more(&keys, sizeof *k);
       if (!k) {

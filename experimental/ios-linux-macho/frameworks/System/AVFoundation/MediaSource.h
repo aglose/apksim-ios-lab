@@ -7,6 +7,7 @@
  @package
   NSURL *_url, *_final;  // _final: where a server has sent us, or nil
   int64_t _length;
+  int64_t _most;    // set before `open`: what is longer is refused, whatever a server says of it; 0: all that comes
   NSString *_type;  // the MIME type that a server gave, or nil
   NSError *_error;  // of the read that failed
   BOOL _cancelled;

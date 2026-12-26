@@ -19,6 +19,10 @@ typedef struct {
 } ApxPlaylistKey;
 typedef struct {
   ApxPlace place;
+  int key;                // that it is locked with, as a segment's
+} ApxPlaylistMap;
+typedef struct {
+  ApxPlace place;
   double seconds, start;  // start: from the beginning of this playlist
   int64_t number;
   int64_t turn;           // the discontinuity sequence number: times go on only within one
@@ -35,7 +39,7 @@ typedef struct {
   int variantCount, segmentCount, mapCount, keyCount;
   ApxVariant *variants;
   ApxSegment *segments;
-  ApxPlace *maps;
+  ApxPlaylistMap *maps;
   ApxPlaylistKey *keys;
   int renditions;         // sounds and texts to choose from
   int variables;          // EXT-X-DEFINE, which is not looked at

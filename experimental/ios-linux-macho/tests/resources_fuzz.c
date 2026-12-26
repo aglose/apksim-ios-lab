@@ -251,10 +251,12 @@ static int stream(const uint8_t *b, size_t n, bool text) {
       ApxSegment *s = p->segments + i;
       if (s->map >= p->mapCount || s->key >= p->keyCount || s->map < -1 || s->key < -1 || !(s->seconds >= 0) || s->place.at < 0 || s->place.length < 0) abort();
       use(s->place.uri);
-      if (s->map >= 0) use(p->maps[s->map].uri);
+      if (s->map >= 0) use(p->maps[s->map].place.uri);
+      if (s->map >= 0 && (p->maps[s->map].key < -1 || p->maps[s->map].key >= p->keyCount)) abort();
       if (s->key >= 0) use(p->keys[s->key].uri);
       if (quiet) continue;
       printf("  %lld turn %lld %s %lld+%lld at %g for %g map %d", (long long)s->number, (long long)s->turn, s->place.uri, (long long)s->place.at, (long long)s->place.length, s->start, s->seconds, s->map);
+      if (s->map >= 0 && p->maps[s->map].key >= 0) printf(" locked by %s", p->keys[p->maps[s->map].key].uri);
       if (s->key >= 0) printf(" key %d %s iv %d %02x..%02x", p->keys[s->key].method, p->keys[s->key].uri, p->keys[s->key].hasIV, p->keys[s->key].iv[0], p->keys[s->key].iv[15]);
       puts(s->missing ? " missing" : "");
     }
