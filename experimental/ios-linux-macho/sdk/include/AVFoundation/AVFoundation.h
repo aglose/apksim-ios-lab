@@ -302,6 +302,35 @@ typedef NS_ENUM(NSInteger, AVAssetReaderStatus) {
 @property (nonatomic, readonly, nullable) NSDictionary<NSString *, id> *outputSettings;
 @property (nonatomic, copy) NSString *audioTimePitchAlgorithm;
 @end
+@interface AVAudioMixInputParameters : NSObject <NSCopying, NSMutableCopying>
+@property (nonatomic, readonly) CMPersistentTrackID trackID;
+@property (nonatomic, readonly, copy, nullable) NSString *audioTimePitchAlgorithm;
+- (BOOL)getVolumeRampForTime:(CMTime)time startVolume:(nullable float *)startVolume endVolume:(nullable float *)endVolume timeRange:(nullable CMTimeRange *)timeRange;
+@end
+@interface AVMutableAudioMixInputParameters : AVAudioMixInputParameters
++ (instancetype)audioMixInputParametersWithTrack:(nullable AVAssetTrack *)track;
++ (instancetype)audioMixInputParameters;
+@property (nonatomic) CMPersistentTrackID trackID;
+@property (nonatomic, copy, nullable) NSString *audioTimePitchAlgorithm;
+- (void)setVolumeRampFromStartVolume:(float)startVolume toEndVolume:(float)endVolume timeRange:(CMTimeRange)timeRange;
+- (void)setVolume:(float)volume atTime:(CMTime)time;
+@end
+@interface AVAudioMix : NSObject <NSCopying, NSMutableCopying>
+@property (nonatomic, readonly, copy) NSArray<AVAudioMixInputParameters *> *inputParameters;
+@end
+@interface AVMutableAudioMix : AVAudioMix
++ (instancetype)audioMix;
+@property (nonatomic, copy) NSArray<AVAudioMixInputParameters *> *inputParameters;
+@end
+@interface AVAssetReaderAudioMixOutput : AVAssetReaderOutput
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)assetReaderAudioMixOutputWithAudioTracks:(NSArray<AVAssetTrack *> *)audioTracks audioSettings:(nullable NSDictionary<NSString *, id> *)audioSettings;
+- (instancetype)initWithAudioTracks:(NSArray<AVAssetTrack *> *)audioTracks audioSettings:(nullable NSDictionary<NSString *, id> *)audioSettings;
+@property (nonatomic, readonly) NSArray<AVAssetTrack *> *audioTracks;
+@property (nonatomic, readonly, nullable) NSDictionary<NSString *, id> *audioSettings;
+@property (nonatomic, copy, nullable) AVAudioMix *audioMix;
+@property (nonatomic, copy) NSString *audioTimePitchAlgorithm;
+@end
 @interface AVAssetReader : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 + (nullable instancetype)assetReaderWithAsset:(AVAsset *)asset error:(NSError *_Nullable *_Nullable)outError;

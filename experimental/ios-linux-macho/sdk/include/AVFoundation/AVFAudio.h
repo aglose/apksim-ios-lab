@@ -2,6 +2,7 @@
 #define APX_AVFAUDIO_H
 #import <AVFoundation/AVBase.h>
 #import <CoreAudioTypes/CoreAudioTypes.h>
+#import <CoreMedia/CoreMedia.h>
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const AVFormatIDKey,
     *const AVSampleRateKey, *const AVNumberOfChannelsKey, *const AVLinearPCMBitDepthKey,
@@ -31,6 +32,9 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
                                     channels:(AVAudioChannelCount)channels interleaved:(BOOL)interleaved;
 - (nullable instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)description;
 - (nullable instancetype)initWithSettings:(NSDictionary<NSString *, id> *)settings;
+- (instancetype)initWithCMAudioFormatDescription:(CMAudioFormatDescriptionRef)formatDescription NS_SWIFT_NAME(init(cmAudioFormatDescription:));
+@property (readonly) CMAudioFormatDescriptionRef formatDescription;
+@property (nullable, retain) NSData *magicCookie;
 @property (readonly) AVAudioCommonFormat commonFormat;
 @property (readonly, getter=isStandard) BOOL standard;
 @property (readonly, getter=isInterleaved) BOOL interleaved;
@@ -54,10 +58,48 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
 @property (readonly) int16_t * _Nonnull const * _Nullable int16ChannelData;
 @property (readonly) int32_t * _Nonnull const * _Nullable int32ChannelData;
 @end
+typedef UInt32 AVAudioPacketCount;
+@interface AVAudioCompressedBuffer : AVAudioBuffer
+- (instancetype)initWithFormat:(AVAudioFormat *)format packetCapacity:(AVAudioPacketCount)packetCapacity;
+- (instancetype)initWithFormat:(AVAudioFormat *)format packetCapacity:(AVAudioPacketCount)packetCapacity maximumPacketSize:(NSInteger)maximumPacketSize;
+@property (readonly) AVAudioPacketCount packetCapacity;
+@property AVAudioPacketCount packetCount;
+@property (readonly) NSInteger maximumPacketSize;
+@property (readonly) void *data;
+@property (readonly) uint32_t byteCapacity;
+@property uint32_t byteLength;
+@property (readonly, nullable) AudioStreamPacketDescription *packetDescriptions;
+@end
+
+typedef NS_ENUM(NSInteger, AVAudioConverterPrimeMethod) { AVAudioConverterPrimeMethod_Pre = 0, AVAudioConverterPrimeMethod_Normal = 1, AVAudioConverterPrimeMethod_None = 2 };
+typedef struct AVAudioConverterPrimeInfo {
+  AVAudioFrameCount leadingFrames, trailingFrames;
+} AVAudioConverterPrimeInfo;
+typedef NS_ENUM(NSInteger, AVAudioConverterInputStatus) {
+  AVAudioConverterInputStatus_HaveData = 0, AVAudioConverterInputStatus_NoDataNow = 1, AVAudioConverterInputStatus_EndOfStream = 2,
+};
+typedef NS_ENUM(NSInteger, AVAudioConverterOutputStatus) {
+  AVAudioConverterOutputStatus_HaveData = 0, AVAudioConverterOutputStatus_InputRanDry = 1, AVAudioConverterOutputStatus_EndOfStream = 2, AVAudioConverterOutputStatus_Error = 3,
+};
+typedef AVAudioBuffer *_Nullable (^AVAudioConverterInputBlock)(AVAudioPacketCount inNumberOfPackets, AVAudioConverterInputStatus *outStatus);
+// To PCM, from PCM or from what the plugin "video" decodes. There are no encoders, so what is only about them is nil or 0.
 @interface AVAudioConverter : NSObject
 - (nullable instancetype)initFromFormat:(AVAudioFormat *)fromFormat toFormat:(AVAudioFormat *)toFormat;
 @property (readonly) AVAudioFormat *inputFormat, *outputFormat;
+@property (retain) NSArray<NSNumber *> *channelMap;
+@property (nullable, retain) NSData *magicCookie;
+@property BOOL downmix, dither;
+@property NSInteger sampleRateConverterQuality;
+@property (nullable, retain) NSString *sampleRateConverterAlgorithm;
+@property AVAudioConverterPrimeMethod primeMethod;
+@property AVAudioConverterPrimeInfo primeInfo;
+@property NSInteger bitRate;
+@property (nullable, retain) NSString *bitRateStrategy;
+@property (readonly) NSInteger maximumOutputPacketSize;
+@property (readonly, nullable) NSArray<NSNumber *> *availableEncodeBitRates, *applicableEncodeBitRates, *availableEncodeSampleRates, *applicableEncodeSampleRates,
+    *availableEncodeChannelLayoutTags;
 - (BOOL)convertToBuffer:(AVAudioPCMBuffer *)outputBuffer fromBuffer:(const AVAudioPCMBuffer *)inputBuffer error:(NSError **)error;
+- (AVAudioConverterOutputStatus)convertToBuffer:(AVAudioBuffer *)outputBuffer error:(NSError **)outError withInputFromBlock:(AVAudioConverterInputBlock)inputBlock;
 - (void)reset;
 @end
 
@@ -150,6 +192,7 @@ typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
 @property (readonly) NSArray<AVAudioUnitEQFilterParameters *> *bands;
 @property float globalGain;
 @end
+// Reads what AVFoundation reads, compressed sound with the plugin "video", and writes PCM to WAVE, AIFF, AIFC and CAF.
 @interface AVAudioFile : NSObject
 - (nullable instancetype)initForReading:(NSURL *)fileURL error:(NSError **)error;
 - (nullable instancetype)initForReading:(NSURL *)fileURL commonFormat:(AVAudioCommonFormat)format
@@ -157,6 +200,15 @@ typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
 - (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings error:(NSError **)error;
 - (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings
                            commonFormat:(AVAudioCommonFormat)format interleaved:(BOOL)interleaved error:(NSError **)error;
+- (void)close;
+- (BOOL)readIntoBuffer:(AVAudioPCMBuffer *)buffer error:(NSError **)error;
+- (BOOL)readIntoBuffer:(AVAudioPCMBuffer *)buffer frameCount:(AVAudioFrameCount)frames error:(NSError **)error;
+- (BOOL)writeFromBuffer:(const AVAudioPCMBuffer *)buffer error:(NSError **)error;
+@property (readonly, getter=isOpen) BOOL open NS_SWIFT_NAME(isOpen);
+@property (readonly) NSURL *url;
+@property (readonly) AVAudioFormat *fileFormat, *processingFormat;
+@property (readonly) AVAudioFramePosition length;
+@property AVAudioFramePosition framePosition;
 @end
 
 @interface AVAudioEngine : NSObject
@@ -202,6 +254,14 @@ typedef void (^AVAudioPlayerNodeCompletionHandler)(AVAudioPlayerNodeCompletionCa
      completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
 - (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(nullable AVAudioTime *)when
                options:(AVAudioPlayerNodeBufferOptions)options completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
+     completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
+- (void)scheduleFile:(AVAudioFile *)file atTime:(nullable AVAudioTime *)when completionHandler:(nullable AVAudioNodeCompletionHandler)completionHandler;
+- (void)scheduleFile:(AVAudioFile *)file atTime:(nullable AVAudioTime *)when completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
+     completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
+- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)startFrame frameCount:(AVAudioFrameCount)numberFrames
+                 atTime:(nullable AVAudioTime *)when completionHandler:(nullable AVAudioNodeCompletionHandler)completionHandler;
+- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)startFrame frameCount:(AVAudioFrameCount)numberFrames
+                 atTime:(nullable AVAudioTime *)when completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
      completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
 @end
 

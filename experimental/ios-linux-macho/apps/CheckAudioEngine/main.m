@@ -1,4 +1,7 @@
 #import <AVFAudio/AVFAudio.h>
+#import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <math.h>
 #import <stdio.h>
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "failure at %d: %s\n", __LINE__, #expr); return 1; } } while (0)
 
@@ -42,10 +45,77 @@ int main(void) {
     CHECK([app setInputMuted:YES error:NULL] && app.inputMuted);
     CHECK([app setInputMuted:NO error:NULL] && !app.inputMuted);
     NSError *error = nil;
-    NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"unsupported.wav"]];
-    CHECK(![[AVAudioFile alloc] initForWriting:file settings:packed.settings error:&error]);
-    CHECK(error.code == AVErrorOperationNotSupportedForAsset && ![NSFileManager.defaultManager fileExistsAtPath:file.path]);
-    CHECK(![[AVAudioFile alloc] initForReading:file error:&error]);
+    // Write PCM sound files (WAV, AIFF, CAF), read them back, seek, and verify samples.
+    for (NSString *ext in @[@"wav", @"aiff", @"caf"]) {
+      NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"roundtrip." stringByAppendingString:ext]]];
+      [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+      NSDictionary *settings = @{AVFormatIDKey:@(kAudioFormatLinearPCM), AVSampleRateKey:@(48000), AVNumberOfChannelsKey:@(2), AVLinearPCMBitDepthKey:@(16),
+                                 AVLinearPCMIsFloatKey:@NO, AVLinearPCMIsBigEndianKey:@([ext isEqual:@"aiff"]), AVLinearPCMIsNonInterleaved:@NO};
+      AVAudioFile *writer = [[AVAudioFile alloc] initForWriting:file settings:settings error:&error];
+      CHECK(writer && !error && writer.isOpen);
+      CHECK([writer writeFromBuffer:input error:&error] && !error);
+      CHECK(writer.length == 7 && writer.framePosition == 7);
+      [writer close];
+      CHECK(!writer.isOpen && [NSFileManager.defaultManager fileExistsAtPath:file.path]);
+      AVAudioFile *reader = [[AVAudioFile alloc] initForReading:file error:&error];
+      CHECK(reader && !error && reader.length == 7 && reader.framePosition == 0);
+      AVAudioPCMBuffer *got = [[AVAudioPCMBuffer alloc] initWithPCMFormat:reader.processingFormat frameCapacity:16];
+      CHECK([reader readIntoBuffer:got error:&error] && !error && got.frameLength == 7 && reader.framePosition == 7);
+      CHECK(fabsf(got.floatChannelData[0][2] - (-0.25f)) < 1e-3f && fabsf(got.floatChannelData[1][2] - 0.5f) < 1e-3f);
+      reader.framePosition = 2;
+      CHECK(reader.framePosition == 2);
+      CHECK([reader readIntoBuffer:got frameCount:3 error:&error] && !error && got.frameLength == 3 && reader.framePosition == 5);
+      CHECK(fabsf(got.floatChannelData[0][0] - (-0.25f)) < 1e-3f && fabsf(got.floatChannelData[1][0] - 0.5f) < 1e-3f);
+      [reader close];
+    }
+    // AVAudioConverter resampling (48 kHz -> 24 kHz) via input block.
+    AVAudioFormat *halfRate = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:24000 channels:1];
+    AVAudioConverter *resampler = [[AVAudioConverter alloc] initFromFormat:planar toFormat:halfRate];
+    CHECK(resampler);
+    AVAudioPCMBuffer *tone = [[AVAudioPCMBuffer alloc] initWithPCMFormat:planar frameCapacity:256];
+    tone.frameLength = 256;
+    for (AVAudioFrameCount i = 0; i < 256; i++) tone.floatChannelData[0][i] = tone.floatChannelData[1][i] = 0.5f;
+    AVAudioPCMBuffer *resampled = [[AVAudioPCMBuffer alloc] initWithPCMFormat:halfRate frameCapacity:256];
+    __block BOOL fed = NO;
+    AVAudioConverterOutputStatus st = [resampler convertToBuffer:resampled error:&error withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount n, AVAudioConverterInputStatus *outStatus) {
+      if (fed) { *outStatus = AVAudioConverterInputStatus_EndOfStream; return nil; }
+      fed = YES;
+      *outStatus = AVAudioConverterInputStatus_HaveData;
+      return tone;
+    }];
+    CHECK(!error && (st == AVAudioConverterOutputStatus_HaveData || st == AVAudioConverterOutputStatus_EndOfStream));
+    CHECK(resampled.frameLength >= 100 && resampled.frameLength <= 140 && fabsf(resampled.floatChannelData[0][50] - 0.5f) < 0.05f);
+    // AVAssetReaderAudioMixOutput with volume 0.5 on a written WAV file.
+    NSURL *mixURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"mix-in.wav"]];
+    [NSFileManager.defaultManager removeItemAtURL:mixURL error:nil];
+    AVAudioFile *mixWriter = [[AVAudioFile alloc] initForWriting:mixURL settings:@{AVFormatIDKey:@(kAudioFormatLinearPCM), AVSampleRateKey:@(48000), AVNumberOfChannelsKey:@(2), AVLinearPCMBitDepthKey:@(16)} error:&error];
+    CHECK(mixWriter && [mixWriter writeFromBuffer:tone error:&error]);
+    [mixWriter close];
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:mixURL options:nil];
+    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    CHECK(track);
+    AVAssetReader *assetReader = [AVAssetReader assetReaderWithAsset:asset error:&error];
+    CHECK(assetReader && !error);
+    AVAssetReaderAudioMixOutput *mixOut = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:@[track]
+        audioSettings:@{AVFormatIDKey:@(kAudioFormatLinearPCM), AVSampleRateKey:@(48000), AVNumberOfChannelsKey:@(1), AVLinearPCMBitDepthKey:@(32), AVLinearPCMIsFloatKey:@YES}];
+    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
+    AVMutableAudioMixInputParameters *params = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
+    [params setVolume:0.5f atTime:kCMTimeZero];
+    mix.inputParameters = @[params];
+    mixOut.audioMix = mix;
+    CHECK([assetReader canAddOutput:mixOut]);
+    [assetReader addOutput:mixOut];
+    CHECK([assetReader startReading]);
+    CMSampleBufferRef sb = [mixOut copyNextSampleBuffer];
+    CHECK(sb && CMSampleBufferGetNumSamples(sb) == 256);
+    float mixed[256] = {0};
+    AudioBufferList mixList = {.mNumberBuffers = 1, .mBuffers = {{1, sizeof mixed, mixed}}};
+    CHECK(!CMSampleBufferCopyPCMDataIntoAudioBufferList(sb, 0, 256, &mixList));
+    CHECK(fabsf(mixed[128] - 0.25f) < 0.02f);
+    CFRelease(sb);
+    CHECK(![mixOut copyNextSampleBuffer] && assetReader.status == AVAssetReaderStatusCompleted);
+    NSURL *missing = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"missing-does-not-exist.wav"]];
+    CHECK(![[AVAudioFile alloc] initForReading:missing error:&error]);
     AVAudioEngine *engine = [AVAudioEngine new];
     AVAudioPlayerNode *player = [AVAudioPlayerNode new];
     [engine attachNode:player];

@@ -139,7 +139,7 @@ static BOOL knowsSound(UInt32 format) {
         a.mBitsPerChannel = _t.bits;
         a.mFramesPerPacket = 1;
         a.mBytesPerFrame = a.mBytesPerPacket = (_t.bits + 7) / 8 * _t.channels;
-        a.mFormatFlags = kAudioFormatFlagIsPacked | (_t.isFloat ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger) |
+        a.mFormatFlags = kAudioFormatFlagIsPacked | (_t.isFloat ? kAudioFormatFlagIsFloat : _t.codec == 'raw ' && _t.bits <= 8 ? 0 : kAudioFormatFlagIsSignedInteger) |
                          (_t.bigEndian ? kAudioFormatFlagIsBigEndian : 0);
       } else {
         a.mFramesPerPacket = a.mFormatID == kAudioFormatMPEG4AAC ? 1024 : a.mFormatID == kAudioFormatMPEGLayer3 ? 1152 : 0;

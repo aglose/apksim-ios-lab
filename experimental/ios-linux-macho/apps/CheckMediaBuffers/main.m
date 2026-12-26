@@ -131,8 +131,17 @@ static void sound(void) {
   CHECK(!CMSampleBufferCopyPCMDataIntoAudioBufferList(s, 1, 2, &list) && got[0] == 3 && got[3] == 6);
   AudioComponentDescription output = {kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
   CHECK(!AudioComponentFindNext(NULL, &output));
+  AudioStreamBasicDescription f32 = {8000, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 8, 1, 8, 2, 32, 0};
   AudioConverterRef converter = NULL;
-  CHECK(AudioConverterNew(&d, &d, &converter) == kAudioConverterErr_FormatNotSupported && !converter);
+  CHECK(!AudioConverterNew(&d, &f32, &converter) && converter);
+  float converted[8] = {0};
+  UInt32 outBytes = sizeof converted;
+  CHECK(!AudioConverterConvertBuffer(converter, sizeof in, in, &outBytes, converted) && outBytes == sizeof converted);
+  CHECK(fabsf(converted[0] - 1.0f / 32768.0f) < 1e-4f && fabsf(converted[7] - 8.0f / 32768.0f) < 1e-4f);
+  CHECK(!AudioConverterDispose(converter));
+  AudioStreamBasicDescription aac = {.mSampleRate = 44100, .mFormatID = kAudioFormatMPEG4AAC, .mChannelsPerFrame = 2};
+  converter = NULL;
+  CHECK(AudioConverterNew(&d, &aac, &converter) == kAudioConverterErr_FormatNotSupported && !converter);
 }
 
 int main(void) {

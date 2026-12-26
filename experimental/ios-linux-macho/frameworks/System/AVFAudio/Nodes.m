@@ -138,31 +138,3 @@ PARAMETER(gain, Gain, -96, 24)
 }
 PARAMETER(globalGain, GlobalGain, -96, 24)
 @end
-
-// No sample codec or file writer. In particular, do not create or truncate a
-// destination before returning the unsupported-operation error.
-static void fileError(NSError **error) {
-  apx_gap("AVAudioFile: sample file reading and writing are unavailable");
-  if (error) *error = [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorOperationNotSupportedForAsset
-                                      userInfo:@{NSLocalizedDescriptionKey:@"The runner cannot read or write audio samples."}];
-}
-@implementation AVAudioFile
-- (instancetype)initForReading:(NSURL *)url error:(NSError **)error {
-  fileError(error);
-  return nil;
-}
-- (instancetype)initForReading:(NSURL *)url commonFormat:(AVAudioCommonFormat)format
-                   interleaved:(BOOL)interleaved error:(NSError **)error {
-  fileError(error);
-  return nil;
-}
-- (instancetype)initForWriting:(NSURL *)url settings:(NSDictionary *)settings error:(NSError **)error {
-  fileError(error);
-  return nil;
-}
-- (instancetype)initForWriting:(NSURL *)url settings:(NSDictionary *)settings commonFormat:(AVAudioCommonFormat)format
-                   interleaved:(BOOL)interleaved error:(NSError **)error {
-  fileError(error);
-  return nil;
-}
-@end

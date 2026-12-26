@@ -286,7 +286,7 @@ The Objective-C checks need no Swift libraries.
   to its clean aperture and in its own colours; one that comes too late is left out. `AVPlayerItemVideoOutput`, `AVAssetImageGenerator`, `AVAssetReader` (samples as
   they are, pictures, and sounds as PCM) and `VTDecompressionSession` work too. Of a film only the pictures that the decoder needs are kept, however long it is (a 1080p one of a minute: 160 MB for the whole process), and a `shot` waits for the
   right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
-  than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. There is no `AVAssetReaderAudioMixOutput`, and AVAudioFile and AVAudioConverter do not use the decoders.
+  than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. `AVAssetReaderAudioMixOutput` mixes audio tracks on `ApxSoundLine`, and `AVAudioFile`, `ExtAudioFile`, `AudioConverter` and `AVAudioConverter` read and convert PCM (and decode compressed audio with `video`).
   `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
 - **Films and sounds** (AVPlayer) play without the plugin as well, but for their pictures. Nobody hears them either way, as there is no loudspeaker. Time passes, items get ready, end,
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film

@@ -1,7 +1,10 @@
 #ifndef APX_AUDIOTOOLBOX_H
 #define APX_AUDIOTOOLBOX_H
-// Short sounds. Audio queues and files are not here, and audio units say that there are none.
+// Short sounds, converters and extended audio files. Audio queues and AudioFile's own functions are not here, and audio units say that there are none.
+#include <AudioToolbox/AudioConverter.h>
+#include <AudioToolbox/AudioFile.h>
 #include <AudioToolbox/AudioUnit.h>
+#include <AudioToolbox/ExtendedAudioFile.h>
 #include <CoreAudioTypes/CoreAudioTypes.h>
 typedef UInt32 SystemSoundID;
 typedef UInt32 AudioServicesPropertyID;
@@ -20,12 +23,6 @@ enum {
 enum {
   kAudioServicesPropertyIsUISound = 'isui',
   kAudioServicesPropertyCompletePlaybackIfAppDies = 'ifdi',
-};
-enum {
-  kAudioFileUnspecifiedError = 'wht?',
-  kAudioFileUnsupportedFileTypeError = 'typ?',
-  kAudioFileUnsupportedDataFormatError = 'fmt?',
-  kAudioFileInvalidFileError = 'dta?',
 };
 CF_ASSUME_NONNULL_BEGIN
 CF_EXTERN_C_BEGIN

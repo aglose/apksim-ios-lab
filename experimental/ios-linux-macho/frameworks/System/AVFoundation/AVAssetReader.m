@@ -1,126 +1,7 @@
 // The samples of a film for the app itself: as they are in the file, or decoded by the plugin "video". Edit lists are applied: what lies before the
 // film's beginning, as the first samples of AAC do, is left out.
-#import "Film.h"
+#import "SoundReader.h"
 #import "AudioFile_Private.h"
-
-static NSError *noDecoder(void) { return ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found."); }
-static NSError *undecodable(void) { return ApxMediaError(AVErrorDecodeFailed, @"Cannot Decode", @"The media data could not be decoded. It may be damaged."); }
-
-// ---- Sound as floats, channel by channel for each frame ----
-@interface ApxSoundReader : NSObject {
- @package
-  NSError *_error;
-  double _rate;       // of what `next` gave last
-  int _channels;
-  double _time;       // when it begins, in seconds of the film
-}
-- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start;  // opened
-- (NSData *)next;  // nil: the end, or _error
-@end
-@implementation ApxSoundReader {
-  ApxTrackSamples *_file;
-  const ApxMediaDecoder *_table;
-  ApxDecoder *_decoder;
-  uint32_t _next, _end;
-  BOOL _drained;
-}
-- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start {
-  if (!(self = [super init])) return nil;
-  _file = file;
-  const ApxMediaTrack *t = file->_t;
-  uint32_t rank = [file rankAt:start];
-  _end = file->_samples->count;
-  if (ApxAudioFormatOf(t) == kAudioFormatLinearPCM) {
-    _next = rank;
-    return self;
-  }
-  _next = rank > 2 ? rank - 2 : 0;  // a packet needs the one before it; two for MP3, whose bytes may lie further back
-  _table = apx_media_decoder();
-  uint32_t codec = ApxDecoderCodec(t);
-  if (_table && !_table->can(codec)) {
-    apx_gap([NSString stringWithFormat:@"AVFoundation: sound of the kind '%@' for AVAssetReader (the plugin \"video\" was built without: AUDIO_DECODERS)", ApxMediaCode(t->codec)].UTF8String);
-    _table = NULL;
-  }
-  if (!_table) {
-    _error = noDecoder();
-    return self;
-  }
-  NSData *atom = file->_track._apxConfig;
-  ApxDecoderSetup s = {.codec = codec, .rate = (int)MIN(t->rate, 1e6), .channels = t->channels};
-  if (codec == 'mp4a' && atom) s.config = ApxMediaDecoderConfig(atom.bytes, atom.length, &s.configSize);
-  _decoder = _table->open(&s);
-  if (!_decoder) _error = undecodable();
-  return self;
-}
-- (void)dealloc {
-  if (_decoder) _table->close(_decoder);
-}
-static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
-  uint8_t b[8];
-  for (int i = 0; i < bytes; i++) b[i] = t->bigEndian ? p[bytes - 1 - i] : p[i];
-  if (t->isFloat && bytes == 4) {
-    float f;
-    memcpy(&f, b, 4);
-    return f;
-  }
-  if (t->isFloat) {
-    double d;
-    memcpy(&d, b, 8);
-    return (float)d;
-  }
-  if (bytes == 1) return t->codec == 'raw ' ? (b[0] - 128) / 128.0f : (int8_t)b[0] / 128.0f;
-  uint32_t v = 0;
-  for (int i = 0; i < bytes; i++) v |= (uint32_t)b[i] << 8 * (4 - bytes + i);
-  return (float)((int32_t)v / 2147483648.0);
-}
-- (NSData *)next {
-  const ApxMediaTrack *t = _file->_t;
-  if (_error) return nil;
-  if (!_decoder) {
-    int bytes = (t->bits + 7) / 8;
-    if (t->channels < 1 || t->channels > 64 || !(t->isFloat ? bytes == 4 || bytes == 8 : bytes >= 1 && bytes <= 4)) {
-      _error = undecodable();
-      return nil;
-    }
-    if (_next >= _end) return nil;
-    NSData *d = [_file bytesOf:_next];
-    if (!d) {
-      _error = _file->_error;
-      return nil;
-    }
-    NSUInteger n = d.length / (NSUInteger)bytes / (NSUInteger)t->channels * (NSUInteger)t->channels;
-    NSMutableData *out = [NSMutableData dataWithLength:n * sizeof(float)];
-    float *to = out.mutableBytes;
-    for (NSUInteger i = 0; i < n; i++) to[i] = pcm((const uint8_t *)d.bytes + i * (NSUInteger)bytes, t, bytes);
-    _rate = t->rate;
-    _channels = t->channels;
-    _time = CMTimeGetSeconds([_file timeOf:_next++]);
-    return out;
-  }
-  for (;;) {
-    ApxSound s;
-    if (_table->sound(_decoder, &s)) {
-      _rate = s.rate;
-      _channels = s.channels;
-      _time = CMTimeGetSeconds([_file timeOf:(uint32_t)s.tag]);
-      return [NSData dataWithBytes:s.samples length:(size_t)s.frames * (size_t)s.channels * sizeof(float)];
-    }
-    if (_drained) return nil;
-    if (_next >= _end) {
-      _drained = YES;
-      _table->send(_decoder, NULL, 0, 0, 0);
-      continue;
-    }
-    NSData *d = [_file bytesOf:_next];
-    if (!d) {
-      _error = _file->_error;
-      return nil;
-    }
-    if (d.length) _table->send(_decoder, d.bytes, d.length, _next, 0);  // a damaged one is left out
-    _next++;
-  }
-}
-@end
 
 // ---- Outputs ----
 @implementation AVAssetReaderOutput {
@@ -205,7 +86,7 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   BOOL seen = [_track.mediaType isEqual:AVMediaTypeVideo], heard = [_track.mediaType isEqual:AVMediaTypeAudio];
   if (_outputSettings && seen) {
     [self _apxFilm:[[ApxFilm alloc] initWithAsset:asset track:_track] file:nil];
-    if (!_film) return noDecoder();
+    if (!_film) return ApxNoDecoder();
     ApxTrackSamples *file = _film.samples;
     if (!file) return _film.empty ? nil : _film.error;
     [self _apxFilm:_film file:file];
@@ -217,7 +98,7 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   if (_file && ![_file open] && _file->_empty) return nil;
   if (![_file open]) return _file ? _file->_error : ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media has no samples to read.");
   if (_outputSettings && heard) {
-    if (_file->_t->channels > 8) return undecodable();
+    if (_file->_t->channels > 8) return ApxUndecodable();
     _until = MIN(_until, _file->_t->seconds > _file->_t->start ? _file->_t->seconds : INFINITY);  // which counts what is left empty before it
     _from = MAX(_from, _file->_t->start);
     _sound = [[ApxSoundReader alloc] initWithSamples:_file from:_from];
@@ -262,7 +143,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     CMSampleTimingInfo time = {.duration = CMTimeMake(one->length / one->count, shown.timescale), .presentationTimeStamp = shown,
                                .decodeTimeStamp = s->reorder ? CMTimeMake(shown.value - one->shift, shown.timescale) : kCMTimeInvalid};
     CMSampleBufferRef b = sampleOf(bytes.bytes, bytes.length, (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject, one->count, time, bytes.length / one->count);
-    if (!b) *error = undecodable();
+    if (!b) *error = ApxUndecodable();
     if (b && !one->key) {
       NSMutableDictionary *about = ((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, true)).firstObject;
       about[(__bridge id)kCMSampleAttachmentKey_NotSync] = @YES;
@@ -279,7 +160,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     if (CMTimeGetSeconds(shown) >= _until) return NULL;
     ApxFilmPicture *p = [_film pictureOfRank:rank early:nil];
     if (!p) {
-      *error = _film.error ?: undecodable();
+      *error = _film.error ?: ApxUndecodable();
       return NULL;
     }
     if (p->_rank != rank && _film.unread) {
@@ -294,7 +175,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     if (picture && !CMVideoFormatDescriptionCreateForImageBuffer(NULL, picture, &format)) CMSampleBufferCreateReadyWithImageBuffer(NULL, picture, format, &time, &out);
     if (format) CFRelease(format);
     CVPixelBufferRelease(picture);
-    if (!out) *error = undecodable();
+    if (!out) *error = ApxUndecodable();
     return out;
   }
   return NULL;
@@ -321,19 +202,6 @@ static float channelOf(const float *frame, int channels, int wanted, int c) {
   float sum = 0;
   for (int i = 0; i < channels; i++) sum += frame[i];
   return sum / (float)channels;
-}
-static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
-  int bytes = (int)a->mBitsPerChannel / 8;
-  uint8_t b[8];
-  if (a->mFormatFlags & kAudioFormatFlagIsFloat) {
-    double d = v;
-    memcpy(b, bytes == 8 ? (void *)&d : (void *)&v, (size_t)bytes);
-  } else {
-    double most = ldexp(1, (int)a->mBitsPerChannel - 1);
-    int32_t n = (int32_t)MAX(-most, MIN(most - 1, isfinite(v) ? rint(v * most) : 0));
-    memcpy(b, &n, 4);
-  }
-  for (int i = 0; i < bytes; i++) to[i] = a->mFormatFlags & kAudioFormatFlagIsBigEndian ? b[bytes - 1 - i] : b[i];
 }
 - (CMSampleBufferRef)_apxCopySound:(NSError **)error {
   for (;;) @autoreleasepool {
@@ -389,7 +257,7 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
       float part = (float)(p - (double)whole);
       for (int c = 0; c < wanted; c++) {
         float x = channelOf(a, channels, wanted, c), y = same ? x : channelOf(b, channels, wanted, c);
-        store(to + (size_t)(apart ? c * count + i : i * wanted + c) * bytes, &_wanted, x + (y - x) * part);
+        ApxPCMStore(to + (size_t)(apart ? c * count + i : i * wanted + c) * bytes, &_wanted, x + (y - x) * part);
       }
     }
     _position += (double)MAX(0, count) * step;
@@ -404,9 +272,268 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
     CMSampleTimingInfo time = {.duration = CMTimeMake(1, scale), .presentationTimeStamp = CMTimeMake(llround(_begins * scale) + _given, scale), .decodeTimeStamp = kCMTimeInvalid};
     _given += count;
     CMSampleBufferRef b = sampleOf(out.bytes, out.length, _format, count, time, (size_t)wanted * bytes);
-    if (!b) *error = undecodable();
+    if (!b) *error = ApxUndecodable();
     return b;
   }
+}
+@end
+
+// ---- Audio mix and mixed audio reader output ----
+@interface ApxMixRamp : NSObject { @package float start, end; CMTimeRange range; }
+@end
+@implementation ApxMixRamp
+@end
+
+@implementation AVAudioMixInputParameters {
+ @package
+  CMPersistentTrackID _trackID;
+  NSString *_audioTimePitchAlgorithm;
+  NSMutableArray<ApxMixRamp *> *_ramps;
+}
+- (instancetype)init {
+  if ((self = [super init])) _ramps = [NSMutableArray array];
+  return self;
+}
+- (CMPersistentTrackID)trackID { return _trackID; }
+- (NSString *)audioTimePitchAlgorithm { return _audioTimePitchAlgorithm; }
+- (id)copyWithZone:(NSZone *)zone {
+  AVAudioMixInputParameters *c = [AVAudioMixInputParameters new];
+  c->_trackID = _trackID;
+  c->_audioTimePitchAlgorithm = [_audioTimePitchAlgorithm copy];
+  c->_ramps = [_ramps mutableCopy];
+  return c;
+}
+- (id)mutableCopyWithZone:(NSZone *)zone {
+  AVMutableAudioMixInputParameters *c = [AVMutableAudioMixInputParameters new];
+  c->_trackID = _trackID;
+  c->_audioTimePitchAlgorithm = [_audioTimePitchAlgorithm copy];
+  c->_ramps = [_ramps mutableCopy];
+  return c;
+}
+- (BOOL)getVolumeRampForTime:(CMTime)time startVolume:(float *)startVolume endVolume:(float *)endVolume timeRange:(CMTimeRange *)timeRange {
+  ApxMixRamp *hit = nil;
+  for (ApxMixRamp *r in _ramps) {
+    if (CMTimeCompare(time, r->range.start) < 0) break;
+    hit = r;
+  }
+  if (!hit) return NO;
+  if (startVolume) *startVolume = hit->start;
+  if (endVolume) *endVolume = hit->end;
+  if (timeRange) *timeRange = hit->range;
+  return YES;
+}
+- (float)_apxVolumeAt:(double)seconds {
+  ApxMixRamp *hit = nil;
+  for (ApxMixRamp *r in _ramps) {
+    if (seconds < CMTimeGetSeconds(r->range.start)) break;
+    hit = r;
+  }
+  if (!hit) return 1.0f;
+  double dur = CMTimeGetSeconds(hit->range.duration);
+  if (!(dur > 0) || !isfinite(dur)) return hit->start;
+  double t = (seconds - CMTimeGetSeconds(hit->range.start)) / dur;
+  if (t <= 0) return hit->start;
+  if (t >= 1) return hit->end;
+  return hit->start + (hit->end - hit->start) * (float)t;
+}
+@end
+
+@implementation AVMutableAudioMixInputParameters
++ (instancetype)audioMixInputParameters { return [self new]; }
++ (instancetype)audioMixInputParametersWithTrack:(AVAssetTrack *)track {
+  AVMutableAudioMixInputParameters *p = [self new];
+  p.trackID = track.trackID;
+  return p;
+}
+- (void)setTrackID:(CMPersistentTrackID)trackID { _trackID = trackID; }
+- (void)setAudioTimePitchAlgorithm:(NSString *)algorithm { _audioTimePitchAlgorithm = [algorithm copy]; }
+- (void)_apxAddRamp:(ApxMixRamp *)ramp {
+  [_ramps addObject:ramp];
+  [_ramps sortUsingComparator:^NSComparisonResult(ApxMixRamp *a, ApxMixRamp *b) {
+    int32_t c = CMTimeCompare(a->range.start, b->range.start);
+    return c < 0 ? NSOrderedAscending : c > 0 ? NSOrderedDescending : NSOrderedSame;
+  }];
+}
+- (void)setVolumeRampFromStartVolume:(float)startVolume toEndVolume:(float)endVolume timeRange:(CMTimeRange)timeRange {
+  ApxMixRamp *r = [ApxMixRamp new];
+  r->start = startVolume; r->end = endVolume; r->range = timeRange;
+  [self _apxAddRamp:r];
+}
+- (void)setVolume:(float)volume atTime:(CMTime)time {
+  ApxMixRamp *r = [ApxMixRamp new];
+  r->start = volume; r->end = volume; r->range = CMTimeRangeMake(time, kCMTimePositiveInfinity);
+  [self _apxAddRamp:r];
+}
+@end
+
+@implementation AVAudioMix {
+ @package
+  NSArray<AVAudioMixInputParameters *> *_inputParameters;
+}
+- (instancetype)init {
+  if ((self = [super init])) _inputParameters = @[];
+  return self;
+}
+- (NSArray<AVAudioMixInputParameters *> *)inputParameters { return _inputParameters; }
+- (id)copyWithZone:(NSZone *)zone {
+  AVAudioMix *c = [AVAudioMix new];
+  c->_inputParameters = [[NSArray alloc] initWithArray:_inputParameters copyItems:YES];
+  return c;
+}
+- (id)mutableCopyWithZone:(NSZone *)zone {
+  AVMutableAudioMix *c = [AVMutableAudioMix new];
+  c->_inputParameters = [[NSArray alloc] initWithArray:_inputParameters copyItems:YES];
+  return c;
+}
+@end
+
+@implementation AVMutableAudioMix
++ (instancetype)audioMix { return [self new]; }
+- (void)setInputParameters:(NSArray<AVAudioMixInputParameters *> *)inputParameters {
+  _inputParameters = inputParameters ? [[NSArray alloc] initWithArray:inputParameters copyItems:YES] : @[];
+}
+@end
+
+static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels, double rate) {
+  double wantedRate = [s[AVSampleRateKey] doubleValue];
+  int wantedChannels = [s[AVNumberOfChannelsKey] intValue], bits = [s[AVLinearPCMBitDepthKey] intValue];
+  BOOL real = [s[AVLinearPCMIsFloatKey] boolValue], big = [s[AVLinearPCMIsBigEndianKey] boolValue], apart = [s[AVLinearPCMIsNonInterleaved] boolValue];
+  if (!(bits == 32 || (real ? bits == 64 : bits == 8 || bits == 16 || bits == 24))) bits = real ? 32 : 16;
+  AudioStreamBasicDescription a = {.mSampleRate = wantedRate >= 1000 && wantedRate <= 768000 ? wantedRate : rate, .mFormatID = kAudioFormatLinearPCM,
+                                   .mChannelsPerFrame = (UInt32)(wantedChannels > 0 && wantedChannels <= 8 ? wantedChannels : channels), .mBitsPerChannel = (UInt32)bits, .mFramesPerPacket = 1};
+  a.mFormatFlags = kAudioFormatFlagIsPacked | (real ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger) | (big ? kAudioFormatFlagIsBigEndian : 0) |
+                   (apart ? kAudioFormatFlagIsNonInterleaved : 0);
+  a.mBytesPerFrame = a.mBytesPerPacket = (UInt32)bits / 8 * (apart ? 1 : a.mChannelsPerFrame);
+  return a;
+}
+
+@implementation AVAssetReaderAudioMixOutput {
+  NSLock *_lock;
+  NSMutableArray<ApxTrackSamples *> *_files;
+  NSMutableArray<ApxSoundLine *> *_lines;
+  NSMutableArray *_params;  // AVAudioMixInputParameters or NSNull per line
+  BOOL _cancelled;
+  AudioStreamBasicDescription _wanted, _mixFormat;
+  CMFormatDescriptionRef _format;
+  double _from, _until;
+  int64_t _given;
+}
++ (instancetype)assetReaderAudioMixOutputWithAudioTracks:(NSArray<AVAssetTrack *> *)tracks audioSettings:(NSDictionary *)settings {
+  return [[self alloc] initWithAudioTracks:tracks audioSettings:settings];
+}
+- (instancetype)initWithAudioTracks:(NSArray<AVAssetTrack *> *)tracks audioSettings:(NSDictionary *)settings {
+  if (!tracks.count) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetReaderAudioMixOutput initWithAudioTracks:audioSettings:] audioTracks cannot be empty"];
+  for (AVAssetTrack *t in tracks) {
+    if (![t.mediaType isEqual:AVMediaTypeAudio])
+      [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetReaderAudioMixOutput initWithAudioTracks:audioSettings:] all tracks must have media type AVMediaTypeAudio"];
+  }
+  if (settings && settings[AVFormatIDKey] && [settings[AVFormatIDKey] unsignedIntValue] != kAudioFormatLinearPCM)
+    [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetReaderAudioMixOutput initWithAudioTracks:audioSettings:] AVAssetReaderAudioMixOutput can only decompress audio to linear PCM"];
+  if ((self = [super init])) {
+    _audioTracks = [tracks copy];
+    _audioSettings = [settings copy];
+    _audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
+    _lock = [NSLock new];
+  }
+  return self;
+}
+- (void)dealloc {
+  if (_format) CFRelease(_format);
+}
+- (AVMediaType)mediaType { return AVMediaTypeAudio; }
+- (void)_apxCancel {
+  [_lock lock];
+  _cancelled = YES;
+  for (ApxTrackSamples *f in _files) [f cancel];
+  [_lock unlock];
+}
+- (NSError *)_apxStart:(CMTimeRange)range {
+  AVAsset *asset = _reader.asset;
+  _from = MAX(0, CMTimeGetSeconds(range.start));
+  _until = CMTIME_IS_NUMERIC(range.duration) ? _from + CMTimeGetSeconds(range.duration) : INFINITY;
+  NSMutableArray<ApxTrackSamples *> *opened = [NSMutableArray array];
+  NSMutableArray<AVAssetTrack *> *activeTracks = [NSMutableArray array];
+  int baseChannels = 0;
+  double baseRate = 0;
+  for (AVAssetTrack *track in _audioTracks) {
+    ApxTrackSamples *file = [[ApxTrackSamples alloc] initWithAsset:asset track:track];
+    [_lock lock];
+    if (!_files) _files = [NSMutableArray array];
+    [_files addObject:file];
+    BOOL cancelled = _cancelled;
+    [_lock unlock];
+    if (cancelled) { [file cancel]; return nil; }
+    if (![file open]) {
+      if (file->_empty) continue;
+      return file->_error ?: ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media has no samples to read.");
+    }
+    if (file->_t->channels > 8 || file->_t->channels < 1 || !(file->_t->rate > 0)) return ApxUndecodable();
+    if (!baseRate) { baseRate = file->_t->rate; baseChannels = file->_t->channels; }
+    [opened addObject:file];
+    [activeTracks addObject:track];
+  }
+  if (!opened.count) return nil;
+  _wanted = pcmSettingsFor(_audioSettings, baseChannels, baseRate);
+  if (CMAudioFormatDescriptionCreate(NULL, &_wanted, 0, NULL, 0, NULL, NULL, &_format)) return ApxUndecodable();
+  UInt32 ch = _wanted.mChannelsPerFrame;
+  _mixFormat = (AudioStreamBasicDescription){.mSampleRate = _wanted.mSampleRate, .mFormatID = kAudioFormatLinearPCM,
+                                             .mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                                             .mBytesPerPacket = ch * sizeof(float), .mFramesPerPacket = 1,
+                                             .mBytesPerFrame = ch * sizeof(float), .mChannelsPerFrame = ch, .mBitsPerChannel = 32};
+  _lines = [NSMutableArray arrayWithCapacity:opened.count];
+  _params = [NSMutableArray arrayWithCapacity:opened.count];
+  for (NSUInteger i = 0; i < opened.count; i++) {
+    ApxTrackSamples *file = opened[i];
+    double end = MIN(_until, file->_t->seconds > file->_t->start ? file->_t->seconds : INFINITY);
+    ApxSoundLine *line = [[ApxSoundLine alloc] initWithSamples:file from:_from until:end format:&_mixFormat];
+    if (line->_error) return line->_error;
+    line->_mean = YES;
+    [_lines addObject:line];
+    AVAssetTrack *t = activeTracks[i];
+    id found = NSNull.null;
+    for (AVAudioMixInputParameters *p in _audioMix.inputParameters) if (p.trackID == t.trackID) { found = p; break; }
+    [_params addObject:found];
+  }
+  return nil;
+}
+- (CMSampleBufferRef)_apxCopyNext:(NSError **)error {
+  if (!_lines.count || !_format) return NULL;
+  const UInt32 chunk = 4096;
+  UInt32 ch = _wanted.mChannelsPerFrame;
+  NSMutableData *sumData = [NSMutableData dataWithLength:(NSUInteger)chunk * ch * sizeof(float)];
+  NSMutableData *scratchData = [NSMutableData dataWithLength:(NSUInteger)chunk * ch * sizeof(float)];
+  float *sum = sumData.mutableBytes, *scratch = scratchData.mutableBytes;
+  UInt32 got = 0;
+  for (NSUInteger i = 0; i < _lines.count; i++) {
+    ApxSoundLine *line = _lines[i];
+    AudioBufferList list = {.mNumberBuffers = 1, .mBuffers = {{ch, chunk * ch * (UInt32)sizeof(float), scratch}}};
+    UInt32 n = [line give:chunk to:&list at:0];
+    if (line->_error) { *error = line->_error; return NULL; }
+    if (!n) continue;
+    if (n > got) got = n;
+    AVAudioMixInputParameters *p = _params[i] == NSNull.null ? nil : _params[i];
+    for (UInt32 f = 0; f < n; f++) {
+      float gain = p ? [p _apxVolumeAt:_from + (double)(_given + f) / _wanted.mSampleRate] : 1.0f;
+      for (UInt32 c = 0; c < ch; c++) sum[f * ch + c] += scratch[f * ch + c] * gain;
+    }
+  }
+  if (!got) return NULL;
+  size_t bytes = _wanted.mBitsPerChannel / 8;
+  BOOL apart = (_wanted.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+  NSMutableData *out = [NSMutableData dataWithLength:(NSUInteger)got * ch * bytes];
+  uint8_t *to = out.mutableBytes;
+  for (UInt32 f = 0; f < got; f++) {
+    for (UInt32 c = 0; c < ch; c++) {
+      float v = sum[f * ch + c];
+      ApxPCMStore(to + (size_t)(apart ? c * got + f : f * ch + c) * bytes, &_wanted, v);
+    }
+  }
+  int32_t scale = (int32_t)_wanted.mSampleRate;
+  CMSampleTimingInfo time = {.duration = CMTimeMake(1, scale), .presentationTimeStamp = CMTimeMake(llround(_from * scale) + _given, scale), .decodeTimeStamp = kCMTimeInvalid};
+  _given += got;
+  CMSampleBufferRef b = sampleOf(out.bytes, out.length, _format, got, time, (size_t)ch * bytes);
+  if (!b) *error = ApxUndecodable();
+  return b;
 }
 @end
 
@@ -434,8 +561,16 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
   }
 }
 - (BOOL)canAddOutput:(AVAssetReaderOutput *)output {
-  if (![output isKindOfClass:AVAssetReaderTrackOutput.class] || output->_reader || self.status != AVAssetReaderStatusUnknown) return NO;
-  return [_asset.tracks containsObject:((AVAssetReaderTrackOutput *)output).track];
+  if (output->_reader || self.status != AVAssetReaderStatusUnknown) return NO;
+  if ([output isKindOfClass:AVAssetReaderTrackOutput.class])
+    return [_asset.tracks containsObject:((AVAssetReaderTrackOutput *)output).track];
+  if ([output isKindOfClass:AVAssetReaderAudioMixOutput.class]) {
+    NSArray<AVAssetTrack *> *tracks = ((AVAssetReaderAudioMixOutput *)output).audioTracks;
+    if (!tracks.count) return NO;
+    for (AVAssetTrack *t in tracks) if (![_asset.tracks containsObject:t]) return NO;
+    return YES;
+  }
+  return NO;
 }
 - (void)addOutput:(AVAssetReaderOutput *)output {
   if (![self canAddOutput:output]) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetReader addOutput:] The output cannot be added to this reader"];

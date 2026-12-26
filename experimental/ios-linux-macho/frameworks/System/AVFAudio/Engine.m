@@ -266,4 +266,27 @@
 completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)type completionHandler:(AVAudioPlayerNodeCompletionHandler)done {
   [self scheduleBuffer:buffer atTime:when options:options completionHandler:^{ if (done) done(type); }];
 }
+- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)start frameCount:(AVAudioFrameCount)frames atTime:(AVAudioTime *)when
+      completionHandler:(AVAudioNodeCompletionHandler)done {
+  if (!file || start < 0) [NSException raise:NSInvalidArgumentException format:@"A segment needs a file and a frame in it."];
+  if (when) apx_gap("AVAudioPlayerNode: explicit buffer times are ignored");
+  @synchronized (self) {  // it is not heard, so only how long it is counts
+    ApxAudioEvent *event = [ApxAudioEvent new];
+    event.seconds = MAX(0, MIN(frames, file.length - start)) / file.processingFormat.sampleRate;
+    event.completion = done;
+    [_events addObject:event];
+    [self _apxSchedule];
+  }
+}
+- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)start frameCount:(AVAudioFrameCount)frames atTime:(AVAudioTime *)when
+ completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)type completionHandler:(AVAudioPlayerNodeCompletionHandler)done {
+  [self scheduleSegment:file startingFrame:start frameCount:frames atTime:when completionHandler:^{ if (done) done(type); }];
+}
+- (void)scheduleFile:(AVAudioFile *)file atTime:(AVAudioTime *)when completionHandler:(AVAudioNodeCompletionHandler)done {
+  [self scheduleSegment:file startingFrame:0 frameCount:(AVAudioFrameCount)MIN(file.length, UINT32_MAX) atTime:when completionHandler:done];
+}
+- (void)scheduleFile:(AVAudioFile *)file atTime:(AVAudioTime *)when completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)type
+   completionHandler:(AVAudioPlayerNodeCompletionHandler)done {
+  [self scheduleFile:file atTime:when completionHandler:^{ if (done) done(type); }];
+}
 @end
