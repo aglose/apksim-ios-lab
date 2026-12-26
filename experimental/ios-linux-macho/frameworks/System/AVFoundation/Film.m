@@ -254,11 +254,15 @@ static const double EARLY_SECONDS = 0.3;  // so often something is shown while t
   if (_decoder) _table->close(_decoder);
 }
 - (NSError *)error { return _error ?: _passing; }
-- (BOOL)opened { return self.samples != nil; }
+- (BOOL)opened {  // does not try: what it could not read before is told of first
+  @synchronized(self) {
+    return _decoder != NULL;
+  }
+}
 - (void)from:(double *)from until:(double *)until of:(double)seconds {
   // Not the times of the picture, which may be only the nearest: those of the one that was asked for.
   uint32_t rank = [_file rankAt:seconds];
-  *from = rank ? CMTimeGetSeconds([_file timeOf:_file->_samples->shown[rank]]) - 1e-6 : -INFINITY;
+  *from = rank && seconds > _file->_t->start ? MIN(seconds, CMTimeGetSeconds([_file timeOf:_file->_samples->shown[rank]]) - 1e-6) : -INFINITY;
   *until = [_file endOfRank:rank] - 1e-6;
 }
 - (BOOL)empty { return _file->_empty; }
@@ -381,6 +385,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
           _passing = _file->_error;
           _file->_unread = YES;
           if (best) _last = best;
+          else if (!goesOn) _begun = NO;  // the decoder stands at that place, and _last is of another
           return best;
         }
         // A picture that cannot be decoded is left out; the next key picture makes good for it.
@@ -410,7 +415,10 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
   double _from, _until;  // the times that _shown is the answer for
   double _wanted;        // NAN: nothing
   double _again;         // INFINITY, or when what failed is tried again, on apx_now()'s clock
+  double _asked;         // the place that was asked for last
   BOOL _works, _failed, _stopped;
+  BOOL _retries;         // it works on what has failed before
+  unsigned _jumps, _answered;  // how often the item went elsewhere, and what that was when _shown was asked for
   ApxFilmPicture *_drawn, *_offered;
   unsigned _offeredAt;
   CGSize _room;
@@ -471,9 +479,29 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
   [_change unlock];
   return late;
 }
+- (void)jumped {
+  [_change lock];
+  _jumps++;
+  _wanted = NAN;  // that was for the old place
+  [_change unlock];
+}
+- (BOOL)stale:(double)place {
+  [_change lock];
+  BOOL stale = _answered != _jumps && (_failed || ![self covers:place]);
+  [_change unlock];
+  return stale;
+}
+// Whoever is not seen asks for nothing; but an app may wait for the first picture before it shows its layer.
+- (void)tryAgain {
+  [_change lock];
+  BOOL needed = !_stopped && !_shown && !_works && _again != INFINITY;
+  double place = _asked;
+  [_change unlock];
+  if (needed) [self pictureAt:place patience:0];
+}
 - (BOOL)works {
   [_change lock];
-  BOOL works = _works;
+  BOOL works = _works && !_retries;
   [_change unlock];
   return works;
 }
@@ -491,7 +519,10 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
 }
 - (ApxFilmPicture *)pictureAt:(double)place patience:(double)seconds {
   [_change lock];
+  _asked = place;
   if (![self covers:place]) {
+    BOOL again = _again != INFINITY && place >= _from && place < _until;
+    if (!_works || !again) _retries = again;
     _wanted = place;
     if (!_works) {
       _works = YES;
@@ -507,14 +538,15 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
   [_change unlock];
   return p;
 }
-- (void)show:(ApxFilmPicture *)p from:(double)from until:(double)until again:(double)again {
+- (void)show:(ApxFilmPicture *)p from:(double)from until:(double)until again:(double)again answers:(unsigned)jumps {
   [_change lock];
   CGSize room = _room;
   [_change unlock];
   if (room.width > 0) [p surfaceFor:room];
   [_change lock];
-  BOOL other = p && p != _shown;
+  BOOL other = p && (p != _shown || (_answered != _jumps && jumps == _jumps));
   if (p) _shown = p;
+  _answered = jumps;
   _failed = NO;
   _again = again;
   _from = from;
@@ -528,11 +560,12 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
   for (;;) @autoreleasepool {
     [_change lock];
     double place = _wanted;
+    unsigned jumps = _jumps, before = _answered;
     _wanted = NAN;
     if (isnan(place)) _works = NO;
     [_change unlock];
     if (isnan(place)) return;
-    ApxFilmPicture *p = [_film pictureAt:place early:^(ApxFilmPicture *e) { [self show:e from:INFINITY until:-INFINITY again:INFINITY]; }];
+    ApxFilmPicture *p = [_film pictureAt:place early:^(ApxFilmPicture *e) { [self show:e from:INFINITY until:-INFINITY again:INFINITY answers:before]; }];
     BOOL opened = _film.opened;
     if (!p || !opened) {
       double until = opened ? [_film lost:place] : INFINITY;  // the next key picture may be a good one again
@@ -541,10 +574,14 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
       _from = opened ? place : -INFINITY;
       _until = until;
       _again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;
-      BOOL stopped = _stopped;
+      BOOL stopped = _stopped, alone = _again != INFINITY && !_shown;
       [_change broadcast];
       [_change unlock];
       if (stopped) continue;
+      if (alone) {
+        __weak ApxFilmScreen *weak = self;
+        ApxAfter(AGAIN_SECONDS + 0.01, ^{ [weak tryAgain]; });
+      }
       apx_log([NSString stringWithFormat:@"a film's pictures cannot be decoded: %@", _film.error.localizedDescription].UTF8String);
       _changed();
       continue;
@@ -552,7 +589,7 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
     double from, until;
     [_film from:&from until:&until of:place];
     double again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;  // it is only the nearest one
-    [self show:p from:from until:until again:again];
+    [self show:p from:from until:until again:again answers:jumps];
   }
 }
 @end

@@ -75,8 +75,9 @@ static NSHashTable<AVPlayerLayer *> *gShown;  // those with a player; the main t
     _size = size;
     ApxLayerDidChange(self, @"contents", action);
   }
-  // When the first picture is there. YES also when none will ever come: an app shows what waits for this, and takes its spinner away.
-  BOOL ready = film && (!screen || [screen pictureAt:item._apxPlace patience:0] || screen.failed);
+  // When the first picture is there. YES also when none will ever come (and not while a server is asked again): an app shows what waits for this,
+  // and takes its spinner away.
+  BOOL ready = film && (!screen || [screen pictureAt:item._apxPlace patience:0] || (screen.failed && !screen.retries));
   if (_readyForDisplay != ready) {
     SET_KEY(self, "readyForDisplay", _readyForDisplay = ready);
     [self _apxMoved];
@@ -125,7 +126,7 @@ BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
   if (item._apxCovered) return;
   // A film whose loader needs the main thread, which is this one, must not be waited for.
   ApxFilmPicture *p = [screen pictureAt:item._apxPlace patience:item.asset._apxNeedsMain ? 0 : apx_render_patience()];
-  if (screen && !p && !screen.failed) return;
+  if (screen && !p && (!screen.failed || screen.retries)) return;
   cairo_rectangle(cr, r.origin.x, r.origin.y, r.size.width, r.size.height);
   cairo_clip(cr);
   AVAssetTrack *track = item.asset._apxPicture;

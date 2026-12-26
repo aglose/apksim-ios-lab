@@ -80,7 +80,9 @@ CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, c
 // was drawn so far. A picture that a drawing left out is not seen by anybody, and drawn no more until something else brings it back.
 - (BOOL)turns:(double)place render:(unsigned)render;
 - (BOOL)late:(double)place;   // what was drawn last is not what is to be seen now
-- (BOOL)works;                // a picture is on its way
+- (BOOL)works;                // a picture is on its way, and it is the first try: one that failed may take for ever
+- (void)jumped;               // the item has gone to another place
+- (BOOL)stale:(double)place;  // what it shows is from before that
 - (BOOL)retries;             // its source gave nothing, and is asked again soon
 - (BOOL)rests:(double)place;  // it has failed for good
 - (void)stop;

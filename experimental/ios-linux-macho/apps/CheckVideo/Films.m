@@ -137,21 +137,36 @@ void check_output(void) {
   CHECK(![o hasNewPixelBufferForItemTime:kCMTimeZero] && ![o copyPixelBufferForItemTime:kCMTimeZero itemTimeForDisplay:NULL]);
   __block BOOL there = NO;
   [player seekToTime:at(1.21) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done) { there = done; }];
+  [o requestNotificationOfMediaDataChangeWithAdvanceInterval:0.1];
   WAIT(there);
   INT(puller.flushed, 1);
+  WAIT(puller.called == 2);
+  CHECK([o hasNewPixelBufferForItemTime:item.currentTime]);
+  b = [o copyPixelBufferForItemTime:item.currentTime itemTimeForDisplay:&when];  // the first one behind a seek is the right one
+  INT(number_of_buffer(b), 30);
+  CVPixelBufferRelease(b);
+  CHECK(![o hasNewPixelBufferForItemTime:item.currentTime]);
+  there = NO;  // nobody but the app that asks once the seek is over
+  [player seekToTime:at(2.01) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done) { there = done; }];
+  WAIT(there);
   WAIT([o hasNewPixelBufferForItemTime:item.currentTime]);
-  int n = -1;
-  while ([o hasNewPixelBufferForItemTime:item.currentTime] || n != 30) {  // what is on the way there may come first
-    if (!(b = [o copyPixelBufferForItemTime:item.currentTime itemTimeForDisplay:&when])) {
-      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-      continue;
-    }
-    n = number_of_buffer(b);
-    CVPixelBufferRelease(b);
-  }
-  INT(n, 30);
+  b = [o copyPixelBufferForItemTime:item.currentTime itemTimeForDisplay:&when];
+  INT(number_of_buffer(b), 50);
+  CVPixelBufferRelease(b);
+  there = NO;
+  [player seekToTime:at(1.21) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done) { there = done; }];
+  WAIT(there && [o hasNewPixelBufferForItemTime:item.currentTime]);
+  b = [o copyPixelBufferForItemTime:item.currentTime itemTimeForDisplay:&when];
+  INT(number_of_buffer(b), 30);
+  CVPixelBufferRelease(b);
+  there = NO;  // within the same picture: it is given once more
+  [player seekToTime:at(1.225) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done) { there = done; }];
+  WAIT(there && [o hasNewPixelBufferForItemTime:item.currentTime]);
+  b = [o copyPixelBufferForItemTime:item.currentTime itemTimeForDisplay:&when];
+  INT(number_of_buffer(b), 30);
+  CVPixelBufferRelease(b);
   NEAR(CMTimeGetSeconds(when), 1.2, 1e-6);
-  NEAR(CMTimeGetSeconds([o itemTimeForHostTime:CACurrentMediaTime() + 5]), 1.21, 1e-2);
+  NEAR(CMTimeGetSeconds([o itemTimeForHostTime:CACurrentMediaTime() + 5]), 1.225, 1e-2);
   [player play];
   int seen = 0;
   double last = 1.2;

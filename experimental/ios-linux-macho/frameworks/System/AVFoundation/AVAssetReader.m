@@ -145,6 +145,7 @@ static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
 @end
 
 static const double GAP_SECONDS = 0.02;
+enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate is no reason to take all the memory
 @implementation AVAssetReaderTrackOutput {
   CMTimeRange _range;
   double _from, _until;
@@ -157,6 +158,7 @@ static const double GAP_SECONDS = 0.02;
   // Of sound: what comes out, and where the resampling is.
   AudioStreamBasicDescription _wanted;
   CMFormatDescriptionRef _format;
+  NSData *_rest;       // a packet of which not all went out
   double _position;    // of the next frame that goes out, in frames of the source from the beginning of the present packet
   float _before[8];    // the source's last frame
   int64_t _given;      // frames
@@ -216,7 +218,7 @@ static const double GAP_SECONDS = 0.02;
   if (![_file open]) return _file ? _file->_error : ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media has no samples to read.");
   if (_outputSettings && heard) {
     if (_file->_t->channels > 8) return undecodable();
-    _until = MIN(_until, _file->_t->seconds > 0 ? _file->_t->seconds : INFINITY);  // which counts what is left empty before it
+    _until = MIN(_until, _file->_t->seconds > _file->_t->start ? _file->_t->seconds : INFINITY);  // which counts what is left empty before it
     _from = MAX(_from, _file->_t->start);
     _sound = [[ApxSoundReader alloc] initWithSamples:_file from:_from];
     return _sound->_error;
@@ -335,7 +337,8 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
 }
 - (CMSampleBufferRef)_apxCopySound:(NSError **)error {
   for (;;) @autoreleasepool {
-    NSData *some = [_sound next];
+    NSData *some = _rest ?: [_sound next];
+    _rest = nil;
     if (!some) {
       *error = _sound->_error;
       return NULL;
@@ -373,6 +376,8 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
     BOOL same = fabs(step - 1) < 1e-9;
     double end = same ? (double)frames : (double)frames - 1;
     if (_position < end) count = MIN(most, (int64_t)ceil((end - _position) / step - 1e-9));
+    BOOL more = count > MOST_FRAMES;
+    count = MIN(count, MOST_FRAMES);
     size_t bytes = _wanted.mBitsPerChannel / 8;
     BOOL apart = (_wanted.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
     NSMutableData *out = [NSMutableData dataWithLength:(NSUInteger)MAX(0, count) * (NSUInteger)wanted * bytes];
@@ -387,8 +392,13 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
         store(to + (size_t)(apart ? c * count + i : i * wanted + c) * bytes, &_wanted, x + (y - x) * part);
       }
     }
-    _position += (double)MAX(0, count) * step - (double)frames;
-    memcpy(_before, in + (frames - 1) * channels, (size_t)channels * sizeof(float));
+    _position += (double)MAX(0, count) * step;
+    if (more) {
+      _rest = some;
+    } else {
+      _position -= (double)frames;
+      memcpy(_before, in + (frames - 1) * channels, (size_t)channels * sizeof(float));
+    }
     if (count <= 0) continue;
     int32_t scale = (int32_t)_wanted.mSampleRate;
     CMSampleTimingInfo time = {.duration = CMTimeMake(1, scale), .presentationTimeStamp = CMTimeMake(llround(_begins * scale) + _given, scale), .decodeTimeStamp = kCMTimeInvalid};

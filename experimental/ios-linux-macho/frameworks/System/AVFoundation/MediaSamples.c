@@ -219,7 +219,6 @@ int ApxMediaSamples(ApxMediaRead read, void *context, int64_t size, const ApxMed
     ApxSample *exact = s->count ? realloc(s->sample, s->count * sizeof *exact) : NULL;  // `room` begins at the count
     if (exact) s->sample = exact;
     result = fragments(s, read, context, size, t, &listed);
-    if (result == ApxMediaUnread && s->count) result = ApxMediaFine;  // what came so far
   }
   if (!result && !s->count) result = listed ? ApxMediaDamaged : ApxMediaEmpty;
   Place *places = result ? NULL : malloc(s->count * sizeof *places);

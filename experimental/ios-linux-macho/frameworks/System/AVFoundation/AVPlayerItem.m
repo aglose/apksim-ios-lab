@@ -523,6 +523,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   [_player _apxItemLeaves:self];
   [self _apxRun:0 from:0];
   [self _apxPut:place exactly:time];
+  [self._apxScreen jumped];
   __weak AVPlayerItem *weak = self;
   _seeking = ApxAfter(SEEK_SECONDS, ^{ [weak _apxSeekOver:YES]; });
   [_player _apxItem:self jumped:NO];

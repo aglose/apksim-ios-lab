@@ -4,7 +4,7 @@
 #import <VideoToolbox/VideoToolbox.h>
 
 #define PARTS(X) X(generator) X(kinds) X(output) X(passthrough) X(pictures) X(sound) X(session) X(damaged) \
-  X(edges) X(gaps) X(sessions) X(cancel) X(asked) X(queue) X(streams) X(buffers) X(samples) X(layer)
+  X(edges) X(gaps) X(sessions) X(open) X(cancel) X(asked) X(queue) X(failures) X(streams) X(buffers) X(samples) X(layer)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 void samples_page(CALayer *in);

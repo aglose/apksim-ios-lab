@@ -141,7 +141,8 @@ def spread(name):
 class Films(http.server.BaseHTTPRequestHandler):
     """/fail/...: the second fragment's samples cannot be had the first time. /slow/...: they take two seconds."""
     film, far = spread("pieces.mp4")
-    failed, sent = 0, 0
+    failed, sent, hangs = 0, 0, 0
+    over = threading.Event()
 
     def log_message(self, *a):
         pass
@@ -188,6 +189,13 @@ class Films(http.server.BaseHTTPRequestHandler):
             self.send_response(503)
             self.send_header("Content-Length", "0")
             return self.end_headers()
+        if late and self.path.startswith("/hang/"):  # the first time an error, and then no answer for long
+            Films.hangs += 1
+            if Films.hangs > 1:
+                Films.over.wait(60)
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if late and self.path.startswith("/slow/"):
             time.sleep(2)
         part = self.film[start : end + 1]
@@ -208,6 +216,7 @@ def streamed(app):  # pieces.mp4 begins with its number 0 at 0.08 s, as it has n
     try:
         watched(app, f"http://127.0.0.1:{server.server_port}", pages)
     finally:
+        Films.over.set()
         for one in pages:  # also after a failure: no runner stays behind
             one.close()
         server.shutdown()
@@ -255,6 +264,20 @@ def watched(app, url, pages):
         app.expect(Films.sent or what == "shot", "the picture was there before")
         app.expect((got := number(one)) == 33, f"{what}: the picture is number {got}, not 33")
         one.close()
+
+    # A server that answers no more: the first try is worth waiting for, the ones behind it are not.
+    one, watch = page(url + "/hang/film.mp4")
+    one.cmd("media seek 1.42")
+    one.wait_for("another try", lambda: Films.hangs > 1, 20)
+    one.settle()
+    app.expect(not Films.over.is_set(), "the server was to hang")
+    one.close()
+
+    # Nothing is to be seen for half a second, and then a picture from the middle of the samples: the screen does not wait for one that is there.
+    one, watch = page("held.mp4")
+    app.expect((got := number(one)) == 15, f"before a film that begins later: the picture is number {got}, not 15")
+    app.expect(not any("was not ready" in line for line in one.log), "a picture that is there was waited for")
+    one.close()
 
     # Streams: one that has moved, whose segments lie beside it there; and one of whose segments cannot be had at once.
     one, watch = page(url + "/moved/ts.m3u8")
