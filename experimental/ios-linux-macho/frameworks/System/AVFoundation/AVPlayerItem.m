@@ -294,9 +294,10 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   }
   NSMutableArray *tracks = [NSMutableArray array];
   for (AVAssetTrack *t in _asset->_tracks) [tracks addObject:[[AVPlayerItemTrack alloc] _initApxWithTrack:t item:self]];
-  CMTime length = _asset.duration;
+  ApxStream *stream = _asset._apxStream;
+  CMTime length = stream.ended ? CMTimeMakeWithSeconds(stream.until, 90000) : _asset.duration;  // it may have ended since the asset was read
   BOOL known = CMTIME_IS_NUMERIC(length);  // what has no length is over at once, only what is endless goes on
-  NSArray *ranges = known ? @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, length)] ] : self._apxWindow;
+  NSArray *ranges = known && !stream ? @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, length)] ] : self._apxWindow;
   SET("tracks", _tracks, tracks);
   SET("duration", _duration, known ? length : kCMTimeIndefinite);
   SET("presentationSize", _presentationSize, _asset._apxPictureSize);
@@ -306,8 +307,8 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   SET("playbackBufferFull", _playbackBufferFull, YES);
   SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, YES);
   if (_place > self._apxEnd) [self _apxPut:_place exactly:_duration];
-  ApxStream *stream = _asset._apxStream;
-  if (stream && stream->_begin > 0 && !_sought && !_place) [self _apxPut:stream->_begin exactly:CMTimeMakeWithSeconds(stream->_begin, FINE)];
+  double begin = stream ? stream.begin : 0;
+  if (begin > 0 && !_sought && !_place) [self _apxPut:begin exactly:CMTimeMakeWithSeconds(begin, FINE)];
   SET("status", _status, AVPlayerItemStatusReadyToPlay);
   if (_sought && !_seeking) {  // a seek that was asked for before
     void (^sought)(BOOL) = _sought;
@@ -349,6 +350,10 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     SET("seekableTimeRanges", _seekableTimeRanges, ranges);
     SET("loadedTimeRanges", _loadedTimeRanges, ranges);
   }
+  if (self._apxRuns) {
+    [_player _apxItemLeaves:self];
+    if ([self _apxCatchUp]) [_player _apxItem:self jumped:NO];
+  }
   if (!s.ended) {
     [self _apxFollowOn];
     return;
@@ -361,6 +366,21 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   }
   SET("duration", _duration, CMTimeMakeWithSeconds(s.until, 90000));
   [_player _apxItemChanged:self];
+}
+// The place of an item that stood for long may be gone from its stream: it goes on where the stream is now. UNDOCUMENTED: from which place on.
+- (BOOL)_apxCatchUp {
+  ApxStream *s = _asset._apxStream;
+  if (!s || _sought || self._apxPlace >= s.from - 1e-3) return NO;
+  double to = s.ended ? s.from : s.live;
+  [self _apxRun:0 from:0];
+  [self _apxPut:to exactly:CMTimeMakeWithSeconds(to, FINE)];
+  [self._apxScreen jumped];
+  [self _apxTellJump];
+  return YES;
+}
+- (void)_apxTellJump {
+  for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxFlushed];
+  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemTimeJumpedNotification object:self];
 }
 - (BOOL)_apxReady { return _status == AVPlayerItemStatusReadyToPlay; }
 // UNDOCUMENTED: which files play backwards. Here all of them do.
@@ -511,6 +531,13 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     return;
   }
   double end = self._apxEnd, place = CMTIME_IS_POSITIVE_INFINITY(time) ? end : CMTimeGetSeconds(time);
+  // What still grows can be played up to some way before its end: from there on it has something to go on with.
+  ApxStream *stream = _asset._apxStream;
+  double nearest = stream ? MAX(stream.from, isfinite(end) ? place : MIN(place, stream.ended ? stream.until : stream.live)) : place;
+  if (nearest != place) {
+    place = nearest;
+    time = CMTimeMakeWithSeconds(place, FINE);
+  }
   if (place >= end) {
     place = end;
     time = _duration;
@@ -527,8 +554,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   __weak AVPlayerItem *weak = self;
   _seeking = ApxAfter(SEEK_SECONDS, ^{ [weak _apxSeekOver:YES]; });
   [_player _apxItem:self jumped:NO];
-  for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxFlushed];
-  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemTimeJumpedNotification object:self];
+  [self _apxTellJump];
 }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, asset = %@>", self.class, self, _asset]; }
 @end

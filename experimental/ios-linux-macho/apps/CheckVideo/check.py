@@ -23,6 +23,7 @@ GAPS = {
 GAPS.add("AVSampleBufferAudioRenderer: sound is not heard (its time goes by)")
 if THERE:
     GAPS.add("AVFoundation: protected media (no FairPlay and no other keys)")
+    GAPS.add("AVFoundation: a file of the device that a playlist from elsewhere names (it is not read)")
     GAPS.add("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)")
 RED, GREEN, BLUE, GREY = (255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)
 
@@ -147,6 +148,21 @@ class Films(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    endless = 0  # bytes that were taken of a key without an end
+
+    def bad(self):
+        """/bad/key.m3u8: its key never ends."""
+        self.send_response(200)
+        self.end_headers()
+        if not self.path.endswith("endless"):
+            return self.wfile.write(b'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="endless"\n#EXTINF:1,\n/hls/locked0.ts\n#EXT-X-ENDLIST\n')
+        try:
+            while Films.endless < 64 << 20:
+                self.wfile.write(bytes(1 << 16))
+                Films.endless += 1 << 16
+        except OSError:
+            pass
+
     begun = 0  # when the live stream was asked for first
 
     def live(self):
@@ -180,6 +196,8 @@ class Films(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/bad/"):
+            return self.bad()
         if self.path.split("/")[1] in ("hls", "moved", "broken", "live"):
             return self.segments()
         start, end = map(int, self.headers["Range"].removeprefix("bytes=").split("-"))
@@ -292,6 +310,11 @@ def watched(app, url, pages):
     app.expect((got := number(one)) == 74, f"after the failure the stream ends with number {got}")
     one.close()
 
+    # A key that never ends is no key: it is not taken into the disk for as long as it comes.
+    one, watch = page(url + "/bad/key.m3u8")
+    app.expect(any("REFUSED" in line for line in one.log) and Films.endless < 32 << 20, f"{Films.endless} bytes of a key were taken")
+    one.close()
+
     # One that still grows: it begins three segments before the end of what is there, goes on with what comes, and has an end once the server says so.
     one, watch = page(url + "/live/live.m3u8")
     place = lambda: float(re.search(r"([\d.]+)/", one.cmd("media"))[1])
@@ -306,6 +329,19 @@ def watched(app, url, pages):
     one, watch = page("samples")
     first = number(one)
     one.wait_for("another picture", lambda: number(one) != first, 10)
+    one.close()
+
+    # One that was given long before its time: also its last picture comes to the screen by itself, and `settle` knows a film whose time stands
+    # from one that is still being decoded, whatever its decoder keeps back.
+    one, watch = page("ahead")
+    begin = time.time()
+    time.sleep(3.5)
+    app.expect((got := number(one)) == 3, f"a stream that was given ahead ends with number {got} on the screen")
+    app.expect(watch.new(begin) >= 1, "the last picture of a stream that was given ahead was not sent")
+    one.wait_for("an empty layer", lambda: number(one) != 3, 20)
+    one.close()
+    one, watch = page("still")
+    app.expect((got := number(one)) == 0, f"a stream whose time stands shows number {got}")
     one.close()
 
     # The screen is drawn for each picture once, and not for a film that nobody sees.

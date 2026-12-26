@@ -20,6 +20,7 @@ static NSError *errorOfStatus(NSInteger status, NSURL *url) {
   return networkError(NSURLErrorBadServerResponse, @"There was a bad response from the server.", url, nil);
 }
 static NSError *cancelled(NSURL *url) { return networkError(NSURLErrorCancelled, @"cancelled", url, nil); }
+static NSError *tooLong(void) { return ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged."); }
 static NSError *senseless(NSURL *url) { return networkError(NSURLErrorCannotParseResponse, @"cannot parse response", url, nil); }
 
 @implementation ApxMediaSource
@@ -35,6 +36,11 @@ static NSError *senseless(NSURL *url) { return networkError(NSURLErrorCannotPars
   }
 }
 - (void)close {}
+- (BOOL)fits {  // NO: see _error
+  if (!_most || _live || _length <= _most) return YES;
+  _error = tooLong();
+  return NO;
+}
 - (NSData *)whole {
   if (_length > INT32_MAX) return nil;
   NSMutableData *d = [NSMutableData dataWithLength:(NSUInteger)_length];
@@ -54,12 +60,17 @@ static NSError *senseless(NSURL *url) { return networkError(NSURLErrorCannotPars
 @implementation ApxFileSource
 - (BOOL)take:(NSURL *)file {
   NSError *error;
+  struct stat st;  // a device or a pipe has no end, or never begins
+  if (!stat(file.fileSystemRepresentation, &st) && !S_ISREG(st.st_mode)) {
+    _error = ApxMediaMissing(_url);
+    return NO;
+  }
   _data = [NSData dataWithContentsOfURL:file options:NSDataReadingMappedIfSafe error:&error];
   _length = _data.length;
   if (!_data) _error = error.code == NSFileReadNoPermissionError ? errorOfStatus(403, _url) : ApxMediaMissing(_url);
   return _data != nil;
 }
-- (BOOL)open { return [self take:_url]; }
+- (BOOL)open { return [self take:_url] && [self fits]; }
 - (int64_t)readAt:(int64_t)at into:(void *)to length:(size_t)n {
   if (at < 0 || (NSUInteger)at >= _data.length) return 0;
   n = MIN(n, _data.length - (NSUInteger)at);
@@ -192,7 +203,8 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
   _came += data.length;
   if (!fine) _wrong = error;
   if (_wanted && _came > _wanted && _answer.statusCode == 206) _enough = YES;
-  BOOL stop = !fine || _enough;
+  if (_most && _came > _most) _wrong = _wrong ?: tooLong();
+  BOOL stop = _wrong || _enough;
   [_change unlock];
   if (stop) [task cancel];
 }
@@ -278,7 +290,8 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
   [self forget];
   return fine;
 }
-- (BOOL)open {
+- (BOOL)open { return [self begin] && [self fits]; }
+- (BOOL)begin {
   BOOL fine = [self ask:[NSString stringWithFormat:@"bytes=0-%d", BLOCK - 1] atMost:0];
   if (!fine && _status == 416 && !_cancelled) {  // an empty file has no ranges
     [self forget];
@@ -397,7 +410,8 @@ enum { PARTS = 64 };
   if (wrong) _error = wrong;
   return wrong ? nil : r;
 }
-- (BOOL)open {
+- (BOOL)open { return [self begin] && [self fits]; }
+- (BOOL)begin {
   AVAssetResourceLoadingRequest *r = [self ask:0 length:2 toEnd:NO info:YES];
   if (!r) return NO;
   if (r->_apxRedirect) return [self follow:r->_apxRedirect];
@@ -420,6 +434,7 @@ enum { PARTS = 64 };
 }
 - (BOOL)follow:(NSURLRequest *)to {
   ApxMediaSource *other = ApxMediaSourceOf(to.URL, @{@"AVURLAssetHTTPHeaderFieldsKey" : to.allHTTPHeaderFields ?: @{}}, nil);
+  other->_most = _most;
   @synchronized(self) {
     if (_cancelled) {
       _error = cancelled(_url);

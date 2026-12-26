@@ -78,6 +78,13 @@ static AVAssetImageGenerator *generator(AVAsset *a) {
   return g;
 }
 
+@interface Heard : NSObject <AVPlayerItemOutputPullDelegate>
+@property int changes;
+@end
+@implementation Heard
+- (void)outputMediaDataWillChange:(AVPlayerItemOutput *)sender { _changes++; }
+@end
+
 void check_failures(void) {  // number n is at 0.08 + n / 25
   Flaky *loader;
   // The samples behind a key picture cannot be had once: what lies before that place is still found.
@@ -133,5 +140,53 @@ void check_failures(void) {  // number n is at 0.08 + n / 25
   [p.currentItem addOutput:v];
   CVPixelBufferRef b = [v copyPixelBufferForItemTime:kCMTimeZero itemTimeForDisplay:NULL];
   INT(b ? number_of_buffer(b) : -2, 0);
+  CVPixelBufferRelease(b);
+
+  // Only an output looks at it, and its delegate is to say when there is something: a seek whose read fails is tried again without anybody asking.
+  a = flaky(spread(NO), &loader);
+  p = [AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:a]];
+  WAIT(p.currentItem.status == AVPlayerItemStatusReadyToPlay);
+  v = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey : @((uint32_t)'BGRA')}];
+  [p.currentItem addOutput:v];
+  b = NULL;
+  WAIT([v hasNewPixelBufferForItemTime:at(0.1)]);
+  b = [v copyPixelBufferForItemTime:at(0.1) itemTimeForDisplay:NULL];
+  CVPixelBufferRelease(b);
+  Heard *heard = [Heard new];
+  [v setDelegate:heard queue:dispatch_get_main_queue()];
+  loader.fails = 1;
+  int failed = loader.failed;
+  [p seekToTime:at(1.69) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+  WAIT(loader.failed == failed + 1);
+  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  [v requestNotificationOfMediaDataChangeWithAdvanceInterval:0];
+  WAIT(heard.changes);
+  b = [v copyPixelBufferForItemTime:at(1.69) itemTimeForDisplay:NULL];
+  INT(b ? number_of_buffer(b) : -2, 40);
+  CVPixelBufferRelease(b);
+
+  // What cannot be decoded up to the end of the film: the picture from before the seek is not the one of the new place.
+  NSMutableData *half = [[NSData dataWithContentsOfURL:clip(@"pieces.mp4")] mutableCopy];
+  uint8_t *bytes = half.mutableBytes;
+  int fragment = 0;
+  for (NSUInteger at = 0, n; at + 8 <= half.length; at += n) {
+    n = get(bytes, at);
+    if (!memcmp(bytes + at + 4, "mdat", 4) && ++fragment == 2) memset(bytes + at + 8, 0xff, n - 8);
+  }
+  a = flaky(half, &loader);
+  p = [AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:a]];
+  WAIT(p.currentItem.status == AVPlayerItemStatusReadyToPlay);
+  v = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey : @((uint32_t)'BGRA')}];
+  [p.currentItem addOutput:v];
+  WAIT([v hasNewPixelBufferForItemTime:at(0.1)]);
+  b = [v copyPixelBufferForItemTime:at(0.1) itemTimeForDisplay:NULL];
+  CVPixelBufferRelease(b);
+  [p seekToTime:at(1.69) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+  for (int i = 0; i < 50; i++) {
+    b = [v copyPixelBufferForItemTime:at(1.69) itemTimeForDisplay:NULL];
+    INT(b ? number_of_buffer(b) : -2, -2);
+    if (b) break;
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+  }
   CVPixelBufferRelease(b);
 }

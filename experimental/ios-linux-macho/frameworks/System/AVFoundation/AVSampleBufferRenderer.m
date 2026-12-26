@@ -92,6 +92,7 @@ static id newBase(CMTime time, double rate) {
   dispatch_queue_t _queue;
   dispatch_block_t _block;
   BOOL _asked;
+  unsigned _number;  // of what is asked for: a call that is on its way to an earlier block's queue is not for the present one
 }
 - (instancetype)initWithReady:(BOOL (^)(void))ready {
   if ((self = [super init])) _ready = ready;
@@ -101,6 +102,8 @@ static id newBase(CMTime time, double rate) {
   @synchronized(self) {
     _queue = queue;
     _block = [block copy];
+    _number++;
+    _asked = NO;
   }
   [self kick];
 }
@@ -108,25 +111,30 @@ static id newBase(CMTime time, double rate) {
   @synchronized(self) {
     _queue = nil;
     _block = nil;
+    _number++;
+    _asked = NO;
   }
 }
 - (void)kick {
   if (!_ready()) return;
   dispatch_queue_t queue;
+  unsigned number;
   @synchronized(self) {
     if (!_block || _asked) return;
     _asked = YES;
     queue = _queue;
+    number = _number;
   }
   dispatch_async(queue, ^{
     dispatch_block_t block;
     @synchronized(self) {
+      if (number != self->_number) return;
       block = self->_block;
     }
-    if (block) block();
+    block();
     @synchronized(self) {
+      if (number != self->_number) return;
       self->_asked = NO;
-      if (!self->_block) return;
     }
     // UNDOCUMENTED: how soon it is called again when it left without having filled the queue. An app that waits for data itself is not to be called all the time.
     if (self->_ready()) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC), queue, ^{ [self kick]; });
@@ -177,12 +185,15 @@ static const double ALIVE = 1;  // seconds: a stream whose last picture is not o
   NSUInteger _round;                            // another one after each flush
   NSMutableArray<NSNumber *> *_owed;            // the times of what the decoder has and has not given back
   double _came;                                 // when the last sample did, on apx_now()'s clock
-  unsigned _seenIn;                             // the drawing before which it was told of _now
+  ApxSamplePicture *_offered;                   // to the clock of the screen, before the drawing _offeredAt
+  unsigned _offeredAt;
   AVVideoPerformanceMetrics *_metrics;
   id _format;                                   // the worker's, as the next one
   VTDecompressionSessionRef _session;
+  NSMutableSet<ApxSamplePicture *> *_inside;    // what the session has; the worker's
   dispatch_queue_t _worker;
   ApxSampleClock *_clock;
+  NSLock *_passes;                              // one pass at a time, from the look at the clock to the next alarm
   ApxSampleRequest *_request;
   id _control;                                  // the layer's timebase
   __weak AVSampleBufferRenderSynchronizer *_synchronizer;
@@ -209,6 +220,8 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
   _queue = [NSMutableArray array];
   _ready = [NSMutableArray array];
   _owed = [NSMutableArray array];
+  _inside = [NSMutableSet set];
+  _passes = [NSLock new];
   _metrics = [AVVideoPerformanceMetrics new];
   _worker = dispatch_queue_create("apksim.samples.pictures", NULL);
   __weak AVSampleBufferVideoRenderer *weak = self;
@@ -263,7 +276,7 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
 }
 - (BOOL)hasSufficientMediaDataForReliablePlaybackStart {  // UNDOCUMENTED: how much that is
   [_change lock];
-  BOOL enough = _now || _ready.count > 0;
+  BOOL enough = (_now && _now->_round == _round) || _ready.count > 0;  // after a flush the old picture may still be seen
   [_change unlock];
   return enough;
 }
@@ -346,6 +359,7 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
 }
 - (void)flush { [self flushWithRemovalOfDisplayedImage:NO completionHandler:nil]; }
 - (void)flushWithRemovalOfDisplayedImage:(BOOL)remove completionHandler:(void (^)(void))done {
+  [_passes lock];
   [_change lock];
   _round++;
   [_queue removeAllObjects];
@@ -356,6 +370,7 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
   [_change broadcast];
   [_change unlock];
   [_clock aim:NAN];
+  [_passes unlock];
   [self _apxNeedsFlush:NO];
   [self _apxStatus:AVQueuedSampleBufferRenderingStatusUnknown error:nil];
   if (remove) [self _apxTell:YES];
@@ -422,6 +437,7 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
   _session = NULL;
   [_change unlock];
   CFRelease(old);
+  [_inside removeAllObjects];  // nobody hears of these any more
 }
 - (void)_apxFinish:(NSUInteger)round {
   [_change lock];
@@ -435,9 +451,11 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
   [_change unlock];
 }
 static void came(void *me, void *context, OSStatus status, VTDecodeInfoFlags flags, CVImageBufferRef pixels, CMTime at, CMTime length) {
-  ApxSamplePicture *p = CFBridgingRelease(context);
+  ApxSamplePicture *p = (__bridge ApxSamplePicture *)context;
+  AVSampleBufferVideoRenderer *r = (__bridge AVSampleBufferVideoRenderer *)me;
+  [r->_inside removeObject:p];
   p->_pixels = (__bridge id)pixels;
-  [(__bridge AVSampleBufferVideoRenderer *)me _apxGot:p status:status];
+  [r _apxGot:p status:status];
 }
 static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pixels) {
   CGSize s = format ? CMVideoFormatDescriptionGetPresentationDimensions(format, true, false) : CGSizeZero;
@@ -492,7 +510,8 @@ static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pix
   [_change lock];
   if (round == _round) [_owed addObject:@(p->_at)];
   [_change unlock];
-  VTDecompressionSessionDecodeFrame(_session, b, p->_hidden ? kVTDecodeFrame_DoNotOutputFrame : 0, (void *)CFBridgingRetain(p), NULL);
+  [_inside addObject:p];
+  VTDecompressionSessionDecodeFrame(_session, b, p->_hidden ? kVTDecodeFrame_DoNotOutputFrame : 0, (__bridge void *)p, NULL);
   if (_session && marked(b, kCMSampleBufferAttachmentKey_DrainAfterDecoding)) VTDecompressionSessionFinishDelayedFrames(_session);
 }
 - (void)_apxGot:(ApxSamplePicture *)p status:(OSStatus)status {
@@ -527,6 +546,7 @@ static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pix
 }
 // Time has passed, or a picture is there: finds what is to be seen now, and the next alarm. Any thread.
 - (void)_apxPass {
+  [_passes lock];
   double now = _clock.now, rate = _clock.rate;
   if (rate < 0) apx_gap("AVSampleBufferVideoRenderer: a timebase that runs backwards");
   [_change lock];
@@ -543,6 +563,7 @@ static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pix
   [_change broadcast];
   [_change unlock];
   [_clock aim:next];
+  [_passes unlock];
   [self _apxWork];
   if (other) [self _apxTell:NO];
 }
@@ -654,10 +675,21 @@ int ApxSampleLayersState(unsigned render) {
   int state = 0;
   for (AVSampleBufferDisplayLayer *l in gLayers.allObjects) {
     AVSampleBufferVideoRenderer *r = l->_renderer;
-    l->_clocked = visible(l) && alive(r);
+    BOOL was = l->_clocked, there = visible(l), gone, other = news(r);
+    l->_clocked = there && alive(r);
+    if (!was && !l->_clocked) continue;
+    [r->_change lock];
+    gone = !r->_now && r->_drawn;
+    if (gone) r->_drawn = nil;  // nothing is drawn for it, so nobody else says it
+    [r->_change unlock];
+    // The clock leaves it: what it has not brought to the screen yet, as the last picture of all, is a change like any other from now on.
+    if (gone || (there && !l->_clocked && other)) ApxLayerDidChange(l, nil, nil);
     if (!l->_clocked) continue;
-    BOOL draw = news(r) && r->_seenIn != render + 1;  // once: what a drawing left out, nobody sees
-    if (draw) r->_seenIn = render + 1;
+    // Until the next drawing; what that left out, nobody sees. This is also called by those who do not draw.
+    [r->_change lock];
+    if (r->_offered != r->_now) r->_offered = r->_now, r->_offeredAt = render;
+    BOOL draw = r->_now != r->_drawn && r->_offeredAt == render;
+    [r->_change unlock];
     state = MAX(state, draw ? 2 : 1);
   }
   return state;
@@ -671,7 +703,8 @@ BOOL ApxSampleLayersWork(void) {  // time stands, and a picture that counts for 
     AVSampleBufferVideoRenderer *r = l->_renderer;
     if (r->_clock.rate || !visible(l)) continue;
     [r->_change lock];
-    BOOL works = r->_working || r->_owed.count;
+    // What a decoder keeps back counts only when nothing follows it, so that it is told to give it; else it does so when time goes on.
+    BOOL works = r->_working || (r->_owed.count && !r->_queue.count && r->_ready.count < AHEAD);
     [r->_change unlock];
     if (works) return YES;
   }
@@ -741,13 +774,13 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   return first ? MAX(0, last->_until - MAX(isnan(now) ? -INFINITY : now, first->_from)) : 0;
 }
 - (void)_apxPass {
-  double now = _clock.now, next = NAN;
-  @synchronized(self) {
+  @synchronized(self) {  // up to the next alarm, as another pass may know of more sounds
+    double now = _clock.now, next = NAN;
     while (_sounds.count && _sounds[0]->_until <= now) [_sounds removeObjectAtIndex:0];
     if (_sounds.count) next = MAX(MIN(_sounds[0]->_until, INFINITY), _sounds.lastObject->_until - REFILL);
     if (next <= now) next = _sounds.count ? _sounds.lastObject->_until : NAN;
+    [_clock aim:next];
   }
-  [_clock aim:next];
   [_request kick];
 }
 - (BOOL)isReadyForMoreMediaData {
@@ -847,6 +880,7 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   ApxSampleClock *_clock;
   float _rate;  // what the app asked for; guarded by self, as all that follows
   BOOL _waits;  // for media data, before that rate is taken
+  NSRecursiveLock *_sets;  // from the choice of a rate until the timebase has it; observers of the timebase run in it
   NSMutableArray<id<AVQueuedSampleBufferRendering>> *_renderers;
   NSMutableArray<ApxSampleLeaving *> *_leaving;
   NSMutableArray<ApxTimeObserver *> *_observers;
@@ -855,6 +889,7 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
 }
 - (instancetype)init {
   if (!(self = [super init])) return nil;
+  _sets = [NSRecursiveLock new];
   _renderers = [NSMutableArray array];
   _leaving = [NSMutableArray array];
   _observers = [NSMutableArray array];
@@ -886,6 +921,7 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVSampleBufferRenderSynchronizer setRate:time:]: the time must be greater than or equal to zero, or invalid"];
   CMTimebaseRef base = (__bridge CMTimebaseRef)_base;
   BOOL other, waits;
+  [_sets lock];
   @synchronized(self) {
     other = rate != _rate;
     _rate = rate;
@@ -902,6 +938,7 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   } else {
     CMTimebaseSetRate(base, rate);
   }
+  [_sets unlock];
   if (other) [self _apxTellRate];
 }
 - (void)_apxTellRate {  // UNDOCUMENTED: on which thread, and that a rate that waits for data is told at once
@@ -913,12 +950,15 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
 }
 void ApxSampleMoreSufficient(AVSampleBufferRenderSynchronizer *s) {
   float rate;
+  BOOL now;
+  [s->_sets lock];
   @synchronized(s) {
-    if (!s->_waits || ![s _apxEnough]) return;
-    s->_waits = NO;
+    now = s->_waits && [s _apxEnough];
+    if (now) s->_waits = NO;
     rate = s->_rate;
   }
-  CMTimebaseSetRate((__bridge CMTimebaseRef)s->_base, rate);
+  if (now) CMTimebaseSetRate((__bridge CMTimebaseRef)s->_base, rate);
+  [s->_sets unlock];
 }
 
 // ---- Renderers ----
@@ -968,8 +1008,9 @@ static id<ApxSampleRenderer> plain(id<AVQueuedSampleBufferRendering> r) {  // a 
   o->_queue = queue ?: dispatch_get_main_queue();
   o->_next = NAN;
   @synchronized(self) {
+    o->_since = _clock.now;  // what lies before that was not crossed while it was there
+    if (!_observers.count) _seen = o->_since;
     [_observers addObject:o];
-    _seen = _observers.count == 1 ? _clock.now : _seen;
   }
   if (o->_periodic) [o tell:self.currentTime];  // UNDOCUMENTED: once at the beginning, as AVPlayer does
   [self _apxTick:NO];
@@ -994,10 +1035,10 @@ static id<ApxSampleRenderer> plain(id<AVQueuedSampleBufferRendering> r) {  // a 
 }
 // changed: the time jumped, or the rate is another one.
 - (void)_apxTick:(BOOL)changed {
-  double now = _clock.now, rate = _clock.rate, next = INFINITY;
-  CMTime time = self.currentTime;
   NSMutableArray<ApxSampleLeaving *> *gone = [NSMutableArray array];
-  @synchronized(self) {
+  @synchronized(self) {  // from the look at the clock to the next alarm, so that none is overwritten by one who knows less
+    double now = _clock.now, rate = _clock.rate, next = INFINITY;
+    CMTime time = self.currentTime;
     if (_jumps && !changed) return;
     _jumps = NO;
     for (ApxSampleLeaving *l in [_leaving copy]) {
@@ -1016,18 +1057,20 @@ static id<ApxSampleRenderer> plain(id<AVQueuedSampleBufferRendering> r) {  // a 
         next = MIN(next, o->_next);
       }
       BOOL told = NO;
+      if (changed) o->_since = -INFINITY;
       for (NSNumber *n in o->_times) {
         double t = n.doubleValue;
-        if (!told && !changed && t > _seen + APX_NEAR && t <= now + APX_NEAR) [o tell:time], told = YES;
+        if (!told && !changed && t > MAX(_seen, o->_since) + APX_NEAR && t <= now + APX_NEAR) [o tell:time], told = YES;
         if (t > now + APX_NEAR) next = MIN(next, t);
       }
     }
     _seen = now;
+    [_clock aim:isinf(next) ? NAN : MAX(next, now + 0.01 * rate)];
   }
-  [_clock aim:isinf(next) ? NAN : MAX(next, now + 0.01 * rate)];
   for (ApxSampleLeaving *l in gone) {
     [l->_renderer _apxGoesTo:nil];
     if (l->_done) l->_done(YES);
   }
+  if (gone.count) ApxSampleMoreSufficient(self);  // it may have been the one that was waited for
 }
 @end

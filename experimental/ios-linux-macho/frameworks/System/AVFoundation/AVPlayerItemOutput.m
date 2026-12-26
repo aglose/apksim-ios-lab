@@ -51,8 +51,10 @@
 - (ApxFilmPicture *)_apxNew:(CMTime)time {
   AVPlayerItem *item = self._apxItem;
   if (!item || !CMTIME_IS_NUMERIC(time) || !item._apxReady) return nil;
+  // Asked before the picture is taken, as the right one may come between the two; then the next question gets it.
+  BOOL stale = [item._apxScreen stale:CMTimeGetSeconds(time)];
   ApxFilmPicture *p = [item._apxScreen pictureAt:CMTimeGetSeconds(time) patience:0];
-  if ([item._apxScreen stale:CMTimeGetSeconds(time)]) return nil;
+  if (stale) return nil;
   @synchronized(self) {
     return p == _given ? nil : p;
   }

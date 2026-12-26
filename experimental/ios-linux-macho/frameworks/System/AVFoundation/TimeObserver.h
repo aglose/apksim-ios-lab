@@ -14,6 +14,7 @@ static const double APX_BETWEEN = 0.01;  // the least time between two events, w
   void (^_boundary)(void);
   double _interval, _next;     // _next: the multiple of the interval that comes next; NAN when nobody has looked
   NSArray<NSNumber *> *_times;
+  double _since;               // boundaries before that are none for it: a synchronizer's
   CMTime _time;                // what it is told next
   int _pending, _removed;
 }

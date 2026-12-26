@@ -314,12 +314,26 @@ static void together(void) {
   CHECK(ticks.count >= 4);
   WAIT(sent > first);
   WAIT(showing(l) == 19);
+  // One that comes later hears of what is crossed from then on, however long nobody has looked.
+  __block int late = 0;
+  id far = [s addBoundaryTimeObserverForTimes:@[ [NSValue valueWithCMTime:at(1000)], [NSValue valueWithCMTime:at(secs(s.currentTime) + 0.3)] ] queue:NULL usingBlock:^{}];
+  [s removeTimeObserver:periodic];
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+  double added = secs(s.currentTime);
+  id later = [s addBoundaryTimeObserverForTimes:@[ [NSValue valueWithCMTime:at(added - 0.05)], [NSValue valueWithCMTime:at(added + 0.5)] ] queue:NULL usingBlock:^{
+    CHECK(secs(s.currentTime) >= added + 0.45);
+    late++;
+  }];
+  WAIT(late);
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  INT(late, 1);
+  [s removeTimeObserver:far];
+  [s removeTimeObserver:later];
   s.rate = 0;
   INT(rates, 2);
   double stands = secs(s.currentTime);
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
   CHECK(secs(s.currentTime) == stands);
-  [s removeTimeObserver:periodic];
   [s removeTimeObserver:edge];
   [NSNotificationCenter.defaultCenter removeObserver:told];
   [a stopRequestingMediaData];
@@ -359,6 +373,37 @@ static void together(void) {
   CHECK(s.rate == 1 && secs(s.currentTime) == 50);
   give(l, picture(77, 50, kCVPixelFormatType_32BGRA));
   WAIT(secs(s.currentTime) > 50);
+  // A picture from before a flush is still seen, but is nothing to begin with; and nobody waits for one who has left.
+  s.rate = 0;
+  WAIT(showing(l) == 77);
+  [l flush];
+  INT(showing(l), 77);
+  CHECK(!l.hasSufficientMediaDataForReliablePlaybackStart);
+  [s addRenderer:a];
+  [s setRate:1 time:at(60)];
+  give(l, picture(78, 60, kCVPixelFormatType_32BGRA));
+  WAIT(l.hasSufficientMediaDataForReliablePlaybackStart);
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  CHECK(secs(s.currentTime) == 60);
+  [s removeRenderer:a atTime:kCMTimeZero completionHandler:nil];
+  WAIT(secs(s.currentTime) > 60);
+  // Another block on another queue, while the first queue is busy: it runs there, and at once.
+  dispatch_queue_t busy = dispatch_queue_create("busy", NULL), other = dispatch_queue_create("other", NULL);
+  static char mark;
+  dispatch_queue_set_specific(other, &mark, &mark, NULL);
+  dispatch_suspend(busy);
+  __block int wrong = 0, right = 0;
+  [a requestMediaDataWhenReadyOnQueue:busy usingBlock:^{ wrong++; }];
+  [a stopRequestingMediaData];
+  [a requestMediaDataWhenReadyOnQueue:other usingBlock:^{
+    if (dispatch_get_specific(&mark)) right++;
+    else wrong++;
+  }];
+  WAIT(right);
+  dispatch_resume(busy);
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  INT(wrong, 0);
+  [a stopRequestingMediaData];
   CMTime host = CMClockGetTime(CMClockGetHostTimeClock());
   [s setRate:1 time:at(10) atHostTime:CMTimeAdd(host, at(5))];
   NEAR(secs(s.currentTime), 5, 0.2);
@@ -441,6 +486,27 @@ void check_samples(void) {
   [NSNotificationCenter.defaultCenter removeObserver:told];
   [l removeFromSuperlayer];
   CFRelease(t);
+}
+// For check.py: pictures at 0, 1 and 2.5 seconds, given at once, and nothing after them; after 8 seconds all is taken away.
+void ahead_page(CALayer *in) {
+  AVSampleBufferDisplayLayer *l = [AVSampleBufferDisplayLayer layer];
+  l.frame = CGRectMake(0, 0, 320, 192);
+  [in addSublayer:l];
+  CMTimebaseRef t = base(1);
+  l.controlTimebase = t;
+  give(l, picture(1, 0, kCVPixelFormatType_32BGRA));
+  give(l, picture(2, 1, kCVPixelFormatType_32BGRA));
+  give(l, picture(3, 2.5, kCVPixelFormatType_32BGRA));
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [l flushAndRemoveImage]; });
+}
+// A film whose time stands.
+void still_page(CALayer *in) {
+  AVSampleBufferDisplayLayer *l = [AVSampleBufferDisplayLayer layer];
+  l.frame = CGRectMake(0, 0, 320, 192);
+  [in addSublayer:l];
+  l.controlTimebase = base(0);
+  feed(@"numbers.mp4", l, 40);
+  WAIT(l.readyForDisplay);
 }
 // For check.py: a stream without an end, as a call has it, at (20, 60), 320 x 192.
 void samples_page(CALayer *in) {

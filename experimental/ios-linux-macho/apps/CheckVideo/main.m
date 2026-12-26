@@ -4,10 +4,12 @@
 #import <VideoToolbox/VideoToolbox.h>
 
 #define PARTS(X) X(generator) X(kinds) X(output) X(passthrough) X(pictures) X(sound) X(session) X(damaged) \
-  X(edges) X(gaps) X(sessions) X(open) X(cancel) X(asked) X(queue) X(failures) X(streams) X(buffers) X(samples) X(layer)
+  X(edges) X(gaps) X(sessions) X(open) X(cancel) X(asked) X(queue) X(failures) X(streams) X(hostile) X(growing) X(buffers) X(samples) X(layer)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 void samples_page(CALayer *in);
+void ahead_page(CALayer *in);
+void still_page(CALayer *in);
 
 static int gChecks, gFailed;
 void check_result(BOOL ok, const char *file, int line, NSString *what) {
@@ -118,15 +120,22 @@ void check_layer(void) {
     UIView *v = [[UIView alloc] initWithFrame:CGRectMake(20, 60, 320, 192)];
     v.clipsToBounds = YES;
     [_window.rootViewController.view addSubview:v];
-    if ([name isEqual:@"samples"]) {
-      samples_page(v.layer);
+    if ([@[ @"samples", @"ahead", @"still" ] containsObject:name]) {
+      if ([name isEqual:@"samples"]) samples_page(v.layer);
+      else if ([name isEqual:@"ahead"]) ahead_page(v.layer);
+      else still_page(v.layer);
       fprintf(stderr, "PAGE\n");
       return;
     }
     gFilm = [AVPlayerLayer playerLayerWithPlayer:[AVPlayer playerWithURL:[name containsString:@"://"] ? [NSURL URLWithString:name] : clip(name)]];
     gFilm.frame = CGRectMake(0, far ? 500 : 0, 320, 192);
     [v.layer addSublayer:gFilm];
-    WAIT(gFilm.readyForDisplay);
+    if ([name containsString:@"/bad/"]) {
+      WAIT(gFilm.player.currentItem.status == AVPlayerItemStatusFailed);
+      fprintf(stderr, "REFUSED\n");
+    } else {
+      WAIT(gFilm.readyForDisplay);
+    }
     fprintf(stderr, "PAGE\n");
     return;
   }

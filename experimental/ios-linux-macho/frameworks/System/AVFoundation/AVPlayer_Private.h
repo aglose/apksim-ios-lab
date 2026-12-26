@@ -7,6 +7,7 @@
 @class ApxMediaSource, ApxFilmScreen, ApxStream;
 
 NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why);  // in AVFoundationErrorDomain
+NSError *ApxMediaRaised(NSException *e);  // for the threads of its own, where nobody else would catch it: a bad film ends no app
 NSString *ApxMediaCode(uint32_t code);  // "avc1"
 void ApxOnMainNow(void (^block)(void));  // at once on the main thread, else as ApxOnMain does
 
@@ -82,6 +83,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (void)_apxDropScreen;                // when nobody plays it any more
 - (double)_apxStop;                    // where it stops in the direction that it goes in; INFINITY when it does not
 - (BOOL)_apxReady;
+- (BOOL)_apxCatchUp;                   // before it runs: YES when its place was gone from its stream, and it stands somewhere else now
 - (void)_apxPut:(double)place exactly:(CMTime)time;  // a jump; the main thread's
 - (void)_apxRun:(double)speed from:(double)when;     // 0: stops
 - (void)_apxSeek:(CMTime)time done:(void (^)(BOOL finished))done;
