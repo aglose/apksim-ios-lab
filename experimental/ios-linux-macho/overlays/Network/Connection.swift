@@ -4,7 +4,8 @@ import Darwin
 
 @_silgen_name("apx_nw_socket")
 private func nwSocket(_ host: UnsafePointer<CChar>, _ port: Int32, _ listener: Int32, _ datagram: Int32,
-                      _ reuse: Int32, _ version: Int32) -> Int32
+                      _ reuse: Int32, _ version: Int32,
+                      _ tune: @convention(c) (Int32, UnsafeRawPointer) -> Void, _ context: UnsafeRawPointer) -> Int32
 @_silgen_name("apx_nw_proxy") private func nwProxy(_ to: UnsafePointer<CChar>, _ host: UnsafeMutablePointer<CChar>, _ capacity: Int) -> Int32
 @_silgen_name("apx_nw_tunnel") private func nwTunnel(_ fd: Int32, _ host: UnsafePointer<CChar>, _ port: Int32, _ milliseconds: Int32) -> Int32
 @_silgen_name("apx_nw_error") private func nwError(_ fd: Int32) -> Int32
@@ -56,16 +57,23 @@ extension NWEndpoint {
         }
         let name = host.debugDescription
         guard !name.isEmpty && !name.utf8.contains(0) else { return -EINVAL }
+        func socket(_ host: UnsafePointer<CChar>, _ port: Int32, listener: Bool = false, datagram: Bool = false, reuse: Bool = false, version: Int32 = 0) -> Int32 {
+            withExtendedLifetime(p) {
+                nwSocket(host, port, listener ? 1 : 0, datagram ? 1 : 0, reuse ? 1 : 0, version, { fd, p in
+                    Unmanaged<NWParameters>.fromOpaque(p).takeUnretainedValue().tune(fd)
+                }, Unmanaged.passUnretained(p).toOpaque())
+            }
+        }
         if let tunnel, !p.datagram, !isService {
             var at = [CChar](repeating: 0, count: 256)
             let to = nwProxy(name, &at, at.count)
             if to != 0 {
                 tunnel.pointee = true
-                return to < 0 ? to : nwSocket(at, to, 0, 0, 0, 0)
+                return to < 0 ? to : socket(at, to)
             }
         }
-        return nwSocket(name, Int32(port.rawValue), listener ? 1 : 0, p.datagram ? 1 : 0,
-                        p.allowLocalEndpointReuse ? 1 : 0, p.version == .v6 ? 6 : p.version == .v4 ? 4 : 0)
+        return socket(name, Int32(port.rawValue), listener: listener, datagram: p.datagram, reuse: p.allowLocalEndpointReuse,
+                      version: p.version == .v6 ? 6 : p.version == .v4 ? 4 : 0)
     }
 }
 
@@ -321,7 +329,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     }
 
     private func ready() {
-        parameters.tune(fd)
+        if inbound { parameters.tune(fd) }
         currentPath = NWPath(online: true, local: .address(fd, peer: false), remote: .address(fd, peer: true))
         update(.ready)
         let early = early

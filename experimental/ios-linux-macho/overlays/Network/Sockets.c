@@ -23,8 +23,10 @@ static int nonblocking(int fd) {
   return fd;
 }
 
+// `tune` sets the options that have to stand before the connection: the first packet says some of them.
 // Listeners default to localhost, so testing an app cannot expose a port to other machines.
-int apx_nw_socket(const char *host, int port, int listener, int datagram, int reuse, int version) {
+int apx_nw_socket(const char *host, int port, int listener, int datagram, int reuse, int version,
+                  void (*tune)(int fd, const void *context), const void *context) {
   struct addrinfo *list, hint = {.ai_socktype = datagram ? SOCK_DGRAM : SOCK_STREAM,
                                 .ai_family = version == 6 || (!version && strchr(host, ':')) ? AF_INET6 : AF_INET};
   char service[12];
@@ -34,10 +36,11 @@ int apx_nw_socket(const char *host, int port, int listener, int datagram, int re
   if (fd >= 0) {
     if (reuse && setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse)) {
       fd = failed(fd);
-    } else if (listener) {
-      if (bind(fd, list->ai_addr, list->ai_addrlen) || listen(fd, SOMAXCONN)) fd = failed(fd);
-    } else if (connect(fd, list->ai_addr, list->ai_addrlen) && errno != EINPROGRESS) {
-      fd = failed(fd);
+    } else {
+      tune(fd, context);
+      int no = listener ? bind(fd, list->ai_addr, list->ai_addrlen) || listen(fd, SOMAXCONN)
+                        : connect(fd, list->ai_addr, list->ai_addrlen) && errno != EINPROGRESS;
+      if (no) fd = failed(fd);
     }
   }
   freeaddrinfo(list);
