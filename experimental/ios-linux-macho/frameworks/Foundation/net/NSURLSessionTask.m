@@ -39,7 +39,7 @@ static NSString *acceptLanguage(void) {
 
 // App Transport Security: whether Info.plist lets this http: URL load, or an https: one whose certificate only the app
 // itself accepts. Addresses, .local and names without a dot always may.
-static BOOL mayLoadInsecurely(NSURL *url) {
+static BOOL mayLoadInsecurely(NSURL *url, BOOL web) {
   NSString *host = url.host.lowercaseString;
   if (![host containsString:@"."] || [host hasSuffix:@".local"] || [host containsString:@":"]) return YES;
   if (![host rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789."].invertedSet].length) return YES;
@@ -53,6 +53,7 @@ static BOOL mayLoadInsecurely(NSURL *url) {
     return [allows boolValue];
   }
   // The narrower keys switch the wide one off.
+  if (web && ats[@"NSAllowsArbitraryLoadsInWebContent"]) return [ats[@"NSAllowsArbitraryLoadsInWebContent"] boolValue];
   if (ats[@"NSAllowsLocalNetworking"] || ats[@"NSAllowsArbitraryLoadsInWebContent"] || ats[@"NSAllowsArbitraryLoadsForMedia"]) return NO;
   return [ats[@"NSAllowsArbitraryLoads"] boolValue];
 }
@@ -1031,8 +1032,9 @@ static NSString *originOf(NSURL *u) {
   NSURL *url = request.URL;
   NSURLSessionConfiguration *config = [_session _apxConfig];
   BOOL secure = [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame, usable = NO, only = NO;
+  BOOL web = [NSURLProtocol propertyForKey:APXWebContent inRequest:request] != nil;
   if (!url.host.length) return APXURLError(NSURLErrorBadURL, url);
-  if (!secure && !mayLoadInsecurely(url)) {
+  if (!secure && !mayLoadInsecurely(url, web)) {
     NSLog(@"App Transport Security has blocked a cleartext HTTP connection to %@ since it is insecure. Use HTTPS instead or add this "
           @"domain to Exception Domains in your Info.plist.", url.host);
     return APXURLError(NSURLErrorAppTransportSecurityRequiresSecureConnection, url);
@@ -1102,7 +1104,7 @@ static NSString *originOf(NSURL *u) {
     char text[256];
     int code = [self _apxTransfer:&q stream:&s cancelled:&_cancelled text:text capacity:sizeof text];
     BOOL own = s.trust && code < NSURLErrorSecureConnectionFailed && code >= NSURLErrorServerCertificateNotYetValid;
-    if (own && !mayLoadInsecurely(url)) {
+    if (own && !mayLoadInsecurely(url, web)) {
       NSLog(@"App Transport Security does not let the app itself accept the certificate of %@: that takes an exception in Info.plist.", url.host);
     } else if (own && !_cancelled) {
       // A certificate that the system does not trust. Nothing has been sent, and the delegate may accept it.

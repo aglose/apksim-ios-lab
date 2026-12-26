@@ -1,7 +1,7 @@
 # The Linux iOS runner. Build from the repository's root:
 #   docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
 # Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl` and
-# `plugin-video` are plugins.
+# `plugin-video` and `plugin-web` are plugins.
 # The Mach-O half (frameworks and test apps) is cross-compiled on the build machine's own CPU; only the small ELF host is
 # compiled for arm64, so an x86_64 machine emulates little.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS tools
@@ -136,6 +136,48 @@ RUN ldd -r /plugins/video/lib/libapxvideo.so > /tmp/ldd 2>&1 && cat /tmp/ldd && 
 
 FROM scratch AS plugin-video
 COPY --from=video-checked /plugins/ /
+
+# WPE WebKit in a process of its own, with its own C library: webengine/README.md. The engine is for the processor of the machine that builds it, also when
+# the runner is emulated there, as it would be too slow otherwise: --build-arg WEB_ARCH=arm64 or amd64 is for another one. The packages (150 MB, their
+# versions and SHA-256 in packages.lock) are a layer that only the lock changes.
+#   docker buildx build --platform linux/arm64 --load --target plugin-web -t apksim-ios-plugin-web -f experimental/ios-linux-macho/Dockerfile .
+FROM tools AS web-packages
+ARG BUILDARCH
+ARG WEB_ARCH=$BUILDARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY experimental/ios-linux-macho/webengine/packages.py experimental/ios-linux-macho/webengine/packages.lock webengine/
+RUN python3 webengine/packages.py fetch "$WEB_ARCH" /debs
+
+FROM web-packages AS web-files
+ARG BUILDARCH
+ARG WEB_ARCH=$BUILDARCH
+COPY experimental/ios-linux-macho/webengine/ webengine/
+COPY experimental/ios-linux-macho/plugins/web/ plugins/web/
+RUN python3 webengine/bundle.py sysroot "$WEB_ARCH" /debs /tmp/sysroot && sh webengine/build.sh "$WEB_ARCH" /tmp/sysroot /tmp/built \
+    && python3 webengine/bundle.py plugin "$WEB_ARCH" /debs /tmp/built /plugins/web && mv /tmp/built/probe /probe && rm -rf /tmp/sysroot /tmp/built
+COPY LICENSE /plugins/web/LICENSES/apksim.txt
+
+# It draws a page here, beside a system whose C library is older than its own: all it needs is in its folder, but for the fonts, which are the runner's.
+FROM tools AS web-checked
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-inter fonts-dejavu-core fonts-droid-fallback fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/*
+ARG BUILDARCH
+ARG WEB_ARCH=$BUILDARCH
+COPY --from=web-files /plugins/ /plugins/
+COPY experimental/ios-linux-macho/webengine/ webengine/
+RUN if [ "$WEB_ARCH" = "$BUILDARCH" ]; then APKSIM_WEB_PLUGIN=/plugins/web python3 webengine/tests/protocol.py page values messages requests; \
+    else echo "for $WEB_ARCH: not run here"; fi
+
+# All of its tests, for CI: docker buildx build --target web-tests ...
+FROM web-checked AS web-tests
+RUN apt-get update && apt-get install -y --no-install-recommends libclang-rt-18-dev libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY --from=web-files /probe /probe
+RUN cd webengine && export APKSIM_WEB_PLUGIN=/plugins/web APXWEB_PROBE=/probe APXWEB_CLIENT=/client_test SAN="-std=gnu11 -Wall -Wextra -Werror -g -O1" \
+    && clang-18 $SAN -fsanitize=address,undefined -fno-sanitize-recover=all -o /client_test tests/client_test.c client.c \
+    && clang-18 $SAN -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -o /fuzz tests/fuzz.c \
+    && python3 tests/protocol.py && python3 tests/sandbox.py && python3 tests/hostile.py client 40 && python3 tests/hostile.py helper 10 && /fuzz -max_total_time=30 -max_len=600 -verbosity=0
+
+FROM scratch AS plugin-web
+COPY --from=web-checked /plugins/ /
 
 FROM runtime AS runner
 COPY --from=host /src/experimental/ios-linux-macho/build/apksim-ios-linux /opt/apksim-ios-linux/

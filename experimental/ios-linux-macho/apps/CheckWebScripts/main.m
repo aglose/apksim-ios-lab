@@ -64,12 +64,13 @@ void wait_for(BOOL (^good)(void)) {
   _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 300, 400) configuration:configuration];
   _web.navigationDelegate = self;
   NSString *page = @"<html><head><title>A page</title></head><body><p>Its text</p></body></html>";
-  // What needs no script does not load the engine.
+  // What needs no script does not load JavaScriptCore, and with the plugin `web` nothing does: the page's own process runs them.
+  BOOL engine = getenv("APKSIM_IOS_PLUGINS") != NULL;
   [self load:page];
   CHECK([[self value:@"document.title"] isEqual:@"A page"] && !objc_getClass("JSContext"));
 
   // Values.
-  CHECK([[self value:@"1 + 1"] isEqual:@2] && objc_getClass("JSContext") && [[self value:@"document.title + '!'"] isEqual:@"A page!"]);
+  CHECK([[self value:@"1 + 1"] isEqual:@2] && !objc_getClass("JSContext") == engine && [[self value:@"document.title + '!'"] isEqual:@"A page!"]);
   CHECK([[self value:@"({a: [1, 'b', null]})"] isEqual:(@{@"a": @[@1, @"b", NSNull.null]})] && ![self value:@"undefined"] && [self value:@"null"] == NSNull.null);
   CHECK([[self value:@"var kept = 5; kept"] isEqual:@5] && [[self value:@"window.kept + 1"] isEqual:@6]);
   NSError *error = [self value:@"\nnowhere()"];
@@ -80,7 +81,8 @@ void wait_for(BOOL (^good)(void)) {
   // What is known of the page, and what is not.
   CHECK([[self value:@"[location.host, location.pathname, location.search, location.hash, location.origin].join(' ')"] isEqual:@"example.com:8080 /dir/page.html ?q=1 #top https://example.com:8080"]);
   CHECK([[self value:@"document.body.innerText.trim() + innerWidth + (document.body.scrollHeight > 0) + document.readyState"] isEqual:@"Its text300truecomplete"]);
-  for (NSString *script in @[@"document.querySelector('p')", @"document.body.style.color = 'red'", @"localStorage.setItem('a', 'b')"]) {
+  if (engine) CHECK([[self value:@"document.querySelector('p').innerText"] isEqual:@"Its text"]);
+  else for (NSString *script in @[@"document.querySelector('p')", @"document.body.style.color = 'red'", @"localStorage.setItem('a', 'b')"]) {
     error = [self value:script];
     CHECK([error isKindOfClass:[NSError class]] && [[error.userInfo[@"WKJavaScriptExceptionMessage"] description] containsString:@"no page engine"]);
   }
@@ -113,7 +115,7 @@ void wait_for(BOOL (^good)(void)) {
   [self load:page];
   wait_for(^{ return (BOOL)(self->_said.count >= 5); });
   NSArray *messages = [_said filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH 'app'"]];
-  CHECK([messages isEqual:(@[@"app start loading", @"app end Its text", @"app ready", @"app load undefined"])]);  // and a new page has new variables
+  CHECK([messages isEqual:(@[@"app start loading", @"app ready", @"app end Its text", @"app load undefined"])]);  // and a new page has new variables
   CHECK([[self value:@"typeof mine + shared"] isEqual:@"undefined1"] && [[self value:@"mine + typeof shared + typeof webkit.messageHandlers.app" world:own] isEqual:@"2undefinedundefined"]);
   [self value:@"webkit.messageHandlers.ask.postMessage('x').then(v => globalThis.answer = v); webkit.messageHandlers.ask.postMessage('bad').catch(e => globalThis.no = e.message); 0" world:own];
   wait_for(^{ return [[self value:@"globalThis.no !== undefined" world:own] boolValue]; });

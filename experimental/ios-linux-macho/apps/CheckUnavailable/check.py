@@ -3,7 +3,7 @@ GAPS = {
     "BackgroundTasks: no background scheduler",
     "OSLog: no unified log store",
     "CoreSpotlight: no search index",
-    "AuthenticationServices: no browser session",
+    'web pages (the plugin "web" is not there: PLUGINS.md)',
     "AuthenticationServices: no credential providers",
 }
 

@@ -1,10 +1,14 @@
 #import <AuthenticationServices/AuthenticationServices.h>
+#import <WebKit/WebKit.h>
 #import "ApxSystem_Private.h"
 #import "Passkeys_Private.h"
 
 NSErrorDomain const ASWebAuthenticationSessionErrorDomain = @"com.apple.AuthenticationServices.WebAuthenticationSession";
 NSErrorDomain const ASAuthorizationErrorDomain = @"com.apple.AuthenticationServices.AuthorizationError";
 
+@interface ASWebAuthenticationSessionCallback ()
+- (BOOL)_apxIs:(NSURL *)url;
+@end
 @implementation ASWebAuthenticationSessionCallback {
   NSString *_scheme, *_host, *_path;
 }
@@ -19,30 +23,123 @@ NSErrorDomain const ASAuthorizationErrorDomain = @"com.apple.AuthenticationServi
   callback->_path = [path copy];
   return callback;
 }
+- (BOOL)matchesURL:(NSURL *)url { return [self _apxIs:url]; }
+- (BOOL)_apxIs:(NSURL *)url {
+  if (!_scheme.length || !url.scheme || [url.scheme caseInsensitiveCompare:_scheme]) return NO;
+  if (!_host) return YES;
+  NSString *path = [_path hasPrefix:@"/"] ? _path : [@"/" stringByAppendingString:_path ?: @""];
+  return url.host && ![url.host caseInsensitiveCompare:_host] && [url.path.length ? url.path : @"/" isEqual:path];
+}
+@end
+
+// The sheet with the page. It goes to the address that the callback names and no further.
+@interface APXSignInPage : UIViewController <WKNavigationDelegate>
+@property (nonatomic, copy) void (^ended)(NSURL *_Nullable);  // nil: Cancel
+@property (nonatomic) ASWebAuthenticationSessionCallback *callback;
+@property (nonatomic) NSURLRequest *request;
+@property (nonatomic) BOOL alone;
+@end
+@implementation APXSignInPage
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  WKWebView *web = ApxBrowserView(self.view.bounds, _alone);
+  web.navigationDelegate = self;
+  __weak APXSignInPage *weak = self;
+  ApxPlaceholder(self, _request.URL.host ?: @"", @"Cancel", web, nil, ^{ [weak _apxEnd:nil]; });
+  [web loadRequest:_request];
+}
+- (void)viewDidDisappear:(BOOL)animated {  // also when a finger drags the sheet away
+  [super viewDidDisappear:animated];
+  if (self.isBeingDismissed) [self _apxEnd:nil];
+}
+- (void)_apxEnd:(NSURL *)url {
+  void (^ended)(NSURL *) = _ended;
+  _ended = nil;
+  if (ended) ended(url);
+}
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+  BOOL here = action.targetFrame.mainFrame && [_callback _apxIs:action.request.URL];
+  decide(here ? WKNavigationActionPolicyCancel : WKNavigationActionPolicyAllow);
+  if (here) [self _apxEnd:action.request.URL];
+}
+// A page with several frames can go there without the engine being sure which frame it is; that it was the main one shows when nobody has the scheme.
+- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+  NSURL *url = error.userInfo[NSURLErrorFailingURLErrorKey];
+  if ([_callback _apxIs:url]) [self _apxEnd:url];
+}
 @end
 
 @implementation ASWebAuthenticationSession {
   ASWebAuthenticationSessionCompletionHandler _completion;
+  ASWebAuthenticationSessionCallback *_callback;
+  NSURL *_url;
+  BOOL _runs;
+  APXSignInPage *_page;
 }
 - (instancetype)initWithURL:(NSURL *)url callbackURLScheme:(NSString *)scheme completionHandler:(ASWebAuthenticationSessionCompletionHandler)handler {
-  if ((self = [super init])) _completion = [handler copy];
-  return self;
+  return [self initWithURL:url callback:[ASWebAuthenticationSessionCallback callbackWithCustomScheme:scheme] completionHandler:handler];
 }
 - (instancetype)initWithURL:(NSURL *)url callback:(ASWebAuthenticationSessionCallback *)callback completionHandler:(ASWebAuthenticationSessionCompletionHandler)handler {
-  return [self initWithURL:url callbackURLScheme:nil completionHandler:handler];
+  NSString *scheme = url.scheme.lowercaseString;
+  if (![scheme isEqual:@"http"] && ![scheme isEqual:@"https"])
+    [NSException raise:NSInvalidArgumentException format:@"The specified URL has an unsupported scheme. Only HTTP and HTTPS URLs are supported."];
+  if ((self = [super init])) {
+    _url = [url copy];
+    _callback = callback;
+    _completion = [handler copy];
+  }
+  return self;
 }
-- (BOOL)canStart { return NO; }
-- (BOOL)start {
-  apx_gap("AuthenticationServices: no browser session");
-  [self cancel];
-  return NO;
-}
-- (void)cancel {
+- (BOOL)canStart { @synchronized (self) { return apx_web_there() && _completion && !_runs; } }
+- (void)_apxEnd:(NSURL *)url code:(NSInteger)code {
   ASWebAuthenticationSessionCompletionHandler handler;
-  @synchronized (self) { handler = _completion; _completion = nil; }
-  if (handler) ApxOnMain(^{ handler(nil, [NSError errorWithDomain:ASWebAuthenticationSessionErrorDomain
-                                                            code:ASWebAuthenticationSessionErrorCodeCanceledLogin userInfo:nil]); });
+  APXSignInPage *page;
+  @synchronized (self) { handler = _completion; _completion = nil; page = _page; _page = nil; }
+  page.ended = nil;
+  if (page || handler) ApxOnMain(^{
+    if (page) ApxDismiss(page);
+    if (handler) handler(url, url ? nil : [NSError errorWithDomain:ASWebAuthenticationSessionErrorDomain code:code userInfo:nil]);
+  });
 }
+- (BOOL)start {
+  if (!apx_web_there()) {
+    apx_web_missing();
+    [self cancel];
+    return NO;
+  }
+  @synchronized (self) {
+    if (_runs || !_completion) return NO;
+    _runs = YES;
+  }
+  id<ASWebAuthenticationPresentationContextProviding> provider = _presentationContextProvider;
+  UIWindow *window = [provider presentationAnchorForWebAuthenticationSession:self];
+  UIViewController *from = window.rootViewController;
+  while (from.presentedViewController) from = from.presentedViewController;
+  if (!from) {
+    [self _apxEnd:nil code:provider ? ASWebAuthenticationSessionErrorCodePresentationContextInvalid : ASWebAuthenticationSessionErrorCodePresentationContextNotProvided];
+    return NO;
+  }
+  BOOL alone = _prefersEphemeralWebBrowserSession;
+  void (^show)(void) = ^{  // the session is kept by what is on the screen
+    APXSignInPage *page = [APXSignInPage new];
+    @synchronized (self) {
+      if (!self->_completion) return;
+      self->_page = page;
+    }
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:self->_url];
+    r.allHTTPHeaderFields = self.additionalHeaderFields;
+    page.request = r;
+    page.callback = self->_callback;
+    page.alone = alone;
+    page.ended = ^(NSURL *url) { [self _apxEnd:url code:ASWebAuthenticationSessionErrorCodeCanceledLogin]; };
+    [from presentViewController:page animated:YES completion:nil];
+  };
+  if (alone) ApxOnMain(show);
+  else ApxSystemAlert([NSString stringWithFormat:@"“%@” Wants to Use “%@” to Sign In", ApxAppName(), _url.host], @"This allows the app and website to share information about you.", @[@"Cancel", @"Continue"],
+                      ^(NSInteger index) { if (index == 1) show(); else [self cancel]; });
+  return YES;
+}
+- (void)cancel { [self _apxEnd:nil code:ASWebAuthenticationSessionErrorCodeCanceledLogin]; }
 @end
 
 @implementation ASPasswordCredential

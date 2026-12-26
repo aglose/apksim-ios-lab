@@ -1,9 +1,9 @@
 #ifndef APX_WEBKIT_H
 #define APX_WEBKIT_H
 #import <UIKit/UIKit.h>
-// A web view without a browser engine: it loads documents and tells its delegates as WebKit does, and shows their text
-// with links. Style sheets, scripts of the page, images and forms are not there. The app's own scripts run, with the little of a document that
-// is known: its title, text, source and size.
+// With the plugin `web`, pages are WPE WebKit's (webengine/README.md). Without it a web view loads documents and tells its delegates as WebKit does,
+// and shows their text with links: style sheets, scripts of the page, images and forms are not there, and the app's own scripts run with the little of
+// a document that is known: its title, text, source and size.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const WKErrorDomain;
 typedef NS_ENUM(NSInteger, WKErrorCode) {
@@ -22,22 +22,37 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
   WKErrorNavigationAppBoundDomain,
   WKErrorJavaScriptAppBoundDomain,
 };
-@class WKWebView, WKUserContentController;
+@class WKWebView, WKUserContentController, WKHTTPCookieStore, WKSecurityOrigin;
 NS_SWIFT_UI_ACTOR
 @interface WKPreferences : NSObject
+@property (nonatomic, getter=isFraudulentWebsiteWarningEnabled) BOOL fraudulentWebsiteWarningEnabled;
+@property (nonatomic) BOOL shouldPrintBackgrounds;
+@property (nonatomic, getter=isTextInteractionEnabled) BOOL textInteractionEnabled;
+@property (nonatomic, getter=isSiteSpecificQuirksModeEnabled) BOOL siteSpecificQuirksModeEnabled;
+@property (nonatomic, getter=isElementFullscreenEnabled) BOOL elementFullscreenEnabled;
 @property (nonatomic) CGFloat minimumFontSize;
 @property (nonatomic) BOOL javaScriptEnabled;
 @property (nonatomic) BOOL javaScriptCanOpenWindowsAutomatically;
 @end
+typedef NS_ENUM(NSInteger, WKContentMode) { WKContentModeRecommended, WKContentModeMobile, WKContentModeDesktop };
 NS_SWIFT_UI_ACTOR
 @interface WKWebpagePreferences : NSObject
+@property (nonatomic) WKContentMode preferredContentMode;
+@property (nonatomic, getter=isLockdownModeEnabled) BOOL lockdownModeEnabled;
 @property (nonatomic) BOOL allowsContentJavaScript;
 @end
 NS_SWIFT_UI_ACTOR
 @interface WKProcessPool : NSObject
 @end
 NS_SWIFT_UI_ACTOR
+@protocol WKHTTPCookieStoreObserver <NSObject>
+@optional
+- (void)cookiesDidChangeInCookieStore:(WKHTTPCookieStore *)cookieStore;
+@end
+NS_SWIFT_UI_ACTOR
 @interface WKHTTPCookieStore : NSObject
+- (void)addObserver:(id<WKHTTPCookieStoreObserver>)observer;  // weak
+- (void)removeObserver:(id<WKHTTPCookieStoreObserver>)observer;
 - (void)getAllCookies:(void (^)(NSArray<NSHTTPCookie *> *))completionHandler;
 - (void)setCookie:(NSHTTPCookie *)cookie completionHandler:(nullable void (^)(void))completionHandler;
 - (void)deleteCookie:(NSHTTPCookie *)cookie completionHandler:(nullable void (^)(void))completionHandler;
@@ -95,7 +110,14 @@ NS_SWIFT_UI_ACTOR
                 inContentWorld:(WKContentWorld *)contentWorld;
 @end
 NS_SWIFT_UI_ACTOR
+@interface WKSecurityOrigin : NSObject
+@property (nonatomic, readonly, copy) NSString *protocol;
+@property (nonatomic, readonly, copy) NSString *host;
+@property (nonatomic, readonly) NSInteger port;  // 0: the usual one of the protocol
+@end
+NS_SWIFT_UI_ACTOR
 @interface WKFrameInfo : NSObject <NSCopying>
+@property (nonatomic, readonly) WKSecurityOrigin *securityOrigin;
 @property (nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
 @property (nonatomic, readonly, copy) NSURLRequest *request;
 @property (nonatomic, readonly, weak, nullable) WKWebView *webView;
@@ -119,7 +141,7 @@ NS_SWIFT_UI_ACTOR
 - (void)userContentController:(WKUserContentController *)userContentController
       didReceiveScriptMessage:(WKScriptMessage *)message;
 @end
-// Rules for what a page may load beside itself. Such things are not loaded here at all, so that lists change nothing.
+// Rules for what a page may load beside itself. Without an engine such things are not loaded at all; with one, a list is a gap.
 NS_SWIFT_UI_ACTOR
 @interface WKContentRuleList : NSObject
 @property (nonatomic, readonly, copy) NSString *identifier;
@@ -215,6 +237,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, readonly, copy, nullable) WKFrameInfo *targetFrame;
 @property (nonatomic, readonly) WKNavigationType navigationType;
 @property (nonatomic, readonly, copy) NSURLRequest *request;
+@property (nonatomic, readonly) BOOL shouldPerformDownload;
 @end
 NS_SWIFT_UI_ACTOR
 @interface WKNavigationResponse : NSObject
@@ -259,6 +282,7 @@ NS_SWIFT_UI_ACTOR
 @end
 NS_SWIFT_UI_ACTOR
 @interface WKWindowFeatures : NSObject
+@property (nullable, nonatomic, readonly) NSNumber *menuBarVisibility, *statusBarVisibility, *toolbarsVisibility, *allowsResizing, *x, *y, *width, *height;
 @end
 NS_SWIFT_UI_ACTOR
 @protocol WKUIDelegate <NSObject>
@@ -276,6 +300,27 @@ NS_SWIFT_UI_ACTOR
     runJavaScriptConfirmPanelWithMessage:(NSString *)message
                         initiatedByFrame:(WKFrameInfo *)frame
                        completionHandler:(void (^)(BOOL result))completionHandler;
+- (void)webView:(WKWebView *)webView
+    runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt
+                              defaultText:(nullable NSString *)defaultText
+                         initiatedByFrame:(WKFrameInfo *)frame
+                        completionHandler:(void (^)(NSString *_Nullable result))completionHandler;
+@end
+NS_SWIFT_UI_ACTOR
+@interface WKSnapshotConfiguration : NSObject <NSCopying>
+@property (nonatomic) CGRect rect;  // null: all that can be seen
+@property (nullable, nonatomic, copy) NSNumber *snapshotWidth;
+@property (nonatomic) BOOL afterScreenUpdates;
+@end
+NS_SWIFT_UI_ACTOR
+@interface WKFindConfiguration : NSObject <NSCopying>
+@property (nonatomic) BOOL backwards;
+@property (nonatomic) BOOL caseSensitive;
+@property (nonatomic) BOOL wraps;
+@end
+NS_SWIFT_UI_ACTOR
+@interface WKFindResult : NSObject <NSCopying>
+@property (nonatomic, readonly) BOOL matchFound;
 @end
 NS_SWIFT_UI_ACTOR
 @interface WKBackForwardListItem : NSObject
@@ -328,6 +373,18 @@ NS_SWIFT_UI_ACTOR
                     inFrame:(nullable WKFrameInfo *)frame
              inContentWorld:(WKContentWorld *)contentWorld
           completionHandler:(void (^_Nullable)(id _Nullable_result, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
+- (void)takeSnapshotWithConfiguration:(nullable WKSnapshotConfiguration *)snapshotConfiguration
+                    completionHandler:(void (^)(UIImage *_Nullable snapshotImage, NSError *_Nullable error))completionHandler NS_SWIFT_ASYNC_NAME(takeSnapshot(configuration:));
+- (void)findString:(NSString *)string
+    withConfiguration:(nullable WKFindConfiguration *)configuration
+    completionHandler:(void (^)(WKFindResult *result))completionHandler NS_SWIFT_NAME(find(_:configuration:completionHandler:));
+- (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request response:(NSURLResponse *)response responseData:(NSData *)data;
+- (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request responseHTMLString:(NSString *)string;
+- (WKNavigation *)loadFileRequest:(NSURLRequest *)request allowingReadAccessToURL:(NSURL *)readAccessURL;
+@property (nonatomic, getter=isInspectable) BOOL inspectable;
+@property (nonatomic) CGFloat pageZoom;
+@property (nullable, nonatomic, copy) NSString *mediaType;
+@property (null_resettable, nonatomic, copy) UIColor *underPageBackgroundColor;
 @property (nonatomic) BOOL allowsBackForwardNavigationGestures;
 @property (nullable, nonatomic, copy) NSString *customUserAgent;
 @property (nonatomic) BOOL allowsLinkPreview;

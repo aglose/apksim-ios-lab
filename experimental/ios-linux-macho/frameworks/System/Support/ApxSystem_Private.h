@@ -49,6 +49,9 @@ void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *but
 // below it `content`, or a text in the middle.
 void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
                     void (^press)(void));
+@class WKWebView;
+// A page as Safari shows it to an app (WebKit/WebEngine.m): the app's own web views and Safari know nothing of each other's cookies. `alone`: nor the last such page.
+WKWebView *ApxBrowserView(CGRect frame, BOOL alone);
 // Dismisses it if it is presented.
 void ApxDismiss(UIViewController *vc);
 

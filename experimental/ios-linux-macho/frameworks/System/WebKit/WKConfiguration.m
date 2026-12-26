@@ -1,4 +1,4 @@
-#import "WebKit_Private.h"
+#import "WebEngine_Private.h"
 
 NSErrorDomain const WKErrorDomain = @"WKErrorDomain";
 NSString *const WKWebsiteDataTypeDiskCache = @"WKWebsiteDataTypeDiskCache",
@@ -26,7 +26,7 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
 
 @implementation WKPreferences
 - (instancetype)init {
-  if ((self = [super init])) _javaScriptEnabled = YES;
+  if ((self = [super init])) _javaScriptEnabled = _fraudulentWebsiteWarningEnabled = _textInteractionEnabled = _siteSpecificQuirksModeEnabled = YES;
   return self;
 }
 @end
@@ -37,60 +37,6 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
 }
 @end
 @implementation WKProcessPool
-@end
-@implementation WKHTTPCookieStore  // pages are loaded with NSURLSession, so its cookies are theirs
-- (void)getAllCookies:(void (^)(NSArray<NSHTTPCookie *> *))completion {
-  NSArray *all = NSHTTPCookieStorage.sharedHTTPCookieStorage.cookies ?: @[];
-  ApxOnMain(^{ completion(all); });
-}
-- (void)setCookie:(NSHTTPCookie *)cookie completionHandler:(void (^)(void))completion {
-  [NSHTTPCookieStorage.sharedHTTPCookieStorage setCookie:cookie];
-  if (completion) ApxOnMain(completion);
-}
-- (void)deleteCookie:(NSHTTPCookie *)cookie completionHandler:(void (^)(void))completion {
-  [NSHTTPCookieStorage.sharedHTTPCookieStorage deleteCookie:cookie];
-  if (completion) ApxOnMain(completion);
-}
-@end
-@implementation WKWebsiteDataRecord
-@end
-@implementation WKWebsiteDataStore
-+ (WKWebsiteDataStore *)defaultDataStore {
-  static WKWebsiteDataStore *shared;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    shared = [self new];
-    shared->_persistent = YES;
-  });
-  return shared;
-}
-+ (WKWebsiteDataStore *)nonPersistentDataStore { return [self new]; }
-- (instancetype)init {
-  if ((self = [super init])) _httpCookieStore = [WKHTTPCookieStore new];
-  return self;
-}
-+ (NSSet *)allWebsiteDataTypes {
-  return [NSSet setWithObjects:WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeCookies,
-                               WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeSessionStorage,
-                               WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeFileSystem, WKWebsiteDataTypeHashSalt,
-                               WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeMediaKeys,
-                               WKWebsiteDataTypeOfflineWebApplicationCache, WKWebsiteDataTypeSearchFieldRecentSearches,
-                               WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeWebSQLDatabases, nil];
-}
-- (void)fetchDataRecordsOfTypes:(NSSet *)types
-              completionHandler:(void (^)(NSArray<WKWebsiteDataRecord *> *))completion {
-  ApxOnMain(^{ completion(@[]); });
-}
-- (void)removeDataOfTypes:(NSSet *)types
-           forDataRecords:(NSArray *)records
-        completionHandler:(void (^)(void))completion {
-  ApxOnMain(completion);
-}
-- (void)removeDataOfTypes:(NSSet *)types modifiedSince:(NSDate *)date completionHandler:(void (^)(void))completion {
-  if ([types containsObject:WKWebsiteDataTypeCookies])
-    [NSHTTPCookieStorage.sharedHTTPCookieStorage removeCookiesSinceDate:date];
-  ApxOnMain(completion);
-}
 @end
 @implementation WKContentWorld
 + (WKContentWorld *)worldWithName:(NSString *)name {
@@ -150,12 +96,25 @@ NSString *const WKWebsiteDataTypeFetchCache = @"WKWebsiteDataTypeFetchCache",
     _scripts = [NSMutableArray array];
     _handlers = [NSMutableDictionary dictionary];
     _ruleLists = [NSMutableSet set];
+    __apxPages = [NSHashTable weakObjectsHashTable];
   }
   return self;
 }
 - (NSArray *)userScripts { return [_scripts copy]; }
-- (void)addUserScript:(WKUserScript *)script { [_scripts addObject:script]; }
-- (void)removeAllUserScripts { [_scripts removeAllObjects]; }
+- (void)_apxHandlersChanged { for (APXWebPage *p in __apxPages.allObjects) [p handlersChanged]; }
+- (void)addUserScript:(WKUserScript *)script {
+  [_scripts addObject:script];
+  for (APXWebPage *p in __apxPages.allObjects) [p scriptsChanged];
+}
+- (void)removeAllUserScripts {
+  [_scripts removeAllObjects];
+  for (APXWebPage *p in __apxPages.allObjects) [p scriptsChanged];
+}
+- (NSArray<NSArray *> *)_apxAllHandlers {
+  NSMutableArray *all = [NSMutableArray array];
+  [_handlers enumerateKeysAndObjectsUsingBlock:^(NSArray *key, NSArray *handler, BOOL *stop) { [all addObject:@[key[1], [key[0] nonretainedObjectValue], handler[1]]]; }];
+  return all;
+}
 static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue valueWithNonretainedObject:world], name]; }
 - (id)_apxHandler:(NSString *)name world:(WKContentWorld *)world replies:(BOOL *)replies {
   NSArray *handler = _handlers[handler_key(name, world)];
@@ -168,6 +127,7 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
     [NSException raise:NSInvalidArgumentException
                 format:@"Attempt to add script message handler with name '%@' when one already exists.", name];
   _handlers[key] = @[handler, @(replies)];
+  [self _apxHandlersChanged];
 }
 - (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)handler name:(NSString *)name {
   [self _apxAdd:handler replies:NO world:WKContentWorld.pageWorld name:name];
@@ -179,16 +139,27 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
   [self _apxAdd:handler replies:YES world:world name:name];
 }
 - (void)removeScriptMessageHandlerForName:(NSString *)name { [self removeScriptMessageHandlerForName:name contentWorld:WKContentWorld.pageWorld]; }
-- (void)removeScriptMessageHandlerForName:(NSString *)name contentWorld:(WKContentWorld *)world { [_handlers removeObjectForKey:handler_key(name, world)]; }
+- (void)removeScriptMessageHandlerForName:(NSString *)name contentWorld:(WKContentWorld *)world {
+  [_handlers removeObjectForKey:handler_key(name, world)];
+  [self _apxHandlersChanged];
+}
 - (void)removeAllScriptMessageHandlersFromContentWorld:(WKContentWorld *)world {
   for (NSArray *key in _handlers.allKeys) if ([key[0] nonretainedObjectValue] == world) [_handlers removeObjectForKey:key];
+  [self _apxHandlersChanged];
 }
-- (void)removeAllScriptMessageHandlers { [_handlers removeAllObjects]; }
-- (void)addContentRuleList:(WKContentRuleList *)list { [_ruleLists addObject:list]; }
+- (void)removeAllScriptMessageHandlers {
+  [_handlers removeAllObjects];
+  [self _apxHandlersChanged];
+}
+- (void)addContentRuleList:(WKContentRuleList *)list {
+  if (APXWebEngine.there) apx_gap("WKWebView: content rule lists");
+  [_ruleLists addObject:list];
+}
 - (void)removeContentRuleList:(WKContentRuleList *)list { [_ruleLists removeObject:list]; }
 - (void)removeAllContentRuleLists { [_ruleLists removeAllObjects]; }
 @end
 @implementation APXSchemeTask {
+  void (^_steps)(NSURLResponse *, NSData *, NSError *, BOOL);
   void (^_finished)(NSURLResponse *, NSData *, NSError *);
   NSURLResponse *_response;
   NSMutableData *_data;
@@ -203,6 +174,13 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
   }
   return self;
 }
+- (instancetype)initWithRequest:(NSURLRequest *)request steps:(void (^)(NSURLResponse *, NSData *, NSError *, BOOL))steps {
+  if ((self = [super init])) {
+    _request = [request copy];
+    _steps = [steps copy];
+  }
+  return self;
+}
 // UNDOCUMENTED which exception it is.
 - (BOOL)_apxRuns:(BOOL)needsResponse {
   if (_state == ApxTaskAbandoned) return NO;
@@ -213,14 +191,19 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
 }
 - (void)_apxEnd:(NSError *)error {
   _state = ApxTaskDone;
+  if (_steps) {
+    _steps(nil, nil, error, YES);
+    _steps = nil;
+    return;
+  }
   void (^finished)(NSURLResponse *, NSData *, NSError *) = _finished;
   _finished = nil;
   NSURLResponse *response = _response;
   NSData *data = _data;
   ApxOnMain(^{ finished(error ? nil : response, data, error); });
 }
-- (void)didReceiveResponse:(NSURLResponse *)response { @synchronized(self) { if ([self _apxRuns:NO]) _response = [response copy]; } }
-- (void)didReceiveData:(NSData *)data { @synchronized(self) { if ([self _apxRuns:YES] && data) [_data appendData:data]; } }
+- (void)didReceiveResponse:(NSURLResponse *)response { @synchronized(self) { if ([self _apxRuns:NO]) { if (_steps && !_response) _steps(response, nil, nil, NO); _response = [response copy]; } } }
+- (void)didReceiveData:(NSData *)data { @synchronized(self) { if ([self _apxRuns:YES] && data) { if (_steps) _steps(nil, data, nil, NO); else [_data appendData:data]; } } }
 - (void)didFinish { @synchronized(self) { if ([self _apxRuns:YES]) [self _apxEnd:nil]; } }
 - (void)didFailWithError:(NSError *)error {
   @synchronized(self) {
@@ -232,6 +215,7 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
     if (_state != ApxTaskRuns) return NO;
     _state = ApxTaskStopped;
     _finished = nil;
+    _steps = nil;
     return YES;
   }
 }
@@ -239,6 +223,7 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
   @synchronized(self) {
     if (_state == ApxTaskRuns) _state = ApxTaskAbandoned;
     _finished = nil;
+    _steps = nil;
   }
 }
 @end
@@ -254,6 +239,7 @@ static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0
   if (!_schemes) _schemes = [NSMutableDictionary dictionary];
   _schemes[scheme] = handler;
 }
+- (NSArray<NSString *> *)_apxSchemes { return [_schemes.allKeys valueForKey:@"lowercaseString"] ?: @[]; }
 - (id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)scheme { return scheme ? _schemes[scheme] : nil; }
 - (instancetype)init {
   if ((self = [super init])) {
@@ -283,10 +269,57 @@ static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0
   c.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
   c.dataDetectorTypes = _dataDetectorTypes;
   c->_schemes = [_schemes mutableCopy];
+  c._apxOpener = self._apxOpener;
   return c;
 }
 @end
 
+@implementation WKSecurityOrigin
++ (WKSecurityOrigin *)_apxOriginOf:(NSString *)address {
+  WKSecurityOrigin *o = [self new];
+  NSURL *url = [NSURL URLWithString:address];
+  NSString *scheme = url.scheme.lowercaseString;
+  BOOL named = url.host.length || [scheme isEqual:@"file"];  // data: and about: have none
+  o->_protocol = named ? scheme : @"";
+  o->_host = named ? url.host.lowercaseString ?: @"" : @"";
+  NSInteger port = url.port.integerValue;
+  o->_port = !named || ([scheme isEqual:@"http"] && port == 80) || ([scheme isEqual:@"https"] && port == 443) ? 0 : port;
+  return o;
+}
+- (NSString *)description { return [NSString stringWithFormat:@"<%@: %p; protocol = %@; host = %@; port = %ld>", self.class, self, _protocol, _host, (long)_port]; }
+@end
+@implementation WKSnapshotConfiguration
+- (instancetype)init {
+  if ((self = [super init])) {
+    _rect = CGRectNull;
+    _afterScreenUpdates = YES;
+  }
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  WKSnapshotConfiguration *c = [[self class] new];
+  c.rect = _rect;
+  c.snapshotWidth = _snapshotWidth;
+  c.afterScreenUpdates = _afterScreenUpdates;
+  return c;
+}
+@end
+@implementation WKFindConfiguration
+- (instancetype)init {
+  if ((self = [super init])) _wraps = YES;
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  WKFindConfiguration *c = [[self class] new];
+  c.backwards = _backwards;
+  c.caseSensitive = _caseSensitive;
+  c.wraps = _wraps;
+  return c;
+}
+@end
+@implementation WKFindResult
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
 @implementation WKFrameInfo
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end

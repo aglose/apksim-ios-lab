@@ -48,7 +48,7 @@ NSString *const SFExtensionMessageKey = @"message", *const SFExtensionProfileKey
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
-  WKWebView *web = [[WKWebView alloc] initWithFrame:self.view.bounds];
+  WKWebView *web = ApxBrowserView(self.view.bounds, NO);
   web.navigationDelegate = self;
   NSString *const buttons[] = {@"Done", @"Close", @"Cancel"};
   __weak SFSafariViewController *weak = self;
@@ -66,6 +66,9 @@ NSString *const SFExtensionMessageKey = @"message", *const SFExtensionProfileKey
   _loaded = YES;
   if ([_delegate respondsToSelector:@selector(safariViewController:didCompleteInitialLoad:)])
     [_delegate safariViewController:self didCompleteInitialLoad:success];
+}
+- (void)webView:(WKWebView *)web didReceiveServerRedirectForProvisionalNavigation:(WKNavigation *)navigation {
+  if (!_loaded && [_delegate respondsToSelector:@selector(safariViewController:initialLoadDidRedirectToURL:)]) [_delegate safariViewController:self initialLoadDidRedirectToURL:web.URL];
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation { [self _apxLoaded:YES]; }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {

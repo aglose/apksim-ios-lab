@@ -53,6 +53,20 @@ jobs:
           path: plugins
           if-no-files-found: error
 
+  # The plugin with the web engine (experimental/ios-linux-macho/webengine/README.md) and all tests of its program; `plugins` runs CheckWeb with it.
+  plugin-web:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker buildx build --target web-tests -f experimental/ios-linux-macho/Dockerfile .
+      - run: docker buildx build --output type=tar,dest=plugin-web.tar --target plugin-web -f experimental/ios-linux-macho/Dockerfile .
+      - uses: actions/upload-artifact@v4  # as a tar: an artifact does not keep which files are programs
+        with:
+          name: ios-linux-plugin-web
+          path: plugin-web.tar
+          if-no-files-found: error
+
   # The plugin with FFmpeg's decoders, fuzzed with the sanitizers. HEVC and VP9 are in it for the tests only.
   # No artifact: anybody could take the decoders from there, and whether to hand out patented formats is not this job's to decide.
   plugin-video:
@@ -126,9 +140,9 @@ jobs:
       - run: docker run apksim-ios-linux:test python3 tests/monkey.py -s 20 -j 4 --seed ${{ github.run_number }}
 
   plugins:
-    needs: [image, plugin-opengl]
+    needs: [image, plugin-opengl, plugin-web]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -149,6 +163,13 @@ jobs:
           -f experimental/ios-linux-macho/Dockerfile . &&
           docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=video -e APKSIM_TEST_VIDEO=1 apksim-ios-linux:test
           python3 tests/run.py CheckVideo
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-plugin-web
+      - name: Web pages through the plugin
+        run: |
+          mkdir web && tar xf plugin-web.tar -C web
+          docker run -v "$PWD/web:/web:ro" -e APKSIM_WEB_PLUGIN=/web/web -e APKSIM_TEST_WEB=1 apksim-ios-linux:test python3 tests/run.py CheckWeb
 
   emulated:
     runs-on: ubuntu-24.04

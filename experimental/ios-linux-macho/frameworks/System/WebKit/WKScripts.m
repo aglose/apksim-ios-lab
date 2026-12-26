@@ -192,9 +192,10 @@ static id host_answer(WKWebView *view, NSString *question) {
 }
 - (void)start { [self _apxRun:WKUserScriptInjectionTimeAtDocumentStart]; }
 - (void)end {
+  void (^fire)(NSString *) = ^(NSString *event) { for (JSContext *context in [self->_insides copy]) [[self->_insides objectForKey:context] invokeMethod:@"fire" withArguments:@[event]]; };
+  fire(@"DOMContentLoaded");  // then the app's scripts for the end of the document: seen in the engine of the plugin `web`
   [self _apxRun:WKUserScriptInjectionTimeAtDocumentEnd];
-  for (NSString *event in @[@"DOMContentLoaded", @"load"])
-    for (JSContext *context in [_insides copy]) [[_insides objectForKey:context] invokeMethod:@"fire" withArguments:@[event]];
+  fire(@"load");
 }
 // An abandoned function is a cycle that only the engine's collector ends, and that runs when a script makes much. So while an answer is waited
 // for it runs now and then, ever more seldom.

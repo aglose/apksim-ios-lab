@@ -1,0 +1,838 @@
+// One page of the engine under one WKWebView: loads and their delegate calls in the documented order, the observable properties, the back-forward
+// list, scripts and their messages, dialogs, windows, pictures. What the engine only assumes about a frame is never told as the main frame or with
+// an origin (webengine/README.md, "Frames").
+#import "WebEngine_Private.h"
+#import "CGPrivate.h"
+
+@interface APXWebTrust : NSObject <NSURLSessionTaskDelegate>
+@property (nonatomic, weak) APXWebPage *page;
+@end
+@implementation APXWebTrust
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
+    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))completion {
+  ApxOnMain(^{
+    APXWebPage *page = self.page;
+    if (page) [page challenge:challenge completion:completion];
+    else completion(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+  });
+}
+@end
+
+// Where the pictures are shown, and what a finger touches.
+@interface APXWebSurface : UIView
+@property (nonatomic, weak) APXWebPage *page;
+@end
+
+static NSString *const clientWorld = @"apx/client";
+static NSString *name_of(WKContentWorld *world) {
+  if (world == WKContentWorld.defaultClientWorld) return clientWorld;
+  return world == WKContentWorld.pageWorld || !world ? @"" : [@"app/" stringByAppendingString:world.name ?: @""];
+}
+static WKContentWorld *world_of(NSString *name) {
+  if ([name isEqual:clientWorld]) return WKContentWorld.defaultClientWorld;
+  return name.length > 4 && [name hasPrefix:@"app/"] ? [WKContentWorld worldWithName:[name substringFromIndex:4]] : WKContentWorld.pageWorld;
+}
+// Nothing is allowed twice: a handler that is called again is a mistake of the app, as WebKit says itself.
+static void (^once(NSString *what, void (^done)(id)))(id) {
+  __block BOOL called = NO;
+  return ^(id answer) {
+    if (called) [NSException raise:NSInternalInconsistencyException format:@"Completion handler passed to %@ was called more than once", what];
+    called = YES;
+    done(answer);
+  };
+}
+
+static id only_nil(void) {  // NSNull is a value of its own here
+  static id none;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ none = [NSObject new]; });
+  return none;
+}
+
+typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere };
+
+@implementation APXWebPage {
+  APXWebEngine *_engine;
+  CGSize _size;
+  CGFloat _scale;
+  APXWebTrust *_trust;                 // under self
+  NSMutableDictionary<NSString *, id> *_answers;  // address to the last NSURLResponse or NSError of it; under self
+  WKNavigation *_expected;             // of a load that the app asked for and the engine has not begun
+  NSURLRequest *_expectedRequest;
+  WKNavigationType _expectedType;
+  WKNavigation *_navigation;           // of the main frame, now
+  ApxWebTold _told;
+  BOOL _failed, _ends;                 // _ends: the page is asked for its title before the delegate hears of the end
+  uint32_t _flags;                     // of the last STATE
+  NSMutableArray<NSArray *> *_later;  // messages that wait for that
+  WKNavigationAction *_windowAction;   // the one that a window is opened for
+  NSString *_provisional;              // the address of the load that has begun
+  BOOL _script, _closed;
+  BOOL _asked;                         // the app has loaded something, or a script has had its empty page
+  BOOL _has;                           // a page is there, or was
+  NSMutableArray *_waiting;            // what is to be done after that page
+}
+- (instancetype)initWithView:(WKWebView *)view {
+  if ((self = [super init])) {
+    _view = view;
+    _script = YES;
+    _answers = [NSMutableDictionary dictionary];
+    [self delegateChanged];
+    APXWebSurface *s = [APXWebSurface new];
+    s.page = self;
+    _surface = s;
+    [view.configuration.userContentController._apxPages addObject:self];
+  }
+  return self;
+}
+- (void)delegateChanged {
+  APXWebTrust *t = [APXWebTrust new];
+  t.page = self;
+  @synchronized(self) { _trust = t; }
+}
+- (id<NSURLSessionTaskDelegate>)trust { @synchronized(self) { return _trust; } }
+
+// ---- The engine's view ----
+- (void)_apxOpen {
+  if (_closed) return;
+  WKWebView *view = _view;
+  if (_number && _engine.runs) return;
+  WKWebViewConfiguration *c = view.configuration;
+  APXWebPage *opener = c._apxOpener;
+  c._apxOpener = nil;
+  _engine = [APXWebEngine engineOf:c.websiteDataStore schemes:c._apxSchemes];
+  _number = [_engine addPage:self];
+  ApxWebOut o = apxweb_begin(APXWEB_OPEN, _number, 0);
+  apxweb_put_u32(&o, opener && opener->_engine == _engine ? opener->_number : 0);
+  [_engine send:o];
+  [self changed];
+  [self scriptsChanged];
+  [self handlersChanged];
+  _size = CGSizeMake(-1, -1);
+  [self resize];
+}
+- (void)close {
+  _closed = YES;  // nothing opens it again: what waited for the empty page is told that there is none
+  NSArray *then = _waiting;
+  _waiting = nil;
+  for (void (^next)(void) in then) next();
+  if (_number) {
+    [_engine send:apxweb_begin(APXWEB_CLOSE, _number, 0)];
+    [_engine removePage:_number];
+  }
+  _number = 0;
+}
+- (void)_apxSend:(unsigned)op with:(void (^)(ApxWebOut *))fields {
+  if (_closed) return;
+  [self _apxOpen];
+  ApxWebOut o = apxweb_begin(op, _number, 0);
+  if (fields) fields(&o);
+  if (o.n - 4 > APXWEB_LIMIT) { apx_gap("WKWebView: more than 16 MB at once for a page"); free(o.p); return; }
+  [_engine send:o];
+}
+- (void)resize {
+  WKWebView *view = _view;
+  CGSize size = view.bounds.size;
+  CGFloat scale = UIScreen.mainScreen.scale;
+  _surface.frame = (CGRect){_surface.frame.origin, size};
+  if (!_number || (CGSizeEqualToSize(size, _size) && scale == _scale)) return;
+  _size = size;
+  _scale = scale;
+  [_engine size:size scale:scale of:_number];
+}
+- (void)changed {
+  if (!_number) return;
+  WKWebView *view = _view;
+  WKWebViewConfiguration *c = view.configuration;
+  NSString *agent = view.customUserAgent, *name = c.applicationNameForUserAgent;
+  if (!agent.length && name.length) agent = [NSString stringWithFormat:@"%@ %@", APXWebPhoneAgent(), name];
+  [self _apxSend:APXWEB_SETTINGS with:^(ApxWebOut *o) {
+    apxweb_put_u32(o, (self->_script && c.preferences.javaScriptEnabled ? APXWEB_SETTING_SCRIPT : 0) | (c.preferences.javaScriptCanOpenWindowsAutomatically ? APXWEB_SETTING_WINDOWS : 0) |
+                          (c.mediaTypesRequiringUserActionForPlayback == WKAudiovisualMediaTypeNone ? APXWEB_SETTING_MEDIA : 0));
+    APXWebPutString(o, agent);
+    apxweb_put_f64(o, c.preferences.minimumFontSize);
+  }];
+}
+- (void)handlersChanged {
+  if (!_number) return;
+  NSMutableArray *list = [NSMutableArray array];
+  for (NSArray *h in _view.configuration.userContentController._apxAllHandlers) [list addObjectsFromArray:@[h[0], name_of(h[1]), [h[2] boolValue] ? @"reply" : @""]];
+  [self _apxSend:APXWEB_HANDLERS with:^(ApxWebOut *o) { APXWebPutList(o, list); }];
+}
+// What a phone's pages find and this engine tells otherwise.
+static NSString *const phone = @"(() => { const say = (of, name, value) => Object.defineProperty(of, name, {get: () => value, configurable: true, enumerable: true}), n = Navigator.prototype;\n"
+    "say(n, 'platform', 'iPhone'); say(n, 'maxTouchPoints', 5); say(n, 'vendor', 'Apple Computer, Inc.'); delete n.serviceWorker })()";
+- (void)_apxScript:(NSString *)source world:(NSString *)world flags:(uint32_t)flags {
+  [self _apxSend:APXWEB_SCRIPT with:^(ApxWebOut *o) { APXWebPutString(o, world); apxweb_put_u32(o, flags); APXWebPutString(o, source); }];
+}
+- (void)scriptsChanged {
+  if (!_number) return;
+  [self _apxSend:APXWEB_SCRIPTS_CLEAR with:nil];
+  [self _apxScript:phone world:@"" flags:APXWEB_SCRIPT_ALL_FRAMES];
+  for (WKUserScript *s in _view.configuration.userContentController.userScripts)
+    [self _apxScript:s.source world:name_of(s._apxWorld)
+               flags:(s.injectionTime == WKUserScriptInjectionTimeAtDocumentEnd ? APXWEB_SCRIPT_AT_END : 0) | (s.forMainFrameOnly ? 0 : APXWEB_SCRIPT_ALL_FRAMES)];
+}
+
+// ---- Loads that the app asks for ----
+// A new view has an empty page for scripts. The engine has none before the first load, so it gets one, of which nobody hears.
+- (BOOL)blanks { return _waiting != nil; }
+- (void)_apxWithPage:(void (^)(void))then {
+  if (_waiting) { [_waiting addObject:then]; return; }
+  if (_asked) { then(); return; }
+  _asked = YES;
+  _waiting = [NSMutableArray arrayWithObject:then];
+  [self _apxSend:APXWEB_LOAD_DATA with:^(ApxWebOut *o) { for (NSString *s in @[@"", @"text/html", @"utf-8", @"about:blank"]) APXWebPutString(o, s); }];
+}
+- (void)_apxLoad:(void (^)(void))load {
+  if (_waiting) { [_waiting addObject:load]; return; }
+  _asked = YES;
+  load();
+}
+- (void)_apxBlank:(int)op number:(uint64_t)number in:(ApxWebIn *)in {
+  if (op == APXWEB_POLICY) { [self _apxDecide:number yes:YES page:0]; return; }
+  if (op == APXWEB_FRAME) { [self _apxPicture]; return; }
+  if (op != APXWEB_ENDED && (op != APXWEB_LOAD_STATE || apxweb_u32(in) != APXWEB_LOAD_FINISHED)) return;
+  NSArray *then = _waiting;
+  _waiting = nil;
+  _has = op != APXWEB_ENDED;
+  if (op == APXWEB_ENDED) [self _apxEnded];
+  for (void (^next)(void) in then) next();
+}
+- (WKNavigation *)_apxExpect:(NSURLRequest *)request type:(WKNavigationType)type {
+  [self _apxOpen];
+  _expectedRequest = request;
+  _expectedType = type;
+  WKWebView *view = _view;
+  view.URL = request.URL;
+  view.loading = YES;
+  view.estimatedProgress = 0.1;
+  return _expected = [WKNavigation new];
+}
+- (WKNavigation *)load:(NSURLRequest *)request reads:(NSURL *)folder {
+  WKNavigation *n = [self _apxExpect:request type:WKNavigationTypeOther];
+  [self _apxLoad:^{ [self _apxAsk:request reads:folder]; }];
+  return n;
+}
+// A load that fails before the engine is asked, with the calls of one that it begins.
+- (void)_apxNever:(NSError *)error {
+  WKNavigation *n = _expected;
+  _expected = nil;
+  _expectedRequest = nil;
+  if (_told != ApxWebNothing) [self _apxStopped];
+  _navigation = n;
+  ApxOnMain(^{
+    if (self->_navigation != n || self->_expected) return;
+    self->_told = ApxWebProvisional;
+    WKWebView *view = self->_view;
+    if ([view.navigationDelegate respondsToSelector:@selector(webView:didStartProvisionalNavigation:)]) [view.navigationDelegate webView:view didStartProvisionalNavigation:n];
+    [self _apxFail:error];
+  });
+}
+- (void)_apxAsk:(NSURLRequest *)request reads:(NSURL *)folder {
+  NSURL *url = request.URL;
+  if (url.isFileURL) {
+    NSString *path = [_engine folder:(folder ?: url.URLByDeletingLastPathComponent).path of:url.path];
+    BOOL there = path && [NSFileManager.defaultManager isReadableFileAtPath:url.path];
+    if (!there) {  // the engine shows an empty page for these, and a device tells what is wrong
+      [self _apxNever:APXWebError(NSURLErrorDomain, path ? NSURLErrorFileDoesNotExist : NSURLErrorNoPermissionsToReadFile, path ? @"The requested URL was not found on this server." : @"You do not have permission to access the requested resource.", url)];
+      return;
+    }
+    [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, path); }];
+  }
+  NSData *body = request.HTTPBody;
+  if (!body && request.HTTPBodyStream) apx_gap("WKWebView: loadRequest: with a HTTPBodyStream");
+  [self _apxSend:APXWEB_LOAD with:^(ApxWebOut *o) {
+    APXWebPutString(o, request.HTTPMethod ?: @"GET");
+    APXWebPutString(o, url ? url.absoluteString : @"about:blank");
+    NSMutableArray *headers = [NSMutableArray array];
+    [request.allHTTPHeaderFields enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSString *value, BOOL *stop) { [headers addObjectsFromArray:@[name, value]]; }];
+    APXWebPutList(o, headers);
+    apxweb_put_bytes(o, body.bytes, body.length);
+  }];
+}
+- (WKNavigation *)load:(NSData *)data type:(NSString *)type encoding:(NSString *)encoding base:(NSURL *)base {
+  WKNavigation *n = [self _apxExpect:[NSURLRequest requestWithURL:base] type:WKNavigationTypeOther];
+  [self _apxLoad:^{ [self _apxAsk:data type:type encoding:encoding base:base]; }];
+  return n;
+}
+- (void)_apxAsk:(NSData *)data type:(NSString *)type encoding:(NSString *)encoding base:(NSURL *)base {
+  if (base.isFileURL) {  // UNDOCUMENTED, and what apps count on: files beside the page
+    NSString *path = [_engine folder:base.hasDirectoryPath ? base.path : base.URLByDeletingLastPathComponent.path of:base.path];
+    if (path) [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, path); }];
+  }
+  [self _apxSend:APXWEB_LOAD_DATA with:^(ApxWebOut *o) {
+    apxweb_put_bytes(o, data.bytes, data.length);
+    APXWebPutString(o, type); APXWebPutString(o, encoding); APXWebPutString(o, base.absoluteString);
+  }];
+}
+- (WKNavigation *)go:(WKBackForwardListItem *)item {
+  WKBackForwardList *list = _view.backForwardList;
+  NSUInteger at = [list.items indexOfObjectIdenticalTo:item];
+  if (at == NSNotFound || !_number) return nil;
+  int32_t steps = (int32_t)((NSInteger)at - list.index);
+  if (!steps) return [self reload:NO];
+  WKNavigation *n = [self _apxExpect:[NSURLRequest requestWithURL:item.URL] type:WKNavigationTypeBackForward];
+  [self _apxSend:APXWEB_GO with:^(ApxWebOut *o) { apxweb_put_u32(o, (uint32_t)steps); }];
+  return n;
+}
+- (WKNavigation *)reload:(BOOL)fromOrigin {
+  if (!_number || !_view.URL) return nil;
+  WKNavigation *n = [self _apxExpect:[NSURLRequest requestWithURL:_view.URL] type:WKNavigationTypeReload];
+  [self _apxSend:APXWEB_RELOAD with:^(ApxWebOut *o) { apxweb_put_u32(o, fromOrigin); }];
+  return n;
+}
+- (void)stop {
+  if (!_number) return;
+  if (_expected) {  // the engine may not have heard of it: there is no start to report an end of
+    _expected = nil;
+    _expectedRequest = nil;
+    [self _apxIdle];
+  }
+  [self _apxSend:APXWEB_STOP with:nil];
+}
+
+// ---- What the engine tells ----
+- (void)answered:(NSURLResponse *)response error:(NSError *)error url:(NSString *)url {
+  @synchronized(self) {
+    if (_answers.count > 200) [_answers removeAllObjects];  // only what is asked about in a moment matters
+    _answers[url] = response ?: error;
+  }
+}
+- (id)_apxAnswerOf:(NSString *)url { @synchronized(self) { return _answers[url]; } }
+// Ends the wait for the title, if there is one, and what has waited for it goes on in its order.
+- (void)_apxGoOn {
+  if (!_ends) return;
+  _ends = NO;
+  [self _apxFinished];
+  while (!_ends && _later.count) {
+    NSArray *next = _later.firstObject;
+    [_later removeObjectAtIndex:0];
+    NSData *fields = next[2];
+    ApxWebIn in = {fields.bytes, (const uint8_t *)fields.bytes + fields.length, false};
+    [self said:[next[0] intValue] number:[next[1] unsignedLongLongValue] in:&in];
+  }
+}
+- (void)said:(int)op number:(uint64_t)number in:(ApxWebIn *)in {
+  if (_waiting) { [self _apxBlank:op number:number in:in]; return; }
+  if (_ends) {
+    uint32_t kind = 0;
+    if (op == APXWEB_POLICY) memcpy(&kind, in->at, 4);
+    // Then the page's process does not answer before this is
+    if (op == APXWEB_DIALOG || op == APXWEB_ENDED || kind == APXWEB_POLICY_OPEN) [self _apxGoOn];
+    else if (op != APXWEB_FRAME) {
+      NSData *fields = [NSData dataWithBytes:in->at length:(size_t)(in->end - in->at)];
+      if (!_later) _later = [NSMutableArray array];
+      [_later addObject:@[@(op), @(number), fields]];
+      return;
+    }
+  }
+  switch (op) {
+    case APXWEB_STATE: [self _apxState:in]; break;
+    case APXWEB_LOAD_STATE: { uint32_t what = apxweb_u32(in); [self _apxLoad:what url:APXWebString(in)]; break; }
+    case APXWEB_FAILED: [self _apxFailed:in]; break;
+    case APXWEB_POLICY: [self _apxPolicy:number in:in]; break;
+    case APXWEB_MESSAGE: [self _apxMessage:number in:in]; break;
+    case APXWEB_DIALOG: [self _apxDialog:number in:in]; break;
+    case APXWEB_FRAME: [self _apxPicture]; break;
+    case APXWEB_CLOSED: if ([_view.UIDelegate respondsToSelector:@selector(webViewDidClose:)]) [_view.UIDelegate webViewDidClose:_view]; break;
+    case APXWEB_ENDED: [self _apxEnded]; break;
+  }
+}
+- (void)_apxSetURL:(NSString *)text {
+  NSURL *url = text.length ? [NSURL URLWithString:text] : nil;
+  if (url && ![url isEqual:_view.URL]) _view.URL = url;
+}
+- (void)_apxState:(ApxWebIn *)in {
+  WKWebView *view = _view;
+  NSString *url = APXWebString(in), *title = APXWebString(in);
+  double progress = apxweb_f64(in);
+  _flags = apxweb_u32(in);
+  if (!_expected) [self _apxSetURL:url];
+  if (![title isEqual:view.title ?: @""]) view.title = title;
+  // The end of a load is told with its delegate call, after the title
+  if (_flags & 1 && !_expected) {
+    if (!view.loading) view.loading = YES;
+    if (progress != view.estimatedProgress) view.estimatedProgress = progress;
+  }
+  BOOL back = (_flags & 2) != 0, forward = (_flags & 4) != 0;
+  if (view.canGoBack != back) view.canGoBack = back;
+  if (view.canGoForward != forward) view.canGoForward = forward;
+  if (!(_flags & 1) && _told == ApxWebNothing && !_expected && view.loading) [self _apxIdle];
+  WKBackForwardListItem *now = view.backForwardList.currentItem;
+  if (_told == ApxWebNothing && now && ![now.URL.absoluteString isEqual:url]) [self _apxList:nil];  // another place in the page
+}
+- (void)_apxIdle {
+  WKWebView *view = _view;
+  if (view.loading) view.loading = NO;
+}
+// Its list as ours: what stays keeps its object, as apps compare them.
+- (void)_apxList:(void (^)(void))done {
+  [_engine ask:^(uint64_t n) { return apxweb_begin(APXWEB_HISTORY, self->_number, n); } page:_number answer:^(ApxWebIn *in) {
+    if (in) {
+      WKBackForwardList *list = self->_view.backForwardList;
+      uint32_t index = apxweb_u32(in), count = apxweb_u32(in) / 3;
+      NSMutableArray *items = [NSMutableArray array];
+      for (uint32_t i = 0; i < count; i++) {
+        NSString *first = APXWebString(in), *address = APXWebString(in), *title = APXWebString(in);
+        WKBackForwardListItem *old = i < list.items.count ? list.items[i] : nil;
+        NSURL *url = [NSURL URLWithString:address] ?: [NSURL URLWithString:@"about:blank"];
+        if (![old.URL isEqual:url]) {
+          old = [WKBackForwardListItem new];
+          old.URL = url;
+          old.initialURL = [NSURL URLWithString:first] ?: url;
+        }
+        old.title = title;
+        [items addObject:old];
+      }
+      [list.items setArray:items];
+      list.index = index == ~0u ? -1 : (NSInteger)index;
+    }
+    if (done) done();
+  }];
+}
+- (void)_apxLoad:(uint32_t)what url:(NSString *)url {
+  WKWebView *view = _view;
+  id<WKNavigationDelegate> d = view.navigationDelegate;
+  switch (what) {
+    case APXWEB_LOAD_STARTED:
+      if (_told != ApxWebNothing && !_failed) [self _apxStopped];
+      _navigation = _expected ?: [WKNavigation new];
+      _expected = nil;
+      _expectedRequest = nil;
+      _told = ApxWebProvisional;
+      _failed = NO;
+      _provisional = url;
+      [self _apxSetURL:url];
+      if (!view.loading) view.loading = YES;
+      if ([d respondsToSelector:@selector(webView:didStartProvisionalNavigation:)]) [d webView:view didStartProvisionalNavigation:_navigation];
+      break;
+    case APXWEB_LOAD_REDIRECTED:
+      _provisional = url;
+      [self _apxSetURL:url];
+      if ([d respondsToSelector:@selector(webView:didReceiveServerRedirectForProvisionalNavigation:)]) [d webView:view didReceiveServerRedirectForProvisionalNavigation:_navigation];
+      break;
+    case APXWEB_LOAD_COMMITTED: {
+      if (_told == ApxWebNothing) break;
+      _told = ApxWebHere;
+      _has = YES;
+      [self _apxSetURL:url];
+      WKNavigation *n = _navigation;
+      // The list knows the page when the delegate hears of it. The engine's own process answers that, which waits for nothing.
+      __block BOOL known = NO;
+      [self _apxList:^{ known = YES; }];
+      [_engine waitUntil:^{ return known; }];
+      if ([d respondsToSelector:@selector(webView:didCommitNavigation:)]) [d webView:view didCommitNavigation:n];
+      break;
+    }
+    case APXWEB_LOAD_FINISHED: {
+      if (_failed || _told == ApxWebNothing) {
+        _failed = NO;
+        _told = ApxWebNothing;
+        if (!_expected) [self _apxIdle];
+        break;
+      }
+      // The title may come after the end, and apps read it there
+      _ends = YES;
+      uint32_t page = _number;
+      WKNavigation *n = _navigation;
+      [self _apxList:nil];
+      [_engine ask:^(uint64_t q) {
+        ApxWebOut o = apxweb_begin(APXWEB_EVAL, page, q);
+        APXWebPutString(&o, clientWorld); apxweb_put_u64(&o, 0); APXWebPutString(&o, @"document.title"); APXWebPutString(&o, @""); apxweb_put_u8(&o, APXWEB_UNDEFINED);
+        return o;
+      } page:page answer:^(ApxWebIn *in) {
+        if (!self->_ends || self->_navigation != n) return;
+        if (in && apxweb_u32(in) == APXWEB_RESULT_VALUE) {
+          NSString *title = APXWebValue(in);
+          if ([title isKindOfClass:NSString.class] && ![title isEqual:self->_view.title ?: @""]) self->_view.title = title;
+        }
+        [self _apxGoOn];
+      }];
+      break;
+    }
+  }
+}
+- (void)_apxFinished {
+  WKWebView *view = _view;
+  WKNavigation *n = _navigation;
+  _told = ApxWebNothing;
+  view.backForwardList.currentItem.title = view.title;
+  if (!_expected) {
+    view.estimatedProgress = 1;
+    [self _apxIdle];
+  }
+  if ([view.navigationDelegate respondsToSelector:@selector(webView:didFinishNavigation:)]) [view.navigationDelegate webView:view didFinishNavigation:n];
+}
+- (void)_apxFail:(NSError *)error {
+  WKWebView *view = _view;
+  id<WKNavigationDelegate> d = view.navigationDelegate;
+  ApxWebTold told = _told;
+  WKNavigation *n = _navigation;
+  if (told == ApxWebNothing) return;  // the delegate has not heard of a start
+  if (!_has && !_expected) _asked = NO;
+  _told = ApxWebNothing;
+  if (!_expected) [self _apxIdle];
+  // A handler of the app hears first that it can stop, and the address is that of the page which stays
+  if (error.code == NSURLErrorCancelled && _provisional) [_engine stop:_provisional of:_number];
+  if (told == ApxWebProvisional && !_expected) view.URL = view.backForwardList.currentItem.URL;
+  apx_log([@"WKWebView: " stringByAppendingString:error.localizedDescription ?: @"failed"].UTF8String);
+  if (told == ApxWebProvisional && [d respondsToSelector:@selector(webView:didFailProvisionalNavigation:withError:)]) [d webView:view didFailProvisionalNavigation:n withError:error];
+  if (told == ApxWebHere && [d respondsToSelector:@selector(webView:didFailNavigation:withError:)]) [d webView:view didFailNavigation:n withError:error];
+}
+- (void)_apxStopped { [self _apxFail:APXWebError(NSURLErrorDomain, NSURLErrorCancelled, @"cancelled", _view.URL)]; }
+- (void)_apxFailed:(ApxWebIn *)in {
+  NSString *url = APXWebString(in);
+  int32_t code = (int32_t)apxweb_u32(in);
+  NSString *text = APXWebString(in);
+  if (code == 101 && ![@[@"http", @"https", @"file"] containsObject:[NSURL URLWithString:url].scheme.lowercaseString ?: @""]) code = NSURLErrorUnsupportedURL, text = @"unsupported URL";  // another app's scheme
+  NSError *known = [self _apxAnswerOf:url];  // with what the network found out, a server's certificate for one
+  NSError *error = [known isKindOfClass:NSError.class] && (known.code == code || (code == NSURLErrorUnknown && ![known.domain isEqual:NSURLErrorDomain])) ? known  // an app's handler has errors of its own
+      : APXWebError(code >= 100 && code < 200 ? @"WebKitErrorDomain" : NSURLErrorDomain, code, code == NSURLErrorCancelled ? @"cancelled" : text, [NSURL URLWithString:url]);
+  if (_told == ApxWebNothing && _expected) {  // an address that it does not even begin with
+    WKNavigation *n = _expected;
+    _expected = nil;
+    _expectedRequest = nil;
+    if (code == NSURLErrorCancelled || code == 102) { [self _apxIdle]; return; }
+    _navigation = n;
+    _told = ApxWebProvisional;
+    id<WKNavigationDelegate> d = _view.navigationDelegate;
+    if ([d respondsToSelector:@selector(webView:didStartProvisionalNavigation:)]) [d webView:_view didStartProvisionalNavigation:n];
+  }
+  _failed = YES;
+  [self _apxFail:error];
+}
+- (void)_apxEnded {
+  WKWebView *view = _view;
+  _told = ApxWebNothing;
+  _failed = NO;
+  _expected = nil;
+  _expectedRequest = nil;
+  [self _apxIdle];
+  view.title = @"";
+  if ([view.navigationDelegate respondsToSelector:@selector(webViewWebContentProcessDidTerminate:)]) [view.navigationDelegate webViewWebContentProcessDidTerminate:view];
+}
+// The whole program: for this view the same as the end of its page. The next load starts another one.
+- (void)engineEnded:(BOOL)asked {
+  _number = 0;
+  _engine = nil;
+  _asked = _has = NO;
+  NSArray *then = _waiting;
+  _waiting = nil;
+  for (void (^next)(void) in then) ApxOnMain(next);
+  [_later removeAllObjects];
+  _ends = NO;
+  [_view.backForwardList.items removeAllObjects];
+  _view.backForwardList.index = -1;
+  if (_view.canGoBack) _view.canGoBack = NO;
+  if (_view.canGoForward) _view.canGoForward = NO;
+  if (!asked) [self _apxEnded];
+}
+
+// ---- Decisions ----
+- (WKFrameInfo *)_apxFrame:(uint64_t)frame main:(BOOL)main url:(NSString *)url origin:(NSString *)origin {
+  WKFrameInfo *f = [WKFrameInfo new];
+  f._apxFrame = main ? 0 : frame ?: UINT64_MAX;
+  f.mainFrame = main;
+  f.webView = _view;
+  f.securityOrigin = [WKSecurityOrigin _apxOriginOf:origin ?: @""];
+  f.request = [NSURLRequest requestWithURL:[NSURL URLWithString:url ?: @""] ?: [NSURL URLWithString:@"about:blank"]];
+  return f;
+}
+- (WKFrameInfo *)_apxUnknownFrame { return [self _apxFrame:0 main:NO url:@"about:blank" origin:@""]; }
+- (void)_apxDecide:(uint64_t)number yes:(BOOL)yes page:(uint32_t)page {
+  if (!_number) return;
+  ApxWebOut o = apxweb_begin(APXWEB_DECIDE, 0, number);
+  apxweb_put_u32(&o, yes);
+  apxweb_put_u32(&o, page);
+  [_engine send:o];
+}
+- (void)_apxPolicy:(uint64_t)number in:(ApxWebIn *)in {
+  WKWebView *view = _view;
+  uint32_t kind = apxweb_u32(in), type = apxweb_u32(in), flags = apxweb_u32(in);
+  NSString *method = APXWebString(in), *url = APXWebString(in);
+  uint64_t source = apxweb_u64(in);
+  NSString *source_url = APXWebString(in);
+  uint64_t target = apxweb_u64(in);
+  NSString *target_url = APXWebString(in);
+  uint32_t status = apxweb_u32(in);
+  NSString *mime = APXWebString(in);
+  BOOL main = (flags & APXWEB_POLICY_TARGET_MAIN) != 0, sure = !(flags & APXWEB_POLICY_ASSUMED);
+  id<WKNavigationDelegate> d = view.navigationDelegate;
+  if (kind == APXWEB_POLICY_RESPONSE) {
+    WKNavigationResponse *r = [WKNavigationResponse new];
+    r.forMainFrame = main;
+    r.canShowMIMEType = (flags & APXWEB_POLICY_SHOWS) != 0;
+    NSURLResponse *known = [self _apxAnswerOf:url];
+    NSURL *address = [NSURL URLWithString:url];
+    r.response = [known isKindOfClass:NSURLResponse.class] ? known
+        : status ? [[NSHTTPURLResponse alloc] initWithURL:address statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:mime.length ? @{@"Content-Type": mime} : @{}]
+                 : [[NSURLResponse alloc] initWithURL:address MIMEType:mime expectedContentLength:-1 textEncodingName:nil];
+    void (^decided)(id) = once(@"-webView:decidePolicyForNavigationResponse:decisionHandler:", ^(NSNumber *policy) {
+      if (policy.integerValue > WKNavigationResponsePolicyAllow) apx_gap("WKWebView: downloads");
+      [self _apxDecide:number yes:policy.integerValue == WKNavigationResponsePolicyAllow page:0];
+    });
+    if ([d respondsToSelector:@selector(webView:decidePolicyForNavigationResponse:decisionHandler:)])
+      [d webView:view decidePolicyForNavigationResponse:r decisionHandler:^(WKNavigationResponsePolicy p) { decided(@(p)); }];
+    else decided(@(r.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel));
+    return;
+  }
+  WKNavigationAction *a = [WKNavigationAction new];
+  a.navigationType = type < 5 ? (WKNavigationType)type : WKNavigationTypeOther;
+  a.sourceFrame = sure && flags & APXWEB_POLICY_SOURCE ? [self _apxFrame:source main:source == target && main url:source_url origin:source_url] : [self _apxUnknownFrame];
+  NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url] ?: [NSURL URLWithString:@"about:blank"]];
+  request.HTTPMethod = method;
+  a.request = request;
+  // The app's own load: with the request that it gave, and from no frame but the main one
+  if (kind == APXWEB_POLICY_NAVIGATION && main && sure && _expectedRequest && (_expectedType == a.navigationType || a.navigationType == WKNavigationTypeOther)) {
+    a.navigationType = _expectedType;
+    if ([_expectedRequest.URL.absoluteString isEqual:url]) a.request = _expectedRequest;
+    a.sourceFrame = [self _apxFrame:0 main:YES url:view.URL.absoluteString origin:view.URL.absoluteString];
+  }
+  if (kind == APXWEB_POLICY_NAVIGATION)  // "nil if this is a new window navigation" and only then
+    a.targetFrame = main ? [self _apxFrame:0 main:YES url:target_url origin:target_url] : flags & APXWEB_POLICY_TARGET && sure ? [self _apxFrame:target main:NO url:target_url origin:target_url] : [self _apxUnknownFrame];
+  if (kind == APXWEB_POLICY_OPEN) {
+    if (_windowAction && [_windowAction.request.URL isEqual:a.request.URL]) a = _windowAction;
+    _windowAction = nil;
+    [self _apxWindow:number action:a];
+    return;
+  }
+  void (^decided)(id, WKWebpagePreferences *) = ^(NSNumber *policy, WKWebpagePreferences *p) {
+    BOOL yes = policy.integerValue == WKNavigationActionPolicyAllow;
+    if (policy.integerValue > WKNavigationActionPolicyAllow) apx_gap("WKWebView: downloads");
+    if (yes && kind == APXWEB_POLICY_WINDOW) self->_windowAction = a;
+    BOOL script = p ? p.allowsContentJavaScript : view.configuration.defaultWebpagePreferences.allowsContentJavaScript;
+    if (yes && main && script != self->_script) { self->_script = script; [self changed]; }
+    if (!yes && main && self->_expected && self->_told == ApxWebNothing) {
+      self->_expected = nil;
+      self->_expectedRequest = nil;
+      if (!self->_has) self->_asked = NO;
+      [self _apxIdle];
+      if (view.backForwardList.currentItem) view.URL = view.backForwardList.currentItem.URL;
+    }
+    [self _apxDecide:number yes:yes page:0];
+  };
+  if ([d respondsToSelector:@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)]) {
+    WKWebpagePreferences *p = [WKWebpagePreferences new], *from = view.configuration.defaultWebpagePreferences;
+    p.allowsContentJavaScript = from.allowsContentJavaScript;
+    p.preferredContentMode = from.preferredContentMode;
+    __block WKWebpagePreferences *with = nil;
+    void (^answer)(id) = once(@"-webView:decidePolicyForNavigationAction:preferences:decisionHandler:", ^(NSNumber *policy) { decided(policy, with); });
+    [d webView:view decidePolicyForNavigationAction:a preferences:p decisionHandler:^(WKNavigationActionPolicy policy, WKWebpagePreferences *chosen) { with = chosen; answer(@(policy)); }];
+  } else if ([d respondsToSelector:@selector(webView:decidePolicyForNavigationAction:decisionHandler:)]) {
+    void (^answer)(id) = once(@"-webView:decidePolicyForNavigationAction:decisionHandler:", ^(NSNumber *policy) { decided(policy, nil); });
+    [d webView:view decidePolicyForNavigationAction:a decisionHandler:^(WKNavigationActionPolicy policy) { answer(@(policy)); }];
+  } else decided(@(WKNavigationActionPolicyAllow), nil);
+}
+- (void)_apxWindow:(uint64_t)number action:(WKNavigationAction *)action {
+  WKWebView *view = _view, *made = nil;
+  if ([view.UIDelegate respondsToSelector:@selector(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:)]) {
+    WKWebViewConfiguration *c = [view.configuration copy];
+    c._apxOpener = self;
+    made = [view.UIDelegate webView:view createWebViewWithConfiguration:c forNavigationAction:action windowFeatures:[WKWindowFeatures new]];
+    if (made && made.configuration._apxOpener != self)
+      [NSException raise:NSInternalInconsistencyException format:@"Returned WKWebView was not created with the given configuration."];
+  }
+  if (made) [made._apxPage _apxOpen];
+  [self _apxDecide:number yes:made != nil page:made ? made._apxPage.number : 0];
+}
+- (void)challenge:(NSURLAuthenticationChallenge *)challenge completion:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))completion {
+  WKWebView *view = _view;
+  id<WKNavigationDelegate> d = view.navigationDelegate;
+  if ([d respondsToSelector:@selector(webView:didReceiveAuthenticationChallenge:completionHandler:)]) [d webView:view didReceiveAuthenticationChallenge:challenge completionHandler:completion];
+  else completion(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+}
+
+// ---- Scripts ----
+static NSError *script_error(ApxWebIn *in, uint32_t kind, BOOL frame) {
+  if (kind == APXWEB_RESULT_GONE)
+    return frame ? APXWebError(WKErrorDomain, WKErrorJavaScriptInvalidFrameTarget, @"JavaScript execution targeted an invalid frame", nil)
+                 : APXWebError(WKErrorDomain, WKErrorWebContentProcessTerminated, @"The Web Content process was terminated", nil);
+  if (kind == APXWEB_RESULT_UNSUPPORTED) return APXWebError(WKErrorDomain, WKErrorJavaScriptResultTypeIsUnsupported, @"JavaScript execution returned a result of an unsupported type", nil);
+  NSMutableDictionary *info = [@{NSLocalizedDescriptionKey: @"A JavaScript exception occurred"} mutableCopy];
+  info[@"WKJavaScriptExceptionMessage"] = APXWebString(in);  // UNDOCUMENTED: the keys that a device's error prints
+  info[@"WKJavaScriptExceptionLineNumber"] = @(apxweb_u32(in));
+  info[@"WKJavaScriptExceptionColumnNumber"] = @(apxweb_u32(in));
+  NSString *where = APXWebString(in);
+  if (where.length) info[@"WKJavaScriptExceptionSourceURL"] = [NSURL URLWithString:where];
+  return [NSError errorWithDomain:WKErrorDomain code:WKErrorJavaScriptExceptionOccurred userInfo:info];
+}
+- (void)evaluate:(NSString *)script arguments:(NSDictionary *)arguments frame:(WKFrameInfo *)frame world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
+  [self _apxOpen];
+  if (frame && (frame.webView != _view || frame._apxFrame == UINT64_MAX)) {
+    if (completion) ApxOnMain(^{ completion(nil, script_error(NULL, APXWEB_RESULT_GONE, YES)); });
+    return;
+  }
+  [self _apxWithPage:^{ [self _apxEvaluate:script arguments:arguments frame:frame world:world completion:completion]; }];
+}
+- (void)_apxEvaluate:(NSString *)script arguments:(NSDictionary *)arguments frame:(WKFrameInfo *)frame world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
+  uint32_t page = _number;
+  if (_closed) {
+    if (completion) ApxOnMain(^{ completion(nil, script_error(NULL, APXWEB_RESULT_GONE, NO)); });
+    return;
+  }
+  __block BOOL fine = YES;
+  [_engine ask:^(uint64_t n) {
+    ApxWebOut o = apxweb_begin(APXWEB_EVAL, page, n);
+    APXWebPutString(&o, name_of(world)); apxweb_put_u64(&o, frame._apxFrame); APXWebPutString(&o, script); APXWebPutString(&o, @"");
+    fine = APXWebPutValue(&o, arguments);
+    return o;
+  } page:page answer:^(ApxWebIn *in) {
+    if (!completion) return;
+    if (!fine) { completion(nil, APXWebError(WKErrorDomain, WKErrorJavaScriptExceptionOccurred, @"An argument has a type that JavaScript has no form for", nil)); return; }
+    uint32_t kind = in ? apxweb_u32(in) : APXWEB_RESULT_GONE;
+    if (kind == APXWEB_RESULT_VALUE) { completion(APXWebValue(in), nil); return; }
+    if (in) apxweb_check_value(in, 0);  // over it
+    completion(nil, script_error(in, kind, frame._apxFrame != 0));
+  }];
+}
+// As a script would write it: UIWebView's scripts give a text.
+static NSString *text_of(id value) {
+  if (!value || value == NSNull.null) return @"";
+  if ([value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return [value boolValue] ? @"true" : @"false";
+  if ([value isKindOfClass:NSArray.class]) {
+    NSMutableArray *parts = [NSMutableArray array];
+    for (id v in value) [parts addObject:text_of(v)];
+    return [parts componentsJoinedByString:@","];
+  }
+  return [value isKindOfClass:NSDictionary.class] ? @"[object Object]" : [value description];
+}
+- (NSString *)stringOf:(NSString *)script {
+  __block BOOL done = NO;
+  __block NSString *text = nil;
+  [self evaluate:script arguments:nil frame:nil world:WKContentWorld.pageWorld completion:^(id value, NSError *error) { done = YES; text = error ? nil : text_of(value); }];
+  [_engine waitUntil:^{ return done; }];
+  return text;
+}
+- (void)_apxMessage:(uint64_t)number in:(ApxWebIn *)in {
+  WKWebView *view = _view;
+  NSString *name = APXWebString(in);
+  WKContentWorld *world = world_of(APXWebString(in));
+  uint64_t frame = apxweb_u64(in);
+  BOOL main = apxweb_u32(in) != 0;
+  NSString *url = APXWebString(in), *origin = APXWebString(in);
+  WKUserContentController *controller = view.configuration.userContentController;
+  BOOL replies = NO;
+  id handler = [controller _apxHandler:name world:world replies:&replies];
+  WKScriptMessage *m = [WKScriptMessage new];
+  m.body = APXWebValue(in) ?: NSNull.null;
+  m.name = name;
+  m.webView = view;
+  m.world = world;
+  m.frameInfo = [self _apxFrame:frame main:main url:url origin:origin];
+  if (!number) {
+    if (handler && !replies) [handler userContentController:controller didReceiveScriptMessage:m];
+    return;
+  }
+  void (^reply)(id, NSString *) = ^(id value, NSString *error) {
+    if (!self->_number) return;
+    ApxWebOut o = apxweb_begin(APXWEB_REPLY, self->_number, number);
+    ApxWebOut v = {0};
+    BOOL fine = APXWebPutValue(&v, error ? nil : value);
+    apxweb_put_u32(&o, error || !fine);
+    APXWebPutString(&o, error ?: fine ? @"" : @"The reply has a type that JavaScript has no form for");
+    apxweb_put(&o, v.p, v.n);
+    free(v.p);
+    [self->_engine send:o];
+  };
+  if (!handler || !replies) { reply(nil, @"The handler was removed"); return; }
+  void (^only)(id) = once(@"-userContentController:didReceiveScriptMessage:replyHandler:", ^(NSArray *both) { reply(both[0] == only_nil() ? nil : both[0], both[1] == only_nil() ? nil : both[1]); });
+  [handler userContentController:controller didReceiveScriptMessage:m replyHandler:^(id value, NSString *error) { only(@[value ?: only_nil(), error ?: only_nil()]); }];
+}
+- (void)_apxDialog:(uint64_t)number in:(ApxWebIn *)in {
+  WKWebView *view = _view;
+  id<WKUIDelegate> d = view.UIDelegate;
+  uint32_t kind = apxweb_u32(in);
+  NSString *message = APXWebString(in), *text = APXWebString(in);
+  uint64_t frame = apxweb_u64(in);
+  BOOL main = apxweb_u32(in) != 0;
+  NSString *url = APXWebString(in), *origin = APXWebString(in);
+  WKFrameInfo *f = frame ? [self _apxFrame:frame main:main url:url origin:origin] : [self _apxUnknownFrame];
+  static NSString *const names[] = {@"-webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:", @"-webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:",
+                                    @"-webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:", @"the panel"};
+  void (^answer)(id) = once(names[MIN(kind, 3u)], ^(NSString *value) {  // nil: no
+    if (!self->_number) return;
+    ApxWebOut o = apxweb_begin(APXWEB_DIALOG_ANSWER, 0, number);
+    apxweb_put_u32(&o, value != nil);
+    APXWebPutString(&o, value);
+    [self->_engine send:o];
+  });
+  if (kind == 0 && [d respondsToSelector:@selector(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:)])
+    [d webView:view runJavaScriptAlertPanelWithMessage:message initiatedByFrame:f completionHandler:^{ answer(@""); }];
+  else if (kind == 1 && [d respondsToSelector:@selector(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:)])
+    [d webView:view runJavaScriptConfirmPanelWithMessage:message initiatedByFrame:f completionHandler:^(BOOL yes) { answer(yes ? @"" : nil); }];
+  else if (kind == 2 && [d respondsToSelector:@selector(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:)])
+    [d webView:view runJavaScriptTextInputPanelWithPrompt:message defaultText:text initiatedByFrame:f completionHandler:answer];
+  else answer(kind == 3 ? @"" : nil);  // "if you do not implement this method, the web view behaves as if the user selected Cancel"; to leave a page is not asked on a phone
+}
+
+// ---- Pictures ----
+static void picture_over(void *keep) { apx_web_picture_done(keep); }
+- (void)_apxPicture {
+  ApxWebPicture p;
+  if (![_engine picture:&p of:_number]) return;
+  // The engine's memory itself: it draws the next picture into the other half
+  static const cairo_user_data_key_t key;
+  cairo_surface_t *s = cairo_image_surface_create_for_data(p.pixels, CAIRO_FORMAT_ARGB32, p.width, p.height, p.width * 4);
+  if (cairo_surface_status(s) || cairo_surface_set_user_data(s, &key, p.keep, picture_over)) { cairo_surface_destroy(s); apx_web_picture_done(p.keep); return; }
+  CGImageRef image = ApxCGImageCreateWithSurface(s);
+  cairo_surface_destroy(s);
+  _surface.layer.contentsScale = p.scale;
+  _surface.layer.contents = (__bridge id)image;
+  CGImageRelease(image);
+}
+- (void)snapshot:(WKSnapshotConfiguration *)c completion:(void (^)(UIImage *, NSError *))completion {
+  [self _apxOpen];
+  void (^take)(void) = ^{
+    CGImageRef all = (__bridge CGImageRef)self->_surface.layer.contents;
+    CGFloat scale = self->_surface.layer.contentsScale;
+    CGRect whole = (CGRect){CGPointZero, self->_view.bounds.size}, rect = !c || CGRectIsNull(c.rect) ? whole : CGRectIntersection(c.rect, whole);
+    if (!all || CGRectIsEmpty(rect)) { completion(nil, APXWebError(WKErrorDomain, WKErrorUnknown, @"An unknown error occurred", nil)); return; }
+    CGSize size = rect.size;
+    if (c.snapshotWidth.doubleValue > 0) size = CGSizeMake(c.snapshotWidth.doubleValue, size.height * c.snapshotWidth.doubleValue / size.width);
+    // A copy: the picture's memory is drawn into again
+    UIGraphicsBeginImageContextWithOptions(size, NO, scale);
+    [[UIImage imageWithCGImage:all scale:scale orientation:UIImageOrientationUp]
+        drawInRect:CGRectMake(-rect.origin.x * size.width / rect.size.width, -rect.origin.y * size.height / rect.size.height, whole.size.width * size.width / rect.size.width,
+                              whole.size.height * size.height / rect.size.height)];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    completion(image, nil);
+  };
+  if (c && !c.afterScreenUpdates && _surface.layer.contents) { ApxOnMain(take); return; }
+  uint32_t page = _number;
+  [_engine ask:^(uint64_t n) { return apxweb_begin(APXWEB_FENCE, page, n); } page:page answer:^(ApxWebIn *in) { take(); }];
+}
+- (void)touch:(UITouch *)touch phase:(uint32_t)phase finger:(uint32_t)finger {
+  if (!_number) return;
+  CGPoint p = [touch locationInView:_surface];
+  uint32_t when = (uint32_t)(uint64_t)(touch.timestamp * 1000);
+  [self _apxSend:APXWEB_TOUCH with:^(ApxWebOut *o) { apxweb_put_u32(o, phase); apxweb_put_u32(o, finger); apxweb_put_f64(o, p.x); apxweb_put_f64(o, p.y); apxweb_put_u32(o, when); }];
+}
+@end
+
+@implementation APXWebSurface {
+  __weak UITouch *_fingers[10];
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    self.multipleTouchEnabled = YES;
+    self.layer.contentsGravity = kCAGravityTopLeft;
+  }
+  return self;
+}
+- (void)_apxTouches:(NSSet<UITouch *> *)touches phase:(uint32_t)phase {
+  for (UITouch *t in touches) {
+    int at = -1;
+    for (int i = 0; i < 10; i++) if (_fingers[i] == t) at = i;
+    if (at < 0 && !phase) for (int i = 9; i >= 0; i--) if (!_fingers[i]) at = i;
+    if (at < 0) continue;
+    _fingers[at] = phase < 2 ? t : nil;
+    [_page touch:t phase:phase finger:(uint32_t)at];
+  }
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self _apxTouches:touches phase:0]; }
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self _apxTouches:touches phase:1]; }
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self _apxTouches:touches phase:2]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self _apxTouches:touches phase:3]; }
+@end
