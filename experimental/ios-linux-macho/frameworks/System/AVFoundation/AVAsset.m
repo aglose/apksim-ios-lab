@@ -1,6 +1,7 @@
 // Assets and their tracks: what the headers of a file say. Nothing here decodes a sample.
 #import "AVPlayer_Private.h"
 #import "AudioFile_Private.h"
+#import "Film.h"
 #import "MediaSource.h"
 #import "ResourceLoader_Private.h"
 
@@ -61,6 +62,7 @@ static BOOL knowsSound(UInt32 format) {
     _config = t->config ? [NSData dataWithBytes:t->config length:t->configSize] : nil;
     _t.tag = NULL;
     _t.config = NULL;
+    _t.table = NULL;
     _length = CMTimeMakeWithSeconds(t->seconds, scale);
   }
   return self;
@@ -68,6 +70,8 @@ static BOOL knowsSound(UInt32 format) {
 - (NSArray *)metadata { return @[]; }  // of single tracks nothing is read
 - (NSArray *)commonMetadata { return @[]; }
 - (int)_apxGroup { return (int)_t.group; }
+- (const ApxMediaTrack *)_apxMedia { return &_t; }
+- (NSData *)_apxConfig { return _config; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)error {  // who has the track has all of it
   if (error) *error = nil;
@@ -84,7 +88,10 @@ static BOOL knowsSound(UInt32 format) {
   if (_t.encrypted) return NO;
   return _t.kind == 'vide' ? pictureCodec(_t.codec) != nil : _t.kind == 'soun' ? knowsSound(ApxAudioFormatOf(&_t)) : YES;
 }
-- (BOOL)isDecodable { return NO; }
+- (BOOL)isDecodable {
+  const ApxMediaDecoder *d = self.isPlayable ? apx_media_decoder() : NULL;
+  return d && d->can(ApxDecoderCodec(&_t));
+}
 - (BOOL)isEnabled { return _t.enabled; }
 - (BOOL)isSelfContained { return YES; }
 - (long long)totalSampleDataLength { return (long long)_t.bytes; }
@@ -273,7 +280,7 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
   [self _apxGive:handler value:^{ return [self metadataForFormat:format]; }];
 }
 - (BOOL)isPlayable { return [self _apxWait] && !_problem && _tracks.count; }
-- (BOOL)isReadable { return NO; }  // there is no AVAssetReader
+- (BOOL)isReadable { return self.isPlayable && self._apxSource; }
 - (BOOL)isExportable { return NO; }
 - (BOOL)isComposable { return NO; }
 - (BOOL)hasProtectedContent {
@@ -295,6 +302,7 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
     if (handler) dispatch_async(dispatch_get_global_queue(0, 0), handler);
   }];
 }
+- (ApxMediaSource *)_apxSource { return nil; }
 - (AVAssetTrack *)_apxPicture {
   for (AVAssetTrack *t in _tracks) if (t.isEnabled && [t.mediaType isEqual:AVMediaTypeVideo]) return t;
   return nil;
@@ -367,6 +375,8 @@ static BOOL isPlaylist(ApxMediaSource *s) {
                           .ticks = llround(info.seconds * scale), .seconds = info.seconds, .bytes = (uint64_t)info.bytes, .rate = info.rate,
                           .channels = info.channels, .bits = info.bits, .isFloat = info.isFloat, .bigEndian = info.bigEndian};
   if (info.format == kAudioFormatMPEG4AAC) _only.codec = 'mp4a';
+  if (info.format == kAudioFormatMPEGLayer3) _only.codec = '.mp3';
+  if (info.format == kAudioFormatLinearPCM && info.bits == 8 && !memcmp(all.bytes, "RIFF", 4)) _only.codec = 'raw ';  // without a sign
   _length = CMTimeMake(_only.ticks, (int32_t)scale);
   ApxMedia *texts;
   if (!ApxMediaTags(all.bytes, all.length, &texts)) {
@@ -447,6 +457,10 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   }
   return self;
 }
+- (ApxMediaSource *)_apxSource {
+  if (_source && _source->_live) return nil;
+  return ApxMediaSourceOf(_URL, _options, self.resourceLoader);
+}
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, URL = %@>", self.class, self, _URL]; }
 - (void)dealloc { [_source cancel]; }
 - (void)cancelLoading {  // first the state, then the source: _apxBegin does it the other way round, so that one of the two sees the other
@@ -517,51 +531,4 @@ static void readAsset(void *context) {
   }
   if (!fine && !_problem) _problem = ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found.");
 }
-@end
-
-// ---- Pictures of a film ----
-@implementation AVAssetImageGenerator {
-  int _round;  // all requests of earlier rounds are cancelled
-}
-+ (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset { return [[self alloc] initWithAsset:asset]; }
-- (instancetype)initWithAsset:(AVAsset *)asset {
-  if ((self = [super init])) {
-    _asset = asset;
-    _requestedTimeToleranceBefore = _requestedTimeToleranceAfter = kCMTimePositiveInfinity;
-  }
-  return self;
-}
-- (NSError *)_apxFail {  // why there is no picture; waits for the asset
-  if (![_asset _apxWait]) return _asset->_error;
-  if (_asset->_problem) return _asset->_problem;
-  if (!_asset._apxPictureName) return ApxMediaError(AVErrorNoImageAtTime, @"Cannot Create Image", @"There is no picture in this media.");
-  ApxMediaNoPictures();
-  return ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found.");
-}
-- (CGImageRef)copyCGImageAtTime:(CMTime)time actualTime:(CMTime *)actual error:(NSError **)error {
-  NSError *e = [self _apxFail];
-  if (actual) *actual = kCMTimeInvalid;
-  if (error) *error = e;
-  return NULL;
-}
-- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)times completionHandler:(AVAssetImageGeneratorCompletionHandler)handler {
-  int round = __atomic_load_n(&_round, __ATOMIC_SEQ_CST);
-  NSArray *all = [times copy];
-  [_asset _apxLoad:^{
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{
-      NSError *e = [self _apxFail];
-      for (NSValue *time in all) {
-        BOOL cancelled = round != __atomic_load_n(&self->_round, __ATOMIC_SEQ_CST);
-        handler(time.CMTimeValue, NULL, kCMTimeInvalid, cancelled ? AVAssetImageGeneratorCancelled : AVAssetImageGeneratorFailed, cancelled ? nil : e);
-      }
-    });
-  }];
-}
-- (void)generateCGImageAsynchronouslyForTime:(CMTime)time completionHandler:(void (^)(CGImageRef, CMTime, NSError *))handler {
-  [self generateCGImagesAsynchronouslyForTimes:@[ [NSValue valueWithCMTime:time] ]
-                             completionHandler:^(CMTime asked, CGImageRef image, CMTime actual, AVAssetImageGeneratorResult result, NSError *error) {
-                               handler(image, actual, error ?: ApxMediaError(AVErrorOperationCancelled, @"Operation Cancelled", @"The picture was cancelled."));
-                             }];
-}
-- (void)cancelAllCGImageGeneration { __atomic_add_fetch(&_round, 1, __ATOMIC_SEQ_CST); }
 @end

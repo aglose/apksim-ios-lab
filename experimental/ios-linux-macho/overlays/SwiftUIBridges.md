@@ -12,7 +12,7 @@ documentation lists and is missing here is named below.
 |---|---|---|
 | `_SwiftData_SwiftUI` | `modelContainer`, `modelContext` on scenes and views, `DocumentGroup(editing:)` and `(viewing:)` with a store for each document, `@Query` in every form with `fetchError`, sections (iOS 27) | `isUndoEnabled` is a gap |
 | `_AppIntents_SwiftUI` | buttons and toggles perform an intent in the app; accessibility actions as far as SwiftUI has them | `onAppIntentExecution`; `ShortcutsLink` leads nowhere |
-| `_AVKit_SwiftUI` | `VideoPlayer` over `AVPlayerViewController`, with its controls and an overlay | the pictures: there is no decoder |
+| `_AVKit_SwiftUI` | `VideoPlayer` over `AVPlayerViewController`, with its controls and an overlay | the pictures without the plugin `video` |
 | `_AuthenticationServices_SwiftUI` | `webAuthenticationSession` in the environment, over `ASWebAuthenticationSession`; `SignInWithAppleButton`, whose completion gets an error; `authorizationController` for passkeys and security keys (`apps/CheckUIRest`) | custom methods; header fields are not sent |
 | `_MapKit_SwiftUI` | `Map` in all forms, `Marker`, `Annotation`, circles, polygons, lines, `MapContent` of the app's own, camera, selection, `onMapCameraChange`, `MapReader`, the button for the user's place, the forms of iOS 14 | compass, scale and 3D controls, several scopes, bounds of the camera, Look Around, features of the map; heading and pitch; a style that is not a `Color` |
 | `_PassKit_SwiftUI` | `PayWithApplePayButton` shows its fallback, as on a device that cannot pay | `AddPassToWalletButton`, the changes of a payment sheet |

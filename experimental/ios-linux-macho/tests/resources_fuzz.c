@@ -162,6 +162,37 @@ static const char *code(uint32_t c) {
   return c ? s : "-";
 }
 static bool is_sound(const uint8_t *b, size_t n) { return n >= 4 && (!memcmp(b, "ID3", 3) || !memcmp(b, "fLaC", 4)); }
+// The samples of every track: all in the file, and each of them shown once, in order.
+static void samples(Whole *w, const ApxMedia *m) {
+  for (int i = 0; i < m->count; i++) {
+    ApxSamples *s;
+    if (ApxMediaSamples(from_memory, w, (int64_t)w->n, m, i, &s)) {
+      if (!quiet) printf("track %u: none\n", m->tracks[i].id);
+      continue;
+    }
+    uint8_t *seen = calloc(1, s->count);
+    int64_t last = INT64_MIN;
+    int keys = 0;
+    for (uint32_t j = 0; j < s->count; j++) {
+      const ApxSample *x = s->sample + j, *y = s->sample + s->shown[j];
+      if (x->at < 0 || x->at + x->size > (int64_t)w->n || !x->count) abort();
+      if (s->shown[j] >= s->count || seen[s->shown[j]]++ || ApxSampleShown(y) < last) abort();
+      last = ApxSampleShown(y);
+      keys += x->key;
+    }
+    if (!quiet) printf("track %u: %u samples, %d keys, reorder %d, from %lld\n", m->tracks[i].id, s->count, keys, s->reorder, (long long)m->tracks[i].from);
+    free(seen);
+    ApxMediaSamplesClose(s);
+  }
+}
+static int samples_of(const uint8_t *b, size_t n) {
+  Whole w = {b, n};
+  ApxMedia *m;
+  if (ApxMediaOpen(from_memory, &w, (int64_t)n, &m)) return 1;
+  samples(&w, m);
+  ApxMediaClose(m);
+  return 0;
+}
 static int film(const uint8_t *b, size_t n) {
   Whole w = {b, n};
   ApxMedia *m;
@@ -182,6 +213,7 @@ static int film(const uint8_t *b, size_t n) {
     sum ^= hash(m->text[i].bytes, m->text[i].size);
     if (!quiet) printf("text %s %s type %u %.*s\n", code(m->text[i].key & 0x7fffffff), m->text[i].name ? m->text[i].name : "", m->text[i].type, m->text[i].type == 1 ? (int)m->text[i].size : 0, (const char *)m->text[i].bytes);
   }
+  if (quiet) samples(&w, m);
   if (!quiet) printf("%g s%s\n", (double)m->ticks / m->timescale, m->fragmented ? " in pieces" : "");
   ApxMediaClose(m);
   return 0;
@@ -468,6 +500,12 @@ int main(int argc, char **argv) {
   if (argc == 3 && !strcmp(argv[1], "film")) {
     uint8_t *b = slurp(argv[2], &n);
     int rc = film(b, n);
+    free(b);
+    return rc;
+  }
+  if (argc == 3 && !strcmp(argv[1], "samples")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int rc = samples_of(b, n);
     free(b);
     return rc;
   }

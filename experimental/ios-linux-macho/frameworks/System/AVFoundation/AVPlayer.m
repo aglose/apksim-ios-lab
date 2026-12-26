@@ -1,5 +1,6 @@
-// Players: time passes and everything that depends on it happens, but no picture is decoded and nothing is heard.
+// Players: time passes and everything that depends on it happens. The pictures are Film.m's; nothing is heard.
 #import "AVPlayer_Private.h"
+#import "Film.h"
 
 #define K(type, name) type const name = @ #name;
 NSErrorDomain const AVFoundationErrorDomain = @"AVFoundationErrorDomain";
@@ -140,11 +141,25 @@ static void enlist(AVPlayer *player) {
   if (allowed && !film && _audiovisualBackgroundPlaybackPolicy == AVPlayerAudiovisualBackgroundPlaybackPolicyAutomatic) return;
   [self _apxRate:0 why:AVPlayerRateDidChangeReasonAppBackgrounded];
 }
+- (void)_apxLayersChanged {}
 - (void)_apxLayer:(CALayer *)layer added:(BOOL)added {
   ApxOnMainNow(^{
     if (added) [self->_layers addObject:layer];
     else [self->_layers removeObject:layer];
+    [self _apxLayersChanged];
   });
+}
+- (BOOL)_apxHasLayers { return _layers.count > 0; }
+- (void)_apxSees:(AVPlayerItem *)item {
+  if (item != _currentItem) return;
+  [self _apxTellLayers];
+  if (!item._apxRuns) [self _apxMoveLayers];
+}
+- (void)_apxCoverChanged:(AVPlayerItem *)item {
+  if (item == _currentItem) [self _apxMoveLayers];
+}
+- (void)_apxMoveLayers {
+  for (AVPlayerLayer *l in _layers.allObjects) [l _apxMoved];
 }
 - (void)_apxTellLayers {
   for (AVPlayerLayer *l in _layers.allObjects) [l _apxPlayerChanged];
@@ -235,6 +250,7 @@ static void enlist(AVPlayer *player) {
   if (run) _hostStart = 0;
   _running = run;
   if (turned) {
+    [self _apxMoveLayers];
     for (ApxTimeObserver *o in _observers) o->_next = NAN;
     if (item) _seen = item->_place;
     if (item && !item->_seeking) [self _apxTellTime];
@@ -339,6 +355,7 @@ static void enlist(AVPlayer *player) {
   _hostStart = 0;
   [self _apxUpdate];
   _seen = item->_place;
+  [self _apxMoveLayers];
   if (!over) [self _apxTellTime];
 }
 - (void)_apxNext {}
@@ -356,6 +373,7 @@ static void enlist(AVPlayer *player) {
   ApxOnMainNow(^{
     [old _apxRun:0 from:0];
     [old _apxDropSeek];
+    [old _apxDropScreen];
     if (self->_currentItem != item) return;
     self->_running = self->_hostStart = 0;
     [self _apxUpdate];
@@ -497,6 +515,25 @@ char *ApxMediaCommand(int argc, char **argv) {
 - (void)_apxAhead {  // UNDOCUMENTED: how far ahead a queue loads. Here: the next one.
   NSArray *items = self.items;
   if (items.count > 1) [items[1] _apxPrepare];
+  ApxOnMainNow(^{ [self _apxAheadPicture]; });
+}
+// Its first picture too, when there are layers to show it: nothing is seen of the change from one film to the next then.
+- (void)_apxAheadPicture {
+  NSArray<AVPlayerItem *> *items = self.items;
+  for (NSUInteger i = 2; i < items.count; i++) if (items[i] != self.currentItem) [items[i] _apxDropScreen];
+  AVPlayerItem *next = items.count > 1 && self._apxHasLayers ? items[1] : nil;
+  if (next._apxReady && next != self.currentItem) [next._apxScreen pictureAt:next._apxPlace patience:0];
+}
+- (void)_apxItemChanged:(AVPlayerItem *)item {
+  [super _apxItemChanged:item];
+  [self _apxAheadPicture];
+}
+- (void)_apxLayersChanged { [self _apxAheadPicture]; }
+- (void)_apxForget:(AVPlayerItem *)item {  // it has left the queue, perhaps before it was seen
+  item->_player = nil;
+  ApxOnMainNow(^{
+    if (!item->_player) [item _apxDropScreen];
+  });
 }
 - (void)_apxGo {
   [self _apxShow:self.items.firstObject];
@@ -509,7 +546,7 @@ char *ApxMediaCommand(int argc, char **argv) {
     [_items removeObject:item];
   }
   [self _apxGo];
-  item->_player = nil;
+  [self _apxForget:item];
 }
 - (void)replaceCurrentItemWithPlayerItem:(AVPlayerItem *)item {  // UNDOCUMENTED: what becomes of the rest of the queue. Here it stays.
   AVPlayerItem *old = self.currentItem;
@@ -521,7 +558,7 @@ char *ApxMediaCommand(int argc, char **argv) {
     if (item) [_items insertObject:item atIndex:0];
   }
   [self _apxGo];
-  if (old) old->_player = nil;
+  if (old) [self _apxForget:old];
 }
 - (void)advanceToNextItem { [self _apxDrop:self.items.firstObject]; }
 - (void)_apxNext {
@@ -556,7 +593,7 @@ char *ApxMediaCommand(int argc, char **argv) {
     [_items removeAllObjects];
   }
   [self _apxGo];
-  for (AVPlayerItem *i in all) i->_player = nil;
+  for (AVPlayerItem *i in all) [self _apxForget:i];
 }
 @end
 

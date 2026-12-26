@@ -139,6 +139,7 @@ void ApxCAEndless(int by);
 void ApxCANeedsRender(void);
 int ApxCANeedsRenderFlag(void);
 void ApxCADidRender(void);
+int ApxCALate(void);
 void ApxCACommit(void);
 void ApxCACommitPending(void);  // if a commit is due at the end of this turn: now
 // Finite animations are running or about to.
@@ -195,6 +196,9 @@ id ApxValueSubtract(id a, id b);
 CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, double velocity);
 
 // ---- Particles (CAEmitterLayer.m) ----
+int ApxFilmsState(unsigned render);     // of AVFoundation's layers: 1 while one plays, 2 when it has a new picture. Both are without an end. render: how often the screen was drawn
+BOOL ApxFilmsLate(void);     // what was drawn last does not have the pictures of now
+BOOL ApxFilmsWork(void);     // one that stands still waits for its picture
 int ApxEmittersState(void);  // as ApxAnimationsState: 1 while one goes on emitting, 2 while the last particles fade
 
 // ---- Transactions (CATransaction.m) ----

@@ -473,6 +473,9 @@ static ApxTimer *ticker;
 static bool streaming;
 static bool current;  // `frame` is what the screen shows, but for what `needs_render` tells
 
+static bool patient;
+double apx_render_patience(void) { return patient ? 10 : 0; }
+
 static bool draw(void) {
   int w = 0, h = 0;
   double scale = 0;
@@ -603,10 +606,14 @@ static bool still(void) {
   if (!have_ui || !current) return false;
   ui.commit();
   ui.screen_size(&w, &h, &scale);
-  return w == frame_w && h == frame_h && !ui.needs_render() && !ui.busy();
+  return w == frame_w && h == frame_h && !ui.needs_render() && !ui.busy() && !ui.late();
 }
 static char *shoot(const char *path) {
-  if (!still() && !draw()) return say("error: the app has no window yet");
+  bool shows = still();
+  patient = true;
+  if (!shows) shows = draw();
+  patient = false;
+  if (!shows) return say("error: the app has no window yet");
   if (!apksim_write_png_file(path, frame, frame_w, frame_h, frame_stride, true, true)) return say("error: cannot write %s: %s", path, strerror(errno));
   return strdup("ok");
 }

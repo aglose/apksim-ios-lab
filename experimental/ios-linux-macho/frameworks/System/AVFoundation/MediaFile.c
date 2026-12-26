@@ -1,6 +1,7 @@
 // Reads the headers of MPEG-4 and QuickTime files, by the public descriptions of ISO/IEC 14496-12, -14 and -15 and of Apple's QuickTime
 // File Format. The input is hostile: every length is held against what is there.
 #include "MediaFile.h"
+#include "MediaBox.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,36 +14,6 @@
 #define MOST_SAMPLES (1 << 24)  // of one part of a fragment
 #define MOST_TICKS ((int64_t)1 << 60)
 
-typedef struct { const uint8_t *p; size_t n; } Bytes;
-static uint32_t be16(const uint8_t *p) { return p[0] << 8 | p[1]; }
-static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-static uint64_t be64(const uint8_t *p) { return (uint64_t)be32(p) << 32 | be32(p + 4); }
-static uint32_t at32(Bytes b, size_t at) { return b.n >= 4 && at <= b.n - 4 ? be32(b.p + at) : 0; }
-
-// The next box of `in`, which goes on behind it. 0 at the end, and where no box can be.
-static int next(Bytes *in, uint32_t *type, Bytes *body) {
-  if (in->n < 8) return 0;
-  uint64_t n = be32(in->p), head = 8;
-  if (n == 1) {
-    if (in->n < 16) return 0;
-    n = be64(in->p + 8), head = 16;
-  } else if (n == 0) {
-    n = in->n;
-  }
-  if (n < head || n > in->n) return 0;
-  *type = be32(in->p + 4);
-  *body = (Bytes){in->p + head, (size_t)(n - head)};
-  *in = (Bytes){in->p + n, in->n - (size_t)n};
-  return 1;
-}
-static Bytes find(Bytes in, uint32_t type) {
-  uint32_t t;
-  Bytes body;
-  while (next(&in, &t, &body)) {
-    if (t == type) return body;
-  }
-  return (Bytes){NULL, 0};
-}
 static double fixed16(uint32_t v) { return (int32_t)v / 65536.0; }
 static char *copyText(const uint8_t *p, size_t n) {
   char *s = malloc(n + 1);
@@ -75,6 +46,24 @@ static uint32_t objectType(Bytes esds) {
   if (flags & 0x20) at += 2;
   at = descriptor(esds, at, &tag, &n);
   return at && at < esds.n && tag == 4 ? esds.p[at] : 0;
+}
+const uint8_t *ApxMediaDecoderConfig(const uint8_t *config, size_t size, size_t *length) {
+  Bytes b = {config, size};
+  int tag;
+  size_t n, at = descriptor(b, 4, &tag, &n);
+  *length = 0;
+  if (!at || tag != 3 || b.n - at < 3) return NULL;
+  uint8_t flags = b.p[at + 2];
+  at += 3;
+  if (flags & 0x80) at += 2;
+  if (flags & 0x40) at += at < b.n ? 1 + (size_t)b.p[at] : 1;
+  if (flags & 0x20) at += 2;
+  at = descriptor(b, at, &tag, &n);
+  if (!at || tag != 4) return NULL;
+  at = descriptor(b, at + 13, &tag, &n);
+  if (!at || tag != 5 || n > b.n - at) return NULL;
+  *length = n;
+  return b.p + at;
 }
 static void setConfig(ApxMediaTrack *t, uint32_t kind, Bytes b) {
   if (t->configKind || !b.p) return;
@@ -130,6 +119,16 @@ static void entry(ApxMediaTrack *t, Bytes all, int listVersion) {  // the first 
       if (was.n >= 4) t->codec = be32(was.p);
     } else if (kind == 'avcC' || kind == 'hvcC' || kind == 'esds' || kind == 'alac' || kind == 'dfLa' || kind == 'vpcC' || kind == 'av1C') {
       setConfig(t, kind, b);
+    } else if (kind == 'clap' && b.n >= 32) {
+      double v[4];
+      for (int i = 0; i < 4; i++) v[i] = be32(b.p + i * 8 + 4) ? (int32_t)be32(b.p + i * 8) / (double)be32(b.p + i * 8 + 4) : -1e9;
+      double x = (t->codedWidth - v[0]) / 2 + v[2], y = (t->codedHeight - v[1]) / 2 + v[3];
+      if (v[0] >= 1 && v[1] >= 1 && x >= 0 && y >= 0 && x + v[0] <= t->codedWidth && y + v[1] <= t->codedHeight) {
+        t->clean[0] = (int)x, t->clean[1] = (int)y, t->clean[2] = (int)v[0], t->clean[3] = (int)v[1];
+      }
+    } else if (kind == 'colr' && b.n >= 10 && (be32(b.p) == 'nclx' || be32(b.p) == 'nclc')) {
+      t->primaries = be16(b.p + 4), t->transfer = be16(b.p + 6), t->colours = be16(b.p + 8);
+      t->fullRange = be32(b.p) == 'nclx' && b.n >= 11 && b.p[10] >> 7;
     } else if (kind == 'wave') {  // QuickTime puts them into one box more
       setConfig(t, 'esds', find(b, 'esds'));
       setConfig(t, 'alac', find(b, 'alac'));
@@ -138,6 +137,8 @@ static void entry(ApxMediaTrack *t, Bytes all, int listVersion) {  // the first 
   if (type == 'encv' || type == 'enca' || type == 'drmi' || type == 'drms') t->encrypted = 1;
 }
 static void table(ApxMediaTrack *t, Bytes stbl) {
+  t->table = stbl.p;
+  t->tableSize = stbl.n;
   Bytes b = find(stbl, 'stsd');
   if (b.n >= 8) entry(t, (Bytes){b.p + 8, b.n - 8}, b.p[0]);
   b = find(stbl, 'stts');
@@ -173,7 +174,13 @@ static void edits(ApxMediaTrack *t, Bytes trak, uint32_t scale) {
   for (size_t i = 0; i < n; i++) {
     const uint8_t *e = b.p + 8 + i * one;
     double length = wide ? (double)be64(e) : be32(e);
-    if (wide ? be64(e + 8) != UINT64_MAX : be32(e + 4) != UINT32_MAX) break;
+    if (wide ? be64(e + 8) != UINT64_MAX : be32(e + 4) != UINT32_MAX) {
+      uint64_t from = wide ? be64(e + 8) : be32(e + 4);
+      if (from < (uint64_t)MOST_TICKS) t->from = (int64_t)from;
+      t->parts = (int)(n - i > 1000 ? 1000 : n - i);
+      if (t->parts == 1 && length > 0) t->ends = (empty + length) / scale;
+      break;
+    }
     empty += length;
   }
   t->start = empty / scale;
@@ -279,7 +286,7 @@ static void usual(ApxMedia *m, Bytes mvex) {  // once for the file, which may ha
   Bytes x;
   while (next(&mvex, &kind, &x)) {
     ApxMediaTrack *t = kind == 'trex' && x.n >= 20 ? trackOf(m, be32(x.p + 4)) : NULL;
-    if (t) t->usualTicks = be32(x.p + 12), t->usualBytes = be32(x.p + 16);
+    if (t) t->usualTicks = be32(x.p + 12), t->usualBytes = be32(x.p + 16), t->usualFlags = at32(x, 20);
   }
 }
 static void fragment(ApxMedia *m, Bytes moof) {

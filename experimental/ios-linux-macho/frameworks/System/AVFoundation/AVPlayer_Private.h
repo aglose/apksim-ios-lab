@@ -4,11 +4,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import "ApxSystem_Private.h"
 #include "MediaFile.h"
+@class ApxMediaSource, ApxFilmScreen;
 
 NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why);  // in AVFoundationErrorDomain
 NSString *ApxMediaCode(uint32_t code);  // "avc1"
 void ApxOnMainNow(void (^block)(void));  // at once on the main thread, else as ApxOnMain does
-void ApxMediaNoPictures(void);  // the gap
 
 #define SET_KEY(object, key, change)          \
   do {                                        \
@@ -37,11 +37,16 @@ void ApxMediaNoPictures(void);  // the gap
 - (BOOL)_apxWait;                         // loads it if need be; NO when that failed
 - (void)_apxBegin;                        // starts the reading, which ends with _apxEnd; the reader does not keep the asset
 - (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error;
+- (ApxMediaSource *)_apxSource;  // one more, for whoever reads samples; nil when there is nothing to read them from
+- (AVAssetTrack *)_apxPicture;  // the first track with pictures
 - (NSString *)_apxPictureName;  // "H.264 1280x720" of the first track with pictures, nil when there is none
 - (CGSize)_apxPictureSize;      // as it is shown
 @end
 @interface AVAssetTrack ()
 - (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale;
+- (const ApxMediaTrack *)_apxMedia;  // without what it points to
+- (NSData *)_apxConfig;
+- (NSString *)_apxCodec;  // "H.264"
 - (int)_apxGroup;  // tracks of one number are alternatives, 0: of none
 @end
 NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace keySpace);  // nil: that of iTunes or QuickTime
@@ -61,16 +66,42 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
   id _seeking;                      // the end of the seek that is under way
   void (^_sought)(BOOL finished);   // whom to tell of it; there from the time that a seek is asked for, also before the item is ready
   BOOL _loading, _ended;            // _ended: it stands at its end, there is nothing to wait for
+  ApxFilmScreen *_screen;           // its pictures, once somebody wants to see them
+  NSMutableArray<AVPlayerItemOutput *> *_outputs;
   BOOL _told;                       // of the end that it stands at; only an end that was played to is told
 }
+- (ApxFilmScreen *)_apxScreen;         // nil when there is nothing to see, or no decoder for it; the gap is told
+- (void)_apxCoverChanged;
+- (BOOL)_apxCovered;                   // an app takes the pictures itself, and wants none in layers
 - (void)_apxPrepare;                   // starts to load, once
 - (double)_apxPlace;                   // seconds; any thread
+- (double)_apxPlaceAt:(double)when;    // on apx_now()'s clock, if nothing changes until then
+- (CMTime)_apxTimeAt:(double)when;
+- (BOOL)_apxRuns;
+- (void)_apxDropScreen;                // when nobody plays it any more
 - (double)_apxStop;                    // where it stops in the direction that it goes in; INFINITY when it does not
 - (BOOL)_apxReady;
 - (void)_apxPut:(double)place exactly:(CMTime)time;  // a jump; the main thread's
 - (void)_apxRun:(double)speed from:(double)when;     // 0: stops
 - (void)_apxSeek:(CMTime)time done:(void (^)(BOOL finished))done;
 - (void)_apxDropSeek;                  // one that is not over ends here: whoever waits for it hears so, but later
+@end
+
+@interface AVAssetReaderOutput ()
+- (NSError *)_apxStart:(CMTimeRange)range;
+- (CMSampleBufferRef)_apxCopyNext:(NSError **)error;  // NULL without an error: that was all
+- (void)_apxCancel;
+@end
+@interface AVAssetReader ()
+- (CMSampleBufferRef)_apxCopyNextOf:(AVAssetReaderOutput *)output;
+@end
+@interface AVPlayerItemOutput ()
+- (void)_apxGoesTo:(AVPlayerItem *)item;
+@end
+@interface AVPlayerItemVideoOutput ()
+- (void)_apxCame;     // a new picture is there
+- (void)_apxFlushed;  // the item stands somewhere else
+- (void)_apxLook;     // the item is ready, or another one: whoever waits for a picture gets it on its way
 @end
 
 // ---- Players ----
@@ -83,11 +114,16 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (void)_apxShow:(AVPlayerItem *)item;         // makes it the current one
 - (void)_apxNext;                              // the current one was played to its end: a queue goes on
 - (void)_apxLayer:(CALayer *)layer added:(BOOL)added;
+- (void)_apxSees:(AVPlayerItem *)item;         // there is a new picture
+- (void)_apxCoverChanged:(AVPlayerItem *)item; // whether its layers show it
+- (BOOL)_apxHasLayers;                         // main thread, as the next one
+- (void)_apxLayersChanged;
 @end
 @interface AVQueuePlayer () {
  @package
   __weak AVPlayerLooper *_looper;
 }
+- (void)_apxAheadPicture;                      // the next item is ready to be seen
 - (void)_apxGo;                                // the first item is the current one
 - (void)_apxInsertFirst:(AVPlayerItem *)item;  // until _apxGo it is not played
 @end
@@ -96,5 +132,6 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 @end
 @interface AVPlayerLayer ()
 - (void)_apxPlayerChanged;
+- (void)_apxMoved;  // it stands somewhere else, began to play or stopped
 @end
 #endif

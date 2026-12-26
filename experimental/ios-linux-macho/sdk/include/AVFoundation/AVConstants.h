@@ -1,7 +1,7 @@
 #ifndef APX_AVCONSTANTS_H
 #define APX_AVCONSTANTS_H
 #import <AVFoundation/AVFoundation.h>
-// Names without anything behind them here: no camera, no decoder, no other player.
+// Names without anything behind them here: no camera, no other player.
 NS_ASSUME_NONNULL_BEGIN
 // ---- Capture ----
 FOUNDATION_EXPORT AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInDualWideCamera,

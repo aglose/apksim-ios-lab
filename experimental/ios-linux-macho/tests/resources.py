@@ -700,6 +700,7 @@ def main():
             IMAGES / "Png.c",
             MEDIA / "MediaFile.c",
             MEDIA / "MediaTags.c",
+            MEDIA / "MediaSamples.c",
         ]
         libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc", "inflateInit2_"))]
         subprocess.run(
@@ -842,6 +843,16 @@ def main():
             code, text = run("film", path, what=name)
             check(f"film, {name}", text.splitlines() == want if want else code == 0, text)
             shot += [path] if not code else []
+        clips = HERE.parent / "apps" / "CheckVideo" / "Resources"
+        for name, want in {
+            "numbers.mp4": "track 1: 75 samples, 3 keys, reorder 2, from 1024",
+            "pieces.mp4": "track 1: 50 samples, 2 keys, reorder 2, from 0",
+            "live.mp4": "track 1: 10 samples, 1 keys, reorder 0, from 0",
+            "tone.m4a": "track 1: 45 samples, 45 keys, reorder 0, from 1024",
+        }.items():
+            code, text = run("samples", clips / name)
+            check(f"samples of {name}", text == want, text)
+            shot.append(clips / name)
         parsed.append(run("fuzz", 4, count, *shot)[1])
         for name, file, tracks, words in dear():
             (t / "bad").write_bytes(file)

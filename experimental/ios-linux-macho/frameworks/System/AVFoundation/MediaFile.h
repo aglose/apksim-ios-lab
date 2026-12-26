@@ -7,7 +7,7 @@
 
 // Bytes from `at` on: as many as there are, at most n; -1 when they cannot be had.
 typedef int64_t (*ApxMediaRead)(void *context, int64_t at, void *to, size_t n);
-enum { ApxMediaFine, ApxMediaUnknown, ApxMediaDamaged, ApxMediaUnread, ApxMediaNoMemory };
+enum { ApxMediaFine, ApxMediaUnknown, ApxMediaDamaged, ApxMediaUnread, ApxMediaNoMemory, ApxMediaEmpty };  // the last one: of a track that says that it has no samples
 
 typedef struct {
   uint32_t id, kind, codec;  // kind: 'vide', 'soun', 'text', ...; codec: the sample entry's, behind an encryption the one it had before
@@ -23,13 +23,20 @@ typedef struct {
   double start, seconds;  // in the film: what the edit list leaves empty before it, and how long it is with that
   uint64_t samples, bytes;
   uint32_t shortest;   // sample, in ticks
-  uint32_t usualTicks, usualBytes;  // of a sample in a fragment that does not say it
+  uint32_t usualTicks, usualBytes, usualFlags;  // of a sample in a fragment that does not say it
+  int64_t from;        // where in the samples the film begins, in the track's timescale: the edit list's
+  double ends;         // in the film: where the edit list lets the samples end, though there may be more; 0: it does not say it
+  int parts;           // of the samples that the edit list puts one after the other; 0 without one
+  int clean[4];        // x y w h of a picture that counts, of the coded size; w 0: all of it
+  int primaries, transfer, colours, fullRange;  // of pictures, by the file: numbers of ITU-T H.273, 0 when it does not say it
   double rate;         // of sound: samples a second
   int channels, bits, isFloat, bigEndian;
   uint32_t object;     // of 'mp4a': the object type of its decoder, 0x40 for AAC
   uint32_t configKind; // 'avcC', 'hvcC', 'esds', 'alac', ... with its bytes, or 0
   const uint8_t *config;
   size_t configSize;
+  const uint8_t *table;  // the stbl box, for ApxMediaSamples
+  size_t tableSize;
 } ApxMediaTrack;
 
 typedef struct {
@@ -55,4 +62,26 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
 // What a sound says in ID3 tags (`key`: 'TIT2', ...) or FLAC's comments (`name`: "TITLE"): only `text`, there are no tracks. MediaTags.c
 int ApxMediaTags(const uint8_t *file, size_t size, ApxMedia **out);
 void ApxMediaClose(ApxMedia *m);
+const uint8_t *ApxMediaDecoderConfig(const uint8_t *esds, size_t size, size_t *length);  // what of an 'esds' is for the decoder, or NULL
+
+// ---- The samples of a track, for whoever decodes them: MediaSamples.c ----
+typedef struct {
+  int64_t at;       // in the file
+  int64_t ticks;    // when it is decoded, in the track's timescale and as the file counts: ApxMediaTrack.from is not taken off
+  int32_t shift;    // from there to when it is shown
+  uint32_t size, length;
+  uint32_t count;   // of PCM: how many frames, one after the other; else 1
+  int key;          // it needs no other one
+} ApxSample;
+typedef struct {
+  uint32_t count;
+  ApxSample *sample;  // in the order of the file, which is that of decoding
+  uint32_t *shown;    // the numbers of the samples in the order in which they are shown
+  int reorder;        // how many samples come before one that is shown earlier, at most
+  int whole;          // 0: there are more, which the limits left out
+} ApxSamples;
+// Those that lie in the file, of its beginning. As ApxMediaOpen: a value of the enum above.
+int ApxMediaSamples(ApxMediaRead read, void *context, int64_t size, const ApxMedia *m, int track, ApxSamples **out);
+void ApxMediaSamplesClose(ApxSamples *s);
+static inline int64_t ApxSampleShown(const ApxSample *s) { return s->ticks + s->shift; }
 #endif

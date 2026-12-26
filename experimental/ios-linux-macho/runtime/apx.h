@@ -84,6 +84,7 @@ typedef struct {
   void (*screen_size)(int *width, int *height, double *scale);  // current device pixels, after rotation
   void (*commit)(void);       // takes in what has changed, as `render` does first
   void (*seen)(void);         // `needs_render` begins anew, though nothing was painted
+  int (*late)(void);          // what was painted last lacks what was still being made then (a film's picture)
 } ApxUI;
 void apx_ui_register(const ApxUI *ui);
 
@@ -108,6 +109,12 @@ int apx_png_straight(const uint8_t *bytes, size_t len, uint8_t *rgba, size_t w, 
 // Malloc'd PNG/JPEG bytes of a cairo ARGB32 surface; *len set. quality 1..100.
 uint8_t *apx_image_encode_png(void *surface, size_t *len);
 uint8_t *apx_image_encode_jpeg(void *surface, int quality, size_t *len);
+
+// ---- Films (runtime/media.c, the plugin "video") ----
+// The table of media_decoder.h, from the plugin, which the first call opens; NULL without one, after a gap that names it. Any thread.
+const struct ApxMediaDecoder *apx_media_decoder(void);
+// Seconds that a picture of the screen may wait for a film's: a `shot` is to show the right one, what is streamed shows the newest there is, 0.
+double apx_render_patience(void);
 
 // ---- HTTP(S) (runtime/net.c, libcurl) ----
 typedef struct {

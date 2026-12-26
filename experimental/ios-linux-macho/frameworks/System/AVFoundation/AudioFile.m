@@ -1,11 +1,8 @@
 // The headers of WAV, AIFF/AIFC, CAF, FLAC, MP3 and AAC (ADTS and MPEG-4) files, by the formats' public descriptions.
 #import "AudioFile_Private.h"
+#include "MediaBox.h"
 #import <AudioToolbox/AudioToolbox.h>
 
-typedef struct { const uint8_t *p; size_t n; } Bytes;
-static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-static uint64_t be64(const uint8_t *p) { return (uint64_t)be32(p) << 32 | be32(p + 4); }
-static uint32_t be16(const uint8_t *p) { return p[0] << 8 | p[1]; }
 static uint32_t le32(const uint8_t *p) { return __builtin_bswap32(be32(p)); }
 static uint32_t le16(const uint8_t *p) { return p[0] | p[1] << 8; }
 
@@ -117,7 +114,19 @@ static size_t id3(Bytes b) {
   size_t footer = b.p[3] == 4 && (b.p[5] & 0x10) ? 10 : 0;  // which the size leaves out
   return 10 + footer + ((b.p[6] & 0x7f) << 21 | (b.p[7] & 0x7f) << 14 | (b.p[8] & 0x7f) << 7 | (b.p[9] & 0x7f));
 }
-static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS: adds up the frames
+static BOOL keep(ApxSamples *s, size_t at, size_t bytes, uint32_t frames) {
+  if ((int)s->count == s->reorder) {  // the room that there is, while they are gathered
+    int room = s->reorder ? s->reorder * 2 : 256;
+    ApxSample *more = room > 2 << 20 ? NULL : realloc(s->sample, (size_t)room * sizeof *more);
+    if (!more) return NO;
+    s->sample = more;
+    s->reorder = room;
+  }
+  const ApxSample *last = s->count ? s->sample + s->count - 1 : NULL;
+  s->sample[s->count++] = (ApxSample){.at = (int64_t)at, .ticks = last ? last->ticks + last->length : 0, .size = (uint32_t)bytes, .length = frames, .count = 1, .key = 1};
+  return YES;
+}
+static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info, ApxSamples *all) {  // MP3 and ADTS: adds up the frames, and gathers them
   static const int rates[] = {44100, 48000, 32000};
   static const int aac[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
   static const int kilobits[2][15] = {{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320},
@@ -127,6 +136,7 @@ static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS:
   while (at + 7 <= b.n) {
     const uint8_t *p = b.p + at;
     size_t length = 0;
+    uint32_t sound = 0;  // frames in it
     if (p[0] == 0xff && (p[1] & 0xf6) == 0xf0) {  // ADTS
       int rate = p[2] >> 2 & 15;
       if (rate > 12) break;
@@ -135,6 +145,7 @@ static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS:
       info->rate = aac[rate];
       info->channels = (p[2] & 1) << 2 | p[3] >> 6;
       info->seconds += 1024 / info->rate;
+      sound = 1024;
     } else if (p[0] == 0xff && (p[1] & 0xe6) == 0xe2) {  // layer 3
       int version = p[1] >> 3 & 3, rate = p[2] >> 2 & 3, speed = p[2] >> 4;
       if (version == 1 || rate == 3 || speed == 0 || speed == 15) break;
@@ -148,9 +159,11 @@ static OSStatus mpeg(Bytes b, size_t at, ApxAudioInfo *info) {  // MP3 and ADTS:
       BOOL about = !frames && at + 4 + side + 4 <= b.n &&
                    (!memcmp(p + 4 + side, "Xing", 4) || !memcmp(p + 4 + side, "Info", 4) ||
                     (at + 40 <= b.n && !memcmp(p + 36, "VBRI", 4)));
-      if (!about) info->seconds += (one ? 1152 : 576) / info->rate;
+      if (!about) sound = one ? 1152 : 576;
+      info->seconds += sound / info->rate;
     }
     if (length < 7) break;
+    if (all && sound && length <= b.n - at && !keep(all, at, length, sound)) break;
     frames++;
     bytes += length;
     at += length;
@@ -227,7 +240,7 @@ static OSStatus readAny(NSData *file, ApxAudioInfo *info) {
   if (!memcmp(b.p + 4, "ftyp", 4) || !memcmp(b.p + 4, "moov", 4)) return mp4(b, info);
   size_t start = id3(b);
   if (start < b.n && b.n - start >= 8 && !memcmp(b.p + start, "fLaC", 4)) return flac(b, start, info);
-  return start < b.n ? mpeg(b, start, info) : kAudioFileUnsupportedFileTypeError;
+  return start < b.n ? mpeg(b, start, info, NULL) : kAudioFileUnsupportedFileTypeError;
 }
 OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
   OSStatus status = readAny(file, info);
@@ -235,4 +248,58 @@ OSStatus ApxAudioRead(NSData *file, ApxAudioInfo *info) {
   // Rates and lengths that no sound has. What is left fits a CMTime.
   BOOL sane = info->rate >= 1 && info->rate <= 1e7 && info->seconds >= 0 && info->seconds <= 1e9;
   return sane ? 0 : kAudioFileInvalidFileError;
+}
+
+// ---- Where the sound itself is ----
+static Bytes chunk(Bytes b, const char *name, BOOL big) {  // of RIFF and AIFF
+  for (size_t at = 12; at + 8 <= b.n;) {
+    size_t n = big ? be32(b.p + at + 4) : le32(b.p + at + 4), left = b.n - at - 8;
+    if (!memcmp(b.p + at, name, 4)) return (Bytes){b.p + at + 8, MIN(n, left)};
+    at += 8 + n + (n & 1);
+  }
+  return (Bytes){NULL, 0};
+}
+BOOL ApxAudioSamples(NSData *file, ApxSamples **out) {
+  Bytes b = {file.bytes, file.length}, sound = {NULL, 0};
+  ApxAudioInfo info;
+  *out = NULL;
+  if (ApxAudioRead(file, &info)) return NO;
+  ApxSamples *s = calloc(1, sizeof *s);
+  if (!s) return NO;
+  s->whole = 1;
+  if (info.format == kAudioFormatLinearPCM) {
+    if (!memcmp(b.p, "RIFF", 4)) {
+      sound = chunk(b, "data", NO);
+    } else if (!memcmp(b.p, "FORM", 4)) {
+      sound = chunk(b, "SSND", YES);
+      uint32_t before = at32(sound, 0);
+      if (sound.n < 8 || before > sound.n - 8) sound.n = 0;
+      else sound = (Bytes){sound.p + 8 + before, sound.n - 8 - before};
+    } else if (!memcmp(b.p, "caff", 4)) {
+      for (size_t at = 8; at + 12 <= b.n && !sound.p;) {
+        uint64_t n = be64(b.p + at + 4), left = b.n - at - 12;
+        if (n > left) n = left;
+        if (!memcmp(b.p + at, "data", 4) && n >= 4) sound = (Bytes){b.p + at + 16, (size_t)n - 4};
+        at += 12 + n;
+      }
+    }
+    size_t each = (size_t)info.channels * (size_t)((info.bits + 7) / 8), frames = each ? sound.n / each : 0;
+    for (size_t i = 0; i < frames; i += 4096) {
+      size_t some = MIN(4096, frames - i);
+      if (!keep(s, (size_t)(sound.p - b.p) + i * each, some * each, (uint32_t)some)) break;
+      s->sample[s->count - 1].count = (uint32_t)some;
+    }
+  } else if (info.format == kAudioFormatMPEG4AAC || info.format == kAudioFormatMPEGLayer3) {
+    ApxAudioInfo again = {0};
+    mpeg(b, id3(b), &again, s);
+  }
+  s->reorder = 0;
+  s->shown = s->count ? malloc(s->count * sizeof *s->shown) : NULL;
+  if (!s->shown) {
+    ApxMediaSamplesClose(s);
+    return NO;
+  }
+  for (uint32_t i = 0; i < s->count; i++) s->shown[i] = i;
+  *out = s;
+  return YES;
 }

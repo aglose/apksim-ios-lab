@@ -1,5 +1,5 @@
 // What a player plays. Each item has a clock of its own; the item knows where it is, its player says when it moves.
-#import "AVPlayer_Private.h"
+#import "Film.h"
 
 #define K(type, name) type const name = @ #name;
 K(NSNotificationName, AVPlayerItemTimeJumpedNotification)
@@ -13,15 +13,27 @@ K(NSString *, AVPlayerItemFailedToPlayToEndTimeErrorKey)
 enum { FINE = 1000000000 };              // the timescale of a time between two samples
 static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over at once; how long it takes depends on the film
 
-@implementation AVPlayerItemTrack
-- (instancetype)_initApxWithTrack:(AVAssetTrack *)track {
+@implementation AVPlayerItemTrack {
+  __weak AVPlayerItem *_item;
+}
+- (instancetype)_initApxWithTrack:(AVAssetTrack *)track item:(AVPlayerItem *)item {
   if ((self = [super init])) {
     _assetTrack = track;
+    _item = item;
     _enabled = track.isEnabled;
   }
   return self;
 }
-- (float)currentVideoFrameRate { return 0; }  // no picture is ever shown
+// UNDOCUMENTED: how it is measured. Here it is the film's own, while pictures come.
+- (float)currentVideoFrameRate {
+  AVPlayerItem *item = _item;
+  if (!item) return 0;
+  ApxFilmScreen *screen;
+  @synchronized(item) {
+    screen = item->_screen;
+  }
+  return screen && !screen.failed && item._apxRuns ? _assetTrack.nominalFrameRate : 0;
+}
 @end
 
 // ---- Logs ----
@@ -87,6 +99,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   double _prepared, _startup, _watched;  // _watched: seconds of the clock on the wall, without the present run
   double _runs;                          // since when it runs, 0 when it stands
   NSString *_session;
+  BOOL _unseen;  // there is no decoder for its pictures
   AVPlayerItemErrorLog *_errorLog;
 }
 // UNDOCUMENTED: that files on the device have no log, and what is in the log of a plain file from a server.
@@ -180,7 +193,62 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   return i;
 }
 
-- (void)dealloc { [self _apxDropSeek]; }
+- (void)dealloc {
+  [_screen stop];
+  [self _apxDropSeek];
+}
+
+// ---- Pictures ----
+- (ApxFilmScreen *)_apxScreen {
+  @synchronized(self) {
+    AVAssetTrack *track = self._apxReady ? _asset._apxPicture : nil;
+    if (_screen || !track || _unseen) return _screen;
+    ApxFilm *film = [[ApxFilm alloc] initWithAsset:_asset track:track];
+    _unseen = !film;
+    __weak AVPlayerItem *weak = self;
+    if (film) _screen = [[ApxFilmScreen alloc] initWithFilm:film changed:^{ ApxOnMain(^{ [weak _apxCame]; }); }];
+    return _screen;
+  }
+}
+- (void)_apxCame {
+  [_player _apxSees:self];
+  for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxCame];
+}
+- (void)_apxDropScreen {
+  @synchronized(self) {
+    [_screen stop];
+    _screen = nil;
+  }
+}
+- (NSArray *)outputs {
+  @synchronized(self) {
+    return [_outputs copy] ?: @[];
+  }
+}
+- (void)addOutput:(AVPlayerItemOutput *)output {
+  @synchronized(self) {
+    if (!_outputs) _outputs = [NSMutableArray array];
+    if (!output || [_outputs containsObject:output]) return;
+    [_outputs addObject:output];
+  }
+  [output _apxGoesTo:self];
+  if (output.suppressesPlayerRendering) [self _apxCoverChanged];
+}
+- (void)removeOutput:(AVPlayerItemOutput *)output {
+  @synchronized(self) {
+    if (![_outputs containsObject:output]) return;
+    [_outputs removeObject:output];
+  }
+  [output _apxGoesTo:nil];
+  if (output.suppressesPlayerRendering) [self _apxCoverChanged];
+}
+- (void)_apxCoverChanged {  // the layers are drawn anew, with the film or without
+  ApxOnMain(^{ [self->_player _apxCoverChanged:self]; });
+}
+- (BOOL)_apxCovered {
+  for (AVPlayerItemOutput *o in self.outputs) if (o.suppressesPlayerRendering) return YES;
+  return NO;
+}
 
 // ---- Getting ready ----
 - (void)_apxPrepare {
@@ -215,7 +283,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     return;
   }
   NSMutableArray *tracks = [NSMutableArray array];
-  for (AVAssetTrack *t in _asset.tracks) [tracks addObject:[[AVPlayerItemTrack alloc] _initApxWithTrack:t]];
+  for (AVAssetTrack *t in _asset.tracks) [tracks addObject:[[AVPlayerItemTrack alloc] _initApxWithTrack:t item:self]];
   CMTime length = _asset.duration;
   BOOL known = CMTIME_IS_NUMERIC(length);  // what has no length is over at once, only what is endless goes on
   NSArray *ranges = known ? @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, length)] ] : @[];
@@ -235,6 +303,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     [self _apxSeek:_exact done:sought];
   }
   [player _apxItemChanged:self];
+  for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxLook];
 }
 - (BOOL)_apxReady { return _status == AVPlayerItemStatusReadyToPlay; }
 // UNDOCUMENTED: which files play backwards. Here all of them do.
@@ -255,10 +324,22 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   double end = self._apxEnd;
   return CMTIME_IS_NUMERIC(_forwardPlaybackEndTime) ? MAX(0, MIN(end, CMTimeGetSeconds(_forwardPlaybackEndTime))) : end;
 }
-- (double)_apxPlace {
+- (double)_apxPlace { return [self _apxPlaceAt:apx_now()]; }
+- (BOOL)_apxRuns {
+  @synchronized(self) {
+    return _speed != 0;
+  }
+}
+- (CMTime)_apxTimeAt:(double)when {
+  @synchronized(self) {
+    if (CMTIME_IS_NUMERIC(_exact)) return _exact;
+    return CMTimeMakeWithSeconds([self _apxPlaceAt:when], FINE);
+  }
+}
+- (double)_apxPlaceAt:(double)when {
   @synchronized(self) {
     if (!_speed) return _place;
-    double place = _place + MAX(0, apx_now() - _started) * _speed;
+    double place = _place + MAX(0, when - _started) * _speed;
     // Who starts behind the end that an app has set plays on to the real one.
     return _speed > 0 ? MIN(place, _place > self._apxLast ? self._apxEnd : self._apxLast) : MAX(place, _place < self._apxFirst ? 0 : self._apxFirst);
   }
@@ -302,12 +383,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   }
   if (_asset._apxServes) ApxOnMain(^{ [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewAccessLogEntryNotification object:self]; });
 }
-- (CMTime)currentTime {
-  @synchronized(self) {
-    if (CMTIME_IS_NUMERIC(_exact)) return _exact;
-    return CMTimeMakeWithSeconds(self._apxPlace, FINE);
-  }
-}
+- (CMTime)currentTime { return [self _apxTimeAt:apx_now()]; }
 - (NSDate *)currentDate { return nil; }
 // Where it is does not change with where it will stop: what has been played so far is settled before that, by the old times.
 - (void)_apxStopAt:(CMTime)time forward:(BOOL)forward {
@@ -393,6 +469,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   __weak AVPlayerItem *weak = self;
   _seeking = ApxAfter(SEEK_SECONDS, ^{ [weak _apxSeekOver:YES]; });
   [_player _apxItem:self jumped:NO];
+  for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxFlushed];
   [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemTimeJumpedNotification object:self];
 }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, asset = %@>", self.class, self, _asset]; }
