@@ -5,6 +5,7 @@ import Foundation
 import UIKit
 
 @_silgen_name("ApxViewTellSize") private func tellSize(_ v: UIView, _ told: @escaping @convention(block) () -> Void)
+@_silgen_name("ApxViewHasConstraints") private func viewHasConstraints(_ v: UIView) -> Bool
 
 public struct _LayoutTraits { var a = 0 }
 public struct _ProposedSize { var a = 0 }
@@ -170,12 +171,27 @@ final class _ApxRepresentableNode<B: _ApxBridge>: _ApxNode {
     isAsking = true
     defer { isAsking = was }
     if let s = B.size(attached, m, p, c, transaction, context.environment) { return s }
+    if viewHasConstraints(v) {
+      let tw: CGFloat, hp: UILayoutPriority
+      if let w = p.width {
+        if w.isFinite && w > 0 { tw = w; hp = UILayoutPriority(rawValue: 999) }
+        else if w == .infinity { tw = UIView.layoutFittingExpandedSize.width; hp = .fittingSizeLevel }
+        else { tw = 0; hp = .fittingSizeLevel }
+      } else { tw = 0; hp = .fittingSizeLevel }
+      let th: CGFloat
+      if let h = p.height {
+        if h.isFinite && h > 0 { th = h }
+        else if h == .infinity { th = UIView.layoutFittingExpandedSize.height }
+        else { th = 0 }
+      } else { th = 0 }
+      return v.systemLayoutSizeFitting(CGSize(width: tw, height: th), withHorizontalFittingPriority: hp, verticalFittingPriority: .fittingSizeLevel)
+    }
     let own = v.intrinsicContentSize
     func side(_ p: CGFloat?, _ own: CGFloat, _ axis: NSLayoutConstraint.Axis) -> CGFloat {
       if own == UIView.noIntrinsicMetric { return p ?? 10 }
       guard let p else { return own }
       if p > own { return v.contentHuggingPriority(for: axis).rawValue >= UILayoutPriority.defaultHigh.rawValue ? own : p.isFinite ? p : own }
-      return v.contentCompressionResistancePriority(for: axis).rawValue >= UILayoutPriority.defaultHigh.rawValue ? own : p
+      return v.contentCompressionResistancePriority(for: axis).rawValue > UILayoutPriority.defaultHigh.rawValue ? own : p
     }
     return CGSize(width: side(p.width, own.width, .horizontal), height: side(p.height, own.height, .vertical))
   }

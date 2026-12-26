@@ -40,6 +40,7 @@
 @end
 // `told` is called at each invalidateIntrinsicContentSize of the view (Representables.swift).
 void ApxViewTellSize(UIView *view, void (^told)(void));
+BOOL ApxViewHasConstraints(UIView *view);
 
 @interface ApxEngine : NSObject {
  @public

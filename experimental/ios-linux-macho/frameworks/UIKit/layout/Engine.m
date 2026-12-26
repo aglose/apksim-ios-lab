@@ -81,7 +81,10 @@ void apx_invalidate_content(UIView *view) {
   }
   s->engine->dirty = YES;
   if (host == apx_fitting_accessory) apx_accessory_stale = YES;
-  if (host != laying_out) [host setNeedsLayout];
+  if (host != laying_out) {
+    [host setNeedsLayout];
+    if (s->sizeTold) s->sizeTold();
+  }
 }
 
 void apx_invalidate_place(UIView *view) {
@@ -505,6 +508,18 @@ static LSolver *solve_axes(Build *b, int axes, BOOL report) {
     for (int i = 0; i < b->n; i++) item_variables(b, i, axis, s);
     for (int i = 0; i < b->n; i++) autoresizing(b, i, axis, s);
   }
+  if (b->fitting) {
+    UIView *host = b->items[0].obj;
+    UIEdgeInsets a = host.alignmentRectInsets;
+    for (int axis = 0; axis < 2; axis++) {
+      if (!(axes & 1 << axis) || b->target_priority[axis] < UILayoutPriorityRequired) continue;
+      Item *it = &b->items[0];
+      if (it->v[axis + 2] < 0) continue;
+      LTerm t = {it->v[axis + 2], 1};
+      double inset = axis ? a.top + a.bottom : a.left + a.right;
+      ls_add(s, &t, 1, -MAX(0, b->target[axis] - inset) + it->c[axis + 2], L_EQ, b->target_priority[axis], -4);
+    }
+  }
   Expr e;
   for (int i = 0; i < b->nrel; i++) {
     Relation *r = &b->rel[i];
@@ -531,10 +546,13 @@ static LSolver *solve_axes(Build *b, int axes, BOOL report) {
         ls_add(s, &t, 1, -fit, L_GE, it->resist[axis], -3);
       }
       if (it->parent < 0) {
-        if (b->fitting) ls_add(s, &t, 1, -b->target[axis] + it->c[axis + 2], L_EQ, b->target_priority[axis], -4);
-        else {  // a root that is sized by its constraints alone keeps its size where they leave it open
-          UIView *view = it->obj;
-          UIEdgeInsets a = view.alignmentRectInsets;
+        UIView *view = it->obj;
+        UIEdgeInsets a = view.alignmentRectInsets;
+        double inset = axis ? a.top + a.bottom : a.left + a.right;
+        if (b->fitting) {
+          if (b->target_priority[axis] < UILayoutPriorityRequired)
+            ls_add(s, &t, 1, -MAX(0, b->target[axis] - inset) + it->c[axis + 2], L_EQ, b->target_priority[axis], -4);
+        } else {  // a root that is sized by its constraints alone keeps its size where they leave it open
           CGSize z = view.bounds.size;
           ls_add(s, &t, 1, -(axis ? z.height - a.top - a.bottom : z.width - a.left - a.right), L_EQ, 1, -4);
         }
@@ -669,6 +687,16 @@ static void explain(Build *b, int axes, int broken) {
 }
 
 void ApxViewTellSize(UIView *view, void (^told)(void)) { apx_state(view)->sizeTold = [told copy]; }
+BOOL ApxViewHasConstraints(UIView *view) {
+  [view updateConstraintsIfNeeded];
+  ApxLayoutState *s = view._apxLayout;
+  if (s && s->constraints.count > 0) return YES;
+  for (UIView *sub in view.subviews) {
+    ApxLayoutState *t = sub._apxLayout;
+    if (t && !t->translates) return YES;
+  }
+  return NO;
+}
 
 static CGSize intrinsic_size(UIView *view, ApxLayoutState *s) {
   if (!s->intrinsicValid) {

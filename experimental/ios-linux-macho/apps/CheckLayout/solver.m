@@ -212,6 +212,25 @@ static void nested(void) {
                           verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
   NEAR(cell.width, 300, 0.01, "a required width");
   NEAR(cell.height, 80, 0.01, "and the height that fits");
+
+  // Required fitting width accounts for alignmentRectInsets and wraps labels inside.
+  Box *insetCard = in(r, kNone, kNone);
+  UILabel *wrap = [UILabel new];
+  wrap.translatesAutoresizingMaskIntoConstraints = NO;
+  wrap.numberOfLines = 0;
+  wrap.text = @"A long piece of footer text that must wrap cleanly to the fitted container width rather than stretching.";
+  [insetCard addSubview:wrap];
+  [NSLayoutConstraint activateConstraints:@[
+    [wrap.topAnchor constraintEqualToAnchor:insetCard.topAnchor],
+    [wrap.bottomAnchor constraintEqualToAnchor:insetCard.bottomAnchor],
+    [wrap.leadingAnchor constraintEqualToAnchor:insetCard.leadingAnchor],
+    [wrap.trailingAnchor constraintEqualToAnchor:insetCard.trailingAnchor],
+  ]];
+  CGSize wrapped = [insetCard systemLayoutSizeFittingSize:CGSizeMake(200, 0)
+                            withHorizontalFittingPriority:UILayoutPriorityRequired
+                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+  NEAR(wrapped.width, 200, 0.01, "required width fits constrained wrapping label");
+  CHECK(wrapped.height > 40, "label wraps at required width", "got %.1f", wrapped.height);
 }
 
 // A view that translates its mask among constrained ones, and the other way round.
