@@ -68,7 +68,7 @@ CheckCharts itself, built by Xcode 16.4, 26.3 and 27.2, puts into registers, obj
 | `InterpolationMethod` | a number and a tag: cardinal 0, catmullRom 1, step 2 (0, 0.5 and 1); linear is 0 with tag 3, monotone 1 with tag 3 | an array of all of them, which Xcode 26.3 and 27.2 make a constant; the calls in 16.4 |
 | `AnyChartContent` | `any ChartContent` | written word by word in 27.2 |
 | `BuilderEmpty`, `BuilderTuple`, `BuilderConditional` | nothing; the tuple; the content and a tag, 0 for the first branch | the builders' closures |
-| `AnyAxisMark`, `AnyAxisContent`, `AnyChartSymbolShape` | `any AxisMark` and so on | **a guess**, as `AnyChartContent`: no fixture has used them |
+| `AnyAxisMark`, `AnyAxisContent`, `AnyChartSymbolShape` | `any AxisMark` and so on | confirmed with Xcode 16.4 and 27.2: LayoutProbe keeps to 40 bytes even with a library in which they are larger |
 
 An enum in a frozen struct has to be `@frozen` too. Without that the struct has no known size, our library takes a pointer where the app gives
 the number, and the first bar ends the app. `swift/fixtures/LayoutProbe/Charts.swift` prints all of these, for the next build by Xcode.
