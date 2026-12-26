@@ -413,6 +413,7 @@ static void grow(NSConcreteMutableData *d, NSUInteger want) {
 - (id)initWithCapacity:(NSUInteger)n { if (n && n < 1ul << 30) grow(self, n); return self; }
 - (id)initWithLength:(NSUInteger)n {
   _bytes = calloc(n ? n : 1, 1);
+  if (!_bytes) APXRaise(NSMallocException, @"*** out of memory for data of %lu bytes", (unsigned long)n);
   _length = _capacity = n;
   return self;
 }
