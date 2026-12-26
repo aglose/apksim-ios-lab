@@ -104,6 +104,18 @@ func code(_ work: () async throws -> Any?) async -> WKError.Code? {
   check(early as? Int == 1)
   _ = try? await web.evaluateJavaScript("webkit.messageHandlers.log.postMessage('client'); 1", contentWorld: .defaultClient)
   check(handler.said.last == "log client")
+
+  // WebPage: Observable Swift wrapper over WKWebView
+  let page = WebPage()
+  var events: [WebPage.NavigationEvent] = []
+  do {
+    for try await e in page.load(html: "<title>swift-page</title><p>hi</p>") {
+      events.append(e)
+    }
+  } catch { check(false); print(error) }
+  check(events.contains(.startedProvisionalNavigation) && events.contains(.finished) && page.title == "swift-page")
+  let jsRes = try? await page.callJavaScript("return document.title + ':' + n", arguments: ["n": 3])
+  check(jsRes as? String == "swift-page:3")
 }
 
 @MainActor final class Delegate: UIResponder, UIApplicationDelegate {

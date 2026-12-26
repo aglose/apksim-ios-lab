@@ -56,7 +56,7 @@ MODULES = {
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
     "PhotosUI": {"concurrency": True},
-    "WebKit": {"concurrency": True},
+    "WebKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     "AVFAudio": {"concurrency": True},
     "AVFoundation": {"sources": files(OLD + "AVFoundation/", "AVCapturePhotoOutput.swift NSValue.swift.gyb"), "concurrency": True,
                      "flags": ["-disable-availability-checking"]},
@@ -73,6 +73,7 @@ MODULES = {
     "_PhotosUI_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("PhotosUI", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_QuickLook_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("QuickLook", "SwiftUI"), "flags": ["-disable-availability-checking"]},
     "_StoreKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("StoreKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
+    "_WebKit_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("WebKit", "SwiftUI"), "flags": ["-disable-availability-checking"]},
 }
 
 # {"<Module>/<file>": [(old text, new text)]}

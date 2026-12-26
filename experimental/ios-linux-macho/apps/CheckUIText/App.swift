@@ -111,5 +111,7 @@ struct Unread: View {
 @ViewBuilder func forms() -> some View {
   ShareLink(item: "x")
   ShareLink("Send", item: URL(string: "https://example.com")!)
+  ShareLink("Send all", items: ["a", "b"], preview: { SharePreview($0) })
+  ShareLink("Links", items: [URL(string: "https://example.com")!])
   Text("a").scenePadding().scenePadding(.minimum, edges: .top)
 }

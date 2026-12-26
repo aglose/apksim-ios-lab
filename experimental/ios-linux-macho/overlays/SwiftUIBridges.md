@@ -19,6 +19,7 @@ documentation lists and is missing here is named below.
 | `_PhotosUI_SwiftUI` | `PhotosPicker`, `photosPicker` over `PHPickerViewController`, `PhotosPickerItem.loadTransferable` | continuous selection, inline and compact styles, the additions of iOS 27. The runner's library is empty, so no item was ever loaded |
 | `_QuickLook_SwiftUI` | `quickLookPreview` shows images and text, forwards and back | other files are named, with a gap |
 | `_StoreKit_SwiftUI` | `StoreView`, `ProductView`, `SubscriptionStoreView` say that nothing is for sale, beside the app's own content; the tasks report products as unavailable and no entitlement; styles of products | control and option styles, as there are never options; the store's sheets close at once with a gap; nothing is ever sold |
+| `_WebKit_SwiftUI` | `WebView` (`init(_:)` and `init(url:)`) over `WebPage` and `WKWebView`, with navigation/link-preview modifiers | `WebPage.themeColor` is `nil`; camera/mic/fullscreen/export APIs are not wired |
 
 `@Query` and `@FetchRequest` fetch before the body that shows them, not when a change is announced: several changes are one fetch. A change in another
 context of the same container counts when that context saves.
