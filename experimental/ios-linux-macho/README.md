@@ -7,7 +7,7 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). The pictures of films are not there either, a web view shows only the text of a page and a
+that it uses ("Swift" below). The pictures of films are not there either, a web view shows only the text of a page without the plugin `web` ([PLUGINS.md](PLUGINS.md)), and a
 map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
@@ -337,8 +337,8 @@ The Objective-C checks need no Swift libraries.
   **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
   system media picker, remote control service or payment authorization. Now Playing state is local to the app.
 - **[JavaScriptCore](javascriptcore/README.md)** is there with its Objective-C, Swift and C interfaces. `Intl`, `WebAssembly` and the names that `JSExportAs`
-  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes, but there is no
-  page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
+  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes. Whole pages need the plugin `web`
+  ([more](webengine/README.md)). Without it there is no page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
 - **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
   audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
   time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state

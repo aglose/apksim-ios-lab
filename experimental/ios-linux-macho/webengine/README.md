@@ -2,8 +2,8 @@
 
 Full web pages by an **unmodified WPE WebKit** (Debian's binary packages), in a process of its own that the runner starts, talks to over one socket, and
 takes pictures from in shared memory. Written only from WPE's public API documentation and installed headers; nothing of WebKit's source was read.
-**The runner does not use it yet**: `WKWebView` shows its text view as before. What is here is the program, the runner's side of the socket
-(`client.c`), the plugin and their tests.
+With the plugin, `WKWebView`, `UIWebView`, `SFSafariViewController` and `ASWebAuthenticationSession` are pages of it ("In the runner" below); without it a web view shows the text of
+a page and names the plugin as a gap. Here are the program, the runner's side of the socket (`client.c`), the plugin and their tests.
 
 | File | |
 |---|---|
@@ -25,6 +25,22 @@ takes pictures from in shared memory. Written only from WPE's public API documen
 
 The other tests need compiled programs: a peer that lies on either end (`hostile.py`), the walls from the inside (`sandbox.py`), libFuzzer over the message check
 (`fuzz.c`). `docker buildx build --target web-tests -f experimental/ios-linux-macho/Dockerfile .` runs them all, as CI does.
+
+## In the runner
+
+`runtime/webengine.c` starts and hears the program on a thread of its own and lends its pictures to the frameworks without a copy. `frameworks/System/WebKit/`: `WebEngine.m` (a program for each
+data store, cookies, what sites keep), `WebRequests.m` (the network), `WebPage.m` (one view). `apps/CheckWeb` checks it against a site of its own:
+
+    ./run-dev.sh --exec env APKSIM_WEB_PLUGIN=$PWD/../../plugins/web python3 tests/run.py CheckWeb
+
+- **When it runs**: from the first load, script or question about cookies until three seconds after the last view of `defaultDataStore`; that of a store in memory until the store goes, as its
+  contents would be lost. If it ends by itself, each view hears `webViewWebContentProcessDidTerminate`, and the next load starts another one.
+- **The network is `NSURLSession`'s**: App Transport Security (`NSAllowsArbitraryLoadsInWebContent` too), `--no-network`, the proxy, the tap and `--ios-ca-cert` apply. A certificate that the system
+  does not trust is refused unless this view's navigation delegate takes it; what one view takes, another view does not share.
+- **App schemes** go to the handlers of the view that asked. **Files**: only what is in the app's bundle or data, whatever folder `allowingReadAccessToURL:` names, and of that only this folder.
+- **Frames**: one that is `ASSUMED` is told as not the main frame, with an empty origin.
+- **Safari's pages** have a store of their own in memory: the app's web views do not see their cookies, and they do not outlive the app.
+- **Not there yet**: scrolling and zooming in step with `scrollView`, a keyboard for text fields, `nodes` and `tap-text` for what is in a page, `pageZoom`, `mediaType`, content rule lists, downloads.
 
 ## Why the plugin has its own C library
 
@@ -94,7 +110,7 @@ opens the view with the number of its opener and names it in `DECIDE`; until the
 ## Titles come on their own
 
 WPE tells a page's title apart from its load: in about a third of the loads `FINISHED` is there first, and the title 1 to 4 ms later, in `STATE` and in the list of pages alike.
-Apps read `title` in `didFinish`, so the runner should ask the page (`EVAL` of `document.title`) before it calls that.
+Apps read `title` in `didFinish`, so the runner asks the page (`EVAL` of `document.title`) before it calls that.
 
 ## Not there
 

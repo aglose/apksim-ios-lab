@@ -48,8 +48,7 @@ Or keep the runner's image as it is and mount the folder (`--output type=local,d
 | `video` | `media-decoder` | library | FFmpeg's decoders, chosen when it is built: `VIDEO_DECODERS`, `AUDIO_DECODERS`, as for the Android image |
 | `web` | `web-engine` | helper | WPE WebKit, unmodified, with its own C library: 174 MB to fetch, 460 MB on disk ([more](webengine/README.md)) |
 
-`opengl` is there. `web` can be built (`--target plugin-web`, tag `apksim-ios-plugin-web`) and its program works by itself, but **the runner does not ask for it
-yet**: `WKWebView` stays a text view. `video` is planned: the runner accepts a plugin with its capability, and nothing asks for one.
+`opengl` and `web` are there. `web` is built with `--target plugin-web`, tag `apksim-ios-plugin-web`; without it a web view shows the text of its page. `video` is planned: the runner accepts a plugin with its capability, and nothing asks for one.
 
 The engine in `web` is for the processor of the machine that builds it, also when the runner is emulated there (arm64 on x86_64). For another one build with
 `--build-arg WEB_ARCH=arm64` or `amd64`; both images are labelled `linux/arm64`, as they go into the runner's, so give them different tags.
