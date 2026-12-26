@@ -51,6 +51,7 @@ still put it into an array or a set. A missing class whose name ends in `View` o
 
 A command answers within 25 s (`APKSIM_COMMAND_SECONDS`): if the app keeps its main thread busy for longer, the answer is an error, and the log has the
 stack of that thread. A layout that asks for itself again and again ends after a hundred rounds, and after four the next time; the log names the views.
+A change of traits lays out again only the views whose last layout looked at them, and counts as any other round.
 
 ## How it works
 - `runtime/` (C, one ELF executable): the host.

@@ -168,13 +168,7 @@ void ApxTraitsUpdate(void (^change)(void)) {
   swapTraits(nil);
   if ([ApxMainTraits() isEqual:before]) return;
   ApxCASetDirty();
-  if (ApxScene) {
-    UITraitCollection *was = ApxMergedTraits(before, ApxOverridesOf(ApxScene)), *now = ApxScene.traitCollection;
-    if (![was isEqual:now]) {
-      [ApxScene traitCollectionDidChange:was];
-      ApxTellTraits(ApxScene, was, now);
-    }
-  }
+  if (ApxScene) ApxTellScene(ApxScene, ApxMergedTraits(before, ApxOverridesOf(ApxScene)));
   for (UIWindow *w in [ApxWindows copy]) [w _apxTraitsChanged:before];
 }
 // The names are those of `simctl ui DEVICE content_size`.

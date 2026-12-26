@@ -262,8 +262,8 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
 - (BOOL)_apxDiffers:(UITraitCollection *)o in:(NSString *)identifier {
   id a = [self _apxValueOf:identifier], b = [o _apxValueOf:identifier];
   if (a == b) return NO;
-  a = a ?: defaultOf(identifier), b = b ?: defaultOf(identifier);
-  return a != b && ![a isEqual:b];
+  a = a ?: defaultOf(identifier) ?: [NSNull null], b = b ?: defaultOf(identifier) ?: [NSNull null];
+  return ![a isEqual:b];
 }
 - (void)_apxSet:(id)value of:(NSString *)identifier {
   int i = systemTrait(identifier);
@@ -280,7 +280,8 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
   [self _apxChanged];
 }
 - (NSString *)typesettingLanguage {
-  return _more[kLanguage];
+  id l = _more[kLanguage];
+  return l == [NSNull null] ? nil : l;
 }
 - (void)setTypesettingLanguage:(NSString *)language {
   [self _apxSet:[language copy] of:kLanguage];
@@ -434,6 +435,7 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
          o->_v.gamut != _v.gamut || o->_v.active != _v.active;
 }
 + (UITraitCollection *)currentTraitCollection {
+  ApxTraitsRead();
   return (__bridge id)pthread_getspecific(currentKey()) ?: ApxMainTraits();
 }
 + (void)setCurrentTraitCollection:(UITraitCollection *)t {

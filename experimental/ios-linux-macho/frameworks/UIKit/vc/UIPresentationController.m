@@ -21,7 +21,7 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
 @end
 
 @implementation UIPresentationController {
-  UITraitCollection *_overrides;
+  UITraitCollection *_overrides, *_toldTraits;
 }
 @synthesize delegate = _delegate;
 - (instancetype)initWithPresentedViewController:(UIViewController *)presented
@@ -37,6 +37,9 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528
 - (UITraitCollection *)traitCollection {
   UITraitCollection *around = self.containerView ? self.containerView.traitCollection : self.presentingViewController.traitCollection;
   return ApxMergedTraits(around ?: ApxMainTraits(), ApxMergedTraits(self.overrideTraitCollection, ApxOverridesOf(self)));
+}
+BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollection *before) {
+  return ApxTellOwner(shown, &shown->_toldTraits, before, shown.traitCollection);
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
 }

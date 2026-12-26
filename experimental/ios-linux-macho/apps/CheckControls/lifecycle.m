@@ -575,6 +575,160 @@ static void traits(UIWindow *w) {
   take();
 }
 
+// Who is told, of what, and when: moves, layout, a controller and its view, presentations, and callbacks that change something themselves.
+@interface LifeReader : UIView {
+ @public
+  int _laid;
+  BOOL _reads, _sets;
+}
+@end
+@implementation LifeReader
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  _laid++;
+  if (_reads) (void)self.traitCollection.horizontalSizeClass;
+  if (_sets) self.traitOverrides.horizontalSizeClass = UIUserInterfaceSizeClassRegular;
+}
+@end
+static NSInteger rank(id<UITraitEnvironment> e) { return [e.traitCollection valueForNSIntegerTrait:LifeRank.class]; }
+static void setRank(id<UITraitChangeObservable> e, NSInteger n) {
+  if (n) [[(id)e traitOverrides] setNSIntegerValue:n forTrait:LifeRank.class];
+  else [[(id)e traitOverrides] removeTrait:LifeRank.class];
+}
+static NSMutableString *hear(id<UITraitChangeObservable> e) {  // "7>5 " for each
+  NSMutableString *all = [NSMutableString string];
+  [e registerForTraitChanges:@[ LifeRank.class ]
+                 withHandler:^(id<UITraitEnvironment> v, UITraitCollection *before) {
+                   [all appendFormat:@"%ld>%ld ", (long)[before valueForNSIntegerTrait:LifeRank.class], (long)rank(v)];
+                 }];
+  return all;
+}
+static void traitRounds(UIWindow *w) {
+  Page *p = root(w, @"P");
+  UIView *a = [UIView new], *b = [UIView new], *v = [UIView new], *in = [UIView new];
+  [p.view addSubview:a];
+  [p.view addSubview:b];
+  [v addSubview:in];
+  [a addSubview:v];
+  NSMutableString *ofView = hear(v), *within = hear(in);
+  setRank(a, 5);
+  [b addSubview:v];
+  [a addSubview:v];
+  SAME(ofView, @"7>5 5>7 7>5 ", "a view that moves in its window has what is there");
+  SAME(within, @"7>5 5>7 7>5 ", "and what is in it");
+  a.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+  v.backgroundColor = UIColor.systemBackgroundColor;
+  [b addSubview:v];
+  CHECK(CGColorEqualToColor(v.layer.backgroundColor, [UIColor.systemBackgroundColor
+            resolvedColorWithTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleLight]].CGColor),
+        "its colors too", "%s", [(__bridge id)v.layer.backgroundColor description].UTF8String);
+
+  LifeReader *reads = [LifeReader new], *other = [LifeReader new];
+  reads->_reads = YES;
+  [p.view addSubview:reads];
+  [p.view addSubview:other];
+  [w layoutIfNeeded];
+  int was = reads->_laid, had = other->_laid;
+  p.traitOverrides.horizontalSizeClass = UIUserInterfaceSizeClassRegular;
+  [w layoutIfNeeded];
+  CHECK(reads->_laid == was + 1 && other->_laid == had, "layoutSubviews runs again where it looked at the traits", "%d %d", reads->_laid - was,
+        other->_laid - had);
+  [p.traitOverrides removeTrait:UITraitHorizontalSizeClass.class];
+
+  reads->_sets = YES;
+  was = reads->_laid;
+  [reads setNeedsLayout];
+  [w layoutIfNeeded];
+  CHECK(reads->_laid == was + 2, "one that sets what it reads comes to rest", "%d", reads->_laid - was);
+
+  // What the view sets is not its controller's.
+  NSMutableString *ofPage = hear(p), *ofRoot = hear(p.view);
+  setRank(p.view, 4);
+  CHECK(rank(p) == 7 && rank(p.view) == 4 && !ofPage.length, "a root view's own are not its controller's", "%ld %s", (long)rank(p), ofPage.UTF8String);
+  setRank(p, 6);
+  CHECK(rank(p) == 6 && rank(p.view) == 4, "nor the other way", "%ld", (long)rank(p));
+  SAME(ofPage, @"7>6 ", "and is told of its own");
+  setRank(p.view, 0);
+  SAME(ofRoot, @"7>4 4>6 ", "while the view hears of what it has");
+  setRank(p, 0);
+
+  // One that is taken off by another, and one that comes from within.
+  __block id<UITraitChangeRegistration> second = nil;
+  __block int late = 0, deep = 0;
+  UIView *c = [UIView new];
+  [p.view addSubview:c];
+  id<UITraitChangeRegistration> first = [c registerForTraitChanges:@[ LifeRank.class ]
+                                                       withHandler:^(UIView *x, UITraitCollection *before) { [x unregisterForTraitChanges:second]; }];
+  second = [c registerForTraitChanges:@[ LifeRank.class ] withHandler:^(UIView *x, UITraitCollection *before) { late++; }];
+  setRank(c, 1);
+  CHECK(!late, "one that is off is not called any more", "%d", late);
+  [c unregisterForTraitChanges:first];
+  setRank(c, 0);
+  Page *q = root(w, @"Q");
+  UIView *leaf = [UIView new];
+  [q.view addSubview:leaf];
+  id<UITraitChangeRegistration> back = [q registerForTraitChanges:@[ LifeRank.class ]
+                                                      withHandler:^(UIViewController *x, UITraitCollection *before) {
+                                                        if (rank(x) == 3 && !deep++) setRank(x, 2);
+                                                      }];
+  NSMutableString *after = hear(q), *root = hear(q.view), *ofLeaf = hear(leaf);
+  setRank(w.windowScene, 3);
+  SAME(after, @"7>2 ", "a change made by a callback: each hears of what there is in the end");
+  SAME(root, @"7>2 ", "the view too");
+  SAME(ofLeaf, @"7>2 ", "and what is in it");
+  [q unregisterForTraitChanges:back];
+  setRank(q, 0);
+  setRank(w.windowScene, 0);
+  SAME(after, @"7>2 2>3 3>7 ", "and goes on from there");
+
+  // One takes another out.
+  UIView *one = [UIView new], *two = [UIView new];
+  [q.view addSubview:one];
+  [q.view addSubview:two];
+  [one registerForTraitChanges:@[ LifeRank.class ] withHandler:^(UIView *x, UITraitCollection *before) { if (rank(x) == 7) [two removeFromSuperview]; }];
+  NSMutableString *gone = hear(two);
+  setRank(q, 8);
+  setRank(q, 0);
+  SAME(gone, @"7>8 ", "a view that another's callback has taken out is told nothing");
+
+  // A window that its scene had traits for already.
+  setRank(w.windowScene, 9);
+  UIWindow *made = [[UIWindow alloc] initWithWindowScene:w.windowScene];
+  NSMutableString *ofWindow = hear(made);
+  made.hidden = NO;
+  setRank(w.windowScene, 0);
+  SAME(ofWindow, @"9>7 ", "a window begins with its scene's");
+  made.hidden = YES;
+  setRank(w.windowScene, 9);
+  made.hidden = NO;
+  SAME(ofWindow, @"9>7 7>9 ", "and hears of what it has missed");
+  made.hidden = YES;
+  setRank(w.windowScene, 0);
+
+  // A presentation has its own, not those of what it presents.
+  Page *sheet = [Page named:@"S"];
+  sheet.modalPresentationStyle = UIModalPresentationFullScreen;
+  UIPresentationController *shown = sheet.presentationController;
+  [q presentViewController:sheet animated:NO completion:nil];
+  until(^{ return (BOOL)(sheet.viewIfLoaded.window != nil); });
+  NSMutableString *ofShown = hear(shown);
+  setRank(sheet, 5);
+  CHECK(rank(shown) == 7 && !ofShown.length, "what is presented sets nothing for its presentation", "%s", ofShown.UTF8String);
+  setRank(w.windowScene, 9);
+  CHECK(rank(sheet) == 5, "it keeps its own", "%ld", (long)rank(sheet));
+  SAME(ofShown, @"7>9 ", "while the presentation hears of the scene's");
+  setRank(w.windowScene, 0);
+  [q dismissViewControllerAnimated:NO completion:nil];
+  until(^{ return (BOOL)(q.presentedViewController == nil); });
+
+  UITraitCollection *none = [[UITraitCollection new] traitCollectionByModifyingTraits:^(id<UIMutableTraits> t) {
+    [t setObject:nil forTrait:UITraitTypesettingLanguage.class];
+  }];
+  CHECK(!none.typesettingLanguage && ![none changedTraitsFromTraitCollection:[UITraitCollection new]].count, "no language is no language", "%s",
+        [(id)none.typesettingLanguage description].UTF8String);
+  take();
+}
+
 // A child under a parent that is there already: it has appeared once the turn's layout is done.
 static void children(UIWindow *w) {
   Page *r = root(w, @"R"), *k = [Page named:@"K"];
@@ -2370,6 +2524,7 @@ void lifecycle(UIWindow *w) {
   pages(w);
   styles(w);
   traits(w);
+  traitRounds(w);
   children(w);
   hidden(w);
   besides(w);

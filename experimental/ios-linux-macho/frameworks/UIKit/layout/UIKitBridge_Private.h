@@ -65,6 +65,9 @@ void apx_view_did_move_to_window(UIView *view);
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited);
 // What the controller's parent set for it with setOverrideTraitCollection:forChildViewController:, or nil.
 UITraitCollection *apx_vc_override_traits(UIViewController *vc);
+// Tells the one of its traits if they are not those that it was told of last; `before` if it never was. YES: they are not.
+BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before);
+BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollection *before);
 UIPresentationController *apx_vc_shown_by(UIViewController *vc);  // if it is presented, or is about to be
 extern BOOL apx_vc_overrides_traits;  // somebody did so in this run: a controller, a view, a scene
 // A window with controllers in it goes out of sight (hide does it), or has come back: they hear of it like the

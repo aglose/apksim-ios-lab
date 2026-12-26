@@ -26,6 +26,7 @@ static const char kRegistrations, kOverrides;
   UITraitChangeHandler _handler;
   __weak id _target;
   SEL _action;
+  UITraitCollection *_heard;  // while changes are told: those that it knows of, when one of them makes another
 }
 @end
 @implementation ApxTraitRegistration
@@ -45,16 +46,41 @@ static id<UITraitChangeRegistration> observe(id owner, NSArray<NSString *> *trai
   [all addObject:r];
   return r;
 }
-void ApxTellTraits(id owner, UITraitCollection *before, UITraitCollection *now) {
-  for (ApxTraitRegistration *r in [kept(owner, @"traits", &kRegistrations) copy]) {
+void ApxTellTraits(id owner, UITraitCollection *before, UITraitCollection *now, BOOL (^over)(void)) {
+  NSMutableArray<ApxTraitRegistration *> *live = kept(owner, @"traits", &kRegistrations);
+  NSArray<ApxTraitRegistration *> *all = [live copy];
+  for (ApxTraitRegistration *r in all)
+    if (!r->_heard) r->_heard = before;
+  for (ApxTraitRegistration *r in all) {
+    if ([live indexOfObjectIdenticalTo:r] == NSNotFound) continue;  // one before it has taken it off
+    UITraitCollection *was = r->_heard;
+    r->_heard = now;
     BOOL changed = NO;
     for (NSString *t in r->_traits)
-      if ((changed = [now _apxDiffers:before in:t])) break;
+      if ((changed = [now _apxDiffers:was in:t])) break;
     if (!changed) continue;
     id target = r->_target;
-    if (r->_handler) r->_handler(owner, before);
-    else if (target) ((void (*)(id, SEL, id, id))objc_msgSend)(target, r->_action, owner, before);  // it may take fewer
+    if (r->_handler) r->_handler(owner, was);
+    else if (target) ((void (*)(id, SEL, id, id))objc_msgSend)(target, r->_action, owner, was);  // it may take fewer
+    if (over()) return;  // it made another change, of which all have been told by now
   }
+  for (ApxTraitRegistration *r in all) r->_heard = nil;
+}
+BOOL ApxTellOwner(id<UITraitEnvironment> owner, UITraitCollection *__strong *told, UITraitCollection *before, UITraitCollection *now) {
+  UITraitCollection *was = *told ?: before;
+  *told = now;
+  if (was == now || [was isEqual:now]) return NO;
+  UITraitCollection *current = ApxSwapTraits(now);
+  [owner traitCollectionDidChange:was];
+  if (*told == now) ApxTellTraits(owner, was, now, ^{ return (BOOL)(*told != now); });
+  ApxSwapTraits(current);
+  return YES;
+}
+void ApxTellScene(UIWindowScene *scene, UITraitCollection *was) {
+  UITraitCollection *now = scene.traitCollection;
+  if ([was isEqual:now]) return;
+  [scene traitCollectionDidChange:was];
+  ApxTellTraits(scene, was, now, ^{ return (BOOL)![scene.traitCollection isEqual:now]; });
 }
 
 // ---- Overrides ----
@@ -67,8 +93,8 @@ static void changed(id owner, UITraitCollection *before) {
   else if ([owner isKindOfClass:[UIViewController class]]) top = [owner viewIfLoaded];
   else if ([owner isKindOfClass:[UIPresentationController class]]) top = [owner presentedViewController].viewIfLoaded;
   else {
-    UITraitCollection *was = ApxMergedTraits(ApxMainTraits(), before), *now = [owner traitCollection];
-    ApxTellTraits(owner, was, now);
+    UITraitCollection *was = ApxMergedTraits(ApxMainTraits(), before);
+    ApxTellScene(owner, was);
     for (UIWindow *w in [ApxWindows copy])
       if (w.windowScene == owner) [w _apxTraitsChanged:was];
   }
