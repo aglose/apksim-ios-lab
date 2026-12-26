@@ -191,6 +191,9 @@ static NSString *extensionFor(NSString *mime) {
   if (tick.length) name = [extended substringFromIndex:NSMaxRange(tick)].stringByRemovingPercentEncoding;
   if (!name.length && disposition) name = parameter(disposition, @"filename");
   name = name.lastPathComponent;
+  if (!name.length || [name isEqual:@"."] || [name isEqual:@".."] || [name isEqual:@"/"] ||
+      [name rangeOfString:@"/"].length || [name rangeOfString:@"\\"].length || [name rangeOfString:@"\0"].length)
+    name = nil;
   return name.length ? name : [super suggestedFilename];
 }
 - (BOOL)isEqual:(id)o { return [super isEqual:o] && _status == [o statusCode] && [_headers isEqual:[o allHeaderFields]]; }
