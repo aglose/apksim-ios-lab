@@ -123,7 +123,7 @@ extension BuilderTuple: AxisMark where repeat each T: AxisMark {
 extension BuilderConditional: AxisMark where TrueContent: AxisMark, FalseContent: AxisMark {
   public func _apxParts(_ value: AxisValue) -> _ApxAxisParts { switch storage { case .trueContent(let c): return c._apxParts(value); case .falseContent(let c): return c._apxParts(value) } }
 }
-@frozen public struct AnyAxisMark: AxisMark {                                         // LAYOUT: guess, as AnyChartContent
+@frozen public struct AnyAxisMark: AxisMark {
   @usableFromInline let content: any AxisMark
   @inlinable public init(_ content: any AxisMark) { self.content = content }
   @inlinable public init(erasing content: some AxisMark) { self.content = content }
@@ -195,7 +195,7 @@ extension BuilderTuple: AxisContent where repeat each T: AxisContent {
 extension BuilderConditional: AxisContent where TrueContent: AxisContent, FalseContent: AxisContent {
   public var _apxSets: _ApxAxisSets { switch storage { case .trueContent(let c): return c._apxSets; case .falseContent(let c): return c._apxSets } }
 }
-@frozen public struct AnyAxisContent: AxisContent {                                   // LAYOUT: guess, as AnyChartContent
+@frozen public struct AnyAxisContent: AxisContent {
   @usableFromInline let content: any AxisContent
   @inlinable public init(_ content: any AxisContent) { self.content = content }
   @inlinable public init(erasing content: some AxisContent) { self.content = content }

@@ -148,7 +148,7 @@ extension ChartSymbolShape where Self == BasicChartSymbolShape {
   public static var cross: BasicChartSymbolShape { .init(kind: .cross) }
   public static var asterisk: BasicChartSymbolShape { .init(kind: .asterisk) }
 }
-@frozen public struct AnyChartSymbolShape: ChartSymbolShape {                         // LAYOUT: guess, as AnyChartContent
+@frozen public struct AnyChartSymbolShape: ChartSymbolShape {
   @usableFromInline let shape: any ChartSymbolShape
   public init(_ content: any ChartSymbolShape) { shape = content }
   public var perceptualUnitRect: CGRect { shape.perceptualUnitRect }

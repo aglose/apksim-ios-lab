@@ -114,8 +114,9 @@ extension AVAsynchronousKeyValueLoading {
         default: return .notYetLoaded
         }
     }
-    /// The value of what has been loaded. UNDOCUMENTED: which error one that has not been loaded throws.
-    public func value<A>(of property: AVAsyncProperty<Self, A>) throws -> A {
+    /// The value of what has been loaded. Apps import it (names.txt), from what the compiler puts into them; none can call it by name.
+    /// UNDOCUMENTED: which error `load` throws for one whose loading ended without a value and without an error.
+    @usableFromInline func value<A>(of property: AVAsyncProperty<Self, A>) throws -> A {
         switch status(of: property) {
         case .loaded(let value): return value
         case .failed(let error): throw error
