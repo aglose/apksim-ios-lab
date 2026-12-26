@@ -123,8 +123,8 @@ struct DayView: View {
           Text(run.state)
           Text(run.live)
           Button("Run") { Task { await run.start(day.store) } }
-          Button("Pause") { run.session?.pause() }
-          Button("Go on") { run.session?.resume() }
+          Button("Pause") { run.pause() }
+          Button("Go on") { run.resume() }
           Button("Finish") { Task { await run.finish() } }
         }
         Section("Checks") {

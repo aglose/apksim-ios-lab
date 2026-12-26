@@ -9,9 +9,13 @@ import SwiftUI
   var live = "nothing yet"
   @ObservationIgnored var session: HKWorkoutSession?
   @ObservationIgnored var store: HKHealthStore!
+  @ObservationIgnored var pauseStart: Date?
+  @ObservationIgnored var wallPaused = 0.0
 
   func start(_ store: HKHealthStore) async {
     self.store = store
+    pauseStart = nil
+    wallPaused = 0
     let c = HKWorkoutConfiguration()
     c.activityType = .running
     c.locationType = .outdoor
@@ -26,8 +30,20 @@ import SwiftUI
       try await b.beginCollection(at: .now)
     } catch { state = "Failed: \(error)" }
   }
+  func pause() {
+    guard let session, session.state == .running else { return }
+    if session.associatedWorkoutBuilder().startDate != nil { pauseStart = .now }
+    session.pause()
+  }
+  func resume() {
+    guard let session, session.state == .paused else { return }
+    if let s = pauseStart { wallPaused += Date.now.timeIntervalSince(s); pauseStart = nil }
+    session.resume()
+  }
   func finish() async {
     guard let session else { return }
+    if let s = pauseStart { wallPaused += Date.now.timeIntervalSince(s); pauseStart = nil }
+    let paused = wallPaused
     let b = session.associatedWorkoutBuilder()
     do {
       session.stopActivity(with: .now)
@@ -48,7 +64,19 @@ import SwiftUI
       for try await p in HKWorkoutRouteQueryDescriptor(routes[0]).results(for: store) { points.append(p) }
       let kcal = w.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
       let pauses = (w.workoutEvents ?? []).filter { $0.type == .pause }.count
-      precondition(w.duration <= w.endDate.timeIntervalSince(w.startDate) - (pauses > 0 ? 0.5 : 0), "\(w.duration)")
+      let elapsed = w.endDate.timeIntervalSince(w.startDate)
+      var eventPaused = 0.0
+      var pauseAt: Date?
+      for e in (w.workoutEvents ?? []).sorted(by: { $0.dateInterval.startDate < $1.dateInterval.startDate }) {
+        let d = min(max(e.dateInterval.startDate, w.startDate), w.endDate)
+        if e.type == .pause, pauseAt == nil { pauseAt = d }
+        else if e.type == .resume, let s = pauseAt { eventPaused += d.timeIntervalSince(s); pauseAt = nil }
+      }
+      if let s = pauseAt { eventPaused += w.endDate.timeIntervalSince(s) }
+      precondition(w.duration <= elapsed + 1e-6 && abs(w.duration - max(0, elapsed - eventPaused)) < 0.05, "\(w.duration) vs \(eventPaused)")
+      if pauses > 0 && paused >= 0.65 {
+        precondition(w.duration <= elapsed - 0.5, "\(w.duration)")
+      }
       live = "Saved \(Int(kcal)) kcal, \(pauses) pause, \(points.count) points"
     } catch { state = "Failed: \(error)" }
   }
