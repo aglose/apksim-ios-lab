@@ -942,9 +942,14 @@ static void update_constraints(UIView *view, ApxLayoutState *s) {
   }
   if (!s->needsUpdate) return;
   s->needsUpdate = NO;
-  UIViewController *vc = view._apxViewController;
-  if (vc) [vc updateViewConstraints];
-  else [view updateConstraints];
+  void *track = apx_track_constraints_begin(view);
+  @try {
+    UIViewController *vc = view._apxViewController;
+    if (vc) [vc updateViewConstraints];
+    else [view updateConstraints];
+  } @finally {
+    apx_track_constraints_end(track);
+  }
 }
 
 void apx_layout_prepare(UIView *root) {

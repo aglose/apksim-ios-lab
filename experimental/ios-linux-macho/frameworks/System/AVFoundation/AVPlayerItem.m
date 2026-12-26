@@ -17,8 +17,23 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 @implementation AVPlayerItemTrack {
   __weak AVPlayerItem *_item;
 }
+@synthesize enabled = _enabled;
++ (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key {
+  return ![key isEqual:@"enabled"] && [super automaticallyNotifiesObserversForKey:key];
+}
+- (void)willChangeValueForKey:(NSString *)key {
+  [super willChangeValueForKey:key];
+  if (key) apx_av_change(self, key.UTF8String, YES);
+}
+- (void)didChangeValueForKey:(NSString *)key {
+  if (key) apx_av_change(self, key.UTF8String, NO);
+  [super didChangeValueForKey:key];
+}
+- (BOOL)isEnabled { apx_av_access(self, "enabled"); return _enabled; }
+- (void)setEnabled:(BOOL)enabled { SET_KEY(self, "enabled", _enabled = enabled); }
 - (instancetype)_initApxWithTrack:(AVAssetTrack *)track item:(AVPlayerItem *)item {
   if ((self = [super init])) {
+    apx_av_note_playback_object();
     _assetTrack = track;
     _item = item;
     _enabled = track.isEnabled;
@@ -27,6 +42,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 }
 // UNDOCUMENTED: how it is measured. Here it is the film's own, while pictures come.
 - (float)currentVideoFrameRate {
+  apx_av_access(self, "currentVideoFrameRate");
   AVPlayerItem *item = _item;
   if (!item) return 0;
   ApxFilmScreen *screen;
@@ -106,6 +122,28 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   BOOL _unseen;  // there is no decoder for its pictures
   AVPlayerItemErrorLog *_errorLog;
 }
+@synthesize status = _status, error = _error, tracks = _tracks, duration = _duration,
+            presentationSize = _presentationSize, loadedTimeRanges = _loadedTimeRanges,
+            seekableTimeRanges = _seekableTimeRanges, playbackLikelyToKeepUp = _playbackLikelyToKeepUp,
+            playbackBufferFull = _playbackBufferFull, playbackBufferEmpty = _playbackBufferEmpty;
+- (void)willChangeValueForKey:(NSString *)key {
+  [super willChangeValueForKey:key];
+  if (key) apx_av_change(self, key.UTF8String, YES);
+}
+- (void)didChangeValueForKey:(NSString *)key {
+  if (key) apx_av_change(self, key.UTF8String, NO);
+  [super didChangeValueForKey:key];
+}
+- (AVPlayerItemStatus)status { apx_av_access(self, "status"); return _status; }
+- (NSError *)error { apx_av_access(self, "error"); return _error; }
+- (NSArray<AVPlayerItemTrack *> *)tracks { apx_av_access(self, "tracks"); return _tracks; }
+- (CMTime)duration { apx_av_access(self, "duration"); return _duration; }
+- (CGSize)presentationSize { apx_av_access(self, "presentationSize"); return _presentationSize; }
+- (NSArray<NSValue *> *)loadedTimeRanges { apx_av_access(self, "loadedTimeRanges"); return _loadedTimeRanges; }
+- (NSArray<NSValue *> *)seekableTimeRanges { apx_av_access(self, "seekableTimeRanges"); return _seekableTimeRanges; }
+- (BOOL)isPlaybackLikelyToKeepUp { apx_av_access(self, "playbackLikelyToKeepUp"); return _playbackLikelyToKeepUp; }
+- (BOOL)isPlaybackBufferFull { apx_av_access(self, "playbackBufferFull"); return _playbackBufferFull; }
+- (BOOL)isPlaybackBufferEmpty { apx_av_access(self, "playbackBufferEmpty"); return _playbackBufferEmpty; }
 // UNDOCUMENTED: that files on the device have no log, and what is in the log of a plain file from a server.
 - (AVPlayerItemAccessLog *)accessLog {
   @synchronized(self) {
@@ -172,6 +210,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   if (!asset)
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVPlayerItem initWithAsset:automaticallyLoadedAssetKeys:]: invalid parameter not satisfying: asset"];
   if ((self = [super init])) {
+    apx_av_note_playback_object();
     _asset = asset;
     _selection = [[AVMutableMediaSelection alloc] _initApxWithAsset:asset];
     _externalMetadata = @[];

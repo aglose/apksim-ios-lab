@@ -95,6 +95,21 @@ static int systemTrait(NSString *identifier) {
   NSNumber *n = all[identifier];
   return n ? n.intValue : -1;
 }
+int ApxTraitBitForIdentifier(NSString *identifier) {
+  int i = systemTrait(identifier);
+  if (i >= 0) return i;
+  if ([identifier isEqualToString:kScale]) return SYSTEM_COUNT;
+  if ([identifier isEqualToString:kCategory]) return SYSTEM_COUNT + 1;
+  if ([identifier isEqualToString:kLanguage]) return SYSTEM_COUNT + 2;
+  return -1;
+}
+NSString *ApxTraitIdentifierForBit(int bit) {
+  if (bit >= 0 && bit < SYSTEM_COUNT) return @(kSystem[bit].name);
+  if (bit == SYSTEM_COUNT) return kScale;
+  if (bit == SYSTEM_COUNT + 1) return kCategory;
+  if (bit == SYSTEM_COUNT + 2) return kLanguage;
+  return nil;
+}
 static NSInteger *slot(Values *v, int i) { return (NSInteger *)((char *)v + kSystem[i].at); }
 
 // What an app's own are: seen when one is named, so that changes can be told as classes, a value that is set to what it would be anyway is no
@@ -164,8 +179,9 @@ UITraitCollection *ApxSwapTraits(UITraitCollection *t) {
 }
 
 @implementation UITraitCollection
-#define TRAIT(type, name, Name, field, argument)                           \
+#define TRAIT(type, name, Name, field, argument, bit)                      \
   -(type)name {                                                            \
+    ApxTraitDidReadBit(self, bit);                                         \
     return (type)_v.field;                                                 \
   }                                                                        \
   -(void)set##Name : (type)value {                                         \
@@ -177,19 +193,20 @@ UITraitCollection *ApxSwapTraits(UITraitCollection *t) {
     t->_v.field = value;                                                   \
     return t;                                                              \
   }
-TRAIT(UIUserInterfaceIdiom, userInterfaceIdiom, UserInterfaceIdiom, idiom, UserInterfaceIdiom)
-TRAIT(UIUserInterfaceStyle, userInterfaceStyle, UserInterfaceStyle, style, UserInterfaceStyle)
-TRAIT(UITraitEnvironmentLayoutDirection, layoutDirection, LayoutDirection, direction, LayoutDirection)
-TRAIT(CGFloat, displayScale, DisplayScale, scale, DisplayScale)
-TRAIT(UIUserInterfaceSizeClass, horizontalSizeClass, HorizontalSizeClass, horizontal, HorizontalSizeClass)
-TRAIT(UIUserInterfaceSizeClass, verticalSizeClass, VerticalSizeClass, vertical, VerticalSizeClass)
-TRAIT(UIForceTouchCapability, forceTouchCapability, ForceTouchCapability, force, ForceTouchCapability)
-TRAIT(UIDisplayGamut, displayGamut, DisplayGamut, gamut, DisplayGamut)
-TRAIT(UIAccessibilityContrast, accessibilityContrast, AccessibilityContrast, contrast, AccessibilityContrast)
-TRAIT(UIUserInterfaceLevel, userInterfaceLevel, UserInterfaceLevel, level, UserInterfaceLevel)
-TRAIT(UILegibilityWeight, legibilityWeight, LegibilityWeight, legibility, LegibilityWeight)
-TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, active, ActiveAppearance)
+TRAIT(UIUserInterfaceIdiom, userInterfaceIdiom, UserInterfaceIdiom, idiom, UserInterfaceIdiom, 0)
+TRAIT(UIUserInterfaceStyle, userInterfaceStyle, UserInterfaceStyle, style, UserInterfaceStyle, 1)
+TRAIT(UITraitEnvironmentLayoutDirection, layoutDirection, LayoutDirection, direction, LayoutDirection, 2)
+TRAIT(CGFloat, displayScale, DisplayScale, scale, DisplayScale, 11)
+TRAIT(UIUserInterfaceSizeClass, horizontalSizeClass, HorizontalSizeClass, horizontal, HorizontalSizeClass, 8)
+TRAIT(UIUserInterfaceSizeClass, verticalSizeClass, VerticalSizeClass, vertical, VerticalSizeClass, 9)
+TRAIT(UIForceTouchCapability, forceTouchCapability, ForceTouchCapability, force, ForceTouchCapability, 10)
+TRAIT(UIDisplayGamut, displayGamut, DisplayGamut, gamut, DisplayGamut, 3)
+TRAIT(UIAccessibilityContrast, accessibilityContrast, AccessibilityContrast, contrast, AccessibilityContrast, 4)
+TRAIT(UIUserInterfaceLevel, userInterfaceLevel, UserInterfaceLevel, level, UserInterfaceLevel, 5)
+TRAIT(UILegibilityWeight, legibilityWeight, LegibilityWeight, legibility, LegibilityWeight, 6)
+TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, active, ActiveAppearance, 7)
 - (UIContentSizeCategory)preferredContentSizeCategory {
+  ApxTraitDidReadBit(self, 12);
   return _category ?: UIContentSizeCategoryUnspecified;
 }
 - (void)setPreferredContentSizeCategory:(UIContentSizeCategory)category {
@@ -249,18 +266,22 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
   _more = o->_more;
   [self _apxChanged];
 }
-- (id)_apxValueOf:(NSString *)identifier {
+static id rawValueOf(UITraitCollection *self, NSString *identifier) {
   int i = systemTrait(identifier);
   if (i >= 0) {
-    NSInteger n = *slot(&_v, i);
+    NSInteger n = *slot(&self->_v, i);
     return n == *slot((Values *)&kUnspecified, i) ? nil : @(n);
   }
-  if ([identifier isEqualToString:kScale]) return _v.scale ? @(_v.scale) : nil;
-  if ([identifier isEqualToString:kCategory]) return _category;
-  return _more[identifier];
+  if ([identifier isEqualToString:kScale]) return self->_v.scale ? @(self->_v.scale) : nil;
+  if ([identifier isEqualToString:kCategory]) return self->_category;
+  return self->_more[identifier];
+}
+- (id)_apxValueOf:(NSString *)identifier {
+  ApxTraitDidReadIdentifier(self, identifier);
+  return rawValueOf(self, identifier);
 }
 - (BOOL)_apxDiffers:(UITraitCollection *)o in:(NSString *)identifier {
-  id a = [self _apxValueOf:identifier], b = [o _apxValueOf:identifier];
+  id a = rawValueOf(self, identifier), b = rawValueOf(o, identifier);
   if (a == b) return NO;
   a = a ?: defaultOf(identifier) ?: [NSNull null], b = b ?: defaultOf(identifier) ?: [NSNull null];
   return ![a isEqual:b];
@@ -280,6 +301,7 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
   [self _apxChanged];
 }
 - (NSString *)typesettingLanguage {
+  ApxTraitDidReadBit(self, 13);
   id l = _more[kLanguage];
   return l == [NSNull null] ? nil : l;
 }
@@ -435,8 +457,9 @@ TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, activ
          o->_v.gamut != _v.gamut || o->_v.active != _v.active;
 }
 + (UITraitCollection *)currentTraitCollection {
-  ApxTraitsRead();
-  return (__bridge id)pthread_getspecific(currentKey()) ?: ApxMainTraits();
+  UITraitCollection *t = (__bridge id)pthread_getspecific(currentKey()) ?: ApxMainTraits();
+  ApxTraitsReadCollection(t);
+  return t;
 }
 + (void)setCurrentTraitCollection:(UITraitCollection *)t {
   ApxSwapTraits(t);

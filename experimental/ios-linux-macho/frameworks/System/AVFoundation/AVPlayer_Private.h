@@ -11,6 +11,13 @@ NSError *ApxMediaRaised(NSException *e);  // for the threads of its own, where n
 NSString *ApxMediaCode(uint32_t code);  // "avc1"
 void ApxOnMainNow(void (^block)(void));  // at once on the main thread, else as ApxOnMain does
 
+typedef void (*ApxAVObserveAccessFn)(id object, const char *key);
+typedef void (*ApxAVObserveChangeFn)(id object, const char *key, BOOL will);
+void ApxAVSetObservationHooks(ApxAVObserveAccessFn access, ApxAVObserveChangeFn change);
+void apx_av_note_playback_object(void);
+void apx_av_access(id object, const char *key);
+void apx_av_change(id object, const char *key, BOOL will);
+
 #define SET_KEY(object, key, change)          \
   do {                                        \
     [object willChangeValueForKey:@key];      \

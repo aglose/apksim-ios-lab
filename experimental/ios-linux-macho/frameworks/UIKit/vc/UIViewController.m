@@ -355,8 +355,9 @@ void apx_vc_status_bar_changed(void) {}
 
 - (UIResponder *)nextResponder { return _view.superview; }
 - (UITraitCollection *)traitCollection {
-  ApxTraitsRead();
-  return [self _apxTraits];
+  UITraitCollection *t = [self _apxTraits];
+  ApxTraitsReadCollection(t);
+  return t;
 }
 - (UITraitCollection *)_apxTraits {
   UITraitCollection *t = _view.window ? ApxTraitsAround(_view)

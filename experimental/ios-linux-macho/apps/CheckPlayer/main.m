@@ -118,6 +118,11 @@ void busy(BOOL (^until)(void)) {
   return b;
 }
 - (void)viewDidLoad {
+  CHECK(!AVPlayer.isObservationEnabled);
+  AVPlayer.observationEnabled = NO;  // idempotent
+  AVPlayer *probe = [AVPlayer new];
+  CHECK(probe != nil);
+  CHECK([thrown(^{ AVPlayer.observationEnabled = YES; }) isEqual:NSInvalidArgumentException]);
   [super viewDidLoad];
   self.view.backgroundColor = UIColor.whiteColor;
   _time = [self label:320];

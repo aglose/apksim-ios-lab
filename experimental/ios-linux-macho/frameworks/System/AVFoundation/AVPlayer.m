@@ -2,6 +2,7 @@
 #import "AVPlayer_Private.h"
 #import "Film.h"
 #import "TimeObserver.h"
+#include <dlfcn.h>
 
 #define K(type, name) type const name = @ #name;
 NSErrorDomain const AVFoundationErrorDomain = @"AVFoundationErrorDomain";
@@ -32,6 +33,27 @@ K(AVPlayerRateDidChangeReason, AVPlayerRateDidChangeReasonAppBackgrounded)
 @end
 static NSMutableArray<ApxPlayerPlace *> *gPlayers;  // the main thread's
 static __weak AVPlayer *gLast;                      // the one that was started last
+static BOOL gObservationEnabled, gPlaybackObjectCreated, gObservationInstalled;
+static ApxAVObserveAccessFn gObserveAccess;
+static ApxAVObserveChangeFn gObserveChange;
+
+void ApxAVSetObservationHooks(ApxAVObserveAccessFn access, ApxAVObserveChangeFn change) {
+  gObserveAccess = access;
+  gObserveChange = change;
+}
+void apx_av_note_playback_object(void) {
+  @synchronized([AVPlayer class]) {
+    gPlaybackObjectCreated = YES;
+  }
+}
+void apx_av_access(id object, const char *key) {
+  ApxAVObserveAccessFn fn = gObserveAccess;
+  if (gObservationEnabled && fn) fn(object, key);
+}
+void apx_av_change(id object, const char *key, BOOL will) {
+  ApxAVObserveChangeFn fn = gObserveChange;
+  if (gObservationEnabled && fn) fn(object, key, will);
+}
 
 @implementation AVPlayer {
   float _rate;
@@ -42,8 +64,50 @@ static __weak AVPlayer *gLast;                      // the one that was started 
   double _hostStart, _hostNext;  // of setRate:time:atHostTime:, else 0. It counts until the clock starts or something else is asked for
   double _running; // how fast the current item was last told to go
 }
+@synthesize status = _status, error = _error, timeControlStatus = _timeControlStatus,
+            reasonForWaitingToPlay = _reasonForWaitingToPlay, currentItem = _currentItem,
+            volume = _volume, muted = _muted, defaultRate = _defaultRate;
++ (BOOL)isObservationEnabled {
+  @synchronized(self) {
+    return gObservationEnabled;
+  }
+}
++ (void)setObservationEnabled:(BOOL)enabled {
+  void (*install)(void) = NULL;
+  @synchronized(self) {
+    if (gPlaybackObjectCreated && enabled != gObservationEnabled)
+      [NSException raise:NSInvalidArgumentException
+                  format:@"*** +[AVPlayer setObservationEnabled:] cannot be modified after playback objects have been initialized"];
+    gObservationEnabled = enabled;
+    if (enabled && !gObservationInstalled) {
+      gObservationInstalled = YES;
+      install = (void (*)(void))dlsym(RTLD_DEFAULT, "ApxAVInstallObservation");
+    }
+  }
+  if (install) install();
+}
+- (void)willChangeValueForKey:(NSString *)key {
+  [super willChangeValueForKey:key];
+  if (key) apx_av_change(self, key.UTF8String, YES);
+}
+- (void)didChangeValueForKey:(NSString *)key {
+  if (key) apx_av_change(self, key.UTF8String, NO);
+  [super didChangeValueForKey:key];
+}
+- (AVPlayerStatus)status { apx_av_access(self, "status"); return _status; }
+- (NSError *)error { apx_av_access(self, "error"); return _error; }
+- (AVPlayerTimeControlStatus)timeControlStatus { apx_av_access(self, "timeControlStatus"); return _timeControlStatus; }
+- (AVPlayerWaitingReason)reasonForWaitingToPlay { apx_av_access(self, "reasonForWaitingToPlay"); return _reasonForWaitingToPlay; }
+- (AVPlayerItem *)currentItem { apx_av_access(self, "currentItem"); return _currentItem; }
+- (float)volume { apx_av_access(self, "volume"); return _volume; }
+- (void)setVolume:(float)volume { SET_KEY(self, "volume", _volume = volume); }
+- (BOOL)isMuted { apx_av_access(self, "muted"); return _muted; }
+- (void)setMuted:(BOOL)muted { SET_KEY(self, "muted", _muted = muted); }
+- (float)defaultRate { apx_av_access(self, "defaultRate"); return _defaultRate; }
+- (void)setDefaultRate:(float)defaultRate { SET_KEY(self, "defaultRate", _defaultRate = defaultRate); }
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key {
-  return ![key isEqual:@"rate"] && ![key isEqual:@"currentItem"] && [super automaticallyNotifiesObserversForKey:key];
+  return ![key isEqual:@"rate"] && ![key isEqual:@"currentItem"] && ![key isEqual:@"volume"] &&
+         ![key isEqual:@"muted"] && ![key isEqual:@"defaultRate"] && [super automaticallyNotifiesObserversForKey:key];
 }
 + (instancetype)playerWithURL:(NSURL *)url { return [[self alloc] initWithURL:url]; }
 + (instancetype)playerWithPlayerItem:(AVPlayerItem *)item { return [[self alloc] initWithPlayerItem:item]; }
@@ -52,6 +116,7 @@ static __weak AVPlayer *gLast;                      // the one that was started 
 - (instancetype)init { return [self initWithPlayerItem:nil]; }
 - (instancetype)initWithPlayerItem:(AVPlayerItem *)item {
   if ((self = [super init])) {
+    apx_av_note_playback_object();
     _volume = _defaultRate = 1;
     _automaticallyWaitsToMinimizeStalling = _allowsExternalPlayback = _preventsDisplaySleepDuringVideoPlayback = YES;
     _appliesMediaSelectionCriteriaAutomatically = YES;
@@ -125,6 +190,7 @@ static void enlist(AVPlayer *player) {
 
 // ---- The rate, and what comes of it ----
 - (float)rate {
+  apx_av_access(self, "rate");
   @synchronized(self) {
     return _rate;
   }

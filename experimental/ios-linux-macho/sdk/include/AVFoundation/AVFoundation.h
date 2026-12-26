@@ -533,6 +533,7 @@ FOUNDATION_EXPORT AVPlayerRateDidChangeReason const AVPlayerRateDidChangeReasonS
 @property (nonatomic) BOOL preventsDisplaySleepDuringVideoPlayback;
 @property (nonatomic) AVPlayerAudiovisualBackgroundPlaybackPolicy audiovisualBackgroundPlaybackPolicy API_AVAILABLE(ios(15.0));
 @property (class, nonatomic, readonly) BOOL eligibleForHDRPlayback;
+@property (class, nonatomic, getter=isObservationEnabled) BOOL observationEnabled API_AVAILABLE(ios(26.0));
 - (void)play;
 - (void)pause;
 - (void)playImmediatelyAtRate:(float)rate;

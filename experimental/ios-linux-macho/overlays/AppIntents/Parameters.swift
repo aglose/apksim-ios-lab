@@ -57,18 +57,24 @@ public final class IntentParameter<Value: _IntentValue & Sendable>: AnyIntentVal
     private var supplied: Value?
     private let dialog: IntentDialog?
     private let asking: Asking<Value.ValueType>?
+    private let resolvers: [any Resolver]
+    private let rangeCheck: ((Value) -> Bool)?
 
-    required init(_ title: LocalizedStringResource, _ description: LocalizedStringResource?, _ value: Value.UnwrappedType?, _ dialog: IntentDialog?, _ asking: Asking<Value.ValueType>?) {
+    required init(_ title: LocalizedStringResource, _ description: LocalizedStringResource?, _ value: Value.UnwrappedType?, _ dialog: IntentDialog?,
+                  _ asking: Asking<Value.ValueType>?, _ resolvers: [any Resolver] = [], _ rangeCheck: ((Value) -> Bool)? = nil) {
         self.title = title
         self.description = description
         self.dialog = dialog
         self.asking = asking
+        self.resolvers = resolvers
+        self.rangeCheck = rangeCheck
         defaultValue = value
         supplied = value as? Value
     }
+    func containsInRange(_ value: Value) -> Bool { rangeCheck?(value) ?? true }
     /// One of its own with the same value, for a run of the intent.
     func copy() -> Self {
-        let p = Self(title, description, defaultValue, dialog, asking)
+        let p = Self(title, description, defaultValue, dialog, asking, resolvers, rangeCheck)
         p.supplied = supplied
         return p
     }
@@ -119,7 +125,18 @@ extension IntentParameter: AnyParameter {
     var isMissing: Bool { supplied == nil && !isOptional }
     public var isOptional: Bool { Self.nothing != nil }
     func askForValue(_ dialog: IntentDialog?) async throws { _ = try await requestValue(dialog) }
+    func resolve(from input: Any) async throws -> Bool {
+        let chain: [any Resolver] = resolvers.isEmpty ? Array(Value.defaultResolverSpecification) : resolvers
+        for r in chain {
+            if let value = try await runResolver(r, input: input, parameter: self) {
+                supplied = value
+                return true
+            }
+        }
+        return false
+    }
     func read(_ text: String) async throws -> Bool {
+        if try await resolve(from: text) { return true }
         guard let value = try await asking?.read(text) as? Value else { return false }
         supplied = value
         return true
@@ -191,6 +208,12 @@ extension IntentParameter where Value.ValueType == String {
                             optionsProvider: P) where P.DefaultValue.ValueType == String {
         self.init(title, description, nil, requestValueDialog, options(optionsProvider))
     }
+    public convenience init<Spec: ResolverSpecification>(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default value: _const Value.UnwrappedType? = nil, inputOptions: String.IntentInputOptions? = nil,
+                            requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: _const InputConnectionBehavior = .default,
+                            @ResolverSpecificationBuilder<Value> resolvers: () -> Spec) {
+        self.init(title, description, value, requestValueDialog, text(inputOptions), Array(resolvers()))
+    }
 }
 extension IntentParameter where Value.ValueType == Bool {
     public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
@@ -201,6 +224,15 @@ extension IntentParameter where Value.ValueType == Bool {
             ["true", "yes", "on", "1", yes.lowercased()].contains(t.lowercased()) ? true : ["false", "no", "off", "0", no.lowercased()].contains(t.lowercased()) ? false : nil
         }))
     }
+    public convenience init<Spec: ResolverSpecification>(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default value: _const Value.UnwrappedType? = nil, displayName: Bool.IntentDisplayName? = nil,
+                            requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: _const InputConnectionBehavior = .default,
+                            @ResolverSpecificationBuilder<Value> resolvers: () -> Spec) {
+        let no = displayName.map { String(localized: $0.no) } ?? "No", yes = displayName.map { String(localized: $0.yes) } ?? "Yes"
+        self.init(title, description, value, requestValueDialog, Asking(ask: { try await choose($0, $1, [yes, no]) == 0 }, read: { t in
+            ["true", "yes", "on", "1", yes.lowercased()].contains(t.lowercased()) ? true : ["false", "no", "off", "0", no.lowercased()].contains(t.lowercased()) ? false : nil
+        }), Array(resolvers()))
+    }
 }
 extension IntentParameter where Value.ValueType == Int {
     public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
@@ -209,6 +241,14 @@ extension IntentParameter where Value.ValueType == Int {
                             requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: _const InputConnectionBehavior = .default) {
         self.init(title, description, value, requestValueDialog, number(2, inclusiveRange.map { $0.lowerBound...$0.upperBound }))
     }
+    public convenience init<Spec: ResolverSpecification>(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default value: _const Value.UnwrappedType? = nil, controlStyle: _const IntControlStyle = .stepper,
+                            inclusiveRange: _const (lowerBound: Int, upperBound: Int)? = nil,
+                            requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: _const InputConnectionBehavior = .default,
+                            @ResolverSpecificationBuilder<Value> resolvers: () -> Spec) {
+        let r = inclusiveRange.map { $0.lowerBound...$0.upperBound }
+        self.init(title, description, value, requestValueDialog, number(2, r), Array(resolvers()), r.map { range in { v in (v as? Int).map(range.contains) ?? true } })
+    }
 }
 extension IntentParameter where Value.ValueType == Double {
     public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
@@ -216,6 +256,14 @@ extension IntentParameter where Value.ValueType == Double {
                             inclusiveRange: _const (lowerBound: Double, upperBound: Double)? = nil,
                             requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: _const InputConnectionBehavior = .default) {
         self.init(title, description, value, requestValueDialog, number(8, inclusiveRange.map { $0.lowerBound...$0.upperBound }))
+    }
+    public convenience init<Spec: ResolverSpecification>(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
+                            default value: _const Value.UnwrappedType? = nil, controlStyle: _const DoubleControlStyle = .stepper,
+                            inclusiveRange: _const (lowerBound: Double, upperBound: Double)? = nil,
+                            requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: _const InputConnectionBehavior = .default,
+                            @ResolverSpecificationBuilder<Value> resolvers: () -> Spec) {
+        let r = inclusiveRange.map { $0.lowerBound...$0.upperBound }
+        self.init(title, description, value, requestValueDialog, number(8, r), Array(resolvers()), r.map { range in { v in (v as? Double).map(range.contains) ?? true } })
     }
 }
 extension IntentParameter where Value.ValueType == Date {

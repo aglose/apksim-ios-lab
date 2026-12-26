@@ -62,8 +62,11 @@ public struct IntentResultContainer<Value: _IntentValue, OpensAppIntent: AppInte
     public var dialog: IntentDialog?
     public var activityIdentifier: String?
     let snippet: Snippet?
-    init(value: Value?, opensIntent: OpensAppIntent?, next: (any AppIntent)?, dialog: IntentDialog?, snippet: Snippet?) {
-        (self.value, self.opensIntent, self.next, self.dialog, self.snippet) = (value, opensIntent, next, dialog, snippet)
+    let actionButton: (any AppIntent)?
+    init(value: Value?, opensIntent: OpensAppIntent?, next: (any AppIntent)?, dialog: IntentDialog?, snippet: Snippet?,
+         actionButton: (any AppIntent)? = nil, activityIdentifier: String? = nil) {
+        (self.value, self.opensIntent, self.next, self.dialog, self.snippet, self.actionButton, self.activityIdentifier) =
+            (value, opensIntent, next, dialog, snippet, actionButton, activityIdentifier)
     }
     /// For the forms with a view.
     public init(_apxValue value: Value?, opens: OpensAppIntent?, next: (any AppIntent)?, dialog: IntentDialog?, shows: Snippet) {
@@ -81,11 +84,13 @@ protocol AnyResult {
     var next: (any AppIntent)? { get }
     var returned: Any? { get }
     var shows: Any? { get }
+    var actionButtonIntent: (any AppIntent)? { get }
 }
 extension IntentResultContainer: AnyResult {
     var said: IntentDialog? { dialog }
     var returned: Any? { value }
     var shows: Any? { snippet }
+    var actionButtonIntent: (any AppIntent)? { actionButton }
 }
 
 // Both forms of an intent to open fit a result that is `some OpensIntent`: that with its type goes first.
@@ -101,4 +106,18 @@ extension IntentResult {
 % for generics, args, kind, given, late in forms("intent"):
     public static func result${generics}(${args}) -> Self where Self == ${kind} { Self(${given}) }
 % end
+}
+extension IntentResult {
+    public static func result<Intent: AppIntent>(actionButtonIntent: Intent) -> Self where Self == IntentResultContainer<Never, Never, Never, Never> {
+        Self(value: nil, opensIntent: nil, next: nil, dialog: nil, snippet: nil, actionButton: actionButtonIntent)
+    }
+    public static func result<Intent: AppIntent>(actionButtonIntent: Intent, activityIdentifier: String) -> Self where Self == IntentResultContainer<Never, Never, Never, Never> {
+        Self(value: nil, opensIntent: nil, next: nil, dialog: nil, snippet: nil, actionButton: actionButtonIntent, activityIdentifier: activityIdentifier)
+    }
+    public static func result<Intent: AppIntent>(actionButtonIntent: Intent, dialog: IntentDialog) -> Self where Self == IntentResultContainer<Never, Never, Never, IntentDialog> {
+        Self(value: nil, opensIntent: nil, next: nil, dialog: dialog, snippet: nil, actionButton: actionButtonIntent)
+    }
+    public static func result<Intent: AppIntent>(actionButtonIntent: Intent, activityIdentifier: String, dialog: IntentDialog) -> Self where Self == IntentResultContainer<Never, Never, Never, IntentDialog> {
+        Self(value: nil, opensIntent: nil, next: nil, dialog: dialog, snippet: nil, actionButton: actionButtonIntent, activityIdentifier: activityIdentifier)
+    }
 }

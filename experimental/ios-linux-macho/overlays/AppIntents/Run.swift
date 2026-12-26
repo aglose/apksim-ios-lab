@@ -110,6 +110,25 @@ extension AppIntent {
     public func requestConfirmation(conditions: ConfirmationConditions = [], actionName: ConfirmationActionName = .continue, dialog: IntentDialog) async throws {
         try await confirm(dialog.spoken, actionName)
     }
+    @available(iOS 26.0, *)
+    public func requestConfirmation<Snippet: SnippetIntent>(conditions: ConfirmationConditions = [], actionName: ConfirmationActionName = .continue,
+                                                            dialog: IntentDialog? = nil, showDialogAsPrompt: Bool = true, snippetIntent: Snippet) async throws {
+        let maker = _ApxIntents.copy(snippetIntent)
+        let result = try await maker.perform()
+        let view = (result as? any AnyResult)?.shows as? _SnippetViewContainer
+        try await confirm(dialog?.beside ?? (result as? any AnyResult)?.said?.beside, actionName, view)
+    }
+    @available(iOS 26.0, *)
+    @discardableResult
+    public func requestConfirmation<Snippet: SnippetIntent>(conditions: ConfirmationConditions = [], actionName: ConfirmationActionName = .continue,
+                                                            dialog: IntentDialog? = nil, showDialogAsPrompt: Bool = true, snippetIntent: Snippet) async throws -> Snippet.PerformResult.Value where Snippet.PerformResult: ReturnsValue {
+        let maker = _ApxIntents.copy(snippetIntent)
+        let result = try await maker.perform()
+        let view = (result as? any AnyResult)?.shows as? _SnippetViewContainer
+        try await confirm(dialog?.beside ?? (result as? any AnyResult)?.said?.beside, actionName, view)
+        guard let value = result.value else { throw AppIntentError(.message("The snippet intent returned no value.")) }
+        return value
+    }
 }
 extension ForegroundContinuableIntent {
     /// The app is in the foreground here at all times, so there is nothing to ask unless it has something to say.
@@ -175,8 +194,25 @@ public enum _ApxIntents {
                 view = try await self.view(of: maker!)
             }
         }
-        if let view, shows { _ = await show(view, title(intent), r.said?.beside, ["Done"], from: maker) }
-        else if let d = r.said, speaks { _ = try await prompt(title(intent), d.spoken, ["OK"]) }
+        if let view, shows {
+            var buttons = ["Done"]
+            if let action = r.actionButtonIntent { buttons.insert(title(action), at: 0) }
+            let tappedIdx = await show(view, title(intent), r.said?.beside, buttons, from: maker)
+            if let action = r.actionButtonIntent, tappedIdx == 0 {
+                let more = try await $depth.withValue(depth + 1) { try await run(action, speaks: speaks, tapped: tapped) }
+                words += " actionButton \(name(type(of: action))): \(more)"
+            }
+        } else if let action = r.actionButtonIntent {
+            words += " actionButton \(name(type(of: action)))"
+            if speaks {
+                let buttons = [title(action), "OK"]
+                let tappedIdx = try await prompt(title(intent), r.said?.spoken, buttons)
+                if tappedIdx == 0 {
+                    let more = try await $depth.withValue(depth + 1) { try await run(action, speaks: speaks, tapped: tapped) }
+                    words += ": \(more)"
+                }
+            }
+        } else if let d = r.said, speaks { _ = try await prompt(title(intent), d.spoken, ["OK"]) }
         if let next = r.next {
             let more = try await $depth.withValue(depth + 1) { try await run(next, speaks: speaks, tapped: tapped) }
             words += " opened \(name(type(of: next))): \(more)"

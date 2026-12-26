@@ -15,12 +15,13 @@ shortcuts, run intent extensions or provide Siri. The public interfaces follow A
   A result with a view (`ShowsSnippetView`), or one that names a `SnippetIntent` (`ShowsSnippetIntent`), is shown on a card with the dialog's
   `supporting` text until Done is tapped; a snippet intent's view is made again after each intent of its own buttons and after `reload()`.
   What such a button's intent answers with a view comes on a card of its own above; in the app's own views it shows nothing.
-  `intent result` then ends in `view` or `view of NAME`. There is no `result(actionButtonIntent:...)`, no confirmation by a snippet intent.
+  `intent result` then ends in `view` or `view of NAME`. `result(actionButtonIntent:...)` and `requestConfirmation(..., snippetIntent:)` are supported.
   **`intent`** lists the app's intents with their parameters (`?` for one that may stay empty), `intent NAME key=value ...` starts one (an entity
   by its identifier or title, an enum by its raw value or title), and `intent result` says `running`, `ok value: ... dialog: ...` or `failed: ...`.
   Each run has parameters of its own (`copy` in `Run.swift`), so what a button's intent was asked for is asked for again with the next tap.
-  Only types of the app's own files are found, by Swift's records of conformances. There is no Siri, no Shortcuts app and no Spotlight, donations go
-  nowhere, no resolver runs, and files, places, people and currencies are no parameters yet. UNDOCUMENTED: what the questions look like,
+  Only types of the app's own files are found, by Swift's records of conformances. Parameter resolvers (`Resolver`, `ResolverSpecificationBuilder`, built-in
+  converters and range checks) run when reading parameter values. There is no Siri, no Shortcuts app and no Spotlight, donations go
+  nowhere, and files, places, people and currencies are no parameters yet. UNDOCUMENTED: what the questions look like,
   that a requested value becomes the parameter's, and the texts of `AppIntentError`. `swift/fixtures/CheckIntents` checks it.
 - Intents has Objective-C values for interactions, shortcuts, people, messages, media and resolution results.
   Siri authorization is restricted. Donations and deletions report a gap and complete with an unsupported

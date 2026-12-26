@@ -73,9 +73,102 @@ static UITraitCollection *elevated(UITraitCollection *t) {
 }
 void ApxViewElevate(UIView *view) { view->_elevated = gElevated = YES; }
 BOOL ApxStylesVary;
-static UIView *gLaying;  // the view whose layoutSubviews runs, with its controller's callbacks around it
-void ApxTraitsRead(void) {
-  if (gLaying && apx_is_main_thread()) gLaying->_layoutReadsTraits = YES;
+
+// ---- Automatic trait tracking (iOS 18): layoutSubviews, updateConstraints, drawRect: ----
+enum { kTrackLayout = 0, kTrackConstraints = 1, kTrackDraw = 2 };
+enum { kTrackAny = 1 << 14 };
+static NSString *trackKey(int pass) {
+  static NSString *const keys[3] = {@"track0", @"track1", @"track2"};
+  return keys[pass];
+}
+typedef struct ApxTraitTracker {
+  __unsafe_unretained UIView *view;
+  int pass;
+  BOOL sawCollection, sawSpecific;
+  __unsafe_unretained UITraitCollection *last1, *last2;
+  struct ApxTraitTracker *prev;
+} ApxTraitTracker;
+static ApxTraitTracker *gTracker;
+
+static void trackBegin(ApxTraitTracker *t, UIView *view, int pass) {
+  t->view = view;
+  t->pass = pass;
+  t->sawCollection = t->sawSpecific = NO;
+  t->last1 = t->last2 = nil;
+  view->_traitMask[pass] = 0;
+  if (view->_rare) [view->_rare removeObjectForKey:trackKey(pass)];
+  t->prev = gTracker;
+  gTracker = t;
+}
+static void trackEnd(ApxTraitTracker *t) {
+  gTracker = t->prev;
+  if (t->sawCollection && !t->sawSpecific) t->view->_traitMask[t->pass] |= kTrackAny;
+}
+void ApxTraitsReadCollection(UITraitCollection *traits) {
+  if (!gTracker || !traits || !apx_is_main_thread()) return;
+  gTracker->sawCollection = YES;
+  if (gTracker->last1 != traits && gTracker->last2 != traits) {
+    gTracker->last2 = gTracker->last1;
+    gTracker->last1 = traits;
+  }
+}
+void ApxTraitDidReadBit(UITraitCollection *traits, int bit) {
+  ApxTraitTracker *t = gTracker;
+  if (!t || !t->sawCollection || (traits != t->last1 && traits != t->last2) || !apx_is_main_thread()) return;
+  t->sawSpecific = YES;
+  if (bit >= 0 && bit < 14) t->view->_traitMask[t->pass] |= (uint16_t)(1u << bit);
+}
+void ApxTraitDidReadIdentifier(UITraitCollection *traits, NSString *identifier) {
+  ApxTraitTracker *t = gTracker;
+  if (!t || !t->sawCollection || !identifier || (traits != t->last1 && traits != t->last2) || !apx_is_main_thread()) return;
+  int bit = ApxTraitBitForIdentifier(identifier);
+  if (bit >= 0) {
+    ApxTraitDidReadBit(traits, bit);
+    return;
+  }
+  t->sawSpecific = YES;
+  UIView *v = t->view;
+  NSString *key = trackKey(t->pass);
+  NSMutableSet *set = v->_rare[key];
+  if (!set) {
+    if (!v->_rare) v->_rare = [NSMutableDictionary dictionary];
+    v->_rare[key] = set = [NSMutableSet set];
+  }
+  [set addObject:identifier];
+}
+static BOOL trackedChanged(UIView *v, int pass, UITraitCollection *before, UITraitCollection *now) {
+  uint16_t mask = v->_traitMask[pass];
+  if (mask & kTrackAny) return YES;
+  for (int b = 0; b < 14; b++) {
+    if (!(mask & (1u << b))) continue;
+    NSString *ident = ApxTraitIdentifierForBit(b);
+    if (ident && [now _apxDiffers:before in:ident]) return YES;
+  }
+  NSSet<NSString *> *custom = v->_rare ? v->_rare[trackKey(pass)] : nil;
+  for (NSString *ident in custom)
+    if ([now _apxDiffers:before in:ident]) return YES;
+  return NO;
+}
+@interface ApxConstraintTrack : NSObject {
+ @package
+  ApxTraitTracker tracker;
+  UITraitCollection *savedTraits;
+}
+@end
+@implementation ApxConstraintTrack
+@end
+void *apx_track_constraints_begin(UIView *view) {
+  if (!apx_is_main_thread()) return NULL;
+  ApxConstraintTrack *tok = [ApxConstraintTrack new];
+  tok->savedTraits = ApxSwapTraits(ApxTraitsOfView(view));
+  trackBegin(&tok->tracker, view, kTrackConstraints);
+  return (__bridge_retained void *)tok;
+}
+void apx_track_constraints_end(void *token) {
+  if (!token) return;
+  ApxConstraintTrack *tok = (__bridge_transfer ApxConstraintTrack *)token;
+  trackEnd(&tok->tracker);
+  ApxSwapTraits(tok->savedTraits);
 }
 static UITraitCollection *overridesAt(UIView *v, BOOL own) {
   UITraitCollection *t = v->_controller ? apx_vc_override_traits(v->_controller) : nil;
@@ -619,15 +712,14 @@ static void releaseFirstResponder(UIView *v) {
   if (layer != _layer) return;
   UIViewController *vc = _controller;
   UITraitCollection *before = ApxSwapTraits(ApxTraitsOfView(self));
-  UIView *outer = gLaying;
-  gLaying = self;
-  _layoutReadsTraits = NO;
+  ApxTraitTracker track;
+  trackBegin(&track, self, kTrackLayout);
   @try {
     [vc viewWillLayoutSubviews];
     [self layoutSubviews];
     [vc viewDidLayoutSubviews];
   } @finally {
-    gLaying = outer;
+    trackEnd(&track);
     ApxSwapTraits(before);
   }
 }
@@ -779,9 +871,15 @@ static void releaseFirstResponder(UIView *v) {
   if (layer != _layer) return;
   UIGraphicsPushContext(ctx);
   UITraitCollection *before = ApxSwapTraits(ApxTraitsOfView(self));
-  [self drawRect:_layer->_v.bounds];
-  ApxSwapTraits(before);
-  UIGraphicsPopContext();
+  ApxTraitTracker track;
+  trackBegin(&track, self, kTrackDraw);
+  @try {
+    [self drawRect:_layer->_v.bounds];
+  } @finally {
+    trackEnd(&track);
+    ApxSwapTraits(before);
+    UIGraphicsPopContext();
+  }
 }
 - (void)setNeedsDisplay {
   if (ApxLayerHasDrawing(_layer)) [_layer setNeedsDisplay];
@@ -955,8 +1053,9 @@ static void releaseFirstResponder(UIView *v) {
 
 // ---- Traits ----
 - (UITraitCollection *)traitCollection {
-  ApxTraitsRead();
-  return ApxTraitsOfView(self);
+  UITraitCollection *t = ApxTraitsOfView(self);
+  ApxTraitsReadCollection(t);
+  return t;
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
 }
@@ -982,7 +1081,11 @@ static void releaseFirstResponder(UIView *v) {
   if (vc) {
     UIPresentationController *shown = apx_vc_shown_by(vc);
     if (shown) apx_presentation_tell_traits(shown, before);
-    if (apx_vc_tell_traits(vc, before) && _layoutReadsTraits) [self setNeedsLayout];
+    if (apx_vc_tell_traits(vc, before)) {
+      UITraitCollection *vcNow = ApxTraitsAround(self);
+      if (trackedChanged(self, kTrackLayout, before, vcNow)) [self setNeedsLayout];
+      if (trackedChanged(self, kTrackConstraints, before, vcNow)) [self setNeedsUpdateConstraints];
+    }
     if (_told != previous && _told) return;  // of all this by a callback's change
   }
   UITraitCollection *now = ApxTraitsOfView(self);
@@ -990,14 +1093,17 @@ static void releaseFirstResponder(UIView *v) {
   if (before == now || [before isEqual:now]) return;
   UITraitCollection *current = ApxSwapTraits(now);
   [self _apxResolveColors];
-  [self setNeedsDisplay];
+  BOOL colorDiff = [before hasDifferentColorAppearanceComparedToTraitCollection:now];
+  if (colorDiff || trackedChanged(self, kTrackDraw, before, now) || !(_traitMask[kTrackDraw] || (_rare && _rare[trackKey(kTrackDraw)])))
+    [self setNeedsDisplay];
   if (before.layoutDirection != now.layoutDirection) {
     apx_layout_direction_changed(self);
     [self setNeedsLayout];
-  } else if (_layoutReadsTraits) {
+  } else if (trackedChanged(self, kTrackLayout, before, now)) {
     [self setNeedsLayout];
   }
-  if ([before hasDifferentColorAppearanceComparedToTraitCollection:now]) [self tintColorDidChange];
+  if (trackedChanged(self, kTrackConstraints, before, now)) [self setNeedsUpdateConstraints];
+  if (colorDiff) [self tintColorDidChange];
   [self traitCollectionDidChange:before];
   if (_rare && _told == now) ApxTellTraits(self, before, now, ^{ return (BOOL)(self->_told != now); });
   ApxSwapTraits(current);

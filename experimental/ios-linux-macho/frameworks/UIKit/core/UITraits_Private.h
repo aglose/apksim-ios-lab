@@ -5,6 +5,8 @@
 #import <UIKit/UIKit.h>
 NSString *ApxTraitIdentifier(UITrait trait);
 NSArray<NSString *> *ApxTraitIdentifiers(NSArray<UITrait> *traits);  // of a list, in its order
+int ApxTraitBitForIdentifier(NSString *identifier);                   // 0..13 for built-in traits, -1 for custom
+NSString *ApxTraitIdentifierForBit(int bit);
 @interface UITraitCollection (ApxValues)
 - (BOOL)_apxDiffers:(UITraitCollection *)other in:(NSString *)identifier;
 - (void)_apxChanged;                 // after each trait that is set

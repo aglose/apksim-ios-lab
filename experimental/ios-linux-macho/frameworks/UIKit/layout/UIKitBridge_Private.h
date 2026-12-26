@@ -60,6 +60,9 @@ void apx_view_will_move_to_window(UIView *view, UIWindow *window);
 void apx_view_did_move_to_window(UIView *view);
 // After view, a controller's, has gone from one superview to another in its window.
 void apx_view_did_move_in_window(UIView *view);
+// Automatic trait tracking around updateConstraints / updateViewConstraints.
+void *apx_track_constraints_begin(UIView *view);
+void apx_track_constraints_end(void *token);
 
 // ---- View controllers (called by core) ------------------------------------------------------------------------------
 // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the

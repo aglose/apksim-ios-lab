@@ -293,6 +293,84 @@ static void many(void) {  // a long chain: each view hangs on the one before
   FRAME(before, 199 % 7, 2 + 199 * 22, 100 - 199 % 7, 20, "the 200th of a chain");
 }
 
+@interface TrackTraitA : NSObject <UINSIntegerTraitDefinition>
+@end
+@implementation TrackTraitA
++ (NSInteger)defaultValue { return 0; }
+@end
+@interface TrackTraitB : NSObject <UINSIntegerTraitDefinition>
+@end
+@implementation TrackTraitB
++ (NSInteger)defaultValue { return 0; }
+@end
+@interface TrackView : UIView
+@property(nonatomic) int layouts, updates;
+@property(nonatomic) UIUserInterfaceSizeClass lastH;
+@property(nonatomic) NSInteger lastA;
+@property(nonatomic, copy) UIContentSizeCategory lastCat;
+@end
+@implementation TrackView
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  _layouts++;
+  _lastH = self.traitCollection.horizontalSizeClass;
+  _lastA = [self.traitCollection valueForNSIntegerTrait:TrackTraitA.class];
+}
+- (void)updateConstraints {
+  _updates++;
+  _lastCat = self.traitCollection.preferredContentSizeCategory;
+  _lastA = [self.traitCollection valueForNSIntegerTrait:TrackTraitA.class];
+  [super updateConstraints];
+}
+@end
+
+static void trait_tracking(void) {
+  UIView *r = root(300, 300);
+  TrackView *v = [TrackView new];
+  v.translatesAutoresizingMaskIntoConstraints = NO;
+  [r addSubview:v];
+  [NSLayoutConstraint activateConstraints:@[
+    [v.leadingAnchor constraintEqualToAnchor:r.leadingAnchor],
+    [v.topAnchor constraintEqualToAnchor:r.topAnchor],
+    [v.widthAnchor constraintEqualToConstant:100],
+    [v.heightAnchor constraintEqualToConstant:50],
+  ]];
+  [r layoutIfNeeded];
+  int l0 = v.layouts, u0 = v.updates;
+  CHECK(l0 >= 1 && u0 >= 1, "tracked view laid out and updated constraints", "%d %d", l0, u0);
+
+  // Unread trait (userInterfaceStyle) must not invalidate layoutSubviews or updateConstraints.
+  v.traitOverrides.userInterfaceStyle = UIUserInterfaceStyleDark;
+  [r layoutIfNeeded];
+  CHECK(v.layouts == l0 && v.updates == u0, "unread system trait does not re-run layout or constraints", "%d/%d %d/%d",
+        v.layouts, l0, v.updates, u0);
+
+  // Unread custom trait (TrackTraitB) must not invalidate either.
+  [v.traitOverrides setNSIntegerValue:42 forTrait:TrackTraitB.class];
+  [r layoutIfNeeded];
+  CHECK(v.layouts == l0 && v.updates == u0, "unread custom trait does not re-run layout or constraints", "%d/%d %d/%d",
+        v.layouts, l0, v.updates, u0);
+
+  // Changing horizontalSizeClass (read in layoutSubviews only) invalidates layout, not constraints.
+  v.traitOverrides.horizontalSizeClass = UIUserInterfaceSizeClassRegular;
+  [r layoutIfNeeded];
+  CHECK(v.layouts == l0 + 1 && v.updates == u0 && v.lastH == UIUserInterfaceSizeClassRegular,
+        "layout-tracked trait re-runs layoutSubviews only", "%d/%d %d/%d", v.layouts, l0 + 1, v.updates, u0);
+
+  // Changing preferredContentSizeCategory (read in updateConstraints only) invalidates constraints.
+  v.traitOverrides.preferredContentSizeCategory = UIContentSizeCategoryExtraLarge;
+  [r layoutIfNeeded];
+  CHECK(v.updates == u0 + 1 && [v.lastCat isEqualToString:UIContentSizeCategoryExtraLarge],
+        "constraint-tracked trait re-runs updateConstraints", "%d/%d", v.updates, u0 + 1);
+
+  // Changing TrackTraitA (read in both) invalidates both.
+  int l1 = v.layouts, u1 = v.updates;
+  [v.traitOverrides setNSIntegerValue:7 forTrait:TrackTraitA.class];
+  [r layoutIfNeeded];
+  CHECK(v.layouts == l1 + 1 && v.updates == u1 + 1 && v.lastA == 7,
+        "custom trait read in both re-runs both", "%d/%d %d/%d %ld", v.layouts, l1 + 1, v.updates, u1 + 1, (long)v.lastA);
+}
+
 void solver(void) {
   edges();
   relations();
@@ -302,5 +380,6 @@ void solver(void) {
   nested();
   masks();
   passes();
+  trait_tracking();
   many();
 }
