@@ -57,14 +57,20 @@ extension WebPage {
   @MainActor public var themeColor: Color? { nil }
 }
 
+@MainActor
 private struct _ApxURLWebViewHost: View {
   let url: URL?
-  @State private var page = WebPage()
+  @State private var page: WebPage
+  init(url: URL?) {
+    self.url = url
+    _page = State(wrappedValue: WebPage())
+  }
   var body: some View {
     _ApxWebViewHost(page: page, url: url)
   }
 }
 
+@MainActor
 private struct _ApxWebViewHost: UIViewRepresentable {
   let page: WebPage
   let url: URL?

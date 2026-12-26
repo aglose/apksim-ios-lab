@@ -69,31 +69,27 @@ public final class WebPage: Observable {
     public init() {}
   }
 
-  @MainActor
   public struct Configuration {
-    public var websiteDataStore: WKWebsiteDataStore
-    public var userContentController: WKUserContentController
-    public var defaultNavigationPreferences: NavigationPreferences
-    public var applicationNameForUserAgent: String?
-    public var allowsAirPlayForMediaPlayback: Bool
-    public var allowsInlinePredictions: Bool
-    public var ignoresViewportScaleLimits: Bool
-    public var limitsNavigationsToAppBoundDomains: Bool
-    public var loadsSubresources: Bool
-    public var dataDetectorTypes: WKDataDetectorTypes
-
-    public init() {
-      websiteDataStore = WKWebsiteDataStore.default()
-      userContentController = WKUserContentController()
-      defaultNavigationPreferences = NavigationPreferences()
-      applicationNameForUserAgent = nil
-      allowsAirPlayForMediaPlayback = true
-      allowsInlinePredictions = false
-      ignoresViewportScaleLimits = false
-      limitsNavigationsToAppBoundDomains = false
-      loadsSubresources = true
-      dataDetectorTypes = []
+    private var _websiteDataStore: WKWebsiteDataStore?
+    private var _userContentController: WKUserContentController?
+    @MainActor public var websiteDataStore: WKWebsiteDataStore {
+      get { _websiteDataStore ?? WKWebsiteDataStore.default() }
+      set { _websiteDataStore = newValue }
     }
+    @MainActor public var userContentController: WKUserContentController {
+      get { _userContentController ?? WKUserContentController() }
+      set { _userContentController = newValue }
+    }
+    public var defaultNavigationPreferences: NavigationPreferences = NavigationPreferences()
+    public var applicationNameForUserAgent: String? = nil
+    public var allowsAirPlayForMediaPlayback: Bool = true
+    public var allowsInlinePredictions: Bool = false
+    public var ignoresViewportScaleLimits: Bool = false
+    public var limitsNavigationsToAppBoundDomains: Bool = false
+    public var loadsSubresources: Bool = true
+    public var dataDetectorTypes: WKDataDetectorTypes = []
+
+    nonisolated public init() {}
   }
 
   @MainActor
@@ -136,6 +132,7 @@ public final class WebPage: Observable {
 
   @MainActor
   public struct BackForwardList: Equatable {
+    @MainActor
     public struct Item: Identifiable, Equatable {
       public struct ID: Hashable, Sendable {
         fileprivate let value: ObjectIdentifier
@@ -152,7 +149,7 @@ public final class WebPage: Observable {
         url = item.url
         _wkItem = item
       }
-      public static func == (lhs: Item, rhs: Item) -> Bool { lhs.id == rhs.id }
+      nonisolated public static func == (lhs: Item, rhs: Item) -> Bool { lhs.id == rhs.id }
     }
     public let backList: [Item]
     public let currentItem: Item?
@@ -161,6 +158,9 @@ public final class WebPage: Observable {
       backList = list.backList.map(Item.init)
       currentItem = list.currentItem.map(Item.init)
       forwardList = list.forwardList.map(Item.init)
+    }
+    nonisolated public static func == (lhs: BackForwardList, rhs: BackForwardList) -> Bool {
+      lhs.backList == rhs.backList && lhs.currentItem == rhs.currentItem && lhs.forwardList == rhs.forwardList
     }
     public subscript(_ index: Int) -> Item? {
       if index == 0 { return currentItem }
