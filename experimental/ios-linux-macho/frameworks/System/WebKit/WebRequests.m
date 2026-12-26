@@ -114,7 +114,7 @@
     if (cookies && [lower isEqual:@"set-cookie"]) continue;
     [headers addObjectsFromArray:@[name, value]];
   }
-  for (NSString *line in [cookies componentsSeparatedByString:@"\n"]) [headers addObjectsFromArray:@[@"Set-Cookie", line]];
+  for (NSString *line in [cookies componentsSeparatedByString:@"\n"]) if (line.length) [headers addObjectsFromArray:@[@"Set-Cookie", line]];
   if (![http valueForHTTPHeaderField:@"Content-Type"] && response.MIMEType && !(http && l->task))
     [headers addObjectsFromArray:@[@"Content-Type", response.textEncodingName ? [NSString stringWithFormat:@"%@; charset=%@", response.MIMEType, response.textEncodingName] : response.MIMEType]];
   int64_t length = response.expectedContentLength;
@@ -169,6 +169,21 @@
 }
 
 // ---- From the engine ----
+static BOOL is_http_token(NSString *s) {
+  if (!s.length || s.length > 1024) return NO;
+  for (NSUInteger i = 0; i < s.length; i++) {
+    unichar c = [s characterAtIndex:i];
+    if (c <= 0x20 || c >= 0x7f || strchr("()<>@,;:\\\"/[]?={}", (char)c)) return NO;
+  }
+  return YES;
+}
+static BOOL has_crlf(NSString *s) {
+  for (NSUInteger i = 0; i < s.length; i++) {
+    unichar c = [s characterAtIndex:i];
+    if (c == '\r' || c == '\n' || (c < 0x20 && c != '\t') || c == 0x7f) return YES;
+  }
+  return NO;
+}
 - (void)begin:(uint64_t)number view:(uint32_t)view in:(ApxWebIn)in {
   APXWebLoad *l = [APXWebLoad new];
   l->number = number;
@@ -178,21 +193,30 @@
   l->url = APXWebString(&in);
   l->head = [method isEqual:@"HEAD"];
   NSURL *url = [NSURL URLWithString:l->url];
-  @synchronized(self) { _loads[@(number)] = l; }
-  if (!url) { [self _apxFail:l code:NSURLErrorBadURL text:@"bad URL"]; return; }
+  BOOL duplicate = NO, full = NO;
+  @synchronized(self) {
+    if (_loads[@(number)]) duplicate = YES;
+    else if (_loads.count >= 512) full = YES;
+    else _loads[@(number)] = l;
+  }
+  if (duplicate) return;
+  if (full) { [self _apxFail:l code:NSURLErrorCannotConnectToHost text:@"too many requests"]; return; }
+  if (!url || !is_http_token(method)) { [self _apxFail:l code:NSURLErrorBadURL text:@"bad URL"]; return; }
   NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:60];
   r.HTTPMethod = method;
   r.HTTPShouldHandleCookies = NO;
   uint32_t headers = apxweb_u32(&in) / 2;
   while (headers--) {
     NSString *name = APXWebString(&in), *value = APXWebString(&in);
+    if (!is_http_token(name) || has_crlf(value)) continue;
     // What packs and cuts up is between the runner and the server
     if (![@[@"accept-encoding", @"host", @"connection", @"proxy-connection", @"content-length", @"transfer-encoding"] containsObject:name.lowercaseString]) [r addValue:value forHTTPHeaderField:name];
   }
   ApxWebText body = apxweb_text(&in);
   if (body.n) r.HTTPBody = [NSData dataWithBytes:body.p length:body.n];
   if (apxweb_u32(&in)) { ApxOnMain(^{ [self _apxStart:l scheme:r]; }); return; }
-  if (![scheme isEqual:@"http"] && ![scheme isEqual:@"https"]) { [self _apxFail:l code:NSURLErrorUnsupportedURL text:@"unsupported URL"]; return; }
+  NSString *urlScheme = url.scheme.lowercaseString;
+  if ((![urlScheme isEqual:@"http"] && ![urlScheme isEqual:@"https"]) || ![urlScheme isEqual:scheme]) { [self _apxFail:l code:NSURLErrorUnsupportedURL text:@"unsupported URL"]; return; }
   [NSURLProtocol setProperty:@YES forKey:APXWebContent inRequest:r];
   NSURLSessionDataTask *t = [[self _apxSession] dataTaskWithRequest:r];
   t.taskDescription = @(number).stringValue;
@@ -205,7 +229,7 @@
 }
 // The request of an app's own scheme, for its handler. Only for the view that asked, whose page may do what this app lets it.
 - (void)_apxStart:(APXWebLoad *)l scheme:(NSURLRequest *)request {
-  if (l->ended) return;
+  @synchronized(l) { if (l->ended) return; }
   WKWebView *view = [_engine page:l->view].view;
   NSString *scheme = request.URL.scheme;
   id<WKURLSchemeHandler> handler = [view.configuration urlSchemeHandlerForURLScheme:scheme] ?: [view.configuration urlSchemeHandlerForURLScheme:scheme.lowercaseString];
@@ -219,7 +243,10 @@
     else if (error) { [page answered:nil error:error url:l->url]; [s _apxFail:l code:[error.domain isEqual:NSURLErrorDomain] ? error.code : NSURLErrorUnknown text:error.localizedDescription]; }
     else if (ended) [s _apxDone:l];
   }];
-  @synchronized(l) { l->scheme = task; }
+  @synchronized(l) {
+    if (l->ended) return;
+    l->scheme = task;
+  }
   [handler webView:view startURLSchemeTask:task];
 }
 

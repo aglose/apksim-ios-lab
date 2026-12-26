@@ -2,9 +2,12 @@
 program checks itself and ends. APKSIM_TEST_WEB=1 insists on the plugin."""
 import os
 import pathlib
+import signal
 import socket
+import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import server  # noqa: E402
@@ -29,6 +32,61 @@ def done(app, what):
     app.expect(any(s.startswith("DONE") and s.endswith(" 0 failed") for s in app.log), f"{what}: {app.tail()}")
 
 
+def check_interactive(app):
+    live = App(app.ipa, "interactive", ARGS, env={**ENV, "CHECKWEB_ONLY": "interactive"})
+    try:
+        live.settle()
+        live.wait_text("Interactive Page", 30)
+        live.wait_text("ready", 10)
+        # Keyboard input via tap-text + type + key BACKSPACE
+        live.tap_text("Your name")
+        live.wait_for("keyboard focused", lambda: live.cmd("type helox") == "ok", 10)
+        live.expect(live.cmd("key BACKSPACE") == "ok", "backspace in web field")
+        live.wait_text("typed:helo", 10)
+        live.tap_text("Go")
+        live.wait_text("clicked:helo", 10)
+        # Scroll to offscreen button via tap-text reveal + swipe/wheel
+        live.tap_text("Deep Button")
+        live.wait_text("far-clicked", 10)
+        # Crash only this app's own web engine helper process and verify webViewWebContentProcessDidTerminate + reload recovery
+        def descendants(root_pid):
+            children = {}
+            for pid in os.listdir("/proc"):
+                if not pid.isdigit():
+                    continue
+                try:
+                    stat = pathlib.Path(f"/proc/{pid}/stat").read_text()
+                    ppid = int(stat[stat.rfind(")") + 2:].split()[1])
+                    children.setdefault(ppid, []).append(int(pid))
+                except OSError:
+                    pass
+            seen, stack = set(), [root_pid]
+            while stack:
+                p = stack.pop()
+                for c in children.get(p, ()):
+                    if c not in seen:
+                        seen.add(c)
+                        stack.append(c)
+            return seen
+
+        killed = False
+        for pid in descendants(live.proc.pid):
+            try:
+                cmdline = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
+                if b"apksim-web-helper" in cmdline:
+                    os.kill(pid, signal.SIGKILL)
+                    killed = True
+            except OSError:
+                pass
+        live.expect(killed, "found apksim-web-helper to crash")
+        time.sleep(0.5)
+        live.tap_text("Recover")
+        live.wait_text("recovered:1", 30)
+        live.expect(not live.gaps(), f"interactive gaps: {live.gaps()}")
+    finally:
+        live.close()
+
+
 def check(app):
     done(app, "with the network")
     if not plugin:
@@ -42,3 +100,4 @@ def check(app):
         done(other, "offline")
     finally:
         other.close()
+    check_interactive(app)

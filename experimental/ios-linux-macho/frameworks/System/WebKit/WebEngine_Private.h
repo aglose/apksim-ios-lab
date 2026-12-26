@@ -30,6 +30,7 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 - (void)size:(CGSize)size scale:(CGFloat)scale of:(uint32_t)page;
 // Goes on with what a waiting script of a page needs, and nothing else, until `done`: for UIWebView's scripts, which answer at once.
 - (void)waitUntil:(BOOL (^)(void))done;
+- (void)waitUntil:(BOOL (^)(void))done seconds:(NSTimeInterval)seconds;
 - (nullable NSString *)folder:(NSString *)folder of:(NSString *)file;  // what of a folder an app's page may read: its bundle and its data; nil: nothing
 - (void)stop:(NSString *)url of:(uint32_t)page;  // what an app's handler loads there
 - (void)storeGone;
@@ -64,11 +65,19 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 - (void)snapshot:(nullable WKSnapshotConfiguration *)configuration completion:(void (^)(UIImage *_Nullable, NSError *_Nullable))completion;
 - (void)resize;
 - (void)changed;   // the settings of the view
+- (void)zoomChanged;
 - (void)handlersChanged;
 - (void)scriptsChanged;
 - (void)delegateChanged;  // another one says which certificates are fine
 - (void)close;
 - (void)touch:(UITouch *)touch phase:(uint32_t)phase finger:(uint32_t)finger;
+- (void)text:(NSString *)text;
+- (void)key:(uint32_t)sym modifiers:(uint32_t)modifiers;
+- (void)blur;
+- (void)scrollAt:(CGPoint)point by:(CGPoint)delta;
+- (void)scrollTo:(CGPoint)offset;
+- (BOOL)revealRect:(CGRect)rect;
+- (NSArray *)accessibilityElements;
 // From the engine
 - (void)said:(int)op number:(uint64_t)number in:(ApxWebIn *)in;
 - (void)engineEnded:(BOOL)asked;
@@ -76,6 +85,12 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 - (id<NSURLSessionTaskDelegate>)trust;  // any thread: who is asked about a server; another one for another delegate, so that they share no connections
 - (void)answered:(nullable NSURLResponse *)response error:(nullable NSError *)error url:(NSString *)url;  // any thread
 @property (nonatomic, readonly) UIView *surface;
+@end
+
+// Scroll view of a WKWebView backed by the web engine: keeps contentOffset/contentSize in step with the page, forwards wheel/reveal, and lets touches reach the page first.
+@interface APXWebScrollView : UIScrollView
+@property (nonatomic, weak) APXWebPage *page;
+- (void)_apxSyncOffset:(CGPoint)offset;
 @end
 
 @interface WKUserContentController ()

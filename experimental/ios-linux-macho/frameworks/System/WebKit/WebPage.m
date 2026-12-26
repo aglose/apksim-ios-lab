@@ -18,9 +18,17 @@
 }
 @end
 
-// Where the pictures are shown, and what a finger touches.
-@interface APXWebSurface : UIView
+// Where the pictures are shown, and what a finger touches or a keyboard types into.
+@interface APXWebSurface : UIView <UIKeyInput>
 @property (nonatomic, weak) APXWebPage *page;
+@property (nonatomic) BOOL editing;
+@property (nonatomic) UIKeyboardType keyboardType;
+@property (nonatomic, getter=isSecureTextEntry) BOOL secureTextEntry;
+@end
+
+@interface UIScrollView (ApxWebCore)
+- (void)_apxWheel:(CGPoint)delta;
+- (BOOL)_apxRevealRect:(CGRect)rect;
 @end
 
 static NSString *const clientWorld = @"apx/client";
@@ -67,10 +75,12 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   NSMutableArray<NSArray *> *_later;  // messages that wait for that
   WKNavigationAction *_windowAction;   // the one that a window is opened for
   NSString *_provisional;              // the address of the load that has begun
-  BOOL _script, _closed;
+  BOOL _script, _closed, _reads, _busy;
   BOOL _asked;                         // the app has loaded something, or a script has had its empty page
   BOOL _has;                           // a page is there, or was
   NSMutableArray *_waiting;            // what is to be done after that page
+  BOOL _dragging;
+  CGPoint _dragPoint, _scrollOffset;
 }
 - (instancetype)initWithView:(WKWebView *)view {
   if ((self = [super init])) {
@@ -84,6 +94,12 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
     [view.configuration.userContentController._apxPages addObject:self];
   }
   return self;
+}
+- (void)dealloc { [self _apxSetBusy:NO]; }
+- (void)_apxSetBusy:(BOOL)busy {
+  if (busy == _busy) return;
+  _busy = busy;
+  apx_drawing(busy ? 1 : -1);
 }
 - (void)delegateChanged {
   APXWebTrust *t = [APXWebTrust new];
@@ -102,10 +118,12 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   c._apxOpener = nil;
   _engine = [APXWebEngine engineOf:c.websiteDataStore schemes:c._apxSchemes];
   _number = [_engine addPage:self];
+  _reads = NO;
   ApxWebOut o = apxweb_begin(APXWEB_OPEN, _number, 0);
   apxweb_put_u32(&o, opener && opener->_engine == _engine ? opener->_number : 0);
   [_engine send:o];
   [self changed];
+  if (view.pageZoom != 1) [self zoomChanged];
   [self scriptsChanged];
   [self handlersChanged];
   _size = CGSizeMake(-1, -1);
@@ -113,6 +131,7 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
 }
 - (void)close {
   _closed = YES;  // nothing opens it again: what waited for the empty page is told that there is none
+  [self _apxSetBusy:NO];
   NSArray *then = _waiting;
   _waiting = nil;
   for (void (^next)(void) in then) next();
@@ -152,6 +171,12 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
     APXWebPutString(o, agent);
     apxweb_put_f64(o, c.preferences.minimumFontSize);
   }];
+}
+- (void)zoomChanged {
+  if (!_number) return;
+  CGFloat zoom = _view.pageZoom;
+  if (!isfinite(zoom) || zoom <= 0.05 || zoom >= 20) return;
+  [self _apxSend:APXWEB_ZOOM with:^(ApxWebOut *o) { apxweb_put_f64(o, zoom); }];
 }
 - (void)handlersChanged {
   if (!_number) return;
@@ -201,6 +226,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
 }
 - (WKNavigation *)_apxExpect:(NSURLRequest *)request type:(WKNavigationType)type {
   [self _apxOpen];
+  [self _apxSetBusy:YES];
   _expectedRequest = request;
   _expectedType = type;
   WKWebView *view = _view;
@@ -229,6 +255,15 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     [self _apxFail:error];
   });
 }
+- (void)_apxSetReads:(NSString *)path {
+  if (path.length) {
+    _reads = YES;
+    [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, path); }];
+  } else if (_reads) {
+    _reads = NO;
+    [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, @""); }];
+  }
+}
 - (void)_apxAsk:(NSURLRequest *)request reads:(NSURL *)folder {
   NSURL *url = request.URL;
   if (url.isFileURL) {
@@ -238,8 +273,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       [self _apxNever:APXWebError(NSURLErrorDomain, path ? NSURLErrorFileDoesNotExist : NSURLErrorNoPermissionsToReadFile, path ? @"The requested URL was not found on this server." : @"You do not have permission to access the requested resource.", url)];
       return;
     }
-    [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, path); }];
-  }
+    [self _apxSetReads:path];
+  } else [self _apxSetReads:nil];
   NSData *body = request.HTTPBody;
   if (!body && request.HTTPBodyStream) apx_gap("WKWebView: loadRequest: with a HTTPBodyStream");
   [self _apxSend:APXWEB_LOAD with:^(ApxWebOut *o) {
@@ -257,10 +292,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   return n;
 }
 - (void)_apxAsk:(NSData *)data type:(NSString *)type encoding:(NSString *)encoding base:(NSURL *)base {
-  if (base.isFileURL) {  // UNDOCUMENTED, and what apps count on: files beside the page
-    NSString *path = [_engine folder:base.hasDirectoryPath ? base.path : base.URLByDeletingLastPathComponent.path of:base.path];
-    if (path) [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, path); }];
-  }
+  NSString *path = base.isFileURL ? [_engine folder:base.hasDirectoryPath ? base.path : base.URLByDeletingLastPathComponent.path of:base.path] : nil;
+  [self _apxSetReads:path];
   [self _apxSend:APXWEB_LOAD_DATA with:^(ApxWebOut *o) {
     apxweb_put_bytes(o, data.bytes, data.length);
     APXWebPutString(o, type); APXWebPutString(o, encoding); APXWebPutString(o, base.absoluteString);
@@ -319,7 +352,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     uint32_t kind = 0;
     if (op == APXWEB_POLICY) memcpy(&kind, in->at, 4);
     // Then the page's process does not answer before this is
-    if (op == APXWEB_DIALOG || op == APXWEB_ENDED || kind == APXWEB_POLICY_OPEN) [self _apxGoOn];
+    if (op == APXWEB_DIALOG || op == APXWEB_ENDED || kind == APXWEB_POLICY_OPEN || _later.count >= 256) [self _apxGoOn];
     else if (op != APXWEB_FRAME) {
       NSData *fields = [NSData dataWithBytes:in->at length:(size_t)(in->end - in->at)];
       if (!_later) _later = [NSMutableArray array];
@@ -334,6 +367,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     case APXWEB_POLICY: [self _apxPolicy:number in:in]; break;
     case APXWEB_MESSAGE: [self _apxMessage:number in:in]; break;
     case APXWEB_DIALOG: [self _apxDialog:number in:in]; break;
+    case APXWEB_TOUCH_UNUSED: [self _apxTouchUnused:in]; break;
+    case APXWEB_EDITING: [self _apxEditing:in]; break;
     case APXWEB_FRAME: [self _apxPicture]; break;
     case APXWEB_CLOSED: if ([_view.UIDelegate respondsToSelector:@selector(webViewDidClose:)]) [_view.UIDelegate webViewDidClose:_view]; break;
     case APXWEB_ENDED: [self _apxEnded]; break;
@@ -386,7 +421,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
         [items addObject:old];
       }
       [list.items setArray:items];
-      list.index = index == ~0u ? -1 : (NSInteger)index;
+      list.index = index < items.count ? (NSInteger)index : -1;
     }
     if (done) done();
   }];
@@ -416,6 +451,11 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       if (_told == ApxWebNothing) break;
       _told = ApxWebHere;
       _has = YES;
+      _scrollOffset = CGPointZero;
+      _dragging = NO;
+      if ([view.scrollView isKindOfClass:APXWebScrollView.class]) [(APXWebScrollView *)view.scrollView _apxSyncOffset:CGPointZero];
+      _surface.frame = (CGRect){CGPointZero, view.bounds.size};
+      if (![[NSURL URLWithString:url].scheme.lowercaseString isEqual:@"file"]) [self _apxSetReads:nil];
       [self _apxSetURL:url];
       WKNavigation *n = _navigation;
       // The list knows the page when the delegate hears of it. The engine's own process answers that, which waits for nothing.
@@ -439,13 +479,20 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       [self _apxList:nil];
       [_engine ask:^(uint64_t q) {
         ApxWebOut o = apxweb_begin(APXWEB_EVAL, page, q);
-        APXWebPutString(&o, clientWorld); apxweb_put_u64(&o, 0); APXWebPutString(&o, @"document.title"); APXWebPutString(&o, @""); apxweb_put_u8(&o, APXWEB_UNDEFINED);
+        APXWebPutString(&o, clientWorld); apxweb_put_u64(&o, 0);
+        APXWebPutString(&o, @"[document.title, document.scrollingElement ? document.scrollingElement.scrollWidth : 0, document.scrollingElement ? document.scrollingElement.scrollHeight : 0]");
+        APXWebPutString(&o, @""); apxweb_put_u8(&o, APXWEB_UNDEFINED);
         return o;
       } page:page answer:^(ApxWebIn *in) {
         if (!self->_ends || self->_navigation != n) return;
         if (in && apxweb_u32(in) == APXWEB_RESULT_VALUE) {
-          NSString *title = APXWebValue(in);
-          if ([title isKindOfClass:NSString.class] && ![title isEqual:self->_view.title ?: @""]) self->_view.title = title;
+          id raw = APXWebValue(in);
+          if ([raw isKindOfClass:NSArray.class] && [raw count] >= 3) {
+            NSString *title = raw[0];
+            if ([title isKindOfClass:NSString.class] && ![title isEqual:self->_view.title ?: @""]) self->_view.title = title;
+            if ([raw[1] isKindOfClass:NSNumber.class] && [raw[2] isKindOfClass:NSNumber.class])
+              [self _apxUpdateContentSize:CGSizeMake([raw[1] doubleValue], [raw[2] doubleValue])];
+          }
         }
         [self _apxGoOn];
       }];
@@ -463,16 +510,24 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     [self _apxIdle];
   }
   if ([view.navigationDelegate respondsToSelector:@selector(webView:didFinishNavigation:)]) [view.navigationDelegate webView:view didFinishNavigation:n];
+  if (!_expected && _told == ApxWebNothing && _busy && _number && _engine.runs) {
+    uint32_t page = _number;
+    [_engine ask:^(uint64_t q) { return apxweb_begin(APXWEB_FENCE, page, q); } page:page answer:^(ApxWebIn *in) {
+      if (!self->_expected && self->_told == ApxWebNothing) [self _apxSetBusy:NO];
+    }];
+  } else if (!_expected && _told == ApxWebNothing) {
+    [self _apxSetBusy:NO];
+  }
 }
 - (void)_apxFail:(NSError *)error {
   WKWebView *view = _view;
   id<WKNavigationDelegate> d = view.navigationDelegate;
   ApxWebTold told = _told;
   WKNavigation *n = _navigation;
-  if (told == ApxWebNothing) return;  // the delegate has not heard of a start
+  if (told == ApxWebNothing) { if (!_expected) [self _apxSetBusy:NO]; return; }  // the delegate has not heard of a start
   if (!_has && !_expected) _asked = NO;
   _told = ApxWebNothing;
-  if (!_expected) [self _apxIdle];
+  if (!_expected) { [self _apxIdle]; [self _apxSetBusy:NO]; }
   // A handler of the app hears first that it can stop, and the address is that of the page which stays
   if (error.code == NSURLErrorCancelled && _provisional) [_engine stop:_provisional of:_number];
   if (told == ApxWebProvisional && !_expected) view.URL = view.backForwardList.currentItem.URL;
@@ -509,6 +564,9 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   _expected = nil;
   _expectedRequest = nil;
   [self _apxIdle];
+  [self _apxSetBusy:NO];
+  APXWebSurface *s = (APXWebSurface *)_surface;
+  if (s.editing) { s.editing = NO; if (s.isFirstResponder) [s resignFirstResponder]; }
   view.title = @"";
   if ([view.navigationDelegate respondsToSelector:@selector(webViewWebContentProcessDidTerminate:)]) [view.navigationDelegate webViewWebContentProcessDidTerminate:view];
 }
@@ -516,7 +574,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
 - (void)engineEnded:(BOOL)asked {
   _number = 0;
   _engine = nil;
-  _asked = _has = NO;
+  _asked = _has = _reads = _dragging = NO;
+  [self _apxSetBusy:NO];
   NSArray *then = _waiting;
   _waiting = nil;
   for (void (^next)(void) in then) ApxOnMain(next);
@@ -608,6 +667,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       self->_expectedRequest = nil;
       if (!self->_has) self->_asked = NO;
       [self _apxIdle];
+      [self _apxSetBusy:NO];
       if (view.backForwardList.currentItem) view.URL = view.backForwardList.currentItem.URL;
     }
     [self _apxDecide:number yes:yes page:0];
@@ -659,27 +719,33 @@ static NSError *script_error(ApxWebIn *in, uint32_t kind, BOOL frame) {
 }
 - (void)evaluate:(NSString *)script arguments:(NSDictionary *)arguments frame:(WKFrameInfo *)frame world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
   [self _apxOpen];
-  if (frame && (frame.webView != _view || frame._apxFrame == UINT64_MAX)) {
-    if (completion) ApxOnMain(^{ completion(nil, script_error(NULL, APXWEB_RESULT_GONE, YES)); });
+  if (!_view || (frame && (frame.webView != _view || frame._apxFrame == UINT64_MAX))) {
+    if (completion) ApxOnMain(^{ completion(nil, script_error(NULL, APXWEB_RESULT_GONE, frame != nil)); });
     return;
   }
   [self _apxWithPage:^{ [self _apxEvaluate:script arguments:arguments frame:frame world:world completion:completion]; }];
 }
 - (void)_apxEvaluate:(NSString *)script arguments:(NSDictionary *)arguments frame:(WKFrameInfo *)frame world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
   uint32_t page = _number;
-  if (_closed) {
+  if (_closed || !_engine.runs) {
     if (completion) ApxOnMain(^{ completion(nil, script_error(NULL, APXWEB_RESULT_GONE, NO)); });
     return;
   }
-  __block BOOL fine = YES;
+  ApxWebOut encoded = {0};
+  BOOL fine = APXWebPutValue(&encoded, arguments);
+  if (!fine) {
+    free(encoded.p);
+    if (completion) ApxOnMain(^{ completion(nil, APXWebError(WKErrorDomain, WKErrorJavaScriptExceptionOccurred, @"An argument has a type that JavaScript has no form for", nil)); });
+    return;
+  }
+  NSData *argBytes = [NSData dataWithBytesNoCopy:encoded.p length:encoded.n freeWhenDone:YES];
   [_engine ask:^(uint64_t n) {
     ApxWebOut o = apxweb_begin(APXWEB_EVAL, page, n);
     APXWebPutString(&o, name_of(world)); apxweb_put_u64(&o, frame._apxFrame); APXWebPutString(&o, script); APXWebPutString(&o, @"");
-    fine = APXWebPutValue(&o, arguments);
+    apxweb_put(&o, argBytes.bytes, argBytes.length);
     return o;
   } page:page answer:^(ApxWebIn *in) {
     if (!completion) return;
-    if (!fine) { completion(nil, APXWebError(WKErrorDomain, WKErrorJavaScriptExceptionOccurred, @"An argument has a type that JavaScript has no form for", nil)); return; }
     uint32_t kind = in ? apxweb_u32(in) : APXWEB_RESULT_GONE;
     if (kind == APXWEB_RESULT_VALUE) { completion(APXWebValue(in), nil); return; }
     if (in) apxweb_check_value(in, 0);  // over it
@@ -698,10 +764,11 @@ static NSString *text_of(id value) {
   return [value isKindOfClass:NSDictionary.class] ? @"[object Object]" : [value description];
 }
 - (NSString *)stringOf:(NSString *)script {
+  if (_closed) return nil;
   __block BOOL done = NO;
   __block NSString *text = nil;
   [self evaluate:script arguments:nil frame:nil world:WKContentWorld.pageWorld completion:^(id value, NSError *error) { done = YES; text = error ? nil : text_of(value); }];
-  [_engine waitUntil:^{ return done; }];
+  if (_engine.runs) [_engine waitUntil:^{ return done; }];
   return text;
 }
 - (void)_apxMessage:(uint64_t)number in:(ApxWebIn *)in {
@@ -733,6 +800,13 @@ static NSString *text_of(id value) {
     APXWebPutString(&o, error ?: fine ? @"" : @"The reply has a type that JavaScript has no form for");
     apxweb_put(&o, v.p, v.n);
     free(v.p);
+    if (o.n - 4 > APXWEB_LIMIT) {
+      free(o.p);
+      o = apxweb_begin(APXWEB_REPLY, self->_number, number);
+      apxweb_put_u32(&o, 1);
+      APXWebPutString(&o, @"The reply is too large");
+      apxweb_put_u8(&o, APXWEB_UNDEFINED);
+    }
     [self->_engine send:o];
   };
   if (!handler || !replies) { reply(nil, @"The handler was removed"); return; }
@@ -755,6 +829,13 @@ static NSString *text_of(id value) {
     ApxWebOut o = apxweb_begin(APXWEB_DIALOG_ANSWER, 0, number);
     apxweb_put_u32(&o, value != nil);
     APXWebPutString(&o, value);
+    if (o.n - 4 > APXWEB_LIMIT) {
+      free(o.p);
+      apx_gap("WKWebView: dialog answer larger than 16 MB");
+      o = apxweb_begin(APXWEB_DIALOG_ANSWER, 0, number);
+      apxweb_put_u32(&o, 0);
+      APXWebPutString(&o, @"");
+    }
     [self->_engine send:o];
   });
   if (kind == 0 && [d respondsToSelector:@selector(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:)])
@@ -809,6 +890,168 @@ static void picture_over(void *keep) { apx_web_picture_done(keep); }
   uint32_t when = (uint32_t)(uint64_t)(touch.timestamp * 1000);
   [self _apxSend:APXWEB_TOUCH with:^(ApxWebOut *o) { apxweb_put_u32(o, phase); apxweb_put_u32(o, finger); apxweb_put_f64(o, p.x); apxweb_put_f64(o, p.y); apxweb_put_u32(o, when); }];
 }
+
+// ---- Keyboard, scrolling and nodes ----
+- (void)_apxEditing:(ApxWebIn *)in {
+  BOOL on = apxweb_u32(in) != 0;
+  uint32_t purpose = apxweb_u32(in);
+  (void)apxweb_u32(in);  // hints
+  APXWebSurface *s = (APXWebSurface *)_surface;
+  s.editing = on;
+  s.secureTextEntry = (purpose == 6);
+  s.keyboardType = purpose == 1 ? UIKeyboardTypeNumberPad : purpose == 2 ? UIKeyboardTypeDecimalPad : purpose == 3 ? UIKeyboardTypePhonePad
+      : purpose == 4 ? UIKeyboardTypeURL : purpose == 5 ? UIKeyboardTypeEmailAddress : UIKeyboardTypeDefault;
+  if (on) [s becomeFirstResponder];
+  else if (s.isFirstResponder) [s resignFirstResponder];
+}
+- (void)text:(NSString *)text {
+  if (!_number || !text.length) return;
+  [self _apxSend:APXWEB_TEXT with:^(ApxWebOut *o) { APXWebPutString(o, text); }];
+}
+- (void)key:(uint32_t)sym modifiers:(uint32_t)modifiers {
+  if (!_number) return;
+  [self _apxSend:APXWEB_KEY with:^(ApxWebOut *o) { apxweb_put_u32(o, 1); apxweb_put_u32(o, sym); apxweb_put_u32(o, modifiers); }];
+  [self _apxSend:APXWEB_KEY with:^(ApxWebOut *o) { apxweb_put_u32(o, 0); apxweb_put_u32(o, sym); apxweb_put_u32(o, modifiers); }];
+}
+- (void)blur {
+  if (!_number || !_engine.runs) return;
+  [self evaluate:@"if (document.activeElement && document.activeElement.blur) document.activeElement.blur();" arguments:nil frame:nil world:WKContentWorld.defaultClientWorld completion:nil];
+}
+- (void)_apxUpdateContentSize:(CGSize)size {
+  if (!isfinite(size.width) || !isfinite(size.height)) return;
+  CGSize bounds = _view.bounds.size;
+  _view.scrollView.contentSize = CGSizeMake(MAX(size.width, bounds.width), MAX(size.height, bounds.height));
+}
+- (void)_apxApplyScrollResult:(ApxWebIn *)in {
+  if (!in || apxweb_u32(in) != APXWEB_RESULT_VALUE) return;
+  id raw = APXWebValue(in);
+  if (![raw isKindOfClass:NSArray.class] || [raw count] < 4) return;
+  if (![raw[2] isKindOfClass:NSNumber.class] || ![raw[3] isKindOfClass:NSNumber.class]) return;
+  double x = [raw[2] doubleValue], y = [raw[3] doubleValue];
+  if (!isfinite(x) || !isfinite(y)) return;
+  _scrollOffset = CGPointMake(x, y);
+  APXWebScrollView *sv = (APXWebScrollView *)_view.scrollView;
+  if ([sv isKindOfClass:APXWebScrollView.class]) [sv _apxSyncOffset:_scrollOffset];
+  _surface.frame = (CGRect){_scrollOffset, _view.bounds.size};
+}
+- (void)_apxTouchUnused:(ApxWebIn *)in {
+  uint32_t phase = apxweb_u32(in), finger = apxweb_u32(in);
+  double x = apxweb_f64(in), y = apxweb_f64(in);
+  if (finger != 0) return;
+  if (phase == 0) { _dragging = YES; _dragPoint = CGPointMake(x, y); }
+  else if (phase == 1 && _dragging) {
+    CGPoint delta = CGPointMake(_dragPoint.x - x, _dragPoint.y - y);
+    _dragPoint = CGPointMake(x, y);
+    if (_view.scrollView.scrollEnabled && (fabs(delta.x) > 0.25 || fabs(delta.y) > 0.25)) [self scrollAt:CGPointMake(x, y) by:delta];
+  } else { _dragging = NO; }
+}
+- (void)scrollAt:(CGPoint)point by:(CGPoint)delta {
+  if (!_number || !_engine.runs || !isfinite(delta.x) || !isfinite(delta.y)) return;
+  uint32_t page = _number;
+  [_engine ask:^(uint64_t q) {
+    ApxWebOut o = apxweb_begin(APXWEB_SCROLL, page, q);
+    apxweb_put_f64(&o, point.x); apxweb_put_f64(&o, point.y); apxweb_put_f64(&o, delta.x); apxweb_put_f64(&o, delta.y);
+    return o;
+  } page:page answer:^(ApxWebIn *in) { [self _apxApplyScrollResult:in]; }];
+}
+- (void)scrollTo:(CGPoint)offset {
+  if (!_number || !_engine.runs || !isfinite(offset.x) || !isfinite(offset.y)) return;
+  CGPoint delta = CGPointMake(offset.x - _scrollOffset.x, offset.y - _scrollOffset.y);
+  if (fabs(delta.x) < 0.5 && fabs(delta.y) < 0.5) return;
+  CGSize b = _view.bounds.size;
+  [self scrollAt:CGPointMake(b.width / 2, b.height / 2) by:delta];
+}
+- (BOOL)revealRect:(CGRect)rect {
+  if (!_number || !_has || !_engine.runs) return NO;
+  CGRect b = _view.scrollView.bounds;
+  CGFloat dx = 0, dy = 0;
+  if (CGRectGetMaxY(rect) > CGRectGetMaxY(b)) dy = CGRectGetMaxY(rect) - CGRectGetMaxY(b) + 20;
+  else if (CGRectGetMinY(rect) < CGRectGetMinY(b)) dy = CGRectGetMinY(rect) - CGRectGetMinY(b) - 20;
+  if (CGRectGetMaxX(rect) > CGRectGetMaxX(b)) dx = CGRectGetMaxX(rect) - CGRectGetMaxX(b) + 20;
+  else if (CGRectGetMinX(rect) < CGRectGetMinX(b)) dx = CGRectGetMinX(rect) - CGRectGetMinX(b) - 20;
+  if (fabs(dx) < 1 && fabs(dy) < 1) return NO;
+  CGPoint before = _scrollOffset;
+  __block BOOL done = NO;
+  uint32_t page = _number;
+  [_engine ask:^(uint64_t q) {
+    ApxWebOut o = apxweb_begin(APXWEB_SCROLL, page, q);
+    apxweb_put_f64(&o, b.size.width / 2); apxweb_put_f64(&o, b.size.height / 2); apxweb_put_f64(&o, dx); apxweb_put_f64(&o, dy);
+    return o;
+  } page:page answer:^(ApxWebIn *in) { [self _apxApplyScrollResult:in]; done = YES; }];
+  [_engine waitUntil:^{ return done; } seconds:2];
+  return fabs(_scrollOffset.x - before.x) >= 1 || fabs(_scrollOffset.y - before.y) >= 1;
+}
+- (NSArray *)accessibilityElements {
+  if (!_number || !_has || !_engine.runs || _waiting || _closed) return @[];
+  __block BOOL done = NO;
+  __block id raw = nil;
+  uint32_t page = _number;
+  [_engine ask:^(uint64_t q) { return apxweb_begin(APXWEB_NODES, page, q); } page:page answer:^(ApxWebIn *in) {
+    if (in && apxweb_u32(in) == APXWEB_RESULT_VALUE) raw = APXWebValue(in);
+    done = YES;
+  }];
+  [_engine waitUntil:^{ return done; } seconds:5];
+  if (![raw isKindOfClass:NSArray.class]) return @[];
+  UIScrollView *sv = _view.scrollView;
+  id<UICoordinateSpace> screen = UIScreen.mainScreen.coordinateSpace;
+  CGPoint off = sv.contentOffset;
+  NSMutableArray *out = [NSMutableArray array];
+  for (id item in raw) {
+    if (![item isKindOfClass:NSArray.class] || [item count] < 8) continue;
+    NSArray *row = item;
+    if (![row[0] isKindOfClass:NSString.class] || ![row[1] isKindOfClass:NSString.class] || ![row[2] isKindOfClass:NSString.class] ||
+        ![row[3] isKindOfClass:NSNumber.class] || ![row[4] isKindOfClass:NSNumber.class] || ![row[5] isKindOfClass:NSNumber.class] ||
+        ![row[6] isKindOfClass:NSNumber.class] || ![row[7] isKindOfClass:NSNumber.class]) continue;
+    double x = [row[3] doubleValue], y = [row[4] doubleValue], w = [row[5] doubleValue], h = [row[6] doubleValue];
+    if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) || w <= 0 || h <= 0) continue;
+    NSString *role = row[0], *name = row[1], *value = row[2];
+    uint32_t flags = [row[7] unsignedIntValue];
+    UIAccessibilityElement *el = [[UIAccessibilityElement alloc] initWithAccessibilityContainer:sv];
+    el.accessibilityFrame = [sv convertRect:CGRectMake(off.x + x, off.y + y, w, h) toCoordinateSpace:screen];
+    el.accessibilityLabel = name.length ? name : value;
+    if (value.length && ![value isEqual:el.accessibilityLabel]) el.accessibilityValue = value;
+    UIAccessibilityTraits traits = UIAccessibilityTraitNone;
+    if ([role isEqual:@"link"]) traits |= UIAccessibilityTraitLink;
+    else if ([role isEqual:@"heading"]) traits |= UIAccessibilityTraitHeader;
+    else if ([role isEqual:@"image"]) traits |= UIAccessibilityTraitImage;
+    else if ([role isEqual:@"searchbox"]) traits |= UIAccessibilityTraitSearchField;
+    else if ([role isEqual:@"slider"]) traits |= UIAccessibilityTraitAdjustable;
+    else if ([role isEqual:@"text"]) traits |= UIAccessibilityTraitStaticText;
+    else if (flags & APXWEB_NODE_PRESSABLE) traits |= UIAccessibilityTraitButton;
+    if (flags & APXWEB_NODE_DISABLED) traits |= UIAccessibilityTraitNotEnabled;
+    if (flags & APXWEB_NODE_CHECKED) traits |= UIAccessibilityTraitSelected;
+    el.accessibilityTraits = traits;
+    [out addObject:el];
+  }
+  return out;
+}
+@end
+
+@implementation APXWebScrollView {
+  BOOL _syncing;
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+  if (g == self.panGestureRecognizer) return NO;  // touches go to the page first; unused ones scroll via APXWEB_TOUCH_UNUSED
+  return [super gestureRecognizerShouldBegin:g];
+}
+- (void)_apxSyncOffset:(CGPoint)offset {
+  _syncing = YES;
+  self.contentOffset = offset;
+  _syncing = NO;
+}
+- (void)setContentOffset:(CGPoint)offset {
+  [super setContentOffset:offset];
+  if (!_syncing) {
+    _page.surface.frame = (CGRect){self.contentOffset, self.bounds.size};
+    [_page scrollTo:self.contentOffset];
+  }
+}
+- (void)_apxWheel:(CGPoint)delta {
+  if (!self.scrollEnabled) return;
+  [_page scrollAt:CGPointMake(self.bounds.size.width / 2, self.bounds.size.height / 2) by:delta];
+}
+- (BOOL)_apxRevealRect:(CGRect)rect { return [_page revealRect:rect]; }
+- (NSArray *)accessibilityElements { return [_page accessibilityElements]; }
 @end
 
 @implementation APXWebSurface {
@@ -820,6 +1063,50 @@ static void picture_over(void *keep) { apx_web_picture_done(keep); }
     self.layer.contentsGravity = kCAGravityTopLeft;
   }
   return self;
+}
+- (BOOL)canBecomeFirstResponder { return _editing; }
+- (BOOL)resignFirstResponder {
+  BOOL ok = [super resignFirstResponder];
+  if (ok && _editing) { _editing = NO; [_page blur]; }
+  return ok;
+}
+- (BOOL)hasText { return YES; }
+- (void)insertText:(NSString *)text {
+  if (!text.length) return;
+  NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+  for (NSUInteger i = 0; i < lines.count; i++) {
+    NSString *part = lines[i];
+    if ([part isEqual:@"\t"]) [_page key:0xff09 modifiers:0];
+    else if (part.length) [_page text:part];
+    if (i + 1 < lines.count) [_page key:0xff0d modifiers:0];
+  }
+}
+- (void)deleteBackward { [_page key:0xff08 modifiers:0]; }
+static uint32_t wpe_modifiers(UIKeyModifierFlags f) {
+  return ((f & UIKeyModifierControl) ? 1u : 0u) | ((f & UIKeyModifierShift) ? 2u : 0u) | ((f & UIKeyModifierAlternate) ? 4u : 0u) | ((f & UIKeyModifierCommand) ? 8u : 0u);
+}
+static uint32_t x11_sym(UIKey *k) {
+  switch (k.keyCode) {
+    case UIKeyboardHIDUsageKeyboardLeftArrow: return 0xff51;
+    case UIKeyboardHIDUsageKeyboardUpArrow: return 0xff52;
+    case UIKeyboardHIDUsageKeyboardRightArrow: return 0xff53;
+    case UIKeyboardHIDUsageKeyboardDownArrow: return 0xff54;
+    case UIKeyboardHIDUsageKeyboardEscape: return 0xff1b;
+    case UIKeyboardHIDUsageKeyboardTab: return 0xff09;
+    case UIKeyboardHIDUsageKeyboardHome: return 0xff50;
+    case UIKeyboardHIDUsageKeyboardEnd: return 0xff57;
+    case UIKeyboardHIDUsageKeyboardPageUp: return 0xff55;
+    case UIKeyboardHIDUsageKeyboardPageDown: return 0xff56;
+    default: return 0;
+  }
+}
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+  BOOL handled = NO;
+  for (UIPress *p in presses) {
+    uint32_t sym = x11_sym(p.key);
+    if (sym) { [_page key:sym modifiers:wpe_modifiers(p.key.modifierFlags)]; handled = YES; }
+  }
+  if (!handled) [super pressesBegan:presses withEvent:event];
 }
 - (void)_apxTouches:(NSSet<UITouch *> *)touches phase:(uint32_t)phase {
   for (UITouch *t in touches) {

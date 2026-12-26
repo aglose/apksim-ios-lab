@@ -120,6 +120,7 @@ bool apxweb_send(ApxWebClient *c, ApxWebOut *o, int fd)
 {
     bool fine = apxweb_end(o) && c->state == APXWEB_RUNS;
     pthread_mutex_lock(&c->lock);
+    if (c->fd < 0) fine = false;
     double until = now() + TAKES;
     for (size_t at = 0; fine && at < o->n;) {
         struct iovec v = { o->p + at, o->n - at };
@@ -232,8 +233,10 @@ void apxweb_stop(ApxWebClient *c, double seconds)
     if (c->state == APXWEB_RUNS && apxweb_send(c, &o, -1)) for (double until = now() + seconds; until > now() && apxweb_receive(c, &m, until - now()) > 0;) {}
     free(o.p);
     apxweb_kill(c, APXWEB_HANGS, "the web engine did not quit, and was ended");
+    pthread_mutex_lock(&c->lock);
     if (c->fd >= 0) close(c->fd);
     c->fd = -1;
+    pthread_mutex_unlock(&c->lock);
     free(c->in);
     c->in = NULL; c->used = c->n = c->room = 0;
 }

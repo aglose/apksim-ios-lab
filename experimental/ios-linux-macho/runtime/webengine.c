@@ -68,13 +68,17 @@ static void release(ApxWeb *w) {
   for (Waiting *q = w->first, *next; q; q = next) { next = q->next; free(q->out.p); free(q); }
   free_list(w->arguments); free_list(w->languages); free_list(w->schemes);
   free(w->agent);
+  pthread_mutex_destroy(&w->out);
+  pthread_mutex_destroy(&w->lock);
   free(w);
 }
 static void send_done(ApxWeb *w, uint32_t view, int index, uint32_t generation) {
   ApxWebOut o = apxweb_begin(APXWEB_FRAME_DONE, view, 0);
   apxweb_put_u32(&o, (uint32_t)index);
   apxweb_put_u32(&o, generation);
-  apxweb_send(&w->client, &o, -1);
+  pthread_mutex_lock(&w->out);
+  if (w->runs) apxweb_send(&w->client, &o, -1); else free(o.p);
+  pthread_mutex_unlock(&w->out);
 }
 // `out` is held. The memory of the size before stays while a picture of it is still shown.
 static bool resize(ApxWeb *w, uint32_t id, uint32_t wide, uint32_t high, double scale) {
@@ -89,15 +93,24 @@ static bool resize(ApxWeb *w, uint32_t id, uint32_t wide, uint32_t high, double 
     w->views = v;
   }
   m->p.generation = v->generation;
+  pthread_mutex_unlock(&w->lock);
   bool ok = apxweb_size(&w->client, id, &m->p, wide, high, scale);
-  unmap(v->map);
-  *v = (View){id, m->p.generation, m, -1, -1, v->next};
+  pthread_mutex_lock(&w->lock);
+  v = view_of(w, id);
+  if (v) {
+    unmap(v->map);
+    *v = (View){id, m->p.generation, m, -1, -1, v->next};
+  } else {
+    unmap(m);
+    ok = false;
+  }
   pthread_mutex_unlock(&w->lock);
   return ok;
 }
 // What was asked for while the program started goes first.
 static void begin(ApxWeb *w) {
   pthread_mutex_lock(&w->out);
+  if (atomic_load(&w->quits)) w->client.asked_to_quit = true;
   for (Waiting *q = w->first, *next; q; q = next) {
     next = q->next;
     if (q->out.p) apxweb_send(&w->client, &q->out, -1); else resize(w, q->view, q->wide, q->high, q->scale);
@@ -203,6 +216,17 @@ static void run(void *p) {
   ApxWebClient *c = &w->client;
   struct Storage storage = {storage_of(w), NULL};
   take_storage(&storage);
+  if (atomic_load(&w->quits)) {
+    pthread_mutex_lock(&w->out);
+    w->runs = false;
+    w->over = true;
+    pthread_mutex_unlock(&w->out);
+    give_storage(&storage);
+    static const char quit[] = "the web engine has quit";
+    w->said(w->ctx, 0, 0, 1, (const uint8_t *)quit, sizeof quit - 1);
+    release(w);
+    return;
+  }
   int words[2] = {-1, -1};
   if (!pipe2(words, O_CLOEXEC)) apx_worker(listen_to_words, (void *)(intptr_t)words[0]);
   bool started = apxweb_start(c, w->plugin->path, (const char *const *)w->arguments, w->agent, (const char *const *)w->languages, (const char *const *)w->schemes, words[1], 60);
@@ -227,8 +251,8 @@ static void run(void *p) {
   pthread_mutex_lock(&w->out);
   w->runs = false;
   w->over = true;
-  apxweb_stop(c, 0);
   pthread_mutex_unlock(&w->out);
+  apxweb_stop(c, 0);
   give_storage(&storage);
   if (c->state != APXWEB_HAS_QUIT) apx_log(c->why);
   if (c->state == APXWEB_NOT_STARTED || c->state == APXWEB_OTHER_API) {
@@ -247,7 +271,7 @@ ApxWeb *apx_web_start(const char *const *arguments, const char *agent, const cha
   if (!p) return NULL;
   ApxWeb *w = calloc(1, sizeof *w);
   *w = (ApxWeb){.refs = 2, .plugin = p, .arguments = copy_list(arguments), .languages = copy_list(languages), .schemes = copy_list(schemes),
-                .agent = strdup(agent), .said = said, .ctx = ctx};
+                .agent = strdup(agent ? agent : ""), .said = said, .ctx = ctx};
   w->last = &w->first;
   pthread_mutex_init(&w->out, NULL);
   pthread_mutex_init(&w->lock, NULL);
@@ -269,7 +293,7 @@ int apx_web_send(ApxWeb *w, uint8_t *message, size_t n) {
   if (n >= APXWEB_HEAD) { memcpy(&op, message + 4, 2); memcpy(&view, message + 6, 4); }
   if (op == APXWEB_QUIT) atomic_store(&w->quits, true);
   pthread_mutex_lock(&w->out);
-  if (op == APXWEB_QUIT) w->client.asked_to_quit = true;
+  if (op == APXWEB_QUIT && w->runs) w->client.asked_to_quit = true;
   int ok = w->runs ? apxweb_send(&w->client, &o, -1) : wait_in_line(w, (Waiting){.out = o});
   pthread_mutex_unlock(&w->out);
   if (op == APXWEB_CLOSE) forget(w, view);

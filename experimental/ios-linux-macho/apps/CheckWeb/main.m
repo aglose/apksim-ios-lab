@@ -544,6 +544,15 @@ static void check_rest(void) {
   SAME([old stringByEvaluatingJavaScriptFromString:@"document.title + (1 + 0.5)"], @"old1.5");
   SAME([old stringByEvaluatingJavaScriptFromString:@"[1, [true, null]]"], @"1,true,");
   SAME([old stringByEvaluatingJavaScriptFromString:@"nothing.here"], @"");
+  // pageZoom and scrollView in step with the page
+  [w html:@"<style>body{margin:0}#tall{height:2000px}</style><div id=tall>hi</div>"];
+  CHECK(w.view.scrollView.contentSize.height >= 2000);
+  w.view.scrollView.contentOffset = CGPointMake(0, 250);
+  CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.scrollY)"] intValue] == 250); }, 10));
+  w.view.pageZoom = 2.0;
+  CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 150); }, 10));
+  w.view.pageZoom = 1.0;
+  CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 300); }, 10));
 }
 @interface SignIn : NSObject <ASWebAuthenticationPresentationContextProviding, SFSafariViewControllerDelegate>
 @property (nonatomic) NSMutableArray *told;
@@ -612,6 +621,30 @@ static void check_without(void) {  // the text view
   [w load:at(@"ALONE", @"/bad")];
   CHECK(w.error.code == NSURLErrorServerCertificateUntrusted);
 }
+static Web *liveWeb;
+static void start_interactive(void) {
+  liveWeb = web(nil);
+  liveWeb.view.frame = screen.bounds;
+  [liveWeb.view loadHTMLString:
+      @"<!DOCTYPE html><meta name=viewport content='width=device-width,initial-scale=1'>"
+       "<style>body{margin:0;font-family:sans-serif}input,button{font-size:18px;padding:8px;margin:8px;display:block}#far{margin-top:1200px}</style>"
+       "<h1>Interactive Page</h1>"
+       "<input id=f placeholder='Your name' oninput='document.getElementById(\"out\").textContent=\"typed:\"+this.value'>"
+       "<button id=b onclick='document.getElementById(\"out\").textContent=\"clicked:\"+document.getElementById(\"f\").value'>Go</button>"
+       "<p id=out>ready</p>"
+       "<button id=far onclick='document.getElementById(\"out\").textContent=\"far-clicked\"'>Deep Button</button>"
+       "<script>window.addEventListener('scroll',()=>{document.title='y='+Math.round(scrollY)});</script>"
+      baseURL:nil];
+  // Reload button outside web view for crash recovery check
+  UIButton *reload = [UIButton buttonWithType:UIButtonTypeSystem];
+  reload.frame = CGRectMake(screen.bounds.size.width - 110, 4, 100, 32);
+  [reload setTitle:@"Recover" forState:UIControlStateNormal];
+  [reload addAction:[UIAction actionWithHandler:^(UIAction *a) {
+    NSString *msg = [NSString stringWithFormat:@"<p>recovered:%d</p>", liveWeb.ended];
+    [liveWeb.view loadHTMLString:msg baseURL:nil];
+  }] forControlEvents:UIControlEventTouchUpInside];
+  [screen addSubview:reload];
+}
 
 @interface Delegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic) UIWindow *window;
@@ -622,11 +655,15 @@ static void check_without(void) {  // the text view
   _window.rootViewController = [UIViewController new];
   [_window makeKeyAndVisible];
   screen = _window.rootViewController.view;
+  NSString *only = env(@"CHECKWEB_ONLY");
+  if ([only isEqual:@"interactive"]) {
+    start_interactive();
+    return YES;
+  }
   // Not from the main queue: its blocks do not run while one of them does, and the checks wait in the run loop
   [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *t) {
     struct { const char *name; void (*check)(void); } all[] = {{"loads", check_loads}, {"site", check_site}, {"refusals", check_refusals}, {"certificates", check_certificates}, {"schemes", check_schemes},
         {"files", check_files}, {"messages", check_messages}, {"windows", check_windows}, {"rest", check_rest}, {"browser", check_browser}, {"offline", check_offline}, {"without", check_without}};
-    NSString *only = env(@"CHECKWEB_ONLY");
     BOOL plugin = getenv("APKSIM_WEB_PLUGIN") != NULL;
     for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
       if (only.length ? ![[only componentsSeparatedByString:@","] containsObject:@(all[i].name)] : (i == 10 || (i == 11) == plugin)) continue;

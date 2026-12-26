@@ -1140,6 +1140,12 @@ static void for_view(View *v, ApxWebMessage *m)
         break;
     }
     case APXWEB_VISIBLE: wpe_view_set_visible(v->wpe, apxweb_u32(in) != 0); break;
+    case APXWEB_ZOOM: {
+        double z = apxweb_f64(in);
+        if (z > 0.05 && z < 20) webkit_web_view_set_zoom_level(v->web, z);
+        else refuse(m->op, v->id, m->id, "zoom out of range");
+        break;
+    }
     default: refuse(m->op, v->id, m->id, "not for a view");
     }
 }

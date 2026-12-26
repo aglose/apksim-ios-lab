@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define APXWEB_API 1                    // changes whenever a line of the table, or the meaning of one, does
+#define APXWEB_API 2                    // changes whenever a line of the table, or the meaning of one, does
 #define APXWEB_HEAD 18                  // bytes before the fields, with the length itself
 #define APXWEB_LIMIT (16u << 20)        // bytes of a message
 #define APXWEB_DEPTH 64                 // arrays and dictionaries in one another
@@ -58,6 +58,7 @@
     X(FRAME_DONE, 50, 'e', "uu")        /* index, generation: that picture may be drawn over */ \
     X(FENCE, 51, 'e', "")               /* FENCED once a picture shows all that scripts have changed until now */ \
     X(VISIBLE, 52, 'e', "u") \
+    X(ZOOM, 53, 'e', "d")               /* pageZoom level (1.0 default) */ \
     X(DIALOG_ANSWER, 60, 'e', "us")     /* 1 yes, text of a prompt */ \
     X(COOKIES, 61, 'e', "")             /* RESULT [{name, value, domain, path, expires, secure, httpOnly, sameSite}, ...] */ \
     X(COOKIE_SET, 62, 'e', "ssssdu")    /* name, value, domain, path, Unix time it ends at or 0, APXWEB_COOKIE_ flags; RESULT */ \

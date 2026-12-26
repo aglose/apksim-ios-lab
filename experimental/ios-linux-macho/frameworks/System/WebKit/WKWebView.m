@@ -48,14 +48,18 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   _pageZoom = 1;
   self.backgroundColor = UIColor.whiteColor;
   self.clipsToBounds = YES;
-  _scrollView = [[UIScrollView alloc] initWithFrame:self.bounds];
-  _scrollView.alwaysBounceVertical = YES;
   if (APXWebEngine.there) {
+    APXWebScrollView *scroll = [[APXWebScrollView alloc] initWithFrame:self.bounds];
+    scroll.alwaysBounceVertical = YES;
+    _scrollView = scroll;
     __apxPage = [[APXWebPage alloc] initWithView:self];
+    scroll.page = __apxPage;
     [_scrollView addSubview:__apxPage.surface];
     [self addSubview:_scrollView];
     return;
   }
+  _scrollView = [[UIScrollView alloc] initWithFrame:self.bounds];
+  _scrollView.alwaysBounceVertical = YES;
   _text = [[UITextView alloc] initWithFrame:self.bounds];
   _text.editable = NO;
   _text.scrollEnabled = NO;
@@ -552,7 +556,8 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
 }
 - (void)setPageZoom:(CGFloat)zoom {
   _pageZoom = zoom;
-  if (zoom != 1) apx_gap("WKWebView: pageZoom");
+  if (__apxPage) [__apxPage zoomChanged];
+  else if (zoom != 1) apx_gap("WKWebView: pageZoom");
 }
 - (void)setMediaType:(NSString *)type {
   _mediaType = [type copy];

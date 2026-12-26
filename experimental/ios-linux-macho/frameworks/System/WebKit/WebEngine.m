@@ -147,12 +147,23 @@ static NSArray<NSString *> *own_folders(void) {
   for (NSString *folder in @[@(apx_param("dataDir") ?: ""), NSBundle.mainBundle.bundlePath]) if (folder.length) [all addObject:folder.stringByResolvingSymlinksInPath];
   return all;
 }
-static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folder] || [path hasPrefix:[folder hasSuffix:@"/"] ? folder : [folder stringByAppendingString:@"/"]]; }
+static BOOL is_in(NSString *path, NSString *folder) {
+  if (!path.length || !folder.length) return NO;
+  return [path isEqual:folder] || [path hasPrefix:[folder hasSuffix:@"/"] ? folder : [folder stringByAppendingString:@"/"]];
+}
 - (NSString *)folder:(NSString *)folder of:(NSString *)file {
+  if (!folder.length || !file.length) return nil;
   folder = folder.stringByResolvingSymlinksInPath;
   file = file.stringByResolvingSymlinksInPath;
   for (NSString *own in own_folders()) if (is_in(file, own) && is_in(file, folder)) return is_in(folder, own) ? folder : own;  // "/" is often said
   return nil;
+}
+static BOOL engine_scheme(NSString *s) {
+  static NSSet *reserved;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ reserved = [NSSet setWithArray:@[@"http", @"https", @"ws", @"wss", @"file", @"ftp", @"data", @"blob", @"about", @"javascript", @"resource", @"webkit"]]; });
+  if (!s.length || [reserved containsObject:s]) return NO;
+  return [s rangeOfString:@"^[a-z][a-z0-9+.-]*$" options:NSRegularExpressionSearch].length == s.length;
 }
 - (instancetype)initWithStore:(WKWebsiteDataStore *)store schemes:(NSArray<NSString *> *)schemes {
   if (!(self = [super init])) return nil;
@@ -164,7 +175,12 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
   _pages = [NSMapTable strongToWeakObjectsMapTable];
   _answers = [NSMutableDictionary dictionary];
   _said = [NSMutableArray array];
-  _schemes = [NSMutableSet setWithArray:schemes];
+  NSMutableArray<NSString *> *clean = [NSMutableArray array];
+  for (NSString *raw in schemes) {
+    NSString *s = raw.lowercaseString;
+    if (engine_scheme(s) && ![clean containsObject:s]) [clean addObject:s];
+  }
+  _schemes = [NSMutableSet setWithArray:clean];
   NSMutableArray<NSString *> *arguments = [NSMutableArray array];
   NSString *data = @(apx_param("dataDir") ?: "");
   if (_persistent && data.length) {
@@ -173,11 +189,11 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
     [arguments addObjectsFromArray:@[@"--storage", folder]];
   }
   for (NSString *folder in own_folders()) [arguments addObjectsFromArray:@[@"--read", folder]];
-  const char *a[8] = {NULL}, *languages[16] = {NULL}, **names = calloc(schemes.count + 1, sizeof *names);
-  for (NSUInteger i = 0; i < arguments.count; i++) a[i] = arguments[i].fileSystemRepresentation;
+  const char *a[8] = {NULL}, *languages[16] = {NULL}, **names = calloc(clean.count + 1, sizeof *names);
+  for (NSUInteger i = 0; i < MIN(arguments.count, 7u); i++) a[i] = arguments[i].fileSystemRepresentation;
   NSArray *preferred = NSLocale.preferredLanguages;
   for (NSUInteger i = 0; i < MIN(preferred.count, 15u); i++) languages[i] = [preferred[i] UTF8String];
-  for (NSUInteger i = 0; i < schemes.count; i++) names[i] = schemes[i].UTF8String;
+  for (NSUInteger i = 0; i < clean.count; i++) names[i] = clean[i].UTF8String;
   void *ctx = (void *)CFBridgingRetain(self);
   _web = apx_web_start(a, APXWebPhoneAgent().UTF8String, languages, names, said, ctx);
   free(names);
@@ -192,9 +208,11 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
 - (BOOL)runs { @synchronized(self) { return _web != NULL && !_quits; } }
 - (void)addSchemes:(NSArray<NSString *> *)schemes {
   NSMutableArray *more = [NSMutableArray array];
-  for (NSString *s in schemes) if (![_schemes containsObject:s]) [more addObject:s];
+  for (NSString *raw in schemes) {
+    NSString *s = raw.lowercaseString;
+    if (engine_scheme(s) && ![_schemes containsObject:s]) { [_schemes addObject:s]; [more addObject:s]; }
+  }
   if (!more.count) return;
-  [_schemes addObjectsFromArray:more];
   ApxWebOut o = apxweb_begin(APXWEB_SCHEMES, 0, 0);
   APXWebPutList(&o, more);
   [self send:o];
@@ -206,6 +224,8 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
   }
 }
 - (void)size:(CGSize)size scale:(CGFloat)scale of:(uint32_t)page {
+  if (!isfinite(size.width) || !isfinite(size.height)) return;
+  if (!isfinite(scale) || scale <= 0) scale = 1;
   uint32_t most = (uint32_t)(APXWEB_PIXELS / scale);
   @synchronized(self) {
     if (_web) apx_web_size(_web, page, (uint32_t)MIN(MAX(size.width, 1), most), (uint32_t)MIN(MAX(size.height, 1), most), scale);
@@ -235,15 +255,16 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
   __weak APXWebEngine *weak = self;
   _idle = ApxAfter(3, ^{ [weak _apxIdle]; });
 }
+- (BOOL)_apxHasPages { @synchronized(_pages) { return _pages.objectEnumerator.allObjects.count != 0; } }
 - (void)_apxIdle {
   _idle = nil;
-  if (_pages.objectEnumerator.allObjects.count || !self.runs) return;
+  if ([self _apxHasPages] || !self.runs) return;
   if (_answers.count) { [self _apxRest]; return; }
   // The cookies of the session live as long as the app
   __weak APXWebEngine *weak = self;
   [self cookies:^(NSArray<NSHTTPCookie *> *all) {
     APXWebEngine *e = weak;
-    if (!e || e->_pages.objectEnumerator.allObjects.count) return;
+    if (!e || [e _apxHasPages]) return;
     e->_store._apxKept = [all filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSHTTPCookie *c, id b) { return c.sessionOnly; }]];
     [e _apxQuit];
   }];
@@ -306,20 +327,26 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
   }
   return s->view && [self page:s->view].blanks;
 }
-- (void)waitUntil:(BOOL (^)(void))done {
-  NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:30];
+- (void)waitUntil:(BOOL (^)(void))done { [self waitUntil:done seconds:30]; }
+- (void)waitUntil:(BOOL (^)(void))done seconds:(NSTimeInterval)seconds {
+  NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:seconds];
   while (!done() && limit.timeIntervalSinceNow > 0) {
     APXWebSaid *next = nil;
+    BOOL stop = NO;
     pthread_mutex_lock(&_lock);
     for (APXWebSaid *s in _said) if ([self _apxNeeds:s]) { next = s; break; }
     if (next) [_said removeObjectIdenticalTo:next];
+    else if (!self.runs) stop = YES;
     else {
       double end = limit.timeIntervalSince1970;
-      struct timespec t = {(time_t)end, 0};
+      time_t sec = (time_t)end;
+      long nsec = (long)((end - (double)sec) * 1e9);
+      struct timespec t = {sec, nsec < 0 ? 0 : nsec > 999999999 ? 999999999 : nsec};
       pthread_cond_timedwait(&_came, &_lock, &t);
     }
     pthread_mutex_unlock(&_lock);
     if (next) [self _apxHear:next];
+    else if (stop) break;
   }
 }
 - (void)_apxOver:(BOOL)asked {
@@ -332,8 +359,11 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
   WKWebsiteDataStore *store = _store;
   if (first && store._apxEngine == self) store._apxEngine = nil;
   for (NSNumber *question in _answers.allKeys) [self _apxAnswer:question.unsignedLongLongValue in:NULL];
-  NSArray *pages = _pages.objectEnumerator.allObjects;
-  @synchronized(_pages) { [_pages removeAllObjects]; }
+  NSArray *pages;
+  @synchronized(_pages) {
+    pages = _pages.objectEnumerator.allObjects;
+    [_pages removeAllObjects];
+  }
   for (APXWebPage *page in pages) [page engineEnded:asked];
 }
 
@@ -342,12 +372,17 @@ static BOOL fine(ApxWebIn *in) { return in && apxweb_u32(in) == APXWEB_RESULT_VA
 - (void)cookies:(void (^)(NSArray<NSHTTPCookie *> *))done {
   [self ask:^(uint64_t n) { return apxweb_begin(APXWEB_COOKIES, 0, n); } page:0 answer:^(ApxWebIn *in) {
     NSMutableArray *all = [NSMutableArray array];
-    for (NSDictionary *d in fine(in) ? APXWebValue(in) : @[]) {
+    id raw = fine(in) ? APXWebValue(in) : nil;
+    for (id item in [raw isKindOfClass:NSArray.class] ? raw : @[]) {
+      if (![item isKindOfClass:NSDictionary.class]) continue;
+      NSDictionary *d = item;
+      if (![d[@"name"] isKindOfClass:NSString.class] || ![d[@"value"] isKindOfClass:NSString.class] ||
+          ![d[@"domain"] isKindOfClass:NSString.class] || ![d[@"path"] isKindOfClass:NSString.class]) continue;
       NSMutableDictionary *p = [NSMutableDictionary dictionary];
       p[NSHTTPCookieName] = d[@"name"]; p[NSHTTPCookieValue] = d[@"value"]; p[NSHTTPCookieDomain] = d[@"domain"]; p[NSHTTPCookiePath] = d[@"path"];
-      if ([d[@"expires"] doubleValue] > 0) p[NSHTTPCookieExpires] = [NSDate dateWithTimeIntervalSince1970:[d[@"expires"] doubleValue]];
-      if ([d[@"secure"] boolValue]) p[NSHTTPCookieSecure] = @"TRUE";
-      if ([d[@"httpOnly"] boolValue]) p[@"HttpOnly"] = @"TRUE";
+      if ([d[@"expires"] isKindOfClass:NSNumber.class] && [d[@"expires"] doubleValue] > 0) p[NSHTTPCookieExpires] = [NSDate dateWithTimeIntervalSince1970:[d[@"expires"] doubleValue]];
+      if ([d[@"secure"] isKindOfClass:NSNumber.class] && [d[@"secure"] boolValue]) p[NSHTTPCookieSecure] = @"TRUE";
+      if ([d[@"httpOnly"] isKindOfClass:NSNumber.class] && [d[@"httpOnly"] boolValue]) p[@"HttpOnly"] = @"TRUE";
       NSString *site = [d[@"sameSite"] isKindOfClass:NSString.class] ? [d[@"sameSite"] lowercaseString] : nil;
       if ([site isEqual:@"lax"]) p[NSHTTPCookieSameSitePolicy] = NSHTTPCookieSameSiteLax;
       if ([site isEqual:@"strict"]) p[NSHTTPCookieSameSitePolicy] = NSHTTPCookieSameSiteStrict;
@@ -376,7 +411,10 @@ static BOOL fine(ApxWebIn *in) { return in && apxweb_u32(in) == APXWEB_RESULT_VA
 }
 - (void)sites:(uint32_t)kinds done:(void (^)(NSArray<NSArray *> *))done {
   [self ask:^(uint64_t n) { ApxWebOut o = apxweb_begin(APXWEB_SITES, 0, n); apxweb_put_u32(&o, kinds); return o; } page:0
-      answer:^(ApxWebIn *in) { done(fine(in) ? APXWebValue(in) : @[]); }];
+      answer:^(ApxWebIn *in) {
+        id raw = fine(in) ? APXWebValue(in) : nil;
+        done([raw isKindOfClass:NSArray.class] ? raw : @[]);
+      }];
 }
 - (void)clear:(uint32_t)kinds seconds:(double)seconds sites:(NSArray<NSString *> *)sites done:(void (^)(void))done {
   [self ask:^(uint64_t n) {
@@ -477,11 +515,15 @@ static uint32_t bits_of(NSSet *types) {
   }
   [[APXWebEngine engineOf:self schemes:@[]] sites:bits done:^(NSArray<NSArray *> *sites) {
     NSMutableArray *records = [NSMutableArray array];
-    for (NSArray *site in sites) {
+    for (id item in sites) {
+      if (![item isKindOfClass:NSArray.class] || [item count] < 2) continue;
+      NSArray *site = item;
+      if (![site[0] isKindOfClass:NSString.class] || ![site[1] isKindOfClass:NSNumber.class]) continue;
       WKWebsiteDataRecord *r = [WKWebsiteDataRecord new];
       r.displayName = site[0];
       NSMutableSet *has = [NSMutableSet set];
-      [kinds() enumerateKeysAndObjectsUsingBlock:^(NSString *type, NSNumber *bit, BOOL *stop) { if ([site[1] unsignedIntValue] & bit.unsignedIntValue & bits) [has addObject:type]; }];
+      uint32_t got = [site[1] unsignedIntValue];
+      [kinds() enumerateKeysAndObjectsUsingBlock:^(NSString *type, NSNumber *bit, BOOL *stop) { if (got & bit.unsignedIntValue & bits) [has addObject:type]; }];
       r.dataTypes = has;
       if (has.count) [records addObject:r];
     }
