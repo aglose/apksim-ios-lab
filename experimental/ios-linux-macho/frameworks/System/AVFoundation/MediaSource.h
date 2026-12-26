@@ -5,7 +5,7 @@
 
 @interface ApxMediaSource : NSObject {
  @package
-  NSURL *_url;
+  NSURL *_url, *_final;  // _final: where a server has sent us, or nil
   int64_t _length;
   NSString *_type;  // the MIME type that a server gave, or nil
   NSError *_error;  // of the read that failed

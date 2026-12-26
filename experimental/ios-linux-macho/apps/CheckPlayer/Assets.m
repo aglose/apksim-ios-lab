@@ -85,7 +85,7 @@ void check_failures(void) {
   fails(clip(@"absent.mp4"), NSURLErrorDomain, NSURLErrorFileDoesNotExist);
   fails(remote(@"absent.mp4"), NSURLErrorDomain, NSURLErrorFileDoesNotExist);
   fails(remote(@"forbidden.mp4"), NSURLErrorDomain, NSURLErrorNoPermissionsToReadFile);
-  fails(remote(@"live.m3u8"), AVFoundationErrorDomain, AVErrorFileFormatNotRecognized);
+  fails(remote(@"live.m3u8"), NSURLErrorDomain, NSURLErrorFileDoesNotExist);  // its segment; streams that play are in CheckVideo
   fails([NSURL URLWithString:@"http://127.0.0.1:1/film.mp4"], NSURLErrorDomain, NSURLErrorCannotConnectToHost);
   NSError *error;
   AVAsset *missing = [AVAsset assetWithURL:clip(@"absent.mp4")];

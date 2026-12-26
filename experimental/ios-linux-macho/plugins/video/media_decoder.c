@@ -193,6 +193,26 @@ static void put(const Key *k, struct SwsContext *s) {
   pthread_mutex_unlock(&lock);
   sws_freeContext(last);
 }
+// Room for what the scaler writes: its fast loops write whole vectors, for which a line of the caller's may have no room.
+#ifdef APX_TEST_GUARD  // for tests/video.py: each plane ends where nobody may write
+#include <sys/mman.h>
+#include <unistd.h>
+static void unmap(void *mapped, uint8_t *data) { munmap(data, (size_t)(uintptr_t)mapped); }
+static int room(AVFrame *f) {
+  size_t page = (size_t)sysconf(_SC_PAGESIZE);
+  for (int i = 0; i < av_pix_fmt_count_planes(f->format); i++) {
+    f->linesize[i] = FFALIGN(av_image_get_linesize(f->format, f->width, i), 64);
+    size_t n = (size_t)f->linesize[i] * (size_t)(i ? (f->height + 1) / 2 : f->height), size = (n + page - 1) / page * page;
+    uint8_t *all = mmap(NULL, size + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (all == MAP_FAILED || mprotect(all + size, page, PROT_NONE)) abort();
+    if (!(f->buf[i] = av_buffer_create(all, size, unmap, (void *)(uintptr_t)(size + page), 0))) abort();
+    f->data[i] = all + size - n;
+  }
+  return 1;
+}
+#else
+static int room(AVFrame *f) { return av_frame_get_buffer(f, 64) >= 0; }
+#endif
 static int convert(ApxPicture *p, const ApxPictureTarget *t) {
   if (!p || !t || t->width <= 0 || t->height <= 0 || t->width > 16384 || t->height > 16384 || (int64_t)t->width * t->height > 4 * (int64_t)MOST_PIXELS) return 0;
   int two = 1, bytes = 1, to = 0;
@@ -206,7 +226,7 @@ static int convert(ApxPicture *p, const ApxPictureTarget *t) {
   if (!t->plane[0] || t->row[0] < line || t->row[0] > INT32_MAX || (two && (!t->plane[1] || t->row[1] < second || t->row[1] > INT32_MAX))) return 0;
   AVFrame *f = av_frame_clone((AVFrame *)p);
   if (!f) return 0;
-  int ok = 0;
+  int ok = 0, all = f->width;
   if (t->w) {
     if (t->x < 0 || t->y < 0 || t->w < 0 || t->h <= 0 || t->x > f->width - t->w || t->y > f->height - t->h) goto done;
     // On whole pairs, where the colours have half the size.
@@ -220,17 +240,22 @@ static int convert(ApxPicture *p, const ApxPictureTarget *t) {
   if (full < 0) full = t->full > 0;
   if (matrix == AVCOL_SPC_UNSPECIFIED || matrix == AVCOL_SPC_RESERVED) matrix = t->matrix;
   if (matrix < 0 || matrix > AVCOL_SPC_BT2020_CL) matrix = AVCOL_SPC_SMPTE170M;
+  // Of P010 the loops that only copy leave out the last colours of an odd line. They have a point more to do then, which the decoder's lines have.
+  int wide = t->width;
+  if (format == AV_PIX_FMT_P010LE && wide & 1 && wide == f->width && t->height == f->height &&
+      ((t->w && (t->x & ~1) + wide < all) || f->linesize[0] >= (all + 1) * av_pix_fmt_desc_get(f->format)->comp[0].step)) f->width = ++wide;
   Key k;
   memset(&k, 0, sizeof k);  // it is compared byte by byte
-  k = (Key){f->width, f->height, f->format, t->width, t->height, format, matrix, full, to};
-  // Its fast loops write whole vectors: a line of the caller's that has no room for that is not theirs to write to.
+  k = (Key){f->width, f->height, f->format, wide, t->height, format, matrix, full, to};
   AVFrame *whole = av_frame_alloc();
   struct SwsContext *s = whole ? take(&k) : NULL;
   if (s) {
     whole->format = format;
-    whole->width = t->width;
+    whole->width = wide;
     whole->height = t->height;
-    if (av_frame_get_buffer(whole, 64) >= 0 && sws_scale(s, (const uint8_t *const *)f->data, f->linesize, 0, f->height, whole->data, whole->linesize) == t->height) {
+    int there = room(whole);
+    for (int i = 0; there && i < AV_NUM_DATA_POINTERS && whole->buf[i]; i++) memset(whole->buf[i]->data, 0, whole->buf[i]->size);  // no picture has what somebody else left in memory
+    if (there && sws_scale(s, (const uint8_t *const *)f->data, f->linesize, 0, f->height, whole->data, whole->linesize) == t->height) {
       av_image_copy_plane(t->plane[0], (int)t->row[0], whole->data[0], whole->linesize[0], (int)line, t->height);
       if (two) av_image_copy_plane(t->plane[1], (int)t->row[1], whole->data[1], whole->linesize[1], (int)second, (t->height + 1) / 2);
       ok = 1;

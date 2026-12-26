@@ -1,5 +1,6 @@
 // What a player plays. Each item has a clock of its own; the item knows where it is, its player says when it moves.
 #import "Film.h"
+#import "Stream.h"
 
 #define K(type, name) type const name = @ #name;
 K(NSNotificationName, AVPlayerItemTimeJumpedNotification)
@@ -43,6 +44,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 @property (nonatomic, readwrite, nullable) NSString *URI, *playbackSessionID, *playbackType;
 @property (nonatomic, readwrite) NSTimeInterval durationWatched, startupTime, segmentsDownloadedDuration;
 @property (nonatomic, readwrite) long long numberOfBytesTransferred;
+@property (nonatomic, readwrite) double indicatedBitrate, indicatedAverageBitrate;
 @end
 // What is negative is not known, as the documentation says.
 @implementation AVPlayerItemAccessLogEvent
@@ -53,8 +55,10 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 - (NSInteger)numberOfStalls { return 0; }
 - (NSTimeInterval)transferDuration { return -1; }
 - (double)observedBitrate { return -1; }
-- (double)indicatedBitrate { return -1; }
-- (double)indicatedAverageBitrate { return -1; }
+- (instancetype)init {
+  if ((self = [super init])) _indicatedBitrate = _indicatedAverageBitrate = -1;
+  return self;
+}
 - (double)averageVideoBitrate { return -1; }
 - (double)averageAudioBitrate { return -1; }
 - (NSInteger)numberOfDroppedVideoFrames { return -1; }
@@ -114,7 +118,12 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     e.playbackStartDate = _firstPlayed;
     e.URI = [_asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)_asset).URL.absoluteString : nil;
     e.playbackSessionID = _session;
-    e.playbackType = @"FILE";
+    ApxStream *stream = _asset._apxStream;
+    e.playbackType = !stream ? @"FILE" : stream.ended ? @"VOD" : @"LIVE";
+    if (stream) {
+      e.indicatedBitrate = stream->_peak;
+      e.indicatedAverageBitrate = stream->_average;
+    }
     e.durationWatched = _watched + (_runs ? MAX(0, apx_now() - _runs) : 0);
     e.startupTime = _startup;
     e.segmentsDownloadedDuration = CMTIME_IS_NUMERIC(_duration) ? CMTimeGetSeconds(_duration) : 0;
@@ -203,7 +212,8 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   @synchronized(self) {
     AVAssetTrack *track = self._apxReady ? _asset._apxPicture : nil;
     if (_screen || !track || _unseen) return _screen;
-    ApxFilm *film = [[ApxFilm alloc] initWithAsset:_asset track:track];
+    ApxStream *stream = _asset._apxStream;
+    id<ApxPictures> film = stream ? (id)[[ApxStreamFilm alloc] initWithStream:stream asset:_asset track:track] : (id)[[ApxFilm alloc] initWithAsset:_asset track:track];
     _unseen = !film;
     __weak AVPlayerItem *weak = self;
     if (film) _screen = [[ApxFilmScreen alloc] initWithFilm:film changed:^{ ApxOnMain(^{ [weak _apxCame]; }); }];
@@ -283,10 +293,10 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     return;
   }
   NSMutableArray *tracks = [NSMutableArray array];
-  for (AVAssetTrack *t in _asset.tracks) [tracks addObject:[[AVPlayerItemTrack alloc] _initApxWithTrack:t item:self]];
+  for (AVAssetTrack *t in _asset->_tracks) [tracks addObject:[[AVPlayerItemTrack alloc] _initApxWithTrack:t item:self]];
   CMTime length = _asset.duration;
   BOOL known = CMTIME_IS_NUMERIC(length);  // what has no length is over at once, only what is endless goes on
-  NSArray *ranges = known ? @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, length)] ] : @[];
+  NSArray *ranges = known ? @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, length)] ] : self._apxWindow;
   SET("tracks", _tracks, tracks);
   SET("duration", _duration, known ? length : kCMTimeIndefinite);
   SET("presentationSize", _presentationSize, _asset._apxPictureSize);
@@ -296,6 +306,8 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   SET("playbackBufferFull", _playbackBufferFull, YES);
   SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, YES);
   if (_place > self._apxEnd) [self _apxPut:_place exactly:_duration];
+  ApxStream *stream = _asset._apxStream;
+  if (stream && stream->_begin > 0 && !_sought && !_place) [self _apxPut:stream->_begin exactly:CMTimeMakeWithSeconds(stream->_begin, FINE)];
   SET("status", _status, AVPlayerItemStatusReadyToPlay);
   if (_sought && !_seeking) {  // a seek that was asked for before
     void (^sought)(BOOL) = _sought;
@@ -303,7 +315,52 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     [self _apxSeek:_exact done:sought];
   }
   [player _apxItemChanged:self];
+  [self _apxFollow];
   for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxLook];
+}
+// ---- Streams that still grow ----
+- (NSArray *)_apxWindow {  // UNDOCUMENTED: from which time on a stream counts that still grows. Here from the beginning of the first playlist
+  ApxStream *s = _asset._apxStream;
+  if (!s) return @[];
+  double from = s.from;
+  return @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(CMTimeMakeWithSeconds(from, 90000), CMTimeMakeWithSeconds(s.until - from, 90000))] ];
+}
+- (void)_apxFollow {
+  if (_asset._apxStream && (_preferredPeakBitRate > 0 || _preferredMaximumResolution.width > 0))
+    apx_gap("AVPlayerItem: preferredPeakBitRate and preferredMaximumResolution (a stream's first variant is played)");
+  [self _apxFollowOn];
+}
+- (void)_apxFollowOn {  // RFC 8216, 6.3.4: the playlist is read again after the length of a segment
+  ApxStream *s = _asset._apxStream;
+  if (!s || s.ended) return;
+  __weak AVPlayerItem *weak = self;
+  ApxAfter(MAX(0.5, s->_target), ^{
+    if (!weak) return;
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+      if (![s refresh]) apx_log("a stream's playlist could not be read again");
+      ApxOnMain(^{ [weak _apxGrown]; });
+    });
+  });
+}
+- (void)_apxGrown {
+  ApxStream *s = _asset._apxStream;
+  NSArray *ranges = self._apxWindow;
+  if (![ranges isEqual:_seekableTimeRanges]) {
+    SET("seekableTimeRanges", _seekableTimeRanges, ranges);
+    SET("loadedTimeRanges", _loadedTimeRanges, ranges);
+  }
+  if (!s.ended) {
+    [self _apxFollowOn];
+    return;
+  }
+  @synchronized(self) {
+    if (_speed) {  // its end is known from now on
+      _place = self._apxPlace;
+      _started = MAX(_started, apx_now());
+    }
+  }
+  SET("duration", _duration, CMTimeMakeWithSeconds(s.until, 90000));
+  [_player _apxItemChanged:self];
 }
 - (BOOL)_apxReady { return _status == AVPlayerItemStatusReadyToPlay; }
 // UNDOCUMENTED: which files play backwards. Here all of them do.
@@ -419,7 +476,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 }
 - (void)stepByCount:(NSInteger)count {
   double rate = 0;
-  for (AVAssetTrack *t in _asset.tracks) rate = MAX(rate, t.nominalFrameRate);
+  for (AVPlayerItemTrack *t in _tracks) rate = MAX(rate, t.assetTrack.nominalFrameRate);
   if (rate > 0 && self._apxReady) [self seekToTime:CMTimeMakeWithSeconds(MAX(0, self._apxPlace + count / rate), FINE) completionHandler:nil];
 }
 - (void)_apxSeekOver:(BOOL)finished {
@@ -466,6 +523,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   [_player _apxItemLeaves:self];
   [self _apxRun:0 from:0];
   [self _apxPut:place exactly:time];
+  [self._apxScreen jumped];
   __weak AVPlayerItem *weak = self;
   _seeking = ApxAfter(SEEK_SECONDS, ^{ [weak _apxSeekOver:YES]; });
   [_player _apxItem:self jumped:NO];

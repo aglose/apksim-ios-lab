@@ -1,5 +1,6 @@
-// The plugin "video" by itself, for tests/video.py: what it makes of whole films, and what it does with damaged ones. What it writes to ends at a
-// page that nobody may touch, as its fast loops for arm64 are no compiler's and no sanitizer sees them.
+// The plugin "video" by itself, for tests/video.py: what it makes of whole films, and what it does with damaged ones. The planes it is given
+// end at a page that nobody may touch. What the scaler itself writes to does so in the library that build.py --guarded makes: its fast loops for arm64
+// are no compiler's, and no sanitizer sees them.
 #include "../frameworks/System/AVFoundation/MediaFile.h"
 #include "../runtime/media_decoder.h"
 
@@ -59,7 +60,7 @@ static int convert(const ApxMediaDecoder *d, ApxPicture *p, uint32_t format, con
   return fine;
 }
 static const uint32_t formats[] = {'BGRA', '420v', '420f', 'x420'};
-static int quiet, ranges, ordered;
+static int quiet, ranges, ordered, odd;
 // Black and white of a film's first two pictures (tests/tools/make_films.py: the first square is black, the last one of number 1 white), at the film's
 // own size, where planes may be copied, and at half of it.
 static void ends(const ApxMediaDecoder *d, ApxPicture *p, const ApxPictureInfo *i) {
@@ -80,6 +81,30 @@ static void ends(const ApxMediaDecoder *d, ApxPicture *p, const ApxPictureInfo *
     }
 }
 
+// At its own size but for a column and a line, so that both are odd: what is only copied has colours to the end, and nothing of what the memory had before.
+static void edge(const ApxMediaDecoder *d, ApxPicture *p, const ApxPictureInfo *i) {
+  int w = (i->width - 1) | 1, h = (i->height - 1) | 1;
+  w -= w > i->width ? 2 : 0, h -= h > i->height ? 2 : 0;
+  int part[4] = {0, 0, w, h};
+  uint8_t *plane[2][2];
+  size_t second = (size_t)(w + 1) / 2 * 2;
+  for (int deep = 0; deep < 2; deep++) {
+    size_t bytes = deep ? 2 : 1;
+    plane[deep][0] = calloc((size_t)w * (size_t)h, bytes), plane[deep][1] = calloc(second * (size_t)(h + 1) / 2, bytes);
+    ApxPictureTarget t = {.format = deep ? 'x420' : '420v', .w = w, .h = h, .width = w, .height = h, .plane = {plane[deep][0], plane[deep][1]}, .row = {(size_t)w * bytes, second * bytes}, .matrix = 6};
+    if (!d->convert(p, &t)) printf("not converted: ");
+  }
+  for (int k = 0; k < 2; k++) {
+    size_t n = k ? second * (size_t)((h + 1) / 2) : (size_t)w * (size_t)h, wrong = 0;
+    for (size_t j = 0; j < n; j++) wrong += abs((plane[1][k][2 * j] | plane[1][k][2 * j + 1] << 8) / 256 - plane[0][k][j]) > 2;
+    if (wrong) printf("wrong: picture %lld as x420 has %zu other values in plane %d\n", (long long)i->tag, wrong, k);
+    free(plane[0][k]), free(plane[1][k]);
+  }
+  uint32_t sum = 2166136261u;
+  for (int f = 0; f < 4; f++) convert(d, p, formats[f], part, w, h, &sum);
+  printf("picture %lld: %dx%d, %08x\n", (long long)i->tag, w, h, sum);
+}
+
 static void take(const ApxMediaDecoder *d, ApxDecoder *x, int kind) {
   ApxPictureInfo i;
   ApxPicture *p;
@@ -92,7 +117,8 @@ static void take(const ApxMediaDecoder *d, ApxDecoder *x, int kind) {
   while (kind == 'vide' && (p = d->picture(x, &i))) {
     if (i.width < 1 || i.height < 1 || (int64_t)i.width * i.height > 4096 * 2304) abort();
     if (ranges && i.tag < 2) ends(d, p, &i);
-    if (ranges) {
+    if (odd) edge(d, p, &i);
+    if (ranges || odd) {
       d->drop(p);
       continue;
     }
@@ -163,8 +189,8 @@ int main(int argc, char **argv) {
     printf("%s; %d%d%d%d%d\n", d->about, d->can('avc1'), d->can('hvc1'), d->can('vp09'), d->can('mp4a'), d->can('.mp3'));
     return 0;
   }
-  if (!strcmp(argv[2], "play") || !strcmp(argv[2], "range")) {
-    ranges = argv[2][0] == 'r';
+  if (!strcmp(argv[2], "play") || !strcmp(argv[2], "range") || !strcmp(argv[2], "odd")) {
+    ranges = argv[2][0] == 'r', odd = argv[2][0] == 'o';
     Whole w = slurp(argv[3]);
     play(d, &w, 0);
     free(w.b);

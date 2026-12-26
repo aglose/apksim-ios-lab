@@ -20,7 +20,9 @@ ARGS = ("--plugin", "video") if THERE and not NAMED else ()
 GAPS = {
     'AVFoundation: pictures in HEVC (the plugin "video" was built without: VIDEO_DECODERS)' if THERE else 'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)'
 }
+GAPS.add("AVSampleBufferAudioRenderer: sound is not heard (its time goes by)")
 if THERE:
+    GAPS.add("AVFoundation: protected media (no FairPlay and no other keys)")
     GAPS.add("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)")
 RED, GREEN, BLUE, GREY = (255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)
 
@@ -139,16 +141,58 @@ def spread(name):
 class Films(http.server.BaseHTTPRequestHandler):
     """/fail/...: the second fragment's samples cannot be had the first time. /slow/...: they take two seconds."""
     film, far = spread("pieces.mp4")
-    failed, sent = 0, 0
+    failed, sent, hangs = 0, 0, 0
+    over = threading.Event()
 
     def log_message(self, *a):
         pass
 
+    begun = 0  # when the live stream was asked for first
+
+    def live(self):
+        """/live/live.m3u8: a segment more each second, of which the last six are there. The numbers begin anew every three. It ends after twelve."""
+        Films.begun = Films.begun or time.time()
+        there = min(12, 6 + int(time.time() - Films.begun))
+        first = max(0, there - 6)
+        text = f"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-DISCONTINUITY-SEQUENCE:{(first + 2) // 3}\n"
+        for i in range(first, there):
+            text += ("#EXT-X-DISCONTINUITY\n" if i and i % 3 == 0 and i > first else "") + f"#EXTINF:1,\n/hls/ts{i % 3}.ts\n"
+        return (text + ("#EXT-X-ENDLIST\n" if there == 12 else "")).encode()
+
+    def segments(self):
+        """/hls/NAME, /moved/NAME: elsewhere; /broken/NAME: the second segment cannot be had the first time."""
+        name = self.path.split("/")[-1]
+        if self.path.startswith("/moved/"):
+            self.send_response(302)
+            self.send_header("Location", f"/hls/{name}")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if self.path == "/broken/ts1.ts" and not Films.failed:
+            Films.failed = time.time()
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        body = self.live() if self.path.startswith("/live/") else (CLIPS / "hls" / name).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.apple.mpegurl" if name.endswith("m3u8") else "video/mp2t")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
+        if self.path.split("/")[1] in ("hls", "moved", "broken", "live"):
+            return self.segments()
         start, end = map(int, self.headers["Range"].removeprefix("bytes=").split("-"))
         late = end >= self.far
         if late and self.path.startswith("/fail/") and not Films.failed:
             Films.failed = time.time()
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if late and self.path.startswith("/hang/"):  # the first time an error, and then no answer for long
+            Films.hangs += 1
+            if Films.hangs > 1:
+                Films.over.wait(60)
             self.send_response(503)
             self.send_header("Content-Length", "0")
             return self.end_headers()
@@ -168,10 +212,22 @@ class Films(http.server.BaseHTTPRequestHandler):
 def streamed(app):  # pieces.mp4 begins with its number 0 at 0.08 s, as it has no edit list
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Films)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}"
+    pages = []
+    try:
+        watched(app, f"http://127.0.0.1:{server.server_port}", pages)
+    finally:
+        Films.over.set()
+        for one in pages:  # also after a failure: no runner stays behind
+            one.close()
+        server.shutdown()
+        server.server_close()
+
+
+def watched(app, url, pages):
 
     def page(name, **env):
         one = App(app.ipa, "CheckVideo-page", app.args, env={"CHECKVIDEO_PAGE": name, **env})
+        pages.append(one)
         one.wait_for("the page", lambda: "PAGE" in one.log, 60)
         one.settle()
         return one, Watch(one)
@@ -209,6 +265,49 @@ def streamed(app):  # pieces.mp4 begins with its number 0 at 0.08 s, as it has n
         app.expect((got := number(one)) == 33, f"{what}: the picture is number {got}, not 33")
         one.close()
 
+    # A server that answers no more: the first try is worth waiting for, the ones behind it are not.
+    one, watch = page(url + "/hang/film.mp4")
+    one.cmd("media seek 1.42")
+    one.wait_for("another try", lambda: Films.hangs > 1, 20)
+    one.settle()
+    app.expect(not Films.over.is_set(), "the server was to hang")
+    one.close()
+
+    # Nothing is to be seen for half a second, and then a picture from the middle of the samples: the screen does not wait for one that is there.
+    one, watch = page("held.mp4")
+    app.expect((got := number(one)) == 15, f"before a film that begins later: the picture is number {got}, not 15")
+    app.expect(not any("was not ready" in line for line in one.log), "a picture that is there was waited for")
+    one.close()
+
+    # Streams: one that has moved, whose segments lie beside it there; and one of whose segments cannot be had at once.
+    one, watch = page(url + "/moved/ts.m3u8")
+    one.cmd("media seek 1.5")
+    app.expect((got := number(one)) == 37, f"a stream that has moved: the picture is number {got}, not 37")
+    one.close()
+    Films.failed = 0
+    one, watch = page(url + "/broken/ts.m3u8")
+    play(one)
+    app.expect(Films.failed, "the server was to fail for a segment")
+    app.expect((n := watch.new(Films.failed + 0.3)) >= 2, f"the stream stands still after the failure: {n} new pictures")
+    app.expect((got := number(one)) == 74, f"after the failure the stream ends with number {got}")
+    one.close()
+
+    # One that still grows: it begins three segments before the end of what is there, goes on with what comes, and has an end once the server says so.
+    one, watch = page(url + "/live/live.m3u8")
+    place = lambda: float(re.search(r"([\d.]+)/", one.cmd("media"))[1])
+    app.expect((at := place()) == 3, f"a live stream begins at {at}, not at 3")
+    begin = time.time()
+    play(one)
+    app.expect((n := watch.new(begin)) >= 5, f"a live stream stands still: {n} new pictures")
+    app.expect((at := place()) == 12 and number(one) == 74, f"a live stream ends at {at} with number {number(one)}")
+    one.close()
+
+    # An app's own stream without an end: `settle` does not wait for it (`page` has asked already), and its pictures come one after the other.
+    one, watch = page("samples")
+    first = number(one)
+    one.wait_for("another picture", lambda: number(one) != first, 10)
+    one.close()
+
     # The screen is drawn for each picture once, and not for a film that nobody sees.
     for far in (False, True):
         one, watch = page("numbers.mp4", **({"CHECKVIDEO_FAR": "1"} if far else {}))
@@ -218,4 +317,3 @@ def streamed(app):  # pieces.mp4 begins with its number 0 at 0.08 s, as it has n
         n = drawn() - before
         app.expect(n <= 6 if far else 1 < n <= 78, f"{n} drawings for {'a film out of sight' if far else '75 pictures'}")
         one.close()
-    server.shutdown()

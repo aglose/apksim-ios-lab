@@ -35,6 +35,7 @@ uint32_t ApxDecoderCodec(const ApxMediaTrack *t);  // the codec's name in media_
   CMTime _time, _length;
   uint32_t _rank;
 }
+- (instancetype)initWithPicture:(ApxPicture *)p info:(ApxPictureInfo)info track:(const ApxMediaTrack *)t;  // which it keeps no longer than the call
 - (CGSize)size;  // in pixels, of the part that counts
 - (void *)surfaceFor:(CGSize)size;  // a cairo image as least as large as that, if the picture is; the picture keeps it
 - (CVPixelBufferRef)copyBuffer:(NSDictionary *)attributes;  // of Core Video; NULL for a format that it cannot be
@@ -43,7 +44,17 @@ uint32_t ApxDecoderCodec(const ApxMediaTrack *t);  // the codec's name in media_
 void ApxFilmPaint(void *cairo, void *surface, CGSize own, CGAffineTransform turn, double alpha);  // at 0 0, as large as `own`
 CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, const ApxPictureInfo *info, const int clean[4], int matrix, int full, NSDictionary *attributes);
 
-@interface ApxFilm : NSObject
+// What an ApxFilmScreen shows: a file's pictures (ApxFilm), or those of a stream (Stream.h). For one thread at a time but for `cancel`.
+@protocol ApxPictures <NSObject>
+- (ApxFilmPicture *)pictureAt:(double)seconds early:(void (^)(ApxFilmPicture *))early;
+- (BOOL)opened;                  // it has pictures, whether or not that one could be decoded
+- (void)from:(double *)from until:(double *)until of:(double)seconds;  // for which times the last picture is the answer, when it was asked for that one
+- (double)lost:(double)seconds;  // where a picture is that needs none of those around that time
+- (NSError *)error;
+- (BOOL)unread;
+- (void)cancel;
+@end
+@interface ApxFilm : NSObject <ApxPictures>
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track;  // nil: there is no decoder for it; the gap is told
 // What is to be seen at a time. It waits, one thread at a time. early: when that takes long, what is on the way there, every now and then.
 // nil: nothing can be decoded, see `error`.
@@ -60,7 +71,7 @@ CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, c
 
 // ---- What an item shows: one for all its layers and outputs ----
 @interface ApxFilmScreen : NSObject
-- (instancetype)initWithFilm:(ApxFilm *)film changed:(dispatch_block_t)changed;  // which runs on a thread of its own
+- (instancetype)initWithFilm:(id<ApxPictures>)film changed:(dispatch_block_t)changed;  // which runs on a thread of its own
 // The newest picture that is ready, and on its way is the one of `place`. For that one it waits no longer than `patience`. nil: none yet.
 - (ApxFilmPicture *)pictureAt:(double)place patience:(double)seconds;
 - (BOOL)failed;             // there is none for now that could be decoded, and none is on its way
@@ -69,7 +80,9 @@ CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, c
 // was drawn so far. A picture that a drawing left out is not seen by anybody, and drawn no more until something else brings it back.
 - (BOOL)turns:(double)place render:(unsigned)render;
 - (BOOL)late:(double)place;   // what was drawn last is not what is to be seen now
-- (BOOL)works;                // a picture is on its way
+- (BOOL)works;                // a picture is on its way, and it is the first try: one that failed may take for ever
+- (void)jumped;               // the item has gone to another place
+- (BOOL)stale:(double)place;  // what it shows is from before that
 - (BOOL)retries;             // its source gave nothing, and is asked again soon
 - (BOOL)rests:(double)place;  // it has failed for good
 - (void)stop;

@@ -387,6 +387,7 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
   Bytes moov = {NULL, 0};
   int result = ApxMediaFine;
   double listed = 0;  // seconds, by the index of a file in fragments
+  uint32_t whose = 0;  // the track that the index is about
   int64_t at = 0;
   for (int i = 0; i < MOST_BOXES && size - at >= 8; i++) {
     uint8_t h[16];
@@ -420,6 +421,7 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
       size_t from = b.n && b.p[0] == 1 ? 32 : 24;
       if (b.n >= from && be32(b.p + 8)) {
         size_t count = be16(b.p + from - 2);
+        whose = be32(b.p + 4);
         for (size_t k = 0; k < count && from + k * 12 + 12 <= b.n; k++) listed += be32(b.p + from + k * 12 + 4) / (double)be32(b.p + 8);
       }
       free(p);
@@ -435,13 +437,17 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
   }
   if (!result && !moov.p) result = ApxMediaDamaged;
   if (moov.p && result != ApxMediaNoMemory && m->timescale) {
-    // A download that broke off in the middle of the fragments shows what came.
-    if (m->count && m->fragmented) result = ApxMediaFine;
+    // A download that broke off in the middle of the fragments shows what came. One that goes on when it is asked again is not that short.
+    if (m->count && m->fragmented && result != ApxMediaUnread) result = ApxMediaFine;
+    for (int i = 0; listed > 0 && i < m->count; i++) {
+      if (m->tracks[i].id == whose) listed += m->tracks[i].start;  // it does not count what is left empty before it
+    }
     double most = listed;
     for (int i = 0; i < m->count; i++) {
       ApxMediaTrack *t = m->tracks + i;
-      double own = t->timescale ? t->start + t->ticks / (double)t->timescale : 0;
-      if (t->seconds <= 0) t->seconds = own > 0 ? own : listed;
+      // With an index, or the length in the header, the fragments were not looked at.
+      double own = t->timescale && t->ticks > 0 ? t->start + t->ticks / (double)t->timescale : 0;
+      if (t->seconds <= 0) t->seconds = own > 0 ? own : listed > 0 ? listed : m->ticks / (double)m->timescale;
       if (!listed && t->seconds > most) most = t->seconds;
     }
     if (!m->ticks && most < 0x1p60 / m->timescale) m->ticks = llround(most * m->timescale);

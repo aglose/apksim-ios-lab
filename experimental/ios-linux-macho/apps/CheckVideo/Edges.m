@@ -92,6 +92,22 @@ void check_gaps(void) {
   NEAR(all, 19 * 1024 / 44100.0, 1e-3);
   heard(@"pause.m4a", CMTimeRangeMake(at(0.1), at(9)), &first, &end, &pause);
   NEAR(first, 0.1, 1e-3);
+  NEAR(heard(@"index.m4a", kCMTimeRangeInvalid, &first, &end, &pause), 1, 0.1);
+  NEAR(first, 0.5, 0.05);
+
+  // One frame a second: a buffer of it is no larger than others.
+  AVAssetReaderTrackOutput *o;
+  AVAssetReader *r = reading(@"slow.mov", AVMediaTypeAudio, @{AVFormatIDKey : @(kAudioFormatLinearPCM), AVSampleRateKey : @48000, AVNumberOfChannelsKey : @2}, kCMTimeRangeInvalid, &o);
+  double next = 0;
+  for (int i = 0; i < 4; i++) {
+    CMSampleBufferRef b = [o copyNextSampleBuffer];
+    CHECK(b && CMSampleBufferGetNumSamples(b) > 1000 && CMSampleBufferGetNumSamples(b) <= 1 << 16);
+    if (!b) break;
+    NEAR(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)), next, 1e-6);
+    next += CMSampleBufferGetNumSamples(b) / 48000.0;
+    CFRelease(b);
+  }
+  [r cancelReading];
 }
 
 // ---- VideoToolbox's sessions ----
@@ -144,6 +160,45 @@ void check_sessions(void) {
   for (long i = 0; i < n; i++) CHECK(gTold[i].context == i && !gTold[i].status && gTold[i].number == -1);
   n = decode(@"live.mp4", 0, 0, NO, YES);
   for (long i = 0; i < n; i++) NEAR(gTold[i].when, 100 + i / 25.0, 1e-3);
+}
+
+// An app that sends the next frame from the callback, also while the session is emptied.
+static NSMutableArray *gNext;
+static VTDecompressionSessionRef gSession;
+static void feeds(void *a, void *context, OSStatus status, VTDecodeInfoFlags flags, CVImageBufferRef image, CMTime shown, CMTime length) {
+  told(a, context, status, flags, image, shown, length);
+  if (!gNext.count) return;
+  id b = gNext.firstObject;
+  [gNext removeObjectAtIndex:0];
+  VTDecompressionSessionDecodeFrame(gSession, (__bridge CMSampleBufferRef)b, 0, (void *)(long)(75 - gNext.count - 1), NULL);
+}
+void check_open(void) {
+  for (NSString *name in @[ @"open.mp4", @"openhevc.mp4" ]) {
+    if ([name isEqual:@"openhevc.mp4"] && !VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) continue;
+    for (int each = 0; each < 2; each++) {
+      long n = decode(name, 0, kVTDecodeFrame_EnableAsynchronousDecompression, each, NO);
+      INT(n, [name isEqual:@"open.mp4"] ? 75 : 40);
+      for (long i = 0; i < n; i++) INT(gTold[i].number, llround(gTold[i].when * 25));
+    }
+  }
+
+  AVAssetReaderTrackOutput *o;
+  AVAssetReader *r = reading(@"numbers.mp4", AVMediaTypeVideo, nil, kCMTimeRangeInvalid, &o);
+  gNext = [NSMutableArray array];
+  for (CMSampleBufferRef b; (b = [o copyNextSampleBuffer]);) [gNext addObject:CFBridgingRelease(b)];
+  INT(r.status, AVAssetReaderStatusCompleted);
+  INT(gNext.count, 75);
+  gCount = 0;
+  VTDecompressionOutputCallbackRecord to = {feeds, NULL};
+  id first = gNext.firstObject;
+  [gNext removeObjectAtIndex:0];
+  INT(VTDecompressionSessionCreate(NULL, CMSampleBufferGetFormatDescription((__bridge CMSampleBufferRef)first), NULL, (__bridge CFDictionaryRef) @{(id)kCVPixelBufferPixelFormatTypeKey : @((uint32_t)'BGRA')}, &to, &gSession), 0);
+  VTDecompressionSessionDecodeFrame(gSession, (__bridge CMSampleBufferRef)first, 0, NULL, NULL);
+  for (int i = 0; i < 75 && gCount < 75; i++) VTDecompressionSessionWaitForAsynchronousFrames(gSession);
+  INT(gCount, 75);
+  for (int i = 0; i < gCount; i++) INT(gTold[i].number, llround(gTold[i].when * 25));
+  VTDecompressionSessionInvalidate(gSession);
+  CFRelease(gSession);
 }
 
 // ---- Whoever cancels while the reader still begins ----

@@ -3,7 +3,8 @@
 
   plugins/video/build.py [DEST]      into DEST/video, by default build/plugins/video
   plugins/video/build.py --fetch     only gets the sources
-  plugins/video/build.py --native F  the same library for this machine, with sanitizers, as the folder F for tests/video.py
+  plugins/video/build.py --native F  the same library for this machine, with sanitizers, into the folder F for tests/video.py
+  plugins/video/build.py --guarded F the library for arm64, whose scaler writes up to a page that is closed, for the same
 
 VIDEO_DECODERS (default h264; hevc and vp9 can be added) and AUDIO_DECODERS (default aac,mp3float; empty for none) say what is in it, as for
 the Android image (docker/Dockerfile, docs/linux-docker.md "Video"): the same release of FFmpeg, checked by SHA-256, and only its parts under
@@ -120,9 +121,9 @@ def ffmpeg(wanted, native):
     return src, at, cc, ld, options
 
 
-def library(wanted, to, native=False):
+def library(wanted, to, native=False, guarded=False):
     src, at, cc, ld, options = ffmpeg(wanted, native)
-    checks = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-g"] if native else []
+    checks = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-g"] if native else ["-DAPX_TEST_GUARD"] if guarded else []
     to.parent.mkdir(parents=True, exist_ok=True)
     text = run(*cc, *ld, "-O2", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-missing-field-initializers", "-Wno-deprecated-declarations", "-fPIC", "-fvisibility=hidden", "-shared", *checks,
                f'-DAPX_FFMPEG="{VERSION}"', f'-DAPX_DECODERS="{", ".join(wanted)}"', "-I", RUNNER / "runtime", "-I", at, "-I", src, "-o", to, HERE / "media_decoder.c",
@@ -141,6 +142,9 @@ def main():
     wanted = decoders()
     if args[:1] == ["--native"]:
         library(wanted, pathlib.Path(args[1]) / "libapxvideo.so", native=True)
+        return
+    if args[:1] == ["--guarded"]:
+        library(wanted, pathlib.Path(args[1]) / "libapxvideo.so", guarded=True)
         return
     plugin = pathlib.Path(args[0] if args else RUNNER / "build" / "plugins") / "video"
     fresh = plugin.with_name(".video.new")

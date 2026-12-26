@@ -47,11 +47,12 @@
   _delegate = delegate;
   _delegateQueue = delegate ? queue ?: dispatch_get_main_queue() : nil;
 }
-// The newest picture there is; the one of that time is on its way.
+// The newest picture there is, but none from before a seek; the one of that time is on its way.
 - (ApxFilmPicture *)_apxNew:(CMTime)time {
   AVPlayerItem *item = self._apxItem;
   if (!item || !CMTIME_IS_NUMERIC(time) || !item._apxReady) return nil;
   ApxFilmPicture *p = [item._apxScreen pictureAt:CMTimeGetSeconds(time) patience:0];
+  if ([item._apxScreen stale:CMTimeGetSeconds(time)]) return nil;
   @synchronized(self) {
     return p == _given ? nil : p;
   }
@@ -86,6 +87,8 @@
   if (item._apxReady && [item._apxScreen pictureAt:item._apxPlace patience:0]) [self _apxCame];
 }
 - (void)_apxCame {
+  AVPlayerItem *item = self._apxItem;
+  if ([item._apxScreen stale:item._apxPlace]) return;  // that one was only on the way
   @synchronized(self) {
     if (!_asked) return;
     _asked = NO;
@@ -97,6 +100,8 @@
   @synchronized(self) {
     _given = nil;
   }
+  AVPlayerItem *item = self._apxItem;
+  [item._apxScreen pictureAt:item._apxPlace patience:0];  // an app may ask only once
   id<AVPlayerItemOutputPullDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(outputSequenceWasFlushed:)]) dispatch_async(_delegateQueue, ^{ [d outputSequenceWasFlushed:self]; });
 }

@@ -97,6 +97,7 @@ void check_files(void) {
   SAME([NSString stringWithContentsOfFile:path(@"a.txt") encoding:NSUTF8StringEncoding error:&e], @"one");
   SAME([NSData dataWithContentsOfFile:path(@"a.txt")], [@"one" dataUsingEncoding:NSUTF8StringEncoding]);
   // Apps take the bytes of a text file for a C string: FLEX does.
+  THROWS(NSMallocException, [NSMutableData dataWithLength:1ul << 60]);  // not data of that length without any bytes
   NSData *text = [NSMutableData dataWithLength:39];
   [text writeToFile:path(@"text") atomically:NO];
   int unended = 0;

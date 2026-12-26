@@ -8,6 +8,7 @@ import pathlib
 import struct
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parents[2]
 OUT = HERE / "apps" / "CheckVideo" / "Resources"
@@ -110,11 +111,43 @@ def rubbish(data, a, b):
         data[i] = i * 7 & 255
 
 
+def streams():
+    """The numbers and a tone for HTTP Live Streaming, in segments of a second: as transport streams, open and locked, and as MPEG-4."""
+    to = OUT / "hls"
+    to.mkdir(exist_ok=True)
+    key = bytes(range(16))
+    (to / "key.bin").write_bytes(key)
+    with tempfile.TemporaryDirectory() as t:
+        t = pathlib.Path(t)
+        (t / "info").write_text(f"key.bin\n{to / 'key.bin'}\n")
+        both = ["-i", OUT / "numbers.mp4", "-f", "lavfi", "-i", "sine=440:r=44100:d=3", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "24k",
+                "-map_metadata", "-1", "-flags:a", "+bitexact", "-f", "hls", "-hls_time", 1, "-hls_playlist_type", "vod"]
+        ffmpeg(*both, "-hls_segment_filename", to / "ts%d.ts", to / "ts.m3u8")
+        ffmpeg(*both, "-hls_key_info_file", t / "info", "-hls_segment_filename", to / "locked%d.ts", to / "locked.m3u8")
+        ffmpeg(*both, "-hls_segment_type", "fmp4", "-hls_segment_filename", to / "part%d.m4s", to / "parts.m3u8")
+        ffmpeg("-i", OUT / "live.mp4", "-c", "copy", "-map_metadata", "-1", "-f", "mpegts", to / "other.ts")
+    # Another film goes on behind a discontinuity, and one file has all segments.
+    (to / "mixed.m3u8").write_text("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nts0.ts\n#EXTINF:1,\nts1.ts\n"
+                                   "#EXT-X-DISCONTINUITY\n#EXTINF:0.4,\nother.ts\n#EXT-X-ENDLIST\n")
+    whole, text = b"", "#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-TARGETDURATION:1\n#EXT-X-START:TIME-OFFSET=1.5\n"
+    for i in range(3):
+        one = (to / f"ts{i}.ts").read_bytes()
+        text += f"#EXTINF:1,\n#EXT-X-BYTERANGE:{len(one)}{'@0' if not i else ''}\nwhole.ts\n"
+        whole += one
+    (to / "whole.ts").write_bytes(whole)
+    (to / "whole.m3u8").write_text(text + "#EXT-X-ENDLIST\n")
+    (to / "main.m3u8").write_text(
+        "#EXTM3U\n#EXT-X-INDEPENDENT-SEGMENTS\n"
+        '#EXT-X-STREAM-INF:BANDWIDTH=90000,AVERAGE-BANDWIDTH=80000,CODECS="avc1.64000a,mp4a.40.2",RESOLUTION=160x96,FRAME-RATE=25.000\nts.m3u8\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=190000,CODECS="avc1.64000a,mp4a.40.2",RESOLUTION=160x96\nparts.m3u8\n')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     MORE.mkdir(parents=True, exist_ok=True)
-    for old in [*OUT.iterdir(), *MORE.iterdir()]:
-        old.unlink()
+    for old in [*OUT.rglob("*"), *MORE.iterdir()]:
+        if old.is_file():
+            old.unlink()
     small = ["-crf", "18", "-g", "25", "-bf", "0"]
     ordered = ["-crf", "18", "-g", "25", "-bf", "3", "-x264-params", "b-adapt=0:open-gop=0"]
     film("numbers.mp4", 75, *ordered, *colours("bt601"))
@@ -143,8 +176,26 @@ def main():
     (OUT / "late.mp4").write_bytes(data)
     # Cut without encoding anew: numbers 15 to 39 are the film, though the samples begin at 0 and go on to 74.
     edited("numbers.mp4", "trimmed.mp4", [(1000, 1024 + 15 * 512)])
+    # Nothing for half a second, then the same.
+    edited("numbers.mp4", "held.mp4", [(500, -1), (1000, 1024 + 15 * 512)])
+    # GOPs that are open: the pictures before a key picture that come behind it need the GOP before.
+    film("open.mp4", 75, "-crf", "18", "-g", "24", "-bf", "2", "-x264-params", "open-gop=1:b-adapt=0:scenecut=0", *colours("bt601"))
+    film("openhevc.mp4", 40, "-crf", "18", "-tag:v", "hvc1", "-x265-params", "log-level=none:keyint=12:min-keyint=12:open-gop=1:bframes=2:b-adapt=0:scenecut=0", *colours("bt601"), codec="libx265")
     # Half a second of nothing, and half a second of the tone.
     edited("tone.m4a", "later.m4a", [(500, -1), (500, 1024)], b"soun")
+    # The tone from half a second on, in fragments with an index: nothing but that says how long it is.
+    ffmpeg("-itsoffset", "0.5", "-i", OUT / "tone.m4a", "-c", "copy", "-map_metadata", "-1", "-movflags", "+frag_keyframe+default_base_moof+global_sidx+delay_moov", "-frag_duration", "500000",
+           "-f", "mp4", OUT / "index.m4a")
+    # A thousand frames of sound that claim to be one a second.
+    ffmpeg("-f", "lavfi", "-i", tone, "-t", "0.125", "-ac", "1", "-ar", "8000", "-c:a", "pcm_u8", "-flags:a", "+bitexact", "-map_metadata", "-1", OUT / "slow.mov")
+    data = bytearray((OUT / "slow.mov").read_bytes())
+    a, b = track(data, b"soun")
+    a = inside(data, [b"mdia", b"mdhd"], a + 8, b)[-1][0]
+    data[a + 20 : a + 28] = struct.pack(">II", 1, 1000)
+    a = table(data, [*STBL, b"stsd"], b"soun")[-1][0] + 16
+    data[a + 32 : a + 36] = struct.pack(">I", 1 << 16)
+    (OUT / "slow.mov").write_bytes(data)
+    edited("slow.mov", "slow.mov", [(1000000, 0)], b"soun")
     # The tone stops for two seconds after 20 packets.
     data = bytearray((OUT / "tone.m4a").read_bytes())
     replace(data, table(data, [*STBL, b"stts"], b"soun"), struct.pack(">IIIIIIII", 0, 3, 19, 1024, 1, 1024 + 88200, 25, 1024))
@@ -168,7 +219,8 @@ def main():
     film("vp9.mp4", 4, "-deadline", "good", "-crf", "20", "-b:v", "0", *colours("bt601", True), codec="libvpx-vp9")
     out.rename(MORE / "vp9.mp4")
     ffmpeg("-f", "lavfi", "-i", tone, "-map_metadata", "-1", "-t", "0.3", "-c:a", "libmp3lame", "-b:a", "96k", MORE / "mp3.mp4")
-    print(*(f"{f.stat().st_size:6} {f.name}" for f in sorted([*OUT.iterdir(), *MORE.iterdir()])), sep="\n")
+    streams()
+    print(*(f"{f.stat().st_size:6} {f.name}" for f in sorted(f for f in [*OUT.rglob("*"), *MORE.iterdir()] if f.is_file())), sep="\n")
 
 
 if __name__ == "__main__":

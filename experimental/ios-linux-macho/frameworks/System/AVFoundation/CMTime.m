@@ -158,6 +158,19 @@ Boolean CMTimeRangeEqual(CMTimeRange a, CMTimeRange b) {
   return !CMTimeCompare(a.start, b.start) && !CMTimeCompare(a.duration, b.duration);
 }
 
+// GUESS: the text of these.
+const CFStringRef kCMTimeValueKey = CFSTR("value"), kCMTimeScaleKey = CFSTR("timescale"), kCMTimeEpochKey = CFSTR("epoch"), kCMTimeFlagsKey = CFSTR("flags");
+CFDictionaryRef CMTimeCopyAsDictionary(CMTime t, CFAllocatorRef a) {
+  return CFBridgingRetain(@{(__bridge id)kCMTimeValueKey : @(t.value), (__bridge id)kCMTimeScaleKey : @(t.timescale), (__bridge id)kCMTimeEpochKey : @(t.epoch),
+                            (__bridge id)kCMTimeFlagsKey : @(t.flags)});
+}
+CMTime CMTimeMakeFromDictionary(CFDictionaryRef from) {
+  NSDictionary *d = (__bridge NSDictionary *)from;
+  id value = d[(__bridge id)kCMTimeValueKey], scale = d[(__bridge id)kCMTimeScaleKey], epoch = d[(__bridge id)kCMTimeEpochKey], flags = d[(__bridge id)kCMTimeFlagsKey];
+  for (id n in @[ value ?: @"", scale ?: @"", epoch ?: @"", flags ?: @"" ]) if (![n isKindOfClass:NSNumber.class]) return kCMTimeInvalid;
+  return (CMTime){[value longLongValue], [scale intValue], [flags unsignedIntValue], [epoch longLongValue]};
+}
+
 @implementation NSValue (NSValueAVFoundationExtensions)
 + (NSValue *)valueWithCMTime:(CMTime)time { return [NSValue valueWithBytes:&time objCType:@encode(CMTime)]; }
 - (CMTime)CMTimeValue {

@@ -28,37 +28,39 @@
 
 enum { MOST_SENT = 32 << 20 };  // bytes
 // Whether a decoder can begin with it: an IDR picture or a recovery point that is one at once (H.264), an IRAP picture (HEVC), a key frame (VP9).
-static BOOL begins(FourCharCode codec, const uint8_t *p, size_t n, int lengthSize) {
+// OPEN: pictures may come behind it that are shown before it, and need the ones from before.
+enum { NOWHERE, OPEN, CLOSED };
+static int begins(FourCharCode codec, const uint8_t *p, size_t n, int lengthSize) {
   if (codec == 'vp09') {  // "2.2.1 uncompressed header": marker 2, profile bits 2 (and one more for 3), show_existing_frame, frame_type
-    if (n < 1 || p[0] >> 6 != 2) return NO;
+    if (n < 1 || p[0] >> 6 != 2) return NOWHERE;
     int at = (p[0] & 0x30) == 0x30 ? 5 : 4;
-    return !(p[0] >> (7 - at) & 1) && !(p[0] >> (6 - at) & 1);
+    return !(p[0] >> (7 - at) & 1) && !(p[0] >> (6 - at) & 1) ? CLOSED : NOWHERE;
   }
   for (size_t at = 0; n - at > (size_t)lengthSize;) {
     size_t length = 0;
     for (int i = 0; i < lengthSize; i++) length = length << 8 | p[at++];
-    if (!length || length > n - at) return NO;
+    if (!length || length > n - at) return NOWHERE;
     const uint8_t *unit = p + at;
     at += length;
     if (codec != 'avc1' && codec != 'avc3') {
       int type = unit[0] >> 1 & 63;
-      if (type >= 16 && type <= 23) return YES;
+      if (type >= 16 && type <= 23) return type <= 20 ? CLOSED : OPEN;  // BLA: what it leaves behind is not shown; IDR; CRA
       continue;
     }
     int type = unit[0] & 31;
-    if (type == 5) return YES;
+    if (type == 5) return CLOSED;
     for (size_t i = 1; type == 6 && i + 2 < length;) {  // SEI: messages of a kind and a length, each of them in bytes of 255 and the rest
       size_t kind = 0, size = 0;
       while (i < length && unit[i] == 255) kind += 255, i++;
       if (i < length) kind += unit[i++];
       while (i < length && unit[i] == 255) size += 255, i++;
       if (i < length) size += unit[i++];
-      if (kind == 6 && i < length && unit[i] & 0x80) return YES;  // recovery_frame_cnt 0
+      if (kind == 6 && i < length && unit[i] & 0x80) return OPEN;  // recovery_frame_cnt 0
       if (size > length - i) break;
       i += size;
     }
   }
-  return NO;
+  return NOWHERE;
 }
 
 @interface ApxDecodingSession : NSObject {
@@ -76,6 +78,9 @@ static BOOL begins(FourCharCode codec, const uint8_t *p, size_t n, int lengthSiz
   // What was sent since a picture that needs no other one, for a decoder that was emptied in the middle of it; nil: there was none so far.
   NSMutableArray<ApxSentFrame *> *_sent;
   size_t _sentBytes;
+  // Where in it the last OPEN picture lies, for as long as what is before that may be needed. 0: it is not.
+  NSUInteger _open;
+  CMTime _openShown;
   dispatch_queue_t _queue;
   int _invalid;
 }
@@ -111,6 +116,11 @@ static void queueKey(void) {}
     _table->drop(p);
   }
 }
+- (void)forget:(NSUInteger)n {  // the first ones that were sent
+  for (NSUInteger i = 0; i < n; i++) _sentBytes -= _sent[i]->_bytes.length;
+  [_sent removeObjectsInRange:NSMakeRange(0, n)];
+  _open = 0;
+}
 - (void)decode:(CMSampleBufferRef)sample context:(void *)context show:(BOOL)show later:(BOOL)later {
   size_t size = CMSampleBufferGetTotalSampleSize(sample);
   CMBlockBufferRef data = CMSampleBufferGetDataBuffer(sample);
@@ -127,12 +137,20 @@ static void queueKey(void) {}
     [self tell:f status:kVTVideoDecoderBadDataErr picture:NULL];
     return;
   }
-  BOOL first = begins(_codec, bytes.bytes, bytes.length, _lengthSize);
-  if (first) {
+  int start = begins(_codec, bytes.bytes, bytes.length, _lengthSize);
+  CMTime shown = CMSampleBufferGetPresentationTimeStamp(sample);
+  if (start == CLOSED || (start && !_sent)) {
     _sent = [NSMutableArray array];
     _sentBytes = 0;
-    _begun = YES;
+    _open = 0;
+  } else if (start) {
+    [self forget:_open];
+    _open = _sent.count;
+    _openShown = shown;
+  } else if (_open && CMTIME_IS_NUMERIC(shown) && CMTIME_IS_NUMERIC(_openShown) && CMTimeCompare(shown, _openShown) > 0) {
+    [self forget:_open];  // from here on all are shown behind it
   }
+  if (start) _begun = YES;
   if (_ended) {  // it was emptied, and with that it has forgotten the pictures that this one may need: they are made again
     _table->reset(_decoder);
     _ended = NO;
@@ -151,7 +169,8 @@ static void queueKey(void) {}
     s->_bytes = bytes;
     s->_tag = tag;
     [_sent addObject:s];
-    if ((_sentBytes += bytes.length) > MOST_SENT) _sent = nil;  // then nothing comes before the next picture to begin with
+    if ((_sentBytes += bytes.length) > MOST_SENT) [self forget:_open];
+    if (_sentBytes > MOST_SENT) _sent = nil;  // then nothing comes before the next picture to begin with
   }
   [self take];
   if (_waiting[@(tag)] && !_begun) {  // in the middle of a film: what it needs was never there
@@ -168,15 +187,17 @@ static void queueKey(void) {}
   }
 }
 - (void)finish {
-  if (_ended || !_waiting.count) return;
-  _ended = YES;
-  _table->send(_decoder, NULL, 0, 0, 0);
-  [self take];
-  for (NSNumber *n in [_waiting.allKeys sortedArrayUsingSelector:@selector(compare:)]) {  // of these nothing will come
-    ApxDecodingFrame *lost = _waiting[n];
-    if (!lost) continue;  // the app was told of one, and has called back
-    [_waiting removeObjectForKey:n];
-    [self tell:lost status:kVTVideoDecoderBadDataErr picture:NULL];
+  while (!_ended && _waiting.count) {
+    _ended = YES;
+    _table->send(_decoder, NULL, 0, 0, 0);
+    [self take];
+    if (!_ended) continue;  // a callback has sent another one, and with that the decoder has all of them anew
+    for (NSNumber *n in [_waiting.allKeys sortedArrayUsingSelector:@selector(compare:)]) {  // of these nothing will come
+      ApxDecodingFrame *lost = _waiting[n];
+      if (!lost) continue;  // the app was told of one, and has called back
+      [_waiting removeObjectForKey:n];
+      [self tell:lost status:kVTVideoDecoderBadDataErr picture:NULL];
+    }
   }
 }
 @end

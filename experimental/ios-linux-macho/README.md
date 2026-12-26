@@ -276,7 +276,7 @@ The Objective-C checks need no Swift libraries.
   to its clean aperture and in its own colours; one that comes too late is left out. `AVPlayerItemVideoOutput`, `AVAssetImageGenerator`, `AVAssetReader` (samples as
   they are, pictures, and sounds as PCM) and `VTDecompressionSession` work too. Of a film only the pictures that the decoder needs are kept, however long it is (a 1080p one of a minute: 160 MB for the whole process), and a `shot` waits for the
   right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
-  than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. There is no `AVSampleBufferDisplayLayer` and no `AVAssetReaderAudioMixOutput`, and AVAudioFile and AVAudioConverter do not use the decoders.
+  than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. There is no `AVAssetReaderAudioMixOutput`, and AVAudioFile and AVAudioConverter do not use the decoders.
   `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
 - **Films and sounds** (AVPlayer) play without the plugin as well, but for their pictures. Nobody hears them either way, as there is no loudspeaker. Time passes, items get ready, end,
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
@@ -290,12 +290,24 @@ The Objective-C checks need no Swift libraries.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
   `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
   and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
-  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files), for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
+  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files) and for sounds of unknown kinds alone; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
   five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
   server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
   and tags, with limits for memory and time.
+- **HTTP Live Streaming** plays from playlists (RFC 8216) with segments as transport streams or fragmented MPEG-4, open or locked with AES-128, also as parts of one file, over
+  discontinuities, and while they still grow; with the plugin `video` its pictures are seen. The first variant of the main playlist that can be read is played to
+  the end, whatever the network does and whatever bit rate or size an item prefers. Three segments are kept. When the next one is late the picture stands
+  while the time goes on (a gap: such a stall is not told). UNDOCUMENTED, so guesses: that `asset.tracks` is empty and only the item has tracks, where the time of a growing stream begins, how a segment's clock
+  becomes the film's time. Not there: other sounds and subtitles to choose from (`EXT-X-MEDIA`) and variables (`EXT-X-DEFINE`), each with a gap, keys of FairPlay and SAMPLE-AES
+  (the item fails as protected), low latency parts, dates, and reading or exporting a stream's samples. `tests/resources.py` feeds damaged playlists and transport streams.
+- **Films and sounds that an app reads by itself.** `AVSampleBufferDisplayLayer`, its `sampleBufferRenderer`, `AVSampleBufferAudioRenderer` and
+  `AVSampleBufferRenderSynchronizer` take sample buffers, ask for more, and go by a `CMTimebase` or `CMClock` as documented. Pixel buffers are shown without a
+  plugin, compressed pictures with `video`. Not there, each with a gap: the sound is not heard, though its time goes by; a time that runs backwards; the clean aperture of a
+  buffer's format; several pictures in one buffer. iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
+  buffers are enough, when the app is asked again, on which queues it is called, and that a damaged picture makes the renderer fail until it is flushed.
+  `apps/CheckVideo` covers it.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There is no video encoder, and a decoder only with
   the plugin `video`: VideoToolbox answers that none was found. Audio units are not found either, and `AudioConverterNew` refuses, both

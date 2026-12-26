@@ -35,5 +35,5 @@ A film is content from anywhere, and it is decoded in the runner's process, as t
 only the decoders that were asked for are in it, and no container, network or file code of FFmpeg's; a picture has at most 4096 x 2304 points, a sample 32 MB, a
 configuration 1 MB, and no more than 64 pictures wait; every size is checked before memory is taken for it. `tests/video.py` builds
 it with AddressSanitizer and UndefinedBehaviorSanitizer and feeds it damaged films, and compares what the arm64 library makes of whole ones. The sanitizers do not see
-FFmpeg's assembly; what it writes to ends at a page that nobody may touch. The runner's process should be in a container all the same when apps or
+FFmpeg's assembly; for that the arm64 library is built once more so that each plane which its scaler writes to ends at a page that nobody may touch. The runner's process should be in a container all the same when apps or
 films are not trusted.

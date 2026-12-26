@@ -5,6 +5,7 @@
 //   data FILE NAME OUT
 //   nib FILE                                     objects, keys and values
 //   film FILE                                    tracks, texts and length of an MPEG-4 or QuickTime file, or a sound's texts
+//   stream FILE                                  a playlist of HTTP Live Streaming, or one of its transport streams
 //   filmcost FILE                                reads it as `film` does: peak MB, ms of CPU, tracks, texts
 //   picture FILE FRAMES OUT                      a GIF or PNG, animated or not: writes BGRA bytes and prints its frames
 //   rewrite FILE gif|png OUT                     reads and writes again
@@ -23,6 +24,7 @@
 
 #include "../frameworks/ImageIO/Gif.h"
 #include "../frameworks/System/AVFoundation/MediaFile.h"
+#include "../frameworks/System/AVFoundation/Playlist.h"
 #include "../frameworks/UIKit/resources/ApxCar.h"
 #include "../frameworks/UIKit/resources/ApxNib.h"
 
@@ -228,6 +230,60 @@ static uint32_t rnd(void) {
 // ---- Pictures ----
 
 static bool is_png(const uint8_t *b, size_t n) { return n >= 4 && !memcmp(b, "\x89PNG", 4); }
+static bool is_stream(const uint8_t *b, size_t n) { return (n >= 7 && !memcmp(b, "#EXTM3U", 7)) || ApxIsTransport(b, n); }
+static void use(const char *s) {  // every byte of it is looked at
+  if (s && strlen(s) == (size_t)-1) abort();
+}
+static int stream(const uint8_t *b, size_t n, bool text) {
+  if (text) {
+    ApxPlaylist *p;
+    if (ApxPlaylistRead((const char *)b, n, &p)) return quiet ? 1 : (puts("no playlist"), 1);
+    if (!quiet)
+      printf("%s %d segments %g s, %d maps, %d keys, %d renditions%s%s%s target %g begin %g\n", p->master ? "master" : "media", p->segmentCount, p->seconds, p->mapCount, p->keyCount,
+             p->renditions, p->ended ? " ended" : "", p->event ? " event" : "", p->independent ? " independent" : "", p->target, p->begin);
+    for (int i = 0; i < p->variantCount; i++) {
+      ApxVariant *v = p->variants + i;
+      if (!v->uri) abort();
+      use(v->uri), use(v->codecs), use(v->audio), use(v->subtitles);
+      if (!quiet) printf("  %s %g/%g %dx%d %g %s\n", v->uri, v->peak, v->average, v->width, v->height, v->rate, v->codecs ? v->codecs : "-");
+    }
+    for (int i = 0; i < p->segmentCount; i++) {
+      ApxSegment *s = p->segments + i;
+      if (s->map >= p->mapCount || s->key >= p->keyCount || s->map < -1 || s->key < -1 || !(s->seconds >= 0) || s->place.at < 0 || s->place.length < 0) abort();
+      use(s->place.uri);
+      if (s->map >= 0) use(p->maps[s->map].uri);
+      if (s->key >= 0) use(p->keys[s->key].uri);
+      if (quiet) continue;
+      printf("  %lld turn %lld %s %lld+%lld at %g for %g map %d", (long long)s->number, (long long)s->turn, s->place.uri, (long long)s->place.at, (long long)s->place.length, s->start, s->seconds, s->map);
+      if (s->key >= 0) printf(" key %d %s iv %d %02x..%02x", p->keys[s->key].method, p->keys[s->key].uri, p->keys[s->key].hasIV, p->keys[s->key].iv[0], p->keys[s->key].iv[15]);
+      puts(s->missing ? " missing" : "");
+    }
+    ApxPlaylistFree(p);
+    return 0;
+  }
+  ApxTransport *t;
+  if (ApxTransportRead(b, n, &t)) return quiet ? 1 : (puts("no stream"), 1);
+  for (int i = 0; i < t->count && !quiet; i++) {
+    ApxTransportStream *s = t->stream + i;
+    char code[5] = {(char)(s->codec >> 24), (char)(s->codec >> 16), (char)(s->codec >> 8), (char)s->codec, 0};
+    printf("%s type %x pid %d%s: %u packets from %lld, %dx%d, %d Hz %d channels\n", s->codec ? code : "?", (unsigned)s->type, s->pid, s->encrypted ? " locked" : "", s->packets, (long long)s->first,
+           s->width, s->height, s->rate, s->channels);
+  }
+  int keys = 0;
+  uint64_t sum = 0;
+  size_t behind = 0;
+  for (uint32_t i = 0; i < t->unitCount; i++) {
+    ApxTransportUnit *u = t->units + i;
+    if (u->at != behind || u->size > t->size - u->at) abort();
+    behind = u->at + u->size;
+    keys += u->key;
+    for (size_t k = 0; k < u->size; k++) sum = sum * 31 + t->bytes[u->at + k];
+  }
+  if (t->size > n || behind != t->size || (t->unitCount && t->picture < 0)) abort();
+  if (!quiet) printf("%u pictures, %d keys, %zu bytes, %d\n", t->unitCount, keys, t->size, (int)(sum % 1000));
+  ApxTransportFree(t);
+  return 0;
+}
 static bool is_film(const uint8_t *b, size_t n) { return n >= 8 && (!memcmp(b + 4, "ftyp", 4) || !memcmp(b + 4, "moov", 4)); }
 static bool is_picture(const uint8_t *b, size_t n) { return is_png(b, n) || (n >= 4 && !memcmp(b, "GIF8", 4)); }
 
@@ -503,6 +559,12 @@ int main(int argc, char **argv) {
     free(b);
     return rc;
   }
+  if (argc == 3 && !strcmp(argv[1], "stream")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int rc = stream(b, n, !ApxIsTransport(b, n));
+    free(b);
+    return rc;
+  }
   if (argc == 3 && !strcmp(argv[1], "samples")) {
     uint8_t *b = slurp(argv[2], &n);
     int rc = samples_of(b, n);
@@ -595,7 +657,16 @@ int main(int argc, char **argv) {
         size_t size = rnd() % 8 ? n : rnd() % (n + 1);
         uint8_t *m = malloc(size ? size : 1);  // exactly as long, so that a read past the end is caught
         memcpy(m, b, size);
-        bool image = is_picture(b, n);
+        bool image = is_picture(b, n), some = is_stream(b, n), packets = some && ApxIsTransport(b, n);
+        for (uint32_t k = packets ? rnd() % 6 : 0; k && size >= 188; k--) {  // the heads of packets, of tables and of what is in them
+          size_t at = rnd() % (size / 188) * 188;
+          if (rnd() % 4 == 0) memcpy(m + at, m + rnd() % (size / 188) * 188, 188);  // another one in its place
+          else m[at + rnd() % 40] = (uint8_t)(rnd() % 3 ? rnd() : 0xff);
+        }
+        for (uint32_t k = some && !packets ? rnd() % 4 : 0; k && size > 64; k--) {  // tags in other places
+          size_t length = rnd() % 60 + 1;
+          memmove(m + rnd() % (size - length), m + rnd() % (size - length), length);
+        }
         if (is_png(b, n) && size > 8 && rnd() % 2) {
           uint8_t *other = reordered(m, &size);
           free(m);
@@ -613,6 +684,7 @@ int main(int argc, char **argv) {
         }
         if (image) keep_small(m, size);
         parsed += !(image                                       ? picture(m, size, rnd() % 4 ? 10000 : 1, NULL)
+                    : some                                      ? stream(m, size, !packets)
                     : is_film(b, n) || is_sound(b, n)           ? film(m, size)
                     : n >= 10 && !memcmp(b, "NIBArchive", 10) ? nib(m, size)
                                                                 : car(m, size, 40));
