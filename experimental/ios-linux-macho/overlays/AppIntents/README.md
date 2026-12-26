@@ -14,6 +14,7 @@ shortcuts, run intent extensions or provide Siri. The public interfaces follow A
   A dialog, or an error with a `localizedStringResource`, is shown for the command and a control, not for a view's button.
   A result with a view (`ShowsSnippetView`), or one that names a `SnippetIntent` (`ShowsSnippetIntent`), is shown on a card with the dialog's
   `supporting` text until Done is tapped; a snippet intent's view is made again after each intent of its own buttons and after `reload()`.
+  What such a button's intent answers with a view comes on a card of its own above; in the app's own views it shows nothing.
   `intent result` then ends in `view` or `view of NAME`. There is no `result(actionButtonIntent:...)`, no confirmation by a snippet intent.
   **`intent`** lists the app's intents with their parameters (`?` for one that may stay empty), `intent NAME key=value ...` starts one (an entity
   by its identifier or title, an enum by its raw value or title), and `intent result` says `running`, `ok value: ... dialog: ...` or `failed: ...`.

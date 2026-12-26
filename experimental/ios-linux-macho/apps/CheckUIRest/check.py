@@ -1,5 +1,6 @@
 """An editor of an AttributedString, exports of items, events of all fingers, elements that nobody sees, documents that are SwiftData stores."""
 import re
+import time
 
 SECONDS = 240
 GAPS = {"AuthenticationServices: passkeys above the keyboard",
@@ -44,9 +45,30 @@ def snippets(app):
     app.expect(app.cmd("intent result") == "running", "the card is still there")
     app.settle()
     app.shot("snippet-likes")
+    app.tap_text("Tell")  # what a button in it answers with a view comes above it
+    app.wait_text("Some example text.")
+    app.tap_text("Done")
+    app.no_text("Some example text.")
+    app.settle()
+    app.tap_text("Later")
+    app.wait_text("Dune has 40 likes")
+    app.tap_text("Twice")
+    app.wait_text("Dune has 41 likes")
+    time.sleep(1)  # the slow one before it is ready by now
+    app.wait_text("Dune has 41 likes")
     app.tap_text("Done")
     ends("ok dialog: Its likes. view of LikesView")
-    app.expect(app.cmd("intent").split()[:4] == ["Like", "LikeLater", "LikesView(of)", "ShowLikes"], app.cmd("intent"))
+    app.cmd("intent LikesView of=Dune")  # by itself
+    app.wait_text("Dune has 41 likes")
+    app.tap_text("Like it")
+    app.wait_text("Dune has 42 likes")
+    app.tap_text("Done")
+    ends("ok view")
+    app.cmd("intent OnlySays")
+    app.wait_text("Nothing to see.")
+    app.tap_text("OK")
+    ends("ok dialog: Nothing to see. view of EmptySnippetIntent")
+    app.expect(app.cmd("intent").split()[:5] == ["Like", "LikeLater", "LikesView(of)", "OnlySays", "ShowLikes"], app.cmd("intent"))
 
 
 def editor(app):

@@ -17,14 +17,20 @@ func prompt(_ title: String, _ message: String?, _ buttons: [String]) async thro
 private func systemCard(_ title: NSString, _ message: NSString?, _ content: AnyObject, _ buttons: NSArray, _ done: @escaping @convention(block) (Int) -> Void) -> Unmanaged<AnyObject>
 @_silgen_name("ApxSystemCardShow") private func systemCardShow(_ card: AnyObject, _ content: AnyObject)
 
-/// The cards whose views an intent makes, with it: the last is in front.
-@MainActor private var cards: [(card: AnyObject, intent: any AppIntent)] = []
+/// The cards on the screen, the last in front, each with the intent that makes its view, if one does.
+@MainActor private var cards: [Card] = []
+@MainActor private final class Card {
+    let card: AnyObject, intent: (any AppIntent)?
+    /// How often the view was asked for again, and which of these it shows: an answer that comes after a later one's is of the past.
+    var asked = 0, shown = 0
+    init(_ card: AnyObject, _ intent: (any AppIntent)?) { (self.card, self.intent) = (card, intent) }
+}
 /// The index of the button. `from`: the intent that made the view and makes it again.
 @MainActor func show(_ view: _SnippetViewContainer, _ title: String, _ message: String?, _ buttons: [String], from intent: (any AppIntent)? = nil) async -> Int {
     var card: AnyObject?
     let i = await withCheckedContinuation { done in
         card = systemCard(title as NSString, message as NSString?, view.make(), buttons as NSArray) { done.resume(returning: $0) }.takeUnretainedValue()
-        if let intent { cards.append((card!, intent)) }
+        cards.append(Card(card!, intent))
     }
     cards.removeAll { $0.card === card }
     return i
@@ -141,31 +147,38 @@ public enum _ApxIntents {
         }
         return copy
     }
-    /// What it answered, in words. `speaks`: its dialog is shown.
-    @discardableResult public static func run(_ given: any AppIntent, speaks: Bool) async throws -> String {
+    /// What it answered, in words. `speaks`: its dialog and its view are shown. `tapped`: by a button or a toggle, whose view is made again; what
+    /// it answers is shown if that is on a card, documented as the next of a sequence of snippets, and has no place otherwise.
+    /// UNDOCUMENTED: what becomes of the card before; here it is under the new one.
+    @discardableResult public static func run(_ given: any AppIntent, speaks: Bool, tapped: Bool = false) async throws -> String {
+        let shows: Bool = if tapped { await !cards.isEmpty } else { speaks }
         let intent = copy(given)
         guard depth < 10 else { throw AppIntentError(.message("The intents open one another without end.")) }
         let result = try await finish(intent)
+        if tapped { await again() }
         var words = "ok"
         guard let r = result as? any AnyResult else { return words }
         if let v = r.returned { words += " value: \(shown(v))" }
         if let d = r.said {
             words += " dialog: \(d.spoken)"
-            if speaks && r.shows == nil { _ = try await prompt(title(intent), d.spoken, ["OK"]) }
         }
+        var view: _SnippetViewContainer?, maker: (any AppIntent)?
         // UNDOCUMENTED: what goes round the view; here the intent's title, its dialog and a button.
         if let v = r.shows as? _SnippetViewContainer {
             words += " view"
-            if speaks { _ = await show(v, title(intent), r.said?.beside, ["Done"]) }
+            view = v
+            if #available(iOS 26.0, *), intent is any SnippetIntent { maker = intent }
         } else if let s = (r.shows as? _SnippetIntentContainer)?.intent {
             words += " view of \(name(type(of: s)))"
-            if speaks {
-                let maker = copy(s)
-                if let v = try await view(of: maker) { _ = await show(v, title(intent), r.said?.beside, ["Done"], from: maker) }
+            if shows {
+                maker = copy(s)
+                view = try await self.view(of: maker!)
             }
         }
+        if let view, shows { _ = await show(view, title(intent), r.said?.beside, ["Done"], from: maker) }
+        else if let d = r.said, speaks { _ = try await prompt(title(intent), d.spoken, ["OK"]) }
         if let next = r.next {
-            let more = try await $depth.withValue(depth + 1) { try await run(next, speaks: speaks) }
+            let more = try await $depth.withValue(depth + 1) { try await run(next, speaks: speaks, tapped: tapped) }
             words += " opened \(name(type(of: next))): \(more)"
         }
         return words
@@ -187,9 +200,15 @@ public enum _ApxIntents {
     private static func view(of intent: any AppIntent) async throws -> _SnippetViewContainer? { (try await finish(intent) as? any AnyResult)?.shows as? _SnippetViewContainer }
     /// Makes the views again that intents have made, those of one type or all: documented after each button and toggle in them.
     @MainActor public static func again(_ type: String? = nil) async {
-        for (card, intent) in cards where type == nil || fullName(of: Swift.type(of: intent)) == type {
-            do { if let v = try await view(of: intent), cards.contains(where: { $0.card === card }) { systemCardShow(card, v.make()) } }
-            catch { NSLog("the view of %@ failed: %@", name(Swift.type(of: intent)), String(describing: error)) }
+        for c in cards {
+            guard let intent = c.intent, type == nil || fullName(of: Swift.type(of: intent)) == type else { continue }
+            c.asked += 1
+            let mine = c.asked
+            do {
+                guard let v = try await view(of: intent), mine > c.shown, cards.contains(where: { $0 === c }) else { continue }
+                c.shown = mine
+                systemCardShow(c.card, v.make())
+            } catch { NSLog("the view of %@ failed: %@", name(Swift.type(of: intent)), String(describing: error)) }
         }
     }
     private static func perform<I: AppIntent>(_ intent: I) async throws -> any IntentResult { try await intent.perform() }
