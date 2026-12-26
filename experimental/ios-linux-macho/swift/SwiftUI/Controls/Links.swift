@@ -85,7 +85,7 @@ private func shared<T: Transferable>(_ v: T, _ folder: URL) async -> Any? {
   case let a as AttributedString: return String(a.characters)
   default: break
   }
-  for p in _apxTransferParts(of: T.self) {
+  for p in _apxTransferParts(of: T.self) where p._apxIsForOthers {
     guard let export = p.export, p.isOffered(v), let data = try? await export(v) else { continue }
     if p.type.conforms(to: .image), let i = UIImage(data: data) { return i }
     if p.type.conforms(to: .text), let s = String(data: data, encoding: .utf8) { return s }

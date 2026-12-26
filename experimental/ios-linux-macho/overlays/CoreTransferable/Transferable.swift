@@ -32,6 +32,8 @@ public struct _ApxTransferPart<Item>: Sendable {
   var condition: (@Sendable (Item) -> Bool)?
   var visibility = TransferRepresentationVisibility.all
   public func isOffered(_ item: Item) -> Bool { condition?(item) ?? true }
+  /// It may leave this app.
+  public var _apxIsForOthers: Bool { visibility != .ownProcess }
 }
 /// Who may have an item, or one of its representations.
 public struct TransferRepresentationVisibility: Sendable, Equatable {
@@ -166,9 +168,9 @@ public struct ProxyRepresentation<Item: Transferable, ProxyRepresentation: Trans
   public typealias Body = Never
   let parts: [_ApxTransferPart<Item>]
   public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) {
-    parts = Self.parts(exporting, importing)
+    parts = Self.parts(exporting, importing, now: exporting)
   }
-  public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation) { parts = Self.parts(exporting, nil) }
+  public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation) { parts = Self.parts(exporting, nil, now: exporting) }
   public init(importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) { parts = Self.parts(nil, importing) }
   @available(iOS 16.1, *) @_disfavoredOverload
   public init(exporting: @escaping @Sendable (Item) async throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) {
@@ -176,20 +178,32 @@ public struct ProxyRepresentation<Item: Transferable, ProxyRepresentation: Trans
   }
   @available(iOS 17.2, *) @_disfavoredOverload
   public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) {
-    parts = Self.parts(exporting, importing)
+    parts = Self.parts(exporting, importing, now: exporting)
   }
   @available(iOS 16.1, *) @_disfavoredOverload
   public init(exporting: @escaping @Sendable (Item) async throws -> ProxyRepresentation) { parts = Self.parts(exporting, nil) }
   @available(iOS 16.1, *) @_disfavoredOverload
   public init(importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) { parts = Self.parts(nil, importing) }
-  private static func parts(_ out: (@Sendable (Item) async throws -> ProxyRepresentation)?, _ back: (@Sendable (ProxyRepresentation) async throws -> Item)?) -> [_ApxTransferPart<Item>] {
+  /// The other value's conditions and names hold for this one too. They are asked for without waiting: with an exporter that waits (no `now`),
+  /// a condition is looked at when the value is there, and a name is not known.
+  private static func parts(_ out: (@Sendable (Item) async throws -> ProxyRepresentation)?, _ back: (@Sendable (ProxyRepresentation) async throws -> Item)?,
+                            now: (@Sendable (Item) throws -> ProxyRepresentation)? = nil) -> [_ApxTransferPart<Item>] {
     ProxyRepresentation._apxTransferParts.compactMap { p in
       var part = _ApxTransferPart<Item>(type: p.type)
       part.visibility = p.visibility
       part.opensInPlace = p.opensInPlace
       if let out {
-        if let give = p.export { part.export = { try await give(out($0)) } }
-        if let give = p.exportFile { part.exportFile = { try await give(out($0)) } }
+        let allowed: @Sendable (Item) async throws -> ProxyRepresentation = {
+          let value = try await out($0)
+          guard p.isOffered(value) else { throw _ApxTransferError.noSuchContent }
+          return value
+        }
+        if let give = p.export { part.export = { try await give(allowed($0)) } }
+        if let give = p.exportFile { part.exportFile = { try await give(allowed($0)) } }
+        if let now {  // one that fails is offered, and says why when it is asked for
+          if p.condition != nil { part.condition = { (try? now($0)).map(p.isOffered) ?? true } }
+          if let name = p.suggestedName { part.suggestedName = { (try? now($0)).flatMap(name) } }
+        }
       }
       if let back {
         if let take = p.import { part.import = { try await back(take($0)) } }

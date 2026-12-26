@@ -1,5 +1,6 @@
 import CryptoKit
 import Network
+import StoreKit
 import SwiftData
 import SwiftUI
 import UIKit
@@ -33,6 +34,8 @@ import os
   codes(UTType.png); codes(UTTagClass.mimeType); expect("\(UTTagClass.filenameExtension)", "public.filename-extension")
   expect(UTType.png as NSObject is NSCopying)
   describes(WidgetFamily.systemSmall)
+  expect(Set([Product.SubscriptionPeriod.Unit.day, .week, .month, .year].map { "\($0)" }).count, 4)
+  describes(Product.SubscriptionPeriod.weekly)
   expect(TimelineReloadPolicy.atEnd != .never)
   codes(TimelineEntryRelevance(score: 2, duration: 3))
 

@@ -62,65 +62,132 @@ extension _ApxTransferPart {
 }
 
 private struct Unchecked<T>: @unchecked Sendable { let value: T }
+@_silgen_name("ApxItemProviderRegisterFile")
+private func registerFile(_ p: NSItemProvider, _ type: NSString, _ inPlace: Bool, _ handler: @escaping @convention(block) (@escaping (URL?, Bool, (any Error)?) -> Void) -> Progress?)
+
+/// Made when it is asked for first, and kept.
+private final class Once<T>: @unchecked Sendable {
+  private let lock = NSRecursiveLock(), make: @Sendable () -> T
+  private var kept: T?
+  init(_ make: @escaping @Sendable () -> T) { self.make = make }
+  var value: T {
+    lock.lock()
+    defer { lock.unlock() }
+    if kept == nil { kept = make() }
+    return kept!
+  }
+}
+/// Runs the work, which cancelling the progress cancels.
+private func progress(_ work: @escaping @Sendable () async -> Void) -> Progress {
+  let task = Task { await work() }, p = Progress(totalUnitCount: 1)
+  p.cancellationHandler = { task.cancel() }
+  return p
+}
+/// One load: its progress, what runs for it, and its only answer. It never comes before the caller has the progress.
+private final class Load<T>: @unchecked Sendable {
+  let progress = Progress(totalUnitCount: 1)
+  private let lock = NSLock()
+  private var handler: (@Sendable (Result<T, any Error>) -> Void)?, cancels: [@Sendable () -> Void] = [], isCancelled = false
+  init(_ handler: @escaping @Sendable (Result<T, any Error>) -> Void) {
+    self.handler = handler
+    progress.cancellationHandler = { [self] in
+      lock.lock()
+      let all = cancels
+      (cancels, isCancelled) = ([], true)
+      lock.unlock()
+      all.forEach { $0() }
+      end(.failure(CocoaError(.userCancelled)))
+    }
+  }
+  func add(_ cancel: @escaping @Sendable () -> Void) {
+    lock.lock()
+    let now = isCancelled
+    if !now { cancels.append(cancel) }
+    lock.unlock()
+    if now { cancel() }
+  }
+  func add(_ p: Progress) { let p = Unchecked(value: p); add { p.value.cancel() } }
+  func end(_ r: Result<T, any Error>) {
+    lock.lock()
+    let tell = handler
+    handler = nil
+    let done = !isCancelled
+    lock.unlock()
+    guard let tell else { return }
+    if done { progress.completedUnitCount = 1 }
+    let r = Unchecked(value: r)
+    DispatchQueue.global().async { [self] in
+      tell(r.value)
+      progress.cancellationHandler = nil
+    }
+  }
+}
 
 extension NSItemProvider {
   /// Everything that the value's type can give. UNDOCUMENTED: when the value is made; here with the first that is loaded, unless a condition or
-  /// a name depends on it.
+  /// a name depends on it, and once.
   @nonobjc public func register<T: Transferable>(_ transferable: @autoclosure @escaping @Sendable () -> T) {
-    let parts = T._apxTransferParts.filter { $0.export != nil }
-    let needed = parts.contains { $0.condition != nil || $0.suggestedName != nil } ? transferable() : nil
-    let make: @Sendable () -> T = { needed ?? transferable() }
-    if let needed, let name = parts.lazy.compactMap({ $0.suggestedName?(needed) }).first { suggestedName = name }
-    for part in parts where needed.map(part.isOffered) ?? true {
+    let given = Once(transferable), all = T._apxTransferParts.filter { $0.export != nil }
+    let parts = all.filter { $0.condition == nil || $0.isOffered(given.value) }
+    if let name = parts.lazy.compactMap({ $0.suggestedName?(given.value) }).first { suggestedName = name }
+    for part in parts {
       let visibility: NSItemProviderRepresentationVisibility = part.visibility == .all ? .all : part.visibility == .team ? .team : .ownProcess
       if let file = part.exportFile {
-        registerFileRepresentation(forTypeIdentifier: part.type.identifier, fileOptions: part.opensInPlace ? .openInPlace : [], visibility: visibility) { done in
+        registerFile(self, part.type.identifier as NSString, part.opensInPlace) { done in
           let done = Unchecked(value: done)
-          Task { do { done.value(try await file(make()).file, false, nil) } catch { done.value(nil, false, error) } }
-          return nil
+          return progress {
+            do {
+              let sent = try await file(given.value)
+              done.value(sent.file, sent.allowAccessingOriginalFile, nil)
+            } catch { done.value(nil, false, error) }
+          }
         }
       } else {
         registerDataRepresentation(forTypeIdentifier: part.type.identifier, visibility: visibility) { done in
           let done = Unchecked(value: done)
-          Task { do { done.value(try await part.export!(make()), nil) } catch { done.value(nil, error) } }
-          return nil
+          return progress { do { done.value(try await part.export!(given.value), nil) } catch { done.value(nil, error) } }
         }
       }
     }
   }
 
-  /// The first of the type's representations that the provider has something for. UNDOCUMENTED: where the handler is called.
+  /// The first of the type's representations that the provider has something for. UNDOCUMENTED: where the handler is called, and that a load that
+  /// is cancelled ends with an error.
   @nonobjc public func loadTransferable<T: Transferable>(type transferableType: T.Type, completionHandler: @escaping @Sendable (Result<T, any Error>) -> Void) -> Progress {
-    let progress = Progress(totalUnitCount: 1)
-    let ended: @Sendable (Result<T, any Error>) -> Void = { r in progress.completedUnitCount = 1; completionHandler(r) }
-    guard let part = T._apxTransferParts.first(where: { $0.import != nil && hasItemConformingToTypeIdentifier($0.type.identifier) }) else {
-      ended(.failure(NSError(domain: NSItemProvider.errorDomain, code: NSItemProvider.ErrorCode.itemUnavailableError.rawValue)))
-      return progress
-    }
+    let load = Load(completionHandler)
     let unavailable: @Sendable () -> any Error = { NSError(domain: NSItemProvider.errorDomain, code: NSItemProvider.ErrorCode.itemUnavailableError.rawValue) }
+    guard let part = T._apxTransferParts.first(where: { $0.import != nil && hasItemConformingToTypeIdentifier($0.type.identifier) }) else {
+      load.end(.failure(unavailable()))
+      return load.progress
+    }
+    /// Makes the value, and takes the folder away after it.
+    let make: @Sendable (@escaping @Sendable () async throws -> T, URL?) -> Void = { work, place in
+      let task = Task {
+        let r: Result<T, any Error>
+        do { r = .success(try await work()) } catch { r = .failure(error) }
+        if let place { try? FileManager.default.removeItem(at: place) }
+        load.end(r)
+      }
+      load.add { task.cancel() }
+    }
     if let take = part.importFile {
       let use: @Sendable (URL?, Bool, (any Error)?) -> Void = { url, isOriginal, error in
-        guard let url else { return ended(.failure(error ?? unavailable())) }
+        guard let url else { return load.end(.failure(error ?? unavailable())) }
         do {
           // A copy is gone when this returns, which is before the app has done with it.
           let place = isOriginal ? nil : try folder(), file = place?.appendingPathComponent(url.lastPathComponent) ?? url
           if place != nil { try FileManager.default.copyItem(at: url, to: file) }
-          Task {
-            let r: Result<T, any Error>
-            do { r = .success(try await take(ReceivedTransferredFile(file: file, isOriginalFile: isOriginal))) } catch { r = .failure(error) }
-            if let place { try? FileManager.default.removeItem(at: place) }
-            ended(r)
-          }
-        } catch { ended(.failure(error)) }
+          make({ try await take(ReceivedTransferredFile(file: file, isOriginalFile: isOriginal)) }, place)
+        } catch { load.end(.failure(error)) }
       }
-      if part.opensInPlace { _ = loadInPlaceFileRepresentation(forTypeIdentifier: part.type.identifier, completionHandler: use) }
-      else { _ = loadFileRepresentation(forTypeIdentifier: part.type.identifier) { use($0, false, $1) } }
+      if part.opensInPlace { load.add(loadInPlaceFileRepresentation(forTypeIdentifier: part.type.identifier, completionHandler: use)) }
+      else { load.add(loadFileRepresentation(forTypeIdentifier: part.type.identifier) { use($0, false, $1) }) }
     } else {
-      _ = loadDataRepresentation(forTypeIdentifier: part.type.identifier) { data, error in
-        guard let data else { return ended(.failure(error ?? unavailable())) }
-        Task { do { ended(.success(try await part.import!(data))) } catch { ended(.failure(error)) } }
-      }
+      load.add(loadDataRepresentation(forTypeIdentifier: part.type.identifier) { data, error in
+        guard let data else { return load.end(.failure(error ?? unavailable())) }
+        make({ try await part.import!(data) }, nil)
+      })
     }
-    return progress
+    return load.progress
   }
 }

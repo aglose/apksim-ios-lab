@@ -14,7 +14,7 @@ typedef void (^GotFile)(NSURL *, BOOL, NSError *);
   NSProgress *(^_data)(GotData);
   NSProgress *(^_file)(GotFile);
   NSItemProviderLoadHandler _item;
-  BOOL _inPlace;
+  BOOL _inPlace, _asks;  // _asks: whether the file itself may be had comes with it, in the place of "coordinated"
 }
 @end
 @implementation APXRepresentation
@@ -76,6 +76,14 @@ typedef void (^GotFile)(NSURL *, BOOL, NSError *);
   r->_file = [handler copy];
   r->_inPlace = (options & NSItemProviderFileOptionOpenInPlace) != 0;
   [self _apxAdd:r type:type];
+}
+// For CoreTransferable. `handler` answers with a file and whether others may have that one: they get a copy if not.
+void ApxItemProviderRegisterFile(NSItemProvider *p, NSString *type, BOOL inPlace, NSProgress * (^handler)(GotFile)) {
+  APXRepresentation *r = [[APXRepresentation alloc] init];
+  r->_file = [handler copy];
+  r->_inPlace = inPlace;
+  r->_asks = YES;
+  [p _apxAdd:r type:type];
 }
 - (void)registerItemForTypeIdentifier:(NSString *)type loadHandler:(NSItemProviderLoadHandler)handler {
   APXRepresentation *r = [[APXRepresentation alloc] init];
@@ -145,6 +153,39 @@ static BOOL conforms(NSString *one, NSString *to) {
 static NSError *failure(NSInteger code, NSString *why) {
   return [NSError errorWithDomain:NSItemProviderErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : why}];
 }
+// Runs `begin` away from the caller, whose completion so never comes before it has the progress. `begin` hands `ended` what is to be told, which
+// happens once. Cancelling goes on to the progress that `begin` returns, and ends this with an error at once.
+static NSProgress *later(NSProgress * (^begin)(void (^ended)(dispatch_block_t)), void (^failed)(NSError *)) {
+  NSProgress *whole = [NSProgress progressWithTotalUnitCount:1];
+  __block BOOL over = NO;
+  __block NSProgress *inner = nil;
+  NSObject *lock = [NSObject new];
+  void (^ended)(dispatch_block_t) = ^(dispatch_block_t tell) {
+    @synchronized(lock) {
+      if (over) return;
+      over = YES;
+    }
+    if (!whole.cancelled) whole.completedUnitCount = 1;
+    whole.cancellationHandler = nil;
+    tell();
+  };
+  dispatch_queue_t away = dispatch_get_global_queue(0, 0);
+  whole.cancellationHandler = ^{
+    NSProgress *p;
+    @synchronized(lock) { p = inner; }
+    [p cancel];
+    dispatch_async(away, ^{
+      ended(^{ failed([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]); });
+    });
+  };
+  dispatch_async(away, ^{
+    if (whole.cancelled) return;
+    NSProgress *p = begin(ended);
+    @synchronized(lock) { inner = p; }
+    if (whole.cancelled) [p cancel];
+  });
+  return whole;
+}
 static NSProgress *finished(void) {
   NSProgress *p = [NSProgress progressWithTotalUnitCount:1];
   p.completedUnitCount = 1;
@@ -199,18 +240,17 @@ static NSProgress *finished(void) {
   };
   APXRepresentation *r = [self _apxRepresentation:type];
   if (r) {
-    NSProgress *whole = [NSProgress progressWithTotalUnitCount:1];
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{
-      GotData ended = ^(NSData *data, NSError *error) { whole.completedUnitCount = 1; answer(data, error); };
-      if (r->_data) r->_data(ended);
-      else if (r->_file) r->_file(^(NSURL *url, BOOL coordinated, NSError *error) { ended(url ? [NSData dataWithContentsOfURL:url] : nil, error); });
-      else r->_item(^(id item, NSError *error) {
+    return later(^NSProgress *(void (^over)(dispatch_block_t)) {
+      GotData ended = ^(NSData *data, NSError *error) { over(^{ answer(data, error); }); };
+      if (r->_data) return r->_data(ended);
+      if (r->_file) return r->_file(^(NSURL *url, BOOL coordinated, NSError *error) { ended(url ? [NSData dataWithContentsOfURL:url] : nil, error); });
+      r->_item(^(id item, NSError *error) {
         if ([item isKindOfClass:[NSURL class]] && [item isFileURL] && !conforms(r->_type, UTTypeURL.identifier)) item = [NSData dataWithContentsOfURL:item];
         else if (item && ![item isKindOfClass:[NSData class]]) item = [[[NSItemProvider alloc] initWithItem:item typeIdentifier:nil] _apxDataOf:r->_type];
         ended(item, error);
       }, [NSData class], @{});
-    });
-    return whole;
+      return nil;
+    }, ^(NSError *error) { completion(nil, error); });
   }
   BOOL has = [self hasItemConformingToTypeIdentifier:type], ours = NO;
   for (Class c in @[ [NSData class], [NSURL class], [NSString class], [NSAttributedString class], [UIImage class] ])
@@ -220,32 +260,42 @@ static NSProgress *finished(void) {
   dispatch_async(dispatch_get_global_queue(0, 0), ^{ answer(has ? [self _apxDataOf:type] : nil, nil); });
   return finished();
 }
+// Hands over a file that `fill` makes in a folder of its own, which is gone when the completion returns.
+static void give(NSString *name, BOOL (^fill)(NSURL *, NSError **), void (^completion)(NSURL *, NSError *)) {
+  NSURL *folder = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[NSUUID UUID].UUIDString isDirectory:YES];
+  NSURL *file = [folder URLByAppendingPathComponent:name];
+  NSError *error = nil;
+  BOOL ok = [[NSFileManager defaultManager] createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error] && fill(file, &error);
+  completion(ok ? file : nil, ok ? nil : error);
+  [[NSFileManager defaultManager] removeItemAtURL:folder error:NULL];
+}
+// `itself`: the file of the app is wanted, not a copy.
+static NSProgress *loadFile(APXRepresentation *r, BOOL itself, GotFile completion) {
+  return later(^NSProgress *(void (^over)(dispatch_block_t)) {
+    return r->_file(^(NSURL *url, BOOL flag, NSError *error) {
+      over(^{
+        if (!url) completion(nil, NO, error ?: failure(NSItemProviderItemUnavailableError, @"Cannot load representation of this type."));
+        else if (itself && (flag || !r->_asks)) completion(url, YES, nil);
+        else give(url.lastPathComponent, ^BOOL(NSURL *to, NSError **e) { return [[NSFileManager defaultManager] copyItemAtURL:url toURL:to error:e]; },
+                  ^(NSURL *copy, NSError *e) { completion(copy, NO, e); });
+      });
+    });
+  }, ^(NSError *error) { completion(nil, NO, error); });
+}
 - (NSProgress *)loadInPlaceFileRepresentationForTypeIdentifier:(NSString *)type completionHandler:(GotFile)completion {
   APXRepresentation *r = [self _apxRepresentation:type];
-  if (r && r->_inPlace) return r->_file(^(NSURL *url, BOOL coordinated, NSError *error) { completion(url, url != nil, error); }) ?: finished();
+  if (r && r->_inPlace) return loadFile(r, YES, completion);
   return [self loadFileRepresentationForTypeIdentifier:type completionHandler:^(NSURL *url, NSError *error) { completion(url, NO, error); }];
 }
 - (NSProgress *)loadFileRepresentationForTypeIdentifier:(NSString *)type completionHandler:(void (^)(NSURL *, NSError *))completion {
   APXRepresentation *r = [self _apxRepresentation:type];
   NSString *suggested = self.suggestedName;
-  NSURL *folder = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[NSUUID UUID].UUIDString isDirectory:YES];
-  void (^with)(NSString *, BOOL (^)(NSURL *, NSError **)) = ^(NSString *name, BOOL (^fill)(NSURL *, NSError **)) {
-    NSURL *file = [folder URLByAppendingPathComponent:name];
-    NSError *error = nil;
-    BOOL ok = [[NSFileManager defaultManager] createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error] && fill(file, &error);
-    completion(ok ? file : nil, ok ? nil : error);
-    [[NSFileManager defaultManager] removeItemAtURL:folder error:NULL];
-  };
-  if (r && r->_file)
-    return r->_file(^(NSURL *url, BOOL coordinated, NSError *error) {
-      if (!url) { completion(nil, error ?: failure(NSItemProviderItemUnavailableError, @"Cannot load representation of this type.")); return; }
-      with(url.lastPathComponent, ^BOOL(NSURL *to, NSError **e) { return [[NSFileManager defaultManager] copyItemAtURL:url toURL:to error:e]; });
-    }) ?: finished();
+  if (r && r->_file) return loadFile(r, NO, ^(NSURL *url, BOOL itself, NSError *error) { completion(url, error); });
   return [self loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *data, NSError *error) {
     if (!data) { completion(nil, error); return; }
     NSString *ending = [UTType typeWithIdentifier:r ? r->_type : type].preferredFilenameExtension, *name = suggested.length ? [suggested stringByReplacingOccurrencesOfString:@"/" withString:@"-"] : @"file";
     if (ending && !name.pathExtension.length) name = [name stringByAppendingPathExtension:ending];
-    with(name, ^BOOL(NSURL *to, NSError **e) { return [data writeToURL:to options:0 error:e]; });
+    give(name, ^BOOL(NSURL *to, NSError **e) { return [data writeToURL:to options:0 error:e]; }, completion);
   }];
 }
 - (void)loadItemForTypeIdentifier:(NSString *)type
