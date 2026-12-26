@@ -89,6 +89,16 @@ def check(app):
     a, b, d = (next(n for n in app.nodes() if n.text == t).rect for t in "ABD")
     step = ((b[0] - a[0]) / scale, (d[1] - a[1]) / scale)
     app.expect(a[0] == 16 * scale and step == (130.5, 112), f"the flow layout of the storyboard: {a} {b} {d}")
+    # What the controller tied to its view stands still, as the collection is a view in that one.
+    count = app.wait_text("7 photos").rect
+    w, h = (int(v) for v in app.cmd("display").split()[0].split("x"))
+    app.expect(count[2] == w - 20 * scale and count[3] == h - 200 * scale, f"a label tied to the controller's view: {count}")
+    app.cmd("swipe 300 1100 300 900 400")
+    app.settle()
+    moved = next(n for n in app.nodes() if n.text == "A").rect
+    app.expect(moved[1] < a[1] - 60 and app.wait_text("7 photos").rect == count, f"scrolled from {a} to {moved}, the label is at {count}")
+    app.cmd("swipe 300 900 300 1300 400")
+    app.settle()
     app.tap_text("B")
     app.wait_text("Photo B")
     app.wait_text("Written in the storyboard, fixed, capitals 2")

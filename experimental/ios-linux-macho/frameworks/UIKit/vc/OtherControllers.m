@@ -111,7 +111,13 @@
 }
 - (void)loadView {
   if (apx_load_controller_nib(self)) {
-    if (!_collection && [_view isKindOfClass:[UICollectionView class]]) self.collectionView = (UICollectionView *)_view;
+    if (![_view isKindOfClass:[UICollectionView class]]) return;
+    // The nib calls the collection the controller's view, and yet it goes into one: what an app adds to `view`, or ties to
+    // its edges, is beside the collection and does not scroll.
+    UICollectionView *c = (UICollectionView *)_view;
+    self.view = [self _apxAround:c];
+    _collection = nil;
+    self.collectionView = c;
     return;
   }
   if (!_layout)
@@ -121,10 +127,15 @@
                                            collectionViewLayout:_layout];
   c.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   c.backgroundColor = UIColor.systemBackgroundColor;
-  UIView *v = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  v.autoresizingMask = c.autoresizingMask;
-  self.view = v;
+  self.view = [self _apxAround:c];
   self.collectionView = c;
+}
+- (UIView *)_apxAround:(UICollectionView *)c {
+  UIView *v = [[UIView alloc] initWithFrame:c.frame];
+  v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  c.autoresizingMask = v.autoresizingMask;
+  c.translatesAutoresizingMaskIntoConstraints = YES;
+  return v;
 }
 - (UICollectionView *)collectionView {
   [self loadViewIfNeeded];
