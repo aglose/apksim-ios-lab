@@ -290,12 +290,18 @@ The Objective-C checks need no Swift libraries.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
   `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
   and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
-  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files), for sounds of unknown kinds alone and for HTTP Live Streaming; pictures from
+  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files) and for sounds of unknown kinds alone; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
   five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
   server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
   and tags, with limits for memory and time.
+- **HTTP Live Streaming** plays from playlists (RFC 8216) with segments as transport streams or fragmented MPEG-4, open or locked with AES-128, also as parts of one file, over
+  discontinuities, and while they still grow; with the plugin `video` its pictures are seen. The first variant of the main playlist that can be read is played to
+  the end, whatever the network does and whatever bit rate or size an item prefers. Three segments are kept. When the next one is late the picture stands
+  while the time goes on (a gap: such a stall is not told). UNDOCUMENTED, so guesses: that `asset.tracks` is empty and only the item has tracks, where the time of a growing stream begins, how a segment's clock
+  becomes the film's time. Not there: other sounds and subtitles to choose from (`EXT-X-MEDIA`) and variables (`EXT-X-DEFINE`), each with a gap, keys of FairPlay and SAMPLE-AES
+  (the item fails as protected), low latency parts, dates, and reading or exporting a stream's samples. `tests/resources.py` feeds damaged playlists and transport streams.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There is no video encoder, and a decoder only with
   the plugin `video`: VideoToolbox answers that none was found. Audio units are not found either, and `AudioConverterNew` refuses, both

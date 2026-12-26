@@ -4,7 +4,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import "ApxSystem_Private.h"
 #include "MediaFile.h"
-@class ApxMediaSource, ApxFilmScreen;
+@class ApxMediaSource, ApxFilmScreen, ApxStream;
 
 NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why);  // in AVFoundationErrorDomain
 NSString *ApxMediaCode(uint32_t code);  // "avc1"
@@ -38,6 +38,7 @@ void ApxOnMainNow(void (^block)(void));  // at once on the main thread, else as 
 - (void)_apxBegin;                        // starts the reading, which ends with _apxEnd; the reader does not keep the asset
 - (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error;
 - (ApxMediaSource *)_apxSource;  // one more, for whoever reads samples; nil when there is nothing to read them from
+- (ApxStream *)_apxStream;     // of HTTP Live Streaming, or nil
 - (AVAssetTrack *)_apxPicture;  // the first track with pictures
 - (NSString *)_apxPictureName;  // "H.264 1280x720" of the first track with pictures, nil when there is none
 - (CGSize)_apxPictureSize;      // as it is shown

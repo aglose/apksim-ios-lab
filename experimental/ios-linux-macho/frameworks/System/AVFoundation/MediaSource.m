@@ -249,6 +249,7 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
   if (_live) [task cancel];
   [_file closeFile];
   _status = _answer.statusCode;
+  if (_answer.URL) _final = _answer.URL;
   if (_answer.MIMEType) _type = _answer.MIMEType;
   if (_live) return YES;
   if (_cancelled || !task) wrong = cancelled(_url);
@@ -440,6 +441,7 @@ enum { PARTS = 64 };
     return NO;
   }
   _length = other->_length;
+  _final = other->_final ?: other->_url;
   _type = other->_type;
   _live = other->_live;
   return YES;

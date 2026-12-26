@@ -254,6 +254,13 @@ static const double EARLY_SECONDS = 0.3;  // so often something is shown while t
   if (_decoder) _table->close(_decoder);
 }
 - (NSError *)error { return _error ?: _passing; }
+- (BOOL)opened { return self.samples != nil; }
+- (void)from:(double *)from until:(double *)until of:(double)seconds {
+  // Not the times of the picture, which may be only the nearest: those of the one that was asked for.
+  uint32_t rank = [_file rankAt:seconds];
+  *from = rank ? CMTimeGetSeconds([_file timeOf:_file->_samples->shown[rank]]) - 1e-6 : -INFINITY;
+  *until = [_file endOfRank:rank] - 1e-6;
+}
 - (BOOL)empty { return _file->_empty; }
 - (BOOL)unread { return !_error && _file->_unread; }
 - (void)cancel {
@@ -395,7 +402,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
 
 static const double AGAIN_SECONDS = 1;  // after a read that failed
 @implementation ApxFilmScreen {
-  ApxFilm *_film;
+  id<ApxPictures> _film;
   dispatch_queue_t _queue;
   dispatch_block_t _changed;
   NSCondition *_change;  // guards what follows
@@ -408,7 +415,7 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
   unsigned _offeredAt;
   CGSize _room;
 }
-- (instancetype)initWithFilm:(ApxFilm *)film changed:(dispatch_block_t)changed {
+- (instancetype)initWithFilm:(id<ApxPictures>)film changed:(dispatch_block_t)changed {
   if ((self = [super init])) {
     _film = film;
     _changed = changed;
@@ -526,12 +533,12 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
     [_change unlock];
     if (isnan(place)) return;
     ApxFilmPicture *p = [_film pictureAt:place early:^(ApxFilmPicture *e) { [self show:e from:INFINITY until:-INFINITY again:INFINITY]; }];
-    ApxTrackSamples *f = _film.samples;
-    if (!p || !f) {
-      double until = f ? [_film lost:place] : INFINITY;  // the next key picture may be a good one again
+    BOOL opened = _film.opened;
+    if (!p || !opened) {
+      double until = opened ? [_film lost:place] : INFINITY;  // the next key picture may be a good one again
       [_change lock];
       _failed = YES;
-      _from = f ? place : -INFINITY;
+      _from = opened ? place : -INFINITY;
       _until = until;
       _again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;
       BOOL stopped = _stopped;
@@ -542,11 +549,10 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
       _changed();
       continue;
     }
-    // Not the times of the picture, which may be only the nearest: those of the one that was asked for.
-    uint32_t rank = [f rankAt:place];
-    const ApxSamples *s = f->_samples;
+    double from, until;
+    [_film from:&from until:&until of:place];
     double again = _film.unread ? apx_now() + AGAIN_SECONDS : INFINITY;  // it is only the nearest one
-    [self show:p from:rank ? CMTimeGetSeconds([f timeOf:s->shown[rank]]) - 1e-6 : -INFINITY until:[f endOfRank:rank] - 1e-6 again:again];
+    [self show:p from:from until:until again:again];
   }
 }
 @end

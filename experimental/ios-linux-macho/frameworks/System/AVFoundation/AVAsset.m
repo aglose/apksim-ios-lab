@@ -4,6 +4,7 @@
 #import "Film.h"
 #import "MediaSource.h"
 #import "ResourceLoader_Private.h"
+#import "Stream.h"
 
 NSString *const AVURLAssetPreferPreciseDurationAndTimingKey = @"AVURLAssetPreferPreciseDurationAndTimingKey";
 AVMediaType const AVMediaTypeVideo = @"vide", AVMediaTypeAudio = @"soun", AVMediaTypeText = @"text", AVMediaTypeMetadata = @"meta", AVMediaTypeMuxed = @"muxx";
@@ -303,6 +304,7 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
   }];
 }
 - (ApxMediaSource *)_apxSource { return nil; }
+- (ApxStream *)_apxStream { return nil; }
 - (AVAssetTrack *)_apxPicture {
   for (AVAssetTrack *t in _tracks) if (t.isEnabled && [t.mediaType isEqual:AVMediaTypeVideo]) return t;
   return nil;
@@ -327,17 +329,26 @@ static NSError *cannotOpen(BOOL damaged) {
 static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return [(__bridge ApxMediaSource *)source readAt:at into:to length:n]; }
 
 // One reading of a file, on a thread of its own. It knows the asset only weakly: an asset that nobody wants any more stops it.
+@class ApxReading;
+@interface AVURLAsset ()
+- (ApxStream *)_apxStreamAt:(NSURL *)url;  // nil when it was cancelled
+@end
 @interface ApxReading : NSObject {
  @package
   __weak AVURLAsset *_asset;
   ApxMediaSource *_source;
   ApxMedia *_media;     // of a film; or
-  ApxMediaTrack _only;  // the one track of a sound
+  ApxMediaTrack _only;  // the one track of a sound; or
+  ApxStream *_stream;   // a playlist, and the tracks of its first segment
+  NSArray<AVAssetTrack *> *_tracks;
   CMTime _length;
   NSArray<AVMetadataItem *> *_metadata;
 }
 @end
-@implementation ApxReading
+@implementation ApxReading {
+  ApxStreamLoader *_loader;
+  BOOL _cancelled;
+}
 - (void)dealloc {
   if (_media) ApxMediaClose(_media);
 }
@@ -363,8 +374,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   if (wrong == ApxMediaUnread) return _source->_error ?: cannotOpen(YES);
   if (wrong != ApxMediaUnknown) return cannotOpen(YES);
   if (isPlaylist(_source)) {
-    apx_gap("AVFoundation: HTTP Live Streaming (playlists are not read)");
-    return cannotOpen(NO);
+    return [self readStream];
   }
   ApxAudioInfo info;
   NSData *all = [_source whole];
@@ -385,18 +395,55 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   }
   return nil;
 }
+- (NSError *)readStream {
+  AVURLAsset *asset = _asset;
+  NSData *text = [_source whole];
+  if (!asset || !text) return _source->_error ?: cannotOpen(YES);
+  _stream = [asset _apxStreamAt:_source->_final ?: _source->_url];
+  asset = nil;
+  if (!_stream) return ApxMediaError(AVErrorOperationCancelled, @"Operation Cancelled", @"The loading was cancelled.");
+  NSError *wrong = [_stream open:text];
+  if (wrong) return wrong;
+  _length = _stream.ended ? CMTimeMakeWithSeconds(_stream.until - _stream.from, 90000) : kCMTimeIndefinite;
+  if (_stream->_locked) {
+    ApxMediaTrack one = {.id = 1, .kind = 'vide', .codec = 'avc1', .enabled = 1, .encrypted = 1, .matrix = {1, 0, 0, 1}, .timescale = 90000};
+    _tracks = @[ [[AVAssetTrack alloc] _initApxWithAsset:_asset track:&one scale:90000] ];
+    return nil;
+  }
+  // What is in it is known only from a segment.
+  ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:_stream asset:_asset];
+  ApxStreamSegment *first = [_stream segmentAt:_stream->_begin];
+  if (first->_missing) first = [_stream behind:first->_number] ?: [_stream before:first->_number];
+  @synchronized(self) {
+    _loader = loader;
+    if (_cancelled) [loader cancel];
+  }
+  ApxStreamPart *part = first ? [loader part:first error:&wrong] : nil;
+  [loader cancel];
+  if (!part) return wrong ?: cannotOpen(YES);
+  _tracks = part->_tracks;
+  return nil;
+}
+- (void)cancel {
+  ApxStreamLoader *loader;
+  @synchronized(self) {
+    _cancelled = YES;
+    loader = _loader;
+  }
+  [_source cancel];
+  [_stream cancel];
+  [loader cancel];
+}
 @end
 @interface AVURLAsset ()
 - (void)_apxTake:(ApxReading *)r;
 @end
 
-@implementation AVAssetVariantVideoAttributes
-@end
-@implementation AVAssetVariant
-@end
 @implementation AVURLAsset {
   NSDictionary *_options;
   ApxMediaSource *_source;
+  ApxStream *_stream;
+  __weak ApxReading *_reading;
   AVAssetResourceLoader *_loader;
 }
 - (AVAssetResourceLoader *)resourceLoader {
@@ -405,7 +452,26 @@ static BOOL isPlaylist(ApxMediaSource *s) {
     return _loader;
   }
 }
-- (NSArray *)variants { return @[]; }
+- (NSArray *)variants { return [self _apxWait] && _stream ? _stream->_variants : @[]; }
+- (ApxStream *)_apxStream {
+  @synchronized(self) {
+    return _stream;
+  }
+}
+- (ApxStream *)_apxStreamAt:(NSURL *)url {
+  NSDictionary *options = _options;
+  AVAssetResourceLoader *loader = self.resourceLoader;
+  ApxStream *s = [[ApxStream alloc] initWithURL:url source:^(NSURL *place) { return ApxMediaSourceOf(place, options, loader); }];
+  @synchronized(self) {
+    _stream = s;
+  }
+  [_change lock];
+  BOOL loading = _state == AVKeyValueStatusLoading;
+  [_change unlock];
+  return loading ? s : nil;
+}
+// UNDOCUMENTED: that a stream's tracks are found only in the item that plays it. So many apps report it, and look there.
+- (NSArray *)tracks { return self._apxStream ? @[] : super.tracks; }
 - (BOOL)_apxServes { return !_URL.isFileURL; }
 - (BOOL)_apxNeedsMain {
   @synchronized(self) {
@@ -418,9 +484,11 @@ static BOOL isPlaylist(ApxMediaSource *s) {
     s = _source;
   }
   if (!s) return 0;
-  *bytes = s->_transferred;
+  int64_t more = 0;
+  int requests = [self._apxStream requests:&more];
+  *bytes = s->_transferred + more;
   *status = s->_status;
-  return s->_requests;
+  return s->_requests + requests;
 }
 + (NSArray *)audiovisualTypes {
   return @[ AVFileTypeMPEG4, AVFileTypeAppleM4V, AVFileTypeAppleM4A, AVFileTypeQuickTimeMovie, AVFileTypeMPEGLayer3, AVFileTypeWAVE,
@@ -458,11 +526,14 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   return self;
 }
 - (ApxMediaSource *)_apxSource {
-  if (_source && _source->_live) return nil;
+  if ((_source && _source->_live) || self._apxStream) return nil;
   return ApxMediaSourceOf(_URL, _options, self.resourceLoader);
 }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, URL = %@>", self.class, self, _URL]; }
-- (void)dealloc { [_source cancel]; }
+- (void)dealloc {
+  [_source cancel];
+  [_reading cancel];
+}
 - (void)cancelLoading {  // first the state, then the source: _apxBegin does it the other way round, so that one of the two sees the other
   [_change lock];
   BOOL loading = _state == AVKeyValueStatusLoading;
@@ -470,10 +541,13 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   if (!loading) return;
   [self _apxEnd:AVKeyValueStatusCancelled error:ApxMediaError(AVErrorOperationCancelled, @"Operation Cancelled", @"The loading was cancelled.")];
   ApxMediaSource *source;
+  ApxReading *reading;
   @synchronized(self) {
     source = _source;
+    reading = _reading;
   }
   [source cancel];
+  [reading cancel];
 }
 - (void)_apxBegin {
   ApxReading *r = [ApxReading new];
@@ -481,6 +555,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   r->_source = ApxMediaSourceOf(_URL, _options, self.resourceLoader);
   @synchronized(self) {
     _source = r->_source;
+    _reading = r;
   }
   [_change lock];
   BOOL loading = _state == AVKeyValueStatusLoading;
@@ -505,7 +580,8 @@ static void readAsset(void *context) {
   const ApxMedia *m = r->_media;
   NSMutableArray *tracks = [NSMutableArray array];
   for (int i = 0; m && i < m->count; i++) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:m->tracks + i scale:r->_length.timescale]];
-  if (!m) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&r->_only scale:(int32_t)r->_only.timescale]];
+  if (r->_stream) [tracks addObjectsFromArray:r->_tracks];
+  else if (!m) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&r->_only scale:(int32_t)r->_only.timescale]];
   _duration = r->_length;
   _metadata = r->_metadata;
   _tracks = tracks;

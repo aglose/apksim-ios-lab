@@ -24,7 +24,6 @@ GAPS = {
     "AVPlayerViewController: full screen for a player inside another view",
     "AVPlayerViewController: its delegate (it is told nothing)",
     "AVPlayerViewController: pixelBufferAttributes (they change nothing)",
-    "AVFoundation: HTTP Live Streaming (playlists are not read)",
 }
 asked = []
 held = {}  # the connections that wait for nothing: they end when the app leaves
@@ -165,7 +164,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         file = CLIPS / name
         body, status = file.read_bytes() if file.exists() else b"nothing", 200 if file.exists() else 404
         if name == "live.m3u8":
-            body, status = b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\none.ts\n", 200
+            body, status = b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nnowhere.ts\n", 200
         if name in MADE:
             body, status = MADE[name], 200
         if name == "held":

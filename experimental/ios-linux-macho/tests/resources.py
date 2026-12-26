@@ -318,6 +318,62 @@ def pictures():
     return out
 
 
+# Playlists by RFC 8216 and transport streams: what is read of them.
+STREAMS = [
+    ("main.m3u8", [
+            "master 0 segments 0 s, 0 maps, 0 keys, 0 renditions independent target 0 begin nan",
+            "  ts.m3u8 90000/80000 160x96 25 avc1.64000a,mp4a.40.2",
+            "  parts.m3u8 190000/-1 160x96 0 avc1.64000a,mp4a.40.2",
+        ]),
+    ("mixed.m3u8", [
+            "media 3 segments 2.4 s, 0 maps, 0 keys, 0 renditions ended target 1 begin nan",
+            "  0 turn 0 ts0.ts 0+0 at 0 for 1 map -1",
+            "  1 turn 0 ts1.ts 0+0 at 1 for 1 map -1",
+            "  2 turn 1 other.ts 0+0 at 2 for 0.4 map -1",
+        ]),
+    ("whole.m3u8", [
+            "media 3 segments 3 s, 0 maps, 0 keys, 0 renditions ended target 1 begin 1.5",
+            "  0 turn 0 whole.ts 0+9588 at 0 for 1 map -1",
+            "  1 turn 0 whole.ts 9588+9024 at 1 for 1 map -1",
+            "  2 turn 0 whole.ts 18612+9400 at 2 for 1 map -1",
+        ]),
+    ("parts.m3u8", [
+            "media 3 segments 3 s, 1 maps, 0 keys, 0 renditions ended target 1 begin nan",
+            "  0 turn 0 part0.m4s 0+0 at 0 for 1 map 0",
+            "  1 turn 0 part1.m4s 0+0 at 1 for 1 map 0",
+            "  2 turn 0 part2.m4s 0+0 at 2 for 1 map 0",
+        ]),
+    ("ts0.ts", [
+            "avc1 type 1b pid 256: 25 packets from 133200, 160x96, 0 Hz 0 channels",
+            "mp4a type f pid 257: 3 packets from 131110, 0x0, 44100 Hz 1 channels",
+            "25 pictures, 1 keys, 1859 bytes, 264",
+        ]),
+    ("whole.ts", [
+            "avc1 type 1b pid 256: 75 packets from 133200, 160x96, 0 Hz 0 channels",
+            "mp4a type f pid 257: 9 packets from 131110, 0x0, 44100 Hz 1 channels",
+            "75 pictures, 3 keys, 4288 bytes, 62",
+        ]),
+    ("other.ts", [
+            "avc1 type 1b pid 256: 10 packets from 126000, 160x96, 0 Hz 0 channels",
+            "10 pictures, 1 keys, 1260 bytes, 663",
+        ]),
+    (
+        b"\xef\xbb\xbf#EXTM3U\r\n#EXT-X-TARGETDURATION:4\r\n#EXT-X-MEDIA-SEQUENCE:7\r\n#EXT-X-DISCONTINUITY-SEQUENCE:3\r\n#EXT-X-START:TIME-OFFSET=-8.5,PRECISE=YES\r\n"
+        b'#EXT-X-KEY:METHOD=AES-128,URI="a,b=c",IV=0xAB01\r\n#EXTINF:3.96,a title, with a comma\r\none.ts  \r\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple"\r\n'
+        b"#EXT-X-GAP\r\n#EXT-X-UNKNOWN:1\r\n#EXTINF:4\r\ntwo.ts\r\n#EXT-X-KEY:METHOD=NONE\r\n#EXT-X-DISCONTINUITY\r\n#EXTINF:nonsense\r\nthree.ts",
+        [
+            "media 3 segments 7.96 s, 0 maps, 3 keys, 0 renditions target 4 begin -8.5",
+            "  7 turn 3 one.ts 0+0 at 0 for 3.96 map -1 key 1 a,b=c iv 1 00..01",
+            "  8 turn 3 two.ts 0+0 at 3.96 for 4 map -1 key 2 skd://x iv 0 00..00 missing",
+            "  9 turn 4 three.ts 0+0 at 7.96 for 0 map -1",
+        ],
+    ),
+    (b"#EXTM3U", [
+            "media 0 segments 0 s, 0 maps, 0 keys, 0 renditions target 0 begin nan",
+        ]),
+]
+
+
 def films():
     """[(name, file, what the driver says of it)]: what a line has to begin or end with."""
     avc = [mm.box("avcC", b"\1\x42\0\x1e\xff")]
@@ -701,6 +757,8 @@ def main():
             MEDIA / "MediaFile.c",
             MEDIA / "MediaTags.c",
             MEDIA / "MediaSamples.c",
+            MEDIA / "Playlist.c",
+            MEDIA / "Transport.c",
         ]
         libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc", "inflateInit2_"))]
         subprocess.run(
@@ -854,6 +912,15 @@ def main():
             check(f"samples of {name}", text == want, text)
             shot.append(clips / name)
         parsed.append(run("fuzz", 4, count, *shot)[1])
+        streams = []
+        for i, (name, want) in enumerate(STREAMS):
+            path = clips / "hls" / name if isinstance(name, str) else t / f"{i}.m3u8"
+            if not isinstance(name, str):
+                path.write_bytes(name)
+            code, text = run("stream", path)
+            check(f"stream {path.name}", text.splitlines() == want, text)
+            streams.append(path)
+        damaged = run("fuzz", 5, count * 4, *streams)[1]
         for name, file, tracks, words in dear():
             (t / "bad").write_bytes(file)
             code, text = run("filmcost", t / "bad", exe=t / "plain", what=name)
@@ -878,6 +945,7 @@ def main():
     print(f"resources: {images} images, {len(written)} nibs, damaged catalogs: {parsed[0]}, damaged nibs: {parsed[1]}")
     print(f"pictures: {len(drawn)}, hostile ones: {len(bad)}, damaged ones: {parsed[3]}")
     print(f"films: {len(shot)}, damaged ones: {parsed[2]}")
+    print(f"streams: {len(streams)}, damaged ones: {damaged}")
 
 
 if __name__ == "__main__":

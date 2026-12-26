@@ -4,7 +4,7 @@
 #import <VideoToolbox/VideoToolbox.h>
 
 #define PARTS(X) X(generator) X(kinds) X(output) X(passthrough) X(pictures) X(sound) X(session) X(damaged) \
-  X(edges) X(gaps) X(sessions) X(cancel) X(asked) X(queue) X(layer)
+  X(edges) X(gaps) X(sessions) X(cancel) X(asked) X(queue) X(streams) X(layer)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 
@@ -103,6 +103,8 @@ void check_layer(void) {
     [r addOutput:o];
     CHECK(t.isPlayable && !t.isDecodable && ![r startReading] && r.status == AVAssetReaderStatusFailed && r.error.code == AVErrorDecoderNotFound);
     check_passthrough();
+    AVPlayer *p = [AVPlayer playerWithURL:clip(@"hls/main.m3u8")];  // it plays, though nothing is seen of it
+    WAIT(p.currentItem.status == AVPlayerItemStatusReadyToPlay && CMTimeGetSeconds(p.currentItem.duration) == 3);
     fprintf(stderr, "NO DECODER %d checks, %d failed\n", gChecks, gFailed);
     return;
   }
