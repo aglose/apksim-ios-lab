@@ -259,7 +259,14 @@ extension Product {
   public struct SubscriptionPeriod: Hashable, CustomDebugStringConvertible, Sendable {
     public enum Unit: Hashable, Comparable, CustomDebugStringConvertible, Sendable {
       case day, week, month, year
-      public var debugDescription: String { "\(self)" }
+      public var debugDescription: String {
+        switch self {
+        case .day: "day"
+        case .week: "week"
+        case .month: "month"
+        case .year: "year"
+        }
+      }
     }
     public var debugDescription: String { "\(value) \(unit)" + (value == 1 ? "" : "s") }
     public let unit: Unit
