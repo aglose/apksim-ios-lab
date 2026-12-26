@@ -3,10 +3,11 @@
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/UIImage.h>
+#import <UIKit/UIView.h>
 #import <UIKit/NSParagraphStyle.h>
 @protocol UIConfigurationState;
 NS_ASSUME_NONNULL_BEGIN
-@class UIButton, UIView, UIVisualEffect;
+@class UIButton, UIVisualEffect;
 typedef NS_ENUM(NSInteger, UIButtonConfigurationSize) {
   UIButtonConfigurationSizeMedium, UIButtonConfigurationSizeSmall, UIButtonConfigurationSizeMini, UIButtonConfigurationSizeLarge,
 } NS_REFINED_FOR_SWIFT;
