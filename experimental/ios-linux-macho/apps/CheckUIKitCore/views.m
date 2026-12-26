@@ -280,6 +280,23 @@ static void safeArea(void) {
   CHECK(i.top == 0 && i.bottom == 0, "safe area of a view in the middle", "%g %g", i.top, i.bottom);
   v.frame = CGRectMake(0, 852, 393, 783);  // a sheet that has yet to come up
   CHECK(v.safeAreaInsets.bottom == 34, "safe area of a view below the screen", "%g", v.safeAreaInsets.bottom);
+  v.frame = CGRectMake(-30, 700, 453, 300);
+  i = v.safeAreaInsets;
+  CHECK(i.top == 0 && i.bottom == 34 && i.left == 0, "safe area of a view that reaches past the screen", "%g %g %g",
+        i.top, i.bottom, i.left);
+  // Its height is that of what stands in its safe area, and that depends on how far down it reaches.
+  v.frame = CGRectMake(0, 732, 393, 120);
+  UIView *grows = plain(0, 0, 0, 0), *text = plain(0, 0, 0, 0);
+  grows.translatesAutoresizingMaskIntoConstraints = text.translatesAutoresizingMaskIntoConstraints = NO;
+  [v addSubview:grows];
+  [grows addSubview:text];
+  [NSLayoutConstraint activateConstraints:@[
+    [grows.topAnchor constraintEqualToAnchor:v.topAnchor], [text.topAnchor constraintEqualToAnchor:grows.topAnchor],
+    [grows.widthAnchor constraintEqualToConstant:50], [text.heightAnchor constraintEqualToConstant:120],
+    [text.bottomAnchor constraintEqualToAnchor:grows.safeAreaLayoutGuide.bottomAnchor],
+  ]];
+  [stage layoutIfNeeded];
+  RECT(grows.frame, 0, 0, 50, 154, "a view that grows with its safe area comes to rest");
   UIView *loose = plain(0, 0, 10, 10);
   CHECK(UIEdgeInsetsEqualToEdgeInsets(loose.safeAreaInsets, UIEdgeInsetsZero), "safe area outside a window",
         "not zero");
