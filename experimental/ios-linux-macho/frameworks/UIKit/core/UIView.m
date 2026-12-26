@@ -635,11 +635,12 @@ static void releaseFirstResponder(UIView *v) {
   else if (CGRectGetMaxY(f) <= CGRectGetMinY(b)) f.origin.y = CGRectGetMinY(b);
   if (CGRectGetMinX(f) >= CGRectGetMaxX(b)) f.origin.x = CGRectGetMaxX(b) - f.size.width;
   else if (CGRectGetMaxX(f) <= CGRectGetMinX(b)) f.origin.x = CGRectGetMinX(b);
-  // An edge where nothing covers the superview stays 0, however far this view reaches past it (a page on its way in).
-  return UIEdgeInsetsMake(s.top > 0 ? fmax(0, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b))) : 0,
-                          s.left > 0 ? fmax(0, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b))) : 0,
-                          s.bottom > 0 ? fmax(0, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f))) : 0,
-                          s.right > 0 ? fmax(0, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f))) : 0);
+  // Only what is covered counts, and what covers the superview ends at its edge: a view that reaches past it has no more
+  // than the superview. One that is sized by what is in its safe area would grow for ever otherwise.
+  return UIEdgeInsetsMake(fmax(0, s.top - fmax(0, CGRectGetMinY(f) - CGRectGetMinY(b))),
+                          fmax(0, s.left - fmax(0, CGRectGetMinX(f) - CGRectGetMinX(b))),
+                          fmax(0, s.bottom - fmax(0, CGRectGetMaxY(b) - CGRectGetMaxY(f))),
+                          fmax(0, s.right - fmax(0, CGRectGetMaxX(b) - CGRectGetMaxX(f))));
 }
 - (void)_apxSafeAreaFromParent {
   UIEdgeInsets now = [self _apxInheritedSafeArea];

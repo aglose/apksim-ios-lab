@@ -169,5 +169,10 @@ def build(app, n, car):
     n.Nib([top]).outlet("banner", top).outlet("bannerLabel", caption).write(app, "Banner")
     text = n.label("From its own nib", (20, 120, 300, 30))
     close = n.button("Done", (20, 170, 100, 40))
-    root = n.view(screen, [text, close], background=white)
+    # Interface Builder writes no picture for a button of the kit's own kinds, and that of a background into its configuration.
+    cross = n.button("", (320, 120, 30, 30), kind=7, contents={0: {}})
+    behind = n.Obj("UIBackgroundConfiguration", {"hasCustomized-image": True, "image": n.image(symbol="square.fill")})
+    star = n.button("", (20, 230, 44, 44), contents={0: {}}, UIButtonConfiguration=n.Obj("UIButtonConfiguration", {
+        "UIButtonConfigurationButtonStyle": 0, "UIButtonConfigurationBackground": behind}))
+    root = n.view(screen, [text, close, cross, star], background=white)
     n.Nib([root]).outlet("view", root).outlet("text", text).action(close, "done:").write(app, "HelpView")

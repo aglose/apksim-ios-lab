@@ -456,6 +456,7 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   if (background.cornerRadius > 0) self.background.cornerRadius = background.cornerRadius;
   if (background.strokeColor) self.background.strokeColor = background.strokeColor;
   if (background.strokeWidth > 0) self.background.strokeWidth = background.strokeWidth;
+  if (background.image) self.background.image = background.image;
   UIImageSymbolConfiguration *symbol =
       [c decodeObjectForKey:@"UIButtonConfigurationPreferredSymbolConfigurationForImage"];
   if (symbol) self.preferredSymbolConfigurationForImage = symbol;

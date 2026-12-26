@@ -61,23 +61,26 @@ typedef NS_ENUM(NSInteger, Slot) {
 }
 + (instancetype)buttonWithType:(UIButtonType)type {
   UIButton *b = [[self alloc] initWithFrame:CGRectZero];
-  b->_buttonType = type;
+  [b _apxBeOfType:type];
+  if (type != UIButtonTypeCustom && b->_slots[SlotImage]) [b sizeToFit];
+  return b;
+}
+- (void)_apxBeOfType:(UIButtonType)type {
+  _buttonType = type;
   switch (type) {
     case UIButtonTypeDetailDisclosure: case UIButtonTypeInfoLight: case UIButtonTypeInfoDark:
-      [b setImage:apx_glyph(ApxGlyphInfo, 22) forState:UIControlStateNormal];
-      b.accessibilityLabel = apx_kit_string(@"More Info");
+      [self setImage:apx_glyph(ApxGlyphInfo, 22) forState:UIControlStateNormal];
+      if (!self.accessibilityLabel) self.accessibilityLabel = apx_kit_string(@"More Info");
       break;
-    case UIButtonTypeContactAdd: [b setImage:apx_glyph(ApxGlyphPlus, 22) forState:UIControlStateNormal]; break;
+    case UIButtonTypeContactAdd: [self setImage:apx_glyph(ApxGlyphPlus, 22) forState:UIControlStateNormal]; break;
     case UIButtonTypeClose:
-      [b setImage:[apx_glyph(ApxGlyphClear, 30) imageWithTintColor:UIColor.secondaryLabelColor
-                                                     renderingMode:UIImageRenderingModeAlwaysOriginal]
-          forState:UIControlStateNormal];
-      b.accessibilityLabel = apx_kit_string(@"Close");
+      [self setImage:[apx_glyph(ApxGlyphClear, 30) imageWithTintColor:UIColor.secondaryLabelColor
+                                                        renderingMode:UIImageRenderingModeAlwaysOriginal]
+            forState:UIControlStateNormal];
+      if (!self.accessibilityLabel) self.accessibilityLabel = apx_kit_string(@"Close");
       break;
     default: break;
   }
-  if (type != UIButtonTypeCustom && b->_slots[SlotImage]) [b sizeToFit];
-  return b;
 }
 + (instancetype)buttonWithType:(UIButtonType)type primaryAction:(UIAction *)action {
   UIButton *b = [self buttonWithType:type];
@@ -106,7 +109,7 @@ typedef NS_ENUM(NSInteger, Slot) {
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
     [self _apxSetUp];
-    _buttonType = [c decodeIntegerForKey:@"UIButtonType"];
+    [self _apxBeOfType:[c decodeIntegerForKey:@"UIButtonType"]];
     _font = [c decodeObjectForKey:@"UIFont"];
     NSDictionary *contents = [c decodeObjectForKey:@"UIButtonStatefulContent"];
     for (NSNumber *state in contents) {
@@ -535,15 +538,9 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
     _fill.userInteractionEnabled = NO;
     [self insertSubview:_fill atIndex:0];
   }
-  _fill.backgroundColor = [c _apxBackgroundForButton:self];
+  apx_fill_background(_fill, b, [c _apxBackgroundForButton:self]);
   _fill.layer.borderWidth = b.strokeWidth;
   _fill.layer.borderColor = (b.strokeColor ?: self.tintColor).CGColor;
-  if (b.customView && b.customView.superview != _fill) {
-    b.customView.frame = _fill.bounds;
-    b.customView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [_fill addSubview:b.customView];
-  }
-  if (b.image) _fill.layer.contents = (__bridge id)b.image.CGImage;
   [self invalidateIntrinsicContentSize];
 }
 
@@ -586,7 +583,6 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
   _fill.frame = UIEdgeInsetsInsetRect(
       bounds, UIEdgeInsetsMake(b.top, rtl ? b.trailing : b.leading, b.bottom, rtl ? b.leading : b.trailing));
   _fill.layer.cornerRadius = [c _apxCornerRadiusForSize:_fill.bounds.size];
-  _fill.clipsToBounds = c.background.image != nil || c.background.customView != nil;
   CGRect area = UIEdgeInsetsInsetRect(
       bounds, UIEdgeInsetsMake(i.top, rtl ? i.trailing : i.leading, i.bottom, rtl ? i.leading : i.trailing));
   CGSize mark = [self _apxMarkSize], title, sub;

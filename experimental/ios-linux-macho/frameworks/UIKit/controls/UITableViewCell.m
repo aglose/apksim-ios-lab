@@ -233,11 +233,12 @@ static const double kEditWidth = 38, kReorderWidth = 36;
   if (c) {
     _fill = [[UIView alloc] initWithFrame:self.bounds];
     _fill.userInteractionEnabled = c.customView != nil;
-    _fill.backgroundColor = c.backgroundColor;
+    UIColor *color = c.backgroundColor;
+    if (c.backgroundColorTransformer) color = c.backgroundColorTransformer(color ?: self.tintColor);
+    apx_fill_background(_fill, c, color);
     _fill.layer.cornerRadius = c.cornerRadius;
     _fill.layer.borderWidth = c.strokeWidth;
     _fill.layer.borderColor = c.strokeColor.CGColor;
-    if (c.customView) [_fill addSubview:c.customView];
     [self insertSubview:_fill atIndex:0];
     self.backgroundColor = UIColor.clearColor;
   }
@@ -572,7 +573,6 @@ static CGSize size_of(UIView *v) {
   CGRect all = CGRectMake(_shift, 0, b.size.width, b.size.height);
   _backgroundView.frame = _fill.frame = _gray.frame = _selectedBackgroundView.frame = all;
   _multipleSelectionBackgroundView.frame = all;
-  _backgroundConfiguration.customView.frame = b;
   [self _apxPlaceSigns:b];
 
   BOOL closing = _grouped && _last;

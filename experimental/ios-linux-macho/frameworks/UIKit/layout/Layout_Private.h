@@ -14,7 +14,9 @@
   BOOL translates;                       // translatesAutoresizingMaskIntoConstraints
   BOOL needsUpdate, subtreeNeedsUpdate;  // updateConstraints
   BOOL intrinsicValid;
-  BOOL insetsUsed, frameGuideUsed, keyboardUsed;
+  BOOL insetsUsed, keyboardUsed;
+  BOOL offsetUsed;   // a scroll view: something is tied to the visible part, which scrolling moves
+  BOOL contentOpen;  // a scroll view: its constraints leave a side of the content open
   int crossed;  // active constraints that go through this view: from something inside it to something outside
   int outside;  // active constraints on this view itself that are installed on an ancestor
   float hug[2], resist[2];

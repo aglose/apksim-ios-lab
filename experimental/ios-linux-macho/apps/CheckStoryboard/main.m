@@ -104,6 +104,22 @@
 @interface PhotosViewController : UICollectionViewController
 @end
 @implementation PhotosViewController
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  // The storyboard has the collection as the scene's view; what is tied to the view's edges stands still over it anyway.
+  UIButton *count = [UIButton buttonWithType:UIButtonTypeCustom];
+  [count setTitle:@"7 photos" forState:UIControlStateNormal];
+  [count setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+  [count addTarget:self action:@selector(countAgain) forControlEvents:UIControlEventTouchUpInside];
+  count.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.view addSubview:count];
+  [NSLayoutConstraint activateConstraints:@[
+    [count.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
+    [count.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-200],
+  ]];
+  self.collectionView.contentInset = UIEdgeInsetsMake(0, 0, 700, 0);
+}
+- (void)countAgain { [NSThread sleepForTimeInterval:20]; }  // on the main thread, as an app that hangs
 - (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return 2; }
 - (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
   return section ? 2 : 5;

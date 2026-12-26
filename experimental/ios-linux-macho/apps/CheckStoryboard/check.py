@@ -3,6 +3,8 @@ embedding, outlets, actions, gestures, runtime attributes, size classes, plain n
 files."""
 
 import re
+import time
+
 ARGS = ["--locale", "en_US"]
 
 
@@ -89,6 +91,16 @@ def check(app):
     a, b, d = (next(n for n in app.nodes() if n.text == t).rect for t in "ABD")
     step = ((b[0] - a[0]) / scale, (d[1] - a[1]) / scale)
     app.expect(a[0] == 16 * scale and step == (130.5, 112), f"the flow layout of the storyboard: {a} {b} {d}")
+    # What the controller tied to its view stands still, as the collection is a view in that one.
+    count = app.wait_text("7 photos").rect
+    w, h = (int(v) for v in app.cmd("display").split()[0].split("x"))
+    app.expect(count[2] == w - 20 * scale and count[3] == h - 200 * scale, f"a label tied to the controller's view: {count}")
+    app.cmd("swipe 300 1100 300 900 400")
+    app.settle()
+    moved = next(n for n in app.nodes() if n.text == "A").rect
+    app.expect(moved[1] < a[1] - 60 and app.wait_text("7 photos").rect == count, f"scrolled from {a} to {moved}, the label is at {count}")
+    app.cmd("swipe 300 900 300 1300 400")
+    app.settle()
     app.tap_text("B")
     app.wait_text("Photo B")
     app.wait_text("Written in the storyboard, fixed, capitals 2")
@@ -111,6 +123,10 @@ def check(app):
     app.wait_text("row 1")
     app.tap_text("Licences")
     app.wait_text("From its own nib: HelpView")
+    x, y = next(n for n in app.nodes() if n.desc == "Close").rect[:2]
+    app.expect(app.pixel(x + 7 * scale, y + 15 * scale)[:3] != (255, 255, 255), "a close button of a nib shows nothing")
+    x, y = x - 300 * scale, y + 110 * scale
+    app.expect(app.pixel(x + 22 * scale, y + 22 * scale)[:3] != (255, 255, 255), "the picture behind a button of a nib")
     app.shot("help")
     app.tap_text("Done")
     app.no_text("From its own nib: HelpView")
@@ -122,3 +138,18 @@ def check(app):
     app.expect(any("the kit says Fertig, Abbrechen" in s for s in app.log), "the kit's words in German")
     app.tap_text("Lisbon")
     app.wait_text("Leicht packen")
+
+    # A main thread that is busy: each command says so in time, and where, and the app goes on after it.
+    app.quit()
+    app.args, app.env["APKSIM_COMMAND_SECONDS"] = ARGS, "6"
+    app.launch()
+    app.tap_text("Photos")
+    app.wait_text("7 photos")
+    for command, most in ("tap-text 7 photos", 6), ("settle 1000", 6):
+        start = time.time()
+        said, took = app.raw(command), time.time() - start
+        app.expect(said.startswith("error: ") and "the main thread did not answer for" in said, f"`{command}` answered: {said}")
+        app.expect(took < most + 5, f"`{command}` answered after {took:.0f} s")
+    app.expect(any("the main thread is busy at" in s for s in app.log), "the log does not say where it is busy")
+    app.wait_for("an answer again", lambda: not app.raw("stats").startswith("error"), 30)
+    app.wait_text("7 photos")

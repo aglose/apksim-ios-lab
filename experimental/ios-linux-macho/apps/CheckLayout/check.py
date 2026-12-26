@@ -1,4 +1,5 @@
 EXITS = 0
+GAPS = {"a layout that never settles (setNeedsLayout from its own layoutSubviews)"}
 
 
 def check(app):

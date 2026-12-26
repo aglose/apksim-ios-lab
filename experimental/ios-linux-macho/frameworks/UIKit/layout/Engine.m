@@ -341,6 +341,12 @@ static void relation_terms(Build *b, const Relation *r, Expr *e) {
   if (way < 0) part(b, holder, axis + 2, by, e);
 }
 
+// Where the visible part of a scroll view begins in its content, which is what the places in it count from.
+static double seen_from(UIView *view, int axis) {
+  if (![view isKindOfClass:[UIScrollView class]]) return 0;
+  apx_state(view)->offsetUsed = YES;
+  return axis ? view.bounds.origin.y : view.bounds.origin.x;
+}
 // The variables of one item along an axis, in terms of its parent's (made before it).
 static void item_variables(Build *b, int index, int axis, LSolver *s) {
   Item *it = &b->items[index];
@@ -379,10 +385,10 @@ static void item_variables(Build *b, int index, int axis, LSolver *s) {
       it->v[size] = ls_var(s, 1);
       return;
     case ApxGuideFrame:
-      apx_state(view)->frameGuideUsed = YES;
-      before = axis ? view.bounds.origin.y : view.bounds.origin.x;
+      before = seen_from(view, axis);
       after = -before;
       break;
+    // These are parts of what is seen of a scroll view: what is tied to them stays while the content goes by.
     case ApxGuideMargins: case ApxGuideReadable: case ApxGuideSafeArea: {
       UIEdgeInsets m = g->_kind == ApxGuideSafeArea ? view.safeAreaInsets : view.layoutMargins;
       apx_state(view)->insetsUsed = YES;
@@ -393,6 +399,8 @@ static void item_variables(Build *b, int index, int axis, LSolver *s) {
         if (extra > 0) before += extra, after += extra;
         b->readable = YES;
       }
+      double by = seen_from(view, axis);
+      before += by, after -= by;
       break;
     }
     case ApxGuideKeyboard:
@@ -406,9 +414,12 @@ static void item_variables(Build *b, int index, int axis, LSolver *s) {
         Expr e = {.n = 0, .c = 0};
         part(b, index, pos, 1, &e), part(b, index, size, 1, &e), part(b, it->parent, pos, -1, &e);
         part(b, it->parent, size, -1, &e);
+        e.c -= seen_from(view, axis);
         ls_add(s, e.t, e.n, e.c, L_EQ, L_REQUIRED, -1);
         return;
       }
+      before = seen_from(view, axis);
+      after = -before;
       break;
   }
   it->v[pos] = p->v[pos];
@@ -503,8 +514,33 @@ static LSolver *solve_axes(Build *b, int axes, BOOL report) {
       }
     }
   }
+  // A view that lays out its own content says how large that is; what is tied to its edges follows.
+  for (int i = 0; i < b->n; i++) {
+    Item *it = &b->items[i];
+    if (!it->guide || ((UILayoutGuide *)it->obj)->_kind != ApxGuideContent) continue;
+    UIScrollView *view = (UIScrollView *)((UILayoutGuide *)it->obj)->_owner;
+    if (![view _apxSizesOwnContent]) continue;
+    CGSize z = view.contentSize;
+    for (int axis = 0; axis < 2; axis++) {
+      LTerm t = {it->v[axis + 2], 1};
+      if (axes & 1 << axis) ls_add(s, &t, 1, -(axis ? z.height : z.width), L_EQ, 999, -4);
+    }
+  }
   ls_solve(s);
   if (b->open) return s;
+  // An edge of the content that nothing moves away from the start is where the app set it.
+  for (int axis = 0; axis < 2; axis++) {
+    if (!(axes & 1 << axis)) continue;
+    for (int i = 0; i < b->n; i++) {
+      Item *it = &b->items[i];
+      if (!it->guide || ((UILayoutGuide *)it->obj)->_kind != ApxGuideContent || ls_value(s, it->v[axis + 2]) > 1e-6) continue;
+      UIScrollView *view = (UIScrollView *)((UILayoutGuide *)it->obj)->_owner;
+      LTerm t = {it->v[axis + 2], 1};
+      ls_add(s, &t, 1, -(axis ? view.contentSize.height : view.contentSize.width), L_EQ, 0.001, -4);
+      ls_solve(s);
+      apx_state(view)->contentOpen = YES;
+    }
+  }
   // Positions nothing determines: at the superview's origin.
   for (int axis = 0; axis < 2; axis++) {
     if (!(axes & 1 << axis)) continue;
@@ -805,7 +841,7 @@ void apx_layout_subviews(UIView *view) {
   if (state->content && state->content->_solution == e->solution) {
     UIScrollView *scroll = (UIScrollView *)view;
     CGSize size = CGSizeMake(apx_pixel(state->content->_rect[2]), apx_pixel(state->content->_rect[3]));
-    if (!CGSizeEqualToSize(size, scroll.contentSize)) scroll.contentSize = size;
+    if (![scroll _apxSizesOwnContent] && !CGSizeEqualToSize(size, scroll.contentSize)) scroll.contentSize = size;
   }
   for (UIView *sub in view.subviews) {
     ApxLayoutState *s = sub._apxLayout;
@@ -869,7 +905,7 @@ void apx_layout_geometry_changed(UIView *view) {
     s->engine->dirty = YES;
     [view setNeedsLayout];
   }
-  if (s->frameGuideUsed) apx_invalidate_content(view);
+  if (s->offsetUsed) apx_invalidate_content(view);
   if (applying == view || !s->translates || !s->solution) return;
   UIView *up = view.superview;
   if (!up) return;
@@ -877,6 +913,12 @@ void apx_layout_geometry_changed(UIView *view) {
   if (!outer || outer->dirty || s->solution != outer->solution) return;
   CGPoint center;
   if (!placed_at(view, target_frame(view, s, up, outer->host), &center)) apx_invalidate_content(up);
+}
+
+// The content's size was set by the app, or by the view itself.
+void apx_layout_content_size_changed(UIScrollView *view) {
+  ApxLayoutState *s = view._apxLayout;
+  if (s && s->content && s->content->_solution && (s->contentOpen || [view _apxSizesOwnContent])) apx_invalidate_content(view);
 }
 
 void apx_layout_direction_changed(UIView *view) {

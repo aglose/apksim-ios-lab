@@ -122,6 +122,54 @@ static void buttons(void) {
   SAME(f.configuration.title, @"Filled", "the configuration comes back");
 }
 
+static UIImageView *showing(UIImage *image, UIView *v) {
+  if ([v isKindOfClass:[UIImageView class]] && ((UIImageView *)v).image == image) return (UIImageView *)v;
+  for (UIView *s in v.subviews) {
+    UIImageView *found = showing(image, s);
+    if (found) return found;
+  }
+  return nil;
+}
+// The same background behind whatever can have one.
+static void backgrounds(void) {
+  UIImage *picture = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(8, 4)] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+    [UIColor.redColor setFill];
+    UIRectFill(CGRectMake(0, 0, 8, 4));
+  }];
+  UIBackgroundConfiguration *b = [UIBackgroundConfiguration clearConfiguration];
+  CHECK(b.imageContentMode == UIViewContentModeScaleToFill, "a background's picture fills it", "%d", (int)b.imageContentMode);
+  b.image = picture;
+  b.imageContentMode = UIViewContentModeScaleAspectFit;
+  UIView *custom = b.customView = [[UIView alloc] init];
+  b.visualEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleLight];
+  UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+  UITableViewCell *row = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+  UICollectionViewCell *cell = [[UICollectionViewCell alloc] init];
+  UIContentUnavailableConfiguration *page = [UIContentUnavailableConfiguration emptyConfiguration];
+  page.background = b;
+  UIContentUnavailableView *none = [[UIContentUnavailableView alloc]
+      initWithConfiguration:[UIContentUnavailableConfiguration emptyConfiguration]];
+  for (UIView *v in @[ button, row, cell, none ]) {
+    const char *name = class_getName(v.class);
+    v.frame = CGRectMake(0, 0, 60, 40);
+    UIButtonConfiguration *k = [UIButtonConfiguration plainButtonConfiguration];
+    k.background = b;
+    if (v == button) button.configuration = k;
+    if (v == row) row.backgroundConfiguration = b;
+    if (v == cell) cell.backgroundConfiguration = b;
+    if (v == none) none.configuration = page;
+    [v layoutIfNeeded];
+    UIImageView *shown = showing(picture, v);
+    CHECK(shown && CGSizeEqualToSize(shown.bounds.size, v.bounds.size) && shown.contentMode == b.imageContentMode, name, "its background's picture: %s",
+          shown.description.UTF8String ?: "none");
+    CHECK([custom isDescendantOfView:v] && CGSizeEqualToSize(custom.bounds.size, v.bounds.size), name, "its background's view: %s", custom.description.UTF8String);
+    CHECK([shown.superview.subviews.firstObject isKindOfClass:[UIVisualEffectView class]], name, "its background has no effect");
+    [custom removeFromSuperview];
+  }
+  button.configuration = [UIButtonConfiguration plainButtonConfiguration];
+  CHECK(!showing(picture, button), "a background without a picture", "still there");
+}
+
 @interface FieldLog : NSObject <UITextFieldDelegate>
 @property(nonatomic, strong) NSMutableArray *log;
 @end
@@ -637,6 +685,7 @@ void controls(UIWindow *w) {
   buttons();
   fields(w);
   labels();
+  backgrounds();
   frames(w);
   contents();
   skins(w);

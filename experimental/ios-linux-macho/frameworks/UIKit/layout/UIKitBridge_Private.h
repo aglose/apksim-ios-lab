@@ -14,6 +14,9 @@
 // safeAreaInsetsDidChange and apx_layout_insets_changed where it differs.
 - (void)_apxInvalidateSafeArea;
 @end
+@interface UIScrollView (ApxBridge)
+- (BOOL)_apxSizesOwnContent;  // tables, collections and text: what is tied to their edges does not size their content
+@end
 @interface UIControl (ApxBridge)
 // YES when a tap is what the control is there for: the tap recognizers of the views around it leave it alone. The kit's
 // buttons and text fields say so; an app's own subclass of UIControl does not, and there the recognizer gets the tap.
@@ -44,6 +47,7 @@ void apx_layout_direction_changed(UIView *view);  // its constraints count from 
 void apx_layout_geometry_changed(UIView *view);
 // safeAreaInsets or layoutMargins changed.
 void apx_layout_insets_changed(UIView *view);
+void apx_layout_content_size_changed(UIScrollView *view);
 // Before view leaves its superview (also when it moves to another one), while the superview link is still there.
 void apx_layout_will_remove(UIView *view);
 // After view got a new superview.
