@@ -114,7 +114,9 @@ and the smallest, first in line, would hold up the rest. A blocking `flock` as t
 was tried first: on macOS a process that releases and asks again often passes those already waiting (one ran four times
 in a row past five waiters), hence the tickets; the price is that the first in line looks every 50 ms (~1% of a core).
 Never `take()` while holding a slot. `scripts/capacity-check.py` (CI) checks all of it without a JVM, and
-`instrument-check.py`'s `auto-*` and `jobs-*` scenarios its use.
+`instrument-check.py`'s `auto-*` and `jobs-*` scenarios its use. In `jobs-shards` the first stand-in waits up to
+10 s for the second to start, so interpreter startup alone cannot serialize the three short shards on a busy runner.
+The check still requires exactly two busy processes at peak and at least 50 ms of waiting for a slot.
 
 Remembered times (`scripts/suitetimes.py`; docs/parallel.md "Remembered times"): `remember()` adds a run's times to
 `STATE/timings/TESTPACKAGE-HASH.times.json` just before `what_bounded`, and `recalled()` gives them to `workers.plan`

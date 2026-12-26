@@ -192,6 +192,14 @@ def fake_run(args, e, sc, state, worker=False):
     with open(os.path.join(state, "calls"), "a") as f:
         f.write(f"{'list' if e.get('log') == 'true' else 'run'} {longest}\n")
     calls = sum(1 for line in open(os.path.join(state, "calls")) if line.startswith("run"))
+    if sc == "jobs-shards" and calls == 1:
+        # A shard can finish before the next Python interpreter starts on a busy runner. Hold the
+        # first slot until a second shard starts. The third must still wait for a slot to free up.
+        deadline = time.monotonic() + 10
+        while most_busy(os.environ["CHECK_BUSY"]) < JOBS[sc]:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("no second shard started within 10 s")
+            time.sleep(0.01)
     big = sc in ("big", "non-ascii", "balanced-big")
     pre = "com.example.averylongpackagenamefortheargumentlimit.feature." if big else "p."
     if sc == "non-ascii":  # 200 CJK characters a class name: ~60k characters for 299 classes, but ~180k bytes
