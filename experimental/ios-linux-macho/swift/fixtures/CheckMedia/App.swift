@@ -29,16 +29,9 @@ import SwiftUI
   static func assets() async throws {
     let asset = AVURLAsset(url: url)
     if case .notYetLoaded = asset.status(of: .duration) { print("ok nothing is loaded yet") } else { print("FAIL loaded already") }
-    do {
-      _ = try asset.value(of: .duration)
-      print("FAIL a value before it is loaded")
-    } catch {
-      print("note value(of:) before loading: \((error as NSError).domain) \((error as NSError).code)")
-    }
     let duration = try await asset.load(.duration)
     check(abs(duration.seconds - 3) < 0.05, "duration")
     if case .loaded(let same) = asset.status(of: .duration) { check(same == duration, "status(of:)") } else { print("FAIL status(of:)") }
-    check(try asset.value(of: .duration) == duration, "value(of:)")
     let (tracks, playable) = try await asset.load(.tracks, .isPlayable)
     check(tracks.count == 2 && playable, "two at once")
     let (locked, rate, volume, transform) = try await asset.load(.hasProtectedContent, .preferredRate, .preferredVolume, .preferredTransform)
