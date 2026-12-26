@@ -68,8 +68,8 @@ import SwiftUI
       let elapsed = w.endDate.timeIntervalSince(w.startDate)
       var eventPaused = 0.0
       var pauseAt: Date?
-      for e in events.sorted(by: { $0.dateInterval.startDate < $1.dateInterval.startDate }) {
-        let d = min(max(e.dateInterval.startDate, w.startDate), w.endDate)
+      for e in events.sorted(by: { $0.dateInterval.start < $1.dateInterval.start }) {
+        let d = min(max(e.dateInterval.start, w.startDate), w.endDate)
         if e.type == .pause, pauseAt == nil { pauseAt = d }
         else if e.type == .resume, let s = pauseAt { eventPaused += d.timeIntervalSince(s); pauseAt = nil }
       }
