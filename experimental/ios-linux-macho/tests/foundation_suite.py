@@ -96,13 +96,10 @@ enum Issue {
 extension String {
     var lastPathComponent: String { (self as NSString).lastPathComponent }
     var pathExtension: String { (self as NSString).pathExtension }
-    var pathComponents: [String] { (self as NSString).pathComponents }
     var standardizingPath: String { (self as NSString).standardizingPath }
     static var temporaryDirectoryPath: String { NSTemporaryDirectory() }
     func deletingLastPathComponent() -> String { (self as NSString).deletingLastPathComponent }
-    func deletingPathExtension() -> String { (self as NSString).deletingPathExtension }
     func appendingPathComponent(_ s: String) -> String { (self as NSString).appendingPathComponent(s) }
-    func appendingPathExtension(_ s: String) -> String { (self as NSString).appendingPathExtension(s) ?? self }
     func withFileSystemRepresentation<R>(_ body: (UnsafePointer<CChar>?) throws -> R) rethrows -> R { try body((self as NSString).fileSystemRepresentation) }
 }
 extension Duration {
@@ -289,7 +286,7 @@ class Suite:
                 raise Unbuilt("; ".join(said[:2]) if left else "no tests")
             tail = [a[1] for _, a in kept] + ["nonisolated(unsafe) let allTests: [(String, () async throws -> Void)] = ["] + [a[2] for _, a in kept] + ["]"]
             main = self.build.write(work / path.name, "\n".join(lines + tail) + "\n")
-            rc, out = b.run([self.build.tools / "bin" / "swift-frontend", "-frontend", "-c", "-Onone", "-wmo", "-module-name", "TestHost", "-swift-version", "5", "-enable-objc-interop",
+            rc, out = b.run([self.build.tools / "bin" / "swift-frontend", "-frontend", "-c", "-Onone", "-wmo", "-module-name", "TestHost", "-package-name", "Foundation", "-swift-version", "5", "-enable-objc-interop",
                              *self.build.where(), "-I", swift.MODULES, "-I", swift.OUT / "macros", "-import-module", "FoundationEssentials", "-I", self.build.shims, "-runtime-compatibility-version", "none",
                              "-disable-autolinking-runtime-compatibility-dynamic-replacements", "-disable-autolinking-runtime-compatibility-concurrency", *self.flags, "-o", obj, main, *shared])
             if not rc:

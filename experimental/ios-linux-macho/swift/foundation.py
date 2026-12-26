@@ -133,8 +133,10 @@ def build(b):
     shims = b.part("swift-foundation") / "Sources" / "_FoundationCShims"
     native = ["-target", swift.TARGET, "-O2", "-g0", "-fblocks", "-fobjc-arc", "-isysroot", swift.b.SDK.parent, "-isystem", swift.b.SDK,
               "-I", OURS / "private", "-I", shims / "include", "-Wall", "-Wno-unguarded-availability", "-Wno-objc-protocol-method-implementation", "-Wno-objc-designated-initializers"]
+    # On an incremental build the previous dylib is on the search path.
+    # Ignore the module’s own autolink directive to avoid a self-dependency.
     b.link("swiftFoundation", [obj, *b.native("Foundation", [OURS / "Support.m", *sorted(shims.glob("*.c"))], (), native), *hidden], ["swiftCore"],
-           options=["-unexported_symbol", "_$s19CollectionsInternal*"])
+           options=["--ignore-auto-link-option=-lswiftFoundation", "-unexported_symbol", "_$s19CollectionsInternal*"])
     # Another name for the module, for what the compiler for Linux makes of #Predicate. Nothing links its object.
     b.swift("FoundationEssentials", "swiftFoundation", [b.write(swift.GEN / "Foundation" / "Other" / "FoundationEssentials.swift", "@_exported import Foundation\n")],
             stdlib=False, plain=True, folder=swift.OUT / "macros")  # not with the others: swift-foundation asks whether there is such a module

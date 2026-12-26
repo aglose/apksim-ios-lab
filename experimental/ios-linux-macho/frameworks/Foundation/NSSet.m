@@ -230,7 +230,11 @@ STORED
 }
 - (void)enumerateObjectsUsingBlock:(void(NS_NOESCAPE ^)(id, BOOL *))block {
   BOOL stop = NO;
-  for (id o in self) { block(o, &stop); if (stop) break; }
+  // A subclass can supply an autoreleased enumerator which owns all its
+  // elements. Keep it through the traversal, including early exit, then drain it.
+  @autoreleasepool {
+    for (id o in self) { block(o, &stop); if (stop) break; }
+  }
 }
 - (void)enumerateObjectsWithOptions:(NSEnumerationOptions)opts usingBlock:(void(NS_NOESCAPE ^)(id, BOOL *))block {
   [self enumerateObjectsUsingBlock:block];

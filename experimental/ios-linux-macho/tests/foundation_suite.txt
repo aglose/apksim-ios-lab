@@ -4,21 +4,14 @@
 AttributedStringCOWTests the file is about what the module has for itself (when storage is shared)
 BufferViewTests the file is about what the module has for itself (BufferView)
 BuiltInUnicodeScalarSetTests the file is about what the module has for itself (BuiltInUnicodeScalarSet)
-BinaryInteger+FormatStyleTests the file is about what the module has for itself (digits of numbers given as words)
 GregorianCalendarTests the file is about what the module has for itself (_CalendarGregorian)
-LockedStateTests the file is about what the module has for itself (LockedState)
 URLTemplate_ExpressionTests the file is about what the module has for itself (URL.Template.Expression)
 URLTemplate_PercentEncodingTests the file is about what the module has for itself
 URLTemplate_ValueTests the file is about what the module has for itself
 DurationExtensionTests the file is about what the module has for itself
-FormatterCacheTests the file is about what the module has for itself
 ICUPatternGeneratorTests the file is about what the module has for itself
 NumberFormatStyleICUSkeletonTests the file is about what the module has for itself (skeletons for ICU)
 GegorianCalendarInternationalizationTests the file is about what the module has for itself (_CalendarGregorian against ICU's)
-StringTests/StringTests.testAppendingPathExtension of the module's own function, which keeps a slash at the end; NSString's stands in for it
-StringTests/StringTests.testDeletingPathExtenstion of the module's own function, which keeps a slash at the end; NSString's stands in for it
-StringTests/StringTests.testPathComponents of the module's own function, "//" has two parts there; NSString's stands in for it
-StringTests/StringTests.init_contentsOf_usedEncoding there are no tables for NeXTSTEP's encoding and ISO 2022-JP: a gap says so
 CalendarTests/CalendarTests.test_isRepeatedDayProperty the open ICU does not know repeated days (swift-foundation-icu issue 62)
 CalendarTests/CalendarTests.test_isRepeatedDay_nextDate_YMD_strict the same
 CalendarTests/CalendarTests.test_isRepeatedDay_nextDate_MD_strict the same
@@ -88,11 +81,7 @@ unbuilt ProcessInfoTests/ProcessInfoTests.thermalPowerState cannot find '_NSSwif
 unbuilt PropertyListEncoderTests/PropertyListEncoderTests.decodeIfPresent cannot find 'DecodeIfPresentAllTypes' in scope
 unbuilt PropertyListEncoderTests/PropertyListEncoderTests.realEncodeRemoveZeroSuffix cannot find '_XMLPlistEncodingFormat' in scope
 unbuilt PropertyListEncoderTests/PropertyListEncoderTests.encodingConflictedTypeNestedContainersWithTheSameTopLevelKey value of type 'PropertyListEncoderTests' has no member 'encodingConflictedTypeNestedContainersWithTheSameTopLevelKey'
-unbuilt SortComparatorTests/SortComparatorTests.anySortComparatorEquality cannot find 'AnySortComparator' in scope
-unbuilt StringTests/StringTests.testTrimmingWhitespace '_trimmingWhitespace' is inaccessible due to 'package' protection level
 unbuilt StringTests/StringTests.testTrimmingCharactersWithPredicate '_trimmingCharacters' is inaccessible due to 'internal' protection level
-unbuilt StringTests/StringTests.testTryFromUTF16 no exact matches in call to initializer
-unbuilt StringTests/StringTests.testTryFromUTF16_roundtrip no exact matches in call to initializer
 unbuilt StringTests/StringTests.testRangeRegexB '_range' is inaccessible due to 'internal' protection level
 unbuilt StringTests/StringTests.testParagraphLineRangeOfSeparator '_paragraphBounds' is inaccessible due to 'internal' protection level
 unbuilt StringTests/StringTests.testAlmostMatchingSeparator '_lineBounds' is inaccessible due to 'internal' protection level
@@ -108,9 +97,6 @@ unbuilt StringTests/StringTestsStdlib.localizedCaseInsensitiveContains extra arg
 unbuilt StringTests/StringTestsStdlib.localizedStandardContains extra argument 'locale' in call
 unbuilt StringTests/StringTestsStdlib.localizedStandardRange extra argument 'locale' in call
 unbuilt StringTests/StringTestsStdlib.applyingTransform type 'StringTransform' has no member 'latinToHiragana'
-unbuilt StringTests/StringTests.testRangeOfString cannot find '_testRangeOfString' in scope
-unbuilt StringTests/StringTests.testRangeOfString_graphemeCluster cannot find '_testRangeOfString' in scope
-unbuilt StringTests/StringTests.testRangeOfString_lineSeparator cannot find '_testRangeOfString' in scope
 unbuilt URLTemplate_TemplateTests/TemplateTests.literals cannot find 'assertReplacing' in scope
 unbuilt URLTemplate_TemplateTests/TemplateTests.separators cannot find 'assertReplacing' in scope
 unbuilt URLTemplate_TemplateTests/TemplateTests.simpleStringExpansion cannot find 'assertReplacing' in scope
@@ -131,9 +117,6 @@ unbuilt URLTests/URLTests.appendingToEmptyPath cannot find 'checkBehavior' in sc
 unbuilt URLTests/URLTests.pathExtensions cannot find 'checkBehavior' in scope
 unbuilt URLTests/URLTests.deletingLastPathComponent cannot find 'checkBehavior' in scope
 unbuilt CalendarTests/CalendarTests.localeIsCached '_locale' is inaccessible due to 'internal' protection level
-unbuilt CalendarTests/CalendarTests.addingDeprecatedWeek 'week' is inaccessible due to 'package' protection level
-unbuilt CalendarTests/CalendarTests.firstWeekday extra argument 'preferences' in call
-unbuilt CalendarTests/CalendarTests.minDaysInFirstWeek extra argument 'preferences' in call
 unbuilt CalendarTests/GregorianCalendarCompatibilityTests.dateFromComponentsCompatibility cannot find '_CalendarICU' in scope
 unbuilt CalendarTests/GregorianCalendarCompatibilityTests.dateFromComponentsCompatibilityCustom cannot find type '_CalendarICU' in scope
 unbuilt CalendarTests/GregorianCalendarCompatibilityTests.dateFromComponentsCompatibility_DaylightSavingTimeZone cannot find '_CalendarICU' in scope
@@ -171,16 +154,13 @@ unbuilt DateFormatStyleTests/DateFormatStyleTests.customParsing 'rawFormat' is i
 unbuilt DateFormatStyleTests/DateFormatStyleTests.parsingThrows cannot convert value of type 'String' to expected argument type 'Date.FormatString'
 unbuilt DateFormatStyleTests/DateFormatStyleTests.createFormatStyleMultithread cannot find 'ICUDateFormatter' in scope
 unbuilt DateFormatStyleTests/DateFormatStyleTests.createPatternMultithread extra arguments at positions #1, #2, #3 in call
-unbuilt DateFormatStyleTests/TestDateStyleDiscreteConformance.basics 'nextDown' is inaccessible due to 'package' protection level
 unbuilt DateFormatStyleTests/DateFormatStyleTests.formattingWithHourCycleOverrides 'localeAsIfCurrent' is inaccessible due to 'internal' protection level
 unbuilt DateFormatStyleTests/DateFormatStyleTests.nsICUDateFormatterCache cannot find 'LocalePreferences' in scope
 unbuilt DateFormatStyleTests/DateFormatStyleTests.formattingWithPrefsOverride 'localeAsIfCurrent' is inaccessible due to 'internal' protection level
 unbuilt DateFormatStyleTests/DateFormatStyleTests.formattingWithPrefsOverride_firstweekday 'localeAsIfCurrent' is inaccessible due to 'internal' protection level
 unbuilt DateFormatStyleTests/DateFormatStyleTests.encodingDecodingWithPrefsOverride 'localeAsIfCurrent' is inaccessible due to 'internal' protection level
 unbuilt DateFormatStyleTests/DateFormatStyleTests.conversationalDayPeriodsOverride 'localeAsIfCurrent' is inaccessible due to 'internal' protection level
-unbuilt DateFormatStyleTests/TestDateVerbatimStyleDiscreteConformance.examples 'nextDown' is inaccessible due to 'package' protection level
 unbuilt DateFormatStyleTests/DateAttributedFormatStyleTests.formattingWithPrefsOverride 'localeAsIfCurrent' is inaccessible due to 'internal' protection level
-unbuilt DateFormatStyleTests/MatchConsumerAndSearcherTests.matchPartialRangesFromBeginning '_range' is inaccessible due to 'package' protection level
 unbuilt DateIntervalFormatStyleTests/DateIntervalFormatStyleTests.forcedHourCycle value of type 'DateIntervalFormatStyleTests' has no member 'forcedHourCycle'
 unbuilt DateIntervalFormatStyleTests/DateIntervalFormatStyleTests.testAutoupdatingCurrentChangesFormatResults cannot find 'LocalePreferences' in scope
 unbuilt DateRelativeFormatStyleTests/DateRelativeFormatStyleTests.namedStyleRounding '_format' is inaccessible due to 'internal' protection level
@@ -188,13 +168,10 @@ unbuilt DateRelativeFormatStyleTests/DateRelativeFormatStyleTests.numericStyleRo
 unbuilt DateRelativeFormatStyleTests/DateRelativeFormatStyleTests.autoupdatingCurrentChangesFormatResults cannot find 'LocalePreferences' in scope
 unbuilt DateRelativeFormatStyleTests/DateRelativeFormatStyleTests.allowedFieldsNamed '_format' is inaccessible due to 'internal' protection level
 unbuilt DateRelativeFormatStyleTests/DateRelativeFormatStyleTests.allowedFieldsNumeric '_format' is inaccessible due to 'internal' protection level
-unbuilt DateRelativeFormatStyleTests/TestDateAnchoredRelativeDiscreteConformance.examples 'nextDown' is inaccessible due to 'package' protection level
 unbuilt DateRelativeFormatStyleTests/TestDateAnchoredRelativeDiscreteConformance.randomSamples value of type 'TestDateAnchoredRelativeDiscreteConformance' has no member 'randomSamples'
-unbuilt DurationTimeFormatStyleTests/TestDurationTimeDiscreteConformance.basics 'nextDown' is inaccessible due to 'package' protection level
 unbuilt DurationTimeFormatStyleTests/TestDurationTimeDiscreteConformance.randomSamples cannot find 'verifyDiscreteFormatStyleConformance' in scope
 unbuilt DurationTimeFormatStyleTests/DurationToMeasurementAdditionTests.durationToMeasurements cannot find 'assertEqualDurationUnitValues' in scope
 unbuilt DurationTimeFormatStyleTests/DurationToMeasurementAdditionTests.durationRounding cannot find 'assertEqualDurationUnitValues' in scope
-unbuilt DurationUnitsFormatStyleTests/TestDurationUnitsDiscreteConformance.basics 'nextDown' is inaccessible due to 'package' protection level
 unbuilt DurationUnitsFormatStyleTests/TestDurationUnitsDiscreteConformance.evaluation value of type 'Duration' has no member 'symmetricRange'
 unbuilt DurationUnitsFormatStyleTests/DurationUnitsFormatStyleTests.maximumUnitCounts cannot find 'assertEqual' in scope
 unbuilt DurationUnitsFormatStyleTests/DurationUnitsFormatStyleTests.rounding cannot find 'assertEqual' in scope
@@ -215,14 +192,9 @@ unbuilt NumberFormatStyleTests/IntegerFormatStyleExhaustiveTests.plainStyle_comp
 unbuilt NumberFormatStyleTests/IntegerFormatStyleExhaustiveTests.equivalentStyles value of type 'IntegerFormatStyle<Int>' has no member 'debugDescription'
 unbuilt NumberParseStrategyTests/NumberParseStrategyTests.decimalParseStrategy incorrect argument label in call (have 'formatStyle:lenient:', expected 'format:lenient:')
 unbuilt NumberParseStrategyTests/NumberParseStrategyTests.decimalParseStrategy_Currency incorrect argument label in call (have 'formatStyle:lenient:', expected 'format:lenient:')
-unbuilt LocaleComponentsTests/LocaleComponentsTests.internalIdentifier 'icuIdentifier' is inaccessible due to 'package' protection level
-unbuilt LocaleComponentsTests/LocaleComponentsTests.creation_identifier 'icuIdentifier' is inaccessible due to 'package' protection level
 unbuilt LocaleComponentsTests/LocaleComponentsTests.userPreferenceOverride 'LocalePreferences' initializer is inaccessible due to 'package' protection level
 unbuilt LocaleComponentsTests/LocaleComponentsTests.userPreferenceOverrideRoundtrip 'localeAsIfCurrent' is inaccessible due to 'internal' protection level
-unbuilt LocaleComponentsTests/LocaleCodableTests.compatibilityCoding '_normalizedIdentifier' is inaccessible due to 'package' protection level
-unbuilt LocaleLanguageTests/LocaleLanguageComponentsTests.internalIdentifier 'identifier' is inaccessible due to 'package' protection level
 unbuilt LocaleTests/LocaleTests.identifierWithCalendar 'localeIdentifierWithCalendar' is inaccessible due to 'internal' protection level
-unbuilt LocaleTests/LocaleTests.identifierTypesFromComponents 'latn' is inaccessible due to 'package' protection level
 unbuilt LocaleTests/LocaleTests.identifierFromAnyComponents cannot call value of non-function type 'String'
 unbuilt LocaleTests/LocaleTests.identifierCapturingPreferences cannot find 'LocalePreferences' in scope
 unbuilt LocaleTests/LocalePropertiesTests.userPreferenceOverride_hourCycle 'LocalePreferences' initializer is inaccessible due to 'package' protection level
@@ -243,3 +215,5 @@ unbuilt TimeZoneTests/TimeZoneGMTTests.abbreviated cannot call value of non-func
 unbuilt TimeZoneTests/TimeZoneICUTests.timeZoneOffset cannot find '_TimeZoneICU' in scope
 unbuilt TimeZoneTests/TimeZoneBridgingTests.customNSTimeZone cannot find 'customTimeZone' in scope
 unbuilt TimeZoneTests/TimeZoneBridgingTests.customNSTimeZoneAsDefault cannot find 'setCustomTimeZoneAsDefault' in scope
+unbuilt BinaryInteger+FormatStyleTests/BinaryIntegerFormatStyleTests.numericStringRepresentation_largeIntegers value of type 'BinaryIntegerFormatStyleTests' has no member 'numericStringRepresentation_largeIntegers'
+unbuilt BinaryInteger+FormatStyleTests/BinaryIntegerFormatStyleTests.numericStringRepresentation_arbitraryPrecisionIntegers value of type 'BinaryIntegerFormatStyleTests' has no member 'numericStringRepresentation_largeIntegers'

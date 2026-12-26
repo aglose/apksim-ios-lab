@@ -5,6 +5,10 @@ struct Plain: Equatable { var x = 1 }
 
 func checkBridging() throws {
   let text: NSString = "héllo"; expect(text as String, "héllo"); expect(("wörld" as NSString).length, 5); expect(text.appending("!"), "héllo!")
+  let short = NSString(data: Data([97, 0, 98]), encoding: String.Encoding.utf8.rawValue)!
+  let small = short as String
+  expect(Array(small.utf8), [97, 0, 98])
+  expect((small as NSString) === short, true)
   let long = String(repeating: "abc", count: 1000); expect((long as NSString).length, 3000); expect((long as NSString) as String, long)
   let list = [1, 2, 3] as NSArray; expect(list.count, 3); expect(list as? [Int], [1, 2, 3]); expectNil(list as? [String]); expect(list[1] as? Int, 2)
   expect(list.map { $0 as! Int }, [1, 2, 3])

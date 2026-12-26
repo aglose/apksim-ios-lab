@@ -2,17 +2,11 @@
 # has to go from here.
 # Foundation.
 test/stdlib/NSSetAPI.swift expects the order in which Apple's NSSet happens to have four strings
-test/stdlib/StringDeconstruction.swift expects a short NSString without a buffer (a tagged pointer), which does not exist here
 test/stdlib/CodableTests.swift expects that the two tests of Measurement crash, as they do with Apple's NSDimension; here they do not
-validation-test/stdlib/Set.swift expects that the enumerator of an NSSet of its own is let go of at once (ImmutableSetIsCopied); here it waits for the pool
 # The runner.
-test/stdlib/Error.swift expects what iOS 18 does with a typed error; the runner says that it is iOS 17
 test/stdlib/InputStream.swift.gyb writes to the standard input of a second process, which an app cannot start
-validation-test/stdlib/Unicode.swift.gyb expects no C string from a CFString over bytes that it was not to copy; here it has one, a copy
 # The compiler.
 validation-test/stdlib/ArrayTrapsObjC.swift expects a crash for a wrong element also with -O; the library's variant for classes, which the compiler then calls, does not look
-# The test.
-test/Interpreter/opaque_return_type_protocol_ext.swift has a CHECK line that Python does not take as a pattern
 # Not built: what the compiler or the linker says.
 unbuilt test/Interpreter/NewtypeLeak.swift use of '@import' when modules are disabled
 unbuilt test/Interpreter/SDK/GLKit.swift no such module 'GLKit'

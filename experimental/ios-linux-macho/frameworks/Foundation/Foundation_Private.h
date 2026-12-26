@@ -39,6 +39,7 @@ FOUNDATION_EXPORT void APXBufRange(APXBuf *b, NSString *s, NSRange r);
 FOUNDATION_EXPORT NSString *APXBufString(APXBuf *b);  // autoreleased, immutable
 FOUNDATION_EXPORT void APXBufFree(APXBuf *b);
 FOUNDATION_EXPORT NSString *APXStringASCII(const char *s, NSUInteger n);  // autoreleased; ASCII bytes only
+FOUNDATION_EXPORT NSString *APXCreateWideString(const uint16_t *s, NSUInteger n) NS_RETURNS_RETAINED;
 FOUNDATION_EXPORT NSString *APXStringUTF16(const uint16_t *s, NSUInteger n);
 FOUNDATION_EXPORT NSString *_Nullable APXStringUTF8(const char *s, NSUInteger n);  // nil when the bytes are not UTF-8
 // printf with %@ into b. locale nil: no grouping, "." as the decimal separator.

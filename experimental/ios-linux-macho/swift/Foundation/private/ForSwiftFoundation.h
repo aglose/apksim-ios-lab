@@ -5,6 +5,7 @@
 #include <os/log.h>
 #include "CoreFoundation_Private.h"
 NS_ASSUME_NONNULL_BEGIN
+const uint8_t *_Nullable ApxShortASCII(const void *object);
 
 // ---- The classes that swift-foundation's own subclass, to hand its values to Objective-C code ----
 @interface _NSURLBridge : NSURL

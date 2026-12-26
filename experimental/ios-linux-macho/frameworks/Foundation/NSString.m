@@ -202,6 +202,24 @@ static id make(const void *bytes, NSUInteger n, BOOL wide) {
   L(s)->length = n;
   return s;
 }
+// Swift packs these bytes into a small String, losing the object's address.
+// Remember live bridge sources weakly for the trip back. A hash collision
+// can evict an entry but must never substitute a different value. The
+// runtime serializes both weak operations with final release.
+static id short_sources[1024];
+static id *short_source(const uint8_t *p, NSUInteger n) {
+  uint32_t h = 2166136261u;
+  for (NSUInteger i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+  return &short_sources[h % 1024];
+}
+FOUNDATION_EXPORT const uint8_t *ApxShortASCII(const void *object) {
+  if (!object || L(object)->isa != short_class) return NULL;
+  const uint8_t *bytes = L(object)->bytes;
+  objc_storeWeak(short_source(bytes, L(object)->length), (id)object);
+  return bytes;
+}
+// A caller supplying a UTF-16 backing store can need the UTF-16 pointer even for ASCII.
+NSString *APXCreateWideString(const uint16_t *s, NSUInteger n) { return make(s, n, YES); }
 static NSString *make16(const uint16_t *w, NSUInteger n) {
   if (!all_ascii16(w, n)) return make(w, n, YES);
   id s = make(NULL, n, NO);
@@ -415,8 +433,25 @@ static BOOL is_utf16(NSStringEncoding e) {
 static BOOL is_utf32(NSStringEncoding e) {
   return e == NSUTF32StringEncoding || e == NSUTF32BigEndianStringEncoding || e == NSUTF32LittleEndianStringEncoding;
 }
+// Upper half of the NeXTSTEP character set, Unicode mapping 0.1. Zero means undefined.
+// https://www.unicode.org/Public/MAPPINGS/VENDORS/NEXT/NEXTSTEP.TXT
+// SHA-256 5a9d7a625b87aa96e20fd92acc5d1c49076c64db2926e66807aa9bbe73f6f127
+static const uint16_t nextstep[] = {
+  0x00a0, 0x00c0, 0x00c1, 0x00c2, 0x00c3, 0x00c4, 0x00c5, 0x00c7, 0x00c8, 0x00c9, 0x00ca, 0x00cb,
+  0x00cc, 0x00cd, 0x00ce, 0x00cf, 0x00d0, 0x00d1, 0x00d2, 0x00d3, 0x00d4, 0x00d5, 0x00d6, 0x00d9,
+  0x00da, 0x00db, 0x00dc, 0x00dd, 0x00de, 0x00b5, 0x00d7, 0x00f7, 0x00a9, 0x00a1, 0x00a2, 0x00a3,
+  0x2044, 0x00a5, 0x0192, 0x00a7, 0x00a4, 0x2019, 0x201c, 0x00ab, 0x2039, 0x203a, 0xfb01, 0xfb02,
+  0x00ae, 0x2013, 0x2020, 0x2021, 0x00b7, 0x00a6, 0x00b6, 0x2022, 0x201a, 0x201e, 0x201d, 0x00bb,
+  0x2026, 0x2030, 0x00ac, 0x00bf, 0x00b9, 0x02cb, 0x00b4, 0x02c6, 0x02dc, 0x00af, 0x02d8, 0x02d9,
+  0x00a8, 0x00b2, 0x02da, 0x00b8, 0x00b3, 0x02dd, 0x02db, 0x02c7, 0x2014, 0x00b1, 0x00bc, 0x00bd,
+  0x00be, 0x00e0, 0x00e1, 0x00e2, 0x00e3, 0x00e4, 0x00e5, 0x00e7, 0x00e8, 0x00e9, 0x00ea, 0x00eb,
+  0x00ec, 0x00c6, 0x00ed, 0x00aa, 0x00ee, 0x00ef, 0x00f0, 0x00f1, 0x0141, 0x00d8, 0x0152, 0x00ba,
+  0x00f2, 0x00f3, 0x00f4, 0x00f5, 0x00f6, 0x00e6, 0x00f9, 0x00fa, 0x00fb, 0x0131, 0x00fc, 0x00fd,
+  0x0142, 0x00f8, 0x0153, 0x00df, 0x00fe, 0x00ff, 0, 0,
+};
 static const uint16_t *byte_table(NSStringEncoding e) {
   switch (e) {
+    case NSNEXTSTEPStringEncoding: return nextstep;
     case NSMacOSRomanStringEncoding: return uc_macroman;
     case NSWindowsCP1252StringEncoding: return uc_cp1252;
     case NSWindowsCP1250StringEncoding: return uc_cp1250;
@@ -471,9 +506,85 @@ static NSUInteger encode_japanese(uint32_t c, BOOL euc, uint8_t t[2]) {
   }
   return 0;
 }
+// RFC 1468 uses JIS X 0208. CP932 has extra rows and maps six punctuation
+// characters differently. Only the two standard blocks belong on this wire.
+static uint16_t jis0208(unsigned index) {
+  static const uint16_t first[] = {0x301c, 0x2016};
+  if (index == 32 || index == 33) return first[index - 32];
+  if (index == 60) return 0x2212;
+  if (index == 80) return 0xa2;
+  if (index == 81) return 0xa3;
+  if (index == 137) return 0xac;
+  unsigned row = index / 94 + 1;
+  return row <= 8 || (row >= 16 && row <= 84) ? uc_jis[index] : 0;
+}
+enum { JP_ASCII, JP_ROMAN, JP_DOUBLE };
+static BOOL decode_iso2022(APXBuf *b, const uint8_t *s, NSUInteger n) {
+  int mode = JP_ASCII;
+  for (NSUInteger i = 0; i < n; i++) {
+    uint8_t c = s[i];
+    if (c == 0x1b) {
+      if (n - i < 3) return NO;
+      uint8_t a = s[i+1], z = s[i+2];
+      if (a == '(' && (z == 'B' || z == 'J')) mode = z == 'B' ? JP_ASCII : JP_ROMAN;
+      else if (a == '$' && (z == '@' || z == 'B')) mode = JP_DOUBLE;
+      else return NO;
+      i += 2;
+    } else if (mode == JP_DOUBLE) {
+      if (c < 0x21 || c > 0x7e || ++i == n || s[i] < 0x21 || s[i] > 0x7e) return NO;
+      uint16_t u = jis0208((c - 0x21) * 94 + s[i] - 0x21);
+      if (!u) return NO;
+      APXBufChar(b, u);
+    } else {
+      if (c >= 128 || c == 14 || c == 15) return NO;
+      APXBufChar(b, mode == JP_ROMAN && c == '\\' ? 0xa5 : mode == JP_ROMAN && c == '~' ? 0x203e : c);
+    }
+  }
+  return YES;
+}
+// Leave each chunk independently decodable, including when getBytes: runs out of space.
+static NSUInteger encode_iso2022(const APXStr *v, NSUInteger *i, NSUInteger end, BOOL lossy,
+                                 uint8_t *out, NSUInteger max, BOOL *bad) {
+  static const char shifts[][4] = {"\033(B", "\033(J", "\033$B"};
+  int mode = JP_ASCII;
+  NSUInteger used = 0;
+  while (*i < end) {
+    uint16_t c = APXAt(v, *i);
+    uint8_t bytes[2] = {'?', 0};
+    int next = JP_ASCII;
+    if (c < 128 && c != 0x1b && c != 14 && c != 15) bytes[0] = (uint8_t)c;
+    else if (c == 0xa5 || c == 0x203e) {
+      next = JP_ROMAN;
+      bytes[0] = c == 0xa5 ? '\\' : '~';
+    } else {
+      unsigned j = 0;
+      while (j < 84 * 94 && jis0208(j) != c) j++;
+      if (j < 84 * 94) {
+        next = JP_DOUBLE;
+        bytes[0] = 0x21 + j / 94;
+        bytes[1] = 0x21 + j % 94;
+      } else if (!lossy) { *bad = YES; break; }
+    }
+    NSUInteger size = next == JP_DOUBLE ? 2 : 1;
+    if (out && size + (mode != next ? 3 : 0) + (next != JP_ASCII ? 3 : 0) > max - used) break;
+    if (mode != next) {
+      if (out) memcpy(out + used, shifts[next], 3);
+      used += 3;
+      mode = next;
+    }
+    if (out) memcpy(out + used, bytes, size);
+    used += size;
+    (*i)++;
+  }
+  if (mode != JP_ASCII) {
+    if (out) memcpy(out + used, shifts[JP_ASCII], 3);
+    used += 3;
+  }
+  return used;
+}
 static BOOL known_encoding(NSStringEncoding e) {
   if (e == NSASCIIStringEncoding || e == NSNonLossyASCIIStringEncoding || e == NSUTF8StringEncoding ||
-      e == NSISOLatin1StringEncoding || is_utf16(e) || is_utf32(e) || byte_table(e) || is_japanese(e))
+      e == NSISOLatin1StringEncoding || is_utf16(e) || is_utf32(e) || byte_table(e) || is_japanese(e) || e == NSISO2022JPStringEncoding)
     return YES;
   char line[80];
   snprintf(line, sizeof line, "NSString: encoding %#lx", (unsigned long)e);
@@ -513,6 +624,7 @@ static BOOL decode(APXBuf *b, const uint8_t *s, NSUInteger n, NSStringEncoding e
     }
     return n % 4 == 0;
   }
+  if (e == NSISO2022JPStringEncoding) return decode_iso2022(b, s, n);
   if (is_japanese(e)) return decode_japanese(b, s, n, e == NSJapaneseEUCStringEncoding);
   const uint16_t *table = byte_table(e);
   for (NSUInteger i = 0; i < n; i++) {
@@ -531,6 +643,7 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   NSUInteger used = 0;
   const uint16_t *table = byte_table(e);
   *bad = NO;
+  if (e == NSISO2022JPStringEncoding) return encode_iso2022(v, i, end, lossy, out, max, bad);
   while (*i < end) {
     NSUInteger k = 1, n = 1;
     uint8_t t[8];
@@ -626,7 +739,14 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
 // What the Swift library asks of any string: its bytes when they lie in memory as they are, and a string in a pointer.
 - (const char *)_fastCStringContents:(BOOL)nul { return NULL; }
 - (const unichar *)_fastCharacterContents { return NULL; }
-+ (id)newTaggedNSStringWithASCIIBytes_:(const char *)s length_:(NSInteger)n { return nil; }
++ (id)newTaggedNSStringWithASCIIBytes_:(const char *)s length_:(NSInteger)n {
+  const uint8_t *p = (const uint8_t *)s;
+  if (!p || n < 0 || n > SHORT || !all_ascii8(p, n)) return nil;
+  id old = objc_loadWeakRetained(short_source(p, n));
+  if (old && L(old)->length == (NSUInteger)n && !memcmp(L(old)->bytes, p, n)) return old;
+  [old release];
+  return make(p, n, NO);
+}
 + (BOOL)supportsSecureCoding { return YES; }
 - (Class)classForCoder {
   return [self isKindOfClass:[NSMutableString class]] ? [NSMutableString class] : [NSString class];
@@ -656,7 +776,7 @@ static NSUInteger encode(const APXStr *v, NSUInteger *i, NSUInteger end, NSStrin
   return [self initWithBytes:s length:strlen(s) encoding:e];
 }
 - (id)initWithBytes:(const void *)s length:(NSUInteger)n encoding:(NSStringEncoding)e {
-  if (!is_utf16(e) && !is_utf32(e) && known_encoding(e) && all_ascii8(s, n)) return [self apxInitAscii:s length:n];
+  if (e != NSISO2022JPStringEncoding && !is_utf16(e) && !is_utf32(e) && known_encoding(e) && all_ascii8(s, n)) return [self apxInitAscii:s length:n];
   APXBuf b = {0};
   if (!decode(&b, s, n, e)) {
     APXBufFree(&b);
@@ -814,7 +934,7 @@ static NSStringEncoding guess_encoding(NSData *d) {
   if (!known_encoding(e)) return nil;
   APXStr v = APXStrOpen(self);
   NSData *d = nil;
-  if (!v.w && !is_utf16(e) && !is_utf32(e)) {
+  if (!v.w && !is_utf16(e) && !is_utf32(e) && e != NSISO2022JPStringEncoding) {
     d = [NSData dataWithBytes:v.a length:v.n];
   } else {
     NSUInteger i = 0, bom = e == NSUnicodeStringEncoding ? 2 : e == NSUTF32StringEncoding ? 4 : 0;
@@ -835,7 +955,7 @@ static NSStringEncoding guess_encoding(NSData *d) {
   APXStr v = APXStrOpen(self);
   NSUInteger i = 0;
   BOOL bad = !known_encoding(e);
-  if (!bad && v.w) encode(&v, &i, v.n, e, NO, NULL, 0, &bad);
+  if (!bad && (v.w || e == NSISO2022JPStringEncoding)) encode(&v, &i, v.n, e, NO, NULL, 0, &bad);
   APXStrClose(&v);
   return !bad;
 }
@@ -869,13 +989,13 @@ static NSStringEncoding guess_encoding(NSData *d) {
   APXStr v = APXStrOpen(self);
   NSUInteger i = 0, n;
   BOOL bad = NO;
-  if (!v.w && !is_utf16(e) && !is_utf32(e)) n = v.n;
+  if (!v.w && !is_utf16(e) && !is_utf32(e) && e != NSISO2022JPStringEncoding) n = v.n;
   else n = encode(&v, &i, v.n, e, NO, NULL, 0, &bad);
   APXStrClose(&v);
   return bad ? 0 : n;
 }
 - (NSUInteger)maximumLengthOfBytesUsingEncoding:(NSStringEncoding)e {
-  return [self length] * (e == NSUTF8StringEncoding ? 3 : is_utf16(e) ? 2 : is_utf32(e) ? 4 : 1);
+  return [self length] * (e == NSISO2022JPStringEncoding ? 8 : is_japanese(e) ? 2 : e == NSUTF8StringEncoding ? 3 : is_utf16(e) ? 2 : is_utf32(e) ? 4 : 1);
 }
 - (NSStringEncoding)fastestEncoding {
   APXStr v = APXStrOpen(self);
@@ -891,6 +1011,10 @@ static NSStringEncoding guess_encoding(NSData *d) {
 + (const NSStringEncoding *)availableStringEncodings {
   static const NSStringEncoding all[] = {NSUTF8StringEncoding,
                                          NSASCIIStringEncoding,
+                                         NSNEXTSTEPStringEncoding,
+                                         NSISO2022JPStringEncoding,
+                                         NSJapaneseEUCStringEncoding,
+                                         NSShiftJISStringEncoding,
                                          NSISOLatin1StringEncoding,
                                          NSISOLatin2StringEncoding,
                                          NSMacOSRomanStringEncoding,

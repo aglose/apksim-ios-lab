@@ -250,6 +250,21 @@ void check_strings(void) {
   SAME([@"ü" dataUsingEncoding:NSUTF8StringEncoding], [NSData dataWithBytes:"\xC3\xBC" length:2]);
   SAME([@"ü" dataUsingEncoding:NSISOLatin1StringEncoding], [NSData dataWithBytes:"\xFC" length:1]);
   SAME([@"ü" dataUsingEncoding:NSASCIIStringEncoding], nil);
+  SAME([@"é" dataUsingEncoding:NSNEXTSTEPStringEncoding], [NSData dataWithBytes:"\xdd" length:1]);
+  SAME([[NSString alloc] initWithBytes:"\xdd" length:1 encoding:NSNEXTSTEPStringEncoding], @"é");
+  SAME([[NSString alloc] initWithBytes:"\xff" length:1 encoding:NSNEXTSTEPStringEncoding], nil);
+  NSData *jp = [NSData dataWithBytes:"\033$BF|K\\8l\033(B" length:12];
+  SAME([@"日本語" dataUsingEncoding:NSISO2022JPStringEncoding], jp);
+  SAME([[NSString alloc] initWithData:jp encoding:NSISO2022JPStringEncoding], @"日本語");
+  SAME([[NSString alloc] initWithBytes:"\033(J\\~\033(B" length:8 encoding:NSISO2022JPStringEncoding], @"¥‾");
+  SAME([[NSString alloc] initWithBytes:"\033$BF" length:4 encoding:NSISO2022JPStringEncoding], nil);
+  SAME([[NSString alloc] initWithBytes:"\033(" length:2 encoding:NSISO2022JPStringEncoding], nil);
+  uint8_t piece[8];
+  NSRange rest;
+  NSUInteger usedBytes;
+  CHECK([@"日本" getBytes:piece maxLength:8 usedLength:&usedBytes encoding:NSISO2022JPStringEncoding
+                  options:0 range:NSMakeRange(0, 2) remainingRange:&rest]);
+  CHECK(usedBytes == 8 && rest.location == 1 && rest.length == 1 && !memcmp(piece, "\033$BF|\033(B", 8));
   INT([@"ab" dataUsingEncoding:NSUTF16StringEncoding].length, 6);
   INT([[[NSString alloc] initWithBytes:"\x01\x02" length:2 encoding:NSUTF16StringEncoding] characterAtIndex:0], 0x102);
   INT([[[NSString alloc] initWithBytes:"\xff\xfe\x01\x02" length:4 encoding:NSUTF16StringEncoding] characterAtIndex:0], 0x201);

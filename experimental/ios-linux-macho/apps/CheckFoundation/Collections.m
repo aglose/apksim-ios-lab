@@ -393,6 +393,16 @@ static void check_allocators(void) {
 }
 void check_core(void) {
   check_allocators();
+  const UniChar ascii[] = {'a', 'b', 'c'};
+  CFStringRef wide = CFStringCreateWithCharactersNoCopy(NULL, ascii, 3, kCFAllocatorNull);
+  CHECK(wide && !CFStringGetCStringPtr(wide, kCFStringEncodingASCII));
+  CHECK(CFStringGetCharactersPtr(wide) && !memcmp(CFStringGetCharactersPtr(wide), ascii, sizeof ascii));
+  CFRelease(wide);
+  CFStringRef smallString = CFStringCreateWithCString(NULL, "abc", kCFStringEncodingASCII);
+  CHECK(smallString && !CFStringGetCStringPtr(smallString, kCFStringEncodingUTF8) && !CFStringGetCharactersPtr(smallString));
+  char copied[4];
+  CHECK(CFStringGetCString(smallString, copied, sizeof copied, kCFStringEncodingUTF8) && !strcmp(copied, "abc"));
+  CFRelease(smallString);
   SAME((__bridge id)(void *)&__NSArray0__struct, @[]);
   SAME((__bridge id)(void *)&__NSDictionary0__struct, @{});
   CFMutableArrayRef a = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);

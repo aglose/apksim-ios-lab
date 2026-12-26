@@ -20,6 +20,15 @@ def expect(got, want, what):
     print(f"{'ok  ' if got == want else 'FAIL'} {what}" + ("" if got == want else f": {got}, not {want}"), flush=True)
 
 
+for expr, value, want in ((r"[\1, 2, 3\]", "1", True), (r"[\1, 2, 3\]", "z", False),
+                          (r"\[a\]", "[a]", True), (r"[\d]", "7", False), (r"[\d]", "d", True)):
+    try:
+        swift_suite.file_check("CHECK: {{" + expr + "}}", value, ["CHECK"])
+        found = True
+    except swift_suite.Mismatch:
+        found = False
+    expect(found, want, f"FileCheck {expr} on {value}")
+
 suite = swift_suite.Suite()
 for name, want, says in (("Crashes", "PASS", ""), ("FailsBeforeCrash", "FAIL", "Fixture.fails"), ("NoCrash", "FAIL", "Fixture.lives on did not crash"),
                          ("KnownNotToCrash", "PASS", ""), ("FailsInSecondSuite", "FAIL", "More.passes"), ("Surprise", "FAIL", "Fixture.passes too"), ("Unbuilt", "unbuilt", "noSuchThing")):

@@ -11,6 +11,17 @@ EVERYWHERE = [("_NSFileCompressionTypeIsSafeForMapping(pathFileSystemRep)", "tru
               ("internal import QuarantinePrivate\n", ""), ("internal import containermanager\n", ""), ("internal import ReflectionInternal\n", ""), ("#if canImport(ReflectionInternal)", "#if true")]
 # {file: [(text, replacement)]}; each text is there once, or as often as a third number says.
 PATCHES = {
+    # Short NSStrings here are ordinary objects of NSTaggedPointerString.
+    # Give Swift an inline value just as it would get from a tagged pointer.
+    "String.swift": [("self = String(_cocoaString: cocoaString)",
+                      "self = apxShortString(cocoaString) ?? String(_cocoaString: cocoaString)")],
+    "BinaryInteger+NumericStringRepresentation.swift": [("internal func numericStringRepresentationForBinaryInteger(",
+                                                         "package func numericStringRepresentationForBinaryInteger(")],
+    "FormatterCache.swift": [("    let countLimit = 100", "    package let countLimit = 100")],
+    # Let the upstream tests in the same package exercise String's own path
+    # operations. NSString has different rules for trailing separators.
+    "String+Path.swift": [("internal " + member, "package " + member) for member in (
+        "var pathComponents:", "func deletingPathExtension()", "func appendingPathExtension(")],
     # Newer core libraries give no buffer for nothing.
     "NSDictionary.swift": [("      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n",
                             "      result = [Key : Value](_cocoaDictionary: d)\n      return\n    }\n    if d.count == 0 {\n      result = [:]\n      return\n    }\n"),

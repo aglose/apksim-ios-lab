@@ -1,6 +1,15 @@
 // Small pieces that swift-foundation's sources expect of the rest of Apple's framework.
 internal import _ForSwiftFoundation
 
+// The class stores at most seven ASCII bytes. Keep embedded NULs and
+// preserve the identity of constant strings and custom NSString subclasses.
+func apxShortString(_ source: NSString) -> String? {
+    guard let bytes = ApxShortASCII(Unmanaged.passUnretained(source).toOpaque()) else { return nil }
+    return withExtendedLifetime(source) {
+        String(decoding: UnsafeBufferPointer(start: bytes, count: source.length), as: UTF8.self)
+    }
+}
+
 enum PathOrURL {
     case path(String)
     case url(URL)

@@ -110,7 +110,8 @@ CFStringRef CFStringCreateWithCStringNoCopy(CFAllocatorRef a, const char *c, CFS
 }
 CFStringRef CFStringCreateWithCharactersNoCopy(CFAllocatorRef a, const UniChar *c, CFIndex n,
                                                CFAllocatorRef deallocator) {
-  CFStringRef s = CFStringCreateWithCharacters(a, c, n);
+  if (n < 0 || (!c && n) || (NSUInteger)n > (NSUIntegerMax - 2) / 2) return NULL;
+  CFStringRef s = (CFStringRef)APXCreateWideString(c, (NSUInteger)n);
   CFAllocatorDeallocate(deallocator, (void *)c);
   return s;
 }
@@ -153,6 +154,10 @@ Boolean CFStringGetCString(CFStringRef s, char *out, CFIndex size, CFStringEncod
   return size > 0 && [S(s) getCString:out maxLength:(NSUInteger)size encoding:NSENC(e)];
 }
 const char *CFStringGetCStringPtr(CFStringRef s, CFStringEncoding e) {  // NULL when it is not stored that way
+  // Simulated tagged strings have private storage, but the real class cannot
+  // vend a stable C pointer. Keep callers on the same conversion path.
+  extern const char short_class[] __asm__("_OBJC_CLASS_$_NSTaggedPointerString");
+  if (s && (const void *)object_getClass(S(s)) == short_class) return NULL;
   if (e == kCFStringEncodingUnicode || (e & 0xfff) == 0x100) if (e != kCFStringEncodingUTF8) return NULL;
   APXStr v = APXStrOpen(S(s));
   const char *p = v.own || v.w || !v.a || v.a[v.n] || memchr(v.a, 0, v.n) ? NULL : (const char *)v.a;

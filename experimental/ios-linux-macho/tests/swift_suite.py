@@ -27,6 +27,7 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
+DEPLOYMENT = "26.0"
 FOLDERS = ["test/Interpreter", "test/stdlib", "test/Concurrency/Runtime", "test/Casting", "validation-test/Runtime", "validation-test/stdlib"]
 
 
@@ -48,14 +49,20 @@ class Mismatch(Exception):
     pass
 
 
+def check_regex(expr):
+    # FileCheck uses POSIX ERE. Inside a bracket expression backslash is
+    # literal, including immediately before the closing bracket.
+    return re.sub(r"\\.|\[\^?\]?[^\]]*\]", lambda m: m[0].replace("\\", "\\\\") if m[0][0] == "[" else m[0], expr)
+
+
 def pattern(text, names):
     out, at = "", 0
     for m in re.finditer(r"\{\{(.*?)\}\}|\[\[(\w+)(?::(.*?))?\]\](?!\])", text):
         out += re.sub(r"(\\ )+", r"[ \\t]+", re.escape(text[at:m.start()]))
         if m[1] is not None:
-            out += f"(?:{m[1]})"
+            out += f"(?:{check_regex(m[1])})"
         elif m[3] is not None:
-            out += f"(?P<{m[2]}>{m[3]})"
+            out += f"(?P<{m[2]}>{check_regex(m[3])})"
         else:
             out += re.escape(names[m[2]]) if m[2] in names else f"(?P={m[2]})"
         at = m.end()
@@ -193,9 +200,9 @@ def commands(path, root):
 class Suite:
     def __init__(self):
         self.build = swift.Build()
-        # The runner says that it is iOS 17: what tests ask about a version of the library is to be true all the same.
-        available = [re.sub(r"\biOS (\d+)[\d.]*", lambda m: m[0] if int(m[1]) < 17 else "iOS 17.0", x) for x in self.build.available()]
-        self.flags = [*available, "-disable-availability-checking", "-suppress-warnings", "-target", "arm64-apple-ios26.0"]
+        # Match the deployment target in the compiler, linker and bundle. The
+        # runner uses the latter for version checks inside the Swift libraries.
+        self.flags = [*self.build.available(), "-disable-availability-checking", "-suppress-warnings", "-target", f"arm64-apple-ios{DEPLOYMENT}"]
         OUT.mkdir(parents=True, exist_ok=True)
         self.unittest = self.unit()
 
@@ -268,7 +275,7 @@ class Script:
 
     def expand(self, word):
         word = re.sub(r"%target-library-name\(([^)]*)\)", r"lib\1.dylib", word)
-        word = re.sub(r"%\{?target-(?:pic-)?(?:cpu-apple|swift-[\d.]+|triple|future|next|stable)[\w.-]*\}?", "arm64-apple-ios26.0", word)
+        word = re.sub(r"%\{?target-(?:pic-)?(?:cpu-apple|swift-[\d.]+|triple|future|next|stable)[\w.-]*\}?", f"arm64-apple-ios{DEPLOYMENT}", word)
         word = re.sub(r"%target-cpu", "arm64", re.sub(r"%target-ptrsize", "64", word))
         word = re.sub(r"%/?([sSt])(?![a-zA-Z{(])", lambda m: str({"s": self.path, "S": self.path.parent, "t": self.work / "t"}[m[1]]), word)
         if m := re.search(r"%[\w{-]+", word):
@@ -417,7 +424,7 @@ class Script:
         order = list(self.suite.unittest)  # each uses the ones before it, but the last three not each other
         unittest = [o for n in order if used and (order.index(n) < 4 or n in used) for o in self.suite.unittest[n]]
         kind = ["-dylib", "-install_name", f"@rpath/{out.name}"] if library else ["-e", "_main"]
-        rc, said = b.run([b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "26.0", "26.0", "-ObjC", "-fixup_chains", *kind, "-rpath", "@executable_path", "-o", out,
+        rc, said = b.run([b.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", DEPLOYMENT, DEPLOYMENT, "-ObjC", "-fixup_chains", *kind, "-rpath", "@executable_path", "-o", out,
                           *objects, *unittest, *link, "-L", swift.LIB, b.OUT / "libc++.1.dylib", b.OUT / "sdk.tbd"])
         if rc:
             raise Unbuilt("link: " + (re.findall(r"error: (.*)", said) or [said])[0])
@@ -433,7 +440,7 @@ class Script:
         for lib in {p for d in {pathlib.Path(a).parent for a in args} for p in d.glob("*.dylib")}:
             shutil.copyfile(lib, app / lib.name)
         with (app / "Info.plist").open("wb") as f:
-            plistlib.dump({"CFBundleExecutable": "main", "CFBundleIdentifier": "dev.apksim.suite", "CFBundleName": "main", "CFBundlePackageType": "APPL", "MinimumOSVersion": "15.0"}, f)
+            plistlib.dump({"CFBundleExecutable": "main", "CFBundleIdentifier": "dev.apksim.suite", "CFBundleName": "main", "CFBundlePackageType": "APPL", "MinimumOSVersion": DEPLOYMENT}, f)
         with tempfile.TemporaryDirectory(prefix="apksim-suite-") as state:
             said, errors, done, earlier = "", "", 0, []
             while True:
