@@ -487,6 +487,17 @@ static void check_windows(void) {
   w.view.UIDelegate = nil;
   SAME([w run:@"alert(1); [confirm('yes?'), prompt('a', 'b'), open('/x')]"], (@[@NO, NSNull.null, NSNull.null]));
 }
+@interface DlDelegate : NSObject <WKDownloadDelegate>
+@property (nonatomic) NSURL *dest;
+@property (nonatomic) BOOL finished;
+@property (nonatomic) NSError *err;
+@end
+@implementation DlDelegate
+- (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response suggestedFilename:(NSString *)suggestedFilename
+    completionHandler:(void (^)(NSURL *))completionHandler { completionHandler(_dest); }
+- (void)downloadDidFinish:(WKDownload *)download { _finished = YES; }
+- (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(NSData *)resumeData { _err = error; _finished = YES; }
+@end
 static void check_rest(void) {
   Web *w = web(nil);
   [w load:at(@"HTTP", @"/colours")];
@@ -553,6 +564,38 @@ static void check_rest(void) {
   CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 150); }, 10));
   w.view.pageZoom = 1.0;
   CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 300); }, 10));
+  // Content rule list: CSS hiding and request blocking
+  __block WKContentRuleList *ruleList = nil;
+  done = NO;
+  NSString *rulesJSON = @"[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"css-display-none\",\"selector\":\"#ad\"}},"
+                         "{\"trigger\":{\"url-filter\":\".*/blocked-by-rule.*\"},\"action\":{\"type\":\"block\"}}]";
+  [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"checkweb-rules" encodedContentRuleList:rulesJSON
+                                                         completionHandler:^(WKContentRuleList *l, NSError *e) { ruleList = l; done = YES; }];
+  CHECK(until_true(^{ return done; }, 10) && ruleList != nil);
+  Web *filtered = web(^(WKWebViewConfiguration *c) { [c.userContentController addContentRuleList:ruleList]; });
+  [filtered load:at(@"HTTP", @"/first")];
+  // Wait briefly for async filter compilation in helper, then load page with #ad
+  CHECK(until_true(^{
+    [filtered html:@"<div id=ad>ad</div><div id=ok>ok</div>"];
+    return (BOOL)[[filtered run:@"getComputedStyle(document.getElementById('ad')).display"] isEqual:@"none"];
+  }, 15));
+  SAME([filtered run:@"getComputedStyle(document.getElementById('ok')).display"], @"block");
+  [filtered.view.configuration.userContentController removeAllContentRuleLists];
+  [filtered html:@"<div id=ad>ad</div>"];
+  SAME([filtered run:@"getComputedStyle(document.getElementById('ad')).display"], @"block");
+  // WKDownload via startDownloadUsingRequest:
+  NSURL *dlDest = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"checkweb-download.html"]];
+  [NSFileManager.defaultManager removeItemAtURL:dlDest error:nil];
+  DlDelegate *dlDel = [DlDelegate new];
+  dlDel.dest = dlDest;
+  __block WKDownload *dl = nil;
+  [w.view startDownloadUsingRequest:[NSURLRequest requestWithURL:at(@"HTTP", @"/first")] completionHandler:^(WKDownload *d) {
+    d.delegate = dlDel;
+    dl = d;
+  }];
+  CHECK(until_true(^{ return dlDel.finished; }, 15) && !dlDel.err && dl != nil);
+  NSString *dlText = [NSString stringWithContentsOfURL:dlDest encoding:NSUTF8StringEncoding error:nil];
+  CHECK([dlText containsString:@"first"]);
 }
 @interface SignIn : NSObject <ASWebAuthenticationPresentationContextProviding, SFSafariViewControllerDelegate>
 @property (nonatomic) NSMutableArray *told;

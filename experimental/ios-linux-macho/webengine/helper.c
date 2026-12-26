@@ -42,12 +42,15 @@ struct View {
     char *reads;                        // READS
     struct { gint64 when; guint64 frame; gboolean is_main; char *address, *origin; } asks;     // who said last that it opens a dialog
     GPtrArray *scripts;                 // WebKitUserScript, without our own
+    uint64_t filter_gen;
 };
 
 static GMainLoop *loop;
 static GHashTable *views, *decisions, *dialogs, *replies;
 static WebKitWebContext *context;
 static WebKitNetworkSession *session;
+static WebKitUserContentFilterStore *filter_store;
+static uint64_t filter_seq;
 static WPEDisplay *display;
 static char *user_agent;
 
@@ -1026,6 +1029,21 @@ static void key(View *v, ApxWebMessage *m)
     wpe_view_event(v->wpe, e);
     wpe_event_unref(e);
 }
+typedef struct { uint32_t view; uint64_t id, gen; } FilterReq;
+static void filter_saved(GObject *store, GAsyncResult *r, gpointer data)
+{
+    FilterReq *req = data;
+    GError *e = NULL;
+    WebKitUserContentFilter *f = webkit_user_content_filter_store_save_finish(WEBKIT_USER_CONTENT_FILTER_STORE(store), r, &e);
+    View *v = view_by(req->view);
+    if (f) {
+        if (v && v->filter_gen == req->gen) webkit_user_content_manager_add_filter(webkit_web_view_get_user_content_manager(v->web), f);
+        webkit_user_content_filter_unref(f);
+    }
+    if (req->id) result(req->view, req->id, e ? APXWEB_RESULT_EXCEPTION : APXWEB_RESULT_VALUE, NULL, 0, e ? e->message : "", 0, 0, "");
+    g_clear_error(&e);
+    g_free(req);
+}
 static void for_view(View *v, ApxWebMessage *m)
 {
     ApxWebIn *in = &m->in;
@@ -1074,6 +1092,24 @@ static void for_view(View *v, ApxWebMessage *m)
         break;
     }
     case APXWEB_SCRIPTS_CLEAR: g_ptr_array_set_size(v->scripts, 0); put_scripts(v); break;
+    case APXWEB_FILTER: {
+        g_autofree char *name = text_of(in), *json = text_of(in);
+        (void)name;
+        if (!filter_store) {
+            g_autofree char *dir = g_build_filename(g_get_tmp_dir(), "filters", NULL);
+            filter_store = webkit_user_content_filter_store_new(dir);
+        }
+        FilterReq *req = g_new0(FilterReq, 1);
+        *req = (FilterReq){ v->id, m->id, v->filter_gen };
+        g_autofree char *key = g_strdup_printf("f%u_%llu", v->id, (unsigned long long)++filter_seq);
+        g_autoptr(GBytes) bytes = g_bytes_new(json, strlen(json));
+        webkit_user_content_filter_store_save(filter_store, key, bytes, NULL, filter_saved, req);
+        break;
+    }
+    case APXWEB_FILTERS_CLEAR:
+        v->filter_gen++;
+        webkit_user_content_manager_remove_all_filters(webkit_web_view_get_user_content_manager(v->web));
+        break;
     case APXWEB_SETTINGS: {
         WebKitSettings *s = webkit_web_view_get_settings(v->web);
         unsigned flags = apxweb_u32(in);

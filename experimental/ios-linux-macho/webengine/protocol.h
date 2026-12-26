@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define APXWEB_API 2                    // changes whenever a line of the table, or the meaning of one, does
+#define APXWEB_API 3                    // changes whenever a line of the table, or the meaning of one, does
 #define APXWEB_HEAD 18                  // bytes before the fields, with the length itself
 #define APXWEB_LIMIT (16u << 20)        // bytes of a message
 #define APXWEB_DEPTH 64                 // arrays and dictionaries in one another
@@ -51,6 +51,8 @@
     X(SCRIPTS_CLEAR, 33, 'e', "") \
     X(NODES, 34, 'e', "")               /* RESULT with what can be read on the page: [[role, name, value, x, y, w, h, flags, frame], ...] */ \
     X(REPLY, 35, 'e', "usv")            /* answers a MESSAGE that has an id: 0 value, 1 error; the error's text; value */ \
+    X(FILTER, 36, 'e', "ss")            /* content rule list: identifier, encoded JSON rules; RESULT if id != 0 */ \
+    X(FILTERS_CLEAR, 37, 'e', "")       /* remove all content rule lists from the view */ \
     X(TOUCH, 40, 'e', "uuddu")          /* phase, finger, x, y in points, milliseconds */ \
     X(KEY, 41, 'e', "uuu")              /* 1 down 0 up, X11 keysym, WPE's modifiers */ \
     X(TEXT, 42, 'e', "s")               /* typed into what has the focus */ \

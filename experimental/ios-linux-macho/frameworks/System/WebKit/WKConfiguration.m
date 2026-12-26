@@ -151,12 +151,21 @@ static id handler_key(NSString *name, WKContentWorld *world) { return @[[NSValue
   [_handlers removeAllObjects];
   [self _apxHandlersChanged];
 }
+- (NSArray<WKContentRuleList *> *)_apxRuleLists { return [_ruleLists copy]; }
+- (void)_apxFiltersChanged { for (APXWebPage *p in __apxPages.allObjects) [p filtersChanged]; }
 - (void)addContentRuleList:(WKContentRuleList *)list {
-  if (APXWebEngine.there) apx_gap("WKWebView: content rule lists");
+  if (!list) return;
   [_ruleLists addObject:list];
+  [self _apxFiltersChanged];
 }
-- (void)removeContentRuleList:(WKContentRuleList *)list { [_ruleLists removeObject:list]; }
-- (void)removeAllContentRuleLists { [_ruleLists removeAllObjects]; }
+- (void)removeContentRuleList:(WKContentRuleList *)list {
+  [_ruleLists removeObject:list];
+  [self _apxFiltersChanged];
+}
+- (void)removeAllContentRuleLists {
+  [_ruleLists removeAllObjects];
+  [self _apxFiltersChanged];
+}
 @end
 @implementation APXSchemeTask {
   void (^_steps)(NSURLResponse *, NSData *, NSError *, BOOL);

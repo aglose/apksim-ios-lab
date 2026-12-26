@@ -46,8 +46,17 @@
 @property (nonatomic, readwrite, copy) NSString *name;
 @property (nonatomic, readwrite) WKContentWorld *world;
 @end
+@interface WKContentRuleList ()
+@property (nonatomic, readonly, copy) NSString *_apxText;
+- (instancetype)initApxNamed:(NSString *)name text:(NSString *)text;
+@end
+@interface WKDownload ()
+- (instancetype)_initApxWithRequest:(NSURLRequest *)request webView:(WKWebView *)webView frame:(WKFrameInfo *)frame;
+- (void)_apxStart;
+@end
 @interface WKUserContentController ()
 - (id)_apxHandler:(NSString *)name world:(WKContentWorld *)world replies:(nullable BOOL *)replies;
+- (NSArray<WKContentRuleList *> *)_apxRuleLists;
 @end
 @interface WKFindResult ()
 @property (nonatomic, readwrite) BOOL matchFound;

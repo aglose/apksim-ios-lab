@@ -3,8 +3,11 @@
 // Lists are kept as the text the app gave, one file for each, and are not applied: they are about what a page loads beside
 // itself, and here it loads nothing. UNDOCUMENTED: what the errors say.
 @implementation WKContentRuleList
-- (instancetype)initApxNamed:(NSString *)name {
-  if ((self = [super init])) _identifier = [name copy];
+- (instancetype)initApxNamed:(NSString *)name text:(NSString *)text {
+  if ((self = [super init])) {
+    _identifier = [name copy];
+    __apxText = [text copy];
+  }
   return self;
 }
 @end
@@ -62,14 +65,14 @@ static NSString *fault(NSString *text) {
       why = e.localizedDescription ?: @"The rule list cannot be kept.";
     dispatch_async(dispatch_get_main_queue(), ^{
       if (why) done(nil, failure(WKErrorContentRuleListStoreCompileFailed, why));
-      else done([[WKContentRuleList alloc] initApxNamed:identifier], nil);
+      else done([[WKContentRuleList alloc] initApxNamed:identifier text:text], nil);
     });
   });
 }
 - (void)lookUpContentRuleListForIdentifier:(NSString *)identifier completionHandler:(void (^)(WKContentRuleList *, NSError *))done {
-  BOOL there = [NSFileManager.defaultManager fileExistsAtPath:[self _apxFileOf:identifier].path];
+  NSString *text = [NSString stringWithContentsOfURL:[self _apxFileOf:identifier] encoding:NSUTF8StringEncoding error:NULL];
   dispatch_async(dispatch_get_main_queue(), ^{
-    if (there) done([[WKContentRuleList alloc] initApxNamed:identifier], nil);
+    if (text) done([[WKContentRuleList alloc] initApxNamed:identifier text:text], nil);
     else done(nil, failure(WKErrorContentRuleListStoreLookUpFailed, @"There is no such rule list."));
   });
 }

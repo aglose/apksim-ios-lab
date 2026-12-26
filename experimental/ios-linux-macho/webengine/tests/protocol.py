@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the web engine's helper by itself: no app, no emulation, no outside network. protocol.py [NAME...]; $APKSIM_WEB_PLUGIN is the plugin."""
-import datetime, http.server, math, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.parse
+import datetime, http.server, json, math, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.parse
 import wire
 from engine import AGENT, PLUGIN, Answer, Engine, Failed, JavaScript, files, network
 from wire import CONSTANTS as C, UNDEFINED
@@ -698,7 +698,26 @@ def gone(pids, folders):
     same([p for p in pids if alive(p)] + [f for f in folders if os.path.exists('/tmp/' + f)], [], 'left behind')
 
 
-ALL = [page, values, messages, forging, proxy, floods, replies, folders, sites, navigation, typing, requests, pictures, scrolling, keeping, dialogs, endings]
+def filters():
+    """content rule lists: CSS hiding and request blocking, and clearing"""
+    with Engine() as e:
+        rules = json.dumps([
+            {'trigger': {'url-filter': '.*'}, 'action': {'type': 'css-display-none', 'selector': '#ad'}},
+            {'trigger': {'url-filter': '.*blocked-sub.*'}, 'action': {'type': 'block'}},
+        ])
+        e.answer = lambda m: Answer('<div id=ad>ad</div><div id=ok>ok</div>') if m[2].endswith('/') else Answer('sub')
+        v = e.open()
+        r = e.ask('FILTER', 'f1', rules, view=v.id)
+        same(r[0], C['RESULT_VALUE'])
+        v.load('https://site.test/')
+        same(v.run('[getComputedStyle(ad).display, getComputedStyle(ok).display]'), ['none', 'block'])
+        same(v.run("return fetch('/blocked-sub').then(() => 'allowed', () => 'blocked')", args={}), 'blocked')
+        e.send('FILTERS_CLEAR', view=v.id)
+        v.load('https://site.test/')
+        same(v.run('getComputedStyle(ad).display'), 'block')
+
+
+ALL = [page, values, messages, forging, proxy, floods, replies, folders, sites, navigation, typing, requests, pictures, scrolling, keeping, dialogs, filters, endings]
 if __name__ == '__main__':
     failed = 0
     for t in [t for t in ALL if not sys.argv[1:] or t.__name__ in sys.argv[1:]]:

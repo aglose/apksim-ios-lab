@@ -68,6 +68,7 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 - (void)zoomChanged;
 - (void)handlersChanged;
 - (void)scriptsChanged;
+- (void)filtersChanged;
 - (void)delegateChanged;  // another one says which certificates are fine
 - (void)close;
 - (void)touch:(UITouch *)touch phase:(uint32_t)phase finger:(uint32_t)finger;

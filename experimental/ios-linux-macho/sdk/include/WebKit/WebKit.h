@@ -22,7 +22,7 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
   WKErrorNavigationAppBoundDomain,
   WKErrorJavaScriptAppBoundDomain,
 };
-@class WKWebView, WKUserContentController, WKHTTPCookieStore, WKSecurityOrigin;
+@class WKWebView, WKUserContentController, WKHTTPCookieStore, WKSecurityOrigin, WKDownload;
 NS_SWIFT_UI_ACTOR
 @interface WKPreferences : NSObject
 @property (nonatomic, getter=isFraudulentWebsiteWarningEnabled) BOOL fraudulentWebsiteWarningEnabled;
@@ -245,11 +245,47 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, readonly, copy) NSURLResponse *response;
 @property (nonatomic, readonly) BOOL canShowMIMEType;
 @end
-typedef NS_ENUM(NSInteger, WKNavigationActionPolicy) { WKNavigationActionPolicyCancel, WKNavigationActionPolicyAllow };
+typedef NS_ENUM(NSInteger, WKNavigationActionPolicy) {
+  WKNavigationActionPolicyCancel,
+  WKNavigationActionPolicyAllow,
+  WKNavigationActionPolicyDownload API_AVAILABLE(ios(14.5)),
+};
 typedef NS_ENUM(NSInteger, WKNavigationResponsePolicy) {
   WKNavigationResponsePolicyCancel,
-  WKNavigationResponsePolicyAllow
+  WKNavigationResponsePolicyAllow,
+  WKNavigationResponsePolicyDownload API_AVAILABLE(ios(14.5)),
 };
+typedef NS_ENUM(NSInteger, WKDownloadRedirectPolicy) {
+  WKDownloadRedirectPolicyCancel,
+  WKDownloadRedirectPolicyAllow,
+} API_AVAILABLE(ios(14.5));
+NS_SWIFT_UI_ACTOR
+@protocol WKDownloadDelegate <NSObject>
+- (void)download:(WKDownload *)download
+    decideDestinationUsingResponse:(NSURLResponse *)response
+                 suggestedFilename:(NSString *)suggestedFilename
+                 completionHandler:(void (^)(NSURL *_Nullable destination))completionHandler;
+@optional
+- (void)download:(WKDownload *)download
+    willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+                    newRequest:(NSURLRequest *)request
+               decisionHandler:(void (^)(WKDownloadRedirectPolicy))decisionHandler;
+- (void)download:(WKDownload *)download
+    didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge
+                    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *_Nullable))completionHandler;
+- (void)downloadDidFinish:(WKDownload *)download;
+- (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(nullable NSData *)resumeData;
+@end
+NS_SWIFT_UI_ACTOR
+@interface WKDownload : NSObject <NSProgressReporting>
+@property (nonatomic, readonly, nullable) NSURLRequest *originalRequest;
+@property (nonatomic, readonly, weak, nullable) WKWebView *webView;
+@property (nonatomic, weak, nullable) id<WKDownloadDelegate> delegate;
+@property (nonatomic, readonly, getter=isUserInitiated) BOOL userInitiated API_AVAILABLE(ios(18.2));
+@property (nonatomic, readonly) WKFrameInfo *originatingFrame API_AVAILABLE(ios(18.2));
+@property (nonatomic, readonly) NSProgress *progress;
+- (void)cancel:(nullable void (^)(NSData *_Nullable resumeData))completionHandler;
+@end
 NS_SWIFT_UI_ACTOR
 @protocol WKNavigationDelegate <NSObject>
 @optional
@@ -279,6 +315,12 @@ NS_SWIFT_UI_ACTOR
                     completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition,
                                                 NSURLCredential *_Nullable credential))completionHandler;
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView;
+- (void)webView:(WKWebView *)webView
+    navigationAction:(WKNavigationAction *)navigationAction
+    didBecomeDownload:(WKDownload *)download API_AVAILABLE(ios(14.5));
+- (void)webView:(WKWebView *)webView
+    navigationResponse:(WKNavigationResponse *)navigationResponse
+     didBecomeDownload:(WKDownload *)download API_AVAILABLE(ios(14.5));
 @end
 NS_SWIFT_UI_ACTOR
 @interface WKWindowFeatures : NSObject
@@ -381,6 +423,8 @@ NS_SWIFT_UI_ACTOR
 - (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request response:(NSURLResponse *)response responseData:(NSData *)data;
 - (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request responseHTMLString:(NSString *)string;
 - (WKNavigation *)loadFileRequest:(NSURLRequest *)request allowingReadAccessToURL:(NSURL *)readAccessURL;
+- (void)startDownloadUsingRequest:(NSURLRequest *)request
+                completionHandler:(void (^)(WKDownload *))completionHandler API_AVAILABLE(ios(14.5));
 @property (nonatomic, getter=isInspectable) BOOL inspectable;
 @property (nonatomic) CGFloat pageZoom;
 @property (nullable, nonatomic, copy) NSString *mediaType;

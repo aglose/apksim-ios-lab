@@ -69,16 +69,26 @@ def check_interactive(app):
                         stack.append(c)
             return seen
 
-        killed = False
+        helper_pids = []
         for pid in descendants(live.proc.pid):
             try:
                 cmdline = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
                 if b"apksim-web-helper" in cmdline:
-                    os.kill(pid, signal.SIGKILL)
-                    killed = True
+                    helper_pids.append(pid)
             except OSError:
                 pass
-        live.expect(killed, "found apksim-web-helper to crash")
+        live.expect(bool(helper_pids), "found apksim-web-helper")
+        # Hang test: freeze helper with SIGSTOP and verify runner stays responsive, then resume with SIGCONT
+        for pid in helper_pids:
+            os.kill(pid, signal.SIGSTOP)
+        try:
+            live.expect(live.cmd("ping") == "pong", "runner responsive while web helper is hung")
+        finally:
+            for pid in helper_pids:
+                os.kill(pid, signal.SIGCONT)
+        # Crash test: SIGKILL helper and verify webViewWebContentProcessDidTerminate + reload recovery
+        for pid in helper_pids:
+            os.kill(pid, signal.SIGKILL)
         time.sleep(0.5)
         live.tap_text("Recover")
         live.wait_text("recovered:1", 30)

@@ -125,6 +125,7 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   [self changed];
   if (view.pageZoom != 1) [self zoomChanged];
   [self scriptsChanged];
+  [self filtersChanged];
   [self handlersChanged];
   _size = CGSizeMake(-1, -1);
   [self resize];
@@ -197,6 +198,17 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   for (WKUserScript *s in _view.configuration.userContentController.userScripts)
     [self _apxScript:s.source world:name_of(s._apxWorld)
                flags:(s.injectionTime == WKUserScriptInjectionTimeAtDocumentEnd ? APXWEB_SCRIPT_AT_END : 0) | (s.forMainFrameOnly ? 0 : APXWEB_SCRIPT_ALL_FRAMES)];
+}
+- (void)filtersChanged {
+  if (!_number) return;
+  [self _apxSend:APXWEB_FILTERS_CLEAR with:nil];
+  for (WKContentRuleList *list in _view.configuration.userContentController._apxRuleLists) {
+    if (!list._apxText.length) continue;
+    [self _apxSend:APXWEB_FILTER with:^(ApxWebOut *o) {
+      APXWebPutString(o, list.identifier);
+      APXWebPutString(o, list._apxText);
+    }];
+  }
 }
 
 // ---- Loads that the app asks for ----
@@ -628,7 +640,15 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
         : status ? [[NSHTTPURLResponse alloc] initWithURL:address statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:mime.length ? @{@"Content-Type": mime} : @{}]
                  : [[NSURLResponse alloc] initWithURL:address MIMEType:mime expectedContentLength:-1 textEncodingName:nil];
     void (^decided)(id) = once(@"-webView:decidePolicyForNavigationResponse:decisionHandler:", ^(NSNumber *policy) {
-      if (policy.integerValue > WKNavigationResponsePolicyAllow) apx_gap("WKWebView: downloads");
+      if (policy.integerValue == WKNavigationResponsePolicyDownload) {
+        [self _apxDecide:number yes:NO page:0];
+        NSURLRequest *req = [NSURLRequest requestWithURL:r.response.URL ?: address];
+        WKDownload *dl = [[WKDownload alloc] _initApxWithRequest:req webView:view frame:[view _apxWebFrame]];
+        if ([d respondsToSelector:@selector(webView:navigationResponse:didBecomeDownload:)])
+          [d webView:view navigationResponse:r didBecomeDownload:dl];
+        [dl _apxStart];
+        return;
+      }
       [self _apxDecide:number yes:policy.integerValue == WKNavigationResponsePolicyAllow page:0];
     });
     if ([d respondsToSelector:@selector(webView:decidePolicyForNavigationResponse:decisionHandler:)])
@@ -657,8 +677,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     return;
   }
   void (^decided)(id, WKWebpagePreferences *) = ^(NSNumber *policy, WKWebpagePreferences *p) {
+    BOOL download = policy.integerValue == WKNavigationActionPolicyDownload;
     BOOL yes = policy.integerValue == WKNavigationActionPolicyAllow;
-    if (policy.integerValue > WKNavigationActionPolicyAllow) apx_gap("WKWebView: downloads");
     if (yes && kind == APXWEB_POLICY_WINDOW) self->_windowAction = a;
     BOOL script = p ? p.allowsContentJavaScript : view.configuration.defaultWebpagePreferences.allowsContentJavaScript;
     if (yes && main && script != self->_script) { self->_script = script; [self changed]; }
@@ -671,6 +691,12 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       if (view.backForwardList.currentItem) view.URL = view.backForwardList.currentItem.URL;
     }
     [self _apxDecide:number yes:yes page:0];
+    if (download) {
+      WKDownload *dl = [[WKDownload alloc] _initApxWithRequest:a.request webView:view frame:a.sourceFrame];
+      if ([d respondsToSelector:@selector(webView:navigationAction:didBecomeDownload:)])
+        [d webView:view navigationAction:a didBecomeDownload:dl];
+      [dl _apxStart];
+    }
   };
   if ([d respondsToSelector:@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)]) {
     WKWebpagePreferences *p = [WKWebpagePreferences new], *from = view.configuration.defaultWebpagePreferences;

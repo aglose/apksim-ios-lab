@@ -123,6 +123,15 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   action.sourceFrame = action.targetFrame = [self _apxWebFrame];
   void (^decided)(WKNavigationActionPolicy) = ^(WKNavigationActionPolicy policy) {
     if (self->_navigation != n) return;
+    if (policy == WKNavigationActionPolicyDownload) {
+      [self _apxWebStop];
+      WKDownload *dl = [[WKDownload alloc] _initApxWithRequest:action.request webView:self frame:action.sourceFrame];
+      id<WKNavigationDelegate> del = self->_navigationDelegate;
+      if ([del respondsToSelector:@selector(webView:navigationAction:didBecomeDownload:)])
+        [del webView:self navigationAction:action didBecomeDownload:dl];
+      [dl _apxStart];
+      return;
+    }
     if (policy != WKNavigationActionPolicyAllow) [self _apxWebStop];
     else if (here) [self _apxWebMove:item index:index];
     else [self _apxWebFetch:item navigation:n index:index];
@@ -596,6 +605,13 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   [__apxPage evaluate:@"return !!text && window.find(text, exact, back, wraps)"
       arguments:@{@"text": string ?: @"", @"exact": @(c.caseSensitive), @"back": @(c.backwards), @"wraps": @(c.wraps)} frame:nil world:WKContentWorld.defaultClientWorld
       completion:^(id value, NSError *error) { found([value isKindOfClass:NSNumber.class] && [value boolValue]); }];
+}
+- (void)startDownloadUsingRequest:(NSURLRequest *)request completionHandler:(void (^)(WKDownload *))completionHandler {
+  WKDownload *dl = [[WKDownload alloc] _initApxWithRequest:request webView:self frame:[self _apxWebFrame]];
+  ApxOnMain(^{
+    if (completionHandler) completionHandler(dl);
+    [dl _apxStart];
+  });
 }
 - (void)dealloc {
   [__apxPage close];
