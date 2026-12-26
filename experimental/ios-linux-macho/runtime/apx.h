@@ -167,6 +167,25 @@ void apx_worker(apx_fn fn, void *ctx);  // fn on a new thread
 int apx_pipe(int fd[2]);  // pipe, closed on exec
 int apx_fd_wait(int fd, int writing, int timeout_ms);  // poll: 1 when it can be read (or written) or has ended, 0 not yet, -1
 
+// ---- Web pages (runtime/webengine.c): the engine of the plugin `web`, a program of its own ----
+// webengine/protocol.h has the messages. Every message that comes has been checked against it, its fields fit; what they say is another program's word.
+typedef struct ApxWeb ApxWeb;
+// On the engine's own thread, which hears nothing else meanwhile. The fields are gone after the call. The last one has op 0: the engine has ended,
+// id says whether as it was asked to, and the fields are a sentence that says how.
+typedef void (*apx_web_said)(void *ctx, int op, uint32_t view, uint64_t id, const uint8_t *fields, size_t n);
+int apx_web_there(void);      // the plugin was named for this launch
+void apx_web_missing(void);   // the gap that names it
+// NULL without the plugin. It starts later, on its thread; what is sent before waits for it. Lists end with NULL.
+ApxWeb *apx_web_start(const char *const *arguments, const char *agent, const char *const *languages, const char *const *schemes, apx_web_said said, void *ctx);
+int apx_web_send(ApxWeb *w, uint8_t *message, size_t n);  // one that apxweb_begin began: it is freed. 0: the engine has ended. Any thread
+int apx_web_size(ApxWeb *w, uint32_t view, uint32_t wide, uint32_t high, double scale);  // points; memory for its pictures
+// The newest picture of a view, premultiplied BGRA, if there is one since the last call: its FRAME comes to `said` first. The engine draws the
+// one after it into the picture before, so that must not be shown any more. The memory stays until apx_web_picture_done(keep).
+typedef struct { void *keep; uint8_t *pixels; int width, height; double scale; } ApxWebPicture;
+int apx_web_picture(ApxWeb *w, uint32_t view, ApxWebPicture *out);
+void apx_web_picture_done(void *keep);  // any thread
+void apx_web_stop(ApxWeb *w);  // asks it to quit; w is the caller's no more. Once, also after its end
+
 // ---- Certificates (runtime/trust.c, libcrypto) ----
 enum { APX_TRUST_CHAIN = 16 };
 enum { APX_TRUST_ANY, APX_TRUST_CLIENT, APX_TRUST_SERVER };  // what the first certificate has to be for

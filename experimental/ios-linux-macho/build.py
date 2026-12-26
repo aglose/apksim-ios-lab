@@ -103,7 +103,7 @@ def compile_all(sources, objdir, flags, key):
 def build_host():
     srcs = sorted((HERE / "runtime").glob("*.c")) + sorted((HERE / "runtime").glob("*.S"))
     common = ROOT / "native" / "ios" / "common"
-    srcs += [common / "ios_protocol.c"]
+    srcs += [common / "ios_protocol.c", HERE / "webengine" / "client.c"]
     if (common / "ios_encoder_linux.c").exists():
         srcs.append(common / "ios_encoder_linux.c")
     base = ["-O2", "-g", "-std=gnu11", "-Wall", "-Wextra", "-fPIC", "-fexceptions", "-D_GNU_SOURCE",
@@ -119,7 +119,7 @@ def build_host():
         extra = ["-fuse-ld=lld", f"-B{root}/usr/lib/aarch64-linux-gnu"]
         inc = root / "usr" / "include"
     base += ["-I", inc / "cairo", "-I", inc / "freetype2"]
-    key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")) + [SDK / "CryptoKit/Bridge.h"])
+    key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")) + list((HERE / "webengine").glob("*.h")) + [SDK / "CryptoKit/Bridge.h"])
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
     rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
@@ -174,14 +174,14 @@ def tbd(path, framework, names):
 
 def build_frameworks():
     srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
-    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h"]])
+    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h", HERE / "webengine" / "protocol.h"]])
 
     # The parts' private headers, by name alone.
     private = [x for d in sorted({h.parent for h in (HERE / "frameworks").rglob("*.h")}) for x in ("-iquote", d)]
     def flags(src):
         arc = "-fno-objc-arc" if b"APX_NO_ARC" in src.read_bytes() else "-fobjc-arc"
         return [tool("clang"), *MACHO, *([arc] if src.suffix == ".m" else []), "-I", HERE / "runtime",
-                "-I", HERE / "frameworks", *private,
+                "-I", HERE / "webengine", "-I", HERE / "frameworks", *private,
                 # The headers say what Apple's do, for apps and Swift. The kit's own code gives its functions nil where they take it,
                 # and its initializers do not chain as those of an app's subclass have to.
                 "-Wno-nonnull", "-Wno-objc-designated-initializers"]
