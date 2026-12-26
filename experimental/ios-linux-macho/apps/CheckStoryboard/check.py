@@ -3,6 +3,8 @@ embedding, outlets, actions, gestures, runtime attributes, size classes, plain n
 files."""
 
 import re
+import time
+
 ARGS = ["--locale", "en_US"]
 
 
@@ -136,3 +138,18 @@ def check(app):
     app.expect(any("the kit says Fertig, Abbrechen" in s for s in app.log), "the kit's words in German")
     app.tap_text("Lisbon")
     app.wait_text("Leicht packen")
+
+    # A main thread that is busy: each command says so in time, and where, and the app goes on after it.
+    app.quit()
+    app.args, app.env["APKSIM_COMMAND_SECONDS"] = ARGS, "6"
+    app.launch()
+    app.tap_text("Photos")
+    app.wait_text("7 photos")
+    for command, most in ("tap-text 7 photos", 6), ("settle 1000", 6):
+        start = time.time()
+        said, took = app.raw(command), time.time() - start
+        app.expect(said.startswith("error: ") and "the main thread did not answer for" in said, f"`{command}` answered: {said}")
+        app.expect(took < most + 5, f"`{command}` answered after {took:.0f} s")
+    app.expect(any("the main thread is busy at" in s for s in app.log), "the log does not say where it is busy")
+    app.wait_for("an answer again", lambda: not app.raw("stats").startswith("error"), 30)
+    app.wait_text("7 photos")

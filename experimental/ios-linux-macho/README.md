@@ -49,6 +49,9 @@ a missing function by its name (`looks_like_constant` in `runtime/macho.c`) and 
 still put it into an array or a set. A missing class whose name ends in `View` or `ViewController` is an empty one
 (`stand_in_base` in `runtime/objc.c`), so the rest of the screen is there.
 
+A command answers within 25 s (`APKSIM_COMMAND_SECONDS`): if the app keeps its main thread busy for longer, the answer is an error, and the log has the
+stack of that thread. A layout that asks for itself again and again ends after a hundred rounds, and after four the next time; the log names the views.
+
 ## How it works
 - `runtime/` (C, one ELF executable): the host.
   - `macho.c` maps the app and its embedded frameworks, applies both forms of fixups (chained, and `LC_DYLD_INFO` of
