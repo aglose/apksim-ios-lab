@@ -337,7 +337,7 @@ def exercise_backend(label: str, archive: Path, backend: str, tmp: Path,
 
     runner = e2e.Runner(*args, archive, state_dir=state_dir)
     try:
-        port = runner.wait_port(timeout=240.0 if backend == "coresim" else 60.0)
+        port = runner.wait_port(timeout=e2e.CORESIM_COLD_START_SECONDS if backend == "coresim" else 60.0)
         assert e2e.ctl_send(port, "ping") == "pong"
         e2e.ctl_ok(port, "display")
         e2e.ctl_ok(port, "stats")

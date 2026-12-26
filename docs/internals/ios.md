@@ -56,6 +56,9 @@ interpolation).
 - **Warm pool (`sim_pool.h/.m`):** Reuses a headless simulator under `<STATE>/ios/pool` without launching
   `Simulator.app`, installs/launches the unpacked `.app`, and clears app data on `--fresh`. A run holds a `flock` on
   `run-<udid>.lock` there for as long as it uses the simulator, so two runs never share one.
+  The two macOS E2E scripts each create a separate temporary pool. Both allow 600 seconds for the first control
+  port, including boot, installation and launch. One hosted Mac took 248 seconds, longer than the SwiftUI check's
+  former 240-second limit. The second launch in the same pool still has 90 seconds.
 - **Diet profile (`sim_diet.h/.m`, `--ios-profile diet` default):** Enumerates currently loaded `launchd_sim`
   jobs once via `simctl spawn <udid> launchctl list` and boots out matching non-essential daemons in parallel
   (non-fatal per daemon, version-tolerant):

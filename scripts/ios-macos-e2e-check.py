@@ -26,6 +26,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Both E2E scripts create a new simulator pool. Boot, install and launch all
+# happen before the control port appears (over four minutes on hosted Macs).
+CORESIM_COLD_START_SECONDS = 600.0
 
 UIKIT_APP_SOURCE = r'''
 #import <UIKit/UIKit.h>
@@ -474,7 +477,7 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
     try:
         runner = Runner("--fresh", *launch, state_dir=state_dir)
         try:
-            port = runner.wait_port(timeout=600.0)  # a hosted runner takes over 3 minutes for the first boot alone
+            port = runner.wait_port(timeout=CORESIM_COLD_START_SECONDS)
             assert ctl_send(port, "ping") == "pong"
             ctl_ok(port, "display")
             ctl_ok(port, "stats")
