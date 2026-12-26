@@ -301,6 +301,8 @@ The Objective-C checks need no Swift libraries.
   the phone's file providers: put files there for an app to open, and find there what it exports. A copy that the app
   asks for goes to `tmp/<bundle identifier>-Inbox`. `UIDocument` and `NSFileWrapper` read and write files and packages
   in the container; there is no iCloud. QuickLook shows pictures and text, anything else by its name with a gap.
+  Bundle resource searches by extension and lists of resources return file URLs relative to the containing directory.
+  A lookup by name gives an absolute URL. CheckFoundation verifies both forms and the resolved paths.
 - **Finding text** (`UIFindInteraction`, `UITextView.isFindInteractionEnabled`, SwiftUI's `findNavigator` and `FindContext`) has a panel above the
   keyboard with next and previous, options and replacing; Command-F and Command-G work as well. Other views bring a `UIFindSession` of their own.
   How the panel looks is a guess, its words are English except "Done", and Swift's own form of `UITextSearching`, with a type for documents, is

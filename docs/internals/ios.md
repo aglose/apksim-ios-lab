@@ -212,6 +212,9 @@ It runs unencrypted arm64 device builds in Objective-C or Swift, with UIKit or S
   `CheckSockets` runs its UDP cases with `--no-network` on IPv4 and IPv6 loopback, including interleaved messages,
   port reuse after cancellation, and replies after stopping the listener. TCP and UDP source binding uses the
   same Darwin socket layer as other connections, including for the TCP hop to a configured proxy.
+- `NSBundle.m` preserves the resource directory as `baseURL` for a lookup without a name or a list of URLs.
+  A caller may use the directory itself. CheckFoundation checks it alongside the absolute URL of the named file.
+  This follows a macOS Foundation probe. The corresponding iOS behavior is inferred.
 - Everything missing goes through `apx_gap()`; a test app fails on any gap its `check.py` does not list. Do not stub a
   method silently.
 - Private methods of public classes start with `_apx`: an app's subclass or category with the same selector replaces them.

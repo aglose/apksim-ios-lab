@@ -412,6 +412,21 @@ void check_bundle(void) {
   SAME([b pathForResource:@"none" ofType:@"txt"], nil);
   SAME([b pathForResource:@"inner" ofType:@"txt" inDirectory:@"folder"].lastPathComponent, @"inner.txt");
   SAME([b URLForResource:@"plain" withExtension:@"txt"].path, [b pathForResource:@"plain" ofType:@"txt"]);
+  NSURL *named = [b URLForResource:@"inner" withExtension:@"txt" subdirectory:@"folder"];
+  SAME(named.baseURL, nil);
+  NSURL *found = [b URLForResource:nil withExtension:@"txt" subdirectory:@"folder"];
+  SAME(found.relativeString, @"inner.txt");
+  SAME(found.baseURL.path, [b.bundlePath stringByAppendingPathComponent:@"folder"]);
+  CHECK(found.baseURL.hasDirectoryPath);
+  SAME(found.absoluteString, named.absoluteString);
+  SAME([b URLForResource:@"" withExtension:@"txt" subdirectory:@"folder"].baseURL.path, found.baseURL.path);
+  NSArray *listed = [b URLsForResourcesWithExtension:@"txt" subdirectory:@"folder"];
+  SAME([listed.firstObject relativeString], @"inner.txt");
+  SAME([listed.firstObject absoluteString], named.absoluteString);
+  NSURL *localized = [b URLForResource:nil withExtension:@"txt" subdirectory:nil localization:@"de"];
+  SAME(localized.relativeString, @"plain.txt");  // the unlocalized resource wins
+  SAME(localized.baseURL.path, b.resourcePath);
+  SAME([b URLForResource:nil withExtension:@"absent" subdirectory:@"folder"], nil);
   SAME(([NSDictionary dictionaryWithContentsOfFile:[b pathForResource:@"values" ofType:@"plist"]]),
        (
            @{@"n" : @3,

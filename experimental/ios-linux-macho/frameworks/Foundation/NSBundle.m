@@ -484,18 +484,25 @@ static NSString *normal(NSString *language) {
 + (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)path {
   return [[self bundleWithPath:path] pathForResource:name ofType:ext];
 }
-static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path] : nil; }
+// UNDOCUMENTED on iOS. Like Foundation on the Mac, return a named resource by absolute URL,
+// but keep the containing directory as the base for extension searches and enumerations.
+static NSURL *url_of(NSString *path, NSString *name) {
+  if (!path) return nil;
+  if (name.length) return [NSURL fileURLWithPath:path];
+  NSURL *folder = [NSURL fileURLWithPath:path.stringByDeletingLastPathComponent isDirectory:YES];
+  return [NSURL fileURLWithPath:path.lastPathComponent relativeToURL:folder];
+}
 - (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext {
-  return url_of([self pathForResource:name ofType:ext]);
+  return url_of([self pathForResource:name ofType:ext], name);
 }
 - (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)sub {
-  return url_of([self pathForResource:name ofType:ext inDirectory:sub]);
+  return url_of([self pathForResource:name ofType:ext inDirectory:sub], name);
 }
 - (NSURL *)URLForResource:(NSString *)name
             withExtension:(NSString *)ext
              subdirectory:(NSString *)sub
              localization:(NSString *)l {
-  return url_of([self _apxLook:name type:ext in:sub localization:l]);
+  return url_of([self _apxLook:name type:ext in:sub localization:l], name);
 }
 - (NSArray *)pathsForResourcesOfType:(NSString *)ext inDirectory:(NSString *)sub {
   NSMutableArray *a = [NSMutableArray array];
@@ -508,7 +515,7 @@ static NSURL *url_of(NSString *path) { return path ? [NSURL fileURLWithPath:path
 }
 - (NSArray *)URLsForResourcesWithExtension:(NSString *)ext subdirectory:(NSString *)sub {
   NSMutableArray *a = [NSMutableArray array];
-  for (NSString *p in [self pathsForResourcesOfType:ext inDirectory:sub]) [a addObject:url_of(p)];
+  for (NSString *p in [self pathsForResourcesOfType:ext inDirectory:sub]) [a addObject:url_of(p, nil)];
   return a;
 }
 
