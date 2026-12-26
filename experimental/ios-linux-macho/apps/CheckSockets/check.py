@@ -1,7 +1,9 @@
 """Web sockets of URLSession and Network, against server.py, over TLS, by a proxy and without a network."""
 import importlib.util
 import pathlib
+import socket
 import sys
+import threading
 import tempfile
 
 HERE = pathlib.Path(__file__).parent
@@ -16,12 +18,26 @@ def load(name, path):
     return module
 
 
+def udp_echo(sock):
+    with sock:
+        sock.settimeout(150)
+        try:
+            for _ in range(2):
+                payload, address = sock.recvfrom(1024)
+                sock.sendto(payload, address)
+        except TimeoutError:
+            return
+
+
+udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+udp.bind(("127.0.0.1", 0))
+threading.Thread(target=udp_echo, args=(udp,), daemon=True).start()
 ours, net = load("sockets_server", HERE / "server.py"), load("net_server", HERE.parent / "CheckNet" / "server.py")
 folder = tempfile.TemporaryDirectory(prefix="checksockets-")
 ca, good, bad, _, _ = net.certificates(folder.name)
 port = net.serve(None, net.QuietTwo, ours.Socket)
 tls = net.serve(good, net.QuietTwo, ours.Socket)
-ENV = {"SOCKETS_PLAIN": f"ws://127.0.0.1:{port}", "SOCKETS_TLS": f"wss://localhost:{tls}",
+ENV = {"SOCKETS_UDP": str(udp.getsockname()[1]), "SOCKETS_PLAIN": f"ws://127.0.0.1:{port}", "SOCKETS_TLS": f"wss://localhost:{tls}",
        "SOCKETS_UNTRUSTED": f"wss://localhost:{net.serve(bad, net.QuietTwo, ours.Socket)}"}
 ARGS = ["--ios-ca-cert", str(ca)]
 EXITS, SECONDS = 0, 180
@@ -53,5 +69,5 @@ def check(app):
     for place in f"localhost:{tls}", f"allowed.test:{port}", f"network.test:{port}", f"none.test:{port}", f"other.test:{tls}":
         app.expect(f"CONNECT {place}" in asked, f"the proxy got {asked}")
     app.expect(f"CONNECT 127.0.0.1:{port}" not in asked, "loopback went by the proxy")
-    app.expect(("/pings", "a pong") in seen, "the flood of pings has no answer")
+    app.expect(seen.count(("/pings", "a pong")) == 2, "both clients must answer the ping flood")
     app.expect(seen.count(("/empties", "stalled")) == 2, f"empty messages were taken without an end: {[w for p, w in seen if p == '/empties']}")

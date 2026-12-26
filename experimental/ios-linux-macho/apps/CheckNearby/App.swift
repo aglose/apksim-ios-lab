@@ -50,6 +50,10 @@ final class Screen: UIViewController, NetServiceDelegate, NetServiceBrowserDeleg
     button("Old publish") { self.publish() }
     button("Old browse") { self.oldBrowse() }
     button("Old stop") { self.old?.stop() }
+    button("Inspect TXT") {
+      let endpoint = NWEndpoint.service(name: "Desk", type: "_apxtest._tcp", domain: "local.", interface: nil)
+      self.show("record", endpoint.txtRecord?["color"] ?? "none")
+    }
   }
 
   // ---- Network ----

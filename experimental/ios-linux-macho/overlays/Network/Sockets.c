@@ -10,6 +10,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include <time.h>
 
 static int failed(int fd) {
   int error = errno;
@@ -26,12 +27,16 @@ static int nonblocking(int fd) {
 // `tune` sets the options that have to stand before the connection: the first packet says some of them.
 // Listeners default to localhost, so testing an app cannot expose a port to other machines.
 int apx_nw_socket(const char *host, int port, int listener, int datagram, int reuse, int version,
-                  void (*tune)(int fd, const void *context), const void *context) {
+                  void (*tune)(int fd, const void *context), const void *context, uint64_t *lookup) {
   struct addrinfo *list, hint = {.ai_socktype = datagram ? SOCK_DGRAM : SOCK_STREAM,
                                 .ai_family = version == 6 || (!version && strchr(host, ':')) ? AF_INET6 : AF_INET};
   char service[12];
   snprintf(service, sizeof service, "%d", port);
+  uint64_t start = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
   if (getaddrinfo(host, service, &hint, &list)) return -EHOSTUNREACH;
+  lookup[0] = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) - start;
+  lookup[1] = 0;
+  for (struct addrinfo *a = list; a; a = a->ai_next) lookup[1]++;
   int fd = nonblocking(socket(list->ai_family, list->ai_socktype, 0));
   if (fd >= 0) {
     if (reuse && setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse)) {
@@ -49,6 +54,11 @@ int apx_nw_socket(const char *host, int port, int listener, int datagram, int re
 
 // ---- --ios-net-proxy ----
 const char *apx_param(const char *key);
+
+int apx_nw_proxy_configured(void) {
+  const char *proxy = apx_param("proxy");
+  return proxy && *proxy;
+}
 
 // HOST:PORT, with http:// or without. 0: there is none, or the place is on this device, where the app's own listeners are.
 int apx_nw_proxy(const char *to, char *host, size_t cap) {

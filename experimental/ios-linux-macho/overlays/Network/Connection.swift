@@ -5,7 +5,8 @@ import Darwin
 @_silgen_name("apx_nw_socket")
 private func nwSocket(_ host: UnsafePointer<CChar>, _ port: Int32, _ listener: Int32, _ datagram: Int32,
                       _ reuse: Int32, _ version: Int32,
-                      _ tune: @convention(c) (Int32, UnsafeRawPointer) -> Void, _ context: UnsafeRawPointer) -> Int32
+                      _ tune: @convention(c) (Int32, UnsafeRawPointer) -> Void, _ context: UnsafeRawPointer, _ lookup: UnsafeMutablePointer<UInt64>) -> Int32
+@_silgen_name("apx_nw_proxy_configured") private func proxyConfigured() -> Int32
 @_silgen_name("apx_nw_proxy") private func nwProxy(_ to: UnsafePointer<CChar>, _ host: UnsafeMutablePointer<CChar>, _ capacity: Int) -> Int32
 @_silgen_name("apx_nw_tunnel") private func nwTunnel(_ fd: Int32, _ host: UnsafePointer<CChar>, _ port: Int32, _ milliseconds: Int32) -> Int32
 @_silgen_name("apx_nw_error") private func nwError(_ fd: Int32) -> Int32
@@ -43,7 +44,7 @@ extension NWEndpoint {
     }
     /// `tunnel`: set when the socket goes to the proxy of `--ios-net-proxy`, which is still to be asked for the place. Services of the local
     /// network and this device are reached without it.
-    func open(_ p: NWParameters, listener: Bool, tunnel: UnsafeMutablePointer<Bool>? = nil) -> Int32 {
+    func open(_ p: NWParameters, listener: Bool, tunnel: UnsafeMutablePointer<Bool>? = nil, onLookup: ((TimeInterval, Int) -> Void)? = nil) -> Int32 {
         guard p.supported(listener: listener) else { return -ENOTSUP }
         let place = place
         if case .service = place { return -EHOSTUNREACH }
@@ -68,11 +69,16 @@ extension NWEndpoint {
         let name = host.debugDescription
         guard !name.isEmpty && !name.utf8.contains(0) else { return -EINVAL }
         func socket(_ host: UnsafePointer<CChar>, _ port: Int32, listener: Bool = false, datagram: Bool = false, reuse: Bool = false, version: Int32 = 0) -> Int32 {
-            withExtendedLifetime(p) {
+            var lookup: [UInt64] = [0, 0]
+            let result = withExtendedLifetime(p) {
                 nwSocket(host, port, listener ? 1 : 0, datagram ? 1 : 0, reuse ? 1 : 0, version, { fd, p in
                     Unmanaged<NWParameters>.fromOpaque(p).takeUnretainedValue().tune(fd)
-                }, Unmanaged.passUnretained(p).toOpaque())
+                }, Unmanaged.passUnretained(p).toOpaque(), &lookup)
             }
+            if result >= 0, case .name = Host(String(cString: host)) {
+                onLookup?(Double(lookup[0]) / 1e9, Int(lookup[1]))
+            }
+            return result
         }
         if let tunnel, !p.datagram, !isService {
             var at = [CChar](repeating: 0, count: 256)
@@ -172,10 +178,44 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             queue?.async { withExtendedLifetime(self) { handler(value) } }
         }
     }
+    // A pending report can outlive the connection. Keep its counters, never
+    // the socket or the application's handlers. Only io accesses the counters.
+    private final class Traffic { var value = TransferSample() }
+    private let counters = Traffic()
+    public func startDataTransferReport() -> PendingDataTransferReport {
+        PendingDataTransferReport(io) { [weak self, counters] in
+            if let self, self.fd >= 0 && !self.parameters.datagram { counters.value.sampleTCP(self.fd) }
+            counters.value.time = networkTime()
+            return counters.value
+        }
+    }
+
+    private var started: TimeInterval = 0, preparing: TimeInterval = 0, phase: TimeInterval = 0
+    private var previousAttempts = 0
+    private var lookup: (duration: TimeInterval, count: Int)?
+    private var handshakes: [EstablishmentReport.Handshake] = []
+    private var establishment: EstablishmentReport?
+    private var requests: [(EstablishmentReport?) -> Void] = []
+    @preconcurrency public func requestEstablishmentReport(queue: DispatchQueue, completion: @escaping @Sendable (EstablishmentReport?) -> Void) {
+        io.async {
+            let send: (EstablishmentReport?) -> Void = { report in queue.async { completion(report) } }
+            if self.establishment != nil || self.terminal != nil { send(self.establishment) }
+            else { self.requests.append(send) }
+        }
+    }
+    private func completeRequests() {
+        for send in requests { send(establishment) }
+        requests.removeAll()
+    }
+    private func recordHandshake(_ definition: NWProtocolDefinition, since: TimeInterval, until: TimeInterval, rtt: TimeInterval = 0) {
+        handshakes.append(.init(definition: definition, handshakeDuration: max(0, until - since), handshakeRTT: rtt))
+    }
     public func start(queue: DispatchQueue) {
+        let start = networkTime()
         io.async {
             guard self.state == .setup else { return }
             self.queue = queue
+            self.started = start
             self.prepare()
         }
     }
@@ -185,13 +225,15 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         }
     }
     private func prepare() {
+        preparing = networkTime()
+        lookup = nil
         update(.preparing)
         if inbound { connected(); return }
         tunnelled = false
-        fd = endpoint.open(parameters, listener: false, tunnel: &tunnelled)
+        fd = endpoint.open(parameters, listener: false, tunnel: &tunnelled) { self.lookup = ($0, $1) }
         if fd < 0 {
             let error = NWError(-fd)
-            if error == .posix(.ENETUNREACH) { update(.waiting(error)) }
+            if error == .posix(.ENETUNREACH) { previousAttempts += 1; update(.waiting(error)) }
             else { fail(error) }
             return
         }
@@ -252,7 +294,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         }
         f.emit = { [weak self] data in
             guard let self, self.fd >= 0, self.framer?.closed == false else { return }
-            self.writes.append(Write(data: data, final: false, completion: .idempotent))
+            self.writes.append(Write(data: data, final: false, completion: .idempotent, payload: 0))
             self.writePending()
         }
         f.deliver = { [weak self] data, message, complete in
@@ -291,6 +333,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 if count == bytes.count { framed.removeFirst() }
                 else { framed[0].0.removeFirst(count) }
                 let context = ContentContext(identifier: framer.options.definition.name, metadata: [message])
+                counters.value.delivered &+= UInt64(count)
                 queue?.async { r.handler(payload, context, complete && count == bytes.count, nil) }
             }
             hold = reads.isEmpty ? nil : self
@@ -321,6 +364,11 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private func connected() {
         writer?.cancel()
         writer = nil
+        if !parameters.datagram && !inbound {
+            let end = networkTime()
+            counters.value.sampleTCP(fd)
+            recordHandshake(NWProtocolTCP.definition, since: preparing + (lookup?.duration ?? 0), until: end, rtt: counters.value.smoothed)
+        }
         let secure = parameters.tlsOptions != nil, tunnelled = tunnelled
         guard secure || tunnelled, !inbound else { return secured() }
         guard case .hostPort(let host, let port) = endpoint.place else { return fail(.posix(.EINVAL)) }
@@ -328,7 +376,9 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         DispatchQueue.global().async {  // it waits for the other side
             var error: Int32 = 0
             let refusal = tunnelled ? nwTunnel(fd, host.debugDescription, Int32(port.rawValue), Int32(clamping: limit * 1000)) : 0
+            let tlsStart = networkTime()
             let tls = refusal != 0 || !secure ? nil : tlsOpen(fd, host.debugDescription, 2, Int32(clamping: limit * 1000), nil, nil, &error)
+            let tlsEnd = networkTime()
             self.io.async {
                 guard self.state == .preparing else {  // cancelled: the socket was left for here
                     tlsClose(tls)
@@ -342,6 +392,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                     // UNDOCUMENTED: which code. These are errSSLXCertChainInvalid and errSSLPeerHandshakeFail.
                     return self.fail(error == -1001 ? .posix(.ETIMEDOUT) : .tls((-1204 ... -1201).contains(error) ? -9807 : -9824))
                 }
+                self.recordHandshake(NWProtocolTLS.definition, since: tlsStart, until: tlsEnd)
                 self.tls = tls
                 self.secured()
             }
@@ -350,20 +401,21 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     }
     private var securing = false
     private func secured() {
+        phase = networkTime()
         streaming = true
         if let options = parameters.framer { return beginFraming(options) }
         guard let options = parameters.webSocket else { return ready() }
         let layer = WebSocketLayer(options, server: inbound)
-        layer.write = { [weak self] data, completion in
+        layer.write = { [weak self] data, completion, size in
             guard let self else { return }
-            self.writes.append(Write(data: data, final: false, completion: completion ?? .idempotent))
+            self.writes.append(Write(data: data, final: false, completion: completion ?? .idempotent, payload: size))
             self.writePending()
         }
         // RFC 6455, 5.5.3: a server that does not take the answers to its pings gets that to the last one only.
         layer.pong = { [weak self] data in
             guard let self else { return }
             if self.writes.count > 64, self.writes.last?.isPong == true { self.writes.removeLast() }
-            self.writes.append(Write(data: data, final: false, completion: .idempotent, isPong: true))
+            self.writes.append(Write(data: data, final: false, completion: .idempotent, payload: 0, isPong: true))
             if self.writer == nil { self.writePending() }
         }
         layer.goOn = { [weak self] in self?.later(NWConnection.hear) }
@@ -431,15 +483,23 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             }
             reads.removeFirst()
             let context = ContentContext(identifier: "WebSocket", metadata: [m.metadata])
+            counters.value.delivered &+= UInt64(m.data?.count ?? 0)
             queue?.async { r.handler(m.data, context, true, nil) }
         }
         hold = reads.isEmpty ? nil : self
         if !eof { io.async { [weak self] in self?.listen() } }
     }
     private func rawRead(_ to: UnsafeMutableRawPointer?, _ count: Int) -> Int {
-        guard let tls else { return nwRead(fd, to, count) }
-        let n = tlsReceive(tls, to, count)
-        return n == -1 ? -Int(EAGAIN) : n < 0 ? -Int(ECONNRESET) : n
+        let n: Int
+        if let tls {
+            let result = tlsReceive(tls, to, count)
+            n = result == -1 ? -Int(EAGAIN) : result < 0 ? -Int(ECONNRESET) : result
+        } else { n = nwRead(fd, to, count) }
+        if n >= 0 {
+            counters.value.read &+= UInt64(n)
+            if parameters.datagram { counters.value.packetsIn &+= 1 }
+        }
+        return n
     }
     private func rawWrite(_ from: UnsafeRawPointer?, _ count: Int) -> Int {
         guard let tls, count > 0 else { return nwWrite(fd, from, count) }
@@ -450,11 +510,29 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private func ready() {
         if inbound { parameters.tune(fd) }
         let path = NWPath(online: true, local: .address(fd, peer: false), remote: .address(fd, peer: true))
+        let end = networkTime()
+        if let framer {
+            recordHandshake(framer.options.definition, since: phase, until: end)
+        } else if parameters.webSocket?.skipHandshake == false {
+            recordHandshake(NWProtocolWebSocket.definition, since: phase, until: end)
+        }
+        counters.value.interface = path.availableInterfaces.first
+        var resolutions: [EstablishmentReport.Resolution] = []
+        if let lookup, let peer = path.remoteEndpoint {
+            // getaddrinfo exposes neither its cache nor the DNS transport.
+            resolutions.append(.init(duration: lookup.duration, endpointCount: lookup.count, preferredEndpoint: peer,
+                                     successfulEndpoint: peer, source: .query))
+        }
+        establishment = .init(duration: end - preparing, attemptStartedAfterInterval: preparing - started,
+                              previousAttemptCount: previousAttempts, resolutions: resolutions, handshakes: handshakes,
+                              proxyConfigured: !inbound && proxyConfigured() != 0, usedProxy: tunnelled,
+                              proxyEndpoint: tunnelled ? path.remoteEndpoint : nil)
         currentPath = path
         if let handler = pathUpdateHandler { queue?.async { handler(path) } }
         if let handler = viabilityUpdateHandler { queue?.async { handler(true) } }
         if let handler = betterPathUpdateHandler { queue?.async { handler(false) } }
         update(.ready)
+        completeRequests()
         let early = early
         self.early = []
         early.forEach { $0() }
@@ -484,6 +562,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         let data: Data
         let final: Bool
         let completion: SendCompletion
+        var payload: Int? = nil
         var isPong = false
         var offset = 0
     }
@@ -505,7 +584,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                     let message = contentContext.protocolMetadata(definition: framer.options.definition) as? NWProtocolFramer.Message
                     let data = framer.encode(content ?? Data(), message: message, complete: isComplete)
                     if let error = self.framingError { return self.sent(completion, error) }
-                    self.writes.append(Write(data: data, final: isComplete && contentContext.isFinal, completion: completion))
+                    self.writes.append(Write(data: data, final: isComplete && contentContext.isFinal, completion: completion, payload: content?.count ?? 0))
                     self.writePending()
                 }
                 if self.state == .ready { write() } else { self.early.append(write) }
@@ -546,11 +625,16 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             if n == -Int(EINTR) { continue }
             if n == -Int(EAGAIN) { watchWrite(); return }
             if n < 0 { fail(NWError(Int32(-n))); return }
+            counters.value.written &+= UInt64(n)
+            if parameters.datagram { counters.value.packetsOut &+= 1 }
+            // Plain writes may complete in pieces. A framed payload is sent once its entire envelope has gone.
+            if w.payload == nil { counters.value.sent &+= UInt64(n) }
             if n < count {
                 guard n > 0 else { fail(.posix(.EPIPE)); return }
                 writes[0].offset += n
                 continue
             }
+            if let payload = w.payload { counters.value.sent &+= UInt64(payload) }
             if w.final && !parameters.datagram && shutdown(fd, SHUT_WR) != 0 { fail(NWError(errno)); return }
             writes.removeFirst()
             sent(w.completion, nil)
@@ -635,6 +719,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 context = ContentContext(identifier: "Datagram", metadata: [ip, NWProtocolUDP.Metadata()])
             }
             let data = eof && r.data.isEmpty ? nil : r.data
+            counters.value.delivered &+= UInt64(r.data.count)
             queue?.async { r.handler(data, context, complete, nil) }
         }
         reader?.cancel()
@@ -682,6 +767,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     deinit { disconnect() }
     private func finish(_ error: NWError) {
         terminal = error
+        completeRequests()
+        if fd >= 0 && !parameters.datagram { counters.value.sampleTCP(fd) }
         disconnect()
         if currentPath != nil, let handler = viabilityUpdateHandler { queue?.async { handler(false) } }
         currentPath = nil

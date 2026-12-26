@@ -103,6 +103,9 @@ func floods() async {
     let t = session.webSocketTask(with: url(plain, path))
     t.resume()
     expect(await within(10) { do { try await t.send(.string("hello")); return "sent" } catch { return show(error) } }, "sent", "URLSession sends, \(path)")
+    if path == "/pings" {
+      expect(await within(10) { await received(t) }, "s:pong seen", "URLSession answered during the flood")
+    }
     if path == "/empties" {
       try? await Task.sleep(nanoseconds: 4_000_000_000)  // the server finds that no more is taken
       expect(await within(10) { await received(t) }, "s:", "an empty message")
@@ -118,6 +121,9 @@ func floods() async {
     if path == "/empties" {
       try? await Task.sleep(nanoseconds: 4_000_000_000)
       expect(await within(10) { await l.line() }, "text ", "an empty message")
+    }
+    if path == "/pings" {
+      expect(await within(10) { await l.line() }, "text pong seen", "Network answered during the flood")
     }
     expect(await l.settled(), "ready", "it is there")
     l.connection.cancel()
@@ -241,6 +247,14 @@ func parameters(tls: Bool = false, _ set: (NWProtocolWebSocket.Options) -> Void 
 func connect(_ path: String, _ base: String = plain, _ set: (NWProtocolWebSocket.Options) -> Void = { _ in }) -> Line {
   Line(NWConnection(to: .url(url(base, path)), using: parameters(tls: base.hasPrefix("wss"), set)))
 }
+func establishment(_ connection: NWConnection) async -> NWConnection.EstablishmentReport? {
+  await withCheckedContinuation { done in
+    connection.requestEstablishmentReport(queue: .global()) { done.resume(returning: $0) }
+  }
+}
+func collect(_ pending: NWConnection.PendingDataTransferReport) async -> NWConnection.DataTransferReport {
+  await withCheckedContinuation { done in pending.collect(queue: .global()) { done.resume(returning: $0) } }
+}
 func connections() async {
   let l = connect("/echo") { $0.setSubprotocols(["v1", "v2"]) }
   expect(await l.send(.text, "early"), nil, "a message from before it is ready")
@@ -285,8 +299,18 @@ func connections() async {
   let big = connect("/big") { $0.maximumMessageSize = 99_999 }
   expect(await big.line(), "\(NWError.posix(.EMSGSIZE))", "more than the limit")
   let safe = connect("/echo", secure)
+  let encrypted = await establishment(safe.connection)
+  expect(encrypted?.handshakes.map { $0.definition }, [NWProtocolTCP.definition, NWProtocolTLS.definition,
+                                                    NWProtocolWebSocket.definition], "handshakes in order")
+  expect(encrypted?.resolutions.first?.endpointCount ?? 0 > 0, true, "resolved localhost")
+  let interval = safe.connection.startDataTransferReport()
   _ = await safe.send(.text, "secret")
   expect(await safe.line(), "text secret", "over TLS")
+  let ws = await collect(interval).aggregatePathReport
+  expect(ws.sentApplicationByteCount, 6, "web socket counts payload only")
+  expect(ws.receivedApplicationByteCount, 6, "web socket counts delivered bytes")
+  expect(ws.sentTransportByteCount, 12, "web socket counts client header and mask")
+  expect(ws.receivedTransportByteCount, 8, "web socket counts server header")
   expect(await connect("/echo", untrusted).settled(), "failed \(NWError.tls(-9807))", "a certificate nobody trusts")
 }
 /// The app as a server: for itself by both of its ways in.
@@ -416,6 +440,7 @@ func framingChecks() async throws {
   }
   let client = NWConnection(host: "127.0.0.1", port: port, using: p)
   options["marker"] = 0
+  let full = client.startDataTransferReport()
   client.start(queue: queue)
   defer { client.cancel() }
   let messages = [Data([0, 1, 2]), Data(), Data(repeating: 123, count: 70000)]
@@ -432,10 +457,62 @@ func framingChecks() async throws {
     }
   }
   expect(graceful, true, "protocol close after buffered messages")
+  let completed = await collect(full)
+  let path = completed.aggregatePathReport
+  expect(completed.pathReports.count, 1, "single interface")
+  expect(path.interface.type, .loopback, "reported transfer path")
+  expect(path.sentApplicationByteCount, 70003, "payload excludes headers")
+  expect(path.receivedApplicationByteCount, 70003, "received payload excludes headers")
+  expect(path.sentTransportByteCount, 70015, "three length prefixes")
+  expect(path.receivedTransportByteCount, 70019, "echoes and close marker")
+  expect(completed.duration > 0, true, "monotonic interval")
+  expect(await collect(full).duration, completed.duration, "collection stops interval")
+  let later = client.startDataTransferReport()
+  expect(await collect(later).aggregatePathReport.sentApplicationByteCount, 0, "independent interval")
+}
+
+func datagramChecks() async {
+  let port = NWEndpoint.Port(rawValue: UInt16(env["SOCKETS_UDP"]!)!)!
+  let client = NWConnection(host: "127.0.0.1", port: port, using: .udp)
+  let both = client.startDataTransferReport()
+  client.start(queue: DispatchQueue(label: "datagram test"))
+  defer { client.cancel() }
+  let report = await establishment(client)
+  expect(report?.handshakes.count, 0, "UDP has no transport handshake")
+  for payload in [Data([1, 2, 3]), Data()] {
+    let one = client.startDataTransferReport()
+    client.send(content: payload, completion: .idempotent)
+    let echo: Data? = await withCheckedContinuation { done in
+      client.receiveMessage { bytes, _, complete, error in
+        done.resume(returning: complete && error == nil ? bytes : nil)
+      }
+    }
+    expect(echo, payload, "UDP reply including empty datagram")
+    let path = await collect(one).aggregatePathReport
+    expect(path.sentIPPacketCount, 1, "one datagram sent")
+    expect(path.receivedIPPacketCount, 1, "one datagram received")
+    expect(path.receivedApplicationByteCount, UInt64(payload.count), "UDP payload")
+  }
+  let total = await collect(both).aggregatePathReport
+  expect(total.sentTransportByteCount, 3, "UDP transport byte total")
+  expect(total.receivedIPPacketCount, 2, "overlapping report includes both packets")
 }
 
 func streamChecks() async throws {
   let queue = DispatchQueue(label: "stream checks")
+  var idle: NWConnection? = NWConnection(host: "localhost", port: 1234, using: .tcp)
+  weak var watched = idle
+  let idleReport = idle!.startDataTransferReport()
+  _ = await collect(idle!.startDataTransferReport()) // let the first snapshot finish on the serial queue
+  idle = nil
+  expect(watched == nil, true, "observing traffic does not keep a connection alive")
+  expect(await collect(idleReport).pathReports.count, 0, "no path before start")
+  let stopped = NWConnection(host: "localhost", port: 1234, using: .tcp)
+  let cancelled: Bool = await withCheckedContinuation { done in
+    stopped.requestEstablishmentReport(queue: queue) { done.resume(returning: $0 == nil) }
+    stopped.cancel()
+  }
+  expect(cancelled, true, "cancel before ready resolves pending request")
   let blocked = NWParameters.tcp
   blocked.prohibitedInterfaceTypes = [.loopback]
   let refused = try NWListener(using: blocked)
@@ -472,7 +549,14 @@ func streamChecks() async throws {
     expect(path.usesInterfaceType(.loopback), true, "reported local path")
     expect(path.linkQuality, .unknown, "no radio metrics")
   }
-  client.start(queue: queue)
+  let pending = client.startDataTransferReport()
+  let started: NWConnection.EstablishmentReport? = await withCheckedContinuation { done in
+    client.requestEstablishmentReport(queue: queue) { done.resume(returning: $0) }
+    client.start(queue: queue)
+  }
+  expect(started?.previousAttemptCount, 0, "first attempt")
+  expect(started?.resolutions.count, 0, "numeric host needs no DNS")
+  expect(started?.handshakes.first?.definition, NWProtocolTCP.definition, "direct TCP")
   let result: Data? = await withCheckedContinuation { done in
     client.receiveDiscontiguous(minimumIncompleteLength: 3, maximumLength: 3) { bytes, _, _, _ in
       done.resume(returning: bytes.map { Data($0) })
@@ -483,6 +567,9 @@ func streamChecks() async throws {
   var seen: [Bool] = []
   for await value in events { seen.append(value); if !value { break } }
   expect(seen, [true, false], "viability from ready to cancellation")
+  let stoppedReport = await collect(pending).aggregatePathReport
+  expect(stoppedReport.receivedApplicationByteCount, 3, "counts survive cancellation")
+  expect(stoppedReport.receivedIPPacketCount > 0, true, "TCP socket stats survive close")
   listener.cancel()
 }
 
@@ -501,11 +588,19 @@ Task {
       let port = plain.split(separator: ":").last!
       let l = connect("/echo", "ws://network.test:\(port)")
       expect(await within(10) { await l.settled() }, "ready", "Network by the proxy")
+      let viaProxy = await establishment(l.connection)
+      expect(viaProxy?.proxyConfigured, true, "configured proxy")
+      expect(viaProxy?.usedProxy, true, "proxy tunnel")
+      expect(viaProxy?.proxyEndpoint != nil, true, "proxy endpoint")
+      expect(viaProxy?.resolutions.count, 0, "proxy resolves the name remotely")
       _ = await l.send(.text, "through")
       expect(await within(10) { await l.line() }, "text through", "a message of Network by the proxy")
       l.connection.cancel()
       let near = connect("/echo")
       expect(await within(10) { await near.settled() }, "ready", "loopback has no proxy")
+      let bypass = await establishment(near.connection)
+      expect(bypass?.proxyConfigured, true, "configured proxy on loopback")
+      expect(bypass?.usedProxy, false, "loopback bypass")
       near.connection.cancel()
       let none = connect("/", "ws://none.test:\(port)")
       expect(await within(10) { await none.settled() }, "failed \(NWError.posix(.ECONNREFUSED))", "a place that the proxy refuses")
@@ -523,6 +618,7 @@ Task {
       await secureSessions()
       await connections()
       try await listeners()
+      await datagramChecks()
       try await streamChecks()
       try await framingChecks()
     }

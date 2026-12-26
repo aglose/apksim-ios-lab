@@ -8,7 +8,7 @@
 #include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h>
+#include <linux/tcp.h>
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
@@ -481,9 +481,25 @@ static int sh_getifaddrs(Interface **out) {
   return 0;
 }
 
+// Keep Linux's versioned TCP_INFO layout on the host side. Zero-fill fields
+// absent on older kernels. The overlay samples these only for reports.
+static int tcp_stats(int fd, uint64_t out[6]) {
+  struct tcp_info t = {0};
+  socklen_t n = sizeof t;
+  if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, &t, &n)) return -1;
+  out[0] = t.tcpi_segs_in;
+  out[1] = t.tcpi_segs_out;
+  out[2] = t.tcpi_bytes_retrans;
+  out[3] = t.tcpi_min_rtt;
+  out[4] = t.tcpi_rtt;
+  out[5] = t.tcpi_rttvar;
+  return 0;
+}
+
 #define AS(name, fn) {name, (void *)fn}
 const ApxSym apx_syms_sockets[] = {
     // SYMBOLS-BEGIN
+    AS("_apx_nw_tcp_stats", tcp_stats),
     AS("_socket", sh_socket), AS("_socketpair", sh_socketpair), AS("_bind", sh_bind), AS("_connect", sh_connect),
     AS("_listen", sh_listen), X(shutdown)
     AS("_accept", sh_accept), AS("_getsockname", sh_getsockname), AS("_getpeername", sh_getpeername), AS("_send", sh_send), AS("_recv", sh_recv),

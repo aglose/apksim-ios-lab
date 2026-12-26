@@ -34,10 +34,18 @@ def check(app):
         other.tap_text("Advertise")
         other.wait_text("registered: Desk")
         app.wait_text("near: Desk _apxtest._tcp local. red | added")
+        app.tap_text("Inspect TXT")
+        app.wait_text("record: red")
+        app.cmd("permission deny local-network")
+        app.tap_text("Inspect TXT")
+        app.wait_text("record: none")
+        app.cmd("permission grant local-network")
         app.tap_text("Connect")
         app.wait_text("answer: hello neighbour")
         other.tap_text("Repaint")
         app.wait_text("near: Desk _apxtest._tcp local. blue | changed")
+        app.tap_text("Inspect TXT")
+        app.wait_text("record: blue")
         app.tap_text("Advertise")  # the name is taken, and one finds oneself
         app.wait_text("registered: Desk (2)")
         app.wait_text("near: Desk (2) _apxtest._tcp local. red, Desk _apxtest._tcp local. blue | added")
@@ -54,6 +62,8 @@ def check(app):
         app.wait_text("old near: nobody")
         other.proc.send_signal(signal.SIGKILL)  # nothing says goodbye
         app.wait_text("near:  | removed")
+        app.tap_text("Inspect TXT")
+        app.wait_text("record: none")
     finally:
         other.close()
         stranger.close()

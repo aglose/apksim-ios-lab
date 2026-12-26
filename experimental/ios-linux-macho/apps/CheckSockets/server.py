@@ -92,6 +92,7 @@ class Socket(socketserver.StreamRequestHandler):
             send(frame(9, b"there?"))
         elif path in ("/pings", "/empties"):  # without a pause, until the client has said its close
             self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("@ll", 1, 0))
+            self.answered = threading.Event()
             threading.Thread(target=self.flood, args=(frame(9) if path == "/pings" else frame(1),), daemon=True).start()
         while True:
             final, opcode, body = self.read()
@@ -104,8 +105,9 @@ class Socket(socketserver.StreamRequestHandler):
                 self.note(f"ping {body!r}")
                 send(frame(10, body))
             elif opcode == 10 and path == "/pings":
-                if ("/pings", "a pong") not in self.seen:
+                if not self.answered.is_set():
                     self.note("a pong")
+                    self.answered.set()
             elif opcode == 10:
                 self.note(f"pong {body!r}")
                 send(frame(1, b"pong came"))
@@ -120,8 +122,14 @@ class Socket(socketserver.StreamRequestHandler):
     def flood(self, one):
         """Notes when the client takes no more."""
         block, end = one * 8192, time.time() + 20
+        announced = False
         try:
             while time.time() < end:
+                # This thread owns the write side so the marker can never
+                # land in the middle of a frame. Keep flooding after it.
+                if not announced and self.answered.is_set():
+                    self.connection.sendall(frame(1, b"pong seen"))
+                    announced = True
                 self.connection.sendall(block)
         except BlockingIOError:
             self.note("stalled")

@@ -224,10 +224,24 @@ func bonjourServices(_ type: String) -> [BonjourService] {
     }
     return String(cString: text).split(separator: "\n").compactMap {
         let f = $0.split(separator: "\t", omittingEmptySubsequences: false)
-        guard f.count == 4, let port = UInt16(f[3]) else { return nil }
+        guard f.count == 4, f.prefix(3).allSatisfy({ $0.utf8.count.isMultiple(of: 2) }), let port = UInt16(f[3]) else { return nil }
         return BonjourService(name: String(decoding: bytes(f[0]), as: UTF8.self), type: String(decoding: bytes(f[1]), as: UTF8.self), record: bytes(f[2]), port: port)
     }
 }
+@_silgen_name("ApxLocalNetworkCanBrowse") private func canBrowse(_ type: UnsafePointer<CChar>) -> Int32
+extension NWEndpoint {
+    // UNDOCUMENTED: this enum holds the service identity, so read the current
+    // advertisement. Do not disclose records after revocation or across domains.
+    public var txtRecord: NWTXTRecord? {
+        guard case .service(_, let type, let domain, let scope) = self,
+              scope == nil || scope == .loopback,
+              domain.isEmpty || bonjourType(domain) == "local",
+              !type.utf8.contains(0), canBrowse(bonjourType(type)) != 0,
+              let service = bonjourRecord(of: self), !service.record.isEmpty else { return nil }
+        return NWTXTRecord(service.record)
+    }
+}
+
 /// Where the app of a service listens.
 func bonjourRecord(of endpoint: NWEndpoint) -> BonjourService? {
     guard case .service(let name, let type, _, _) = endpoint else { return nil }

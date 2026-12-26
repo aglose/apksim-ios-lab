@@ -112,7 +112,7 @@ final class WebSocketLayer {
     private var end = NWError.posix(.ENOTCONN)  // why nothing more is sent
 
     // The connection's part
-    var write: (Data, NWConnection.SendCompletion?) -> Void = { _, _ in }
+    var write: (Data, NWConnection.SendCompletion?, Int) -> Void = { _, _, _ in }
     var pong: (Data) -> Void = { _ in }
     var goOn: () -> Void = {}
     var refused: (NWConnection.SendCompletion, NWError) -> Void = { _, _ in }
@@ -146,7 +146,7 @@ final class WebSocketLayer {
         key = String(cString: text)
         var lines = ["GET \(path) HTTP/1.1", "Host: \(host)", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Key: \(key)", "Sec-WebSocket-Version: 13"]
         if !options.protocols.isEmpty { lines.append("Sec-WebSocket-Protocol: " + options.protocols.joined(separator: ", ")) }
-        write(Self.head(lines, options.headers), nil)
+        write(Self.head(lines, options.headers), nil, 0)
     }
     private static func head(_ lines: [String], _ more: [(name: String, value: String)]) -> Data {
         // A line break in a value would begin a header of its own.
@@ -214,7 +214,7 @@ final class WebSocketLayer {
             return go()
         }
         func refuse(_ status: String, _ more: [(name: String, value: String)] = []) {
-            write(Self.head(["HTTP/1.1 \(status)", "Connection: close", "Content-Length: 0"], more), .contentProcessed { [weak self] _ in self?.fail(.posix(.ECONNABORTED)) })
+            write(Self.head(["HTTP/1.1 \(status)", "Connection: close", "Content-Length: 0"], more), .contentProcessed { [weak self] _ in self?.fail(.posix(.ECONNABORTED)) }, 0)
         }
         guard head.hasPrefix("GET "), head.prefix(while: { $0 != "\r\n" }).hasSuffix(" HTTP/1.1"), wsIsUpgrade(head) == 1, let key = value(head, "Sec-WebSocket-Key"),
               Data(base64Encoded: key)?.count == 16 else { return refuse("400 Bad Request") }
@@ -225,7 +225,7 @@ final class WebSocketLayer {
             subprotocol = r.selectedSubprotocol
             var lines = ["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Accept: \(accept(key))"]
             if let p = subprotocol { lines.append("Sec-WebSocket-Protocol: \(p)") }
-            write(Self.head(lines, r.additionalHeaders ?? []), nil)
+            write(Self.head(lines, r.additionalHeaders ?? []), nil, 0)
             go()
         }
         guard let decide = options.decide else {
@@ -251,7 +251,7 @@ final class WebSocketLayer {
             let r = wsNext(frames, &e)
             if r == 0 { return }
             if r < 0 {
-                write(closing(-r, Data()), nil)
+                write(closing(-r, Data()), nil, 0)
                 return fail(.posix(r == -1009 ? .EMSGSIZE : .EPROTO))  // UNDOCUMENTED: the latter
             }
             let data = Data(UnsafeBufferPointer(start: e.data, count: e.count))
@@ -264,7 +264,7 @@ final class WebSocketLayer {
                 pong.queue.async { pong.handler(nil) }
             case 8:
                 // The app gets the close as a message; the answer that RFC 6455 wants goes out by itself, unless this is the answer.
-                if !closing { write(closing(e.code == 1005 ? 0 : e.code, Data()), nil) }
+                if !closing { write(closing(e.code == 1005 ? 0 : e.code, Data()), nil, 0) }
                 closing = true
                 got(.close, data) { $0.closeCode = .init(UInt16(e.code)) }
                 phase = .over
@@ -315,13 +315,13 @@ final class WebSocketLayer {
         case .close:
             closing = true
             let code = metadata!.closeCode.raw
-            write(closing(code == 1005 ? 0 : Int32(code), data), completion)
+            write(closing(code == 1005 ? 0 : Int32(code), data), completion, data.count)
         case .ping:
             if let pong = metadata?.pong { pongs.append(pong) }
-            write(frame(9, true, data.prefix(125)), completion)
-        case .pong: write(frame(10, true, data.prefix(125)), completion)
+            write(frame(9, true, data.prefix(125)), completion, min(125, data.count))
+        case .pong: write(frame(10, true, data.prefix(125)), completion, min(125, data.count))
         case let kind:  // UNDOCUMENTED: a message without metadata is binary
-            write(frame(fragmenting || kind == .cont ? 0 : kind == .text ? 1 : 2, complete, data), completion)
+            write(frame(fragmenting || kind == .cont ? 0 : kind == .text ? 1 : 2, complete, data), completion, data.count)
             fragmenting = !complete
         }
     }

@@ -260,6 +260,12 @@ The Objective-C checks need no Swift libraries.
   `NWConnection` over TCP asks the proxy of `--ios-net-proxy` for a tunnel (`CONNECT`, names are left to the proxy), unless it goes to this device or to a
   Bonjour service; one over UDP and the app's own sockets do not. TCP, UDP, IP and TLS have their `definition`, options and metadata
   (buffers of a TCP connection, time of arrival of a datagram); TLS has no `sec_protocol` options, and there is no QUIC. UNDOCUMENTED: that a refused tunnel is ECONNREFUSED.
+  Establishment reports time the attempt, host lookup and handshakes, including through a proxy. The system resolver
+  does not tell whether it used a cache or which DNS transport it used. The report uses `query` and `unknown`.
+  Transfer reports take independent intervals on the connection's queue. They count bytes delivered to the app and
+  bytes read or written at the stream boundary, including framing but excluding TLS overhead. Linux TCP_INFO supplies
+  packet counts, retransmitted bytes and round-trip times. Duplicate and out-of-order byte counts are unavailable
+  and report zero. UDP counts one packet per datagram. There is no radio type on the simulated interfaces.
 - **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
   The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no
@@ -267,10 +273,13 @@ The Objective-C checks need no Swift libraries.
   server of ours, and `tests/websocket.py` checks the frames, whole and damaged, under the sanitizers.
   Behind a close of either side a message is refused with ENOTCONN (UNDOCUMENTED: which error). A server that never pauses keeps neither the app's
   messages nor its cancel waiting, and what nobody receives is read only up to a limit, in which empty messages count too.
-- **Bonjour** (`NWBrowser`, `NWListener.service`, `NetService`, `NetServiceBrowser`) knows the services of the apps that run with the same `--state` folder,
+- **Bonjour** (`NWBrowser`, `NWListener.service`, `NetService`, `NetServiceBrowser`, `CFNetService`) knows the services of the apps that run with the same `--state` folder,
   and never asks the network: nothing leaves the machine, and `includePeerToPeer` is a gap. As on a phone the type has to be in the app's
   `NSBonjourServices`, and the user is asked once (`local-network` in `permission` and `--permissions`). A name that is taken gets a number. The
-  domain is `local.` only. `apps/CheckNearby` has two apps that find and call each other, one that is killed, and a stranger.
+  domain is `local.` only. The TXT record on an endpoint reads the current advertisement while permission is granted.
+  `apps/CheckNearby` checks changes, revocation and withdrawal between apps. `apps/CheckNet` checks CF registration,
+  name collisions, TXT bytes, synchronous and asynchronous resolution, timeout and cancellation. CF clients use the
+  modes of one run loop per service. Port zero reserves a name without appearing in a browse result.
 - **Passkeys and security keys.** `ASAuthorizationController` makes and uses WebAuthn credentials with an authenticator of ours: a sheet asks, Face ID
   (`--biometrics`) says who is there, and the keys (ES256) stay in the app's data. **They are for tests**: anybody who can read that folder has them,
   the attestation is `none`, and the relying party's associated domain is not looked up. A security key is the same with a counter and without a name to
@@ -422,8 +431,8 @@ SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on 
 python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,
                                       # and each header compiles alone
 ```
-The symbol audit returns a nonzero status for new differences. The Network audit found 27 missing names among 515 documented
-Swift symbols, including QUIC, Wi-Fi Aware and connection reports. This measures a wider API surface than the apps exercise.
+The symbol audit returns a nonzero status for new differences. The Network audit found 20 missing names among 583 documented
+Swift symbols, including QUIC, Wi-Fi Aware and connection groups. This measures a wider API surface than the apps exercise.
 All six Xcode builds of CheckNW pass. The separate SwiftUI import check resolved all 3,470 names used by the fixtures.
 
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
