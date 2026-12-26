@@ -327,6 +327,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   double width = _container.widthTracksTextView ? s.width : text.width + 2 * _container.lineFragmentPadding;
   self.contentSize = CGSizeMake(width + i.left + i.right, apx_ceil(text.height + i.top + i.bottom));
 }
+- (BOOL)_apxSizesOwnContent {
+  return YES;
+}
 - (CGSize)contentSize {
   [self _apxMeasure];
   return [super contentSize];
