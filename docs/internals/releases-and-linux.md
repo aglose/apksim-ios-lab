@@ -37,7 +37,7 @@ for another), and the standby sockets in `$TMPDIR`. A standby keeps the profile 
 JDK): the first launch without one, and the beam agent when it starts (`start_training` in the launcher; never a beamed launch, whose sandbox refuses the record stage's writes: issue 559; beside a test run too, which pays in all but short ones: docs/parallel.md "On CI"), starts `train.sh --headless` detached (`STATE/train.pid`, log `STATE/train.log`)
 and goes on without it; a headless-trained cache is as fast as a windowed one (1.73 against 1.72 s). The launcher
 follows a symlink to itself (Homebrew's and install.sh's `bin/apksim`). The tarball's `scripts/` must hold every sibling a shipped script imports or opens by
-name (`package-release.sh` fails otherwise: 0.60.0 lacked `subsystem-audit.py`, which `crawl.py --keep-data` loads), and
+name (`scripts/shipped-scripts.sh DIR` fails otherwise, for the release and for the image: 0.60.0 lacked `subsystem-audit.py`, which `crawl.py --keep-data` loads), and
 release.yml's installed-release check runs a short `crawl.py --keep-data` from the unpacked, read-only tree.
 The Mac release and Linux image ship `compat.py`, its public framework table `compat-stubs.tsv`, `subsystem-audit.py`
 and `so-imports.py`. The packagers run `so-imports.py --loader-tables mac|linux` to freeze what the target's loader

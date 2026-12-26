@@ -1,0 +1,2447 @@
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFAudio/AVFAudio_Private.h b/experimental/ios-linux-macho/frameworks/System/AVFAudio/AVFAudio_Private.h
+new file mode 100644
+index 00000000..c701f8af
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AVFAudio/AVFAudio_Private.h
+@@ -0,0 +1,8 @@
++#ifndef APX_AVFAUDIO_PRIVATE_H
++#define APX_AVFAUDIO_PRIVATE_H
++#import <AVFAudio/AVFAudio.h>
++#import "ApxSystem_Private.h"
++@interface AVAudioPCMBuffer ()
++- (void)_apxFull;  // the mutable list tells of all the room again, after somebody wrote into it how much is there
++@end
++#endif
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFAudio/AudioFiles.m b/experimental/ios-linux-macho/frameworks/System/AVFAudio/AudioFiles.m
+new file mode 100644
+index 00000000..a6d39a21
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AVFAudio/AudioFiles.m
+@@ -0,0 +1,109 @@
++// AVAudioFile over AudioToolbox's ExtAudioFile.
++#import <AVFAudio/AVFAudio.h>
++#import <AudioToolbox/AudioToolbox.h>
++#import "AVFAudio_Private.h"
++
++static BOOL failed(OSStatus status, NSError **error) {  // UNDOCUMENTED: the domain
++  if (status && error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
++  return status != 0;
++}
++
++@implementation AVAudioFile {
++  ExtAudioFileRef _file;
++  BOOL _writes;
++}
++- (void)dealloc { [self close]; }
++- (BOOL)_apxProcess:(AVAudioCommonFormat)common interleaved:(BOOL)interleaved error:(NSError **)error {  // the format of its buffers
++  AudioStreamBasicDescription a = {0};
++  UInt32 size = sizeof a;
++  if (failed(ExtAudioFileGetProperty(_file, kExtAudioFileProperty_FileDataFormat, &size, &a), error)) return NO;
++  _fileFormat = [[AVAudioFormat alloc] initWithStreamDescription:&a];
++  _processingFormat = [[AVAudioFormat alloc] initWithCommonFormat:common sampleRate:a.mSampleRate channels:a.mChannelsPerFrame interleaved:interleaved];
++  if (!_fileFormat || !_processingFormat) return !failed(kAudioFileUnsupportedDataFormatError, error);
++  return !failed(ExtAudioFileSetProperty(_file, kExtAudioFileProperty_ClientDataFormat, sizeof a, _processingFormat.streamDescription), error);
++}
++- (instancetype)initForReading:(NSURL *)url error:(NSError **)error {
++  return [self initForReading:url commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];
++}
++- (instancetype)initForReading:(NSURL *)url commonFormat:(AVAudioCommonFormat)common interleaved:(BOOL)interleaved error:(NSError **)error {
++  if (!(self = [super init])) return nil;
++  _url = url;
++  if (failed(ExtAudioFileOpenURL((__bridge CFURLRef)url, &_file), error) || ![self _apxProcess:common interleaved:interleaved error:error]) return nil;
++  return self;
++}
++- (instancetype)initForWriting:(NSURL *)url settings:(NSDictionary *)settings error:(NSError **)error {
++  return [self initForWriting:url settings:settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];
++}
++- (instancetype)initForWriting:(NSURL *)url settings:(NSDictionary *)settings commonFormat:(AVAudioCommonFormat)common interleaved:(BOOL)interleaved error:(NSError **)error {
++  if (!(self = [super init])) return nil;
++  _url = url;
++  _writes = YES;
++  NSDictionary *types = @{@"wav":@(kAudioFileWAVEType), @"wave":@(kAudioFileWAVEType), @"aif":@(kAudioFileAIFFType), @"aiff":@(kAudioFileAIFFType), @"aifc":@(kAudioFileAIFCType),
++                          @"caf":@(kAudioFileCAFType), @"m4a":@(kAudioFileM4AType), @"mp4":@(kAudioFileMPEG4Type), @"aac":@(kAudioFileAAC_ADTSType), @"mp3":@(kAudioFileMP3Type),
++                          @"flac":@(kAudioFileFLACType)};
++  NSNumber *kind = settings[AVAudioFileTypeKey] ?: types[url.pathExtension.lowercaseString] ?: @(kAudioFileCAFType);  // UNDOCUMENTED: what an unknown extension means
++  AudioFileTypeID type = kind.unsignedIntValue;
++  UInt32 bits = [settings[AVLinearPCMBitDepthKey] unsignedIntValue], channels = [settings[AVNumberOfChannelsKey] unsignedIntValue];
++  AudioStreamBasicDescription a = {.mSampleRate = [settings[AVSampleRateKey] doubleValue], .mFormatID = [settings[AVFormatIDKey] unsignedIntValue], .mChannelsPerFrame = channels};
++  if (!a.mFormatID) a.mFormatID = kAudioFormatLinearPCM;  // UNDOCUMENTED, as what is taken for the others that are missing
++  if (a.mFormatID == kAudioFormatLinearPCM) {
++    BOOL real = [settings[AVLinearPCMIsFloatKey] boolValue], big = [settings[AVLinearPCMIsBigEndianKey] boolValue];
++    if (!bits) bits = real ? 32 : 16;
++    if (!channels) channels = a.mChannelsPerFrame = 2;
++    if (a.mSampleRate <= 0) a.mSampleRate = 44100;
++    if (channels > 64 || bits > 64) return failed(kAudioFileUnsupportedDataFormatError, error) ? nil : self;
++    // A file has its own order of bytes, whatever the settings say; those of AVAudioFormat are for memory.
++    if (type == kAudioFileWAVEType) big = NO;
++    if (type == kAudioFileAIFFType || (type == kAudioFileAIFCType && (real || bits != 16))) big = YES;
++    a.mFramesPerPacket = 1;
++    a.mBitsPerChannel = bits;
++    a.mBytesPerFrame = a.mBytesPerPacket = bits / 8 * channels;
++    a.mFormatFlags = kAudioFormatFlagIsPacked | (real ? kAudioFormatFlagIsFloat : bits == 8 && type == kAudioFileWAVEType ? 0 : kAudioFormatFlagIsSignedInteger) |
++                     (big ? kAudioFormatFlagIsBigEndian : 0);
++  }
++  if (failed(ExtAudioFileCreateWithURL((__bridge CFURLRef)url, type, &a, NULL, kAudioFileFlags_EraseFile, &_file), error) ||
++      ![self _apxProcess:common interleaved:interleaved error:error]) return nil;
++  return self;
++}
++- (void)close {
++  @synchronized (self) {
++    if (_file && ExtAudioFileDispose(_file)) apx_gap("AVAudioFile: a file could not be written to its end");
++    _file = NULL;
++  }
++}
++- (BOOL)isOpen { @synchronized (self) { return _file != NULL; } }
++- (AVAudioFramePosition)length {
++  SInt64 n = 0;
++  UInt32 size = sizeof n;
++  @synchronized (self) { if (_file) ExtAudioFileGetProperty(_file, kExtAudioFileProperty_FileLengthFrames, &size, &n); }
++  return n;
++}
++- (AVAudioFramePosition)framePosition {
++  SInt64 at = 0;
++  @synchronized (self) { if (_file) ExtAudioFileTell(_file, &at); }
++  return at;
++}
++- (void)setFramePosition:(AVAudioFramePosition)at {
++  @synchronized (self) { if (_file) ExtAudioFileSeek(_file, _writes ? at : MAX(0, MIN(at, self.length))); }  // UNDOCUMENTED: what happens with one outside of the file
++}
++- (BOOL)readIntoBuffer:(AVAudioPCMBuffer *)buffer error:(NSError **)error { return [self readIntoBuffer:buffer frameCount:buffer.frameCapacity error:error]; }
++- (BOOL)readIntoBuffer:(AVAudioPCMBuffer *)buffer frameCount:(AVAudioFrameCount)frames error:(NSError **)error {
++  UInt32 n = MIN(frames, buffer.frameCapacity);
++  OSStatus status = kAudio_ParamError;
++  @synchronized (self) {
++    if (!_file) status = kAudio_FileNotFoundError;
++    else if ([buffer.format isEqual:_processingFormat]) status = ExtAudioFileRead(_file, &n, buffer.mutableAudioBufferList);
++  }
++  [buffer _apxFull];
++  buffer.frameLength = status ? 0 : n;  // UNDOCUMENTED: that nothing at the end is no error
++  return !failed(status, error);
++}
++- (BOOL)writeFromBuffer:(const AVAudioPCMBuffer *)buffer error:(NSError **)error {
++  OSStatus status = kAudio_ParamError;
++  @synchronized (self) {
++    if (!_file) status = kAudio_FileNotFoundError;
++    else if ([buffer.format isEqual:_processingFormat]) status = ExtAudioFileWrite(_file, buffer.frameLength, buffer.audioBufferList);
++  }
++  return !failed(status, error);
++}
++@end
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFAudio/Buffers.m b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Buffers.m
+index cd41eccf..8115e8b8 100644
+--- a/experimental/ios-linux-macho/frameworks/System/AVFAudio/Buffers.m
++++ b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Buffers.m
+@@ -1,5 +1,5 @@
+ #import <AVFAudio/AVFAudio.h>
+-#import "ApxSystem_Private.h"
++#import "AVFAudio_Private.h"
+ #include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -10,6 +10,10 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
+ }
+ @implementation AVAudioFormat {
+   AudioStreamBasicDescription _asbd;
++  CMAudioFormatDescriptionRef _description;
++}
++- (void)dealloc {
++  if (_description) CFRelease(_description);
+ }
+ - (instancetype)initStandardFormatWithSampleRate:(double)rate channels:(AVAudioChannelCount)channels {
+   return [self initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:rate channels:channels interleaved:NO];
+@@ -32,24 +36,61 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
+   return self;
+ }
+ - (instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)desc {
+-  if (!desc || desc->mFormatID != kAudioFormatLinearPCM || (desc->mFormatFlags & kAudioFormatFlagIsBigEndian)) return nil;
+-  BOOL floating = (desc->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
+-  if (!floating && !(desc->mFormatFlags & kAudioFormatFlagIsSignedInteger)) return nil;
+-  self = [self initWithCommonFormat:pcm(floating, desc->mBitsPerChannel) sampleRate:desc->mSampleRate
+-                          channels:desc->mChannelsPerFrame interleaved:!(desc->mFormatFlags & kAudioFormatFlagIsNonInterleaved)];
+-  if (!self || desc->mBytesPerFrame != _asbd.mBytesPerFrame || desc->mFramesPerPacket != 1 ||
+-      desc->mBytesPerPacket != _asbd.mBytesPerPacket) return nil;
++  if (!desc || !desc->mFormatID || !desc->mChannelsPerFrame || desc->mChannelsPerFrame > 1024 || !isfinite(desc->mSampleRate) || desc->mSampleRate <= 0) return nil;
++  BOOL raw = desc->mFormatID == kAudioFormatLinearPCM, floating = (desc->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
++  BOOL interleaved = !(desc->mFormatFlags & kAudioFormatFlagIsNonInterleaved);
++  UInt32 bytes = desc->mBitsPerChannel / 8 * (interleaved ? desc->mChannelsPerFrame : 1);
++  if (raw && (!bytes || desc->mBytesPerFrame < bytes || desc->mFramesPerPacket != 1 || desc->mBytesPerPacket != desc->mBytesPerFrame)) return nil;
++  AVAudioCommonFormat common = AVAudioOtherFormat;
++  if (raw && !(desc->mFormatFlags & kAudioFormatFlagIsBigEndian) && (floating || desc->mFormatFlags & kAudioFormatFlagIsSignedInteger) && desc->mBytesPerFrame == bytes)
++    common = pcm(floating, desc->mBitsPerChannel);
++  if (common) return [self initWithCommonFormat:common sampleRate:desc->mSampleRate channels:desc->mChannelsPerFrame interleaved:interleaved];
++  if (!(self = [super init])) return nil;
++  _sampleRate = desc->mSampleRate;
++  _channelCount = desc->mChannelsPerFrame;
++  _interleaved = raw && interleaved;
++  _asbd = *desc;
++  _asbd.mReserved = 0;
+   return self;
+ }
++- (instancetype)initWithCMAudioFormatDescription:(CMAudioFormatDescriptionRef)d {
++  size_t size = 0;
++  const void *cookie = d ? CMAudioFormatDescriptionGetMagicCookie(d, &size) : NULL;
++  if ((self = [self initWithStreamDescription:d ? CMAudioFormatDescriptionGetStreamBasicDescription(d) : NULL]) && cookie && size) _magicCookie = [NSData dataWithBytes:cookie length:size];
++  return self;
++}
++- (CMAudioFormatDescriptionRef)formatDescription {
++  @synchronized (self) {
++    if (!_description) CMAudioFormatDescriptionCreate(NULL, &_asbd, 0, NULL, _magicCookie.length, _magicCookie.bytes, NULL, &_description);
++    return _description;
++  }
++}
++- (NSData *)magicCookie { @synchronized (self) { return _magicCookie; } }
++- (void)setMagicCookie:(NSData *)cookie {
++  @synchronized (self) {
++    _magicCookie = [cookie copy];
++    if (_description) CFAutorelease(_description);
++    _description = NULL;
++  }
++}
+ - (instancetype)initWithSettings:(NSDictionary *)s {
+-  if ([s[AVFormatIDKey] unsignedIntValue] != kAudioFormatLinearPCM || [s[AVLinearPCMIsBigEndianKey] boolValue]) return nil;
+-  return [self initWithCommonFormat:pcm([s[AVLinearPCMIsFloatKey] boolValue], [s[AVLinearPCMBitDepthKey] unsignedIntValue])
+-                        sampleRate:[s[AVSampleRateKey] doubleValue] channels:[s[AVNumberOfChannelsKey] unsignedIntValue]
+-                       interleaved:![s[AVLinearPCMIsNonInterleaved] boolValue]];
++  AudioStreamBasicDescription d = {.mSampleRate = [s[AVSampleRateKey] doubleValue], .mFormatID = [s[AVFormatIDKey] unsignedIntValue],
++                                   .mChannelsPerFrame = [s[AVNumberOfChannelsKey] unsignedIntValue]};
++  if (d.mFormatID == kAudioFormatLinearPCM) {
++    BOOL apart = [s[AVLinearPCMIsNonInterleaved] boolValue];
++    d.mBitsPerChannel = [s[AVLinearPCMBitDepthKey] unsignedIntValue];
++    d.mFramesPerPacket = 1;
++    if (d.mBitsPerChannel > 64 || d.mChannelsPerFrame > 1024) return nil;
++    d.mBytesPerFrame = d.mBytesPerPacket = d.mBitsPerChannel / 8 * (apart ? 1 : d.mChannelsPerFrame);
++    d.mFormatFlags = kAudioFormatFlagIsPacked | ([s[AVLinearPCMIsFloatKey] boolValue] ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger) |
++                     ([s[AVLinearPCMIsBigEndianKey] boolValue] ? kAudioFormatFlagIsBigEndian : 0) | (apart ? kAudioFormatFlagIsNonInterleaved : 0);
++  }
++  return [self initWithStreamDescription:&d];
+ }
+ - (NSDictionary *)settings {
++  if (_asbd.mFormatID != kAudioFormatLinearPCM) return @{AVFormatIDKey:@(_asbd.mFormatID), AVSampleRateKey:@(_sampleRate), AVNumberOfChannelsKey:@(_channelCount)};
+   return @{AVFormatIDKey:@(kAudioFormatLinearPCM), AVSampleRateKey:@(_sampleRate), AVNumberOfChannelsKey:@(_channelCount),
+-           AVLinearPCMBitDepthKey:@(_asbd.mBitsPerChannel), AVLinearPCMIsBigEndianKey:@NO,
++           AVLinearPCMBitDepthKey:@(_asbd.mBitsPerChannel), AVLinearPCMIsBigEndianKey:@((_asbd.mFormatFlags & kAudioFormatFlagIsBigEndian) != 0),
+            AVLinearPCMIsFloatKey:@((_asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0),
+            AVLinearPCMIsNonInterleaved:@(!_interleaved)};
+ }
+@@ -62,21 +103,26 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
+ - (const AudioStreamBasicDescription *)streamDescription { return &_asbd; }
+ - (NSUInteger)hash { return _commonFormat ^ (_channelCount << 8); }
+ - (BOOL)isEqual:(AVAudioFormat *)other {
+-  return [other isKindOfClass:AVAudioFormat.class] && _commonFormat == other.commonFormat && _sampleRate == other.sampleRate &&
+-         _channelCount == other.channelCount && _interleaved == other.interleaved;
++  if (![other isKindOfClass:AVAudioFormat.class]) return NO;
++  NSData *mine = self.magicCookie, *its = other.magicCookie;
++  return !memcmp(&_asbd, other.streamDescription, sizeof _asbd) && (mine == its || [mine isEqual:its]);
+ }
+ @end
+ 
++@interface AVAudioCompressedBuffer ()
++- (AVAudioCompressedBuffer *)_apxCopy;
++@end
++
+ // Two views of one allocation: valid bytes for readers and total capacity for
+ // writers. The per-channel pointers address the first sample in either layout.
+ @implementation AVAudioBuffer {
+- @protected
++ @package
+   void *_data;
+   void **_channels;
+ }
+ - (instancetype)_initApxFormat:(AVAudioFormat *)format capacity:(AVAudioFrameCount)capacity {
+   UInt32 channels = format.channelCount, planes = format.interleaved ? 1 : channels;
+-  if (!channels || !capacity || !format.commonFormat || !(self = [super init])) return nil;
++  if (!channels || !capacity || format.streamDescription->mFormatID != kAudioFormatLinearPCM || !(self = [super init])) return nil;
+   uint64_t bytes = (uint64_t)format.streamDescription->mBytesPerFrame * capacity;
+   if (bytes > UINT32_MAX || bytes * planes > SIZE_MAX) return nil;
+   _format = format;
+@@ -105,6 +151,7 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
+ }
+ - (id)copyWithZone:(NSZone *)zone { return [self mutableCopyWithZone:zone]; }
+ - (id)mutableCopyWithZone:(NSZone *)zone {
++  if ([self isKindOfClass:AVAudioCompressedBuffer.class]) return [(AVAudioCompressedBuffer *)self _apxCopy];
+   if (![self isKindOfClass:AVAudioPCMBuffer.class]) return nil;
+   AVAudioPCMBuffer *source = (AVAudioPCMBuffer *)self;
+   AVAudioPCMBuffer *result = [[AVAudioPCMBuffer alloc] initWithPCMFormat:_format frameCapacity:source.frameCapacity];
+@@ -123,6 +170,9 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
+   }
+   return self;
+ }
++- (void)_apxFull {
++  for (UInt32 i = 0; i < self.mutableAudioBufferList->mNumberBuffers; ++i) self.mutableAudioBufferList->mBuffers[i].mDataByteSize = _frameCapacity * self.format.streamDescription->mBytesPerFrame;
++}
+ @synthesize frameLength = _frameLength;
+ - (AVAudioFrameCount)frameLength { return _frameLength; }
+ - (void)setFrameLength:(AVAudioFrameCount)frames {
+@@ -136,45 +186,55 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
+ - (int32_t *const *)int32ChannelData { return self.format.commonFormat == AVAudioPCMFormatInt32 ? (int32_t *const *)_channels : NULL; }
+ @end
+ 
+-@implementation AVAudioConverter
+-- (instancetype)initFromFormat:(AVAudioFormat *)from toFormat:(AVAudioFormat *)to {
+-  if (!from.commonFormat || !to.commonFormat || !(self = [super init])) return nil;
+-  _inputFormat = from;
+-  _outputFormat = to;
+-  return self;
++@implementation AVAudioCompressedBuffer {
++  AudioStreamPacketDescription *_descriptions;
+ }
+-- (void)reset {} // Uncompressed PCM has no decoder state.
+-- (BOOL)convertToBuffer:(AVAudioPCMBuffer *)output fromBuffer:(const AVAudioPCMBuffer *)input error:(NSError **)error {
+-  if (![input.format isEqual:_inputFormat] || ![output.format isEqual:_outputFormat] || output.frameCapacity < input.frameLength ||
+-      _inputFormat.sampleRate != _outputFormat.sampleRate || _inputFormat.channelCount != _outputFormat.channelCount) {
+-    if (error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:kAudio_ParamError userInfo:nil];
+-    return NO;
+-  }
+-  for (UInt32 c = 0; c < _inputFormat.channelCount; ++c) {
+-    const AudioBuffer *src = &input.audioBufferList->mBuffers[_inputFormat.interleaved ? 0 : c];
+-    const AudioBuffer *dst = &output.audioBufferList->mBuffers[_outputFormat.interleaved ? 0 : c];
+-    for (UInt32 i = 0; i < input.frameLength; ++i) {
+-      size_t read = i * input.stride + (_inputFormat.interleaved ? c : 0);
+-      size_t write = i * output.stride + (_outputFormat.interleaved ? c : 0);
+-      double v;
+-      switch (_inputFormat.commonFormat) {
+-        case AVAudioPCMFormatInt16: v = ((int16_t *)src->mData)[read] / 32768.; break;
+-        case AVAudioPCMFormatInt32: v = ((int32_t *)src->mData)[read] / 2147483648.; break;
+-        case AVAudioPCMFormatFloat32: v = ((float *)src->mData)[read]; break;
+-        case AVAudioPCMFormatFloat64: v = ((double *)src->mData)[read]; break;
+-        default: return NO;
+-      }
+-      double bounded = isnan(v) ? 0 : MIN(1., MAX(-1., v));
+-      switch (_outputFormat.commonFormat) {
+-        case AVAudioPCMFormatInt16: ((int16_t *)dst->mData)[write] = MIN(INT16_MAX, lrint(bounded * 32768.)); break;
+-        case AVAudioPCMFormatInt32: ((int32_t *)dst->mData)[write] = MIN(INT32_MAX, lrint(bounded * 2147483648.)); break;
+-        case AVAudioPCMFormatFloat32: ((float *)dst->mData)[write] = v; break;
+-        case AVAudioPCMFormatFloat64: ((double *)dst->mData)[write] = v; break;
+-        default: return NO;
+-      }
+-    }
+-  }
+-  output.frameLength = input.frameLength;
+-  return YES;
++- (instancetype)initWithFormat:(AVAudioFormat *)format packetCapacity:(AVAudioPacketCount)packets {
++  UInt32 each = format.streamDescription ? format.streamDescription->mBytesPerPacket : 0;
++  if (!each) [NSException raise:NSInvalidArgumentException format:@"The format has packets of different sizes: give the largest one."];
++  return [self initWithFormat:format packetCapacity:packets maximumPacketSize:each];
++}
++- (instancetype)initWithFormat:(AVAudioFormat *)format packetCapacity:(AVAudioPacketCount)packets maximumPacketSize:(NSInteger)most {
++  if (!format || format.streamDescription->mFormatID == kAudioFormatLinearPCM) [NSException raise:NSInvalidArgumentException format:@"PCM is not compressed."];
++  if (most <= 0 || most > UINT32_MAX || (uint64_t)most * packets > UINT32_MAX || !packets || !(self = [super init])) return nil;
++  _format = format;
++  _packetCapacity = packets;
++  _maximumPacketSize = most;
++  _byteCapacity = (uint32_t)most * packets;
++  _data = calloc(1, _byteCapacity);
++  AudioBufferList *list = calloc(1, sizeof(AudioBufferList));
++  _audioBufferList = list;
++  _mutableAudioBufferList = calloc(1, sizeof(AudioBufferList));
++  if (!format.streamDescription->mBytesPerPacket) _descriptions = calloc(packets, sizeof *_descriptions);
++  if (!_data || !list || !_mutableAudioBufferList || (!format.streamDescription->mBytesPerPacket && !_descriptions)) return nil;
++  list->mNumberBuffers = _mutableAudioBufferList->mNumberBuffers = 1;
++  list->mBuffers[0] = (AudioBuffer){format.channelCount, 0, _data};
++  _mutableAudioBufferList->mBuffers[0] = (AudioBuffer){format.channelCount, _byteCapacity, _data};
++  return self;
+ }
++- (void)dealloc { free(_descriptions); }
++- (AVAudioCompressedBuffer *)_apxCopy {
++  AVAudioCompressedBuffer *b = [[AVAudioCompressedBuffer alloc] initWithFormat:self.format packetCapacity:_packetCapacity maximumPacketSize:_maximumPacketSize];
++  if (!b) return nil;
++  b.packetCount = _packetCount;
++  b.byteLength = self.byteLength;
++  memcpy(b.data, _data, _byteCapacity);
++  if (_descriptions) memcpy(b->_descriptions, _descriptions, _packetCapacity * sizeof *_descriptions);
++  return b;
++}
++@synthesize packetCount = _packetCount;
++- (AVAudioPacketCount)packetCount { return _packetCount; }
++- (void)setPacketCount:(AVAudioPacketCount)count {
++  if (count > _packetCapacity) [NSException raise:NSInvalidArgumentException format:@"Audio buffer capacity exceeded."];
++  _packetCount = count;
++  UInt32 each = self.format.streamDescription->mBytesPerPacket;
++  if (each) self.byteLength = MIN(_byteCapacity, count * each);
++}
++- (uint32_t)byteLength { return self.audioBufferList->mBuffers[0].mDataByteSize; }
++- (void)setByteLength:(uint32_t)bytes {
++  if (bytes > _byteCapacity) [NSException raise:NSInvalidArgumentException format:@"Audio buffer capacity exceeded."];
++  ((AudioBufferList *)self.audioBufferList)->mBuffers[0].mDataByteSize = bytes;
++}
++- (void *)data { return _data; }
++- (AudioStreamPacketDescription *)packetDescriptions { return _descriptions; }
+ @end
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFAudio/Converter.m b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Converter.m
+new file mode 100644
+index 00000000..859d4ee6
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Converter.m
+@@ -0,0 +1,155 @@
++// AVAudioConverter over AudioToolbox's AudioConverter.
++#import <AVFAudio/AVFAudio.h>
++#import <AudioToolbox/AudioToolbox.h>
++#import "AudioConverter_Private.h"
++#import "AVFAudio_Private.h"
++
++static NSError *failure(OSStatus status) { return [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil]; }
++
++@implementation AVAudioConverter {
++  AudioConverterRef _converter;
++  NSString *_algorithm;
++}
++- (instancetype)initFromFormat:(AVAudioFormat *)from toFormat:(AVAudioFormat *)to {
++  if (!from || !to || !(self = [super init])) return nil;
++  if (AudioConverterNew(from.streamDescription, to.streamDescription, &_converter)) return nil;
++  _inputFormat = from;
++  _outputFormat = to;
++  self.magicCookie = from.magicCookie;
++  return self;
++}
++- (void)dealloc {
++  if (_converter) AudioConverterDispose(_converter);
++}
++- (void)reset { @synchronized (self) { AudioConverterReset(_converter); } }
++
++// ---- Settings ----
++- (UInt32)_apxNumber:(AudioConverterPropertyID)p {
++  UInt32 v = 0, size = 4;
++  @synchronized (self) { AudioConverterGetProperty(_converter, p, &size, &v); }
++  return v;
++}
++- (void)_apxSet:(AudioConverterPropertyID)p number:(NSInteger)v {
++  UInt32 n = (UInt32)MAX(0, MIN(v, UINT32_MAX));
++  @synchronized (self) { AudioConverterSetProperty(_converter, p, 4, &n); }
++}
++- (NSArray *)channelMap {
++  UInt32 size = _outputFormat.channelCount * 4;
++  NSMutableData *d = [NSMutableData dataWithLength:size];
++  @synchronized (self) { AudioConverterGetProperty(_converter, kAudioConverterChannelMap, &size, d.mutableBytes); }
++  NSMutableArray *map = [NSMutableArray array];
++  for (UInt32 i = 0; i < size / 4; i++) [map addObject:@(((const SInt32 *)d.bytes)[i])];
++  return map;
++}
++- (void)setChannelMap:(NSArray *)map {
++  NSMutableData *d = [NSMutableData data];
++  for (NSNumber *n in map) [d appendBytes:&(SInt32){n.intValue} length:4];
++  @synchronized (self) {
++    // UNDOCUMENTED: what becomes of one that does not fit.
++    if (AudioConverterSetProperty(_converter, kAudioConverterChannelMap, (UInt32)d.length, d.bytes)) [NSException raise:NSInvalidArgumentException format:@"The channel map does not fit the formats."];
++  }
++}
++@synthesize magicCookie = _magicCookie, downmix = _downmix;
++- (NSData *)magicCookie { @synchronized (self) { return _magicCookie; } }
++- (void)setMagicCookie:(NSData *)cookie {
++  @synchronized (self) {
++    _magicCookie = [cookie copy];
++    if (_inputFormat.streamDescription->mFormatID != kAudioFormatLinearPCM && cookie) AudioConverterSetProperty(_converter, kAudioConverterDecompressionMagicCookie, (UInt32)cookie.length, cookie.bytes);
++  }
++}
++- (BOOL)downmix { @synchronized (self) { return _downmix; } }
++- (void)setDownmix:(BOOL)mix {
++  @synchronized (self) {
++    _downmix = mix;
++    ApxConverterSetMean(_converter, mix);
++  }
++}
++- (NSInteger)sampleRateConverterQuality { return [self _apxNumber:kAudioConverterSampleRateConverterQuality]; }
++- (void)setSampleRateConverterQuality:(NSInteger)q { [self _apxSet:kAudioConverterSampleRateConverterQuality number:q]; }
++- (NSString *)sampleRateConverterAlgorithm { @synchronized (self) { return _algorithm; } }
++- (void)setSampleRateConverterAlgorithm:(NSString *)name {
++  @synchronized (self) { _algorithm = [name copy]; }
++  [self _apxSet:kAudioConverterSampleRateConverterComplexity
++         number:[name isEqual:AVSampleRateConverterAlgorithm_Mastering] ? kAudioConverterSampleRateConverterComplexity_Mastering : kAudioConverterSampleRateConverterComplexity_Normal];
++}
++- (AVAudioConverterPrimeMethod)primeMethod { return [self _apxNumber:kAudioConverterPrimeMethod]; }
++- (void)setPrimeMethod:(AVAudioConverterPrimeMethod)method { [self _apxSet:kAudioConverterPrimeMethod number:method]; }
++- (AVAudioConverterPrimeInfo)primeInfo {
++  AudioConverterPrimeInfo info = {0};
++  UInt32 size = sizeof info;
++  @synchronized (self) { AudioConverterGetProperty(_converter, kAudioConverterPrimeInfo, &size, &info); }
++  return (AVAudioConverterPrimeInfo){info.leadingFrames, info.trailingFrames};
++}
++- (void)setPrimeInfo:(AVAudioConverterPrimeInfo)info { apx_gap("AVAudioConverter: setting primeInfo"); }
++- (NSInteger)maximumOutputPacketSize { return [self _apxNumber:kAudioConverterPropertyMaximumOutputPacketSize]; }
++// Of encoders.
++- (NSArray *)availableEncodeBitRates { return nil; }
++- (NSArray *)applicableEncodeBitRates { return nil; }
++- (NSArray *)availableEncodeSampleRates { return nil; }
++- (NSArray *)applicableEncodeSampleRates { return nil; }
++- (NSArray *)availableEncodeChannelLayoutTags { return nil; }
++
++// ---- Converting ----
++- (BOOL)convertToBuffer:(AVAudioPCMBuffer *)output fromBuffer:(const AVAudioPCMBuffer *)input error:(NSError **)error {
++  OSStatus status = kAudio_ParamError;
++  if ([input.format isEqual:_inputFormat] && [output.format isEqual:_outputFormat] && output.frameCapacity >= input.frameLength) {
++    @synchronized (self) { status = AudioConverterConvertComplexBuffer(_converter, input.frameLength, input.audioBufferList, output.mutableAudioBufferList); }
++    [output _apxFull];
++  }
++  if (!status) output.frameLength = input.frameLength;
++  else if (error) *error = failure(status);
++  return !status;
++}
++typedef struct {
++  __unsafe_unretained AVAudioConverter *converter;
++  __unsafe_unretained AVAudioConverterInputBlock block;
++  BOOL dry, over;
++} Asked;
++enum { DRY = 'dry ' };  // our own error, to stop without an end
++static OSStatus ask(AudioConverterRef c, UInt32 *packets, AudioBufferList *list, AudioStreamPacketDescription **descriptions, void *context) {
++  Asked *a = context;
++  AVAudioConverterInputStatus status = AVAudioConverterInputStatus_HaveData;
++  AVAudioBuffer *b = a->block(*packets, &status);
++  *packets = 0;
++  if (status == AVAudioConverterInputStatus_EndOfStream) {
++    a->over = YES;
++    return 0;
++  }
++  BOOL raw = [b isKindOfClass:AVAudioPCMBuffer.class];
++  UInt32 n = raw ? ((AVAudioPCMBuffer *)b).frameLength : ((AVAudioCompressedBuffer *)b).packetCount;
++  if (status == AVAudioConverterInputStatus_NoDataNow || !b || !n) {  // UNDOCUMENTED: that an empty buffer is no end
++    a->dry = YES;
++    return DRY;
++  }
++  if (![b.format isEqual:a->converter->_inputFormat]) return kAudio_ParamError;
++  const AudioBufferList *from = b.audioBufferList;
++  if (from->mNumberBuffers > list->mNumberBuffers) return kAudio_ParamError;
++  for (UInt32 i = 0; i < from->mNumberBuffers; i++) list->mBuffers[i] = from->mBuffers[i];
++  if (descriptions && !raw) *descriptions = ((AVAudioCompressedBuffer *)b).packetDescriptions;
++  CFAutorelease(CFBridgingRetain(b));  // until it is read, which is before this pool ends
++  *packets = n;
++  return 0;
++}
++- (AVAudioConverterOutputStatus)convertToBuffer:(AVAudioBuffer *)buffer error:(NSError **)error withInputFromBlock:(AVAudioConverterInputBlock)block {
++  AVAudioPCMBuffer *output = (AVAudioPCMBuffer *)buffer;
++  if (![buffer isKindOfClass:AVAudioPCMBuffer.class] || ![output.format isEqual:_outputFormat] || !block) {
++    if (error) *error = failure(kAudio_ParamError);
++    return AVAudioConverterOutputStatus_Error;
++  }
++  Asked a = {self, block, NO, NO};
++  UInt32 n = output.frameCapacity;
++  OSStatus status;
++  @synchronized (self) {
++    @autoreleasepool { status = AudioConverterFillComplexBuffer(_converter, ask, &a, &n, output.mutableAudioBufferList, NULL); }
++  }
++  [output _apxFull];
++  output.frameLength = n;
++  if (status && !(status == DRY && a.dry)) {
++    if (error) *error = failure(status);
++    return AVAudioConverterOutputStatus_Error;
++  }
++  if (n == output.frameCapacity) return AVAudioConverterOutputStatus_HaveData;
++  if (a.dry) return AVAudioConverterOutputStatus_InputRanDry;
++  return n ? AVAudioConverterOutputStatus_HaveData : AVAudioConverterOutputStatus_EndOfStream;  // UNDOCUMENTED: that the last part still counts as data
++}
++@end
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFAudio/Engine.m b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Engine.m
+index 4624bfb2..4bbf8f50 100644
+--- a/experimental/ios-linux-macho/frameworks/System/AVFAudio/Engine.m
++++ b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Engine.m
+@@ -266,4 +266,27 @@
+ completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)type completionHandler:(AVAudioPlayerNodeCompletionHandler)done {
+   [self scheduleBuffer:buffer atTime:when options:options completionHandler:^{ if (done) done(type); }];
+ }
++- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)start frameCount:(AVAudioFrameCount)frames atTime:(AVAudioTime *)when
++      completionHandler:(AVAudioNodeCompletionHandler)done {
++  if (!file || start < 0) [NSException raise:NSInvalidArgumentException format:@"A segment needs a file and a frame in it."];
++  if (when) apx_gap("AVAudioPlayerNode: explicit buffer times are ignored");
++  @synchronized (self) {  // it is not heard, so only how long it is counts
++    ApxAudioEvent *event = [ApxAudioEvent new];
++    event.seconds = MAX(0, MIN(frames, file.length - start)) / file.processingFormat.sampleRate;
++    event.completion = done;
++    [_events addObject:event];
++    [self _apxSchedule];
++  }
++}
++- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)start frameCount:(AVAudioFrameCount)frames atTime:(AVAudioTime *)when
++ completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)type completionHandler:(AVAudioPlayerNodeCompletionHandler)done {
++  [self scheduleSegment:file startingFrame:start frameCount:frames atTime:when completionHandler:^{ if (done) done(type); }];
++}
++- (void)scheduleFile:(AVAudioFile *)file atTime:(AVAudioTime *)when completionHandler:(AVAudioNodeCompletionHandler)done {
++  [self scheduleSegment:file startingFrame:0 frameCount:(AVAudioFrameCount)MIN(file.length, UINT32_MAX) atTime:when completionHandler:done];
++}
++- (void)scheduleFile:(AVAudioFile *)file atTime:(AVAudioTime *)when completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)type
++   completionHandler:(AVAudioPlayerNodeCompletionHandler)done {
++  [self scheduleFile:file atTime:when completionHandler:^{ if (done) done(type); }];
++}
+ @end
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFAudio/Nodes.m b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Nodes.m
+index 1e70d892..e793b259 100644
+--- a/experimental/ios-linux-macho/frameworks/System/AVFAudio/Nodes.m
++++ b/experimental/ios-linux-macho/frameworks/System/AVFAudio/Nodes.m
+@@ -138,31 +138,3 @@ PARAMETER(gain, Gain, -96, 24)
+ }
+ PARAMETER(globalGain, GlobalGain, -96, 24)
+ @end
+-
+-// No sample codec or file writer. In particular, do not create or truncate a
+-// destination before returning the unsupported-operation error.
+-static void fileError(NSError **error) {
+-  apx_gap("AVAudioFile: sample file reading and writing are unavailable");
+-  if (error) *error = [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorOperationNotSupportedForAsset
+-                                      userInfo:@{NSLocalizedDescriptionKey:@"The runner cannot read or write audio samples."}];
+-}
+-@implementation AVAudioFile
+-- (instancetype)initForReading:(NSURL *)url error:(NSError **)error {
+-  fileError(error);
+-  return nil;
+-}
+-- (instancetype)initForReading:(NSURL *)url commonFormat:(AVAudioCommonFormat)format
+-                   interleaved:(BOOL)interleaved error:(NSError **)error {
+-  fileError(error);
+-  return nil;
+-}
+-- (instancetype)initForWriting:(NSURL *)url settings:(NSDictionary *)settings error:(NSError **)error {
+-  fileError(error);
+-  return nil;
+-}
+-- (instancetype)initForWriting:(NSURL *)url settings:(NSDictionary *)settings commonFormat:(AVAudioCommonFormat)format
+-                   interleaved:(BOOL)interleaved error:(NSError **)error {
+-  fileError(error);
+-  return nil;
+-}
+-@end
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAsset.m b/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAsset.m
+index bafba0a2..46a253e0 100644
+--- a/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAsset.m
++++ b/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAsset.m
+@@ -139,7 +139,7 @@ static BOOL knowsSound(UInt32 format) {
+         a.mBitsPerChannel = _t.bits;
+         a.mFramesPerPacket = 1;
+         a.mBytesPerFrame = a.mBytesPerPacket = (_t.bits + 7) / 8 * _t.channels;
+-        a.mFormatFlags = kAudioFormatFlagIsPacked | (_t.isFloat ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger) |
++        a.mFormatFlags = kAudioFormatFlagIsPacked | (_t.isFloat ? kAudioFormatFlagIsFloat : _t.codec == 'raw ' && _t.bits <= 8 ? 0 : kAudioFormatFlagIsSignedInteger) |
+                          (_t.bigEndian ? kAudioFormatFlagIsBigEndian : 0);
+       } else {
+         a.mFramesPerPacket = a.mFormatID == kAudioFormatMPEG4AAC ? 1024 : a.mFormatID == kAudioFormatMPEGLayer3 ? 1152 : 0;
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAssetReader.m b/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAssetReader.m
+index 4b2bced3..917876a1 100644
+--- a/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAssetReader.m
++++ b/experimental/ios-linux-macho/frameworks/System/AVFoundation/AVAssetReader.m
+@@ -1,127 +1,8 @@
+ // The samples of a film for the app itself: as they are in the file, or decoded by the plugin "video". Edit lists are applied: what lies before the
+ // film's beginning, as the first samples of AAC do, is left out.
+-#import "Film.h"
++#import "SoundReader.h"
+ #import "AudioFile_Private.h"
+ 
+-static NSError *noDecoder(void) { return ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found."); }
+-static NSError *undecodable(void) { return ApxMediaError(AVErrorDecodeFailed, @"Cannot Decode", @"The media data could not be decoded. It may be damaged."); }
+-
+-// ---- Sound as floats, channel by channel for each frame ----
+-@interface ApxSoundReader : NSObject {
+- @package
+-  NSError *_error;
+-  double _rate;       // of what `next` gave last
+-  int _channels;
+-  double _time;       // when it begins, in seconds of the film
+-}
+-- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start;  // opened
+-- (NSData *)next;  // nil: the end, or _error
+-@end
+-@implementation ApxSoundReader {
+-  ApxTrackSamples *_file;
+-  const ApxMediaDecoder *_table;
+-  ApxDecoder *_decoder;
+-  uint32_t _next, _end;
+-  BOOL _drained;
+-}
+-- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start {
+-  if (!(self = [super init])) return nil;
+-  _file = file;
+-  const ApxMediaTrack *t = file->_t;
+-  uint32_t rank = [file rankAt:start];
+-  _end = file->_samples->count;
+-  if (ApxAudioFormatOf(t) == kAudioFormatLinearPCM) {
+-    _next = rank;
+-    return self;
+-  }
+-  _next = rank > 2 ? rank - 2 : 0;  // a packet needs the one before it; two for MP3, whose bytes may lie further back
+-  _table = apx_media_decoder();
+-  uint32_t codec = ApxDecoderCodec(t);
+-  if (_table && !_table->can(codec)) {
+-    apx_gap([NSString stringWithFormat:@"AVFoundation: sound of the kind '%@' for AVAssetReader (the plugin \"video\" was built without: AUDIO_DECODERS)", ApxMediaCode(t->codec)].UTF8String);
+-    _table = NULL;
+-  }
+-  if (!_table) {
+-    _error = noDecoder();
+-    return self;
+-  }
+-  NSData *atom = file->_track._apxConfig;
+-  ApxDecoderSetup s = {.codec = codec, .rate = (int)MIN(t->rate, 1e6), .channels = t->channels};
+-  if (codec == 'mp4a' && atom) s.config = ApxMediaDecoderConfig(atom.bytes, atom.length, &s.configSize);
+-  _decoder = _table->open(&s);
+-  if (!_decoder) _error = undecodable();
+-  return self;
+-}
+-- (void)dealloc {
+-  if (_decoder) _table->close(_decoder);
+-}
+-static float pcm(const uint8_t *p, const ApxMediaTrack *t, int bytes) {
+-  uint8_t b[8];
+-  for (int i = 0; i < bytes; i++) b[i] = t->bigEndian ? p[bytes - 1 - i] : p[i];
+-  if (t->isFloat && bytes == 4) {
+-    float f;
+-    memcpy(&f, b, 4);
+-    return f;
+-  }
+-  if (t->isFloat) {
+-    double d;
+-    memcpy(&d, b, 8);
+-    return (float)d;
+-  }
+-  if (bytes == 1) return t->codec == 'raw ' ? (b[0] - 128) / 128.0f : (int8_t)b[0] / 128.0f;
+-  uint32_t v = 0;
+-  for (int i = 0; i < bytes; i++) v |= (uint32_t)b[i] << 8 * (4 - bytes + i);
+-  return (float)((int32_t)v / 2147483648.0);
+-}
+-- (NSData *)next {
+-  const ApxMediaTrack *t = _file->_t;
+-  if (_error) return nil;
+-  if (!_decoder) {
+-    int bytes = (t->bits + 7) / 8;
+-    if (t->channels < 1 || t->channels > 64 || !(t->isFloat ? bytes == 4 || bytes == 8 : bytes >= 1 && bytes <= 4)) {
+-      _error = undecodable();
+-      return nil;
+-    }
+-    if (_next >= _end) return nil;
+-    NSData *d = [_file bytesOf:_next];
+-    if (!d) {
+-      _error = _file->_error;
+-      return nil;
+-    }
+-    NSUInteger n = d.length / (NSUInteger)bytes / (NSUInteger)t->channels * (NSUInteger)t->channels;
+-    NSMutableData *out = [NSMutableData dataWithLength:n * sizeof(float)];
+-    float *to = out.mutableBytes;
+-    for (NSUInteger i = 0; i < n; i++) to[i] = pcm((const uint8_t *)d.bytes + i * (NSUInteger)bytes, t, bytes);
+-    _rate = t->rate;
+-    _channels = t->channels;
+-    _time = CMTimeGetSeconds([_file timeOf:_next++]);
+-    return out;
+-  }
+-  for (;;) {
+-    ApxSound s;
+-    if (_table->sound(_decoder, &s)) {
+-      _rate = s.rate;
+-      _channels = s.channels;
+-      _time = CMTimeGetSeconds([_file timeOf:(uint32_t)s.tag]);
+-      return [NSData dataWithBytes:s.samples length:(size_t)s.frames * (size_t)s.channels * sizeof(float)];
+-    }
+-    if (_drained) return nil;
+-    if (_next >= _end) {
+-      _drained = YES;
+-      _table->send(_decoder, NULL, 0, 0, 0);
+-      continue;
+-    }
+-    NSData *d = [_file bytesOf:_next];
+-    if (!d) {
+-      _error = _file->_error;
+-      return nil;
+-    }
+-    if (d.length) _table->send(_decoder, d.bytes, d.length, _next, 0);  // a damaged one is left out
+-    _next++;
+-  }
+-}
+-@end
+-
+ // ---- Outputs ----
+ @implementation AVAssetReaderOutput {
+  @package
+@@ -205,7 +86,7 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate
+   BOOL seen = [_track.mediaType isEqual:AVMediaTypeVideo], heard = [_track.mediaType isEqual:AVMediaTypeAudio];
+   if (_outputSettings && seen) {
+     [self _apxFilm:[[ApxFilm alloc] initWithAsset:asset track:_track] file:nil];
+-    if (!_film) return noDecoder();
++    if (!_film) return ApxNoDecoder();
+     ApxTrackSamples *file = _film.samples;
+     if (!file) return _film.empty ? nil : _film.error;
+     [self _apxFilm:_film file:file];
+@@ -217,7 +98,7 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate
+   if (_file && ![_file open] && _file->_empty) return nil;
+   if (![_file open]) return _file ? _file->_error : ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media has no samples to read.");
+   if (_outputSettings && heard) {
+-    if (_file->_t->channels > 8) return undecodable();
++    if (_file->_t->channels > 8) return ApxUndecodable();
+     _until = MIN(_until, _file->_t->seconds > _file->_t->start ? _file->_t->seconds : INFINITY);  // which counts what is left empty before it
+     _from = MAX(_from, _file->_t->start);
+     _sound = [[ApxSoundReader alloc] initWithSamples:_file from:_from];
+@@ -262,7 +143,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
+     CMSampleTimingInfo time = {.duration = CMTimeMake(one->length / one->count, shown.timescale), .presentationTimeStamp = shown,
+                                .decodeTimeStamp = s->reorder ? CMTimeMake(shown.value - one->shift, shown.timescale) : kCMTimeInvalid};
+     CMSampleBufferRef b = sampleOf(bytes.bytes, bytes.length, (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject, one->count, time, bytes.length / one->count);
+-    if (!b) *error = undecodable();
++    if (!b) *error = ApxUndecodable();
+     if (b && !one->key) {
+       NSMutableDictionary *about = ((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, true)).firstObject;
+       about[(__bridge id)kCMSampleAttachmentKey_NotSync] = @YES;
+@@ -279,7 +160,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
+     if (CMTimeGetSeconds(shown) >= _until) return NULL;
+     ApxFilmPicture *p = [_film pictureOfRank:rank early:nil];
+     if (!p) {
+-      *error = _film.error ?: undecodable();
++      *error = _film.error ?: ApxUndecodable();
+       return NULL;
+     }
+     if (p->_rank != rank && _film.unread) {
+@@ -294,7 +175,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
+     if (picture && !CMVideoFormatDescriptionCreateForImageBuffer(NULL, picture, &format)) CMSampleBufferCreateReadyWithImageBuffer(NULL, picture, format, &time, &out);
+     if (format) CFRelease(format);
+     CVPixelBufferRelease(picture);
+-    if (!out) *error = undecodable();
++    if (!out) *error = ApxUndecodable();
+     return out;
+   }
+   return NULL;
+@@ -322,19 +203,6 @@ static float channelOf(const float *frame, int channels, int wanted, int c) {
+   for (int i = 0; i < channels; i++) sum += frame[i];
+   return sum / (float)channels;
+ }
+-static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
+-  int bytes = (int)a->mBitsPerChannel / 8;
+-  uint8_t b[8];
+-  if (a->mFormatFlags & kAudioFormatFlagIsFloat) {
+-    double d = v;
+-    memcpy(b, bytes == 8 ? (void *)&d : (void *)&v, (size_t)bytes);
+-  } else {
+-    double most = ldexp(1, (int)a->mBitsPerChannel - 1);
+-    int32_t n = (int32_t)MAX(-most, MIN(most - 1, isfinite(v) ? rint(v * most) : 0));
+-    memcpy(b, &n, 4);
+-  }
+-  for (int i = 0; i < bytes; i++) to[i] = a->mFormatFlags & kAudioFormatFlagIsBigEndian ? b[bytes - 1 - i] : b[i];
+-}
+ - (CMSampleBufferRef)_apxCopySound:(NSError **)error {
+   for (;;) @autoreleasepool {
+     NSData *some = _rest ?: [_sound next];
+@@ -389,7 +257,7 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
+       float part = (float)(p - (double)whole);
+       for (int c = 0; c < wanted; c++) {
+         float x = channelOf(a, channels, wanted, c), y = same ? x : channelOf(b, channels, wanted, c);
+-        store(to + (size_t)(apart ? c * count + i : i * wanted + c) * bytes, &_wanted, x + (y - x) * part);
++        ApxPCMStore(to + (size_t)(apart ? c * count + i : i * wanted + c) * bytes, &_wanted, x + (y - x) * part);
+       }
+     }
+     _position += (double)MAX(0, count) * step;
+@@ -404,7 +272,7 @@ static void store(uint8_t *to, const AudioStreamBasicDescription *a, float v) {
+     CMSampleTimingInfo time = {.duration = CMTimeMake(1, scale), .presentationTimeStamp = CMTimeMake(llround(_begins * scale) + _given, scale), .decodeTimeStamp = kCMTimeInvalid};
+     _given += count;
+     CMSampleBufferRef b = sampleOf(out.bytes, out.length, _format, count, time, (size_t)wanted * bytes);
+-    if (!b) *error = undecodable();
++    if (!b) *error = ApxUndecodable();
+     return b;
+   }
+ }
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFoundation/SoundReader.h b/experimental/ios-linux-macho/frameworks/System/AVFoundation/SoundReader.h
+new file mode 100644
+index 00000000..7a8baa63
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AVFoundation/SoundReader.h
+@@ -0,0 +1,33 @@
++// The sound of a track, decoded: packet by packet, and as one line without holes in the format that somebody wants.
++#ifndef APX_SOUND_READER_H
++#define APX_SOUND_READER_H
++#import "Film.h"
++#include "Mix.h"
++
++static inline NSError *ApxNoDecoder(void) { return ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found."); }
++static inline NSError *ApxUndecodable(void) { return ApxMediaError(AVErrorDecodeFailed, @"Cannot Decode", @"The media data could not be decoded. It may be damaged."); }
++BOOL ApxSoundCanDecode(const ApxMediaTrack *t);  // or it is PCM; NO leaves a gap
++
++// ---- Sound as floats, channel by channel for each frame ----
++@interface ApxSoundReader : NSObject {
++ @package
++  NSError *_error;
++  double _rate;       // of what `next` gave last
++  int _channels;
++  double _time;       // when it begins, in seconds of the film
++}
++- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start;  // opened
++- (NSData *)next;  // nil: the end, or _error
++@end
++
++// ---- The same as one line: its first frame is what is heard at `start`, holes and damaged packets are silence, and it ends where the track does ----
++@interface ApxSoundLine : NSObject {
++ @package
++  NSError *_error;
++  ApxMix _mix;  // from the first sound on
++  BOOL _mean;   // set it before the first `give`: the channels are mixed, not left out
++}
++- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start until:(double)end format:(const AudioStreamBasicDescription *)a;  // opened; ApxPCMKnown
++- (UInt32)give:(UInt32)most to:(AudioBufferList *)list at:(UInt32)frame;  // how many there were; less: the end, or _error
++@end
++#endif
+diff --git a/experimental/ios-linux-macho/frameworks/System/AVFoundation/SoundReader.m b/experimental/ios-linux-macho/frameworks/System/AVFoundation/SoundReader.m
+new file mode 100644
+index 00000000..42f429c7
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AVFoundation/SoundReader.m
+@@ -0,0 +1,198 @@
++#import "SoundReader.h"
++#import "AudioFile_Private.h"
++
++BOOL ApxSoundCanDecode(const ApxMediaTrack *t) {
++  if (ApxAudioFormatOf(t) == kAudioFormatLinearPCM) return YES;
++  const ApxMediaDecoder *table = apx_media_decoder();
++  if (!table) return NO;
++  if (table->can(ApxDecoderCodec(t))) return YES;
++  apx_gap([NSString stringWithFormat:@"AVFoundation: sound of the kind '%@' (the plugin \"video\" was built without: AUDIO_DECODERS)", ApxMediaCode(t->codec)].UTF8String);
++  return NO;
++}
++@implementation ApxSoundReader {
++  ApxTrackSamples *_file;
++  const ApxMediaDecoder *_table;
++  ApxDecoder *_decoder;
++  AudioStreamBasicDescription _pcm;  // of what needs no decoder
++  uint32_t _next, _end;
++  BOOL _drained;
++}
++- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start {
++  if (!(self = [super init])) return nil;
++  _file = file;
++  const ApxMediaTrack *t = file->_t;
++  uint32_t rank = [file rankAt:start];
++  _end = file->_samples->count;
++  if (ApxAudioFormatOf(t) == kAudioFormatLinearPCM) {
++    UInt32 bytes = (UInt32)(t->bits + 7) / 8, channels = (UInt32)MAX(0, t->channels);
++    _pcm = (AudioStreamBasicDescription){.mSampleRate = t->rate, .mFormatID = kAudioFormatLinearPCM, .mBytesPerPacket = bytes * channels, .mFramesPerPacket = 1,
++                                         .mBytesPerFrame = bytes * channels, .mChannelsPerFrame = channels, .mBitsPerChannel = bytes * 8};
++    if (t->isFloat) _pcm.mFormatFlags |= kAudioFormatFlagIsFloat;
++    else if (bytes > 1 || t->codec != 'raw ') _pcm.mFormatFlags |= kAudioFormatFlagIsSignedInteger;
++    if (t->bigEndian) _pcm.mFormatFlags |= kAudioFormatFlagIsBigEndian;
++    _next = rank;
++    return self;
++  }
++  _next = rank > 2 ? rank - 2 : 0;  // a packet needs the one before it; two for MP3, whose bytes may lie further back
++  uint32_t codec = ApxDecoderCodec(t);
++  if (!ApxSoundCanDecode(t)) {
++    _error = ApxNoDecoder();
++    return self;
++  }
++  _table = apx_media_decoder();
++  NSData *atom = file->_track._apxConfig;
++  ApxDecoderSetup s = {.codec = codec, .rate = (int)MIN(t->rate, 1e6), .channels = t->channels};
++  if (codec == 'mp4a' && atom) s.config = ApxMediaDecoderConfig(atom.bytes, atom.length, &s.configSize);
++  _decoder = _table->open(&s);
++  if (!_decoder) _error = ApxUndecodable();
++  return self;
++}
++- (void)dealloc {
++  if (_decoder) _table->close(_decoder);
++}
++- (NSData *)next {
++  const ApxMediaTrack *t = _file->_t;
++  if (_error) return nil;
++  if (!_decoder) {
++    if (!ApxPCMKnown(&_pcm)) {
++      _error = ApxUndecodable();
++      return nil;
++    }
++    if (_next >= _end) return nil;
++    NSData *d = [_file bytesOf:_next];
++    if (!d) {
++      _error = _file->_error;
++      return nil;
++    }
++    NSUInteger bytes = _pcm.mBitsPerChannel / 8, n = d.length / _pcm.mBytesPerFrame * _pcm.mChannelsPerFrame;
++    NSMutableData *out = [NSMutableData dataWithLength:n * sizeof(float)];
++    float *to = out.mutableBytes;
++    for (NSUInteger i = 0; i < n; i++) to[i] = (float)ApxPCMLoad((const uint8_t *)d.bytes + i * bytes, &_pcm);
++    _rate = t->rate;
++    _channels = t->channels;
++    _time = CMTimeGetSeconds([_file timeOf:_next++]);
++    return out;
++  }
++  for (;;) {
++    ApxSound s;
++    if (_table->sound(_decoder, &s)) {
++      _rate = s.rate;
++      _channels = s.channels;
++      _time = CMTimeGetSeconds([_file timeOf:(uint32_t)s.tag]);
++      return [NSData dataWithBytes:s.samples length:(size_t)s.frames * (size_t)s.channels * sizeof(float)];
++    }
++    if (_drained) return nil;
++    if (_next >= _end) {
++      _drained = YES;
++      _table->send(_decoder, NULL, 0, 0, 0);
++      continue;
++    }
++    NSData *d = [_file bytesOf:_next];
++    if (!d) {
++      _error = _file->_error;
++      return nil;
++    }
++    if (d.length) _table->send(_decoder, d.bytes, d.length, _next, 0);  // a damaged one is left out
++    _next++;
++  }
++}
++@end
++
++// ---- One line ----
++@implementation ApxSoundLine {
++  ApxTrackSamples *_file;
++  ApxSoundReader *_reader;
++  AudioStreamBasicDescription _format;
++  double _start, _end;
++  NSData *_waits;     // a packet behind a hole
++  int64_t _skip;      // so many of its frames are not wanted
++  int64_t _silence;   // frames before it
++  double _next;       // where the next packet is to begin, in seconds
++  BOOL _ended;
++}
++- (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start until:(double)end format:(const AudioStreamBasicDescription *)a {
++  if ((self = [super init])) {
++    _file = file;
++    _reader = [[ApxSoundReader alloc] initWithSamples:file from:start];
++    _format = *a;
++    _start = start;
++    _next = -1;
++    _end = end;
++    _error = _reader->_error;
++  }
++  return self;
++}
++- (void)dealloc { ApxMixEnd(&_mix); }
++- (void)put:(const float *)from frames:(int64_t)n {  // NULL: silence
++  int channels = _reader->_channels;
++  if (!_mix.in || _mix.in != channels || _mix.from != _reader->_rate) {  // that it changes on the way is rare: the few frames that the filter still holds are lost
++    ApxMixEnd(&_mix);
++    if (!ApxMixBegin(&_mix, channels, _reader->_rate, (int)_format.mChannelsPerFrame, _format.mSampleRate, 16, APX_MIX_NORMAL)) {
++      _error = ApxUndecodable();
++      return;
++    }
++    _mix.mean = _mean && channels != (int)_format.mChannelsPerFrame && channels > 1;
++  }
++  double *to = ApxMixRoom(&_mix, n);
++  if (!to) {
++    _error = ApxMediaError(AVErrorOutOfMemory, @"Cannot Decode", @"There is not enough memory.");
++    return;
++  }
++  for (int64_t i = 0; i < n * channels; i++) to[i] = from ? from[i] : 0;
++  ApxMixAdd(&_mix, n);
++}
++- (void)more {
++  if (_silence > 0) {
++    int64_t n = MIN(_silence, 1 << 14);
++    [self put:NULL frames:n];
++    _silence -= n;
++    return;
++  }
++  if (_waits) {
++    int channels = _reader->_channels;
++    int64_t n = (int64_t)(_waits.length / sizeof(float)) / channels - _skip;
++    if (n > 0) [self put:(const float *)_waits.bytes + _skip * channels frames:n];
++    _waits = nil;
++    return;
++  }
++  NSData *d = [_reader next];
++  if (!d) {
++    _error = _reader->_error;
++    _mix.ended = _ended = YES;
++    return;
++  }
++  double rate = _reader->_rate, begins = _reader->_time;
++  int channels = _reader->_channels;
++  if (channels < 1 || channels > APX_MOST_CHANNELS || !(rate >= 1 && rate <= 1e7)) return;
++  int64_t frames = (int64_t)(d.length / sizeof(float)) / channels;
++  // Times that are only rounded are no hole. The first packet lies where the file says.
++  BOOL first = _next < 0;
++  double wanted = first ? _start : _next, off = (begins - wanted) * rate;
++  if (!first && fabs(begins - wanted) < MAX(0.002, MIN(0.02, (double)frames / rate / 2))) off = 0;
++  off = MAX(-1e15, MIN(1e15, rint(off)));
++  _skip = off < 0 ? MIN(frames, (int64_t)-off) : 0;
++  int64_t left = isfinite(_end) ? llround((_end - wanted) * rate) : INT64_MAX;  // from where the line is now
++  if (_skip >= frames) return;
++  _silence = MIN(left, off > 0 ? (int64_t)off : 0);
++  left -= _silence;
++  int64_t n = MIN(frames - _skip, left);
++  if (n <= 0) {
++    _ended = !_silence;  // what is behind the end is not wanted
++    if (_ended) _mix.ended = YES;
++    else _next = _end;
++    return;
++  }
++  _waits = n + _skip < frames ? [d subdataWithRange:NSMakeRange(0, (NSUInteger)((n + _skip) * channels) * sizeof(float))] : d;
++  _next = wanted + (double)(_silence + n) / rate;
++}
++- (UInt32)give:(UInt32)most to:(AudioBufferList *)list at:(UInt32)frame {
++  UInt32 n = 0;
++  while (n < most) @autoreleasepool {
++    if (_mix.in) n += ApxMixGive(&_mix, &_format, list, frame + n, most - n);
++    if (n == most || _ended || _error) break;
++    [self more];
++    if (_ended && _mix.in) n += ApxMixGive(&_mix, &_format, list, frame + n, most - n);
++  }
++  return n;
++}
++@end
+diff --git a/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioConverter.m b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioConverter.m
+new file mode 100644
+index 00000000..22b9b9f6
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioConverter.m
+@@ -0,0 +1,359 @@
++// AudioConverter: PCM to PCM through Mix.c, and packets that the plugin "video" decodes to PCM. What the app gives is taken at once, so that
++// nothing of it is looked at after its function was called again.
++#import <AudioToolbox/AudioToolbox.h>
++#import <Foundation/Foundation.h>
++#import "AudioConverter_Private.h"
++#include "MediaFile.h"
++#include "Mix.h"
++#include "apx.h"
++#include "media_decoder.h"
++
++typedef AudioStreamBasicDescription Format;
++@interface ApxConverter : NSObject {
++ @package
++  Format _from, _to;
++  ApxMix _mix;
++  double _rate;       // of what the decoder gives; of PCM, _from's
++  int _channels;
++  const ApxMediaDecoder *_table;  // NULL: nothing is to be decoded
++  ApxDecoder *_decoder;
++  NSData *_cookie;
++  NSArray<NSNumber *> *_map;
++  BOOL _mean, _ended;
++  UInt32 _prime, _quality, _complexity, _depth;
++}
++@end
++@implementation ApxConverter
++- (void)dealloc {
++  ApxMixEnd(&_mix);
++  if (_decoder) _table->close(_decoder);
++}
++- (OSStatus)begin {  // the stream, anew
++  ApxMixEnd(&_mix);
++  _ended = NO;
++  int zeros = _complexity == kAudioConverterSampleRateConverterComplexity_Mastering || _quality >= kAudioConverterQuality_Max ? 32 : _quality >= kAudioConverterQuality_Medium ? 16 : 8;
++  if (!ApxMixBegin(&_mix, _channels, _rate, (int)_to.mChannelsPerFrame, _to.mSampleRate, zeros, (int)_prime)) return kAudioConverterErr_FormatNotSupported;
++  [self mapTo:&_mix];
++  return 0;
++}
++- (void)mapTo:(ApxMix *)m {
++  m->mean = _mean && !_map && m->in != m->out && m->in > 1;
++  for (int i = 0; i < (int)_map.count && i < m->out; i++) m->map[i] = _map[(NSUInteger)i].intValue;
++}
++@end
++
++static ApxConverter *converter(AudioConverterRef c) { return (__bridge ApxConverter *)c; }
++static UInt32 framesOf(const Format *a) {  // in a packet
++  if (a->mFramesPerPacket) return a->mFramesPerPacket;
++  return a->mFormatID == kAudioFormatMPEG4AAC ? 1024 : 1152;
++}
++void ApxConverterSetMean(AudioConverterRef c, bool mean) {
++  converter(c)->_mean = mean;
++  [converter(c) mapTo:&converter(c)->_mix];
++}
++
++OSStatus AudioConverterNew(const Format *from, const Format *to, AudioConverterRef *out) {
++  if (!from || !to || !out) return kAudio_ParamError;
++  *out = NULL;
++  if (to->mFormatID != kAudioFormatLinearPCM) {
++    apx_gap("AudioToolbox: encoding sound (AudioConverter, AVAudioConverter and AVAudioFile make only PCM)");
++    return kAudioConverterErr_FormatNotSupported;
++  }
++  if (!ApxPCMKnown(to) || (from->mFormatID == kAudioFormatLinearPCM && !ApxPCMKnown(from))) {
++    apx_gap("AudioToolbox: PCM that is not packed, of more than 64 channels, or of other than 8, 16, 24 or 32 bits");
++    return kAudioConverterErr_FormatNotSupported;
++  }
++  ApxConverter *c = [ApxConverter new];
++  c->_from = *from;
++  c->_to = *to;
++  c->_rate = from->mSampleRate;
++  c->_channels = (int)MIN(from->mChannelsPerFrame, INT32_MAX);
++  c->_prime = kConverterPrimeMethod_Normal;
++  c->_quality = kAudioConverterQuality_Medium;  // UNDOCUMENTED
++  c->_complexity = kAudioConverterSampleRateConverterComplexity_Normal;
++  if (from->mFormatID != kAudioFormatLinearPCM) {
++    uint32_t codec = from->mFormatID == kAudioFormatMPEG4AAC ? 'mp4a' : from->mFormatID;
++    c->_table = apx_media_decoder();
++    if (!c->_table) return kAudioConverterErr_FormatNotSupported;  // which left its gap
++    if (!c->_table->can(codec)) {
++      apx_gap([NSString stringWithFormat:@"AudioToolbox: decoding '%c%c%c%c' (the plugin \"video\" has no such decoder)", codec >> 24 & 127, codec >> 16 & 127, codec >> 8 & 127, codec & 127].UTF8String);
++      return kAudioConverterErr_FormatNotSupported;
++    }
++  }
++  OSStatus status = [c begin];
++  if (status) return status;
++  *out = (AudioConverterRef)CFBridgingRetain(c);
++  return 0;
++}
++OSStatus AudioConverterDispose(AudioConverterRef c) {
++  if (!c) return kAudio_ParamError;
++  CFRelease(c);
++  return 0;
++}
++OSStatus AudioConverterReset(AudioConverterRef ref) {
++  if (!ref) return kAudio_ParamError;
++  ApxConverter *c = converter(ref);
++  if (c->_decoder) c->_table->reset(c->_decoder);
++  return [c begin];
++}
++
++// ---- What comes in ----
++static OSStatus takePCM(ApxConverter *c, UInt32 frames, const AudioBufferList *list) {
++  const Format *a = &c->_from;
++  UInt32 there = ApxPCMFrames(a, list), bytes = a->mBitsPerChannel / 8;
++  frames = MIN(frames, there);
++  if (!frames) return kAudioConverterErr_InvalidInputSize;
++  double *to = ApxMixRoom(&c->_mix, frames);
++  if (!to) return kAudio_MemFullError;
++  BOOL apart = (a->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
++  for (UInt32 k = 0; k < a->mChannelsPerFrame; k++) {
++    const uint8_t *p = (const uint8_t *)list->mBuffers[apart ? k : 0].mData + (apart ? 0 : k * bytes);
++    for (UInt32 i = 0; i < frames; i++) to[(size_t)i * a->mChannelsPerFrame + k] = ApxPCMLoad(p + (size_t)i * a->mBytesPerFrame, a);
++  }
++  ApxMixAdd(&c->_mix, frames);
++  return 0;
++}
++static OSStatus pull(ApxConverter *c) {  // what is decoded
++  ApxSound s;
++  while (c->_table->sound(c->_decoder, &s)) {
++    if (s.frames <= 0 || s.channels < 1 || s.rate < 1) continue;
++    if (s.rate != c->_rate || s.channels != c->_channels) {  // AAC may say so only in its packets
++      c->_rate = s.rate;
++      c->_channels = s.channels;
++      OSStatus status = [c begin];
++      if (status) return status;
++    }
++    double *to = ApxMixRoom(&c->_mix, s.frames);
++    if (!to) return kAudio_MemFullError;
++    for (size_t i = 0; i < (size_t)s.frames * (size_t)s.channels; i++) to[i] = s.samples[i];
++    ApxMixAdd(&c->_mix, s.frames);
++  }
++  return 0;
++}
++static OSStatus openDecoder(ApxConverter *c) {
++  if (c->_decoder) return 0;
++  ApxDecoderSetup s = {.codec = c->_from.mFormatID == kAudioFormatMPEG4AAC ? 'mp4a' : c->_from.mFormatID, .rate = (int)MIN(c->_from.mSampleRate, 1e6), .channels = c->_channels};
++  if (c->_cookie.length && s.codec == 'mp4a') {
++    // UNDOCUMENTED: what the cookie of AAC is. Here the descriptors of an MPEG-4 file, as CMAudioFormatDescription has them, or the AudioSpecificConfig alone.
++    s.config = ApxMediaDecoderConfig(c->_cookie.bytes, c->_cookie.length, &s.configSize);
++    if (!s.config) {
++      s.config = c->_cookie.bytes;
++      s.configSize = c->_cookie.length;
++    }
++  }
++  c->_decoder = c->_table->open(&s);
++  return c->_decoder ? 0 : kAudioConverterErr_FormatNotSupported;
++}
++static OSStatus takePackets(ApxConverter *c, UInt32 packets, const AudioBufferList *list, const AudioStreamPacketDescription *d) {
++  const uint8_t *data = list->mNumberBuffers ? list->mBuffers[0].mData : NULL;
++  UInt32 size = data ? list->mBuffers[0].mDataByteSize : 0, each = c->_from.mBytesPerPacket;
++  if (!d && !each) return kAudioConverterErr_RequiresPacketDescriptionsError;
++  OSStatus status = openDecoder(c);
++  BOOL bad = NO;
++  for (UInt32 i = 0; i < packets && !status; i++) {
++    int64_t at = d ? d[i].mStartOffset : (int64_t)i * each, n = d ? d[i].mDataByteSize : each;
++    if (at < 0 || at > size || n > size - at) return kAudioConverterErr_InvalidInputSize;
++    if (n && c->_table->send(c->_decoder, data + at, (size_t)n, i, 0) < 0) bad = YES;
++    status = pull(c);
++  }
++  return status ?: bad ? kAudioConverterErr_UnspecifiedError : 0;  // UNDOCUMENTED: which error. The packets behind a damaged one are decoded
++}
++
++OSStatus AudioConverterFillComplexBuffer(AudioConverterRef ref, AudioConverterComplexInputDataProc input, void *context, UInt32 *packets, AudioBufferList *out,
++                                         AudioStreamPacketDescription *descriptions) {
++  if (!ref || !input || !packets || !out) return kAudio_ParamError;
++  ApxConverter *c = converter(ref);
++  UInt32 room = ApxPCMFrames(&c->_to, out), want = MIN(*packets, room), done = 0;
++  if (*packets && !room) {
++    *packets = 0;
++    return kAudioConverterErr_InvalidOutputSize;
++  }
++  OSStatus status = 0;
++  BOOL apart = !c->_table && (c->_from.mFormatFlags & kAudioFormatFlagIsNonInterleaved);
++  UInt32 planes = apart ? c->_from.mChannelsPerFrame : 1;
++  NSMutableData *memory = [NSMutableData dataWithLength:sizeof(AudioBufferList) + planes * sizeof(AudioBuffer)];
++  AudioBufferList *list = memory.mutableBytes;
++  while (done < want && !status) {
++    done += ApxMixGive(&c->_mix, &c->_to, out, done, want - done);
++    if (done == want || c->_ended) break;
++    int64_t frames = ApxMixNeeds(&c->_mix, want - done);
++    UInt32 n = (UInt32)(c->_table ? (frames + framesOf(&c->_from) - 1) / framesOf(&c->_from) : frames);
++    list->mNumberBuffers = planes;
++    for (UInt32 i = 0; i < planes; i++) list->mBuffers[i] = (AudioBuffer){apart ? 1 : c->_from.mChannelsPerFrame, 0, NULL};
++    AudioStreamPacketDescription *d = NULL;
++    status = input(ref, &n, list, c->_table ? &d : NULL, context);
++    if (status) break;
++    if (n) {
++      status = c->_table ? takePackets(c, n, list, d) : takePCM(c, n, list);
++      continue;
++    }
++    if (c->_decoder) {
++      c->_table->send(c->_decoder, NULL, 0, 0, 0);
++      status = pull(c);
++    }
++    c->_mix.ended = c->_ended = YES;
++  }
++  if (done < want) done += ApxMixGive(&c->_mix, &c->_to, out, done, want - done);
++  for (UInt32 i = 0; i < out->mNumberBuffers; i++) out->mBuffers[i].mDataByteSize = done * c->_to.mBytesPerFrame;
++  *packets = done;
++  return status;
++}
++OSStatus AudioConverterConvertComplexBuffer(AudioConverterRef ref, UInt32 frames, const AudioBufferList *in, AudioBufferList *out) {
++  if (!ref || !in || !out) return kAudio_ParamError;
++  ApxConverter *c = converter(ref);
++  if (c->_table || c->_from.mSampleRate != c->_to.mSampleRate) return kAudioConverterErr_OperationNotSupported;
++  if (frames > ApxPCMFrames(&c->_from, in)) return kAudioConverterErr_InvalidInputSize;
++  if (frames > ApxPCMFrames(&c->_to, out)) return kAudioConverterErr_InvalidOutputSize;
++  // By itself: it neither needs what other calls left nor changes it.
++  ApxMix kept = c->_mix;
++  OSStatus status = ApxMixBegin(&c->_mix, c->_channels, c->_rate, kept.out, c->_to.mSampleRate, 4, APX_MIX_NORMAL) ? 0 : kAudio_MemFullError;
++  [c mapTo:&c->_mix];
++  for (UInt32 at = 0; at < frames && !status;) {  // in pieces, for the memory
++    UInt32 n = MIN(frames - at, 4096), planes = c->_from.mFormatFlags & kAudioFormatFlagIsNonInterleaved ? c->_from.mChannelsPerFrame : 1;
++    struct { UInt32 count; AudioBuffer all[APX_MOST_CHANNELS]; } part = {planes, {{0}}};
++    for (UInt32 i = 0; i < planes; i++) part.all[i] = (AudioBuffer){in->mBuffers[i].mNumberChannels, n * c->_from.mBytesPerFrame, (uint8_t *)in->mBuffers[i].mData + (size_t)at * c->_from.mBytesPerFrame};
++    status = takePCM(c, n, (const AudioBufferList *)&part);
++    if (!status) at += ApxMixGive(&c->_mix, &c->_to, out, at, n);
++  }
++  ApxMixEnd(&c->_mix);
++  c->_mix = kept;
++  if (!status) for (UInt32 i = 0; i < out->mNumberBuffers; i++) out->mBuffers[i].mDataByteSize = frames * c->_to.mBytesPerFrame;
++  return status;
++}
++OSStatus AudioConverterConvertBuffer(AudioConverterRef ref, UInt32 size, const void *data, UInt32 *outSize, void *out) {
++  if (!ref || !data || !outSize || !out) return kAudio_ParamError;
++  ApxConverter *c = converter(ref);
++  // One buffer is all that this call has.
++  BOOL apart = (c->_from.mFormatFlags & kAudioFormatFlagIsNonInterleaved && c->_from.mChannelsPerFrame > 1) || (c->_to.mFormatFlags & kAudioFormatFlagIsNonInterleaved && c->_to.mChannelsPerFrame > 1);
++  if (c->_table || apart) return kAudioConverterErr_OperationNotSupported;
++  if (size % c->_from.mBytesPerFrame) return kAudioConverterErr_InvalidInputSize;
++  AudioBufferList in = {1, {{c->_from.mChannelsPerFrame, size, (void *)data}}}, to = {1, {{c->_to.mChannelsPerFrame, *outSize, out}}};
++  OSStatus status = AudioConverterConvertComplexBuffer(ref, size / c->_from.mBytesPerFrame, &in, &to);
++  if (!status) *outSize = to.mBuffers[0].mDataByteSize;
++  return status;
++}
++
++// ---- Properties ----
++static UInt32 sizeOf(ApxConverter *c, AudioConverterPropertyID id, BOOL *writable) {  // 0: there is none
++  *writable = NO;
++  switch (id) {
++    case kAudioConverterPropertyMinimumInputBufferSize: case kAudioConverterPropertyMinimumOutputBufferSize: case kAudioConverterPropertyMaximumInputPacketSize:
++    case kAudioConverterPropertyMaximumOutputPacketSize: case kAudioConverterPropertyCalculateInputBufferSize: case kAudioConverterPropertyCalculateOutputBufferSize:
++    case kAudioConverterPropertyCanResumeFromInterruption: return 4;
++    case kAudioConverterSampleRateConverterComplexity: case kAudioConverterSampleRateConverterQuality: case kAudioConverterPrimeMethod: case kAudioConverterPropertyBitDepthHint:
++      *writable = YES;
++      return 4;
++    case kAudioConverterPrimeInfo: return sizeof(AudioConverterPrimeInfo);
++    case kAudioConverterChannelMap:
++      *writable = YES;
++      return c->_to.mChannelsPerFrame * 4;
++    case kAudioConverterDecompressionMagicCookie:
++      *writable = c->_table != NULL;
++      return (UInt32)c->_cookie.length;
++    case kAudioConverterCurrentInputStreamDescription: case kAudioConverterCurrentOutputStreamDescription: return sizeof(Format);
++    default: return 0;
++  }
++}
++static OSStatus unknown(AudioConverterPropertyID id) {
++  switch (id) {  // of encoders: that there are none was said
++    case kAudioConverterCodecQuality: case kAudioConverterCompressionMagicCookie: case kAudioConverterEncodeBitRate: case kAudioConverterEncodeAdjustableSampleRate:
++    case kAudioConverterApplicableEncodeBitRates: case kAudioConverterAvailableEncodeBitRates: case kAudioConverterApplicableEncodeSampleRates:
++    case kAudioConverterAvailableEncodeSampleRates: case kAudioConverterAvailableEncodeChannelLayoutTags: case kAudioConverterPropertyFormatList: break;
++    default:
++      apx_gap([NSString stringWithFormat:@"AudioToolbox: AudioConverter's property '%c%c%c%c'", id >> 24 & 127, id >> 16 & 127, id >> 8 & 127, id & 127].UTF8String);
++  }
++  return kAudioConverterErr_PropertyNotSupported;
++}
++OSStatus AudioConverterGetPropertyInfo(AudioConverterRef ref, AudioConverterPropertyID id, UInt32 *size, Boolean *writable) {
++  if (!ref) return kAudio_ParamError;
++  BOOL w;
++  UInt32 n = sizeOf(converter(ref), id, &w);
++  if (!n && !w) return unknown(id);
++  if (size) *size = n;
++  if (writable) *writable = w;
++  return 0;
++}
++OSStatus AudioConverterGetProperty(AudioConverterRef ref, AudioConverterPropertyID id, UInt32 *size, void *out) {
++  if (!ref || !size || !out) return kAudio_ParamError;
++  ApxConverter *c = converter(ref);
++  BOOL w;
++  UInt32 n = sizeOf(c, id, &w), one = 0;
++  if (!n) return unknown(id);
++  if (*size < n) return kAudioConverterErr_BadPropertySizeError;
++  AudioConverterPrimeInfo prime = {0};
++  double step = c->_to.mSampleRate / c->_rate;
++  const void *from = &one;
++  UInt32 inFrame = c->_from.mBytesPerFrame, outFrame = c->_to.mBytesPerFrame, asked = 0, most = 0x2000;  // no packet of AAC or MP3 is larger
++  if (id == kAudioConverterPropertyCalculateInputBufferSize || id == kAudioConverterPropertyCalculateOutputBufferSize) memcpy(&asked, out, 4);
++  switch (id) {
++    case kAudioConverterPropertyMinimumInputBufferSize: case kAudioConverterPropertyMaximumInputPacketSize: one = c->_table ? c->_from.mBytesPerPacket ?: most : inFrame; break;
++    case kAudioConverterPropertyMinimumOutputBufferSize: case kAudioConverterPropertyMaximumOutputPacketSize: one = outFrame; break;
++    case kAudioConverterPropertyCalculateInputBufferSize:
++    case kAudioConverterPropertyCalculateOutputBufferSize: {
++      if (c->_table) return kAudioConverterErr_OperationNotSupported;  // it depends on the packets
++      BOOL back = id == kAudioConverterPropertyCalculateInputBufferSize;
++      double bytes = ceil(back ? floor((double)asked / outFrame) / step : floor((double)asked / inFrame) * step) * (back ? inFrame : outFrame);
++      one = (UInt32)MIN(bytes, UINT32_MAX);
++      break;
++    }
++    case kAudioConverterPropertyCanResumeFromInterruption: one = 1; break;
++    case kAudioConverterSampleRateConverterComplexity: one = c->_complexity; break;
++    case kAudioConverterSampleRateConverterQuality: one = c->_quality; break;
++    case kAudioConverterPrimeMethod: one = c->_prime; break;
++    case kAudioConverterPropertyBitDepthHint: one = c->_depth; break;
++    case kAudioConverterPrimeInfo:
++      if (c->_prime == kConverterPrimeMethod_Pre) prime.leadingFrames = (UInt32)c->_mix.half;
++      if (c->_prime != kConverterPrimeMethod_None) prime.trailingFrames = (UInt32)c->_mix.half;
++      from = &prime;
++      break;
++    case kAudioConverterChannelMap: from = c->_mix.map; break;
++    case kAudioConverterDecompressionMagicCookie: from = c->_cookie.bytes; break;
++    case kAudioConverterCurrentInputStreamDescription: from = &c->_from; break;
++    case kAudioConverterCurrentOutputStreamDescription: from = &c->_to; break;
++  }
++  memcpy(out, from, n);
++  *size = n;
++  return 0;
++}
++OSStatus AudioConverterSetProperty(AudioConverterRef ref, AudioConverterPropertyID id, UInt32 size, const void *data) {
++  if (!ref || (!data && size)) return kAudio_ParamError;
++  ApxConverter *c = converter(ref);
++  BOOL w;
++  UInt32 n = sizeOf(c, id, &w), one = 0;
++  if (!n && !w) return unknown(id);
++  if (!w) return kAudioConverterErr_OperationNotSupported;
++  if (id == kAudioConverterDecompressionMagicCookie) {
++    c->_cookie = [NSData dataWithBytes:data length:size];
++    if (c->_decoder) c->_table->close(c->_decoder);
++    c->_decoder = NULL;
++    return 0;
++  }
++  if (size != n) return kAudioConverterErr_BadPropertySizeError;
++  if (id == kAudioConverterChannelMap) {
++    NSMutableArray *map = [NSMutableArray array];
++    for (UInt32 i = 0; i < c->_to.mChannelsPerFrame; i++) {
++      SInt32 from;
++      memcpy(&from, (const uint8_t *)data + i * 4, 4);
++      if (from >= c->_channels) return kAudio_ParamError;  // UNDOCUMENTED: which error
++      [map addObject:@(from)];
++    }
++    c->_map = map;
++    [c mapTo:&c->_mix];
++    return 0;
++  }
++  memcpy(&one, data, 4);
++  if (id == kAudioConverterPropertyBitDepthHint) {
++    c->_depth = one;
++    return 0;
++  }
++  if (id == kAudioConverterPrimeMethod) {
++    if (one > kConverterPrimeMethod_None) return kAudio_ParamError;
++    c->_prime = one;
++  } else if (id == kAudioConverterSampleRateConverterComplexity) {
++    c->_complexity = one;
++  } else {
++    c->_quality = one;
++  }
++  // These are of the stream's beginning. UNDOCUMENTED: what they do to one that runs; here they wait for its reset.
++  return c->_mix.frames || c->_mix.given ? 0 : [c begin];
++}
+diff --git a/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioConverter_Private.h b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioConverter_Private.h
+new file mode 100644
+index 00000000..d16823cd
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioConverter_Private.h
+@@ -0,0 +1,6 @@
++#ifndef APX_AUDIOCONVERTER_PRIVATE_H
++#define APX_AUDIOCONVERTER_PRIVATE_H
++#include <AudioToolbox/AudioConverter.h>
++#include <stdbool.h>
++void ApxConverterSetMean(AudioConverterRef c, bool mean);  // AVAudioConverter's downmix
++#endif
+diff --git a/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioUnit.c b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioUnit.c
+index b687bb98..ab286bcb 100644
+--- a/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioUnit.c
++++ b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/AudioUnit.c
+@@ -5,7 +5,7 @@ AudioComponent AudioComponentFindNext(AudioComponent after, const AudioComponent
+   apx_gap("AudioToolbox: audio units");
+   return NULL;
+ }
+-// Nothing below gets anything that AudioComponentFindNext or AudioConverterNew gave out.
++// Nothing below gets anything that AudioComponentFindNext gave out.
+ OSStatus AudioComponentInstanceNew(AudioComponent component, AudioComponentInstance *out) {
+   if (out) *out = NULL;
+   return kAudio_ParamError;
+@@ -19,21 +19,6 @@ OSStatus AudioUnitRender(AudioUnit u, AudioUnitRenderActionFlags *flags, const A
+ OSStatus AudioOutputUnitStart(AudioUnit u) { return kAudio_ParamError; }
+ OSStatus AudioOutputUnitStop(AudioUnit u) { return kAudio_ParamError; }
+ 
+-OSStatus AudioConverterNew(const AudioStreamBasicDescription *from, const AudioStreamBasicDescription *to, AudioConverterRef *out) {
+-  apx_gap("AudioToolbox: AudioConverterNew (AVAudioConverter converts PCM)");
+-  if (out) *out = NULL;
+-  return kAudioConverterErr_FormatNotSupported;
+-}
+-OSStatus AudioConverterDispose(AudioConverterRef c) { return kAudio_ParamError; }
+-OSStatus AudioConverterReset(AudioConverterRef c) { return kAudio_ParamError; }
+-OSStatus AudioConverterGetPropertyInfo(AudioConverterRef c, AudioConverterPropertyID id, UInt32 *size, Boolean *writable) { return kAudio_ParamError; }
+-OSStatus AudioConverterGetProperty(AudioConverterRef c, AudioConverterPropertyID id, UInt32 *size, void *data) { return kAudio_ParamError; }
+-OSStatus AudioConverterSetProperty(AudioConverterRef c, AudioConverterPropertyID id, UInt32 size, const void *data) { return kAudio_ParamError; }
+-OSStatus AudioConverterFillComplexBuffer(AudioConverterRef c, AudioConverterComplexInputDataProc input, void *context, UInt32 *packets, AudioBufferList *out,
+-                                         AudioStreamPacketDescription *descriptions) {
+-  if (packets) *packets = 0;
+-  return kAudio_ParamError;
+-}
+ OSStatus AudioFormatGetPropertyInfo(AudioFormatPropertyID id, UInt32 size, const void *specifier, UInt32 *out) {
+   apx_gap("AudioToolbox: AudioFormatGetProperty");
+   return kAudioFormatUnsupportedPropertyError;
+diff --git a/experimental/ios-linux-macho/frameworks/System/AudioToolbox/ExtAudioFile.m b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/ExtAudioFile.m
+new file mode 100644
+index 00000000..362613ea
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/ExtAudioFile.m
+@@ -0,0 +1,344 @@
++// ExtAudioFile: a sound file as PCM in the app's format. Reading goes through AVFoundation's tracks, so it knows the same files; written are
++// WAVE, AIFF, AIFC and CAF, by the formats' public descriptions.
++#import <AudioToolbox/AudioToolbox.h>
++#import "SoundReader.h"
++#import "AudioFile_Private.h"
++#include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
++
++typedef AudioStreamBasicDescription Format;
++@interface ApxExtFile : NSObject {
++ @package
++  Format _file, _client;
++  BOOL _set, _writes;  // the client's format was set
++  UInt32 _manufacturer, _buffer;
++  // Reading
++  AVURLAsset *_asset;
++  AVAssetTrack *_track;
++  ApxTrackSamples *_samples;
++  ApxSoundLine *_line;
++  int64_t _length;     // frames of the file, as all that follows
++  int64_t _begins;     // where _line does
++  uint64_t _given;     // frames of the client's since then
++  // Writing
++  int _fd;
++  AudioFileTypeID _type;
++  uint64_t _head;      // the header's bytes
++  uint64_t _written;   // of sound
++  ApxMix _mix;
++  OSStatus _failed;
++}
++@end
++@implementation ApxExtFile
++- (void)dealloc {
++  ApxMixEnd(&_mix);
++  if (_writes && _fd >= 0) close(_fd);
++}
++@end
++static ApxExtFile *file(ExtAudioFileRef f) { return (__bridge ApxExtFile *)f; }
++
++static OSStatus codeOf(NSError *e) {
++  if (e.code == AVErrorDecoderNotFound || e.code == AVErrorDecodeFailed) return kAudioFileUnsupportedDataFormatError;
++  if (e.code == AVErrorOutOfMemory) return kAudio_MemFullError;
++  return kAudioFileUnspecifiedError;
++}
++
++// ---- Reading ----
++OSStatus ExtAudioFileOpenURL(CFURLRef where, ExtAudioFileRef *out) {
++  if (!where || !out) return kAudio_ParamError;
++  *out = NULL;
++  NSURL *url = (__bridge NSURL *)where;
++  if (!url.isFileURL) return kAudio_ParamError;
++  BOOL folder;
++  if (![NSFileManager.defaultManager fileExistsAtPath:url.path isDirectory:&folder] || folder) return kAudio_FileNotFoundError;
++  ApxExtFile *f = [ApxExtFile new];
++  f->_fd = -1;
++  f->_asset = [AVURLAsset URLAssetWithURL:url options:nil];
++  f->_track = [f->_asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
++  if (!f->_track) return kAudioFileUnsupportedFileTypeError;
++  if (f->_track._apxMedia->encrypted) return kAudioFileUnsupportedDataFormatError;
++  const ApxMediaTrack *t = f->_track._apxMedia;
++  const Format *a = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)f->_track.formatDescriptions.firstObject);
++  if (!a || !(a->mSampleRate >= 1) || !a->mChannelsPerFrame) return kAudioFileUnsupportedDataFormatError;
++  f->_file = *a;
++  f->_length = llround(MIN(t->seconds * a->mSampleRate, 1e15));
++  *out = (ExtAudioFileRef)CFBridgingRetain(f);
++  return 0;
++}
++OSStatus ExtAudioFileRead(ExtAudioFileRef ref, UInt32 *frames, AudioBufferList *list) {
++  if (!ref || !frames || !list) return kAudio_ParamError;
++  ApxExtFile *f = file(ref);
++  UInt32 want = *frames;
++  *frames = 0;
++  if (f->_writes) return kExtAudioFileError_InvalidOperationOrder;
++  if (!f->_set) {  // PCM comes as it is in the file
++    if (!ApxPCMKnown(&f->_file)) return kExtAudioFileError_NonPCMClientFormat;
++    f->_client = f->_file;
++  }
++  want = MIN(want, ApxPCMFrames(&f->_client, list));
++  if (!f->_line) {
++    if (!f->_samples) f->_samples = [[ApxTrackSamples alloc] initWithAsset:f->_asset track:f->_track];
++    if (![f->_samples open] && !f->_samples->_empty) return codeOf(f->_samples->_error);
++    if (!f->_samples->_empty) f->_line = [[ApxSoundLine alloc] initWithSamples:f->_samples from:(double)f->_begins / f->_file.mSampleRate
++                                                                         until:(double)f->_length / f->_file.mSampleRate format:&f->_client];
++  }
++  UInt32 n = f->_begins < f->_length ? [f->_line give:want to:list at:0] : 0;
++  f->_given += n;
++  for (UInt32 i = 0; i < list->mNumberBuffers; i++) list->mBuffers[i].mDataByteSize = n * f->_client.mBytesPerFrame;
++  *frames = n;
++  return n < want && f->_line->_error && !n ? codeOf(f->_line->_error) : 0;  // what there was before it goes out first
++}
++OSStatus ExtAudioFileTell(ExtAudioFileRef ref, SInt64 *out) {
++  if (!ref || !out) return kAudio_ParamError;
++  ApxExtFile *f = file(ref);
++  if (f->_writes) *out = (SInt64)(f->_written / f->_file.mBytesPerFrame);
++  else *out = f->_given ? MIN(f->_length, f->_begins + llround((double)f->_given * (f->_file.mSampleRate / f->_client.mSampleRate))) : f->_begins;
++  return 0;
++}
++OSStatus ExtAudioFileSeek(ExtAudioFileRef ref, SInt64 to) {
++  if (!ref) return kAudio_ParamError;
++  ApxExtFile *f = file(ref);
++  if (f->_writes) {
++    apx_gap("AudioToolbox: ExtAudioFileSeek in a file that is written");
++    return kAudioFileOperationNotSupportedError;
++  }
++  if (to < 0 || to > f->_length) return kExtAudioFileError_InvalidSeek;
++  f->_line = nil;
++  f->_begins = to;
++  f->_given = 0;
++  return 0;
++}
++
++// ---- Writing ----
++static BOOL put(int fd, const void *bytes, size_t n, uint64_t at) {
++  for (size_t done = 0; done < n;) {
++    ssize_t some = pwrite(fd, (const uint8_t *)bytes + done, n - done, (off_t)(at + done));
++    if (some < 0 && errno == EINTR) continue;
++    if (some <= 0) return NO;
++    done += (size_t)some;
++  }
++  return YES;
++}
++typedef struct { uint8_t b[128]; size_t n; } Head;
++static void text(Head *h, const char *four) { memcpy(h->b + h->n, four, 4); h->n += 4; }
++static void number(Head *h, uint64_t v, int bytes, BOOL big) {
++  for (int i = 0; i < bytes; i++) h->b[h->n++] = (uint8_t)(v >> 8 * (big ? bytes - 1 - i : i));
++}
++static Head headOf(ApxExtFile *f) {  // for as much sound as there is now
++  const Format *a = &f->_file;
++  Head h = {.n = 0};
++  uint64_t bytes = f->_written, padded = bytes + (bytes & 1), frames = bytes / a->mBytesPerFrame;
++  UInt32 channels = a->mChannelsPerFrame, bits = a->mBitsPerChannel;
++  BOOL real = (a->mFormatFlags & kAudioFormatFlagIsFloat) != 0, big = (a->mFormatFlags & kAudioFormatFlagIsBigEndian) != 0;
++  switch (f->_type) {
++    case kAudioFileWAVEType:
++      text(&h, "RIFF"); number(&h, padded + (real ? 50 : 36), 4, NO); text(&h, "WAVE");
++      text(&h, "fmt "); number(&h, real ? 18 : 16, 4, NO);
++      number(&h, real ? 3 : 1, 2, NO); number(&h, channels, 2, NO); number(&h, (uint64_t)llround(a->mSampleRate), 4, NO);
++      number(&h, (uint64_t)llround(a->mSampleRate * a->mBytesPerFrame), 4, NO); number(&h, a->mBytesPerFrame, 2, NO); number(&h, bits, 2, NO);
++      if (real) { number(&h, 0, 2, NO); text(&h, "fact"); number(&h, 4, 4, NO); number(&h, frames, 4, NO); }
++      text(&h, "data"); number(&h, bytes, 4, NO);
++      break;
++    case kAudioFileAIFFType: case kAudioFileAIFCType: {
++      BOOL compressed = f->_type == kAudioFileAIFCType;
++      text(&h, "FORM"); number(&h, padded + (compressed ? 64 : 46), 4, YES); text(&h, compressed ? "AIFC" : "AIFF");
++      if (compressed) { text(&h, "FVER"); number(&h, 4, 4, YES); number(&h, 0xA2805140, 4, YES); }
++      text(&h, "COMM"); number(&h, compressed ? 24 : 18, 4, YES); number(&h, channels, 2, YES); number(&h, frames, 4, YES); number(&h, bits, 2, YES);
++      int exponent;  // the rate as a float of 80 bits
++      double part = frexp(a->mSampleRate, &exponent);
++      number(&h, (uint64_t)(exponent - 1 + 16383), 2, YES); number(&h, (uint64_t)ldexp(part, 64), 8, YES);
++      if (compressed) { text(&h, real ? bits == 64 ? "fl64" : "fl32" : big ? "NONE" : "sowt"); number(&h, 0, 2, YES); }  // an empty name
++      text(&h, "SSND"); number(&h, bytes + 8, 4, YES); number(&h, 0, 8, YES);
++      break;
++    }
++    default: {  // CAF
++      uint64_t rate;
++      memcpy(&rate, &a->mSampleRate, 8);
++      text(&h, "caff"); number(&h, 0x00010000, 4, YES);
++      text(&h, "desc"); number(&h, 32, 8, YES); number(&h, rate, 8, YES); text(&h, "lpcm"); number(&h, (real ? 1 : 0) | (big ? 0 : 2), 4, YES);
++      number(&h, a->mBytesPerFrame, 4, YES); number(&h, 1, 4, YES); number(&h, channels, 4, YES); number(&h, bits, 4, YES);
++      text(&h, "data"); number(&h, bytes + 4, 8, YES); number(&h, 0, 4, YES);
++    }
++  }
++  return h;
++}
++static OSStatus canWrite(AudioFileTypeID type, const Format *a) {
++  if (type != kAudioFileWAVEType && type != kAudioFileAIFFType && type != kAudioFileAIFCType && type != kAudioFileCAFType) {
++    apx_gap([NSString stringWithFormat:@"AudioToolbox: writing sound files of the type '%@' (WAVE, AIFF, AIFC and CAF are written)", ApxMediaCode(type)].UTF8String);
++    return kAudioFileUnsupportedFileTypeError;
++  }
++  if (a->mFormatID != kAudioFormatLinearPCM) {
++    apx_gap("AudioToolbox: encoding sound (AudioConverter, AVAudioConverter and AVAudioFile make only PCM)");
++    return kAudioFileUnsupportedDataFormatError;
++  }
++  UInt32 flags = a->mFormatFlags, bits = a->mBitsPerChannel;
++  BOOL big = (flags & kAudioFormatFlagIsBigEndian) != 0, real = (flags & kAudioFormatFlagIsFloat) != 0, sign = real || (flags & kAudioFormatFlagIsSignedInteger);
++  if (!ApxPCMKnown(a) || (flags & kAudioFormatFlagIsNonInterleaved && a->mChannelsPerFrame > 1)) return kAudioFileUnsupportedDataFormatError;
++  if (type == kAudioFileWAVEType) return (!big || bits == 8) && sign == (bits != 8) ? 0 : kAudioFileUnsupportedDataFormatError;
++  if (!sign) return kAudioFileUnsupportedDataFormatError;
++  if (type == kAudioFileAIFFType) return !real && (big || bits == 8) ? 0 : kAudioFileUnsupportedDataFormatError;
++  if (type == kAudioFileAIFCType) return big || (!real && bits == 16) ? 0 : kAudioFileUnsupportedDataFormatError;
++  return 0;
++}
++OSStatus ExtAudioFileCreateWithURL(CFURLRef where, AudioFileTypeID type, const Format *a, const struct AudioChannelLayout *layout, UInt32 flags, ExtAudioFileRef *out) {
++  if (!where || !a || !out) return kAudio_ParamError;
++  *out = NULL;
++  NSURL *url = (__bridge NSURL *)where;
++  if (!url.isFileURL) return kAudio_ParamError;
++  OSStatus status = canWrite(type, a);  // before anything is made or erased
++  if (status) return status;
++  int fd = open(url.fileSystemRepresentation, O_WRONLY | O_CREAT | O_CLOEXEC | (flags & kAudioFileFlags_EraseFile ? O_TRUNC : O_EXCL), 0644);
++  if (fd < 0) return errno == ENOENT ? kAudio_FileNotFoundError : kAudioFilePermissionsError;  // UNDOCUMENTED: also when there is one that is not to be erased
++  ApxExtFile *f = [ApxExtFile new];
++  f->_writes = YES;
++  f->_fd = fd;
++  f->_type = type;
++  f->_file = f->_client = *a;
++  Head h = headOf(f);
++  f->_head = h.n;
++  if (!put(fd, h.b, h.n, 0)) return kAudioFileUnspecifiedError;
++  *out = (ExtAudioFileRef)CFBridgingRetain(f);
++  return 0;
++}
++static OSStatus flush(ApxExtFile *f) {  // what the mix has ready
++  uint8_t bytes[1 << 14];
++  UInt32 each = f->_file.mBytesPerFrame, room = (UInt32)sizeof bytes / each;
++  for (;;) {
++    AudioBufferList list = {1, {{f->_file.mChannelsPerFrame, room * each, bytes}}};
++    UInt32 n = ApxMixGive(&f->_mix, &f->_file, &list, 0, room);
++    if (!n) return 0;
++    if (f->_type != kAudioFileCAFType && f->_written + (uint64_t)n * each > UINT32_MAX - 128) return kAudioFileDoesNotAllow64BitDataSizeError;
++    if (!put(f->_fd, bytes, (size_t)n * each, f->_head + f->_written)) return kAudioFileUnspecifiedError;
++    f->_written += (uint64_t)n * each;
++  }
++}
++OSStatus ExtAudioFileWrite(ExtAudioFileRef ref, UInt32 frames, const AudioBufferList *list) {
++  if (!ref || (frames && !list)) return kAudio_ParamError;
++  ApxExtFile *f = file(ref);
++  if (!f->_writes) return kExtAudioFileError_InvalidOperationOrder;
++  if (f->_failed) return f->_failed;
++  const Format *a = &f->_client;
++  if (frames > (frames ? ApxPCMFrames(a, list) : 0)) return kAudio_ParamError;
++  if (!f->_mix.in && !ApxMixBegin(&f->_mix, (int)a->mChannelsPerFrame, a->mSampleRate, (int)f->_file.mChannelsPerFrame, f->_file.mSampleRate, 16, APX_MIX_NORMAL))
++    return kAudioFileUnsupportedDataFormatError;
++  BOOL apart = (a->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
++  UInt32 channels = a->mChannelsPerFrame;
++  for (UInt32 at = 0; at < frames && !f->_failed;) {
++    UInt32 n = MIN(frames - at, 4096);
++    double *to = ApxMixRoom(&f->_mix, n);
++    if (!to) return kAudio_MemFullError;
++    for (UInt32 c = 0; c < channels; c++) {
++      const uint8_t *p = (const uint8_t *)list->mBuffers[apart ? c : 0].mData + (apart ? 0 : c * a->mBitsPerChannel / 8);
++      for (UInt32 i = 0; i < n; i++) to[(size_t)i * channels + c] = ApxPCMLoad(p + (size_t)(at + i) * a->mBytesPerFrame, a);
++    }
++    ApxMixAdd(&f->_mix, n);
++    at += n;
++    f->_failed = flush(f);
++  }
++  return f->_failed;
++}
++OSStatus ExtAudioFileWriteAsync(ExtAudioFileRef f, UInt32 frames, const AudioBufferList *list) { return ExtAudioFileWrite(f, frames, list); }  // no thread here hears a delay
++OSStatus ExtAudioFileDispose(ExtAudioFileRef ref) {
++  if (!ref) return kAudio_ParamError;
++  ApxExtFile *f = CFBridgingRelease(ref);
++  if (!f->_writes) return 0;
++  OSStatus status = f->_failed;
++  if (f->_mix.in && !status) {
++    f->_mix.ended = true;
++    status = flush(f);
++  }
++  Head h = headOf(f);
++  BOOL odd = f->_type != kAudioFileCAFType && (f->_written & 1);
++  if ((odd && !put(f->_fd, "", 1, f->_head + f->_written)) || !put(f->_fd, h.b, h.n, 0)) status = status ?: kAudioFileUnspecifiedError;
++  if (close(f->_fd)) status = status ?: kAudioFileUnspecifiedError;
++  f->_fd = -1;
++  return status;
++}
++
++// ---- Properties ----
++static OSStatus describe(ApxExtFile *f, ExtAudioFilePropertyID id, UInt32 *size, BOOL *writable) {
++  *writable = NO;
++  switch (id) {
++    case kExtAudioFileProperty_FileDataFormat: *size = sizeof(Format); return 0;
++    case kExtAudioFileProperty_ClientDataFormat:
++      *writable = YES;
++      *size = sizeof(Format);
++      return 0;
++    case kExtAudioFileProperty_FileLengthFrames: *size = 8; return 0;
++    case kExtAudioFileProperty_CodecManufacturer: case kExtAudioFileProperty_IOBufferSizeBytes: *writable = YES;  // fall through
++    case kExtAudioFileProperty_FileMaxPacketSize: case kExtAudioFileProperty_ClientMaxPacketSize: *size = 4; return 0;
++    default:
++      apx_gap([NSString stringWithFormat:@"AudioToolbox: ExtAudioFile's property '%@'", ApxMediaCode(id)].UTF8String);
++      return kExtAudioFileError_InvalidProperty;
++  }
++}
++OSStatus ExtAudioFileGetPropertyInfo(ExtAudioFileRef ref, ExtAudioFilePropertyID id, UInt32 *size, Boolean *writable) {
++  if (!ref) return kAudio_ParamError;
++  UInt32 n;
++  BOOL w;
++  OSStatus status = describe(file(ref), id, &n, &w);
++  if (status) return status;
++  if (size) *size = n;
++  if (writable) *writable = w;
++  return 0;
++}
++OSStatus ExtAudioFileGetProperty(ExtAudioFileRef ref, ExtAudioFilePropertyID id, UInt32 *size, void *out) {
++  if (!ref || !size || !out) return kAudio_ParamError;
++  ApxExtFile *f = file(ref);
++  UInt32 n, one = 0;
++  BOOL w;
++  OSStatus status = describe(f, id, &n, &w);
++  if (status) return status;
++  if (*size < n) return kExtAudioFileError_InvalidPropertySize;
++  int64_t frames = f->_writes ? (int64_t)(f->_written / f->_file.mBytesPerFrame) : f->_length;
++  const void *from = &one;
++  switch (id) {
++    case kExtAudioFileProperty_FileDataFormat: from = &f->_file; break;
++    case kExtAudioFileProperty_ClientDataFormat: from = f->_set ? &f->_client : &f->_file; break;  // UNDOCUMENTED: the file's, as long as none is set
++    case kExtAudioFileProperty_FileLengthFrames: from = &frames; break;
++    case kExtAudioFileProperty_CodecManufacturer: one = f->_manufacturer; break;
++    case kExtAudioFileProperty_IOBufferSizeBytes: one = f->_buffer ?: 1 << 15; break;
++    case kExtAudioFileProperty_ClientMaxPacketSize: one = f->_set ? f->_client.mBytesPerPacket : f->_file.mBytesPerPacket; break;
++    case kExtAudioFileProperty_FileMaxPacketSize:
++      one = f->_file.mBytesPerPacket;
++      if (one || f->_writes) break;
++      if (!f->_samples) f->_samples = [[ApxTrackSamples alloc] initWithAsset:f->_asset track:f->_track];
++      if (![f->_samples open]) return kExtAudioFileError_MaxPacketSizeUnknown;
++      for (uint32_t i = 0; i < f->_samples->_samples->count; i++) one = MAX(one, f->_samples->_samples->sample[i].size);
++      break;
++  }
++  memcpy(out, from, n);
++  *size = n;
++  return 0;
++}
++OSStatus ExtAudioFileSetProperty(ExtAudioFileRef ref, ExtAudioFilePropertyID id, UInt32 size, const void *data) {
++  if (!ref || (!data && size)) return kAudio_ParamError;
++  ApxExtFile *f = file(ref);
++  if (id == kExtAudioFileProperty_ConverterConfig) return 0;  // of the converter there is nothing to set
++  UInt32 n;
++  BOOL w;
++  OSStatus status = describe(f, id, &n, &w);
++  if (status) return status;
++  if (!w) return kAudioFileOperationNotSupportedError;
++  if (size != n) return kExtAudioFileError_InvalidPropertySize;
++  if (id == kExtAudioFileProperty_CodecManufacturer) memcpy(&f->_manufacturer, data, 4);
++  if (id == kExtAudioFileProperty_IOBufferSizeBytes) memcpy(&f->_buffer, data, 4);
++  if (id != kExtAudioFileProperty_ClientDataFormat) return 0;
++  Format a;
++  memcpy(&a, data, sizeof a);
++  if (a.mFormatID != kAudioFormatLinearPCM) return kExtAudioFileError_NonPCMClientFormat;
++  double ratio = f->_file.mSampleRate / a.mSampleRate;
++  if (!ApxPCMKnown(&a) || ratio > 4096 || ratio < 1 / 4096.0) return kExtAudioFileError_InvalidDataFormat;
++  if (!f->_writes && !ApxSoundCanDecode(f->_track._apxMedia)) return kAudioFileUnsupportedDataFormatError;
++  if (f->_writes && f->_mix.in) {
++    if (!memcmp(&a, &f->_client, sizeof a)) return 0;
++    return kExtAudioFileError_InvalidOperationOrder;  // UNDOCUMENTED: that it cannot change once sound was written
++  }
++  SInt64 at;
++  ExtAudioFileTell(ref, &at);
++  f->_client = a;
++  f->_set = YES;
++  if (!f->_writes) ExtAudioFileSeek(ref, at);
++  return 0;
++}
+diff --git a/experimental/ios-linux-macho/frameworks/System/AudioToolbox/Mix.c b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/Mix.c
+new file mode 100644
+index 00000000..2f385d8a
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/Mix.c
+@@ -0,0 +1,172 @@
++// Samples of PCM, and a filter that changes their rate: a sinc under a Hann window, cut below the lower of the two rates.
++#include "Mix.h"
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++// ---- Samples in memory ----
++static UInt32 planes(const AudioStreamBasicDescription *a) { return a->mFormatFlags & kAudioFormatFlagIsNonInterleaved ? a->mChannelsPerFrame : 1; }
++static UInt32 together(const AudioStreamBasicDescription *a) { return a->mFormatFlags & kAudioFormatFlagIsNonInterleaved ? 1 : a->mChannelsPerFrame; }
++bool ApxPCMKnown(const AudioStreamBasicDescription *a) {
++  if (!a || a->mFormatID != kAudioFormatLinearPCM || !(a->mSampleRate >= 1 && a->mSampleRate <= 1e7) || !a->mChannelsPerFrame || a->mChannelsPerFrame > APX_MOST_CHANNELS) return false;
++  UInt32 bits = a->mBitsPerChannel;
++  if (a->mFormatFlags & kAudioFormatFlagIsFloat ? bits != 32 && bits != 64 : bits != 8 && bits != 16 && bits != 24 && bits != 32) return false;
++  return a->mBytesPerFrame == bits / 8 * together(a);
++}
++double ApxPCMLoad(const uint8_t *p, const AudioStreamBasicDescription *a) {
++  int bytes = (int)a->mBitsPerChannel / 8;
++  uint64_t v = 0;
++  for (int i = 0; i < bytes; i++) v = v << 8 | p[a->mFormatFlags & kAudioFormatFlagIsBigEndian ? i : bytes - 1 - i];
++  if (a->mFormatFlags & kAudioFormatFlagIsFloat) {
++    if (bytes == 8) {
++      double d;
++      memcpy(&d, &v, 8);
++      return d;
++    }
++    float f;
++    uint32_t w = (uint32_t)v;
++    memcpy(&f, &w, 4);
++    return f;
++  }
++  uint32_t w = (uint32_t)v << (32 - a->mBitsPerChannel);
++  if (!(a->mFormatFlags & kAudioFormatFlagIsSignedInteger)) w ^= 0x80000000u;  // its middle is silence
++  return (int32_t)w / 2147483648.0;
++}
++void ApxPCMStore(uint8_t *p, const AudioStreamBasicDescription *a, double v) {
++  int bytes = (int)a->mBitsPerChannel / 8;
++  uint64_t bits = 0;
++  if (a->mFormatFlags & kAudioFormatFlagIsFloat) {
++    if (bytes == 8) {
++      memcpy(&bits, &v, 8);
++    } else {
++      float f = (float)v;
++      uint32_t w;
++      memcpy(&w, &f, 4);
++      bits = w;
++    }
++  } else {
++    double most = ldexp(1, (int)a->mBitsPerChannel - 1);
++    double n = isnan(v) ? 0 : fmax(-most, fmin(most - 1, rint(v * most)));
++    if (!(a->mFormatFlags & kAudioFormatFlagIsSignedInteger)) n += most;
++    bits = (uint64_t)(int64_t)n;
++  }
++  for (int i = 0; i < bytes; i++) p[i] = (uint8_t)(bits >> 8 * (a->mFormatFlags & kAudioFormatFlagIsBigEndian ? bytes - 1 - i : i));
++}
++UInt32 ApxPCMFrames(const AudioStreamBasicDescription *a, const AudioBufferList *list) {
++  UInt32 n = UINT32_MAX;
++  if (!list || !a->mBytesPerFrame || list->mNumberBuffers < planes(a)) return 0;
++  for (UInt32 i = 0; i < planes(a); i++) {
++    UInt32 here = list->mBuffers[i].mData ? list->mBuffers[i].mDataByteSize / a->mBytesPerFrame : 0;
++    n = here < n ? here : n;
++  }
++  return n;
++}
++
++// ---- The stream ----
++enum { STEPS = 256 };  // of the table between two zeros of the filter; a straight line goes from one to the next
++bool ApxMixBegin(ApxMix *m, int in, double from, int out, double to, int zeros, int prime) {
++  memset(m, 0, sizeof *m);
++  if (in < 1 || in > APX_MOST_CHANNELS || out < 1 || out > APX_MOST_CHANNELS || !(from >= 1 && from <= 1e7) || !(to >= 1 && to <= 1e7)) return false;
++  m->in = in;
++  m->out = out;
++  m->from = from;
++  m->to = to;
++  // UNDOCUMENTED: which channel goes where. One goes to all, else each to its own place, and what has none is silent.
++  for (int c = 0; c < out; c++) m->map[c] = in == 1 ? 0 : c < in ? c : -1;
++  m->zeros = zeros < 4 ? 4 : zeros > 64 ? 64 : zeros;
++  if (from == to) return true;
++  if (from / to > 4096) return false;  // the filter would be longer than any sound
++  m->half = (int64_t)ceil(m->zeros * fmax(1, from / to / 0.95)) + 1;
++  m->begins = prime == APX_MIX_PRE ? (double)m->half : prime == APX_MIX_NONE ? -(double)m->half : 0;
++  int size = m->zeros * STEPS + 2;
++  m->table = malloc((size_t)size * sizeof(float));
++  if (!m->table) return false;
++  for (int i = 0; i < size; i++) {
++    double x = i / (double)STEPS, turn = M_PI * x;
++    m->table[i] = x >= m->zeros ? 0 : (float)((i ? sin(turn) / turn : 1) * (0.5 + 0.5 * cos(turn / m->zeros)));
++  }
++  return true;
++}
++void ApxMixEnd(ApxMix *m) {
++  free(m->held);
++  free(m->table);
++  m->held = NULL;
++  m->table = NULL;
++  m->frames = m->room = 0;
++}
++double *ApxMixRoom(ApxMix *m, int64_t frames) {
++  if (frames < 0 || frames > INT32_MAX || !m->in) return NULL;
++  int64_t need = m->frames + frames;
++  if (need > m->room) {
++    int64_t room = need + need / 2;
++    double *more = realloc(m->held, (size_t)room * (size_t)m->in * sizeof(double));
++    if (!more) return NULL;
++    m->held = more;
++    m->room = room;
++  }
++  return m->held + m->frames * m->in;
++}
++void ApxMixAdd(ApxMix *m, int64_t frames) { m->frames += frames; }
++static double place(const ApxMix *m, int64_t number) {  // in `held`
++  return m->half ? m->begins + (double)number * (m->from / m->to) - (double)m->dropped : (double)(number - m->dropped);
++}
++int64_t ApxMixNeeds(const ApxMix *m, UInt32 frames) {
++  if (!frames) return 0;
++  double last = floor(place(m, m->given + frames - 1) + 1e-9) + (double)m->half + 1 - (double)m->frames;
++  return last > 1 ? (int64_t)fmin(last, INT32_MAX) : 1;
++}
++static double sum(const ApxMix *m, double at, int channel) {  // at a point between frames; -1: the mean of all channels
++  double narrow = fmin(1, m->to / m->from * 0.95), total = 0, weights = 0;
++  int64_t first = (int64_t)floor(at) - m->half + 1;
++  for (int64_t i = first; i < first + 2 * m->half; i++) {
++    double x = fabs((double)i - at) * narrow * STEPS;
++    int64_t whole = (int64_t)x;
++    if (whole >= (int64_t)m->zeros * STEPS) continue;
++    double w = m->table[whole] + (m->table[whole + 1] - m->table[whole]) * (x - (double)whole);
++    weights += w;
++    if (i < 0 || i >= m->frames) continue;  // silence
++    const double *frame = m->held + i * m->in;
++    if (channel >= 0) {
++      total += w * frame[channel];
++    } else {
++      for (int c = 0; c < m->in; c++) total += w * frame[c] / m->in;
++    }
++  }
++  return total / weights;
++}
++UInt32 ApxMixGive(ApxMix *m, const AudioStreamBasicDescription *a, AudioBufferList *list, UInt32 at, UInt32 most) {
++  UInt32 n = 0, bytes = a->mBitsPerChannel / 8;
++  bool apart = (a->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
++  for (; n < most; n++, m->given++) {
++    double p = place(m, m->given);
++    int64_t whole = (int64_t)floor(p + 1e-9);  // a point that is a frame but for the rounding
++    if (whole >= m->frames || (!m->ended && whole + m->half >= m->frames)) break;
++    double one = 0;
++    for (int c = 0; c < m->out; c++) {
++      int from = m->mean ? -1 : m->map[c];
++      double v = 0;
++      if (m->mean && c) {
++        v = one;
++      } else if (m->mean || (from >= 0 && from < m->in)) {
++        if (m->half) {
++          v = sum(m, p, from);
++        } else if (from >= 0) {
++          v = m->held[whole * m->in + from];
++        } else {
++          for (int i = 0; i < m->in; i++) v += m->held[whole * m->in + i] / m->in;
++        }
++        one = v;
++      }
++      uint8_t *to = (uint8_t *)list->mBuffers[apart ? c : 0].mData + (size_t)(at + n) * a->mBytesPerFrame + (apart ? 0 : (size_t)c * bytes);
++      ApxPCMStore(to, a, v);
++    }
++  }
++  int64_t past = (int64_t)floor(place(m, m->given)) - m->half;  // what no point needs any more
++  if (past > m->frames) past = m->frames;
++  if (past > 0 && (past > 4096 || past * 2 > m->frames)) {
++    memmove(m->held, m->held + past * m->in, (size_t)(m->frames - past) * (size_t)m->in * sizeof(double));
++    m->frames -= past;
++    m->dropped += past;
++  }
++  return n;
++}
+diff --git a/experimental/ios-linux-macho/frameworks/System/AudioToolbox/Mix.h b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/Mix.h
+new file mode 100644
+index 00000000..9ea5ca8c
+--- /dev/null
++++ b/experimental/ios-linux-macho/frameworks/System/AudioToolbox/Mix.h
+@@ -0,0 +1,38 @@
++// Sound from one format of PCM to another: what the audio converters, AVAudioFile and AVAssetReader share.
++#ifndef APX_MIX_H
++#define APX_MIX_H
++#include <CoreAudioTypes/CoreAudioTypes.h>
++#include <stdbool.h>
++
++// ---- Samples in memory ----
++enum { APX_MOST_CHANNELS = 64 };
++bool ApxPCMKnown(const AudioStreamBasicDescription *a);  // packed integers of 8 to 32 bits and floats, in either order of bytes
++double ApxPCMLoad(const uint8_t *p, const AudioStreamBasicDescription *a);
++void ApxPCMStore(uint8_t *p, const AudioStreamBasicDescription *a, double v);
++UInt32 ApxPCMFrames(const AudioStreamBasicDescription *a, const AudioBufferList *list);  // for how many there is room, or data; 0 also for a list that does not fit the format
++
++// ---- A stream that changes its rate and its channels ----
++typedef struct {
++  int in, out;                      // channels
++  double from, to;                  // frames in a second
++  int32_t map[APX_MOST_CHANNELS];   // for each one that goes out, which one comes in; -1: silence
++  bool mean;                        // each one that goes out is the mean of all instead
++  int zeros;                        // of the filter, on each side: 4 to 64, more is finer
++  // From here on nobody else's.
++  double *held;
++  int64_t frames, room;             // of `held`
++  int64_t half;                     // so many frames on each side of a point count for it; 0: the rate stays
++  int64_t dropped, given;           // frames that are no longer in `held`, and that went out
++  double begins;                    // where the first one lies, in frames
++  float *table;
++  bool ended;
++} ApxMix;
++// How many of the frames before and behind a point are in the sound: kAudioConverterPrimeMethod.
++enum { APX_MIX_PRE, APX_MIX_NORMAL, APX_MIX_NONE };
++bool ApxMixBegin(ApxMix *m, int in, double from, int out, double to, int zeros, int prime);  // false: it cannot be done, or there is no memory
++void ApxMixEnd(ApxMix *m);                                // frees what it holds; any number of times
++double *ApxMixRoom(ApxMix *m, int64_t frames);            // for so many frames more, channel by channel; NULL: no memory
++void ApxMixAdd(ApxMix *m, int64_t frames);                // so many were written there
++UInt32 ApxMixGive(ApxMix *m, const AudioStreamBasicDescription *a, AudioBufferList *list, UInt32 at, UInt32 most);  // writes them from frame `at` on; how many there were
++int64_t ApxMixNeeds(const ApxMix *m, UInt32 frames);      // of what comes in, until so many can go out
++#endif
+diff --git a/experimental/ios-linux-macho/sdk/include/AVFoundation/AVFAudio.h b/experimental/ios-linux-macho/sdk/include/AVFoundation/AVFAudio.h
+index 5daeab2f..6a6ab8ad 100644
+--- a/experimental/ios-linux-macho/sdk/include/AVFoundation/AVFAudio.h
++++ b/experimental/ios-linux-macho/sdk/include/AVFoundation/AVFAudio.h
+@@ -2,6 +2,7 @@
+ #define APX_AVFAUDIO_H
+ #import <AVFoundation/AVBase.h>
+ #import <CoreAudioTypes/CoreAudioTypes.h>
++#import <CoreMedia/CoreMedia.h>
+ NS_ASSUME_NONNULL_BEGIN
+ FOUNDATION_EXPORT NSString *const AVFormatIDKey,
+     *const AVSampleRateKey, *const AVNumberOfChannelsKey, *const AVLinearPCMBitDepthKey,
+@@ -31,6 +32,9 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
+                                     channels:(AVAudioChannelCount)channels interleaved:(BOOL)interleaved;
+ - (nullable instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)description;
+ - (nullable instancetype)initWithSettings:(NSDictionary<NSString *, id> *)settings;
++- (instancetype)initWithCMAudioFormatDescription:(CMAudioFormatDescriptionRef)formatDescription NS_SWIFT_NAME(init(cmAudioFormatDescription:));
++@property (readonly) CMAudioFormatDescriptionRef formatDescription;
++@property (nullable, retain) NSData *magicCookie;
+ @property (readonly) AVAudioCommonFormat commonFormat;
+ @property (readonly, getter=isStandard) BOOL standard;
+ @property (readonly, getter=isInterleaved) BOOL interleaved;
+@@ -54,10 +58,48 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
+ @property (readonly) int16_t * _Nonnull const * _Nullable int16ChannelData;
+ @property (readonly) int32_t * _Nonnull const * _Nullable int32ChannelData;
+ @end
++typedef UInt32 AVAudioPacketCount;
++@interface AVAudioCompressedBuffer : AVAudioBuffer
++- (instancetype)initWithFormat:(AVAudioFormat *)format packetCapacity:(AVAudioPacketCount)packetCapacity;
++- (instancetype)initWithFormat:(AVAudioFormat *)format packetCapacity:(AVAudioPacketCount)packetCapacity maximumPacketSize:(NSInteger)maximumPacketSize;
++@property (readonly) AVAudioPacketCount packetCapacity;
++@property AVAudioPacketCount packetCount;
++@property (readonly) NSInteger maximumPacketSize;
++@property (readonly) void *data;
++@property (readonly) uint32_t byteCapacity;
++@property uint32_t byteLength;
++@property (readonly, nullable) AudioStreamPacketDescription *packetDescriptions;
++@end
++
++typedef NS_ENUM(NSInteger, AVAudioConverterPrimeMethod) { AVAudioConverterPrimeMethod_Pre = 0, AVAudioConverterPrimeMethod_Normal = 1, AVAudioConverterPrimeMethod_None = 2 };
++typedef struct AVAudioConverterPrimeInfo {
++  AVAudioFrameCount leadingFrames, trailingFrames;
++} AVAudioConverterPrimeInfo;
++typedef NS_ENUM(NSInteger, AVAudioConverterInputStatus) {
++  AVAudioConverterInputStatus_HaveData = 0, AVAudioConverterInputStatus_NoDataNow = 1, AVAudioConverterInputStatus_EndOfStream = 2,
++};
++typedef NS_ENUM(NSInteger, AVAudioConverterOutputStatus) {
++  AVAudioConverterOutputStatus_HaveData = 0, AVAudioConverterOutputStatus_InputRanDry = 1, AVAudioConverterOutputStatus_EndOfStream = 2, AVAudioConverterOutputStatus_Error = 3,
++};
++typedef AVAudioBuffer *_Nullable (^AVAudioConverterInputBlock)(AVAudioPacketCount inNumberOfPackets, AVAudioConverterInputStatus *outStatus);
++// To PCM, from PCM or from what the plugin "video" decodes. There are no encoders, so what is only about them is nil or 0.
+ @interface AVAudioConverter : NSObject
+ - (nullable instancetype)initFromFormat:(AVAudioFormat *)fromFormat toFormat:(AVAudioFormat *)toFormat;
+ @property (readonly) AVAudioFormat *inputFormat, *outputFormat;
++@property (retain) NSArray<NSNumber *> *channelMap;
++@property (nullable, retain) NSData *magicCookie;
++@property BOOL downmix, dither;
++@property NSInteger sampleRateConverterQuality;
++@property (nullable, retain) NSString *sampleRateConverterAlgorithm;
++@property AVAudioConverterPrimeMethod primeMethod;
++@property AVAudioConverterPrimeInfo primeInfo;
++@property NSInteger bitRate;
++@property (nullable, retain) NSString *bitRateStrategy;
++@property (readonly) NSInteger maximumOutputPacketSize;
++@property (readonly, nullable) NSArray<NSNumber *> *availableEncodeBitRates, *applicableEncodeBitRates, *availableEncodeSampleRates, *applicableEncodeSampleRates,
++    *availableEncodeChannelLayoutTags;
+ - (BOOL)convertToBuffer:(AVAudioPCMBuffer *)outputBuffer fromBuffer:(const AVAudioPCMBuffer *)inputBuffer error:(NSError **)error;
++- (AVAudioConverterOutputStatus)convertToBuffer:(AVAudioBuffer *)outputBuffer error:(NSError **)outError withInputFromBlock:(AVAudioConverterInputBlock)inputBlock;
+ - (void)reset;
+ @end
+ 
+@@ -150,6 +192,7 @@ typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
+ @property (readonly) NSArray<AVAudioUnitEQFilterParameters *> *bands;
+ @property float globalGain;
+ @end
++// Reads what AVFoundation reads, compressed sound with the plugin "video", and writes PCM to WAVE, AIFF, AIFC and CAF.
+ @interface AVAudioFile : NSObject
+ - (nullable instancetype)initForReading:(NSURL *)fileURL error:(NSError **)error;
+ - (nullable instancetype)initForReading:(NSURL *)fileURL commonFormat:(AVAudioCommonFormat)format
+@@ -157,6 +200,15 @@ typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
+ - (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings error:(NSError **)error;
+ - (nullable instancetype)initForWriting:(NSURL *)fileURL settings:(NSDictionary<NSString *, id> *)settings
+                            commonFormat:(AVAudioCommonFormat)format interleaved:(BOOL)interleaved error:(NSError **)error;
++- (void)close;
++- (BOOL)readIntoBuffer:(AVAudioPCMBuffer *)buffer error:(NSError **)error;
++- (BOOL)readIntoBuffer:(AVAudioPCMBuffer *)buffer frameCount:(AVAudioFrameCount)frames error:(NSError **)error;
++- (BOOL)writeFromBuffer:(const AVAudioPCMBuffer *)buffer error:(NSError **)error;
++@property (readonly, getter=isOpen) BOOL open NS_SWIFT_NAME(isOpen);
++@property (readonly) NSURL *url;
++@property (readonly) AVAudioFormat *fileFormat, *processingFormat;
++@property (readonly) AVAudioFramePosition length;
++@property AVAudioFramePosition framePosition;
+ @end
+ 
+ @interface AVAudioEngine : NSObject
+@@ -203,6 +255,14 @@ typedef void (^AVAudioPlayerNodeCompletionHandler)(AVAudioPlayerNodeCompletionCa
+ - (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(nullable AVAudioTime *)when
+                options:(AVAudioPlayerNodeBufferOptions)options completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
+      completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
++- (void)scheduleFile:(AVAudioFile *)file atTime:(nullable AVAudioTime *)when completionHandler:(nullable AVAudioNodeCompletionHandler)completionHandler;
++- (void)scheduleFile:(AVAudioFile *)file atTime:(nullable AVAudioTime *)when completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
++     completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
++- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)startFrame frameCount:(AVAudioFrameCount)numberFrames
++                 atTime:(nullable AVAudioTime *)when completionHandler:(nullable AVAudioNodeCompletionHandler)completionHandler;
++- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)startFrame frameCount:(AVAudioFrameCount)numberFrames
++                 atTime:(nullable AVAudioTime *)when completionCallbackType:(AVAudioPlayerNodeCompletionCallbackType)callbackType
++     completionHandler:(nullable AVAudioPlayerNodeCompletionHandler)completionHandler;
+ @end
+ 
+ // ---- Session ----
+diff --git a/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioConverter.h b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioConverter.h
+new file mode 100644
+index 00000000..ef0b9970
+--- /dev/null
++++ b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioConverter.h
+@@ -0,0 +1,84 @@
++#ifndef APX_AUDIOCONVERTER_H
++#define APX_AUDIOCONVERTER_H
++// From PCM to PCM, and from what the plugin "video" decodes (AAC, MP3) to PCM. There are no encoders. Where the numbers come from: AudioFile.h.
++#include <CoreAudioTypes/CoreAudioTypes.h>
++typedef struct OpaqueAudioConverter *AudioConverterRef;
++typedef UInt32 AudioConverterPropertyID;
++enum {
++  kAudioConverterErr_FormatNotSupported = 'fmt?',
++  kAudioConverterErr_OperationNotSupported = 0x6F703F3F,  // 'op??', which C would read as a trigraph
++  kAudioConverterErr_PropertyNotSupported = 'prop',
++  kAudioConverterErr_InvalidInputSize = 'insz',
++  kAudioConverterErr_InvalidOutputSize = 'otsz',
++  kAudioConverterErr_UnspecifiedError = 'what',
++  kAudioConverterErr_BadPropertySizeError = '!siz',
++  kAudioConverterErr_RequiresPacketDescriptionsError = '!pkd',
++  kAudioConverterErr_InputSampleRateOutOfRange = '!isr',
++  kAudioConverterErr_OutputSampleRateOutOfRange = '!osr',
++  kAudioConverterErr_HardwareInUse = 'hwiu',
++  kAudioConverterErr_NoHardwarePermission = 'perm',
++};
++enum {
++  kAudioConverterPropertyMinimumInputBufferSize = 'mibs',
++  kAudioConverterPropertyMinimumOutputBufferSize = 'mobs',
++  kAudioConverterPropertyMaximumInputBufferSize = 'xibs',
++  kAudioConverterPropertyMaximumInputPacketSize = 'xips',
++  kAudioConverterPropertyMaximumOutputPacketSize = 'xops',
++  kAudioConverterPropertyCalculateInputBufferSize = 'cibs',
++  kAudioConverterPropertyCalculateOutputBufferSize = 'cobs',
++  kAudioConverterPropertyInputCodecParameters = 'icdp',
++  kAudioConverterPropertyOutputCodecParameters = 'ocdp',
++  kAudioConverterSampleRateConverterAlgorithm = 'srci',
++  kAudioConverterSampleRateConverterComplexity = 'srca',
++  kAudioConverterSampleRateConverterQuality = 'srcq',
++  kAudioConverterSampleRateConverterInitialPhase = 'srcp',
++  kAudioConverterCodecQuality = 'cdqu',
++  kAudioConverterPrimeMethod = 'prmm',
++  kAudioConverterPrimeInfo = 'prim',
++  kAudioConverterChannelMap = 'chmp',
++  kAudioConverterDecompressionMagicCookie = 'dmgc',
++  kAudioConverterCompressionMagicCookie = 'cmgc',
++  kAudioConverterEncodeBitRate = 'brat',
++  kAudioConverterEncodeAdjustableSampleRate = 'ajsr',
++  kAudioConverterInputChannelLayout = 'icl ',
++  kAudioConverterOutputChannelLayout = 'ocl ',
++  kAudioConverterApplicableEncodeBitRates = 'aebr',
++  kAudioConverterAvailableEncodeBitRates = 'vebr',
++  kAudioConverterApplicableEncodeSampleRates = 'aesr',
++  kAudioConverterAvailableEncodeSampleRates = 'vesr',
++  kAudioConverterAvailableEncodeChannelLayoutTags = 'aecl',
++  kAudioConverterCurrentOutputStreamDescription = 'acod',
++  kAudioConverterCurrentInputStreamDescription = 'acid',
++  kAudioConverterPropertySettings = 'acps',
++  kAudioConverterPropertyBitDepthHint = 'acbd',
++  kAudioConverterPropertyFormatList = 'flst',
++  kAudioConverterPropertyCanResumeFromInterruption = 'crfi',
++};
++enum { kAudioConverterQuality_Max = 0x7F, kAudioConverterQuality_High = 0x60, kAudioConverterQuality_Medium = 0x40, kAudioConverterQuality_Low = 0x20, kAudioConverterQuality_Min = 0 };
++enum {
++  kAudioConverterSampleRateConverterComplexity_Linear = 'line',
++  kAudioConverterSampleRateConverterComplexity_Normal = 'norm',
++  kAudioConverterSampleRateConverterComplexity_Mastering = 'bats',
++};
++enum { kConverterPrimeMethod_Pre = 0, kConverterPrimeMethod_Normal = 1, kConverterPrimeMethod_None = 2 };
++typedef struct AudioConverterPrimeInfo {
++  UInt32 leadingFrames, trailingFrames;
++} AudioConverterPrimeInfo;
++CF_ASSUME_NONNULL_BEGIN
++CF_EXTERN_C_BEGIN
++typedef OSStatus (*AudioConverterComplexInputDataProc)(AudioConverterRef inAudioConverter, UInt32 *ioNumberDataPackets, AudioBufferList *ioData,
++                                                       AudioStreamPacketDescription *_Nullable *_Nullable outDataPacketDescription, void *_Nullable inUserData);
++OSStatus AudioConverterNew(const AudioStreamBasicDescription *inSourceFormat, const AudioStreamBasicDescription *inDestinationFormat,
++                           AudioConverterRef _Nullable *_Nonnull outAudioConverter);
++OSStatus AudioConverterDispose(AudioConverterRef inAudioConverter);
++OSStatus AudioConverterReset(AudioConverterRef inAudioConverter);
++OSStatus AudioConverterGetPropertyInfo(AudioConverterRef inAudioConverter, AudioConverterPropertyID inPropertyID, UInt32 *_Nullable outSize, Boolean *_Nullable outWritable);
++OSStatus AudioConverterGetProperty(AudioConverterRef inAudioConverter, AudioConverterPropertyID inPropertyID, UInt32 *ioPropertyDataSize, void *outPropertyData);
++OSStatus AudioConverterSetProperty(AudioConverterRef inAudioConverter, AudioConverterPropertyID inPropertyID, UInt32 inPropertyDataSize, const void *inPropertyData);
++OSStatus AudioConverterConvertBuffer(AudioConverterRef inAudioConverter, UInt32 inInputDataSize, const void *inInputData, UInt32 *ioOutputDataSize, void *outOutputData);
++OSStatus AudioConverterFillComplexBuffer(AudioConverterRef inAudioConverter, AudioConverterComplexInputDataProc inInputDataProc, void *_Nullable inInputDataProcUserData,
++                                         UInt32 *ioOutputDataPacketSize, AudioBufferList *outOutputData, AudioStreamPacketDescription *_Nullable outPacketDescription);
++OSStatus AudioConverterConvertComplexBuffer(AudioConverterRef inAudioConverter, UInt32 inNumberPCMFrames, const AudioBufferList *inInputData, AudioBufferList *outOutputData);
++CF_EXTERN_C_END
++CF_ASSUME_NONNULL_END
++#endif
+diff --git a/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioFile.h b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioFile.h
+new file mode 100644
+index 00000000..34559647
+--- /dev/null
++++ b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioFile.h
+@@ -0,0 +1,52 @@
++#ifndef APX_AUDIOFILE_H
++#define APX_AUDIOFILE_H
++// The kinds of files and the errors. The functions of Audio File Services are not here: ExtAudioFile and AVAudioFile read and write files.
++// The numbers here and in AudioConverter.h and ExtendedAudioFile.h are not in Apple's documentation. They are those of dotnet/macios
++// (src/AudioToolbox and src/AudioUnit at commit 0ce48694987fcd2d21d3f4562c42b0fe988b29cd), Copyright (c) .NET Foundation Contributors, MIT licence.
++#include <CoreAudioTypes/CoreAudioTypes.h>
++typedef UInt32 AudioFileTypeID;
++enum {
++  kAudioFileAIFFType = 'AIFF',
++  kAudioFileAIFCType = 'AIFC',
++  kAudioFileWAVEType = 'WAVE',
++  kAudioFileRF64Type = 'RF64',
++  kAudioFileSoundDesigner2Type = 'Sd2f',
++  kAudioFileNextType = 'NeXT',
++  kAudioFileMP3Type = 'MPG3',
++  kAudioFileMP2Type = 'MPG2',
++  kAudioFileMP1Type = 'MPG1',
++  kAudioFileAC3Type = 'ac-3',
++  kAudioFileAAC_ADTSType = 'adts',
++  kAudioFileMPEG4Type = 'mp4f',
++  kAudioFileM4AType = 'm4af',
++  kAudioFileM4BType = 'm4bf',
++  kAudioFileCAFType = 'caff',
++  kAudioFile3GPType = '3gpp',
++  kAudioFile3GP2Type = '3gp2',
++  kAudioFileAMRType = 'amrf',
++  kAudioFileFLACType = 'flac',
++  kAudioFileLATMInLOASType = 'loas',
++};
++typedef CF_OPTIONS(UInt32, AudioFileFlags) {
++  kAudioFileFlags_EraseFile = 1,
++  kAudioFileFlags_DontPageAlignAudioData = 2,
++};
++enum {
++  kAudioFileUnspecifiedError = 'wht?',
++  kAudioFileUnsupportedFileTypeError = 'typ?',
++  kAudioFileUnsupportedDataFormatError = 'fmt?',
++  kAudioFileUnsupportedPropertyError = 'pty?',
++  kAudioFileBadPropertySizeError = '!siz',
++  kAudioFilePermissionsError = 'prm?',
++  kAudioFileNotOptimizedError = 'optm',
++  kAudioFileInvalidChunkError = 'chk?',
++  kAudioFileDoesNotAllow64BitDataSizeError = 'off?',
++  kAudioFileInvalidPacketOffsetError = 'pck?',
++  kAudioFileInvalidFileError = 'dta?',
++  kAudioFileOperationNotSupportedError = 0x6F703F3F,  // 'op??', which C would read as a trigraph
++  kAudioFileNotOpenError = -38,
++  kAudioFileEndOfFileError = -39,
++  kAudioFilePositionError = -40,
++  kAudioFileFileNotFoundError = -43,
++};
++#endif
+diff --git a/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioToolbox.h b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioToolbox.h
+index 3f63c2fb..1f1f570d 100644
+--- a/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioToolbox.h
++++ b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioToolbox.h
+@@ -1,7 +1,10 @@
+ #ifndef APX_AUDIOTOOLBOX_H
+ #define APX_AUDIOTOOLBOX_H
+-// Short sounds. Audio queues and files are not here, and audio units say that there are none.
++// Short sounds, converters and extended audio files. Audio queues and AudioFile's own functions are not here, and audio units say that there are none.
++#include <AudioToolbox/AudioConverter.h>
++#include <AudioToolbox/AudioFile.h>
+ #include <AudioToolbox/AudioUnit.h>
++#include <AudioToolbox/ExtendedAudioFile.h>
+ #include <CoreAudioTypes/CoreAudioTypes.h>
+ typedef UInt32 SystemSoundID;
+ typedef UInt32 AudioServicesPropertyID;
+@@ -21,12 +24,6 @@ enum {
+   kAudioServicesPropertyIsUISound = 'isui',
+   kAudioServicesPropertyCompletePlaybackIfAppDies = 'ifdi',
+ };
+-enum {
+-  kAudioFileUnspecifiedError = 'wht?',
+-  kAudioFileUnsupportedFileTypeError = 'typ?',
+-  kAudioFileUnsupportedDataFormatError = 'fmt?',
+-  kAudioFileInvalidFileError = 'dta?',
+-};
+ CF_ASSUME_NONNULL_BEGIN
+ CF_EXTERN_C_BEGIN
+ OSStatus AudioServicesCreateSystemSoundID(CFURLRef inFileURL, SystemSoundID *outSystemSoundID);
+diff --git a/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioUnit.h b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioUnit.h
+index d4149ded..923b4425 100644
+--- a/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioUnit.h
++++ b/experimental/ios-linux-macho/sdk/include/AudioToolbox/AudioUnit.h
+@@ -1,21 +1,18 @@
+ #ifndef APX_AUDIOUNIT_H
+ #define APX_AUDIOUNIT_H
+-// The runner plays through AVFAudio only: there are no audio components to find, and no converters.
++// The runner plays through AVFAudio only: there are no audio components to find.
+ #include <CoreAudioTypes/CoreAudioTypes.h>
+ typedef struct OpaqueAudioComponent *AudioComponent;
+ typedef struct ComponentInstanceRecord *AudioComponentInstance;
+ typedef AudioComponentInstance AudioUnit;
+ typedef UInt32 AudioUnitPropertyID, AudioUnitScope, AudioUnitElement, AudioUnitParameterID, AudioUnitRenderActionFlags;
+ typedef Float32 AudioUnitParameterValue;
+-typedef struct OpaqueAudioConverter *AudioConverterRef;
+-typedef UInt32 AudioConverterPropertyID, AudioFormatPropertyID;
++typedef UInt32 AudioFormatPropertyID;
+ enum { kAudioUnitErr_InvalidProperty = -10879, kAudioUnitErr_InvalidElement = -10877, kAudioUnitErr_NoConnection = -10876, kAudioUnitErr_Uninitialized = -10867 };
+-enum { kAudioConverterErr_FormatNotSupported = 'fmt?', kAudioFormatUnsupportedPropertyError = 'prop' };
++enum { kAudioFormatUnsupportedPropertyError = 'prop' };
+ enum { kAudioUnitType_Output = 'auou', kAudioUnitSubType_RemoteIO = 'rioc', kAudioUnitSubType_VoiceProcessingIO = 'vpio', kAudioUnitManufacturer_Apple = 'appl' };
+ CF_ASSUME_NONNULL_BEGIN
+ CF_EXTERN_C_BEGIN
+-typedef OSStatus (*AudioConverterComplexInputDataProc)(AudioConverterRef inAudioConverter, UInt32 *ioNumberDataPackets, AudioBufferList *ioData,
+-                                                       AudioStreamPacketDescription *_Nullable *_Nullable outDataPacketDescription, void *_Nullable inUserData);
+ AudioComponent _Nullable AudioComponentFindNext(AudioComponent _Nullable inComponent, const AudioComponentDescription *inDesc);
+ OSStatus AudioComponentInstanceNew(AudioComponent inComponent, AudioComponentInstance _Nullable *_Nonnull outInstance);
+ OSStatus AudioComponentInstanceDispose(AudioComponentInstance inInstance);
+@@ -27,15 +24,6 @@ OSStatus AudioUnitRender(AudioUnit inUnit, AudioUnitRenderActionFlags *_Nullable
+                          UInt32 inNumberFrames, AudioBufferList *ioData);
+ OSStatus AudioOutputUnitStart(AudioUnit ci);
+ OSStatus AudioOutputUnitStop(AudioUnit ci);
+-OSStatus AudioConverterNew(const AudioStreamBasicDescription *inSourceFormat, const AudioStreamBasicDescription *inDestinationFormat,
+-                           AudioConverterRef _Nullable *_Nonnull outAudioConverter);
+-OSStatus AudioConverterDispose(AudioConverterRef inAudioConverter);
+-OSStatus AudioConverterReset(AudioConverterRef inAudioConverter);
+-OSStatus AudioConverterGetPropertyInfo(AudioConverterRef inAudioConverter, AudioConverterPropertyID inPropertyID, UInt32 *_Nullable outSize, Boolean *_Nullable outWritable);
+-OSStatus AudioConverterGetProperty(AudioConverterRef inAudioConverter, AudioConverterPropertyID inPropertyID, UInt32 *ioPropertyDataSize, void *outPropertyData);
+-OSStatus AudioConverterSetProperty(AudioConverterRef inAudioConverter, AudioConverterPropertyID inPropertyID, UInt32 inPropertyDataSize, const void *inPropertyData);
+-OSStatus AudioConverterFillComplexBuffer(AudioConverterRef inAudioConverter, AudioConverterComplexInputDataProc inInputDataProc, void *_Nullable inInputDataProcUserData,
+-                                         UInt32 *ioOutputDataPacketSize, AudioBufferList *outOutputData, AudioStreamPacketDescription *_Nullable outPacketDescription);
+ OSStatus AudioFormatGetPropertyInfo(AudioFormatPropertyID inPropertyID, UInt32 inSpecifierSize, const void *_Nullable inSpecifier, UInt32 *outPropertyDataSize);
+ OSStatus AudioFormatGetProperty(AudioFormatPropertyID inPropertyID, UInt32 inSpecifierSize, const void *_Nullable inSpecifier, UInt32 *_Nullable ioPropertyDataSize,
+                                 void *_Nullable outPropertyData);
+diff --git a/experimental/ios-linux-macho/sdk/include/AudioToolbox/ExtendedAudioFile.h b/experimental/ios-linux-macho/sdk/include/AudioToolbox/ExtendedAudioFile.h
+new file mode 100644
+index 00000000..52b0ddbc
+--- /dev/null
++++ b/experimental/ios-linux-macho/sdk/include/AudioToolbox/ExtendedAudioFile.h
+@@ -0,0 +1,55 @@
++#ifndef APX_EXTENDEDAUDIOFILE_H
++#define APX_EXTENDEDAUDIOFILE_H
++// Sound files, read and written as PCM. Written are WAVE, AIFF, AIFC and CAF with PCM in them. ExtAudioFileWrapAudioFileID is not here, as there are no
++// AudioFileIDs. Where the numbers come from: AudioFile.h.
++#include <AudioToolbox/AudioConverter.h>
++#include <AudioToolbox/AudioFile.h>
++typedef struct OpaqueExtAudioFile *ExtAudioFileRef;
++typedef UInt32 ExtAudioFilePropertyID;
++enum {
++  kExtAudioFileProperty_FileDataFormat = 'ffmt',
++  kExtAudioFileProperty_FileChannelLayout = 'fclo',
++  kExtAudioFileProperty_ClientDataFormat = 'cfmt',
++  kExtAudioFileProperty_ClientChannelLayout = 'cclo',
++  kExtAudioFileProperty_CodecManufacturer = 'cman',
++  kExtAudioFileProperty_AudioConverter = 'acnv',
++  kExtAudioFileProperty_AudioFile = 'afil',
++  kExtAudioFileProperty_FileMaxPacketSize = 'fmps',
++  kExtAudioFileProperty_ClientMaxPacketSize = 'cmps',
++  kExtAudioFileProperty_FileLengthFrames = '#frm',
++  kExtAudioFileProperty_ConverterConfig = 'accf',
++  kExtAudioFileProperty_IOBufferSizeBytes = 'iobs',
++  kExtAudioFileProperty_IOBuffer = 'iobf',
++  kExtAudioFileProperty_PacketTable = 'xpti',
++};
++enum {
++  kExtAudioFileError_CodecUnavailableInputConsumed = -66559,
++  kExtAudioFileError_CodecUnavailableInputNotConsumed = -66560,
++  kExtAudioFileError_InvalidProperty = -66561,
++  kExtAudioFileError_InvalidPropertySize = -66562,
++  kExtAudioFileError_NonPCMClientFormat = -66563,
++  kExtAudioFileError_InvalidChannelMap = -66564,
++  kExtAudioFileError_InvalidOperationOrder = -66565,
++  kExtAudioFileError_InvalidDataFormat = -66566,
++  kExtAudioFileError_MaxPacketSizeUnknown = -66567,
++  kExtAudioFileError_InvalidSeek = -66568,
++  kExtAudioFileError_AsyncWriteTooLarge = -66569,
++  kExtAudioFileError_AsyncWriteBufferOverflow = -66570,
++};
++CF_ASSUME_NONNULL_BEGIN
++CF_EXTERN_C_BEGIN
++OSStatus ExtAudioFileOpenURL(CFURLRef inURL, ExtAudioFileRef _Nullable *_Nonnull outExtAudioFile);
++OSStatus ExtAudioFileCreateWithURL(CFURLRef inURL, AudioFileTypeID inFileType, const AudioStreamBasicDescription *inStreamDesc,
++                                   const struct AudioChannelLayout *_Nullable inChannelLayout, UInt32 inFlags, ExtAudioFileRef _Nullable *_Nonnull outExtAudioFile);
++OSStatus ExtAudioFileDispose(ExtAudioFileRef inExtAudioFile);
++OSStatus ExtAudioFileRead(ExtAudioFileRef inExtAudioFile, UInt32 *ioNumberFrames, AudioBufferList *ioData);
++OSStatus ExtAudioFileWrite(ExtAudioFileRef inExtAudioFile, UInt32 inNumberFrames, const AudioBufferList *ioData);
++OSStatus ExtAudioFileWriteAsync(ExtAudioFileRef inExtAudioFile, UInt32 inNumberFrames, const AudioBufferList *_Nullable ioData);
++OSStatus ExtAudioFileSeek(ExtAudioFileRef inExtAudioFile, SInt64 inFrameOffset);
++OSStatus ExtAudioFileTell(ExtAudioFileRef inExtAudioFile, SInt64 *outFrameOffset);
++OSStatus ExtAudioFileGetPropertyInfo(ExtAudioFileRef inExtAudioFile, ExtAudioFilePropertyID inPropertyID, UInt32 *_Nullable outSize, Boolean *_Nullable outWritable);
++OSStatus ExtAudioFileGetProperty(ExtAudioFileRef inExtAudioFile, ExtAudioFilePropertyID inPropertyID, UInt32 *ioPropertyDataSize, void *outPropertyData);
++OSStatus ExtAudioFileSetProperty(ExtAudioFileRef inExtAudioFile, ExtAudioFilePropertyID inPropertyID, UInt32 inPropertyDataSize, const void *inPropertyData);
++CF_EXTERN_C_END
++CF_ASSUME_NONNULL_END
++#endif

@@ -185,6 +185,7 @@ def check_archive_parsing(tmp):
     info_intel = ios_archive.inspect_archive(dev_ipa, host_os="darwin", host_arch="x86_64")
     assert info_intel["recommendedBackend"] == "uikitmac" and info_intel["hostSupported"] is False, info_intel
     info_linux = ios_archive.inspect_archive(dev_ipa, host_os="linux", host_arch="x86_64")
+    assert "experimental runner" in info_linux["hostNote"], info_linux
     assert info_linux["recommendedBackend"] == "uikitmac" and info_linux["hostSupported"] is False, info_linux
 
     # 4. FairPlay-encrypted device arm64 .ipa
@@ -269,6 +270,53 @@ def check_archive_parsing(tmp):
     except ValueError as exc:
         assert "symlink" in str(exc), exc
 
+    # 10. Damaged, encrypted and oversized members are refused with ValueError, and as exit 2 without a traceback.
+    good = tmp / "Good.ipa"
+    write_ipa(good, "DevDemo", plist_bin, "DevDemo", dev_arm64)
+    central = good.read_bytes().index(b"PK\x01\x02")
+
+    def patched(name, *patches):
+        raw = bytearray(good.read_bytes())
+        for off, value in patches:
+            raw[off:off + 2] = struct.pack("<H", value)
+        path = tmp / name
+        path.write_bytes(raw)
+        return path
+
+    huge_plist = tmp / "HugePlist.ipa"
+    with zipfile.ZipFile(huge_plist, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("Payload/DevDemo.app/Info.plist", plist_xml + b" " * ios_archive.MAX_PLIST_BYTES)
+        zf.writestr("Payload/DevDemo.app/DevDemo", dev_arm64)
+    for bad in (patched("PasswordZip.ipa", (6, 1), (central + 8, 1)),
+                patched("ZipVersion.ipa", (central + 6, 90)),
+                patched("ZipMethod.ipa", (8, 9), (central + 10, 9)),
+                patched("BadDeflate.ipa", (8, 8), (central + 10, 8)),
+                huge_plist):
+        try:
+            ios_archive.inspect_archive(bad)
+            raise AssertionError(f"expected ValueError for {bad.name}")
+        except ValueError:
+            pass
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/ios_archive.py"), "--backend", str(bad)],
+                           capture_output=True, text=True)
+        assert r.returncode == 2 and r.stderr.startswith("ios_archive: ") and "Traceback" not in r.stderr, (bad, r)
+
+    # 11. Info.plist values of an unexpected type
+    odd_plist = plistlib.dumps({
+        "CFBundleIdentifier": "com.example.odd",
+        "CFBundleDisplayName": ["not", "a", "string"],
+        "CFBundleName": "Odd",
+        "CFBundleExecutable": "Odd",
+        "DTPlatformName": 7,
+        "UIDeviceFamily": ["1", "2", "tv", True],
+    })
+    odd_ipa = tmp / "Odd.ipa"
+    write_ipa(odd_ipa, "Odd", odd_plist, "Odd",
+              build_macho_64(CPU_TYPE_ARM64, platform=None, use_version_min=True, include_enc=False))
+    info_odd = ios_archive.inspect_archive(odd_ipa)
+    assert info_odd["displayName"] == "Odd" and info_odd["dtPlatformName"] is None, info_odd
+    assert info_odd["deviceFamilies"] == [1, 2] and info_odd["recommendedBackend"] == "uikitmac", info_odd
+
     # safe_extract_zip succeeds on clean archive
     out_dir = tmp / "extracted"
     ios_archive.safe_extract_zip(sim_ipa, out_dir)
@@ -346,6 +394,7 @@ def check_launcher_routing(fixtures, tmp):
                            capture_output=True, text=True, env=env, cwd=tmp)
         assert r.returncode == 2, r
         assert "macOS" in r.stderr and "apksim compat" in r.stderr and "apksim beam" in r.stderr, r.stderr
+        assert "Unencrypted arm64 device builds" in r.stderr and "Objective-C" not in r.stderr, r.stderr
 
     # 2. With APKSIM_IOS_RUNNER override: verify all flags & env vars forwarded cleanly
     mock_runner = tmp / "mock_ios_runner.py"
@@ -411,6 +460,17 @@ def check_launcher_routing(fixtures, tmp):
         assert argv[idx + 1] == pair[1], (pair, argv)
     assert "--headless" in argv and "--fresh" in argv, argv
 
+    # Plugins of the Linux runner: in order, a folder made absolute, and never for a beamed instance or an Android app
+    plugins = ["--plugin", "opengl", "--plugin", "./web/engine", "--plugin", "/opt/video"]
+    r = subprocess.run([launcher, *plugins, str(fixtures["app_zip"])], capture_output=True, text=True, env=env, cwd=tmp)
+    assert r.returncode == 0, r
+    argv = json.loads(r.stdout)["argv"]
+    got = [argv[i + 1] for i, a in enumerate(argv) if a == "--plugin"]
+    assert [os.path.realpath(p) if "/" in p else p for p in got] == ["opengl", os.path.realpath(tmp / "web/engine"), os.path.realpath("/opt/video")], argv
+    assert got[1].startswith("/"), argv
+    r = subprocess.run([launcher, *plugins, str(fixtures["app_zip"])], capture_output=True, text=True, env={**env, "APKSIM_BEAM_SANDBOX": "1"}, cwd=tmp)
+    assert r.returncode == 2 and "--plugin is for local launches only" in r.stderr and not r.stdout, r
+
     # Trailing slash on .app directory
     r = subprocess.run([launcher, str(fixtures["app_dir"]) + "/"],
                        capture_output=True, text=True, env=env, cwd=tmp)
@@ -420,6 +480,25 @@ def check_launcher_routing(fixtures, tmp):
     assert "--ios-backend" in got["argv"] and got["argv"][got["argv"].index("--ios-backend") + 1] == "auto", got
     assert "--ios-profile" in got["argv"] and got["argv"][got["argv"].index("--ios-profile") + 1] == "diet", got
 
+    # Options only the Android runtime implements: refused when the run would not be what was asked for, else named
+    har = tmp / "x.har"
+    har.write_text("{}")
+    for refused in (["--instrument", str(tmp / "test.apk")], ["--network", "replay", str(har)]):
+        r = subprocess.run([launcher, *refused, str(fixtures["app_zip"])],
+                           capture_output=True, text=True, env=env, cwd=tmp)
+        assert r.returncode == 2 and not r.stdout and refused[0] in r.stderr, (refused, r)
+    r = subprocess.run([launcher, "--headless", "--no-autofill", "--audio", "off", "--setting", "secure:tok=s3cret",
+                        "--network-profile", "offline", str(fixtures["app_zip"])],
+                       capture_output=True, text=True, env=env, cwd=tmp)
+    assert r.returncode == 0 and "--headless" in json.loads(r.stdout)["argv"], r
+    args = json.loads(r.stdout)["argv"]
+    assert args[args.index("--audio") + 1] == "off", args
+    assert "without effect on an iOS app: setting networkProfile" in r.stderr and "audio" not in r.stderr, r.stderr
+    assert "s3cret" not in r.stderr and "headless" not in r.stderr and "noAutofill" not in r.stderr, r.stderr
+    r = subprocess.run([launcher, "--headless", str(fixtures["app_zip"])],
+                       capture_output=True, text=True, env=env, cwd=tmp)
+    assert r.returncode == 0 and "without effect" not in r.stderr, r
+
     # Validation errors on bad iOS flags
     for bad_args in (
         ["--ios-backend", "bogus", str(fixtures["dev_ipa"])],
@@ -427,6 +506,7 @@ def check_launcher_routing(fixtures, tmp):
         ["--ios-net-proxy", "not-a-host-port", str(fixtures["dev_ipa"])],
         ["--ios-ca-cert", str(tmp / "missing.pem"), str(fixtures["dev_ipa"])],
         ["--ios-backend", "coresim", str(tmp / "not-ios.apk")],
+        ["--plugin", "opengl", str(tmp / "not-ios.apk")],
         [str(tmp / "missing.ipa")],
     ):
         r = subprocess.run([launcher, *bad_args], capture_output=True, text=True, env=env, cwd=tmp)

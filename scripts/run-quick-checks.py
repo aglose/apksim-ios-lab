@@ -83,7 +83,27 @@ CHECKS = [
     ("Release promotion", [sys.executable, "scripts/promote-release-check.py"]),
     ("serve-audio-check self-test", [sys.executable, "scripts/serve-audio-check.py", "--self-test"]),
     ("Approval of outside pull requests", [sys.executable, "scripts/outside-approval.py", "--self-test"]),
+    # iOS support without a Mac: scripts/ios_mock_runner.py stands in for the native runners.
+    ("iOS serve, beam, mcp and crawl", [sys.executable, "scripts/ios-full-e2e-check.py"]),
+    ("iOS launcher and control channel", [sys.executable, "scripts/ios-e2e-check.py", "--require-serve"]),
+    ("iOS archives and launcher options", [sys.executable, "scripts/ios-compat-check.py"]),
+    ("iOS archives and serve (Java)", ["bash", "-c", "ROOT=$PWD && source scripts/jdk.sh && for c in ios.IosArchiveCheck "
+                                       "serve.ServeIosCheck; do \"$JDK/bin/java\" -cp work/apksim.jar dev.apksim.$c || exit 1; done"]),
+    ("iOS control server", ["bash", "-c", "d=$(mktemp -d) && trap 'rm -rf \"$d\"' EXIT && cc -O1 -g -Wall -Wextra -Werror "
+                            "-fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I native/ios/common "
+                            "native/ios/common/ios_protocol.c native/ios/common/ios_protocol_test.c -lm -o \"$d/t\" && \"$d/t\""]),
 ]
+if sys.platform.startswith("linux"):  # against stand-in SDK headers; a Mac compiles them with the real ones
+    CHECKS += [
+        ("iOS native sources", [sys.executable, "scripts/ios-native-syntax-check.py"]),
+        # These need clang, zip, unzip and packages that ci.yml's quick-checks installs, and fail without them.
+        ("iOS app's exit", [sys.executable, "scripts/ios-shim-exit-check.py"]),
+        ("iOS archives, hostile ones", [sys.executable, "scripts/ios-archive-check.py"]),
+        ("iOS encoder for Linux", [sys.executable, "scripts/ios-encoder-linux-check.py"]),
+        # clang links with the newest GCC's folder, and libobjc is only in the one gobjc is for.
+        ("iOS shim logic", ["bash", "-c", "LIBRARY_PATH=$(dirname \"$(gcc -print-file-name=libobjc.so)\") "
+                            f"exec {sys.executable} scripts/ios-shim-logic-check.py"]),
+    ]
 
 
 def run_one(item):

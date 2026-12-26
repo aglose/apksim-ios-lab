@@ -1,0 +1,129 @@
+// Socket addresses and varargs live on this side. All descriptors are nonblocking. The runner's
+// Darwin socket layer does address and errno translation and enforces the network setting.
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+
+static int failed(int fd) {
+  int error = errno;
+  close(fd);
+  return -error;
+}
+
+static int nonblocking(int fd) {
+  if (fd < 0) return -errno;
+  if (fcntl(fd, F_SETFL, O_NONBLOCK)) return failed(fd);
+  return fd;
+}
+
+// `tune` sets the options that have to stand before the connection: the first packet says some of them.
+// Listeners default to localhost, so testing an app cannot expose a port to other machines.
+int apx_nw_socket(const char *host, int port, int listener, int datagram, int reuse, int version,
+                  void (*tune)(int fd, const void *context), const void *context) {
+  struct addrinfo *list, hint = {.ai_socktype = datagram ? SOCK_DGRAM : SOCK_STREAM,
+                                .ai_family = version == 6 || (!version && strchr(host, ':')) ? AF_INET6 : AF_INET};
+  char service[12];
+  snprintf(service, sizeof service, "%d", port);
+  if (getaddrinfo(host, service, &hint, &list)) return -EHOSTUNREACH;
+  int fd = nonblocking(socket(list->ai_family, list->ai_socktype, 0));
+  if (fd >= 0) {
+    if (reuse && setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse)) {
+      fd = failed(fd);
+    } else {
+      tune(fd, context);
+      int no = listener ? bind(fd, list->ai_addr, list->ai_addrlen) || listen(fd, SOMAXCONN)
+                        : connect(fd, list->ai_addr, list->ai_addrlen) && errno != EINPROGRESS;
+      if (no) fd = failed(fd);
+    }
+  }
+  freeaddrinfo(list);
+  return fd;
+}
+
+// ---- --ios-net-proxy ----
+const char *apx_param(const char *key);
+
+// HOST:PORT, with http:// or without. 0: there is none, or the place is on this device, where the app's own listeners are.
+int apx_nw_proxy(const char *to, char *host, size_t cap) {
+  const char *proxy = apx_param("proxy"), *offline = apx_param("noNetwork");
+  if (!proxy || !*proxy || (offline && *offline == '1')) return 0;
+  if (!strcasecmp(to, "localhost") || !strncmp(to, "127.", 4) || !strcmp(to, "::1")) return 0;
+  if (!strncasecmp(proxy, "http://", 7)) proxy += 7;
+  const char *colon = strrchr(proxy, ':');
+  size_t n = colon ? (size_t)(colon - proxy) : 0;
+  if (n > 2 && *proxy == '[' && proxy[n - 1] == ']') proxy++, n -= 2;
+  int port = colon ? atoi(colon + 1) : 0;
+  if (!n || n >= cap || port < 1 || port > 65535) return -EINVAL;
+  memcpy(host, proxy, n);
+  host[n] = 0;
+  return port;
+}
+
+// Asks the proxy at the other end of `fd` for a tunnel, and waits for it. The answer is read byte by byte: what follows it is the peer's.
+int apx_nw_tunnel(int fd, const char *host, int port, int milliseconds) {
+  char text[1024];
+  const char *open = strchr(host, ':') ? "[" : "", *shut = *open ? "]" : "";
+  int n = snprintf(text, sizeof text, "CONNECT %s%s%s:%d HTTP/1.1\r\nHost: %s%s%s:%d\r\n\r\n", open, host, shut, port, open, host, shut, port);
+  if (n >= (int)sizeof text || strpbrk(host, "\r\n ")) return EINVAL;
+  if (send(fd, text, n, 0) != n) return EPIPE;  // the first bytes of a new connection
+  size_t got = 0;
+  char last[4] = "", status[16] = "";
+  while (memcmp(last, "\r\n\r\n", 4)) {
+    struct pollfd p = {.fd = fd, .events = POLLIN};
+    int ready = poll(&p, 1, milliseconds);
+    if (ready < 0 && errno == EINTR) continue;
+    if (ready <= 0) return ready ? errno : ETIMEDOUT;
+    char c;
+    ssize_t r = recv(fd, &c, 1, 0);
+    if (r < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+    if (r <= 0) return r ? errno : ECONNRESET;
+    if (got < sizeof status - 1) status[got] = c;
+    if (++got > 65536) return EPROTO;
+    memmove(last, last + 1, 3);
+    last[3] = c;
+  }
+  // UNDOCUMENTED: which error. The proxy did not reach the place, or does not let it be reached.
+  return !strncmp(status, "HTTP/1.", 7) && !strncmp(status + 8, " 2", 2) ? 0 : ECONNREFUSED;
+}
+
+int apx_nw_error(int fd) {
+  int error;
+  socklen_t len = sizeof error;
+  return getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) ? errno : error;
+}
+
+int apx_nw_accept(int fd) {
+  return nonblocking(accept(fd, NULL, NULL));
+}
+
+int apx_nw_address(int fd, int peer, char *host) {
+  struct sockaddr_storage s;
+  struct sockaddr *a = (struct sockaddr *)&s;
+  socklen_t n = sizeof s;
+  if (peer ? getpeername(fd, a, &n) : getsockname(fd, a, &n)) return -errno;
+  if (a->sa_family == AF_INET6) {
+    struct sockaddr_in6 *p = (struct sockaddr_in6 *)a;
+    inet_ntop(AF_INET6, &p->sin6_addr, host, INET6_ADDRSTRLEN);
+    return ntohs(p->sin6_port);
+  }
+  struct sockaddr_in *p = (struct sockaddr_in *)a;
+  inet_ntop(AF_INET, &p->sin_addr, host, INET6_ADDRSTRLEN);
+  return ntohs(p->sin_port);
+}
+
+ssize_t apx_nw_write(int fd, const void *bytes, size_t count) {
+  ssize_t n = send(fd, bytes, count, 0);
+  return n < 0 ? -errno : n;
+}
+
+ssize_t apx_nw_read(int fd, void *bytes, size_t count) {
+  ssize_t n = recv(fd, bytes, count, 0);
+  return n < 0 ? -errno : n;
+}

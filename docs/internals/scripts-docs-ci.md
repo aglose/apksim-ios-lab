@@ -3,6 +3,16 @@
 Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
+## Linux iOS runner
+
+- `scripts/ios-linux-e2e-check.py RUNNER launcher mcp crawl tools serve` drives a built arm64 Linux runner. The `tools` group checks cold launch timing,
+  two independent fleet instances, and golden capture, comparison, mismatch reporting and tolerance. `serve` needs the built jar and a JDK.
+  See [iOS automation](../ios.md#headless-testing-on-linux) for a matrix and command examples.
+- `experimental/ios-linux-macho/tests/run.py --junit FILE` writes one XML case per app build with elapsed time and failure details.
+  The arm64 CI job saves the report as `ios-linux-results` even when app checks fail. A failure before the app suite starts leaves no XML.
+- `CheckFoundation/Coordination.m` services main-queue file presenters until the reader takes its turn, then competes for the same file.
+  Blocking the queue before the reader could start occasionally deadlocked the test on a busy host.
+
 ## Layout notes
 - `scripts/aaudio-output-check.sh` (Mac, default output device) checks PCM16 and float callback output, mono and stereo
   channel masks, mute, pause, flush and restart. `scripts/aaudio-launch-check.sh` (Mac, built runtime, Android SDK 35,
@@ -321,6 +331,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   emulator, `testapks/composeapp/window-frames-api36.tsv`, against apksim's `windows`; scenes in `window-frames-scenes.txt`,
   known differences in `testapks/composeapp/window-frames-known.tsv`; docs/conformance.md "Window frames"; the check is
   not in CI yet),
+  `ios-native-syntax-check.py` (Linux: every macOS and simulator source of `native/ios/` through clang with stand-in SDK
+  headers), `ios-encoder-linux-check.py` (builds `native/ios/common/ios_encoder_linux.c` and decodes its JPEGs and PNGs;
+  needs zlib's headers and Pillow, `djpeg` or `ffmpeg`), `ios-shim-logic-check.py` (the `uikitmac` shim's input, tree and
+  capture logic on GNUstep, with the small UIKit in `ios-shim-logic/`; needs clang, `gobjc`, `libgnustep-base-dev` and
+  `libblocksruntime-dev`), `ios-shim-exit-check.py` (the status and exit line a `uikitmac` app's process ends
+  with, and its last lines on stderr; needs clang), `ios-archive-check.py` (`native/ios/common/ios_archive.m` on hostile and mutated archives, under the
+  sanitizers; needs clang, `zip` and `unzip`): all five in `run-quick-checks.py` on Linux, where a missing tool or
+  package is a failure, not a skip; ios.md "What was checked" has the other `ios-*` scripts,
   `hooks/` (`pre-push`: no direct pushes to main; `pre-commit`/`pre-push` run `check-private`, see "Git and pull
   requests").
 - `docs/`: `architecture.svg` (the README’s hand-edited diagram of an interactive launch from APK to first frame).
@@ -580,7 +598,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   on GitHub, release notes already published, which the changelog page repeats). In a built copy the host is
   otherwise only in the changelog page (GitHub's release notes link to the site) and its entry in `search.json`;
   the version picker, `versions.json` and every link between pages are relative.
-- `.github/workflows/ci.yml`: `build` (the runtime, the test app including `:app:assembleMinified` in one Gradle invocation overlapped with `scripts/build.sh`, and the Linux image with a GHCR BuildKit registry cache `ghcr.io/aglose/apksim-candidate:buildcache-amd64`), then `quick-checks` (`scripts/run-quick-checks.py -j 4`, all image-free checks in parallel — add new image-free quick checks to `CHECKS` in `scripts/run-quick-checks.py`, not as inline steps in `ci.yml`) alongside seven balanced `linux` legs (`app`, `serve`, `device-replay`, `crawl`, `affected`, `tests`, `tests-extra`: `scripts/ci-smoke.sh` runs independent lanes in parallel via `run_lanes`, keeping disjoint host ports per part — 7400/7401 main, 7403/7405/7407/7409/7410 aux, 7470/7480/7490 device, 7495-7498 replay/crawl, 7402-7405 serve — and writing `$OUT/lane-*.log`; `drive.py` accepts `APKSIM_DRIVE_TRIES` so free-port probes skip the 20 s retry loop; `crawl-check.py` supports `--parallel N` and `--signal-after-timing` so its timing-sensitive baseline/seeded walks run uncontended; `affected-check.py` uses `--shards 3`; `tests-extra` shards `--realtime-clock` across 4 cores, parallelizes the small mode runs, and keeps the hang and observer-gate checks alone), and `linux-smoke`, the required check, which passes when `changes`, `build`, `quick-checks` and every leg did.
+- `.github/workflows/ci.yml`: `build` (the runtime, the test app including `:app:assembleMinified` in one Gradle invocation overlapped with `scripts/build.sh`, and the Linux image with a GHCR BuildKit registry cache `ghcr.io/aglose/apksim-candidate:buildcache-amd64`), then `quick-checks` (`scripts/run-quick-checks.py -j 4`, all image-free checks in parallel — add new image-free quick checks to `CHECKS` in `scripts/run-quick-checks.py`, not as inline steps in `ci.yml`; the job installs the packages of the iOS checks first: GNUstep, the blocks runtime, zlib's headers and Pillow) alongside seven balanced `linux` legs (`app`, `serve`, `device-replay`, `crawl`, `affected`, `tests`, `tests-extra`: `scripts/ci-smoke.sh` runs independent lanes in parallel via `run_lanes`, keeping disjoint host ports per part — 7400/7401 main, 7403/7405/7407/7409/7410 aux, 7470/7480/7490 device, 7495-7498 replay/crawl, 7402-7405 serve — and writing `$OUT/lane-*.log`; `drive.py` accepts `APKSIM_DRIVE_TRIES` so free-port probes skip the 20 s retry loop; `crawl-check.py` supports `--parallel N` and `--signal-after-timing` so its timing-sensitive baseline/seeded walks run uncontended; `affected-check.py` uses `--shards 3`; `tests-extra` shards `--realtime-clock` across 4 cores, parallelizes the small mode runs, and keeps the hang and observer-gate checks alone), and `linux-smoke`, the required check, which passes when `changes`, `build`, `quick-checks` and every leg did.
   `test-cpu-gate` (with the `build` job's image and the anchor's from GHCR, beside the legs; `linux-smoke` does not wait for
   it) runs `scripts/test-cpu-gate.py --advisory`: a summary and a warning, never a failure, until about 30 jobs have shown
   the runner's spread; deleting `--advisory` makes it fail (docs/test-cpu-gate.md "Making it required").

@@ -28,7 +28,7 @@ GRADLEW="$ROOT/testapks/composeapp/gradlew"
 step "Dependencies (Robolectric, android-all) into work/lib"
 # Busy hosted runners sometimes hit Maven Central's rate limit. Retry just the download,
 # keeping Gradle's cache. A build error or an exhausted retry budget still fails setup.
-for delay in 20 60 0; do
+for delay in 20 60 180 300 0; do
   if output=$(JAVA_HOME="$JDK" "$GRADLEW" -q -p "$ROOT" deps --console=plain 2>&1); then
     [[ -z "$output" ]] || printf '%s\n' "$output"
     break

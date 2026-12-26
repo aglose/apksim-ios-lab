@@ -1,0 +1,198 @@
+name: ios-linux-macho
+
+# The Linux iOS runner (experimental/ios-linux-macho): its image is built and its test apps run in it, on an arm64 machine
+# and, as an x86_64 CI user would, under emulation.
+on:
+  push:
+    branches: [ios-support]
+    paths: &paths
+      - 'experimental/ios-linux-macho/**'
+      - 'native/ios/common/**'
+      - 'scripts/ios-linux-e2e-check.py'
+      - 'scripts/ios-full-e2e-check.py'
+      - 'scripts/ctl.py'
+      - 'scripts/drive.py'
+      - 'scripts/mcp.py'
+      - 'scripts/crawl.py'
+      - 'scripts/bench.py'
+      - 'scripts/fleet.py'
+      - 'scripts/snapshot.py'
+      - 'apksim'
+      - '.github/workflows/ios-linux-macho.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-linux-macho-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hostile-files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libssl-dev
+      - run: python3 experimental/ios-linux-macho/tests/loader.py 20000
+      - run: python3 experimental/ios-linux-macho/tests/resources.py 5000
+      - run: python3 experimental/ios-linux-macho/tests/websocket.py
+      - run: python3 experimental/ios-linux-macho/tests/bonjour.py
+      - run: python3 experimental/ios-linux-macho/tests/barcodes.py
+
+  # The plugin with Mesa (experimental/ios-linux-macho/PLUGINS.md), which `plugins` draws with. The image has nothing of it.
+  plugin-opengl:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker buildx build --output type=local,dest=plugins --target plugin-opengl -f experimental/ios-linux-macho/Dockerfile .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-linux-plugin-opengl
+          path: plugins
+          if-no-files-found: error
+
+  # The plugin with the web engine (experimental/ios-linux-macho/webengine/README.md) and all tests of its program; `plugins` runs CheckWeb with it.
+  plugin-web:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker buildx build --target web-tests -f experimental/ios-linux-macho/Dockerfile .
+      - run: docker buildx build --output type=tar,dest=plugin-web.tar --target plugin-web -f experimental/ios-linux-macho/Dockerfile .
+      - uses: actions/upload-artifact@v4  # as a tar: an artifact does not keep which files are programs
+        with:
+          name: ios-linux-plugin-web
+          path: plugin-web.tar
+          if-no-files-found: error
+
+  # The plugin with FFmpeg's decoders, fuzzed with the sanitizers. HEVC and VP9 are in it for the tests only.
+  # No artifact: anybody could take the decoders from there, and whether to hand out patented formats is not this job's to decide.
+  plugin-video:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          docker buildx build --output type=local,dest=plugins --target plugin-video --build-arg VIDEO_DECODERS=h264,hevc,vp9
+          -f experimental/ios-linux-macho/Dockerfile .
+      - run: mkdir -p experimental/ios-linux-macho/build/plugins && cp -R plugins/video experimental/ios-linux-macho/build/plugins/
+      - run: python3 experimental/ios-linux-macho/tests/video.py 500
+
+  # The image that `arm64`, `random-input` and `plugins` run, side by side.
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
+      - run: docker save apksim-ios-linux:test | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-linux-image
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  arm64:
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-image
+      - run: docker load -i image.tar.gz && rm image.tar.gz
+      - name: Run the host's tests and every test app
+        run: docker run --name tests apksim-ios-linux:test
+      - name: The launcher, ctl.py, drive.py, mcp.py and crawl.py with this runner
+        run: >
+          docker run -e HOME=/tmp -v "$PWD:/src:ro" apksim-ios-linux:test
+          python3 /src/scripts/ios-linux-e2e-check.py /opt/apksim-ios-linux/apksim-ios-linux launcher mcp crawl tools
+      - name: Damaged copies of the apps built here
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
+          docker cp tests:/opt/apksim-ios-linux/apps built
+          python3 experimental/ios-linux-macho/tests/loader.py 20000 built
+      - name: Keep the app test report
+        if: always()
+        run: docker cp tests:/tmp/ios-tests.xml ios-tests.xml || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-linux-results
+          path: ios-tests.xml
+          if-no-files-found: ignore
+      - name: Keep the screenshots
+        if: always()
+        run: docker cp tests:/opt/apksim-ios-linux/shots shots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-linux-shots
+          path: shots
+          if-no-files-found: ignore
+
+  random-input:
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-image
+      - run: docker load -i image.tar.gz && rm image.tar.gz
+      - run: docker run apksim-ios-linux:test python3 tests/monkey.py -s 20 -j 4 --seed ${{ github.run_number }}
+
+  plugins:
+    needs: [image, plugin-opengl, plugin-web]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-image
+      - run: docker load -i image.tar.gz && rm image.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-plugin-opengl
+          path: plugins
+      - name: OpenGL ES through its plugin
+        run: >
+          docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=opengl -e APKSIM_TEST_OPENGLES=1 apksim-ios-linux:test
+          python3 tests/run.py CheckOpenGLES
+      - name: Films through theirs, which is built here and not kept
+        run: >
+          docker buildx build --output type=local,dest=plugins --target plugin-video --build-arg VIDEO_DECODERS=h264,hevc,vp9
+          -f experimental/ios-linux-macho/Dockerfile . &&
+          docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=video -e APKSIM_TEST_VIDEO=1 apksim-ios-linux:test
+          python3 tests/run.py CheckVideo
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-plugin-web
+      - name: Web pages through the plugin
+        run: |
+          mkdir web && tar xf plugin-web.tar -C web
+          docker run -v "$PWD/web:/web:ro" -e APKSIM_WEB_PLUGIN=/web/web -e APKSIM_TEST_WEB=1 apksim-ios-linux:test python3 tests/run.py CheckWeb
+
+  emulated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image
+        run: docker buildx build --platform linux/arm64 --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
+      - name: Run the host's tests and every test app
+        run: docker run --platform linux/arm64 -e APKSIM_TEST_SLOW=3 apksim-ios-linux:test

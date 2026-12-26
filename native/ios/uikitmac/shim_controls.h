@@ -28,6 +28,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Initializes control state from parsed APKSIM_IOS_* environment configuration.
 void apksim_shim_controls_init(ApksimShimConfig * _Nullable cfg);
 
+/// Applies --locale, before the app reads it. Without one, undoes what the --locale of an earlier run left in this data
+/// slot, and only that: an app may keep a language of its own under the same key.
+void apksim_shim_controls_apply_launch_locale(NSString * _Nullable tag);
+
 /// Installs (or retries installing) runtime hooks for CoreLocation, LocalAuthentication,
 /// CoreBluetooth, and UserNotifications if those frameworks are loaded in the process.
 void apksim_shim_controls_install_service_hooks(void);

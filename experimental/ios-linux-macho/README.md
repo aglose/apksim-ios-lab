@@ -1,0 +1,470 @@
+# iOS apps on Linux
+
+Runs unmodified arm64 iOS apps written in Objective-C, Objective-C++ or Swift, with UIKit or SwiftUI, in an ordinary Linux container: no Mac,
+no virtual machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
+channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
+
+**What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
+`iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
+with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
+that it uses ("Swift" below). Films show their pictures with the
+plugin `video`, and web pages are drawn with the plugin `web` ([PLUGINS.md](PLUGINS.md)); without them a film plays without pictures, and a web view
+shows only the text of its page. A map has only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
+
+It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
+the app's own logic works with it, not that a screen is pixel for pixel what a phone shows.
+
+## Use
+From the repository's root, on an arm64 machine, or on x86_64 with QEMU registered (`docker/setup-qemu-action`):
+```bash
+docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
+docker run --rm -v "$PWD:/w" apksim-ios-linux --exit-after-first-frame --shot /w/first.png /w/MyApp.ipa
+docker run --rm -p 127.0.0.1:7600:7600 -v "$PWD:/w" apksim-ios-linux --control 7600 --control-bind 0.0.0.0 /w/MyApp.ipa
+python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'quit'
+```
+`--control-bind 0.0.0.0` lets everyone who reaches the port drive the app, so publish it to `127.0.0.1` as here, or use
+`--control-token-file`. `apksim-ios-linux --help` lists the options, docs/internals/ios-protocol.md the commands. Files
+named in commands (`shot`) are on the runner's side. What follows `--` after the app are the arguments of the app itself, as in a scheme
+of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | `quit`, `--exit-after-first-frame`, or the app's `main` returned 0 |
+| 1 | the app cannot run here; the last line says why |
+| 2 | wrong options, or a file that is not an app |
+| 124 | `--timeout` was reached |
+| 134 | the app crashed, or an exception nobody caught; the log has the reason and the stack |
+| other | what the app gave to `exit` |
+
+When the main thread does not answer a command, or `--timeout` finds it busy, the log says `the main thread is busy at:`
+with its stack.
+
+**Plugins.** What is large, has a licence question of its own or needs updates of its own is not in the image but in a folder that is added and named:
+`--plugin opengl`, or `APKSIM_IOS_PLUGINS=opengl` in a Dockerfile. It is checked before the app starts, opened when the app first needs it, and
+trusted code. [PLUGINS.md](PLUGINS.md) says how to add one and how to write one; the command `plugins` lists them.
+
+**Gaps.** What the runner lacks is not silent: the first use of a missing class, function, method or constant writes
+`[apksim] gap: ...`, the exit lines repeat them all, and the command `gaps` lists them. Classes an app links but never
+uses are listed as well. A test can assert that the list is empty; `tests/run.py` does. A missing constant is told from
+a missing function by its name (`looks_like_constant` in `runtime/macho.c`) and stands for that name, so an app can
+still put it into an array or a set. A missing class whose name ends in `View` or `ViewController` is an empty one
+(`stand_in_base` in `runtime/objc.c`), so the rest of the screen is there.
+
+A command answers within 25 s (`APKSIM_COMMAND_SECONDS`): if the app keeps its main thread busy for longer, the answer is an error, and the log has the
+stack of that thread; the command is not run later then, unless it had begun, which the answer says. A layout that asks for itself again and again ends
+after a hundred rounds, and mostly after four in the next runs; the log names the views. A change of traits lays out again only the views whose last
+layout looked at them, and counts as any other round.
+
+## How it works
+- `runtime/` (C, one ELF executable): the host.
+  - `macho.c` maps the app and its embedded frameworks, applies both forms of fixups (chained, and `LC_DYLD_INFO` of
+    older Xcodes) and binds names; `archive.c` unpacks `.ipa` files. Both treat their input as hostile: `tests/loader.py`
+    feeds them damaged files under the address and undefined-behaviour sanitizers.
+  - `objc.c`, `msgsend.S`: the Objective-C runtime with Apple's ABI (classes and categories from the binary, ivar
+    sliding, ARC entry points, weak references, associated objects, `+load`/`+initialize`, forwarding).
+  - `eh.c`: exceptions. Apple's compact unwind tables are turned into the DWARF that Linux's unwinder reads.
+  - `cxx.c`: what C++ needs of the system: `atexit` and `thread_local` destructors, dyld's list of images, locales.
+  - `libc.c`, `thunks.c`: the C library calls whose types, constants or calling convention differ (Apple passes variadic
+    arguments on the stack). `dispatch.c`: GCD and the main loop. `net.c`, `regex.c`, `gfx.c`: curl, PCRE and cairo for
+    the frameworks.
+  - `plugin.c`: which plugins a launch was given, their descriptors, and opening one at its first use.
+  - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.
+- `frameworks/` (Objective-C with ARC, one Mach-O `ApksimKit.dylib`): Foundation, CoreGraphics, QuartzCore, UIKit and
+  smaller system frameworks. Apps bind to it as they would to Apple's. Those that few apps use (`PARTS` in build.py) are
+  libraries of their own, `ApksimKit-HealthKit.dylib`, loaded with what is linked with them or by `dlopen`. `UIKit/resources/` reads asset catalogs
+  (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards, `ImageIO/` GIF and PNG files, whose frames are
+  decoded when they are asked for; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
+- `cxx/`: LLVM's libc++ and libc++abi, compiled for arm64 iOS into one `libc++.1.dylib` with Apple's ABI (its
+  `std::string` layout, 64-bit `long double`). `fetch.py` gets the sources from Ubuntu's package archive and checks them;
+  they are not in this repository. The runner loads the library, from beside its executable, for the first image that links
+  `/usr/lib/libc++.1.dylib` or `libc++abi.dylib`; other apps do not pay for it, and where it is missing an app that needs it
+  is refused with a sentence. From then on an Objective-C exception is a C++ one, as on iOS, so `@catch (...)` and
+  `catch (...)` see both. Its locales are `C` and `C.UTF-8`: other names with UTF-8 get the latter, with a gap. Not there:
+  the time zones of `<chrono>`, and exceptions thrown by other languages' runtimes.
+- `javascriptcore/`: JavaScriptCore over QuickJS-ng 0.19.0 (MIT; fetched and checked, not in this repository), a library of its own that the runner loads for
+  apps that link it, and for scripts of an app in a web view. [Its README](javascriptcore/README.md) says what is there, what is refused and what is guessed.
+- `swift/`: Swift's own libraries, compiled for arm64 iOS from the open-source release ("Swift" below).
+- `sdk/include/`: the headers that the frameworks and the test apps are compiled against. The C ones serve C++ as well, and
+  `module.modulemap` makes modules of them for `@import` and for Swift. They say what Apple's documentation says of each name:
+  what may be nil, enumerations and option sets, Swift names, designated initializers, what runs on the main actor.
+- `overlays/`: what `import UIKit`, `import Dispatch` and so on add to these headers for Swift ("Swift headers and overlays").
+- `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
+  others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
+- `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
+- `swift/fixtures/`: test apps in Swift and SwiftUI, which a workflow builds with Xcode (its README). `swift/demand.py` lists what
+  `.ipa` files import from the system's libraries and what of that is not here yet; `tests/demand.py` checks it.
+
+## Swift
+An app written in Swift binds to the libraries in `/usr/lib/swift` by their mangled names, so the ones here are compiled from the
+sources that Apple's are: `swift/build.py` takes the Swift project's release 6.2.4 (`swift/fetch.py`: the toolchain for Linux and the
+sources, 1 GB to download and 3.6 GB unpacked, checked by SHA-256, not in this repository) and makes `libswiftCore`,
+`libswift_Concurrency`, `SwiftOnoneSupport` (debug builds), `_RegexParser`, `_StringProcessing`, `RegexBuilder`, `Synchronization`,
+`Observation`, `Distributed` and `_Builtin_float`, in `build/swift/lib`.
+It takes some ten minutes; each step is done again only when a file that it read has changed. The runner loads them from `swift/lib` beside its executable, or from `$APKSIM_IOS_SWIFT`, for the first image that
+links one. The copies that an app brings for older systems are not used. Three places of the sources are changed when they are compiled
+(`PATCHES` in `swift/build.py`): how much of an object's first word is its class, how the runtime makes the object that boxes a Swift value for
+Objective-C, and the unit of the clock that timers use.
+
+- **What is checked.** `swift/check_abi.py` compares the names that the libraries export with the lists that the Swift project keeps of
+  Apple's (`test/abi`, macOS on arm64). One that is missing fails it, unless `swift/abi-accepted.txt` has it with the reason: only
+  directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
+  programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
+  the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 652 pass, 4 fail and
+  33 do not compile here (most need the project's own helper modules or a compiler for development) for reasons that `tests/swift_suite.txt`
+  gives, and the others need another system or tools of the compiler. What the list does not have, or has otherwise, fails the run.
+  The compiler, linker and test bundle all target iOS 26 so Swift's runtime version checks agree with the compiler.
+- **Combine** is ours (`swift/Combine`), written from Apple's documentation, as its sources were never open. Apps are linked with the names
+  in it, so `swift/Combine/names.txt` has them all, as the documentation gives them for its links, and `swift/check_abi.py` compares.
+  Where the documentation leaves open what happens, the code says `UNDOCUMENTED:` and what it does. What lies between Combine and other
+  frameworks is in their overlays, most of it from the Swift project: `DispatchQueue`, `RunLoop` and `OperationQueue` as schedulers, the
+  publishers of notifications, timers, transfers and observed properties, the coders. `tests/combine.py` runs the checks of
+  `apps/CheckCombine` on Linux itself in seconds (`--thread`: with the thread sanitizer); the app has those of the overlays too.
+- **Foundation** is one library, `libswiftFoundation` (`swift/foundation.py`), of three origins: swift-foundation of the same release,
+  compiled as its authors do it for Apple's framework (`FOUNDATION_FRAMEWORK`), so that a `Date` is an `NSDate` to Objective-C; the old
+  overlay of 5.4 for what that leaves out (`OLD`, `WITHOUT` and `PATCHES` in `swift/Foundation/patches.py` say who gives what); and
+  `swift/Foundation/*.swift`, ours, written from the documentation, for what neither has: Markdown, `LocalizedStringResource`, sequences of
+  notifications and bytes, `URLSession`'s asynchronous methods, reading URLs. ICU 74 with its data (32 MB) and swift-collections are inside,
+  hidden; the runner maps them from the file, so that only what an app reads takes memory. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
+  `swift/Foundation/names.txt` has the names that apps were seen to import, for `swift/check_abi.py`: all are there.
+  `apps/CheckSwiftFoundation` compares with what the documentation says, and `tests/foundation_suite.py` runs swift-foundation's own tests:
+  1,219 pass, 9 fail, and 196 tests and 11 files are left out for reasons that `tests/foundation_suite.txt` gives, most of them being about
+  what the module has only for itself. The test host builds in the Foundation package to use the package's path, formatter and
+  numeric conversion code. The public module keeps the same API. An app without Swift uses `frameworks/Foundation`, whose
+  dates and numbers do not come from this ICU. CheckFoundation covers ISO-2022-JP and NeXTSTEP conversion. Short ASCII
+  strings use a heap object here. A bounded table of weak references lets Swift recover that object when bridging an inline
+  value back to NSString. A collision can evict the reference, in which case the bridge makes a new object with the same bytes.
+- **SwiftUI** is ours too (`swift/SwiftUI`), from Apple's documentation, and is loaded only for apps that link it. `swift/swiftui-names.txt`
+  has the names that apps import. What is not implemented yet has a declaration in `swift/SwiftUI/Surface`: a type keeps what it is given,
+  a function says `gap: SwiftUI NAME` and leaves the view as it is or, where it has to give a value, ends the app with that message.
+  `swift/surface.py write` makes these from the names (`Types.swift`, `Protocols.swift` and `Documented.swift` there are by hand), and
+  `swift/surface.py prune` takes out what is declared elsewhere: what gets implemented goes into another folder, and prune does the rest.
+  `swift/check_swiftui.py`, in every build, compares the names; those in `swift/swiftui-missing.txt` are known to be missing. `LAYOUT: guess`
+  marks the types whose bytes the compiler puts into the apps and that nobody has measured: `swift/fixtures/LayoutProbe`, built with Xcode, does,
+  and `tests/layouts.py` runs it and compares. `Symbols`, `Accessibility` and `CoreTransferable`, which its interface names, are small modules in `overlays/`, and so is the Swift side of `CoreText` (the height of lines).
+  **SwiftUI apps that Xcode built run**: all our fixtures from Xcode 16.4, 26.3 and 27.2, for iOS 15 and 17, pass their checks: HelloUI, Counter,
+  Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
+  gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
+  check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. In the original run of twenty-eight published apps,
+  unmodified, twenty-three show their interface, most on several pages, twenty-one of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision.
+  An offline repeat with public downloads covered 21 of those app names. Nineteen reached a screenshot. Clip and RetroArch failed to launch.
+  Pictures are not a phone's to the pixel. Of the layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, one
+  published app was tried, which runs (`swift/fixtures/README.md`).
+- **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
+  are made when somebody asks; objects of classes without an Objective-C ancestor, which count their references themselves. A class is `Module.Name` to `NSStringFromClass` and
+  `NSClassFromString`. `libc.c` has the thread keys that Swift reads straight from the thread register, `eh.c` and the crash trace
+  know the frames of asynchronous functions; the trace goes on with `awaited by:`. A fatal error's message is the reason of exit 134.
+- **What a Swift app gets of the frameworks.** Its `UIKit` is two libraries: the frameworks (`ApksimKit.dylib`) and Swift's side of them
+  (`libswiftUIKit.dylib`; "Swift headers and overlays"). An app imports a Swift name either from `/usr/lib/swift/libswiftUIKit.dylib` or,
+  when it was built for a newer iOS, from UIKit.framework itself, and finds it in that library both ways. `macho.c` loads the Swift side of a
+  framework when an image that has Swift code links the framework, so an Objective-C app loads none of them. A framework that only exists
+  for Swift is `build/swift/lib/<Name>.dylib` when we have it; SwiftUI and SwiftUICore are both `SwiftUI.dylib`.
+- **What is missing.** An app starts without what it links and we lack, strongly or weakly linked: an address that nobody can read stands for
+  metadata, protocols and constants, a function that says its name for each function, and nothing (NULL) for the descriptor of a type, of a
+  property or of a requirement, by which Swift knows a thing that is newer than the system. The log has a gap per library with the names, readable. Using
+  one ends the app with exit 134 and `the app used type metadata for SwiftUI.App, which the Linux runner does not have`. Refusing such
+  an app at start would say it sooner, but would also stop those that need the library for one screen only.
+- **Work on it.** `python3 build.py` builds everything in the order needed; `python3 swift/build.py [LIBRARY...]` only Swift's libraries
+  (`UIKit` and the others of `overlays/modules.py` are names too), and the end of it is an error when one of them imports what neither they nor
+  the frameworks have. The apps of `swift/fixtures/` whose views are all there (`UI_READY` in `build.py`) or that need no SwiftUI, SwiftData or Core Data are built with those of `apps/`; others, such as LayoutProbe, by name. `$APKSIM_SWIFT_HOME` names a folder that has the toolchain
+  (`toolchain/`) and the sources (`swift-src/`, `string-processing/`) already. A test app's `.swift` files need no more than being there;
+  `build.py --help` has the files that change how.
+
+Fonts are Inter in place of San Francisco: text is a little wider or narrower than on a phone. The image has fonts for
+emoji, Chinese and Japanese too, which also stand in for PingFang, Hiragino, Apple SD Gothic Neo and Apple Color Emoji:
+those have the names and sizes of iOS's fonts, not their shapes. Text in a script without a font shows as boxes: install one, or put it into
+`/usr/local/share/fonts` (Korean: `fonts-nanum`). Text is ordered by the Unicode bidirectional
+algorithm (`frameworks/UIKit/gfx/Bidi.c`), and Arabic is joined through the characters for its joined shapes, which a font
+must have (DejaVu Sans does). HarfBuzz shapes runs of Indic scripts, Thai, Lao, Tibetan, Myanmar and Khmer in the
+selected font. The image includes 15 Noto faces for these runs. Glyphs in a cluster share a UTF-16 position and their advances add up there.
+
+Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 21 languages; others fall back to English
+with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
+and `apps/CheckFormat/expect.js` what ICU 73 formats in 24 locales, for CheckFormat to compare with. Where iOS is known to
+differ from CLDR (English medium dates joined with "at"), both say so.
+
+## Swift headers and overlays
+`sdk` is laid out as `swiftc -sdk` expects. Apple's Swift libraries are overlays: a module of Swift code of the same name as the
+Objective-C framework, which it exports. Their sources were in the Swift project until 5.4. `overlays/fetch.py` gets the files that are
+used of the pinned releases (Apache License 2.0) and checks them; they are not in this repository. `overlays/modules.py` says which
+overlay is made of which, with what has to be changed in them; `overlays/<Name>/` is ours, written from the documentation, for what
+came later (`UIButton.Configuration`, `UICollectionView.CellRegistration`, diffable data sources, `Logger`, `UTType`,
+`PHPickerViewController`, ...). `swift/build.py` makes `build/swift/lib/libswift<Name>.dylib` of each, its module, and its list of names in
+`build/swift/symbols/<Name>.txt`.
+```bash
+python3 swift/build.py UIKit os                # these two; no name: Swift's libraries and all overlays
+python3 tests/swift_sdk.py                     # each module imports alone, and tests/swift/*.swift type-checks
+```
+- **The names of an overlay's symbols hold the types of the headers.** A wrong `nullable`, or an enumeration that is an integer, gives a
+  function another name than the one an app imports, so a change to a header is a change to the ABI. `tests/swift/types.swift` checks
+  types to the letter, and that what may be nil has to be unwrapped.
+- **A conformance is a symbol too.** An app that uses one which is missing ends at start or at first use, and one that only ours has lets
+  code compile here that Xcode refuses. `tests/conformances.py` compares both ways; `tests/conformances.txt` has the differences that
+  stay, each with its reason, and `apps/CheckConformances` uses what the documentation lists.
+- A method that Swift code reaches through an overlay is `NS_REFINED_FOR_SWIFT` (`__name` in Swift). Frameworks with structs in Swift
+  where Objective-C has classes (configurations, `UTType`) have them in the overlay, around the Objective-C object, copied when a
+  shared one is written to (`overlays/UIKit/SharedObject.swift`).
+- **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
+  `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
+- Still missing are `pdf(configuration:)` in the WebKit overlay, `CLLocationUpdate`, and in UIKit corner configurations.
+
+## System frameworks on Linux
+
+`python3 swift/wanted/coverage.py [--missing]` compares the import lists of twelve apps against the libraries in this build.
+A name can bind even when the device has no such service. The checks below exercise behavior, including errors and gaps.
+To check the ABI, copy the unsigned apps built by `swift/fixtures/build.py` into `build/swift-fixtures` and use
+`python3 tests/run.py CheckLedger-ios17 CheckSwiftDataModel-ios17 CheckCryptoKit-ios17 CheckNW-ios17`.
+The Objective-C checks need no Swift libraries.
+
+- **[Core Data](frameworks/System/CoreData/README.md)** supports a model made in code or the basic entity, attribute and relationship records in a compiled
+  `.mom` or `.momd`. CheckCoreData's Inventory model and its compiled copy are in the app. Each context has its own
+  objects, faults and pending changes. A child saves into its parent. Contexts can merge changes from other saves.
+  `@FetchRequest` observes `NSManagedObjectContextObjectsDidChangeNotification` on the context and fetches again.
+  Values send Combine's `objectWillChange` before mutation. Context notifications coalesce until save, merge,
+  `processPendingChanges` or the next turn on the context queue. A merge delivers changes before returning.
+  A child sees no transient state from its parent. Its saves transfer only edited transient values, including
+  explicit clears. Those values stay out of store snapshots. Fetches filter and sort in
+  memory, including those of a sectioned fetched results controller. There is no disk cache for results.
+  To-many setters maintain inverses for sets and ordered sets. Indexed replacements accept the documented KVC
+  order and the reversed arguments needed by a macOS Core Data test. The runner applies bulk replacements together,
+  allowing swaps. The macOS test did not reliably swap existing members.
+  An in-memory or SQLite store holds a property list snapshot with a revision. This is for small test data.
+  Contexts and containers that save different objects do not disturb each other. Two saves of one object are a
+  conflict for the merge policy. The runner supports adding fields with defaults and renaming attributes.
+  Batch inserts from dictionaries, constant updates and deletes work on SQLite entities without relationships.
+  Merge their returned IDs into existing contexts explicitly. Enable persistent history before opening the store
+  to fetch change IDs by author, date or token. The history and store commit together. Query generations pin an
+  in-process snapshot. CheckCoreData covers history, inferred migration, fetched properties and projections.
+  CheckCoreData and CheckLedger read the saved file again in a new process. CheckLedger also writes on a private queue.
+  Constraints, validation, inheritance and transformables work. Apple's stores and custom migration are unsupported.
+  Attribute and relationship descriptions default to optional,
+  as observed in a small macOS client. Child saves and merge timing were checked on macOS only.
+- **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
+  store. `ModelContext._apxModelsDidChange` signals pending edits. CheckSwiftData tests disk storage and conflicts.
+  CheckSwiftDataModel uses Xcode's macros to check predicates, sorting, optional arrays, inverse relationships,
+  cascade deletion and relaunch.
+- **CryptoKit** uses OpenSSL 3 in the host (`libssl-dev` to build). CheckCryptoKit covers incremental hashes, HMAC,
+  HKDF, AES-GCM, ChaChaPoly, Ed25519 and P-256 signing and verification, including rejected signatures and altered
+  tags. CheckKeys has the keys of P-256, P-384, P-521 and Curve25519 in all their forms (raw, X9.63, compact, compressed, DER, PEM), signatures,
+  key agreement with HKDF and X9.63, AES key wrap and HPKE, against the vectors of RFC 3394, 5869, 5903, 6979, 7748, 9180 and 9500, and
+  damaged keys. There is no Secure Enclave: `isAvailable` is false and making a key there throws, with an error that is a guess, as are
+  the errors for points beside a curve. ML-KEM, ML-DSA and X-Wing are not there. This is a test process with no key isolation.
+- **Network** has path monitoring, TCP connections (with TLS as a client), listeners and connected UDP. CheckNW sends data both ways
+  on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
+  The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
+  an idle connection is up to the caller. CheckSockets exercises batched sends, discontiguous receives, finite listener limits
+  and a custom framer over TCP. One framer can run above a stream, including a TLS client. It can defer readiness, schedule a
+  wakeup and deliver messages with metadata across multiple reads. The runner limits a pending frame and the bytes queued for
+  delivery to 16 MiB each. Stacking application protocols, TLS listeners, DTLS and UDP listeners are refused, each with a gap.
+  Bonjour TXT records preserve binary values and distinguish absent keys, keys without values and keys with empty values. An
+  `NWConnection` over TCP asks the proxy of `--ios-net-proxy` for a tunnel (`CONNECT`, names are left to the proxy), unless it goes to this device or to a
+  Bonjour service; one over UDP and the app's own sockets do not. TCP, UDP, IP and TLS have their `definition`, options and metadata
+  (buffers of a TCP connection, time of arrival of a datagram); TLS has no `sec_protocol` options, and there is no QUIC. UNDOCUMENTED: that a refused tunnel is ECONNREFUSED.
+- **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
+  The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
+  message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no
+  compression. UNDOCUMENTED: that a redirection is followed, and which errors a broken connection has. `apps/CheckSockets` uses both against a
+  server of ours, and `tests/websocket.py` checks the frames, whole and damaged, under the sanitizers.
+  Behind a close of either side a message is refused with ENOTCONN (UNDOCUMENTED: which error). A server that never pauses keeps neither the app's
+  messages nor its cancel waiting, and what nobody receives is read only up to a limit, in which empty messages count too.
+- **Bonjour** (`NWBrowser`, `NWListener.service`, `NetService`, `NetServiceBrowser`) knows the services of the apps that run with the same `--state` folder,
+  and never asks the network: nothing leaves the machine, and `includePeerToPeer` is a gap. As on a phone the type has to be in the app's
+  `NSBonjourServices`, and the user is asked once (`local-network` in `permission` and `--permissions`). A name that is taken gets a number. The
+  domain is `local.` only. `apps/CheckNearby` has two apps that find and call each other, one that is killed, and a stranger.
+- **Passkeys and security keys.** `ASAuthorizationController` makes and uses WebAuthn credentials with an authenticator of ours: a sheet asks, Face ID
+  (`--biometrics`) says who is there, and the keys (ES256) stay in the app's data. **They are for tests**: anybody who can read that folder has them,
+  the attestation is `none`, and the relying party's associated domain is not looked up. A security key is the same with a counter and without a name to
+  find it by. AutoFill of passkeys (its request waits, with a gap, until it is cancelled), other algorithms, large blobs and PRF
+  are not there. `apps/CheckPasskeys` checks what comes back with openssl, as a server does, and what a cancelled, excluded or withdrawn request answers. Sign in with Apple and saved passwords answer `notHandled` with a gap.
+- **Compression** supports raw DEFLATE for COMPRESSION_ZLIB, Brotli, XZ for COMPRESSION_LZMA and framed
+  LZ4 through both C streams and Swift filters. Raw LZ4 is buffer-only. Linux builds need zlib1g-dev,
+  libbrotli-dev, liblzma-dev and liblz4-dev. The XZ decoder allows 128 MiB of working memory. Framed LZ4
+  accepts up to 64 KiB per block and retains the previous window for matches. CheckCompression decodes macOS
+  samples and tests short buffers. CheckCompressionSwift round-trips multi-block messages with small filters.
+  Encoded bytes can differ across implementations. LZFSE and LZBITMAP report gaps.
+- **Files.** `UIDocumentPickerViewController` shows the folder `Files` in the app's container (`--data`), which stands for
+  the phone's file providers: put files there for an app to open, and find there what it exports. A copy that the app
+  asks for goes to `tmp/<bundle identifier>-Inbox`. `UIDocument` and `NSFileWrapper` read and write files and packages
+  in the container; there is no iCloud. QuickLook shows pictures and text, anything else by its name with a gap.
+- **Finding text** (`UIFindInteraction`, `UITextView.isFindInteractionEnabled`, SwiftUI's `findNavigator` and `FindContext`) has a panel above the
+  keyboard with next and previous, options and replacing; Command-F and Command-G work as well. Other views bring a `UIFindSession` of their own.
+  How the panel looks is a guess, its words are English except "Done", and Swift's own form of `UITextSearching`, with a type for documents, is
+  not there. CheckText and CheckUIRest cover it.
+- **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
+  A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
+- **Films' pictures** need the [plugin](PLUGINS.md) [`video`](plugins/video/README.md), FFmpeg's decoders for H.264, AAC and MP3, and for HEVC and VP9 when it is
+  built with them. With it `AVPlayerLayer`, `AVPlayerViewController` and SwiftUI's `VideoPlayer` show the picture of the time that the player is at, turned, cut
+  to its clean aperture and in its own colours; one that comes too late is left out. `AVPlayerItemVideoOutput`, `AVAssetImageGenerator`, `AVAssetReader` (samples as
+  they are, pictures, and sounds as PCM) and `VTDecompressionSession` work too. Of a film only the pictures that the decoder needs are kept, however long it is (a 1080p one of a minute: 160 MB for the whole process), and a `shot` waits for the
+  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
+  than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. `AVAssetReaderAudioMixOutput` mixes audio tracks on `ApxSoundLine`, and `AVAudioFile`, `ExtAudioFile`, `AudioConverter` and `AVAudioConverter` read and convert PCM (and decode compressed audio with `video`).
+  `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
+- **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track to the default ALSA device in stereo at 48 kHz.
+  Compressed audio needs `video`. The device must be visible inside the container. `--audio mute` and `--audio off` leave it closed.
+  A seek or pause stops the old output. Forward speeds from 1/8 to 8 change pitch as well. HLS, sample-buffer audio and switching tracks
+  while playing are outside this path. CheckVideo records a test tone through ALSA's file output and checks the samples without a speaker.
+- **Without the decoders**, time passes, items get ready, end,
+  loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
+  would be, with the line "No video decoder: H.264 1280x720" and a gap in the log that names the plugin. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
+  fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. From a server only the parts that are needed are
+  asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
+  of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Local films use positional reads from an open descriptor. A truncated file fails the read safely. An asset that is dropped or cancelled ends its request. A station
+  that never ends counts as live. Titles, artists and covers are
+  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
+  Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
+  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
+  and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
+  fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files) and for sounds of unknown kinds alone; pictures from
+  `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS|volume 0..1|mute on|off` holds a film where a
+  screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
+  five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
+  server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
+  and tags, with limits for memory and time.
+- **HTTP Live Streaming** plays from playlists (RFC 8216) with segments as transport streams or fragmented MPEG-4, open or locked with AES-128, also as parts of one file, over
+  discontinuities, and while they still grow; with the plugin `video` its pictures are seen. The first variant of the main playlist that can be read, and whose `CODECS` name
+  pictures that can be decoded here, is played to the end, whatever the network does and whatever bit rate or size an item prefers. Three segments are kept. When the next one is late the picture stands
+  while the time goes on (a gap: such a stall is not told). A growing stream is played from three segments before its end, also after a seek to its end, and
+  after a pause that was longer than the stream keeps its segments. A playlist from a server names no files of the device (a gap), and lengths, keys, headers and
+  playlists have limits: what is beyond them fails as damaged. UNDOCUMENTED, so guesses: that `asset.tracks` is empty and only the item has tracks, where the time of a growing stream begins, how a segment's clock
+  becomes the film's time. Not there: other sounds and subtitles to choose from (`EXT-X-MEDIA`) and variables (`EXT-X-DEFINE`), each with a gap, keys of FairPlay and SAMPLE-AES
+  (the item fails as protected), low latency parts, dates, and reading or exporting a stream's samples. `tests/resources.py` feeds damaged playlists and transport streams.
+- **Films and sounds that an app reads by itself.** `AVSampleBufferDisplayLayer`, its `sampleBufferRenderer`, `AVSampleBufferAudioRenderer` and
+  `AVSampleBufferRenderSynchronizer` take sample buffers, ask for more, and go by a `CMTimebase` or `CMClock` as documented. Pixel buffers are shown without a
+  plugin, compressed pictures with `video`. Not there, each with a gap: the sound is not heard, though its time goes by; a time that runs backwards; the clean aperture of a
+  buffer's format; several pictures in one buffer. iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
+  buffers are enough, when the app is asked again, on which queues it is called, and that a damaged picture makes the renderer fail until it is flushed.
+  `apps/CheckVideo` covers it.
+- **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
+  size read from H.264 parameter sets) and sample buffers work on plain memory. There is no video encoder, and a decoder only with
+  the plugin `video`: VideoToolbox answers that none was found. CheckMediaBuffers covers sample buffers and PCM conversion.
+- **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
+  with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
+  CheckHealthStore cover it.
+- **[Printing, LinkPresentation, QuickLookThumbnailing, MetricKit, HomeKit, CarPlay, TipKit](frameworks/UIKit/printing/README.md)**: printing makes
+  a PDF in the app's container; there are no homes, cars or metrics, as on a device without them; tips keep to their rules.
+- **IOSurface** (`frameworks/System/IOSurface`), from Apple's public documentation: creating, planes, locking (which waits for Metal work that was committed, and refuses with
+  `avoidSync`), seeds, values, use counts, looking one up by its number. Core Video's buffers have one when they are asked to, Metal's textures can lie over one, and one can be a layer's
+  contents: 32BGRA is shown as it lies there, 32RGBA and 64RGBAHalf are converted, other formats are a gap. There is one process, so ports and archives are not there, and "purgeable" is only
+  remembered. GUESSED: the numbers of the options and errors, the text of the keys, rows of 64 bytes, the largest sizes, that a new colour space does not change the seed. Checked by CheckSurface.
+- **Engines that draw their own screen**, as Flutter's: `CADisplayLink` on a thread's own run loop, layers that take the picture of an IOSurface, a hidden view for the text,
+  and what they say of their screen for `nodes` and `tap-text`: Flutter's from the first question on, others after `voiceover on`. CheckEmbedder does these as Flutter's public embedder does, and CheckFlutter (`swift/fixtures`) is an app of Flutter's, built on a Mac. Gaps by name: selecting text by touch in a view of the app's own
+  (`UITextInteraction`), the spelling checker's dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
+  out right; glyph 0, which on a device is the box for a missing character, draws nothing, and a variable font has only its default values (a gap).
+- **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
+  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders run as text (`makeLibrary(source:)`)
+  and as Xcode compiled them (`.metallib`), also SwiftUI's, for `colorEffect`, `distortionEffect`, `layerEffect` and styles. What a compiled one needs that is not
+  there is a gap with its name when the app asks for the function. `--ios-metal off` takes the device away. It is a library of its own, `Metal.dylib`, loaded on first use.
+  CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
+- **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
+  rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
+- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker. A saved drawing has a form of our own.
+- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
+  image (152 MB); without it there is no `EAGLContext`, with a gap that names it.
+- **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
+  and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
+  A compact promotional offer is kept as two opaque options. Only the option count was checked on macOS.
+  A price style carries its currency and locale. There is no signature validation or receipt generation.
+- **[The modules between SwiftUI and another framework](overlays/SwiftUIBridges.md)** (`_SwiftData_SwiftUI` and eight more) come with the two
+  imports, as in Xcode. CheckUIData covers SwiftData's and the fixture CheckUIBridges the others.
+- **[AppIntents, Intents, WidgetKit and ActivityKit](overlays/AppIntents/README.md)** support local values and
+  running an app's own intent, with its questions, dialogs and errors, also by the control command `intent`. CheckIntents covers that and
+  controls (`control`), CheckActivities the absence of widget, Siri and Live Activity services.
+  CheckWidgets constructs [widget configurations](overlays/WidgetKit/README.md) and Dynamic Island regions. There is no widget host to render them.
+- **[Charts](overlays/Charts/README.md)** draws all marks, axes and legends of iOS 16 to 18, with selection, scrolling and the plots of functions.
+  Charts in three dimensions are missing. The fixture CheckCharts covers it.
+- **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
+- **CheckUnavailable** checks BackgroundTasks, Sign in with Apple, CoreSpotlight and OSLog. The runner cannot
+  schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
+  as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
+  without a recorder. The archive format is local. The runner tracks consumed intervals without validating
+  log and name pairs. It does not support metadata messages or Instruments.
+  **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
+  system media picker, remote control service or payment authorization. Now Playing state is local to the app.
+- **[JavaScriptCore](javascriptcore/README.md)** is there with its Objective-C, Swift and C interfaces. `Intl`, `WebAssembly` and the names that `JSExportAs`
+  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes. Whole pages need the plugin `web`
+  ([more](webengine/README.md)). Without it there is no page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
+- **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
+  audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
+  time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state
+  is local. EQ defaults and limits are estimates. There is no device I/O, rendering, explicit start time, effects
+  processing or file decoding. CheckAudioMessages targets iOS 27 using the local compiler. Activating or
+  deactivating a session sends one typed message per transition on the main queue. That timing is a runner
+  choice. There are no system interruptions.
+
+## Work on it
+
+The [iOS guide](../../docs/ios.md#headless-testing-on-linux) covers benchmarks, parallel instances and screenshot tests.
+Pass `--junit build/results.xml` to `tests/run.py` for a CI report with one timed case per package and failure details.
+The arm64 workflow saves it as `ios-linux-results` alongside the screenshot artifact.
+```bash
+python3 build.py                      # host, frameworks, libc++, JavaScriptCore, Swift, apps; needs clang and lld 18, on any CPU; downloads 1.2 GB once
+./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
+./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
+python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
+python3 tests/swift_sdk.py            # the headers as Swift sees them
+python3 tests/symbols.py --fetch --only-missing Network  # compare Swift exports with the public documentation
+python3 tests/conformances.py         # the protocols of our Swift types against those in Apple's documentation; --fetch gets the pages once
+./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
+./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
+./run-dev.sh --exec python3 tests/suites.py              # the two themselves: that a failure is one, also before an expected crash
+python3 build.py cxx                  # one part, here libc++: downloads 155 MB once; $APKSIM_LLVM_TARBALL names a copy
+python3 build.py javascriptcore       # downloads 1 MB once; $APKSIM_QUICKJS_TARBALL names a copy
+python3 tests/host.py build && ./run-dev.sh --exec python3 tests/host.py run      # runtime, exceptions, GCD, C and C++ library
+./run-dev.sh --exec python3 tests/control.py                                       # `restart` and open connections
+python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py run  # what PLUGINS.md promises
+./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
+python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
+python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
+python3 tests/video.py                # the plugin `video`: damaged films with the sanitizers, and arm64's decoders against this machine's
+python3 tests/bonjour.py              # the services of runtime/bonjour.c, which one process rewrites while others look; the same
+python3 swift/check_swiftui.py        # the names that apps import of SwiftUI; tests/layouts.py compares its layouts with Xcode's
+SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on Linux itself, without the runner
+python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,
+                                      # and each header compiles alone
+```
+The symbol audit returns a nonzero status for new differences. The Network audit found 27 missing names among 515 documented
+Swift symbols, including QUIC, Wi-Fi Aware and connection reports. This measures a wider API surface than the apps exercise.
+All six Xcode builds of CheckNW pass. The separate SwiftUI import check resolved all 3,470 names used by the fixtures.
+
+On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
+under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.
+
+**What is slow, and what is done for nothing.** Two control commands say it. `counts` gives how often each kind of work was done since the start: SwiftUI's bodies,
+sizes, places, turns and questions for a preference; commits, layouts and displays of layers; texts laid out, symbols, pictures and catalogs decoded,
+blurs, frames. The same step twice, or a step that changes one word, and the difference tells what is repeated though nothing changed; it does not depend on
+the machine, so a check can ask for it (`app.counts()` in `apptest.py`; the page "Calm" of `CheckUIDraw`, `tests/native/Counts.swift`).
+`profile start [MS]` and `profile stop FILE` give where the main thread was, as folded stacks for a flame graph; a function of the app's is only `app` there.
+Under emulation what works on every pixel with floating-point numbers is dearest.
+
+A second `shot` of an unchanged screen reuses the last picture. With no stream, `settle` normally commits pending changes without painting.
+If an engine keeps presenting frames after the graphics wait, the runner compares rendered pixels. This lets an editor with a blinking caret
+settle between changes. `CheckEmbedder` exercises repeated IOSurface frames, and `CheckFlutter` covers typing in the actual engine.
+
+The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
+`tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
+and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and
+`scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py`, `crawl.py`, `bench.py`, `fleet.py` and `snapshot.py`.
+
+For untrusted published builds use `IMAGE=apksim-ios-dev python3 handoff/published-suite.py BUILD_DIR IPA_DIR NEW_RESULTS_DIR`.
+Build the Dockerfile's `dev` stage as that image first. Each IPA runs in its own offline container through `handoff/published-app.sh`.
+Use a dedicated build folder containing only the runner, libraries and trusted plugins. Pass `--plugin opengl` when needed.
+The suite records each SHA-256, exit status and output directory in `results.jsonl`. Treat logs and screenshots as untrusted.
+A screenshot and a clean exit establish launch only. `TMP_MB=1600` makes room for larger packages.
+
+`scripts/ios-linux-e2e-check.py RUNNER` without names also runs `apksim serve` with this runner, which needs `work/apksim.jar`
+and a JDK: by hand, before a change to `Serve*.java` or to the protocol.
+
+`python3 build.py thirdparty` fetches well-known Objective-C libraries (AFNetworking, SDWebImage, Masonry, FMDB,
+MBProgressHUD, CocoaLumberjack, Mantle, IQKeyboardManager, DZNEmptyDataSet, FDFullscreenPopGesture,
+FDTemplateLayoutCell, MJRefresh, SVProgressHUD, SDCycleScrollView, HMSegmentedControl, Toast, FSCalendar, iCarousel,
+PureLayout, SWRevealViewController, MMDrawerController, YYKit, TTTAttributedLabel, pop, Lottie 2.5.3, FLEX,
+ReactiveObjC, KVOController, JSONModel, MJExtension, SSZipArchive, GCDWebServer, CocoaAsyncSocket,
+WebViewJavascriptBridge) at fixed commits, compiles them unmodified and builds the apps of `thirdparty/apps/`:
+`Use<Library>` uses one or several as an app does, `Test<Library>` runs the library's own XCTest tests with
+`thirdparty/xctest/`, a small XCTest of ours. Its `check.py` says which tests fail here and why.
+
+A new test app is a folder in `apps/`: sources, `Info.plist`, `Resources/`, `check.py` (tests/apptest.py describes what it
+can do). For an app whose `main` returns by itself, `check.py` is only `EXITS = 0`. One that is about today or tomorrow says `TODAY = True`, and
+does not start just before midnight. Storyboards, nibs and `Assets.car`
+are written without Xcode by a `resources.py` in the app's folder, with `tests/tools/make_nib.py` and `make_car.py` (they
+describe how; `apps/CheckStoryboard`, `apps/CheckAssets`). `build.py` says which other files change the build.

@@ -35,7 +35,7 @@ When `APKSIM_STATE` (or `--state DIR`) is provided, the runner creates `<STATE>/
   device=<device name>
   owner=<owner label>
   platform=ios
-  backend=<coresim|uikitmac|mock>
+  backend=<coresim|uikitmac|linux|mock>
   bundleId=<CFBundleIdentifier>
   ```
 Remove `<STATE>/tmp/<PID>/` on clean exit.
@@ -57,8 +57,12 @@ Remove `<STATE>/tmp/<PID>/` on clean exit.
 - **Line framing:**
   - UTF-8, `\n`-terminated (strip optional `\r`).
   - Commands are whitespace-delimited tokens (except payload commands like `type TEXT`, `tap-text TEXT`, `clipboard set TEXT`, `quit WHY...` which take the remainder of the line).
+  - A path is the remainder of its line too (`shot`, `viewtree`, `export-data`, `import-data`, `pick`, `camera image`,
+    `network ca`), as the state folder of an installed release has a space in it (`~/Library/Application Support/apksim`).
   - **Every command produces exactly one `\n`-terminated reply line**, in strict FIFO order on pipelined connections. Any internal `\r`/`\n` in a reply MUST be collapsed to `; ` (`Control.oneLine`).
   - Errors reply `error: <reason>` and keep the connection open.
+  - A command line holds at most 256 KB (`APKSIM_MAX_LINE_LEN`). A longer one is dropped up to its newline and answered
+    `error: command line longer than 262144 bytes`; as a connection's first line it closes the connection without a reply.
   - Unknown commands reply `unknown command: <verb>`.
 
 ---
@@ -148,8 +152,12 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `stats` | `frames=<N> heapUsedMb=<N> footprintMb=<N> cpuMs=<N> pid=<PID> data=<DIR> width=<W> height=<H> platform=ios backend=<NAME> bundleId=<ID>` | `Session.onStats` parses `pid=` and `heapUsedMb=` from space-separated `key=value` pairs |
 | `display` | `<W>x<H> @<SCALE>x` | Current screen pixel dimensions and scale factor |
 | `redraw` | `ok` | Forces immediate capture/send for active `stream` subscribers |
-| `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations/runloop to quiet |
-| `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`) |
+| `settle [MAX_MS] [QUIET_MS] [HORIZON_MS]` | `settled` or `error: not settled ...` | Waits for animations and the run loop to settle. Linux waits for graphics work for half of `MAX_MS`, up to five seconds. After that, identical frames count as quiet. A resize or a changed pixel resets the wait. |
+| `restart [URL]` | `ok` | Relaunches the iOS app (optionally opening `URL`). Connections and streams stay open and the data slot, device settings and commands already sent are kept (not `animscale` and the clipboard): the Linux runner replaces its own process and hands them over (`apksim_server_handover`), and answers once the new one has drawn. `uikitmac` cannot, as the app shares its process: it answers an error (`crawl.py` then quits it and launches it again, with `--no-network` for a sweep's offline case) |
+| `counts` | `bodies=<N> measured=<N> placed=<N> turns=<N> preferences=<N> commits=<N> layouts=<N> displays=<N> texts=<N> symbols=<N> pictures=<N> catalogs=<N> blurs=<N> frames=<N>` | How often each kind of work was done since the start (`runtime/apx.h` says what each is). `linux` only |
+| `profile start [MS]`, `profile stop FILE` | `ok`, `ok <N> samples` | Where the main thread is every `MS` (10) milliseconds, as folded stacks for a flame graph; a function of the app's is only `app`. `linux` only |
+| `gaps` | `none`, or names joined with `; ` | What the app used and the runner does not implement. `linux` only |
+| `plugins` | `none`, or for each `id=ID capability=NAME form=library\|helper api=N open=yes\|no path=PATH`, joined with `; ` | The plugins that this launch was given, and whether the app has made use of one yet. `linux` only |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
 
 ### Input synthesis
@@ -162,9 +170,10 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `pinch CX CY FROM TO [MS]` | `ok` | Two-finger pinch centered at `(CX, CY)` |
 | `wheel X Y AMOUNT` | `ok` | Scroll/wheel gesture at `(X, Y)` |
 | `type TEXT` | `ok` | Types UTF-8 text into focused field (logged by length only) |
-| `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`, `DPAD_*`) |
-| `home` | `ok` | iOS Home button / gesture |
-| `lock` / `unlock` | `ok` | Lock/unlock screen |
+| `paste` | `ok` | Types the pasteboard's text into the focused field. `uikitmac` and `linux` |
+| `key NAME [COUNT] [ctrl\|shift\|alt\|meta]` | `ok` | Hardware key (`ENTER`, `DEL`, `TAB`, `ESCAPE`, `SPACE`, `A`..`Z`, `0`..`9`; `DPAD_*` on `coresim` only) |
+| `home` | `ok` | iOS Home button / gesture. A Mac app's window has no Home, so `uikitmac` tells the app only: `home`, `lock`, `unlock` and `resume` call the methods of the scene delegates (or the application delegate) and post the notifications, while the window stays visible and `applicationState` active |
+| `lock` / `unlock` | `ok` | Lock/unlock screen. On `coresim`, `unlock`, `home` and `resume` dismiss the lock screen, and answer an error when it stays |
 | `back` | `ok` | Best-effort iOS back-edge swipe (or `ok` no-op if unsupported) |
 | `resume` | `ok` | Bring app back to foreground |
 
@@ -173,35 +182,45 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 |---|---|---|
 | `shot [--display] FILE.png` | `ok` | Captures current screen as PNG to `FILE.png` (never exposed to browser tabs) |
 | `viewtree [FILE]` | `<tree>` or `ok, N lines in <PATH>` | Indented `UIWindow`/`UIView` or accessibility dump (`; `-joined inline; lines in `FILE`) |
-| `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `resId="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
+| `nodes [tree] [all] [ids]` | `<nodes>` | Accessibility nodes (`[l,t,r,b]`, `text="..."`, `desc="..."`, `id="..."`, `role="..."`, `actions="..."`; `nodes tree` separates records with `\x1e`) |
+| `activity` | `<CLASS>` or `none` | Class of the view controller on top (presented, navigation top, selected tab); `none` without a window. `crawl.py` makes its screen ids from it. `coresim` asks its injected shim: `none` once the app has ended, `unknown command: activity` when the app runs and the shim does not answer |
 | `tap-text TEXT` | `tapped X,Y` or `not found: TEXT` | Finds first matching node and taps its center |
 
 ### Device, simulator & network controls
 | Command | Reply | Notes |
 |---|---|---|
 | `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
-| `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR` |
-| `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York` |
+| `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. Flutter's do so from the first `nodes`, `viewtree` or `tap-text` on, without this command: the first of them waits for it, 5 s at most. On the Linux runner for iOS only |
+| `fontscale NUMBER` | `ok` | Linux maps a positive multiplier of 17-point Body to the nearest Dynamic Type category. Read it back with `text-size`. The shared device aliases `phone` and `tablet` select iPhone 16 and iPad. |
+| `diff GOLDEN ACTUAL [MAP [DELTA]]` | `size WxH pixels=N total=N maxDelta=N changed=N` | Linux compares two PNGs up to 8192 pixels per side in RGBA. A pixel counts if any channel differs by more than DELTA (0–255, default 0). The optional PNG map shows those in red and smaller changes in amber. A size mismatch reports both sizes and no map. |
+| `text-size [SIZE]` | `ok` (or the size) | The user's text size (Dynamic Type), by the names of `simctl ui DEVICE content_size`: `large` is the default, `accessibility-extra-extra-extra-large` the largest. On the Linux runner for iOS only |
+| `locale LOCALE` | `ok` | e.g. `en-US`, `fr-FR`: the language and the region's formats. An app reads them when it starts: on `coresim` with `restart`, on `uikitmac` with the next launch on the same data slot |
+| `timezone [ZONE]` | `ok` (or current IANA zone) | e.g. `America/New_York`. On `coresim` an app gets its zone when it starts (`TZ` in its environment): while it runs the reply is an error and `restart` applies the change |
 | `location LAT LNG\|none` | `ok` | Simulated GPS coordinates |
-| `open URL` | `ok` | Opens deep link / universal link in the running app |
-| `permission allow\|deny\|grant NAME\|revoke NAME\|reset` | `ok` | App privacy permissions (`camera`, `photos`, `location`, `notifications`, etc.) |
-| `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation |
+| `open URL` | `ok` | Opens deep link / universal link in the running app. `uikitmac` hands it to the app's scene delegate, else to its application delegate, and answers an error when neither takes it; it never leaves it to macOS, which would open a browser or another app |
+| `intent [list]`, `intent NAME [KEY=VALUE ...]`, `intent result` | names \| `started` \| how it went | Only the Linux runner, for an app with App Intents: lists the app's intents, runs one with values for its parameters (what is missing is asked for on the screen), and says `none`, `running`, `ok ...` or `failed: ...` |
+| `control [list]`, `control KIND [on\|off]`, `control page [off]`, `control result` | kinds \| `started` \| `ok` \| how it went | Only the Linux runner, for an app with WidgetKit's controls in its own program: lists them, presses one, shows them all on a page |
+| `permission allow\|deny\|grant NAME\|revoke NAME\|reset [NAME]` | `ok` | App privacy permissions. `uikitmac`: `location`, `camera`, `microphone`, `notifications` or `all`, any other name is an error; `coresim`: the names `simctl privacy` has; the Linux runner: also `photos`, `contacts`, `calendar`, `reminders`, `tracking`, `motion`, `speech`, `local-network`, `health`, `home`, and `photos-add` and `calendar-add` for the right to add only |
+| `biometrics enroll\|unenroll\|match\|nomatch\|cancel` | `ok` | Face ID / Touch ID simulation. `cancel` is an error on `coresim`: a simulator has a match and a non-match only |
+| `bluetooth on\|off\|unauthorized\|unsupported\|status` (`ble`), `push JSON\|KEY=VALUE\|TITLE BODY`, `pick FILE\|cancel`, `camera pattern\|image PATH\|off\|status`, `sensor accel\|gyro\|steps\|shake`, `health steps\|heart-rate\|energy\|distance\|grant\|deny` | `ok`, the status or `error: ...` | `uikitmac` only (ios.md, "service hooks"), but for `health`, which the Linux runner has too |
+| `media [N] state\|play\|pause\|seek SECONDS\|volume 0..1\|mute on\|mute off` | `N paused\|waiting\|playing PLACE/LENGTH rate R FILE` or `error: ...` | Linux runner: the app's `AVPlayer`s. `media` alone lists all, separated by `; `. Without a number the others act on the one that was started last. The app sees a change of rate or a seek as if it had asked for it, so `media pause` and `media seek 3.5` make a screenshot of a film repeatable |
+| `health status\|add TYPE VALUE [UNIT] [START [END]]\|workout ACTIVITY START END [KCAL [METERS]]\|set NAME VALUE\|clear` | `ok`, the status or `error: ...` | Samples in the Health store of the Linux runner, beside the shortcuts above, e.g. `health add SleepAnalysis 3 -28800 0`: types by their documented names, dates as ISO 8601 or seconds from now. `--health` takes the same at launch |
 | `clipboard [set TEXT]` | `ok` or `<text>` | Reads or sets `UIPasteboard` (single-line sanitized) |
-| `rotate left\|right\|portrait\|landscape` | `ok` | Device orientation |
-| `device NAME\|WxH[@SCALE]` | `ok` | Device size/profile |
-| `size WxH` | `ok` | Display size in points |
+| `rotate left\|right\|portrait\|landscape` | `ok` or `error: ...` | Device orientation. `coresim` cannot rotate its simulator: only `portrait` is `ok` there |
+| `device NAME\|WxH[@SCALE]` | `ok` or `error: ...` | Device size/profile, on `uikitmac`. A simulator is the device it was launched as: `coresim` answers `ok` to that one's name and to the name it was asked for (`iphone-se`), and an error to any other (`--ios-device` chooses it) |
+| `size WxH` | `ok` or `error: ...` | Display size in points, on `uikitmac`; `coresim` answers an error |
 | `window front\|hide\|show\|background\|minimize` | `ok` or `error: ...` | Window visibility (`beam` detach uses `window front`) |
 | `maxfps N` | `ok` | Cap capture/stream rate (`1..120`) |
 | `vsync PERIOD_US SHIFT_US\|off` | `ok` | Remote display pacing hint |
-| `animscale N` | `ok` | Animation speed scale |
+| `animscale N` | `ok` | Animation speed scale, `0` for (nearly) none. It is set on the app's windows of the moment: not on one opened later, nor after `restart`. On `coresim` the injected shim sets it, and the reply is an error when that does not answer |
 | `logcat on\|off` | `ok` | Streams app logs (`NSLog`/unified log) to stderr |
-| `network [online\|offline\|3g\|lossy\|latency MS\|bandwidth KBPS\|failures\|status\|...]` | `ok` or status | Managed by `StandaloneProxy` when configured, else runner-local |
+| `network [status\|online\|offline\|proxy HOST:PORT\|proxy off]` | `ok`, the status or `error: ...` | What a runner applies itself. The conditions (`3g`, `lossy`, `latency MS`, `bandwidth KBPS`, `failures`, ...) are `StandaloneProxy`'s: `apksim serve` hands every `network` command to it when a session has one, and a runner answers an error to them. On `coresim`, `offline` and `proxy` need the hooks an app gets at launch when a network option is given; without them the reply is an error and `restart` applies the change |
 
 ### Container data handoff (server / beam / CLI only — never allowed from browser tabs)
 | Command | Reply | Notes |
 |---|---|---|
 | `export-data PATH` | `ok <BYTES>` | Packs the app's data container (`Documents/`, `Library/` excluding transient caches, `tmp/`) into a ZIP archive at `PATH` (atomic temp-file write + rename; omits symlinks escaping container) |
-| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), clears old container files, and unpacks `PATH` into the app's data container |
+| `import-data PATH` | `ok` | Validates ZIP entries against zip-slip (`..`, absolute paths, symlink escapes), and replaces the app's `Documents/`, `Library/` and `tmp/` with those in `PATH`; an archive with none of the three at its top is refused. They are copied in full first and then swapped by rename: after an `error: ...` the app has its old data. `coresim` ends the app before it and launches it after. `uikitmac` replaces the folders under the running app, which keeps what it has read and the files it has open: quit it, then launch it again on the same data slot. The Linux runner replaces them under the running app too, and what its frameworks keep in memory with them: user defaults, cookies, the keychain, permissions and notifications (`tell_stores` in `runtime/main.c`). What the app itself has read, it keeps until `restart`. `serve` sends none to a runner that started its app in the slot the data is in |
 
 ---
 
@@ -218,21 +237,29 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 |---|---|---|---|
 | `--ios-backend` | `auto\|coresim\|uikitmac` | `auto` | Backend selection: `auto` inspects Mach-O (`simulator` → `coresim`, unencrypted arm64 `device` on Apple Silicon → `uikitmac`) |
 | `--ios-profile` | `diet\|full` | `diet` | CoreSimulator daemon profile (`diet` boots out non-essential `launchd_sim` daemons; `full` keeps all daemons; no-op for `uikitmac`) |
-| `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`) |
+| `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`). `coresim` takes the newest device type that has every word of the name (`iphone-pro`, `ipad-mini`), and warns when none has |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy endpoint from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
+| `--plugin` | `ID\|DIR` | *(none)* | Repeatable, `linux` only: a trusted local plugin (`experimental/ios-linux-macho/PLUGINS.md`). Passed on to `APKSIM_IOS_RUNNER` in order, a relative folder made absolute; refused with 2 in a beamed instance, for the Mac's runners and in saved options, and `serve`, beam and `mcp.py` do not take it from a page or a model |
 
 ### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
 `apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:
-- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux CI with `scripts/ios_mock_runner.py`).
+- If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux: `experimental/ios-linux-macho`'s `apksim-ios-linux`, which runs unencrypted arm64 device builds in Objective-C or Swift, or `scripts/ios_mock_runner.py`).
 - Else on **macOS (`Darwin`)**:
   - `coresim` → `exec "$ROOT/work/runtime/apksim-ios-coresim" <args...> <TARGET>`
   - `uikitmac` → `exec "$ROOT/work/runtime/apksim-ios-uikitmac" <args...> <TARGET>`
   - If the binary is missing, exit `2` telling the user to run `scripts/build-native.sh`.
 - Else on **Linux** (and `APKSIM_IOS_RUNNER` unset):
-  - Exit `2` with an actionable message explaining that iOS app execution requires macOS (CoreSimulator for simulator builds, Apple Silicon macOS for unencrypted arm64 `.ipa` builds), while `apksim compat <target>` works on Linux and `apksim serve` + `apksim beam` streams from a Mac.
+  - Exit `2` with an actionable message explaining that iOS apps run on macOS (CoreSimulator for simulator builds, Apple Silicon macOS for unencrypted arm64 `.ipa` builds) or, as unencrypted arm64 builds, with `APKSIM_IOS_RUNNER` on arm64 Linux, while `apksim compat <target>` works on Linux and `apksim serve` + `apksim beam` streams from a Mac.
+
+The launcher forwards explicit `--audio on|mute|off` to a configured `APKSIM_IOS_RUNNER`. On Linux, only `on` opens ALSA.
+The worker resamples the first enabled audio track at each start, seek or rate change and reads the player's current gain for every buffer.
 
 Arguments passed to the runner include `--state "$STATE"`, any parsed `--ios-*` flags, and any applicable common launch flags (`--control`, `--control-bind`, `--control-token-file`, `--headless`, `--window`, `--fresh`, `--data-slots`, `--device`, `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`, `--no-network`, `--timeout`, `--shot`, `--exit-after-first-frame`), followed by the resolved bundle path `<TARGET>`.
+
+`uikitmac` has these from `docs/exit-statuses.md`, each with its `[apksim] exit N: REASON` line: `--timeout SEC` ends the run with 124, counted from the runner's start and enforced by the launcher, whatever the app is doing; `--exit-after-first-frame` ends it with 1 when there was no window within 15 s or `--shot` could not be saved; 2 when the control server cannot start; 130 when the launcher was killed.
+
+`--data-slots NAME` runs the app on `STATE/cache/data/<bundle id>/NAME-N`, the first one that no running instance has, as for Android (`uikitmac` and `linux`; a value with a `/` is a folder that holds `<bundle id>`). The launcher and the app keep a `flock` on its `.lock`. `serve` and `mcp.py --fresh` depend on it: a runner that ignored the option would empty the data of the owner's own launches.
 
 ### Internal `uikitmac` shim environment variables
 Because the wrapped iOS binary parses its own `argv`, `apksim-ios-uikitmac` passes configuration to `libapksim_ios_shim.dylib` (loaded via `DYLD_INSERT_LIBRARIES`) through environment variables:

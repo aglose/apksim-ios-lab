@@ -1,0 +1,64 @@
+// What the smaller frameworks share: permission answers, files in the app's container, alerts of the system.
+#ifndef APX_SYSTEM_PRIVATE_H
+#define APX_SYSTEM_PRIVATE_H
+#import <UIKit/UIKit.h>
+#include <os/lock.h>
+#include "apx.h"
+#include "Foundation_Private.h"
+
+NSString *ApxAppName(void);  // as the system's alerts call the app
+NSString *ApxUsage(NSString *key);  // an Info.plist text such as NSCameraUsageDescription, or nil
+void ApxOnMain(void (^block)(void));  // always later, never at once
+
+// Runs the block on the main thread after that time, unless the token is given to ApxCancel first.
+id ApxAfter(double seconds, void (^block)(void));
+void ApxCancel(id token);  // any thread, any number of times, nil too
+
+// ---- Files ----
+// A property list in <container>/Library/.apksim, which goes away with the app's data.
+id ApxStoreRead(NSString *name);
+void ApxStoreWrite(NSString *name, id plist);  // nil removes it
+// For who keeps a store in memory, from a constructor: import-data puts other files there while it holds the lock, and
+// then calls `load`, still under the lock, to read them again.
+void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void));
+
+// ---- Permissions ----
+// Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,
+// speech, local-network, health, home; photos-add and calendar-add for the right to add only. One with several questions calls them
+// "health/read/TYPE" and so on, and an answer for "health" is one for all of them. The answer: 0 not asked yet, -1 no, 1 yes, others as
+// the service defines them. The last of --permissions, a `permission` command and the user's choice in an alert counts.
+enum { ApxPermissionThisTime = 3 };  // yes, and the next launch asks again
+NSInteger ApxPermission(NSString *service);
+void ApxPermissionSet(NSString *service, NSInteger answer);
+void ApxPermissionSetAll(NSDictionary<NSString *, NSNumber *> *answers);
+void ApxPermissionApply(void);  // takes in what the parameter says, before another command replaces it
+// Asks if there is no answer yet. `done` runs on the main thread, later. Info.plist needs a text under usageKey (nil:
+// needs none); without it the app ends, as on a device.
+void ApxPermissionAsk(NSString *service, NSString *usageKey, NSString *title, NSString *message,
+                      NSArray<NSString *> *buttons, NSArray<NSNumber *> *answers, void (^done)(NSInteger answer));
+// The usual two buttons.
+void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *what, void (^done)(NSInteger answer));
+
+// ---- System windows ----
+// Above the app's own windows and never the key window. The app is inactive while a system alert is up.
+@interface ApxSystemWindow : UIWindow
+@end
+void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *buttons, void (^done)(NSInteger index));
+
+// Fills the view of a controller that stands for a part of the system: a bar with a title and a button on the left, and
+// below it `content`, or a text in the middle.
+void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
+                    void (^press)(void));
+@class WKWebView;
+// A page as Safari shows it to an app (WebKit/WebEngine.m): the app's own web views and Safari know nothing of each other's cookies. `alone`: nor the last such page.
+WKWebView *ApxBrowserView(CGRect frame, BOOL alone);
+// Dismisses it if it is presented.
+void ApxDismiss(UIViewController *vc);
+
+char *ApxHealthCommand(const char *arguments);  // the reply of the control command `health` (HealthKit/HKStore.m)
+char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
+void ApxHealthBegin(void);  // does what --health says, once; before anything that the option could change is looked at
+
+// Calls `changed` on the main thread when a launch parameter gets another value through a control command.
+void ApxParameterObserve(NSString *key, void (^changed)(void));
+#endif

@@ -856,6 +856,12 @@ static inline NSRange NSMakeRange(NSUInteger loc, NSUInteger len) {
     NSRange r = {loc, len};
     return r;
 }
+static inline NSUInteger NSMaxRange(NSRange range) { return range.location + range.length; }
+
+typedef NS_OPTIONS(NSUInteger, NSSortOptions) {
+    NSSortConcurrent = (1UL << 0),
+    NSSortStable = (1UL << 4)
+};
 
 typedef NS_ENUM(NSInteger, NSComparisonResult) {
     NSOrderedAscending = -1L,
@@ -1005,10 +1011,15 @@ __attribute__((objc_root_class))
 - (NSEnumerator<ObjectType> *)objectEnumerator;
 - (NSEnumerator<ObjectType> *)reverseObjectEnumerator;
 - (NSArray<ObjectType> *)sortedArrayUsingComparator:(NSComparisonResult (^)(ObjectType obj1, ObjectType obj2))cmptr;
+- (NSArray<ObjectType> *)sortedArrayWithOptions:(NSSortOptions)opts usingComparator:(NSComparisonResult (^)(ObjectType obj1, ObjectType obj2))cmptr;
 - (NSArray<ObjectType> *)arrayByAddingObject:(ObjectType)anObject;
 - (NSArray<ObjectType> *)arrayByAddingObjectsFromArray:(NSArray<ObjectType> *)otherArray;
 - (NSArray<ObjectType> *)subarrayWithRange:(NSRange)range;
 - (NSString *)componentsJoinedByString:(NSString *)separator;
+@end
+
+@interface NSEnumerator<ObjectType> (NSExtendedEnumerator)
+@property (readonly, copy) NSArray<ObjectType> *allObjects;
 @end
 
 @interface NSMutableArray<ObjectType> : NSArray<ObjectType>
@@ -1042,10 +1053,18 @@ __attribute__((objc_root_class))
 - (void)removeAllObjects;
 @end
 
+typedef NS_OPTIONS(NSUInteger, NSPointerFunctionsOptions) {
+    NSPointerFunctionsStrongMemory = (0UL << 0),
+    NSPointerFunctionsObjectPersonality = (0UL << 8),
+    NSPointerFunctionsObjectPointerPersonality = (2UL << 8)
+};
+
 @interface NSHashTable<ObjectType> : NSObject <NSFastEnumeration>
 @property (readonly) NSUInteger count;
 @property (readonly, copy) NSArray<ObjectType> *allObjects;
 + (NSHashTable<ObjectType> *)weakObjectsHashTable;
+- (instancetype)initWithOptions:(NSPointerFunctionsOptions)options capacity:(NSUInteger)initialCapacity;
+- (BOOL)containsObject:(nullable ObjectType)anObject;
 - (void)addObject:(nullable ObjectType)object;
 - (void)removeObject:(nullable ObjectType)object;
 - (void)removeAllObjects;
@@ -1120,6 +1139,7 @@ extern NSString * const NSUserActivityTypeBrowsingWeb;
 - (BOOL)hasSuffix:(NSString *)str;
 - (BOOL)containsString:(NSString *)str;
 - (BOOL)localizedCaseInsensitiveContainsString:(NSString *)str;
+- (NSRange)rangeOfComposedCharacterSequenceAtIndex:(NSUInteger)index;
 - (NSRange)rangeOfString:(NSString *)searchString;
 - (NSRange)rangeOfString:(NSString *)searchString options:(NSStringCompareOptions)mask;
 - (NSString *)substringFromIndex:(NSUInteger)from;
@@ -1136,6 +1156,8 @@ extern NSString * const NSUserActivityTypeBrowsingWeb;
 - (NSArray<NSString *> *)componentsSeparatedByCharactersInSet:(NSCharacterSet *)separator;
 - (void)enumerateLinesUsingBlock:(void (^)(NSString *line, BOOL *stop))block;
 - (nullable NSData *)dataUsingEncoding:(NSStringEncoding)encoding;
+- (void)getCharacters:(unichar *)buffer range:(NSRange)range;
++ (instancetype)stringWithCharacters:(const unichar *)characters length:(NSUInteger)length;
 - (BOOL)writeToFile:(NSString *)path atomically:(BOOL)useAuxiliaryFile encoding:(NSStringEncoding)enc error:(NSError * _Nullable * _Nullable)error;
 @end
 
@@ -1153,6 +1175,7 @@ extern NSString * const NSUserActivityTypeBrowsingWeb;
 @property (class, readonly, copy) NSCharacterSet *newlineCharacterSet;
 @property (class, readonly, copy) NSCharacterSet *alphanumericCharacterSet;
 + (NSCharacterSet *)characterSetWithCharactersInString:(NSString *)aString;
+@property (readonly, copy) NSCharacterSet *invertedSet;
 @end
 
 @interface NSNumber : NSObject <NSCopying>
@@ -1378,6 +1401,8 @@ typedef NS_OPTIONS(uint64_t, NSActivityOptions) {
 - (void)setObject:(nullable id)value forKey:(NSString *)defaultName;
 - (void)removeObjectForKey:(NSString *)defaultName;
 - (BOOL)synchronize;
+- (void)setBool:(BOOL)value forKey:(NSString *)defaultName;
+- (BOOL)boolForKey:(NSString *)defaultName;
 @end
 
 @interface NSNotification : NSObject
@@ -1536,6 +1561,12 @@ typedef struct CGSize CGSize;
 struct CGRect { CGPoint origin; CGSize size; };
 typedef struct CGRect CGRect;
 
+typedef struct CGAffineTransform { CGFloat a, b, c, d, tx, ty; } CGAffineTransform;
+static inline CGAffineTransform CGAffineTransformMake(CGFloat a, CGFloat b, CGFloat c, CGFloat d, CGFloat tx, CGFloat ty) {
+    CGAffineTransform t = {a, b, c, d, tx, ty};
+    return t;
+}
+
 extern const CGPoint CGPointZero;
 extern const CGSize CGSizeZero;
 extern const CGRect CGRectZero;
@@ -1558,6 +1589,7 @@ static inline bool CGRectContainsPoint(CGRect r, CGPoint p) {
     return p.x >= r.origin.x && p.x <= r.origin.x + r.size.width && p.y >= r.origin.y && p.y <= r.origin.y + r.size.height;
 }
 CGRect CGRectIntersection(CGRect r1, CGRect r2);
+CGRect CGRectUnion(CGRect r1, CGRect r2);
 bool CGRectIntersectsRect(CGRect r1, CGRect r2);
 
 typedef struct CGColorSpace *CGColorSpaceRef;
@@ -1615,6 +1647,8 @@ void CGContextSaveGState(CGContextRef c);
 void CGContextRestoreGState(CGContextRef c);
 void CGContextScaleCTM(CGContextRef c, CGFloat sx, CGFloat sy);
 void CGContextTranslateCTM(CGContextRef c, CGFloat tx, CGFloat ty);
+void CGContextConcatCTM(CGContextRef c, CGAffineTransform transform);
+void CGContextClipToRect(CGContextRef c, CGRect rect);
 void CGContextClearRect(CGContextRef c, CGRect rect);
 void CGContextSetRGBFillColor(CGContextRef c, CGFloat r, CGFloat g, CGFloat b, CGFloat a);
 void CGContextFillRect(CGContextRef c, CGRect rect);
@@ -1826,9 +1860,11 @@ CVPixelBufferPoolRef VTCompressionSessionGetPixelBufferPool(VTCompressionSession
 typedef struct __SecCertificate *SecCertificateRef;
 typedef struct __SecTrust *SecTrustRef;
 typedef struct __SecCode *SecStaticCodeRef;
+typedef struct __SecKey *SecKeyRef;
 typedef uint32_t SecCSFlags;
 enum {
     errSecSuccess = 0,
+    errSecIO = -36,
     errSecParam = -50,
     errSecDuplicateItem = -25299,
     errSecItemNotFound = -25300
@@ -1854,9 +1890,21 @@ extern const CFStringRef kSecAttrLabel;
 extern const CFStringRef kSecAttrApplicationTag;
 extern const CFStringRef kSecAttrGeneric;
 extern const CFStringRef kSecAttrAccessGroup;
+extern const CFStringRef kSecAttrSecurityDomain;
+extern const CFStringRef kSecAttrAuthenticationType;
+extern const CFStringRef kSecAttrApplicationLabel;
+extern const CFStringRef kSecAttrKeyClass;
+extern const CFStringRef kSecAttrKeyType;
+extern const CFStringRef kSecAttrKeySizeInBits;
+extern const CFStringRef kSecAttrSynchronizable;
+extern const CFStringRef kSecAttrSynchronizableAny;
 extern const CFStringRef kSecValueData;
+extern const CFStringRef kSecValueRef;
+extern const CFStringRef kSecValuePersistentRef;
 extern const CFStringRef kSecReturnData;
 extern const CFStringRef kSecReturnAttributes;
+extern const CFStringRef kSecReturnRef;
+extern const CFStringRef kSecReturnPersistentRef;
 extern const CFStringRef kSecMatchLimit;
 extern const CFStringRef kSecMatchLimitOne;
 extern const CFStringRef kSecMatchLimitAll;
@@ -1867,6 +1915,10 @@ OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean anchorCert
 bool SecTrustEvaluateWithError(SecTrustRef trust, CFErrorRef *error);
 OSStatus SecStaticCodeCreateWithPath(CFURLRef path, SecCSFlags flags, SecStaticCodeRef *staticCode);
 OSStatus SecCodeCopySigningInformation(SecStaticCodeRef code, SecCSFlags flags, CFDictionaryRef *information);
+CFTypeID SecKeyGetTypeID(void);
+SecKeyRef SecKeyCreateWithData(CFDataRef keyData, CFDictionaryRef attributes, CFErrorRef *error);
+CFDataRef SecKeyCopyExternalRepresentation(SecKeyRef key, CFErrorRef *error);
+CFDictionaryRef SecKeyCopyAttributes(SecKeyRef key);
 OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result);
 OSStatus SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result);
 OSStatus SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate);
@@ -1907,6 +1959,10 @@ static inline CAFrameRateRange CAFrameRateRangeMake(float minimum, float maximum
 - (void)renderInContext:(CGContextRef)ctx;
 - (nullable NSArray<NSString *> *)animationKeys;
 - (CGRect)convertRect:(CGRect)r fromLayer:(nullable CALayer *)l;
+- (CGPoint)convertPoint:(CGPoint)p fromLayer:(nullable CALayer *)l;
+@property CGFloat zPosition;
+@property BOOL masksToBounds;
+@property (getter=isOpaque) BOOL opaque;
 @end
 
 @interface CADisplayLink : NSObject
@@ -2001,7 +2057,8 @@ typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
     UIControlEventTouchUpInside = 1 << 6,
     UIControlEventValueChanged = 1 << 12,
     UIControlEventPrimaryActionTriggered = 1 << 13,
-    UIControlEventEditingChanged = 1 << 17
+    UIControlEventEditingChanged = 1 << 17,
+    UIControlEventEditingDidEndOnExit = 1 << 19
 };
 
 typedef NS_ENUM(NSInteger, UITouchPhase) {
@@ -2060,9 +2117,20 @@ typedef NS_ENUM(NSInteger, UIInterfaceOrientation) {
 - (void)deleteBackward;
 @end
 
+@interface UITextPosition : NSObject
+@end
+
+@interface UITextRange : NSObject
+@property (nonatomic, readonly) UITextPosition *start;
+@property (nonatomic, readonly) UITextPosition *end;
+@property (nonatomic, readonly, getter=isEmpty) BOOL empty;
+@end
+
 @protocol UITextInput <UIKeyInput>
 @optional
 @property (nullable, readwrite, copy) UITextRange *selectedTextRange;
+@property (nonatomic, readonly) UITextPosition *beginningOfDocument;
+- (NSInteger)offsetFromPosition:(UITextPosition *)from toPosition:(UITextPosition *)toPosition;
 - (nullable NSString *)textInRange:(UITextRange *)range;
 - (void)replaceRange:(UITextRange *)range withText:(NSString *)text;
 @end
@@ -2112,14 +2180,38 @@ typedef struct UIEdgeInsets {
 @protocol UIUserActivityRestoring <NSObject>
 @end
 
+@interface UISceneOpenURLOptions : NSObject
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly, nullable) NSString *sourceApplication;
+@property (nonatomic, readonly) BOOL openInPlace;
+@end
+
+@interface UIOpenURLContext : NSObject
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly, copy) NSURL *URL;
+@property (nonatomic, readonly, strong) UISceneOpenURLOptions *options;
+@end
+
 @protocol UISceneDelegate <NSObject>
 @optional
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity;
-- (void)scene:(UIScene *)scene openURLContexts:(NSSet *)URLContexts;
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts;
+- (void)sceneDidBecomeActive:(UIScene *)scene;
+- (void)sceneWillResignActive:(UIScene *)scene;
+- (void)sceneWillEnterForeground:(UIScene *)scene;
+- (void)sceneDidEnterBackground:(UIScene *)scene;
 @end
 
 @protocol UIApplicationDelegate <NSObject>
 @optional
+- (void)applicationDidBecomeActive:(UIApplication *)application;
+- (void)applicationWillResignActive:(UIApplication *)application;
+- (void)applicationWillEnterForeground:(UIApplication *)application;
+- (void)applicationDidEnterBackground:(UIApplication *)application;
+- (void)applicationProtectedDataWillBecomeUnavailable:(UIApplication *)application;
+- (void)applicationProtectedDataDidBecomeAvailable:(UIApplication *)application;
 - (BOOL)application:(UIApplication *)application openURL:(NSURL *)url options:(NSDictionary<NSString *, id> *)options;
 - (BOOL)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)userActivity restorationHandler:(void (^)(NSArray<id<UIUserActivityRestoring>> * _Nullable restorableObjects))restorationHandler;
 @end
@@ -2145,6 +2237,7 @@ typedef struct UIEdgeInsets {
 @property (nonatomic, getter=isHidden) BOOL hidden;
 @property (nonatomic) CGFloat alpha;
 @property (nonatomic, getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
+@property (nonatomic) BOOL clipsToBounds;
 @property (nonatomic, readonly, strong) CALayer *layer;
 @property (nonatomic, readonly, nullable) UIView *superview;
 @property (nonatomic, readonly, copy) NSArray<UIView *> *subviews;
@@ -2193,6 +2286,7 @@ typedef struct UIEdgeInsets {
 @property (nonatomic, readonly, nullable) UIView *viewIfLoaded;
 @property (nonatomic, copy, nullable) NSString *title;
 @property (nonatomic, readonly, nullable) UIViewController *presentedViewController;
+@property (nonatomic, readonly, nullable, weak) UIViewController *parentViewController;
 @property (nonatomic, readonly, nullable) UINavigationController *navigationController;
 @property (nonatomic, readonly) NSArray<UIViewController *> *childViewControllers;
 - (void)dismissViewControllerAnimated:(BOOL)flag completion:(void (^ _Nullable)(void))completion;
@@ -2241,6 +2335,12 @@ typedef struct UIEdgeInsets {
 @protocol UITextFieldDelegate <NSObject>
 @optional
 - (BOOL)textFieldShouldReturn:(UITextField *)textField;
+- (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string;
+@end
+
+@protocol UITextViewDelegate <NSObject>
+@optional
+- (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text;
 @end
 
 @interface UITextField : UIControl <UITextInput>
@@ -2411,6 +2511,9 @@ extern NSNotificationName const UIApplicationProtectedDataWillBecomeUnavailable;
 extern NSNotificationName const UIApplicationProtectedDataDidBecomeAvailable;
 extern NSNotificationName const UISceneWillConnectNotification;
 extern NSNotificationName const UISceneDidActivateNotification;
+extern NSNotificationName const UISceneWillDeactivateNotification;
+extern NSNotificationName const UISceneWillEnterForegroundNotification;
+extern NSNotificationName const UISceneDidEnterBackgroundNotification;
 extern NSNotificationName const UIWindowDidBecomeVisibleNotification;
 extern NSNotificationName const UIWindowDidBecomeKeyNotification;
 extern NSNotificationName const UITextFieldTextDidChangeNotification;
@@ -2486,7 +2589,8 @@ def parse_build_native_ios_targets() -> list[dict]:
             "frameworks": frameworks,
             "sources": sources,
             "target": target_m.group(1) if target_m else "arm64-apple-macos15.0",
-            "is_catalyst": ("macabi" in s or "simulator" in s),
+            "platform": "simulator" if "-simulator" in s else "catalyst" if "macabi" in s else "macos",
+            "defines": re.findall(r"\s(-D\w+(?:=\w+)?)", s),
         })
     return targets
 
@@ -2538,7 +2642,7 @@ def check_all_sources_in_build_native(targets: list[dict]) -> list[str]:
     actual = sorted(
         str(p.relative_to(REPO_ROOT))
         for p in NATIVE_IOS_DIR.rglob("*")
-        if p.suffix in {".c", ".m"} and not p.name.endswith("_test.c")
+        if p.suffix in {".c", ".m"} and not p.name.endswith(("_test.c", "_linux.c"))
     )
     errors = []
     for src in actual:
@@ -2547,13 +2651,28 @@ def check_all_sources_in_build_native(targets: list[dict]) -> list[str]:
     return errors
 
 
+def check_e2e_builds_the_same(targets: list[dict]) -> list[str]:
+    """ios-macos-e2e-check.py compiles the targets itself (no JDK, -Werror): the same sources as build-native.sh."""
+    text = (REPO_ROOT / "scripts" / "ios-macos-e2e-check.py").read_text(encoding="utf-8")
+    builds = {}
+    for block in re.findall(r'run\(\[\s*"clang",(.*?)\n    \]\)', text, re.S):
+        out = re.search(r'"-o", out_dir / "([^"]+)"', block)
+        if out:
+            builds[out.group(1)] = {f"native/ios/{d}/{f}" for d, f in re.findall(r'\b(\w+) / "([^"]+\.[cm])"', block)}
+    return [
+        f"scripts/ios-macos-e2e-check.py builds {t['name']} from other sources than build-native.sh: "
+        f"{sorted(builds.get(t['name'], set()) ^ set(t['sources']))}"
+        for t in targets if builds.get(t["name"]) != set(t["sources"])
+    ]
+
+
 def check_c_prototypes() -> list[str]:
     """Verifies every exported C function prototype in native/ios/**/*.h has a matching definition."""
     errors: list[str] = []
     header_files = sorted(NATIVE_IOS_DIR.rglob("*.h"))
     src_files = sorted(
         p for p in NATIVE_IOS_DIR.rglob("*")
-        if p.suffix in {".c", ".m"} and not p.name.endswith("_test.c")
+        if p.suffix in {".c", ".m"} and not p.name.endswith(("_test.c", "_linux.c"))
     )
 
     def clean_code(s: str) -> str:
@@ -2653,7 +2772,7 @@ def check_darwin_int64_format_traps() -> list[str]:
     """Detects `int64_t`/`uint64_t` passed to `%ld`/`%lu` without an explicit cast."""
     warnings: list[str] = []
     for p in sorted(NATIVE_IOS_DIR.rglob("*")):
-        if p.suffix not in {".c", ".m"} or p.name.endswith("_test.c"):
+        if p.suffix not in {".c", ".m"} or p.name.endswith(("_test.c", "_linux.c")):
             continue
         lines = p.read_text(encoding="utf-8").splitlines()
         for idx, line in enumerate(lines, 1):
@@ -2669,15 +2788,19 @@ def run_clang_checks(inc_dir: Path, fw_dir: Path, targets: list[dict], verbose: 
         return ["clang not found on PATH"]
 
     errors: list[str] = []
-    checked_pairs: set[tuple[str, bool]] = set()
+    symbols: dict[tuple[str, str], tuple[set[str], set[str]]] = {}  # (source, platform) -> defined, called
 
     for t in targets:
-        is_cat = t["is_catalyst"]
+        platform = t["platform"]
+        failed = len(errors)
+        defined: set[str] = set()
+        called: set[str] = set()
         for src in t["sources"]:
-            key = (src, is_cat)
-            if key in checked_pairs:
+            key = (src, platform)
+            if key in symbols:
+                defined |= symbols[key][0]
+                called |= symbols[key][1]
                 continue
-            checked_pairs.add(key)
 
             src_path = REPO_ROOT / src
             is_objc = src_path.suffix == ".m"
@@ -2698,10 +2821,12 @@ def run_clang_checks(inc_dir: Path, fw_dir: Path, targets: list[dict], verbose: 
                 cmd += ["-x", "c", "-std=gnu11"]
 
             cmd += [
-                "-fsyntax-only",
+                "-S", "-emit-llvm", "-O0", "-o", "-",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
+                # Newer clangs have this in -Wextra. Every method_setImplementation needs such a cast to and from IMP.
+                "-Wno-unknown-warning-option", "-Wno-cast-function-type-mismatch",
                 "-Wstrict-prototypes",
                 "-Wformat=2",
                 "-Wno-format-nonliteral",
@@ -2712,18 +2837,29 @@ def run_clang_checks(inc_dir: Path, fw_dir: Path, targets: list[dict], verbose: 
                 "-D__APPLE__=1",
                 "-DTARGET_OS_MAC=1",
             ]
-            if is_cat:
+            if platform == "simulator":
+                cmd += ["-DTARGET_OS_SIMULATOR=1", "-DTARGET_OS_MACCATALYST=0", "-DTARGET_OS_IPHONE=1", "-DTARGET_OS_OSX=0"]
+            elif platform == "catalyst":
                 cmd += ["-DTARGET_OS_MACCATALYST=1", "-DTARGET_OS_IPHONE=1", "-DTARGET_OS_OSX=0"]
             else:
                 cmd += ["-DTARGET_OS_OSX=1", "-DTARGET_OS_MACCATALYST=0", "-DTARGET_OS_IPHONE=0"]
 
+            cmd += t["defines"]
             cmd.append(str(src_path))
             proc = subprocess.run(cmd, capture_output=True, text=True)
-            tag = "catalyst" if is_cat else "macos"
             if proc.returncode != 0:
-                errors.append(f"=== {src} [{tag}] ===\n{proc.stderr.strip()}")
+                errors.append(f"=== {src} [{platform}] ===\n{proc.stderr.strip()}")
             elif verbose:
-                print(f"OK  {src} [{tag}]")
+                print(f"OK  {src} [{platform}]")
+            symbols[key] = (
+                set(re.findall(r"^define (?!internal ).*?@((?:apksim|sim)_\w+)\(", proc.stdout, re.M)),
+                set(re.findall(r"^declare .*?@((?:apksim|sim)_\w+)\(", proc.stdout, re.M)),
+            )
+            defined |= symbols[key][0]
+            called |= symbols[key][1]
+        # The link needs the Mac's SDK; a function of ours that no source of this target defines fails it all the same.
+        for name in sorted(called - defined) if len(errors) == failed else ():
+            errors.append(f"{t['name']}: `{name}` is called but no source of this target in build-native.sh defines it")
 
     return errors
 
@@ -2741,6 +2877,7 @@ def main() -> int:
     all_errors: list[str] = []
 
     all_errors.extend(check_all_sources_in_build_native(targets))
+    all_errors.extend(check_e2e_builds_the_same(targets))
     all_errors.extend(check_target_frameworks(targets))
     all_errors.extend(check_c_prototypes())
     all_errors.extend(check_darwin_int64_format_traps())

@@ -37,6 +37,11 @@ Compiled with `-fobjc-arc` and Mac Catalyst compatibility (`-target arm64-apple-
 - `ios_encoder.h` / `ios_encoder.m`: VideoToolbox H.264 encoder (adapting `native/h264enc.m` patterns with
   dynamic bitrate updates and forced keyframes), CoreGraphics/ImageIO JPEG and opaque RGB PNG encoders, and
   whole-factor BGRA downscaling (`apksim_scale_bgra`).
+- `ios_encoder_linux.c` (C, libc + libm + zlib): the same header without Apple's frameworks, for a runner built on
+  Linux: baseline JPEG, PNG and the downscale. It has no H.264, so `ios_protocol.c` answers every codec list with
+  `jpeg`. `build-native.sh` does not build it and `ios-native-syntax-check.py` leaves `*_linux.c` out.
+- `ios_protocol_test.c`, `ios_encoder_linux_test.c`: the C tests of the two, run by `run-quick-checks.py` and
+  `scripts/ios-encoder-linux-check.py`.
 - `ios_archive.h` / `ios_archive.m`: shell-free `posix_spawn` helper (`apksim_spawn_exec`), Mach-O inspector,
   `Info.plist` reader, zip-slip/symlink-safe extractor, and atomic container ZIP packer/unpacker for
   `export-data` / `import-data`.
@@ -49,7 +54,8 @@ SDK headers. All subprocess invocations (`xcrun simctl`) use explicit `posix_spa
 interpolation).
 
 - **Warm pool (`sim_pool.h/.m`):** Reuses a headless simulator under `<STATE>/ios/pool` without launching
-  `Simulator.app`, installs/launches the unpacked `.app`, and clears app data on `--fresh`.
+  `Simulator.app`, installs/launches the unpacked `.app`, and clears app data on `--fresh`. A run holds a `flock` on
+  `run-<udid>.lock` there for as long as it uses the simulator, so two runs never share one.
 - **Diet profile (`sim_diet.h/.m`, `--ios-profile diet` default):** Enumerates currently loaded `launchd_sim`
   jobs once via `simctl spawn <udid> launchctl list` and boots out matching non-essential daemons in parallel
   (non-fatal per daemon, version-tolerant):
@@ -72,28 +78,33 @@ interpolation).
 - **Framebuffer, input, accessibility & controls (`sim_capture`, `sim_input`, `sim_a11y`, `sim_controls`,
   `main.m`):**
   - Device selection (`sim_pool.m`) picks from the selected runtime's `supportedDeviceTypes` ranked by model
-    generation (Xcode 26 lists device types newest-first; picking the tail picked incompatible legacy models).
+    generation (Xcode 26 lists device types newest-first; picking the tail picked incompatible legacy models). A name
+    matches a type that has all its words (`iphone-pro`, `ipad-mini`), and plain `iphone` is the newest standard model.
   - Framebuffer capture probes `SimDeviceIO`'s `ioPorts` (port descriptor, descriptor `state`, consumer, and
     `SimDeviceFramebufferService`) for `IOSurface` (up to 60–120 fps), falling back automatically to
-    `simctl io <udid> screenshot` if Xcode's private display selectors differ.
+    `simctl io <udid> screenshot` if Xcode's private display selectors differ. `settle` then compares screenshots.
   - Touch (`tap`, `swipe`, `drag`, `pinch`) and keyboard (`type`, `key`, `home`, `lock`) dynamically resolve
     both legacy `SimDeviceLegacyHIDClient` and Xcode 26's Swift-mangled
     `SimulatorKit.SimDeviceLegacyHIDClient`, preferring SimulatorKit's `IndigoHIDMessageForMouseNSEvent`
     (target `0x32`) on Xcode 26 with a fallback to the 24-byte `mach_msg_header_t` + `0xa0`-byte
     `ApksimIndigoPayload` + 2-payload parent/child `ApksimIndigoTouchMessage` layout (guarded by
     `_Static_assert`).
-  - `nodes`, `viewtree`, and `tap-text` use the lightweight injected simulator helper dylib
+  - `nodes`, `viewtree`, `activity`, and `tap-text` use the lightweight injected simulator helper dylib
     (`work/runtime/libapksim_ios_sim_shim.dylib`, built from `sim_shim.m` + `shim_tree.m` + `shim_net.m` for
     `arm64-apple-ios15.0-simulator` and loaded via `SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`) for full live UIKit,
     SwiftUI (`accessibilityElements` + `accessibilityActivate`), and Compose accessibility trees plus 100%
     `--ios-net-proxy` interception (including `127.0.0.1` loopback URLs), falling back automatically to
-    `AXPTranslator` (`dlopen`) when injection is unavailable.
+    `AXPTranslator` (`dlopen`) when injection is unavailable (`activity` has no such fallback).
   - Controls drive `simctl` (`ui appearance`, `privacy` granting `location` + `location-always` alongside
     `all`, `location`, `biometrics`, `openurl`, `pbcopy`/`pbpaste`, `keychain add-root-cert` for
     `--ios-ca-cert`, `get_app_container` for `export-data`/`import-data`, `spawn log stream` for `logcat`).
     `sim_controls_apply_initial()` runs after `sim_pool_install_app()` and **before** `sim_pool_launch_app()`
     so initial permissions, GPS location, biometrics enrollment, appearance, locale, and timezone are active
-    before the app's first frame.
+    before the app's first frame. A simulator has no time zone of its own: the zone is `SIMCTL_CHILD_TZ` at each launch.
+  - No mechanism is known here for `rotate` to landscape and `biometrics cancel`, so both answer an error.
+  - At exit `apksim_server_destroy()` waits 4 s for commands that are still running. When it returns false one still
+    uses the controls, the capture and the pool: `main.m` stops `logcat` and the app and calls `_exit()` with the run's
+    status instead of freeing them.
 
 ## Single-process UIKitForMac (`native/ios/uikitmac/`)
 Builds `work/runtime/apksim-ios-uikitmac` (macOS arm64 launcher) and `work/runtime/libapksim_ios_shim.dylib`
@@ -102,17 +113,22 @@ bundles on Apple Silicon Macs:
 
 - **Wrapper & cache (`wrapper.h/.m`):** Unpacks the `.ipa` via `ios_archive` (with zip-slip protection),
   creates the macOS iOS-on-Mac `Wrapper/<Name>.app` bundle and `WrappedBundle` symlink inside the app's cache
-  slot keyed by a deterministic input stamp (`v2`).
+  slot keyed by a deterministic input stamp (`v3`: a file's size, times and inode; for an `.app` folder every file's
+  path, size, time and mode, so a changed resource or framework is noticed). One launch of an app prepares at a time
+  (`.prepare.lock`), and the launcher and the app hold a `flock` on the bundle and on the data folder they run from: a
+  different build launched meanwhile gets `bundle-1`, and a second instance `data-1`, instead of replacing what a
+  running app reads. A launch removes what a killed one left half prepared.
 - **Mach-O platform rewrite, entitlement sanitization & signing (`codesign.h/.m`):** Reads existing
   entitlements via `Security.framework` (`SecStaticCodeCreateWithPath`), strips restricted entitlements that
-  fail ad-hoc signing (`aps-environment`, `com.apple.developer.associated-domains`,
-  `com.apple.developer.icloud-*`, foreign `keychain-access-groups`, `application-identifier`), injects
+  fail ad-hoc signing (`aps-environment`, every `com.apple.developer.*` and `com.apple.private.*`, foreign
+  `keychain-access-groups`, `application-identifier`), injects
   `com.apple.security.get-task-allow`, `com.apple.security.cs.disable-library-validation`, and
   `com.apple.security.cs.allow-dyld-environment-variables`, rewrites `LC_BUILD_VERSION` `PLATFORM_IOS` (2)
   slices to `PLATFORM_MACCATALYST` (6) across all Mach-O files in the wrapped copy (with `/usr/bin/vtool`
   fallback for legacy `LC_VERSION_MIN_IPHONEOS` binaries) so SIP-enabled Apple Silicon macOS executes ad-hoc
   binaries without AMFI `SIGKILL` (exit 137) and matches `libapksim_ios_shim.dylib`'s Catalyst ABI, and
   ad-hoc signs embedded frameworks, plugins, and the app bundle bottom-up via `posix_spawn("/usr/bin/codesign", ...)`.
+  A main executable that could not be rewritten (no `vtool`) fails the launch; it would be killed without a word.
 - **Direct launch (`launcher.m`):** Verifies Apple Silicon macOS host, passes configuration via `APKSIM_IOS_*`
   environment variables (`APKSIM_IOS_SHIM=1`, `APKSIM_IOS_CONTROL`, `APKSIM_IOS_NET_PROXY`,
   `APKSIM_IOS_CA_CERT`, etc.) and `DYLD_INSERT_LIBRARIES=<runtime>/libapksim_ios_shim.dylib`, forwards stderr
@@ -153,9 +169,13 @@ bundles on Apple Silicon Macs:
     `APKSIM_IOS_CA_CERT` via `SecTrustSetAnchorCertificates`.
   - `shim_controls.m`: handles `appearance` (`overrideUserInterfaceStyle`), `open URL`, `clipboard`
     (`UIPasteboard`), `device`/`size`/`rotate`, `logcat`, `export-data`/`import-data`, `settle`, and `stats`
-    (real Mach `task_vm_info` `phys_footprint`). Interposes `SecItemAdd`/`CopyMatching`/`Update`/`Delete` into
-    a per-slot `0600` `Library/apksim-keychain.plist` (eliminating `-34018` missing-entitlement failures on
-    ad-hoc Catalyst apps while persisting across `export-data`/`import-data`). Installs pure-ObjC-runtime
+    (real Mach `task_vm_info` `phys_footprint`). `open` calls the scene delegate's `scene:openURLContexts:`, else the
+    application delegate; `home`, `lock` and `resume` call the delegates' lifecycle methods and post the notifications,
+    while UIKit's own state stays active. stderr goes through a pipe that a thread filters for `logcat`: a handler for
+    `SIGABRT`, `SIGTRAP` and `SIGILL`, where the app has none, writes the rest of it out before the process dies.
+    Interposes `SecItemAdd`/`CopyMatching`/`Update`/`Delete` into a per-slot `0600` `Library/apksim-keychain.plist`
+    (eliminating `-34018` missing-entitlement failures on ad-hoc Catalyst apps while persisting across
+    `export-data`/`import-data`). Installs pure-ObjC-runtime
     service hooks (via `NSClassFromString`, zero extra `-framework` link deps) for:
     - **CoreLocation (`CLLocationManager`):** `--location` and `location LAT LNG` deliver simulated GPS updates
       and authorization status without macOS TCC denial.
@@ -171,10 +191,29 @@ bundles on Apple Silicon Macs:
       (`NSItemProvider` + `PHPickerResult`) without blocking on macOS modals, and drive live 15 fps synthetic
       `CVPixelBuffer`/`CMSampleBuffer` frames into `AVCaptureSession` (`AVCaptureVideoDataOutput`) and
       `AVCaptureVideoPreviewLayer`.
-    - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|mag|steps|shake`
+    - **CoreMotion & Pedometer (`CMMotionManager`, `CMPedometer`):** `sensor accel|gyro|steps|shake`
       delivers live sensor samples and `UIEventSubtypeMotionShake`.
     - **HealthKit (`HKHealthStore`):** enables `+isHealthDataAvailable`, authorization, and
       `HKStatisticsQuery`/`HKSampleQuery` backed by `health steps|heart-rate|energy|distance|grant|deny`.
+
+## iOS apps on Linux (`experimental/ios-linux-macho`)
+It runs unencrypted arm64 device builds in Objective-C or Swift, with UIKit or SwiftUI. Its README has use, layout and tests,
+`swift/SwiftUI/DESIGN.md` how SwiftUI is made and what of it is missing; this is what a session changing something near it needs to know.
+- It speaks `ios-protocol.md` through the same `native/ios/common/ios_protocol.c` as the Mac runners (`backend=linux`), so
+  a change there needs `ios_protocol_test.c`, and on Linux `tests/host.py` and `tests/control.py`.
+- `APKSIM_IOS_RUNNER=.../apksim-ios-linux` puts it behind the launcher, `serve`, `mcp.py` and `crawl.py`;
+  `scripts/ios-linux-e2e-check.py RUNNER` checks those with the two fixtures. The launcher never picks it by itself.
+- `restart` replaces the process (`execve`): `apksim_server_handover()` stops each connection at the end of a line or
+  frame, their sockets stay open across the exec, and `$APKSIM_RESUME` names a file with the device's state, the data
+  slot's lock and those sockets. The process id stays, so `docker run` and `serve` see no exit. The new process answers the
+  `restart` line once it has drawn. `tests/control.py` holds pipelined lines, streams, tokens and the slot lock to that.
+- Everything missing goes through `apx_gap()`; a test app fails on any gap its `check.py` does not list. Do not stub a
+  method silently.
+- Private methods of public classes start with `_apx`: an app's subclass or category with the same selector replaces them.
+- Checks, all in `tests/`: `host.py` and `control.py` (the host), `run.py` (every app), `monkey.py` (random input), `loader.py` and
+  `resources.py` (damaged files), `websocket.py` (damaged frames), `bonjour.py` (services that change while others look), `headers.py` and `swift_sdk.py` (the headers), `layouts.py` (SwiftUI's layouts against an app from
+  Xcode). `.github/workflows/ios-linux-macho.yml` runs the first eight, and `headers.py` as part of the image;
+  `ios-swift-fixtures.yml` has Xcode build the apps of `swift/fixtures/`.
 
 ## Standalone network proxy (`dev.apksim.net.StandaloneProxy`)
 Unlike `dev.apksim.net.Net` (static per-JVM state for Android instances), each `StandaloneProxy` owns isolated
@@ -198,7 +237,16 @@ routes `network ...` commands to it.
   `--control` + binary `stream` wire protocol (standards-compliant baseline JFIF JPEG + RGB PNG encoders,
   optional synthetic Annex B H.264 + flag-2 PNG still mode via `APKSIM_IOS_MOCK_CODEC=h264`, HTTP/CSRF guard,
   `--control-token-file` auth, `netprobe` proxy verification, container `export-data`/`import-data` with
-  zip-slip validation).
+  zip-slip validation). `APKSIM_IOS_MOCK_NATIVE=1` makes it answer as the native runners do: `unknown command: X` for
+  the Android-only verbs they lack (`config`, `clock`, `a11y`, `rec` and others), and a view controller's class for
+  `activity`.
+- `scripts/ios_archive.py`: the launcher's and `apksim compat`'s parser. A password, an unknown ZIP version or method,
+  a bad stream, or an entry over its limit (4 MiB for a plist, 4 KiB for a symlink, 1 GiB for the executable) is one
+  line on standard error and exit 2.
+- `apksim` (the launcher): options that only the Android runtime has are named on standard error and left out;
+  `--instrument` and `--network record|replay` are refused with exit 2, as nothing would run or be recorded.
+- `scripts/mcp.py`: a clickable node and a plain text with the same label inside it (a `UIButton` and its label) are one
+  node, or `tap "Increment"` would be ambiguous.
 - `scripts/ctl.py`, `scripts/mcp.py`, `scripts/crawl.py`: lightweight updates to read `launch.info` iOS fields
   (`platform`, `backend`, `bundleId`), accept `.app` directory bundles alongside files, fall back to `display`
   when `config` lacks `mBounds`, allow `--ios-backend`/`--ios-profile`/`--ios-device` and `biometrics` in MCP,
@@ -239,9 +287,23 @@ routes `network ...` commands to it.
     - **Live Chrome `apksim serve` (Linux) → `apksim beam` (macOS):** verified end-to-end on Linux with mock
       runner + headless Chrome; physical MacBook Chrome Beam smoke check still optional.
 - **Checked on Linux (x86_64 devbox, OpenJDK 25):**
-  - `scripts/ios-native-syntax-check.py`: all 19 `native/ios/` files / 22 macOS + Mac Catalyst units pass
-    `clang -fobjc-arc -Wall -Wextra -Werror` against mock Apple SDK headers + 1:1 C prototype & framework audit.
+  - `scripts/ios-native-syntax-check.py`: all 20 `native/ios/` files / 25 macOS, Mac Catalyst and simulator units (each
+    with its target's own `-D` flags) pass `clang -fobjc-arc -Wall -Wextra -Werror` against mock Apple SDK headers + 1:1 C
+    prototype & framework audit, a list of functions a target calls and does not define, and a comparison of the sources
+    that `ios-macos-e2e-check.py` compiles with those of `build-native.sh`.
   - `native/ios/common/ios_protocol_test.c`: 8/8 pass under `clang -O2 -Werror` and `gcc -fsanitize=address,undefined`.
+  - `scripts/ios-encoder-linux-check.py`: decodes what `ios_encoder_linux.c` encodes and runs `ios_protocol.c` over it,
+    under the address and undefined sanitizers.
+  - `scripts/ios-shim-logic-check.py`: `shim_input.m` and `shim_tree.m` run against `scripts/ios-shim-logic/` (the UIKit
+    they use, small, on GNUstep Base), their replies read with `crawl.py`'s and `mcp.py`'s parsers; from
+    `shim_capture.m` the frame hash and the wide pixel formats. Capture and the private touch SPI need a Mac.
+  - `scripts/ios-archive-check.py`: `ios_archive.m` without its `Info.plist` reader, with the real `unzip` and `zip`:
+    archives that `unzip` would extract differently from what the validator read, container import and export that
+    cannot finish, deep folders on a 512 KB stack, the choice among several apps and fat headers against
+    `ios_archive.py`, and 8000 mutated files under AddressSanitizer and UBSan.
+  - `scripts/ios-shim-exit-check.py`: the exit status and line of `--timeout`, `quit` and the app's own `exit()`, with
+    the functions of `shim_init.m` that decide it and the real control server; and, with those of `shim_controls.m`,
+    that what an app prints to stderr before it aborts, traps or quits comes out.
   - `scripts/ios-compat-check.py`, `scripts/ios-e2e-check.py`, `scripts/ios-full-e2e-check.py` (62/62: live
     `serve --allow-beam` + `beam` agent, 10/10 container handoff stress iterations, `StandaloneProxy` HTTP/HTTPS
     MITM + offline 503 + HAR record & offline replay, live `mcp.py` JSON-RPC stdio, `crawl.py`/`ctl.py`/`drive.py`).
@@ -249,4 +311,16 @@ routes `network ...` commands to it.
     iOS controls, View-only Share sync, upload, Linux→Beam card, Encrypted IPA card, Android regression, and
     side-by-side `compare.html` divergence — 0 console/page errors).
   - `IosArchiveCheck` (11/11), `ServeIosCheck` (5/5), `scripts/check-launch-options.py`,
-    `scripts/docs-site.py --no-build --strict`, and 65/65 runnable checks in `scripts/run-quick-checks.py`.
+    `scripts/docs-site.py --no-build --strict`, and 65/65 runnable checks in `scripts/run-quick-checks.py`. All of
+    these but the browser check and `docs-site.py` run in CI's `quick-checks` job, from `CHECKS` in that script.
+    `ios-e2e-check.py` leaves out what needs `work/apksim.jar` when it is not built, and says so in its last line;
+    `--require-serve` (what CI passes) makes that a failure.
+- **Tightened since, and not yet run on a Mac:** `ios-macos-e2e-check.py` and `ios-realworld-e2e-check.py` now fail on
+  an `error: ...` reply, require the app's counter to go up for `tap-text` and for a `tap` at the button's pixels,
+  require the saved count and the proxy hit on both backends, and read a runner's output for as long as it runs.
+  Without `--strict-uikitmac` only an app that macOS kills at its start (status 137), or that runs and never brings up
+  its control port, is tolerated, and the last line then says `uikitmac NOT CHECKED`. This logic was driven on Linux against the mock runner only. Some controls of the
+  runners were written from Apple's documentation alone and need a look there: on `coresim` the time zone (an app that
+  prints `TimeZone.current`), `unlock` after `lock`, `animscale 0`, `settle` on the screenshot fallback and a closed
+  terminal; on `uikitmac` `open` with SwiftUI's `onOpenURL`, `home` and `resume` with `scenePhase`, `--locale fr-FR`
+  with a formatted date, and the message of a `fatalError`.

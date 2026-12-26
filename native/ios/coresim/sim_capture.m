@@ -110,6 +110,11 @@ struct ApksimSimCapture {
   bool thread_started;
 };
 
+// The capture that surface callbacks may still touch. CoreSimulator can call one after
+// sim_capture_destroy: not every version has the unregister method, and a call may be on its way.
+static pthread_mutex_t g_live_lock = PTHREAD_MUTEX_INITIALIZER;
+static ApksimSimCapture *g_live;
+
 static struct timespec realtime_plus_ms(int64_t ms) {
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
@@ -188,11 +193,12 @@ static BOOL try_bind_renderable(ApksimSimCapture *cap, id obj) {
     NSUUID *uuid = [NSUUID UUID];
     cap->renderable_cf = CFBridgingRetain(target);
     cap->cb_uuid_cf = CFBridgingRetain(uuid);
-    // Capture raw pointer; unregistered synchronously in sim_capture_destroy before free(cap).
     ApksimSimCapture *raw_cap = cap;
     [target registerCallbackWithUUID:uuid
              ioSurfaceChangeCallback:^(id surf) {
-               capture_update_surface(raw_cap, surf);
+               pthread_mutex_lock(&g_live_lock);
+               if (g_live == raw_cap) capture_update_surface(raw_cap, surf);
+               pthread_mutex_unlock(&g_live_lock);
              }];
     matched = YES;
   }
@@ -305,6 +311,7 @@ static bool capture_from_iosurface(ApksimSimCapture *cap, bool force, bool push_
 
   if (!surf) return false;
 
+  const void *seen = surf;
   uint32_t seed = IOSurfaceGetSeed(surf);
   if (!force && !save_png_path && seed != 0 && seed == prev_seed) {
     CFRelease(surf);
@@ -365,7 +372,8 @@ static bool capture_from_iosurface(ApksimSimCapture *cap, bool force, bool push_
     pthread_mutex_lock(&cap->lock);
     cap->width = w;
     cap->height = h;
-    if (seed != prev_seed) {
+    // Only a pushed frame counts as seen: a `shot` between two ticks must not hide it from the stream.
+    if (push_to_stream && cap->surface == seen && seed != prev_seed) {
       cap->last_seed = seed;
       atomic_store(&cap->last_change_ns, apksim_mono_nanos());
     }
@@ -551,6 +559,9 @@ ApksimSimCapture *sim_capture_create(ApksimSimPool *pool, ApksimServer *server, 
   pthread_mutex_init(&cap->lock, NULL);
   pthread_cond_init(&cap->cond, NULL);
 
+  pthread_mutex_lock(&g_live_lock);
+  g_live = cap;
+  pthread_mutex_unlock(&g_live_lock);
   attach_iosurface(cap);
 
   // If IOSurface wasn't immediately attached, probe initial dimensions once via simctl.
@@ -626,6 +637,45 @@ bool sim_capture_shot(ApksimSimCapture *cap, const char *out_png_path) {
   return capture_from_simctl(cap, false, out_png_path);
 }
 
+// The pixels of a `simctl io screenshot`, for the caller to free; NULL when there is none. The buffer is not
+// cap->scratch, which belongs to the capture thread.
+static uint8_t *screenshot_pixels(ApksimSimCapture *cap, size_t *out_len) {
+  char png[] = "/tmp/apksim-settle-XXXXXX";
+  int fd = mkstemp(png);
+  if (fd < 0) return NULL;
+  close(fd);
+  uint8_t *pixels = NULL;
+  if (capture_from_simctl(cap, false, png)) {
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+        kCFAllocatorDefault, (const UInt8 *)png, (CFIndex)strlen(png), false);
+    CGImageSourceRef src = url ? CGImageSourceCreateWithURL(url, NULL) : NULL;
+    CGImageRef img = src ? CGImageSourceCreateImageAtIndex(src, 0, NULL) : NULL;
+    CGColorSpaceRef cs = img ? CGColorSpaceCreateDeviceRGB() : NULL;
+    if (cs) {
+      size_t w = CGImageGetWidth(img);
+      size_t h = CGImageGetHeight(img);
+      pixels = (uint8_t *)calloc(h, w * 4u);
+      CGContextRef ctx = pixels ? CGBitmapContextCreate(pixels, w, h, 8, w * 4u, cs,
+                                                        kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst)
+                                : NULL;
+      if (ctx) {
+        CGContextDrawImage(ctx, CGRectMake(0, 0, (CGFloat)w, (CGFloat)h), img);
+        CGContextRelease(ctx);
+        *out_len = w * h * 4u;
+      } else {
+        free(pixels);
+        pixels = NULL;
+      }
+      CGColorSpaceRelease(cs);
+    }
+    if (img) CGImageRelease(img);
+    if (src) CFRelease(src);
+    if (url) CFRelease(url);
+  }
+  unlink(png);
+  return pixels;
+}
+
 bool sim_capture_wait_settle(ApksimSimCapture *cap, int max_ms, int quiet_ms) {
   if (!cap) return true;
   if (max_ms <= 0) max_ms = 5000;
@@ -635,39 +685,47 @@ bool sim_capture_wait_settle(ApksimSimCapture *cap, int max_ms, int quiet_ms) {
   int64_t deadline = start + (int64_t)max_ms * 1000000LL;
   int64_t quiet_ns = (int64_t)quiet_ms * 1000000LL;
 
-  IOSurfaceRef surf = NULL;
-  pthread_mutex_lock(&cap->lock);
-  if (cap->surface) {
-    surf = cap->surface;
-    CFRetain(surf);
-  }
-  pthread_mutex_unlock(&cap->lock);
+  const void *seen_surf = NULL;
+  uint32_t seen_seed = 0;
+  int64_t quiet_since = start;
+  for (;;) {
+    // Looked up each time: after a surface change the old one never updates again.
+    pthread_mutex_lock(&cap->lock);
+    const void *surf = cap->surface;
+    uint32_t cur_seed = surf ? IOSurfaceGetSeed(cap->surface) : 0;
+    pthread_mutex_unlock(&cap->lock);
+    if (!surf) break;
 
-  if (surf) {
-    uint32_t seen_seed = IOSurfaceGetSeed(surf);
-    int64_t quiet_since = apksim_mono_nanos();
-    for (;;) {
-      int64_t now = apksim_mono_nanos();
-      uint32_t cur_seed = IOSurfaceGetSeed(surf);
-      if (cur_seed != seen_seed) {
-        seen_seed = cur_seed;
-        quiet_since = now;
-      } else if (now - quiet_since >= quiet_ns) {
-        CFRelease(surf);
-        return true;
-      }
-      if (now >= deadline) {
-        CFRelease(surf);
-        return false;
-      }
-      usleep(16000);
+    int64_t now = apksim_mono_nanos();
+    if (surf != seen_surf || cur_seed != seen_seed) {
+      seen_surf = surf;
+      seen_seed = cur_seed;
+      quiet_since = now;
+    } else if (now - quiet_since >= quiet_ns) {
+      return true;
     }
+    if (now >= deadline) return false;
+    usleep(16000);
   }
 
-  // Without live IOSurface, sleep quiet_ms bounded by max_ms.
+  // Without a live IOSurface: until two screenshots with quiet_ms between them are the same. There are always two, so
+  // that a short max_ms still tells a still screen from a moving one.
   int wait_ms = quiet_ms < max_ms ? quiet_ms : max_ms;
-  if (wait_ms > 0) usleep((useconds_t)wait_ms * 1000u);
-  return true;
+  size_t last_len = 0;
+  uint8_t *last = screenshot_pixels(cap, &last_len);
+  bool settled = false;
+  while (last && !settled) {
+    usleep((useconds_t)wait_ms * 1000u);
+    size_t len = 0;
+    uint8_t *now = screenshot_pixels(cap, &len);
+    settled = now && len == last_len && memcmp(now, last, len) == 0;
+    free(last);
+    last = now;
+    last_len = len;
+    if (apksim_mono_nanos() >= deadline) break;
+  }
+  free(last);
+  return settled;
 }
 
 int sim_capture_width(const ApksimSimCapture *cap) {
@@ -721,6 +779,9 @@ void sim_capture_stop(ApksimSimCapture *cap) {
 void sim_capture_destroy(ApksimSimCapture *cap) {
   if (!cap) return;
   sim_capture_stop(cap);
+  pthread_mutex_lock(&g_live_lock);
+  if (g_live == cap) g_live = NULL;
+  pthread_mutex_unlock(&g_live_lock);
 
   @autoreleasepool {
     if (cap->renderable_cf && cap->cb_uuid_cf) {

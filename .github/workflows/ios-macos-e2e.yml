@@ -3,6 +3,14 @@ name: ios-macos-e2e
 on:
   push:
     branches: [ios-support]
+  pull_request:
+    paths:
+      - 'native/ios/**'
+      - 'scripts/ios-macos-e2e-check.py'
+      - 'scripts/ios-compat-check.py'
+      - 'scripts/ios-realworld-e2e-check.py'
+      - 'apksim'
+      - '.github/workflows/ios-macos-e2e.yml'
   workflow_dispatch:
 
 concurrency:
@@ -12,7 +20,7 @@ concurrency:
 jobs:
   ios-macos-e2e:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30  # above the check's own waits (a cold simulator boot has 10), so that a hang ends with its log
     steps:
       - uses: actions/checkout@v4
       - name: Environment summary
@@ -20,7 +28,12 @@ jobs:
           uname -a
           xcodebuild -version
           xcrun simctl list runtimes
-      - name: Run real Apple Silicon iOS E2E
-        run: python3 scripts/ios-macos-e2e-check.py
       - name: Run Python iOS compat check
         run: python3 scripts/ios-compat-check.py
+      # Fails on any coresim failure, on an error of the uikitmac launcher and on whatever fails once its app has started. A
+      # machine where macOS kills the app, or where it says nothing, leaves a warning on the run instead (--strict-uikitmac
+      # makes that a failure too).
+      - name: Run real Apple Silicon iOS E2E
+        run: python3 -u scripts/ios-macos-e2e-check.py
+      - name: SwiftUI, embedded framework and networking on CoreSimulator
+        run: python3 -u scripts/ios-realworld-e2e-check.py --only coresim

@@ -13,6 +13,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -21,6 +22,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define CHECK(cond)                                                                      \
@@ -73,6 +75,8 @@ static _Atomic int g_scale_last_tw = 0;
 static _Atomic int g_scale_last_th = 0;
 static _Atomic int g_jpeg_last_quality = 0;
 static _Atomic uint32_t g_jpeg_last_first_px = 0;
+static _Atomic bool g_h264_works = true;   // false: a host without a video encoder
+static _Atomic int g_jpeg_delay_ms = 0;
 
 static void reset_encoder_stats(void) {
   atomic_store(&g_h264_opens, 0);
@@ -95,7 +99,7 @@ void apksim_buf_free(ApksimBuf *buf) {
 }
 
 bool apksim_h264_available(void) {
-  return true;
+  return atomic_load(&g_h264_works);
 }
 
 ApksimH264Encoder *apksim_h264_open(int width, int height, int bitrate_kbps) {
@@ -175,6 +179,7 @@ bool apksim_encode_jpeg(const uint8_t *pixels,
   uint32_t px = ((uint32_t)pixels[0] << 24) | ((uint32_t)pixels[1] << 16) |
                 ((uint32_t)pixels[2] << 8) | (uint32_t)pixels[3];
   atomic_store(&g_jpeg_last_first_px, px);
+  if (atomic_load(&g_jpeg_delay_ms) > 0) usleep((useconds_t)atomic_load(&g_jpeg_delay_ms) * 1000u);
   // Minimal synthetic JPEG marker envelope carrying pixel tag & quality
   uint8_t *buf = (uint8_t *)malloc(12);
   if (!buf) return false;
@@ -401,6 +406,9 @@ typedef struct {
   _Atomic int active_on_count;
   _Atomic int active_off_count;
   _Atomic int cmd_count;
+  _Atomic int active_now;
+  _Atomic int inactive_delay_ms;  // on_stream_active(false) takes this long to act
+  _Atomic int hang_state;         // the `hang` command: 1 while it runs, until set to 2; 3 once it has returned
 } TestBackendCtx;
 
 static int test_handle_command(void *ctx,
@@ -430,6 +438,22 @@ static int test_handle_command(void *ctx,
     *heap_reply = strdup("alpha\r\nbeta\ngamma");
     return 0;
   }
+  if (argc >= 1 && strcmp(argv[0], "big") == 0) {
+    size_t n = 1u << 20;
+    char *big = (char *)malloc(n + 1);
+    CHECK(big != NULL);
+    memset(big, 'x', n);
+    big[n] = '\0';
+    *heap_reply = big;
+    return 0;
+  }
+  if (argc >= 1 && strcmp(argv[0], "hang") == 0) {
+    atomic_store(&b->hang_state, 1);
+    while (atomic_load(&b->hang_state) != 2) usleep(5000);
+    snprintf(reply_buf, reply_cap, "ok");
+    atomic_store(&b->hang_state, 3);
+    return 0;
+  }
   if (argc >= 1 && strcmp(argv[0], "quit") == 0) {
     snprintf(reply_buf, reply_cap, "ok");
     return 1;
@@ -446,6 +470,8 @@ static void test_request_redraw(void *ctx) {
 static void test_on_stream_active(void *ctx, bool active) {
   TestBackendCtx *b = (TestBackendCtx *)ctx;
   if (!b) return;
+  if (!active) usleep((useconds_t)atomic_load(&b->inactive_delay_ms) * 1000u);
+  atomic_store(&b->active_now, active ? 1 : 0);
   if (active) atomic_fetch_add(&b->active_on_count, 1);
   else atomic_fetch_add(&b->active_off_count, 1);
 }
@@ -483,7 +509,7 @@ static void write_file_str(const char *path, const char *s) {
 
 static void test_invalid_token_files(void) {
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
 
   // Missing token file
   ApksimControlConfig cfg;
@@ -519,7 +545,7 @@ static void test_loopback_announce_discovery_and_pipelining(void) {
   CHECK(mkdtemp(state_dir) != NULL);
 
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
 
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
@@ -608,13 +634,13 @@ static void test_loopback_announce_discovery_and_pipelining(void) {
   CHECK_STREQ(line, "unknown command: boguscmd");
   close(fd);
 
-  apksim_server_destroy(srv);
-
-  // Discovery files must be cleaned up on destroy
+  // Discovery files must be gone once the server stops: a runner may _exit() without waiting for destroy
+  apksim_server_stop(srv);
   struct stat st;
   CHECK(stat(pfile, &st) != 0);
   CHECK(stat(ifile, &st) != 0);
   CHECK(stat(disc_dir, &st) != 0);
+  apksim_server_destroy(srv);
 
   char tmp_sub[300];
   snprintf(tmp_sub, sizeof(tmp_sub), "%s/tmp", state_dir);
@@ -626,7 +652,7 @@ static void test_loopback_announce_discovery_and_pipelining(void) {
 
 static void test_http_csrf_guard(void) {
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL};
+  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -668,7 +694,7 @@ static void test_token_auth(void) {
   write_file_str(tok_path, file_body);
 
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL};
+  ApksimBackend backend = {&bctx, test_handle_command, NULL, NULL, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -747,7 +773,7 @@ static void test_token_auth(void) {
 static void test_jpeg_stream_and_dedup(void) {
   reset_encoder_stats();
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -839,7 +865,7 @@ static void test_jpeg_stream_and_dedup(void) {
 static void test_h264_refinements_still_viewport_pace_bitrate_key(void) {
   reset_encoder_stats();
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -1022,7 +1048,7 @@ static void *wait_thread_fn(void *arg) {
 
 static void test_idle_clients_and_quit_shutdown(void) {
   TestBackendCtx bctx = {0};
-  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active};
+  ApksimBackend backend = {&bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
   ApksimControlConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   cfg.port = 0;
@@ -1075,8 +1101,345 @@ static void test_idle_clients_and_quit_shutdown(void) {
   printf("PASS test_idle_clients_and_quit_shutdown (shutdown=%lldms)\n", (long long)elapsed_ms);
 }
 
+// ---------------------------------------------------------------------------
+// Regressions: except for test_jpeg_without_h264, each failed before the fix its comment describes
+// ---------------------------------------------------------------------------
+
+static ApksimServer *start_test_server(TestBackendCtx *bctx, int port) {
+  ApksimBackend backend = {bctx, test_handle_command, test_request_redraw, test_on_stream_active, NULL};
+  ApksimControlConfig cfg;
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.port = port;
+  return apksim_server_start(&cfg, &backend);
+}
+
+typedef struct {
+  int port;
+  bool streams;
+  _Atomic bool *stop;
+  _Atomic int *done;
+  _Atomic int *broken;
+} ChurnArg;
+
+static void *churn_thread(void *arg) {
+  ChurnArg *a = (ChurnArg *)arg;
+  const char *cmd = a->streams ? "stream 80 h264,jpeg 4000 still\n" : "ping\n";
+  const char *want = a->streams ? "ok stream h264" : "pong";
+  for (int n = 0; !atomic_load(a->stop); n++) {
+    int fd = connect_loopback(a->port);
+    char line[128] = {0};
+    size_t len = strlen(cmd);
+    if (send(fd, cmd, len, 0) != (ssize_t)len || recv_line_timeout(fd, line, sizeof(line), 2000) < 0 ||
+        strcmp(line, want) != 0) {
+      atomic_fetch_add(a->broken, 1);
+    }
+    atomic_fetch_add(a->done, 1);
+    struct linger lg = {1, 0};  // every other one leaves with a reset rather than an orderly close
+    if (n & 1) setsockopt(fd, SOL_SOCKET, SO_LINGER, &lg, sizeof(lg));
+    close(fd);
+    usleep(2000);  // so as not to use up macOS's 16,000 ephemeral ports
+  }
+  return NULL;
+}
+
+// A stream's reader thread used the socket after its writer had closed it: by then the number was another client's
+// connection, whose bytes it read and which it shut down.
+static void test_stream_churn_spares_other_connections(void) {
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+
+  _Atomic bool stop = false;
+  _Atomic int done = 0, broken = 0;
+  pthread_t th[8];
+  ChurnArg args[8];
+  for (int i = 0; i < 8; i++) {
+    args[i] = (ChurnArg){apksim_server_port(srv), i % 2 == 0, &stop, &done, &broken};
+    CHECK_EQ_INT(pthread_create(&th[i], NULL, churn_thread, &args[i]), 0);
+  }
+  uint8_t pix[32 * 32 * 4];
+  for (int n = 0; n < 2000; n++) {
+    memset(pix, n, sizeof(pix));
+    apksim_server_push_frame(srv, pix, (n & 32) ? 32 : 16, 32, 32 * 4, true);
+    usleep(1000);
+  }
+  atomic_store(&stop, true);
+  for (int i = 0; i < 8; i++) pthread_join(th[i], NULL);
+  CHECK(atomic_load(&done) > 100);
+  CHECK_EQ_INT(atomic_load(&broken), 0);
+
+  for (int i = 0; i < 100 && apksim_server_has_subscribers(srv); i++) usleep(20000);
+  CHECK(!apksim_server_has_subscribers(srv));
+  apksim_server_destroy(srv);
+  CHECK_EQ_INT(atomic_load(&bctx.active_on_count), atomic_load(&bctx.active_off_count));
+  printf("PASS test_stream_churn_spares_other_connections (%d connections)\n", atomic_load(&done));
+}
+
+// A page reload: the old stream's on_stream_active(false) arrived after the new one's `true`, so the runner stopped
+// capturing with a viewer attached.
+static void test_stream_active_after_reconnect(void) {
+  TestBackendCtx bctx = {0};
+  atomic_store(&bctx.inactive_delay_ms, 150);
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  char line[64];
+
+  int old_fd = connect_loopback(apksim_server_port(srv));
+  send_str(old_fd, "stream 80\n");
+  CHECK(recv_line_timeout(old_fd, line, sizeof(line), 2000) > 0);
+  for (int i = 0; i < 100 && !atomic_load(&bctx.active_now); i++) usleep(10000);
+  CHECK_EQ_INT(atomic_load(&bctx.active_now), 1);
+  close(old_fd);
+  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(1000);
+
+  int new_fd = connect_loopback(apksim_server_port(srv));
+  send_str(new_fd, "stream 80\n");
+  CHECK(recv_line_timeout(new_fd, line, sizeof(line), 2000) > 0);
+  for (int i = 0; i < 300 && (atomic_load(&bctx.active_on_count) < 2 || atomic_load(&bctx.active_off_count) < 1); i++) {
+    usleep(10000);
+  }
+  CHECK(apksim_server_has_subscribers(srv));
+  CHECK_EQ_INT(atomic_load(&bctx.active_now), 1);
+
+  close(new_fd);
+  apksim_server_destroy(srv);
+  printf("PASS test_stream_active_after_reconnect\n");
+}
+
+// `viewport` sent while the first frame was being encoded: that frame, still at the old size, counted as the answer, and
+// a screen that did not change was never sent at the new one.
+static void test_viewport_during_encode(void) {
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  atomic_store(&g_jpeg_delay_ms, 150);
+  int w = 64, h = 128;
+  uint8_t *pix = (uint8_t *)malloc((size_t)w * (size_t)h * 4u);
+  CHECK(pix != NULL);
+  fill_solid(pix, w, h, 1, 2, 3, 0xff);
+
+  int fd = connect_loopback(apksim_server_port(srv));
+  char line[64];
+  send_str(fd, "stream 80\n");
+  CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+  apksim_server_push_frame(srv, pix, w, h, w * 4, true);
+  usleep(50000);
+  send_str(fd, "viewport 32 64\n");
+
+  WireFrame f;
+  CHECK(recv_wire_frame(fd, &f, 2000));
+  CHECK_EQ_INT(f.header_w, w);
+  free_wire_frame(&f);
+  CHECK(recv_wire_frame(fd, &f, 2000));
+  CHECK_EQ_INT(f.header_w, 32 | (w << 16));
+  CHECK_EQ_INT(f.header_h, 64 | (h << 16));
+  free_wire_frame(&f);
+
+  atomic_store(&g_jpeg_delay_ms, 0);
+  struct pollfd pfd = {fd, POLLIN, 0};
+  CHECK_EQ_INT(poll(&pfd, 1, 300), 0);  // and nothing more
+  close(fd);
+  free(pix);
+  apksim_server_destroy(srv);
+  printf("PASS test_viewport_during_encode\n");
+}
+
+// A client that sends commands and reads no replies blocked its connection's thread in send(), and `quit` from another
+// connection then never finished.
+static void test_destroy_with_unread_replies(void) {
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  int stuck = connect_loopback(apksim_server_port(srv));
+  for (int i = 0; i < 64; i++) send_str(stuck, "big\n");
+  int before = -1;
+  for (int i = 0; i < 100 && atomic_load(&bctx.cmd_count) != before; i++) {
+    before = atomic_load(&bctx.cmd_count);
+    usleep(100000);
+  }
+  CHECK(before > 0 && before < 64);  // it is blocked on a full socket, not done
+
+  int64_t t0 = apksim_mono_nanos();
+  CHECK(apksim_server_destroy(srv));
+  CHECK((apksim_mono_nanos() - t0) / 1000000LL < 2000);
+  close(stuck);
+  printf("PASS test_destroy_with_unread_replies\n");
+}
+
+// A command that never returns (uikitmac: a dispatch_sync to a main thread that hangs) kept destroy waiting forever, so
+// neither `quit` nor --timeout ended the process. It now gives up, and leaves the server to the command's thread.
+static void test_destroy_with_hung_command(void) {
+  static TestBackendCtx bctx;  // outlives the test, as the connection's thread does
+  static ApksimServer *srv;
+  srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  int viewer = connect_loopback(apksim_server_port(srv));
+  char line[64];
+  send_str(viewer, "stream 80 h264 4000 still\n");
+  CHECK(recv_line_timeout(viewer, line, sizeof(line), 2000) > 0);
+  int hung = connect_loopback(apksim_server_port(srv));
+  send_str(hung, "hang\nping\n");
+  for (int i = 0; i < 200 && atomic_load(&bctx.hang_state) != 1; i++) usleep(10000);
+  CHECK_EQ_INT(atomic_load(&bctx.hang_state), 1);
+
+  int64_t t0 = apksim_mono_nanos();
+  CHECK(!apksim_server_destroy(srv));
+  int64_t ms = (apksim_mono_nanos() - t0) / 1000000LL;
+  CHECK(ms >= 3000 && ms < 5000);  // under the 5 s apksim serve gives a runner to quit
+
+  // The command returns after all: its thread still has a server to finish on, and runs nothing more.
+  int before = atomic_load(&bctx.cmd_count);
+  atomic_store(&bctx.hang_state, 2);
+  CHECK(recv_line_timeout(hung, line, sizeof(line), 2000) > 0);
+  CHECK_STREQ(line, "ok");
+  uint8_t b = 0;
+  CHECK(recv(hung, &b, 1, 0) <= 0);
+  CHECK_EQ_INT(atomic_load(&bctx.cmd_count), before);
+  close(hung);
+  close(viewer);
+  printf("PASS test_destroy_with_hung_command (gave up after %lldms)\n", (long long)ms);
+}
+
+// Lines were cut at 256 KB and the rest dropped: a browser's `POST /<long path> HTTP/1.1` lost its HTTP/1.1 and passed
+// the CSRF guard, so its headers and body ran as commands; and a long `type` typed part of its text and answered ok.
+static void test_overlong_lines(void) {
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  size_t n = 300u * 1024u;
+  char *path = (char *)malloc(n + 1);
+  CHECK(path != NULL);
+  memset(path, 'a', n);
+  path[n] = '\0';
+
+  int fd = connect_loopback(apksim_server_port(srv));
+  send_str(fd, "POST /");
+  send_str(fd, path);
+  // The server may already have closed when this goes out.
+  static const char kRest[] = " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nquit\n";
+  (void)!send(fd, kRest, sizeof(kRest) - 1, 0);
+  uint8_t b = 0;
+  struct pollfd pfd = {fd, POLLIN, 0};
+  CHECK_EQ_INT(poll(&pfd, 1, 2000), 1);
+  CHECK(recv(fd, &b, 1, 0) <= 0);
+  close(fd);
+  CHECK_EQ_INT(atomic_load(&bctx.cmd_count), 0);
+
+  fd = connect_loopback(apksim_server_port(srv));
+  send_str(fd, "ping\necho ");
+  send_str(fd, path);
+  send_str(fd, "\nping\n");
+  char line[256];
+  CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+  CHECK_STREQ(line, "pong");
+  CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+  CHECK_STREQ(line, "error: command line longer than 262144 bytes");
+  CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+  CHECK_STREQ(line, "pong");
+  CHECK_EQ_INT(atomic_load(&bctx.cmd_count), 2);
+  close(fd);
+  free(path);
+  apksim_server_destroy(srv);
+  printf("PASS test_overlong_lines\n");
+}
+
+// A host with no video encoder (Linux): every codec list ends in JPEG, without flag bytes, refinements or stills.
+static void test_jpeg_without_h264(void) {
+  atomic_store(&g_h264_works, false);
+  reset_encoder_stats();
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  int w = 40, h = 20;
+  uint8_t pix[40 * 20 * 4];
+  fill_solid(pix, w, h, 9, 8, 7, 0xff);
+  const char *asks[] = {"stream 80 h264,jpeg\n", "stream 80 h264,jpeg 4000 still\n", "stream 80 h264 4000 still bars\n",
+                        "stream 80 vp9,h264\n", "stream 80 jpeg\n"};
+  for (size_t i = 0; i < sizeof(asks) / sizeof(asks[0]); i++) {
+    int fd = connect_loopback(apksim_server_port(srv));
+    send_str(fd, asks[i]);
+    char line[64];
+    CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+    CHECK_STREQ(line, "ok stream jpeg");
+    pix[0] = (uint8_t)i;
+    apksim_server_push_frame(srv, pix, w, h, w * 4, true);
+    WireFrame f;
+    int b_payload = -1;
+    do {  // the screen before this push may come first
+      CHECK(recv_wire_frame(fd, &f, 2000));
+      CHECK_EQ_INT(f.header_w, w);
+      CHECK_EQ_INT(f.header_h, h);
+      CHECK_EQ_INT(f.payload[0], 0xff);
+      CHECK_EQ_INT(f.payload[1], 0xd8);
+      b_payload = f.payload[6];
+      free_wire_frame(&f);
+    } while (b_payload != (int)i);
+    send_str(fd, "key\npace 10\nbitrate 500\n");
+    struct pollfd pfd = {fd, POLLIN, 0};
+    CHECK_EQ_INT(poll(&pfd, 1, 400), 0);  // past both refinements and the still
+    close(fd);
+  }
+  CHECK_EQ_INT(atomic_load(&g_h264_opens), 0);
+  apksim_server_destroy(srv);
+  atomic_store(&g_h264_works, true);
+  printf("PASS test_jpeg_without_h264\n");
+}
+
+// `stream 80 h264 still` (no KBPS) read `still` as 0 and streamed at the lowest bit rate there is.
+static void test_stream_defaults(void) {
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  uint8_t pix[8 * 8 * 4];
+  fill_solid(pix, 8, 8, 1, 1, 1, 0xff);
+  int fd = connect_loopback(apksim_server_port(srv));
+  char line[64];
+  send_str(fd, "stream high h264 still\n");
+  CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+  CHECK_STREQ(line, "ok stream h264");
+  apksim_server_push_frame(srv, pix, 8, 8, 32, true);
+  WireFrame f;
+  CHECK(recv_wire_frame(fd, &f, 2000));
+  CHECK_EQ_INT(((int)f.payload[6] << 8) | f.payload[7], 4000);
+  free_wire_frame(&f);
+  close(fd);
+  apksim_server_destroy(srv);
+
+  CHECK(start_test_server(&bctx, 70000) == NULL);  // was bound as 70000 - 65536
+  printf("PASS test_stream_defaults\n");
+}
+
+// Children of the runner inherited its sockets: one that outlived it kept the port in use.
+static void test_sockets_not_inherited(void) {
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  int port = apksim_server_port(srv);
+  int fd = connect_loopback(port);
+  char line[64];
+  send_str(fd, "ping\n");
+  CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+
+  pid_t child = 0;
+  char *const argv[] = {(char *)"sleep", (char *)"30", NULL};
+  char *const envp[] = {NULL};
+  CHECK_EQ_INT(posix_spawn(&child, "/bin/sleep", NULL, NULL, argv, envp), 0);
+  apksim_server_destroy(srv);
+  struct pollfd pfd = {fd, POLLIN, 0};
+  int closed = poll(&pfd, 1, 1000);
+  close(fd);
+  srv = start_test_server(&bctx, port);
+  kill(child, SIGKILL);
+  waitpid(child, NULL, 0);
+  CHECK_EQ_INT(closed, 1);
+  CHECK(srv != NULL);
+  apksim_server_destroy(srv);
+  printf("PASS test_sockets_not_inherited\n");
+}
+
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
+  alarm(120);  // a hang is a failure
   test_sanitize_one_line();
   test_invalid_token_files();
   test_loopback_announce_discovery_and_pipelining();
@@ -1085,6 +1448,15 @@ int main(void) {
   test_jpeg_stream_and_dedup();
   test_h264_refinements_still_viewport_pace_bitrate_key();
   test_idle_clients_and_quit_shutdown();
+  test_stream_churn_spares_other_connections();
+  test_stream_active_after_reconnect();
+  test_viewport_during_encode();
+  test_destroy_with_unread_replies();
+  test_destroy_with_hung_command();
+  test_overlong_lines();
+  test_jpeg_without_h264();
+  test_stream_defaults();
+  test_sockets_not_inherited();
   printf("ALL ios_protocol_test CHECKS PASSED!\n");
   return 0;
 }

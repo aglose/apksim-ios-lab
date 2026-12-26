@@ -1,0 +1,939 @@
+diff --git a/experimental/ios-linux-macho/apps/CheckControls/lifecycle.m b/experimental/ios-linux-macho/apps/CheckControls/lifecycle.m
+index f5acc412..f68958b9 100644
+--- a/experimental/ios-linux-macho/apps/CheckControls/lifecycle.m
++++ b/experimental/ios-linux-macho/apps/CheckControls/lifecycle.m
+@@ -2154,6 +2154,13 @@ static void inContext(UIWindow *w) {
+     }
+ }
+ 
++static void put(UIViewController *into, UIViewController *vc) {
++  [into addChildViewController:vc];
++  [into.view addSubview:vc.view];
++  vc.view.frame = into.view.bounds;
++  [vc didMoveToParentViewController:into];
++}
++
+ static void poppedOff(UIWindow *w) {
+   // A pop that is called off: of the child that presents, and to it.
+   for (int how = 0; how < 8; how++) {
+@@ -2296,7 +2303,6 @@ static void poppedOff(UIWindow *w) {
+   }
+ }
+ 
+-// What the container does to the place of a child counts for what the child presents, there or away.
+ // The app takes a child out of one container and gives it to another, or back: what it presents comes with it.
+ static void given(UIWindow *w) {
+   for (NSString *kind in @[ @"none", @"stack", @"tabs", @"pages", @"own" ])
+@@ -2308,12 +2314,6 @@ static void given(UIWindow *w) {
+       NSString *which = [NSString stringWithFormat:@"%@ %d", kind, how];
+       Page *r = root(w, @"R"), *c = [Page named:@"C"], *y = [Page named:@"Y"], *b = [Page named:@"B"],
+            *p = [Page named:@"P"], *q = back ? p : [Page named:@"Q"];
+-      void (^put)(Page *, UIViewController *) = ^(Page *into, UIViewController *vc) {
+-        [into addChildViewController:vc];
+-        [into.view addSubview:vc.view];
+-        vc.view.frame = into.view.bounds;
+-        [vc didMoveToParentViewController:into];
+-      };
+       put(r, p);
+       p.view.frame = CGRectMake(0, 0, w.bounds.size.width, 300);
+       put(p, c);
+@@ -2419,6 +2419,345 @@ static void given(UIWindow *w) {
+   }
+ }
+ 
++// A view belongs to the container that its controller is a child of now, wherever an animator or the app has put it.
++@interface Outside : TabMover
++@end
++@implementation Outside
++- (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
++  UIView *from = [context viewForKey:UITransitionContextFromViewKey];
++  [context.containerView addSubview:[context viewForKey:UITransitionContextToViewKey]];
++  [context.containerView.window addSubview:from];
++  [UIView animateWithDuration:0.1 animations:^{ from.alpha = 0.5; } completion:^(BOOL finished) {
++    [context completeTransition:YES];
++  }];
++}
++@end
++@interface Counted : UIView
++@property(nonatomic) int moves;
++@end
++@implementation Counted
++- (void)didMoveToWindow {
++  [super didMoveToWindow];
++  _moves++;
++}
++@end
++static void whose(UIWindow *w) {
++  // An animator takes the view that leaves out of the container, alone or with what is presented there.
++  for (NSString *kind in @[ @"stack", @"tabs" ])
++    for (int how = 0; how < 6; how++) {
++      BOOL back = how & 1;
++      int more = how / 2;  // 1: over its context something is presented, 2: in place of it
++      Page *a = [Page named:@"A"], *b = [Page named:@"B"], *y = [Page named:@"Y"];
++      TabMover *mover = [Outside new];
++      Moves go = moves(kind, a, b, mover);
++      w.rootViewController = go.container;
++      if (back) go.there(NO);
++      Page *from = back ? b : a, *to = back ? a : b;
++      until(^{ return (BOOL)(from.viewIfLoaded.window != nil); });
++      spin(0.05);
++      from.definesPresentationContext = YES;
++      if (more) present(from, y, more == 2 ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++      startWith(!more ? @[ from ] : more == 2 ? @[ y ] : @[ from, y ]);
++      (back ? go.back : go.there)(YES);
++      THERE((@[ a, b, y ]), @[ to ], "a view leaves from where its animator put it", @"%@ %d", kind, how);
++      CHECK(seen(to) && w.subviews.count == 1, "and is not left there", "%s %d: %lu views in the window", kind.UTF8String,
++            how, (unsigned long)w.subviews.count);
++      mover = nil;  // a delegate is not held by its container
++      take();
++    }
++
++  // The app gives a child away, and its old container is told, laid out, or goes on with something else.
++  for (NSString *kind in @[ @"stack", @"tabs", @"pages" ])
++    for (int how = 0; how < 3; how++) {
++      Page *r = root(w, @"R"), *a = [Page named:@"A"], *b = [Page named:@"B"], *q = [Page named:@"Q"];
++      Moves go = moves(kind, a, b, nil);
++      put(r, go.container);
++      put(r, q);
++      go.container.view.frame = CGRectMake(0, 0, w.bounds.size.width, 300);
++      q.view.frame = CGRectMake(0, 300, w.bounds.size.width, 200);
++      go.there(NO);
++      until(^{ return (BOOL)(b.viewIfLoaded.window != nil && !a.view.window); });
++      spin(0.05);
++      startWith(@[ b ]);
++      put(q, b);
++      if (how == 1) go.container.view.frame = CGRectMake(0, 0, w.bounds.size.width, 280);
++      if (how == 2) go.back(NO);
++      if (how == 0 && [kind isEqual:@"stack"]) ((UINavigationController *)go.container).viewControllers = @[ b ];
++      if (how == 0 && [kind isEqual:@"tabs"]) ((UITabBarController *)go.container).viewControllers = @[ a ];
++      [w layoutIfNeeded];
++      spin(0.1);
++      SHOWS(b, @[ b ], "a child that was given away stays there", @"%@ %d", kind, how);
++      CHECK(b.view.superview == q.view && b.parentViewController == q, "with its view", "%s %d: %s", kind.UTF8String, how,
++            b.view.superview.description.UTF8String);
++      FRAME(b.view, 0, 0, w.bounds.size.width, 200, "in the frame it has there");
++      take();
++    }
++  // One that is being popped becomes the root.
++  {
++    Page *a = [Page named:@"A"], *b = [Page named:@"B"];
++    UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
++    [n pushViewController:b animated:NO];
++    w.rootViewController = n;
++    until(^{ return [heard containsObject:@"B.+did"]; });
++    startWith(@[ b ]);
++    [n popViewControllerAnimated:YES];
++    spin(0.03);
++    w.rootViewController = b;
++    until(^{ return (BOOL)!n.transitionCoordinator; });
++    spin(0.05);
++    CHECK(b.view.superview == w && seen(b), "a popped page is the root", "%s", b.view.superview.description.UTF8String);
++    take();
++  }
++
++  // What a child presents leaves the window once.
++  for (int how = 0; how < 8; how++) {
++    BOOL covers = how & 1, animated = how & 2, tab = how & 4;
++    Page *a = [Page named:@"A"], *b = [Page named:@"B"], *y = [Page named:@"Y"];
++    if (tab && animated) continue;
++    Moves go = moves(tab ? @"tabs" : @"stack", a, b, nil);
++    w.rootViewController = go.container;
++    go.there(NO);
++    until(^{ return (BOOL)(b.viewIfLoaded.window != nil); });
++    spin(0.05);
++    b.definesPresentationContext = YES;
++    Counted *view = [[Counted alloc] initWithFrame:w.bounds];
++    y.view = view;
++    present(b, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++    view.moves = 0;
++    if (tab) ((UITabBarController *)go.container).viewControllers = @[ a ];
++    else go.back(animated);
++    until(^{ return (BOOL)(!view.window && !b.presentedViewController); });
++    spin(0.05);
++    CHECK(view.moves == 1 && !view.window && !b.view.superview, "it leaves the window once", "%d: %d times", how, view.moves);
++    take();
++  }
++
++  // A child goes to another container of the app's own, and its view later, without leaving the window.
++  for (int how = 0; how < 4; how++) {
++    BOOL covers = how & 1, first = how & 2;  // the view goes first
++    Page *r = root(w, @"R"), *p = [Page named:@"P"], *q = [Page named:@"Q"], *c = [Page named:@"C"], *y = [Page named:@"Y"];
++    put(r, p), put(r, q), put(p, c);
++    p.view.frame = CGRectMake(0, 0, w.bounds.size.width, 300);
++    q.view.frame = CGRectMake(0, 300, w.bounds.size.width, 200);
++    c.definesPresentationContext = YES;
++    spin(0.05);
++    present(c, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++    startWith(covers ? @[ y ] : @[ c, y ]);
++    void (^move)(void) = ^{
++      [q.view addSubview:c.view];
++      c.view.frame = q.view.bounds;
++    };
++    if (first) move();
++    [c removeFromParentViewController];
++    [q addChildViewController:c];
++    spin(0.2);
++    if (!first) move();
++    spin(0.05);
++    THERE((@[ c, y ]), (covers ? @[ y ] : @[ c, y ]), "a view goes after its controller", @"%d", how);
++    CHECK([y.view isDescendantOfView:q.view] && !p.view.subviews.count, "with what lies on it", "%d", how);
++    FRAME(y.view.superview, 0, 0, w.bounds.size.width, 200, "in its frame");
++    take();
++  }
++
++  // One that had no parent yet when it presented is its parent's after that, and goes with it.
++  for (int covers = 0; covers < 2; covers++) {
++    __weak Page *gone;
++    __weak Page *went;
++    Page *r = root(w, @"R");
++    @autoreleasepool {
++      Page *c = gone = [Page named:@"C"], *y = went = [Page named:@"Y"];
++      [r.view addSubview:c.view];
++      spin(0.05);
++      c.definesPresentationContext = YES;
++      present(c, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++      [r addChildViewController:c];
++      [c didMoveToParentViewController:r];
++      CHECK(y.presentationController.presentingViewController == c, "it presents", "%d", covers);
++      spin(0.05);
++      [c willMoveToParentViewController:nil];
++      [c.view removeFromSuperview];
++      [c removeFromParentViewController];
++      spin(0.05);
++      c = y = nil;
++    }
++    until(^{ return (BOOL)(!gone && !went); });
++    CHECK(!gone && !went && !r.view.subviews.count, "an adopted child is freed with what it presents", "%d: %d %d", covers,
++          gone != nil, went != nil);
++    take();
++  }
++
++  // The top of a stack is taken off by the app: its view is nowhere, as without a presentation.
++  for (int covers = 0; covers < 2; covers++) {
++    Page *a = [Page named:@"A"], *b = [Page named:@"B"], *y = [Page named:@"Y"];
++    UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
++    [n pushViewController:b animated:NO];
++    w.rootViewController = n;
++    until(^{ return [heard containsObject:@"B.+did"]; });
++    b.definesPresentationContext = YES;
++    present(b, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++    [b removeFromParentViewController];
++    until(^{ return (BOOL)(a.view.window != nil); });
++    spin(0.05);
++    CHECK(!b.view.superview && b.presentedViewController == y, "a child is taken off a stack", "%d: %s", covers,
++          b.view.superview.description.UTF8String);
++    take();
++  }
++
++  // A dismissal has just begun when the child goes: it ends all the same.
++  for (int how = 0; how < 48; how++) {
++    BOOL covers = how & 1, late = how & 2;
++    int way = how / 4 % 6;  // its view first, its view last, without it; popped, taken off the stack, no tab any more
++    if (how >= 24 && covers && way == 2) continue;  // the animator has its view, which goes with what it moves
++    Page *a = [Page named:@"A"], *c = [Page named:@"C"], *y = [Page named:@"Y"];
++    UINavigationController *n = [UINavigationController new];
++    UITabBarController *t = [UITabBarController new];
++    if (way < 3) put(a, c);
++    else if (way < 5) n.viewControllers = @[ a, c ];
++    else t.viewControllers = @[ c, a ];
++    w.rootViewController = way < 3 ? a : way < 5 ? n : t;
++    until(^{ return (BOOL)(c.viewIfLoaded.window != nil); });
++    spin(0.05);
++    c.definesPresentationContext = YES;
++    present(c, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++    startWith(covers ? @[ y ] : @[ c, y ]);
++    __block int ended = 0;
++    Mover *mover = how < 24 ? nil : [Mover new];  // an animation of the app's own
++    y.transitioningDelegate = mover;
++    [c dismissViewControllerAnimated:YES completion:^{ ended++; }];
++    if (late) spin(0.05);
++    if (way == 0) [c.view removeFromSuperview];
++    if (way == 3) [n popViewControllerAnimated:NO];
++    else if (way == 5) t.viewControllers = @[ a ];
++    else [c removeFromParentViewController];
++    if (way == 1) [c.view removeFromSuperview];
++    until(^{ return (BOOL)(ended != 0); });
++    spin(0.05);
++    CHECK(ended == 1 && !c.presentedViewController && !y.presentingViewController, "a dismissal ends without its child",
++          "%d: %d", how, ended);
++    THERE((@[ c, y ]), (way == 2 ? @[ c ] : @[]), "and all are gone", @"%d", how);
++    CHECK(way == 2 || seen(a), "and the rest is seen", "%d", how);
++    take();
++  }
++}
++
++// The app puts the view of a child into a place of its own before it says that the child has left, or without saying so.
++static void ownPlace(UIWindow *w) {
++  for (NSString *kind in @[ @"stack", @"tabs", @"pages" ])
++    for (int how = 0; how < 12; how++) {
++      int more = how % 3;  // 1: over its context something is presented, 2: in place of it
++      int way = how / 3;  // it leaves; and goes to the owner of the place; that later, without leaving; the container goes on
++      BOOL pages = [kind isEqual:@"pages"], tabs = [kind isEqual:@"tabs"], covers = more == 2;
++      if (pages && way == 0) continue;  // it is the page still
++      NSString *which = [NSString stringWithFormat:@"%@ %d", kind, how];
++      Page *r = root(w, @"R"), *a = [Page named:@"A"], *b = [Page named:@"B"], *q = [Page named:@"Q"], *y = [Page named:@"Y"];
++      Moves go = moves(kind, a, b, nil);
++      put(r, go.container);
++      put(r, q);
++      go.container.view.frame = CGRectMake(0, 0, w.bounds.size.width, 300);
++      q.view.frame = CGRectMake(0, 300, w.bounds.size.width, 200);
++      go.there(NO);
++      until(^{ return (BOOL)(b.viewIfLoaded.window != nil && !a.view.window); });
++      spin(0.05);
++      b.definesPresentationContext = YES;
++      if (more) present(b, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++      startWith(!more ? @[ b ] : covers ? @[ y ] : @[ b, y ]);
++      [q.view addSubview:b.view];
++      b.view.frame = q.view.bounds;
++      if (way == 2) spin(0.05);
++      if (way < 2) [b removeFromParentViewController];
++      if (way == 1 || way == 2) [q addChildViewController:b];
++      if (way == 3 && tabs) ((UITabBarController *)go.container).viewControllers = @[ a ];
++      else if (way == 3) go.back(NO);
++      [w layoutIfNeeded];
++      spin(0.1);
++      BOOL ends = way == 3 && !pages;  // popped, or no tab any more: what it presents ends
++      NSArray *there = !more || ends ? @[ b ] : covers ? @[ y ] : @[ b, y ];
++      THERE((@[ b, y ]), there, "a view that the app has put elsewhere stays there", @"%@", which);
++      CHECK([((Page *)there.lastObject).view isDescendantOfView:q.view] && b.view.superview == (covers && !ends ? nil : q.view),
++            "in its place", "%s: %s", which.UTF8String, b.view.superview.description.UTF8String);
++      CHECK(b.presentedViewController == (more && !ends ? y : nil) && !(ends && y.view.superview.window),
++            "with what it presents, unless it was popped", "%s", which.UTF8String);
++      FRAME(((Page *)there.lastObject).view.superview == q.view ? b.view : y.view.superview, 0, 0, w.bounds.size.width, 200,
++            "in the frame it has there");
++      if (way == 3 || (way != 2 && !pages)) CHECK([a.view isDescendantOfView:go.container.view], "and the next is seen", "%s", which.UTF8String);
++      if (more) CHECK(![y.view isDescendantOfView:go.container.view], "nothing stays behind", "%s", which.UTF8String);
++      take();
++    }
++
++  // The same while it is being popped.
++  {
++    Page *r = root(w, @"R"), *a = [Page named:@"A"], *b = [Page named:@"B"], *q = [Page named:@"Q"];
++    UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:a];
++    put(r, n), put(r, q);
++    n.view.frame = CGRectMake(0, 0, w.bounds.size.width, 300);
++    q.view.frame = CGRectMake(0, 300, w.bounds.size.width, 200);
++    [n pushViewController:b animated:NO];
++    until(^{ return [heard containsObject:@"B.+did"]; });
++    startWith(@[ b ]);
++    [n popViewControllerAnimated:YES];
++    spin(0.03);
++    [q.view addSubview:b.view];
++    b.view.frame = q.view.bounds;
++    until(^{ return (BOOL)!n.transitionCoordinator; });
++    THERE((@[ a, b ]), (@[ a, b ]), "a view is put elsewhere during a pop", @"%s", "stack");
++    CHECK(b.view.superview == q.view && !b.parentViewController, "and stays there", "%s",
++          b.view.superview.description.UTF8String);
++    FRAME(b.view, 0, 0, w.bounds.size.width, 200, "in the frame it has there");
++    take();
++  }
++
++  // A page that the app took off is the page until another is set, which leaves nothing of it.
++  for (int shown = 0; shown < 2; shown++) {
++    Page *a = [Page named:@"A"], *b = [Page named:@"B"];
++    UIPageViewController *p = book(nil, a);
++    [p loadViewIfNeeded];
++    if (shown) {
++      w.rootViewController = p;
++      until(^{ return [heard containsObject:@"A.+did"]; });
++    }
++    [a removeFromParentViewController];
++    [p setViewControllers:@[ b ] direction:UIPageViewControllerNavigationDirectionForward animated:NO completion:nil];
++    w.rootViewController = p;
++    until(^{ return [heard containsObject:@"B.+did"]; });
++    spin(0.05);
++    CHECK(!a.view.superview && !a.view.window && seen(b), "a page that was taken off is gone", "%d: %s", shown,
++          a.view.superview.description.UTF8String);
++    take();
++  }
++
++  // A container of the app's own lends a view to a stage and takes it back as the stage goes, all in the window.
++  for (int covers = 0; covers < 2; covers++) {
++    Page *r = root(w, @"R"), *p = [Page named:@"P"], *c = [Page named:@"C"], *y = [Page named:@"Y"];
++    put(r, p), put(p, c);
++    c.definesPresentationContext = YES;
++    Counted *view = [[Counted alloc] initWithFrame:w.bounds];
++    y.view = view;
++    spin(0.05);
++    present(c, y, covers ? UIModalPresentationCurrentContext : UIModalPresentationOverCurrentContext, NO);
++    spin(0.05);
++    view.moves = 0;
++    take();
++    UIView *stage = [[UIView alloc] initWithFrame:CGRectMake(0, 100, w.bounds.size.width, 200)];
++    [r.view addSubview:stage];
++    [stage addSubview:c.view];
++    c.view.frame = stage.bounds;
++    spin(0.05);
++    CHECK([view isDescendantOfView:stage] && (covers ? !c.view.superview : c.view.superview == stage),
++          "it follows to a stage", "%d", covers);
++    FRAME(view.superview, 0, 0, w.bounds.size.width, 200, "in the frame there");
++    [p.view addSubview:c.view];
++    c.view.frame = p.view.bounds;
++    [stage removeFromSuperview];
++    spin(0.05);
++    CHECK([view isDescendantOfView:p.view] && seen(y) && (covers ? !c.view.superview : c.view.superview == p.view),
++          "and back", "%d", covers);
++    FRAME(view.superview, 0, 0, p.view.bounds.size.width, p.view.bounds.size.height, "in the frame it had");
++    CHECK(!view.moves, "without leaving the window", "%d: %d times", covers, view.moves);
++    SAME(take(), @"", "and hears nothing");
++  }
++}
++
++// What the container does to the place of a child counts for what the child presents, there or away.
+ static void placed(UIWindow *w) {
+   for (int how = 0; how < 8; how++) {
+     BOOL covers = how & 1, away = how & 2, stack = how & 4;
+@@ -2512,6 +2851,8 @@ static void together(UIWindow *w) {
+   inContext(w);
+   poppedOff(w);
+   given(w);
++  whose(w);
++  ownPlace(w);
+   placed(w);
+   both(w);
+   root(w, @"R");
+diff --git a/experimental/ios-linux-macho/apps/CheckUIKitCore/animations.m b/experimental/ios-linux-macho/apps/CheckUIKitCore/animations.m
+index 032f7790..cf9893d2 100644
+--- a/experimental/ios-linux-macho/apps/CheckUIKitCore/animations.m
++++ b/experimental/ios-linux-macho/apps/CheckUIKitCore/animations.m
+@@ -101,6 +101,15 @@ static void blocks(void) {
+   [UIView animateWithDuration:0.2 animations:^{ inner.alpha = 0.5; } completion:^(BOOL f) { second = ++order; }];
+   spinUntil(^{ return (BOOL)(order == 2); });
+   CHECK(first == 1 && second == 2, "completion order", "%d %d", first, second);
++
++  // The view goes before the turn is over: there is nothing to be seen of it, but its end.
++  UIView *goes = box();
++  __block int ended = 0;
++  __block BOOL whole = YES;
++  [UIView animateWithDuration:0.1 animations:^{ goes.alpha = 0; } completion:^(BOOL f) { ended++, whole = f; }];
++  [goes removeFromSuperview];
++  spinUntil(^{ return (BOOL)(ended != 0); });
++  CHECK(ended == 1 && !whole && !goes.layer.animationKeys.count, "completion without the view", "%d %d", ended, whole);
+ }
+ 
+ static void springs(void) {
+diff --git a/experimental/ios-linux-macho/frameworks/QuartzCore/CALayer+Animations.m b/experimental/ios-linux-macho/frameworks/QuartzCore/CALayer+Animations.m
+index 62f75417..4d1b8a00 100644
+--- a/experimental/ios-linux-macho/frameworks/QuartzCore/CALayer+Animations.m
++++ b/experimental/ios-linux-macho/frameworks/QuartzCore/CALayer+Animations.m
+@@ -413,7 +413,10 @@ void ApxAnimationsCommit(double now) {
+       continue;
+     }
+     if (!shown) {
+-      release(r);
++      // That of a UIView block was made in a window: the view has gone since, and what comes after the block does not
++      // wait for it to come back.
++      if (r->_anim->_apxDone && !r->_anim->_apxClock) end(r, NO);
++      else release(r);
+       continue;
+     }
+     CAAnimation *a = r->_anim;
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/core/UIView.m b/experimental/ios-linux-macho/frameworks/UIKit/core/UIView.m
+index 96e4fc91..978b31b3 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/core/UIView.m
++++ b/experimental/ios-linux-macho/frameworks/UIKit/core/UIView.m
+@@ -523,7 +523,11 @@ static void releaseFirstResponder(UIView *v) {
+   if (view->_preservesMargins) apx_layout_insets_changed(view);
+   if (tint && ![tint isEqual:view.tintColor]) [view _apxTintChanged];
+   if (from != to) didMoveTree(view, to);
++<<<<<<< HEAD
+   else if (to && traitsVary()) [view _apxTraitsMoved];
++=======
++  else if (to && view->_controller) apx_view_did_move_in_window(view);
++>>>>>>> d8b52ac4ac1dbe19c7b8f3f77fb579bcfe33ad0e
+   [view didMoveToSuperview];
+   if (view->_superview == self) [self didAddSubview:view];
+   if (from != to && to && view->_window == to) {
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/layout/UIKitBridge_Private.h b/experimental/ios-linux-macho/frameworks/UIKit/layout/UIKitBridge_Private.h
+index 0f50fab1..44f46aeb 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/layout/UIKitBridge_Private.h
++++ b/experimental/ios-linux-macho/frameworks/UIKit/layout/UIKitBridge_Private.h
+@@ -58,6 +58,8 @@ void apx_layout_hidden_changed(UIView *view);
+ // didMoveToWindow. Drives appearance callbacks of controllers' views and the UIAppearance proxies.
+ void apx_view_will_move_to_window(UIView *view, UIWindow *window);
+ void apx_view_did_move_to_window(UIView *view);
++// After view, a controller's, has gone from one superview to another in its window.
++void apx_view_did_move_in_window(UIView *view);
+ 
+ // ---- View controllers (called by core) ------------------------------------------------------------------------------
+ // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/vc/ContextPresentation.m b/experimental/ios-linux-macho/frameworks/UIKit/vc/ContextPresentation.m
+index c300a4a9..3f66d97e 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/vc/ContextPresentation.m
++++ b/experimental/ios-linux-macho/frameworks/UIKit/vc/ContextPresentation.m
+@@ -67,8 +67,43 @@ void apx_vc_place(UIViewController *vc, CGRect frame) {
+   pc->_placeSize = room.bounds.size;
+ }
+ 
+-void apx_vc_show(UIViewController *vc, UIView *room, CGRect frame) {
++BOOL apx_vc_is_elsewhere(UIViewController *vc, UIViewController *container) {
++  return vc && vc->_parent && vc->_parent != container;
++}
++static BOOL has_own_place(UIViewController *vc, UIViewController *container) {
++  UIView *view = vc->_view;
++  if ([view.superview isKindOfClass:[ApxWrapperView class]]) view = view.superview;
++  return view.superview && ![view isDescendantOfView:container->_view];
++}
++BOOL apx_vc_is_given_away(UIViewController *vc, UIViewController *container) {
++  return vc && (apx_vc_is_elsewhere(vc, container) || has_own_place(vc, container));
++}
++// The child's view lies neither where what it presents does, nor in that.
++static BOOL is_apart(UIViewController *vc) {
++  UIView *up = vc->_view.superview, *box = apx_vc_in_context(vc)->_container;
++  return up && up != box.superview && ![up isKindOfClass:[ApxWrapperView class]] && ![up isDescendantOfView:box];
++}
++// Off all they are in: what the child presents, its view, unless that stays, and the wrapper.
++static void take_apart(UIViewController *vc, UIView *box, BOOL stays) {
++  UIView *wrapper = wrapper_of(vc);
++  [box removeFromSuperview];
++  if (!stays) [vc->_view removeFromSuperview];
++  [wrapper removeFromSuperview];
++}
++static void context_ends(UIViewController *vc, BOOL stays) {
++  UIPresentationController *pc = apx_vc_in_context(vc);
++  if (!pc) return;
++  UIView *box = pc->_container;
++  if (apx_vc_is_covered(vc) && !stays) [vc->_view removeFromSuperview];
++  apx_vc_loses_place(vc);
++  // It is dismissed before its views go: what it hears of that is that it is being dismissed.
++  apx_dismiss(vc, NO, nil);
++  take_apart(vc, box, stays);
++}
++
++void apx_vc_show(UIViewController *vc, UIViewController *container, UIView *room, CGRect frame) {
+   [vc loadViewIfNeeded];
++  if (apx_vc_is_elsewhere(vc, container)) return;
+   UIPresentationController *pc = apx_vc_in_context(vc);
+   if ((!apx_vc_is_covered(vc) && vc->_view.superview != room) || (pc && pc->_container.superview != room)) {
+     UIView *all = apx_vc_gather(vc);
+@@ -84,25 +119,26 @@ void apx_vc_show(UIViewController *vc, UIView *room, CGRect frame) {
+   apx_vc_place(vc, frame);
+ }
+ 
+-void apx_vc_take_out(UIViewController *vc, UIView *room, BOOL leaves) {
+-  if (leaves && !vc->_removed) apx_vc_context_ends(vc);
++void apx_vc_take_out(UIViewController *vc, UIViewController *container, BOOL leaves, BOOL animator) {
++  // The app may also have made it the root of a window already.
++  if (!vc || apx_vc_is_elsewhere(vc, container) || (vc->_view && vc->_view.window.rootViewController == vc)) return;
+   UIPresentationController *pc = apx_vc_in_context(vc);
+-  if ([vc->_view isDescendantOfView:room] || (pc && [pc->_container isDescendantOfView:room]))
++  BOOL ends = leaves && !vc->_removed;
++  if (!animator && has_own_place(vc, container)) {
++    if (ends) context_ends(vc, YES);
++    else if (pc) [wrapper_of(vc) ?: pc->_container removeFromSuperview];
++  } else if (ends) {
++    context_ends(vc, NO);
++    take_apart(vc, nil, NO);
++  } else {
+     [apx_vc_gather(vc) removeFromSuperview];
++  }
+ }
+ 
+ // ---- A child that leaves its parent ----
+ 
+ void apx_vc_context_ends(UIViewController *vc) {
+-  UIPresentationController *pc = apx_vc_in_context(vc);
+-  if (!pc) return;
+-  UIView *box = pc->_container, *wrapper = wrapper_of(vc);
+-  if (apx_vc_is_covered(vc)) [vc->_view removeFromSuperview];
+-  apx_vc_loses_place(vc);
+-  // It is dismissed before its views go: what it hears of that is that it is being dismissed.
+-  apx_dismiss(vc, NO, nil);
+-  [box removeFromSuperview];
+-  if (!wrapper.subviews.count) [wrapper removeFromSuperview];
++  if (apx_vc_in_context(vc)) context_ends(vc, is_apart(vc));
+ }
+ 
+ void apx_vc_context_leaves(UIViewController *vc) {
+@@ -110,32 +146,45 @@ void apx_vc_context_leaves(UIViewController *vc) {
+   if (!pc) return;
+   if (!vc->_presented->_beingDismissed) apx_vc_finish_presentations(vc);
+   if (apx_vc_in_context(vc) != pc) return;
+-  UIView *box = pc->_container, *wrapper = wrapper_of(vc);
++  UIView *box = pc->_container;
+   // If the child's view lies there still, either it goes when that does, or both stay.
+-  if (wrapper || vc->_presented->_beingDismissed || vc->_view.superview != box.superview)
+-    [wrapper ?: box removeFromSuperview];
++  if (wrapper_of(vc)) take_apart(vc, box, is_apart(vc));
++  else if (vc->_presented->_beingDismissed || vc->_view.superview != box.superview) [box removeFromSuperview];
+   apx_vc_loses_place(vc);
+ }
+ 
+ // The containers of UIKit see to both views themselves. With one of the app's own, which knows only the child's, what
+ // that presents has to go after it. One that had no parent when it began to present is not a child.
+-static BOOL follows(UIViewController *vc) {
++static BOOL may_follow(UIViewController *vc) {
+   UIPresentationController *pc = apx_vc_in_context(vc);
+   return pc && !pc->_presentingVC && !vc->_transition && !vc->_presented->_beingDismissed &&
+-         ![vc->_parent _apxPlacesChildren] && vc->_view.superview != pc->_container.superview;
++         ![vc->_parent _apxPlacesChildren] &&
++         ![vc->_view isDescendantOfView:pc->_container];  // where an animator may have left it
+ }
+-// In the next turn: the app gives the view its frame, or constraints, right after it has put it there.
+-void apx_vc_context_follows(UIViewController *vc) {
+-  if (!apx_vc_in_context(vc)) return;
+-  dispatch_async(dispatch_get_main_queue(), ^{
+-    if (!vc->_view.window || !follows(vc)) return;
+-    [vc->_view.window layoutIfNeeded];
+-    if (vc->_view.window && follows(vc)) apx_vc_present_beside(vc);
+-  });
++static BOOL follows(UIViewController *vc) {
++  return may_follow(vc) && vc->_view.superview != apx_vc_in_context(vc)->_container.superview;
+ }
+ void apx_vc_view_moved(UIViewController *vc) {
+-  if (!follows(vc)) return;
+   UIPresentationController *pc = apx_vc_in_context(vc);
+-  if (vc->_view.window) apx_vc_context_follows(vc);
+-  else if (!pc->_keepsView) [pc->_container removeFromSuperview];
++  if (!pc) return;
++  if (!vc->_view.window) {
++    if (follows(vc) && !pc->_keepsView) [pc->_container removeFromSuperview];
++    return;
++  }
++  // At once within the window: what it lay in may go in the same turn, and it would hear that it leaves and comes back.
++  UIView *view = vc->_view, *box = pc->_container;
++  BOOL moved = box.window == view.window && follows(vc);
++  if (moved)
++    [UIView performWithoutAnimation:^{
++      box.frame = view.frame;
++      [view.superview insertSubview:box aboveSubview:view];
++    }];
++  // The rest in the next turn: the app gives the view its frame, or constraints, right after it has put it there, and may
++  // tell the containers later too.
++  BOOL (^goes)(void) = ^BOOL { return vc->_view.window && (moved ? may_follow(vc) : follows(vc)); };
++  dispatch_async(dispatch_get_main_queue(), ^{
++    if (!goes()) return;
++    [vc->_view.window layoutIfNeeded];
++    if (goes()) apx_vc_present_beside(vc);
++  });
+ }
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/vc/UINavigationController.m b/experimental/ios-linux-macho/frameworks/UIKit/vc/UINavigationController.m
+index c4009290..fbdd2072 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/vc/UINavigationController.m
++++ b/experimental/ios-linux-macho/frameworks/UIKit/vc/UINavigationController.m
+@@ -218,7 +218,6 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
+   return YES;
+ }
+ - (BOOL)_apxPlacesChildren { return YES; }
+-- (BOOL)_apxHasLost:(UIViewController *)vc { return vc && vc->_parent && vc->_parent != self; }
+ - (void)_apxLeft:(UIViewController *)vc {
+   vc->_movingFromParent = vc->_movingToParent = NO;  // it may never have got here: a push that was cancelled
+   [vc _apxLeaveParent];
+@@ -276,7 +275,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
+   [self _apxSyncItems];
+   if (to == from) {
+     // Its view is elsewhere if another container had it since: columns that were one stack for a while.
+-    if (to && !to->_transition) apx_vc_show(to, _content, [self _apxFrameFor:to]);
++    if (to && !to->_transition) apx_vc_show(to, self, _content, [self _apxFrameFor:to]);
+     _shownStack = stack;
+     [self _apxStackShown];
+     [self.tabBarController _apxItemChanged];
+@@ -284,16 +283,16 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
+   }
+   id<UINavigationControllerDelegate> d = _delegate;
+   ApxAppearance seen = from ? apx_vc_seen(from) : ApxDisappeared;
+-  BOOL lost = [self _apxHasLost:from];
++  BOOL lost = apx_vc_is_given_away(from, self);
+   if (!to || lost || seen == ApxDisappeared || seen == ApxDisappearing) {
+-    // Out of sight, or the first one, or in the place of one that another container has already: it appears with this
++    // Out of sight, or the first one, or in the place of one that was given away already: it appears with this
+     // container, or through the window hooks.
+     BOOL tells = to && lost && _appearance == ApxAppeared;
+     if (tells && [d respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
+       [d navigationController:self willShowViewController:to animated:NO];
+-    if (from) apx_vc_take_out(from, _content, !lost && ![_stack containsObject:from]);
++    apx_vc_take_out(from, self, ![_stack containsObject:from], NO);
+     _shown = to;
+-    if (to) apx_vc_show(to, _content, [self _apxFrameFor:to]);
++    if (to) apx_vc_show(to, self, _content, [self _apxFrameFor:to]);
+     _shownStack = stack;
+     [self _apxStackShown];
+     [self.tabBarController _apxItemChanged];
+@@ -356,6 +355,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
+       [tabs layoutIfNeeded];
+     };
+   }
++  BOOL animator = t.animator != nil;
+   t.finished = ^(BOOL completed) {
+     UIViewController *goes = completed ? from : to, *stays = completed ? to : from;
+     NSArray<UIViewController *> *came = self->_comingStack;
+@@ -364,12 +364,10 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
+       self->_shown = to;
+       self->_shownStack = came;
+       b.transform = CGAffineTransformIdentity;
+-      apx_vc_show(to, self->_content, [self _apxFrameFor:to]);
++      apx_vc_show(to, self, self->_content, [self _apxFrameFor:to]);
+       a.transform = CGAffineTransformIdentity;
+-      if (![self _apxHasLost:from]) {
+-        apx_vc_take_out(from, self->_content, ![self->_stack containsObject:from]);
+-        apx_vc_place(from, [self _apxFrameFor:to]);
+-      }
++      apx_vc_take_out(from, self, ![self->_stack containsObject:from], animator);
++      if (!apx_vc_is_given_away(from, self)) apx_vc_place(from, [self _apxFrameFor:to]);
+     } else {
+       // A cancelled pop puts the stack back.
+       self->_stack = [self->_shownStack mutableCopy];
+@@ -379,16 +377,17 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
+       from->_movingFromParent = NO;
+       apx_vc_begin(to, NO, animated);
+       if (!apx_vc_is_covered(from)) apx_vc_begin(from, YES, animated);
+-      apx_vc_take_out(to, self->_content, NO);
+-      apx_vc_show(from, self->_content, end);
++      apx_vc_take_out(to, self, NO, animator);
++      apx_vc_show(from, self, self->_content, end);
+     }
+     apx_vc_end(goes);
+     // From here on another move can start: the viewDidAppear: of the one that stays is a usual place to go on from.
+     apx_vc_release(from), apx_vc_release(to);
+     from->_movingFromParent = NO;  // also when it was put on the stack again while it left
+     self->_move = nil;
+-    // Another container has it, and has shown it before it was gone here.
+-    if ([self _apxHasLost:goes] && !goes->_managed && goes->_view.window) apx_vc_begin(goes, YES, NO), apx_vc_end(goes);
++    // It was given away, and shown there before it was gone here.
++    if (apx_vc_is_given_away(goes, self) && !goes->_managed && goes->_view.window)
++      apx_vc_begin(goes, YES, NO), apx_vc_end(goes);
+     apx_vc_arrive(stays);
+     [self _apxStackShown];
+     [self->_view setNeedsLayout];
+@@ -515,7 +514,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
+   _content.frame = _view.bounds;
+   _edgePan.edges = apx_right_to_left(_view) ? UIRectEdgeRight : UIRectEdgeLeft;
+   UIViewController *vc = _shown;
+-  if (!_move && vc) {
++  if (!_move && vc && !apx_vc_is_elsewhere(vc, self)) {
+     apx_vc_watch_scroll(apx_vc_content_scroll(vc), self);
+     apx_vc_place(vc, [self _apxFrameFor:vc]);
+     [vc->_view _apxInvalidateSafeArea];
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/vc/UIPageViewController.m b/experimental/ios-linux-macho/frameworks/UIKit/vc/UIPageViewController.m
+index 3e721bcd..c3e2fae7 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/vc/UIPageViewController.m
++++ b/experimental/ios-linux-macho/frameworks/UIKit/vc/UIPageViewController.m
+@@ -170,9 +170,9 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey
+   [self loadViewIfNeeded];
+   [self addChildViewController:to];
+   _now = to;
+-  BOOL seen = _appearance == ApxAppeared && from && _view.window;
++  BOOL seen = _appearance == ApxAppeared && from && !apx_vc_is_given_away(from, self) && _view.window;
+   if (!seen) {
+-    apx_vc_show(to, _scroll, [self _apxPlace:1]);
++    apx_vc_show(to, self, _scroll, [self _apxPlace:1]);
+     [to didMoveToParentViewController:self];
+     [self _apxLeave:from];
+     [_view setNeedsLayout];
+@@ -201,7 +201,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey
+   t.finished = ^(BOOL done) {
+     self->_changing++;
+     self->_move = nil;
+-    apx_vc_take_out(from, self->_scroll, NO);
++    apx_vc_take_out(from, self, NO, NO);
+     apx_vc_end(from);
+     apx_vc_arrive(to);
+     apx_vc_release(from), apx_vc_release(to);
+@@ -215,10 +215,11 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey
+ }
+ - (BOOL)_apxPlacesChildren { return YES; }
+ - (void)_apxLeave:(UIViewController *)vc {
+-  if (!vc || vc == _now) return;
+-  [vc willMoveToParentViewController:nil];
+-  [apx_vc_gather(vc) removeFromSuperview];
+-  [vc removeFromParentViewController];
++  if (!vc || vc == _now || apx_vc_is_elsewhere(vc, self)) return;
++  BOOL child = vc->_parent == self;  // the app may have taken it off, and left its view here
++  if (child) [vc willMoveToParentViewController:nil];
++  apx_vc_take_out(vc, self, NO, NO);
++  if (child) [vc removeFromParentViewController];
+ }
+ // UNDOCUMENTED: from right to left the next page is on the left, as the next column of a collection view is.
+ - (BOOL)_apxTurned {
+@@ -274,7 +275,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey
+   _scroll.contentInset = vertical ? UIEdgeInsetsMake(start, 0, end, 0) : UIEdgeInsetsMake(0, start, 0, end);
+   [_scroll setContentOffset:vertical ? CGPointMake(0, one) : CGPointMake(one, 0) animated:NO];  // which also stops it
+   _scroll.scrollEnabled = _dataSource != nil;
+-  if (_now && !_move) apx_vc_show(_now, _scroll, [self _apxPlace:1]);
++  if (_now && !_move) apx_vc_show(_now, self, _scroll, [self _apxPlace:1]);
+ }
+ 
+ // ---- Under the finger ----
+@@ -310,7 +311,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey
+   _changing++;
+   apx_vc_begin(to, NO, YES);
+   if (!apx_vc_is_covered(_now)) apx_vc_begin(_now, YES, YES);
+-  [apx_vc_gather(to) removeFromSuperview];
++  apx_vc_take_out(to, self, NO, NO);
+   apx_vc_end(to);
+   apx_vc_arrive(_now);
+   apx_vc_release(_now), apx_vc_release(to);
+@@ -333,8 +334,13 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey
+   if (moved) {
+     _coming = nil;
+     _now = to;
++<<<<<<< HEAD
+     BOOL forward = (at > 1) != [self _apxTurned];
+     apx_vc_take_out(from, _scroll, NO);
++=======
++    BOOL forward = at > 1;
++    apx_vc_take_out(from, self, NO, NO);
++>>>>>>> d8b52ac4ac1dbe19c7b8f3f77fb579bcfe33ad0e
+     apx_vc_end(from);
+     apx_vc_arrive(to);
+     apx_vc_release(from), apx_vc_release(to);
+@@ -368,6 +374,6 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey
+ }
+ - (UIViewController *)_apxTopChild { return _now; }
+ - (void)_apxPrepareToAppear {
+-  if (_now) apx_vc_show(_now, _scroll, [self _apxPlace:1]);
++  if (_now) apx_vc_show(_now, self, _scroll, [self _apxPlace:1]);
+ }
+ @end
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/vc/UISplitViewController.m b/experimental/ios-linux-macho/frameworks/UIKit/vc/UISplitViewController.m
+index f1880c5e..b92de610 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/vc/UISplitViewController.m
++++ b/experimental/ios-linux-macho/frameworks/UIKit/vc/UISplitViewController.m
+@@ -125,7 +125,7 @@ enum {
+ - (void)_apxLeave:(UIViewController *)child {
+   if (child.parentViewController != self) return;
+   [child willMoveToParentViewController:nil];
+-  [apx_vc_gather(child) removeFromSuperview];
++  apx_vc_take_out(child, self, NO, NO);
+   [child removeFromParentViewController];
+ }
+ 
+@@ -220,7 +220,7 @@ enum {
+     _main = main;
+     if (main) {
+       [self addChildViewController:main];
+-      apx_vc_show(main, _view, _view.bounds);
++      apx_vc_show(main, self, _view, _view.bounds);
+       main.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+       [main didMoveToParentViewController:self];
+     }
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/vc/UITabBarController.m b/experimental/ios-linux-macho/frameworks/UIKit/vc/UITabBarController.m
+index 7171063d..07d6798c 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/vc/UITabBarController.m
++++ b/experimental/ios-linux-macho/frameworks/UIKit/vc/UITabBarController.m
+@@ -112,9 +112,9 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
+       }
+       if (vc == _shown) {
+         _shown = nil;
+-        apx_vc_take_out(vc, _content, YES);
++        apx_vc_take_out(vc, self, YES, NO);
+       }
+-      [vc _apxLeaveParent];
++      if (vc->_parent == self) [vc _apxLeaveParent];
+     }
+   NSArray *old = _tabs;
+   _tabs = [controllers copy];
+@@ -273,10 +273,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
+     [to loadViewIfNeeded];
+   } while (to != [self _apxScreen]);
+   _shown = to;
+-  BOOL seen = _appearance == ApxAppeared && from && apx_vc_seen(from) == ApxAppeared && to;
++  BOOL seen = _appearance == ApxAppeared && from && !apx_vc_is_given_away(from, self) &&
++              apx_vc_seen(from) == ApxAppeared && to;
+   if (!seen) {
+-    [apx_vc_gather(from) removeFromSuperview];
+-    if (to) apx_vc_show(to, _content, [self _apxFrameFor:to]);
++    apx_vc_take_out(from, self, NO, NO);
++    if (to) apx_vc_show(to, self, _content, [self _apxFrameFor:to]);
+     return;
+   }
+   // The new tab's controller hears first, unlike with a navigation controller.
+@@ -286,8 +287,8 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
+   UIView *view = apx_vc_gather(to);
+   apx_vc_place(to, [self _apxFrameFor:to]);
+   void (^done)(BOOL) = ^(BOOL completed) {
+-    apx_vc_show(to, self->_content, view.frame);
+-    apx_vc_take_out(from, self->_content, from->_parent == self && ![self->_tabs containsObject:from]);
++    apx_vc_show(to, self, self->_content, view.frame);
++    apx_vc_take_out(from, self, ![self->_tabs containsObject:from], animator != nil);
+     apx_vc_end(from);
+     apx_vc_arrive(to);
+     apx_vc_release(from), apx_vc_release(to);
+@@ -388,7 +389,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
+ - (void)_apxLayoutContainer {
+   if (_shown != [self _apxScreen]) [self _apxShowSelected:nil];
+   _content.frame = _view.bounds;
+-  if (_shown && !_move) apx_vc_place(_shown, [self _apxFrameFor:_shown]);
++  if (_shown && !_move && !apx_vc_is_elsewhere(_shown, self)) apx_vc_place(_shown, [self _apxFrameFor:_shown]);
+   [_shown.viewIfLoaded _apxInvalidateSafeArea];
+   CGRect b = _view.bounds;
+   double h = [self _apxBarHeight];
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/vc/UIViewController.m b/experimental/ios-linux-macho/frameworks/UIKit/vc/UIViewController.m
+index df1a0a04..e1ac807f 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/vc/UIViewController.m
++++ b/experimental/ios-linux-macho/frameworks/UIKit/vc/UIViewController.m
+@@ -94,6 +94,10 @@ void apx_view_will_move_to_window(UIView *view, UIWindow *window) {
+   apx_vc_begin(vc, window != nil, parent && parent->_appearance == ApxAppearing && parent->_appearAnimated);
+ }
+ 
++void apx_view_did_move_in_window(UIView *view) {
++  UIViewController *vc = view._apxViewController;
++  if (vc && vc->_presented) apx_vc_view_moved(vc);
++}
+ void apx_view_did_move_to_window(UIView *view) {
+   UIViewController *vc = view._apxViewController;
+   if (!vc) return;
+@@ -553,7 +557,10 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
+   }
+   [_children addObject:child];
+   child->_parent = self;
+-  apx_vc_context_follows(child);
++  // Now its parent holds it. A presentation that began when it had none does so too, but would not let go of it.
++  UIPresentationController *pc = apx_vc_in_context(child);
++  if (pc) pc->_presentingVC = nil;
++  apx_vc_view_moved(child);  // the app may have moved it while its old container still had it
+ }
+ - (BOOL)_apxHasAncestor:(UIViewController *)vc {
+   for (UIViewController *p = _parent; p; p = p->_parent)
+@@ -575,6 +582,7 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
+   _removed = NO;
+   _parent = nil;
+   [old->_children removeObjectIdenticalTo:self];
++  apx_vc_view_moved(keep);
+   [keep didMoveToParentViewController:nil];
+ }
+ // By their views, also in the containers of UIKit: an app may give those a child of its own beside the one they show.
+@@ -613,10 +621,10 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
+   void (^add)(void) = ^{
+     CGRect frame = to.view.frame;
+     [container addSubview:apx_vc_gather(to)];
+-    apx_vc_show(to, container, frame);
++    apx_vc_show(to, self, container, frame);
+   };
+   void (^done)(BOOL) = ^(BOOL finished) {
+-    apx_vc_take_out(from, container, NO);
++    apx_vc_take_out(from, self, NO, YES);
+     apx_vc_place(to, to.view.frame);  // the app may have moved it
+     if (forward) apx_vc_end(from), apx_vc_arrive(to);
+     apx_vc_release(from), apx_vc_release(to);
+diff --git a/experimental/ios-linux-macho/frameworks/UIKit/vc/VC_Private.h b/experimental/ios-linux-macho/frameworks/UIKit/vc/VC_Private.h
+index c844ed83..968dca70 100644
+--- a/experimental/ios-linux-macho/frameworks/UIKit/vc/VC_Private.h
++++ b/experimental/ios-linux-macho/frameworks/UIKit/vc/VC_Private.h
+@@ -67,14 +67,22 @@ BOOL apx_vc_is_covered(UIViewController *vc);  // that is there in place of the
+ ApxAppearance apx_vc_seen(UIViewController *vc);  // of the one that is seen there
+ UIView *apx_vc_gather(UIViewController *vc);  // all in one view, to be moved or taken out
+ void apx_vc_place(UIViewController *vc, CGRect frame);
+-void apx_vc_show(UIViewController *vc, UIView *room, CGRect frame);  // puts it in there, each by itself again
+-void apx_vc_take_out(UIViewController *vc, UIView *room, BOOL leaves);  // unless another container has it by now
++// The child's views belong to the container that is its parent now. One that has it on its list still, or in a move that
++// is not over, leaves them alone when that is another one.
++BOOL apx_vc_is_elsewhere(UIViewController *vc, UIViewController *container);
++// That, or the app has put its view in a place of its own, outside the container's: there it stays when the child leaves.
++// An animator does the same for as long as its move runs, so this is asked before one, or where there was none.
++BOOL apx_vc_is_given_away(UIViewController *vc, UIViewController *container);
++// Puts it in there, each by itself again.
++void apx_vc_show(UIViewController *vc, UIViewController *container, UIView *room, CGRect frame);
++// With an animator, which may have put its views anywhere, it is from there.
++void apx_vc_take_out(UIViewController *vc, UIViewController *container, BOOL leaves, BOOL animator);
+ // A child that is popped, or is no tab any more, ends what it presents there. One that the app removes from its parent
+ // may only be on its way to another, or come back: it goes on presenting, out of sight.
+ void apx_vc_context_ends(UIViewController *vc);
+ void apx_vc_context_leaves(UIViewController *vc);
+-void apx_vc_context_follows(UIViewController *vc);  // to where the child's view is, in a container of the app's own
+-void apx_vc_view_moved(UIViewController *vc);  // into a window, or out of it
++void apx_vc_view_moved(UIViewController *vc);  // into a window, out of it, or in it: in a container of the app's own
++                                               // what it presents follows
+ void apx_vc_finish_presentations(UIViewController *vc);
+ void apx_vc_present_beside(UIViewController *vc);  // where its view is now, or in its place
+ 

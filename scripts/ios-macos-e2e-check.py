@@ -13,13 +13,15 @@ import argparse
 import json
 import os
 import plistlib
-import shutil
+import re
 import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
 import zipfile
 from pathlib import Path
 
@@ -218,6 +220,7 @@ def build_smoke_apps(tmp: Path):
         "MinimumOSVersion": "15.0",
         "DTPlatformName": "iphonesimulator",
         "UIDeviceFamily": [1, 2],
+        "UILaunchScreen": {},  # as apps have: without it iOS scales the app up from 320x480
         "LSRequiresIPhoneOS": True,
     }
     with (sim_app / "Info.plist").open("wb") as f:
@@ -292,7 +295,55 @@ def ctl_send(port: int, cmd: str, timeout: float = 15.0) -> str:
             buf.extend(ch)
             if b"\n" in buf:
                 break
+    assert buf, f"control channel closed without answering {cmd!r}"
     return buf.decode("utf-8", errors="replace").splitlines()[0]
+
+
+def ctl_ok(port: int, cmd: str) -> str:
+    """Sends a command that must succeed: neither unknown, nor an `error: ...` or `not found: ...` reply."""
+    ans = ctl_send(port, cmd, timeout=30.0)
+    print(f"  {cmd} -> {ans[:200]}", flush=True)
+    assert not ans.startswith(("unknown command:", "error", "not found:")), f"{cmd}: {ans}"
+    return ans
+
+
+def wait_for_node(port: int, text: str, timeout: float = 10.0) -> tuple:
+    """Waits until `nodes` holds a node with exactly [text]; returns its [left, top, right, bottom]."""
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = ctl_send(port, "nodes")
+        m = re.search(r'\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\] [^;]*?(?:text|desc)="' + re.escape(text) + '"', nodes)
+        if m:
+            return tuple(int(x) for x in m.groups())
+        assert time.monotonic() < deadline, f"no node {text!r} within {timeout:.0f}s: {nodes[:600]}"
+        time.sleep(0.25)
+
+
+def check_viewtree(port: int, path: Path):
+    """The indentation, which says which view a view is in, is in the one-line reply as well as in the lines of a file."""
+    reply = ctl_ok(port, "viewtree")
+    assert "Increment" in reply and ";   " in reply, reply[:400]
+    assert ctl_ok(port, f"viewtree {path}").startswith("ok, ")
+    assert "\n  " in path.read_text(encoding="utf-8"), path
+
+
+def check_buttons(port: int):
+    """The app reacts: an accessibility tap and a tap at the button's pixels each count once."""
+    l, t, r, b = wait_for_node(port, "Increment")
+    wait_for_node(port, "Count: 0")
+    assert ctl_ok(port, "tap-text Increment").startswith("tapped ")
+    wait_for_node(port, "Count: 1")
+    ctl_ok(port, f"tap {(l + r) // 2} {(t + b) // 2}")
+    wait_for_node(port, "Count: 2")
+
+
+def check_data_round_trip(port: int, export_zip: Path):
+    assert ctl_ok(port, f"export-data {export_zip}").startswith("ok ") and export_zip.exists()
+    with zipfile.ZipFile(export_zip, "r") as zf:
+        names = zf.namelist()
+        print(f"  exported container entries ({len(names)}): {names[:8]}", flush=True)
+        assert any("smoke_marker.txt" in n for n in names), f"smoke_marker.txt missing from {names}"
+    ctl_ok(port, f"import-data {export_zip}")
 
 
 def read_exact(sock: socket.socket, n: int) -> bytes:
@@ -319,44 +370,94 @@ def verify_stream(port: int, cmd: str, expect_handshake: str, expect_codec: str)
         assert hs == expect_handshake, f"expected {expect_handshake!r}, got {hs!r}"
         # Trigger a redraw to guarantee an immediate frame.
         ctl_send(port, "redraw")
-        hdr_len = struct.unpack(">I", read_exact(s, 4))[0]
-        assert hdr_len > 20, f"bad frame length {hdr_len}"
-        body = read_exact(s, hdr_len)
-        w, h, _pts, enc_us = struct.unpack(">IIQI", body[:20])
-        payload = body[20:]
-        assert (w & 0xFFFF) > 0 and (h & 0xFFFF) > 0, (w, h)
+        while True:
+            hdr_len = struct.unpack(">I", read_exact(s, 4))[0]
+            assert 20 < hdr_len < 64 << 20, f"bad frame length {hdr_len}"
+            body = read_exact(s, hdr_len)
+            w, h, _pts, enc_us = struct.unpack(">IIQI", body[:20])
+            payload = body[20:]
+            assert (w & 0xFFFF) > 0 and (h & 0xFFFF) > 0, (w, h)
+            if expect_codec == "jpeg" or payload[0] != 2:  # a settled still may come before the first video frame
+                break
         if expect_codec == "jpeg":
             assert payload[:2] == b"\xff\xd8", f"not JPEG: {payload[:8]!r}"
             print(f"  stream jpeg ok: {w & 0xFFFF}x{h & 0xFFFF}, {len(payload)} B, enc={enc_us}us", flush=True)
         else:
             flag = payload[0]
             nal = payload[1:]
-            assert flag in (0, 1, 2), f"unexpected flag {flag}"
-            if flag == 1:
-                assert b"\x00\x00\x00\x01" in nal[:32], f"H.264 keyframe missing Annex B start code: {nal[:16]!r}"
+            assert flag == 1, f"the first video frame is not a keyframe: flag {flag}"
+            assert nal[:4] == b"\x00\x00\x00\x01", f"H.264 keyframe missing Annex B start code: {nal[:16]!r}"
             print(f"  stream h264 ok: {w & 0xFFFF}x{h & 0xFFFF}, flag={flag}, {len(nal)} B, enc={enc_us}us", flush=True)
 
 
-def wait_for_control_port(proc: subprocess.Popen, timeout: float = 120.0):
-    lines = []
-    deadline = time.monotonic() + timeout
-    assert proc.stderr is not None
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            rem = proc.stderr.read()
-            if rem:
-                lines.append(rem)
-            raise RuntimeError(f"runner exited early ({proc.returncode}):\n" + "".join(lines))
-        line = proc.stderr.readline()
-        if not line:
-            time.sleep(0.05)
-            continue
-        lines.append(line)
-        print(f"  [stderr] {line.rstrip()}", flush=True)
-        if "[apksim] control port " in line:
-            port_str = line.split("[apksim] control port ", 1)[1].strip().split()[0]
-            return int(port_str), lines
-    raise TimeoutError("timed out waiting for [apksim] control port:\n" + "".join(lines))
+class NoControlPort(Exception):
+    """The runner exited, or said nothing, before its control port was up."""
+
+
+class Runner:
+    """A launched runner. Its output is read for as long as it runs: a full pipe would block the app in a log call."""
+
+    def __init__(self, *args, state_dir: Path):
+        self.lines = []
+        self.port = None
+        self.clean = False  # quit() worked: nothing to explain
+        self.up = threading.Event()  # the port is known, or the output ended
+        self.started = time.monotonic()
+        self.proc = subprocess.Popen(
+            [str(ROOT / "apksim"), "--headless", "--control", "auto", *(str(a) for a in args)],
+            cwd=str(ROOT), env=dict(os.environ, APKSIM_HOME=str(state_dir)),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+        )
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            self.lines.append(line)
+            if self.port is None:
+                print(f"  [runner] {line.rstrip()}", flush=True)
+            m = re.search(r"\[apksim\] control port (\d+)", line)
+            if m and self.port is None:
+                self.port = int(m.group(1))
+                self.up.set()
+        self.up.set()
+
+    def wait_port(self, timeout: float) -> int:
+        self.up.wait(timeout)
+        if self.port is None:
+            why = "no control port in time" if self.proc.poll() is None else f"exited early ({self.proc.returncode})"
+            raise NoControlPort(f"{why}:\n" + "".join(self.lines[-60:]))
+        print(f"  ready on port {self.port} in {time.monotonic() - self.started:.2f}s", flush=True)
+        return self.port
+
+    def quit(self):
+        assert ctl_send(self.port, "quit") == "ok"
+        rc = self.proc.wait(timeout=20.0)
+        assert rc == 0, f"exit {rc} after quit"
+        self.clean = True
+
+    def close(self):
+        """Ends the runner if it still runs, and shows what it logged unless it quit as asked."""
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        if not self.clean:
+            print("  [runner output]\n" + "".join(self.lines[-80:]).rstrip(), flush=True)
+
+
+def delete_sim_pool(state_dir: Path):
+    """Shuts down and deletes the pooled simulator of a temporary state folder, whose daemons write there until then."""
+    pool_dir = state_dir / "ios" / "pool"
+    if not pool_dir.exists():
+        return
+    for verb in ("shutdown", "delete"):
+        try:
+            subprocess.run(["xcrun", "simctl", "--set", str(pool_dir), verb, "all"], capture_output=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            print(f"  simctl {verb} all: no answer in 60 s", flush=True)
 
 
 def test_coresim_e2e(sim_zip: Path, tmp: Path):
@@ -369,186 +470,92 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
     print(f"Available iOS runtimes: {[r['name'] for r in ios_runtimes]}", flush=True)
 
     state_dir = tmp / "state-coresim"
-    pool_dir = state_dir / "ios" / "pool"
-    env = dict(os.environ)
-    env["APKSIM_HOME"] = str(state_dir)
-
+    launch = ("--ios-backend", "coresim", "--ios-profile", "diet", sim_zip)
     try:
-        t0 = time.monotonic()
-        proc = subprocess.Popen(
-            [
-                str(ROOT / "apksim"),
-                "--headless", "--fresh", "--control", "auto",
-                "--ios-backend", "coresim", "--ios-profile", "diet",
-                str(sim_zip),
-            ],
-            cwd=str(ROOT),
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        runner = Runner("--fresh", *launch, state_dir=state_dir)
         try:
-            port, _ = wait_for_control_port(proc, timeout=180.0)
-            boot_s = time.monotonic() - t0
-            print(f"CoreSimulator diet runner ready on port {port} in {boot_s:.2f}s", flush=True)
-
+            port = runner.wait_port(timeout=600.0)  # a hosted runner takes over 3 minutes for the first boot alone
             assert ctl_send(port, "ping") == "pong"
-            disp = ctl_send(port, "display")
-            print(f"  display: {disp}", flush=True)
-            stats = ctl_send(port, "stats")
-            print(f"  stats: {stats}", flush=True)
+            ctl_ok(port, "display")
+            ctl_ok(port, "stats")
 
             # Give UIKit a moment to draw first frame
             time.sleep(1.0)
             shot_light = tmp / "coresim_light.png"
-            r = ctl_send(port, f"shot {shot_light}")
-            print(f"  shot light: {r}", flush=True)
-            assert r.startswith("ok") and shot_light.exists() and shot_light.stat().st_size > 1000
+            ctl_ok(port, f"shot {shot_light}")
+            assert shot_light.stat().st_size > 1000
             assert shot_light.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
             # Binary frame streams (JPEG + VideoToolbox H.264)
             verify_stream(port, "stream 80", "ok stream", "jpeg")
             verify_stream(port, "stream 80 h264 3000 still", "ok stream h264", "h264")
 
-            # Device controls & UI tree
-            for cmd in [
-                "appearance dark",
-                "appearance",
-                "biometrics enroll",
-                "biometrics match",
-                "location 37.7749 -122.4194",
-                "clipboard set apksim-e2e",
-                "viewtree",
-                "nodes",
-                "tap 130 228",
-            ]:
-                ans = ctl_send(port, cmd)
-                print(f"  {cmd} -> {ans[:160]}", flush=True)
-                assert not ans.startswith("unknown command:"), f"unknown command for {cmd}: {ans}"
+            # Device controls, UI tree & input
+            ctl_ok(port, "appearance dark")
+            assert ctl_ok(port, "appearance") == "dark"
+            ctl_ok(port, "biometrics enroll")
+            ctl_ok(port, "biometrics match")
+            ctl_ok(port, "location 37.7749 -122.4194")
+            ctl_ok(port, "clipboard set apksim-e2e")
+            assert ctl_ok(port, "clipboard").strip() == "apksim-e2e"
+            check_viewtree(port, tmp / "coresim_views.txt")
+            check_buttons(port)
 
-            # Container export-data / import-data round-trip
-            export_zip = tmp / "coresim_export.zip"
-            exp = ctl_send(port, f"export-data {export_zip}")
-            print(f"  export-data: {exp}", flush=True)
-            assert exp.startswith("ok ") and export_zip.exists(), exp
-            with zipfile.ZipFile(export_zip, "r") as zf:
-                names = zf.namelist()
-                print(f"  exported container entries ({len(names)}): {names[:8]}", flush=True)
-                assert any("smoke_marker.txt" in n for n in names), f"smoke_marker.txt missing from {names}"
-            imp = ctl_send(port, f"import-data {export_zip}")
-            print(f"  import-data: {imp}", flush=True)
-            assert imp.startswith("ok"), imp
-
-            q = ctl_send(port, "quit")
-            print(f"  quit: {q}", flush=True)
-            rc = proc.wait(timeout=20.0)
-            assert rc == 0, f"coresim non-zero exit: {rc}"
+            check_data_round_trip(port, tmp / "coresim_export.zip")
+            runner.quit()
         finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-            if proc.stderr:
-                rem = proc.stderr.read()
-                if rem.strip():
-                    print("  [stderr tail]\n" + rem.rstrip(), flush=True)
+            runner.close()
 
-        # Warm second launch timing on the pooled diet simulator
-        t1 = time.monotonic()
-        proc2 = subprocess.Popen(
-            [
-                str(ROOT / "apksim"),
-                "--headless", "--control", "auto",
-                "--ios-backend", "coresim", "--ios-profile", "diet",
-                str(sim_zip),
-            ],
-            cwd=str(ROOT),
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        # Warm second launch on the pooled diet simulator
+        warm = Runner(*launch, state_dir=state_dir)
         try:
-            port2, _ = wait_for_control_port(proc2, timeout=90.0)
-            warm_s = time.monotonic() - t1
-            print(f"CoreSimulator WARM launch ready on port {port2} in {warm_s:.2f}s", flush=True)
-            assert ctl_send(port2, "ping") == "pong"
-            ctl_send(port2, "quit")
-            assert proc2.wait(timeout=20.0) == 0
+            assert ctl_send(warm.wait_port(timeout=90.0), "ping") == "pong"
+            warm.quit()
         finally:
-            if proc2.poll() is None:
-                proc2.kill()
+            warm.close()
     finally:
-        # Shut down and delete the temporary pooled simulator before TemporaryDirectory cleanup,
-        # otherwise simulator daemons keep writing to Library/ during rmtree.
-        if pool_dir.exists():
-            subprocess.run(["xcrun", "simctl", "--set", str(pool_dir), "shutdown", "all"],
-                           capture_output=True, timeout=30)
-            subprocess.run(["xcrun", "simctl", "--set", str(pool_dir), "delete", "all"],
-                           capture_output=True, timeout=30)
+        delete_sim_pool(state_dir)
+    print("CoreSimulator E2E PASSED!", flush=True)
 
 
-def test_uikitmac_e2e(dev_ipa: Path, tmp: Path, strict: bool):
+def test_uikitmac_e2e(dev_ipa: Path, tmp: Path, strict: bool) -> bool:
+    """Returns False when this host could not start the app at all; whatever fails after that is a failure."""
     print("\n=== 5. Apple Silicon UIKitForMac single-process .ipa E2E ===", flush=True)
-    state_dir = tmp / "state-uikitmac"
-    env = dict(os.environ)
-    env["APKSIM_HOME"] = str(state_dir)
-
-    t0 = time.monotonic()
-    proc = subprocess.Popen(
-        [
-            str(ROOT / "apksim"),
-            "--headless", "--fresh", "--control", "auto",
-            "--ios-backend", "uikitmac",
-            str(dev_ipa),
-        ],
-        cwd=str(ROOT),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    runner = Runner("--fresh", "--ios-backend", "uikitmac", dev_ipa, state_dir=tmp / "state-uikitmac")
     try:
-        port, _ = wait_for_control_port(proc, timeout=30.0)
-        cold_s = time.monotonic() - t0
-        print(f"UIKitForMac single-process runner ready on port {port} in {cold_s:.2f}s", flush=True)
-
+        try:
+            port = runner.wait_port(timeout=60.0)
+        except NoControlPort as exc:
+            try:
+                rc = runner.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                rc = None  # it runs and says nothing
+            # 137: macOS killed the app, whose ad-hoc signature this host does not accept. Any other status is an error of
+            # the launcher (2: unpacking, the Mach-O rewrite, signing, the shim) or a crash, and those are ours.
+            if strict or rc not in (None, 137):
+                raise
+            print(f"UIKitForMac did not start on this host, NOT CHECKED (--strict-uikitmac fails here): {exc}", flush=True)
+            return False
         assert ctl_send(port, "ping") == "pong"
-        print(f"  display: {ctl_send(port, 'display')}", flush=True)
-        print(f"  stats: {ctl_send(port, 'stats')}", flush=True)
+        ctl_ok(port, "display")
+        ctl_ok(port, "stats")
 
         time.sleep(0.5)
         shot_path = tmp / "uikitmac.png"
-        r = ctl_send(port, f"shot {shot_path}")
-        print(f"  shot: {r}", flush=True)
-        assert r.startswith("ok") and shot_path.exists() and shot_path.stat().st_size > 200
+        ctl_ok(port, f"shot {shot_path}")
+        assert shot_path.stat().st_size > 200
+        assert shot_path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
-        print(f"  viewtree: {ctl_send(port, 'viewtree')[:200]}", flush=True)
-        print(f"  tap-text Increment: {ctl_send(port, 'tap-text Increment')}", flush=True)
+        check_viewtree(port, tmp / "uikitmac_views.txt")
+        check_buttons(port)
         verify_stream(port, "stream 80", "ok stream", "jpeg")
         verify_stream(port, "stream 80 h264 3000 still", "ok stream h264", "h264")
-
-        ctl_send(port, "quit")
-        rc = proc.wait(timeout=15.0)
-        assert rc == 0, f"uikitmac non-zero exit: {rc}"
-        print("UIKitForMac E2E PASSED!", flush=True)
-    except Exception as exc:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        if proc.stderr:
-            rem = proc.stderr.read()
-            if rem.strip():
-                print("  [uikitmac stderr]\n" + rem.rstrip(), flush=True)
-        if strict:
-            raise
-        print(f"NOTE: UIKitForMac launch hit host VM restriction (expected on headless CI VMs without Aqua GUI/SIP relaxed): {exc}", flush=True)
+        check_data_round_trip(port, tmp / "uikitmac_export.zip")
+        runner.quit()
+    finally:
+        runner.close()
+    print("UIKitForMac E2E PASSED!", flush=True)
+    return True
 
 
 def main():
@@ -567,10 +574,23 @@ def main():
         tmp = Path(td)
         sim_zip, dev_ipa = build_smoke_apps(tmp)
         check_compat(sim_zip, dev_ipa)
-        test_coresim_e2e(sim_zip, tmp)
-        test_uikitmac_e2e(dev_ipa, tmp, strict=args.strict_uikitmac)
+        # The other backend is checked too when this one fails: a run on a Mac should tell as much as it can.
+        failed = None
+        try:
+            test_coresim_e2e(sim_zip, tmp)
+        except Exception as exc:
+            failed = exc
+            traceback.print_exc()
+        uikitmac = test_uikitmac_e2e(dev_ipa, tmp, strict=args.strict_uikitmac)
 
-    print("\nALL MACOS iOS E2E CHECKS PASSED!", flush=True)
+    if failed:
+        raise SystemExit(f"\ncoresim FAILED (above); uikitmac {'passed' if uikitmac else 'NOT CHECKED'}")
+    if uikitmac:
+        print("\nALL MACOS iOS E2E CHECKS PASSED!", flush=True)
+    else:
+        if os.environ.get("GITHUB_ACTIONS"):
+            print("::warning title=ios-macos-e2e::uikitmac was not checked: the app did not start on this runner", flush=True)
+        print("\nmacOS iOS E2E: coresim passed, uikitmac NOT CHECKED (it did not start on this host)", flush=True)
 
 
 if __name__ == "__main__":
