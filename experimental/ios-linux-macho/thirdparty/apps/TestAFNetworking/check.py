@@ -8,7 +8,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "xctest"))
 import httpbin  # noqa: E402
 import suite  # noqa: E402
 
-GAPS = ["WKWebView shows the text of pages (no style sheets, scripts, images or forms)"]
+GAPS = ['web pages (the plugin "web" is not there: PLUGINS.md)']
 FAILS = {f"AFURLSessionManagerTests/testSwizzlingIsWorkingAsExpectedForBackground{kind}Task": "looks a private class of iOS up by its name, __NSCFBackground..."
          for kind in ("Data", "Upload", "Download")}
 

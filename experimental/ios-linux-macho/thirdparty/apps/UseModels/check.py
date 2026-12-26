@@ -3,7 +3,7 @@ import zipfile
 
 ARGS = ["--locale", "en_US", "--timezone", "UTC"]
 # The bridge lives from the page's scripts, and none runs here: the page shows, and neither side hears of the other.
-GAPS = ["WKWebView shows the text of pages (no style sheets, scripts, images or forms)"]
+GAPS = ['web pages (the plugin "web" is not there: PLUGINS.md)']
 
 
 def check(app):
