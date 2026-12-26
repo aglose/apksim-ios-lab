@@ -3,6 +3,10 @@
 #import "Resources_Private.h"
 #import "ApxTextLayout.h"
 #import "apx.h"
+
+// What a background configuration puts into the view that is behind a button, a cell or a page: the color, as the one who
+// asks has worked it out, and over it the effect, the picture and the app's view.
+void apx_fill_background(UIView *fill, UIBackgroundConfiguration *c, UIColor *color);
 // The name of the recognizers for the actions of a row, which a swipe from the edge of the screen comes before.
 #define ApxRowSwipeName @"apx.rowSwipe"
 

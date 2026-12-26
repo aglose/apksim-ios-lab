@@ -121,6 +121,10 @@ def check(app):
     app.wait_text("row 1")
     app.tap_text("Licences")
     app.wait_text("From its own nib: HelpView")
+    x, y = next(n for n in app.nodes() if n.desc == "Close").rect[:2]
+    app.expect(app.pixel(x + 7 * scale, y + 15 * scale)[:3] != (255, 255, 255), "a close button of a nib shows nothing")
+    x, y = x - 300 * scale, y + 110 * scale
+    app.expect(app.pixel(x + 22 * scale, y + 22 * scale)[:3] != (255, 255, 255), "the picture behind a button of a nib")
     app.shot("help")
     app.tap_text("Done")
     app.no_text("From its own nib: HelpView")

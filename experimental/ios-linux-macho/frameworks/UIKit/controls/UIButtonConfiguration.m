@@ -39,11 +39,38 @@
   b.customView = _customView, b.cornerRadius = _cornerRadius, b.backgroundInsets = _backgroundInsets;
   b.backgroundColor = _backgroundColor, b.backgroundColorTransformer = _backgroundColorTransformer;
   b.visualEffect = _visualEffect, b.image = _image, b.strokeColor = _strokeColor, b.strokeWidth = _strokeWidth;
-  b.strokeOutset = _strokeOutset;
+  b.strokeOutset = _strokeOutset, b.imageContentMode = _imageContentMode;
   b->_cellFill = _cellFill;
   return b;
 }
 @end
+
+void apx_fill_background(UIView *fill, UIBackgroundConfiguration *c, UIColor *color) {
+  fill.backgroundColor = color;
+  UIView *custom = c.customView;
+  UIVisualEffectView *effect = nil;
+  UIImageView *picture = nil;
+  for (UIView *v in fill.subviews) {  // a button comes here at each touch
+    if (v == custom) continue;
+    if (c.visualEffect && !effect && [v isMemberOfClass:[UIVisualEffectView class]] && ((UIVisualEffectView *)v).effect == c.visualEffect)
+      effect = (UIVisualEffectView *)v;
+    else if (c.image && !picture && [v isMemberOfClass:[UIImageView class]]) picture = (UIImageView *)v;
+    else [v removeFromSuperview];
+  }
+  if (c.visualEffect && !effect) effect = [[UIVisualEffectView alloc] initWithEffect:c.visualEffect];
+  if (c.image && !picture) picture = [[UIImageView alloc] initWithFrame:fill.bounds];
+  picture.image = c.image;
+  picture.contentMode = c.imageContentMode;
+  UIView *all[] = {effect, picture, custom};
+  for (int i = 0; i < 3; i++) {
+    if (!all[i]) continue;
+    all[i].frame = fill.bounds;
+    all[i].autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    if (all[i].superview != fill) [fill addSubview:all[i]];
+    else [fill bringSubviewToFront:all[i]];
+  }
+  fill.clipsToBounds = effect || picture || custom;
+}
 
 typedef NS_ENUM(NSInteger, ButtonLook) { LookPlain, LookTinted, LookGray, LookFilled };
 

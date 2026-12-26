@@ -36,6 +36,7 @@ NS_REFINED_FOR_SWIFT
 @property(nonatomic, copy, nullable) UIConfigurationColorTransformer backgroundColorTransformer;
 @property(nonatomic, copy, nullable) UIVisualEffect *visualEffect;
 @property(nonatomic, strong, nullable) UIImage *image;
+@property (nonatomic) UIViewContentMode imageContentMode;
 @property(nonatomic, strong, nullable) UIColor *strokeColor;
 @property (nonatomic) CGFloat strokeWidth;
 @property (nonatomic) CGFloat strokeOutset;

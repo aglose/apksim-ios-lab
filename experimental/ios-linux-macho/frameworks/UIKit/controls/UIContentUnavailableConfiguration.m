@@ -226,9 +226,10 @@ static UIButton *button(UIButtonConfiguration *c, UIContentUnavailableButtonProp
   add(button(c.button, c.buttonProperties), c.buttonToSecondaryButtonPadding);
   add(button(c.secondaryButton, c.secondaryButtonProperties), 0);
   _fill = nil;
-  if (c.background.backgroundColor || c.background.customView) {
-    _fill = c.background.customView ?: [[UIView alloc] initWithFrame:CGRectZero];
-    if (c.background.backgroundColor) _fill.backgroundColor = c.background.backgroundColor;
+  UIBackgroundConfiguration *behind = c.background;
+  if (behind.backgroundColor || behind.customView || behind.image || behind.visualEffect) {
+    _fill = [[UIView alloc] initWithFrame:self.bounds];
+    apx_fill_background(_fill, behind, behind.backgroundColor);
     _fill.layer.cornerRadius = c.background.cornerRadius;
     [self insertSubview:_fill atIndex:0];
   }

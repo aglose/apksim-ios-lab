@@ -127,6 +127,10 @@ public struct UIBackgroundConfiguration: Hashable {
     get { storage.object.image }
     set { storage.own().image = newValue }
   }
+  public var imageContentMode: UIView.ContentMode {
+    get { storage.object.imageContentMode }
+    set { storage.own().imageContentMode = newValue }
+  }
   public var strokeColor: UIColor? {
     get { storage.object.strokeColor }
     set { storage.own().strokeColor = newValue }
