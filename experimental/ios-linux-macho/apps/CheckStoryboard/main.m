@@ -119,7 +119,9 @@
   ]];
   self.collectionView.contentInset = UIEdgeInsetsMake(0, 0, 700, 0);
 }
-- (void)countAgain { [NSThread sleepForTimeInterval:36]; }  // on the main thread, as an app that hangs
+- (void)countAgain {
+  if (getenv("CHECK_STORYBOARD_HANG")) [NSThread sleepForTimeInterval:36];  // on the main thread, as an app that hangs
+}
 - (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return 2; }
 - (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
   return section ? 2 : 5;

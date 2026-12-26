@@ -141,7 +141,7 @@ def check(app):
 
     # A main thread that is busy: each command says so in time, and where, and the app goes on after it.
     app.quit()
-    app.args, app.env["APKSIM_COMMAND_SECONDS"] = ARGS, "6"
+    app.args, app.env["APKSIM_COMMAND_SECONDS"], app.env["CHECK_STORYBOARD_HANG"] = ARGS, "6", "1"
     app.launch()
     app.tap_text("Photos")
     app.wait_text("7 photos")

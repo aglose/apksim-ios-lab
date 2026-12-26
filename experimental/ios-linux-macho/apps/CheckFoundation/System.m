@@ -435,6 +435,7 @@ void check_bundle(void) {
     SAME(NSLocalizedStringFromTable(@"hello", @"Other", nil), @"Hello from the other table");
   }
   CHECK([NSBundle bundleForClass:[Listener class]] == b && [NSBundle bundleForClass:[NSString class]] != b);
+  SAME([NSBundle bundleForClass:[NSString class]].executablePath, @"/System/Library/Frameworks/Foundation.framework/Foundation");
   SAME([NSBundle bundleWithIdentifier:@"dev.apksim.checkfoundation"], b);
   SAME((__bridge id)CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), kCFBundleVersionKey), @"42");
   SAME(([NSBundle preferredLocalizationsFromArray:@[ @"fr", @"en", @"pt-BR" ] forPreferences:@[ @"pt" ]]),

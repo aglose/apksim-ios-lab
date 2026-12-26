@@ -265,7 +265,9 @@ static NSString *framework_folder(NSString *executable) {
 - (NSString *)executablePath {
   NSString *name = [[self infoDictionary] objectForKey:@"CFBundleExecutable"] ?:
                    [[_path lastPathComponent] stringByDeletingPathExtension];
-  return [self pathForAuxiliaryExecutable:name];
+  NSString *p = [self pathForAuxiliaryExecutable:name];
+  if (!p && [_path hasPrefix:SYSTEM_FRAMEWORKS]) return [_path stringByAppendingPathComponent:name];
+  return p;
 }
 - (NSURL *)executableURL {
   NSString *p = [self executablePath];
@@ -302,7 +304,8 @@ static NSString *framework_folder(NSString *executable) {
       id p = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
       if (!p && [_path hasPrefix:SYSTEM_FRAMEWORKS]) {  // the runner's own: there is no folder
         NSString *name = [[_path lastPathComponent] stringByDeletingPathExtension];
-        p = @{@"CFBundleIdentifier" : [@"com.apple." stringByAppendingString:name], @"CFBundleName" : name, @"CFBundlePackageType" : @"FMWK"};
+        p = @{@"CFBundleIdentifier" : [@"com.apple." stringByAppendingString:name], @"CFBundleName" : name,
+              @"CFBundleExecutable" : name, @"CFBundlePackageType" : @"FMWK"};
       }
       _info = [[p isKindOfClass:[NSDictionary class]] ? p : @{} copy];
     }
