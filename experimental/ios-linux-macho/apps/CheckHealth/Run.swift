@@ -63,11 +63,12 @@ import SwiftUI
       var points: [CLLocation] = []
       for try await p in HKWorkoutRouteQueryDescriptor(routes[0]).results(for: store) { points.append(p) }
       let kcal = w.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
-      let pauses = (w.workoutEvents ?? []).filter { $0.type == .pause }.count
+      let events: [HKWorkoutEvent] = w.workoutEvents ?? []
+      let pauses = events.filter { $0.type == .pause }.count
       let elapsed = w.endDate.timeIntervalSince(w.startDate)
       var eventPaused = 0.0
       var pauseAt: Date?
-      for e in (w.workoutEvents ?? []).sorted(by: { $0.dateInterval.startDate < $1.dateInterval.startDate }) {
+      for e in events.sorted(by: { $0.dateInterval.startDate < $1.dateInterval.startDate }) {
         let d = min(max(e.dateInterval.startDate, w.startDate), w.endDate)
         if e.type == .pause, pauseAt == nil { pauseAt = d }
         else if e.type == .resume, let s = pauseAt { eventPaused += d.timeIntervalSince(s); pauseAt = nil }
