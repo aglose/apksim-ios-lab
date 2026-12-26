@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
     solver();
     guides();
     scrolled();
+    restless();
     visual();
     stacks();
     questions();

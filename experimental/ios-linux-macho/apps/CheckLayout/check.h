@@ -40,6 +40,7 @@ Box *in(UIView *parent, double w, double h);  // a constrained box in parent
 void solver(void);
 void guides(void);
 void scrolled(void);
+void restless(void);
 void visual(void);
 void stacks(void);
 void questions(void);
