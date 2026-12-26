@@ -137,6 +137,7 @@ static NSString *extensionFor(NSString *mime) {
 @end
 
 @implementation NSHTTPURLResponse {
+  NSString *_cookies;
   NSInteger _status;
   NSDictionary *_headers;
 }
@@ -156,6 +157,7 @@ static NSString *extensionFor(NSString *mime) {
 }
 + (NSHTTPURLResponse *)_apxResponseWithURL:(NSURL *)url status:(NSInteger)status lines:(const char *)lines {
   NSMutableDictionary *fields = [NSMutableDictionary dictionary], *spelling = [NSMutableDictionary dictionary];
+  NSString *cookies = nil;
   for (const char *p = strchr(lines, '\n'); p; p = strchr(p, '\n')) {
     p++;
     size_t n = strcspn(p, "\n");
@@ -168,13 +170,17 @@ static NSString *extensionFor(NSString *mime) {
     NSString *value = APXStringUTF8(v, end - v) ?: [[NSString alloc] initWithBytes:v length:end - v encoding:NSISOLatin1StringEncoding];
     if (!name.length || !value) continue;
     name = spelling[name.lowercaseString] ?: (spelling[name.lowercaseString] = name);
+    if (![name caseInsensitiveCompare:@"Set-Cookie"]) cookies = cookies ? [NSString stringWithFormat:@"%@\n%@", cookies, value] : value;
     NSString *old = fields[name];
     fields[name] = old ? [NSString stringWithFormat:@"%@, %@", old, value] : value;
   }
   const char *space = memchr(lines, ' ', strcspn(lines, "\n"));
   NSString *version = APXStringASCII(lines, space ? space - lines : 0);
-  return [[NSHTTPURLResponse alloc] initWithURL:url statusCode:status HTTPVersion:version headerFields:fields];
+  NSHTTPURLResponse *r = [[NSHTTPURLResponse alloc] initWithURL:url statusCode:status HTTPVersion:version headerFields:fields];
+  r->_cookies = cookies;
+  return r;
 }
+- (NSString *)_apxCookieLines { return _cookies; }
 - (NSInteger)statusCode { return _status; }
 - (NSDictionary *)allHeaderFields { return _headers; }
 - (NSString *)valueForHTTPHeaderField:(NSString *)field { return _headers[field]; }

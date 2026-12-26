@@ -17,10 +17,13 @@ NSString *APXCanonicalHeader(NSString *name);  // "content-type" of HTTP/2 to "C
 @interface NSHTTPURLResponse ()
 // From header lines ("\n"-separated, the status line first).
 + (NSHTTPURLResponse *)_apxResponseWithURL:(NSURL *)url status:(NSInteger)status lines:(const char *)lines;
+- (NSString *)_apxCookieLines;  // the values of its Set-Cookie lines, which allHeaderFields joins with commas; "\n"-separated, or nil
 @end
 
 // An RFC 1123, RFC 850 or asctime date, as headers and cookies carry them.
 NSDate *APXHTTPDate(NSString *s);
+// A request of a web view's engine carries this as a property: Info.plist may allow those more (NSAllowsArbitraryLoadsInWebContent).
+static NSString *const APXWebContent = @"dev.apksim.web-content";
 
 @interface NSHTTPCookieStorage ()
 - (instancetype)_initApxInMemory;
