@@ -5,13 +5,17 @@ import re
 import struct
 
 
+# The app is where it is noon now, as of the start of the whole run: no day ends before this check does, whatever the time.
+NOON = datetime.datetime.now(datetime.timezone.utc)
+AHEAD = 12 - NOON.hour
+MIDNIGHT = NOON.replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(hours=AHEAD)
+
+
 def around_midnight(*minutes):
-    day = datetime.datetime.now(datetime.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    return " ".join((day + datetime.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ") for m in minutes)
+    return " ".join((MIDNIGHT + datetime.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ") for m in minutes)
 
 
-ARGS = ["--health", "grant; set biologicalSex 1; add StepCount 100 count " + around_midnight(-600, -599), "--timezone", "UTC"]
-TODAY = True
+ARGS = ["--health", "grant; set biologicalSex 1; add StepCount 100 count " + around_midnight(-600, -599), "--timezone", f"Etc/GMT{-AHEAD:+d}" if AHEAD else "UTC"]
 
 
 def check(app):
