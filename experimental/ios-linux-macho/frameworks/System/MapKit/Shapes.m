@@ -95,8 +95,44 @@
   }
   return self;
 }
-- (void)apxDraw:(CGContextRef)context place:(CGPoint (^)(MKMapPoint))place {
-  apx_gap("MapKit: overlay renderers that draw themselves (the overlay is not shown)");
+- (CGFloat)contentScaleFactor { return UIScreen.mainScreen.scale; }
+- (CGPoint)pointForMapPoint:(MKMapPoint)mapPoint {
+  MKMapPoint o = _overlay.boundingMapRect.origin;
+  return CGPointMake(mapPoint.x - o.x, mapPoint.y - o.y);
+}
+- (MKMapPoint)mapPointForPoint:(CGPoint)point {
+  MKMapPoint o = _overlay.boundingMapRect.origin;
+  return (MKMapPoint){point.x + o.x, point.y + o.y};
+}
+- (CGRect)rectForMapRect:(MKMapRect)mapRect {
+  MKMapPoint o = _overlay.boundingMapRect.origin;
+  return CGRectMake(mapRect.origin.x - o.x, mapRect.origin.y - o.y, mapRect.size.width, mapRect.size.height);
+}
+- (MKMapRect)mapRectForRect:(CGRect)rect {
+  MKMapPoint o = _overlay.boundingMapRect.origin;
+  return (MKMapRect){{rect.origin.x + o.x, rect.origin.y + o.y}, {rect.size.width, rect.size.height}};
+}
+- (BOOL)canDrawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale { return YES; }
+- (void)drawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale inContext:(CGContextRef)context {}
+- (void)setNeedsDisplay {
+  UIView *ground = __apxGround;
+  if (!ground) return;
+  if (NSThread.isMainThread) [ground setNeedsDisplay];
+  else ApxOnMain(^{ [ground setNeedsDisplay]; });
+}
+- (void)setNeedsDisplayInMapRect:(MKMapRect)mapRect { [self setNeedsDisplay]; }
+- (void)setNeedsDisplayInMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale { [self setNeedsDisplay]; }
+- (void)apxDraw:(CGContextRef)context place:(CGPoint (^)(MKMapPoint))place { (void)context; (void)place; }
+- (void)_apxDrawInContext:(CGContextRef)context mapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale
+                   origin:(MKMapPoint)origin turn:(double)turn scale:(double)scale {
+  if (![self canDrawMapRect:mapRect zoomScale:zoomScale]) return;
+  MKMapPoint o = _overlay.boundingMapRect.origin;
+  CGContextSaveGState(context);
+  CGContextSetAlpha(context, _alpha);
+  CGContextTranslateCTM(context, (o.x + turn - origin.x) / scale, (o.y - origin.y) / scale);
+  CGContextScaleCTM(context, 1.0 / scale, 1.0 / scale);
+  [self drawMapRect:mapRect zoomScale:zoomScale inContext:context];
+  CGContextRestoreGState(context);
 }
 @end
 @implementation MKOverlayPathRenderer
@@ -141,6 +177,145 @@
 @end
 @implementation MKCircleRenderer
 - (instancetype)initWithCircle:(MKCircle *)circle { return [self initWithOverlay:circle]; }
+@end
+
+// ---- Map tiles ----
+@implementation MKTileOverlay
+- (instancetype)initWithURLTemplate:(NSString *)URLTemplate {
+  if ((self = [super init])) {
+    _URLTemplate = [URLTemplate copy];
+    _tileSize = CGSizeMake(256, 256);
+    _minimumZ = 0;
+    _maximumZ = 21;
+  }
+  return self;
+}
+- (CLLocationCoordinate2D)coordinate { return CLLocationCoordinate2DMake(0, 0); }
+- (MKMapRect)boundingMapRect { return MKMapRectWorld; }
+- (BOOL)intersectsMapRect:(MKMapRect)mapRect { return MKMapRectIntersectsRect(MKMapRectWorld, mapRect); }
+- (NSURL *)URLForTilePath:(MKTileOverlayPath)path {
+  if (!_URLTemplate.length) return [NSURL URLWithString:@"about:blank"];
+  NSMutableString *s = [_URLTemplate mutableCopy];
+  [s replaceOccurrencesOfString:@"{x}" withString:@(path.x).stringValue options:0 range:NSMakeRange(0, s.length)];
+  [s replaceOccurrencesOfString:@"{y}" withString:@(path.y).stringValue options:0 range:NSMakeRange(0, s.length)];
+  [s replaceOccurrencesOfString:@"{z}" withString:@(path.z).stringValue options:0 range:NSMakeRange(0, s.length)];
+  NSInteger sc = path.contentScaleFactor >= 1.5 ? (NSInteger)llround(path.contentScaleFactor) : 1;
+  [s replaceOccurrencesOfString:@"{scale}" withString:@(sc).stringValue options:0 range:NSMakeRange(0, s.length)];
+  return [NSURL URLWithString:s] ?: [NSURL URLWithString:@"about:blank"];
+}
+- (void)loadTileAtPath:(MKTileOverlayPath)path result:(void (^)(NSData *, NSError *))result {
+  if (!result) return;
+  NSURL *url = [self URLForTilePath:path];
+  if (!url || [url.absoluteString isEqual:@"about:blank"]) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+      result(nil, [NSError errorWithDomain:MKErrorDomain code:MKErrorUnknown userInfo:nil]);
+    });
+    return;
+  }
+  if (url.isFileURL) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+      NSError *err = nil;
+      NSData *data = [NSData dataWithContentsOfURL:url options:0 error:&err];
+      result(data, err);
+    });
+    return;
+  }
+  NSURLSessionDataTask *task =
+      [NSURLSession.sharedSession dataTaskWithURL:url
+                                completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                                  if (error) { result(nil, error); return; }
+                                  NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class]
+                                                                ? (NSHTTPURLResponse *)response : nil;
+                                  if (http && (http.statusCode < 200 || http.statusCode >= 300)) {
+                                    result(nil, [NSError errorWithDomain:MKErrorDomain code:MKErrorServerFailure
+                                                                userInfo:@{@"status" : @(http.statusCode)}]);
+                                    return;
+                                  }
+                                  result(data, nil);
+                                }];
+  [task resume];
+}
+@end
+
+@implementation MKTileOverlayRenderer {
+  NSCache<NSString *, id> *_cache;
+  NSMutableSet<NSString *> *_pending;
+  NSUInteger _gen;
+}
+- (instancetype)initWithTileOverlay:(MKTileOverlay *)overlay {
+  if ((self = [super initWithOverlay:overlay])) {
+    _cache = [NSCache new];
+    _cache.countLimit = 128;
+    _pending = [NSMutableSet set];
+  }
+  return self;
+}
+- (void)reloadData {
+  @synchronized(self) {
+    _gen++;
+    [_cache removeAllObjects];
+    [_pending removeAllObjects];
+  }
+  [self setNeedsDisplay];
+}
+- (void)drawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale inContext:(CGContextRef)context {
+  MKTileOverlay *tile = (MKTileOverlay *)self.overlay;
+  if (![tile isKindOfClass:MKTileOverlay.class] || !isfinite(zoomScale) || zoomScale <= 0) return;
+  double tileW = tile.tileSize.width > 0 ? tile.tileSize.width : 256.0;
+  NSInteger minZ = MAX((NSInteger)0, tile.minimumZ), maxZ = MIN((NSInteger)21, MAX(minZ, tile.maximumZ));
+  double rawZ = log2(zoomScale * MKMapSizeWorld.width / tileW);
+  NSInteger z = isfinite(rawZ) ? MAX(minZ, MIN(maxZ, (NSInteger)llround(rawZ))) : minZ;
+  NSInteger count = (NSInteger)1 << z;
+  double span = MKMapSizeWorld.width / (double)count;
+  if (span <= 0) return;
+  NSInteger x0 = (NSInteger)floor(mapRect.origin.x / span);
+  NSInteger x1 = (NSInteger)floor((mapRect.origin.x + mapRect.size.width - 1e-6) / span);
+  NSInteger y0 = MAX((NSInteger)0, (NSInteger)floor(mapRect.origin.y / span));
+  NSInteger y1 = MIN(count - 1, (NSInteger)floor((mapRect.origin.y + mapRect.size.height - 1e-6) / span));
+  if (x1 < x0 || y1 < y0 || (x1 - x0 + 1) * (y1 - y0 + 1) > 64) return;
+  CGFloat scale = self.contentScaleFactor;
+  UIGraphicsPushContext(context);
+  for (NSInteger ty = y0; ty <= y1; ty++) {
+    NSInteger py = tile.geometryFlipped ? (count - 1 - ty) : ty;
+    for (NSInteger tx = x0; tx <= x1; tx++) {
+      NSInteger wx = ((tx % count) + count) % count;
+      NSString *key = [NSString stringWithFormat:@"%ld/%ld/%ld@%.0f", (long)z, (long)wx, (long)py, scale];
+      id cached = nil;
+      BOOL start = NO;
+      NSUInteger gen = 0;
+      @synchronized(self) {
+        cached = [_cache objectForKey:key];
+        if (!cached && ![_pending containsObject:key]) {
+          [_pending addObject:key];
+          start = YES;
+          gen = _gen;
+        }
+      }
+      if ([cached isKindOfClass:UIImage.class]) {
+        CGRect r = [self rectForMapRect:MKMapRectMake(tx * span, ty * span, span, span)];
+        [(UIImage *)cached drawInRect:r];
+      } else if (start) {
+        MKTileOverlayPath path = {wx, py, z, scale};
+        __weak MKTileOverlayRenderer *weak = self;
+        [tile loadTileAtPath:path result:^(NSData *data, NSError *error) {
+          MKTileOverlayRenderer *s = weak;
+          if (!s) return;
+          UIImage *img = !error && data.length ? [UIImage imageWithData:data] : nil;
+          BOOL changed = NO;
+          @synchronized(s) {
+            if (s->_gen == gen) {
+              [s->_pending removeObject:key];
+              [s->_cache setObject:img ?: (id)NSNull.null forKey:key];
+              changed = img != nil;
+            }
+          }
+          if (changed) [s setNeedsDisplay];
+        }];
+      }
+    }
+  }
+  UIGraphicsPopContext();
+}
 @end
 
 // ---- Places ----

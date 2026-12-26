@@ -66,6 +66,9 @@ FOUNDATION_EXPORT BOOL MKMapRectIntersectsRect(MKMapRect a, MKMapRect b) NS_SWIF
 @required
 @property (nonatomic, readonly) CLLocationCoordinate2D coordinate;
 @property (nonatomic, readonly) MKMapRect boundingMapRect;
+@optional
+- (BOOL)intersectsMapRect:(MKMapRect)mapRect;
+- (BOOL)canReplaceMapContent;
 @end
 @interface MKShape : NSObject <MKAnnotation>
 @property (nonatomic, copy, nullable) NSString *title;
@@ -102,10 +105,28 @@ FOUNDATION_EXPORT BOOL MKMapRectIntersectsRect(MKMapRect a, MKMapRect b) NS_SWIF
 @property (nonatomic, copy, nullable) NSString *title;
 @property (nonatomic, copy, nullable) NSString *subtitle;
 @end
+typedef CGFloat MKZoomScale;
+typedef struct {
+  NSInteger x;
+  NSInteger y;
+  NSInteger z;
+  CGFloat contentScaleFactor;
+} MKTileOverlayPath;
+
 @interface MKOverlayRenderer : NSObject
 - (instancetype)initWithOverlay:(id<MKOverlay>)overlay;
 @property (nonatomic, readonly) id<MKOverlay> overlay;
 @property (nonatomic) CGFloat alpha;
+@property (readonly) CGFloat contentScaleFactor;
+- (CGPoint)pointForMapPoint:(MKMapPoint)mapPoint;
+- (MKMapPoint)mapPointForPoint:(CGPoint)point;
+- (CGRect)rectForMapRect:(MKMapRect)mapRect;
+- (MKMapRect)mapRectForRect:(CGRect)rect;
+- (BOOL)canDrawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale;
+- (void)drawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale inContext:(CGContextRef)context;
+- (void)setNeedsDisplay;
+- (void)setNeedsDisplayInMapRect:(MKMapRect)mapRect;
+- (void)setNeedsDisplayInMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale;
 @end
 @interface MKOverlayPathRenderer : MKOverlayRenderer
 @property (nonatomic, nullable) UIColor *fillColor;
@@ -121,6 +142,21 @@ FOUNDATION_EXPORT BOOL MKMapRectIntersectsRect(MKMapRect a, MKMapRect b) NS_SWIF
 @end
 @interface MKCircleRenderer : MKOverlayPathRenderer
 - (instancetype)initWithCircle:(MKCircle *)circle;
+@end
+@interface MKTileOverlay : NSObject <MKOverlay>
+- (instancetype)initWithURLTemplate:(nullable NSString *)URLTemplate;
+@property CGSize tileSize;
+@property (getter=isGeometryFlipped) BOOL geometryFlipped;
+@property NSInteger minimumZ;
+@property NSInteger maximumZ;
+@property (readonly, nullable) NSString *URLTemplate;
+@property (nonatomic) BOOL canReplaceMapContent;
+- (NSURL *)URLForTilePath:(MKTileOverlayPath)path;
+- (void)loadTileAtPath:(MKTileOverlayPath)path result:(void (^)(NSData *_Nullable tileData, NSError *_Nullable error))result;
+@end
+@interface MKTileOverlayRenderer : MKOverlayRenderer
+- (instancetype)initWithTileOverlay:(MKTileOverlay *)overlay;
+- (void)reloadData;
 @end
 
 // ---- Views ----

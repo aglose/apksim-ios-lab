@@ -15,6 +15,9 @@ MKMapRect apx_rect_of_region(MKCoordinateRegion region);
 @property (nonatomic, readwrite) UIView *apxCallout;
 @end
 @interface MKOverlayRenderer ()
+@property (nonatomic, weak) UIView *_apxGround;
 // The path of the overlay with `place` giving the position of a map point in the view.
 - (void)apxDraw:(CGContextRef)context place:(CGPoint (^)(MKMapPoint))place;
+- (void)_apxDrawInContext:(CGContextRef)context mapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale
+                   origin:(MKMapPoint)origin turn:(double)turn scale:(double)scale;
 @end

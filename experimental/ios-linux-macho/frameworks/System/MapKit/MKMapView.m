@@ -558,7 +558,10 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 - (MKOverlayRenderer *)_apxMapRenderer:(id<MKOverlay>)o {
   MKOverlayRenderer *r = [_renderers objectForKey:o];
   if (r || ![_delegate respondsToSelector:@selector(mapView:rendererForOverlay:)]) return r;
-  if ((r = [_delegate mapView:self rendererForOverlay:o])) [_renderers setObject:r forKey:o];
+  if ((r = [_delegate mapView:self rendererForOverlay:o])) {
+    r._apxGround = _ground;
+    [_renderers setObject:r forKey:o];
+  }
   return r;
 }
 - (void)addOverlays:(NSArray *)more {
@@ -572,6 +575,8 @@ REDRAWN(GlyphText, NSString *, _glyphText)
 - (void)removeOverlay:(id<MKOverlay>)o { [self removeOverlays:@[ o ]]; }
 - (void)removeOverlays:(NSArray *)gone {
   for (id<MKOverlay> o in [gone copy]) {
+    MKOverlayRenderer *r = [_renderers objectForKey:o];
+    r._apxGround = nil;
     [_overlays removeObjectIdenticalTo:o];
     [_renderers removeObjectForKey:o];
   }
@@ -588,45 +593,60 @@ REDRAWN(GlyphText, NSString *, _glyphText)
         : [UIColor colorWithRed:0.97 green:0.95 blue:0.91 alpha:1] setFill];
   UIRectFill((CGRect){CGPointZero, size});
   if (!_placed) return;
-  MKCoordinateRegion region = self.region;
-  double wide = region.span.longitudeDelta * 100 / size.width, step = pow(10, floor(log10(wide)));
-  step *= wide / step > 5 ? 10 : wide / step > 2 ? 5 : 2;
-  UIColor *line =
-      dark ? [UIColor colorWithWhite:1 alpha:0.15] : [UIColor colorWithRed:0.72 green:0.8 blue:0.88 alpha:1];
-  NSDictionary *a = @{
-    NSFontAttributeName : [UIFont systemFontOfSize:9],
-    NSForegroundColorAttributeName : [dark ? UIColor.whiteColor : UIColor.blackColor colorWithAlphaComponent:0.45]
-  };
-  int digits = MAX(0, (int)ceil(-log10(step)));
-  double west = _origin.x / MKMapSizeWorld.width * 360 - 180, east = west + region.span.longitudeDelta;
-  double north = MKCoordinateForMapPoint(_origin).latitude;
-  double south = MKCoordinateForMapPoint((MKMapPoint){_origin.x, _origin.y + size.height * _scale}).latitude;
-  [line setFill];
-  for (double v = ceil(west / step) * step; v <= east; v += step) {
-    CGFloat x = ((v + 180) / 360 * MKMapSizeWorld.width - _origin.x) / _scale;
-    UIRectFill(CGRectMake(round(x), 0, 1, size.height));
-    double shown = v - 360 * floor((v + 180) / 360);
-    [[NSString stringWithFormat:@"%.*f°%@", digits, fabs(shown), shown < 0 ? @"W" : @"E"]
-           drawAtPoint:CGPointMake(x + 3, size.height - 14)
-        withAttributes:a];
+  BOOL replaced = NO;
+  for (id<MKOverlay> o in _overlays)
+    if ([o respondsToSelector:@selector(canReplaceMapContent)] && [o canReplaceMapContent]) { replaced = YES; break; }
+  if (!replaced) {
+    MKCoordinateRegion region = self.region;
+    double wide = region.span.longitudeDelta * 100 / size.width, step = pow(10, floor(log10(wide)));
+    step *= wide / step > 5 ? 10 : wide / step > 2 ? 5 : 2;
+    UIColor *line =
+        dark ? [UIColor colorWithWhite:1 alpha:0.15] : [UIColor colorWithRed:0.72 green:0.8 blue:0.88 alpha:1];
+    NSDictionary *a = @{
+      NSFontAttributeName : [UIFont systemFontOfSize:9],
+      NSForegroundColorAttributeName : [dark ? UIColor.whiteColor : UIColor.blackColor colorWithAlphaComponent:0.45]
+    };
+    int digits = MAX(0, (int)ceil(-log10(step)));
+    double west = _origin.x / MKMapSizeWorld.width * 360 - 180, east = west + region.span.longitudeDelta;
+    double north = MKCoordinateForMapPoint(_origin).latitude;
+    double south = MKCoordinateForMapPoint((MKMapPoint){_origin.x, _origin.y + size.height * _scale}).latitude;
     [line setFill];
-  }
-  for (double v = ceil(south / step) * step; v <= north; v += step) {
-    CGFloat y = [self _apxMapPlace:MKMapPointForCoordinate(CLLocationCoordinate2DMake(v, 0))].y;
-    UIRectFill(CGRectMake(0, round(y), size.width, 1));
-    [[NSString stringWithFormat:@"%.*f°%@", digits, fabs(v), v < 0 ? @"S" : @"N"] drawAtPoint:CGPointMake(3, y + 2)
-                                                                               withAttributes:a];
-    [line setFill];
+    for (double v = ceil(west / step) * step; v <= east; v += step) {
+      CGFloat x = ((v + 180) / 360 * MKMapSizeWorld.width - _origin.x) / _scale;
+      UIRectFill(CGRectMake(round(x), 0, 1, size.height));
+      double shown = v - 360 * floor((v + 180) / 360);
+      [[NSString stringWithFormat:@"%.*f°%@", digits, fabs(shown), shown < 0 ? @"W" : @"E"]
+             drawAtPoint:CGPointMake(x + 3, size.height - 14)
+          withAttributes:a];
+      [line setFill];
+    }
+    for (double v = ceil(south / step) * step; v <= north; v += step) {
+      CGFloat y = [self _apxMapPlace:MKMapPointForCoordinate(CLLocationCoordinate2DMake(v, 0))].y;
+      UIRectFill(CGRectMake(0, round(y), size.width, 1));
+      [[NSString stringWithFormat:@"%.*f°%@", digits, fabs(v), v < 0 ? @"S" : @"N"] drawAtPoint:CGPointMake(3, y + 2)
+                                                                                 withAttributes:a];
+      [line setFill];
+    }
   }
   MKMapRect seen = [self visibleMapRect];
+  MKZoomScale zoomScale = _scale > 0 ? (MKZoomScale)(1.0 / _scale) : 1.0;
   for (id<MKOverlay> o in [_overlays copy]) {  // the delegate may change them
-    MKMapRect r = MKMapRectInset(o.boundingMapRect, -20 * _scale, -20 * _scale);
-    double turn = [self _apxMapTurn:apx_middle(r).x];  // the same for all points, or the shape is torn
+    MKOverlayRenderer *renderer = [self _apxMapRenderer:o];
+    if (!renderer) continue;
+    MKMapRect bounds = o.boundingMapRect;
+    BOOL world = bounds.size.width >= MKMapSizeWorld.width;
+    double turn = world ? 0 : [self _apxMapTurn:apx_middle(bounds).x];  // the same for all points, or the shape is torn
+    MKMapRect r = MKMapRectInset(bounds, -20 * _scale, -20 * _scale);
     r.origin.x += turn;
-    if (!MKMapRectIntersectsRect(seen, r)) continue;
-    [[self _apxMapRenderer:o] apxDraw:context place:^(MKMapPoint p) {
-      return CGPointMake((p.x + turn - self->_origin.x) / self->_scale, (p.y - self->_origin.y) / self->_scale);
-    }];
+    if (!world && !MKMapRectIntersectsRect(seen, r)) continue;
+    if ([renderer isKindOfClass:MKOverlayPathRenderer.class]) {
+      [renderer apxDraw:context place:^(MKMapPoint p) {
+        return CGPointMake((p.x + turn - self->_origin.x) / self->_scale, (p.y - self->_origin.y) / self->_scale);
+      }];
+    } else {
+      MKMapRect drawRect = world ? seen : (MKMapRect){{seen.origin.x - turn, seen.origin.y}, seen.size};
+      [renderer _apxDrawInContext:context mapRect:drawRect zoomScale:zoomScale origin:_origin turn:turn scale:_scale];
+    }
   }
 }
 

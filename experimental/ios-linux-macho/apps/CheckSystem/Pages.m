@@ -300,6 +300,16 @@ void check_web(void) {
   });
 }
 
+@interface SolidRenderer : MKOverlayRenderer
+@end
+@implementation SolidRenderer
+- (void)drawMapRect:(MKMapRect)mapRect zoomScale:(MKZoomScale)zoomScale inContext:(CGContextRef)context {
+  (void)zoomScale;
+  CGContextSetRGBFillColor(context, 0.5, 0, 0.5, 1);
+  CGContextFillRect(context, [self rectForMapRect:mapRect]);
+}
+@end
+
 @interface Atlas : NSObject <MKMapViewDelegate>
 @property (nonatomic) NSMutableArray *said;
 @end
@@ -323,6 +333,8 @@ void check_web(void) {
   NSLog(@"accessory %@", v.annotation.title);
 }
 - (MKOverlayRenderer *)mapView:(MKMapView *)map rendererForOverlay:(id<MKOverlay>)o {
+  if ([o isKindOfClass:MKTileOverlay.class]) return [[MKTileOverlayRenderer alloc] initWithTileOverlay:(MKTileOverlay *)o];
+  if ([o isKindOfClass:MKCircle.class]) return [[SolidRenderer alloc] initWithOverlay:o];
   MKPolylineRenderer *r = [[MKPolylineRenderer alloc] initWithPolyline:o];
   r.strokeColor = UIColor.blueColor;
   r.lineWidth = 3;
@@ -422,6 +434,75 @@ void check_map(void) {
   SAME(hex(pixels + 4 * 70, 4), @"0000ffff");  // 2 to 1.1 degrees west of the middle: 50 to 95
   CHECK(![hex(pixels + 4 * 120, 4) isEqual:@"0000ffff"]);
   CGContextRelease(line200);
+
+  // Custom MKOverlayRenderer drawMapRect:zoomScale:inContext: and coordinate conversions
+  MKMapView *tiled = [[MKMapView alloc] initWithFrame:CGRectMake(0, 0, 128, 128)];
+  tiled.delegate = atlas;
+  tiled.visibleMapRect = MKMapRectWorld;
+  [tiled layoutIfNeeded];
+  MKCircle *solid = [MKCircle circleWithCenterCoordinate:CLLocationCoordinate2DMake(0, 0) radius:1000000];
+  [tiled addOverlay:solid];
+  MKOverlayRenderer *sr = [tiled rendererForOverlay:solid];
+  CHECK([sr isKindOfClass:SolidRenderer.class]);
+  MKMapPoint p0 = MKMapPointForCoordinate(CLLocationCoordinate2DMake(10, 20));
+  MKMapPoint p1 = [sr mapPointForPoint:[sr pointForMapPoint:p0]];
+  NEAR(p1.x, p0.x, 1e-6);
+  NEAR(p1.y, p0.y, 1e-6);
+  MKMapRect r0 = MKMapRectMake(1000, 2000, 3000, 4000);
+  MKMapRect r1 = [sr mapRectForRect:[sr rectForMapRect:r0]];
+  NEAR(r1.origin.x, r0.origin.x, 1e-6);
+  NEAR(r1.size.height, r0.size.height, 1e-6);
+  uint8_t px[4] = {0};
+  CGContextRef dot = CGBitmapContextCreate(px, 1, 1, 8, 4, rgb, kCGImageAlphaPremultipliedLast);
+  CGContextTranslateCTM(dot, -64, 65);
+  CGContextScaleCTM(dot, 1, -1);
+  [root().view addSubview:tiled];
+  [tiled.subviews.firstObject.layer setNeedsDisplay];
+  [tiled.layer renderInContext:dot];
+  CHECK(px[0] > 100 && px[1] < 20 && px[2] > 100 && px[3] == 255);  // purple from SolidRenderer
+  [tiled removeOverlay:solid];
+
+  // MKTileOverlay + MKTileOverlayRenderer loading file:// PNG tiles
+  NSString *tileDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"checkmap-tiles/0/0"];
+  [NSFileManager.defaultManager createDirectoryAtPath:tileDir withIntermediateDirectories:YES attributes:nil error:nil];
+  UIGraphicsBeginImageContextWithOptions(CGSizeMake(16, 16), YES, 1);
+  [[UIColor colorWithRed:0 green:0.8 blue:0 alpha:1] setFill];
+  UIRectFill(CGRectMake(0, 0, 16, 16));
+  NSData *png = UIImagePNGRepresentation(UIGraphicsGetImageFromCurrentImageContext());
+  UIGraphicsEndImageContext();
+  for (NSString *n in @[@"0@1.png", @"0@2.png", @"0@3.png"])
+    [png writeToFile:[tileDir stringByAppendingPathComponent:n] atomically:YES];
+  NSString *tpl = [NSString stringWithFormat:@"file:///%@/checkmap-tiles/{z}/{x}/{y}@{scale}.png",
+                                             [NSTemporaryDirectory() stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]]];
+  MKTileOverlay *tiles = [[MKTileOverlay alloc] initWithURLTemplate:tpl];
+  tiles.minimumZ = 0;
+  tiles.maximumZ = 0;
+  tiles.canReplaceMapContent = YES;
+  MKTileOverlayPath samplePath = {0, 0, 0, 2};
+  CHECK([[tiles URLForTilePath:samplePath].path hasSuffix:@"/0/0/0@2.png"]);
+  __block NSData *loaded = nil;
+  [tiles loadTileAtPath:samplePath result:^(NSData *d, NSError *e) { if (!e) loaded = d; }];
+  NSDate *until = [NSDate dateWithTimeIntervalSinceNow:5];
+  while (!loaded && until.timeIntervalSinceNow > 0)
+    [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+  CHECK(loaded.length == png.length);
+  [tiled addOverlay:tiles];
+  MKTileOverlayRenderer *tr = (MKTileOverlayRenderer *)[tiled rendererForOverlay:tiles];
+  CHECK([tr isKindOfClass:MKTileOverlayRenderer.class]);
+  [tiled.subviews.firstObject.layer setNeedsDisplay];
+  [tiled.layer renderInContext:dot];  // kicks off async tile load
+  until = [NSDate dateWithTimeIntervalSinceNow:5];
+  while (until.timeIntervalSinceNow > 0) {
+    [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    memset(px, 0, sizeof px);
+    [tiled.subviews.firstObject.layer setNeedsDisplay];
+    [tiled.layer renderInContext:dot];
+    if (px[1] > 170 && px[0] < 30 && px[2] < 30) break;
+  }
+  CHECK(px[1] > 170 && px[0] < 30 && px[2] < 30);  // green tile rendered
+  [tr reloadData];
+  [tiled removeFromSuperview];
+  CGContextRelease(dot);
   CGColorSpaceRelease(rgb);
 
   // Near a pole, before there is a size.
