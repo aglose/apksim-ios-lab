@@ -1035,6 +1035,8 @@ if [[ -n "$IOS_TARGET" ]]; then
       -Dapksim.locale=*) IOS_RUN_ARGS+=(--locale "${e#*=}") ;;
       -Dapksim.timezone=*) IOS_RUN_ARGS+=(--timezone "${e#*=}") ;;
       -Dapksim.location=*) IOS_LOC="${e#*=}"; IOS_RUN_ARGS+=(--location "${IOS_LOC/ /,}") ;;
+      -Dapksim.audio=*)
+        if [[ -n "${APKSIM_IOS_RUNNER:-}" ]]; then IOS_RUN_ARGS+=(--audio "${e#*=}"); else IOS_IGNORED+=" audio"; fi ;;
       -Dapksim.maxFps=*) IOS_RUN_ARGS+=(--max-fps "${e#*=}") ;;
       -Dapksim.permissions=*) IOS_RUN_ARGS+=(--permissions "${e#*=}") ;;
       -Dapksim.biometricsEnrolled=true) [[ "$IOS_BIO" == auto ]] || IOS_BIO=enrolled ;;

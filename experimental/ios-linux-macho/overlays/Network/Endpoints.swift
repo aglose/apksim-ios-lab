@@ -64,6 +64,12 @@ public struct IPv4Address: IPAddress, Hashable, CustomDebugStringConvertible {
         rawValue = bytes
         interface = nil
     }
+    public static let any = IPv4Address("0.0.0.0")!
+    public static let broadcast = IPv4Address("255.255.255.255")!
+    public static let allHostsGroup = IPv4Address("224.0.0.1")!
+    public static let allRoutersGroup = IPv4Address("224.0.0.2")!
+    public static let allReportsGroup = IPv4Address("224.0.0.22")!
+    public static let mdnsGroup = IPv4Address("224.0.0.251")!
     public static let loopback = IPv4Address("127.0.0.1")!
     public var debugDescription: String { formatIP(rawValue) }
 }
@@ -84,6 +90,25 @@ public struct IPv6Address: IPAddress, Hashable, CustomDebugStringConvertible {
         rawValue = bytes
         interface = nil
     }
+    public var isAny: Bool { rawValue == Self.any.rawValue }
+    public var is6to4: Bool { rawValue[0] == 0x20 && rawValue[1] == 0x02 }
+    public var isUniqueLocal: Bool { rawValue[0] & 0xfe == 0xfc }
+    public var isIPv4Mapped: Bool {
+        rawValue[10] == 0xff && rawValue[11] == 0xff && rawValue.prefix(10).allSatisfy { $0 == 0 }
+    }
+    // This spelling is part of Network's public API. Neither :: nor ::1 is an embedded IPv4 address.
+    public var isIPv4Compatabile: Bool {
+        rawValue.prefix(12).allSatisfy { $0 == 0 } && !isAny && !isLoopback
+    }
+    public var asIPv4: IPv4Address? {
+        guard isIPv4Mapped || isIPv4Compatabile else { return nil }
+        return IPv4Address(Data(rawValue.suffix(4)), interface)
+    }
+    public static let any = IPv6Address("::")!
+    public static let broadcast = any
+    public static let nodeLocalNodes = IPv6Address("ff01::1")!
+    public static let linkLocalNodes = IPv6Address("ff02::1")!
+    public static let linkLocalRouters = IPv6Address("ff02::2")!
     public static let loopback = IPv6Address("::1")!
     public var debugDescription: String { formatIP(rawValue) }
 }
@@ -143,6 +168,12 @@ public enum NWEndpoint: Hashable, CustomDebugStringConvertible, Sendable {
             }
         }
         public static let any: Port = 0
+        public static let ssh: Port = 22
+        public static let smtp: Port = 25
+        public static let pop: Port = 110
+        public static let imap: Port = 143
+        public static let imaps: Port = 993
+        public static let socks: Port = 1080
         public static let http: Port = 80
         public static let https: Port = 443
         public var debugDescription: String { String(rawValue) }

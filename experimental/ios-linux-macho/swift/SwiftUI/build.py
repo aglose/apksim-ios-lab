@@ -49,9 +49,9 @@ def library(build):
     names = {n for n in b.b.nm(lib, "--defined-only", "--extern-only")}
     build.stub("SwiftUI", names)
     checks = [HERE.parent / n for n in ("check_swiftui.py", "surface.py", "swiftui-names.txt", "swiftui-missing.txt")]
-    if not build.fresh("check-SwiftUI", "1"):
-        build.run(sys.executable, "-B", checks[0], show=True)
-        build.done("check-SwiftUI", "1", [lib, *checks])
+    if not build.fresh("check-SwiftUI", "2"):
+        build.run(sys.executable, "-B", checks[0], "--library", lib, show=True)
+        build.done("check-SwiftUI", "2", [lib, *checks])
     build.write(b.LIB / "libSwiftUI.tbd", (b.STUBS / "SwiftUI.framework" / "SwiftUI.tbd").read_text())
 
 

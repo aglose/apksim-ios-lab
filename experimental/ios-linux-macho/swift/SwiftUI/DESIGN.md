@@ -239,8 +239,9 @@ kernel without the runner.
 | **six apps** | written from the documentation, without a look at this library, each several screens: mail, shop, habits on Core Data, chat, music, places in three languages. What they showed to be wrong has a page each in `CheckUIApps` | `Courier`, `Storefront`, `Streaks`, `Parlor`, `Turntable`, `Wayfarer`; `CheckUIApps` |
 | **5, begun** | apps of others: start, first screens by `nodes`, `gaps` empty on the way | below |
 
-LayoutProbe also names types that are not here at all, so that an app which uses one ends with its name: `PaletteSelectionEffect` (`../swiftui-missing.txt`). Some values of ours
-are of another type than Xcode's, since the name of Apple's is not known: `overlayPreferenceValue`, `gridCellColumns`.
+All 3,470 imports in `../swiftui-names.txt` resolve, including the table protocols and `PaletteSelectionEffect`. The palette uses a segmented picker on the phone.
+LayoutProbe finds no size or alignment differences for the types compared across the six Xcode packages. Seven to nine expressions per package
+still have differently sized results, including `Group` and `tag`. Some steps are skipped when a type is unavailable.
 
 What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
 
@@ -291,12 +292,12 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 | Bluejay (SwiftUI) | its form for a server: fields, segments that bring other rows, disclosure |
 | Kiwix (SwiftUI, Core Data) | its first page, its settings, and its library with the categories; one of them opens, with nothing in it, as there is no network |
 | VLC (UIKit) | its library, settings, network page and a sheet |
-| AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; the tab Browse has no picture, why is not known |
+| AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; in 2.3 the Browse page shows search and category headings offline. Its tab item decodes without an image and the icon is missing |
 | Agora | stays up; its page comes from a scheme of its own into a `WKWebView`, and there is no engine. That its storyboard's class was not found is over (`NSClassFromString` finds classes that nothing has used) |
-| Delta (UIKit, SwiftUI) | with `--plugin opengl` its sheet of news, its empty library and its settings; no game was tried. Without the plugin it ends in a trap of its own code, after it was told that there is no OpenGL ES |
+| Delta (UIKit, SwiftUI) | with `--plugin opengl` its sheet of news, its empty library and its settings. In 2.0.1 the footer now centers across the full width after scrolling. No game was tried. Without the plugin it ends in a trap of its own code, after it was told that there is no OpenGL ES |
 | Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
 | klit (Flutter) | its pages, tabs, search field and typing work, without content as the container has no network; a frame takes half a second to two and a half under emulation |
-| RetroArch | not known: it did not fit into the 600 MB that the container has for files |
+| RetroArch | 1.22.2 unpacks with `TMP_MB=1600` in the isolated runner. Startup fails when the app passes a null source to `strlcpy` |
 
 Sixteen more, all in Swift and mostly SwiftUI, from their projects' releases on GitHub (December 2026). All show their interface. Ten of them were used again, on several pages each, after what the
 first round found was repaired; before, five of those ended before their first page:
@@ -307,7 +308,7 @@ first round found was repaired; before, five of those ended before their first p
 | Dabble 1.2.0 | asks for notifications; its lists, a project with its to-dos, the choice of a day, and the sheet for a new to-do above the keyboard |
 | CasaNative 0.3.1 | the form for a server; its demo with the dashboard, the drives, the apps, the files and the settings. The terminal over SSH was not tried |
 | MensaKA 2.0.0 | the page of the menus, search and settings; says that the server is not found |
-| Mizu 1.3.0 (AlarmKit, HealthKit) | the first page and the first two steps of its setup. The first page is there after 1.5 s and a step at once, under emulation; before a gradient was filled by us and kept while it is the same, after 12 s and some 11. Some symbols are frames with a name |
+| Mizu 1.3.0 (AlarmKit, HealthKit) | the first page and the first two steps of its setup. The first page is there after 1.5 s and a step at once, under emulation; before a gradient was filled by us and kept while it is the same, after 12 s and some 11. The moon and the alarm bell on the first page now have drawings |
 | Axolotl 1.3.0 | its folders, the list of notes, a note in the editor, settings |
 | Hackers 5.6.4 | its feed, empty without a network, the menu of its title, search, settings. The mark and the arrow of the row "Donate" are not to be seen; why is not known |
 | AfterFees 1.0 (SDK of iOS 15.2) | the form, results as one types, its menus |
@@ -319,6 +320,10 @@ first round found was repaired; before, five of those ended before their first p
 | BitClient 1.0.2 (SDK of iOS 15) | its lists, the page about it, a form, and says that a request failed |
 | Pachyderm 0.1.1 (a Debug build, `Pachyderm.debug.dylib`) | the welcome page; takes the name of a server and says that it is not found |
 | HomeRoll 1.0.36 | the form to sign in, which moves up for the keyboard; the rest needs its server |
+
+A repeat with publicly downloadable builds covered 21 of these 28 names, with screenshots for 19. Clip and RetroArch failed during launch.
+OpenJoystickDriver, iGo, WizardChat, Bluejay, Kiwix, Agora and Imposter were unavailable for this run. Their rows above record the earlier run.
+These are offline screen checks. They do not establish that the builds are identical to those in the first run.
 
 What had stopped or spoiled them, and what each came to; the pages of `CheckUIBetween` (`Published.swift`) call the same things as Xcode's builds do:
 

@@ -291,6 +291,7 @@ static void cancelled(void) {
 // ---- Text drawn while another thread opens fonts ----
 typedef struct ApxFont ApxFont;  // runtime/apx.h
 ApxFont *apx_font(const char *family, int weight, int italic);
+double apx_text_width(ApxFont *, double, const uint16_t *, size_t, double *);
 void apx_text_draw(void *cr, ApxFont *font, double size, const uint16_t *text, size_t n, double x, double baseline);
 void *cairo_image_surface_create(int format, int width, int height), *cairo_create(void *surface);
 void cairo_destroy(void *cr), cairo_surface_destroy(void *surface);
@@ -301,6 +302,19 @@ static void fonts(void) {
     return;
   }
   ApxFont *font = apx_font("system", 400, 0);
+  // Vowel before the base in the drawing, after it in the string. A Bengali
+  // split vowel needs two glyphs. Neither is a separate caret position.
+  uint16_t syllables[] = {0x915, 0x93f, 0x995, 0x9cb, 0x0e01, 0x0e49, 'A'};
+  double advances[7];
+  double width = apx_text_width(font, 18, syllables, 7, advances);
+  CHECK(advances[0] > 0 && advances[1] == 0 && advances[2] > 0 && advances[3] == 0);
+  CHECK(advances[4] > 0 && advances[5] == 0 && advances[6] > 0);
+  double sum = advances[0] + advances[2] + advances[4] + advances[6];
+  CHECK(width > sum - 0.001 && width < sum + 0.001);
+  void *canvas = cairo_image_surface_create(0, 200, 48), *context = cairo_create(canvas);
+  apx_text_draw(context, font, 18, syllables, 7, 0, 32);
+  cairo_destroy(context);
+  cairo_surface_destroy(canvas);
   uint16_t text[64];
   for (int i = 0; i < 64; i++) text[i] = i & 1 ? 0x2603 : 'A';  // from two fonts, so that each letter is drawn alone
   const uint16_t *letters = text;

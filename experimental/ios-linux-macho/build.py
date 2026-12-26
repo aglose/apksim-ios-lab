@@ -122,7 +122,7 @@ def build_host():
     key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")) + list((HERE / "webengine").glob("*.h")) + [SDK / "CryptoKit/Bridge.h"])
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
-    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
+    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lharfbuzz", "-lasound", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
                     "-lpcre2-16", "-lcrypto", "-llz4", "-llzma", "-lbrotlienc", "-lbrotlidec", "-lz", "-lm", "-ldl", "-lpthread"])
     if text.strip():
         print(text, file=sys.stderr)

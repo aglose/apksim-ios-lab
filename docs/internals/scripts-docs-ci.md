@@ -3,6 +3,16 @@
 Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
+## Linux iOS runner
+
+- `scripts/ios-linux-e2e-check.py RUNNER launcher mcp crawl tools serve` drives a built arm64 Linux runner. The `tools` group checks cold launch timing,
+  two independent fleet instances, and golden capture, comparison, mismatch reporting and tolerance. `serve` needs the built jar and a JDK.
+  See [iOS automation](../ios.md#headless-testing-on-linux) for a matrix and command examples.
+- `experimental/ios-linux-macho/tests/run.py --junit FILE` writes one XML case per app build with elapsed time and failure details.
+  The arm64 CI job saves the report as `ios-linux-results` even when app checks fail. A failure before the app suite starts leaves no XML.
+- `CheckFoundation/Coordination.m` services main-queue file presenters until the reader takes its turn, then competes for the same file.
+  Blocking the queue before the reader could start occasionally deadlocked the test on a busy host.
+
 ## Layout notes
 - `scripts/aaudio-output-check.sh` (Mac, default output device) checks PCM16 and float callback output, mono and stereo
   channel masks, mute, pause, flush and restart. `scripts/aaudio-launch-check.sh` (Mac, built runtime, Android SDK 35,

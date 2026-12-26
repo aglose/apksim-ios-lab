@@ -327,7 +327,10 @@ final class _ApxListEdge: _ApxWrapper {
   override func arrange(_ r: CGRect) {
     setFrame(ui, r)
     let i = insets, rtl = context.environment.layoutDirection == .rightToLeft, p = ProposedViewSize(width: max(0, r.width - i.leading - i.trailing), height: nil), z = inside.size(p)
-    inside.place(CGRect(x: rtl ? r.width - i.leading - z.width : i.leading, y: isHeader ? r.height - i.bottom - z.height : i.top, width: z.width, height: z.height), p)
+    // A fixed-width header or footer can ask for the whole list width. Share
+    // the overflow between its two margins instead of shifting it off the edge.
+    let leading = i.leading - max(0, z.width - (p.width ?? 0)) / 2
+    inside.place(CGRect(x: rtl ? r.width - leading - z.width : leading, y: isHeader ? r.height - i.bottom - z.height : i.top, width: z.width, height: z.height), p)
     // One that stays in sight has rows going by behind it.
     ui.paint(isHeader && !look.isGrouped && context.environment.scrollBackground != .hidden ? .systemBackground : nil)
   }

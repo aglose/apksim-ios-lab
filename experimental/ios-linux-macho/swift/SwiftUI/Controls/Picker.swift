@@ -44,6 +44,11 @@ public struct InlinePickerStyle: PickerStyle { nonisolated public init() {} }
 public struct MenuPickerStyle: PickerStyle { nonisolated public init() {} }
 public struct SegmentedPickerStyle: PickerStyle { nonisolated public init() {} }
 public struct WheelPickerStyle: PickerStyle { nonisolated public init() {} }
+// A palette collapses to the phone picker. Its selection effect is still a distinct value.
+public struct PaletteSelectionEffect: Equatable, Sendable {
+  private let value: Int
+  public static let automatic = Self(value: 0), custom = Self(value: 1), symbolVariant = Self(value: 2)
+}
 public struct PalettePickerStyle: PickerStyle { nonisolated public init() {} }
 public struct NavigationLinkPickerStyle: PickerStyle { nonisolated public init() {} }
 extension PickerStyle where Self == DefaultPickerStyle { @inlinable nonisolated public static var automatic: DefaultPickerStyle { DefaultPickerStyle() } }

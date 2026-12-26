@@ -3,6 +3,14 @@ name: ios-macos-e2e
 on:
   push:
     branches: [ios-support]
+  pull_request:
+    paths:
+      - 'native/ios/**'
+      - 'scripts/ios-macos-e2e-check.py'
+      - 'scripts/ios-compat-check.py'
+      - 'scripts/ios-realworld-e2e-check.py'
+      - 'apksim'
+      - '.github/workflows/ios-macos-e2e.yml'
   workflow_dispatch:
 
 concurrency:
@@ -27,3 +35,5 @@ jobs:
       # makes that a failure too).
       - name: Run real Apple Silicon iOS E2E
         run: python3 -u scripts/ios-macos-e2e-check.py
+      - name: SwiftUI, embedded framework and networking on CoreSimulator
+        run: python3 -u scripts/ios-realworld-e2e-check.py --only coresim

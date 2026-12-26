@@ -14,6 +14,14 @@ import os
   codes(Schema.Attribute.Option.unique)
 
   expect(IPv4Address("127.0.0.1")!.isLoopback && IPv6Address("ff02::1")!.isMulticast)
+  expect(IPv4Address.mdnsGroup.isMulticast && !IPv4Address.broadcast.isMulticast)
+  expect(IPv6Address.linkLocalRouters.isMulticast && IPv6Address.any.isAny)
+  expect(IPv6Address.loopback.asIPv4 == nil && IPv6Address.any.asIPv4 == nil)
+  expect(IPv6Address("::ffff:192.0.2.1")!.asIPv4, IPv4Address("192.0.2.1"))
+  expect(IPv6Address("::192.0.2.1")!.isIPv4Compatabile)
+  expect(IPv6Address("2002:c000:201::")!.is6to4 && IPv6Address("2002:c000:201::")!.asIPv4 == nil)
+  expect(IPv6Address("fc00::")!.isUniqueLocal && IPv6Address("fdff::")!.isUniqueLocal && !IPv6Address("fe80::")!.isUniqueLocal)
+  expect([NWEndpoint.Port.ssh, .smtp, .pop, .imap, .imaps, .socks].map(\.rawValue), [22, 25, 110, 143, 993, 1080])
   let any: [any IPAddress] = [IPv4Address("192.0.2.1")!, IPv6Address("::1")!]
   expect(any.map(\.rawValue.count), [4, 16])
   for v in [NWEndpoint.hostPort(host: "a.example", port: 80), NWError.posix(.ECONNREFUSED), NWInterface.InterfaceType.wifi, NWParameters.tcp] as [Any] { expect(!String(reflecting: v).isEmpty) }

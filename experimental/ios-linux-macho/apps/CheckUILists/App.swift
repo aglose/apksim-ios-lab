@@ -64,7 +64,7 @@ struct Rows: View {
         }
         .onDelete { fruits.remove(atOffsets: $0) }
         .onMove { fruits.move(fromOffsets: $0, toOffset: $1); print("order " + fruits.map(\.name).joined(separator: " ")) }
-      } header: { Text("Fruits") } footer: { Text("All of them grow on trees.") }
+      } header: { Text("Fruits") } footer: { Text("All of them grow on trees.").frame(width: 393) }
       Section("Closing", isExpanded: $open) { Text("inside").badge(7); Text("coloured").listRowBackground(Color.yellow).listRowInsets(EdgeInsets(top: 0, leading: 60, bottom: 0, trailing: 0)) }
       Section { Button(open ? "close it" : "open it") { withAnimation { open.toggle() } } }
     }
@@ -225,12 +225,19 @@ struct Refresh: View {
   }
 }
 struct Person: Identifiable { let id: Int; let name: String, age: Int }
+struct NameColumn: TableColumnContent {
+  typealias TableRowValue = Person
+  typealias TableColumnSortComparator = Never
+  var tableColumnBody: some TableColumnContent<Person, Never> {
+    TableColumn("Name", value: \Person.name)
+  }
+}
 struct People: View {
   @State private var picked: Int?
   let all = [Person(id: 1, name: "Ann", age: 30), Person(id: 2, name: "Bo", age: 40)]
   var body: some View {
     Table(all, selection: $picked) {
-      TableColumn("Name", value: \Person.name)
+      NameColumn()
       TableColumn("Age") { Text("\($0.age)") }
     }
     Text("picked \(picked ?? 0)")

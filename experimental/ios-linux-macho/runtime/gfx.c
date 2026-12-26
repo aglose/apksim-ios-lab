@@ -10,6 +10,8 @@
 #include <cairo.h>
 #include <dirent.h>
 #include <ft2build.h>
+#include <harfbuzz/hb-ft.h>
+#include <harfbuzz/hb-ot.h>
 #include <math.h>
 #include <pthread.h>
 #include <setjmp.h>
@@ -56,6 +58,7 @@ typedef struct {
   uint8_t *gsub;              // its GSUB table, once an emoji sequence was looked for
   size_t gsub_len;
   int gsub_known;
+  hb_font_t *shaper;  // immutable, sized in font units
   cairo_font_face_t *cairo;   // for drawing, over a face of its own
 } File;
 
@@ -626,7 +629,7 @@ static const Glyph *glyph_for_sequence(ApxFont *f, int cut, const uint32_t *char
 }
 
 typedef struct {
-  double x, advance;
+  double x, y, advance;
   size_t at;       // UTF-16 index
   int file, gid;   // file -1: a box
   double size;     // of the glyph, in user space
@@ -636,8 +639,72 @@ typedef struct {
   int upright;     // slant it when the font is to be italic
 } Placed;
 
-// Places text on one line. out has room for n entries; returns their number, total width in *width.
-static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Placed *out, double *width) {
+// Arabic arrives in visual order from Bidi.c. These scripts arrive in logical order.
+// Keep Latin tracking and emoji sequences on their existing paths.
+static int needs_shaping(uint32_t c) {
+  return (c >= 0x900 && c <= 0x109f) || (c >= 0x1780 && c <= 0x17ff) ||
+         (c >= 0xa9e0 && c <= 0xa9ff) || (c >= 0xaa60 && c <= 0xaa7f);
+}
+
+// One font and script per run. HarfBuzz may split a single vowel into multiple
+// glyphs. Keep their UTF-16 cluster together for wrapping and caret movement.
+static size_t place_run(int file, double size, const uint16_t *text, size_t n, size_t at,
+                        size_t *end, Placed **out, Placed *local, size_t count, size_t *capacity, double *x) {
+  FT_Face face = face_of(file);
+  if (!face || !face->units_per_EM) return 0;
+  hb_unicode_funcs_t *unicode = hb_unicode_funcs_get_default();
+  hb_script_t script = hb_unicode_script(unicode, text[at]);
+  size_t to = at + 1;
+  while (to < n && to - at < 65536) {
+    uint16_t c = text[to];
+    if (c != 0x200c && c != 0x200d && (!needs_shaping(c) || hb_unicode_script(unicode, c) != script || !has_glyph(file, c))) break;
+    to++;
+  }
+  if (!files[file].shaper) {
+    hb_face_t *hf = hb_ft_face_create_referenced(face);
+    files[file].shaper = hb_font_create(hf);
+    hb_face_destroy(hf);
+    hb_ot_font_set_funcs(files[file].shaper);
+    hb_font_make_immutable(files[file].shaper);
+  }
+  hb_buffer_t *buf = hb_buffer_create();
+  hb_buffer_add_utf16(buf, text + at, (int)(to - at), 0, (int)(to - at));
+  hb_buffer_set_script(buf, script);
+  hb_buffer_set_direction(buf, HB_DIRECTION_LTR);
+  hb_shape(files[file].shaper, buf, NULL, 0);
+  unsigned len = 0;
+  hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf, &len);
+  hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(buf, NULL);
+  if (!hb_buffer_allocation_successful(buf) || !len || len > 16 * (to - at)) {
+    hb_buffer_destroy(buf);
+    return 0;
+  }
+  // Reserve space for the rest of the line as well, which still needs at most
+  // one slot per code unit until the next shaped run.
+  size_t needed = count + len + (n - to);
+  if (needed > *capacity) {
+    *capacity = needed + needed / 2;
+    Placed *more = reallocarray(*out == local ? NULL : *out, *capacity, sizeof(Placed));
+    if (!more) abort();
+    if (*out == local) memcpy(more, local, count * sizeof(Placed));
+    *out = more;
+  }
+  double scale = size / face->units_per_EM;
+  for (unsigned k = 0; k < len; k++) {
+    Placed *p = &(*out)[count + k];
+    *p = (Placed){.file = file, .gid = info[k].codepoint, .size = size, .at = at + info[k].cluster,
+                  .x = *x + pos[k].x_offset * scale, .y = -pos[k].y_offset * scale, .advance = pos[k].x_advance * scale};
+    *x += p->advance;
+  }
+  *end = to;
+  hb_buffer_destroy(buf);
+  return len;
+}
+
+// Places text on one line. May grow the caller's buffer.
+static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Placed **buffer, Placed *local, double *width) {
+  Placed *out = *buffer;
+  size_t capacity = n;
   size_t count = 0;
   double x = 0;
   int cut = f->display >= 0 && size >= 20 ? 1 : 0;
@@ -652,6 +719,15 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
     uint32_t chars[SEQUENCE];
     int many = emoji ? sequence(text, n, c, &i, chars) : 1, shown = many;
     const Glyph *g = emoji ? glyph_for_sequence(f, cut, chars, &shown) : glyph_for(f, cut, c, 0, 0);
+    if (needs_shaping(c) && g->file >= 0 && !emoji) {
+      size_t made = place_run(g->file, gsize, text, n, at, &i, buffer, local, count, &capacity, &x);
+      if (made) {
+        out = *buffer;
+        count += made;
+        prev = -1;
+        continue;
+      }
+    }
     Placed *p = &out[count];
     *p = (Placed){.at = at, .file = g->file, .gid = g->gid, .size = g->file < 0 ? size : gsize, .ch = c};
     int arabic = is_arabic(c);
@@ -800,11 +876,11 @@ double apx_text_width(ApxFont *f, double size, const uint16_t *text, size_t n, d
   if (!placed) abort();
   double width;
   pthread_mutex_lock(&lock);
-  size_t count = shape(f, size, text, n, placed, &width);
+  size_t count = shape(f, size, text, n, &placed, local, &width);
   pthread_mutex_unlock(&lock);
   if (advances) {
     memset(advances, 0, n * sizeof *advances);
-    for (size_t i = 0; i < count; i++) advances[placed[i].at] = placed[i].advance;
+    for (size_t i = 0; i < count; i++) advances[placed[i].at] += placed[i].advance;
   }
   if (placed != local) free(placed);
   return width;
@@ -825,7 +901,7 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
   if (!placed) abort();
   double width;
   pthread_mutex_lock(&lock);
-  size_t count = shape(f, size, text, n, placed, &width);
+  size_t count = shape(f, size, text, n, &placed, local, &width);
   for (size_t i = 0; i < count; i++)
     if (placed[i].file >= 0) {
       const File *from = &files[placed[i].file];
@@ -856,7 +932,7 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
     int file = first->file, k = 0;
     double gsize = first->size;
     for (; i < count && k < STACK_GLYPHS && placed[i].file == file && placed[i].size == gsize; i++, k++)
-      run[k] = (cairo_glyph_t){placed[i].gid, x + placed[i].x, baseline};
+      run[k] = (cairo_glyph_t){placed[i].gid, x + placed[i].x, baseline + placed[i].y};
     cairo_matrix_t m;
     cairo_matrix_init_scale(&m, gsize, gsize);
     if (f->slant && first->upright) m.xy = -0.21 * gsize;

@@ -14,6 +14,9 @@ on:
       - 'scripts/drive.py'
       - 'scripts/mcp.py'
       - 'scripts/crawl.py'
+      - 'scripts/bench.py'
+      - 'scripts/fleet.py'
+      - 'scripts/snapshot.py'
       - 'apksim'
       - '.github/workflows/ios-linux-macho.yml'
   pull_request:
@@ -112,12 +115,21 @@ jobs:
       - name: The launcher, ctl.py, drive.py, mcp.py and crawl.py with this runner
         run: >
           docker run -e HOME=/tmp -v "$PWD:/src:ro" apksim-ios-linux:test
-          python3 /src/scripts/ios-linux-e2e-check.py /opt/apksim-ios-linux/apksim-ios-linux launcher mcp crawl
+          python3 /src/scripts/ios-linux-e2e-check.py /opt/apksim-ios-linux/apksim-ios-linux launcher mcp crawl tools
       - name: Damaged copies of the apps built here
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
           docker cp tests:/opt/apksim-ios-linux/apps built
           python3 experimental/ios-linux-macho/tests/loader.py 20000 built
+      - name: Keep the app test report
+        if: always()
+        run: docker cp tests:/tmp/ios-tests.xml ios-tests.xml || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-linux-results
+          path: ios-tests.xml
+          if-no-files-found: ignore
       - name: Keep the screenshots
         if: always()
         run: docker cp tests:/opt/apksim-ios-linux/shots shots || true

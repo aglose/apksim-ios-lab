@@ -337,6 +337,8 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     ApxTraitsUpdate(^{});
     return ok();
   }
+  if (IS("fontscale"))
+    return numbers(argc, argv, 1, 1) && ApxSetFontScale(atof(argv[1])) ? ok() : errorOf(@"fontscale POSITIVE_NUMBER");
   if (IS("text-size"))
     return argc < 2 ? strdup(ApxTextSizeName())
            : ApxSetTextSize(argv[1]) ? ok()

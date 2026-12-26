@@ -96,7 +96,9 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         public let relativePriority: Double
         public let isFinal: Bool
         public let antecedent: ContentContext?
-        public let protocolMetadata: [NWProtocolMetadata]
+        // Xcode calls the getter through the class dispatch thunk. A stored let is final.
+        private let metadataValues: [NWProtocolMetadata]
+        public var protocolMetadata: [NWProtocolMetadata] { metadataValues }
         public init(identifier: String, expiration: UInt64 = 0, priority: Double = 0.5, isFinal: Bool = false,
                     antecedent: ContentContext? = nil, metadata: [NWProtocolMetadata]? = []) {
             self.identifier = identifier
@@ -104,7 +106,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             relativePriority = priority
             self.isFinal = isFinal
             self.antecedent = antecedent
-            protocolMetadata = metadata ?? []
+            metadataValues = metadata ?? []
         }
         public func protocolMetadata(definition: NWProtocolDefinition) -> NWProtocolMetadata? {
             protocolMetadata.first { $0.of === definition }

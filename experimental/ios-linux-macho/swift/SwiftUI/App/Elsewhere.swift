@@ -2,6 +2,7 @@
 #if canImport(UIKit)
 import CoreGraphics
 import Foundation
+import DeveloperToolsSupport
 import UIKit
 
 public struct OpenWindowAction {
@@ -54,6 +55,12 @@ public struct TypesettingLanguage: Equatable, Sendable {
   let language: Locale.Language?
   public static let automatic = TypesettingLanguage(language: nil)
   public static func explicit(_ language: Locale.Language) -> TypesettingLanguage { TypesettingLanguage(language: language) }
+}
+
+extension Preview {
+  public init(_ name: String? = nil, traits: PreviewTrait<ViewTraits>..., body: @escaping @MainActor () -> any View) {
+    self.init(_apxName: name)
+  }
 }
 
 /// Only previews look at these, and nothing makes one here.

@@ -7,9 +7,9 @@ import UIKit
 
 @frozen public struct Text: Equatable {                                          // LAYOUT: probed
   @usableFromInline @frozen enum Storage { case verbatim(String), other(_ApxTextStorage) }
-  @usableFromInline enum Change: Equatable { case font(Font?), weight(Font.Weight?), style(AnyShapeStyle), bold(Bool), italic(Bool), underline(LineStyle?), strikethrough(LineStyle?), kerning(CGFloat), baseline(CGFloat), monospacedDigits
+  @usableFromInline enum Modifier: Equatable { case font(Font?), weight(Font.Weight?), style(AnyShapeStyle), bold(Bool), italic(Bool), underline(LineStyle?), strikethrough(LineStyle?), kerning(CGFloat), baseline(CGFloat), monospacedDigits
     case design(Font.Design?), width(Font.Width?), monospaced(Bool), scale(CGFloat), attribute(_ApxTextAttribute)
-    @usableFromInline static func == (a: Change, b: Change) -> Bool {
+    @usableFromInline static func == (a: Modifier, b: Modifier) -> Bool {
       switch (a, b) {
       case (.font(let x), .font(let y)): return x == y
       case (.weight(let x), .weight(let y)): return x == y
@@ -26,7 +26,7 @@ import UIKit
     }
   }
   var storage: Storage
-  var changes: [Change] = []
+  var changes: [Modifier] = []
 
   @inlinable public init(verbatim content: String) { self.init(_apx: content) }
   @usableFromInline init(_apx s: String) { storage = .verbatim(s) }
@@ -41,7 +41,7 @@ import UIKit
     default: return false
     }
   }
-  private func with(_ c: Change) -> Text { var t = self; t.changes.append(c); return t }
+  private func with(_ c: Modifier) -> Text { var t = self; t.changes.append(c); return t }
   public func font(_ font: Font?) -> Text { with(.font(font)) }
   public func fontWeight(_ weight: Font.Weight?) -> Text { with(.weight(weight)) }
   public func foregroundColor(_ color: Color?) -> Text { with(.style(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(ForegroundStyle()))) }

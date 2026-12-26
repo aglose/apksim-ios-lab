@@ -295,7 +295,8 @@ void images(void) {
   h = (int)CGImageGetHeight(badge.CGImage);  // a disc at the lower right, the plus cut out of it
   CHECK(pixel(badge.CGImage, h * 18 / 24, h * 18 / 24).a == 0 && pixel(badge.CGImage, h * 215 / 240, h * 215 / 240).a == 255,
         "folder.badge.plus picture", "wrong");
-  for (NSString *name in @[ @"bell.badge", @"bell.badge.fill", @"folder.fill.badge.plus", @"person.crop.circle.badge.checkmark" ])
+  for (NSString *name in @[ @"bell.and.waves.left.and.right.fill", @"moon.zzz.fill", @"carrot.fill", @"note.text",
+                             @"bell.badge", @"bell.badge.fill", @"folder.fill.badge.plus", @"person.crop.circle.badge.checkmark" ])
     CHECK([UIImage systemImageNamed:name].size.width > 15, name.UTF8String, "no picture");
 
   UIImage *moving = [UIImage animatedImageWithImages:@[ q, flag ] duration:1.5];

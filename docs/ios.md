@@ -143,7 +143,7 @@ and latency/bandwidth/loss/offline conditions):
 ## Automation, MCP and Linux CI testing
 
 Every iOS runner speaks the same `--control` TCP protocol and binary `stream` wire format as the Android
-runtime, so existing tools work unchanged:
+runtime. Each backend supports a different set of commands.
 
 - **`scripts/drive.py PORT CMD...`** and **`scripts/ctl.py list` / `@BUNDLE_ID CMD`** drive running iOS
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
@@ -167,8 +167,7 @@ runtime, so existing tools work unchanged:
 `experimental/ios-linux-macho` runs an unencrypted `arm64` `.ipa` in an ordinary Linux container, without a Mac, a
 virtual machine or anything of Apple's: it loads the app's own machine code and gives it an Objective-C runtime,
 Foundation, UIKit, SwiftUI and smaller frameworks written for apksim, and Swift's own libraries. On an x86_64 machine the
-image runs under QEMU, several times slower. It is made for CI. The control protocol is the same, so
-every tool here works with it:
+image runs under QEMU, several times slower. The examples below use the same launcher and control channel as Android.
 
 ```bash
 docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
@@ -180,25 +179,51 @@ apksim MyApp.ipa            # also crawl.py, mcp.py, ctl.py, drive.py
 apksim serve --apps ./builds
 ```
 
+### Headless testing on Linux
+
+With `APKSIM_IOS_RUNNER` set as above, run these from a checkout on the machine with the runner.
+
+```bash
+python3 scripts/bench.py 5 MyApp.ipa --mem
+python3 scripts/fleet.py 2 MyApp.ipa -- 'settle' 'nodes' 'stats'
+python3 scripts/crawl.py MyApp.ipa --out work/crawl --max-screens 12
+python3 scripts/snapshot.py screens.json --update
+python3 scripts/snapshot.py screens.json -j 2
+```
+
+The benchmark reports cold starts from runner startup to first frame and samples resident memory five seconds later with `--mem`.
+There is no standby on iOS. Fleet runs the same commands on each instance. Use separate data slots when tests need persistent state.
+
+For screenshot comparisons, place `screens.json` beside the IPA. This example captures four combinations.
+
+```json
+{
+  "ipa": "MyApp.ipa",
+  "goldens": "goldens",
+  "matrix": {"device": ["phone", "tablet"], "appearance": ["light", "dark"]},
+  "screens": [{"name": "home"}]
+}
+```
+
+Use `--ipa PATH` to test another build. Review the reference images before keeping them. A mismatch exits with status 1 and
+produces an HTML report and pixel differences. The [snapshot guide](snapshots.md) describes steps and tolerances.
+The Linux runner maps `fontscale` to the nearest Dynamic Type size. It cannot freeze the system clock.
+Keep goldens separate for different rendering backends. The macOS runners lack the Linux runner's `diff` command.
+
+### What the Linux runner supports
+
 - **Swift:** the language's own libraries (`libswiftCore`, concurrency, regular expressions and so on) are there, compiled from
   the open-source release that Apple's come from, and so are Foundation, Combine and Swift's side of UIKit, Dispatch, os and others.
   An app that needs a Swift library or framework which is not there starts, and ends with exit 134 and the name of the first
   thing of it that it uses.
-- **SwiftUI** is written from Apple's documentation. The test apps that Xcode 16.4, 26.3 and 27.2 build for iOS 15 and 17 pass their
-  checks. Of twelve published apps seven show their interface and were used on a few pages. Not there are `DocumentGroup` and
-  modifiers such as `focusScope`, `copyable`, `glassEffectID` and `writingToolsBehavior`; the
-  [design](../experimental/ios-linux-macho/swift/SwiftUI/DESIGN.md#8-how-far-it-is) has the list and what became of each app.
-- **Refused at start, with the reason:** encrypted App Store builds, simulator builds, apps built with the C++ library of iOS 6.
-- **Plugins:** what is large or has a licence question of its own is not in the image but in a folder that you add, and `--plugin opengl` or
-  `APKSIM_IOS_PLUGINS=opengl` switches it on. It is opened when the app first needs it. There are `opengl`, Mesa's software renderer
-  (152 MB) for apps that draw with OpenGL ES, and `video`, FFmpeg's decoders (3 MB) for the pictures of films; without them the gap names the plugin. A plugin is trusted code, as a program that you
-  install. [PLUGINS.md](../experimental/ios-linux-macho/PLUGINS.md) says how to add one and how to write one.
-- **Not there:** Metal (the one Flutter app tried ended for want of it), web sockets, sound that is heard. A web view shows only the text of a page, a map
-  only what the app puts on it. Widgets, Live Activities and Siri never run. The first use of anything missing is logged as
-  `[apksim] gap: ...`, and the `gaps` command lists them all, so a test can tell a gap of the runner from a fault of
-  the app.
-- UIKit is imitated from its documented behaviour, and the font is Inter, not San Francisco: compare screenshots with
-  others from this runner, not with an iPhone's.
+- **SwiftUI** is implemented from public documentation. The [design notes](../experimental/ios-linux-macho/swift/SwiftUI/DESIGN.md#8-how-far-it-is)
+  describe tested apps, layout differences and remaining gaps. Text uses Inter and fallback fonts.
+- **Plugins** add OpenGL ES (`opengl`), video and audio decoders (`video`), and full web pages (`web`). Each plugin runs trusted local code.
+  See [PLUGINS.md](../experimental/ios-linux-macho/PLUGINS.md) for installation. With an ALSA device available, use
+  `--plugin video --audio on` for AVPlayer file playback. Audio output defaults to off.
+- **Limits** include encrypted App Store builds, simulator builds, and apps built with the C++ library of iOS 6.
+  Metal uses software rendering and supports a subset of shaders. Maps can draw the app's own tiles. Widgets, Live Activities and Siri
+  do not run. Check `gaps` or look for `[apksim] gap:` in the log to diagnose missing APIs.
 
 Its [README](../experimental/ios-linux-macho/README.md) has the options, exit statuses and design.
 
@@ -215,4 +240,4 @@ Its [README](../experimental/ios-linux-macho/README.md) has the options, exit st
   entitlement sanitization; use `--ios-backend coresim` with a simulator build for fuller iOS framework
   behavior.
 - **No XCTest / XCUITest runner yet:** `apksim --instrument` remains Android-only; iOS automation currently
-  uses the control channel, `drive.py`, `ctl.py`, `mcp.py`, and `crawl.py`.
+  uses the control channel and the headless tools above.

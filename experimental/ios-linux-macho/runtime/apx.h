@@ -113,6 +113,10 @@ uint8_t *apx_image_encode_jpeg(void *surface, int quality, size_t *len);
 // ---- Films (runtime/media.c, the plugin "video") ----
 // The table of media_decoder.h, from the plugin, which the first call opens; NULL without one, after a gap that names it. Any thread.
 const struct ApxMediaDecoder *apx_media_decoder(void);
+// Playback of interleaved stereo, signed 16-bit at 48 kHz. One worker owns a handle.
+void *apx_sound_open(void);
+int apx_sound_write(void *pcm, const int16_t *samples, int frames);
+void apx_sound_close(void *pcm, int finished);
 // Seconds that a picture of the screen may wait for a film's: a `shot` is to show the right one, what is streamed shows the newest there is, 0.
 double apx_render_patience(void);
 

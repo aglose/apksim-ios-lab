@@ -1,4 +1,4 @@
-// Players: time passes and everything that depends on it happens. The pictures are Film.m's; nothing is heard.
+// Players: time passes and everything that depends on it happens. Pictures come from Film.m, sound from the item's own reader.
 #import "AVPlayer_Private.h"
 #import "Film.h"
 #import "TimeObserver.h"
@@ -99,10 +99,14 @@ void apx_av_change(id object, const char *key, BOOL will) {
 - (AVPlayerTimeControlStatus)timeControlStatus { apx_av_access(self, "timeControlStatus"); return _timeControlStatus; }
 - (AVPlayerWaitingReason)reasonForWaitingToPlay { apx_av_access(self, "reasonForWaitingToPlay"); return _reasonForWaitingToPlay; }
 - (AVPlayerItem *)currentItem { apx_av_access(self, "currentItem"); return _currentItem; }
-- (float)volume { apx_av_access(self, "volume"); return _volume; }
-- (void)setVolume:(float)volume { SET_KEY(self, "volume", _volume = volume); }
-- (BOOL)isMuted { apx_av_access(self, "muted"); return _muted; }
-- (void)setMuted:(BOOL)muted { SET_KEY(self, "muted", _muted = muted); }
+- (float)volume { apx_av_access(self, "volume"); @synchronized(self) { return _volume; } }
+- (void)setVolume:(float)volume { SET_KEY(self, "volume", @synchronized(self) { _volume = volume; }); }
+- (BOOL)isMuted { apx_av_access(self, "muted"); @synchronized(self) { return _muted; } }
+- (void)setMuted:(BOOL)muted { SET_KEY(self, "muted", @synchronized(self) { _muted = muted; }); }
+// Playback is not an observation by the app. Take both values in one read.
+- (float)_apxGain {
+  @synchronized(self) { return !_muted && _volume > 0 ? MIN(1, _volume) : 0; }
+}
 - (float)defaultRate { apx_av_access(self, "defaultRate"); return _defaultRate; }
 - (void)setDefaultRate:(float)defaultRate { SET_KEY(self, "defaultRate", _defaultRate = defaultRate); }
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key {
@@ -493,6 +497,16 @@ char *ApxMediaCommand(int argc, char **argv) {
     [player play];
   } else if (!strcmp(what, "pause")) {
     [player pause];
+  } else if (!strcmp(what, "volume")) {
+    char *end = NULL;
+    double level = argc == at + 2 ? strtod(argv[at + 1], &end) : NAN;
+    if (!end || end == argv[at + 1] || *end || !isfinite(level) || level < 0 || level > 1)
+      return answer(NO, @"media [N] volume 0..1");
+    player.volume = level;
+  } else if (!strcmp(what, "mute")) {
+    const char *flag = argc == at + 2 ? argv[at + 1] : "";
+    if (strcmp(flag, "on") && strcmp(flag, "off")) return answer(NO, @"media [N] mute on|off");
+    player.muted = !strcmp(flag, "on");
   } else if (!strcmp(what, "seek")) {
     char *end = NULL;
     double to = argc > at + 1 ? strtod(argv[at + 1], &end) : NAN;
@@ -500,7 +514,7 @@ char *ApxMediaCommand(int argc, char **argv) {
     if (player.currentItem.status != AVPlayerItemStatusReadyToPlay) return answer(NO, @"it has nothing to seek in");
     [player seekToTime:CMTimeMakeWithSeconds(to, 1000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
   } else if (strcmp(what, "state")) {
-    return answer(NO, @"media [N] state|play|pause|seek SECONDS");
+    return answer(NO, @"media [N] state|play|pause|seek SECONDS|volume 0..1|mute on|off");
   }
   return answer(YES, stateOf(one));
 }

@@ -3,16 +3,37 @@
 import CoreGraphics
 import Foundation
 
+// Xcode records these requirements in a custom column's witness table. As with View,
+// the runner reads the body directly and never asks Apple's graph to make content.
+public struct _TableColumnInputs {}
+public struct _TableColumnOutputs {}
 public protocol TableColumnContent<TableRowValue, TableColumnSortComparator> {
   associatedtype TableRowValue: Identifiable
   associatedtype TableColumnSortComparator: SortComparator
+  associatedtype TableColumnBody: TableColumnContent = Never
+  var tableColumnBody: TableColumnBody { get }
+  static func _makeContent(content: _GraphValue<Self>, inputs: _TableColumnInputs) -> _TableColumnOutputs
+  static func _tableColumnCount(inputs: _TableColumnInputs) -> Int?
 #if !APX_CLIENT
   var _apxCell: (TableRowValue) -> AnyView { get }
 #endif
 }
+extension TableColumnContent where TableColumnBody == Never {
+  public var tableColumnBody: Never { fatalError("Primitive column has no body") }
+}
+extension Never: TableColumnContent {
+  public typealias TableColumnSortComparator = Never
+}
+extension TableColumnContent {
+  public static func _makeContent(content: _GraphValue<Self>, inputs: _TableColumnInputs) -> _TableColumnOutputs { _apxNotRun("_makeContent") }
+  public static func _tableColumnCount(inputs: _TableColumnInputs) -> Int? { nil }
 #if !APX_CLIENT
-extension TableColumnContent { public var _apxCell: (TableRowValue) -> AnyView { { _ in _apxGap("the type \(Self.self) of a table's column"); return AnyView(EmptyView()) } } }
+  public var _apxCell: (TableRowValue) -> AnyView {
+    if TableColumnBody.self != Never.self, let cell = tableColumnBody._apxCell as? (TableRowValue) -> AnyView { return cell }
+    return { _ in _apxGap("the type \(Self.self) of a table's column"); return AnyView(EmptyView()) }
+  }
 #endif
+}
 public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content: View, Label: View>: TableColumnContent {
   public typealias TableRowValue = RowValue
   public typealias TableColumnSortComparator = Sort

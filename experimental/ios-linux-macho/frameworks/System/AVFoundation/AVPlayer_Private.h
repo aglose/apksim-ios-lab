@@ -116,6 +116,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 
 // ---- Players ----
 @interface AVPlayer ()
+- (float)_apxGain;
 - (void)_apxGotReady;                          // the first item has been looked at
 - (void)_apxItemChanged:(AVPlayerItem *)item;  // it is ready, has failed, or its end was moved
 - (void)_apxItemLeaves:(AVPlayerItem *)item;   // the place where it is: a seek is about to begin

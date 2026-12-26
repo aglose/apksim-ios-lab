@@ -22,14 +22,25 @@ TAG = f"swift-{VERSION}-RELEASE"
 CPU = {"x86_64": ("", "15608c4fa0364ef906014343d81639cf58169e8a40de2b2d3503c3f35a8bb66d"),
        "aarch64": ("-aarch64", "420bcde2ee4b2a36e49524b15373d0cb24eb4b679103f8cc8349af8a768832b7")}
 SUFFIX, TOOLCHAIN_SHA = CPU.get(platform.machine(), ("", ""))
+# Shared inputs for test/Interpreter. The ctypes module is a pair of synthetic
+# Swift compiler test headers, outside the individual test folders.
+INTERPRETER_INPUTS = (
+    *(f"test/Inputs/{name}.swift" for name in (
+        "resilient_struct", "resilient_class", "resilient_enum", "resilient_global",
+        "resilient_objc_class", "resilient_protocol", "fixed_layout_class", "Swiftskell",
+        "polymorphic_builtins", "empty")),
+    "test/Inputs/objc_direct.h",
+    *(f"test/Inputs/clang-importer-sdk/platform/any/usr/include/{name}"
+      for name in ("module.modulemap", "unions.h", "bitfields.h")),
+)
 # name: (address, SHA-256, a file that says it is there, what of the archive is unpacked)
 PARTS = {
     "toolchain": (f"https://download.swift.org/swift-{VERSION}-release/ubuntu2404{SUFFIX}/{TAG}/{TAG}-ubuntu24.04{SUFFIX}.tar.gz",
                   TOOLCHAIN_SHA, "usr/bin/swift-frontend", ("usr/",)),
     "swift-src": (f"https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/{TAG}",
-                  "3b29b8aecfd6f401a2f46b28947850a53ac1cda46e54380fbd6d391c4f718fad", "apinotes/Dispatch.apinotes",
+                  "3b29b8aecfd6f401a2f46b28947850a53ac1cda46e54380fbd6d391c4f718fad", "test/Inputs/resilient_struct.swift",
                   ("apinotes/", "stdlib/", "include/", "lib/Demangling/", "lib/Threading/", "utils/", "test/abi/", *(f"test/{n}/" for n in ("Interpreter", "stdlib", "Concurrency", "Casting")),
-                   "validation-test/Runtime/", "validation-test/stdlib/", "Runtimes/", "LICENSE.txt")),
+                   *INTERPRETER_INPUTS, "validation-test/Runtime/", "validation-test/stdlib/", "Runtimes/", "LICENSE.txt")),
     "string-processing": (f"https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/refs/tags/{TAG}",
                           "b0ab328fe9f80f08b71ee6c5e81c7c3a001c5d924b207b5a16d8027815ba1998", "Sources/_RegexParser/Regex/Parse/Parse.swift",
                           ("Sources/", "LICENSE.txt")),

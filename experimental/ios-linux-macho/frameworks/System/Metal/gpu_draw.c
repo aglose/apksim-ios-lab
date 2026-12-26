@@ -266,12 +266,15 @@ static float blend_factor(int f, int c, const GxColor *s, const GxColor *s1, con
   }
 }
 static float blend_op(int op, float s, float d, float sf, float df) {
+  // Keep the product rounding identical to the four-channel path below.
+  // Otherwise arm64 can fuse a different multiply into each addition.
+  float source = s * sf, destination = d * df;
   switch (op) {
-    case 1: return s * sf - d * df;
-    case 2: return d * df - s * sf;
+    case 1: return source - destination;
+    case 2: return destination - source;
     case 3: return fminf(s, d);
     case 4: return fmaxf(s, d);
-    default: return s * sf + d * df;
+    default: return source + destination;
   }
 }
 typedef float Four __attribute__((vector_size(16)));
@@ -288,7 +291,8 @@ static void put_color(const GxDraw *d, int n, uint8_t *at, const GxColor *in, co
 #define UNIT(x) ((((x) & ((x) < unit)) | (unit & ((x) >= unit))))
     v = (Four)(UNIT(bits) & (bits > 0) & (bits <= 0x7f800000));
     if (b->blend && b->dst_rgb == 5 && v[3] < 1) {
-      v = v + (Four){gx_byte[at[0]], gx_byte[at[1]], gx_byte[at[2]], gx_byte[at[3]]} * (1 - v[3]);
+      Four destination = (Four){gx_byte[at[0]], gx_byte[at[1]], gx_byte[at[2]], gx_byte[at[3]]} * (1 - v[3]);
+      v += destination;
       v = (Four)UNIT((FourInts)v);
     }
     FourBytes out = __builtin_convertvector(__builtin_convertvector(v * 255 + 0.5f, FourInts), FourBytes);

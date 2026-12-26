@@ -1,7 +1,10 @@
 #import "MediaSource.h"
 #import "AVPlayer_Private.h"
 #import "ResourceLoader_Private.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static NSError *networkError(NSInteger code, NSString *text, NSURL *url, NSError *cause) {
   NSMutableDictionary *info = [@{NSLocalizedDescriptionKey : text} mutableCopy];
@@ -51,7 +54,48 @@ static NSError *senseless(NSURL *url) { return networkError(NSURLErrorCannotPars
 }
 @end
 
-// ---- A file, or what was downloaded into one ----
+// An app can truncate its file while playing. A mapping could then raise SIGBUS.
+// Keep the descriptor open and treat an unexpected EOF as a failed media read.
+@interface ApxLocalSource : ApxMediaSource {
+  int _fd;
+}
+@end
+@implementation ApxLocalSource
+- (instancetype)initWithURL:(NSURL *)url {
+  if ((self = [super initWithURL:url])) _fd = -1;
+  return self;
+}
+- (BOOL)open {
+  [self close];
+  _fd = open(_url.fileSystemRepresentation, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  struct stat st;
+  if (_fd < 0 || fstat(_fd, &st) || !S_ISREG(st.st_mode)) {
+    _error = _fd < 0 && errno == EACCES ? errorOfStatus(403, _url) : ApxMediaMissing(_url);
+    [self close];
+    return NO;
+  }
+  _length = st.st_size;
+  if ([self fits]) return YES;
+  [self close];
+  return NO;
+}
+- (int64_t)readAt:(int64_t)at into:(void *)to length:(size_t)n {
+  if (at < 0 || at >= _length) return 0;
+  n = MIN(n, (size_t)(_length - at));
+  size_t done = 0;
+  while (done < n) {
+    ssize_t got = pread(_fd, (uint8_t *)to + done, n - done, at + (int64_t)done);
+    if (got < 0 && errno == EINTR) continue;
+    if (got <= 0) { _error = senseless(_url); return -1; }
+    done += (size_t)got;
+  }
+  return (int64_t)done;
+}
+- (void)close { if (_fd >= 0) { close(_fd); _fd = -1; } }
+- (void)dealloc { if (_fd >= 0) close(_fd); }
+@end
+
+// ---- What was downloaded into a temporary file ----
 @interface ApxFileSource : ApxMediaSource {
  @package
   NSData *_data;
@@ -518,7 +562,7 @@ static BOOL onServer(NSURL *url) {
 }
 BOOL ApxMediaAsksLoader(NSURL *url, AVAssetResourceLoader *loader) { return !url.isFileURL && !onServer(url) && loader.delegate; }
 ApxMediaSource *ApxMediaSourceOf(NSURL *url, NSDictionary *options, AVAssetResourceLoader *loader) {
-  if (url.isFileURL) return [[ApxFileSource alloc] initWithURL:url];
+  if (url.isFileURL) return [[ApxLocalSource alloc] initWithURL:url];
   if (onServer(url)) return [[ApxServerSource alloc] initWithURL:url options:options];
   if (ApxMediaAsksLoader(url, loader)) return [[ApxLoaderSource alloc] initWithURL:url loader:loader];
   return [[ApxNoSource alloc] initWithURL:url];

@@ -43,6 +43,11 @@ def check(app):
     is_at(1 * 40 + 10, top + 20, (255, 255, 255))
     app.expect(any("asked to delete {1, 2}" in l for l in app.log), "asked about the whole emoji")
     app.keep("view")
+    app.cmd("type repeat")
+    is_at(7 * 40 - 10, top + 20, (0, 0, 255))
+    app.expect(app.cmd("settle 3000") == "settled", "repeated identical frames did not settle")
+    app.cmd("key backspace")
+    is_at(7 * 40 - 10, top + 20, (255, 255, 255))
     # What it says of its screen, and only when someone listens.
     app.no_text("Send the letter")
     app.expect(app.cmd("voiceover") == "off", "voiceover")

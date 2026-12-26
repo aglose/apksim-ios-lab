@@ -3,7 +3,7 @@
 of the Linux runner (experimental/ios-linux-macho), where scripts/ios-full-e2e-check.py has scripts/ios_mock_runner.py.
 
   scripts/ios-linux-e2e-check.py RUNNER [NAME...]     RUNNER: apksim-ios-linux, or a script that starts it with its arguments;
-                                                      NAME: launcher, mcp, crawl, serve
+                                                      NAME: launcher, mcp, crawl, tools, serve
 Needs work/apksim.jar and a JDK for serve. On x86_64 the runner goes through QEMU's binfmt handler.
 """
 import base64
@@ -44,11 +44,17 @@ def launcher(tmp):
         rc, out = run(full.CTL, "@dev.apksim.MultiScreenApp", "tap-text", "Open Settings", state=state)
         check(rc == 0 and "tapped" in out, f"ctl.py @bundleId ({out.strip()[-200:]})")
         shot = os.path.join(tmp, "shot.png")
-        rc, out = run(full.DRIVE, port, "settle", "activity", "shot " + shot, "back", "settle", "activity", "restart", "nodes", "quit", state=state)
+        rc, out = run(full.DRIVE, port, "settle", "activity", "shot " + shot, "back", "settle", "activity",
+                      "fontscale 1.3", "restart", "nodes", "text-size", "fontscale 0", "device tablet", "settle",
+                      "shot " + shot + ".large", f"diff {shot} {shot}.large", f"diff {shot} {shot} {shot}.bad 256",
+                      f"diff {shot} {shot}.absent", "quit", state=state)
         seen = re.findall(r"^activity -> (\w+)", out, re.M)
         check(rc == 0 and seen == ["SettingsViewController", "TasksViewController"] and "restart -> ok" in out and "Tasks: 2" in out,
               f"drive.py ({out[-300:]})")
         check(os.path.isfile(shot) and open(shot, "rb").read(8) == b"\x89PNG\r\n\x1a\n", "a screenshot")
+        check("text-size -> extra-extra-extra-large" in out and "fontscale 0 -> error" in out, "font scale persists across restart")
+        check(re.search(r" -> size (\d+x\d+) (\d+x\d+) pixels=", out), "tablet has different dimensions")
+        check("bad 256 -> error" in out and "absent -> error" in out, "invalid tolerance and unreadable image are rejected")
         check(proc.wait(15) == 0, "quit ends the launcher with 0")
     finally:
         full.stop_proc(proc)
@@ -102,6 +108,34 @@ def mcp(tmp):
     finally:
         proc.stdin.close()
         full.stop_proc(proc)
+
+
+def tools(tmp):
+    print("\n=== bench.py, fleet.py and snapshot.py ===", flush=True)
+    state = os.path.join(tmp, "tools-state")
+    scripts = os.path.join(ROOT, "scripts")
+    rc, text = run(os.path.join(scripts, "bench.py"), 1, COUNTER, "--mem", state=state)
+    check(rc == 0 and "(1/1 ok)" in text and "footprint median" in text and "warm" not in text, f"benchmark ({text[-300:]})")
+    rc, text = run(os.path.join(scripts, "fleet.py"), 2, COUNTER, "--log", os.path.join(tmp, "fleet"), "--",
+                   "until 15000 Count: 0", "tap-text Increment", "until 5000 Count: 1", state=state)
+    check(rc == 0 and "Traceback" not in text, f"two independent counters ({text[-300:]})")
+    path, out = os.path.join(tmp, "spec.json"), os.path.join(tmp, "snap")
+    spec = {"ipa": COUNTER, "goldens": "goldens", "matrix": {"fontscale": [1, 1.3]}, "screens": [{"name": "home"}]}
+    def capture(*extra):
+        with open(path, "w") as f:
+            json.dump(spec, f)
+        return run(os.path.join(scripts, "snapshot.py"), path, "-j", 2, "--out", out, *extra, state=state, timeout=120)
+    rc, text = capture("--update")
+    check(rc == 0 and "2 new" in text, f"write goldens ({text[-350:]})")
+    rc, text = capture()
+    check(rc == 0 and "2 match" in text, f"unchanged screen ({text[-350:]})")
+    spec["screens"][0]["steps"] = ["tap-text Increment"]
+    rc, text = capture()
+    check(rc == 1 and "2 mismatch" in text and os.path.isfile(os.path.join(out, "diff", "home", "phone-light-en-US-1.png")),
+          f"changed pixels and difference map ({text[-350:]})")
+    spec["tolerance"] = {"delta": 255}
+    rc, text = capture()
+    check(rc == 0 and "within tolerance" in text, f"per-channel tolerance ({text[-350:]})")
 
 
 def serve(tmp):
@@ -161,7 +195,7 @@ def serve(tmp):
         full.stop_proc(proc, 15)
 
 
-PARTS = {"launcher": launcher, "mcp": mcp, "crawl": crawl, "serve": serve}
+PARTS = {"launcher": launcher, "mcp": mcp, "crawl": crawl, "tools": tools, "serve": serve}
 with tempfile.TemporaryDirectory(prefix="apksim-ios-linux-") as tmp:
     for name in sys.argv[2:] or PARTS:
         try:

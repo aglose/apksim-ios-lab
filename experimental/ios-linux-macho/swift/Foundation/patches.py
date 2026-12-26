@@ -36,7 +36,26 @@ PATCHES = {
                           ("        let comps = CFLocaleCreateComponentsFromLocaleIdentifier(kCFAllocatorSystemDefault, CFLocaleIdentifier(string as CFString))\n        if let result = comps as? [String: String] {\n            return result\n        } else {\n            return [:]\n        }",
                             "        NSLocale.components(fromLocaleIdentifier: string)")],
     # No data protection and no sandbox: files are opened, mapped and written as elsewhere.
-    "Data+Reading.swift": [("fcntl(fd, F_GETPROTECTIONCLASS)", "Int32(-1)"), ("fileSystemInfo.f_flags & UInt32(MNT_LOCAL) != 0", "false"), ("(fileSystemInfo.f_flags & UInt32(MNT_REMOVABLE) == 0)", "false")],
+    # The target triple is iOS but its files live on Linux. Use swift-foundation's
+    # chunked read for regular files such as /proc/self/maps with a zero stat size.
+    "Data+Reading.swift": [("#if os(Linux) || os(Android)", "#if true"),
+                           ("var buffer = malloc(chunkSize)!", """guard var buffer = malloc(chunkSize) else {
+            throw CocoaError.errorWithFilePath(inPath, errno: ENOMEM, reading: true)
+        }
+        var transferred = false
+        defer { if !transferred { free(buffer) } }
+        let limit = maxLength ?? Int.max"""),
+                           ("while true {\n            let length = try readBytesFromFileDescriptor",
+                            "while totalRead < limit {\n            let length = try readBytesFromFileDescriptor"),
+                           ("length: chunkSize, readUntilLength: false", "length: min(chunkSize, limit - totalRead), readUntilLength: false"),
+                           ("buffer = realloc(buffer, totalRead + chunkSize)", """if totalRead == limit { break }
+            guard let grown = realloc(buffer, totalRead + min(chunkSize, limit - totalRead)) else {
+                throw CocoaError.errorWithFilePath(inPath, errno: ENOMEM, reading: true)
+            }
+            buffer = grown"""),
+                           ("result = ReadBytesResult(bytes: buffer, length: totalRead, deallocator: .free)",
+                            "transferred = true\n        result = ReadBytesResult(bytes: buffer, length: totalRead, deallocator: .free)"),
+                           ("fcntl(fd, F_GETPROTECTIONCLASS)", "Int32(-1)"), ("fileSystemInfo.f_flags & UInt32(MNT_LOCAL) != 0", "false"), ("(fileSystemInfo.f_flags & UInt32(MNT_REMOVABLE) == 0)", "false")],
     "Data+Writing.swift": [("#if FOUNDATION_FRAMEWORK\n    // Use file protection on this platform", "#if false"), ("#if FOUNDATION_FRAMEWORK\n    if _foundation_sandbox_check", "#if false\n    if _foundation_sandbox_check"), ("            #if os(Linux)\n            // Linux returns -1", "            #if true\n            // Linux returns -1")],
     "NSPredicateConversion.swift": [("NSKeyPathExpression(operand: self, andKeyPath: NSExpression._newKeyPathExpression(for: keyPath))", "NSExpression._apxKeyPath(keyPath, of: self)")],
     "Data.swift": [("#if !FOUNDATION_FRAMEWORK\n    static func allocate(", "#if true\n    static func allocate("), ("== ERR_SUCCESS else", "== KERN_SUCCESS else")],

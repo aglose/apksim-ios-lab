@@ -103,6 +103,7 @@ int ApxScreenResize(const char *spec);  // the same for a running app
 void (^apx_vc_screen_will_change(CGSize size, UITraitCollection *traits, UIInterfaceOrientation to))(void);
 const char *ApxScreenDeviceName(void);
 const char *ApxTextSizeName(void);  // of the user's text size, as `simctl ui` calls it
+BOOL ApxSetFontScale(double scale);
 BOOL ApxSetTextSize(const char *name);
 UITraitCollection *ApxTraitsWithStyle(UIUserInterfaceStyle style);
 UITraitCollection *ApxTraitsOfView(UIView *view);

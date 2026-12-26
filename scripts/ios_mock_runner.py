@@ -1607,6 +1607,7 @@ def build_parser():
     ap.add_argument("--locale", default="")
     ap.add_argument("--timezone", default="")
     ap.add_argument("--location", default="")
+    ap.add_argument("--audio", choices=("on", "mute", "off"), default="off")
     ap.add_argument("--max-fps", type=int, default=60)
     ap.add_argument("--permissions", default="")
     ap.add_argument("--biometrics", default="")

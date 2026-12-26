@@ -41,6 +41,8 @@ def width(app):
 def rows(app):
     for t in ["Fruits", "All of them grow on trees.", "Apple 0", "Fig 0", "Closing", "inside", "7", "coloured"]:
         app.wait_text(t)
+    left, _, right, _ = app.find("All of them grow on trees.").rect
+    app.expect(abs((left + right) / 2 - 393) <= 2, f"full-width footer is centered: {left}..{right}")
     app.expect(app.find("coloured").rect[0] > app.find("inside").rect[0], "the row insets")
     app.tap_text("+Pear")
     app.wait_text("Pear 1")

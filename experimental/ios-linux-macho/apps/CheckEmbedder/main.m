@@ -103,7 +103,8 @@
 - (void)vsync:(CADisplayLink *)link {
   CHECK(NSThread.currentThread == _thread && link.targetTimestamp > link.timestamp && link.timestamp >= _last && fabs(link.timestamp - CACurrentMediaTime()) < 5);
   _last = link.timestamp;
-  if (!dirty) { link.paused = YES; return; }
+  // A renderer with a focused editor may keep presenting the same pixels.
+  if (!dirty && ![text hasSuffix:@"repeat"]) { link.paused = YES; return; }
   Picture *p = [layer next];
   if (!p) return;
   dirty = NO;

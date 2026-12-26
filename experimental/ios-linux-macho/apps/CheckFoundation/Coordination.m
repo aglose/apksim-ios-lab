@@ -112,9 +112,16 @@ static BOOL check_savers(NSURL *file) {
     }];
     read_file(file);
   });
+  // The reader first asks our main-queue presenter to relinquish the file.
+  // Pump that queue until it owns the read, then contend for it. Finishing
+  // all five writes before the reader starts used to deadlock the test.
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
+  while (dispatch_semaphore_wait(begun, DISPATCH_TIME_NOW)) {
+    if (deadline.timeIntervalSinceNow <= 0) return NO;
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
+  }
   for (int i = 0; i < 5; i++)
     [[[NSFileCoordinator alloc] init] coordinateWritingItemAtURL:file options:0 error:NULL byAccessor:^(NSURL *u) { usleep(5000); }];
-  CHECK(!dispatch_semaphore_wait(begun, DISPATCH_TIME_FOREVER));
   while (dispatch_group_wait(all, DISPATCH_TIME_NOW)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
   [NSFileCoordinator removeFilePresenter:main];
   return YES;

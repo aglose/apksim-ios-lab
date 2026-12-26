@@ -7,6 +7,7 @@ import pathlib
 import re
 import socket
 import struct
+import tempfile
 import threading
 import time
 
@@ -81,7 +82,55 @@ def check(app):
     app.expect((got := number(app)) == 74, f"at its end it shows number {got}")
     app.keep("films")
 
+    sound(app)
     streamed(app)
+
+
+def sound(app):
+    """Capture the device output without a sound card, including gain changes and a seek."""
+    film = CLIPS.parents[1] / "CheckPlayer" / "Resources" / "film.mp4"
+    with tempfile.TemporaryDirectory() as tmp:
+        raw, config = (pathlib.Path(tmp) / n for n in ("samples.raw", "asound.conf"))
+        config.write_text('pcm.null { type null }\n'
+                          f'pcm.!default {{ type file slave.pcm "null" file "{raw}" format "raw" }}\n')
+        one = App(app.ipa, "CheckVideo-sound", [*app.args, "--audio", "on"],
+                  env={"CHECKVIDEO_PAGE": film.resolve().as_uri(), "ALSA_CONFIG_PATH": str(config)})
+        try:
+            one.wait_for("the film", lambda: "PAGE" in one.log, 60)
+            one.settle()
+            one.expect(one.raw("media volume nan").startswith("error"), "accepted a non-numeric gain")
+            one.cmd("media play")
+            # Read the last 200 ms after at least 400 ms of new output, past buffering.
+            def samples():
+                start = raw.stat().st_size if raw.exists() else 0
+                one.wait_for("the sound", lambda: raw.exists() and raw.stat().st_size >= start + 76800, 10)
+                data = struct.unpack("<19200h", raw.read_bytes()[-38400:])
+                one.expect(data[::2] == data[1::2], "mono track was not copied to both channels")
+                return data[::2]
+
+            tone = samples()
+            crossings = sum(a <= 0 < b for a, b in zip(tone, tone[1:]))
+            one.expect(84 <= crossings <= 92, f"expected 440 Hz, got {crossings * 5} Hz")
+            one.cmd("media volume 0.25")
+            quieter = sum(map(abs, samples())) / sum(map(abs, tone))
+            one.expect(0.18 < quieter < 0.32, f"quarter volume gave {quieter}")
+            one.cmd("media mute on")
+            one.expect(not any(samples()), "sound while muted")
+            one.cmd("media pause")
+            time.sleep(0.15)
+            size = raw.stat().st_size
+            time.sleep(0.15)
+            one.expect(raw.stat().st_size == size, "sound while paused")
+            one.cmd("media seek 0.5")
+            one.settle()
+            one.cmd("media mute off")
+            raw.unlink()
+            one.cmd("media play")
+            one.expect(any(samples()), "silent after seeking")
+            one.quit()
+            one.expect(not one.gaps(), str(one.gaps()))
+        finally:
+            one.close()
 
 
 def film(app):
@@ -253,6 +302,18 @@ def watched(app, url, pages):
     def play(one):
         one.cmd("media play")
         one.wait_for("the end", lambda: "paused" in one.cmd("media"), 30)
+
+    # The file may change between decoding the first picture and seeking to the last one.
+    with tempfile.TemporaryDirectory() as tmp:
+        clip = pathlib.Path(tmp) / "shrinking.mp4"
+        clip.write_bytes((CLIPS / "numbers.mp4").read_bytes())
+        one, watch = page(clip.as_uri())
+        clip.write_bytes(b"")
+        one.cmd("media seek 2.8")
+        one.settle()
+        one.expect(one.cmd("ping") == "pong", "truncating an open film killed the runner")
+        one.quit()
+        one.close()
 
     # Its first second cannot be decoded, the rest can: it goes on by itself.
     one, watch = page("late.mp4")

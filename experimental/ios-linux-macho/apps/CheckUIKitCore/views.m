@@ -62,6 +62,16 @@ static void defaults(void) {
   CHECK(!v.canBecomeFirstResponder && v.nextResponder == nil, "a new view as a responder", "wrong");
   UIEdgeInsets m = v.layoutMargins;
   CHECK(m.top == 8 && m.left == 8 && m.bottom == 8 && m.right == 8, "default margins", "%g %g", m.top, m.left);
+  UIView *parent = plain(0, 0, 400, 470), *child = plain(0, 0, 400, 470);
+  parent.layoutMargins = UIEdgeInsetsMake(15, 16, 20, 18);
+  child.preservesSuperviewLayoutMargins = YES;
+  [parent addSubview:child];
+  parent.frame = CGRectMake(0, 0, 300, 180);
+  m = child.layoutMargins;
+  CHECK(m.bottom == 20 && m.right == 18, "fitting after shrink", "%g %g", m.bottom, m.right);
+  child.frame = CGRectMake(4, 3, 290, 170);
+  m = child.layoutMargins;
+  CHECK(m.top == 12 && m.left == 12 && m.right == 12 && m.bottom == 13, "inset margins", "%g %g", m.top, m.bottom);
 }
 
 static NSString *sorted(NSString *calls) {

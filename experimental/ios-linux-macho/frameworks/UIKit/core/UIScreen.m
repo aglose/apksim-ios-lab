@@ -82,6 +82,8 @@ const char *ApxScreenDeviceName(void) {
 }
 int ApxScreenSetSize(const char *spec) {
   gRead = YES;
+  if (!strcasecmp(spec, "phone")) spec = "iPhone 16";
+  if (!strcasecmp(spec, "tablet")) spec = "iPad";
   for (size_t i = 0; i < sizeof kModels / sizeof *kModels; i++) {
     if (strcasecmp(kModels[i].name, spec) != 0) continue;
     gModel = kModels[i];
@@ -190,6 +192,14 @@ const char *ApxTextSizeName(void) {
   for (NSArray<NSString *> *s in textSizes())
     if ([s[1] isEqual:ApxMainTraits().preferredContentSizeCategory]) return s[0].UTF8String;
   return "";
+}
+// The shared snapshot/crawl matrix expresses Dynamic Type as a multiplier of Body at Large.
+BOOL ApxSetFontScale(double scale) {
+  static const int body[] = {14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53};
+  if (!isfinite(scale) || scale <= 0) return NO;
+  size_t i = 0;
+  while (i + 1 < sizeof body / sizeof *body && scale * 34 >= body[i] + body[i + 1]) i++;
+  return ApxSetTextSize(textSizes()[i][0].UTF8String);
 }
 BOOL ApxSetTextSize(const char *name) {
   for (NSArray<NSString *> *s in textSizes()) {

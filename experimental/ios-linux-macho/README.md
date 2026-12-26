@@ -140,8 +140,9 @@ Objective-C, and the unit of the clock that timers use.
   **SwiftUI apps that Xcode built run**: all our fixtures from Xcode 16.4, 26.3 and 27.2, for iOS 15 and 17, pass their checks: HelloUI, Counter,
   Classic, Quotes, Ledger, and for iOS 17 Todo, Layouts and Notebook, with lists, forms, navigation, tabs, sheets, search, pickers, drawing,
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
-  check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. Of twenty-eight published apps,
+  check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. In the original run of twenty-eight published apps,
   unmodified, twenty-three show their interface, most on several pages, twenty-one of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision.
+  An offline repeat with public downloads covered 21 of those app names. Nineteen reached a screenshot. Clip and RetroArch failed to launch.
   Pictures are not a phone's to the pixel. Of the layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, one
   published app was tried, which runs (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
@@ -169,7 +170,8 @@ emoji, Chinese and Japanese too, which also stand in for PingFang, Hiragino, App
 those have the names and sizes of iOS's fonts, not their shapes. Text in a script without a font shows as boxes: install one, or put it into
 `/usr/local/share/fonts` (Korean: `fonts-nanum`). Text is ordered by the Unicode bidirectional
 algorithm (`frameworks/UIKit/gfx/Bidi.c`), and Arabic is joined through the characters for its joined shapes, which a font
-must have (DejaVu Sans does); other scripts that need shaping, such as Devanagari, are drawn letter by letter.
+must have (DejaVu Sans does). HarfBuzz shapes runs of Indic scripts, Thai, Lao, Tibetan, Myanmar and Khmer in the
+selected font. The image includes 15 Noto faces for these runs. Glyphs in a cluster share a UTF-16 position and their advances add up there.
 
 Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 21 languages; others fall back to English
 with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
@@ -288,20 +290,23 @@ The Objective-C checks need no Swift libraries.
   right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
   than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. `AVAssetReaderAudioMixOutput` mixes audio tracks on `ApxSoundLine`, and `AVAudioFile`, `ExtAudioFile`, `AudioConverter` and `AVAudioConverter` read and convert PCM (and decode compressed audio with `video`).
   `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
-- **Films and sounds** (AVPlayer) play without the plugin as well, but for their pictures. Nobody hears them either way, as there is no loudspeaker. Time passes, items get ready, end,
+- **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track to the default ALSA device in stereo at 48 kHz.
+  Compressed audio needs `video`. The device must be visible inside the container. `--audio mute` and `--audio off` leave it closed.
+  A seek or pause stops the old output. Forward speeds from 1/8 to 8 change pitch as well. HLS, sample-buffer audio and switching tracks
+  while playing are outside this path. CheckVideo records a test tone through ALSA's file output and checks the samples without a speaker.
+- **Without the decoders**, time passes, items get ready, end,
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
   would be, with the line "No video decoder: H.264 1280x720" and a gap in the log that names the plugin. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
   fragments; WAV, AIFF, CAF, MP3, AAC and FLAC are read as well. From a server only the parts that are needed are
   asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
-  of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Films on the
-  device are mapped, not read, and nothing of a file is kept once its headers are read. An asset that is dropped or cancelled ends its request. A station
+  of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Local films use positional reads from an open descriptor. A truncated file fails the read safely. An asset that is dropped or cancelled ends its request. A station
   that never ends counts as live. Titles, artists and covers are
   `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
   `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
   and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
   fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files) and for sounds of unknown kinds alone; pictures from
-  `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS` holds a film where a
+  `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS|volume 0..1|mute on|off` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
   five times a second: use `media pause` there. UNDOCUMENTED, so guesses marked in the sources: the order of what KVO tells, the reasons for waiting, which error a
   server's answer becomes, how long a seek takes. `apps/CheckPlayer` covers it, `tests/resources.py` the damaged files
@@ -322,8 +327,7 @@ The Objective-C checks need no Swift libraries.
   `apps/CheckVideo` covers it.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
   size read from H.264 parameter sets) and sample buffers work on plain memory. There is no video encoder, and a decoder only with
-  the plugin `video`: VideoToolbox answers that none was found. Audio units are not found either, and `AudioConverterNew` refuses, both
-  with a gap. CheckMediaBuffers covers them.
+  the plugin `video`: VideoToolbox answers that none was found. CheckMediaBuffers covers sample buffers and PCM conversion.
 - **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
   with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
   CheckHealthStore cover it.
@@ -379,12 +383,17 @@ The Objective-C checks need no Swift libraries.
   choice. There are no system interruptions.
 
 ## Work on it
+
+The [iOS guide](../../docs/ios.md#headless-testing-on-linux) covers benchmarks, parallel instances and screenshot tests.
+Pass `--junit build/results.xml` to `tests/run.py` for a CI report with one timed case per package and failure details.
+The arm64 workflow saves it as `ios-linux-results` alongside the screenshot artifact.
 ```bash
 python3 build.py                      # host, frameworks, libc++, JavaScriptCore, Swift, apps; needs clang and lld 18, on any CPU; downloads 1.2 GB once
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
 ./run-dev.sh --exec python3 tests/run.py -v Notes       # one app's check; no name: all of them
 python3 swift/check_abi.py            # the names of Swift's libraries against the lists of Apple's
 python3 tests/swift_sdk.py            # the headers as Swift sees them
+python3 tests/symbols.py --fetch --only-missing Network  # compare Swift exports with the public documentation
 python3 tests/conformances.py         # the protocols of our Swift types against those in Apple's documentation; --fetch gets the pages once
 ./run-dev.sh --exec python3 tests/foundation_suite.py    # swift-foundation's own tests, four minutes under emulation
 ./run-dev.sh --exec python3 tests/swift_suite.py stdlib/  # the Swift project's own tests; no name: all, ten minutes under emulation
@@ -404,6 +413,10 @@ SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on 
 python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,
                                       # and each header compiles alone
 ```
+The symbol audit returns a nonzero status for new differences. The Network audit found 101 missing names among 483 documented
+Swift symbols, including protocol framers and connection options. This measures a wider API surface than the apps exercise.
+All six Xcode builds of CheckNW pass. The separate SwiftUI import check resolved all 3,470 names used by the fixtures.
+
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs
 under emulation there, several times slower than on arm64: `APKSIM_TEST_SLOW=3` multiplies the tests' waits.
 
@@ -414,13 +427,20 @@ the machine, so a check can ask for it (`app.counts()` in `apptest.py`; the page
 `profile start [MS]` and `profile stop FILE` give where the main thread was, as folded stacks for a flame graph; a function of the app's is only `app` there.
 Under emulation what works on every pixel with floating-point numbers is dearest.
 
-The screen is painted when somebody looks: for `shot`, `--shot` and a stream. `settle` takes in the changes and paints nothing, and a second `shot` of a
-screen on which nothing moved is the picture that is there already.
+A second `shot` of an unchanged screen reuses the last picture. With no stream, `settle` normally commits pending changes without painting.
+If an engine keeps presenting frames after the graphics wait, the runner compares rendered pixels. This lets an editor with a blinking caret
+settle between changes. `CheckEmbedder` exercises repeated IOSurface frames, and `CheckFlutter` covers typing in the actual engine.
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
 `tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
 and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and
-`scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py` and `crawl.py`.
+`scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py`, `crawl.py`, `bench.py`, `fleet.py` and `snapshot.py`.
+
+For untrusted published builds use `IMAGE=apksim-ios-dev python3 handoff/published-suite.py BUILD_DIR IPA_DIR NEW_RESULTS_DIR`.
+Build the Dockerfile's `dev` stage as that image first. Each IPA runs in its own offline container through `handoff/published-app.sh`.
+Use a dedicated build folder containing only the runner, libraries and trusted plugins. Pass `--plugin opengl` when needed.
+The suite records each SHA-256, exit status and output directory in `results.jsonl`. Treat logs and screenshots as untrusted.
+A screenshot and a clean exit establish launch only. `TMP_MB=1600` makes room for larger packages.
 
 `scripts/ios-linux-e2e-check.py RUNNER` without names also runs `apksim serve` with this runner, which needs `work/apksim.jar`
 and a JDK: by hand, before a change to `Serve*.java` or to the protocol.

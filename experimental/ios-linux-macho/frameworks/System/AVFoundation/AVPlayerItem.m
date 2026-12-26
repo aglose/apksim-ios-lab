@@ -1,6 +1,7 @@
 // What a player plays. Each item has a clock of its own; the item knows where it is, its player says when it moves.
 #import "Film.h"
 #import "Stream.h"
+#import "SoundReader.h"
 
 #define K(type, name) type const name = @ #name;
 K(NSNotificationName, AVPlayerItemTimeJumpedNotification)
@@ -13,6 +14,63 @@ K(NSString *, AVPlayerItemFailedToPlayToEndTimeErrorKey)
 
 enum { FINE = 1000000000 };              // the timescale of a time between two samples
 static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over at once; how long it takes depends on the film
+
+// One forward stretch of the item's clock. All I/O and sample conversion is off
+// the main thread. A pause or seek cancels the source and retires its output
+// before the next stretch on this item's serial queue can open the device.
+@interface ApxPlaybackSound : NSObject {
+ @package
+  ApxTrackSamples *_file;
+  __weak AVPlayer *_player;
+  double _from, _until, _when, _rate;
+  _Atomic int _stopped;
+}
+- (void)play;
+- (void)stop;
+@end
+@implementation ApxPlaybackSound
+- (void)stop {
+  _stopped = 1;
+  [_file cancel];
+}
+- (void)play {
+  void *pcm = NULL;
+  BOOL finished = NO;
+  @try {
+    if (_stopped || ![_file open] || _stopped) return;
+    // A changed speed changes pitch too. Resample to the number of output
+    // frames per media second, then send them to the fixed 48 kHz device.
+    AudioStreamBasicDescription format = {.mSampleRate = 48000 / _rate, .mFormatID = kAudioFormatLinearPCM,
+      .mFormatFlags = kAudioFormatFlagIsPacked | kAudioFormatFlagIsSignedInteger, .mBytesPerPacket = 4,
+      .mFramesPerPacket = 1, .mBytesPerFrame = 4, .mChannelsPerFrame = 2, .mBitsPerChannel = 16};
+    ApxSoundLine *line = [[ApxSoundLine alloc] initWithSamples:_file from:_from until:_until format:&format];
+    if (!line || line->_error || _stopped || !(pcm = apx_sound_open())) return;
+    int16_t samples[480 * 2];
+    double due = _when;
+    while (!_stopped) @autoreleasepool {
+      AudioBufferList buffers = {.mNumberBuffers = 1, .mBuffers = {{2, sizeof samples, samples}}};
+      UInt32 n = [line give:480 to:&buffers at:0];
+      if (!n) { finished = !line->_error; break; }
+      // Keep at most 20 ms queued even for a sink that never blocks.
+      double wait;
+      while (!_stopped && (wait = due - apx_now() - 0.020) > 0)
+        [NSThread sleepForTimeInterval:MIN(wait, 0.010)];
+      if (_stopped) break;
+      double end = due + n / 48000.0;
+      if (end >= apx_now() - 0.060) {
+        float gain = _player._apxGain;
+        for (UInt32 k = 0; k < 2 * n; k++) samples[k] = (int16_t)(samples[k] * gain);
+        if (!apx_sound_write(pcm, samples, (int)n)) break;
+      }
+      due = end;
+    }
+  } @catch (NSException *e) {
+    apx_gap("AVPlayer: cannot read the sound of a film");
+  } @finally {
+    if (pcm) apx_sound_close(pcm, finished && !_stopped);
+  }
+}
+@end
 
 @implementation AVPlayerItemTrack {
   __weak AVPlayerItem *_item;
@@ -121,6 +179,8 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   NSString *_session;
   BOOL _unseen;  // there is no decoder for its pictures
   AVPlayerItemErrorLog *_errorLog;
+  ApxPlaybackSound *_sound;
+  dispatch_queue_t _soundQueue;
 }
 @synthesize status = _status, error = _error, tracks = _tracks, duration = _duration,
             presentationSize = _presentationSize, loadedTimeRanges = _loadedTimeRanges,
@@ -243,6 +303,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 
 - (void)dealloc {
   [_screen stop];
+  [_sound stop];
   [self _apxDropSeek];
 }
 
@@ -490,6 +551,27 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     _place = place;
     _started = when;
     _speed = speed;
+    [_sound stop];
+    _sound = nil;
+    const char *audio = apx_param("audio");
+    if (speed > 0 && audio && !strcmp(audio, "on") && isfinite(place) && !_asset._apxStream) {
+      for (AVPlayerItemTrack *t in _tracks) {
+        if (!t.enabled || ![t.assetTrack.mediaType isEqual:AVMediaTypeAudio]) continue;
+        if (speed < 0.125 || speed > 8) { apx_gap("AVPlayer: audio rate outside 1/8 to 8"); break; }
+        ApxPlaybackSound *sound = [ApxPlaybackSound new];
+        sound->_file = [[ApxTrackSamples alloc] initWithAsset:_asset track:t.assetTrack];
+        if (!sound->_file) break;
+        sound->_player = _player;
+        sound->_from = place;
+        sound->_until = self._apxStop;
+        sound->_when = when;
+        sound->_rate = speed;
+        _sound = sound;
+        if (!_soundQueue) _soundQueue = dispatch_queue_create("apksim.film.audio", NULL);
+        dispatch_async(_soundQueue, ^{ [sound play]; });
+        break;
+      }
+    }
     if (!self._apxAtEnd) _told = NO;
     if (_runs) _watched += MAX(0, apx_now() - _runs);
     _runs = speed ? when : 0;

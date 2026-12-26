@@ -799,10 +799,13 @@ static void releaseFirstResponder(UIView *v) {
   if (_preservesMargins && _superview) {
     UIEdgeInsets s = _superview.layoutMargins;
     CGRect f = self.frame, b = _superview.bounds;
-    m.top = fmax(m.top, s.top - (CGRectGetMinY(f) - CGRectGetMinY(b)));
-    m.left = fmax(m.left, s.left - (CGRectGetMinX(f) - CGRectGetMinX(b)));
-    m.bottom = fmax(m.bottom, s.bottom - (CGRectGetMaxY(b) - CGRectGetMaxY(f)));
-    m.right = fmax(m.right, s.right - (CGRectGetMaxX(b) - CGRectGetMaxX(f)));
+    // A constrained child can still have its old frame while the parent is being
+    // fitted. Overhang is not a margin: feeding it back into the next fit makes
+    // the child demand the old size again and can collapse a nested stack.
+    m.top = fmax(m.top, s.top - fmax(0, CGRectGetMinY(f) - CGRectGetMinY(b)));
+    m.left = fmax(m.left, s.left - fmax(0, CGRectGetMinX(f) - CGRectGetMinX(b)));
+    m.bottom = fmax(m.bottom, s.bottom - fmax(0, CGRectGetMaxY(b) - CGRectGetMaxY(f)));
+    m.right = fmax(m.right, s.right - fmax(0, CGRectGetMaxX(b) - CGRectGetMaxX(f)));
   }
   return m;
 }

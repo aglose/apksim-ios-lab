@@ -61,15 +61,25 @@ FROM macho AS thirdparty
 COPY --from=libraries /src/experimental/ios-linux-macho/build/thirdparty/src/ build/thirdparty/src/
 RUN python3 build.py thirdparty
 
+# Keep just the regular faces used for shaping. Loading the whole Noto collection
+# would make even a simple font fallback search open hundreds of unrelated files.
+FROM ubuntu:24.04 AS scripts-fonts
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-core \
+    && mkdir /faces && cd /usr/share/fonts/truetype/noto \
+    && for face in Bengali Devanagari Gujarati Gurmukhi Kannada Khmer Lao Malayalam Myanmar Oriya Sinhala Tamil Telugu Thai; do \
+         cp "NotoSans$face-Regular.ttf" /faces/ || exit 1; done && cp NotoSerifTibetan-Regular.ttf /faces/
+
 FROM ubuntu:24.04 AS runtime
+COPY --from=scripts-fonts /faces/ /usr/share/fonts/truetype/noto/
+COPY --from=scripts-fonts /usr/share/doc/fonts-noto-core/copyright /usr/share/doc/fonts-noto-core/copyright
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcairo2 libfreetype6 libcurl4t64 libjpeg-turbo8 libpng16-16t64 libpcre2-16-0 libsqlite3-0 libbrotli1 liblz4-1 liblzma5 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
+    libcairo2 libharfbuzz0b libasound2t64 libfreetype6 libcurl4t64 libjpeg-turbo8 libpng16-16t64 libpcre2-16-0 libsqlite3-0 libbrotli1 liblz4-1 liblzma5 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
     fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
 FROM runtime AS dev
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 openssl gcc libssl-dev libbrotli-dev liblz4-dev liblzma-dev libc6-dev zlib1g-dev libcairo2-dev libfreetype-dev libcurl4-openssl-dev libjpeg-dev libpng-dev libpcre2-dev \
+    python3 openssl gcc libssl-dev libbrotli-dev liblz4-dev liblzma-dev libc6-dev zlib1g-dev libcairo2-dev libharfbuzz-dev libasound2-dev libfreetype-dev libcurl4-openssl-dev libjpeg-dev libpng-dev libpcre2-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM dev AS host
@@ -197,7 +207,7 @@ EXPOSE 7600
 ENTRYPOINT ["/usr/local/bin/apksim-ios-linux"]
 
 FROM runner AS test
-RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl procps && rm -rf /var/lib/apt/lists/*
 COPY experimental/ios-linux-macho/fixtures/ /opt/apksim-ios-linux/fixtures/
 COPY experimental/ios-linux-macho/tests/ /opt/apksim-ios-linux/tests/
 COPY experimental/ios-linux-macho/apps/ /opt/apksim-ios-linux/apps/
@@ -209,6 +219,6 @@ COPY --from=macho /src/experimental/ios-linux-macho/build/plugin-check/ /opt/apk
 ENV APKSIM_IOS_BUILD=/opt/apksim-ios-linux
 WORKDIR /opt/apksim-ios-linux
 ENTRYPOINT []
-CMD ["sh", "-c", "python3 tests/host.py run && python3 tests/control.py && python3 tests/plugins.py run && python3 tests/run.py"]
+CMD ["sh", "-c", "python3 tests/host.py run && python3 tests/control.py && python3 tests/plugins.py run && python3 tests/run.py --junit /tmp/ios-tests.xml"]
 
 FROM runner

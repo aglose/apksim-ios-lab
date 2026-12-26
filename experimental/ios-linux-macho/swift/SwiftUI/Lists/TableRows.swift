@@ -9,15 +9,23 @@ public struct _ApxTableRow: Identifiable {
   public var id: AnyHashable
   var value: Any?, heading: AnyView?, look: (AnyView) -> AnyView = { $0 }
 }
+public struct _TableRowInputs {}
+public struct _TableRowOutputs {}
 @MainActor @preconcurrency public protocol TableRowContent<TableRowValue> {
   associatedtype TableRowValue: Identifiable = TableRowBody.TableRowValue
   associatedtype TableRowBody: TableRowContent
   var tableRowBody: TableRowBody { get }
+  nonisolated static func _makeRows(content: _GraphValue<Self>, inputs: _TableRowInputs) -> _TableRowOutputs
+  nonisolated static func _tableRowCount(inputs: _TableRowInputs) -> Int?
+  nonisolated static func _containsOutlineSymbol(inputs: _TableRowInputs) -> Bool
 #if !APX_CLIENT
   nonisolated static func _apxPartRows(_ s: Self) -> [_ApxTableRow]
 #endif
 }
 extension TableRowContent {
+  nonisolated public static func _makeRows(content: _GraphValue<Self>, inputs: _TableRowInputs) -> _TableRowOutputs { _apxNotRun("_makeRows") }
+  nonisolated public static func _tableRowCount(inputs: _TableRowInputs) -> Int? { nil }
+  nonisolated public static func _containsOutlineSymbol(inputs: _TableRowInputs) -> Bool { false }
   nonisolated public static func _apxPartRows(_ s: Self) -> [_ApxTableRow] {
     if TableRowBody.self == Never.self { _apxGap("the rows \(Self.self) of a table"); return [] }
     return MainActor.assumeIsolated { TableRowBody._apxPartRows(s.tableRowBody) }

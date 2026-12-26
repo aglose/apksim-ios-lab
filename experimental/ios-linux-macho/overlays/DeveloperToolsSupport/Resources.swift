@@ -16,3 +16,11 @@ public struct ImageResource: Hashable, @unchecked Sendable {
   public init(name: String, bundle: Bundle) { self.name = name; self.bundle = bundle }
   public var _apx: (name: String, bundle: Bundle) { (name, bundle) }
 }
+
+/// A preview is constructed by the development host. Launching the app never runs its body.
+public struct Preview {
+  public enum ViewTraits {}
+  public let displayName: String?
+  public init(_apxName name: String?) { displayName = name }
+}
+public struct PreviewTrait<T> {}

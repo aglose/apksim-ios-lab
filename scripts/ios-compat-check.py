@@ -491,7 +491,9 @@ def check_launcher_routing(fixtures, tmp):
                         "--network-profile", "offline", str(fixtures["app_zip"])],
                        capture_output=True, text=True, env=env, cwd=tmp)
     assert r.returncode == 0 and "--headless" in json.loads(r.stdout)["argv"], r
-    assert "without effect on an iOS app: audio setting networkProfile" in r.stderr, r.stderr
+    args = json.loads(r.stdout)["argv"]
+    assert args[args.index("--audio") + 1] == "off", args
+    assert "without effect on an iOS app: setting networkProfile" in r.stderr and "audio" not in r.stderr, r.stderr
     assert "s3cret" not in r.stderr and "headless" not in r.stderr and "noAutofill" not in r.stderr, r.stderr
     r = subprocess.run([launcher, "--headless", str(fixtures["app_zip"])],
                        capture_output=True, text=True, env=env, cwd=tmp)

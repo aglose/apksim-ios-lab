@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the apps' tests in the Linux iOS runner: on arm64 Linux, or through ./run-dev.sh --exec python3 tests/run.py.
 
-  tests/run.py [-j N] [-v] [NAME...]     default: every app with a check.py, the prebuilt fixtures, and those of thirdparty/ that are built
+  tests/run.py [-j N] [-v] [--junit FILE] [NAME...]     default: every app with a check.py, the prebuilt fixtures, and those of thirdparty/ that are built
 
 The apps of swift/fixtures/ are run as build.py makes them (those without a macro of Xcode's), and as Xcode does when their .ipa files are in
 build/swift-fixtures/ (the artifact of .github/workflows/ios-swift-fixtures.yml): Counter-ios15 is Counter built for iOS 15 and later.
@@ -17,10 +17,12 @@ import concurrent.futures
 import datetime
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
 import traceback
+import xml.etree.ElementTree as ET
 import zoneinfo
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -96,6 +98,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("-j", type=int, default=int(os.environ.get("JOBS", max(1, (os.cpu_count() or 2) // 2))))
     p.add_argument("-v", action="store_true", help="print each app's log")
+    p.add_argument("--junit", type=pathlib.Path, help="write JUnit XML with failure details for CI")
     p.add_argument("names", nargs="*")
     a = p.parse_args()
     tests = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "apps").glob("*/check.py"))}
@@ -116,6 +119,8 @@ def main():
     if unknown:
         sys.exit(f"no such test: {', '.join(unknown)}; there are {', '.join(tests)}")
     failed, lock = [], threading.Lock()
+    suite = ET.Element("testsuite", name="iOS")
+    start = time.monotonic()
 
     def one(name):
         r = run(name, *tests[name])
@@ -127,10 +132,21 @@ def main():
                 said = [x for x in r[5] if "FAIL " in x and x not in r[4]]  # which of the app's own checks
                 if said:
                     print("  " + "\n  ".join(said[:20]), flush=True)
+            if a.junit:
+                case = ET.SubElement(suite, "testcase", classname="ios", name=name, time=f"{r[2]:.3f}")
+                if not r[1]:
+                    # Logs can include terminal escapes and other characters XML 1.0 forbids.
+                    details = r[4] + "\n" + "\n".join(said[:20])
+                    clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "�", details)
+                    ET.SubElement(case, "failure", message=clean.partition("\n")[0]).text = clean
             if a.v:
                 print("  | " + "\n  | ".join(r[5]), flush=True)
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
         list(pool.map(one, a.names or tests))
+    if a.junit:
+        suite.attrib.update(tests=str(len(suite)), failures=str(len(failed)), errors="0", time=f"{time.monotonic() - start:.3f}")
+        a.junit.parent.mkdir(parents=True, exist_ok=True)
+        ET.ElementTree(suite).write(a.junit, encoding="utf-8", xml_declaration=True)
     print(f"{len(a.names or tests) - len(failed)} passed, {len(failed)} failed" + (": " + ", ".join(sorted(failed)) if failed else ""))
     sys.exit(1 if failed else 0)
 

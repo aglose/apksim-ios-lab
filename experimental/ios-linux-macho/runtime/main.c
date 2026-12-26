@@ -21,6 +21,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+extern void ios_image_diff(int argc, char **argv, char *reply, size_t cap);
 extern void apx_dispatch_early_init(void), apx_libc_init(void);
 extern int apx_loop_pending(double horizon);
 extern int apx_is_drawing(void);
@@ -650,14 +651,28 @@ static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise w
   (void)raw; (void)argc; (void)argv;
   if (!have_ui) return strdup("the app has no window yet");
   if (ui.needs_render() == 1) {
-    if (streaming || !frames) {
+    // Engines can keep submitting the same IOSurface while editing text.
+    // After the graphics grace period, compare actual frames. A changed
+    // pixel or a resize restarts the wait, even for a very small caret.
+    bool unchanged = false;
+    if (apx_now() >= probe_drawing && frames && !ui.busy()) {
+      int w = frame_w, h = frame_h;
+      size_t bytes = (size_t)frame_stride * h;
+      uint8_t *previous = current ? malloc(bytes) : NULL;
+      if (previous) memcpy(previous, frame, bytes);
+      if (draw()) {
+        unchanged = previous && w == frame_w && h == frame_h && !memcmp(previous, frame, bytes);
+        if (streaming) push();
+      }
+      free(previous);
+    } else if (streaming || !frames) {
       if (draw() && streaming) push();
     } else {  // nobody looks: it is painted when somebody does
       ui.commit();
       ui.seen();
       current = false;
     }
-    return strdup("the screen is still changing");
+    if (!unchanged) return strdup("the screen is still changing");
   }
   if (ui.busy()) return strdup("animations running");
   if (apx_now() < probe_drawing && apx_is_drawing()) return strdup("graphics work is under way");
@@ -817,6 +832,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
   (void)cap;
   if (!strcmp(verb, "ping")) { strcpy(reply, "pong"); return 0; }
   if (!strcmp(verb, "counts")) { *heap = counts_text(); return 0; }
+  if (!strcmp(verb, "diff")) { ios_image_diff(argc, argv, reply, cap); return 0; }
   if (!strcmp(verb, "profile")) { *heap = profile(argc, argv); return 0; }
   if (!strcmp(verb, "gaps")) { *heap = apx_gaps_text(); return 0; }
   if (!strcmp(verb, "plugins")) { *heap = apx_plugins_text(); return 0; }
@@ -900,6 +916,7 @@ static const char usage[] =
     "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
     "  --health COMMAND[;COMMAND...]  what the Health store has, as the control command `health` takes it\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
+    "  --audio on|mute|off            AVPlayer to the default ALSA output (default off)\n"
     "  --ios-metal on|off             a device for Metal (on), or none, as on hardware without it\n"
     "  --plugin ID|DIR                add what the runner lacks: trusted local code (repeatable, PLUGINS.md)\n"
     "  --timeout SEC                  end with status 124 after that long\n"
@@ -980,7 +997,7 @@ int main(int argc, char **argv) {
     static const struct { const char *opt, *param; } options[] = {
         {"--device", "device"}, {"--ios-device", "device"}, {"--appearance", "appearance"}, {"--locale", "locale"},
         {"--timezone", "timezone"}, {"--location", "location"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
-        {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
+        {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--audio", "audio"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
         {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL}};
     size_t k = 0, count = sizeof options / sizeof *options;
@@ -989,6 +1006,8 @@ int main(int argc, char **argv) {
     if (eq) v = eq + 1;
     else if (i + 1 < argc) v = argv[++i];
     else die("%s needs a value", a);
+    if (!strcmp(name, "--audio") && strcmp(v, "on") && strcmp(v, "off") && strcmp(v, "mute"))
+      die("--audio wants on, mute or off");
     if (options[k].param) apx_set_param(options[k].param, v);
     if (!strcmp(name, "--state")) state = v;
     else if (!strcmp(name, "--data")) data = v;
