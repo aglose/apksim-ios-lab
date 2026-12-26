@@ -17,15 +17,135 @@
 - (void)didMoveToView:(UIView *)view { _view = view; }
 @end
 
-// Selecting, the caret and the loupe of a view that takes text by itself. Typing does not need it; the gestures are a gap.
-@implementation UITextInteraction
+// Selecting, the caret and range gestures for a custom UITextInput view.
+@implementation UITextInteraction {
+  UITapGestureRecognizer *_tap;
+  UITapGestureRecognizer *_doubleTap;
+  UIPanGestureRecognizer *_pan;
+  UITextPosition *_panAnchor;
+  BOOL _panActive;
+}
 @synthesize view = _view;
 + (instancetype)textInteractionForMode:(UITextInteractionMode)mode { UITextInteraction *i = [self new]; i->_textInteractionMode = mode; return i; }
-- (NSArray<UIGestureRecognizer *> *)gesturesForFailureRequirements { return @[]; }
-- (void)willMoveToView:(UIView *)view {}
+- (NSArray<UIGestureRecognizer *> *)gesturesForFailureRequirements {
+  NSMutableArray *all = [NSMutableArray array];
+  if (_tap) [all addObject:_tap];
+  if (_doubleTap) [all addObject:_doubleTap];
+  if (_pan) [all addObject:_pan];
+  return all;
+}
+- (id<UITextInput>)_apxTarget {
+  if (_textInput) return _textInput;
+  if ([_view conformsToProtocol:@protocol(UITextInput)]) return (id<UITextInput>)_view;
+  return nil;
+}
+- (BOOL)_apxShouldBeginAt:(CGPoint)pt {
+  id<UITextInteractionDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(interactionShouldBegin:atPoint:)]) return [d interactionShouldBegin:self atPoint:pt];
+  return YES;
+}
+- (void)_apxSetRange:(UITextRange *)range on:(id<UITextInput>)ti {
+  if (!range) return;
+  id<UITextInputDelegate> idel = [ti respondsToSelector:@selector(inputDelegate)] ? ti.inputDelegate : nil;
+  [idel selectionWillChange:ti];
+  ti.selectedTextRange = range;
+  [idel selectionDidChange:ti];
+}
+- (void)_apxTap:(UITapGestureRecognizer *)g {
+  if (g.state != UIGestureRecognizerStateEnded) return;
+  id<UITextInput> ti = [self _apxTarget];
+  if (!ti || !_view) return;
+  CGPoint pt = [g locationInView:_view];
+  if (![self _apxShouldBeginAt:pt]) return;
+  id<UITextInteractionDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(interactionWillBegin:)]) [d interactionWillBegin:self];
+  if (_textInteractionMode == UITextInteractionModeEditable) {
+    UIResponder *r = [ti isKindOfClass:UIResponder.class] ? (UIResponder *)ti : _view;
+    if (r.canBecomeFirstResponder && !r.isFirstResponder) [r becomeFirstResponder];
+  }
+  UITextPosition *p = [ti closestPositionToPoint:pt];
+  if (p) [self _apxSetRange:[ti textRangeFromPosition:p toPosition:p] on:ti];
+  if ([d respondsToSelector:@selector(interactionDidEnd:)]) [d interactionDidEnd:self];
+}
+- (void)_apxDoubleTap:(UITapGestureRecognizer *)g {
+  if (g.state != UIGestureRecognizerStateEnded) return;
+  id<UITextInput> ti = [self _apxTarget];
+  if (!ti || !_view) return;
+  CGPoint pt = [g locationInView:_view];
+  if (![self _apxShouldBeginAt:pt]) return;
+  id<UITextInteractionDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(interactionWillBegin:)]) [d interactionWillBegin:self];
+  UITextPosition *p = [ti closestPositionToPoint:pt];
+  UITextRange *r = nil;
+  if (p && [ti respondsToSelector:@selector(tokenizer)] && ti.tokenizer) {
+    r = [ti.tokenizer rangeEnclosingPosition:p withGranularity:UITextGranularityWord inDirection:UITextStorageDirectionForward];
+    if (!r) r = [ti.tokenizer rangeEnclosingPosition:p withGranularity:UITextGranularityWord inDirection:UITextStorageDirectionBackward];
+  }
+  if (!r && p) r = [ti textRangeFromPosition:p toPosition:p];
+  [self _apxSetRange:r on:ti];
+  if ([d respondsToSelector:@selector(interactionDidEnd:)]) [d interactionDidEnd:self];
+}
+- (UITextRange *)_apxRangeFrom:(UITextPosition *)a to:(UITextPosition *)b on:(id<UITextInput>)ti {
+  if (!a || !b) return nil;
+  if ([ti comparePosition:a toPosition:b] == NSOrderedDescending) { UITextPosition *t = a; a = b; b = t; }
+  return [ti textRangeFromPosition:a toPosition:b];
+}
+- (void)_apxPan:(UIPanGestureRecognizer *)g {
+  id<UITextInput> ti = [self _apxTarget];
+  if (!ti || !_view) return;
+  CGPoint pt = [g locationInView:_view];
+  id<UITextInteractionDelegate> d = _delegate;
+  if (g.state == UIGestureRecognizerStateBegan) {
+    CGPoint tr = [g translationInView:_view];
+    CGPoint start = CGPointMake(pt.x - tr.x, pt.y - tr.y);
+    if (![self _apxShouldBeginAt:start]) { _panActive = NO; return; }
+    _panActive = YES;
+    if ([d respondsToSelector:@selector(interactionWillBegin:)]) [d interactionWillBegin:self];
+    _panAnchor = [ti closestPositionToPoint:start];
+    if (_panAnchor) [self _apxSetRange:[self _apxRangeFrom:_panAnchor to:[ti closestPositionToPoint:pt] ?: _panAnchor on:ti] on:ti];
+  } else if (g.state == UIGestureRecognizerStateChanged) {
+    if (!_panActive || !_panAnchor) return;
+    UITextPosition *cur = [ti closestPositionToPoint:pt];
+    if (cur) [self _apxSetRange:[self _apxRangeFrom:_panAnchor to:cur on:ti] on:ti];
+  } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled || g.state == UIGestureRecognizerStateFailed) {
+    if (_panActive) {
+      if (g.state == UIGestureRecognizerStateEnded && _panAnchor) {
+        UITextPosition *cur = [ti closestPositionToPoint:pt];
+        if (cur) [self _apxSetRange:[self _apxRangeFrom:_panAnchor to:cur on:ti] on:ti];
+      }
+      _panActive = NO;
+      _panAnchor = nil;
+      if ([d respondsToSelector:@selector(interactionDidEnd:)]) [d interactionDidEnd:self];
+    }
+  }
+}
+- (void)willMoveToView:(UIView *)view {
+  if (_view && _view != view) {
+    if (_tap) [_view removeGestureRecognizer:_tap];
+    if (_doubleTap) [_view removeGestureRecognizer:_doubleTap];
+    if (_pan) [_view removeGestureRecognizer:_pan];
+  }
+}
 - (void)didMoveToView:(UIView *)view {
   _view = view;
-  if (view) apx_gap("UITextInteraction: selecting text by touch in a view of the app's own");
+  if (!view) return;
+  if (!_tap) {
+    _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxTap:)];
+    _tap.numberOfTapsRequired = 1;
+    _tap.cancelsTouchesInView = NO;
+  }
+  if (!_doubleTap) {
+    _doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxDoubleTap:)];
+    _doubleTap.numberOfTapsRequired = 2;
+    _doubleTap.cancelsTouchesInView = NO;
+  }
+  if (!_pan) {
+    _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_apxPan:)];
+    _pan.cancelsTouchesInView = NO;
+  }
+  [view addGestureRecognizer:_tap];
+  [view addGestureRecognizer:_doubleTap];
+  [view addGestureRecognizer:_pan];
 }
 @end
 

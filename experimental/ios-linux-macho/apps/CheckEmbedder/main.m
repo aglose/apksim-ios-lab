@@ -143,7 +143,7 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
 - (UITextPosition *)end { return place(NSMaxRange(r)); }
 - (BOOL)isEmpty { return !r.length; }
 @end
-@interface Input : UIView <UITextInput, UIScribbleInteractionDelegate> { @package Engine *engine; NSMutableString *text; NSRange selected; NSRange marked; }
+@interface Input : UIView <UITextInput, UIScribbleInteractionDelegate, UITextInteractionDelegate> { @package Engine *engine; NSMutableString *text; NSRange selected; NSRange marked; UILabel *selLabel; int began, ended; }
 @property(nonatomic) UIKeyboardType keyboardType;
 @property(nonatomic) UITextAutocorrectionType autocorrectionType;
 @end
@@ -187,7 +187,12 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
 - (NSString *)textInRange:(UITextRange *)r { return [text substringWithRange:((Stretch *)r)->r]; }
 - (void)replaceRange:(UITextRange *)r withText:(NSString *)s { [self replace:((Stretch *)r)->r with:s]; }
 - (UITextRange *)selectedTextRange { return stretch(selected.location, NSMaxRange(selected)); }
-- (void)setSelectedTextRange:(UITextRange *)r { selected = ((Stretch *)r)->r; }
+- (void)setSelectedTextRange:(UITextRange *)r {
+  selected = ((Stretch *)r)->r;
+  if (selLabel) selLabel.text = [NSString stringWithFormat:@"sel:%lu,%lu", (unsigned long)selected.location, (unsigned long)selected.length];
+}
+- (void)interactionWillBegin:(UITextInteraction *)interaction { began++; }
+- (void)interactionDidEnd:(UITextInteraction *)interaction { ended++; }
 - (UITextRange *)markedTextRange { return marked.location == NSNotFound ? nil : stretch(marked.location, NSMaxRange(marked)); }
 - (void)setMarkedText:(NSString *)s selectedRange:(NSRange)r {
   NSRange over = marked.location != NSNotFound ? marked : selected;
@@ -209,7 +214,12 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
 - (CGRect)firstRectForRange:(UITextRange *)r { return CGRectZero; }
 - (CGRect)caretRectForPosition:(UITextPosition *)p { return CGRectZero; }
 - (NSArray *)selectionRectsForRange:(UITextRange *)r { return @[]; }
-- (UITextPosition *)closestPositionToPoint:(CGPoint)p { return place(0); }
+- (UITextPosition *)closestPositionToPoint:(CGPoint)p {
+  NSInteger i = (NSInteger)(p.x / 10.0);
+  if (i < 0) i = 0;
+  if (i > (NSInteger)text.length) i = (NSInteger)text.length;
+  return place((NSUInteger)i);
+}
 - (UITextPosition *)closestPositionToPoint:(CGPoint)p withinRange:(UITextRange *)r { return r.start; }
 - (UITextRange *)characterRangeAtPoint:(CGPoint)p { return nil; }
 @end
@@ -312,6 +322,19 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
   v->told = l;
   [v->engine run];
   [root addSubview:v];
+  // Custom UITextInput view with UITextInteraction attached for touch selection checks
+  Input *selView = [[Input alloc] initWithFrame:CGRectMake(0, 620, root.bounds.size.width, 60)];
+  [selView->text setString:@"hello world"];
+  UILabel *selLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 690, 200, 24)];
+  selLabel.text = @"sel:0,0";
+  selView->selLabel = selLabel;
+  UITextInteraction *ti = [UITextInteraction textInteractionForMode:UITextInteractionModeNonEditable];
+  ti.textInput = selView;
+  ti.delegate = selView;
+  [selView addInteraction:ti];
+  CHECK(ti.view == selView && ti.gesturesForFailureRequirements.count == 3);
+  [root addSubview:selView];
+  [root addSubview:selLabel];
   [self.window makeKeyAndVisible];
   return YES;
 }
