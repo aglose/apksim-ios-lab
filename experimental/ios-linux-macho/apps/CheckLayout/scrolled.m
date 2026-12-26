@@ -34,7 +34,78 @@ static void size(UIScrollView *s, double w, double h, const char *name) {
         s.contentSize.height, w, h);
 }
 
+// Counts how often constraints are solved with it: each time it is asked how firmly it keeps its size.
+@interface Asked : Box
+@property(nonatomic) int times;
+@end
+@implementation Asked
+- (UILayoutPriority)contentHuggingPriorityForAxis:(UILayoutConstraintAxis)axis {
+  _times++;
+  return [super contentHuggingPriorityForAxis:axis];
+}
+@end
+
+// Content that comes, grows and goes after the first layout.
+static void filled(BOOL wide) {
+  UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 200, 300)];
+  Box *b = in(s, UIViewNoIntrinsicMetric, UIViewNoIntrinsicMetric);
+  NSLayoutConstraint *h = [b.heightAnchor constraintEqualToConstant:0];
+  [NSLayoutConstraint activateConstraints:@[
+    [b.leadingAnchor constraintEqualToAnchor:s.leadingAnchor], [b.topAnchor constraintEqualToAnchor:s.topAnchor],
+    [b.bottomAnchor constraintEqualToAnchor:s.bottomAnchor], [b.widthAnchor constraintEqualToAnchor:s.widthAnchor], h
+  ]];
+  if (wide) [b.trailingAnchor constraintEqualToAnchor:s.trailingAnchor].active = YES;
+  int heights[] = {0, 500, 100, 900, 0};
+  for (int i = 0; i < 5; i++) {
+    h.constant = heights[i];
+    [s layoutIfNeeded];
+    FRAME(b, 0, 0, 200, heights[i], wide ? "content that fills later" : "content open to the right that fills later");
+    size(s, wide ? 200 : 0, heights[i], "the size of content that fills later");
+    if (i == 3) s.contentOffset = CGPointMake(0, 600);  // the end of what goes away next
+  }
+}
+// A scroll view that constraints place, in a view with more of them.
+static void outside(void) {
+  UIView *top = root(200, 300);
+  UIScrollView *s = [[UIScrollView alloc] init];
+  s.translatesAutoresizingMaskIntoConstraints = NO;
+  s.layoutMargins = UIEdgeInsetsMake(10, 10, 10, 10);
+  [top addSubview:s];
+  Box *b = in(s, UIViewNoIntrinsicMetric, 900), *button = in(top, 40, 20), *line = in(top, 40, 5);
+  Asked *asked = [Asked box:10 height:10];
+  asked.translatesAutoresizingMaskIntoConstraints = NO;
+  [top addSubview:asked];
+  [NSLayoutConstraint activateConstraints:@[
+    [s.leadingAnchor constraintEqualToAnchor:top.leadingAnchor], [s.topAnchor constraintEqualToAnchor:top.topAnchor constant:50],
+    [s.widthAnchor constraintEqualToConstant:200], [s.heightAnchor constraintEqualToConstant:200],
+    [b.leadingAnchor constraintEqualToAnchor:s.leadingAnchor], [b.topAnchor constraintEqualToAnchor:s.topAnchor],
+    [b.trailingAnchor constraintEqualToAnchor:s.trailingAnchor], [b.bottomAnchor constraintEqualToAnchor:s.bottomAnchor],
+    [b.widthAnchor constraintEqualToAnchor:s.layoutMarginsGuide.widthAnchor],
+    [line.widthAnchor constraintEqualToAnchor:s.safeAreaLayoutGuide.widthAnchor],
+    [line.topAnchor constraintEqualToAnchor:s.frameLayoutGuide.bottomAnchor],
+    [button.bottomAnchor constraintEqualToAnchor:s.safeAreaLayoutGuide.bottomAnchor constant:-10],
+    [button.trailingAnchor constraintEqualToAnchor:s.layoutMarginsGuide.trailingAnchor],
+  ]];
+  [top layoutIfNeeded];
+  [top layoutIfNeeded];
+  int before = asked.times;
+  CHECK(before > 0, "constraints that are solved ask", "%d", before);
+  for (int y = 100; y <= 300; y += 100) {
+    s.contentOffset = CGPointMake(0, y);
+    [top layoutIfNeeded];
+    FRAME(button, 150, 220, 40, 20, "what is outside a scroll view and tied to what is seen of it");
+    CHECK(line.frame.origin.y == 250, "and to its frame", "%g", line.frame.origin.y);
+  }
+  CHECK(asked.times == before, "a guide's width asks for nothing while it scrolls", "%d times", asked.times - before);
+  [asked setNeedsLayout], [top setNeedsUpdateConstraints], [asked invalidateIntrinsicContentSize];
+  [top layoutIfNeeded];
+  FRAME(button, 150, 220, 40, 20, "and solved again while it is scrolled");
+  CHECK(line.frame.origin.y == 250, "and the frame's", "%g", line.frame.origin.y);
+}
+
 void scrolled(void) {
+  filled(NO), filled(YES);
+  outside();
   UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 200, 100)];
   s.contentSize = CGSizeMake(200, 700);
   s.layoutMargins = UIEdgeInsetsMake(10, 10, 10, 10);
