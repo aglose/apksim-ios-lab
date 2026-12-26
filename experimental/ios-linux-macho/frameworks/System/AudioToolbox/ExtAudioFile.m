@@ -87,7 +87,7 @@ OSStatus ExtAudioFileRead(ExtAudioFileRef ref, UInt32 *frames, AudioBufferList *
   f->_given += n;
   for (UInt32 i = 0; i < list->mNumberBuffers; i++) list->mBuffers[i].mDataByteSize = n * f->_client.mBytesPerFrame;
   *frames = n;
-  return n < want && f->_line->_error && !n ? codeOf(f->_line->_error) : 0;  // what there was before it goes out first
+  return n < want && f->_line && f->_line->_error && !n ? codeOf(f->_line->_error) : 0;  // what there was before it goes out first
 }
 OSStatus ExtAudioFileTell(ExtAudioFileRef ref, SInt64 *out) {
   if (!ref || !out) return kAudio_ParamError;

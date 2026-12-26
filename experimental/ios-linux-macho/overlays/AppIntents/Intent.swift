@@ -128,8 +128,13 @@ public protocol Resolver<Input, Output>: Hashable, Sendable {
 /// The parameter whose value is being made. Nothing here runs resolvers yet: a value of another type is not taken.
 public struct IntentParameterContext<Value: _IntentValue & Sendable>: AnyIntentValue, Sendable {
     let parameter: IntentParameter<Value>
+    private let optionalOverride: Bool?
+    init(parameter: IntentParameter<Value>, isOptional: Bool? = nil) {
+        self.parameter = parameter
+        self.optionalOverride = isOptional
+    }
     public var title: LocalizedStringResource { parameter.title }
-    public var isOptional: Bool { parameter.isOptional }
+    public var isOptional: Bool { optionalOverride ?? parameter.isOptional }
     public func requestValue(_ dialog: IntentDialog? = nil) async throws -> Value.ValueType { try await parameter.requestValue(dialog) }
     public func requestDisambiguation(among values: [Value.ValueType], dialog: IntentDialog? = nil) async throws -> Value.ValueType {
         try await parameter.requestDisambiguation(among: values, dialog: dialog)

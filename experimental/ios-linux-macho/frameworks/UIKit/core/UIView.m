@@ -84,13 +84,15 @@ static NSString *trackKey(int pass) {
 typedef struct ApxTraitTracker {
   __unsafe_unretained UIView *view;
   int pass;
-  BOOL sawCollection, sawSpecific;
+  BOOL active, sawCollection, sawSpecific;
   __unsafe_unretained UITraitCollection *last1, *last2;
   struct ApxTraitTracker *prev;
 } ApxTraitTracker;
 static ApxTraitTracker *gTracker;
 
 static void trackBegin(ApxTraitTracker *t, UIView *view, int pass) {
+  t->active = apx_is_main_thread();
+  if (!t->active) return;
   t->view = view;
   t->pass = pass;
   t->sawCollection = t->sawSpecific = NO;
@@ -101,6 +103,7 @@ static void trackBegin(ApxTraitTracker *t, UIView *view, int pass) {
   gTracker = t;
 }
 static void trackEnd(ApxTraitTracker *t) {
+  if (!t->active) return;
   gTracker = t->prev;
   if (t->sawCollection && !t->sawSpecific) t->view->_traitMask[t->pass] |= kTrackAny;
 }

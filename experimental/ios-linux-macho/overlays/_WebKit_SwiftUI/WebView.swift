@@ -45,11 +45,7 @@ public struct WebView: View {
   }
 
   public var body: some View {
-    if let page {
-      _ApxWebViewHost(page: page, url: nil)
-    } else {
-      _ApxURLWebViewHost(url: url)
-    }
+    _ApxWebViewHost(page: page, url: url)
   }
 }
 
@@ -58,49 +54,46 @@ extension WebPage {
 }
 
 @MainActor
-private struct _ApxURLWebViewHost: View {
-  let url: URL?
-  @State private var page: WebPage
-  init(url: URL?) {
-    self.url = url
-    _page = State(wrappedValue: WebPage())
-  }
-  var body: some View {
-    _ApxWebViewHost(page: page, url: url)
-  }
-}
-
-@MainActor
 private struct _ApxWebViewHost: UIViewRepresentable {
-  let page: WebPage
+  let page: WebPage?
   let url: URL?
   @Environment(\._apxWebBackForward) private var backForward
   @Environment(\._apxWebLinkPreviews) private var linkPreviews
 
   @MainActor final class Coordinator {
+    var ownedPage: WebPage?
     var loadedURL: URL?
     var hasLoaded = false
+    func resolve(_ given: WebPage?) -> WebPage {
+      if let given { return given }
+      if let ownedPage { return ownedPage }
+      let p = WebPage()
+      ownedPage = p
+      return p
+    }
   }
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
   func makeUIView(context: Context) -> WKWebView {
-    let v = page._apxWebView
+    let active = context.coordinator.resolve(page)
+    let v = active._apxWebView
     applyOptions(to: v)
     if let url {
       context.coordinator.loadedURL = url
       context.coordinator.hasLoaded = true
-      _ = page.load(url)
+      _ = active.load(url)
     }
     return v
   }
 
   func updateUIView(_ v: WKWebView, context: Context) {
+    let active = context.coordinator.resolve(page)
     applyOptions(to: v)
     if let url, (!context.coordinator.hasLoaded || context.coordinator.loadedURL != url) {
       context.coordinator.loadedURL = url
       context.coordinator.hasLoaded = true
-      _ = page.load(url)
+      _ = active.load(url)
     }
   }
 

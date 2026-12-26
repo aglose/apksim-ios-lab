@@ -1,8 +1,19 @@
 // WKDownload: runner-side download over NSURLSession so the untrusted web helper never touches the app's destination files.
 #import "WebEngine_Private.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 @interface WKDownload () <NSURLSessionDataDelegate>
 @end
+
+static NSString *safe_filename(NSString *raw) {
+  NSString *name = raw.lastPathComponent;
+  if (!name.length || [name isEqual:@"."] || [name isEqual:@".."] || [name isEqual:@"/"] ||
+      [name rangeOfString:@"/"].length || [name rangeOfString:@"\\"].length || [name rangeOfString:@"\0"].length)
+    return @"download";
+  return name;
+}
 
 @implementation WKDownload {
   NSURLSession *_session;
@@ -10,7 +21,8 @@
   NSURL *_destination;
   NSFileHandle *_file;
   BOOL _ended, _cancelled;
-  void (^_cancelDone)(NSData *);
+  NSMutableArray<void (^)(NSData *)> *_cancelHandlers;
+  NSError *_destinationError;
 }
 - (instancetype)_initApxWithRequest:(NSURLRequest *)request webView:(WKWebView *)webView frame:(WKFrameInfo *)frame {
   if ((self = [super init])) {
@@ -22,7 +34,11 @@
   return self;
 }
 - (void)_apxStart {
-  if (_ended || _cancelled || _task) return;
+  if (_ended || _task) return;
+  if (_cancelled) {
+    ApxOnMain(^{ [self _apxFinish:nil]; });
+    return;
+  }
   NSURL *url = _originalRequest.URL;
   NSString *scheme = url.scheme.lowercaseString;
   if (!url || (![scheme isEqual:@"http"] && ![scheme isEqual:@"https"])) {
@@ -44,8 +60,12 @@
       return;
     }
     self->_cancelled = YES;
-    self->_cancelDone = cb;
-    [self->_task cancel];
+    if (cb) {
+      if (!self->_cancelHandlers) self->_cancelHandlers = [NSMutableArray array];
+      [self->_cancelHandlers addObject:cb];
+    }
+    if (self->_task) [self->_task cancel];
+    else [self _apxFinish:nil];
   });
 }
 - (void)_apxCloseFile {
@@ -61,15 +81,17 @@
   [_session finishTasksAndInvalidate];
   _session = nil;
   _task = nil;
-  void (^cancelDone)(NSData *) = _cancelDone;
-  _cancelDone = nil;
+  NSArray<void (^)(NSData *)> *handlers = [_cancelHandlers copy];
+  _cancelHandlers = nil;
+  NSError *finalError = _destinationError ?: error;
+  _destinationError = nil;
   if (_cancelled) {
-    if (cancelDone) cancelDone(nil);
+    for (void (^cb)(NSData *) in handlers) cb(nil);
     return;
   }
   id<WKDownloadDelegate> d = _delegate;
-  if (error) {
-    if ([d respondsToSelector:@selector(download:didFailWithError:resumeData:)]) [d download:self didFailWithError:error resumeData:nil];
+  if (finalError) {
+    if ([d respondsToSelector:@selector(download:didFailWithError:resumeData:)]) [d download:self didFailWithError:finalError resumeData:nil];
   } else {
     if ([d respondsToSelector:@selector(downloadDidFinish:)]) [d downloadDidFinish:self];
   }
@@ -104,8 +126,7 @@
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask
     didReceiveResponse:(NSURLResponse *)response
      completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
-  NSString *suggested = response.suggestedFilename;
-  if (!suggested.length) suggested = response.URL.lastPathComponent.length ? response.URL.lastPathComponent : @"download";
+  NSString *suggested = safe_filename(response.suggestedFilename.length ? response.suggestedFilename : response.URL.lastPathComponent);
   if (response.expectedContentLength > 0) _progress.totalUnitCount = response.expectedContentLength;
   ApxOnMain(^{
     id<WKDownloadDelegate> d = self.delegate;
@@ -117,24 +138,27 @@
     [d download:self decideDestinationUsingResponse:response suggestedFilename:suggested completionHandler:^(NSURL *dest) {
       if (answered) return;
       answered = YES;
-      if (!dest || !dest.isFileURL) {
+      if (!dest || !dest.isFileURL || !dest.path.length) {
         completionHandler(NSURLSessionResponseCancel);
         return;
       }
-      NSError *e = nil;
       NSFileManager *fm = NSFileManager.defaultManager;
       [fm createDirectoryAtURL:dest.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-      if ([fm fileExistsAtPath:dest.path]) [fm removeItemAtURL:dest error:nil];
-      if (![fm createFileAtPath:dest.path contents:nil attributes:nil]) {
+      int fd = open(dest.path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+      if (fd < 0) {
+        int err = errno;
+        self->_destinationError = [NSError errorWithDomain:NSPOSIXErrorDomain code:err
+                                                  userInfo:@{NSLocalizedDescriptionKey : @(strerror(err))}];
         completionHandler(NSURLSessionResponseCancel);
         return;
       }
       BOOL ok = NO;
       @synchronized(self) {
         self->_destination = [dest copy];
-        self->_file = [NSFileHandle fileHandleForWritingToURL:dest error:&e];
+        self->_file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
         ok = self->_file != nil;
       }
+      if (!ok) close(fd);
       completionHandler(ok ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
     }];
   });

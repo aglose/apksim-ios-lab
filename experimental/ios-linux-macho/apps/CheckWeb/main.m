@@ -570,7 +570,12 @@ static void check_rest(void) {
   CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 150); }, 10));
   w.view.scrollView.zoomScale = 1.0;
   CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 300); }, 10));
-  // Content rule list: CSS hiding and request blocking
+  // Content rule list: empty identifier fails cleanly; valid rules hide #ad and clear cleanly
+  __block NSError *emptyRuleErr = nil;
+  done = NO;
+  [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"" encodedContentRuleList:@"[]"
+                                                         completionHandler:^(WKContentRuleList *l, NSError *e) { emptyRuleErr = e; done = YES; }];
+  CHECK(until_true(^{ return done; }, 10) && emptyRuleErr != nil);
   __block WKContentRuleList *ruleList = nil;
   done = NO;
   NSString *rulesJSON = @"[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"css-display-none\",\"selector\":\"#ad\"}},"
@@ -579,17 +584,13 @@ static void check_rest(void) {
                                                          completionHandler:^(WKContentRuleList *l, NSError *e) { ruleList = l; done = YES; }];
   CHECK(until_true(^{ return done; }, 10) && ruleList != nil);
   Web *filtered = web(^(WKWebViewConfiguration *c) { [c.userContentController addContentRuleList:ruleList]; });
-  [filtered load:at(@"HTTP", @"/first")];
-  // Wait briefly for async filter compilation in helper, then load page with #ad
-  CHECK(until_true(^{
-    [filtered html:@"<div id=ad>ad</div><div id=ok>ok</div>"];
-    return (BOOL)[[filtered run:@"getComputedStyle(document.getElementById('ad')).display"] isEqual:@"none"];
-  }, 15));
+  [filtered html:@"<div id=ad>ad</div><div id=ok>ok</div>"];
+  SAME([filtered run:@"getComputedStyle(document.getElementById('ad')).display"], @"none");
   SAME([filtered run:@"getComputedStyle(document.getElementById('ok')).display"], @"block");
   [filtered.view.configuration.userContentController removeAllContentRuleLists];
   [filtered html:@"<div id=ad>ad</div>"];
   SAME([filtered run:@"getComputedStyle(document.getElementById('ad')).display"], @"block");
-  // WKDownload via startDownloadUsingRequest:
+  // WKDownload via startDownloadUsingRequest:, refusing overwrite, and cancel before start
   NSURL *dlDest = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"checkweb-download.html"]];
   [NSFileManager.defaultManager removeItemAtURL:dlDest error:nil];
   DlDelegate *dlDel = [DlDelegate new];
@@ -602,6 +603,18 @@ static void check_rest(void) {
   CHECK(until_true(^{ return dlDel.finished; }, 15) && !dlDel.err && dl != nil);
   NSString *dlText = [NSString stringWithContentsOfURL:dlDest encoding:NSUTF8StringEncoding error:nil];
   CHECK([dlText containsString:@"first"]);
+  // Existing destination must not be overwritten or deleted
+  DlDelegate *dlDup = [DlDelegate new];
+  dlDup.dest = dlDest;
+  [w.view startDownloadUsingRequest:[NSURLRequest requestWithURL:at(@"HTTP", @"/first")] completionHandler:^(WKDownload *d) { d.delegate = dlDup; }];
+  CHECK(until_true(^{ return dlDup.finished; }, 15) && dlDup.err != nil);
+  CHECK([[NSString stringWithContentsOfURL:dlDest encoding:NSUTF8StringEncoding error:nil] containsString:@"first"]);
+  // Cancel before start must still call its completion handler
+  __block BOOL cancelDone = NO;
+  [w.view startDownloadUsingRequest:[NSURLRequest requestWithURL:at(@"HTTP", @"/first")] completionHandler:^(WKDownload *d) {
+    [d cancel:^(NSData *resume) { cancelDone = YES; }];
+  }];
+  CHECK(until_true(^{ return cancelDone; }, 10));
 }
 @interface SignIn : NSObject <ASWebAuthenticationPresentationContextProviding, SFSafariViewControllerDelegate>
 @property (nonatomic) NSMutableArray *told;

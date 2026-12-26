@@ -81,6 +81,7 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   NSMutableArray *_waiting;            // what is to be done after that page
   BOOL _dragging;
   CGPoint _dragPoint, _scrollOffset;
+  NSUInteger _pendingFilters;
 }
 - (instancetype)initWithView:(WKWebView *)view {
   if ((self = [super init])) {
@@ -203,11 +204,19 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
 - (void)filtersChanged {
   if (!_number) return;
   [self _apxSend:APXWEB_FILTERS_CLEAR with:nil];
+  uint32_t page = _number;
   for (WKContentRuleList *list in _view.configuration.userContentController._apxRuleLists) {
     if (!list._apxText.length) continue;
-    [self _apxSend:APXWEB_FILTER with:^(ApxWebOut *o) {
-      APXWebPutString(o, list.identifier);
-      APXWebPutString(o, list._apxText);
+    NSString *ident = list.identifier ?: @"", *text = list._apxText;
+    _pendingFilters++;
+    [_engine ask:^(uint64_t q) {
+      ApxWebOut o = apxweb_begin(APXWEB_FILTER, page, q);
+      APXWebPutString(&o, ident);
+      APXWebPutString(&o, text);
+      return o;
+    } page:page answer:^(ApxWebIn *in) {
+      (void)in;
+      if (self->_pendingFilters > 0) self->_pendingFilters--;
     }];
   }
 }
@@ -224,6 +233,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
 }
 - (void)_apxLoad:(void (^)(void))load {
   if (_waiting) { [_waiting addObject:load]; return; }
+  if (_pendingFilters > 0 && _engine.runs)
+    [_engine waitUntil:^{ return (BOOL)(self->_pendingFilters == 0 || !self->_engine.runs); } seconds:2];
   _asked = YES;
   load();
 }

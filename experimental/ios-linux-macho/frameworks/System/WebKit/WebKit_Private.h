@@ -48,7 +48,7 @@
 @end
 @interface WKContentRuleList ()
 @property (nonatomic, readonly, copy) NSString *_apxText;
-- (instancetype)initApxNamed:(NSString *)name text:(NSString *)text;
+- (instancetype)_initApxNamed:(NSString *)name text:(NSString *)text;
 @end
 @interface WKDownload ()
 - (instancetype)_initApxWithRequest:(NSURLRequest *)request webView:(WKWebView *)webView frame:(WKFrameInfo *)frame;

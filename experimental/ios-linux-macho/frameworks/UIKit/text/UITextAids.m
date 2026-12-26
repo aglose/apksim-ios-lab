@@ -51,6 +51,13 @@
   ti.selectedTextRange = range;
   [idel selectionDidChange:ti];
 }
+- (UIView *)_apxCoordViewFor:(id<UITextInput>)ti {
+  if ([ti respondsToSelector:@selector(textInputView)]) {
+    UIView *tv = ti.textInputView;
+    if (tv) return tv;
+  }
+  return _view;
+}
 - (void)_apxTap:(UITapGestureRecognizer *)g {
   if (g.state != UIGestureRecognizerStateEnded) return;
   id<UITextInput> ti = [self _apxTarget];
@@ -63,7 +70,7 @@
     UIResponder *r = [ti isKindOfClass:UIResponder.class] ? (UIResponder *)ti : _view;
     if (r.canBecomeFirstResponder && !r.isFirstResponder) [r becomeFirstResponder];
   }
-  UITextPosition *p = [ti closestPositionToPoint:pt];
+  UITextPosition *p = [ti closestPositionToPoint:[g locationInView:[self _apxCoordViewFor:ti]]];
   if (p) [self _apxSetRange:[ti textRangeFromPosition:p toPosition:p] on:ti];
   if ([d respondsToSelector:@selector(interactionDidEnd:)]) [d interactionDidEnd:self];
 }
@@ -75,7 +82,7 @@
   if (![self _apxShouldBeginAt:pt]) return;
   id<UITextInteractionDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(interactionWillBegin:)]) [d interactionWillBegin:self];
-  UITextPosition *p = [ti closestPositionToPoint:pt];
+  UITextPosition *p = [ti closestPositionToPoint:[g locationInView:[self _apxCoordViewFor:ti]]];
   UITextRange *r = nil;
   if (p && [ti respondsToSelector:@selector(tokenizer)] && ti.tokenizer) {
     r = [ti.tokenizer rangeEnclosingPosition:p withGranularity:UITextGranularityWord inDirection:UITextStorageDirectionForward];
@@ -93,12 +100,16 @@
 - (void)_apxPan:(UIPanGestureRecognizer *)g {
   id<UITextInput> ti = [self _apxTarget];
   if (!ti || !_view) return;
-  CGPoint pt = [g locationInView:_view];
+  UIView *cv = [self _apxCoordViewFor:ti];
+  CGPoint viewPt = [g locationInView:_view];
+  CGPoint pt = [g locationInView:cv];
   id<UITextInteractionDelegate> d = _delegate;
   if (g.state == UIGestureRecognizerStateBegan) {
-    CGPoint tr = [g translationInView:_view];
+    CGPoint viewTr = [g translationInView:_view];
+    CGPoint viewStart = CGPointMake(viewPt.x - viewTr.x, viewPt.y - viewTr.y);
+    if (![self _apxShouldBeginAt:viewStart]) { _panActive = NO; return; }
+    CGPoint tr = [g translationInView:cv];
     CGPoint start = CGPointMake(pt.x - tr.x, pt.y - tr.y);
-    if (![self _apxShouldBeginAt:start]) { _panActive = NO; return; }
     _panActive = YES;
     if ([d respondsToSelector:@selector(interactionWillBegin:)]) [d interactionWillBegin:self];
     _panAnchor = [ti closestPositionToPoint:start];

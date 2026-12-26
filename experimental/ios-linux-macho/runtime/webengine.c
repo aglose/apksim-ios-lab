@@ -131,7 +131,7 @@ static void hear(ApxWeb *w, ApxWebMessage *m) {
     uint32_t generation = 0;
     pthread_mutex_lock(&w->lock);
     View *v = view_of(w, m->view);
-    bool fine = v && apxweb_frame(&w->client, &v->map->p, m, &f);
+    bool fine = v && v->map && apxweb_frame(&w->client, &v->map->p, m, &f);
     if (fine) {
       if (v->newest != v->shown && v->newest >= 0) old = v->newest;  // nobody has looked at that one
       generation = v->generation;

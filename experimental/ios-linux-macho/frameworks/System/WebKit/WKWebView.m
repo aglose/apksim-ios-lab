@@ -305,10 +305,20 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   r.canShowMIMEType =
       [type hasPrefix:@"text/"] || [type hasPrefix:@"image/"] || [type hasSuffix:@"json"] || [type hasSuffix:@"xml"];
   void (^decided)(WKNavigationResponsePolicy) = ^(WKNavigationResponsePolicy policy) {
-    if (policy == WKNavigationResponsePolicyAllow)
+    if (policy == WKNavigationResponsePolicyAllow) {
       [self _apxWebCommit:item data:data type:type encoding:[self _apxWebEncoding:response.textEncodingName] navigation:n
                  index:index];
-    else [self _apxWebFail:web_error(@"WebKitErrorDomain", 102, @"Frame load interrupted", item.URL) navigation:n];
+    } else if (policy == WKNavigationResponsePolicyDownload) {
+      [self _apxWebStop];
+      NSURLRequest *req = item.request ?: [NSURLRequest requestWithURL:item.URL];
+      WKDownload *dl = [[WKDownload alloc] _initApxWithRequest:req webView:self frame:[self _apxWebFrame]];
+      id<WKNavigationDelegate> d = self->_navigationDelegate;
+      if ([d respondsToSelector:@selector(webView:navigationResponse:didBecomeDownload:)])
+        [d webView:self navigationResponse:r didBecomeDownload:dl];
+      [dl _apxStart];
+    } else {
+      [self _apxWebFail:web_error(@"WebKitErrorDomain", 102, @"Frame load interrupted", item.URL) navigation:n];
+    }
   };
   if ([_navigationDelegate respondsToSelector:@selector(webView:decidePolicyForNavigationResponse:decisionHandler:)])
     [_navigationDelegate webView:self decidePolicyForNavigationResponse:r decisionHandler:decided];

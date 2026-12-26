@@ -70,15 +70,29 @@ public final class WebPage: Observable {
   }
 
   public struct Configuration {
-    private var _websiteDataStore: WKWebsiteDataStore?
-    private var _userContentController: WKUserContentController?
+    private final class _Storage {
+      var websiteDataStore: WKWebsiteDataStore?
+      var userContentController: WKUserContentController?
+      nonisolated init() {}
+    }
+    private let _storage = _Storage()
     @MainActor public var websiteDataStore: WKWebsiteDataStore {
-      get { _websiteDataStore ?? WKWebsiteDataStore.default() }
-      set { _websiteDataStore = newValue }
+      get {
+        if let s = _storage.websiteDataStore { return s }
+        let s = WKWebsiteDataStore.default()
+        _storage.websiteDataStore = s
+        return s
+      }
+      set { _storage.websiteDataStore = newValue }
     }
     @MainActor public var userContentController: WKUserContentController {
-      get { _userContentController ?? WKUserContentController() }
-      set { _userContentController = newValue }
+      get {
+        if let c = _storage.userContentController { return c }
+        let c = WKUserContentController()
+        _storage.userContentController = c
+        return c
+      }
+      set { _storage.userContentController = newValue }
     }
     public var defaultNavigationPreferences: NavigationPreferences = NavigationPreferences()
     public var applicationNameForUserAgent: String? = nil
@@ -225,7 +239,10 @@ public final class WebPage: Observable {
   }
 
   deinit {
-    for c in navigationStreams.values { c.finish(throwing: NavigationError.pageClosed) }
+    let streams = Array(navigationStreams.values)
+    for c in streams { c.finish(throwing: NavigationError.pageClosed) }
+    let b = bridge
+    Task { @MainActor in b.finishAll(throwing: NavigationError.pageClosed) }
   }
 
   public var title: String {
@@ -306,9 +323,14 @@ public final class WebPage: Observable {
 
   private func track(_ start: () -> WKNavigation?) -> AsyncThrowingStream<NavigationEvent, any Error> {
     AsyncThrowingStream { cont in
-      bridge.beginPending(cont)
+      let id = UUID()
+      let b = bridge
+      cont.onTermination = { _ in
+        Task { @MainActor in b.cancel(id: id) }
+      }
+      bridge.beginPending(id: id, cont: cont)
       let nav = start()
-      bridge.commitPending(nav)
+      bridge.commitPending(id: id, nav: nav)
     }
   }
 
@@ -367,6 +389,7 @@ public final class WebPage: Observable {
 
   public func stopLoading() {
     _apxWebView.stopLoading()
+    bridge.finishAll(throwing: nil)
     notifyChanged()
   }
 
@@ -415,8 +438,12 @@ private final class _ApxWebPageBridge: NSObject, WKNavigationDelegate, WKUIDeleg
   weak var page: WebPage?
   let navigationDecider: (any WebPage.NavigationDeciding)?
   let dialogPresenter: (any WebPage.DialogPresenting)?
-  private var perNav: [ObjectIdentifier: AsyncThrowingStream<WebPage.NavigationEvent, any Error>.Continuation] = [:]
-  private var pendingCont: AsyncThrowingStream<WebPage.NavigationEvent, any Error>.Continuation?
+  private struct Entry {
+    var nav: ObjectIdentifier?
+    let cont: AsyncThrowingStream<WebPage.NavigationEvent, any Error>.Continuation
+  }
+  private var entries: [UUID: Entry] = [:]
+  private var pendingID: UUID?
   private var pendingDone = false
 
   init(navigationDecider: (any WebPage.NavigationDeciding)?, dialogPresenter: (any WebPage.DialogPresenting)?) {
@@ -424,48 +451,66 @@ private final class _ApxWebPageBridge: NSObject, WKNavigationDelegate, WKUIDeleg
     self.dialogPresenter = dialogPresenter
   }
 
-  func beginPending(_ cont: AsyncThrowingStream<WebPage.NavigationEvent, any Error>.Continuation) {
-    pendingCont = cont
+  func beginPending(id: UUID, cont: AsyncThrowingStream<WebPage.NavigationEvent, any Error>.Continuation) {
+    entries[id] = Entry(nav: nil, cont: cont)
+    pendingID = id
     pendingDone = false
   }
 
-  func commitPending(_ nav: WKNavigation?) {
-    let cont = pendingCont
+  func commitPending(id: UUID, nav: WKNavigation?) {
     let done = pendingDone
-    pendingCont = nil
-    pendingDone = false
-    guard let cont, !done else { return }
+    if pendingID == id { pendingID = nil; pendingDone = false }
+    guard var entry = entries[id] else { return }
+    if done { entries.removeValue(forKey: id); return }
     if let nav {
-      perNav[ObjectIdentifier(nav)] = cont
+      entry.nav = ObjectIdentifier(nav)
+      entries[id] = entry
     } else {
-      cont.finish()
+      entries.removeValue(forKey: id)
+      entry.cont.finish()
     }
+  }
+
+  func cancel(id: UUID) {
+    entries.removeValue(forKey: id)
+    if pendingID == id { pendingID = nil; pendingDone = true }
+  }
+
+  func finishAll(throwing error: (any Error)?) {
+    let all = Array(entries.values)
+    entries.removeAll()
+    pendingID = nil
+    pendingDone = true
+    for e in all {
+      if let error { e.cont.finish(throwing: error) } else { e.cont.finish() }
+    }
+  }
+
+  private func match(nav: WKNavigation?) -> UUID? {
+    if let nav {
+      let oid = ObjectIdentifier(nav)
+      if let found = entries.first(where: { $0.value.nav == oid })?.key { return found }
+    }
+    return pendingID
   }
 
   private func yield(_ event: WebPage.NavigationEvent, for nav: WKNavigation?, finish: Bool = false) {
     page?.emit(event)
-    if let nav, let cont = perNav[ObjectIdentifier(nav)] {
-      cont.yield(event)
+    if let id = match(nav: nav), let entry = entries[id] {
+      entry.cont.yield(event)
       if finish {
-        cont.finish()
-        perNav.removeValue(forKey: ObjectIdentifier(nav))
-      }
-    } else if let cont = pendingCont {
-      cont.yield(event)
-      if finish {
-        cont.finish()
-        pendingDone = true
+        entry.cont.finish()
+        entries.removeValue(forKey: id)
+        if pendingID == id { pendingDone = true }
       }
     }
   }
 
   private func fail(_ error: any Error, for nav: WKNavigation?) {
     page?.notifyChanged()
-    if let nav, let cont = perNav.removeValue(forKey: ObjectIdentifier(nav)) {
-      cont.finish(throwing: error)
-    } else if let cont = pendingCont {
-      cont.finish(throwing: error)
-      pendingDone = true
+    if let id = match(nav: nav), let entry = entries.removeValue(forKey: id) {
+      entry.cont.finish(throwing: error)
+      if pendingID == id { pendingDone = true }
     }
   }
 
@@ -494,8 +539,7 @@ private final class _ApxWebPageBridge: NSObject, WKNavigationDelegate, WKUIDeleg
   }
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-    for cont in perNav.values { cont.finish(throwing: WebPage.NavigationError.webContentProcessTerminated) }
-    perNav.removeAll()
+    finishAll(throwing: WebPage.NavigationError.webContentProcessTerminated)
     page?.emitFailure(WebPage.NavigationError.webContentProcessTerminated)
   }
 
@@ -510,6 +554,7 @@ private final class _ApxWebPageBridge: NSObject, WKNavigationDelegate, WKUIDeleg
     Task { @MainActor in
       let policy = await decider.decidePolicy(for: action, preferences: &prefs)
       preferences.allowsContentJavaScript = prefs.allowsContentJavaScript
+      if policy != .allow { self.finishAll(throwing: nil) }
       decisionHandler(policy, preferences)
     }
   }
@@ -522,6 +567,7 @@ private final class _ApxWebPageBridge: NSObject, WKNavigationDelegate, WKUIDeleg
     let resp = WebPage.NavigationResponse(navigationResponse)
     Task { @MainActor in
       let policy = await decider.decidePolicy(for: resp)
+      if policy != .allow { self.finishAll(throwing: nil) }
       decisionHandler(policy)
     }
   }

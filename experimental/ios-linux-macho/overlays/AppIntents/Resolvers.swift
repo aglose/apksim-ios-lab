@@ -124,8 +124,12 @@ func runResolver<R: Resolver, Value: _IntentValue & Sendable>(_ resolver: R, inp
         return try await resolver.resolve(from: typedInput, context: ctx) as? Value
     }
     if R.Output.self == Value.ValueType.self {
-        let box = IntentParameter<R.Output>(parameter.title, parameter.description, nil, nil, nil)
-        let ctx = IntentParameterContext<R.Output>(parameter: box)
+        let rangeCheck: (R.Output) -> Bool = { out in
+            guard let v = out as? Value else { return true }
+            return parameter.containsInRange(v)
+        }
+        let box = IntentParameter<R.Output>(parameter.title, parameter.description, nil, nil, nil, [], rangeCheck)
+        let ctx = IntentParameterContext<R.Output>(parameter: box, isOptional: parameter.isOptional)
         return try await resolver.resolve(from: typedInput, context: ctx) as? Value
     }
     return nil

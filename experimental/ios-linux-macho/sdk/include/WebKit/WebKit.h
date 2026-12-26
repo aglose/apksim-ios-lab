@@ -156,7 +156,7 @@ NS_SWIFT_UI_ACTOR
 - (void)lookUpContentRuleListForIdentifier:(NSString *)identifier
                          completionHandler:(void (^)(WKContentRuleList *_Nullable, NSError *_Nullable))completionHandler;
 - (void)removeContentRuleListForIdentifier:(NSString *)identifier
-                         completionHandler:(void (^)(NSError *_Nullable))completionHandler;
+                         completionHandler:(void (^_Nullable)(NSError *_Nullable))completionHandler;
 - (void)getAvailableContentRuleListIdentifiers:(void (^)(NSArray<NSString *> *_Nullable))completionHandler;
 @end
 NS_SWIFT_UI_ACTOR
