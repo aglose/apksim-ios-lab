@@ -24,6 +24,7 @@ typedef NS_ENUM(NSInteger, AVError) {
   AVErrorOperationNotAllowed = -11862,
   AVErrorOperationCancelled = -11878,
   AVErrorOperationNotSupportedForAsset = -11838,
+  AVErrorOperationInterrupted = -11847,
   AVErrorDecoderTemporarilyUnavailable = -11839,
   AVErrorContentIsNotAuthorized = -11835,
   AVErrorServerIncorrectlyConfigured = -11850,

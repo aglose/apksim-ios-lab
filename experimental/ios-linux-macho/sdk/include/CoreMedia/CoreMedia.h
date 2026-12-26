@@ -1,6 +1,7 @@
 #ifndef APX_COREMEDIA_H
 #define APX_COREMEDIA_H
 #include <CoreAudioTypes/CoreAudioTypes.h>
+#include <CoreMedia/CMSync.h>
 #include <CoreMedia/CMTime.h>
 #include <CoreVideo/CoreVideo.h>
 #include <dispatch/dispatch.h>
@@ -55,7 +56,7 @@ extern const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensio
     kCMSampleAttachmentKey_PartialSync, kCMSampleAttachmentKey_DependsOnOthers, kCMSampleAttachmentKey_IsDependedOnByOthers,
     kCMSampleAttachmentKey_DisplayImmediately, kCMSampleAttachmentKey_DoNotDisplay, kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix,
     kCMSampleBufferAttachmentKey_DroppedFrameReason, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding,
-    kCMSampleBufferAttachmentKey_DrainAfterDecoding;
+    kCMSampleBufferAttachmentKey_DrainAfterDecoding, kCMSampleBufferAttachmentKey_EmptyMedia;
 
 // ---- Attachments ----
 void CMSetAttachment(CMAttachmentBearerRef target, CFStringRef key, CFTypeRef _Nullable value, CMAttachmentMode attachmentMode);
@@ -107,6 +108,8 @@ OSStatus CMVideoFormatDescriptionCreateForImageBuffer(CFAllocatorRef _Nullable a
                                                       CMVideoFormatDescriptionRef CF_RETURNS_RETAINED _Nullable *_Nonnull formatDescriptionOut);
 Boolean CMVideoFormatDescriptionMatchesImageBuffer(CMVideoFormatDescriptionRef videoDesc, CVImageBufferRef imageBuffer);
 CMVideoDimensions CMVideoFormatDescriptionGetDimensions(CMVideoFormatDescriptionRef videoDesc);
+CGSize CMVideoFormatDescriptionGetPresentationDimensions(CMVideoFormatDescriptionRef videoDesc, Boolean usePixelAspectRatio, Boolean useCleanAperture)
+    CF_SWIFT_NAME(CMVideoFormatDescriptionGetPresentationDimensions(_:usePixelAspectRatio:useCleanAperture:));
 OSStatus CMVideoFormatDescriptionCreateFromH264ParameterSets(CFAllocatorRef _Nullable allocator, size_t parameterSetCount,
                                                              const uint8_t *_Nonnull const *_Nonnull parameterSetPointers, const size_t *parameterSetSizes,
                                                              int NALUnitHeaderLength, CMFormatDescriptionRef CF_RETURNS_RETAINED _Nullable *_Nonnull formatDescriptionOut);

@@ -20,6 +20,7 @@ ARGS = ("--plugin", "video") if THERE and not NAMED else ()
 GAPS = {
     'AVFoundation: pictures in HEVC (the plugin "video" was built without: VIDEO_DECODERS)' if THERE else 'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)'
 }
+GAPS.add("AVSampleBufferAudioRenderer: sound is not heard (its time goes by)")
 if THERE:
     GAPS.add("AVFoundation: protected media (no FairPlay and no other keys)")
     GAPS.add("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)")
@@ -276,6 +277,12 @@ def watched(app, url, pages):
     play(one)
     app.expect((n := watch.new(begin)) >= 5, f"a live stream stands still: {n} new pictures")
     app.expect((at := place()) == 12 and number(one) == 74, f"a live stream ends at {at} with number {number(one)}")
+    one.close()
+
+    # An app's own stream without an end: `settle` does not wait for it (`page` has asked already), and its pictures come one after the other.
+    one, watch = page("samples")
+    first = number(one)
+    one.wait_for("another picture", lambda: number(one) != first, 10)
     one.close()
 
     # The screen is drawn for each picture once, and not for a film that nobody sees.

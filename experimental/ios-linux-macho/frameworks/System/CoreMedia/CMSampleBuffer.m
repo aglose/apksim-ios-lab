@@ -9,7 +9,7 @@ const CFStringRef kCMSampleAttachmentKey_NotSync = CFSTR("NotSync"), kCMSampleAt
                   kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix = CFSTR("CameraIntrinsicMatrix"),
                   kCMSampleBufferAttachmentKey_DroppedFrameReason = CFSTR("DroppedFrameReason"),
                   kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding = CFSTR("ResetDecoderBeforeDecoding"),
-                  kCMSampleBufferAttachmentKey_DrainAfterDecoding = CFSTR("DrainAfterDecoding");
+                  kCMSampleBufferAttachmentKey_DrainAfterDecoding = CFSTR("DrainAfterDecoding"), kCMSampleBufferAttachmentKey_EmptyMedia = CFSTR("EmptyMedia");
 
 @interface ApxSampleBuffer : ApxMediaBuffer {
  @package
@@ -148,6 +148,7 @@ OSStatus CMSampleBufferGetSampleTimingInfo(CMSampleBufferRef b, CMItemIndex i, C
 CMTime CMSampleBufferGetPresentationTimeStamp(CMSampleBufferRef b) {  // the earliest
   CMTime best = kCMTimeInvalid;
   CMSampleTimingInfo t;
+  if (b && !sb(b)->_count && sb(b)->_timings) return ((const CMSampleTimingInfo *)sb(b)->_timing.bytes)->presentationTimeStamp;  // a marker without samples
   for (CMItemIndex i = 0; b && i < (sb(b)->_timings > 1 ? sb(b)->_count : 1); i++)
     if (!CMSampleBufferGetSampleTimingInfo(b, i, &t) && CMTIME_IS_VALID(t.presentationTimeStamp) &&
         (!CMTIME_IS_VALID(best) || CMTimeCompare(t.presentationTimeStamp, best) < 0)) best = t.presentationTimeStamp;

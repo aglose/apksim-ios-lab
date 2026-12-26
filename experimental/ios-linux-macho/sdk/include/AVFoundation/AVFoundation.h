@@ -763,4 +763,5 @@ NS_SWIFT_NAME(AVCaptureDevice.DiscoverySession)
 NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVConstants.h>
 #import <AVFoundation/AVAssetDownloadTask.h>
+#import <AVFoundation/AVSampleBuffer.h>
 #endif

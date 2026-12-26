@@ -77,6 +77,9 @@ CMTime CMTimeMaximum(CMTime a, CMTime b);
 CMTime CMTimeAbsoluteValue(CMTime time);
 CFStringRef _Nullable CMTimeCopyDescription(CFAllocatorRef _Nullable allocator, CMTime time) CF_RETURNS_RETAINED
     CF_SWIFT_NAME(CMTimeCopyDescription(allocator:time:));
+CFDictionaryRef _Nullable CMTimeCopyAsDictionary(CMTime time, CFAllocatorRef _Nullable allocator) CF_RETURNS_RETAINED CF_SWIFT_NAME(CMTimeCopyAsDictionary(_:allocator:));
+CMTime CMTimeMakeFromDictionary(CFDictionaryRef _Nullable dictionaryRepresentation);
+extern const CFStringRef kCMTimeValueKey, kCMTimeScaleKey, kCMTimeEpochKey, kCMTimeFlagsKey;
 void CMTimeShow(CMTime time);
 CMTimeRange CMTimeRangeMake(CMTime start, CMTime duration) CF_SWIFT_NAME(CMTimeRangeMake(start:duration:));
 CMTimeRange CMTimeRangeFromTimeToTime(CMTime start, CMTime end) CF_SWIFT_NAME(CMTimeRangeFromTimeToTime(start:end:));

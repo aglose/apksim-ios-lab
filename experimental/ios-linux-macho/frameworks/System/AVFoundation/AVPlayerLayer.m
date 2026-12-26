@@ -2,6 +2,7 @@
 #import "../../QuartzCore/QuartzCore_Private.h"
 #import "../../CoreGraphics/CGPrivate.h"
 #import "Film.h"
+#import "AVSampleBufferRenderer.h"
 
 AVLayerVideoGravity const AVLayerVideoGravityResize = @"AVLayerVideoGravityResize", AVLayerVideoGravityResizeAspect = @"AVLayerVideoGravityResizeAspect",
                           AVLayerVideoGravityResizeAspectFill = @"AVLayerVideoGravityResizeAspectFill";
@@ -11,6 +12,14 @@ CGRect AVMakeRectWithAspectRatioInsideRect(CGSize ratio, CGRect r) {
   double scale = MIN(r.size.width / ratio.width, r.size.height / ratio.height);
   double w = ratio.width * scale, h = ratio.height * scale;
   return CGRectMake(r.origin.x + (r.size.width - w) / 2, r.origin.y + (r.size.height - h) / 2, w, h);
+}
+
+CGRect ApxVideoRect(CGSize film, CGRect b, AVLayerVideoGravity gravity) {
+  if ([gravity isEqual:AVLayerVideoGravityResize]) return b;
+  if (![gravity isEqual:AVLayerVideoGravityResizeAspectFill]) return AVMakeRectWithAspectRatioInsideRect(film, b);
+  if (film.width <= 0 || film.height <= 0) return CGRectZero;
+  double k = MAX(b.size.width / film.width, b.size.height / film.height), w = film.width * k, h = film.height * k;
+  return CGRectMake(CGRectGetMidX(b) - w / 2, CGRectGetMidY(b) - h / 2, w, h);
 }
 
 @implementation AVPlayerLayer {
@@ -87,7 +96,7 @@ static ApxFilmScreen *seen(AVPlayerLayer *l) {  // what it shows, if somebody ma
 // For QuartzCore's clock: 0, nothing plays where somebody could see it; 1, something does; 2, and there is a new picture of it. A film is as
 // endless as an animation that repeats: nobody waits for it. One that has failed may go on at the next key picture, or when it is read again.
 int ApxFilmsState(unsigned render) {
-  int state = 0;
+  int state = ApxSampleLayersState(render);
   for (AVPlayerLayer *l in gShown.allObjects) {
     ApxFilmScreen *screen = seen(l);
     AVPlayerItem *item = l->_player.currentItem;
@@ -97,21 +106,13 @@ int ApxFilmsState(unsigned render) {
 }
 BOOL ApxFilmsLate(void) {  // a picture of the screen would not have the pictures of now
   for (AVPlayerLayer *l in gShown.allObjects) if ([seen(l) late:l->_player.currentItem._apxPlace]) return YES;
-  return NO;
+  return ApxSampleLayersLate();
 }
 BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
   for (AVPlayerLayer *l in gShown.allObjects) if (!l->_player.currentItem._apxRuns && seen(l).works) return YES;
-  return NO;
+  return ApxSampleLayersWork();
 }
-- (CGRect)videoRect {
-  if (!_film) return CGRectZero;
-  CGRect b = self.bounds;
-  if ([self.videoGravity isEqual:AVLayerVideoGravityResize]) return b;
-  if (![self.videoGravity isEqual:AVLayerVideoGravityResizeAspectFill]) return AVMakeRectWithAspectRatioInsideRect(_size, b);
-  if (_size.width <= 0 || _size.height <= 0) return CGRectZero;
-  double k = MAX(b.size.width / _size.width, b.size.height / _size.height), w = _size.width * k, h = _size.height * k;
-  return CGRectMake(CGRectGetMidX(b) - w / 2, CGRectGetMidY(b) - h / 2, w, h);
-}
+- (CGRect)videoRect { return _film ? ApxVideoRect(_size, self.bounds, self.videoGravity) : CGRectZero; }
 - (BOOL)_apxHasOwnContent { return _film != nil; }
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha {
   CGRect b = self.bounds, whole = self.videoRect, r = CGRectIntersection(whole, b);

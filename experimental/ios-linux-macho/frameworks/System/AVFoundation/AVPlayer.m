@@ -1,6 +1,7 @@
 // Players: time passes and everything that depends on it happens. The pictures are Film.m's; nothing is heard.
 #import "AVPlayer_Private.h"
 #import "Film.h"
+#import "TimeObserver.h"
 
 #define K(type, name) type const name = @ #name;
 NSErrorDomain const AVFoundationErrorDomain = @"AVFoundationErrorDomain";
@@ -19,49 +20,6 @@ K(AVPlayerRateDidChangeReason, AVPlayerRateDidChangeReasonSetRateCalled)
 K(AVPlayerRateDidChangeReason, AVPlayerRateDidChangeReasonSetRateFailed)
 K(AVPlayerRateDidChangeReason, AVPlayerRateDidChangeReasonAudioSessionInterrupted)
 K(AVPlayerRateDidChangeReason, AVPlayerRateDidChangeReasonAppBackgrounded)
-
-static const double NEAR = 1e-6;    // seconds: a timer that comes this much too early is on time
-static const double BETWEEN = 0.01;  // the least time between two events, whatever an app asks for
-
-// ---- Observers of time ----
-@interface ApxTimeObserver : NSObject {
- @package
-  __weak AVPlayer *_player;
-  dispatch_queue_t _queue;
-  void (^_periodic)(CMTime);
-  void (^_boundary)(void);
-  double _interval, _next;     // _next: the multiple of the interval that comes next; NAN when nobody has looked
-  NSArray<NSNumber *> *_times;
-  CMTime _time;                // what it is told next
-  int _pending, _removed;
-}
-@end
-@implementation ApxTimeObserver
-- (void)tell:(CMTime)time {
-  @synchronized(self) {
-    _time = time;
-    if (_removed || _pending) return;  // it has not finished with the last one, or not begun: then it gets this time
-    _pending = 1;
-  }
-  dispatch_async(_queue, ^{
-    BOOL removed;
-    CMTime now;
-    @synchronized(self) {
-      removed = self->_removed;
-      now = self->_time;
-    }
-    if (!removed && self->_periodic) self->_periodic(now);
-    else if (!removed) self->_boundary();
-    @synchronized(self) {
-      self->_pending = 0;
-    }
-  });
-}
-- (void)aimFrom:(double)place speed:(double)speed {
-  double n = place / _interval;
-  _next = (speed < 0 ? ceil(n - NEAR) - 1 : floor(n + NEAR) + 1) * _interval;
-}
-@end
 
 // All players that there are, by the numbers that the control command `media` gives them.
 @interface ApxPlayerPlace : NSObject {
@@ -273,7 +231,7 @@ static void enlist(AVPlayer *player) {
   for (ApxTimeObserver *o in [_observers copy]) {
     for (NSNumber *n in o->_times) {
       double t = n.doubleValue;
-      if (speed > 0 ? t > from + NEAR && t <= place + NEAR : t < from - NEAR && t >= place - NEAR) {
+      if (speed > 0 ? t > from + APX_NEAR && t <= place + APX_NEAR : t < from - APX_NEAR && t >= place - APX_NEAR) {
         [o tell:time];
         break;
       }
@@ -298,11 +256,11 @@ static void enlist(AVPlayer *player) {
     }
     for (NSNumber *n in o->_times) {
       double t = n.doubleValue;
-      if (speed > 0 ? t > _seen + NEAR && t < next : t < _seen - NEAR && t > next) next = t;
+      if (speed > 0 ? t > _seen + APX_NEAR && t < next : t < _seen - APX_NEAR && t > next) next = t;
     }
   }
   if (!isfinite(next)) return;
-  double wait = MAX(BETWEEN, (next - place) / speed + MAX(0, item->_started - apx_now()));
+  double wait = MAX(APX_BETWEEN, (next - place) / speed + MAX(0, item->_started - apx_now()));
   __weak AVPlayer *weak = self;
   _event = ApxAfter(wait, ^{ [weak _apxTick]; });
 }
@@ -315,13 +273,13 @@ static void enlist(AVPlayer *player) {
   CMTime time = item.currentTime;
   [self _apxPass];
   for (ApxTimeObserver *o in [_observers copy]) {
-    if (o->_periodic && (speed > 0 ? place >= o->_next - NEAR : place <= o->_next + NEAR)) {
+    if (o->_periodic && (speed > 0 ? place >= o->_next - APX_NEAR : place <= o->_next + APX_NEAR)) {
       [o tell:time];
       [o aimFrom:place speed:speed];
     }
   }
   double stop = item._apxStop;
-  if (speed > 0 ? place >= stop - NEAR : place <= stop + NEAR) [self _apxOver:item forward:speed > 0];
+  if (speed > 0 ? place >= stop - APX_NEAR : place <= stop + APX_NEAR) [self _apxOver:item forward:speed > 0];
   else [self _apxPlan];
 }
 // UNDOCUMENTED: that the action comes before the notification. An app that starts again from there needs it that way.
@@ -403,7 +361,7 @@ static void enlist(AVPlayer *player) {
   else if (done) ApxOnMain(^{ done(NO); });
 }
 - (id)_apxObserver:(ApxTimeObserver *)o queue:(dispatch_queue_t)queue {
-  o->_player = self;
+  o->_owner = self;
   o->_queue = queue ?: dispatch_get_main_queue();
   o->_next = NAN;
   ApxOnMainNow(^{
@@ -417,29 +375,18 @@ static void enlist(AVPlayer *player) {
 }
 - (id)addPeriodicTimeObserverForInterval:(CMTime)interval queue:(dispatch_queue_t)queue usingBlock:(void (^)(CMTime))block {
   if (!block) [NSException raise:NSInvalidArgumentException format:@"*** -[AVPlayer addPeriodicTimeObserverForInterval:queue:usingBlock:]: invalid parameter not satisfying: block"];
-  ApxTimeObserver *o = [ApxTimeObserver new];
-  o->_periodic = [block copy];
-  double seconds = CMTIME_IS_NUMERIC(interval) ? CMTimeGetSeconds(interval) : INFINITY;
-  o->_interval = isfinite(seconds) ? MAX(seconds, BETWEEN) : 1e12;
-  return [self _apxObserver:o queue:queue];
+  return [self _apxObserver:[ApxTimeObserver every:interval call:block] queue:queue];
 }
 - (id)addBoundaryTimeObserverForTimes:(NSArray *)times queue:(dispatch_queue_t)queue usingBlock:(void (^)(void))block {
   if (!block || !times.count)
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVPlayer addBoundaryTimeObserverForTimes:queue:usingBlock:]: invalid parameter not satisfying: times.count > 0 && block"];
-  ApxTimeObserver *o = [ApxTimeObserver new];
-  o->_boundary = [block copy];
-  NSMutableArray *all = [NSMutableArray array];
-  for (NSValue *v in times) if (CMTIME_IS_NUMERIC(v.CMTimeValue)) [all addObject:@(CMTimeGetSeconds(v.CMTimeValue))];
-  o->_times = all;
-  return [self _apxObserver:o queue:queue];
+  return [self _apxObserver:[ApxTimeObserver at:times call:block] queue:queue];
 }
 - (void)removeTimeObserver:(id)observer {
   ApxTimeObserver *o = [observer isKindOfClass:ApxTimeObserver.class] ? observer : nil;
-  if (!o || (o->_player && o->_player != self))
+  if (!o || (o->_owner && o->_owner != self))
     [NSException raise:NSInvalidArgumentException format:@"An instance of AVPlayer cannot remove a time observer that was added by a different instance of AVPlayer."];
-  @synchronized(o) {
-    o->_removed = 1;
-  }
+  [o remove];
   ApxOnMainNow(^{
     [self->_observers removeObject:o];
     [self _apxPlan];

@@ -202,6 +202,17 @@ Boolean CMVideoFormatDescriptionMatchesImageBuffer(CMVideoFormatDescriptionRef d
          fd(d)->_size.height == (int32_t)CVPixelBufferGetHeight(b);
 }
 CMVideoDimensions CMVideoFormatDescriptionGetDimensions(CMVideoFormatDescriptionRef d) { return d ? fd(d)->_size : (CMVideoDimensions){0, 0}; }
+CGSize CMVideoFormatDescriptionGetPresentationDimensions(CMVideoFormatDescriptionRef f, Boolean aspect, Boolean clean) {
+  CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(f);
+  CGSize size = CGSizeMake(d.width, d.height);
+  NSDictionary *part = clean && f ? (__bridge NSDictionary *)CMFormatDescriptionGetExtension(f, kCVImageBufferCleanApertureKey) : nil;
+  double w = [part[(__bridge id)kCVImageBufferCleanApertureWidthKey] doubleValue], h = [part[(__bridge id)kCVImageBufferCleanApertureHeightKey] doubleValue];
+  if (w > 0 && h > 0) size = CGSizeMake(w, h);
+  NSDictionary *pixel = aspect && f ? (__bridge NSDictionary *)CMFormatDescriptionGetExtension(f, kCVImageBufferPixelAspectRatioKey) : nil;
+  double across = [pixel[(__bridge id)kCVImageBufferPixelAspectRatioHorizontalSpacingKey] doubleValue], down = [pixel[(__bridge id)kCVImageBufferPixelAspectRatioVerticalSpacingKey] doubleValue];
+  if (across > 0 && down > 0) size.width *= across / down;
+  return size;
+}
 
 // ---- Audio ----
 OSStatus CMAudioFormatDescriptionCreate(CFAllocatorRef a, const AudioStreamBasicDescription *sound, size_t layoutSize, const void *layout, size_t cookieSize, const void *cookie,
