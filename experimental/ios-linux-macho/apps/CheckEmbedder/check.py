@@ -45,7 +45,7 @@ def check(app):
     app.keep("view")
     app.cmd("type repeat")
     is_at(7 * 40 - 10, top + 20, (0, 0, 255))
-    app.expect(app.cmd("settle 3000") == "settled", "repeated identical frames did not settle")
+    app.expect(app.settle(3000) == "settled", "repeated identical frames did not settle")
     app.cmd("key backspace")
     is_at(7 * 40 - 10, top + 20, (255, 255, 255))
     # What it says of its screen, and only when someone listens.

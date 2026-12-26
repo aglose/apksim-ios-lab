@@ -270,7 +270,9 @@ The Objective-C checks need no Swift libraries.
   does not tell whether it used a cache or which DNS transport it used. The report uses `query` and `unknown`.
   Transfer reports take independent intervals on the connection's queue. They count bytes delivered to the app and
   bytes read or written at the stream boundary, including framing but excluding TLS overhead. Linux TCP_INFO supplies
-  packet counts, retransmitted bytes and round-trip times. Duplicate and out-of-order byte counts are unavailable
+  packet counts, retransmitted bytes and round-trip times. Some QEMU user-mode versions return only four bytes
+  for TCP_INFO. Those metrics then read zero. CheckSockets probes the host separately and checks the byte
+  counts after cancellation in both cases. Duplicate and out-of-order byte counts are unavailable
   and report zero. UDP counts one packet per datagram. There is no radio type on the simulated interfaces.
 - **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
   The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A

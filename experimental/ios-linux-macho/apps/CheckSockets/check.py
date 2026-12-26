@@ -29,6 +29,13 @@ def udp_echo(sock):
             return
 
 
+def tcp_info_size():
+    # Probe outside the runner. Some linux-user emulators handle every SOL_TCP
+    # option as one int, so TCP_INFO stops before the segment counters.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        return len(probe.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 256))
+
+
 udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 udp.bind(("127.0.0.1", 0))
 threading.Thread(target=udp_echo, args=(udp,), daemon=True).start()
@@ -39,6 +46,8 @@ port = net.serve(None, net.QuietTwo, ours.Socket)
 tls = net.serve(good, net.QuietTwo, ours.Socket)
 ENV = {"SOCKETS_UDP": str(udp.getsockname()[1]), "SOCKETS_PLAIN": f"ws://127.0.0.1:{port}", "SOCKETS_TLS": f"wss://localhost:{tls}",
        "SOCKETS_UNTRUSTED": f"wss://localhost:{net.serve(bad, net.QuietTwo, ours.Socket)}"}
+if sys.platform == "linux":
+    ENV["SOCKETS_TCP_INFO_SIZE"] = str(tcp_info_size())
 ARGS = ["--ios-ca-cert", str(ca)]
 EXITS, SECONDS = 0, 180
 

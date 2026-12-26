@@ -695,7 +695,13 @@ func streamChecks() async throws {
   expect(seen, [true, false], "viability from ready to cancellation")
   let stoppedReport = await collect(pending).aggregatePathReport
   expect(stoppedReport.receivedApplicationByteCount, 3, "counts survive cancellation")
-  expect(stoppedReport.receivedIPPacketCount > 0, true, "TCP socket stats survive close")
+  expect(stoppedReport.receivedTransportByteCount, 3, "TCP transport bytes survive close")
+  if env["SOCKETS_TCP_INFO_SIZE"] == "4" {
+    expect(stoppedReport.receivedIPPacketCount, 0, "four-byte TCP_INFO has no segment counts")
+    expect(stoppedReport.transportSmoothedRTT, 0, "four-byte TCP_INFO has no RTT")
+  } else {
+    expect(stoppedReport.receivedIPPacketCount > 0, true, "TCP socket stats survive close")
+  }
   listener.cancel()
 }
 
