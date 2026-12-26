@@ -207,6 +207,11 @@ It runs unencrypted arm64 device builds in Objective-C or Swift, with UIKit or S
   frame, their sockets stay open across the exec, and `$APKSIM_RESUME` names a file with the device's state, the data
   slot's lock and those sockets. The process id stays, so `docker run` and `serve` see no exit. The new process answers the
   `restart` line once it has drawn. `tests/control.py` holds pipelined lines, streams, tokens and the slot lock to that.
+- In `overlays/Network`, a UDP listener and its accepted connections share one `UDPPort` and its serial queue.
+  Only the port reads from the socket or closes it. Its table holds weak connections so idle peers can go away.
+  `CheckSockets` runs its UDP cases with `--no-network` on IPv4 and IPv6 loopback, including interleaved messages,
+  port reuse after cancellation, and replies after stopping the listener. TCP and UDP source binding uses the
+  same Darwin socket layer as other connections, including for the TCP hop to a configured proxy.
 - Everything missing goes through `apx_gap()`; a test app fails on any gap its `check.py` does not list. Do not stub a
   method silently.
 - Private methods of public classes start with `_apx`: an app's subclass or category with the same selector replaces them.

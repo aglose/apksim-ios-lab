@@ -27,9 +27,9 @@ static int nonblocking(int fd) {
 // `tune` sets the options that have to stand before the connection: the first packet says some of them.
 // Listeners default to localhost, so testing an app cannot expose a port to other machines.
 int apx_nw_socket(const char *host, int port, int listener, int datagram, int reuse, int version,
-                  void (*tune)(int fd, const void *context), const void *context, uint64_t *lookup) {
+                  const char *local, int local_port, void (*tune)(int fd, const void *context), const void *context, uint64_t *lookup) {
   struct addrinfo *list, hint = {.ai_socktype = datagram ? SOCK_DGRAM : SOCK_STREAM,
-                                .ai_family = version == 6 || (!version && strchr(host, ':')) ? AF_INET6 : AF_INET};
+                                .ai_family = version == 6 || (!version && (strchr(host, ':') || strchr(local, ':'))) ? AF_INET6 : AF_INET};
   char service[12];
   snprintf(service, sizeof service, "%d", port);
   uint64_t start = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
@@ -39,11 +39,28 @@ int apx_nw_socket(const char *host, int port, int listener, int datagram, int re
   for (struct addrinfo *a = list; a; a = a->ai_next) lookup[1]++;
   int fd = nonblocking(socket(list->ai_family, list->ai_socktype, 0));
   if (fd >= 0) {
-    if (reuse && setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse)) {
+    // Raw Darwin sockets default to 9216 bytes. Network advertises a full UDP payload.
+    int payload = list->ai_family == AF_INET6 ? 65527 : 65507;
+    if ((datagram && setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &payload, sizeof payload)) ||
+        (reuse && setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse))) {
       fd = failed(fd);
     } else {
       tune(fd, context);
-      int no = listener ? bind(fd, list->ai_addr, list->ai_addrlen) || listen(fd, SOMAXCONN)
+      if (*local) {
+        // Bind in the destination's family, also for a connection through a proxy.
+        struct addrinfo *source;
+        snprintf(service, sizeof service, "%d", local_port);
+        if (getaddrinfo(local, service, &hint, &source)) {
+          close(fd);
+          fd = -EADDRNOTAVAIL;
+        } else {
+          if (bind(fd, source->ai_addr, source->ai_addrlen)) fd = failed(fd);
+          freeaddrinfo(source);
+        }
+      }
+    }
+    if (fd >= 0) {
+      int no = listener ? bind(fd, list->ai_addr, list->ai_addrlen) || (!datagram && listen(fd, SOMAXCONN))
                         : connect(fd, list->ai_addr, list->ai_addrlen) && errno != EINPROGRESS;
       if (no) fd = failed(fd);
     }
@@ -113,11 +130,7 @@ int apx_nw_accept(int fd) {
   return nonblocking(accept(fd, NULL, NULL));
 }
 
-int apx_nw_address(int fd, int peer, char *host) {
-  struct sockaddr_storage s;
-  struct sockaddr *a = (struct sockaddr *)&s;
-  socklen_t n = sizeof s;
-  if (peer ? getpeername(fd, a, &n) : getsockname(fd, a, &n)) return -errno;
+static int endpoint(struct sockaddr *a, char *host) {
   if (a->sa_family == AF_INET6) {
     struct sockaddr_in6 *p = (struct sockaddr_in6 *)a;
     inet_ntop(AF_INET6, &p->sin6_addr, host, INET6_ADDRSTRLEN);
@@ -126,6 +139,29 @@ int apx_nw_address(int fd, int peer, char *host) {
   struct sockaddr_in *p = (struct sockaddr_in *)a;
   inet_ntop(AF_INET, &p->sin_addr, host, INET6_ADDRSTRLEN);
   return ntohs(p->sin_port);
+}
+
+int apx_nw_address(int fd, int peer, char *host) {
+  struct sockaddr_storage s;
+  struct sockaddr *a = (struct sockaddr *)&s;
+  socklen_t n = sizeof s;
+  if (peer ? getpeername(fd, a, &n) : getsockname(fd, a, &n)) return -errno;
+  return endpoint(a, host);
+}
+
+ssize_t apx_nw_recvfrom(int fd, void *bytes, size_t count, struct sockaddr_storage *peer, char *host, int *port) {
+  socklen_t len = sizeof *peer;
+  struct sockaddr *a = (struct sockaddr *)peer;
+  ssize_t n = recvfrom(fd, bytes, count, 0, a, &len);
+  if (n < 0) return -errno;
+  if (len > sizeof *peer || (a->sa_family != AF_INET && a->sa_family != AF_INET6)) return -EAFNOSUPPORT;
+  *port = endpoint(a, host);
+  return n;
+}
+
+ssize_t apx_nw_sendto(int fd, const void *bytes, size_t count, const struct sockaddr_storage *peer) {
+  ssize_t n = sendto(fd, bytes, count, 0, (const struct sockaddr *)peer, peer->ss_len);
+  return n < 0 ? -errno : n;
 }
 
 ssize_t apx_nw_write(int fd, const void *bytes, size_t count) {

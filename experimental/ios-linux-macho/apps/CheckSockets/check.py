@@ -59,7 +59,7 @@ def check(app):
     for what in "close 1002 b''", "close 1009 b''":  # from both of them
         app.expect(sum(w == what for _, w in seen) >= 2, f"only one {what}: {seen}")
     proxy, asked = net.proxy()
-    for name, args in ("flood", []), ("offline", ["--no-network"]), ("proxy", ["--ios-net-proxy", f"127.0.0.1:{proxy}"]):
+    for name, args in ("udp", ["--no-network"]), ("flood", []), ("offline", ["--no-network"]), ("proxy", ["--ios-net-proxy", f"127.0.0.1:{proxy}"]):
         other = App(app.ipa, name, [*ARGS, *args], env={**ENV, "SOCKETS_ONLY": name}, exits=True)
         try:
             other.wait_exit(0, 100)

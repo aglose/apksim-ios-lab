@@ -471,6 +471,114 @@ func framingChecks() async throws {
   expect(await collect(later).aggregatePathReport.sentApplicationByteCount, 0, "independent interval")
 }
 
+// The listening socket must route replies and further datagrams by sender, even when the app
+// takes the first message later. Keep one peer alive while its sibling and the listener stop.
+func datagramListener(_ host: NWEndpoint.Host) async throws {
+  let queue = DispatchQueue(label: "datagram listener")
+  let p = NWParameters.udp
+  p.requiredLocalEndpoint = .hostPort(host: host, port: .any)
+  (p.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.shouldCalculateReceiveTime = true
+  let server = try NWListener(using: p)
+  let (states, state) = AsyncStream<NWListener.State>.makeStream()
+  let (arrivals, accepted) = AsyncStream<NWConnection>.makeStream()
+  var events = states.makeAsyncIterator(), peers = arrivals.makeAsyncIterator()
+  server.newConnectionLimit = 2
+  server.stateUpdateHandler = { state.yield($0) }
+  server.newConnectionHandler = { accepted.yield($0) }
+  server.start(queue: queue)
+  defer { server.cancel() }
+  expect(await events.next(), .ready, "UDP listener ready on \(host)")
+  guard let port = server.port else { return }
+  let bound = NWParameters.udp
+  let source: NWEndpoint.Host = host == "127.0.0.1" ? "127.0.0.2" : "::1"
+  bound.requiredLocalEndpoint = .hostPort(host: source, port: .any)
+  let a = NWConnection(host: host, port: port, using: bound)
+  let b = NWConnection(host: host, port: port, using: .udp)
+  a.start(queue: queue)
+  b.start(queue: queue)
+  defer { a.cancel(); b.cancel() }
+  a.send(content: Data(), completion: .idempotent)
+  a.send(content: Data([2]), completion: .idempotent)
+  guard let first = await peers.next() else { return }
+  b.send(content: Data([3]), completion: .idempotent)
+  guard let second = await peers.next() else { return }
+  let report = first.startDataTransferReport()
+  first.start(queue: queue)
+  second.start(queue: queue)
+  defer { first.cancel(); second.cancel() }
+  func read(_ c: NWConnection, _ want: Data, inbound: Bool = true) async {
+    let payload: Data? = await withCheckedContinuation { done in
+      c.receiveMessage { data, context, complete, error in
+        expect(context?.protocolMetadata(definition: NWProtocolUDP.definition) is NWProtocolUDP.Metadata, true, "datagram metadata")
+        if inbound {
+          let ip = context?.protocolMetadata(definition: NWProtocolIP.definition) as? NWProtocolIP.Metadata
+          expect((ip?.receiveTime ?? 0) > 0, true, "datagram arrival time")
+        }
+        done.resume(returning: complete && error == nil ? data : nil)
+      }
+    }
+    expect(payload, want, "UDP message from \(c.endpoint)")
+  }
+  await read(second, Data([3]))
+  await read(first, Data())
+  await read(first, Data([2]))
+  expect(first.endpoint, a.currentPath?.localEndpoint, "sender A")
+  if case .hostPort(let address, _) = first.endpoint { expect(address, source, "bound UDP source") }
+  expect(second.endpoint, b.currentPath?.localEndpoint, "sender B")
+  expect(first.currentPath?.remoteEndpoint, first.endpoint, "accepted remote endpoint")
+  expect(first.currentPath?.localEndpoint, a.currentPath?.remoteEndpoint, "listener port")
+  expect(server.newConnectionLimit, 0, "only new peers consume the limit")
+  first.send(content: Data([4]), completion: .idempotent)
+  second.send(content: Data(), completion: .idempotent)
+  await read(b, Data(), inbound: false)
+  await read(a, Data([4]), inbound: false)
+  let path = await collect(report).aggregatePathReport
+  expect(path.receivedIPPacketCount, 2, "separate UDP peer counters")
+  expect(path.sentIPPacketCount, 1, "UDP reply counter")
+  func send(_ c: NWConnection, _ data: Data?, _ context: NWConnection.ContentContext, complete: Bool) async -> NWError? {
+    await withCheckedContinuation { done in
+      c.send(content: data, contentContext: context, isComplete: complete,
+             completion: .contentProcessed { done.resume(returning: $0) })
+    }
+  }
+  let left = NWConnection.ContentContext(identifier: "left")
+  let right = NWConnection.ContentContext(identifier: "right")
+  let large = Data(repeating: 42, count: 32768)
+  let grouped = first.startDataTransferReport()
+  expect(await send(first, large, left, complete: false), nil, "buffer first fragment")
+  expect(await send(first, Data([8]), right, complete: false), nil, "interleaved fragment")
+  expect(await send(first, Data([9]), right, complete: true), nil, "finish second message first")
+  await read(a, Data([8, 9]), inbound: false)
+  expect(await send(first, nil, left, complete: true), nil, "nil ends a datagram")
+  await read(a, large, inbound: false)
+  let traffic = await collect(grouped).aggregatePathReport
+  expect(traffic.sentIPPacketCount, 2, "count complete datagrams, not fragments")
+  expect(traffic.sentApplicationByteCount, 32770, "all fragment bytes")
+  let oversized = Data(repeating: 0, count: a.maximumDatagramSize + 1)
+  expect(await send(a, oversized, .defaultMessage, complete: true), .posix(.EMSGSIZE), "reject oversized datagram")
+  expect(await send(a, large, .defaultMessage, complete: true), nil, "send after oversized datagram")
+  await read(first, large)
+  let (cancelled, sink) = AsyncStream<NWError?>.makeStream()
+  var pending = cancelled.makeAsyncIterator()
+  first.receiveMessage { _, _, _, error in sink.yield(error) }
+  first.forceCancel()
+  expect(await pending.next() ?? nil, .posix(.ECANCELED), "pending receive cancelled")
+  server.newConnectionLimit = 1
+  a.send(content: Data([7]), completion: .idempotent)
+  guard let replacement = await peers.next() else { return }
+  replacement.start(queue: queue)
+  await read(replacement, Data([7]))
+  expect(replacement !== first && replacement.endpoint == first.endpoint, true, "new flow after cancellation")
+  expect(server.newConnectionLimit, 0, "replacement consumes the new slot")
+  replacement.cancel()
+  server.cancel()
+  expect(await events.next(), .cancelled, "UDP listener stopped")
+  b.send(content: Data([5]), completion: .idempotent)
+  await read(second, Data([5]))
+  second.send(content: Data([6]), completion: .idempotent)
+  await read(b, Data([6]), inbound: false)
+}
+
 func datagramChecks() async {
   let port = NWEndpoint.Port(rawValue: UInt16(env["SOCKETS_UDP"]!)!)!
   let client = NWConnection(host: "127.0.0.1", port: port, using: .udp)
@@ -542,6 +650,21 @@ func streamChecks() async throws {
     listener.stateUpdateHandler = { if case .ready = $0 { done.resume(returning: listener.port!) } }
     listener.start(queue: queue)
   }
+  p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
+  let conflict = NWConnection(host: "127.0.0.1", port: port, using: p)
+  let failed: Bool = await withCheckedContinuation { done in
+    conflict.stateUpdateHandler = { state in
+      switch state {
+      case .failed(let e): done.resume(returning: e == .posix(.EADDRINUSE))
+      case .ready, .waiting: done.resume(returning: false)
+      default: break
+      }
+    }
+    conflict.start(queue: queue)
+  }
+  expect(failed, true, "required source port already in use")
+  conflict.cancel()
+  p.requiredLocalEndpoint = .hostPort(host: "127.0.0.2", port: .any)
   let client = NWConnection(host: "127.0.0.1", port: port, using: p)
   let (events, sink) = AsyncStream<Bool>.makeStream()
   client.viabilityUpdateHandler = { sink.yield($0) }
@@ -553,6 +676,9 @@ func streamChecks() async throws {
   let started: NWConnection.EstablishmentReport? = await withCheckedContinuation { done in
     client.requestEstablishmentReport(queue: queue) { done.resume(returning: $0) }
     client.start(queue: queue)
+  }
+  if case .hostPort(let source, _) = client.currentPath?.localEndpoint {
+    expect(source, "127.0.0.2", "bound TCP source")
   }
   expect(started?.previousAttemptCount, 0, "first attempt")
   expect(started?.resolutions.count, 0, "numeric host needs no DNS")
@@ -577,6 +703,9 @@ setvbuf(stdout, nil, _IOLBF, 0)
 Task {
   do {
     switch only {
+    case "udp":
+      try await datagramListener("127.0.0.1")
+      try await datagramListener("::1")
     case "offline": expect(await received({ let t = URLSession.shared.webSocketTask(with: url(plain, "/echo")); t.resume(); return t }()), "NSURLErrorDomain -1009", "offline")
     case "proxy":
       await secureSessions()

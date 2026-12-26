@@ -4,7 +4,7 @@ import Darwin
 
 @_silgen_name("apx_nw_socket")
 private func nwSocket(_ host: UnsafePointer<CChar>, _ port: Int32, _ listener: Int32, _ datagram: Int32,
-                      _ reuse: Int32, _ version: Int32,
+                      _ reuse: Int32, _ version: Int32, _ local: UnsafePointer<CChar>, _ localPort: Int32,
                       _ tune: @convention(c) (Int32, UnsafeRawPointer) -> Void, _ context: UnsafeRawPointer, _ lookup: UnsafeMutablePointer<UInt64>) -> Int32
 @_silgen_name("apx_nw_proxy_configured") private func proxyConfigured() -> Int32
 @_silgen_name("apx_nw_proxy") private func nwProxy(_ to: UnsafePointer<CChar>, _ host: UnsafeMutablePointer<CChar>, _ capacity: Int) -> Int32
@@ -68,10 +68,25 @@ extension NWEndpoint {
         }
         let name = host.debugDescription
         guard !name.isEmpty && !name.utf8.contains(0) else { return -EINVAL }
+        var localName = "", localPort: Int32 = 0
+        if !listener, let local = p.requiredLocalEndpoint {
+            guard case .hostPort(let address, let bound) = local else {
+                networkGap("Network: non-IP endpoints")
+                return -ENOTSUP
+            }
+            guard address.interface == nil || address.interface == route else { return -ENETUNREACH }
+            if case .name = address, p.requiresDNSSECValidation {
+                networkGap("Network: DNSSEC validation")
+                return -ENOTSUP
+            }
+            localName = address.debugDescription
+            guard !localName.isEmpty && !localName.utf8.contains(0) else { return -EINVAL }
+            localPort = Int32(bound.rawValue)
+        }
         func socket(_ host: UnsafePointer<CChar>, _ port: Int32, listener: Bool = false, datagram: Bool = false, reuse: Bool = false, version: Int32 = 0) -> Int32 {
             var lookup: [UInt64] = [0, 0]
             let result = withExtendedLifetime(p) {
-                nwSocket(host, port, listener ? 1 : 0, datagram ? 1 : 0, reuse ? 1 : 0, version, { fd, p in
+                nwSocket(host, port, listener ? 1 : 0, datagram ? 1 : 0, reuse ? 1 : 0, version, localName, localPort, { fd, p in
                     Unmanaged<NWParameters>.fromOpaque(p).takeUnretainedValue().tune(fd)
                 }, Unmanaged.passUnretained(p).toOpaque(), &lookup)
             }
@@ -85,7 +100,7 @@ extension NWEndpoint {
             let to = nwProxy(name, &at, at.count)
             if to != 0 {
                 tunnel.pointee = true
-                return to < 0 ? to : socket(at, to)
+                return to < 0 ? to : socket(at, to, reuse: p.allowLocalEndpointReuse)
             }
         }
         return socket(name, Int32(port.rawValue), listener: listener, datagram: p.datagram, reuse: p.allowLocalEndpointReuse,
@@ -147,7 +162,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     // Only io touches the socket and pending operations. Never block a dispatch thread waiting for
     // bytes: arm a source on EAGAIN, and cancel it when there are no more requests.
-    private let io = DispatchQueue(label: "Network.connection")
+    private let io: DispatchQueue
+    private var datagrams: (port: UDPPort, inbox: UDPInbox)?
     private var fd: Int32 = -1
     private var reader: DispatchSourceRead?
     private var writer: DispatchSourceWrite?
@@ -162,7 +178,17 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     public init(to endpoint: NWEndpoint, using parameters: NWParameters) {
         self.endpoint = endpoint
         self.parameters = parameters.copy()
-        io.setSpecific(key: Self.onIO, value: ObjectIdentifier(self))
+        io = DispatchQueue(label: "Network.connection")
+        io.setSpecific(key: Self.onIO, value: ObjectIdentifier(io))
+    }
+    init(datagrams: UDPPort, inbox: UDPInbox, peer: NWEndpoint, using parameters: NWParameters) {
+        endpoint = peer
+        self.parameters = parameters.copy()
+        self.datagrams = (datagrams, inbox)
+        io = datagrams.io
+        fd = datagrams.fd
+        inbound = true
+        io.setSpecific(key: Self.onIO, value: ObjectIdentifier(io))
     }
     public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using parameters: NWParameters) {
         self.init(to: .hostPort(host: host, port: port), using: parameters)
@@ -502,14 +528,15 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         return n
     }
     private func rawWrite(_ from: UnsafeRawPointer?, _ count: Int) -> Int {
+        if let datagrams { return datagrams.inbox.send(fd, from, count) }
         guard let tls, count > 0 else { return nwWrite(fd, from, count) }
         let n = tlsSend(tls, from, count)
         return n == -1 ? -Int(EAGAIN) : n < 0 ? -Int(EPIPE) : n
     }
 
     private func ready() {
-        if inbound { parameters.tune(fd) }
-        let path = NWPath(online: true, local: .address(fd, peer: false), remote: .address(fd, peer: true))
+        if inbound && datagrams == nil { parameters.tune(fd) }
+        let path = NWPath(online: true, local: .address(fd, peer: false), remote: datagrams == nil ? .address(fd, peer: true) : endpoint)
         let end = networkTime()
         if let framer {
             recordHandshake(framer.options.definition, since: phase, until: end)
@@ -595,10 +622,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 contentContext.antecedent != nil || contentContext.protocolMetadata.contains(where: { $0 !== metadata && !($0 is NWProtocolUDP.Metadata) && !(($0 as? NWProtocolIP.Metadata)?.isPlain ?? false) }) {
                 networkGap("Network: send scheduling and protocol metadata")
             }
-            if self.parameters.datagram && !isComplete {
-                networkGap("Network: fragmented UDP messages")
-                self.sent(completion, .posix(.ENOTSUP))
-                return
+            if self.parameters.datagram {
+                return self.sendDatagram(content, context: contentContext, complete: isComplete, completion: completion)
             }
             if self.parameters.webSocket != nil {
                 if let socket = self.socket { socket.send(content, metadata, complete: isComplete, completion) }
@@ -614,6 +639,24 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                                             isComplete: Bool = true, completion: SendCompletion) {
         send(content: content.map { Data($0) }, contentContext: contentContext, isComplete: isComplete, completion: completion)
     }
+    // Keep the context alive until its final fragment. The identifier is a label, not a unique key.
+    private var fragments: [ObjectIdentifier: (ContentContext, Data)] = [:]
+    private func sendDatagram(_ content: Data?, context: ContentContext, complete: Bool, completion: SendCompletion) {
+        let key = ObjectIdentifier(context)
+        var partial = fragments.removeValue(forKey: key)?.1
+        let limit = currentPath == nil ? 65527 : maximumDatagramSize
+        guard (content?.count ?? 0) <= limit - (partial?.count ?? 0) else { return sent(completion, .posix(.EMSGSIZE)) }
+        if let content { partial?.append(content) }
+        let data = partial ?? content ?? Data()
+        if !complete {
+            // UNDOCUMENTED: acknowledge on buffering, so the sender can supply the rest from its callback.
+            guard fragments.count < 64 else { return sent(completion, .posix(.ENOBUFS)) }
+            fragments[key] = (context, data)
+            return sent(completion, nil)
+        }
+        writes.append(Write(data: data, final: false, completion: completion))
+        writePending()
+    }
     private var early: [() -> Void] = []  // messages waiting for the protocol handshake
     private func writePending() {
         guard streaming, fd >= 0 else { return }
@@ -624,6 +667,11 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             }
             if n == -Int(EINTR) { continue }
             if n == -Int(EAGAIN) { watchWrite(); return }
+            if n == -Int(EMSGSIZE) && parameters.datagram {
+                writes.removeFirst()
+                sent(w.completion, .posix(.EMSGSIZE))
+                continue
+            }
             if n < 0 { fail(NWError(Int32(-n))); return }
             counters.value.written &+= UInt64(n)
             if parameters.datagram { counters.value.packetsOut &+= 1 }
@@ -679,6 +727,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             self.readPending()
         }
     }
+    func datagramReady() { readPending() }
+    func datagramFailed(_ error: NWError) { fail(error) }
     private func readPending() {
         guard state == .ready else { return }
         if framer != nil { return readFrames() }
@@ -690,7 +740,18 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 queue?.async { r.handler(nil, nil, false, .posix(.EINVAL)) }
                 continue
             }
-            if !eof {
+            var arrival: UInt64?
+            if let datagrams {
+                guard let (packet, time) = datagrams.inbox.take() else {
+                    hold = self  // keep the connection alive through the pending receive
+                    return
+                }
+                hold = nil
+                arrival = time
+                counters.value.read &+= UInt64(packet.count)
+                counters.value.packetsIn &+= 1
+                r.data = packet.prefix(r.maxBytes)
+            } else if !eof {
                 if left == 0 { return later(NWConnection.readPending) }
                 left -= 1
                 var bytes = [UInt8](repeating: 0, count: min(65536, r.maxBytes - r.data.count))
@@ -715,7 +776,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             var context: ContentContext = eof ? .finalMessage : .defaultMessage
             if parameters.datagram {  // UNDOCUMENTED: that each has them
                 let ip = NWProtocolIP.Metadata()
-                if parameters.ip?.shouldCalculateReceiveTime == true { ip.receiveTime = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
+                if parameters.ip?.shouldCalculateReceiveTime == true { ip.receiveTime = arrival ?? clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
                 context = ContentContext(identifier: "Datagram", metadata: [ip, NWProtocolUDP.Metadata()])
             }
             let data = eof && r.data.isEmpty ? nil : r.data
@@ -741,7 +802,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     /// The socket stays while `use` runs, which must not wait for the connection's queue.
     func withSocket<T>(_ use: (Int32) -> T) -> T? {
         guard state == .ready else { return nil }
-        return DispatchQueue.getSpecific(key: Self.onIO) == ObjectIdentifier(self) ? use(fd) : io.sync { fd >= 0 ? use(fd) : nil }
+        return DispatchQueue.getSpecific(key: Self.onIO) == ObjectIdentifier(io) ? use(fd) : io.sync { fd >= 0 ? use(fd) : nil }
     }
     private static let onIO = DispatchSpecificKey<ObjectIdentifier>()
 
@@ -759,7 +820,11 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         streaming = false
         tlsClose(tls)
         tls = nil
-        if fd >= 0 {
+        if let datagrams {
+            datagrams.port.remove(endpoint, datagrams.inbox)
+            self.datagrams = nil
+            fd = -1
+        } else if fd >= 0 {
             if securing { _ = shutdown(fd, SHUT_RDWR) } else { _ = close(fd) }  // who negotiates closes it
             fd = -1
         }
@@ -767,6 +832,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     deinit { disconnect() }
     private func finish(_ error: NWError) {
         terminal = error
+        fragments.removeAll()
+        datagrams?.inbox.connection = nil
         completeRequests()
         if fd >= 0 && !parameters.datagram { counters.value.sampleTCP(fd) }
         disconnect()
@@ -798,7 +865,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private func cancel(immediate: Bool) {
         io.async {
             guard self.state != .cancelled else { return }
-            if immediate && self.fd >= 0 { _ = shutdown(self.fd, SHUT_RDWR) }
+            if immediate && self.datagrams == nil && self.fd >= 0 { _ = shutdown(self.fd, SHUT_RDWR) }
             self.finish(.posix(.ECANCELED))
             self.update(.cancelled)
             self.stateUpdateHandler = nil

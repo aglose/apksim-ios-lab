@@ -249,13 +249,19 @@ The Objective-C checks need no Swift libraries.
   key agreement with HKDF and X9.63, AES key wrap and HPKE, against the vectors of RFC 3394, 5869, 5903, 6979, 7748, 9180 and 9500, and
   damaged keys. There is no Secure Enclave: `isAvailable` is false and making a key there throws, with an error that is a guess, as are
   the errors for points beside a curve. ML-KEM, ML-DSA and X-Wing are not there. This is a test process with no key isolation.
-- **Network** has path monitoring, TCP connections (with TLS as a client), listeners and connected UDP. CheckNW sends data both ways
+- **Network** has path monitoring, TCP and UDP clients and listeners, and client TLS. CheckNW sends data both ways
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
+  TCP and UDP clients can bind a source address and port with `requiredLocalEndpoint`. Port zero lets the system choose.
+  A UDP listener hands the first datagram from each sender to a new connection. Further packets from that address and port
+  go to the same connection until it closes. Cancelling the listener stops new arrivals while accepted peers can still
+  exchange messages. The runner keeps up to 256 peers per port and queues up to 64 datagrams or 256 KiB per peer,
+  dropping new packets on overflow. To send one datagram in pieces, reuse the same content context and set
+  `isComplete` on the last piece. The runner buffers up to 64 unfinished messages per connection.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
   an idle connection is up to the caller. CheckSockets exercises batched sends, discontiguous receives, finite listener limits
   and a custom framer over TCP. One framer can run above a stream, including a TLS client. It can defer readiness, schedule a
   wakeup and deliver messages with metadata across multiple reads. The runner limits a pending frame and the bytes queued for
-  delivery to 16 MiB each. Stacking application protocols, TLS listeners, DTLS and UDP listeners are refused, each with a gap.
+  delivery to 16 MiB each. Stacking application protocols, TLS listeners and DTLS are refused, each with a gap.
   Bonjour TXT records preserve binary values and distinguish absent keys, keys without values and keys with empty values. An
   `NWConnection` over TCP asks the proxy of `--ios-net-proxy` for a tunnel (`CONNECT`, names are left to the proxy), unless it goes to this device or to a
   Bonjour service; one over UDP and the app's own sockets do not. TCP, UDP, IP and TLS have their `definition`, options and metadata

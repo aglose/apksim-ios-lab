@@ -116,11 +116,6 @@ public final class NWParameters: CustomDebugStringConvertible, @unchecked Sendab
             networkGap("Network: application protocols")
             return false
         }
-        if listener && datagram { networkGap("Network: UDP listeners"); return false }
-        if !listener && requiredLocalEndpoint != nil {
-            networkGap("Network: binding outgoing connections to a local endpoint")
-            return false
-        }
         return true
     }
 }
