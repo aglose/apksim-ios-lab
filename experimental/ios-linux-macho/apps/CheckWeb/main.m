@@ -564,6 +564,12 @@ static void check_rest(void) {
   CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 150); }, 10));
   w.view.pageZoom = 1.0;
   CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 300); }, 10));
+  // scrollView.zoomScale in step with the page
+  w.view.scrollView.zoomScale = 2.0;
+  CHECK(w.view.scrollView.zoomScale == 2.0);
+  CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 150); }, 10));
+  w.view.scrollView.zoomScale = 1.0;
+  CHECK(until_true(^{ return (BOOL)([[w run:@"Math.round(window.innerWidth)"] intValue] == 300); }, 10));
   // Content rule list: CSS hiding and request blocking
   __block WKContentRuleList *ruleList = nil;
   done = NO;

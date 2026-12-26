@@ -40,7 +40,7 @@ data store, cookies, what sites keep), `WebRequests.m` (the network), `WebPage.m
 - **App schemes** go to the handlers of the view that asked. **Files**: only what is in the app's bundle or data, whatever folder `allowingReadAccessToURL:` names, and of that only this folder.
 - **Frames**: one that is `ASSUMED` is told as not the main frame, with an empty origin.
 - **Safari's pages** have a store of their own in memory: the app's web views do not see their cookies, and they do not outlive the app.
-- **Not there yet**: pinch-to-zoom in step with `scrollView`, `mediaType`.
+- **Not there yet**: `mediaType`, safe area, 980-point default viewport, and Capacitor/Cordova apps.
 
 ## Why the plugin has its own C library
 

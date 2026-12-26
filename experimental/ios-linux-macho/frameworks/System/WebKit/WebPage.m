@@ -123,7 +123,7 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   apxweb_put_u32(&o, opener && opener->_engine == _engine ? opener->_number : 0);
   [_engine send:o];
   [self changed];
-  if (view.pageZoom != 1) [self zoomChanged];
+  if (view.pageZoom != 1 || view.scrollView.zoomScale != 1) [self zoomChanged];
   [self scriptsChanged];
   [self filtersChanged];
   [self handlersChanged];
@@ -175,7 +175,8 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
 }
 - (void)zoomChanged {
   if (!_number) return;
-  CGFloat zoom = _view.pageZoom;
+  CGFloat s = _view.scrollView ? _view.scrollView.zoomScale : 1.0;
+  CGFloat zoom = _view.pageZoom * (isfinite(s) && s > 0 ? s : 1.0);
   if (!isfinite(zoom) || zoom <= 0.05 || zoom >= 20) return;
   [self _apxSend:APXWEB_ZOOM with:^(ApxWebOut *o) { apxweb_put_f64(o, zoom); }];
 }
@@ -1055,6 +1056,46 @@ static void picture_over(void *keep) { apx_web_picture_done(keep); }
 
 @implementation APXWebScrollView {
   BOOL _syncing;
+  CGFloat _webZoom;
+  CGFloat _pinchStart;
+  UIPinchGestureRecognizer *_webPinch;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    _webZoom = 1.0;
+    self.minimumZoomScale = 1.0;
+    self.maximumZoomScale = 5.0;
+    _webPinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(_apxWebPinch:)];
+    [self addGestureRecognizer:_webPinch];
+  }
+  return self;
+}
+- (CGFloat)zoomScale { return _webZoom > 0 ? _webZoom : 1.0; }
+- (void)setZoomScale:(CGFloat)scale { [self setZoomScale:scale animated:NO]; }
+- (void)setZoomScale:(CGFloat)scale animated:(BOOL)animated {
+  (void)animated;
+  if (!isfinite(scale) || scale <= 0) return;
+  CGFloat lo = self.minimumZoomScale > 0 ? self.minimumZoomScale : 1.0;
+  CGFloat hi = self.maximumZoomScale >= lo ? self.maximumZoomScale : lo;
+  CGFloat clamped = fmin(hi, fmax(lo, scale));
+  if (fabs(clamped - _webZoom) < 1e-4) return;
+  _webZoom = clamped;
+  [_page zoomChanged];
+  id<UIScrollViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(scrollViewDidZoom:)]) [d scrollViewDidZoom:self];
+}
+- (void)_apxWebPinch:(UIPinchGestureRecognizer *)g {
+  if (g.state == UIGestureRecognizerStateBegan) {
+    _pinchStart = self.zoomScale;
+    id<UIScrollViewDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(scrollViewWillBeginZooming:withView:)]) [d scrollViewWillBeginZooming:self withView:_page.surface];
+  } else if (g.state == UIGestureRecognizerStateChanged) {
+    if (isfinite(g.scale) && g.scale > 0) [self setZoomScale:_pinchStart * g.scale animated:NO];
+  } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
+    id<UIScrollViewDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(scrollViewDidEndZooming:withView:atScale:)])
+      [d scrollViewDidEndZooming:self withView:_page.surface atScale:self.zoomScale];
+  }
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
   if (g == self.panGestureRecognizer) return NO;  // touches go to the page first; unused ones scroll via APXWEB_TOUCH_UNUSED
