@@ -110,9 +110,10 @@ Objective-C, and the unit of the clock that timers use.
   directives for Apple's linker, two functions for Mac programs, and two of the crash reporter. `apps/CheckSwift*` are
   programs that assert what the language does: its library, Objective-C classes used from Swift and the other way round, concurrency with
   the main actor on the main run loop, a program with an asynchronous `main`, and frameworks, one of them with library evolution.
-  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 647 pass, 9 fail and
+  `tests/swift_suite.py` runs the Swift project's own tests of its library, its runtime and concurrency: 652 pass, 4 fail and
   33 do not compile here (most need the project's own helper modules or a compiler for development) for reasons that `tests/swift_suite.txt`
   gives, and the others need another system or tools of the compiler. What the list does not have, or has otherwise, fails the run.
+  The compiler, linker and test bundle all target iOS 26 so Swift's runtime version checks agree with the compiler.
 - **Combine** is ours (`swift/Combine`), written from Apple's documentation, as its sources were never open. Apps are linked with the names
   in it, so `swift/Combine/names.txt` has them all, as the documentation gives them for its links, and `swift/check_abi.py` compares.
   Where the documentation leaves open what happens, the code says `UNDOCUMENTED:` and what it does. What lies between Combine and other
@@ -127,8 +128,12 @@ Objective-C, and the unit of the clock that timers use.
   hidden; the runner maps them from the file, so that only what an app reads takes memory. All are fetched as releases with their SHA-256 and keep their licences; none is in this repository.
   `swift/Foundation/names.txt` has the names that apps were seen to import, for `swift/check_abi.py`: all are there.
   `apps/CheckSwiftFoundation` compares with what the documentation says, and `tests/foundation_suite.py` runs swift-foundation's own tests:
-  1,176 pass, 13 fail, and 215 tests and 14 files do not build for reasons that `tests/foundation_suite.txt` gives, most of them being about
-  what the module has only for itself. An app without Swift loads none of it: its Foundation is `frameworks/Foundation`, whose dates and numbers do not come from this ICU.
+  1,219 pass, 9 fail, and 196 tests and 11 files are left out for reasons that `tests/foundation_suite.txt` gives, most of them being about
+  what the module has only for itself. The test host builds in the Foundation package to use the package's path, formatter and
+  numeric conversion code. The public module keeps the same API. An app without Swift uses `frameworks/Foundation`, whose
+  dates and numbers do not come from this ICU. CheckFoundation covers ISO-2022-JP and NeXTSTEP conversion. Short ASCII
+  strings use a heap object here. A bounded table of weak references lets Swift recover that object when bridging an inline
+  value back to NSString. A collision can evict the reference, in which case the bridge makes a new object with the same bytes.
 - **SwiftUI** is ours too (`swift/SwiftUI`), from Apple's documentation, and is loaded only for apps that link it. `swift/swiftui-names.txt`
   has the names that apps import. What is not implemented yet has a declaration in `swift/SwiftUI/Surface`: a type keeps what it is given,
   a function says `gap: SwiftUI NAME` and leaves the view as it is or, where it has to give a value, ends the app with that message.
@@ -247,7 +252,11 @@ The Objective-C checks need no Swift libraries.
 - **Network** has path monitoring, TCP connections (with TLS as a client), listeners and connected UDP. CheckNW sends data both ways
   on loopback. Listeners default to loopback. Lookup uses the first IPv4 address unless IPv6 is selected.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
-  an idle connection is up to the caller. A listener with TLS, DTLS, protocol framers and UDP listeners are refused, each with a gap. An
+  an idle connection is up to the caller. CheckSockets exercises batched sends, discontiguous receives, finite listener limits
+  and a custom framer over TCP. One framer can run above a stream, including a TLS client. It can defer readiness, schedule a
+  wakeup and deliver messages with metadata across multiple reads. The runner limits a pending frame and the bytes queued for
+  delivery to 16 MiB each. Stacking application protocols, TLS listeners, DTLS and UDP listeners are refused, each with a gap.
+  Bonjour TXT records preserve binary values and distinguish absent keys, keys without values and keys with empty values. An
   `NWConnection` over TCP asks the proxy of `--ios-net-proxy` for a tunnel (`CONNECT`, names are left to the proxy), unless it goes to this device or to a
   Bonjour service; one over UDP and the app's own sockets do not. TCP, UDP, IP and TLS have their `definition`, options and metadata
   (buffers of a TCP connection, time of arrival of a datagram); TLS has no `sec_protocol` options, and there is no QUIC. UNDOCUMENTED: that a refused tunnel is ECONNREFUSED.
@@ -413,8 +422,8 @@ SWIFT=build/swift/from/toolchain/usr tests/native/run.sh  # SwiftUI's kernel on 
 python3 tests/headers.py              # after `build.py frameworks`: every declared method is there, private ones say `_apx`,
                                       # and each header compiles alone
 ```
-The symbol audit returns a nonzero status for new differences. The Network audit found 101 missing names among 483 documented
-Swift symbols, including protocol framers and connection options. This measures a wider API surface than the apps exercise.
+The symbol audit returns a nonzero status for new differences. The Network audit found 27 missing names among 515 documented
+Swift symbols, including QUIC, Wi-Fi Aware and connection reports. This measures a wider API surface than the apps exercise.
 All six Xcode builds of CheckNW pass. The separate SwiftUI import check resolved all 3,470 names used by the fixtures.
 
 On x86_64 the host is cross-compiled and needs `APKSIM_ARM64_SYSROOT`, a copy of the `dev` stage's `/usr`. Everything runs

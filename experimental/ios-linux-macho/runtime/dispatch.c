@@ -1476,7 +1476,9 @@ void apx_dispatch_init(void) {
   for (int i = 0; i < 2; i++) {
     // SYMBOLS-BEGIN: "_OBJC_CLASS_$_OS_dispatch_data" and, of the frameworks, "_OBJC_CLASS_$_OS_dispatch_io"
     // SYMBOLS-END
-    ObjcClass *c = objc_allocateClassPair(data ? data : root, i ? "OS_dispatch_data_empty" : "OS_dispatch_data", 0);
+    // Swift casts the empty singleton to OS_dispatch_data when a message has no bytes.
+    ObjcClass *parent = i ? cls_data : (data ? data : root);
+    ObjcClass *c = objc_allocateClassPair(parent, i ? "OS_dispatch_data_empty" : "OS_dispatch_data", 0);
     if (i) empty = c; else cls_data = c;
     if (!i) class_addMethod(c, sel_registerName("dealloc"), (void *)object_dealloc, "v16@0:8");
     class_addMethod(c, sel_registerName("length"), (void *)data_length, "Q16@0:8");

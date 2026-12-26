@@ -21,6 +21,24 @@ public final class NWParameters: CustomDebugStringConvertible, @unchecked Sendab
     public var allowLocalEndpointReuse = false
     public var requiredLocalEndpoint: NWEndpoint?
     public var includePeerToPeer = false
+    public enum Attribution: Sendable { case developer, user }
+    public enum ExpiredDNSBehavior: Sendable { case systemDefault, allow, prohibit, persistent }
+    public enum MultipathServiceType: Sendable { case disabled, handover, interactive, aggregate }
+    public var requiredInterfaceType: NWInterface.InterfaceType = .other
+    public var requiredInterface: NWInterface? = nil
+    public var prohibitedInterfaceTypes: [NWInterface.InterfaceType]? = nil
+    public var prohibitedInterfaces: [NWInterface]? = nil
+    public var prohibitConstrainedPaths: Bool = false
+    public var prohibitExpensivePaths: Bool = false
+    public var allowUltraConstrainedPaths: Bool = false
+    public var acceptLocalOnly: Bool = false
+    public var requiresDNSSECValidation: Bool = false
+    public var allowFastOpen: Bool = false
+    public var preferNoProxies: Bool = false
+    public var serviceClass: ServiceClass = .bestEffort
+    public var expiredDNSBehavior: ExpiredDNSBehavior = .systemDefault
+    public var attribution: Attribution = .developer
+    public var multipathServiceType: MultipathServiceType = .disabled
     private(set) var tlsOptions: NWProtocolTLS.Options?
     private var tcpOptions: NWProtocolTCP.Options? { defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options }
     var datagram: Bool { defaultProtocolStack.transportProtocol is NWProtocolUDP.Options }
@@ -45,6 +63,21 @@ public final class NWParameters: CustomDebugStringConvertible, @unchecked Sendab
         p.allowLocalEndpointReuse = allowLocalEndpointReuse
         p.requiredLocalEndpoint = requiredLocalEndpoint
         p.includePeerToPeer = includePeerToPeer
+        p.requiredInterfaceType = requiredInterfaceType
+        p.requiredInterface = requiredInterface
+        p.prohibitedInterfaceTypes = prohibitedInterfaceTypes
+        p.prohibitedInterfaces = prohibitedInterfaces
+        p.prohibitConstrainedPaths = prohibitConstrainedPaths
+        p.prohibitExpensivePaths = prohibitExpensivePaths
+        p.allowUltraConstrainedPaths = allowUltraConstrainedPaths
+        p.acceptLocalOnly = acceptLocalOnly
+        p.requiresDNSSECValidation = requiresDNSSECValidation
+        p.allowFastOpen = allowFastOpen
+        p.preferNoProxies = preferNoProxies
+        p.serviceClass = serviceClass
+        p.expiredDNSBehavior = expiredDNSBehavior
+        p.attribution = attribution
+        p.multipathServiceType = multipathServiceType
         p.tlsOptions = tlsOptions
         let from = defaultProtocolStack, to = p.defaultProtocolStack
         to.applicationProtocols = from.applicationProtocols.map { $0.copy() }
@@ -54,6 +87,7 @@ public final class NWParameters: CustomDebugStringConvertible, @unchecked Sendab
     }
     var ip: NWProtocolIP.Options? { defaultProtocolStack.internetProtocol as? NWProtocolIP.Options }
     var version: NWProtocolIP.Options.Version { ip?.version ?? .any }
+    var framer: NWProtocolFramer.Options? { defaultProtocolStack.applicationProtocols.first as? NWProtocolFramer.Options }
     var webSocket: NWProtocolWebSocket.Options? { defaultProtocolStack.applicationProtocols.first as? NWProtocolWebSocket.Options }
     var timeout: Int { tcpOptions?.connectionTimeout ?? 0 }
     /// Sets the socket of a connection up.
@@ -61,11 +95,24 @@ public final class NWParameters: CustomDebugStringConvertible, @unchecked Sendab
         if !datagram { tcpOptions?.tune(fd) }
         ip?.tune(fd)
     }
+    // Both simulated interfaces are unconstrained, unmetered and have a single route.
+    func allows(_ interface: NWInterface) -> Bool {
+        (requiredInterfaceType == .other || requiredInterfaceType == interface.type)
+            && (requiredInterface == nil || requiredInterface == interface)
+            && prohibitedInterfaceTypes?.contains(interface.type) != true
+            && prohibitedInterfaces?.contains(interface) != true
+    }
     func supported(listener: Bool) -> Bool {
+        if multipathServiceType != .disabled { networkGap("Network: multipath TCP") }
+        if allowFastOpen { networkGap("Network: TCP Fast Open") }
+        if serviceClass != .bestEffort { networkGap("Network: traffic priority") }
+        if expiredDNSBehavior != .systemDefault { networkGap("Network: DNS cache policy") }
+        // The runner proxy is mandatory even if the app would prefer a direct connection.
+        if preferNoProxies { networkGap("Network: proxy preference") }
         if includePeerToPeer { networkGap("Network: peer-to-peer Wi-Fi") }
         if listener && tlsOptions != nil { networkGap("Network: TLS listeners"); return false }
         if datagram && tlsOptions != nil { networkGap("Network: DTLS"); return false }
-        if defaultProtocolStack.applicationProtocols.count > (webSocket == nil ? 0 : 1) || (webSocket != nil && datagram) {
+        if !defaultProtocolStack.applicationProtocols.isEmpty && (datagram || defaultProtocolStack.applicationProtocols.count > 1 || (webSocket == nil && framer == nil)) {
             networkGap("Network: application protocols")
             return false
         }

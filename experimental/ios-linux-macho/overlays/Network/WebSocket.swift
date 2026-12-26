@@ -36,6 +36,10 @@ public class NWProtocolWebSocket: NWProtocol {
         }
         case protocolCode(Defined), applicationCode(UInt16), privateCode(UInt16)
         // 3000 to 3999 are registered, for libraries and applications; 4000 to 4999 are private: RFC 6455, 7.4.2.
+        public init(rawValue: UInt16) throws {
+            guard Defined(rawValue: rawValue) != nil || (3000..<5000).contains(rawValue) else { throw NWError.posix(.EINVAL) }
+            self.init(rawValue)
+        }
         init(_ code: UInt16) { self = Defined(rawValue: code).map(Self.protocolCode) ?? (code < 4000 ? .applicationCode(code) : .privateCode(code)) }
         var raw: UInt16 {
             switch self {
@@ -47,6 +51,7 @@ public class NWProtocolWebSocket: NWProtocol {
 
     public struct Response: Sendable {
         public enum Status: Sendable { case accept, reject }
+        public var `subprotocol`: String? { selectedSubprotocol }
         public let status: Status, selectedSubprotocol: String?, additionalHeaders: [(name: String, value: String)]?
         public init(status: Status, subprotocol: String?, additionalHeaders: [(name: String, value: String)]? = nil) {
             (self.status, selectedSubprotocol, self.additionalHeaders) = (status, subprotocol, additionalHeaders)
@@ -82,7 +87,7 @@ public class NWProtocolWebSocket: NWProtocol {
         public var closeCode = CloseCode.protocolCode(.noStatusReceived)
         /// What the handshake of the message's connection ended with.
         public internal(set) var selectedSubprotocol: String?
-        public internal(set) var additionalServerHeaders: [(name: String, value: String)] = []
+        public internal(set) var additionalServerHeaders: [(String, String)]?
         fileprivate(set) var pong: (queue: DispatchQueue, handler: (NWError?) -> Void)?
         public init(opcode: Opcode) { self.opcode = opcode }
         /// For a ping: called when the other side has answered it.

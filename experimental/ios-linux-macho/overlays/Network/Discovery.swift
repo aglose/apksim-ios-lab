@@ -3,24 +3,94 @@ import Dispatch
 import Darwin
 
 public struct NWTXTRecord: Equatable, CustomDebugStringConvertible, Sendable {
-    public var debugDescription: String { dictionary.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ") }
-    public private(set) var dictionary: [String: String]
-    public init(_ values: [String: String]) { dictionary = values }
-    /// As it is on the wire: each entry behind the byte that says how long it is.
-    init(wire: Data) {
-        var all: [String: String] = [:], rest = wire[...]
-        while let n = rest.popFirst() {
-            let entry = String(decoding: rest.prefix(Int(n)), as: UTF8.self).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            if let key = entry.first, !key.isEmpty { all[String(key)] = entry.count > 1 ? String(entry[1]) : "" }
-            rest = rest.dropFirst(Int(n))
+    public enum Entry: Hashable, CustomDebugStringConvertible, Sendable {
+        case none, empty, string(String), data(Data)
+        public var debugDescription: String {
+            switch self {
+            case .none: return "none"
+            case .empty: return "empty"
+            case .string(let value): return String(reflecting: value)
+            case .data(let value): return "<\(value.count) bytes>"
+            }
         }
-        self.init(all)
+        public init(_ data: Data?) {
+            guard let data else { self = .none; return }
+            if data.isEmpty { self = .empty }
+            else if let text = String(data: data, encoding: .utf8) { self = .string(text) }
+            else { self = .data(data) }
+        }
+        public var data: Data? {
+            switch self {
+            case .none: return nil
+            case .empty: return Data()
+            case .string(let value): return Data(value.utf8)
+            case .data(let value): return value
+            }
+        }
+    }
+
+    // RFC 6763 §6. Case-insensitive printable ASCII keys, with no '='.
+    // A key alone, a key followed by '=' and an absent key are distinct.
+    private var fields: [String: (key: String, entry: Entry)] = [:]
+    public var entries: [String: Entry] { Dictionary(uniqueKeysWithValues: fields.values.map { ($0.key, $0.entry) }) }
+    public var dataDictionary: [String: Data] { entries.compactMapValues(\.data) }
+    public var dictionary: [String: String] { dataDictionary.compactMapValues { String(data: $0, encoding: .utf8) } }
+    public var debugDescription: String {
+        fields.sorted { $0.key < $1.key }.map { _, field in
+            guard let data = field.entry.data else { return field.key }
+            return field.key + "=" + (String(data: data, encoding: .utf8) ?? "<\(data.count) bytes>")
+        }.joined(separator: " ")
+    }
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.fields.mapValues { $0.entry.data } == rhs.fields.mapValues { $0.entry.data }
+    }
+    public init(_ values: [String: String] = [:]) { self.init(values.mapValues(Entry.string)) }
+    public init(_ values: [String: Data]) { self.init(values.mapValues(Entry.data)) }
+    public init(_ values: [String: Entry]) {
+        for key in values.keys.sorted() { setEntry(values[key]!, for: key) }
+    }
+    public func getEntry(for key: String) -> Entry? { fields[key.lowercased()]?.entry }
+    @discardableResult public mutating func removeEntry(key: String) -> Bool {
+        fields.removeValue(forKey: key.lowercased()) != nil
+    }
+    @discardableResult public mutating func setEntry(_ entry: Entry, for key: String) -> Bool {
+        guard !key.isEmpty, key.utf8.count <= 255,
+              key.utf8.allSatisfy({ (32...126).contains($0) && $0 != 61 }) else { return false }
+        if let bytes = entry.data, bytes.count >= 255 - key.utf8.count { return false }
+        let id = key.lowercased()
+        fields[id] = (fields[id]?.key ?? key, entry)
+        return true
     }
     public subscript(key: String) -> String? {
-        get { dictionary.first { $0.key.lowercased() == key.lowercased() }?.value }
+        get { getEntry(for: key)?.data.flatMap { String(data: $0, encoding: .utf8) } }
         set {
-            let existing = dictionary.keys.first { $0.lowercased() == key.lowercased() }
-            dictionary[existing ?? key] = newValue
+            if let newValue { setEntry(.string(newValue), for: key) }
+            else { removeEntry(key: key) }
+        }
+    }
+    public var data: Data {
+        if fields.isEmpty { return Data([0]) }
+        var result = Data()
+        for (_, field) in fields.sorted(by: { $0.key < $1.key }) {
+            var chunk = Data(field.key.utf8)
+            if let value = field.entry.data { chunk.append(61); chunk.append(value) }
+            result.append(UInt8(chunk.count))
+            result.append(chunk)
+        }
+        return result
+    }
+    public init(_ data: Data) {
+        var rest = data[...]
+        while let count = rest.popFirst() {
+            guard rest.count >= Int(count) else { break }
+            let field = rest.prefix(Int(count))
+            rest = rest.dropFirst(Int(count))
+            let keyBytes = field.prefix { $0 != 61 }
+            guard let key = String(data: keyBytes, encoding: .ascii), getEntry(for: key) == nil else { continue }
+            if field.count == keyBytes.count { setEntry(.none, for: key); continue }
+            let value = Data(field.dropFirst(keyBytes.count + 1))
+            // UNDOCUMENTED: the wire has no type tag. Prefer text for valid UTF-8.
+            setEntry(Entry(value), for: key)
         }
     }
 }
@@ -46,9 +116,24 @@ public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable 
                 public static let metadataChanged = Flags(rawValue: 4)  // UNDOCUMENTED: the numbers
             }
             case identical, added(Result), removed(Result), changed(old: Result, new: Result, flags: Flags)
+            public init(between old: Result?, _ new: Result?) {
+                switch (old, new) {
+                case (nil, nil): self = .identical
+                case (nil, let value?): self = .added(value)
+                case (let value?, nil): self = .removed(value)
+                case (let old?, let new?):
+                    guard old != new else { self = .identical; return }
+                    var flags: Flags = []
+                    if old.metadata != new.metadata { flags.insert(.metadataChanged) }
+                    if !Set(new.interfaces).isSubset(of: old.interfaces) { flags.insert(.interfaceAdded) }
+                    if !Set(old.interfaces).isSubset(of: new.interfaces) { flags.insert(.interfaceRemoved) }
+                    self = .changed(old: old, new: new, flags: flags)
+                }
+            }
         }
         public let endpoint: NWEndpoint
         public let metadata: Metadata
+        public let interfaces: [NWInterface]
     }
     public let descriptor: Descriptor
     public let parameters: NWParameters
@@ -56,7 +141,7 @@ public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable 
     @_ApxNetworkLocked public var browseResultsChangedHandler: ((Set<Result>, Set<Result.Change>) -> Void)? = nil
     @_ApxNetworkLocked public private(set) var state = State.setup
     private let io = DispatchQueue(label: "Network.browser")
-    private var queue: DispatchQueue?
+    @_ApxNetworkLocked public private(set) var queue: DispatchQueue? = nil
     private var watch: BonjourWatch?
     @_ApxNetworkLocked public private(set) var browseResults: Set<Result> = []
     public init(for descriptor: Descriptor, using parameters: NWParameters) {
@@ -71,6 +156,7 @@ public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable 
         io.async {
             guard self.state == .setup else { return }
             self.queue = queue
+            guard self.parameters.allows(.loopback) else { return self.update(.waiting(.posix(.ENETUNREACH))) }
             let type: String
             switch self.descriptor {
             case .bonjour(let t, _), .bonjourWithTXTRecord(let t, _): type = bonjourType(t)
@@ -93,11 +179,11 @@ public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable 
         if case .bonjourWithTXTRecord = descriptor { withRecord = true }
         let old = Dictionary(uniqueKeysWithValues: browseResults.map { ($0.endpoint, $0) })
         let new = Dictionary(bonjourServices(type).map {
-            ($0.endpoint, Result(endpoint: $0.endpoint, metadata: withRecord ? .bonjour(NWTXTRecord(wire: $0.record)) : .none))
+            ($0.endpoint, Result(endpoint: $0.endpoint, metadata: withRecord ? .bonjour(NWTXTRecord($0.record)) : .none, interfaces: [NWInterface.loopback]))
         }, uniquingKeysWith: { a, _ in a })
         var changes: Set<Result.Change> = []
         for (endpoint, r) in new where old[endpoint] != r {
-            changes.insert(old[endpoint].map { .changed(old: $0, new: r, flags: .metadataChanged) } ?? .added(r))
+            changes.insert(.init(between: old[endpoint], r))
         }
         for (endpoint, r) in old where new[endpoint] == nil { changes.insert(.removed(r)) }
         guard !changes.isEmpty else { return }
@@ -143,8 +229,12 @@ func bonjourServices(_ type: String) -> [BonjourService] {
     }
 }
 /// Where the app of a service listens.
+func bonjourRecord(of endpoint: NWEndpoint) -> BonjourService? {
+    guard case .service(let name, let type, _, _) = endpoint else { return nil }
+    return bonjourServices(bonjourType(type)).first { $0.name == name }
+}
 func bonjourPlace(of endpoint: NWEndpoint) -> NWEndpoint? {
-    guard case .service(let name, let type, _, _) = endpoint, let s = bonjourServices(bonjourType(type)).first(where: { $0.name == name }) else { return nil }
+    guard let s = bonjourRecord(of: endpoint) else { return nil }
     return .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: s.port)!)
 }
 final class BonjourWatch {

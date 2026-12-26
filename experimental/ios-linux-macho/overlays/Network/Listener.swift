@@ -24,7 +24,7 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
         public let txtRecord: Data?
         public var noAutoRename = false
         public var txtRecordObject: NWTXTRecord? {
-            txtRecord.map(NWTXTRecord.init(wire:))
+            txtRecord.map { NWTXTRecord($0) }
         }
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) {
             self.name = name
@@ -33,15 +33,29 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
             self.txtRecord = txtRecord
         }
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) {
-            var d = Data()
-            for (key, value) in txtRecord.dictionary.sorted(by: { $0.key < $1.key }) {
-                let entry = Data("\(key)=\(value)".utf8.prefix(255))
-                d.append(UInt8(entry.count)); d.append(entry)
-            }
-            self.init(name: name, type: type, domain: domain, txtRecord: d)
+            self.init(name: name, type: type, domain: domain, txtRecord: txtRecord.data)
         }
     }
     public let parameters: NWParameters
+    // UNDOCUMENTED: sentinel value. A finite limit counts deliveries, not open sockets.
+    public static let InfiniteConnectionLimit = Int.max
+    private let limitLock = NSLock()
+    private var remaining = InfiniteConnectionLimit
+    public var newConnectionLimit: Int {
+        get { limitLock.lock(); defer { limitLock.unlock() }; return remaining }
+        set { limitLock.lock(); remaining = max(newValue, 0); limitLock.unlock() }
+    }
+    private func reserveConnection() -> Bool {
+        limitLock.lock()
+        defer { limitLock.unlock() }
+        guard remaining > 0 else { return false }
+        if remaining != Self.InfiniteConnectionLimit { remaining -= 1 }
+        return true
+    }
+    public convenience init(service: Service, using parameters: NWParameters) throws {
+        try self.init(using: parameters)
+        self.service = service
+    }
     @_ApxNetworkLocked public private(set) var queue: DispatchQueue? = nil
     @_ApxNetworkLocked public private(set) var port: NWEndpoint.Port? = nil
     @_ApxNetworkLocked public private(set) var state = State.setup
@@ -134,7 +148,7 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
             update(.failed(NWError(-client)))
             return
         }
-        guard let peer = NWEndpoint.address(client, peer: true), let handler = newConnectionHandler else {
+        guard let peer = NWEndpoint.address(client, peer: true), let handler = newConnectionHandler, reserveConnection() else {
             _ = close(client)
             return
         }

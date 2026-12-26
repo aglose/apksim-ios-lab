@@ -51,6 +51,16 @@ extension NWEndpoint {
             networkGap("Network: non-IP endpoints")
             return -ENOTSUP
         }
+        let route: NWInterface = host.isLoopback ? .loopback : .wifi
+        guard p.allows(route), host.interface == nil || host.interface == route else { return -ENETUNREACH }
+        if listener && p.acceptLocalOnly && !host.isLoopback {
+            networkGap("Network: local-only listener on a non-loopback address")
+            return -ENOTSUP
+        }
+        if case .name = host, p.requiresDNSSECValidation {
+            networkGap("Network: DNSSEC validation")
+            return -ENOTSUP
+        }
         if case .name(_, .some) = host {
             networkGap("Network: interface-scoped host names")
             return -ENOTSUP
@@ -118,6 +128,16 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     @_ApxNetworkLocked public private(set) var currentPath: NWPath? = nil
     @_ApxNetworkLocked public private(set) var queue: DispatchQueue? = nil
     @_ApxNetworkLocked public var stateUpdateHandler: ((State) -> Void)? = nil
+
+    @_ApxNetworkLocked public var pathUpdateHandler: ((NWPath) -> Void)? = nil
+    @_ApxNetworkLocked public var viabilityUpdateHandler: ((Bool) -> Void)? = nil
+    @_ApxNetworkLocked public var betterPathUpdateHandler: ((Bool) -> Void)? = nil
+
+    // Maximum payload without IP and UDP headers. No IPv6 jumbograms.
+    public var maximumDatagramSize: Int {
+        guard parameters.datagram, let path = currentPath else { return 0 }
+        return path.supportsIPv6 ? 65527 : 65507
+    }
 
     // Only io touches the socket and pending operations. Never block a dispatch thread waiting for
     // bytes: arm a source on EAGAIN, and cancel it when there are no more requests.
@@ -200,6 +220,102 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         writer = source
         source.resume()
     }
+    private var framer: NWProtocolFramer.Instance?
+    private var framed: [(Data, NWProtocolFramer.Message, Bool)] = []
+    private var buffered = 0
+    private var framingError: NWError?
+
+    private func beginFraming(_ options: NWProtocolFramer.Options) {
+        let f = NWProtocolFramer.Instance(options: options, queue: io, local: .address(fd, peer: false),
+                                         remote: .address(fd, peer: true), parameters: parameters)
+        framer = f
+        hold = self
+        // Leave the application callback before advancing state or invoking cleanup.
+        f.opened = { [weak self] in self?.io.async { [weak self] in
+            guard let self, self.state == .preparing, self.framingError == nil else { return }
+            self.ready()
+        } }
+        f.failed = { [weak self] error in
+            guard let self, self.framingError == nil else { return }
+            // A nil error after the handshake ends the protocol stream.
+            // Drain messages already delivered before reporting EOF.
+            if error == nil && self.framer?.ready == true {
+                self.eof = true
+                self.later(NWConnection.readFrames)
+                return
+            }
+            self.framingError = error ?? .posix(.ECONNRESET)
+            self.io.async { [weak self] in
+                guard let self, self.terminal == nil, let error = self.framingError else { return }
+                self.fail(error)
+            }
+        }
+        f.emit = { [weak self] data in
+            guard let self, self.fd >= 0, self.framer?.closed == false else { return }
+            self.writes.append(Write(data: data, final: false, completion: .idempotent))
+            self.writePending()
+        }
+        f.deliver = { [weak self] data, message, complete in
+            guard let self, self.terminal == nil, self.framer?.closed == false else { return }
+            guard self.framed.count < 65536, data.count <= 16 * 1024 * 1024 - self.buffered else {
+                self.framer?.markFailed(error: .posix(.EMSGSIZE))
+                return
+            }
+            self.framed.append((data, message, complete))
+            self.buffered += data.count
+            if !self.reads.isEmpty { self.later(NWConnection.readFrames) }
+        }
+        f.start()
+        readFrames()
+    }
+    private func readFrames() {
+        guard let framer, fd >= 0, framingError == nil else { return }
+        if state == .preparing && framer.ready { return }  // ready() is already queued
+        if state == .ready {
+            while let r = reads.first {
+                if framed.isEmpty {
+                    guard eof else { break }
+                    reads.removeFirst()
+                    queue?.async { r.handler(nil, .finalMessage, true, nil) }
+                    continue
+                }
+                reads.removeFirst()
+                guard r.maxBytes > 0, r.minBytes >= 0, r.minBytes <= r.maxBytes else {
+                    queue?.async { r.handler(nil, nil, false, .posix(.EINVAL)) }
+                    continue
+                }
+                let (bytes, message, complete) = framed[0]
+                let count = min(r.maxBytes, bytes.count)
+                let payload = Data(bytes.prefix(count))
+                buffered -= count
+                if count == bytes.count { framed.removeFirst() }
+                else { framed[0].0.removeFirst(count) }
+                let context = ContentContext(identifier: framer.options.definition.name, metadata: [message])
+                queue?.async { r.handler(payload, context, complete && count == bytes.count, nil) }
+            }
+            hold = reads.isEmpty ? nil : self
+            if reads.isEmpty { reader?.cancel(); reader = nil; return }
+        }
+        guard !eof else { return }
+        var bytes = [UInt8](repeating: 0, count: 32768)
+        let n = bytes.withUnsafeMutableBytes { rawRead($0.baseAddress, $0.count) }
+        if n == -Int(EAGAIN) {
+            if reader == nil {
+                let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: io)
+                source.setEventHandler { [weak self] in self?.readFrames() }
+                reader = source
+                source.resume()
+            }
+            return
+        }
+        if n == -Int(EINTR) { return later(NWConnection.readFrames) }
+        if n < 0 { return fail(NWError(Int32(-n))) }
+        eof = n == 0
+        framer.feed(Data(bytes.prefix(n)), eof: eof)
+        if eof && !framer.ready { framer.markFailed(error: .posix(.ECONNRESET)) }
+        later(NWConnection.readFrames)
+    }
+
     private var tunnelled = false
     /// The socket has its peer, or the proxy. The proxy's tunnel, TLS and a web socket's handshake come before the app hears of it.
     private func connected() {
@@ -235,6 +351,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private var securing = false
     private func secured() {
         streaming = true
+        if let options = parameters.framer { return beginFraming(options) }
         guard let options = parameters.webSocket else { return ready() }
         let layer = WebSocketLayer(options, server: inbound)
         layer.write = { [weak self] data, completion in
@@ -332,13 +449,35 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     private func ready() {
         if inbound { parameters.tune(fd) }
-        currentPath = NWPath(online: true, local: .address(fd, peer: false), remote: .address(fd, peer: true))
+        let path = NWPath(online: true, local: .address(fd, peer: false), remote: .address(fd, peer: true))
+        currentPath = path
+        if let handler = pathUpdateHandler { queue?.async { handler(path) } }
+        if let handler = viabilityUpdateHandler { queue?.async { handler(true) } }
+        if let handler = betterPathUpdateHandler { queue?.async { handler(false) } }
         update(.ready)
         let early = early
         self.early = []
         early.forEach { $0() }
         writePending()
         readPending()
+    }
+
+    // Collect operations made by this thread and enqueue the group as a single
+    // unit. The caller's block still runs synchronously on the calling thread.
+    private let batchKey = "NWConnection." + UUID().uuidString
+    private final class Batch { var calls: [() -> Void] = [] }
+    public func batch(_ block: () -> Void) {
+        let local = Thread.current.threadDictionary
+        if local[batchKey] is Batch { block(); return }
+        let batch = Batch()
+        local[batchKey] = batch
+        block()
+        local.removeObject(forKey: batchKey)
+        io.async { for call in batch.calls { call() } }
+    }
+    private func submit(_ work: @escaping () -> Void) {
+        if let batch = Thread.current.threadDictionary[batchKey] as? Batch { batch.calls.append(work) }
+        else { io.async(execute: work) }
     }
 
     private struct Write {
@@ -354,8 +493,24 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     }
     public func send(content: Data?, contentContext: ContentContext = .defaultMessage,
                      isComplete: Bool = true, completion: SendCompletion) {
-        io.async {
+        submit {
             if let error = self.terminal { self.sent(completion, error); return }
+            if self.parameters.framer != nil {
+                let write = { [weak self] in
+                    guard let self else { return }
+                    guard let framer = self.framer, self.terminal == nil else {
+                        return self.sent(completion, self.terminal ?? .posix(.ENOTCONN))
+                    }
+                    if framer.closed { return self.sent(completion, self.framingError ?? .posix(.EPIPE)) }
+                    let message = contentContext.protocolMetadata(definition: framer.options.definition) as? NWProtocolFramer.Message
+                    let data = framer.encode(content ?? Data(), message: message, complete: isComplete)
+                    if let error = self.framingError { return self.sent(completion, error) }
+                    self.writes.append(Write(data: data, final: isComplete && contentContext.isFinal, completion: completion))
+                    self.writePending()
+                }
+                if self.state == .ready { write() } else { self.early.append(write) }
+                return
+            }
             let metadata = contentContext.protocolMetadata.first { $0 is NWProtocolWebSocket.Metadata } as? NWProtocolWebSocket.Metadata
             if contentContext.expirationMilliseconds != 0 || contentContext.relativePriority != 0.5 ||
                 contentContext.antecedent != nil || contentContext.protocolMetadata.contains(where: { $0 !== metadata && !($0 is NWProtocolUDP.Metadata) && !(($0 as? NWProtocolIP.Metadata)?.isPlain ?? false) }) {
@@ -380,7 +535,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                                             isComplete: Bool = true, completion: SendCompletion) {
         send(content: content.map { Data($0) }, contentContext: contentContext, isComplete: isComplete, completion: completion)
     }
-    private var early: [() -> Void] = []  // a web socket's messages from before there is a connection
+    private var early: [() -> Void] = []  // messages waiting for the protocol handshake
     private func writePending() {
         guard streaming, fd >= 0 else { return }
         while let w = writes.first {
@@ -416,13 +571,25 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         }
     }
     private var reads: [Read] = []
+    private static func dispatched(_ data: Data) -> DispatchData {
+        data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in DispatchData(bytes: buffer) }
+    }
+    public func receiveMessageDiscontiguous(completion: @escaping (DispatchData?, ContentContext?, Bool, NWError?) -> Void) {
+        receiveMessage { data, context, complete, error in completion(data.map(Self.dispatched), context, complete, error) }
+    }
+    public func receiveDiscontiguous(minimumIncompleteLength: Int, maximumLength: Int,
+                                     completion: @escaping (DispatchData?, ContentContext?, Bool, NWError?) -> Void) {
+        receive(minimumIncompleteLength: minimumIncompleteLength, maximumLength: maximumLength) { data, context, complete, error in
+            completion(data.map(Self.dispatched), context, complete, error)
+        }
+    }
     public func receiveMessage(completion: @escaping (Data?, ContentContext?, Bool, NWError?) -> Void) {
         // A TCP stream is one message, complete only at FIN.
         receive(minimumIncompleteLength: Int.max, maximumLength: Int.max, completion: completion)
     }
     public func receive(minimumIncompleteLength: Int, maximumLength: Int,
                         completion: @escaping (Data?, ContentContext?, Bool, NWError?) -> Void) {
-        io.async {
+        submit {
             if let error = self.terminal { (self.queue ?? .main).async { completion(nil, nil, false, error) }; return }
             self.reads.append(Read(minimumIncompleteLength, maximumLength, completion))
             self.readPending()
@@ -430,6 +597,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     }
     private func readPending() {
         guard state == .ready else { return }
+        if framer != nil { return readFrames() }
         if socket != nil { return deliver() }
         var left = 16
         while let r = reads.first {
@@ -493,6 +661,12 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private static let onIO = DispatchSpecificKey<ObjectIdentifier>()
 
     private func disconnect() {
+        if let f = framer {
+            framer = nil
+            framed.removeAll()
+            buffered = 0
+            io.async { f.finish() }
+        }
         writer?.cancel()
         reader?.cancel()
         writer = nil
@@ -509,6 +683,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private func finish(_ error: NWError) {
         terminal = error
         disconnect()
+        if currentPath != nil, let handler = viabilityUpdateHandler { queue?.async { handler(false) } }
         currentPath = nil
         socket?.finish(error)
         hold = nil
@@ -524,12 +699,25 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         finish(error)
         update(.failed(error))
     }
-    public func cancel() {
+    // The runner resolves one endpoint. Rejecting it exhausts the candidate list.
+    public func cancelCurrentEndpoint() {
+        io.async {
+            guard self.terminal == nil, self.state != .setup else { return }
+            self.fail(.posix(.ECONNABORTED))
+        }
+    }
+    public func forceCancel() { cancel(immediate: true) }
+    public func cancel() { cancel(immediate: false) }
+    private func cancel(immediate: Bool) {
         io.async {
             guard self.state != .cancelled else { return }
+            if immediate && self.fd >= 0 { _ = shutdown(self.fd, SHUT_RDWR) }
             self.finish(.posix(.ECANCELED))
             self.update(.cancelled)
             self.stateUpdateHandler = nil
+            self.pathUpdateHandler = nil
+            self.viabilityUpdateHandler = nil
+            self.betterPathUpdateHandler = nil
         }
     }
 }

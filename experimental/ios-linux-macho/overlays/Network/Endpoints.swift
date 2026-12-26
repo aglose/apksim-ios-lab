@@ -91,6 +91,8 @@ public struct IPv6Address: IPAddress, Hashable, CustomDebugStringConvertible {
         interface = nil
     }
     public var isAny: Bool { rawValue == Self.any.rawValue }
+    public enum Scope: UInt8, Sendable { case nodeLocal = 1, linkLocal = 2, siteLocal = 5, organizationLocal = 8, global = 14 }
+    public var multicastScope: Scope? { isMulticast ? Scope(rawValue: rawValue[1] & 15) : nil }
     public var is6to4: Bool { rawValue[0] == 0x20 && rawValue[1] == 0x02 }
     public var isUniqueLocal: Bool { rawValue[0] & 0xfe == 0xfc }
     public var isIPv4Mapped: Bool {
@@ -130,6 +132,18 @@ public enum NWEndpoint: Hashable, CustomDebugStringConvertible, Sendable {
     case unix(path: String)
     case url(URL)
 
+    public var interface: NWInterface? {
+        switch self {
+        case .hostPort(let host, _): return host.interface
+        case .service(_, _, _, let interface): return interface
+        default: return nil
+        }
+    }
+    public init?(copying endpoint: NWEndpoint, newPort: Port) {
+        guard case .hostPort(let host, _) = endpoint else { return nil }
+        self = .hostPort(host: host, port: newPort)
+    }
+
     public enum Host: Hashable, ExpressibleByStringLiteral, CustomDebugStringConvertible, Sendable {
         case name(String, NWInterface?)
         case ipv4(IPv4Address)
@@ -147,11 +161,18 @@ public enum NWEndpoint: Hashable, CustomDebugStringConvertible, Sendable {
             case .ipv6(let ip): return ip.debugDescription
             }
         }
+        public var interface: NWInterface? {
+            switch self {
+            case .name(_, let scope): return scope
+            case .ipv4(let ip): return ip.interface
+            case .ipv6(let ip): return ip.interface
+            }
+        }
         var isLoopback: Bool {
             switch self {
             case .name(let name, _): return name.lowercased() == "localhost"
             case .ipv4(let ip): return ip.rawValue.first == 127
-            case .ipv6(let ip): return ip == .loopback
+            case .ipv6(let ip): return ip.isLoopback
             }
         }
     }

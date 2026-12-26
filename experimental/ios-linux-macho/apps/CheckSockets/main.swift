@@ -249,7 +249,7 @@ func connections() async {
   expect(data, Data("early".utf8), "its echo")
   expect(m?.opcode, .text, "its kind")
   expect(m?.selectedSubprotocol, "v2", "the protocol")
-  expect(m?.additionalServerHeaders.first { $0.name == "X-Server" }?.value, "ours", "a header of the answer")
+  expect(m?.additionalServerHeaders?.first { $0.0 == "X-Server" }?.1, "ours", "a header of the answer")
   _ = await l.send(.binary, "a", complete: false)
   _ = await l.send(.cont, "b", complete: false)
   _ = await l.send(.cont, "c")
@@ -298,9 +298,11 @@ func listeners() async throws {
     }
   }
   let listener = try NWListener(using: p), queue = DispatchQueue(label: "server")
+  listener.newConnectionLimit = 3
   listener.newConnectionHandler = { peer in
     func pass() {
-      peer.receiveMessage { data, context, _, error in
+      peer.receiveMessageDiscontiguous { bytes, context, _, error in
+        let data = bytes.map { Data($0) }
         guard error == nil, let m = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata, m.opcode != .close else { return }
         if data == Data("go".utf8) {
           let close = NWProtocolWebSocket.Metadata(opcode: .close)
@@ -323,7 +325,7 @@ func listeners() async throws {
   let (data, m, _) = await l.next()
   expect(data, Data("to myself".utf8), "a server of the app's")
   expect(m?.selectedSubprotocol, "b", "the protocol it chose")
-  expect(m?.additionalServerHeaders.first?.value, "app", "a header it added")
+  expect(m?.additionalServerHeaders?.first?.1, "app", "a header it added")
   _ = await l.send(.text, "go")
   expect(await l.line(), "close gone applicationCode(3000)", "a close of its")
   expect(await connect("/", base).settled(), "failed \(NWError.posix(.ECONNABORTED))", "a client it refuses")
@@ -334,6 +336,153 @@ func listeners() async throws {
   try await t.send(.string("both"))
   expect(await received(t), "s:both", "URLSession to Network")
   t.cancel(with: .normalClosure, reason: nil)
+  expect(listener.newConnectionLimit, 0, "three incoming connections consumed the limit")
+  listener.cancel()
+}
+
+// A length-prefixed byte stream. A large body has to survive multiple socket reads.
+final class LengthFrame: NWProtocolFramerImplementation {
+  static let label = "length-prefix"
+  static let definition = NWProtocolFramer.Definition(implementation: LengthFrame.self)
+  required init(framer: NWProtocolFramer.Instance) {}
+  func start(framer: NWProtocolFramer.Instance) -> NWProtocolFramer.StartResult {
+    expect(framer.options["marker"] as? Int, 42, "copied framer options")
+    expect(framer.local != nil && framer.remote != nil, true, "endpoints during handshake")
+    framer.scheduleWakeup(wakeupTime: .milliseconds(1))
+    return .willMarkReady
+  }
+  func wakeup(framer: NWProtocolFramer.Instance) {
+    framer.async { framer.markReady() }
+  }
+  func handleInput(framer: NWProtocolFramer.Instance) -> Int {
+    var length: Int?
+    _ = framer.parseInput(minimumIncompleteLength: 4, maximumLength: 4) { bytes, _ in
+      guard let bytes, bytes.count == 4 else { return 0 }
+      length = bytes.reduce(0) { $0 * 256 + Int($1) }
+      return 4
+    }
+    guard let length else { return 4 }
+    if length == Int(UInt32.max) { framer.markFailed(error: nil); return 4 }
+    let message = NWProtocolFramer.Message(instance: framer)
+    message["size"] = length
+    if length == 0 { framer.deliverInput(data: Data(), message: message, isComplete: true) }
+    else { _ = framer.deliverInputNoCopy(length: length, message: message, isComplete: true) }
+    return 4
+  }
+  func handleOutput(framer: NWProtocolFramer.Instance, message: NWProtocolFramer.Message, messageLength n: Int, isComplete: Bool) {
+    var length = (message["close"] as? Bool == true ? UInt32.max : UInt32(n)).bigEndian
+    withUnsafeBytes(of: &length) { framer.writeOutput(data: Array($0)) }
+    if n > 0 {
+      _ = framer.parseOutput(minimumIncompleteLength: 1, maximumLength: 1) { bytes, _ in
+        expect(bytes?.count, 1, "inspect outgoing first byte")
+        return 0
+      }
+    }
+    do { try framer.writeOutputNoCopy(length: n) }
+    catch { framer.markFailed(error: .posix(.EINVAL)) }
+  }
+  func stop(framer: NWProtocolFramer.Instance) -> Bool { true }
+  func cleanup(framer: NWProtocolFramer.Instance) {}
+}
+
+func framingChecks() async throws {
+  let options = NWProtocolFramer.Options(definition: LengthFrame.definition)
+  options["marker"] = 42
+  let p = NWParameters.tcp
+  p.defaultProtocolStack.applicationProtocols = [options]
+  let server = try NWListener(using: p)
+  let queue = DispatchQueue(label: "framer test")
+  defer { server.cancel() }
+  server.newConnectionHandler = { peer in
+    peer.start(queue: queue)
+    for index in 0..<3 {
+      peer.receiveMessage { bytes, context, complete, error in
+        guard let bytes, let context, error == nil else { peer.cancel(); return }
+        expect(complete, true, "one complete message")
+        let m = context.protocolMetadata(definition: LengthFrame.definition) as? NWProtocolFramer.Message
+        expect(m?["size"] as? Int, bytes.count, "received frame metadata")
+        peer.send(content: bytes, completion: .idempotent)
+        if index == 2 {
+          let end = NWProtocolFramer.Message(definition: LengthFrame.definition)
+          end["close"] = true
+          peer.send(content: Data(), contentContext: .init(identifier: "close", metadata: [end]), completion: .idempotent)
+        }
+      }
+    }
+  }
+  let port: NWEndpoint.Port = await withCheckedContinuation { done in
+    server.stateUpdateHandler = { if case .ready = $0 { done.resume(returning: server.port!) } }
+    server.start(queue: queue)
+  }
+  let client = NWConnection(host: "127.0.0.1", port: port, using: p)
+  options["marker"] = 0
+  client.start(queue: queue)
+  defer { client.cancel() }
+  let messages = [Data([0, 1, 2]), Data(), Data(repeating: 123, count: 70000)]
+  for payload in messages { client.send(content: payload, completion: .idempotent) }
+  for payload in messages {
+    let reply: Data? = await withCheckedContinuation { done in
+      client.receiveMessage { data, _, _, _ in done.resume(returning: data) }
+    }
+    expect(reply == payload, true, "framed echo of \(payload.count) bytes")
+  }
+  let graceful: Bool = await withCheckedContinuation { done in
+    client.receiveMessage { bytes, context, complete, error in
+      done.resume(returning: bytes == nil && context?.isFinal == true && complete && error == nil)
+    }
+  }
+  expect(graceful, true, "protocol close after buffered messages")
+}
+
+func streamChecks() async throws {
+  let queue = DispatchQueue(label: "stream checks")
+  let blocked = NWParameters.tcp
+  blocked.prohibitedInterfaceTypes = [.loopback]
+  let refused = try NWListener(using: blocked)
+  let denied: Bool = await withCheckedContinuation { done in
+    refused.stateUpdateHandler = { state in
+      switch state {
+      case .failed(let e): done.resume(returning: e == .posix(.ENETUNREACH))
+      case .ready: done.resume(returning: false)
+      default: break
+      }
+    }
+    refused.start(queue: queue)
+  }
+  expect(denied, true, "prohibited interface")
+  refused.cancel()
+  let p = NWParameters.tcp
+  p.requiredInterfaceType = .loopback
+  let listener = try NWListener(using: p)
+  listener.newConnectionHandler = { peer in
+    peer.start(queue: queue)
+    peer.batch {
+      peer.send(content: Data([1, 2]), completion: .idempotent)
+      peer.batch { peer.send(content: Data([3]), completion: .contentProcessed { _ in peer.cancel() }) }
+    }
+  }
+  let port: NWEndpoint.Port = await withCheckedContinuation { done in
+    listener.stateUpdateHandler = { if case .ready = $0 { done.resume(returning: listener.port!) } }
+    listener.start(queue: queue)
+  }
+  let client = NWConnection(host: "127.0.0.1", port: port, using: p)
+  let (events, sink) = AsyncStream<Bool>.makeStream()
+  client.viabilityUpdateHandler = { sink.yield($0) }
+  client.pathUpdateHandler = { path in
+    expect(path.usesInterfaceType(.loopback), true, "reported local path")
+    expect(path.linkQuality, .unknown, "no radio metrics")
+  }
+  client.start(queue: queue)
+  let result: Data? = await withCheckedContinuation { done in
+    client.receiveDiscontiguous(minimumIncompleteLength: 3, maximumLength: 3) { bytes, _, _, _ in
+      done.resume(returning: bytes.map { Data($0) })
+    }
+  }
+  expect(result, Data([1, 2, 3]), "nested batch to dispatch data")
+  client.forceCancel()
+  var seen: [Bool] = []
+  for await value in events { seen.append(value); if !value { break } }
+  expect(seen, [true, false], "viability from ready to cancellation")
   listener.cancel()
 }
 
@@ -374,6 +523,8 @@ Task {
       await secureSessions()
       await connections()
       try await listeners()
+      try await streamChecks()
+      try await framingChecks()
     }
   } catch { expect("\(error)", "", "no error") }
   print("DONE \(passed) passed, \(failed) failed")

@@ -280,6 +280,7 @@ static void data(void) {
     dispatch_data_t copy = dispatch_data_create(one, 6, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT), mine = dispatch_data_create(strdup("heap"), 4, NULL, DISPATCH_DATA_DESTRUCTOR_FREE);
     dispatch_data_create_map(copy, &p, NULL);
     CHECK(dispatch_data_get_size(copy) == 6 && dispatch_data_get_size(mine) == 4);
+    CHECK(class_getSuperclass(object_getClass(dispatch_data_empty)) == object_getClass(copy));
     CHECK(dispatch_data_get_size(dispatch_data_empty) == 0 && dispatch_data_create(one, 0, NULL, NULL) == dispatch_data_empty);
     CHECK(dispatch_data_get_size(dispatch_data_create_concat(dispatch_data_empty, copy)) == 6);
     (void)row, (void)part_row;

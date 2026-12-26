@@ -25,6 +25,8 @@ import Darwin
 
 public struct NWInterface: Hashable, CustomDebugStringConvertible, Sendable {
     public enum InterfaceType: Hashable, Sendable { case other, wifi, cellular, wiredEthernet, loopback }
+    static let loopback = NWInterface(type: .loopback, name: "lo0", index: 1)
+    static let wifi = NWInterface(type: .wifi, name: "en0", index: 2)
     public let type: InterfaceType
     public let name: String
     public let index: Int
@@ -41,6 +43,12 @@ public struct NWPath: Equatable, CustomDebugStringConvertible, Sendable {
     public let availableInterfaces: [NWInterface]
     public let localEndpoint: NWEndpoint?
     public let remoteEndpoint: NWEndpoint?
+    public enum LinkQuality: Hashable, Sendable { case unknown, minimal, moderate, good }
+    public enum UnsatisfiedReason: Hashable, Sendable { case notAvailable, cellularDenied, wifiDenied, localNetworkDenied, vpnInactive }
+    // The simulated interfaces have no radio metrics or per-app denial reason.
+    public var linkQuality: LinkQuality { .unknown }
+    public var unsatisfiedReason: UnsatisfiedReason { .notAvailable }
+    public var isUltraConstrained: Bool { false }
     public var isExpensive: Bool { false }
     public var isConstrained: Bool { false }
     public var supportsIPv4: Bool { status == .satisfied && !supportsIPv6 }
@@ -64,8 +72,8 @@ public struct NWPath: Equatable, CustomDebugStringConvertible, Sendable {
         // Same interface as the simulated device in Reachability.m.
         if !online { availableInterfaces = [] }
         else if case let .hostPort(host, _) = remote, host.isLoopback {
-            availableInterfaces = [.init(type: .loopback, name: "lo0", index: 1)]
-        } else { availableInterfaces = [.init(type: .wifi, name: "en0", index: 2)] }
+            availableInterfaces = [.loopback]
+        } else { availableInterfaces = [.wifi] }
     }
 }
 
