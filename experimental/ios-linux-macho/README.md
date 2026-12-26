@@ -50,7 +50,8 @@ still put it into an array or a set. A missing class whose name ends in `View` o
 (`stand_in_base` in `runtime/objc.c`), so the rest of the screen is there.
 
 A command answers within 25 s (`APKSIM_COMMAND_SECONDS`): if the app keeps its main thread busy for longer, the answer is an error, and the log has the
-stack of that thread. A layout that asks for itself again and again ends after a hundred rounds, and after four the next time; the log names the views.
+stack of that thread; the command is not run later then, unless it had begun, which the answer says. A layout that asks for itself again and again ends
+after a hundred rounds, and mostly after four in the next runs; the log names the views.
 
 ## How it works
 - `runtime/` (C, one ELF executable): the host.
