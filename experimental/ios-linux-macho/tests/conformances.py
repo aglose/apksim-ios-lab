@@ -73,7 +73,7 @@ class Site:
         for wait in (5, 20, 60, 180, None):
             with self.gate:  # is held while somebody waits
                 self.asked += 1
-            r = subprocess.run(["curl", "-sS", "-m", "60", "-w", "\n%{http_code}", SITE + path + ".json" if "/" in path else SITE + path],
+            r = subprocess.run(["curl", "-sS", "-m", "120", "-w", "\n%{http_code}", SITE + path + ("" if path.startswith("index/") else ".json")],
                                capture_output=True, text=True)
             body, _, status = r.stdout.rpartition("\n")
             if r.returncode == 0 and status in ("200", "404"):
@@ -93,7 +93,7 @@ class Site:
         """{`Color.Resolved`: (path of its page, kind)} of a framework, from its table of contents."""
         file = f"index_{module.lower()}"
         if self.fetch and not self.known(file):
-            self.load_index(module, file)
+            self.load(f"index/{module.lower()}", CACHE / f"{file}.json")
         out, found = {}, self.get(file) or {}
 
         def walk(nodes):
@@ -103,11 +103,6 @@ class Site:
                 walk(n.get("children", []))
         walk(found.get("interfaceLanguages", {}).get("swift", []))
         return out
-
-    def load_index(self, module, file):
-        r = subprocess.run(["curl", "-sS", "-f", "-m", "120", f"{SITE}index/{module.lower()}"], capture_output=True, text=True)
-        CACHE.mkdir(parents=True, exist_ok=True)
-        (CACHE / f"{file}.json").write_text(r.stdout if r.returncode == 0 else "")
 
 
 def condition(pieces):

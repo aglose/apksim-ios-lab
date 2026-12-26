@@ -714,6 +714,7 @@ def odd(app):
 def styles(app):
     page(app, "Styles")
     m, look = marks(app), Look(app)
+    app.expect(len(m) == 3, f"the marks: {m}")
     dot = m[0][2]
     look.middle(dot, BLUE, "a circle as the symbol")
     look.expect(dot[0] + 2, dot[1] + 2, (255, 255, 255), "beside the circle, in its square")
