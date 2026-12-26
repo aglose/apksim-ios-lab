@@ -40,7 +40,7 @@ def main():
     native, lib = OUT / "native", OUT / "libapxvideo.so"
     build(native, ["clang"], "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-Wl,-export-dynamic")
     clips = sorted([*CLIPS.iterdir(), *MORE.iterdir(), *(RUNNER / "apps" / "CheckPlayer" / "Resources").glob("unknown.mp4")])
-    films = [c for c in clips if c.suffix in (".mp4", ".mov", ".m4a")]
+    films = [c for c in clips if c.suffix in (".mp4", ".mov", ".m4a") and c.name != "slow.mov"]  # which is not coded
     print(run(native, lib, "about", "-").strip())
     whole = {c.name: run(native, lib, "play", c) for c in films}
     for name, text in whole.items():
@@ -51,6 +51,10 @@ def main():
     for c in films:
         if c.suffix != ".m4a" and c.name not in ("unknown.mp4", "mp3.mp4") and (text := run(native, lib, "range", c)):
             sys.exit(f"{c.name}: {text}") if "wrong" in text else None
+    for c in (c for c in films if c.suffix != ".m4a" and c.name != "mp3.mp4"):  # odd sizes, with two kinds of rubbish in new memory
+        one, two = (run(native, lib, "odd", c, env={"ASAN_OPTIONS": f"max_malloc_fill_size=100000000:malloc_fill_byte={n}"}) for n in (17, 200))
+        if one != two or "wrong" in one or "not converted" in one:
+            sys.exit(f"{c.name}, at an odd size: {one[:500]}\n{two[:500]}")
     print("whole films:", ", ".join(f"{n} {t.count(chr(10))}" for n, t in whole.items()))
 
     plugin = RUNNER / "build" / "plugins" / "video" / "lib" / "libapxvideo.so"
@@ -65,7 +69,7 @@ def main():
         has = its.split("; ")[1]
         same = 0
         for c in films:
-            codec = 2 if c.name in ("unknown.mp4", "vp9.mp4") else 4 if c.name == "mp3.mp4" else 1 if c.name == "hevc.mp4" else 3 if c.suffix == ".m4a" else 0
+            codec = 2 if c.name in ("unknown.mp4", "vp9.mp4") else 4 if c.name == "mp3.mp4" else 1 if "hevc" in c.name else 3 if c.suffix == ".m4a" else 0
             if has[codec] == "0":
                 continue
             got = run(OUT / "arm64", plugin, "play", c)
@@ -75,7 +79,13 @@ def main():
                 sys.exit(f"{c.name} is decoded otherwise on arm64:\n{got[:1500]}\n{whole[c.name][:1500]}")
             same += got == whole[c.name]
         print(f"arm64: the same pictures, {same} films also when scaled")
-        print(f"arm64: damaged films, {run(OUT / 'arm64', plugin, 'fuzz', 2, max(1, count // 4), *films).strip()} MB at most")
+        guarded = OUT / "guarded" / "libapxvideo.so"
+        names = ("h264", "hevc", "vp9"), ("aac", "mp3float")
+        some = [",".join(n for n, there in zip(part, flags) if there == "1") for part, flags in zip(names, (has[:3], has[3:]))]
+        run(*make, "--guarded", guarded.parent, env=dict(zip(("VIDEO_DECODERS", "AUDIO_DECODERS"), some)))
+        for c in films:  # whole ones as well: they have more pictures
+            run(OUT / "arm64", guarded, "play", c)
+        print(f"arm64: damaged films, {run(OUT / 'arm64', guarded, 'fuzz', 2, max(1, count // 4), *films).strip()} MB at most")
     kb = int(run(native, lib, "fuzz", 1, count, *films))
     print(f"{len(films) * count} damaged films, {kb} MB at most")
     if kb > MOST:
