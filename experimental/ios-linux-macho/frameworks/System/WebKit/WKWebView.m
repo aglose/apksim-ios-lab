@@ -1,6 +1,6 @@
-// A web view that shows the text of its page: UIKit's reader of HTML makes an attributed string, a text view draws it.
-// Loading, its order of delegate calls, the back-forward list and the observable properties are WebKit's.
-#import "WebKit_Private.h"
+// With the plugin `web` a view is one page of its engine (WebPage.m). Without it, a web view that shows the text of its page: UIKit's reader of HTML makes
+// an attributed string, a text view draws it. Loading, its order of delegate calls, the back-forward list and the observable properties are WebKit's.
+#import "WebEngine_Private.h"
 
 static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL *url) {
   NSMutableDictionary *info = [@{NSLocalizedDescriptionKey : why} mutableCopy];
@@ -11,12 +11,9 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
 static NSString *without_place(NSURL *url) { return [url.absoluteString componentsSeparatedByString:@"#"].firstObject; }
 
 @interface WKWebView () <UITextViewDelegate>
-@property (nonatomic, readwrite, copy) NSURL *URL;
-@property (nonatomic, readwrite, getter=isLoading) BOOL loading;
-@property (nonatomic, readwrite) double estimatedProgress;
-@property (nonatomic, readwrite) BOOL canGoBack, canGoForward;
 @end
 @implementation WKWebView {
+  UIColor *_under;
   UITextView *_text;
   WKNavigation *_navigation;  // the one that loads
   enum { ApxWebAsked, ApxWebStarted, ApxWebCommitted } _told;  // what its delegate has heard of it
@@ -48,10 +45,17 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
 - (void)_apxWebStart {
   _backForwardList = [WKBackForwardList new];
   _allowsLinkPreview = YES;
+  _pageZoom = 1;
   self.backgroundColor = UIColor.whiteColor;
   self.clipsToBounds = YES;
   _scrollView = [[UIScrollView alloc] initWithFrame:self.bounds];
   _scrollView.alwaysBounceVertical = YES;
+  if (APXWebEngine.there) {
+    __apxPage = [[APXWebPage alloc] initWithView:self];
+    [_scrollView addSubview:__apxPage.surface];
+    [self addSubview:_scrollView];
+    return;
+  }
   _text = [[UITextView alloc] initWithFrame:self.bounds];
   _text.editable = NO;
   _text.scrollEnabled = NO;
@@ -64,7 +68,8 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
 - (void)layoutSubviews {
   [super layoutSubviews];
   _scrollView.frame = self.bounds;
-  if (_width != self.bounds.size.width) [self _apxWebMeasure];
+  if (__apxPage) [__apxPage resize];
+  else if (_width != self.bounds.size.width) [self _apxWebMeasure];
 }
 - (void)_apxWebMeasure {
   _width = self.bounds.size.width;
@@ -79,6 +84,7 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   WKFrameInfo *f = [WKFrameInfo new];
   f.mainFrame = YES;
   f.webView = self;
+  f.securityOrigin = [WKSecurityOrigin _apxOriginOf:_URL.absoluteString ?: @""];
   f.request = [NSURLRequest requestWithURL:_URL ?: [NSURL URLWithString:@"about:blank"]];
   return f;
 }
@@ -334,7 +340,7 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
 
 // ---- The page ----
 - (void)_apxWebShow:(NSData *)data type:(NSString *)type encoding:(NSStringEncoding)encoding {
-  apx_gap("WKWebView shows the text of pages (no style sheets, scripts, images or forms)");
+  apx_web_missing();  // the text of the page is all that is shown: no style sheets, scripts of the page, images or forms
   NSDictionary *plain =
       @{NSFontAttributeName : [UIFont fontWithName:@"Courier" size:13] ?: [UIFont systemFontOfSize:13]};
   NSAttributedString *text = nil;
@@ -423,13 +429,20 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   return item;
 }
 - (WKNavigation *)loadRequest:(NSURLRequest *)request {
+  if (__apxPage) return [__apxPage load:request reads:nil];
   return [self _apxWebLoad:[self _apxWebItem:request] type:WKNavigationTypeOther index:-1];
 }
 - (WKNavigation *)loadFileURL:(NSURL *)url allowingReadAccessToURL:(NSURL *)readAccess {
   if (!url.isFileURL) [NSException raise:NSInvalidArgumentException format:@"%@ is not a file URL", url];
   if (!readAccess.isFileURL) [NSException raise:NSInvalidArgumentException format:@"%@ is not a file URL", readAccess];
-  return [self loadRequest:[NSURLRequest requestWithURL:url]];
+  NSURLRequest *request = [NSURLRequest requestWithURL:url];
+  return __apxPage ? [__apxPage load:request reads:readAccess] : [self loadRequest:request];
 }
+- (WKNavigation *)loadFileRequest:(NSURLRequest *)request allowingReadAccessToURL:(NSURL *)readAccess { return [self loadFileURL:request.URL allowingReadAccessToURL:readAccess]; }
+- (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request response:(NSURLResponse *)response responseData:(NSData *)data {
+  return [self loadData:data MIMEType:response.MIMEType ?: @"text/html" characterEncodingName:response.textEncodingName ?: @"" baseURL:request.URL];
+}
+- (WKNavigation *)loadSimulatedRequest:(NSURLRequest *)request responseHTMLString:(NSString *)string { return [self loadHTMLString:string baseURL:request.URL]; }
 - (WKNavigation *)loadHTMLString:(NSString *)html baseURL:(NSURL *)base {
   return [self loadData:[html ?: @"" dataUsingEncoding:NSUTF8StringEncoding]
                    MIMEType:@"text/html"
@@ -440,6 +453,7 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
                   MIMEType:(NSString *)type
      characterEncodingName:(NSString *)encoding
                    baseURL:(NSURL *)base {
+  if (__apxPage) return [__apxPage load:data ?: [NSData data] type:type ?: @"text/html" encoding:encoding ?: @"" base:base ?: [NSURL URLWithString:@"about:blank"]];
   WKBackForwardListItem *item =
       [self _apxWebItem:[NSURLRequest requestWithURL:base ?: [NSURL URLWithString:@"about:blank"]]];
   item.data = data ?: [NSData data];
@@ -448,6 +462,7 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   return [self _apxWebLoad:item type:WKNavigationTypeOther index:-1];
 }
 - (WKNavigation *)goToBackForwardListItem:(WKBackForwardListItem *)item {
+  if (__apxPage) return [__apxPage go:item];
   NSUInteger i = [_backForwardList.items indexOfObjectIdenticalTo:item];
   return i == NSNotFound ? nil : [self _apxWebLoad:item type:WKNavigationTypeBackForward index:i];
 }
@@ -460,11 +475,13 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   return item ? [self goToBackForwardListItem:item] : nil;
 }
 - (WKNavigation *)reload {
+  if (__apxPage) return [__apxPage reload:NO];
   WKBackForwardListItem *item = _backForwardList.currentItem;
   return item ? [self _apxWebLoad:item type:WKNavigationTypeReload index:_backForwardList.index] : nil;
 }
-- (WKNavigation *)reloadFromOrigin { return [self reload]; }
+- (WKNavigation *)reloadFromOrigin { return __apxPage ? [__apxPage reload:YES] : [self reload]; }
 - (void)stopLoading {
+  if (__apxPage) { [__apxPage stop]; return; }
   WKNavigation *n = _navigation;
   if (!n) return;
   if (_told == ApxWebAsked) {
@@ -507,11 +524,13 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
                    inFrame:(WKFrameInfo *)frame
             inContentWorld:(WKContentWorld *)world
          completionHandler:(void (^)(id, NSError *))completion {
+  if (__apxPage) { [__apxPage evaluate:script ?: @"" arguments:nil frame:frame world:world completion:completion]; return; }
   id value = _scripts.used ? nil : [self _apxWebAnswer:script];
   if (!value) [self._apxWebScripts evaluate:script arguments:nil world:world completion:completion];
   else if (completion) ApxOnMain(^{ completion(value, nil); });
 }
 - (NSString *)_apxWebString:(NSString *)script {  // for UIWebView
+  if (__apxPage) return [__apxPage stringOf:script];
   id value = _scripts.used ? nil : [self _apxWebAnswer:script];
   return value ? [value description] : [self._apxWebScripts stringOf:script];
 }
@@ -520,9 +539,61 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
                     inFrame:(WKFrameInfo *)frame
              inContentWorld:(WKContentWorld *)world
           completionHandler:(void (^)(id, NSError *))completion {
+  if (__apxPage) { [__apxPage evaluate:body ?: @"" arguments:arguments ?: @{} frame:frame world:world completion:completion]; return; }
   [self._apxWebScripts evaluate:body arguments:arguments ?: @{} world:world completion:completion];
 }
+- (void)setNavigationDelegate:(id<WKNavigationDelegate>)d {
+  if (d != _navigationDelegate) [__apxPage delegateChanged];
+  _navigationDelegate = d;
+}
+- (void)setCustomUserAgent:(NSString *)agent {
+  _customUserAgent = [agent copy];
+  [__apxPage changed];
+}
+- (void)setPageZoom:(CGFloat)zoom {
+  _pageZoom = zoom;
+  if (zoom != 1) apx_gap("WKWebView: pageZoom");
+}
+- (void)setMediaType:(NSString *)type {
+  _mediaType = [type copy];
+  if (type) apx_gap("WKWebView: mediaType");
+}
+- (UIColor *)underPageBackgroundColor { return _under ?: self.backgroundColor; }
+- (void)setUnderPageBackgroundColor:(UIColor *)color { _under = [color copy]; }
+- (void)takeSnapshotWithConfiguration:(WKSnapshotConfiguration *)c completionHandler:(void (^)(UIImage *, NSError *))completion {
+  if (__apxPage) { [__apxPage snapshot:c completion:completion]; return; }
+  CGRect whole = self.bounds, rect = !c || CGRectIsNull(c.rect) ? whole : CGRectIntersection(c.rect, whole);
+  UIImage *image = nil;
+  if (!CGRectIsEmpty(rect)) {
+    CGFloat scale = c.snapshotWidth.doubleValue > 0 ? c.snapshotWidth.doubleValue / rect.size.width : 1;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(rect.size.width * scale, rect.size.height * scale), NO, 0);
+    CGContextRef g = UIGraphicsGetCurrentContext();
+    CGContextScaleCTM(g, scale, scale);
+    CGContextTranslateCTM(g, -rect.origin.x, -rect.origin.y);
+    [self.layer renderInContext:g];
+    image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+  }
+  ApxOnMain(^{ completion(image, image ? nil : web_error(WKErrorDomain, WKErrorUnknown, @"An unknown error occurred", nil)); });
+}
+- (void)findString:(NSString *)string withConfiguration:(WKFindConfiguration *)c completionHandler:(void (^)(WKFindResult *))completion {
+  if (!c) c = [WKFindConfiguration new];
+  void (^found)(BOOL) = ^(BOOL yes) {
+    WKFindResult *r = [WKFindResult new];
+    r.matchFound = yes;
+    completion(r);
+  };
+  if (!__apxPage) {
+    BOOL yes = string.length && [_text.text rangeOfString:string options:c.caseSensitive ? 0 : NSCaseInsensitiveSearch].length;
+    ApxOnMain(^{ found(yes); });
+    return;
+  }
+  [__apxPage evaluate:@"return !!text && window.find(text, exact, back, wraps)"
+      arguments:@{@"text": string ?: @"", @"exact": @(c.caseSensitive), @"back": @(c.backwards), @"wraps": @(c.wraps)} frame:nil world:WKContentWorld.defaultClientWorld
+      completion:^(id value, NSError *error) { found([value isKindOfClass:NSNumber.class] && [value boolValue]); }];
+}
 - (void)dealloc {
+  [__apxPage close];
   [_session invalidateAndCancel];
   [_schemeTask abandon];  // the handler cannot be told without a view
 }

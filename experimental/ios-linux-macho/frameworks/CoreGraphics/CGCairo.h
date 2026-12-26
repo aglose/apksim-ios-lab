@@ -109,6 +109,7 @@ typedef int (*cairo_write_func_t)(void *closure, const unsigned char *data, unsi
 extern cairo_surface_t *cairo_pdf_surface_create_for_stream(cairo_write_func_t, void *closure, double, double);
 extern void cairo_pdf_surface_restrict_to_version(cairo_surface_t *, int version);
 extern void cairo_pdf_surface_set_size(cairo_surface_t *, double, double);
+extern int cairo_surface_set_user_data(cairo_surface_t *, const cairo_user_data_key_t *, void *, void (*)(void *));
 extern void cairo_pdf_surface_set_metadata(cairo_surface_t *, int what, const char *);
 extern void cairo_show_page(cairo_t *), cairo_surface_finish(cairo_surface_t *);
 extern cairo_pattern_t *cairo_pattern_create_mesh(void);
