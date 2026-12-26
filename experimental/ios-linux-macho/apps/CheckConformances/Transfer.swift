@@ -75,6 +75,8 @@ private func throwing(_ body: () async throws -> Void, line: Int = #line) async 
   expect(Length.loaded(.zero) != .loaded(.invalid) && Length.loading != .notYetLoaded)
   let object = NSObject()
   expect(AVAsyncProperty<AVAsset, NSObject>.Status.loaded(object), .loaded(object))
+  expect(AVPartialAsyncProperty<AVURLAsset>.sidecarURL.backDeployedKey, "sidecarURL")
+  expect(AVPartialAsyncProperty<AVAsset>.constituentFileURLs.backDeployedKey, "constituentFileURLs")
   let p = NSItemProvider()
   p.register(Note(text: "hi"))
   expect(p.registeredTypeIdentifiers, ["public.json", "public.html", "public.utf8-plain-text"])
@@ -229,6 +231,9 @@ private func echo() -> UInt16 {
   expect(data, Data("hello".utf8))
   let got = context?.protocolMetadata(definition: NWProtocolIP.definition) as? NWProtocolIP.Metadata
   expect(got.map { $0.receiveTime > 0 && $0.receiveTime <= clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) } ?? false)
+  let ipMeta = NWProtocolIP.Metadata()
+  expect(ipMeta.ecn(.ect1) === ipMeta && ipMeta.ecn == .ect1)
+  expect(ipMeta.serviceClass(.signaling) === ipMeta && ipMeta.serviceClass == .signaling)
   c.cancel()
   // The size of segments is agreed on when a connection begins: the other side sees it.
   let listener = socket(AF_INET, SOCK_STREAM, 0)
@@ -250,6 +255,10 @@ private func echo() -> UInt16 {
   var size: Int32 = 0, four = socklen_t(4)
   expect(getsockopt(other, IPPROTO_TCP, TCP_MAXSEG, &size, &four), 0)
   expect((1...600).contains(size))
+  let tcpMeta = small.metadata(definition: NWProtocolTCP.definition) as? NWProtocolTCP.Metadata
+  expect(tcpMeta != nil)
+  tcpMeta?.setMaximumPacingRateBytesPerSecond(1_000_000)
+  tcpMeta?.setMaximumPacingRateBytesPerSecond(nil)
   small.cancel()
   close(other)
   close(listener)

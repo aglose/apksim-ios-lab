@@ -69,10 +69,12 @@ extension AVPartialAsyncProperty where Root: AVAsset {
     public static var availableMetadataFormats: AVAsyncProperty<Root, [AVMetadataFormat]> { .init("availableMetadataFormats") { $0.availableMetadataFormats } }
     public static var availableMediaCharacteristicsWithMediaSelectionOptions: AVAsyncProperty<Root, [AVMediaCharacteristic]> { .init("availableMediaCharacteristicsWithMediaSelectionOptions") { $0.availableMediaCharacteristicsWithMediaSelectionOptions } }
     public static var preferredMediaSelection: AVAsyncProperty<Root, AVMediaSelection> { .init("preferredMediaSelection") { $0.preferredMediaSelection } }
+    public static var constituentFileURLs: AVAsyncProperty<Root, [URL]> { .init("constituentFileURLs") { _ in [] } }
 }
 extension AVPartialAsyncProperty where Root: AVURLAsset {
     public static var tracks: AVAsyncProperty<Root, [AVAssetTrack]> { .init("tracks") { $0.tracks } }
     public static var variants: AVAsyncProperty<Root, [AVAssetVariant]> { .init("variants") { $0.variants } }
+    public static var sidecarURL: AVAsyncProperty<Root, URL?> { .init("sidecarURL") { _ in nil } }
 }
 extension AVPartialAsyncProperty where Root: AVAssetTrack {
     public static var formatDescriptions: AVAsyncProperty<Root, [CMFormatDescription]> { .init("formatDescriptions") { $0.formatDescriptions as! [CMFormatDescription] } }

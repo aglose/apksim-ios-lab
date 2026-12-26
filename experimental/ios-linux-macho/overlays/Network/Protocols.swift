@@ -84,6 +84,10 @@ public class NWProtocolTCP: NWProtocol {
         }
         public var availableSendBuffer: UInt32 { room(SO_SNDBUF, SO_NWRITE) }
         public var availableReceiveBuffer: UInt32 { room(SO_RCVBUF, SO_NREAD) }
+        /// A wish: the system decides packet pacing here whatever is asked.
+        public func setMaximumPacingRateBytesPerSecond(_ maximumPacingRateBytesPerSecond: UInt64?) {
+            _ = maximumPacingRateBytesPerSecond
+        }
     }
 }
 
@@ -144,6 +148,14 @@ public class NWProtocolIP: NWProtocol {
         override var of: NWProtocolDefinition? { definition }
         public var ecn = ECN.nonECT
         public var serviceClass = NWParameters.ServiceClass.bestEffort
+        @discardableResult public func ecn(_ ecn: NWProtocolIP.ECN) -> Self {
+            self.ecn = ecn
+            return self
+        }
+        @discardableResult public func serviceClass(_ serviceClass: NWParameters.ServiceClass) -> Self {
+            self.serviceClass = serviceClass
+            return self
+        }
         /// UNDOCUMENTED: which clock, and what it says when it was not asked for; here the one of `CLOCK_MONOTONIC_RAW`, and 0. It is when
         /// the connection has read the datagram.
         public internal(set) var receiveTime: UInt64 = 0
