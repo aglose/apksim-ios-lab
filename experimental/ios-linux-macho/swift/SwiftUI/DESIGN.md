@@ -293,7 +293,7 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 | VLC (UIKit) | its library, settings, network page and a sheet |
 | AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; the tab Browse has no picture, why is not known |
 | Agora | stays up; its page comes from a scheme of its own into a `WKWebView`, and there is no engine. That its storyboard's class was not found is over (`NSClassFromString` finds classes that nothing has used) |
-| Delta | ends in a trap of its own code, after it was told that there is no OpenGL ES |
+| Delta (UIKit, SwiftUI) | with `--plugin opengl` its sheet of news, its empty library and its settings; no game was tried. Without the plugin it ends in a trap of its own code, after it was told that there is no OpenGL ES |
 | Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
 | klit (Flutter) | its pages, tabs, search field and typing work, without content as the container has no network; a frame takes half a second to two and a half under emulation |
 | RetroArch | not known: it did not fit into the 600 MB that the container has for files |
