@@ -1,6 +1,6 @@
 # The Linux iOS runner. Build from the repository's root:
 #   docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
-# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl` and
+# Stages worth naming with --target: `test` adds the test apps and their driver, `dev` is what run-dev.sh runs in, `plugin-opengl`,
 # `plugin-video` and `plugin-web` are plugins.
 # The Mach-O half (frameworks and test apps) is cross-compiled on the build machine's own CPU; only the small ELF host is
 # compiled for arm64, so an x86_64 machine emulates little.
