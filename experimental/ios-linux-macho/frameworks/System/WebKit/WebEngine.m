@@ -504,3 +504,14 @@ static uint32_t bits_of(NSSet *types) {
   ApxOnMain(completion);
 }
 @end
+
+WKWebView *ApxBrowserView(CGRect frame, BOOL alone) {
+  static WKWebsiteDataStore *safari;  // in memory: what a site keeps there ends with the app
+  if (!safari) safari = [WKWebsiteDataStore nonPersistentDataStore];
+  WKWebViewConfiguration *c = [WKWebViewConfiguration new];
+  c.websiteDataStore = alone ? [WKWebsiteDataStore nonPersistentDataStore] : safari;
+  WKWebView *web = [[WKWebView alloc] initWithFrame:frame configuration:c];
+  NSString *version = UIDevice.currentDevice.systemVersion;
+  web.customUserAgent = [[APXWebPhoneAgent() stringByReplacingOccurrencesOfString:@"Mobile/" withString:[NSString stringWithFormat:@"Version/%@ Mobile/", version]] stringByAppendingString:@" Safari/604.1"];
+  return web;
+}

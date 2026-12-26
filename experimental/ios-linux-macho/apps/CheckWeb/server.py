@@ -40,6 +40,12 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif name == "seen":
             self.page("seen", json.dumps({"cookie": self.headers.get("Cookie", ""), "agent": self.headers.get("User-Agent", ""), "language": self.headers.get("Accept-Language", ""),
                                           "x": self.headers.get("X-App", ""), "method": self.command, "body": body.decode()}).join(["<pre>", "</pre>"]))
+        elif name == "signin" and not url.query and self.headers.get("X-App") == "yes":
+            self.page("done", status=302, headers=[("Location", "checkweb://done?code=yes")])
+        elif name == "signin" and url.query:
+            self.page("sign in", "<iframe src=/other></iframe><script>onload = () => setTimeout(() => { location.href = 'checkweb://done?code=yes' }, 50)</script>")
+        elif name == "leave":
+            self.page("done", status=302, headers=[("Location", "otherapp://open?x=1")])
         elif name == "missing":
             self.page("not there", status=404)
         elif name == "private":

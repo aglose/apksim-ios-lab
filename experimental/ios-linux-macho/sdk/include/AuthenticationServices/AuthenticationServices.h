@@ -17,6 +17,10 @@ NS_SWIFT_NAME(ASWebAuthenticationSession.Callback)
 @interface ASWebAuthenticationSessionCallback : NSObject
 + (instancetype)callbackWithCustomScheme:(NSString *)scheme;
 + (instancetype)callbackWithHTTPSHost:(NSString *)host path:(NSString *)path;
+- (BOOL)matchesURL:(NSURL *)url;
+@end
+@protocol ASWebAuthenticationPresentationContextProviding <NSObject>
+- (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession *)session;
 @end
 typedef void (^ASWebAuthenticationSessionCompletionHandler)(NSURL *_Nullable, NSError *_Nullable);
 @interface ASWebAuthenticationSession : NSObject
@@ -24,7 +28,8 @@ typedef void (^ASWebAuthenticationSessionCompletionHandler)(NSURL *_Nullable, NS
           completionHandler:(ASWebAuthenticationSessionCompletionHandler)handler;
 - (instancetype)initWithURL:(NSURL *)URL callback:(ASWebAuthenticationSessionCallback *)callback
           completionHandler:(ASWebAuthenticationSessionCompletionHandler)handler;
-@property (nullable, weak) id presentationContextProvider;
+@property (nullable, weak) id<ASWebAuthenticationPresentationContextProviding> presentationContextProvider;
+@property (nullable, copy) NSDictionary<NSString *, NSString *> *additionalHeaderFields;
 @property BOOL prefersEphemeralWebBrowserSession;
 @property (readonly) BOOL canStart;
 - (BOOL)start;

@@ -473,6 +473,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   NSString *url = APXWebString(in);
   int32_t code = (int32_t)apxweb_u32(in);
   NSString *text = APXWebString(in);
+  if (code == 101 && ![@[@"http", @"https", @"file"] containsObject:[NSURL URLWithString:url].scheme.lowercaseString ?: @""]) code = NSURLErrorUnsupportedURL, text = @"unsupported URL";  // another app's scheme
   NSError *known = [self _apxAnswerOf:url];  // with what the network found out, a server's certificate for one
   NSError *error = [known isKindOfClass:NSError.class] && known.code == code ? known
       : APXWebError(code >= 100 && code < 200 ? @"WebKitErrorDomain" : NSURLErrorDomain, code, code == NSURLErrorCancelled ? @"cancelled" : text, [NSURL URLWithString:url]);

@@ -2,6 +2,8 @@
 #import <UIKit/UIKit.h>
 #import <UIKit/UIWebView.h>
 #import <WebKit/WebKit.h>
+#import <AuthenticationServices/AuthenticationServices.h>
+#import <SafariServices/SafariServices.h>
 
 static int checks, failed;
 #define CHECK(...) ((void)(checks++, (__VA_ARGS__) || (failed++, printf("FAIL %s line %d: %s\n", __func__, __LINE__, #__VA_ARGS__), fflush(stdout), 0)))
@@ -278,6 +280,21 @@ static void check_refusals(void) {
   SAME(w.view.URL, at(@"HTTP", @"/fine"));
   until_true(^{ return NO; }, 0.3);
   SAME(w.order, @"action");
+  // A server that leads to an app: the delegate is asked, and may say no
+  __block NSURL *to = nil;
+  w.may = ^(WKNavigationAction *a) {
+    if (![a.request.URL.scheme isEqual:@"otherapp"]) return WKNavigationActionPolicyAllow;
+    CHECK(a.targetFrame.mainFrame);
+    to = a.request.URL;
+    return WKNavigationActionPolicyCancel;
+  };
+  [w load:at(@"HTTP", @"/leave")];
+  SAME(to.absoluteString, @"otherapp://open?x=1");
+  SAME(w.order, @"action start action fail early");
+  CHECK(w.error.code == 102 && [w.error.domain isEqual:@"WebKitErrorDomain"] && !w.view.loading);
+  w.may = nil;
+  [w load:at(@"HTTP", @"/leave")];
+  CHECK(w.error.code == NSURLErrorUnsupportedURL);
   // Stopped, and one in the place of another
   [w.told removeAllObjects];
   w.error = nil;
@@ -528,6 +545,59 @@ static void check_rest(void) {
   SAME([old stringByEvaluatingJavaScriptFromString:@"[1, [true, null]]"], @"1,true,");
   SAME([old stringByEvaluatingJavaScriptFromString:@"nothing.here"], @"");
 }
+@interface SignIn : NSObject <ASWebAuthenticationPresentationContextProviding, SFSafariViewControllerDelegate>
+@property (nonatomic) NSMutableArray *told;
+@end
+@implementation SignIn
+- (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession *)s { return screen.window; }
+- (void)safariViewController:(SFSafariViewController *)c didCompleteInitialLoad:(BOOL)fine { [_told addObject:fine ? @"loaded" : @"not loaded"]; }
+- (void)safariViewController:(SFSafariViewController *)c initialLoadDidRedirectToURL:(NSURL *)url { [_told addObject:url.path]; }
+@end
+static void check_browser(void) {
+  SignIn *by = [SignIn new];
+  by.told = [NSMutableArray array];
+  __block NSURL *back;
+  __block NSError *error;
+  __block int calls = 0;
+  ASWebAuthenticationSession *(^session)(NSString *, NSString *) = ^(NSString *path, NSString *scheme) {
+    back = nil; error = nil; calls = 0;
+    return [[ASWebAuthenticationSession alloc] initWithURL:at(@"HTTP", path) callbackURLScheme:scheme completionHandler:^(NSURL *u, NSError *e) { CHECK(NSThread.isMainThread); back = u; error = e; calls++; }];
+  };
+  ASWebAuthenticationSession *s = session(@"/signin", @"checkweb");
+  CHECK(![s start]);  // nobody says where
+  CHECK(until_true(^{ return (BOOL)(calls == 1); }, 5) && error.code == ASWebAuthenticationSessionErrorCodePresentationContextNotProvided);
+  for (NSString *path in @[@"/signin", @"/signin?frames"]) {  // the server sends it to the app's scheme; a script of a page with another frame does
+    s = session(path, @"CheckWeb");
+    s.presentationContextProvider = by;
+    s.prefersEphemeralWebBrowserSession = YES;
+    s.additionalHeaderFields = @{@"X-App": @"yes"};
+    CHECK(s.canStart && [s start] && !s.canStart && ![s start]);
+    CHECK(until_true(^{ return (BOOL)(calls > 0); }, 30));
+    SAME(back.absoluteString, @"checkweb://done?code=yes");
+    CHECK(calls == 1 && !error);
+    CHECK(until_true(^{ return (BOOL)(screen.window.rootViewController.presentedViewController == nil); }, 5));
+  }
+  s = session(@"/stays", @"checkweb");
+  s.presentationContextProvider = by;
+  s.prefersEphemeralWebBrowserSession = YES;
+  CHECK([s start]);
+  until_true(^{ return NO; }, 0.5);
+  [s cancel];
+  CHECK(until_true(^{ return (BOOL)(calls == 1); }, 5) && !back && error.code == ASWebAuthenticationSessionErrorCodeCanceledLogin);
+  ASWebAuthenticationSessionCallback *c = [ASWebAuthenticationSessionCallback callbackWithHTTPSHost:@"a.example" path:@"/in"];
+  CHECK([c matchesURL:[NSURL URLWithString:@"https://A.example/in?x"]] && ![c matchesURL:[NSURL URLWithString:@"https://a.example/other"]] && ![c matchesURL:[NSURL URLWithString:@"http://a.example/in"]]);
+  // Safari's page, and that its cookies are not the app's
+  until_true(^{ return (BOOL)(screen.window.rootViewController.presentedViewController == nil); }, 5);
+  SFSafariViewController *safari = [[SFSafariViewController alloc] initWithURL:at(@"HTTP", @"/redirect")];
+  safari.delegate = by;
+  [screen.window.rootViewController presentViewController:safari animated:NO completion:nil];
+  CHECK(until_true(^{ return [by.told containsObject:@"loaded"]; }, 30));
+  SAME([by.told componentsJoinedByString:@" "], @"/arrived loaded");
+  Web *w = web(nil);
+  [w load:at(@"HTTP", @"/first")];
+  CHECK(![[w run:@"document.cookie"] containsString:@"way"]);
+  [safari dismissViewControllerAnimated:NO completion:nil];
+}
 static void check_offline(void) {
   Web *w = web(nil);
   [w load:at(@"HTTP", @"/first")];
@@ -555,11 +625,11 @@ static void check_without(void) {  // the text view
   // Not from the main queue: its blocks do not run while one of them does, and the checks wait in the run loop
   [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *t) {
     struct { const char *name; void (*check)(void); } all[] = {{"loads", check_loads}, {"site", check_site}, {"refusals", check_refusals}, {"certificates", check_certificates}, {"schemes", check_schemes},
-        {"files", check_files}, {"messages", check_messages}, {"windows", check_windows}, {"rest", check_rest}, {"offline", check_offline}, {"without", check_without}};
+        {"files", check_files}, {"messages", check_messages}, {"windows", check_windows}, {"rest", check_rest}, {"browser", check_browser}, {"offline", check_offline}, {"without", check_without}};
     NSString *only = env(@"CHECKWEB_ONLY");
     BOOL plugin = getenv("APKSIM_WEB_PLUGIN") != NULL;
     for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
-      if (only.length ? ![[only componentsSeparatedByString:@","] containsObject:@(all[i].name)] : (i == 9 || (i == 10) == plugin)) continue;
+      if (only.length ? ![[only componentsSeparatedByString:@","] containsObject:@(all[i].name)] : (i == 10 || (i == 11) == plugin)) continue;
       printf("-- %s %.0f s\n", all[i].name, clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9);
       fflush(stdout);
       @autoreleasepool { all[i].check(); }
