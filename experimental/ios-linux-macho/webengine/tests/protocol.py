@@ -336,8 +336,9 @@ def typing():
         end = time.monotonic() + 1          # the title of the newest page may follow the load by some milliseconds: protocol.h
         while True:
             h = e.ask('HISTORY', view=v.id, answer='HISTORY_IS')
-            if h[1][-1][1] or time.monotonic() > end: break
-        same([h[0], [t for _, t in h[1]]], [1, ['Test site', 'Home']])
+            if h[1][-1] or time.monotonic() > end: break
+        same([h[0], h[1][2::3]], [1, ['Test site', 'Home']])
+        same([len(h[1]), h[1][0] == h[1][1], h[1][3].endswith('/login'), h[1][4].endswith('/home')], [6, True, True, True], 'the first address of each, and the one after redirections')
         e.send('GO', 0xFFFFFFFF, view=v.id)
         v.until("document.title == 'Test site'")
         same(e.ask('GO', 5, view=v.id, answer='ERROR')[1], 'there is no such page in the list')
@@ -563,6 +564,9 @@ def replies():
         while not opened: e.pump(until)
         n = opened[0]; n.finished()
         same(n.run('[location.href, !!opener]'), ['https://a.test/two', True]); w.until("other.document.title == 'W'")
+        # the page ends its window: the runner hears of it, and it is the runner that closes the view
+        w.run('other.close(); 1'); same(e.expect('CLOSED').view, n.id)
+        n = e.open()
         # one that is refused, and a link to another window: first whether it may, then the view for it
         seen = []
         e.allow = lambda m: seen.append(m[0]) or (0 if m[0] == C['POLICY_OPEN'] else 1)

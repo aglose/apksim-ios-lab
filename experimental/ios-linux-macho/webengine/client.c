@@ -1,5 +1,7 @@
 // See client.h.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -152,7 +154,7 @@ static void put_list(ApxWebOut *o, const char *const *list)
     for (uint32_t i = 0; i < n; i++) apxweb_put_text(o, list[i]);
 }
 bool apxweb_start(ApxWebClient *c, const char *program, const char *const *arguments, const char *user_agent, const char *const *languages,
-                  const char *const *schemes, double seconds)
+                  const char *const *schemes, int words, double seconds)
 {
     *c = (ApxWebClient){ .fd = -1 };
     pthread_mutex_init(&c->lock, NULL);
@@ -183,6 +185,7 @@ bool apxweb_start(ApxWebClient *c, const char *program, const char *const *argum
         sigprocmask(SIG_SETMASK, &none, NULL);
         int e;
         // 3 is the socket, 9 the pipe; the runner's other descriptors, open files of the app too, are not the engine's to have
+        if (words >= 0 && (dup2(words, 1) < 0 || dup2(words, 2) < 0)) _exit(127);
         int peer = fcntl(s[1], F_DUPFD, 10);
         if (peer < 0 || (e = fcntl(fault[1], F_DUPFD_CLOEXEC, 10)) < 0 || dup2(peer, 3) < 0 || dup3(e, 9, O_CLOEXEC) < 0) _exit(127);
         for (int i = 4; i < 9; i++) close(i);

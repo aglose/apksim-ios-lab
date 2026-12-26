@@ -635,7 +635,7 @@ static gboolean dialog(WebKitWebView *w, WebKitScriptDialog *s, gpointer data)
 }
 static gboolean permission(WebKitWebView *w, WebKitPermissionRequest *r, gpointer data) { (void)w; say_gap(((View *)data)->id, "a permission: %s", G_OBJECT_TYPE_NAME(r)); webkit_permission_request_deny(r); return TRUE; }
 static gboolean chooser(WebKitWebView *w, WebKitFileChooserRequest *r, gpointer data) { (void)w; say_gap(((View *)data)->id, "choosing a file"); webkit_file_chooser_request_cancel(r); return TRUE; }
-static gboolean authenticate(WebKitWebView *w, WebKitAuthenticationRequest *r, gpointer data) { (void)w; (void)data; webkit_authentication_request_cancel(r); return TRUE; }    // the runner has seen the 401 before the engine
+static gboolean authenticate(WebKitWebView *w, WebKitAuthenticationRequest *r, gpointer data) { (void)w; (void)data; webkit_authentication_request_authenticate(r, NULL); return TRUE; }    // the runner has seen the 401 before the engine, whose page is then shown
 static gboolean full_screen(WebKitWebView *w, gpointer data) { (void)w; say_gap(((View *)data)->id, "full screen"); return TRUE; }
 // window.open wants its window now, and the runner's answer takes a while: the page waits, and all else goes on in a loop of its own.
 typedef struct Opening { uint64_t id; uint32_t view, answer; GMainLoop *loop; struct Opening *next; } Opening;
@@ -647,6 +647,7 @@ static bool opened(uint64_t id, uint32_t view, uint32_t answer)     // false: th
         if (id ? o->id == id : o->view == view) { o->answer = answer; g_main_loop_quit(o->loop); found = true; }
     return found;
 }
+static void closed(WebKitWebView *w, gpointer data) { (void)w; ApxWebOut o = apxweb_begin(APXWEB_CLOSED, ((View *)data)->id, 0); send_out(&o); }
 static WebKitWebView *window(WebKitWebView *w, WebKitNavigationAction *a, gpointer data)
 {
     uint32_t id = ((View *)data)->id;
@@ -764,7 +765,7 @@ static void open_view(uint32_t id, View *opener)
     v->id = id; v->last = -1; v->opener = opener ? opener->web : NULL;
     v->handlers = g_new0(char *, 1);
     v->scripts = g_ptr_array_new_with_free_func((GDestroyNotify)(void *)webkit_user_script_unref);
-    v->web = opener ? g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "related-view", opener->web, "settings", webkit_settings_new(), "user-content-manager", webkit_user_content_manager_new(), NULL)
+    v->web = opener ? g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", opener->web, "settings", webkit_settings_new(), "user-content-manager", webkit_user_content_manager_new(), NULL)
         : g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "web-context", context, "network-session", session, "user-content-manager", webkit_user_content_manager_new(), NULL);
     g_object_ref_sink(v->web);
     g_object_set_data(G_OBJECT(v->web), "view", v);
@@ -800,6 +801,7 @@ static void open_view(uint32_t id, View *opener)
     g_signal_connect(v->web, "authenticate", G_CALLBACK(authenticate), v);
     g_signal_connect(v->web, "enter-fullscreen", G_CALLBACK(full_screen), v);
     g_signal_connect(v->web, "create", G_CALLBACK(window), v);
+    g_signal_connect(v->web, "close", G_CALLBACK(closed), v);
     g_hash_table_insert(views, GUINT_TO_POINTER(id), v);
 }
 static GPtrArray *world_names;
@@ -998,9 +1000,9 @@ static void history(View *v, uint64_t id)
     g_autoptr(GList) before = g_list_reverse(webkit_back_forward_list_get_back_list(list)), after = webkit_back_forward_list_get_forward_list(list);
     ApxWebOut o = apxweb_begin(APXWEB_HISTORY_IS, v->id, id);
     apxweb_put_u32(&o, now ? g_list_length(before) : ~0u);
-    apxweb_put_u32(&o, 2 * (g_list_length(before) + (now ? 1 : 0) + g_list_length(after)));
+    apxweb_put_u32(&o, 3 * (g_list_length(before) + (now ? 1 : 0) + g_list_length(after)));
     before = g_list_concat(now ? g_list_append(before, now) : before, g_steal_pointer(&after));
-    for (GList *l = before; l; l = l->next) { put_valid(&o, webkit_back_forward_list_item_get_original_uri(l->data)); put_short(&o, webkit_back_forward_list_item_get_title(l->data)); }
+    for (GList *l = before; l; l = l->next) { put_valid(&o, webkit_back_forward_list_item_get_original_uri(l->data)); put_valid(&o, webkit_back_forward_list_item_get_uri(l->data)); put_short(&o, webkit_back_forward_list_item_get_title(l->data)); }
     if (!send_out(&o)) refuse(APXWEB_HISTORY, v->id, id, "the list is too long");
 }
 static void set_handlers(View *v, ApxWebMessage *m)
@@ -1221,7 +1223,8 @@ static void message(ApxWebMessage *m, bool known)
         g_autoptr(GDateTime) t = end > 0 && end < 1e11 ? g_date_time_new_from_unix_utc((gint64)end) : NULL;
         if (t) soup_cookie_set_expires(c, t);
         soup_cookie_set_secure(c, flags & APXWEB_COOKIE_SECURE); soup_cookie_set_http_only(c, flags & APXWEB_COOKIE_HTTP_ONLY);
-        soup_cookie_set_same_site_policy(c, flags & APXWEB_COOKIE_STRICT ? SOUP_SAME_SITE_POLICY_STRICT : flags & APXWEB_COOKIE_LAX ? SOUP_SAME_SITE_POLICY_LAX : SOUP_SAME_SITE_POLICY_NONE);
+        // One without a word about sites is LAX by the engine's rules, and "None" is only for secure ones: another would be refused
+        soup_cookie_set_same_site_policy(c, flags & APXWEB_COOKIE_STRICT ? SOUP_SAME_SITE_POLICY_STRICT : flags & APXWEB_COOKIE_LAX || !(flags & APXWEB_COOKIE_SECURE) ? SOUP_SAME_SITE_POLICY_LAX : SOUP_SAME_SITE_POLICY_NONE);
         webkit_cookie_manager_add_cookie(jar, c, NULL, cookie_added, q);
         soup_cookie_free(c);
         return;

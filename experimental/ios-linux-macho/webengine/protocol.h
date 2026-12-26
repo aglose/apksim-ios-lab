@@ -71,11 +71,12 @@
     X(LOAD_STATE, 110, 'r', "us")       /* APXWEB_LOAD_, address */ \
     X(FAILED, 111, 'r', "sis")          /* address, NSURLError's number, text; LOAD_STATE with APXWEB_LOAD_FINISHED follows */ \
     X(STATE, 112, 'r', "ssdu")          /* address, title, progress, 1 loading 2 back 4 forward */ \
-    X(HISTORY_IS, 113, 'r', "uP")       /* index of the current one, ~0 if none; address, title of each; the newest title may be empty for some ms after FINISHED, as in STATE */ \
+    X(HISTORY_IS, 113, 'r', "uL")       /* index of the current one, ~0 if none; three texts each: first address, address, title; the newest title may be empty for some ms after FINISHED, as in STATE */ \
     X(POLICY, 114, 'r', "uuussqsqsus")  /* APXWEB_POLICY_ kind, WPE's navigation type, APXWEB_POLICY_ flags, method, address, source frame, its address,
                                            target frame, its address, status, MIME type */ \
     X(ENDED, 115, 'r', "u")             /* the page's process is gone: 0 crashed, 1 too much memory, 2 ended by us. The view can load again */ \
     X(RESPONSIVE, 116, 'r', "u")        /* 0: the page's process does not answer, 1: it does again */ \
+    X(CLOSED, 117, 'r', "")             /* window.close(): the view is the runner's to close */ \
     X(REQUEST, 120, 'r', "sssPbu")      /* view: 0 if it is not known; scheme, method, address, headers, body, 1: one of the app's own schemes */ \
     X(TAKEN, 121, 'r', "u")             /* bytes of the answer that the engine has taken */ \
     X(REQUEST_STOP, 122, 'r', "")       /* nobody waits for the answer any more */ \

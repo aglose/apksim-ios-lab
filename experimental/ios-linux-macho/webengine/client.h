@@ -41,9 +41,10 @@ typedef struct {
 } ApxWebPictures;
 typedef struct { uint32_t index, x, y, width, height; uint64_t sequence; const uint8_t *pixels; } ApxWebFrame;
 
-// `arguments`: for the program, NULL at the end: --storage DIR, --read DIR. The lists end with NULL too. Waits for READY, `seconds` at most.
+// `arguments`: for the program, NULL at the end: --storage DIR, --read DIR. The lists end with NULL too. `words`: a descriptor for what the
+// program writes in the terminal, -1: the runner's own. Waits for READY, `seconds` at most.
 bool apxweb_start(ApxWebClient *c, const char *program, const char *const *arguments, const char *user_agent, const char *const *languages,
-                  const char *const *schemes, double seconds);
+                  const char *const *schemes, int words, double seconds);
 // The next message; its fields are of the right form, and stay readable until the next call. 1; 0 after `seconds`; -1 when it is over: see `state`.
 // Only one thread may ask. An op that this version does not know is left out.
 int apxweb_receive(ApxWebClient *c, ApxWebMessage *m, double seconds);

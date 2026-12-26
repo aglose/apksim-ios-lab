@@ -12,7 +12,7 @@ int main(int argc, char **argv)
     if (argc < 2) return 64;
     bool quits = argc > 2 && !strcmp(argv[2], "quit"), flood = argc > 2 && (!strcmp(argv[2], "deaf") || !strcmp(argv[2], "tidies"));
     unsigned long messages = 0, frames = 0, sum = 0;
-    if (apxweb_start(&c, argv[1], (const char *const *)argv + 2, "test", none, schemes, 3)) {
+    if (apxweb_start(&c, argv[1], (const char *const *)argv + 2, "test", none, schemes, -1, 3)) {
         ApxWebMessage m;
         ApxWebOut o = apxweb_begin(APXWEB_OPEN, 1, 0);
         apxweb_put_u32(&o, 0);
