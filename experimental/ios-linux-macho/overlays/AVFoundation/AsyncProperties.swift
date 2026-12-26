@@ -102,8 +102,9 @@ extension AVAsynchronousKeyValueLoading {
         default: return .notYetLoaded
         }
     }
-    /// The value of what has been loaded. UNDOCUMENTED: which error `load` throws for one whose loading ended without a value and without an error.
-    fileprivate func loadedValue<A>(_ property: AVAsyncProperty<Self, A>) throws -> A {
+    /// The value of what has been loaded. Apps import it (names.txt), from what the compiler puts into them; none can call it by name.
+    /// UNDOCUMENTED: which error `load` throws for one whose loading ended without a value and without an error.
+    @usableFromInline func value<A>(of property: AVAsyncProperty<Self, A>) throws -> A {
         switch status(of: property) {
         case .loaded(let value): return value
         case .failed(let error): throw error
@@ -118,14 +119,14 @@ extension AVAsynchronousKeyValueLoading {
     }
     public func load<A>(_ property: AVAsyncProperty<Self, A>, isolation: isolated (any Actor)? = #isolation) async throws -> A {
         await loaded([property], isolation)
-        return try loadedValue(property)
+        return try value(of: property)
     }
     public func load<A, B, each C>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: repeat AVAsyncProperty<Self, each C>,
                                    isolation: isolated (any Actor)? = #isolation) async throws -> (A, B, repeat each C) {
         var all: [AVPartialAsyncProperty<Self>] = [a, b]
         repeat all.append(each c)
         await loaded(all, isolation)
-        return (try loadedValue(a), try loadedValue(b), repeat try loadedValue(each c))
+        return (try value(of: a), try value(of: b), repeat try value(of: each c))
     }
 }
 
@@ -133,41 +134,41 @@ extension AVAsynchronousKeyValueLoading {
 extension AVAsynchronousKeyValueLoading {
     @_disfavoredOverload public func load<A>(_ a: AVAsyncProperty<Self, A>) async throws -> A {
         await loaded([a], nil)
-        return try loadedValue(a)
+        return try value(of: a)
     }
     @_disfavoredOverload public func load<A, B>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>) async throws
         -> (A, B) {
         await loaded([a, b], nil)
-        return (try loadedValue(a), try loadedValue(b))
+        return (try value(of: a), try value(of: b))
     }
     @_disfavoredOverload public func load<A, B, C>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>) async throws
         -> (A, B, C) {
         await loaded([a, b, c], nil)
-        return (try loadedValue(a), try loadedValue(b), try loadedValue(c))
+        return (try value(of: a), try value(of: b), try value(of: c))
     }
     @_disfavoredOverload public func load<A, B, C, D>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>, _ d: AVAsyncProperty<Self, D>) async throws
         -> (A, B, C, D) {
         await loaded([a, b, c, d], nil)
-        return (try loadedValue(a), try loadedValue(b), try loadedValue(c), try loadedValue(d))
+        return (try value(of: a), try value(of: b), try value(of: c), try value(of: d))
     }
     @_disfavoredOverload public func load<A, B, C, D, E>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>, _ d: AVAsyncProperty<Self, D>, _ e: AVAsyncProperty<Self, E>) async throws
         -> (A, B, C, D, E) {
         await loaded([a, b, c, d, e], nil)
-        return (try loadedValue(a), try loadedValue(b), try loadedValue(c), try loadedValue(d), try loadedValue(e))
+        return (try value(of: a), try value(of: b), try value(of: c), try value(of: d), try value(of: e))
     }
     @_disfavoredOverload public func load<A, B, C, D, E, F>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>, _ d: AVAsyncProperty<Self, D>, _ e: AVAsyncProperty<Self, E>, _ f: AVAsyncProperty<Self, F>) async throws
         -> (A, B, C, D, E, F) {
         await loaded([a, b, c, d, e, f], nil)
-        return (try loadedValue(a), try loadedValue(b), try loadedValue(c), try loadedValue(d), try loadedValue(e), try loadedValue(f))
+        return (try value(of: a), try value(of: b), try value(of: c), try value(of: d), try value(of: e), try value(of: f))
     }
     @_disfavoredOverload public func load<A, B, C, D, E, F, G>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>, _ d: AVAsyncProperty<Self, D>, _ e: AVAsyncProperty<Self, E>, _ f: AVAsyncProperty<Self, F>, _ g: AVAsyncProperty<Self, G>) async throws
         -> (A, B, C, D, E, F, G) {
         await loaded([a, b, c, d, e, f, g], nil)
-        return (try loadedValue(a), try loadedValue(b), try loadedValue(c), try loadedValue(d), try loadedValue(e), try loadedValue(f), try loadedValue(g))
+        return (try value(of: a), try value(of: b), try value(of: c), try value(of: d), try value(of: e), try value(of: f), try value(of: g))
     }
     @_disfavoredOverload public func load<A, B, C, D, E, F, G, H>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>, _ d: AVAsyncProperty<Self, D>, _ e: AVAsyncProperty<Self, E>, _ f: AVAsyncProperty<Self, F>, _ g: AVAsyncProperty<Self, G>, _ h: AVAsyncProperty<Self, H>) async throws
         -> (A, B, C, D, E, F, G, H) {
         await loaded([a, b, c, d, e, f, g, h], nil)
-        return (try loadedValue(a), try loadedValue(b), try loadedValue(c), try loadedValue(d), try loadedValue(e), try loadedValue(f), try loadedValue(g), try loadedValue(h))
+        return (try value(of: a), try value(of: b), try value(of: c), try value(of: d), try value(of: e), try value(of: f), try value(of: g), try value(of: h))
     }
 }
