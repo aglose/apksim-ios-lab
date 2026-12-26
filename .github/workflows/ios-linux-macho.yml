@@ -40,7 +40,7 @@ jobs:
       - run: python3 experimental/ios-linux-macho/tests/bonjour.py
       - run: python3 experimental/ios-linux-macho/tests/barcodes.py
 
-  # The plugin with Mesa (experimental/ios-linux-macho/PLUGINS.md), which `arm64` draws with. The image has nothing of it.
+  # The plugin with Mesa (experimental/ios-linux-macho/PLUGINS.md), which `plugins` draws with. The image has nothing of it.
   plugin-opengl:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -66,15 +66,33 @@ jobs:
       - run: mkdir -p experimental/ios-linux-macho/build/plugins && cp -R plugins/video experimental/ios-linux-macho/build/plugins/
       - run: python3 experimental/ios-linux-macho/tests/video.py 500
 
-  arm64:
-    needs: [plugin-opengl]
-    if: ${{ !cancelled() }}
+  # The image that `arm64`, `random-input` and `plugins` run, side by side.
+  image:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
+      - run: docker save apksim-ios-linux:test | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-linux-image
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  arm64:
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-image
+      - run: docker load -i image.tar.gz && rm image.tar.gz
       - name: Run the host's tests and every test app
         run: docker run --name tests apksim-ios-linux:test
       - name: The launcher, ctl.py, drive.py, mcp.py and crawl.py with this runner
@@ -86,8 +104,37 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
           docker cp tests:/opt/apksim-ios-linux/apps built
           python3 experimental/ios-linux-macho/tests/loader.py 20000 built
-      - name: Random input to every app
-        run: docker run apksim-ios-linux:test python3 tests/monkey.py -s 20 -j 4 --seed ${{ github.run_number }}
+      - name: Keep the screenshots
+        if: always()
+        run: docker cp tests:/opt/apksim-ios-linux/shots shots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-linux-shots
+          path: shots
+          if-no-files-found: ignore
+
+  random-input:
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-image
+      - run: docker load -i image.tar.gz && rm image.tar.gz
+      - run: docker run apksim-ios-linux:test python3 tests/monkey.py -s 20 -j 4 --seed ${{ github.run_number }}
+
+  plugins:
+    needs: [image, plugin-opengl]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-image
+      - run: docker load -i image.tar.gz && rm image.tar.gz
       - uses: actions/download-artifact@v4
         with:
           name: ios-linux-plugin-opengl
@@ -102,15 +149,6 @@ jobs:
           -f experimental/ios-linux-macho/Dockerfile . &&
           docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=video -e APKSIM_TEST_VIDEO=1 apksim-ios-linux:test
           python3 tests/run.py CheckVideo
-      - name: Keep the screenshots
-        if: always()
-        run: docker cp tests:/opt/apksim-ios-linux/shots shots || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-linux-shots
-          path: shots
-          if-no-files-found: ignore
 
   emulated:
     runs-on: ubuntu-24.04
