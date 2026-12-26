@@ -31,6 +31,7 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 // Goes on with what a waiting script of a page needs, and nothing else, until `done`: for UIWebView's scripts, which answer at once.
 - (void)waitUntil:(BOOL (^)(void))done;
 - (nullable NSString *)folder:(NSString *)folder of:(NSString *)file;  // what of a folder an app's page may read: its bundle and its data; nil: nothing
+- (void)stop:(NSString *)url of:(uint32_t)page;  // what an app's handler loads there
 - (void)storeGone;
 - (void)cookies:(void (^)(NSArray<NSHTTPCookie *> *))done;
 - (void)setCookie:(NSHTTPCookie *)cookie done:(void (^_Nullable)(void))done;
@@ -42,6 +43,7 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 - (void)begin:(uint64_t)number view:(uint32_t)view in:(ApxWebIn)in;
 - (void)taken:(uint32_t)bytes of:(uint64_t)number;
 - (void)stop:(uint64_t)number;
+- (void)stop:(NSString *)url of:(uint32_t)view;
 - (void)end;
 @end
 

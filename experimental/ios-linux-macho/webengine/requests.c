@@ -432,7 +432,7 @@ static void respond(Request *r, ApxWebIn *in)
     r->stream = G_INPUT_STREAM(s);
     g_autoptr(WebKitURISchemeResponse) a = webkit_uri_scheme_response_new(r->stream, r->left);
     webkit_uri_scheme_response_set_status(a, status, *reason ? reason : NULL);
-    if (type) { g_autofree char *mime = g_strndup(type, strcspn(type, "; ")); webkit_uri_scheme_response_set_content_type(a, mime); }
+    if (type) { webkit_uri_scheme_response_set_content_type(a, type); }
     webkit_uri_scheme_response_set_http_headers(a, h);
     webkit_uri_scheme_request_finish_with_response(r->scheme, a);
 }

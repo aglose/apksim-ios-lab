@@ -72,12 +72,18 @@
   [task cancel];
   if (scheme) {
     APXWebEngine *e = _engine;
-    ApxOnMain(^{
+    void (^tell)(void) = ^{
       if (![scheme stop]) return;
       WKWebView *view = [e page:l->view].view;
       [[view.configuration urlSchemeHandlerForURLScheme:scheme.request.URL.scheme] webView:view stopURLSchemeTask:scheme];
-    });
+    };
+    if (NSThread.isMainThread) tell(); else ApxOnMain(tell);
   }
+}
+- (void)stop:(NSString *)url of:(uint32_t)view {
+  NSMutableArray<APXWebLoad *> *loads = [NSMutableArray array];
+  @synchronized(self) { for (APXWebLoad *l in _loads.allValues) if (l->view == view && l->scheme && [l->url isEqual:url]) [loads addObject:l]; }
+  for (APXWebLoad *l in loads) { [self _apxForget:l]; [self _apxStopped:l]; }
 }
 - (void)stop:(uint64_t)number {
   APXWebLoad *l = [self _apxLoad:number];

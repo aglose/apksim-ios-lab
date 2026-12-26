@@ -86,6 +86,10 @@ def messages():
         same(v.run("try { webkit.messageHandlers.bridge.postMessage(() => 1) } catch (e) { e.name }", frame=inner[2]), 'DataCloneError')
         same(v.run('b.textContent', frame=other[2]), 'Inner button?other')
         raises(lambda: v.run('1', frame=99999), 'RESULT_GONE')
+        # a promise whose page goes before it settles
+        x = e.open(); x.load('app://localhost/')
+        e.send('EVAL', '', 0, 'window.kept = new Promise(yes => { window.go = yes }); return kept', '', {}, view=x.id, id=901)
+        x.load('app://localhost/second.html'); m = e.expect('RESULT', id=901); same([m[0], 'no longer reachable' in m[2]], [C['RESULT_EXCEPTION'], True])
         same(v.run("[...Object.getOwnPropertyNames(self), ...Object.getOwnPropertyNames(frames[0])].filter(n => /apksim|webkit$/i.test(n))"), ['webkit', 'webkit'], 'what a page can see of us')
         # new handlers reach the pages that are there, and pages in a new process
         e.send('HANDLERS', ['late', '', ''], view=v.id)

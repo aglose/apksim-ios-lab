@@ -265,10 +265,11 @@ static void tell(const char *kind, const char *address, const char *from, const 
     webkit_web_page_send_message_to_view(page, webkit_user_message_new("told", told(id, kind, address, from, to, alone)), NULL, NULL, NULL);
 }
 // One frame can get another object of WPE's, with the same id
+static void promises_over(guint64 frame);
 static void frame_gone(gpointer id, GObject *was)
 {
     Frame *f = g_hash_table_lookup(frames, id);
-    if (f && (GObject *)f->frame == was) g_hash_table_remove(frames, id);
+    if (f && (GObject *)f->frame == was) { promises_over(*(guint64 *)id); g_hash_table_remove(frames, id); }
     g_free(id);
 }
 static void free_frame(gpointer p) { Frame *f = p; g_clear_object(&f->own); g_free(f); }
@@ -285,6 +286,7 @@ static void cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *
         g_object_weak_ref(G_OBJECT(frame), frame_gone, g_memdup2(&id, sizeof id));
     }
     f->old = false;
+    promises_over(id);          // of the document before: nobody settles them any more
     g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, world);
     g_autoptr(JSCValue) t = jsc_value_new_function(c, "tell", G_CALLBACK(tell), page, NULL, G_TYPE_NONE, 4, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
     jsc_context_set_value(c, "tell", t);
@@ -324,7 +326,16 @@ static bool answer_exception(WebKitUserMessage *m, JSCContext *c, guint before)
     jsc_context_clear_exception(c);
     return true;
 }
-typedef struct { WebKitUserMessage *message; int uses; bool done; } Promise;
+typedef struct { WebKitUserMessage *message; int uses; bool done; guint64 frame; } Promise;
+static GList *promises;         // all that are not freed
+static void nobody(Promise *p)
+{
+    if (p->done) return;
+    p->done = true;
+    ApxWebOut o = { 0 };
+    answer(p->message, APXWEB_RESULT_EXCEPTION, &o, "Completion handler for function call is no longer reachable", 0, 0, "");
+}
+static void promises_over(guint64 frame) { for (GList *l = promises; l; l = l->next) if (((Promise *)l->data)->frame == frame) nobody(l->data); }
 static void resolved(JSCValue *v, gpointer data) { Promise *p = data; if (!p->done) { p->done = true; answer_value(p->message, v); } }
 static void rejected(JSCValue *v, gpointer data)
 {
@@ -346,15 +357,17 @@ static void drop_promise(gpointer data)
 {
     Promise *p = data;
     if (--p->uses) return;
-    if (!p->done) { ApxWebOut o = { 0 }; answer(p->message, APXWEB_RESULT_GONE, &o, "Completion handler for function call is no longer reachable", 0, 0, ""); }
+    nobody(p);
+    promises = g_list_remove(promises, p);
     g_object_unref(p->message);
     g_free(p);
 }
-static void answer_later(WebKitUserMessage *m, JSCValue *promise)
+static void answer_later(WebKitUserMessage *m, JSCValue *promise, guint64 frame)
 {
     JSCContext *c = jsc_value_get_context(promise);
     Promise *p = g_new0(Promise, 1);
-    *p = (Promise){ g_object_ref(m), 2, false };
+    *p = (Promise){ g_object_ref(m), 2, false, frame };
+    promises = g_list_prepend(promises, p);
     g_autoptr(JSCValue) yes = jsc_value_new_function(c, NULL, G_CALLBACK(resolved), p, drop_promise, G_TYPE_NONE, 1, JSC_TYPE_VALUE);
     g_autoptr(JSCValue) no = jsc_value_new_function(c, NULL, G_CALLBACK(rejected), p, drop_promise, G_TYPE_NONE, 1, JSC_TYPE_VALUE);
     JSCValue *both[] = { yes, no };
@@ -401,7 +414,7 @@ static void eval(WebKitWebPage *page, WebKitUserMessage *m)
     g_autoptr(JSCValue) function = jsc_context_evaluate_with_source_uri(c, code->str, (gssize)code->len, address, 1);
     if (answer_exception(m, c, before)) return;
     g_autoptr(JSCValue) promise = jsc_value_function_callv(function, values->len, (JSCValue **)values->pdata);
-    if (!answer_exception(m, c, before)) answer_later(m, promise);
+    if (!answer_exception(m, c, before)) answer_later(m, promise, webkit_frame_get_id(frame));
 }
 
 static Frame *child_of(guint64 page, guint64 parent, int index)
@@ -520,7 +533,7 @@ static gboolean asked(WebKitWebPage *page, WebKitUserMessage *m, gpointer data)
         Frame *f = main_of(id);
         ApxWebOut o = { 0 };
         g_autoptr(JSCValue) r = f && f->own ? jsc_value_object_invoke_methodv(f->own, "fence", 0, NULL) : NULL;
-        if (r && !threw(jsc_value_get_context(r)) && jsc_value_is_object(r)) answer_later(m, r);
+        if (r && !threw(jsc_value_get_context(r)) && jsc_value_is_object(r)) answer_later(m, r, 0);
         else answer(m, APXWEB_RESULT_GONE, &o, "", 0, 0, "");
     } else if (!strcmp(name, "unfence")) {
         Frame *f = main_of(id);

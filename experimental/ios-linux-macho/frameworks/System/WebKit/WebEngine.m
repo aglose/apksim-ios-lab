@@ -248,6 +248,7 @@ static BOOL is_in(NSString *path, NSString *folder) { return [path isEqual:folde
     [e _apxQuit];
   }];
 }
+- (void)stop:(NSString *)url of:(uint32_t)page { [_requests stop:url of:page]; }
 - (void)storeGone { [self _apxQuit]; }
 - (void)_apxQuit {
   @synchronized(self) {

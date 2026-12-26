@@ -66,7 +66,8 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   uint32_t _flags;                     // of the last STATE
   NSMutableArray<NSArray *> *_later;  // messages that wait for that
   WKNavigationAction *_windowAction;   // the one that a window is opened for
-  BOOL _script;
+  NSString *_provisional;              // the address of the load that has begun
+  BOOL _script, _closed;
   BOOL _asked;                         // the app has loaded something, or a script has had its empty page
   BOOL _has;                           // a page is there, or was
   NSMutableArray *_waiting;            // what is to be done after that page
@@ -93,6 +94,7 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
 
 // ---- The engine's view ----
 - (void)_apxOpen {
+  if (_closed) return;
   WKWebView *view = _view;
   if (_number && _engine.runs) return;
   WKWebViewConfiguration *c = view.configuration;
@@ -110,6 +112,10 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   [self resize];
 }
 - (void)close {
+  _closed = YES;  // nothing opens it again: what waited for the empty page is told that there is none
+  NSArray *then = _waiting;
+  _waiting = nil;
+  for (void (^next)(void) in then) next();
   if (_number) {
     [_engine send:apxweb_begin(APXWEB_CLOSE, _number, 0)];
     [_engine removePage:_number];
@@ -117,6 +123,7 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   _number = 0;
 }
 - (void)_apxSend:(unsigned)op with:(void (^)(ApxWebOut *))fields {
+  if (_closed) return;
   [self _apxOpen];
   ApxWebOut o = apxweb_begin(op, _number, 0);
   if (fields) fields(&o);
@@ -395,11 +402,13 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
       _expectedRequest = nil;
       _told = ApxWebProvisional;
       _failed = NO;
+      _provisional = url;
       [self _apxSetURL:url];
       if (!view.loading) view.loading = YES;
       if ([d respondsToSelector:@selector(webView:didStartProvisionalNavigation:)]) [d webView:view didStartProvisionalNavigation:_navigation];
       break;
     case APXWEB_LOAD_REDIRECTED:
+      _provisional = url;
       [self _apxSetURL:url];
       if ([d respondsToSelector:@selector(webView:didReceiveServerRedirectForProvisionalNavigation:)]) [d webView:view didReceiveServerRedirectForProvisionalNavigation:_navigation];
       break;
@@ -464,6 +473,9 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   if (!_has && !_expected) _asked = NO;
   _told = ApxWebNothing;
   if (!_expected) [self _apxIdle];
+  // A handler of the app hears first that it can stop, and the address is that of the page which stays
+  if (error.code == NSURLErrorCancelled && _provisional) [_engine stop:_provisional of:_number];
+  if (told == ApxWebProvisional && !_expected) view.URL = view.backForwardList.currentItem.URL;
   apx_log([@"WKWebView: " stringByAppendingString:error.localizedDescription ?: @"failed"].UTF8String);
   if (told == ApxWebProvisional && [d respondsToSelector:@selector(webView:didFailProvisionalNavigation:withError:)]) [d webView:view didFailProvisionalNavigation:n withError:error];
   if (told == ApxWebHere && [d respondsToSelector:@selector(webView:didFailNavigation:withError:)]) [d webView:view didFailNavigation:n withError:error];
@@ -475,7 +487,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   NSString *text = APXWebString(in);
   if (code == 101 && ![@[@"http", @"https", @"file"] containsObject:[NSURL URLWithString:url].scheme.lowercaseString ?: @""]) code = NSURLErrorUnsupportedURL, text = @"unsupported URL";  // another app's scheme
   NSError *known = [self _apxAnswerOf:url];  // with what the network found out, a server's certificate for one
-  NSError *error = [known isKindOfClass:NSError.class] && known.code == code ? known
+  NSError *error = [known isKindOfClass:NSError.class] && (known.code == code || (code == NSURLErrorUnknown && ![known.domain isEqual:NSURLErrorDomain])) ? known  // an app's handler has errors of its own
       : APXWebError(code >= 100 && code < 200 ? @"WebKitErrorDomain" : NSURLErrorDomain, code, code == NSURLErrorCancelled ? @"cancelled" : text, [NSURL URLWithString:url]);
   if (_told == ApxWebNothing && _expected) {  // an address that it does not even begin with
     WKNavigation *n = _expected;
@@ -655,6 +667,10 @@ static NSError *script_error(ApxWebIn *in, uint32_t kind, BOOL frame) {
 }
 - (void)_apxEvaluate:(NSString *)script arguments:(NSDictionary *)arguments frame:(WKFrameInfo *)frame world:(WKContentWorld *)world completion:(void (^)(id, NSError *))completion {
   uint32_t page = _number;
+  if (_closed) {
+    if (completion) ApxOnMain(^{ completion(nil, script_error(NULL, APXWEB_RESULT_GONE, NO)); });
+    return;
+  }
   __block BOOL fine = YES;
   [_engine ask:^(uint64_t n) {
     ApxWebOut o = apxweb_begin(APXWEB_EVAL, page, n);
