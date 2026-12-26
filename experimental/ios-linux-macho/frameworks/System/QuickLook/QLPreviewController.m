@@ -84,7 +84,9 @@ UIView *ApxFilePreviewView(NSURL *url, NSString *name);  // UIDocumentInteractio
 - (void)_apxBack { self.currentPreviewItemIndex--; }
 - (void)_apxForward { self.currentPreviewItemIndex++; }
 - (void)_apxShare {
-  UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[ self.currentPreviewItem.previewItemURL ] applicationActivities:nil];
+  NSURL *url = self.currentPreviewItem.previewItemURL;
+  if (!url) return;
+  UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[ url ] applicationActivities:nil];
   sheet.popoverPresentationController.barButtonItem = _share;
   [self presentViewController:sheet animated:YES completion:nil];
 }
