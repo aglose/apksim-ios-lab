@@ -6,8 +6,8 @@
 # when all of them did, and holds the privacy check's result.
 # `test-cpu-gate` compares the CPU-seconds of a slice of that suite with an anchor release's image (advisory:
 # docs/test-cpu-gate.md).
-# `build-arm64` + `linux-arm64` + `linux-smoke-arm64` build the arm64 image on an arm64 runner (waiting only for
-# `build`'s testapp artifact) and run its smoke parts and androidTest suite in parallel legs.
+# `build-arm64` + `linux-arm64` + `linux-smoke-arm64` build the arm64 image with the test app from `build`
+# and run its smoke parts and androidTest suite in parallel legs.
 # `mac-native` runs the native loader and canvas tests on a Mac runner when they can be affected (not required). The rest of the
 # Mac-only parts (visible window, Metal, VideoToolbox) is not covered here. `startup-gate` times launches on an Apple
 # Silicon runner against a fixed anchor release and fails when startup gets slower than its budget, then the test app's
@@ -680,15 +680,14 @@ jobs:
           test "$CHANGES" = success
           [ "$CODE" = false ] || { test "$BUILD" = success && test "$QUICK" = success && test "$LEGS" = success; }
 
-  # The arm64 image (linux/arm64: the APK's arm64-v8a libraries, no Rosetta on Apple Silicon) built on an arm64 runner
-  # in parallel with `build` (waiting only for `build`'s testapp artifact), then checked in four parallel legs.
+  # Build the arm64 image after the x86 runner has produced the APKs. Otherwise the entire arm64
+  # timeout can elapse while the x86 job is still queued for a runner.
   build-arm64:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && needs.changes.outputs.arm64 != 'false' }}
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && needs.changes.outputs.arm64 != 'false' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
-      actions: read    # scripts/ci-wait-artifact.sh
       contents: read
       packages: write  # GHCR BuildKit cache (written on push to main only)
     steps:
@@ -697,10 +696,6 @@ jobs:
         uses: ./.github/actions/linux-build
         with:
           test-app: 'false'
-      - name: Wait for the test app
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-wait-artifact.sh testapp build
       - uses: actions/download-artifact@v4
         with:
           name: testapp
