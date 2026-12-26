@@ -57,6 +57,8 @@ typedef struct {
   unsigned _layoutRun;  // the last run of the layout that came here, and how often it did
   unsigned char _layouts;
   BOOL _restless;   // it did not settle the last time
+  BOOL _cut;        // its last run was ended
+  unsigned char _cuts;  // since it is restless
   BOOL _committed;  // apart from the bits below, because the main thread sets it on another thread's layers too
   unsigned _needsLayout : 1, _subNeedsLayout : 1, _needsDisplay : 1, _subNeedsDisplay : 1, _inLayout : 1, _isMask : 1,
       _isRoot : 1, _delegateHasActions : 1, _ownActions : 1,

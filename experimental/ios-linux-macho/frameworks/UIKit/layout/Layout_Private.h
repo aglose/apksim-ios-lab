@@ -15,8 +15,11 @@
   BOOL needsUpdate, subtreeNeedsUpdate;  // updateConstraints
   BOOL intrinsicValid;
   BOOL insetsUsed, keyboardUsed;
-  BOOL offsetUsed;   // a scroll view: something is tied to the visible part, which scrolling moves
-  BOOL contentOpen;  // a scroll view: its constraints leave a side of the content open
+  // Of a scroll view, and 1 << axis each. The first two are found out anew by each solution.
+  unsigned char offsetUsed;   // something in it is tied to a place in the visible part, which scrolling moves
+  unsigned char contentOpen;  // its constraints leave this side of the content open
+  unsigned char contentOurs;  // the engine wrote this side of the content's size, not the app
+  double offset[2];           // that the solution is for
   int crossed;  // active constraints that go through this view: from something inside it to something outside
   int outside;  // active constraints on this view itself that are installed on an ancestor
   float hug[2], resist[2];

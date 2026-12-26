@@ -517,7 +517,7 @@ typedef struct {
   atomic_int refs;
   pthread_mutex_t lock;
   pthread_cond_t cond;
-  bool done;
+  bool begun, done, given_up;
   char *raw, *words;
   int argc;
   char *argv[64];
@@ -531,6 +531,11 @@ static void call_drop(Call *c) {
 }
 static void call_run(void *p) {
   Call *c = p;
+  pthread_mutex_lock(&c->lock);
+  bool nobody = c->given_up;  // who asked was told that it did not happen, and may have asked again
+  c->begun = true;
+  pthread_mutex_unlock(&c->lock);
+  if (nobody) { call_drop(c); return; }
   char *r = c->fn(c->raw, c->argc, c->argv);
   pthread_mutex_lock(&c->lock);
   c->reply = r;
@@ -567,7 +572,9 @@ static char *on_main(char *(*fn)(char *, int, char **), const char *raw, int arg
     pthread_cond_timedwait(&c->cond, &c->lock, &t);
   }
   char *reply = c->done ? c->reply : atomic_load(&exiting) ? strdup("error: the app has ended")
-                             : say("error: the main thread did not answer for %.0f s, where it is busy is in the log", seconds);
+                             : say("error: the main thread did not answer for %.0f s, where it is busy is in the log%s", seconds,
+                                   c->begun ? "; it is still at this command" : "");
+  c->given_up = !c->done;
   if (c->done) c->reply = NULL;
   bool late = !c->done && !atomic_load(&exiting);
   pthread_mutex_unlock(&c->lock);
@@ -685,16 +692,18 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
 }
 // An engine that draws its own screen, as Flutter's, says what is on it only from when it is first asked, and with its next picture. That is
 // waited for, once in a run: the question itself was heard by then, and an app that never says anything keeps nobody waiting again.
-static void words(void) {
+static char *words(double until) {  // NULL, or an answer for who waits: the main thread is busy
   static atomic_bool asked;
-  if (!have_ui || atomic_load(&asked)) return;
+  if (!have_ui || atomic_load(&asked)) return NULL;
   for (double end = apx_now() + 5; apx_now() < end; usleep(50000)) {
-    char *r = on_main(cmd_ui, "_silent", 1, (char *[]){"_silent", NULL}, patience());
+    char *r = on_main(cmd_ui, "_silent", 1, (char *[]){"_silent", NULL}, until - apx_now());
+    if (apx_now() >= until && !strncmp(r, "error", 5)) return r;
     bool silent = !strcmp(r, "yes");
     free(r);
-    if (!silent) return;
+    if (!silent) return NULL;
     atomic_store(&asked, true);
   }
+  return NULL;
 }
 static void save_defaults(void) {
   ObjcClass *d = objc_lookUpClass("NSUserDefaults");
@@ -804,6 +813,7 @@ static void replace_process(void *ctx) {
 static int handle_command(void *ctx, const char *raw, int argc, char **argv, char *reply, size_t cap, char **heap) {
   (void)ctx;
   const char *verb = argv[0];
+  double until = apx_now() + patience();
   (void)cap;
   if (!strcmp(verb, "ping")) { strcpy(reply, "pong"); return 0; }
   if (!strcmp(verb, "counts")) { *heap = counts_text(); return 0; }
@@ -828,7 +838,9 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
     *heap = settle(argc > 1 ? atoi(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0);
     return 0;
   }
-  if (!strcmp(verb, "nodes") || !strcmp(verb, "viewtree") || !strcmp(verb, "tap-text")) words();
+  if (!strcmp(verb, "nodes") || !strcmp(verb, "viewtree") || !strcmp(verb, "tap-text")) {
+    if ((*heap = words(until))) return 0;
+  }
   if (!strcmp(verb, "redraw")) { apksim_server_force_redraw(server); request_redraw(NULL); strcpy(reply, "ok"); return 0; }
   if (!strcmp(verb, "quit")) { *heap = on_main(cmd_quit, raw, argc, argv, 3); return 1; }
   if (!strcmp(verb, "restart")) {
@@ -848,7 +860,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
       {"display", cmd_display}, {"stats", cmd_stats}, {"shot", cmd_shot}, {"export-data", cmd_export}, {"import-data", cmd_import}};
   char *(*fn)(char *, int, char **) = cmd_ui;
   for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcmp(verb, own[i].verb)) fn = own[i].fn;
-  *heap = on_main(fn, raw, argc, argv, fn == cmd_export || fn == cmd_import ? 60 : patience());
+  *heap = on_main(fn, raw, argc, argv, fn == cmd_export || fn == cmd_import ? 60 : until - apx_now());
   return 0;
 }
 static void *server_thread(void *arg) {  // ends the process after `quit`

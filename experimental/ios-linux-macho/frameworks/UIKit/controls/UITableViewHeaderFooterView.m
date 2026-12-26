@@ -108,9 +108,12 @@ double apx_content_height(UIView *content, UIView *configured, double width) {
   _fill = nil;
   if (c) {
     _fill = [[UIView alloc] initWithFrame:self.bounds];
-    _fill.backgroundColor = c.backgroundColor;
+    UIColor *color = c.backgroundColor;
+    if (c.backgroundColorTransformer) color = c.backgroundColorTransformer(color ?: self.tintColor);
+    apx_fill_background(_fill, c, color);
     _fill.layer.cornerRadius = c.cornerRadius;
-    if (c.customView) [_fill addSubview:c.customView];
+    _fill.layer.borderWidth = c.strokeWidth;
+    _fill.layer.borderColor = c.strokeColor.CGColor;
     [self insertSubview:_fill atIndex:0];
   }
   [self setNeedsLayout];
@@ -136,7 +139,7 @@ double apx_content_height(UIView *content, UIView *configured, double width) {
   UIEdgeInsets m = UIEdgeInsetsMake(8, _margin, 8, _margin);
   if (!UIEdgeInsetsEqualToEdgeInsets(_contentView.layoutMargins, m)) _contentView.layoutMargins = m;
   [super layoutSubviews];
-  _backgroundView.frame = _fill.frame = _backgroundConfiguration.customView.frame = b;
+  _backgroundView.frame = _fill.frame = b;
   if (!_textLabel) return;
   double w = MAX(0, inner.size.width - 2 * _margin), h = [_textLabel sizeThatFits:CGSizeMake(w, 0)].height;
   // Grouped titles sit near the rows they belong to, plain ones in the middle.

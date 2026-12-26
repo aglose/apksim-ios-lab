@@ -10,6 +10,41 @@
   if (!_calm) [self.superview setNeedsLayout], [self setNeedsLayout];
 }
 @end
+// Asks again until it had its rounds.
+@interface Rounds : Box
+@property(nonatomic) int left;
+@end
+@implementation Rounds
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  if (_left > 0 && --_left > 0) [self setNeedsLayout];
+}
+@end
+static void rounds(void) {
+  UIView *top = root(100, 100);
+  Rounds *r = [Rounds box:10 height:10];
+  [top addSubview:r];
+  for (int often = 1; often <= 10; often += 9) {  // that it never ended, before it needs an ordinary number
+    for (int i = 0; i < often; i++) {
+      r.left = 1000;
+      [r setNeedsLayout];
+      for (int k = 0; k < 20 && r.layer.needsLayout; k++) [r layoutIfNeeded];
+      CHECK(!r.layer.needsLayout, "one that never ends keeps nobody busy", "after %d", i);
+    }
+    int runs = 0;
+    do {
+      r.left = 6;
+      [r setNeedsLayout];
+      for (int k = 0; k < 4 && r.layer.needsLayout; k++) [r layoutIfNeeded];
+    } while (r.left && ++runs < 8);
+    CHECK(!r.left && runs <= (often == 1 ? 0 : 7), "six rounds, after a layout that never ended", "%d times, %d left, %d runs", often, r.left, runs);
+    r.left = 60;
+    [r setNeedsLayout];
+    [r layoutIfNeeded];
+    CHECK(!r.left, "it has all its rounds back", "%d left", r.left);
+  }
+}
+
 @interface Measurer : UIView
 @end
 @implementation Measurer {
@@ -50,4 +85,5 @@ void restless(void) {
     CHECK(last.layouts == 1, "one that came to rest", "%d", last.layouts);
   }
   [[[Measurer alloc] initWithFrame:CGRectMake(0, 0, 10, 10)] layoutIfNeeded];
+  rounds();
 }

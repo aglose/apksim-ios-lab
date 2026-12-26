@@ -145,11 +145,15 @@ def check(app):
     app.launch()
     app.tap_text("Photos")
     app.wait_text("7 photos")
-    for command, most in ("tap-text 7 photos", 6), ("settle 1000", 6):
+    for command, most in ("tap-text 7 photos", 6), ("settle 1000", 6), ("nodes", 6), ("tap-text 7 photos", 6):
         start = time.time()
         said, took = app.raw(command), time.time() - start
         app.expect(said.startswith("error: ") and "the main thread did not answer for" in said, f"`{command}` answered: {said}")
         app.expect(took < most + 5, f"`{command}` answered after {took:.0f} s")
     app.expect(any("the main thread is busy at" in s for s in app.log), "the log does not say where it is busy")
-    app.wait_for("an answer again", lambda: not app.raw("stats").startswith("error"), 30)
+    app.wait_for("an answer again", lambda: not app.raw("stats").startswith("error"), 40)
+    # What was answered with an error does not happen later: the second tap would make it sleep again.
+    for i in range(3):
+        time.sleep(1)
+        app.expect(not app.raw("stats").startswith("error"), "a command that was given up ran later")
     app.wait_text("7 photos")

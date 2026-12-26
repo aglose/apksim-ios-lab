@@ -45,6 +45,15 @@
 }
 @end
 
+// Told apart from an app's own, which may have been the custom view of a background before.
+@interface _ApxBackgroundImageView : UIImageView
+@end
+@implementation _ApxBackgroundImageView
+@end
+@interface _ApxBackgroundEffectView : UIVisualEffectView
+@end
+@implementation _ApxBackgroundEffectView
+@end
 void apx_fill_background(UIView *fill, UIBackgroundConfiguration *c, UIColor *color) {
   fill.backgroundColor = color;
   UIView *custom = c.customView;
@@ -52,18 +61,19 @@ void apx_fill_background(UIView *fill, UIBackgroundConfiguration *c, UIColor *co
   UIImageView *picture = nil;
   for (UIView *v in fill.subviews) {  // a button comes here at each touch
     if (v == custom) continue;
-    if (c.visualEffect && !effect && [v isMemberOfClass:[UIVisualEffectView class]] && ((UIVisualEffectView *)v).effect == c.visualEffect)
+    if (c.visualEffect && !effect && [v isMemberOfClass:[_ApxBackgroundEffectView class]] && ((UIVisualEffectView *)v).effect == c.visualEffect)
       effect = (UIVisualEffectView *)v;
-    else if (c.image && !picture && [v isMemberOfClass:[UIImageView class]]) picture = (UIImageView *)v;
+    else if (c.image && !picture && [v isMemberOfClass:[_ApxBackgroundImageView class]]) picture = (UIImageView *)v;
     else [v removeFromSuperview];
   }
-  if (c.visualEffect && !effect) effect = [[UIVisualEffectView alloc] initWithEffect:c.visualEffect];
-  if (c.image && !picture) picture = [[UIImageView alloc] initWithFrame:fill.bounds];
+  if (c.visualEffect && !effect) effect = [[_ApxBackgroundEffectView alloc] initWithEffect:c.visualEffect];
+  if (c.image && !picture) picture = [[_ApxBackgroundImageView alloc] initWithFrame:fill.bounds];
   picture.image = c.image;
   picture.contentMode = c.imageContentMode;
   UIView *all[] = {effect, picture, custom};
   for (int i = 0; i < 3; i++) {
     if (!all[i]) continue;
+    all[i].translatesAutoresizingMaskIntoConstraints = YES;
     all[i].frame = fill.bounds;
     all[i].autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     if (all[i].superview != fill) [fill addSubview:all[i]];
