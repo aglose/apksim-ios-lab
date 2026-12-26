@@ -14,7 +14,7 @@ import os
   codes(Schema.Attribute.Option.unique)
 
   expect(IPv4Address("127.0.0.1")!.isLoopback && IPv6Address("ff02::1")!.isMulticast)
-  let any: [any IPAddress] = [IPv4Address("10.0.0.1")!, IPv6Address("::1")!]
+  let any: [any IPAddress] = [IPv4Address("192.0.2.1")!, IPv6Address("::1")!]
   expect(any.map(\.rawValue.count), [4, 16])
   for v in [NWEndpoint.hostPort(host: "a.example", port: 80), NWError.posix(.ECONNREFUSED), NWInterface.InterfaceType.wifi, NWParameters.tcp] as [Any] { expect(!String(reflecting: v).isEmpty) }
   expect(NWProtocolWebSocket.definition == NWProtocolWebSocket.definition)
