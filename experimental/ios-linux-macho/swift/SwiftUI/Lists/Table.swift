@@ -101,7 +101,6 @@ extension Table {
     let cell = columns()._apxCell; list = AnyView(List(data, selection: selection) { cell($0) })
   }
 }
-#endif
 /// Columns written together. What the table shows on an iPhone is the first of them.
 extension Group: TableColumnContent where Content: TableColumnContent {
   public typealias TableRowValue = Content.TableRowValue
@@ -111,3 +110,4 @@ extension Group: TableColumnContent where Content: TableColumnContent {
   public var _apxCell: (Content.TableRowValue) -> AnyView { _apxContent._apxCell }
 #endif
 }
+#endif

@@ -7,8 +7,9 @@ channel (tap, type, read the view tree, take screenshots) and judged by its answ
 **What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
 `iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
 with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
-that it uses ("Swift" below). The pictures of films are not there either, a web view shows only the text of a page without the plugin `web` ([PLUGINS.md](PLUGINS.md)), and a
-map only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
+that it uses ("Swift" below). Films show their pictures with the
+plugin `video`, and web pages are drawn with the plugin `web` ([PLUGINS.md](PLUGINS.md)); without them a film plays without pictures, and a web view
+shows only the text of its page. A map has only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
 
 It is an experiment in the lab repository. UIKit and SwiftUI here are written from their public behaviour, so a passing test says that
 the app's own logic works with it, not that a screen is pixel for pixel what a phone shows.
