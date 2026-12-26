@@ -1,7 +1,7 @@
 #ifndef APX_CFNETSERVICES_H
 #define APX_CFNETSERVICES_H
 #include <CoreFoundation/CoreFoundation.h>
-// Bonjour is not there: no service is made, and the runner reports a gap.
+// Local Bonjour registry shared by the apps in a device state folder.
 CF_ASSUME_NONNULL_BEGIN  // and no CF_IMPLICIT_BRIDGING: Swift code takes an Unmanaged of these
 typedef struct CF_BRIDGED_MUTABLE_TYPE(id) __CFNetService *CFNetServiceRef;
 typedef struct {
@@ -19,19 +19,23 @@ typedef CF_ENUM(int, CFNetServicesError) {
 };
 typedef CF_OPTIONS(CFOptionFlags, CFNetServiceRegisterFlags) { kCFNetServiceFlagNoAutoRename = 1 };
 CF_EXTERN_C_BEGIN
-CFNetServiceRef CFNetServiceCreate(CFAllocatorRef _Nullable alloc, CFStringRef domain, CFStringRef serviceType, CFStringRef name, SInt32 port);
-CFNetServiceRef CFNetServiceCreateCopy(CFAllocatorRef _Nullable alloc, CFNetServiceRef service);
+CFTypeID CFNetServiceGetTypeID(void);
+CFNetServiceRef _Nullable CFNetServiceCreate(CFAllocatorRef _Nullable alloc, CFStringRef domain, CFStringRef serviceType, CFStringRef name, SInt32 port);
+CFNetServiceRef _Nullable CFNetServiceCreateCopy(CFAllocatorRef _Nullable alloc, CFNetServiceRef service);
 CFStringRef CFNetServiceGetDomain(CFNetServiceRef theService);
 CFStringRef CFNetServiceGetType(CFNetServiceRef theService);
 CFStringRef CFNetServiceGetName(CFNetServiceRef theService);
 CFStringRef _Nullable CFNetServiceGetTargetHost(CFNetServiceRef theService);
 SInt32 CFNetServiceGetPortNumber(CFNetServiceRef theService);
+CFArrayRef _Nullable CFNetServiceGetAddressing(CFNetServiceRef theService);
+CFDataRef _Nullable CFNetServiceGetTXTData(CFNetServiceRef theService);
+CFDictionaryRef _Nullable CFNetServiceCreateDictionaryWithTXTData(CFAllocatorRef _Nullable alloc, CFDataRef txtRecord);
 CFDataRef _Nullable CFNetServiceCreateTXTDataWithDictionary(CFAllocatorRef _Nullable alloc, CFDictionaryRef keyValuePairs);
 Boolean CFNetServiceSetTXTData(CFNetServiceRef theService, CFDataRef txtRecord);
 Boolean CFNetServiceRegisterWithOptions(CFNetServiceRef theService, CFOptionFlags options, CFStreamError *_Nullable error);
 Boolean CFNetServiceResolveWithTimeout(CFNetServiceRef theService, CFTimeInterval timeout, CFStreamError *_Nullable error);
 void CFNetServiceCancel(CFNetServiceRef theService);
-Boolean CFNetServiceSetClient(CFNetServiceRef theService, CFNetServiceClientCallBack _Nullable clientCB, CFNetServiceClientContext *clientContext);
+Boolean CFNetServiceSetClient(CFNetServiceRef theService, CFNetServiceClientCallBack _Nullable clientCB, CFNetServiceClientContext *_Nullable clientContext);
 void CFNetServiceScheduleWithRunLoop(CFNetServiceRef theService, CFRunLoopRef runLoop, CFStringRef runLoopMode);
 void CFNetServiceUnscheduleFromRunLoop(CFNetServiceRef theService, CFRunLoopRef runLoop, CFStringRef runLoopMode);
 CF_EXTERN_C_END

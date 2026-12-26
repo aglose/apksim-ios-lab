@@ -155,7 +155,7 @@ static void on_loops(NSRunLoop *loop, NSArray *modes, void (^block)(void)) {
 }
 - (NSInteger)_apxPublish:(NSNetServiceOptions)options {
   if (options & NSNetServiceListenForConnections && ![self _apxListen]) return NSNetServicesUnknownError;
-  if (_port <= 0 || _port > 65535) return NSNetServicesBadArgumentError;
+  if (_port < 0 || _port > 65535) return NSNetServicesBadArgumentError;
   char actual[256];
   char *own = _name.length ? NULL : ApxLocalNetworkName();
   NSString *name = own ? @(own) : _name;

@@ -17,6 +17,8 @@ ENV = {"CHECKNET_HTTP": f"http://127.0.0.1:{port}", "CHECKNET_TLS": f"https://lo
 ARGS = ["--ios-ca-cert", str(ca)]
 EXITS, SECONDS = 0, 240
 only = os.environ.get("CHECKNET_ONLY", "")
+if "bonjour" in only:
+    ARGS += ["--permissions", "allow"]
 
 
 def results(app):
@@ -30,7 +32,7 @@ def check(app):
     if only and "proxy" not in only:
         return
     proxy, seen = server.proxy()
-    for name, args in ("offline", ["--no-network"]), ("proxy", ["--ios-net-proxy", f"127.0.0.1:{proxy}"]):
+    for name, args in ("bonjour", ["--permissions", "allow"]), ("offline", ["--no-network"]), ("proxy", ["--ios-net-proxy", f"127.0.0.1:{proxy}"]):
         other = App(app.ipa, name, [*ARGS, *args], env={**ENV, "CHECKNET_ONLY": name}, exits=True)
         try:
             other.wait_exit(0, 60)

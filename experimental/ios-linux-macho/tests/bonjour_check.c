@@ -25,6 +25,10 @@ int main(int argc, char **argv) {
   state = argv[1];
   int readers = atoi(argv[2]), seconds = atoi(argv[3]), failed = 0;
   char name[256], txt[64];
+  int reserved = apx_bonjour_publish("Desk", "_a._tcp", 0, NULL, 0, 0, name);
+  if (reserved <= 0 || lines(NULL) || apx_bonjour_publish("Desk", "_a._tcp", 80, NULL, 0, 0, name) != -1)
+    return puts("placeholder did not reserve its name privately"), 1;
+  apx_bonjour_unpublish(reserved);
   int handle = apx_bonjour_publish("Desk", "_a._tcp", 80, "0", 1, 0, name);
   if (handle <= 0) return puts("not published"), 1;
   pid_t all[64], owner = getpid();

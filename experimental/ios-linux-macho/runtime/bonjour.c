@@ -46,7 +46,8 @@ static char *line_of(int dir, const char *file) {
   return line;
 }
 static int compare(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
-char *apx_bonjour_list(const char *type) {
+// Port zero reserves a name without advertising a reachable service.
+static char *list_services(const char *type, bool placeholders) {
   char path[PATH_MAX], *all = NULL, *lines[1024];
   size_t length = 0, count = 0;
   FILE *f = open_memstream(&all, &length);
@@ -67,13 +68,16 @@ char *apx_bonjour_list(const char *type) {
   }
   for (size_t i = 0; i < count; i++) {
     const char *of = strchr(lines[i], '\t') + 1;
-    if (!wanted || (!strncmp(of, wanted, n) && of[n] == '\t')) fprintf(f, "%s\n", lines[i]);
+    if ((placeholders || strcmp(strrchr(of, '\t') + 1, "0")) &&
+        (!wanted || (!strncmp(of, wanted, n) && of[n] == '\t'))) fprintf(f, "%s\n", lines[i]);
     free(lines[i]);
   }
   free(wanted);
   fclose(f);
   return all;
 }
+
+char *apx_bonjour_list(const char *type) { return list_services(type, false); }
 
 int apx_bonjour_watch(void) {
   char path[PATH_MAX];
@@ -110,13 +114,13 @@ static char ports[MOST][16];
 int apx_bonjour_publish(const char *name, const char *type, int port, const void *txt, size_t txt_len, int rename, char actual[256]) {
   char path[PATH_MAX], tried[256], *prefix = NULL;
   size_t n = strlen(name), length;
-  if (!n || n > 63 || !*type || strlen(type) > 255 || txt_len > MAX_TXT || !folder(path)) return -2;
+  if (port < 0 || port > 65535 || !n || n > 63 || !*type || strlen(type) > 255 || txt_len > MAX_TXT || !folder(path)) return -2;
   int guard = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC), slot = 0, result = -2;
   if (guard < 0) return -2;
   flock(guard, LOCK_EX);  // between the look at the names that are there and our own
   pthread_mutex_lock(&lock);
   while (slot < MOST && ours[slot].fd > 0) slot++;
-  char *all = apx_bonjour_list(type);
+  char *all = list_services(type, true);
   for (int i = 1; slot < MOST && i < 100 && result == -2; i++) {
     char end[8] = "";
     if (i > 1) snprintf(end, sizeof end, " (%d)", i);

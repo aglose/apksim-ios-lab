@@ -34,11 +34,11 @@ int main(int argc, char **argv) {
       {"cfnetwork", CheckCFNetwork}, {"http", CheckHTTP}, {"connected", CheckSocketStreams},
       {"state", CheckState}, {"delegates", CheckDelegates}, {"protocol", CheckProtocol}, {"tls", CheckTLS},
       {"trust", CheckTrust}, {"redirects", CheckRedirects}, {"cookies", CheckCookies}, {"refused", CheckRefused}, {"own", CheckOwnTrust},
-      {"old trust", CheckOldTrust}, {"connection", CheckConnection}, {"slots", CheckSlots}, {"offline", CheckOffline}, {"proxy", CheckProxy}};
+      {"old trust", CheckOldTrust}, {"connection", CheckConnection}, {"slots", CheckSlots}, {"offline", CheckOffline}, {"proxy", CheckProxy}, {"bonjour", CheckBonjour}};
   const char *only = getenv("CHECKNET_ONLY");
   int total = 0, bad = 0;
   for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
-    BOOL other = groups[i].run == CheckOffline || groups[i].run == CheckProxy;  // only with their launch options
+    BOOL other = groups[i].run == CheckOffline || groups[i].run == CheckProxy || groups[i].run == CheckBonjour;  // only with their launch options
     BOOL network = i >= 11;                                                     // against the server of check.py
     if (only && *only ? !strstr(only, groups[i].name) : other || (network && !getenv("CHECKNET_HTTP"))) continue;
     gChecks = gFailures = 0;

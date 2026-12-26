@@ -24,6 +24,7 @@ void CheckXML(void);
 void CheckStreams(void);
 void CheckSockets(void);
 void CheckCFNetwork(void);
+void CheckBonjour(void);
 void CheckHTTP(void);
 void CheckSocketStreams(void);
 void CheckState(void);
