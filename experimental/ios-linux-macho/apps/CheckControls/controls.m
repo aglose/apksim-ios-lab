@@ -145,11 +145,12 @@ static void backgrounds(void) {
   UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
   UITableViewCell *row = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
   UICollectionViewCell *cell = [[UICollectionViewCell alloc] init];
+  UITableViewHeaderFooterView *header = [[UITableViewHeaderFooterView alloc] initWithReuseIdentifier:nil];
   UIContentUnavailableConfiguration *page = [UIContentUnavailableConfiguration emptyConfiguration];
   page.background = b;
   UIContentUnavailableView *none = [[UIContentUnavailableView alloc]
       initWithConfiguration:[UIContentUnavailableConfiguration emptyConfiguration]];
-  for (UIView *v in @[ button, row, cell, none ]) {
+  for (UIView *v in @[ button, row, header, cell, none ]) {
     const char *name = class_getName(v.class);
     v.frame = CGRectMake(0, 0, 60, 40);
     UIButtonConfiguration *k = [UIButtonConfiguration plainButtonConfiguration];
@@ -157,6 +158,7 @@ static void backgrounds(void) {
     if (v == button) button.configuration = k;
     if (v == row) row.backgroundConfiguration = b;
     if (v == cell) cell.backgroundConfiguration = b;
+    if (v == header) header.backgroundConfiguration = b;
     if (v == none) none.configuration = page;
     [v layoutIfNeeded];
     UIImageView *shown = showing(picture, v);
@@ -168,6 +170,33 @@ static void backgrounds(void) {
   }
   button.configuration = [UIButtonConfiguration plainButtonConfiguration];
   CHECK(!showing(picture, button), "a background without a picture", "still there");
+
+  // The app's own picture as the custom view, then another background, then the first again.
+  UIImageView *own = [[UIImageView alloc] init];
+  UIBackgroundConfiguration *first = [UIBackgroundConfiguration clearConfiguration], *second = [first copy];
+  first.customView = own, second.image = picture;
+  for (UIView *v in @[ button, cell ]) {
+    for (UIBackgroundConfiguration *c in @[ first, second, first ]) {
+      UIButtonConfiguration *k = [UIButtonConfiguration plainButtonConfiguration];
+      k.background = c;
+      if (v == button) button.configuration = k;
+      else cell.backgroundConfiguration = c;
+      [v layoutIfNeeded];
+    }
+    CHECK(!own.image && !showing(picture, v), class_getName(v.class), "an app's own view got the background's picture");
+  }
+  // A custom view that constraints would place, in a view that gets another size.
+  own.translatesAutoresizingMaskIntoConstraints = NO;
+  row.backgroundConfiguration = header.backgroundConfiguration = nil;
+  for (UIView *v in @[ row, header ]) {
+    if (v == row) row.backgroundConfiguration = first;
+    else header.backgroundConfiguration = first;
+    for (int h = 40; h < 200; h += 50) {
+      v.frame = CGRectMake(0, 0, 60, h);
+      [v layoutIfNeeded];
+      CHECK(CGRectEqualToRect([own convertRect:own.bounds toView:v], v.bounds), class_getName(v.class), "%d high, its background's view: %s", h, own.description.UTF8String);
+    }
+  }
 }
 
 @interface FieldLog : NSObject <UITextFieldDelegate>
