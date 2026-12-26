@@ -40,7 +40,7 @@ Network, JavaScriptCore, Vision's barcodes, Core Data, Metal (translated shaders
 - **Layout, found with Delta:** guides that follow a scroll view, safe areas, layouts that never end, buttons and collections from nibs, a time limit for commands. All 8 findings are fixed.
 - No review has read the *fixes* of these last three rounds, nor the runner's side of `web`.
 
-@@CHECKS@@
+**Checked on this version:** the quick checks below pass; the pull request's description has the result of the full run of `tests/run.py`. CI was green in every job on the version before (510774f8).
 
 ## Next, in this order
 1. **CI of the last push.** The jobs `image`, `random-input`, `plugins`, `plugin-video`, `plugin-web` and the step "Web pages through the plugin" are new. All packages of
@@ -60,7 +60,7 @@ Network, JavaScriptCore, Vision's barcodes, Core Data, Metal (translated shaders
    `systemLayoutSizeFittingSize:` gave 1135 x 472 for a width of 393: look at `solve_axes` in `frameworks/UIKit/layout/Engine.m` and `measure` in
    `swift/SwiftUI/Bridge/Representables.swift`. The way there: `tap 62 200; tap-text Settings`, then swipe up, with `--plugin opengl`. Then run the others again and look at every
    picture; known: AltStore's Browse has no picture, Mizu lacks symbols, Agora needs `web`, RetroArch needs more than 600 MB in `/tmp`, Clip asks for a private class.
-5. **Names in Apple's libraries.** A tool `tests/symbols.py`, like `tests/conformances.py`: compare `metadata.externalID` of the pages with what our libraries export
+5. **Names in Apple's libraries.** To write: a tool `tests/symbols.py`, like `tests/conformances.py`: compare `metadata.externalID` of the pages with what our libraries export
    (swift-symbolgraph-extract and `nm`), with `14CoreFoundation7CGFloatV` as `12CoreGraphics7CGFloatV` and `11SwiftUICore` as `7SwiftUI`. Known to be missing: `ecn` and `serviceClass` of
    IP metadata, TCP metadata pacing, `sidecarURL`, `constituentFileURLs`. A name that apps import and code cannot call stays exported (`value(of:)`, `overlays/AVFoundation/names.txt`).
 6. **Automatic trait tracking** (iOS 18; base: `ApxTraitsRead` in `frameworks/UIKit/core/UIView.m`), App Intents' resolvers and action buttons (`overlays/AppIntents/Run.swift`), `Observable` on AVPlayer.
