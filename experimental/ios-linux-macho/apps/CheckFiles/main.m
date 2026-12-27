@@ -189,6 +189,13 @@ static void documents(void (^done)(void)) {
   [@"{}" writeToURL:[files URLByAppendingPathComponent:@"data.json"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
   CHECK([QLPreviewController canPreviewItem:[files URLByAppendingPathComponent:@"Letters/dear.txt"]]);
   CHECK(![QLPreviewController canPreviewItem:[files URLByAppendingPathComponent:@"what.unknownkind"]]);
+  [[[UIGraphicsPDFRenderer alloc] initWithBounds:CGRectMake(0, 0, 100, 100)] writePDFToURL:[files URLByAppendingPathComponent:@"leaflet.pdf"] withActions:^(UIGraphicsPDFRendererContext *c) {
+    for (UIColor *color in @[ UIColor.redColor, UIColor.blueColor, UIColor.greenColor, UIColor.blackColor ]) {
+      [c beginPage];
+      [color setFill];
+      UIRectFill(CGRectMake(0, 0, 100, 50));
+    }
+  } error:NULL];
   wrappers();
   documents(^{ [self say:failures ? @"documents failed" : @"documents done"]; });
 }
@@ -226,9 +233,9 @@ static void documents(void (^done)(void)) {
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker { [self say:@"cancelled"]; }
 
-- (NSInteger)numberOfPreviewItemsInPreviewController:(QLPreviewController *)controller { return 2; }
+- (NSInteger)numberOfPreviewItemsInPreviewController:(QLPreviewController *)controller { return 3; }
 - (id<QLPreviewItem>)previewController:(QLPreviewController *)controller previewItemAtIndex:(NSInteger)index {
-  return [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:index ? @"Files/data.json" : @"Files/Letters/dear.txt"]];
+  return [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:index == 2 ? @"Files/leaflet.pdf" : index ? @"Files/data.json" : @"Files/Letters/dear.txt"]];
 }
 - (void)previewControllerDidDismiss:(QLPreviewController *)controller { [self say:@"preview closed"]; }
 - (void)routePickerViewWillBeginPresentingRoutes:(AVRoutePickerView *)view { [_calls addObject:@"routes"]; }

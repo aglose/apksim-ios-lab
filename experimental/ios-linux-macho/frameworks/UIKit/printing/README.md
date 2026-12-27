@@ -25,7 +25,7 @@ there already); the log says `printed "JOB" (N pages) to PATH`, and the run has 
 - Not there: `LinkMetadata` of iOS 26.4.
 
 ## QuickLookThumbnailing (`frameworks/System/QuickLookThumbnailing`)
-Thumbnails of pictures, films and text, in the size and scale asked for, and of PDF files once `CGPDFDocument` reads them (a gap today).
+Thumbnails of pictures, films, text and PDF files, in the size and scale asked for.
 Other files get an icon of ours with their extension, or `generationFailed` when only a thumbnail was asked for. Apps' own thumbnail
 extensions are not started (gap).
 

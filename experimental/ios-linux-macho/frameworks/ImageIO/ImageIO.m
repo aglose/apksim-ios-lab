@@ -61,7 +61,7 @@ KEY(kCGImagePropertyHEICSDictionary, "{HEICS}");
 KEY(kCGImagePropertyWebPDictionary, "{WebP}");
 KEY(kCGImagePropertyTIFFOrientation, "Orientation");
 
-typedef enum { UNKNOWN, PNG, JPEG, GIF } Kind;
+typedef enum { UNKNOWN, PNG, JPEG, GIF, PDF } Kind;
 static Kind kind_of(NSData *d) {
   const uint8_t *b = d.bytes;
   NSUInteger n = d.length;
@@ -70,7 +70,7 @@ static Kind kind_of(NSData *d) {
   if (n > 12 && !memcmp(b, "GIF8", 4)) return GIF;
   if (n > 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4)) apx_gap("ImageIO: WebP");
   if (n > 12 && !memcmp(b + 4, "ftyphei", 7)) apx_gap("ImageIO: HEIC");
-  if (n > 4 && !memcmp(b, "%PDF", 4)) apx_gap("ImageIO: PDF images");
+  if (n > 4 && !memcmp(b, "%PDF", 4)) return PDF;
   return UNKNOWN;
 }
 
@@ -131,7 +131,7 @@ static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *passes) {
 }
 
 // In the order of Kind.
-static const CFStringRef TYPES[] = {NULL, CFSTR("public.png"), CFSTR("public.jpeg"), CFSTR("com.compuserve.gif")};
+static const CFStringRef TYPES[] = {NULL, CFSTR("public.png"), CFSTR("public.jpeg"), CFSTR("com.compuserve.gif"), CFSTR("com.adobe.pdf")};
 
 static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
   if (!m || i >= m->count) return NULL;
@@ -166,10 +166,38 @@ static CGImageRef decode(NSData *data, Kind kind) CF_RETURNS_RETAINED {
   return image;
 }
 
+// A page of a PDF as it lies in its crop box, a pixel for a point or as long as `most` along its longer side. What it leaves free stays clear.
+// UNDOCUMENTED: the scale, and that the thumbnail of a page is drawn for its size, also where that is more than the page has.
+static CGSize page_size(CGPDFPageRef page) {
+  CGSize s = CGPDFPageGetBoxRect(page, kCGPDFCropBox).size;
+  return CGPDFPageGetRotationAngle(page) % 180 ? CGSizeMake(s.height, s.width) : s;
+}
+static CGImageRef draw_page(CGPDFPageRef page, size_t most) CF_RETURNS_RETAINED {
+  CGSize s = page_size(page);
+  if (!(s.width > 0 && s.height > 0)) return NULL;
+  double k = most ? most / fmax(s.width, s.height) : 1, w = fmax(1, round(s.width * k)), h = fmax(1, round(s.height * k));
+  if (w > APX_PICTURE_SIDE || h > APX_PICTURE_SIDE || w * h > APX_PICTURE_AREA) {
+    apx_gap("image: a side of more than 32767 pixels, or more than 100 million of them");
+    return NULL;
+  }
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(NULL, (size_t)w, (size_t)h, 8, 0, space, kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little);
+  CGColorSpaceRelease(space);
+  if (!c) return NULL;
+  // The drawing transform makes a page smaller but never larger
+  CGContextScaleCTM(c, w / s.width, h / s.height);
+  CGContextConcatCTM(c, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, (CGRect){CGPointZero, s}, 0, true));
+  CGContextDrawPDFPage(c, page);
+  CGImageRef image = CGBitmapContextCreateImage(c);
+  CGContextRelease(c);
+  return image;
+}
+
 CGImageRef ApxImageDecode(NSData *data, int *orientation) {
   Kind kind = kind_of(data);
+  if (kind == PDF) apx_gap("UIImage: the pages of a PDF, which CGImageSource and CGContextDrawPDFPage draw");
   if (orientation) *orientation = kind == JPEG ? jpeg_orientation(data.bytes, data.length) : 1;
-  return kind ? decode(data, kind) : NULL;
+  return kind && kind != PDF ? decode(data, kind) : NULL;
 }
 
 NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orientation) {
@@ -199,16 +227,20 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
   Kind kind;
   BOOL incomplete;
   ApxMovie *movie;  // what is known of the frames of a GIF or PNG; it borrows the data
+  CGPDFDocumentRef document;
   NSMutableDictionary<NSNumber *, id> *images;
   NSMutableArray<NSNumber *> *kept;  // which images there are, the oldest first
 }
 - (int)count;
 @end
 @implementation ApxCGImageSource
-- (void)dealloc { ApxMovieFree(movie); }
+- (void)dealloc {
+  ApxMovieFree(movie);
+  CGPDFDocumentRelease(document);
+}
 - (CFTypeID)_cfTypeID { return CGImageSourceGetTypeID(); }
 - (BOOL)moving { return kind == GIF || (movie && movie->animated); }
-- (int)count { return !kind ? 0 : [self moving] ? movie ? movie->count : 0 : 1; }
+- (int)count { return !kind ? 0 : kind == PDF ? (int)CGPDFDocumentGetNumberOfPages(document) : [self moving] ? movie ? movie->count : 0 : 1; }
 - (void)forget:(NSNumber *)i {
   [images removeObjectForKey:i];
   [kept removeObject:i];
@@ -222,6 +254,13 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     data = [d copy];
     kind = kind_of(data);
     movie = kind == GIF || kind == PNG ? ApxMovieRead(data.bytes, data.length) : NULL;
+    CGPDFDocumentRelease(document);
+    document = NULL;
+    if (kind == PDF) {
+      CGDataProviderRef from = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+      document = CGPDFDocumentCreateWithProvider(from);
+      CGDataProviderRelease(from);
+    }
     if (!images) images = [NSMutableDictionary dictionary], kept = [NSMutableArray array];
     // Without memory for its list, a movie has fewer frames than the images that were kept of the one before it.
     for (NSNumber *i in [kept copy])
@@ -239,10 +278,13 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     enum { KEEP = 8 << 20 };  // pixels
     int w = 1, h = 1;
     bool passes;
-    size_of(data, kind, &w, &h, &passes);
+    CGPDFPageRef page = kind == PDF ? CGPDFDocumentGetPage(document, i + 1) : NULL;
+    if (kind == PDF && !page) return nil;
+    if (page) w = (int)fmin(fmax(1, page_size(page).width), 1 << 20), h = (int)fmin(fmax(1, page_size(page).height), 1 << 20);
+    else size_of(data, kind, &w, &h, &passes);
     size_t area = (size_t)w * (size_t)h, fit = area < KEEP ? KEEP / area : 1;
     while (kept.count >= fit) [self forget:kept[0]];
-    image = (__bridge_transfer id)([self moving] ? frame(movie, (int)i) : decode(data, kind));
+    image = (__bridge_transfer id)(page ? draw_page(page, 0) : [self moving] ? frame(movie, (int)i) : decode(data, kind));
     if (image) images[@(i)] = image, [kept addObject:@(i)];
     return image;
   }
@@ -252,7 +294,7 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
 static ApxCGImageSource *src(CGImageSourceRef s) { return (__bridge ApxCGImageSource *)s; }
 CFTypeID CGImageSourceGetTypeID(void) { return (CFTypeID)(__bridge void *)[ApxCGImageSource class]; }
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void) {
-  return (__bridge_retained CFArrayRef) @[ @"public.png", @"public.jpeg", @"com.compuserve.gif" ];
+  return (__bridge_retained CFArrayRef) @[ @"public.png", @"public.jpeg", @"com.compuserve.gif", @"com.adobe.pdf" ];
 }
 CGImageSourceRef CGImageSourceCreateWithData(CFDataRef data, CFDictionaryRef options) {
   if (!data) return NULL;
@@ -322,6 +364,19 @@ CFDictionaryRef CGImageSourceCopyProperties(CGImageSourceRef s, CFDictionaryRef 
 static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
   if (index && index >= (size_t)o.count) return nil;
   const ApxFrame *f = o->movie && index < (size_t)o->movie->count ? &o->movie->frames[index] : NULL;
+  if (o->kind == PDF) {
+    CGPDFPageRef page = CGPDFDocumentGetPage(o->document, index + 1);
+    if (!page) return nil;
+    return @{
+      (__bridge id)kCGImagePropertyPixelWidth : @(round(page_size(page).width)),
+      (__bridge id)kCGImagePropertyPixelHeight : @(round(page_size(page).height)),
+      (__bridge id)kCGImagePropertyDepth : @8,
+      (__bridge id)kCGImagePropertyColorModel : (__bridge id)kCGImagePropertyColorModelRGB,
+      (__bridge id)kCGImagePropertyHasAlpha : @YES,
+      (__bridge id)kCGImagePropertyDPIWidth : @72,
+      (__bridge id)kCGImagePropertyDPIHeight : @72,
+    };
+  }
   int w, h;
   bool passes = false;
   bool alpha = f && !f->opaque;  // whether the format has room for it: nothing is decoded to answer this
@@ -364,12 +419,17 @@ CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t in
   @synchronized(src(s)) { return (__bridge_retained CFDictionaryRef)properties_at(src(s), index); }
 }
 CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {
-  id held = s ? [src(s) imageAt:index] : nil;
-  CGImageRef image = (__bridge CGImageRef)held;
   NSDictionary *o = (__bridge NSDictionary *)options;
-  if (!image || !([o[(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways] boolValue] ||
-                  [o[(__bridge id)kCGImageSourceCreateThumbnailFromImageIfAbsent] boolValue]))
+  if (!s || !([o[(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways] boolValue] ||
+              [o[(__bridge id)kCGImageSourceCreateThumbnailFromImageIfAbsent] boolValue]))
     return NULL;
+  if (src(s)->kind == PDF) {
+    CGPDFPageRef page = CGPDFDocumentGetPage(src(s)->document, index + 1);
+    return page ? draw_page(page, [o[(__bridge id)kCGImageSourceThumbnailMaxPixelSize] unsignedIntegerValue]) : NULL;
+  }
+  id held = [src(s) imageAt:index];
+  CGImageRef image = (__bridge CGImageRef)held;
+  if (!image) return NULL;
   size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image),
          max = [o[(__bridge id)kCGImageSourceThumbnailMaxPixelSize] unsignedIntegerValue];
   CGFloat k = max && max < (w > h ? w : h) ? (CGFloat)max / (w > h ? w : h) : 1;

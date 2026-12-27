@@ -1,0 +1,130 @@
+// PDF files (ISO 32000-1). Reading: objects, filters and passwords (CGPDFObjects.m), fax and JBIG2 pictures (CGPDFFax.m, CGPDFJBIG2.m), text
+// (CGPDFFonts.m), pages (CGPDFDraw.m) and the outline (CGPDFOutline.m). Writing: CGPDFContext.m, and what cairo does not write in CGPDFWrite.m.
+#ifndef CGPDFINTERNAL_H
+#define CGPDFINTERNAL_H
+#import "CGInternal.h"
+#include <pthread.h>
+
+@class ApxCGPDFDocument;
+enum { PDF_REF = 100, PDF_WORD = 101 };  // beside CGPDFObjectType: `4 0 R`, and what is no object, as an operator
+typedef struct CGPDFObject {
+  int type;
+  union {
+    CGPDFBoolean b;
+    CGPDFInteger i;
+    CGPDFReal r;
+    const char *name;  // of a word too
+    struct CGPDFString *string;
+    struct CGPDFArray *array;
+    struct CGPDFDictionary *dict;
+    struct CGPDFStream *stream;
+    struct { int number, generation; } ref;
+  };
+} PDFObject;
+typedef struct CGPDFString { size_t length; uint8_t *bytes; } PDFString;
+typedef struct CGPDFArray { ApxCGPDFDocument *of; size_t count, room; PDFObject *at; } PDFArray;
+typedef struct CGPDFDictionary {
+  ApxCGPDFDocument *of;
+  size_t count, room;
+  const char **keys;
+  PDFObject *at;
+  enum { BLENDS_UNKNOWN, BLENDS_NOT, BLENDS } blends;  // of resources: whether something in them mixes with what is below
+} PDFDict;
+typedef struct CGPDFStream { PDFDict *dict; const uint8_t *raw; size_t length; int number, generation; bool isPlain; } PDFStream;
+
+// Characters to objects. `number`: of the object that it is in, for its strings are encrypted with that.
+typedef struct { const uint8_t *p, *end; ApxCGPDFDocument *of; int number, generation; bool isPlain; } PDFReader;
+bool ApxPDFRead(PDFReader *r, PDFObject *out);  // the next object or word; false at the end
+void ApxPDFSkipSpace(PDFReader *r);
+static inline bool ApxPDFIsSpace(int c) { return c == 0 || c == 9 || c == 10 || c == 12 || c == 13 || c == 32; }
+static inline bool ApxPDFIsDelimiter(int c) {
+  return c == '(' || c == ')' || c == '<' || c == '>' || c == '[' || c == ']' || c == '{' || c == '}' || c == '/' || c == '%';
+}
+
+// What is meant by an object: a reference is followed. Never NULL.
+const PDFObject *ApxPDFFollow(ApxCGPDFDocument *d, const PDFObject *o);
+const PDFObject *ApxPDFGet(PDFDict *d, const char *key);  // the same for an entry; one that is not there is null
+const PDFObject *ApxPDFAt(PDFArray *a, size_t i);
+const PDFObject *ApxPDFGetEither(PDFDict *d, const char *key, const char *brief);  // inline pictures have short names
+PDFDict *ApxPDFDictOf(const PDFObject *o);  // also of a stream; NULL if it is neither
+static inline PDFArray *ApxPDFArrayOf(const PDFObject *o) { return o->type == kCGPDFObjectTypeArray ? o->array : NULL; }
+static inline PDFStream *ApxPDFStreamOf(const PDFObject *o) { return o->type == kCGPDFObjectTypeStream ? o->stream : NULL; }
+static inline const char *ApxPDFNameOf(const PDFObject *o) { return o->type == kCGPDFObjectTypeName ? o->name : NULL; }
+static inline double ApxPDFNumber(const PDFObject *o, double otherwise) {
+  return o->type == kCGPDFObjectTypeReal ? o->r : o->type == kCGPDFObjectTypeInteger ? (double)o->i : otherwise;
+}
+size_t ApxPDFNumbers(PDFArray *a, double *out, size_t most);  // how many there are
+CGAffineTransform ApxPDFMatrix(const PDFObject *o);           // identity if it is none
+CGRect ApxPDFRect(const PDFObject *o);                        // null if it is none
+// The bytes with their filters undone, down to a picture's own format. Autoreleased.
+NSData *ApxPDFData(PDFStream *s, CGPDFDataFormat *format);
+NSData *ApxPDFFax(const uint8_t *p, size_t n, PDFDict *how, PDFDict *image);  // CGPDFFax.m
+NSData *ApxPDFFaxRows(const uint8_t *p, size_t n, int width, int height, size_t *used);  // by group 4, 1 is black; `used`: of the bytes
+NSData *ApxPDFJBIG2(const uint8_t *p, size_t n, NSData *shared, PDFDict *image);  // CGPDFJBIG2.m; `shared`: what the file has once for all pages
+
+@interface ApxCGPDFDocument : NSObject {
+ @public
+  NSData *file;
+  const uint8_t *bytes;
+  size_t length;
+  struct ApxPDFPlace { uint8_t kind; int64_t at; int32_t generation; } *places;  // by number: 0 none, 1 in the file, 2 `generation`th in the stream `at`
+  PDFObject **objects;
+  uint8_t *isLoading;
+  size_t count;
+  PDFDict *trailer;
+  void **blocks;  // all that belongs to the objects
+  size_t blockCount, blockRoom, blockUsed;
+  NSMutableArray *pages;  // of CGPDFPage, or nil until one is asked for
+  NSMutableDictionary *fonts, *streams;
+  NSDictionary *outline;  // empty if there is none
+  bool isRebuilt, isEncrypted, isUnlocked, isOwner;
+  int how, keyLength, permissions, revision;  // how: 0 none, 1 RC4, 2 AES of 128 bits, 3 of 256
+  bool textIsPlain, streamsArePlain, metadataIsPlain;
+  uint8_t key[32];
+  pthread_mutex_t lock;  // recursive: views draw pages on several threads
+}
+@end
+// ---- Links (CGPDFOutline.m) ----
+PDFArray *ApxPDFDestination(ApxCGPDFDocument *d, const PDFObject *to);  // a page and a place on it, of one said directly or by its name
+size_t ApxPDFPageNumber(ApxCGPDFDocument *d, const PDFObject *page);    // from 1; 0 if it is none
+
+void *ApxPDFMake(ApxCGPDFDocument *d, size_t size);  // zeroed, and there as long as the document
+
+// Counts for its document, as an app may keep only the page.
+@interface ApxCGPDFPage : NSObject {
+ @public
+  ApxCGPDFDocument *of;  // which owns it
+  PDFDict *dict;
+  size_t number;
+}
+@end
+const PDFObject *ApxPDFInherited(ApxCGPDFPage *p, const char *key);
+
+// ---- Files that are written (CGPDFWrite.m) ----
+typedef struct { int length, permissions; uint8_t owner[32], user[32], key[16]; } PDFLock;  // `length` of the key in bytes
+void ApxPDFLockMake(PDFLock *l, const char *user, const char *owner, const uint8_t id[16]);  // from its first two
+NSData *ApxPDFLocked(const PDFLock *l, const uint8_t *p, size_t n, int number);              // the bytes of object `number`, encrypted
+// The file once more with what cairo has no words for: see there for what `pages` and `whole` hold.
+NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole);
+
+// ---- Text (CGPDFFonts.m) ----
+typedef struct { uint32_t code; int bytes; double width; CGPathRef path; PDFStream *procedure; bool isSpace; double vx, vy; } PDFGlyph;
+@interface ApxPDFFont : NSObject
++ (ApxPDFFont *)fontFor:(PDFDict *)dict;
+// The next character of a string and what to draw for it, for a size of 1: 0 when there is none.
+- (size_t)next:(const uint8_t *)p length:(size_t)n into:(PDFGlyph *)out;
+- (NSString *)textOf:(uint32_t)code;  // nil where the file does not say
+@property(nonatomic, readonly) bool isVertical;
+@property(nonatomic, readonly) CGAffineTransform matrix;  // of a Type 3 font
+@property(nonatomic, readonly) PDFDict *resources;
+@property(nonatomic, readonly) double ascent, descent;
+@end
+
+// ---- Pages (CGPDFDraw.m) ----
+void ApxPDFDraw(CGContextRef c, ApxCGPDFPage *page);
+// An appearance (a form) into a rectangle, as an annotation is drawn.
+void ApxPDFDrawForm(CGContextRef c, ApxCGPDFDocument *d, PDFStream *form, CGRect into);
+// Each character that the page shows, with its box and the direction it is written in.
+typedef void (^ApxPDFTextBlock)(NSString *text, CGAffineTransform place, double width, double ascent, double descent);
+void ApxPDFText(ApxCGPDFPage *page, ApxPDFTextBlock each);
+#endif

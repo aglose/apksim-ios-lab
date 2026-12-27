@@ -522,6 +522,15 @@ static void check_rest(void) {
   NSString *file = [[NSString alloc] initWithData:document encoding:NSISOLatin1StringEncoding];
   CHECK([file componentsSeparatedByString:@"/Type /Page\n"].count + [file componentsSeparatedByString:@"/Type /Page "].count == 3);  // one page
   CHECK([file rangeOfString:@"/MediaBox *\\[ *0 0 100 100 *\\]" options:NSRegularExpressionSearch].length > 0);
+  // And on it the same as in the picture: red, with green beside and below
+  CGDataProviderRef from = CGDataProviderCreateWithCFData((__bridge CFDataRef)document);
+  CGPDFDocumentRef made = CGPDFDocumentCreateWithProvider(from);
+  CGDataProviderRelease(from);
+  memset(p, 0, sizeof p);
+  CGContextScaleCTM(g, 2 / 100.0, 2 / 100.0);
+  CGContextDrawPDFPage(g, CGPDFDocumentGetPage(made, 1));
+  CGPDFDocumentRelease(made);
+  CHECK(p[0] > 180 && p[1] < 30 && p[4] < 30 && p[5] > 140 && p[13] > 140);
   __block NSString *found = @"";
   [w.view loadHTMLString:@"<p>Needle in the hay" baseURL:nil];
   [w.told removeAllObjects];

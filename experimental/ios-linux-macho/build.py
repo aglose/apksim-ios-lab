@@ -118,11 +118,11 @@ def build_host():
         cc = [tool("clang"), "--target=aarch64-linux-gnu", f"--sysroot={root}"]
         extra = ["-fuse-ld=lld", f"-B{root}/usr/lib/aarch64-linux-gnu"]
         inc = root / "usr" / "include"
-    base += ["-I", inc / "cairo", "-I", inc / "freetype2"]
+    base += ["-I", inc / "cairo", "-I", inc / "freetype2", *(x for d in sorted(inc.glob("openjpeg-*")) for x in ("-I", d))]
     key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")) + list((HERE / "webengine").glob("*.h")) + [SDK / "CryptoKit/Bridge.h"])
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
-    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lharfbuzz", "-lasound", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
+    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lharfbuzz", "-lasound", "-lfreetype", "-lcurl", "-ljpeg", "-lopenjp2", "-lpng",
                     "-lpcre2-16", "-lcrypto", "-llz4", "-llzma", "-lbrotlienc", "-lbrotlidec", "-lz", "-lm", "-ldl", "-lpthread"])
     if text.strip():
         print(text, file=sys.stderr)

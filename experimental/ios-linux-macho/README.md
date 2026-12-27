@@ -73,7 +73,7 @@ layout looked at them, and counts as any other round.
   smaller system frameworks. Apps bind to it as they would to Apple's. Those that few apps use (`PARTS` in build.py) are
   libraries of their own, `ApksimKit-HealthKit.dylib`, loaded with what is linked with them or by `dlopen`. `UIKit/resources/` reads asset catalogs
   (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards, `ImageIO/` GIF and PNG files, whose frames are
-  decoded when they are asked for; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
+  decoded when they are asked for, `CoreGraphics/CGPDF*` PDF files; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
 - `cxx/`: LLVM's libc++ and libc++abi, compiled for arm64 iOS into one `libc++.1.dylib` with Apple's ABI (its
   `std::string` layout, 64-bit `long double`). `fetch.py` gets the sources from Ubuntu's package archive and checks them;
   they are not in this repository. The runner loads the library, from beside its executable, for the first image that links
@@ -207,6 +207,10 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
+- **PDF files** are read and written by our own code from ISO 32000 (`frameworks/CoreGraphics/CGPDFInternal.h` lists the parts). Reading: damaged files, passwords
+  (RC4 and AES), all filters but `Crypt`, embedded and standard fonts, shadings, patterns, soft masks and blend modes. Writing: cairo draws the pages, and boxes, links,
+  destinations, the outline, metadata and passwords are added when the file is closed. Not there: annotations are not drawn, tags are not written, colours of CMYK and ICC
+  profiles are converted by formula. `apps/CheckPDF` has the checks, and its app draws any file: `apksim-ios-linux CheckPDF.ipa -- render FILE.pdf OUT`.
 - `pdf(configuration:)` of a web view gives a page with a picture of what the view shows, so its text cannot be searched. `UICornerConfiguration` rounds what is
   drawn and clipped; which view counts as the container of a concentric corner is UNDOCUMENTED (`frameworks/UIKit/core/UICornerConfiguration.m` says what was chosen).
 
@@ -308,7 +312,7 @@ The Objective-C checks need no Swift libraries.
 - **Files.** `UIDocumentPickerViewController` shows the folder `Files` in the app's container (`--data`), which stands for
   the phone's file providers: put files there for an app to open, and find there what it exports. A copy that the app
   asks for goes to `tmp/<bundle identifier>-Inbox`. `UIDocument` and `NSFileWrapper` read and write files and packages
-  in the container; there is no iCloud. QuickLook shows pictures and text, anything else by its name with a gap.
+  in the container; there is no iCloud. QuickLook shows pictures, PDF files and text, anything else by its name with a gap.
   Bundle resource searches by extension and lists of resources return file URLs relative to the containing directory.
   A lookup by name gives an absolute URL. CheckFoundation verifies both forms and the resolved paths.
 - **Finding text** (`UIFindInteraction`, `UITextView.isFindInteractionEnabled`, SwiftUI's `findNavigator` and `FindContext`) has a panel above the

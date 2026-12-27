@@ -108,7 +108,7 @@ NSData *ApxPrintedPages(UIPrintPageRenderer *renderer, UIPrintPaper *paper, NSSt
   *pages = renderer.numberOfPages;
   if (*pages <= 0) return nil;
   NSMutableData *data = [NSMutableData data];
-  UIGraphicsBeginPDFContextToData(data, renderer.paperRect, title ? @{@"Title" : title} : nil);
+  UIGraphicsBeginPDFContextToData(data, renderer.paperRect, title ? @{(__bridge id)kCGPDFContextTitle : title} : nil);
   [renderer prepareForDrawingPages:NSMakeRange(0, *pages)];
   for (NSInteger i = 0; i < *pages; i++) {
     UIGraphicsBeginPDFPage();
@@ -120,7 +120,7 @@ NSData *ApxPrintedPages(UIPrintPageRenderer *renderer, UIPrintPaper *paper, NSSt
 // Pictures, one to a page, as large as they fit; turned with the paper where they are wider than high.
 static NSData *printedPictures(NSArray<UIImage *> *images, UIPrintPaper *paper, NSString *title) {
   NSMutableData *data = [NSMutableData data];
-  UIGraphicsBeginPDFContextToData(data, (CGRect){CGPointZero, paper.paperSize}, title ? @{@"Title" : title} : nil);
+  UIGraphicsBeginPDFContextToData(data, (CGRect){CGPointZero, paper.paperSize}, title ? @{(__bridge id)kCGPDFContextTitle : title} : nil);
   for (UIImage *image in images) {
     CGSize s = image.size;
     BOOL turn = (s.width > s.height) != (paper.paperSize.width > paper.paperSize.height) && s.width != s.height;

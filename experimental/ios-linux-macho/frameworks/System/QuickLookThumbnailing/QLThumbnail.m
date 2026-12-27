@@ -122,15 +122,16 @@ static UIImage *ofPage(NSURL *url, CGSize room, CGFloat scale) {
   CGPDFPageRef page = document ? CGPDFDocumentGetPage(document, 1) : NULL;
   UIImage *image;
   if (page) {
-    CGRect box = CGPDFPageGetBoxRect(page, kCGPDFCropBox);
-    CGSize size = fitted(box.size, room, CGFLOAT_MAX);
+    CGSize whole = CGPDFPageGetBoxRect(page, kCGPDFCropBox).size;
+    if (CGPDFPageGetRotationAngle(page) % 180) whole = CGSizeMake(whole.height, whole.width);
+    CGSize size = fitted(whole, room, CGFLOAT_MAX);
     if (size.width > 0)
       image = draw(size, scale, YES, ^(CGContextRef context) {
         [UIColor.whiteColor setFill];
         UIRectFill(CGRectMake(0, 0, size.width, size.height));
         CGContextTranslateCTM(context, 0, size.height);
-        CGContextScaleCTM(context, size.width / box.size.width, -size.height / box.size.height);
-        CGContextTranslateCTM(context, -box.origin.x, -box.origin.y);
+        CGContextScaleCTM(context, size.width / whole.width, -size.height / whole.height);
+        CGContextConcatCTM(context, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, (CGRect){CGPointZero, whole}, 0, true));
         CGContextDrawPDFPage(context, page);
       });
   }

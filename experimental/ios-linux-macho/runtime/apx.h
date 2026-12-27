@@ -104,6 +104,11 @@ void apx_text_draw(void *cr, ApxFont *font, double size, const uint16_t *text, s
 // ---- Images (runtime/gfx.c) ----
 // PNG/JPEG bytes to a new cairo ARGB32 image surface, or NULL.
 void *apx_image_decode(const uint8_t *bytes, size_t len);
+uint8_t *apx_jpeg_numbers(const uint8_t *bytes, size_t len, size_t most, int size[2], int *each);
+// The same of JPEG 2000 (jp2.c). `each`: how many are wanted for a pixel, 0 when that is not known; then how many there are. `indexes`: they
+// are places in a table that the caller has, so the file's own is not used. `bits`: those that count in each number, 8 or fewer. `alpha`: one for each pixel, 0 to 255, or NULL; both are
+// for the caller to free.
+uint8_t *apx_jp2_numbers(const uint8_t *bytes, size_t len, size_t most, int indexes, int size[2], int *each, int *bits, uint8_t **alpha);
 // The same for a PNG of w by h as RGBA that is not premultiplied, so without what multiplying rounds away. 0: failed.
 int apx_png_straight(const uint8_t *bytes, size_t len, uint8_t *rgba, size_t w, size_t h);
 // Malloc'd PNG/JPEG bytes of a cairo ARGB32 surface; *len set. quality 1..100.

@@ -23,5 +23,9 @@ UIKIT_EXTERN void UIGraphicsEndPDFContext(void);
 UIKIT_EXTERN void UIGraphicsBeginPDFPage(void);
 UIKIT_EXTERN void UIGraphicsBeginPDFPageWithInfo(CGRect bounds, NSDictionary *_Nullable pageInfo);
 UIKIT_EXTERN CGRect UIGraphicsGetPDFContextBounds(void);
+// In the PDF's coordinates, which count from the lower left corner of the page.
+UIKIT_EXTERN void UIGraphicsSetPDFContextURLForRect(NSURL *url, CGRect rect);
+UIKIT_EXTERN void UIGraphicsAddPDFContextDestinationAtPoint(NSString *name, CGPoint point);
+UIKIT_EXTERN void UIGraphicsSetPDFContextDestinationForRect(NSString *name, CGRect rect);
 NS_ASSUME_NONNULL_END
 #endif

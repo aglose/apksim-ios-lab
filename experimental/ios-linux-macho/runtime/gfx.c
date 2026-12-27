@@ -1220,6 +1220,54 @@ static cairo_surface_t *decode_jpeg(const uint8_t *bytes, size_t len) {
   return surface;
 }
 
+// The numbers of a JPEG file as they are, 1, 3 (RGB) or 4 (CMYK) to a point: PDF files say themselves what they mean. A file with more points than
+// `most` is made smaller, as nothing shows all of it. The caller frees it.
+uint8_t *apx_jpeg_numbers(const uint8_t *bytes, size_t len, size_t most, int size[2], int *each) {
+  struct jpeg_decompress_struct c;
+  JpegError err;
+  uint8_t *volatile all = NULL;
+  c.err = jpeg_std_error(&err.base);
+  err.base.error_exit = jpeg_fail;
+  err.base.output_message = jpeg_quiet;
+  err.base.emit_message = jpeg_message;
+  if (setjmp(err.jump)) {
+    jpeg_destroy_decompress(&c);
+    free(all);
+    return NULL;
+  }
+  jpeg_create_decompress(&c);
+  c.mem->max_memory_to_use = 512l << 20;
+  jpeg_mem_src(&c, bytes, len);
+  jpeg_read_header(&c, TRUE);
+  c.out_color_space = c.num_components == 1 ? JCS_GRAYSCALE : c.num_components == 3 ? JCS_RGB : c.num_components == 4 ? JCS_CMYK : c.jpeg_color_space;
+  c.scale_num = c.scale_denom = 1;
+  for (;; c.scale_denom *= 2) {
+    if (c.scale_denom > 8) longjmp(err.jump, 1);
+    jpeg_calc_output_dimensions(&c);
+    if ((size_t)c.output_width * c.output_height <= most && c.output_width <= 32767 && c.output_height <= 32767) break;  // cairo's largest side
+  }
+  c.buffered_image = c.progressive_mode;  // to count scans, as above
+  jpeg_start_decompress(&c);
+  if (c.buffered_image) {
+    int rc;
+    do {
+      rc = jpeg_consume_input(&c);
+      if (c.input_scan_number > 200) longjmp(err.jump, 1);
+    } while (rc != JPEG_REACHED_EOI && rc != JPEG_SUSPENDED);
+    jpeg_start_output(&c, c.input_scan_number);
+  }
+  size_t row = (size_t)c.output_width * (size_t)c.output_components;
+  if (!(all = calloc(c.output_height, row))) longjmp(err.jump, 1);
+  while (c.output_scanline < c.output_height) {
+    JSAMPROW into = all + c.output_scanline * row;
+    jpeg_read_scanlines(&c, &into, 1);
+  }
+  size[0] = (int)c.output_width, size[1] = (int)c.output_height, *each = c.output_components;
+  if (c.buffered_image) jpeg_finish_output(&c);
+  jpeg_destroy_decompress(&c);
+  return all;
+}
+
 void *apx_image_decode(const uint8_t *bytes, size_t len) {
   apx_count(APX_COUNT_pictures);
   if (!bytes || len < 4) return NULL;
