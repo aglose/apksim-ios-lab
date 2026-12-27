@@ -47,7 +47,8 @@
 BOOL ApxViewClassDraws(Class c);
 UIView *ApxViewOfLayer(CALayer *layer);
 void ApxCornersApply(UIView *view);                // UICornerConfiguration.m: its radii for its size and place
-void ApxCornersMoved(UIView *view, BOOL resized);  // the same for what is in it too
+void ApxCornersMoved(UIView *view, BOOL resized);  // the same for what is in it too, also after it scrolled or went to another view
+void ApxCornersOfLayer(UIView *view);              // its layer's cornerRadius is another
 void ApxAutoresize(UIView *view, CGSize before, CGSize after);  // its superview changed from one size to the other
 
 // ---- Animations (UIView+Animation.m) ----

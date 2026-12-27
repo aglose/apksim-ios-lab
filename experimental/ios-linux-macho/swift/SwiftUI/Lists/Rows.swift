@@ -8,6 +8,13 @@ import CoreGraphics
 final class _ApxSlot {
   let source: _ApxRowSource?, wraps: [_ApxRowWrapper]
   var index: Int, id: AnyHashable
+  /// Rows that it is in, the outermost first: how many wrappers were around their ForEach, and which row of it that is.
+  var around: [(wraps: Int, index: Int)] = []
+  /// Its row in the ForEach that a modifier is around, which can be one further out.
+  func index(in wrapper: _ApxNode?) -> Int {
+    guard let at = wraps.lastIndex(where: { $0 === wrapper }) else { return index }
+    return around.first { $0.wraps >= wraps.count - at }?.index ?? index
+  }
   /// The node that was made for it: all below belongs to this slot.
   private(set) var node: _ApxNode?
   private var items: [_ApxNode] = []
@@ -96,10 +103,12 @@ final class _ApxRowReader {
     if !isIn { sections.append(_ApxRowSection(nil, [])); isIn = true }
     return sections[sections.count - 1]
   }
+  private var levels: [(wraps: Int, index: Int)] = []
   private func slot(_ n: _ApxNode, _ w: [_ApxRowWrapper]) -> _ApxSlot {
     let id = ObjectIdentifier(n)
     let s: _ApxSlot
     if let old = views[id], old.wraps.count == w.count, zip(old.wraps, w).allSatisfy({ $0 === $1 }) { s = old } else { s = _ApxSlot(n, w); isChanged = true }
+    s.around = levels
     nextViews[id] = s; return s
   }
   private func read(_ n: _ApxNode, _ w: [_ApxRowWrapper]) {
@@ -178,7 +187,8 @@ final class _ApxRowReader {
     nextSources[id] = Known(source: s, version: s.rowsVersion, wraps: wraps, slots: slots)
     // The first row tells what the rows are: a section each, more rows, or a row.
     if !open.contains(id), let first = slots.first, isStructure(first.make()) { open.insert(id) }
-    if open.contains(id) { for r in slots { read(r.make(), w) } } else { first(slots.first); add(slots) }
+    for s in slots { s.around = levels }
+    if open.contains(id) { for r in slots { levels.append((w.count, r.index)); read(r.make(), w); levels.removeLast() } } else { first(slots.first); add(slots) }
   }
   private func isStructure(_ n: _ApxNode) -> Bool {
     if n is _ApxSectionNode || n is _ApxSectionActionsNode || n is _ApxRowSource { return true }

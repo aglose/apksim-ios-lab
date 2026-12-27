@@ -18,9 +18,14 @@ struct Page: View {
         VStack(spacing: 8) {
           Text("rows \(rows.joined(separator: " ")), words \(words.joined(separator: " "))")
           Text("taken \(taken)")
-          Text("box").frame(width: 120, height: 40).background(.gray).draggable("boxed") { Text("lifted preview").frame(width: 200, height: 60).background(.green) }
+          Text("box").frame(width: 120, height: 40).background(.gray).draggable("boxed") {
+            Text("lifted preview").frame(width: 200, height: 60).background(.green).dropDestination(for: String.self) { _, _ in taken = "by the preview"; return true }
+          }
           Text("sack").frame(width: 120, height: 40).background(.gray).onDrag { NSItemProvider(object: "sacked" as NSString) } preview: { Text("sack preview").frame(width: 80, height: 80).background(.red) }
-          Text("plain").frame(width: 120, height: 40).background(.gray).draggable("plainly")
+          HStack {
+            Text("plain").frame(width: 120, height: 40).background(.gray).draggable("plainly")
+            Text("both").frame(width: 100, height: 40).background(.gray).draggable("both").dropDestination(for: String.self) { s, _ in taken = "by both: \(s.joined())"; return true }
+          }
           HStack {
             Button("Pop") { isOpen = true }
             Button("spring \(presses)") { presses += 1 }.springLoadingBehavior(.enabled)
@@ -31,6 +36,11 @@ struct Page: View {
             ForEach(words, id: \.self) { Text($0) }.onInsert(of: [.plainText]) { at, all in
               for p in all { _ = p.loadObject(ofClass: String.self) { s, _ in DispatchQueue.main.async { if let s { words.insert(s, at: at) } } } }
             }
+            // A row of the outer one is a view beside more rows
+            ForEach(["red", "blue"], id: \.self) { c in
+              Text(c)
+              ForEach(1..<7) { Text("\(c) \($0)") }
+            }.dropDestination(for: String.self) { _, at in taken = "at \(at)" }
           }
         }
       }
@@ -54,6 +64,10 @@ struct More: View {
       Menu("Menu") {
         Button("Add") { count += 1 }.menuActionDismissBehavior(.disabled)
         Button("Add and close") { count += 10 }
+        Menu("Submenu") {
+          Button("Hold") { count += 100 }.menuActionDismissBehavior(.disabled)
+          Button("Let go") { count += 1000 }
+        }
       }
       Button("Toggle") { withAnimation { isThere.toggle() } }
       if isThere { Label("label", systemImage: "star.fill").transition(.symbolEffect) }

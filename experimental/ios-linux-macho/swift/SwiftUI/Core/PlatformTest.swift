@@ -167,6 +167,8 @@ extension _ApxDropWrapper {
     while let x = n { if x === o { return true }; n = x.above }
     return false
   }
+  /// Views here lie in the order in which they were made.
+  func isInFront(of o: _ApxDropWrapper) -> Bool { let all = Self.all; return all.firstIndex { $0 === self } ?? 0 > all.firstIndex { $0 === o } ?? 0 }
 }
 /// Takes the innermost source around a text, in the middle of the text.
 public final class _ApxTestDrag {

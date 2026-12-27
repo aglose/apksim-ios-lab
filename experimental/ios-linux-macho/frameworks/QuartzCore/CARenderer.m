@@ -35,6 +35,9 @@ static void addOutline(cairo_t *cr, CGRect r, const ApxLayerValues *v, double in
     cairo_rectangle(cr, r.origin.x, r.origin.y, r.size.width, r.size.height);
     return;
   }
+  // On the way from one size to another those of the end can be too large for now: they shrink together, as UIKit has them shrink
+  double fits = fmin(fmin(r.size.width / fmax(d[0] + d[1], 1e-9), r.size.width / fmax(d[2] + d[3], 1e-9)), fmin(r.size.height / fmax(d[0] + d[2], 1e-9), r.size.height / fmax(d[1] + d[3], 1e-9)));
+  for (int i = 0; i < 4 && fits < 1; i++) d[i] *= fits;
   double x0 = r.origin.x, y0 = r.origin.y, x1 = x0 + r.size.width, y1 = y0 + r.size.height;
   cairo_new_sub_path(cr);
   if (d[0] > 0) cairo_arc(cr, x0 + d[0], y0 + d[0], d[0], M_PI, 1.5 * M_PI);

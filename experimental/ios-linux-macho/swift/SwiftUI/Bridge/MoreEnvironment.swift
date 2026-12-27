@@ -28,7 +28,7 @@ extension EnvironmentValues {
   public var navigationLinkIndicatorVisibility: Visibility { navigationIndicatorVisibility }
 }
 extension View {
-  /// No drag here opens what it rests on.
+  /// The drag does it when it rests on a button or a tab (Motion/Drops.swift).
   nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some View { environment(\.springLoadingBehavior, behavior) }
   /// Hidden where they are shown here, there are none.
   nonisolated public func searchSuggestions(_ visibility: Visibility, for placements: SearchSuggestionsPlacement.Set) -> some View { _apxHidingSuggestions(visibility == .hidden && placements.contains(.content)) }

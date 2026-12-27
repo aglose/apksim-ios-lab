@@ -48,6 +48,13 @@ def previews(app):
     x, y = lift(app, "plain")
     app.no_text("lifted preview")
     app.cmd(f"touch up {x} {y}")
+    x, y = lift(app, "both")  # it would take what it is itself
+    app.cmd(f"touch up {x} {y}")
+    app.settle()
+    app.wait_text("taken nothing")
+    lift(app, "plain")
+    drop(app, *middle(app, "both"))
+    app.wait_text("taken by both: plainly")
 
 
 def between(app):
@@ -64,7 +71,51 @@ def between(app):
     lift(app, "sack")
     app.wait_text("sack preview")
     drop(app, *edge("beta", False))
-    app.wait_text("rows one boxed two three plainly, words alpha sacked beta")
+    said = "rows one boxed two three plainly, words alpha sacked beta"
+    app.wait_text(said)
+    # The line where they would go is gone when the finger has left the rows
+    a, b, c, d = app.wait_text("two").rect
+    before = rows(app, b - 20, d + 20)
+    x, y = lift(app, "box")
+    app.cmd(f"touch move {(a + c) // 2} {b - 4}")
+    app.settle()
+    app.expect(rows(app, b - 20, d + 20) != before, "no line between the rows")
+    drop(app, 10, middle(app, "Pop")[1])
+    app.no_text("lifted preview")
+    app.settle()
+    app.expect(rows(app, b - 20, d + 20) == before, "the line is still there")
+    # Rows that are under the tabs, or above the edge of the list, take nothing
+    lift(app, "box")
+    drop(app, *middle(app, "Coin"))
+    app.no_text("lifted preview")
+    list_top = app.wait_text("one").rect[1]
+    app.cmd(f"swipe 400 {list_top + 300} 400 {list_top + 60} 600")
+    app.settle()
+    x, y = middle(app, "Pop")
+    lift(app, "box")
+    drop(app, 10, y)
+    app.no_text("lifted preview")
+    app.wait_text(said)
+    app.wait_text("taken by both: plainly")
+    # Which row of the outer ForEach, not of the inner one
+    for _ in range(6):
+        n = next((n for n in app.nodes() if n.text == "blue"), None)
+        if n and n.rect[3] < middle(app, "Coin")[1] - 120:
+            break
+        app.cmd(f"swipe 400 {list_top + 300} 400 {list_top + 100} 600")
+        app.settle()
+    lift(app, "plain")
+    drop(app, *edge("blue", False))
+    app.wait_text("taken at 1")
+    lift(app, "plain")
+    drop(app, *edge("blue", True))
+    app.wait_text("taken at 2")
+
+
+def rows(app, top, bottom):
+    """The pixels between two heights."""
+    width, height, size, all = app.pixels()
+    return [bytes(r) for r in all[int(top):int(bottom)]]
 
 
 def tabs(app):
@@ -116,6 +167,13 @@ def more(app):
     app.tap_text("Add and close")
     app.wait_text("count 12")
     app.no_text("Add and close")
+    app.tap_text("Menu")
+    app.tap_text("Submenu")
+    app.tap_text("Hold")
+    app.wait_text("count 112")
+    app.tap_text("Let go")
+    app.wait_text("count 1,112")
+    app.no_text("Let go")
     app.tap_text("Toggle")
     app.no_text("label")
     app.tap_text("Toggle")

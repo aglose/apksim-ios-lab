@@ -110,7 +110,14 @@ final class _ApxMenuTree {
 
   static func actions<C: View>(_ c: C, _ n: _ApxNode) -> [_ApxAction] {
     let t = _ApxMenuTree(c, n)
-    return _apxActions(t.root).map { keep($0, t) }
+    return all(t.root).map { keep($0, t) }
+  }
+  /// Each knows by itself whether the menu stays, for in a submenu another can hold.
+  private static func all(_ n: _ApxNode) -> [_ApxAction] {
+    guard let x = n as? _ApxActionNode else { return n.children.flatMap(all) }
+    var a = x.action
+    if a.stays == nil { a.stays = n.context.environment.menuStays }
+    return [a]
   }
   /// What an action does may need the nodes.
   private static func keep(_ a: _ApxAction, _ t: _ApxMenuTree) -> _ApxAction {
@@ -121,6 +128,7 @@ final class _ApxMenuTree {
   static func element(_ a: _ApxAction) -> UIMenuElement { element(a, stays: false) }
   /// `stays`: the menu is still there when the action is done, with the words that it had.
   static func element(_ a: _ApxAction, stays: Bool) -> UIMenuElement {
+    let stays = a.stays ?? stays
     let image = a.image as? UIImage
     if !a.children.isEmpty {
       return UIMenu(title: a.title, image: image, identifier: nil, options: a.isInline ? .displayInline : [], children: a.children.map { element($0, stays: stays) })

@@ -12,7 +12,7 @@ enum _ApxCounted: Int32 { case bodies, measured, placed, turns, preferences }
 // MARK: Controls/ gives; alerts, menus, bars, swipe actions read it
 /// A button, toggle, picker row, submenu or divider as data, read from the nodes that its view made. Such nodes override `action`.
 public struct _ApxAction {
-  public var title: String, image: AnyObject? = nil, isDestructive = false, isCancel = false, isOn: Bool? = nil, isEnabled = true, children: [_ApxAction] = [], run: () -> Void = {}
+  public var title: String, image: AnyObject? = nil, isDestructive = false, isCancel = false, isOn: Bool? = nil, isEnabled = true, stays: Bool? = nil, children: [_ApxAction] = [], run: () -> Void = {}
   /// The children stand in the menu itself: a section, or a picker in a menu.
   public var isInline = false
 }

@@ -414,7 +414,8 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
   if (_view && !_model && !_movesFirst) ApxViewLayerGeometryChanged(_view, self, _v.bounds, NO);
   didChange(self, @"position", action);
 }
-#define VALUE(type, name, Name, same)                \
+#define VALUE(type, name, Name, same) VALUE_THEN(type, name, Name, same, )
+#define VALUE_THEN(type, name, Name, same, then)     \
   -(type)name {                                      \
     return _v.name;                                  \
   }                                                  \
@@ -423,18 +424,20 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
     id<CAAction> action = willChange(self, @ #name); \
     _v.name = value;                                 \
     didChange(self, @ #name, action);                \
+    then                                             \
   }
 #define SCALAR_VALUE(type, name, Name) VALUE(type, name, Name, _v.name == value)
 SCALAR_VALUE(CGFloat, zPosition, ZPosition)
 SCALAR_VALUE(CGFloat, anchorPointZ, AnchorPointZ)
-SCALAR_VALUE(CGFloat, cornerRadius, CornerRadius)
+#define ROUNDED if (_view && !_model) ApxViewLayerRounded(_view, self);
+VALUE_THEN(CGFloat, cornerRadius, CornerRadius, _v.cornerRadius == value, ROUNDED)
 SCALAR_VALUE(CGFloat, borderWidth, BorderWidth)
 SCALAR_VALUE(CGFloat, shadowRadius, ShadowRadius)
 SCALAR_VALUE(float, opacity, Opacity)
 SCALAR_VALUE(float, shadowOpacity, ShadowOpacity)
 SCALAR_VALUE(CGFloat, rasterizationScale, RasterizationScale)
 SCALAR_VALUE(float, minificationFilterBias, MinificationFilterBias)
-SCALAR_VALUE(CACornerMask, maskedCorners, MaskedCorners)
+VALUE_THEN(CACornerMask, maskedCorners, MaskedCorners, _v.maskedCorners == value, ROUNDED)
 SCALAR_VALUE(CAEdgeAntialiasingMask, edgeAntialiasingMask, EdgeAntialiasingMask)
 // Of a view with a corner configuration. Corners that are alike are a cornerRadius, which animates as any.
 - (void)_apxGetRadii:(CGFloat *)r {

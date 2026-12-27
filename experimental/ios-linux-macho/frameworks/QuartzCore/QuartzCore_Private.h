@@ -261,4 +261,5 @@ void ApxScreenSize(int *width, int *height, double *scale);
 @end
 extern BOOL ApxViewAnimationActive;  // inside an animation block
 void ApxViewLayerGeometryChanged(id view, CALayer *layer, CGRect oldBounds, BOOL boundsChanged);  // any layer a view is the delegate of
+void ApxViewLayerRounded(id view, CALayer *layer);  // the same, with another cornerRadius or other maskedCorners
 #endif

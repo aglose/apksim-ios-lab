@@ -140,7 +140,7 @@ static void radiiOf(UIView *v, CGFloat out[4]) {
   if ([c _apxFollows]) around(v, left);
   for (int i = 0; i < 4; i++) {
     UICornerRadius *r = c->_radii[i];
-    out[i] = !r ? 0 : r->_concentric ? fmax(r->_value, left[i]) : r->_value;
+    out[i] = !r ? 0 : fmin(r->_concentric ? fmax(r->_value, left[i]) : r->_value, fmax(z.width, z.height));  // also one that is infinite
   }
   for (int g = 1; g <= 2; g++) {
     CGFloat most = 0;
@@ -178,6 +178,9 @@ void ApxCornersMoved(UIView *v, BOOL resized) {
     if (!resized) ApxCornersApply(v);
     tellFollowers(v);
   }
+}
+void ApxCornersOfLayer(UIView *v) {
+  if (gFollowing.count && !own(v)) tellFollowers(v);  // with a configuration it is not the layer's radius that counts
 }
 
 @implementation UIView (UICornerConfiguration)

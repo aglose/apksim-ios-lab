@@ -181,10 +181,10 @@ final class _ApxDragCourse {
   }
   private func tell(_ o: Place, _ p: DropSession.Phase) { if let l = o.listener, l.isAlive { l.mark.tell(session(o, p)) } }
 
-  /// The innermost destination under the finger that takes the items; of two that are not in one another the later.
+  /// The innermost destination under the finger that takes the items; of two that are not in one another the one in front.
   private func destination() -> _ApxDropWrapper? {
     let under = _ApxDropWrapper.all.filter { w in w.isUnder(at, source) && w.drop?.accepts(items) == true }
-    return under.last { a in !under.contains { $0 !== a && $0.isInside(a) } }
+    return under.filter { a in !under.contains { $0 !== a && $0.isInside(a) } }.reduce(nil) { a, b in a.map { b.isInFront(of: $0) ? b : $0 } ?? b }
   }
   private func leave() {
     guard let o = over else { return }
@@ -192,6 +192,8 @@ final class _ApxDragCourse {
     o.w.drop?.exit(items, o.w.local(at))
     tell(o, .exiting)
   }
+  /// Before the finger has gone far enough for a destination: only the source hears of it.
+  func stir(at p: CGPoint) { at = p; tell(.active) }
   func move(to p: CGPoint) {
     if isOver { return }
     at = p

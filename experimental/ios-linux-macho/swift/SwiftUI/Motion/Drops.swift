@@ -44,16 +44,42 @@ extension _ApxDropWrapper {
   private var place: UIView { isBetweenRows ? cell?.ui ?? ui : ui }
   func local(_ p: CGPoint) -> CGPoint { place.convert(p, from: nil) }
   var room: CGSize { place.bounds.size }
-  func isUnder(_ p: CGPoint, _ source: _ApxDragWrapper) -> Bool { ui.window != nil && (source.hand?.window ?? source.ui.window) === ui.window && place.bounds.contains(local(p)) }
+  /// Not what a list has scrolled away under a bar or beyond its edge, and not what is in the picture under the finger.
+  func isUnder(_ p: CGPoint, _ source: _ApxDragWrapper) -> Bool {
+    guard ui.window != nil, (source.hand?.window ?? source.ui.window) === ui.window, place.bounds.contains(local(p)) else { return false }
+    if let l = source.hand?.lifted, ui.isDescendant(of: l) { return false }
+    var v = place
+    while let up = v.superview {
+      if up.clipsToBounds && !up.bounds.contains(up.convert(p, from: nil)) || v.isHidden { return false }
+      for s in up.subviews.reversed() {
+        if s === v { break }
+        if s is UINavigationBar || s is UITabBar || s is UIToolbar, !s.isHidden, s.bounds.contains(s.convert(p, from: nil)) { return false }
+      }
+      v = up
+    }
+    return true
+  }
+  /// Where neither is in the other.
+  func isInFront(of o: _ApxDropWrapper) -> Bool {
+    func path(_ v: UIView) -> [UIView] { var all = [v]; while let up = all.last!.superview { all.append(up) }; return all.reversed() }
+    let a = path(place), b = path(o.place)
+    guard let i = zip(a, b).enumerated().first(where: { $1.0 !== $1.1 })?.offset, i > 0 else { return a.count > b.count }
+    if a[i].layer.zPosition != b[i].layer.zPosition { return a[i].layer.zPosition > b[i].layer.zPosition }
+    let all = a[i - 1].subviews
+    return all.firstIndex { $0 === a[i] } ?? 0 > all.firstIndex { $0 === b[i] } ?? 0
+  }
   func isInside(_ o: _ApxDropWrapper) -> Bool { ui.isDescendant(of: o.ui) }
 }
 /// The long press on a source, and the picture of it under the finger.
 final class _ApxDragHand: NSObject {
   private unowned let w: _ApxDragWrapper
   private let press = UILongPressGestureRecognizer()
-  private var course: _ApxDragCourse?, lifted: UIView?, preview: _UIHostingView<AnyView>?
+  private(set) var lifted: UIView?
+  private var course: _ApxDragCourse?, preview: _UIHostingView<AnyView>?
   /// From the finger to the middle of what is lifted.
   private var away = CGSize.zero
+  /// Where the finger was at first. UNDOCUMENTED: before it has gone 10 points nothing under it hears of the drag, and letting go drops nothing.
+  private var start = CGPoint.zero, hasMoved = false
   /// What the user sees and presses where the source itself is not seen: the button of a tab.
   private(set) weak var stand: UIView?
   /// Where the drag began. The source can leave it while the finger is down, when a tab opens under the drag.
@@ -107,9 +133,13 @@ final class _ApxDragHand: NSObject {
         s.isUserInteractionEnabled = false; s.alpha = 0.8; s.accessibilityElementsHidden = true
         window.addSubview(s); lifted = s
       }
-      lift(to: p); c.move(to: p)
-    case .changed: lift(to: p); course?.move(to: p); rest(at: p)
-    case .ended: finish()?.drop(at: p)
+      start = p; hasMoved = false
+      lift(to: p); c.stir(at: p)
+    case .changed:
+      lift(to: p)
+      if hypot(p.x - start.x, p.y - start.y) >= 10 { hasMoved = true }
+      if hasMoved { course?.move(to: p); rest(at: p) } else { course?.stir(at: p) }
+    case .ended: if hasMoved || hypot(p.x - start.x, p.y - start.y) >= 10 { finish()?.drop(at: p) } else { finish()?.cancel() }
     default: finish()?.cancel()
     }
   }
@@ -202,7 +232,7 @@ extension DynamicViewContent {
                       perform: { [weak w] items, s, done in
                         guard let w, let c = w.cell else { return false }
                         w.unmark?()
-                        return perform(items, c.slot.index + (s.location.y > c.ui.bounds.height / 2 ? 1 : 0), done)
+                        return perform(items, c.slot.index(in: w.parent) + (s.location.y > c.ui.bounds.height / 2 ? 1 : 0), done)
                       })
     }))
   }
