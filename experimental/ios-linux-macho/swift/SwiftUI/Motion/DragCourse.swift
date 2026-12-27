@@ -10,6 +10,8 @@ struct _ApxDragOffer {
   var item: () -> _ApxDragged?
   /// Whether a container around it is asked for the items first, and which.
   var asksContainer = false, space: Namespace.ID?
+  /// What is under the finger instead of a picture of the source.
+  var preview: AnyView?
 }
 /// What a destination does. Points are its own.
 struct _ApxDrop {
@@ -49,19 +51,26 @@ struct _ApxDragModifier: ViewModifier {
 final class _ApxDropWrapper: _ApxWrapper {
   let ui = _ApxDragView()
   var drop: _ApxDrop?
+  /// It takes what comes between rows: its place is the whole row, and a line says where.
+  var isBetweenRows = false, unmark: (() -> Void)?
   private struct Known { weak var w: _ApxDropWrapper?; let number: Int }
   nonisolated(unsafe) private static var known: [ObjectIdentifier: Known] = [:], last = 0
   /// In the order in which they came.
   static var all: [_ApxDropWrapper] { known.values.sorted { $0.number < $1.number }.compactMap(\.w) }
   override init(_ e: _ApxNode, _ cx: _ApxContext) { super.init(e, cx); Self.last += 1; Self.known[ObjectIdentifier(self)] = Known(w: self, number: Self.last) }
   override var view: _ApxView? { ui }
-  override func end() { Self.known[ObjectIdentifier(self)] = nil; drop = nil; super.end() }
+  override func end() { Self.known[ObjectIdentifier(self)] = nil; drop = nil; unmark?(); super.end() }
 }
 struct _ApxDropModifier: ViewModifier {
   typealias Body = Never
   var drop: _ApxDrop, isEnabled = true
+  /// For a destination that has to know the row that it is in.
+  var ofRow: ((_ApxDropWrapper) -> _ApxDrop)?
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxEachNode<Self, _ApxDropWrapper>.make(m, c, old, cx, new: { _ApxDropWrapper($0, $1) }, tune: { w, m in w.drop = m.isEnabled && w.context.environment.isEnabled ? m.drop : nil })
+    _ApxEachNode<Self, _ApxDropWrapper>.make(m, c, old, cx, new: { _ApxDropWrapper($0, $1) }, tune: { w, m in
+      w.isBetweenRows = m.ofRow != nil
+      w.drop = m.isEnabled && w.context.environment.isEnabled ? m.ofRow?(w) ?? m.drop : nil
+    })
   }
 }
 

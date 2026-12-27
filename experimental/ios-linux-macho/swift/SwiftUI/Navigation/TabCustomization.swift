@@ -117,6 +117,8 @@ extension TabSection where Header == EmptyView, Content: TabContent, Footer == E
   nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content) { self.content = content(); header = EmptyView() }
 }
 extension TabContent {
+  /// What a view has as a modifier goes to one that lies over the tab's button. Of several tabs each gets its own.
+  nonisolated func _apxOnButton(_ f: @escaping (AnyView) -> AnyView) -> some TabContent<TabValue> { _ApxTabChange(content: self) { $0.onButton.append(f) } }
   /// Where the user could arrange the tabs, or a sidebar shows them.
   nonisolated public func tabPlacement(_ placement: TabPlacement) -> some TabContent<TabValue> { self }
   nonisolated public func customizationBehavior(_ behavior: TabCustomizationBehavior, for placements: AdaptableTabBarPlacement...) -> some TabContent<TabValue> { self }
@@ -124,11 +126,15 @@ extension TabContent {
   nonisolated public func sectionActions<Content: View>(@ViewBuilder content: () -> Content) -> some TabContent<TabValue> { self }
   nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some TabContent<TabValue> { self }
   nonisolated public func swipeActions<T: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some TabContent<TabValue> { self }
-  public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some TabContent<TabValue> { _apxGap("TabContent.draggable"); return self }
-  public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some TabContent<TabValue> { _apxGap("TabContent.dropDestination"); return self }
-  nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some TabContent<TabValue> { if behavior == .enabled { _apxGap("TabContent.springLoadingBehavior") }; return self }
-  nonisolated public func popover<Content: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some TabContent<TabValue> { _apxGap("TabContent.popover"); return self }
-  nonisolated public func popover<Item: Identifiable, Content: View>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some TabContent<TabValue> { _apxGap("TabContent.popover"); return self }
+  public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some TabContent<TabValue> { _apxOnButton { AnyView($0.draggable(payload())) } }
+  public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some TabContent<TabValue> { _apxOnButton { AnyView($0.dropDestination(for: T.self) { got, _ in action(got); return true }) } }
+  nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some TabContent<TabValue> { _ApxTabChange(content: self) { $0.isSpring = behavior == .enabled } }
+  nonisolated public func popover<Content: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some TabContent<TabValue> {
+    _apxOnButton { AnyView($0.modifier(_ApxSheetModifier(.popover, isPresented.wrappedValue ? { AnyView(content()) } : nil, ended: { isPresented.wrappedValue = false }, anchor: attachmentAnchor, edge: arrowEdge))) }
+  }
+  nonisolated public func popover<Item: Identifiable, Content: View>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some TabContent<TabValue> {
+    _apxOnButton { AnyView($0.modifier(_ApxSheetModifier(.popover, id: item.wrappedValue.map { AnyHashable($0.id) }, item.wrappedValue.map { i in { AnyView(content(i)) } }, ended: { item.wrappedValue = nil }, anchor: attachmentAnchor, edge: arrowEdge))) }
+  }
 
   nonisolated public func disabled(_ disabled: Bool) -> some TabContent<TabValue> { _ApxTabChange(content: self) { if disabled { $0.isDisabled = true } } }
   nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool = true) -> some TabContent<TabValue> { _ApxTabChange(content: self) { if isEnabled { $0.names.identifier = identifier } } }

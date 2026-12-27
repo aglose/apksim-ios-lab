@@ -54,6 +54,14 @@ final class Polite: NSObject, Greeting { func greet(_ name: String) -> String { 
 
 @MainActor func objects() {
   let selector = #selector(getter: UIView.isHidden)
+  let round = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 50))
+  round.cornerConfiguration = .corners(radius: 12.0)
+  expect(round.effectiveRadius(corner: .topLeft), 12)
+  expect(round.cornerConfiguration == .corners(radius: .fixed(12)), true)
+  round.cornerConfiguration = .capsule()
+  expect(round.effectiveRadius(corner: .allCorners), 25)
+  round.cornerConfiguration = .uniformBottomRadius(5, topLeftRadius: .containerConcentric(minimum: 3))
+  expect([.topLeft, .topRight, .bottomLeft, .bottomRight].map { round.effectiveRadius(corner: $0) }, [3, 0, 5, 5])
   expect("\(selector)", "isHidden")
   expect(selector == Selector(("isHidden")), true)
   expect(Set([Level(), Level()]).count, 2)

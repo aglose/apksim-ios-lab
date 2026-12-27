@@ -31,4 +31,23 @@ extension WKWebView {
                                   contentWorld: WKContentWorld) async throws -> Any? {
     try await __callAsyncJavaScript(functionBody, arguments: arguments, inFrame: frame, in: contentWorld)
   }
+
+  @MainActor @preconcurrency
+  public func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor @Sendable (Result<Data, any Error>) -> Void) {
+    __createPDF(with: configuration) { data, error in completionHandler(data.map { .success($0) } ?? .failure(error ?? WKError(.unknown))) }
+  }
+
+  @MainActor @preconcurrency
+  public func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data {
+    try await withCheckedThrowingContinuation { done in createPDF(configuration: configuration) { done.resume(with: $0) } }
+  }
+}
+
+extension WKPDFConfiguration {
+  /// nil, as the null rectangle: all that the view shows.
+  @MainActor @preconcurrency
+  public var rect: CGRect? {
+    get { __rect.isNull ? nil : __rect }
+    set { __rect = newValue ?? .null }
+  }
 }

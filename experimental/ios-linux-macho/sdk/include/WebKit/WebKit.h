@@ -357,6 +357,11 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) BOOL afterScreenUpdates;
 @end
 NS_SWIFT_UI_ACTOR
+@interface WKPDFConfiguration : NSObject <NSCopying>
+@property (nonatomic) CGRect rect NS_REFINED_FOR_SWIFT;  // null: all that can be seen
+@property (nonatomic) BOOL allowTransparentBackground;
+@end
+NS_SWIFT_UI_ACTOR
 @interface WKFindConfiguration : NSObject <NSCopying>
 @property (nonatomic) BOOL backwards;
 @property (nonatomic) BOOL caseSensitive;
@@ -419,6 +424,8 @@ NS_SWIFT_UI_ACTOR
           completionHandler:(void (^_Nullable)(id _Nullable_result, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 - (void)takeSnapshotWithConfiguration:(nullable WKSnapshotConfiguration *)snapshotConfiguration
                     completionHandler:(void (^)(UIImage *_Nullable snapshotImage, NSError *_Nullable error))completionHandler NS_SWIFT_ASYNC_NAME(takeSnapshot(configuration:));
+- (void)createPDFWithConfiguration:(nullable WKPDFConfiguration *)pdfConfiguration
+                 completionHandler:(void (^)(NSData *_Nullable pdfDocumentData, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 - (void)findString:(NSString *)string
     withConfiguration:(nullable WKFindConfiguration *)configuration
     completionHandler:(void (^)(WKFindResult *result))completionHandler NS_SWIFT_NAME(find(_:configuration:completionHandler:));

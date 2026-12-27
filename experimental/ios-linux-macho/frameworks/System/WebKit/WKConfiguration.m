@@ -312,6 +312,18 @@ static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0
   return c;
 }
 @end
+@implementation WKPDFConfiguration
+- (instancetype)init {
+  if ((self = [super init])) _rect = CGRectNull;
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  WKPDFConfiguration *c = [[self class] new];
+  c.rect = _rect;
+  c.allowTransparentBackground = _allowTransparentBackground;
+  return c;
+}
+@end
 @implementation WKFindConfiguration
 - (instancetype)init {
   if ((self = [super init])) _wraps = YES;

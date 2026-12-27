@@ -616,6 +616,24 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
   }
   ApxOnMain(^{ completion(image, image ? nil : web_error(WKErrorDomain, WKErrorUnknown, @"An unknown error occurred", nil)); });
 }
+// One page as large as what is asked for. The page is a picture in it, so its text cannot be searched or selected, as a phone's can.
+- (void)createPDFWithConfiguration:(WKPDFConfiguration *)c completionHandler:(void (^)(NSData *, NSError *))completion {
+  WKSnapshotConfiguration *s = [WKSnapshotConfiguration new];
+  if (c) s.rect = c.rect;
+  BOOL seeThrough = c.allowTransparentBackground;
+  [self takeSnapshotWithConfiguration:s completionHandler:^(UIImage *image, NSError *error) {
+    if (!image) { completion(nil, error); return; }
+    CGRect page = {CGPointZero, image.size};
+    completion([[[UIGraphicsPDFRenderer alloc] initWithBounds:page] PDFDataWithActions:^(UIGraphicsPDFRendererContext *g) {
+      [g beginPage];
+      if (!seeThrough) {
+        [UIColor.whiteColor setFill];
+        UIRectFill(page);
+      }
+      [image drawInRect:page];
+    }], nil);
+  }];
+}
 - (void)findString:(NSString *)string withConfiguration:(WKFindConfiguration *)c completionHandler:(void (^)(WKFindResult *))completion {
   if (!c) c = [WKFindConfiguration new];
   void (^found)(BOOL) = ^(BOOL yes) {

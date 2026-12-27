@@ -77,6 +77,8 @@ extension EnvironmentValues {
   private enum Indicator {}
   private enum Order {}
   public var menuIndicatorVisibility: Visibility { get { self[_ApxKey(Indicator.self, .automatic)] } set { self[_ApxKey(Indicator.self, .automatic)] = newValue } }
+  private enum Stays {}
+  var menuStays: Bool { get { self[_ApxKey(Stays.self, false)] } set { self[_ApxKey(Stays.self, false)] = newValue } }
   public var menuOrder: MenuOrder { get { self[_ApxKey(Order.self, .automatic)] } set { self[_ApxKey(Order.self, .automatic)] = newValue } }
 }
 extension View {
@@ -84,7 +86,7 @@ extension View {
   nonisolated public func menuIndicator(_ visibility: Visibility) -> some View { environment(\.menuIndicatorVisibility, visibility) }
   /// Only `fixed` is what a menu does here: the first action is always at the top.
   nonisolated public func menuOrder(_ order: MenuOrder) -> some View { if order == .priority { _apxGap("View.menuOrder(.priority): the first action is at the top") }; return environment(\.menuOrder, order) }
-  nonisolated public func menuActionDismissBehavior(_ behavior: MenuActionDismissBehavior) -> some View { if behavior == .disabled { _apxGap("View.menuActionDismissBehavior(.disabled): a menu always closes") }; return self }
+  nonisolated public func menuActionDismissBehavior(_ behavior: MenuActionDismissBehavior) -> some View { environment(\.menuStays, behavior == .disabled) }
 }
 
 // MARK: The content as UIKit's menu
@@ -116,22 +118,25 @@ final class _ApxMenuTree {
     let run = a.run
     a.run = { withExtendedLifetime(t, run) }; a.children = a.children.map { keep($0, t) }; return a
   }
-  static func element(_ a: _ApxAction) -> UIMenuElement {
+  static func element(_ a: _ApxAction) -> UIMenuElement { element(a, stays: false) }
+  /// `stays`: the menu is still there when the action is done, with the words that it had.
+  static func element(_ a: _ApxAction, stays: Bool) -> UIMenuElement {
     let image = a.image as? UIImage
     if !a.children.isEmpty {
-      return UIMenu(title: a.title, image: image, identifier: nil, options: a.isInline ? .displayInline : [], children: a.children.map(element))
+      return UIMenu(title: a.title, image: image, identifier: nil, options: a.isInline ? .displayInline : [], children: a.children.map { element($0, stays: stays) })
     }
     let u = UIAction(title: a.title, image: image) { _ in a.run() }
     if a.isDestructive { u.attributes.insert(.destructive) }
     if !a.isEnabled { u.attributes.insert(.disabled) }
     if a.isOn == true { u.state = .on }
+    if stays { u.attributes.insert(.keepsMenuPresented) }
     return u
   }
   /// A divider begins a new group, and a section is one with its header as the title. Their nodes are of other parts of the module.
   private static func elements(_ n: _ApxNode) -> [UIMenuElement] {
     var groups: [[UIMenuElement]] = [[]]
     func walk(_ n: _ApxNode) {
-      if let a = n as? _ApxActionNode { groups[groups.count - 1].append(element(a.action)); return }
+      if let a = n as? _ApxActionNode { groups[groups.count - 1].append(element(a.action, stays: a.context.environment.menuStays)); return }
       let name = "\(type(of: n))"
       if name.hasPrefix("_ApxDividerNode") { groups.append([]); return }
       if name.hasPrefix("_ApxSectionNode"), n.children.count == 3 {

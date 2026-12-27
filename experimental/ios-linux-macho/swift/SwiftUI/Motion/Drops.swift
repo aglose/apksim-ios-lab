@@ -35,37 +35,80 @@ extension _ApxDragged {
   var provider: NSItemProvider { carried as? NSItemProvider ?? NSItemProvider() }
 }
 extension _ApxDropWrapper {
-  func local(_ p: CGPoint) -> CGPoint { ui.convert(p, from: nil) }
-  var room: CGSize { ui.bounds.size }
-  func isUnder(_ p: CGPoint, _ source: _ApxDragWrapper) -> Bool { ui.window != nil && ui.window === source.ui.window && ui.bounds.contains(local(p)) }
+  /// The row of a List that it is in.
+  var cell: _ApxCellNode? {
+    var n = above
+    while let x = n { if let c = x as? _ApxCellNode { return c }; n = x.above }
+    return nil
+  }
+  private var place: UIView { isBetweenRows ? cell?.ui ?? ui : ui }
+  func local(_ p: CGPoint) -> CGPoint { place.convert(p, from: nil) }
+  var room: CGSize { place.bounds.size }
+  func isUnder(_ p: CGPoint, _ source: _ApxDragWrapper) -> Bool { ui.window != nil && (source.hand?.window ?? source.ui.window) === ui.window && place.bounds.contains(local(p)) }
   func isInside(_ o: _ApxDropWrapper) -> Bool { ui.isDescendant(of: o.ui) }
 }
 /// The long press on a source, and the picture of it under the finger.
 final class _ApxDragHand: NSObject {
   private unowned let w: _ApxDragWrapper
   private let press = UILongPressGestureRecognizer()
-  private var course: _ApxDragCourse?, lifted: UIView?
+  private var course: _ApxDragCourse?, lifted: UIView?, preview: _UIHostingView<AnyView>?
+  /// From the finger to the middle of what is lifted.
+  private var away = CGSize.zero
+  /// What the user sees and presses where the source itself is not seen: the button of a tab.
+  private(set) weak var stand: UIView?
+  /// Where the drag began. The source can leave it while the finger is down, when a tab opens under the drag.
+  private(set) weak var window: UIWindow?
   init(_ w: _ApxDragWrapper) { self.w = w; super.init(); press.addTarget(self, action: #selector(go)); w.ui.addGestureRecognizer(press) }
   var isEnabled: Bool { get { press.isEnabled } set { if press.isEnabled != newValue { press.isEnabled = newValue } } }
+  func stand(in v: UIView) {
+    if stand === v { return }
+    (stand ?? w.ui).removeGestureRecognizer(press)
+    stand = v; v.addGestureRecognizer(press)
+  }
+  /// The app's preview, centered over the source as documented, or a picture of the source.
+  private func picture(in window: UIWindow) -> UIView? {
+    guard let p = w.offer?.preview else { return (stand ?? w.ui).snapshotView(afterScreenUpdates: false) }
+    let v = _UIHostingView(rootView: p)
+    v.given = w.context.environment; v.keepsToSafeArea = false; v.backgroundColor = .clear
+    v.frame.size = v.sizeThatFits(window.bounds.size)
+    preview = v; return v
+  }
   /// The source leaves the screen, in the middle of an update of it: the drag is told of its end after that.
   func stop() {
     press.removeTarget(self, action: #selector(go))
-    w.ui.removeGestureRecognizer(press)
+    (stand ?? w.ui).removeGestureRecognizer(press)
     if let c = finish() { _apxOnMain { c.cancel() } }
   }
-  private func finish() -> _ApxDragCourse? { defer { course = nil }; lifted?.removeFromSuperview(); lifted = nil; return course }
+  private func finish() -> _ApxDragCourse? { defer { course = nil }; spring = nil; wait?.invalidate(); wait = nil; lifted?.removeFromSuperview(); lifted = nil; preview?.host.end(); preview = nil; return course }
+  private weak var spring: UIControl?
+  private var wait: Timer?
+  /// `springLoadingBehavior`: a button or a tab that the drag stays over is pressed. UNDOCUMENTED: after 0.8 seconds, and once.
+  private func rest(at p: CGPoint) {
+    var v = window?.hitTest(p, with: nil), found: UIControl?
+    while let x = v, found == nil {
+      if let b = x as? _ApxButtonView, b.isEnabled, b.isSpring() { found = b } else if let b = x as? UIControl, b.subviews.contains(where: { ($0 as? _ApxTabPlate)?.isSpring == true }) { found = b }
+      v = x.superview
+    }
+    if found === spring { return }
+    spring = found; wait?.invalidate()
+    wait = found.map { b in Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak b] _ in MainActor.assumeIsolated { b?.sendActions(for: .touchUpInside) } } }
+  }
+  private func lift(to p: CGPoint) { lifted?.center = CGPoint(x: p.x + away.width, y: p.y + away.height) }
   @objc private func go() {
     let p = press.location(in: nil)
     switch press.state {
     case .began:
       guard let c = _ApxDragCourse(w, at: p) else { return }
       course = c
-      if let window = w.ui.window, let s = w.ui.snapshotView(afterScreenUpdates: false) {
+      let source = stand ?? w.ui, middle = source.convert(CGPoint(x: source.bounds.midX, y: source.bounds.midY), to: nil)
+      away = CGSize(width: middle.x - p.x, height: middle.y - p.y)
+      window = source.window
+      if let window, let s = picture(in: window) {
         s.isUserInteractionEnabled = false; s.alpha = 0.8; s.accessibilityElementsHidden = true
         window.addSubview(s); lifted = s
       }
-      lifted?.center = p; c.move(to: p)
-    case .changed: lifted?.center = p; course?.move(to: p)
+      lift(to: p); c.move(to: p)
+    case .changed: lift(to: p); course?.move(to: p); rest(at: p)
     case .ended: finish()?.drop(at: p)
     default: finish()?.cancel()
     }
@@ -90,10 +133,13 @@ private func loadAll<T: Transferable>(_ items: [_ApxDragged], _ done: @escaping 
 
 extension View {
   nonisolated public func onDrag(_ data: @escaping () -> NSItemProvider) -> some View { modifier(_ApxDragModifier { _ApxDragged(provider: data()) }) }
-  /// UNDOCUMENTED here: what is lifted is the view itself, not the preview.
-  nonisolated public func onDrag<V: View>(_ data: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View { _apxGap("the preview of a drag"); return onDrag(data) }
+  nonisolated public func onDrag<V: View>(_ data: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View {
+    modifier(_ApxDragModifier(_ApxDragOffer(item: { _ApxDragged(provider: data()) }, preview: AnyView(preview()))))
+  }
   nonisolated public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some View { modifier(_ApxDragModifier { dragged(payload()) }) }
-  nonisolated public func draggable<V: View, T: Transferable>(_ payload: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { _apxGap("the preview of a drag"); return modifier(_ApxDragModifier { dragged(payload()) }) }
+  nonisolated public func draggable<V: View, T: Transferable>(_ payload: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View {
+    modifier(_ApxDragModifier(_ApxDragOffer(item: { dragged(payload()) }, preview: AnyView(preview()))))
+  }
 
   nonisolated public func onDrop(of supportedContentTypes: [UTType], isTargeted: Binding<Bool>?, perform action: @escaping ([NSItemProvider]) -> Bool) -> some View { onDrop(of: supportedContentTypes, isTargeted: isTargeted) { i, _ in action(i) } }
   nonisolated public func onDrop(of supportedContentTypes: [UTType], isTargeted: Binding<Bool>?, perform action: @escaping (_ providers: [NSItemProvider], _ location: CGPoint) -> Bool) -> some View {
@@ -134,6 +180,40 @@ extension View {
   }
 }
 
+// MARK: Between the rows of a List
+
+/// The line where the items would go. UNDOCUMENTED: what it looks like, and that the rows stay where they are.
+private func markBetween(_ c: _ApxCellNode, _ w: _ApxDropWrapper, _ y: CGFloat) {
+  guard let parent = c.ui.superview else { return }
+  w.unmark?()
+  let v = UIView(), f = c.ui.frame, below = y > c.ui.bounds.height / 2
+  v.backgroundColor = .tintColor; v.isUserInteractionEnabled = false; v.layer.zPosition = 2; v.layer.cornerRadius = 1
+  v.frame = CGRect(x: f.minX, y: (below ? f.maxY : f.minY) - 1, width: f.width, height: 2)
+  parent.addSubview(v)
+  w.unmark = { [weak w] in v.removeFromSuperview(); w?.unmark = nil }
+}
+extension DynamicViewContent {
+  /// UNDOCUMENTED: only a List has places between its rows, and one without rows of this content has none.
+  nonisolated private func inserting(_ accepts: @escaping ([_ApxDragged]) -> Bool, _ perform: @escaping ([_ApxDragged], Int, @escaping () -> Void) -> Bool) -> some DynamicViewContent {
+    let none = _ApxDrop(accepts: { _ in false }, perform: { _, _, _ in false })
+    return modifier(_ApxDropModifier(drop: none, ofRow: { w in
+      let mark = { [weak w] (p: CGPoint) in if let w, let c = w.cell { markBetween(c, w, p.y) } }
+      return _ApxDrop(accepts: { [weak w] i in w?.cell != nil && accepts(i) }, enter: { _, p in mark(p) }, move: { _, p in mark(p); return nil }, exit: { [weak w] _, _ in w?.unmark?() },
+                      perform: { [weak w] items, s, done in
+                        guard let w, let c = w.cell else { return false }
+                        w.unmark?()
+                        return perform(items, c.slot.index + (s.location.y > c.ui.bounds.height / 2 ? 1 : 0), done)
+                      })
+    }))
+  }
+  nonisolated public func onInsert(of supportedContentTypes: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void) -> some DynamicViewContent {
+    inserting({ !_apxTaken($0.map(\.provider), supportedContentTypes).isEmpty }) { items, at, done in action(at, _apxTaken(items.map(\.provider), supportedContentTypes)); done(); return true }
+  }
+  nonisolated public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T], Int) -> Void) -> some DynamicViewContent {
+    inserting({ $0.contains { isTaken($0, T.self) } }) { items, at, done in loadAll(items) { (got: [T]) in if !got.isEmpty { action(got, at) }; done() }; return true }
+  }
+}
+
 // MARK: Items of a container
 
 extension View {
@@ -150,22 +230,20 @@ extension View {
   }
 
   // Of a container, or by themselves where there is none.
-  nonisolated private func item<Item: Transferable>(in space: Namespace.ID?, _ id: @escaping (Item) -> AnyHashable, _ item: @escaping () -> Item?) -> some View {
-    modifier(_ApxDragModifier(_ApxDragOffer(item: { item().map { dragged($0, id($0)) } }, asksContainer: true, space: space)))
+  nonisolated private func item<Item: Transferable>(in space: Namespace.ID?, _ id: @escaping (Item) -> AnyHashable, preview: AnyView? = nil, _ item: @escaping () -> Item?) -> some View {
+    modifier(_ApxDragModifier(_ApxDragOffer(item: { item().map { dragged($0, id($0)) } }, asksContainer: true, space: space, preview: preview)))
   }
   nonisolated public func draggable<Item>(_ item: @autoclosure @escaping () -> Item) -> some View where Item: Transferable, Item: Identifiable, Item.ID: Sendable {
     self.item(in: nil, { AnyHashable($0.id) }, { () -> Item? in item() })
   }
   nonisolated public func draggable<Item, Preview>(_ item: @autoclosure @escaping () -> Item, @ViewBuilder preview: () -> Preview) -> some View where Item: Transferable, Item: Identifiable, Preview: View, Item.ID: Sendable {
-    _apxGap("the preview of a drag")
-    return self.item(in: nil, { AnyHashable($0.id) }, { () -> Item? in item() })
+    self.item(in: nil, { AnyHashable($0.id) }, preview: AnyView(preview()), { () -> Item? in item() })
   }
   nonisolated public func draggable<Item>(_ item: @autoclosure @escaping () -> Item, containerNamespace: Namespace.ID) -> some View where Item: Transferable, Item: Identifiable, Item.ID: Sendable {
     self.item(in: containerNamespace, { AnyHashable($0.id) }, { () -> Item? in item() })
   }
   nonisolated public func draggable<Item, Preview>(_ item: @autoclosure @escaping () -> Item, containerNamespace: Namespace.ID, @ViewBuilder preview: () -> Preview) -> some View where Item: Transferable, Item: Identifiable, Preview: View, Item.ID: Sendable {
-    _apxGap("the preview of a drag")
-    return self.item(in: containerNamespace, { AnyHashable($0.id) }, { () -> Item? in item() })
+    self.item(in: containerNamespace, { AnyHashable($0.id) }, preview: AnyView(preview()), { () -> Item? in item() })
   }
   nonisolated public func draggable<Item>(_ itemType: Item.Type = Item.self, containerNamespace: Namespace.ID? = nil, _ item: @escaping () -> Item?) -> some View where Item: Transferable, Item: Identifiable, Item.ID: Sendable {
     self.item(in: containerNamespace, { AnyHashable($0.id) }, item)

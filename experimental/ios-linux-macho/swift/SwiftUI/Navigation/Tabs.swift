@@ -14,6 +14,8 @@ struct _ApxTabItem {
   var id: AnyHashable, tag: AnyHashable? = nil, view: AnyView, label: AnyView? = nil, badge: Text? = nil, isSearch = false
   /// `isHidden`: not in the bar, but its view keeps what it has.
   var isSearchTab = false, isDisabled = false, isHidden = false, names = _ApxTabNames()
+  /// Modifiers for the button in the bar, the innermost first.
+  var onButton: [(AnyView) -> AnyView] = [], isSpring = false
 }
 /// A view that is only structure around tabs. Called while the TabView is brought up to date, so what the app's closures read is watched.
 protocol _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) }
@@ -119,6 +121,7 @@ struct _ApxTabs {
   var items: [_ApxTabItem], selected: AnyHashable? = nil, select: ((AnyHashable) -> Void)? = nil, tag: (_ApxNode) -> AnyHashable? = { _ in nil }
 }
 
+final class _ApxTabPlate: _UIHostingView<AnyView> { var isSpring = false }
 final class _ApxTabBarController: UITabBarController, UITabBarControllerDelegate {
   weak var node: _ApxTabsNode?
   func tabBarController(_ t: UITabBarController, shouldSelect c: UIViewController) -> Bool {
@@ -128,6 +131,7 @@ final class _ApxTabBarController: UITabBarController, UITabBarControllerDelegate
     return true
   }
   func tabBarController(_ t: UITabBarController, didSelect c: UIViewController) { node?.selectedByUser() }
+  override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); node?.dressButtons() }
 }
 final class _ApxTabsNode: _ApxContainerNode {
   private let tabs = _ApxTabBarController()
@@ -143,7 +147,7 @@ final class _ApxTabsNode: _ApxContainerNode {
   override var page: _ApxPageController? { index < order.count ? order[index] : nil }
   override var pages: [_ApxPageController] { order }
   private var index = 0
-  override func end() { if isAlive { for p in made.values where !order.contains(p) { p.host?.end() } }; super.end() }
+  override func end() { if isAlive { for p in made.values where !order.contains(p) { p.host?.end() }; for v in plates.values { v.host.end() }; plates = [:] }; super.end() }
 
   override func update() {
     var t = _apxTracking(self) { make(self) }, next: [AnyHashable: _ApxPageController] = [:]
@@ -191,8 +195,32 @@ final class _ApxTabsNode: _ApxContainerNode {
   private func shown() {
     for (i, p) in order.enumerated() where i != index { p.setShown(false) }
     page?.setShown(true)
-    bar()
+    bar(); dressButtons()
     context.host.schedule(looking: true)
+  }
+  /// A view that nobody sees over each button whose tab has something for it. The touches are the button's.
+  private var plates: [AnyHashable: _ApxTabPlate] = [:]
+  fileprivate func dressButtons() {
+    if !isAlive || tabs.viewIfLoaded?.window == nil { return }
+    var next: [AnyHashable: _ApxTabPlate] = [:]
+    for (x, p) in zip(now.items, order) where !x.onButton.isEmpty || x.isSpring {
+      guard let b = tabs.tabBar.perform(NSSelectorFromString("_apxViewOf:"), with: p.tabBarItem)?.takeUnretainedValue() as? UIView else { continue }
+      let v = plates[x.id] ?? _ApxTabPlate(rootView: AnyView(EmptyView()))
+      next[x.id] = v; v.isSpring = x.isSpring
+      if plates[x.id] == nil { v.keepsToSafeArea = false; v.isUserInteractionEnabled = false; v.accessibilityElementsHidden = true; v.host.owner = self }
+      let e = context.environment
+      if v.given.head !== e.head { v.given = e }
+      if v.superview !== b { b.addSubview(v) }
+      if v.frame != b.bounds { v.frame = b.bounds }
+      v.rootView = x.onButton.reduce(AnyView(Color.clear)) { $1($0) }
+      v.make()
+      v.host.root.map { r in
+        func look(_ n: _ApxNode) { (n as? _ApxDragWrapper)?.hand?.stand(in: b); n.below.forEach(look) }
+        look(r)
+      }
+    }
+    for (id, v) in plates where next[id] == nil { v.removeFromSuperview(); v.host.end() }
+    plates = next
   }
   func selectedByUser() {
     guard let c = tabs.selectedViewController as? _ApxPageController, let i = order.firstIndex(of: c) else { return }

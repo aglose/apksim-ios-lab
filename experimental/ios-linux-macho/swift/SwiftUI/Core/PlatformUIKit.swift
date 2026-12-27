@@ -114,6 +114,8 @@ final class _ApxLabel: _ApxLeaf<UILabel> {
 /// Takes the touches of all that is in it.
 final class _ApxButtonView: UIControl {
   var pressed: () -> Void = {}, highlight: (Bool) -> Void = { _ in }
+  /// Whether a drag that waits over it presses it.
+  var isSpring: () -> Bool = { false }
   init() { super.init(frame: .zero); addTarget(self, action: #selector(fire), for: .touchUpInside) }
   required init?(coder: NSCoder) { fatalError("made in code only") }
   @objc private func fire() { pressed() }
@@ -129,6 +131,7 @@ final class _ApxControl: _ApxPressable {
     let b = ui as! _ApxButtonView
     b.pressed = { [weak self] in self?.press() }
     b.highlight = { [weak self] in self?.isPressed = $0 }
+    b.isSpring = { [weak self] in self?.context.environment.springLoadingBehavior == .enabled }
   }
   override func enable(_ on: Bool) { (ui as! UIControl).isEnabled = on }
 }

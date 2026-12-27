@@ -207,7 +207,8 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Still missing are `pdf(configuration:)` in the WebKit overlay, and in UIKit corner configurations.
+- `pdf(configuration:)` of a web view gives a page with a picture of what the view shows, so its text cannot be searched. `UICornerConfiguration` rounds what is
+  drawn and clipped; which view counts as the container of a concentric corner is UNDOCUMENTED (`frameworks/UIKit/core/UICornerConfiguration.m` says what was chosen).
 
 ## System frameworks on Linux
 

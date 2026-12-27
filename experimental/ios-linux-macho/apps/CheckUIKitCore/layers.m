@@ -691,7 +691,70 @@ static void places(void) {
         "wrong");
 }
 
+@interface Asker : UIView {
+ @public
+  int laid;
+  CGFloat heard;
+}
+@end
+@implementation Asker
+- (void)layoutSubviews {
+  laid++;
+  heard = [self effectiveRadiusForCorner:UIRectCornerAllCorners];
+}
+@end
+// Corners by configuration: what is drawn, and what follows the view around.
+static void corners(void) {
+  UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 60)];
+  v.backgroundColor = [UIColor redColor];
+  [stage addSubview:v];
+  UICornerRadius *ten = [UICornerRadius fixedRadius:10], *thirty = [UICornerRadius fixedRadius:30], *follow = [UICornerRadius containerConcentricRadius];
+  SAME(v.cornerConfiguration, [UICornerConfiguration configurationWithRadius:[UICornerRadius fixedRadius:0]], "square to begin with");
+  v.cornerConfiguration = [UICornerConfiguration configurationWithTopLeftRadius:thirty topRightRadius:nil bottomLeftRadius:nil bottomRightRadius:ten];
+  PIXEL(v.layer, 5, 5, 0, 0, 0, 0, "the largest corner is cut");
+  PIXEL(v.layer, 98, 1, 255, 0, 0, 255, "a corner without a radius is square");
+  PIXEL(v.layer, 99, 59, 0, 0, 0, 0, "the small corner is cut");
+  PIXEL(v.layer, 94, 54, 255, 0, 0, 255, "and only a little");
+  NEAR([v effectiveRadiusForCorner:UIRectCornerBottomRight], 10, 1e-6, "one corner");
+  NEAR([v effectiveRadiusForCorner:UIRectCornerAllCorners], 30, 1e-6, "the largest of several");
+  v.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+  NEAR(v.layer.cornerRadius, 30, 1e-6, "a capsule");
+  v.frame = CGRectMake(0, 0, 100, 40);
+  NEAR(v.layer.cornerRadius, 20, 1e-6, "a capsule of another height");
+  v.cornerConfiguration = [UICornerConfiguration capsuleConfigurationWithMaximumRadius:15];
+  NEAR([v effectiveRadiusForCorner:UIRectCornerTopLeft], 15, 1e-6, "a capsule with a maximum");
+  // What follows: closer to one corner than to the others
+  v.frame = CGRectMake(0, 0, 100, 100);
+  v.cornerConfiguration = [UICornerConfiguration configurationWithRadius:thirty];
+  Asker *in = [[Asker alloc] initWithFrame:CGRectMake(10, 5, 60, 60)];
+  [v addSubview:in];
+  in.cornerConfiguration = [UICornerConfiguration configurationWithRadius:follow];
+  NEAR([in effectiveRadiusForCorner:UIRectCornerTopLeft], 20, 1e-6, "concentric");
+  NEAR([in effectiveRadiusForCorner:UIRectCornerBottomRight], 0, 1e-6, "far from the corner");
+  in.cornerConfiguration = [UICornerConfiguration configurationWithUniformRadius:follow];
+  NEAR([in effectiveRadiusForCorner:UIRectCornerBottomRight], 20, 1e-6, "all alike");
+  in.cornerConfiguration = [UICornerConfiguration configurationWithUniformTopRadius:follow uniformBottomRadius:ten];
+  NEAR([in effectiveRadiusForCorner:UIRectCornerTopRight], 20, 1e-6, "an edge alike");
+  NEAR([in effectiveRadiusForCorner:UIRectCornerBottomLeft], 10, 1e-6, "the other edge");
+  in.cornerConfiguration = [UICornerConfiguration configurationWithRadius:[UICornerRadius containerConcentricRadiusWithMinimum:8]];
+  NEAR([in effectiveRadiusForCorner:UIRectCornerBottomRight], 8, 1e-6, "a minimum");
+  [stage layoutIfNeeded];
+  int before = in->laid;
+  v.cornerConfiguration = [UICornerConfiguration configurationWithRadius:[UICornerRadius fixedRadius:40]];
+  [stage layoutIfNeeded];
+  CHECK(in->laid == before + 1, "who asked while it was laid out is laid out again", "%d times", in->laid - before);
+  NEAR(in->heard, 30, 1e-6, "and hears the new radius");
+  in.frame = CGRectMake(20, 20, 60, 60);
+  NEAR(in.layer.cornerRadius, 20, 1e-6, "another place");
+  [in removeFromSuperview];
+  NEAR([in effectiveRadiusForCorner:UIRectCornerTopLeft], 8, 1e-6, "in nothing");
+  v.cornerConfiguration = [UICornerConfiguration configurationWithTopLeftRadius:[UICornerRadius fixedRadius:90] topRightRadius:thirty bottomLeftRadius:nil bottomRightRadius:nil];
+  NEAR([v effectiveRadiusForCorner:UIRectCornerTopLeft], 75, 1e-6, "two that do not fit shrink");
+  [v removeFromSuperview];
+}
+
 void layers(void) {
+  corners();
   model();
   values();
   drawn();

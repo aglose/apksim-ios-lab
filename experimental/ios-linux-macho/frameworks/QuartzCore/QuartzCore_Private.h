@@ -20,13 +20,14 @@ typedef struct {
   CGSize shadowOffset;
   float opacity, shadowOpacity, minificationFilterBias;
   CACornerMask maskedCorners;
+  CGFloat radii[4];  // with `ownRadii`, in place of the two: top left, top right, bottom left, bottom right
   CAEdgeAntialiasingMask edgeAntialiasingMask;
   // CAMediaTiming
   CFTimeInterval beginTime, duration, timeOffset, repeatDuration;
   float speed, repeatCount;
   unsigned hidden : 1, doubleSided : 1, geometryFlipped : 1, masksToBounds : 1, opaque : 1,
       needsDisplayOnBoundsChange : 1, drawsAsynchronously : 1, allowsEdgeAntialiasing : 1, allowsGroupOpacity : 1,
-      shouldRasterize : 1, autoreverses : 1, hasTransform : 1, hasSublayerTransform : 1;
+      shouldRasterize : 1, autoreverses : 1, hasTransform : 1, hasSublayerTransform : 1, ownRadii : 1;
 } ApxLayerValues;
 
 @interface CALayer () {
@@ -51,7 +52,7 @@ typedef struct {
   ApxLayerBefore *_before;         // how it was at the last commit, if it has changed since
   cairo_surface_t *_backing;       // what display drew; _contents wins
   cairo_surface_t *_shadowCache;   // A8, device pixels
-  double _shadowKey[8];
+  double _shadowKey[12];
   CGPathRef _shadowCachePath;      // the path it was made from, NULL for the outline of the bounds
   CGPoint _shadowOrigin;
   unsigned _layoutRun;  // the last run of the layout that came here, and how often it did
@@ -68,6 +69,8 @@ typedef struct {
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha;
 // YES when _apxDrawContentInCairo: draws something, so group opacity is needed with a background or a border.
 - (BOOL)_apxHasOwnContent;
+- (void)_apxGetRadii:(CGFloat *)radii;  // four, as in ApxLayerValues
+- (void)_apxSetRadii:(const CGFloat *)radii;
 // Everything _apxDrawContentInCairo: can reach: the bounds, or a shape's path with its line.
 - (CGRect)_apxContentReach;
 @end

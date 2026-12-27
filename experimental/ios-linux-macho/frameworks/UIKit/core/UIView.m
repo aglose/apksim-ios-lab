@@ -273,6 +273,7 @@ void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL bou
     for (UIView *s in [v->_subviews copy]) ApxAutoresize(s, old.size, now);
   }
   apx_layout_geometry_changed(v);
+  if (resized || !boundsChanged) ApxCornersMoved(v, resized);
   UIView *up = v->_superview;
   if (!up) return;
   if (hasSafeArea(v, up)) [v _apxSafeAreaFromParent];

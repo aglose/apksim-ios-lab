@@ -512,6 +512,16 @@ static void check_rest(void) {
   CGContextRef g = CGBitmapContextCreate(p, 2, 2, 8, 8, CGColorSpaceCreateDeviceRGB(), kCGImageAlphaPremultipliedLast);
   CGContextDrawImage(g, CGRectMake(0, 0, 2, 2), image.CGImage);
   CHECK(p[0] > 180 && p[1] < 30 && p[4] < 30 && p[5] > 140 && p[13] > 140);  // red, and green beside and below
+  WKPDFConfiguration *pdf = [WKPDFConfiguration new];
+  CHECK(CGRectIsNull(pdf.rect) && !pdf.allowTransparentBackground);
+  pdf.rect = s.rect;
+  __block NSData *document = nil;
+  done = NO;
+  [w.view createPDFWithConfiguration:pdf completionHandler:^(NSData *d, NSError *e) { document = d; done = YES; }];
+  CHECK(until_true(^{ return done; }, 30) && document.length > 100 && !memcmp(document.bytes, "%PDF", 4));
+  NSString *file = [[NSString alloc] initWithData:document encoding:NSISOLatin1StringEncoding];
+  CHECK([file componentsSeparatedByString:@"/Type /Page\n"].count + [file componentsSeparatedByString:@"/Type /Page "].count == 3);  // one page
+  CHECK([file rangeOfString:@"/MediaBox *\\[ *0 0 100 100 *\\]" options:NSRegularExpressionSearch].length > 0);
   __block NSString *found = @"";
   [w.view loadHTMLString:@"<p>Needle in the hay" baseURL:nil];
   [w.told removeAllObjects];

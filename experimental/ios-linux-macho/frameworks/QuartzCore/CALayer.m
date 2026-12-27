@@ -436,6 +436,18 @@ SCALAR_VALUE(CGFloat, rasterizationScale, RasterizationScale)
 SCALAR_VALUE(float, minificationFilterBias, MinificationFilterBias)
 SCALAR_VALUE(CACornerMask, maskedCorners, MaskedCorners)
 SCALAR_VALUE(CAEdgeAntialiasingMask, edgeAntialiasingMask, EdgeAntialiasingMask)
+// Of a view with a corner configuration. Corners that are alike are a cornerRadius, which animates as any.
+- (void)_apxGetRadii:(CGFloat *)r {
+  for (int i = 0; i < 4; i++) r[i] = _v.ownRadii ? _v.radii[i] : _v.cornerRadius;
+}
+- (void)_apxSetRadii:(const CGFloat *)r {
+  BOOL same = r[0] == r[1] && r[1] == r[2] && r[2] == r[3];
+  id<CAAction> action = willChange(self, @"_apxRadii");
+  for (int i = 0; i < 4; i++) _v.radii[i] = r[i];
+  _v.ownRadii = !same;
+  didChange(self, @"_apxRadii", action);
+  self.cornerRadius = same ? r[0] : 0;
+}
 VALUE(CGPoint, anchorPoint, AnchorPoint, CGPointEqualToPoint(_v.anchorPoint, value))
 VALUE(CGSize, shadowOffset, ShadowOffset, CGSizeEqualToSize(_v.shadowOffset, value))
 VALUE(CGRect, contentsRect, ContentsRect, CGRectEqualToRect(_v.contentsRect, value))

@@ -22,22 +22,28 @@ static double opacityOfBody(Pen *pen, CALayer *layer, CALayer *p) {
   return transitionOf(pen, layer, &u) ? 1 : opacityOf(p);
 }
 
-// The outline of the bounds with the corners that maskedCorners names rounded.
-static void addOutline(cairo_t *cr, CGRect r, double radius, CACornerMask corners) {
-  radius = fmin(radius, fmin(r.size.width, r.size.height) / 2);
-  if (radius <= 0 || !(corners & 15)) {
+static BOOL isRounded(const ApxLayerValues *v) { return v->cornerRadius > 0 || v->ownRadii; }
+// The outline of `r`, the layer's bounds or what is `inset` within them, with its corners rounded.
+static void addOutline(cairo_t *cr, CGRect r, const ApxLayerValues *v, double inset) {
+  static const CACornerMask of[] = {kCALayerMinXMinYCorner, kCALayerMaxXMinYCorner, kCALayerMinXMaxYCorner, kCALayerMaxXMaxYCorner};
+  double d[4], most = 0, half = fmin(r.size.width, r.size.height) / 2;
+  for (int i = 0; i < 4; i++) {
+    d[i] = v->ownRadii ? fmax(0, v->radii[i] - inset) : v->maskedCorners & of[i] ? fmin(fmax(0, v->cornerRadius - inset), half) : 0;
+    most = fmax(most, d[i]);
+  }
+  if (most <= 0) {
     cairo_rectangle(cr, r.origin.x, r.origin.y, r.size.width, r.size.height);
     return;
   }
-  double x0 = r.origin.x, y0 = r.origin.y, x1 = x0 + r.size.width, y1 = y0 + r.size.height, d = radius;
+  double x0 = r.origin.x, y0 = r.origin.y, x1 = x0 + r.size.width, y1 = y0 + r.size.height;
   cairo_new_sub_path(cr);
-  if (corners & kCALayerMinXMinYCorner) cairo_arc(cr, x0 + d, y0 + d, d, M_PI, 1.5 * M_PI);
+  if (d[0] > 0) cairo_arc(cr, x0 + d[0], y0 + d[0], d[0], M_PI, 1.5 * M_PI);
   else cairo_line_to(cr, x0, y0);
-  if (corners & kCALayerMaxXMinYCorner) cairo_arc(cr, x1 - d, y0 + d, d, -M_PI / 2, 0);
+  if (d[1] > 0) cairo_arc(cr, x1 - d[1], y0 + d[1], d[1], -M_PI / 2, 0);
   else cairo_line_to(cr, x1, y0);
-  if (corners & kCALayerMaxXMaxYCorner) cairo_arc(cr, x1 - d, y1 - d, d, 0, M_PI / 2);
+  if (d[3] > 0) cairo_arc(cr, x1 - d[3], y1 - d[3], d[3], 0, M_PI / 2);
   else cairo_line_to(cr, x1, y1);
-  if (corners & kCALayerMinXMaxYCorner) cairo_arc(cr, x0 + d, y1 - d, d, M_PI / 2, M_PI);
+  if (d[2] > 0) cairo_arc(cr, x0 + d[2], y1 - d[2], d[2], M_PI / 2, M_PI);
   else cairo_line_to(cr, x0, y1);
   cairo_close_path(cr);
 }
@@ -168,14 +174,18 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   double pad = ceil(3 * sigma * scale) + 1;
   int w = (int)ceil(shape.size.width * scale + 2 * pad), h = (int)ceil(shape.size.height * scale + 2 * pad);
   if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return;
-  double key[8] = {shape.size.width,
+  double key[12] = {shape.size.width,
                    shape.size.height,
                    scale,
                    sigma,
                    v->cornerRadius,
                    v->maskedCorners,
                    shape.origin.x - v->bounds.origin.x,
-                   shape.origin.y - v->bounds.origin.y};
+                   shape.origin.y - v->bounds.origin.y,
+                   v->ownRadii ? v->radii[0] : 0,
+                   v->ownRadii ? v->radii[1] : 0,
+                   v->ownRadii ? v->radii[2] : 0,
+                   v->ownRadii ? v->radii[3] : 0};
   BOOL cached = solid || p->_shadowPath;
   cairo_surface_t *s = NULL;
   // CGPathEqualToPath says YES at once for the same path, which is what a layer at rest has.
@@ -192,7 +202,7 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
       ApxCairoAddPath(c, p->_shadowPath);
       cairo_fill(c);
     } else if (solid) {
-      addOutline(c, v->bounds, v->cornerRadius, v->maskedCorners);
+      addOutline(c, v->bounds, v, 0);
       cairo_fill(c);
     } else {
       Pen inner = {c, pen->now, pen->presentation};
@@ -262,27 +272,27 @@ static void drawParts(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_t *cr = pen->cr;
   const ApxLayerValues *v = &p->_v;
   CGRect b = v->bounds;
-  BOOL rounded = v->cornerRadius > 0, sized = b.size.width > 0 && b.size.height > 0;
+  BOOL rounded = isRounded(v), sized = b.size.width > 0 && b.size.height > 0;
   cairo_surface_t *s = surfaceOf(p);
   BOOL own = [p _apxHasOwnContent];
   if (v->masksToBounds) {
     if (!sized) return;
     if (!rounded || s || own || layer->_sublayers.count) {
-      addOutline(cr, b, v->cornerRadius, v->maskedCorners);
+      addOutline(cr, b, v, 0);
       cairo_clip(cr);
     }
   } else if (v->shadowOpacity > 0 && alphaOf(p->_shadowColor) > 0) {
     drawShadow(pen, layer, p, alpha);
   }
   if (sized && alphaOf(p->_backgroundColor) > 0) {
-    addOutline(cr, b, v->cornerRadius, v->maskedCorners);
+    addOutline(cr, b, v, 0);
     fillPath(cr, p->_backgroundColor, alpha);
   }
   if (s && sized) drawContents(cr, p, s, alpha);
   if (own) {
     cairo_save(cr);
     if (rounded && !v->masksToBounds && [p isKindOfClass:[CAGradientLayer class]]) {
-      addOutline(cr, b, v->cornerRadius, v->maskedCorners);
+      addOutline(cr, b, v, 0);
       cairo_clip(cr);
     }
     [p _apxDrawContentInCairo:cr alpha:alpha];
@@ -291,8 +301,8 @@ static void drawParts(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   drawSublayers(pen, layer, alpha);
   if (sized && v->borderWidth > 0 && alphaOf(p->_borderColor) > 0) {
     double w = fmin(v->borderWidth, fmin(b.size.width, b.size.height) / 2);
-    addOutline(cr, b, v->cornerRadius, v->maskedCorners);
-    addOutline(cr, CGRectInset(b, w, w), fmax(0, v->cornerRadius - w), v->maskedCorners);
+    addOutline(cr, b, v, 0);
+    addOutline(cr, CGRectInset(b, w, w), v, w);
     cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
     fillPath(cr, p->_borderColor, alpha);
     cairo_set_fill_rule(cr, CAIRO_FILL_RULE_WINDING);
@@ -502,7 +512,7 @@ static void drawBackdrop(Pen *pen, CALayer *p, double alpha) {
     cairo_new_path(cr);
     ApxCairoAddPath(cr, ((CAShapeLayer *)p).path);
   } else {
-    addOutline(cr, p->_v.bounds, p->_v.cornerRadius, p->_v.maskedCorners);
+    addOutline(cr, p->_v.bounds, &p->_v, 0);
   }
   cairo_clip(cr);
   cairo_identity_matrix(cr);

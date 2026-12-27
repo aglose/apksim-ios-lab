@@ -261,7 +261,7 @@ What iOS 18 and 26 added is here as far as the documentation tells it (`tests/na
   (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
 - accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;
 - accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`,
-  `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, dragging tabs, `textVariant(.sizeDependent)`.
+  `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, `textVariant(.sizeDependent)`.
 
 `TextEditor` of an `AttributedString` (`Controls/RichText.swift`) shows the text as `Text` would, in the kit's text view, and finds what was typed by comparing: it gets the
 attributes that are chosen, or those of the letter before it. `AttributedTextSelection`, `transformAttributes(in:)`, `replaceSelection` and formatting definitions with their constraints
@@ -273,7 +273,11 @@ Drags have sessions (`Motion/DragTypes.swift`, `Motion/DragCourse.swift`): `drag
 A modifier around a source or a destination is a node that is only structure (`_ApxMarkNode`); the course of a drag looks for the nearest ones when it begins, or comes over a destination.
 The course knows nothing of the kit, so `tests/native/Drags.swift` runs it with a finger that is a call; the long press and the item providers are in `Motion/Drops.swift`. UNDOCUMENTED: what is
 chosen without a `dropConfiguration` (a copy), and that a listener around another source or destination hears of that one only. Not there: drags to and from other apps (`OperationsOutsideApp` is
-kept, not asked), previews (a gap), reordering (iOS 27), and what is a Mac's (`alias`, `delete`, formations of previews).
+kept, not asked), reordering (iOS 27), and what is a Mac's (`alias`, `delete`, formations of previews).
+The preview that an app gives a drag lies over the middle of the source and goes with the finger. `DynamicViewContent.dropDestination` and `onInsert` take what is dropped between the rows of a List: each row is a
+destination, whose upper half is the place before it. A tab's `draggable`, `dropDestination` and `popover` are the modifiers of a view that nobody sees over its button in the bar. UNDOCUMENTED: a line shows the
+place between two rows, which stay where they are, and content without rows takes nothing. `springLoadingBehavior` presses a button or a tab that a drag rests on, once and after 0.8 seconds (UNDOCUMENTED).
+The drag goes on in the page that a tab opened, though its source has left the screen. `menuActionDismissBehavior(.disabled)` keeps a menu open with the words it had, and `SymbolEffectTransition` fades symbols, whichever effect it is given.
 
 `UIHostingSceneDelegate` (`Bridge/HostingScene.swift`) brings a scene as a delegate of UIKit's: `_ApxSceneDelegate` makes the app's class, runs its `rootScene` in a tree as an app's own, and hands
 the calls on. That works both for SwiftUI apps and for UIKit-lifecycle apps via `apx_hosting_scene_delegate` in `UIScene.m`. The initializers of `UISceneSessionActivationRequest` answer nil for a window that the scene does not have; activating one fails, as there is one scene.

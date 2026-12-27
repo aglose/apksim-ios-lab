@@ -2,6 +2,7 @@
 #if canImport(UIKit)
 import CoreGraphics
 import Foundation
+import Symbols
 import UIKit
 
 public struct KeyPress: Sendable {
@@ -59,11 +60,15 @@ extension View {
   nonisolated public func accessibilityLinkedGroup<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View { self }
 }
 
-/// UNDOCUMENTED here: symbols come and go without their effect.
+/// Documented: only the symbols in the view come and go with it. UNDOCUMENTED: they all fade, whichever effect it is.
 public struct SymbolEffectTransition: Transition {
+  let options: SymbolEffectOptions
   public static var properties: TransitionProperties { TransitionProperties(hasMotion: false) }
-  public init() { _apxGap("the transition symbolEffect") }
-  public func body(content: Content, phase: TransitionPhase) -> some View { content }
+  public init<T: SymbolEffect & TransitionSymbolEffect>(effect: T, options: SymbolEffectOptions) { self.options = options }
+  public func body(content: Content, phase: TransitionPhase) -> some View { content.symbolEffect(.disappear, options: options, isActive: !phase.isIdentity) }
 }
-extension Transition where Self == SymbolEffectTransition { public static var symbolEffect: SymbolEffectTransition { SymbolEffectTransition() } }
+extension Transition where Self == SymbolEffectTransition {
+  public static var symbolEffect: SymbolEffectTransition { symbolEffect(.automatic) }
+  public static func symbolEffect<T: SymbolEffect & TransitionSymbolEffect>(_ effect: T, options: SymbolEffectOptions = .default) -> SymbolEffectTransition { SymbolEffectTransition(effect: effect, options: options) }
+}
 #endif
