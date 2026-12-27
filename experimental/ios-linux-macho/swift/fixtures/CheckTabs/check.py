@@ -83,7 +83,7 @@ def check(app):
     app.shot("phone-kit")
     app.relaunch("--device", "iPad")
     app.wait_text("page none")
-    for f in (old, kit, sidebar, arranged, views, side_views, arranged_views, plain):
+    for f in (old, six, kit, stays, sidebar, arranged, views, side_views, arranged_views, plain, some):
         f(app)
 
 
@@ -149,6 +149,86 @@ def kit(app):
         app.wait_text("pear")
         app.tap_text("Cancel")
         at(app, "Shelf")  # the tab before the search is there again
+
+
+def stays(app):
+    """What was pushed below a tab of a group is there when the user comes back to it."""
+    go(app, "Kit")
+    app.tap_text("Shelf")
+    at(app, "Shelf")
+    go(app, "Kit/bread")
+    at(app, "Bread")
+    go(app, "Kit/push")
+    at(app, "Slice")
+    app.tap_text("Inbox")
+    at(app, "Inbox")
+    go(app, "Kit/bread")
+    at(app, "Slice")
+    ask(app, "slide", "slid")
+    app.wait_text("Inbox")
+    app.settle()
+    app.tap_text("Home")
+    at(app, "Home")
+
+
+def six(app):
+    """An iPad's bar at the top shows every tab; narrow, the last two are behind More, and come back when it is wide."""
+    go(app, "Six")
+    at(app, "One")
+    app.shot("six")
+    app.expect(not seen(app, "More"), "there is room for all")
+    app.tap_text("Six")
+    at(app, "Six")
+    app.tap_text("Five")
+    at(app, "Left")
+    at(app, "Five")
+    bar, left = app.wait_text("Two"), app.find("This is Left")
+    app.expect(left.rect[1] >= bar.rect[3], f"the columns begin below the tabs: {left.rect}, {bar.rect}")
+    go(app, "Six/narrow")
+    app.wait_text("More")
+    app.shot("six-narrow")
+    app.tap_text("One")
+    at(app, "One")
+    app.tap_text("More")
+    at(app, "Five")  # More opens where it was left; once more, and it shows its list
+    app.tap_text("More")
+    app.settle()
+    app.tap_text("Six")
+    at(app, "Six")
+    go(app, "Six/wide")
+    gone(app, "More")
+    at(app, "Six")
+    app.tap_text("Five")
+    at(app, "Five")
+    app.tap_text("One")
+    at(app, "One")
+
+
+def some(app):
+    """Tabs that a condition takes away and brings back, and a label that is said in the body of a view."""
+    go(app, "Some")
+    at(app, "first")
+    app.tap_text("Count 0")
+    app.tap_text("Second")
+    at(app, "second")
+    for there in (False, True, False, True):
+        go(app, "Some/third")
+        if there:
+            app.wait_text("Third")
+        else:
+            gone(app, "Third")
+        at(app, "second")
+    app.tap_text("Third")
+    at(app, "third")
+    app.tap_text("Fourth")
+    at(app, "fourth")
+    app.tap_text("Show Sidebar")
+    app.settle()
+    app.shot("some-side")
+    app.wait_text("Second")
+    app.tap_text("First")
+    at(app, "first")
+    app.wait_text("Count 1")
 
 
 def sidebar(app):

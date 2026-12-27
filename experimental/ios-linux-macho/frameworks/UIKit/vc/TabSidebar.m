@@ -222,7 +222,11 @@ static NSString *name_of(UITab *tab) { return [@"tab " stringByAppendingString:t
   // The items are asked for anew where something about a tab changed; a delegate that gave one its look gives it again.
   [_made removeAllObjects];
   NSMutableString *looks = [NSMutableString string];
-  for (NSString *n in names) [looks appendFormat:@"%@ %@\n", n, [all[n].visibleItems componentsJoinedByString:@"|"]];
+  for (NSString *n in names) {  // with what is in a group that is closed
+    [looks appendFormat:@"%@ ", n];
+    for (NSString *i in all[n].items) [looks appendFormat:@"%@ %d %d|", i, (int)[all[n] levelOfItem:i], [all[n] isExpanded:i]];
+    [looks appendString:@"\n"];
+  }
   if (![looks isEqual:_looks]) {
     BOOL first = _looks == nil;
     _looks = looks;
@@ -381,8 +385,11 @@ static NSString *name_of(UITab *tab) { return [@"tab " stringByAppendingString:t
   }
   _looks = nil;  // one that was put into another group goes back
   for (UITabGroup *g in groups) {
-    NSMutableArray *order = [NSMutableArray array];
-    for (NSString *n in names) if ([self tabNamed:n].parent == g) [order addObject:[self tabNamed:n].identifier];
+    NSMutableArray<NSString *> *rows = [NSMutableArray array], *order = [NSMutableArray array];
+    for (NSString *n in names) if ([self tabNamed:n].parent == g) [rows addObject:[self tabNamed:n].identifier];
+    // Those without a row, such as a group whose children stand by themselves, stay where they are.
+    NSUInteger next = 0;
+    for (NSString *n in g.displayOrderIdentifiers) [order addObject:[rows containsObject:n] ? rows[next++] : n];
     if (![order isEqualToArray:g.displayOrderIdentifiers]) [_owner _apxOrder:g as:order];
   }
   [_owner _apxTabsChanged];

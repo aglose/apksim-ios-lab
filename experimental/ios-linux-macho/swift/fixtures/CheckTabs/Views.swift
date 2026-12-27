@@ -4,10 +4,12 @@ import SwiftUI
 final class Shop: ObservableObject {
   static let shared = Shop()
   @Published var picked = "home"
+  @Published var hasThird = true
   @Published var custom = TabViewCustomization()
   private func stands(_ id: String) -> String { if #available(iOS 18.4, *) { "\(custom[tab: id].tabBarVisibility)" } else { "" } }
   func does(_ what: String) {
     switch what {
+    case "third": hasThird.toggle()
     case "hidebread": custom[sidebarVisibility: "bread"] = .hidden
     case "reset": custom.resetVisibility(); custom.resetSectionOrder()
     case "custom": print("tabs: custom \(custom[section: "kinds"].tabOrder ?? []) milk \(custom[sidebarVisibility: "milk"]) \(stands("milk"))")
@@ -78,4 +80,23 @@ struct Tidy: ViewModifier {
   func body(content: Content) -> some View {
     content.contentToolbar(for: .tabViewSidebar) { Button("Tidy", action: action) }
   }
+}
+/// Tabs that come and go, and one that says its label in its own body.
+@available(iOS 18, *)
+struct Some_: View {
+  @ObservedObject private var shop = Shop.shared
+  @State private var picked = 0
+  var body: some View {
+    TabView(selection: $picked) {
+      At(name: "first").tabItem { Label("First", systemImage: "1.circle") }.tag(0)
+      Inner().tag(1)
+      if shop.hasThird { At(name: "third").tabItem { Label("Third", systemImage: "3.circle") }.tag(2) }
+      At(name: "fourth").tabItem { Label("Fourth", systemImage: "4.circle") }.tag(3)
+    }
+    .tabViewStyle(.sidebarAdaptable)
+  }
+}
+@available(iOS 18, *)
+struct Inner: View {
+  var body: some View { At(name: "second").tabItem { Label("Second", systemImage: "2.circle") } }
 }

@@ -246,7 +246,8 @@ CGRect apx_tabs_over(UIView *bar) {
     for (UIView *v in ((UITabBarController *)r).viewIfLoaded.subviews) {
       if (![v isKindOfClass:[ApxTopTabs class]] || v.hidden) continue;
       CGRect f = [bar convertRect:((ApxTopTabs *)v).plate fromView:v];
-      if (f.origin.y < 44 && CGRectGetMaxY(f) > 0) return f;
+      // A bar beside the primary column of a split view may have the tabs over it in part or not at all.
+      if (f.origin.y < 44 && CGRectGetMaxY(f) > 0 && CGRectGetMaxX(f) > 0 && f.origin.x < bar.bounds.size.width) return f;
     }
   }
   return CGRectNull;

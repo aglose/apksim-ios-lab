@@ -613,7 +613,13 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   BOOL leads = item.titleAlignment == UINavigationItemTitleAlignmentLeading || (wide && item.titleAlignment == UINavigationItemTitleAlignmentAutomatic);
   // On an iPad the tabs may stand in this row: the title is before them then, and the buttons on both sides.
   CGRect tabs = apx_tabs_over(self);
-  if (!CGRectIsNull(tabs)) leads = YES;
+  if (!CGRectIsNull(tabs)) {
+    leads = YES;
+    double from = rtl ? b.size.width - CGRectGetMaxX(tabs) : tabs.origin.x, to = from + tabs.size.width;
+    // Where they stand over the beginning or the end of it, the rest is all that there is.
+    if (from < CGRectGetMinX(area) + 60 && to < CGRectGetMaxX(area)) area.size.width = CGRectGetMaxX(area) - to, area.origin.x = to, tabs = CGRectNull;
+    else if (to > CGRectGetMaxX(area) - 60 && from > CGRectGetMinX(area)) area.size.width = from - area.origin.x, tabs = CGRectNull;
+  }
   double left = CGRectGetMinX(area) + margins.left, right = CGRectGetMaxX(area) - margins.right;
   NSArray<UIBarButtonItem *> *lefts = [item _apxLeading], *rights = [item _apxTrailing:wide];
   right = apx_place_items(self, _content, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);

@@ -7,6 +7,7 @@
   __weak UITabBarController *_owner;
   __weak UITabGroup *_group;
   int _hides;  // -1: as `hiddenByDefault` says
+  NSArray<UIViewController *> *_own, *_pushed;  // in a group's navigation controller: what it shows itself, and what the app has pushed on top
 }
 - (UITabBarItem *)_apxItem;         // what a bar shows for it
 - (void)_apxSetOwner:(UITabBarController *)owner group:(UITabGroup *)group;
@@ -23,6 +24,8 @@
  @public
   __weak UITab *_picked;
   int _open;  // in the sidebar; -1: as `collapsedByDefault` says
+  NSArray<UIViewController *> *_built;  // what its navigation controller had when it was last set up, without what the app has pushed
+  __weak UITab *_builtFor;
 }
 @end
 
@@ -78,6 +81,7 @@
 // SwiftUI's, which reaches them by their names:
 @property(nonatomic) BOOL _apxFlat;          // the tabs of a section stand by themselves in a bar at the bottom
 @property(nonatomic) BOOL _apxKeepsNothing;  // the app keeps what the user changes
+@property(nonatomic, copy) NSArray<NSString *> *_apxBarSeen;   // the tabs that there were when it was made
 @property(nonatomic, copy) NSArray<NSString *> *_apxBarNames;  // the user's own choice for the bar at the top; nil: none
 - (UIView *)_apxViewOfTab:(UITab *)tab;      // the one that stands for it on the screen now
 @end

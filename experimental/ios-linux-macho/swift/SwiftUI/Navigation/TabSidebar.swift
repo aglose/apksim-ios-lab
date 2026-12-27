@@ -32,7 +32,7 @@ final class _ApxTabSide: NSObject, UITabBarController.Sidebar.Delegate {
   private weak var node: _ApxTabsNode?
   private let bar: UITabBarController
   private struct Kept { let tab: UITab; var item: _ApxTabItem, menu: _ApxMenuTree? }
-  private var kept: [AnyHashable: Kept] = [:], names: [AnyHashable: String] = [:]
+  private var kept: [AnyHashable: Kept] = [:], names: [AnyHashable: String] = [:], named = 0
   private(set) var isArranging = false
   init(_ n: _ApxTabsNode, _ b: UITabBarController) {
     node = n; bar = b
@@ -58,15 +58,17 @@ final class _ApxTabSide: NSObject, UITabBarController.Sidebar.Delegate {
   private func name(_ x: _ApxTabItem) -> String {
     if let n = x.side.id { return n }
     if let n = names[x.id] { return n }
-    names[x.id] = "tab \(names.count)"; return names[x.id]!
+    named += 1; names[x.id] = "tab \(named)"; return names[x.id]!  // never one that was there before
   }
-  func show(_ all: [_ApxTabItem], pages: [AnyHashable: _ApxPageController], _ e: EnvironmentValues, _ x: _ApxTabExtras?) {
+  /// `found`: the tabs as the bar of a phone would have them, with what the bodies of their own views say.
+  func show(_ all: [_ApxTabItem], found: [_ApxTabItem], pages: [AnyHashable: _ApxPageController], _ e: EnvironmentValues, _ x: _ApxTabExtras?) {
     let isAdaptable = e.tabStyle.isAdaptable
     bar.mode = isAdaptable ? .tabSidebar : .tabBar
     let place: UITabBarController.Sidebar.Placement = switch x?.find(\.placement) { case .sidebar?: .sidebar; case .tabBar?: .tabBar; default: .automatic }
     if bar.sidebar.preferredPlacement != place { bar.sidebar.preferredPlacement = place }
     let binding = isAdaptable ? x?.find(\.customization) : nil, custom = binding?.wrappedValue
     var next: [AnyHashable: Kept] = [:]
+    let said = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     func make(_ all: [_ApxTabItem], _ depth: Int) -> [UITab] {
       var made: [UITab] = []
       for i in all where !i.isHidden && next[i.id] == nil {
@@ -101,7 +103,8 @@ final class _ApxTabSide: NSObject, UITabBarController.Sidebar.Delegate {
           tab = i.isSearchTab ? UISearchTab(title: "", image: nil, identifier: n, viewControllerProvider: make) : UITab(title: "", image: nil, identifier: n, viewControllerProvider: make)
         }
         next[i.id] = Kept(tab: tab, item: i, menu: nil)
-        put(node!.look(i.label, i.badge, i.isSearch, e, fills: false), on: tab)
+        let s = said[i.id] ?? i
+        put(node!.look(s.label, s.badge, i.isSearch, e, fills: false), on: tab)
         let f = p.tabBarItem!
         if let b = tab.value(forKey: "_apxItem") as? UITabBarItem { i.names.write(to: b, e); if b.badgeValue != f.badgeValue { tab.badgeValue = f.badgeValue } }
       }
@@ -114,7 +117,11 @@ final class _ApxTabSide: NSObject, UITabBarController.Sidebar.Delegate {
     let known = Set(next.values.map(\.tab.identifier))
     names = names.filter { next[$0.key] != nil || pages[$0.key] != nil || known.contains($0.value) }
     if !bar.tabs.elementsEqual(roots, by: ===) { bar.setTabs(roots, animated: false) }
-    if !isArranging { let b = custom?.barOrder; if bar.value(forKey: "_apxBarNames") as? [String] != b { bar.setValue(b, forKey: "_apxBarNames") } }
+    if !isArranging {
+      // What the app has added since the user arranged the bar comes after it.
+      if let n = custom?.barOrder { bar.setValue(custom!.barSeen ?? n, forKey: "_apxBarSeen") }
+      let b = custom?.barOrder; if bar.value(forKey: "_apxBarNames") as? [String] != b { bar.setValue(b, forKey: "_apxBarNames") }
+    }
     dress(x, e)
   }
   private func put(_ l: (title: String?, image: UIImage?, badge: String?), on t: UITab) {
@@ -188,7 +195,7 @@ final class _ApxTabSide: NSObject, UITabBarController.Sidebar.Delegate {
     if let names = bar.value(forKey: "_apxBarNames") as? [String] {
       change { c in
         if c.barOrder == names { return }
-        c.barOrder = names
+        c.barOrder = names; c.barSeen = bar.value(forKey: "_apxBarSeen") as? [String]
         for k in kept.values { if let id = k.item.side.id { c.stand(id, names.contains(id)) } }
       }
     }

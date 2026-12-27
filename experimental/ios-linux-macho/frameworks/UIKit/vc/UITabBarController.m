@@ -111,7 +111,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   // With tabs as objects (iOS 18), `_tabs` are the controllers of those that the user has been to, and of all where More has some.
   NSArray<UITab *> *_roots;
   UITab *_selected;
-  BOOL _overflows, _isStale, _isArranging, _flat, _keepsNothing, _wasAvailable, _isEditing;
+  BOOL _overflows, _wasOver, _hadMore, _isHiding, _isStale, _isArranging, _flat, _keepsNothing, _wasAvailable, _isEditing;
   int _batch;
   NSDictionary *_custom;  // what the user changed: "hidden", "order" and "bar"
   NSString *_customOf;
@@ -122,6 +122,8 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   UILayoutGuide *_guide;
   NSArray<NSLayoutConstraint *> *_guideSides;
   UISearchController *_searching;
+  NSHashTable<UITab *> *_unhid, *_ordered;  // those that have what the user arranged before
+  __weak UITab *_cameFrom;  // the tab before the switch that runs
 }
 
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
@@ -180,7 +182,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated {
   if (_roots) {
     for (UITab *t in _roots) [t _apxSetOwner:nil group:nil];
-    _roots = nil, _selected = nil, _overflows = NO;
+    _roots = nil, _selected = nil, _overflows = _wasOver = NO;
   }
   [self _apxTake:controllers];
 }
@@ -210,15 +212,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     [self _apxAddChild:vc];
     if (added) [vc didMoveToParentViewController:self];
   }
-  if ([self _apxOverflows]) {
-    [self moreNavigationController];
-    if (_more.parentViewController != self) {
-      [self _apxAddChild:_more];
-      [_more didMoveToParentViewController:self];
-    }
-    [_moreList.viewIfLoaded setNeedsLayout];
-    if (_moreList.viewLoaded) [_moreList.tableView reloadData];
-  }
+  [self _apxHaveMore];
   [self _apxSyncItems];
   NSUInteger at = selected ? [_tabs indexOfObjectIdenticalTo:selected] : NSNotFound;
   if (at == NSNotFound) at = _tabs.count ? MIN(_index == NSNotFound ? 0 : _index, _tabs.count - 1) : NSNotFound;
@@ -251,7 +245,27 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 
 // ---- More ----
 
-- (BOOL)_apxOverflows { return _roots ? _overflows : _tabs.count > MOST; }
+- (BOOL)_apxOverflows { return _roots ? _overflows : _tabs.count > MOST && ![self _apxOnTop]; }  // a bar at the top scrolls
+- (void)_apxHaveMore {
+  _hadMore = [self _apxOverflows];
+  if (!_hadMore) return;
+  [self moreNavigationController];
+  if (_more.parentViewController != self) {
+    [self _apxAddChild:_more];
+    [_more didMoveToParentViewController:self];
+  }
+  [_moreList.viewIfLoaded setNeedsLayout];
+  if (_moreList.viewLoaded) [_moreList.tableView reloadData];
+}
+// The bar has gone to the top or to the bottom, where there is another room for tabs.
+- (void)_apxFitMore {
+  if (_roots || [self _apxOverflows] == _hadMore) return;
+  [self _apxTakeBack];
+  [self _apxHaveMore];
+  NSUInteger at = _index < _tabs.count ? _index : _tabs.count && !_hadMore ? 0 : _index;
+  _index = NSNotFound;
+  [self _apxSelect:at animator:nil];
+}
 - (NSArray<UIViewController *> *)_apxRest {
   return [self _apxOverflows] ? [_tabs subarrayWithRange:NSMakeRange(MOST - 1, _tabs.count - (MOST - 1))] : @[];
 }
@@ -397,7 +411,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
       apx_vc_release(from), apx_vc_release(to);
       self->_move = nil;
       self->_shown = from;
-      if (self->_roots) self->_selected = [self _apxTabWith:from] ?: self->_selected;
+      if (self->_roots) {
+        UITab *was = self->_cameFrom, *with = [self _apxTabWith:from];
+        self->_selected = (with && [with _apxLeads:was] ? was : with) ?: self->_selected;
+        [self->_side choose:self->_selected];
+      }
       self->_index = [self->_tabs indexOfObjectIdenticalTo:from];
       [self _apxSyncItems];
       return [self _apxSwitched];
@@ -433,6 +451,9 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (![vc isKindOfClass:[UINavigationController class]]) return;
   UINavigationController *nav = (UINavigationController *)vc;
   if (nav.viewControllers.count > 1) return (void)[nav popToRootViewControllerAnimated:YES];
+  [self _apxToTop:nav];
+}
+- (void)_apxToTop:(UINavigationController *)nav {
   UIScrollView *s = nav.topViewController.viewIfLoaded ? apx_vc_content_scroll(nav.topViewController) : nil;
   if (s.scrollsToTop) [s setContentOffset:CGPointMake(s.contentOffset.x, -s.adjustedContentInset.top) animated:YES];
 }
@@ -611,6 +632,7 @@ static BOOL has_bar(UIViewController *vc) {
 }
 - (void)_apxLayoutContainer {
   [self _apxArrange];
+  [self _apxFitMore];
   if (_shown != [self _apxScreen]) [self _apxShowSelected:nil];
   BOOL top = [self _apxOnTop];
   _content.frame = [self _apxRoom];

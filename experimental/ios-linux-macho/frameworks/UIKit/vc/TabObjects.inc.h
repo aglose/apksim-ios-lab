@@ -91,11 +91,13 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   BOOL top = [self _apxOnTop];
   NSArray<UITab *> *low = top ? nil : [self _apxBottomTabs];
   BOOL over = low.count > MOST;
-  if (!_isStale && over == _overflows) return;
+  if (!_isStale && over == _wasOver) return;
+  _wasOver = over;
   _isStale = NO, _isArranging = YES;
   [self _apxReadCustom];
   UITab *now = _selected;
-  if (now && (now.tabBarController != self || now._apxIsOut)) now = nil;
+  // UNDOCUMENTED: what becomes of a selected tab that is hidden. Its page stays until another one is picked, as nobody has picked one.
+  if (now && now.tabBarController != self) now = nil;
   if (!now)
     for (UITab *t in top ? _roots : low) {
       if (t.hidden || !t.enabled) continue;
@@ -112,10 +114,12 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
     }
   } else {
     for (UIViewController *vc in _tabs) if ([self _apxTabWith:vc]) [keep addObject:vc];
-    UIViewController *vc = now ? [self _apxContentOf:now] : nil;
-    if (vc && ![keep containsObject:vc]) [keep addObject:vc];
   }
-  _overflows = over && keep.count > MOST;
+  UIViewController *own = now ? [self _apxContentOf:now] : nil;
+  if (own && ![keep containsObject:own]) [keep addObject:own];
+  BOOL more = over && keep.count > MOST;
+  if (_overflows && !more) [self _apxTakeBack];
+  _overflows = more;
   if (![keep isEqualToArray:_tabs ?: @[]]) [self _apxTake:keep];
   UIViewController *vc = now ? [self _apxContentOf:now] : nil;
   [self _apxSelect:vc ? [_tabs indexOfObjectIdenticalTo:vc] : NSNotFound animator:nil];
@@ -129,12 +133,23 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   UITabGroup *g = tab.managingTabGroup;
   if (!g) return tab.viewController;
   UINavigationController *nav = g.managingNavigationController;
-  NSArray *stack = [tab _apxStack:g];
   NSArray *now = nav.viewControllers;
-  // What the app has pushed on top of the same levels stays.
-  BOOL same = stack.count && now.count >= stack.count && [[now subarrayWithRange:NSMakeRange(0, stack.count)] isEqualToArray:stack] && tab == _selected;
-  if (stack.count && !same) [nav setViewControllers:stack animated:nav == _shown && _view.window != nil];
+  UITab *was = g->_builtFor;
+  if (was) {  // what the app has pushed since belongs to the tab that was on
+    NSMutableArray *pushed = [now mutableCopy];
+    [pushed removeObjectsInArray:g->_built];
+    was->_pushed = pushed.count ? pushed : nil;
+  }
+  NSArray *stack = [tab _apxStack:g];
+  if (stack.count && ![stack isEqualToArray:now]) [nav setViewControllers:stack animated:nav == _shown && _view.window != nil];
+  NSMutableArray *built = [stack mutableCopy];
+  if (tab->_pushed) [built removeObjectsInArray:tab->_pushed];
+  g->_built = built, g->_builtFor = tab;
   return nav;
+}
+static BOOL shows(UITab *t, NSArray *stack) {
+  for (UIViewController *vc in t->_own) if ([stack containsObject:vc]) return YES;
+  return NO;
 }
 // The user went back in there: the tab is the last one with something on the stack.
 - (void)_apxFollowStack {
@@ -142,9 +157,10 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   if (_isArranging || !g || g.managingNavigationController != _shown) return;
   NSArray *stack = g.managingNavigationController.viewControllers;
   UITab *was = _selected, *t = was;
-  while (t != g && !(t._apxMade && [stack containsObject:t._apxMade])) t = t.parent;
+  while (t != g && !shows(t, stack)) t = t.parent;
   if (t == was || !stack.count) return;
-  if (!was._apxMade || (t == g && !(g._apxMade && [stack containsObject:g._apxMade]))) return;  // it shows nothing of its own there
+  if (!was->_own.count || (t == g && !shows(g, stack))) return;  // it shows nothing of its own there
+  was->_pushed = nil;
   _selected = t;
   for (UITab *up = t; up; up = up.parent) if ([up isKindOfClass:[UITabGroup class]] && up == t) ((UITabGroup *)up)->_picked = nil;
   [_side choose:t];
@@ -162,7 +178,9 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   [self _apxGo:tab animator:nil];
 }
 - (void)_apxGo:(UITab *)tab animator:(id<UIViewControllerAnimatedTransitioning>)animator {
+  if (_searching && tab != _selected) _searching._apxLeft = nil, _searching = nil;
   UIViewController *vc = tab ? [self _apxContentOf:tab] : nil;
+  _cameFrom = _selected;
   _selected = tab;
   for (UITab *t = tab; t.parent; t = t.parent) t.parent->_picked = t;
   if (_overflows) {
@@ -199,7 +217,12 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   }
   UIViewController *from = [self _apxScreen];
   if (tab == before) {
-    [self _apxToStart:from];
+    UINavigationController *nav = tab.managingTabGroup.managingNavigationController;
+    UIViewController *start = tab->_own.lastObject;
+    // The levels below are those of other tabs.
+    if (nav && start && nav.topViewController != start && [nav.viewControllers containsObject:start]) [nav popToViewController:start animated:YES];
+    else if (nav && nav.viewControllers.count > 1) [self _apxToTop:nav];
+    else [self _apxToStart:from];
   } else {
     UIViewController *to = tab.managingTabGroup ? tab.managingTabGroup.managingNavigationController : tab.viewController;
     id<UIViewControllerAnimatedTransitioning> animator = nil;
@@ -220,14 +243,18 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
     if ([vc isKindOfClass:[UINavigationController class]]) vc = ((UINavigationController *)vc).topViewController;
     UISearchController *s = vc.navigationItem.searchController;
     if (!s) return;
-    UITab *mine = self->_selected;
+    __weak UITab *mine = self->_selected, *back = before;
+    __weak UITabBarController *me = self;
     self->_searching = s;
     s._apxLeft = ^{
+      UITabBarController *self = me;
+      UITab *before = back, *searched = mine;
+      if (!self) return;
       self->_searching = nil;
-      if (self->_selected != mine || !before || before.tabBarController != self) return;
+      if (self->_selected != searched || !before || before.tabBarController != self) return;
       [self _apxGo:before animator:nil];
       id<UITabBarControllerDelegate> d = self.delegate;
-      if ([d respondsToSelector:@selector(tabBarController:didSelectTab:previousTab:)]) [d tabBarController:self didSelectTab:before previousTab:mine];
+      if ([d respondsToSelector:@selector(tabBarController:didSelectTab:previousTab:)]) [d tabBarController:self didSelectTab:before previousTab:searched];
     };
     s.active = YES;
     [s.searchBar becomeFirstResponder];
@@ -244,6 +271,14 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
 }
 - (BOOL)_apxKeepsNothing { return _keepsNothing; }
 - (void)set_apxKeepsNothing:(BOOL)none { _keepsNothing = none; }
+- (NSArray<NSString *> *)_apxBarSeen { return _custom[@"seen"]; }
+- (void)set_apxBarSeen:(NSArray<NSString *> *)names {
+  if (names == _custom[@"seen"] || [names isEqual:_custom[@"seen"]]) return;
+  NSMutableDictionary *all = [_custom mutableCopy] ?: [NSMutableDictionary dictionary];
+  all[@"seen"] = [names copy];
+  _custom = all;
+  [self _apxTabsChanged];
+}
 - (NSArray<NSString *> *)_apxBarNames { return _custom[@"bar"]; }
 - (void)set_apxBarNames:(NSArray<NSString *> *)names {
   NSMutableDictionary *all = [_custom mutableCopy] ?: [NSMutableDictionary dictionary];
@@ -266,16 +301,23 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
 }
 - (void)_apxReadCustom {
   NSString *key = [self _apxCustomKey];
-  if (_keepsNothing || [_customOf isEqual:key]) return;
-  _customOf = key;
-  _custom = [NSUserDefaults.standardUserDefaults dictionaryForKey:key] ?: @{};
+  if (_keepsNothing) return;
+  if (![_customOf isEqual:key]) {
+    _customOf = key;
+    _custom = [NSUserDefaults.standardUserDefaults dictionaryForKey:key] ?: @{};
+    _unhid = [NSHashTable weakObjectsHashTable], _ordered = [NSHashTable weakObjectsHashTable];
+  }
+  // Once for each tab, when it is there and the user may do so: what the app says after that counts.
   NSDictionary *hidden = _custom[@"hidden"], *order = _custom[@"order"];
   if (![hidden isKindOfClass:[NSDictionary class]]) hidden = nil;
   if (![order isKindOfClass:[NSDictionary class]]) order = nil;
   for (UITab *r in _roots)
     for (UITab *t in r._apxAll) {
-      if (t.allowsHiding && hidden[t.identifier]) t->_hides = [hidden[t.identifier] boolValue];
-      if ([t isKindOfClass:[UITabGroup class]] && ((UITabGroup *)t).allowsReordering && order[t.identifier]) ((UITabGroup *)t).displayOrderIdentifiers = order[t.identifier];
+      NSNumber *hides = hidden[t.identifier];
+      if (t.allowsHiding && [hides isKindOfClass:[NSNumber class]] && ![_unhid containsObject:t]) t->_hides = hides.boolValue, [_unhid addObject:t];
+      NSArray *names = order[t.identifier];
+      if ([t isKindOfClass:[UITabGroup class]] && ((UITabGroup *)t).allowsReordering && [names isKindOfClass:[NSArray class]] && ![_ordered containsObject:t])
+        ((UITabGroup *)t).displayOrderIdentifiers = names, [_ordered addObject:t];
     }
   _isStale = NO;
 }
@@ -291,16 +333,21 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
 }
 - (void)_apxHide:(UITab *)tab hidden:(BOOL)hidden {
   tab.hidden = hidden;
+  [_unhid addObject:tab];
   [self _apxKeep:@"hidden" name:tab.identifier value:@(hidden)];
   if (![_toggled containsObject:tab]) [_toggled addObject:tab];
 }
 - (void)_apxOrder:(UITabGroup *)group as:(NSArray<NSString *> *)identifiers {
   group.displayOrderIdentifiers = identifiers;
+  [_ordered addObject:group];
   [self _apxKeep:@"order" name:group.identifier value:identifiers];
   id<UITabBarControllerDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(tabBarController:displayOrderDidChangeForGroup:)]) [d tabBarController:self displayOrderDidChangeForGroup:group];
 }
 - (void)_apxBarHas:(NSArray<NSString *> *)identifiers {
+  NSMutableOrderedSet *seen = [NSMutableOrderedSet orderedSetWithArray:[_custom[@"seen"] isKindOfClass:[NSArray class]] ? _custom[@"seen"] : @[]];
+  for (UITab *r in _roots) [seen addObjectsFromArray:[r._apxAll valueForKey:@"identifier"]];
+  [self _apxKeep:@"seen" name:nil value:seen.array];
   [self _apxKeep:@"bar" name:nil value:identifiers];
   [self _apxTabsChanged];
 }
@@ -338,7 +385,9 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
     UITabPlacement p = t.preferredPlacement;
     if (t && !t._apxIsOut && p != UITabPlacementFixed && p != UITabPlacementPinned && p != UITabPlacementSidebarOnly && ![all containsObject:t]) [all addObject:t];
   }
-  for (UITab *t in [self _apxAllOf:^BOOL(UITab *t) { return t.preferredPlacement == UITabPlacementMovable; }]) if (![all containsObject:t]) [all addObject:t];
+  // Those that the user cannot take out, and those that the app has added since.
+  NSArray *seen = [_custom[@"seen"] isKindOfClass:[NSArray class]] ? _custom[@"seen"] : nil;
+  for (UITab *t in [self _apxAllOf:stands]) if (![all containsObject:t] && (t.preferredPlacement == UITabPlacementMovable || (seen && ![seen containsObject:t.identifier]))) [all addObject:t];
   return all;
 }
 - (NSArray<UITab *> *)_apxFixed { return [self _apxAllOf:^BOOL(UITab *t) { return t.preferredPlacement == UITabPlacementFixed; }]; }
@@ -355,8 +404,18 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   double w = [self _apxSideWidth];
   return CGRectMake(apx_right_to_left(_view) ? 0 : w, 0, b.size.width - w, b.size.height);
 }
+- (void)_apxMakeSide {
+  if (_side) return;
+  CGRect b = _view.bounds;
+  double w = [self _apxSideWidth];
+  _side = [[ApxTabSidebarView alloc] initWithFrame:CGRectMake(apx_right_to_left(_view) ? b.size.width : -w, 0, w, b.size.height)];
+  _side.owner = self;
+  [_side refresh];
+  [_side choose:_selected];
+}
 - (void)_apxPlaceTop:(BOOL)top {
   BOOL can = [self _apxCanHaveSide], side = top && self._apxShowsSide;
+  if (_isEditing && !side) [self _apxSetEditing:NO];  // it is done in the sidebar, which has no place any more
   if (can != _wasAvailable) {
     _wasAvailable = can;
     id<UITabBarControllerSidebarDelegate> d = _sidebar.delegate;
@@ -394,12 +453,7 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
     }
   }
   if (_top.hidden != !bar) _top.hidden = !bar;
-  if (side && !_side) {
-    _side = [[ApxTabSidebarView alloc] initWithFrame:CGRectMake(rtl ? b.size.width : -w, 0, w, b.size.height)];
-    _side.owner = self;
-    [_side refresh];
-    [_side choose:_selected];
-  }
+  if (side) [self _apxMakeSide];
   if (side && _side.superview != _view) [_view insertSubview:_side aboveSubview:_content];
   if (_side) {
     CGRect f = CGRectMake(side ? (rtl ? b.size.width - w : 0) : (rtl ? b.size.width : -w), 0, w, b.size.height);
@@ -431,19 +485,23 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   }
   return _guide;
 }
-- (BOOL)isTabBarHidden { return _tabBar.hidden; }
+- (BOOL)isTabBarHidden { return _isHiding || _tabBar.hidden; }
 - (void)setTabBarHidden:(BOOL)hidden { [self setTabBarHidden:hidden animated:NO]; }
 - (void)setTabBarHidden:(BOOL)hidden animated:(BOOL)animated {
-  if (hidden == _tabBar.hidden) return;
+  if (hidden == self.isTabBarHidden) return;
+  BOOL was = _tabBar.hidden;
+  _isHiding = hidden && animated && _view.window;
   if (!animated || !_view.window) {
     _tabBar.hidden = hidden;
     return [_view setNeedsLayout];
   }
   UIView *bar = [self _apxOnTop] ? (UIView *)_top : _tabBar;
-  if (!hidden) _tabBar.hidden = NO, bar.alpha = 0;
+  if (!hidden && was) _tabBar.hidden = NO, bar.alpha = 0;
   [UIView animateWithDuration:.25 animations:^{
     bar.alpha = hidden ? 0 : 1;
   } completion:^(BOOL finished) {
+    if (hidden != self->_isHiding) return;  // the other way meanwhile
+    self->_isHiding = NO;
     self->_tabBar.hidden = hidden;
     bar.alpha = 1;
     [self->_view setNeedsLayout];
@@ -492,7 +550,11 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   ApxTabSideMove *move = [[ApxTabSideMove alloc] init];
   id<UITabBarControllerSidebarDelegate> d = s.delegate;
   if ([d respondsToSelector:@selector(tabBarController:sidebarVisibilityWillChange:animator:)]) [d tabBarController:self sidebarVisibilityWillChange:s animator:move];
-  if (!hidden && !_side) [self _apxPlaceTop:YES];
+  if (!hidden && _view.window) {  // it has its contents before it moves
+    [self _apxMakeSide];
+    if (_side.superview != _view) [_view insertSubview:_side aboveSubview:_content];
+    [_side layoutIfNeeded];
+  }
   s->_hides = hidden;
   if (!_view.window) animated = NO;
   if (!animated) {

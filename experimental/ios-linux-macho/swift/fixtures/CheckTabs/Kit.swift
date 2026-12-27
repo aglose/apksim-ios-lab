@@ -53,6 +53,10 @@ final class Kit: UITabBarController, UITabBarControllerDelegate, UITabBarControl
       #endif
       tell("guide none")
     case "bread": selectedTab = tab(forIdentifier: "bread")
+    case "push": (tab(forIdentifier: "shelf") as? UITabGroup)?.managingNavigationController?.pushViewController(Page("Slice"), animated: false)
+    case "slide":  // away and back, both to be seen
+      setTabBarHidden(true, animated: true)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.setTabBarHidden(false, animated: true); self.tell("slid") }
     case "hide": setTabBarHidden(true, animated: false)
     case "show": setTabBarHidden(false, animated: false)
     case "rename":

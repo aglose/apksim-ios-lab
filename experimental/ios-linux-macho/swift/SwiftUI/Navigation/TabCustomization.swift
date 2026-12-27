@@ -47,12 +47,14 @@ public struct TabViewCustomization: Equatable, Codable, Sendable {
   /// The tabs that the user put into the bar at the top, in their order. nil: that was left as it is.
   private(set) var barNames: [String]?
   var barOrder: [String]? { get { barNames } set { barNames = newValue } }
+  /// Those that there were then.
+  var barSeen: [String]?
   func isHidden(_ id: String) -> Bool? { sidebar[id].map { !$0 } }
   mutating func stand(_ id: String, _ s: Bool) { bar[id] = s }
   public init() {}
   public mutating func resetSectionOrder() { orders = [:] }
   public mutating func resetSectionOrder(for sectionID: String) { orders[sectionID] = nil }
-  public mutating func resetVisibility() { sidebar = [:]; bar = [:]; barNames = nil }
+  public mutating func resetVisibility() { sidebar = [:]; bar = [:]; barNames = nil; barSeen = nil }
   public subscript(sectionID id: String) -> [String]? { orders[id] }
   public subscript(sidebarVisibility id: String) -> Visibility { get { visibility(sidebar[id]) } set { sidebar[id] = isShown(newValue) } }
   public subscript(section id: String) -> SectionCustomization { get { SectionCustomization(tabOrder: orders[id]) } set { orders[id] = newValue.tabOrder } }

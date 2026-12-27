@@ -17,12 +17,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     guard #available(iOS 18, *) else { return false }
     let what = String(url.path.dropFirst())
     if !what.isEmpty {
-      if let k = window?.rootViewController as? Kit { k.does(what) } else { Shop.shared.does(what) }
+      if let k = window?.rootViewController as? Kit { k.does(what) } else if let s = window?.rootViewController as? Six { s.does(what) } else { Shop.shared.does(what) }
       return true
     }
     switch url.host {
     case "Kit": window!.rootViewController = Kit()
     case "Old": window!.rootViewController = old()
+    case "Six": window!.rootViewController = Six()
+    case "Some": window!.rootViewController = UIHostingController(rootView: Some_())
     case "Views": window!.rootViewController = UIHostingController(rootView: Views(isAdaptable: true))
     case "Plain": window!.rootViewController = UIHostingController(rootView: Views(isAdaptable: false))
     default: window!.rootViewController = UIHostingController(rootView: Text("page none"))
@@ -55,4 +57,31 @@ final class Page: UIViewController {
     return c
   }
   return t
+}
+/// More tabs than a bar at the bottom has room for, one of them with two columns of its own; the size class is the app's to say.
+@available(iOS 18, *)
+final class Six: UIViewController {
+  let tabs = UITabBarController()
+  override func viewDidLoad() {
+    tabs.viewControllers = ["One", "Two", "Three", "Four", "Five", "Six"].enumerated().map { i, n in
+      let p = Page(n), c: UIViewController
+      if n == "Five" {
+        let s = UISplitViewController(style: .doubleColumn)
+        s.setViewController(Page("Left"), for: .primary); s.setViewController(p, for: .secondary)
+        s.preferredDisplayMode = .oneBesideSecondary
+        c = s
+      } else { c = p }
+      c.tabBarItem = UITabBarItem(title: n, image: UIImage(systemName: "star"), tag: i)
+      return c
+    }
+    addChild(tabs); tabs.view.frame = view.bounds; tabs.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(tabs.view); tabs.didMove(toParent: self)
+  }
+  func does(_ what: String) {
+    switch what {
+    case "narrow": tabs.traitOverrides.horizontalSizeClass = .compact
+    case "wide": tabs.traitOverrides.horizontalSizeClass = .regular
+    default: print("tabs: at \(tabs.selectedIndex) of \(tabs.viewControllers?.count ?? 0) more \(tabs.moreNavigationController.viewControllers.count)")
+    }
+  }
 }

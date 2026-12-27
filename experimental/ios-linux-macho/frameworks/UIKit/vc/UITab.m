@@ -117,9 +117,14 @@ static char kTabOf;
   for (UITab *t in path) {
     UIViewController *vc = t.viewController;
     NSArray *own = vc && vc != from.managingNavigationController ? @[ vc ] : @[];
+    // Documented: what is pushed on top is a part of what is proposed for the last tab, so that it stays.
+    if (t == self && _pushed.count) own = [own arrayByAddingObjectsFromArray:_pushed];
     if ([d respondsToSelector:@selector(tabBarController:displayedViewControllersForTab:proposedViewControllers:)])
       own = [d tabBarController:owner displayedViewControllersForTab:t proposedViewControllers:own] ?: @[];
     for (UIViewController *one in own) if (![all containsObject:one]) [all addObject:one];
+    NSMutableArray *base = [own mutableCopy];
+    if (t->_pushed) [base removeObjectsInArray:t->_pushed];
+    t->_own = base;
   }
   return all;
 }
@@ -226,6 +231,7 @@ static char kTabOf;
   [_owner _apxTabsChanged];
 }
 - (void)setManagingNavigationController:(UINavigationController *)nav {
+  if (nav != _managingNavigationController) _built = nil, _builtFor = nil;
   _managingNavigationController = nav;
   [_owner _apxTabsChanged];
 }

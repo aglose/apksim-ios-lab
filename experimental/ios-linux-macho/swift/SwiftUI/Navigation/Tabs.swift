@@ -186,7 +186,7 @@ final class _ApxTabsNode: _ApxContainerNode {
         p.make()
         if let r = p.host?.root {
           let l = r.preference(_ApxTabItemKey.self) ?? []
-          label = l.first
+          label = l.first; t.items[i].label = label
           if l.count > 1 { _apxGap("a view with several tabs in its body, of which the first is shown") }
           if t.items[i].tag == nil, let f = r.children.first?.elements.first { t.items[i].tag = t.tag(f); if t.items[i].badge == nil { t.items[i].badge = f.trait(_ApxBadgeKey.self)??.text } }
         }
@@ -208,7 +208,7 @@ final class _ApxTabsNode: _ApxContainerNode {
     }
     // UNDOCUMENTED: a selection that no tab has leaves the one that is shown.
     if let s = t.selected, let i = t.items.firstIndex(where: { $0.tag == s }) { index = i }
-    side?.show(tree, pages: made, e, e.tabExtras)
+    side?.show(tree, found: t.items, pages: made, e, e.tabExtras)
     if order.isEmpty { return }
     if let side { if let t = side.tab(now.items[index].id), tabs.selectedTab !== t { tabs.selectedTab = t } }
     else if tabs.selectedIndex != index { tabs.selectedIndex = index }
