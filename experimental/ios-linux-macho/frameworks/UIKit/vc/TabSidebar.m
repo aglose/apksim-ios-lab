@@ -32,18 +32,18 @@
 - (UITab *)tab { return _request.tab; }
 - (UIAction *)action { return _request.action; }
 - (UICellConfigurationState *)configurationState { return [_state copy]; }
-- (BOOL)isHead {
+- (BOOL)_apxIsHead {
   UITab *t = _request.tab;
   return [t isKindOfClass:[UITabGroup class]] && (!t.parent || ((UITabGroup *)t).sidebarAppearance == UITabGroupSidebarAppearanceRootSection);
 }
 - (UIListContentConfiguration *)defaultContentConfiguration {
   UITab *t = _request.tab;
   UIAction *a = _request.action;
-  UIListContentConfiguration *c = self.isHead ? [UIListContentConfiguration sidebarHeaderConfiguration]
+  UIListContentConfiguration *c = self._apxIsHead ? [UIListContentConfiguration sidebarHeaderConfiguration]
                                   : t.subtitle.length ? [UIListContentConfiguration subtitleCellConfiguration] : [UIListContentConfiguration sidebarCellConfiguration];
   c.text = t ? t.title : a.title;
   c.secondaryText = t ? t.subtitle : nil;
-  if (!self.isHead) c.image = t ? t.image : a.image;
+  if (!self._apxIsHead) c.image = t ? t.image : a.image;
   if (a) c.textProperties.color = UIColor.tintColor;
   if (t && !t.enabled) c.textProperties.color = c.imageProperties.tintColor = UIColor.tertiaryLabelColor;
   return c;
@@ -71,17 +71,17 @@
   if ((self = [super init])) __apxOwner = owner, _hides = -1;
   return self;
 }
-- (void)changed { [__apxOwner _apxTabsChanged]; }
-- (void)setNavigationOverflowItems:(UIDeferredMenuElement *)items { _navigationOverflowItems = items, [self changed]; }
-- (void)setHeaderContentConfiguration:(id<UIContentConfiguration>)c { _headerContentConfiguration = [c copyWithZone:nil], [self changed]; }
-- (void)setFooterContentConfiguration:(id<UIContentConfiguration>)c { _footerContentConfiguration = [c copyWithZone:nil], [self changed]; }
+- (void)_apxChanged { [__apxOwner _apxTabsChanged]; }
+- (void)setNavigationOverflowItems:(UIDeferredMenuElement *)items { _navigationOverflowItems = items, [self _apxChanged]; }
+- (void)setHeaderContentConfiguration:(id<UIContentConfiguration>)c { _headerContentConfiguration = [c copyWithZone:nil], [self _apxChanged]; }
+- (void)setFooterContentConfiguration:(id<UIContentConfiguration>)c { _footerContentConfiguration = [c copyWithZone:nil], [self _apxChanged]; }
 - (void)setBottomBarView:(UIView *)view {
   if (view != _bottomBarView) [_bottomBarView removeFromSuperview];
-  _bottomBarView = view, [self changed];
+  _bottomBarView = view, [self _apxChanged];
 }
-- (void)set_apxBarItems:(NSArray<UIBarButtonItem *> *)items { __apxBarItems = [items copy], [self changed]; }
-- (void)setPreferredPlacement:(UITabBarControllerSidebarPlacement)placement { _preferredPlacement = placement, [self changed]; }
-- (void)setPreferredLayout:(UITabBarControllerSidebarLayout)layout { _preferredLayout = layout, [self changed]; }
+- (void)set_apxBarItems:(NSArray<UIBarButtonItem *> *)items { __apxBarItems = [items copy], [self _apxChanged]; }
+- (void)setPreferredPlacement:(UITabBarControllerSidebarPlacement)placement { _preferredPlacement = placement, [self _apxChanged]; }
+- (void)setPreferredLayout:(UITabBarControllerSidebarLayout)layout { _preferredLayout = layout, [self _apxChanged]; }
 - (BOOL)isAvailable { return [__apxOwner _apxCanHaveSide]; }
 - (BOOL)isHidden { return ![__apxOwner _apxShowsSide]; }
 - (void)setHidden:(BOOL)hidden { [__apxOwner _apxSetSideHidden:hidden animated:YES]; }
