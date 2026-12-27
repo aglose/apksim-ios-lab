@@ -77,6 +77,7 @@ static _Atomic int g_jpeg_last_quality = 0;
 static _Atomic uint32_t g_jpeg_last_first_px = 0;
 static _Atomic bool g_h264_works = true;   // false: a host without a video encoder
 static _Atomic int g_jpeg_delay_ms = 0;
+static pthread_mutex_t g_png_gate = PTHREAD_MUTEX_INITIALIZER;
 
 static void reset_encoder_stats(void) {
   atomic_store(&g_h264_opens, 0);
@@ -208,6 +209,8 @@ bool apksim_encode_png(const uint8_t *pixels,
   (void)bgra;
   (void)opaque;
   if (!pixels || !out_buf || width <= 0 || height <= 0 || stride < width * 4) return false;
+  pthread_mutex_lock(&g_png_gate);
+  pthread_mutex_unlock(&g_png_gate);
   static const uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
   size_t pre = (prefix_byte >= 0) ? 1u : 0u;
   size_t len = pre + sizeof(kPngSig) + 4u;
@@ -884,6 +887,9 @@ static void test_h264_refinements_still_viewport_pace_bitrate_key(void) {
   uint8_t *pix = (uint8_t *)malloc((size_t)w * (size_t)h * 4u);
   CHECK(pix != NULL);
   fill_solid(pix, w, h, 0x10, 0x20, 0x30, 0xff);
+  // The server drops a still if the writer hasn't dequeued the last refinement.
+  // Hold the PNG stub until the client has read both, regardless of thread order.
+  pthread_mutex_lock(&g_png_gate);
   apksim_server_push_frame(srv, pix, w, h, w * 4, true);
 
   // 1. Initial IDR keyframe (flag 1)
@@ -912,6 +918,7 @@ static void test_h264_refinements_still_viewport_pace_bitrate_key(void) {
   }
 
   // 3. Settled lossless PNG still (flag 2 + PNG magic)
+  pthread_mutex_unlock(&g_png_gate);
   WireFrame sf;
   CHECK(recv_wire_frame(fd, &sf, 2000));
   CHECK_EQ_INT(sf.header_w, w);
