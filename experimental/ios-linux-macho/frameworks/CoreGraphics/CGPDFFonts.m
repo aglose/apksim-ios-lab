@@ -195,7 +195,9 @@ typedef struct { double width; CGPathRef path; PDFStream *procedure; } Known;
   NSValue *id = [NSValue valueWithPointer:dict];
   ApxPDFFont *f = [dict->of->fonts objectForKey:id];
   if (f) return f;
+  PDFArena *was = ApxPDFUse(dict->of, NULL);
   f = [[[ApxPDFFont alloc] _initWith:dict] autorelease];
+  ApxPDFUse(dict->of, was);
   if (dict->of->fonts) [dict->of->fonts setObject:f forKey:id];
   return f;
 }

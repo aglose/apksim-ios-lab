@@ -2,23 +2,24 @@
 #import "CGPDFInternal.h"
 
 // The value for a name in a tree of them (7.9.6): `n` names and values by turns, or kids.
-static const PDFObject *in_tree(PDFDict *node, const PDFString *key, int depth) {
+static const PDFObject *in_tree(PDFDict *node, const PDFString *key, int depth, int *left) {
   static const PDFObject none = {.type = kCGPDFObjectTypeNull};
   PDFArray *names = ApxPDFArrayOf(ApxPDFGet(node, "Names")), *kids = ApxPDFArrayOf(ApxPDFGet(node, "Kids"));
   for (size_t i = 0; names && i + 1 < names->count; i += 2) {
     const PDFObject *n = ApxPDFAt(names, i);
     if (n->type == kCGPDFObjectTypeString && n->string->length == key->length && !memcmp(n->string->bytes, key->bytes, key->length)) return ApxPDFAt(names, i + 1);
   }
-  for (size_t i = 0; kids && depth < 32 && i < kids->count; i++) {
-    const PDFObject *found = in_tree(ApxPDFDictOf(ApxPDFAt(kids, i)), key, depth + 1);
+  for (size_t i = 0; kids && depth < 32 && i < kids->count && --*left > 0; i++) {
+    const PDFObject *found = in_tree(ApxPDFDictOf(ApxPDFAt(kids, i)), key, depth + 1, left);
     if (found->type != kCGPDFObjectTypeNull) return found;
   }
   return &none;
 }
 PDFArray *ApxPDFDestination(ApxCGPDFDocument *d, const PDFObject *to) {
   PDFDict *catalog = (PDFDict *)CGPDFDocumentGetCatalog((CGPDFDocumentRef)d);
+  int left = 20000;  // branches can lead back to one another
   if (to->type == kCGPDFObjectTypeName) to = ApxPDFGet(ApxPDFDictOf(ApxPDFGet(catalog, "Dests")), to->name);
-  else if (to->type == kCGPDFObjectTypeString) to = in_tree(ApxPDFDictOf(ApxPDFGet(ApxPDFDictOf(ApxPDFGet(catalog, "Names")), "Dests")), to->string, 0);
+  else if (to->type == kCGPDFObjectTypeString) to = in_tree(ApxPDFDictOf(ApxPDFGet(ApxPDFDictOf(ApxPDFGet(catalog, "Names")), "Dests")), to->string, 0, &left);
   if (to->type == kCGPDFObjectTypeDictionary) to = ApxPDFGet(to->dict, "D");
   return ApxPDFArrayOf(to);
 }
@@ -26,11 +27,7 @@ size_t ApxPDFPageNumber(ApxCGPDFDocument *d, const PDFObject *page) {
   size_t count = CGPDFDocumentGetNumberOfPages((CGPDFDocumentRef)d);
   if (page->type == kCGPDFObjectTypeInteger) return page->i >= 0 && (size_t)page->i < count ? (size_t)page->i + 1 : 0;  // from 0, of another file
   PDFDict *is = ApxPDFDictOf(page);
-  for (size_t n = 1; is && n <= count; n++) {
-    ApxCGPDFPage *p = (ApxCGPDFPage *)CGPDFDocumentGetPage((CGPDFDocumentRef)d, n);
-    if (p && p->dict == is) return n;
-  }
-  return 0;
+  return is && is->of == d ? is->page : 0;
 }
 static NSString *text(const PDFObject *o) {
   return o->type == kCGPDFObjectTypeString ? [(NSString *)CGPDFStringCopyTextString(o->string) autorelease] : nil;

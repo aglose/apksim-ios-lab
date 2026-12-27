@@ -2,6 +2,7 @@
 //   apksim-ios-linux CheckPDF.ipa -- render FILE.pdf OUT [SCALE] [PASSWORD]     OUT-1.ppm, OUT-2.ppm ...; what it is on standard output
 #import <ImageIO/ImageIO.h>
 #import <UIKit/UIKit.h>
+#include <sys/resource.h>
 #import "check.h"
 
 int failures, checks;
@@ -487,6 +488,127 @@ static void shared_forms(void) {
   CGPDFDocumentRelease(d);
 }
 
+// ---- Files that ask for more than they are: each is read to its end at once, and what is right in it is still drawn ----
+// A page of 100 by 100 with a red square drawn last at 80, 80. `resources` and `contents` of the page, and objects from 10 on.
+static CGPDFDocumentRef hostile_file(NSString *resources, NSString *contents, NSArray<NSString *> *objects) {
+  NSMutableString *s = [NSMutableString stringWithString:@"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"];
+  [s appendFormat:@"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << %@ >> /Contents 4 0 R >> endobj\n", resources];
+  contents = [contents stringByAppendingString:@"\nq 1 0 0 rg 80 80 20 20 re f Q"];
+  [s appendFormat:@"4 0 obj << /Length %zu >> stream\n%@\nendstream endobj\n", (size_t)contents.length, contents];
+  for (NSUInteger i = 0; i < objects.count; i++) [s appendFormat:@"%zu 0 obj %@ endobj\n", (size_t)i + 10, objects[i]];
+  [s appendString:@"trailer << /Root 1 0 R >>\n"];
+  return from_data([s dataUsingEncoding:NSISOLatin1StringEncoding]);
+}
+static CGContextRef hostile(const char *name, NSString *resources, NSString *contents, NSArray<NSString *> *objects) CF_RETURNS_RETAINED {
+  CFAbsoluteTime before = CFAbsoluteTimeGetCurrent();
+  CGPDFDocumentRef d = hostile_file(resources, contents, objects);
+  CGContextRef c = drawn(CGPDFDocumentGetPage(d, 1), 100, 100, 1);
+  double took = CFAbsoluteTimeGetCurrent() - before;
+  CHECK(took < 8, name, "took %g s", took);
+  CGPDFDocumentRelease(d);
+  return c;
+}
+#define HOSTILE(name, resources, contents, ...)                               \
+  do {                                                                        \
+    CGContextRef c_ = hostile(name, resources, contents, @[ __VA_ARGS__ ]);   \
+    PIXEL(at(c_, 90, 10), 255, 0, 0, 255, 1, name);                           \
+    CGContextRelease(c_);                                                     \
+  } while (0)
+static NSString *hexed(const uint8_t *p, size_t n) {
+  NSMutableString *s = [NSMutableString string];
+  for (size_t i = 0; i < n; i++) [s appendFormat:@"%02X", p[i]];
+  return s;
+}
+static NSString *picture(NSString *more, NSString *hex) {
+  return [NSString stringWithFormat:@"<< /Type /XObject /Subtype /Image /Width 32 /Height 32 /BitsPerComponent 1 /ColorSpace /DeviceGray %@ /Length %zu >> stream\n%@>\nendstream", more, (size_t)hex.length + 1, hex];
+}
+static void hostile_files(void) {
+  // Functions
+  HOSTILE("a table of 2^64 and some numbers", @"/ColorSpace << /S [/Separation /X /DeviceRGB 10 0 R] >>", @"/S cs 0.5 scn 0 0 10 10 re f",
+          @"<< /FunctionType 0 /Domain [0 1 0 1 0 1 0 1] /Range [0 1 0 1 0 1] /Size [65536 65536 65536 65536] /BitsPerSample 8 /Length 3 >> stream\nabc\nendstream");
+  HOSTILE("a function that has itself as its parts", @"/ColorSpace << /S [/Separation /X /DeviceRGB 10 0 R] >>", @"/S cs 0.5 scn 0 0 10 10 re f",
+          @"<< /FunctionType 3 /Domain [0 1] /Bounds [0.1 0.2 0.3] /Encode [0 1 0 1 0 1 0 1] /Functions [11 0 R 11 0 R 10 0 R 10 0 R] >>",
+          @"<< /FunctionType 3 /Domain [0 1] /Bounds [0.1 0.2 0.3] /Encode [0 1 0 1 0 1 0 1] /Functions [10 0 R 11 0 R 10 0 R 11 0 R] >>");
+  HOSTILE("a shading whose function wants four numbers", @"/Shading << /S << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 10 0] /Function 10 0 R >> >>", @"q 0 0 10 10 re W n /S sh Q",
+          @"<< /FunctionType 4 /Domain [0 1 0 1 0 1 0 1] /Range [0 1] /Length 17 >> stream\n{ pop pop pop }  \nendstream");
+  HOSTILE("a mesh with flags of 2000000000 bits", @"/Shading << /S 10 0 R >>", @"q 0 0 10 10 re W n /S sh Q",
+          @"<< /ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 2000000000 /Decode [0 1 0 1 0 1] /Length 40 >> stream\n0123456789012345678901234567890123456789\nendstream");
+  // Pictures
+  NSMutableString *nothing = [NSMutableString string];  // runs of 0 white and 0 black dots: 00110101 0000110111, four times to the nine bytes
+  for (int i = 0; i < 4000; i++) [nothing appendString:@"350DCD437350DCD437"];
+  HOSTILE("fax rows of runs without dots", @"/XObject << /P 10 0 R >>", @"q 10 0 0 10 0 0 cm /P Do Q",
+          picture(@"/Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K 0 /Columns 8 /Rows 2000000000 >>]", nothing));
+  HOSTILE("fax rows of -5", @"/XObject << /P 10 0 R >>", @"q 10 0 0 10 0 0 cm /P Do Q", picture(@"/Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns 65536 /Rows -5 >>]", @"FFFFFFFF"));
+  // JBIG2: a page, and a region whose first pixel that moves (at 100, 100) was not read yet
+  uint8_t segments[] = {0, 0, 0, 0, 0x30, 0, 1, 0, 0, 0, 19, 0, 0, 0, 32, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x26, 0, 1, 0, 0, 0, 34, 0, 0, 0, 32, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 100, 100, 0xFD, 0xFF, 2, 0xFE, 0xFE, 0xFE, 1, 2, 3, 4, 5, 6, 7, 8};
+  HOSTILE("a JBIG2 pixel by one that is not there yet", @"/XObject << /P 10 0 R >>", @"q 10 0 0 10 0 0 cm /P Do Q", picture(@"/Filter [/ASCIIHexDecode /JBIG2Decode]", hexed(segments, sizeof segments)));
+  HOSTILE("JBIG2 that shares itself", @"/XObject << /P 10 0 R >>", @"q 10 0 0 10 0 0 cm /P Do Q",
+          picture(@"/Filter [/ASCIIHexDecode /JBIG2Decode] /DecodeParms [null << /JBIG2Globals 10 0 R >>]", hexed(segments, sizeof segments)));
+  HOSTILE("rows of 1.2 GB before they are packed", @"/XObject << /P 10 0 R >>", @"q 10 0 0 10 0 0 cm /P Do Q",
+          picture(@"/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /Predictor 15 /Colors 64 /BitsPerComponent 16 /Columns 10000000 >>]", @"800B6050220D0C8501"));
+  // Objects
+  NSMutableArray *chain = [NSMutableArray array];
+  for (int i = 0; i < 20000; i++) [chain addObject:[NSString stringWithFormat:@"<< /Length %d 0 R >> stream\n0 1 0 rg 0 0 10 10 re f\nendstream", i + 11]];
+  CGContextRef c = hostile("lengths in streams with lengths in streams", @"/XObject << /A 10 0 R >>", @"/A Do", chain);
+  PIXEL(at(c, 90, 10), 255, 0, 0, 255, 1, "after streams with lengths in streams");
+  CGContextRelease(c);
+  NSMutableString *cycle = [NSMutableString stringWithString:@"%PDF-1.5\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n"];
+  size_t one = cycle.length, two;
+  NSString *(^table)(size_t) = ^(size_t other) { return [NSString stringWithFormat:@"xref\n0 1\n0000000000 65535 f \ntrailer << /Root 1 0 R /Size 4 /XRefStm %08zu >>\n", other]; };
+  two = one + table(0).length;
+  [cycle appendFormat:@"%@%@startxref\n%zu\n%%%%EOF\n", table(two), table(one), one];
+  CGPDFDocumentRef d = from_data([cycle dataUsingEncoding:NSASCIIStringEncoding]);
+  NEAR(CGPDFDocumentGetNumberOfPages(d), 1, 0, "tables that are beside each other");
+  CGPDFDocumentRelease(d);
+  NSMutableString *open = [NSMutableString stringWithString:@"%PDF-1.4\n"];
+  for (int i = 10; i < 30000; i++) [open appendFormat:@"%d 0 obj [ (((( \n", i];
+  [open appendString:@"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n"];
+  CFAbsoluteTime before = CFAbsoluteTimeGetCurrent();
+  d = from_data([open dataUsingEncoding:NSASCIIStringEncoding]);
+  NEAR(CGPDFDocumentGetNumberOfPages(d), 1, 0, "a file whose objects do not end");
+  CHECK(CFAbsoluteTimeGetCurrent() - before < 4, "a file whose objects do not end", "took %g s", CFAbsoluteTimeGetCurrent() - before);
+  CGPDFDocumentRelease(d);
+  // What shows itself, many times over
+  NSMutableArray *forms = [NSMutableArray array];
+  for (int i = 0; i < 23; i++) [forms addObject:[NSString stringWithFormat:@"<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /XObject << /A %d 0 R >> >> /Length 23 >> stream\n/A Do /A Do /A Do /A Do\nendstream", i + 11]];
+  c = hostile("forms that show the next four times", @"/XObject << /A 10 0 R >>", @"0 1 0 rg 0 0 50 50 re f /A Do", forms);  // which is not drawn to its end
+  PIXEL(at(c, 25, 75), 0, 255, 0, 255, 1, "what is before forms that show the next four times");
+  CGContextRelease(c);
+  HOSTILE("layers that are said by themselves", @"/Properties << /L 10 0 R >>", @"/OC /L BDC 0 0 10 10 re f EMC", @"<< /Type /OCMD /VE 11 0 R >>", @"[/And 11 0 R 11 0 R 12 0 R 10 0 R 11 0 R]", @"[/Or 11 0 R 11 0 R 12 0 R 10 0 R]");
+  HOSTILE("tiles that are far away", @"/Pattern << /T 10 0 R >>", @"/Pattern cs /T scn 0 0 10 10 re f",
+          @"<< /PatternType 1 /PaintType 1 /TilingType 1 /XStep 1 /YStep 1 /BBox [90071992547409930 90071992547409930 90071992547409950 90071992547409950] /Resources << >> /Length 0 >> stream\n\nendstream");
+  // The mask of a picture is instead of the page's: here all is hidden but the picture, which shows itself whole
+  c = hostile("a picture's own mask", @"/ExtGState << /M << /SMask << /S /Luminosity /G 10 0 R >> >> >> /XObject << /P 11 0 R >>", @"q /M gs 0 1 0 rg 0 0 40 40 re f 20 0 0 20 40 40 cm /P Do Q",
+              @[@"<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /CS /DeviceGray >> /Length 19 >> stream\n0 g 0 0 100 100 re f\nendstream",
+                @"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 12 0 R /Filter /ASCIIHexDecode /Length 7 >> stream\n0000FF>\nendstream",
+                @"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /ASCIIHexDecode /Length 3 >> stream\nFF>\nendstream"]);
+  PIXEL(at(c, 50, 50), 0, 0, 255, 255, 1, "a picture with its own mask");
+  PIXEL(at(c, 20, 80), 255, 255, 255, 255, 1, "beside it, by the page's mask");
+  CGContextRelease(c);
+  // A page can be drawn at every frame: that takes no more memory each time
+  d = sample(@"plain");
+  struct rusage first, last;
+  for (int i = 0; i < 400; i++) @autoreleasepool {
+    if (i == 100) getrusage(RUSAGE_SELF, &first);
+    CGContextRelease(drawn(CGPDFDocumentGetPage(d, 1), 20, 20, .1));
+  }
+  getrusage(RUSAGE_SELF, &last);
+  CHECK(last.ru_maxrss - first.ru_maxrss < 3 << 20, "a page that is drawn 300 times more", "%ld bytes more", (long)(last.ru_maxrss - first.ru_maxrss));
+  CGPDFDocumentRelease(d);
+  // Without a page a password counts too
+  NSMutableData *data = [NSMutableData data];
+  CGDataConsumerRef to = CGDataConsumerCreateWithCFData((__bridge CFMutableDataRef)data);
+  c = CGPDFContextCreate(to, NULL, (__bridge CFDictionaryRef)@{(id)kCGPDFContextOwnerPassword: @"o", (id)kCGPDFContextUserPassword: @"u"});
+  CGContextFillRect(c, CGRectMake(0, 0, 10, 10));
+  CGPDFContextClose(c);
+  CGContextRelease(c);
+  CGDataConsumerRelease(to);
+  d = from_data(data);
+  CHECK(!data.length || (CGPDFDocumentIsEncrypted(d) && !CGPDFDocumentIsUnlocked(d)), "a file with a password and no page", "is open to all");
+  CGPDFDocumentRelease(d);
+}
+
 // ImageIO takes a page for a picture
 static void as_images(void) {
   CGImageSourceRef s = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSBundle.mainBundle URLForResource:@"plain" withExtension:@"pdf"], NULL);
@@ -538,7 +660,7 @@ static void as_images(void) {
   v.accessibilityLabel = @"Page";
   [self.window.rootViewController.view addSubview:v];
   [self.window makeKeyAndVisible];
-  void (*const all[])(void) = {page_one, same_as_plain, codecs, objects, scanner, written, finished, shared_forms, as_images};
+  void (*const all[])(void) = {page_one, same_as_plain, codecs, objects, scanner, written, finished, shared_forms, hostile_files, as_images};
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) @autoreleasepool { all[i](); }
   printf("CheckPDF: %d checks, %d failed\n", checks, failures);
   fflush(stdout);

@@ -120,7 +120,12 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
   CGPDFDocumentRef made = CGPDFDocumentCreateWithProvider(from);
   CGDataProviderRelease(from);
   ApxCGPDFDocument *d = (ApxCGPDFDocument *)made;
-  if (!d || CGPDFDocumentGetNumberOfPages(made) != [pages count]) { CGPDFDocumentRelease(made); return file; }
+  // Of cairo there can be one more, for what is drawn after the last page or if there is none
+  if (!d || CGPDFDocumentGetNumberOfPages(made) < [pages count]) {
+    apx_gap("CGPDFContextClose: a file that cannot be read again, so it lacks what the app has said beside the pages");
+    CGPDFDocumentRelease(made);
+    return [whole objectForKey:@"owner"] ? nil : file;  // never one without the password that it is to have
+  }
   uint8_t digest[16];
   CC_MD5([file bytes], (CC_LONG)[file length], digest);
   PDFLock lock = {0};

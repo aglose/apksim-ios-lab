@@ -2,6 +2,7 @@
 #import "CGPDFInternal.h"
 #include <stdlib.h>
 #include <string.h>
+#define MOST_BYTES ((size_t)512 << 20)
 
 typedef struct { const uint8_t *p; size_t n, at; } Bits;  // `at` in bits
 static uint32_t peek(const Bits *b, int count) {
@@ -57,7 +58,7 @@ static int run_of(Bits *b, bool black, int16_t *const tables[2]) {
     if (!is && !(black ? v >> 3 == 0x37 : v >> 5 == 0x35)) return -1;
     int run = is >= 2000 ? LONG[is - 2000].run : is >= 1000 ? (is - 1000) * 64 : is;
     b->at += (size_t)(is >= 2000 ? LONG[is - 2000].length : length_of(runs, n, run));
-    all += run;
+    all = MIN(all + run, 1 << 20);
     if (run < 64) return all;
   }
 }
@@ -65,7 +66,7 @@ typedef struct { int k, columns, rows, most; bool blackIs1, aligned; } How;
 static NSData *rows_of(const uint8_t *p, size_t n, How how, size_t *used);
 NSData *ApxPDFFax(const uint8_t *p, size_t n, PDFDict *how, PDFDict *image) {
   int k = (int)ApxPDFNumber(ApxPDFGet(how, "K"), 0), columns = (int)ApxPDFNumber(ApxPDFGet(how, "Columns"), 1728);
-  int rows = (int)ApxPDFNumber(ApxPDFGet(how, "Rows"), 0), most = rows ?: (int)ApxPDFNumber(ApxPDFGetEither(image, "Height", "H"), 0);
+  int rows = (int)MIN(MAX(ApxPDFNumber(ApxPDFGet(how, "Rows"), 0), 0), 1 << 20), most = rows ?: (int)ApxPDFNumber(ApxPDFGetEither(image, "Height", "H"), 0);
   const PDFObject *black = ApxPDFGet(how, "BlackIs1"), *align = ApxPDFGet(how, "EncodedByteAlign");
   bool blackIs1 = black->type == kCGPDFObjectTypeBoolean && black->b, aligned = align->type == kCGPDFObjectTypeBoolean && align->b;
   if (columns < 1 || columns > 65536) return nil;
@@ -86,7 +87,7 @@ static NSData *rows_of(const uint8_t *p, size_t n, How how, size_t *used) {
   for (int i = 0; i < 4; i++) above[i] = columns;
   uint8_t *line = malloc(row);
   Bits b = {p, n, 0};
-  for (int y = 0; y < most && b.at < n * 8; y++) {
+  for (int y = 0; y < most && b.at < n * 8 && [out length] < MOST_BYTES; y++) {
     int count = 0, a0 = -1;  // before the first dot, as the standard has it
     bool isBlack = false, flat = k == 0, bad = false;
     if (k >= 0) {
@@ -111,6 +112,7 @@ static NSData *rows_of(const uint8_t *p, size_t n, How how, size_t *used) {
         a0 = MIN(MAX(a0, 0) + run, columns);
         now[count++] = a0;
         isBlack = !isBlack;
+        if (count > columns) break;  // runs of no dots
         continue;
       }
       // b1: the first change above, beyond a0, to the colour other than ours
@@ -154,7 +156,7 @@ static NSData *rows_of(const uint8_t *p, size_t n, How how, size_t *used) {
     now = t;
   }
   if (used) *used = MIN((b.at + (peek(&b, 24) == 0x001001 ? 24 : 0) + 7) / 8, n);  // with the mark of the end, if there is one
-  if (rows) while ([out length] < (size_t)rows * row) { memset(line, blackIs1 ? 0 : 255, row); [out appendBytes:line length:row]; }
+  if (rows) while ([out length] < MIN((size_t)rows * row, MOST_BYTES)) { memset(line, blackIs1 ? 0 : 255, row); [out appendBytes:line length:row]; }
   free(line);
   free(above);
   free(now);

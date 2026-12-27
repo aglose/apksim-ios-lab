@@ -13,9 +13,8 @@ enum { MOST_COLORS = 64, DEEPEST_FORM = 24, MOST_OPERANDS = 512, MOST_TILES = 20
 // ---- Functions (7.10) ----
 typedef struct Function { int type, inputs, outputs; double domain[64], range[2 * MOST_COLORS], *numbers; size_t count; int size[8]; double encode[16], decode[2 * MOST_COLORS], n; struct Function **parts; int partCount; char **words; } Function;
 static size_t numbers_at(PDFDict *d, const char *key, double *out, size_t most) { return ApxPDFNumbers(ApxPDFArrayOf(ApxPDFGet(d, key)), out, most); }
-static Function *function_of(ApxCGPDFDocument *d, const PDFObject *o, int depth) {
-  PDFDict *dict = ApxPDFDictOf(o);
-  if (!dict || depth > 8) return NULL;
+static Function *function_of(ApxCGPDFDocument *d, const PDFObject *o, int depth);
+static Function *new_function(ApxCGPDFDocument *d, const PDFObject *o, PDFDict *dict, int depth) {
   Function *f = ApxPDFMake(d, sizeof *f);
   f->type = (int)ApxPDFNumber(ApxPDFGet(dict, "FunctionType"), -1);
   f->inputs = (int)(numbers_at(dict, "Domain", f->domain, 64) / 2);
@@ -27,8 +26,9 @@ static Function *function_of(ApxCGPDFDocument *d, const PDFObject *o, int depth)
     if (!s || !f->outputs || f->inputs > 4 || (int)numbers_at(dict, "Size", size, 8) < f->inputs || bits < 1 || bits > 32) return NULL;
     size_t all = (size_t)f->outputs;
     for (int i = 0; i < f->inputs; i++) {
+      if (!(size[i] >= 1 && size[i] <= (double)((1 << 24) / all))) return NULL;
+      all *= (size_t)size[i];
       f->size[i] = (int)size[i];
-      if (size[i] < 1 || (all *= (size_t)size[i]) > 1 << 24) return NULL;
       f->encode[i * 2] = 0, f->encode[i * 2 + 1] = size[i] - 1;
     }
     numbers_at(dict, "Encode", f->encode, 16);
@@ -47,19 +47,23 @@ static Function *function_of(ApxCGPDFDocument *d, const PDFObject *o, int depth)
   } else if (f->type == 2) {
     double c[2][32] = {{0}, {1}};
     size_t a = numbers_at(dict, "C0", c[0], 32), b = numbers_at(dict, "C1", c[1], 32);
+    if (f->inputs != 1) return NULL;
     f->outputs = (int)MAX(MAX(a, b), 1);
     f->numbers = ApxPDFMake(d, 64 * sizeof(double));
     memcpy(f->numbers, c, sizeof c);
     f->n = ApxPDFNumber(ApxPDFGet(dict, "N"), 1);
   } else if (f->type == 3) {
     PDFArray *a = ApxPDFArrayOf(ApxPDFGet(dict, "Functions"));
-    if (!a || !a->count || a->count > 512) return NULL;
+    if (!a || !a->count || a->count > 512 || f->inputs != 1) return NULL;
     f->partCount = (int)a->count;
     f->parts = ApxPDFMake(d, a->count * sizeof *f->parts);
     f->numbers = ApxPDFMake(d, a->count * 3 * sizeof(double));  // bounds, and then how each is encoded
     numbers_at(dict, "Bounds", f->numbers, a->count - 1);
     numbers_at(dict, "Encode", f->numbers + a->count, a->count * 2);
-    for (size_t i = 0; i < a->count; i++) if (!(f->parts[i] = function_of(d, ApxPDFAt(a, i), depth + 1))) return NULL;
+    for (size_t i = 0; i < a->count; i++) {
+      f->parts[i] = function_of(d, ApxPDFAt(a, i), depth + 1);
+      if (!f->parts[i] || f->parts[i]->inputs != 1 || f->parts[i]->outputs != f->parts[0]->outputs) return NULL;
+    }
     f->outputs = f->parts[0]->outputs;
   } else if (f->type == 4) {
     PDFStream *s = ApxPDFStreamOf(o);
@@ -79,6 +83,18 @@ static Function *function_of(ApxCGPDFDocument *d, const PDFObject *o, int depth)
     return NULL;
   }
   return f->outputs > MOST_COLORS ? NULL : f;
+}
+static Function *function_of(ApxCGPDFDocument *d, const PDFObject *o, int depth) {
+  static Function none;
+  static const char what[] = "function";
+  PDFDict *dict = ApxPDFDictOf(o);
+  if (!dict || depth > 8) return NULL;
+  Function *f = ApxPDFKnown(d, dict, what);
+  if (!f) {
+    ApxPDFKeep(d, dict, what, &none);  // also for one that has itself as a part
+    if ((f = new_function(d, o, dict, depth))) ApxPDFKeep(d, dict, what, f);
+  }
+  return f == &none ? NULL : f;
 }
 static size_t end_of(const Function *f, size_t at) {  // of the braces that begin there
   int depth = 0;
@@ -186,7 +202,7 @@ static void evaluate(const Function *f, const double *in, double *out) {
 }
 
 // ---- Colours (8.6) ----
-typedef struct Space { enum { GRAY = 1, RGB = 3, CMYK = 4, LAB = 5, CALIBRATED, INDEXED, TINT, PATTERN } kind; int n; struct Space *base; NSData *table; int high; Function *tint[32]; int tints; double white[3], range[4], gamma[3], matrix[9]; bool isNone; } Space;
+typedef struct Space { enum { GRAY = 1, RGB = 3, CMYK = 4, LAB = 5, CALIBRATED, INDEXED, TINT, PATTERN } kind; int n; struct Space *base; const uint8_t *table; size_t length; int high; Function *tint[32]; int tints; double white[3], range[4], gamma[3], matrix[9]; bool isNone; } Space;
 static Space GRAYS = {.kind = GRAY, .n = 1}, RGBS = {.kind = RGB, .n = 3}, CMYKS = {.kind = CMYK, .n = 4}, PATTERNS = {.kind = PATTERN};
 static Space *space_of(ApxCGPDFDocument *d, PDFDict *resources, const PDFObject *o, int depth) {
   const char *name = ApxPDFNameOf(o);
@@ -211,7 +227,10 @@ static Space *space_of(ApxCGPDFDocument *d, PDFDict *resources, const PDFObject 
     return n == 1 ? &GRAYS : n == 4 ? &CMYKS : &RGBS;
   }
   if (a->count == 1) return space_of(d, resources, ApxPDFAt(a, 0), depth + 1);
-  Space *s = ApxPDFMake(d, sizeof *s);
+  Space *s = ApxPDFKnown(d, a, resources);
+  if (s) return s;
+  ApxPDFKeep(d, a, resources, &GRAYS);
+  s = ApxPDFMake(d, sizeof *s);
   if (!strcmp(kind, "Lab")) {
     s->kind = LAB, s->n = 3;
     s->range[0] = s->range[2] = -100, s->range[1] = s->range[3] = 100;
@@ -220,7 +239,7 @@ static Space *space_of(ApxCGPDFDocument *d, PDFDict *resources, const PDFObject 
   } else if (!strcmp(kind, "CalGray") || !strcmp(kind, "CalRGB")) {
     PDFDict *how = ApxPDFDictOf(second);
     s->kind = CALIBRATED, s->n = kind[3] == 'G' ? 1 : 3;
-    if (numbers_at(how, "WhitePoint", s->white, 3) != 3 || s->white[0] <= 0 || s->white[1] <= 0 || s->white[2] <= 0) return s->n == 1 ? &GRAYS : &RGBS;
+    if (numbers_at(how, "WhitePoint", s->white, 3) != 3 || s->white[0] <= 0 || s->white[1] <= 0 || s->white[2] <= 0) { ApxPDFKeep(d, a, resources, s = s->n == 1 ? &GRAYS : &RGBS); return s; }
     s->gamma[0] = ApxPDFNumber(ApxPDFGet(how, "Gamma"), 1);
     if (s->n == 3 && numbers_at(how, "Gamma", s->gamma, 3) != 3) s->gamma[0] = s->gamma[1] = s->gamma[2] = 1;
     if (numbers_at(how, "Matrix", s->matrix, 9) != 9) memcpy(s->matrix, (double[9]){1, 0, 0, 0, 1, 0, 0, 0, 1}, sizeof s->matrix);
@@ -232,8 +251,7 @@ static Space *space_of(ApxCGPDFDocument *d, PDFDict *resources, const PDFObject 
     NSData *table = t->type == kCGPDFObjectTypeStream ? ApxPDFData(t->stream, NULL) : t->type == kCGPDFObjectTypeString ? [NSData dataWithBytes:t->string->bytes length:t->string->length] : nil;
     uint8_t *kept = ApxPDFMake(d, [table length] + 1);
     if ([table length]) memcpy(kept, [table bytes], [table length]);
-    s->table = [NSData dataWithBytesNoCopy:kept length:[table length] freeWhenDone:NO];
-    [d->streams setObject:s->table forKey:[NSValue valueWithPointer:s]];  // for as long as the document
+    s->table = kept, s->length = [table length];
   } else if (!strcmp(kind, "Separation") || !strcmp(kind, "DeviceN")) {
     PDFArray *names = ApxPDFArrayOf(second);
     s->kind = TINT, s->n = names ? (int)MIN(names->count, 32) : 1;
@@ -248,6 +266,7 @@ static Space *space_of(ApxCGPDFDocument *d, PDFDict *resources, const PDFObject 
   } else {
     return &GRAYS;
   }
+  ApxPDFKeep(d, a, resources, s);
   return s;
 }
 static void first_color(const Space *s, double c[32]) {
@@ -281,8 +300,8 @@ static void rgb_of(const Space *s, const double *c, double out[3]) {
     case INDEXED: {
       double v[32] = {0};
       size_t at = (size_t)inside(floor(c[0] + 0.5), 0, s->high) * (size_t)s->base->n;
-      const uint8_t *t = [s->table bytes];
-      for (int i = 0; i < s->base->n && at + (size_t)i < [s->table length]; i++) v[i] = t[at + (size_t)i] / 255.0;
+      const uint8_t *t = s->table;
+      for (int i = 0; i < s->base->n && at + (size_t)i < s->length; i++) v[i] = t[at + (size_t)i] / 255.0;
       if (s->base->kind == LAB) v[0] *= 100, v[1] = s->base->range[0] + v[1] * (s->base->range[1] - s->base->range[0]), v[2] = s->base->range[2] + v[2] * (s->base->range[3] - s->base->range[2]);
       rgb_of(s->base, v, out);
       break;
@@ -307,10 +326,22 @@ typedef struct State {
   ApxPDFFont *font;  // the document's
   double size, spacing, wordSpacing, scale, leading, rise;
   int mode;
-  CGImageRef mask;  // a soft one, over that part of the bitmap; the pool has it
+  CGImageRef mask;  // a soft one, over that part of the bitmap
   CGRect masked;
 } State;
+// What all of one drawing may take, for a few forms that show one another make millions; and the masks that were made last.
+typedef struct {
+  int runs;
+  int64_t steps;
+  struct { PDFDict *of, *resources; CGAffineTransform m; CGRect area; CGImageRef image; } masks[4];
+  int next;
+  struct { PDFStream *of; PDFDict *resources; bool asMask, smooth; CGImageRef image; size_t size; } pictures[8];  // as many forms show one again
+  int nextPicture;
+  size_t pictureBytes;
+} Work;
+#define WORK {.runs = 1 << 18, .steps = 1 << 25}
 typedef struct Sheet {
+  Work *work;
   ApxCGPDFDocument *of;
   CGContextRef c;
   PDFDict *resources;
@@ -332,9 +363,20 @@ static void set_color(Sheet *t, Paint *p, bool stroke) {
   double a = p->space->isNone ? 0 : stroke ? t->s->strokeAlpha : t->s->fillAlpha;
   (stroke ? CGContextSetRGBStrokeColor : CGContextSetRGBFillColor)(t->c, rgb[0], rgb[1], rgb[2], a);
 }
+static void set_mask(State *s, CGImageRef mask) {
+  CGImageRetain(mask);
+  CGImageRelease(s->mask);
+  s->mask = mask;
+}
+static State copy_of(const State *s) {  // whose mask is to be set to NULL in the end
+  State own = *s;
+  own.under = NULL;
+  CGImageRetain(own.mask);
+  return own;
+}
 static void push(Sheet *t) {
   State *s = malloc(sizeof *s);
-  *s = *t->s;
+  *s = copy_of(t->s);
   s->under = t->s;
   t->s = s;
   CGContextSaveGState(t->c);
@@ -343,6 +385,7 @@ static void pop(Sheet *t) {
   State *s = t->s;
   if (!s->under) return;
   t->s = s->under;
+  set_mask(s, NULL);
   free(s);
   CGContextRestoreGState(t->c);
 }
@@ -434,7 +477,7 @@ static void draw_mesh(Sheet *t, PDFStream *s, int type, const Tones *tones) {
   double decode[68] = {0};
   int n = tones->count ? 1 : tones->space->n, place = (int)ApxPDFNumber(ApxPDFGet(s->dict, "BitsPerCoordinate"), 0), color = (int)ApxPDFNumber(ApxPDFGet(s->dict, "BitsPerComponent"), 0);
   int flag = (int)ApxPDFNumber(ApxPDFGet(s->dict, "BitsPerFlag"), 0), row = (int)ApxPDFNumber(ApxPDFGet(s->dict, "VerticesPerRow"), 0);
-  if (place < 1 || place > 32 || color < 1 || color > 16 || n > 32 || (int)numbers_at(s->dict, "Decode", decode, 68) < 4 + 2 * n) return;
+  if (place < 1 || place > 32 || color < 1 || color > 16 || flag < 0 || flag > 32 || (!flag && type != 5) || n > 32 || (int)numbers_at(s->dict, "Decode", decode, 68) < 4 + 2 * n) return;
   cairo_t *cr = ApxCGContextGetCairo(t->c);
   bool swapped = ((ApxCGContext *)t->c)->swapped;
   double alpha = t->s->fillAlpha;
@@ -444,7 +487,8 @@ static void draw_mesh(Sheet *t, PDFStream *s, int type, const Tones *tones) {
   if (type == 4 || type == 5) {
     typedef struct { CGPoint p; double c[32]; } Corner;
     size_t each = (size_t)(type == 4 ? flag : 0) + 2 * (size_t)place + (size_t)(n * color), most = b.n * 8 / MAX((each + 7) / 8 * 8, 1);
-    Corner *v = calloc(MAX(most, 3), sizeof *v);
+    most = MIN(most, 1 << 21);
+    Corner *v = type == 5 ? calloc(most + 3, sizeof *v) : NULL;
     size_t count = 0;
     Corner tri[3] = {{{0}}};
     int have = 0;
@@ -454,8 +498,8 @@ static void draw_mesh(Sheet *t, PDFStream *s, int type, const Tones *tones) {
       k.p = POINT();
       COLOR(k.c);
       b.at = (b.at + 7) & ~(size_t)7;
-      v[count++] = k;
-      if (type == 5) continue;
+      count++;
+      if (type == 5) { v[count - 1] = k; continue; }
       if (have == 3 && f) { if (f == 1) tri[0] = tri[1]; tri[1] = tri[2]; tri[2] = k; }
       else { if (have == 3) have = 0; tri[have++] = k; }
       if (have < 3) continue;
@@ -516,7 +560,9 @@ static void draw_shading(Sheet *t, const PDFObject *o, bool isPattern) {
   const PDFObject *f = ApxPDFGet(d, "Function");
   PDFArray *all = ApxPDFArrayOf(f);
   for (size_t i = 0; i < (all ? MIN(all->count, 32) : f->type != kCGPDFObjectTypeNull); i++) {
-    if (!(tones.f[tones.count++] = function_of(t->of, all ? ApxPDFAt(all, i) : f, 0))) return;
+    Function *one = function_of(t->of, all ? ApxPDFAt(all, i) : f, 0);
+    if (!one || one->inputs != (type == 1 ? 2 : 1)) return;
+    tones.f[tones.count++] = one;
   }
   CGContextSaveGState(t->c);
   double background[32], rgb[3];
@@ -582,7 +628,7 @@ static void draw_tiles(Sheet *t, PDFStream *s, const Paint *paint) {
   CGRect area = CGContextGetClipBoundingBox(t->c);
   double x0 = floor((CGRectGetMinX(area) - CGRectGetMaxX(box)) / x), x1 = ceil((CGRectGetMaxX(area) - CGRectGetMinX(box)) / x);
   double y0 = floor((CGRectGetMinY(area) - CGRectGetMaxY(box)) / y), y1 = ceil((CGRectGetMaxY(area) - CGRectGetMinY(box)) / y);
-  if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= MOST_TILES)) { apx_gap("CGPDFDocument: a pattern with more than 20000 tiles"); return; }
+  if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= MOST_TILES && fabs(x0) < 1e9 && fabs(y0) < 1e9)) { apx_gap("CGPDFDocument: a pattern with more than 20000 tiles"); return; }
   NSData *content = ApxPDFData(s, NULL);
   bool own = ApxPDFNumber(ApxPDFGet(s->dict, "PaintType"), 1) == 1;
   State state = {.fill = {.space = &GRAYS}, .stroke = {.space = &GRAYS}, .fillAlpha = own ? t->s->fillAlpha : t->s->fillAlpha, .strokeAlpha = t->s->fillAlpha, .width = 1, .scale = 1};
@@ -591,19 +637,20 @@ static void draw_tiles(Sheet *t, PDFStream *s, const Paint *paint) {
     memcpy(state.fill.c, paint->c, sizeof paint->c);
     memcpy(state.stroke.c, paint->c, sizeof paint->c);
   }
-  for (double j = y0; j <= y1; j++)
-    for (double i = x0; i <= x1; i++) {
+  for (int j = (int)y0; j <= (int)y1; j++)
+    for (int i = (int)x0; i <= (int)x1; i++) {
       if (!CGRectIntersectsRect(CGRectOffset(box, i * x, j * y), area)) continue;
       CGContextSaveGState(t->c);
       CGContextTranslateCTM(t->c, i * x, j * y);
       CGContextClipToRect(t->c, box);
       State first = state;
-      Sheet tile = {.of = t->of, .c = t->c, .resources = ApxPDFDictOf(ApxPDFGet(s->dict, "Resources")) ?: t->resources, .s = &first, .depth = t->depth + 1, .isUncolored = !own};
+      Sheet tile = {.work = t->work, .of = t->of, .c = t->c, .resources = ApxPDFDictOf(ApxPDFGet(s->dict, "Resources")) ?: t->resources, .s = &first, .depth = t->depth + 1, .isUncolored = !own};
       tile.base = CGContextGetCTM(t->c);
       set_color(&tile, &first.fill, false);
       set_color(&tile, &first.stroke, true);
       CGContextSetLineWidth(t->c, 1);
       run(&tile, content);
+      set_mask(&first, NULL);
       CGContextRestoreGState(t->c);
     }
 }
@@ -706,7 +753,7 @@ static bool matte_of(Space *space, PDFDict *d, double rgb[3]) {
   for (int j = 0; j < 3; j++) rgb[j] *= 255;
   return true;
 }
-static CGImageRef image_of(Sheet *t, PDFStream *s, bool asMask, bool smooth) {
+static CGImageRef new_image(Sheet *t, PDFStream *s, bool asMask, bool smooth) {
   PDFDict *d = s->dict;
   smooth |= is_true(ApxPDFGetEither(d, "Interpolate", "I"));
   double w = ApxPDFNumber(ApxPDFGetEither(d, "Width", "W"), 0), h = ApxPDFNumber(ApxPDFGetEither(d, "Height", "H"), 0);
@@ -742,6 +789,8 @@ static CGImageRef image_of(Sheet *t, PDFStream *s, bool asMask, bool smooth) {
   }
   if (w < 1 || h < 1 || !width || !height || width > 1 << 20 || height > 1 << 20 || width * height > MOST_DOTS || (bpc != 1 && bpc != 2 && bpc != 4 && bpc != 8 && bpc != 16) || !n) return NULL;
   size_t row = (width * n * bpc + 7) / 8;
+  if (row > MOST_DOTS * 2 / height) return NULL;
+  t->work->steps -= (int64_t)(width * height / 64);
   if ([data length] < row * height) {  // cut off: the rest is white or 0
     NSMutableData *more = [NSMutableData dataWithData:data];
     [more setLength:row * height];
@@ -775,6 +824,7 @@ static CGImageRef image_of(Sheet *t, PDFStream *s, bool asMask, bool smooth) {
   }
   bool hasKeys = keys && !asMask && ApxPDFNumbers(keys, key, 64) >= n * 2;
   uint8_t *px = malloc(width * height * 4), known[256][3];
+  if (!px) return NULL;
   bool one = n == 1 && bpc <= 8;
   for (int v = 0; one && v <= (int)top; v++) {
     double c = low[0] + v * by[0], rgb[3];
@@ -824,6 +874,29 @@ static CGImageRef image_of(Sheet *t, PDFStream *s, bool asMask, bool smooth) {
   CGColorSpaceRelease(rgb);
   return i;
 }
+static void forget_picture(Work *w, int k) {
+  CGImageRelease(w->pictures[k].image);
+  w->pictureBytes -= w->pictures[k].size;
+  memset(&w->pictures[k], 0, sizeof w->pictures[k]);
+}
+static CGImageRef image_of(Sheet *t, PDFStream *s, bool asMask, bool smooth) {
+  Work *w = t->work;
+  for (int k = 0; k < 8; k++)
+    if (w->pictures[k].of == s && w->pictures[k].resources == t->resources && w->pictures[k].asMask == asMask && w->pictures[k].smooth == smooth) return CGImageRetain(w->pictures[k].image);
+  // What it will take is let go of first
+  double size = ApxPDFNumber(ApxPDFGetEither(s->dict, "Width", "W"), 0) * ApxPDFNumber(ApxPDFGetEither(s->dict, "Height", "H"), 0) * 4;
+  const size_t most = (size_t)640 << 20;
+  bool kept = size > 0 && size <= (double)most;
+  for (int i = 0; kept && i < 8 && w->pictureBytes + (size_t)size > most; i++) forget_picture(w, (w->nextPicture + i) & 7);
+  CGImageRef i = new_image(t, s, asMask, smooth);
+  if (!i || !kept) return i;
+  int k = w->nextPicture++ & 7;
+  forget_picture(w, k);
+  w->pictures[k].of = s, w->pictures[k].resources = t->resources, w->pictures[k].asMask = asMask, w->pictures[k].smooth = smooth;
+  w->pictures[k].image = CGImageRetain(i);
+  w->pictureBytes += w->pictures[k].size = (size_t)size;
+  return i;
+}
 static void show_image(Sheet *t, PDFStream *s) {
   if (t->hidden || t->each) return;
   // 8.9.5.3: pixels larger than those of the page stay squares; smaller ones are always blended
@@ -833,10 +906,10 @@ static void show_image(Sheet *t, PDFStream *s) {
   CGImageRef i = image_of(t, s, false, BLENDED(s));
   if (!i) return;
   const CGRect unit = CGRectMake(0, 0, 1, 1);
-  bool masked = begin_mask(t);
+  PDFStream *soft = ApxPDFStreamOf(ApxPDFGet(s->dict, "SMask")), *hard = ApxPDFStreamOf(ApxPDFGet(s->dict, "Mask"));
+  bool masked = !soft && begin_mask(t);  // table 89: its own mask is instead of that of the page
   CGContextSaveGState(t->c);
   if (!CGImageGetShouldInterpolate(i)) CGContextSetInterpolationQuality(t->c, kCGInterpolationNone);
-  PDFStream *soft = ApxPDFStreamOf(ApxPDFGet(s->dict, "SMask")), *hard = ApxPDFStreamOf(ApxPDFGet(s->dict, "Mask"));
   CGImageRef m = soft ? image_of(t, soft, true, BLENDED(soft)) : hard ? image_of(t, hard, true, BLENDED(hard)) : NULL;
   if (m) CGContextClipToMask(t->c, unit, m);
   CGImageRelease(m);
@@ -882,7 +955,7 @@ static void show_form(Sheet *t, PDFStream *form) {
   PDFDict *group = ApxPDFDictOf(ApxPDFGet(form->dict, "Group"));
   push(t);
   bool masked = begin_mask(t);
-  t->s->mask = NULL;
+  set_mask(t->s, NULL);
   CGContextConcatCTM(t->c, ApxPDFMatrix(ApxPDFGet(form->dict, "Matrix")));
   CGRect box = ApxPDFRect(ApxPDFGet(form->dict, "BBox"));
   if (!CGRectIsNull(box)) CGContextClipToRect(t->c, box);
@@ -898,13 +971,16 @@ static void show_form(Sheet *t, PDFStream *form) {
     set_color(t, &t->s->fill, false);
     set_color(t, &t->s->stroke, true);
   }
-  Sheet inner = {.of = t->of, .c = t->c, .resources = ApxPDFDictOf(ApxPDFGet(form->dict, "Resources")) ?: t->resources, .depth = t->depth + 1, .isUncolored = t->isUncolored, .each = t->each};
-  State own = *t->s;
-  own.under = NULL;
+  Sheet inner = {.work = t->work, .of = t->of, .c = t->c, .resources = ApxPDFDictOf(ApxPDFGet(form->dict, "Resources")) ?: t->resources, .depth = t->depth + 1, .isUncolored = t->isUncolored, .each = t->each};
+  State own = copy_of(t->s);
   inner.s = &own;
   inner.base = CGContextGetCTM(t->c);
   CGContextSaveGState(t->c);
-  run(&inner, ApxPDFData(form, NULL));
+  static const char what[] = "form";
+  NSData *content = ApxPDFData(form, NULL);
+  if (!ApxPDFKnown(t->of, form, what)) ApxPDFKeep(t->of, form, what, form), t->work->steps += (int64_t)[content length];
+  run(&inner, content);
+  set_mask(&own, NULL);
   CGContextRestoreGState(t->c);
   if (layer) CGContextEndTransparencyLayer(t->c);
   end_mask(t, masked);
@@ -913,14 +989,22 @@ static void show_form(Sheet *t, PDFStream *form) {
 // A soft mask (11.6.5.3): what the group is, as bright or as opaque as it is in each place.
 static void use_mask(Sheet *t, PDFDict *mask) {
   PDFStream *form = ApxPDFStreamOf(ApxPDFGet(mask, "G"));
-  t->s->mask = NULL;
+  set_mask(t->s, NULL);
   if (!form || t->depth > DEEPEST_FORM) return;
   CGAffineTransform m = CGContextGetCTM(t->c);
   CGRect clip = CGContextGetClipBoundingBox(t->c), area = CGRectIntegral(CGRectApplyAffineTransform(clip, m));
   double most = 4096;
   if (CGRectIsEmpty(area) || CGRectIsInfinite(area)) return;
+  Work *work = t->work;
+  for (int k = 0; k < 4; k++) {
+    if (work->masks[k].of != mask || work->masks[k].resources != t->resources || !CGAffineTransformEqualToTransform(work->masks[k].m, m) || !CGRectEqualToRect(work->masks[k].area, area)) continue;
+    set_mask(t->s, work->masks[k].image);
+    t->s->masked = area;
+    return;
+  }
   double by = fmin(1, fmin(most / area.size.width, most / area.size.height));
   size_t w = (size_t)ceil(area.size.width * by), h = (size_t)ceil(area.size.height * by);
+  work->steps -= (int64_t)(w * h / 64);
   NSMutableData *px = [NSMutableData dataWithLength:w * h * 4];
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB(), gray = CGColorSpaceCreateDeviceGray();
   CGContextRef c = CGBitmapContextCreate([px mutableBytes], w, h, 8, w * 4, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
@@ -937,9 +1021,10 @@ static void use_mask(Sheet *t, PDFDict *mask) {
   CGContextTranslateCTM(c, -area.origin.x, -area.origin.y);
   CGContextConcatCTM(c, m);
   State first = {.fill = {.space = &GRAYS}, .stroke = {.space = &GRAYS}, .fillAlpha = 1, .strokeAlpha = 1, .width = 1, .scale = 1};
-  Sheet inner = {.of = t->of, .c = c, .resources = t->resources, .s = &first, .depth = t->depth + 1};
+  Sheet inner = {.work = work, .of = t->of, .c = c, .resources = t->resources, .s = &first, .depth = t->depth + 1};
   inner.base = CGContextGetCTM(c);
   show_form(&inner, form);
+  set_mask(&first, NULL);
   CGContextRelease(c);
   const PDFObject *transfer = ApxPDFGet(mask, "TR");
   Function *f = transfer->type == kCGPDFObjectTypeName ? NULL : function_of(t->of, transfer, 0);
@@ -952,8 +1037,11 @@ static void use_mask(Sheet *t, PDFDict *mask) {
   for (size_t i = 0; i < w * h; i++) p[i] = turn[bright ? (p[i * 4] * 77 + p[i * 4 + 1] * 151 + p[i * 4 + 2] * 28) >> 8 : p[i * 4 + 3]];
   CGDataProviderRef d = CGDataProviderCreateWithCFData((CFDataRef)px);
   CGImageRef i = CGImageCreate(w, h, 8, 8, w, gray, (CGBitmapInfo)kCGImageAlphaNone, d, NULL, true, kCGRenderingIntentDefault);
-  t->s->mask = (CGImageRef)[(id)i autorelease];
+  set_mask(t->s, i);
   t->s->masked = area;
+  int k = work->next++ & 3;
+  CGImageRelease(work->masks[k].image);
+  work->masks[k].of = mask, work->masks[k].resources = t->resources, work->masks[k].m = m, work->masks[k].area = area, work->masks[k].image = i;  // which has it now
   CGDataProviderRelease(d);
   CGColorSpaceRelease(rgb);
   CGColorSpaceRelease(gray);
@@ -979,8 +1067,8 @@ static void use_state(Sheet *t, PDFDict *d) {
     else if (!strcmp(k, "CA")) { t->s->strokeAlpha = inside(ApxPDFNumber(o, 1), 0, 1); set_color(t, &t->s->stroke, true); }
     else if (!strcmp(k, "BM")) CGContextSetBlendMode(t->c, t->s->blend = blend_of(o));
     else if (!strcmp(k, "SMask") && !t->each) {
-      t->s->mask = NULL;
-      if (o->type == kCGPDFObjectTypeDictionary) use_mask(t, o->dict);
+      set_mask(t->s, NULL);
+      if (o->type == kCGPDFObjectTypeDictionary) @autoreleasepool { use_mask(t, o->dict); }
     }
   }
 }
@@ -1004,15 +1092,15 @@ static void show_text(Sheet *t, const PDFString *s) {
       CGContextSaveGState(t->c);
       CGContextConcatCTM(t->c, m);
       CGContextConcatCTM(t->c, g->font.matrix);
-      Sheet inner = {.of = t->of, .c = t->c, .resources = g->font.resources ?: t->resources, .depth = t->depth + 1};
-      State own = *g;
-      own.under = NULL;
+      Sheet inner = {.work = t->work, .of = t->of, .c = t->c, .resources = g->font.resources ?: t->resources, .depth = t->depth + 1};
+      State own = copy_of(g);
       own.stroke = own.fill;
       own.strokeAlpha = own.fillAlpha;
       inner.s = &own;
       inner.base = CGContextGetCTM(t->c);
       set_color(&inner, &own.stroke, true);
-      run(&inner, ApxPDFData(q.procedure, NULL));
+      @autoreleasepool { run(&inner, ApxPDFData(q.procedure, NULL)); }
+      set_mask(&own, NULL);
       CGContextRestoreGState(t->c);
     } else if (q.path) {
       CGPathAddPath(all, &m, q.path);
@@ -1034,30 +1122,30 @@ static void show_text(Sheet *t, const PDFString *s) {
 }
 
 // ---- What is shown of layers (8.11) ----
-static bool is_off(Sheet *t, const PDFObject *o);
-static bool is_said(Sheet *t, PDFArray *a, int depth) {  // `[/And ...]`, `[/Or ...]` and `[/Not x]` of layers and such
+static bool is_off_in(Sheet *t, const PDFObject *o, int depth, int *left);
+static bool is_said(Sheet *t, PDFArray *a, int depth, int *left) {  // `[/And ...]`, `[/Or ...]` and `[/Not x]` of layers and such
   const char *how = ApxPDFNameOf(ApxPDFAt(a, 0)) ?: "";
   bool both = !strcmp(how, "And"), not = !strcmp(how, "Not"), all = true, any = false;
-  for (size_t i = 1; i < a->count && depth < 32; i++) {
+  for (size_t i = 1; i < a->count && depth < 32 && --*left > 0; i++) {
     const PDFObject *o = ApxPDFAt(a, i);
-    bool is = o->type == kCGPDFObjectTypeArray ? is_said(t, o->array, depth + 1) : !is_off(t, o);
+    bool is = o->type == kCGPDFObjectTypeArray ? is_said(t, o->array, depth + 1, left) : !is_off_in(t, o, depth + 1, left);
     all &= is;
     any |= is;
   }
   return not ? !any : both ? all : any;
 }
-static bool is_off(Sheet *t, const PDFObject *o) {
+static bool is_off_in(Sheet *t, const PDFObject *o, int depth, int *left) {
   PDFDict *d = ApxPDFDictOf(o);
   const char *type = ApxPDFNameOf(ApxPDFGet(d, "Type"));
-  if (!type) return false;
+  if (!type || depth > 32) return false;
   if (!strcmp(type, "OCMD")) {
     PDFArray *said = ApxPDFArrayOf(ApxPDFGet(d, "VE"));
-    if (said) return !is_said(t, said, 0);
+    if (said) return !is_said(t, said, depth + 1, left);
     const PDFObject *all = ApxPDFGet(d, "OCGs");
     PDFArray *a = ApxPDFArrayOf(all);
     const char *when = ApxPDFNameOf(ApxPDFGet(d, "P")) ?: "AnyOn";
     size_t off = 0, n = a ? a->count : all->type == kCGPDFObjectTypeDictionary;
-    for (size_t i = 0; i < n; i++) off += is_off(t, a ? ApxPDFAt(a, i) : all);
+    for (size_t i = 0; i < n && --*left > 0; i++) off += is_off_in(t, a ? ApxPDFAt(a, i) : all, depth + 1, left);
     if (!n) return false;
     return !strcmp(when, "AllOn") ? off > 0 : !strcmp(when, "AnyOff") ? off == 0 : !strcmp(when, "AllOff") ? off < n : off == n;
   }
@@ -1067,6 +1155,15 @@ static bool is_off(Sheet *t, const PDFObject *o) {
   PDFArray *list = ApxPDFArrayOf(ApxPDFGet(how, off ? "ON" : "OFF"));
   for (size_t i = 0; list && i < list->count; i++) if (ApxPDFDictOf(ApxPDFAt(list, i)) == d) return !off;
   return off;
+}
+static bool is_off(Sheet *t, const PDFObject *o) {
+  static const char what[] = "layer", ON[] = "on", OFF[] = "off";
+  PDFDict *d = ApxPDFDictOf(o);
+  if (!d) return false;
+  const char *known = ApxPDFKnown(t->of, d, what);
+  int left = 10000;  // what is said of layers can lead back to itself
+  if (!known) ApxPDFKeep(t->of, d, what, (void *)(known = is_off_in(t, o, 0, &left) ? OFF : ON));
+  return known == OFF;
 }
 
 // ---- The operators ----
@@ -1138,6 +1235,7 @@ static PDFDict *inline_dict(PDFReader *r, ApxCGPDFDocument *d) {  // up to ID
 }
 #define CODE(a, b, c) ((a) | (b) << 8 | (c) << 16)
 static void run(Sheet *t, NSData *content) {
+  if (--t->work->runs < 0) t->work->steps = 0;
   PDFReader r = {[content bytes], (const uint8_t *)[content bytes] + [content length], t->of, 0, 0, true};
   PDFObject a[MOST_OPERANDS], o;
   State *bottom = t->s;
@@ -1145,7 +1243,7 @@ static void run(Sheet *t, NSData *content) {
   t->path = CGPathCreateMutable();
   t->text = t->line = CGAffineTransformIdentity;
 #define N(i) ((i) < n ? ApxPDFNumber(&a[i], 0) : 0)
-  while (ApxPDFRead(&r, &o)) {
+  while (t->work->steps-- > 0 && ApxPDFRead(&r, &o)) {
     if (o.type != PDF_WORD) {
       if (n == MOST_OPERANDS) memmove(a, a + 1, sizeof a - sizeof *a), n--;
       a[n++] = o;
@@ -1298,18 +1396,37 @@ static void begin(CGContextRef c) {  // the state of a new page
   CGContextSetRGBFillColor(c, 0, 0, 0, 1);
   CGContextSetRGBStrokeColor(c, 0, 0, 0, 1);
 }
+static void begin_work(ApxCGPDFDocument *d, PDFArena *own, PDFArena **was) {
+  pthread_mutex_lock(&d->lock);
+  *was = ApxPDFUse(d, own);
+}
+static void end_work(ApxCGPDFDocument *d, PDFArena *own, PDFArena *was, Work *work) {
+  if (work->steps <= 0) apx_gap("CGPDFDocument: a page with too much on it, which is not drawn to its end");
+  for (int i = 0; i < 4; i++) CGImageRelease(work->masks[i].image);
+  for (int i = 0; i < 8; i++) forget_picture(work, i);
+  ApxPDFUse(d, was);
+  ApxPDFArenaFree(own);
+  pthread_mutex_unlock(&d->lock);
+}
 static void draw_page(CGContextRef c, ApxCGPDFPage *page, ApxPDFTextBlock each) {
+  Work work = WORK;
+  PDFArena own = {0}, *was;
+  begin_work(page->of, &own, &was);
   State first = {.fill = {.space = &GRAYS}, .stroke = {.space = &GRAYS}, .fillAlpha = 1, .strokeAlpha = 1, .width = 1, .scale = 1};
-  Sheet t = {.of = page->of, .c = c, .resources = ApxPDFDictOf(ApxPDFInherited(page, "Resources")), .s = &first, .each = each};
+  Sheet t = {.work = &work, .of = page->of, .c = c, .resources = ApxPDFDictOf(ApxPDFInherited(page, "Resources")), .s = &first, .each = each};
   CGContextSaveGState(c);
   t.base = CGContextGetCTM(c);
   begin(c);
   // 11.4.7: a page is a group by itself, so its colours are not mixed with the paper's
   bool layer = !each && ApxPDFDictOf(ApxPDFGet(page->dict, "Group")) && blends(t.resources, 0);
   if (layer) CGContextBeginTransparencyLayer(c, NULL);
-  run(&t, contents(ApxPDFGet(page->dict, "Contents")));
+  NSData *content = contents(ApxPDFGet(page->dict, "Contents"));
+  work.steps += (int64_t)[content length];  // a page that is long by itself is drawn whole; only what is there again and again is not
+  run(&t, content);
   if (layer) CGContextEndTransparencyLayer(c);
+  set_mask(&first, NULL);
   CGContextRestoreGState(c);
+  end_work(page->of, &own, was, &work);
 }
 // Annotations are not drawn, as Core Graphics does not: PDFKit draws them. UNDOCUMENTED: nothing is drawn beyond the crop box.
 void ApxPDFDraw(CGContextRef c, ApxCGPDFPage *page) {
@@ -1318,12 +1435,12 @@ void ApxPDFDraw(CGContextRef c, ApxCGPDFPage *page) {
   draw_page(c, page, nil);
   CGContextRestoreGState(c);
 }
-void ApxPDFDrawForm(CGContextRef c, ApxCGPDFDocument *d, PDFStream *form, CGRect into) {
+static void draw_form(CGContextRef c, ApxCGPDFDocument *d, PDFStream *form, CGRect into, Work *work) {
   // 12.5.5: the box, turned by the matrix, is laid over the rectangle
   CGRect box = CGRectApplyAffineTransform(ApxPDFRect(ApxPDFGet(form->dict, "BBox")), ApxPDFMatrix(ApxPDFGet(form->dict, "Matrix")));
   if (CGRectIsNull(box) || CGRectIsEmpty(box) || CGRectIsEmpty(into)) return;
   State first = {.fill = {.space = &GRAYS}, .stroke = {.space = &GRAYS}, .fillAlpha = 1, .strokeAlpha = 1, .width = 1, .scale = 1};
-  Sheet t = {.of = d, .c = c, .s = &first};
+  Sheet t = {.work = work, .of = d, .c = c, .s = &first};
   CGContextSaveGState(c);
   CGContextTranslateCTM(c, into.origin.x, into.origin.y);
   CGContextScaleCTM(c, into.size.width / box.size.width, into.size.height / box.size.height);
@@ -1332,6 +1449,13 @@ void ApxPDFDrawForm(CGContextRef c, ApxCGPDFDocument *d, PDFStream *form, CGRect
   begin(c);
   show_form(&t, form);
   CGContextRestoreGState(c);
+}
+void ApxPDFDrawForm(CGContextRef c, ApxCGPDFDocument *d, PDFStream *form, CGRect into) {
+  Work work = WORK;
+  PDFArena own = {0}, *was;
+  begin_work(d, &own, &was);
+  @autoreleasepool { draw_form(c, d, form, into, &work); }
+  end_work(d, &own, was, &work);
 }
 void ApxPDFText(ApxCGPDFPage *page, ApxPDFTextBlock each) {
   CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
@@ -1367,10 +1491,11 @@ void ApxPDFText(ApxCGPDFPage *page, ApxPDFTextBlock each) {
   PDFObject operands[MOST_OPERANDS];
   int count;
   bool stopped;
+  PDFArena own;  // what the operators have: there as long as the scanner
 }
 @end
 @implementation ApxCGPDFScanner
-- (void)dealloc { [content release]; [table release]; [super dealloc]; }
+- (void)dealloc { ApxPDFArenaFree(&own); [content release]; [table release]; [super dealloc]; }
 @end
 static CGPDFContentStreamRef content_of(ApxCGPDFDocument *d, const PDFObject *o, PDFDict *resources, ApxCGPDFContent *parent) {
   ApxCGPDFContent *c = [[ApxCGPDFContent alloc] init];
@@ -1388,7 +1513,11 @@ static CGPDFContentStreamRef content_of(ApxCGPDFDocument *d, const PDFObject *o,
 }
 CGPDFContentStreamRef CGPDFContentStreamCreateWithPage(CGPDFPageRef ref) {
   ApxCGPDFPage *p = (ApxCGPDFPage *)ref;
-  return p ? content_of(p->of, ApxPDFGet(p->dict, "Contents"), ApxPDFDictOf(ApxPDFInherited(p, "Resources")), nil) : NULL;
+  if (!p) return NULL;
+  pthread_mutex_lock(&p->of->lock);
+  CGPDFContentStreamRef c = content_of(p->of, ApxPDFGet(p->dict, "Contents"), ApxPDFDictOf(ApxPDFInherited(p, "Resources")), nil);
+  pthread_mutex_unlock(&p->of->lock);
+  return c;
 }
 CGPDFContentStreamRef CGPDFContentStreamCreateWithStream(CGPDFStreamRef s, CGPDFDictionaryRef resources, CGPDFContentStreamRef parent) {
   PDFObject o = {.type = kCGPDFObjectTypeStream, .stream = s};
@@ -1405,7 +1534,9 @@ CFArrayRef CGPDFContentStreamGetStreams(CGPDFContentStreamRef c) {  // of CGPDFS
 }
 CGPDFObjectRef CGPDFContentStreamGetResource(CGPDFContentStreamRef ref, const char *category, const char *name) {
   for (ApxCGPDFContent *c = (ApxCGPDFContent *)ref; c; c = c->parent) {
+    pthread_mutex_lock(&c->of->lock);
     const PDFObject *o = resource(c->resources, category, name);
+    pthread_mutex_unlock(&c->of->lock);
     if (o->type != kCGPDFObjectTypeNull) return (CGPDFObjectRef)o;
   }
   return NULL;
@@ -1438,6 +1569,7 @@ bool CGPDFScannerScan(CGPDFScannerRef ref) {
   s->stopped = false;
   s->count = 0;
   pthread_mutex_lock(&d->lock);
+  PDFArena *was = ApxPDFUse(d, &s->own);
   @autoreleasepool {
     NSMutableData *all = [NSMutableData data];
     for (NSValue *v in s->content->streams) {
@@ -1461,6 +1593,7 @@ bool CGPDFScannerScan(CGPDFScannerRef ref) {
       s->count = 0;
     }
   }
+  ApxPDFUse(d, was);
   pthread_mutex_unlock(&d->lock);
   return !s->stopped;
 }

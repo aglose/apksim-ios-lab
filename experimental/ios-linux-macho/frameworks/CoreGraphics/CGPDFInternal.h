@@ -28,6 +28,7 @@ typedef struct CGPDFDictionary {
   size_t count, room;
   const char **keys;
   PDFObject *at;
+  size_t page;  // its number, if it is one and the pages were asked for
   enum { BLENDS_UNKNOWN, BLENDS_NOT, BLENDS } blends;  // of resources: whether something in them mixes with what is below
 } PDFDict;
 typedef struct CGPDFStream { PDFDict *dict; const uint8_t *raw; size_t length; int number, generation; bool isPlain; } PDFStream;
@@ -62,6 +63,14 @@ NSData *ApxPDFFax(const uint8_t *p, size_t n, PDFDict *how, PDFDict *image);  //
 NSData *ApxPDFFaxRows(const uint8_t *p, size_t n, int width, int height, size_t *used);  // by group 4, 1 is black; `used`: of the bytes
 NSData *ApxPDFJBIG2(const uint8_t *p, size_t n, NSData *shared, PDFDict *image);  // CGPDFJBIG2.m; `shared`: what the file has once for all pages
 
+// Where objects are kept until all of them go. What a page's contents hold goes when the page is drawn: a page can be drawn at every frame.
+typedef struct {
+  void **blocks;
+  size_t count, room, used;
+  struct ApxPDFKnown { const void *a, *b; void *is; } *known;  // what was made of an object, as a colour space, by where the object is
+  size_t knownCount, knownRoom;
+} PDFArena;
+
 @interface ApxCGPDFDocument : NSObject {
  @public
   NSData *file;
@@ -72,8 +81,8 @@ NSData *ApxPDFJBIG2(const uint8_t *p, size_t n, NSData *shared, PDFDict *image);
   uint8_t *isLoading;
   size_t count;
   PDFDict *trailer;
-  void **blocks;  // all that belongs to the objects
-  size_t blockCount, blockRoom, blockUsed;
+  PDFArena own, *now;  // the objects of the file; and where the next one goes
+  int loads, streamsIn;  // how deep objects are that need others to be read, and streams within streams
   NSMutableArray *pages;  // of CGPDFPage, or nil until one is asked for
   NSMutableDictionary *fonts, *streams;
   NSDictionary *outline;  // empty if there is none
@@ -88,7 +97,12 @@ NSData *ApxPDFJBIG2(const uint8_t *p, size_t n, NSData *shared, PDFDict *image);
 PDFArray *ApxPDFDestination(ApxCGPDFDocument *d, const PDFObject *to);  // a page and a place on it, of one said directly or by its name
 size_t ApxPDFPageNumber(ApxCGPDFDocument *d, const PDFObject *page);    // from 1; 0 if it is none
 
-void *ApxPDFMake(ApxCGPDFDocument *d, size_t size);  // zeroed, and there as long as the document
+void *ApxPDFMake(ApxCGPDFDocument *d, size_t size);  // zeroed, and there as long as what `now` is
+// All that is made from here goes to `a`, or with NULL to what stays as long as the document. The one before, which is to be given back.
+PDFArena *ApxPDFUse(ApxCGPDFDocument *d, PDFArena *a);
+void ApxPDFArenaFree(PDFArena *a);
+void *ApxPDFKnown(ApxCGPDFDocument *d, const void *a, const void *b);  // NULL if nothing was kept, and always for what stays with the document
+void ApxPDFKeep(ApxCGPDFDocument *d, const void *a, const void *b, void *is);
 
 // Counts for its document, as an app may keep only the page.
 @interface ApxCGPDFPage : NSObject {

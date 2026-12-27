@@ -8,30 +8,65 @@
 #include <string.h>
 #include <zlib.h>
 
-enum { DEEPEST = 64, MOST_OBJECTS = 8388608, MOST_PAGES = 200000 };
+enum { DEEPEST = 64, DEEPEST_LOAD = 32, MOST_OBJECTS = 8388608, MOST_PAGES = 200000 };
 #define MOST_BYTES ((size_t)512 << 20)  // of one stream when it is unpacked
 
 static const PDFObject NOTHING = {.type = kCGPDFObjectTypeNull};
 
 void *ApxPDFMake(ApxCGPDFDocument *d, size_t size) {
   enum { BLOCK = 65536 };
+  PDFArena *a = d->now;
   size = (size + 15) & ~(size_t)15;
   bool own = size > BLOCK / 4;
-  if (own || !d->blockCount || d->blockUsed + size > BLOCK) {
-    if (d->blockCount == d->blockRoom) d->blocks = realloc(d->blocks, (d->blockRoom = d->blockRoom * 2 + 16) * sizeof *d->blocks);
+  if (own || !a->count || a->used + size > BLOCK) {
+    if (a->count == a->room) a->blocks = realloc(a->blocks, (a->room = a->room * 2 + 16) * sizeof *a->blocks);
     void *b = calloc(1, own ? size : BLOCK);
-    if (own && d->blockCount) {  // the last one stays the one with room
-      d->blocks[d->blockCount] = d->blocks[d->blockCount - 1];
-      d->blocks[d->blockCount++ - 1] = b;
+    if (own && a->count) {  // the last one stays the one with room
+      a->blocks[a->count] = a->blocks[a->count - 1];
+      a->blocks[a->count++ - 1] = b;
       return b;
     }
-    d->blocks[d->blockCount++] = b;
-    d->blockUsed = own ? BLOCK : 0;
+    a->blocks[a->count++] = b;
+    a->used = own ? BLOCK : 0;
     if (own) return b;
   }
-  void *p = (char *)d->blocks[d->blockCount - 1] + d->blockUsed;
-  d->blockUsed += size;
+  void *p = (char *)a->blocks[a->count - 1] + a->used;
+  a->used += size;
   return p;
+}
+PDFArena *ApxPDFUse(ApxCGPDFDocument *d, PDFArena *a) {
+  PDFArena *was = d->now;
+  d->now = a ?: &d->own;
+  return was;
+}
+void ApxPDFArenaFree(PDFArena *a) {
+  for (size_t i = 0; i < a->count; i++) free(a->blocks[i]);
+  free(a->blocks);
+  free(a->known);
+  *a = (PDFArena){0};
+}
+static struct ApxPDFKnown *known_at(PDFArena *m, const void *a, const void *b) {  // its place, or the empty one for it
+  size_t i = (((uintptr_t)a >> 4) * 0x9E3779B97F4A7C15u ^ ((uintptr_t)b >> 3) * 0xC2B2AE3D27D4EB4Fu) >> 7;
+  for (;; i++) {
+    struct ApxPDFKnown *k = &m->known[i & (m->knownRoom - 1)];
+    if (!k->is || (k->a == a && k->b == b)) return k;
+  }
+}
+void *ApxPDFKnown(ApxCGPDFDocument *d, const void *a, const void *b) { return d->now != &d->own && d->now->knownRoom ? known_at(d->now, a, b)->is : NULL; }
+void ApxPDFKeep(ApxCGPDFDocument *d, const void *a, const void *b, void *is) {
+  PDFArena *m = d->now;
+  if (m == &d->own) return;
+  if (m->knownCount * 2 >= m->knownRoom) {
+    PDFArena more = *m;
+    more.knownRoom = MAX(m->knownRoom * 2, 64);
+    more.known = calloc(more.knownRoom, sizeof *more.known);
+    for (size_t i = 0; i < m->knownRoom; i++) if (m->known[i].is) *known_at(&more, m->known[i].a, m->known[i].b) = m->known[i];
+    free(m->known);
+    *m = more;
+  }
+  struct ApxPDFKnown *k = known_at(m, a, b);
+  m->knownCount += !k->is;
+  *k = (struct ApxPDFKnown){a, b, is};
 }
 static void *grown(ApxCGPDFDocument *d, void *old, size_t count, size_t *room, size_t each) {
   if (count < *room) return old;
@@ -259,17 +294,21 @@ static void place(ApxCGPDFDocument *d, size_t number, int kind, int64_t at, int 
 }
 static void add_trailer(ApxCGPDFDocument *d, PDFDict *t) {
   if (!d->trailer) { d->trailer = t; return; }
-  for (size_t i = 0; i < t->count; i++)
-    if (entry(d->trailer, t->keys[i]) == &NOTHING) put(d->trailer, t->keys[i], t->at[i]);
+  static const char *const used[] = {"Root", "Info", "ID", "Encrypt"};  // the others are of one table each
+  for (int i = 0; i < 4; i++) {
+    const PDFObject *o = entry(t, used[i]);
+    if (o != &NOTHING && entry(d->trailer, used[i]) == &NOTHING) put(d->trailer, used[i], *o);
+  }
 }
 static const uint8_t *find(const uint8_t *p, const uint8_t *end, const char *what) {
   size_t n = strlen(what);
   return p < end ? memmem(p, (size_t)(end - p), what, n) : NULL;
 }
-// `4 0 obj` and what follows, at a place of the file.
-static bool read_object(ApxCGPDFDocument *d, int64_t at, int *number, PDFObject *out) {
+// `4 0 obj` and what follows, at a place of the file. It is read up to `most`, the end of the file but where that would be done too often.
+static bool read_object(ApxCGPDFDocument *d, int64_t at, int64_t most, int *number, PDFObject *out) {
   if (at < 0 || (size_t)at >= d->length) return false;
-  PDFReader r = {d->bytes + at, d->bytes + d->length, d, 0, 0, false};
+  const uint8_t *end = d->bytes + MAX(at, MIN(most, (int64_t)d->length));
+  PDFReader r = {d->bytes + at, end, d, 0, 0, false};
   PDFObject n, g, w;
   if (!ApxPDFRead(&r, &n) || n.type != kCGPDFObjectTypeInteger || !ApxPDFRead(&r, &g) || g.type != kCGPDFObjectTypeInteger) return false;
   ApxPDFSkipSpace(&r);
@@ -283,7 +322,7 @@ static bool read_object(ApxCGPDFDocument *d, int64_t at, int *number, PDFObject 
   if (out->type != kCGPDFObjectTypeDictionary) return true;
   const uint8_t *after = r.p;
   if (!ApxPDFRead(&r, &w) || w.type != PDF_WORD || strncmp(w.name, "stream", 6)) return true;
-  r.p = find(after, d->bytes + d->length, "stream") + 6;
+  r.p = find(after, end, "stream") + 6;
   if (r.p < r.end && *r.p == '\r') r.p++;
   if (r.p < r.end && *r.p == '\n') r.p++;
   PDFStream *s = ApxPDFMake(d, sizeof *s);
@@ -308,7 +347,7 @@ static bool read_object(ApxCGPDFDocument *d, int64_t at, int *number, PDFObject 
   *out = (PDFObject){.type = kCGPDFObjectTypeStream, .stream = s};
   return true;
 }
-static bool read_table(ApxCGPDFDocument *d, int64_t at, int64_t *before) {
+static bool read_table(ApxCGPDFDocument *d, int64_t at, int64_t *before, bool isBeside) {  // `isBeside`: the stream that belongs to a table of the older kind
   *before = -1;
   if (at < 0 || (size_t)at >= d->length) return false;
   PDFReader r = {d->bytes + at, d->bytes + d->length, d, 0, 0, true};
@@ -333,17 +372,17 @@ static bool read_table(ApxCGPDFDocument *d, int64_t at, int64_t *before) {
     add_trailer(d, t);
     const PDFObject *both = entry(t, "XRefStm");
     int64_t unused;
-    if (both->type == kCGPDFObjectTypeInteger && both->i != at) read_table(d, both->i, &unused);
+    if (both->type == kCGPDFObjectTypeInteger && !isBeside) read_table(d, both->i, &unused, true);
   } else {
     int number = 0;
     PDFObject o;
-    if (!read_object(d, r.p - d->bytes, &number, &o) || o.type != kCGPDFObjectTypeStream) return false;
+    if (!read_object(d, r.p - d->bytes, INT64_MAX, &number, &o) || o.type != kCGPDFObjectTypeStream) return false;
     t = o.stream->dict;
     o.stream->isPlain = true;
     PDFArray *w = ApxPDFArrayOf(entry(t, "W")), *index = ApxPDFArrayOf(entry(t, "Index"));
     double sizes[3], ranges[2] = {0, ApxPDFNumber(entry(t, "Size"), 0)};
     if (!w || ApxPDFNumbers(w, sizes, 3) != 3) return false;
-    for (int i = 0; i < 3; i++) if (sizes[i] < 0 || sizes[i] > 8) return false;
+    for (int i = 0; i < 3; i++) if (sizes[i] < 0 || sizes[i] > 8 || sizes[i] != floor(sizes[i])) return false;
     NSData *data = ApxPDFData(o.stream, NULL);
     const uint8_t *p = [data bytes], *end = p + [data length];
     size_t each = (size_t)(sizes[0] + sizes[1] + sizes[2]);
@@ -374,6 +413,8 @@ static void rebuild(ApxCGPDFDocument *d) {
   PDFDict *had = d->trailer;
   d->trailer = NULL;
   const uint8_t *end = d->bytes + d->length;
+  int64_t *ends = NULL;  // where the next object begins: one whose end is missing would be read to the end of the file otherwise, each time
+  size_t room = 0, last = 0;
   for (const uint8_t *p = d->bytes; (p = find(p, end, "obj")); p += 3) {
     if (p > d->bytes && p[-1] == 'd') continue;  // endobj
     const uint8_t *q = p;
@@ -390,6 +431,9 @@ static void rebuild(ApxCGPDFDocument *d) {
     if (!number || number >= MOST_OBJECTS) continue;
     room_for(d, number + 1);
     d->places[number] = (struct ApxPDFPlace){1, q - d->bytes, 0};
+    if (number >= room) ends = realloc(ends, (room = MAX(number + 1, room * 2)) * sizeof *ends);
+    if (last) ends[last] = q - d->bytes;
+    ends[last = number] = (int64_t)d->length;
   }
   for (const uint8_t *p = d->bytes; (p = find(p, end, "trailer")); p += 7) {
     PDFReader r = {p + 7, end, d, -1, 0, true};
@@ -401,12 +445,12 @@ static void rebuild(ApxCGPDFDocument *d) {
     }
   }
   if (had && !d->trailer) d->trailer = had;
-  size_t count = d->count;
+  size_t count = MIN(d->count, room);
   for (size_t i = 1; i < count; i++) {
     if (d->places[i].kind != 1) continue;
     int number = (int)i;
     PDFObject o;
-    if (!read_object(d, d->places[i].at, &number, &o)) continue;
+    if (!read_object(d, d->places[i].at, ends[i], &number, &o)) continue;
     PDFDict *t = ApxPDFDictOf(&o);
     const char *type = ApxPDFNameOf(entry(t, "Type"));
     if (!type) continue;
@@ -427,46 +471,65 @@ static void rebuild(ApxCGPDFDocument *d) {
       }
     }
   }
+  free(ends);
+}
+// The numbers of the objects that are packed into stream `k`, and where each begins, by turns.
+static NSData *packed(ApxCGPDFDocument *d, PDFStream *s, NSNumber *k, NSData *data) {
+  NSNumber *key = [NSNumber numberWithLongLong:-[k longLongValue]];
+  NSData *known = [d->streams objectForKey:key];
+  if (known) return known;
+  NSMutableData *all = [NSMutableData data];
+  const uint8_t *b = [data bytes];
+  PDFReader r = {b, b + [data length], d, 0, 0, true};
+  PDFObject a, off;
+  double first = ApxPDFNumber(ApxPDFGet(s->dict, "First"), 0), count = ApxPDFNumber(ApxPDFGet(s->dict, "N"), 0);
+  for (int i = 0; i < count && ApxPDFRead(&r, &a) && ApxPDFRead(&r, &off); i++) {
+    double start = off.type == kCGPDFObjectTypeInteger ? first + (double)off.i : -1;
+    int64_t pair[2] = {a.type == kCGPDFObjectTypeInteger ? a.i : 0, start < 0 || start >= [data length] ? -1 : (int64_t)start};
+    [all appendBytes:pair length:sizeof pair];
+  }
+  [d->streams setObject:all forKey:key];
+  return all;
 }
 
 static const PDFObject *load(ApxCGPDFDocument *d, int number) {
   if (number <= 0 || (size_t)number >= d->count || !d->places[number].kind || d->isLoading[number]) return &NOTHING;
   if (d->objects[number]) return d->objects[number];
+  if (d->loads >= DEEPEST_LOAD) return &NOTHING;  // the length of a stream can be in another object, and so on
+  d->loads++;
+  PDFArena *was = ApxPDFUse(d, NULL);
   d->isLoading[number] = 1;
   PDFObject o = NOTHING;
   struct ApxPDFPlace at = d->places[number];
   if (at.kind == 1) {
     int n = number;
-    if (!read_object(d, at.at, &n, &o) && !d->isRebuilt) {
+    if (!read_object(d, at.at, INT64_MAX, &n, &o) && !d->isRebuilt) {
       rebuild(d);
       n = number;
-      if ((size_t)number < d->count && d->places[number].kind == 1) read_object(d, d->places[number].at, &n, &o);
+      if ((size_t)number < d->count && d->places[number].kind == 1) read_object(d, d->places[number].at, INT64_MAX, &n, &o);
     }
   } else if (at.at > 0 && (size_t)at.at < d->count && d->places[at.at].kind == 1) {
     const PDFObject *s = load(d, (int)at.at);
-    if (s->type == kCGPDFObjectTypeStream) {
+    if (s->type == kCGPDFObjectTypeStream) @autoreleasepool {
       NSNumber *k = [NSNumber numberWithLongLong:at.at];
       NSData *data = [d->streams objectForKey:k];
       if (!data && (data = ApxPDFData(s->stream, NULL))) [d->streams setObject:data forKey:k];  // the bytes of all that is in it
-      const uint8_t *b = [data bytes];
-      PDFReader r = {b, b + [data length], d, 0, 0, true};
-      PDFObject a, off = NOTHING;
-      double first = ApxPDFNumber(ApxPDFGet(s->stream->dict, "First"), 0), count = ApxPDFNumber(ApxPDFGet(s->stream->dict, "N"), 0);
-      for (int i = 0; i < count && ApxPDFRead(&r, &a) && ApxPDFRead(&r, &off); i++) {
-        if (a.type != kCGPDFObjectTypeInteger || a.i != number || off.type != kCGPDFObjectTypeInteger) continue;
-        double start = first + (double)off.i;
-        if (start < 0 || start >= [data length]) break;
-        r.p = b + (size_t)start;
-        r.number = number;
+      NSData *where = packed(d, s->stream, k, data);
+      const int64_t(*pairs)[2] = [where bytes];
+      size_t n = [where length] / sizeof *pairs, i = at.generation >= 0 && (size_t)at.generation < n && pairs[at.generation][0] == number ? (size_t)at.generation : 0;
+      while (i < n && pairs[i][0] != number) i++;
+      if (i < n && pairs[i][1] >= 0) {
+        const uint8_t *b = [data bytes];
+        PDFReader r = {b + pairs[i][1], b + [data length], d, number, 0, true};
         if (!ApxPDFRead(&r, &o) || o.type == PDF_WORD) o = NOTHING;
-        break;
       }
     }
   }
   d->isLoading[number] = 0;
-  if ((size_t)number >= d->count) return &NOTHING;
+  d->loads--;
   PDFObject *kept = ApxPDFMake(d, sizeof *kept);
   *kept = o;
+  ApxPDFUse(d, was);
   return d->objects[number] = kept;
 }
 const PDFObject *ApxPDFFollow(ApxCGPDFDocument *d, const PDFObject *o) {
@@ -865,7 +928,7 @@ static NSData *unpredicted(NSMutableData *in, PDFDict *how) {
   if (predictor < 2) return in;
   double colors = ApxPDFNumber(ApxPDFGet(how, "Colors"), 1), bits = ApxPDFNumber(ApxPDFGet(how, "BitsPerComponent"), 8), columns = ApxPDFNumber(ApxPDFGet(how, "Columns"), 1);
   if (colors < 1 || colors > 64 || bits < 1 || bits > 16 || columns < 1 || columns > 1e7) return in;
-  size_t pixel = MAX((size_t)(colors * bits / 8), 1), row = (size_t)((colors * bits * columns + 7) / 8), n = [in length];
+  size_t pixel = ((size_t)colors * (size_t)bits + 7) / 8, row = ((size_t)colors * (size_t)bits * (size_t)columns + 7) / 8, n = [in length];
   uint8_t *b = [in mutableBytes];
   if (predictor == 2) {
     for (size_t at = 0; at + row <= n; at += row) {
@@ -888,8 +951,8 @@ static NSData *unpredicted(NSMutableData *in, PDFDict *how) {
     }
     return in;
   }
-  NSMutableData *out = [NSMutableData dataWithLength:(n + row) / (row + 1) * row];
-  uint8_t *to = [out mutableBytes], *up = calloc(1, row);
+  NSMutableData *out = [NSMutableData dataWithLength:n - (n + row) / (row + 1)];  // a row that is cut off is as long as it is
+  uint8_t *to = [out mutableBytes], *up = calloc(1, MIN(row, n) + 1);
   uint8_t *none = up;
   size_t rows = 0;
   for (size_t at = 0; at < n; at += row + 1, rows++) {
@@ -917,6 +980,7 @@ NSData *ApxPDFData(PDFStream *s, CGPDFDataFormat *format) {
   if (format) *format = CGPDFDataFormatRaw;
   if (!s) return nil;
   ApxCGPDFDocument *d = s->dict->of;
+  if (d->streamsIn > 2) return nil;  // one that is shared by JBIG2 pictures can say that it is such a picture itself
   NSData *data;
   const PDFObject *filter = ApxPDFGetEither(s->dict, "Filter", "F"), *how = ApxPDFGetEither(s->dict, "DecodeParms", "DP");
   PDFArray *filters = ApxPDFArrayOf(filter);
@@ -943,7 +1007,7 @@ NSData *ApxPDFData(PDFStream *s, CGPDFDataFormat *format) {
     else if (IS("DCTDecode", "DCT")) { if (format) *format = CGPDFDataFormatJPEGEncoded; break; }
     else if (IS("JPXDecode", "JPX")) { if (format) *format = CGPDFDataFormatJPEG2000; break; }
     else if (IS("CCITTFaxDecode", "CCF")) data = ApxPDFFax(p, n, with, s->dict);
-    else if (IS("JBIG2Decode", "")) { PDFStream *shared = ApxPDFStreamOf(ApxPDFGet(with, "JBIG2Globals")); data = ApxPDFJBIG2(p, n, shared ? ApxPDFData(shared, NULL) : nil, s->dict); }
+    else if (IS("JBIG2Decode", "")) { PDFStream *shared = ApxPDFStreamOf(ApxPDFGet(with, "JBIG2Globals")); d->streamsIn++; NSData *more = shared ? ApxPDFData(shared, NULL) : nil; d->streamsIn--; data = ApxPDFJBIG2(p, n, more, s->dict); }
     else if (strcmp(f, "Crypt")) { apx_gap([[NSString stringWithFormat:@"CGPDFDocument: the filter %s", f] UTF8String]); return nil; }
 #undef IS
   }
@@ -965,7 +1029,7 @@ static void collect(ApxCGPDFDocument *d, PDFDict *node, NSMutableSet *seen, int 
   ApxCGPDFPage *p = [[ApxCGPDFPage alloc] init];
   p->of = d;
   p->dict = node;
-  p->number = [d->pages count] + 1;
+  p->number = node->page = [d->pages count] + 1;
   [d->pages addObject:[NSValue valueWithPointer:p]];
 }
 static PDFDict *catalog(ApxCGPDFDocument *d) { return ApxPDFDictOf(ApxPDFGet(d->trailer, "Root")); }
@@ -980,6 +1044,7 @@ static PDFDict *catalog(ApxCGPDFDocument *d) { return ApxPDFDictOf(ApxPDFGet(d->
 @implementation ApxCGPDFDocument
 - (id)initWithData:(NSData *)data {
   if (!(self = [super init])) return nil;
+  now = &own;
   pthread_mutexattr_t a;
   pthread_mutexattr_init(&a);
   pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
@@ -1003,7 +1068,7 @@ static PDFDict *catalog(ApxCGPDFDocument *d) { return ApxPDFDictOf(ApxPDFGet(d->
     int64_t next = ApxPDFRead(&r, &o) && o.type == kCGPDFObjectTypeInteger ? o.i : -1;
     for (int i = 0; next >= 0 && i < 1024; i++) {
       int64_t before;
-      good = read_table(self, next, &before);
+      good = read_table(self, next, &before, false);
       if (!good) break;
       next = before < next || i < 8 ? before : -1;
     }
@@ -1022,8 +1087,7 @@ static PDFDict *catalog(ApxCGPDFDocument *d) { return ApxPDFDictOf(ApxPDFGet(d->
   [streams release];
   [outline release];
   [file release];
-  for (size_t i = 0; i < blockCount; i++) free(blocks[i]);
-  free(blocks);
+  ApxPDFArenaFree(&own);
   free(places);
   free(objects);
   free(isLoading);
