@@ -60,7 +60,6 @@ static NSSet *field_keys(void) {
   dispatch_once(&once, ^{ all = [NSSet setWithArray:@[ @"/T", @"/TU", @"/TM", @"/FT", @"/Ff", @"/V", @"/DV", @"/DA", @"/Q", @"/MaxLen", @"/Opt", @"/TI", @"/I", @"/RV", @"/DS", @"/Lock", @"/SV" ]]; });
   return all;
 }
-static CGPoint moved(CGPoint p, CGPoint by) { return CGPointMake(p.x + by.x, p.y + by.y); }
 
 @implementation PDFAnnotation {
   @public
@@ -848,4 +847,10 @@ static id written(id v, NSString *key, int depth) {
   if (![_values[@"/FT"] isEqual:@"/Btn"]) for (NSString *k in @[ @"V", @"DV" ]) if ([all[k] isKindOfClass:ApxPDFWord.class]) all[k] = [@"/" stringByAppendingString:((ApxPDFWord *)all[k])->text];
   return all;
 }
+@end
+
+// The methods are above. This is for the metadata: class_getProperty finds a category's properties only where the category is implemented.
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
+@implementation PDFAnnotation (PDFAnnotationUtilities)
 @end

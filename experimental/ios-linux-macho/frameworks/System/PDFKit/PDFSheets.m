@@ -160,7 +160,7 @@ static CGFloat most(CGSize s, CGFloat scale) { return fmin(scale, sqrt(PIXELS / 
 }
 @end
 
-@implementation ApxPDFSheets {
+@implementation ApxPDFScroller {
   __weak PDFView *_view;
   NSMutableArray<NSValue *> *_frames;  // of the pages
   NSMapTable<PDFPage *, ApxPDFPageView *> *_views;

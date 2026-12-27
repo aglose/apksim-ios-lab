@@ -391,6 +391,8 @@ The Objective-C checks need no Swift libraries.
   CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
 - **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
+- **[PDFKit](frameworks/System/PDFKit/README.md)** has documents, pages with their text, annotations, forms and writing them again, and the view with its finger's work, finding and
+  thumbnails. The fixture CheckPDFKit covers it.
 - **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker. A saved drawing has a form of our own.
 - **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
   image (152 MB); without it there is no `EAGLContext`, with a gap that names it.

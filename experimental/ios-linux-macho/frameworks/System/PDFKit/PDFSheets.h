@@ -8,7 +8,7 @@
 - (void)remark;  // what is above it: what is selected and marked
 @end
 
-@interface ApxPDFSheets : UIScrollView <UIScrollViewDelegate>
+@interface ApxPDFScroller : UIScrollView <UIScrollViewDelegate>
 - (instancetype)initWithView:(PDFView *)view;
 @property(nonatomic, readonly) UIView *sheet;
 @property(nonatomic, readonly) NSArray<PDFPage *> *pages;
@@ -27,8 +27,8 @@
 @interface PDFView (Apx)
 - (NSArray<NSArray<PDFPage *> *> *)_apxRows;
 - (NSUInteger)_apxRowOf:(PDFPage *)page;
-- (void)_apxMoved:(ApxPDFSheets *)sheets;
-- (void)_apxScaled:(ApxPDFSheets *)sheets byHand:(BOOL)byHand;
+- (void)_apxMoved:(ApxPDFScroller *)sheets;
+- (void)_apxScaled:(ApxPDFScroller *)sheets byHand:(BOOL)byHand;
 - (void)_apxAppears:(ApxPDFPageView *)view;
 - (void)_apxGoes:(ApxPDFPageView *)view;
 - (void)_apxDrawMarks:(PDFPage *)page context:(CGContextRef)c;

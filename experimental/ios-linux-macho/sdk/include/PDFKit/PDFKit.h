@@ -170,10 +170,10 @@ PDFKIT_EXTERN NSString *const PDFDocumentPageIndexKey;
 - (void)removePageAtIndex:(NSUInteger)index;
 - (void)exchangePageAtIndex:(NSUInteger)indexA withPageAtIndex:(NSUInteger)indexB;
 @property(nonatomic, readonly) Class pageClass;
-- (NSArray<PDFSelection *> *)findString:(NSString *)string withOptions:(NSStringCompareOptions)options;
-- (void)beginFindString:(NSString *)string withOptions:(NSStringCompareOptions)options;
-- (void)beginFindStrings:(NSArray<NSString *> *)strings withOptions:(NSStringCompareOptions)options;
-- (nullable PDFSelection *)findString:(NSString *)string fromSelection:(nullable PDFSelection *)selection withOptions:(NSStringCompareOptions)options;
+- (NSArray<PDFSelection *> *)findString:(NSString *)string withOptions:(NSStringCompareOptions)options NS_SWIFT_NAME(findString(_:withOptions:));
+- (void)beginFindString:(NSString *)string withOptions:(NSStringCompareOptions)options NS_SWIFT_NAME(beginFindString(_:withOptions:));
+- (void)beginFindStrings:(NSArray<NSString *> *)strings withOptions:(NSStringCompareOptions)options NS_SWIFT_NAME(beginFindStrings(_:withOptions:));
+- (nullable PDFSelection *)findString:(NSString *)string fromSelection:(nullable PDFSelection *)selection withOptions:(NSStringCompareOptions)options NS_SWIFT_NAME(findString(_:fromSelection:withOptions:));
 @property(nonatomic, readonly) BOOL isFinding;
 - (void)cancelFindString;
 @property(nonatomic, readonly, nullable) PDFSelection *selectionForEntireDocument;
@@ -306,6 +306,8 @@ PDFKIT_EXTERN const CGFloat kPDFDestinationUnspecifiedValue;
 
 // ---- Annotations ----
 @interface PDFBorder : NSObject <NSCopying, NSCoding>
+- (instancetype)init NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 @property(nonatomic) PDFBorderStyle style;
 @property(nonatomic) CGFloat lineWidth;
 @property(nonatomic, copy, nullable) NSArray *dashPattern;

@@ -26,7 +26,7 @@ NSNotificationName const _ApxPDFLooks = @"_ApxPDFPageLooks", _ApxPDFNotes = @"_A
 }
 @end
 
-@interface ApxPDFLeaf : UIViewController { @public ApxPDFSheets *sheets; } @end  // a row, for a UIPageViewController
+@interface ApxPDFLeaf : UIViewController { @public ApxPDFScroller *sheets; } @end  // a row, for a UIPageViewController
 @implementation ApxPDFLeaf
 - (void)loadView { self.view = sheets; }
 @end
@@ -35,8 +35,9 @@ NSNotificationName const _ApxPDFLooks = @"_ApxPDFPageLooks", _ApxPDFNotes = @"_A
 @end
 
 @implementation PDFView {
-  ApxPDFSheets *_shown;
+  ApxPDFScroller *_shown;
   UIPageViewController *_pager;
+  NSDictionary *_pagerOptions;
   NSArray<NSArray<PDFPage *> *> *_rows;
   NSUInteger _row;  // of modes that show one
   PDFPage *_current;
@@ -105,7 +106,7 @@ NSNotificationName const _ApxPDFLooks = @"_ApxPDFPageLooks", _ApxPDFNotes = @"_A
 - (void)_apxFresh {
   [_shown removeFromSuperview];
   for (ApxPDFPageView *v in _shown.views) [self _apxGoes:v];
-  _shown = [[ApxPDFSheets alloc] initWithView:self];
+  _shown = [[ApxPDFScroller alloc] initWithView:self];
   _shown.minimumZoomScale = _minScaleFactor;
   _shown.maximumZoomScale = _maxScaleFactor;
   [self insertSubview:_shown atIndex:0];
@@ -152,11 +153,13 @@ NSNotificationName const _ApxPDFLooks = @"_ApxPDFPageLooks", _ApxPDFNotes = @"_A
   BOOL changed = !CGSizeEqualToSize(b.size, _laidOut);
   if (!changed) return;
   _laidOut = b.size;
-  PDFDestination *at = self.currentDestination;
+  BOOL isTop = _shown.contentOffset.y <= .5 - _shown.contentInset.top && _shown.contentOffset.x <= .5 - _shown.contentInset.left;
+  PDFDestination *at = isTop ? nil : self.currentDestination;
   _shown.frame = b;
   [_shown arrange];
   [self _apxFit];
   if (at.page && !self._apxIsPaged) [self _apxGo:at];
+  else if (isTop) _shown.contentOffset = CGPointMake(-_shown.contentInset.left, -_shown.contentInset.top);
   [self _apxMoved:_shown];
 }
 - (void)_apxFit {
@@ -194,18 +197,27 @@ NSNotificationName const _ApxPDFLooks = @"_ApxPDFPageLooks", _ApxPDFNotes = @"_A
   return CGSizeMake(s.width * self.scaleFactor, s.height * self.scaleFactor);
 }
 #define SETTER(name, type, field, after) - (void)name:(type)v { field = v; after; }
-SETTER(setDisplayDirection, PDFDisplayDirection, _displayDirection, [self layoutDocumentView])
-SETTER(setDisplaysPageBreaks, BOOL, _displaysPageBreaks, [self layoutDocumentView])
-SETTER(setPageBreakMargins, UIEdgeInsets, _pageBreakMargins, [self layoutDocumentView])
-SETTER(setDisplaysAsBook, BOOL, _displaysAsBook, [self layoutDocumentView])
-SETTER(setDisplaysRTL, BOOL, _displaysRTL, [self layoutDocumentView])
+- (void)setDisplayDirection:(PDFDisplayDirection)direction {
+  if (direction == _displayDirection) return;
+  _displayDirection = direction;
+  if (_pager) [self _apxNewPager];  // a page view controller keeps the way it was made for
+  [self _apxArrangeAnew];
+}
+SETTER(setDisplaysPageBreaks, BOOL, _displaysPageBreaks, [self _apxArrangeAnew])
+SETTER(setPageBreakMargins, UIEdgeInsets, _pageBreakMargins, [self _apxArrangeAnew])
+SETTER(setDisplaysAsBook, BOOL, _displaysAsBook, [self _apxArrangeAnew])
+SETTER(setDisplaysRTL, BOOL, _displaysRTL, [self _apxArrangeAnew])
 SETTER(setInterpolationQuality, PDFInterpolationQuality, _interpolationQuality, for (ApxPDFPageView *p in _shown.views) [p redraw])
 SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _shown.views) p.layer.shadowOpacity = v ? .3 : 0)
+- (void)_apxArrangeAnew {  // the page stays the same, wherever it is now
+  PDFPage *was = _current;
+  [self layoutDocumentView];
+  if (was && !self._apxIsPaged) [self _apxGo:[[PDFDestination alloc] initWithPage:was atPoint:CGPointMake(kPDFDestinationUnspecifiedValue, kPDFDestinationUnspecifiedValue)]];
+}
 - (void)setDisplayMode:(PDFDisplayMode)mode {
   if (_displayMode == mode) return;
   _displayMode = mode;
-  [self layoutDocumentView];
-  if (!self._apxIsPaged && _current) [self _apxGo:[[PDFDestination alloc] initWithPage:_current atPoint:CGPointMake(kPDFDestinationUnspecifiedValue, kPDFDestinationUnspecifiedValue)]];
+  [self _apxArrangeAnew];
   [self _apxTell:PDFViewDisplayModeChangedNotification];
 }
 - (void)setDisplayBox:(PDFDisplayBox)box {
@@ -249,29 +261,35 @@ SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _
 
 // ---- A page at a time ----
 - (BOOL)isUsingPageViewController { return _pager != nil; }
+- (void)_apxNewPager {
+  [_pager.view removeFromSuperview];
+  UIPageViewControllerNavigationOrientation o = _displayDirection == kPDFDisplayDirectionHorizontal ? UIPageViewControllerNavigationOrientationHorizontal : UIPageViewControllerNavigationOrientationVertical;
+  _pager = [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll navigationOrientation:o options:_pagerOptions];
+  _pager.dataSource = self;
+  _pager.delegate = self;
+  _pager.view.backgroundColor = UIColor.clearColor;
+  _pager.view.frame = self.bounds;
+  [self insertSubview:_pager.view atIndex:0];
+}
 - (void)usePageViewController:(BOOL)enable withViewOptions:(NSDictionary *)options {
   if (enable == (_pager != nil)) return;
   if (enable) {
     [_shown removeFromSuperview];
-    UIPageViewControllerNavigationOrientation o = _displayDirection == kPDFDisplayDirectionHorizontal ? UIPageViewControllerNavigationOrientationHorizontal : UIPageViewControllerNavigationOrientationVertical;
-    _pager = [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll navigationOrientation:o options:options];
-    _pager.dataSource = self;
-    _pager.delegate = self;
-    _pager.view.backgroundColor = UIColor.clearColor;
-    _pager.view.frame = self.bounds;
-    [self insertSubview:_pager.view atIndex:0];
+    _pagerOptions = [options copy];
+    [self _apxNewPager];
   } else {
     [_pager.view removeFromSuperview];
     _pager = nil;
     [self _apxFresh];
     _shown.frame = self.bounds;
   }
-  [self layoutDocumentView];
+  [self _apxArrangeAnew];
+  [self _apxTell:PDFViewScaleChangedNotification];
 }
 - (ApxPDFLeaf *)_apxMake:(NSUInteger)row {
   if (row >= self._apxRows.count) return nil;
   ApxPDFLeaf *leaf = [ApxPDFLeaf new];
-  leaf->sheets = [[ApxPDFSheets alloc] initWithView:self];
+  leaf->sheets = [[ApxPDFScroller alloc] initWithView:self];
   leaf->sheets.minimumZoomScale = _minScaleFactor;
   leaf->sheets.maximumZoomScale = _maxScaleFactor;
   leaf->sheets.frame = self.bounds;
@@ -284,7 +302,7 @@ SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _
 }
 - (void)_apxLeaf:(NSUInteger)row animated:(BOOL)animated {
   ApxPDFLeaf *leaf = [self _apxMake:row];
-  BOOL forward = row >= _row;
+  BOOL forward = (row >= _row) != _displaysRTL;
   _row = row;
   if (leaf) _shown = leaf->sheets;
   [_pager setViewControllers:leaf ? @[ leaf ] : @[] direction:forward ? UIPageViewControllerNavigationDirectionForward : UIPageViewControllerNavigationDirectionReverse animated:animated completion:nil];
@@ -324,7 +342,7 @@ SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _
   _pageOverlayViewProvider = provider;
   for (ApxPDFPageView *v in _shown.views) [self _apxAppears:v];
 }
-- (void)_apxMoved:(ApxPDFSheets *)sheets {
+- (void)_apxMoved:(ApxPDFScroller *)sheets {
   if (sheets != _shown) return;
   [self _apxPlaceKnobs];
   [self _apxPlaceEditor];
@@ -338,7 +356,7 @@ SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _
   _current = now;
   [self _apxTell:PDFViewPageChangedNotification];
 }
-- (void)_apxScaled:(ApxPDFSheets *)sheets byHand:(BOOL)byHand {
+- (void)_apxScaled:(ApxPDFScroller *)sheets byHand:(BOOL)byHand {
   if (sheets != _shown) return;
   [self _apxMoved:sheets];
   [self _apxTell:PDFViewScaleChangedNotification];
