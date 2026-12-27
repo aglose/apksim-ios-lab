@@ -235,7 +235,7 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
     done(categories);
   });
 }
-- (BOOL)supportsContentExtensions { return NO; }
+- (BOOL)supportsContentExtensions { return YES; }
 
 // ---- Requests ----
 - (void)addNotificationRequest:(UNNotificationRequest *)request withCompletionHandler:(void (^)(NSError *))done {

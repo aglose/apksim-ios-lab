@@ -121,6 +121,11 @@ void ApxViewPassSafeArea(UIView *view);
 // Makes t the current one until what this returns is put back: nil for the app's own, which may change meanwhile.
 UITraitCollection *ApxSwapTraits(UITraitCollection *t);
 
+// ---- View controllers (UIKit/vc/UIViewController.m) ----
+@interface UIViewController ()
+- (void)_apxSetExtensionContext:(NSExtensionContext *)context;  // of the root controller of an app extension
+@end
+
 // ---- Windows and the application (UIWindow.m, UIApplication.m) ----
 @interface UIWindow () {
  @package

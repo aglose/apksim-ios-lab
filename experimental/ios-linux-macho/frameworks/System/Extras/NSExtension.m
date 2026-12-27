@@ -1,5 +1,4 @@
-#import <Foundation/Foundation.h>
-#include "apx.h"
+#import "UN_Private.h"
 
 @implementation NSExtensionItem
 - (id)copyWithZone:(NSZone *)zone {
@@ -13,6 +12,8 @@
 @end
 
 @implementation NSExtensionContext
+@synthesize _apxHost = _host, _apxActions = _actions;
+- (void)_apxSetInputItems:(NSArray *)items { _inputItems = [items copy]; }
 - (instancetype)init {
   if ((self = [super init])) _inputItems = @[];
   return self;

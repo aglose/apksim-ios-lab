@@ -1,4 +1,5 @@
 #import <UserNotifications/UserNotifications.h>
+#import <UserNotificationsUI/UserNotificationsUI.h>
 #import <UIKit/UIUserNotificationSettings.h>
 #import "ApxSystem_Private.h"
 
@@ -70,6 +71,29 @@
 void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category,
                    void (^chosen)(NSString *action, NSString *text));
 void ApxBannerWithdraw(NSArray<NSString *> *identifiers);  // nil: any
+
+// ---- Notification content extensions (UNContentExtension.m) ----
+// Who shows an extension's controller: what the extension asks of its context comes here, on the main thread.
+@protocol ApxExtensionHost <NSObject>
+- (void)_apxActionsChanged;
+- (void)_apxPerformDefault;
+- (void)_apxDismiss;
+- (void)_apxPlaying:(BOOL)playing;
+@end
+@interface NSExtensionContext ()  // Extras/NSExtension.m
+@property (atomic, weak, setter=_apxSetHost:) id<ApxExtensionHost> _apxHost;  // nil when the banner has gone
+@property (atomic, copy, setter=_apxSetActions:) NSArray<UNNotificationAction *> *_apxActions;  // nil: it never had a host
+- (void)_apxSetInputItems:(NSArray *)items;
+@end
+// One of PlugIns/*.appex, loaded, with a new controller of it.
+@interface ApxContentExtension : NSObject
+@property (nonatomic, readonly) UIViewController<UNNotificationContentExtension> *controller;
+@property (nonatomic, readonly) NSExtensionContext *context;
+@property (nonatomic, readonly) double ratio;  // of the view's height to its width, until the controller says a size
+@property (nonatomic, readonly) BOOL hidesDefaultContent, takesTouches, overridesTitle;
++ (ApxContentExtension *)extensionForCategory:(NSString *)category;  // nil: none has it. May raise what its code raises
+- (void)show:(UNNotification *)notification actions:(NSArray<UNNotificationAction *> *)actions;  // tells the context
+@end
 
 // ---- UILocalNotification and UIUserNotificationSettings ----
 @interface ApxLocalTrigger : UNNotificationTrigger {

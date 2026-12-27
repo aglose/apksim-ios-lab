@@ -9,7 +9,7 @@
 NS_ASSUME_NONNULL_BEGIN
 @class UINavigationItem, UIBarButtonItem, UITabBarItem, UISearchController, UISearchDisplayController, UIStoryboard, UIStoryboardSegue, UINavigationController,
     UITabBarController, UISplitViewController, UIPresentationController, UIPopoverPresentationController,
-    UISheetPresentationController, UIScrollView;
+    UISheetPresentationController, UIScrollView, NSExtensionContext;
 @protocol UIViewControllerTransitionCoordinator, UIViewControllerTransitioningDelegate;
 typedef NS_ENUM(NSInteger, UIModalTransitionStyle) {
   UIModalTransitionStyleCoverVertical = 0, UIModalTransitionStyleFlipHorizontal, UIModalTransitionStyleCrossDissolve,
@@ -99,6 +99,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) UIUserInterfaceStyle overrideUserInterfaceStyle;
 @property (nonatomic, readonly) UIUserInterfaceStyle preferredUserInterfaceStyle;
 @property (nonatomic, readonly) UITraitCollection *traitCollection;
+@property (nullable, nonatomic, readonly, strong) NSExtensionContext *extensionContext;  // its own, or a parent's
 @end
 @interface UIViewController (UITraitChangeObservable) <UITraitChangeObservable>
 @property(nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;

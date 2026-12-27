@@ -1,6 +1,7 @@
 #import "Check.h"
 #import <CoreLocation/CoreLocation.h>
 #import <UserNotifications/UserNotifications.h>
+#import <UserNotificationsUI/UserNotificationsUI.h>
 
 @interface Center : NSObject <UNUserNotificationCenterDelegate>
 @end
@@ -90,6 +91,119 @@ static NSDateComponents *components(NSInteger year, NSInteger hour) {
   return c;
 }
 
+// The controller of two notification content extensions, Resources/PlugIns. Those have no program of their own, as build.py
+// makes none: their class is here. Card.appex has all options, Plain.appex only a category.
+@interface CardController : UIViewController <UNNotificationContentExtension>
+@end
+@implementation CardController {
+  UILabel *_label;
+  int _received;
+}
+- (BOOL)isCard { return [self.title isEqual:@"Card title"]; }
+- (void)say:(NSString *)text {
+  _label.text = text;
+  fprintf(stderr, "card: %s\n", text.UTF8String);
+}
+- (void)press:(NSString *)title at:(double)x action:(SEL)action {
+  UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+  [b setTitle:title forState:UIControlStateNormal];
+  b.frame = CGRectMake(x, 60, 80, 40);
+  [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+  [self.view addSubview:b];
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  CHECK(self.extensionContext != nil);
+  UIViewController *child = [UIViewController new];
+  CHECK(child.extensionContext == nil);
+  [self addChildViewController:child];
+  CHECK(child.extensionContext == self.extensionContext);  // of the nearest parent that has one
+  [child removeFromParentViewController];
+  _label = [[UILabel alloc] initWithFrame:CGRectMake(16, 10, 300, 40)];
+  [self.view addSubview:_label];
+  [self press:@"Bigger" at:10 action:@selector(bigger)];
+  [self press:@"Open" at:100 action:@selector(open)];
+  [self press:@"Leave" at:190 action:@selector(leave)];
+  [self press:@"Again" at:280 action:@selector(again)];
+}
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  fprintf(stderr, "card: appears\n");
+}
+- (void)viewDidDisappear:(BOOL)animated {
+  [super viewDidDisappear:animated];
+  fprintf(stderr, "card: disappears\n");
+}
+- (void)didReceiveNotification:(UNNotification *)n {
+  CHECK(NSThread.isMainThread);
+  CHECK(self.viewLoaded);
+  UNNotificationContent *c = n.request.content;
+  BOOL card = [c.categoryIdentifier isEqual:@"CARD"];
+  if (card) self.title = @"Card title";
+  CGSize size = self.view.bounds.size;
+  if (!_received) NEAR(size.height / size.width, card ? 0.5 : 1, 0.01);
+  NSExtensionItem *item = self.extensionContext.inputItems.firstObject;
+  SAME(item.userInfo, c.userInfo);
+  SAME([self.extensionContext.notificationActions valueForKey:@"identifier"],
+       (card ? @[ @"STAY", @"CLOSE", @"ANSWER" ] : @[ @"PASS" ]));
+  [self say:F(@"%@ %d", c.title, ++_received)];
+}
+- (BOOL)respondsToSelector:(SEL)s {  // Plain leaves the actions to the app
+  if (s == @selector(didReceiveNotificationResponse:completionHandler:)) return self.isCard;
+  return [super respondsToSelector:s];
+}
+- (void)didReceiveNotificationResponse:(UNNotificationResponse *)r
+                     completionHandler:(void (^)(UNNotificationContentExtensionResponseOption))done {
+  CHECK(NSThread.isMainThread);
+  SAME(r.notification.request.content.categoryIdentifier, @"CARD");
+  BOOL typed = [r isKindOfClass:[UNTextInputNotificationResponse class]];
+  INT(typed, [r.actionIdentifier isEqual:@"ANSWER"]);
+  NSString *text = typed ? ((UNTextInputNotificationResponse *)r).userText : @"";
+  [self say:typed ? F(@"%@ %@", r.actionIdentifier, text) : r.actionIdentifier];
+  if ([r.actionIdentifier isEqual:@"STAY"]) {
+    self.extensionContext.notificationActions =
+        @[ [UNNotificationAction actionWithIdentifier:@"LATER" title:@"Later" options:0] ];
+    done(UNNotificationContentExtensionResponseOptionDoNotDismiss);
+  } else if ([r.actionIdentifier isEqual:@"LATER"]) {
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{  // from any thread, and only the first time counts
+      done(UNNotificationContentExtensionResponseOptionDismissAndForwardAction);
+      done(UNNotificationContentExtensionResponseOptionDismissAndForwardAction);
+    });
+  } else if ([text isEqual:@"more"]) {
+    done(UNNotificationContentExtensionResponseOptionDoNotDismiss);
+  } else {
+    done(typed ? UNNotificationContentExtensionResponseOptionDismissAndForwardAction
+               : UNNotificationContentExtensionResponseOptionDismiss);
+  }
+}
+- (UNNotificationContentExtensionMediaPlayPauseButtonType)mediaPlayPauseButtonType {
+  return self.isCard ? UNNotificationContentExtensionMediaPlayPauseButtonTypeOverlay
+                     : UNNotificationContentExtensionMediaPlayPauseButtonTypeNone;
+}
+- (CGRect)mediaPlayPauseButtonFrame { return CGRectMake(10, 110, 44, 44); }
+- (UIColor *)mediaPlayPauseButtonTintColor { return UIColor.systemRedColor; }
+- (void)mediaPlay {
+  fprintf(stderr, "card: plays\n");
+  [self.extensionContext mediaPlayingStarted];
+}
+- (void)mediaPause {
+  fprintf(stderr, "card: pauses\n");
+  [self.extensionContext mediaPlayingPaused];
+}
+- (void)bigger {
+  self.preferredContentSize = CGSizeMake(0, 300);
+  INT(self.view.bounds.size.height, 300);
+  [self say:@"bigger"];
+}
+- (void)open { [self.extensionContext performNotificationDefaultAction]; }
+- (void)again {  // a second one while the first is on the screen
+  UNMutableNotificationContent *second = content(@"More news");
+  second.categoryIdentifier = @"CARD";
+  SAME(add(@"again", second, nil), nil);
+}
+- (void)leave { [self.extensionContext dismissNotificationContentExtension]; }
+@end
+
 void check_notifications(void) {
   static Center *delegate;
   UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
@@ -99,11 +213,24 @@ void check_notifications(void) {
   UNNotificationAction *reply = [UNTextInputNotificationAction actionWithIdentifier:@"REPLY" title:@"Reply" options:0
                                                                textInputButtonTitle:@"Send"
                                                                textInputPlaceholder:@"Message"];
-  [center
-      setNotificationCategories:[NSSet setWithObject:[UNNotificationCategory categoryWithIdentifier:@"MEETING"
-                                                                                            actions:@[ snooze, reply ]
-                                                                                  intentIdentifiers:@[]
-                                                                                            options:0]]];
+  UNNotificationCategory * (^category)(NSString *, NSArray *) = ^(NSString *name, NSArray *actions) {
+    return [UNNotificationCategory categoryWithIdentifier:name actions:actions intentIdentifiers:@[] options:0];
+  };
+  UNNotificationAction *answer = [UNTextInputNotificationAction actionWithIdentifier:@"ANSWER" title:@"Answer" options:0
+                                                                textInputButtonTitle:@"Send"
+                                                                textInputPlaceholder:@"Message"];
+  UNNotificationAction *stay = [UNNotificationAction actionWithIdentifier:@"STAY" title:@"Stay" options:0],
+                       *close = [UNNotificationAction actionWithIdentifier:@"CLOSE" title:@"Shut" options:0],
+                       *pass = [UNNotificationAction actionWithIdentifier:@"PASS" title:@"Pass" options:0];
+  [center setNotificationCategories:[NSSet setWithObjects:category(@"MEETING", @[ snooze, reply ]),
+                                                          category(@"CARD", @[ stay, close, answer ]),
+                                                          category(@"PLAIN", @[ pass ]), nil]];
+
+  SAME(root().extensionContext, nil);  // this is an app
+  NSExtensionContext *context = [NSExtensionContext new];
+  SAME(context.notificationActions, @[]);
+  context.notificationActions = @[ snooze ];
+  SAME(context.notificationActions, @[ snooze ]);
 
   UNMutableNotificationContent *c = [UNMutableNotificationContent new];
   SAME(c.title, @"");
@@ -207,13 +334,24 @@ void check_notifications(void) {
          nil);
     static BOOL dropped;  // one button, pressed once
     NSNotificationCenter *all = NSNotificationCenter.defaultCenter;
-    [all addObserverForName:UIKeyboardDidShowNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+    __block id showObserver = nil, hideObserver = nil;
+    showObserver = [all addObserverForName:UIKeyboardDidShowNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
       if (!dropped) [center removeAllDeliveredNotifications];
       dropped = YES;
+      if (showObserver) { [all removeObserver:showObserver]; showObserver = nil; }
     }];
-    [all addObserverForName:UIKeyboardDidHideNotification object:nil queue:nil
-                 usingBlock:^(NSNotification *n) { status(@"keyboard gone"); }];
+    hideObserver = [all addObserverForName:UIKeyboardDidHideNotification object:nil queue:nil
+                 usingBlock:^(NSNotification *n) {
+      status(@"keyboard gone");
+      if (hideObserver) { [all removeObserver:hideObserver]; hideObserver = nil; }
+    }];
   });
+  for (NSString *name in @[ @"Card", @"Plain" ])
+    button(name, ^{
+      UNMutableNotificationContent *shown = content([name stringByAppendingString:@" news"]);
+      shown.categoryIdentifier = name.uppercaseString;
+      SAME(add(name, shown, nil), nil);
+    });
   button(@"Miss", ^{
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"second"];
     INT(pending().count, 2);

@@ -238,6 +238,7 @@ void apx_vc_status_bar_changed(void) {}
   __weak UIViewController *_traitsParent;  // who set them; they count while it is the parent
   BOOL _viewRespectsSystemMinimumLayoutMargins, _hidesBottomBarWhenPushed;
   NSArray<UIBarButtonItem *> *_toolbarItems;
+  NSExtensionContext *_extensionContext;
   __weak id<UIViewControllerTransitioningDelegate> _transitioningDelegate;
 }
 @synthesize preferredContentSize = _preferredContentSize;
@@ -333,6 +334,12 @@ void apx_vc_status_bar_changed(void) {}
 - (NSString *)nibName { return _nib; }
 - (NSBundle *)nibBundle { return _bundle; }
 - (UIStoryboard *)storyboard { return _storyboard; }
+- (NSExtensionContext *)extensionContext {
+  for (UIViewController *vc = self; vc; vc = vc->_parent)
+    if (vc->_extensionContext) return vc->_extensionContext;
+  return nil;
+}
+- (void)_apxSetExtensionContext:(NSExtensionContext *)context { _extensionContext = context; }
 - (void)viewDidLoad {}
 - (void)viewWillAppear:(BOOL)animated {}
 - (void)viewIsAppearing:(BOOL)animated {}
