@@ -170,7 +170,13 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
   return self;
 }
 - (BOOL)canBecomeFirstResponder { return YES; }
-- (void)changed { NSString *now = [text copy]; Engine *e = engine; [e change:^{ e->text = now; }]; }
+- (void)changed {
+  NSString *now = [text copy];
+  Engine *e = engine;
+  [e change:^{ e->text = now; }];
+  // The same repeating picture must still wait for a one-shot inside settle's horizon.
+  if ([now hasSuffix:@"repeat"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60LL * NSEC_PER_SEC), dispatch_get_main_queue(), ^{});
+}
 - (BOOL)hasText { return text.length > 0; }
 - (void)replace:(NSRange)r with:(NSString *)s { [text replaceCharactersInRange:r withString:s]; selected = NSMakeRange(r.location + s.length, 0); marked = NSMakeRange(NSNotFound, 0); [self changed]; }
 - (void)insertText:(NSString *)s { [self replace:marked.location != NSNotFound ? marked : selected with:s]; }

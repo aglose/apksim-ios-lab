@@ -16,6 +16,7 @@ def frame(opcode, body=b"", final=True, first=None):
 
 class Socket(socketserver.StreamRequestHandler):
     seen = []  # (path, what came in)
+    ping_body = b"p" * 125
 
     def note(self, what):
         self.seen.append((self.path, what))
@@ -91,9 +92,18 @@ class Socket(socketserver.StreamRequestHandler):
         elif path == "/ping":
             send(frame(9, b"there?"))
         elif path in ("/pings", "/empties"):  # without a pause, until the client has said its close
-            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("@ll", 1, 0))
+            if path == "/pings":
+                # Keep the pipe full, but don't put millions of two-byte frames
+                # ahead of the marker while an emulated client sends its first pong.
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16384)
+                block = frame(9, self.ping_body) * 128
+            else:
+                block = frame(1) * 8192
+            # Only unread empty messages must stall the writer within a second.
+            timeout = 1 if path == "/empties" else 10
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("@ll", timeout, 0))
             self.answered = threading.Event()
-            threading.Thread(target=self.flood, args=(frame(9) if path == "/pings" else frame(1),), daemon=True).start()
+            threading.Thread(target=self.flood, args=(block,), daemon=True).start()
         while True:
             final, opcode, body = self.read()
             if opcode in (1, 2, 0):
@@ -105,7 +115,7 @@ class Socket(socketserver.StreamRequestHandler):
                 self.note(f"ping {body!r}")
                 send(frame(10, body))
             elif opcode == 10 and path == "/pings":
-                if not self.answered.is_set():
+                if body == self.ping_body and not self.answered.is_set():
                     self.note("a pong")
                     self.answered.set()
             elif opcode == 10:
@@ -119,12 +129,12 @@ class Socket(socketserver.StreamRequestHandler):
                     time.sleep(5)
                 return
 
-    def flood(self, one):
+    def flood(self, block):
         """Notes when the client takes no more."""
-        block, end = one * 8192, time.time() + 20
+        end = time.monotonic() + 20
         announced = False
         try:
-            while time.time() < end:
+            while time.monotonic() < end:
                 # This thread owns the write side so the marker can never
                 # land in the middle of a frame. Keep flooding after it.
                 if not announced and self.answered.is_set():

@@ -281,6 +281,8 @@ The Objective-C checks need no Swift libraries.
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no
   compression. UNDOCUMENTED: that a redirection is followed, and which errors a broken connection has. `apps/CheckSockets` uses both against a
   server of ours, and `tests/websocket.py` checks the frames, whole and damaged, under the sanitizers.
+  The server floods each client with 125-byte pings and reports the first matching pong on the same stream.
+  A small send buffer limits how many pings an emulated client must process before it sees that report.
   Behind a close of either side a message is refused with ENOTCONN (UNDOCUMENTED: which error). A server that never pauses keeps neither the app's
   messages nor its cancel waiting, and what nobody receives is read only up to a limit, in which empty messages count too.
 - **Bonjour** (`NWBrowser`, `NWListener.service`, `NetService`, `NetServiceBrowser`, `CFNetService`) knows the services of the apps that run with the same `--state` folder,
@@ -459,7 +461,9 @@ Under emulation what works on every pixel with floating-point numbers is dearest
 
 A second `shot` of an unchanged screen reuses the last picture. With no stream, `settle` normally commits pending changes without painting.
 If an engine keeps presenting frames after the graphics wait, the runner compares rendered pixels. This lets an editor with a blinking caret
-settle between changes. `CheckEmbedder` exercises repeated IOSurface frames, and `CheckFlutter` covers typing in the actual engine.
+settle between changes. If another presentation is always queued by the time the draw finishes, the runner requires
+matching pixels at every probe for five quiet intervals and still waits for one-shot timers within the requested horizon.
+`CheckEmbedder` exercises repeated IOSurface frames, and `CheckFlutter` covers typing in the actual engine.
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
 `tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine

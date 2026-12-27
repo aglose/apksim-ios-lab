@@ -46,6 +46,8 @@ def check(app):
     app.cmd("type repeat")
     is_at(7 * 40 - 10, top + 20, (0, 0, 255))
     app.expect(app.settle(3000) == "settled", "repeated identical frames did not settle")
+    reply = app.raw("settle 1000 50 90000")
+    app.expect(reply.startswith("error: not settled within 1000 ms:"), f"ignored a pending one-shot during repeated frames: {reply}")
     app.cmd("key backspace")
     is_at(7 * 40 - 10, top + 20, (255, 255, 255))
     # What it says of its screen, and only when someone listens.

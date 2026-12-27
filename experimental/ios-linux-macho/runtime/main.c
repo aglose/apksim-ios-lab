@@ -23,7 +23,6 @@
 
 extern void ios_image_diff(int argc, char **argv, char *reply, size_t cap);
 extern void apx_dispatch_early_init(void), apx_libc_init(void);
-extern int apx_loop_pending(double horizon);
 extern int apx_is_drawing(void);
 
 int apx_argc = 1;
@@ -647,14 +646,15 @@ static char *first_shot(char *raw, int argc, char **argv) {  // --shot: all of r
 }
 static double probe_horizon, probe_drawing;  // probe_drawing: until when graphics work counts
 static const char probe_queued[] = "work is queued on the main thread";
+static const char probe_repeat[] = "identical frames with work queued on the main thread";
 static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise what is going on
   (void)raw; (void)argc; (void)argv;
   if (!have_ui) return strdup("the app has no window yet");
+  bool unchanged = false;
   if (ui.needs_render() == 1) {
     // Engines can keep submitting the same IOSurface while editing text.
     // After the graphics grace period, compare actual frames. A changed
     // pixel or a resize restarts the wait, even for a very small caret.
-    bool unchanged = false;
     if (apx_now() >= probe_drawing && frames && !ui.busy()) {
       int w = frame_w, h = frame_h;
       size_t bytes = (size_t)frame_stride * h;
@@ -676,7 +676,9 @@ static char *probe(char *raw, int argc, char **argv) {  // "" quiet, otherwise w
   }
   if (ui.busy()) return strdup("animations running");
   if (apx_now() < probe_drawing && apx_is_drawing()) return strdup("graphics work is under way");
-  return strdup(apx_loop_pending(probe_horizon) ? probe_queued : "");
+  enum ApxPending pending = apx_loop_pending(probe_horizon);
+  if (pending == APX_QUEUED && unchanged) return strdup(probe_repeat);
+  return strdup(pending == APX_IDLE ? "" : probe_queued);
 }
 static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   if (max_ms < 50) max_ms = 5000;
@@ -685,7 +687,7 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
   if (quiet_ms > max_ms) quiet_ms = max_ms;
   probe_horizon = horizon_ms / 1000.0;
   // Work that comes again and again and never changes the picture (an app's clock that ticks as often as `quiet_ms`) ends the wait too.
-  double start = apx_now(), quiet = -1, still = -1;
+  double start = apx_now(), quiet = -1, still = -1, repeated = -1;
   // An engine whose caret fades draws one frame after the other: its work is waited for so long, and then only what it shows counts.
   int work_ms = max_ms < 10000 ? max_ms / 2 : 5000;
   if (work_ms > max_ms - quiet_ms - 200) work_ms = max_ms - quiet_ms - 200;  // the quiet time has to fit in after it
@@ -695,12 +697,19 @@ static char *settle(int max_ms, int quiet_ms, int horizon_ms) {
     double left = start + max_ms / 1000.0 - apx_now();
     char *r = on_main(probe, "", 0, NULL, fmin(patience(), fmax(0, left) + 5));
     double now = apx_now();
-    bool queued = !strcmp(r, probe_queued);
+    // Under emulation a draw can take longer than one vsync. The next presentation
+    // is then queued at every probe. Require consecutive pixel matches for the
+    // longer wait. A probe without a comparison or with a due timer breaks it.
+    bool same = !strcmp(r, probe_repeat);
+    if (!same) repeated = -1;
+    else if (repeated < 0) repeated = now;
+    bool queued = same || !strcmp(r, probe_queued);
     if (*r && !queued) still = -1;
     else if (still < 0) still = now;
     if (*r) { quiet = -1; free(busy); busy = r; }
     else { free(r); if (quiet < 0) quiet = now; }
-    if (quiet >= 0 && (now - quiet >= quiet_ms / 1000.0 || now - still >= 5 * quiet_ms / 1000.0)) { free(busy); return strdup("settled"); }
+    if ((quiet >= 0 && (now - quiet >= quiet_ms / 1000.0 || now - still >= 5 * quiet_ms / 1000.0)) ||
+        (repeated >= 0 && now - repeated >= 5 * quiet_ms / 1000.0)) { free(busy); return strdup("settled"); }
     if (now - start >= max_ms / 1000.0) { r = say("error: not settled within %d ms: %s", max_ms, busy ? busy : "it was quiet for too short a time"); free(busy); return r; }
     usleep(10000);
   }

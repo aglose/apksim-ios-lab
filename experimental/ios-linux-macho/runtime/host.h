@@ -132,6 +132,8 @@ void apx_signals_init(void);  // on the main thread, which gets a stack for hand
 int apx_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
 
 // ---- Main loop and GCD (dispatch.c) ----
+enum ApxPending { APX_IDLE, APX_QUEUED, APX_TIMER_DUE };
+enum ApxPending apx_loop_pending(double horizon);
 void apx_dispatch_init(void);  // after the frameworks are loaded: needs NSObject
 void apx_watch_again(void);    // a socket was asked to connect or to listen, so its sources wait for it now
 

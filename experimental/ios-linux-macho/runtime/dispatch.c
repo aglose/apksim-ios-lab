@@ -119,12 +119,14 @@ void apx_drawing(int by) { __atomic_add_fetch(&drawing, by, __ATOMIC_SEQ_CST); }
 int apx_is_drawing(void) { return __atomic_load_n(&drawing, __ATOMIC_SEQ_CST) > 0; }
 static unsigned main_blocks;
 unsigned apx_loop_main_blocks(void) { return main_blocks; }
-// Whether something is queued or a one-shot timer falls due within `horizon` seconds: `settle` waits for those.
-int apx_loop_pending(double horizon) {
+// A one-shot timer takes precedence even if the renderer keeps filling the main queue.
+enum ApxPending apx_loop_pending(double horizon) {
   double limit = apx_now() + horizon;
   pthread_mutex_lock(&main_lock);
-  int busy = items != NULL;
-  for (size_t i = 1; i <= timers.n && !busy; i++) busy = timers.v[i].at <= limit && ((Timer *)timers.v[i].what)->interval <= 0;
+  enum ApxPending busy = items ? APX_QUEUED : APX_IDLE;
+  for (size_t i = 1; i <= timers.n; i++) {
+    if (timers.v[i].at <= limit && ((Timer *)timers.v[i].what)->interval <= 0) { busy = APX_TIMER_DUE; break; }
+  }
   pthread_mutex_unlock(&main_lock);
   return busy;
 }
