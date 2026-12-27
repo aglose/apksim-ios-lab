@@ -18,7 +18,7 @@ func numbers() {
   say("PDFAreaOfInterest", [PDFAreaOfInterest.pageArea, .textArea, .annotationArea, .linkArea, .controlArea, .textFieldArea, .iconArea, .popupArea, .imageArea].map(\.rawValue))
   say("PDFDocumentPermissions", [PDFDocumentPermissions.none, .user, .owner].map(\.rawValue))
   say("PDFAccessPermissions", [PDFAccessPermissions.allowsLowQualityPrinting, .allowsHighQualityPrinting, .allowsDocumentChanges, .allowsDocumentAssembly, .allowsContentCopying, .allowsContentAccessibility, .allowsCommenting, .allowsFormFieldEntry].map { Int($0.rawValue) })
-  say("PDFSelectionGranularity", [PDFSelectionGranularity.character, .word, .line].map { Int($0.rawValue) })
+  if #available(iOS 18, *) { say("PDFSelectionGranularity", [PDFSelectionGranularity.character, .word, .line].map { Int($0.rawValue) }) }
   say("PDFThumbnailLayoutMode", [PDFThumbnailLayoutMode.vertical, .horizontal].map(\.rawValue))
   say("PDFActionNamedName", [PDFActionNamedName.none, .nextPage, .previousPage, .firstPage, .lastPage, .goBack, .goForward, .goToPage, .find, .print, .zoomIn, .zoomOut].map(\.rawValue))
   say("PDFBorderStyle", [PDFBorderStyle.solid, .dashed, .beveled, .inset, .underline].map(\.rawValue))
