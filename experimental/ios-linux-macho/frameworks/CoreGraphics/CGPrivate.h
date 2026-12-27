@@ -48,6 +48,13 @@ double apx_glyph_advance(struct ApxFont *font, double size, int glyph);
 void apx_glyph_out(void *cr, struct ApxFont *font, double size, int glyph, double x, double baseline, int path);
 // Whether text is to be filled and stroked, by CGContextSetTextDrawingMode.
 void ApxCGContextGetTextMode(CGContextRef c, bool *fill, bool *stroke);
+// Around several runs that are one text, and with the save and restore of the state that they need: with a mode that clips, all of them
+// together are what the text leaves of the clip afterwards.
+void ApxCGContextBeginText(CGContextRef c);
+void ApxCGContextEndText(CGContextRef c);
+// A run as ApxCGContextDrawText has it, for the modes that clip; nothing happens in others.
+void ApxCGContextClipText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x,
+                          CGFloat baseline, CGFloat spacing);
 // Gaussian-like blur (three box passes) of an A8 surface, sigma in pixels.
 void ApxBlurA8(cairo_surface_t *surface, double sigma);
 // The same of an ARGB32 surface.

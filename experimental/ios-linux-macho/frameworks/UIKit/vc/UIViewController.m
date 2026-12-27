@@ -275,10 +275,32 @@ void apx_vc_status_bar_changed(void) {}
     _hidesBottomBarWhenPushed = [c decodeBoolForKey:@"UIHidesBottomBarWhenPushed"];
     UIView *view = [c decodeObjectForKey:@"UIView"];
     if (view) self.view = view;
+    for (UIViewController *child in [c decodeObjectForKey:@"apx.children"])
+      if ([child isKindOfClass:[UIViewController class]] && child != self && !child->_parent) [self addChildViewController:child];
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[UIViewController encodeWithCoder:]"); }
+// UNDOCUMENTED: a view that is loaded is in the archive with what it shows, and is not loaded again after reading; that of a container of the
+// kit is not, as the container makes it.
+- (void)encodeWithCoder:(NSCoder *)c {
+  if (_nib) [c encodeObject:_nib forKey:@"UINibName"];
+  if (_title) [c encodeObject:_title forKey:@"UITitle"];
+  if (_navigationItem) [c encodeObject:_navigationItem forKey:@"UINavigationItem"];
+  if (_tabBarItem) [c encodeObject:_tabBarItem forKey:@"UITabBarItem"];
+  [c encodeInteger:_modalPresentationStyle forKey:@"UIModalPresentationStyle"];
+  [c encodeInteger:_modalTransitionStyle forKey:@"UIModalTransitionStyle"];
+  [c encodeBool:_hidesBottomBarWhenPushed forKey:@"UIHidesBottomBarWhenPushed"];
+  [c encodeInteger:self.edgesForExtendedLayout forKey:@"UIKeyEdgesForExtendedLayout"];
+  [c encodeBool:self.extendedLayoutIncludesOpaqueBars forKey:@"UIKeyExtendedLayoutIncludesOpaqueBars"];
+  [c encodeBool:self.definesPresentationContext forKey:@"UIDefinesPresentationContext"];
+  [c encodeBool:self.providesPresentationContextTransitionStyle forKey:@"UIProvidesPresentationContextTransitionStyle"];
+  if (!CGSizeEqualToSize(_preferredContentSize, CGSizeZero)) [c encodeCGSize:_preferredContentSize forKey:@"UIPreferredContentSize"];
+  if (self.restorationIdentifier) [c encodeObject:self.restorationIdentifier forKey:@"UIRestorationIdentifier"];
+  if ([self isKindOfClass:[UINavigationController class]] || [self isKindOfClass:[UITabBarController class]])
+    return [c encodeObject:[_children copy] ?: @[] forKey:@"UIViewControllers"];
+  if (_view && ![_view isKindOfClass:[ApxContainerView class]]) [c encodeObject:_view forKey:@"UIView"];
+  if (_children.count) [c encodeObject:[_children copy] forKey:@"apx.children"];
+}
 - (void)dealloc {
   for (UIViewController *child in _children) child->_parent = nil;
   if (_presented) _presented->_presenting = nil;

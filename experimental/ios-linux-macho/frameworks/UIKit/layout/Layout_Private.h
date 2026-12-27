@@ -49,6 +49,8 @@ BOOL ApxViewHasConstraints(UIView *view);
   unsigned solution;
   CGSize size;  // the host's size it was solved for
   NSMutableDictionary<NSString *, NSLayoutConstraint *> *doubts;  // conflicts that may end with the margins
+  __weak UIView *wished;  // for the next solution: a place and size where the constraints leave a choice
+  double wish[4];
 }
 @end
 

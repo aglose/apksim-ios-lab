@@ -336,13 +336,6 @@ static IOSurface *showing(id contents) { return [contents isKindOfClass:IOSurfac
   }
   return self;
 }
-- (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [self init])) apx_gap("-[CALayer initWithCoder:]");
-  return self;
-}
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[CALayer encodeWithCoder:]");
-}
 - (BOOL)shouldArchiveValueForKey:(NSString *)key {
   return YES;
 }
@@ -673,6 +666,7 @@ OBJECT(NSDictionary *, style, Style, nil)
 }
 - (void)setMask:(CALayer *)mask {
   if (mask == _mask) return;
+  for (CALayer *l = mask ? self : nil; l; l = l->_superlayer) if (l == mask) return;  // it cannot be in itself
   ApxLayerRemember(self);
   if (_mask) ApxLayerRemember(_mask);
   if (mask) ApxLayerRemember(mask);

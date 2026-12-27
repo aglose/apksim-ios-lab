@@ -118,6 +118,20 @@ static const double kEditWidth = 38, kReorderWidth = 36;
   }
   return self;
 }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  [c encodeObject:_contentView forKey:@"UIContentView"];
+  [c encodeInteger:_style forKey:@"UITableViewCellStyle"];
+  if (_reuseIdentifier) [c encodeObject:_reuseIdentifier forKey:@"UIReuseIdentifier"];
+  if (_textLabel) [c encodeObject:_textLabel forKey:@"UITextLabel"];
+  if (_detailTextLabel) [c encodeObject:_detailTextLabel forKey:@"UIDetailTextLabel"];
+  if (_imageView) [c encodeObject:_imageView forKey:@"UIImageView"];
+  [c encodeInteger:_selectionStyle forKey:@"UISelectionStyle"];
+  [c encodeInteger:_accessoryType forKey:@"UIAccessoryType"];
+  [c encodeInteger:_editingAccessoryType forKey:@"UIEditingAccessoryType"];
+  [c encodeDouble:_indentationWidth forKey:@"UIIndentationWidth"];
+  [c encodeInteger:_indentationLevel forKey:@"UIIndentationLevel"];
+}
 - (void)_apxSetReuseIdentifier:(NSString *)identifier { _reuseIdentifier = [identifier copy]; }
 // The content view's margins: smaller towards an accessory, which has room of its own.
 - (void)_apxGiveMargins {

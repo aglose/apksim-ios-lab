@@ -119,6 +119,8 @@ typedef NS_ENUM(NSInteger, Slot) {
       if (title) [self setTitle:title forState:s];
       UIColor *color = [content valueForKey:@"titleColor"];
       if (color) [self setTitleColor:color forState:s];
+      UIColor *shadow = [content valueForKey:@"shadowColor"];
+      if (shadow) [self setTitleShadowColor:shadow forState:s];
       UIImage *image = [content valueForKey:@"image"], *background = [content valueForKey:@"backgroundImage"];
       if (image) [self setImage:image forState:s];
       if (background) [self setBackgroundImage:background forState:s];
@@ -139,6 +141,26 @@ typedef NS_ENUM(NSInteger, Slot) {
     if (configuration) self.configuration = configuration;
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  static NSString *const names[SlotCount] = {@"title", @"attributedTitle", @"titleColor", @"shadowColor", @"image", @"backgroundImage", @"symbolConfiguration"};
+  [super encodeWithCoder:c];
+  [c encodeInteger:_buttonType forKey:@"UIButtonType"];
+  UIFont *font = _titleLabel ? _titleLabel.font : _font;
+  if (font) [c encodeObject:font forKey:@"UIFont"];
+  NSMutableDictionary<NSNumber *, id> *contents = [NSMutableDictionary dictionary];
+  for (int slot = 0; slot < SlotCount; slot++) {
+    for (NSNumber *state in _slots[slot]) {
+      if (!contents[state]) contents[state] = [NSClassFromString(@"UIButtonContent") new];
+      [contents[state] setValue:_slots[slot][state] forKey:names[slot]];
+    }
+  }
+  if (contents.count) [c encodeObject:contents forKey:@"UIButtonStatefulContent"];
+  [c encodeUIEdgeInsets:self.contentEdgeInsets forKey:@"UIContentEdgeInsets"];
+  [c encodeUIEdgeInsets:self.imageEdgeInsets forKey:@"UIImageEdgeInsets"];
+  [c encodeUIEdgeInsets:self.titleEdgeInsets forKey:@"UITitleEdgeInsets"];
+  if (_titleLabel) [c encodeInteger:_titleLabel.lineBreakMode forKey:@"UILineBreakMode"];
+  if (_configuration) [c encodeObject:_configuration forKey:@"UIButtonConfiguration"];
 }
 
 - (BOOL)_apxIsSystem { return _buttonType != UIButtonTypeCustom; }

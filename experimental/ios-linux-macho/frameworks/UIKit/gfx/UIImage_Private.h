@@ -5,6 +5,7 @@
 // What UIImageView, buttons and bars show: the pixels to put in a layer. Template images (and symbols) come in the tint
 // colour; the result for the last tint is kept, so this is cheap to call again. Not turned by imageOrientation.
 - (CGImageRef)_apxCGImageWithTint:(UIColor *)tint;
+- (UIImage *)_apxTinted:(UIColor *)color;  // as a view shows it: parts with colours of their own keep them
 @property(nonatomic, readonly) BOOL _apxIsTemplate;  // drawn in the tint colour: by its rendering mode, or a symbol
 @end
 #ifdef __cplusplus
@@ -23,6 +24,12 @@ enum { ApxLitHides = 1, ApxLitOne = 2, ApxLitTrims = 4 };
 // With `value` from 0 to 1 only so many of a symbol's layers are lit; below 0 it is all of it.
 void ApxDrawSymbolAt(CGContextRef c, NSString *name, CGRect rect, int weight, double value, int how);
 int ApxSymbolLayers(NSString *name);  // that a value lights one by one; 0: it has none
+// The parts of a drawing that may have colours of their own, at most ApxMostParts, from the front to the back: the sign of a badge, a slash, what
+// stands in a circle or a square, that shape, and the layers that a value lights. 0: there is no drawing.
+enum { ApxMostParts = 3 };
+int ApxSymbolParts(NSString *name);
+// One of them alone, as ApxDrawSymbolAt draws the whole. What is in front of it has left its gaps.
+void ApxDrawSymbolPart(CGContextRef c, NSString *name, CGRect rect, int weight, double value, int how, int part);
 // Width over height of the drawing; 0 when there is none for the name.
 CGFloat ApxSymbolAspect(NSString *name);
 #ifdef __cplusplus

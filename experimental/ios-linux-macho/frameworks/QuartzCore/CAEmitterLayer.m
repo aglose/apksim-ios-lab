@@ -39,13 +39,6 @@ CAEmitterLayerRenderMode const kCAEmitterLayerUnordered = @"unordered", kCAEmitt
   }
   return self;
 }
-- (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [self init])) apx_gap("-[CAEmitterCell initWithCoder:]");
-  return self;
-}
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[CAEmitterCell encodeWithCoder:]");
-}
 - (void)dealloc {
   CGColorRelease(_color);
 }

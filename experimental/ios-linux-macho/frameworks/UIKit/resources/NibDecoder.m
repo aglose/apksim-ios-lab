@@ -226,7 +226,17 @@ static id makeValue(ApxNibDecoder *d) {
   if ((s = [d decodeObjectForKey:@"NS.pointval"])) return [NSValue valueWithCGPoint:CGPointFromString(s)];
   if ((s = [d decodeObjectForKey:@"NS.sizeval"])) return [NSValue valueWithCGSize:CGSizeFromString(s)];
   if ((s = [d decodeObjectForKey:@"NS.rectval"])) return [NSValue valueWithCGRect:CGRectFromString(s)];
-  apx_gap("nib: an NSValue that is no point, size or rectangle");
+  // The keys of keyed archives; the last two are those that ours have.
+  if ([d containsValueForKey:@"NS.edgeval.top"])
+    return [NSValue valueWithUIEdgeInsets:UIEdgeInsetsMake([d decodeDoubleForKey:@"NS.edgeval.top"], [d decodeDoubleForKey:@"NS.edgeval.left"],
+                                                           [d decodeDoubleForKey:@"NS.edgeval.bottom"], [d decodeDoubleForKey:@"NS.edgeval.right"])];
+  if ([d containsValueForKey:@"NS.rangeval.location"]) {
+    id at = [d decodeObjectForKey:@"NS.rangeval.location"], n = [d decodeObjectForKey:@"NS.rangeval.length"];
+    if ([at isKindOfClass:[NSNumber class]] && [n isKindOfClass:[NSNumber class]]) return [NSValue valueWithRange:NSMakeRange([at unsignedLongValue], [n unsignedLongValue])];
+  }
+  if ((s = [d decodeObjectForKey:@"NS.atval"])) return [NSValue valueWithCGAffineTransform:CGAffineTransformFromString(s)];
+  if ((s = [d decodeObjectForKey:@"NS.offsetval"])) return [NSValue valueWithUIOffset:UIOffsetFromString(s)];
+  apx_gap("nib: an NSValue of a kind that is not known here");
   return nil;
 }
 static NSMutableArray *elements(ApxNibDecoder *d) {
@@ -399,20 +409,20 @@ static id makeSymbolConfiguration(ApxNibDecoder *d) {
   if (size > 0) return [UIImageSymbolConfiguration configurationWithPointSize:size weight:weight scale:scale];
   return [UIImageSymbolConfiguration configurationWithScale:scale];
 }
+UILayoutGuide *apx_system_guide(UIView *owner, NSString *name) {
+  if (![owner isKindOfClass:[UIView class]] || ![name isKindOfClass:[NSString class]]) return nil;
+  if ([name isEqualToString:@"UIViewSafeAreaLayoutGuide"]) return owner.safeAreaLayoutGuide;
+  if ([name isEqualToString:@"UIViewLayoutMarginsGuide"]) return owner.layoutMarginsGuide;
+  if ([name isEqualToString:@"UIViewReadableContentGuide"]) return owner.readableContentGuide;
+  if ([name isEqualToString:@"UIViewKeyboardLayoutGuide"]) return owner.keyboardLayoutGuide;
+  if (![owner isKindOfClass:[UIScrollView class]]) return nil;
+  if ([name isEqualToString:@"UIScrollView-contentLayoutGuide"]) return ((UIScrollView *)owner).contentLayoutGuide;
+  return [name isEqualToString:@"UIScrollView-frameLayoutGuide"] ? ((UIScrollView *)owner).frameLayoutGuide : nil;
+}
 static id makeGuide(ApxNibDecoder *d) {
   UIView *owner = [d decodeObjectForKey:@"UILayoutGuideOwningView"];
   NSString *name = [d decodeObjectForKey:@"UILayoutGuideIdentifier"];
-  UILayoutGuide *guide = nil;
-  if (owner) {
-    if ([name isEqualToString:@"UIViewSafeAreaLayoutGuide"]) guide = owner.safeAreaLayoutGuide;
-    else if ([name isEqualToString:@"UIViewLayoutMarginsGuide"]) guide = owner.layoutMarginsGuide;
-    else if ([name isEqualToString:@"UIViewReadableContentGuide"]) guide = owner.readableContentGuide;
-    else if ([name isEqualToString:@"UIViewKeyboardLayoutGuide"]) guide = owner.keyboardLayoutGuide;
-    else if ([name isEqualToString:@"UIScrollView-contentLayoutGuide"] && [owner isKindOfClass:[UIScrollView class]])
-      guide = ((UIScrollView *)owner).contentLayoutGuide;
-    else if ([name isEqualToString:@"UIScrollView-frameLayoutGuide"] && [owner isKindOfClass:[UIScrollView class]])
-      guide = ((UIScrollView *)owner).frameLayoutGuide;
-  }
+  UILayoutGuide *guide = apx_system_guide(owner, name);
   if (guide) return guide;
   guide = [[UILayoutGuide alloc] init];
   if (name) guide.identifier = name;

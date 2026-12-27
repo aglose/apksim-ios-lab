@@ -1282,7 +1282,13 @@ static CGFloat number(const char **p) {
   return v;
 }
 
+// While one part of a symbol is wanted alone: which, and which is being drawn. The gaps that a part makes in those behind it are always made.
+static _Thread_local struct { bool alone; int wanted, now; } parts;
+static bool unwanted(void) { return parts.alone && parts.now != parts.wanted; }
+static void behind(void) { if (parts.now < ApxMostParts - 1) parts.now++; }
+
 static void draw_text(CGContextRef c, const char *text, CGFloat middle, CGFloat size, int weight) {
+  if (unwanted()) return;
   uint16_t chars[4];
   size_t n = 0;
   for (; text[n] && text[n] != ' ' && n < 4; n++) chars[n] = (uint8_t)text[n];
@@ -1357,6 +1363,10 @@ static void draw(CGContextRef c, const char *p, int width, CGFloat line, int wei
         break;
       case 's': case 'k': case 'f': case 'x': case 'e': {
         bool cut = op == 'k' || op == 'x';
+        if (cut == erase && unwanted()) {
+          CGContextBeginPath(c);
+          break;
+        }
         if (cut) CGContextSetBlendMode(c, erase ? kCGBlendModeNormal : kCGBlendModeClear);
         CGContextDrawPath(c, op == 's' || op == 'k' ? kCGPathStroke : op == 'e' ? kCGPathEOFill : kCGPathFill);
         CGContextSetBlendMode(c, erase ? kCGBlendModeClear : kCGBlendModeNormal);
@@ -1375,12 +1385,15 @@ static void draw_lit(CGContextRef c, const Symbol *s, bool fill, CGFloat line, i
     if (!strcmp(layered[i].name, s->name)) l = &layered[i];
   Layers whole = {s->name, 0, 0, 1};
   if (!l && lit.how & ApxLitTrims && !strcmp(s->name, "circle") && !fill) l = &whole;
+  if (l && parts.alone && lit.value < 0) lit.value = 1;  // its layers one by one
   if (lit.value < 0 || !l) return draw(c, p, s->width, line, weight, false);
+  int first = parts.now;
   int still = fill ? l->fill : l->line, paths = 0;
   char now[600];
   // Twice: to count the paths that vary, and to draw them.
   for (int pass = 0, most = 0; pass < 2; most = paths, pass++) {
     paths = 0;
+    parts.now = first;
     int steps = 0;
     const char *q = p;
     while (*q) {
@@ -1395,6 +1408,7 @@ static void draw_lit(CGContextRef c, const Symbol *s, bool fill, CGFloat line, i
         for (const char *from = q; from < end - 1;) {
           while (from < end - 1 && !strchr("MORAGH", *from)) from++;
           if (from >= end - 1) break;
+          parts.now = MIN(first + (still > 0) + paths / l->each, ApxMostParts - 1);
           const char *to = from + 1;
           while (to < end - 1 && !strchr("MORAGH", *to)) to++;
           if (pass) {
@@ -1491,6 +1505,21 @@ CGFloat ApxSymbolAspect(NSString *name) {
   return s.box || !s.base ? 1 : s.base->width / 24.0;
 }
 
+int ApxSymbolParts(NSString *name) {
+  Parsed s;
+  if (!parse(name, &s)) return 0;
+  int n = s.badge + s.slash + (s.box ? 2 : 1);
+  if (s.base && !s.box)
+    for (size_t i = 0; i < sizeof layered / sizeof *layered; i++)
+      if (!strcmp(layered[i].name, s.base->name)) n += ApxSymbolLayers([NSString stringWithFormat:@"%s%s", s.base->name, s.fill ? ".fill" : ""]) - 1 + ((s.fill ? layered[i].fill : layered[i].line) > 0);
+  return MIN(n, ApxMostParts);
+}
+void ApxDrawSymbolPart(CGContextRef c, NSString *name, CGRect rect, int weight, double value, int how, int part) {
+  parts.alone = true, parts.wanted = part;
+  ApxDrawSymbolAt(c, name, rect, weight, value, how);
+  parts.alone = false;
+}
+
 static void draw_badge(CGContextRef c, const Parsed *s, CGFloat line, int weight) {
   CGFloat width = s->box || !s->base ? 24 : s->base->width, k = 0.32;
   CGContextSetBlendMode(c, kCGBlendModeNormal);
@@ -1514,6 +1543,7 @@ void ApxDrawSymbolAt(CGContextRef c, NSString *name, CGRect rect, int weight, do
   CGFloat line = lines[weight < 100 ? 0 : weight > 900 ? 8 : weight / 100 - 1];
   Parsed s;
   bool known = parse(name, &s);
+  parts.now = known && s.badge;  // the badge comes last, and is in front
   CGContextSaveGState(c);
   CGContextTranslateCTM(c, rect.origin.x, rect.origin.y);
   CGContextScaleCTM(c, rect.size.height / 24, rect.size.height / 24);
@@ -1529,27 +1559,33 @@ void ApxDrawSymbolAt(CGContextRef c, NSString *name, CGRect rect, int weight, do
         label[i] = [name characterAtIndex:i] < 128 ? [name characterAtIndex:i] : '?';
     draw_text(c, label, 12, 7, 500);
   } else if (s.box) {
+    behind();
     draw(c,
          (s.box[0] == 'c') ? (s.fill ? "O 12 12 10.2 f" : "O 12 12 9.3 s")
                            : (s.fill ? "R 2 2 20 20 4 f" : "R 3 3 18 18 3.5 s"),
          24, line, weight, false);
-    if (s.fill) CGContextSetBlendMode(c, kCGBlendModeClear);
+    parts.now = s.badge;
+    bool gap = s.fill && !parts.alone;  // with colours of its own the sign lies on the shape
+    if (gap) CGContextSetBlendMode(c, kCGBlendModeClear);
     if (s.base) {
       CGFloat k = 0.52;
       CGContextTranslateCTM(c, 12 - s.base->width * k / 2, 12 - 12 * k);
       CGContextScaleCTM(c, k, k);
-      draw(c, s.base->line, s.base->width, line / k, weight, s.fill);
+      draw(c, s.base->line, s.base->width, line / k, weight, gap);
     } else {
       draw_text(c, s.text, 12, 14, weight + 100 > 900 ? 900 : weight + 100);
     }
   } else {
+    if (s.slash) behind();
     draw_lit(c, s.base, s.fill, line, weight, lit);
     if (s.slash) {
+      parts.now = s.badge;
       CGContextTranslateCTM(c, s.base->width / 2.0 - 12, 0);
       draw(c, "M 4.5 1.5 L 22.5 19.5 k M 3 3 L 21 21 s", 24, line, weight, false);
     }
   }
   CGContextRestoreGState(c);
+  parts.now = 0;
   if (s.badge) draw_badge(c, &s, line, weight);
   CGContextRestoreGState(c);
 }

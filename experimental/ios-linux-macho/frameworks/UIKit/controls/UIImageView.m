@@ -90,7 +90,7 @@
   UIImageRenderingMode mode = image.renderingMode;
   BOOL tinted =
       mode == UIImageRenderingModeAlwaysTemplate || (mode == UIImageRenderingModeAutomatic && image.isSymbolImage);
-  if (tinted) image = [image imageWithTintColor:self.tintColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+  if (tinted) image = [image _apxTinted:self.tintColor];
   UIEdgeInsets caps = image.capInsets;
   CGSize size = self.bounds.size;
   BOOL stretched =

@@ -18,9 +18,11 @@
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
-  if ((self = [super initWithCoder:c]))
+  if ((self = [super initWithCoder:c])) {
     _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
                                        [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
+    if ([_view isKindOfClass:[UITableView class]]) self.tableView = (UITableView *)_view;  // the archive had it
+  }
   return self;
 }
 - (void)loadView {
@@ -106,6 +108,8 @@
     _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
                                        [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
     _installsStandardGestureForInteractiveMovement = YES;
+    for (UIView *v in _view.subviews)  // the archive had it
+      if (!_collection && [v isKindOfClass:[UICollectionView class]]) self.collectionView = (UICollectionView *)v;
   }
   return self;
 }

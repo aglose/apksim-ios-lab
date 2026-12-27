@@ -479,8 +479,9 @@ static void draw_mesh(Sheet *t, PDFStream *s, int type, const Tones *tones) {
   int flag = (int)ApxPDFNumber(ApxPDFGet(s->dict, "BitsPerFlag"), 0), row = (int)ApxPDFNumber(ApxPDFGet(s->dict, "VerticesPerRow"), 0);
   if (place < 1 || place > 32 || color < 1 || color > 16 || flag < 0 || flag > 32 || (!flag && type != 5) || n > 32 || (int)numbers_at(s->dict, "Decode", decode, 68) < 4 + 2 * n) return;
   cairo_t *cr = ApxCGContextGetCairo(t->c);
-  bool swapped = ((ApxCGContext *)t->c)->swapped;
+  bool swapped = ((ApxCGContext *)t->c)->swapped, copies = ((ApxCGContext *)t->c)->copies;
   double alpha = t->s->fillAlpha;
+  if (copies) ApxBitmapLoad((ApxCGContext *)t->c, NULL);
 #define POINT() ({ double x = bits(&b, place), y = bits(&b, place); CGPointMake(decode[0] + x * (decode[1] - decode[0]), decode[2] + y * (decode[3] - decode[2])); })
 #define COLOR(to) for (int k_ = 0; k_ < n; k_++) (to)[k_] = decode[4 + k_ * 2] + bits(&b, color) * (decode[5 + k_ * 2] - decode[4 + k_ * 2])
   cairo_save(cr);
@@ -550,6 +551,7 @@ static void draw_mesh(Sheet *t, PDFStream *s, int type, const Tones *tones) {
 #undef POINT
 #undef COLOR
   cairo_restore(cr);
+  if (copies) ApxBitmapStore((ApxCGContext *)t->c, NULL);
 }
 // Over all of the clip, in the current space.
 static void draw_shading(Sheet *t, const PDFObject *o, bool isPattern) {

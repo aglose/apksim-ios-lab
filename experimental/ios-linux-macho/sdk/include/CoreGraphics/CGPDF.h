@@ -150,6 +150,30 @@ CG_EXTERN void CGPDFContextAddDestinationAtPoint(CGContextRef context, CFStringR
 CG_EXTERN void CGPDFContextSetDestinationForRect(CGContextRef context, CFStringRef name, CGRect rect) CF_SWIFT_NAME(CGContext.setDestination(self:_:for:));
 CG_EXTERN void CGPDFContextAddDocumentMetadata(CGContextRef context, CFDataRef _Nullable metadata) CF_SWIFT_NAME(CGContext.addDocumentMetadata(self:_:));
 CG_EXTERN void CGPDFContextSetOutline(CGContextRef context, CFDictionaryRef _Nullable outline);
+// What the parts of a page are, for readers that speak or reflow it: what is drawn between a begin and its end is of that kind. The tag for an
+// artifact is documented without a number, so it is not here.
+typedef CF_ENUM(int32_t, CGPDFTagType) {
+  CGPDFTagTypeDocument = 100, CGPDFTagTypePart, CGPDFTagTypeArt, CGPDFTagTypeSection, CGPDFTagTypeDiv, CGPDFTagTypeBlockQuote, CGPDFTagTypeCaption,
+  CGPDFTagTypeTOC, CGPDFTagTypeTOCI, CGPDFTagTypeIndex, CGPDFTagTypeNonStructure, CGPDFTagTypePrivate,
+  CGPDFTagTypeParagraph = 200, CGPDFTagTypeHeader, CGPDFTagTypeHeader1, CGPDFTagTypeHeader2, CGPDFTagTypeHeader3, CGPDFTagTypeHeader4,
+  CGPDFTagTypeHeader5, CGPDFTagTypeHeader6,
+  CGPDFTagTypeList = 300, CGPDFTagTypeListItem, CGPDFTagTypeLabel, CGPDFTagTypeListBody,
+  CGPDFTagTypeTable = 400, CGPDFTagTypeTableRow, CGPDFTagTypeTableHeaderCell, CGPDFTagTypeTableDataCell, CGPDFTagTypeTableHeader,
+  CGPDFTagTypeTableBody, CGPDFTagTypeTableFooter,
+  CGPDFTagTypeSpan = 500, CGPDFTagTypeQuote, CGPDFTagTypeNote, CGPDFTagTypeReference, CGPDFTagTypeBibliography, CGPDFTagTypeCode,
+  CGPDFTagTypeLink, CGPDFTagTypeAnnotation,
+  CGPDFTagTypeRuby = 600, CGPDFTagTypeRubyBaseText, CGPDFTagTypeRubyAnnotationText, CGPDFTagTypeRubyPunctuation, CGPDFTagTypeWarichu,
+  CGPDFTagTypeWarichuText, CGPDFTagTypeWarichuPunctiation,
+  CGPDFTagTypeFigure = 700, CGPDFTagTypeFormula, CGPDFTagTypeForm,
+  CGPDFTagTypeObject = 800,
+};
+CG_EXTERN const char *_Nullable CGPDFTagTypeGetName(CGPDFTagType tagType);
+typedef CFStringRef CGPDFTagProperty CF_TYPED_ENUM;
+CG_EXTERN const CGPDFTagProperty kCGPDFTagPropertyActualText;
+CG_EXTERN const CGPDFTagProperty kCGPDFTagPropertyAlternativeText;
+CG_EXTERN const CGPDFTagProperty kCGPDFTagPropertyTitleText;
+CG_EXTERN const CGPDFTagProperty kCGPDFTagPropertyLanguageText;
+CG_EXTERN void CGPDFContextBeginTag(CGContextRef context, CGPDFTagType tagType, CFDictionaryRef _Nullable tagProperties);
 CG_EXTERN void CGPDFContextEndTag(CGContextRef context);
 CG_END_AUDITED
 #endif

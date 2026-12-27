@@ -100,11 +100,18 @@
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  apx_gap("-[UISpringTimingParameters initWithCoder:]");
-  return [self init];
+  if (![coder containsValueForKey:@"mass"]) return [self init];
+  CGPoint v = [coder decodeCGPointForKey:@"velocity"];
+  double mass = [coder decodeDoubleForKey:@"mass"], damping = [coder decodeDoubleForKey:@"damping"];
+  // Without a mass only the ratio of the damping is known.
+  if (!(mass > 0)) return [self initWithDampingRatio:damping initialVelocity:CGVectorMake(v.x, v.y)];
+  return [self initWithMass:mass stiffness:[coder decodeDoubleForKey:@"stiffness"] damping:damping initialVelocity:CGVectorMake(v.x, v.y)];
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[UISpringTimingParameters encodeWithCoder:]");
+  [coder encodeDouble:_spring.mass forKey:@"mass"];
+  [coder encodeDouble:_spring.stiffness forKey:@"stiffness"];
+  [coder encodeDouble:_spring.mass > 0 ? _spring.c : _spring.damping forKey:@"damping"];
+  [coder encodeCGPoint:CGPointMake(_velocity.dx, _velocity.dy) forKey:@"velocity"];
 }
 @end
 

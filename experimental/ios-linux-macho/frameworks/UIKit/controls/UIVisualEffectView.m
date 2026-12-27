@@ -21,6 +21,7 @@
   if ((self = [super initWithCoder:c])) _style = [c decodeIntegerForKey:@"UIBlurEffectStyle"];
   return self;
 }
+- (void)encodeWithCoder:(NSCoder *)c { [c encodeInteger:_style forKey:@"UIBlurEffectStyle"]; }
 - (BOOL)isEqual:(id)other { return [other isMemberOfClass:[self class]] && ((UIBlurEffect *)other)->_style == _style; }
 - (NSUInteger)hash { return _style + 7; }
 - (UIColor *)_apxColor {
@@ -88,6 +89,11 @@
     self.effect = [c decodeObjectForKey:@"UIVisualEffectViewEffect"];
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  [c encodeObject:_contentView forKey:@"UIVisualEffectViewContentView"];
+  if (_effect) [c encodeObject:_effect forKey:@"UIVisualEffectViewEffect"];
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)setEffect:(UIVisualEffect *)effect {

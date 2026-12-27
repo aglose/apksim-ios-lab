@@ -469,13 +469,13 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph glyphs[], const CGPoint at[], s
   for (size_t i = 0; i < n; i++) {
     if (!glyphs[i]) continue;
     CGPoint p = CGPointApplyAffineTransform(at[i], CGContextGetTextMatrix(c));
-    CGContextSaveGState(c);
+    ApxCGContextBeginText(c);
     CGAffineTransform m = CGContextGetTextMatrix(c);
     CGContextSetTextMatrix(c, CGAffineTransformConcat(font(f)._apxMatrix, m));
     CGContextSetTextPosition(c, p.x, p.y);
     ApxCGContextShowGlyph(c, file(f), font(f).pointSize, glyphs[i]);
     CGContextSetTextMatrix(c, m);
-    CGContextRestoreGState(c);
+    ApxCGContextEndText(c);
   }
   CGContextSetTextPosition(c, keep.x, keep.y);
 }

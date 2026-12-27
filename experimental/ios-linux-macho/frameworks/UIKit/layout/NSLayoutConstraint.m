@@ -1,3 +1,4 @@
+#import "../resources/Resources_Private.h"
 #import "Layout_Private.h"
 #import "apx.h"
 
@@ -444,10 +445,21 @@ static const CGFloat kSystemSpacing = 8;
   return g;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
+  // The guides that a view has by itself are written as whose and which they are.
+  UIView *owner = [coder decodeObjectForKey:@"UILayoutGuideOwningView"];
+  if (owner) return (id)apx_system_guide(owner, [coder decodeObjectForKey:@"UILayoutGuideIdentifier"]);
   if ((self = [super init])) self.identifier = [coder decodeObjectForKey:@"UIViewLayoutGuideIdentifier"];
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:_identifier forKey:@"UIViewLayoutGuideIdentifier"]; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+  static NSString *const names[] = {
+      [ApxGuideMargins] = @"UIViewLayoutMarginsGuide", [ApxGuideReadable] = @"UIViewReadableContentGuide",
+      [ApxGuideSafeArea] = @"UIViewSafeAreaLayoutGuide", [ApxGuideContent] = @"UIScrollView-contentLayoutGuide",
+      [ApxGuideFrame] = @"UIScrollView-frameLayoutGuide", [ApxGuideKeyboard] = @"UIViewKeyboardLayoutGuide"};
+  if (_kind == ApxGuideUser) return [coder encodeObject:_identifier forKey:@"UIViewLayoutGuideIdentifier"];
+  [coder encodeObject:_owner forKey:@"UILayoutGuideOwningView"];
+  [coder encodeObject:names[_kind] forKey:@"UILayoutGuideIdentifier"];
+}
 - (UIView *)owningView { return _owner; }
 - (void)setOwningView:(UIView *)view {
   if (view == _owner) return;

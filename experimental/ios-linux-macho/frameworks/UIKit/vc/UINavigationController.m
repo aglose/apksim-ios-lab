@@ -119,6 +119,11 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
   }
   return self;
 }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  [c encodeBool:_barHidden forKey:@"UINavigationBarHidden"];
+  [c encodeBool:!_toolbarHidden forKey:@"UIToolbarShown"];
+}
 
 - (void)loadView {
   ApxContainerView *v = [[ApxContainerView alloc] initWithFrame:UIScreen.mainScreen.bounds];

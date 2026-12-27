@@ -22,7 +22,16 @@
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[UIBarItem encodeWithCoder:]"); }
+- (void)encodeWithCoder:(NSCoder *)c {
+  if (_title) [c encodeObject:_title forKey:@"UITitle"];
+  if (_image) [c encodeObject:_image forKey:@"UIImage"];
+  if (_landscapeImagePhone) [c encodeObject:_landscapeImagePhone forKey:@"UILandscapeImagePhone"];
+  if (_largeContentSizeImage) [c encodeObject:_largeContentSizeImage forKey:@"UILargeContentSizeImage"];
+  [c encodeUIEdgeInsets:_imageInsets forKey:@"UIImageInsets"];
+  [c encodeUIEdgeInsets:_landscapeImagePhoneInsets forKey:@"UILandscapeImagePhoneInsets"];
+  [c encodeInteger:_tag forKey:@"UITag"];
+  [c encodeBool:_enabled forKey:@"UIEnabled"];
+}
 - (void)_apxChanged {
   UIView *owner = _owner;
   if (owner) [(id<ApxBar>)owner _apxItemsChanged];
@@ -115,6 +124,16 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
     if ([c containsValueForKey:@"UISystemItem"]) [self _apxBecome:[c decodeIntegerForKey:@"UISystemItem"]];
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  [c encodeInteger:_style forKey:@"UIStyle"];
+  [c encodeDouble:_width forKey:@"UIWidth"];
+  [c encodeConditionalObject:_target forKey:@"UITarget"];
+  if (_action) [c encodeObject:NSStringFromSelector(_action) forKey:@"UIAction"];
+  if (_customView) [c encodeObject:_customView forKey:@"UICustomView"];
+  if (self.tintColor) [c encodeObject:self.tintColor forKey:@"UITintColor"];
+  if (_isSystem) [c encodeInteger:_system forKey:@"UISystemItem"];
 }
 - (void)_apxBecome:(UIBarButtonSystemItem)system {
   _isSystem = YES;
@@ -474,6 +493,13 @@ static UIImage *tab_picture(NSInteger system) {
     }
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  if (_selectedImage) [c encodeObject:_selectedImage forKey:@"UISelectedImage"];
+  if (_badgeValue) [c encodeObject:_badgeValue forKey:@"UIBadgeValue"];
+  if (_badgeColor) [c encodeObject:_badgeColor forKey:@"UIBadgeColor"];
+  [c encodeCGPoint:CGPointMake(_titlePositionAdjustment.horizontal, _titlePositionAdjustment.vertical) forKey:@"UITitlePositionAdjustment"];
 }
 CHANGE(UIImage *, setSelectedImage, _selectedImage)
 // How iOS 5 and 6 took a tab's images. They are shown as they are, not tinted; iOS 7 has said so with rendering modes since.

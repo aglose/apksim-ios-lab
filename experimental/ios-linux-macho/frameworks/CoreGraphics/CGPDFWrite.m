@@ -121,9 +121,84 @@ static Lines outline(NSArray *children, int parent, int *next, int depth, void (
   return all;
 }
 
+// ---- Tags ----
+// The end of cairo's drawing of the shape that CGPDFContext.m puts between the elements, if it begins at i; else 0
+static size_t shape_end(const uint8_t *p, size_t n, size_t i) {
+  static const char *shape = "0.043 0.027 m 0.09 0.035 l 0.066 0.113 l 0.02 0.074 l h 0.043 0.027 m f";
+  for (const char *s = shape; *s; s++) {
+    if (*s != ' ') { if (i >= n || p[i++] != (uint8_t)*s) return 0; continue; }
+    size_t was = i;  // lines are broken where cairo likes
+    while (i < n && ApxPDFIsSpace(p[i])) i++;
+    if (i == was) return 0;
+  }
+  return i == n || ApxPDFIsSpace(p[i]) ? i : 0;
+}
+static bool paints(const uint8_t *p, const uint8_t *end) {  // a word in a text may look like it, which does no harm
+  static const char *all = " f f* F S s B B* b b* sh Do Tj TJ ' \" ";
+  while (p < end) {
+    const uint8_t *q = p;
+    while (q < end && !ApxPDFIsSpace(*q)) {
+      bool ends = ApxPDFIsDelimiter(*q);
+      q++;
+      if (ends) p = q;
+    }
+    char word[8];
+    if (q > p && q - p < 5) {
+      snprintf(word, sizeof word, " %.*s ", (int)(q - p), (const char *)p);
+      if (strstr(all, word)) return true;
+    }
+    p = q + 1;
+  }
+  return false;
+}
+// The contents with marked content for the shapes. `marks`: the element from each on, or one below 0. `ids`: what each got in the page, or -1; nil
+// if there are not as many shapes, and then there is no marked content, as nobody knows what is whose.
+static NSData *marked(NSData *contents, NSArray *marks, NSArray *elements, NSMutableArray **ids) {
+  const uint8_t *p = [contents bytes];
+  size_t n = [contents length], from = 0;
+  NSMutableArray *shapes = [NSMutableArray array];
+  for (size_t i = 0; i < n; i++) {
+    size_t end = p[i] == '0' && (!i || ApxPDFIsSpace(p[i - 1])) ? shape_end(p, n, i) : 0;
+    if (!end) continue;
+    [shapes addObject:[NSValue valueWithRange:NSMakeRange(i, end - i)]];
+    i = end - 1;
+  }
+  bool good = [shapes count] == [marks count];
+  *ids = good ? [NSMutableArray array] : nil;
+  if (![shapes count]) return contents;
+  NSMutableData *out = [NSMutableData dataWithCapacity:n];
+  int next = 0;
+  for (NSUInteger i = 0; i < [shapes count]; i++) {
+    NSRange r = [[shapes objectAtIndex:i] rangeValue];
+    [out appendBytes:p + from length:r.location - from];
+    from = NSMaxRange(r);
+    if (!good) continue;
+    size_t to = i + 1 < [shapes count] ? [[shapes objectAtIndex:i + 1] rangeValue].location : n;
+    int now = [[marks objectAtIndex:i] intValue];
+    bool is = now != -1 && paints(p + from, p + to);
+    [*ids addObject:[NSNumber numberWithInt:is && now >= 0 ? next : -1]];
+    if (!is) continue;
+    NSString *begin = now < 0 ? @"/Artifact BMC" : [NSString stringWithFormat:@"/%@ << /MCID %d >> BDC", [[elements objectAtIndex:(NSUInteger)now] objectForKey:@"type"], next++];
+    [out appendData:[begin dataUsingEncoding:NSASCIIStringEncoding]];
+    [out appendBytes:p + from length:to - from];
+    [out appendBytes:"EMC\n" length:4];
+    from = to;
+  }
+  [out appendBytes:p + from length:n - from];
+  return out;
+}
+static NSData *packed(NSData *d) {
+  uLongf most = compressBound([d length]);
+  NSMutableData *to = [NSMutableData dataWithLength:most];
+  compress2([to mutableBytes], &most, [d bytes], [d length], 6);
+  [to setLength:most];
+  return to;
+}
+
 // `pages`: for each a dictionary with "origin" (of its media box, which cairo has at 0, 0), "boxes" by their names in the file, "links", each with
-// "rect" and "url" or "name", and "places": points by name. `whole`: "outline", "metadata", "info": lists of words by name, and "owner", "user",
-// "bits", "permissions". Rectangles and points are NSData.
+// "rect", "url" or "name", and "element" that it is of, or -1, "places": points by name, and "marks": the element that is drawn from each shape on. `whole`:
+// "outline", "metadata", "info": lists of words by name, "owner", "user", "bits", "permissions", and "elements": what the tags have made, whose "kids"
+// are the places of others, or [page, mark], or [page, -1 - link]. Rectangles and points are NSData.
 NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
   CGDataProviderRef from = CGDataProviderCreateWithCFData((CFDataRef)file);
   CGPDFDocumentRef made = CGPDFDocumentCreateWithProvider(from);
@@ -171,6 +246,61 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
     for (size_t i = 0; i < [pages count]; i++) if (all[n]->type == kCGPDFObjectTypeDictionary && all[n]->dict == ((ApxCGPDFPage *)CGPDFDocumentGetPage(made, i + 1))->dict) at[i] = n;
   }
   // What is new comes first, for the catalog and the pages name it
+  NSArray *elements = [whole objectForKey:@"elements"];
+  int structure = 0, parents = 0, first = 0;  // the objects of the tree, of what finds an element, and the first element
+  if (elements) {
+    structure = next++;
+    parents = next++;
+    first = next;
+    next += (int)[elements count];
+  }
+  NSMutableDictionary *contents = [NSMutableDictionary dictionary], *forms = [NSMutableDictionary dictionary];  // new ones, and the page of a form that has all of them
+  NSMutableIndexSet *plain = [NSMutableIndexSet indexSet];  // the pages that have it in their own contents
+  NSMutableArray *ids = [NSMutableArray array], *annotations = [NSMutableArray array], *finds = [NSMutableArray array];  // all by page; `finds`: what is in `parents`
+  for (size_t i = 0; elements && i < [pages count]; i++) {
+    NSArray *marks = [[pages objectAtIndex:i] objectForKey:@"marks"];
+    [ids addObject:[NSArray array]];
+    [annotations addObject:[NSMutableArray array]];
+    if (![marks count] || !at[i]) continue;
+    PDFDict *own = ApxPDFDictOf(all[at[i]]);
+    // Where a page has what cairo mixes as a whole, its contents only show a form that has everything, or shows one that does
+    NSMutableArray *streams = [NSMutableArray array];
+    for (size_t k = 0; own && k < own->count; k++) if (!strcmp(own->keys[k], "Contents") && own->at[k].type == PDF_REF) [streams addObject:[NSNumber numberWithInt:own->at[k].ref.number]];
+    PDFDict *in = own;
+    for (NSUInteger next = 1; in && [streams count] < 256; next++) {
+      PDFDict *shown = ApxPDFDictOf(ApxPDFGet(ApxPDFDictOf(ApxPDFGet(in, "Resources")), "XObject"));
+      for (size_t k = 0; shown && k < shown->count; k++) {
+        NSNumber *n = shown->at[k].type == PDF_REF ? [NSNumber numberWithInt:shown->at[k].ref.number] : nil;
+        if (n && ![streams containsObject:n]) [streams addObject:n];
+      }
+      int n = next < [streams count] ? [[streams objectAtIndex:next] intValue] : 0;
+      if (next >= [streams count]) break;
+      in = n > 0 && n < count && all[n] ? ApxPDFDictOf(all[n]) : own;
+    }
+    bool done = false;
+    for (NSNumber *n in streams) {
+      PDFStream *s = [n intValue] > 0 && [n intValue] < count && all[[n intValue]] ? ApxPDFStreamOf(all[[n intValue]]) : NULL;
+      const char *kind = s ? ApxPDFNameOf(ApxPDFGet(s->dict, "Subtype")) : NULL;
+      if (!s || (kind && strcmp(kind, "Form"))) continue;
+      CGPDFDataFormat format;
+      NSData *was = ApxPDFData(s, &format);
+      NSMutableArray *got = nil;
+      NSData *is = was ? marked(was, marks, elements, &got) : nil;
+      if (!is || is == was) continue;
+      [contents setObject:packed(is) forKey:n];
+      if (!got || done) continue;
+      done = true;
+      [ids replaceObjectAtIndex:i withObject:got];
+      if (n != [streams firstObject]) [forms setObject:[NSNumber numberWithInt:(int)i] forKey:n];
+      else [plain addIndex:i];
+      NSMutableString *find = [NSMutableString stringWithFormat:@"%zu [", i];
+      for (NSUInteger k = 0; k < [got count]; k++) if ([[got objectAtIndex:k] intValue] >= 0) [find appendFormat:@"%d 0 R ", first + [[marks objectAtIndex:k] intValue]];
+      [find appendString:@"]"];
+      [finds addObject:find];
+    }
+    if (!done) apx_gap("CGPDFContextBeginTag: a page whose drawing cairo has turned into a picture, so it does not say what its parts are");
+  }
+  int tagged = 0;  // links
   NSMutableDictionary *links = [NSMutableDictionary dictionary], *named = [NSMutableDictionary dictionary];
   for (size_t i = 0; i < [pages count]; i++) {
     NSDictionary *p = [pages objectAtIndex:i];
@@ -179,12 +309,19 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
     for (NSDictionary *l in [p objectForKey:@"links"]) {
       int n = next++;
       [mine addObject:[NSNumber numberWithInt:n]];
+      int element = [[l objectForKey:@"element"] intValue], place = -1;
+      if (elements) [[annotations objectAtIndex:i] addObject:[NSNumber numberWithInt:n]];
+      if (elements && element >= 0) {
+        place = (int)[pages count] + tagged++;
+        [finds addObject:[NSString stringWithFormat:@"%d %d 0 R", place, first + element]];
+      }
       CGRect r = CGRectOffset(*rect_in([l objectForKey:@"rect"]), -o0.x, -o0.y);
       add(n, ^(Out *o) {
         say(o, @"<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect ");
         rect(o, r);
         if ([l objectForKey:@"url"]) { say(o, @" /A << /S /URI /URI "); words(o, [l objectForKey:@"url"]); say(o, @" >>"); }
         else { say(o, @" /Dest "); words(o, [l objectForKey:@"name"]); }
+        if (place >= 0) SAY(@" /StructParent %d", place);
         say(o, @" >>");
       });
     }
@@ -195,6 +332,43 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
       [[points objectForKey:n] getBytes:&q length:sizeof q];
       [named setObject:[NSString stringWithFormat:@"[%d 0 R /XYZ %@ %@ null]", at[i], number(q.x - o0.x), number(q.y - o0.y)] forKey:n];
     }
+  }
+  if (elements) {
+    NSMutableDictionary *formOf = [NSMutableDictionary dictionary];
+    for (NSNumber *n in forms) [formOf setObject:n forKey:[forms objectForKey:n]];
+    for (int n = 0; n < (int)[elements count]; n++) {
+      NSDictionary *e = [elements objectAtIndex:(NSUInteger)n], *with = [e objectForKey:@"with"];
+      int parent = [[e objectForKey:@"parent"] intValue];
+      add(first + n, ^(Out *o) {
+        SAY(@"<< /Type /StructElem /S /%@ /P %d 0 R", [e objectForKey:@"type"], parent < 0 ? structure : first + parent);
+        const struct { NSString *key; CGPDFTagProperty from; } texts[] = {{@"Alt", kCGPDFTagPropertyAlternativeText}, {@"ActualText", kCGPDFTagPropertyActualText}, {@"T", kCGPDFTagPropertyTitleText}, {@"Lang", kCGPDFTagPropertyLanguageText}};
+        for (int i = 0; i < 4; i++) {
+          NSString *text = [with objectForKey:(id)texts[i].from];
+          if ([text isKindOfClass:[NSString class]]) { SAY(@" /%@ ", texts[i].key); words(o, text); }
+        }
+        say(o, @" /K [");
+        for (id kid in [e objectForKey:@"kids"]) {
+          if ([kid isKindOfClass:[NSNumber class]]) { SAY(@"%d 0 R ", first + [kid intValue]); continue; }
+          NSUInteger i = [[kid objectAtIndex:0] unsignedIntegerValue];
+          NSInteger place = [[kid objectAtIndex:1] integerValue];
+          if (place < 0) { SAY(@"<< /Type /OBJR /Pg %d 0 R /Obj %@ 0 R >> ", at[i], [[annotations objectAtIndex:i] objectAtIndex:(NSUInteger)(-1 - place)]); continue; }
+          int is = place < (NSInteger)[[ids objectAtIndex:i] count] ? [[[ids objectAtIndex:i] objectAtIndex:(NSUInteger)place] intValue] : -1;
+          NSNumber *form = [formOf objectForKey:[NSNumber numberWithInt:(int)i]];
+          if (is >= 0) SAY(@"<< /Type /MCR /Pg %d 0 R%@ /MCID %d >> ", at[i], form ? [NSString stringWithFormat:@" /Stm %@ 0 R", form] : @"", is);
+        }
+        say(o, @"] >>");
+      });
+    }
+    add(parents, ^(Out *o) {
+      say(o, @"<< /Nums [\n");
+      for (NSString *f in finds) SAY(@"%@\n", f);
+      say(o, @"] >>");
+    });
+    add(structure, ^(Out *o) {
+      say(o, @"<< /Type /StructTreeRoot /K [");
+      for (int n = 0; n < (int)[elements count]; n++) if ([[[elements objectAtIndex:(NSUInteger)n] objectForKey:@"parent"] intValue] < 0) SAY(@"%d 0 R ", first + n);
+      SAY(@"] /ParentTree %d 0 R /ParentTreeNextKey %d >>", parents, (int)[pages count] + tagged);
+    });
   }
   int names = 0, lines = 0, metadata = 0;
   if ([named count]) {  // a tree of names of one node, sorted by their bytes (7.9.6)
@@ -236,12 +410,18 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
       PDFStream *s = ApxPDFStreamOf(x);
       NSMutableSet *without = [NSMutableSet setWithArray:dict == info ? [said allKeys] : [NSArray array]];
       if (s) [without addObject:@"Length"];
+      NSNumber *own = [NSNumber numberWithInt:n], *form = [forms objectForKey:own];
+      NSData *content = [contents objectForKey:own];
+      if (elements) [without addObject:@"StructParents"];  // cairo's own numbers
+      if (content) [without addObjectsFromArray:[NSArray arrayWithObjects:@"Filter", @"DecodeParms", nil]];
       if (n == root && !owner) [without addObject:@"Version"];
       entries(o, dict, 0, without);
       if (which >= 0) {
         NSDictionary *boxes = [[pages objectAtIndex:(NSUInteger)which] objectForKey:@"boxes"];
         CGPoint p = origin(which + 1);
         for (NSString *b in boxes) { SAY(@"/%@ ", b); rect(o, CGRectOffset(*rect_in([boxes objectForKey:b]), -p.x, -p.y)); say(o, @"\n"); }
+        if ([plain containsIndex:(NSUInteger)which]) SAY(@"/StructParents %d\n", which);
+        if (elements) say(o, @"/Tabs /S\n");  // in the order of the structure
         if (mine) { say(o, @"/Annots ["); for (NSNumber *l in mine) SAY(@"%@ 0 R ", l); say(o, @"]\n"); }
       }
       if (dict == info) for (NSString *k in said) {
@@ -253,8 +433,11 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
         if (names) SAY(@"/Names << /Dests %d 0 R >>\n", names);
         if (lines) SAY(@"/Outlines %d 0 R\n", lines);
         if (metadata) SAY(@"/Metadata %d 0 R\n", metadata);
+        if (structure) SAY(@"/StructTreeRoot %d 0 R\n/MarkInfo << /Marked true >>\n", structure);
       }
-      if (s) stream(o, s->raw, s->length);
+      if (form) SAY(@"/StructParents %@\n", form);
+      if (content) { say(o, @"/Filter /FlateDecode\n"); stream(o, [content bytes], [content length]); }
+      else if (s) stream(o, s->raw, s->length);
       else say(o, @">>");
     });
   }
@@ -402,12 +585,10 @@ static void value(Out *o, id v, int depth) {
       stream(o, [data bytes], [data length]);
     } else if ([v isKindOfClass:[ApxPDFBody class]]) {
       ApxPDFBody *b = v;
-      uLongf most = compressBound([b->data length]);
-      NSMutableData *packed = [NSMutableData dataWithLength:most];
-      compress2([packed mutableBytes], &most, [b->data bytes], [b->data length], 6);
+      NSData *small = packed(b->data);
       say(o, @"<< /Filter /FlateDecode\n");
       for (NSString *k in b->entries) { name(o, [k UTF8String]); say(o, @" "); value(o, [b->entries objectForKey:k], 0); say(o, @"\n"); }
-      stream(o, [packed bytes], most);
+      stream(o, [small bytes], [small length]);
     } else value(o, v, 0);
     say(o, @"\nendobj\n");
   }

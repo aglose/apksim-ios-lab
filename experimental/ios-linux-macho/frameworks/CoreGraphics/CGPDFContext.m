@@ -32,14 +32,19 @@ const CFStringRef kCGPDFOutlineDestinationRect = CFSTR("DestinationRect");
   NSMutableData *file;
   NSMutableArray *pages;  // as CGPDFWrite.m has them
   NSMutableDictionary *whole, *boxes;  // the boxes are of all pages that say nothing else
+  NSMutableArray *elements;  // what the tags have made, with "type", "with", "parent" (its place here) and "kids" (see CGPDFWrite.m)
+  NSMutableArray *tags;  // the open ones: places in `elements`, or OUTSIDE or ARTIFACT
   bool isMore;  // than cairo writes
+  bool isTagged;
 }
 @end
+enum { OUTSIDE = -1, ARTIFACT = -2 };
 static void close_pdf(ApxCGPDF *p) {
   if (!p->open) return;
   p->open = false;
   cairo_surface_finish(p->surface);  // the last bytes come
   @autoreleasepool {
+    if (p->isTagged) [p->whole setObject:p->elements ?: [NSArray array] forKey:@"elements"];
     NSData *all = p->isMore ? ApxPDFFinished(p->file, p->pages, p->whole) : p->file;
     ApxCGDataConsumerPut(p->consumer, [all bytes], [all length]);
   }
@@ -55,6 +60,8 @@ static void close_pdf(ApxCGPDF *p) {
   [pages release];
   [whole release];
   [boxes release];
+  [elements release];
+  [tags release];
   [super dealloc];
 }
 @end
@@ -95,6 +102,8 @@ CGContextRef CGPDFContextCreate(CGDataConsumerRef consumer, const CGRect *box, C
   p->pages = [[NSMutableArray alloc] init];
   p->whole = [[NSMutableDictionary alloc] init];
   p->boxes = [[NSMutableDictionary alloc] init];
+  p->elements = [[NSMutableArray alloc] init];
+  p->tags = [[NSMutableArray alloc] init];
   add_boxes(p->boxes, (NSDictionary *)info);
   p->consumer = CGDataConsumerRetain(consumer);
   p->box = box ? CGRectStandardize(*box) : CGRectMake(0, 0, 612, 792);  // US Letter
@@ -143,6 +152,71 @@ CGContextRef CGPDFContextCreateWithURL(CFURLRef url, const CGRect *box, CFDictio
   CGDataConsumerRelease(d);
   return c;
 }
+// ---- Tags ----
+// Where one element's content ends and the next one's begins, cairo draws a small shape that nothing else draws. In the finished file marked content
+// (14.6) takes its place. It is drawn beside the context, so what is in a transparency layer belongs to the element that is open at the layer's end.
+static int open_tag(ApxCGPDF *p) { return [p->tags count] ? [[p->tags lastObject] intValue] : OUTSIDE; }
+static void mark(ApxCGPDF *p, bool isOpen) {
+  if (!p->page) return;
+  NSMutableArray *marks = [[p->pages lastObject] objectForKey:@"marks"];
+  int now = isOpen ? open_tag(p) : OUTSIDE;
+  if (now >= 0) {
+    NSArray *place = [NSArray arrayWithObjects:[NSNumber numberWithUnsignedInteger:[p->pages count] - 1], [NSNumber numberWithUnsignedInteger:[marks count]], nil];
+    [[[p->elements objectAtIndex:(NSUInteger)now] objectForKey:@"kids"] addObject:place];
+  }
+  [marks addObject:[NSNumber numberWithInt:now]];
+  cairo_t *cr = cairo_create(p->surface);
+  const double unit = 1 / 256.;  // of cairo's own numbers
+  cairo_move_to(cr, 11 * unit, 7 * unit);
+  cairo_line_to(cr, 23 * unit, 9 * unit);
+  cairo_line_to(cr, 17 * unit, 29 * unit);
+  cairo_line_to(cr, 5 * unit, 19 * unit);
+  cairo_close_path(cr);
+  cairo_fill(cr);
+  cairo_destroy(cr);
+}
+const CGPDFTagProperty kCGPDFTagPropertyActualText = CFSTR("CGPDFTagPropertyActualText");
+const CGPDFTagProperty kCGPDFTagPropertyAlternativeText = CFSTR("CGPDFTagPropertyAlternativeText");
+const CGPDFTagProperty kCGPDFTagPropertyTitleText = CFSTR("CGPDFTagPropertyTitleText");
+const CGPDFTagProperty kCGPDFTagPropertyLanguageText = CFSTR("CGPDFTagPropertyLanguageText");
+const char *CGPDFTagTypeGetName(CGPDFTagType type) {
+  static const struct { int first; const char *names[13]; } all[] = {  // the structure types of 14.8.4
+      {100, {"/Document", "/Part", "/Art", "/Sect", "/Div", "/BlockQuote", "/Caption", "/TOC", "/TOCI", "/Index", "/NonStruct", "/Private"}},
+      {200, {"/P", "/H", "/H1", "/H2", "/H3", "/H4", "/H5", "/H6"}},
+      {300, {"/L", "/LI", "/Lbl", "/LBody"}},
+      {400, {"/Table", "/TR", "/TH", "/TD", "/THead", "/TBody", "/TFoot"}},
+      {500, {"/Span", "/Quote", "/Note", "/Reference", "/BibEntry", "/Code", "/Link", "/Annot"}},
+      {600, {"/Ruby", "/RB", "/RT", "/RP", "/Warichu", "/WT", "/WP"}},
+      {700, {"/Figure", "/Formula", "/Form"}},
+      {800, {"/OBJR"}}};
+  int row = type / 100 - 1, n = type % 100;
+  return type >= 100 && row < 8 && n < 12 ? all[row].names[n] : NULL;
+}
+// UNDOCUMENTED: an object's tag makes no element, for nobody says which object it is: what it holds is its parent's. A number without a name can only
+// be the artifact's, which is no part of the structure, nor is what is in it.
+void CGPDFContextBeginTag(CGContextRef ref, CGPDFTagType type, CFDictionaryRef properties) {
+  ApxCGPDF *p = pdf_of(ref);
+  if (!p || !p->open) return;
+  int in = open_tag(p), now = in;
+  const char *name = CGPDFTagTypeGetName(type);
+  if (!name) now = ARTIFACT;
+  else if (type != CGPDFTagTypeObject && in != ARTIFACT) {
+    now = (int)[p->elements count];
+    NSDictionary *with = [(NSDictionary *)properties isKindOfClass:[NSDictionary class]] ? [[(NSDictionary *)properties copy] autorelease] : [NSDictionary dictionary];
+    [p->elements addObject:[NSDictionary dictionaryWithObjectsAndKeys:[NSString stringWithUTF8String:name + 1], @"type", with, @"with", [NSNumber numberWithInt:in], @"parent", [NSMutableArray array], @"kids", nil]];
+    if (in >= 0) [[[p->elements objectAtIndex:(NSUInteger)in] objectForKey:@"kids"] addObject:[NSNumber numberWithInt:now]];
+  }
+  p->isMore = p->isTagged = true;
+  [p->tags addObject:[NSNumber numberWithInt:now]];
+  if (now != in) mark(p, true);
+}
+void CGPDFContextEndTag(CGContextRef ref) {
+  ApxCGPDF *p = pdf_of(ref);
+  if (!p || !p->open || ![p->tags count]) return;
+  int was = open_tag(p);
+  [p->tags removeLastObject];
+  if (open_tag(p) != was) mark(p, true);
+}
 void CGPDFContextBeginPage(CGContextRef ref, CFDictionaryRef info) {
   ApxCGPDF *p = pdf_of(ref);
   if (!p || !p->open) return;
@@ -162,7 +236,8 @@ void CGPDFContextBeginPage(CGContextRef ref, CFDictionaryRef info) {
   add_boxes(boxes, (NSDictionary *)info);
   p->isMore |= [boxes count] > 0;
   [p->pages addObject:[NSMutableDictionary dictionaryWithObjectsAndKeys:[NSData dataWithBytes:&box.origin length:sizeof box.origin], @"origin", boxes, @"boxes", [NSMutableArray array], @"links",
-                                                                        [NSMutableDictionary dictionary], @"places", nil]];
+                                                                        [NSMutableDictionary dictionary], @"places", [NSMutableArray array], @"marks", nil]];
+  if ([p->tags count]) mark(p, true);
 }
 // ---- Links ----
 static NSMutableDictionary *open_page(CGContextRef ref) {
@@ -172,8 +247,18 @@ static NSMutableDictionary *open_page(CGContextRef ref) {
   return [p->pages lastObject];
 }
 static void add_link(CGContextRef ref, NSString *key, NSString *to, CGRect r) {
+  NSMutableArray *links = [open_page(ref) objectForKey:@"links"];
+  if (!to || !links) return;
   r = CGRectStandardize(r);
-  if (to) [[open_page(ref) objectForKey:@"links"] addObject:[NSDictionary dictionaryWithObjectsAndKeys:[NSData dataWithBytes:&r length:sizeof r], @"rect", to, key, nil]];
+  // Within a tag for a link it is that element's
+  ApxCGPDF *p = pdf_of(ref);
+  int in = open_tag(p);
+  while (in >= 0 && ![[[p->elements objectAtIndex:(NSUInteger)in] objectForKey:@"type"] isEqual:@"Link"]) in = [[[p->elements objectAtIndex:(NSUInteger)in] objectForKey:@"parent"] intValue];
+  if (in >= 0) {
+    NSArray *place = [NSArray arrayWithObjects:[NSNumber numberWithUnsignedInteger:[p->pages count] - 1], [NSNumber numberWithInteger:-1 - (NSInteger)[links count]], nil];
+    [[[p->elements objectAtIndex:(NSUInteger)in] objectForKey:@"kids"] addObject:place];
+  }
+  [links addObject:[NSDictionary dictionaryWithObjectsAndKeys:[NSData dataWithBytes:&r length:sizeof r], @"rect", to, key, [NSNumber numberWithInt:in], @"element", nil]];
 }
 void CGPDFContextSetURLForRect(CGContextRef ref, CFURLRef url, CGRect rect) { add_link(ref, @"url", [(NSURL *)url absoluteString], rect); }
 void CGPDFContextSetDestinationForRect(CGContextRef ref, CFStringRef name, CGRect rect) { add_link(ref, @"name", [[(NSString *)name copy] autorelease], rect); }
@@ -190,11 +275,10 @@ void CGPDFContextAddDocumentMetadata(CGContextRef ref, CFDataRef xml) { set_whol
 // UNDOCUMENTED: a destination is an NSNumber, the page's as CGPDFDocumentGetPage counts them, or an NSURL; the rectangle is NSData of a CGRect. The
 // outline itself is an entry whose children count.
 void CGPDFContextSetOutline(CGContextRef ref, CFDictionaryRef outline) { set_whole(ref, @"outline", (id)outline); }
-void CGPDFContextBeginTag(CGContextRef ref, int32_t type, CFDictionaryRef properties) { apx_gap("CGPDFContextBeginTag: the file does not say what its parts are"); }
-void CGPDFContextEndTag(CGContextRef ref) {}
 void CGPDFContextEndPage(CGContextRef ref) {
   ApxCGPDF *p = pdf_of(ref);
   if (!p || !p->page) return;
+  if (open_tag(p) != OUTSIDE) mark(p, false);
   p->page = false;
   ApxCGContext *c = (ApxCGContext *)ref;
   while (c->g != p->outer && c->g->next) CGContextRestoreGState(ref);  // also what the page has left on the stack

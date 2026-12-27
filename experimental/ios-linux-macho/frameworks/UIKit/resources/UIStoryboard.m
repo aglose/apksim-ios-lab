@@ -98,8 +98,25 @@ static ApxScene *scene_of(UIViewController *vc) {
   id s = vc->_storyboardSource;
   return [s isKindOfClass:[ApxScene class]] ? s : nil;
 }
+static void decode_settings(UIViewController *vc, NSCoder *c) {
+  if ([c containsValueForKey:@"UIKeyEdgesForExtendedLayout"])
+    vc.edgesForExtendedLayout = [c decodeIntegerForKey:@"UIKeyEdgesForExtendedLayout"];
+  if ([c containsValueForKey:@"UIKeyExtendedLayoutIncludesOpaqueBars"])
+    vc.extendedLayoutIncludesOpaqueBars = [c decodeBoolForKey:@"UIKeyExtendedLayoutIncludesOpaqueBars"];
+  if ([c containsValueForKey:@"UIKeyAutomaticallyAdjustsScrollViewInsets"])
+    vc.automaticallyAdjustsScrollViewInsets = [c decodeBoolForKey:@"UIKeyAutomaticallyAdjustsScrollViewInsets"];
+  if ([c decodeBoolForKey:@"UIDefinesPresentationContext"]) vc.definesPresentationContext = YES;
+  if ([c decodeBoolForKey:@"UIProvidesPresentationContextTransitionStyle"])
+    vc.providesPresentationContextTransitionStyle = YES;
+  if ([c containsValueForKey:@"UIPreferredContentSize"])
+    vc.preferredContentSize = [c decodeCGSizeForKey:@"UIPreferredContentSize"];
+  else if ([c containsValueForKey:@"UIContentSizeForViewInPopover"])
+    vc.preferredContentSize = [c decodeCGSizeForKey:@"UIContentSizeForViewInPopover"];
+  NSString *restore = [c decodeObjectForKey:@"UIRestorationIdentifier"];
+  if (restore) vc.restorationIdentifier = restore;
+}
 void apx_nib_decode_controller(UIViewController *vc, NSCoder *c) {
-  if (![c isKindOfClass:[ApxNibDecoder class]]) return;
+  if (![c isKindOfClass:[ApxNibDecoder class]]) return decode_settings(vc, c);
   ApxNibDecoder *d = (ApxNibDecoder *)c;
   [d currentObjectIs:vc];
   vc->_storyboard = d->_storyboard;
@@ -122,21 +139,7 @@ void apx_nib_decode_controller(UIViewController *vc, NSCoder *c) {
     [d eachObject:^(NSString *key, id value) {
       if ([value conformsToProtocol:@protocol(ApxStaticTable)]) scene->_table = value;
     }];
-  if ([c containsValueForKey:@"UIKeyEdgesForExtendedLayout"])
-    vc.edgesForExtendedLayout = [c decodeIntegerForKey:@"UIKeyEdgesForExtendedLayout"];
-  if ([c containsValueForKey:@"UIKeyExtendedLayoutIncludesOpaqueBars"])
-    vc.extendedLayoutIncludesOpaqueBars = [c decodeBoolForKey:@"UIKeyExtendedLayoutIncludesOpaqueBars"];
-  if ([c containsValueForKey:@"UIKeyAutomaticallyAdjustsScrollViewInsets"])
-    vc.automaticallyAdjustsScrollViewInsets = [c decodeBoolForKey:@"UIKeyAutomaticallyAdjustsScrollViewInsets"];
-  if ([c decodeBoolForKey:@"UIDefinesPresentationContext"]) vc.definesPresentationContext = YES;
-  if ([c decodeBoolForKey:@"UIProvidesPresentationContextTransitionStyle"])
-    vc.providesPresentationContextTransitionStyle = YES;
-  if ([c containsValueForKey:@"UIPreferredContentSize"])
-    vc.preferredContentSize = [c decodeCGSizeForKey:@"UIPreferredContentSize"];
-  else if ([c containsValueForKey:@"UIContentSizeForViewInPopover"])
-    vc.preferredContentSize = [c decodeCGSizeForKey:@"UIContentSizeForViewInPopover"];
-  NSString *restore = [c decodeObjectForKey:@"UIRestorationIdentifier"];
-  if (restore) vc.restorationIdentifier = restore;
+  decode_settings(vc, c);
 }
 id<ApxStaticTable> apx_static_table(UIViewController *vc) {
   ApxScene *s = scene_of(vc);

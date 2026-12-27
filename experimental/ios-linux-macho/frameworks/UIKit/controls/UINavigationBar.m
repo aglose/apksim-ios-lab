@@ -29,7 +29,16 @@
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[UINavigationItem encodeWithCoder:]"); }
+- (void)encodeWithCoder:(NSCoder *)c {
+  if (_title) [c encodeObject:_title forKey:@"UITitle"];
+  if (_prompt) [c encodeObject:_prompt forKey:@"UIPrompt"];
+  if (_titleView) [c encodeObject:_titleView forKey:@"UITitleView"];
+  if (_backBarButtonItem) [c encodeObject:_backBarButtonItem forKey:@"UIBackBarButtonItem"];
+  [c encodeBool:_hidesBackButton forKey:@"UIHidesBackButton"];
+  [c encodeInteger:_largeTitleDisplayMode forKey:@"UILargeTitleDisplayMode"];
+  if (_left.count) [c encodeObject:_left forKey:@"UILeftBarButtonItems"];
+  if (_right.count) [c encodeObject:_right forKey:@"UIRightBarButtonItems"];
+}
 - (void)_apxChanged { [(id<ApxBar>)_bar _apxItemsChanged]; }
 #define CHANGE(type, setter, ivar) \
   -(void)setter : (type)value {    \

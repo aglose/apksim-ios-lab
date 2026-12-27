@@ -12,8 +12,25 @@
   NSString *name;
   ApxCGColorSpace *base;
   int gamut;  // 0 sRGB or device, 1 Display P3, 2 linear sRGB
+  uint8_t *table;  // of an indexed space: the components in the base space of the indices up to `last`
+  size_t last;
 }
 @end
+// Components (alpha last) to and from sRGB, which is clamped to 0 and 1.
+void ApxCGColorSpaceToSRGB(ApxCGColorSpace *s, const CGFloat *c, CGFloat out[4]);
+bool ApxCGColorSpaceFromSRGB(ApxCGColorSpace *s, const CGFloat rgba[4], CGFloat out[5]);
+
+// How a pixel of a rare format lies in memory (CGPixels.m).
+typedef struct {
+  ApxCGColorSpace *space;  // borrowed
+  int bits, bpp, colors, width[5], at[5], turn;  // of the component after the colours: the alpha, or what is skipped
+  bool isFloat, first, has, isReal, premultiplied, indexed;
+  float table[256][3];
+} ApxPixels;
+bool ApxPixelsDescribe(ApxPixels *f, size_t bpc, size_t bpp, ApxCGColorSpace *space, uint32_t info);  // false: not known
+// Pixel x of the row to premultiplied BGRA. `decode`, `masking`: NULL, or as an image has them
+void ApxPixelToCairo(const ApxPixels *f, const uint8_t *row, size_t x, const CGFloat *decode, const CGFloat *masking, uint8_t out[4]);
+void ApxPixelFromCairo(const ApxPixels *f, uint8_t *row, size_t x, const uint8_t in[4]);
 
 @interface ApxCGPattern : NSObject {
  @public
@@ -150,6 +167,8 @@ typedef struct ApxGState {
   CGAffineTransform textMatrix;
   bool swapped;              // memory is RGBA, cairo writes BGRA: every source has red and blue exchanged
   int layers;
+  ApxCGPath *textClip;       // text that is to clip what comes after it (kCGTextClip), in CG device space; NULL: none
+  int inText;                // whether several runs are being drawn that are one text
   // Bitmap contexts
   bool bitmap, ownsData, copies;  // copies: cairo cannot draw in this format; surface is converted to and from data
   void *data;
@@ -157,6 +176,7 @@ typedef struct ApxGState {
   ApxCGColorSpace *space;
   uint32_t bitmapInfo;
   cairo_surface_t *surface;
+  ApxPixels *pixels;         // of a format with more than 8 bits a component
   CGBitmapContextReleaseDataCallback releaseData;
   void *releaseInfo;
   ApxCGPDF *pdf;
@@ -164,6 +184,7 @@ typedef struct ApxGState {
 @end
 void ApxCGContextInit(ApxCGContext *c, cairo_t *cr);
 // The bitmap context's own memory from or to the surface, for formats cairo cannot draw in.
-void ApxBitmapLoad(ApxCGContext *c);
-void ApxBitmapStore(ApxCGContext *c);
+// `area`: from x and y to x and y, or NULL for everything.
+void ApxBitmapLoad(ApxCGContext *c, const int *area);
+void ApxBitmapStore(ApxCGContext *c, const int *area);
 static inline cairo_matrix_t ApxMatrix(CGAffineTransform t) { return (cairo_matrix_t){t.a, t.b, t.c, t.d, t.tx, t.ty}; }

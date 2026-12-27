@@ -322,9 +322,7 @@ const CGFloat UIViewNoIntrinsicMetric = -1;
   return self;
 }
 #pragma clang diagnostic pop
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[UIView encodeWithCoder:]");
-}
+- (void)encodeWithCoder:(NSCoder *)coder { apx_encode_view(self, coder); }
 - (void)dealloc {
   for (UIView *s in [_subviews copy]) {
     // Views that watch the one they are in, or have a timer, end that here: it still is their superview.

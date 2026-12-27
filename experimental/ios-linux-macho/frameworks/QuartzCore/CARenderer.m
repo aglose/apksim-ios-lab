@@ -238,6 +238,62 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
 }
 
 // ---- Sublayers ----
+static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach);
+// Layers with their red, green and blue multiplied: from a picture of them, no larger than what they reach. *kept is the picture of the
+// instance before, which this one draws over when it is large enough.
+static void drawTinted(Pen *pen, NSArray<CALayer *> *layers, const double tint[3], double alpha, cairo_surface_t **kept) {
+  cairo_t *cr = pen->cr;
+  cairo_matrix_t m;
+  double x0, y0, x1, y1;
+  cairo_save(cr);
+  CGRect all = CGRectNull, r;
+  for (CALayer *s in layers) all = maskReach(pen, s, &r) ? CGRectUnion(all, r) : CGRectInfinite;
+  if (!CGRectIsNull(all) && !CGRectIsInfinite(all)) {
+    cairo_rectangle(cr, all.origin.x, all.origin.y, all.size.width, all.size.height);
+    cairo_clip(cr);
+  }
+  cairo_get_matrix(cr, &m);
+  cairo_identity_matrix(cr);
+  cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
+  x0 = floor(x0), y0 = floor(y0);
+  int w = (int)fmin(ceil(x1) - x0, 8192), h = (int)fmin(ceil(y1) - y0, 8192);
+  if (w > 0 && h > 0) {
+    if (*kept && (cairo_image_surface_get_width(*kept) < w || cairo_image_surface_get_height(*kept) < h)) cairo_surface_destroy(*kept), *kept = NULL;
+    cairo_surface_t *picture = *kept ?: cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    Pen inner = {cairo_create(picture), pen->now, pen->presentation};
+    cairo_rectangle(inner.cr, 0, 0, w, h);
+    cairo_clip(inner.cr);
+    if (*kept) {
+      cairo_set_operator(inner.cr, CAIRO_OPERATOR_CLEAR);
+      cairo_paint(inner.cr);
+      cairo_set_operator(inner.cr, CAIRO_OPERATOR_OVER);
+    }
+    *kept = picture;
+    cairo_translate(inner.cr, -x0, -y0);
+    cairo_transform(inner.cr, &m);
+    for (CALayer *s in layers) drawLayer(&inner, s, 1);
+    cairo_destroy(inner.cr);
+    cairo_surface_flush(picture);
+    uint8_t *data = cairo_image_surface_get_data(picture);
+    int stride = cairo_image_surface_get_stride(picture);
+    uint32_t k[3];
+    for (int i = 0; i < 3; i++) k[i] = (uint32_t)lround(tint[i] * 256);
+    for (int y = 0; data && y < h; y++) {
+      uint32_t *row = (uint32_t *)(data + (size_t)y * stride);
+      for (int x = 0; x < w; x++) {
+        uint32_t v = row[x];
+        if (v) row[x] = (v & 0xFF000000) | ((v >> 16 & 255) * k[0] >> 8) << 16 | ((v >> 8 & 255) * k[1] >> 8) << 8 | (v & 255) * k[2] >> 8;
+      }
+    }
+    cairo_surface_mark_dirty(picture);
+    cairo_set_source_surface(cr, picture, x0, y0);
+    cairo_rectangle(cr, x0, y0, w, h);
+    cairo_clip(cr);
+    cairo_paint_with_alpha(cr, alpha);
+    cairo_set_source_rgb(cr, 0, 0, 0);
+  }
+  cairo_restore(cr);
+}
 static void drawSublayers(Pen *pen, CALayer *layer, double alpha) {
   NSArray<CALayer *> *subs = ApxLayerSorted(layer);
   if (!subs.count) return;
@@ -251,12 +307,20 @@ static void drawSublayers(Pen *pen, CALayer *layer, double alpha) {
   CATransform3D t = r.instanceTransform;
   NSInteger n = r.instanceCount;
   double cx = b.origin.x + b.size.width * r.anchorPoint.x, cy = b.origin.y + b.size.height * r.anchorPoint.y;
-  double start = pen->now, a = r.instanceColor ? alphaOf(r.instanceColor) : 1;
+  double start = pen->now;
+  CGFloat color[4] = {1, 1, 1, 1};
+  if (r.instanceColor) ApxCGColorGetRGBA(r.instanceColor, color);
+  const float more[4] = {r.instanceRedOffset, r.instanceGreenOffset, r.instanceBlueOffset, r.instanceAlphaOffset};
+  cairo_surface_t *kept = NULL;
   cairo_save(pen->cr);
   for (NSInteger i = 0; i < n; i++) {
     pen->now = start - i * r.instanceDelay;
-    double shownAlpha = fmin(1, a + i * r.instanceAlphaOffset);
-    if (shownAlpha > 0) {
+    double c[4];
+    for (int k = 0; k < 4; k++) c[k] = fmin(1, fmax(0, color[k] + i * more[k]));
+    double shownAlpha = c[3];
+    if (shownAlpha > 0 && (c[0] < 1 || c[1] < 1 || c[2] < 1)) {
+      drawTinted(pen, subs, c, alpha * shownAlpha, &kept);
+    } else if (shownAlpha > 0) {
       for (CALayer *s in subs) drawLayer(pen, s, alpha * shownAlpha);
     }
     cairo_matrix_t m;
@@ -268,6 +332,7 @@ static void drawSublayers(Pen *pen, CALayer *layer, double alpha) {
   }
   pen->now = start;
   cairo_restore(pen->cr);
+  if (kept) cairo_surface_destroy(kept);
 }
 
 // What the layer itself shows, in its own coordinates. `p` has the animated values, `layer` the tree.

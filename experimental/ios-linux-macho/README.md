@@ -209,8 +209,15 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
 - **PDF files** are read and written by our own code from ISO 32000 (`frameworks/CoreGraphics/CGPDFInternal.h` lists the parts). Reading: damaged files, passwords
   (RC4 and AES), all filters but `Crypt`, embedded and standard fonts, shadings, patterns, soft masks and blend modes. Writing: cairo draws the pages, and boxes, links,
-  destinations, the outline, metadata and passwords are added when the file is closed. Not there: annotations are not drawn, tags are not written, colours of CMYK and ICC
+  destinations, the outline, metadata and passwords are added when the file is closed. Not there: annotations are not drawn, colours of CMYK and ICC
   profiles are converted by formula. `apps/CheckPDF` has the checks, and its app draws any file: `apksim-ios-linux CheckPDF.ipa -- render FILE.pdf OUT`.
+  Tags (`CGPDFContextBeginTag`) become the structure tree of a tagged PDF, with marked content in the pages. What a transparency layer holds belongs to the element that is
+  open when the layer ends, and a page that cairo turns into a picture has no tags. "Plus darker" is drawn as colour burn, as PDF has no such mode.
+- **Pixels, archives and symbols** (`apps/CheckGraphicsMore`). `frameworks/CoreGraphics/CGPixels.m` converts the pixel formats that cairo does not have: components of 5, 6, 10, 16
+  and 32 bits, floating point and indexed colours. Such a bitmap is drawn with 8 bits a component. Views, layers, animations, view controllers and bar items can be archived
+  with `NSKeyedArchiver`: what the nib decoder has a key for has that key, the rest has one that begins with `apx.`. Targets and actions, delegates, running animations and
+  what a view changed only on its layer are not in an archive. Symbols have up to three parts for palettes and hierarchical colours; only the few symbols in `natural()`
+  (`frameworks/UIKit/gfx/UIImage.m`) have colours of their own.
 - `pdf(configuration:)` of a web view gives a page with a picture of what the view shows, so its text cannot be searched. `UICornerConfiguration` rounds what is
   drawn and clipped; which view counts as the container of a concentric corner is UNDOCUMENTED (`frameworks/UIKit/core/UICornerConfiguration.m` says what was chosen).
 

@@ -31,6 +31,8 @@ CG_EXTERN CGColorSpaceRef CGColorSpaceCreateDeviceCMYK(void);
 CG_EXTERN CGColorSpaceRef _Nullable CGColorSpaceCreateWithName(CFStringRef name);
 CG_EXTERN CGColorSpaceRef _Nullable CGColorSpaceCreatePattern(CGColorSpaceRef _Nullable baseSpace)
     CF_SWIFT_NAME(CGColorSpace.init(patternBaseSpace:));
+CG_EXTERN CGColorSpaceRef _Nullable CGColorSpaceCreateIndexed(CGColorSpaceRef baseSpace, size_t lastIndex, const unsigned char *colorTable)
+    CF_SWIFT_NAME(CGColorSpace.init(indexedBaseSpace:last:colorTable:));
 CG_EXTERN CGColorSpaceRef _Nullable CGColorSpaceRetain(CGColorSpaceRef _Nullable space);
 CG_EXTERN void CGColorSpaceRelease(CGColorSpaceRef _Nullable space);
 CG_EXTERN CFStringRef _Nullable CGColorSpaceGetName(CGColorSpaceRef space);

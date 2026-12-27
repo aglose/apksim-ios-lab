@@ -900,6 +900,7 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   do { \
     if (fills) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, false); \
     if (strokes) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, true); \
+    ApxCGContextClipText(c, r->font, r->size, text, n, at, y, r->kern); \
   } while (0)
   if (slant != 0) {
     CGContextSaveGState(c);
@@ -1041,6 +1042,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   [self layout_];
   CGContextRef c = UIGraphicsGetCurrentContext();
   if (!c) return;
+  ApxCGContextBeginText(c);
   CGRect clip = CGContextGetClipBoundingBox(c);
   CGFloat above = CGRectGetMinY(clip) - origin.y, below = CGRectGetMaxY(clip) - origin.y;
   // Lines are in order of y: find the first that may show.
@@ -1073,6 +1075,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     }];
     if (l->clip > 0) CGContextRestoreGState(c);
   }
+  ApxCGContextEndText(c);
 }
 
 // ---- Index and position ----

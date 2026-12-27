@@ -48,13 +48,6 @@ BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange a, CAFrameRateRange b) {
   }
   return self;
 }
-- (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [self init])) apx_gap("-[CAAnimation initWithCoder:]");
-  return self;
-}
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[CAAnimation encodeWithCoder:]");
-}
 - (BOOL)shouldArchiveValueForKey:(NSString *)key {
   return YES;
 }

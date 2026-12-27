@@ -66,13 +66,13 @@ static ApxCTFrame *fr(CTFrameRef f) { return (__bridge ApxCTFrame *)f; }
 
 // Core Text draws with y up: the layout's y goes the other way, from the point given.
 static void draw(CGContextRef c, ApxTextLayout *layout, NSRange range, CGPoint topLeft) {
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, topLeft.x, topLeft.y);
   CGContextScaleCTM(c, 1, -1);
   UIGraphicsPushContext(c);
   [layout drawRange:range atPoint:CGPointZero color:nil];
   UIGraphicsPopContext();
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
 }
 
 // ---- Lines ----
@@ -308,11 +308,11 @@ void CTLineDraw(CTLineRef ref, CGContextRef c) {
   ApxCTLine *l = ln(ref);
   CGPoint p = CGContextGetTextPosition(c);
   CGAffineTransform m = CGContextGetTextMatrix(c);
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, p.x, p.y);
   CGContextConcatCTM(c, CGAffineTransformMake(m.a, m.b, m.c, m.d, 0, 0));
   draw(c, l->layout, l->line.range, CGPointMake(-left_of(l), l->line.baseline));
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
   CGContextSetTextPosition(c, p.x + CTLineGetTypographicBounds(ref, NULL, NULL, NULL), p.y);
 }
 
@@ -429,11 +429,11 @@ void CTRunDraw(CTRunRef ref, CGContextRef c, CFRange range) {
   ApxCTLine *l = rn(ref)->line;
   CGPoint p = CGContextGetTextPosition(c);
   CGAffineTransform m = CGContextGetTextMatrix(c);
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, p.x, p.y);
   CGContextConcatCTM(c, CGAffineTransformMake(m.a, m.b, m.c, m.d, 0, 0));
   draw(c, l->layout, part(ref, range), CGPointMake(-left_of(l), l->line.baseline));
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
 }
 CGAffineTransform CTRunGetTextMatrix(CTRunRef r) { return CGAffineTransformIdentity; }
 CGRect CTRunGetImageBounds(CTRunRef r, CGContextRef c, CFRange range) {
@@ -565,11 +565,11 @@ void CTFrameDraw(CTFrameRef f, CGContextRef c) {
     return;
   }
   apx_gap("CTFrameDraw: every letter of a column lies on its side");
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, CGRectGetMaxX(box), CGRectGetMaxY(box));
   CGContextRotateCTM(c, -M_PI_2);
   draw(c, fr(f)->layout, NSMakeRange(0, fr(f)->length), CGPointZero);
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
 }
 
 // ---- Typesetters ----
