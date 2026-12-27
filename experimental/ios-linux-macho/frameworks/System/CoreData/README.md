@@ -37,7 +37,11 @@ a parent's block may call `performBlockAndWait:` on a child that saves.
 A context with an undo manager registers direct insertions, deletions and
 managed property edits. Undo and redo use that manager's grouping and can be
 disabled for imports. Reset and rollback clear actions for that context.
-Store-level batches and merges from other contexts do not register undo.
+Undo restores only the relationship members still attached to the context.
+Store-level batches, merges from other contexts and uniqueness conflict
+resolution do not register undo. If an undo handler throws, the manager
+restores the outer group and clears its playback flags before propagating
+the exception. CheckFormat exercises recovery with another undo and redo.
 
 Uniqueness constraints, from a model in code or a compiled one, are checked
 when a root context saves. Without a merge policy the save fails with

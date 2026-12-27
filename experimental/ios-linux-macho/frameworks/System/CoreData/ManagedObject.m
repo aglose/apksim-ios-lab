@@ -249,6 +249,17 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   return !r.toMany ? @[value] : r.ordered ? [value array] : [value allObjects];
 }
 
+// A merge can detach a previous member after the edit was recorded. Undo
+// can only restore members still in this context, in their original order.
+static id undoValue(NSRelationshipDescription *r, id previous, NSManagedObjectContext *context) {
+  if (!r) return previous;
+  if (!r.toMany) return [previous managedObjectContext] == context ? previous : nil;
+  id kept = [previous mutableCopy];
+  for (NSManagedObject *item in previous)
+    if (item.managedObjectContext != context) [kept removeObject:item];
+  return kept;
+}
+
 @interface NSManagedObject (ApxCombine)
 - (void)_apxManagedObjectWillChange;
 @end
@@ -417,6 +428,7 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   [super willChangeValueForKey:key];
 }
 - (void)didChangeValueForKey:(NSString *)key {
+  NSRelationshipDescription *r = _entity.relationshipsByName[key];
   NSDictionary *prior = _undoBefore[key];
   if (prior) {
     [_undoBefore removeObjectForKey:key];
@@ -427,11 +439,10 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
       // The undo manager holds its target weakly. Capture the managed
       // object, whose reference to the context is also weak.
       [context.undoManager registerUndoWithTarget:context handler:^(NSManagedObjectContext *target) {
-        if (self.managedObjectContext == target) [self setValue:previous forKey:key];
+        if (self.managedObjectContext == target) [self setValue:undoValue(r, previous, target) forKey:key];
       }];
     }
   }
-  NSRelationshipDescription *r = _entity.relationshipsByName[key];
   NSArray *before = _before[key];
   if (before) {
     [_before removeObjectForKey:key];

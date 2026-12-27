@@ -514,22 +514,75 @@ static void files(void) {
   [NSNotificationCenter.defaultCenter removeObserver:token];
 }
 
+static NSArray<NSEntityDescription *> *peopleAndPets(void) {
+  NSRelationshipDescription *pets = [NSRelationshipDescription new], *owner = [NSRelationshipDescription new];
+  pets.name = @"pets";
+  owner.name = @"owner";
+  NSEntityDescription *person = entityNamed(@"Person", @[column(@"name", NSStringAttributeType, @"?"), pets]);
+  NSEntityDescription *pet = entityNamed(@"Pet", @[column(@"name", NSStringAttributeType, @"?"), owner]);
+  pets.destinationEntity = pet;
+  owner.destinationEntity = person;
+  pets.inverseRelationship = owner;
+  owner.inverseRelationship = pets;
+  owner.maxCount = 1;
+  pets.optional = NO;
+  return @[person, pet];
+}
+
+static void undoAfterMerge(void) {
+  NSArray<NSEntityDescription *> *entities = peopleAndPets();
+  entities.firstObject.uniquenessConstraints = @[@[@"name"]];
+  NSPersistentContainer *c = openStore(modelWith(entities), newURL(), NULL);
+  NSManagedObjectContext *ctx = c.viewContext, *other = [c newBackgroundContext];
+  NSManagedObject *ann = add(ctx, @"Person", @"Ann"), *bob = add(ctx, @"Person", @"Bob");
+  NSManagedObject *rex = add(ctx, @"Pet", @"Rex"), *max = add(ctx, @"Pet", @"Max"), *kit = add(ctx, @"Pet", @"Kit");
+  [rex setValue:ann forKey:@"owner"];
+  [max setValue:bob forKey:@"owner"];
+  [kit setValue:bob forKey:@"owner"];
+  EXPECT([ctx save:NULL]);
+  ctx.undoManager = [NSUndoManager new];
+  [rex setValue:bob forKey:@"owner"];
+
+  // Rex's previous owner and one member of Bob's previous pets disappear.
+  __block NSNotification *note;
+  id token = [NSNotificationCenter.defaultCenter addObserverForName:NSManagedObjectContextDidSaveNotification object:other queue:nil
+                                                         usingBlock:^(NSNotification *n) { note = n; }];
+  NSArray *ids = @[ann.objectID, max.objectID];
+  [other performBlockAndWait:^{
+    for (NSManagedObjectID *oid in ids) [other deleteObject:[other objectWithID:oid]];
+    EXPECT([other save:NULL]);
+  }];
+  [NSNotificationCenter.defaultCenter removeObserver:token];
+  [ctx mergeChangesFromContextDidSaveNotification:note];
+  EXPECT(!ann.managedObjectContext && !max.managedObjectContext);
+  [ctx undo];
+  EXPECT(![rex valueForKey:@"owner"] && [[bob valueForKey:@"pets"] isEqual:[NSSet setWithObject:kit]]);
+  [ctx redo];
+  EXPECT([rex valueForKey:@"owner"] == bob && [[bob valueForKey:@"pets"] containsObject:rex]);
+  [rex setValue:nil forKey:@"owner"];
+  EXPECT([ctx save:NULL]);
+
+  // Dropping a duplicate must not register undo on the inverse. Reverting
+  // a conflicting name must not offer to restore that name, either.
+  ctx.mergePolicy = NSMergeByPropertyStoreTrumpMergePolicy;
+  NSManagedObject *twin = add(ctx, @"Person", @"Bob");
+  [rex setValue:twin forKey:@"owner"];
+  [ctx.undoManager removeAllActions];
+  EXPECT([ctx save:NULL] && !twin.managedObjectContext && ![rex valueForKey:@"owner"]);
+  EXPECT(!ctx.undoManager.canUndo && ctx.undoManager.undoRegistrationEnabled);
+  NSManagedObject *cid = add(ctx, @"Person", @"Cid");
+  EXPECT([ctx save:NULL]);
+  [cid setValue:@"Bob" forKey:@"name"];
+  [ctx.undoManager removeAllActions];
+  EXPECT([ctx save:NULL] && [[cid valueForKey:@"name"] isEqual:@"Cid"]);
+  EXPECT(!ctx.undoManager.canUndo && ctx.undoManager.undoRegistrationEnabled);
+}
+
 // A store for each configuration, as an app has that keeps some objects apart.
 static void configurations(void) {
   NSManagedObjectModel *(^model)(void) = ^{
-    NSRelationshipDescription *pets = [NSRelationshipDescription new], *owner = [NSRelationshipDescription new];
-    NSEntityDescription *person = entityNamed(@"Person", @[column(@"name", NSStringAttributeType, @"?"), pets]);
-    NSEntityDescription *pet = entityNamed(@"Pet", @[column(@"name", NSStringAttributeType, @"?"), owner]);
-    pets.name = @"pets";
-    owner.name = @"owner";
-    pets.destinationEntity = pet;
-    owner.destinationEntity = person;
-    pets.inverseRelationship = owner;
-    owner.inverseRelationship = pets;
-    owner.maxCount = 1;
-    pets.optional = NO;
-    person.properties = @[person.properties[0], pets];
-    pet.properties = @[pet.properties[0], owner];
+    NSArray *entities = peopleAndPets();
+    NSEntityDescription *person = entities[0], *pet = entities[1];
     NSEntityDescription *score = entityNamed(@"Score", @[column(@"name", NSStringAttributeType, @"?")]);
     NSEntityDescription *note = entityNamed(@"Note", @[column(@"name", NSStringAttributeType, @"?")]);
     NSManagedObjectModel *m = modelWith(@[person, pet, score, note]);
@@ -605,6 +658,7 @@ static void configurations(void) {
 
 int stores(void) {
   undoEdits();
+  undoAfterMerge();
   versionHashes();
   configurations();
   constraints();

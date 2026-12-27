@@ -54,8 +54,17 @@ static BOOL conflicts(NSError **error, NSInteger code, NSArray *list, NSString *
       if (c.databaseObject) [losers addObject:c.databaseObject];
     }
     for (NSManagedObject *o in losers) {
-      if (store && o.updated) [o.managedObjectContext _apxRevert:o keys:_mergeType == NSRollbackMergePolicyType ? nil : c.constraint];
-      else [o.managedObjectContext _apxDrop:o];
+      // Resolving a conflict also changes inverse relationships. None of
+      // those changes are user edits to replay on the next undo.
+      NSManagedObjectContext *context = o.managedObjectContext;
+      NSUndoManager *manager = context.undoManager;
+      [manager disableUndoRegistration];
+      @try {
+        if (store && o.updated) [context _apxRevert:o keys:_mergeType == NSRollbackMergePolicyType ? nil : c.constraint];
+        else [context _apxDrop:o];
+      } @finally {
+        [manager enableUndoRegistration];
+      }
     }
   }
   return YES;
