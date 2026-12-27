@@ -1,6 +1,7 @@
 // The requests an app made are kept in its container, so they outlive a relaunch. They fire while the app runs; what
 // was due while it did not is in the delivered list afterwards, as on a device.
 #import "UN_Private.h"
+#import <CoreLocation/CoreLocation.h>
 #include "UIKitCore_Private.h"
 #include <os/lock.h>
 
@@ -65,6 +66,7 @@
  @package
   UNNotificationRequest *_request;
   NSDate *_added, *_fires;  // _fires nil: at a time that is not known (a region)
+  NSNumber *_inside;        // for a region: whether the phone was in it when last seen; nil: not seen yet
 }
 @end
 @implementation ApxPending
@@ -105,6 +107,8 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   gCenter = self;
   os_unfair_lock_unlock(&gLock);
   [self _apxMissed];
+  ApxParameterObserve(@"location", ^{ [self _apxPlaces]; });
+  ApxOnMain(^{ [self _apxPlaces]; });
   return self;
 }
 - (void)_apxLoad {  // with the lock held
@@ -275,7 +279,8 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
     [self _apxSave];
     os_unfair_lock_unlock(&gLock);
     ApxOnMain(^{
-      if (trigger) [self _apxArm];
+      if ([trigger isKindOfClass:[UNLocationNotificationTrigger class]]) [self _apxPlaces];
+      else if (trigger) [self _apxArm];
       else [self _apxDeliver:p->_request];
     });
   }
@@ -378,6 +383,36 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   os_unfair_lock_unlock(&gLock);
   for (UNNotificationRequest *r in due) [self _apxDeliver:r];
   [self _apxArm];
+}
+// The phone moved, or a request for a place came: what waits for the way in or out there is due. Documented: the app needs to be allowed to use
+// the place, and a phone that is there already has not come in.
+- (void)_apxPlaces {
+  NSMutableArray<ApxPending *> *waiting = [NSMutableArray array];
+  os_unfair_lock_lock(&gLock);
+  for (ApxPending *p in _pending) {
+    UNNotificationTrigger *t = p->_request.trigger;
+    if ([t isKindOfClass:[UNLocationNotificationTrigger class]] &&
+        [((UNLocationNotificationTrigger *)t).region isKindOfClass:[CLCircularRegion class]])
+      [waiting addObject:p];
+  }
+  os_unfair_lock_unlock(&gLock);
+  if (!waiting.count) return;
+  CLLocation *here = [CLLocationManager new].location;
+  if (!here) return;
+  NSMutableArray<UNNotificationRequest *> *due = [NSMutableArray array];
+  os_unfair_lock_lock(&gLock);
+  for (ApxPending *p in waiting) {
+    if ([_pending indexOfObjectIdenticalTo:p] == NSNotFound) continue;
+    CLCircularRegion *r = (CLCircularRegion *)((UNLocationNotificationTrigger *)p->_request.trigger).region;
+    BOOL in = [r containsCoordinate:here.coordinate], crossed = p->_inside && p->_inside.boolValue != in;
+    p->_inside = @(in);
+    if (!crossed || !(in ? r.notifyOnEntry : r.notifyOnExit)) continue;
+    [due addObject:p->_request];
+    if (!p->_request.trigger.repeats) [_pending removeObjectIdenticalTo:p];
+  }
+  if (due.count) [self _apxSave];
+  os_unfair_lock_unlock(&gLock);
+  for (UNNotificationRequest *r in due) [self _apxDeliver:r];
 }
 - (void)_apxDeliver:(UNNotificationRequest *)request {
   if ([self _apxStatus] < UNAuthorizationStatusAuthorized) return;

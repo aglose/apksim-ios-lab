@@ -11,7 +11,6 @@ GAPS = {
     "CNContactPickerViewController (its address book is empty: Cancel is all there is)",
     'web pages (the plugin "web" is not there: PLUGINS.md)',
     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
-    "UNLocationNotificationTrigger: notifications when a region is entered or left (never fire)",
     "constant AVCaptureDeviceTypeOfTomorrow",  # Constants.m: what the loader makes of a name that nothing defines
     "constant CNLabelOfTomorrow",
     "constant UTTypeOfTomorrow",

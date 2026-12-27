@@ -354,7 +354,7 @@ APX_PLIST_VALUE
 + (instancetype)triggerWithRegion:(CLRegion *)region repeats:(BOOL)repeats {
   UNLocationNotificationTrigger *t = [[self alloc] initWithApxPlist:@{@"repeats" : @(repeats)}];
   t->_region = [region copy];
-  apx_gap("UNLocationNotificationTrigger: notifications when a region is entered or left (never fire)");
+  if (![region isKindOfClass:[CLCircularRegion class]]) apx_gap("UNLocationNotificationTrigger: a region that is no circle (never fires)");
   return t;
 }
 - (NSDictionary *)_apxPlist {

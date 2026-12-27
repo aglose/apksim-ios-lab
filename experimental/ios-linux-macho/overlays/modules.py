@@ -27,7 +27,7 @@ MODULES = {
     "CoreMedia": {"sources": files(OLD + "CoreMedia/", "CMTime.swift CMTimeRange.swift")},
     "QuartzCore": {"sources": files(OLD, "QuartzCore/NSValue.swift.gyb")},
     "CoreImage": {"sources": files(OLD, "CoreImage/CoreImage.swift")},
-    "CoreLocation": {"sources": files(OLD + "CoreLocation/", "CLError.swift NSValue.swift.gyb")},
+    "CoreLocation": {"sources": files(OLD + "CoreLocation/", "CLError.swift NSValue.swift.gyb"), "concurrency": True, "flags": ["-disable-availability-checking"]},
     "CoreData": {"sources": files(OLD + "CoreData/", "CocoaError.swift NSManagedObjectContext.swift CoreData.mm"), "concurrency": True},
     "SwiftData": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     "CryptoKit": {},

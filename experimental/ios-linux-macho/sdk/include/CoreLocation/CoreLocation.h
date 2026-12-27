@@ -89,6 +89,13 @@ typedef NS_ENUM(NSInteger, CLError) {
 @property (nonatomic, readonly, copy) NSDate *timestamp;
 @end
 typedef NS_ENUM(NSInteger, CLRegionState) { CLRegionStateUnknown, CLRegionStateInside, CLRegionStateOutside };
+// What Swift's CLMonitor.Event.State stands for.
+typedef NS_ENUM(NSUInteger, CLMonitoringState) {
+  CLMonitoringStateUnknown = 0,
+  CLMonitoringStateSatisfied,
+  CLMonitoringStateUnsatisfied,
+  CLMonitoringStateUnmonitored
+} NS_REFINED_FOR_SWIFT;
 @interface CLRegion : NSObject <NSCopying, NSSecureCoding>
 @property (nonatomic, readonly, copy) NSString *identifier;
 @property (nonatomic) BOOL notifyOnEntry;
