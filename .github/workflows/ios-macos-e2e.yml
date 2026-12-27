@@ -8,6 +8,7 @@ on:
       - 'native/ios/**'
       - 'scripts/ios-macos-e2e-check.py'
       - 'scripts/ios-compat-check.py'
+      - 'scripts/ios-xctest*.py'
       - 'scripts/ios-realworld-e2e-check.py'
       - 'apksim'
       - '.github/workflows/ios-macos-e2e.yml'
@@ -37,3 +38,5 @@ jobs:
         run: python3 -u scripts/ios-macos-e2e-check.py
       - name: SwiftUI, embedded framework and networking on CoreSimulator
         run: python3 -u scripts/ios-realworld-e2e-check.py --only coresim
+      - name: XCTest selection and JUnit export with Xcode
+        run: python3 scripts/ios-xctest-check.py --xcode

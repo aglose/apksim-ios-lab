@@ -162,6 +162,28 @@ runtime. Each backend supports a different set of commands.
   `drive.py`, `ctl.py`, `mcp.py`, and `apksim serve` stack against synthetic `.ipa` / `.app.zip` / `.app`
   fixtures (`scripts/ios-e2e-check.py` and `scripts/ios-compat-check.py`).
 
+## XCTest and XCUITest on macOS
+
+Use Xcode's `build-for-testing` for an iOS Simulator destination first. Keep the resulting
+`.xctestrun` file with its test bundles, host apps and UI test runners in the build products folder.
+Only run trusted products. Xcode executes their code with your user account.
+
+```bash
+apksim xctest --list-devices
+apksim xctest Build/Products/Tests.xctestrun --device "iPhone 16" \
+  --only AppTests --skip AppTests/SlowTests \
+  --result-bundle Run.xcresult --junit results.xml
+```
+
+Choose an available simulator by UDID if more than one has that name. Repeat `--only` and `--skip`
+for additional Xcode test identifiers. Both filters are optional. The runner uses `test-without-building`
+on one simulator, without parallel clones. Xcode manages that device and can change its installed apps or data.
+It does not use the launcher's private CoreSimulator pool.
+
+Choose new paths for the optional result bundle and XML file. JUnit export requires the bundle and Xcode 16
+or later. It reports one result per test case, including the outcome of retries. Test failures preserve
+Xcode's exit status even if report export also fails. A requested report with no cases fails the command.
+
 ## iOS apps on Linux (experimental)
 
 `experimental/ios-linux-macho` runs an unencrypted `arm64` `.ipa` in an ordinary Linux container, without a Mac, a
@@ -239,5 +261,5 @@ Its [README](../experimental/ios-linux-macho/README.md) has the options, exit st
   provisioning profile, or hardware-only frameworks such as ARKit/CarPlay) may fail or degrade after
   entitlement sanitization; use `--ios-backend coresim` with a simulator build for fuller iOS framework
   behavior.
-- **No XCTest / XCUITest runner yet:** `apksim --instrument` remains Android-only; iOS automation currently
-  uses the control channel and the headless tools above.
+- **XCTest and XCUITest** require macOS, Xcode and simulator test products. For Linux or a standalone device IPA,
+  use the control channel and the headless tools above. `apksim --instrument` runs Android test APKs.
