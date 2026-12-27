@@ -105,7 +105,7 @@ public final class _ApxTestWindow {
     for c in v.subviews { go(c, v.frame.origin.x, v.frame.origin.y) }
     return out
   }
-  private func words(_ v: _ApxView) -> [String] { (v.text.isEmpty ? [] : [v.text]) + v.subviews.flatMap(words) }
+  fileprivate func words(_ v: _ApxView) -> [String] { (v.text.isEmpty ? [] : [v.text]) + v.subviews.flatMap(words) }
   /// Each text and button with the direction that its view has.
   public var directions: [String] {
     func go(_ v: _ApxView) -> [String] { let t = v.press != nil ? words(v).joined(separator: " ") : v.text; return (t.isEmpty ? [] : ["\(t) \(v.direction == .rightToLeft ? "right" : "left")"]) + (v.press == nil ? v.subviews.flatMap(go) : []) }

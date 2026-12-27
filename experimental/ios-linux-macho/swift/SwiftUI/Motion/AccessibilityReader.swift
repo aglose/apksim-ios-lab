@@ -29,19 +29,23 @@ extension AccessibilityTextContentType {
 
 // MARK: The view that has the cursor
 
-/// Not @frozen: what LayoutProbe from Xcode calls to make one is given the place to put it, which only a type without a fixed layout is.
-@propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
-  @propertyWrapper @frozen public struct Binding {                               // LAYOUT: guess
+/// Its size depends on a type that is not frozen, but an app from Xcode knows its fields and copies them one by one: CheckReader shows that, whose
+/// own code does so. Which values the first and the second are nothing shows.
+@frozen @propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {   // LAYOUT: probed
+  @propertyWrapper @frozen public struct Binding {                               // LAYOUT: probed
     @usableFromInline var _binding: SwiftUI.Binding<Value>
     public var wrappedValue: Value { get { _binding.wrappedValue } nonmutating set { _binding.wrappedValue = newValue } }
     public var projectedValue: AccessibilityFocusState<Value>.Binding { self }
   }
-  var _value: Value, _technologies: AccessibilityTechnologies?
-  var _location: _ApxLocation<Value>?
-  public init() where Value == Bool { _value = false }
-  public init(for technologies: AccessibilityTechnologies) where Value == Bool { _value = false; _technologies = technologies }
-  public init<T: Hashable>() where Value == T? { _value = nil }
-  public init<T: Hashable>(for technologies: AccessibilityTechnologies) where Value == T? { _value = nil; _technologies = technologies }
+  @usableFromInline var _technologies: AccessibilityTechnologies?
+  @usableFromInline var _value: Value
+  @usableFromInline var _location: _ApxLocation<Value>?
+  @usableFromInline var _none: Value
+  private init(_ v: Value, _ t: AccessibilityTechnologies?) { _technologies = t; _value = v; _none = v }
+  public init() where Value == Bool { self.init(false, nil) }
+  public init(for technologies: AccessibilityTechnologies) where Value == Bool { self.init(false, technologies) }
+  public init<T: Hashable>() where Value == T? { self.init(nil, nil) }
+  public init<T: Hashable>(for technologies: AccessibilityTechnologies) where Value == T? { self.init(nil, technologies) }
   public var wrappedValue: Value {
     get { _location?.get() ?? _value }
     nonmutating set { _location?.set(newValue, Transaction.current) }

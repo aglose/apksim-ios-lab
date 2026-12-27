@@ -20,7 +20,7 @@ This is the design that the folders beside it are built from; read it before cha
 | Tests without UIKit | the kernel builds and runs natively | seconds instead of emulation |
 | Library | one module, one library; `SwiftUICore` is another path to it | no app names it |
 | Surface | generated once from the names that apps want (`../surface.py`), then replaced by hand | |
-| Frozen layouts | only from our own probe app, by what it prints | reads no binary at all (3.4) |
+| Frozen layouts | only from our own probe app, by what it prints | reads no binary (3.4, which names the one exception: a fixture of ours) |
 
 **The trap that shaped it.** An app compiled against a module in which our requirement is visible works, and the same app from Xcode dies at
 its first `UIViewRepresentable`: the runtime can only fill in the default of `extension View`, never a more special one of
@@ -76,6 +76,9 @@ A fixture of ours, `../fixtures/LayoutProbe`, built by the Xcode workflow and ru
 
 **How to use it.** `build.py LayoutProbe` builds the same source here against `client/`; `tests/layouts.py run` runs each with the same library and `diff` compares them. What is resilient they both ask the library for, so
 **every line that differs is a wrong layout or a wrong initializer of ours.** Bytes between fields are garbage and differ between runs: compare numbers and pointers, not those.
+**What the probe does not see:** a frozen type that has a field of a type that is not (`AccessibilityFocusState` has an `AccessibilityTechnologies?`). The app asks the library for its size and for the places of
+its fields, but copies them one by one, and has the wrong ones if ours are others. CheckReader, built by Xcode, showed it: a state that heard of nothing. The four fields come from the code of that app of ours,
+read once for this; what it prints with them agrees with all three Xcodes.
 A word that Xcode's probe prints as a value and never retains is not a reference, whatever the public initializer takes: that is how an alignment, which is made
 from a type and its conformance, turned out to be one word.
 **Which types are frozen at all** the diff cannot say, since a type that Xcode asks the library for is always ours. Two ways did: build SwiftUI once with three more fields in every `@frozen` type and run

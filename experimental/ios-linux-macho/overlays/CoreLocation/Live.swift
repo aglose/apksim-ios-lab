@@ -202,7 +202,8 @@ public actor CLMonitor {
   deinit { hold.end(); moves.finish(); for c in listeners.values { c.finish() } }
 
   public var identifiers: [String] { order }
-  public nonisolated var events: Events { Events(monitor: self) }
+  /// Final: an app from Xcode calls it by itself, not through the class as it does `add`.
+  public final nonisolated var events: Events { Events(monitor: self) }
   public func record(for identifier: String) -> Record? { records[identifier] }
   public func add(_ condition: any CLCondition, identifier: String) { add(condition, identifier: identifier, assuming: .unknown) }
   /// Documented: an app can have twenty.

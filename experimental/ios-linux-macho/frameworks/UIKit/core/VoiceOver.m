@@ -150,6 +150,14 @@ static NSString *wordsOf(id e) {
   if (!label.length && [e respondsToSelector:@selector(accessibilityIdentifier)]) label = [e accessibilityIdentifier];
   return label.length ? label : NSStringFromClass([e class]);
 }
+// Its own, or that of a view that has only this in it, as SwiftUI puts one modifier's view around another's.
+static NSString *identifierOf(id e) {
+  NSString *own = [e respondsToSelector:@selector(accessibilityIdentifier)] ? [e accessibilityIdentifier] : nil;
+  if (own.length || ![e isKindOfClass:UIView.class]) return own;
+  for (UIView *v = ((UIView *)e).superview; v && v.subviews.count == 1; v = v.superview)
+    if (v.accessibilityIdentifier.length) return v.accessibilityIdentifier;
+  return nil;
+}
 static BOOL isSame(id a, id b) {
   if (a == b) return YES;
   if ([a isKindOfClass:[UIView class]] || [b isKindOfClass:[UIView class]] || !a || !b) return NO;
@@ -275,8 +283,7 @@ char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
   if (IS("focus")) {
     if (!text.length) return say(@"error: voiceover focus TEXT");
     for (id e in all) {
-      NSString *identifier = [e respondsToSelector:@selector(accessibilityIdentifier)] ? [e accessibilityIdentifier] : nil;
-      if (![wordsOf(e) isEqualToString:text] && ![identifier isEqualToString:text]) continue;
+      if (![wordsOf(e) isEqualToString:text] && ![identifierOf(e) isEqualToString:text]) continue;
       return moveTo(e);
     }
     return say([@"not found: " stringByAppendingString:text]);
