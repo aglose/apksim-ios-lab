@@ -27,7 +27,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # The first iOS that has what the app uses.
 APPS = {"HelloSwift": 15, "HelloUI": 15, "SwiftCheck": 15, "Counter": 15, "Feed": 15, "Classic": 15, "Quotes": 15, "Ledger": 15,
         "Todo": 17, "Layouts": 17, "Notebook": 17, "CheckSwiftDataModel": 17, "CheckLedger": 15, "CheckCryptoKit": 15,
-        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckReader": 18, "CheckPDFKit": 16, "CheckMedia": 17, "CheckCharts": 18, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckIntents": 18, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15,
+        "CheckSignposts": 15, "CheckWidgets": 17, "CheckUIBridges": 17, "CheckReader": 18, "CheckPDFKit": 16, "CheckTabs": 18.4, "CheckMedia": 17, "CheckCharts": 18, "CheckDeviceAudio": 15, "CheckActivities": 17, "CheckIntents": 18, "CheckStore": 15, "CheckNW": 15, "CheckCompressionSwift": 15, "LayoutProbe": 15,
         "CheckShaders": 15, "CheckEffects": 17, "CheckShaderArguments": 17, "MetalNumbers": 15,
         "ShaderMaths": 15, "ShaderTextures": 15, "ShaderSamplers": 15, "ShaderBorders": 15, "ShaderStages": 15,
         "ShaderOld": 15, "ShaderOld21": 15, "ShaderOld11": 15}
@@ -214,7 +214,7 @@ def main():
     failed = []
     for name in a.apps or APPS:
         # One that needs a newer iOS than all of the targets is built for the first that it runs on.
-        for target in [t for t in a.targets if float(t) >= APPS[name]] or [f"{APPS[name]}.0"]:
+        for target in [t for t in a.targets if float(t) >= APPS[name]] or [f"{APPS[name]:.1f}"]:
             for kind in ("", "-debug", *(["-debug-dylib"] if a.debug_dylib else [])) if name in DEBUG else ("",):
                 configuration, split = "Debug" if kind else "Release", kind == "-debug-dylib"
                 label = f"{name}-ios{target.removesuffix('.0')}{kind}"

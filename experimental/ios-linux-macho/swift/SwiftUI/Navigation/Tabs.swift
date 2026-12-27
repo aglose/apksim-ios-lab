@@ -16,6 +16,8 @@ struct _ApxTabItem {
   var isSearchTab = false, isDisabled = false, isHidden = false, names = _ApxTabNames()
   /// Modifiers for the button in the bar, the innermost first.
   var onButton: [(AnyView) -> AnyView] = [], isSpring = false
+  /// Of a section, whose header is the label: its tabs, and what was said of all of them.
+  var children: [_ApxTabItem]? = nil, changes: [(inout _ApxTabItem) -> Void] = [], side = _ApxTabForSide()
 }
 /// A view that is only structure around tabs. Called while the TabView is brought up to date, so what the app's closures read is watched.
 protocol _ApxManyTabs { func tabs(_ at: [AnyHashable], _ out: inout [_ApxTabItem], _ n: _ApxNode) }
@@ -131,7 +133,11 @@ final class _ApxTabBarController: UITabBarController, UITabBarControllerDelegate
     return true
   }
   func tabBarController(_ t: UITabBarController, didSelect c: UIViewController) { node?.selectedByUser() }
-  override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); node?.dressButtons() }
+  override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); node?.arranged() }
+  func tabBarControllerWillBeginEditing(_ t: UITabBarController) { node?.side?.begin() }
+  func tabBarController(_ t: UITabBarController, visibilityDidChangeFor tabs: [UITab]) { node?.side?.done(tabs) }
+  func tabBarController(_ t: UITabBarController, displayOrderDidChangeFor g: UITabGroup) { node?.side?.ordered(g) }
+  func tabBarControllerDidEndEditing(_ t: UITabBarController) { node?.side?.finish() }
 }
 final class _ApxTabsNode: _ApxContainerNode {
   private let tabs = _ApxTabBarController()
@@ -141,17 +147,31 @@ final class _ApxTabsNode: _ApxContainerNode {
   override init(_ cx: _ApxContext) {
     super.init(cx)
     tabs.node = self; tabs.delegate = tabs
+    if UIDevice.current.userInterfaceIdiom == .pad, #available(iOS 18, *) { side = _ApxTabSide(self, tabs) }
     enter()
+  }
+  /// On an iPad the tabs stand at the top or in a sidebar.
+  private(set) var side: _ApxTabSide?
+  var customization: Binding<TabViewCustomization>? { extras?.find(\.customization) }
+  private var placement: TabBarPlacement { side?.placement ?? .bottomBar }
+  private var shownAt: TabBarPlacement?
+  /// The bar has been laid out. What the pages are told of its place may be another now.
+  fileprivate func arranged() {
+    if isAlive, let shownAt, shownAt != placement { invalidate() }
+    dressButtons()
   }
   override var controller: UIViewController { tabs }
   override var page: _ApxPageController? { index < order.count ? order[index] : nil }
   override var pages: [_ApxPageController] { order }
   private var index = 0
-  override func end() { if isAlive { for p in made.values where !order.contains(p) { p.host?.end() }; for v in plates.values { v.host.end() }; plates = [:]; accessory?.host.end(); accessory = nil; extras?.changed = nil }; super.end() }
+  override func end() { if isAlive { for p in made.values where !order.contains(p) { p.host?.end() }; for v in plates.values { v.host.end() }; plates = [:]; accessory?.host.end(); accessory = nil; side?.end(); extras?.listen(nil) }; super.end() }
 
   override func update() {
     var t = _apxTracking(self) { make(self) }, next: [AnyHashable: _ApxPageController] = [:]
-    let e = context.environment, within = inside.of(e, .bottomBar)
+    let e = context.environment, at = placement, within = inside.of(e, at)
+    shownAt = at
+    let tree = t.items
+    t.items = _apxFlat(tree, isWide: side != nil)
     for x in t.items where x.isHidden { if let p = made[x.id] { next[x.id] = p } }
     t.items.removeAll(where: \.isHidden)
     for (i, x) in t.items.enumerated() {
@@ -181,25 +201,30 @@ final class _ApxTabsNode: _ApxContainerNode {
     if all != order {
       let shown = page, gone = order.filter { !all.contains($0) }
       order = all
-      tabs.setViewControllers(all, animated: false)
+      if side == nil { tabs.setViewControllers(all, animated: false) }
       for p in gone { if made.values.contains(where: { $0 === p }) { p.setShown(false) } else { p.host?.end() } }
       if t.select == nil, let shown, let i = all.firstIndex(of: shown) { index = i }
       index = min(index, max(0, all.count - 1))
     }
     // UNDOCUMENTED: a selection that no tab has leaves the one that is shown.
     if let s = t.selected, let i = t.items.firstIndex(where: { $0.tag == s }) { index = i }
+    side?.show(tree, pages: made, e, e.tabExtras)
     if order.isEmpty { return }
-    if tabs.selectedIndex != index { tabs.selectedIndex = index }
+    if let side { if let t = side.tab(now.items[index].id), tabs.selectedTab !== t { tabs.selectedTab = t } }
+    else if tabs.selectedIndex != index { tabs.selectedIndex = index }
     beside(within)
     shown()
   }
   private var accessory: _ApxAccessoryView?, extras: _ApxTabExtras?
   private func beside(_ e: EnvironmentValues) {
     let x = context.environment.tabExtras
-    if x !== extras { extras?.changed = nil; extras = x; x?.changed = { [weak self] in if let self, self.isAlive { self.beside(self.inside.of(self.context.environment, .bottomBar)) } } }
+    if x !== extras {
+      extras?.listen(nil); extras = x
+      x?.listen { [weak self] in if let self, self.isAlive { if self.side == nil { self.beside(self.inside.of(self.context.environment, .bottomBar)) } else { self.invalidate() } } }
+    }
     let how: UITabBarController.MinimizeBehavior = switch context.environment.tabBarMinimizing._apx.name { case "onScrollDown": .onScrollDown; case "onScrollUp": .onScrollUp; case "never": .never; default: .automatic }
     if tabs.tabBarMinimizeBehavior != how { tabs.tabBarMinimizeBehavior = how }
-    guard let v = x?.accessory else {
+    guard let v = x?.find(\.accessory) else {
       if let accessory { tabs.setBottomAccessory(nil, animated: tabs.viewIfLoaded?.window != nil); accessory.host.end(); self.accessory = nil }
       return
     }
@@ -220,8 +245,9 @@ final class _ApxTabsNode: _ApxContainerNode {
   fileprivate func dressButtons() {
     if !isAlive || tabs.viewIfLoaded?.window == nil { return }
     var next: [AnyHashable: _ApxTabPlate] = [:]
-    for (x, p) in zip(now.items, order) where !x.onButton.isEmpty || x.isSpring {
-      guard let b = tabs.tabBar.perform(NSSelectorFromString("_apxViewOf:"), with: p.tabBarItem)?.takeUnretainedValue() as? UIView else { continue }
+    for x in now.items + (side?.sections ?? []) where !x.onButton.isEmpty || x.isSpring {
+      func below() -> UIView? { made[x.id].flatMap { tabs.tabBar.perform(NSSelectorFromString("_apxViewOf:"), with: $0.tabBarItem)?.takeUnretainedValue() as? UIView } }
+      guard let b = side == nil ? below() : side!.view(of: x.id) else { continue }
       let v = plates[x.id] ?? _ApxTabPlate(rootView: AnyView(EmptyView()))
       next[x.id] = v; v.isSpring = x.isSpring
       if plates[x.id] == nil { v.keepsToSafeArea = false; v.isUserInteractionEnabled = false; v.accessibilityElementsHidden = true; v.host.owner = self }
@@ -257,7 +283,8 @@ final class _ApxTabsNode: _ApxContainerNode {
       guard let self, self.isAlive, let s = _apxSearch(of: self, self.page?.host?.root) else { return }
       s.dismissed = { [weak self] in
         guard let self, self.isAlive, self.index == i, self.before < self.order.count else { return }
-        self.tabs.selectedIndex = self.before; self.selectedByUser()
+        if let side = self.side { self.tabs.selectedTab = side.tab(self.now.items[self.before].id) } else { self.tabs.selectedIndex = self.before }
+        self.selectedByUser()
       }
       s.present()
     }
@@ -282,7 +309,8 @@ final class _ApxTabsNode: _ApxContainerNode {
   }
   private var background = " "
 
-  private func show(_ label: AnyView?, _ badge: Text?, _ isSearch: Bool, on item: UITabBarItem, _ e: EnvironmentValues) {
+  /// `fills`: symbols are filled in a tab bar, as documented for `symbolVariants`, and have the bar's size. UNDOCUMENTED: not on an iPad.
+  func look(_ label: AnyView?, _ badge: Text?, _ isSearch: Bool, _ e: EnvironmentValues, fills: Bool) -> (title: String?, image: UIImage?, badge: String?) {
     var title: String?, image: UIImage?
     if let label {
       let h = _ApxHiddenTree(self) {}
@@ -296,11 +324,13 @@ final class _ApxTabsNode: _ApxContainerNode {
     }
     if isSearch && (title ?? "").isEmpty { title = "Search" }
     if isSearch && image == nil { image = UIImage(systemName: "magnifyingglass") }
-    // Symbols are filled in a tab bar, as documented for `symbolVariants`, and have the bar's size.
-    if let i = image, i.isSymbolImage, let n = i.value(forKey: "symbol") as? String { let f = n.hasSuffix(".fill") ? n : n + ".fill"; image = UIImage(systemName: symbolAspect(f as NSString) > 0 ? f : n) }
+    if fills, let i = image, i.isSymbolImage, let n = i.value(forKey: "symbol") as? String { let f = n.hasSuffix(".fill") ? n : n + ".fill"; image = UIImage(systemName: symbolAspect(f as NSString) > 0 ? f : n) }
+    return (title, image, badge?.string(e))
+  }
+  private func show(_ label: AnyView?, _ badge: Text?, _ isSearch: Bool, on item: UITabBarItem, _ e: EnvironmentValues) {
+    let (title, image, b) = look(label, badge, isSearch, e, fills: true)
     if item.title != title { item.title = title }
     if let image, item.image != image, item.image == nil || item.image !== image { item.image = image }
-    let b = badge?.string(e)
     if item.badgeValue != b { item.badgeValue = b }
   }
 }
@@ -420,7 +450,7 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
 
 // MARK: Styles
 
-struct _ApxTabStyle: Equatable { var page: String?, isVertical = false }
+struct _ApxTabStyle: Equatable { var page: String?, isVertical = false, isAdaptable = false }
 extension EnvironmentValues {
   private enum Style {}
   var tabStyle: _ApxTabStyle { get { self[_ApxKey(Style.self, _ApxTabStyle())] } set { self[_ApxKey(Style.self, _ApxTabStyle())] = newValue } }
@@ -460,20 +490,25 @@ public struct PageIndexViewStyle: IndexViewStyle {
 extension View {
   nonisolated public func tabViewStyle<S: TabViewStyle>(_ style: S) -> some View {
     let page = (style as? PageTabViewStyle)?.mode.name ?? (style is VerticalPageTabViewStyle ? "never" : nil)
-    return _apxGapped(style is SidebarAdaptableTabViewStyle && UIDevice.current.userInterfaceIdiom == .pad ? "the sidebar of a TabView" : nil).modifier(_ApxTabStyleModifier(style: _ApxTabStyle(page: page, isVertical: style is VerticalPageTabViewStyle)))
+    return modifier(_ApxTabStyleModifier(style: _ApxTabStyle(page: page, isVertical: style is VerticalPageTabViewStyle, isAdaptable: style is SidebarAdaptableTabViewStyle)))
   }
   nonisolated public func indexViewStyle<S: IndexViewStyle>(_ style: S) -> some View { environment(\.pageIndexPlate, (style as? PageIndexViewStyle)?.mode.name ?? "automatic") }
   nonisolated public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View { environment(\.tabBarMinimizing, behavior) }
-  nonisolated public func tabViewBottomAccessory<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(_ApxTabExtrasModifier(accessory: AnyView(content()))) }
-  nonisolated public func tabViewBottomAccessory<C: View>(isEnabled: Bool = true, @ViewBuilder content: () -> C) -> some View { modifier(_ApxTabExtrasModifier(accessory: isEnabled ? AnyView(content()) : nil)) }
+  nonisolated public func tabViewBottomAccessory<C: View>(@ViewBuilder content: () -> C) -> some View { let v = AnyView(content()); return modifier(_ApxTabExtrasModifier { $0.accessory = v }) }
+  nonisolated public func tabViewBottomAccessory<C: View>(isEnabled: Bool = true, @ViewBuilder content: () -> C) -> some View { let v = isEnabled ? AnyView(content()) : nil; return modifier(_ApxTabExtrasModifier { $0.accessory = v }) }
 }
 
 // MARK: Beside the bar
 
 /// What a TabView gets from the views around it, as one object, so that a new accessory is no new environment for all pages.
 final class _ApxTabExtras {
-  var accessory: AnyView? { didSet { changed?() } }
-  var changed: (() -> Void)?
+  var accessory: AnyView?, header: AnyView?, footer: AnyView?, bottom: AnyView?, toolbar: (() -> [_ApxBarEntry])?
+  var customization: Binding<TabViewCustomization>?, placement: AdaptableTabBarPlacement?
+  /// What the modifiers further out say: of two for the same the inner one counts.
+  var outer: _ApxTabExtras?
+  func find<V>(_ k: KeyPath<_ApxTabExtras, V?>) -> V? { self[keyPath: k] ?? outer?.find(k) }
+  func listen(_ f: (() -> Void)?) { changed = f; outer?.listen(f) }
+  private(set) var changed: (() -> Void)?
 }
 extension EnvironmentValues {
   private enum Extras {}
@@ -486,18 +521,21 @@ extension EnvironmentValues {
 }
 struct _ApxTabExtrasModifier: ViewModifier {
   typealias Body = Never
-  let accessory: AnyView?
+  let set: (_ApxTabExtras) -> Void
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxTabExtrasNode ?? _ApxTabExtrasNode(cx)
-    n.context = cx
-    if n.from !== cx.environment.head || n.inner == nil { n.from = cx.environment.head; var e = cx.environment; e.tabExtras = n.extras; n.inner = e }
-    n.extras.accessory = m.accessory
-    var down = cx; down.environment = n.inner!
-    n.only(c, down); return n
+    m.set(n.extras); n.show(c, cx); return n
   }
 }
-final class _ApxTabExtrasNode: _ApxNode {
-  let extras = _ApxTabExtras()
+class _ApxTabExtrasNode: _ApxNode {
+  final let extras = _ApxTabExtras()
+  final func show<C: View>(_ c: C, _ cx: _ApxContext) {
+    context = cx
+    if from !== cx.environment.head || inner == nil { from = cx.environment.head; var e = cx.environment; extras.outer = e.tabExtras; e.tabExtras = extras; inner = e }
+    extras.changed?()
+    var down = cx; down.environment = inner!
+    only(c, down)
+  }
   var from: _ApxEnvironmentEntry?, inner: EnvironmentValues?
 }
 /// The accessory's content. Where it stands comes as a trait of UIKit's, and is a value of the environment for the views in it.
@@ -602,13 +640,19 @@ extension Tab where Value == Never, Content: View, Label: View {
   @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: String, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, nil, content, DefaultTabLabel(title: Text(title), image: Image(image))) }
   @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, image: String, role: TabRole?, @ViewBuilder content: () -> Content) where Label == DefaultTabLabel { self.init(nil, role, content, DefaultTabLabel(title: Text(title), image: Image(image))) }
 }
-/// On a phone the tabs of a section stand in the bar like the others, and its header nowhere.
+/// On a phone the tabs of a section stand in the bar like the others, and its header nowhere. On an iPad it is one button of the bar and a part of the
+/// sidebar. UNDOCUMENTED: without a header its tabs stand in the bar of an iPad too, as nothing could be on the button.
 public struct TabSection<Header, Content, Footer, SelectionValue> { let header: Header, content: Content }
 extension TabSection: TabContent where Header: View, Content: TabContent, Footer: View, SelectionValue: Hashable, SelectionValue == Content.TabValue {
   public typealias TabValue = SelectionValue
   public typealias Body = Never
   public var _identifiedView: some View { _ApxTabView(tab: self) }
-  public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { Content._apxPartOfTabs(s.content, at, &out, n) }
+  public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
+    var all: [_ApxTabItem_] = []
+    Content._apxPartOfTabs(s.content, at, &all, n)
+    if s.header is EmptyView { out += all; return }
+    out.append(_ApxTabItem_(item: _ApxTabItem(id: AnyHashable(at + ["section"]), view: AnyView(EmptyView()), label: AnyView(s.header), children: all.map(\.item))))
+  }
 }
 extension TabSection where Header: View, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
   nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content, @ViewBuilder header: () -> Header) { self.content = content(); self.header = header() }
@@ -674,7 +718,7 @@ struct _ApxTabChange<C: TabContent>: TabContent {
   static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) {
     let first = out.count
     C._apxPartOfTabs(s.content, at, &out, n)
-    if first < out.count { for i in first ..< out.count { s.change(&out[i].item) } }
+    if first < out.count { for i in first ..< out.count { s.change(&out[i].item); if out[i].item.children != nil { out[i].item.changes.append(s.change) } } }
   }
 }
 extension TabContent {
@@ -682,8 +726,6 @@ extension TabContent {
   public func badge(_ label: Text?) -> some TabContent<TabValue> { _ApxTabChange(content: self) { $0.badge = label } }
   public func badge(_ key: LocalizedStringKey?) -> some TabContent<TabValue> { badge(key.map { Text($0) }) }
   @_disfavoredOverload public func badge<S: StringProtocol>(_ label: S?) -> some TabContent<TabValue> { badge(label.map { Text($0) }) }
-  /// What only a sidebar or a user who arranges the tabs would show.
-  public func customizationID(_ id: String) -> some TabContent<TabValue> { self }
   public func hidden(_ hidden: Bool = true) -> some TabContent<TabValue> { _ApxTabChange(content: self) { if hidden { $0.isHidden = true } } }
 }
 public struct TabBarMinimizeBehavior: _ApxTokened, Hashable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }

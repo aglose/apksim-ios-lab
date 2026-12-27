@@ -1,5 +1,5 @@
 #import "../controls/SearchBar_Private.h"
-#import "VC_Private.h"
+#import "Tabs_Private.h"
 
 @interface UISearchController () <ApxSearchBarOwner>
 @end
@@ -9,7 +9,10 @@
   UIViewController *_results;
   UIView *_shade;
   __weak UIViewController *_host;
+  void (^_left)(void);
 }
+- (void (^)(void))_apxLeft { return _left; }
+- (void)set_apxLeft:(void (^)(void))left { _left = [left copy]; }
 - (instancetype)initWithSearchResultsController:(UIViewController *)results {
   if ((self = [super initWithNibName:nil bundle:nil])) {
     _results = results;
@@ -69,6 +72,8 @@
   dispatch_async(dispatch_get_main_queue(), ^{
     if (!self->_active && [d respondsToSelector:@selector(didDismissSearchController:)])
       [d didDismissSearchController:self];
+    void (^left)(void) = self->_active ? nil : self->_left;
+    if (left) self->_left = nil, left();
   });
 }
 - (void)setShowsSearchResultsController:(BOOL)shows {

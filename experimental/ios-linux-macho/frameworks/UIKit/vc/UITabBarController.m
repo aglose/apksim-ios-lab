@@ -1,12 +1,13 @@
-#import "../controls/Bars_Private.h"
-#import "VC_Private.h"
+#import "Tabs_Private.h"
 
+enum { TOP = 44 };  // the row of a bar at the top
 enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 
 @interface UITabBarController (ApxMore)
 - (NSArray<UIViewController *> *)_apxRest;
 - (void)_apxOpen:(UIViewController *)vc animated:(BOOL)animated;
 - (void)_apxListShown;
+- (UITabBarItem *)_apxItemOf:(UIViewController *)vc;
 @end
 
 // What the More tab shows: the controllers that have no tab.
@@ -23,7 +24,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"more"]
                            ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                                      reuseIdentifier:@"more"];
-  UITabBarItem *item = [_owner _apxRest][path.row].tabBarItem;
+  UITabBarItem *item = [_owner _apxItemOf:[_owner _apxRest][path.row]];
   c.textLabel.text = item.title;
   c.imageView.image = item.image;
   c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -75,6 +76,20 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 }
 @end
 
+// What a sidebar's delegate adds to its coming and going.
+@interface ApxTabSideMove : NSObject <UITabBarControllerSidebarAnimating>
+- (void)run;
+- (void)end;
+@end
+@implementation ApxTabSideMove {
+  NSMutableArray<void (^)(void)> *_with, *_after;
+}
+- (void)addAnimations:(void (^)(void))animations { [_with = _with ?: [NSMutableArray array] addObject:[animations copy]]; }
+- (void)addCompletion:(void (^)(void))completion { [_after = _after ?: [NSMutableArray array] addObject:[completion copy]]; }
+- (void)run { for (void (^f)(void) in _with) f(); }
+- (void)end { for (void (^f)(void) in _after) f(); }
+@end
+
 @implementation UITabBarController {
   UITabBar *_tabBar;
   ApxTabAccessoryPlate *_plate;
@@ -93,6 +108,20 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   UIViewController *_emptiedRoot;
   NSUInteger _lastRest;
   UINavigationController *_emptied;  // its controllers are on the stack of More for now
+  // With tabs as objects (iOS 18), `_tabs` are the controllers of those that the user has been to, and of all where More has some.
+  NSArray<UITab *> *_roots;
+  UITab *_selected;
+  BOOL _overflows, _isStale, _isArranging, _flat, _keepsNothing, _wasAvailable, _isEditing;
+  int _batch;
+  NSDictionary *_custom;  // what the user changed: "hidden", "order" and "bar"
+  NSString *_customOf;
+  NSMutableArray<UITab *> *_toggled;  // hidden or shown since the editing began
+  ApxTopTabs *_top;
+  ApxTabSidebarView *_side;
+  UITabBarControllerSidebar *_sidebar;
+  UILayoutGuide *_guide;
+  NSArray<NSLayoutConstraint *> *_guideSides;
+  UISearchController *_searching;
 }
 
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
@@ -138,11 +167,24 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   [self _apxSyncItems];
   [_view setNeedsLayout];
 }
-- (NSArray<UIViewController *> *)viewControllers { return _tabs; }
+- (NSArray<UIViewController *> *)viewControllers {
+  if (!_roots) return _tabs;
+  // UNDOCUMENTED: of tabs that nobody has been to there are none yet.
+  NSMutableArray *all = [NSMutableArray array];
+  for (UITab *t in _roots) if (t._apxMade) [all addObject:t._apxMade];
+  return all;
+}
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers {
   [self setViewControllers:controllers animated:NO];
 }
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated {
+  if (_roots) {
+    for (UITab *t in _roots) [t _apxSetOwner:nil group:nil];
+    _roots = nil, _selected = nil, _overflows = NO;
+  }
+  [self _apxTake:controllers];
+}
+- (void)_apxTake:(NSArray<UIViewController *> *)controllers {
   // One that is on its way in or out gets there before it goes.
   if (_move && !([controllers containsObject:_move.from] && [controllers containsObject:_move.to])) [_move finishNow];
   UIViewController *selected = _index < _tabs.count ? _tabs[_index] : nil;
@@ -180,16 +222,16 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   [self _apxSyncItems];
   NSUInteger at = selected ? [_tabs indexOfObjectIdenticalTo:selected] : NSNotFound;
   if (at == NSNotFound) at = _tabs.count ? MIN(_index == NSNotFound ? 0 : _index, _tabs.count - 1) : NSNotFound;
-  [self _apxSelect:at animator:nil];
+  if (!_roots) [self _apxSelect:at animator:nil];
 }
 // A child is a tab: many apps make theirs in this way.
 - (void)addChildViewController:(UIViewController *)child {
-  if (!child || [_tabs containsObject:child]) [self _apxAddChild:child];
+  if (!child || _roots || [_tabs containsObject:child]) [self _apxAddChild:child];
   else self.viewControllers = [_tabs ?: @[] arrayByAddingObject:child];
 }
 - (BOOL)_apxPlacesChildren { return YES; }
 - (BOOL)_apxLetGoOf:(UIViewController *)child {
-  if (![_tabs containsObject:child]) return NO;
+  if (_roots || ![_tabs containsObject:child]) return NO;
   NSMutableArray *rest = [_tabs mutableCopy];
   [rest removeObjectIdenticalTo:child];
   self.viewControllers = rest;
@@ -197,18 +239,19 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 }
 - (void)_apxSyncItems {
   NSMutableArray *items = [NSMutableArray array];
-  for (UIViewController *vc in _tabs) [items addObject:vc.tabBarItem];
+  if (_roots && !_overflows) for (UITab *t in [self _apxBottomTabs]) [items addObject:t._apxItem];
+  else for (UIViewController *vc in _tabs) [items addObject:[self _apxItemOf:vc]];
   if ([self _apxOverflows]) {
     [items removeObjectsInRange:NSMakeRange(MOST - 1, items.count - (MOST - 1))];
     [items addObject:_more.tabBarItem];
   }
   if (![_tabBar.items isEqualToArray:items]) _tabBar.items = items;
-  _tabBar.selectedItem = [self _apxScreen].tabBarItem;
+  _tabBar.selectedItem = _roots && !(_overflows && [self _apxScreen] == _more) ? [self _apxIn:items for:_selected] : [self _apxScreen].tabBarItem;
 }
 
 // ---- More ----
 
-- (BOOL)_apxOverflows { return _tabs.count > MOST; }
+- (BOOL)_apxOverflows { return _roots ? _overflows : _tabs.count > MOST; }
 - (NSArray<UIViewController *> *)_apxRest {
   return [self _apxOverflows] ? [_tabs subarrayWithRange:NSMakeRange(MOST - 1, _tabs.count - (MOST - 1))] : @[];
 }
@@ -256,8 +299,16 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   _index = NSNotFound;
   [self _apxTakeBack];
 }
-- (NSUInteger)selectedIndex { return _index; }
+- (NSUInteger)selectedIndex {
+  if (!_roots) return _index;
+  for (NSUInteger i = 0; i < _roots.count; i++) if (_selected && [_roots[i] _apxLeads:_selected]) return i;
+  return NSNotFound;
+}
 - (void)setSelectedIndex:(NSUInteger)index {
+  if (_roots) {
+    if (index < _roots.count) self.selectedTab = _roots[index]._apxTarget;
+    return;
+  }
   if (index != NSNotFound && index >= _tabs.count && _tabs.count) return;
   if (!_tabs.count) {
     _index = index;
@@ -272,6 +323,8 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     [self _apxSelect:NSNotFound animator:nil];
     return;
   }
+  UITab *own = _roots && vc ? vc.tab : nil;
+  if (own && own.tabBarController == self) return (void)(self.selectedTab = own);
   NSUInteger at = vc ? [_tabs indexOfObjectIdenticalTo:vc] : NSNotFound;
   if (vc && at == NSNotFound)
     [NSException
@@ -285,6 +338,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   BOOL again = index == _index && _more.viewControllers.count > 1;
   if (index != _index) [self _apxSetSmall:NO];
   _index = index;
+  if (_roots && index < _tabs.count && [self _apxTabWith:_tabs[index]] && ![[self _apxTabWith:_tabs[index]] _apxLeads:_selected]) _selected = [self _apxTabWith:_tabs[index]]._apxTarget;
   if ([self _apxOverflows] && index != NSNotFound && index >= MOST - 1 && !again)
     [self _apxOpen:_tabs[index] animated:NO];
   [self _apxSyncItems];
@@ -333,6 +387,21 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   UIView *view = apx_vc_gather(to);
   apx_vc_place(to, [self _apxFrameFor:to]);
   void (^done)(BOOL) = ^(BOOL completed) {
+    if (!completed) {  // a finger took it back
+      apx_vc_begin(to, NO, YES);
+      if (!apx_vc_is_covered(from)) apx_vc_begin(from, YES, YES);
+      apx_vc_take_out(to, self, NO, YES);
+      apx_vc_show(from, self, self->_content, view.frame);
+      apx_vc_end(to);
+      apx_vc_arrive(from);
+      apx_vc_release(from), apx_vc_release(to);
+      self->_move = nil;
+      self->_shown = from;
+      if (self->_roots) self->_selected = [self _apxTabWith:from] ?: self->_selected;
+      self->_index = [self->_tabs indexOfObjectIdenticalTo:from];
+      [self _apxSyncItems];
+      return [self _apxSwitched];
+    }
     apx_vc_show(to, self, self->_content, view.frame);
     apx_vc_take_out(from, self, ![self->_tabs containsObject:from], animator != nil);
     apx_vc_end(from);
@@ -354,10 +423,21 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   t.animates = YES;
   t.fromStart = t.fromEnd = t.toStart = t.toEnd = view.frame;
   t.animator = animator;
+  id<UITabBarControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(tabBarController:interactionControllerForAnimationController:)]) t.interactor = [d tabBarController:self interactionControllerForAnimationController:animator];
   t.finished = done;
   [t run];
 }
+// Tapping the tab that is on goes back to its start.
+- (void)_apxToStart:(UIViewController *)vc {
+  if (![vc isKindOfClass:[UINavigationController class]]) return;
+  UINavigationController *nav = (UINavigationController *)vc;
+  if (nav.viewControllers.count > 1) return (void)[nav popToRootViewControllerAnimated:YES];
+  UIScrollView *s = nav.topViewController.viewIfLoaded ? apx_vc_content_scroll(nav.topViewController) : nil;
+  if (s.scrollsToTop) [s setContentOffset:CGPointMake(s.contentOffset.x, -s.adjustedContentInset.top) animated:YES];
+}
 - (void)tabBar:(UITabBar *)bar didSelectItem:(UITabBarItem *)item {
+  if (_roots && ![self _apxIsSmall] && [self _apxTabOf:item]) return [self _apxPick:[self _apxTabOf:item]];
   NSUInteger at = [bar.items indexOfObjectIdenticalTo:item];
   if (at >= _tabs.count) return;
   if ([self _apxIsSmall]) return [self _apxSetSmall:NO];  // the one tab that it shows opens it again
@@ -368,17 +448,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
       ![d tabBarController:self shouldSelectViewController:vc])
     return;
   if (vc == before) {
-    // Tapping the tab that is on goes back to its start.
-    if ([vc isKindOfClass:[UINavigationController class]]) {
-      UINavigationController *nav = (UINavigationController *)vc;
-      if (nav.viewControllers.count > 1) {
-        [nav popToRootViewControllerAnimated:YES];
-      } else {
-        UIScrollView *s = nav.topViewController.viewIfLoaded ? apx_vc_content_scroll(nav.topViewController) : nil;
-        if (s.scrollsToTop)
-          [s setContentOffset:CGPointMake(s.contentOffset.x, -s.adjustedContentInset.top) animated:YES];
-      }
-    }
+    [self _apxToStart:vc];
   } else {
     id<UIViewControllerAnimatedTransitioning> animator = nil;
     if ([d respondsToSelector:@selector(tabBarController:
@@ -410,6 +480,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 }
 
 - (void)_apxPrepareToAppear {
+  [self _apxArrange];
   if (_shown != [self _apxScreen] || !_shown) [self _apxShowSelected:nil];
 }
 - (UIViewController *)_apxTopChild { return [self _apxScreen]; }
@@ -444,6 +515,12 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   UITabAccessoryEnvironment now = small ? UITabAccessoryEnvironmentInline : UITabAccessoryEnvironmentRegular;
   if (_plate.traitCollection.tabAccessoryEnvironment != now) [(id<UIMutableTraits>)_plate.traitOverrides setNSIntegerValue:now forTrait:ApxTabAccessoryTrait.class];
   CGRect bar = _tabBar.frame;
+  if ([self _apxOnTop]) {  // UNDOCUMENTED: its place under a bar at the top
+    CGRect r = [self _apxRoom];
+    double w = MIN(420, r.size.width - 32);
+    _plate.frame = CGRectMake(CGRectGetMidX(r) - w / 2, CGRectGetMaxY(r) - _view.safeAreaInsets.bottom - 56, w, 48);
+    return;
+  }
   double from = bar.origin.x + (small ? 80 : 16);
   if (apx_right_to_left(_view)) from = bar.origin.x + 16;
   _plate.frame = CGRectMake(from, small ? bar.origin.y + 2 : bar.origin.y - 56, bar.size.width - (small ? 96 : 32), small ? 40 : 48);
@@ -484,22 +561,59 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 // ---- Layout ----
 
 - (BOOL)_apxBarGone { return _tabBar.hidden || [[self _apxScreen] _apxHidesBottomBar]; }
+// Documented: since iOS 18 an iPad has it at the top, in a row with the navigation bar.
+- (BOOL)_apxOnTop {
+  UITraitCollection *t = (_view ?: UIScreen.mainScreen).traitCollection;
+  if (t.userInterfaceIdiom != UIUserInterfaceIdiomPad || t.horizontalSizeClass != UIUserInterfaceSizeClassRegular) return NO;
+  return _roots || UIDevice.currentDevice.systemVersion.integerValue >= 18;
+}
+- (double)_apxSideWidth { return MIN(320, _view.bounds.size.width / 2); }  // UNDOCUMENTED
+- (BOOL)_apxTiles {
+  UITabBarControllerSidebarLayout l = _sidebar.preferredLayout;
+  return l == UITabBarControllerSidebarLayoutTile || (l == UITabBarControllerSidebarLayoutAutomatic && _view.bounds.size.width > _view.bounds.size.height);
+}
+// A navigation bar at the top of what is shown has the tabs in its row.
+static BOOL has_bar(UIViewController *vc) {
+  if (!vc.viewIfLoaded) return NO;
+  if ([vc isKindOfClass:[UINavigationController class]] && !((UINavigationController *)vc).navigationBarHidden) return YES;
+  if ([vc isKindOfClass:[UINavigationController class]]) return has_bar(((UINavigationController *)vc).topViewController);
+  for (UIViewController *c in vc.childViewControllers) {
+    UIView *v = c.viewIfLoaded;
+    if (!v.superview || ![v isDescendantOfView:vc.view]) continue;
+    CGRect f = [vc.view convertRect:v.bounds fromView:v];
+    if (f.origin.y <= 0.5 && f.size.width >= vc.view.bounds.size.width / 2 && has_bar(c)) return YES;
+  }
+  return NO;
+}
 - (double)_apxBarHeight { return ([self _apxIsSmall] ? 44 : 49) + _view.safeAreaInsets.bottom; }
 - (CGRect)_apxFrameFor:(UIViewController *)vc {
   CGRect b = _content.bounds;
-  if (![self _apxBarGone] && !_tabBar.translucent && !vc.extendedLayoutIncludesOpaqueBars)
+  if (![self _apxOnTop] && ![self _apxBarGone] && !_tabBar.translucent && !vc.extendedLayoutIncludesOpaqueBars)
     b.size.height -= [self _apxBarHeight];
   return b;
 }
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)i {
+  if ([self _apxOnTop]) {
+    BOOL side = self._apxShowsSide;
+    if (side && ![self _apxTiles]) {
+      double w = [self _apxSideWidth];
+      if (apx_right_to_left(_view)) i.right = MAX(i.right, w);
+      else i.left = MAX(i.left, w);
+    }
+    if ((!side || _isEditing) && ![self _apxBarGone] && !has_bar(child)) i.top += TOP;
+    if (_plate && !_plate.hidden) i.bottom += 56;
+    return i;
+  }
   if ([self _apxBarGone]) return i;
   CGRect f = [self _apxFrameFor:child];
   i.bottom = MAX(0, [self _apxBarHeight] + (_plate && ![self _apxIsSmall] ? 56 : 0) - (_view.bounds.size.height - CGRectGetMaxY(f)));
   return i;
 }
 - (void)_apxLayoutContainer {
+  [self _apxArrange];
   if (_shown != [self _apxScreen]) [self _apxShowSelected:nil];
-  _content.frame = _view.bounds;
+  BOOL top = [self _apxOnTop];
+  _content.frame = [self _apxRoom];
   if (_shown && !_move && !apx_vc_is_elsewhere(_shown, self)) apx_vc_place(_shown, [self _apxFrameFor:_shown]);
   [_shown.viewIfLoaded _apxInvalidateSafeArea];
   CGRect b = _view.bounds;
@@ -508,6 +622,9 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   BOOL gone = [[self _apxScreen] _apxHidesBottomBar];
   CGRect f = CGRectMake(gone ? (apx_right_to_left(_view) ? b.size.width : -b.size.width) : 0, b.size.height - h,
                         b.size.width, h);
+  if (top) f = CGRectMake(0, b.size.height, b.size.width, h);  // the bar at the bottom is there for apps that ask it for something
+  if (_tabBar.accessibilityElementsHidden != top) _tabBar.accessibilityElementsHidden = top;
+  [self _apxPlaceTop:top];
   if (!CGRectEqualToRect(_tabBar.frame, f)) _tabBar.frame = f;
   _tabBar._apxIsSmall = [self _apxIsSmall];
   UIViewController *seen = [_shown isKindOfClass:[UINavigationController class]] ? ((UINavigationController *)_shown).topViewController : _shown;
@@ -518,6 +635,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     if (_shown && ![_shown isKindOfClass:[UINavigationController class]]) apx_vc_watch_scroll(apx_vc_content_scroll(_shown), self);
 }
 - (void)_apxItemChanged {
+  [self _apxFollowStack];
   if (_tabs) [self _apxSyncItems];
   [_view setNeedsLayout];
 }
@@ -531,4 +649,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   return [d respondsToSelector:@selector(tabBarControllerSupportedInterfaceOrientations:)]
              ? [d tabBarControllerSupportedInterfaceOrientations:self] : [super supportedInterfaceOrientations];
 }
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
+  id<UITabBarControllerDelegate> d = _delegate;
+  return [d respondsToSelector:@selector(tabBarControllerPreferredInterfaceOrientationForPresentation:)]
+             ? [d tabBarControllerPreferredInterfaceOrientationForPresentation:self] : [super preferredInterfaceOrientationForPresentation];
+}
+
+#include "TabObjects.inc.h"
 @end

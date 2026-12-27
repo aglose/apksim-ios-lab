@@ -322,6 +322,10 @@ The Objective-C checks need no Swift libraries.
 - **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
   sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.
+- **The tabs of an iPad (iOS 18).** `UITab`, `UITabGroup` and `UISearchTab` (`frameworks/UIKit/vc/UITab.m`, `TabObjects.inc.h`), the bar at the top, in one row with the navigation bar
+  (`TopTabs.m`), and the sidebar with sections, actions, swipes, menus, drops, a header, a footer and a bar below (`TabSidebar.m`). What the user hides, moves and pins is kept by the
+  `customizationIdentifier`. An app gets that bar with tabs, and, with plain `viewControllers`, when it is told that it runs on iOS 18 or later, which is so when it is made for no older one. How wide the sidebar is, when it lies beside or over the page by itself, and all
+  sizes are UNDOCUMENTED. `swift/fixtures/CheckTabs` covers it with UIKit and SwiftUI.
 - **Pasteboard notifications.** A process can listen for changes of its general pasteboard. The opt-in notification
   carries no clipboard data. Named boards are separate and the host clipboard is never involved. A swipe down
   or long press expands a notification banner to show its actions and, when the app bundles a matching

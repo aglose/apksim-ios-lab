@@ -259,7 +259,7 @@ What iOS 18 and 26 added is here as far as the documentation tells it (`tests/na
   `backgroundExtensionEffect` (pictures of the view, which is there once: `ApxEchoLayer` in QuartzCore), `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph; two layouts are the same when they look the same, as an app may keep one in its state), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
   so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list
   (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
-- accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;
+- accepted, as a phone has nothing for it: what a pointer, the edge of a window or hands do;
 - accepted, with a gap: `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, HDR (`allowedDynamicRange`),
   a second window (`openWindow`), `toolbar(removing:)` for kinds that nothing here shows.
 
@@ -272,6 +272,8 @@ What was left out for longer (`CheckUIRemaining`, on an iPhone and an iPad):
 - **Movement**: the zoom from a view to its page (`Navigation/Zoom.swift`, `frameworks/UIKit/vc/ZoomTransition.m`), a pinch or a drag back; glass that comes out of its neighbor
   (`matchedGeometry`, `Draw/GlassGroups.swift`), which moves a flat plate; the course of a symbol effect with its options.
 - **Bars**: a tab bar that becomes small while its page scrolls, with the accessory beside it; soft and hard edges of a scroll view; the badges of toolbar items.
+- **The tabs of an iPad** (`Navigation/TabSidebar.swift` on UIKit's sidebar): sections with headers, actions, swipes and menus, `.sidebarAdaptable`, `tabPlacement`, `defaultVisibility`, `customizationID`
+  with `TabViewCustomization`, the sidebar's header, footer, bottom bar and `contentToolbar`. UNDOCUMENTED: a section below another one is a part of it. On an iPhone a section's tabs stand by themselves.
 - **Text**: sizes that a `Text` picks by its room (`sizeDependent`), typesetting languages, bold, italic and underline from the menu, the keyboard and `TextFormattingCommands`.
 - **Drawing**: in a `GraphicsContext` the blend modes, what a layer lies on, parts of a canvas as a shading, shadows of all kinds; `plusDarker`; opaque blurs; a style spread over another rectangle.
 - **Rows swiped outside of a List** (`swipeActionsContainer`), and an arrangement that splits a page (`Layout/Arrangement.swift`).

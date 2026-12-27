@@ -83,3 +83,4 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge);
 // Places bar button items from an edge inwards; returns the room left. The first item is the outermost.
 double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *items, UIBarButtonItemAppearance *plain,
                        UIBarButtonItemAppearance *done, double x, BOOL from_right, CGRect area);
+CGRect apx_tabs_over(UIView *bar);  // vc/TopTabs.m

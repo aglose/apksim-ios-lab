@@ -611,6 +611,9 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   // Documented: on an iPad the title of a browser and of an editor is on the leading side, and what is in the center there is in a menu elsewhere.
   BOOL wide = item.style != UINavigationItemStyleNavigator && self.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular;
   BOOL leads = item.titleAlignment == UINavigationItemTitleAlignmentLeading || (wide && item.titleAlignment == UINavigationItemTitleAlignmentAutomatic);
+  // On an iPad the tabs may stand in this row: the title is before them then, and the buttons on both sides.
+  CGRect tabs = apx_tabs_over(self);
+  if (!CGRectIsNull(tabs)) leads = YES;
   double left = CGRectGetMinX(area) + margins.left, right = CGRectGetMaxX(area) - margins.right;
   NSArray<UIBarButtonItem *> *lefts = [item _apxLeading], *rights = [item _apxTrailing:wide];
   right = apx_place_items(self, _content, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
@@ -630,6 +633,8 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   for (UIBarButtonItem *i in lefts ?: @[]) if (i.view) [now addObject:i.view];
   for (UIBarButtonItem *i in rights ?: @[]) if (i.view) [now addObject:i.view];
 
+  double beside = right;
+  if (!CGRectIsNull(tabs)) right = MAX(left, MIN(right, (rtl ? b.size.width - CGRectGetMaxX(tabs) : tabs.origin.x) - 8));
   // The title is centred in the bar unless that would touch a button.
   BOOL inline_title = full <= 0 || large < 26;
   UIView *title = _renameField ?: item.titleView;
@@ -648,7 +653,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
       size = CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
     }
     size.width = MIN(size.width, MAX(0, right - left - 16)), size.height = row > 0 ? MIN(size.height, row) : size.height;
-    double x = MAX(left + 8, MIN(CGRectGetMidX(area) - size.width / 2, right - 8 - size.width));
+    double x = CGRectIsNull(tabs) ? MAX(left + 8, MIN(CGRectGetMidX(area) - size.width / 2, right - 8 - size.width)) : left + 8;
     title.bounds = CGRectMake(0, 0, size.width, size.height);
     title.center = CGPointMake(apx_pixel(x + size.width / 2), apx_pixel(CGRectGetMidY(area)));
     if (title.superview != _content) [_content addSubview:title];
@@ -712,6 +717,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     }
     if (leads) left = x + w + 6;
   }
+  if (!CGRectIsNull(tabs)) left = MIN(beside, (rtl ? b.size.width - tabs.origin.x : CGRectGetMaxX(tabs)) + 8), right = beside;  // what is in the center is behind them
   NSArray<UIBarButtonItem *> *center = wide ? [item _apxCenter] : nil;
   if (center.count) {
     double w = apx_place_items(self, _content, center, look.buttonAppearance, look.doneButtonAppearance, 0, NO, area);

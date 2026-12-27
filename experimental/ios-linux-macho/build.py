@@ -315,12 +315,13 @@ def app_info(folder):
     path, name = folder / "Info.plist", folder.name
     info = plistlib.loads(path.read_bytes()) if path.exists() else {}
     if folder.parent.name == "fixtures":
+        first = load(HERE / "swift" / "fixtures" / "build.py").APPS.get(name, 15)
         info = {"CFBundleExecutable": name, "CFBundleIdentifier": f"dev.apksim.fixtures.{name}", "CFBundleName": name, "CFBundlePackageType": "APPL",
-                "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0", "MinimumOSVersion": "15.0", "UILaunchScreen": {}, **info}
+                "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0", "MinimumOSVersion": f"{first:.1f}", "UILaunchScreen": {}, "UIDeviceFamily": [1, 2], **info}
     return info
 
 
-UI_READY = {"HelloUI", "CheckEffects", "CheckShaderArguments", "Counter", "CheckWidgets", "CheckIntents", "CheckUIBridges", "CheckReader", "CheckMedia", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
+UI_READY = {"HelloUI", "CheckEffects", "CheckShaderArguments", "Counter", "CheckWidgets", "CheckIntents", "CheckUIBridges", "CheckReader", "CheckTabs", "CheckMedia", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
 
 
 def fixtures(named=()):
@@ -342,7 +343,7 @@ def compile_fixture(compiler, folder, sources, made, flags):
         (copy / p.name).write_text(re.sub(r"^#Preview\b.*$", "", p.read_text(), flags=re.M))
     while True:
         try:
-            made = compiler.app(name, copy.glob("*.swift"), made, flags, f"{fixture.APPS.get(name, 15)}.0")
+            made = compiler.app(name, copy.glob("*.swift"), made, flags, f"{fixture.APPS.get(name, 15):.1f}")
         except SystemExit as e:
             more = fixture.drop(copy, str(e.code)) if name == fixture.PROBE else {}
             if not more:
