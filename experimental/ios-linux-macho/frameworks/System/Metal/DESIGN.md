@@ -59,7 +59,9 @@ and no padding between members. The member types keep their own sizes. A struct 
 `alignas` up to 16 bytes. A helper function can have one type parameter, deduced from `T`, `T&` or `T*`. At each call
 the compiler matches the signature with a placeholder, then reads it and the body with the inferred type. An ordinary
 overload wins on equal conversions. Generated helpers may place `__attribute__((always_inline))` or `noinline` before
-the return type. Both are hints here because all calls expand in place. Explicit template arguments, multiple type
+the return type. Both are hints here because all calls expand in place. Each invocation starts with a copy of its
+buffer pointer so advancing the pointer cannot affect the next batch on that worker. The `indirectIndices` test
+dispatches nine groups to exercise reuse. Explicit template arguments, multiple type
 parameters, class and entry-point templates, lambdas, tessellation, mesh, tile and ray tracing, imageblocks,
 `long` atomics and printing are outside this subset.
 What it does not know is a compile error with its line, as

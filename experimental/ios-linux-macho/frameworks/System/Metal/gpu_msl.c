@@ -2748,15 +2748,19 @@ static void entry(G *g, const Func *f, MtFunction *info) {
       snprintf(q->m.role, sizeof q->m.role, "%s", roles[kind]);
       bool off = switched_off(g, &q->m);
       Val v = columns(g, t);
-      // The pointer itself is passed by value. Even for a read-only buffer
-      // the shader may advance its local pointer to a different element.
-      v.assignable = what == MT_POINTER;
       for (int c = 0; c < count; c++) {
         v.r[c] = apxg_slots(g->p, 2);
         if (off) { int z = apxg_constant64(g->p, 0); apxg_emit(g->p, (GxInst){.op = GX_LMOV, .d = v.r[c], .a = z}); }
         else apxg_bind(g->p, bind[kind], (uint32_t)(q->m.index + c), 0, GX_UINT, v.r[c]);
       }
       if (!off) *GROW(l, arguments, narguments) = told(l, q->m, q->q.constant, 0);
+      if (what == MT_POINTER && !t->reference) {
+        // Buffer bindings persist across batches. Advancing a pointer passed by
+        // value must change only this invocation's copy, even for constant data.
+        Val local = variable(g, q->m.name, t);
+        assign(g, local, v);
+        v = local;
+      }
       declare(g, q->m.name, t->reference ? at_pointer(g, v) : v);
       continue;
     }
