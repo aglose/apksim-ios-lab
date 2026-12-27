@@ -410,11 +410,11 @@ static BOOL maskReach(Pen *pen, CALayer *mask, CGRect *reach) {
 }
 
 // ---- Effects: `filters` and `backgroundFilters` hold what SwiftUI puts there, arrays of numbers: 1 and the radius of a
-// blur, or 2 and the five by four numbers of a color matrix; and what is an ApxPictureFilter. Anything else in them does nothing, as on iOS.
+// blur (and 1 more, for one that leaves nothing transparent), or 2 and the five by four numbers of a color matrix; and what is an ApxPictureFilter. Anything else in them does nothing, as on iOS.
 static NSArray<NSNumber *> *effectOf(id e) {
   if (![e isKindOfClass:[NSArray class]] || ![[e firstObject] isKindOfClass:[NSNumber class]]) return nil;
   int kind = [[e firstObject] intValue];
-  return (kind == 1 && [e count] == 2) || (kind == 2 && [e count] == 21) ? e : nil;
+  return (kind == 1 && ([e count] == 2 || [e count] == 3)) || (kind == 2 && [e count] == 21) ? e : nil;
 }
 static id<ApxPictureFilter> filterOf(id e) {
   return [e respondsToSelector:@selector(_apxFilter:width:height:row:matrix:bounds:)] ? e : nil;
@@ -467,6 +467,28 @@ static void applyFilter(cairo_surface_t *s, id<ApxPictureFilter> filter, const c
                  row:(size_t)cairo_image_surface_get_stride(s) matrix:(CGAffineTransform){m->xx, m->yx, m->xy, m->yy, m->x0 + dx, m->y0 + dy} bounds:bounds];
   cairo_surface_mark_dirty(s);
 }
+// What an opaque blur leaves within the layer: its colours without their alpha.
+static void makeOpaque(cairo_surface_t *s, const cairo_matrix_t *m, CGRect bounds) {
+  double dx, dy;
+  cairo_surface_get_device_offset(s, &dx, &dy);
+  cairo_matrix_t back = *m;
+  if (cairo_matrix_invert(&back)) return;
+  cairo_surface_flush(s);
+  int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), stride = cairo_image_surface_get_stride(s);
+  for (int j = 0; j < h; j++) {
+    uint32_t *row = (uint32_t *)(void *)(cairo_image_surface_get_data(s) + (size_t)j * stride);
+    for (int i = 0; i < w; i++) {
+      uint32_t v = row[i], a = v >> 24, made = 0xFF000000;
+      if (a == 255) continue;
+      double x = i + 0.5 - dx, y = j + 0.5 - dy;
+      cairo_matrix_transform_point(&back, &x, &y);
+      if (!CGRectContainsPoint(bounds, CGPointMake(x, y))) continue;
+      if (a) for (int k = 0; k < 24; k += 8) made |= (uint32_t)MIN(255, ((v >> k & 255) * 255 + a / 2) / a) << k;
+      row[i] = made;
+    }
+  }
+  cairo_surface_mark_dirty(s);
+}
 static void applyEffects(cairo_surface_t *s, NSArray *list, double scale, const cairo_matrix_t *m, CGRect bounds) {
   if (cairo_surface_get_type(s) != CAIRO_SURFACE_TYPE_IMAGE) return;
   for (id each in list) {
@@ -474,7 +496,9 @@ static void applyEffects(cairo_surface_t *s, NSArray *list, double scale, const 
     if (own) applyFilter(s, own, m, bounds);
     NSArray<NSNumber *> *e = effectOf(each);
     if (!e) continue;
-    if (e[0].intValue == 1) ApxBlurColors(s, e[1].doubleValue * scale); else applyMatrix(s, e);
+    if (e[0].intValue != 1) { applyMatrix(s, e); continue; }
+    ApxBlurColors(s, e[1].doubleValue * scale);
+    if (e.count > 2 && m) makeOpaque(s, m, bounds);
   }
 }
 // `[3, name]`, our own form, with the names of macOS: a name alone does nothing on iOS, whose layers have no compositing filters.
@@ -565,9 +589,11 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_surface_t *s;
   if (cairo_pattern_get_surface(drawn, &s) == CAIRO_STATUS_SUCCESS)
     applyEffects(s, p->_filters, sqrt(fabs(m.xx * m.yy - m.xy * m.yx)), &m, p->_v.bounds);
-  if (op >= 0) cairo_set_operator(cr, op);
-  cairo_set_source(cr, drawn);
-  cairo_paint_with_alpha(cr, alpha);
+  if (![[p->_compositingFilter lastObject] isEqual:@"plusD"] || op < 0 || !ApxPaintDarker(cr, drawn, alpha, NULL, 0, 0)) {
+    if (op >= 0) cairo_set_operator(cr, op);
+    cairo_set_source(cr, drawn);
+    cairo_paint_with_alpha(cr, alpha);
+  }
   cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
   cairo_pattern_destroy(drawn);
 }

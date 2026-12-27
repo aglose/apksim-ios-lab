@@ -23,6 +23,9 @@ final class _ApxTimeStorage<F: DiscreteFormatStyle>: _ApxTextStorage {
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
     write((e.locale == .autoupdatingCurrent || e.locale == .current ? format : format.locale(e.locale)).format(source.value(Date())), e, l)
   }
+#if canImport(UIKit)
+  override var narrower: [_ApxTextStorage] { format.allNarrower.map { _ApxTimeStorage(source, $0, write) } }
+#endif
   /// Not more often than thirty times a second.
   override var next: Date? {
     let now = Date()
@@ -46,6 +49,9 @@ private func words(of a: AttributedString, _ e: EnvironmentValues, _ l: _ApxText
 final class _ApxAttributedFormat<F: FormatStyle>: _ApxTextStorage where F.FormatInput: Equatable, F.FormatOutput == AttributedString {
   let input: F.FormatInput, format: F
   init(_ i: F.FormatInput, _ f: F) { input = i; format = f }
+#if canImport(UIKit)
+  override var narrower: [_ApxTextStorage] { format.allNarrower.map { _ApxAttributedFormat(input, $0) } }
+#endif
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxAttributedFormat<F>).map { _apxSame($0.input, input) && _apxSame($0.format, format) } ?? false }
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
     words(of: (e.locale == .autoupdatingCurrent || e.locale == .current ? format : format.locale(e.locale)).format(input), e, l)
@@ -136,8 +142,10 @@ extension SystemFormatStyle {
     public func input(before input: Date) -> Date? { Date(timeIntervalSinceReferenceDate: input.timeIntervalSinceReferenceDate.nextDown) }
   }
   public struct DateOffset: DiscreteFormatStyle, Hashable, Sendable {
-    private let anchor: Date, allowed: Set<Date.ComponentsFormatStyle.Field>, fields: Int, sign: NumberFormatStyleConfiguration.SignDisplayStrategy
+    private let anchor: Date, allowed: Set<Date.ComponentsFormatStyle.Field>, sign: NumberFormatStyleConfiguration.SignDisplayStrategy
     private var locale = Locale.autoupdatingCurrent, calendar = Calendar.autoupdatingCurrent
+    /// 0: in full, 1: abbreviated, 2: narrow.
+    fileprivate var fields: Int, width = 0
     public init(to anchor: Date, allowedFields: Set<Date.ComponentsFormatStyle.Field> = [.year, .month, .week, .day, .hour, .minute, .second], maxFieldCount: Int = 2, sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) {
       self.anchor = anchor; allowed = allowedFields; fields = maxFieldCount; self.sign = sign
     }
@@ -161,13 +169,13 @@ extension SystemFormatStyle {
     private func name(_ f: Date.ComponentsFormatStyle.Field, _ n: Int) -> String {
       let units: [Date.ComponentsFormatStyle.Field: Duration.UnitsFormatStyle.Unit] = [.week: .weeks, .day: .days, .hour: .hours, .minute: .minutes, .second: .seconds]
       let long: [Date.ComponentsFormatStyle.Field: Double] = [.week: 604800, .day: 86400, .hour: 3600, .minute: 60, .second: 1]
-      if let u = units[f], let s = long[f] { return Duration.seconds(s * Double(n)).formatted(.units(allowed: [u], width: .wide).locale(locale)) }
+      if let u = units[f], let s = long[f] { return Duration.seconds(s * Double(n)).formatted(.units(allowed: [u], width: width == 0 ? .wide : width == 1 ? .abbreviated : .narrow).locale(locale)) }
 #if canImport(UIKit)
       var g = calendar, c = DateComponents()
       g.locale = locale
       if f == .year { c.year = n } else { c.month = n }
       let w = DateComponentsFormatter()
-      w.calendar = g; w.unitsStyle = .full; w.allowedUnits = f == .year ? .year : .month
+      w.calendar = g; w.unitsStyle = width == 0 ? .full : width == 1 ? .short : .abbreviated; w.allowedUnits = f == .year ? .year : .month
       if let s = w.string(from: c) { return s }
 #endif
       return "\(n) \(f == .year ? "year" : "month")\(n == 1 ? "" : "s")"
@@ -181,7 +189,9 @@ extension SystemFormatStyle {
     public func input(before input: Date) -> Date? { Date(timeIntervalSinceReferenceDate: input.timeIntervalSinceReferenceDate.nextDown) }
   }
   public struct DateReference: DiscreteFormatStyle, Hashable, Sendable {
-    private let date: Date, allowed: Set<Date.RelativeFormatStyle.Field>, fields: Int, threshold: Date.RelativeFormatStyle.Field
+    private let date: Date, allowed: Set<Date.RelativeFormatStyle.Field>, threshold: Date.RelativeFormatStyle.Field
+    /// 0: in full, 1: abbreviated, 2: narrow.
+    fileprivate var fields: Int, width = 0
     private var locale = Locale.autoupdatingCurrent, calendar = Calendar.autoupdatingCurrent
     public init(to date: Date, allowedFields: Set<Date.RelativeFormatStyle.Field> = [.year, .month, .day, .hour, .minute], maxFieldCount: Int = 2, thresholdField: Date.RelativeFormatStyle.Field = .day) {
       self.date = date; allowed = allowedFields; fields = maxFieldCount; threshold = thresholdField
@@ -192,13 +202,13 @@ extension SystemFormatStyle {
     }
     public func format(_ value: Date) -> AttributedString {
       if abs(date.timeIntervalSince(value)) < reach {
-        return AttributedString(Date.AnchoredRelativeFormatStyle(anchor: date, allowedFields: allowed, presentation: .named, unitsStyle: .wide, locale: locale, calendar: calendar).format(value))
+        return AttributedString(Date.AnchoredRelativeFormatStyle(anchor: date, allowedFields: allowed, presentation: .named, unitsStyle: width == 0 ? .wide : width == 1 ? .abbreviated : .narrow, locale: locale, calendar: calendar).format(value))
       }
       var f = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
       // What it shares with the input goes from the front: the year, then the month.
       if calendar.component(.year, from: date) != calendar.component(.year, from: value) {
-        f = f.year(); if fields > 1 { f = f.month(.wide) }; if fields > 2 { f = f.day() }
-      } else { f = f.month(.wide); if fields > 1 { f = f.day().weekday(.wide) } }
+        f = f.year(); if fields > 1 { f = f.month(width == 0 ? .wide : .abbreviated) }; if fields > 2 { f = f.day() }
+      } else { f = f.month(width == 0 ? .wide : .abbreviated); if fields > 1 { f = f.day().weekday(width == 0 ? .wide : .abbreviated) } }
       return AttributedString(f.format(date))
     }
     public func locale(_ locale: Locale) -> DateReference { var s = self; s.locale = locale; return s }
@@ -211,6 +221,15 @@ extension SystemFormatStyle {
     public func input(before input: Date) -> Date? { Date(timeIntervalSinceReferenceDate: input.timeIntervalSinceReferenceDate.nextDown) }
   }
 }
+#if canImport(UIKit)
+/// Shorter words, and at last one field alone.
+extension SystemFormatStyle.DateOffset: _ApxNarrows {
+  var narrower: [Self] { var all = [1, 2].map { w in var s = self; s.width = w; return s }; if fields > 1 { var s = all[1]; s.fields = 1; all.append(s) }; return all }
+}
+extension SystemFormatStyle.DateReference: _ApxNarrows {
+  var narrower: [Self] { var all = [1, 2].map { w in var s = self; s.width = w; return s }; if fields > 1 { var s = all[1]; s.fields = 1; all.append(s) }; return all }
+}
+#endif
 extension FormatStyle where Self == SystemFormatStyle.Stopwatch {
   public static func stopwatch(startingAt startDate: Date, showsHours: Bool = true, maxFieldCount: Int = 4, maxPrecision: Duration = .milliseconds(10)) -> Self { Self(startingAt: startDate, showsHours: showsHours, maxFieldCount: maxFieldCount, maxPrecision: maxPrecision) }
 }

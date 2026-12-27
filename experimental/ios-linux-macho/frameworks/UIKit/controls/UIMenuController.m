@@ -183,7 +183,7 @@ static void post(NSNotificationName name) {
 - (NSArray<UIMenuItem *> *)_apxItems {
   static const struct { NSString *__unsafe_unretained title; const char *action; } standard[] = {
     {@"Cut", "cut:"}, {@"Copy", "copy:"}, {@"Paste", "paste:"}, {@"Select", "select:"}, {@"Select All", "selectAll:"},
-    {@"Delete", "delete:"},
+    {@"Delete", "delete:"}, {@"Bold", "toggleBoldface:"}, {@"Italic", "toggleItalics:"}, {@"Underline", "toggleUnderline:"},
   };
   NSMutableArray *out = [NSMutableArray array];
   UIResponder *first = [self _apxStart];

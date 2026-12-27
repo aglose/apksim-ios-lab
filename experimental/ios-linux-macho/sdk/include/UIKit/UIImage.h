@@ -32,6 +32,11 @@ typedef NS_ENUM(NSInteger, UIImageRenderingMode) {
 + (nullable UIImage *)systemImageNamed:(NSString *)name NS_SWIFT_NAME(init(systemName:));
 + (nullable UIImage *)systemImageNamed:(NSString *)name withConfiguration:(nullable UIImageConfiguration *)configuration
     NS_SWIFT_NAME(init(systemName:withConfiguration:));
++ (nullable UIImage *)systemImageNamed:(NSString *)name variableValue:(double)value withConfiguration:(nullable UIImageConfiguration *)configuration NS_REFINED_FOR_SWIFT;
+// `value` below 0: all of it. `how`: see ApxLitHides in UIImage_Private.h.
++ (nullable UIImage *)_apxSystemImageNamed:(NSString *)name variableValue:(double)value how:(NSInteger)how withConfiguration:(nullable UIImageConfiguration *)configuration
+    NS_SWIFT_NAME(init(_apxSystemName:variableValue:how:configuration:));
+- (nullable NSArray<UIImage *> *)_apxFramesOfLayers:(NSInteger)how;
 + (nullable UIImage *)systemImageNamed:(NSString *)name compatibleWithTraitCollection:(nullable UITraitCollection *)traitCollection NS_SWIFT_NAME(init(systemName:compatibleWith:));
 + (nullable UIImage *)imageNamed:(NSString *)name;
 + (nullable UIImage *)imageNamed:(NSString *)name

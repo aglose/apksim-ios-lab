@@ -31,9 +31,8 @@ extension UISheetPresentationController.Detent {
 }
 
 extension UIImage {
-  /// The symbols here have no layers that a value could fill: it is not used.
   public convenience init?(systemName name: String, variableValue: Double, configuration: UIImage.Configuration? = nil) {
-    self.init(systemName: name, withConfiguration: configuration)
+    self.init(_apxSystemName: name, variableValue: min(max(variableValue, 0), 1), how: 0, configuration: configuration)
   }
 }
 
@@ -45,5 +44,18 @@ extension UIApplicationDelegate {
   /// What `@main` on an app's delegate starts.
   @MainActor @preconcurrency public static func main() {
     _ = UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(self as! AnyClass))
+  }
+}
+
+extension UIViewController.Transition {
+  @nonobjc public static var coverVertical: Self { __coverVertical() }
+  @nonobjc public static var flipHorizontal: Self { __flipHorizontal() }
+  @nonobjc public static var crossDissolve: Self { __crossDissolve() }
+  @nonobjc public static var partialCurl: Self { __partialCurl() }
+}
+extension UIViewController.Transition.ZoomOptions {
+  @nonobjc public var alignmentRectProvider: ((AlignmentRectContext) -> CGRect?)? {
+    get { __alignmentRectProvider.map { f in { let r = f($0); return r.isNull ? nil : r } } }
+    set { __alignmentRectProvider = newValue.map { f in { f($0) ?? .null } } }
   }
 }

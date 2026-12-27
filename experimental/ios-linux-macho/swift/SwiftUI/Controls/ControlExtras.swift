@@ -47,7 +47,6 @@ extension View {
   nonisolated public func textInputCompletion(_ completion: String) -> some View { self }
   /// UIKit's fields here put the cursor where the text says, with no second place at the end of a line.
   nonisolated public func textSelectionAffinity(_ affinity: TextSelectionAffinity) -> some View { environment(\.textSelectionAffinity, affinity) }
-  nonisolated public func textInputFormattingControlVisibility(_ visibility: Visibility, for placement: TextInputFormattingControlPlacement.Set) -> some View { _apxGapped(visibility == .visible ? "textInputFormattingControlVisibility(.visible)" : nil) }
 }
 public struct TextInputFormattingControlPlacement {
   public struct Set: OptionSet, Sendable {
@@ -121,25 +120,7 @@ extension View {
   @inlinable nonisolated public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> some View { environment(\.symbolVariableValueMode, mode) }
 }
 extension Image {
-  public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> Image { if mode == .draw { _apxGap("Image.symbolVariableValueMode(.draw): the layers appear one by one") }; return self }
-}
-extension PrimitiveButtonStyle where Self == GlassButtonStyle {
-  /// The plate is flat, whichever glass it is.
-  nonisolated public static func glass(_ glass: Glass) -> Self { GlassButtonStyle() }
-}
-
-// MARK: The place that a zoom begins at
-
-public protocol MatchedTransitionSourceConfiguration: Sendable {}
-public struct EmptyMatchedTransitionSourceConfiguration: MatchedTransitionSourceConfiguration {}
-extension MatchedTransitionSourceConfiguration {
-  /// They count while the page zooms, which it does not.
-  public func background(_ style: Color) -> some MatchedTransitionSourceConfiguration { self }
-  public func clipShape(_ shape: RoundedRectangle) -> some MatchedTransitionSourceConfiguration { self }
-  public func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some MatchedTransitionSourceConfiguration { self }
-}
-extension View {
-  nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID, configuration: (EmptyMatchedTransitionSourceConfiguration) -> some MatchedTransitionSourceConfiguration) -> some View { matchedTransitionSource(id: id, in: namespace) }
+  public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> Image { with { $0.variableMode = mode } }
 }
 
 // MARK: Haptics of a press, a release and a choice

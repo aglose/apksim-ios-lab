@@ -18,10 +18,11 @@
 @property(nonatomic, weak) UITabBarItem *item;
 @property(nonatomic, strong) UIImageView *icon;
 @property(nonatomic, strong) UILabel *title, *badge;
+@property(nonatomic) BOOL isSmall;
 @end
 @implementation UITabBarButton
 - (BOOL)_apxActsOnTap { return YES; }
-- (BOOL)isAccessibilityElement { return YES; }
+- (BOOL)isAccessibilityElement { return self.alpha > 0; }
 - (NSString *)accessibilityLabel { return _item.accessibilityLabel ?: _item.title; }
 - (NSString *)accessibilityValue { return _item.badgeValue; }
 - (NSString *)accessibilityIdentifier { return _item.accessibilityIdentifier; }
@@ -33,7 +34,7 @@
   [super layoutSubviews];
   double w = self.bounds.size.width, h = _title.intrinsicContentSize.height;
   UIOffset shift = _item.titlePositionAdjustment;
-  BOOL both = _item.title.length > 0;
+  BOOL both = _item.title.length > 0 && !_isSmall;
   _icon.frame = UIEdgeInsetsInsetRect(CGRectMake(0, both ? 3 : 5, w, both ? 30 : 38), _item.imageInsets);
   _title.frame = CGRectMake(shift.horizontal, apx_pixel(41 - h / 2 + shift.vertical), w, h);
   if (_badge) _badge.frame = CGRectMake(w / 2 + 4, 2, MAX(18, _badge.intrinsicContentSize.width + 10), 18);
@@ -47,7 +48,9 @@
   NSMutableArray<UITabBarButton *> *_buttons;
   _UIBarBackground *_backdrop;
   __weak UITabBarItem *_chosen;
+  __weak UIScrollEdgeEffect *_edge;
   BOOL _notUnder;  // no content under it: the scroll edge appearance
+  BOOL _isSmall;   // only the picture of the tab that is on, at the leading edge
 }
 @dynamic tintColor;
 - (void)_apxSetUp {
@@ -123,6 +126,16 @@
   [self.superview setNeedsLayout];  // a tab bar controller gives its room to the content
 }
 - (void)_apxChanged { [self setNeedsLayout]; }
+- (BOOL)_apxIsSmall { return _isSmall; }
+- (void)set_apxIsSmall:(BOOL)small {
+  if (small == _isSmall) return;
+  _isSmall = small;
+  [self setNeedsLayout];
+}
+- (void)_apxSetEdge:(UIScrollEdgeEffect *)edge {
+  _edge = edge;
+  [self setNeedsLayout];
+}
 - (void)_apxSetScrolledUnder:(BOOL)under {
   if (under == !_notUnder) return;
   _notUnder = !under;
@@ -156,7 +169,7 @@ CHANGE(UITabBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
 - (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, 49); }
 
 - (UITabBarAppearance *)_apxAppearance {
-  UITabBarAppearance *a = _standardAppearance;
+  UITabBarAppearance *a = _barTintColor || _backgroundImage ? _standardAppearance : (id)apx_edge_look(_standardAppearance, _edge);
   if (_notUnder) {
     a = _scrollEdgeAppearance;
     if (a) return a;
@@ -191,7 +204,10 @@ CHANGE(UITabBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
     button.item = item;
     button.selected = on;
     button.enabled = item.enabled;
-    button.frame = CGRectMake(round((rtl ? n - 1 - i : i) * w) + 2, 1, round(w) - 4, 48);
+    button.frame = _isSmall ? CGRectMake(rtl ? b.size.width - 72 : 8, 1, 64, 42) : CGRectMake(round((rtl ? n - 1 - i : i) * w) + 2, 1, round(w) - 4, 48);
+    button.alpha = _isSmall && !on ? 0 : 1;
+    button.title.alpha = _isSmall ? 0 : 1;
+    button.isSmall = _isSmall;
     UITabBarItemStateAppearance *state =
         on ? look.stackedLayoutAppearance.selected : look.stackedLayoutAppearance.normal;
     UIColor *tint = on ? self.tintColor : (_unselectedItemTintColor ?: UIColor.secondaryLabelColor);

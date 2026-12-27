@@ -22,6 +22,7 @@ final class _ApxScrollBox: UIScrollView, UIScrollViewDelegate {
     if showsVerticalScrollIndicator != vertical { showsVerticalScrollIndicator = vertical }
     if showsHorizontalScrollIndicator != horizontal { showsHorizontalScrollIndicator = horizontal }
   }
+  var edged: [Edge: _ApxScrollEdge] = [:]
   var canScroll: Bool { get { isScrollEnabled } set { if isScrollEnabled != newValue { isScrollEnabled = newValue } } }
   var isClipped: Bool { get { clipsToBounds } set { if clipsToBounds != newValue { clipsToBounds = newValue } } }
   func bounces(vertical: Bool, horizontal: Bool) {
@@ -75,6 +76,7 @@ final class _ApxScrollBox: UIScrollView, UIScrollViewDelegate {
     contentOffset = CGPoint(x: contentOffset.x + d.x, y: contentOffset.y + d.y)
   }
   func flash() { flashScrollIndicators() }
+  func halt() { if isDecelerating { setContentOffset(contentOffset, animated: false); changed(.idle) } }
   func scroll(to p: CGPoint) {
     if contentOffset == p { return }
     changed(.animating); setContentOffset(p, animated: true)
@@ -126,6 +128,7 @@ final class _ApxScrollBox: _ApxView {
   func jump(to p: CGPoint) { if p != offset { offset = p; moved() } }
   func shift(_ d: CGPoint) { offset = CGPoint(x: offset.x + d.x, y: offset.y + d.y); moved() }
   func flash() {}
+  func halt() {}
   var barred: CGFloat { insets.top }
   /// Without the kit's animation it is there at once, unless a test stops it on its way.
   nonisolated(unsafe) static var stops = false

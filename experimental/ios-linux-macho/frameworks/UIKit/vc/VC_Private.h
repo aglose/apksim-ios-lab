@@ -149,6 +149,12 @@ void apx_vc_status_bar_changed(void);
 void apx_vc_watch_scroll(UIScrollView *scroll, UIViewController *watcher);
 // The scroll view of a controller that a bar at the top (or bottom) lies over; nil when it has none.
 UIScrollView *apx_vc_content_scroll(UIViewController *vc);
+@interface UITabBarController (ApxScroll)
+- (void)_apxTabScrolled:(UIScrollView *)scroll;  // the content of a tab moves
+@end
+// The animator of its preferredTransition when it comes over the other one or leaves it, or nil, and the finger that moves it back.
+id<UIViewControllerAnimatedTransitioning> apx_vc_preferred_animator(UIViewController *vc, UIViewController *other, BOOL comes);
+id<UIViewControllerInteractiveTransitioning> apx_vc_preferred_hand(UIViewController *vc);
 BOOL apx_vc_in_sheet(UIViewController *vc);
 // Where content starts below the bars now: the adjusted top inset less what a collapsed large title gave free.
 double apx_vc_visible_top(UIScrollView *scroll);

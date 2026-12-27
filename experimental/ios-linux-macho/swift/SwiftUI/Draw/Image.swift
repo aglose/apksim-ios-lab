@@ -9,7 +9,7 @@ import UIKit
   indirect enum Kind: Equatable { case system(String, value: Double? = nil), named(String, Bundle?), native(NSObject), drawn(NSObject) }
   /// What the modifiers of an Image itself say.
   struct Look: Equatable {
-    var isResizable = false, caps = EdgeInsets(), tiles = false, mode: TemplateRenderingMode?, interpolation: Interpolation?, isAntialiased: Bool?, symbolMode: SymbolRenderingMode.Kind?
+    var isResizable = false, caps = EdgeInsets(), tiles = false, mode: TemplateRenderingMode?, interpolation: Interpolation?, isAntialiased: Bool?, symbolMode: SymbolRenderingMode.Kind?, variableMode: SymbolVariableValueMode?
     var label: Text?, isDecorative = false
   }
   @usableFromInline final class Box { let kind: Kind, look: Look; init(_ k: Kind, _ l: Look) { kind = k; look = l } }
@@ -126,8 +126,7 @@ extension Image {
       case .multicolor: c = c.applying(UIImage.SymbolConfiguration.configurationPreferringMulticolor())
       case .monochrome, nil: break
       }
-      if value != nil { _apxGap("Image(systemName:variableValue:): all of the symbol is drawn") }
-      for name in e.symbolVariants == .none ? [n] : e.symbolVariants.names(n) { i = UIImage(systemName: name, withConfiguration: c); if i != nil { break } }
+      for name in e.symbolVariants == .none ? [n] : e.symbolVariants.names(n) { i = UIImage(_apxSystemName: name, variableValue: value.map { min(max($0, 0), 1) } ?? -1, how: (box.look.variableMode ?? e.symbolVariableValueMode) == .draw ? 5 : 0, configuration: c); if i != nil { break } }
       what = "the symbol \(n)"
     }
     if i == nil { _apxGap(what) }
@@ -143,7 +142,8 @@ extension UIImage { var isTinted: Bool { renderingMode == .alwaysTemplate || (is
 
 final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
   var image: Image?
-  private var plain: UIImage?, last: Image?
+  private var plain: UIImage?
+  private(set) var last: Image?
   init(_ cx: _ApxContext) { super.init(_ApxImageView(), cx) }
   func show(_ v: Image) {
     let e = context.environment, look = v.box.look

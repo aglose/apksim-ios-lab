@@ -167,6 +167,21 @@ void ApxBitmapStore(ApxCGContext *c) {
   }
 }
 
+// What is drawn so far, for a context made around cairo's too, which is no bitmap for an app. NULL: there are no pixels, as in a PDF.
+CGImageRef ApxCGContextCreatePicture(CGContextRef ref) {
+  if (!ref || obj(ref)->surface) return CGBitmapContextCreateImage(ref);
+  cairo_surface_t *from = obj(ref)->cr ? cairo_get_group_target(obj(ref)->cr) : NULL;
+  if (!from || cairo_surface_get_type(from) != CAIRO_SURFACE_TYPE_IMAGE) return NULL;
+  cairo_surface_t *copy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(from), cairo_image_surface_get_height(from));
+  if (cairo_surface_status(copy)) return NULL;
+  cairo_t *cr = cairo_create(copy);
+  cairo_set_source_surface(cr, from, 0, 0);
+  cairo_paint(cr);
+  cairo_destroy(cr);
+  CGImageRef image = ApxCGImageCreateWithSurface(copy);
+  cairo_surface_destroy(copy);
+  return image;
+}
 CGImageRef CGBitmapContextCreateImage(CGContextRef ref) {
   if (!ref || !obj(ref)->surface) return NULL;
   ApxCGContext *c = obj(ref);

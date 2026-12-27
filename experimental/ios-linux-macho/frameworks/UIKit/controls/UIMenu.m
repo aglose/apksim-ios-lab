@@ -51,6 +51,7 @@ static NSString *new_identifier(void) {
   a->_discoverabilityTitle = _discoverabilityTitle;
   a->_attributes = _attributes;
   a->_state = _state;
+  a->__apxSelectedImage = __apxSelectedImage;
   return a;
 }
 - (void)_apxPerformWithSender:(id)sender {
@@ -82,7 +83,10 @@ static NSString *new_identifier(void) {
   return m;
 }
 - (UIMenu *)menuByReplacingChildren:(NSArray<UIMenuElement *> *)children {
-  return [UIMenu menuWithTitle:_title image:_image identifier:_identifier options:_options children:children];
+  UIMenu *m = [UIMenu menuWithTitle:_title image:_image identifier:_identifier options:_options children:children];
+  m->_preferredElementSize = _preferredElementSize;
+  m.subtitle = self.subtitle;
+  return m;
 }
 - (NSArray<UIMenuElement *> *)selectedElements {
   NSMutableArray *found = [NSMutableArray array];
@@ -97,17 +101,28 @@ static NSString *new_identifier(void) {
 
 @implementation UIDeferredMenuElement {
   void (^_provider)(void (^)(NSArray<UIMenuElement *> *));
+  BOOL _keeps;  // asks once
+  NSArray<UIMenuElement *> *_had;
 }
 + (instancetype)elementWithProvider:(void (^)(void (^)(NSArray<UIMenuElement *> *)))provider {
   UIDeferredMenuElement *e = [[self alloc] init];
   e->_provider = [provider copy];
+  e->_keeps = YES;
   return e;
 }
 + (instancetype)elementWithUncachedProvider:(void (^)(void (^)(NSArray<UIMenuElement *> *)))provider {
-  return [self elementWithProvider:provider];
+  UIDeferredMenuElement *e = [self elementWithProvider:provider];
+  e->_keeps = NO;
+  return e;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done { _provider(done); }
+- (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done {
+  if (_had) return done(_had);
+  _provider(^(NSArray<UIMenuElement *> *elements) {
+    if (self->_keeps) self->_had = [elements copy];
+    done(elements);
+  });
+}
 @end
 
 @implementation UIContextMenuConfiguration {

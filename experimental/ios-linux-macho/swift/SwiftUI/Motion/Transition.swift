@@ -193,9 +193,11 @@ struct _ApxMotion: ViewModifier, Animatable {
   typealias Body = Never
   /// `by`: in parts of the view's own size.
   var opacity = 1.0, scale = 1.0, anchor = UnitPoint.center, by = UnitPoint.zero, offset = CGSize.zero
-  var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<UnitPoint.AnimatableData, CGSize.AnimatableData>> {
-    get { .init(.init(opacity, scale), .init(by.animatableData, offset.animatableData)) }
-    set { opacity = newValue.first.first; scale = newValue.first.second; by.animatableData = newValue.second.first; offset.animatableData = newValue.second.second }
+  /// How far it is in the place that `other` gives for its own, both on the screen: 1 is there, with that one's size.
+  var away = 0.0, other: (@MainActor (CGRect) -> CGRect?)?
+  var animatableData: AnimatablePair<AnimatablePair<Double, AnimatablePair<Double, Double>>, AnimatablePair<UnitPoint.AnimatableData, CGSize.AnimatableData>> {
+    get { .init(.init(opacity, .init(scale, away)), .init(by.animatableData, offset.animatableData)) }
+    set { opacity = newValue.first.first; scale = newValue.first.second.first; away = newValue.first.second.second; by.animatableData = newValue.second.first; offset.animatableData = newValue.second.second }
   }
   static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxBoxModifier._apxNode(_ApxBoxModifier(), ModifiedContent(content: c, modifier: _ApxMotionInside(m: m)), old, cx)
@@ -215,8 +217,13 @@ private final class _ApxMotionWrapper: _ApxBoxWrapper {
   override func arrange(_ r: CGRect) { size = r.size; show(); inside.place(CGRect(origin: .zero, size: r.size), asked) }
   func show() {
     let left: CGFloat = context.environment.layoutDirection == .rightToLeft ? -1 : 1
-    ui.show(CGRect(x: (motion.by.x * size.width + motion.offset.width) * left, y: motion.by.y * size.height + motion.offset.height, width: size.width, height: size.height),
-            opacity: motion.opacity, scale: motion.scale, anchor: context.environment.seen(motion.anchor))
+    var from = CGPoint.zero, scale = motion.scale
+    if motion.away != 0, let box = ui.superview, size.width > 0, size.height > 0 {
+      let r = box.convert(CGRect(origin: .zero, size: size), to: nil)
+      if let o = motion.other?(r) { from = CGPoint(x: (o.midX - r.midX) * motion.away, y: (o.midY - r.midY) * motion.away); scale *= pow(sqrt(o.width * o.height / (r.width * r.height)), motion.away) }
+    }
+    ui.show(CGRect(x: (motion.by.x * size.width + motion.offset.width) * left + from.x, y: motion.by.y * size.height + motion.offset.height + from.y, width: size.width, height: size.height),
+            opacity: motion.opacity, scale: scale, anchor: context.environment.seen(motion.anchor))
   }
 }
 /// A view around an element that nobody sees: what is in it moves with it.

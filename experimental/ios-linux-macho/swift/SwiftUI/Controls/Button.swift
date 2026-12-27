@@ -85,7 +85,12 @@ public struct ButtonStyleConfiguration {
 }
 
 /// How the built-in styles look.
-struct _ApxButtonLook: Equatable { var isPlain = false, hasPlate = false, isProminent = false }
+struct _ApxButtonLook: Equatable {
+  var isPlain = false, hasPlate = false, isProminent = false
+#if canImport(UIKit)
+  var glass: Glass?
+#endif
+}
 /// UNDOCUMENTED: the room around a label and the corners of its plate; they are those of UIButton.Configuration.
 struct _ApxButtonMetrics { var x: CGFloat = 12, y: CGFloat = 7, corner = _ApxPlate.Corner.radius(8), font: Font?, fills = false }
 struct _ApxLookButton: View {
@@ -125,9 +130,17 @@ struct _ApxLookButton: View {
           .transformEnvironment(\.font) { if $0 == nil { $0 = m.font } }
           .frame(maxWidth: m.fills ? .infinity : nil)
           .padding(.horizontal, m.x).padding(.vertical, m.y)
-          .modifier(_ApxPlate(style: color, opacity: look.isProminent ? 1 : 0.15, corner: m.corner))
+          .modifier(plate(color, m))
       }
     }
+  }
+#if canImport(UIKit)
+  private func plate(_ color: AnyShapeStyle, _ m: _ApxButtonMetrics) -> _ApxButtonPlate { _ApxButtonPlate(flat: flat(color, m), glass: look.glass) }
+#else
+  private func plate(_ color: AnyShapeStyle, _ m: _ApxButtonMetrics) -> _ApxPlate { flat(color, m) }
+#endif
+  private func flat(_ color: AnyShapeStyle, _ m: _ApxButtonMetrics) -> _ApxPlate {
+    _ApxPlate(style: color, opacity: look.isProminent ? 1 : 0.15, corner: m.corner)
   }
 }
 public struct DefaultButtonStyle: PrimitiveButtonStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { _ApxLookButton(configuration: configuration, look: _ApxButtonLook()) } }
@@ -215,11 +228,17 @@ func _apxTitle(_ n: _ApxNode) -> String {
 }
 
 /// The first image below a node.
-func _apxPicture(_ n: _ApxNode) -> AnyObject? {
+/// With `variant` a symbol in another form of it.
+func _apxPicture(_ n: _ApxNode, as variant: SymbolVariants? = nil) -> AnyObject? {
 #if canImport(UIKit)
-  if let i = n as? _ApxImageNode { return i.ui.image }
-  if let w = n as? _ApxWrapper { return _apxPicture(w.inside) }
-  for c in n.children { if let i = _apxPicture(c) { return i } }
+  if let i = n as? _ApxImageNode {
+    guard let variant, let image = i.last else { return i.ui.image }
+    var e = i.context.environment
+    e.symbolVariants = variant
+    return image.picture(e)
+  }
+  if let w = n as? _ApxWrapper { return _apxPicture(w.inside, as: variant) }
+  for c in n.children { if let i = _apxPicture(c, as: variant) { return i } }
 #endif
   return nil
 }

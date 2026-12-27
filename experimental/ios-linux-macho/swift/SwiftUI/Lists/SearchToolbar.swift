@@ -15,15 +15,19 @@ public struct DefaultToolbarItem: ToolbarContent {
   let kind: ToolbarDefaultItemKind, placement: ToolbarItemPlacement
   nonisolated public init(kind: ToolbarDefaultItemKind, placement: ToolbarItemPlacement = .automatic) { self.kind = kind; self.placement = placement }
   public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
-    if s.kind._apx.name == "search" { return _ApxBarPart.make(s.placement, AnyView(_ApxToolbarSearch()), old, cx) }
-    // The title has its place already, and there is no button for a sidebar.
+    if s.kind._apx.name == "search" { let n = _ApxBarPart.make(s.placement, AnyView(_ApxToolbarSearch()), old, cx); n.bars.first?.search = .seat; return n }
+    if s.kind._apx.name == "sidebarToggle" {
+      let n = _ApxBarPart.make(s.placement, AnyView(EmptyView()), old, cx)
+      n.bars.first?.isSidebarToggle = true; return n
+    }
+    // The title has its place already.
     if s.kind._apx.name != "title" { _apxGap("DefaultToolbarItem(kind: .\(s.kind._apx.name))") }
     let n = old as? _ApxPartList ?? _ApxPartList(cx)
     n.context = cx; return n
   }
 }
 extension View {
-  nonisolated public func searchToolbarBehavior(_ behavior: SearchToolbarBehavior) -> some View { modifier(_ApxSearchExtraModifier { $0.minimizes = behavior.minimizes }) }
+  nonisolated public func searchToolbarBehavior(_ behavior: SearchToolbarBehavior) -> some View { modifier(_ApxSearchExtraModifier { $0.minimizes = behavior.minimizes }).toolbar { if behavior.minimizes { _ApxSpareSearch() } } }
   nonisolated public func searchSelection(_ selection: Binding<TextSelection?>) -> some View { modifier(_ApxSearchExtraModifier { $0.selection = selection }) }
   nonisolated public func searchFocused<V: Hashable>(_ binding: FocusState<V>.Binding, equals value: V) -> some View {
     modifier(_ApxSearchExtraModifier {
@@ -34,9 +38,18 @@ extension View {
   }
 }
 
+/// The button for a field that no item of a toolbar has. UNDOCUMENTED: that it is at the top, where the field would be else.
+struct _ApxSpareSearch: ToolbarContent {
+  typealias Body = Never
+  static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
+    let n = _ApxBarPart.make(.topBarTrailing, AnyView(_ApxToolbarSearch(isSpare: true)), old, cx)
+    n.bars.first?.search = .spare; return n
+  }
+}
 struct _ApxToolbarSearch: View {
   typealias Body = Never
-  static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { let n = old as? _ApxToolbarSearchNode ?? _ApxToolbarSearchNode(cx); n.context = cx; n.find(); return n }
+  var isSpare = false
+  static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode { let n = old as? _ApxToolbarSearchNode ?? _ApxToolbarSearchNode(cx); n.context = cx; n.isSpare = v.isSpare; n.find(); return n }
 }
 final class _ApxToolbarSearchView: UIView {
   let button = UIButton(type: .system)
@@ -46,6 +59,7 @@ final class _ApxToolbarSearchView: UIView {
 /// The place of the field of the search on this page.
 final class _ApxToolbarSearchNode: _ApxLeaf<_ApxToolbarSearchView> {
   private weak var search: _ApxSearchNode?
+  var isSpare = false
   init(_ cx: _ApxContext) {
     super.init(_ApxToolbarSearchView(frame: .zero), cx)
     ui.button.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)

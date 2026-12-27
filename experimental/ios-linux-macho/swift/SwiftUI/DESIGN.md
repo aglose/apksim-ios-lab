@@ -260,13 +260,26 @@ What iOS 18 and 26 added is here as far as the documentation tells it (`tests/na
   so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list
   (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
 - accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;
-- accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`,
-  `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, `textVariant(.sizeDependent)`.
+- accepted, with a gap: `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, HDR (`allowedDynamicRange`),
+  a second window (`openWindow`), `toolbar(removing:)` for kinds that nothing here shows.
+
+What was left out for longer (`CheckUIRemaining`, on an iPhone and an iPad):
+
+- **`Table`** (`Lists/Table.swift`, `TableColumns.swift`, `TableRows.swift`) has columns with headers where there is room for them, sorting by `sortOrder`, widths, alignment, rows within rows
+  and conditional columns. On an iPhone only the first column is shown, as documented. UNDOCUMENTED: how the room is shared among columns without a width.
+- **Titles**: a menu under the title, renaming, a document with its share and drag preview, subtitles, the roles `.editor` and `.browser` (`Navigation/Page.swift`; UIKit's `UINavigationItem.style`,
+  `UIDocumentProperties`).
+- **Movement**: the zoom from a view to its page (`Navigation/Zoom.swift`, `frameworks/UIKit/vc/ZoomTransition.m`), a pinch or a drag back; glass that comes out of its neighbor
+  (`matchedGeometry`, `Draw/GlassGroups.swift`), which moves a flat plate; the course of a symbol effect with its options.
+- **Bars**: a tab bar that becomes small while its page scrolls, with the accessory beside it; soft and hard edges of a scroll view; the badges of toolbar items.
+- **Text**: sizes that a `Text` picks by its room (`sizeDependent`), typesetting languages, bold, italic and underline from the menu, the keyboard and `TextFormattingCommands`.
+- **Drawing**: in a `GraphicsContext` the blend modes, what a layer lies on, parts of a canvas as a shading, shadows of all kinds; `plusDarker`; opaque blurs; a style spread over another rectangle.
+- **Rows swiped outside of a List** (`swipeActionsContainer`), and an arrangement that splits a page (`Layout/Arrangement.swift`).
 
 `TextEditor` of an `AttributedString` (`Controls/RichText.swift`) shows the text as `Text` would, in the kit's text view, and finds what was typed by comparing: it gets the
 attributes that are chosen, or those of the letter before it. `AttributedTextSelection`, `transformAttributes(in:)`, `replaceSelection` and formatting definitions with their constraints
 work. UNDOCUMENTED: that a definition counts for what the editor shows and writes with the next letter; the rest of the app's text it leaves alone until then. Text that is pasted is plain,
-several ranges are shown as one, and no menu has bold and italic. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
+and several ranges are shown as one. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
 
 Drags have sessions (`Motion/DragTypes.swift`, `Motion/DragCourse.swift`): `dragConfiguration`, `dropConfiguration`, `onDragSessionUpdated`, `onDropSessionUpdated`, the
 `dropDestination(for:isEnabled:action:)` that gets the session, and containers (`dragContainer`, `dragContainerSelection`, `draggable(containerItemID:)` and the other forms for items with an id).
@@ -306,7 +319,8 @@ Older and missing: `openDocument` and `newDocument` (for a Mac).
 - Commands (`Controls/Commands.swift`) are answered by a view in the chain of responders around the content, so they come only while the focus is inside: `copyable`, `cuttable`, `pasteDestination`,
   `onCommand`, `onKeyPress`. A key that was handled is not typed into the field that has the focus, but
   `onMoveCommand` and `onDeleteCommand` leave their keys to one. `focusable` makes a view that can have it (`Controls/FocusViews.swift`).
-- `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work.
+- `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work. Those of the standard groups are there as well
+  (`App/StandardCommands.swift`): the sidebar, the inspector, editing and formatting text.
 - Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). Only tests ask for them.
 - What a reader's cursor asks for (`Motion/AccessibilityReader.swift`): `AccessibilityFocusState` follows the cursor of `voiceover` and moves it, and is false or nil while no reader runs. A scroll view scrolls by itself, and `accessibilityScrollAction` runs where it cannot go further: UNDOCUMENTED which comes first on a phone. The words after a scroll and the points of a drag are not asked for.
 

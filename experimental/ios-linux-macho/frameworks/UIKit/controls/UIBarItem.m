@@ -318,6 +318,25 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
   b.accessibilityIdentifier = self.accessibilityIdentifier;
   return b;
 }
+- (UIBarButtonItemGroup *)creatingFixedGroup { return [UIBarButtonItemGroup fixedGroupWithRepresentativeItem:nil items:@[ self ]]; }
+- (UIBarButtonItemGroup *)creatingMovableGroupWithCustomizationIdentifier:(NSString *)identifier {
+  return [UIBarButtonItemGroup movableGroupWithCustomizationIdentifier:identifier representativeItem:nil items:@[ self ]];
+}
+- (UIBarButtonItemGroup *)creatingOptionalGroupWithCustomizationIdentifier:(NSString *)identifier inDefaultCustomization:(BOOL)shown {
+  return [UIBarButtonItemGroup optionalGroupWithCustomizationIdentifier:identifier inDefaultCustomization:shown representativeItem:nil items:@[ self ]];
+}
+// In a menu: what the app says, its own menu, or a line that does what a tap on the button does.
+- (UIMenuElement *)_apxElement {
+  if (_menuRepresentation) return _menuRepresentation;
+  NSString *title = self.title.length ? self.title : [self _apxShownTitle] ?: self.accessibilityLabel ?: _primaryAction.title ?: @"";
+  UIImage *image = self.image ?: _primaryAction.image;
+  if (_menu && !_action && !_primaryAction) return [UIMenu menuWithTitle:title image:image identifier:nil options:0 children:_menu.children];
+  __weak UIBarButtonItem *weak = self;
+  UIAction *a = [UIAction actionWithTitle:title image:image identifier:nil handler:^(UIAction *action) { [weak _apxTapped:nil event:nil]; }];
+  if (!self.enabled) a.attributes |= UIMenuElementAttributesDisabled;
+  if (_selected) a.state = UIMenuElementStateOn;
+  return a;
+}
 - (void)_apxTapped:(UIView *)button event:(UIEvent *)event {
   if (_primaryAction) [_primaryAction _apxPerformWithSender:self];
   else if (_action) [UIApplication.sharedApplication sendAction:_action to:_target from:self forEvent:event];
@@ -331,6 +350,39 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
 - (instancetype)initWithBarButtonItems:(NSArray<UIBarButtonItem *> *)items representativeItem:(UIBarButtonItem *)item {
   if ((self = [super init])) _barButtonItems = [items copy], _representativeItem = item;
   return self;
+}
++ (UIBarButtonItemGroup *)fixedGroupWithRepresentativeItem:(UIBarButtonItem *)item items:(NSArray<UIBarButtonItem *> *)items {
+  return [[self alloc] initWithBarButtonItems:items representativeItem:item];
+}
++ (UIBarButtonItemGroup *)movableGroupWithCustomizationIdentifier:(NSString *)identifier representativeItem:(UIBarButtonItem *)item
+                                                            items:(NSArray<UIBarButtonItem *> *)items {
+  return [[self alloc] initWithBarButtonItems:items representativeItem:item];
+}
++ (UIBarButtonItemGroup *)optionalGroupWithCustomizationIdentifier:(NSString *)identifier inDefaultCustomization:(BOOL)shown
+                                                representativeItem:(UIBarButtonItem *)item items:(NSArray<UIBarButtonItem *> *)items {
+  UIBarButtonItemGroup *g = [[self alloc] initWithBarButtonItems:items representativeItem:item];
+  g->_isLeftOut = !shown;
+  return g;
+}
+// UNDOCUMENTED: when the items give way to the one that stands for them. Here they always have the room that they need.
+- (BOOL)isDisplayingRepresentativeItem { return NO; }
+- (void)setBarButtonItems:(NSArray<UIBarButtonItem *> *)items {
+  _barButtonItems = [items copy];
+  [_bar _apxChanged];
+}
+- (void)setHidden:(BOOL)hidden {
+  if (hidden == _hidden) return;
+  _hidden = hidden;
+  [_bar _apxChanged];
+}
+- (UIMenuElement *)_apxElement {
+  if (_menuRepresentation) return _menuRepresentation;
+  NSMutableArray *all = [NSMutableArray array];
+  for (UIBarButtonItem *i in _barButtonItems)
+    if (!i.hidden && !i->_isSpace) [all addObject:[i _apxElement]];
+  if (all.count == 1) return all[0];
+  NSString *title = _representativeItem.title ?: @"";
+  return [UIMenu menuWithTitle:title image:_representativeItem.image identifier:nil options:title.length || _representativeItem.image ? 0 : UIMenuOptionsDisplayInline children:all];
 }
 @end
 

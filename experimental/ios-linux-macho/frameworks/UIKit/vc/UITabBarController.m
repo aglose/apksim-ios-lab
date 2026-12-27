@@ -34,8 +34,53 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 }
 @end
 
+// What stands over the tab bar, or in it while it is small (iOS 26).
+@interface ApxTabAccessoryTrait : NSObject <UINSIntegerTraitDefinition>
+@end
+@implementation ApxTabAccessoryTrait
++ (NSString *)identifier { return @"UITraitTabAccessoryEnvironment"; }
++ (NSString *)name { return @"TabAccessoryEnvironment"; }
++ (NSInteger)defaultValue { return UITabAccessoryEnvironmentUnspecified; }
+@end
+@implementation UITraitCollection (ApxTabAccessory)
+- (UITabAccessoryEnvironment)tabAccessoryEnvironment { return [self valueForNSIntegerTrait:ApxTabAccessoryTrait.class]; }
+@end
+@implementation UITabAccessory
+- (instancetype)initWithContentView:(UIView *)view {
+  if ((self = [super init])) _contentView = view;
+  return self;
+}
+@end
+// UNDOCUMENTED: that it is a plate with round ends, and its height.
+@interface ApxTabAccessoryPlate : UIView
+@end
+@implementation ApxTabAccessoryPlate
+- (instancetype)initWithView:(UIView *)content {
+  if ((self = [super initWithFrame:CGRectZero])) {
+    UIVisualEffectView *back = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial]];
+    back.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    back.userInteractionEnabled = NO;
+    [self addSubview:back];
+    content.translatesAutoresizingMaskIntoConstraints = YES;
+    content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    content.frame = self.bounds;
+    [self addSubview:content];
+    self.clipsToBounds = YES;
+  }
+  return self;
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  self.layer.cornerRadius = self.bounds.size.height / 2;
+}
+@end
+
 @implementation UITabBarController {
   UITabBar *_tabBar;
+  ApxTabAccessoryPlate *_plate;
+  BOOL _small;           // the bar is minimized
+  double _at, _turned;   // where the content was last, and where it turned round
+  __weak UIScrollView *_follows;
   UIView *_content;
   NSArray<UIViewController *> *_tabs;
   NSUInteger _index;  // NSNotFound without tabs
@@ -238,6 +283,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 }
 - (void)_apxSelect:(NSUInteger)index animator:(id<UIViewControllerAnimatedTransitioning>)animator {
   BOOL again = index == _index && _more.viewControllers.count > 1;
+  if (index != _index) [self _apxSetSmall:NO];
   _index = index;
   if ([self _apxOverflows] && index != NSNotFound && index >= MOST - 1 && !again)
     [self _apxOpen:_tabs[index] animated:NO];
@@ -314,6 +360,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (void)tabBar:(UITabBar *)bar didSelectItem:(UITabBarItem *)item {
   NSUInteger at = [bar.items indexOfObjectIdenticalTo:item];
   if (at >= _tabs.count) return;
+  if ([self _apxIsSmall]) return [self _apxSetSmall:NO];  // the one tab that it shows opens it again
   BOOL more = [self _apxOverflows] && at == MOST - 1;
   UIViewController *vc = more ? _more : _tabs[at], *before = [self _apxScreen];
   id<UITabBarControllerDelegate> d = _delegate;
@@ -370,10 +417,72 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   return _move && !_move._apxDone ? _move : [super transitionCoordinator];
 }
 
+// ---- The accessory, and a bar that gets out of the way (iOS 26) ----
+
+- (void)setBottomAccessory:(UITabAccessory *)accessory { [self setBottomAccessory:accessory animated:NO]; }
+- (void)setBottomAccessory:(UITabAccessory *)accessory animated:(BOOL)animated {
+  if (accessory == _bottomAccessory) return;
+  _bottomAccessory = accessory;
+  UIView *old = _plate, *content = accessory.contentView;
+  _plate = content ? [[ApxTabAccessoryPlate alloc] initWithView:content] : nil;
+  if (!_view) return;
+  [self _apxPlaceAccessory];
+  [_view setNeedsLayout];
+  if (!animated || !_view.window) return [old removeFromSuperview];
+  _plate.alpha = 0;
+  [UIView animateWithDuration:.25 animations:^{
+    old.alpha = 0;
+    self->_plate.alpha = 1;
+    [self->_view layoutIfNeeded];
+  } completion:^(BOOL finished) { [old removeFromSuperview]; }];
+}
+- (BOOL)_apxIsSmall { return _small && ![self _apxBarGone] && _view.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone; }
+- (void)_apxPlaceAccessory {
+  if (!_plate) return;
+  if (_plate.superview != _view) [_view insertSubview:_plate aboveSubview:_tabBar];
+  BOOL small = [self _apxIsSmall];
+  UITabAccessoryEnvironment now = small ? UITabAccessoryEnvironmentInline : UITabAccessoryEnvironmentRegular;
+  if (_plate.traitCollection.tabAccessoryEnvironment != now) [(id<UIMutableTraits>)_plate.traitOverrides setNSIntegerValue:now forTrait:ApxTabAccessoryTrait.class];
+  CGRect bar = _tabBar.frame;
+  double from = bar.origin.x + (small ? 80 : 16);
+  if (apx_right_to_left(_view)) from = bar.origin.x + 16;
+  _plate.frame = CGRectMake(from, small ? bar.origin.y + 2 : bar.origin.y - 56, bar.size.width - (small ? 96 : 32), small ? 40 : 48);
+}
+- (void)setTabBarMinimizeBehavior:(UITabBarMinimizeBehavior)behavior {
+  _tabBarMinimizeBehavior = behavior;
+  if (behavior == UITabBarMinimizeBehaviorAutomatic || behavior == UITabBarMinimizeBehaviorNever) [self _apxSetSmall:NO];
+}
+- (void)_apxSetSmall:(BOOL)small {
+  if (small == _small) return;
+  _small = small;
+  if (!_view.window) return [_view setNeedsLayout];
+  [UIView animateWithDuration:.25 animations:^{
+    self->_tabBar._apxIsSmall = [self _apxIsSmall];
+    [self->_tabBar layoutIfNeeded];
+    [self _apxLayoutContainer];
+    [self->_plate layoutIfNeeded];
+  }];
+}
+// UNDOCUMENTED: how far a finger has to go; here a few points, and at its end the content brings the bar back.
+- (void)_apxTabScrolled:(UIScrollView *)s {
+  if (_tabBarMinimizeBehavior != UITabBarMinimizeBehaviorOnScrollDown && _tabBarMinimizeBehavior != UITabBarMinimizeBehaviorOnScrollUp) return;
+  double y = s.contentOffset.y, top = -s.adjustedContentInset.top, end = MAX(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.size.height);
+  if (s != _follows) _follows = s, _at = _turned = y;
+  if (!s.tracking && !s.decelerating) return (void)(_at = _turned = y);
+  y = MAX(top, MIN(end, y));
+  if ((y - _at) * (_at - _turned) < 0) _turned = _at;
+  _at = y;
+  if (fabs(y - _turned) < 12) return;
+  BOOL down = y > _turned, small = down == (_tabBarMinimizeBehavior == UITabBarMinimizeBehaviorOnScrollDown);
+  if (_tabBarMinimizeBehavior == UITabBarMinimizeBehaviorOnScrollDown ? y <= top + 1 : y >= end - 1) small = NO;
+  [self _apxSetSmall:small];
+}
+- (void)_apxScrolled:(UIScrollView *)scroll { [self _apxTabScrolled:scroll]; }
+
 // ---- Layout ----
 
 - (BOOL)_apxBarGone { return _tabBar.hidden || [[self _apxScreen] _apxHidesBottomBar]; }
-- (double)_apxBarHeight { return 49 + _view.safeAreaInsets.bottom; }
+- (double)_apxBarHeight { return ([self _apxIsSmall] ? 44 : 49) + _view.safeAreaInsets.bottom; }
 - (CGRect)_apxFrameFor:(UIViewController *)vc {
   CGRect b = _content.bounds;
   if (![self _apxBarGone] && !_tabBar.translucent && !vc.extendedLayoutIncludesOpaqueBars)
@@ -383,7 +492,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)i {
   if ([self _apxBarGone]) return i;
   CGRect f = [self _apxFrameFor:child];
-  i.bottom = MAX(0, [self _apxBarHeight] - (_view.bounds.size.height - CGRectGetMaxY(f)));
+  i.bottom = MAX(0, [self _apxBarHeight] + (_plate && ![self _apxIsSmall] ? 56 : 0) - (_view.bounds.size.height - CGRectGetMaxY(f)));
   return i;
 }
 - (void)_apxLayoutContainer {
@@ -398,6 +507,13 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   CGRect f = CGRectMake(gone ? (apx_right_to_left(_view) ? b.size.width : -b.size.width) : 0, b.size.height - h,
                         b.size.width, h);
   if (!CGRectEqualToRect(_tabBar.frame, f)) _tabBar.frame = f;
+  _tabBar._apxIsSmall = [self _apxIsSmall];
+  UIViewController *seen = [_shown isKindOfClass:[UINavigationController class]] ? ((UINavigationController *)_shown).topViewController : _shown;
+  apx_set_edge(_tabBar, seen.viewIfLoaded ? apx_vc_content_scroll(seen).bottomEdgeEffect : nil);
+  _plate.hidden = _tabBar.hidden;
+  [self _apxPlaceAccessory];
+  if (_tabBarMinimizeBehavior == UITabBarMinimizeBehaviorOnScrollDown || _tabBarMinimizeBehavior == UITabBarMinimizeBehaviorOnScrollUp)
+    if (_shown && ![_shown isKindOfClass:[UINavigationController class]]) apx_vc_watch_scroll(apx_vc_content_scroll(_shown), self);
 }
 - (void)_apxItemChanged {
   if (_tabs) [self _apxSyncItems];

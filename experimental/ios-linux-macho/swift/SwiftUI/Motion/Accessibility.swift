@@ -253,7 +253,7 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
 }
 extension View {
   /// The buttons in the content, as actions with a name.
-  nonisolated public func accessibilityActions<C: View>(@ViewBuilder _ content: () -> C) -> some View { let c = content(); return also(self) { $0.more.append { _ApxMenuTree.actions(c, $0) } } }
+  nonisolated public func accessibilityActions<C: View>(@ViewBuilder _ content: () -> C) -> some View { let c = content(); return also(self) { $0.more.append { _ApxMenuTree.actions(_ApxMenuTree(c, $0)) } } }
   nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { also(self) { $0.children = children } }
   /// UNDOCUMENTED: the children in one element. Their elements are still there for a reader of the tree.
   nonisolated public func accessibilityElement<V: View>(@ViewBuilder children: () -> V) -> some View { accessibilityChildren(children: children) }

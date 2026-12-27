@@ -74,7 +74,7 @@ struct _ApxTabInside {
   mutating func of(_ e: EnvironmentValues, _ p: TabBarPlacement) -> EnvironmentValues {
     if let made, from === e.head { return made }
     var i = e
-    i.tabBarPlacement = p; from = e.head; made = i; return i
+    i.tabBarPlacement = p; i.tabExtras = nil; i.tabBarMinimizing = .automatic; i.pageIndexPlate = "automatic"; from = e.head; made = i; return i
   }
 }
 

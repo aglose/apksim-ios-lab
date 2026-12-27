@@ -187,6 +187,7 @@ final class _ApxListViewNode: _ApxScrollNode {
     e.listLook = look
     e.linksAreRows = true
     if e.listKind != nil { e.listKind = nil }
+    if e.swipeContainer != nil { e.swipeContainer = nil }
     if e.scrollBackground != .automatic { e.scrollBackground = .automatic }
   }
   /// A list takes what it is offered in both directions.

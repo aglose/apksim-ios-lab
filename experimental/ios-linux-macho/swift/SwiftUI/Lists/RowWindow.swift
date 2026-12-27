@@ -113,6 +113,7 @@ class _ApxRowsNode: _ApxNode, _ApxScrolled {
     while !lines(w) && tries < 100 { tries += 1; reader.read(children) }
     // What was measured for the first time above the edge has another size than it counted with: what is in sight stays where it is.
     let l = line, top = visible().lowerBound
+    if isNew && ScrollContentOffsetAdjustmentBehavior.isOff { return }
     if let kept, let now = start(of: kept.slot) { if abs(now - kept.at) > 0.01 { scroll?.shift(l.vertical || scroll?.isTurned != true ? now - kept.at : kept.at - now, vertical: l.vertical) } }
     else if scroll != nil, frame != nil, let was = anchors.first(where: { !$0.isHead && l.along(CGSize(width: $0.rect.maxX, height: $0.rect.maxY)) > top }),
        let now = shown.first(where: { $0.node === was.node }) {

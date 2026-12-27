@@ -14,6 +14,8 @@
   CGImageRef _cg;
   CIImage *_ci;  // then _cg is what it looks like, and not for the app
   NSString *_symbol;  // drawn again when the configuration changes
+  double _variable;   // how much of it, below 0 for all
+  NSInteger _how;
   UIImageConfiguration *_configuration;
   BOOL _hasRenderingMode, _flips;
   CGFloat _baseline;
@@ -186,6 +188,12 @@ static BOOL pointsAlongTheText(NSString *name) {
   return [self systemImageNamed:name withConfiguration:nil];
 }
 + (UIImage *)systemImageNamed:(NSString *)name withConfiguration:(UIImageConfiguration *)configuration {
+  return [self _apxSystemImageNamed:name variableValue:-1 how:0 withConfiguration:configuration];
+}
++ (UIImage *)systemImageNamed:(NSString *)name variableValue:(double)value withConfiguration:(UIImageConfiguration *)configuration {
+  return [self _apxSystemImageNamed:name variableValue:fmin(fmax(value, 0), 1) how:0 withConfiguration:configuration];
+}
++ (UIImage *)_apxSystemImageNamed:(NSString *)name variableValue:(double)value how:(NSInteger)how withConfiguration:(UIImageConfiguration *)configuration {
   if (!name.length) return nil;
   UIImageSymbolConfiguration *symbol = [configuration isKindOfClass:[UIImageSymbolConfiguration class]]
                                            ? (id)configuration
@@ -195,7 +203,7 @@ static BOOL pointsAlongTheText(NSString *name) {
   static NSCache *cache;
   static dispatch_once_t once;
   dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; });
-  NSString *key = [NSString stringWithFormat:@"%@/%g/%d/%g", name, size, weight, scale];
+  NSString *key = [NSString stringWithFormat:@"%@/%g/%d/%g/%g/%d", name, size, weight, scale, value < 0 ? -1 : round(value * 100) / 100, (int)how];
   UIImage *image = [cache objectForKey:key];
   if (!image) {
     apx_count(APX_COUNT_symbols);
@@ -215,12 +223,14 @@ static BOOL pointsAlongTheText(NSString *name) {
     CGSize box = CGSizeMake(ceil(h * aspect * scale) / scale, h);
     CGContextRef c = ApxCreateImageContext(box, NO, scale);
     if (!c) return nil;
-    ApxDrawSymbol(c, drawn, CGRectMake(0, 0, box.width, box.height), weight);
+    ApxDrawSymbolAt(c, drawn, CGRectMake(0, 0, box.width, box.height), weight, value < 0 ? -1 : round(value * 100) / 100, (int)how);
     CGImageRef cg = CGBitmapContextCreateImage(c);
     image = [[UIImage alloc] initWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
     CGImageRelease(cg);
     CGContextRelease(c);
     image->_symbol = [name copy];
+    image->_variable = value;
+    image->_how = how;
     image->_flips = pointsAlongTheText(name);
     image->_hasBaseline = YES;
     image->_baseline = h / 2 - size * 0.7046 / 2;  // capital letters beside it are centred on it
@@ -309,6 +319,8 @@ static bool aside(UIImageOrientation o) {
   i->_cg = CGImageRetain(_cg);
   i->_ci = _ci;
   i->_symbol = _symbol;
+  i->_variable = _variable;
+  i->_how = _how;
   i->_configuration = _configuration;
   i->_scale = _scale;
   i->_imageOrientation = _imageOrientation;
@@ -389,7 +401,7 @@ static BOOL colored(UIImageConfiguration *c) {
 // The symbol drawn with another configuration. What this image was made with besides stays: its tint, unless a colour
 // comes with `change`, its rendering mode, how it is turned, its caps and insets.
 - (UIImage *)_apxSymbolWith:(UIImageConfiguration *)configuration for:(UIImageConfiguration *)change {
-  UIImage *i = [UIImage systemImageNamed:_symbol withConfiguration:configuration];
+  UIImage *i = [UIImage _apxSystemImageNamed:_symbol variableValue:_variable how:_how withConfiguration:configuration];
   if (!i) return nil;
   if (_tint && !colored(change)) {
     i = [i imageWithTintColor:_tint renderingMode:_renderingMode];
@@ -406,6 +418,21 @@ static BOOL colored(UIImageConfiguration *c) {
   i->_alignmentRectInsets = _alignmentRectInsets;
   if (!_hasBaseline) i->_hasBaseline = NO, i->_baseline = 0;
   return i;
+}
+// What an effect shows one after the other, in the order in which the layers light; nil when the symbol has none.
+- (NSArray<UIImage *> *)_apxFramesOfLayers:(NSInteger)how {
+  int n = _symbol ? ApxSymbolLayers(_symbol) : 0;
+  if (!n) return nil;
+  double value = _variable;
+  NSInteger was = _how;
+  NSMutableArray *all = [NSMutableArray array];
+  _how = how;
+  for (int i = 0; i <= n; i++) {
+    _variable = (double)i / n;
+    [all addObject:[self _apxSymbolWith:_configuration for:nil]];
+  }
+  _variable = value, _how = was;
+  return all;
 }
 - (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration {
   if (_symbol) return [self _apxSymbolWith:configuration for:configuration];

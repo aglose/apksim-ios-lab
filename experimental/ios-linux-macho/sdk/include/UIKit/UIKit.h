@@ -75,6 +75,7 @@
 #import <UIKit/UILocalNotification.h>
 #import <UIKit/UIKitControls.h>
 #import <UIKit/UICommand.h>
+#import <UIKit/UIDocumentProperties.h>
 #import <UIKit/UIKeyCommand.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
 #import <UIKit/UIStateRestoration.h>

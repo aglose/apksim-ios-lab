@@ -147,7 +147,7 @@ final class _ApxTabsNode: _ApxContainerNode {
   override var page: _ApxPageController? { index < order.count ? order[index] : nil }
   override var pages: [_ApxPageController] { order }
   private var index = 0
-  override func end() { if isAlive { for p in made.values where !order.contains(p) { p.host?.end() }; for v in plates.values { v.host.end() }; plates = [:] }; super.end() }
+  override func end() { if isAlive { for p in made.values where !order.contains(p) { p.host?.end() }; for v in plates.values { v.host.end() }; plates = [:]; accessory?.host.end(); accessory = nil; extras?.changed = nil }; super.end() }
 
   override func update() {
     var t = _apxTracking(self) { make(self) }, next: [AnyHashable: _ApxPageController] = [:]
@@ -190,7 +190,24 @@ final class _ApxTabsNode: _ApxContainerNode {
     if let s = t.selected, let i = t.items.firstIndex(where: { $0.tag == s }) { index = i }
     if order.isEmpty { return }
     if tabs.selectedIndex != index { tabs.selectedIndex = index }
+    beside(within)
     shown()
+  }
+  private var accessory: _ApxAccessoryView?, extras: _ApxTabExtras?
+  private func beside(_ e: EnvironmentValues) {
+    let x = context.environment.tabExtras
+    if x !== extras { extras?.changed = nil; extras = x; x?.changed = { [weak self] in if let self, self.isAlive { self.beside(self.inside.of(self.context.environment, .bottomBar)) } } }
+    let how: UITabBarController.MinimizeBehavior = switch context.environment.tabBarMinimizing._apx.name { case "onScrollDown": .onScrollDown; case "onScrollUp": .onScrollUp; case "never": .never; default: .automatic }
+    if tabs.tabBarMinimizeBehavior != how { tabs.tabBarMinimizeBehavior = how }
+    guard let v = x?.accessory else {
+      if let accessory { tabs.setBottomAccessory(nil, animated: tabs.viewIfLoaded?.window != nil); accessory.host.end(); self.accessory = nil }
+      return
+    }
+    if let accessory { accessory.show(v, e); return }
+    let a = _ApxAccessoryView(rootView: AnyView(EmptyView()))
+    a.host.owner = self; a.host.controller = tabs; accessory = a
+    a.show(v, e)
+    tabs.setBottomAccessory(UITabAccessory(contentView: a), animated: tabs.viewIfLoaded?.window != nil)
   }
   private func shown() {
     for (i, p) in order.enumerated() where i != index { p.setShown(false) }
@@ -335,6 +352,8 @@ final class _ApxPagesNode: _ApxLeaf<_ApxPagesView> {
     for (id, v) in made where !there.contains(id) && !hidden.contains(id) { v.removeFromSuperview(); v.host.end(); made[id] = nil }
     for x in now.items { if let v = made[x.id] { give(v, x) } }
     ui.dots.numberOfPages = now.items.count; ui.dots.currentPage = at
+    let plate: UIPageControl.BackgroundStyle = switch context.environment.pageIndexPlate { case "always", "interactive": .prominent; case "never": .minimal; default: .automatic }
+    if ui.dots.backgroundStyle != plate { ui.dots.backgroundStyle = plate }
     ui.dots.isHidden = index == "never" || isVertical || (index == "automatic" && now.items.count < 2)
     ui.setNeedsLayout()
   }
@@ -443,10 +462,60 @@ extension View {
     let page = (style as? PageTabViewStyle)?.mode.name ?? (style is VerticalPageTabViewStyle ? "never" : nil)
     return _apxGapped(style is SidebarAdaptableTabViewStyle && UIDevice.current.userInterfaceIdiom == .pad ? "the sidebar of a TabView" : nil).modifier(_ApxTabStyleModifier(style: _ApxTabStyle(page: page, isVertical: style is VerticalPageTabViewStyle)))
   }
-  nonisolated public func indexViewStyle<S: IndexViewStyle>(_ style: S) -> some View { _apxGapped((style as? PageIndexViewStyle).map { $0.mode.name == "always" } == true ? "the background of indexViewStyle" : nil) }
-  nonisolated public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View { _apxGapped(behavior == .never || behavior == .automatic ? nil : "tabBarMinimizeBehavior(.\(behavior._apx.name))") }
-  nonisolated public func tabViewBottomAccessory<C: View>(@ViewBuilder content: () -> C) -> some View { _apxGapped("tabViewBottomAccessory") }
-  nonisolated public func tabViewBottomAccessory<C: View>(isEnabled: Bool = true, @ViewBuilder content: () -> C) -> some View { _apxGapped(isEnabled ? "tabViewBottomAccessory" : nil) }
+  nonisolated public func indexViewStyle<S: IndexViewStyle>(_ style: S) -> some View { environment(\.pageIndexPlate, (style as? PageIndexViewStyle)?.mode.name ?? "automatic") }
+  nonisolated public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View { environment(\.tabBarMinimizing, behavior) }
+  nonisolated public func tabViewBottomAccessory<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(_ApxTabExtrasModifier(accessory: AnyView(content()))) }
+  nonisolated public func tabViewBottomAccessory<C: View>(isEnabled: Bool = true, @ViewBuilder content: () -> C) -> some View { modifier(_ApxTabExtrasModifier(accessory: isEnabled ? AnyView(content()) : nil)) }
+}
+
+// MARK: Beside the bar
+
+/// What a TabView gets from the views around it, as one object, so that a new accessory is no new environment for all pages.
+final class _ApxTabExtras {
+  var accessory: AnyView? { didSet { changed?() } }
+  var changed: (() -> Void)?
+}
+extension EnvironmentValues {
+  private enum Extras {}
+  private enum Minimizing {}
+  private enum Plate {}
+  var tabExtras: _ApxTabExtras? { get { self[_ApxKey(Extras.self, nil)] } set { self[_ApxKey(Extras.self, nil)] = newValue } }
+  var tabBarMinimizing: TabBarMinimizeBehavior { get { self[_ApxKey(Minimizing.self, .automatic)] } set { self[_ApxKey(Minimizing.self, .automatic)] = newValue } }
+  /// The name of a `PageIndexViewStyle.BackgroundDisplayMode`.
+  var pageIndexPlate: String { get { self[_ApxKey(Plate.self, "automatic")] } set { self[_ApxKey(Plate.self, "automatic")] = newValue } }
+}
+struct _ApxTabExtrasModifier: ViewModifier {
+  typealias Body = Never
+  let accessory: AnyView?
+  static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
+    let n = old as? _ApxTabExtrasNode ?? _ApxTabExtrasNode(cx)
+    n.context = cx
+    if n.from !== cx.environment.head || n.inner == nil { n.from = cx.environment.head; var e = cx.environment; e.tabExtras = n.extras; n.inner = e }
+    n.extras.accessory = m.accessory
+    var down = cx; down.environment = n.inner!
+    n.only(c, down); return n
+  }
+}
+final class _ApxTabExtrasNode: _ApxNode {
+  let extras = _ApxTabExtras()
+  var from: _ApxEnvironmentEntry?, inner: EnvironmentValues?
+}
+/// The accessory's content. Where it stands comes as a trait of UIKit's, and is a value of the environment for the views in it.
+final class _ApxAccessoryView: _UIHostingView<AnyView> {
+  required init(rootView: AnyView) { super.init(rootView: rootView); keepsToSafeArea = false }
+  required init?(coder: NSCoder) { fatalError("made in code only") }
+  private var around = EnvironmentValues()
+  func show(_ v: AnyView, _ e: EnvironmentValues) { if around.head !== e.head { around = e; place() }; rootView = v }
+  private func place() {
+    var e = around
+    switch traitCollection.tabAccessoryEnvironment { case .inline: e.tabViewBottomAccessoryPlacement = .inline; case .regular: e.tabViewBottomAccessoryPlacement = .expanded; default: break }
+    now = traitCollection.tabAccessoryEnvironment; given = e
+  }
+  private var now = UITabAccessory.Environment.unspecified
+  override func traitCollectionDidChange(_ old: UITraitCollection?) {
+    if traitCollection.tabAccessoryEnvironment != now { place() }
+    super.traitCollectionDidChange(old)
+  }
 }
 
 // MARK: Tab, TabSection

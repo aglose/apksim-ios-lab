@@ -25,7 +25,8 @@ extension UIAction {
     title: String = "", subtitle: String? = nil, image: UIImage? = nil, selectedImage: UIImage?, identifier: Identifier? = nil,
     discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off, handler: @escaping UIActionHandler
   ) {
-    self.init(__title: title, image: state == .on ? selectedImage ?? image : image, identifier: identifier, handler: handler)
+    self.init(__title: title, image: image, identifier: identifier, handler: handler)
+    _apxSelectedImage = selectedImage
     self.subtitle = subtitle
     self.discoverabilityTitle = discoverabilityTitle
     self.attributes = attributes

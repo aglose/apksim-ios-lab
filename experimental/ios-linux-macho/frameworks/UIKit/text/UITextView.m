@@ -456,6 +456,10 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   [_inputDelegate selectionDidChange:self];
   [self _apxTellSelection];
 }
+- (void)_apxRestyle:(NSRange)range as:(NSAttributedString *)new {
+  [self _apxReplace:range with:new];
+  [self _apxSelect:range];
+}
 - (BOOL)_apxMayReplace:(NSRange)range with:(NSString *)text {
   id<UITextViewDelegate> d = [self _apxDelegate];
   return ![d respondsToSelector:@selector(textView:shouldChangeTextInRange:replacementText:)] ||
@@ -661,6 +665,9 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 }
 - (void)find:(id)sender { [_findInteraction presentFindNavigatorShowingReplace:NO]; }
 - (void)findAndReplace:(id)sender { [_findInteraction presentFindNavigatorShowingReplace:YES]; }
+- (void)useSelectionForFind:(id)sender {
+  _findInteraction.searchText = [self _apxString].length >= NSMaxRange(_sel) ? [[self _apxString] substringWithRange:_sel] : nil;
+}
 - (void)findNext:(id)sender { [_findInteraction findNext]; }
 - (void)findPrevious:(id)sender { [_findInteraction findPrevious]; }
 // The text is another one: what was found in it no longer holds.

@@ -142,6 +142,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     ui.canScroll = e.isScrollEnabled
     ui.dismissesKeyboard(e.scrollDismissesKeyboardMode)
     ui.isClipped = !e.scrollIsUnclipped
+    if ui.edged != e.scrollEdges { ui.edged = e.scrollEdges; ui.apply(edges: e.scrollEdges, e.layoutDirection) }
     if let r = e.refreshBox, axes.contains(.vertical) { ui.setRefresh { await r.run() } } else { ui.setRefresh(nil) }
     // UNDOCUMENTED: a view that scrolls down always gives way to the finger, one that scrolls across too.
     ui.bounces(vertical: axes.contains(.vertical) && !e.verticalScrollBounceBehavior.isBySize, horizontal: axes.contains(.horizontal) && !e.horizontalScrollBounceBehavior.isBySize)
@@ -261,7 +262,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
         if stays && isTurned { moved() }                         // no move tells the rows, which began at the right
       }
       else if rtl && axes.contains(.horizontal) && wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), .topTrailing)) }
-    } else if let anchor = e.scrollAnchors.growth, atEnd, anchor.y == 1 || anchor.x == 1, all != was || !isAtEnd, phase == .idle, wanted == nil { ui.jump(to: offset(CGRect(origin: .zero, size: all), e.seen(anchor))) }
+    } else if let anchor = e.scrollAnchors.growth, atEnd, anchor.y == 1 || anchor.x == 1, all != was || !isAtEnd, phase == .idle, wanted == nil, !ScrollContentOffsetAdjustmentBehavior.isOff { ui.jump(to: offset(CGRect(origin: .zero, size: all), e.seen(anchor))) }
     if wanted != nil { settle(animated: false) }
     rested = isAtEnd
     tell()
@@ -355,9 +356,11 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
   enum Goal { case id(AnyHashable), rect(CGRect), edge(Edge), point(CGPoint) }
   private(set) var wanted: (goal: Goal, anchor: UnitPoint?)?
   private var tries = 0
+  /// A scroll that is going on goes on from the new place.
+  private var keepsGoing = false
   /// After the update that is going on, in which the row may be made in the first place.
   func go(_ g: Goal, _ anchor: UnitPoint?, _ t: Transaction) {
-    wanted = (g, anchor); tries = 0
+    wanted = (g, anchor); tries = 0; keepsGoing = t.scrollPositionUpdatePreservesVelocity
     let animated = t.animation != nil && !t.disablesAnimations && isPlaced
     after(.presentation) { [weak self] in if let self, self.isAlive, self.isPlaced { self.settle(animated: animated) } }
   }
@@ -370,6 +373,7 @@ class _ApxScrollNode: _ApxLeaf<_ApxScrollBox>, _ApxScroller {
     let o = ui.offset
     if abs(to.x - o.x) < 0.5 && abs(to.y - o.y) < 0.5 { wanted = nil; return }
     if animated { ui.scroll(to: to); return }                   // rows on the way may have other sizes than expected: `rested` looks again
+    if !keepsGoing { ui.halt() }
     ui.jump(to: to)
     if tries < 20, !context.host.needsLayout { settle(animated: false) } else if tries >= 20 { wanted = nil }
   }

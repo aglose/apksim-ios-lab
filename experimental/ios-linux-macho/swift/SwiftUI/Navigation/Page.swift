@@ -3,6 +3,7 @@
 #if canImport(UIKit)
 import CoreGraphics
 import Foundation
+import LinkPresentation
 import UIKit
 
 // MARK: What the views of a page say
@@ -12,13 +13,19 @@ func _apxWarn(_ what: String) { NSLog("%@", "SwiftUI: " + what) }
 
 struct _ApxPageLook {
   var title: Text?, subtitle: Text?, display: String?, hidesBack: Bool?, hidesTitle: Bool?, hidesStatusBar: Bool?, hasOwnStack = false, width: _ApxColumnWidth?
+  /// What the user may write another title into, what the page is about, what it is for, and whether the button of the sidebar is not wanted.
+  var named: Binding<String>?, document: _ApxPageDocument?, role: String?, hidesSidebarToggle: Bool?
+  /// The view that the page grows out of.
+  var zoom: _ApxZoomName?
   /// By the name of the bar: "navigationBar", "tabBar", "bottomBar".
   var bars: [String: Visibility] = [:], backgrounds: [String: Visibility] = [:], fills: [String: AnyShapeStyle] = [:], schemes: [String: ColorScheme] = [:]
 
   /// UNDOCUMENTED: of two views beside each other the first one counts, of two around each other the outer one.
   mutating func add(_ o: _ApxPageLook) {
-    title = title ?? o.title; subtitle = subtitle ?? o.subtitle; display = display ?? o.display; hidesBack = hidesBack ?? o.hidesBack; hidesTitle = hidesTitle ?? o.hidesTitle
-    hidesStatusBar = hidesStatusBar ?? o.hidesStatusBar; hasOwnStack = hasOwnStack || o.hasOwnStack; width = width ?? o.width
+    if title == nil { title = o.title; named = o.named }
+    document = document ?? o.document; role = role ?? o.role; hidesSidebarToggle = hidesSidebarToggle ?? o.hidesSidebarToggle
+    subtitle = subtitle ?? o.subtitle; display = display ?? o.display; hidesBack = hidesBack ?? o.hidesBack; hidesTitle = hidesTitle ?? o.hidesTitle
+    hidesStatusBar = hidesStatusBar ?? o.hidesStatusBar; hasOwnStack = hasOwnStack || o.hasOwnStack; width = width ?? o.width; zoom = zoom ?? o.zoom
     bars.merge(o.bars) { a, _ in a }; backgrounds.merge(o.backgrounds) { a, _ in a }; fills.merge(o.fills) { a, _ in a }; schemes.merge(o.schemes) { a, _ in a }
   }
   /// What a stack or a tab view hands on from the page that it shows: what is around it has these.
@@ -49,15 +56,27 @@ final class _ApxPageBars {
     guard let root = host.root else { return }
     let was = look
     look = root.preference(_ApxPageLookKey.self) ?? _ApxPageLook()
-    let bar = root.preference(_ApxToolbarKey.self) ?? []
+    var bar = root.preference(_ApxToolbarKey.self) ?? []
+    if bar.contains(where: { $0.search == .seat }) { bar.removeAll { $0.search == .spare } }
     if was.hidesStatusBar != look.hidesStatusBar { c.setNeedsStatusBarAppearanceUpdate() }
+    if was.zoom != look.zoom {
+      let name = look.zoom
+      c.preferredTransition = name.map { n in .zoom(options: nil) { _ in _ApxZoomSources.find(n) } }
+    }
     // A page that never said anything leaves the item to the app.
-    if !had && look.title == nil && look.display == nil && look.hidesBack == nil && look.bars.isEmpty && look.backgrounds.isEmpty && look.fills.isEmpty && look.schemes.isEmpty && look.hidesTitle == nil && bar.isEmpty { return }
+    if !had && look.title == nil && look.display == nil && look.hidesBack == nil && look.bars.isEmpty && look.backgrounds.isEmpty && look.fills.isEmpty && look.schemes.isEmpty && look.hidesTitle == nil && look.subtitle == nil && look.document == nil && look.role == nil && look.hidesSidebarToggle == nil && bar.isEmpty { return }
     had = true
     let e = root.context.environment, item = c.navigationItem
     let t = look.hidesTitle == true ? nil : look.title?.string(e)
-    if t != title || item.title != t { title = t; item.title = t; (item.titleView as? _ApxTitleMenu)?.show(t ?? "") }
-    if item.prompt != look.subtitle?.string(e) { _apxGap("navigationSubtitle, shown above the title"); item.prompt = look.subtitle?.string(e) }
+    if t != title || item.title != t { title = t; item.title = t }
+    let under = look.subtitle?.string(e)
+    if item.subtitle != under { item.subtitle = under }
+    renamer.title = look.named
+    if (item.__renameDelegate === renamer) != (look.named != nil) { item.__renameDelegate = look.named == nil ? nil : renamer }
+    if let d = look.document { shows(d, item, t, e, c) } else if document != nil { document = nil; item.documentProperties = nil }
+    let style: UINavigationItem.ItemStyle = look.role == "browser" ? .browser : look.role == "editor" ? .editor : .navigator
+    if item.style != style { item.style = style }
+    if look.hidesSidebarToggle != was.hidesSidebarToggle, let s = c.splitViewController { s.displayModeButtonVisibility = look.hidesSidebarToggle == true ? .never : .automatic }
     // UNDOCUMENTED: a page without a title has no room for a large one.
     let mode: UINavigationItem.LargeTitleDisplayMode = look.display == "inline" || t == nil || t == "" ? .never : look.display == "large" || look.display == "inlineLarge" ? .always : .automatic
     if item.largeTitleDisplayMode != mode { item.largeTitleDisplayMode = mode }
@@ -65,6 +84,23 @@ final class _ApxPageBars {
     if bar.count != entries.count || !zip(bar, entries).allSatisfy({ $0 === $1 }) { entries = bar; _apxShow(bar, in: c, e) }
     background(item, e)
     (c.navigationController as? _ApxNavigationController)?.pageChanged(c)
+  }
+  private let renamer = _ApxRenamer()
+  private var document: _ApxPageDocument?
+  /// What the head of the title menu says. Made again only for another document or title; what is done with it is asked of the one that the page has then.
+  private func shows(_ d: _ApxPageDocument, _ item: UINavigationItem, _ t: String?, _ e: EnvironmentValues, _ c: UIViewController) {
+    let was = document
+    document = d
+    if was != nil, was?.url == d.url, item.documentProperties?.metadata.title == d.title?.string(e) ?? d.url.map(\._apxFileTitle) ?? t { return }
+    let p = d.url.map { UIDocumentProperties(url: $0) } ?? UIDocumentProperties(metadata: LPLinkMetadata())
+    p.metadata.title = d.title?.string(e) ?? d.url.map(\._apxFileTitle) ?? t
+    if let i = d.picture?(e) { p.metadata.imageProvider = NSItemProvider(object: i) }
+    p.dragItemsProvider = { [weak self] _ in self?.document.map { [UIDragItem(itemProvider: $0.provider())] } ?? [] }
+    p._apxShares = { [weak self, weak c] _ in
+      guard let d = self?.document, let c else { return }
+      Task { @MainActor in _apxShare(await d.load(), subject: item.title, from: c) }
+    }
+    item.documentProperties = p
   }
   private func background(_ item: UINavigationItem, _ e: EnvironmentValues) {
     let fill = look.fills["navigationBar"]?.box.fill(e, 0), v = look.backgrounds["navigationBar"]
@@ -78,6 +114,18 @@ final class _ApxPageBars {
     if v == .visible || v == .hidden { item.scrollEdgeAppearance = a } else { item.scrollEdgeAppearance = nil }
   }
 }
+/// Writes into the app's binding what the user writes into the title.
+final class _ApxRenamer: NSObject, __UINavigationItemRenameDelegate {
+  var title: Binding<String>?
+  func navigationItem(_ item: UINavigationItem, didEndRenamingWithTitle t: String) { now(t) }
+  @objc(_apxNavigationItem:isRenamedTo:) func renamed(_ item: UINavigationItem, _ t: String) { now(t) }
+  private func now(_ t: String) { if let title, title.wrappedValue != t { title.wrappedValue = t } }
+}
+/// What `navigationDocument` says.
+struct _ApxPageDocument {
+  var url: URL? = nil, title: Text? = nil, picture: ((EnvironmentValues) -> UIImage?)? = nil, provider: () -> NSItemProvider, load: () async -> [Any]
+}
+extension URL { var _apxFileTitle: String { isFileURL ? deletingPathExtension().lastPathComponent : host ?? absoluteString } }
 func _apxBarAppearance<A: UIBarAppearance>(_ a: A, _ fill: _ApxFill?, _ v: Visibility?) -> A {
   if v == .hidden { a.configureWithTransparentBackground() } else { a.configureWithDefaultBackground() }
   if v != .hidden, let fill { a.backgroundEffect = nil; a.backgroundColor = fill.uiColor }

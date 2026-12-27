@@ -162,10 +162,67 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   if (action == @selector(delete:)) return [self _apxMayEdit] && _sel.length > 0;
   if (action == @selector(select:)) return [self _apxMaySelect] && !_sel.length && [self hasText];
   if (action == @selector(selectAll:)) return [self _apxMaySelect] && _sel.length < [self _apxString].length;
+  if (action == @selector(useSelectionForFind:)) return _sel.length > 0 && !self.secureTextEntry && [self _apxMayFind:@selector(find:)];
   if (action == @selector(find:) || action == @selector(findAndReplace:) || action == @selector(findNext:) || action == @selector(findPrevious:))
     return [self _apxMayFind:action];
+  if (action == @selector(toggleBoldface:) || action == @selector(toggleItalics:) || action == @selector(toggleUnderline:) || action == @selector(updateTextAttributesWithConversionHandler:))
+    return [self _apxMayStyle] && _sel.length > 0;
+  if (action == @selector(increaseSize:) || action == @selector(decreaseSize:)) return [self _apxMayStyle] && _sel.length > 0 && sender != UIMenuController.sharedMenuController;
   return [super canPerformAction:action withSender:sender];
 }
+
+// ---- What the user may do to the look of the letters ----
+
+- (BOOL)_apxMayStyle { return self.allowsEditingTextAttributes && [self _apxMayEdit] && !self.secureTextEntry; }
+- (void)updateTextAttributesWithConversionHandler:(NSDictionary<NSString *, id> * (^)(NSDictionary<NSString *, id> *))handler {
+  if (!handler || !_sel.length || ![self _apxMayStyle]) return;
+  NSRange r = _sel;
+  NSMutableAttributedString *new = [[self.attributedText attributedSubstringFromRange:r] mutableCopy];
+  [new.copy enumerateAttributesInRange:NSMakeRange(0, new.length) options:0 usingBlock:^(NSDictionary *a, NSRange at, BOOL *stop) {
+    [new setAttributes:handler(a) range:at];
+  }];
+  [self _apxRestyle:r as:new];
+}
+// It is on when all of the selection has it, and else every part gets it.
+- (void)_apxToggle:(UIFontDescriptorSymbolicTraits)trait {
+  __block BOOL on = YES;
+  UIFont *standard = self.font ?: [UIFont systemFontOfSize:17];
+  [self.attributedText enumerateAttribute:NSFontAttributeName inRange:_sel options:0 usingBlock:^(UIFont *f, NSRange at, BOOL *stop) {
+    if (!((f ?: standard).fontDescriptor.symbolicTraits & trait)) on = NO, *stop = YES;
+  }];
+  [self updateTextAttributesWithConversionHandler:^NSDictionary *(NSDictionary *a) {
+    NSMutableDictionary *n = [a mutableCopy];
+    UIFont *f = a[NSFontAttributeName] ?: standard;
+    UIFontDescriptorSymbolicTraits t = f.fontDescriptor.symbolicTraits;
+    UIFontDescriptor *d = [f.fontDescriptor fontDescriptorWithSymbolicTraits:on ? t & ~trait : t | trait];
+    if (d) n[NSFontAttributeName] = [UIFont fontWithDescriptor:d size:f.pointSize];
+    return n;
+  }];
+}
+- (void)toggleBoldface:(id)sender { [self _apxToggle:UIFontDescriptorTraitBold]; }
+- (void)toggleItalics:(id)sender { [self _apxToggle:UIFontDescriptorTraitItalic]; }
+- (void)toggleUnderline:(id)sender {
+  __block BOOL on = YES;
+  [self.attributedText enumerateAttribute:NSUnderlineStyleAttributeName inRange:_sel options:0 usingBlock:^(NSNumber *n, NSRange at, BOOL *stop) {
+    if (!n.integerValue) on = NO, *stop = YES;
+  }];
+  [self updateTextAttributesWithConversionHandler:^NSDictionary *(NSDictionary *a) {
+    NSMutableDictionary *n = [a mutableCopy];
+    n[NSUnderlineStyleAttributeName] = on ? nil : @(NSUnderlineStyleSingle);
+    return n;
+  }];
+}
+- (void)_apxGrow:(double)by {
+  UIFont *standard = self.font ?: [UIFont systemFontOfSize:17];
+  [self updateTextAttributesWithConversionHandler:^NSDictionary *(NSDictionary *a) {
+    NSMutableDictionary *n = [a mutableCopy];
+    UIFont *f = a[NSFontAttributeName] ?: standard;
+    n[NSFontAttributeName] = [f fontWithSize:MAX(1, f.pointSize + by)];
+    return n;
+  }];
+}
+- (void)increaseSize:(id)sender { [self _apxGrow:1]; }
+- (void)decreaseSize:(id)sender { [self _apxGrow:-1]; }
 - (void)copy:(id)sender {
   if (_sel.length && !self.secureTextEntry)
     UIPasteboard.generalPasteboard.string = [[self _apxString] substringWithRange:_sel];

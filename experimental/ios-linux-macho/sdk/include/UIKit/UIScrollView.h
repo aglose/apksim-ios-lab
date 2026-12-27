@@ -23,6 +23,22 @@ typedef NS_ENUM(NSInteger, UIScrollViewContentInsetAdjustmentBehavior) {
   UIScrollViewContentInsetAdjustmentNever, UIScrollViewContentInsetAdjustmentAlways
 } NS_SWIFT_NAME(UIScrollView.ContentInsetAdjustmentBehavior);
 UIKIT_EXTERN const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNormal, UIScrollViewDecelerationRateFast;
+// iOS 26: what the content looks like where it goes under a bar.
+NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIScrollEdgeEffect.Style)
+@interface UIScrollEdgeEffectStyle : NSObject
+@property (class, nonatomic, readonly) UIScrollEdgeEffectStyle *automaticStyle NS_SWIFT_NAME(automatic);
+@property (class, nonatomic, readonly) UIScrollEdgeEffectStyle *softStyle NS_SWIFT_NAME(soft);
+@property (class, nonatomic, readonly) UIScrollEdgeEffectStyle *hardStyle NS_SWIFT_NAME(hard);
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@end
+NS_SWIFT_UI_ACTOR
+@interface UIScrollEdgeEffect : NSObject
+@property (nonatomic, getter=isHidden) BOOL hidden;
+@property (nonatomic, strong) UIScrollEdgeEffectStyle *style;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@end
 NS_SWIFT_UI_ACTOR
 @interface UIScrollView : UIView <NSCoding>
 @property(nonatomic) CGPoint contentOffset;
@@ -32,6 +48,10 @@ NS_SWIFT_UI_ACTOR
 - (void)adjustedContentInsetDidChange;
 @property(nonatomic) UIScrollViewContentInsetAdjustmentBehavior contentInsetAdjustmentBehavior;
 @property(nonatomic) BOOL automaticallyAdjustsScrollIndicatorInsets;
+@property(nonatomic, readonly, strong) UIScrollEdgeEffect *topEdgeEffect;
+@property(nonatomic, readonly, strong) UIScrollEdgeEffect *leftEdgeEffect;
+@property(nonatomic, readonly, strong) UIScrollEdgeEffect *bottomEdgeEffect;
+@property(nonatomic, readonly, strong) UIScrollEdgeEffect *rightEdgeEffect;
 @property(nonatomic, weak, nullable) id<UIScrollViewDelegate> delegate;
 @property(nonatomic, getter=isDirectionalLockEnabled) BOOL directionalLockEnabled;
 @property(nonatomic) BOOL bounces;

@@ -18,6 +18,7 @@
 }
 // The view a bar shows for the item (its custom view, or a button made on demand), its attributes for the bar.
 - (UIView *)_apxViewWithAppearance:(UIBarButtonItemAppearance *)appearance;
+- (UIMenuElement *)_apxElement;
 - (UIView *)view;  // what [item valueForKey:@"view"] finds, as on iOS
 @end
 @protocol ApxBar <NSObject>
@@ -27,8 +28,29 @@
  @public
   __weak UINavigationBar *_bar;
 }
+- (UIView *)_apxLargeSubtitle;
+- (id)_apxLargeSubtitleText;
+- (BOOL)_apxHasLargeSubtitle;
+- (void)_apxChanged;
+- (BOOL)_apxHasTitleMenu;
+- (BOOL)_apxCanRename;
+// With the groups of the item; a bar that shows the center has nothing of that in the menu.
+- (NSArray<UIBarButtonItem *> *)_apxLeading;
+- (NSArray<UIBarButtonItem *> *)_apxCenter;
+- (NSArray<UIBarButtonItem *> *)_apxTrailing:(BOOL)center;
 @end
+@interface UIBarButtonItemGroup () {
+ @public
+  __weak UINavigationItem *_bar;
+  BOOL _isLeftOut;  // the user would have to put it there first
+}
+- (UIMenuElement *)_apxElement;
+@end
+// A bar's appearance over what the scroll view under it says about that edge.
+UINavigationBarAppearance *apx_edge_look(UIBarAppearance *look, UIScrollEdgeEffect *edge);
 @interface UINavigationBar (ApxInternal)
+- (void)_apxCancelRenamingOf:(UINavigationItem *)item;
+- (void)_apxSetEdge:(UIScrollEdgeEffect *)edge;  // of the scroll view under it
 - (void)_apxSetBack:(void (^)(void))action;  // what the back button does; without it the bar pops its own item
 - (void)_apxSetScrolled:(BOOL)scrolled large:(double)height;  // content is under it; height of the large title now
 - (double)_apxLargeTitleHeight;  // when it is all there; 0 when the top item shows none
@@ -36,9 +58,14 @@
 @property(nonatomic) BOOL _apxInSheet;
 @property(nonatomic) BOOL _apxSearching;  // a search has taken the place of the row and the large title
 @end
+@interface UIToolbar (ApxInternal)
+- (void)_apxSetEdge:(UIScrollEdgeEffect *)edge;
+@end
 @interface UITabBar (ApxInternal)
+- (void)_apxSetEdge:(UIScrollEdgeEffect *)edge;
 - (void)_apxSetScrolledUnder:(BOOL)under;
 - (UIView *)_apxViewOf:(UITabBarItem *)item;
+@property(nonatomic) BOOL _apxIsSmall;
 @end
 // The background of a bar as its appearance describes it. It is the bar's first subview and has the name it has on iOS: apps
 // look for it to fade it, to colour it, or to take the line below it away.
@@ -51,6 +78,7 @@
 @interface _UINavigationBarContentView : UIView
 @end
 UIFont *apx_title_font(void);
+void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge);
 // Places bar button items from an edge inwards; returns the room left. The first item is the outermost.
 double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *items, UIBarButtonItemAppearance *plain,
                        UIBarButtonItemAppearance *done, double x, BOOL from_right, CGRect area);

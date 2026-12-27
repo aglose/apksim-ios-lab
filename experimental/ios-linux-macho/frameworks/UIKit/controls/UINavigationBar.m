@@ -1,7 +1,11 @@
 #import "Bars_Private.h"
+#import "TitleMenu_Private.h"
 
 @implementation UINavigationItem {
   NSArray<UIBarButtonItem *> *_left, *_right;
+  NSString *_subtitle;
+  UIBarButtonItem *_overflow;
+  NSArray<UIBarButtonItemGroup *> *_leadingItemGroups, *_centerItemGroups, *_trailingItemGroups;
 }
 - (instancetype)init { return [self initWithTitle:nil]; }
 - (instancetype)initWithTitle:(NSString *)title {
@@ -43,6 +47,33 @@
   _titleView = view;
   [self _apxChanged];
 }
+- (void)setSubtitle:(NSString *)subtitle {
+  if (subtitle == _subtitle || [subtitle isEqualToString:_subtitle]) return;
+  _subtitle = [subtitle copy];
+  [self _apxChanged];
+}
+- (NSString *)subtitle { return _attributedSubtitle ? _attributedSubtitle.string : _subtitle; }
+- (void)setSubtitleView:(UIView *)view {
+  if (view == _subtitleView) return;
+  [_subtitleView removeFromSuperview];
+  _subtitleView = view;
+  [self _apxChanged];
+}
+- (void)setLargeSubtitleView:(UIView *)view {
+  if (view == _largeSubtitleView) return;
+  [_largeSubtitleView removeFromSuperview];
+  _largeSubtitleView = view;
+  [self _apxChanged];
+}
+CHANGE(NSAttributedString *, setAttributedTitle, _attributedTitle)
+CHANGE(NSAttributedString *, setAttributedSubtitle, _attributedSubtitle)
+CHANGE(NSAttributedString *, setLargeAttributedSubtitle, _largeAttributedSubtitle)
+CHANGE(NSString *, setLargeTitle, _largeTitle)
+CHANGE(NSString *, setLargeSubtitle, _largeSubtitle)
+// Under the large title: what is said for there, or else the subtitle.
+- (UIView *)_apxLargeSubtitle { return _largeSubtitleView ?: _largeAttributedSubtitle || _largeSubtitle ? nil : _subtitleView; }
+- (id)_apxLargeSubtitleText { return _largeAttributedSubtitle ?: _largeSubtitle ?: _attributedSubtitle ?: _subtitle; }
+- (BOOL)_apxHasLargeSubtitle { return [self _apxLargeSubtitle] || [[self _apxLargeSubtitleText] length]; }
 CHANGE(NSString *, setPrompt, _prompt)
 CHANGE(UIBarButtonItem *, setBackBarButtonItem, _backBarButtonItem)
 CHANGE(NSString *, setBackButtonTitle, _backButtonTitle)
@@ -50,6 +81,93 @@ CHANGE(UIAction *, setBackAction, _backAction)
 CHANGE(UINavigationItemBackButtonDisplayMode, setBackButtonDisplayMode, _backButtonDisplayMode)
 CHANGE(BOOL, setLeftItemsSupplementBackButton, _leftItemsSupplementBackButton)
 CHANGE(UINavigationItemLargeTitleDisplayMode, setLargeTitleDisplayMode, _largeTitleDisplayMode)
+CHANGE(UINavigationItemStyle, setStyle, _style)
+CHANGE(UINavigationItemTitleAlignment, setTitleAlignment, _titleAlignment)
+CHANGE(UIDocumentProperties *, setDocumentProperties, _documentProperties)
+CHANGE(UIDeferredMenuElement *, setAdditionalOverflowItems, _additionalOverflowItems)
+- (void)setTitleMenuProvider:(UIMenu * (^)(NSArray<UIMenuElement *> *))provider {
+  _titleMenuProvider = [provider copy];
+  [self _apxChanged];
+}
+- (void)setRenameDelegate:(id<UINavigationItemRenameDelegate>)delegate {
+  _renameDelegate = delegate;
+  if (!delegate) [_bar _apxCancelRenamingOf:self];
+  [self _apxChanged];
+}
+- (BOOL)_apxHasTitleMenu { return _titleMenuProvider || _documentProperties || _renameDelegate; }
+// Documented: asked before the user is offered it.
+- (BOOL)_apxCanRename {
+  id<UINavigationItemRenameDelegate> d = _renameDelegate;
+  return d && (![d respondsToSelector:@selector(navigationItemShouldBeginRenaming:)] || [d navigationItemShouldBeginRenaming:self]);
+}
+#define GROUPS(setter, getter, ivar)                                                   \
+  -(void)setter : (NSArray<UIBarButtonItemGroup *> *)groups {                          \
+    for (UIBarButtonItemGroup *g in ivar)                                              \
+      if (![groups containsObject:g]) g->_bar = nil;                                   \
+    ivar = [groups copy];                                                              \
+    for (UIBarButtonItemGroup *g in ivar) g->_bar = self;                              \
+    [self _apxChanged];                                                                \
+  }                                                                                    \
+  -(NSArray<UIBarButtonItemGroup *> *)getter { return ivar ?: @[]; }
+GROUPS(setLeadingItemGroups, leadingItemGroups, _leadingItemGroups)
+GROUPS(setCenterItemGroups, centerItemGroups, _centerItemGroups)
+GROUPS(setTrailingItemGroups, trailingItemGroups, _trailingItemGroups)
+- (void)setPinnedTrailingGroup:(UIBarButtonItemGroup *)group {
+  _pinnedTrailingGroup->_bar = nil;
+  _pinnedTrailingGroup = group;
+  group->_bar = self;
+  [self _apxChanged];
+}
+- (void)setCustomizationIdentifier:(NSString *)identifier {
+  _customizationIdentifier = [identifier copy];
+  if (identifier) apx_gap("a user who changes which items are in a navigation bar");
+}
+static void add_groups(NSArray<UIBarButtonItemGroup *> *groups, NSMutableArray<UIBarButtonItem *> *to) {
+  for (UIBarButtonItemGroup *g in groups)
+    if (!g.hidden && !g->_isLeftOut) [to addObjectsFromArray:g.barButtonItems];
+}
+- (NSArray<UIBarButtonItem *> *)_apxLeading {
+  if (!_leadingItemGroups.count) return _left;
+  NSMutableArray *all = [NSMutableArray arrayWithArray:_left ?: @[]];
+  add_groups(_leadingItemGroups, all);
+  return all;
+}
+- (NSArray<UIBarButtonItem *> *)_apxCenter {
+  NSMutableArray *all = [NSMutableArray array];
+  add_groups(_centerItemGroups, all);
+  return all;
+}
+// What has no place in the bar, or is to be found there however the bar looks.
+- (NSArray<UIMenuElement *> *)_apxOverflow:(BOOL)center {
+  NSMutableArray *all = [NSMutableArray array];
+  for (UIBarButtonItemGroup *g in _centerItemGroups)
+    if (!g.hidden && (!center || g->_isLeftOut) && (!g->_isLeftOut || g.alwaysAvailable)) [all addObject:[g _apxElement]];
+  for (UIBarButtonItemGroup *g in [(_leadingItemGroups ?: @[]) arrayByAddingObjectsFromArray:_trailingItemGroups ?: @[]])
+    if (!g.hidden && g->_isLeftOut && g.alwaysAvailable) [all addObject:[g _apxElement]];
+  if (_additionalOverflowItems) [all addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[ _additionalOverflowItems ]]];
+  return all;
+}
+// From the edge inwards: the pinned group, the button of the overflow menu, the groups and the app's items.
+- (NSArray<UIBarButtonItem *> *)_apxTrailing:(BOOL)center {
+  NSArray *over = [self _apxOverflow:center];
+  if (!_trailingItemGroups.count && !_pinnedTrailingGroup && !over.count) return _overflow = nil, _right;
+  NSMutableArray *all = [NSMutableArray array], *some = [NSMutableArray array];
+  if (_pinnedTrailingGroup) add_groups(@[ _pinnedTrailingGroup ], all);
+  all = [all.reverseObjectEnumerator.allObjects mutableCopy];
+  if (over.count) {
+    if (!_overflow) {
+      _overflow = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"] menu:nil];
+      _overflow.accessibilityLabel = @"More";
+    }
+    _overflow.menu = [UIMenu menuWithChildren:over];
+    [all addObject:_overflow];
+  } else _overflow = nil;
+  add_groups(_trailingItemGroups, some);
+  [all addObjectsFromArray:some.reverseObjectEnumerator.allObjects];
+  [all addObjectsFromArray:_right ?: @[]];
+  return all;
+}
+- (id<UIPopoverPresentationControllerSourceItem>)overflowPresentationSource { return (id)_overflow; }
 CHANGE(UISearchController *, setSearchController, _searchController)
 CHANGE(UINavigationBarAppearance *, setStandardAppearance, _standardAppearance)
 CHANGE(UINavigationBarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
@@ -91,6 +209,9 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 }
 @end
 
+@interface NSObject (ApxRenaming)
+- (void)_apxNavigationItem:(UINavigationItem *)item isRenamedTo:(NSString *)title;
+@end
 @interface UINavigationBar () <ApxBar>
 @end
 
@@ -108,7 +229,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 @implementation UINavigationBar {
   NSMutableArray<UINavigationItem *> *_items;
   _UIBarBackground *_backdrop;
-  UILabel *_titleLabel, *_largeLabel, *_promptLabel;
+  UILabel *_titleLabel, *_largeLabel, *_promptLabel, *_subtitleLabel, *_largeSubtitleLabel;
   _UINavigationBarContentView *_content;
   double _side;  // the margin that the bar gave it
   UIView *_largeClip;
@@ -120,6 +241,10 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   double _large;
   NSMutableDictionary *_images;
   NSMutableSet<UIView *> *_placed;
+  UIButton *_titleButton;     // instead of the title when it opens a menu
+  UITextField *_renameField;  // instead of either while the user writes another one
+  UINavigationItem *_renamed;
+  __weak UIScrollEdgeEffect *_edge;
 }
 @dynamic tintColor;
 
@@ -212,6 +337,86 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   else [self popNavigationItemAnimated:YES];
 }
 
+// ---- The menu under the title, and another title ----
+
+- (UIResponder *)_apxFirstForCommands {
+  UIViewController *vc = self.superview._apxViewController;
+  return [vc isKindOfClass:[UINavigationController class]] ? ((UINavigationController *)vc).topViewController ?: vc : self;
+}
+- (void)_apxTitleTapped {
+  UINavigationItem *item = self.topItem;
+  UIResponder *first = [self _apxFirstForCommands];
+  // UNDOCUMENTED: which commands are suggested besides Rename: here those that the page or what is around it can carry out.
+  NSArray *all = @[ @[ @"Duplicate", @"plus.square.on.square", @"duplicate:" ], @[ @"Move", @"folder", @"move:" ], @[ @"Rename", @"pencil", @"rename:" ],
+                    @[ @"Export", @"square.and.arrow.up", @"export:" ], @[ @"Print", @"printer", @"print:" ] ];
+  NSMutableArray<UIMenuElement *> *suggested = [NSMutableArray array];
+  for (NSArray<NSString *> *one in all) {
+    UICommand *c = [UICommand commandWithTitle:apx_kit_string(one[0]) image:[UIImage systemImageNamed:one[1]] action:NSSelectorFromString(one[2]) propertyList:nil];
+    if ([first targetForAction:c.action withSender:c]) [suggested addObject:c];
+  }
+  if (!item.titleMenuProvider) [suggested filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(UICommand *c, NSDictionary *b) { return c.action == @selector(rename:); }]];
+  UIMenu *menu = item.titleMenuProvider ? item.titleMenuProvider(suggested) : [UIMenu menuWithChildren:suggested];
+  if (menu.children.count || item.documentProperties) apx_show_title_menu(menu, _titleButton, first, item.documentProperties);
+}
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+  return action == @selector(rename:) ? [self.topItem _apxCanRename] : [super canPerformAction:action withSender:sender];
+}
+- (void)rename:(id)sender {
+  UINavigationItem *item = self.topItem;
+  if (_renamed || ![item _apxCanRename]) return;
+  id<UINavigationItemRenameDelegate> d = item.renameDelegate;
+  NSString *title = item.title ?: @"";
+  NSRange chosen = NSMakeRange(0, title.length);
+  if ([d respondsToSelector:@selector(navigationItem:willBeginRenamingWithSuggestedTitle:selectedRange:)])
+    title = [d navigationItem:item willBeginRenamingWithSuggestedTitle:title selectedRange:&chosen] ?: @"";
+  if (chosen.location > title.length) chosen = NSMakeRange(title.length, 0);
+  chosen.length = MIN(chosen.length, title.length - chosen.location);
+  _renamed = item;
+  UITextField *f = _renameField = [[UITextField alloc] initWithFrame:CGRectZero];
+  f.borderStyle = UITextBorderStyleRoundedRect;
+  f.font = apx_title_font();
+  f.textAlignment = NSTextAlignmentCenter;
+  f.clearButtonMode = UITextFieldViewModeWhileEditing;
+  f.returnKeyType = UIReturnKeyDone;
+  f.accessibilityLabel = apx_kit_string(@"Rename");
+  f.text = title;
+  f.delegate = (id)self;
+  [f addTarget:self action:@selector(_apxRenaming:) forControlEvents:UIControlEventEditingChanged];
+  [self setNeedsLayout];
+  [self layoutIfNeeded];
+  [f becomeFirstResponder];
+  UITextPosition *from = [f positionFromPosition:f.beginningOfDocument offset:chosen.location];
+  f.selectedTextRange = [f textRangeFromPosition:from toPosition:[f positionFromPosition:from offset:chosen.length]];
+}
+- (void)_apxCancelRenamingOf:(UINavigationItem *)item {
+  if (!_renamed || _renamed != item) return;
+  UITextField *f = _renameField;
+  _renamed = nil, _renameField = nil;
+  [f resignFirstResponder];
+  [self setNeedsLayout];
+}
+// SwiftUI has the title follow what the user writes.
+- (void)_apxRenaming:(UITextField *)f {
+  id d = _renamed.renameDelegate;
+  if ([d respondsToSelector:@selector(_apxNavigationItem:isRenamedTo:)]) [d _apxNavigationItem:_renamed isRenamedTo:f.text ?: @""];
+}
+- (BOOL)textFieldShouldReturn:(UITextField *)f {
+  [f resignFirstResponder];
+  return NO;
+}
+- (BOOL)textFieldShouldEndEditing:(UITextField *)f {
+  id<UINavigationItemRenameDelegate> d = _renamed.renameDelegate;
+  return ![d respondsToSelector:@selector(navigationItem:shouldEndRenamingWithTitle:)] || [d navigationItem:_renamed shouldEndRenamingWithTitle:f.text ?: @""];
+}
+- (void)textFieldDidEndEditing:(UITextField *)f {
+  UINavigationItem *item = _renamed;
+  if (!item || f != _renameField) return;
+  [self _apxCancelRenamingOf:item];
+  // UNDOCUMENTED: the bar has the new title at once; a delegate that does not want it writes another one.
+  item.title = f.text ?: @"";
+  [item.renameDelegate navigationItem:item didEndRenamingWithTitle:f.text ?: @""];
+}
+
 // ---- Looks ----
 
 - (void)_apxChanged { [self _apxItemsChanged]; }
@@ -260,6 +465,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 - (UINavigationBarAppearance *)_apxAppearance {
   UINavigationItem *item = self.topItem;
   UINavigationBarAppearance *standard = item.standardAppearance ?: _standardAppearance, *a = standard;
+  if (_scrolled && !_barTintColor && !_images[@(UIBarMetricsDefault)]) standard = a = apx_edge_look(standard, _edge);
   if (!_scrolled) {
     a = item.scrollEdgeAppearance ?: _scrollEdgeAppearance;
     if (a) return a;
@@ -286,7 +492,11 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   NSInteger mode = UINavigationItemLargeTitleDisplayModeAlways;  // the first item's automatic mode shows it
   for (UINavigationItem *i in _items)
     if (i.largeTitleDisplayMode != UINavigationItemLargeTitleDisplayModeAutomatic) mode = i.largeTitleDisplayMode;
-  return mode == UINavigationItemLargeTitleDisplayModeNever ? 0 : 52;
+  return mode == UINavigationItemLargeTitleDisplayModeNever ? 0 : [self.topItem _apxHasLargeSubtitle] ? 74 : 52;
+}
+- (void)_apxSetEdge:(UIScrollEdgeEffect *)edge {
+  _edge = edge;
+  [self setNeedsLayout];
 }
 - (void)_apxSetScrolled:(BOOL)scrolled large:(double)height {
   if (scrolled == _scrolled && height == _large) return;
@@ -396,8 +606,12 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   if (rtl) margins = UIEdgeInsetsMake(margins.top, margins.right, margins.bottom, margins.left);
 
   NSMutableSet<UIView *> *now = [NSMutableSet set];
+  if (_renamed && _renamed != item) [self _apxCancelRenamingOf:_renamed];  // another page is on top
+  // Documented: on an iPad the title of a browser and of an editor is on the leading side, and what is in the center there is in a menu elsewhere.
+  BOOL wide = item.style != UINavigationItemStyleNavigator && self.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular;
+  BOOL leads = item.titleAlignment == UINavigationItemTitleAlignmentLeading || (wide && item.titleAlignment == UINavigationItemTitleAlignmentAutomatic);
   double left = CGRectGetMinX(area) + margins.left, right = CGRectGetMaxX(area) - margins.right;
-  NSArray<UIBarButtonItem *> *lefts = item.leftBarButtonItems, *rights = item.rightBarButtonItems;
+  NSArray<UIBarButtonItem *> *lefts = [item _apxLeading], *rights = [item _apxTrailing:wide];
   right = apx_place_items(self, _content, rights, look.buttonAppearance, look.doneButtonAppearance, right, YES, area);
   BOOL back = _items.count > 1 && !item.hidesBackButton && (!lefts.count || item.leftItemsSupplementBackButton);
   if (back) {
@@ -417,8 +631,14 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
 
   // The title is centred in the bar unless that would touch a button.
   BOOL inline_title = full <= 0 || large < 26;
-  UIView *title = item.titleView;
-  if (title) {
+  UIView *title = _renameField ?: item.titleView;
+  _titleButton.hidden = YES;
+  if (_renameField) {
+    double w = MAX(0, MIN(right - left - 16, 420)), x = leads ? left + 8 : MAX(left + 8, MIN(CGRectGetMidX(area) - w / 2, right - 8 - w));
+    title.frame = CGRectMake(apx_pixel(x), apx_pixel(CGRectGetMidY(area) - 17), w, 34);
+    if (title.superview != _content) [_content addSubview:title];
+    [now addObject:title];
+  } else if (title) {
     CGSize size = title.bounds.size;
     if ([title isKindOfClass:[UISearchBar class]]) {  // fills what the buttons leave
       size = CGSizeMake(right - left, title.intrinsicContentSize.height);
@@ -435,16 +655,70 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     title.alpha = inline_title ? 1 : 0;
   } else {
     [self _apxStyle:_titleLabel
-               text:item.title
+               text:item.attributedTitle ?: item.title
                font:apx_title_font()
          attributes:@[ _titleTextAttributes ?: @{}, look.titleTextAttributes ?: @{} ]];
     double w = MIN(_titleLabel.intrinsicContentSize.width, MAX(0, right - left - 12));
-    double x = MAX(left + 6, MIN(CGRectGetMidX(area) - w / 2, right - 6 - w)),
+    double x = leads ? left + 6 : MAX(left + 6, MIN(CGRectGetMidX(area) - w / 2, right - 6 - w)),
            h = _titleLabel.intrinsicContentSize.height;
-    _titleLabel.frame = CGRectMake(apx_pixel(x), apx_pixel(CGRectGetMidY(area) - h / 2 + _titleShift), w, h);
+    double middle = CGRectGetMidY(area) + _titleShift;
+    // The subtitle is right under it, and the two together are in the middle.
+    UIView *sub = inline_title ? item.subtitleView : nil;
+    if (!sub && inline_title && item.subtitle.length) {
+      if (!_subtitleLabel) {
+        _subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _subtitleLabel.textAlignment = NSTextAlignmentCenter;
+      }
+      [self _apxStyleSubtitle:_subtitleLabel text:item.attributedSubtitle ?: item.subtitle size:12];
+      sub = _subtitleLabel;
+    }
+    if (sub) {
+      CGSize s = [self _apxSizeOf:sub];
+      s = CGSizeMake(MIN(s.width, MAX(0, right - left - 12)), MIN(s.height, row / 2));
+      if (!item.title.length && !item.attributedTitle.length) h = 0;
+      middle -= s.height / 2;
+      double sx = leads ? left + 6 : MAX(left + 6, MIN(CGRectGetMidX(area) - s.width / 2, right - 6 - s.width));
+      sub.bounds = CGRectMake(0, 0, s.width, s.height);
+      sub.center = CGPointMake(apx_pixel(sx + s.width / 2), apx_pixel(middle + h / 2 + s.height / 2));
+      if (sub.superview != _content) [_content addSubview:sub];
+      [now addObject:sub];
+    }
+    _titleLabel.frame = CGRectMake(apx_pixel(x), apx_pixel(middle - h / 2), w, h);
     _titleLabel.alpha = inline_title ? 1 : 0;
+    // UNDOCUMENTED: a large title opens no menu; it is there when the title is in the row.
+    if ([item _apxHasTitleMenu] && inline_title && !_searching && h > 0) {
+      if (!_titleButton) {
+        _titleButton = [UIButton buttonWithType:UIButtonTypeCustom];
+        [_titleButton addTarget:self action:@selector(_apxTitleTapped) forControlEvents:UIControlEventTouchUpInside];
+        [_content addSubview:_titleButton];
+      }
+      NSMutableAttributedString *s = [_titleLabel.attributedText mutableCopy];
+      UIImage *mark = [[UIImage systemImageNamed:@"chevron.down.circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13]]
+          imageWithTintColor:UIColor.secondaryLabelColor];
+      NSTextAttachment *a = [NSTextAttachment textAttachmentWithImage:mark];
+      a.bounds = CGRectMake(0, -2, mark.size.width, mark.size.height);
+      double tail = mark.size.width + 6;
+      _titleButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+      [s appendAttributedString:[[NSAttributedString alloc] initWithString:@" "]];
+      [s appendAttributedString:[NSAttributedString attributedStringWithAttachment:a]];
+      if (![[_titleButton attributedTitleForState:UIControlStateNormal] isEqual:s]) [_titleButton setAttributedTitle:s forState:UIControlStateNormal];
+      _titleButton.accessibilityLabel = _titleLabel.text;
+      double bw = MIN(w + tail, MAX(0, right - left - 12)), bx = leads ? left + 6 : MAX(left + 6, MIN(CGRectGetMidX(area) - bw / 2, right - 6 - bw));
+      _titleButton.frame = CGRectMake(apx_pixel(bx), apx_pixel(middle - h / 2), bw, h);
+      _titleButton.hidden = NO;
+      if (rtl) _titleButton.center = CGPointMake(b.size.width - _titleButton.center.x, _titleButton.center.y);
+      w = bw, x = bx;
+    }
+    if (leads) left = x + w + 6;
   }
-  _titleLabel.hidden = title != nil || !item.title.length || !inline_title;
+  NSArray<UIBarButtonItem *> *center = wide ? [item _apxCenter] : nil;
+  if (center.count) {
+    double w = apx_place_items(self, _content, center, look.buttonAppearance, look.doneButtonAppearance, 0, NO, area);
+    double x = leads || title == nil ? MAX(left + 8, MIN(CGRectGetMidX(area) - w / 2, right - 8 - w)) : left + 8;
+    apx_place_items(self, _content, center, look.buttonAppearance, look.doneButtonAppearance, x, NO, area);
+    for (UIBarButtonItem *i in center) if (i.view) [now addObject:i.view];
+  }
+  _titleLabel.hidden = title != nil || (_titleButton && !_titleButton.hidden) || (!item.title.length && !item.attributedTitle.length) || !inline_title;
 
   if (full > 0 && !_largeLabel) {
     _largeClip = [[_UINavigationBarLargeTitleView alloc] initWithFrame:CGRectZero];
@@ -456,14 +730,28 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     [self insertSubview:_largeClip belowSubview:_content];
   }
   if (_largeLabel) {
-    [self _apxStyle:_largeLabel text:item.title font:[UIFont systemFontOfSize:34 weight:UIFontWeightBold]
+    [self _apxStyle:_largeLabel text:item.largeTitle ?: item.attributedTitle ?: item.title font:[UIFont systemFontOfSize:34 weight:UIFontWeightBold]
          attributes:@[ _largeTitleTextAttributes ?: @{}, look.largeTitleTextAttributes ?: @{} ]];
     double top = CGRectGetMaxY(area);
     // A navigation controller's bar is taller than row and title where a search field stands under them.
     _largeClip.frame = CGRectMake(0, top, b.size.width, _large >= 0 ? _large : MAX(0, b.size.height - top));
+    double more = full > 52 ? full - 52 : 0;
+    UIView *sub = more ? [item _apxLargeSubtitle] : nil;
+    if (more && !sub) {
+      if (!_largeSubtitleLabel) _largeSubtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+      [self _apxStyleSubtitle:_largeSubtitleLabel text:[item _apxLargeSubtitleText] size:15];
+      sub = _largeSubtitleLabel;
+    }
+    for (UIView *v in [_largeClip.subviews copy]) if (v != _largeLabel && v != sub) [v removeFromSuperview];
+    if (sub && !(sub == item.subtitleView && inline_title)) {
+      if (sub.superview != _largeClip) [_largeClip addSubview:sub];
+      CGSize s = [self _apxSizeOf:sub];
+      s.width = MIN(s.width, b.size.width - safe.left - safe.right - 2 * side);
+      sub.frame = CGRectMake(rtl ? b.size.width - safe.left - side - s.width : safe.left + side, _largeClip.bounds.size.height - 8 - more + 2, s.width, more);
+    }
     _largeLabel.frame =
-        CGRectMake(safe.left + side, _largeClip.bounds.size.height - 49, b.size.width - safe.left - safe.right - 2 * side, 41);
-    _largeClip.hidden = full <= 0 || large < 26 || !item.title.length;
+        CGRectMake(safe.left + side, _largeClip.bounds.size.height - 49 - more, b.size.width - safe.left - safe.right - 2 * side, 41);
+    _largeClip.hidden = full <= 0 || large < 26 || !(item.title.length || item.largeTitle.length);
   }
   if (rtl) {
     for (UIView *view in now) view.center = CGPointMake(b.size.width - view.center.x, view.center.y);
@@ -482,15 +770,32 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
   NSString *title = self.topItem.title;
   return title.length ? [title sizeWithAttributes:@{NSFontAttributeName : apx_title_font()}].width : 0;
 }
+- (CGSize)_apxSizeOf:(UIView *)view {
+  if (view.translatesAutoresizingMaskIntoConstraints) {
+    CGSize s = [view sizeThatFits:CGSizeMake(self.bounds.size.width, CGFLOAT_MAX)];
+    if (s.width > 0) return s;
+  }
+  CGSize fit = [view systemLayoutSizeFittingSize:UILayoutFittingCompressedSize], own = view.intrinsicContentSize;
+  return CGSizeMake(MAX(fit.width, own.width), MAX(fit.height, own.height));
+}
+// UNDOCUMENTED: the sizes and the colour of a subtitle.
+- (void)_apxStyleSubtitle:(UILabel *)label text:(id)text size:(double)size {
+  [self _apxStyle:label text:text font:[UIFont systemFontOfSize:size] attributes:@[ @{NSForegroundColorAttributeName : _barStyle == UIBarStyleDefault ? UIColor.secondaryLabelColor : UIColor.lightTextColor} ]];
+}
 - (void)_apxStyle:(UILabel *)label
-             text:(NSString *)text
+             text:(id)text
              font:(UIFont *)font
        attributes:(NSArray<NSDictionary *> *)more {
   NSMutableDictionary *a = [NSMutableDictionary dictionary];
   a[NSFontAttributeName] = font;
   a[NSForegroundColorAttributeName] = _barStyle == UIBarStyleDefault ? UIColor.labelColor : UIColor.whiteColor;
   for (NSDictionary *d in more) [a addEntriesFromDictionary:d];
-  NSAttributedString *s = [[NSAttributedString alloc] initWithString:text ?: @"" attributes:a];
+  NSAttributedString *s;
+  if ([text isKindOfClass:[NSAttributedString class]]) {  // its own attributes over the bar's
+    NSMutableAttributedString *m = [[NSMutableAttributedString alloc] initWithString:[text string] attributes:a];
+    [text enumerateAttributesInRange:NSMakeRange(0, [text length]) options:0 usingBlock:^(NSDictionary *own, NSRange r, BOOL *stop) { [m addAttributes:own range:r]; }];
+    s = m;
+  } else s = [[NSAttributedString alloc] initWithString:text ?: @"" attributes:a];
   if (![label.attributedText isEqual:s]) label.attributedText = s;
 }
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {

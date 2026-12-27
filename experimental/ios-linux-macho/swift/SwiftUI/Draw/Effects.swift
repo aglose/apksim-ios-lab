@@ -196,11 +196,12 @@ struct _ApxTransformEffect: ViewModifier {
   @inlinable public init(radius: CGFloat, isOpaque: Bool) { self.radius = radius; self.isOpaque = isOpaque }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEffect.make(m, c, old, cx) { w, m in
-      if m.isOpaque { _apxGap("blur(radius:opaque: true): its edges are not opaque") }
-      w.fade(0, to: [Double(m.radius)]) { w.ui.layer.filters = $0[0] > 0 ? [[1, $0[0]]] : nil }
+      w.fade(0, to: [Double(m.radius)]) { w.ui.layer.filters = $0[0] > 0 ? [_apxBlur($0[0], m.isOpaque)] : nil }
     }
   }
 }
+/// UNDOCUMENTED: an opaque one has no transparent pixel within the view: what it has there of a color is seen in full.
+func _apxBlur(_ radius: Double, _ isOpaque: Bool) -> [NSNumber] { isOpaque ? [1, NSNumber(value: radius), 1] : [1, NSNumber(value: radius)] }
 /// Rows of red, green, blue and alpha: what of each of them, and what is added, makes the new one.
 struct _ApxColorMatrix {
   var m: [Double]
@@ -309,7 +310,7 @@ extension BlendMode {
     case .destinationOver: return "destOver"
     case .destinationOut: return "destOut"
     case .plusLighter: return "plusL"
-    case .plusDarker: _apxGap("blendMode(.plusDarker): a color burn stands for it"); return "plusD"
+    case .plusDarker: return "plusD"
     default: return "\(self)BlendMode"
     }
   }

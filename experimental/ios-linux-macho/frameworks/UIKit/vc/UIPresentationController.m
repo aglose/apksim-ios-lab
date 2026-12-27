@@ -202,8 +202,21 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
   }
   return smallest ?: [UISheetPresentationControllerDetent largeDetent];
 }
+// In a window that is wide and high a sheet stands in the middle, and its detents do not count. UNDOCUMENTED: how large it is when nobody says so.
+- (BOOL)_apxIsCard {
+  UITraitCollection *t = _container.traitCollection;
+  return t.horizontalSizeClass == UIUserInterfaceSizeClassRegular && t.verticalSizeClass == UIUserInterfaceSizeClassRegular;
+}
 - (CGRect)frameOfPresentedViewInContainerView {
   CGRect b = _container.bounds;
+  if (self._apxIsCard) {
+    CGSize want = self.presentedViewController.preferredContentSize, most = CGSizeMake(b.size.width, b.size.height - 2 * [self _apxTop]);
+    if (want.width <= 0 || want.height <= 0)
+      want = self.presentedViewController.modalPresentationStyle == UIModalPresentationFormSheet ? CGSizeMake(540, 620) : CGSizeMake(704, most.height);
+    want = CGSizeMake(MIN(want.width, most.width), MIN(want.height, most.height));
+    double free = b.size.height - (self.presentedViewController.presentedViewController ? 0 : apx_keyboard_overlap(_container));
+    return CGRectMake(round((b.size.width - want.width) / 2), round(MAX([self _apxTop], (free - want.height) / 2)), want.width, want.height);
+  }
   if (b.size.width > b.size.height && !_prefersEdgeAttachedInCompactHeight)
     return b;  // full screen when height is compact
   double h = [self _apxHeightOf:[self _apxDetent]];
@@ -230,7 +243,7 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     UIView *view = self.presentedView;
     view.layer.cornerRadius =
         _preferredCornerRadius == UISheetPresentationControllerAutomaticDimension ? 10 : _preferredCornerRadius;
-    view.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    view.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | (self._apxIsCard ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
     view.clipsToBounds = YES;
     [self _apxShowGrabber];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxKeyboardMoved:)
@@ -679,6 +692,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
                                              sourceController:source];
   if (t.animator && [d respondsToSelector:@selector(interactionControllerForPresentation:)])
     t.interactor = [d interactionControllerForPresentation:t.animator];
+  if (!t.animator && animated && ![pc isKindOfClass:[UIPopoverPresentationController class]]) t.animator = apx_vc_preferred_animator(vc, source ?: presenter, YES);
 
   [pc presentationTransitionWillBegin];
   if (removes) apx_vc_begin(presenter, NO, animated);
@@ -768,6 +782,10 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
     t.animator = [d animationControllerForDismissedController:top];
   if (t.animator && [d respondsToSelector:@selector(interactionControllerForDismissal:)])
     t.interactor = [d interactionControllerForDismissal:t.animator];
+  if (!t.animator && animated && ![top_pc isKindOfClass:[UIPopoverPresentationController class]]) {
+    t.animator = apx_vc_preferred_animator(top, presenter, NO);
+    t.interactor = apx_vc_preferred_hand(top);
+  }
 
   [top_pc dismissalTransitionWillBegin];
   if (top_pc != pc) [pc dismissalTransitionWillBegin];

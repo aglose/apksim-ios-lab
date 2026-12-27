@@ -80,8 +80,6 @@ extension State where Value: ExpressibleByNilLiteral {  }
 public struct _SizeFittingRoot: _VariadicView_ViewRoot { public typealias Body = Never; var axes: Axis.Set = [] }
 /// Asked by a `GeometryProxy`: who makes one knows where it is.
 open class _ApxGeometry { public init() {}; open var size: CGSize { .zero }; open var safeAreaInsets: EdgeInsets { EdgeInsets() }; open func frame(in space: CoordinateSpace) -> CGRect { CGRect(origin: .zero, size: size) } }
-public struct ArrangementView<Primary: View, Secondary: View>: View { public typealias Body = Never; var primary: Primary, secondary: Secondary }
-public struct SplitArrangementViewStyle: ArrangementViewStyle { public init() {} }
 public struct ReservedRegion {
     public let id: ID, kind: Kind, frame: CGRect, margins: EdgeInsets, isActive: Bool
     public struct Kind: _ApxTokened, Hashable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }

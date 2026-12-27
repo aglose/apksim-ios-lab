@@ -2,6 +2,7 @@
 // name when a view has a shader (swift/SwiftUI/Draw/Shader.swift), and describes the effect in a dictionary:
 //   library: the path of a compiled library, or its bytes; name: of the function; kind: 0 a style, 1 colours, 2 a distortion, 3 a layer;
 //   reach: {width, height} of maxSampleOffset;
+//   dithers: whether noise hides the steps of 1/255 between colours;
 //   arguments: an array each for numbers; "box"; {data, count} for a pointer and its count; a CGImage for a texture.
 // What the functions take in front of those is in the documentation of these methods; that a function sees a layer as its texture and five float2 is
 // learnt from what Xcode compiles (gpu_air.c).
@@ -19,6 +20,7 @@ typedef struct { enum { NUMBER, WIDE, X, Y, RED, GREEN, BLUE, ALPHA } what; floa
   int _kind;
   CGSize _reach;
   NSArray *_arguments;
+  BOOL _dithers;
 }
 static ApxFunction *function_of(id library, NSString *name) {
   static NSMutableDictionary<id, id> *libraries, *functions;  // NSNull: it cannot be had, which was said
@@ -51,6 +53,7 @@ static BOOL is_image(id a) { return CFGetTypeID((__bridge CFTypeRef)a) == CGImag
   e->_kind = [d[@"kind"] intValue];
   e->_reach = CGSizeMake([d[@"reach"][0] doubleValue], [d[@"reach"][1] doubleValue]);
   e->_arguments = d[@"arguments"];
+  e->_dithers = [d[@"dithers"] boolValue] && e->_kind != DISTORTION;
   e->_function = function_of(d[@"library"], d[@"name"]);
   if (!e->_function) return nil;
   int have = e->_kind == COLOR ? 6 : e->_kind == LAYER ? 13 : 2, results = 0;
@@ -67,7 +70,7 @@ static BOOL is_image(id a) { return CFGetTypeID((__bridge CFTypeRef)a) == CGImag
 - (BOOL)isEqual:(id)o {
   if (![o isKindOfClass:ApxShaderEffect.class]) return NO;
   ApxShaderEffect *e = o;
-  return e->_function == _function && e->_kind == _kind && CGSizeEqualToSize(e->_reach, _reach) && [e->_arguments isEqual:_arguments];
+  return e->_function == _function && e->_kind == _kind && e->_dithers == _dithers && CGSizeEqualToSize(e->_reach, _reach) && [e->_arguments isEqual:_arguments];
 }
 - (NSUInteger)hash { return _function.hash; }
 
@@ -79,6 +82,7 @@ typedef struct {
   uint32_t *to;
   CGAffineTransform back, there;
   const GxTexture *source;
+  bool dithers;
   int y;                                   // the first row of this piece
   float out[4][256];
   uint32_t shown;                          // how many of the four are there
@@ -97,6 +101,14 @@ static void fill(void *context, int n, GxClass cls, uint32_t *column, uint64_t *
   }
 }
 static uint32_t byte(float v, float most) { return v > 0 ? (uint32_t)lrintf((v < most ? v : most) * 255) : 0; }
+// Rounded up at as many of the places around as the value is above a step: an ordered 8 by 8 dither. The four colours of a pixel have the same
+// threshold, so that none gets above its alpha.
+static uint32_t dithered(float v, float most, int x, int y) {
+  int at = 0;
+  for (int k = 0, a = x ^ y; k < 3; k++) at = at << 2 | (a >> k & 1) << 1 | (y >> k & 1);
+  float w = (v < most ? v : most) * 255;
+  return v > 0 ? (uint32_t)fminf(255, floorf(w + ((float)at + 0.5f) / 64)) : 0;
+}
 static void take(void *context, int n, GxClass cls, uint32_t *column, uint64_t *wide, int from, int count) {
   Piece *p = context;
   int last = p->kind == DISTORTION ? 1 : 3;
@@ -117,7 +129,10 @@ static void take(void *context, int n, GxClass cls, uint32_t *column, uint64_t *
     }
     // More colour than there is alpha, which adds light on a device, is not kept by a picture of these pixels.
     float a = c.f[3] > 0 ? c.f[3] < 1 ? c.f[3] : 1 : 0;
-    *to = byte(a, 1) << 24 | byte(c.f[0], a) << 16 | byte(c.f[1], a) << 8 | byte(c.f[2], a);
+    if (p->dithers) {
+      int x = p->x0 + at % p->columns, y = p->y + at / p->columns;
+      *to = dithered(a, 1, x, y) << 24 | dithered(c.f[0], a, x, y) << 16 | dithered(c.f[1], a, x, y) << 8 | dithered(c.f[2], a, x, y);
+    } else *to = byte(a, 1) << 24 | byte(c.f[0], a) << 16 | byte(c.f[1], a) << 8 | byte(c.f[2], a);
   }
 }
 - (void)_apxFilter:(uint32_t *)pixels width:(int)w height:(int)h row:(size_t)row matrix:(CGAffineTransform)m bounds:(CGRect)bounds {
@@ -192,11 +207,12 @@ static void take(void *context, int n, GxClass cls, uint32_t *column, uint64_t *
   CGAffineTransform back = CGAffineTransformInvert(m);
   const GxProgram *program = _function->_program;
   const GxTexture *texture = &source;
+  bool dithers = _dithers;
   __block const char *failed = NULL;
   dispatch_apply((size_t)pieces, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t k) {
     int y = y0 + (int)k * 16, rows = MIN(16, y1 - y);
     Piece *p = malloc(sizeof *p);
-    *p = (Piece){.given = g, .ngiven = ngiven, .kind = kind, .width = w, .height = h, .x0 = x0, .columns = x1 - x0, .row = row, .from = copy, .from_row = fw, .to = pixels, .back = back, .there = m, .source = texture, .y = y};
+    *p = (Piece){.given = g, .ngiven = ngiven, .kind = kind, .width = w, .height = h, .x0 = x0, .columns = x1 - x0, .row = row, .from = copy, .from_row = fw, .to = pixels, .back = back, .there = m, .source = texture, .dithers = dithers, .y = y};
     const char *why = apxa_call(program, (x1 - x0) * rows, fill, take, p);
     if (why) failed = why;
     free(p);

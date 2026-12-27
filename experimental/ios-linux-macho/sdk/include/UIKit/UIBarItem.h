@@ -7,6 +7,7 @@
 #import <UIKit/UIBarCommon.h>
 #import <UIKit/UIMenu.h>
 NS_ASSUME_NONNULL_BEGIN
+@class UIBarButtonItemGroup;
 @class UITabBarAppearance;
 NS_SWIFT_UI_ACTOR
 @interface UIBarItem : NSObject <NSCoding>
@@ -65,6 +66,13 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, nullable) UIMenu *menu;
 @property (nonatomic, getter=isSelected) BOOL selected;
 @property (nonatomic, getter=isHidden) BOOL hidden;
+@property (nonatomic, copy, nullable) UIMenuElement *menuRepresentation;
+- (UIBarButtonItemGroup *)creatingFixedGroup;
+- (UIBarButtonItemGroup *)creatingMovableGroupWithCustomizationIdentifier:(NSString *)customizationIdentifier
+    NS_SWIFT_NAME(creatingMovableGroup(customizationIdentifier:));
+- (UIBarButtonItemGroup *)creatingOptionalGroupWithCustomizationIdentifier:(NSString *)customizationIdentifier
+                                                    inDefaultCustomization:(BOOL)inDefaultCustomization
+    NS_SWIFT_NAME(creatingOptionalGroup(customizationIdentifier:isInDefaultCustomization:));
 @property(nonatomic, strong, nullable) UIColor *tintColor;
 - (void)setBackgroundImage:(nullable UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
 - (nullable UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)barMetrics;
@@ -86,6 +94,19 @@ NS_SWIFT_UI_ACTOR
 @interface UIBarButtonItemGroup : NSObject
 @property (nonatomic, readwrite, copy) NSArray<UIBarButtonItem *> *barButtonItems;
 @property(nonatomic, readwrite, strong, nullable) UIBarButtonItem *representativeItem;
+@property (nonatomic, readonly, getter=isDisplayingRepresentativeItem) BOOL displayingRepresentativeItem;
+@property (nonatomic) BOOL alwaysAvailable;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+@property (nonatomic, copy, nullable) UIMenuElement *menuRepresentation;
++ (UIBarButtonItemGroup *)fixedGroupWithRepresentativeItem:(nullable UIBarButtonItem *)representativeItem
+                                                     items:(NSArray<UIBarButtonItem *> *)items NS_REFINED_FOR_SWIFT;
++ (UIBarButtonItemGroup *)movableGroupWithCustomizationIdentifier:(NSString *)customizationIdentifier
+                                               representativeItem:(nullable UIBarButtonItem *)representativeItem
+                                                            items:(NSArray<UIBarButtonItem *> *)items NS_REFINED_FOR_SWIFT;
++ (UIBarButtonItemGroup *)optionalGroupWithCustomizationIdentifier:(NSString *)customizationIdentifier
+                                            inDefaultCustomization:(BOOL)inDefaultCustomization
+                                                representativeItem:(nullable UIBarButtonItem *)representativeItem
+                                                             items:(NSArray<UIBarButtonItem *> *)items NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithBarButtonItems:(NSArray<UIBarButtonItem *> *)barButtonItems
                     representativeItem:(nullable UIBarButtonItem *)representativeItem;
 @end

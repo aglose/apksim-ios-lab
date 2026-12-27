@@ -3,6 +3,7 @@
 @interface UIToolbar () <ApxBar>
 @end
 @implementation UIToolbar {
+  __weak UIScrollEdgeEffect *_edge;
   NSArray<UIBarButtonItem *> *_all;
   _UIBarBackground *_backdrop;
   UIImage *_background, *_shadow;
@@ -69,6 +70,10 @@ CHANGE(UIToolbarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
   [self setNeedsLayout];
 }
 - (UIImage *)shadowImageForToolbarPosition:(UIBarPosition)position { return _shadow; }
+- (void)_apxSetEdge:(UIScrollEdgeEffect *)edge {
+  _edge = edge;
+  [self setNeedsLayout];
+}
 - (CGSize)sizeThatFits:(CGSize)size {
   return CGSizeMake(size.width > 0 && size.width < 1e6 ? size.width : self.superview.bounds.size.width, 44);
 }
@@ -78,7 +83,7 @@ CHANGE(UIToolbarAppearance *, setScrollEdgeAppearance, _scrollEdgeAppearance)
   [super layoutSubviews];
   CGRect b = self.bounds;
   UIEdgeInsets safe = self.safeAreaInsets;
-  UIToolbarAppearance *look = _standardAppearance;
+  UIToolbarAppearance *look = _barTintColor || _background ? _standardAppearance : (id)apx_edge_look(_standardAppearance, _edge);
   if (_barTintColor || _background || _shadow || _barStyle != UIBarStyleDefault) {
     look = [look copy];
     if (_barStyle != UIBarStyleDefault) look.backgroundEffect = nil, look.backgroundColor = UIColor.blackColor;

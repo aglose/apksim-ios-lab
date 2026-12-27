@@ -10,7 +10,7 @@
 @interface UIButton (ApxMenu)
 - (void)_apxShowMenu;
 @end
-void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *action));
+void apx_show_menu_ordered(UIMenu *menu, UIView *source, NSInteger order, void (^chosen)(UIAction *action));
 
 typedef NS_ENUM(NSInteger, Slot) {
   SlotTitle,
@@ -652,7 +652,7 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
   __weak UIButton *weak = self;
   UIMenu *menu = _menu;
   BOOL single = _changesSelectionAsPrimaryAction || menu.options & UIMenuOptionsSingleSelection;
-  apx_show_menu(menu, self, ^(UIAction *action) {
+  apx_show_menu_ordered(menu, self, _preferredMenuElementOrder, ^(UIAction *action) {
     UIButton *button = weak;
     if (!button || !single) return;
     for (UIMenuElement *e in menu.children)

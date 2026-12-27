@@ -8,7 +8,7 @@ import UIKit
 
 @frozen public struct Font: Hashable, @unchecked Sendable {                      // LAYOUT: probed
   /// What is known of a font when it is shown.
-  struct Look: Hashable { var size: CGFloat, weight: Weight = .regular, italic = false, design = Design.default, name: String? = nil, monospacedDigits = false, style: TextStyle? = nil, native: NSObject? = nil, width: Width? = nil, isFixed = false, monospaced = false, caps: Caps? = nil, factor: CGFloat = 1 }
+  struct Look: Hashable { var size: CGFloat, weight: Weight = .regular, italic = false, design = Design.default, name: String? = nil, monospacedDigits = false, style: TextStyle? = nil, native: NSObject? = nil, width: Width? = nil, isFixed = false, monospaced = false, caps: Caps? = nil, factor: CGFloat = 1, leading: CGFloat = 0 }
   enum Caps { case small, lowercase, uppercase }
   indirect enum Kind: Hashable {
     case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), custom(String, CGFloat, TextStyle?), native(NSObject)
@@ -95,8 +95,8 @@ import UIKit
     case .monospacedDigits(let k): l = look(k); l.monospacedDigits = true
     case .monospaced(let k, let on): l = look(k); l.monospaced = on
     case .width(let k, let w): l = look(k); l.width = w
-    case .leading(let k, let s): l = look(k); if s != .standard { _apxGap("Font.leading: the lines are as far apart as ever") }
-    case .caps(let k, let c): l = look(k); l.caps = c; if c != nil { _apxGap("small capitals: the letters are as ever") }
+    case .leading(let k, let s): l = look(k); l.leading = s == .tight ? -2 : s == .loose ? 2 : 0     // two points for a phone, by the Human Interface Guidelines
+    case .caps(let k, let c): l = look(k); l.caps = c
     case .sized(let k, let s): l = look(k); l.size = s; l.style = nil; l.isFixed = true; l.factor = 1
     case .scaled(let k, let f): l = look(k); l.factor *= f
     }

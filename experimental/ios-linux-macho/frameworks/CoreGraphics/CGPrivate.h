@@ -52,6 +52,11 @@ void ApxCGContextGetTextMode(CGContextRef c, bool *fill, bool *stroke);
 void ApxBlurA8(cairo_surface_t *surface, double sigma);
 // The same of an ARGB32 surface.
 void ApxBlurColors(cairo_surface_t *surface, double sigma);
+// Paints source, in the user space of cr, within the clip as kCGBlendModePlusDarker does, which cairo has no operator for. mask: NULL, or its alpha
+// at (x, y) in cairo's device pixels. false: what cr draws on has no pixels to read.
+bool ApxPaintDarker(cairo_t *cr, cairo_pattern_t *source, double alpha, cairo_surface_t *mask, double x, double y);
+// What a context has so far, also one that is no bitmap for an app, as that of a layer. NULL: there are no pixels.
+CGImageRef ApxCGContextCreatePicture(CGContextRef c);
 // CoreAnimation's and UIBezierPath's rounded rectangle, radii clamped to half the size.
 void ApxCairoAddRoundedRect(cairo_t *cr, CGRect rect, CGFloat radius);
 #ifdef __cplusplus

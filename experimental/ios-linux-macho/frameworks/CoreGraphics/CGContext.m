@@ -436,7 +436,6 @@ static int cairo_op(CGBlendMode m) {
                                 CAIRO_OPERATOR_DEST_IN,     CAIRO_OPERATOR_DEST_OUT,
                                 CAIRO_OPERATOR_DEST_ATOP,   CAIRO_OPERATOR_XOR,
                                 CAIRO_OPERATOR_COLOR_BURN,  CAIRO_OPERATOR_ADD};
-  if (m == kCGBlendModePlusDarker) apx_gap("kCGBlendModePlusDarker: drawn as colour burn");
   return m >= 0 && m < (int)sizeof ops ? ops[m] : CAIRO_OPERATOR_OVER;
 }
 // Operators that in cairo also change what the shape does not cover; Core Graphics changes only what it covers.
@@ -553,6 +552,77 @@ static void device_clip(cairo_t *cr, int out[4]) {
   out[2] = (int)fmin(ceil(x1), 32000), out[3] = (int)fmin(ceil(y1), 32000);
 }
 
+// R = MAX(0, 1 - ((1 - D) + (1 - S))), as the documentation has it, for colours that are multiplied by their alpha, which adds up.
+bool ApxPaintDarker(cairo_t *cr, cairo_pattern_t *source, double alpha, cairo_surface_t *mask, double x, double y) {
+  cairo_surface_t *under = cairo_get_group_target(cr);
+  if (cairo_surface_get_type(under) != CAIRO_SURFACE_TYPE_IMAGE) {
+    apx_gap("kCGBlendModePlusDarker where there are no pixels to darken, as in a PDF: drawn as colour burn");
+    return false;
+  }
+  int clip[4];
+  device_clip(cr, clip);
+  int w = clip[2] - clip[0], h = clip[3] - clip[1];
+  if (w < 1 || h < 1) return true;
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), *d = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cairo_matrix_t m;
+  cairo_get_matrix(cr, &m);
+  m.x0 -= clip[0], m.y0 -= clip[1];
+  cairo_t *t = cairo_create(s);
+  cairo_set_matrix(t, &m);
+  cairo_set_source(t, source);
+  cairo_paint_with_alpha(t, alpha);
+  cairo_destroy(t);
+  t = cairo_create(d);
+  cairo_set_source_surface(t, under, -clip[0], -clip[1]);
+  cairo_paint(t);
+  cairo_destroy(t);
+  cairo_surface_flush(s), cairo_surface_flush(d);
+  int row = cairo_image_surface_get_stride(s);
+  for (int j = 0; j < h; j++) {
+    const uint32_t *a = (const uint32_t *)(void *)(cairo_image_surface_get_data(s) + (size_t)j * row);
+    uint32_t *b = (uint32_t *)(void *)(cairo_image_surface_get_data(d) + (size_t)j * row);
+    for (int i = 0; i < w; i++) {
+      if (!a[i]) continue;
+      int sa = a[i] >> 24, da = b[i] >> 24, all = sa + da < 255 ? sa + da : 255;
+      uint32_t made = (uint32_t)all << 24;
+      for (int k = 0; k < 24; k += 8) {
+        int v = all - (sa - (int)(a[i] >> k & 255)) - (da - (int)(b[i] >> k & 255));
+        if (v > 0) made |= (uint32_t)(v < all ? v : all) << k;
+      }
+      b[i] = made;
+    }
+  }
+  cairo_surface_mark_dirty(d);
+  cairo_save(cr);
+  cairo_identity_matrix(cr);
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  cairo_set_source_surface(cr, d, clip[0], clip[1]);
+  cairo_new_path(cr);
+  cairo_rectangle(cr, clip[0], clip[1], w, h);
+  cairo_clip(cr);
+  if (mask) cairo_mask_surface(cr, mask, x, y); else cairo_paint(cr);
+  cairo_restore(cr);
+  cairo_surface_destroy(s), cairo_surface_destroy(d);
+  return true;
+}
+
+// The same of one colour in the shape of a mask.
+static bool paint_darker_shape(cairo_t *cr, cairo_pattern_t *color, cairo_surface_t *shape, double x, double y) {
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(shape), cairo_image_surface_get_height(shape));
+  cairo_t *t = cairo_create(s);
+  cairo_set_source(t, color);
+  cairo_mask_surface(t, shape, 0, 0);
+  cairo_destroy(t);
+  cairo_pattern_t *p = cairo_pattern_create_for_surface(s);
+  cairo_matrix_t m;
+  cairo_matrix_init_translate(&m, -x, -y);
+  cairo_pattern_set_matrix(p, &m);
+  bool done = ApxPaintDarker(cr, p, 1, NULL, 0, 0);
+  cairo_pattern_destroy(p);
+  cairo_surface_destroy(s);
+  return done;
+}
+
 // Runs fn, which paints with cr's current operator, with the state's shadow, mask and blend mode. dirty: what it can
 // touch, in user space (null = anything). bounded: fn leaves pixels outside its shape alone whatever the operator is.
 static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *ctx) {
@@ -560,12 +630,13 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
   cairo_t *cr = c->cr;
   if (c->copies) ApxBitmapLoad(c);
   int op = cairo_op(g->blend);
+  bool darker = g->blend == kCGBlendModePlusDarker;
   CGFloat shade[4] = {0};
   if (g->shadow) ApxCGColorGetRGBA((CGColorRef)g->shadow, shade);
   cairo_save(cr);
   cairo_set_antialias(cr, g->noAntialias ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT);
   bool shadowed = g->shadow && shade[3] > 0;
-  if (!shadowed && !g->mask && (bounded || !unbounded(op))) {
+  if (!shadowed && !g->mask && !darker && (bounded || !unbounded(op))) {
     cairo_set_operator(cr, op);
     fn(c, cr, ctx);
   } else {
@@ -632,7 +703,10 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
           cairo_rectangle(cr, area[0] - spread + dx, area[1] - spread + dy, pw, ph);
           cairo_clip(cr);
         }
-        cairo_mask_surface(cr, blur, area[0] - spread + dx, area[1] - spread + dy);
+        cairo_pattern_t *full = darker ? cairo_pattern_reference(cairo_get_source(cr)) : NULL;
+        if (!full || !paint_darker_shape(cr, full, blur, area[0] - spread + dx, area[1] - spread + dy))
+          cairo_mask_surface(cr, blur, area[0] - spread + dx, area[1] - spread + dy);
+        if (full) cairo_pattern_destroy(full);
         cairo_surface_destroy(blur);
       }
       cairo_set_operator(cr, op);
@@ -643,7 +717,9 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
         cairo_rectangle(cr, area[0], area[1], w, h);
         cairo_clip(cr);
       }
-      if (g->mask) cairo_mask_surface(cr, g->mask, g->maskX, g->maskY); else cairo_paint(cr);
+      if (darker && ApxPaintDarker(cr, cairo_get_source(cr), 1, g->mask, g->maskX, g->maskY)) {}
+      else if (g->mask) cairo_mask_surface(cr, g->mask, g->maskX, g->maskY);
+      else cairo_paint(cr);
       cairo_surface_destroy(group);
     }
   }

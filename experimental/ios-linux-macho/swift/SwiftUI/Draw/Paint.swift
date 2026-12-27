@@ -15,6 +15,7 @@ public indirect enum _ApxFill {
   case opacity(Double, _ApxFill)
   case blended(Int32, _ApxFill)                      // a CGBlendMode
   case shadowed(_ApxShadow, _ApxFill)
+  case anchored(CGRect, _ApxFill)                    // spread over this, whatever the place is
   case other(_ApxPainter)
 }
 /// Something that paints a place in its own way.
@@ -29,7 +30,7 @@ public struct _ApxGradient {
   }
   public var stops: [(at: CGFloat, fill: _ApxFill)], kind: Kind
 }
-public struct _ApxTile { public var image: AnyObject, part: CGRect, scale: CGFloat }
+public struct _ApxTile { public var image: AnyObject, part: CGRect, scale: CGFloat, origin = CGPoint.zero }
 public struct _ApxShadow { public var color: _ApxFill, radius: CGFloat, x: CGFloat, y: CGFloat, isInner: Bool }
 
 #if canImport(UIKit)
@@ -45,6 +46,7 @@ extension _ApxFill {
       // Of a colour that follows dark mode: worked out when it is shown.
       return UIColor { t in let r = c.resolvedColor(with: t); return r.withAlphaComponent(r.cgColor.alpha * o) }
     case .material(let o): return _apxMaterial(o)
+    case .anchored(_, let f): return f.solid
     case .gradient, .image, .blended, .shadowed, .other: return nil
     }
   }
@@ -55,6 +57,7 @@ extension _ApxFill {
     case .gradient(let g): _apxGap("a gradient where one color is shown"); return g.stops.first?.fill.uiColor ?? .clear
     case .opacity(let o, let f): let c = f.uiColor; return UIColor { t in let r = c.resolvedColor(with: t); return r.withAlphaComponent(r.cgColor.alpha * o) }
     case .blended(_, let f), .shadowed(_, let f): _apxGap("a style with a blend mode or shadow where one color is shown"); return f.uiColor
+    case .anchored(_, let f): return f.uiColor
     default: _apxGap("an image where one color is shown"); return .clear
     }
   }
@@ -66,9 +69,10 @@ extension _ApxFill {
     case (.native(let a), .native(let b)): return (a as! UIColor).resolvedColor(with: t).isEqual((b as! UIColor).resolvedColor(with: u))
     case (.material(let a), .material(let b)): return a == b && t.userInterfaceStyle == u.userInterfaceStyle
     case (.gradient(let a), .gradient(let b)): return a.kind == b.kind && a.stops.count == b.stops.count && zip(a.stops, b.stops).allSatisfy { $0.at == $1.at && $0.fill.looks(like: $1.fill, t, u) }
-    case (.image(let a), .image(let b)): return a.image === b.image && a.part == b.part && a.scale == b.scale
+    case (.image(let a), .image(let b)): return a.image === b.image && a.part == b.part && a.scale == b.scale && a.origin == b.origin
     case (.opacity(let a, let f), .opacity(let b, let g)): return a == b && f.looks(like: g, t, u)
     case (.blended(let a, let f), .blended(let b, let g)): return a == b && f.looks(like: g, t, u)
+    case (.anchored(let a, let f), .anchored(let b, let g)): return a == b && f.looks(like: g, t, u)
     case (.shadowed(let a, let f), .shadowed(let b, let g)):
       return a.radius == b.radius && a.x == b.x && a.y == b.y && a.isInner == b.isInner && a.color.looks(like: b.color, t, u) && f.looks(like: g, t, u)
     default: return false
@@ -86,6 +90,7 @@ extension _ApxFill {
       return
     }
     switch self {
+    case .anchored(let r, let f): f.paint(path, line, how, in: c, box: r, t, alpha: alpha)
     case .opacity(let o, let f): f.paint(path, line, how, in: c, box: box, t, alpha: alpha * o)
     case .blended(let m, let f): c.saveGState(); c.setBlendMode(CGBlendMode(rawValue: m)!); f.paint(path, line, how, in: c, box: box, t, alpha: alpha); c.restoreGState()
     case .shadowed(let s, let f):
@@ -143,7 +148,7 @@ extension StrokeStyle {
 private func _apxMaterial(_ cover: Double) -> UIColor { UIColor { t in t.userInterfaceStyle == .dark ? UIColor(white: 0.12, alpha: cover) : UIColor(white: 0.97, alpha: cover) } }
 extension _ApxFill {
   /// What a layer does with what is behind it.
-  var behind: [Any]? { switch self { case .material: [[1, 20]]; case .opacity(_, let f): f.behind; default: nil } }
+  var behind: [Any]? { switch self { case .material: [[1, 20]]; case .opacity(_, let f), .anchored(_, let f): f.behind; default: nil } }
 }
 
 extension _ApxGradient {
@@ -200,7 +205,8 @@ extension UIColor {
 }
 extension _ApxTile {
   /// The part of the image, again and again from the corner of the place.
-  func draw(in c: CGContext, _ box: CGRect, _ reach: CGRect) {
+  func draw(in c: CGContext, _ place: CGRect, _ reach: CGRect) {
+    let box = place.offsetBy(dx: origin.x, dy: origin.y)
     let image = self.image as! UIImage, all = image.size
     let one = CGSize(width: all.width * part.width * scale, height: all.height * part.height * scale)
     guard one.width >= 1, one.height >= 1 else { return }

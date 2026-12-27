@@ -18,6 +18,11 @@ void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint);
 // The drawing for an SF Symbol, in black, into an empty bitmap context; a box with the start of the name when there is
 // none. weight 100...900.
 void ApxDrawSymbol(CGContextRef c, NSString *name, CGRect rect, int weight);
+// What is beyond the value: faint, or not there; only the last layer that the value reaches is lit; a circle or an arc goes as far as the value.
+enum { ApxLitHides = 1, ApxLitOne = 2, ApxLitTrims = 4 };
+// With `value` from 0 to 1 only so many of a symbol's layers are lit; below 0 it is all of it.
+void ApxDrawSymbolAt(CGContextRef c, NSString *name, CGRect rect, int weight, double value, int how);
+int ApxSymbolLayers(NSString *name);  // that a value lights one by one; 0: it has none
 // Width over height of the drawing; 0 when there is none for the name.
 CGFloat ApxSymbolAspect(NSString *name);
 #ifdef __cplusplus

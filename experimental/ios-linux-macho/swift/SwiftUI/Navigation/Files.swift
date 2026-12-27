@@ -112,19 +112,6 @@ extension View {
 /// Documented: without a file nothing is shown.
 private func _apxHaving(_ p: Binding<Bool>, _ has: Bool) -> Binding<Bool> { has ? p : Binding(get: { false }, set: { p.wrappedValue = $0 }) }
 
-// MARK: Transitions between pages
-
-public protocol NavigationTransition {}
-public struct AutomaticNavigationTransition: NavigationTransition { public init() {} }
-public struct ZoomNavigationTransition: NavigationTransition { let id: AnyHashable, namespace: Namespace.ID }
-extension NavigationTransition where Self == AutomaticNavigationTransition { @inlinable public static var automatic: AutomaticNavigationTransition { AutomaticNavigationTransition() } }
-extension NavigationTransition where Self == ZoomNavigationTransition { public static func zoom<T: Hashable>(sourceID: T, in namespace: Namespace.ID) -> ZoomNavigationTransition { ZoomNavigationTransition(id: sourceID, namespace: namespace) } }
-extension View {
-  nonisolated public func navigationTransition<T: NavigationTransition>(_ style: T) -> some View { _apxGapped(style is AutomaticNavigationTransition ? nil : "navigationTransition(.zoom): the page comes in as others do") }
-  /// Only the zoom of `navigationTransition` looks at it.
-  nonisolated public func matchedTransitionSource<T: Hashable>(id: T, in namespace: Namespace.ID) -> some View { self }
-}
-
 // MARK: Behind the page, and around it
 
 public struct ContainerBackgroundPlacement: _ApxTokened, Hashable {                         // WidgetKit and StoreKit have more of them

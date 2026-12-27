@@ -282,6 +282,10 @@ static BOOL typeKey(UIResponder *r, UIKey *k) {
     }
     SEL s = c == 'a' ? @selector(selectAll:) : c == 'c' ? @selector(copy:) : c == 'v' ? @selector(paste:)
             : c == 'x' ? @selector(cut:) : NULL;
+    if (!s) {  // where the user may change the look of letters
+      s = c == 'b' ? @selector(toggleBoldface:) : c == 'i' ? @selector(toggleItalics:) : c == 'u' ? @selector(toggleUnderline:) : NULL;
+      if (!s || ![r canPerformAction:s withSender:k]) return NO;
+    }
     return s && [[UIApplication sharedApplication] sendAction:s to:nil from:nil forEvent:nil];
   }
   if (k->_code == UIKeyboardHIDUsageKeyboardEscape) return [r resignFirstResponder];

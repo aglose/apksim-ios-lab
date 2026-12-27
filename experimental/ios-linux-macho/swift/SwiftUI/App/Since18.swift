@@ -45,9 +45,8 @@ extension Scene {
   nonisolated public func persistentSystemOverlays(_ preferredVisibility: Visibility) -> some Scene { if preferredVisibility == .hidden { _apxGap("Scene.persistentSystemOverlays(.hidden)") }; return self }
 }
 extension PresentationSizing {
-  /// Of a sheet that does not fill the width: not on a phone.
-  public func fitted(horizontal: Bool, vertical: Bool) -> some PresentationSizing { self }
-  public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some PresentationSizing { self }
+  public func fitted(horizontal: Bool, vertical: Bool) -> some PresentationSizing { _ApxFittedSizing(base: self, horizontal: horizontal, vertical: vertical) }
+  public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some PresentationSizing { _ApxStickySizing(base: self, horizontal: horizontal, vertical: vertical) }
 }
 
 // MARK: Pointers: nothing hovers
@@ -66,14 +65,16 @@ public struct EmptyHoverEffect: CustomHoverEffect { public typealias Body = Neve
 }
 public struct ScrollContentOffsetAdjustmentBehavior: Sendable {
   let n: Int
+  /// An update that says so leaves the offset alone when the content changes.
+  static var isOff: Bool { Transaction.current.scrollContentOffsetAdjustmentBehavior.n != 0 }
   public static var automatic: ScrollContentOffsetAdjustmentBehavior { .init(n: 0) }
   public static var disabled: ScrollContentOffsetAdjustmentBehavior { .init(n: 1) }
 }
 private struct Adjusting: TransactionKey { static let defaultValue = ScrollContentOffsetAdjustmentBehavior.automatic }
 private struct Keeping: TransactionKey { static let defaultValue = false }
 extension Transaction {
-  public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior { get { self[Adjusting.self] } set { if newValue.n != 0 { _apxGap("Transaction.scrollContentOffsetAdjustmentBehavior") }; self[Adjusting.self] = newValue } }
-  public var scrollPositionUpdatePreservesVelocity: Bool { get { self[Keeping.self] } set { if newValue { _apxGap("Transaction.scrollPositionUpdatePreservesVelocity") }; self[Keeping.self] = newValue } }
+  public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior { get { self[Adjusting.self] } set { self[Adjusting.self] = newValue } }
+  public var scrollPositionUpdatePreservesVelocity: Bool { get { self[Keeping.self] } set { self[Keeping.self] = newValue } }
 }
 
 // MARK: Texts
@@ -83,8 +84,13 @@ public struct FixedTextVariant: TextVariantPreference, Sendable {}
 public struct SizeDependentTextVariant: TextVariantPreference, Sendable {}
 extension TextVariantPreference where Self == FixedTextVariant { public static var fixed: FixedTextVariant { .init() } }
 extension TextVariantPreference where Self == SizeDependentTextVariant { public static var sizeDependent: SizeDependentTextVariant { .init() } }
-/// The longest variant is the only one that a format has here.
-extension Text { public func textVariant<V: TextVariantPreference>(_ preference: V) -> some View { if V.self == SizeDependentTextVariant.self { _apxGap("Text.textVariant(.sizeDependent): the text has one length") }; return self } }
+extension Text {
+  /// The widest that fits. UNDOCUMENTED: which formats can be shorter, and how; here those of `_ApxNarrows`.
+  @ViewBuilder public func textVariant<V: TextVariantPreference>(_ preference: V) -> some View {
+    let all = V.self == SizeDependentTextVariant.self ? narrower : []
+    if all.isEmpty { self } else { ViewThatFits(in: .horizontal) { ForEach(0...all.count, id: \.self) { $0 == 0 ? self : all[$0 - 1] } } }
+  }
+}
 
 // MARK: Colors brighter than white: the screen has none
 

@@ -46,6 +46,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) UIButtonRole role;
 @property (nonatomic, readonly) UIButtonType buttonType;
 @property(nonatomic, copy, nullable) UIMenu *menu;
+@property(nonatomic) UIContextMenuConfigurationElementOrder preferredMenuElementOrder;
 @property (nonatomic) BOOL showsMenuAsPrimaryAction;
 @property (nonatomic) BOOL changesSelectionAsPrimaryAction;
 @property (nonatomic, getter=isPointerInteractionEnabled) BOOL pointerInteractionEnabled;

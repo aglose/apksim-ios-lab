@@ -55,6 +55,7 @@
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UINavigationController.h>
 #import <UIKit/UITabBarController.h>
+#import <UIKit/UIViewControllerTransition.h>
 #import <UIKit/UIAlertController.h>
 #import <UIKit/UIAlertView.h>
 #import <UIKit/UIActionSheet.h>

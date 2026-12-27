@@ -4,7 +4,8 @@ import CoreGraphics
 import Foundation
 import UIKit
 
-final class _ApxCellNode: _ApxWrapper {
+final class _ApxCellNode: _ApxWrapper, _ApxSwipeRow {
+  var box: _ApxSwipeBox { ui }
   let ui = _ApxCellView()
   var slot: _ApxSlot
   private weak var rows: _ApxListRows?
@@ -15,6 +16,8 @@ final class _ApxCellNode: _ApxWrapper {
   private var link: _ApxRowLink?, badge: _ApxBadge?
   // The parts beside the content, each made when it is needed.
   private let plate = UIView(), line = UIView()
+  /// Above the first row, for an app that wants one there.
+  private var over: UIView?
   private var arrow: UIImageView?, badgeNode: _ApxNode?, background: _ApxNode?, mark: UIView?, handle: UIImageView?
   /// How far the row is moved aside for what is behind it.
   var shift: CGFloat = 0 { didSet { if shift != oldValue { lay() } } }
@@ -25,7 +28,7 @@ final class _ApxCellNode: _ApxWrapper {
     slot = s
     super.init(e, cx)
     ui.clipsToBounds = true
-    ui.node = self
+    ui.row = self
     // The kernel orders the views of the content among themselves only.
     plate.layer.zPosition = -1; line.layer.zPosition = 1
     for v in [plate, line] { v.isUserInteractionEnabled = false; ui.addSubview(v) }
@@ -74,7 +77,11 @@ final class _ApxCellNode: _ApxWrapper {
     line.isHidden = own == .hidden || isAlone || isLast && look.isGrouped && own != .visible || context.environment.listRowSeparatorIsHidden
     let tint = (isLast ? whole.bottomTint : nil) ?? s.bottomTint
     line.paint(tint.map { $0.box.kind.fill(context.environment).uiColor } ?? .separator)
-    if s.top == .visible && isFirst { _apxGap("a separator above the first row of a list") }
+    if s.top == .visible && isFirst && !context.environment.listRowSeparatorIsHidden {
+      let v = over ?? { let v = UIView(); v.isUserInteractionEnabled = false; v.layer.zPosition = 1; ui.addSubview(v); over = v; return v }()
+      v.paint((s.topTint ?? s.bottomTint).map { $0.box.kind.fill(context.environment).uiColor } ?? .separator)
+      if !rect.isEmpty { lay() }
+    } else if let v = over { v.removeFromSuperview(); over = nil }
   }
   private func setBackground() {
     let v = trait(ListRowBackgroundTraitKey.self) ?? nil, was = background
@@ -145,6 +152,7 @@ final class _ApxCellNode: _ApxWrapper {
     let d = ViewDimensions(node: inside, size: z), hair = 1 / max(1, ui.traitCollection.displayScale)
     let from = lead + insets.leading + max(0, d[explicit: .listRowSeparatorLeading] ?? 0), to = d[explicit: .listRowSeparatorTrailing].map { lead + insets.leading + $0 } ?? (look.isGrouped ? w : w - (look.kind == .plain ? 0 : insets.trailing))
     set(line, put(from, h - hair, CGSize(width: max(0, to - from), height: hair)))
+    if let over { set(over, put(from, 0, CGSize(width: max(0, to - from), height: hair))) }
     var right = w - insets.trailing
     if let handle { set(handle, put(right - 28, 0, CGSize(width: 44, height: h))); right -= 36 }
     if let arrow { set(arrow, put(right - 10, 0, CGSize(width: 12, height: h))); right -= 18 }
@@ -223,15 +231,11 @@ extension View {
 func _apxRowLinks(_ e: _ApxNode, _ s: _ApxSlot) -> [_ApxRowLink] { _apxInRow(e, s) { $0 is _ApxRowLink } as! [_ApxRowLink] }
 extension EnvironmentValues { private enum NoLines {}; var listRowSeparatorIsHidden: Bool { get { self[_ApxKey(NoLines.self, false)] } set { self[_ApxKey(NoLines.self, false)] = newValue } } }
 
-final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
-  weak var node: _ApxCellNode?             // which can go while a finger is on the view
-  private(set) var actions: _ApxSwipeView?
-  private var from: CGFloat = 0, start = CGFloat(0)
-  init() {
-    super.init(frame: .zero)
-    let g = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
-    g.delegate = self; g.maximumNumberOfTouches = 1; g.name = "apx.rowSwipe"   // ApxRowSwipeName
-    addGestureRecognizer(g)
+final class _ApxCellView: _ApxSwipeBox {
+  private var node: _ApxCellNode? { row as? _ApxCellNode }
+  private var start = CGFloat(0)
+  override init() {
+    super.init()
     let m = _ApxMenuInteraction { [weak self] in self?.open = self?.node?.menu(); return self?.open }
     menu = m; addInteraction(m.interaction)
   }
@@ -257,58 +261,6 @@ final class _ApxCellView: UIView, UIGestureRecognizerDelegate {
     let y = g.location(in: superview).y
     if g.state == .began { start = y }
     node?.move(y - start, g.state)
-  }
-
-  // MARK: Swiping, as a table view does it
-
-  private var way: CGFloat { (actions?.isLeading ?? false) != (node?.context.environment.layoutDirection == .rightToLeft) ? 1 : -1 }
-  override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-    guard let p = g as? UIPanGestureRecognizer, p.view === self, p is UIPanGestureRecognizer else { return super.gestureRecognizerShouldBegin(g) }
-    guard let node else { return false }
-    let d = p.translation(in: self)
-    if abs(d.x) <= abs(d.y) || node.isLifted { return false }
-    if actions != nil && node.shift != 0 { return true }
-    if node.context.environment.editMode?.wrappedValue.isEditing ?? false { return false }
-    return prepare(leading: (d.x > 0) != (node.context.environment.layoutDirection == .rightToLeft))
-  }
-  private func prepare(leading: Bool) -> Bool {
-    guard let node, let a = _ApxSwipeView(node, leading: leading) else { return false }
-    actions?.removeFromSuperview()
-    addSubview(a); actions = a
-    a.lay(bounds.width, bounds.height, 0)
-    node.opens(true); return true
-  }
-  func open(leading: Bool) {
-    if !prepare(leading: leading) { return }
-    slide(to: way * actions!.wanted)
-  }
-  private func slide(to x: CGFloat, then: (() -> Void)? = nil) {
-    UIView.animate(withDuration: 0.25, animations: { self.node?.shift = x }, completion: { _ in then?() })
-  }
-  func close(animated: Bool = true) {
-    node?.opens(false)
-    guard let a = actions else { return }
-    actions = nil
-    if !animated { node?.shift = 0; a.removeFromSuperview(); return }
-    UIView.animate(withDuration: 0.25, animations: { self.node?.shift = 0; a.lay(self.bounds.width, self.bounds.height, 0) }, completion: { _ in a.removeFromSuperview() })
-  }
-  @objc private func swiped(_ g: UIPanGestureRecognizer) {
-    guard let node, let a = actions else { return }
-    let w = bounds.width
-    switch g.state {
-    case .began: from = node.shift
-    case .changed:
-      var open = max(0, way * (from + g.translation(in: self).x))
-      let over = open - a.wanted
-      if over > 0 && !a.isFull { open = a.wanted + over / (1 + over / 60) }
-      node.shift = way * min(open, w)
-    case .ended:
-      let open = way * node.shift, speed = way * g.velocity(in: self).x
-      if a.isFull && open > max(w * 0.6, a.wanted + 30) { slide(to: way * w); a.first() }
-      else if open + speed * 0.1 > a.wanted / 2 && open > 10 { slide(to: way * a.wanted) }
-      else { close() }
-    default: close()
-    }
   }
 }
 #endif

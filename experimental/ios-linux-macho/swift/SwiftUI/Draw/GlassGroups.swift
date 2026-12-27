@@ -17,6 +17,8 @@ extension EnvironmentValues {
   private enum ID {}
   private enum Union {}
   private enum Container {}
+  private enum Field {}
+  var glassField: _ApxGlassField? { get { self[_ApxKey(Field.self, nil)] } set { self[_ApxKey(Field.self, nil)] = newValue } }
   var glassID: _ApxGlassName? { get { self[_ApxKey(ID.self, nil)] } set { self[_ApxKey(ID.self, nil)] = newValue } }
   var glassUnion: _ApxGlassName? { get { self[_ApxKey(Union.self, nil)] } set { self[_ApxKey(Union.self, nil)] = newValue } }
   /// There is a container around, which draws the unions.
@@ -33,13 +35,32 @@ struct _ApxGlassPlate: View {
     }
   }
 }
+/// Where the shapes of a container are now, on the screen.
+@MainActor final class _ApxGlassField {
+  var spacing: CGFloat = 0, frames: [UUID: CGRect] = [:]
+  /// The nearest other shape to the one at `r`, if it is not farther away than the container's spacing.
+  func neighbor(of r: CGRect) -> CGRect? {
+    func gap(_ o: CGRect) -> CGFloat { hypot(max(0, o.minX - r.maxX, r.minX - o.maxX), max(0, o.minY - r.maxY, r.minY - o.maxY)) }
+    return frames.values.filter { abs($0.midX - r.midX) + abs($0.midY - r.midY) > 1 && gap($0) <= spacing + 0.5 }.min { (gap($0), $0.minX, $0.minY) < (gap($1), $1.minX, $1.minY) }
+  }
+}
+private struct _ApxGlassPlaced: ViewModifier {
+  @Environment(\.glassField) private var field
+  @State private var id = UUID()
+  func body(content: Content) -> some View {
+    if let field {
+      content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { field.frames[id] = $0 }.onDisappear { field.frames[id] = nil }
+    } else { content }
+  }
+}
 /// Behind one view: its own plate, or its part in a union.
 struct _ApxGlassBack: View {
   let glass: Glass, shape: AnyShape
   @Environment(\.glassID) private var id
   @Environment(\.glassUnion) private var union
   @Environment(\.isInGlassContainer) private var isInContainer
-  var body: some View {
+  var body: some View { plate.modifier(_ApxGlassPlaced()) }
+  @ViewBuilder private var plate: some View {
     if glass.kind == .identity { EmptyView() } else if let union, isInContainer {
       Color.clear.anchorPreference(key: _ApxGlassParts.self, value: .bounds) { [_ApxGlassPart(name: union, glass: glass, shape: shape, place: $0)] }
     } else if let id {
@@ -68,12 +89,15 @@ struct _ApxGlassUnions: View {
     }
   }
 }
-/// UNDOCUMENTED: `spacing`, within which shapes flow together, does nothing here.
+/// UNDOCUMENTED: shapes within `spacing` do not flow together here; it only says which of them one that comes or goes can come out of. Without it, that is
+/// as far as a stack sets views apart.
 public struct GlassEffectContainer<Content: View>: View {
   var spacing: CGFloat?, content: Content
   public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { self.spacing = spacing; self.content = content() }
+  @State private var field = _ApxGlassField()
   public var body: some View {
-    content.environment(\.isInGlassContainer, true)
+    let _ = field.spacing = spacing ?? 8
+    content.environment(\.isInGlassContainer, true).environment(\.glassField, field)
       .backgroundPreferenceValue(_ApxGlassParts.self) { p in if !p.isEmpty { _ApxGlassUnions(parts: p) } }
       .transformPreference(_ApxGlassParts.self) { $0 = [] }
   }
@@ -88,18 +112,29 @@ extension View {
   nonisolated public func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View { environment(\.glassID, id.map { _ApxGlassName(id: AnyHashable($0), space: namespace) }) }
   /// Without a GlassEffectContainer around it every effect stays a shape of its own.
   nonisolated public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View { environment(\.glassUnion, id.map { _ApxGlassName(id: AnyHashable($0), space: namespace) }) }
-  /// A view with glass comes and goes as any other: it fades, but for the one that has no transition. No shape comes out of one beside it.
-  public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View {
-    if transition._apx == GlassEffectTransition.matchedGeometry._apx { _apxGap("GlassEffectTransition.matchedGeometry: the view fades") }
-    return modifier(_ApxGlassTransition(isNone: transition._apx == GlassEffectTransition.identity._apx))
-  }
+  /// A view with glass comes and goes as any other: it fades. With `.identity` it is there at once, and with `.matchedGeometry` it comes out of the shape beside it.
+  public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View { modifier(_ApxGlassTransition(kind: transition._apx)) }
 
   nonisolated public func backgroundExtensionEffect() -> some View { modifier(_ApxExtension(isEnabled: true)) }
   nonisolated public func backgroundExtensionEffect(isEnabled: Bool) -> some View { modifier(_ApxExtension(isEnabled: isEnabled)) }
 }
 private struct _ApxGlassTransition: ViewModifier {
-  let isNone: Bool
-  func body(content: Content) -> some View { if isNone { content.transition(.identity) } else { content } }
+  let kind: _ApxToken
+  @Environment(\.glassField) private var field
+  func body(content: Content) -> some View {
+    switch kind {
+    case GlassEffectTransition.identity._apx: content.transition(.identity)
+    case GlassEffectTransition.matchedGeometry._apx: content.transition(_ApxGlassEmerging(field: field))
+    default: content
+    }
+  }
+}
+/// Out of the place and size of the nearest shape, and back into it.
+private struct _ApxGlassEmerging: Transition {
+  let field: _ApxGlassField?
+  func body(content: Content, phase: TransitionPhase) -> some View {
+    content.modifier(_ApxMotion(opacity: phase.isIdentity ? 1 : 0, away: phase.isIdentity ? 0 : 1, other: { [weak field] in field?.neighbor(of: $0) }))
+  }
 }
 
 /// Mirrored and blurred pictures of a view where the safe area beside it ends. The view is there once: its state, its tasks and what appears in it.

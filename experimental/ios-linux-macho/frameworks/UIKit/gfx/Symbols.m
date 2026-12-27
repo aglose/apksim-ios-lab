@@ -1187,6 +1187,7 @@ static const Symbol symbols[] = {
     {"circle.grid.2x2", 24,
      "O 7 7 4 s O 17 7 4 s O 7 17 4 s O 17 17 4 s",
      "O 7 7 4.5 f O 17 7 4.5 f O 7 17 4.5 f O 17 17 4.5 f"},
+    {"cellularbars", 26, "R 3 15 3 6 1 s R 8.7 11 3 10 1 s R 14.3 7 3 14 1 s R 20 3 3 18 1 s", "R 2.5 14.5 4 7 1.2 f R 8.2 10.5 4 11 1.2 f R 13.8 6.5 4 15 1.2 f R 19.5 2.5 4 19 1.2 f"},
     {"circle.hexagongrid", 26,
      "O 9 5 2.5 s O 17 5 2.5 s O 5 12 2.5 s O 13 12 2.5 s O 21 12 2.5 s O 9 19 2.5 s O 17 19 2.5 s",
      "O 9 5 3 f O 17 5 3 f O 5 12 3 f O 13 12 3 f O 21 12 3 f O 9 19 3 f O 17 19 3 f"},
@@ -1290,6 +1291,17 @@ static void draw_text(CGContextRef c, const char *text, CGFloat middle, CGFloat 
   ApxCGContextDrawText(c, f->font, size, chars, n, middle - width / 2, 12 + f->capHeight * size / 2, 0, false);
 }
 
+// Which symbols have layers that a value lights one after the other: how many of the drawing's paint steps stay as they are, with lines and filled, and
+// how many paths make a layer. UNDOCUMENTED: which symbols of Apple's have them, beyond those that its talks show.
+typedef struct { const char *name; int line, fill, each; } Layers;
+static const Layers layered[] = {
+    {"wifi", 0, 0, 1}, {"speaker.wave.2", 1, 2, 1}, {"speaker.wave.3", 1, 2, 1}, {"antenna.radiowaves.left.and.right", 2, 2, 2},
+    {"dot.radiowaves.left.and.right", 1, 1, 2}, {"chart.bar", 0, 0, 1}, {"cellularbars", 0, 0, 1}, {"waveform", 0, 0, 1}, {"ellipsis", 0, 0, 1},
+    {"ellipsis.bubble", 1, 2, 1}, {"touchid", 0, 0, 1}, {"circle.hexagongrid", 0, 0, 1}, {"circle.grid.3x3", 0, 0, 1}, {"circle.grid.2x2", 0, 0, 1},
+};
+typedef struct { double value; int how; } Lit;  // value < 0: all of it; `how`: ApxLit
+static const Lit all_of_it = {-1, 0};
+
 // On the 24-unit grid, y down, in black over a transparent bitmap.
 static void draw(CGContextRef c, const char *p, int width, CGFloat line, int weight, bool erase) {
   CGContextSetLineWidth(c, line);
@@ -1355,6 +1367,60 @@ static void draw(CGContextRef c, const char *p, int width, CGFloat line, int wei
   }
 }
 
+// The layers of a symbol by themselves.
+static void draw_lit(CGContextRef c, const Symbol *s, bool fill, CGFloat line, int weight, Lit lit) {
+  const char *p = fill ? s->fill : s->line;
+  const Layers *l = NULL;
+  for (size_t i = 0; i < sizeof layered / sizeof *layered; i++)
+    if (!strcmp(layered[i].name, s->name)) l = &layered[i];
+  Layers whole = {s->name, 0, 0, 1};
+  if (!l && lit.how & ApxLitTrims && !strcmp(s->name, "circle") && !fill) l = &whole;
+  if (lit.value < 0 || !l) return draw(c, p, s->width, line, weight, false);
+  int still = fill ? l->fill : l->line, paths = 0;
+  char now[600];
+  // Twice: to count the paths that vary, and to draw them.
+  for (int pass = 0, most = 0; pass < 2; most = paths, pass++) {
+    paths = 0;
+    int steps = 0;
+    const char *q = p;
+    while (*q) {
+      const char *end = q;
+      while (*end && !strchr("sfekx", *end)) end++;
+      if (!*end) break;
+      char paint = *end++;
+      if (steps++ < still) {
+        size_t n = end - q;
+        if (pass && n < sizeof now) memcpy(now, q, n), now[n] = 0, draw(c, now, s->width, line, weight, false);
+      } else
+        for (const char *from = q; from < end - 1;) {
+          while (from < end - 1 && !strchr("MORAGH", *from)) from++;
+          if (from >= end - 1) break;
+          const char *to = from + 1;
+          while (to < end - 1 && !strchr("MORAGH", *to)) to++;
+          if (pass) {
+            double part = lit.value * ((most + l->each - 1) / l->each) - paths / l->each;
+            size_t n = to - from;
+            if (n + 3 < sizeof now) {
+              memcpy(now, from, n), now[n] = paint, now[n + 1] = 0;
+              if (lit.how & ApxLitTrims && part < 1 && paint == 's' && (*from == 'A' || *from == 'O')) {
+                const char *v = from + 1;
+                double x = number(&v), y = number(&v), r = number(&v), a0 = *from == 'A' ? number(&v) : -90, a1 = *from == 'A' ? number(&v) : 270;
+                snprintf(now, sizeof now, "A %g %g %g %g %g s", x, y, r, a0, a0 + (a1 - a0) * fmax(part, 0));
+              }
+              // UNDOCUMENTED: how faint the others are.
+              CGContextSetAlpha(c, part > 1e-9 && !(lit.how & ApxLitOne && part > 1 + 1e-9) ? 1 : lit.how & ApxLitHides ? 0 : 0.3);
+              draw(c, now, s->width, line, weight, false);
+              CGContextSetAlpha(c, 1);
+            }
+          }
+          paths++;
+          from = to;
+        }
+      q = end;
+    }
+  }
+}
+
 typedef struct {
   const Symbol *base;   // NULL: letters of text
   const char *box;      // "circle" or "square" around it
@@ -1405,6 +1471,20 @@ static bool parse(NSString *name, Parsed *out) {
   return true;
 }
 
+int ApxSymbolLayers(NSString *name) {
+  Parsed s;
+  if (!parse(name, &s) || !s.base || s.box) return 0;
+  for (size_t i = 0; i < sizeof layered / sizeof *layered; i++) {
+    const Layers *l = &layered[i];
+    if (strcmp(l->name, s.base->name)) continue;
+    int paths = 0, still = s.fill ? l->fill : l->line;
+    for (const char *q = s.fill ? s.base->fill : s.base->line; *q; q++)
+      if (still) still -= strchr("sfekx", *q) != NULL;
+      else paths += strchr("MORAGH", *q) != NULL;
+    return (paths + l->each - 1) / l->each;
+  }
+  return 0;
+}
 CGFloat ApxSymbolAspect(NSString *name) {
   Parsed s;
   if (!parse(name, &s)) return 0;
@@ -1427,7 +1507,9 @@ static void draw_badge(CGContextRef c, const Parsed *s, CGFloat line, int weight
   draw(c, s->sign->line, s->sign->width, line * 0.8 / k, weight, true);
 }
 
-void ApxDrawSymbol(CGContextRef c, NSString *name, CGRect rect, int weight) {
+void ApxDrawSymbol(CGContextRef c, NSString *name, CGRect rect, int weight) { ApxDrawSymbolAt(c, name, rect, weight, -1, 0); }
+void ApxDrawSymbolAt(CGContextRef c, NSString *name, CGRect rect, int weight, double value, int how) {
+  Lit lit = value < 0 ? all_of_it : (Lit){value > 1 ? 1 : value, how};
   static const CGFloat lines[] = {0.8, 1.1, 1.4, 1.8, 2.05, 2.3, 2.7, 3.1, 3.5};
   CGFloat line = lines[weight < 100 ? 0 : weight > 900 ? 8 : weight / 100 - 1];
   Parsed s;
@@ -1461,7 +1543,7 @@ void ApxDrawSymbol(CGContextRef c, NSString *name, CGRect rect, int weight) {
       draw_text(c, s.text, 12, 14, weight + 100 > 900 ? 900 : weight + 100);
     }
   } else {
-    draw(c, s.fill ? s.base->fill : s.base->line, s.base->width, line, weight, false);
+    draw_lit(c, s.base, s.fill, line, weight, lit);
     if (s.slash) {
       CGContextTranslateCTM(c, s.base->width / 2.0 - 12, 0);
       draw(c, "M 4.5 1.5 L 22.5 19.5 k M 3 3 L 21 21 s", 24, line, weight, false);

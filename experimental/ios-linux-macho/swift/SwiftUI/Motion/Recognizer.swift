@@ -250,11 +250,15 @@ extension View {
 
 public struct UIGestureRecognizerRepresentableCoordinateSpaceConverter {
   /// The coordinator gets the converter first, and the recognizer is made with the coordinator.
-  final class Box { weak var recognizer: UIGestureRecognizer? }
+  final class Box { weak var recognizer: UIGestureRecognizer?, node: _ApxNode? }
   let box = Box()
   private var recognizer: UIGestureRecognizer? { box.recognizer }
-  private func to(_ p: CGPoint, _ s: CoordinateSpace, from v: UIView?) -> CGPoint {
-    if case .named = s { _apxGap("a gesture recognizer in a named coordinate space") }
+  private func to(_ p: CGPoint, _ s: CoordinateSpace, from v: UIView?, isGlobal: Bool = false) -> CGPoint {
+    if isGlobal, s == .local { return recognizer?.view?.convert(p, from: nil) ?? p }
+    if case .named(let n) = s {                        // UNDOCUMENTED: a space that is not there is the window
+      let p = v?.convert(p, to: nil) ?? p
+      return box.node?.originInWindow(of: n).map { CGPoint(x: p.x - $0.x, y: p.y - $0.y) } ?? p
+    }
     return s == .global ? v?.convert(p, to: nil) ?? p : v?.convert(p, to: recognizer?.view) ?? p
   }
   public func location(in space: some CoordinateSpaceProtocol) -> CGPoint { to(recognizer?.location(in: recognizer?.view) ?? .zero, space.coordinateSpace, from: recognizer?.view) }
@@ -263,7 +267,7 @@ public struct UIGestureRecognizerRepresentableCoordinateSpaceConverter {
   public var localVelocity: CGPoint? { (recognizer as? UIPanGestureRecognizer)?.velocity(in: recognizer?.view) }
   public func translation(in space: some CoordinateSpaceProtocol) -> CGPoint? { (recognizer as? UIPanGestureRecognizer)?.translation(in: space.coordinateSpace == .global ? nil : recognizer?.view) }
   public func velocity(in space: some CoordinateSpaceProtocol) -> CGPoint? { (recognizer as? UIPanGestureRecognizer)?.velocity(in: space.coordinateSpace == .global ? nil : recognizer?.view) }
-  public func convert(globalPoint: CGPoint, to space: some CoordinateSpaceProtocol = .local) -> CGPoint { space.coordinateSpace == .global ? globalPoint : recognizer?.view?.convert(globalPoint, from: nil) ?? globalPoint }
+  public func convert(globalPoint: CGPoint, to space: some CoordinateSpaceProtocol = .local) -> CGPoint { to(globalPoint, space.coordinateSpace, from: nil, isGlobal: true) }
   public func convert(localPoint: CGPoint, to space: some CoordinateSpaceProtocol = .local) -> CGPoint { to(localPoint, space.coordinateSpace, from: recognizer?.view) }
 }
 @MainActor @preconcurrency public protocol UIGestureRecognizerRepresentable {
@@ -302,7 +306,7 @@ final class _ApxKitGestureWrapper<R: UIGestureRecognizerRepresentable>: _ApxWrap
         if recognizer == nil {
           coordinator = r.makeCoordinator(converter: converter)
           let g = r.makeUIGestureRecognizer(context: cx), t = Target()
-          recognizer = g; target = t; converter.box.recognizer = g
+          recognizer = g; target = t; converter.box.recognizer = g; converter.box.node = self
           t.run = { [weak self] in MainActor.assumeIsolated { if let self, let v = self.value, let g = self.recognizer { v.handleUIGestureRecognizerAction(g, context: self.cx) } } }
           g.addTarget(t, action: #selector(Target.fire)); ui.addGestureRecognizer(g)
         }

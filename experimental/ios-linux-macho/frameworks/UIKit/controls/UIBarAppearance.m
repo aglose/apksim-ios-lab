@@ -202,4 +202,13 @@
 }
 @end
 
+UINavigationBarAppearance *apx_edge_look(UIBarAppearance *look, UIScrollEdgeEffect *edge) {
+  if (!edge || (!edge.hidden && edge.style == UIScrollEdgeEffectStyle.automaticStyle)) return (id)look;
+  look = [look copy];
+  if (edge.hidden) [look configureWithTransparentBackground];
+  else if (edge.style == UIScrollEdgeEffectStyle.softStyle) look.shadowColor = nil, look.shadowImage = nil;
+  else if (!look.shadowColor && !look.shadowImage) look.shadowColor = UIColor.separatorColor;
+  return (id)look;
+}
+
 UIFont *apx_title_font(void) { return [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold]; }

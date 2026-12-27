@@ -3,12 +3,19 @@
 import CoreTransferable
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
 
-/// Ours: a row or a heading above some. `look` is what the modifiers of a row do to its first cell, the only one that is shown.
+/// Ours: a row or a heading above some. `look` is what the modifiers of a row do to it.
 public struct _ApxTableRow: Identifiable {
   public var id: AnyHashable
   var value: Any?, heading: AnyView?, look: (AnyView) -> AnyView = { $0 }
+  /// What can be folded away below it; how deep it is itself; and what the app has for whether it is open.
+  var under: (() -> [_ApxTableRow])?, level = 0, expansion: Binding<Bool>?
+  /// What takes drops between it and the other rows of its data, and which of those it is.
+  var insert: _ApxTableInsert?, number = 0
+  func isOpen(_ open: Set<AnyHashable>) -> Bool { expansion?.wrappedValue ?? open.contains(id) }
 }
+struct _ApxTableInsert { let types: [UTType], action: (Int, [NSItemProvider]) -> Void }
 public struct _TableRowInputs {}
 public struct _TableRowOutputs {}
 @MainActor @preconcurrency public protocol TableRowContent<TableRowValue> {
@@ -76,7 +83,30 @@ public struct TableForEachContent<Data: RandomAccessCollection>: TableRowContent
   public typealias TableRowBody = Never
   public typealias TableRowValue = Data.Element
   let data: Data
-  nonisolated public static func _apxPartRows(_ s: Self) -> [_ApxTableRow] { s.data.flatMap { TableRow._apxPartRows(TableRow($0)) } }
+  nonisolated public static func _apxPartRows(_ s: Self) -> [_ApxTableRow] { Array(s._apxAll.all) }
+  nonisolated var _apxAll: _ApxTableRows { _ApxTableRows(flat: AnyRandomAccessCollection(data.lazy.map { _ApxTableRow(id: AnyHashable($0.id), value: $0) })) }
+}
+/// A tree of data: an element with children can be opened.
+public struct TableOutlineGroupContent<Data: RandomAccessCollection>: TableRowContent where Data.Element: Identifiable {
+  public typealias TableRowBody = Never
+  public typealias TableRowValue = Data.Element
+  let data: Data, children: KeyPath<Data.Element, Data?>
+  nonisolated public static func _apxPartRows(_ s: Self) -> [_ApxTableRow] {
+    let k = s.children
+    func row(_ e: Data.Element) -> _ApxTableRow { _ApxTableRow(id: AnyHashable(e.id), value: e, under: e[keyPath: k].map { c in { c.map(row) } }) }
+    return s.data.map(row)
+  }
+}
+public struct DisclosureTableRow<Label: TableRowContent, Content: TableRowContent>: TableRowContent where Label.TableRowValue == Content.TableRowValue {
+  public typealias TableRowBody = Never
+  public typealias TableRowValue = Label.TableRowValue
+  let label: Label, content: () -> Content, isExpanded: Binding<Bool>?
+  nonisolated public init<Value>(_ value: Value, isExpanded: Binding<Bool>? = nil, @TableRowBuilder<Value> content: @escaping () -> Content) where Label == TableRow<Value>, Value == Content.TableRowValue {
+    label = TableRow(value); self.isExpanded = isExpanded; self.content = content
+  }
+  nonisolated public static func _apxPartRows(_ s: Self) -> [_ApxTableRow] {
+    Label._apxPartRows(s.label).map { var r = $0; r.under = { Content._apxPartRows(s.content()) }; r.expansion = s.isExpanded; return r }
+  }
 }
 extension ForEach: TableRowContent where Content: TableRowContent {
   public typealias TableRowBody = Never
@@ -115,10 +145,10 @@ extension Section: TableRowContent where Parent: TableRowContent, Content: Table
 extension OutlineGroup: TableRowContent where Parent: TableRowContent, Parent == Leaf, Leaf == Subgroup, ID == Data.Element.ID, Data.Element: Identifiable, Data.Element == Parent.TableRowValue {
   public typealias TableRowBody = Never
   public typealias TableRowValue = Parent.TableRowValue
-  /// All of them, one below the other: a row of a table cannot be folded here.
   nonisolated public static func _apxPartRows(_ s: Self) -> [_ApxTableRow] {
-    _apxGap("OutlineGroup in a Table: all rows are shown, none folded")
-    func rows(_ e: Data.Element) -> [_ApxTableRow] { Leaf._apxPartRows(s.row(e)) + (s.children(e)?.flatMap(rows) ?? []) }
+    func rows(_ e: Data.Element) -> [_ApxTableRow] {
+      Leaf._apxPartRows(s.row(e)).map { r in var r = r; if let c = s.children(e) { r.under = { c.flatMap(rows) } }; return r }
+    }
     return (s.root.map { [$0] } ?? s.data.map(Array.init) ?? []).flatMap(rows)
   }
 }
@@ -128,14 +158,18 @@ extension OutlineGroup: TableRowContent where Parent: TableRowContent, Parent ==
 @MainActor @preconcurrency public protocol _TableRowContentModifier {
 #if !APX_CLIENT
   nonisolated func _apxPartOfRow(_ cell: AnyView) -> AnyView
+  nonisolated func _apxPartOfAll(_ r: [_ApxTableRow]) -> [_ApxTableRow]
 #endif
 }
-extension _TableRowContentModifier { nonisolated public func _apxPartOfRow(_ cell: AnyView) -> AnyView { _apxGap("the modifier \(Self.self) of a table's row"); return cell } }
+extension _TableRowContentModifier {
+  nonisolated public func _apxPartOfRow(_ cell: AnyView) -> AnyView { _apxGap("the modifier \(Self.self) of a table's row"); return cell }
+  nonisolated public func _apxPartOfAll(_ r: [_ApxTableRow]) -> [_ApxTableRow] { r.map { r in var r = r; let inner = r.look, m = self; r.look = { m._apxPartOfRow(inner($0)) }; return r } }
+}
 extension ModifiedContent: TableRowContent where Content: TableRowContent, Modifier: _TableRowContentModifier {
   public typealias TableRowBody = Never
   public typealias TableRowValue = Content.TableRowValue
   nonisolated public static func _apxPartRows(_ s: Self) -> [_ApxTableRow] {
-    Content._apxPartRows(s.content).map { r in var r = r; let inner = r.look, m = s.modifier; r.look = { m._apxPartOfRow(inner($0)) }; return r }
+    s.modifier._apxPartOfAll(Content._apxPartRows(s.content))
   }
 }
 extension ModifiedContent: DynamicTableRowContent where Content: DynamicTableRowContent, Modifier: _TableRowContentModifier {
@@ -153,6 +187,39 @@ public struct _ContextMenuPreviewTableRowModifier<MenuItems: View, Preview: View
 public struct ItemProviderTableRowModifier: _TableRowContentModifier {
   let make: (() -> NSItemProvider?)?
   nonisolated public func _apxPartOfRow(_ cell: AnyView) -> AnyView { make.map { m in AnyView(cell.onDrag { m() ?? NSItemProvider() }) } ?? cell }
+}
+/// What rows can do that views can.
+struct _ApxTableRowLook: _TableRowContentModifier {
+  let look: (AnyView) -> AnyView
+  nonisolated func _apxPartOfRow(_ cell: AnyView) -> AnyView { look(cell) }
+}
+extension TableRowContent {
+  public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some TableRowContent<TableRowValue> { ModifiedContent(content: self, modifier: _ApxTableRowLook { AnyView($0.draggable(payload())) }) }
+  public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some TableRowContent<TableRowValue> {
+    ModifiedContent(content: self, modifier: _ApxTableRowLook { AnyView($0.dropDestination(for: T.self) { items, _ in action(items); return true }) })
+  }
+  public func onHover(perform action: @escaping (Bool) -> Void) -> some TableRowContent<TableRowValue> { ModifiedContent(content: self, modifier: _ApxTableRowLook { AnyView($0.onHover(perform: action)) }) }
+  public func selectionDisabled(_ isDisabled: Bool = true) -> some TableRowContent<TableRowValue> { ModifiedContent(content: self, modifier: _ApxTableRowLook { AnyView($0.selectionDisabled(isDisabled)) }) }
+}
+/// Drops between the rows of some data.
+public struct OnInsertTableRowModifier: _TableRowContentModifier {
+  let insert: _ApxTableInsert
+  nonisolated public func _apxPartOfRow(_ cell: AnyView) -> AnyView { cell }
+  nonisolated public func _apxPartOfAll(_ r: [_ApxTableRow]) -> [_ApxTableRow] { r.enumerated().map { n, r in var r = r; r.insert = insert; r.number = n; return r } }
+}
+extension DynamicTableRowContent {
+  public func onInsert(of supportedContentTypes: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void) -> ModifiedContent<Self, OnInsertTableRowModifier> {
+    .init(content: self, modifier: .init(insert: .init(types: supportedContentTypes, action: action)))
+  }
+  public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping (Int, [T]) -> Void) -> ModifiedContent<Self, OnInsertTableRowModifier> {
+    onInsert(of: T.importedContentTypes()) { at, items in
+      Task { @MainActor in
+        var got: [T] = []
+        for i in items { if let t = await withCheckedContinuation({ (k: CheckedContinuation<T?, Never>) in _ = i.loadTransferable(type: T.self) { r in k.resume(returning: try? r.get()) } }) { got.append(t) } }
+        if !got.isEmpty { action(at, got) }
+      }
+    }
+  }
 }
 extension TableRowContent {
   public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> ModifiedContent<Self, _ContextMenuTableRowModifier<M>> { .init(content: self, modifier: .init(items: menuItems())) }

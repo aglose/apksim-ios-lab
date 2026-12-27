@@ -79,19 +79,24 @@ def editor(app):
     def shows(text, place):
         app.wait_text(f"text {text}")
         app.wait_text(place)
+    def push(name):  # the app's button; the bar over the keyboard has one of the same name
+        app.wait_text(name)
+        app.settle()
+        app.tap_node(min((n for n in app.nodes() if n.text == name), key=lambda n: n.rect[1]))
+        app.settle()
     shows("<Hello world>", "at 11")
     app.tap_text("Select world")
     shows("<Hello world>", "from 6 to 11")
-    app.tap_text("Bold")
+    push("Bold")
     shows("<Hello >b<world>", "from 6 to 11")
-    app.tap_text("Underline")
+    push("Underline")
     shows("<Hello >bu<world>", "from 6 to 11")
     field = next(n for n in app.nodes() if "field" in n.line)
     left, top, right, _ = field.rect
     app.tap(right - 20, top + 30)  # behind the text: what is typed there takes over what stands before it
     app.type("!")
     shows("<Hello >bu<world!>", "at 12")
-    app.tap_text("Bold")  # of what is typed next
+    push("Bold")  # of what is typed next
     app.type("?")
     shows("<Hello >bu<world!>u<?>", "at 13")
     app.type("\N{GRINNING FACE}\N{SMILING FACE WITH OPEN MOUTH}")
@@ -125,7 +130,7 @@ def editor(app):
     shows("<there>", "at 5")
     # A definition changes what the editor lets in, with the next letter also what is there
     app.tap_text("Select all")
-    app.tap_text("Underline")
+    push("Underline")
     app.tap_text("Mark")
     shows("mu<there>", "from 0 to 5")
     app.tap_text("Rules")

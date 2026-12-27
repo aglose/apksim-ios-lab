@@ -5,6 +5,22 @@
 #import <UIKit/UITabBar.h>
 NS_ASSUME_NONNULL_BEGIN
 @class UITabBarController;
+// UNDOCUMENTED: the numbers of these two.
+typedef NS_ENUM(NSInteger, UITabBarMinimizeBehavior) {
+  UITabBarMinimizeBehaviorAutomatic, UITabBarMinimizeBehaviorNever, UITabBarMinimizeBehaviorOnScrollDown, UITabBarMinimizeBehaviorOnScrollUp,
+} NS_SWIFT_NAME(UITabBarController.MinimizeBehavior);
+typedef NS_ENUM(NSInteger, UITabAccessoryEnvironment) {
+  UITabAccessoryEnvironmentUnspecified, UITabAccessoryEnvironmentNone, UITabAccessoryEnvironmentRegular, UITabAccessoryEnvironmentInline,
+} NS_SWIFT_NAME(UITabAccessory.Environment);
+NS_SWIFT_UI_ACTOR
+@interface UITabAccessory : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithContentView:(UIView *)contentView NS_DESIGNATED_INITIALIZER;
+@property(nonatomic, strong, readonly) UIView *contentView;
+@end
+@interface UITraitCollection (ApxTabAccessory)
+@property(nonatomic, readonly) UITabAccessoryEnvironment tabAccessoryEnvironment;
+@end
 NS_SWIFT_UI_ACTOR
 @protocol UITabBarControllerDelegate <NSObject>
 @optional
@@ -25,6 +41,9 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, nullable) NSArray<__kindof UIViewController *> *customizableViewControllers;
 @property (nonatomic, readonly) UITabBar *tabBar;
 @property (nonatomic, weak, nullable) id<UITabBarControllerDelegate> delegate;
+@property(nonatomic, strong, nullable) UITabAccessory *bottomAccessory;
+- (void)setBottomAccessory:(nullable UITabAccessory *)bottomAccessory animated:(BOOL)animated;
+@property(nonatomic, assign) UITabBarMinimizeBehavior tabBarMinimizeBehavior;
 @end
 NS_ASSUME_NONNULL_END
 #endif

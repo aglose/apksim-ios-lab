@@ -6,7 +6,6 @@ GAPS = {
     "SwiftUI onPencilDoubleTap: there is no Apple Pencil",
     "SwiftUI writingToolsBehavior(.complete): there are no Writing Tools",
     "SwiftUI View.textInputSuggestions",
-    "SwiftUI the glass of a button: a flat plate",
     "SwiftUI Image(systemName:variableValue:): all of the symbol is drawn",
     "SwiftUI Image.symbolVariableValueMode(.draw): the layers appear one by one",
 }

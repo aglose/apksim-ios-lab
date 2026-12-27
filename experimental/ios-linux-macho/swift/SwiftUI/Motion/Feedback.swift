@@ -48,6 +48,7 @@ extension View {
   nonisolated public func onContinuousHover(coordinateSpace: some CoordinateSpaceProtocol = .local, perform action: @escaping (HoverPhase) -> Void) -> some View { self }
   nonisolated public func hoverEffect(_ effect: HoverEffect = .automatic) -> some View { self }
   nonisolated public func hoverEffect(_ effect: HoverEffect = .automatic, isEnabled: Bool = true) -> some View { self }
+  /// There is no pointer that could be over a view: an effect never becomes active.
   nonisolated public func hoverEffect<E: CustomHoverEffect>(_ effect: E, isEnabled: Bool = true) -> some View { self }
   nonisolated public func hoverEffectDisabled(_ disabled: Bool = true) -> some View { self }
 }
@@ -79,4 +80,5 @@ extension View {
     modifier(_ApxActivityModifier(type: activityType, isActive: element != nil, update: { a in if let element { update(element, a) } }))
   }
 }
+extension CustomHoverEffect where Self == HighlightHoverEffect { public static var highlight: HighlightHoverEffect { HighlightHoverEffect() } }
 #endif

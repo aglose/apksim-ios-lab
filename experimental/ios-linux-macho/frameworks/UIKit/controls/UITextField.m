@@ -257,6 +257,11 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   [self _apxTellSelection];
   [self _apxTellChanged];
 }
+- (void)_apxRestyle:(NSRange)range as:(NSAttributedString *)new {
+  [_storage replaceCharactersInRange:range withAttributedString:new];
+  [self _apxTextChanged];
+  [self _apxTellChanged];
+}
 - (void)_apxTellChanged {
   [self sendActionsForControlEvents:UIControlEventEditingChanged];
   [NSNotificationCenter.defaultCenter postNotificationName:UITextFieldTextDidChangeNotification object:self];

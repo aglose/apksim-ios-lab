@@ -23,6 +23,7 @@ NS_SWIFT_UI_ACTOR
 @interface UIAction : UIMenuElement
 @property (nonatomic, copy) NSString *title;
 @property(nonatomic, copy, nullable) UIImage *image;
+@property(nonatomic, copy, nullable) UIImage *_apxSelectedImage;  // of Swift's initializer
 @property(nonatomic, copy, nullable) NSString *discoverabilityTitle;
 @property (nonatomic, readonly) UIActionIdentifier identifier;
 @property (nonatomic) UIMenuElementAttributes attributes;
@@ -60,10 +61,14 @@ NS_SWIFT_UI_ACTOR
     NS_SWIFT_NAME(init(_:));
 + (instancetype)elementWithUncachedProvider:(void (^)(void (^completion)(NSArray<UIMenuElement *> *elements)))elementProvider NS_SWIFT_NAME(uncached(_:));
 @end
-// Context menus: configurations are kept, the long press that shows the menu is a gap.
+// UNDOCUMENTED: the numbers, which are those of the order in which the pages are listed.
+typedef NS_ENUM(NSInteger, UIContextMenuConfigurationElementOrder) {
+  UIContextMenuConfigurationElementOrderAutomatic, UIContextMenuConfigurationElementOrderPriority, UIContextMenuConfigurationElementOrderFixed,
+} NS_SWIFT_NAME(UIContextMenuConfiguration.ElementOrder);
 NS_SWIFT_UI_ACTOR
 @interface UIContextMenuConfiguration : NSObject
 @property (nonatomic, readonly) id<NSCopying> identifier;
+@property (nonatomic) UIContextMenuConfigurationElementOrder preferredMenuElementOrder;
 + (instancetype)configurationWithIdentifier:(nullable id<NSCopying>)identifier previewProvider:(UIViewController *_Nullable (^_Nullable)(void))previewProvider
                              actionProvider:(UIMenu *_Nullable (^_Nullable)(NSArray<UIMenuElement *> *suggestedActions))actionProvider NS_SWIFT_NAME(init(identifier:previewProvider:actionProvider:));
 @end

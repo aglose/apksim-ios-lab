@@ -1,5 +1,6 @@
 // Menus of buttons, bar items and long presses: a list over the window, whose rows are ordinary views for touches.
 #import "Controls_Private.h"
+#import "TitleMenu_Private.h"
 
 @interface UIMenuElement (ApxLoad)
 - (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done;
@@ -26,7 +27,32 @@
 }
 @end
 
+@interface ApxMenuLine : NSObject {  // elements next to one another
+ @public
+  NSArray<UIMenuElement *> *all;
+  UIMenuElementSize size;
+  BOOL scrolls;
+}
+@end
+@implementation ApxMenuLine
+- (instancetype)initWithElements:(NSArray *)elements size:(UIMenuElementSize)s scrolls:(BOOL)does {
+  if ((self = [super init])) all = elements, size = s, scrolls = does;
+  return self;
+}
+@end
+
+@interface ApxDocumentDrag : NSObject <UIDragInteractionDelegate>
+@property(nonatomic, copy) NSArray<UIDragItem *> * (^items)(id<UIDragSession>);
+@property(nonatomic, copy) void (^began)(void), (^ended)(void);
+@end
+@implementation ApxDocumentDrag
+- (NSArray<UIDragItem *> *)dragInteraction:(UIDragInteraction *)interaction itemsForBeginningSession:(id<UIDragSession>)session { return _items(session); }
+- (void)dragInteraction:(UIDragInteraction *)interaction sessionDidMove:(id<UIDragSession>)session { if (_began) _began(), _began = nil; }
+- (void)dragInteraction:(UIDragInteraction *)interaction session:(id<UIDragSession>)session didEndWithOperation:(UIDropOperation)operation { _ended(); }
+@end
+
 @interface ApxMenuPopup : UIView
+@property(nonatomic) UIContextMenuConfigurationElementOrder order;
 @end
 @implementation ApxMenuPopup {
   UIView *_panel;
@@ -35,18 +61,31 @@
   CGRect _from;
   id _source;
   void (^_chosen)(UIAction *);
+  UIResponder *_first;  // where the responders begin that commands are for
+  UIDocumentProperties *_document;
+  UIView *_head;  // what is known of the document
+  id<UIDragInteractionDelegate> _dragger;
 }
 - (instancetype)initWithMenu:(UIMenu *)menu
                       source:(UIView *)source
                         from:(CGRect)from
+                       order:(UIContextMenuConfigurationElementOrder)order
+                  responders:(UIResponder *)first
+                    document:(UIDocumentProperties *)document
                       chosen:(void (^)(UIAction *))chosen {
   UIWindow *window = source.window;
   if ((self = [super initWithFrame:window.bounds])) {
     self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _path = [NSMutableArray arrayWithObject:menu];
+    // SwiftUI's documentation says what the automatic order is on iOS: fixed where the content scrolls, else what is first is next to the finger.
+    for (UIView *v = source.superview; v && order == UIContextMenuConfigurationElementOrderAutomatic; v = v.superview)
+      if ([v isKindOfClass:[UIScrollView class]] && ((UIScrollView *)v).scrollEnabled) order = UIContextMenuConfigurationElementOrderFixed;
+    _order = order;
     _source = source;
     _from = from;
     _chosen = [chosen copy];
+    _first = first ?: source;
+    _document = document;
     // Of the part of the screen that the source is in. Its own semanticContentAttribute is about where it puts its picture and title.
     UITraitEnvironmentLayoutDirection direction = source.traitCollection.layoutDirection;
     if (self.traitCollection.layoutDirection != direction) ApxViewSetDirection(self, direction);
@@ -85,10 +124,12 @@
 
 - (void)_apxCollect:(UIMenu *)menu into:(NSMutableArray *)rows {
   for (UIMenuElement *e in menu.children) {
-    if ([e isKindOfClass:[UIAction class]] && ((UIAction *)e).attributes & UIMenuElementAttributesHidden) continue;
+    if (([e isKindOfClass:[UIAction class]] || [e isKindOfClass:[UICommand class]]) && ((UIAction *)e).attributes & UIMenuElementAttributesHidden) continue;
+    // Documented: a command that no responder can carry out is not in the menu.
+    if ([e isKindOfClass:[UICommand class]] && ![_first targetForAction:((UICommand *)e).action withSender:e]) continue;
     if ([e isKindOfClass:[UIMenu class]] && ((UIMenu *)e).options & UIMenuOptionsDisplayInline) {
       if (rows.count && rows.lastObject != NSNull.null) [rows addObject:NSNull.null];
-      [self _apxCollect:(UIMenu *)e into:rows];
+      if (![self _apxCollectBeside:(UIMenu *)e into:rows]) [self _apxCollect:(UIMenu *)e into:rows];
       [rows addObject:NSNull.null];
     } else if ([e isKindOfClass:[UIDeferredMenuElement class]]) {
       __block BOOL now = YES;
@@ -113,19 +154,48 @@
     }
   }
 }
+// The children side by side, as an array in one row. Documented: at most three of the medium size or four of the small one, and the others are full rows.
+- (BOOL)_apxCollectBeside:(UIMenu *)menu into:(NSMutableArray *)rows {
+  BOOL palette = menu.options & UIMenuOptionsDisplayAsPalette;
+  UIMenuElementSize size = menu.preferredElementSize;
+  if (!palette && size != UIMenuElementSizeSmall && size != UIMenuElementSizeMedium) return NO;
+  NSUInteger most = palette ? NSUIntegerMax : size == UIMenuElementSizeMedium ? 3 : 4;
+  NSMutableArray *all = [NSMutableArray array], *line = [NSMutableArray array];
+  [self _apxCollect:[UIMenu menuWithChildren:menu.children] into:all];
+  for (id e in [all copy]) {
+    if (e == NSNull.null || line.count == most) break;
+    [line addObject:e];
+    [all removeObjectAtIndex:0];
+  }
+  if (!line.count) return NO;
+  [rows addObject:[[ApxMenuLine alloc] initWithElements:line size:palette ? UIMenuElementSizeSmall : size scrolls:palette]];
+  [rows addObjectsFromArray:all];
+  return YES;
+}
 - (void)_apxFill {
+  [self _apxFillReversed:NO];
+  // Over what was touched, the first one is at the bottom.
+  if (_order != UIContextMenuConfigurationElementOrderFixed && _panel.frame.origin.y < _from.origin.y && CGRectGetMaxY(_panel.frame) <= CGRectGetMinY(_from)) [self _apxFillReversed:YES];
+}
+- (void)_apxFillReversed:(BOOL)reversed {
   for (UIView *v in _scroll.subviews) [v removeFromSuperview];
   UIMenu *menu = _path.lastObject;
   NSMutableArray *rows = [NSMutableArray array];
-  [self _apxCollect:menu into:rows];
+  if (![self _apxCollectBeside:menu into:rows]) [self _apxCollect:menu into:rows];
   while (rows.lastObject == NSNull.null) [rows removeLastObject];
+  if (reversed) rows = [rows.reverseObjectEnumerator.allObjects mutableCopy];
   double w = 250, y = 0;
   BOOL rtl = apx_right_to_left(self);
   BOOL marks = NO;
-  for (id e in rows) marks |= [e isKindOfClass:[UIAction class]] && ((UIAction *)e).state != UIMenuElementStateOff;
+  for (id e in rows) marks |= ([e isKindOfClass:[UIAction class]] || [e isKindOfClass:[UICommand class]]) && ((UIAction *)e).state != UIMenuElementStateOff;
+  if (_document && _path.count == 1) {
+    if (!_head) _head = [self _apxHeadOf:_document width:w];
+    [_scroll addSubview:_head];
+    y = CGRectGetMaxY(_head.frame);
+  }
   if (menu.title.length) {
     UILabel *head = [self _apxText:menu.title style:UIFontTextStyleFootnote color:UIColor.secondaryLabelColor
-                                at:CGRectMake(16, 0, w - 32, 30)];
+                                at:CGRectMake(16, y, w - 32, 30)];
     [_scroll addSubview:head];
     y = CGRectGetMaxY(head.frame);
   }
@@ -138,6 +208,10 @@
       y += 8;
       continue;
     }
+    if ([e isKindOfClass:[ApxMenuLine class]]) {
+      y += [self _apxAddLine:e at:y width:w line:i + 1 < rows.count && rows[i + 1] != NSNull.null];
+      continue;
+    }
     y += [self _apxAddRow:e at:y width:w marks:marks line:i + 1 < rows.count && rows[i + 1] != NSNull.null];
   }
   if (rtl)
@@ -146,6 +220,119 @@
         v.frame = CGRectOffset(v.frame, w - CGRectGetMaxX(v.frame) - v.frame.origin.x, 0);
   _scroll.contentSize = CGSizeMake(w, y);
   [self _apxPlace:CGSizeMake(w, y)];
+  if (reversed) _scroll.contentOffset = CGPointMake(0, MAX(0, y - _scroll.bounds.size.height));
+}
+// Pictures next to one another, with their titles below in the medium size. UNDOCUMENTED: the sizes; a palette scrolls sideways when it is too wide.
+- (double)_apxAddLine:(ApxMenuLine *)l at:(double)y width:(double)w line:(BOOL)under {
+  double h = l->size == UIMenuElementSizeMedium ? 64 : 48, each = l->scrolls ? MAX(48, w / l->all.count) : w / l->all.count, x = 0;
+  UIScrollView *row = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y, w, h)];
+  row.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  row.showsHorizontalScrollIndicator = NO;
+  BOOL rtl = apx_right_to_left(self);
+  for (UIMenuElement *e in rtl ? l->all.reverseObjectEnumerator.allObjects : l->all) {
+    UIAction *action = [e isKindOfClass:[UIAction class]] ? (UIAction *)e : nil;
+    BOOL off = action.attributes & UIMenuElementAttributesDisabled, red = action.attributes & UIMenuElementAttributesDestructive, on = action.state == UIMenuElementStateOn;
+    UIColor *color = off ? UIColor.tertiaryLabelColor : red ? UIColor.systemRedColor : on && !action._apxSelectedImage ? self.tintColor : UIColor.labelColor;
+    ApxMenuRow *one = [[ApxMenuRow alloc] initWithFrame:CGRectMake(x, 0, each, h)];
+    one.element = e;
+    one.enabled = !off;
+    [one addTarget:self action:@selector(_apxTapped:) forControlEvents:UIControlEventTouchUpInside];
+    BOOL words = l->size == UIMenuElementSizeMedium || !e.image;
+    if (e.image) {
+      UIImageView *v = [[UIImageView alloc] initWithFrame:CGRectMake((each - 28) / 2, words ? 8 : (h - 28) / 2, 28, 28)];
+      v.contentMode = e.image.size.width <= 28 && e.image.size.height <= 28 ? UIViewContentModeCenter : UIViewContentModeScaleAspectFit;
+      v.image = on && action._apxSelectedImage ? action._apxSelectedImage : e.image;
+      v.tintColor = color;
+      [one addSubview:v];
+    }
+    if (words) {
+      UILabel *t = [[UILabel alloc] initWithFrame:e.image ? CGRectMake(4, 38, each - 8, 18) : CGRectMake(4, 0, each - 8, h)];
+      t.text = e.title;
+      t.font = [UIFont preferredFontForTextStyle:e.image ? UIFontTextStyleCaption1 : UIFontTextStyleBody];
+      t.textColor = color;
+      t.textAlignment = NSTextAlignmentCenter;
+      t.adjustsFontSizeToFitWidth = YES;
+      t.minimumScaleFactor = .7;
+      [one addSubview:t];
+    }
+    if (on && !action._apxSelectedImage) {  // the app has a picture for a chosen one
+      UIView *mark = [[UIView alloc] initWithFrame:CGRectMake((each - 40) / 2, (h - 40) / 2, 40, 40)];
+      mark.backgroundColor = UIColor.tertiarySystemFillColor;
+      mark.layer.cornerRadius = 8;
+      mark.userInteractionEnabled = NO;
+      [one insertSubview:mark atIndex:0];
+    }
+    [row addSubview:one];
+    x += each;
+  }
+  row.contentSize = CGSizeMake(x, h);
+  row.scrollEnabled = x > w + .5;
+  if (rtl) row.contentOffset = CGPointMake(x - w, 0);
+  if (under) {
+    UIView *edge = [[UIView alloc] initWithFrame:CGRectMake(0, y + h - .5, w, .5)];
+    edge.backgroundColor = UIColor.separatorColor;
+    [_scroll addSubview:row];
+    [_scroll addSubview:edge];
+  } else [_scroll addSubview:row];
+  return h;
+}
+// The preview, the name, the kind and the size of the document, and a button that shares it. UNDOCUMENTED: where they are and how large.
+- (UIView *)_apxHeadOf:(UIDocumentProperties *)document width:(double)w {
+  UIView *head = [[UIView alloc] initWithFrame:CGRectZero];
+  BOOL shares = document.activityViewControllerProvider || document._apxShares;
+  UIImageView *picture = [[UIImageView alloc] initWithFrame:CGRectMake(12, 12, 48, 48)];
+  picture.contentMode = UIViewContentModeScaleAspectFit;
+  picture.accessibilityLabel = @"Preview";
+  [document _apxPicture:^(UIImage *image) { picture.image = image; }];
+  if (document.dragItemsProvider) {
+    __weak ApxMenuPopup *weak = self;
+    ApxDocumentDrag *drag = [[ApxDocumentDrag alloc] init];
+    drag.items = document.dragItemsProvider;
+    drag.began = ^{ weak.alpha = 0, weak.userInteractionEnabled = NO; };  // out of the way of the places to drop it at, and there until the end for the drag's sake
+    drag.ended = ^{ [weak _apxClose]; };
+    _dragger = drag;
+    picture.userInteractionEnabled = YES;
+    UIDragInteraction *interaction = [[UIDragInteraction alloc] initWithDelegate:drag];
+    interaction.enabled = YES;
+    [picture addInteraction:interaction];
+  }
+  [head addSubview:picture];
+  double room = w - 72 - (shares ? 52 : 12);
+  UILabel *name = [self _apxText:document._apxName style:UIFontTextStyleHeadline color:UIColor.labelColor at:CGRectMake(72, 14, room, 22)];
+  UILabel *about = [self _apxText:document._apxAbout style:UIFontTextStyleFootnote color:UIColor.secondaryLabelColor
+                               at:CGRectMake(72, CGRectGetMaxY(name.frame), room, 18)];
+  [head addSubview:name];
+  [head addSubview:about];
+  double h = MAX(72, CGRectGetMaxY(about.frame) + 12);
+  if (shares) {
+    UIButton *share = [UIButton buttonWithType:UIButtonTypeSystem];
+    share.frame = CGRectMake(w - 52, (h - 44) / 2, 44, 44);
+    [share setImage:[UIImage systemImageNamed:@"square.and.arrow.up"] forState:UIControlStateNormal];
+    share.accessibilityLabel = @"Share";
+    [share addTarget:self action:@selector(_apxShare) forControlEvents:UIControlEventTouchUpInside];
+    [head addSubview:share];
+  }
+  UIView *under = [[UIView alloc] initWithFrame:CGRectMake(0, h, w, 8)];
+  under.backgroundColor = UIColor.tertiarySystemFillColor;
+  [head addSubview:under];
+  head.frame = CGRectMake(0, 0, w, h + 8);
+  return head;
+}
+- (void)_apxShare {
+  if (_document._apxShares) {
+    void (^share)(UIView *) = _document._apxShares;
+    [self _apxClose];
+    return share(_source);
+  }
+  UIActivityViewController *sheet = _document.activityViewControllerProvider ? _document.activityViewControllerProvider() : nil;
+  UIView *source = _source;
+  UIViewController *top = source.window.rootViewController;
+  [self _apxClose];
+  while (top.presentedViewController) top = top.presentedViewController;
+  if (!sheet || !top) return;
+  sheet.popoverPresentationController.sourceView = source;
+  sheet.popoverPresentationController.sourceRect = source.bounds;
+  [top presentViewController:sheet animated:YES completion:nil];
 }
 // As high as its lines are at the text size of the user, and at least as `r`.
 // UNDOCUMENTED: into how many lines a long title goes: here all of it is shown.
@@ -160,7 +347,8 @@
   return l;
 }
 - (double)_apxAddRow:(UIMenuElement *)e at:(double)y width:(double)w marks:(BOOL)marks line:(BOOL)line {
-  UIAction *action = [e isKindOfClass:[UIAction class]] ? (UIAction *)e : nil;
+  // A command has the attributes and the state of an action, but no picture for being chosen.
+  UIAction *action = [e isKindOfClass:[UIAction class]] || [e isKindOfClass:[UICommand class]] ? (UIAction *)e : nil;
   BOOL off = action.attributes & UIMenuElementAttributesDisabled,
        red = action.attributes & UIMenuElementAttributesDestructive;
   UIColor *color = off ? UIColor.tertiaryLabelColor : red ? UIColor.systemRedColor : UIColor.labelColor;
@@ -180,7 +368,7 @@
     h = CGRectGetMaxY(more.frame) + 9;
   }
   row.frame = CGRectMake(0, y, w, h);
-  UIImage *image = action ? action.image : e.image ?: apx_glyph(ApxGlyphChevronForward, 14);
+  UIImage *image = action ? (action.state == UIMenuElementStateOn && [e isKindOfClass:[UIAction class]] ? action._apxSelectedImage : nil) ?: action.image : e.image ?: apx_glyph(ApxGlyphChevronForward, 14);
   if (image) {
     UIImageView *v = [[UIImageView alloc] initWithFrame:CGRectMake(w - 44, (h - 28) / 2, 28, 28)];
     v.contentMode = UIViewContentModeScaleAspectFit;
@@ -226,28 +414,59 @@
     [self _apxFill];
     return;
   }
+  if ([e isKindOfClass:[UICommand class]]) {
+    id target = [_first targetForAction:((UICommand *)e).action withSender:e];
+    [self _apxClose];
+    if (target) [UIApplication.sharedApplication sendAction:((UICommand *)e).action to:target from:e forEvent:nil];
+    return;
+  }
   if (![e isKindOfClass:[UIAction class]]) return;
   UIAction *action = (UIAction *)e;
-  UIMenu *menu = _path.lastObject;
+  UIMenu *menu = [self _apxHolderOf:e in:_path.lastObject] ?: _path.lastObject;
   if (menu.options & UIMenuOptionsSingleSelection)
     for (UIMenuElement *other in menu.children)
       if ([other isKindOfClass:[UIAction class]])
         ((UIAction *)other).state = other == e ? UIMenuElementStateOn : UIMenuElementStateOff;
   void (^chosen)(UIAction *) = _chosen;
   id source = _source;
-  if (!(action.attributes & UIMenuElementAttributesKeepsMenuPresented)) [self _apxClose];
+  BOOL stays = action.attributes & UIMenuElementAttributesKeepsMenuPresented;
+  if (!stays) [self _apxClose];
   if (chosen) chosen(action);
   [action _apxPerformWithSender:source];
 }
+// The menu, among those that stand in this one, that an element is of.
+- (UIMenu *)_apxHolderOf:(UIMenuElement *)e in:(UIMenu *)menu {
+  if ([menu.children indexOfObjectIdenticalTo:e] != NSNotFound) return menu;
+  for (UIMenuElement *m in menu.children) {
+    if (![m isKindOfClass:[UIMenu class]] || !(((UIMenu *)m).options & UIMenuOptionsDisplayInline)) continue;
+    UIMenu *found = [self _apxHolderOf:e in:(UIMenu *)m];
+    if (found) return found;
+  }
+  return nil;
+}
 @end
 
-void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
+void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) { apx_show_menu_ordered(menu, source, UIContextMenuConfigurationElementOrderAutomatic, chosen); }
+void apx_show_menu_ordered(UIMenu *menu, UIView *source, NSInteger order, void (^chosen)(UIAction *)) {
   if (!menu || !source.window) return;
   [source.window endEditing:NO];
   (void)[[ApxMenuPopup alloc] initWithMenu:menu
                                     source:source
                                       from:[source convertRect:source.bounds toView:nil]
+                                     order:order
+                                responders:nil
+                                  document:nil
                                     chosen:chosen];
+}
+void apx_show_title_menu(UIMenu *menu, UIView *source, UIResponder *first, UIDocumentProperties *document) {
+  if (!source.window) return;
+  (void)[[ApxMenuPopup alloc] initWithMenu:menu ?: [UIMenu menuWithChildren:@[]]
+                                    source:source
+                                      from:[source convertRect:source.bounds toView:nil]
+                                     order:UIContextMenuConfigurationElementOrderFixed
+                                responders:first
+                                  document:document
+                                    chosen:nil];
 }
 
 // ---- Long presses ----
@@ -294,11 +513,15 @@ void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *)) {
   if (press.state != UIGestureRecognizerStateBegan || !view.window) return;
   CGPoint p = [press locationInView:view];
   UIMenu *menu = [_next _apxMenu];
+  UIContextMenuConfigurationElementOrder order = _next.preferredMenuElementOrder;
   _next = nil;
   if (!menu) return;  // one with a preview alone, which is not shown here: the press is over with it, and is no tap
   ApxMenuPopup *popup = [[ApxMenuPopup alloc] initWithMenu:menu
                                                     source:view
                                                       from:[view convertRect:[view _apxMenuPlace:p] toView:nil]
+                                                     order:order
+                                                responders:nil
+                                                  document:nil
                                                     chosen:nil];
   _shown = popup;
 }

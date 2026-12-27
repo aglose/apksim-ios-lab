@@ -73,6 +73,7 @@ void apx_configure(UIView<UIContentView> *view, id<UIContentConfiguration> confi
 void apx_send_value_changed(UIControl *control);
 // The menu of a button or bar item, as a popup over the window (MenuPopup.m).
 void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *action));
+void apx_show_menu_ordered(UIMenu *menu, UIView *source, NSInteger order, void (^chosen)(UIAction *action));
 @interface UIView (ApxMenu)
 - (CGRect)_apxMenuPlace:(CGPoint)p;  // what the menu of a long press at p stands next to
 @end

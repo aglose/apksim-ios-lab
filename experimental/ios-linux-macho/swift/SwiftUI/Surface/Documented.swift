@@ -101,9 +101,6 @@ extension View { nonisolated public func previewLayout(_ value: PreviewLayout) -
 // MARK: What is accepted and has no effect here
 
 extension View {
-    nonisolated public func navigationDocument(_ url: URL) -> some View { _apxGap("View.navigationDocument"); return self }
-    nonisolated public func navigationDocument<D: Transferable>(_ document: D) -> some View { _apxGap("View.navigationDocument"); return self }
-    nonisolated public func navigationDocument<D: Transferable, I1: Transferable, I2: Transferable>(_ document: D, preview: SharePreview<I1, I2>) -> some View { _apxGap("View.navigationDocument"); return self }
     // Documented: what follows is for the Mac, and does nothing on an iPhone.
     nonisolated public func dialogIcon(_ icon: Image?) -> some View { self }
     nonisolated public func dialogSuppressionToggle(isSuppressed: Binding<Bool>) -> some View { self }

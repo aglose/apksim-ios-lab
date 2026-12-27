@@ -137,6 +137,8 @@ struct _ApxTextRun { var string: String, look: _ApxTextLook, image: Image? = nil
 @usableFromInline class _ApxTextStorage {
   func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] { [] }
   func isSame(_ o: _ApxTextStorage) -> Bool { false }
+  /// The same in less room, the widest first.
+  var narrower: [_ApxTextStorage] { [] }
   /// When it reads differently though nothing changed but the time.
   var next: Date? { nil }
 }
@@ -194,7 +196,7 @@ extension _ApxLabel {
   func show(_ runs: [_ApxTextRun]) {
     let label = ui as! _ApxTextLabel
     if runs.map(\.string) != label.shown { if label.shown != nil { content(of: ui) }; label.shown = runs.map(\.string) }
-    label.spoken = runs.contains { $0.spoken != nil } ? runs.map { $0.spoken ?? $0.string }.joined() : nil
+    label.spoken = runs.contains { $0.spoken != nil || $0.look.font.caps != nil } ? runs.map { $0.spoken ?? $0.string }.joined() : nil
     // A gradient for all of it is painted through the letters.
     label.painted = runs.allSatisfy { $0.look.fill.solid == nil } ? runs.first?.look.fill : nil
     label.line = runs.map(\.look.uiFont.lineHeight).max() ?? 0
@@ -225,7 +227,19 @@ extension Text.LineStyle {
   }
 }
 extension _ApxTextRun {
-  var isPlain: Bool { look.underline == nil && look.strikethrough == nil && look.kerning == 0 && look.baseline == 0 && look.background == nil && look.link == nil && look.attributes.isEmpty && image == nil }
+  var isPlain: Bool { look.underline == nil && look.strikethrough == nil && look.kerning == 0 && look.baseline == 0 && look.background == nil && look.link == nil && look.attributes.isEmpty && image == nil && look.font.caps == nil }
+  /// Which letters are small capitals; those of the lower case become ones. UNDOCUMENTED: a font's own small capitals are not used, but its large
+  /// ones at four fifths of the size. A letter that is two as a capital stays as it is, so that every place in the text stays the same.
+  private func small(_ c: Font.Caps, _ s: NSMutableAttributedString) -> [NSRange] {
+    var out: [NSRange] = [], at = 0
+    for l in string {
+      let n = l.utf16.count, r = NSRange(location: at, length: n), up = l.uppercased()
+      at += n
+      if l.isLowercase, c != .uppercase, up.utf16.count == n { s.replaceCharacters(in: r, with: up) } else if !(l.isUppercase && c != .lowercase) { continue }
+      if let last = out.last, NSMaxRange(last) == r.location { out[out.count - 1].length += n } else { out.append(r) }
+    }
+    return out
+  }
   func attributed(_ e: EnvironmentValues, painted: Bool = false) -> NSAttributedString {
     let font = look.uiFont, color = painted ? UIColor.black : look.fill.uiColor
     let s: NSMutableAttributedString
@@ -242,8 +256,10 @@ extension _ApxTextRun {
       }
       s = NSMutableAttributedString(attributedString: NSAttributedString(attachment: a))
     } else { s = NSMutableAttributedString(string: string) }
+    let small = look.font.caps.map { self.small($0, s) } ?? []
     let all = NSRange(location: 0, length: s.length)
     s.addAttribute(.font, value: font, range: all)
+    if !small.isEmpty { let f = font.withSize(font.pointSize * 0.8); for r in small { s.addAttribute(.font, value: f, range: r) } }
     s.addAttribute(.foregroundColor, value: color, range: all)
     if let b = look.background { s.addAttribute(.backgroundColor, value: b.uiColor, range: all) }
     if let u = look.underline {

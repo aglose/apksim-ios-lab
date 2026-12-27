@@ -145,9 +145,9 @@ final class _ApxDragHand: NSObject {
   }
 }
 
-private func provider<T: Transferable>(_ v: T) -> NSItemProvider { let p = NSItemProvider(); p.register(v); return p }
+func _apxProvider<T: Transferable>(_ v: T) -> NSItemProvider { let p = NSItemProvider(); p.register(v); return p }
 /// `id`: as the app names it; without one its own, if it has one.
-private func dragged<T: Transferable>(_ v: T, _ id: AnyHashable? = nil) -> _ApxDragged { _ApxDragged(provider: provider(v), value: v, id: id ?? _apxItemID(v)) }
+private func dragged<T: Transferable>(_ v: T, _ id: AnyHashable? = nil) -> _ApxDragged { _ApxDragged(provider: _apxProvider(v), value: v, id: id ?? _apxItemID(v)) }
 private func types<T: Transferable>(_: T.Type) -> [_ApxTransferPart<T>] { T._apxTransferParts.filter { $0.import != nil } }
 private func isTaken<T: Transferable>(_ i: _ApxDragged, _ t: T.Type) -> Bool { i.value is T || types(t).contains { i.provider.hasItemConformingToTypeIdentifier($0.type.identifier) } }
 private func load<T: Transferable>(_ i: _ApxDragged, _ done: @escaping (T?) -> Void) {

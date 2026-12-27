@@ -72,7 +72,7 @@ extension _ApxVisualStep {
     case (.scale(let x, let p), .scale(let y, let q)): return .scale(f(x, y), f(p, q))
     case (.rotation(let x, let p), .rotation(let y, let q)): return .rotation(f(x, y), f(p, q))
     case (.turn(let x, let u, let p, let z, let e), .turn(let y, let v, let q, let w, let g)): return .turn(f(x, y), u + (v - u) * t, f(p, q), f(z, w), f(e, g))
-    case (.blur(let x), .blur(let y)): return .blur(f(x, y))
+    case (.blur(let x, let o), .blur(let y, let p)): return .blur(f(x, y), o || p)
     case (.matrix(let x), .matrix(let y)): return .matrix(zip(x, y).map { f($0, $1) })
     default: return t < 1 ? a : b
     }
