@@ -271,14 +271,21 @@ public final class CLServiceSession: @unchecked Sendable {
   /// Asks at once, as the manager's requests do.
   public init(authorization: AuthorizationRequirement) {
     diagnostics = Diagnostics(authorization)
+    ask(authorization)
+  }
+  /// The phone always gives the exact place, so nothing is asked for that. Not a `convenience` one: Xcode's apps call it with an object
+  /// they allocated, which only a designated initializer can be.
+  public init(authorization: AuthorizationRequirement, fullAccuracyPurposeKey: String) {
+    diagnostics = Diagnostics(authorization)
+    ask(authorization)
+  }
+  private func ask(_ authorization: AuthorizationRequirement) {
     if authorization == .none { return }
     onMain {
       let m = CLLocationManager()
       if authorization == .always { m.requestAlwaysAuthorization() } else { m.requestWhenInUseAuthorization() }
     }
   }
-  /// The phone always gives the exact place, so nothing is asked for that.
-  public convenience init(authorization: AuthorizationRequirement, fullAccuracyPurposeKey: String) { self.init(authorization: authorization) }
   public func invalidate() { token.end() }
 }
 
