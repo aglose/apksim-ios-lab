@@ -147,7 +147,8 @@ Objective-C, and the unit of the clock that timers use.
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
   check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. In the original run of twenty-eight published apps,
   unmodified, twenty-three show their interface, most on several pages, twenty-one of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision.
-  An offline repeat with public downloads covered 21 of those app names. Nineteen reached a screenshot. Clip and RetroArch failed to launch.
+  An offline repeat with public downloads covered 21 of those app names. Nineteen reached a screenshot on that run.
+  Separate retests of the two that failed reached Clip's empty list and RetroArch's main menu. These were launch checks.
   Pictures are not a phone's to the pixel. Of the layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, one
   published app was tried, which runs (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
@@ -313,6 +314,9 @@ The Objective-C checks need no Swift libraries.
   keyboard with next and previous, options and replacing; Command-F and Command-G work as well. Other views bring a `UIFindSession` of their own.
   How the panel looks is a guess, its words are English except "Done", and Swift's own form of `UITextSearching`, with a type for documents, is
   not there. CheckText and CheckUIRest cover it.
+- **Pasteboard notifications.** A process can listen for changes of its general pasteboard. The opt-in notification
+  carries no clipboard data. Named boards are separate and the host clipboard is never involved. A swipe down
+  or long press expands a notification banner to show its actions. Custom notification content extensions do not run.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
 - **Films' pictures** need the [plugin](PLUGINS.md) [`video`](plugins/video/README.md), FFmpeg's decoders for H.264, AAC and MP3, and for HEVC and VP9 when it is

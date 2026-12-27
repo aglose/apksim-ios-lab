@@ -90,6 +90,9 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
 - (BOOL)isMultitaskingSupported {
   return YES;
 }
+// UNDOCUMENTED: older clients query this key before playing haptic feedback.
+// The software device has no haptics, consistent with Core Haptics.
+- (NSInteger)_feedbackSupportLevel { return 0; }
 - (UIUserInterfaceIdiom)userInterfaceIdiom {
   return ApxMainTraits().userInterfaceIdiom;
 }

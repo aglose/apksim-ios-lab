@@ -44,6 +44,9 @@ static UILabel *label(NSString *text, UIFont *font, UIColor *color, NSInteger li
   UISwipeGestureRecognizer *up = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_apxSwiped)];
   up.direction = UISwipeGestureRecognizerDirectionUp;
   [_panel addGestureRecognizer:up];
+  UISwipeGestureRecognizer *down = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_apxExpand)];
+  down.direction = UISwipeGestureRecognizerDirectionDown;
+  [_panel addGestureRecognizer:down];
   [_panel addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(_apxHeld:)]];
 }
 - (void)_apxBuild {
@@ -130,7 +133,10 @@ static UILabel *label(NSString *text, UIFont *font, UIColor *color, NSInteger li
 }
 - (void)_apxSwiped { ApxBannerWithdraw(nil); }
 - (void)_apxHeld:(UIGestureRecognizer *)g {
-  if (g.state != UIGestureRecognizerStateBegan || _expanded) return;
+  if (g.state == UIGestureRecognizerStateBegan) [self _apxExpand];
+}
+- (void)_apxExpand {
+  if (_expanded) return;
   _expanded = YES;
   [gTimer invalidate];  // an expanded one stays
   [self _apxBuild];

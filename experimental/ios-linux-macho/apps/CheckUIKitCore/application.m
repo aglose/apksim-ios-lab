@@ -144,6 +144,34 @@ static void windows(void) {
 @implementation PasteTarget
 - (void)pasteItemProviders:(NSArray<NSItemProvider *> *)providers { self.got = providers; }
 @end
+@protocol PasteboardListener
++ (id)beginListeningToPasteboardChangeNotifications;
+@end
+static void pasteboardChanges(UIPasteboard *board, UIPasteboard *slot) {
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  __block int changes = 0;
+  id token = [center addObserverForName:@"com.apple.pasteboard.changed" object:nil queue:nil usingBlock:^(NSNotification *n) {
+    CHECK(!n.object && !n.userInfo, "pasteboard change", "unexpected payload");
+    changes++;
+  }];
+  board.string = @"before";
+  CHECK(changes == 0, "pasteboard changes before listening", "%d", changes);
+  NSBundle *bundle = [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/Pasteboard.framework"];
+  CHECK([bundle load] && bundle.loaded, "pasteboard framework", "not loaded");
+  CHECK(![NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/Missing.framework"], "unknown private framework", "found");
+  Class connection = NSClassFromString(@"PBServerConnection");
+  CHECK([bundle classNamed:@"PBServerConnection"] == connection, "pasteboard class", "wrong bundle");
+  CHECK([connection respondsToSelector:@selector(beginListeningToPasteboardChangeNotifications)], "pasteboard listener", "missing");
+  for (int i = 0; i < 2; i++) [connection performSelector:@selector(beginListeningToPasteboardChangeNotifications)];
+  slot.string = @"private";
+  CHECK(changes == 0, "named pasteboard changes", "%d", changes);
+  board.string = @"after";
+  CHECK(changes == 1, "one event after repeated registration", "%d", changes);
+  board.items = @[];
+  CHECK(changes == 2, "clearing the general pasteboard", "%d", changes);
+  [center removeObserver:token];
+}
+
 static void device(void) {
   UIScreen *s = [UIScreen mainScreen];
   RECT(s.bounds, 0, 0, 393, 852, "UIScreen.bounds");
@@ -152,6 +180,7 @@ static void device(void) {
   UIDevice *d = [UIDevice currentDevice];
   SAME(d.model, @"iPhone", "UIDevice.model");
   SAME(d.systemName, @"iOS", "UIDevice.systemName");
+  SAME([d valueForKey:@"_feedbackSupportLevel"], @0, "no haptic hardware");
   CHECK(
       d.systemVersion.integerValue >= 15 && d.userInterfaceIdiom == UIUserInterfaceIdiomPhone && d.identifierForVendor,
       "UIDevice", "%s", d.systemVersion.UTF8String);
@@ -203,6 +232,7 @@ static void device(void) {
   [slot setData:[NSKeyedArchiver archivedDataWithRootObject:@{@"id" : @"1234"}] forPasteboardType:@"org.example.id"];
   NSData *kept = [[UIPasteboard pasteboardWithName:@"slot" create:NO] dataForPasteboardType:@"org.example.id"];
   SAME(([NSKeyedUnarchiver unarchiveObjectWithData:kept][@"id"]), @"1234", "what is kept on one");
+  pasteboardChanges(board, slot);
   [UIPasteboard removePasteboardWithName:@"slot"];
 }
 

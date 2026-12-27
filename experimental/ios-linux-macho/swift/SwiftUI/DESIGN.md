@@ -245,12 +245,14 @@ still have differently sized results, including `Group` and `tag`. Some steps ar
 
 What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
 
+- `CheckUIDraw` exercises `GraphicsContext.Filter.alphaMultiply` and `alphaThreshold`. `CheckUINew` covers
+  slider ticks, current labels and neutral fill. Step tick generation is bounded at 4,096 evaluations.
 - of effect: `ConcentricRectangle` (`Draw/Concentric.swift`), `glassEffectID` and `glassEffectUnion` (`GlassGroups.swift`; the plates are flat, and views fade where Apple's flow into each other),
   `backgroundExtensionEffect` (pictures of the view, which is there once: `ApxEchoLayer` in QuartzCore), `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph; two layouts are the same when they look the same, as an app may keep one in its state), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
   so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list
   (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
 - accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;
-- accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, the ticks and the neutral value of a `Slider`,
+- accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`,
   `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, dragging tabs, `textVariant(.sizeDependent)`.
 
 `TextEditor` of an `AttributedString` (`Controls/RichText.swift`) shows the text as `Text` would, in the kit's text view, and finds what was typed by comparing: it gets the
@@ -259,7 +261,7 @@ work. UNDOCUMENTED: that a definition counts for what the editor shows and write
 several ranges are shown as one, and no menu has bold and italic. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
 
 Still missing of them: `DragConfiguration`, `DragSession`, `DropSession`,
-`AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
+`AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
 MapKit, StoreKit, Translation, Image Playground).
 
 Older: `fileExporter` for `Transferable` items (`Navigation/ItemExport.swift`), `accessibilityChildren` (their elements are in the tree where they stand, unseen, for `nodes` and
@@ -295,9 +297,9 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 | AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; in 2.3 the Browse page shows search and category headings offline. Its tab item decodes without an image and the icon is missing |
 | Agora | stays up; its page comes from a scheme of its own into a `WKWebView`, and there is no engine. That its storyboard's class was not found is over (`NSClassFromString` finds classes that nothing has used) |
 | Delta (UIKit, SwiftUI) | with `--plugin opengl` its sheet of news, its empty library and its settings. In 2.0.1 the footer now centers across the full width after scrolling. No game was tried. Without the plugin it ends in a trap of its own code, after it was told that there is no OpenGL ES |
-| Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
+| Clip | 1.0 with the video plugin shows its empty list and the notification prompt. After allowing notifications, a local clipboard change brings up its banner. Saving through the notification content extension is still missing. |
 | klit (Flutter) | its pages, tabs, search field and typing work, without content as the container has no network; a frame takes half a second to two and a half under emulation |
-| RetroArch | 1.22.2 unpacks with `TMP_MB=1600` in the isolated runner. Extension-only resource URLs now have a base directory, fixing a null path at startup. The Vulkan renderer reaches Metal, where its command shaders require unsupported templates. With Metal off and the OpenGL plugin loaded it still crashes after Vulkan initialization fails |
+| RetroArch | 1.22.2 with the video and OpenGL plugins reaches its main menu through Vulkan and the software Metal renderer. The runner needs room to unpack both the app and its assets (tested with a 2130 MiB temporary filesystem). The local network prompt can be dismissed. No game was run. |
 
 Sixteen more, all in Swift and mostly SwiftUI, from their projects' releases on GitHub (December 2026). All show their interface. Ten of them were used again, on several pages each, after what the
 first round found was repaired; before, five of those ended before their first page:
@@ -321,7 +323,8 @@ first round found was repaired; before, five of those ended before their first p
 | Pachyderm 0.1.1 (a Debug build, `Pachyderm.debug.dylib`) | the welcome page; takes the name of a server and says that it is not found |
 | HomeRoll 1.0.36 | the form to sign in, which moves up for the keyboard; the rest needs its server |
 
-A repeat with publicly downloadable builds covered 21 of these 28 names, with screenshots for 19. Clip and RetroArch failed during launch.
+An offline repeat with public builds covered 21 of these 28 names. Nineteen reached screenshots in that run. Separate retests of Clip and RetroArch reached screenshots after the fixes above.
+The 21 have not been run together again on one revision.
 OpenJoystickDriver, iGo, WizardChat, Bluejay, Kiwix, Agora and Imposter were unavailable for this run. Their rows above record the earlier run.
 These are offline screen checks. They do not establish that the builds are identical to those in the first run.
 

@@ -91,6 +91,16 @@ def notifications(app):
     app.tap_text("Send")
     app.wait_text(re.compile("^REPLY value on my way"))
 
+    # Swiping down expands the banner without choosing its default action.
+    app.tap_text("Soon")
+    title = app.wait_text("Meeting")
+    app.settle()
+    x, y = title.rect[0] + 20, title.rect[1] + 10
+    app.cmd(f"swipe {x} {y} {x} {y + 360} 180")
+    app.wait_text("Snooze")
+    app.tap_text("Snooze")
+    app.wait_text(re.compile("^SNOOZE value"))
+
     app.tap_text("Drop")
     title = app.wait_text("Meeting")
     app.settle()
