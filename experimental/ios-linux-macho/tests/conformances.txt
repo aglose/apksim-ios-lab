@@ -42,3 +42,14 @@ SwiftUI.UIHostingController -NSTouchBarProvider    our UIViewController does not
 SwiftUI.UIHostingController -UIActivityItemsConfigurationProviding    our UIResponder does not have it
 SwiftUI.UIHostingController -UIFocusEnvironment    our UIViewController does not have it: there is no focus engine
 UIKit.UI*DiffableDataSource +NSObject    its page leaves out the superclass, which the data source protocols need
+
+# Frozen in Apple's declaration, and free here. All of these an app passes by address all the same, as they are generic or have a field of a
+# type that is not frozen; apps ask the library for the metadata of the shapes (swift/check_swiftui.py knows the names).
+SwiftUI.Capsule -@frozen                  its style is an enumeration that is not
+SwiftUI.RoundedRectangle -@frozen         its style is an enumeration that is not
+SwiftUI.UnevenRoundedRectangle -@frozen   its style is an enumeration that is not
+SwiftUI.AccessibilityFocusState -@frozen  goes by address: LayoutProbe from Xcode gives the place to put it (3.4 of swift/SwiftUI/DESIGN.md)
+SwiftUI.GridRow -@frozen                  generic
+SwiftUI.ViewThatFits -@frozen             generic
+SwiftUI.TupleTableColumnContent -@frozen  generic
+SwiftUI.SymbolEffectTransition -@frozen   a gap, which says so: there is no effect behind it

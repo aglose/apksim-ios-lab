@@ -45,7 +45,7 @@ public struct AccessibilityCustomContentKey: Equatable, Sendable {
   public init(_ labelKey: LocalizedStringKey) { label = Text(labelKey); id = label.string(EnvironmentValues()) }
 }
 
-public enum AccessibilityLabeledPairRole: Hashable, Sendable { case label, content }
+@frozen public enum AccessibilityLabeledPairRole: Hashable, Sendable { case label, content }
 public struct AccessibilityDirectTouchOptions: OptionSet, Sendable {
   public let rawValue: UInt
   public init(rawValue: UInt) { self.rawValue = rawValue }

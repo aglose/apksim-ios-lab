@@ -136,9 +136,9 @@ public struct MaterialActiveAppearance: Equatable, Sendable {
 }
 public struct SelectionShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { e.tintStyle.box.fill(e, level) } }
 public struct SeparatorShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.separator).at(level: level) } }
-public struct PlaceholderTextShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.placeholderText).at(level: level) } }
-public struct LinkShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.link).at(level: level) } }
-public struct FillShapeStyle: ShapeStyle, Sendable {
+@frozen public struct PlaceholderTextShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.placeholderText).at(level: level) } }
+@frozen public struct LinkShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.link).at(level: level) } }
+@frozen public struct FillShapeStyle: ShapeStyle, Sendable {
   public init() {}
   public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { .native([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(level, 3)]) }
 }

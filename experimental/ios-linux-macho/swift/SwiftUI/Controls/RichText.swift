@@ -7,7 +7,7 @@ import UIKit
 // MARK: The selection
 
 public struct AttributedTextSelection: Equatable, Sendable {
-  public enum Indices: Equatable, Sendable {
+  @frozen public enum Indices: Equatable, Sendable {
     case insertionPoint(AttributedString.Index)
     case ranges(RangeSet<AttributedString.Index>)
   }

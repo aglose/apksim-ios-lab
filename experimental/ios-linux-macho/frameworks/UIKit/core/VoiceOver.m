@@ -2,6 +2,7 @@
 // The command `voiceover` moves it, and so does an app that posts a change of the screen or the layout.
 // UNDOCUMENTED on a phone, and chosen here: views come in the order of the tree, a navigation bar before what it stands over.
 #import "UIKitCore_Private.h"
+#import "../controls/Controls_Private.h"
 #include <math.h>
 #include <string.h>
 
@@ -33,12 +34,27 @@ static BOOL isContainer(UIView *v) {
 static BOOL isSilent(UIView *v) {
   return v.hidden || v.alpha <= 0.001 || v.accessibilityElementsHidden;
 }
+// A modal view, or one that has nothing else in it: SwiftUI puts a view into others of its own.
 static BOOL hasModal(UIView *v, int depth) {
   if (isSilent(v) || depth > DEPTH) return NO;
   if (v.accessibilityViewIsModal) return YES;
-  for (UIView *s in v.subviews)
-    if (hasModal(s, depth + 1)) return YES;
-  return NO;
+  UIView *only = nil;
+  for (UIView *s in v.subviews) {
+    if (isSilent(s)) continue;
+    if (only) return NO;
+    only = s;
+  }
+  return only && hasModal(only, depth + 1);
+}
+// The cells of a list are among its subviews in the order in which they came, which is another after scrolling back.
+static NSArray<UIView *> *insideOf(UIView *v) {
+  if (![v isKindOfClass:[UITableView class]] && ![v isKindOfClass:[UICollectionView class]]) return v.subviews;
+  BOOL rtl = apx_right_to_left(v);
+  return [v.subviews sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+    CGPoint p = a.frame.origin, q = b.frame.origin;
+    if (fabs(p.y - q.y) > 0.5) return p.y < q.y ? NSOrderedAscending : NSOrderedDescending;
+    return p.x == q.x ? NSOrderedSame : (p.x < q.x) != rtl ? NSOrderedAscending : NSOrderedDescending;
+  }];
 }
 static void gather(id e, double priority, int depth, NSHashTable *seen, NSMutableArray<_ApxRead *> *out) {
   if (!e || depth > DEPTH || out.count >= LIMIT || [seen containsObject:e]) return;
@@ -66,12 +82,13 @@ static void gather(id e, double priority, int depth, NSHashTable *seen, NSMutabl
   if (given) {
     [inside addObjectsFromArray:given];
   } else {
-    for (UIView *s in v.subviews)
+    NSArray<UIView *> *subviews = insideOf(v);
+    for (UIView *s in subviews)
       if ([s isKindOfClass:[UINavigationBar class]]) [inside addObject:s];
-    for (UIView *s in v.subviews)
+    for (UIView *s in subviews)
       if (![s isKindOfClass:[UINavigationBar class]]) [inside addObject:s];
     // Documented: beside a modal view the others are not there.
-    for (UIView *s in v.subviews.reverseObjectEnumerator) {
+    for (UIView *s in subviews.reverseObjectEnumerator) {
       if (!hasModal(s, depth + 1)) continue;
       [inside setArray:@[ s ]];
       break;
@@ -158,6 +175,23 @@ id UIAccessibilityFocusedElement(NSString *identifier) {
 }
 BOOL ApxAccessibilityIsFocused(id e) { return UIAccessibilityIsVoiceOverRunning() && isSame(focused(), e); }
 
+static id outward(id e) {  // a view's controller comes after it, as for events
+  if ([e isKindOfClass:[UIResponder class]] && ![e isKindOfClass:[UIAccessibilityElement class]]) return ((UIResponder *)e).nextResponder;
+  return [e respondsToSelector:@selector(accessibilityContainer)] ? [e accessibilityContainer] : nil;
+}
+static NSUInteger placeOf(id wanted, NSArray *all) {
+  if (!wanted) return NSNotFound;
+  return [all indexOfObjectPassingTest:^BOOL(id e, NSUInteger n, BOOL *stop) { return isSame(e, wanted); }];
+}
+// Another screen came or went. The cursor stays where it is if that can still be read, and else begins again.
+void ApxAccessibilityScreenIsAnother(void) {
+  if (!UIAccessibilityIsVoiceOverRunning()) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!UIAccessibilityIsVoiceOverRunning()) return;
+    NSArray *all = order(nil);
+    if (placeOf(focused(), all) == NSNotFound) ApxAccessibilityFocus(all.firstObject);
+  });
+}
 void ApxAccessibilityMoved(UIAccessibilityNotifications notification, id argument) {
   if (!UIAccessibilityIsVoiceOverRunning()) return;
   if ([argument isKindOfClass:[NSString class]] || [argument isKindOfClass:[NSAttributedString class]]) argument = nil;
@@ -180,10 +214,6 @@ static UIView *hostOf(id e) {
   }
   return nil;
 }
-static id outward(id e) {
-  if ([e isKindOfClass:[UIView class]]) return ((UIView *)e).superview;
-  return [e respondsToSelector:@selector(accessibilityContainer)] ? [e accessibilityContainer] : nil;
-}
 static BOOL scrollPage(UIScrollView *s, UIAccessibilityScrollDirection d) {
   CGPoint at = s.contentOffset, to = at;
   UIEdgeInsets in = s.adjustedContentInset;
@@ -204,10 +234,13 @@ static BOOL scrollPage(UIScrollView *s, UIAccessibilityScrollDirection d) {
   return YES;
 }
 static char *say(NSString *text) { return strdup(text.UTF8String); }
-static char *moveTo(id e) {
-  ApxAccessibilityFocus(e);
+static void reveal(id e) {
   UIView *host = hostOf(e);
   if (host) ApxReveal(host, [host convertRect:[e accessibilityFrame] fromCoordinateSpace:[UIScreen mainScreen].coordinateSpace]);
+}
+static char *moveTo(id e) {
+  ApxAccessibilityFocus(e);
+  reveal(e);
   return say(wordsOf(e));
 }
 void ApxVoiceOver(BOOL on) {
@@ -228,11 +261,15 @@ char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
     return say([[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]);
   }
   id now = focused();
+  NSUInteger place = placeOf(now, all);
+  if (now && place == NSNotFound) {  // what it was on is no longer there, or something is over it
+    ApxAccessibilityFocus(nil);
+    now = nil;
+  }
   if (IS("next") || IS("previous")) {
     if (!all.count) return say(@"error: nothing to read");
-    NSInteger i = now ? (NSInteger)[all indexOfObjectPassingTest:^BOOL(id e, NSUInteger n, BOOL *stop) { return isSame(e, now); }] : NSNotFound;
-    if (i == NSNotFound) return moveTo(all.firstObject);
-    i += IS("next") ? 1 : -1;
+    if (!now) return moveTo(all.firstObject);
+    NSInteger i = (NSInteger)place + (IS("next") ? 1 : -1);
     return i < 0 || i >= (NSInteger)all.count ? say(@"end") : moveTo(all[i]);
   }
   if (IS("focus")) {
@@ -249,6 +286,7 @@ char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
   if (!now) return say(@"error: nothing has the focus");
   if (IS("activate")) {
     if ([now accessibilityActivate]) return say(@"ok");
+    reveal(now);  // the app may have put the cursor on something that is scrolled away
     *tap = [now accessibilityActivationPoint];  // the caller's to do: a tap takes time
     return NULL;
   }

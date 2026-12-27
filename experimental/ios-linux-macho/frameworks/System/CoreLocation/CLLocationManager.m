@@ -34,7 +34,7 @@ static BOOL allowed(void) { return authorization() >= kCLAuthorizationStatusAuth
 static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLErrorDomain code:code userInfo:nil]; }
 
 @implementation CLLocationManager {
-  BOOL _updating, _significant, _once, _told;
+  BOOL _updating, _significant, _once, _told, _missed;
   CLAuthorizationStatus _lastStatus;
   CLLocation *_last;
 }
@@ -44,6 +44,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
     if (moved) [m _apxDeliver:NO];
   }
   [self _apxCrossed];
+  // For UserNotifications, whose requests at a place begin to look with the permission, however that was given.
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"_ApxLocationChanged" object:nil];
 }
 + (void)_apxCrossed {
   CLLocation *here = allowed() ? place() : nil;
@@ -77,6 +79,12 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
         gManagers = [NSHashTable weakObjectsHashTable];
         ApxParameterObserve(@"location", ^{ [CLLocationManager _apxChanged:YES]; });
         ApxParameterObserve(@"permissions", ^{ [CLLocationManager _apxChanged:NO]; });
+        // Documented: what an app was not told in the background it hears when it runs again.
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil
+                                                      usingBlock:^(NSNotification *n) {
+          for (CLLocationManager *m in gManagers.allObjects)
+            if (m->_missed) [m _apxDeliverSoon];
+        }];
       }
       [gManagers addObject:self];
     }
@@ -171,7 +179,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (void)_apxDeliver:(BOOL)first {  // on the main thread
   if (!_updating && !_once && !_significant) return;
   if (authorization() == kCLAuthorizationStatusNotDetermined) return;  // waits for the answer
-  if (ApxAppState() == UIApplicationStateBackground && !_allowsBackgroundLocationUpdates && !_significant) return;
+  _missed = ApxAppState() == UIApplicationStateBackground && !_allowsBackgroundLocationUpdates && !_significant;
+  if (_missed) return;
   id<CLLocationManagerDelegate> d = _delegate;
   CLLocation *here = allowed() ? place() : nil;
   if (!here) {

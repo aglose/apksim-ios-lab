@@ -7,7 +7,7 @@ import Observation
 import QuartzCore
 import UIKit
 
-@frozen public struct Canvas<Symbols: View>: View {                              // LAYOUT: probed
+public struct Canvas<Symbols: View>: View {
   public typealias Body = Never
   public var symbols: Symbols
   public var renderer: (inout GraphicsContext, CGSize) -> Void

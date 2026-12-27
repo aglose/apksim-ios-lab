@@ -122,8 +122,19 @@ final class Drawn: UIView {
   }
   required init?(coder: NSCoder) { fatalError() }
 }
+/// Its view has buttons; what is said to all of a screen its controller hears.
+final class OverPage: UIViewController {
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .white
+    let close = UIButton(type: .system, primaryAction: UIAction(title: "Go back") { [weak self] _ in self?.dismiss(animated: true) })
+    close.frame = CGRect(x: 40, y: 200, width: 200, height: 44)
+    view.addSubview(close)
+  }
+}
 final class KitPage: UIViewController {
-  private let log = UILabel(), drawn = Drawn(), panel = UIView()
+  private let log = UILabel(), drawn = Drawn(), panel = UIView(), stepper = UIStepper(), far = UIScrollView()
+  override func accessibilityPerformMagicTap() -> Bool { log.text = "magic"; return true }
   private var words: [String] = [], focus = 0
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -137,12 +148,24 @@ final class KitPage: UIViewController {
       panel.isHidden = true
       UIAccessibility.post(notification: .layoutChanged, argument: drawn.accessibilityElements?[1])
     })
+    // Presented without a word to the reader
+    let over = UIButton(type: .system, primaryAction: UIAction(title: "Present") { [weak self] _ in self?.present(OverPage(), animated: true) })
+    over.frame = CGRect(x: 40, y: 520, width: 120, height: 44)
+    stepper.accessibilityLabel = "steps"; stepper.maximumValue = 1; stepper.frame.origin = CGPoint(x: 200, y: 520)
+    stepper.addAction(UIAction { [weak self] _ in self.map { $0.log.text = "steps \(Int($0.stepper.value))" } }, for: .valueChanged)
+    // The app puts the cursor on a button that is scrolled away
+    let end = UIButton(type: .system, primaryAction: UIAction(title: "Far end") { [weak self] _ in self?.log.text = "far pressed" })
+    end.frame = CGRect(x: 0, y: 900, width: 200, height: 44)
+    far.frame = CGRect(x: 40, y: 640, width: 300, height: 60); far.contentSize = CGSize(width: 300, height: 950); far.addSubview(end)
+    let jump = UIButton(type: .system, primaryAction: UIAction(title: "Jump") { _ in UIAccessibility.post(notification: .layoutChanged, argument: end) })
+    jump.frame = CGRect(x: 40, y: 580, width: 120, height: 44)
     let title = UILabel()
     title.text = "panel"
     log.text = "log"; log.accessibilityIdentifier = "log"; log.accessibilityElementsHidden = true
     panel.isHidden = true; panel.accessibilityViewIsModal = true; panel.backgroundColor = .yellow
     drawn.log = { [weak self] s in guard let self else { return }; words.append(s); log.text = words.suffix(4).joined(separator: " ") }
     for (i, v) in [log, drawn, show, panel].enumerated() { v.frame = CGRect(x: 40, y: 120 + 100 * i, width: 300, height: 90); view.addSubview(v) }
+    for v in [over, stepper, jump, far] { view.addSubview(v) }
     title.frame = CGRect(x: 0, y: 0, width: 200, height: 40); close.frame = CGRect(x: 0, y: 40, width: 200, height: 44)
     panel.addSubview(title); panel.addSubview(close)
   }

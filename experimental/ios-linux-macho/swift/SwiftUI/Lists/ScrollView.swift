@@ -4,7 +4,7 @@ import Foundation
 import CoreGraphics
 #endif
 
-@frozen public struct ScrollView<Content: View>: View {                          // LAYOUT: probed
+public struct ScrollView<Content: View>: View {
   public typealias Body = Never
   public var content: Content
   @usableFromInline var _apx: _ApxScrollView

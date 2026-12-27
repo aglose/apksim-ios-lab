@@ -8,7 +8,7 @@ import UIKit
 enum _ApxActivation { case unit(UnitPoint), at(CGPoint) }
 
 public struct AccessibilityZoomGestureAction {
-  public enum Direction: Hashable, Sendable { case zoomIn, zoomOut }
+  @frozen public enum Direction: Hashable, Sendable { case zoomIn, zoomOut }
   public let direction: Direction, location: UnitPoint, point: CGPoint
 }
 extension AccessibilityTextContentType {
@@ -31,8 +31,8 @@ extension AccessibilityTextContentType {
 
 /// Not @frozen: what LayoutProbe from Xcode calls to make one is given the place to put it, which only a type without a fixed layout is.
 @propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
-  @propertyWrapper public struct Binding {
-    var _binding: SwiftUI.Binding<Value>
+  @propertyWrapper @frozen public struct Binding {                               // LAYOUT: guess
+    @usableFromInline var _binding: SwiftUI.Binding<Value>
     public var wrappedValue: Value { get { _binding.wrappedValue } nonmutating set { _binding.wrappedValue = newValue } }
     public var projectedValue: AccessibilityFocusState<Value>.Binding { self }
   }

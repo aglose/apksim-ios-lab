@@ -48,14 +48,14 @@ func _apxStop(_ what: String) -> Never {
 
 // MARK: Builders
 
-@resultBuilder @frozen public struct ToolbarContentBuilder {
+@resultBuilder public struct ToolbarContentBuilder {
     @inlinable public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
 }
-@resultBuilder @frozen public struct CommandsBuilder {
+@resultBuilder public struct CommandsBuilder {
     @inlinable public static func buildExpression<Content: Commands>(_ content: Content) -> Content { content }
     @inlinable public static func buildBlock<Content: Commands>(_ content: Content) -> Content { content }
 }
-@resultBuilder @frozen public struct WidgetBundleBuilder {
+@resultBuilder public struct WidgetBundleBuilder {
     public static func buildBlock() -> some Widget { _ApxNoWidget() }
     @inlinable public static func buildExpression<Content: Widget>(_ content: Content) -> Content { content }
 }

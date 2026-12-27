@@ -35,7 +35,7 @@ extension View {
 
 // MARK: Hover. Nothing hovers over the screen of a phone: the actions are never called there either.
 
-public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
+@frozen public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
 @frozen public struct _HoverRegionModifier: ViewModifier {                       // LAYOUT: probed
   public typealias Body = Never
   public let callback: (Bool) -> Void

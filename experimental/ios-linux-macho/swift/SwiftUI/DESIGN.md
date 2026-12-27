@@ -80,7 +80,9 @@ A word that Xcode's probe prints as a value and never retains is not a reference
 from a type and its conformance, turned out to be one word.
 **Which types are frozen at all** the diff cannot say, since a type that Xcode asks the library for is always ours. Two ways did: build SwiftUI once with three more fields in every `@frozen` type and run
 Xcode's probe on it, where a line that changes is not fixed in Xcode; and look in our own probe at a call that makes the value: one that is handed the place to put it (`x8`) has a type without a fixed layout.
-`AsyncImage` and `AccessibilityFocusState` were frozen here by mistake, and crashed.
+`AsyncImage` and `AccessibilityFocusState` were frozen here by mistake, and crashed. A third way, for all that is documented: the declaration on the page
+says `@frozen`, and `../../tests/conformances.py` compares that (three enums and `AccessibilityFocusState.Binding` were free here, which would have crashed
+the first app from Xcode that passed one). A frozen type with a field that is not, as `RoundedRectangle` with its style, goes by address all the same.
 Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.  `Path` was found by giving a path of the library each tag in turn.
 
 ### 3.5 Loader (`runtime/macho.c`)
@@ -286,7 +288,7 @@ wakes an app here by itself: `BGTaskScheduler` runs nothing. Who wants the work 
 `processing NAME [SECONDS]`, `urlsession NAME [SECONDS]`, and `result` (`none`, `running`, `done`, `expired`). UNDOCUMENTED: the 30 s without a number. UIKit's
 `application(_:handleEventsForBackgroundURLSession:completionHandler:)` runs those for `urlSession` too, before the app's own delegate is asked. The tasks of a watch are not there.
 
-Older and missing: `accessibilityZoomAction` (a gap: nobody here would ask for it), `openDocument` and `newDocument` (for a Mac).
+Older and missing: `openDocument` and `newDocument` (for a Mac).
 
 **What is for documents, keys and assistive technology** has no counterpart in the kit here, or nobody who asks for it:
 

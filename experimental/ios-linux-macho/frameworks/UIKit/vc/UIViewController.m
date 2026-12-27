@@ -50,6 +50,7 @@ void apx_vc_end(UIViewController *vc) {
     vc->_appearance = ApxDisappeared;
     [vc viewDidDisappear:vc->_appearAnimated];
   }
+  ApxAccessibilityScreenIsAnother();
 }
 
 void apx_vc_arrive(UIViewController *vc) {

@@ -272,6 +272,7 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 NSArray *ApxAccessibilityElementsOf(id container);  // nil when it has none of its own
 void ApxAccessibilityFocus(id element);              // VoiceOver's cursor; nil: nowhere
 BOOL ApxAccessibilityIsFocused(id element);
+void ApxAccessibilityScreenIsAnother(void);  // a controller came or went
 void ApxAccessibilityMoved(UIAccessibilityNotifications notification, id argument);  // the app says that the screen or the layout is another
 void ApxVoiceOver(BOOL on);
 char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap);  // NULL: tap there, in points of the screen

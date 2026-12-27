@@ -30,7 +30,7 @@ private struct _ApxVisualEffectModifier<E: VisualEffect>: ViewModifier {
   }
 }
 
-public enum ScrollTransitionPhase: Hashable, Sendable {
+@frozen public enum ScrollTransitionPhase: Hashable, Sendable {
   case topLeading, identity, bottomTrailing
   public var isIdentity: Bool { self == .identity }
   public var value: Double { switch self { case .topLeading: return -1; case .identity: return 0; case .bottomTrailing: return 1 } }

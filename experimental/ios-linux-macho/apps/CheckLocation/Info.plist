@@ -11,6 +11,7 @@
   <key>MinimumOSVersion</key><string>26.0</string>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
   <key>NSLocationWhenInUseUsageDescription</key><string>To know where you are.</string>
+  <key>UIBackgroundModes</key><array><string>location</string></array>
   <key>UILaunchScreen</key><dict/>
 </dict>
 </plist>

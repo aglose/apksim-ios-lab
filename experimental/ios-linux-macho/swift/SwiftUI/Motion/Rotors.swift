@@ -97,7 +97,7 @@ public struct AccessibilitySystemRotor: Sendable {
   public static let underlineText = AccessibilitySystemRotor(kind: .underlineText), misspelledWords = AccessibilitySystemRotor(kind: .misspelledWord), images = AccessibilitySystemRotor(kind: .image)
   public static let textFields = AccessibilitySystemRotor(kind: .textField), tables = AccessibilitySystemRotor(kind: .table), lists = AccessibilitySystemRotor(kind: .list), landmarks = AccessibilitySystemRotor(kind: .landmark)
 }
-public enum AccessibilityHeadingLevel: UInt, Sendable { case unspecified, h1, h2, h3, h4, h5, h6 }
+@frozen public enum AccessibilityHeadingLevel: UInt, Sendable { case unspecified, h1, h2, h3, h4, h5, h6 }
 
 #if canImport(UIKit)
 extension AccessibilitySystemRotor {

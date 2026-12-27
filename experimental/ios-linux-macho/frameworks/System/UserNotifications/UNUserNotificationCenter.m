@@ -108,6 +108,10 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   os_unfair_lock_unlock(&gLock);
   [self _apxMissed];
   ApxParameterObserve(@"location", ^{ [self _apxPlaces]; });
+  // Allowed only now, by a command or by the user: where the phone is to begin with, so that it can come from there.
+  ApxParameterObserve(@"permissions", ^{ [self _apxPlaces]; });
+  [[NSNotificationCenter defaultCenter] addObserverForName:@"_ApxLocationChanged" object:nil queue:nil
+                                                usingBlock:^(NSNotification *n) { [self _apxPlaces]; }];
   ApxOnMain(^{ [self _apxPlaces]; });
   return self;
 }

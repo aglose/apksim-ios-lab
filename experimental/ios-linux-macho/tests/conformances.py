@@ -10,6 +10,9 @@ follow from others. Theirs are the "Conforms To" and "Inherits From" of the publ
 $APKSIM_APPLE_DOCS (default: ~/.cache/apksim/apple-docs), never in this repository; --fetch asks for those that are not there yet, and
 without it a type whose page is not there is only counted.
 
+It compares too which structures and enumerations are `@frozen` (`@frozen` with a sign, as a conformance): an app from Xcode passes a frozen
+value itself and another by its address, so a type that is one there and the other here crashes, which no app built here shows.
+
 It fails for a difference that conformances.txt beside it does not have, and for a line there that is no difference any more. A line:
     Charts.ChartBinRange +Sendable    the reason
 `+`: only ours has it; `-`: only Apple's; `?`: both, under other conditions. `*` stands for any part of either.
@@ -152,6 +155,7 @@ class Ours:
         self.types = {}      # "Charts.ChartBinRange" -> {protocol: conditions}
         self.kinds = {}      # -> struct, enum, class, protocol
         self.generic = {}    # -> what its own parameters have to be, which is no condition
+        self.frozen = set()  # the structures and enumerations that are
         self.above = collections.defaultdict(set)     # protocol -> those it inherits from
         self.home = {}       # plain name of a protocol -> its module
 
@@ -191,6 +195,8 @@ class Ours:
                 if kind in KINDS and (n := name.get(s["identifier"]["precise"])):
                     self.types.setdefault(n, {})
                     self.kinds[n] = kind
+                    if any("@frozen" in f["spelling"] for f in s.get("declarationFragments", [])):
+                        self.frozen.add(n)
                     self.generic[n] = self.conditions(s.get("swiftGenerics", {}).get("constraints", []))
                     if kind == "protocol":
                         self.home[n.split(".", 1)[1]] = n.split(".")[0]
@@ -263,6 +269,14 @@ def page_of(module):
     return m[1] if m else PAGES.get(module, module)
 
 
+def is_frozen(page):
+    """Whether the declaration on a page says `@frozen`; None if there is none."""
+    for section in page.get("primaryContentSections", []):
+        if section.get("kind") == "declarations":
+            return any("@frozen" in t.get("text", "") for d in section["declarations"] for t in d.get("tokens", []))
+    return None
+
+
 def text_of(needs):
     return " where " + ", ".join(sorted(f"{a}{':' if op == ':' else ' =='} {b}" for a, op, b in needs)) if needs else ""
 
@@ -310,6 +324,8 @@ def main():
         if theirs is None:
             not_ios.append(n)
             continue
+        if ours.kinds.get(n) in ("struct", "enum") and (fixed := is_frozen(pages[n])) is not None and fixed != (n in ours.frozen):
+            found.append((n, "-@frozen" if fixed else "+@frozen", ""))
         mine, theirs = ours.closure(ours.above_classes(n)), ours.closure(theirs)
         for q in sorted(set(mine) | set(theirs)):
             if q in IGNORED or q.startswith("_"):

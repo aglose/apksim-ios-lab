@@ -36,6 +36,7 @@ published app of that kind, Pachyderm, finds its library here and shows its firs
 | CheckSignposts | 15 | Log IDs, interval coding, disabled recording and closure execution |
 | CheckWidgets | 17 | Widget, Live Activity and Dynamic Island configurations, controls from iOS 18 |
 | CheckUIBridges | 17 | The modules between SwiftUI and AppIntents, AVKit, MapKit, PhotosUI, QuickLook, StoreKit and AuthenticationServices |
+| CheckReader | 18 | Values that go in registers where Apple's types are `@frozen`: the reader's cursor, labelled pairs, zoom, shapes' roles, a mesh; `CLLocationUpdate`, `CLMonitor`, a background session |
 | CheckMedia | 17 | AVFoundation: `load(.duration, .tracks)`, `status(of:)`, metadata, pictures, seeks with `await`, the order of a player's changes; `VideoPlayer` with its controls |
 | CheckShaders | 15 | Metal: 23 small shaders, compute and drawing, each compared with the same sums in Swift; an argument buffer, function constants |
 | CheckEffects | 17 | `colorEffect`, `distortionEffect`, `layerEffect` and a shader as a style, each on a view |

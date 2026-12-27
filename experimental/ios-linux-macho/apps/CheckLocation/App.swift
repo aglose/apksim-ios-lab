@@ -31,6 +31,7 @@ struct Page: View {
   @State private var watched = ["monitor"]
   @State private var session = "session"
   @State private var kept: CLServiceSession?
+  @State private var background: CLBackgroundActivitySession?
   @State private var reader: Task<Void, Never>?
   @State private var monitor: CLMonitor?
   private func name(_ s: CLMonitor.Event.State) -> String { switch s { case .satisfied: "satisfied"; case .unsatisfied: "unsatisfied"; case .unmonitored: "unmonitored"; default: "unknown" } }
@@ -58,6 +59,12 @@ struct Page: View {
             live += " over"
           } catch { live = "\(error)" }
         }
+      }
+      Button(background == nil ? "Stay" : "Leave") {
+        if let b = background { b.invalidate(); background = nil; return }
+        let b = CLBackgroundActivitySession()
+        background = b
+        Task { for try await d in b.diagnostics { session = "stays \(d.authorizationDenied)"; break } }
       }
       Button("Stop live") { reader?.cancel() }
       Button("Watch") {
