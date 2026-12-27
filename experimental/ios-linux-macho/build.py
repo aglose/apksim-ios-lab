@@ -163,7 +163,7 @@ def nm(path, *flags):
 # Frameworks that few apps use, each a library of its own that is loaded with the first image linked with it (runtime/macho.c, kit_part):
 # the tables and constants of the kit are written to when it is loaded, and would be memory of every app. Nothing in the kit is linked
 # with one of these.
-PARTS = ["CarPlay", "HealthKit", "HomeKit", "MetricKit"]
+PARTS = ["CarPlay", "HealthKit", "HomeKit", "MetricKit", "XCTest"]
 
 
 def tbd(path, framework, names):
@@ -384,7 +384,7 @@ def build_app(folder):
             done += (own := [p for p in swift_srcs if part in p.parents])
             names = nm(compiler.app(part.name, own, made, ["-enable-library-evolution"]), "--defined-only", "--extern-only")
             compiler.stub(part.name, names, made)
-        parts = [*sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()), folder]
+        parts = [*sorted(p for kind in ("Frameworks", "PlugIns") for p in (folder / kind).glob("*") if p.is_dir()), folder]
         for part in parts:
             own = [p for p in swift_srcs if part in p.parents and p not in done]
             done += own
@@ -400,7 +400,8 @@ def build_app(folder):
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
     stage.mkdir(parents=True)
 
-    parts_have = {p: nm(p, "--defined-only", "--extern-only") for p in sorted(OUT.glob("ApksimKit-*.dylib"))}
+    parts_have = {p: nm(p, "--defined-only", "--extern-only") for p in sorted(OUT.glob("ApksimKit-*.dylib"))
+                  if not (third and "XCTest" in third.names and p.stem == "ApksimKit-XCTest")}
     def link(out, *args):
         out.parent.mkdir(parents=True, exist_ok=True)
         wanted = set().union(*(nm(a, "--undefined-only") for a in args if str(a).endswith((".o", ".a"))))
@@ -429,6 +430,13 @@ def build_app(folder):
             shutil.copytree(p, (embedded[-1].parent if framework else stage) / p.name)
     for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
         embed(d.name, [objs.pop(p) for p in srcs if d in p.parents] + [swift.pop(p) for p in [d] if p in swift])
+    for d in sorted(p for p in (folder / "PlugIns").glob("*") if p.is_dir()):  # app extensions, with an Info.plist each
+        appex = stage / "PlugIns" / f"{d.name}.appex"
+        own = [objs.pop(p) for p in srcs if d in p.parents] + [swift.pop(p) for p in [d] if p in swift]
+        link(appex / d.name, "-e", "_NSExtensionMain", "-rpath", "@executable_path/Frameworks", "-rpath", "@executable_path/../../Frameworks", *own, *embedded)
+        with (appex / "Info.plist").open("wb") as f:
+            plistlib.dump({"CFBundleExecutable": d.name, "CFBundleName": d.name, "CFBundlePackageType": "XPC!", "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{d.name}",
+                           **plistlib.loads((d / "Info.plist").read_bytes())}, f, fmt=plistlib.FMT_BINARY)
     link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *swift.values(), *static, *embedded)
     with (stage / "Info.plist").open("wb") as f:
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)

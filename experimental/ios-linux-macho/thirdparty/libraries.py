@@ -112,7 +112,7 @@ class Parts:
         self.sources = [p for p in self.extra if p.suffix in (".m", ".mm", ".c")]
         self.pch = [p for p in self.extra if p.suffix == ".pch"]
         self.headers = [p for d in {p if p.is_dir() else p.parent for p in self.extra} for p in d.glob("*.h")]
-        self.flags = [*flags(b), *(x for n in self.names for d in (self.public(n).parent, self.public(n)) for x in ("-I", d)), "-Wno-everything"]
+        self.flags = [*flags(b), *self.sdk_modulemap_flags(), *(x for n in self.names for d in (self.public(n).parent, self.public(n)) for x in ("-I", d)), "-Wno-everything"]
         self.flags += [f"-fmodule-map-file={self.root(n) / 'module.modulemap'}" for n in self.names if "own" in LIBRARIES[n]]
         self.flags += [f"-fmodule-map-file={self.module(n)}" for n in self.names if "module" in LIBRARIES[n]]
         self.flags += [x for d in sorted({p.parent for p in self.headers}) for x in ("-I", d)]
@@ -150,6 +150,23 @@ class Parts:
         """Files and bundles that belong beside the code."""
         return [p for g in LIBRARIES[name].get("resources", []) for p in self.glob(self.root(name), g)]
 
+    def sdk_modulemap_flags(self):
+        if "XCTest" not in self.names:
+            return []
+        return ["-fno-implicit-module-maps", f"-fmodule-map-file={self.sdk_modulemap()}",
+                *(f"-fmodule-map-file={p}" for p in pathlib.Path("/usr/lib/llvm-18/lib/clang").glob("*/include/module.modulemap"))]
+
+    def sdk_modulemap(self):
+        """The SDK's module map without its system XCTest module, so thirdparty/xctest owns module XCTest."""
+        path = self.b.OUT / "thirdparty" / "made" / "sdk.modulemap"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = (self.b.SDK / "module.modulemap").read_text()
+        filtered = "\n".join(line for line in raw.splitlines() if not line.startswith("module XCTest ")) + "\n"
+        text = re.sub(r'(header\s+)"([^"]+)"', lambda m: f'{m[1]}"{self.b.SDK / m[2]}"', filtered)
+        if not path.exists() or path.read_text() != text:
+            path.write_text(text)
+        return path
+
     def module(self, name):
         """For @import, as CocoaPods makes one of every library."""
         path = self.b.OUT / "thirdparty" / "made" / name / "module.modulemap"
@@ -183,7 +200,7 @@ class Parts:
             pch = ["-include", "UIKit/UIKit.h"]  # what the prefix header holds that CocoaPods writes for each library
 
             def command(source):  # C++ without modules, as Xcode compiles it
-                kind = self.b.cxx_flags(lib.get("std", "gnu++17")) if source.suffix in (".mm", ".cpp") else flags(self.b)
+                kind = self.b.cxx_flags(lib.get("std", "gnu++17")) if source.suffix in (".mm", ".cpp") else [*flags(self.b), *(self.sdk_modulemap_flags() if name == "XCTest" else [])]
                 arc = "-fno-objc-arc" if source.name in lib.get("no_arc", []) else "-fobjc-arc"
                 return [self.b.tool("clang"), *kind, *cc, arc, *(pch if source.suffix == ".m" else []), "-I", public.parent, *own]
             objs = self.b.compile_all(srcs, self.b.OUT / "thirdparty" / "obj" / name, command, key)

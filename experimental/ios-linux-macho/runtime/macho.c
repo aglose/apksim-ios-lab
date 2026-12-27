@@ -707,6 +707,12 @@ static char *dependency_path(const char *name, const char *loader) {
   char *dir = strdup(loader), *slash = strrchr(dir, '/'), *frameworks = NULL, *out = NULL;
   if (slash) *slash = 0;
   if (!strncmp(name, "@loader_path/", 13)) out = file_below(dir, rest, bundle);
+  // An app extension's program, and what it brings, has paths of its own first: PlugIns/NAME.appex and its Frameworks.
+  const char *appex = strstr(loader, ".appex/");
+  if (!out && appex && asprintf(&frameworks, "%.*s%s", (int)(appex + 6 - loader), loader, strncmp(name, "@executable_path/", 17) ? "/Frameworks" : "") > 0)
+    out = file_below(frameworks, rest, bundle);
+  free(frameworks);
+  frameworks = NULL;
   if (!out && asprintf(&frameworks, "%s/Frameworks", bundle) > 0) out = file_below(frameworks, rest, bundle);
   if (!out) out = file_below(bundle, rest, bundle);
   free(dir);
@@ -1020,6 +1026,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       memcpy(&name_off, c + 8, 4);
       if (name_off >= cmd[1] || !memchr(c + name_off, 0, cmd[1] - name_off)) BAD("%s: damaged library name", real);
       const char *name = (const char *)c + name_off;
+      if (!strcmp(name, "@rpath/XCTest.framework/XCTest"))
+        name = "/System/Library/Frameworks/XCTest.framework/XCTest";
       if (img->ndeps == 256) BAD("%s needs too many libraries", real);
       int slot = img->ndeps++;
       img->dep_names[slot] = strdup(name);
