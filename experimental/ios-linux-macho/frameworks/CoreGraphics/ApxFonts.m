@@ -116,10 +116,14 @@ static const char *const formerly[][2] = {
 
 @interface ApxFontFace ()
 - (instancetype)initWithName:(NSString *)name family:(NSString *)family;
+- (NSArray<NSDictionary *> *)axes_;
 @end
 
 @implementation ApxFontFace {
   const Known *_known;
+  NSString *_host;       // what apx_font calls it, nil: the system font
+  ApxFontFace *_plain;   // of a face with a width, features or axes: the one without
+  NSString *_features;
 }
 @synthesize postScriptName = _postScriptName, familyName = _familyName, styleName = _styleName;
 
@@ -220,6 +224,7 @@ static void add(ApxFontFace *face, NSString *full) {
     f->system = YES;
     f->design = d;
     f->font = apx_font(hosts[d], w, it);
+    if (hosts[d]) f->_host = [NSString stringWithUTF8String:hosts[d]];
     // San Francisco's (New York's differ by less than half a point at text sizes).
     f->ascent = .9521484375, f->descent = .2412109375, f->capHeight = .70458984375, f->xHeight = .5263671875;
     [f setStyle];
@@ -275,8 +280,67 @@ static ApxFontFace *nearest(NSArray<ApxFontFace *> *faces, int weight, BOOL ital
 }
 
 - (ApxFontFace *)faceWithWeight:(int)w italic:(BOOL)it {
-  if (system) return [ApxFontFace systemFaceWithWeight:w italic:it design:design];
-  return [ApxFontFace faceInFamily:_familyName weight:w italic:it] ?: self;
+  ApxFontFace *f = system ? [ApxFontFace systemFaceWithWeight:w italic:it design:design] : [ApxFontFace faceInFamily:_familyName weight:w italic:it];
+  if (!f || f == _plain) return self;
+  return _plain ? [f faceWithWidth:width settings:settings features:_features axes:axes] : f;
+}
+- (ApxFontFace *)faceWithWidth:(double)w settings:(NSArray *)own features:(NSString *)features axes:(NSDictionary<NSNumber *, NSNumber *> *)want {
+  ApxFontFace *f = _plain ?: self;
+  if (!f->system || !isfinite(w)) w = 0;
+  NSMutableDictionary *set = [NSMutableDictionary dictionary];
+  NSMutableString *key = [NSMutableString string];
+  // UNDOCUMENTED: how much narrower or wider the letters are. There is no such cut of the system font here: they are drawn that much narrower.
+  if (w) [key appendFormat:@" stretch=%.2f", fmin(fmax(1 + 0.8 * w, 0.5), 1.5)];
+  NSMutableString *vary = [NSMutableString string];
+  for (NSDictionary *axis in want.count ? f.axes_ : nil) {
+    NSNumber *tag = axis[@"tag"], *value = want[tag];
+    double least = [axis[@"least"] doubleValue], most = [axis[@"most"] doubleValue], usual = [axis[@"usual"] doubleValue];
+    if (![value isKindOfClass:[NSNumber class]] || !isfinite(value.doubleValue) || most <= least) continue;
+    double v = fmin(fmax(value.doubleValue, least), most);
+    if (v == usual) continue;
+    set[tag] = @(v);
+    uint32_t t = tag.unsignedIntValue;
+    // Every set of values is a font that the host keeps, so there are 128 of them along an axis, whatever an animation asks for.
+    [vary appendFormat:@"%s%c%c%c%c=%g", vary.length ? "," : "", t >> 24, t >> 16 & 255, t >> 8 & 255, t & 255, least + round((v - least) / (most - least) * 128) / 128 * (most - least)];
+  }
+  if (vary.length) [key appendFormat:@" vary=%@", vary];
+  for (NSString *each in [features componentsSeparatedByString:@" "])
+    if (each.length) [key appendFormat:@" feature=%@", each];
+  if (!key.length && !own.count) return f;
+  static NSMutableDictionary<NSString *, ApxFontFace *> *made;
+  static NSMutableSet<NSString *> *drawn;  // the fonts that the host has made for these
+  @synchronized([ApxFontFace class]) {
+    if (!made) made = [NSMutableDictionary dictionary], drawn = [NSMutableSet set];
+    // The settings are told again as they came, and the values of the axes to the last digit.
+    NSString *name = [NSString stringWithFormat:@"%p%@ %g %@ %@", (__bridge void *)f, key, w, set, own];
+    ApxFontFace *o = made[name];
+    if (o) return o;
+    NSString *look = [NSString stringWithFormat:@"%p%@", (__bridge void *)f, key];
+    if (key.length && ![drawn containsObject:look]) {
+      if (drawn.count >= 1000) {
+        apx_gap("fonts: more than 1000 combinations of widths, features and axes in one run of an app");
+        return f;
+      }
+      [drawn addObject:look];
+    }
+    if (made.count >= 1000) [made removeAllObjects];  // they are made again from the same fonts of the host
+    [f font_];
+    o = [[ApxFontFace alloc] initWithName:f.postScriptName family:f.familyName];
+    o->_plain = f;
+    o->_features = [features copy];
+    o->_known = f->_known;
+    o->_host = f->_host;
+    o->_styleName = f->_styleName;
+    o->weight = f->weight, o->italic = f->italic, o->system = f->system, o->design = f->design;
+    o->ascent = f->ascent, o->descent = f->descent, o->leading = f->leading, o->capHeight = f->capHeight, o->xHeight = f->xHeight;
+    o->width = w;
+    o->settings = [own copy];
+    o->axes = set.count ? [set copy] : nil;
+    const char *host = f->_known ? f->_known->host : f->_host.UTF8String;
+    // A font of a file is the one the file has, and italic only as that is.
+    o->font = key.length ? apx_font([NSString stringWithFormat:@"%s\n%@", host ?: "system", [key substringFromIndex:1]].UTF8String, f->weight, f->italic && !(host && *host == '/')) : f->font;
+    return made[name] = o;
+  }
 }
 
 + (NSArray<NSString *> *)familyNames {
@@ -348,7 +412,8 @@ static ApxFontFace *face_in(Bytes file, NSString *path, unsigned i, NSString **f
   int w = u16(os2, 4), mac = u16(head, 44);
   f->weight = w >= 100 && w <= 1000 ? w : mac & 1 ? 700 : 400;
   f->italic = (u16(os2, 62) & 1) || (mac & 2);
-  f->font = apx_font([NSString stringWithFormat:@"%@#%u", path, i].UTF8String, f->weight, 0);
+  f->_host = [NSString stringWithFormat:@"%@#%u", path, i];
+  f->font = apx_font(f->_host.UTF8String, f->weight, 0);
   double m[5];
   apx_font_metrics(f->font, 1, m);
   f->ascent = m[0], f->descent = m[1], f->leading = m[2], f->capHeight = m[3], f->xHeight = m[4];
@@ -356,6 +421,20 @@ static ApxFontFace *face_in(Bytes file, NSString *path, unsigned i, NSString **f
   if (name_of(names, 17)) f->_styleName = name_of(names, 17);
   *fullName = full;
   return f;
+}
+
+// The axes of the file's fvar table (OpenType).
+- (NSArray<NSDictionary *> *)axes_ {
+  size_t n = 0;
+  uint8_t *p = apx_font_table(self.font_, 'fvar', &n);
+  Bytes t = {p, p ? n : 0};
+  NSMutableArray *all = [NSMutableArray array];
+  size_t at = u16(t, 4), each = u16(t, 10);
+  for (unsigned i = 0; i < u16(t, 8) && i < 16 && each >= 20 && at + 20 <= t.n; i++, at += each)
+    [all addObject:@{@"tag" : @(u32(t, at)), @"least" : @((int32_t)u32(t, at + 4) / 65536.0), @"usual" : @((int32_t)u32(t, at + 8) / 65536.0),
+                     @"most" : @((int32_t)u32(t, at + 12) / 65536.0)}];
+  free(p);
+  return all;
 }
 
 int apx_font_fallback(ApxFont *font, const uint16_t *text, size_t n, char *name, size_t room);

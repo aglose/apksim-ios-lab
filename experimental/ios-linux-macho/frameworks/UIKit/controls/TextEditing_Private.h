@@ -33,3 +33,4 @@ void apx_reload_input_views(UIResponder *responder);
 @interface UITextInputTraits : NSObject
 @property(nonatomic, strong) UIColor *insertionPointColor;
 @end
+NSDictionary *apx_marked_style(void);  // how marked text looks that has no markedTextStyle

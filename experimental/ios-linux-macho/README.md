@@ -178,6 +178,8 @@ those have the names and sizes of iOS's fonts, not their shapes. Text in a scrip
 algorithm (`frameworks/UIKit/gfx/Bidi.c`), and Arabic is joined through the characters for its joined shapes, which a font
 must have (DejaVu Sans does). HarfBuzz shapes runs of Indic scripts, Thai, Lao, Tibetan, Myanmar and Khmer in the
 selected font. The image includes 15 Noto faces for these runs. Glyphs in a cluster share a UTF-16 position and their advances add up there.
+The system font in other widths (`systemFontOfSize:weight:width:`) is Inter stretched sideways. A font takes OpenType features, by tag or by the
+type and selector they are known under, values for the axes of a variable font, and a matrix.
 
 Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 21 languages; others fall back to English
 with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
@@ -326,6 +328,11 @@ The Objective-C checks need no Swift libraries.
   keyboard with next and previous, options and replacing; Command-F and Command-G work as well. Other views bring a `UIFindSession` of their own.
   How the panel looks is a guess, its words are English except "Done", and Swift's own form of `UITextSearching`, with a type for documents, is
   not there. CheckText and CheckUIRest cover it.
+- **More about text.** Text fields and text views show marked text, for input methods with several steps; a search field's tokens have positions in front of its text.
+  A text view that is not editable makes links of the web addresses, e-mail addresses and phone numbers it finds, not of postal addresses, dates or flights. Attributed strings take
+  writing directions, expansion, letterpress and ruby above or below the text (not beside it or in its line), Core Text's paragraphs hanging punctuation. Words are broken
+  at soft hyphens (U+00AD) only, as there is no dictionary. Rich text (RTF) is read and written without its pictures and tables (`frameworks/UIKit/gfx/RichText.m`), and HTML shows
+  images from `data:` addresses and from files in the document's own folder, none from the network. `apps/CheckTextMore` covers it.
 - **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
   sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.

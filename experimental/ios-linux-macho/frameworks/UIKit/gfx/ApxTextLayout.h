@@ -10,8 +10,18 @@
 // the attributed string. Laid out on first use; changing a property lays out again. One object is for one thread at a
 // time, different objects may be used on different threads. Text without NSFontAttributeName is in defaultFont.
 #import <UIKit/NSAttributedString.h>
+#import <UIKit/NSParagraphStyle.h>
 #import <UIKit/UIFont.h>
 @class UIColor;
+
+// Core Text's line bounds options, which UIKit has no property for: the values of CTLineBoundsOptions that say how a line stands between its margins.
+enum { ApxLineBoundsNoLeading = 1, ApxLineBoundsNoShifts = 2, ApxLineBoundsHang = 4 };
+@interface NSParagraphStyle (Apx)
+@property(nonatomic, readonly) NSUInteger _apxLineBounds;
+@end
+@interface NSMutableParagraphStyle (Apx)
+- (void)set_apxLineBounds:(NSUInteger)options;
+@end
 
 @interface ApxTextLine : NSObject
 @property(nonatomic, readonly) NSRange range;         // characters of the line, with its trailing space and newline
@@ -22,6 +32,8 @@
 @property(nonatomic, readonly) CGFloat baseline;      // y
 @property(nonatomic, readonly) CGFloat ascent, descent;  // of its tallest text, both positive
 @property(nonatomic, readonly) CGFloat leading;          // the largest of its fonts
+// The widths of the punctuation at its ends that hangs over them where the text's style lets it.
+@property(nonatomic, readonly) CGFloat hangsBefore, hangsAfter;
 @property(nonatomic, readonly) BOOL truncated;
 @property(nonatomic, readonly) BOOL rightToLeft;  // the paragraph's direction: its own, or that of its first letter
 @end
@@ -33,6 +45,17 @@ typedef NSUInteger (^ApxTextSpans)(CGFloat top, CGFloat height, CGFloat (*spans)
 @protocol ApxTextRunDelegate <NSObject>
 @property(nonatomic, readonly) CGFloat width, ascent, descent;
 @end
+
+// A Core Text ruby annotation, the value of the attribute "CTRubyAnnotation": the small text over (0) or under (1) the text that has it. nil: none.
+@protocol ApxTextRuby <NSObject>
+- (NSString *)_apxRubyText:(int)place;
+@property(nonatomic, readonly) int _apxRubyAlignment;    // CTRubyAlignment
+@property(nonatomic, readonly) CGFloat _apxRubyFactor;   // of the text's size
+@end
+
+// The spaces between lines. The index is that of the line's last character, or of the paragraph's first; own is what the paragraph's style says.
+typedef enum { ApxTextSpaceLine, ApxTextSpaceBeforeParagraph, ApxTextSpaceAfterParagraph } ApxTextSpace;
+typedef CGFloat (^ApxTextSpacing)(ApxTextSpace which, NSUInteger index, CGRect line, CGFloat own);
 
 @interface ApxTextLayout : NSObject
 // width <= 0 or >= 1e7 means unlimited. height only decides which lines are drawn or kept (see below).
@@ -67,6 +90,10 @@ typedef NSUInteger (^ApxTextSpans)(CGFloat top, CGFloat height, CGFloat (*spans)
 @property(nonatomic, readonly) CGFloat actualScaleFactor;
 // Bullets drawn for every character (UITextField.secureTextEntry); indexes stay those of the real string.
 @property(nonatomic) BOOL secure;
+@property(nonatomic) BOOL showsInvisibles;  // signs for spaces, tabs and the ends of paragraphs
+@property(nonatomic, copy) ApxTextSpacing spacing;
+// Words are broken at soft hyphens whatever this is; it says how full a line has to be that no other break is wanted for.
+@property(nonatomic) CGFloat hyphenationFactor;
 
 // ---- Results ----
 @property(nonatomic, readonly) NSArray<ApxTextLine *> *lines;  // an empty string has one line, of the font's height

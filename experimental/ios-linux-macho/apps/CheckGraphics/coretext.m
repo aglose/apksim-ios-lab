@@ -352,11 +352,11 @@ static void html(void) {
   [green getRed:&rr green:&g blue:&bb alpha:NULL];
   CHECK(g == 1 && !rr && !bb, "colour from a class", "%g %g %g", rr, g, bb);
   NSAttributedString *bad =
-      [[NSAttributedString alloc] initWithData:[@"{\\rtf1 x}" dataUsingEncoding:NSUTF8StringEncoding]
-                                       options:@{}
+      [[NSAttributedString alloc] initWithData:[@"no rich text" dataUsingEncoding:NSUTF8StringEncoding]
+                                       options:@{NSDocumentTypeDocumentOption : NSRTFTextDocumentType}
                             documentAttributes:nil
                                          error:&error];
-  CHECK(!bad && error, "RTF is refused with an error", "it is not");
+  CHECK(!bad && error, "what is no RTF is refused with an error", "it is not");
 }
 
 void core_text(void) {

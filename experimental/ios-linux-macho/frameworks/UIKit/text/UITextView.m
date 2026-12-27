@@ -58,7 +58,10 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   CGSize _shownSize;
   NSMutableDictionary<NSValue *, NSNumber *> *_found;  // how what was found is decorated
   BOOL _findAgain;
-  BOOL _editing, _forced, _replacing, _sizeKnown, _linksSet;
+  BOOL _editing, _forced, _replacing, _sizeKnown, _linksSet, _marking;
+  NSRange _marked, _markedSel;
+  NSDictionary *_markedStyle;
+  NSArray<NSTextCheckingResult *> *_links;  // what dataDetectorTypes finds in the text; nil: to be looked for
 }
 @dynamic delegate;
 @synthesize inputView = _inputView, inputAccessoryView = _inputAccessoryView, inputDelegate = _inputDelegate;
@@ -169,6 +172,7 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   [_storage setAttributedString:text];
   _replacing = NO;
   _typing = nil;
+  _marked = NSMakeRange(0, 0);
   [self _apxForgetEdits];
   NSRange end = NSMakeRange(_storage.length, 0);
   BOOL moved = !NSEqualRanges(end, _sel);
@@ -278,8 +282,44 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   _layoutManager._apxSecure = secure;
 }
 - (void)setDataDetectorTypes:(UIDataDetectorTypes)types {
+  if (types == _dataDetectorTypes) return;
   _dataDetectorTypes = types;
-  if (types) apx_gap("UITextView.dataDetectorTypes: only links in the text itself are links");
+  // All of them is what apps say that do not ask for one of these.
+  if (types != UIDataDetectorTypeAll && types & ~(NSUInteger)(UIDataDetectorTypePhoneNumber | UIDataDetectorTypeLink))
+    apx_gap("UITextView.dataDetectorTypes: phone numbers and links are found, no addresses, dates and numbers of flights and parcels");
+  [self _apxLinksChanged];
+}
+- (void)_apxLinksChanged {
+  if (_dataDetectorTypes || _links.count) [_layoutManager _apxInvalidate];
+  _links = nil;
+}
+// A text that is not edited shows what the detectors find in it like links of its own. UNDOCUMENTED: that attributedText is not told.
+- (NSArray<NSTextCheckingResult *> *)_apxFoundLinks {
+  if (_links || _editable || !(_dataDetectorTypes & (UIDataDetectorTypePhoneNumber | UIDataDetectorTypeLink))) return _editable ? nil : _links;
+  NSTextCheckingTypes types = (_dataDetectorTypes & UIDataDetectorTypePhoneNumber ? NSTextCheckingTypePhoneNumber : 0) |
+                              (_dataDetectorTypes & UIDataDetectorTypeLink ? NSTextCheckingTypeLink : 0);
+  NSMutableArray *all = [NSMutableArray array];
+  [[NSDataDetector dataDetectorWithTypes:types error:NULL] enumerateMatchesInString:_storage.string options:0 range:NSMakeRange(0, _storage.length)
+                                                                         usingBlock:^(NSTextCheckingResult *found, NSMatchingFlags flags, BOOL *stop) {
+    if (!found) return;
+    __block BOOL own = NO;  // the text has a link there itself
+    [self->_storage enumerateAttribute:NSLinkAttributeName inRange:found.range options:0 usingBlock:^(id link, NSRange at, BOOL *end) { if (link) own = *end = YES; }];
+    if (own) return;
+    if (found.resultType != NSTextCheckingTypePhoneNumber) return [all addObject:found];
+    NSMutableString *digits = [NSMutableString stringWithString:@"tel:"];
+    for (NSUInteger i = 0; i < found.phoneNumber.length; i++) {
+      unichar c = [found.phoneNumber characterAtIndex:i];
+      if ((c >= '0' && c <= '9') || (c == '+' && digits.length == 4)) [digits appendFormat:@"%C", c];
+    }
+    [all addObject:[NSTextCheckingResult linkCheckingResultWithRange:found.range URL:[NSURL URLWithString:digits]]];
+  }];
+  return _links = all;
+}
+- (NSAttributedString *)_apxLinked {
+  if (!self._apxFoundLinks.count) return _storage;
+  NSMutableAttributedString *s = [_storage mutableCopy];
+  for (NSTextCheckingResult *found in _links) [s addAttribute:NSLinkAttributeName value:found.URL range:found.range];
+  return s;
 }
 
 // ---- Size ----
@@ -295,16 +335,22 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
                                  : [self _apxFilled:_plain][NSFontAttributeName];
   _layoutManager._apxEmptyFont = font;
   _placeholderLabel.hidden = _storage.length > 0;
+  [self _apxShowMark];
   [self _apxLayoutInvalidated];
   [self _apxFindAgain];
 }
 - (void)_apxStorageEdited:(NSTextStorageEditActions)mask range:(NSRange)range changeInLength:(NSInteger)delta {
+  _links = nil;
   if (_replacing) return;
   if (mask & NSTextStorageEditedCharacters) {  // by the app: the selection stays on its text
     NSUInteger end = NSMaxRange(range), before = (NSUInteger)((NSInteger)end - delta);
     if (_sel.location >= before) _sel.location = (NSUInteger)((NSInteger)_sel.location + delta);
     else if (_sel.location > range.location) _sel = NSMakeRange(end, 0);
     _sel = [self _apxClamp:_sel];
+    if (_marked.length) {
+      [self _apxMoveMark:NSMakeRange(range.location, before - range.location) length:range.length];
+      [self _apxShowMark];
+    }
     [self _apxForgetEdits];
     [self _apxFindAgain];
   }
@@ -433,7 +479,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   }
   if (active && _editing && !_sel.length) {
     [_traits.insertionPointColor ?: self.tintColor setFill];
-    UIRectFill([self caretRectForPosition:[ApxTextPosition at:_sel.location]]);
+    UIRectFill([self caretRectForPosition:[self _apxAt:_sel.location]]);
   }
   CGContextRestoreGState(c);
 }
@@ -450,6 +496,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (NSEqualRanges(range, _sel)) return;
   [_inputDelegate selectionWillChange:self];
   _sel = range;
+  if (range.location < _marked.location || NSMaxRange(range) > NSMaxRange(_marked)) [self unmarkText];
   _typing = nil;
   _run = nil;
   [_content setNeedsDisplay];
@@ -472,6 +519,35 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 }
 - (BOOL)_apxMaySelect { return _selectable; }
 - (NSString *)_apxPasted:(NSString *)text { return text; }
+- (void)_apxShowMark {
+  _layoutManager._apxMarkedStyle = _marked.length ? _markedStyle ?: apx_marked_style() : nil;
+  _layoutManager._apxMarked = _marked;
+}
+- (NSWritingDirection)_apxDirectionAt:(NSUInteger)index {
+  NSUInteger n = _storage.length;
+  NSParagraphStyle *p = index < n ? [_storage attribute:NSParagraphStyleAttributeName atIndex:index effectiveRange:NULL] : self.typingAttributes[NSParagraphStyleAttributeName];
+  return p ? p.baseWritingDirection : NSWritingDirectionNatural;
+}
+static NSParagraphStyle *directed(NSParagraphStyle *style, NSWritingDirection direction) {
+  NSMutableParagraphStyle *p = style ? [style mutableCopy] : [[NSMutableParagraphStyle alloc] init];
+  p.baseWritingDirection = direction;
+  return p;
+}
+- (void)_apxSetDirection:(NSWritingDirection)direction range:(NSRange)range {
+  NSRange all = [_storage.string paragraphRangeForRange:range];
+  if (all.length) {
+    [_storage beginEditing];
+    [_storage.copy enumerateAttribute:NSParagraphStyleAttributeName inRange:all options:0 usingBlock:^(NSParagraphStyle *p, NSRange at, BOOL *stop) {
+      [self->_storage addAttribute:NSParagraphStyleAttributeName value:directed(p, direction) range:at];
+    }];
+    [_storage endEditing];
+  }
+  if (_storage.length && NSMaxRange(_sel) < all.location) return;
+  if (_storage.length && _sel.location > NSMaxRange(all)) return;
+  NSMutableDictionary *next = [self.typingAttributes mutableCopy];  // of what is typed there
+  next[NSParagraphStyleAttributeName] = directed(next[NSParagraphStyleAttributeName], direction);
+  self.typingAttributes = next;
+}
 - (void)_apxReplace:(NSRange)range with:(id)text {
   range = [self _apxClamp:range];
   NSAttributedString *new = text;
@@ -488,7 +564,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   [_storage replaceCharactersInRange:range withAttributedString:new];
   _replacing = NO;
   if (_sel.length || range.location != before || new.length != 1) _typing = nil;
-  _sel = NSMakeRange(range.location + new.length, 0);
+  [self _apxPlaced:range length:new.length];
   [self _apxTextChanged];
   [_inputDelegate textDidChange:self];
   [self _apxTellSelection];
@@ -498,7 +574,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (self.isFirstResponder) [self _apxReveal:_sel];
 }
 - (void)_apxKey:(NSString *)key {
-  if (!_editable) return;
+  if (!_editable || [self _apxKeyEndsMark:key]) return;
   if (_enablesReturnKeyAutomatically && !_storage.length && [key isEqualToString:@"\n"]) return;
   if ([key isEqualToString:@"\b"]) {
     NSRange r = [self _apxRangeToDelete];
@@ -527,6 +603,10 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   NSUndoManager *undo = self.undoManager;
   if (_run && !undo.undoing && !undo.redoing) {
     NSUInteger end = _run->_location + _run->_length;
+    if (_marked.length && range.location >= _run->_location && NSMaxRange(range) == end) {  // all of a composition is one step
+      _run->_length = _run->_length - range.length + length;
+      return;
+    }
     if (!range.length && range.location == end) {
       _run->_length += length;
       return;
@@ -565,6 +645,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (void)setEditable:(BOOL)editable {
   if (editable == _editable) return;
   _editable = editable;
+  [self _apxLinksChanged];
   if (self.isFirstResponder) {
     if (editable) [self _apxBeganEditing];
     else [self _apxEndedEditing];
@@ -610,6 +691,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (void)_apxEndedEditing {
   [_content setNeedsDisplay];
   _run = nil;
+  [self unmarkText];
   if (!_editing) return;
   _editing = NO;
   id<UITextViewDelegate> d = [self _apxDelegate];
@@ -632,8 +714,8 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (!self.scrollEnabled || self.bounds.size.height <= 0) return;
   [self _apxMeasure];
   range = [self _apxClamp:range];
-  CGRect r = [self caretRectForPosition:[ApxTextPosition at:range.location]];
-  if (range.length) r = CGRectUnion(r, [self caretRectForPosition:[ApxTextPosition at:NSMaxRange(range)]]);
+  CGRect r = [self caretRectForPosition:[self _apxAt:range.location]];
+  if (range.length) r = CGRectUnion(r, [self caretRectForPosition:[self _apxAt:NSMaxRange(range)]]);
   ApxTextLayout *l = [self _apxLaidOut];
   if (CGRectGetMaxY(r) >= _textContainerInset.top + l.usedSize.height - 1) r.size.height += _textContainerInset.bottom;
   if (CGRectGetMinY(r) <= _textContainerInset.top + 1) r.size.height += r.origin.y, r.origin.y = 0;
@@ -749,6 +831,12 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
 - (id)_apxTarget:(CGPoint)p key:(NSAttributedStringKey)key range:(NSRange *)range {
   NSUInteger at = [self _apxCharacterAt:p];
   if (at == NSNotFound || at >= _storage.length) return nil;
+  if (key == NSLinkAttributeName)
+    for (NSTextCheckingResult *found in self._apxFoundLinks)
+      if (NSLocationInRange(at, found.range)) {
+        *range = found.range;
+        return found.URL;
+      }
   return [_storage attribute:key atIndex:at longestEffectiveRange:range inRange:NSMakeRange(0, _storage.length)];
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
@@ -762,7 +850,7 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
                                                                                 range:&range];
 }
 - (NSUInteger)_apxWordEdge:(CGPoint)p {  // where a tap puts the caret: at the nearer end of a word
-  NSUInteger at = ((ApxTextPosition *)[self closestPositionToPoint:p]).index;
+  NSUInteger at = [self _apxIndexOf:[self closestPositionToPoint:p]];
   NSString *text = _storage.string;
   NSCharacterSet *inside = NSCharacterSet.alphanumericCharacterSet;
   NSUInteger a = at, b = at, n = text.length;
@@ -810,7 +898,7 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
   if (!_editable) {
     if (press.state == UIGestureRecognizerStateBegan) [self _apxSelectAt:p by:UITextGranularityWord];
   } else if (press.state == UIGestureRecognizerStateBegan || press.state == UIGestureRecognizerStateChanged) {
-    [self _apxSelect:NSMakeRange(((ApxTextPosition *)[self closestPositionToPoint:p]).index, 0)];
+    [self _apxSelect:NSMakeRange([self _apxIndexOf:[self closestPositionToPoint:p]], 0)];
   }
   if (press.state == UIGestureRecognizerStateEnded) [self _apxShowMenu];
 }
@@ -852,7 +940,7 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
   NSArray *own = [super accessibilityElements];
   if (own || _editable || !_selectable) return own;
   NSMutableArray *links = [NSMutableArray array];
-  [_storage enumerateAttribute:NSLinkAttributeName
+  [self._apxLinked enumerateAttribute:NSLinkAttributeName
                        inRange:NSMakeRange(0, _storage.length)
                        options:0
                     usingBlock:^(id link, NSRange range, BOOL *stop) {

@@ -24,6 +24,7 @@
 #include FT_ADVANCES_H
 #include FT_TRUETYPE_TABLES_H
 #include FT_TRUETYPE_TAGS_H
+#include FT_MULTIPLE_MASTERS_H
 // After stdio.h, which it needs.
 #include <jpeglib.h>
 #include <png.h>
@@ -50,6 +51,7 @@ static FT_Library ft;
 
 typedef struct {
   char *path, *family;
+  char *vary;  // NULL, or the values of a variable font's axes, "wght=350,wdth=80": each set of values is a file of its own here
   int face_index;
   int weight, italic, mono, color, symbol;
   int opened;  // family and the rest are known
@@ -60,6 +62,7 @@ typedef struct {
   int gsub_known;
   hb_font_t *shaper;  // immutable, sized in font units
   cairo_font_face_t *cairo;   // for drawing, over a face of its own
+  cairo_font_options_t *options;  // for drawing it with `vary`; NULL: the same as all others
 } File;
 
 static File *files;
@@ -71,15 +74,15 @@ static int is_font_name(const char *name) {
          (!strcasecmp(dot, ".ttf") || !strcasecmp(dot, ".otf") || !strcasecmp(dot, ".ttc") || !strcasecmp(dot, ".otc"));
 }
 
-static int add_file(const char *path, int face_index) {
+static int add_file(const char *path, int face_index, const char *vary) {
   for (int i = 0; i < file_count; i++)
-    if (files[i].face_index == face_index && !strcmp(files[i].path, path)) return i;
+    if (files[i].face_index == face_index && !strcmp(files[i].path, path) && !strcmp(files[i].vary ? files[i].vary : "", vary ? vary : "")) return i;
   if (file_count == file_cap) {
     file_cap = file_cap ? file_cap * 2 : 128;
     files = realloc(files, file_cap * sizeof *files);
     if (!files) abort();
   }
-  files[file_count] = (File){.path = strdup(path), .face_index = face_index};
+  files[file_count] = (File){.path = strdup(path), .face_index = face_index, .vary = vary ? strdup(vary) : NULL};
   return file_count++;
 }
 
@@ -96,7 +99,7 @@ static void scan_dir(const char *dir, int depth) {
     if (S_ISDIR(st.st_mode)) {
       if (depth < 8) scan_dir(path, depth + 1);
     } else if (is_font_name(e->d_name)) {
-      add_file(path, 0);
+      add_file(path, 0, NULL);
     }
   }
   closedir(d);
@@ -122,6 +125,21 @@ static void scan_fonts(void) {
   if (!file_count) apx_log("gfx: no font files found in fontsDir or /usr/share/fonts: text will be boxes");
 }
 
+// Sets the axes of a face to `vary`; axes it does not name keep their default values.
+static void set_axes(FT_Face face, const char *vary) {
+  FT_MM_Var *var = NULL;
+  if (!vary || FT_Get_MM_Var(face, &var)) return;
+  FT_Fixed *at = calloc(var->num_axis + 1, sizeof *at);
+  if (!at) abort();
+  for (FT_UInt i = 0; i < var->num_axis; i++) at[i] = var->axis[i].def;
+  for (const char *p = vary; p && strlen(p) > 5; p = strchr(p, ','), p = p ? p + 1 : NULL)
+    for (FT_UInt i = 0; i < var->num_axis; i++)
+      if (var->axis[i].tag == FT_MAKE_TAG(p[0], p[1], p[2], p[3])) at[i] = (FT_Fixed)(atof(p + 5) * 65536);
+  FT_Set_Var_Design_Coordinates(face, var->num_axis, at);
+  free(at);
+  FT_Done_MM_Var(ft, var);
+}
+
 static void describe(File *f) {
   if (f->opened) return;
   f->opened = 1;
@@ -130,6 +148,7 @@ static void describe(File *f) {
     f->failed = 1;
     return;
   }
+  set_axes(f->face, f->vary);
   FT_Select_Charmap(f->face, FT_ENCODING_UNICODE);
   f->family = strdup(f->face->family_name ? f->face->family_name : "");
   f->italic = (f->face->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
@@ -167,6 +186,11 @@ static cairo_font_face_t *cairo_face(int i) {
     f->failed = 1;
     return NULL;
   }
+  if (f->vary) {  // cairo sets the axes itself each time, to what the options say
+    set_axes(face, f->vary);
+    f->options = cairo_font_options_copy(font_options());
+    cairo_font_options_set_variations(f->options, f->vary);
+  }
   // The face lives as long as the process: cairo's scaled fonts keep using it after every reference we could drop.
   f->cairo = cairo_ft_font_face_create_for_ft_face(face, FT_LOAD_NO_HINTING);
   return f->cairo;
@@ -188,7 +212,7 @@ static int file_in_family(const char *family, int weight, int italic) {
   int best = -1, best_score = 1 << 30;
   for (int i = 0; i < file_count; i++) {
     describe(&files[i]);
-    if (files[i].failed || strcasecmp(files[i].family, family)) continue;
+    if (files[i].failed || files[i].vary || strcasecmp(files[i].family, family)) continue;
     int score = abs(files[i].weight - weight) + (files[i].italic != italic ? 5000 : 0);
     if (score < best_score) best = i, best_score = score;
   }
@@ -220,6 +244,9 @@ struct ApxFont {
   double cap, x;         // of the primary face, em
   double digit;          // widest digit, em
   int slant;             // italic asked for, upright file
+  double stretch;        // of the width of its own files' glyphs: a condensed or expanded cut that there is no file for
+  hb_feature_t *features;  // OpenType's, that the text is shaped with
+  int feature_count;
   struct ApxFont *next;
   Glyph *glyphs[2];      // for primary and display
   int cap_[2], used_[2];
@@ -264,6 +291,30 @@ static int inter(const char *cut, int weight, int italic) {
   return f;
 }
 
+// What stands after a newline in a font's name: "stretch=0.84 vary=wght=350,wdth=80 feature=zero=1 feature=...". The rest is the family.
+static char *take_options(ApxFont *f, const char *family) {
+  char *name = strdup(family), *at = strchr(name, '\n'), *vary = NULL;
+  if (at) *at++ = 0;
+  for (char *next; at && *at; at = next) {
+    next = at + strcspn(at, " ");
+    if (*next) *next++ = 0;
+    if (!strncmp(at, "stretch=", 8)) f->stretch = fmin(fmax(atof(at + 8), 0.25), 4);
+    if (!strncmp(at, "vary=", 5)) vary = at + 5;
+    if (!strncmp(at, "feature=", 8) && f->feature_count < 64) {
+      if (!f->features && !(f->features = calloc(64, sizeof *f->features))) abort();
+      f->feature_count += hb_feature_from_string(at + 8, -1, &f->features[f->feature_count]) != 0;
+    }
+  }
+  // Behind the name's own end, where the caller finds it.
+  size_t n = strlen(name), v = vary ? strlen(vary) : 0;
+  char *out = calloc(n + v + 2, 1);
+  if (!out) abort();
+  memcpy(out, name, n);
+  if (v) memcpy(out + n + 1, vary, v);
+  free(name);
+  return out;
+}
+
 ApxFont *apx_font(const char *family, int weight, int italic) {
   if (!family) family = "system";
   weight = weight < 100 ? 100 : weight > 1000 ? 1000 : weight;
@@ -282,8 +333,11 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
   f->italic = italic;
   f->display = -1;
   f->primary = -1;
-  f->scale = 1;
+  f->scale = f->stretch = 1;
   double fixed = 0;
+  char *plain = take_options(f, family);
+  const char *vary = plain + strlen(plain) + 1;
+  family = plain;
   if (!strcmp(family, "system") || !strcmp(family, "system-tabular")) {
     f->kind = KIND_SYSTEM;
     f->tabular = family[6] != 0;
@@ -298,11 +352,11 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
     char *path = strdup(family), *hash = strrchr(path, '#');
     int index = 0;
     if (hash) *hash = 0, index = atoi(hash + 1);
-    int before = file_count, i = add_file(path, index);
+    int before = file_count, i = add_file(path, index, *vary ? vary : NULL);
     if (face_of(i))
       f->primary = i;
     else if (i == before)
-      file_count--, free(files[i].path);
+      file_count--, free(files[i].path), free(files[i].vary);
     free(path);
   } else if (!strncmp(family, "Courier", 7)) {
     // Texts laid out in columns count on its advance, 1229/2048 em.
@@ -330,6 +384,7 @@ ApxFont *apx_font(const char *family, int weight, int italic) {
     }
     if (fixed > 0 && FT_IS_FIXED_WIDTH(face) && f->digit > 0) f->scale = fixed / f->digit;
   }
+  free(plain);
   f->next = fonts;
   fonts = f;
   pthread_mutex_unlock(&lock);
@@ -441,7 +496,7 @@ static int fallback_file(ApxFont *f, uint32_t c, int emoji) {
   if (emoji)
     for (int i = 0; i < file_count; i++) {
       describe(&files[i]);
-      if (files[i].symbol && has_glyph(i, c)) {
+      if (files[i].symbol && !files[i].vary && has_glyph(i, c)) {
         if (files[i].color) return i;
         if (first < 0) first = i;
       }
@@ -457,7 +512,7 @@ static int fallback_file(ApxFont *f, uint32_t c, int emoji) {
   int best = -1, best_score = 1 << 30;
   for (int i = 0; i < file_count; i++) {
     describe(&files[i]);
-    if (files[i].failed || !has_glyph(i, c)) continue;
+    if (files[i].failed || files[i].vary || !has_glyph(i, c)) continue;
     int score = abs(files[i].weight - f->weight) + (files[i].italic != f->italic ? 1000 : 0) +
                 (files[i].mono ? 200 : 0) + (files[i].symbol ? 100 : 0);
     if (score < best_score) best = i, best_score = score;
@@ -632,10 +687,11 @@ typedef struct {
   double x, y, advance;
   size_t at;       // UTF-16 index
   int file, gid;   // file -1: a box
-  double size;     // of the glyph, in user space
+  double size, stretch;  // of the glyph, in user space; stretch: 0 is 1
   uint32_t ch;
   // For drawing, looked up under the lock: another thread may find one more font file, which moves the list of them.
   cairo_font_face_t *face;
+  const cairo_font_options_t *options;
   int upright;     // slant it when the font is to be italic
 } Placed;
 
@@ -646,16 +702,31 @@ static int needs_shaping(uint32_t c) {
          (c >= 0xa9e0 && c <= 0xa9ff) || (c >= 0xaa60 && c <= 0xaa7f);
 }
 
+static int is_own(ApxFont *f, int file) { return file >= 0 && (file == f->primary || file == f->display); }
+
+// What a font with features shapes: letters, numbers and marks of its own file, but for what other code here places.
+static int takes_features(int file, uint32_t c, uint32_t next) {
+  return c < 0x10000 && !is_invisible(c) && !is_arabic(c) && !needs_shaping(c) && !shows_as_emoji(c, next) && has_glyph(file, c);
+}
+
 // One font and script per run. HarfBuzz may split a single vowel into multiple
 // glyphs. Keep their UTF-16 cluster together for wrapping and caret movement.
-static size_t place_run(int file, double size, const uint16_t *text, size_t n, size_t at,
+// track: 0, or what is added after each glyph of a run with the font's features.
+static size_t place_run(ApxFont *f, int file, double size, double track, int featured, const uint16_t *text, size_t n, size_t at,
                         size_t *end, Placed **out, Placed *local, size_t count, size_t *capacity, double *x) {
   FT_Face face = face_of(file);
   if (!face || !face->units_per_EM) return 0;
   hb_unicode_funcs_t *unicode = hb_unicode_funcs_get_default();
   hb_script_t script = hb_unicode_script(unicode, text[at]);
   size_t to = at + 1;
-  while (to < n && to - at < 65536) {
+  while (featured && to < n && to - at < 65536 && takes_features(file, text[to], to + 1 < n ? text[to + 1] : 0)) {
+    hb_script_t one = hb_unicode_script(unicode, text[to]);
+    int any = one == HB_SCRIPT_COMMON || one == HB_SCRIPT_INHERITED;
+    if (script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED) script = one;
+    else if (!any && one != script) break;
+    to++;
+  }
+  while (!featured && to < n && to - at < 65536) {
     uint16_t c = text[to];
     if (c != 0x200c && c != 0x200d && (!needs_shaping(c) || hb_unicode_script(unicode, c) != script || !has_glyph(file, c))) break;
     to++;
@@ -665,13 +736,23 @@ static size_t place_run(int file, double size, const uint16_t *text, size_t n, s
     files[file].shaper = hb_font_create(hf);
     hb_face_destroy(hf);
     hb_ot_font_set_funcs(files[file].shaper);
+    hb_variation_t axes[16];
+    unsigned set = 0;
+    for (const char *p = files[file].vary; p && set < 16; p = strchr(p, ','), p = p ? p + 1 : NULL)
+      set += hb_variation_from_string(p, (int)strcspn(p, ","), &axes[set]) != 0;
+    if (set) hb_font_set_variations(files[file].shaper, axes, set);
     hb_font_make_immutable(files[file].shaper);
   }
   hb_buffer_t *buf = hb_buffer_create();
   hb_buffer_add_utf16(buf, text + at, (int)(to - at), 0, (int)(to - at));
   hb_buffer_set_script(buf, script);
   hb_buffer_set_direction(buf, HB_DIRECTION_LTR);
-  hb_shape(files[file].shaper, buf, NULL, 0);
+  // Without features text is not kerned here, nor are its letters joined: it stays so but for what is asked for.
+  hb_feature_t features[68] = {{HB_TAG('k', 'e', 'r', 'n'), 0, 0, -1}, {HB_TAG('l', 'i', 'g', 'a'), 0, 0, -1}, {HB_TAG('c', 'l', 'i', 'g'), 0, 0, -1},
+                               {HB_TAG('c', 'a', 'l', 't'), 0, 0, -1}};
+  if (f->feature_count) memcpy(features + 4, f->features, (size_t)f->feature_count * sizeof *features);
+  int skip = featured ? 0 : 4;
+  hb_shape(files[file].shaper, buf, features + skip, (unsigned)(4 - skip + (is_own(f, file) ? f->feature_count : 0)));
   unsigned len = 0;
   hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf, &len);
   hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(buf, NULL);
@@ -689,11 +770,17 @@ static size_t place_run(int file, double size, const uint16_t *text, size_t n, s
     if (*out == local) memcpy(more, local, count * sizeof(Placed));
     *out = more;
   }
-  double scale = size / face->units_per_EM;
+  double scale = size / face->units_per_EM, stretch = is_own(f, file) ? f->stretch : 1, wide = scale * stretch;
   for (unsigned k = 0; k < len; k++) {
     Placed *p = &(*out)[count + k];
-    *p = (Placed){.file = file, .gid = info[k].codepoint, .size = size, .at = at + info[k].cluster,
-                  .x = *x + pos[k].x_offset * scale, .y = -pos[k].y_offset * scale, .advance = pos[k].x_advance * scale};
+    *p = (Placed){.file = file, .gid = info[k].codepoint, .size = size, .stretch = stretch, .at = at + info[k].cluster,
+                  .x = *x + pos[k].x_offset * wide, .y = -pos[k].y_offset * scale, .advance = pos[k].x_advance * wide};
+    if (pos[k].x_advance > 0) p->advance += track;
+    if (featured && f->kind == KIND_MONO && pos[k].x_advance > 0) {
+      double want = SF_MONO_ADVANCE * size / f->scale * stretch;
+      p->x += (want - p->advance) / 2;
+      p->advance = want;
+    }
     *x += p->advance;
   }
   *end = to;
@@ -720,7 +807,7 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
     int many = emoji ? sequence(text, n, c, &i, chars) : 1, shown = many;
     const Glyph *g = emoji ? glyph_for_sequence(f, cut, chars, &shown) : glyph_for(f, cut, c, 0, 0);
     if (needs_shaping(c) && g->file >= 0 && !emoji) {
-      size_t made = place_run(g->file, gsize, text, n, at, &i, buffer, local, count, &capacity, &x);
+      size_t made = place_run(f, g->file, gsize, 0, 0, text, n, at, &i, buffer, local, count, &capacity, &x);
       if (made) {
         out = *buffer;
         count += made;
@@ -728,28 +815,39 @@ static size_t shape(ApxFont *f, double size, const uint16_t *text, size_t n, Pla
         continue;
       }
     }
+    if (f->feature_count && !emoji && is_own(f, g->file) && takes_features(g->file, c, peek(text, n, i))) {
+      size_t made = place_run(f, g->file, gsize, track, 1, text, n, at, &i, buffer, local, count, &capacity, &x);
+      if (made) {
+        out = *buffer;
+        count += made;
+        prev = (int)count - 1;  // for a mark that only another font has
+        prev_track = track;
+        continue;
+      }
+    }
+    double stretch = is_own(f, g->file) ? f->stretch : 1;
     Placed *p = &out[count];
-    *p = (Placed){.at = at, .file = g->file, .gid = g->gid, .size = g->file < 0 ? size : gsize, .ch = c};
+    *p = (Placed){.at = at, .file = g->file, .gid = g->gid, .size = g->file < 0 ? size : gsize, .stretch = stretch, .ch = c};
     int arabic = is_arabic(c);
     double spacing = arabic ? 0 : track;  // its letters touch
     if (arabic && g->file >= 0 && g->file != f->primary) p->size *= ARABIC_SCALE;
     if (is_mark(c)) {
-      double w = (g->right - g->left) * p->size;
+      double w = (g->right - g->left) * p->size * stretch, left = g->left * p->size * stretch;
       if (prev >= 0)
-        p->x = out[prev].x + (out[prev].advance - prev_track) / 2 - w / 2 - g->left * p->size;
+        p->x = out[prev].x + (out[prev].advance - prev_track) / 2 - w / 2 - left;
       else
-        p->x = x - g->left * p->size;
+        p->x = x - left;
       count++;
       continue;
     }
     p->x = x;
-    p->advance = g->advance * p->size;
+    p->advance = g->advance * p->size * stretch;
     if (f->kind == KIND_MONO && g->file == f->primary) {
-      double want = SF_MONO_ADVANCE * size;
+      double want = SF_MONO_ADVANCE * size * stretch;
       p->x += (want - p->advance) / 2;
       p->advance = want;
     } else if (f->tabular && c >= '0' && c <= '9') {
-      double want = f->digit * p->size;
+      double want = f->digit * p->size * stretch;
       p->x += (want - p->advance) / 2;
       p->advance = want + spacing;
     } else {
@@ -810,10 +908,10 @@ static double glyph_advance(ApxFont *f, double size, int gid, double *x) {
   if (!face || gid < 0 || gid >= face->num_glyphs || !(size > 0)) return 0;
   Glyph g = {0};
   measure(&g, face, (FT_UInt)gid, 0);
-  double w = g.advance * size * f->scale, want = w;
-  if (f->kind == KIND_MONO) want = SF_MONO_ADVANCE * size;
+  double w = g.advance * size * f->scale * f->stretch, want = w;
+  if (f->kind == KIND_MONO) want = SF_MONO_ADVANCE * size * f->stretch;
   for (uint32_t c = '0'; f->tabular && c <= '9'; c++)
-    if ((int)FT_Get_Char_Index(face, c) == gid) want = f->digit * size * f->scale;
+    if ((int)FT_Get_Char_Index(face, c) == gid) want = f->digit * size * f->scale * f->stretch;
   *x = (want - w) / 2;
   return f->kind == KIND_SYSTEM && w > 0 ? want + sf_tracking(size) * size : want;
 }
@@ -834,13 +932,13 @@ void apx_glyph_out(void *context, ApxFont *f, double size, int gid, double x, do
   cairo_font_face_t *face = file >= 0 && gid >= 0 && gid < face_of(file)->num_glyphs ? cairo_face(file) : NULL;
   int slant = face && f->slant && !files[file].italic && !files[file].color;
   glyph_advance(f, size, gid, &right);
-  cairo_font_options_t *options = font_options();
+  const cairo_font_options_t *options = face && files[file].options ? files[file].options : font_options();
   pthread_mutex_unlock(&lock);
   if (!face) return;
   cairo_save(cr);
   cairo_set_font_options(cr, options);
   cairo_matrix_t m;
-  cairo_matrix_init_scale(&m, size * f->scale, size * f->scale);
+  cairo_matrix_init_scale(&m, size * f->scale * f->stretch, size * f->scale);
   if (slant) m.xy = -0.21 * size * f->scale;
   cairo_set_font_face(cr, face);
   cairo_set_font_matrix(cr, &m);
@@ -859,7 +957,7 @@ int apx_font_fallback(ApxFont *f, const uint16_t *text, size_t n, char *name, si
     uint32_t c = next_char(text, n, &i);
     int file = is_invisible(c) ? -1 : glyph_for(f, 0, c, shows_as_emoji(c, peek(text, n, i)), 0)->file;
     if (file >= 0 && file != f->primary)
-      found = snprintf(name, room, "%s#%d", files[file].path, files[file].face_index) < (int)room;
+      found = snprintf(name, room, "%s#%d", files[file].path, files[file].face_index) < (int)room;  // never one with `vary`
   }
   pthread_mutex_unlock(&lock);
   return found;
@@ -907,6 +1005,7 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
       const File *from = &files[placed[i].file];
       placed[i].upright = !from->italic && !from->color;
       if (!(placed[i].face = cairo_face(placed[i].file))) placed[i].file = -1;
+      placed[i].options = files[placed[i].file < 0 ? 0 : placed[i].file].options;
     }
   cairo_font_options_t *options = font_options();
   pthread_mutex_unlock(&lock);
@@ -930,11 +1029,12 @@ static void text_out(cairo_t *cr, ApxFont *f, double size, const uint16_t *text,
     }
     const Placed *first = &placed[i];
     int file = first->file, k = 0;
-    double gsize = first->size;
+    double gsize = first->size, stretch = first->stretch > 0 ? first->stretch : 1;  // of the whole file
     for (; i < count && k < STACK_GLYPHS && placed[i].file == file && placed[i].size == gsize; i++, k++)
       run[k] = (cairo_glyph_t){placed[i].gid, x + placed[i].x, baseline + placed[i].y};
     cairo_matrix_t m;
-    cairo_matrix_init_scale(&m, gsize, gsize);
+    cairo_matrix_init_scale(&m, gsize * stretch, gsize);
+    cairo_set_font_options(cr, first->options ? first->options : options);
     if (f->slant && first->upright) m.xy = -0.21 * gsize;
     cairo_set_font_face(cr, first->face);
     cairo_set_font_matrix(cr, &m);

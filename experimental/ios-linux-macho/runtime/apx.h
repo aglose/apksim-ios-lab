@@ -91,6 +91,8 @@ void apx_ui_register(const ApxUI *ui);
 // ---- Text (runtime/gfx.c): FreeType shapes and metrics, drawn into a cairo context ----
 typedef struct ApxFont ApxFont;  // immortal, cached by its key
 // weight 100..900 (400 regular, 700 bold). family NULL = the system font (Inter), "monospace" = the mono system font.
+// After a newline the family may go on with "stretch=0.84 vary=wght=350,opsz=20 feature=zero=1 feature=ss01=1": a width, a variable font's axes (fonts
+// of files only) and OpenType features.
 ApxFont *apx_font(const char *family, int weight, int italic);
 // out: ascent, descent (positive), leading, capHeight, xHeight, for the size in points.
 void apx_font_metrics(ApxFont *font, double size, double out[5]);

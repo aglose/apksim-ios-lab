@@ -78,6 +78,8 @@
 }
 @end
 
+NSDictionary *apx_marked_style(void) { return @{NSUnderlineStyleAttributeName : @(NSUnderlineStyleSingle)}; }
+
 @implementation UITextInputStringTokenizer {
   __weak UIResponder<UITextInput> *_input;
 }
@@ -89,9 +91,10 @@
                             inDirection:(UITextDirection)direction {
   UIResponder<UITextInput> *input = _input;
   UITextPosition *begin = input.beginningOfDocument;
+  if ([input isKindOfClass:[UISearchTextField class]]) begin = ((UISearchTextField *)input).textualRange.start;  // behind the tokens
   UITextRange *all = [input textRangeFromPosition:begin toPosition:input.endOfDocument];
   NSString *text = [input textInRange:all];
-  NSInteger at = [input offsetFromPosition:begin toPosition:position], n = (NSInteger)text.length;
+  NSInteger at = MAX(0, [input offsetFromPosition:begin toPosition:position]), n = (NSInteger)text.length;
   if (granularity == UITextGranularityDocument) return all;
   if (granularity == UITextGranularityLine || granularity == UITextGranularitySentence)
     granularity = UITextGranularityParagraph;

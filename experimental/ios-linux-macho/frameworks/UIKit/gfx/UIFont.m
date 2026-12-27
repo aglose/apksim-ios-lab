@@ -130,7 +130,7 @@ static int category_index(UITraitCollection *traits) {
 - (CGAffineTransform)_apxMatrix { return _matrix; }
 - (UIFont *)_apxWithMatrix:(CGAffineTransform)m {
   if (CGAffineTransformEqualToTransform(m, _matrix)) return self;
-  if (m.a != 1 || m.b != 0 || m.d != 1) apx_gap("UIFont: a font's matrix slants its letters and does nothing else");
+  if (!isfinite(m.a) || !isfinite(m.b) || !isfinite(m.c) || !isfinite(m.d) || !isfinite(m.tx) || !isfinite(m.ty)) return self;
   UIFont *f = [UIFont _apxFontWithFace:_face size:_size];
   f->_style = _style;
   f->_matrix = m;
@@ -149,8 +149,8 @@ static int category_index(UITraitCollection *traits) {
                            size:size];
 }
 + (UIFont *)systemFontOfSize:(CGFloat)size weight:(UIFontWeight)weight width:(UIFontWidth)width {
-  if (width != 0) apx_gap("+[UIFont systemFontOfSize:weight:width:]: only the standard width");
-  return [self systemFontOfSize:size weight:weight];
+  ApxFontFace *f = [ApxFontFace systemFaceWithWeight:css_weight(weight) italic:NO design:ApxDesignDefault];
+  return [self _apxFontWithFace:[f faceWithWidth:width settings:nil features:nil axes:nil] size:size];
 }
 + (UIFont *)monospacedDigitSystemFontOfSize:(CGFloat)size weight:(UIFontWeight)weight {
   return [self _apxFontWithFace:[ApxFontFace systemFaceWithWeight:css_weight(weight)
@@ -218,12 +218,13 @@ static int category_index(UITraitCollection *traits) {
 - (NSString *)familyName { return _face.familyName; }
 - (NSString *)fontName { return _face.postScriptName; }
 - (CGFloat)pointSize { return _size; }
-- (CGFloat)ascender { return _face->ascent * _size; }
-- (CGFloat)descender { return -_face->descent * _size; }
-- (CGFloat)leading { return _face->leading * _size; }
-- (CGFloat)capHeight { return _face->capHeight * _size; }
-- (CGFloat)xHeight { return _face->xHeight * _size; }
-- (CGFloat)lineHeight { return (_face->ascent + _face->descent + _face->leading) * _size; }
+- (CGFloat)_apxHigh { return _size * hypot(_matrix.c, _matrix.d); }
+- (CGFloat)ascender { return _face->ascent * self._apxHigh; }
+- (CGFloat)descender { return -_face->descent * self._apxHigh; }
+- (CGFloat)leading { return _face->leading * self._apxHigh; }
+- (CGFloat)capHeight { return _face->capHeight * self._apxHigh; }
+- (CGFloat)xHeight { return _face->xHeight * self._apxHigh; }
+- (CGFloat)lineHeight { return (_face->ascent + _face->descent + _face->leading) * self._apxHigh; }
 - (UIFontDescriptor *)fontDescriptor {
   UIFontDescriptor *d = [[UIFontDescriptor alloc] _initApxWithFace:_face size:_size style:_style];
   return CGAffineTransformIsIdentity(_matrix) ? d : [d fontDescriptorWithMatrix:_matrix];
@@ -258,6 +259,53 @@ static int category_index(UITraitCollection *traits) {
 }
 @end
 
+static NSString *const VARIATION = @"NSCTFontVariationAttribute";
+
+// The OpenType feature that a setting stands for: Core Text's settings name a type and a selector (those of Apple's font feature registry, in
+// HarfBuzz's hb-aat-layout.h too), or a tag and a value. nil: there is none.
+static NSString *feature_of(NSDictionary *s) {
+  if (![s isKindOfClass:[NSDictionary class]]) return nil;
+  id tag = s[@"CTFeatureOpenTypeTag"], value = s[@"CTFeatureOpenTypeValue"];
+  if ([tag isKindOfClass:[NSString class]]) {
+    NSCharacterSet *other = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"].invertedSet;
+    if ([tag length] != 4 || [tag rangeOfCharacterFromSet:other].length) return nil;
+    return [NSString stringWithFormat:@"%@=%d", tag, value ? MIN(MAX([value intValue], 0), 255) : 1];
+  }
+  static const struct { int type, selector; const char *feature; } known[] = {
+      {1, 2, "liga=1"},  {1, 3, "liga=0"},  {1, 4, "dlig=1"},  {1, 5, "dlig=0"},  {1, 18, "clig=1"}, {1, 19, "clig=0"}, {1, 20, "hlig=1"},
+      {1, 21, "hlig=0"}, {3, 3, "smcp=1"},  {6, 0, "tnum=1"},  {6, 1, "pnum=1"},  {10, 1, "sups=1"}, {10, 2, "subs=1"}, {10, 3, "ordn=1"},
+      {10, 4, "sinf=1"}, {11, 1, "afrc=1"}, {11, 2, "frac=1"}, {14, 4, "zero=1"}, {14, 5, "zero=0"}, {21, 0, "onum=1"}, {21, 1, "lnum=1"},
+      {22, 0, "pwid=1"}, {22, 1, "fwid=1"}, {22, 2, "hwid=1"}, {22, 3, "twid=1"}, {22, 4, "qwid=1"}, {22, 5, "palt=1"}, {22, 6, "halt=1"},
+      {33, 0, "case=1"}, {33, 1, "case=0"}, {33, 2, "cpsp=1"}, {33, 3, "cpsp=0"}, {36, 0, "calt=1"}, {36, 1, "calt=0"}, {36, 2, "swsh=1"},
+      {36, 3, "swsh=0"}, {36, 4, "cswh=1"}, {36, 5, "cswh=0"}, {37, 1, "smcp=1"}, {37, 2, "pcap=1"}, {38, 1, "c2sc=1"}, {38, 2, "c2pc=1"},
+      // The usual look, which nothing has to be done for.
+      {10, 0, ""}, {11, 0, ""}, {35, 0, ""}, {37, 0, ""}, {38, 0, ""},
+  };
+  int type = [s[UIFontFeatureTypeIdentifierKey] intValue], selector = [s[UIFontFeatureSelectorIdentifierKey] intValue];
+  if (type == 35 && selector >= 2 && selector <= 41) return [NSString stringWithFormat:@"ss%02d=%d", selector / 2, selector % 2 == 0];
+  for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+    if (known[i].type == type && known[i].selector == selector) return [NSString stringWithUTF8String:known[i].feature];
+  return nil;
+}
+// The face with what the attributes say of width, features and axes, and what they do not say as `had` has it.
+static ApxFontFace *dressed(ApxFontFace *f, NSDictionary *a, ApxFontFace *had) {
+  NSArray *settings = a[UIFontDescriptorFeatureSettingsAttribute] ?: (had ? had->settings : nil);
+  NSDictionary *axes = a[VARIATION] ?: (had ? had->axes : nil);
+  NSNumber *width = a[UIFontDescriptorTraitsAttribute][UIFontWidthTrait];
+  if (!width && !settings.count && !axes.count && !(had && had->width)) return f;
+  NSMutableArray *features = [NSMutableArray array];
+  for (NSDictionary *s in [settings isKindOfClass:[NSArray class]] ? settings : nil) {
+    NSString *each = feature_of(s);
+    // The digits of the system font have a width of their own, which its own file does not know.
+    if ([each isEqualToString:@"tnum=1"] && f->system && f->design == ApxDesignDefault)
+      f = [ApxFontFace systemFaceWithWeight:f->weight italic:f->italic design:ApxDesignMonospacedDigits];
+    else if (each.length && features.count < 64) [features addObject:each];
+    else if (!each) apx_gap("UIFontDescriptorFeatureSettingsAttribute: a setting that stands for no OpenType feature");
+  }
+  return [f faceWithWidth:width ? width.doubleValue : had ? had->width : 0 settings:settings features:[features componentsJoinedByString:@" "]
+                     axes:[axes isKindOfClass:[NSDictionary class]] ? axes : nil];
+}
+
 @implementation UIFontDescriptor {
   NSDictionary *_attributes;
 }
@@ -270,6 +318,9 @@ static int category_index(UITraitCollection *traits) {
   NSMutableDictionary *a = [NSMutableDictionary dictionary];
   a[UIFontDescriptorSizeAttribute] = @(size);
   if (style) a[UIFontDescriptorTextStyleAttribute] = style; else a[UIFontDescriptorNameAttribute] = face.postScriptName;
+  if (face->settings.count) a[UIFontDescriptorFeatureSettingsAttribute] = face->settings;
+  if (face->axes.count) a[VARIATION] = face->axes;
+  if (face->width) a[UIFontDescriptorTraitsAttribute] = @{UIFontWidthTrait : @(face->width)};
   if ((self = [self initWithFontAttributes:a])) _face = face;
   return self;
 }
@@ -320,7 +371,7 @@ static int category_index(UITraitCollection *traits) {
   if (!weight && (s & UIFontDescriptorTraitBold) && w < 700) w = 700;
   BOOL italic = f->italic || (s & UIFontDescriptorTraitItalic);
   if (w != f->weight || italic != f->italic) f = [f faceWithWeight:w italic:italic];
-  return _face = f;
+  return _face = dressed(f, _attributes, nil);
 }
 
 - (NSString *)postscriptName { return self._apxFace.postScriptName; }
@@ -344,6 +395,7 @@ static int category_index(UITraitCollection *traits) {
   if (f->design == ApxDesignMonospaced || [f.familyName hasPrefix:@"Courier"] ||
       [f.familyName isEqualToString:@"Menlo"])
     t |= UIFontDescriptorTraitMonoSpace;
+  if (f->width) t |= f->width < 0 ? UIFontDescriptorTraitCondensed : UIFontDescriptorTraitExpanded;
   return t;
 }
 - (NSDictionary *)fontAttributes { return _attributes; }
@@ -361,7 +413,7 @@ static int category_index(UITraitCollection *traits) {
     return @{
       UIFontWeightTrait : @(ui_weight(f->weight)),
       UIFontSlantTrait : @(f->italic ? 0.07 : 0),
-      UIFontWidthTrait : @0,
+      UIFontWidthTrait : @(f->width),
       UIFontSymbolicTrait : @(self.symbolicTraits)
     };
   return nil;
@@ -376,23 +428,11 @@ static int category_index(UITraitCollection *traits) {
   return d;
 }
 - (UIFontDescriptor *)fontDescriptorByAddingAttributes:(NSDictionary *)attributes {
-  NSArray *settings = attributes[UIFontDescriptorFeatureSettingsAttribute];
   ApxFontFace *f = self._apxFace;
-  for (NSDictionary *s in settings) {
-    // kNumberSpacingType (6), kMonospacedNumbersSelector (0): what monospacedDigitSystemFont was before it had a
-    // method.
-    if ([s[UIFontFeatureTypeIdentifierKey] intValue] == 6 && [s[UIFontFeatureSelectorIdentifierKey] intValue] == 0 &&
-        f->system && f->design == ApxDesignDefault)
-      return [self _apxWith:attributes
-                    face:[ApxFontFace systemFaceWithWeight:f->weight
-                                                    italic:f->italic
-                                                    design:ApxDesignMonospacedDigits]];
-  }
-  if (settings.count) apx_gap("UIFontDescriptorFeatureSettingsAttribute: only monospaced digits");
   BOOL same = !attributes[UIFontDescriptorNameAttribute] && !attributes[UIFontDescriptorFamilyAttribute] &&
               !attributes[UIFontDescriptorFaceAttribute] && !attributes[UIFontDescriptorTraitsAttribute] &&
               !attributes[UIFontDescriptorTextStyleAttribute];
-  if (same) return [self _apxWith:attributes face:f];
+  if (same) return [self _apxWith:attributes face:dressed(f, attributes, f)];
   UIFontDescriptor *d = [self _apxWith:attributes face:nil];
   if (attributes[UIFontDescriptorTraitsAttribute] && !attributes[UIFontDescriptorNameAttribute] &&
       !attributes[UIFontDescriptorFamilyAttribute]) {
@@ -403,6 +443,7 @@ static int category_index(UITraitCollection *traits) {
                                   : s.unsignedIntValue & UIFontDescriptorTraitBold ? 700
                                                                                    : f->weight
                            italic:s ? (s.unsignedIntValue & UIFontDescriptorTraitItalic) != 0 : f->italic];
+    d->_face = dressed(d->_face, attributes, f);
   }
   return d;
 }
@@ -416,6 +457,13 @@ static int category_index(UITraitCollection *traits) {
     return [self _apxWith:@{} face:[ApxFontFace systemFaceWithWeight:w italic:italic design:ApxDesignMonospaced]];
   ApxFontFace *to = [f faceWithWeight:w italic:italic];
   if (to->italic != italic || (bold && to->weight < 600)) return nil;  // the family has no such face
+  bool narrow = traits & UIFontDescriptorTraitCondensed, wide = traits & UIFontDescriptorTraitExpanded;
+  double width = narrow ? fmin(f->width, 0) ?: UIFontWidthCondensed : wide ? fmax(f->width, 0) ?: UIFontWidthExpanded : 0;
+  if (f->system && width != f->width) {
+    NSMutableDictionary *t = [_attributes[UIFontDescriptorTraitsAttribute] mutableCopy] ?: [NSMutableDictionary dictionary];
+    t[UIFontWidthTrait] = @(width);
+    return [self _apxWith:@{UIFontDescriptorTraitsAttribute : t} face:dressed(to, @{UIFontDescriptorTraitsAttribute : t}, to)];
+  }
   return [self _apxWith:f->system ? @{} : @{UIFontDescriptorNameAttribute : to.postScriptName} face:to];
 }
 - (UIFontDescriptor *)fontDescriptorWithSize:(CGFloat)size {
@@ -441,7 +489,7 @@ static int category_index(UITraitCollection *traits) {
                     : [design isEqualToString:UIFontDescriptorSystemDesignSerif]    ? ApxDesignSerif
                     : [design isEqualToString:UIFontDescriptorSystemDesignRounded]  ? ApxDesignRounded
                                                                                     : ApxDesignDefault;
-  return [self _apxWith:@{} face:[ApxFontFace systemFaceWithWeight:f->weight italic:f->italic design:d]];
+  return [self _apxWith:@{} face:dressed([ApxFontFace systemFaceWithWeight:f->weight italic:f->italic design:d], @{}, f)];
 }
 
 - (id)copyWithZone:(NSZone *)zone { return self; }

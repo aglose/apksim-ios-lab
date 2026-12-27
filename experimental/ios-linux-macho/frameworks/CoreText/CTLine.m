@@ -209,8 +209,25 @@ double CTLineGetTrailingWhitespaceWidth(CTLineRef ref) {
 }
 CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
   CGFloat a = 0, d = 0, g = 0, w = CTLineGetTypographicBounds(l, &a, &d, &g);
+  if (!l) return CGRectZero;
+  if (options & ~(CTLineBoundsOptions)31 || options & kCTLineBoundsUseOpticalBounds) apx_gap("CTLineGetBoundsWithOptions: optical bounds, and the room other languages need");
+  else if (options & kCTLineBoundsUseGlyphPathBounds) {
+    CGRect ink = CTLineGetImageBounds(l, NULL);
+    return CGRectIsNull(ink) ? CGRectZero : ink;
+  }
   if (options & kCTLineBoundsExcludeTypographicLeading) g = 0;
-  return CGRectMake(0, -d, w, a + d + g);
+  if (options & kCTLineBoundsExcludeTypographicShifts) {  // as if all of it stood on the baseline
+    CGFloat up = 0, down = 0;
+    for (id r in (__bridge NSArray *)CTLineGetGlyphRuns(l)) {
+      CGFloat ra = 0, rd = 0;
+      CTRunGetTypographicBounds((__bridge CTRunRef)r, CFRangeMake(0, 0), &ra, &rd, NULL);
+      up = fmax(up, ra), down = fmax(down, rd);
+    }
+    if (up > 0) a = fmin(a, up), d = fmin(d, down);
+  }
+  CGFloat before = 0;
+  if (options & kCTLineBoundsUseHangingPunctuation) before = ln(l)->line.hangsBefore, w -= before + ln(l)->line.hangsAfter;
+  return CGRectMake(before, -d, w, a + d + g);
 }
 // The glyphs of characters of a run, in their order. What shows as one emoji is one glyph, at the first of its units,
 // and 0 for the rest of them, also when `range` has only some of its units.

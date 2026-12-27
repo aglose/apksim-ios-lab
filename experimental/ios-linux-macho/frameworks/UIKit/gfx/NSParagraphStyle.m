@@ -3,6 +3,7 @@
 #import <UIKit/NSShadow.h>
 #import <UIKit/NSTextAttachment.h>
 #import <UIKit/UIColor.h>
+#import "ApxTextLayout.h"
 
 #define KEY(name, value) NSAttributedStringKey const name = @value
 KEY(NSFontAttributeName, "NSFont");
@@ -80,7 +81,8 @@ NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerm
   X(BOOL, usesDefaultHyphenation, setUsesDefaultHyphenation, Bool) \
   X(CGFloat, defaultTabInterval, setDefaultTabInterval, Double) \
   X(BOOL, allowsDefaultTighteningForTruncation, setAllowsDefaultTighteningForTruncation, Bool) \
-  X(NSLineBreakStrategy, lineBreakStrategy, setLineBreakStrategy, Integer)
+  X(NSLineBreakStrategy, lineBreakStrategy, setLineBreakStrategy, Integer) \
+  X(NSUInteger, _apxLineBounds, set_apxLineBounds, Integer)
 
 @interface NSParagraphStyle () {
  @protected

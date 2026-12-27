@@ -39,6 +39,12 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 - (CGFloat)layoutManager:(NSLayoutManager *)layoutManager
     lineSpacingAfterGlyphAtIndex:(NSUInteger)glyphIndex
     withProposedLineFragmentRect:(CGRect)rect;
+- (CGFloat)layoutManager:(NSLayoutManager *)layoutManager
+    paragraphSpacingBeforeGlyphAtIndex:(NSUInteger)glyphIndex
+          withProposedLineFragmentRect:(CGRect)rect;
+- (CGFloat)layoutManager:(NSLayoutManager *)layoutManager
+    paragraphSpacingAfterGlyphAtIndex:(NSUInteger)glyphIndex
+         withProposedLineFragmentRect:(CGRect)rect;
 @end
 
 @interface NSLayoutManager : NSObject <NSSecureCoding>
