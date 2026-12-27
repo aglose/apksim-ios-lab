@@ -207,7 +207,7 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Still missing are `pdf(configuration:)` in the WebKit overlay, `CLLocationUpdate`, and in UIKit corner configurations.
+- Still missing are `pdf(configuration:)` in the WebKit overlay, and in UIKit corner configurations.
 
 ## System frameworks on Linux
 
@@ -425,6 +425,14 @@ The Objective-C checks need no Swift libraries.
   and XML 1.0-safe UTF-8 JUnit output. CheckXCTest covers it.
 - **Background tasks** (`Scene.backgroundTask`): the control command `background refresh|processing|urlsession NAME [SECONDS]`
   triggers matching SwiftUI scene background tasks and `background result` reports `none|running|done|expired`. CheckUIRest covers it.
+- **A reader's cursor** (`frameworks/UIKit/core/VoiceOver.m`): after `voiceover on`, the command `voiceover elements|next|previous|focus TEXT|focused`
+  goes through the screen in the order a reader would, and `activate`, `action NAME`, `increment`, `decrement`, `scroll DIRECTION`, `zoom in|out`,
+  `escape` and `magic-tap` act on the element under the cursor. Apps hear of it (`accessibilityElementDidBecomeFocused`, `elementFocusedNotification`,
+  SwiftUI's `AccessibilityFocusState`) and move it by posting `screenChanged` or `layoutChanged`. Nobody speaks. The order is the tree's, a
+  navigation bar first, then `accessibilitySortPriority`; UNDOCUMENTED what a phone does where views overlap. CheckVoiceOver covers it.
+- **Location** (`frameworks/System/CoreLocation`, `overlays/CoreLocation`): `location` moves the phone for `CLLocationManager`, `CLLocationUpdate`,
+  `CLMonitor`, circular regions and `UNLocationNotificationTrigger`; regions tell only crossings, and only while the app runs. `CLServiceSession` asks
+  for permission. Not there: beacons, a compass, visits, a geocoder, and starting an app that is not running. CheckLocation covers it.
 
 ## Work on it
 

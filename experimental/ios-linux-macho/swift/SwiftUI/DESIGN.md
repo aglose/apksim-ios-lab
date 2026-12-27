@@ -298,7 +298,8 @@ Older and missing: `accessibilityZoomAction` (a gap: nobody here would ask for i
   `onCommand`, `onKeyPress`. A key that was handled is not typed into the field that has the focus, but
   `onMoveCommand` and `onDeleteCommand` leave their keys to one. `focusable` makes a view that can have it (`Controls/FocusViews.swift`).
 - `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work.
-- Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). No reader is here, so only tests ask for them.
+- Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). Only tests ask for them.
+- What a reader's cursor asks for (`Motion/AccessibilityReader.swift`): `AccessibilityFocusState` follows the cursor of `voiceover` and moves it, and is false or nil while no reader runs. A scroll view scrolls by itself, and `accessibilityScrollAction` runs where it cannot go further: UNDOCUMENTED which comes first on a phone. The words after a scroll and the points of a drag are not asked for.
 
 **Published apps**, twenty-eight open ones, unmodified, in a container without a network, under emulation (December 2026):
 

@@ -44,9 +44,6 @@ public struct AccessibilityCustomContentKey: Equatable, Sendable {
   public init(_ labelKey: LocalizedStringKey, id: String) { self.init(Text(labelKey), id: id) }
   public init(_ labelKey: LocalizedStringKey) { label = Text(labelKey); id = label.string(EnvironmentValues()) }
 }
-extension View {
-  nonisolated public func accessibilityTextContentType(_ value: AccessibilityTextContentType) -> some View { _apxGap("View.accessibilityTextContentType"); return self }
-}
 
 public enum AccessibilityLabeledPairRole: Hashable, Sendable { case label, content }
 public struct AccessibilityDirectTouchOptions: OptionSet, Sendable {
@@ -59,12 +56,7 @@ extension View {
   nonisolated public func accessibilityRespondsToUserInteraction(_ responds: Bool = true) -> some View { self }
   nonisolated public func accessibilityIgnoresInvertColors(_ active: Bool = true) -> some View { self }
   nonisolated public func accessibilityDirectTouch(_ isDirectTouchArea: Bool = true, options: AccessibilityDirectTouchOptions = []) -> some View { self }
-  nonisolated public func accessibilityLabeledPair<ID: Hashable>(role: AccessibilityLabeledPairRole, id: ID, in namespace: Namespace.ID) -> some View { _apxGap("View.accessibilityLabeledPair"); return self }
   nonisolated public func accessibilityLinkedGroup<ID: Hashable>(id: ID, in namespace: Namespace.ID) -> some View { self }
-  /// Nothing reads the screen, so nothing has its focus: the value stays as it is.
-  nonisolated public func accessibilityFocused(_ condition: AccessibilityFocusState<Bool>.Binding) -> some View { _apxGap("View.accessibilityFocused"); return self }
-  nonisolated public func accessibilityFocused<V: Hashable>(_ binding: AccessibilityFocusState<V>.Binding, equals value: V) -> some View { _apxGap("View.accessibilityFocused"); return self }
-  nonisolated public func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void) -> some View { _apxGap("View.accessibilityScrollAction"); return self }
 }
 
 /// UNDOCUMENTED here: symbols come and go without their effect.

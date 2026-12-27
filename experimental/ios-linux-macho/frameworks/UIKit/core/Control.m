@@ -331,10 +331,15 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   if (IS("appearance")) return cmdAppearance(argc, argv);
   if (IS("voiceover")) {  // apps such as Flutter's say what is on their screen only while someone listens
     if (argc < 2) return strdup(UIAccessibilityIsVoiceOverRunning() ? "on" : "off");
-    if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) return errorOf(@"voiceover [on|off]");
-    apx_set_param("voiceOver", strcmp(argv[1], "on") ? NULL : "1");
-    [[NSNotificationCenter defaultCenter] postNotificationName:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
-    ApxTraitsUpdate(^{});
+    if (!strcmp(argv[1], "on") || !strcmp(argv[1], "off")) {
+      ApxVoiceOver(!strcmp(argv[1], "on"));
+      return ok();
+    }
+    if (!strcmp(argv[1], "activate") && gPlaying) return errorOf(@"another gesture is running");
+    CGPoint p = CGPointZero;
+    char *answer = ApxVoiceOverCommand(argc, argv, argc > 2 ? [NSString stringWithUTF8String:rest(raw, 2)] : nil, &p);
+    if (answer) return answer;
+    tapAt(CGPointMake(round(p.x * gScale()), round(p.y * gScale())), 0.035);
     return ok();
   }
   if (IS("fontscale"))

@@ -141,14 +141,3 @@ public struct FileDialogBrowserOptions: OptionSet, Sendable {
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let enumeratePackages = FileDialogBrowserOptions(rawValue: 1), includeHiddenFiles = FileDialogBrowserOptions(rawValue: 2), displayFileExtensions = FileDialogBrowserOptions(rawValue: 4)
 }
-
-// MARK: What only an assistive technology asks for
-
-public struct AccessibilityZoomGestureAction {
-    public enum Direction: Sendable { case zoomIn, zoomOut }
-    public let direction: Direction, location: UnitPoint, point: CGPoint
-}
-extension View {
-    nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> some View { _apxGap("View.accessibilityZoomAction"); return self }
-    nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> some View { _apxGap("View.accessibilityActivationPoint"); return self }
-}

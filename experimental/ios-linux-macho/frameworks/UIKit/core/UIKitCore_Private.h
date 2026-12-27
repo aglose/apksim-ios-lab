@@ -270,6 +270,12 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 
 // ---- Accessibility and nodes ----
 NSArray *ApxAccessibilityElementsOf(id container);  // nil when it has none of its own
+void ApxAccessibilityFocus(id element);              // VoiceOver's cursor; nil: nowhere
+BOOL ApxAccessibilityIsFocused(id element);
+void ApxAccessibilityMoved(UIAccessibilityNotifications notification, id argument);  // the app says that the screen or the layout is another
+void ApxVoiceOver(BOOL on);
+char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap);  // NULL: tap there, in points of the screen
+BOOL ApxReveal(UIView *view, CGRect rect);          // scrolls all around the view until it shows
 char *ApxControlCommand(const char *raw, int argc, char **argv);
 char *ApxNodes(int tree, int all, int ids);
 char *ApxViewTree(void);

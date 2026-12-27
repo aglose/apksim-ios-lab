@@ -13,7 +13,7 @@ UIAccessibilityTraits UIAccessibilityTraitNone = 0, UIAccessibilityTraitButton =
                       UIAccessibilityTraitStartsMediaSession = 1 << 11, UIAccessibilityTraitAdjustable = 1 << 12,
                       UIAccessibilityTraitAllowsDirectInteraction = 1 << 13,
                       UIAccessibilityTraitCausesPageTurn = 1 << 14, UIAccessibilityTraitTabBar = 1 << 15,
-                      UIAccessibilityTraitHeader = 1 << 16;
+                      UIAccessibilityTraitHeader = 1 << 16, UIAccessibilityTraitSupportsZoom = 1 << 17;
 UIAccessibilityNotifications UIAccessibilityScreenChangedNotification = 1000,
                              UIAccessibilityLayoutChangedNotification = 1001,
                              UIAccessibilityAnnouncementNotification = 1008,
@@ -51,6 +51,13 @@ NAME(UIAccessibilityUnfocusedElementKey);
 NAME(UIAccessibilityAssistiveTechnologyKey);
 NAME(UIAccessibilityNotificationVoiceOverIdentifier);
 NAME(UIAccessibilityNotificationSwitchControlIdentifier);
+NAME(UIAccessibilityTextualContextWordProcessing);
+NAME(UIAccessibilityTextualContextNarrative);
+NAME(UIAccessibilityTextualContextMessaging);
+NAME(UIAccessibilityTextualContextSpreadsheet);
+NAME(UIAccessibilityTextualContextFileSystem);
+NAME(UIAccessibilityTextualContextSourceCode);
+NAME(UIAccessibilityTextualContextConsole);
 NAME(UIAccessibilitySpeechAttributePitch);
 NAME(UIAccessibilitySpeechAttributeSpellOut);
 NAME(UIAccessibilitySpeechAttributeLanguage);
@@ -68,6 +75,8 @@ UIBezierPath *UIAccessibilityConvertPathToScreenCoordinates(UIBezierPath *path, 
   return p;
 }
 void UIAccessibilityPostNotification(UIAccessibilityNotifications notification, id argument) {
+  if (notification == UIAccessibilityScreenChangedNotification || notification == UIAccessibilityLayoutChangedNotification)
+    return ApxAccessibilityMoved(notification, argument);
   if (notification != UIAccessibilityAnnouncementNotification || !argument) return;
   id text = [argument isKindOfClass:[NSAttributedString class]] ? [argument string] : argument;
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -78,8 +87,8 @@ void UIAccessibilityPostNotification(UIAccessibilityNotifications notification, 
                                UIAccessibilityAnnouncementKeyWasSuccessful : @YES}];
   });
 }
-id UIAccessibilityFocusedElement(NSString *identifier) { return nil; }
-// Everything is off, as on a phone out of its box. The control command `voiceover on` says that VoiceOver runs; nobody speaks.
+// Everything is off, as on a phone out of its box. The control command `voiceover on` says that VoiceOver runs; nobody speaks, and VoiceOver.m
+// has its cursor.
 BOOL UIAccessibilityIsVoiceOverRunning(void) { return apx_param("voiceOver") != NULL; }
 #define OFF(name) BOOL name(void) { return NO; }
 OFF(UIAccessibilityIsMonoAudioEnabled)
@@ -284,7 +293,7 @@ static NSAttributedString *rich(NSString *s) { return s ? [[NSAttributedString a
 - (void)accessibilityElementDidLoseFocus {
 }
 - (BOOL)accessibilityElementIsFocused {
-  return NO;
+  return ApxAccessibilityIsFocused(self);
 }
 @end
 @implementation NSObject (UIAccessibilityAction)
@@ -296,6 +305,12 @@ static NSAttributedString *rich(NSString *s) { return s ? [[NSAttributedString a
 - (void)accessibilityDecrement {
 }
 - (BOOL)accessibilityScroll:(UIAccessibilityScrollDirection)direction {
+  return NO;
+}
+- (BOOL)accessibilityZoomInAtPoint:(CGPoint)point {
+  return NO;
+}
+- (BOOL)accessibilityZoomOutAtPoint:(CGPoint)point {
   return NO;
 }
 - (BOOL)accessibilityPerformEscape {

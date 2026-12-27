@@ -43,7 +43,7 @@ UIKIT_EXTERN UIBezierPath *UIAccessibilityConvertPathToScreenCoordinates(UIBezie
 @property(nonatomic) UIAccessibilityNavigationStyle accessibilityNavigationStyle;
 @property(nonatomic) BOOL accessibilityRespondsToUserInteraction;
 @property(nonatomic, strong, null_resettable) NSArray<NSString *> *accessibilityUserInputLabels;
-@property(nonatomic, copy, nullable) NSString *accessibilityTextualContext;
+@property(nonatomic, copy, nullable) UIAccessibilityTextualContext accessibilityTextualContext;
 @end
 @interface NSObject (UIAccessibilityContainer)
 - (NSInteger)accessibilityElementCount;
@@ -62,6 +62,8 @@ UIKIT_EXTERN UIBezierPath *UIAccessibilityConvertPathToScreenCoordinates(UIBezie
 - (void)accessibilityIncrement;
 - (void)accessibilityDecrement;
 - (BOOL)accessibilityScroll:(UIAccessibilityScrollDirection)direction;
+- (BOOL)accessibilityZoomInAtPoint:(CGPoint)point;
+- (BOOL)accessibilityZoomOutAtPoint:(CGPoint)point;
 - (BOOL)accessibilityPerformEscape;
 - (BOOL)accessibilityPerformMagicTap;
 @property(nonatomic, strong, nullable) NSArray<UIAccessibilityCustomAction *> *accessibilityCustomActions;

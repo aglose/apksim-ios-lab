@@ -142,7 +142,7 @@ public struct AccessibilityActionCategory: Equatable, Sendable {
 extension View {
   /// UIKit here has one list of actions, whatever their category.
   nonisolated public func accessibilityActions<Content: View>(category: AccessibilityActionCategory, @ViewBuilder _ content: () -> Content) -> some View { accessibilityActions(content) }
-  /// Nobody reads the screen aloud here, so nothing asks for these.
+  /// Nobody reads the screen aloud here, so nothing asks for these: the words after a scroll, and where a reader drags from and to.
   @_disfavoredOverload nonisolated public func accessibilityScrollStatus(_ status: LocalizedStringResource, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(status) }
   nonisolated public func accessibilityScrollStatus(_ status: LocalizedStringKey, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(status) }
   nonisolated public func accessibilityScrollStatus(_ status: Text, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(status) }
@@ -155,7 +155,7 @@ extension View {
   nonisolated public func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringKey, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
   nonisolated public func accessibilityDropPoint(_ point: UnitPoint, description: Text, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
   @_disfavoredOverload nonisolated public func accessibilityDropPoint<S: StringProtocol>(_ point: UnitPoint, description: S, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
-  nonisolated public func accessibilityDefaultFocus<Value: Hashable>(_ binding: AccessibilityFocusState<Value>.Binding, _ value: Value) -> some View { self }
+  nonisolated public func accessibilityDefaultFocus<Value: Hashable>(_ binding: AccessibilityFocusState<Value>.Binding, _ value: Value) -> some View { modifier(_ApxReaderDefault(binding: binding, value: value)) }
   /// As it is: an attachment with nothing in it.
   nonisolated private func accessibility(_ unread: Any) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { modifier(AccessibilityAttachmentModifier()) }
 }
