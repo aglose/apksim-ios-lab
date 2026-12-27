@@ -234,9 +234,12 @@ NSManagedObjectContext *ApxCurrentContext(void) {
 - (NSMutableDictionary *)userInfo { return _userInfo ?: (_userInfo = [NSMutableDictionary dictionary]); }
 - (NSUndoManager *)undoManager { return _undo; }
 - (void)setUndoManager:(NSUndoManager *)undo {
-  if (undo) apx_gap("Core Data: a context does not register its changes with the undo manager");
+  if (undo == _undo) return;
+  [_undo removeAllActionsWithTarget:self];
   _undo = undo;
 }
+- (void)undo { [_undo undo]; }
+- (void)redo { [_undo redo]; }
 - (void)setPropagatesDeletesAtEndOfEvent:(BOOL)flag {
   if (!flag) apx_gap("Core Data: propagatesDeletesAtEndOfEvent = NO");
   _propagatesDeletesAtEndOfEvent = flag;
@@ -312,7 +315,9 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   return YES;
 }
 - (NSDictionary *)_apxSource {
-  if (!_parentContext) return _queryGenerationToken._apxRows ?: self._apxStores._apxRows;
+  // A fetch before the first store opens can already see pending inserts.
+  // Saves still require a loaded store through _apxStores.
+  if (!_parentContext) return _queryGenerationToken._apxRows ?: _persistentStoreCoordinator._apxRows;
   __block NSDictionary *snapshot;
   [_parentContext performBlockAndWait:^{ snapshot = self->_parentContext._apxSnapshot; }];
   return snapshot;
@@ -393,6 +398,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   object.managedObjectContext = self;
   _objects[object.objectID._apxKey] = object;
   [_inserted addObject:object];
+  [_undo registerUndoWithTarget:self selector:@selector(deleteObject:) object:object];
   [object awakeFromInsert];
   [self _apxNotify:@{NSInsertedObjectsKey:[NSSet setWithObject:object]}];
 }
@@ -400,8 +406,24 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   [_objects removeObjectForKey:o.objectID._apxKey];
   o.managedObjectContext = nil;
 }
+// The delete's relationship changes have their own undo actions. Reattach
+// this object first so that the inverses can point back to it.
+- (void)_apxRestoreDeletion:(NSManagedObject *)object {
+  if (!object.managedObjectContext) {
+    object.managedObjectContext = self;
+    _objects[object.objectID._apxKey] = object;
+    object._apxCommitted = nil;
+    [_inserted addObject:object];
+  } else if ([_deleted containsObject:object]) {
+    [_deleted removeObject:object];
+    if (!same(object._apxValues, object._apxCommitted)) [_updated addObject:object];
+  } else return;
+  [_undo registerUndoWithTarget:self selector:@selector(deleteObject:) object:object];
+  [self _apxNotify:@{NSInsertedObjectsKey:[NSSet setWithObject:object]}];
+}
 - (void)deleteObject:(NSManagedObject *)object {
   if (object.managedObjectContext != self || [_deleted containsObject:object]) return;
+  if (_undo.undoRegistrationEnabled) [object _apxWake];
   [object _apxWillChange];
   [_deleted addObject:object];
   [_updated removeObject:object];
@@ -420,6 +442,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
     [_deleted removeObject:object];
     [self _apxDetach:object];
   }
+  [_undo registerUndoWithTarget:self selector:@selector(_apxRestoreDeletion:) object:object];
   [self _apxNotify:@{NSDeletedObjectsKey:[NSSet setWithObject:object]}];
 }
 // Takes an object out without the delete rules: it lost against another one with the same unique values.
@@ -437,6 +460,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   for (NSString *key in committed) [object setValue:committed[key] == NSNull.null ? nil : committed[key] forKey:key];
 }
 - (void)reset {
+  [_undo removeAllActionsWithTarget:self];
   NSSet *gone = self.registeredObjects;
   for (NSManagedObject *o in gone) o.managedObjectContext = nil;
   [_objects removeAllObjects];
@@ -447,6 +471,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   [self _apxNotify:@{NSDeletedObjectsKey:gone}];
 }
 - (void)rollback {
+  [_undo removeAllActionsWithTarget:self];
   NSSet *gone = self.insertedObjects, *restored = self.deletedObjects, *changed = self.updatedObjects;
   for (NSManagedObject *o in gone) [self _apxDetach:o];
   for (NSManagedObject *o in [restored setByAddingObjectsFromSet:changed]) {
@@ -488,13 +513,20 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   return o;
 }
 - (NSArray *)executeFetchRequest:(NSFetchRequest *)request error:(NSError **)error {
-  NSEntityDescription *entity = request.entity ?: self._apxModel.entitiesByName[request.entityName];
-  NSDictionary *rows = request.includesPendingChanges ? self._apxSnapshot : self._apxSource;
-  if (!entity || !rows) {
-    ApxDataError(error, NSCoreDataError, @"Fetch requires an entity and a loaded store.");
+  NSManagedObjectModel *model = self._apxModel;
+  NSEntityDescription *entity = request.entity ?: (request.entityName ? model.entitiesByName[request.entityName] : nil);
+  if (!model || !entity) {
+    NSString *reason = !model ? @"Fetch requires a managed object model." : !request.entityName ? @"Fetch requires an entity." :
+        [NSString stringWithFormat:@"The model has no entity named '%@'.", request.entityName];
+    ApxDataError(error, NSCoreDataError, reason);
     return nil;
   }
-  if (self._apxModel.entitiesByName[entity.name] != entity) {
+  NSDictionary *rows = request.includesPendingChanges ? self._apxSnapshot : self._apxSource;
+  if (!rows) {
+    ApxDataError(error, NSCoreDataError, @"Fetch requires a loaded store.");
+    return nil;
+  }
+  if (model.entitiesByName[entity.name] != entity) {
     ApxDataError(error, NSCoreDataError, @"The fetch entity belongs to another model.");
     return nil;
   }

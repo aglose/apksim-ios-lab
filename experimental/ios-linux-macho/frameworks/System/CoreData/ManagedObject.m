@@ -254,6 +254,7 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
 @end
 @implementation NSManagedObject {
   NSMutableDictionary *_before;  // the members of a relationship between willChange and didChange
+  NSMutableDictionary *_undoBefore;  // pending changes from custom primitive accessors too
   NSDictionary *_event;  // the values when the current event began
 }
 + (NSEntityDescription *)entity {
@@ -403,6 +404,10 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   if (p) {
     [self _apxWake];
     [self _apxWillChange];
+    if (self.managedObjectContext.undoManager.undoRegistrationEnabled) {
+      if (!_undoBefore) _undoBefore = [NSMutableDictionary dictionary];
+      _undoBefore[key] = self._apxValues ?: @{};
+    }
     if (!_event) _event = self._apxValues ?: @{};
     if (_entity.relationshipsByName[key].inverseRelationship) {
       if (!_before) _before = [NSMutableDictionary dictionary];
@@ -412,6 +417,20 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   [super willChangeValueForKey:key];
 }
 - (void)didChangeValueForKey:(NSString *)key {
+  NSDictionary *prior = _undoBefore[key];
+  if (prior) {
+    [_undoBefore removeObjectForKey:key];
+    id old = prior[key], new = self._apxValues[key];
+    NSManagedObjectContext *context = self.managedObjectContext;
+    if (old != new && ![old isEqual:new] && context.undoManager.undoRegistrationEnabled) {
+      id previous = [self _apxLive:key of:prior];
+      // The undo manager holds its target weakly. Capture the managed
+      // object, whose reference to the context is also weak.
+      [context.undoManager registerUndoWithTarget:context handler:^(NSManagedObjectContext *target) {
+        if (self.managedObjectContext == target) [self setValue:previous forKey:key];
+      }];
+    }
+  }
   NSRelationshipDescription *r = _entity.relationshipsByName[key];
   NSArray *before = _before[key];
   if (before) {

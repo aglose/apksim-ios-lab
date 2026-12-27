@@ -4,6 +4,8 @@
 // A snapshot is UUID -> { entity: name, values: property list }. Relationships hold
 // UUIDs, never pointers into another context. Snapshots cross queues unchanged.
 BOOL ApxDataError(NSError **error, NSInteger code, NSString *message);
+NSDictionary *ApxEntitySchema(NSEntityDescription *entity);
+NSDictionary *ApxVersionHashes(NSDictionary *schema);
 @interface NSPersistentStore (ApxData)
 - (NSDictionary *)_apxRows;
 - (BOOL)_apxTakes:(NSEntityDescription *)entity;  // is it in the store's configuration?

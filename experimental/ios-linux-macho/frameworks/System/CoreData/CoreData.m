@@ -12,6 +12,7 @@ NSNotificationName const NSManagedObjectContextDidSaveNotification = @"NSManagin
                          NSPersistentStoreRemoteChangeNotification = @"NSPersistentStoreRemoteChangeNotification";
 NSString *const NSPersistentStoreURLKey = @"storeURL", *const NSPersistentHistoryTokenKey = @"historyToken";
 NSString *const NSStoreTypeKey = @"NSStoreType", *const NSStoreUUIDKey = @"NSStoreUUID",
+                *const NSStoreModelVersionHashesKey = @"NSStoreModelVersionHashes",
                 *const NSReadOnlyPersistentStoreOption = @"NSReadOnlyPersistentStoreOption",
                 *const NSPersistentStoreFileProtectionKey = @"NSPersistentStoreFileProtectionKey",
                 *const NSPersistentStoreTimeoutOption = @"NSPersistentStoreTimeoutOption",
@@ -78,7 +79,7 @@ NSString *const NSInsertedObjectIDsKey = @"inserted_objectIDs", *const NSUpdated
     _persistentStoreCoordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
     _viewContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
     _viewContext.persistentStoreCoordinator = _persistentStoreCoordinator;
-    NSURL *url = [[NSPersistentContainer defaultDirectoryURL]
+    NSURL *url = [[self.class defaultDirectoryURL]
         URLByAppendingPathComponent:[name stringByAppendingString:@".sqlite"]];
     _persistentStoreDescriptions = @[ [NSPersistentStoreDescription persistentStoreDescriptionWithURL:url] ];
   }
@@ -106,23 +107,24 @@ BOOL ApxDataError(NSError **error, NSInteger code, NSString *message) {
 
 // Schema records describe the stored values only. A change of class or property
 // order needs no migration. Never interpret a different SQLite format as ours.
+NSDictionary *ApxEntitySchema(NSEntityDescription *e) {
+  NSMutableDictionary *columns = [NSMutableDictionary dictionary];
+  for (NSPropertyDescription *p in e.properties) {
+    if (p.transient || !p.name) continue;
+    if ([p isKindOfClass:NSAttributeDescription.class])
+      columns[p.name] = @[@([e.attributesByName[p.name] attributeType]), @(p.optional)];
+    else {
+      NSRelationshipDescription *r = e.relationshipsByName[p.name];
+      columns[p.name] = @[r.destinationEntity.name ?: @"", @(r.toMany), @(r.ordered), @(p.optional), @(r.minCount), @(r.maxCount)];
+    }
+  }
+  return [columns copy];
+}
 // A store of a configuration has only the entities that are in it.
 static NSDictionary *schema(NSManagedObjectModel *model, NSString *configuration) {
   NSMutableDictionary *entities = [NSMutableDictionary dictionary];
-  for (NSEntityDescription *e in [model entitiesForConfiguration:configuration]) {
-    NSMutableDictionary *columns = [NSMutableDictionary dictionary];
-    for (NSPropertyDescription *p in e.properties) {
-      if (p.transient || !p.name) continue;
-      if ([p isKindOfClass:NSAttributeDescription.class])
-        columns[p.name] = @[@([e.attributesByName[p.name] attributeType]), @(p.optional)];
-      else {
-        NSRelationshipDescription *r = e.relationshipsByName[p.name];
-        columns[p.name] = @[r.destinationEntity.name ?: @"", @(r.toMany), @(r.ordered), @(p.optional), @(r.minCount), @(r.maxCount)];
-      }
-    }
-    entities[e.name] = columns;
-  }
-  return entities;
+  for (NSEntityDescription *e in [model entitiesForConfiguration:configuration]) entities[e.name] = ApxEntitySchema(e);
+  return [entities copy];
 }
 
 // Reject a damaged archive before interpreting its keys, or migrating and
@@ -254,6 +256,7 @@ static NSHashTable<NSPersistentStore *> *opened;  // under a lock on NSPersisten
     NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:_extra ?: @{}];
     all[NSStoreTypeKey] = _type;
     all[NSStoreUUIDKey] = _identifier;
+    all[NSStoreModelVersionHashesKey] = ApxVersionHashes(_schema);
     all[@"apxSchema"] = _schema;
     return [all copy];
   }
@@ -261,7 +264,7 @@ static NSHashTable<NSPersistentStore *> *opened;  // under a lock on NSPersisten
 - (void)setMetadata:(NSDictionary *)metadata {
   @synchronized (self) {
     _extra = [metadata mutableCopy];
-    [_extra removeObjectsForKeys:@[NSStoreTypeKey, NSStoreUUIDKey, @"apxSchema"]];
+    [_extra removeObjectsForKeys:@[NSStoreTypeKey, NSStoreUUIDKey, NSStoreModelVersionHashesKey, @"apxSchema"]];
     [self _apxCatchUp];
     NSError *error;
     if (![self _apxWrite:_rows history:_history moved:NULL error:&error]) NSLog(@"The metadata of the store was not saved: %@", error);
@@ -548,7 +551,8 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
 // The rows of several stores are one dictionary, which is another object only when one of theirs is.
 - (NSDictionary *)_apxRows {
   @synchronized (self) {
-    if (_persistentStores.count < 2) return ((NSPersistentStore *)_persistentStores.firstObject)._apxRows;
+    if (!_persistentStores.count) return @{};
+    if (_persistentStores.count == 1) return ((NSPersistentStore *)_persistentStores.firstObject)._apxRows;
     BOOL same = _parts.count == _persistentStores.count;
     NSMutableArray *parts = [NSMutableArray array];
     for (NSPersistentStore *s in _persistentStores) {

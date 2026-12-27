@@ -9,7 +9,8 @@ FOUNDATION_EXPORT NSNotificationName const NSManagedObjectContextDidSaveNotifica
     NSManagedObjectContextWillSaveNotification, NSManagedObjectContextObjectsDidChangeNotification,
     NSPersistentStoreRemoteChangeNotification;
 FOUNDATION_EXPORT NSString *const NSPersistentStoreURLKey, *const NSPersistentHistoryTokenKey;
-FOUNDATION_EXPORT NSString *const NSStoreTypeKey, *const NSStoreUUIDKey, *const NSReadOnlyPersistentStoreOption,
+FOUNDATION_EXPORT NSString *const NSStoreTypeKey, *const NSStoreUUIDKey, *const NSStoreModelVersionHashesKey,
+    *const NSReadOnlyPersistentStoreOption,
     *const NSPersistentStoreFileProtectionKey, *const NSPersistentStoreTimeoutOption,
     *const NSPersistentStoreForceDestroyOption, *const NSSQLiteAnalyzeOption, *const NSSQLiteManualVacuumOption;
 FOUNDATION_EXPORT NSString *const NSInsertedObjectsKey, *const NSUpdatedObjectsKey, *const NSDeletedObjectsKey,
@@ -101,6 +102,7 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 @property NSDeleteRule deleteRule;
 @end
 @interface NSEntityDescription : NSObject
+@property (readonly, copy) NSData *versionHash;
 @property (copy, nullable) NSString *managedObjectClassName;
 @property (nonatomic, copy) NSArray<__kindof NSPropertyDescription *> *properties;
 @property (readonly, copy) NSDictionary<NSString *, __kindof NSPropertyDescription *> *propertiesByName;
@@ -264,6 +266,7 @@ typedef NS_ENUM(NSUInteger, NSBatchDeleteRequestResultType) {
 + (nullable NSManagedObjectModel *)mergedModelFromBundles:(nullable NSArray<NSBundle *> *)bundles;
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url;
 @property (readonly, copy) NSDictionary<NSString *, NSEntityDescription *> *entitiesByName;
+@property (readonly, copy) NSDictionary<NSString *, NSData *> *entityVersionHashesByName;
 + (nullable NSManagedObjectModel *)modelByMergingModels:(nullable NSArray<NSManagedObjectModel *> *)models;
 @property (readonly, strong) NSArray<NSString *> *configurations;
 - (nullable NSArray<NSEntityDescription *> *)entitiesForConfiguration:(nullable NSString *)configuration;
@@ -473,6 +476,8 @@ typedef NS_ENUM(NSUInteger, NSMergePolicyType) {
     __attribute__((swift_error(nonnull_error)));
 - (void)insertObject:(NSManagedObject *)object;
 - (void)deleteObject:(NSManagedObject *)object;
+- (void)undo;
+- (void)redo;
 - (void)reset;
 - (void)rollback;
 - (BOOL)save:(NSError **)error;

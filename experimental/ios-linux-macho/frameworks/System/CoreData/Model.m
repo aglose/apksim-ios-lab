@@ -1,5 +1,6 @@
 #import "Managed_Private.h"
 #import "Net_Private.h" // __APXArchiverUID
+#include <CommonCrypto/CommonDigest.h>
 
 @interface NSPropertyDescription ()
 @property (readwrite, weak) NSEntityDescription *entity;
@@ -41,6 +42,20 @@
 - (BOOL)isToMany { return _maxCount != 1; }
 @end
 
+// UNDOCUMENTED: a fingerprint of the runner's stored columns, independent of
+// declaration order. Like the snapshots, these hashes are local to this format.
+static NSData *versionHash(NSString *name, NSDictionary *columns) {
+  NSData *data = [NSJSONSerialization dataWithJSONObject:@[name ?: @"", columns] options:NSJSONWritingSortedKeys error:NULL];
+  unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(data.bytes, (CC_LONG)data.length, bytes);
+  return [NSData dataWithBytes:bytes length:sizeof bytes];
+}
+NSDictionary *ApxVersionHashes(NSDictionary *schema) {
+  NSMutableDictionary *hashes = [NSMutableDictionary dictionary];
+  for (NSString *name in schema) hashes[name] = versionHash(name, schema[name]);
+  return [hashes copy];
+}
+
 @interface NSEntityDescription ()
 @property (readwrite, weak) NSEntityDescription *superentity;
 @end
@@ -57,6 +72,7 @@
   return self;
 }
 @synthesize properties = _properties;
+- (NSData *)versionHash { return versionHash(self.name, ApxEntitySchema(self)); }
 - (void)setSubentities:(NSArray *)subentities {
   _subentities = [subentities copy];
   for (NSEntityDescription *e in _subentities) e.superentity = self;
@@ -310,8 +326,13 @@ static NSArray *readModel(NSData *data, NSDictionary **named) {
   NSMutableDictionary<NSString *, NSArray *> *_byConfiguration;
   NSMutableDictionary<NSString *, NSFetchRequest *> *_templates;
 }
+- (NSDictionary *)entityVersionHashesByName { return ApxVersionHashes([self _apxSchema:nil]); }
 - (BOOL)isConfiguration:(NSString *)configuration compatibleWithStoreMetadata:(NSDictionary *)metadata {
-  return [[self _apxSchema:configuration] isEqual:metadata[@"apxSchema"]];
+  if (configuration && ![self entitiesForConfiguration:configuration]) return NO;
+  NSDictionary *schema = [self _apxSchema:configuration];
+  if (metadata[NSStoreModelVersionHashesKey])
+    return [ApxVersionHashes(schema) isEqual:metadata[NSStoreModelVersionHashesKey]];
+  return [schema isEqual:metadata[@"apxSchema"]];
 }
 - (instancetype)init {
   if ((self = [super init])) {

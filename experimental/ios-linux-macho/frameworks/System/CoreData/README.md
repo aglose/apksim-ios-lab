@@ -4,6 +4,18 @@ The SQLite store holds a revisioned property list. Row changes and history
 commit together. Use a fresh store created by this implementation. Apple SQLite
 stores and compiled mapping models have different formats.
 
+The model, each entity and the store metadata expose version hashes. Each
+hash describes the name and persistent columns of one entity in the runner's
+format. Property declaration order does not affect it. A store reports only
+its configuration's entities, including when read before opening the store.
+The hashes are specific to this format and cannot identify Apple's stores.
+A container subclass can choose where its SQLite file goes by overriding
+`defaultDirectoryURL`.
+
+Before a coordinator loads its first store, a fetch sees the context's pending
+inserts unless `includesPendingChanges` is off. This follows a macOS Core Data
+probe. A save still needs a loaded store.
+
 ## Several contexts and containers
 
 A save writes the rows of its own objects. If the store moved on since the
@@ -21,6 +33,11 @@ for writers in this process.
 
 Private queues are entered in place by a thread that already waits for them, so
 a parent's block may call `performBlockAndWait:` on a child that saves.
+
+A context with an undo manager registers direct insertions, deletions and
+managed property edits. Undo and redo use that manager's grouping and can be
+disabled for imports. Reset and rollback clear actions for that context.
+Store-level batches and merges from other contexts do not register undo.
 
 Uniqueness constraints, from a model in code or a compiled one, are checked
 when a root context saves. Without a merge policy the save fails with
