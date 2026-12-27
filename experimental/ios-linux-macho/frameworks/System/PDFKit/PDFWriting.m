@@ -110,8 +110,13 @@ static NSDictionary *look(ApxPDFMaker *m, PDFAnnotation *a) {  // /AP
   return f;
 }
 @end
+static NSArray<NSString *> *parts_of(NSString *name) {  // a file can have a name of nothing but dots
+  NSArray *all = [name componentsSeparatedByString:@"."];
+  return all.count <= 64 ? all : [[all subarrayWithRange:NSMakeRange(0, 63)] arrayByAddingObject:[[all subarrayWithRange:NSMakeRange(63, all.count - 63)] componentsJoinedByString:@"."]];
+}
 static void put_field(ApxPDFMaker *m, ApxPDFField *f, int parent, NSDictionary<NSNumber *, NSMutableDictionary *> *widgets) {  // its number is there already
   PDFAnnotation *first = f->widgets.firstObject;
+  for (PDFAnnotation *w in f->widgets) if (w._apxHasNewValue) { first = w; break; }
   NSMutableDictionary *d = first ? [[first _apxFieldValues] mutableCopy] : [NSMutableDictionary dictionary];
   if (f->name) d[@"T"] = f->name;
   if (parent) d[@"Parent"] = [ApxPDFLink to:parent];
@@ -324,7 +329,7 @@ NSData *ApxPDFDocumentData(PDFDocument *document, NSArray<PDFPage *> *pages, NSD
           if (!w[@"AS"] && [a.widgetFieldType isEqual:PDFAnnotationWidgetSubtypeButton] && a.widgetControlType != kPDFWidgetPushButtonControl) w[@"AS"] = [ApxPDFWord word:a.buttonWidgetState == kPDFWidgetOnState ? a.buttonWidgetStateString : @"Off"];
           widgets[n] = w;
           ApxPDFField *f = form;
-          for (NSString *part in a.fieldName.length ? [a.fieldName componentsSeparatedByString:@"."] : @[ [NSString stringWithFormat:@"\n%@", n] ]) f = [f at:part];
+          for (NSString *part in a.fieldName.length ? parts_of(a.fieldName) : @[ [NSString stringWithFormat:@"\n%@", n] ]) f = [f at:part];
           if ([f->name hasPrefix:@"\n"]) f->name = nil;
           [f->widgets addObject:a];
           [f->numbers addObject:n];
@@ -336,12 +341,24 @@ NSData *ApxPDFDocumentData(PDFDocument *document, NSArray<PDFPage *> *pages, NSD
       if (document) [center postNotificationName:PDFDocumentDidEndPageWriteNotification object:document userInfo:which];
     }
   }
+  // From here on the parsers of all the files are read, and always locked in the same order
+  NSMutableSet<ApxCGPDFDocument *> *files = [NSMutableSet set];
+  if (file) [files addObject:file];
+  for (PDFPage *p in pages) {
+    if (p._apxFile) [files addObject:p._apxFile];
+    for (PDFAnnotation *a in p.annotations) if (a._apxFile) [files addObject:a._apxFile];
+  }
+  NSArray<ApxCGPDFDocument *> *inOrder = [files.allObjects sortedArrayUsingComparator:^NSComparisonResult(id a, id b) { return (uintptr_t)a < (uintptr_t)b ? NSOrderedAscending : NSOrderedDescending; }];
+  NSDictionary *info = document ? info_of(document) : nil;
+  PDFOutline *outline = document.outlineRoot;
+  for (ApxCGPDFDocument *f in inOrder) pthread_mutex_lock(&f->lock);
   [m set:tree to:@{@"Type" : [ApxPDFWord word:@"Pages"], @"Kids" : kids, @"Count" : @(kids.count)}];
 
   NSMutableDictionary *top = [@{@"Type" : [ApxPDFWord word:@"Catalog"], @"Pages" : [ApxPDFLink to:tree]} mutableCopy];
   PDFDict *old = file ? (PDFDict *)CGPDFDocumentGetCatalog((__bridge CGPDFDocumentRef)file) : NULL;
   for (NSString *key in @[ @"PageLayout", @"PageMode", @"ViewerPreferences", @"Lang", @"OCProperties", @"Metadata", @"Names", @"Dests" ]) {
     // What was said of the file is no longer so once the app has said otherwise; names of places can still be needed by links
+    if ([key isEqual:@"Metadata"] && document._apxHasNewAttributes) continue;  // it says the title and the author too
     const PDFObject *o = ApxPDFGet(old, key.UTF8String);
     if (o->type != kCGPDFObjectTypeNull) top[key] = [ApxPDFPart part:o of:file];
   }
@@ -359,13 +376,15 @@ NSData *ApxPDFDocumentData(PDFDocument *document, NSArray<PDFPage *> *pages, NSD
     for (size_t k = 0; kept && k < kept->count; k++) named[[NSString stringWithUTF8String:kept->keys[k]] ?: @"?"] = [ApxPDFPart part:&kept->at[k] of:file];
     top[@"AcroForm"] = @{@"Fields" : fields, @"DR" : @{@"Font" : named}, @"DA" : @"/Helvetica 0 Tf 0 g"};
   }
-  if (document.outlineRoot.numberOfChildren) {
+  if (outline.numberOfChildren) {
     int n = [m reserve];
     NSMutableDictionary *lines = [@{@"Type" : [ApxPDFWord word:@"Outlines"]} mutableCopy];
-    lines[@"Count"] = @(put_lines(m, document.outlineRoot, n, numbers, lines, 0));
+    lines[@"Count"] = @(put_lines(m, outline, n, numbers, lines, 0));
     [m set:n to:lines];
     top[@"Outlines"] = [ApxPDFLink to:n];
   }
   [m set:root to:top];
-  return [m fileWithRoot:root info:document ? [m add:info_of(document)] : 0];
+  NSData *whole = [m fileWithRoot:root info:info ? [m add:info] : 0];
+  for (ApxCGPDFDocument *f in inOrder) pthread_mutex_unlock(&f->lock);
+  return whole;
 }

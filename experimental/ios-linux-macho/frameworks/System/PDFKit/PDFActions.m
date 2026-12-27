@@ -34,6 +34,11 @@ const CGFloat kPDFDestinationUnspecifiedValue = FLT_MAX;  // UNDOCUMENTED: the n
   CGFloat y0 = _point.y == none ? top : _point.y, y1 = o.point.y == none ? top : o.point.y;
   return y0 > y1 ? NSOrderedAscending : y0 < y1 ? NSOrderedDescending : NSOrderedSame;
 }
+- (PDFDestination *)_apxOn:(PDFPage * (^)(PDFPage *))pages {
+  PDFDestination *d = [self copy];
+  d->_page = pages(_page);
+  return d;
+}
 + (PDFDestination *)_apxFrom:(const PDFObject *)o document:(PDFDocument *)document {
   ApxCGPDFDocument *file = document._apxFile;
   PDFArray *a = ApxPDFDestination(file, o);
@@ -66,6 +71,7 @@ const CGFloat kPDFDestinationUnspecifiedValue = FLT_MAX;  // UNDOCUMENTED: the n
 @implementation PDFAction
 - (id)copyWithZone:(NSZone *)zone { return [self.class new]; }
 - (NSString *)type { return @""; }
+- (PDFAction *)_apxOn:(PDFPage * (^)(PDFPage *))pages { return [self copy]; }
 - (NSDictionary *)_apxValueWithPages:(NSMapTable *)numbers { return nil; }
 static NSURL *url_of(NSString *s) {
   if (!s.length) return nil;
@@ -119,6 +125,7 @@ static NSString *const NAMES[] = {nil, @"NextPage", @"PrevPage", @"FirstPage", @
 - (instancetype)init { return [self initWithDestination:[PDFDestination new]]; }
 - (id)copyWithZone:(NSZone *)zone { return [[self.class alloc] initWithDestination:[_destination copy]]; }
 - (NSString *)type { return @"GoTo"; }
+- (PDFAction *)_apxOn:(PDFPage * (^)(PDFPage *))pages { return [[self.class alloc] initWithDestination:[_destination _apxOn:pages]]; }
 - (NSDictionary *)_apxValueWithPages:(NSMapTable *)numbers {
   NSArray *to = [_destination _apxValueWithPages:numbers];
   return to ? @{@"S" : [ApxPDFWord word:@"GoTo"], @"D" : to} : nil;
@@ -201,6 +208,14 @@ static NSString *const NAMES[] = {nil, @"NextPage", @"PrevPage", @"FirstPage", @
   }
   return self;
 }
+- (PDFOutline *)_apxCopyWithPages:(PDFPage * (^)(PDFPage *))pages {
+  PDFOutline *o = [self.class new];
+  o->_label = _label;
+  o->_open = _open;
+  o->_action = [_action _apxOn:pages];
+  for (PDFOutline *c in _children) [o insertChild:[c _apxCopyWithPages:pages] atIndex:o->_children.count];
+  return o;
+}
 - (void)_apxSetDocument:(PDFDocument *)document {
   _document = document;
   for (PDFOutline *c in _children) [c _apxSetDocument:document];
@@ -222,6 +237,7 @@ static NSString *const NAMES[] = {nil, @"NextPage", @"PrevPage", @"FirstPage", @
 }
 - (void)removeFromParent {
   PDFOutline *parent = _parent;
+  if (!parent) return;
   _parent = nil;
   [parent->_children removeObjectIdenticalTo:self];
 }

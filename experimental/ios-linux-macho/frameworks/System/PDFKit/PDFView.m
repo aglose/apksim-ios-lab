@@ -26,8 +26,9 @@ NSNotificationName const _ApxPDFLooks = @"_ApxPDFPageLooks", _ApxPDFNotes = @"_A
 }
 @end
 
-@interface ApxPDFLeaf : UIViewController { @public ApxPDFScroller *sheets; } @end  // a row, for a UIPageViewController
+@interface ApxPDFLeaf : UIViewController { @public ApxPDFScroller *sheets; __weak PDFView *of; } @end  // a row, for a UIPageViewController
 @implementation ApxPDFLeaf
+- (void)dealloc { for (ApxPDFPageView *v in sheets.views) [of _apxGoes:v]; }
 - (void)loadView { self.view = sheets; }
 @end
 
@@ -88,6 +89,7 @@ NSNotificationName const _ApxPDFLooks = @"_ApxPDFPageLooks", _ApxPDFNotes = @"_A
   [c addObserver:self selector:@selector(_apxLooksChanged:) name:_ApxPDFLooks object:nil];
   [c addObserver:self selector:@selector(_apxLooksChanged:) name:_ApxPDFNotes object:nil];
   [c addObserver:self selector:@selector(_apxPagesChanged:) name:_ApxPDFPages object:nil];
+  [c addObserver:self selector:@selector(_apxPagesChanged:) name:PDFDocumentDidUnlockNotification object:nil];
 }
 - (instancetype)initWithFrame:(CGRect)frame {
   self = [super initWithFrame:frame];
@@ -237,6 +239,8 @@ SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _
   if (_document == document) return;
   [self _apxEndEditing];
   _document = document;
+  _rows = nil;
+  _finding = nil;
   _current = nil;
   _row = 0;
   [_past removeAllObjects];
@@ -289,6 +293,7 @@ SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _
 - (ApxPDFLeaf *)_apxMake:(NSUInteger)row {
   if (row >= self._apxRows.count) return nil;
   ApxPDFLeaf *leaf = [ApxPDFLeaf new];
+  leaf->of = self;
   leaf->sheets = [[ApxPDFScroller alloc] initWithView:self];
   leaf->sheets.minimumZoomScale = _minScaleFactor;
   leaf->sheets.maximumZoomScale = _maxScaleFactor;
@@ -304,8 +309,10 @@ SETTER(enablePageShadows, BOOL, _pageShadowsEnabled, for (ApxPDFPageView *p in _
   ApxPDFLeaf *leaf = [self _apxMake:row];
   BOOL forward = (row >= _row) != _displaysRTL;
   _row = row;
-  if (leaf) _shown = leaf->sheets;
-  [_pager setViewControllers:leaf ? @[ leaf ] : @[] direction:forward ? UIPageViewControllerNavigationDirectionForward : UIPageViewControllerNavigationDirectionReverse animated:animated completion:nil];
+  _pager.view.hidden = !leaf;  // it cannot be without a page, and a document can
+  if (!leaf) return;
+  _shown = leaf->sheets;
+  [_pager setViewControllers:@[ leaf ] direction:forward ? UIPageViewControllerNavigationDirectionForward : UIPageViewControllerNavigationDirectionReverse animated:animated completion:nil];
 }
 - (UIViewController *)pageViewController:(UIPageViewController *)p viewControllerBeforeViewController:(UIViewController *)c {
   NSUInteger row = ((ApxPDFLeaf *)c)->sheets.row;

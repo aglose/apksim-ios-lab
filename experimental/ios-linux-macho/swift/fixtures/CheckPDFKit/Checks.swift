@@ -328,10 +328,102 @@ func allForms() {
   same(q.annotations.first { $0.fieldName == "agree" }?.buttonWidgetState ?? .offState, .onState)
   check(close(pixel(seen(q), 290, 20), [0, 153, 0]), "the box is green now")
 }
+// What files get wrong, and what a document must stay right after
+func edges() {
+  let d = PDFDocument(data: sample())!
+  let first = d.page(at: 0)!, last = d.page(at: 2)!
+  let link = PDFAnnotation(bounds: CGRect(x: 20, y: 355, width: 150, height: 25), forType: .link, withProperties: nil)
+  link.destination = PDFDestination(page: last, at: CGPoint(x: 0, y: 400))
+  first.addAnnotation(link)
+  let root = PDFOutline(), line = PDFOutline()
+  line.label = "End"
+  line.destination = PDFDestination(page: last, at: .zero)
+  root.insertChild(line, at: 0)
+  d.outlineRoot = root
+  let copy = d.copy() as! PDFDocument
+  same(copy.pageCount, 3, "a copy's pages")
+  check(copy.page(at: 0) !== first && copy.page(at: 0)?.document === copy, "which are its own")
+  check(copy.page(at: 0)?.annotations.first?.destination?.page === copy.page(at: 2), "its links lead to its own pages")
+  check(copy.outlineRoot?.child(at: 0)?.destination?.page === copy.page(at: 2), "and its outline")
+  for _ in 0..<3 { d.removePage(at: 0) }
+  same(d.pageCount, 0, "all pages gone")
+  same(d.string ?? "", "")
+  same(copy.string?.hasPrefix(text[0][0]) ?? false, true, "the copy has them still")
+  line.removeFromParent()
+  line.removeFromParent()
+  same(root.numberOfChildren, 0)
+
+  // A view with pages that come late, and one whose pages go
+  let view = PDFView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+  view.usePageViewController(true)
+  view.layoutIfNeeded()
+  view.document = copy
+  view.layoutIfNeeded()
+  check(view.currentPage === copy.page(at: 0), "the first page in a pager that was there before")
+  view.document = d
+  view.layoutIfNeeded()
+  check(view.currentPage == nil, "no page of an empty document")
+  let secret = copy.dataRepresentation(options: [PDFDocumentWriteOption.userPasswordOption: "in", PDFDocumentWriteOption.ownerPasswordOption: "all"])!
+  let locked = PDFDocument(data: secret)!, other = PDFView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+  other.document = locked
+  other.layoutIfNeeded()
+  check(locked.unlock(withPassword: "in"), "it opens")
+  other.layoutIfNeeded()
+  check(other.currentPage === locked.page(at: 0), "a document that is unlocked shows its pages")
+
+  // Letters outside of the first 65536 are not cut in two
+  let smile = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 100)).pdfData { c in written(["a😀b"], CGSize(width: 300, height: 100), c) }
+  let page = PDFDocument(data: smile)!.page(at: 0)!
+  let found = page.string ?? ""
+  if found.contains("😀") {
+    let b = page.characterBounds(at: 1)
+    same(page.selectionForWord(at: CGPoint(x: b.midX, y: b.midY))?.string?.contains("\u{FFFD}") ?? false, false, "a whole letter")
+    check(page.selection(for: NSRange(location: 0, length: page.numberOfCharacters))?.string == found, "all of it")
+  }
+
+  // A file that is wrong on purpose, and one field with two widgets
+  let deep = (0..<40).map { "<< /X [\(20 + $0) 0 R \(20 + $0) 0 R \(20 + $0) 0 R] >>" }
+  var objects = [
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] /DA (/Helv 12 Tf 0 g) >> /PageLabels 10 0 R /Metadata 11 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 400] >>",
+    "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 6 0 R 7 0 R 8 0 R 9 0 R] >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Tx /Ff 16777216 /T (code) /V (12) /MaxLen 2000000000 /Rect [20 340 200 360] /P 3 0 R >>",
+    "<< /FT /Tx /T (twice) /V (old) /Kids [6 0 R 7 0 R] >>",
+    "<< /Type /Annot /Subtype /Widget /Parent 5 0 R /Rect [20 300 100 320] /P 3 0 R >>",
+    "<< /Type /Annot /Subtype /Widget /Parent 5 0 R /Rect [120 300 200 320] /P 3 0 R >>",
+    "<< /Type /Annot /Subtype /Stamp /Name /NobodyKnows /Rect [20 200 40 220] /P 3 0 R /AP << /N 12 0 R >> /X 20 0 R >>",
+    "<< /Type /Annot /Subtype /Highlight /Rect [100 100 160 120] /QuadPoints [100 120 130 120 100 100 130 100] /C [1 1 0] /P 3 0 R >>",
+    "<< /Kids [10 0 R 10 0 R 10 0 R] /Nums [0 << /S /D /St 7 >>] >>",
+    stream("/Type /Metadata /Subtype /XML", "<x>old title</x>"),
+    stream("/Type /XObject /Subtype /Form /BBox [0 0 20 20]", "1 0 1 rg 0 0 20 20 re f"),
+  ]
+  while objects.count < 18 { objects.append("null") }
+  objects += deep
+  let start = Date()
+  let f = PDFDocument(data: file(objects))!, p = f.page(at: 0)!, all = p.annotations
+  same(all.count, 5)
+  same(f.string ?? "", "")
+  same(p.label ?? "", "7", "labels that lead back to themselves")
+  _ = seen(p)
+  let stamp = all[3], mark = all[4]
+  stamp.contents = "seen by Bea"
+  check(close(pixel(seen(p), 30, 190), [255, 0, 255]), "a stamp of the file's keeps its look \(pixel(seen(p), 30, 190))")
+  mark.bounds = mark.bounds.offsetBy(dx: 0, dy: -50)
+  all[1].widgetStringValue = "new"
+  same(all[2].widgetStringValue ?? "", "new", "the other widget of the field")
+  f.documentAttributes = [PDFDocumentAttribute.titleAttribute: "New title"]
+  let data = f.dataRepresentation()!, g = PDFDocument(data: data)!, r = g.page(at: 0)!
+  same(r.annotations.filter { $0.fieldName == "twice" }.map { $0.widgetStringValue ?? "" }, ["new", "new"], "written")
+  check(data.range(of: Data("old title".utf8)) == nil, "the old title is not left in the file")
+  check(close(pixel(seen(r), 30, 190), [255, 0, 255]), "the stamp's look, written")
+  check(close(pixel(seen(r), 115, 340), [255, 255, 0]) && close(pixel(seen(r), 115, 290), [255, 255, 255]), "what is marked has moved \(pixel(seen(r), 115, 340)) \(pixel(seen(r), 115, 290))")
+  check(Date().timeIntervalSince(start) < 8, "a file that is wrong on purpose took \(Date().timeIntervalSince(start)) s")
+}
 func all() {
   numbers()
   documents()
   annotations()
   allForms()
+  edges()
   print("DONE \(failures) failed")
 }

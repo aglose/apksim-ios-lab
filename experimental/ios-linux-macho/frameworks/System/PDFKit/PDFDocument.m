@@ -6,8 +6,8 @@ NSString *ApxPDFSlashed(const PDFObject *o) {
   const char *n = ApxPDFNameOf(o);
   return n ? [@"/" stringByAppendingString:[NSString stringWithUTF8String:n] ?: [[NSString alloc] initWithBytes:n length:strlen(n) encoding:NSISOLatin1StringEncoding]] : nil;
 }
-id ApxPDFValue(const PDFObject *o, int depth) {
-  if (depth > 16) return nil;
+static id value_of(const PDFObject *o, int depth, int *left) {  // `left`: an object that a file names in many places counts each time
+  if (depth > 16 || --*left < 0) return nil;
   switch (o->type) {
     case kCGPDFObjectTypeBoolean: return @((BOOL)o->b);
     case kCGPDFObjectTypeInteger: return @(o->i);
@@ -16,7 +16,7 @@ id ApxPDFValue(const PDFObject *o, int depth) {
     case kCGPDFObjectTypeString: return ApxPDFString(o);
     case kCGPDFObjectTypeArray: {
       NSMutableArray *all = [NSMutableArray array];
-      for (size_t i = 0; i < o->array->count; i++) [all addObject:ApxPDFValue(ApxPDFAt(o->array, i), depth + 1) ?: NSNull.null];
+      for (size_t i = 0; i < o->array->count; i++) [all addObject:value_of(ApxPDFAt(o->array, i), depth + 1, left) ?: NSNull.null];
       return all;
     }
     case kCGPDFObjectTypeDictionary: {
@@ -24,13 +24,17 @@ id ApxPDFValue(const PDFObject *o, int depth) {
       for (size_t i = 0; i < o->dict->count; i++) {
         NSString *key = [NSString stringWithUTF8String:o->dict->keys[i]];
         if (!key || [key isEqual:@"P"] || [key isEqual:@"Parent"]) continue;  // they lead back
-        id v = ApxPDFValue(ApxPDFFollow(o->dict->of, &o->dict->at[i]), depth + 1);
+        id v = value_of(ApxPDFFollow(o->dict->of, &o->dict->at[i]), depth + 1, left);
         if (v) all[[@"/" stringByAppendingString:key]] = v;
       }
       return all;
     }
     default: return nil;
   }
+}
+id ApxPDFValue(const PDFObject *o) {
+  int left = 200000;
+  return value_of(o, 0, &left);
 }
 
 @implementation PDFDocument {
@@ -40,7 +44,7 @@ id ApxPDFValue(const PDFObject *o, int depth) {
   NSMutableArray *_refs;              // the file's page for each, or NSNull
   NSMapTable *_byDict;                // of a PDFDict the page of the file's
   NSDictionary *_attributes;
-  BOOL _hasAttributes, _hasOutline;
+  BOOL _hasRead, _hasAttributes, _hasNewAttributes, _hasOutline;
   PDFOutline *_outline;
   id _search;  // of the search that goes on
 }
@@ -73,11 +77,36 @@ id ApxPDFValue(const PDFObject *o, int depth) {
   d->_file = CGPDFDocumentRetain(_file);
   d->_url = _url;
   d->_attributes = [self.documentAttributes copy];
-  d->_hasAttributes = YES;
+  d->_hasAttributes = d->_attributes != nil;
+  d->_hasNewAttributes = _hasNewAttributes;
   if (_pages) {
-    d->_pages = [NSMutableArray array];
-    d->_refs = [NSMutableArray array];
-    for (NSUInteger i = 0; i < self.pageCount; i++) [d insertPage:[[self pageAtIndex:i] copy] atIndex:i];
+    // Pages that nobody has seen are read by the copy when somebody asks it
+    d->_hasRead = _hasRead;
+    d->_pages = [_pages mutableCopy];
+    d->_refs = [_refs mutableCopy];
+    NSMapTable *copies = [NSMapTable strongToStrongObjectsMapTable];
+    for (NSUInteger i = 0; i < _pages.count; i++) {
+      PDFPage *was = _pages[i];
+      if ((id)was == NSNull.null) continue;
+      PDFPage *p = [copies objectForKey:was];
+      if (!p) {
+        p = [was copy];
+        [p _apxAttach:NULL to:d];
+        [copies setObject:p forKey:was];
+        if (_refs[i] != NSNull.null) [d->_byDict setObject:p forKey:[NSValue valueWithPointer:p._apxDict]];
+      }
+      d->_pages[i] = p;
+    }
+    PDFPage * (^there)(PDFPage *) = ^PDFPage *(PDFPage *p) {
+      NSUInteger i = p ? [self->_pages indexOfObjectIdenticalTo:p] : NSNotFound;
+      return i == NSNotFound ? nil : [d pageAtIndex:i];
+    };
+    for (PDFPage *p in copies.objectEnumerator) for (PDFAnnotation *a in p.annotations) [a _apxLeadTo:there];
+    if (_hasOutline) {
+      d->_hasOutline = YES;
+      d->_outline = [_outline _apxCopyWithPages:there];
+      [d->_outline _apxSetDocument:d];
+    }
   }
   return d;
 }
@@ -124,19 +153,24 @@ id ApxPDFValue(const PDFObject *o, int depth) {
 
 // ---- Pages ----
 - (void)_apxPages {
-  if (_pages && (_refs.count || !_file)) return;
-  if (self.isLocked) return;
+  if (_hasRead || self.isLocked) return;
+  LOCKED(self._apxFile);
+  if (_hasRead) return;
+  NSArray *first = _pages;  // UNDOCUMENTED: what was put into a document with a lock comes after its own pages
   _pages = [NSMutableArray array];
   _refs = [NSMutableArray array];
   for (size_t n = 1; _file && n <= CGPDFDocumentGetNumberOfPages(_file); n++) {
     [_pages addObject:(id)NSNull.null];
     [_refs addObject:(__bridge id)CGPDFDocumentGetPage(_file, n)];
   }
+  for (PDFPage *p in first) [_pages addObject:p], [_refs addObject:NSNull.null];
+  _hasRead = YES;
 }
 - (NSUInteger)pageCount { [self _apxPages]; return _pages.count; }
 - (Class)pageClass { return PDFPage.class; }
 - (PDFPage *)pageAtIndex:(NSUInteger)index {
   [self _apxPages];
+  LOCKED(self._apxFile);
   if (index >= _pages.count) [NSException raise:NSRangeException format:@"-[PDFDocument pageAtIndex:]: index %lu of %lu", (unsigned long)index, (unsigned long)_pages.count];
   PDFPage *page = _pages[index];
   if ((id)page != NSNull.null) return page;
@@ -152,12 +186,18 @@ id ApxPDFValue(const PDFObject *o, int depth) {
 }
 - (PDFPage *)_apxPageOf:(PDFDict *)dict {
   [self _apxPages];
+  LOCKED(self._apxFile);
   PDFPage *made = [self _apxMadePageOf:dict];
   if (made) return made;
   for (NSUInteger i = 0; i < _refs.count; i++)
     if (_refs[i] != NSNull.null && ((ApxCGPDFPage *)_refs[i])->dict == dict) return [self pageAtIndex:i];
   return nil;
 }
+- (NSArray<PDFPage *> *)_apxAllPages {
+  for (NSUInteger i = 0; i < self.pageCount; i++) (void)[self pageAtIndex:i];
+  return [_pages copy];
+}
+- (NSArray<PDFPage *> *)_apxMadePages { return [_pages filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id p, NSDictionary *b) { return p != NSNull.null; }]]; }
 - (PDFPage *)_apxMadePageOf:(PDFDict *)dict { return dict ? [_byDict objectForKey:[NSValue valueWithPointer:dict]] : nil; }
 - (NSUInteger)indexForPage:(PDFPage *)page {
   [self _apxPages];
@@ -197,6 +237,7 @@ id ApxPDFValue(const PDFObject *o, int depth) {
 - (NSDictionary *)documentAttributes {
   if (_hasAttributes) return _attributes;
   if (self.isLocked) return nil;
+  LOCKED(self._apxFile);
   NSMutableDictionary *all = [NSMutableDictionary dictionary];
   PDFDict *info = _file ? (PDFDict *)CGPDFDocumentGetInfo(_file) : NULL;
   for (NSString *k in @[ PDFDocumentTitleAttribute, PDFDocumentAuthorAttribute, PDFDocumentSubjectAttribute, PDFDocumentCreatorAttribute, PDFDocumentProducerAttribute ])
@@ -205,7 +246,7 @@ id ApxPDFValue(const PDFObject *o, int depth) {
     const PDFObject *o = ApxPDFGet(info, k.UTF8String);
     if (o->type == kCGPDFObjectTypeString) all[k] = CFBridgingRelease(CGPDFStringCopyDate(o->string));
   }
-  id each = ApxPDFValue(ApxPDFGet(info, "AAPL:Keywords"), 0);
+  id each = ApxPDFValue(ApxPDFGet(info, "AAPL:Keywords"));
   NSString *words = ApxPDFString(ApxPDFGet(info, "Keywords"));
   if ([each isKindOfClass:NSArray.class]) all[PDFDocumentKeywordsAttribute] = each;
   else if (words.length) {
@@ -222,8 +263,9 @@ id ApxPDFValue(const PDFObject *o, int depth) {
 }
 - (void)setDocumentAttributes:(NSDictionary *)attributes {
   _attributes = [attributes copy];
-  _hasAttributes = YES;
+  _hasAttributes = _hasNewAttributes = YES;
 }
+- (BOOL)_apxHasNewAttributes { return _hasNewAttributes; }
 - (NSString *)string {
   NSMutableArray *all = [NSMutableArray array];
   for (NSUInteger i = 0; i < self.pageCount; i++) [all addObject:[self pageAtIndex:i].string ?: @""];
@@ -231,6 +273,7 @@ id ApxPDFValue(const PDFObject *o, int depth) {
 }
 - (PDFOutline *)outlineRoot {
   if (!_hasOutline && !self.isLocked) {
+    LOCKED(self._apxFile);
     _hasOutline = YES;
     PDFDict *top = _file ? ApxPDFDictOf(ApxPDFGet((PDFDict *)CGPDFDocumentGetCatalog(_file), "Outlines")) : NULL;
     int left = 100000;

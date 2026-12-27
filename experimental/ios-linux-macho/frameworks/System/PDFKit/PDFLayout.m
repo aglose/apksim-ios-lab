@@ -3,6 +3,9 @@
 #import "PDFKit_Private.h"
 #include <math.h>
 
+#define IS_HIGH(c) (((c) & 0xFC00) == 0xD800)
+#define IS_LOW(c) (((c) & 0xFC00) == 0xDC00)
+
 @implementation ApxPDFLayout {
   NSMutableString *_string;
   NSMutableArray<NSValue *> *_lines;
@@ -45,9 +48,12 @@ static CGRect box_of(CGAffineTransform place, double x0, double x1, double y0, d
         add(' ', gap, before);
       }
     }
-    for (NSUInteger i = 0; i < n; i++) {
-      last = box_of(place, width * i / n, width * (i + 1) / n, descent, ascent);
-      add([text characterAtIndex:i], last, size);
+    for (NSUInteger i = 0; i < n; i++) {  // the two halves of a letter beyond the first 65536 are in one place
+      unichar c = [text characterAtIndex:i];
+      BOOL second = i && IS_LOW(c) && IS_HIGH([text characterAtIndex:i - 1]);
+      BOOL first = i + 1 < n && IS_HIGH(c) && IS_LOW([text characterAtIndex:i + 1]);
+      if (!second) last = box_of(place, width * i / n, width * (i + 1 + first) / n, descent, ascent);
+      add(c, last, size);
     }
     end = CGPointApplyAffineTransform(CGPointMake(width, 0), place);
     along = CGPointMake(place.a / wide, place.b / wide);

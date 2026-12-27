@@ -22,7 +22,7 @@ Written from Apple's public documentation and ISO 32000. The files themselves ar
 Pictures written smaller (`saveImagesAsJPEGOption`, `optimizeImagesForScreenOption`), text read from pictures (`saveTextFromOCROption`), passwords for a new file with other
 letters than ASCII, scripts and other actions than those that have a class, and the look of a kind of annotation that neither the file nor we have.
 
-Without a gap: `isInMarkupMode` only keeps the finger from selecting, as nothing here draws with a pencil. A field of a file that has no place on any page is
+Without a gap: a document that had a password is written without one, unless the options of the writing have it. `isInMarkupMode` only keeps the finger from selecting, as nothing here draws with a pencil. A field of a file that has no place on any page is
 not written again. `attributedString` has the page's sizes, but the system's font. Signatures are shown, not checked, and not kept valid by writing.
 
 ## UNDOCUMENTED, so guessed

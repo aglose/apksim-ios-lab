@@ -46,12 +46,14 @@ static Kind kind_of(NSString *key) {
   return [kinds[key] intValue];
 }
 // Those that change how it looks
-static BOOL is_look(NSString *key) {
+static BOOL is_look(NSString *key, NSString *type) {
   static NSSet *all;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     all = [NSSet setWithArray:@[ @"/C", @"/IC", @"/Contents", @"/DA", @"/Name", @"/FT", @"/Ff", @"/Q", @"/MaxLen", @"/L", @"/LE", @"/QuadPoints", @"/InkList", @"/Opt", @"/V", @"/MK", @"/BS", @"/Border", @"/Subtype", @"/CA" ]];
   });
+  // A note of what somebody thinks of a mark is not to be seen
+  if ([key isEqual:@"/Contents"]) return [@[ @"/FreeText", @"/Widget" ] containsObject:type];
   return [all containsObject:key];
 }
 static NSSet *field_keys(void) {
@@ -136,6 +138,12 @@ static NSSet *field_keys(void) {
   a->_isTouched = _isTouched;
   return a;
 }
+- (void)_apxLeadTo:(PDFPage * (^)(PDFPage *))pages {
+  if (_values[@"/A"]) _values[@"/A"] = [_values[@"/A"] _apxOn:pages];
+  if (_values[@"/Dest"]) _values[@"/Dest"] = [_values[@"/Dest"] _apxOn:pages];
+}
+- (ApxCGPDFDocument *)_apxFile { return _file; }
+- (BOOL)_apxHasNewValue { return [_changed containsObject:@"/V"]; }
 - (NSString *)description { return [NSString stringWithFormat:@"%@ %@ %@", super.description, self.type, NSStringFromCGRect(_bounds)]; }
 
 // ---- From a file ----
@@ -156,19 +164,19 @@ static const PDFObject *inherited(PDFDict *d, const char *key) {
     while (OTHERS[j] && strcmp(OTHERS[j], k)) j++;
     if (OTHERS[j]) continue;
     const PDFObject *o = ApxPDFGet(dict, k);
-    id v = !strcmp(k, "M") && o->type == kCGPDFObjectTypeString ? CFBridgingRelease(CGPDFStringCopyDate(o->string)) : ApxPDFValue(o, 0);
+    id v = !strcmp(k, "M") && o->type == kCGPDFObjectTypeString ? CFBridgingRelease(CGPDFStringCopyDate(o->string)) : ApxPDFValue(o);
     if (v) [self setValue:v forAnnotationKey:[NSString stringWithUTF8String:k] ?: @"?"];
   }
   PDFDict *border = ApxPDFDictOf(ApxPDFGet(dict, "BS"));
-  if (border) [self setValue:ApxPDFValue(ApxPDFGet(dict, "BS"), 0) forAnnotationKey:PDFAnnotationKeyBorderStyle];
-  else if (ApxPDFArrayOf(ApxPDFGet(dict, "Border"))) [self setValue:ApxPDFValue(ApxPDFGet(dict, "Border"), 0) forAnnotationKey:PDFAnnotationKeyBorder];
+  if (border) [self setValue:ApxPDFValue(ApxPDFGet(dict, "BS")) forAnnotationKey:PDFAnnotationKeyBorderStyle];
+  else if (ApxPDFArrayOf(ApxPDFGet(dict, "Border"))) [self setValue:ApxPDFValue(ApxPDFGet(dict, "Border")) forAnnotationKey:PDFAnnotationKeyBorder];
   PDFDict *action = ApxPDFDictOf(ApxPDFGet(dict, "A"));
   if (action) _values[@"/A"] = [PDFAction _apxFrom:action document:document];
   else if (ApxPDFGet(dict, "Dest")->type != kCGPDFObjectTypeNull) _values[@"/Dest"] = [PDFDestination _apxFrom:ApxPDFGet(dict, "Dest") document:document];
   if ([self _apxIs:@"/Widget"]) {
     for (NSString *k in field_keys()) {
       if (_values[k] || [k isEqual:@"/T"]) continue;
-      id v = ApxPDFValue(inherited(dict, k.UTF8String + 1), 0);
+      id v = ApxPDFValue(inherited(dict, k.UTF8String + 1));
       if (v) [self setValue:v forAnnotationKey:k];
     }
     // 12.7.3.2: the whole name is that of all above it
@@ -182,7 +190,7 @@ static const PDFObject *inherited(PDFDict *d, const char *key) {
     PDFDict *form = ApxPDFDictOf(ApxPDFGet((PDFDict *)CGPDFDocumentGetCatalog(document.documentRef), "AcroForm"));
     if (!_values[@"/DA"]) _values[@"/DA"] = ApxPDFString(ApxPDFGet(form, "DA"));
     if (!_values[@"/Q"] && ApxPDFGet(form, "Q")->type != kCGPDFObjectTypeNull) _values[@"/Q"] = @((int)ApxPDFNumber(ApxPDFGet(form, "Q"), 0));
-    if (ApxPDFDictOf(ApxPDFGet(dict, "MK"))) [self setValue:ApxPDFValue(ApxPDFGet(dict, "MK"), 0) forAnnotationKey:PDFAnnotationKeyWidgetAppearanceDictionary];
+    if (ApxPDFDictOf(ApxPDFGet(dict, "MK"))) [self setValue:ApxPDFValue(ApxPDFGet(dict, "MK")) forAnnotationKey:PDFAnnotationKeyWidgetAppearanceDictionary];
     // What it is called when it is on is said by its looks
     PDFDict *looks = ApxPDFDictOf(ApxPDFGet(ApxPDFDictOf(ApxPDFGet(dict, "AP")), "N"));
     for (size_t i = 0; [self _apxIs:@"/Widget" field:@"/Btn"] && looks && i < looks->count; i++)
@@ -192,15 +200,24 @@ static const PDFObject *inherited(PDFDict *d, const char *key) {
 }
 - (BOOL)_apxIs:(NSString *)type { return [_values[@"/Subtype"] isEqual:type]; }
 - (BOOL)_apxIs:(NSString *)type field:(NSString *)field { return [self _apxIs:type] && [_values[@"/FT"] isEqual:field]; }
+- (BOOL)_apxIsDrawn {  // PDFLooks.m knows how
+  if ([self _apxIs:@"/Stamp"]) return ![self.stampName isEqual:@"Default"];
+  return [@[ @"/Highlight", @"/Underline", @"/StrikeOut", @"/Redact", @"/Ink", @"/Line", @"/Square", @"/Circle", @"/FreeText", @"/Link", @"/Text", @"/Widget" ] containsObject:_values[@"/Subtype"]];
+}
 - (PDFStream *)_apxLookOf:(NSString *)state {
+  LOCKED(_file);
   const PDFObject *n = ApxPDFGet(ApxPDFDictOf(ApxPDFGet(_dict, "AP")), "N");
   return ApxPDFStreamOf(n) ?: state ? ApxPDFStreamOf(ApxPDFGet(ApxPDFDictOf(n), state.UTF8String)) : NULL;
 }
 - (BOOL)hasAppearanceStream { return !_isTouched && [self _apxLookOf:self._apxState] != NULL; }
-- (BOOL)_apxNeedsLook { return _isTouched || !ApxPDFDictOf(ApxPDFGet(_dict, "AP")); }
+- (BOOL)_apxHasLook {
+  LOCKED(_file);
+  return ApxPDFDictOf(ApxPDFGet(_dict, "AP")) != NULL;
+}
+- (BOOL)_apxNeedsLook { return self._apxIsDrawn && (_isTouched || !self._apxHasLook); }
 - (void)_apxTouch {
   if (_isLoading) return;
-  _isTouched = YES;
+  if (self._apxIsDrawn || !self._apxHasLook) _isTouched = YES;  // the file's look is better than none
   [self _apxShow];
 }
 - (void)_apxShow {
@@ -210,7 +227,7 @@ static const PDFObject *inherited(PDFDict *d, const char *key) {
 - (void)_apxSet:(NSString *)key to:(id)value {
   _values[key] = value;
   if (!_isLoading) [_changed addObject:key];
-  if (is_look(key)) [self _apxTouch];
+  if (is_look(key, _values[@"/Subtype"])) [self _apxTouch];
 }
 
 // ---- By key ----
@@ -460,8 +477,20 @@ static NSArray *points_of(UIBezierPath *path, CGPoint by) {  // of lines that ar
 - (void)setType:(NSString *)type { if (type) [self setValue:type forAnnotationKey:PDFAnnotationKeySubtype]; }
 - (CGRect)bounds { return _bounds; }
 - (void)setBounds:(CGRect)bounds {
+  CGRect was = _bounds;
   _bounds = CGRectStandardize(bounds);
   if (!_isLoading) [_changed addObject:@"/Rect"];
+  CGFloat dx = _bounds.origin.x - was.origin.x, dy = _bounds.origin.y - was.origin.y;
+  if (!_isLoading && (dx || dy)) {  // what is in it has moved too
+    [_changed addObjectsFromArray:@[ @"/L", @"/QuadPoints", @"/InkList" ]];
+    for (NSString *k in @[ @"/Vertices", @"/CL" ]) {
+      if (!are_numbers(_values[k])) continue;
+      NSMutableArray *moved = [NSMutableArray array];
+      for (NSNumber *n in _values[k]) [moved addObject:@(n.doubleValue + (moved.count % 2 ? dy : dx))];
+      _values[k] = moved;
+      [_changed addObject:k];
+    }
+  }
   if ([self _apxIs:@"/Widget"] || [self _apxIs:@"/FreeText"]) [self _apxTouch];  // its text is not to be drawn out
   else [self _apxShow];
 }
@@ -508,7 +537,7 @@ static NSArray *points_of(UIBezierPath *path, CGPoint by) {  // of lines that ar
     pthread_mutex_lock(&_file->lock);
     ApxPDFDrawForm(context, _file, look, _bounds);
     pthread_mutex_unlock(&_file->lock);
-  } else if (_isTouched || !ApxPDFDictOf(ApxPDFGet(_dict, "AP"))) [self _apxDraw:context];  // a button whose state has no look is not drawn
+  } else if (_isTouched || !self._apxHasLook) [self _apxDraw:context];  // a button whose state has no look is not drawn
   if (_highlighted) {
     CGContextSetGrayFillColor(context, 0, .25);
     CGContextFillRect(context, _bounds);
@@ -688,7 +717,27 @@ static NSString *plain(id v) {
   if ([_values[@"/FT"] isEqual:@"/Btn"] && value) {
     [self _apxShowState:[value isEqual:_state] ? _state : @"Off"];
     [self _apxPlain:@"/V" to:ApxPDFWithSlash(value)];
-  } else [self _apxSet:@"/V" to:[value copy]];
+  } else {
+    [self _apxSet:@"/V" to:[value copy]];
+    for (PDFAnnotation *a in self._apxOthersOfField) [a _apxSet:@"/V" to:[value copy]];
+  }
+}
+// 12.7.3.1: a field can be in several places, which have one value. Those of a file have it from what is above them.
+- (NSArray<PDFAnnotation *> *)_apxOthersOfField {
+  NSString *name = _values[@"/T"];
+  PDFDocument *d = _page.document;
+  if (!d || !name.length) return nil;
+  BOOL isShared;
+  {
+    LOCKED(_file);
+    PDFArray *kids = ApxPDFArrayOf(ApxPDFGet(ApxPDFDictOf(ApxPDFGet(_dict, "Parent")), "Kids"));
+    isShared = kids && kids->count > 1;
+  }
+  NSMutableArray *all = [NSMutableArray array];
+  for (PDFPage *p in isShared ? d._apxAllPages : d._apxMadePages)
+    for (PDFAnnotation *a in isShared ? p.annotations : p._apxLoadedAnnotations)
+      if (a != self && [a _apxIs:@"/Widget"] && [a->_values[@"/T"] isEqual:name] && [a->_values[@"/FT"] isEqual:_values[@"/FT"]]) [all addObject:a];
+  return all;
 }
 - (void)_apxPlain:(NSString *)key to:(id)value {  // without another look
   _values[key] = value;
@@ -809,6 +858,7 @@ static id written(id v, NSString *key, int depth) {
 }
 - (id)_apxWritten:(NSString *)key {
   const char *name = key.UTF8String + 1;
+  LOCKED(_file);
   if (_dict && ![_changed containsObject:key]) {
     const PDFObject *o = [field_keys() containsObject:key] && [self _apxIs:@"/Widget"] ? inherited(_dict, name) : ApxPDFGet(_dict, name);
     if (o->type != kCGPDFObjectTypeNull) return [ApxPDFPart part:o of:_file];

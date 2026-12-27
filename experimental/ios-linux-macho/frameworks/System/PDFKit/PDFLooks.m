@@ -201,7 +201,7 @@ static void line_end(CGContextRef c, PDFLineStyle style, CGPoint at, CGFloat ang
   } else {
     NSString *text = self._apxShownValue;
     if (self.isPasswordField) text = [@"" stringByPaddingToLength:text.length withString:@"•" startingAtIndex:0];
-    NSInteger cells = self.maximumLength;
+    NSInteger cells = MIN(self.maximumLength, (NSInteger)fmax(1, fmin(b.size.width, 5000)));  // a file can say any number
     if (self.hasComb && cells > 0) {
       CGFloat each = b.size.width / cells;
       NSDictionary *how = look_of(self, self.font, self.fontColor);

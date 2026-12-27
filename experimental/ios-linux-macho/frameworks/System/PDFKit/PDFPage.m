@@ -62,11 +62,18 @@
   [p->_boxes addEntriesFromDictionary:_boxes];
   p->_displaysAnnotations = _displaysAnnotations;
   p->_annotations = [NSMutableArray array];
-  for (PDFAnnotation *a in self.annotations) [p addAnnotation:[a copy]];
+  NSMapTable *copies = [NSMapTable strongToStrongObjectsMapTable];
+  for (PDFAnnotation *a in self.annotations) {
+    PDFAnnotation *b = [a copy];
+    [p addAnnotation:b];
+    [copies setObject:b forKey:a];
+  }
+  for (PDFAnnotation *a in copies) if (a.popup) [[copies objectForKey:a] setPopup:[copies objectForKey:a.popup]];
   return p;
 }
 - (PDFDocument *)document { return _document; }
 - (CGPDFPageRef)pageRef { return _ref; }
+- (ApxCGPDFDocument *)_apxFile { return _ref ? ((__bridge ApxCGPDFPage *)(void *)_ref)->of : nil; }
 - (PDFDict *)_apxDict { return _ref ? ((__bridge ApxCGPDFPage *)(void *)_ref)->dict : NULL; }
 - (NSDictionary *)_apxBoxes { return _boxes; }
 - (UIImage *)_apxImage { return _image; }
@@ -86,13 +93,13 @@ static NSString *counted(const char *style, NSInteger n) {
   for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++) while (left >= PARTS[i].value) [s appendString:@(PARTS[i].text)], left -= PARTS[i].value;
   return *style == 'R' ? s.uppercaseString : s;
 }
-static void labels(PDFDict *node, NSInteger index, NSInteger *from, PDFDict **found, int depth) {
+static void labels(PDFDict *node, NSInteger index, NSInteger *from, PDFDict **found, int depth, int *left) {  // `left`: a node can be the kid of many
   PDFArray *nums = ApxPDFArrayOf(ApxPDFGet(node, "Nums")), *kids = ApxPDFArrayOf(ApxPDFGet(node, "Kids"));
   for (size_t i = 0; nums && i + 1 < nums->count; i += 2) {
     double at = ApxPDFNumber(ApxPDFAt(nums, i), -1);
     if (at >= 0 && at <= index && (NSInteger)at >= *from) *from = (NSInteger)at, *found = ApxPDFDictOf(ApxPDFAt(nums, i + 1));
   }
-  for (size_t i = 0; kids && depth < 32 && i < kids->count; i++) labels(ApxPDFDictOf(ApxPDFAt(kids, i)), index, from, found, depth + 1);
+  for (size_t i = 0; kids && depth < 32 && i < kids->count && --*left > 0; i++) labels(ApxPDFDictOf(ApxPDFAt(kids, i)), index, from, found, depth + 1, left);
 }
 - (NSString *)label {
   PDFDocument *d = _document;
@@ -103,7 +110,9 @@ static void labels(PDFDict *node, NSInteger index, NSInteger *from, PDFDict **fo
   if (page && page->of == d._apxFile) {
     PDFDict *found = NULL;
     NSInteger from = 0, index = (NSInteger)page->number - 1;
-    labels(ApxPDFDictOf(ApxPDFGet((PDFDict *)CGPDFDocumentGetCatalog(d.documentRef), "PageLabels")), index, &from, &found, 0);
+    int left = 100000;
+    LOCKED(page->of);
+    labels(ApxPDFDictOf(ApxPDFGet((PDFDict *)CGPDFDocumentGetCatalog(d.documentRef), "PageLabels")), index, &from, &found, 0, &left);
     if (found) return [ApxPDFString(ApxPDFGet(found, "P")) ?: @"" stringByAppendingString:counted(ApxPDFNameOf(ApxPDFGet(found, "S")), index - from + (NSInteger)ApxPDFNumber(ApxPDFGet(found, "St"), 1))];
   }
   return [NSString stringWithFormat:@"%lu", (unsigned long)i + 1];
@@ -205,6 +214,7 @@ static NSString *const BOXES[] = {@"MediaBox", @"CropBox", @"BleedBox", @"TrimBo
 // ---- Annotations ----
 - (NSArray<PDFAnnotation *> *)_apxLoadedAnnotations { return _annotations; }
 - (NSArray<PDFAnnotation *> *)annotations {
+  LOCKED(self._apxFile);
   if (!_annotations) {
     _annotations = [NSMutableArray array];
     PDFDocument *d = _document;
@@ -226,7 +236,7 @@ static NSString *const BOXES[] = {@"MediaBox", @"CropBox", @"BleedBox", @"TrimBo
     for (size_t i = 0; all && i < all->count; i++) {
       PDFDict *dict = ApxPDFDictOf(ApxPDFAt(all, i)), *popup = ApxPDFDictOf(ApxPDFGet(dict, "Popup"));
       PDFAnnotation *a = by[[NSValue valueWithPointer:dict]], *p = by[[NSValue valueWithPointer:popup]];
-      if (a && p && !a.popup) a.popup = p;
+      if (a && p && !a.popup && [p.type isEqual:@"Popup"] && ![a.type isEqual:@"Popup"]) a.popup = p;
     }
   }
   return [_annotations copy];
@@ -255,6 +265,7 @@ static NSString *const BOXES[] = {@"MediaBox", @"CropBox", @"BleedBox", @"TrimBo
 
 // ---- Text ----
 - (ApxPDFLayout *)_apxLayout {
+  LOCKED(self._apxFile);
   if (!_layout) _layout = [[ApxPDFLayout alloc] initWithPage:_ref];
   return _layout;
 }

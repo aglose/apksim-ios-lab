@@ -19,7 +19,7 @@
   s.color = _color;
   return s;
 }
-- (NSUInteger)hash { return _pages.count; }
+- (NSUInteger)hash { return _pages.count ^ _places.firstObject.firstIndex << 4 ^ _places.firstObject.count << 24 ^ _pages.firstObject.hash; }
 - (BOOL)isEqual:(id)o {
   PDFSelection *s = o;
   return s == self || ([s isKindOfClass:PDFSelection.class] && [s->_pages isEqual:_pages] && [s->_places isEqual:_places]);
