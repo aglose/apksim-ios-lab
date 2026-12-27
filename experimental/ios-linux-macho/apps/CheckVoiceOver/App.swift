@@ -11,6 +11,7 @@ import UIKit
         Tab("Focus", systemImage: "scope") { FocusPage() }
         Tab("Acts", systemImage: "hand.tap") { ActsPage() }
         Tab("Kit", systemImage: "square") { Kit().ignoresSafeArea() }
+        Tab("Turns", systemImage: "arrow.triangle.2.circlepath") { TurnsPage() }
       }
     }
   }
@@ -98,6 +99,38 @@ struct ActsPage: View {
         .accessibilityScrollAction { said = "edge \(name($0))" }
     }
   }
+}
+
+/// The cursor stays where it is, and what the view under it stands for changes.
+struct TurnsPage: View {
+  @AccessibilityFocusState private var who: Int?
+  @Namespace private var names
+  @State private var n = 1
+  var body: some View {
+    VStack(spacing: 12) {
+      Text("who \(who ?? 0)")
+      Text("either").accessibilityFocused($who, equals: n).accessibilityAction(named: "Turn") { n = 2 }
+      Text("Word").accessibilityLabeledPair(role: .label, id: n, in: names)
+      Text("a").accessibilityLabeledPair(role: .content, id: 1, in: names)
+      Text("b").accessibilityLabeledPair(role: .content, id: 2, in: names)
+      Twins().frame(width: 200, height: 80)
+    }
+  }
+}
+/// Two elements with the same words in the same place, one after them, and a slider that is disabled.
+struct Twins: UIViewRepresentable {
+  func makeUIView(context: Context) -> UIView {
+    let v = UIView(), slider = UISlider(frame: CGRect(x: 0, y: 40, width: 200, height: 40))
+    slider.accessibilityLabel = "slide"; slider.isEnabled = false
+    v.addSubview(slider)
+    v.accessibilityElements = ["twin", "twin", "single"].map { s in
+      let e = UIAccessibilityElement(accessibilityContainer: v)
+      e.accessibilityLabel = s; e.accessibilityFrameInContainerSpace = CGRect(x: 0, y: 0, width: 100, height: 40)
+      return e
+    } + [slider]
+    return v
+  }
+  func updateUIView(_ v: UIView, context: Context) {}
 }
 
 /// Without SwiftUI: a view that is modal, elements that a view draws, and notifications.

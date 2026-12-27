@@ -208,7 +208,7 @@ public actor CLMonitor {
   public func add(_ condition: any CLCondition, identifier: String) { add(condition, identifier: identifier, assuming: .unknown) }
   /// Documented: an app can have twenty.
   public func add(_ condition: any CLCondition, identifier: String, assuming state: Event.State) {
-    let isFull = records[identifier] == nil && records.count >= 20, isCircle = condition is CircularGeographicCondition
+    let isFull = records.filter { $0.key != identifier && !$0.value.lastEvent.conditionLimitExceeded }.count >= 20, isCircle = condition is CircularGeographicCondition
     if records[identifier] == nil { order.append(identifier) }
     records[identifier] = Record(condition: condition, lastEvent: Event(identifier, state))
     if isFull || !isCircle { say(Event(identifier, .unmonitored, unsupported: !isCircle, limit: isFull)); return }

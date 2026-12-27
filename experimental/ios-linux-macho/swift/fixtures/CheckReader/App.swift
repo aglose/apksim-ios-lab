@@ -48,6 +48,10 @@ struct Page: View {
         background = CLBackgroundActivitySession()
         Task { for try await u in CLLocationUpdate.liveUpdates() where u.stationary { live = "at \(Int(u.location?.coordinate.latitude ?? -1))" } }
       }
+      HStack {
+        Button("Members") { Task { await members() } }
+        Button("Session") { Task { try? await session() } }
+      }.accessibilityScrollAction { said = "\($0 == .top)" }.accessibilityActivationPoint(.center).accessibilitySortPriority(-1).accessibilityDefaultFocus($place, 9)
       Button("Watch") {
         Task {
           let m = await CLMonitor("reader")
@@ -57,6 +61,29 @@ struct Page: View {
         }
       }
     }
+  }
+  /// The members that nothing above calls: an app from Xcode has to find each, by itself or through the class.
+  private func members() async {
+    let m = await CLMonitor("members"), c = CLMonitor.CircularGeographicCondition(center: .init(latitude: 1, longitude: 2), radius: 5)
+    for n in 1...20 { await m.add(c, identifier: "c\(n)", assuming: .unsatisfied) }
+    for _ in 0..<2 { await m.add(c, identifier: "late", assuming: .unsatisfied) }  // one too many, also when it is said again
+    let late = await m.record(for: "late"), first = await m.record(for: "c1"), n = await m.identifiers.count
+    await m.remove("c1")
+    let e = late?.lastEvent, o = first?.condition as? CLMonitor.CircularGeographicCondition
+    let flags = e.map { [$0.conditionLimitExceeded, $0.conditionUnsupported, $0.authorizationDenied, $0.authorizationDeniedGlobally, $0.authorizationRestricted, $0.insufficientlyInUse, $0.accuracyLimited, $0.persistenceUnavailable, $0.serviceSessionRequired] } ?? []
+    let gone = await m.record(for: "c1") == nil
+    said = "\(m.name) \(n) \(first?.lastEvent.identifier ?? "-") \(Int(o?.radius ?? 0)) \(o?.center.longitude ?? 0) \(flags.map { $0 ? "1" : "0" }.joined()) \(gone) \((e?.date ?? .distantPast) > .distantPast) \(e?.refinement == nil)"
+  }
+  private func session() async throws {
+    let s = CLServiceSession(authorization: .whenInUse), full = CLServiceSession(authorization: .whenInUse, fullAccuracyPurposeKey: "Why")
+    var d: CLServiceSession.Diagnostic?
+    for try await x in s.diagnostics { d = x; if !x.authorizationRequestInProgress { break } }
+    let flags = d.map { [$0.authorizationDenied, $0.authorizationDeniedGlobally, $0.authorizationRestricted, $0.alwaysAuthorizationDenied, $0.fullAccuracyDenied, $0.insufficientlyInUse, $0.serviceSessionRequired] } ?? []
+    s.invalidate(); full.invalidate()
+    var u: CLLocationUpdate?
+    do { for try await x in CLLocationUpdate.liveUpdates(.fitness) { u = x; if x.location != nil { break } } } catch {}
+    let more = u.map { [$0.authorizationDenied, $0.authorizationDeniedGlobally, $0.authorizationRestricted, $0.insufficientlyInUse, $0.locationUnavailable, $0.accuracyLimited, $0.serviceSessionRequired, $0.authorizationRequestInProgress] } ?? []
+    said = "session \((flags + more).map { $0 ? "1" : "0" }.joined())"
   }
   private func point(_ x: Float, _ y: Float) -> MeshGradient.BezierPoint {
     let p = SIMD2<Float>(x, y)

@@ -189,6 +189,8 @@ static id outward(id e) {  // a view's controller comes after it, as for events
 }
 static NSUInteger placeOf(id wanted, NSArray *all) {
   if (!wanted) return NSNotFound;
+  NSUInteger itself = [all indexOfObjectIdenticalTo:wanted];  // two can have the same words in the same place
+  if (itself != NSNotFound) return itself;
   return [all indexOfObjectPassingTest:^BOOL(id e, NSUInteger n, BOOL *stop) { return isSame(e, wanted); }];
 }
 // Another screen came or went. The cursor stays where it is if that can still be read, and else begins again.
@@ -252,11 +254,12 @@ static char *moveTo(id e) {
   return say(wordsOf(e));
 }
 void ApxVoiceOver(BOOL on) {
+  if (on == UIAccessibilityIsVoiceOverRunning()) return;
   if (!on) ApxAccessibilityFocus(nil);
   apx_set_param("voiceOver", on ? "1" : NULL);
+  if (on) ApxAccessibilityMoved(UIAccessibilityScreenChangedNotification, nil);  // before the app hears of it, which may move the cursor itself
   [[NSNotificationCenter defaultCenter] postNotificationName:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
   ApxTraitsUpdate(^{});
-  if (on) ApxAccessibilityMoved(UIAccessibilityScreenChangedNotification, nil);
 }
 char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
 #define IS(s) (!strcmp(argv[1], s))
@@ -290,7 +293,10 @@ char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
   }
   if (IS("focused")) return say(now ? wordsOf(now) : @"none");
   // From here on for the element under the cursor, or else for what it is in.
-  if (!now) return say(@"error: nothing has the focus");
+  static const char *const known[] = {"activate", "increment", "decrement", "escape", "magic-tap", "action", "scroll", "zoom"};
+  BOOL isKnown = NO;
+  for (size_t i = 0; i < sizeof known / sizeof *known; i++) isKnown |= IS(known[i]);
+  if (isKnown && !now) return say(@"error: nothing has the focus");
   if (IS("activate")) {
     if ([now accessibilityActivate]) return say(@"ok");
     reveal(now);  // the app may have put the cursor on something that is scrolled away
@@ -300,6 +306,7 @@ char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
   if (IS("increment") || IS("decrement")) {
     if (!([now accessibilityTraits] & UIAccessibilityTraitAdjustable) && ![now isKindOfClass:[UISlider class]] && ![now isKindOfClass:[UIStepper class]])
       return say(@"error: not adjustable");
+    if (([now isKindOfClass:[UIControl class]] && !((UIControl *)now).enabled) || ([now accessibilityTraits] & UIAccessibilityTraitNotEnabled)) return say(@"error: not enabled");
     IS("increment") ? [now accessibilityIncrement] : [now accessibilityDecrement];
     return say(@"ok");
   }

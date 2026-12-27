@@ -63,7 +63,7 @@ final class _ApxSaysWrapper: _ApxWrapper {
 final class _ApxSaysView: _ApxBox {
   private var m = AccessibilityAttachmentModifier(), says: (label: String?, value: String?, hint: String?) = (nil, nil, nil), turns = false
   /// AccessibilityReader.swift.
-  var links: [_ApxReaderLinkBase] = [], pair: _ApxPairPlace?
+  var links: [_ApxReaderLinkBase] = [], pairs: [_ApxPairPlace] = []
   var chart: AnyObject?, details: [(key: String, content: AnyObject?)] = []
   override func didMoveToWindow() { super.didMoveToWindow(); for l in links { l.moved() } }
   func say(_ n: AccessibilityAttachmentModifier, _ w: _ApxNode) {
@@ -80,7 +80,8 @@ final class _ApxSaysView: _ApxBox {
     } + n.more.flatMap { $0(w) }.map { a in UIAccessibilityCustomAction(name: a.title) { _ in a.run(); return true } }
     turns = e.layoutDirection == .rightToLeft
     accessibilityTextualContext = n.context?.kit
-    pair = nil; let were = links; links = []
+    for p in pairs { p.leave(self) }
+    pairs = []; let were = links; links = []
     if !n.extra.isEmpty { accessibilityCustomRotors = nil; for f in n.extra { f(w, self) } }
     for l in were where !links.contains(where: { $0 === l }) { l.view = nil }
   }
@@ -108,7 +109,7 @@ final class _ApxSaysView: _ApxBox {
   }
   /// What a reader does with the view makes it an element only when there is one thing in it: a stack's children stay as they are.
   private var isOne: Bool { (m.point != nil || m.zoom != nil || pairedLabel != nil) && content != nil }
-  private var pairedLabel: String? { pair.flatMap { $0.isLabel ? nil : $0.other }.map { texts($0).joined(separator: ", ") } }
+  private var pairedLabel: String? { pairs.last { !$0.isLabel }?.other.map { texts($0).joined(separator: ", ") } }
   private var words: String? { content.map { texts($0).joined(separator: ", ") } }
   @objc(_apxAccessibilityPriority) var readingPriority: NSNumber? { m.priority.map { NSNumber(value: $0) } }
   @objc(_apxAccessibilityContains) var ordersItsOwn: Bool { m.children == .contain }

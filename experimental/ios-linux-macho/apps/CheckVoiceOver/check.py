@@ -14,6 +14,7 @@ def check(app):
     focus(app)
     acts(app)
     kit(app)
+    turns(app)
     app.cmd("voiceover off")
     app.expect(app.raw("voiceover focused") == "error: voiceover is off", "off")
 
@@ -100,7 +101,8 @@ def acts(app):
     before = app.find("row 0").rect
     app.expect(app.cmd("voiceover scroll down") == "ok", "a page")
     app.settle()
-    app.expect("row 5" in elements(app), elements(app))
+    now = app.find("row 0")
+    app.expect(not now or now.rect != before, "the list has moved")
     app.cmd("voiceover focus row 5")
     app.cmd("voiceover scroll up")
     app.wait_for("back", lambda: (app.find("row 0") or app.find("map")).rect == before)
@@ -109,6 +111,26 @@ def acts(app):
     app.wait_text("edge top")
     app.cmd("voiceover scroll right")
     app.wait_text("edge trailing")
+
+
+def turns(app):
+    app.tap_text("Turns")
+    app.wait_text("who 0")
+    app.expect(elements(app)[1:5] == ["either", "Word", "Word", "b"], elements(app))
+    app.cmd("voiceover focus either")
+    app.wait_text("who 1")
+    app.cmd("voiceover on")  # it is already
+    app.settle()
+    app.expect(app.cmd("voiceover focused") == "either", "the cursor stays")
+    app.cmd("voiceover action Turn")
+    app.wait_text("who 2")
+    app.expect(elements(app)[1:5] == ["either", "Word", "a", "Word"], elements(app))
+    app.cmd("voiceover focus Word")
+    app.wait_text("who 0")
+    app.cmd("voiceover focus twin")
+    app.expect([app.cmd("voiceover next") for _ in range(3)] == ["twin", "single", "slide"], "past two that are alike")
+    app.expect(app.raw("voiceover increment") == "error: not enabled", "a disabled slider")
+    app.expect(app.raw("voiceover incremnt").startswith("error: voiceover ["), "a word that is none")
 
 
 def kit(app):

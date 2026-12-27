@@ -89,6 +89,8 @@ final class _ApxReaderBox<V: Hashable>: _ApxLocation<V> {
   private weak var owner: _ApxNode?
   private struct Weak { weak var link: _ApxReaderLink<V>? }
   private var links: [Weak] = [], watch: NSObjectProtocol?
+  /// The app has said where the cursor goes, and it is not there yet.
+  private var isMoving = false
   init(_ v: V, _ t: AccessibilityTechnologies?, _ o: _ApxNode) {
     value = v; none = v; owner = o; isListening = t?.contains(.voiceOver) ?? true
     super.init()
@@ -103,29 +105,32 @@ final class _ApxReaderBox<V: Hashable>: _ApxLocation<V> {
   override func set(_ v: V, _ t: Transaction) {
     if value == v { return }
     let wasThere = value != none
-    value = v
+    value = v; isMoving = true
     owner?.invalidate(t)
     owner?.after(.presentation) { [weak self] in
       guard let self, self.value == v else { return }
       if self.isListening, v != self.none { self.views.first { $0.value == v }?.ask() }
       // UNDOCUMENTED: `false` or nil does not take the cursor from where it is, as a reader is always somewhere.
-      if v == self.none && wasThere { return }
-      self.lookLater()
+      if v == self.none && wasThere { self.isMoving = false; return }
+      DispatchQueue.main.async { self.isMoving = false; self.look() }  // after the cursor's own move, which waits too
     }
   }
   func lookLater() { DispatchQueue.main.async { [weak self] in self?.look() } }
   private var views: [_ApxReaderLink<V>] { links.compactMap(\.link).filter { $0.view?.window != nil } }
   private func look() {
+    if isMoving { return }
     let e = isListening ? UIAccessibility.focusedElement(using: .notificationVoiceOver) : nil
     let new = views.first { $0.has(e) }?.value ?? none
     if new == value { return }
     value = new; owner?.invalidate(Transaction())
   }
+  /// Whether nothing has the cursor, and nothing is about to.
+  var isFree: Bool { value == none }
   func link(_ v: V, _ view: _ApxSaysView) -> _ApxReaderLinkBase {
     links.removeAll { $0.link == nil }
     let l = links.lazy.compactMap(\.link).first { $0.view === view && $0.value == v } ?? _ApxReaderLink(v, self)
     l.view = view
-    if !links.contains(where: { $0.link === l }) { links.append(Weak(link: l)) }
+    if !links.contains(where: { $0.link === l }) { links.append(Weak(link: l)); if view.window != nil { lookLater() } }  // the cursor may be on it already
     return l
   }
 }
@@ -143,7 +148,7 @@ struct _ApxReaderDefault<V: Hashable>: ViewModifier {
     content.onAppear {
       if isDone { return }
       isDone = true
-      if UIAccessibility.isVoiceOverRunning { binding.wrappedValue = value }
+      if UIAccessibility.isVoiceOverRunning, (binding._binding.location as? _ApxReaderBox<V>)?.isFree ?? true { binding.wrappedValue = value }
     }
   }
 }
@@ -166,11 +171,13 @@ struct _ApxPairPlace {
     isLabel = role == .label
     if isLabel { pair.label = v } else { pair.content = v }
   }
+  /// The view has another name now, or none.
+  func leave(_ v: _ApxSaysView) { if isLabel, pair.label === v { pair.label = nil } else if !isLabel, pair.content === v { pair.content = nil } }
 }
 extension View {
   /// UNDOCUMENTED here: the content is read with the words of the label, and the label is still an element of its own.
   nonisolated public func accessibilityLabeledPair<ID: Hashable>(role: AccessibilityLabeledPairRole, id: ID, in namespace: Namespace.ID) -> some View {
-    _apxSaying { _, v in v.pair = _ApxPairPlace(v, role, AnyHashable(id), namespace) }
+    _apxSaying { _, v in v.pairs.append(_ApxPairPlace(v, role, AnyHashable(id), namespace)) }
   }
 }
 #endif

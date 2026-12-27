@@ -434,8 +434,8 @@ The Objective-C checks need no Swift libraries.
   another order here. CheckVoiceOver covers it.
 - **Location** (`frameworks/System/CoreLocation`, `overlays/CoreLocation`): `location` moves the phone for `CLLocationManager`, `CLLocationUpdate`,
   `CLMonitor`, circular regions and `UNLocationNotificationTrigger`; regions tell only crossings, and only while the app runs. What an app in the
-  background was not told it hears on return, or at once with a `CLBackgroundActivitySession` and the background mode. Reading updates or events asks
-  for permission, as `CLServiceSession` does. Not there: beacons, a compass, visits, a geocoder, starting an app that is not running, and conditions
+  background was not told it hears on return, or at once with a `CLBackgroundActivitySession` and the background mode. Reading updates asks
+  for permission, and so do making a `CLMonitor` and a `CLServiceSession`. Not there: beacons, a compass, visits, a geocoder, starting an app that is not running, and conditions
   of a `CLMonitor` that outlive the app. CheckLocation and CheckReader cover it.
 
 ## Work on it

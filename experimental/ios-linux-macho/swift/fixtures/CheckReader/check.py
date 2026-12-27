@@ -31,3 +31,7 @@ def check(app):
     app.cmd("resume")
     app.wait_text("at 10")
     app.wait_text("home in")
+    app.tap_text("Members")
+    app.wait_text("members 21 c1 5 2.0 100000000 true true true")
+    app.tap_text("Session")
+    app.wait_text("session " + "0" * 15)
