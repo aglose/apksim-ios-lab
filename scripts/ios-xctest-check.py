@@ -75,15 +75,16 @@ def check():
         run(plan, "--device", "A", "--result-bundle", root / "new.xcresult", "--junit", xml, code=2)
         assert not calls
         cases += [{"nodeType": "Test Case", "name": "skip", "result": "Skipped"},
-                  {"nodeType": "Test Case", "name": "bro\x00ken", "nodeIdentifier": "Group\x1b/bro\x00ken", "result": "Failed",
+                  {"nodeType": "Test Case", "name": "bro\x00ken", "nodeIdentifier": "Grøup\x1b/bro\x00ken", "result": "Failed",
                    "children": [{"nodeType": "Failure Message", "name": "x < y & z\x1b\x00\n\t✅\ufffe"}]}]
         status = 65
         bundle, xml = root / "fail.xcresult", root / "fail.xml"
         run(plan, "--device", "C", "--result-bundle", bundle, "--junit", xml, code=65)
+        assert b'encoding="utf-8"' in xml.read_bytes().splitlines()[0]
         suite = ET.parse(xml).getroot()
         assert suite.attrib == {"name": "fail", "tests": "3", "failures": "1", "skipped": "1"}
         broken = suite.findall("testcase")[-1]
-        assert broken.get("classname") == "Group" and broken.get("name") == "broken"
+        assert broken.get("classname") == "Grøup" and broken.get("name") == "broken"
         assert broken.find("failure").text == "x < y & z\n\t✅"
         status = 0
         cases.clear()

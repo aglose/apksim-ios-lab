@@ -239,8 +239,8 @@ routes `network ...` commands to it.
 `apksim xctest` runs `scripts/ios-xctest.py` before JVM setup. It resolves an exact iOS Simulator UDID or
 unique name from simctl and passes the discovered ID to Xcode. No app is repackaged. Only trusted
 `.xctestrun` products belong here. `scripts/ios-xctest-check.py` covers routing, device ambiguity, test selection,
-failure exit codes and JUnit output from the xcresulttool test tree. The exporter removes characters
-forbidden in XML 1.0 from the report, including control characters in failure messages and test names.
+failure exit codes and JUnit output from the xcresulttool test tree. Reports declare UTF-8 even under an ASCII locale.
+The exporter removes characters forbidden in XML 1.0 from failure messages and test names.
 The Linux image omits the Mac script.
 
 ## Serve, Beam and Python tooling compatibility

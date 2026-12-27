@@ -49,9 +49,11 @@ def junit(bundle, output):
     suite.attrib.update(tests=str(len(suite)), failures=str(failed), skipped=str(skipped))
     # ElementTree escapes markup but passes through characters forbidden by XML 1.0,
     # including control bytes from test names and captured failure messages.
-    xml = ET.tostring(suite, encoding="unicode", xml_declaration=True)
+    xml = ET.tostring(suite, encoding="unicode", xml_declaration=False)
     xml = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", xml)
     with output.open("xb") as f:
+        # Older ElementTree versions use the locale for a Unicode string's declaration.
+        f.write(b'<?xml version="1.0" encoding="utf-8"?>\n')
         f.write(xml.encode("utf-8"))
     return int(failed > 0)
 
