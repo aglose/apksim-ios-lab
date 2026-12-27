@@ -1435,6 +1435,7 @@ void ApxPDFDraw(CGContextRef c, ApxCGPDFPage *page) {
   draw_page(c, page, nil);
   CGContextRestoreGState(c);
 }
+void ApxPDFDrawWhole(CGContextRef c, ApxCGPDFPage *page) { draw_page(c, page, nil); }
 static void draw_form(CGContextRef c, ApxCGPDFDocument *d, PDFStream *form, CGRect into, Work *work) {
   // 12.5.5: the box, turned by the matrix, is laid over the rectangle
   CGRect box = CGRectApplyAffineTransform(ApxPDFRect(ApxPDFGet(form->dict, "BBox")), ApxPDFMatrix(ApxPDFGet(form->dict, "Matrix")));

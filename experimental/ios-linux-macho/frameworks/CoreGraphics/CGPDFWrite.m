@@ -3,8 +3,9 @@
 #import "CGPDFInternal.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <math.h>
+#include <zlib.h>
 
-typedef struct { NSMutableData *to; const PDFLock *lock; int number; } Out;
+typedef struct { NSMutableData *to; const PDFLock *lock; int number; ApxPDFMaker *maker; ApxCGPDFDocument *from; } Out;  // `maker`: gives the objects of `from`, another file, their numbers
 static void say(Out *o, NSString *s) { [o->to appendData:[s dataUsingEncoding:NSISOLatin1StringEncoding]]; }
 #define SAY(...) say(o, [NSString stringWithFormat:__VA_ARGS__])
 static void bytes(Out *o, const uint8_t *p, size_t n) {
@@ -32,6 +33,9 @@ static void name(Out *o, const char *s) {
   }
   say(o, t);
 }
+@interface ApxPDFMaker ()
+- (int)numberOf:(const PDFObject *)o in:(ApxCGPDFDocument *)of;
+@end
 static NSString *number(double v) { return v == rint(v) && fabs(v) < 1e9 ? [NSString stringWithFormat:@"%lld", (long long)v] : [NSString stringWithFormat:@"%.5f", v]; }
 static void rect(Out *o, CGRect r) { SAY(@"[%@ %@ %@ %@]", number(CGRectGetMinX(r)), number(CGRectGetMinY(r)), number(CGRectGetMaxX(r)), number(CGRectGetMaxY(r))); }
 static void object(Out *o, const PDFObject *x, int depth);
@@ -62,7 +66,12 @@ static void object(Out *o, const PDFObject *x, int depth) {
       entries(o, x->dict, depth, nil);
       say(o, @">>");
       break;
-    case PDF_REF: SAY(@"%d 0 R", x->ref.number); break;
+    case PDF_REF: {
+      int n = o->maker ? [o->maker numberOf:x in:o->from] : x->ref.number;
+      if (n) SAY(@"%d 0 R", n);
+      else say(o, @"null");
+      break;
+    }
     default: say(o, @"null");
   }
 }
@@ -280,3 +289,156 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
   CGPDFDocumentRelease(made);
   return out;
 }
+
+// ---- Put together ----
+@implementation ApxPDFWord
++ (ApxPDFWord *)word:(NSString *)text { ApxPDFWord *w = [[[self alloc] init] autorelease]; w->text = [text copy]; return w; }
+- (void)dealloc { [text release]; [super dealloc]; }
+@end
+@implementation ApxPDFLink
++ (ApxPDFLink *)to:(int)number { ApxPDFLink *l = [[[self alloc] init] autorelease]; l->number = number; return l; }
+@end
+@implementation ApxPDFPart
++ (ApxPDFPart *)part:(const PDFObject *)object of:(ApxCGPDFDocument *)of {
+  ApxPDFPart *p = [[[self alloc] init] autorelease];
+  p->of = [of retain];
+  p->object = object;
+  return p;
+}
+- (void)dealloc { [of release]; [super dealloc]; }
+@end
+@implementation ApxPDFBody
++ (ApxPDFBody *)body:(NSData *)data entries:(NSDictionary *)entries {
+  ApxPDFBody *b = [[[self alloc] init] autorelease];
+  b->data = [data copy];
+  b->entries = [entries copy];
+  return b;
+}
+- (void)dealloc { [data release]; [entries release]; [super dealloc]; }
+@end
+
+@implementation ApxPDFMaker {
+  NSMutableData *_out;
+  NSMutableDictionary *_places;  // where each object begins
+  NSMutableDictionary *_numbers;  // of the objects of other files, by where they are in memory
+  NSMutableArray *_waiting;  // [number, ApxPDFPart]
+  int _next;
+  PDFLock _lock;
+  bool _isLocked;
+  uint8_t _digest[16];
+}
+- (instancetype)initWithOwner:(NSString *)owner user:(NSString *)user permissions:(int)permissions {
+  self = [super init];
+  _out = [[NSMutableData alloc] initWithBytes:"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n" length:15];
+  _places = [[NSMutableDictionary alloc] init];
+  _numbers = [[NSMutableDictionary alloc] init];
+  _waiting = [[NSMutableArray alloc] init];
+  _next = 1;
+  arc4random_buf(_digest, sizeof _digest);
+  if (owner) {
+    _isLocked = true;
+    _lock.length = 16;
+    _lock.permissions = permissions;
+    ApxPDFLockMake(&_lock, [user ?: @"" UTF8String], [owner UTF8String], _digest);
+  }
+  return self;
+}
+- (void)dealloc { [_out release]; [_places release]; [_numbers release]; [_waiting release]; [super dealloc]; }
+- (int)reserve { return _next++; }
+- (int)add:(id)value {
+  int n = [self reserve];
+  [self set:n to:value];
+  return n;
+}
+- (void)page:(PDFDict *)page is:(int)number { [_numbers setObject:[NSNumber numberWithInt:number] forKey:[NSValue valueWithPointer:page]]; }
+- (int)numberOf:(const PDFObject *)o in:(ApxCGPDFDocument *)of {  // 0: it is not to come along
+  const PDFObject *x = ApxPDFFollow(of, o);
+  if (x->type == kCGPDFObjectTypeNull) return 0;
+  PDFDict *dict = ApxPDFDictOf(x);
+  // What is the same is one object again: a dictionary by itself, another by its place among the file's
+  NSValue *key = [NSValue valueWithPointer:dict ? (const void *)dict : (const void *)x];
+  NSNumber *known = [_numbers objectForKey:key];
+  if (known) return [known intValue];
+  const char *type = x->type == kCGPDFObjectTypeDictionary ? ApxPDFNameOf(ApxPDFGet(dict, "Type")) : NULL;
+  if (type && (!strcmp(type, "Page") || !strcmp(type, "Pages") || !strcmp(type, "Catalog"))) return 0;
+  int n = [self reserve];
+  [_numbers setObject:[NSNumber numberWithInt:n] forKey:key];
+  [_waiting addObject:[NSArray arrayWithObjects:[NSNumber numberWithInt:n], [ApxPDFPart part:x of:of], nil]];
+  return n;
+}
+static void value(Out *o, id v, int depth) {
+  if (depth > 60 || !v || v == [NSNull null]) { say(o, @"null"); return; }
+  if ([v isKindOfClass:[ApxPDFWord class]]) name(o, [((ApxPDFWord *)v)->text UTF8String]);
+  else if ([v isKindOfClass:[ApxPDFLink class]]) SAY(@"%d 0 R", ((ApxPDFLink *)v)->number);
+  else if ([v isKindOfClass:[ApxPDFPart class]]) {
+    o->from = ((ApxPDFPart *)v)->of;
+    object(o, ((ApxPDFPart *)v)->object, depth);
+  }
+  else if ([v isKindOfClass:[NSString class]]) words(o, v);
+  else if ([v isKindOfClass:[NSData class]]) bytes(o, [v bytes], [v length]);
+  else if ([v isKindOfClass:[NSNumber class]]) say(o, CFGetTypeID((CFTypeRef)v) == CFBooleanGetTypeID() ? ([v boolValue] ? @"true" : @"false") : isfinite([v doubleValue]) ? number([v doubleValue]) : @"0");
+  else if ([v isKindOfClass:[NSArray class]]) {
+    say(o, @"[");
+    for (id x in v) { value(o, x, depth + 1); say(o, @" "); }
+    say(o, @"]");
+  } else if ([v isKindOfClass:[NSDictionary class]]) {
+    say(o, @"<<");
+    for (NSString *k in v) { name(o, [k UTF8String]); say(o, @" "); value(o, [v objectForKey:k], depth + 1); say(o, @"\n"); }
+    say(o, @">>");
+  } else say(o, @"null");
+}
+- (void)set:(int)n to:(id)v {
+  Out x = {_out, _isLocked ? &_lock : NULL, n, self, nil}, *o = &x;
+  @autoreleasepool {
+    [_places setObject:[NSNumber numberWithUnsignedInteger:[_out length]] forKey:[NSNumber numberWithInt:n]];
+    SAY(@"%d 0 obj\n", n);
+    ApxPDFPart *part = [v isKindOfClass:[ApxPDFPart class]] ? v : nil;
+    PDFStream *s = part ? ApxPDFStreamOf(part->object) : NULL;
+    if (s) {
+      o->from = part->of;
+      say(o, @"<<\n");
+      entries(o, s->dict, 0, [NSSet setWithObject:@"Length"]);
+      NSData *data = ApxPDFDecrypted(s);
+      stream(o, [data bytes], [data length]);
+    } else if ([v isKindOfClass:[ApxPDFBody class]]) {
+      ApxPDFBody *b = v;
+      uLongf most = compressBound([b->data length]);
+      NSMutableData *packed = [NSMutableData dataWithLength:most];
+      compress2([packed mutableBytes], &most, [b->data bytes], [b->data length], 6);
+      say(o, @"<< /Filter /FlateDecode\n");
+      for (NSString *k in b->entries) { name(o, [k UTF8String]); say(o, @" "); value(o, [b->entries objectForKey:k], 0); say(o, @"\n"); }
+      stream(o, [packed bytes], most);
+    } else value(o, v, 0);
+    say(o, @"\nendobj\n");
+  }
+}
+- (NSData *)fileWithRoot:(int)root info:(int)info {
+  while ([_waiting count]) {
+    NSArray *first = [[[_waiting lastObject] retain] autorelease];
+    [_waiting removeLastObject];
+    [self set:[[first objectAtIndex:0] intValue] to:[first objectAtIndex:1]];
+  }
+  int encrypt = 0;
+  if (_isLocked) {
+    encrypt = [self reserve];
+    _isLocked = false;  // it says how the others are
+    [self set:encrypt to:[NSDictionary dictionaryWithObjectsAndKeys:[ApxPDFWord word:@"Standard"], @"Filter", [NSNumber numberWithInt:2], @"V", [NSNumber numberWithInt:3], @"R", [NSNumber numberWithInt:_lock.length * 8], @"Length",
+                                        [NSNumber numberWithInt:_lock.permissions], @"P", [NSData dataWithBytes:_lock.owner length:32], @"O", [NSData dataWithBytes:_lock.user length:32], @"U", nil]];
+  }
+  size_t table = [_out length];
+  Out x = {_out, NULL, 0, self, nil}, *o = &x;
+  SAY(@"xref\n0 %d\n", _next);
+  for (int n = 0; n < _next; n++) {
+    NSNumber *at = [_places objectForKey:[NSNumber numberWithInt:n]];
+    say(o, at ? [NSString stringWithFormat:@"%010lld 00000 n \n", [at longLongValue]] : @"0000000000 65535 f \n");
+  }
+  SAY(@"trailer\n<< /Size %d /Root %d 0 R ", _next, root);
+  if (info) SAY(@"/Info %d 0 R ", info);
+  if (encrypt) SAY(@"/Encrypt %d 0 R ", encrypt);
+  say(o, @"/ID [");
+  bytes(o, _digest, 16);
+  bytes(o, _digest, 16);
+  SAY(@"] >>\nstartxref\n%zu\n%%%%EOF\n", table);
+  return [[_out copy] autorelease];
+}
+@end

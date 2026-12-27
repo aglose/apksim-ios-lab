@@ -976,20 +976,24 @@ static NSData *unpredicted(NSMutableData *in, PDFDict *how) {
   free(none);
   return out;
 }
+NSData *ApxPDFDecrypted(PDFStream *s) {
+  ApxCGPDFDocument *d = s->dict->of;
+  const PDFObject *filter = ApxPDFGetEither(s->dict, "Filter", "F");
+  PDFArray *filters = ApxPDFArrayOf(filter);
+  const char *type = ApxPDFNameOf(ApxPDFGet(s->dict, "Type")), *first = ApxPDFNameOf(filters ? ApxPDFAt(filters, 0) : filter);
+  bool plain = s->isPlain || !d->isEncrypted || !d->isUnlocked || d->streamsArePlain || (first && !strcmp(first, "Crypt")) ||
+               (type && (!strcmp(type, "XRef") || (d->metadataIsPlain && !strcmp(type, "Metadata"))));
+  return plain ? [NSData dataWithBytesNoCopy:(void *)s->raw length:s->length freeWhenDone:NO] : decrypted(d, s->raw, s->length, s->number, s->generation);
+}
 NSData *ApxPDFData(PDFStream *s, CGPDFDataFormat *format) {
   if (format) *format = CGPDFDataFormatRaw;
   if (!s) return nil;
   ApxCGPDFDocument *d = s->dict->of;
   if (d->streamsIn > 2) return nil;  // one that is shared by JBIG2 pictures can say that it is such a picture itself
-  NSData *data;
+  NSData *data = ApxPDFDecrypted(s);
   const PDFObject *filter = ApxPDFGetEither(s->dict, "Filter", "F"), *how = ApxPDFGetEither(s->dict, "DecodeParms", "DP");
   PDFArray *filters = ApxPDFArrayOf(filter);
   size_t count = filters ? filters->count : filter->type == kCGPDFObjectTypeName ? 1 : 0;
-  const char *type = ApxPDFNameOf(ApxPDFGet(s->dict, "Type")), *first = filters ? ApxPDFNameOf(ApxPDFAt(filters, 0)) : ApxPDFNameOf(filter);
-  bool plain = s->isPlain || !d->isEncrypted || !d->isUnlocked || d->streamsArePlain || (first && !strcmp(first, "Crypt")) ||
-               (type && (!strcmp(type, "XRef") || (d->metadataIsPlain && !strcmp(type, "Metadata"))));
-  if (plain) data = [NSData dataWithBytesNoCopy:(void *)s->raw length:s->length freeWhenDone:NO];
-  else data = decrypted(d, s->raw, s->length, s->number, s->generation);
   for (size_t i = 0; i < count; i++) {
     const char *f = ApxPDFNameOf(filters ? ApxPDFAt(filters, i) : filter);
     PDFArray *all = ApxPDFArrayOf(how);

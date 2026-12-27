@@ -59,6 +59,7 @@ CGAffineTransform ApxPDFMatrix(const PDFObject *o);           // identity if it 
 CGRect ApxPDFRect(const PDFObject *o);                        // null if it is none
 // The bytes with their filters undone, down to a picture's own format. Autoreleased.
 NSData *ApxPDFData(PDFStream *s, CGPDFDataFormat *format);
+NSData *ApxPDFDecrypted(PDFStream *s);  // its bytes with all filters, but not encrypted. Autoreleased.
 NSData *ApxPDFFax(const uint8_t *p, size_t n, PDFDict *how, PDFDict *image);  // CGPDFFax.m
 NSData *ApxPDFFaxRows(const uint8_t *p, size_t n, int width, int height, size_t *used);  // by group 4, 1 is black; `used`: of the bytes
 NSData *ApxPDFJBIG2(const uint8_t *p, size_t n, NSData *shared, PDFDict *image);  // CGPDFJBIG2.m; `shared`: what the file has once for all pages
@@ -121,6 +122,29 @@ NSData *ApxPDFLocked(const PDFLock *l, const uint8_t *p, size_t n, int number); 
 // The file once more with what cairo has no words for: see there for what `pages` and `whole` hold.
 NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole);
 
+// A file put together from parts of others and from new objects. A new one is an NSNumber (`@YES` is a boolean), NSString (text), NSData (a
+// string's bytes), NSNull, NSArray, NSDictionary (keys without the slash), or one of these:
+@interface ApxPDFWord : NSObject { @public NSString *text; }  // a name
++ (ApxPDFWord *)word:(NSString *)text;
+@end
+@interface ApxPDFLink : NSObject { @public int number; }  // `4 0 R`
++ (ApxPDFLink *)to:(int)number;
+@end
+@interface ApxPDFPart : NSObject { @public ApxCGPDFDocument *of; const PDFObject *object; }  // of a file that is read, with all that it leads to
++ (ApxPDFPart *)part:(const PDFObject *)object of:(ApxCGPDFDocument *)of;
+@end
+@interface ApxPDFBody : NSObject { @public NSDictionary *entries; NSData *data; }  // a stream, not compressed yet
++ (ApxPDFBody *)body:(NSData *)data entries:(NSDictionary *)entries;
+@end
+@interface ApxPDFMaker : NSObject
+- (instancetype)initWithOwner:(NSString *)owner user:(NSString *)user permissions:(int)permissions;  // no `owner`: not encrypted. In ASCII.
+- (int)reserve;  // a number for an object that comes later
+- (void)set:(int)number to:(id)value;
+- (int)add:(id)value;
+- (void)page:(PDFDict *)page is:(int)number;  // where links to it lead. Those to a page that is not in the file lead nowhere.
+- (NSData *)fileWithRoot:(int)root info:(int)info;
+@end
+
 // ---- Text (CGPDFFonts.m) ----
 typedef struct { uint32_t code; int bytes; double width; CGPathRef path; PDFStream *procedure; bool isSpace; double vx, vy; } PDFGlyph;
 @interface ApxPDFFont : NSObject
@@ -136,6 +160,7 @@ typedef struct { uint32_t code; int bytes; double width; CGPathRef path; PDFStre
 
 // ---- Pages (CGPDFDraw.m) ----
 void ApxPDFDraw(CGContextRef c, ApxCGPDFPage *page);
+void ApxPDFDrawWhole(CGContextRef c, ApxCGPDFPage *page);  // not cut at the crop box
 // An appearance (a form) into a rectangle, as an annotation is drawn.
 void ApxPDFDrawForm(CGContextRef c, ApxCGPDFDocument *d, PDFStream *form, CGRect into);
 // Each character that the page shows, with its box and the direction it is written in.
