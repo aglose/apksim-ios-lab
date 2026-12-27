@@ -4,7 +4,6 @@ import time
 GAPS = {
     "SwiftUI onPencilSqueeze: there is no Apple Pencil",
     "SwiftUI onPencilDoubleTap: there is no Apple Pencil",
-    "SwiftUI the ticks of a Slider",
     "SwiftUI writingToolsBehavior(.complete): there are no Writing Tools",
     "SwiftUI View.textInputSuggestions",
     "SwiftUI the glass of a button: a flat plate",
@@ -153,6 +152,17 @@ def search(app):
 def controls(app):
     page(app, "Controls")
     app.shot("controls")
+    app.wait_text("now")
+    app.wait_text("middle")
+    left, right = (app.wait_text(t).rect for t in ("left", "right"))
+    app.expect(left[2] < right[0], f"step labels out of order: {left}, {right}")
+    a, b, c, d = rect(app, "bare")
+
+    def red_at(fraction):
+        x = a + fraction * (c - a)
+        return any(r > 200 and g < 100 and blue < 100 for r, g, blue in app.region(x - 2, b, x + 2, d))
+
+    app.expect(not red_at(0.1) and red_at(0.4) and not red_at(0.6), "track should fill from 0.25 to 0.5")
     x1, y1, x2, y2 = rect(app, "bounded")
     app.tap(x2 - 3, (y1 + y2) // 2)
     y = (y1 + y2) // 2
@@ -161,10 +171,12 @@ def controls(app):
         app.cmd(f"touch move {(x1 + x2) // 2 + (x2 - x1) // 2 * k // 8} {y}")
     app.cmd(f"touch up {x2} {y}")
     app.wait_text("value 0.75")
+    app.settle()
+    app.expect(red_at(0.6), "track did not follow the new value")
     app.wait_text("pencil")
     app.tap_text("press")
     app.settle()
-    for line in ("onPencilSqueeze: there is no Apple Pencil", "the ticks of a Slider", "there are no Writing Tools"):
+    for line in ("onPencilSqueeze: there is no Apple Pencil", "there are no Writing Tools"):
         app.expect(sum(line in s for s in app.log) == 1, f"said once: {line}")
 
 

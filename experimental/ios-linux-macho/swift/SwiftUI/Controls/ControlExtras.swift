@@ -186,7 +186,6 @@ extension EnvironmentValues { public var fontResolutionContext: Font.Context { F
 
 // MARK: Ticks of a slider
 
-/// UNDOCUMENTED: it has no marks here; what they say is told once in the log.
 public struct SliderTick<V: BinaryFloatingPoint>: Identifiable, Comparable, SliderTickContent {
   public struct ID: Hashable { let value: V }
   public typealias Value = V
@@ -242,20 +241,66 @@ extension _ConditionalContent: SliderTickContent where TrueContent: SliderTickCo
   public static func buildEither<T: SliderTickContent, F: SliderTickContent>(first: T) -> _ConditionalContent<T, F> where V == T.Value, T.Body == F.Body { _ConditionalContent(storage: .trueContent(first)) }
   public static func buildEither<T: SliderTickContent, F: SliderTickContent>(second: F) -> _ConditionalContent<T, F> where V == T.Value, T.Body == F.Body { _ConditionalContent(storage: .falseContent(second)) }
 }
+/// UNDOCUMENTED: the current label above the thumb, ticks with their labels below.
+struct _ApxSliderDetails {
+  let neutral: Double?, current: AnyView?, marks: [(position: CGFloat, label: AnyView?)]
+  init<V: BinaryFloatingPoint>(_ bounds: ClosedRange<V>, _ start: V?, _ label: some View, _ ticks: [(Double, AnyView?)]) {
+    let low = Double(bounds.lowerBound), high = Double(bounds.upperBound)
+    func fraction(_ v: Double) -> Double { high > low ? min(1, max(0, (v - low) / (high - low))) : 0 }
+    neutral = start.map { fraction(Double($0)) }
+    current = label is EmptyView ? nil : AnyView(label)
+    marks = ticks.compactMap { v, label in v >= low && v <= high ? (CGFloat(fraction(v)), label) : nil }
+  }
+  @MainActor var ticks: some View {
+    _ApxSliderTickLayout(positions: marks.map { $0.position }) {
+      ForEach(0..<marks.count, id: \.self) { i in
+        VStack(spacing: 2) {
+          Rectangle().fill(Color.secondary).frame(width: 1, height: 5)
+          if let label = marks[i].label { label.font(.caption2) }
+        }
+      }
+    }
+    .allowsHitTesting(false)
+  }
+}
+private struct _ApxSliderTickLayout: Layout {
+  let positions: [CGFloat]
+  func sizeThatFits(proposal p: ProposedViewSize, subviews s: Subviews, cache: inout ()) -> CGSize {
+    CGSize(width: p.width ?? 100, height: s.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+  }
+  func placeSubviews(in b: CGRect, proposal p: ProposedViewSize, subviews s: Subviews, cache: inout ()) {
+    for (v, f) in zip(s, positions) {
+      let half = min(b.width, v.sizeThatFits(.unspecified).width) / 2
+      let x = max(half, min(b.width - half, b.width * f))
+      v.place(at: CGPoint(x: b.minX + x, y: b.minY), anchor: .top, proposal: .unspecified)
+    }
+  }
+}
 private func within<V: BinaryFloatingPoint>(_ b: Binding<V>, _ r: ClosedRange<V>?) -> Binding<V> { r.map { r in Binding(get: { b.wrappedValue }, set: { b.wrappedValue = min(max($0, r.lowerBound), r.upperBound) }) } ?? b }
 extension Slider {
-  /// UNDOCUMENTED here: the track is filled from its beginning, not from the neutral value, and the current value's label is not shown.
+  @_disfavoredOverload nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, neutralValue: V? = nil, enabledBounds: ClosedRange<V>? = nil, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
+      @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() }, @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() }, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint {
+    self.init(within(value, enabledBounds), bounds, nil, label(), minimumValueLabel(), maximumValueLabel(), onEditingChanged,
+              details: _ApxSliderDetails(bounds, neutralValue, currentValueLabel(), []))
+  }
   @_disfavoredOverload nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, neutralValue: V? = nil, enabledBounds: ClosedRange<V>? = nil, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
       @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() }, @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() }, @SliderTickBuilder<V> ticks: () -> some SliderTickContent, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint {
-    if neutralValue != nil { _apxGap("the neutral value of a Slider") }
-    if !ticks().body.isEmpty { _apxGap("the ticks of a Slider") }
-    self.init(value: within(value, enabledBounds), in: bounds, label: label, minimumValueLabel: minimumValueLabel, maximumValueLabel: maximumValueLabel, onEditingChanged: onEditingChanged)
+    let marks = ticks().body.map { (Double($0.value), $0.label) }
+    self.init(within(value, enabledBounds), bounds, nil, label(), minimumValueLabel(), maximumValueLabel(), onEditingChanged,
+              details: _ApxSliderDetails(bounds, neutralValue, currentValueLabel(), marks))
   }
   @_disfavoredOverload nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, neutralValue: V? = nil, enabledBounds: ClosedRange<V>? = nil, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
       @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() }, @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() }, tick: (V) -> SliderTick<V>? = { _ in nil }, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint {
-    if neutralValue != nil { _apxGap("the neutral value of a Slider") }
-    if tick(bounds.lowerBound) != nil { _apxGap("the ticks of a Slider") }
-    self.init(value: within(value, enabledBounds), in: bounds, step: step, label: label, minimumValueLabel: minimumValueLabel, maximumValueLabel: maximumValueLabel, onEditingChanged: onEditingChanged)
+    var marks: [(Double, AnyView?)] = []
+    if step > 0 {
+      // Bound the work for tiny increments, including steps too small to advance V.
+      for (i, v) in stride(from: bounds.lowerBound, through: bounds.upperBound, by: step).enumerated() {
+        if i == 4096 { _apxGap("more than 4096 Slider steps for ticks"); break }
+        if let mark = tick(v) { marks.append((Double(mark.value), mark.label)) }
+      }
+    }
+    self.init(within(value, enabledBounds), bounds, Double(step), label(), minimumValueLabel(), maximumValueLabel(), onEditingChanged,
+              details: _ApxSliderDetails(bounds, neutralValue, currentValueLabel(), marks))
   }
 }
 #endif

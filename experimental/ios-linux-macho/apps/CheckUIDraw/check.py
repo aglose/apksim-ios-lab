@@ -91,6 +91,8 @@ def check(app):
         "symbols": {(20, 20): R, mid: W, (60, 20): R},
         "words": {(-20, 20): lambda c: True},
         "filter": {mid: lambda c: 100 < c[1] < 210, (20, 20): red},
+        "threshold": {(10, 20): W, (30, 20): W, (50, 20): G, (70, 20): W},
+        "alpha tint": {(20, 10): (255, 157, 152), (60, 10): (255, 206, 203), (20, 30): W},
         "layer": {(20, 20): light, (60, 20): W},
         "upside": {(20, 10): R, (60, 10): B, (20, 30): B},
         "drawn image": {(20, 20): W, (60, 20): R},

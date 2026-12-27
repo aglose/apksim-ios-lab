@@ -165,7 +165,7 @@ final class _ApxCanvasWorld {
   public struct Filter {
     enum Kind {
       case project(ProjectionTransform), shadow(Color, CGFloat, CGFloat, CGFloat, BlendMode, ShadowOptions), blur(CGFloat), matrix((EnvironmentValues) -> _ApxColorMatrix)
-      case threshold(Double, Double, Color)
+      case threshold(Double, Double, Color), alphaMultiply(Color)
     }
     var kind: Kind
     public static func projectionTransform(_ matrix: ProjectionTransform) -> Filter { Filter(kind: .project(matrix)) }
@@ -183,6 +183,7 @@ final class _ApxCanvasWorld {
     public static var luminanceToAlpha: Filter { Filter(kind: .matrix { _ in .luminance }) }
     public static func blur(radius: CGFloat, options: BlurOptions = BlurOptions()) -> Filter { Filter(kind: .blur(radius)) }
     public static func alphaThreshold(min: Double, max: Double = 1, color: Color = Color.black) -> Filter { Filter(kind: .threshold(min, max, color)) }
+    public static func alphaMultiply(_ color: Color) -> Filter { Filter(kind: .alphaMultiply(color)) }
   }
 
   public struct Shading {
@@ -391,7 +392,29 @@ extension _ApxGraphics {
     }
     c.restoreGState()
   }
-  /// By way of a layer, whose filters the renderer knows.
+  /// Each source alpha selects one premultiplied RGBA pixel. Work at the image's
+  /// resolution so a filter following a blur sees the intermediate alpha values.
+  private func tinted(_ image: CGImage, _ color: Color, coverage: (Double) -> Double) -> CGImage {
+    let rgba = color.box.kind.fill(environment).uiColor.resolvedColor(with: world.traits).rgba
+    func unit(_ v: Double) -> Double { v.isFinite ? min(max(v, 0), 1) : 0 }
+    var table = [UInt32]()
+    for i in 0...255 {
+      let alpha = coverage(Double(i) / 255) * unit(rgba[3]) * 255
+      func channel(_ index: Int) -> UInt32 { UInt32((unit(rgba[index]) * alpha).rounded()) }
+      let pixel = channel(0) | (channel(1) << 8) | (channel(2) << 16) | (UInt32(alpha.rounded()) << 24)
+      table.append(pixel.littleEndian)
+    }
+    let w = image.width, h = image.height
+    var pixels = [UInt32](repeating: 0, count: w * h)
+    return pixels.withUnsafeMutableBufferPointer { buffer in
+      let c = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+      for p in buffer.indices { buffer[p] = table[Int(UInt32(littleEndian: buffer[p]) >> 24)] }
+      return c.makeImage()!
+    }
+  }
+  /// By way of a layer, whose filters the renderer knows, or the source alpha alone.
   private func filtered(_ i: CGImage, _ f: GraphicsContext.Filter) -> CGImage {
     let l = CALayer(), all = CALayer()
     all.frame = bounds; l.frame = bounds; l.contents = i; all.addSublayer(l)
@@ -408,7 +431,8 @@ extension _ApxGraphics {
       l.filters = [_ApxColorMatrix(m: [0, 0, 0, 0, k[0], 0, 0, 0, 0, k[1], 0, 0, 0, 0, k[2], 0, 0, 0, k[3], 0]).filter, [1, Double(r)] as [NSNumber]]
       l.frame = bounds.offsetBy(dx: x, dy: y)
       under = !o.contains(.shadowAbove); only = o.contains(.shadowOnly)
-    case .threshold: _apxGap("GraphicsContext.Filter.alphaThreshold")
+    case .threshold(let low, let high, let color): return tinted(i, color) { $0 >= low && $0 <= high ? 1 : 0 }
+    case .alphaMultiply(let color): return tinted(i, color) { $0 }
     }
     if case .shadow = f.kind, !only {
       let own = CALayer()
