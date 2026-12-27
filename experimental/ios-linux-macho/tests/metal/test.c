@@ -442,10 +442,20 @@ static void more_of_the_language(MtLibrary *l) {
   int n = apxm_functions(l, &all);
   for (int k = 0; k < n; k++) if (all[k].stage == 3) {
     float *out = shared(4 * 4 * 128);
-    uint32_t *in = shared(16);
-    in[0] = 7, in[1] = 3, in[2] = 0xfffffff0;
+    bool packed = !strcmp(all[k].name, "packedRecords");
+    uint32_t *in = shared(packed ? 4 * 7 : 16);
+    uint8_t *bytes = (uint8_t *)in;
+    if (packed) {
+      for (int i = 0; i < 4 * 7; i++) bytes[i] = (uint8_t)(100 + i);
+    } else {
+      in[0] = 7, in[1] = 3, in[2] = 0xfffffff0;
+    }
     GxProgram *p = program(l, all[k].name);
     run_kernel(p, (void *[]){out, in}, 2, 4, 4);
+    if (packed) {
+      for (int i = 0; i < 4 * 7; i++)
+        check(bytes[i] == ((100 + i) ^ (1 << (i % 7))), "packed record byte %d: got %u", i, (unsigned)bytes[i]);
+    }
     for (int t = 0; t < 4; t++) for (int q = 0; q < 64; q++) { float got = out[t * 128 + q * 2], want = out[t * 128 + q * 2 + 1]; check(near_(got, want, 1e-3 + fabs(want) * 1e-5), "%s, thread %d, number %d: %g, not %g", all[k].name, t, q, got, want); }
     apxg_forget(p); apxg_program_free(p);
     unshared(out); unshared(in);

@@ -171,6 +171,8 @@ that does not begin at 0, textures shared with other processes, Metal 4.
 - `tests/metal/run.sh`: the engine on this machine, a few seconds (`SANITIZE=1` for the address and undefined behaviour checks, `ROUNDS=20000` for
   more damaged files). `safe.c` has what files, texts and programs that are wrong must not do, `fuzz.c` changes compiled libraries and texts at random places and runs what is still
   accepted (with `SANITIZE=1`, 600 rounds; `FUZZ=1 FUZZ_SEED=n` does the round n again).
+  The Linux CI job `hostile-files` runs the default suite, including a byte comparison after a shader
+  reads and writes four consecutive seven-byte packed records in device memory.
 - With `XCODE_FIXTURES` set to a folder of packages that Xcode made, `tests/metal/run.sh` uses Python's zipfile to extract the libraries
   and fails when it finds none. It runs their compiled functions: every library of the Shader... apps, for two systems each and those of ShaderOld11 for iOS 11 to 14, against what `gpu_msl.c` makes of the same text, on the same random numbers and pictures, with several values of the function constants: results, memory, pictures,
   discarded pixels and reflection have to be the same. Effects are compared with sums in C. Then hundreds of damaged copies. It says so when there are none.

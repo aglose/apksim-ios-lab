@@ -36,12 +36,14 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libssl-dev
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libssl-dev clang-18
       - run: python3 experimental/ios-linux-macho/tests/loader.py 20000
       - run: python3 experimental/ios-linux-macho/tests/resources.py 5000
       - run: python3 experimental/ios-linux-macho/tests/websocket.py
       - run: python3 experimental/ios-linux-macho/tests/bonjour.py
       - run: python3 experimental/ios-linux-macho/tests/barcodes.py
+      - name: Check the software Metal compiler and renderer
+        run: experimental/ios-linux-macho/tests/metal/run.sh
 
   # The plugin with Mesa (experimental/ios-linux-macho/PLUGINS.md), which `plugins` draws with. The image has nothing of it.
   plugin-opengl:

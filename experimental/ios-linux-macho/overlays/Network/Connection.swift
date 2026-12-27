@@ -641,16 +641,38 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     }
     // Keep the context alive until its final fragment. The identifier is a label, not a unique key.
     private var fragments: [ObjectIdentifier: (ContentContext, Data)] = [:]
+    // Reject the whole message, including a tail sent after the error. A caller may abandon
+    // a rejected context without ever finishing it, so don't retain it or its payload.
+    private struct RejectedDatagram {
+        weak var context: ContentContext?
+        let error: NWError
+    }
+    private var rejected: [ObjectIdentifier: RejectedDatagram] = [:]
+    private var nextSweep = 64
     private func sendDatagram(_ content: Data?, context: ContentContext, complete: Bool, completion: SendCompletion) {
         let key = ObjectIdentifier(context)
+        if let failure = rejected[key], failure.context === context {
+            if complete { rejected.removeValue(forKey: key) }
+            return sent(completion, failure.error)
+        }
         var partial = fragments.removeValue(forKey: key)?.1
         let limit = currentPath == nil ? 65527 : maximumDatagramSize
-        guard (content?.count ?? 0) <= limit - (partial?.count ?? 0) else { return sent(completion, .posix(.EMSGSIZE)) }
+        let oversized = (content?.count ?? 0) > limit - (partial?.count ?? 0)
+        if oversized || (!complete && fragments.count >= 64) {
+            let error = NWError.posix(oversized ? .EMSGSIZE : .ENOBUFS)
+            if !complete {
+                if rejected.count >= nextSweep {
+                    rejected = rejected.filter { $0.value.context != nil }
+                    nextSweep = max(64, rejected.count * 2)
+                }
+                rejected[key] = RejectedDatagram(context: context, error: error)
+            }
+            return sent(completion, error)
+        }
         if let content { partial?.append(content) }
         let data = partial ?? content ?? Data()
         if !complete {
             // UNDOCUMENTED: acknowledge on buffering, so the sender can supply the rest from its callback.
-            guard fragments.count < 64 else { return sent(completion, .posix(.ENOBUFS)) }
             fragments[key] = (context, data)
             return sent(completion, nil)
         }
@@ -833,6 +855,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private func finish(_ error: NWError) {
         terminal = error
         fragments.removeAll()
+        rejected.removeAll()
         datagrams?.inbox.connection = nil
         completeRequests()
         if fd >= 0 && !parameters.datagram { counters.value.sampleTCP(fd) }

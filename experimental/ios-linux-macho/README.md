@@ -257,6 +257,8 @@ The Objective-C checks need no Swift libraries.
   exchange messages. The runner keeps up to 256 peers per port and queues up to 64 datagrams or 256 KiB per peer,
   dropping new packets on overflow. To send one datagram in pieces, reuse the same content context and set
   `isComplete` on the last piece. The runner buffers up to 64 unfinished messages per connection.
+  If a piece exceeds the size or message limit, the remaining pieces return the same error through
+  the final piece. The next message can reuse that context.
   The runner holds a connection while operations are outstanding and through the state callback. The lifetime of
   an idle connection is up to the caller. CheckSockets exercises batched sends, discontiguous receives, finite listener limits
   and a custom framer over TCP. One framer can run above a stream, including a TLS client. It can defer readiness, schedule a

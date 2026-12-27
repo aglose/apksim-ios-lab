@@ -105,7 +105,7 @@ fragment float4 darker(In in [[stage_in]], float4 before [[color(0)]]) { return 
 
 typedef struct { uchar tag; uint value; ushort end; } __attribute__((packed)) Compact;
 struct __attribute__((packed)) Header { ushort version; Compact record; };
-kernel void packedRecords(device float *results [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+kernel void packedRecords(device float *results [[buffer(0)]], device Compact *records [[buffer(1)]], uint i [[thread_position_in_grid]]) {
     device float *o = results + i * 128;
     int n = 0;
     PAIR(sizeof(Compact), 7);
@@ -113,4 +113,8 @@ kernel void packedRecords(device float *results [[buffer(0)]], uint i [[thread_p
     Header h = {1, {2, 3, 4}};
     PAIR(h.record.value, 3);
     PAIR(h.record.end, 4);
+    // The host checks every byte, including unaligned members and the stride between records.
+    records[i].tag ^= 0x01;
+    records[i].value ^= 0x10080402u;
+    records[i].end ^= 0x4020;
 }

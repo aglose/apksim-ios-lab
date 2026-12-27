@@ -558,6 +558,24 @@ func datagramListener(_ host: NWEndpoint.Host) async throws {
   expect(await send(a, oversized, .defaultMessage, complete: true), .posix(.EMSGSIZE), "reject oversized datagram")
   expect(await send(a, large, .defaultMessage, complete: true), nil, "send after oversized datagram")
   await read(first, large)
+  let rejected = a.startDataTransferReport()
+  expect(await send(a, large, left, complete: false), nil, "start multipart datagram")
+  expect(await send(a, large, left, complete: false), .posix(.EMSGSIZE), "reject combined size")
+  expect(await send(a, Data([1]), left, complete: false), .posix(.EMSGSIZE), "reject intermediate piece")
+  expect(await send(a, Data([2]), left, complete: true), .posix(.EMSGSIZE), "discard final piece")
+  expect(await collect(rejected).aggregatePathReport.sentIPPacketCount, 0, "no truncated packet sent")
+  expect(await send(a, Data([3]), left, complete: true), nil, "reuse context after failed message")
+  await read(first, Data([3]))
+  let slots = (0..<64).map { _ in NWConnection.ContentContext(identifier: "same label") }
+  for slot in slots {
+    expect(await send(a, Data([4]), slot, complete: false), nil, "reserve a message slot")
+  }
+  expect(await send(a, Data([5]), right, complete: false), .posix(.ENOBUFS), "no free slots")
+  expect(await send(a, nil, slots[0], complete: true), nil, "free one slot")
+  await read(first, Data([4]))
+  expect(await send(a, Data([6]), right, complete: true), .posix(.ENOBUFS), "reject tail even with space")
+  expect(await send(a, Data([7]), right, complete: true), nil, "reuse after slot rejection")
+  await read(first, Data([7]))
   let (cancelled, sink) = AsyncStream<NWError?>.makeStream()
   var pending = cancelled.makeAsyncIterator()
   first.receiveMessage { _, _, _, error in sink.yield(error) }
