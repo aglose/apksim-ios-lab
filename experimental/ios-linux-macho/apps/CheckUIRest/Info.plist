@@ -16,6 +16,7 @@
     <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>shelf</string></array></dict>
   </dict></array>
+  <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
   <key>UILaunchScreen</key><dict/>
 </dict>
 </plist>

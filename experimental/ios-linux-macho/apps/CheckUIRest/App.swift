@@ -1,5 +1,5 @@
 // What came to SwiftUI late or was left for last: an editor of an AttributedString, an exporter of items, events of all fingers, elements that
-// nobody sees, and documents that are stores of SwiftData.
+// nobody sees, and documents that are stores of SwiftData. Drags, work in the background and hosted scenes are in Sessions.swift.
 import AppIntents
 import AuthenticationServices
 import CoreTransferable
@@ -9,13 +9,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main enum Start {
-  /// A DocumentGroup is the first scene of its app, so it is a launch of its own.
+  /// A DocumentGroup is the first scene of its app, so it is a launch of its own; and so is a scene that its delegate brings.
   static func main() {
     switch UserDefaults.standard.string(forKey: "documents") {
     case "edit": Shelves.main()
     case "view": Viewer.main()
     case "view new": NewViewer.main()
     case "edit new": NewShelves.main()
+    case "hosted": Hosted.main()
     default: Pages.main()
     }
   }
@@ -26,8 +27,11 @@ struct Pages: App {
       TabView {
         Tab("Editor", systemImage: "pencil") { EditorPage() }
         Tab("Other", systemImage: "star") { OtherPage() }
+        Tab("Drags", systemImage: "leaf") { DragsPage() }
+        Tab("Work", systemImage: "house") { WorkPage() }
       }
     }
+    .works()
   }
 }
 

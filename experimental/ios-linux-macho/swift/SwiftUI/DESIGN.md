@@ -263,17 +263,31 @@ attributes that are chosen, or those of the letter before it. `AttributedTextSel
 work. UNDOCUMENTED: that a definition counts for what the editor shows and writes with the next letter; the rest of the app's text it leaves alone until then. Text that is pasted is plain,
 several ranges are shown as one, and no menu has bold and italic. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
 
-Still missing of them: `DragConfiguration`, `DragSession`, `DropSession`,
-`AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
-MapKit, StoreKit, Translation, Image Playground).
+Drags have sessions (`Motion/DragTypes.swift`, `Motion/DragCourse.swift`): `dragConfiguration`, `dropConfiguration`, `onDragSessionUpdated`, `onDropSessionUpdated`, the
+`dropDestination(for:isEnabled:action:)` that gets the session, and containers (`dragContainer`, `dragContainerSelection`, `draggable(containerItemID:)` and the other forms for items with an id).
+A modifier around a source or a destination is a node that is only structure (`_ApxMarkNode`); the course of a drag looks for the nearest ones when it begins, or comes over a destination.
+The course knows nothing of the kit, so `tests/native/Drags.swift` runs it with a finger that is a call; the long press and the item providers are in `Motion/Drops.swift`. UNDOCUMENTED: what is
+chosen without a `dropConfiguration` (a copy), and that a listener around another source or destination hears of that one only. Not there: drags to and from other apps (`OperationsOutsideApp` is
+kept, not asked), previews (a gap), reordering (iOS 27), and what is a Mac's (`alias`, `delete`, formations of previews).
+
+`UIHostingSceneDelegate` (`Bridge/HostingScene.swift`) brings a scene as a delegate of UIKit's: `_ApxSceneDelegate` makes the app's class, runs its `rootScene` in a tree as an app's own, and hands
+the calls on. That works where an app of SwiftUI names the class, by its `UIApplicationDelegateAdaptor` or in Info.plist. An app that UIKit runs needs UIKit to ask `apx_hosting_scene_delegate`
+which class to make, which it does not do yet. The initializers of `UISceneSessionActivationRequest` answer nil for a window that the scene does not have; activating one fails, as there is one scene.
+
+Still missing of them: `AssistiveAccess`, `levelOfDetail` (it and its type are WidgetKit's, so they belong into `overlays/WidgetKit` beside `widgetFamily`), the launch scene of documents, and the
+modifiers that other frameworks bring (WebKit's `WebView`, MapKit, StoreKit, Translation, Image Playground).
 
 Older: `fileExporter` for `Transferable` items (`Navigation/ItemExport.swift`), `accessibilityChildren` (their elements are in the tree where they stand, unseen, for `nodes` and
 `tap-text`), and `DocumentGroup` for SwiftData models (`App/ModelDocuments.swift` and `overlays/_SwiftData_SwiftUI/Documents.swift`): each document is a store in the format of our
 SwiftData, saved as its context saves and when it is closed (its page only being covered by another is no end). One of
 `DocumentGroup(viewing:)` is never written, also when a migration plan brings it to a newer schema. A document of a phone cannot be opened, there is no undo, and no package with other files.
 
-Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nobody here would ask for it),
-`openDocument` and `newDocument` (for a Mac).
+`Scene.backgroundTask` (`App/BackgroundTasks.swift`) keeps its action in the scene's tree, and runs all whose task matches, off the main thread, until they return or their time is up. Nothing
+wakes an app here by itself: `BGTaskScheduler` runs nothing. Who wants the work done calls `apx_command_background` (C, a line in and a line out, as `apx_command_intent`): `refresh NAME [SECONDS]`,
+`processing NAME [SECONDS]`, `urlsession NAME [SECONDS]`, and `result` (`none`, `running`, `done`, `expired`). UNDOCUMENTED: the 30 s without a number. UIKit's
+`application(_:handleEventsForBackgroundURLSession:completionHandler:)` runs those for `urlSession` too, before the app's own delegate is asked. The tasks of a watch are not there.
+
+Older and missing: `accessibilityZoomAction` (a gap: nobody here would ask for it), `openDocument` and `newDocument` (for a Mac).
 
 **What is for documents, keys and assistive technology** has no counterpart in the kit here, or nobody who asks for it:
 
@@ -300,7 +314,7 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 | AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; in 2.3 the Browse page shows search and category headings offline. Its tab item decodes without an image and the icon is missing |
 | Agora | stays up; its page comes from a scheme of its own into a `WKWebView`, and there is no engine. That its storyboard's class was not found is over (`NSClassFromString` finds classes that nothing has used) |
 | Delta (UIKit, SwiftUI) | with `--plugin opengl` its sheet of news, its empty library and its settings. In 2.0.1 the footer now centers across the full width after scrolling. No game was tried. Without the plugin it ends in a trap of its own code, after it was told that there is no OpenGL ES |
-| Clip | 1.0 with the video plugin shows its empty list and the notification prompt. After allowing notifications, a local clipboard change brings up its banner. Saving through the notification content extension is still missing. |
+| Clip | 1.0 with the video plugin shows its empty list and the notification prompt. After allowing notifications, a local clipboard change brings up its banner; swiping down runs its `ClipboardReader.appex` notification content extension, saves the clipping to Core Data, and shows it in the main list. |
 | klit (Flutter) | its pages, tabs, search field and typing work, without content as the container has no network; a frame takes half a second to two and a half under emulation |
 | RetroArch | 1.22.2 with the video and OpenGL plugins reaches its main menu through Vulkan and the software Metal renderer. The runner needs room to unpack both the app and its assets (tested with a 2130 MiB temporary filesystem). The local network prompt can be dismissed. No game was run. |
 

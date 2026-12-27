@@ -150,6 +150,71 @@ public final class _ApxTestScroller: _ApxLeaf<_ApxView>, _ApxScroller {
   }
 }
 
+// MARK: Dragging: a finger that is a call, and items that are strings, as nothing here is Transferable
+
+typealias _ApxDragView = _ApxView
+final class _ApxDragHand {
+  var isEnabled = true, course: _ApxDragCourse?
+  init(_ w: _ApxDragWrapper) {}
+  func stop() { if let c = course { course = nil; _apxOnMain { c.cancel() } } }
+}
+extension _ApxDropWrapper {
+  func local(_ p: CGPoint) -> CGPoint { let r = frameInWindow ?? .zero; return CGPoint(x: p.x - r.minX, y: p.y - r.minY) }
+  var room: CGSize { frameInWindow?.size ?? .zero }
+  func isUnder(_ p: CGPoint, _ source: _ApxDragWrapper) -> Bool { source.isAlive && isAlive && source.context.host === context.host && frameInWindow?.contains(p) == true }
+  func isInside(_ o: _ApxDropWrapper) -> Bool {
+    var n = above
+    while let x = n { if x === o { return true }; n = x.above }
+    return false
+  }
+}
+/// Takes the innermost source around a text, in the middle of the text.
+public final class _ApxTestDrag {
+  private let window: _ApxTestWindow, hand: _ApxDragHand, course: _ApxDragCourse
+  private var at: CGPoint
+  /// nil: nothing there can be dragged.
+  public init?(_ w: _ApxTestWindow, _ text: String) {
+    var found: _ApxDragWrapper?
+    w.host.visit { n in if let d = n as? _ApxDragWrapper, w.words(d.ui).contains(text) { found = d } }
+    guard let found, let h = found.hand, h.isEnabled, let p = w.middle(of: text), let c = _ApxDragCourse(found, at: p) else { return nil }
+    window = w; hand = h; course = c; at = p
+    h.course = c
+    c.move(to: p); w.turn()
+  }
+  public func move(to p: CGPoint) { at = p; course.move(to: p); window.turn() }
+  public func move(to text: String) { guard let p = window.middle(of: text) else { fatalError("no text \(text) in \(window.texts)") }; move(to: p) }
+  public func drop() { hand.course = nil; course.drop(at: at); window.turn() }
+  public func cancel() { hand.course = nil; course.cancel(); window.turn() }
+}
+extension _ApxTestWindow {
+  public func middle(of text: String) -> CGPoint? {
+    func go(_ v: _ApxView, _ x: CGFloat, _ y: CGFloat) -> CGPoint? {
+      let x = x + v.frame.origin.x, y = y + v.frame.origin.y
+      if v.text == text { return CGPoint(x: x + v.frame.width / 2, y: y + v.frame.height / 2) }
+      for c in v.subviews { if let p = go(c, x, y) { return p } }
+      return nil
+    }
+    return go(v, 0, 0)
+  }
+}
+extension View {
+  nonisolated public func _apxTestDraggable<ID: Hashable>(_ item: String, id: ID, inContainer: Bool = false, _ space: Namespace.ID? = nil) -> some View {
+    modifier(_ApxDragModifier(_ApxDragOffer(item: { _ApxDragged(value: item, id: AnyHashable(id)) }, asksContainer: inContainer, space: space)))
+  }
+  nonisolated public func _apxTestContainer<ID: Hashable>(_ type: ID.Type, in space: Namespace.ID? = nil, _ items: @escaping ([ID]) -> [(String, ID)]) -> some View {
+    modifier(_ApxMark(mark: _ApxDragContainer(space: space, takes: { $0.base is ID }, items: { ids in items(ids.compactMap { $0.base as? ID }).map { _ApxDragged(value: $0.0, id: AnyHashable($0.1)) } })))
+  }
+  /// `later`: the items take a turn of the main loop to come.
+  nonisolated public func _apxTestDestination(isEnabled: Bool = true, later: Bool = false, _ action: @escaping ([String], DropSession) -> Bool) -> some View {
+    modifier(_ApxDropModifier(drop: _ApxDrop(accepts: { i in i.contains { $0.value is String } }, perform: { i, s, done in
+      let all = i.compactMap { $0.value as? String }
+      if later { _apxOnMain { _ = action(all, s); done() }; return true }
+      let ok = action(all, s)
+      done(); return ok
+    }), isEnabled: isEnabled))
+  }
+}
+
 func _apxIsMain() -> Bool { Thread.isMainThread }
 nonisolated(unsafe) private var queued: [() -> Void] = []
 /// What another thread asked the main one for: `turn` runs it.

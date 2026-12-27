@@ -1,8 +1,9 @@
-"""An editor of an AttributedString, exports of items, events of all fingers, elements that nobody sees, documents that are SwiftData stores."""
+"""An editor of an AttributedString, exports of items, events of all fingers, elements that nobody sees, sessions of drags, work in the background, a
+scene that its delegate brings, documents that are SwiftData stores."""
 import re
 import time
 
-SECONDS = 240
+SECONDS = 300
 GAPS = {"AuthenticationServices: passkeys above the keyboard",
         "UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
 ARGS = ["--biometrics", "auto"]
@@ -12,6 +13,9 @@ def check(app):
     snippets(app)
     editor(app)
     others(app)
+    drags(app)
+    work(app)
+    hosted(app)
     documents(app)
 
 
@@ -191,7 +195,99 @@ def others(app):
     app.wait_text("signed in true 7, then cancelled")
 
 
+def drags(app):
+    def middle(text):
+        a, b, c, d = app.wait_text(text).rect
+        return int((a + c) / 2), int((b + d) / 2)
+
+    def lift(text):
+        app.settle()
+        x, y = middle(text)
+        app.cmd(f"touch down {x} {y}")
+        time.sleep(0.8)
+
+    app.tap_text("Drags")
+    app.wait_text("no drag")
+    # One of those that are selected takes them all with it, and a move takes them out of the list
+    lift("apple")
+    app.wait_text("initial active: apple+plum")
+    x, y = middle("drop here")
+    app.cmd(f"touch move {x} {y}")
+    app.wait_text("active 2 [copy, move] in 300x100 true")
+    app.settle()
+    app.shot("drag-session")
+    app.cmd(f"touch up {x} {y}")
+    app.wait_text("basket apple plum")
+    app.wait_text("initial active ending(move) ended(move) dataTransferCompleted: apple+plum")
+    app.wait_text("dataTransferCompleted 2 [copy, move] in 300x100 true")
+    app.no_text("apple")
+    app.no_text("plum")
+    # One that is not selected goes alone. Away from the destination nothing is dropped
+    lift("pear")
+    app.wait_text("initial active: pear")
+    x, y = middle("drop here")
+    app.cmd(f"touch move {x} {y}")
+    app.wait_text("active 1 [copy, move] in 300x100 true")
+    x, y = middle("no fruit")  # a destination that is switched off
+    app.cmd(f"touch move {x} {y}")
+    app.wait_text(re.compile("^exiting 1 "))
+    app.cmd(f"touch up {x} {y}")
+    app.wait_text("initial active ending(cancel) ended(cancel): pear")
+    app.wait_text("basket apple plum")
+    # An item that is in no container, whose source lets nobody move it
+    lift("crate")
+    x, y = middle("drop here")
+    app.cmd(f"touch move {x} {y}")
+    app.wait_text("active 1 [copy] in 300x100 true")
+    app.cmd(f"touch up {x} {y}")
+    app.wait_text("basket apple plum crate")
+    app.wait_text("initial active ending(copy) ended(copy) dataTransferCompleted: crate")
+    app.wait_text("crate")
+
+
+def work(app):
+    app.tap_text("Work")
+    app.tap_text("Result")
+    app.wait_text("result none")
+    app.tap_text("Refresh")
+    app.wait_text("started")
+    app.wait_text("did, news")
+    app.tap_text("Result")
+    app.wait_text("result done")
+    app.tap_text("Unknown")
+    app.wait_text("error: no scene has a background task refresh weather")
+    app.tap_text("Long")
+    app.wait_text("did, news, cancelled")  # by the end of its time
+    app.tap_text("Result")
+    app.wait_text("result expired")
+    # From UIKit: with an action the system hears of the end when that is over, without one at once
+    app.tap_text("Session b1")
+    app.wait_text("did, news, cancelled, session b1, completed b1")
+    app.tap_text("Session c1")
+    app.wait_text("did, news, cancelled, session b1, completed b1, completed c1")
+
+
+def hosted(app):
+    app.tap_text("Be hosted")
+    app.wait_text("hosted next")
+    app.settle()
+    app.relaunch()
+    app.wait_text("a hosted scene")
+    app.no_text("the app's own window")
+    app.wait_text("phase active")
+    app.wait_text("delegate connected active")
+    app.tap_text("Ask")
+    app.wait_text("yes yes no yes no yes no")
+    app.settle()
+    app.shot("hosted")
+    app.tap_text("Be pages")
+    app.wait_text("pages next")
+    app.settle()
+    app.relaunch()
+
+
 def documents(app):
+    app.tap_text("Other")
     app.tap_text("Be documents")
     app.wait_text("documents next")
     app.settle()

@@ -22,6 +22,9 @@ extension App {
 /// The running app without its type.
 class _ApxAppRunner {
   nonisolated(unsafe) static var shared: _ApxAppRunner!
+  /// The scene of a `UIHostingSceneDelegate` (Bridge/HostingScene.swift), beside the app's own or in an app that UIKit runs.
+  nonisolated(unsafe) static var hosted: _ApxAppRunner?
+  static var all: [_ApxAppRunner] { [shared, hosted].compactMap { $0 } }
   /// `scenePhase` and what else a scene gives to its views.
   var environment = EnvironmentValues()
   private let current = _ApxScenePhase(.background)
@@ -30,7 +33,23 @@ class _ApxAppRunner {
   init() { environment.phase = current; environment.enter(observed: _ApxAppDelegate.own) }
   private(set) var controllers: [_ApxWindowController] = []
   /// The window group that a new window shows.
-  var windows: [_ApxWindowPart] { [] }
+  var windows: [_ApxWindowPart] { scenes.map(_apxWindows) ?? [] }
+  /// All that the body made.
+  var scenes: _ApxPartNode? { nil }
+  /// Hears of the app's phase from now on.
+  static func watch() { _ = watching }
+  private static let watching: Void = {
+    let c = NotificationCenter.default
+    func on(_ n: Notification.Name, _ p: ScenePhase) { c.addObserver(forName: n, object: nil, queue: nil) { _ in
+      let all = _ApxAppRunner.all
+      for a in all { a.phase = p; a.hasBeenActive = a.hasBeenActive || p == .active }
+      if p == .inactive && all.contains(where: \.hasBeenActive) { CATransaction.flush() }   // the next one follows at once: without a turn between them nobody would see this one
+    } }
+    on(UIApplication.didBecomeActiveNotification, .active)
+    on(UIApplication.willResignActiveNotification, .inactive)
+    on(UIApplication.willEnterForegroundNotification, .inactive)
+    on(UIApplication.didEnterBackgroundNotification, .background)
+  }()
 
   /// `d`: the app's delegate of the window's scene.
   func show(in window: UIWindow, _ d: AnyObject? = nil) {
@@ -41,6 +60,8 @@ class _ApxAppRunner {
     window.makeKeyAndVisible()
   }
   func contentChanged() { if let part = windows.first { for c in controllers { c.show(part.content(), part.context.environment) } } }
+  static func open(_ url: URL) { for a in all { a.open(url) } }
+  static func `continue`(_ a: NSUserActivity) { for r in all { r.continue(a) } }
   func open(_ url: URL) { for c in controllers { c.host?.visit { ($0 as? _ApxEventNode)?.open?(url) } } }
   func `continue`(_ a: NSUserActivity) { for c in controllers { c.host?.visit { if let n = $0 as? _ApxEventNode, n.activity == a.activityType { n.go?(a) } } } }
 }
@@ -83,9 +104,8 @@ final class _ApxAppTree<A: App>: _ApxAppRunner {
     root.context.environment = environment; root.slots.context.environment = environment
     scene = A.Body._apxPart(_apxTracking(root.slots) { _apxAttachProperties(of: &a, root.slots); return a.body }, scene, root.context)
   }
-  override var windows: [_ApxWindowPart] { scene.map(_apxWindows) ?? [] }
+  override var scenes: _ApxPartNode? { scene }
 }
-private func _apxWindows(_ n: _ApxPartNode) -> [_ApxWindowPart] { if let w = n as? _ApxWindowPart { return [w] }; return n.children.flatMap(_apxWindows) }
 
 // MARK: Delegates
 
@@ -114,16 +134,7 @@ final class _ApxAppDelegate: UIResponder, UIApplicationDelegate {
 
   func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     let opens = own?.application?(app, didFinishLaunchingWithOptions: o) ?? true
-    let c = NotificationCenter.default
-    func on(_ n: Notification.Name, _ p: ScenePhase) { c.addObserver(forName: n, object: nil, queue: nil) { _ in
-      let a = _ApxAppRunner.shared!
-      a.phase = p; a.hasBeenActive = a.hasBeenActive || p == .active
-      if p == .inactive && a.hasBeenActive { CATransaction.flush() }               // the next one follows at once: without a turn between them nobody would see this one
-    } }
-    on(UIApplication.didBecomeActiveNotification, .active)
-    on(UIApplication.willResignActiveNotification, .inactive)
-    on(UIApplication.willEnterForegroundNotification, .inactive)
-    on(UIApplication.didEnterBackgroundNotification, .background)
+    _ApxAppRunner.watch()
     // An app without a scene manifest is started without scenes by this UIKit. UNDOCUMENTED: a phone gives it one all the same.
     if Bundle.main.object(forInfoDictionaryKey: "UIApplicationSceneManifest") == nil {
       let w = UIWindow(frame: UIScreen.main.bounds)
@@ -140,11 +151,19 @@ final class _ApxAppDelegate: UIResponder, UIApplicationDelegate {
   }
   func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
     let taken = own?.application?(app, open: url, options: options) ?? false
-    _ApxAppRunner.shared.open(url); return taken || true
+    _ApxAppRunner.open(url); return taken || true
   }
   func application(_ app: UIApplication, continue a: NSUserActivity, restorationHandler h: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool {
     _ = own?.application?(app, continue: a, restorationHandler: h)
-    _ApxAppRunner.shared.continue(a); return true
+    _ApxAppRunner.continue(a); return true
+  }
+  /// UNDOCUMENTED: what happens when both a scene and the app's own delegate want it. The scene gets it here, as its handler is what calls the completion.
+  func application(_ app: UIApplication, handleEventsForBackgroundURLSession name: String, completionHandler done: @escaping () -> Void) {
+    if _ApxBackground.start(.urlsession, name, in: _ApxAppRunner.all.compactMap(\.scenes), done) { return }
+    // Called through `responds`: an app's delegate that does not have it would leave the system waiting.
+    if let own, own.responds(to: #selector(UIApplicationDelegate.application(_:handleEventsForBackgroundURLSession:completionHandler:))) {
+      own.application?(app, handleEventsForBackgroundURLSession: name, completionHandler: done)
+    } else { done() }
   }
 }
 final class _ApxSceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -163,18 +182,21 @@ final class _ApxSceneDelegate: UIResponder, UIWindowSceneDelegate {
     guard let scene = scene as? UIWindowScene else { return }
     let w = UIWindow(windowScene: scene)
     window = w
-    _ApxAppRunner.shared.show(in: w, own)
+    // A delegate that brings a scene of its own shows that one, any other the app's.
+    if let own = own as? any UIHostingSceneDelegate { _apxHost(own) }
+    guard let runner = _ApxAppRunner.hosted ?? _ApxAppRunner.shared else { return }
+    runner.show(in: w, own)
     own?.scene?(scene, willConnectTo: s, options: o)
-    for c in o.urlContexts { _ApxAppRunner.shared.open(c.url) }
-    for a in o.userActivities { _ApxAppRunner.shared.continue(a) }
+    for c in o.urlContexts { _ApxAppRunner.open(c.url) }
+    for a in o.userActivities { _ApxAppRunner.continue(a) }
   }
   func scene(_ scene: UIScene, openURLContexts c: Set<UIOpenURLContext>) {
     own?.scene?(scene, openURLContexts: c)
-    for c in c { _ApxAppRunner.shared.open(c.url) }
+    for c in c { _ApxAppRunner.open(c.url) }
   }
   func scene(_ scene: UIScene, continue a: NSUserActivity) {
     own?.scene?(scene, continue: a)
-    _ApxAppRunner.shared.continue(a)
+    _ApxAppRunner.continue(a)
   }
 }
 

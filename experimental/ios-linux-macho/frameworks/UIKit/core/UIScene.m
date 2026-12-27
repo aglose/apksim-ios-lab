@@ -1,5 +1,6 @@
 #import "UIKitCore_Private.h"
 #import "UITraits_Private.h"
+#include <dlfcn.h>
 
 NSNotificationName const UISceneWillConnectNotification = @"UISceneWillConnectNotification",
                          UISceneDidDisconnectNotification = @"UISceneDidDisconnectNotification",
@@ -309,7 +310,10 @@ void ApxSceneConnect(NSDictionary *manifest, NSURL *url, NSUserActivity *activit
   Class k = c.sceneClass ?: [UIWindowScene class];
   UIWindowScene *scene = [[k alloc] initWithSession:session connectionOptions:options];
   ApxScene = scene;
-  id<UIWindowSceneDelegate> delegate = c.delegateClass ? [[c.delegateClass alloc] init] : nil;
+  Class made = c.delegateClass;
+  Class (*hosting)(Class) = (Class (*)(Class))dlsym(RTLD_DEFAULT, "apx_hosting_scene_delegate");
+  if (made && hosting) made = hosting(made);
+  id<UIWindowSceneDelegate> delegate = made ? [[made alloc] init] : nil;
   scene.delegate = delegate;
   if (c.storyboard) {
     ApxDelegateWindow(delegate, scene).rootViewController = [c.storyboard instantiateInitialViewController];

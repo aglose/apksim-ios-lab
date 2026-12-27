@@ -162,3 +162,12 @@ extension View {
         WidgetView(content: self, appearance: .foreground(color))
     }
 }
+
+public struct LevelOfDetail: Equatable, Sendable {
+    let isSimplified: Bool
+    public static let `default` = Self(isSimplified: false), simplified = Self(isSimplified: true)
+}
+private enum DetailKey: EnvironmentKey { static let defaultValue = LevelOfDetail.default }
+extension EnvironmentValues {
+    public var levelOfDetail: LevelOfDetail { get { self[DetailKey.self] } set { self[DetailKey.self] = newValue } }
+}
