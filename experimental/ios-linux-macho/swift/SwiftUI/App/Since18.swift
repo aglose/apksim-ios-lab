@@ -155,7 +155,7 @@ extension View {
   nonisolated public func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringKey, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
   nonisolated public func accessibilityDropPoint(_ point: UnitPoint, description: Text, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
   @_disfavoredOverload nonisolated public func accessibilityDropPoint<S: StringProtocol>(_ point: UnitPoint, description: S, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
-  nonisolated public func accessibilityDefaultFocus<Value: Hashable>(_ binding: AccessibilityFocusState<Value>.Binding, _ value: Value) -> some View { modifier(_ApxReaderDefault(binding: binding, value: value)) }
+  @available(iOS 26, *) nonisolated public func accessibilityDefaultFocus<Value: Hashable>(_ binding: AccessibilityFocusState<Value>.Binding, _ value: Value) -> some View { modifier(_ApxReaderDefault(binding: binding, value: value)) }
   /// As it is: an attachment with nothing in it.
   nonisolated private func accessibility(_ unread: Any) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { modifier(AccessibilityAttachmentModifier()) }
 }

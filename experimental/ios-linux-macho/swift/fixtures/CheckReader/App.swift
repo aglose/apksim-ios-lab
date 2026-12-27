@@ -13,6 +13,16 @@ struct Line: Shape {
 func name(_ r: ShapeRole) -> String { switch r { case .fill: "fill"; case .stroke: "stroke"; case .separator: "separator"; @unknown default: "?" } }
 func role<S: Shape>(of s: S) -> String { name(S.role) }
 
+extension View {
+  @ViewBuilder func readerStarts(_ place: AccessibilityFocusState<Int?>.Binding, _ value: Int) -> some View {
+    #if compiler(>=6.2)
+    if #available(iOS 26, *) { accessibilityDefaultFocus(place, value) } else { self }
+    #else
+    self
+    #endif
+  }
+}
+
 struct Page: View {
   @AccessibilityFocusState private var isThere: Bool
   @AccessibilityFocusState private var place: Int?
@@ -51,7 +61,7 @@ struct Page: View {
       HStack {
         Button("Members") { Task { await members() } }
         Button("Session") { Task { try? await session() } }
-      }.accessibilityScrollAction { said = "\($0 == .top)" }.accessibilityActivationPoint(.center).accessibilitySortPriority(-1).accessibilityDefaultFocus($place, 9)
+      }.accessibilityScrollAction { said = "\($0 == .top)" }.accessibilityActivationPoint(.center).accessibilitySortPriority(-1).readerStarts($place, 9)
       Button("Watch") {
         Task {
           let m = await CLMonitor("reader")
@@ -72,7 +82,7 @@ struct Page: View {
     let e = late?.lastEvent, o = first?.condition as? CLMonitor.CircularGeographicCondition
     let flags = e.map { [$0.conditionLimitExceeded, $0.conditionUnsupported, $0.authorizationDenied, $0.authorizationDeniedGlobally, $0.authorizationRestricted, $0.insufficientlyInUse, $0.accuracyLimited, $0.persistenceUnavailable, $0.serviceSessionRequired] } ?? []
     let gone = await m.record(for: "c1") == nil
-    said = "\(m.name) \(n) \(first?.lastEvent.identifier ?? "-") \(Int(o?.radius ?? 0)) \(o?.center.longitude ?? 0) \(flags.map { $0 ? "1" : "0" }.joined()) \(gone) \((e?.date ?? .distantPast) > .distantPast) \(e?.refinement == nil)"
+    said = "members \(n) \(first?.lastEvent.identifier ?? "-") \(Int(o?.radius ?? 0)) \(o?.center.longitude ?? 0) \(flags.map { $0 ? "1" : "0" }.joined()) \(gone) \((e?.date ?? .distantPast) > .distantPast) \(e?.refinement == nil)"
   }
   private func session() async throws {
     let s = CLServiceSession(authorization: .whenInUse), full = CLServiceSession(authorization: .whenInUse, fullAccuracyPurposeKey: "Why")

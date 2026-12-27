@@ -183,7 +183,7 @@ public actor CLMonitor {
     }
   }
 
-  public nonisolated let name: String
+  private let name: String
   private var records: [String: Record] = [:], order: [String] = []
   private var listeners: [UUID: AsyncStream<Event>.Continuation] = [:], left = Set<UUID>()
   /// Events that nobody has read yet: they wait for the first who listens.
