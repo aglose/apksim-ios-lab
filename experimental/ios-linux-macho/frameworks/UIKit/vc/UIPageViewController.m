@@ -41,6 +41,8 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   UIViewController *_next;  // the page that was set while _changing, and what sets it
   void (^_later)(void);
   double _gap;
+  ApxBook *_book;  // with the style of a page curl: the pages are its business
+  BOOL _asksSpine;
 }
 - (instancetype)initWithTransitionStyle:(UIPageViewControllerTransitionStyle)style
                   navigationOrientation:(UIPageViewControllerNavigationOrientation)orientation
@@ -49,7 +51,7 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
     _transitionStyle = style;
     _navigationOrientation = orientation;
     _gap = [options[UIPageViewControllerOptionInterPageSpacingKey] doubleValue];
-    [self _apxStart];
+    [self _apxStart:[options[UIPageViewControllerOptionSpineLocationKey] integerValue]];
   }
   return self;
 }
@@ -61,14 +63,16 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   if ((self = [super initWithCoder:c])) {
     _transitionStyle = [c decodeIntegerForKey:@"UITransitionStyle"];
     _navigationOrientation = [c decodeIntegerForKey:@"UINavigationOrientation"];
-    [self _apxStart];
+    [self _apxStart:0];
   }
   return self;
 }
-- (void)_apxStart {
+- (void)_apxStart:(NSInteger)spine {
   if (_transitionStyle == UIPageViewControllerTransitionStylePageCurl) {
-    apx_gap("UIPageViewController: pages slide where they would curl");
-    _spineLocation = UIPageViewControllerSpineLocationMin;
+    if (spine < 0 || spine > UIPageViewControllerSpineLocationMax) spine = 0;
+    _book = [[ApxBook alloc] initWithOwner:self spine:spine];
+    _doubleSided = spine == UIPageViewControllerSpineLocationMid;
+    return;
   }
   _scroller = [[ApxPageScroller alloc] init];
   _scroller.owner = self;
@@ -76,6 +80,11 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 - (void)loadView {
   ApxContainerView *v = [[ApxContainerView alloc] initWithFrame:UIScreen.mainScreen.bounds];
   v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  if (_book) {
+    [v addSubview:_book.room];
+    self.view = v;
+    return;
+  }
   _scroll = [[UIScrollView alloc] initWithFrame:v.bounds];
   _scroll.pagingEnabled = YES;
   _scroll.showsHorizontalScrollIndicator = _scroll.showsVerticalScrollIndicator = NO;
@@ -88,9 +97,38 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 }
 - (NSArray<UIGestureRecognizer *> *)gestureRecognizers {
   [self loadViewIfNeeded];
-  return @[ _scroll.panGestureRecognizer ];
+  return _book ? _book.gestures : @[ _scroll.panGestureRecognizer ];
+}
+- (UIPageViewControllerSpineLocation)spineLocation { return _book ? _book.spine : UIPageViewControllerSpineLocationNone; }
+- (void)setDoubleSided:(BOOL)on {
+  if (!on && self.spineLocation == UIPageViewControllerSpineLocationMid && !_asksSpine)
+    [NSException raise:NSInvalidArgumentException format:@"doubleSided must be YES when the spine is in the middle"];
+  _doubleSided = on;
+}
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
+  [super viewWillTransitionToSize:size withTransitionCoordinator:c];
+  id<UIPageViewControllerDelegate> d = _delegate;
+  UIInterfaceOrientation to = [(id)c isKindOfClass:[ApxTransition class]] ? ((ApxTransition *)c).turnsTo : UIInterfaceOrientationUnknown;
+  if (!_book || !to || ![d respondsToSelector:@selector(pageViewController:spineLocationForInterfaceOrientation:)]) return;
+  _asksSpine = YES;  // the app sets the pages for the new spine meanwhile
+  UIPageViewControllerSpineLocation spine = [d pageViewController:self spineLocationForInterfaceOrientation:to];
+  _asksSpine = NO;
+  if (spine == UIPageViewControllerSpineLocationMid) _doubleSided = YES;
+  _book.spine = spine;
+  _book.given = nil;
+}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+  id<UIPageViewControllerDelegate> d = _delegate;
+  return [d respondsToSelector:@selector(pageViewControllerSupportedInterfaceOrientations:)]
+             ? [d pageViewControllerSupportedInterfaceOrientations:self] : [super supportedInterfaceOrientations];
+}
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
+  id<UIPageViewControllerDelegate> d = _delegate;
+  return [d respondsToSelector:@selector(pageViewControllerPreferredInterfaceOrientationForPresentation:)]
+             ? [d pageViewControllerPreferredInterfaceOrientationForPresentation:self] : [super preferredInterfaceOrientationForPresentation];
 }
 - (NSArray<UIViewController *> *)viewControllers {
+  if (_book) return _book.pages;
   UIViewController *vc = _next ?: _now;
   return vc ? @[ vc ] : @[];
 }
@@ -121,12 +159,18 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
                  direction:(UIPageViewControllerNavigationDirection)direction
                   animated:(BOOL)animated
                 completion:(void (^)(BOOL))completion {
-  if (controllers.count != 1)
+  BOOL middle = self.spineLocation == UIPageViewControllerSpineLocationMid;
+  NSUInteger least = middle && !_asksSpine ? 2 : 1, most = _book && (_doubleSided || _asksSpine) ? 2 : 1;
+  if (controllers.count < least || controllers.count > most)
     [NSException
          raise:NSInvalidArgumentException
-        format:@"The number of view controllers provided (%lu) doesn't match the number required (1) for the requested "
+        format:@"The number of view controllers provided (%lu) doesn't match the number required (%lu) for the requested "
                @"transition",
-               (unsigned long)controllers.count];
+               (unsigned long)controllers.count, (unsigned long)most];
+  if (_asksSpine) _book.given = controllers;
+  if (_book)
+    return [_book setPages:controllers forward:direction == UIPageViewControllerNavigationDirectionForward animated:animated && !_asksSpine
+                completion:completion];
   [self _apxSet:controllers[0] direction:direction animated:animated completion:completion];
 }
 // Between _changing++ and _apxChanged pages hear that they come and go. If the app sets another one right then, that
@@ -242,6 +286,10 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
 
 - (void)_apxLayoutContainer {
   CGRect b = _view.bounds;
+  if (_book) {
+    _book.room.frame = b;
+    return [_book layout];
+  }
   BOOL vertical = _navigationOrientation == UIPageViewControllerNavigationOrientationVertical;
   double below = 0;
   if ([self _apxHasDots]) {
@@ -367,8 +415,9 @@ UIPageViewControllerOptionsKey const UIPageViewControllerOptionSpineLocationKey 
   }
   [self _apxChanged];
 }
-- (UIViewController *)_apxTopChild { return _now; }
+- (UIViewController *)_apxTopChild { return _book ? _book.pages.firstObject : _now; }
 - (void)_apxPrepareToAppear {
+  if (_book) [_book layout];
   if (_now) apx_vc_show(_now, self, _scroll, [self _apxPlace:1]);
 }
 @end

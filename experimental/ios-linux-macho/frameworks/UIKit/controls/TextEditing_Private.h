@@ -15,6 +15,7 @@
 void apx_show_edit_menu(UIView *view, CGRect rect, UIResponder *from, id<ApxMenuOwner> owner,
                         UIMenu * (^other)(NSArray<UIMenuElement *> *suggested));
 void apx_hide_edit_menu(void);
+void apx_text_interactions_changed(void);  // UITextAids.m: a key or another first responder; carets and selections are drawn anew
 // The edit menu that a press on a row of a table or an item of a collection view gets, where the delegate wants one.
 @interface UIView (ApxCellMenu)
 - (UIView *)_apxCellWithMenuAt:(CGPoint)point;  // nil: the delegate wants none there

@@ -1019,6 +1019,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
 }
 - (void)setAllowsMultipleSelectionDuringEditing:(BOOL)allows {
   _allowsMultipleSelectionDuringEditing = allows;
+  if (allows && !_many) [self addGestureRecognizer:_many = [[ApxManyPan alloc] initWithList:self]];
   [self _apxRestyle];
 }
 // By the user: the delegate is asked and told.

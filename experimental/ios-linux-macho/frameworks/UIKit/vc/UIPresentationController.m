@@ -7,6 +7,10 @@ UISheetPresentationControllerDetentIdentifier const UISheetPresentationControlle
 const CGFloat UISheetPresentationControllerDetentInactive = CGFLOAT_MAX;
 const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528860e+38;
 
+@interface UIPopoverController (ApxGone)
+- (void)_apxGone:(UIPresentationController *)p;
+@end
+
 // Fills the window (or the context's view) above what is presented from. Touches beside the presented view are its own.
 @interface ApxPresentationView : UIView
 @property(nonatomic, weak) UIPresentationController *owner;
@@ -475,6 +479,7 @@ static void end_presentation(UIPresentationController *pc, UIViewController *vc)
   pc->_place = nil;
   pc->_placeConstraints = nil;
   pc->_container = pc->_wrapper = nil;
+  pc->_curled = nil;
   pc->_presentingVC = nil;
   BOOL own = vc.modalPresentationStyle == UIModalPresentationCustom && pc->_style == UIModalPresentationCustom;
   if (!own && vc->_presentationController == pc) vc->_presentationController = nil;
@@ -556,7 +561,10 @@ static void leave(UIPresentationController *pc, UIViewController *vc, UIView *co
   vc->_beingDismissed = NO;
   int untold = pc->_untold;
   pc->_untold = ApxNothing;
-  if (untold == ApxDismissed) [pc dismissalTransitionDidEnd:YES];
+  if (untold == ApxDismissed) {
+    [pc dismissalTransitionDidEnd:YES];
+    if ([(id)pc.delegate isKindOfClass:[UIPopoverController class]]) [(UIPopoverController *)(id)pc.delegate _apxGone:pc];
+  }
   if (untold == ApxCalledOff) [pc presentationTransitionDidEnd:NO];
   if (left()) return;
   end_presentation(pc, vc);
@@ -726,6 +734,12 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   if (!t.animator) {
     if ([vc _apxHasOwnAnimation]) {
       [vc _apxAnimateIn:t];
+    } else if (removes && vc.modalTransitionStyle == UIModalTransitionStylePartialCurl) {
+      ApxCurledPage *page = pc->_curled = [[ApxCurledPage alloc] initOf:presenter frame:container.bounds];
+      [container addSubview:page];
+      page.up = YES;
+      t.animator = page;
+      t.animations = ^{ [page curl:0.001 then:nil]; };
     } else if (vc.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
                [pc isKindOfClass:[UIPopoverPresentationController class]]) {
       t.before = ^{ view.alpha = 0; };
@@ -819,6 +833,7 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   t.fromEnd = end;
   if (!t.animator) {
     if ([top _apxHasOwnAnimation]) [top _apxAnimateOut:t];
+    else if (top_pc->_curled) top_pc->_curled.up = NO, t.animator = top_pc->_curled;
     else if (top.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
              [top_pc isKindOfClass:[UIPopoverPresentationController class]])
       t.animations = ^{ view.alpha = 0; };

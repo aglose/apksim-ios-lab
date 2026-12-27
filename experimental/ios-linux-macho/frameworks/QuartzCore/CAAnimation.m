@@ -260,6 +260,8 @@ CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, 
   c->_endProgress = _endProgress;
   c->_apxFrom = _apxFrom;
   c->_apxFlip = _apxFlip;
+  c->_apxCurl = _apxCurl;
+  c->_apxBack = _apxBack;
   return c;
 }
 @end

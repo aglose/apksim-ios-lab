@@ -68,6 +68,7 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, strong, nullable) UIImage *scopeBarBackgroundImage;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 - (void)setImage:(nullable UIImage *)iconImage forSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state;
+- (nullable UIImage *)imageForSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state;
 - (void)setPositionAdjustment:(UIOffset)adjustment forSearchBarIcon:(UISearchBarIcon)icon;
 - (UIOffset)positionAdjustmentForSearchBarIcon:(UISearchBarIcon)icon;
 @property (nonatomic) UIOffset searchTextPositionAdjustment;

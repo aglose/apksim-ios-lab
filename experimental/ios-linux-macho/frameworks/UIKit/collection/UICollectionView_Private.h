@@ -15,7 +15,7 @@
 @interface ApxFillView : UICollectionReusableView
 @end
 
-@interface UICollectionView () <UIContextMenuInteractionDelegate> {
+@interface UICollectionView () <UIContextMenuInteractionDelegate, ApxManyList> {
  @package
   UICollectionViewLayout *_layout;
   NSMutableDictionary<NSString *, id> *_makers;  // by pool: a class or a nib
@@ -51,6 +51,9 @@
   UIPanGestureRecognizer *_swipePan;
   UICollectionViewListCell *_swiped;
   double _swipeFrom;
+  ApxManyPan *_many;
+  ApxTableIndex *_index;
+  BOOL _indexLoaded;
 }
 - (void)_apxUpdateSight;
 - (void)_apxPut:(UICollectionReusableView *)v at:(UICollectionViewLayoutAttributes *)a;
@@ -70,4 +73,5 @@
 - (void)_apxDropSelection;
 - (void)_apxMovePress:(UILongPressGestureRecognizer *)press;
 - (void)_apxCloseSwipe:(BOOL)animated;
+- (void)_apxLayoutIndex;
 @end

@@ -37,6 +37,11 @@ extension UIButton {
       get { UIBackgroundConfiguration(copying: storage.object.background) }
       set { storage.own().background = newValue.storage.object.copy() as! __UIBackgroundConfiguration }
     }
+    /// How the next symbol takes the place of the one that shows.
+    public var symbolContentTransition: UISymbolContentTransition? {
+      get { storage.object.symbolContentTransition }
+      set { storage.own().symbolContentTransition = newValue }
+    }
     public var cornerStyle: CornerStyle {
       get {
         switch storage.object.cornerStyle {

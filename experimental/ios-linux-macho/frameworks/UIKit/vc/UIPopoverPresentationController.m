@@ -67,6 +67,21 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
 }
 @end
 
+// Around the popover: a tap closes it, but for one on a view that the app has named, which gets it.
+@interface ApxPopoverOutside : UIView
+@property(nonatomic, weak) UIPopoverPresentationController *owner;
+@end
+@implementation ApxPopoverOutside
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+  for (UIView *v in _owner.passthroughViews) {
+    if (v.window != self.window) continue;
+    UIView *hit = [v hitTest:[v convertPoint:point fromView:self] withEvent:event];
+    if (hit) return hit;
+  }
+  return [super hitTest:point withEvent:event];
+}
+@end
+
 @implementation UIPopoverPresentationController {
   ApxPopoverView *_bubble;
 }
@@ -145,9 +160,20 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
   }
   return f;
 }
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
+  [super viewWillTransitionToSize:size withTransitionCoordinator:c];
+  id<UIPopoverPresentationControllerDelegate> d = self.delegate;
+  if (!_sourceView || ![d respondsToSelector:@selector(popoverPresentationController:willRepositionPopoverToRect:inView:)]) return;
+  CGRect rect = CGRectIsNull(_sourceRect) ? _sourceView.bounds : _sourceRect;
+  CGRect given = rect;
+  UIView *view = _sourceView;
+  [d popoverPresentationController:self willRepositionPopoverToRect:&rect inView:&view];
+  if (view != _sourceView || !CGRectEqualToRect(rect, given)) _sourceRect = rect, _sourceView = view;
+}
 - (void)_apxWillTransition:(ApxTransition *)t presenting:(BOOL)presenting {
   if (!presenting) return;
-  UIView *outside = [[UIView alloc] initWithFrame:_container.bounds];
+  ApxPopoverOutside *outside = [[ApxPopoverOutside alloc] initWithFrame:_container.bounds];
+  outside.owner = self;
   outside.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [outside addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_apxUserDismiss)]];
   [_container insertSubview:outside atIndex:0];

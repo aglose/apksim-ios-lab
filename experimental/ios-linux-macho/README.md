@@ -340,6 +340,12 @@ The Objective-C checks need no Swift libraries.
   (`TopTabs.m`), and the sidebar with sections, actions, swipes, menus, drops, a header, a footer and a bar below (`TabSidebar.m`). What the user hides, moves and pins is kept by the
   `customizationIdentifier`. An app gets that bar with tabs, and, with plain `viewControllers`, when it is told that it runs on iOS 18 or later, which is so when it is made for no older one. How wide the sidebar is, when it lies beside or over the page by itself, and all
   sizes are UNDOCUMENTED. `swift/fixtures/CheckTabs` covers it with UIKit and SwiftUI.
+- **Lists, movement and bars that the user arranges.** Section index titles, and two fingers that choose many rows or items (`controls/SelectMany.m`); interactive transitions that pause, start later
+  or run by an interruptible animator (which the kit starts itself); keyframes with all their curves; page curls of views, of `UIPageViewController` with one page or two, and partly over what is
+  presented (`vc/PageCurl.m`); the pages where the user arranges a tab bar and, on an iPad, the middle groups of a navigation bar ("Customize Toolbar"), kept by the item's
+  `customizationIdentifier`. A search bar's own icons, an alert's picture, `UIPopoverController` (its `popoverBackgroundViewClass` is a gap), the lines of a menu's titles, symbols that give way to others in
+  buttons and bars, `UITextInteraction` in a view of the app's own (caret, words, handles and the edit menu; no magnifier), and `UITextFormattingViewController` as one plain page, without one to
+  choose a font (a gap). How these look, and how far and fast they move, is UNDOCUMENTED. `apps/CheckControlsMore` covers them.
 - **Pasteboard notifications.** A process can listen for changes of its general pasteboard. The opt-in notification
   carries no clipboard data. Named boards are separate and the host clipboard is never involved. A swipe down
   or long press expands a notification banner to show its actions and, when the app bundles a matching
@@ -402,8 +408,8 @@ The Objective-C checks need no Swift libraries.
   contents: 32BGRA is shown as it lies there, 32RGBA and 64RGBAHalf are converted, other formats are a gap. There is one process, so ports and archives are not there, and "purgeable" is only
   remembered. GUESSED: the numbers of the options and errors, the text of the keys, rows of 64 bytes, the largest sizes, that a new colour space does not change the seed. Checked by CheckSurface.
 - **Engines that draw their own screen**, as Flutter's: `CADisplayLink` on a thread's own run loop, layers that take the picture of an IOSurface, a hidden view for the text,
-  and what they say of their screen for `nodes` and `tap-text`: Flutter's from the first question on, others after `voiceover on`. CheckEmbedder does these as Flutter's public embedder does, and CheckFlutter (`swift/fixtures`) is an app of Flutter's, built on a Mac. Gaps by name: selecting text by touch in a view of the app's own
-  (`UITextInteraction`), the spelling checker's dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
+  and what they say of their screen for `nodes` and `tap-text`: Flutter's from the first question on, others after `voiceover on`. CheckEmbedder does these as Flutter's public embedder does, and CheckFlutter (`swift/fixtures`) is an app of Flutter's, built on a Mac. A gap by name: the spelling checker's
+  dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
   out right; glyph 0, which on a device is the box for a missing character, draws nothing, and a variable font has only its default values (a gap).
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
   samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders run as text (`makeLibrary(source:)`)

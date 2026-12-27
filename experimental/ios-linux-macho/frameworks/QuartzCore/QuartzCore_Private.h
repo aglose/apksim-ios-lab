@@ -118,10 +118,19 @@ typedef struct {
 }
 @end
 
+// A page that turns about an edge. When it comes, the new state is the page, else the one from before.
+typedef struct {
+  BOOL on, comes;
+  CGRectEdge spine;  // where the page is held
+  BOOL middle;       // the spine is in the middle, seen from that edge: the back of the page is the new state's other half
+  double roll;       // how much of the back is seen at most, 0: all
+} ApxCurl;
 @interface CATransition () {
  @package
   id _apxFrom;       // CGImage taken before the change (UIView transitions), else what the last commit showed
   int _apxFlip;      // 0, or 1..4: flip from left, right, top, bottom
+  ApxCurl _apxCurl;
+  id _apxBack;       // CGImage for the back of a page that turns; without one its front shows through
 }
 @end
 
@@ -199,6 +208,7 @@ void ApxLayerEndAll(CALayer *layer);
 // The transition running on the layer and how far it is, or nil.
 CATransition *ApxLayerTransition(CALayer *layer, double now, double *progress);
 id ApxInterpolate(id from, id to, double p);
+id ApxCurveThrough(id a, id b, id c, id d, double p);
 id ApxValueAdd(id a, id b);
 id ApxValueSubtract(id a, id b);
 CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, double velocity);

@@ -167,6 +167,23 @@ extension UIImageView {
   }
 }
 
+private final class Transition {
+  let effect: any ContentTransitionSymbolEffect & SymbolEffect, options: SymbolEffectOptions
+  init(_ e: any ContentTransitionSymbolEffect & SymbolEffect, _ o: SymbolEffectOptions) { effect = e; options = o }
+}
+extension UISymbolContentTransition {
+  public convenience init(_ contentTransition: any ContentTransitionSymbolEffect & SymbolEffect, options: SymbolEffectOptions = .default) {
+    self.init(_apxStart: contentTransition.configuration._apxDetails.contains("upUp") ? 1.4 : 0.6, speed: options._apxSpeed, effect: Transition(contentTransition, options))
+  }
+  public var contentTransition: any ContentTransitionSymbolEffect & SymbolEffect { (_apxEffect as! Transition).effect }
+  public var options: SymbolEffectOptions { (_apxEffect as! Transition).options }
+}
+extension UIBarButtonItem {
+  @preconcurrency public func setSymbolImage(_ image: UIImage, contentTransition: some ContentTransitionSymbolEffect & SymbolEffect, options: SymbolEffectOptions = .default) {
+    _apxSetSymbolImage(image, transition: UISymbolContentTransition(contentTransition, options: options))
+  }
+}
+
 public typealias UISymbolEffectCompletion = @MainActor (UISymbolEffectCompletionContext) -> Void
 @MainActor public struct UISymbolEffectCompletionContext: Sendable {
   public private(set) weak var sender: AnyObject?

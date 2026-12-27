@@ -413,10 +413,84 @@ static void drawNew(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   alpha *= opacityOf(p);
   if (alpha > 0) drawTogether(pen, layer, p, alpha);
 }
+// The strip of a page from a to b, counted from the edge that holds it, and a shadow that is darkest at a.
+static CGRect strip(CGRect r, CGRectEdge spine, double a, double b) {
+  if (spine == CGRectMinXEdge) return CGRectMake(r.origin.x + a, r.origin.y, b - a, r.size.height);
+  if (spine == CGRectMaxXEdge) return CGRectMake(CGRectGetMaxX(r) - b, r.origin.y, b - a, r.size.height);
+  if (spine == CGRectMinYEdge) return CGRectMake(r.origin.x, r.origin.y + a, r.size.width, b - a);
+  return CGRectMake(r.origin.x, CGRectGetMaxY(r) - b, r.size.width, b - a);
+}
+static void clipTo(cairo_t *cr, CGRect r) {
+  cairo_rectangle(cr, r.origin.x, r.origin.y, MAX(0, r.size.width), MAX(0, r.size.height));
+  cairo_clip(cr);
+}
+static void drawShade(cairo_t *cr, CGRect b, CGRectEdge spine, double from, double to, double dark, double alpha) {
+  CGRect r = strip(b, spine, MIN(from, to), MAX(from, to)), p = strip(b, spine, from, from), q = strip(b, spine, to, to);
+  BOOL across = spine == CGRectMinXEdge || spine == CGRectMaxXEdge;
+  cairo_pattern_t *g = across ? cairo_pattern_create_linear(p.origin.x, 0, q.origin.x, 0) : cairo_pattern_create_linear(0, p.origin.y, 0, q.origin.y);
+  cairo_pattern_add_color_stop_rgba(g, 0, 0, 0, 0, dark * alpha);
+  cairo_pattern_add_color_stop_rgba(g, 1, 0, 0, 0, 0);
+  cairo_save(cr);
+  clipTo(cr, r);
+  cairo_set_source(cr, g);
+  cairo_paint(cr);
+  cairo_restore(cr);
+  cairo_pattern_destroy(g);
+}
+// UNDOCUMENTED: the page is folded over along a line that runs from its free edge to the spine, with shadows on both sides of its back.
+static void drawCurl(Pen *pen, CALayer *layer, CALayer *p, CATransition *t, double u, double alpha) {
+  cairo_t *cr = pen->cr;
+  CGRect b = p->_v.bounds;
+  ApxCurl c = t->_apxCurl;
+  BOOL across = c.spine == CGRectMinXEdge || c.spine == CGRectMaxXEdge;
+  double turned = c.comes ? 1 - u : u, whole = across ? b.size.width : b.size.height, page = c.middle ? whole / 2 : whole;
+  double fold = whole - page * turned, over = whole - fold;
+  if (c.roll > 0) over = MIN(over, c.roll);
+  double edge = MAX(0, fold - over), sign = c.spine == CGRectMinXEdge || c.spine == CGRectMinYEdge ? 1 : -1;
+  void (^page_)(BOOL) = ^(BOOL turns) {  // the state with the page, or the one without
+    if (turns == c.comes) drawNew(pen, layer, p, alpha);
+    else drawImage(cr, t->_apxFrom, b, alpha);
+  };
+  clipTo(cr, b);
+  cairo_save(cr);
+  clipTo(cr, strip(b, c.spine, 0, fold));
+  page_(YES);
+  cairo_restore(cr);
+  if (over <= 0) return;
+  cairo_save(cr);
+  clipTo(cr, strip(b, c.spine, fold, whole));
+  page_(NO);
+  cairo_restore(cr);
+  drawShade(cr, b, c.spine, fold, MIN(whole, fold + 40), 0.35, alpha);
+  drawShade(cr, b, c.spine, edge, MAX(0, edge - 24), 0.25, alpha);
+  cairo_save(cr);
+  clipTo(cr, strip(b, c.spine, edge, fold));
+  cairo_push_group(cr);
+  double moved = sign * (2 * fold - whole);
+  if (c.middle || t->_apxBack) {
+    cairo_translate(cr, across ? moved : 0, across ? 0 : moved);
+    if (c.middle) page_(NO);
+    else drawImage(cr, t->_apxBack, b, alpha);
+  } else {  // the front of the page, seen from behind
+    CGRect line = strip(b, c.spine, fold, fold);
+    cairo_matrix_t m;
+    if (across) cairo_matrix_init(&m, -1, 0, 0, 1, 2 * line.origin.x, 0);
+    else cairo_matrix_init(&m, 1, 0, 0, -1, 0, 2 * line.origin.y);
+    cairo_transform(cr, &m);
+    page_(YES);
+    cairo_set_source_rgba(cr, 1, 1, 1, 0.85 * alpha);
+    cairo_paint(cr);
+  }
+  cairo_pop_group_to_source(cr);
+  cairo_paint(cr);
+  drawShade(cr, b, c.spine, fold, MAX(edge, fold - 50), 0.3, alpha);
+  cairo_restore(cr);
+}
 static void drawTransition(Pen *pen, CALayer *layer, CALayer *p, CATransition *t, double u, double alpha) {
   cairo_t *cr = pen->cr;
   CGRect b = p->_v.bounds;
   NSString *type = t.type, *from = t.subtype;
+  if (t->_apxCurl.on) return drawCurl(pen, layer, p, t, u, alpha);
   if (t->_apxFlip) {
     double c = cos(M_PI * u), k = fmax(1e-3, fabs(c)), x = CGRectGetMidX(b), y = CGRectGetMidY(b);
     cairo_translate(cr, x, y);

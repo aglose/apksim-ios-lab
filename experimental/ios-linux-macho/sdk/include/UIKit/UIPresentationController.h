@@ -49,6 +49,8 @@ NS_SWIFT_UI_ACTOR
 @protocol UIPopoverPresentationControllerDelegate <UIAdaptivePresentationControllerDelegate>
 @optional
 - (void)prepareForPopoverPresentation:(UIPopoverPresentationController *)popoverPresentationController;
+- (void)popoverPresentationController:(UIPopoverPresentationController *)popoverPresentationController
+          willRepositionPopoverToRect:(inout CGRect *)rect inView:(inout UIView *_Nonnull *_Nonnull)view;
 @end
 NS_SWIFT_UI_ACTOR
 @protocol UIPopoverPresentationControllerSourceItem <NSObject>

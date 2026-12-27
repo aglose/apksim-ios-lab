@@ -1,7 +1,8 @@
 // Editing of table views: swipe actions, insertion and deletion, reordering, and the section index.
 #import "Table_Private.h"
 
-static const double kIndexWidth = 15, kIndexStep = 14.5;
+const double ApxIndexWidth = 15;
+static const double kIndexStep = 14.5;
 
 @implementation ApxTableIndex
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -49,7 +50,7 @@ static const double kIndexWidth = 15, kIndexStep = 14.5;
   i = MAX(0, MIN((NSInteger)_titles.count - 1, i));
   if (i == _at || !_titles.count) return;
   _at = i;
-  [_table _apxIndexed:i];
+  if (_chosen) _chosen(i);
 }
 @end
 
@@ -169,6 +170,8 @@ static void slide(UITableViewCell *c, double shift, void (^then)(void)) {
     [d tableView:self didEndEditingRowAtIndexPath:[self _apxHas:path] ? path : nil];
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+  if (g == _many) return [_many _apxMayBegin];
+  if (g == self.panGestureRecognizer && [_many _apxMayBegin]) return NO;
   if (g != _swipe) return [super gestureRecognizerShouldBegin:g];
   CGPoint moved = [_swipe translationInView:self], at = [_swipe locationInView:self];
   if (fabs(moved.x) <= fabs(moved.y) || self.editing || _updateDepth) return NO;
@@ -211,6 +214,31 @@ static void slide(UITableViewCell *c, double shift, void (^then)(void)) {
     case UIGestureRecognizerStateCancelled: [self _apxCloseSwipe]; break;
     default: break;
   }
+}
+
+// ---- Two fingers ----
+
+- (NSIndexPath *)_apxManyAt:(CGPoint)p { return [self indexPathForRowAtPoint:p]; }
+- (NSInteger)_apxManyIn:(NSInteger)section { return [self numberOfRowsInSection:section]; }
+- (NSArray<NSIndexPath *> *)_apxManySelected { return _selection; }
+- (BOOL)_apxManyMayBegin:(NSIndexPath *)path {
+  id<UITableViewDelegate> d = self.delegate;
+  return self.allowsMultipleSelectionDuringEditing && !_updateDepth && !_moving &&
+         [d respondsToSelector:@selector(tableView:shouldBeginMultipleSelectionInteractionAtIndexPath:)] &&
+         [d tableView:self shouldBeginMultipleSelectionInteractionAtIndexPath:path];
+}
+- (void)_apxManyBegan:(NSIndexPath *)path {
+  id<UITableViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(tableView:didBeginMultipleSelectionInteractionAtIndexPath:)])
+    [d tableView:self didBeginMultipleSelectionInteractionAtIndexPath:path];
+}
+- (void)_apxMany:(NSIndexPath *)path selected:(BOOL)selected {
+  if ([self _apxHas:path] && selected != [_selection containsObject:path] && self.editing) [self _apxUserSelects:path];
+}
+- (void)_apxManyEnded {
+  id<UITableViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(tableViewDidEndMultipleSelectionInteraction:)])
+    [d tableViewDidEndMultipleSelectionInteraction:self];
 }
 
 // ---- Reordering ----
@@ -289,14 +317,15 @@ static void slide(UITableViewCell *c, double shift, void (^then)(void)) {
                         ? [source sectionIndexTitlesForTableView:self] : nil;
   NSInteger rows = 0;
   for (ApxTableSection *s in _sections) rows += s->rows;
-  if (rows < self.sectionIndexMinimumDisplayRowCount) titles = nil;
+  if (rows < self.sectionIndexMinimumDisplayRowCount || self.indexDisplayMode == UIScrollViewIndexDisplayModeAlwaysHidden) titles = nil;
   BOOL had = _index != nil;
   if (!titles.count) {
     [_index removeFromSuperview];
     _index = nil;
   } else {
     if (!_index) _index = [[ApxTableIndex alloc] initWithFrame:CGRectZero];
-    _index->_table = self;
+    __weak UITableView *weak = self;
+    _index->_chosen = ^(NSInteger title) { [weak _apxIndexed:title]; };
     _index->_titles = [titles copy];
     _index->_color = self.sectionIndexColor;
     _index->_restColor = self.sectionIndexBackgroundColor;
@@ -307,14 +336,14 @@ static void slide(UITableViewCell *c, double shift, void (^then)(void)) {
   }
   if (had != (_index != nil)) [self _apxRestyle];
 }
-- (double)_apxIndexRoom { return _index ? kIndexWidth : 0; }
+- (double)_apxIndexRoom { return _index ? ApxIndexWidth : 0; }
 - (void)_apxLayoutIndex {
   if (!_index) return;
   CGRect b = self.bounds;
   UIEdgeInsets in = self.adjustedContentInset;
   double x = apx_right_to_left(self) ? b.origin.x + self.safeAreaInsets.left
-                                     : CGRectGetMaxX(b) - self.safeAreaInsets.right - kIndexWidth;
-  CGRect f = CGRectMake(x, b.origin.y + in.top, kIndexWidth,
+                                     : CGRectGetMaxX(b) - self.safeAreaInsets.right - ApxIndexWidth;
+  CGRect f = CGRectMake(x, b.origin.y + in.top, ApxIndexWidth,
                         MAX(0, b.size.height - in.top - in.bottom));
   if (!CGRectEqualToRect(_index.frame, f)) _index.frame = f;
   if (_index.superview != self || self.subviews.lastObject != _index) [self addSubview:_index];

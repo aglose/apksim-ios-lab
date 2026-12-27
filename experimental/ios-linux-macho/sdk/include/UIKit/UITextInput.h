@@ -5,6 +5,7 @@
 #import <UIKit/UIView.h>
 #import <UIKit/NSText.h>
 NS_ASSUME_NONNULL_BEGIN
+@class UIMenu, UIMenuElement;
 NS_SWIFT_UI_ACTOR
 @protocol UIKeyInput <UITextInputTraits>
 @property (nonatomic, readonly) BOOL hasText;
@@ -97,6 +98,8 @@ NS_SWIFT_UI_ACTOR
                                           inDirection:(UITextStorageDirection)direction;
 - (void)setBaseWritingDirection:(NSWritingDirection)writingDirection forRange:(UITextRange *)range;
 @optional
+- (nullable UIMenu *)editMenuForTextRange:(UITextRange *)textRange suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions
+    NS_SWIFT_NAME(editMenu(for:suggestedActions:));
 - (BOOL)shouldChangeTextInRange:(UITextRange *)range replacementText:(NSString *)text;
 - (nullable NSDictionary<NSAttributedStringKey, id> *)textStylingAtPosition:(UITextPosition *)position
                                                        inDirection:(UITextStorageDirection)direction;

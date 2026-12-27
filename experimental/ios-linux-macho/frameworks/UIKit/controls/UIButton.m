@@ -1,4 +1,4 @@
-#import "Controls_Private.h"
+#import "Bars_Private.h"
 #import <objc/message.h>
 
 @interface UIButtonConfiguration (ApxButton)
@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, Slot) {
   UIView *_fill;  // a configuration's background
   UIActivityIndicatorView *_spinner;
   UIFont *_font;
+  UIImage *_symbol;  // the one that the configuration showed last
   BOOL _configured, _staleConfiguration, _placing;
 }
 @dynamic tintColor, showsMenuAsPrimaryAction;
@@ -535,6 +536,7 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
   UIImage *image = c.showsActivityIndicator ? nil : c.image ?: [self imageForState:self.state];
   if (image || _imageView) {
     UIImageView *view = self.imageView;
+    UIImage *given = image;
     if (image.renderingMode == UIImageRenderingModeAutomatic && image.isSymbolImage)
       image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     view.preferredSymbolConfiguration =
@@ -543,6 +545,8 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
     view.image = image;
     view.hidden = !image;
     view.alpha = 1;
+    if (_symbol && given && ![given isEqual:_symbol]) [c.symbolContentTransition _apxPlayOn:view];
+    _symbol = given;
     [self _apxShow:view below:_titleLabel];
   }
   if (c.showsActivityIndicator && !_spinner) {

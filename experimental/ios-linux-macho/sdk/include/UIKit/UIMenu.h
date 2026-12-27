@@ -42,7 +42,12 @@ typedef NS_ENUM(NSInteger, UIMenuElementSize) {
   UIMenuElementSizeSmall, UIMenuElementSizeMedium, UIMenuElementSizeLarge, UIMenuElementSizeAutomatic = -1,
 } NS_SWIFT_NAME(UIMenu.ElementSize);
 NS_SWIFT_UI_ACTOR
+@interface UIMenuDisplayPreferences : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic) NSInteger maximumNumberOfTitleLines;
+@end
+NS_SWIFT_UI_ACTOR
 @interface UIMenu : UIMenuElement
+@property (nonatomic, copy, nullable) UIMenuDisplayPreferences *displayPreferences;
 @property (nonatomic, readonly) UIMenuIdentifier identifier;
 @property (nonatomic, readonly) UIMenuOptions options;
 @property (nonatomic) UIMenuElementSize preferredElementSize;

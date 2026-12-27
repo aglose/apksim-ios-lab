@@ -1,9 +1,13 @@
 #import "Controls_Private.h"
+#import <UIKit/UISymbolContentTransition.h>
 @interface UIBarItem () {
  @public
   __weak UIView *_owner;  // the bar that shows it
 }
 - (void)_apxChanged;
+@end
+@interface UISymbolContentTransition ()
+- (void)_apxPlayOn:(UIView *)view;
 @end
 @interface UIBarButtonItem () {
  @public
@@ -15,7 +19,9 @@
   NSMutableDictionary<NSNumber *, NSMutableDictionary<NSNumber *, UIImage *> *> *_styleFills;  // the same for one style
   UIOffset _backShift, _titleShift;
   double _fillShift, _backFillShift;
+  UISymbolContentTransition *_symbolMove;  // for the picture that the view gets next
 }
+- (void)_apxSetSymbolImage:(UIImage *)image transition:(UISymbolContentTransition *)transition;
 - (void)_apxSetMenuQuietly:(UIMenu *)menu;  // without a new layout of the bar
 // The view a bar shows for the item (its custom view, or a button made on demand), its attributes for the bar.
 - (UIView *)_apxViewWithAppearance:(UIBarButtonItemAppearance *)appearance;
@@ -39,12 +45,20 @@
 - (NSArray<UIBarButtonItem *> *)_apxLeading;
 - (NSArray<UIBarButtonItem *> *)_apxCenter;
 - (NSArray<UIBarButtonItem *> *)_apxTrailing:(BOOL)center;
+// The groups in the middle as the user has them; what they are to be from now on, nil for what the app says.
+- (NSArray<UIBarButtonItemGroup *> *)_apxArranged;
+- (void)_apxKeep:(NSArray<NSString *> *)in out:(NSArray<NSString *> *)out;
 @end
+void apx_choose_bar_groups(UINavigationItem *item, UIView *bar);  // vc/BarChoice.m
 @interface UIBarButtonItemGroup () {
  @public
   __weak UINavigationItem *_bar;
-  BOOL _isLeftOut;  // the user would have to put it there first
+  UIBarButtonItem *_representativeItem;
+  NSString *_identifier;       // of one that the user may move
+  BOOL _isOptional, _isExtra;  // may be taken out; is not there until the user puts it in
+  BOOL _isLeftOut;             // is not there now
 }
+- (NSString *)_apxIdentifier;
 - (UIMenuElement *)_apxElement;
 @end
 // A bar's appearance over what the scroll view under it says about that edge.
@@ -62,7 +76,14 @@ UINavigationBarAppearance *apx_edge_look(UIBarAppearance *look, UIScrollEdgeEffe
 @interface UIToolbar (ApxInternal)
 - (void)_apxSetEdge:(UIScrollEdgeEffect *)edge;
 @end
+// controls/TabPicker.m: it lies over all that the bar is in, and lets the bar itself be seen.
+@interface ApxTabPicker : UIView
+- (instancetype)initWithBar:(UITabBar *)bar items:(NSArray<UITabBarItem *> *)items done:(void (^)(void))done;
+@property(nonatomic, readonly) BOOL isChanged;
+@end
 @interface UITabBar (ApxInternal)
+// A tab bar controller's bar tells no delegate: `ends` is called before and after the page goes.
+- (void)_apxCustomize:(NSArray<UITabBarItem *> *)items began:(void (^)(void))began ends:(void (^)(BOOL changed, BOOL gone))ends;
 - (void)_apxSetEdge:(UIScrollEdgeEffect *)edge;
 - (void)_apxSetScrolledUnder:(BOOL)under;
 - (UIView *)_apxViewOf:(UITabBarItem *)item;

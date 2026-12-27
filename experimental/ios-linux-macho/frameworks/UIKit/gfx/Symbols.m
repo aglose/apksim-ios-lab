@@ -304,6 +304,7 @@ static const Symbol symbols[] = {
     {"text.alignleft", 24, "M 3 5 L 21 5 M 3 9.7 L 14 9.7 M 3 14.3 L 21 14.3 M 3 19 L 14 19 s", 0},
     {"text.aligncenter", 24, "M 3 5 L 21 5 M 6.5 9.7 L 17.5 9.7 M 3 14.3 L 21 14.3 M 6.5 19 L 17.5 19 s", 0},
     {"text.alignright", 24, "M 3 5 L 21 5 M 10 9.7 L 21 9.7 M 3 14.3 L 21 14.3 M 10 19 L 21 19 s", 0},
+    {"text.justify", 24, "M 3 5 L 21 5 M 3 9.7 L 21 9.7 M 3 14.3 L 21 14.3 M 3 19 L 21 19 s", 0},
     {"chart.bar", 24, "R 3 13 4 8 1 s R 10 8 4 13 1 s R 17 3 4 18 1 s",
      "R 2.3 12.3 5.4 9.4 1.2 f R 9.3 7.3 5.4 14.4 1.2 f R 16.3 2.3 5.4 19.4 1.2 f"},
     {"book", 28, BOOK " s M 14 6 L 14 20.5 s", BOOK " f " BOOK " s M 14 6 L 14 20.5 k"},

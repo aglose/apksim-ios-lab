@@ -345,13 +345,13 @@
   [top presentViewController:sheet animated:YES completion:nil];
 }
 // As high as its lines are at the text size of the user, and at least as `r`.
-// UNDOCUMENTED: into how many lines a long title goes: here all of it is shown.
+// UNDOCUMENTED: into how many lines a long title goes when the menu does not say: here all of it is shown.
 - (UILabel *)_apxText:(NSString *)text style:(UIFontTextStyle)style color:(UIColor *)color at:(CGRect)r {
   UILabel *l = [[UILabel alloc] initWithFrame:r];
   l.text = text;
   l.font = [UIFont preferredFontForTextStyle:style compatibleWithTraitCollection:self.traitCollection];
   l.textColor = color;
-  l.numberOfLines = 0;
+  l.numberOfLines = _path.lastObject.displayPreferences.maximumNumberOfTitleLines;
   r.size.height = MAX(r.size.height, [l sizeThatFits:CGSizeMake(r.size.width, 1e5)].height);
   l.frame = r;
   return l;

@@ -88,4 +88,6 @@
 #import <UIKit/UIPushBehavior.h>
 #import <UIKit/UISnapBehavior.h>
 #import <UIKit/UITextAids.h>
+#import <UIKit/UISymbolContentTransition.h>
+#import <UIKit/UITextFormattingViewController.h>
 #endif

@@ -84,8 +84,6 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)setDelegate:(id<UICollectionViewDelegate>)delegate {
   [super setDelegate:delegate];
   [self _apxMenuNeeded];
-  if ([delegate respondsToSelector:@selector(collectionView:shouldBeginMultipleSelectionInteractionAtIndexPath:)])
-    apx_gap("-[UICollectionView setDelegate:]: selecting many items with a two-finger drag");
 }
 - (id<UICollectionViewDelegate>)delegate { return (id)[super delegate]; }
 - (void)setAllowsSelection:(BOOL)on {
@@ -95,6 +93,10 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)setAllowsMultipleSelection:(BOOL)on {
   _allowsMultipleSelection = on;
   if (!on && _selection.count > 1) [self _apxDropSelection];
+}
+- (void)setAllowsMultipleSelectionDuringEditing:(BOOL)on {
+  _allowsMultipleSelectionDuringEditing = on;
+  if (on && !_many) [self addGestureRecognizer:_many = [[ApxManyPan alloc] initWithList:self]];
 }
 - (void)setEditing:(BOOL)editing {
   if (editing == _editing) return;
@@ -118,9 +120,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 - (void)_apxLoadCounts {
   if (_counts) return;
-  // Swift's diffable data source always has the method, and has nothing to say unless the app overrides it.
-  if ([_dataSource respondsToSelector:@selector(indexTitlesForCollectionView:)] && [_dataSource indexTitlesForCollectionView:self].count)
-    apx_gap("UICollectionView: index titles beside the scroll bar");
+  _indexLoaded = NO;
   id<UICollectionViewDataSource> d = _dataSource;
   if (!d) {
     _counts = @[];
@@ -760,6 +760,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     if (!CGRectEqualToRect(_backgroundView.frame, b)) _backgroundView.frame = b;
   }
   [self _apxUpdateSight];
+  [self _apxLayoutIndex];
   if (_prefetchDataSource) [self _apxPrefetchSoon];
 }
 - (void)setBackgroundView:(UIView *)view {

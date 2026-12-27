@@ -1,4 +1,5 @@
 #import "Controls_Private.h"
+#import <UIKit/UISymbolContentTransition.h>
 
 @implementation UIBackgroundConfiguration {
   UIColor *_cellFill;  // of a list's cell that is neither chosen nor touched
@@ -158,6 +159,7 @@ static NSString *const lookNames[] = {@"plain", @"tinted", @"gray", @"filled"};
   c->_contentInsets = _contentInsets, c->_imagePlacement = _imagePlacement, c->_imagePadding = _imagePadding;
   c->_titlePadding = _titlePadding, c->_titleAlignment = _titleAlignment;
   c->_automaticallyUpdateForSelection = _automaticallyUpdateForSelection;
+  c->_symbolContentTransition = _symbolContentTransition;
   return c;
 }
 

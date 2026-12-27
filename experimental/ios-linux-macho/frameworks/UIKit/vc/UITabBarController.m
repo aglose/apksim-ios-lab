@@ -7,17 +7,30 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 - (NSArray<UIViewController *> *)_apxRest;
 - (void)_apxOpen:(UIViewController *)vc animated:(BOOL)animated;
 - (void)_apxListShown;
+- (BOOL)_apxCanChoose;
+- (void)_apxChoose;
 - (UITabBarItem *)_apxItemOf:(UIViewController *)vc;
 @end
 
 // What the More tab shows: the controllers that have no tab.
 @interface ApxMoreList : UITableViewController
 @property(nonatomic, weak) UITabBarController *owner;
+- (void)showEdit;
 @end
 @implementation ApxMoreList
 - (void)viewDidAppear:(BOOL)animated {
   [super viewDidAppear:animated];
   [_owner _apxListShown];
+}
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  [self showEdit];
+}
+- (void)showEdit {
+  BOOL can = [_owner _apxCanChoose];
+  if (can == (self.navigationItem.rightBarButtonItem != nil)) return;
+  self.navigationItem.rightBarButtonItem =
+      can ? [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemEdit target:_owner action:@selector(_apxChoose)] : nil;
 }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)section { return [_owner _apxRest].count; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path {
@@ -184,9 +197,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     for (UITab *t in _roots) [t _apxSetOwner:nil group:nil];
     _roots = nil, _selected = nil, _overflows = _wasOver = NO;
   }
+  _customizableViewControllers = [controllers copy];
   [self _apxTake:controllers];
 }
 - (void)_apxTake:(NSArray<UIViewController *> *)controllers {
+  if (_tabBar.customizing) [_tabBar endCustomizingAnimated:NO];
   // One that is on its way in or out gets there before it goes.
   if (_move && !([controllers containsObject:_move.from] && [controllers containsObject:_move.to])) [_move finishNow];
   UIViewController *selected = _index < _tabs.count ? _tabs[_index] : nil;
@@ -239,7 +254,8 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     [items removeObjectsInRange:NSMakeRange(MOST - 1, items.count - (MOST - 1))];
     [items addObject:_more.tabBarItem];
   }
-  if (![_tabBar.items isEqualToArray:items]) _tabBar.items = items;
+  // While the user moves them their order is the bar's own.
+  if (!_tabBar.customizing && ![_tabBar.items isEqualToArray:items]) _tabBar.items = items;
   _tabBar.selectedItem = _roots && !(_overflows && [self _apxScreen] == _more) ? [self _apxIn:items for:_selected] : [self _apxScreen].tabBarItem;
 }
 
@@ -255,7 +271,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
     [_more didMoveToParentViewController:self];
   }
   [_moreList.viewIfLoaded setNeedsLayout];
-  if (_moreList.viewLoaded) [_moreList.tableView reloadData];
+  if (_moreList.viewLoaded) [_moreList.tableView reloadData], [_moreList showEdit];
 }
 // The bar has gone to the top or to the bottom, where there is another room for tabs.
 - (void)_apxFitMore {
@@ -350,6 +366,11 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 }
 - (void)_apxSelect:(NSUInteger)index animator:(id<UIViewControllerAnimatedTransitioning>)animator {
   BOOL again = index == _index && _more.viewControllers.count > 1;
+  if (_tabBar.customizing) {  // the order may change
+    UIViewController *vc = index < _tabs.count ? _tabs[index] : nil;
+    [_tabBar endCustomizingAnimated:NO];
+    if (vc) index = [_tabs indexOfObjectIdenticalTo:vc];
+  }
   if (index != _index) [self _apxSetSmall:NO];
   _index = index;
   if (_roots && index < _tabs.count && [self _apxTabWith:_tabs[index]] && ![[self _apxTabWith:_tabs[index]] _apxLeads:_selected]) _selected = [self _apxTabWith:_tabs[index]]._apxTarget;
@@ -497,7 +518,46 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 }
 - (void)setCustomizableViewControllers:(NSArray<UIViewController *> *)controllers {
   _customizableViewControllers = [controllers copy];
-  if (controllers.count) apx_gap("UITabBarController.customizableViewControllers: More has no Edit button");
+  if (_moreList.viewLoaded) [_moreList showEdit];
+}
+// Those that the user may move are the tabs' controllers themselves; tabs as objects are arranged in the sidebar.
+- (NSArray<UIViewController *> *)_apxChoices {
+  NSMutableArray *all = [NSMutableArray array];
+  if (!_roots) for (UIViewController *vc in _tabs) if ([_customizableViewControllers containsObject:vc]) [all addObject:vc];
+  return all;
+}
+- (BOOL)_apxCanChoose { return ![self _apxOnTop] && [self _apxChoices].count > 0; }
+- (void)_apxChoose {
+  if (_tabBar.customizing || _tabBar.superview != _view || _tabBar.hidden || ![self _apxOverflows]) return;
+  NSArray<UIViewController *> *choices = [self _apxChoices];
+  id<UITabBarControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(tabBarController:willBeginCustomizingViewControllers:)])
+    [d tabBarController:self willBeginCustomizingViewControllers:choices];
+  NSMutableArray *items = [NSMutableArray array];
+  for (UIViewController *vc in choices) [items addObject:[self _apxItemOf:vc]];
+  __weak UITabBarController *me = self;
+  [_tabBar _apxCustomize:items began:nil ends:^(BOOL changed, BOOL gone) { [me _apxChose:changed gone:gone]; }];
+}
+- (void)_apxChose:(BOOL)changed gone:(BOOL)gone {
+  if (!gone && changed) {
+    // A tab that came from the list and the one whose place it has have changed places.
+    NSMutableArray<UIViewController *> *order = [_tabs mutableCopy];
+    NSArray<UITabBarItem *> *items = _tabBar.items;
+    for (NSUInteger to = 0; to < MOST - 1 && to < items.count; to++)
+      for (NSUInteger from = to + 1; from < order.count; from++)
+        if ([self _apxItemOf:order[from]] == items[to]) [order exchangeObjectAtIndex:to withObjectAtIndex:from];
+    UIViewController *selected = _index < _tabs.count ? _tabs[_index] : nil;
+    _tabs = [order copy];
+    if (selected) _index = [_tabs indexOfObjectIdenticalTo:selected];
+    [self _apxSyncItems];
+    if (_moreList.viewLoaded) [_moreList.tableView reloadData];
+  }
+  if (gone) [self _apxSyncItems];  // what the app has changed meanwhile
+  id<UITabBarControllerDelegate> d = _delegate;
+  if (!gone && [d respondsToSelector:@selector(tabBarController:willEndCustomizingViewControllers:changed:)])
+    [d tabBarController:self willEndCustomizingViewControllers:_tabs changed:changed];
+  if (gone && [d respondsToSelector:@selector(tabBarController:didEndCustomizingViewControllers:changed:)])
+    [d tabBarController:self didEndCustomizingViewControllers:_tabs changed:changed];
 }
 
 - (void)_apxPrepareToAppear {

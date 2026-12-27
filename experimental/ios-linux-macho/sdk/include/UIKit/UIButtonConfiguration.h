@@ -7,7 +7,7 @@
 #import <UIKit/NSParagraphStyle.h>
 @protocol UIConfigurationState;
 NS_ASSUME_NONNULL_BEGIN
-@class UIButton, UIVisualEffect;
+@class UIButton, UIVisualEffect, UISymbolContentTransition;
 typedef NS_ENUM(NSInteger, UIButtonConfigurationSize) {
   UIButtonConfigurationSizeMedium, UIButtonConfigurationSizeSmall, UIButtonConfigurationSizeMini, UIButtonConfigurationSizeLarge,
 } NS_REFINED_FOR_SWIFT;
@@ -56,6 +56,7 @@ NS_REFINED_FOR_SWIFT
 @property (nonatomic, strong) UIBackgroundConfiguration *background;
 @property (nonatomic) UIButtonConfigurationCornerStyle cornerStyle;
 @property (nonatomic) UIButtonConfigurationSize buttonSize;
+@property(nonatomic, strong, nullable) UISymbolContentTransition *symbolContentTransition;
 @property(nonatomic, strong, nullable) UIColor *baseForegroundColor;
 @property(nonatomic, strong, nullable) UIColor *baseBackgroundColor;
 @property(nonatomic, strong, nullable) UIImage *image;

@@ -291,7 +291,9 @@ static id keyframeValue(CAKeyframeAnimation *a, double p, double *angle) {
   if (![mode isEqualToString:kCAAnimationCubic] && ![mode isEqualToString:kCAAnimationCubicPaced]) {
     return ApxInterpolate(v[i], v[i + 1], f);
   }
-  // Catmull-Rom, as a Bezier built by repeated interpolation.
+  id plain = ApxCurveThrough(i > 0 ? v[i - 1] : v[i], v[i], v[i + 1], i + 2 < n ? v[i + 2] : v[i + 1], f);
+  if (plain) return plain;
+  // The same curve as a Bezier built by repeated interpolation.
   id a0 = v[i], b0 = v[i + 1], zero = ApxValueSubtract(a0, a0);
   id ta = ApxValueSubtract(b0, i > 0 ? v[i - 1] : a0), tb = ApxValueSubtract(i + 2 < n ? v[i + 2] : b0, a0);
   id c1 = ApxValueAdd(a0, ApxInterpolate(zero, ta, 1.0 / 6)),

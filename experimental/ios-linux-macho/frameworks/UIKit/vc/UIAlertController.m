@@ -181,6 +181,7 @@ UIPresentationController *apx_alert_presentation(UIViewController *alert, UIView
   NSMutableArray<ApxAlertButton *> *_buttons;
   NSMutableArray<UIView *> *_lines;
   UILabel *_titleLabel, *_messageLabel;
+  UIImageView *_picture;  // over the title. UNDOCUMENTED: all about it
   UIView *_panel, *_cancelPanel, *_fieldBox;
   UIScrollView *_scroll, *_rows;
   NSAttributedString *_attributedTitle, *_attributedMessage;
@@ -190,7 +191,7 @@ UIPresentationController *apx_alert_presentation(UIViewController *alert, UIView
 @dynamic title;
 - (void)setImage:(UIImage *)image {
   _image = image;
-  if (image) apx_gap("-[UIAlertController setImage:]: the picture is kept and not shown");
+  if (_view) [self _apxRebuild];
 }
 
 + (instancetype)alertControllerWithTitle:(NSString *)title
@@ -366,6 +367,8 @@ static UIView *panel(UIView *parent, double radius) {
                        attributed:_attributedMessage
                              font:[UIFont systemFontOfSize:13]
                             color:sheet ? gray : black];
+  _picture = _image.size.width > 0 && _image.size.height > 0 ? [[UIImageView alloc] initWithImage:_image] : nil;
+  if (_picture) [_scroll addSubview:_picture];
   if (_titleLabel) [_scroll addSubview:_titleLabel];
   if (_messageLabel) [_scroll addSubview:_messageLabel];
   _fieldBox = nil;
@@ -444,6 +447,12 @@ static UIView *panel(UIView *parent, double radius) {
   BOOL sheet = _preferredStyle == UIAlertControllerStyleActionSheet;
   double pad = 16, y = sheet ? 14 : 20, inner = width - 2 * pad;
   double hair = 1 / (UIScreen.mainScreen.scale ?: 1);
+  if (_picture) {
+    CGSize s = _image.size;
+    double scale = MIN(1, inner / s.width);
+    if (place) _picture.frame = CGRectMake(pad + (inner - s.width * scale) / 2, y, s.width * scale, s.height * scale);
+    y += s.height * scale + (_titleLabel || _messageLabel ? 10 : 0);
+  }
   for (UILabel *l in @[ _titleLabel ?: (id)NSNull.null, _messageLabel ?: (id)NSNull.null ]) {
     if ((id)l == NSNull.null) continue;
     if (l == _messageLabel && _titleLabel) y += sheet ? 10 : 2;
@@ -451,7 +460,7 @@ static UIView *panel(UIView *parent, double radius) {
     if (place) l.frame = CGRectMake(pad, y, inner, h);
     y += h;
   }
-  BOOL head = _titleLabel || _messageLabel || _fields.count || _contentViewController;
+  BOOL head = _picture || _titleLabel || _messageLabel || _fields.count || _contentViewController;
   if (_fields.count) {
     y += 15;
     double row = 25;

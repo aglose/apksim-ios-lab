@@ -1,7 +1,6 @@
 """Tables and controls: what the app checks by itself at launch, then what needs a finger."""
 ENV = {"CHECK_CONTROLLERS": "1"}
-GAPS = {"UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to",
-        "-[UIAlertController setImage:]: the picture is kept and not shown"}
+GAPS = {"UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to"}
 
 
 def node(app, text):

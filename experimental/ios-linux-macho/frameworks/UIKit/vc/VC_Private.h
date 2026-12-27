@@ -4,7 +4,7 @@
 
 typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxAppeared, ApxDisappearing };
 
-@class ApxTransition;
+@class ApxTransition, ApxCurledPage;
 
 @interface UIViewController () {
  @public
@@ -109,11 +109,38 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
 - (BOOL)_apxStarting;  // it is still being set up
 - (void)follow;  // the change is made already: only what was asked to run alongside
 // For UIPercentDrivenInteractiveTransition.
-- (void)_apxScrub;                 // starts the animator with time standing still
-- (void)_apxSeek:(double)percent;
-- (void)_apxFlow:(double)speed;    // time goes on from here
-- (void)_apxRewound;               // back at the start: everything ends
+- (void)_apxStart;                 // the animator, by itself
+- (void)_apxScrub;                 // the same, with time standing still
 - (BOOL)_apxDone;
+- (BOOL)_apxHeld;                  // the user moves it
+- (void)_apxSeek:(double)percent;
+- (void)_apxGoOn:(BOOL)on speed:(double)speed timing:(id<UITimingCurveProvider>)timing;
+@end
+@interface UIPercentDrivenInteractiveTransition () {
+ @package
+  ApxTransition *_context;  // while it runs
+  BOOL _deciding;           // it tells the context, and moves on itself
+}
+@end
+@interface UIPercentDrivenInteractiveTransition (ApxTransition)
+- (void)_apxLetGo:(ApxTransition *)context;
+@end
+
+// The pages of a UIPageViewController that curl (PageCurl.m).
+@interface ApxBook : NSObject <UIGestureRecognizerDelegate>
+@property(nonatomic) UIPageViewControllerSpineLocation spine;
+@property(nonatomic, copy) NSArray<UIViewController *> *given;  // by the app while it is asked where the spine goes
+@property(nonatomic, readonly) UIView *room;  // where they are
+@property(nonatomic, readonly) NSArray<UIViewController *> *pages;
+@property(nonatomic, readonly) NSArray<UIGestureRecognizer *> *gestures;
+- (instancetype)initWithOwner:(UIPageViewController *)owner spine:(UIPageViewControllerSpineLocation)spine;
+- (void)setPages:(NSArray<UIViewController *> *)pages forward:(BOOL)forward animated:(BOOL)animated completion:(void (^)(BOOL))completion;
+- (void)layout;
+@end
+@interface ApxCurledPage : UIView <UIViewControllerAnimatedTransitioning>
+@property(nonatomic) BOOL up;
+- (instancetype)initOf:(UIViewController *)presenter frame:(CGRect)frame;
+- (void)curl:(double)seconds then:(void (^)(void))done;
 @end
 
 @interface UIPresentationController () {
@@ -130,6 +157,7 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
   CGSize _placeSize;  // of the superview, then
   NSArray<NSLayoutConstraint *> *_placeConstraints;
   BOOL _inContext;  // the container is beside the presenter's view, not in the window
+  ApxCurledPage *_curled;  // the presenter, with the style of a partial curl
   UIView *_wrapper;  // has the container while the child is away
   enum { ApxNothing, ApxDismissed, ApxCalledOff } _untold;  // how it ended, until it has heard so
 }

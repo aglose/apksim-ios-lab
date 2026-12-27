@@ -281,6 +281,10 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
   return metrics == UIBarMetricsDefault ? _backFills[@(state)] : nil;
 }
 
+- (void)_apxSetSymbolImage:(UIImage *)image transition:(UISymbolContentTransition *)transition {
+  _symbolMove = self.image && image != self.image ? transition : nil;
+  self.image = image;
+}
 - (UIView *)view { return _customView ?: _view; }
 - (void)_setWidth:(CGFloat)width { self.width = width; }  // private on iOS too
 - (NSString *)_apxShownTitle { return self.title ?: _isSystem ? system_item(_system).title : nil; }
@@ -322,6 +326,7 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
     [b setTitleColor:a[NSForegroundColorAttributeName] forState:state];
   }
   [b setImage:image forState:UIControlStateNormal];
+  if (_symbolMove) [_symbolMove _apxPlayOn:b.imageView], _symbolMove = nil;
   for (NSNumber *state in _fills) [b setBackgroundImage:_fills[state] forState:state.unsignedIntegerValue];
   NSDictionary<NSNumber *, UIImage *> *styled = _styleFills[@(_style)];
   for (NSNumber *state in styled) [b setBackgroundImage:styled[state] forState:state.unsignedIntegerValue];
@@ -376,14 +381,19 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
 }
 + (UIBarButtonItemGroup *)movableGroupWithCustomizationIdentifier:(NSString *)identifier representativeItem:(UIBarButtonItem *)item
                                                             items:(NSArray<UIBarButtonItem *> *)items {
-  return [[self alloc] initWithBarButtonItems:items representativeItem:item];
+  UIBarButtonItemGroup *g = [[self alloc] initWithBarButtonItems:items representativeItem:item];
+  g->_identifier = [identifier copy];
+  return g;
 }
 + (UIBarButtonItemGroup *)optionalGroupWithCustomizationIdentifier:(NSString *)identifier inDefaultCustomization:(BOOL)shown
                                                 representativeItem:(UIBarButtonItem *)item items:(NSArray<UIBarButtonItem *> *)items {
   UIBarButtonItemGroup *g = [[self alloc] initWithBarButtonItems:items representativeItem:item];
-  g->_isLeftOut = !shown;
+  g->_identifier = [identifier copy];
+  g->_isOptional = YES;
+  g->_isExtra = g->_isLeftOut = !shown;
   return g;
 }
+- (NSString *)_apxIdentifier { return _identifier; }
 // UNDOCUMENTED: when the items give way to the one that stands for them. Here they always have the room that they need.
 - (BOOL)isDisplayingRepresentativeItem { return NO; }
 - (void)setBarButtonItems:(NSArray<UIBarButtonItem *> *)items {

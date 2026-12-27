@@ -50,6 +50,8 @@
   __weak UITabBarItem *_chosen;
   __weak UIScrollEdgeEffect *_edge;
   BOOL _notUnder;  // no content under it: the scroll edge appearance
+  ApxTabPicker *_picker;
+  void (^_pickerEnds)(BOOL changed, BOOL gone);
   BOOL _isSmall;   // only the picture of the tab that is on, at the leading edge
 }
 @dynamic tintColor;
@@ -116,6 +118,55 @@
   id<UITabBarDelegate> d = _delegate;
   if (![self._apxController isKindOfClass:[UITabBarController class]]) self.selectedItem = item;
   if ([d respondsToSelector:@selector(tabBar:didSelectItem:)]) [d tabBar:self didSelectItem:item];
+}
+// ---- The user changes what is in it ----
+- (BOOL)isCustomizing { return _picker != nil; }
+- (void)beginCustomizingItems:(NSArray<UITabBarItem *> *)items {
+  if ([self._apxController isKindOfClass:[UITabBarController class]])
+    [NSException raise:NSInternalInconsistencyException format:@"The tab bar of a tab bar controller is customized through the controller."];
+  if (_picker || !self.superview) return;
+  items = [items copy] ?: @[];
+  id<UITabBarDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(tabBar:willBeginCustomizingItems:)]) [d tabBar:self willBeginCustomizingItems:items];
+  __weak UITabBar *me = self;
+  [self _apxCustomize:items
+      began:^{
+        id<UITabBarDelegate> d = me.delegate;
+        if ([d respondsToSelector:@selector(tabBar:didBeginCustomizingItems:)]) [d tabBar:me didBeginCustomizingItems:items];
+      }
+      ends:^(BOOL changed, BOOL gone) {
+        id<UITabBarDelegate> d = me.delegate;
+        if (!gone && [d respondsToSelector:@selector(tabBar:willEndCustomizingItems:changed:)])
+          [d tabBar:me willEndCustomizingItems:me.items ?: @[] changed:changed];
+        if (gone && [d respondsToSelector:@selector(tabBar:didEndCustomizingItems:changed:)])
+          [d tabBar:me didEndCustomizingItems:me.items ?: @[] changed:changed];
+      }];
+}
+- (void)_apxCustomize:(NSArray<UITabBarItem *> *)items began:(void (^)(void))began ends:(void (^)(BOOL, BOOL))ends {
+  if (_picker || !self.superview) return;
+  __weak UITabBar *me = self;
+  ApxTabPicker *picker = _picker = [[ApxTabPicker alloc] initWithBar:self items:items done:^{ [me endCustomizingAnimated:YES]; }];
+  _pickerEnds = [ends copy];
+  [self.superview addSubview:picker];
+  [picker layoutIfNeeded];
+  picker.transform = CGAffineTransformMakeTranslation(0, picker.bounds.size.height);
+  [UIView animateWithDuration:.35 animations:^{ picker.transform = CGAffineTransformIdentity; } completion:^(BOOL finished) { if (began) began(); }];
+}
+- (BOOL)endCustomizingAnimated:(BOOL)animated {
+  ApxTabPicker *picker = _picker;
+  if (!picker) return NO;
+  BOOL changed = picker.isChanged;
+  void (^ends)(BOOL, BOOL) = _pickerEnds;
+  _picker = nil, _pickerEnds = nil;
+  if (ends) ends(changed, NO);
+  picker.userInteractionEnabled = NO;
+  void (^gone)(BOOL) = ^(BOOL finished) {
+    [picker removeFromSuperview];
+    if (ends) ends(changed, YES);
+  };
+  if (animated) [UIView animateWithDuration:.35 animations:^{ picker.transform = CGAffineTransformMakeTranslation(0, picker.bounds.size.height); } completion:gone];
+  else gone(YES);
+  return changed;
 }
 - (UIView *)_backgroundView { return _backdrop; }  // private on iOS too, like the navigation bar's
 - (UIViewController *)_apxController { return self.superview._apxViewController; }

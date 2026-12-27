@@ -1,7 +1,7 @@
 """What a finger takes hold of: see App.swift."""
 import time
 
-GAPS = {"a user who changes which items are in a navigation bar", "CALayer.compositingFilter"}
+GAPS = {"CALayer.compositingFilter"}
 
 
 def page(app, name):

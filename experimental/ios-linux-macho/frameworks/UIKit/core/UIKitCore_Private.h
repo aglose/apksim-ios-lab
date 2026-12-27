@@ -53,6 +53,7 @@ void ApxAutoresize(UIView *view, CGSize before, CGSize after);  // its superview
 
 // ---- Animations (UIView+Animation.m) ----
 typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpring;  // mass > 0: explicit parameters
+@class ApxKeyPath;
 @interface ApxAnimState : NSObject {
  @package
   double _duration, _delay, _repeatCount;
@@ -71,6 +72,7 @@ typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpr
   BOOL _keyframes;
   double _frameStart, _frameLength;
   NSMutableSet *_touched;
+  NSMutableDictionary<NSString *, ApxKeyPath *> *_paths;  // cubic and paced ones: a change is one animation through all keyframes
   // UIViewPropertyAnimator
   ApxClock *_clock;
   NSMutableArray *_changes;  // ApxChange
@@ -87,6 +89,10 @@ ApxAnimState *ApxAnimCurrent(void);
 void ApxAnimPush(ApxAnimState *s);
 void ApxAnimPop(void);  // completes at once (next turn) when nothing was animated
 CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a, CALayer *layer);
+// A page that turns: the view goes from the picture to what it has now.
+CGImageRef ApxViewPicture(UIView *view) CF_RETURNS_RETAINED;
+void ApxViewCurl(UIView *view, id from, ApxCurl curl, id back, double start, double end, double duration, CAMediaTimingFunction *timing,
+                 void (^done)(BOOL));
 
 // ---- Traits and screen ----
 UITraitCollection *ApxMainTraits(void);

@@ -46,6 +46,15 @@
 - (void)_apxDropSelection {
   for (NSIndexPath *p in [_selection copy]) [self _apxDeselect:p];
 }
+- (void)_apxUserDeselects:(NSIndexPath *)path {
+  id<UICollectionViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(collectionView:shouldDeselectItemAtIndexPath:)] &&
+      ![d collectionView:self shouldDeselectItemAtIndexPath:path])
+    return;
+  [self _apxDeselect:path];
+  if ([d respondsToSelector:@selector(collectionView:didDeselectItemAtIndexPath:)])
+    [d collectionView:self didDeselectItemAtIndexPath:path];
+}
 - (void)_apxTapped:(NSIndexPath *)path {
   id<UICollectionViewDelegate> d = self.delegate;
   BOOL many = self._apxMaySelectMany;
@@ -53,15 +62,7 @@
   if (!self.editing && [cell isKindOfClass:[UICollectionViewListCell class]] &&
       [(UICollectionViewListCell *)cell _apxTappedAsHeader])
     return;
-  if (many && [_selection containsObject:path]) {
-    if ([d respondsToSelector:@selector(collectionView:shouldDeselectItemAtIndexPath:)] &&
-        ![d collectionView:self shouldDeselectItemAtIndexPath:path])
-      return;
-    [self _apxDeselect:path];
-    if ([d respondsToSelector:@selector(collectionView:didDeselectItemAtIndexPath:)])
-      [d collectionView:self didDeselectItemAtIndexPath:path];
-    return;
-  }
+  if (many && [_selection containsObject:path]) return [self _apxUserDeselects:path];
   if ([d respondsToSelector:@selector(collectionView:shouldSelectItemAtIndexPath:)] &&
       ![d collectionView:self shouldSelectItemAtIndexPath:path])
     return;
@@ -81,6 +82,81 @@
       ![d collectionView:self canPerformPrimaryActionForItemAtIndexPath:path])
     return;
   [d collectionView:self performPrimaryActionForItemAtIndexPath:path];
+}
+
+// ---- Two fingers ----
+
+- (NSIndexPath *)_apxManyAt:(CGPoint)p { return [self indexPathForItemAtPoint:p]; }
+- (NSInteger)_apxManyIn:(NSInteger)section { return [self numberOfItemsInSection:section]; }
+- (NSArray<NSIndexPath *> *)_apxManySelected { return _selection; }
+- (BOOL)_apxManyMayBegin:(NSIndexPath *)path {
+  id<UICollectionViewDelegate> d = self.delegate;
+  if (!self.allowsMultipleSelectionDuringEditing || _updates || _drag) return NO;
+  CGSize room = CGRectInset(UIEdgeInsetsInsetRect(self.bounds, self.adjustedContentInset), -0.5, -0.5).size, all = self.contentSize;
+  if (all.width > room.width && all.height > room.height) return NO;  // one that scrolls both ways, as documented
+  return [d respondsToSelector:@selector(collectionView:shouldBeginMultipleSelectionInteractionAtIndexPath:)] &&
+         [d collectionView:self shouldBeginMultipleSelectionInteractionAtIndexPath:path];
+}
+- (void)_apxManyBegan:(NSIndexPath *)path {
+  id<UICollectionViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(collectionView:didBeginMultipleSelectionInteractionAtIndexPath:)])
+    [d collectionView:self didBeginMultipleSelectionInteractionAtIndexPath:path];
+}
+- (void)_apxMany:(NSIndexPath *)path selected:(BOOL)selected {
+  if (!self.editing || ![self _apxHasItem:path] || selected == [_selection containsObject:path]) return;
+  if (!selected) return [self _apxUserDeselects:path];
+  id<UICollectionViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(collectionView:shouldSelectItemAtIndexPath:)] &&
+      ![d collectionView:self shouldSelectItemAtIndexPath:path])
+    return;
+  [self _apxSelect:path];
+  if ([d respondsToSelector:@selector(collectionView:didSelectItemAtIndexPath:)])
+    [d collectionView:self didSelectItemAtIndexPath:path];
+}
+- (void)_apxManyEnded {
+  id<UICollectionViewDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(collectionViewDidEndMultipleSelectionInteraction:)])
+    [d collectionViewDidEndMultipleSelectionInteraction:self];
+}
+
+// ---- The index ----
+
+// UNDOCUMENTED: it lies over the right edge of the content, whose layout does not know of it.
+- (void)_apxLayoutIndex {
+  id<UICollectionViewDataSource> source = self.dataSource;
+  if (!_indexLoaded) {
+    _indexLoaded = YES;
+    NSArray<NSString *> *titles = self.indexDisplayMode != UIScrollViewIndexDisplayModeAlwaysHidden &&
+                [source respondsToSelector:@selector(indexTitlesForCollectionView:)]
+            ? [source indexTitlesForCollectionView:self] : nil;
+    if (!titles.count) {
+      [_index removeFromSuperview];
+      _index = nil;
+      return;
+    }
+    if (!_index) _index = [[ApxTableIndex alloc] initWithFrame:CGRectZero];
+    __weak UICollectionView *weak = self;
+    _index->_chosen = ^(NSInteger title) { [weak _apxIndexed:title]; };
+    _index->_titles = [titles copy];
+    [_index setNeedsDisplay];
+  }
+  if (!_index) return;
+  CGRect b = self.bounds;
+  UIEdgeInsets in = self.adjustedContentInset;
+  double x = apx_right_to_left(self) ? b.origin.x + self.safeAreaInsets.left
+                                     : CGRectGetMaxX(b) - self.safeAreaInsets.right - ApxIndexWidth;
+  CGRect f = CGRectMake(x, b.origin.y + in.top, ApxIndexWidth, MAX(0, b.size.height - in.top - in.bottom));
+  if (!CGRectEqualToRect(_index.frame, f)) _index.frame = f;
+  if (_index.superview != self || self.subviews.lastObject != _index) [self addSubview:_index];
+}
+- (void)_apxIndexed:(NSInteger)i {
+  id<UICollectionViewDataSource> source = self.dataSource;
+  if (![source respondsToSelector:@selector(collectionView:indexPathForIndexTitle:atIndex:)] || i >= (NSInteger)_index->_titles.count) return;
+  NSIndexPath *path = [source collectionView:self indexPathForIndexTitle:_index->_titles[i] atIndex:i];
+  if (![self _apxHasItem:path]) return;
+  BOOL across = self.contentSize.width > self.bounds.size.width && self.contentSize.height <= self.bounds.size.height;
+  [self scrollToItemAtIndexPath:path
+               atScrollPosition:across ? UICollectionViewScrollPositionLeft : UICollectionViewScrollPositionTop animated:NO];
 }
 
 // ---- Touches ----
@@ -367,6 +443,8 @@ static void slide(UICollectionViewListCell *c, double shift, void (^then)(void))
   slide(c, (apx_right_to_left(self) ? 1 : -1) * c._apxButtons.wanted, nil);
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+  if (g == _many) return [_many _apxMayBegin];
+  if (g == self.panGestureRecognizer && [_many _apxMayBegin]) return NO;
   if (g != _swipePan) return [super gestureRecognizerShouldBegin:g];
   CGPoint moved = [_swipePan translationInView:self], at = [_swipePan locationInView:self];
   if (fabs(moved.x) <= fabs(moved.y) || _updates || _drag) return NO;

@@ -66,6 +66,22 @@ static NSString *new_identifier(void) {
 - (NSUInteger)hash { return _identifier.hash; }
 @end
 
+// UNDOCUMENTED: 0, as it is at first, is for the menu to say: here all of a title is shown.
+@implementation UIMenuDisplayPreferences
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super init])) self.maximumNumberOfTitleLines = [c decodeIntegerForKey:@"maximumNumberOfTitleLines"];
+  return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c { [c encodeInteger:_maximumNumberOfTitleLines forKey:@"maximumNumberOfTitleLines"]; }
+- (void)setMaximumNumberOfTitleLines:(NSInteger)lines { _maximumNumberOfTitleLines = MAX(0, lines); }
+- (id)copyWithZone:(NSZone *)zone {
+  UIMenuDisplayPreferences *p = [[[self class] alloc] init];
+  p->_maximumNumberOfTitleLines = _maximumNumberOfTitleLines;
+  return p;
+}
+@end
+
 @implementation UIMenu
 + (UIMenu *)menuWithChildren:(NSArray<UIMenuElement *> *)children { return [self menuWithTitle:@"" children:children]; }
 + (UIMenu *)menuWithTitle:(NSString *)title children:(NSArray<UIMenuElement *> *)children {
@@ -86,6 +102,7 @@ static NSString *new_identifier(void) {
   UIMenu *m = [UIMenu menuWithTitle:_title image:_image identifier:_identifier options:_options children:children];
   m->_preferredElementSize = _preferredElementSize;
   m.subtitle = self.subtitle;
+  m.displayPreferences = _displayPreferences;
   return m;
 }
 - (NSArray<UIMenuElement *> *)selectedElements {

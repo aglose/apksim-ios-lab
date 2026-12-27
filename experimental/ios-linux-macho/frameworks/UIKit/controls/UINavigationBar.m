@@ -130,7 +130,46 @@ GROUPS(setTrailingItemGroups, trailingItemGroups, _trailingItemGroups)
 }
 - (void)setCustomizationIdentifier:(NSString *)identifier {
   _customizationIdentifier = [identifier copy];
-  if (identifier) apx_gap("a user who changes which items are in a navigation bar");
+  [self _apxChanged];
+}
+- (NSString *)_apxCustomKey { return [@"UINavigationItem.customization." stringByAppendingString:_customizationIdentifier]; }
+static NSArray<NSString *> *names_of(NSDictionary *kept, NSString *part) {
+  NSArray *names = kept[part];
+  if (![names isKindOfClass:[NSArray class]]) return @[];
+  for (id n in names) if (![n isKindOfClass:[NSString class]]) return @[];
+  return names;
+}
+// A fixed group keeps its place among the others. One that the app has added since is there as the app says, after the rest.
+- (NSArray<UIBarButtonItemGroup *> *)_apxArranged {
+  NSDictionary *kept = _customizationIdentifier ? [NSUserDefaults.standardUserDefaults dictionaryForKey:[self _apxCustomKey]] : nil;
+  NSArray<NSString *> *in = names_of(kept, @"in"), *out = names_of(kept, @"out");
+  NSMutableDictionary<NSString *, UIBarButtonItemGroup *> *known = [NSMutableDictionary dictionary];
+  NSMutableArray<UIBarButtonItemGroup *> *movable = [NSMutableArray array], *order = [NSMutableArray array], *all = [NSMutableArray array];
+  for (UIBarButtonItemGroup *g in _centerItemGroups)
+    if (g->_identifier && !known[g->_identifier]) known[g->_identifier] = g, [movable addObject:g];
+  for (NSString *name in in) {
+    UIBarButtonItemGroup *g = known[name];
+    if (g && ![order containsObject:g]) g->_isLeftOut = NO, [order addObject:g];
+  }
+  for (UIBarButtonItemGroup *g in movable) {
+    if ([order containsObject:g]) continue;
+    g->_isLeftOut = g->_isOptional && ([out containsObject:g->_identifier] || g->_isExtra);
+    [order addObject:g];
+  }
+  NSUInteger next = 0;
+  for (UIBarButtonItemGroup *g in _centerItemGroups) [all addObject:[movable containsObject:g] ? order[next++] : g];
+  return all;
+}
+- (void)_apxKeep:(NSArray<NSString *> *)in out:(NSArray<NSString *> *)out {
+  if (!_customizationIdentifier) return;
+  if (in) [NSUserDefaults.standardUserDefaults setObject:@{ @"in" : in, @"out" : out ?: @[] } forKey:[self _apxCustomKey]];
+  else [NSUserDefaults.standardUserDefaults removeObjectForKey:[self _apxCustomKey]];
+  [self _apxChanged];
+}
+- (BOOL)_apxMayBeArranged {
+  if (!_customizationIdentifier || _bar.traitCollection.userInterfaceIdiom != UIUserInterfaceIdiomPad) return NO;
+  for (UIBarButtonItemGroup *g in _centerItemGroups) if (g->_identifier && !g.hidden) return YES;
+  return NO;
 }
 static void add_groups(NSArray<UIBarButtonItemGroup *> *groups, NSMutableArray<UIBarButtonItem *> *to) {
   for (UIBarButtonItemGroup *g in groups)
@@ -144,17 +183,25 @@ static void add_groups(NSArray<UIBarButtonItemGroup *> *groups, NSMutableArray<U
 }
 - (NSArray<UIBarButtonItem *> *)_apxCenter {
   NSMutableArray *all = [NSMutableArray array];
-  add_groups(_centerItemGroups, all);
+  add_groups([self _apxArranged], all);
   return all;
 }
 // What has no place in the bar, or is to be found there however the bar looks.
 - (NSArray<UIMenuElement *> *)_apxOverflow:(BOOL)center {
   NSMutableArray *all = [NSMutableArray array];
-  for (UIBarButtonItemGroup *g in _centerItemGroups)
+  for (UIBarButtonItemGroup *g in [self _apxArranged])
     if (!g.hidden && (!center || g->_isLeftOut) && (!g->_isLeftOut || g.alwaysAvailable)) [all addObject:[g _apxElement]];
   for (UIBarButtonItemGroup *g in [(_leadingItemGroups ?: @[]) arrayByAddingObjectsFromArray:_trailingItemGroups ?: @[]])
     if (!g.hidden && g->_isLeftOut && g.alwaysAvailable) [all addObject:[g _apxElement]];
   if (_additionalOverflowItems) [all addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[ _additionalOverflowItems ]]];
+  if (center && [self _apxMayBeArranged]) {
+    __weak UINavigationItem *me = self;
+    [all addObject:[UIAction actionWithTitle:apx_kit_string(@"Customize Toolbar") image:[UIImage systemImageNamed:@"slider.horizontal.3"] identifier:nil
+                                     handler:^(UIAction *a) {
+                                       UINavigationItem *item = me;
+                                       if (item) apx_choose_bar_groups(item, item->_bar);
+                                     }]];
+  }
   return all;
 }
 // From the edge inwards: the pinned group, the button of the overflow menu, the groups and the app's items.
