@@ -1,4 +1,4 @@
-// HTTP Live Streaming (RFC 8216): a playlist with its segments, and their pictures. A phone goes from one variant to another as the network
+// HTTP Live Streaming (RFC 8216): a playlist with its segments, their pictures and their sound. A phone goes from one variant to another as the network
 // allows; here the first one that can be read is played to its end.
 #ifndef APX_STREAM_H
 #define APX_STREAM_H
@@ -53,6 +53,10 @@ static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is 
   double _wraps;           // after so many seconds its clock begins anew; 0: never
   NSData *_bytes;
   BOOL _startCodes;        // and the decoder's config is in the stream
+  ApxSamples *_sound;      // the packets of the first sound, or NULL; they lie in _soundBytes
+  NSData *_soundBytes;
+  AVAssetTrack *_soundTrack;  // of _tracks
+  double _soundFirst;      // when the first packet is heard, by the stream's clock; NAN: it does not say it
 }
 @end
 @interface ApxStreamLoader : NSObject
@@ -60,6 +64,12 @@ static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is 
 - (ApxStreamPart *)part:(ApxStreamSegment *)segment error:(NSError **)error;  // waits for it
 - (void)ahead:(ApxStreamSegment *)segment;  // it will be wanted soon
 - (void)cancel;
+@end
+// The sound of a stream from a time of the film on, as --audio on sends it out: stereo S16 at 48 kHz. It loads segments of its own.
+@interface ApxStreamSound : NSObject
+- (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset from:(double)from until:(double)until speed:(double)speed;
+- (UInt32)give:(int16_t *)out most:(UInt32)most failed:(BOOL *)failed;  // waits for segments; 0: the end. One thread at a time
+- (void)cancel;                                                          // any thread
 @end
 @interface ApxStreamFilm : NSObject <ApxPictures>
 - (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset track:(AVAssetTrack *)track;  // as ApxFilm's

@@ -10,6 +10,7 @@ PARTS(DECLARE)
 void samples_page(CALayer *in);
 void ahead_page(CALayer *in);
 void still_page(CALayer *in);
+void heard_page(void);
 
 static int gChecks, gFailed;
 void check_result(BOOL ok, const char *file, int line, NSString *what) {
@@ -120,8 +121,9 @@ void check_layer(void) {
     UIView *v = [[UIView alloc] initWithFrame:CGRectMake(20, 60, 320, 192)];
     v.clipsToBounds = YES;
     [_window.rootViewController.view addSubview:v];
-    if ([@[ @"samples", @"ahead", @"still" ] containsObject:name]) {
+    if ([@[ @"samples", @"ahead", @"still", @"heard" ] containsObject:name]) {
       if ([name isEqual:@"samples"]) samples_page(v.layer);
+      else if ([name isEqual:@"heard"]) heard_page();
       else if ([name isEqual:@"ahead"]) ahead_page(v.layer);
       else still_page(v.layer);
       fprintf(stderr, "PAGE\n");

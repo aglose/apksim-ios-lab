@@ -316,7 +316,9 @@ The Objective-C checks need no Swift libraries.
   not there. CheckText and CheckUIRest cover it.
 - **Pasteboard notifications.** A process can listen for changes of its general pasteboard. The opt-in notification
   carries no clipboard data. Named boards are separate and the host clipboard is never involved. A swipe down
-  or long press expands a notification banner to show its actions. Custom notification content extensions do not run.
+  or long press expands a notification banner to show its actions and, when the app bundles a matching
+  `com.apple.usernotifications.content-extension` under `PlugIns/*.appex`, loads and hosts its `UserNotificationsUI`
+  view controller inside the banner. CheckSystem covers it.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
 - **Films' pictures** need the [plugin](PLUGINS.md) [`video`](plugins/video/README.md), FFmpeg's decoders for H.264, AAC and MP3, and for HEVC and VP9 when it is
@@ -326,10 +328,10 @@ The Objective-C checks need no Swift libraries.
   right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
   than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. `AVAssetReaderAudioMixOutput` mixes audio tracks on `ApxSoundLine`, and `AVAudioFile`, `ExtAudioFile`, `AudioConverter` and `AVAudioConverter` read and convert PCM (and decode compressed audio with `video`).
   `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
-- **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track to the default ALSA device in stereo at 48 kHz.
+- **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track (file playback, HLS transport-stream/fMP4/packed audio, and `AVSampleBufferAudioRenderer`) to the default ALSA device in stereo at 48 kHz.
   Compressed audio needs `video`. The device must be visible inside the container. `--audio mute` and `--audio off` leave it closed.
-  A seek or pause stops the old output. Forward speeds from 1/8 to 8 change pitch as well. HLS, sample-buffer audio and switching tracks
-  while playing are outside this path. CheckVideo records a test tone through ALSA's file output and checks the samples without a speaker.
+  A seek or pause stops the old output. Forward speeds from 1/8 to 8 change pitch as well. Switching tracks
+  while playing is outside this path. CheckVideo records test tones through ALSA's file output and checks the samples without a speaker.
 - **Without the decoders**, time passes, items get ready, end,
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
   would be, with the line "No video decoder: H.264 1280x720" and a gap in the log that names the plugin. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
@@ -357,7 +359,7 @@ The Objective-C checks need no Swift libraries.
   (the item fails as protected), low latency parts, dates, and reading or exporting a stream's samples. `tests/resources.py` feeds damaged playlists and transport streams.
 - **Films and sounds that an app reads by itself.** `AVSampleBufferDisplayLayer`, its `sampleBufferRenderer`, `AVSampleBufferAudioRenderer` and
   `AVSampleBufferRenderSynchronizer` take sample buffers, ask for more, and go by a `CMTimebase` or `CMClock` as documented. Pixel buffers are shown without a
-  plugin, compressed pictures with `video`. Not there, each with a gap: the sound is not heard, though its time goes by; a time that runs backwards; the clean aperture of a
+  plugin, compressed pictures and compressed audio with `video`, and audio plays over ALSA under `--audio on`. Not there, each with a gap: a time that runs backwards; the clean aperture of a
   buffer's format; several pictures in one buffer. iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
   buffers are enough, when the app is asked again, on which queues it is called, and that a damaged picture makes the renderer fail until it is flushed.
   `apps/CheckVideo` covers it.

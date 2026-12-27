@@ -1,4 +1,7 @@
 #import "Stream.h"
+#import "SoundOutput.h"
+#import "SoundReader.h"
+#import "AudioFile_Private.h"
 #import <CommonCrypto/CommonCrypto.h>
 
 static NSError *unreadable(void) { return ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged."); }
@@ -344,7 +347,18 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
   return (int64_t)n;
 }
 @implementation ApxStreamPart
-- (void)dealloc { free(_units); }
+- (instancetype)init {
+  if ((self = [super init])) _soundFirst = NAN;
+  return self;
+}
+- (void)dealloc {
+  free(_units);
+  ApxMediaSamplesClose(_sound);
+}
+// The frames of a sound that has no container around them: AAC with ADTS headers, or MP3.
+- (void)gather:(NSData *)bytes track:(AVAssetTrack *)track {
+  if (ApxAudioSamples(bytes, &_sound)) _soundBytes = bytes, _soundTrack = track;
+}
 // How long each picture is to be seen: until the next one.
 - (void)measure {
   uint32_t *order = malloc(MAX(1, _count) * sizeof *order);
@@ -378,6 +392,9 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     AVAssetTrack *track = [[AVAssetTrack alloc] _initApxWithAsset:asset track:&one scale:90000];
     [tracks addObject:track];
     if (i == t->picture) _picture = track;
+    if (i != t->sound || !t->heardSize) continue;
+    [self gather:[NSData dataWithBytes:t->heard length:t->heardSize] track:track];
+    if (s->first >= 0) _soundFirst = s->first / 90000.0;
   }
   _tracks = tracks;
   _startCodes = YES;
@@ -421,6 +438,25 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     }
   }
   ApxMediaSamplesClose(s);
+  for (int i = 0; i < m->count; i++) {
+    if (m->tracks[i].kind != 'soun' || !m->tracks[i].timescale) continue;
+    ApxSamples *heard = NULL;
+    if (!ApxMediaSamples(readData, (__bridge void *)data, (int64_t)data.length, m, i, &heard) && heard->count) {
+      uint32_t n = 0;  // without what a segment that was cut off does not have
+      for (uint32_t k = 0; k < heard->count; k++) {
+        const ApxSample *one = heard->sample + k;
+        if (one->at >= 0 && (uint64_t)one->at <= data.length && one->size <= data.length - (uint64_t)one->at) heard->sample[n++] = *one;
+      }
+      heard->count = n;
+      if (n) {
+        _sound = heard, _soundBytes = data, _soundTrack = tracks[i];
+        _soundFirst = ApxSampleShown(heard->sample) / (double)m->tracks[i].timescale;
+        heard = NULL;
+      }
+    }
+    ApxMediaSamplesClose(heard);
+    break;
+  }
   ApxMediaClose(m);
   return wrong && wrong != ApxMediaEmpty ? unreadable() : nil;
 }
@@ -433,7 +469,7 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     NSMutableData *all = map ? [map mutableCopy] : [NSMutableData data];
     [all appendData:data];
     wrong = [self readFragments:all asset:asset];
-  } else {  // a sound without a container (RFC 8216, 3.4), with ID3 tags before it. Only that it is there matters: nobody hears it
+  } else {  // a sound without a container (RFC 8216, 3.4), with ID3 tags before it
     BOOL aac = data.length >= 2 && p[0] == 0xff && (p[1] & 0xf6) == 0xf0, mp3 = data.length >= 2 && p[0] == 0xff && (p[1] & 0xe0) == 0xe0;
     if (data.length >= 10 && !memcmp(p, "ID3", 3)) {
       size_t at = 10 + ((size_t)(p[6] & 127) << 21 | (size_t)(p[7] & 127) << 14 | (size_t)(p[8] & 127) << 7 | (size_t)(p[9] & 127));
@@ -444,6 +480,7 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     ApxMediaTrack one = {.id = 1, .kind = 'soun', .codec = aac ? 'mp4a' : '.mp3', .enabled = 1, .volume = 1, .matrix = {1, 0, 0, 1}, .timescale = 44100, .rate = 44100,
                          .channels = 2, .seconds = _segment->_seconds};
     _tracks = @[ [[AVAssetTrack alloc] _initApxWithAsset:asset track:&one scale:44100] ];
+    [self gather:data track:_tracks[0]];
   }
   if (!wrong) [self measure];
   return wrong;
@@ -636,6 +673,160 @@ static void loadParts(void *context) {
     [l->_change broadcast];
     [l->_change unlock];
   }
+}
+@end
+
+// ---- Sound ----
+static const double SOUND_HOLE = 10;  // seconds: more silence than that is not put in
+@implementation ApxStreamSound {
+  ApxStream *_stream;
+  ApxStreamLoader *_loader;
+  ApxSoundMix *_mix;
+  ApxStreamSegment *_segment;  // whose sound is decoded
+  ApxStreamPart *_part;
+  uint32_t _next;              // of _part's packets
+  const ApxMediaDecoder *_table;
+  ApxDecoder *_decoder;
+  uint32_t _codec;             // that the decoder was made for, as the next ones
+  NSData *_config;
+  int _rate, _channels;
+  double _cursor;              // where in the film the next decoded frame lies; NAN: nothing was decoded
+  double _fed, _until;         // up to where the mix has sound
+  int64_t _turn;
+  BOOL _ended, _failed;
+  _Atomic int _cancelled;
+}
+- (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset from:(double)from until:(double)until speed:(double)speed {
+  if ((self = [super init])) {
+    _stream = stream;
+    _loader = [[ApxStreamLoader alloc] initWithStream:stream asset:asset];
+    _mix = [[ApxSoundMix alloc] initWithSpeed:speed];
+    _fed = from;
+    _until = until;
+    _cursor = NAN;
+  }
+  return self;
+}
+- (void)dealloc {
+  [_loader cancel];
+  if (_decoder) _table->close(_decoder);
+}
+- (void)cancel {
+  _cancelled = 1;
+  [_loader cancel];
+}
+- (void)put:(const float *)from frames:(int64_t)n channels:(int)channels rate:(double)rate {
+  if (n <= 0 || [_mix put:from frames:n channels:channels rate:rate]) return;
+  _failed = _ended = YES;
+}
+- (void)take:(const ApxSound *)s {  // one that the decoder gave
+  if (_ended || s->rate <= 0 || s->channels <= 0 || s->frames <= 0) return;
+  double rate = s->rate, begins = _cursor, ends = begins + s->frames / rate;
+  _cursor = ends;
+  if (ends <= _fed + 1e-9) return;  // before where the sound is wanted from
+  int64_t skip = begins < _fed ? llround((_fed - begins) * rate) : 0;
+  if (begins > _fed + 0.0005) {
+    if (begins - _fed > SOUND_HOLE) _fed = begins - SOUND_HOLE;
+    int64_t quiet = llround((MIN(begins, _until) - _fed) * rate);
+    for (int64_t left = quiet; left > 0 && !_ended; left -= 1 << 14) [self put:NULL frames:MIN(left, 1 << 14) channels:s->channels rate:rate];
+    _fed += MAX(0, quiet) / rate;
+  }
+  int64_t n = s->frames - skip;
+  if (isfinite(_until)) n = MIN(n, llround((_until - _fed) * rate));
+  if (n > 0) {
+    [self put:s->samples + skip * s->channels frames:n channels:s->channels rate:rate];
+    _fed += n / rate;
+  }
+  if (_fed >= _until - 1 / rate) [self end];
+}
+- (void)end {
+  _ended = YES;
+  [_mix end];
+}
+- (void)drain {
+  ApxSound s;
+  while (_decoder && !_ended && !_cancelled && _table->sound(_decoder, &s)) [self take:&s];
+}
+- (void)finish {  // the last frames are still in the decoder
+  if (_decoder && !_failed) {
+    _table->send(_decoder, NULL, 0, 0, 0);
+    [self drain];
+  }
+  [self end];
+}
+- (void)decoderFor:(ApxStreamPart *)p turn:(BOOL)turned {
+  const ApxMediaTrack *t = p->_soundTrack._apxMedia;
+  uint32_t codec = ApxDecoderCodec(t);
+  NSData *atom = p->_soundTrack._apxConfig;
+  int rate = (int)MIN(t->rate, 1e6), channels = t->channels;
+  if (_decoder && !turned && codec == _codec && rate == _rate && channels == _channels && (atom == _config || [atom isEqual:_config])) return;
+  if (_decoder) _table->close(_decoder);
+  _decoder = NULL;
+  _codec = codec, _config = atom, _rate = rate, _channels = channels;
+  if (!ApxSoundCanDecode(t) || !(_table = apx_media_decoder())) return;  // the gap is told
+  ApxDecoderSetup s = {.codec = codec, .rate = rate, .channels = channels};
+  if (codec == 'mp4a' && atom) s.config = ApxMediaDecoderConfig(atom.bytes, atom.length, &s.configSize);
+  _decoder = _table->can(codec) ? _table->open(&s) : NULL;
+}
+- (void)advance {  // to the next segment with sound
+  ApxStreamSegment *s = _segment ? [_stream behind:_segment->_number] : [_stream segmentAt:_fed];
+  if (!_segment && s && s->_missing) s = [_stream behind:s->_number];
+  if (!s) {
+    if (_stream.ended) [self finish];
+    else [NSThread sleepForTimeInterval:0.05];  // the next segment of what still grows is late
+    return;
+  }
+  if (s->_start >= _until) {
+    [self finish];
+    return;
+  }
+  NSError *error = nil;
+  ApxStreamPart *part = [_loader part:s error:&error];
+  if (!part) {
+    if (!_cancelled) {
+      apx_gap("AVPlayer: the sound of a segment of a stream cannot be read");
+      [self finish];
+    }
+    return;
+  }
+  BOOL turned = _segment && s->_turn != _turn;
+  _segment = s;
+  _turn = s->_turn;
+  [_loader ahead:[_stream behind:s->_number]];
+  _part = nil;
+  if (!part->_sound) return;
+  [self decoderFor:part turn:turned];
+  if (!_decoder) return;
+  _part = part;
+  _next = 0;
+  // Where it lies: its first packet as far from the segment's start as from its first picture. A sound that goes on is not moved for the
+  // rounded lengths of a playlist.
+  double lead = 0;
+  if (!isnan(part->_soundFirst) && part->_count) {
+    lead = part->_soundFirst - part->_first;
+    if (part->_wraps) lead -= part->_wraps * round(lead / part->_wraps);
+    lead = MAX(-1, MIN(1, lead));
+  }
+  if (isnan(_cursor) || turned || fabs(s->_start + lead - _cursor) > 0.1) _cursor = s->_start + lead;
+}
+- (void)more {
+  if (!_part || _next >= _part->_sound->count) {
+    [self advance];
+    return;
+  }
+  const ApxSample *one = _part->_sound->sample + _next++;
+  if (one->size) _table->send(_decoder, (const uint8_t *)_part->_soundBytes.bytes + one->at, one->size, _next, 0);  // a damaged one is left out
+  [self drain];
+}
+- (UInt32)give:(int16_t *)out most:(UInt32)most failed:(BOOL *)failed {
+  UInt32 n = 0;
+  while (n < most && !_cancelled) @autoreleasepool {
+    n += [_mix give:out + 2 * n most:most - n];
+    if (n == most || _ended) break;
+    [self more];
+  }
+  *failed = _failed;
+  return n;
 }
 @end
 

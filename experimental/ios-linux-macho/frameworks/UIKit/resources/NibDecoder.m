@@ -365,7 +365,8 @@ static id makeTraits(ApxNibDecoder *d) {
 static id makeImage(ApxNibDecoder *d) {
   NSString *symbol = [d decodeObjectForKey:@"UISystemSymbolResourceName"],
            *name = [d decodeObjectForKey:@"UIResourceName"];
-  UIImageSymbolConfiguration *how = [d decodeObjectForKey:@"UISymbolImageConfiguration"];
+  UIImageSymbolConfiguration *how = [d decodeObjectForKey:@"UISymbolImageConfiguration"]
+                                        ?: [d decodeObjectForKey:@"UIImageSymbolConfiguration"];
   NSBundle *bundle = d->_bundle;
   NSString *other = [d decodeObjectForKey:@"UIResourceCatalogName"];
   if (other.length) apx_gap([NSString stringWithFormat:@"nib: image \"%@\" of the catalog %@", name, other].UTF8String);

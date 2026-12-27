@@ -12,6 +12,11 @@
   if ((self = [self init])) {
     _title = [[c decodeObjectForKey:@"UITitle"] copy];
     _image = [c decodeObjectForKey:@"UIImage"];
+    _landscapeImagePhone = [c decodeObjectForKey:@"UILandscapeImagePhone"];
+    _largeContentSizeImage = [c decodeObjectForKey:@"UILargeContentSizeImage"];
+    if ([c containsValueForKey:@"UIImageInsets"]) _imageInsets = [c decodeUIEdgeInsetsForKey:@"UIImageInsets"];
+    if ([c containsValueForKey:@"UILandscapeImagePhoneInsets"])
+      _landscapeImagePhoneInsets = [c decodeUIEdgeInsetsForKey:@"UILandscapeImagePhoneInsets"];
     _tag = [c decodeIntegerForKey:@"UITag"];
     if ([c containsValueForKey:@"UIEnabled"]) _enabled = [c decodeBoolForKey:@"UIEnabled"];
   }
@@ -372,6 +377,20 @@ double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *it
 
 // ---- Tab bar items ----
 
+// What iOS shows for the items of its own, by UITabBarSystemItem; nil for a value it does not have.
+static NSString *tab_title(NSInteger system) {
+  static NSString *const titles[] = {@"More",    @"Favorites", @"Featured",    @"Top Rated",
+                                     @"Recents", @"Contacts",  @"History",     @"Bookmarks",
+                                     @"Search",  @"Downloads", @"Most Recent", @"Most Viewed"};
+  return system >= 0 && system < 12 ? apx_kit_string(titles[system]) : nil;
+}
+static UIImage *tab_picture(NSInteger system) {
+  static NSString *const symbols[] = {@"ellipsis", @"star.fill", @"star.fill", @"star.fill", @"clock.fill",
+                                      @"person.crop.circle.fill", @"clock.fill", @"book.fill", @"magnifyingglass",
+                                      @"arrow.down.circle.fill", @"clock.fill", @"list.number"};
+  return system >= 0 && system < 12 ? [UIImage systemImageNamed:symbols[system]] : nil;
+}
+
 @implementation UITabBarItem
 - (instancetype)initWithTitle:(NSString *)title image:(UIImage *)image tag:(NSInteger)tag {
   if ((self = [self init])) self.title = title, self.image = image, self.tag = tag;
@@ -382,21 +401,24 @@ double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *it
   return self;
 }
 - (instancetype)initWithTabBarSystemItem:(UITabBarSystemItem)system tag:(NSInteger)tag {
-  static NSString *const titles[] = {@"More",    @"Favorites", @"Featured",    @"Top Rated",
-                                     @"Recents", @"Contacts",  @"History",     @"Bookmarks",
-                                     @"Search",  @"Downloads", @"Most Recent", @"Most Viewed"};
-  static NSString *const symbols[] = {@"ellipsis", @"star.fill", @"star.fill", @"star.fill", @"clock.fill",
-                                      @"person.crop.circle.fill", @"clock.fill", @"book.fill", @"magnifyingglass",
-                                      @"arrow.down.circle.fill", @"clock.fill", @"list.number"};
-  BOOL known = system >= 0 && system < 12;
-  return [self initWithTitle:known ? apx_kit_string(titles[system]) : nil
-                       image:known ? [UIImage systemImageNamed:symbols[system]] : nil
-                         tag:tag];
+  return [self initWithTitle:tab_title(system) image:tab_picture(system) tag:tag];
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
     _selectedImage = [c decodeObjectForKey:@"UISelectedTemplateImage"] ?: [c decodeObjectForKey:@"UISelectedImage"];
     _badgeValue = [[c decodeObjectForKey:@"UIBadgeValue"] copy];
+    _badgeColor = [c decodeObjectForKey:@"UIBadgeColor"];
+    if ([c containsValueForKey:@"UITitlePositionAdjustment"]) {
+      CGPoint shift = [c decodeCGPointForKey:@"UITitlePositionAdjustment"];
+      _titlePositionAdjustment = UIOffsetMake(shift.x, shift.y);
+    }
+    // An item of the system's own has no title or picture in the nib, only which one it is.
+    if ([c containsValueForKey:@"UISystemItem"] &&
+        (![c containsValueForKey:@"UIIsSystemItem"] || [c decodeBoolForKey:@"UIIsSystemItem"])) {
+      NSInteger system = [c decodeIntegerForKey:@"UISystemItem"];
+      if (!self.title) self.title = tab_title(system);
+      if (!self.image) self.image = tab_picture(system);
+    }
   }
   return self;
 }

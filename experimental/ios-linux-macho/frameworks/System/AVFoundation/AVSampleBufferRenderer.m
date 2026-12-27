@@ -5,6 +5,8 @@
 #import "../../CoreGraphics/CGPrivate.h"
 #import "../../CoreImage/Barcode_Private.h"
 #import "TimeObserver.h"
+#import "SoundOutput.h"
+#import "SoundReader.h"
 
 #define K(type, name) type const name = @ #name;
 K(NSNotificationName, AVSampleBufferDisplayLayerReadyForDisplayDidChangeNotification)
@@ -734,17 +736,94 @@ BOOL ApxSampleLayersWork(void) {  // time stands, and a picture that counts for 
 
 // ---- Sounds ----
 static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the app is told to hold back, and those with which it is asked again. UNDOCUMENTED
+enum { MOST_FRAMES = 1 << 22 };               // of one buffer: what has more is not heard
 @interface ApxSampleSound : NSObject {
  @package
   double _from, _until;
+  NSData *_pcm;  // floats, channel by channel for each frame, under --audio on; nil: nothing is heard of it
+  double _rate;
+  int _channels;
 }
 @end
 @implementation ApxSampleSound
 @end
+
+// What is heard of a renderer while its time goes on: from one place of the timebase on, at one rate. A jump of the time, another rate or a flush
+// ends it, and so does that there is nothing more; another one follows.
+@interface ApxSampleStretch : NSObject {
+ @package
+  __weak AVSampleBufferAudioRenderer *_renderer;
+  double _from, _when, _speed;  // the timebase's time _from is heard at _when, on apx_now()'s clock
+  double _next;                 // of the timebase: up to where the mix has sound; the playing thread's, as the next two
+  ApxSoundMix *_mix;
+  BOOL _ended;
+  _Atomic int _stopped;
+}
+- (void)play;
+@end
+@interface AVSampleBufferAudioRenderer ()
+- (ApxSampleSound *)_apxSoundFor:(ApxSampleStretch *)stretch at:(double)time;  // that is not over then; nil: none, and the stretch is let go
+- (float)_apxSoundGain;
+@end
+@implementation ApxSampleStretch
+- (void)more {
+  AVSampleBufferAudioRenderer *r = _renderer;
+  ApxSampleSound *s = [r _apxSoundFor:self at:_next];
+  if (!s) {
+    _ended = YES;
+    [_mix end];
+    return;
+  }
+  // What is not heard of the sound, and what lies between two, is silence.
+  int channels = s->_pcm ? s->_channels : 2;
+  double rate = s->_pcm ? s->_rate : 48000;
+  int64_t frames = s->_pcm ? (int64_t)(s->_pcm.length / sizeof(float)) / channels : 0, quiet = 0, n = 0;
+  if (s->_from > _next + 0.5 / rate) {
+    quiet = MAX(1, llround(MIN(s->_from - _next, 0.1) * rate));
+  } else {
+    int64_t skip = MAX(0, llround((_next - s->_from) * rate)), left = llround((s->_until - _next) * rate);
+    if (left <= 0) {
+      _next = s->_until;
+      return;
+    }
+    n = MIN(left, MAX(0, frames - skip));
+    if (n > 0 && ![_mix put:(const float *)s->_pcm.bytes + skip * channels frames:n channels:channels rate:rate]) _ended = YES;
+    if (!n) quiet = MIN(left, 4096);
+  }
+  if (quiet > 0 && ![_mix put:NULL frames:quiet channels:channels rate:rate]) _ended = YES;
+  _next += (n + quiet) / rate;
+}
+- (UInt32)give:(int16_t *)out most:(UInt32)most {
+  UInt32 n = 0;
+  while (n < most && !_stopped) @autoreleasepool {
+    n += [_mix give:out + 2 * n most:most - n];
+    if (n == most || _ended) break;
+    [self more];
+  }
+  return n;
+}
+- (void)play {
+  __weak AVSampleBufferAudioRenderer *renderer = _renderer;
+  ApxSoundPlay(_when, &_stopped, ^UInt32(int16_t *samples, UInt32 most, BOOL *failed) { return [self give:samples most:most]; },
+               ^float { return [renderer _apxSoundGain]; });
+}
+@end
+
 @implementation AVSampleBufferAudioRenderer {
   NSMutableArray<ApxSampleSound *> *_sounds;  // guarded by self, as the next ones
   AVQueuedSampleBufferRenderingStatus _status;
   NSError *_error;
+  float _volume;
+  BOOL _muted;
+  ApxSampleStretch *_stretch;  // what is heard
+  double _heard;               // of the timebase: how far a stretch that had nothing more came
+  dispatch_queue_t _soundQueue;
+  NSLock *_decodes;            // guards the decoder
+  const ApxMediaDecoder *_table;
+  ApxDecoder *_decoder;
+  uint32_t _codec;             // that it was made for, as the next ones
+  NSData *_cookie;
+  int _decoderRate, _decoderChannels;
   ApxSampleClock *_clock;
   ApxSampleRequest *_request;
   __weak AVSampleBufferRenderSynchronizer *_synchronizer;
@@ -753,13 +832,19 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   if (!(self = [super init])) return nil;
   _sounds = [NSMutableArray array];
   _volume = 1;
+  _heard = -INFINITY;
+  _decodes = [NSLock new];
   _audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmLowQualityZeroLatency;
   _allowedAudioSpatializationFormats = AVAudioSpatializationFormatMultichannel;
   __weak AVSampleBufferAudioRenderer *weak = self;
-  _clock = [[ApxSampleClock alloc] initWithAlarm:^{ [weak _apxPass]; } changed:^{ [weak _apxPass]; }];
+  _clock = [[ApxSampleClock alloc] initWithAlarm:^{ [weak _apxPass]; } changed:^{ [weak _apxMoved]; }];
   _request = [[ApxSampleRequest alloc] initWithReady:^BOOL { return weak.readyForMoreMediaData; }];
   [self _apxGoesTo:nil];
   return self;
+}
+- (void)dealloc {
+  if (_stretch) _stretch->_stopped = 1;
+  if (_decoder) _table->close(_decoder);
 }
 - (ApxSampleClock *)_apxClock { return _clock; }
 - (AVSampleBufferRenderSynchronizer *)_apxSynchronizer { return _synchronizer; }
@@ -768,6 +853,80 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   _synchronizer = s;
   id own = s ? nil : newBase(kCMTimeZero, 0);  // it plays nothing without a synchronizer
   [_clock use:s ? s.timebase : (__bridge CMTimebaseRef)own];
+}
+- (float)volume {
+  @synchronized(self) {
+    return _volume;
+  }
+}
+- (void)setVolume:(float)volume {
+  @synchronized(self) {
+    _volume = volume;
+  }
+}
+- (BOOL)isMuted {
+  @synchronized(self) {
+    return _muted;
+  }
+}
+- (void)setMuted:(BOOL)muted {
+  @synchronized(self) {
+    _muted = muted;
+  }
+}
+- (float)_apxSoundGain {
+  @synchronized(self) {
+    return !_muted && _volume > 0 ? MIN(1, _volume) : 0;
+  }
+}
+- (ApxSampleSound *)_apxSoundFor:(ApxSampleStretch *)stretch at:(double)time {
+  @synchronized(self) {
+    ApxSampleSound *best = nil;
+    for (ApxSampleSound *s in _sounds)
+      if (s->_until > time + 1e-6 && (!best || s->_from < best->_from)) best = s;
+    if (!best && _stretch == stretch) _stretch = nil, _heard = time;
+    return best;
+  }
+}
+// Starts, stops or leaves what is heard, by what there is and what the time does.
+- (void)_apxHear {
+  if (!ApxSoundWanted()) return;
+  double now = _clock.now, rate = _clock.rate, when = apx_now();
+  if (rate > 0 && (rate < 0.125 || rate > 8)) apx_gap("AVSampleBufferAudioRenderer: audio rate outside 1/8 to 8");
+  @synchronized(self) {
+    BOOL wanted = rate >= 0.125 && rate <= 8 && !isnan(now) && _status != AVQueuedSampleBufferRenderingStatusFailed;
+    ApxSampleStretch *old = _stretch;
+    // It goes on while it is where the time is.
+    if (old && wanted && old->_speed == rate && fabs(old->_from + (when - old->_when) * rate - now) < 0.03) return;
+    if (old) old->_stopped = 1;
+    _stretch = nil;
+    double from = MAX(now, _heard);
+    BOOL more = NO;
+    for (ApxSampleSound *s in _sounds) more |= s->_until > from + 1e-6;
+    if (!wanted || !more) return;
+    ApxSampleStretch *stretch = [ApxSampleStretch new];
+    stretch->_renderer = self;
+    stretch->_from = stretch->_next = from;
+    stretch->_when = when + (from - now) / rate;
+    stretch->_speed = rate;
+    stretch->_mix = [[ApxSoundMix alloc] initWithSpeed:rate];
+    _stretch = stretch;
+    if (!_soundQueue) _soundQueue = dispatch_queue_create("apksim.samples.sound", NULL);
+    dispatch_async(_soundQueue, ^{ [stretch play]; });
+  }
+}
+- (void)_apxHush {  // what is heard, and what was
+  @synchronized(self) {
+    if (_stretch) _stretch->_stopped = 1;
+    _stretch = nil;
+    _heard = -INFINITY;
+  }
+}
+- (void)_apxMoved {  // the time jumped, or goes otherwise
+  @synchronized(self) {
+    _heard = -INFINITY;
+  }
+  [self _apxPass];
 }
 - (double)_apxLeft:(double)now {  // seconds that are there and not over; locked
   ApxSampleSound *first = _sounds.firstObject, *last = _sounds.lastObject;
@@ -781,6 +940,7 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
     if (next <= now) next = _sounds.count ? _sounds.lastObject->_until : NAN;
     [_clock aim:next];
   }
+  [self _apxHear];
   [_request kick];
 }
 - (BOOL)isReadyForMoreMediaData {
@@ -818,11 +978,108 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   [self didChangeValueForKey:@"status"];
   [self didChangeValueForKey:@"error"];
 }
+// ---- What a buffer says, as floats ----
+- (void)_apxPCM:(CMSampleBufferRef)b format:(const AudioStreamBasicDescription *)d into:(ApxSampleSound *)s {
+  if (!ApxPCMKnown(d)) {
+    apx_gap("AVSampleBufferAudioRenderer: PCM of this layout is not heard");
+    return;
+  }
+  CMBlockBufferRef data = CMSampleBufferGetDataBuffer(b);
+  CMItemCount frames = CMSampleBufferGetNumSamples(b);
+  if (!data || frames <= 0 || frames > MOST_FRAMES || !(d->mSampleRate >= 1 && d->mSampleRate <= 1e7)) return;
+  BOOL apart = (d->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;  // one plane for each channel, one behind the other
+  size_t channels = d->mChannelsPerFrame, stride = d->mBytesPerFrame, plane = (size_t)frames * stride, total = apart ? plane * channels : plane;
+  if (channels > 32 || total > CMBlockBufferGetDataLength(data)) return;
+  NSMutableData *raw = [NSMutableData dataWithLength:total], *out = [NSMutableData dataWithLength:(size_t)frames * channels * sizeof(float)];
+  if (CMBlockBufferCopyDataBytes(data, 0, total, raw.mutableBytes)) return;
+  const uint8_t *from = raw.bytes;
+  float *to = out.mutableBytes;
+  for (size_t f = 0; f < (size_t)frames; f++)
+    for (size_t c = 0; c < channels; c++)
+      to[f * channels + c] = (float)ApxPCMLoad(from + (apart ? c * plane + f * stride : f * stride + c * (d->mBitsPerChannel / 8)), d);
+  s->_pcm = out;
+  s->_channels = (int)channels;
+  s->_rate = d->mSampleRate;
+}
+- (void)_apxPackets:(CMSampleBufferRef)b format:(const AudioStreamBasicDescription *)d into:(ApxSampleSound *)s {
+  uint32_t codec = d->mFormatID == kAudioFormatMPEG4AAC || d->mFormatID == 'aach' || d->mFormatID == 'aacp' ? 'mp4a'
+                   : d->mFormatID == kAudioFormatMPEGLayer3                                                 ? '.mp3'
+                                                                                                            : 0;
+  if (!codec) {
+    apx_gap([NSString stringWithFormat:@"AVSampleBufferAudioRenderer: sound of the kind '%@' is not heard", ApxMediaCode(d->mFormatID)].UTF8String);
+    return;
+  }
+  CMBlockBufferRef data = CMSampleBufferGetDataBuffer(b);
+  size_t length = data ? CMBlockBufferGetDataLength(data) : 0;
+  CMItemCount count = CMSampleBufferGetNumSamples(b);
+  if (!length || length > 32 << 20 || count <= 0 || count > MOST_FRAMES) return;
+  NSMutableData *raw = [NSMutableData dataWithLength:length], *out = [NSMutableData data];
+  if (CMBlockBufferCopyDataBytes(data, 0, length, raw.mutableBytes)) return;
+  size_t cookieSize = 0;
+  const void *cookie = CMAudioFormatDescriptionGetMagicCookie(CMSampleBufferGetFormatDescription(b), &cookieSize);
+  NSData *given = cookie && cookieSize && cookieSize < 1 << 16 ? [NSData dataWithBytes:cookie length:cookieSize] : [NSData data];
+  [_decodes lock];
+  const ApxMediaDecoder *table = apx_media_decoder();
+  if (!table || !table->can(codec)) {
+    apx_gap("AVSampleBufferAudioRenderer: compressed sound is not heard without the decoders (the plugin \"video\")");
+    [_decodes unlock];
+    return;
+  }
+  int rate = (int)MIN(d->mSampleRate, 1e6), channels = (int)MIN(d->mChannelsPerFrame, 64);
+  if (!_decoder || codec != _codec || rate != _decoderRate || channels != _decoderChannels || ![_cookie isEqual:given]) {
+    if (_decoder) _table->close(_decoder);
+    _table = table;
+    _codec = codec, _decoderRate = rate, _decoderChannels = channels, _cookie = given;
+    ApxDecoderSetup setup = {.codec = codec, .rate = rate, .channels = channels};
+    // The cookie of an AAC stream is what an MPEG-4 file's 'esds' box holds (as a track's format description here has it), its ES descriptor
+    // alone (as Apple's has it), or what the decoder takes itself. Without one the packets carry ADTS headers, or are those of plain AAC
+    // (ISO/IEC 14496-3, 1.6.2.1).
+    const uint8_t *k = given.bytes, *first = raw.bytes;
+    static const int rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
+    uint8_t plain[2];
+    NSMutableData *box = [NSMutableData dataWithLength:4];  // the version and flags that an 'esds' begins with
+    if (codec == 'mp4a' && given.length > 4 && !k[0] && k[4] == 3) {
+      setup.config = ApxMediaDecoderConfig(k, given.length, &setup.configSize);
+    } else if (codec == 'mp4a' && given.length && k[0] == 3) {
+      [box appendData:given];
+      setup.config = ApxMediaDecoderConfig(box.bytes, box.length, &setup.configSize);
+    } else if (codec == 'mp4a' && given.length) {
+      setup.config = k, setup.configSize = given.length;
+    } else if (codec == 'mp4a' && !(length >= 2 && first[0] == 0xff && (first[1] & 0xf6) == 0xf0)) {
+      int i = 0;
+      while (i < 13 && rates[i] != rate) i++;
+      if (i < 13 && channels > 0 && channels < 7) {
+        plain[0] = (uint8_t)(2 << 3 | i >> 1);
+        plain[1] = (uint8_t)((i & 1) << 7 | channels << 3);
+        setup.config = plain, setup.configSize = 2;
+      }
+    }
+    _decoder = table->open(&setup);
+  }
+  if (_decoder) {
+    size_t at = 0;
+    for (CMItemIndex i = 0; i < count && at < length; i++) {
+      size_t size = CMSampleBufferGetSampleSize(b, i) ?: d->mBytesPerPacket ?: (count == 1 ? length : 0);
+      if (!size || size > length - at) break;
+      _table->send(_decoder, (const uint8_t *)raw.bytes + at, size, i, 0);  // a damaged one is left out
+      at += size;
+      ApxSound sound;
+      while (_table->sound(_decoder, &sound)) {
+        if (sound.channels <= 0 || sound.frames <= 0 || out.length > (size_t)MOST_FRAMES * 4) continue;
+        if (s->_channels && sound.channels != s->_channels) continue;
+        s->_channels = sound.channels;
+        s->_rate = sound.rate;
+        [out appendBytes:sound.samples length:(size_t)sound.frames * (size_t)sound.channels * sizeof(float)];
+      }
+    }
+  }
+  [_decodes unlock];
+  if (out.length && s->_rate >= 1) s->_pcm = out;
+}
 - (void)enqueueSampleBuffer:(CMSampleBufferRef)b {
   if (!b) [NSException raise:NSInvalidArgumentException format:@"*** -[AVSampleBufferAudioRenderer enqueueSampleBuffer:]: the sample buffer is NULL"];
   if (self.status == AVQueuedSampleBufferRenderingStatusFailed) return;
   if (!CMSampleBufferGetNumSamples(b)) return;  // a marker
-  apx_gap("AVSampleBufferAudioRenderer: sound is not heard (its time goes by)");
   CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(b);
   CMTime at = CMSampleBufferGetOutputPresentationTimeStamp(b), length = CMSampleBufferGetOutputDuration(b);
   const AudioStreamBasicDescription *d = format && CMFormatDescriptionGetMediaType(format) == kCMMediaType_Audio ? CMAudioFormatDescriptionGetStreamBasicDescription(format) : NULL;
@@ -835,6 +1092,11 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   double seconds = CMTIME_IS_NUMERIC(length) ? CMTimeGetSeconds(length) : 0;
   if (seconds <= 0 && d->mSampleRate > 0) seconds = CMSampleBufferGetNumSamples(b) * MAX(1, d->mFramesPerPacket) / d->mSampleRate;
   s->_until = s->_from + seconds;
+  if (!ApxSoundWanted()) apx_gap("AVSampleBufferAudioRenderer: sound is not heard (its time goes by)");
+  else if (!CMSampleBufferMakeDataReady(b)) {
+    if (d->mFormatID == kAudioFormatLinearPCM) [self _apxPCM:b format:d into:s];
+    else [self _apxPackets:b format:d into:s];
+  }
   @synchronized(self) {
     [_sounds addObject:s];
   }
@@ -844,9 +1106,13 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
   if (owner) ApxSampleMoreSufficient(owner);
 }
 - (void)flush {
+  [_decodes lock];
+  if (_decoder) _table->reset(_decoder);
+  [_decodes unlock];
   @synchronized(self) {
     [_sounds removeAllObjects];
   }
+  [self _apxHush];
   [self _apxStatus:AVQueuedSampleBufferRenderingStatusUnknown error:nil];
   [self _apxPass];
 }
@@ -859,6 +1125,7 @@ static const double SOUND = 1.5, REFILL = 1;  // seconds that wait before the ap
       NSIndexSet *gone = [_sounds indexesOfObjectsPassingTest:^BOOL(ApxSampleSound *s, NSUInteger i, BOOL *stop) { return s->_from >= from; }];
       [_sounds removeObjectsAtIndexes:gone];
     }
+    [self _apxHush];  // it may have been taken further already
     [self _apxPass];
   }
   dispatch_async(dispatch_get_global_queue(0, 0), ^{ done(fine); });  // UNDOCUMENTED: on which queue

@@ -2,6 +2,7 @@
 #import "Film.h"
 #import "Stream.h"
 #import "SoundReader.h"
+#import "SoundOutput.h"
 
 #define K(type, name) type const name = @ #name;
 K(NSNotificationName, AVPlayerItemTimeJumpedNotification)
@@ -20,7 +21,8 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 // before the next stretch on this item's serial queue can open the device.
 @interface ApxPlaybackSound : NSObject {
  @package
-  ApxTrackSamples *_file;
+  ApxTrackSamples *_file;   // of a film in a file, or
+  ApxStreamSound *_stream;  // of a stream
   __weak AVPlayer *_player;
   double _from, _until, _when, _rate;
   _Atomic int _stopped;
@@ -32,42 +34,34 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 - (void)stop {
   _stopped = 1;
   [_file cancel];
+  [_stream cancel];
+}
+- (ApxSoundSource)source {  // nil: there is nothing to play
+  ApxStreamSound *stream = _stream;
+  if (stream) return ^UInt32(int16_t *samples, UInt32 most, BOOL *failed) { return [stream give:samples most:most failed:failed]; };
+  if (![_file open] || _stopped) return nil;
+  // A changed speed changes pitch too. Resample to the number of output
+  // frames per media second, then send them to the fixed 48 kHz device.
+  AudioStreamBasicDescription format = {.mSampleRate = 48000 / _rate, .mFormatID = kAudioFormatLinearPCM,
+    .mFormatFlags = kAudioFormatFlagIsPacked | kAudioFormatFlagIsSignedInteger, .mBytesPerPacket = 4,
+    .mFramesPerPacket = 1, .mBytesPerFrame = 4, .mChannelsPerFrame = 2, .mBitsPerChannel = 16};
+  ApxSoundLine *line = [[ApxSoundLine alloc] initWithSamples:_file from:_from until:_until format:&format];
+  if (!line || line->_error) return nil;
+  return ^UInt32(int16_t *samples, UInt32 most, BOOL *failed) {
+    AudioBufferList buffers = {.mNumberBuffers = 1, .mBuffers = {{2, most * 4, samples}}};
+    UInt32 n = [line give:most to:&buffers at:0];
+    if (!n) *failed = line->_error != nil;
+    return n;
+  };
 }
 - (void)play {
-  void *pcm = NULL;
-  BOOL finished = NO;
   @try {
-    if (_stopped || ![_file open] || _stopped) return;
-    // A changed speed changes pitch too. Resample to the number of output
-    // frames per media second, then send them to the fixed 48 kHz device.
-    AudioStreamBasicDescription format = {.mSampleRate = 48000 / _rate, .mFormatID = kAudioFormatLinearPCM,
-      .mFormatFlags = kAudioFormatFlagIsPacked | kAudioFormatFlagIsSignedInteger, .mBytesPerPacket = 4,
-      .mFramesPerPacket = 1, .mBytesPerFrame = 4, .mChannelsPerFrame = 2, .mBitsPerChannel = 16};
-    ApxSoundLine *line = [[ApxSoundLine alloc] initWithSamples:_file from:_from until:_until format:&format];
-    if (!line || line->_error || _stopped || !(pcm = apx_sound_open())) return;
-    int16_t samples[480 * 2];
-    double due = _when;
-    while (!_stopped) @autoreleasepool {
-      AudioBufferList buffers = {.mNumberBuffers = 1, .mBuffers = {{2, sizeof samples, samples}}};
-      UInt32 n = [line give:480 to:&buffers at:0];
-      if (!n) { finished = !line->_error; break; }
-      // Keep at most 20 ms queued even for a sink that never blocks.
-      double wait;
-      while (!_stopped && (wait = due - apx_now() - 0.020) > 0)
-        [NSThread sleepForTimeInterval:MIN(wait, 0.010)];
-      if (_stopped) break;
-      double end = due + n / 48000.0;
-      if (end >= apx_now() - 0.060) {
-        float gain = _player._apxGain;
-        for (UInt32 k = 0; k < 2 * n; k++) samples[k] = (int16_t)(samples[k] * gain);
-        if (!apx_sound_write(pcm, samples, (int)n)) break;
-      }
-      due = end;
-    }
+    ApxSoundSource source = _stopped ? nil : [self source];
+    if (!source || _stopped) return;
+    __weak AVPlayer *player = _player;
+    ApxSoundPlay(_when, &_stopped, source, ^float { return player._apxGain; });
   } @catch (NSException *e) {
     apx_gap("AVPlayer: cannot read the sound of a film");
-  } @finally {
-    if (pcm) apx_sound_close(pcm, finished && !_stopped);
   }
 }
 @end
@@ -553,14 +547,15 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     _speed = speed;
     [_sound stop];
     _sound = nil;
-    const char *audio = apx_param("audio");
-    if (speed > 0 && audio && !strcmp(audio, "on") && isfinite(place) && !_asset._apxStream) {
+    if (speed > 0 && ApxSoundWanted() && isfinite(place)) {
+      ApxStream *stream = _asset._apxStream;
       for (AVPlayerItemTrack *t in _tracks) {
         if (!t.enabled || ![t.assetTrack.mediaType isEqual:AVMediaTypeAudio]) continue;
         if (speed < 0.125 || speed > 8) { apx_gap("AVPlayer: audio rate outside 1/8 to 8"); break; }
         ApxPlaybackSound *sound = [ApxPlaybackSound new];
-        sound->_file = [[ApxTrackSamples alloc] initWithAsset:_asset track:t.assetTrack];
-        if (!sound->_file) break;
+        if (stream) sound->_stream = [[ApxStreamSound alloc] initWithStream:stream asset:_asset from:place until:self._apxStop speed:speed];
+        else sound->_file = [[ApxTrackSamples alloc] initWithAsset:_asset track:t.assetTrack];
+        if (!sound->_file && !sound->_stream) break;
         sound->_player = _player;
         sound->_from = place;
         sound->_until = self._apxStop;

@@ -525,3 +525,51 @@ void samples_page(CALayer *in) {
   dispatch_resume(timer);
   WAIT(l.readyForDisplay);
 }
+// For check.py, under --audio on: what a renderer of sounds is heard to say, by what CHECKVIDEO_HEARD names. Nothing else plays.
+static CMSampleBufferRef CF_RETURNS_RETAINED tone(double from, int frames, double hertz) {  // mono, 16 bits, 8000 Hz
+  AudioStreamBasicDescription d = {8000, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 2, 1, 2, 1, 16, 0};
+  CMAudioFormatDescriptionRef f = NULL;
+  CMAudioFormatDescriptionCreate(NULL, &d, 0, NULL, 0, NULL, NULL, &f);
+  NSMutableData *bytes = [NSMutableData dataWithLength:(size_t)frames * 2];
+  int16_t *p = bytes.mutableBytes;
+  for (int i = 0; i < frames; i++) p[i] = (int16_t)lround(16000 * sin(2 * M_PI * hertz * (from + i / 8000.0)));
+  CMBlockBufferRef data = NULL;
+  CMBlockBufferCreateWithMemoryBlock(NULL, NULL, bytes.length, NULL, NULL, 0, bytes.length, kCMBlockBufferAssureMemoryNowFlag, &data);
+  INT(CMBlockBufferReplaceDataBytes(bytes.bytes, data, 0, bytes.length), 0);
+  CMSampleTimingInfo t = {CMTimeMake(1, 8000), at(from), kCMTimeInvalid};
+  CMSampleBufferRef s = NULL;
+  INT(CMSampleBufferCreateReady(NULL, data, f, frames, 1, &t, 1, (size_t[]){2}, &s), 0);
+  CFRelease(data);
+  CFRelease(f);
+  return s;
+}
+void heard_page(void) {
+  static AVSampleBufferRenderSynchronizer *s;
+  static AVSampleBufferAudioRenderer *a;
+  const char *what = getenv("CHECKVIDEO_HEARD") ?: "pcm";
+  s = [AVSampleBufferRenderSynchronizer new];
+  a = [AVSampleBufferAudioRenderer new];
+  [s addRenderer:a];
+  double end = 1;
+  if (!strcmp(what, "packets")) {  // a file's AAC, as it is
+    AVAssetReaderTrackOutput *o;
+    AVAssetReader *r = reading(@"tone.m4a", AVMediaTypeAudio, nil, kCMTimeRangeInvalid, &o);
+    for (CMSampleBufferRef b; (b = [o copyNextSampleBuffer]);) give(a, b);
+    [r cancelReading];
+  } else {
+    for (int i = 0; i < 10; i++) give(a, tone(i / 10.0, 800, 440));
+  }
+  if (!strcmp(what, "flushed")) {  // what was taken back is not heard
+    [a flush];
+    give(a, tone(0, 4000, 880));
+    end = 0.5;
+  }
+  a.volume = 0.25;
+  a.muted = !strcmp(what, "muted");
+  if (!strcmp(what, "stands")) {  // nor what waits while its time stands
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
+    return;
+  }
+  [s setRate:1 time:kCMTimeZero];
+  WAIT(secs(s.currentTime) > end + 0.4);
+}

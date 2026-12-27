@@ -75,6 +75,9 @@ typedef struct {
   ApxTransportUnit *units;  // in the order of decoding
   uint8_t *bytes;     // with start codes (Annex B)
   size_t size;
+  int sound;          // the first stream of AAC or MP3 that is not encrypted; -1: there is none
+  uint8_t *heard;     // its frames, one behind the other (AAC with ADTS headers)
+  size_t heardSize;
 } ApxTransport;
 int ApxIsTransport(const uint8_t *p, size_t n);
 int ApxTransportRead(const uint8_t *p, size_t n, ApxTransport **out);  // 0: fine
