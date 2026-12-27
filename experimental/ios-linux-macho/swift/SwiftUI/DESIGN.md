@@ -246,7 +246,9 @@ still have differently sized results, including `Group` and `tag`. Some steps ar
 What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
 
 - `CheckUIDraw` exercises `GraphicsContext.Filter.alphaMultiply` and `alphaThreshold`. `CheckUINew` covers
-  slider ticks, current labels and neutral fill. Step tick generation is bounded at 4,096 evaluations.
+  tick alignment with the slider thumb, current labels, neutral fill and track tint after a value change.
+  Stepped sliders built here without a tick closure skip tick generation. An explicit closure, including one
+  supplied by a precompiled app, runs at most 4,096 times per update.
 - of effect: `ConcentricRectangle` (`Draw/Concentric.swift`), `glassEffectID` and `glassEffectUnion` (`GlassGroups.swift`; the plates are flat, and views fade where Apple's flow into each other),
   `backgroundExtensionEffect` (pictures of the view, which is there once: `ApxEchoLayer` in QuartzCore), `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph; two layouts are the same when they look the same, as an app may keep one in its state), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
   so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list

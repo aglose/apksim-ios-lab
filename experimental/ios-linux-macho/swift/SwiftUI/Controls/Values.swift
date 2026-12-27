@@ -125,14 +125,19 @@ final class _ApxSliderNode: _ApxValueNode<_ApxSliderControl> {
 /// own thumb and tracking, including its mirroring and hidden-thumb geometry.
 final class _ApxSliderControl: UISlider {
   private var neutral: Float?
+  private var savedMaximumTint: UIColor?
   private var strip: UIView?, fill: UIView?
   func track(_ start: Double?, tint: UIColor) {
     guard let start else {
-      neutral = nil; strip?.removeFromSuperview(); strip = nil; fill = nil
-      minimumTrackTintColor = tint; maximumTrackTintColor = nil
+      if let strip {
+        neutral = nil; strip.removeFromSuperview(); self.strip = nil; fill = nil
+        maximumTrackTintColor = savedMaximumTint; savedMaximumTint = nil
+      }
+      minimumTrackTintColor = tint
       return
     }
     if strip == nil {
+      savedMaximumTint = maximumTrackTintColor
       let line = UIView(), part = UIView()
       line.isUserInteractionEnabled = false; line.backgroundColor = .systemFill
       line.layer.cornerRadius = 2; part.layer.cornerRadius = 2
