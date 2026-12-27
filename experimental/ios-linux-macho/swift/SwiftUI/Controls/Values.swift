@@ -126,25 +126,44 @@ final class _ApxSliderNode: _ApxValueNode<_ApxSliderControl> {
 final class _ApxSliderControl: UISlider {
   private var neutral: Float?
   private var savedMaximumTint: UIColor?
+  private var maximumHidden = false
   private var strip: UIView?, fill: UIView?
+
+  // Setting even a clear tint before the first window would suppress UIAppearance.
+  // Mask the built-in track only after the window has supplied its tint.
+  private func updateMaximumTrack() {
+    let hide = neutral != nil && window != nil
+    guard hide != maximumHidden else { return }
+    maximumHidden = hide
+    if hide {
+      savedMaximumTint = maximumTrackTintColor
+      maximumTrackTintColor = .clear
+    } else {
+      maximumTrackTintColor = savedMaximumTint
+      savedMaximumTint = nil
+    }
+  }
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    updateMaximumTrack()
+  }
   func track(_ start: Double?, tint: UIColor) {
+    defer { updateMaximumTrack() }
     guard let start else {
       if let strip {
         neutral = nil; strip.removeFromSuperview(); self.strip = nil; fill = nil
-        maximumTrackTintColor = savedMaximumTint; savedMaximumTint = nil
       }
       minimumTrackTintColor = tint
       return
     }
     if strip == nil {
-      savedMaximumTint = maximumTrackTintColor
       let line = UIView(), part = UIView()
       line.isUserInteractionEnabled = false; line.backgroundColor = .systemFill
       line.layer.cornerRadius = 2; part.layer.cornerRadius = 2
       line.addSubview(part); insertSubview(line, at: 0)
       strip = line; fill = part
     }
-    minimumTrackTintColor = .clear; maximumTrackTintColor = .clear
+    minimumTrackTintColor = .clear
     neutral = Float(start); fill?.backgroundColor = tint; setNeedsLayout()
   }
   override func layoutSubviews() {

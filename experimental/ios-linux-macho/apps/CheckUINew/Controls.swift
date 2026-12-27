@@ -13,7 +13,7 @@ struct Controls: View {
         .accessibilityIdentifier("bounded")
       Slider(value: $value, in: 0 ... 1, step: 0.0001, neutralValue: 0.25) { Text("balance") }
         .sliderThumbVisibility(.hidden).tint(.red).accessibilityIdentifier("bare")
-      Slider(value: .constant(0.0), in: -2 ... 2, step: 1, neutralValue: 1) { Text("stepped") } tick: { v in
+      Slider(value: .constant(0.0), in: -2 ... 2, step: 1, neutralValue: (value < 0.7 || text == "pressed") ? 1 : nil) { Text("stepped") } tick: { v in
         v == -1 ? SliderTick("left", v) : v == 1 ? SliderTick("right", v) : nil
       }.accessibilityIdentifier("stepped")
       Label("near", systemImage: "star.fill").labelStyle(.titleAndIcon).labelIconToTitleSpacing(0)

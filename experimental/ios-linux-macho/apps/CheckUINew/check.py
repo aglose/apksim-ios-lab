@@ -156,6 +156,13 @@ def controls(app):
     app.wait_text("middle")
     left, right = (app.wait_text(t).rect for t in ("left", "right"))
     app.expect(left[2] < right[0], f"step labels out of order: {left}, {right}")
+
+    def green_tail(identifier):
+        _, y1, x2, y2 = rect(app, identifier)
+        tail = app.region(x2 - 25 * app.scale, y1, x2 - 10 * app.scale, y2)
+        return any(g > 200 and r < 100 and b < 100 for r, g, b in tail)
+
+    app.expect(not green_tail("stepped"), "neutral track should hide the appearance tint")
     start, _, end, _ = rect(app, "stepped")
     inset = 15 * app.scale
     for label, f in ((left, 0.25), (right, 0.75)):
@@ -178,11 +185,12 @@ def controls(app):
     app.wait_text("value 0.75")
     app.settle()
     app.expect(red_at(0.6), "track did not follow the new value")
-    tail = app.region(x2 - 25 * app.scale, y1, x2 - 10 * app.scale, y2)
-    app.expect(any(g > 200 and r < 100 and b < 100 for r, g, b in tail), "slider lost its appearance tint after changing value")
+    app.expect(green_tail("bounded"), "slider lost its appearance tint after changing value")
+    app.expect(green_tail("stepped"), "removing the neutral value should restore the appearance tint")
     app.wait_text("pencil")
     app.tap_text("press")
     app.settle()
+    app.expect(not green_tail("stepped"), "restoring the neutral value should hide the appearance tint again")
     for line in ("onPencilSqueeze: there is no Apple Pencil", "there are no Writing Tools"):
         app.expect(sum(line in s for s in app.log) == 1, f"said once: {line}")
 

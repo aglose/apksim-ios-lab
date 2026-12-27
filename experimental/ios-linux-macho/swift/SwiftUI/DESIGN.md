@@ -246,7 +246,8 @@ still have differently sized results, including `Group` and `tag`. Some steps ar
 What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
 
 - `CheckUIDraw` exercises `GraphicsContext.Filter.alphaMultiply` and `alphaThreshold`. `CheckUINew` covers
-  tick alignment with the slider thumb, current labels, neutral fill and track tint after a value change.
+  tick alignment with the slider thumb, current labels and neutral fill. A slider waits for its window
+  to apply the track tint before hiding it, so removing the neutral value restores the original tint.
   Stepped sliders built here without a tick closure skip tick generation. An explicit closure, including one
   supplied by a precompiled app, runs at most 4,096 times per update.
 - of effect: `ConcentricRectangle` (`Draw/Concentric.swift`), `glassEffectID` and `glassEffectUnion` (`GlassGroups.swift`; the plates are flat, and views fade where Apple's flow into each other),
