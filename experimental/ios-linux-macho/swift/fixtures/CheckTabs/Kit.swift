@@ -28,7 +28,8 @@ final class Kit: UITabBarController, UITabBarControllerDelegate, UITabBarControl
     shelf.managingNavigationController = UINavigationController()
     shelf.sidebarActions = [UIAction(title: "Add a kind", image: UIImage(systemName: "plus")) { [weak self] _ in self?.tell("add") }]
     let more = UITabGroup(title: "Rest", image: nil, identifier: "rest", children: [leaf("Old", "clock"), leaf("Older", "clock")])
-    more.isCollapsedByDefault = true
+    // Newer than what the app is made for, and than some SDKs that it is built with.
+    if more.responds(to: NSSelectorFromString("setCollapsedByDefault:")) { more.setValue(true, forKey: "collapsedByDefault") }  // iOS 26.1
     tabs = [home, inbox, shelf, more, search]
     var c = UIListContentConfiguration.sidebarHeader(); c.text = "The shop"
     sidebar.headerContentConfiguration = c
@@ -41,7 +42,7 @@ final class Kit: UITabBarController, UITabBarControllerDelegate, UITabBarControl
 
   func does(_ what: String) {
     switch what {
-    case "state": tell("at \(selectedTab?.identifier ?? "none") index \(selectedIndex) side \(sidebar.isHidden ? "hidden" : "shown") \(sidebar.isAvailable) made \(viewControllers?.count ?? -1)")
+    case "state": tell("at \(selectedTab?.identifier ?? "none") index \(selectedIndex) side \(sidebar.isHidden ? "hidden" : "shown") \(sidebar.value(forKey: "isAvailable") as? Bool ?? false) made \(viewControllers?.count ?? -1)")
     case "guide":
       #if compiler(>=6.2)  // the SDK of iOS 26
       if #available(iOS 26, *) {
