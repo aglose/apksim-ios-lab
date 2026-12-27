@@ -48,6 +48,18 @@ def check(app):
     app.expect([n.title() for n in names()] == ["Planned", "Lima", "Pune", "Visited", "Oslo", "Quito"], f"the table has {names()}")
     app.expect(sum(n.text == "been there" for n in app.nodes()) == 2, "Oslo was not configured again")
     app.shot("table")
+
+    # Seed 54: deleting a lower ID must not let the next insert take Quito's ID.
+    width = int(app.cmd("display").split("x")[0])
+    _, top, _, bottom = app.wait_text("Lima").rect
+    y = (top + bottom) // 2
+    app.cmd(f"drag {width - 20} {y} 20 {y} 300")
+    app.wait_text("3 cities")
+    app.no_text("Lima")
+    app.tap_text("Add")
+    app.wait_text("4 cities")
+    app.tap_text("Rome")
+    app.expect([n.title() for n in names()] == ["Planned", "Pune", "Visited", "Rome", "Oslo", "Quito"], f"the table has {names()}")
     app.cmd("back")
     app.settle()
 

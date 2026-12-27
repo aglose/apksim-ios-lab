@@ -51,11 +51,21 @@ struct Fruit: Identifiable, Hashable { let id: Int; var name: String }
 /// Sections, deleting, moving, swiping and a badge.
 struct Rows: View {
   @State private var fruits = [Fruit(id: 1, name: "Apple"), Fruit(id: 2, name: "Pear"), Fruit(id: 3, name: "Plum"), Fruit(id: 4, name: "Fig")]
+  @State private var nextNumber = 4
   @State private var open = true
   @State private var liked = "none"
   @State private var mode = EditMode.inactive
   var body: some View {
-    HStack { EditButton(); Button("add") { withAnimation { fruits.append(Fruit(id: fruits.count + 10, name: "New \(fruits.count)")) } }; Text("liked \(liked)") }.environment(\.editMode, $mode)
+    HStack {
+      EditButton()
+      Button("add") {
+        withAnimation {
+          fruits.append(Fruit(id: nextNumber + 1, name: "New \(nextNumber)"))
+          nextNumber += 1
+        }
+      }
+      Text("liked \(liked)")
+    }.environment(\.editMode, $mode)
     List {
       Section {
         ForEach(fruits) { f in

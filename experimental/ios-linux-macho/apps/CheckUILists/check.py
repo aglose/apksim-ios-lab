@@ -53,6 +53,11 @@ def rows(app):
     app.tap_text("Delete")
     app.no_text("Apple 0")
     app.wait_text("Pear 1")  # its state stays with it
+    app.tap_text("+New 4")
+    app.wait_text("New 4 1")
+    app.tap_text("add")
+    app.wait_text("New 5 0")
+    app.wait_text("New 4 1")
     drag(app, app.find("Plum 0"), 250, 0)
     app.tap_text("Like")
     app.wait_text("liked Plum")

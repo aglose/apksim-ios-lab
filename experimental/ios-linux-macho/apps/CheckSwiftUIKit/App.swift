@@ -173,6 +173,7 @@ final class TableController: UIViewController, UITableViewDelegate {
   }
   private let table = UITableView(frame: .zero, style: .grouped)
   private var cities = [City(id: 1, name: "Lima"), City(id: 2, name: "Oslo"), City(id: 3, name: "Pune"), City(id: 4, name: "Quito", visited: true)]
+  private var nextCityID: City.ID = 5
   private var source: Source!
 
   override func viewDidLoad() {
@@ -193,7 +194,8 @@ final class TableController: UIViewController, UITableViewDelegate {
       return cell
     }
     navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [unowned self] _ in
-      cities.insert(City(id: cities.count + 1, name: "Rome"), at: 0)
+      cities.insert(City(id: nextCityID, name: "Rome"), at: 0)
+      nextCityID += 1
       update()
     })
     update()
