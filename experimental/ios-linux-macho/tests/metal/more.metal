@@ -118,3 +118,41 @@ kernel void packedRecords(device float *results [[buffer(0)]], device Compact *r
     records[i].value ^= 0x10080402u;
     records[i].end ^= 0x4020;
 }
+
+// One helper called with two index widths, including a nested specialization.
+template<class T> T increment(T value) { return T(value + 1); }
+__attribute__((always_inline)) static inline float increment(float value) { return value + 8; }
+template<typename T> void resetIndex(device T& index) { index = T(0); }
+template<typename T>
+static inline __attribute__((__always_inline__)) void copyIndex(device T *dst, constant T *src, uint offset) {
+    T v = src[offset];
+    uint step = increment(1u);
+    dst[0] = T(increment(v) + step);
+}
+typedef struct alignas(8) { uint value; } AlignedCount;
+static void setFirst(thread void *data, uint value) { ((thread uint*)data)[0] = value; }
+kernel void indirectIndices(device float *results [[buffer(0)]], constant uint *indices [[buffer(1)]], uint i [[thread_position_in_grid]]) {
+    device float *o = results + i * 128;
+    int n = 0;
+    device auto* words = reinterpret_cast<device uint*>(o + 32);
+    copyIndex(&((device ushort*)words)[0], (constant ushort*)indices, 2);
+    PAIR(((device ushort*)words)[0], 6);
+    copyIndex(words, indices, 0);
+    PAIR(words[0], 10);
+    const device auto& value = words[0];
+    device auto& dst = *(device MTLDrawIndexedPrimitivesIndirectArguments*)words;
+    dst.baseVertex = -int(value);
+    PAIR(((device int*)words)[3], -10);
+    PAIR(sizeof(MTLDrawIndexedPrimitivesIndirectArguments), 20);
+    PAIR(sizeof(MTLDrawPrimitivesIndirectArguments), 16);
+    PAIR(sizeof(MTLDispatchThreadgroupsIndirectArguments), 12);
+    PAIR(sizeof(MTLDrawPatchIndirectArguments), 16);
+    PAIR(sizeof(AlignedCount), 8);
+    uint scratch[2] = {0};
+    indices += 1;
+    setFirst(scratch, indices[0]);
+    PAIR(scratch[0], 3);
+    PAIR(increment(3.0f), 11);
+    resetIndex(words[0]);
+    words[3] = 0;
+}

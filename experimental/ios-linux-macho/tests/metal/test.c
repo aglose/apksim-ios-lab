@@ -426,7 +426,18 @@ static void language(void) {
     apxm_release(library);
   }
   static const char *const wrong[][2] = {{"kernel void a(device float *x) { x[0] = y; }", "undeclared identifier 'y'"}, {"kernel void a() { float x = 1 }", "expected ';'"}, {"fragment float4 a() { return float3(1) * float4(1); }", "invalid operands"},
-      {"template <typename T> T f(T x) { return x; }", "templates"}, {"struct S { float x; };\nkernel void a() {\n  S s;\n  s.y = 1;\n}", "program_source:4"}, {"#if 1\nfloat x", "unterminated"}, {"float f(float x) { return f(x); } kernel void a() { f(1); }", "calls itself"},
+      {"template <typename T, typename U> T f(U x) { return T(x); }", "one type parameter"},
+      {"template <typename T> struct A { T x; };", "class templates"},
+      {"template <typename T> kernel void a(device T* x) {}", "helper function"},
+      {"template <class T> void f(device T* a, constant T* b) {} kernel void a(device ushort* x, constant uint* y) { f(x, y); }", "no matching function"},
+      {"template <class T> T f(T v) { return f(v); } kernel void a() { f(3); }", "calls itself"},
+      {"template <class T> T f(T v) { return v; } kernel void a() { f(1); T leaked; }", "undeclared identifier 'T'"},
+      {"struct alignas(3) S { int x; };", "alignment"}, {"struct alignas(2) S { int x; };", "weaken"},
+      {"kernel void a(device uint *p) { constant auto& v = p[0]; }", "address space"},
+      {"kernel void a(device uint *p) { const device auto& v = p[0]; v = 3; }", "not assignable"},
+      {"static __attribute__((unknown)) float f() { return 1; }", "unsupported function attribute 'unknown'"},
+      {"__attribute__((always_inline) float f() { return 1; }", "expected ')'"},
+      {"struct S { float x; };\nkernel void a() {\n  S s;\n  s.y = 1;\n}", "program_source:4"}, {"#if 1\nfloat x", "unterminated"}, {"float f(float x) { return f(x); } kernel void a() { f(1); }", "calls itself"},
       {"kernel void a() { const float x = 1; x = 2; }", "not assignable"}, {"kernel void a(device float *x) { x[0] = frobnicate(1.0); }", "frobnicate"}, {"kernel void a(float x) {}", "no attribute"}, {"constant int x;", "no value"}};
   for (size_t k = 0; k < sizeof wrong / sizeof *wrong; k++) {
     char *why = NULL;

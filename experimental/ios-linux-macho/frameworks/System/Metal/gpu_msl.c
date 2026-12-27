@@ -18,7 +18,7 @@ typedef struct { TokenKind kind; const char *at; int len, line; bool glued, bol;
 typedef struct { Token *t; int n, cap; } Tokens;
 typedef struct { const char *name; int len; Tokens body; char params[8][32]; int nparams; bool call, busy; } Macro;
 
-typedef struct Func { char name[64]; int stage; int begin, params, body, end; bool open; } Func;  // places in the tokens; open: a call of it is being translated
+typedef struct Func { char name[64], generic[48]; int stage; int begin, params, body, end; bool open; } Func;  // places in the tokens; open: a call of it is being translated
 typedef struct { char name[48]; MtType *type; int init; int constant; } Global;  // init: the place of its value; constant: which function constant, or -1
 typedef struct { char name[48]; MtType *type; } Alias;
 typedef struct { char name[48]; int64_t value; MtType *type; } Enumerator;
@@ -35,6 +35,8 @@ struct MtLibrary {
   Func *funcs; int nfuncs;
   Global *globals; int nglobals;
   Alias *aliases; int naliases;
+  Alias binding;           // only in a function template, and only its own parameter
+  MtType unbound;          // unique placeholder while matching a signature
   Enumerator *enums; int nenums;
   MtFunction *functions; int nfunctions;
   MtConstant *constants; int nconstants;
@@ -329,6 +331,13 @@ static void preprocess(L *l, Tokens in) {
 // the texture is seen in what Xcode makes of it: two columns and an origin, and the box that it is kept in.
 static const char swiftui[] = "struct SwiftUI_Layer { texture2d<half> tex; float2 info[5]; };"
     "half4 SwiftUI_sample(SwiftUI_Layer l, float2 p) { constexpr sampler s(filter::linear); return l.tex.sample(s, clamp(p.x * l.info[0] + p.y * l.info[1] + l.info[2], l.info[3], l.info[4])); }";
+// Buffer layouts in metal_stdlib. The three threadgroup counts have a 12-byte
+// stride, unlike uint3. A shader can prepare these even on a device without tessellation.
+static const char indirect[] =
+    "struct MTLDrawPrimitivesIndirectArguments { uint vertexCount, instanceCount, vertexStart, baseInstance; };"
+    "struct MTLDrawIndexedPrimitivesIndirectArguments { uint indexCount, instanceCount, indexStart; int baseVertex; uint baseInstance; };"
+    "struct MTLDispatchThreadgroupsIndirectArguments { uint threadgroupsPerGrid[3]; };"
+    "struct MTLDrawPatchIndirectArguments { uint patchCount, instanceCount, patchStart, baseInstance; };";
 static const struct { const char *name; MtKind kind; uint8_t size; } scalars[] = {
     {"void", MT_VOID, 0}, {"bool", MT_BOOL, 1}, {"char", MT_CHAR, 1}, {"uchar", MT_UCHAR, 1}, {"short", MT_SHORT, 2}, {"ushort", MT_USHORT, 2}, {"int", MT_INT, 4}, {"uint", MT_UINT, 4},
     {"long", MT_LONG, 8}, {"ulong", MT_ULONG, 8}, {"half", MT_HALF, 2}, {"float", MT_FLOAT, 4}, {"int8_t", MT_CHAR, 1}, {"uint8_t", MT_UCHAR, 1}, {"int16_t", MT_SHORT, 2}, {"uint16_t", MT_USHORT, 2},
@@ -423,6 +432,7 @@ static void word(L *l, char *out, size_t cap) {
   l->at++;
 }
 static MtType *struct_named(L *l, const Token *t) {
+  if (l->binding.type && is(t, l->binding.name)) return l->binding.type;
   for (int k = l->naliases - 1; k >= 0; k--) if (is(t, l->aliases[k].name)) return l->aliases[k].type;
   return NULL;
 }
@@ -592,6 +602,13 @@ static bool packed_attribute(L *l) {
 }
 static MtType *parse_struct(L *l) {  // after "struct"
   bool packed = packed_attribute(l);
+  int64_t alignment = 0;
+  if (accept(l, "alignas")) {
+    expect(l, "(");
+    alignment = constant_integer(l);
+    expect(l, ")");
+    if (alignment < 0 || alignment > 16 || (alignment & (alignment - 1))) wrong(l, tok(l), "unsupported struct alignment");
+  }
   char name[48] = "";
   if (tok(l)->kind == T_NAME) word(l, name, sizeof name);
   MtMember none = {0};
@@ -634,8 +651,10 @@ static MtType *parse_struct(L *l) {  // after "struct"
     t->size = m->offset + m->type->size;
     if (t->size > MOST_SIZE) wrong(l, tok(l), "a struct of more than %d MB", MOST_SIZE >> 20);
   }
-  t->size = (t->size + t->align - 1) & ~(t->align - 1);
   if (!t->size) t->size = 1;
+  if (alignment && alignment < t->align) wrong(l, tok(l), "alignas would weaken the natural alignment");
+  if (alignment) t->align = (uint32_t)alignment;
+  t->size = (t->size + t->align - 1) & ~(t->align - 1);
   t->open = false;
   return flatten(l, t);
 }
@@ -2073,25 +2092,33 @@ static void sampler_variable(G *g, const char *name) {  // constexpr sampler s(.
 }
 static bool declaration(G *g) {
   L *l = g->l;
-  if (is(tok(l), "auto") || (is(tok(l), "const") && is(peek(l, 1), "auto"))) {
-    l->at += is(tok(l), "auto") ? 1 : 2;
-    bool reference = accept(l, "&");
+  int start = l->at;
+  MtType q = {0};
+  while (qualifier(l, &q)) {}
+  if (accept(l, "auto")) {
+    bool reference = accept(l, "&"), pointer = !reference && accept(l, "*");
     char name[48];
     word(l, name, sizeof name);
     expect(l, "=");
     Val from = assignment(g);
-    if (reference) { declare(g, name, from); expect(l, ";"); return true; }
+    if (reference) {
+      if (q.n && q.space != (from.space < 0 ? 0 : from.space)) FAILG("auto reference has the wrong address space");
+      if (q.constant) from.assignable = false;
+      declare(g, name, from);
+      expect(l, ";");
+      return true;
+    }
+    if (pointer && (from.type->kind != MT_POINTER || (q.n && from.type->space != q.space))) FAILG("incompatible auto pointer");
     from = cast(g, from, from.type, false);
     Val v = variable(g, name, from.type);
     assign(g, v, from);
+    if (q.constant && !pointer) v.assignable = false;
     declare(g, name, v);
     expect(l, ";");
     return true;
   }
-  int from = l->at;
-  MtType q = {0};
   MtType *base = full_type(l, &q, false);
-  if (!base || tok(l)->kind != T_NAME) { l->at = from; return false; }
+  if (!base || tok(l)->kind != T_NAME) { l->at = start; return false; }
   for (;;) {
     char name[48];
     word(l, name, sizeof name);
@@ -2358,25 +2385,59 @@ static int fits(G *g, const MtType *want, const Val *given, bool reference) {  /
   if (scalar(want) && scalar(a)) return real(want) == real(a) ? 1 : 2;
   if (want->kind == MT_VECTOR && a->kind == MT_VECTOR && want->n == a->n) return 2;
   if (want->kind == MT_VECTOR && scalar(a)) return 3;
-  if (want->kind == MT_POINTER && a->kind == MT_ARRAY && same(want->of, a->of)) return 1;
+  if (want->kind == MT_POINTER && a->kind == MT_ARRAY) {
+    if (same(want->of, a->of)) return 1;
+    if (want->of->kind == MT_VOID && given->space == want->space) return 2;
+  }
   if (want->kind == MT_POINTER && given->literal) return 2;
   return -1;
+}
+// Match T, T& and T* against the actual arguments. Every occurrence must
+// deduce the same type, before any of the usual arithmetic conversions.
+static int match_argument(G *g, MtType *want, const Val *given, MtType **deduced) {
+  MtType *pattern = &g->l->unbound, *actual = given->type;
+  if (want->kind == MT_POINTER && want->of == pattern) {
+    if (want->reference) {
+      if (want->space != (given->space < 0 ? 0 : given->space)) return -1;
+    } else {
+      if (actual->kind != MT_POINTER || actual->space != want->space) return -1;
+      actual = actual->of;
+    }
+  } else if (want != pattern) return fits(g, want, given, want->reference);
+  if (actual->kind == MT_VOID || actual->open || (*deduced && *deduced != actual)) return -1;
+  *deduced = actual;
+  return 0;
+}
+static void bind_type(L *l, const Func *f, MtType *arg) {
+  l->binding.type = f->generic[0] ? arg : NULL;
+  if (l->binding.type) snprintf(l->binding.name, sizeof l->binding.name, "%s", f->generic);
 }
 static Val call_function(G *g, const Token *name, Val *a, int n) {
   L *l = g->l;
   int back = l->at, best = -1, best_cost = 1 << 20;
+  Alias caller = l->binding;
+  MtType *chosen = NULL;
   Param *params = brief(l, sizeof *params * 24);
   spend(l, l->nfuncs);
   for (int k = 0; k < l->nfuncs; k++) if (is(name, l->funcs[k].name)) {
+    bind_type(l, &l->funcs[k], &l->unbound);
+    MtType *arg = NULL;
     l->at = l->funcs[k].params;
     int np = parameters(l, params, 24), cost = 0;
-    for (int q = 0; q < np && np == n && cost >= 0; q++) { int c = fits(g, params[q].m.type, &a[q], params[q].m.type->reference); cost = c < 0 ? -1 : cost + c; }
-    if (np == n && cost >= 0 && cost < best_cost && l->funcs[k].body >= 0) best = k, best_cost = cost;
+    if (np != n || l->funcs[k].body < 0) continue;
+    for (int q = 0; q < np && cost >= 0; q++) {
+      int c = match_argument(g, params[q].m.type, &a[q], &arg);
+      cost = c < 0 ? -1 : cost + c;
+    }
+    if (cost < 0 || (l->funcs[k].generic[0] && !arg)) continue;
+    // For equally good conversions prefer an ordinary overload.
+    if (cost < best_cost || (cost == best_cost && chosen && !arg)) best = k, best_cost = cost, chosen = arg;
   }
   l->at = back;
   if (best < 0) wrong(l, name, "no matching function for call to '%.*s'", name->len, name->at);
   Func *f = &l->funcs[best];
   if (f->open) wrong(l, name, "'%.*s' calls itself, which the language does not allow", name->len, name->at);
+  bind_type(l, f, chosen);
   l->at = f->params;
   parameters(l, params, 24);
   int vars = g->nvars, taken = g->ntaken;
@@ -2402,6 +2463,7 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
   f->open = true;
   Val out = run_body(g, f, returns);
   f->open = false;
+  l->binding = caller;
   g->vars = mine, g->nvars = vars, g->cap_vars = cap;
   g->ntaken = taken;
   memcpy(g->taken, taken_names, sizeof g->taken), memcpy(g->taken_len, taken_lens, sizeof g->taken_len);
@@ -2411,6 +2473,20 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
 
 // ---- The whole source ----
 static void skip_line(L *l) { while (!accept(l, ";")) { if (tok(l)->kind == T_END) wrong(l, tok(l), "expected ';'"); l->at++; } }
+// Generated MSL may put the inlining hint before the return type. Helper
+// bodies are already translated at the call site. Reject other attributes
+// here: an ABI or layout attribute mustn't silently become an inlining hint.
+static void inline_hint(L *l) {
+  expect(l, "(");
+  expect(l, "(");
+  do {
+    if (!accept(l, "always_inline") && !accept(l, "__always_inline__") &&
+        !accept(l, "noinline") && !accept(l, "__noinline__"))
+      wrong(l, tok(l), "unsupported function attribute '%.*s'", tok(l)->len, tok(l)->at);
+  } while (accept(l, ","));
+  expect(l, ")");
+  expect(l, ")");
+}
 static void top_level(L *l) {
   while (tok(l)->kind != T_END) {
     Token *t = tok(l);
@@ -2426,7 +2502,6 @@ static void top_level(L *l) {
       continue;
     }
     if (is(t, "static_assert")) { skip_line(l); continue; }
-    if (is(t, "template")) wrong(l, t, "templates are not supported");
     if (is(t, "namespace")) wrong(l, t, "a namespace of the source's own is not supported");
     if (is(t, "class") || is(t, "union")) wrong(l, t, "'%.*s' is not supported", t->len, t->at);
     bool named = accept(l, "typedef");
@@ -2451,7 +2526,7 @@ static void top_level(L *l) {
       expect(l, ";");
       continue;
     }
-    if (is(tok(l), "struct") && (is(peek(l, 1), "__attribute__") || is(peek(l, 1), "{") || is(peek(l, 2), "{") || is(peek(l, 2), ";") || is(peek(l, 2), ":") || is(peek(l, 2), "[["))) {
+    if (is(tok(l), "struct") && (is(peek(l, 1), "__attribute__") || is(peek(l, 1), "alignas") || is(peek(l, 1), "{") || is(peek(l, 2), "{") || is(peek(l, 2), ";") || is(peek(l, 2), ":") || is(peek(l, 2), "[["))) {
       l->at++;
       MtType *s = parse_struct(l);
       if (named && s) { Alias a = {.type = s}; word(l, a.name, sizeof a.name); if (!s->name[0]) snprintf(s->name, sizeof s->name, "%s", a.name); *GROW(l, l->aliases, l->naliases) = a; }
@@ -2468,12 +2543,22 @@ static void top_level(L *l) {
     }
     // A function or a constant.
     Func f = {.begin = l->at, .body = -1};
+    if (accept(l, "template")) {
+      expect(l, "<");
+      if (!accept(l, "typename") && !accept(l, "class")) wrong(l, t, "function templates require one type parameter");
+      if (tok(l)->len >= (int)sizeof f.generic) wrong(l, tok(l), "template parameter name too long");
+      word(l, f.generic, sizeof f.generic);
+      if (!accept(l, ">")) wrong(l, t, "function templates require one type parameter");
+      if (is(tok(l), "struct") || is(tok(l), "class")) wrong(l, t, "class templates are not supported");
+      bind_type(l, &f, &l->unbound);
+    }
     MtMember marks = {.index = -1};
     MtType q = {0};
     bool early = false;
     uint32_t most = 0;
     for (bool more = true; more;) {
       more = false;
+      if (accept(l, "__attribute__")) { inline_hint(l); more = true; }
       if (is(tok(l), "[[")) {
         attributes(l, &marks);
         if (!strcmp(marks.role, "vertex")) f.stage = 1;
@@ -2491,8 +2576,10 @@ static void top_level(L *l) {
     }
     f.begin = l->at;
     MtType *base = full_type(l, &q, true);
+    l->binding.type = NULL;
     char name[64];
     word(l, name, sizeof name);
+    if (f.generic[0] && (f.stage || !is(tok(l), "("))) wrong(l, t, "only helper function templates are supported");
     // A global constexpr sampler's parentheses contain its options, not a parameter list.
     if (!(q.packed && base->kind == MT_SAMPLER) && accept(l, "(")) {
       snprintf(f.name, sizeof f.name, "%s", name);
@@ -2661,6 +2748,9 @@ static void entry(G *g, const Func *f, MtFunction *info) {
       snprintf(q->m.role, sizeof q->m.role, "%s", roles[kind]);
       bool off = switched_off(g, &q->m);
       Val v = columns(g, t);
+      // The pointer itself is passed by value. Even for a read-only buffer
+      // the shader may advance its local pointer to a different element.
+      v.assignable = what == MT_POINTER;
       for (int c = 0; c < count; c++) {
         v.r[c] = apxg_slots(g->p, 2);
         if (off) { int z = apxg_constant64(g->p, 0); apxg_emit(g->p, (GxInst){.op = GX_LMOV, .d = v.r[c], .a = z}); }
@@ -2738,6 +2828,7 @@ static GxProgram *translate(L *l, MtFunction *info, const MtValue *values, int n
     if (bad) wrong(l, &l->tokens.t[f->begin], "%s", bad);
   }
   l->now = NULL;
+  l->binding.type = NULL;
   sweep(&l->scratch);
   l->brief_bytes = 0;
   free(g);
@@ -2758,6 +2849,7 @@ L *apxm_compile(const char *source, const char *const *macros, int nmacros, char
   if (l) l->source = strdup(source);
   if (!l || !l->source) { if (why) *why = strdup("no memory"); free(l); return NULL; }
   l->references = 1;
+  l->unbound = (MtType){.kind = MT_STRUCT, .align = 1, .open = true};
   pthread_mutex_init(&l->lock, NULL);
   volatile bool ok = false;
   begin(l);
@@ -2770,6 +2862,7 @@ L *apxm_compile(const char *source, const char *const *macros, int nmacros, char
       Tokens w = words(l, line);
       if (w.n > 1) define(l, w.t, w.n - 1);
     }
+    if (strstr(source, "IndirectArguments")) { preprocess(l, words(l, indirect)); l->tokens.n--; }
     if (strstr(source, "SwiftUI")) { preprocess(l, words(l, swiftui)); l->tokens.n--; }  // without its end
     preprocess(l, words(l, l->source));
     l->tokens.t = copy_of(l, l->tokens.t, sizeof *l->tokens.t * (size_t)l->tokens.n);
