@@ -321,7 +321,7 @@ The Objective-C checks need no Swift libraries.
   not there. CheckText and CheckUIRest cover it.
 - **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
-  sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining` and `CheckUINew` cover them.
+  sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.
 - **Pasteboard notifications.** A process can listen for changes of its general pasteboard. The opt-in notification
   carries no clipboard data. Named boards are separate and the host clipboard is never involved. A swipe down
   or long press expands a notification banner to show its actions and, when the app bundles a matching

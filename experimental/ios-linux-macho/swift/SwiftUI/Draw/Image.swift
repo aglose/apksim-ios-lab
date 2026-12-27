@@ -149,7 +149,6 @@ final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
     let e = context.environment, look = v.box.look
     if let last, last != v { content(of: ui) }
     last = v
-    if v.isSymbol { _ = motion.show(e.symbolEffects, on: ui) }
     plain = v.picture(e)
     let fill = ForegroundStyle._apxFill(ForegroundStyle(), e, level: 0)
     if e.isCovered { ui.image = nil; ui.covered = true } else {
@@ -163,6 +162,7 @@ final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
     ui.layer.magnificationFilter = look.interpolation == Image.Interpolation.none ? .nearest : .linear
     ui.isAccessibilityElement = !look.isDecorative
     ui.accessibilityLabel = look.isDecorative ? nil : look.label?.string(e) ?? v.name
+    if v.isSymbol { _ = motion.show(e.symbolEffects, on: ui) }  // with the image in its place: some effects light up its layers
     // An effect that makes the symbol larger does not take more room.
     if v.isSymbol, motion.larger != 1, !look.isResizable, !e.isCovered { ui.image = v.picture(e, larger: motion.larger); ui.contentMode = .center }
     // One that is stretched gets its outline with its place.

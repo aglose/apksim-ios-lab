@@ -113,9 +113,10 @@ GROUPS(setLeadingItemGroups, leadingItemGroups, _leadingItemGroups)
 GROUPS(setCenterItemGroups, centerItemGroups, _centerItemGroups)
 GROUPS(setTrailingItemGroups, trailingItemGroups, _trailingItemGroups)
 - (void)setPinnedTrailingGroup:(UIBarButtonItemGroup *)group {
-  _pinnedTrailingGroup->_bar = nil;
+  if (group == _pinnedTrailingGroup) return;
+  if (_pinnedTrailingGroup) _pinnedTrailingGroup->_bar = nil;
   _pinnedTrailingGroup = group;
-  group->_bar = self;
+  if (group) group->_bar = self;
   [self _apxChanged];
 }
 - (void)setCustomizationIdentifier:(NSString *)identifier {
@@ -159,7 +160,7 @@ static void add_groups(NSArray<UIBarButtonItemGroup *> *groups, NSMutableArray<U
       _overflow = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"] menu:nil];
       _overflow.accessibilityLabel = @"More";
     }
-    _overflow.menu = [UIMenu menuWithChildren:over];
+    [_overflow _apxSetMenuQuietly:[UIMenu menuWithChildren:over]];  // the bar is being laid out, and would be again
     [all addObject:_overflow];
   } else _overflow = nil;
   add_groups(_trailingItemGroups, some);

@@ -136,6 +136,7 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
 - (void)_apxLayout;
 - (void)_apxWillTransition:(ApxTransition *)transition presenting:(BOOL)presenting;
 - (BOOL)_apxUserDismiss;  // swipe, tap outside, back; asks the delegate
+- (BOOL)_apxDismissByHand;  // the same whatever the style: a zoomed page can be dragged away from a full screen too
 @end
 void apx_present(UIViewController *presented, UIViewController *source, BOOL animated, void (^completion)(void));
 void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(void));
@@ -155,6 +156,10 @@ UIScrollView *apx_vc_content_scroll(UIViewController *vc);
 // The animator of its preferredTransition when it comes over the other one or leaves it, or nil, and the finger that moves it back.
 id<UIViewControllerAnimatedTransitioning> apx_vc_preferred_animator(UIViewController *vc, UIViewController *other, BOOL comes);
 id<UIViewControllerInteractiveTransitioning> apx_vc_preferred_hand(UIViewController *vc);
+BOOL apx_vc_zooms(UIViewController *vc);  // it goes back into the view that it grew from
+@interface UISheetPresentationController (ApxDrag)
+- (BOOL)_apxIsSmallest;  // a drag down takes the sheet away, and no longer to a smaller detent
+@end
 BOOL apx_vc_in_sheet(UIViewController *vc);
 // Where content starts below the bars now: the adjusted top inset less what a collapsed large title gave free.
 double apx_vc_visible_top(UIScrollView *scroll);

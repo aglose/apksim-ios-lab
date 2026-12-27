@@ -21,6 +21,8 @@ NS_SWIFT_UI_ACTOR
 - (void)stopAnimating;
 @property (nonatomic, readonly, getter=isAnimating) BOOL animating;
 @property (nonatomic) BOOL adjustsImageSizeForAccessibilityContentSizeCategory;
+/// Called when the view has another image or comes into a window: what lights up an image's layers begins again.
+@property(nullable, nonatomic, copy) void (^_apxImageChanged)(void);
 @end
 NS_ASSUME_NONNULL_END
 #endif

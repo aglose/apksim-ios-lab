@@ -187,6 +187,7 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
 CHANGE(UIBarButtonItemStyle, setStyle, _style)
 CHANGE(CGFloat, setWidth, _width)
 CHANGE(UIMenu *, setMenu, _menu)
+- (void)_apxSetMenuQuietly:(UIMenu *)menu { _menu = menu; }
 CHANGE(BOOL, setSelected, _selected)
 CHANGE(BOOL, setHidden, _hidden)
 CHANGE(UIColor *, setTintColor, _tintColor)

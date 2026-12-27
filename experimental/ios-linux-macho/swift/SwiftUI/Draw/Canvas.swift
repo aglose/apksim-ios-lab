@@ -449,10 +449,11 @@ extension _ApxGraphics {
   /// The alpha of a picture in a color, blurred and moved. With `invertsAlpha` it is cast by all around the picture, which goes on out of the canvas.
   private func shadow(of i: CGImage, _ color: Color, _ r: CGFloat, _ x: CGFloat, _ y: CGFloat, _ o: GraphicsContext.ShadowOptions) -> CGImage {
     let isInverted = o.contains(.invertsAlpha), more = 3 * max(0, r) + 1
-    let box = bounds.insetBy(dx: -more - abs(x), dy: -more - abs(y))
-    let wide = picture(box) { g in put(i, in: bounds, g._apx.target) }
+    // Moved first: what an offset takes far away needs no room.
+    let box = bounds.insetBy(dx: -more, dy: -more)
+    let wide = picture(box) { g in put(i, in: bounds.offsetBy(dx: x, dy: y), g._apx.target) }
     let l = CALayer(), all = CALayer()
-    all.frame = bounds; l.frame = box.offsetBy(dx: x, dy: y); l.contents = tinted(wide, color) { isInverted ? 1 - $0 : $0 }
+    all.frame = bounds; l.frame = box; l.contents = tinted(wide, color) { isInverted ? 1 - $0 : $0 }
     if r > 0 { l.filters = [_apxBlur(Double(r), false)] }
     all.addSublayer(l)
     // Blurred in all of the box, whose edge would be seen else.

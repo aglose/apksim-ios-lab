@@ -21,7 +21,7 @@ extension UIView {
       else if has("left") || has("right") || has("forward") || has("backward") { path = "transform.translation.x"; values = has("left") || has("backward") ? [0, -3, 2, -1, 0] : [0, 3, -2, 1, 0] }
       else { path = "transform.rotation.z"; values = has("counterClockwise") ? [0, -0.2, 0.15, -0.08, 0] : [0, 0.2, -0.15, 0.08, 0] }
     case "variableColor":
-      if let time = light(c, o, isEndless: isEndless) { return time.isInfinite ? nil : time }
+      if let time = light(c, o, key, isEndless: isEndless) { return time.isInfinite ? nil : time }
       path = "opacity"; values = [1, 0.5, 1]; time = 1.2      // a symbol without such layers is one layer
     default: return 0
     }
@@ -41,17 +41,30 @@ extension UIView {
   /// Ends what was begun with a key that begins so.
   public func _apxStop(_ key: String) {
     for k in layer.animationKeys() ?? [] where k.hasPrefix(key) { layer.removeAnimation(forKey: k) }
-    if let i = self as? UIImageView, i.lights { i.lights = false; i.stopAnimating(); i.animationImages = nil }
+    if let i = self as? UIImageView, i.lights?.hasPrefix(key) == true { i.endLights() }
   }
   /// The layers one after the other. nil: the symbol has none; infinity: without an end.
-  private func light(_ c: SymbolEffectConfiguration, _ o: SymbolEffectOptions, isEndless: Bool) -> TimeInterval? {
-    let d = c._apxDetails, isOne = !d.contains("cumulative")
-    guard let i = self as? UIImageView, let image = i.image, var all = image._apxFrames(ofLayers: (d.contains("hideInactiveLayers") ? 1 : 0) | (isOne ? 2 : 0)) else { return nil }
-    if d.contains("reversing") { all += all.dropLast().dropFirst().reversed() }
-    let r = o._apxRepeat, step = 0.25 / max(0.01, o._apxSpeed), isForEver = r.forEver ?? isEndless
-    all += Array(repeating: image, count: Int((r.delay / step).rounded(.up)))
-    i.animationImages = all; i.animationDuration = step * Double(all.count); i.animationRepeatCount = isForEver ? 0 : max(1, r.count ?? 1)
-    i.stopAnimating(); i.startAnimating(); i.lights = true
+  private func light(_ c: SymbolEffectConfiguration, _ o: SymbolEffectOptions, _ key: String, isEndless: Bool) -> TimeInterval? {
+    let d = c._apxDetails, r = o._apxRepeat, step = 0.25 / max(0.01, o._apxSpeed), isForEver = r.forEver ?? isEndless
+    func frames(_ image: UIImage?) -> [UIImage]? {
+      guard let image, var all = image._apxFrames(ofLayers: (d.contains("hideInactiveLayers") ? 1 : 0) | (d.contains("cumulative") ? 0 : 2)) else { return nil }
+      if d.contains("reversing") { all += all.dropLast().dropFirst().reversed() }
+      return all + Array(repeating: image, count: Int((r.delay / step).rounded(.up)))
+    }
+    guard let i = self as? UIImageView, let all = frames(i.image) else { return nil }
+    func begin(_ i: UIImageView, _ all: [UIImage]) {
+      i.stopAnimating()
+      i.animationImages = all; i.animationDuration = step * Double(all.count); i.animationRepeatCount = isForEver ? 0 : max(1, r.count ?? 1)
+      i.startAnimating()
+    }
+    begin(i, all)
+    i.lights = key
+    // Another image has other layers, and out of a window nothing moves. One that is as it was goes on where it is.
+    i._apxImageChanged = { [weak i] in
+      guard let i else { return }
+      guard isForEver || i.isAnimating, let all = frames(i.image) else { return i.endLights() }
+      if i.isAnimating && all.count == i.animationImages?.count { i.animationImages = all } else { begin(i, all) }
+    }
     return isForEver ? .infinity : i.animationDuration * Double(i.animationRepeatCount)
   }
 }
@@ -65,10 +78,12 @@ nonisolated(unsafe) private var lightsKey: UInt8 = 0
 nonisolated(unsafe) private var last = 0
 
 extension UIImageView {
-  fileprivate var lights: Bool {
-    get { objc_getAssociatedObject(self, &lightsKey) != nil }
-    set { objc_setAssociatedObject(self, &lightsKey, newValue ? NSNull() : nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  /// The key of the effect that lights up the layers.
+  fileprivate var lights: String? {
+    get { objc_getAssociatedObject(self, &lightsKey) as? String }
+    set { objc_setAssociatedObject(self, &lightsKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
   }
+  fileprivate func endLights() { lights = nil; _apxImageChanged = nil; stopAnimating(); animationImages = nil }
   /// What was added and has no end by itself.
   private var added: [Added] {
     get { objc_getAssociatedObject(self, &addedKey) as? [Added] ?? [] }

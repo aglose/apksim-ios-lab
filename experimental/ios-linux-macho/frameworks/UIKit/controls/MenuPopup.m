@@ -65,6 +65,7 @@
   UIDocumentProperties *_document;
   UIView *_head;  // what is known of the document
   id<UIDragInteractionDelegate> _dragger;
+  NSMapTable<UIMenuElement *, id> *_loaded;  // what deferred elements gave this popup, or NSNull while they are asked: once each time that it is shown
 }
 - (instancetype)initWithMenu:(UIMenu *)menu
                       source:(UIView *)source
@@ -132,9 +133,17 @@
       if (![self _apxCollectBeside:(UIMenu *)e into:rows]) [self _apxCollect:(UIMenu *)e into:rows];
       [rows addObject:NSNull.null];
     } else if ([e isKindOfClass:[UIDeferredMenuElement class]]) {
+      if (!_loaded) _loaded = [NSMapTable strongToStrongObjectsMapTable];
+      id had = [_loaded objectForKey:e];
+      if (had) {
+        if (had != NSNull.null) [self _apxCollect:[UIMenu menuWithChildren:had] into:rows];
+        continue;
+      }
+      [_loaded setObject:NSNull.null forKey:e];
       __block BOOL now = YES;
       __weak ApxMenuPopup *weak = self;
       [e _apxLoad:^(NSArray<UIMenuElement *> *elements) {
+        [weak _apxKeep:elements of:e];
         if (now) return (void)[self _apxCollect:[UIMenu menuWithChildren:elements] into:rows];
         dispatch_async(dispatch_get_main_queue(), ^{
           ApxMenuPopup *p = weak;
@@ -154,6 +163,7 @@
     }
   }
 }
+- (void)_apxKeep:(NSArray<UIMenuElement *> *)elements of:(UIMenuElement *)deferred { [_loaded setObject:[elements copy] ?: @[] forKey:deferred]; }
 // The children side by side, as an array in one row. Documented: at most three of the medium size or four of the small one, and the others are full rows.
 - (BOOL)_apxCollectBeside:(UIMenu *)menu into:(NSMutableArray *)rows {
   BOOL palette = menu.options & UIMenuOptionsDisplayAsPalette;

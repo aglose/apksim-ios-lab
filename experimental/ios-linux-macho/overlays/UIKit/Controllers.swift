@@ -52,6 +52,9 @@ extension UIViewController.Transition {
   @nonobjc public static var flipHorizontal: Self { __flipHorizontal() }
   @nonobjc public static var crossDissolve: Self { __crossDissolve() }
   @nonobjc public static var partialCurl: Self { __partialCurl() }
+  // The options have a default value, which an Objective-C method cannot say.
+  @nonobjc public static func zoom(sourceViewProvider: @escaping (ZoomSourceViewProviderContext) -> UIView?) -> Self { zoom(options: nil, sourceViewProvider: sourceViewProvider) }
+  @nonobjc public static func zoom(sourceBarButtonItemProvider: @escaping (ZoomSourceViewProviderContext) -> UIBarButtonItem?) -> Self { zoom(options: nil, sourceBarButtonItemProvider: sourceBarButtonItemProvider) }
 }
 extension UIViewController.Transition.ZoomOptions {
   @nonobjc public var alignmentRectProvider: ((AlignmentRectContext) -> CGRect?)? {

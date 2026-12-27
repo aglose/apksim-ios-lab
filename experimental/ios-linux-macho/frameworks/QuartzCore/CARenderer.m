@@ -589,7 +589,7 @@ static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
   cairo_surface_t *s;
   if (cairo_pattern_get_surface(drawn, &s) == CAIRO_STATUS_SUCCESS)
     applyEffects(s, p->_filters, sqrt(fabs(m.xx * m.yy - m.xy * m.yx)), &m, p->_v.bounds);
-  if (![[p->_compositingFilter lastObject] isEqual:@"plusD"] || op < 0 || !ApxPaintDarker(cr, drawn, alpha, NULL, 0, 0)) {
+  if (op < 0 || ![[p->_compositingFilter lastObject] isEqual:@"plusD"] || !ApxPaintDarker(cr, drawn, alpha, NULL, 0, 0)) {
     if (op >= 0) cairo_set_operator(cr, op);
     cairo_set_source(cr, drawn);
     cairo_paint_with_alpha(cr, alpha);

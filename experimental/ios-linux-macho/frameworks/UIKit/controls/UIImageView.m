@@ -42,6 +42,7 @@
     if (image.images.count && self.window) [self startAnimating];
   }
   if (!CGSizeEqualToSize(old, [self intrinsicContentSize])) [self invalidateIntrinsicContentSize];
+  if (__apxImageChanged) __apxImageChanged();
   [self _apxShow];
 }
 - (void)setHighlightedImage:(UIImage *)image {
@@ -175,6 +176,7 @@
   [super didMoveToWindow];
   if (!self.window) [_timer invalidate], _timer = nil;
   else if (_image.images.count && !_timer) [self startAnimating];  // an animated image runs by itself
+  if (self.window && __apxImageChanged) __apxImageChanged();
 }
 - (UIAccessibilityTraits)accessibilityTraits { return [super accessibilityTraits] | UIAccessibilityTraitImage; }
 @end

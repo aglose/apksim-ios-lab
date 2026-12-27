@@ -16,6 +16,7 @@
   UIOffset _backShift, _titleShift;
   double _fillShift, _backFillShift;
 }
+- (void)_apxSetMenuQuietly:(UIMenu *)menu;  // without a new layout of the bar
 // The view a bar shows for the item (its custom view, or a button made on demand), its attributes for the bar.
 - (UIView *)_apxViewWithAppearance:(UIBarButtonItemAppearance *)appearance;
 - (UIMenuElement *)_apxElement;

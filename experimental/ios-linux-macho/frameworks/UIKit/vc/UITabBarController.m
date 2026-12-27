@@ -466,7 +466,9 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 // UNDOCUMENTED: how far a finger has to go; here a few points, and at its end the content brings the bar back.
 - (void)_apxTabScrolled:(UIScrollView *)s {
   if (_tabBarMinimizeBehavior != UITabBarMinimizeBehaviorOnScrollDown && _tabBarMinimizeBehavior != UITabBarMinimizeBehaviorOnScrollUp) return;
-  double y = s.contentOffset.y, top = -s.adjustedContentInset.top, end = MAX(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.size.height);
+  // Up to where the content ends below the small bar: it moves back by the rest when the bar becomes small, which is no scrolling.
+  double under = s.adjustedContentInset.bottom - ([self _apxIsSmall] ? 0 : 5 + (_plate ? 56 : 0));
+  double y = s.contentOffset.y, top = -s.adjustedContentInset.top, end = MAX(top, s.contentSize.height + under - s.bounds.size.height);
   if (s != _follows) _follows = s, _at = _turned = y;
   if (!s.tracking && !s.decelerating) return (void)(_at = _turned = y);
   y = MAX(top, MIN(end, y));

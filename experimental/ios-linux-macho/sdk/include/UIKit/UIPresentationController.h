@@ -16,7 +16,7 @@ NS_SWIFT_UI_ACTOR
 - (BOOL)presentationControllerShouldDismiss:(UIPresentationController *)presentationController;
 - (void)presentationControllerWillDismiss:(UIPresentationController *)presentationController;
 - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController;
-- (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)presentationController;
+- (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)presentationController NS_SWIFT_NAME(presentationControllerDidAttemptToDismiss(_:));
 @end
 NS_SWIFT_UI_ACTOR
 @interface UIPresentationController : NSObject <UIContentContainer, UITraitEnvironment, UITraitChangeObservable>

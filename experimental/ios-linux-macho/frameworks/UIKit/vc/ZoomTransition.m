@@ -187,13 +187,18 @@
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
   UIViewController *c = vc;
   UIView *view = c.viewIfLoaded;
-  CGPoint v = [pan velocityInView:view], at = [pan locationInView:view];
+  UIViewControllerTransition *t = c.preferredTransition;
+  if (!t || !t->_source) return NO;  // the app has taken it away since the page came
+  CGPoint v = [pan velocityInView:view], d = [pan translationInView:view], at = [pan locationInView:view];
+  if (!v.x && !v.y) v = d;  // after a rest its first move has no speed yet, but a direction
   if (!view.window || c.presentedViewController || (![self _apxPushed] && !c.presentingViewController)) return NO;
+  // A sheet that a drag makes smaller first is not on its way out yet.
+  if (![self _apxPushed] && [c.presentationController isKindOfClass:[UISheetPresentationController class]] && ![(UISheetPresentationController *)c.presentationController _apxIsSmallest]) return NO;
   BOOL will = v.y > 0 && v.y > fabs(v.x);
   // Content that has something above scrolls first.
   for (UIView *i = [view hitTest:at withEvent:nil]; i && i != view.superview; i = i.superview)
     if ([i isKindOfClass:[UIScrollView class]] && ((UIScrollView *)i).scrollEnabled && ((UIScrollView *)i).contentOffset.y > .5 - ((UIScrollView *)i).adjustedContentInset.top) will = NO;
-  BOOL (^asks)(UIZoomTransitionInteractionContext *) = c.preferredTransition->_options.interactiveDismissShouldBegin;
+  BOOL (^asks)(UIZoomTransitionInteractionContext *) = t->_options.interactiveDismissShouldBegin;
   // UNDOCUMENTED: the app may say yes where the system would not; a sideways drag is none in any case.
   return asks ? asks([[UIZoomTransitionInteractionContext alloc] _apxInitAt:at velocity:v will:will]) && v.y > fabs(v.x) : will;
 }
@@ -207,7 +212,7 @@
     way = [[UIPercentDrivenInteractiveTransition alloc] init];
     UIViewController *pushed = [self _apxPushed];
     if (pushed) [pushed.navigationController popViewControllerAnimated:YES];
-    else [vc dismissViewControllerAnimated:YES completion:nil];
+    else if (![vc.presentationController _apxDismissByHand]) way = nil;  // the app or its delegate says no
   } else if (g.state == UIGestureRecognizerStateChanged) {
     [way updateInteractiveTransition:part];
   } else if (g.state != UIGestureRecognizerStatePossible) {
@@ -225,6 +230,10 @@ static char kTransition, kHand;
 - (void)setPreferredTransition:(UIViewControllerTransition *)t { objc_setAssociatedObject(self, &kTransition, t, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
 @end
 
+BOOL apx_vc_zooms(UIViewController *vc) {
+  UIViewControllerTransition *t = vc.preferredTransition;
+  return t && t->_source;
+}
 id<UIViewControllerAnimatedTransitioning> apx_vc_preferred_animator(UIViewController *vc, UIViewController *other, BOOL comes) {
   UIViewControllerTransition *t = vc.preferredTransition;
   if (!t) return nil;

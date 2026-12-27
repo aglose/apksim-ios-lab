@@ -171,11 +171,16 @@ private struct _ApxInserted<Row: View>: View {
   let rows: AnyRandomAccessCollection<_ApxTableRow>, isFlat: Bool, row: (_ApxTableRow) -> Row
   private func at(_ i: Int) -> _ApxTableRow { rows[rows.index(rows.startIndex, offsetBy: i)] }
   var body: some View {
-    let types = isFlat ? nil : rows.lazy.compactMap { $0.insert?.types }.first
-    if let types {
+    let types = isFlat ? [] : rows.reduce(into: [UTType]()) { all, r in for t in r.insert?.types ?? [] where !all.contains(t) { all.append(t) } }
+    if !types.isEmpty {
       ForEach(rows, content: row).onInsert(of: types) { n, items in
         // Of the rows that the drop is beside: those below it, or else those above.
-        if n < rows.count, let i = at(n).insert { i.action(at(n).number, items) } else if n > 0, let i = at(n - 1).insert { i.action(at(n - 1).number + 1, items) }
+        func takes(_ r: _ApxTableRow) -> (_ApxTableInsert, [NSItemProvider])? {
+          guard let i = r.insert else { return nil }
+          let some = items.filter { p in i.types.contains { p.hasItemConformingToTypeIdentifier($0.identifier) } }
+          return some.isEmpty ? nil : (i, some)
+        }
+        if n < rows.count, let (i, some) = takes(at(n)) { i.action(at(n).number, some) } else if n > 0, let (i, some) = takes(at(n - 1)) { i.action(at(n - 1).number + 1, some) }
       }
     } else { ForEach(rows, content: row) }
   }

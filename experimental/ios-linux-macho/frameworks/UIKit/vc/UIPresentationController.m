@@ -83,6 +83,9 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     // Nothing on iOS closes these but the app: `back` says so by doing nothing.
     return NO;
   }
+  return [self _apxDismissByHand];
+}
+- (BOOL)_apxDismissByHand {
   id<UIAdaptivePresentationControllerDelegate> d = _delegate;
   if (_presentedVC.modalInPresentation || ([d respondsToSelector:@selector(presentationControllerShouldDismiss:)] &&
                                            ![d presentationControllerShouldDismiss:self])) {
@@ -330,7 +333,16 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     if (scrolls && (!down || s.contentOffset.y > -s.adjustedContentInset.top + 0.5)) return NO;
     _scroll = s;
   }
-  return down || _detents.count > 1;
+  // A page that goes back into what it grew from does so under the finger: see ZoomTransition.m.
+  if (down && apx_vc_zooms(self.presentedViewController) && self._apxIsSmallest) return NO;
+  return down || (_detents.count > 1 && !self._apxIsCard);
+}
+- (BOOL)_apxIsSmallest {
+  if (self._apxIsCard) return YES;
+  double now = [self _apxResolve:[self _apxDetent]];
+  for (UISheetPresentationControllerDetent *d in [self _apxActive])
+    if ([self _apxResolve:d] < now) return NO;
+  return YES;
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)b {
   return [b.view isKindOfClass:[UIScrollView class]] && [b isKindOfClass:[UIPanGestureRecognizer class]];
@@ -342,7 +354,8 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
   switch (pan.state) {
     case UIGestureRecognizerStateBegan: _dragging = YES; break;
     case UIGestureRecognizerStateChanged: {
-      double y = MAX([self _apxTop], rest.origin.y + (dy < 0 && _detents.count < 2 ? 0 : dy));
+      BOOL card = self._apxIsCard;
+      double y = MAX([self _apxTop], rest.origin.y + (dy < 0 && (card || _detents.count < 2) ? 0 : dy));
       if (_presentedVC.modalInPresentation && dy > 0) y = rest.origin.y + dy / 4;
       CGRect f = rest;
       f.origin.y = y;
@@ -353,6 +366,11 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     case UIGestureRecognizerStateEnded: case UIGestureRecognizerStateCancelled: {
       _dragging = NO;
       double speed = [pan velocityInView:_container].y;
+      if (self._apxIsCard) {  // it has no detents. UNDOCUMENTED: a third of its height is far enough
+        if (pan.state == UIGestureRecognizerStateEnded && dy > 0 && dy + speed * 0.2 > rest.size.height / 3 && [self _apxUserDismiss]) return;
+        [UIView animateWithDuration:0.25 animations:^{ [self _apxChanged]; }];
+        break;
+      }
       double height = _container.bounds.size.height - (rest.origin.y + dy) - speed * 0.2;
       // Of detents that are as high as each other above the keyboard, the one that it had.
       UISheetPresentationControllerDetent *best = [self _apxDetent];
