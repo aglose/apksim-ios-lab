@@ -15,6 +15,7 @@ open class _ApxView {
 func _apxPassSafeArea(_ v: _ApxView) {}
 func _apxTurn(_ v: _ApxView, _ d: LayoutDirection) { v.direction = d }
 final class _ApxBox: _ApxView {
+  func seat(_ s: CGSize) -> CGRect? { nil }
   func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) { frame = r; opacity = o; scale = s; self.anchor = anchor }
 }
 final class _ApxLabel: _ApxLeaf<_ApxView> {

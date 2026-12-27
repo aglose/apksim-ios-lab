@@ -119,6 +119,7 @@ extension EnvironmentValues {
   private enum Edges {}
   var scrollEdges: [Edge: _ApxScrollEdge] { get { self[_ApxKey(Edges.self, [:])] } set { self[_ApxKey(Edges.self, [:])] = newValue } }
 }
+#if canImport(UIKit)
 extension UIScrollView {
   func apply(edges: [Edge: _ApxScrollEdge], _ d: LayoutDirection) {
     let rtl = d == .rightToLeft
@@ -129,6 +130,7 @@ extension UIScrollView {
     }
   }
 }
+#endif
 
 // MARK: Told of the scroll view
 

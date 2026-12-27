@@ -35,6 +35,10 @@ import UIKit
   public func antialiased(_ isAntialiased: Bool) -> Image { with { $0.isAntialiased = isAntialiased } }
   public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> Image { with { $0.symbolMode = mode?.kind } }
 }
+public struct SymbolVariableValueMode: Equatable, Sendable {
+  let n: Int
+  public static let color = SymbolVariableValueMode(n: 0), draw = SymbolVariableValueMode(n: 1)
+}
 public struct SymbolRenderingMode: Sendable {
   enum Kind { case monochrome, hierarchical, palette, multicolor }
   let kind: Kind

@@ -135,3 +135,19 @@ final class _ApxOutsideNode: _ApxNode, _ApxTransactionScope {
     if let n { t = n.above?.nodeTransaction ?? context.host.transaction }
   }
 }
+
+// MARK: What an update does to a scroll view
+
+public struct ScrollContentOffsetAdjustmentBehavior: Sendable {
+  let n: Int
+  /// An update that says so leaves the offset alone when the content changes.
+  static var isOff: Bool { Transaction.current.scrollContentOffsetAdjustmentBehavior.n != 0 }
+  public static var automatic: ScrollContentOffsetAdjustmentBehavior { .init(n: 0) }
+  public static var disabled: ScrollContentOffsetAdjustmentBehavior { .init(n: 1) }
+}
+private struct Adjusting: TransactionKey { static let defaultValue = ScrollContentOffsetAdjustmentBehavior.automatic }
+private struct Keeping: TransactionKey { static let defaultValue = false }
+extension Transaction {
+  public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior { get { self[Adjusting.self] } set { self[Adjusting.self] = newValue } }
+  public var scrollPositionUpdatePreservesVelocity: Bool { get { self[Keeping.self] } set { self[Keeping.self] = newValue } }
+}

@@ -112,10 +112,6 @@ public struct WindowToolbarFullScreenVisibility: Sendable {
   let n: Int
   public static let automatic = WindowToolbarFullScreenVisibility(n: 0), visible = WindowToolbarFullScreenVisibility(n: 1), onHover = WindowToolbarFullScreenVisibility(n: 2)
 }
-public struct SymbolVariableValueMode: Equatable, Sendable {
-  let n: Int
-  public static let color = SymbolVariableValueMode(n: 0), draw = SymbolVariableValueMode(n: 1)
-}
 extension View {
   @inlinable nonisolated public func symbolVariableValueMode(_ mode: SymbolVariableValueMode?) -> some View { environment(\.symbolVariableValueMode, mode) }
 }

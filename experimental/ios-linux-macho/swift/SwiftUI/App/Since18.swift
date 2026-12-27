@@ -63,20 +63,6 @@ public struct EmptyHoverEffect: CustomHoverEffect { public typealias Body = Neve
   public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) { base.updateTarget(&target, context: context) }
   public func properties(context: PropertiesContext) -> Properties { base.properties(context: context) }
 }
-public struct ScrollContentOffsetAdjustmentBehavior: Sendable {
-  let n: Int
-  /// An update that says so leaves the offset alone when the content changes.
-  static var isOff: Bool { Transaction.current.scrollContentOffsetAdjustmentBehavior.n != 0 }
-  public static var automatic: ScrollContentOffsetAdjustmentBehavior { .init(n: 0) }
-  public static var disabled: ScrollContentOffsetAdjustmentBehavior { .init(n: 1) }
-}
-private struct Adjusting: TransactionKey { static let defaultValue = ScrollContentOffsetAdjustmentBehavior.automatic }
-private struct Keeping: TransactionKey { static let defaultValue = false }
-extension Transaction {
-  public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior { get { self[Adjusting.self] } set { self[Adjusting.self] = newValue } }
-  public var scrollPositionUpdatePreservesVelocity: Bool { get { self[Keeping.self] } set { self[Keeping.self] = newValue } }
-}
-
 // MARK: Texts
 
 public protocol TextVariantPreference {}

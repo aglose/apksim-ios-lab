@@ -218,8 +218,7 @@ private final class _ApxMotionWrapper: _ApxBoxWrapper {
   func show() {
     let left: CGFloat = context.environment.layoutDirection == .rightToLeft ? -1 : 1
     var from = CGPoint.zero, scale = motion.scale
-    if motion.away != 0, let box = ui.superview, size.width > 0, size.height > 0 {
-      let r = box.convert(CGRect(origin: .zero, size: size), to: nil)
+    if motion.away != 0, size.width > 0, size.height > 0, let r = ui.seat(size) {
       if let o = motion.other?(r) { from = CGPoint(x: (o.midX - r.midX) * motion.away, y: (o.midY - r.midY) * motion.away); scale *= pow(sqrt(o.width * o.height / (r.width * r.height)), motion.away) }
     }
     ui.show(CGRect(x: (motion.by.x * size.width + motion.offset.width) * left + from.x, y: motion.by.y * size.height + motion.offset.height + from.y, width: size.width, height: size.height),

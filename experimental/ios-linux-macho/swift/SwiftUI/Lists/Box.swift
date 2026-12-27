@@ -116,6 +116,8 @@ public struct CGVector: Equatable { public var dx: CGFloat = 0, dy: CGFloat = 0;
 final class _ApxScrollBox: _ApxView {
   var moved: () -> Void = {}, changed: (ScrollPhase) -> Void = { _ in }, target: (CGPoint, CGPoint) -> CGPoint = { t, _ in t }, rested: () -> Void = {}, insetsChanged: () -> Void = {}, barsMoved: () -> Void = {}
   var canScroll = true, isClipped = true, contentSize = CGSize.zero, insets = EdgeInsets(), offset = CGPoint.zero, refresh: (() async -> Void)?
+  var edged: [Edge: _ApxScrollEdge] = [:]
+  func apply(edges: [Edge: _ApxScrollEdge], _ d: LayoutDirection) {}
   func show(vertical: Bool, horizontal: Bool) {}
   func bounces(vertical: Bool, horizontal: Bool) {}
   func dismissesKeyboard(_ m: ScrollDismissesKeyboardMode) {}

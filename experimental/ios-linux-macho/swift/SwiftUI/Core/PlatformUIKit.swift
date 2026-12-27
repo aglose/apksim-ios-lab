@@ -85,6 +85,8 @@ class _ApxBox: UIView {
     for v in subviews.reversed() { if let h = v.hitTest(convert(point, to: v), with: event) { return h } }
     return nil
   }
+  /// Where a box of that size is in the window when nothing moves it.
+  func seat(_ s: CGSize) -> CGRect? { superview.map { $0.convert(CGRect(origin: .zero, size: s), to: nil) } }
   func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) {
     let a = CGPoint(x: (anchor.x - 0.5) * r.width * CGFloat(1 - s), y: (anchor.y - 0.5) * r.height * CGFloat(1 - s))
     bounds.size = r.size; center = CGPoint(x: r.midX + a.x, y: r.midY + a.y); alpha = CGFloat(o)
