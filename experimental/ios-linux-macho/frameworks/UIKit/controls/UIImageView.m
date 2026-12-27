@@ -1,5 +1,6 @@
 #import "Controls_Private.h"
 #import "UIKit/gfx/UIImage_Private.h"
+#import "../../QuartzCore/QuartzCore_Private.h"
 
 @implementation UIImageView {
   NSTimer *_timer;
@@ -159,7 +160,10 @@
       return [view stopAnimating];
     for (UIView *v = view; v; v = v.superview)
       if (v.hidden) return;  // `settle` does not wait for pictures that nobody sees
+    BOOL endless = view->_animationRepeatCount <= 0;  // nor for those that never stop
+    if (endless) ApxCAEndless(1);
     [view _apxShow];
+    if (endless) ApxCAEndless(-1);
   }];
   [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];  // it goes on while something scrolls
   [self _apxShow];
