@@ -464,11 +464,9 @@ The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdpa
 and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and
 `scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py`, `crawl.py`, `bench.py`, `fleet.py` and `snapshot.py`.
 
-For untrusted published builds use `IMAGE=apksim-ios-dev python3 handoff/published-suite.py BUILD_DIR IPA_DIR NEW_RESULTS_DIR`.
-Build the Dockerfile's `dev` stage as that image first. Each IPA runs in its own offline container through `handoff/published-app.sh`.
-Use a dedicated build folder containing only the runner, libraries and trusted plugins. Pass `--plugin opengl` when needed.
-The suite records each SHA-256, exit status and output directory in `results.jsonl`. Treat logs and screenshots as untrusted.
-A screenshot and a clean exit establish launch only. `TMP_MB=1600` makes room for larger packages.
+Run untrusted published IPAs only in separate, unprivileged offline containers. Mount the IPA, runner, libraries
+and trusted plugins read-only. Give each run a new output directory and treat its logs and screenshots as untrusted.
+A screenshot and a clean exit establish launch only.
 
 `scripts/ios-linux-e2e-check.py RUNNER` without names also runs `apksim serve` with this runner, which needs `work/apksim.jar`
 and a JDK: by hand, before a change to `Serve*.java` or to the protocol.
