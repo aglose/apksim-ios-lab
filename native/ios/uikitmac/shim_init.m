@@ -12,7 +12,9 @@
 #include "../common/ios_protocol.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -44,18 +46,41 @@ static int env_int(const char *name, int fallback) {
   return atoi(v);
 }
 
-static void shim_cleanup_once(void) {
+// Returns NO when another thread has begun: that one also decides how the process ends.
+static BOOL shim_cleanup_once(void) {
   int expected = 0;
   if (!atomic_compare_exchange_strong(&gShimCleanedUp, &expected, 1)) {
-    return;
+    return NO;
   }
   apksim_shim_capture_shutdown();
   if (gShimServer) {
     ApksimServer *srv = gShimServer;
     gShimServer = NULL;
-    apksim_server_destroy(srv);
+    (void)apksim_server_destroy(srv);  // false: a command still runs, and the process ends under it
   }
   apksim_shim_controls_shutdown();
+  return YES;
+}
+
+static void cleanup_at_exit(void) {
+  (void)shim_cleanup_once();
+}
+
+// Ends the process with `status`, unless something else is ending it already.
+static void end_app(int status, const char *reason) {
+  if (!shim_cleanup_once()) return;
+  fprintf(stderr, "[apksim] exit %d: %s\n", status, reason);
+  fflush(stderr);
+  _exit(status);
+}
+
+// With the launcher gone (killed, not asked to stop) nobody is left who could end an app without a window. Asks the
+// pid it had, as a debugger that attaches becomes the parent.
+static void *launcher_watcher_thread(void *arg) {
+  pid_t launcher = (pid_t)(intptr_t)arg;
+  while (kill(launcher, 0) == 0 || errno != ESRCH) sleep(1);
+  end_app(130, "the launcher is gone");
+  return NULL;
 }
 
 static void on_request_redraw(void *ctx) {
@@ -74,10 +99,7 @@ static void *shutdown_watcher_thread(void *arg) {
 
   char reason[256] = "quit command";
   apksim_shim_controls_copy_quit_reason(reason, sizeof(reason));
-  shim_cleanup_once();
-  fprintf(stderr, "[apksim] exit 0: %s\n", reason);
-  fflush(stderr);
-  _exit(0);
+  end_app(0, reason);  // not when --timeout or the app's own exit() stopped the server
   return NULL;
 }
 
@@ -86,8 +108,8 @@ static void schedule_first_frame_actions(NSString *shotPath, BOOL exitAfterFirst
 
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     // Wait up to 15s for the app to create and render a non-empty visible UIWindow.
+    __block BOOL ready = NO;
     for (int attempt = 0; attempt < 300; attempt++) {
-      __block BOOL ready = NO;
       dispatch_sync(dispatch_get_main_queue(), ^{
         apksim_shim_controls_apply_initial_window_state();
         NSArray<UIWindow *> *wins = apksim_shim_all_windows(YES);
@@ -104,9 +126,11 @@ static void schedule_first_frame_actions(NSString *shotPath, BOOL exitAfterFirst
     // Give CoreAnimation one brief tick to commit the first frame.
     usleep(100000);
 
+    BOOL shotFailed = NO;
     if (shotPath.length > 0) {
       NSError *err = nil;
       if (!apksim_shim_capture_shot(shotPath, &err)) {
+        shotFailed = YES;
         fprintf(stderr, "[apksim] initial shot failed: %s\n",
                 err.localizedDescription ? err.localizedDescription.UTF8String : "unknown error");
         fflush(stderr);
@@ -114,10 +138,9 @@ static void schedule_first_frame_actions(NSString *shotPath, BOOL exitAfterFirst
     }
 
     if (exitAfterFirst) {
-      shim_cleanup_once();
-      fprintf(stderr, "[apksim] exit 0: first frame\n");
-      fflush(stderr);
-      _exit(0);
+      if (!ready) end_app(1, "no first frame");
+      else if (shotFailed) end_app(1, "the first frame could not be saved");
+      else end_app(0, "first frame");
     }
   });
 }
@@ -176,9 +199,11 @@ static void start_shim_server_once(void) {
 
     gShimServer = apksim_server_start(&ctrlCfg, &backend);
     if (!gShimServer) {
-      fprintf(stderr, "[apksim] uikitmac shim: failed to start control server\n");
+      // Nobody could drive, see or stop the app.
+      fprintf(stderr, "[apksim] exit 2: cannot start the control server (port %s)\n",
+              controlSpec.length > 0 ? controlSpec.UTF8String : "auto");
       fflush(stderr);
-      return;
+      _exit(2);
     }
 
     if (cfg.dataDir.length > 0) {
@@ -192,7 +217,7 @@ static void start_shim_server_once(void) {
     // always pass through while app NSLog output can be toggled with `logcat on|off`.
     apksim_shim_controls_install_logcat();
 
-    atexit(shim_cleanup_once);
+    atexit(cleanup_at_exit);
 
     pthread_t watcher;
     if (pthread_create(&watcher, NULL, shutdown_watcher_thread, gShimServer) == 0) {
@@ -207,10 +232,9 @@ static void start_shim_server_once(void) {
     if (timeoutSec > 0) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeoutSec * NSEC_PER_SEC),
                      dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                       shim_cleanup_once();
-                       fprintf(stderr, "[apksim] exit 124: timeout after %ds\n", timeoutSec);
-                       fflush(stderr);
-                       _exit(124);
+                       char reason[64];
+                       snprintf(reason, sizeof(reason), "--timeout %d reached", timeoutSec);
+                       end_app(124, reason);
                      });
     }
   }
@@ -280,6 +304,15 @@ static void apksim_ios_shim_init(void) {
   }
   // Clear gate immediately so child processes spawned by the app never start a second server.
   unsetenv("APKSIM_IOS_SHIM");
+  // Nor may the tools that this process starts (ditto, unzip) load it: with SIP off, as on hosted CI machines, dyld tries
+  // and ends them.
+  unsetenv("DYLD_INSERT_LIBRARIES");
+
+  pid_t launcher = getppid();
+  pthread_t watcher;
+  if (launcher > 1 && pthread_create(&watcher, NULL, launcher_watcher_thread, (void *)(intptr_t)launcher) == 0) {
+    pthread_detach(watcher);
+  }
 
   @autoreleasepool {
     ApksimShimConfig *cfg = [[ApksimShimConfig alloc] init];
@@ -319,10 +352,7 @@ static void apksim_ios_shim_init(void) {
       NSTimeZone *tz = [NSTimeZone timeZoneWithName:cfg.timezone];
       if (tz) [NSTimeZone setDefaultTimeZone:tz];
     }
-    if (cfg.locale.length > 0) {
-      [[NSUserDefaults standardUserDefaults] setObject:@[cfg.locale] forKey:@"AppleLanguages"];
-      [[NSUserDefaults standardUserDefaults] synchronize];
-    }
+    apksim_shim_controls_apply_launch_locale(cfg.locale);
 
     apksim_shim_controls_init(cfg);
     apksim_shim_controls_install_service_hooks();

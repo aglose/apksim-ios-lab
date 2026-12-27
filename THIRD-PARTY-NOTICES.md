@@ -26,6 +26,13 @@ good-faith summary, not legal advice.
 | [x264](https://www.videolan.org/developers/x264.html) (Linux image built with `--build-arg ENABLE_X264=1` only; not in the published image; loaded at run time) | Optional High Profile H.264 encoding for `apksim serve` | GPL-2.0 or later |
 | [FFmpeg](https://ffmpeg.org/) 7.1.5 (Linux image: libavcodec's H.264, AAC and MP3 decoders, libswscale and libavutil only; the HEVC decoder too in an image built with `VIDEO_DECODERS=h264,hevc`; built from the release tarball at https://ffmpeg.org/releases/ and linked statically into `libvtdecoder.so` and `libsimaudio.so`) | H.264, AAC and MP3 decoding for MediaCodec, and H.264 for libwebrtc, on Linux | LGPL 2.1 or later (no GPL parts, no external libraries; its source is the tarball named in `docker/Dockerfile`, and the object files can be relinked with a modified FFmpeg by rebuilding the image) |
 | Mesa (Linux image) | Software GLES/EGL | MIT and others |
+| FFmpeg 7.1.5 (the Linux iOS runner's plugin `video`, not in its image: libavcodec's H.264, AAC and MP3 decoders, HEVC and VP9 when it is built with them, libswscale and libavutil, linked statically into `libapxvideo.so`; the sources, their SHA-256 and the line for configure are in the plugin's `LICENSES/`) | Decoding films and sounds | LGPL 2.1 or later (no GPL parts, no external libraries) |
+| Mesa's OSMesa and [LLVM](https://llvm.org/) (the Linux iOS runner's plugin `opengl`, not in its image; their notices are in the plugin's `LICENSES/`) | Software OpenGL ES | MIT and others; Apache 2.0 with LLVM exceptions |
+| [WPE WebKit](https://wpewebkit.org/) and the libraries it needs, as Debian packages them (the Linux iOS runner's plugin `web`, not in its image; the plugin's `LICENSES/` has each notice and the address of each source) | Web pages | LGPL 2.1, BSD and others |
+| [NeXTSTEP mapping 0.1](https://www.unicode.org/Public/MAPPINGS/VENDORS/NEXT/NEXTSTEP.TXT) | NSString text conversion in the Linux iOS runner | Copyright © 1991–1999 Unicode, Inc. Used under the permission in the mapping file. |
+| [Unicode CLDR](https://cldr.unicode.org/) 43 locale data (`experimental/ios-linux-macho/frameworks/Foundation/format`: in the Linux iOS runner's `ApksimKit.dylib`) | Dates, numbers, units and lists in 21 languages | Unicode License (`UNICODE-LICENSE.txt` beside the data) |
+| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.19.0 (fetched by `experimental/ios-linux-macho/javascriptcore/fetch.py`; in the Linux iOS runner's `JavaScriptCore.dylib`) | The script engine under JavaScriptCore | MIT (`LICENSE.quickjs-ng.txt` beside the runner in the image) |
+| [dotnet/macios](https://github.com/dotnet/macios) (commit `0ce48694987fcd2d21d3f4562c42b0fe988b29cd`; AudioToolbox and AVFAudio numeric constants in `experimental/ios-linux-macho/sdk/include/AudioToolbox/`) | Numeric constants for audio file and converter APIs | MIT |
 | [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (`website/assets/fonts`: the documentation site only, not in a release) | The site's text and code fonts | SIL Open Font License 1.1 (the two license files are beside the fonts) |
 
 The Compose test app in `testapks/composeapp` depends on AndroidX, Compose, Kotlin, ExoPlayer/Media3, OkHttp and
@@ -33,6 +40,24 @@ other libraries (Apache 2.0) that Gradle resolves when it is built; its `webrtc`
 `io.getstream:stream-webrtc-android` (Apache 2.0, with libwebrtc, BSD 3-Clause). Neither ships in a release or the image.
 
 Running an APK does not change the APK's own license, and apksim's license does not apply to it.
+
+## NeXTSTEP mapping
+
+> Copyright (c) 1991-1999 Unicode, Inc.  All Rights reserved.
+>
+> This file is provided as-is by Unicode, Inc. (The Unicode Consortium).
+> No claims are made as to fitness for any particular purpose.  No
+> warranties of any kind are expressed or implied.  The recipient
+> agrees to determine applicability of information provided.  If this
+> file has been provided on optical media by Unicode, Inc., the sole
+> remedy for any claim will be exchange of defective media within 90
+> days of receipt.
+>
+> Unicode, Inc. hereby grants the right to freely use the information
+> supplied in this file in the creation of products supporting the
+> Unicode Standard, and to make copies of this file in any form for
+> internal or external distribution as long as this notice remains
+> attached.
 
 ## Robolectric
 

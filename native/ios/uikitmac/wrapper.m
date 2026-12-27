@@ -7,9 +7,12 @@
 #include "../common/ios_archive.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -42,36 +45,113 @@ static NSString *safe_slot_component(NSString *raw) {
   return out;
 }
 
-// Computes a deterministic cache stamp for inputPath (file size + mtime, or Info.plist + executable for .app).
+static uint64_t fnv1a(uint64_t h, const void *data, size_t len) {
+  const uint8_t *p = (const uint8_t *)data;
+  for (size_t i = 0; i < len; i++) h = (h ^ p[i]) * 0x100000001b3ull;
+  return h;
+}
+
+// Every file's path, size, times and mode (a link's target), in whatever order the folder lists them.
+static uint64_t app_folder_fingerprint(NSString *appDir) {
+  uint64_t sum = 0;
+  NSDirectoryEnumerator<NSString *> *en = [[NSFileManager defaultManager] enumeratorAtPath:appDir];
+  for (NSString *rel in en) {
+    const char *full = [appDir stringByAppendingPathComponent:rel].fileSystemRepresentation;
+    struct stat st;
+    if (lstat(full, &st) != 0 || S_ISDIR(st.st_mode)) continue;
+    const char *name = rel.fileSystemRepresentation;
+    uint64_t h = fnv1a(0xcbf29ce484222325ull, name, strlen(name) + 1);
+    int64_t fields[4] = {(int64_t)st.st_size, (int64_t)st.st_mtimespec.tv_sec,
+                         (int64_t)st.st_mtimespec.tv_nsec, (int64_t)st.st_mode};
+    h = fnv1a(h, fields, sizeof(fields));
+    if (S_ISLNK(st.st_mode)) {
+      char target[PATH_MAX];
+      ssize_t n = readlink(full, target, sizeof(target));
+      if (n > 0) h = fnv1a(h, target, (size_t)n);
+    }
+    sum += h;
+  }
+  return sum;
+}
+
+// Computes a deterministic cache stamp for inputPath: what tells a changed file, or a change inside an .app folder.
 static NSString *compute_input_stamp(NSString *resolvedInput, const ApksimIosAppInfo *info) {
   struct stat st;
   if (stat(resolvedInput.fileSystemRepresentation, &st) != 0) {
     return @"";
   }
   if (S_ISDIR(st.st_mode)) {
-    struct stat execSt;
-    memset(&execSt, 0, sizeof(execSt));
-    (void)stat(info->executable_path, &execSt);
-    return [NSString stringWithFormat:@"v2:dir:%@:%lld:%lld:%s:%s",
+    return [NSString stringWithFormat:@"v3:dir:%@:%016llx:%s:%s",
             resolvedInput,
-            (long long)execSt.st_size,
-            (long long)execSt.st_mtimespec.tv_sec,
+            (unsigned long long)app_folder_fingerprint(resolvedInput),
             info->bundle_id,
             info->executable_name];
   }
-  return [NSString stringWithFormat:@"v2:file:%@:%lld:%lld:%s:%s",
+  return [NSString stringWithFormat:@"v3:file:%@:%lld:%lld.%09ld:%lld.%09ld:%llu:%s:%s",
           resolvedInput,
           (long long)st.st_size,
-          (long long)st.st_mtimespec.tv_sec,
+          (long long)st.st_mtimespec.tv_sec, (long)st.st_mtimespec.tv_nsec,
+          (long long)st.st_ctimespec.tv_sec, (long)st.st_ctimespec.tv_nsec,
+          (unsigned long long)st.st_ino,
           info->bundle_id,
           info->executable_name];
+}
+
+// Opens a lock file and takes `op` (LOCK_SH or LOCK_EX) on it, waiting only if asked to. Returns -1 when another
+// process has it. The lock belongs to the open file, so a child the descriptor is left open for shares it.
+static int open_locked(NSString *path, int op, BOOL wait, BOOL inherit) {
+  int fd = open(path.fileSystemRepresentation, O_RDWR | O_CREAT | O_NOFOLLOW | (inherit ? 0 : O_CLOEXEC), 0600);
+  if (fd < 0) return -1;
+  while (flock(fd, wait ? op : (op | LOCK_NB)) != 0) {
+    if (errno == EINTR) continue;
+    if (errno == EWOULDBLOCK) {
+      close(fd);
+      return -1;
+    }
+    break;  // a file system without locks
+  }
+  return fd;
+}
+
+// How many launches of one app can run side by side.
+static const int kMaxInstances = 64;
+
+// The first of `first`, `<next>-1`, `<next>-2`, ... in `parent` that no running instance has.
+static NSString *acquire_data_dir(NSString *parent, NSString *first, NSString *next, NSError **errorOut) {
+  for (int i = 0; i < kMaxInstances; i++) {
+    NSString *name = i == 0 ? first : [NSString stringWithFormat:@"%@-%d", next, i];
+    NSString *dir = [parent stringByAppendingPathComponent:name];
+    if (![[NSFileManager defaultManager] createDirectoryAtPath:dir
+                                   withIntermediateDirectories:YES
+                                                    attributes:@{NSFilePosixPermissions: @(0700)}
+                                                         error:errorOut]) {
+      return nil;
+    }
+    if (open_locked([dir stringByAppendingPathComponent:@".lock"], LOCK_EX, NO, YES) >= 0) return dir;
+  }
+  if (errorOut) {
+    *errorOut = make_wrapper_error(21, [NSString stringWithFormat:@"no free data slot in %@", parent]);
+  }
+  return nil;
+}
+
+// Removes what launches that were killed while they prepared a bundle left in `dir`: `<prefix><pid>[-...]`.
+static void sweep_leftovers(NSString *dir, NSString *prefix) {
+  for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]) {
+    if (![name hasPrefix:prefix]) continue;
+    int pid = [[name substringFromIndex:prefix.length] intValue];
+    if (pid <= 0 || pid == (int)getpid() || kill(pid, 0) == 0 || errno != ESRCH) continue;
+    (void)apksim_remove_tree([dir stringByAppendingPathComponent:name].fileSystemRepresentation);
+  }
 }
 
 // Ensures the isolated app sandbox container directories exist with private permissions.
 static BOOL ensure_data_container(NSString *dataDir, BOOL fresh, NSError **errorOut) {
   NSFileManager *fm = [NSFileManager defaultManager];
-  if (fresh && [fm fileExistsAtPath:dataDir]) {
-    if (!apksim_remove_tree(dataDir.fileSystemRepresentation)) {
+  if (fresh) {
+    for (NSString *name in [fm contentsOfDirectoryAtPath:dataDir error:nil]) {
+      if ([name isEqualToString:@".lock"]) continue;
+      if (apksim_remove_tree([dataDir stringByAppendingPathComponent:name].fileSystemRepresentation)) continue;
       if (errorOut) {
         *errorOut = make_wrapper_error(20, [NSString stringWithFormat:@"failed to clear data slot %@", dataDir]);
       }
@@ -100,7 +180,7 @@ static BOOL ensure_data_container(NSString *dataDir, BOOL fresh, NSError **error
 
 ApksimWrappedBundle *apksim_wrapper_prepare(NSString *inputPath,
                                             NSString *stateDir,
-                                            NSString *dataSlotsDir,
+                                            NSString *dataSlots,
                                             BOOL fresh,
                                             NSError **errorOut) {
   if (inputPath.length == 0) {
@@ -128,6 +208,8 @@ ApksimWrappedBundle *apksim_wrapper_prepare(NSString *inputPath,
     return nil;
   }
 
+  sweep_leftovers(baseRoot, @".stage-");
+
   // Stage into a unique temporary directory so zip-slip validation and inspection happen
   // before touching any existing cached bundle or data slot.
   NSString *stageDir = [baseRoot stringByAppendingPathComponent:
@@ -140,6 +222,7 @@ ApksimWrappedBundle *apksim_wrapper_prepare(NSString *inputPath,
   }
 
   ApksimWrappedBundle *result = nil;
+  int prepareLock = -1;
   @try {
     ApksimIosAppInfo appInfo;
     memset(&appInfo, 0, sizeof(appInfo));
@@ -224,17 +307,6 @@ ApksimWrappedBundle *apksim_wrapper_prepare(NSString *inputPath,
 
     NSString *slotKey = safe_slot_component(bundleId);
     NSString *slotDir = [baseRoot stringByAppendingPathComponent:slotKey];
-    NSString *bundleRoot = [slotDir stringByAppendingPathComponent:@"bundle"];
-    NSString *wrapperDir = [bundleRoot stringByAppendingPathComponent:@"Wrapper"];
-    NSString *wrappedAppPath = [wrapperDir stringByAppendingPathComponent:appDirName];
-    NSString *symlinkPath = [bundleRoot stringByAppendingPathComponent:@"WrappedBundle"];
-    NSString *wrappedExecPath = [wrappedAppPath stringByAppendingPathComponent:execName];
-    NSString *stampPath = [bundleRoot stringByAppendingPathComponent:@".apksim-wrap-stamp"];
-
-    NSString *dataBase = (dataSlotsDir.length > 0)
-        ? [dataSlotsDir stringByAppendingPathComponent:slotKey]
-        : [slotDir stringByAppendingPathComponent:@"data"];
-
     if (![fm createDirectoryAtPath:slotDir
        withIntermediateDirectories:YES
                         attributes:@{NSFilePosixPermissions: @(0700)}
@@ -242,14 +314,51 @@ ApksimWrappedBundle *apksim_wrapper_prepare(NSString *inputPath,
       return nil;
     }
 
+    // One launch of an app prepares at a time.
+    prepareLock = open_locked([slotDir stringByAppendingPathComponent:@".prepare.lock"], LOCK_EX, YES, NO);
+    sweep_leftovers(slotDir, @"bundle.new-");
+    sweep_leftovers(slotDir, @"bundle.old-");
+
     // Reuse the signed Wrapper/<Name>.app cache when the input artifact's stamp matches,
     // even on `--fresh` (which clears `dataBase` below) so `apksim serve` launches stay sub-second.
+    // Otherwise replace the first one no running app was started from (it still loads its resources from there):
+    // `bundle`, `bundle-1`, ...
     NSString *wantStamp = compute_input_stamp(resolvedInput, &appInfo);
-    NSString *existingStamp = [NSString stringWithContentsOfFile:stampPath encoding:NSUTF8StringEncoding error:nil];
-    BOOL cacheHit = (wantStamp.length > 0 &&
-                     [existingStamp isEqualToString:wantStamp] &&
-                     [fm fileExistsAtPath:wrappedExecPath] &&
-                     [fm attributesOfItemAtPath:symlinkPath error:nil] != nil);
+    NSString *bundleRoot = nil;
+    int bundleLock = -1;
+    BOOL cacheHit = NO;
+    for (int pass = 0; pass < 2 && !bundleRoot; pass++) {
+      for (int i = 0; i < kMaxInstances && !bundleRoot; i++) {
+        NSString *root = [slotDir stringByAppendingPathComponent:
+            i == 0 ? @"bundle" : [NSString stringWithFormat:@"bundle-%d", i]];
+        NSString *lock = [root stringByAppendingString:@".lock"];
+        if (pass == 0) {
+          NSString *stamp = [NSString stringWithContentsOfFile:
+              [root stringByAppendingPathComponent:@".apksim-wrap-stamp"] encoding:NSUTF8StringEncoding error:nil];
+          NSString *exec = [[[root stringByAppendingPathComponent:@"Wrapper"]
+              stringByAppendingPathComponent:appDirName] stringByAppendingPathComponent:execName];
+          NSString *link = [root stringByAppendingPathComponent:@"WrappedBundle"];
+          if (wantStamp.length == 0 || ![stamp isEqualToString:wantStamp] || ![fm fileExistsAtPath:exec] ||
+              [fm attributesOfItemAtPath:link error:nil] == nil) {
+            continue;
+          }
+          cacheHit = YES;
+        }
+        bundleLock = open_locked(lock, pass == 0 ? LOCK_SH : LOCK_EX, NO, NO);
+        if (bundleLock >= 0) bundleRoot = root;
+        else cacheHit = NO;
+      }
+    }
+    if (!bundleRoot) {
+      if (errorOut) {
+        *errorOut = make_wrapper_error(9, [NSString stringWithFormat:@"no free bundle slot in %@", slotDir]);
+      }
+      return nil;
+    }
+    NSString *wrapperDir = [bundleRoot stringByAppendingPathComponent:@"Wrapper"];
+    NSString *wrappedAppPath = [wrapperDir stringByAppendingPathComponent:appDirName];
+    NSString *symlinkPath = [bundleRoot stringByAppendingPathComponent:@"WrappedBundle"];
+    NSString *wrappedExecPath = [wrappedAppPath stringByAppendingPathComponent:execName];
 
     if (!cacheHit) {
       // Build into a fresh directory and rename into place so any previously mapped executable
@@ -327,7 +436,21 @@ ApksimWrappedBundle *apksim_wrapper_prepare(NSString *inputPath,
       }
     }
 
-    if (!ensure_data_container(dataBase, fresh, errorOut)) {
+    (void)flock(bundleLock, LOCK_SH);  // other launches of this build may use it too
+    (void)fcntl(bundleLock, F_SETFD, 0);  // the app keeps it; codesign, which outlives a killed launch, must not
+
+    NSString *dataBase = nil;
+    if (dataSlots.length == 0) {
+      dataBase = acquire_data_dir(slotDir, @"data", @"data", errorOut);
+    } else if ([dataSlots containsString:@"/"]) {
+      dataBase = acquire_data_dir(dataSlots, slotKey, slotKey, errorOut);
+    } else {
+      NSString *name = safe_slot_component(dataSlots);
+      NSString *parent = [[stateDir stringByAppendingPathComponent:@"cache/data"]
+          stringByAppendingPathComponent:slotKey];
+      dataBase = acquire_data_dir(parent, [name stringByAppendingString:@"-0"], name, errorOut);
+    }
+    if (!dataBase || !ensure_data_container(dataBase, fresh, errorOut)) {
       return nil;
     }
 
@@ -343,6 +466,7 @@ ApksimWrappedBundle *apksim_wrapper_prepare(NSString *inputPath,
     result.dataDir = dataBase;
     result.reusedCache = cacheHit;
   } @finally {
+    if (prepareLock >= 0) close(prepareLock);
     (void)apksim_remove_tree(stageDir.fileSystemRepresentation);
   }
   return result;

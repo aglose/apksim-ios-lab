@@ -223,6 +223,29 @@ final class Catalog {
     return Files.isRegularFile(p) && isSupportedAppName(n);
   }
 
+  /** A URL's last path segment: what follows it (a signature) is no part of the name. */
+  private static String urlName(String url) {
+    String path = url.split("[?#]", 2)[0];
+    return path.substring(path.lastIndexOf('/') + 1);
+  }
+
+  /** What changes when a file, or anything in a .app directory, does: the directory's own time says only what is directly in it. */
+  private static String stamp(Path path) throws IOException {
+    if (!Files.isDirectory(path)) return Files.size(path) + ":" + Files.getLastModifiedTime(path).toMillis();
+    long[] seen = new long[3];
+    try (var all = Files.walk(path)) {
+      for (Path f : (Iterable<Path>) all::iterator) {
+        var a = Files.readAttributes(f, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        seen[0]++;
+        seen[1] += a.isRegularFile() ? a.size() : 0;
+        seen[2] = seen[2] * 31 + a.lastModifiedTime().toMillis();
+      }
+    } catch (java.io.UncheckedIOException e) {
+      throw e.getCause();
+    }
+    return "dir:" + java.util.Arrays.toString(seen);
+  }
+
   private final Map<Path, Object[]> metaCache = new ConcurrentHashMap<>();
 
   /** Platform and iOS metadata for a catalog entry (cached per path + size + mtime). */
@@ -231,7 +254,7 @@ final class Catalog {
     if (a.path() != null && Files.exists(a.path())) {
       return metaOfPath(a.path(), a.name());
     }
-    if (IosArchive.isIosName(a.name()) || (a.url() != null && IosArchive.isIosName(a.url()))) {
+    if (IosArchive.isIosArchiveName(a.name()) || (a.url() != null && IosArchive.isIosArchiveName(urlName(a.url())))) {
       return new AppMeta("ios", "unknown", false, null, "auto", null);
     }
     return AppMeta.ANDROID;
@@ -239,25 +262,23 @@ final class Catalog {
 
   AppMeta metaOfPath(Path path, String name) {
     if (path == null || !Files.exists(path)) {
-      return IosArchive.isIosName(name) ? new AppMeta("ios", "unknown", false, null, "auto", null) : AppMeta.ANDROID;
+      return IosArchive.isIosArchiveName(name) ? new AppMeta("ios", "unknown", false, null, "auto", null) : AppMeta.ANDROID;
     }
     try {
-      String stamp = Files.isDirectory(path)
-          ? "dir:" + Files.getLastModifiedTime(path).toMillis()
-          : Files.size(path) + ":" + Files.getLastModifiedTime(path).toMillis();
+      String stamp = stamp(path);
       Object[] cached = metaCache.get(path);
       if (cached != null && stamp.equals(cached[0])) return (AppMeta) cached[1];
-      AppMeta m = inspectMeta(path, name);
+      AppMeta m = inspectMeta(path);
       if (metaCache.size() > 1024) metaCache.clear();
       metaCache.put(path, new Object[] {stamp, m});
       return m;
     } catch (IOException e) {
-      return inspectMeta(path, name);
+      return inspectMeta(path);
     }
   }
 
-  private static AppMeta inspectMeta(Path path, String name) {
-    boolean ios = IosArchive.isIosPath(path) || IosArchive.isIosName(name) || IosArchive.isIosZip(path);
+  private static AppMeta inspectMeta(Path path) {
+    boolean ios = IosArchive.isIosPath(path) || IosArchive.isIosZip(path);
     if (!ios) return AppMeta.ANDROID;
     try {
       IosArchive.Info info = IosArchive.inspect(path);
@@ -583,13 +604,17 @@ final class Catalog {
   }
 
   private Path fetchConfigured(App a, Consumer<String> progress) throws IOException {
-    String ext = buildExt(a.name() != null ? a.name() : a.url(), null);
-    Path to = downloads.resolve(hash(a.url().getBytes(StandardCharsets.UTF_8)).substring(0, 24) + ext);
+    String key = hash(a.url().getBytes(StandardCharsets.UTF_8)).substring(0, 24);
     synchronized (this) {
-      if (Files.isRegularFile(to)) return to;
+      for (String ext : List.of(".apk", ".ipa", ".app.zip")) {
+        Path have = downloads.resolve(key + ext);
+        if (Files.isRegularFile(have)) return have;
+      }
       progress.accept("downloading " + a.name());
-      dev.apksim.ApkDownloader.download(a.url(), to, Map.of(), maxBytes, false, null, null);
-      return to;
+      Path tmp = downloads.resolve(key + ".part");
+      dev.apksim.ApkDownloader.download(a.url(), tmp, Map.of(), maxBytes, false, null, null);
+      // Named for what it is, which its name in the list or its address may not say: the launcher goes by the extension.
+      return Files.move(tmp, downloads.resolve(key + buildExt(urlName(a.url()), tmp)), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
   }
 
@@ -759,11 +784,11 @@ final class Catalog {
     return id == null ? null : downloading.get(id);
   }
 
-  private static String buildExt(String name, Path file) {
+  private static String buildExt(String name, Path file) throws IOException {
     String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
     if (lower.endsWith(".app.zip")) return ".app.zip";
     if (lower.endsWith(".ipa")) return ".ipa";
-    if (file != null && IosArchive.isIosZip(file)) return ".ipa";
+    if (file != null && IosArchive.isIosZip(file)) return IosArchive.zipExtension(file);
     return ".apk";
   }
 
@@ -806,14 +831,14 @@ final class Catalog {
     String n = apk.getFileName().toString();
     if (apk.getParent() != null && apk.getParent().equals(uploads) && n.matches(STORED_BUILD_REGEX)) return n.substring(0, 64);
     if (Files.isDirectory(apk)) {
-      String stamp = "dir:" + Files.getLastModifiedTime(apk).toMillis();
+      String stamp = stamp(apk);
       String[] known = sha256s.get(apk);
       if (known != null && known[0].equals(stamp)) return known[1];
       String sha = hashDirectory(apk);
       sha256s.put(apk, new String[] {stamp, sha});
       return sha;
     }
-    String stamp = Files.size(apk) + ":" + Files.getLastModifiedTime(apk).toMillis();
+    String stamp = stamp(apk);
     String[] known = sha256s.get(apk);
     if (known != null && known[0].equals(stamp)) return known[1];
     try (InputStream f = Files.newInputStream(apk)) {

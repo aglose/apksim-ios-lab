@@ -579,7 +579,7 @@ static NSString *flat_tree_val(NSString *s) {
   return m;
 }
 
-static char *sim_a11y_query_shim(const ApksimSimPool *pool, const char *cmd) {
+char *sim_a11y_query_shim(const ApksimSimPool *pool, const char *cmd) {
   if (!pool || !cmd || !cmd[0]) return NULL;
   int port = sim_pool_shim_port(pool);
   if (port <= 0) return NULL;
@@ -626,6 +626,7 @@ static char *sim_a11y_query_shim(const ApksimSimPool *pool, const char *cmd) {
     close(fd);
     return NULL;
   }
+  bool complete = false;
   for (;;) {
     if (used + 4096 > cap) {
       if (cap >= 4 * 1024 * 1024) break;
@@ -640,12 +641,13 @@ static char *sim_a11y_query_shim(const ApksimSimPool *pool, const char *cmd) {
     } else if (n < 0 && errno == EINTR) {
       continue;
     } else {
+      complete = (n == 0);  // the shim ends a reply by closing
       break;
     }
   }
   close(fd);
   buf[used] = '\0';
-  if (used == 0) {
+  if (used == 0 || !complete) {
     free(buf);
     return NULL;
   }

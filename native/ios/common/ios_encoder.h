@@ -1,5 +1,5 @@
-// Shared VideoToolbox H.264 and CoreGraphics JPEG/PNG encoder for iOS runners.
-// Pure C header usable from both C and Objective-C (macOS and Mac Catalyst).
+// Shared H.264, JPEG and PNG encoder for iOS runners: ios_encoder.m (VideoToolbox and Core Graphics) on macOS and Mac
+// Catalyst, ios_encoder_linux.c (JPEG and PNG only, needs zlib) elsewhere. Pure C header.
 #ifndef APKSIM_IOS_ENCODER_H
 #define APKSIM_IOS_ENCODER_H
 
@@ -21,7 +21,7 @@ typedef struct {
 
 void apksim_buf_free(ApksimBuf *buf);
 
-// Returns true if VideoToolbox H.264 encoding works on this host.
+// Returns true if VideoToolbox H.264 encoding works on this host (never outside macOS).
 bool apksim_h264_available(void);
 
 // Opens a VideoToolbox H.264 session for width x height (rounded down to even

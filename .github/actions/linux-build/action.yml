@@ -34,10 +34,10 @@ runs:
       env:
         JAVA_HOME: ${{ env.JAVA_HOME_17_X64 || env.JAVA_HOME_17_ARM64 }}
       # Maven Central answers 429 (Too Many Requests) to busy runner pools now and then: a failed fetch is tried again
-      # after a pause (what was fetched stays in Gradle's cache), up to three times.
+      # after a pause (what was fetched stays in Gradle's cache), up to five times: the limit can last minutes.
       run: |
         fetch() {
-          for wait in 20 60 0; do
+          for wait in 20 60 180 300 0; do
             gradle -q "$@" --console=plain && return 0
             [ "$wait" = 0 ] && return 1
             echo "::warning::gradle $* failed; trying again in $wait s"; sleep "$wait"

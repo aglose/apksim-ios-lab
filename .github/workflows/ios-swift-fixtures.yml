@@ -1,0 +1,83 @@
+name: ios-swift-fixtures
+
+# The Swift and SwiftUI test apps (experimental/ios-linux-macho/swift/fixtures) as Xcode builds them: for the device, in Release,
+# without a signature. The Linux iOS runner is tested with them; the artifact holds the .ipa files and nothing of the SDK.
+on:
+  push:
+    paths:
+      - 'experimental/ios-linux-macho/swift/fixtures/**'
+      - '.github/workflows/ios-swift-fixtures.yml'
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: Deployment targets
+        default: '15.0 17.0'
+      xcode:
+        description: One Xcode version, as in /Applications/Xcode_VERSION.app (empty for an old one and the newest there is)
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-swift-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # An Intel Mac: Xcode builds the same arm64 packages there, and GitHub had none of the arm64 Macs free for hours. Xcode 27 has a machine of
+    # its own, for Apple Silicon only.
+    runs-on: ${{ startsWith(matrix.xcode, '27') && 'xcode-27' || 'macos-15-intel' }}
+    timeout-minutes: 60
+    # What an app is compiled into depends on the Xcode: the last one before iOS 26, that of iOS 26, and that of iOS 27.
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ${{ inputs.xcode && fromJSON(format('["{0}"]', inputs.xcode)) || fromJSON('["16.4", "26.3", "27.2"]') }}
+    env:
+      TARGETS: ${{ inputs.targets || '15.0 17.0' }}
+      XCODE: ${{ matrix.xcode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          [ -z "$XCODE" ] || sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      # From Xcode 26 on the compiler of shaders is a part that is fetched by itself; CheckShaders and CheckEffects need it.
+      - name: Get the compiler of shaders
+        if: ${{ !startsWith(matrix.xcode, '16') }}
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      # An app that does not compile does not keep the others from the artifact; the job fails all the same.
+      - name: Build the apps
+        run: python3 -u experimental/ios-linux-macho/swift/fixtures/build.py --targets $TARGETS --out "$RUNNER_TEMP/fixtures"
+      - name: Keep the apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-fixtures-${{ matrix.xcode }}
+          path: ${{ runner.temp }}/fixtures/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+  # CheckFlutter: Flutter's own tool makes the Xcode project and the app. One Xcode is enough, as Dart's compiler and the engine come from Flutter.
+  flutter:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+      # It fetches Flutter at a fixed version and compares its sha256.
+      - name: Build the app
+        run: python3 -u experimental/ios-linux-macho/swift/fixtures/CheckFlutter/build.py --out "$RUNNER_TEMP/fixtures"
+      - name: Keep the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-fixtures-flutter
+          path: ${{ runner.temp }}/fixtures/*.ipa
+          if-no-files-found: error
+          retention-days: 30

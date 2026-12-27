@@ -10,8 +10,9 @@ apksim MyApp.ipa
 apksim compat MyApp.ipa
 ```
 
-iOS app execution is **macOS-only**. On Linux, `apksim compat` inspects iOS bundles locally, and `apksim serve`
-can catalog and upload iOS builds so macOS visitors run them locally via `apksim beam`.
+iOS apps run on macOS. On Linux, `apksim compat` inspects iOS bundles, `apksim serve` can catalog and upload iOS
+builds so macOS visitors run them locally via `apksim beam`, and an experimental runner executes
+unencrypted `arm64` device builds, in Objective-C or Swift, with UIKit or SwiftUI ([below](#ios-apps-on-linux-experimental)).
 
 ## Two macOS backends
 
@@ -89,10 +90,13 @@ exact reason).
 | `--ios-device` | `NAME` | `iPhone 16` | Simulator device type or window preset (e.g. `"iPhone 16 Pro"`, `"iPad Air"`) |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate trusted for HTTPS interception |
+| `--plugin` | `ID\|DIR` | *(none)* | A [plugin of the Linux runner](#ios-apps-on-linux-experimental); repeatable, only on the local command line |
 
 Common `apksim` flags — `--headless`, `--fresh`, `--control auto|PORT`, `--control-token-file`, `--device`,
 `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`,
 `--no-network`, `--timeout`, `--shot`, and `--exit-after-first-frame` — work alongside the iOS flags.
+Other launch options belong to the Android runtime: the launcher names the ones it left out on standard error, and
+refuses `--instrument` and `--network record|replay`.
 
 ## Browser previews (`apksim serve`) and Beam (`apksim beam`)
 
@@ -107,10 +111,14 @@ apksim serve --apps ./builds --allow-beam
   controls (`adb shell`, 3-button Android navigation bar) and showing iOS controls (Home, Face ID / Touch ID
   match/nomatch, Dark/Light appearance, Rotate, Deep Link, Locale, Location, Network conditions, Share, and
   Compare).
-- **Linux server → Mac Beam flow:** A Linux `apksim serve` host (such as a CI preview server or Cloud Run) can
+- **Linux server → Mac Beam flow:** A Linux `apksim serve` host (such as a CI preview server or Cloud Run) without the
+  [Linux runner](#ios-apps-on-linux-experimental) can
   still catalog, upload, and share iOS builds. Its API marks iOS entries with `"serverSupported": false` and
   `"beamSupported": true`, and the browser guides Mac visitors to launch the build locally with `apksim beam`
   (**"Run on this Mac"**).
+- **No sandbox for a beamed iOS app:** a beamed APK runs in the beam sandbox (docs/beam.md); an iOS build runs as an
+  ordinary Mac process with the access of whoever started the agent, and the consent prompt says so. "Always Allow" for
+  a site covers its iOS builds too: choose it only for a site whose builds you would open on this Mac anyway.
 - **Data container handoff:** Moving a session with its data uses `export-data` and `import-data` over the
   control channel to pack and unpack the app's `Documents/`, `Library/` (excluding transient caches), and
   `tmp/` directories safely.
@@ -125,19 +133,27 @@ and latency/bandwidth/loss/offline conditions):
   `simctl keychain add-root-cert` and routes simulator HTTP(S) traffic to the proxy.
 - In `uikitmac` mode, `libapksim_ios_shim.dylib` swizzles `NSURLSessionConfiguration` to point
   `connectionProxyDictionary` at the proxy and anchors the session CA certificate during TLS trust evaluation.
-- Runtime `network online|offline|3g|lossy|latency MS|bandwidth KBPS|failures|status` commands adjust conditions
-  live.
+- The Linux runner checks servers against the system's certificate authorities and the one from `--ios-ca-cert`. A server
+  that fails gets in only as on iOS: the app's delegate answers the challenge with a credential for its trust, and App
+  Transport Security has an exception for the host (addresses, `.local` and names without a dot need none).
+- In a session of `apksim serve` or `apksim beam`, `network 3g|lossy|latency MS|bandwidth KBPS|failures` change the
+  conditions live. A runner by itself knows `network status|online|offline|proxy HOST:PORT|proxy off` and answers an
+  error to the others.
 
 ## Automation, MCP and Linux CI testing
 
 Every iOS runner speaks the same `--control` TCP protocol and binary `stream` wire format as the Android
-runtime, so existing tools work unchanged:
+runtime. Each backend supports a different set of commands.
 
 - **`scripts/drive.py PORT CMD...`** and **`scripts/ctl.py list` / `@BUNDLE_ID CMD`** drive running iOS
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
-  `location`, `open`, `permission`, `biometrics`, `bluetooth`/`ble`, `push`, `pick`, `camera`, `sensor`,
-  `health`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`, `logcat`, `network`, `shot`,
-  `settle`, `restart`, `stats`, `ping`, `quit`).
+  `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`,
+  `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
+  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`. A runner answers
+  `unknown command: X` to what it does not have, and `error: ...` to what it cannot do: `rotate landscape` and
+  `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again). On `coresim` taps miss in
+  an app without a launch screen (no `UILaunchScreen`, `UILaunchStoryboardName` or `UILaunchImages` in its `Info.plist`), which iOS may show scaled up from 320x480: a
+  warning says so at launch.
 - **`apksim mcp --apps DIR`** launches `.ipa`, `.app.zip`, and unpacked `.app` bundles, passes safe
   `--ios-backend` / `--ios-profile` / `--ios-device` options, and drives `tap`, `type`, `swipe`, `nodes`,
   `screenshot`, and `device` controls including `biometrics`.
@@ -146,17 +162,82 @@ runtime, so existing tools work unchanged:
   `drive.py`, `ctl.py`, `mcp.py`, and `apksim serve` stack against synthetic `.ipa` / `.app.zip` / `.app`
   fixtures (`scripts/ios-e2e-check.py` and `scripts/ios-compat-check.py`).
 
+## iOS apps on Linux (experimental)
+
+`experimental/ios-linux-macho` runs an unencrypted `arm64` `.ipa` in an ordinary Linux container, without a Mac, a
+virtual machine or anything of Apple's: it loads the app's own machine code and gives it an Objective-C runtime,
+Foundation, UIKit, SwiftUI and smaller frameworks written for apksim, and Swift's own libraries. On an x86_64 machine the
+image runs under QEMU, several times slower. The examples below use the same launcher and control channel as Android.
+
+```bash
+docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
+docker run --rm -p 127.0.0.1:7600:7600 -v "$PWD:/w" apksim-ios-linux --control 7600 --control-bind 0.0.0.0 /w/MyApp.ipa
+
+# Or in place of the Mac runners, on an arm64 Linux machine that has the image's /opt/apksim-ios-linux:
+export APKSIM_IOS_RUNNER=/opt/apksim-ios-linux/apksim-ios-linux
+apksim MyApp.ipa            # also crawl.py, mcp.py, ctl.py, drive.py
+apksim serve --apps ./builds
+```
+
+### Headless testing on Linux
+
+With `APKSIM_IOS_RUNNER` set as above, run these from a checkout on the machine with the runner.
+
+```bash
+python3 scripts/bench.py 5 MyApp.ipa --mem
+python3 scripts/fleet.py 2 MyApp.ipa -- 'settle' 'nodes' 'stats'
+python3 scripts/crawl.py MyApp.ipa --out work/crawl --max-screens 12
+python3 scripts/snapshot.py screens.json --update
+python3 scripts/snapshot.py screens.json -j 2
+```
+
+The benchmark reports cold starts from runner startup to first frame and samples resident memory five seconds later with `--mem`.
+There is no standby on iOS. Fleet runs the same commands on each instance. Use separate data slots when tests need persistent state.
+
+For screenshot comparisons, place `screens.json` beside the IPA. This example captures four combinations.
+
+```json
+{
+  "ipa": "MyApp.ipa",
+  "goldens": "goldens",
+  "matrix": {"device": ["phone", "tablet"], "appearance": ["light", "dark"]},
+  "screens": [{"name": "home"}]
+}
+```
+
+Use `--ipa PATH` to test another build. Review the reference images before keeping them. A mismatch exits with status 1 and
+produces an HTML report and pixel differences. The [snapshot guide](snapshots.md) describes steps and tolerances.
+The Linux runner maps `fontscale` to the nearest Dynamic Type size. It cannot freeze the system clock.
+Keep goldens separate for different rendering backends. The macOS runners lack the Linux runner's `diff` command.
+
+### What the Linux runner supports
+
+- **Swift:** the language's own libraries (`libswiftCore`, concurrency, regular expressions and so on) are there, compiled from
+  the open-source release that Apple's come from, and so are Foundation, Combine and Swift's side of UIKit, Dispatch, os and others.
+  An app that needs a Swift library or framework which is not there starts, and ends with exit 134 and the name of the first
+  thing of it that it uses.
+- **SwiftUI** is implemented from public documentation. The [design notes](../experimental/ios-linux-macho/swift/SwiftUI/DESIGN.md#8-how-far-it-is)
+  describe tested apps, layout differences and remaining gaps. Text uses Inter and fallback fonts.
+- **Plugins** add OpenGL ES (`opengl`), video and audio decoders (`video`), and full web pages (`web`). Each plugin runs trusted local code.
+  See [PLUGINS.md](../experimental/ios-linux-macho/PLUGINS.md) for installation. With an ALSA device available, use
+  `--plugin video --audio on` for AVPlayer file playback. Audio output defaults to off.
+- **Limits** include encrypted App Store builds, simulator builds, and apps built with the C++ library of iOS 6.
+  Metal uses software rendering and supports a subset of shaders. Maps can draw the app's own tiles. Widgets, Live Activities and Siri
+  do not run. Check `gaps` or look for `[apksim] gap:` in the log to diagnose missing APIs.
+
+Its [README](../experimental/ios-linux-macho/README.md) has the options, exit statuses and design.
+
 ## Limitations
 
-- **macOS required for real execution:** Neither CoreSimulator nor UIKitForMac runs on Linux. Linux hosts can
-  run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam` clients, and run protocol tests
-  against `scripts/ios_mock_runner.py`.
+- **macOS for most apps:** neither CoreSimulator nor UIKitForMac runs on Linux, and the Linux runner above is
+  an experiment that lacks what is named there. Linux hosts can also run `apksim compat`, host iOS builds in `apksim serve` for Mac `apksim beam`
+  clients, and run protocol tests against `scripts/ios_mock_runner.py`.
 - **No FairPlay-encrypted App Store `.ipa` files:** Binaries with `LC_ENCRYPTION_INFO(_64)` `cryptid != 0`
-  cannot be decrypted or re-signed and are rejected by `apksim compat` and both runners.
+  cannot be decrypted or re-signed and are rejected by `apksim compat` and every runner.
 - **UIKitForMac scope:** Requires Apple Silicon (`arm64`) macOS and an unencrypted `arm64` `iphoneos` binary.
   Apps relying on restricted Apple entitlements (push notifications, iCloud/CloudKit, App Groups tied to a
   provisioning profile, or hardware-only frameworks such as ARKit/CarPlay) may fail or degrade after
   entitlement sanitization; use `--ios-backend coresim` with a simulator build for fuller iOS framework
   behavior.
 - **No XCTest / XCUITest runner yet:** `apksim --instrument` remains Android-only; iOS automation currently
-  uses the control channel, `drive.py`, `ctl.py`, `mcp.py`, and `crawl.py`.
+  uses the control channel and the headless tools above.

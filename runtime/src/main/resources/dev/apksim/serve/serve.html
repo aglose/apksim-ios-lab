@@ -960,6 +960,7 @@ function onText(t) {
     $("soundBox").hidden = !!i.viewer || i.audio !== "stream";
     if (i.rejoined && i.audio === "stream") send($("sound").checked ? "audio stream on" : "audio stream off");
     if (!i.rejoined) opusClose();  // a new session's tracks are not the last one's
+    if (!i.rejoined) $("netCond").value = "online";
     if (takeover) {
       takeover = null;
       params.delete("takeover");
@@ -999,6 +1000,7 @@ function onText(t) {
       refresh();
       return;
     }
+    if (d.platform === "ios") applyPlatformUI(d);  // a build the server had yet to download when it sent `i`
     if ("skin" in d) {  // the skin the session started with (the page's, or the app's own): its frame is drawn
       // On this Mac the agent may not have the server's skin (it starts on that skin's device without it): the page
       // still draws the frame it chose, unless the choice was No skin.

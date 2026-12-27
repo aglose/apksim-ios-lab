@@ -1,16 +1,20 @@
-# Screenshot (golden) tests for real APKs
+# Screenshot (golden) tests for Android and iOS apps
 
-`scripts/snapshot.py` takes an APK, a list of screens and a matrix of device settings, captures every screen in every
+`scripts/snapshot.py` takes an APK or an iOS app, a list of screens and a matrix of device settings, captures every screen in every
 combination, compares each capture with a golden image, and writes an HTML report. It catches design-system and
 localization regressions (a colour token, a clipped German label, a layout that breaks at 1.3x text, a tablet rail
-that lost its icons) in the real release APK, without a screenshot test per screen in the app's own code.
+that lost its icons) in the release build, without a screenshot test per screen in the app's own code.
 
-Status: built and checked on the test app (2026-11-05), on the Mac and in the Linux image; "Measured" has the numbers.
+For [iOS on Linux](ios.md#headless-testing-on-linux), use `"ipa"` in the spec or `--ipa PATH` on the command line.
+The runner takes its own reference images, rounds font scales to Dynamic Type sizes, and has no fixed clock.
+The Android rendering and determinism settings below apply to APKs.
+
+Android status: built and checked on the test app (2026-11-05), on the Mac and in the Linux image; "Measured" has the numbers.
 
 ## Shape
 
 ```bash
-scripts/snapshot.py SPEC.json [--apk APK] [--update] [-j N] [--out DIR] [--screens a,b] [--goldens DIR] [-- APKSIM_OPTION...]
+scripts/snapshot.py SPEC.json [--apk APK | --ipa IPA] [--update] [-j N] [--out DIR] [--screens a,b] [--goldens DIR] [-- APKSIM_OPTION...]
 ```
 
 - `SPEC.json` names the screens, the matrix and the golden folder (below). `--apk` overrides the spec's `apk`.

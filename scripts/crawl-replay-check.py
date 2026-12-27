@@ -18,9 +18,11 @@ Shop twice (found, then listed) and to Alerts after, with eight controls. The wa
   marked not tried, not a launch each;
 - capture the flaky Weather where its path leads now.
 
+On a runner that cannot `restart` its app (uikitmac), the sweep's offline case launches the app again with no network.
+
 Exit status 1 on any failed expectation.
 """
-import os, sys, tempfile
+import os, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crawl  # noqa: E402
@@ -210,6 +212,7 @@ def main():
     check(len(caps) == 1 and os.path.exists(os.path.join(out, next(iter(caps.values())))),
           "the flaky Weather is captured where its path leads now", str(caps))
     deterministic()
+    offline_without_restart()
     if failures:
         print(f"{len(failures)} check(s) failed")
         sys.exit(1)
@@ -248,6 +251,52 @@ def deterministic():
     check(ex.instances[0].signed_out == 0, "--deterministic: Sign out is never tapped")
     check(any(w and f["kind"] == "flaky" and f["detail"].startswith(w["id"]) for f in ex.findings),
           "--deterministic: a flaky finding names Weather")
+
+
+class NoRestart(StandIn):
+    """The stand-in on a runner that shares its process with the app: only a launch starts the app again."""
+
+    def __init__(self, ctx, dies=False):
+        super().__init__(ctx)
+        self.generation, self.dies, self.sent = 0, dies, []
+
+    def start(self):
+        self.sent.append(" ".join(["launch", *getattr(self, "own_options", ())]))
+        self.screen, self.settles = "Home", 0
+        if self.dies:
+            self.proc = subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+            raise crawl.snapshot.Closed("exited with status 3")
+
+    def say(self, cmd):
+        self.sent.append(cmd)
+        if cmd.startswith("restart"):
+            return "error: uikitmac cannot relaunch the app and keep its connections"
+        return super().say(cmd)
+
+    send = say
+
+
+def offline_without_restart():
+    out = tempfile.mkdtemp(prefix="crawl-replay-check-offline-")
+    args = crawl.parse(["stand-in.ipa", "--out", out, "-j", "1", "--stable-ms", "0", "--sweep", "offline"])
+    ex = crawl.Explorer("new", "stand-in.ipa", args, out, [])
+    ex.ctx.update(patience_s=0, stable_ms=0)
+    screen = {"id": "Weather", "path": {"start": None, "steps": ["tap-text Weather"]}}
+    want = ["network offline", "restart", "launch --no-network", "tap-text Weather", "network online"]
+    try:
+        sweep = crawl.Sweep(ex, [("offline", None)], args, [])
+        inst = NoRestart(ex.ctx)
+        sweep.screen(inst, screen)
+        sent = [x for x in inst.sent if x.startswith(("network", "restart", "launch", "tap"))]
+        check(not sweep.found and sent == want, "a sweep offline without `restart` launches the app offline",
+              f"{sweep.found} {sent}")
+        inst.launch()
+        check(inst.sent[-1] == "launch", "the launch after it has the network", inst.sent[-1])
+        sweep.screen(NoRestart(ex.ctx, dies=True), screen)
+        check([(f["rule"], f["detail"]) for f in sweep.found] == [("exit", "the instance ended with status 3")],
+              "an app that ends as it starts offline is a finding against the app", str(sweep.found))
+    finally:
+        ex.close()
 
 
 if __name__ == "__main__":

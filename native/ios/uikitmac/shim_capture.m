@@ -16,6 +16,7 @@
 #import <os/lock.h>
 #include <math.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -36,6 +37,7 @@ typedef struct { ApksimMTLOrigin origin; ApksimMTLSize size; } ApksimMTLRegion;
   int width;
   int height;
   BOOL isBGRA;
+  uint64_t generation;  // Counts the snapshots taken into pixels.
 }
 @end
 
@@ -54,6 +56,7 @@ typedef struct { ApksimMTLOrigin origin; ApksimMTLSize size; } ApksimMTLRegion;
 static const void *kApksimMetalSnapshotKey = &kApksimMetalSnapshotKey;
 static const void *kApksimVideoOutputKey = &kApksimVideoOutputKey;
 static const void *kApksimVideoLastSnapKey = &kApksimVideoLastSnapKey;
+static const void *kApksimCompletionCaptureKey = &kApksimCompletionCaptureKey;
 
 @protocol ApksimVideoOutputInit <NSObject>
 - (instancetype)initWithPixelBufferAttributes:(nullable NSDictionary *)pixelBufferAttributes;
@@ -105,14 +108,16 @@ static void hook_avplayer_capture_classes(void) {
   });
 }
 
-static void composite_avplayer_layer(CALayer *layer, CALayer *rootLayer, CGContextRef ctx, CGColorSpaceRef cs) {
+// Draws a video layer's current frame; returns the rect drawn in rootLayer's space, CGRectNull when none was.
+static CGRect composite_avplayer_layer(CALayer *layer, CALayer *rootLayer, CGContextRef ctx, CGColorSpaceRef cs,
+                                       CGRect clip) {
   Class plCls = NSClassFromString(@"AVPlayerLayer");
   Class voCls = NSClassFromString(@"AVPlayerItemVideoOutput");
-  if (!plCls || !voCls || ![layer isKindOfClass:plCls]) return;
+  if (!plCls || !voCls || ![layer isKindOfClass:plCls]) return CGRectNull;
 
   SEL selPlayer = NSSelectorFromString(@"player");
   SEL selItem = NSSelectorFromString(@"currentItem");
-  if (![layer respondsToSelector:selPlayer]) return;
+  if (![layer respondsToSelector:selPlayer]) return CGRectNull;
   id player = ((id (*)(id, SEL))objc_msgSend)(layer, selPlayer);
   id item = (player && [player respondsToSelector:selItem])
       ? ((id (*)(id, SEL))objc_msgSend)(player, selItem) : nil;
@@ -171,6 +176,17 @@ static void composite_avplayer_layer(CALayer *layer, CALayer *rootLayer, CGConte
     }
   }
 
+  // The picture is not the layer's size: videoGravity letterboxes it (the default) or has it overflow.
+  CGRect box = layer.bounds;
+  SEL selVideoRect = NSSelectorFromString(@"videoRect");
+  if ([layer respondsToSelector:selVideoRect]) {
+    CGRect videoRect = ((CGRect (*)(id, SEL))objc_msgSend)(layer, selVideoRect);
+    if (!CGRectIsEmpty(videoRect)) box = videoRect;
+  }
+  CGRect dst = [rootLayer convertRect:box fromLayer:layer];
+  CGRect area = CGRectIntersection(clip, [rootLayer convertRect:layer.bounds fromLayer:layer]);
+  CGRect drawn = CGRectNull;
+
   os_unfair_lock_lock(&snap->lock);
   if (snap->pixels && snap->width > 0 && snap->height > 0 && cs) {
     size_t bpr = (size_t)snap->width * 4u;
@@ -181,13 +197,14 @@ static void composite_avplayer_layer(CALayer *layer, CALayer *rootLayer, CGConte
       CGImageRef img = CGImageCreate((size_t)snap->width, (size_t)snap->height, 8, 32, bpr,
                                      cs, bi, prov, NULL, false, kCGRenderingIntentDefault);
       if (img) {
-        CGRect dst = [rootLayer convertRect:layer.bounds fromLayer:layer];
-        if (!CGRectIsEmpty(dst)) {
+        if (!CGRectIsEmpty(dst) && !CGRectIsEmpty(area)) {
           CGContextSaveGState(ctx);
+          CGContextClipToRect(ctx, area);
           CGContextTranslateCTM(ctx, dst.origin.x, dst.origin.y + dst.size.height);
           CGContextScaleCTM(ctx, 1.0, -1.0);
           CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, dst.size.width, dst.size.height), img);
           CGContextRestoreGState(ctx);
+          drawn = CGRectIntersection(area, dst);
         }
         CGImageRelease(img);
       }
@@ -195,7 +212,9 @@ static void composite_avplayer_layer(CALayer *layer, CALayer *rootLayer, CGConte
     }
   }
   os_unfair_lock_unlock(&snap->lock);
+  return drawn;
 }
+
 static os_unfair_lock gMetalHookLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableSet<NSString *> *gHookedMetalClasses = nil;
 static IMP gOrigMetalSetFramebufferOnly = NULL;
@@ -206,9 +225,77 @@ static ApksimMetalSnapshot *metal_snapshot_for_layer(CALayer *layer, BOOL create
   ApksimMetalSnapshot *snap = objc_getAssociatedObject(layer, kApksimMetalSnapshotKey);
   if (!snap && create) {
     snap = [[ApksimMetalSnapshot alloc] init];
-    objc_setAssociatedObject(layer, kApksimMetalSnapshotKey, snap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    // Atomic: Metal's threads set it while the main thread reads it.
+    objc_setAssociatedObject(layer, kApksimMetalSnapshotKey, snap, OBJC_ASSOCIATION_RETAIN);
   }
   return snap;
+}
+
+static uint8_t unorm8(double v) {
+  return v >= 1.0 ? 255 : v > 0.0 ? (uint8_t)(v * 255.0 + 0.5) : 0;  // NaN too is 0.
+}
+
+static double half_value(uint16_t h) {
+  int e = (h >> 10) & 31;
+  double m = (double)(h & 1023) / 1024.0;
+  double v = e == 31 ? (m != 0.0 ? 0.0 : 65536.0) : e ? ldexp(1.0 + m, e - 15) : ldexp(m, -14);
+  return (h & 0x8000) ? -v : v;
+}
+
+// Bytes per texel of a CAMetalLayer pixel format other than the 8-bit ones, or 0 for one that is not known.
+static size_t wide_texel_bytes(unsigned long fmt) {
+  switch (fmt) {
+    case 90:   // RGB10A2Unorm
+    case 94:   // BGR10A2Unorm
+    case 554:  // BGR10_XR
+    case 555:  // BGR10_XR_sRGB
+      return 4;
+    case 115:  // RGBA16Float
+    case 552:  // BGRA10_XR
+    case 553:  // BGRA10_XR_sRGB
+      return 8;
+    default:
+      return 0;
+  }
+}
+
+// Turns count tightly packed texels of such a format into BGRA8 in place (no texel grows). XR components are
+// (x - 384) / 510; what is outside 0..1 (extended range) is clamped.
+static void wide_texels_to_bgra8(uint8_t *buf, size_t count, unsigned long fmt) {
+  static uint8_t half8[65536], unorm10[1024], xr10[1024];
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    for (int i = 0; i < 65536; i++) half8[i] = unorm8(half_value((uint16_t)i));
+    for (int i = 0; i < 1024; i++) {
+      unorm10[i] = unorm8(i / 1023.0);
+      xr10[i] = unorm8((i - 384) / 510.0);
+    }
+  });
+  size_t bytes = wide_texel_bytes(fmt);
+  for (size_t i = 0; i < count; i++) {
+    uint8_t *d = buf + i * 4;
+    if (bytes == 4) {
+      uint32_t v;
+      memcpy(&v, buf + i * 4, 4);
+      const uint8_t *lut = fmt >= 554 ? xr10 : unorm10;
+      uint8_t lo = lut[v & 1023], mid = lut[(v >> 10) & 1023], hi = lut[(v >> 20) & 1023];
+      d[0] = fmt == 90 ? hi : lo;
+      d[1] = mid;
+      d[2] = fmt == 90 ? lo : hi;
+      d[3] = fmt >= 554 ? 255 : (uint8_t)((v >> 30) * 85);
+    } else {
+      uint16_t c[4];
+      memcpy(c, buf + i * 8, 8);
+      if (fmt == 115) {
+        d[0] = half8[c[2]];
+        d[1] = half8[c[1]];
+        d[2] = half8[c[0]];
+        d[3] = half8[c[3]];
+      } else {
+        for (int k = 0; k < 4; k++) d[k] = xr10[c[k] >> 6];
+      }
+    }
+  }
 }
 
 static void capture_metal_texture_into_layer(CALayer *layer, id tex) {
@@ -228,12 +315,21 @@ static void capture_metal_texture_into_layer(CALayer *layer, id tex) {
       ? ((NSUInteger (*)(id, SEL))objc_msgSend)(tex, selFmt) : 80;
   // MTLPixelFormatRGBA8Unorm=70, RGBA8Unorm_sRGB=71, BGRA8Unorm=80, BGRA8Unorm_sRGB=81
   BOOL isBGRA = (fmt != 70 && fmt != 71);
-  if (fmt != 70 && fmt != 71 && fmt != 80 && fmt != 81) return;
+  BOOL is8Bit = (fmt == 70 || fmt == 71 || fmt == 80 || fmt == 81);
+  size_t texelBytes = is8Bit ? 4u : wide_texel_bytes((unsigned long)fmt);
+  if (texelBytes == 0) {
+    static _Atomic int warned = 0;
+    if (atomic_exchange(&warned, 1) == 0) {
+      fprintf(stderr, "[apksim] capture: a CAMetalLayer uses MTLPixelFormat %lu, which is not captured\n",
+              (unsigned long)fmt);
+    }
+    return;
+  }
 
   ApksimMetalSnapshot *snap = metal_snapshot_for_layer(layer, YES);
   if (!snap) return;
 
-  size_t bpr = (size_t)w * 4u;
+  size_t bpr = (size_t)w * texelBytes;
   size_t needed = bpr * (size_t)h;
   os_unfair_lock_lock(&snap->lock);
   if (!snap->pixels || snap->capacity < needed) {
@@ -248,6 +344,8 @@ static void capture_metal_texture_into_layer(CALayer *layer, id tex) {
   ApksimMTLRegion region = {{0, 0, 0}, {w, h, 1}};
   ((void (*)(id, SEL, void *, NSUInteger, ApksimMTLRegion, NSUInteger))objc_msgSend)(
       tex, selGetBytes, snap->pixels, (NSUInteger)bpr, region, 0);
+  if (!is8Bit) wide_texels_to_bgra8(snap->pixels, (size_t)w * (size_t)h, (unsigned long)fmt);
+  snap->generation++;
   snap->width = (int)w;
   snap->height = (int)h;
   snap->isBGRA = isBGRA;
@@ -270,18 +368,44 @@ static void attach_cmd_buffer_capture(id selfObj, id drawable) {
         CALayer *strongLayer = weakLayer;
         if (strongLayer) capture_metal_texture_into_layer(strongLayer, tex);
       });
+      objc_setAssociatedObject(drawable, kApksimCompletionCaptureKey, @YES, OBJC_ASSOCIATION_RETAIN);
     }
   }
 }
 
+static uint64_t metal_snapshot_generation(CALayer *layer) {
+  ApksimMetalSnapshot *snap = metal_snapshot_for_layer(layer, NO);
+  if (!snap) return 0;
+  os_unfair_lock_lock(&snap->lock);
+  uint64_t generation = snap->generation;
+  os_unfair_lock_unlock(&snap->lock);
+  return generation;
+}
+
 static void capture_drawable_now(id drawable) {
   if (!drawable) return;
+  // -presentDrawable: calls -present once the commands are scheduled, before the GPU has drawn: its completion
+  // handler reads the texture.
+  if (objc_getAssociatedObject(drawable, kApksimCompletionCaptureKey)) return;
   SEL selLayer = NSSelectorFromString(@"layer");
   SEL selTex = NSSelectorFromString(@"texture");
   if ([drawable respondsToSelector:selLayer] && [drawable respondsToSelector:selTex]) {
     CALayer *ml = ((id (*)(id, SEL))objc_msgSend)(drawable, selLayer);
     id tex = ((id (*)(id, SEL))objc_msgSend)(drawable, selTex);
-    if (ml && tex) capture_metal_texture_into_layer(ml, tex);
+    if (ml && tex) {
+      capture_metal_texture_into_layer(ml, tex);
+      // An app that presents the drawable itself (commit, waitUntilScheduled, present) does so while the GPU may still
+      // be drawing it: with no newer frame by then, read it again when it is surely done.
+      uint64_t generation = metal_snapshot_generation(ml);
+      __weak CALayer *weakLayer = ml;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(50 * NSEC_PER_MSEC)),
+                     dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                       CALayer *strongLayer = weakLayer;
+                       if (strongLayer && metal_snapshot_generation(strongLayer) == generation) {
+                         capture_metal_texture_into_layer(strongLayer, tex);
+                       }
+                     });
+    }
   }
 }
 
@@ -394,6 +518,7 @@ static id swizzled_metal_next_drawable(id selfObj, SEL _cmd) {
   id drawable = gOrigMetalNextDrawable ? ((id (*)(id, SEL))gOrigMetalNextDrawable)(selfObj, _cmd) : nil;
   if (drawable) {
     hook_drawable_class([drawable class]);
+    objc_setAssociatedObject(drawable, kApksimCompletionCaptureKey, nil, OBJC_ASSOCIATION_RETAIN);
   }
   return drawable;
 }
@@ -416,19 +541,44 @@ static void install_metal_capture_hooks(void) {
   });
 }
 
-static void composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGContextRef ctx,
-                                      CGColorSpaceRef cs, int depth) {
-  if (!layer || layer.hidden || layer.opacity <= 0.001f || depth > 48) return;
-  composite_avplayer_layer(layer, rootLayer, ctx, cs);
+// Draws a layer that lies above GPU content again, over the part that content covered.
+static void repaint_layer_above(CALayer *layer, CALayer *rootLayer, CGContextRef ctx, CGRect covered) {
+  if (layer.hidden || layer.opacity <= 0.001f || CGRectIsEmpty(covered)) return;
+  CGPoint o = [rootLayer convertPoint:CGPointZero fromLayer:layer];
+  CGPoint x = [rootLayer convertPoint:CGPointMake(1.0, 0.0) fromLayer:layer];
+  CGPoint y = [rootLayer convertPoint:CGPointMake(0.0, 1.0) fromLayer:layer];
+  if (!isfinite(o.x + o.y + x.x + x.y + y.x + y.y)) return;
+  CGContextSaveGState(ctx);
+  CGContextClipToRect(ctx, covered);
+  CGContextConcatCTM(ctx, CGAffineTransformMake(x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y));
+  [(layer.presentationLayer ?: layer) renderInContext:ctx];
+  CGContextRestoreGState(ctx);
+}
+
+// Draws the Metal and video content under layer, which -renderInContext: leaves out, over what it drew. As that hides
+// whatever is above the content (labels on a game, buttons on a map, an alert), those layers are drawn once more.
+// Returns the rect covered in rootLayer's space (CGRectNull: none); clip is what layer's ancestors leave visible.
+static CGRect composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGContextRef ctx,
+                                        CGColorSpaceRef cs, CGRect clip, int depth) {
+  if (!layer || layer.hidden || layer.opacity <= 0.001f || depth > 256) return CGRectNull;
+  if (layer.masksToBounds) {
+    clip = CGRectIntersection(clip, [rootLayer convertRect:layer.bounds fromLayer:layer]);
+  }
+  if (CGRectIsEmpty(clip)) return CGRectNull;
+  CGRect covered = composite_avplayer_layer(layer, rootLayer, ctx, cs, clip);
   ApksimMetalSnapshot *snap = metal_snapshot_for_layer(layer, NO);
   if (snap) {
     os_unfair_lock_lock(&snap->lock);
     if (snap->pixels && snap->width > 0 && snap->height > 0 && cs) {
       size_t bpr = (size_t)snap->width * 4u;
       size_t sz = bpr * (size_t)snap->height;
+      // An opaque layer (CAMetalLayer's default) shows its colors whatever alpha the app left in the texture.
+      BOOL opaque = layer.opaque;
       CGBitmapInfo bi = snap->isBGRA
-          ? ((CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst)
-          : ((CGBitmapInfo)kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+          ? ((CGBitmapInfo)kCGBitmapByteOrder32Little |
+             (CGBitmapInfo)(opaque ? kCGImageAlphaNoneSkipFirst : kCGImageAlphaPremultipliedFirst))
+          : ((CGBitmapInfo)kCGBitmapByteOrder32Big |
+             (CGBitmapInfo)(opaque ? kCGImageAlphaNoneSkipLast : kCGImageAlphaPremultipliedLast));
       CGDataProviderRef prov = CGDataProviderCreateWithData(NULL, snap->pixels, sz, NULL);
       if (prov) {
         CGImageRef img = CGImageCreate((size_t)snap->width, (size_t)snap->height, 8, 32, bpr,
@@ -453,6 +603,7 @@ static void composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGCont
               }
             }
             CGContextSaveGState(ctx);
+            CGContextClipToRect(ctx, clip);
             if (bottomOriginTexture) {
               CGContextDrawImage(ctx, dst, img);
             } else {
@@ -461,6 +612,7 @@ static void composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGCont
               CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, dst.size.width, dst.size.height), img);
             }
             CGContextRestoreGState(ctx);
+            covered = CGRectUnion(covered, CGRectIntersection(clip, dst));
           }
           CGImageRelease(img);
         }
@@ -471,8 +623,18 @@ static void composite_metal_sublayers(CALayer *layer, CALayer *rootLayer, CGCont
   }
   NSArray<CALayer *> *subs = [layer.sublayers copy];
   for (CALayer *sub in subs) {
-    composite_metal_sublayers(sub, rootLayer, ctx, cs, depth + 1);
+    if (sub.zPosition == 0.0) continue;
+    subs = [subs sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(CALayer *a, CALayer *b) {
+      return a.zPosition < b.zPosition ? NSOrderedAscending
+          : a.zPosition > b.zPosition ? NSOrderedDescending : NSOrderedSame;
+    }];
+    break;
   }
+  for (CALayer *sub in subs) {
+    repaint_layer_above(sub, rootLayer, ctx, CGRectIntersection(covered, clip));
+    covered = CGRectUnion(covered, composite_metal_sublayers(sub, rootLayer, ctx, cs, clip, depth + 1));
+  }
+  return covered;
 }
 
 @interface ApksimCaptureDriver : NSObject
@@ -512,19 +674,24 @@ static void run_capture_main_sync(dispatch_block_t block) {
   }
 }
 
-// Fast 64-bit FNV-1a hash of the captured BGRA pixels (samples every 16 bytes for <0.1ms cost
-// while still catching single-line text and cursor changes).
+// 64-bit FNV-1a style hash of every captured BGRA pixel, in four lanes so the multiplications overlap. All of them
+// count: with a width that is a multiple of 4, sampling some words never sees a caret in the others' columns.
 static uint64_t hash_pixels(const uint8_t *buf, size_t len) {
+  const uint64_t prime = 1099511628211ULL;
   uint64_t h = 14695981039346656037ULL;
+  uint64_t lane[4] = {h, h + 1, h + 2, h + 3};
   // Combine exact byte length so size changes always differ.
   h ^= (uint64_t)len;
-  h *= 1099511628211ULL;
+  h *= prime;
   size_t i = 0;
-  for (; i + 8 <= len; i += 16) {
-    uint64_t word = 0;
-    memcpy(&word, buf + i, 8);
-    h ^= word;
-    h *= 1099511628211ULL;
+  for (; i + 32 <= len; i += 32) {
+    uint64_t word[4];
+    memcpy(word, buf + i, 32);
+    for (int k = 0; k < 4; k++) lane[k] = (lane[k] ^ word[k]) * prime;
+  }
+  for (int k = 0; k < 4; k++) {
+    h ^= lane[k];
+    h *= prime;
   }
   for (; i < len; i++) {
     h ^= buf[i];
@@ -591,7 +758,7 @@ static BOOL render_windows_on_main(int *wOut, int *hOut, double *scaleOut, BOOL 
     }
     CALayer *layer = win.layer.presentationLayer ?: win.layer;
     [layer renderInContext:ctx];
-    composite_metal_sublayers(win.layer, win.layer, ctx, gColorSpace, 0);
+    (void)composite_metal_sublayers(win.layer, win.layer, ctx, gColorSpace, win.layer.bounds, 0);
     CGContextRestoreGState(ctx);
   }
   CGContextRelease(ctx);
@@ -702,10 +869,15 @@ void apksim_shim_capture_init(ApksimServer *server, int maxFps) {
 }
 
 void apksim_shim_capture_set_streaming(BOOL active) {
-  atomic_store(&gStreamingActive, active ? 1 : 0);
   dispatch_async(dispatch_get_main_queue(), ^{
-    ensure_display_link_on_main(active);
-    if (active) {
+    // One viewer leaving as another arrives (a page reload) reports the two in either order: ask who is there now.
+    BOOL on = active;
+    os_unfair_lock_lock(&gServerLock);
+    if (gServer) on = apksim_server_has_subscribers(gServer) ? YES : NO;
+    os_unfair_lock_unlock(&gServerLock);
+    atomic_store(&gStreamingActive, on ? 1 : 0);
+    ensure_display_link_on_main(on);
+    if (on) {
       capture_and_push_on_main(YES);
     }
   });
@@ -798,29 +970,38 @@ BOOL apksim_shim_capture_sample_changed(void) {
 
 void apksim_shim_capture_dimensions(int *widthOut, int *heightOut, double *scaleOut) {
   os_unfair_lock_lock(&gDimLock);
+  BOOL known = gLastWidth > 0 && gLastHeight > 0;
+  os_unfair_lock_unlock(&gDimLock);
+
+  // The last frame's size is out of date after a rotation or resize until the next capture, so the window is asked.
+  // Once a size is known the wait is short: `stats` has to answer while the app keeps the main thread busy.
+  dispatch_block_t refresh = ^{
+    UIWindow *win = apksim_shim_key_window();
+    if (win) {
+      CGFloat sc = apksim_shim_display_scale(win);
+      os_unfair_lock_lock(&gDimLock);
+      gLastWidth = (int)llround(win.bounds.size.width * sc);
+      gLastHeight = (int)llround(win.bounds.size.height * sc);
+      gLastScale = (double)sc;
+      os_unfair_lock_unlock(&gDimLock);
+    }
+  };
+  if (!known || [NSThread isMainThread]) {
+    run_capture_main_sync(refresh);
+  } else {
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      refresh();
+      dispatch_semaphore_signal(sem);
+    });
+    (void)dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(200 * NSEC_PER_MSEC)));
+  }
+
+  os_unfair_lock_lock(&gDimLock);
   int w = gLastWidth;
   int h = gLastHeight;
   double s = gLastScale;
   os_unfair_lock_unlock(&gDimLock);
-
-  if (w == 0 || h == 0) {
-    run_capture_main_sync(^{
-      UIWindow *win = apksim_shim_key_window();
-      if (win) {
-        CGFloat sc = apksim_shim_display_scale(win);
-        os_unfair_lock_lock(&gDimLock);
-        gLastWidth = (int)llround(win.bounds.size.width * sc);
-        gLastHeight = (int)llround(win.bounds.size.height * sc);
-        gLastScale = (double)sc;
-        os_unfair_lock_unlock(&gDimLock);
-      }
-    });
-    os_unfair_lock_lock(&gDimLock);
-    w = gLastWidth;
-    h = gLastHeight;
-    s = gLastScale;
-    os_unfair_lock_unlock(&gDimLock);
-  }
 
   if (widthOut) *widthOut = w;
   if (heightOut) *heightOut = h;

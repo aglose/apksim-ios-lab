@@ -7,6 +7,7 @@
 //      over an ephemeral loopback TCP port so headless coresim has full AXChildren parity with
 //      uikitmac even when CoreSimulatorBridge runs without Simulator.app.
 #import <Foundation/Foundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
 #import "../uikitmac/shim_net.h"
@@ -25,6 +26,7 @@
 
 static int gSimShimListenFd = -1;
 static _Atomic int gSimShimStarted = 0;
+static BOOL gNetHooked = NO;
 
 static NSString *sim_env_str(const char *name) {
   const char *v = getenv(name);
@@ -46,13 +48,36 @@ static void sim_write_all(int fd, const char *buf, size_t len) {
   }
 }
 
+// `activity`: the class of the view controller on top, as handle_activity() in uikitmac/shim_controls.m gives it.
+static NSString *sim_handle_activity(void) {
+  __block NSString *name = @"none";
+  dispatch_sync(dispatch_get_main_queue(), ^{
+    UIWindow *win = apksim_shim_key_window();
+    if (!win) return;
+    UIViewController *vc = win.rootViewController;
+    for (UIViewController *next = vc; next != nil;) {
+      vc = next;
+      next = vc.presentedViewController;
+      if (!next && [vc isKindOfClass:[UINavigationController class]]) {
+        next = ((UINavigationController *)vc).topViewController;
+      } else if (!next && [vc isKindOfClass:[UITabBarController class]]) {
+        next = ((UITabBarController *)vc).selectedViewController;
+      }
+    }
+    name = NSStringFromClass([(vc ?: (id)win) class]);
+  });
+  return name;
+}
+
 static NSString *sim_handle_line(NSString *raw) {
   NSString *line = [raw stringByTrimmingCharactersInSet:[NSCharacterSet newlineCharacterSet]];
   if (line.length == 0) return @"error: empty";
   if ([line isEqualToString:@"ping"]) return @"pong";
   if ([line isEqualToString:@"viewtree"]) {
-    return apksim_shim_tree_viewtree(nil) ?: @"";
+    // In lines, as `viewtree FILE` writes them: sim_controls.m joins those of a reply.
+    return apksim_shim_tree_viewtree_lines() ?: @"";
   }
+  if ([line isEqualToString:@"activity"]) return sim_handle_activity();
   if ([line isEqualToString:@"nodes"] || [line hasPrefix:@"nodes "]) {
     NSArray<NSString *> *parts = [line componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
     BOOL treeMode = NO, includeAll = NO, includeIds = NO;
@@ -68,12 +93,21 @@ static NSString *sim_handle_line(NSString *raw) {
     NSString *query = [line substringFromIndex:9];
     return apksim_shim_tree_tap_text(query) ?: @"not found";
   }
+  if ([line hasPrefix:@"animscale "]) {
+    double scale = [line substringFromIndex:10].doubleValue;
+    float speed = (scale <= 0.0) ? 1000.0f : (float)(1.0 / scale);  // as in uikitmac/shim_controls.m
+    dispatch_sync(dispatch_get_main_queue(), ^{
+      for (UIWindow *w in apksim_shim_all_windows(NO)) w.layer.speed = speed;
+    });
+    return @"ok";
+  }
   if ([line isEqualToString:@"network"] || [line hasPrefix:@"network "]) {
     NSArray<NSString *> *parts = [line componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
     NSMutableArray<NSString *> *args = [NSMutableArray array];
     for (NSString *p in parts) {
       if (p.length > 0) [args addObject:p];
     }
+    if (!gNetHooked && args.count > 1) return @"error: no network hooks";
     return apksim_shim_net_command(args) ?: @"ok";
   }
   return @"error: unknown";
@@ -94,6 +128,11 @@ static void *sim_shim_server_thread(void *arg) {
       struct timeval tv;
       tv.tv_sec = 2;
       tv.tv_usec = 0;
+#ifdef SO_NOSIGPIPE
+      // The runner stops waiting for a slow reply: that must not kill the app.
+      int one = 1;
+      (void)setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
       (void)setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
       (void)setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
@@ -175,6 +214,7 @@ static void apksim_ios_sim_shim_init(void) {
     BOOL noNet = (noNetEnv && (strcmp(noNetEnv, "1") == 0 || strcasecmp(noNetEnv, "true") == 0));
     if (proxy.length > 0 || caCert.length > 0 || noNet) {
       apksim_shim_net_install(proxy, caCert, noNet);
+      gNetHooked = YES;
     }
     const char *portFile = getenv("APKSIM_SIM_PORT_FILE");
     start_sim_shim_server(portFile);

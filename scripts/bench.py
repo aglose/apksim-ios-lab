@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Times launches: Enter to window, and Enter to first app frame.
-Usage: bench.py RUNS APK [APK...] [--cold|--warm] [--mem] [--headless] [--load N[,N...]]
+Usage: bench.py RUNS APP [APP...] [--cold|--warm] [--mem] [--headless] [--load N[,N...]]
 
-Cold launches start a JVM (APKSIM_STANDBY=0). Warm ones are handed to a standby (Standby.java), the normal case on a
+Linux iOS launches are always headless and cold. The runner reports time from process start.
+Android cold launches start a JVM (APKSIM_STANDBY=0). Warm ones are handed to a standby (Standby.java), the normal case on a
 Mac once anything has launched from this folder: each waits until the standby is ready, as it is when launches are
 seconds apart. Both are measured unless --cold or --warm is given.
 
@@ -78,7 +79,7 @@ def launch_mem(apk, env):
         # Read stderr for the whole launch: a pipe left full would block the app's logging, and `stats` or `quit` with it.
         for line in p.stderr:
             for key, pattern in (("port", r"control port (\d+)"), ("window", r"window-open\s+(\d+) ms"),
-                                 ("frame", r"first-frame\s+(\d+) ms")):
+                                 ("frame", r"first[- ]frame\s+(\d+) ms")):
                 if key not in marks and (m := re.search(pattern, line)):
                     marks[key] = int(m[1])
             if "frame" in marks:
@@ -158,16 +159,20 @@ def launch(apk, mode, load):
         if mem:
             w, f, fp = launch_mem(apk, env)
         else:
-            cmd = [launcher, "--no-network", "--exit-after-first-frame"] + (["--headless"] if headless else []) + [apk]
+            cmd = [launcher, "--no-network", "--exit-after-first-frame"] + (["--headless"] if headless or ios else []) + [apk]
             p = subprocess.run(cmd, capture_output=True, text=True, env=env)
             w = re.search(r"window-open\s+(\d+) ms", p.stderr)
-            f = re.search(r"first-frame\s+(\d+) ms", p.stderr)
+            f = re.search(r"first[- ]frame\s+(\d+) ms", p.stderr)
             w, f, fp = w and int(w[1]), f and int(f[1]), None
     return w, f, fp, standby
 
 
+failed = False
 for apk in args[1:]:
-    for mode in modes:
+    ios = apk.rstrip("/").lower().endswith((".ipa", ".app", ".app.zip"))
+    if ios and "cold" not in modes:
+        sys.exit("bench: iOS has no warm standby, use --cold")
+    for mode in (["cold"] if ios else modes):
         if mode == "warm" and not os.path.exists(client):
             print(f"{apk.split('/')[-1]:32} warm: no standby client (scripts/build-native.sh)")
             continue
@@ -182,21 +187,26 @@ for apk in args[1:]:
                 if fp is not None: fps[load].append(fp)
                 if standby is not None: standbys[load].append(standby)
                 # Headless (--mem, --headless, and Linux, which has no window) has no window-open mark.
-                if f is not None and (w is not None or mem or headless or sys.platform != "darwin"):
+                if f is not None and (w is not None or mem or headless or ios or sys.platform != "darwin"):
                     frame[load].append(f)
                     if w is not None: window[load].append(w)
                 time.sleep(0.5)
         for load in conditions:
             name = f"{apk.split('/')[-1]:32} {mode}" + (f"  load {load:<3}" if loads else "")
+            if ios and (len(frame[load]) != runs or (mem and len(fps[load]) != runs)):
+                failed = True
             if not frame[load]:
                 print(name, "FAILED"); continue
             shown = f"window median {statistics.median(window[load]):5.0f} ms   " if window[load] else ""
             line = (f"{name}  {shown}first frame median "
                     f"{statistics.median(frame[load]):5.0f} ms   min {min(frame[load])}  max {max(frame[load])}  ({len(frame[load])}/{runs} ok)")
-            if load and frame[0]:
+            if load and frame[0] and statistics.median(frame[0]):
                 line += f"   {statistics.median(frame[load]) / statistics.median(frame[0]):.2f}x quiet"
             if fps[load]:
                 line += f"   footprint median {statistics.median(fps[load]):.0f} MB"
             if standbys[load]:
                 line += f"   standby {statistics.median(standbys[load]):.0f} MB"
             print(line)
+
+if failed:
+    sys.exit(1)

@@ -22,15 +22,36 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static volatile sig_atomic_t gChildPid = 0;
 static volatile sig_atomic_t gStopSignal = 0;
+static volatile sig_atomic_t gTimedOut = 0;
+static char gTimeoutLine[64];
 
 static void on_termination_signal(int sig) {
   gStopSignal = sig;
-  pid_t child = (pid_t)gChildPid;
-  if (child > 0) {
-    kill(child, SIGTERM);
-  }
+}
+
+static void on_timeout(int sig) {
+  (void)sig;
+  gTimedOut = 1;
+}
+
+// Before there is an app to stop.
+static void on_timeout_while_preparing(int sig) {
+  (void)sig;
+  (void)!write(STDERR_FILENO, gTimeoutLine, strlen(gTimeoutLine));
+  _exit(124);
+}
+
+static void on_child_change(int sig) {
+  (void)sig;  // only ends sigsuspend()
+}
+
+static void set_handler(int sig, void (*handler)(int)) {
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_handler = handler;
+  sigemptyset(&sa.sa_mask);
+  sigaction(sig, &sa, NULL);
 }
 
 // Verifies this host is Apple Silicon (arm64) macOS capable of native PLATFORM_IOS execution.
@@ -159,7 +180,7 @@ static void print_usage(void) {
           "  --headless                    Hide window / keep non-activating\n"
           "  --window MODE                 front|background|hide|minimize\n"
           "  --fresh                       Rebuild wrapped bundle and clear app data slot\n"
-          "  --data-slots DIR              Override app data directory root\n"
+          "  --data-slots NAME|DIR/        Named data slot (STATE/cache/data/<id>/NAME-N), or a data directory root\n"
           "  --ios-device NAME / --device  Initial window size preset (e.g. 'iPhone 16 Pro', WxH)\n"
           "  --ios-net-proxy HOST:PORT     Loopback HTTP/HTTPS proxy endpoint\n"
           "  --ios-ca-cert PATH            PEM root CA cert for HTTPS interception\n"
@@ -170,7 +191,7 @@ static void print_usage(void) {
           "  --no-network                  Start with app HTTP/HTTPS blocked\n"
           "  --shot PATH                   Capture first-frame screenshot to PATH\n"
           "  --exit-after-first-frame      Exit after first visible frame\n"
-          "  --timeout SECONDS             Auto-exit after SECONDS\n");
+          "  --timeout SECONDS             Exit with 124 after SECONDS, whatever the app is doing\n");
 }
 
 int main(int argc, char **argv) {
@@ -275,9 +296,19 @@ int main(int argc, char **argv) {
       return 2;
     }
 
+    int timeoutSeconds = timeoutSec.intValue;
+    if (timeoutSeconds > 0) {
+      snprintf(gTimeoutLine, sizeof(gTimeoutLine), "[apksim] exit 124: --timeout %d reached\n", timeoutSeconds);
+      set_handler(SIGALRM, on_timeout_while_preparing);
+      alarm((unsigned)timeoutSeconds);
+    }
+
     if (stateDir.length == 0) {
       stateDir = [NSHomeDirectory() stringByAppendingPathComponent:@".local/state/apksim"];
     }
+    // They become the app's HOME, which must not depend on the folder it is in.
+    stateDir = [NSURL fileURLWithPath:stateDir].path;
+    if ([dataSlotsDir containsString:@"/"]) dataSlotsDir = [NSURL fileURLWithPath:dataSlotsDir].path;
 
     NSString *shimPath = locate_shim_dylib();
     if (shimPath.length == 0) {
@@ -350,53 +381,67 @@ int main(int argc, char **argv) {
     const char *execFs = wrapped.executablePath.fileSystemRepresentation;
     char *childArgv[2] = {(char *)execFs, NULL};
 
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = on_termination_signal;
-    sigemptyset(&sa.sa_mask);
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
+    // Blocked except inside sigsuspend() below, so that one which arrives around the spawn is not missed.
+    sigset_t handled, inherited, waiting;
+    sigemptyset(&handled);
+    int sigs[] = {SIGINT, SIGTERM, SIGHUP, SIGALRM, SIGCHLD};
+    for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) sigaddset(&handled, sigs[i]);
+    sigprocmask(SIG_BLOCK, &handled, &inherited);
+    waiting = inherited;
+    for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) sigdelset(&waiting, sigs[i]);
+    set_handler(SIGINT, on_termination_signal);
+    set_handler(SIGTERM, on_termination_signal);
+    struct sigaction hup;
+    if (sigaction(SIGHUP, NULL, &hup) == 0 && hup.sa_handler != SIG_IGN) {  // not under nohup
+      set_handler(SIGHUP, on_termination_signal);
+    }
+    set_handler(SIGCHLD, on_child_change);
+    if (timeoutSeconds > 0) set_handler(SIGALRM, on_timeout);
+
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK);
+    posix_spawnattr_setsigmask(&attr, &inherited);
 
     // Spawn the wrapped iOS executable directly as one single macOS process, inheriting
     // stdin/stdout/stderr so `[apksim] control port N` reaches Serve/Beam/CLI immediately.
     pid_t pid = 0;
-    int rc = posix_spawn(&pid, execFs, NULL, NULL, childArgv, childEnvp);
+    int rc = posix_spawn(&pid, execFs, NULL, &attr, childArgv, childEnvp);
+    posix_spawnattr_destroy(&attr);
     free_str_array(childEnvp);
 
     if (rc != 0) {
       fprintf(stderr, "[apksim] error: failed to launch %s: %s\n", execFs, strerror(rc));
       return 1;
     }
-    gChildPid = pid;
 
     int status = 0;
+    BOOL timedOut = NO;
     for (;;) {
-      pid_t w = waitpid(pid, &status, 0);
-      if (w == pid) break;
-      if (w < 0 && errno == EINTR) {
-        if (gStopSignal != 0) {
-          // Graceful shutdown window (up to 2s) before escalating to SIGKILL.
-          kill(pid, SIGTERM);
-          BOOL exited = NO;
-          for (int tries = 0; tries < 80; tries++) {
-            usleep(25000);
-            pid_t poll = waitpid(pid, &status, WNOHANG);
-            if (poll == pid) {
-              exited = YES;
-              break;
-            }
-          }
-          if (!exited) {
-            kill(pid, SIGKILL);
-            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-          }
+      pid_t w = waitpid(pid, &status, WNOHANG);
+      if (w == pid || (w < 0 && errno != EINTR)) break;
+      if (gStopSignal == 0 && !gTimedOut) {
+        sigsuspend(&waiting);
+        continue;
+      }
+      timedOut = gStopSignal == 0;
+      // Graceful shutdown window (up to 2s) before escalating to SIGKILL.
+      kill(pid, SIGTERM);
+      BOOL exited = NO;
+      for (int tries = 0; tries < 80; tries++) {
+        usleep(25000);
+        pid_t poll = waitpid(pid, &status, WNOHANG);
+        if (poll == pid) {
+          exited = YES;
           break;
         }
-        continue;
+      }
+      if (!exited) {
+        kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
       }
       break;
     }
-    gChildPid = 0;
 
     // Clean up discovery directory <stateDir>/tmp/<childPid> if the child crashed before atexit ran.
     NSString *discDir = [[stateDir stringByAppendingPathComponent:@"tmp"]
@@ -405,6 +450,11 @@ int main(int argc, char **argv) {
       (void)apksim_remove_tree(discDir.fileSystemRepresentation);
     }
 
+    if (timedOut) {
+      fprintf(stderr, "%s", gTimeoutLine);
+      fflush(stderr);
+      return 124;
+    }
     if (gStopSignal != 0) {
       fprintf(stderr, "[apksim] exit 0: interrupted (signal %d)\n", (int)gStopSignal);
       fflush(stderr);

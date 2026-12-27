@@ -192,6 +192,14 @@ def fake_run(args, e, sc, state, worker=False):
     with open(os.path.join(state, "calls"), "a") as f:
         f.write(f"{'list' if e.get('log') == 'true' else 'run'} {longest}\n")
     calls = sum(1 for line in open(os.path.join(state, "calls")) if line.startswith("run"))
+    if sc == "jobs-shards" and calls == 1:
+        # A shard can finish before the next Python interpreter starts on a busy runner. Hold the
+        # first slot until a second shard starts. The third must still wait for a slot to free up.
+        deadline = time.monotonic() + 10
+        while most_busy(os.environ["CHECK_BUSY"]) < JOBS[sc]:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("no second shard started within 10 s")
+            time.sleep(0.01)
     big = sc in ("big", "non-ascii", "balanced-big")
     pre = "com.example.averylongpackagenamefortheargumentlimit.feature." if big else "p."
     if sc == "non-ascii":  # 200 CJK characters a class name: ~60k characters for 299 classes, but ~180k bytes
@@ -1090,8 +1098,15 @@ def run_scenario(item):
             launcher = f.name
         start = time.time()
         xargs = extra_args(sc, d)
+        runner = [sys.executable, os.path.join(HERE, "instrument.py")]
+        if sc in ("jobs-workers-ahead", "jobs-workers-alone", "jobs-workers-parked", "jobs-workers-no-place"):
+            # Exercise the slot budget with room for parked processes even on a small VM. With 4 GiB
+            # and four slots the memory budget alone would close the pool before the test starts.
+            runner = [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); import capacity, instrument; "
+                      "instrument.tests_machine = lambda _: capacity.Machine(4, 4, 0, 8 << 30, None, ''); "
+                      "instrument.main()", HERE]
         cmd = ((["/bin/sh", "-c", 'ulimit -n 128; exec "$@"', "sh"] if sc.endswith("descriptors") else [])
-               + [sys.executable, os.path.join(HERE, "instrument.py"), "--apksim", launcher,
+               + runner + ["--apksim", launcher,
                 "app.apk", "test.apk", "--xml", xml, "-e", "other", "kept"]
                + (["--shards", str(SHARDS[sc])] if sc in SHARDS else []) + xargs)
         other, others = None, []
@@ -1634,10 +1649,12 @@ def check_limits():
     files = {"/proc/self/cgroup": "0::/\n", group + "/cgroup.controllers": "cpu memory\n", group + "/cpu.max": "250000 100000\n",
              group + "/memory.max": "%d\n" % (4 * G), group + "/cpu.stat": "usage_usec 7000000\nuser_usec 1\n",
              group + "/memory.events": "low 0\noom 1\noom_kill 3\n", group + "/memory.pressure": "some avg10=0.00 total=2500000\n"}
-    affinity = getattr(os, "sched_getaffinity", None)
+    affinity, sysconf = getattr(os, "sched_getaffinity", None), os.sysconf
     try:
         sys.platform, accounting._read = "linux", lambda path: files.get(path, "")
         os.sched_getaffinity = lambda pid: set(range(64))
+        # The simulated 4 GiB limit must be below the simulated host's physical memory.
+        os.sysconf = lambda key: 8 * G // sysconf("SC_PAGE_SIZE") if key == "SC_PHYS_PAGES" else sysconf(key)
         m = accounting.Machine()
         if (m.cores, m.memory, m.cpu()[1:], m.stress()) != (2.5, 4 * G, (7.0, None), {"killed": 3, "stalled": 2.5}):
             problems.append(f"a container's limits: {m.cores}, {m.memory}, {m.cpu()}, {m.stress()}")
@@ -1662,7 +1679,7 @@ def check_limits():
             if m.stress() != {"swapped": 3 * os.sysconf("SC_PAGE_SIZE"), "host_killed": 0}:
                 problems.append(f"{name}: {m.stress()}")
     finally:
-        sys.platform, accounting._read = platform, real
+        sys.platform, accounting._read, os.sysconf = platform, real, sysconf
         if affinity:
             os.sched_getaffinity = affinity
         else:

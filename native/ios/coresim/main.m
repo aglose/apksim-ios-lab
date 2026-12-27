@@ -19,7 +19,6 @@
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +49,7 @@ typedef struct {
   int max_fps;
   int timeout_sec;
   bool exit_after_first_frame;
+  bool no_network;
 } RunnerOptions;
 
 static void print_usage(void) {
@@ -73,7 +73,7 @@ static void print_usage(void) {
           "  --location LAT,LNG         Initial simulated GPS location\n"
           "  --shot FILE.png            Capture initial screenshot\n"
           "  --exit-after-first-frame   Exit after first frame (and --shot if given)\n"
-          "  --timeout SEC              Auto-exit after SEC seconds\n");
+          "  --timeout SEC              End the run with status 124 after SEC seconds\n");
 }
 
 static bool match_opt_val(int argc, char **argv, int *idx, const char *flag, const char **out_val) {
@@ -113,7 +113,7 @@ static bool parse_args(int argc, char **argv, RunnerOptions *opt) {
     }
     if (strcmp(arg, "--headless") == 0) { opt->headless = true; continue; }
     if (strcmp(arg, "--fresh") == 0) { opt->fresh = true; continue; }
-    if (strcmp(arg, "--no-network") == 0) { continue; }
+    if (strcmp(arg, "--no-network") == 0) { opt->no_network = true; continue; }
     if (strcmp(arg, "--exit-after-first-frame") == 0) { opt->exit_after_first_frame = true; continue; }
 
     if (match_opt_val(argc, argv, &i, "--state", &val)) { opt->state_dir = val; continue; }
@@ -162,24 +162,60 @@ static bool parse_args(int argc, char **argv, RunnerOptions *opt) {
   return true;
 }
 
-typedef struct {
-  ApksimServer *server;
-  int seconds;
-  _Atomic bool *timed_out;
-  _Atomic bool *stop_flag;
-} TimeoutArg;
+// What a signal or --timeout needs at any point of the run, from the first boot to the cleanup.
+static pthread_mutex_t g_end_lock = PTHREAD_MUTEX_INITIALIZER;
+static ApksimServer *g_server;  // while it can be stopped
+static bool g_cleaning_up;
+static int g_end_status;  // 124 for --timeout, 128 + the signal, 0 when neither ended the run
+static char g_work_dir[64];
+
+// The first launch on a simulator takes minutes, and which part of it did is not to be seen from outside.
+static int64_t tell_stage(const char *what, int64_t since) {
+  int64_t now = apksim_mono_nanos();
+  fprintf(stderr, "[apksim] coresim: %s in %.1f s\n", what, (double)(now - since) / 1e9);
+  fflush(stderr);
+  return now;
+}
+
+// Ends the run early: through the server when it is up, so that main cleans up. Before that main is
+// inside a boot, install or launch that can take minutes, and only the unpacked bundle needs removing.
+static void end_run(int status, const char *why) {
+  pthread_mutex_lock(&g_end_lock);
+  if (!g_cleaning_up && g_end_status == 0) g_end_status = status;
+  if (g_server) {
+    apksim_server_stop(g_server);
+  } else if (!g_cleaning_up) {
+    fprintf(stderr, "[apksim] exit %d: %s\n", status, why);
+    fflush(stderr);
+    apksim_remove_tree(g_work_dir);
+    _exit(status);
+  }
+  pthread_mutex_unlock(&g_end_lock);
+}
 
 static void *timeout_thread_fn(void *arg) {
-  TimeoutArg *ta = (TimeoutArg *)arg;
-  for (int i = 0; i < ta->seconds * 10; i++) {
-    if (atomic_load(ta->stop_flag)) return NULL;
-    usleep(100000);
-  }
-  if (!atomic_load(ta->stop_flag)) {
-    atomic_store(ta->timed_out, true);
-    apksim_server_stop(ta->server);
-  }
-  return NULL;
+  int seconds = (int)(intptr_t)arg;
+  sleep((unsigned)seconds);
+  char why[64];
+  snprintf(why, sizeof(why), "--timeout %d reached", seconds);
+  end_run(124, why);
+  // The cleanup waits for running commands and simctl: the limit has to hold when one hangs.
+  sleep(20);
+  fprintf(stderr, "[apksim] exit 124: %s\n", why);
+  fflush(stderr);
+  apksim_remove_tree(g_work_dir);
+  _exit(124);
+}
+
+static dispatch_source_t watch_signal(int sig) {
+  signal(sig, SIG_IGN);
+  dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)sig, 0,
+                                                 dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0));
+  dispatch_source_set_event_handler(src, ^{
+    end_run(128 + sig, "signal");
+  });
+  dispatch_resume(src);
+  return src;
 }
 
 int main(int argc, char **argv) {
@@ -197,6 +233,21 @@ int main(int argc, char **argv) {
     if (!work_dir) {
       fprintf(stderr, "[apksim] error: failed creating temp workspace: %s\n", strerror(errno));
       return 1;
+    }
+    snprintf(g_work_dir, sizeof(g_work_dir), "%s", work_dir);
+
+    dispatch_source_t sigint_src = watch_signal(SIGINT);
+    dispatch_source_t sigterm_src = watch_signal(SIGTERM);
+    dispatch_source_t sighup_src = NULL;
+    struct sigaction hup;
+    if (sigaction(SIGHUP, NULL, &hup) == 0 && hup.sa_handler != SIG_IGN) {  // not under nohup
+      sighup_src = watch_signal(SIGHUP);
+    }
+    if (opt.timeout_sec > 0) {
+      pthread_t to_tid;
+      if (pthread_create(&to_tid, NULL, timeout_thread_fn, (void *)(intptr_t)opt.timeout_sec) == 0) {
+        pthread_detach(to_tid);
+      }
     }
 
     ApksimIosAppInfo app_info;
@@ -233,6 +284,12 @@ int main(int argc, char **argv) {
       return 2;
     }
 
+    if (!app_info.has_launch_screen) {
+      fprintf(stderr, "[apksim] warning: the app names no launch screen (UILaunchScreen in its Info.plist): iOS may show it scaled up "
+                      "from 320x480, and then taps at the places that `nodes` gives miss\n");
+      fflush(stderr);
+    }
+
     // 2. Acquire & boot a headless warm pooled simulator under <STATE>/ios/pool.
     ApksimSimPoolConfig pool_cfg;
     memset(&pool_cfg, 0, sizeof(pool_cfg));
@@ -241,8 +298,11 @@ int main(int argc, char **argv) {
     pool_cfg.fresh = opt.fresh;
     pool_cfg.net_proxy = opt.net_proxy;
     pool_cfg.ca_cert_path = opt.ca_cert_path;
+    pool_cfg.no_network = opt.no_network;
+    pool_cfg.full_profile = opt.ios_profile && strcmp(opt.ios_profile, "full") == 0;
 
     char err[512] = {0};
+    int64_t stage = apksim_mono_nanos();
     ApksimSimPool *pool = sim_pool_acquire(&pool_cfg, err, sizeof(err));
     if (!pool) {
       fprintf(stderr, "[apksim] error: %s\n", err[0] ? err : "failed acquiring CoreSimulator device");
@@ -250,12 +310,16 @@ int main(int argc, char **argv) {
       return 1;
     }
 
+    stage = tell_stage("simulator ready", stage);
+
     // 3. Apply diet mode (default) unless --ios-profile full was requested.
-    if (!opt.ios_profile || strcmp(opt.ios_profile, "full") != 0) {
+    if (!pool_cfg.full_profile) {
       ApksimDietReport dr;
+      sim_pool_set_state(pool, APKSIM_SIM_DIET, true);
       (void)sim_diet_apply(pool, &dr);
     }
 
+    stage = apksim_mono_nanos();
     // 4. Install the app on the pooled simulator, apply initial permissions/location/biometrics/
     //    appearance/locale/timezone BEFORE launching so the app observes them on its very first frame.
     if (!sim_pool_install_app(pool, app_info.app_bundle_path, app_info.bundle_id, opt.fresh, err, sizeof(err))) {
@@ -264,6 +328,8 @@ int main(int argc, char **argv) {
       apksim_remove_tree(work_dir);
       return 1;
     }
+
+    stage = tell_stage("app installed", stage);
 
     // 5. Initialize capture, input, accessibility, and control dispatcher.
     ApksimSimCapture *cap = sim_capture_create(pool, NULL, opt.max_fps);
@@ -296,6 +362,8 @@ int main(int argc, char **argv) {
       apksim_remove_tree(work_dir);
       return 1;
     }
+
+    (void)tell_stage("app launched", stage);
 
     char container_dir[PATH_MAX] = {0};
     if (sim_pool_app_container(pool, app_info.bundle_id, container_dir, sizeof(container_dir))) {
@@ -330,95 +398,71 @@ int main(int argc, char **argv) {
       sim_a11y_destroy(a11y);
       sim_input_destroy(input);
       sim_capture_destroy(cap);
+      (void)sim_pool_terminate_app(pool, app_info.bundle_id);
       sim_pool_release(pool, false);
       apksim_remove_tree(work_dir);
       return 1;
     }
+    pthread_mutex_lock(&g_end_lock);
+    g_server = srv;
+    pthread_mutex_unlock(&g_end_lock);
 
     sim_capture_set_server(cap, srv);
     sim_controls_set_server(ctrl, srv);
     (void)sim_capture_start(cap);
 
     // 7. Handle --shot and --exit-after-first-frame.
-    if (opt.shot_path && opt.shot_path[0]) {
+    bool have_shot = opt.shot_path && opt.shot_path[0];
+    bool got_frame = false;
+    if (have_shot || opt.exit_after_first_frame) {
+      char probe[PATH_MAX];
+      snprintf(probe, sizeof(probe), "%s/first-frame.png", work_dir);
+      const char *shot = have_shot ? opt.shot_path : probe;
       (void)sim_capture_wait_settle(cap, 3000, 200);
-      if (!sim_capture_shot(cap, opt.shot_path)) {
-        fprintf(stderr, "[apksim] warning: --shot failed writing %s\n", opt.shot_path);
-      }
+      got_frame = sim_capture_shot(cap, shot);
+      if (!got_frame) fprintf(stderr, "[apksim] warning: capturing the first frame to %s failed\n", shot);
     }
+    if (opt.exit_after_first_frame) apksim_server_stop(srv);
 
-    if (opt.exit_after_first_frame) {
-      sim_capture_stop(cap);
-      apksim_server_destroy(srv);
-      sim_capture_destroy(cap);
-      sim_controls_destroy(ctrl);
-      sim_a11y_destroy(a11y);
-      sim_input_destroy(input);
-      (void)sim_pool_terminate_app(pool, app_info.bundle_id);
-      sim_pool_release(pool, false);
-      apksim_remove_tree(work_dir);
-      fprintf(stderr, "[apksim] exit 0: first frame\n");
-      fflush(stderr);
-      return 0;
-    }
-
-    // 8. Install async-signal-safe SIGINT / SIGTERM dispatch sources.
-    _Atomic bool got_signal = false;
-    _Atomic bool timed_out = false;
-    _Atomic bool stop_timeout = false;
-    _Atomic bool *sig_flag_ptr = &got_signal;
-
-    signal(SIGINT, SIG_IGN);
-    signal(SIGTERM, SIG_IGN);
-    dispatch_queue_t sig_q = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
-    dispatch_source_t sigint_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGINT, 0, sig_q);
-    dispatch_source_t sigterm_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, sig_q);
-    dispatch_source_set_event_handler(sigint_src, ^{
-      atomic_store(sig_flag_ptr, true);
-      apksim_server_stop(srv);
-    });
-    dispatch_source_set_event_handler(sigterm_src, ^{
-      atomic_store(sig_flag_ptr, true);
-      apksim_server_stop(srv);
-    });
-    dispatch_resume(sigint_src);
-    dispatch_resume(sigterm_src);
-
-    // 9. Optional --timeout watchdog (joinable so stack TimeoutArg stays valid).
-    pthread_t to_tid;
-    bool to_started = false;
-    TimeoutArg ta;
-    if (opt.timeout_sec > 0) {
-      ta.server = srv;
-      ta.seconds = opt.timeout_sec;
-      ta.timed_out = &timed_out;
-      ta.stop_flag = &stop_timeout;
-      if (pthread_create(&to_tid, NULL, timeout_thread_fn, &ta) == 0) {
-        to_started = true;
-      }
-    }
-
-    // 10. Wait until `quit`, signal, or timeout stops the server.
+    // 8. Wait until `quit`, a signal, or --timeout stops the server.
     apksim_server_wait(srv);
-
-    atomic_store(&stop_timeout, true);
-    if (to_started) pthread_join(to_tid, NULL);
 
     dispatch_source_cancel(sigint_src);
     dispatch_source_cancel(sigterm_src);
+    if (sighup_src) dispatch_source_cancel(sighup_src);
+    pthread_mutex_lock(&g_end_lock);
+    g_server = NULL;
+    g_cleaning_up = true;
+    int end_status = g_end_status;
+    pthread_mutex_unlock(&g_end_lock);
+
+    int status = 0;
+    char reason[256];
+    if (end_status == 124) {
+      status = 124;
+      snprintf(reason, sizeof(reason), "--timeout %d reached", opt.timeout_sec);
+    } else if (end_status != 0) {
+      snprintf(reason, sizeof(reason), "signal");
+    } else if (opt.exit_after_first_frame) {
+      status = got_frame ? 0 : 1;
+      snprintf(reason, sizeof(reason), "%s", got_frame ? "first frame" : "no first frame");
+    } else {
+      snprintf(reason, sizeof(reason), "%s", sim_controls_exit_reason(ctrl));
+    }
 
     // Stop capture thread first (no more push_frame calls), then destroy server
     // (which may invoke on_stream_active(false) on cap), then free cap.
     sim_capture_stop(cap);
-    apksim_server_destroy(srv);
+    if (!apksim_server_destroy(srv)) {
+      // A command is still running, on ctrl, cap and pool: leave them to it.
+      sim_controls_stop_logcat(ctrl);
+      (void)sim_pool_terminate_app(pool, app_info.bundle_id);
+      apksim_remove_tree(work_dir);
+      fprintf(stderr, "[apksim] exit %d: %s\n", status, reason);
+      fflush(stderr);
+      _exit(status);
+    }
     sim_capture_destroy(cap);
-
-    const char *reason = atomic_load(&timed_out)
-                             ? "timeout"
-                             : (atomic_load(&got_signal) ? "signal" : sim_controls_exit_reason(ctrl));
-    char reason_copy[256];
-    snprintf(reason_copy, sizeof(reason_copy), "%s", reason ? reason : "quit command");
-
     sim_controls_destroy(ctrl);
     sim_a11y_destroy(a11y);
     sim_input_destroy(input);
@@ -427,8 +471,8 @@ int main(int argc, char **argv) {
     sim_pool_release(pool, false);
     apksim_remove_tree(work_dir);
 
-    fprintf(stderr, "[apksim] exit 0: %s\n", reason_copy);
+    fprintf(stderr, "[apksim] exit %d: %s\n", status, reason);
     fflush(stderr);
-    return 0;
+    return status;
   }
 }

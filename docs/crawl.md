@@ -267,7 +267,8 @@ So each replay starts from the data the app had at its launch:
   settings screen writes its defaults (a fresh slot has none), which every replay through it repeats; a toggle tried on
   a screen is not on a path, so its first write counts.
 - A sweep case that sets the instance up before its replay (`network offline`) relaunches first, so its replay runs
-  on the instance it set up.
+  on the instance it set up. On a runner that cannot `restart` its app (iOS `uikitmac`) the replay starts with a launch
+  with `--no-network` instead.
 - `crawl.json` counts these launches (`relaunches`) and what caused them (`relaunch_files`: files, `file#key` for
   preferences). Each costs a cold launch (one or two seconds); an app that writes on its own at every turn (a log
   file, a timer's record) costs one per replay. On a podcast app's settings (38 screens, ~300 transitions) comparing

@@ -1,0 +1,83 @@
+#ifndef APX_UINAVIGATIONBAR_H
+#define APX_UINAVIGATIONBAR_H
+#import <UIKit/UIBarAppearance.h>
+#import <UIKit/UIView.h>
+NS_ASSUME_NONNULL_BEGIN
+@class UINavigationItem, UINavigationBar, UISearchController;
+NS_SWIFT_UI_ACTOR
+@protocol UINavigationBarDelegate <UIBarPositioningDelegate>
+@optional
+- (BOOL)navigationBar:(UINavigationBar *)navigationBar shouldPushItem:(UINavigationItem *)item;
+- (void)navigationBar:(UINavigationBar *)navigationBar didPushItem:(UINavigationItem *)item;
+- (BOOL)navigationBar:(UINavigationBar *)navigationBar shouldPopItem:(UINavigationItem *)item;
+- (void)navigationBar:(UINavigationBar *)navigationBar didPopItem:(UINavigationItem *)item;
+@end
+NS_SWIFT_UI_ACTOR
+@interface UINavigationBar : UIView <NSCoding, UIBarPositioning>
+@property (nonatomic) UIBarStyle barStyle;
+@property (nonatomic, weak, nullable) id<UINavigationBarDelegate> delegate;
+@property (nonatomic, getter=isTranslucent) BOOL translucent;
+- (void)pushNavigationItem:(UINavigationItem *)item animated:(BOOL)animated;
+- (nullable UINavigationItem *)popNavigationItemAnimated:(BOOL)animated;
+@property(nonatomic, readonly, strong, nullable) UINavigationItem *topItem;
+@property(nonatomic, readonly, strong, nullable) UINavigationItem *backItem;
+@property(nonatomic, copy, nullable) NSArray<UINavigationItem *> *items;
+- (void)setItems:(NSArray<UINavigationItem *> *_Nullable)items animated:(BOOL)animated;
+@property (nonatomic) BOOL prefersLargeTitles;
+@property(nonatomic, strong, null_resettable) UIColor *tintColor;
+@property(nonatomic, strong, nullable) UIColor *barTintColor;
+- (void)setBackgroundImage:(nullable UIImage *)image forBarPosition:(UIBarPosition)position barMetrics:(UIBarMetrics)barMetrics;
+- (nullable UIImage *)backgroundImageForBarPosition:(UIBarPosition)position barMetrics:(UIBarMetrics)barMetrics;
+- (void)setBackgroundImage:(nullable UIImage *)image forBarMetrics:(UIBarMetrics)barMetrics;
+- (nullable UIImage *)backgroundImageForBarMetrics:(UIBarMetrics)barMetrics;
+@property(nonatomic, strong, nullable) UIImage *shadowImage;
+@property(nonatomic, copy, nullable) NSDictionary<NSAttributedStringKey, id> *titleTextAttributes;
+@property(nonatomic, copy, nullable) NSDictionary<NSAttributedStringKey, id> *largeTitleTextAttributes;
+- (CGFloat)titleVerticalPositionAdjustmentForBarMetrics:(UIBarMetrics)barMetrics;
+- (void)setTitleVerticalPositionAdjustment:(CGFloat)adjustment forBarMetrics:(UIBarMetrics)barMetrics;
+@property(nonatomic, strong, nullable) UIImage *backIndicatorImage;
+@property(nonatomic, strong, nullable) UIImage *backIndicatorTransitionMaskImage;
+@property (nonatomic, copy) UINavigationBarAppearance *standardAppearance;
+@property(nonatomic, copy, nullable) UINavigationBarAppearance *compactAppearance;
+@property(nonatomic, copy, nullable) UINavigationBarAppearance *scrollEdgeAppearance;
+@property(nonatomic, copy, nullable) UINavigationBarAppearance *compactScrollEdgeAppearance;
+@end
+typedef NS_ENUM(NSInteger, UINavigationItemLargeTitleDisplayMode) {
+  UINavigationItemLargeTitleDisplayModeAutomatic, UINavigationItemLargeTitleDisplayModeAlways,
+  UINavigationItemLargeTitleDisplayModeNever,
+} NS_SWIFT_NAME(UINavigationItem.LargeTitleDisplayMode);
+typedef NS_ENUM(NSInteger, UINavigationItemBackButtonDisplayMode) {
+  UINavigationItemBackButtonDisplayModeDefault, UINavigationItemBackButtonDisplayModeGeneric,
+  UINavigationItemBackButtonDisplayModeMinimal,
+} NS_SWIFT_NAME(UINavigationItem.BackButtonDisplayMode);
+NS_SWIFT_UI_ACTOR
+@interface UINavigationItem : NSObject <NSCoding>
+- (instancetype)initWithTitle:(NSString *)title;
+@property(nonatomic, copy, nullable) NSString *title;
+@property(nonatomic, strong, nullable) UIView *titleView;
+@property(nonatomic, copy, nullable) NSString *prompt;
+@property(nonatomic, strong, nullable) UIBarButtonItem *backBarButtonItem;
+@property(nonatomic, copy, nullable) NSString *backButtonTitle;
+@property(nonatomic, copy, nullable) UIAction *backAction;
+@property (nonatomic) BOOL hidesBackButton;
+- (void)setHidesBackButton:(BOOL)hidesBackButton animated:(BOOL)animated;
+@property (nonatomic) UINavigationItemBackButtonDisplayMode backButtonDisplayMode;
+@property(nonatomic, copy, nullable) NSArray<UIBarButtonItem *> *leftBarButtonItems;
+@property(nonatomic, copy, nullable) NSArray<UIBarButtonItem *> *rightBarButtonItems;
+- (void)setLeftBarButtonItems:(NSArray<UIBarButtonItem *> *_Nullable)items animated:(BOOL)animated;
+- (void)setRightBarButtonItems:(NSArray<UIBarButtonItem *> *_Nullable)items animated:(BOOL)animated;
+@property (nonatomic) BOOL leftItemsSupplementBackButton;
+@property(nonatomic, strong, nullable) UIBarButtonItem *leftBarButtonItem;
+@property(nonatomic, strong, nullable) UIBarButtonItem *rightBarButtonItem;
+- (void)setLeftBarButtonItem:(nullable UIBarButtonItem *)item animated:(BOOL)animated;
+- (void)setRightBarButtonItem:(nullable UIBarButtonItem *)item animated:(BOOL)animated;
+@property (nonatomic) UINavigationItemLargeTitleDisplayMode largeTitleDisplayMode;
+@property(nonatomic, strong, nullable) UISearchController *searchController;
+@property (nonatomic) BOOL hidesSearchBarWhenScrolling;
+@property(nonatomic, copy, nullable) UINavigationBarAppearance *standardAppearance;
+@property(nonatomic, copy, nullable) UINavigationBarAppearance *compactAppearance;
+@property(nonatomic, copy, nullable) UINavigationBarAppearance *scrollEdgeAppearance;
+@property(nonatomic, copy, nullable) UINavigationBarAppearance *compactScrollEdgeAppearance;
+@end
+NS_ASSUME_NONNULL_END
+#endif

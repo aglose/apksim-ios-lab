@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Runs N instances of an APK at once and drives each through the same script, as N simulators running UI automation.
+"""Runs N instances of an APK or iOS app at once and drives each through the same script, as N simulators running UI automation.
 
-Usage: fleet.py N APK [--keep] [--log DIR] [-- APKSIM_OPTION...] -- CMD [CMD...]
+Usage: fleet.py N APP [--keep] [--log DIR] [-- APKSIM_OPTION...] -- CMD [CMD...]
 
 Starts N headless instances (`apksim --headless --control auto`; cold launches, no standby), reads the port each one
 bound from its own log (DIR, default work/fleet, then a folder of this run's own, so no command reaches a process this
@@ -157,10 +157,11 @@ def main():
     first = argv.index("--")
     head, rest = argv[:first], argv[first + 1:]
     opts = []
-    if "--" in rest:  # fleet.py N APK -- APKSIM_OPTION... -- CMD...
+    if "--" in rest:  # fleet.py N APP -- APKSIM_OPTION... -- CMD...
         second = rest.index("--")
         opts, rest = rest[:second], rest[second + 1:]
     n, apk = int(head[0]), os.path.abspath(head[1])
+    ios = apk.rstrip("/").lower().endswith((".ipa", ".app", ".app.zip"))
     keep = "--keep" in head
     base = head[head.index("--log") + 1] if "--log" in head else os.path.join(ROOT, "work", "fleet")
     # A folder of this run's own: two fleets at once must not read each other's logs for their instances' ports.
@@ -175,7 +176,7 @@ def main():
             # Cold launches (APKSIM_STANDBY=0): a warm one runs in a standby JVM outside this process tree (its memory
             # would not be counted), and every instance would boot another standby beside it.
             # At the default priority (ThreadQos): N instances at an app's own would take the Mac from the person at it.
-            boost = [] if any("apksim.noBoost" in o for o in opts) else ["--jvm", "-Dapksim.noBoost=true"]
+            boost = [] if ios or any("apksim.noBoost" in o for o in opts) else ["--jvm", "-Dapksim.noBoost=true"]
             procs.append(subprocess.Popen([ROOT + "/apksim", "--headless", "--control", "auto", *boost, *opts, apk],
                                           stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=dict(os.environ, APKSIM_STANDBY="0")))
@@ -214,6 +215,9 @@ def main():
     stop.set()
     sampler.join()
     total = time.time() - t0
+    # A short run can finish between the first sample and the one a second later.
+    if ios:
+        peak[0] = max(peak[0], rss_mb([p.pid for p in procs]))
 
     def shut(inst):
         """Quits an instance the script left running; its exit counts towards the result, as an explicit `quit`."""

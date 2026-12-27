@@ -512,6 +512,7 @@ def run_with_runner_suites(browser, apps_dir, tmp):
             viewer_ctx.close()
 
         # Stop host session cleanly, then test uploading a fresh iOS .app.zip via browser UI
+        page.select_option("#netCond", "3g")
         page.click("#stop")
         page.wait_for_timeout(400)
         upload_zip = os.path.join(tmp, "UploadedDemo.app.zip")
@@ -527,6 +528,21 @@ def run_with_runner_suites(browser, apps_dir, tmp):
         check(uploaded_opt, f"browser upload of .app.zip added iOS entry to catalog ({page.locator('#app option').all_text_contents()})")
         check(elem_box_and_display(page, "#iosControls")["visible"],
               "uploaded iOS .app.zip auto-selected and kept #iosControls visible")
+
+        # A new session's network is online, whatever the last one's was.
+        n_infos = len(ws_info_msgs)
+        until(lambda: not page.locator("#start").is_disabled(), 5, page=page)
+        page.click("#start")
+        restarted = until(lambda: len(ws_info_msgs) > n_infos and (page.evaluate("window.apksimStats().frames") or 0) > 0, 15, page=page)
+        check(restarted and page.locator("#netCond").input_value() == "online",
+              f"a new session shows its own network condition ({page.locator('#netCond').input_value()!r})")
+
+        # A build known as iOS's only once the server has downloaded it: `i` still says android, then `d` says ios.
+        page.evaluate("""onText('i {"id":"late","app":"Nightly","platform":"android","device":"phone"}')""")
+        page.evaluate("""onText('d {"skin":null,"device":"phone","platform":"ios"}')""")
+        check(elem_box_and_display(page, "#iosControls")["visible"] and not elem_box_and_display(page, "#back")["visible"],
+              "a build that turns out to be iOS's gets the iOS controls")
+        page.click("#stop")
 
         check(len(errors) == 0, f"serve.html iOS live session had ZERO console/page errors ({errors})")
         ctx.close()

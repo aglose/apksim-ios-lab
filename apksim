@@ -239,6 +239,7 @@ Common options (each is listed with its values in the README, "Devices and launc
   --ios-backend auto|coresim|uikitmac   iOS backend on macOS (auto: simulator -> coresim, unencrypted arm64 .ipa -> uikitmac)
   --ios-profile diet|full       CoreSimulator daemon profile (diet boots out non-essential daemons; default diet)
   --ios-device NAME             CoreSimulator device type or iOS window preset (e.g. "iPhone 16 Pro")
+  --plugin ID|DIR               add a trusted local plugin to the Linux iOS runner (repeatable, experimental/ios-linux-macho/PLUGINS.md)
   --ios-net-proxy HOST:PORT, --ios-ca-cert PATH   route iOS HTTP/HTTPS through apksim's standalone network proxy
   --control PORT|auto           command channel (scripts/drive.py, scripts/ctl.py)
   --control-token-file FILE     the channel answers only connections that first send `auth` and FILE's token
@@ -533,6 +534,7 @@ if [[ "${1:-}" == --stop-standbys ]]; then
 fi
 ORIG=("$@")
 EXTRA=()
+IOS_PLUGINS=()
 STANDBY_SOCK=""
 if [[ "${1:-}" == --standby ]]; then
   STANDBY_SOCK="$2"; shift 2
@@ -575,7 +577,7 @@ if [[ -z "${SERVE:-}" && -z "$STANDBY_SOCK" && $# -ge 1 ]]; then
       [[ "$CL" == --engine* && "$CF" == "$CONF_DIR/defaults.conf" ]] && {
         echo "$CF: $CL: not allowed in the defaults (save it under a name: apksim config set NAME $CL)" >&2; exit 2; }
       case "$CL" in
-        --config*|--no-defaults*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
+        --config*|--no-defaults*|--plugin*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
         --*[[:space:]]*) CONF_ARGS+=("${CL%%[[:space:]]*}"); CV="${CL#*[[:space:]]}"; CONF_ARGS+=("${CV#"${CV%%[![:space:]]*}"}") ;;
         --*) CONF_ARGS+=("$CL") ;;
         *) echo "$CF: expected --option [value], got: $CL" >&2; exit 2 ;;
@@ -971,6 +973,11 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --netrc) EXTRA+=("-Dapksim.downloadNetrc=true"); shift ;;
     --no-sandbox) NO_SANDBOX=1; shift ;;
     # iOS bundles (.ipa, .app, .app.zip; docs/internals/ios-protocol.md): macOS runners or APKSIM_IOS_RUNNER.
+    --plugin)
+      [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--plugin is for local launches only" >&2; exit 2; }
+      # A folder is made absolute; an ID is the runner's to find.
+      if [[ "$2" == */* && "$2" != /* ]]; then IOS_PLUGINS+=(--plugin "$PWD/${2#./}"); else IOS_PLUGINS+=(--plugin "$2"); fi
+      shift 2 ;;
     --ios-backend)
       [[ "$2" == auto || "$2" == coresim || "$2" == uikitmac ]] || { echo "--ios-backend takes auto, coresim or uikitmac" >&2; exit 2; }
       IOS_BACKEND="$2"; shift 2 ;;
@@ -1009,11 +1016,12 @@ fi
 if [[ -n "$IOS_TARGET" ]]; then
   if [[ "$IOS_TARGET" == /* ]]; then IOS_PATH="$IOS_TARGET"; else IOS_PATH="$PWD/${IOS_TARGET#./}"; fi
   [[ -e "$IOS_PATH" ]] || { echo "[apksim] no such iOS bundle: $IOS_TARGET" >&2; exit 2; }
+  [[ -z "${TEST_RUN:-}" ]] || { echo "[apksim] --instrument runs Android tests: it cannot run an iOS app's" >&2; exit 2; }
   IOS_RUN_ARGS=(--state "$STATE" --ios-profile "${IOS_PROFILE:-diet}")
   [[ -n "${IOS_DEVICE:-}" ]] && IOS_RUN_ARGS+=(--ios-device "$IOS_DEVICE")
   [[ -n "${IOS_NET_PROXY:-}" ]] && IOS_RUN_ARGS+=(--ios-net-proxy "$IOS_NET_PROXY")
   [[ -n "${IOS_CA_CERT:-}" ]] && IOS_RUN_ARGS+=(--ios-ca-cert "$IOS_CA_CERT")
-  IOS_BIO=""
+  IOS_BIO="" IOS_IGNORED=""
   for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do
     case "$e" in
       -Dapksim.control=*) IOS_RUN_ARGS+=(--control "${e#*=}") ;;
@@ -1027,6 +1035,8 @@ if [[ -n "$IOS_TARGET" ]]; then
       -Dapksim.locale=*) IOS_RUN_ARGS+=(--locale "${e#*=}") ;;
       -Dapksim.timezone=*) IOS_RUN_ARGS+=(--timezone "${e#*=}") ;;
       -Dapksim.location=*) IOS_LOC="${e#*=}"; IOS_RUN_ARGS+=(--location "${IOS_LOC/ /,}") ;;
+      -Dapksim.audio=*)
+        if [[ -n "${APKSIM_IOS_RUNNER:-}" ]]; then IOS_RUN_ARGS+=(--audio "${e#*=}"); else IOS_IGNORED+=" audio"; fi ;;
       -Dapksim.maxFps=*) IOS_RUN_ARGS+=(--max-fps "${e#*=}") ;;
       -Dapksim.permissions=*) IOS_RUN_ARGS+=(--permissions "${e#*=}") ;;
       -Dapksim.biometricsEnrolled=true) [[ "$IOS_BIO" == auto ]] || IOS_BIO=enrolled ;;
@@ -1036,25 +1046,36 @@ if [[ -n "$IOS_TARGET" ]]; then
         IOS_SHOT="${e#*=}"; [[ "$IOS_SHOT" == /* ]] || IOS_SHOT="$PWD/${IOS_SHOT#./}"
         IOS_RUN_ARGS+=(--shot "$IOS_SHOT") ;;
       -Dapksim.exitAfterFirstFrame=true) IOS_RUN_ARGS+=(--exit-after-first-frame) ;;
+      -Dapksim.network=*)
+        echo "[apksim] --network record|replay is Android-only: for an iOS app, pass --ios-net-proxy HOST:PORT" >&2; exit 2 ;;
+      -Dapksim.noAutofill=*) ;;  # mcp.py's and crawl.py's default
+      *) e="${e#-Dapksim.}"; e="${e%%=*}"; e="${e%%.*}"
+        [[ "$IOS_IGNORED " == *" $e "* ]] || IOS_IGNORED+=" $e" ;;
     esac
   done
+  [[ -n "${PROFILE_FILE:-}" ]] && IOS_IGNORED+=" record-profile"
+  [[ -n "${NET_HOSTS:-}" ]] && IOS_IGNORED+=" network-host"
+  # Names only: a value can be a secret.
+  [[ -z "$IOS_IGNORED" ]] || echo "[apksim] options without effect on an iOS app:$IOS_IGNORED" >&2
   [[ -n "$IOS_BIO" ]] && IOS_RUN_ARGS+=(--biometrics "$IOS_BIO")
   [[ -n "${WINDOW_MODE:-}" ]] && IOS_RUN_ARGS+=(--window "$WINDOW_MODE")
   [[ -n "${NO_NET:-}" ]] && IOS_RUN_ARGS+=(--no-network)
   export APKSIM_ROOT="$ROOT" APKSIM_STATE="$STATE"
   if [[ -n "${APKSIM_IOS_RUNNER:-}" ]]; then
     [[ -x "$APKSIM_IOS_RUNNER" ]] || { echo "[apksim] APKSIM_IOS_RUNNER is not executable: $APKSIM_IOS_RUNNER" >&2; exit 2; }
-    exec "$APKSIM_IOS_RUNNER" --ios-backend "${IOS_BACKEND:-auto}" "${IOS_RUN_ARGS[@]}" "$IOS_PATH"
+    exec "$APKSIM_IOS_RUNNER" --ios-backend "${IOS_BACKEND:-auto}" ${IOS_PLUGINS[@]+"${IOS_PLUGINS[@]}"} "${IOS_RUN_ARGS[@]}" "$IOS_PATH"
   fi
   if [[ "$OS" != Darwin ]]; then
     cat >&2 <<EOF
-[apksim] iOS apps (.ipa, .app, .app.zip) cannot execute natively on $OS.
+[apksim] iOS apps (.ipa, .app, .app.zip) need a Mac, or a runner named in APKSIM_IOS_RUNNER on $OS.
 [apksim]   - Run locally on macOS (CoreSimulator for simulator builds; Apple Silicon macOS for unencrypted arm64 .ipa).
+[apksim]   - Unencrypted arm64 device builds on arm64 Linux (experimental): APKSIM_IOS_RUNNER=.../apksim-ios-linux (experimental/ios-linux-macho/README.md).
 [apksim]   - Inspect compatibility on Linux: apksim compat "$IOS_TARGET"
 [apksim]   - Stream from Linux to a Mac browser: run 'apksim serve' here and 'apksim beam' on macOS.
 EOF
     exit 2
   fi
+  [[ -z "${IOS_PLUGINS:-}" ]] || { echo "[apksim] --plugin is for the Linux iOS runner (APKSIM_IOS_RUNNER)" >&2; exit 2; }
   RESOLVED_BACKEND="${IOS_BACKEND:-auto}"
   if [[ "$RESOLVED_BACKEND" == auto ]]; then
     RESOLVED_BACKEND="$(python3 -I "$ROOT/scripts/ios_archive.py" --backend "$IOS_PATH")" || exit 2
@@ -1066,6 +1087,8 @@ EOF
   esac
   [[ -x "$IOS_BIN" ]] || { echo "[apksim] iOS runner is missing at $IOS_BIN (run scripts/build-native.sh on macOS)" >&2; exit 2; }
   exec "$IOS_BIN" --ios-backend "$RESOLVED_BACKEND" "${IOS_RUN_ARGS[@]}" "$IOS_PATH"
+elif [[ -n "${IOS_PLUGINS:-}" ]]; then
+  echo "[apksim] --plugin applies only to .ipa, .app, or .app.zip targets" >&2; exit 2
 elif [[ -n "${IOS_BACKEND:-}${IOS_PROFILE:-}${IOS_DEVICE:-}${IOS_NET_PROXY:-}${IOS_CA_CERT:-}" ]]; then
   echo "[apksim] --ios-* options apply only to .ipa, .app, or .app.zip targets" >&2; exit 2
 fi

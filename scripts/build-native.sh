@@ -99,7 +99,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
       -DAPKSIM_SIM_SHIM_ONLY=1 \
       -install_name @rpath/libapksim_ios_sim_shim.dylib \
       -I"$ROOT/native/ios/common" \
-      -framework Foundation -framework UIKit -framework CoreGraphics \
+      -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
       -framework CoreFoundation -framework Security \
       -o "$ROOT/work/runtime/libapksim_ios_sim_shim.dylib.new" \
       "$ROOT/native/ios/coresim/sim_shim.m" \

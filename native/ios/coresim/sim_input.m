@@ -11,8 +11,10 @@
 #include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <mach/mach_time.h>
 #include <math.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -229,9 +231,9 @@ static void normalize_coords(const ApksimSimInput *in, double x, double y, doubl
   if (h <= 0) h = 2556;
   double nx = x / (double)w;
   double ny = y / (double)h;
-  if (nx < 0.0) nx = 0.0;
+  if (!(nx >= 0.0)) nx = 0.0;  // also NaN
   if (nx > 1.0) nx = 1.0;
-  if (ny < 0.0) ny = 0.0;
+  if (!(ny >= 0.0)) ny = 0.0;
   if (ny > 1.0) ny = 1.0;
   *rx = nx;
   *ry = ny;
@@ -294,9 +296,9 @@ bool sim_input_touch(ApksimSimInput *in, ApksimTouchPhase phase, double x, doubl
     int h = sim_capture_height(in->capture);
     if (w <= 0) w = 1179;
     if (h <= 0) h = 2556;
-    if (x < 0.0) x = 0.0;
+    if (!(x >= 0.0)) x = 0.0;  // also NaN
     if (x > (double)w) x = (double)w;
-    if (y < 0.0) y = 0.0;
+    if (!(y >= 0.0)) y = 0.0;
     if (y > (double)h) y = (double)h;
     // NSEventType: 1=LeftMouseDown, 6=LeftMouseDragged, 2=LeftMouseUp.
     // SimDeviceLegacyHIDClient expects IndigoTargetDigitizer (0x32) for main screen touch.
@@ -306,7 +308,9 @@ bool sim_input_touch(ApksimSimInput *in, ApksimTouchPhase phase, double x, doubl
     void *m = in->fn_mouse(&pt, NULL, target, evType, 0u, (double)w, (double)h);
     if (!m) {
       // SimulatorKit throttles move events faster than ~16ms by returning NULL.
-      return (phase == APKSIM_TOUCH_MOVE);
+      if (phase == APKSIM_TOUCH_MOVE) return true;
+      inp_err(err_buf, err_cap, "SimulatorKit made no touch message");
+      return false;
     }
     return send_indigo_message(in, m, err_buf, err_cap);
   }
@@ -355,6 +359,7 @@ bool sim_input_pinch(ApksimSimInput *in, double cx, double cy, double from_dist,
                      int duration_ms, char *err_buf, size_t err_cap) {
   if (!in) return false;
   if (duration_ms <= 0) duration_ms = 300;
+  if (duration_ms > 10000) duration_ms = 10000;
   int steps = duration_ms / 16;
   if (steps < 4) steps = 4;
   if (steps > 200) steps = 200;
@@ -527,42 +532,38 @@ static bool ascii_to_hid(unsigned char c, uint32_t *code, bool *shift) {
 
 bool sim_input_pbcopy(const ApksimSimPool *pool, const char *utf8_text) {
   if (!pool || !utf8_text) return false;
-  int pipefd[2];
-  if (pipe(pipefd) != 0) return false;
+  // Through an unlinked file, not a pipe: a pbcopy that hangs cannot block the write.
+  FILE *f = tmpfile();
+  if (!f) return false;
+  size_t len = strlen(utf8_text);
+  if (fwrite(utf8_text, 1, len, f) != len || fflush(f) != 0 || lseek(fileno(f), 0, SEEK_SET) != 0) {
+    fclose(f);
+    return false;
+  }
+  fcntl(fileno(f), F_SETFD, FD_CLOEXEC);
 
   posix_spawn_file_actions_t actions;
   posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_addclose(&actions, pipefd[1]);
-  posix_spawn_file_actions_adddup2(&actions, pipefd[0], STDIN_FILENO);
-  posix_spawn_file_actions_addclose(&actions, pipefd[0]);
+  posix_spawn_file_actions_adddup2(&actions, fileno(f), STDIN_FILENO);
 
   const char *argv[] = {"/usr/bin/xcrun", "simctl", "--set", sim_pool_dir(pool),
                         "pbcopy", sim_pool_udid(pool), NULL};
   pid_t pid = -1;
   int rc = posix_spawnp(&pid, argv[0], &actions, NULL, (char *const *)argv, *_NSGetEnviron());
   posix_spawn_file_actions_destroy(&actions);
-  close(pipefd[0]);
-
-  if (rc != 0 || pid <= 0) {
-    close(pipefd[1]);
-    return false;
-  }
-
-  size_t len = strlen(utf8_text);
-  size_t off = 0;
-  while (off < len) {
-    ssize_t w = write(pipefd[1], utf8_text + off, len - off);
-    if (w < 0) {
-      if (errno == EINTR) continue;
-      break;
-    }
-    off += (size_t)w;
-  }
-  close(pipefd[1]);
+  fclose(f);
+  if (rc != 0 || pid <= 0) return false;
 
   int status = 0;
+  for (int i = 0; i < 1000; i++) {  // 10 s
+    pid_t w = waitpid(pid, &status, WNOHANG);
+    if (w == pid) return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (w < 0 && errno != EINTR) return false;
+    usleep(10000);
+  }
+  kill(pid, SIGKILL);
   while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  return false;
 }
 
 bool sim_input_type(ApksimSimInput *in, const char *utf8_text, char *err_buf, size_t err_cap) {

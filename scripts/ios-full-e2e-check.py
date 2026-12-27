@@ -9,7 +9,7 @@ Exercises real multi-process flows end-to-end using APKSIM_IOS_RUNNER=scripts/io
        verify binary JPEG frames stream over WebSocket and cache reuse on second start
      - Full "With its data" handoff: mutate state + write sentinel file into first iOS session's
        container, trigger WebSocket `handoff` (`export-data` -> `SlotPack.wrapContainer` ->
-       `GET /api/beam/data` -> `SlotPack.unpack` -> `import-data` on target session), and verify
+       `GET /api/beam/data` -> `SlotPack.unpack` -> the target session's data slot), and verify
        both the sentinel file and mutated UI state appear inside the target session's container
   2. Live `Serve --inspect-network` + `StandaloneProxy` HTTP & HTTPS MITM + HAR record & replay E2E:
      - Serve `--inspect-network` spawns StandaloneProxy, passes `--ios-net-proxy` + `--ios-ca-cert`,
@@ -34,6 +34,7 @@ import http.client
 import http.server
 import json
 import os
+import pathlib
 import plistlib
 import re
 import shutil
@@ -527,9 +528,24 @@ def test_serve_beam_and_handoff(tmp, sim_zip, dev_ipa):
         check(st_bs1b == 200 and g1b.get("via") == "cache" and "token" in g1b,
               f"second beam start for DeviceApp.ipa served from cache (via={g1b.get('via')})")
 
+        # The owner is asked about the name the page gives, and told that an Android app runs in the sandbox: an iOS
+        # build, which does not, must not run under an Android app's name.
+        st_as, _, b_as = http_req(gp, "POST", "/beam/start", origin=S, body=dict(start_ipa, name="Harmless.apk"))
+        g_as = json.loads(b_as) if st_as == 200 else {}
+        said, frames = [b_as.decode(errors="replace")], 0
+        if "token" in g_as:
+            ws_as = WsClient(gp, f"/ws?app={g_as['app']}&token={g_as['token']}&codec=jpeg&protocol=3", origin=S)
+            try:
+                ws_as.pump(12, until=lambda: len(ws_as.frames) >= 1 or any(t.startswith("x ") for t in ws_as.texts))
+                said, frames = ws_as.texts, len(ws_as.frames)
+            finally:
+                ws_as.close()
+        check(frames == 0 and any("iOS" in t for t in said),
+              f"an iOS build sent as Harmless.apk is refused ({frames} frames, {said[-1][:160]!r})")
+
         # 1e. "With its data" handoff E2E on SimApp.app.zip:
         #     Start on Serve -> mutate UI + write sentinel file into container -> send `handoff`
-        #     -> beam agent fetches /api/beam/data -> target runner receives `import-data` -> verify!
+        #     -> beam agent fetches /api/beam/data -> target runner starts on it -> verify!
         ws_src = WsClient(sp, f"/ws?app={u2['id']}&codec=jpeg", origin=S)
         handoff_msg = {}
         try:
@@ -631,9 +647,13 @@ def test_serve_beam_and_handoff(tmp, sim_zip, dev_ipa):
                     sp_path = os.path.join(dst_data_dir, "Documents", "handoff_sentinel.txt")
                     got_val = open(sp_path, encoding="utf-8").read() if os.path.isfile(sp_path) else None
                     check(sentinel_found and got_val == "ios-beam-handoff-verified-9911",
-                          f"target iOS container received Documents/handoff_sentinel.txt via import-data (got={got_val!r}, dir={dst_data_dir})")
+                          f"target iOS container received Documents/handoff_sentinel.txt (got={got_val!r}, dir={dst_data_dir})")
                     check("Count: 1" in dst_nodes and "handoff-marker-77" in dst_nodes,
                           f"target iOS session restored mutated UI state from imported container ({dst_nodes[:140]})")
+                    # The runner starts the app in the slot the data was unpacked into: no import under the running app.
+                    log = "".join(p.read_text(errors="replace") for p in pathlib.Path(beam_state).rglob("*.log"))
+                    check("[serve] iOS data: the app started in the slot" in log and "iOS import-data" not in log,
+                          "nothing was imported under the app, which started on its data")
             finally:
                 ws_dst.close()
     finally:
@@ -766,6 +786,7 @@ def start_mock_via_launcher(state_dir, bundle_path, extra_args):
 def test_serve_and_standalone_proxy(tmp, sim_zip):
     print("\n=== 2. Live Serve (--inspect-network) + StandaloneProxy HTTP/HTTPS MITM + HAR Record/Replay E2E ===", flush=True)
     http_srv, http_port, https_srv, https_port, truststore = start_origin_servers(tmp)
+    check(https_port is not None, "openssl made the HTTPS origin's certificate (without it the HTTPS checks below are left out)")
     try:
         # 2A. Serve --inspect-network wires StandaloneProxy into iOS runner, enforces SSRF guard, and routes WS `network` commands
         s_state = os.path.join(tmp, "state-serve-proxy")

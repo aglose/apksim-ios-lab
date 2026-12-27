@@ -32,6 +32,12 @@ SCRIPTS_DIR = os.path.dirname(os.path.realpath(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+# APKSIM_IOS_MOCK_NATIVE=1 answers as the native runners do: these verbs, which only this mock implements, are unknown,
+# and with --ios-backend uikitmac `restart` is an error.
+NATIVE_VERBS = os.environ.get("APKSIM_IOS_MOCK_NATIVE") == "1"
+MOCK_ONLY_VERBS = {"claim", "config", "events", "ui-tree", "ui", "mode", "fontscale", "clock", "a11y",
+                   "autofill", "deps", "netprobe"}
+
 
 # ------------------------------------------------------------------ device presets
 
@@ -95,8 +101,8 @@ def inspect_target(target):
             if info.get("architectures"):
                 meta["architectures"] = list(info["architectures"])
             return meta
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[apksim] mock runner: {target}: {e}; using Info.plist alone", file=sys.stderr, flush=True)
 
     # Minimal stdlib fallback when ios_archive.py is absent or raises.
     plist_bytes = None
@@ -517,8 +523,10 @@ class MockIosRunner:
         # Auth token
         self.auth_token = None
         if args.control_token_file:
-            with open(args.control_token_file, "r", encoding="utf-8") as f:
+            with open(args.control_token_file, "rb") as f:
                 self.auth_token = f.read().strip()
+            if len(self.auth_token) < 16 or len(self.auth_token.split()) != 1:
+                sys.exit(f"[apksim] control token in {args.control_token_file} must be at least 16 characters, with no spaces")
 
         self.lock = threading.RLock()
         self.subscribers = []
@@ -792,17 +800,18 @@ class MockIosRunner:
         return enc_w, enc_h, header_w, header_h
 
     def _send_stream_frame(self, sub, force_still=False):
-        with self.lock:
+        with self.lock, sub.cv:
             enc_w, enc_h, header_w, header_h = self._viewport_dims(sub)
             bg, ac = self._colors()
             ver = self.frame_version
             codec = sub.codec
             want_key = sub.want_key
-            sub.want_key = False
-            sub.needs_frame = False
             sub.last_version = ver
             if force_still:
                 sub.still_sent_version = ver
+            else:
+                sub.want_key = False
+                sub.needs_frame = False
 
         t0 = time.monotonic_ns()
         if force_still:
@@ -962,6 +971,8 @@ class MockIosRunner:
             return "ok"
         parts = stripped.split()
         verb = parts[0]
+        if NATIVE_VERBS and verb in MOCK_ONLY_VERBS:
+            return f"unknown command: {verb}"
 
         with self.lock:
             # Write-lease management
@@ -1017,7 +1028,8 @@ class MockIosRunner:
                     f"locale={self.locale} fontScale={self.fontscale} orientation={self.orientation}"
                 )
             if verb == "activity":
-                return f"{self.bundle_id}.{self.screen}"
+                # The native runners name the top view controller's class.
+                return self.screen if NATIVE_VERBS else f"{self.bundle_id}.{self.screen}"
             if verb == "redraw":
                 self._bump_frame("redraw")
                 return "ok"
@@ -1026,6 +1038,9 @@ class MockIosRunner:
                     return "settled (app in background)"
                 return "settled"
             if verb == "restart":
+                if NATIVE_VERBS and self.backend == "uikitmac":
+                    return ("error: uikitmac cannot relaunch the app and keep its connections: quit, then launch it "
+                            "again on the same data slot")
                 self.screen = "MainViewController"
                 self.backgrounded = False
                 self.locked = False
@@ -1128,9 +1143,9 @@ class MockIosRunner:
 
             # Screenshots & UI hierarchy
             if verb == "shot":
-                rest = parts[1:]
-                if rest and rest[0] == "--display":
-                    rest = rest[1:]
+                rest = stripped.split(None, 1)[1:]
+                if rest and parts[1] == "--display":
+                    rest = rest[0].split(None, 1)[1:]
                 if not rest:
                     return "error: usage: shot [--display] FILE.png"
                 out_path = rest[0]
@@ -1447,7 +1462,7 @@ class MockIosRunner:
                     if re.match(r"^\s*\S+\s+\S+\s+HTTP/\d.*", raw):
                         return
                     if self.auth_token is not None:
-                        if raw.startswith("auth ") and hmac.compare_digest(raw[5:].strip(), self.auth_token):
+                        if raw.startswith("auth ") and hmac.compare_digest(raw[5:].strip().encode("utf-8"), self.auth_token):
                             sock.sendall(b"ok\n")
                             continue
                         sock.sendall(
@@ -1592,6 +1607,7 @@ def build_parser():
     ap.add_argument("--locale", default="")
     ap.add_argument("--timezone", default="")
     ap.add_argument("--location", default="")
+    ap.add_argument("--audio", choices=("on", "mute", "off"), default="off")
     ap.add_argument("--max-fps", type=int, default=60)
     ap.add_argument("--permissions", default="")
     ap.add_argument("--biometrics", default="")

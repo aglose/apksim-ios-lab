@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Screenshot (golden) tests for an APK: every screen in every combination of a device matrix, against goldens.
+"""Screenshot (golden) tests for an APK or Linux iOS app: every screen in every combination of a device matrix, against goldens.
 
-Usage: snapshot.py SPEC.json [--apk APK] [--update] [-j N] [--out DIR] [--screens a,b] [--goldens DIR]
+Usage: snapshot.py SPEC.json [--apk APK | --ipa IPA] [--update] [-j N] [--out DIR] [--screens a,b] [--goldens DIR]
                    [-- APKSIM_OPTION...]
 
 SPEC.json names the screens (a deep link and/or control commands each), the matrix (device, appearance, locale,
@@ -62,7 +62,13 @@ def parse_args(argv):
                 opts["jobs"] = 0
             if opts["jobs"] < 1:
                 fail("-j takes a number of instances, 1 or more")
-        elif a in ("--out", "--screens", "--apk", "--goldens"):
+        elif a in ("--apk", "--ipa"):
+            if opts["apk"] is not None:
+                fail("choose one app with --apk or --ipa")
+            opts["apk"] = next(it, None)
+            if not opts["apk"]:
+                fail(f"{a} requires a path")
+        elif a in ("--out", "--screens", "--goldens"):
             opts[a[2:]] = next(it)
         elif a in ("-h", "--help"):
             print(__doc__)
@@ -105,6 +111,10 @@ def expand_matrix(matrix, exclude=()):
     return [c for c in combos if not any(matches(c, e) for e in exclude)]
 
 
+def is_ios(path):
+    return path.rstrip("/").lower().endswith((".ipa", ".app", ".app.zip"))
+
+
 def load_spec(opts):
     path = os.path.abspath(opts["spec"])
     try:
@@ -113,10 +123,15 @@ def load_spec(opts):
     except (OSError, ValueError) as e:
         fail(f"cannot read {path}: {e}")
     here = os.path.dirname(path)
-    apk = opts["apk"] or (spec.get("apk") and os.path.join(here, spec["apk"]))
+    if "apk" in spec and "ipa" in spec:
+        fail("choose one app with 'apk' or 'ipa'")
+    app = spec.get("apk") or spec.get("ipa")
+    apk = opts["apk"] or (app and os.path.join(here, app))
     goldens = opts["goldens"] or (spec.get("goldens") and os.path.join(here, spec["goldens"]))
-    if not apk or not os.path.isfile(apk):
-        fail(f"no APK: {apk!r} (spec 'apk' or --apk)")
+    if not apk or not (os.path.isfile(apk) or (apk.rstrip("/").lower().endswith(".app") and os.path.isdir(apk))):
+        fail(f"no app: {apk!r} (spec 'apk' or 'ipa', --apk or --ipa)")
+    if is_ios(apk) and spec.get("clock"):
+        fail("an iOS snapshot cannot freeze the system clock")
     if not goldens:
         fail("no golden folder (spec 'goldens' or --goldens)")
     combos = expand_matrix(spec.get("matrix", {}), spec.get("exclude", []))
@@ -176,12 +191,13 @@ class Worker:
             launcher = shutil.which("apksim") or launcher
         spec = self.ctx["spec"]
         # ctx "snapshot"/"fresh" False: scripts/crawl.py starts instances that draw as an ordinary run and keep their data slot.
-        anim_zero = "--anim-scale" not in self.ctx["apksim"]
-        cmd = [launcher, "--headless", *(["--snapshot"] if self.ctx.get("snapshot", True) else []),
+        ios = is_ios(self.ctx["apk"])
+        anim_zero = not ios and "--anim-scale" not in self.ctx["apksim"]
+        cmd = [launcher, "--headless", *(["--snapshot"] if not ios and self.ctx.get("snapshot", True) else []),
                *(["--fresh"] if self.ctx.get("fresh", True) else []), "--control", "auto",
                *(["--anim-scale", "0"] if anim_zero else []),
                "--timezone", spec.get("timezone", "UTC")]
-        if spec.get("clock"):
+        if not ios and spec.get("clock"):
             cmd += ["--clock", spec["clock"]]
         # own_options: an instance's own (crawl.py's --keep-data gives each its own copy of the prepared data slot).
         cmd += ["--device", self.combos[0]["device"], *self.ctx["apksim"], *getattr(self, "own_options", ()), self.ctx["apk"]]
@@ -228,7 +244,7 @@ class Worker:
             code = self.proc.poll()
             raise Closed(f"instance {self.i} " + (f"exited with status {code}" if code is not None else "did not answer")
                          + f" (see {self.log})")
-        if not anim_zero:
+        if not ios and not anim_zero:
             self.expect("animscale 0")
         # Wait for the launch screen's first frame (a cold start can take seconds), but not for it to settle: it may
         # animate for ever while every screen asked for is static. Each capture restarts and settles its own screen.
@@ -310,6 +326,8 @@ class Worker:
             self.expect("restart" + (f" {screen['open']}" if screen.get("open") else ""))
             # A settle after the restart and after each step, unless the screen's next step is its own settle (with a
             # longer limit, say), which then replaces it.
+            if is_ios(ctx["apk"]):
+                self.expect("animscale 0")  # restart replaces the process
             steps = screen.get("steps", [])
             explicit = [x.split()[0] == "settle" for x in steps] + [False]
             settled = None

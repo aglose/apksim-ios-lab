@@ -104,6 +104,10 @@ def parse_nodes(raw):
                 inside[0]["click"], inside[0]["tap"], inside[0]["box"] = True, ((l + r) // 2, (t + b) // 2), n["b"]
                 inside[0]["field"] = inside[0]["field"] or n["field"]
                 drop.add(i)
+        elif n["click"]:  # a UIButton and the label it draws: one thing to tap
+            l, t, r, b = n["b"]
+            drop.update(j for j, c in enumerate(out) if j != i and not (c["click"] or c["field"]) and label(c) == label(n) and (
+                c["b"][0] >= l and c["b"][1] >= t and c["b"][2] <= r and c["b"][3] <= b))
     return [n for i, n in enumerate(out) if i not in drop]
 
 
@@ -669,6 +673,8 @@ class Server:
         r = i.cmd(text)
         if r.startswith("error"):
             raise Fail("%s: %s" % (text.split()[0], r))
+        if r.startswith("unknown command:"):  # the iOS runners implement part of Android's commands
+            raise Fail("%s is not supported by instance %s (%s)" % (text.split()[0], i.id, i.apk))
         return r
 
     def resolve(self, i, ref):
@@ -892,7 +898,7 @@ class Server:
             v = a.get("value", "on")
             if v not in (("on", "off") if act == "names" else ("on", "off", "reset")):
                 raise Fail("value: on, off" + ("" if act == "names" else ", reset"))
-            r = json.loads(i.cmd("ui %s %s" % (act, v)))
+            r = json.loads(self.act(i, "ui %s %s" % (act, v)))
             if v == "on" and r.get(act) == "on":
                 # Names reach only what is composed after the switch: compose the screen again.
                 i.cmd("recreate")
@@ -902,7 +908,7 @@ class Server:
         if act == "at":
             if a.get("x") is None or a.get("y") is None:
                 raise Fail("at needs x and y (screen pixels)")
-            r = json.loads(i.cmd("ui at %d %d" % (int(a["x"]), int(a["y"]))))
+            r = json.loads(self.act(i, "ui at %d %d" % (int(a["x"]), int(a["y"]))))
             if not r.get("id"):
                 return "nothing at %d,%d" % (int(a["x"]), int(a["y"]))
             return "%s\npath: %s%s" % (inspect_line(r["node"], 0, None), " > ".join(r["path"]),
@@ -910,16 +916,12 @@ class Server:
         if act == "node":
             if not re.fullmatch(r"[vcw][0-9]+", str(a.get("id", ""))):
                 raise Fail("node needs id (v12 or c345, from the tree)")
-            r = i.cmd("ui node " + a["id"])
-            if r.startswith("error"):
-                raise Fail(r)
+            r = self.act(i, "ui node " + a["id"])
             return json.dumps(json.loads(r), indent=1, ensure_ascii=False)[:16000]
         if act != "tree":
             raise Fail("action: tree, node, at, names, recompositions")
         self.settle(i)
-        r = i.cmd("ui tree")
-        if r.startswith("error"):
-            raise Fail(r)
+        r = self.act(i, "ui tree")
         t = json.loads(r)
         under, depth, q = a.get("under"), a.get("depth"), (a.get("text") or "").lower()
         limit = max(1, min(int(a.get("max_lines", 150)), 600))
@@ -1029,22 +1031,22 @@ class Server:
 
     def t_activity(self, a):
         i = self.get(a)
-        return i.cmd("activity")
+        return self.act(i, "activity")
 
     def t_record(self, a):
         i = self.get(a)
         act = a.get("action", "status")
         if act == "start":
-            return i.cmd("rec on input logcat screen") + "; checkpoint " + i.cmd("rec checkpoint now")
+            return self.act(i, "rec on input logcat screen") + "; checkpoint " + i.cmd("rec checkpoint now")
         if act == "stop":
-            return i.cmd("rec off")
+            return self.act(i, "rec off")
         if act == "status":
-            return i.cmd("rec")
+            return self.act(i, "rec")
         if act == "save":
             name = a.get("name")
             if name is not None and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", name):
                 raise Fail("name: letters, digits, . _ -")
-            r = i.cmd("rec save")
+            r = self.act(i, "rec save")
             m = re.search(r"saving (.+?\.apkrec)(?: \(|$)", r)
             if not m:
                 raise Fail(r)
@@ -1253,7 +1255,7 @@ def main():
             err(rid, -32603, "internal error")
 
 
-INSTRUCTIONS = ("Drives Android (.apk) and iOS (.ipa/.app/.app.zip on macOS) apps. launch an app, then tap/type/key/swipe: each action answers with the "
+INSTRUCTIONS = ("Drives Android (.apk) and iOS (.ipa/.app/.app.zip on macOS, or with APKSIM_IOS_RUNNER on Linux) apps. launch an app, then tap/type/key/swipe: each action answers with the "
                 "nodes that changed (+ added, - removed, ~ changed; e3 refs stay the same while a node is on screen), so "
                 "call nodes or screenshot only when you need the whole screen. record save keeps a .apkrec for replay. "
                 "Use until to wait for a selector, read for matching nodes, and steps for a sequence of inputs. "

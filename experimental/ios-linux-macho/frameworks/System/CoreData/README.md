@@ -1,0 +1,104 @@
+# Core Data for small test stores
+
+The SQLite store holds a revisioned property list. Row changes and history
+commit together. Use a fresh store created by this implementation. Apple SQLite
+stores and compiled mapping models have different formats.
+
+## Several contexts and containers
+
+A save writes the rows of its own objects. If the store moved on since the
+context read it, the save builds them again on the new snapshot, and only an
+object that both changed is a conflict, which the context's merge policy
+settles. Batch operations do the same. A merge refreshes objects with local
+changes too: the changed properties keep their local values, the others take
+those of the store, and the next save is no conflict. Members added to and
+removed from a to-many relationship are applied to the members in the store.
+
+A container opened on a file that another one writes, in this process or
+another, reads the file again before a fetch or save when its revision changed.
+`NSPersistentStoreRemoteChangeNotificationPostOptionKey` posts the notification
+for writers in this process.
+
+Private queues are entered in place by a thread that already waits for them, so
+a parent's block may call `performBlockAndWait:` on a child that saves.
+
+Uniqueness constraints, from a model in code or a compiled one, are checked
+when a root context saves. Without a merge policy the save fails with
+`NSManagedObjectConstraintMergeError`; the policies keep one object and delete
+the other. Rows inserted by one batch update the row that they clash with if the
+context has an object trump policy.
+
+## Several stores
+
+A coordinator can have stores for configurations of its model, as
+`NSPersistentStoreDescription.configuration` names them. A new object goes to
+the first store whose configuration has its entity, or to the one it was
+assigned to; fetches read all stores, or the `affectedStores` of the request.
+Each store is written on its own, so a save that fails in the second one leaves
+the first one saved. A batch request changes the first store that has the
+entity, and a history request reads the first store with a history; both report
+a gap when there is a choice.
+
+## History and snapshots
+
+Enable `NSPersistentHistoryTrackingKey` before opening the store. Root saves
+and batch operations record changed object IDs, updated field names, author,
+context, timestamp and process metadata. Empty saves add no transaction.
+[History requests](https://developer.apple.com/documentation/coredata/nspersistenthistorychangerequest)
+can read after a date, token or transaction, or prune entries strictly before
+one. Tokens support secure coding and carry the store identity. A transaction's
+object ID notification can be passed to the context merge API. A change fetched
+on its own carries transaction metadata without the sibling changes.
+
+The implementation does not watch other processes, emit remote notifications or preserve deleted values as tombstones.
+A disabled store rejects history requests.
+
+If automatic migration removes an empty entity, its old object IDs still carry
+the entity name. Updates retain the names of removed fields. These historical
+descriptions contain no inferred types and do not appear in the new model.
+History grows with saves and is read and rewritten with the snapshot. Prune
+it when the consumer no longer needs it.
+
+[Query generations](https://developer.apple.com/documentation/coredata/nsquerygenerationtoken)
+pin a root context to an in-process snapshot. A batch writes to the store
+while the context keeps reading its pinned snapshot. Reset, merge and a
+successful save (even with no edits) advance the pin. A save checks edited
+objects against their committed values and preserves unrelated writes.
+Refresh previously registered objects separately when repinning.
+
+## Properties and migration
+
+Fetched properties execute on each read with `FETCH_SOURCE` and
+`FETCHED_PROPERTY` substitutions. Dictionary fetches evaluate named row
+expressions or aggregate the selected rows with sum, count, average, minimum
+or maximum. Offset and limit apply before aggregation. Mixed aggregate and
+row projections fail, except with `propertiesToGroupBy`, which gives a row for
+each group and takes a `havingPredicate`.
+
+Validation rules of a model in code run before a save. Those in a compiled
+model are read where they are plain predicates; others report a gap.
+Entities inherit properties, constraints and rules from their superentity, and
+a fetch includes subentities unless asked not to. Transformable attributes use
+their value transformer, by default the secure keyed archive.
+
+[Explicit migration](https://developer.apple.com/documentation/coredata/nsmigrationmanager)
+uses an inferred mapping, an existing source and a new destination SQLite URL.
+Compatible field renames, defaults and optional fields use the same conversion
+as automatic migration. The copy starts with a fresh identity and history.
+Custom mapping and entity policy callbacks report an error and a gap.
+The manager consumes a [cancellation error](https://developer.apple.com/documentation/coredata/nsmigrationmanager/cancelmigrationwitherror%28_%3A%29)
+once. This implementation permits retrying with the same manager after
+cancellation. A macOS probe returned a failure without an error on retry,
+so use a fresh manager for portable code.
+
+## Checks
+
+Run `python3 build.py frameworks CheckCoreData` followed by
+`python3 tests/run.py CheckCoreData` inside the lab container. The fixture
+reopens its store in a separate process and checks history filtering, token
+coding, pruning, pinned reads across batches, save conflicts, saves of several
+contexts and coordinators, constraints, validation, inheritance, nested queue
+calls, 10,000 inserts, results controller snapshots and differences, fetched
+properties, aggregate projections, history after entity removal, migration
+cancellation and retry, and the existing context and batch behavior. The CheckLedger variants
+exercise Swift callers.

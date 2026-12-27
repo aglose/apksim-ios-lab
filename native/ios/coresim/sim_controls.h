@@ -61,6 +61,9 @@ void sim_controls_on_stream_active(void *ctx, bool active);
 // Returns the exit reason string from `quit [WHY...]` (or "quit command").
 const char *sim_controls_exit_reason(const ApksimSimControls *ctrl);
 
+// Stops the `logcat` subprocess, also while a command is running.
+void sim_controls_stop_logcat(ApksimSimControls *ctrl);
+
 void sim_controls_destroy(ApksimSimControls *ctrl);
 
 #ifdef __cplusplus
