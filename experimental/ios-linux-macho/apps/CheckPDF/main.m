@@ -504,7 +504,8 @@ static CGContextRef hostile(const char *name, NSString *resources, NSString *con
   CGPDFDocumentRef d = hostile_file(resources, contents, objects);
   CGContextRef c = drawn(CGPDFDocumentGetPage(d, 1), 100, 100, 1);
   double took = CFAbsoluteTimeGetCurrent() - before;
-  CHECK(took < 8, name, "took %g s", took);
+  // Without an end to it each would take hours. Twelve seconds is what an emulated processor needs for the longest.
+  CHECK(took < 40, name, "took %g s", took);
   CGPDFDocumentRelease(d);
   return c;
 }
