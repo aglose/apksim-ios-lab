@@ -161,12 +161,12 @@ typedef NS_ENUM(NSInteger, XCTAttachmentLifetime) { XCTAttachmentLifetimeDeleteO
 
 FOUNDATION_EXPORT int ApxRunXCTests(const char *_Nullable only_filter, const char *_Nullable skip_filter, const char *_Nullable junit_path);
 FOUNDATION_EXPORT XCTestCase *_Nullable _XCTCurrentTestCase(void);
-FOUNDATION_EXPORT void _XCTFailureHandler(XCTestCase *_Nullable test, BOOL expected, NSString *file, NSUInteger line,
-                                         NSString *condition, NSString *_Nullable format, ...);
+FOUNDATION_EXPORT void ApxXCTFailureHandler(XCTestCase *_Nullable test, BOOL expected, NSString *file, NSUInteger line,
+                                            NSString *condition, NSString *_Nullable format, ...);
 FOUNDATION_EXPORT void ApxXCTFail(NSString *message, NSString *file, NSUInteger line);
 FOUNDATION_EXPORT void _XCTSkip(NSString *_Nullable format, ...) __attribute__((noreturn));
 
-#define APX_XCT_FAIL(what, ...) _XCTFailureHandler(_XCTCurrentTestCase(), YES, @__FILE__, __LINE__, what, ##__VA_ARGS__, nil)
+#define APX_XCT_FAIL(what, ...) ApxXCTFailureHandler(_XCTCurrentTestCase(), YES, @__FILE__, __LINE__, what, ##__VA_ARGS__, nil)
 #define APX_XCT_CHECK(ok, what, ...) do { if (!(ok)) APX_XCT_FAIL(what, ##__VA_ARGS__); } while (0)
 #define XCTFail(...) APX_XCT_FAIL(@"failed", ##__VA_ARGS__)
 #define XCTAssert(e, ...) APX_XCT_CHECK((e), @"XCTAssert failed: " #e, ##__VA_ARGS__)

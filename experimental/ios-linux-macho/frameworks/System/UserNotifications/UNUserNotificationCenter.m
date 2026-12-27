@@ -418,19 +418,21 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   if (!text || !(options & (UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionAlert))) return;
   if ([self _apxStatus] == UNAuthorizationStatusProvisional) return;  // those go to the list only
   ApxBannerShow(n, category,
-                ^(NSString *action, NSString *reply) { [self _apxChose:action of:n category:category text:reply]; });
+                ^(NSString *action, NSString *reply, UNNotificationActionOptions actionOptions) {
+                  [self _apxChose:action of:n category:category text:reply options:actionOptions];
+                });
 }
 - (void)_apxChose:(NSString *)action
                of:(UNNotification *)n
          category:(UNNotificationCategory *)category
-             text:(NSString *)text {
+             text:(NSString *)text
+          options:(UNNotificationActionOptions)options {
   os_unfair_lock_lock(&gLock);
   [self _apxRemoveDelivered:@[ n.request.identifier ]];
   [self _apxSave];
   os_unfair_lock_unlock(&gLock);
-  BOOL opens = [action isEqualToString:UNNotificationDefaultActionIdentifier];
-  for (UNNotificationAction *a in category.actions)
-    if ([a.identifier isEqualToString:action]) opens = (a.options & UNNotificationActionOptionForeground) != 0;
+  BOOL opens = [action isEqualToString:UNNotificationDefaultActionIdentifier] ||
+               (options & UNNotificationActionOptionForeground) != 0;
   void (^tell)(void) = ^{
     id<UNUserNotificationCenterDelegate> d = self.delegate;
     if (!d && ApxTellLocalNotification(n.request, action, text)) return;

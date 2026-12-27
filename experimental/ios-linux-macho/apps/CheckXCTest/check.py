@@ -27,9 +27,10 @@ def check(app):
             test.close()
 
     root, cases, log = run(1)
-    app.expect([int(root.get(k)) for k in ("tests", "failures", "errors", "skipped")] == [12, 5, 1, 2], log)
+    app.expect([int(root.get(k)) for k in ("tests", "failures", "errors", "skipped")] == [13, 5, 2, 2], log)
     app.expect("cleanup after stop" in log and "should never execute" not in log, log)
-    app.expect("Executed 12 tests" in log and "1 unexpected" in log, log)
+    app.expect("Executed 13 tests" in log and "2 unexpected" in log, log)
+    app.expect(cases["SwiftFailureTests", "testAsyncThrows"].find("error") is not None, log)
     app.expect(cases["ObjCTests", "testSkip"].find("skipped").get("message") == "skipped <&>", log)
     app.expect(cases["SwiftTests", "testSkip"].find("skipped") is not None, log)
     app.expect(cases["FailureTests", "testException"].find("error") is not None, log)

@@ -12,7 +12,7 @@ XCTestCase *_XCTCurrentTestCase(void) {
   XCTest *test = activeRun().test;
   return [test isKindOfClass:XCTestCase.class] ? (XCTestCase *)test : nil;
 }
-void _XCTFailureHandler(XCTestCase *test, BOOL expected, NSString *file, NSUInteger line, NSString *condition, NSString *format, ...) {
+void ApxXCTFailureHandler(XCTestCase *test, BOOL expected, NSString *file, NSUInteger line, NSString *condition, NSString *format, ...) {
   if (format.length) {
     va_list args;
     va_start(args, format);
@@ -24,7 +24,7 @@ void _XCTFailureHandler(XCTestCase *test, BOOL expected, NSString *file, NSUInte
   else [activeRun() recordFailureWithDescription:condition inFile:file atLine:line expected:expected];
 }
 void ApxXCTFail(NSString *message, NSString *file, NSUInteger line) {
-  _XCTFailureHandler(_XCTCurrentTestCase(), YES, file, line, message, nil);
+  ApxXCTFailureHandler(_XCTCurrentTestCase(), YES, file, line, message, nil);
 }
 void _XCTSkip(NSString *format, ...) {
   va_list args;
@@ -197,15 +197,23 @@ static void thrown(XCTestRun *run, NSError *error) {
   } else if ([NSStringFromSelector(sel) hasSuffix:asyncSuffix]) {
     XCTestExpectation *done = [[XCTestExpectation alloc] initWithDescription:self.name];
     IMP imp = [self methodForSelector:sel];
-    // ObjC encodes both Swift completion blocks as @?. Use the Swift thunk when its symbol
-    // survives linking. Never read an argument from a completion with an unknown signature.
+    // ObjC encodes both Swift completion blocks as @?. Require a recognized Swift thunk symbol
+    // so stripped binaries fail cleanly instead of silently ignoring a thrown error.
     char symbol[1024];
     apx_symbolize((const void *)imp, symbol, sizeof symbol);
     __block NSError *error = nil;
     if (strstr(symbol, "YaKFTo + 0")) {
       ((void (*)(id, SEL, void (^)(NSError *)))imp)(self, sel, ^(NSError *value) { error = value; [done fulfill]; });
-    } else {
+    } else if (strstr(symbol, "YaFTo + 0")) {
       ((void (*)(id, SEL, void (^)(void)))imp)(self, sel, ^{ [done fulfill]; });
+    } else {
+      XCTSourceCodeLocation *loc = [[XCTSourceCodeLocation alloc] initWithFilePath:@"" lineNumber:0];
+      XCTSourceCodeContext *ctx = [[XCTSourceCodeContext alloc] initWithLocation:loc];
+      XCTIssue *issue = [[XCTIssue alloc] initWithType:XCTIssueTypeSystem
+                                    compactDescription:@"Cannot determine async test completion signature (missing Swift thunk symbol)"
+                                   detailedDescription:nil sourceCodeContext:ctx associatedError:nil attachments:@[]];
+      [self.testRun recordIssue:issue];
+      return;
     }
     [self waitForExpectations:@[done] timeout:60];
     if (error) thrown(self.testRun, error);

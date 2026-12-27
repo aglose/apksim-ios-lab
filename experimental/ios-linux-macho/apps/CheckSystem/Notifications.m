@@ -162,7 +162,7 @@ static NSDateComponents *components(NSInteger year, NSInteger hour) {
   [self say:typed ? F(@"%@ %@", r.actionIdentifier, text) : r.actionIdentifier];
   if ([r.actionIdentifier isEqual:@"STAY"]) {
     self.extensionContext.notificationActions =
-        @[ [UNNotificationAction actionWithIdentifier:@"LATER" title:@"Later" options:0] ];
+        @[ [UNNotificationAction actionWithIdentifier:@"LATER" title:@"Later" options:UNNotificationActionOptionForeground] ];
     done(UNNotificationContentExtensionResponseOptionDoNotDismiss);
   } else if ([r.actionIdentifier isEqual:@"LATER"]) {
     dispatch_async(dispatch_get_global_queue(0, 0), ^{  // from any thread, and only the first time counts

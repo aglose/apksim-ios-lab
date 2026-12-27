@@ -18,7 +18,7 @@ static const double kStay = 5;
  @package
   UNNotification *_notification;
   UNNotificationCategory *_category;
-  void (^_chosen)(NSString *, NSString *);
+  void (^_chosen)(NSString *, NSString *, UNNotificationActionOptions);
   UIView *_panel;
   UITextField *_field;
   UNTextInputNotificationAction *_reply;
@@ -173,7 +173,7 @@ static double panel_top(void) {
   gWindow.frame = CGRectMake((screen.width - s.width) / 2, panel_top(), s.width, s.height);
 }
 - (void)_apxTapped {
-  if (!_reply) [self _apxChoose:UNNotificationDefaultActionIdentifier text:nil];
+  if (!_reply) [self _apxChoose:UNNotificationDefaultActionIdentifier text:nil options:UNNotificationActionOptionForeground];
 }
 - (void)_apxSwiped { ApxBannerWithdraw(nil); }
 - (void)_apxHeld:(UIGestureRecognizer *)g {
@@ -194,7 +194,7 @@ static double panel_top(void) {
 - (void)_apxAction:(UIButton *)b {
   UNNotificationAction *a = _buttons[b.tag];
   if (![a isKindOfClass:[UNTextInputNotificationAction class]]) {
-    [self _apxChoose:a.identifier text:nil];
+    [self _apxChoose:a.identifier text:nil options:a.options];
     return;
   }
   _reply = (UNTextInputNotificationAction *)a;
@@ -203,14 +203,15 @@ static double panel_top(void) {
   [gWindow makeKeyWindow];
   [_field becomeFirstResponder];
 }
-- (void)_apxSend { [self _apxChoose:_reply.identifier text:_field.text ?: @""]; }
+- (void)_apxSend { [self _apxChoose:_reply.identifier text:_field.text ?: @"" options:_reply.options]; }
 // An extension that answers for its actions decides what becomes of the banner. UNDOCUMENTED: whether a phone asks it about
 // a tap on the notification as well; here that goes to the app, as the documentation speaks of actions of the categories.
-- (void)_apxChoose:(NSString *)action text:(NSString *)text {
-  void (^chosen)(NSString *, NSString *) = _chosen;  // another notification may be shown when the answer comes
+- (void)_apxChoose:(NSString *)action text:(NSString *)text options:(UNNotificationActionOptions)options {
+  void (^chosen)(NSString *, NSString *, UNNotificationActionOptions) = _chosen;  // another notification may be shown when the answer comes
+  UNNotification *forNote = _notification;
   void (^forward)(void) = ^{
     ApxBannerWithdraw(nil);
-    chosen(action, text);
+    chosen(action, text, options);
   };
   UIViewController<UNNotificationContentExtension> *vc = _extension.controller;
   if ([action isEqualToString:UNNotificationDefaultActionIdentifier] ||
@@ -222,7 +223,7 @@ static double panel_top(void) {
   void (^answer)(UNNotificationContentExtensionResponseOption) = ^(UNNotificationContentExtensionResponseOption option) {
     if (answered) return;
     answered = YES;
-    if (gWindow.rootViewController != self) return;  // the user was faster
+    if (gWindow.rootViewController != self || _notification != forNote) return;  // the user or a newer notification was faster
     if (option == UNNotificationContentExtensionResponseOptionDismissAndForwardAction) forward();
     else if (option == UNNotificationContentExtensionResponseOptionDismiss) ApxBannerWithdraw(nil);
     else if (text) [self _apxEndReply];
@@ -288,7 +289,7 @@ static double panel_top(void) {
 }
 - (void)preferredContentSizeDidChangeForChildContentContainer:(id<UIContentContainer>)container { [self _apxRebuild]; }
 - (void)_apxActionsChanged { [self _apxRebuild]; }
-- (void)_apxPerformDefault { [self _apxChoose:UNNotificationDefaultActionIdentifier text:nil]; }
+- (void)_apxPerformDefault { [self _apxChoose:UNNotificationDefaultActionIdentifier text:nil options:UNNotificationActionOptionForeground]; }
 - (void)_apxDismiss { ApxBannerWithdraw(nil); }
 - (void)_apxPlaying:(BOOL)playing {
   if (playing == _playing) return;
@@ -331,7 +332,7 @@ static double panel_top(void) {
 // A second notification for an extension that is on the screen goes to the same controller.
 - (BOOL)_apxTakes:(UNNotification *)notification
          category:(UNNotificationCategory *)category
-           chosen:(void (^)(NSString *, NSString *))chosen {
+           chosen:(void (^)(NSString *, NSString *, UNNotificationActionOptions))chosen {
   // UNDOCUMENTED: what happens to an answer that is being typed. Here the new one takes the place of the banner.
   if (!_extension || _reply || ![notification.request.content.categoryIdentifier
                                     isEqualToString:_notification.request.content.categoryIdentifier]) return NO;
@@ -365,7 +366,7 @@ void ApxBannerWithdraw(NSArray<NSString *> *identifiers) {
       }];
 }
 void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category,
-                   void (^chosen)(NSString *, NSString *)) {
+                   void (^chosen)(NSString *, NSString *, UNNotificationActionOptions)) {
   ApxBannerController *before = (ApxBannerController *)gWindow.rootViewController;
   if ([before _apxTakes:notification category:category chosen:chosen]) return;
   [gTimer invalidate];

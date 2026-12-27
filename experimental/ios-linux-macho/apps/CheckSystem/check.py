@@ -147,9 +147,12 @@ def extensions(app):
     app.wait_text("Shut")
     app.expect("card: disappears" not in app.log[at:], "a second notification did not go to the controller that was there")
     app.tap_text("Stay")
+    bg = len(app.log)
+    app.cmd("home")
+    app.wait_for("app resigns", lambda: "app resigns" in app.log[bg:], 5)
     app.tap_text("Later")
     app.wait_text(re.compile("^LATER value"))
-    order(app, at, "card: LATER", "did receive LATER", "card: disappears")
+    order(app, bg, "app resigns", "card: LATER", "app enters", "did receive LATER", "card: disappears")
     app.expect(app.log[at:].count("did receive LATER") == 1, "the second answer counted as well")
 
     # Closed by the extension's answer: nothing for the app.

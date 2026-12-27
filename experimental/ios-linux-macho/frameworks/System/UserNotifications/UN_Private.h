@@ -67,9 +67,9 @@
 + (instancetype)_apxResponseTo:(UNNotification *)notification action:(NSString *)action text:(NSString *)text;
 @end
 
-// The banner at the top of the screen. `chosen` gets the action's identifier (and the text of a text input action).
+// The banner at the top of the screen. `chosen` gets the action's identifier, reply text, and action options.
 void ApxBannerShow(UNNotification *notification, UNNotificationCategory *category,
-                   void (^chosen)(NSString *action, NSString *text));
+                   void (^chosen)(NSString *action, NSString *text, UNNotificationActionOptions options));
 void ApxBannerWithdraw(NSArray<NSString *> *identifiers);  // nil: any
 
 // ---- Notification content extensions (UNContentExtension.m) ----

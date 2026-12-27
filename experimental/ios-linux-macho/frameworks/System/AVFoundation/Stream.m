@@ -792,11 +792,18 @@ static const double SOUND_HOLE = 10;  // seconds: more silence than that is not 
   BOOL turned = _segment && s->_turn != _turn;
   _segment = s;
   _turn = s->_turn;
-  [_loader ahead:[_stream behind:s->_number]];
   _part = nil;
-  if (!part->_sound) return;
+  if (!part->_sound) {
+    if (!part->_soundTrack) [self finish];
+    return;
+  }
   [self decoderFor:part turn:turned];
-  if (!_decoder) return;
+  if (!_decoder) {
+    if (!apx_media_decoder()) apx_gap("AVPlayer: compressed stream sound needs the plugin \"video\" (PLUGINS.md)");
+    [self finish];
+    return;
+  }
+  [_loader ahead:[_stream behind:s->_number]];
   _part = part;
   _next = 0;
   // Where it lies: its first packet as far from the segment's start as from its first picture. A sound that goes on is not moved for the

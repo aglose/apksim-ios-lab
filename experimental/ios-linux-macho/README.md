@@ -419,6 +419,12 @@ The Objective-C checks need no Swift libraries.
   processing or file decoding. CheckAudioMessages targets iOS 27 using the local compiler. Activating or
   deactivating a session sends one typed message per transition on the main queue. That timing is a runner
   choice. There are no system interruptions.
+- **XCTest on Linux** (`ApksimKit-XCTest.dylib` + `overlays/XCTest`): `--xctest [--only FILTER] [--skip FILTER] [--junit FILE.xml]`
+  runs Objective-C and Swift `XCTestCase` suites directly in `apksim-ios-linux`, supporting bundles without `LC_MAIN`,
+  `XCTestExpectation`/`XCTWaiter`, `XCTSkip`, `XCTestObservationCenter`, `@rpath/XCTest.framework/XCTest` normalization,
+  and XML 1.0-safe UTF-8 JUnit output. CheckXCTest covers it.
+- **Background tasks** (`Scene.backgroundTask`): the control command `background refresh|processing|urlsession NAME [SECONDS]`
+  triggers matching SwiftUI scene background tasks and `background result` reports `none|running|done|expired`. CheckUIRest covers it.
 
 ## Work on it
 

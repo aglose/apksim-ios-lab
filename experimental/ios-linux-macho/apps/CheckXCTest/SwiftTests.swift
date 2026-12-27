@@ -42,4 +42,5 @@ final class SwiftTests: XCTestCase {
 final class SwiftFailureTests: XCTestCase {
   func testFailure() { XCTAssertEqual(2, 3, "Swift mismatch") }
   func testUnwrap() throws { _ = try XCTUnwrap(Int("bad")) }
+  func testAsyncThrows() async throws { throw SampleError.example }
 }

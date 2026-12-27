@@ -271,11 +271,10 @@ chosen without a `dropConfiguration` (a copy), and that a listener around anothe
 kept, not asked), previews (a gap), reordering (iOS 27), and what is a Mac's (`alias`, `delete`, formations of previews).
 
 `UIHostingSceneDelegate` (`Bridge/HostingScene.swift`) brings a scene as a delegate of UIKit's: `_ApxSceneDelegate` makes the app's class, runs its `rootScene` in a tree as an app's own, and hands
-the calls on. That works where an app of SwiftUI names the class, by its `UIApplicationDelegateAdaptor` or in Info.plist. An app that UIKit runs needs UIKit to ask `apx_hosting_scene_delegate`
-which class to make, which it does not do yet. The initializers of `UISceneSessionActivationRequest` answer nil for a window that the scene does not have; activating one fails, as there is one scene.
+the calls on. That works both for SwiftUI apps and for UIKit-lifecycle apps via `apx_hosting_scene_delegate` in `UIScene.m`. The initializers of `UISceneSessionActivationRequest` answer nil for a window that the scene does not have; activating one fails, as there is one scene.
 
-Still missing of them: `AssistiveAccess`, `levelOfDetail` (it and its type are WidgetKit's, so they belong into `overlays/WidgetKit` beside `widgetFamily`), the launch scene of documents, and the
-modifiers that other frameworks bring (WebKit's `WebView`, MapKit, StoreKit, Translation, Image Playground).
+Still missing of them: `AssistiveAccess`, the launch scene of documents, and the
+modifiers that other frameworks bring (MapKit, StoreKit, Translation, Image Playground). `LevelOfDetail` and `EnvironmentValues.levelOfDetail` are in `overlays/WidgetKit/Configurations.swift`.
 
 Older: `fileExporter` for `Transferable` items (`Navigation/ItemExport.swift`), `accessibilityChildren` (their elements are in the tree where they stand, unseen, for `nodes` and
 `tap-text`), and `DocumentGroup` for SwiftData models (`App/ModelDocuments.swift` and `overlays/_SwiftData_SwiftUI/Documents.swift`): each document is a store in the format of our
