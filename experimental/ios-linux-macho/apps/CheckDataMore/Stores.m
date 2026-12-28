@@ -439,7 +439,7 @@ void check_photos(void) {
   UIImageWriteToSavedPhotosAlbum(painted(UIColor.greenColor, 30, 30), watcher, @selector(image:didFinishSavingWithError:contextInfo:), &one);
   WAIT(watcher.told == 1);
   NSString *clip = [NSTemporaryDirectory() stringByAppendingPathComponent:@"clip.mp4"];
-  [[[NSData alloc] initWithBase64EncodedString:@(getenv("DATA_CLIP")) options:0] writeToFile:clip atomically:YES];
+  [[[NSData alloc] initWithBase64EncodedString:@(getenv("DATA_CLIP") ?: "") options:0] writeToFile:clip atomically:YES];
   CHECK(UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(clip) && !UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(bad.path));
   UISaveVideoAtPathToSavedPhotosAlbum(clip, watcher, @selector(image:didFinishSavingWithError:contextInfo:), &one);
   WAIT(watcher.told == 2);

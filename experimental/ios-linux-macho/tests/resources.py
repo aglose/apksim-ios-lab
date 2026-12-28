@@ -989,6 +989,11 @@ def main():
             code, text = run("filmcost", t / "bad", exe=t / "plain", what=name)
             cost = [int(x) for x in text.split()] if code == 0 else [0] * 4
             check(name, cost[2:] == [tracks, words] and all(a <= b for a, b in zip(cost, MOST_FILM)), f"{len(file)} bytes cost {text}, at most {MOST_FILM}")
+        (t / "bad").write_bytes(mm.film([mm.overlapping(50000, 300000)], samples=60000))
+        began = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+        code, text = run("samples", t / "bad", exe=t / "plain")
+        spent = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - began
+        check("many parts of overlapping sounds", code == 0 and text.startswith("track 1: 50000 samples") and spent < 5, f"{spent:.1f} s of CPU, {text[:100]}")
         bad = hostile()
         for name, file in bad:
             (t / "bad").write_bytes(file)

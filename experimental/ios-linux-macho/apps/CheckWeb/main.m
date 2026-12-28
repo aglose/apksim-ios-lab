@@ -272,6 +272,8 @@ static void check_site(void) {
   [w.view loadRequest:r];
   CHECK([w waitFor:@"finish"]);
   SAME([w run:@"JSON.parse(document.querySelector('pre').textContent).body.length"], @(20 << 20));
+  for (int i = 0; i < 3; i++)  // and what the page itself sends, more than once
+    SAME([w call:@"return JSON.parse(new DOMParser().parseFromString(await (await fetch('/seen', {method: 'POST', body: 'm'.repeat(20 << 20)})).text(), 'text/html').querySelector('pre').textContent).body.length" with:@{}], @(20 << 20));
   [w html:[NSString stringWithFormat:@"<title>long</title><p id=a>%@</p><p id=b>end</p>", much]];
   SAME([w run:@"[document.title, a.textContent.length, b.textContent].join()"], @"long,20971520,end");
   [w html:@"<title>short</title>"];

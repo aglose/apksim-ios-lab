@@ -148,6 +148,7 @@ static NSArray<NSDictionary *> *imported(const char *name, NSString *password, O
 }
 id identity_named(const char *name) { return imported(name, @"secret", errSecSuccess).firstObject[S(kSecImportItemIdentity)]; }
 void check_identities(void) {
+  if (!getenv("P12_NEW")) return;  // its test makes the files; a run without it (tests/monkey.py) has none to damage
   NSArray *new = imported("P12_NEW", @"secret", errSecSuccess), *old = imported("P12_OLD", @"secret", errSecSuccess);
   INT(new.count, 1);
   id identity = new[0][S(kSecImportItemIdentity)];

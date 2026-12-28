@@ -327,7 +327,7 @@ size_t apx_pvrtc_size(int width, int height, int two) {
   int bw = two ? 8 : 4, wide = width / bw, high = height / 4;
   return (size_t)(wide < 2 ? 2 : wide) * (size_t)(high < 2 ? 2 : high) * 8;
 }
-void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, uint8_t *rgba, size_t stride) {
+void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, int opaque, uint8_t *rgba, size_t stride) {
   if (!apx_pvrtc_size(width, height, two)) return;
   int bw = two ? 8 : 4;
   Words p = {data, width / bw < 2 ? 2 : width / bw, height / 4 < 2 ? 2 : height / 4, bw};
@@ -349,6 +349,7 @@ void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, uint8
         to[k] = (uint8_t)((v[0] * (8 - w) + v[1] * w) / 8);
       }
       if (clear) to[3] = 0;
+      if (opaque) to[3] = 255;
     }
   }
 }

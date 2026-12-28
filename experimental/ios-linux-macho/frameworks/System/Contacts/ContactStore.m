@@ -48,10 +48,7 @@ static NSDictionary<NSString *, NSDictionary *> *groups(void) {
   os_unfair_lock_unlock(&gLock);
   return all;
 }
-NSSet<NSString *> *ApxContactMembers(NSString *group) {
-  NSDictionary *g = group ? groups()[group] : nil;
-  return g ? [NSSet setWithArray:g[@"members"]] : nil;
-}
+NSDictionary<NSString *, NSDictionary *> *ApxContactGroups(void) { return groups(); }
 
 static BOOL refuse(NSError **error, CNErrorCode code, NSString *why, NSArray *records) {
   NSMutableDictionary *info = [NSMutableDictionary dictionaryWithObject:why forKey:NSLocalizedDescriptionKey];
@@ -330,8 +327,13 @@ static void without(NSMutableDictionary<NSString *, NSDictionary *> *all, NSStri
       }
       [kept addObject:d];
     }
-  if (!code && (!ApxStoreWrite(@"contacts", kept) || (![groupsNow isEqual:gGroups] && !ApxStoreWrite(@"contact-groups", groupsNow))))
-    code = CNErrorCodeDataAccessError, why = @"The contacts could not be saved.";
+  if (!code) {  // two files, but all of a request is saved or nothing
+    BOOL two = ![groupsNow isEqual:gGroups];
+    id before = two ? ApxStoreRead(@"contacts") : nil;
+    BOOL saved = ApxStoreWrite(@"contacts", kept);
+    if (saved && two && !ApxStoreWrite(@"contact-groups", groupsNow)) ApxStoreWrite(@"contacts", before), saved = NO;
+    if (!saved) code = CNErrorCodeDataAccessError, why = @"The contacts could not be saved.";
+  }
   if (!code) gAll = all, gGroups = groupsNow;
   os_unfair_lock_unlock(&gLock);
   if (code) return refuse(error, code, why, @[ who ]);

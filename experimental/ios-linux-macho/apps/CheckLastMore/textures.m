@@ -34,6 +34,11 @@ static void looks(const uint8_t *p, const char *what) {  // 8 x 4: a ramp beside
   for (int x = 0; x < 4; x++) PIXEL(((Px){p[4 * x], p[4 * x + 1], p[4 * x + 2], p[4 * x + 3]}), STEPS[x], STEPS[x], STEPS[x], 255 - STEPS[x], x == 1 || x == 2 ? 1 : 0, what);
   PIXEL(((Px){p[20], p[21], p[22], p[23]}), 10, 200, 30, 128, 0, what);
 }
+// All of a red that is clear, which a format without alpha does not know.
+static void clear_words(uint8_t to[32]) {
+  const uint32_t word[2] = {0, 0x0F000F00};
+  for (int k = 0; k < 4; k++) memcpy(to + 8 * k, word, 8);
+}
 static void mixed(const uint8_t *p, const char *what) {  // the first row of 8 x 8
   for (int x = 0; x < 4; x++) { int w = (int[]){0, 3, 5, 8}[x]; PIXEL(((Px){p[4 * x], p[4 * x + 1], p[4 * x + 2], p[4 * x + 3]}), 255 * (8 - w) / 8, 0, 255 * w / 8, 255, 0, what); }
   PIXEL(((Px){p[20], p[21], p[22], p[23]}), 255, 0, 0, 255, 0, what);
@@ -87,6 +92,14 @@ static void metal(void) {
   t = [device newTextureWithDescriptor:d];
   for (NSUInteger l = 0; l < 4; l++) [t replaceRegion:MTLRegionMake2D(0, 0, 8 >> l, 8 >> l) mipmapLevel:l withBytes:some bytesPerRow:0];
   mixed(read(t, 8, 8), "Metal: PVRTC");
+  clear_words(some);
+  for (int rgb = 0; rgb < 2; rgb++) {
+    d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:rgb ? MTLPixelFormatPVRTC_RGB_4BPP : MTLPixelFormatPVRTC_RGBA_4BPP width:8 height:8 mipmapped:NO];
+    t = [device newTextureWithDescriptor:d];
+    [t replaceRegion:MTLRegionMake2D(0, 0, 8, 8) mipmapLevel:0 withBytes:some bytesPerRow:0];
+    p = read(t, 8, 8);
+    PIXEL(((Px){p[0], p[1], p[2], p[3]}), 255, 0, 0, rgb ? 255 : 0, 0, rgb ? "Metal: PVRTC without alpha" : "Metal: PVRTC with alpha");
+  }
 }
 
 static void opengl(void) {
@@ -132,6 +145,14 @@ static void opengl(void) {
   glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG, 8, 8, 0, 32, some);
   read(t[2], 8);
   mixed(out, "OpenGL ES: PVRTC");
+  uint8_t red[32];
+  clear_words(red);
+  static const GLenum kinds[] = {GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG, GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG};
+  for (int rgb = 0; rgb < 2; rgb++) {
+    glCompressedTexImage2D(GL_TEXTURE_2D, 0, kinds[rgb], 8, 8, 0, 32, red);
+    read(t[2], 8);
+    PIXEL(((Px){out[0], out[1], out[2], out[3]}), 255, 0, 0, rgb ? 255 : 0, 0, rgb ? "OpenGL ES: PVRTC without alpha" : "OpenGL ES: PVRTC with alpha");
+  }
   GLenum e = glGetError();
   CHECK(!e, "no error", "%x", e);
   glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG, 8, 8, 0, 31, some);

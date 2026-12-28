@@ -248,10 +248,12 @@ static int edited(ApxSamples **all, const ApxMediaTrack *t, uint32_t scale) {
   if (!out) return ApxMediaNoMemory;
   out->whole = s->whole;
   out->reorder = s->reorder;
+  out->edited = 1;
   uint32_t room = 0;
   uint64_t film = 0;  // where the part begins, in the film's timescale
   int64_t begin = 0;
   int started = 0, full = 0;
+  uint64_t looked = 0;  // at samples: of overlapping ones a part may leave out all, and be there again and again
   for (size_t i = 0; i < n && !full; i++) {
     const uint8_t *e = t->edits + 8 + i * one;
     uint64_t length = wide ? be64(e) : be32(e), from = wide ? be64(e + 8) : be32(e + 4);
@@ -267,6 +269,10 @@ static int edited(ApxSamples **all, const ApxMediaTrack *t, uint32_t scale) {
     int stands = !be32(e + (wide ? 16 : 8));
     if (stands) high = low + 1;
     if (high <= low) continue;
+    if ((looked += high - low) > 2 * MOST_KEPT) {
+      out->whole = 0;
+      break;
+    }
     if (t->kind == 'soun') {
       for (uint32_t r = low; r < high; r++) {
         ApxSample x = s->sample[s->shown[r]];

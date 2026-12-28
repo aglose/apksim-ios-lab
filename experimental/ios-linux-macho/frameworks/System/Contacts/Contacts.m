@@ -358,11 +358,13 @@ static NSString *digitsOf(NSString *s) {
 }
 // UNDOCUMENTED: not those of its subgroups.
 + (NSPredicate *)predicateForContactsInGroupWithIdentifier:(NSString *)identifier {
-  __block NSSet *members = nil;
-  __block BOOL asked = NO;
+  NSMutableDictionary *known = [NSMutableDictionary dictionary];  // the members, and the groups that they were read from
   return matching(^BOOL(CNContact *c) {
-    if (!asked) asked = YES, members = ApxContactMembers(identifier);  // a predicate is for one search
-    return [members containsObject:c.identifier];
+    NSDictionary *now = ApxContactGroups();
+    @synchronized(known) {
+      if (known[@"groups"] != now) known[@"groups"] = now, known[@"members"] = [NSSet setWithArray:identifier ? now[identifier][@"members"] ?: @[] : @[]];
+      return [known[@"members"] containsObject:c.identifier];
+    }
   });
 }
 + (NSComparator)comparatorForNameSortOrder:(CNContactSortOrder)order {

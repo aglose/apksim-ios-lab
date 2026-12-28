@@ -652,6 +652,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
   bool full = false;
   _usedWidth = 0;
   Row row = {0};
+  NSUInteger refused = 0;  // the end of a table's row that is laid out as other text is
   for (NSUInteger start = 0; !full;) {  // paragraphs
     if (start >= _length && start > 0 && !(_lineAfterLastNewline && is_newline(_text[_length - 1]))) break;
     NSUInteger end = start;
@@ -660,7 +661,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
     if (end + 1 < _length && _text[end] == '\r' && _text[end + 1] == '\n') next = end + 2;
     bool sameParagraph = end < _length && _text[end] == 0x2028;
     NSParagraphStyle *style = [self styleAt_:start];
-    ApxTextCells *cells = start >= _length || _spans || _secure || max != NSUIntegerMax ? nil : style._apxCells;
+    ApxTextCells *cells = start >= _length || start < refused || _spans || _secure || max != NSUIntegerMax ? nil : style._apxCells;
     if (cells) {
       NSUInteger rowEnd = start;
       while (rowEnd < _length && (!is_newline(_text[rowEnd]) || _text[rowEnd] == 0x2028)) rowEnd++;
@@ -676,6 +677,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
         start = after;
         continue;
       }
+      refused = rowEnd;
     }
     CGFloat hyphenated = style.hyphenationFactor > 0 ? style.hyphenationFactor : style.usesDefaultHyphenation ? 1 : _hyphenationFactor;
     bool rtlStyle = style.baseWritingDirection == NSWritingDirectionRightToLeft;

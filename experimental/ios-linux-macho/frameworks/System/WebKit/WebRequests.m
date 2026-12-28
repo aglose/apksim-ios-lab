@@ -26,7 +26,9 @@
   __weak APXWebEngine *_engine;
   NSURLSession *_session;
   NSMutableDictionary<NSNumber *, APXWebLoad *> *_loads;  // under self, and what follows too
-  NSMutableDictionary<NSNumber *, NSMutableData *> *_parts;  // of bodies whose requests have not come yet
+  uint64_t _partsOf;  // the request that has not come yet, whose body these are
+  NSMutableData *_parts;
+  BOOL _partsOver;  // there were too many
   NSMutableDictionary<NSNumber *, NSArray *> *_kept;         // view, body
   uint64_t _lastKept;
 }
@@ -34,7 +36,6 @@
   if ((self = [super init])) {
     _engine = engine;
     _loads = [NSMutableDictionary dictionary];
-    _parts = [NSMutableDictionary dictionary];
     _kept = [NSMutableDictionary dictionary];
   }
   return self;
@@ -59,7 +60,7 @@
   @synchronized(self) {
     loads = _loads.allValues;
     [_loads removeAllObjects];
-    [_parts removeAllObjects];
+    _parts = nil;
     [_kept removeAllObjects];
     [_session invalidateAndCancel];
     _session = nil;
@@ -194,11 +195,10 @@ static BOOL has_crlf(NSString *s) {
 - (void)part:(uint64_t)number in:(ApxWebIn)in {
   ApxWebText part = apxweb_text(&in);
   @synchronized(self) {
-    NSUInteger all = part.n;
-    for (NSData *d in _parts.allValues) all += d.length;
-    if (all > APXWEB_UPLOAD) return;  // one body is said at a time, and none is longer: the engine is not in order
-    if (!_parts[@(number)]) _parts[@(number)] = [NSMutableData data];
-    [_parts[@(number)] appendBytes:part.p length:part.n];
+    // The parts of one body come one behind the other. Those of another request are of one that was given up: it does not come any more.
+    if (!_parts || _partsOf != number) _parts = [NSMutableData data], _partsOf = number, _partsOver = NO;
+    if (_partsOver || _parts.length + part.n > APXWEB_UPLOAD) _partsOver = YES, _parts.length = 0;
+    else [_parts appendBytes:part.p length:part.n];
   }
 }
 // The oldest go when there are too many: going back to a page that was made from one fails then.
@@ -228,11 +228,11 @@ static BOOL has_crlf(NSString *s) {
   l->url = APXWebString(&in);
   l->head = [method isEqual:@"HEAD"];
   NSURL *url = [NSURL URLWithString:l->url];
-  BOOL duplicate = NO, full = NO;
+  BOOL duplicate = NO, full = NO, over = NO;
   NSMutableData *parts;
   @synchronized(self) {
-    parts = _parts[@(number)];
-    [_parts removeObjectForKey:@(number)];
+    if (_parts && _partsOf == number) parts = _parts, over = _partsOver;
+    _parts = nil;
     if (_loads[@(number)]) duplicate = YES;
     else if (_loads.count >= 512) full = YES;
     else _loads[@(number)] = l;
@@ -251,6 +251,7 @@ static BOOL has_crlf(NSString *s) {
     if (![@[@"accept-encoding", @"host", @"connection", @"proxy-connection", @"content-length", @"transfer-encoding"] containsObject:name.lowercaseString]) [r addValue:value forHTTPHeaderField:name];
   }
   ApxWebText body = apxweb_text(&in);
+  if (over || parts.length + body.n > APXWEB_UPLOAD) { [self _apxFail:l code:NSURLErrorDataLengthExceedsMaximum text:@"the body is too long"]; return; }
   [parts appendBytes:body.p length:body.n];
   if (parts || body.n) r.HTTPBody = parts ?: [NSData dataWithBytes:body.p length:body.n];
   BOOL own = apxweb_u32(&in) != 0;

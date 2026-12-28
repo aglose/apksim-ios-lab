@@ -34,6 +34,25 @@ static void several(void) {
   SAME([numbers componentsJoinedByString:@" "], @"30 31 32 33 34 35 36 37 38 39 5 6 7 8 9 60");
   INT(r.status, AVAssetReaderStatusCompleted);
   NEAR(CMTimeGetSeconds(film(@"parts.mp4").duration), 1.2, 1e-6);
+  // As it is in the file: what others need to be decoded comes too, says that it is not shown, and all are decoded one after the other.
+  r = reading(@"parts.mp4", AVMediaTypeVideo, nil, kCMTimeRangeInvalid, &o);
+  int seen = 0, unseen = 0, wrong = 0;
+  last = -INFINITY;
+  NSMutableArray *times = [NSMutableArray array];
+  while ((b = [o copyNextSampleBuffer])) {
+    double t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)), d = CMTimeGetSeconds(CMSampleBufferGetDecodeTimeStamp(b));
+    wrong += !(d > last) || d > t + 1e-9;
+    last = d;
+    if ([((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, false)).firstObject[(__bridge id)kCMSampleAttachmentKey_DoNotDisplay] boolValue]) unseen++, wrong += seen && t < 0.2 - 1e-6;
+    else seen++, [times addObject:@(t)];
+    CFRelease(b);
+  }
+  INT(wrong, 0);
+  INT(seen, 16);
+  INT(unseen, 23);
+  [times sortUsingSelector:@selector(compare:)];
+  NEAR([times.firstObject doubleValue], 0.2, 1e-6);
+  NEAR([times.lastObject doubleValue], 1, 1e-6);
   // Sound for 0.3 s, silence for 0.2 s, and sound for 0.25 s.
   r = reading(@"parts.m4a", AVMediaTypeAudio, @{AVFormatIDKey : @(kAudioFormatLinearPCM)}, kCMTimeRangeInvalid, &o);
   double heard = 0, gap = 0;

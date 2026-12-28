@@ -114,9 +114,9 @@ uint8_t *apx_jp2_numbers(const uint8_t *bytes, size_t len, size_t most, int inde
 // Textures (blocks.c) as rows of RGBA8, `stride` bytes apart. ASTC: blocks of bw x bh, `row` bytes from one row of them to the next. 1: some are of the HDR kind,
 // and have the colour of an error.
 int apx_astc_decode(const uint8_t *blocks, size_t row, int bw, int bh, int width, int height, int srgb, uint8_t *rgba, size_t stride);
-// PVRTC with four bits for a pixel, or two. The size of its data, 0 when a side is no power of two.
+// PVRTC with four bits for a pixel, or two; of a format without alpha it is opaque, whatever its words say. The size of its data, 0 when a side is no power of two.
 size_t apx_pvrtc_size(int width, int height, int two);
-void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, uint8_t *rgba, size_t stride);
+void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, int opaque, uint8_t *rgba, size_t stride);
 // The same as apx_image_decode for a PNG of w by h as RGBA that is not premultiplied, so without what multiplying rounds away. 0: failed.
 int apx_png_straight(const uint8_t *bytes, size_t len, uint8_t *rgba, size_t w, size_t h);
 int apx_chinese_compare(const uint16_t *a, int an, const uint16_t *b, int bn);  // by pinyin: -1, 0, 1, or 2 without ICU

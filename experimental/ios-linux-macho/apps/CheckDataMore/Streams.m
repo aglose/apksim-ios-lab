@@ -122,6 +122,7 @@ static NSString *whoami(id identity, const char *server, NSArray<NSString *> *pa
 }
 
 void check_streams(void) {
+  if (!getenv("DATA_SOCKS")) return;  // the servers are its test's
   int port = atoi(getenv("DATA_SOCKS"));
   NSDictionary *plain = @{NSStreamSOCKSProxyHostKey : @"127.0.0.1", NSStreamSOCKSProxyPortKey : @(port)};
   NSMutableDictionary *named = [plain mutableCopy], *four = [plain mutableCopy];

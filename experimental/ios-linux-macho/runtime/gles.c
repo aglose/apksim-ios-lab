@@ -156,16 +156,16 @@ static GLuint sh_glCreateShaderProgramvEXT(GLenum type, GLsizei count, const GLc
 }
 
 // Compressed textures that Mesa has no decoder for: ASTC and PVRTC become RGBA8 (blocks.c).
-typedef struct { int bw, bh; bool srgb, pvrtc, two; } Blocks;
+typedef struct { int bw, bh; bool srgb, pvrtc, two, opaque; } Blocks;
 static bool blocks_of(GLenum in, Blocks *b) {
   static const uint8_t SIZES[14][2] = {{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6}, {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}};
   *b = (Blocks){0};
   if ((in >= 0x93B0 && in <= 0x93BD) || (in >= 0x93D0 && in <= 0x93DD)) {
     b->bw = SIZES[in & 15][0], b->bh = SIZES[in & 15][1], b->srgb = in >= 0x93D0;
   } else if (in >= 0x8C00 && in <= 0x8C03) {  // RGB with 4 and 2 bits, RGBA with 4 and 2
-    b->pvrtc = true, b->two = in & 1;
+    b->pvrtc = true, b->two = in & 1, b->opaque = !(in & 2);
   } else if (in >= 0x8A54 && in <= 0x8A57) {  // GL_EXT_pvrtc_sRGB: RGB with 2 and 4 bits, RGBA with 2 and 4
-    b->pvrtc = b->srgb = true, b->two = !(in & 1);
+    b->pvrtc = b->srgb = true, b->two = !(in & 1), b->opaque = !(in & 2);
   } else {
     return false;
   }
@@ -195,7 +195,7 @@ static bool begin_upload(Upload *u, const Blocks *b, GLsizei w, GLsizei h, GLsiz
   for (size_t k = 0; u->rgba && k < (size_t)d; k++) {
     const uint8_t *from = (const uint8_t *)p + k * each;
     uint8_t *to = u->rgba + k * stride * (size_t)h;
-    if (b->pvrtc) apx_pvrtc_decode(from, w, h, b->two, to, stride);
+    if (b->pvrtc) apx_pvrtc_decode(from, w, h, b->two, b->opaque, to, stride);
     else if (apx_astc_decode(from, wide, b->bw, b->bh, w, h, b->srgb, to, stride)) apx_gap("OpenGL ES: ASTC textures in HDR");
   }
   free(own);

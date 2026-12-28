@@ -193,6 +193,19 @@ static NSDictionary *occurrence(NSDictionary *whole, NSDate *at) {
 }
 static BOOL excepted(NSDictionary *whole, NSDate *at) { return [whole[@"except"] isKindOfClass:[NSArray class]] && [whole[@"except"] containsObject:at]; }
 static NSTimeZone *zoneOf(NSDictionary *r) { return numberOf(r[@"allDay"]) || !textOf(r[@"zone"]) ? nil : [NSTimeZone timeZoneWithName:r[@"zone"]]; }
+// A date of a series that began at `from`, once it begins at `to`: as many days later, at the new time of day, as ApxOccurrences counts them.
+static NSDate *moved(NSDate *d, NSDate *from, NSTimeZone *was, NSDate *to, NSTimeZone *zone) {
+  NSCalendar *old = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian], *new = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+  old.timeZone = was ?: NSTimeZone.defaultTimeZone, new.timeZone = zone ?: NSTimeZone.defaultTimeZone;
+  const NSCalendarUnit days = NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay;
+  NSCalendar *plain = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];  // days without a zone, to count them
+  plain.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+  NSDate *a = [plain dateFromComponents:[old components:days fromDate:from]], *b = [plain dateFromComponents:[old components:days fromDate:d]];
+  NSDateComponents *c = [new components:days | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond fromDate:to];
+  c.day += lround([b timeIntervalSinceDate:a] / 86400);
+  double rest = to.timeIntervalSinceReferenceDate - floor(to.timeIntervalSinceReferenceDate);
+  return [[new dateFromComponents:c] dateByAddingTimeInterval:rest] ?: d;
+}
 // The dates of the series that are left, from `from` (nil: the first) to before `to`.
 static void left(NSDictionary *whole, NSDate *from, NSDate *to, BOOL (^each)(NSDate *at, NSUInteger index)) {
   EKRecurrenceRule *rule = [EKRecurrenceRule _apxOf:whole[@"rule"]];
@@ -655,11 +668,17 @@ static BOOL fine(EKObject *o, EKEventStore *store, NSError **error) {
         event.recurrenceRules = @[ [event.recurrenceRules.firstObject _apxEndingWith:[EKRecurrenceEnd recurrenceEndWithOccurrenceCount:MAX(end.occurrenceCount - before, 1u)]] ];
     } else {
       NSMutableDictionary *kept = [whole mutableCopy];
-      double moved = [event.startDate timeIntervalSinceDate:whole[@"start"]];
       NSMutableArray *out = [NSMutableArray array];
-      for (NSDate *d in whole[@"except"]) [out addObject:[d dateByAddingTimeInterval:moved]];
+      for (NSDate *d in whole[@"except"]) [out addObject:moved(d, whole[@"start"], zoneOf(whole), event.startDate, zoneOf([event _apxRecord]))];
       kept[@"except"] = out.count ? out : nil;
       event->_kept = kept;
+      NSDictionary *all = everything()[@"events"];
+      for (NSString *key in all) {  // those that left it stand for the dates as they are now
+        NSMutableDictionary *one = [all[key][@"series"] isEqual:whole[@"id"]] ? [[self _apxLatest:key] mutableCopy] : nil;
+        if (!dateOf(one[@"at"])) continue;
+        one[@"at"] = moved(one[@"at"], whole[@"start"], zoneOf(whole), event.startDate, zoneOf([event _apxRecord]));
+        [self _apxPut:one as:key];
+      }
     }
   }
   if (!event->_series) event->_at = event.recurrenceRules.count ? event.startDate : nil;
@@ -698,16 +717,19 @@ static BOOL fine(EKObject *o, EKEventStore *store, NSError **error) {
   if (heir) {
     heir->_calendarItemIdentifier = [NSUUID UUID].UUIDString;
     NSMutableArray *later = [NSMutableArray array];
-    double moved = [heir.startDate timeIntervalSinceDate:at];
-    for (NSDate *d in whole[@"except"]) if ([d compare:at] == NSOrderedDescending) [later addObject:[d dateByAddingTimeInterval:moved]];
+    for (NSDate *d in whole[@"except"]) if ([d compare:at] == NSOrderedDescending) [later addObject:moved(d, at, zoneOf(whole), heir.startDate, zoneOf([heir _apxRecord]))];
     heir->_kept = later.count ? @{@"except" : later} : nil;
   }
   NSDictionary *all = everything()[@"events"];
   for (NSString *key in all) {
     NSDictionary *one = [all[key][@"series"] isEqual:series] ? [self _apxLatest:key] : nil;
     if (!one || [dateOf(one[@"at"]) ?: at compare:at] == NSOrderedAscending) continue;
-    NSMutableDictionary *other = heir ? [one mutableCopy] : nil;
-    other[@"series"] = heir->_calendarItemIdentifier;
+    NSMutableDictionary *other = nil;
+    if (heir) {
+      other = [one mutableCopy];
+      other[@"series"] = heir->_calendarItemIdentifier;
+      if (dateOf(one[@"at"])) other[@"at"] = moved(one[@"at"], at, zoneOf(whole), heir.startDate, zoneOf([heir _apxRecord]));
+    }
     [self _apxPut:other as:key];
   }
   return before;

@@ -37,6 +37,17 @@ void tables(void) {
   PIXEL(pixel(i.CGImage, 13, bottom - 3), 0, 0, 255, 255, 2, "colour of a cell");
   PIXEL(pixel(i.CGImage, 90, bottom - 3), 0, 0, 0, 0, 0, "no colour in the next one");
   PIXEL(pixel(i.CGImage, 170, top + 20), 0, 0, 0, 255, 2, "right border");
+  // Of a tall text, only what the rectangle meets is looked at, tables included.
+  NSRange met = [m glyphRangeForBoundingRect:CGRectMake(0, one.origin.y + 1, 300, 2) inTextContainer:c];
+  CHECK(NSLocationInRange([s.string rangeOfString:@"right"].location, met) && met.location == [s.string rangeOfString:@"one"].location && NSMaxRange(met) <= [s.string rangeOfString:@"more"].location, "a part of a row", "%s", NSStringFromRange(met).UTF8String);
+  // A row with more tabs than cells is laid out as other text is; that is found out once, however many lines it has.
+  NSMutableAttributedString *many = [NSMutableAttributedString new];
+  NSDictionary *cell = [s attributesAtIndex:[s.string rangeOfString:@"one"].location effectiveRange:NULL];
+  NSString *lines = [@"" stringByPaddingToLength:200000 withString:@"a\u2028" startingAtIndex:0];
+  [many appendAttributedString:[[NSAttributedString alloc] initWithString:[lines stringByAppendingString:@"\t\t\tend"] attributes:cell]];
+  NSDate *began = [NSDate date];
+  CGFloat tall = [many boundingRectWithSize:CGSizeMake(300, 1e6) options:NSStringDrawingUsesLineFragmentOrigin context:nil].size.height;
+  CHECK(tall > 500000 && -began.timeIntervalSinceNow < 10, "many lines of a row that is none", "%g points in %g s", tall, -began.timeIntervalSinceNow);
   // In a place that is too narrow all cells are; the text is longer then.
   CGRect wide = [s boundingRectWithSize:CGSizeMake(300, 1000) options:NSStringDrawingUsesLineFragmentOrigin context:nil], narrow = [s boundingRectWithSize:CGSizeMake(80, 1000) options:NSStringDrawingUsesLineFragmentOrigin context:nil];
   CHECK(narrow.size.width <= 80.01 && narrow.size.height > wide.size.height + 10, "narrow", "%s", NSStringFromCGRect(narrow).UTF8String);

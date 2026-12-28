@@ -49,6 +49,17 @@ def track(kind, entry, number, seconds, scale, step, size, shown=(0, 0), turned=
     return box("trak", head, edits, box("mdia", media, full("hdlr", 0, 0, bytes(4), kind.encode(), bytes(13)), more, box("minf", table)))
 
 
+def overlapping(count, edits):
+    """A sound whose `count` samples are all heard at one time, and `edits` parts of two ticks around it, which none of them has its middle in."""
+    step, at = 20000, 1 << 30
+    table = box("stbl", full("stsd", 0, 0, struct.pack(">I", 1), audio("mp4a", 600, 2, esds())), full("stts", 0, 0, struct.pack(">III", 1, count, step)),
+                full("ctts", 1, 0, struct.pack(">I", count), b"".join(struct.pack(">Ii", 1, at - i * step) for i in range(count))),
+                full("stsc", 0, 0, struct.pack(">IIII", 1, 1, count, 1)), full("stco", 0, 0, struct.pack(">II", 1, 32)), full("stsz", 0, 0, struct.pack(">II", 1, count)))
+    head = full("tkhd", 0, 1, struct.pack(">IIIII", 0, 0, 1, 0, 2 * edits), bytes(8), struct.pack(">HHhH", 0, 0, 256, 0), matrix(), bytes(8))
+    media = box("mdia", full("mdhd", 0, 0, struct.pack(">IIII", 0, 0, 600, 1 << 30), struct.pack(">HH", 0x55C4, 0)), full("hdlr", 0, 0, bytes(4), b"soun", bytes(13)), box("minf", table))
+    return box("trak", head, box("edts", full("elst", 0, 0, struct.pack(">I", edits), struct.pack(">III", 2, at - 1, 65536) * edits)), media)
+
+
 def video(codec="avc1", width=64, height=48, number=1, seconds=2, scale=600, step=20, more=(), **k):
     return track("vide", visual(codec, width, height, *more), number, seconds, scale, step, 100, (width, height), **k)
 

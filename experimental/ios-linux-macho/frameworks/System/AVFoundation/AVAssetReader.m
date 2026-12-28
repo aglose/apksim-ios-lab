@@ -54,6 +54,8 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   double _position;    // of the next frame that goes out, in frames of the source from the beginning of the present packet
   float _before[8];    // the source's last frame
   int64_t _given;      // frames
+  int64_t _decoded;    // when the last one was, once _decodes
+  BOOL _decodes;
   double _begins;
   double _goesOn;      // when the next packet begins, if nothing is missing between them
 }
@@ -96,6 +98,7 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   _sound = nil;
   _rest = nil;
   _given = 0;
+  _decodes = NO;
 }
 - (NSError *)_apxStart:(CMTimeRange)range {
   AVAsset *asset = _reader.asset;
@@ -132,6 +135,27 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   if (!_file || !_file->_samples) return NULL;  // a track without samples
   return _sound ? [self _apxCopySound:error] : _film ? [self _apxCopyPicture:error] : [self _apxCopySample:error];
 }
+// Of several parts of an edit list, a sample may be there only for others to be decoded. Its own time is one before the film, which is for ApxFilm to know it by.
+- (BOOL)_apxUnseen:(uint32_t)number { return _file->_samples->edited && ApxSampleShown(_file->_samples->sample + number) < _file->_t->from; }
+// When a sample of such a film is decoded, in a timescale FINE times finer: each a little later than the one before. The unseen ones go between two others.
+enum { FINE = 1024 };
+static int64_t natural(ApxTrackSamples *file, uint32_t number) {
+  const int64_t most = (int64_t)1 << 50;
+  return MAX(-most, MIN(most, [file timeOf:number].value - file->_samples->sample[number].shift)) * FINE;
+}
+- (CMTime)_apxDecodedAt:(uint32_t)number {
+  const ApxSamples *s = _file->_samples;
+  if (!_decodes) {
+    uint32_t seen = number;
+    while (seen < s->count - 1 && [self _apxUnseen:seen]) seen++;
+    _decoded = natural(_file, seen) - (seen - number) - 1;
+    _decodes = YES;
+  }
+  int64_t own = [self _apxUnseen:number] ? INT64_MIN : natural(_file, number);
+  _decoded = MAX(_decoded + 1, own);
+  int32_t scale = [_file timeOf:number].timescale;
+  return scale <= INT32_MAX / FINE ? CMTimeMake(_decoded, scale * FINE) : CMTimeMake(_decoded / FINE, scale);
+}
 static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDescriptionRef format, CMItemCount count, CMSampleTimingInfo time, size_t each) {
   CMBlockBufferRef block = NULL;
   CMSampleBufferRef out = NULL;
@@ -150,7 +174,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     double at = CMTimeGetSeconds(shown);
     if (at >= _until) {  // later ones may be shown earlier, and need it
       BOOL last = YES;
-      for (uint32_t i = _next; s->reorder && i < s->count && i <= number + 16; i++) last &= CMTimeGetSeconds([_file timeOf:i]) >= _until;
+      for (uint32_t i = _next; s->reorder && i < s->count && i <= number + 16; i++) last &= [self _apxUnseen:i] || CMTimeGetSeconds([_file timeOf:i]) >= _until;
       if (last) return NULL;
     }
     NSData *bytes = [_file bytesOf:number];
@@ -160,6 +184,9 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     }
     CMSampleTimingInfo time = {.duration = CMTimeMake(one->length / one->count, shown.timescale), .presentationTimeStamp = shown,
                                .decodeTimeStamp = s->reorder ? CMTimeMake(shown.value - one->shift, shown.timescale) : kCMTimeInvalid};
+    BOOL unseen = [self _apxUnseen:number];
+    if (s->edited && [_track.mediaType isEqual:AVMediaTypeVideo]) time.decodeTimeStamp = [self _apxDecodedAt:number];
+    if (unseen) time.presentationTimeStamp = time.decodeTimeStamp;
     CMSampleBufferRef b = sampleOf(bytes.bytes, bytes.length, (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject, one->count, time, bytes.length / one->count);
     if (!b) *error = ApxUndecodable();
     if (b && !one->key) {
@@ -167,6 +194,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
       about[(__bridge id)kCMSampleAttachmentKey_NotSync] = @YES;
       about[(__bridge id)kCMSampleAttachmentKey_DependsOnOthers] = @YES;
     }
+    if (b && unseen) ((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, true)).firstObject[(__bridge id)kCMSampleAttachmentKey_DoNotDisplay] = @YES;
     return b;
   }
   return NULL;

@@ -49,6 +49,23 @@ void people(void) {
   [save addSubgroup:work toGroup:team];
   CHECK(![store executeSaveRequest:save error:&error] && error.code == CNErrorCodeContainmentCycle, "a circle of groups", "%s", error.description.UTF8String);
   SAME(in(work), @"Ann Ben", "nothing of it is kept");
+  // A predicate that is kept knows of later changes, and what cannot be saved whole is not saved at all.
+  NSPredicate *members = [CNContact predicateForContactsInGroupWithIdentifier:team.identifier];
+  NSUInteger (^count)(void) = ^{ return [store unifiedContactsMatchingPredicate:members keysToFetch:@[] error:nil].count; };
+  NEAR(count(), 1, 0, "one member");
+  save = [CNSaveRequest new];
+  [save addMember:ann toGroup:team];
+  CHECK([store executeSaveRequest:save error:&error], "add a member", "%s", error.description.UTF8String);
+  NEAR(count(), 2, 0, "the same predicate, later");
+  NSString *file = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/.apksim/contact-groups.plist"], *beside = [file.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"contacts.plist"];
+  NSData *was = [NSData dataWithContentsOfFile:beside];
+  [NSFileManager.defaultManager setAttributes:@{NSFileImmutable : @YES} ofItemAtPath:file error:nil];
+  save = [CNSaveRequest new];
+  [save deleteContact:ben];
+  CHECK(![store executeSaveRequest:save error:&error] && error.code == CNErrorCodeDataAccessError, "groups that cannot be written", "%s", error.description.UTF8String);
+  CHECK(was.length && [[NSData dataWithContentsOfFile:beside] isEqual:was], "the contacts are as before", "they are not");
+  [NSFileManager.defaultManager setAttributes:@{NSFileImmutable : @NO} ofItemAtPath:file error:nil];
+  NEAR(count(), 2, 0, "nobody is gone");
   save = [CNSaveRequest new];
   work.name = @"Office";
   [save updateGroup:work];
@@ -145,6 +162,36 @@ void repeats(void) {
   SAME(said(between(day(2025, 3, 1, 0), day(2025, 4, 1, 0))), @"3/3 3/5 3/6 3/7 3/8 3/9", "after the removals");
   EKEventStore *other = [EKEventStore new];  // it reads what is kept
   NEAR([other eventsMatchingPredicate:[other predicateForEventsWithStartDate:day(2025, 3, 1, 0) endDate:day(2025, 4, 1, 0) calendars:nil]].count, 6, 0, "another store");
+
+  // Those that left a series go with the dates that follow, also when it is one of them that is removed.
+  NSArray<EKEvent *> * (^march)(void) = ^{ return [between(day(2025, 3, 1, 0), day(2025, 4, 1, 0)) sortedArrayUsingSelector:@selector(compareStartDateWithEvent:)]; };
+  [events removeEvent:march().firstObject span:EKSpanFutureEvents error:nil];
+  for (int own = 0; own < 2; own++) {  // the one that left it, or one before it
+    for (EKEvent *e in march()) [events removeEvent:e span:EKSpanFutureEvents error:nil];
+    put(@"Walk", day(2025, 3, 3, 8), rule(EKRecurrenceFrequencyDaily, 1, nil, nil, nil, 10));
+    EKEvent *left = march()[3];
+    left.title = @"Rest";
+    CHECK([events saveEvent:left span:EKSpanThisEvent error:&error] && left.isDetached, "change one", "%s", error.description.UTF8String);
+    CHECK([events removeEvent:march()[own ? 3 : 2] span:EKSpanFutureEvents error:&error], "remove from there on", "%s", error.description.UTF8String);
+    SAME(said(march()), own ? @"3/3 3/4 3/5" : @"3/3 3/4", "what is left before it");
+  }
+  // The clocks in New York go forward on 9 March: what was taken out stays out when the series moves over that.
+  for (int whole = 0; whole < 2; whole++) {
+    for (EKEvent *e in march()) [events removeEvent:e span:EKSpanFutureEvents error:nil];
+    NSCalendar *there = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    there.timeZone = [NSTimeZone timeZoneWithName:@"America/New_York"];
+    NSDate * (^at8)(int) = ^(int d) { return [there dateWithEra:1 year:2025 month:3 day:d hour:8 minute:0 second:0 nanosecond:0]; };
+    EKEvent *e = [EKEvent eventWithEventStore:events];
+    e.title = @"Call", e.timeZone = there.timeZone, e.startDate = at8(3), e.endDate = [at8(3) dateByAddingTimeInterval:600], e.calendar = events.defaultCalendarForNewEvents;
+    [e addRecurrenceRule:rule(EKRecurrenceFrequencyDaily, 1, nil, nil, nil, 12)];
+    CHECK([events saveEvent:e span:EKSpanFutureEvents error:&error], "save", "%s", error.description.UTF8String);
+    [events removeEvent:march()[9] span:EKSpanThisEvent error:nil];  // the 12th
+    EKEvent *moves = march()[whole ? 0 : 5];  // the 3rd or the 8th, a day or a week later
+    moves.startDate = at8(whole ? 10 : 9), moves.endDate = [moves.startDate dateByAddingTimeInterval:600];
+    CHECK([events saveEvent:moves span:EKSpanFutureEvents error:&error], "move over the change of clocks", "%s", error.description.UTF8String);
+    SAME(said(march()), whole ? @"3/10 3/11 3/12 3/13 3/14 3/15 3/16 3/17 3/18 3/20 3/21" : @"3/3 3/4 3/5 3/6 3/7 3/9 3/10 3/11 3/12 3/14 3/15", "without the one that was taken out");
+    for (EKEvent *one in march()) NEAR([there component:NSCalendarUnitHour fromDate:one.startDate], 8, 0, "the hour");
+  }
 
   EKReminder *water = [EKReminder reminderWithEventStore:events];
   water.title = @"Water", water.calendar = events.defaultCalendarForNewReminders;

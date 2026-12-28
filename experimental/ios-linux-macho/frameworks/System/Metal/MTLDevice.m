@@ -299,7 +299,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   for (NSUInteger z = 0; z < r.size.depth; z++) {
     MTLOrigin o = MTLOriginMake(x, y / f->block_h, r.origin.z + z);
     if (isPVRTC(f)) {  // a word has a say in the pixels around it
-      apx_pvrtc_decode([self _apxAt:MTLOriginMake(0, 0, o.z) level:l slice:slice], (int)w, (int)h, f->block_w == 8, apxg_texel(&_plain, level, 0, 0, (uint32_t)(_gx.type == GX_3D ? o.z : slice), 0), _plain.level[l].row);
+      apx_pvrtc_decode([self _apxAt:MTLOriginMake(0, 0, o.z) level:l slice:slice], (int)w, (int)h, f->block_w == 8, f->number < 164, apxg_texel(&_plain, level, 0, 0, (uint32_t)(_gx.type == GX_3D ? o.z : slice), 0), _plain.level[l].row);
     } else {
       int wide = (int)(MIN(w, r.origin.x + r.size.width) - x), high = (int)(MIN(h, r.origin.y + r.size.height) - y);
       if (apx_astc_decode([self _apxAt:o level:l slice:slice], _gx.level[l].row, f->block_w, f->block_h, wide, high, f->number <= 200,

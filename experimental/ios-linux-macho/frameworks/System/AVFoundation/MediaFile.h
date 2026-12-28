@@ -82,6 +82,7 @@ typedef struct {
   uint32_t *shown;    // the numbers of the samples in the order in which they are shown
   int reorder;        // how many samples come before one that is shown earlier, at most
   int whole;          // 0: there are more, which the limits left out
+  int edited;         // 1: put together from several parts of an edit list
 } ApxSamples;
 // Those that lie in the file, of its beginning. With several parts in the edit list, and no fragments, they come as if the file had been
 // recorded in that order; those that are only there for others to be decoded are shown before ApxMediaTrack.from. As ApxMediaOpen: a value of the enum above.
