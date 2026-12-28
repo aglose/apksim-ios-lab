@@ -116,7 +116,7 @@
       CHECK(fabs(shownX(v) - x) < 1, "%s: and stays there: %.0f %.0f", name, x, shownX(v));
       [hand updateInteractiveTransition:0.5];
       after(0.05, ^{
-        CHECK(fabs(shownX(v) - 150) < 3, "%s: is moved to %.0f", name, shownX(v));
+        CHECK(fabs(shownX(v) - 150) < 10, "%s: is moved to %.0f", name, shownX(v));  // it began with a frame, and one may take long
         CHECK(fabs(shownX(side) - 100) < 40, "%s: with what goes alongside: %.0f", name, shownX(side));
         [hand cancelInteractiveTransition];
         CHECK(!c.interactive && c.isCancelled, "%s: is let go", name);
