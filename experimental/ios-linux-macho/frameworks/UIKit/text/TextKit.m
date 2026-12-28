@@ -360,6 +360,7 @@ ApxTextSpans apx_container_spans(NSTextContainer *c, CGFloat room, CGFloat top) 
   l.plainLinks = __apxLinkAttributes != nil;
   l.defaultFont = __apxEmptyFont;
   l.secure = __apxSecure;
+  l.listMarkers = c._apxOwner && !NSTextList.includesTextListMarkers;
   l.showsInvisibles = _showsInvisibleCharacters;
   l.hyphenationFactor = _usesDefaultHyphenation ? 1 : _hyphenationFactor;
   l.spacing = [self _apxSpacingFrom:start in:c];

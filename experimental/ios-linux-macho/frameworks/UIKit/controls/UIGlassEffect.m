@@ -1,4 +1,4 @@
-// The materials of iOS 26 as plain ones: a translucent colour with a thin bright edge. Nothing is bent or blurred, glass in one
+// The materials of iOS 26 as plain ones: a blur, a translucent colour and a thin bright edge. Nothing is bent, glass in one
 // container does not flow together, and glass that reacts to a touch does not.
 #import "Controls_Private.h"
 #include "apx.h"
@@ -45,6 +45,7 @@
   shade.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
   shade.layer.borderWidth = 0.5;
 }
+- (double)_apxBlur { return _style == UIGlassEffectStyleClear ? 2 : 8; }  // UNDOCUMENTED
 @end
 @implementation UIGlassContainerEffect
 - (id)copyWithZone:(NSZone *)zone {

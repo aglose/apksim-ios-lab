@@ -204,10 +204,13 @@ static UIKey *keyNamed(const char *name, UIKeyModifierFlags flags) {
   return k;
 }
 
+NSArray<UIKeyCommand *> *ApxMenuKeyCommands(void);  // UIMenuSystem.m
 static BOOL runCommand(UIResponder *first, UIKey *k, BOOL priorityOnly) {
   UIKeyModifierFlags all = UIKeyModifierShift | UIKeyModifierControl | UIKeyModifierAlternate | UIKeyModifierCommand;
-  for (UIResponder *r = first; r; r = r.nextResponder) {
-    for (UIKeyCommand *c in r.keyCommands) {
+  BOOL menu = NO;
+  for (UIResponder *r = first; r || !menu; r = r.nextResponder) {
+    if (!r) menu = YES;  // those of the main menu are the last
+    for (UIKeyCommand *c in r ? r.keyCommands : ApxMenuKeyCommands()) {
       if (!c.input || (c.modifierFlags & all) != k->_flags) continue;
       if ([c.input caseInsensitiveCompare:k->_plain] != NSOrderedSame) continue;
       if (priorityOnly && !c.wantsPriorityOverSystemBehavior) continue;

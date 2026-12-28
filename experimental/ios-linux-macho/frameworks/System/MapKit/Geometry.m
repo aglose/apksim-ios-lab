@@ -67,6 +67,85 @@ BOOL MKMapRectIntersectsRect(MKMapRect a, MKMapRect b) {
          b.origin.x < a.origin.x + a.size.width && a.origin.y < b.origin.y + b.size.height &&
          b.origin.y < a.origin.y + a.size.height;
 }
+BOOL MKMapRectSpans180thMeridian(MKMapRect r) { return !MKMapRectIsNull(r) && (r.origin.x < 0 || r.origin.x + r.size.width > WORLD); }
+BOOL MKMapRectContainsRect(MKMapRect a, MKMapRect b) {
+  return !MKMapRectIsNull(a) && !MKMapRectIsNull(b) && b.origin.x >= a.origin.x && b.origin.y >= a.origin.y &&
+         b.origin.x + b.size.width <= a.origin.x + a.size.width && b.origin.y + b.size.height <= a.origin.y + a.size.height;
+}
+MKMapRect MKMapRectIntersection(MKMapRect a, MKMapRect b) {
+  if (MKMapRectIsNull(a) || MKMapRectIsNull(b)) return MKMapRectNull;
+  double x = MAX(a.origin.x, b.origin.x), y = MAX(a.origin.y, b.origin.y);
+  double w = MIN(a.origin.x + a.size.width, b.origin.x + b.size.width) - x, h = MIN(a.origin.y + a.size.height, b.origin.y + b.size.height) - y;
+  return w < 0 || h < 0 ? MKMapRectNull : (MKMapRect){{x, y}, {w, h}};
+}
+MKMapRect MKMapRectOffset(MKMapRect r, double dx, double dy) {
+  if (!MKMapRectIsNull(r)) r.origin.x += dx, r.origin.y += dy;
+  return r;
+}
+// What lies beyond 180 degrees, where it is on the world's other side.
+MKMapRect MKMapRectRemainder(MKMapRect r) {
+  if (!MKMapRectSpans180thMeridian(r)) return MKMapRectNull;
+  if (r.origin.x < 0) return (MKMapRect){{r.origin.x + WORLD, r.origin.y}, {MIN(-r.origin.x, r.size.width), r.size.height}};
+  double over = MIN(r.origin.x + r.size.width - WORLD, r.size.width);
+  return (MKMapRect){{MAX(0, r.origin.x - WORLD), r.origin.y}, {over, r.size.height}};
+}
+void MKMapRectDivide(MKMapRect r, MKMapRect *slice, MKMapRect *remainder, double amount, CGRectEdge edge) {
+  MKMapRect a = r, b = r;
+  if (!MKMapRectIsNull(r)) {
+    BOOL wide = edge == CGRectMinXEdge || edge == CGRectMaxXEdge;
+    double all = wide ? r.size.width : r.size.height, cut = MIN(all, MAX(0, amount));
+    if (wide) a.size.width = cut, b.size.width = all - cut;
+    else a.size.height = cut, b.size.height = all - cut;
+    if (edge == CGRectMinXEdge) b.origin.x += cut;
+    if (edge == CGRectMaxXEdge) a.origin.x += all - cut;
+    if (edge == CGRectMinYEdge) b.origin.y += cut;
+    if (edge == CGRectMaxYEdge) a.origin.y += all - cut;
+  }
+  if (slice) *slice = a;
+  if (remainder) *remainder = b;
+}
+// UNDOCUMENTED: how wide. A road is three points wide from afar and twenty metres from near, whichever is more. In map points.
+CGFloat MKRoadWidthAtZoomScale(CGFloat zoomScale) { return zoomScale > 0 ? MAX(3 / zoomScale, 20 * MKMapPointsPerMeterAtLatitude(0)) : 0; }
+double apx_metres_between(CLLocationCoordinate2D a, CLLocationCoordinate2D b) {
+  return [[[CLLocation alloc] initWithLatitude:a.latitude longitude:a.longitude] distanceFromLocation:[[CLLocation alloc] initWithLatitude:b.latitude longitude:b.longitude]];
+}
+
+// ---- A look at the map ----
+CGPoint apx_sight_spin(ApxSight s, CGPoint v, BOOL back) {
+  if (s.heading == 0) return v;
+  double a = s.heading * M_PI / 180, c = cos(a), d = back ? -sin(a) : sin(a);
+  return CGPointMake(v.x * c + v.y * d, v.y * c - v.x * d);
+}
+double apx_sight_turn(ApxSight s, double x) { return -WORLD * round((x - s.middle.x) / WORLD); }
+CGPoint apx_sight_place(ApxSight s, MKMapPoint p) {
+  CGPoint v = apx_sight_spin(s, CGPointMake((p.x + apx_sight_turn(s, p.x) - s.middle.x) / s.scale, (p.y - s.middle.y) / s.scale), NO);
+  return CGPointMake(v.x + s.size.width / 2, v.y + s.size.height / 2);
+}
+MKMapPoint apx_sight_point(ApxSight s, CGPoint p) {
+  CGPoint v = apx_sight_spin(s, CGPointMake(p.x - s.size.width / 2, p.y - s.size.height / 2), YES);
+  return (MKMapPoint){s.middle.x + v.x * s.scale, s.middle.y + v.y * s.scale};
+}
+MKMapRect apx_sight_rect(ApxSight s) {
+  double a = s.heading * M_PI / 180, c = fabs(cos(a)), d = fabs(sin(a));
+  if (s.heading == 0) c = 1, d = 0;
+  double w = (s.size.width * c + s.size.height * d) * s.scale, h = (s.size.width * d + s.size.height * c) * s.scale;
+  return (MKMapRect){{s.middle.x - w / 2, s.middle.y - h / 2}, {w, h}};
+}
+ApxSight apx_sight_fit(MKMapRect r, CGSize size, UIEdgeInsets insets) {
+  double w = MAX(1, size.width - insets.left - insets.right), h = MAX(1, size.height - insets.top - insets.bottom);
+  MKMapPoint m = apx_middle(r);
+  // From a few metres to the whole world.
+  double scale = MIN(WORLD / MAX(1, size.width), MAX(0.5, MAX(r.size.width / w, r.size.height / h)));
+  return (ApxSight){{m.x + (insets.right - insets.left) / 2 * scale, m.y + (insets.bottom - insets.top) / 2 * scale}, scale, 0, size};
+}
+// UNDOCUMENTED: the camera's angle, for which 30 degrees are taken: what is seen from top to bottom is this part of its distance.
+#define OPENING 0.5358983848622454
+double apx_sight_distance(ApxSight s) {
+  return s.size.height * s.scale * MKMetersPerMapPointAtLatitude(MKCoordinateForMapPoint(s.middle).latitude) / OPENING;
+}
+double apx_scale_of_distance(double metres, CLLocationDegrees latitude, double height) {
+  return metres * OPENING * MKMapPointsPerMeterAtLatitude(latitude) / MAX(1, height);
+}
 @implementation NSValue (NSValueMapKitGeometryExtensions)
 + (NSValue *)valueWithMKCoordinate:(CLLocationCoordinate2D)c {
   return [self valueWithBytes:&c objCType:@encode(CLLocationCoordinate2D)];

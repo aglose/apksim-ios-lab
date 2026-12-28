@@ -51,6 +51,9 @@
 #import <UIKit/UIDocument.h>
 #import <UIKit/UIDocumentInteractionController.h>
 #import <UIKit/UIDocumentPickerViewController.h>
+#import <UIKit/UIDocumentMenuViewController.h>
+#import <UIKit/UIMenuSystem.h>
+#import <UIKit/UIActivityItemsConfiguration.h>
 #import <UIKit/UIDragAndDrop.h>
 #import <UIKit/UIFocus.h>
 #import <UIKit/UITargetedPreview.h>

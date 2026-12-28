@@ -335,19 +335,22 @@ The Objective-C checks need no Swift libraries.
   writing directions, expansion, letterpress and ruby above, below, beside or in the line, Core Text's paragraphs hanging punctuation.
   Columns from top to bottom stand or lie as Unicode says (`gfx/Upright.c`), without a font's own vertical forms. Words are broken
   at soft hyphens (U+00AD) only, as there is no dictionary. Rich text (RTF, RTFD) is read and written with PNG and JPEG pictures; tables are read with their borders and
-  colours, and text wraps in its cell (`frameworks/UIKit/gfx/RichText.m`, `ApxTextCells`); written again they are columns with tabs. A flat RTFD has a form of our own, which only this kit reads. HTML can be written (`gfx/HtmlWriting.m`), and shows
+  colours, and text wraps in its cell (`frameworks/UIKit/gfx/RichText.m`, `ApxTextCells`); written again they are columns with tabs. An app's own tables and blocks (`NSTextTable`, `NSTextBlock`)
+  have columns, spans, borders, margins and vertical alignment in TextKit 1, string drawing and labels without a limit of lines; blocks in blocks do not show, and rich text does not keep them. A flat RTFD has a form of our own, which only this kit reads. HTML can be written (`gfx/HtmlWriting.m`), and shows
   images from `data:` addresses and from files in the document's own folder, none from the network. `UIFontPickerViewController` lists the fonts there are. `apps/CheckTextMore` and `apps/CheckRestMore` cover it.
 - **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
   sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.
 - **A calendar and TextKit 2.** `UICalendarView` with its decorations and both ways to choose days (`pickers/UICalendarView.m`; `apps/CheckCalendar`). `NSTextLayoutManager`, `NSTextContentStorage`, their fragments,
   selections and the viewport controller lay text out by paragraphs (`text/NSTextLayoutManager.m`; `apps/CheckTextKit2`). A `UITextView` that is asked for TextKit 2 draws with it, while its caret and its selection stay
-  with TextKit 1. The markers of lists are not drawn.
-- **Smaller parts of UIKit**, each with a page in `apps/CheckKitMore`. The focus of a hardware keyboard on an iPad with groups, guides and the halo (`core/UIFocusSystem.m`); glass (a plate of one colour that neither blurs nor merges), the ticks and the
+  with TextKit 1. The markers of lists (`NSTextList`) stand in front of their items in both.
+- **Smaller parts of UIKit**, each with a page in `apps/CheckKitMore`. The focus of a hardware keyboard on an iPad with groups, guides and the halo (`core/UIFocusSystem.m`); glass (a plate of one colour over a blur, which neither bends light nor merges), the ticks and the
   neutral value of a slider, a page control that runs by a timer, search suggestions, items of a text with their menus, the large content viewer, `UIUpdateLink`, `UIImageAsset` and `UIImageReader`, placeholders of drops,
   `UICollectionViewTransitionLayout`, the document browser (a plain list of the app's documents), `UIDocumentViewController` and `UIManagedDocument`. In UIKit Dynamics: fields of forces, regions and item groups, which collide
   as the convex outline of their items (`dynamics/`). Text is dragged out of a selection and dropped with a proposal, and pasted through `UITextPasteDelegate` (`drag/`); a drag that rests opens what is `springLoaded`
   (buttons, segments, tabs, rows and items). `prefersInterfaceOrientationLocked` holds the interface when the device turns, and a scene tells its `effectiveGeometry`.
+- **Menus and what is shared**, with a page in `apps/CheckTables`: the main menu of `UIMenuSystem` and `UIMenuBuilder`, which nobody sees but whose key commands work, `UIDocumentMenuViewController` in front of the document picker,
+  the menu of a cell (`UICellAccessoryPopUpMenu`), and `UIActivityItemsConfiguration` in a `UIActivityViewController`. An app is never asked to build the context menu system.
 - **What stands for a thing outside the app.** The control commands `pencil`, `band` and `hinge` (docs/internals/ios-protocol.md) are a pencil's tap and squeeze, a pointer's band, and the hinge of a device that folds. There is one window
   scene: a request for another one gets an error, and a `UIWindowSceneActivationAction` gives its place in a menu to its alternate. There are no Writing Tools and no replies suggested by a keyboard, and nothing begins of `UIPreviewInteraction`, for no
   finger here presses harder. `UICloudSharingController` shows that there is no iCloud and tells its delegate (a gap). Lists do not set `listEnvironment` in the traits of their cells.
@@ -485,6 +488,7 @@ The Objective-C checks need no Swift libraries.
 - **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
 - **Stores in the app's container**: `CNContactStore`, `EKEventStore`, `PHPhotoLibrary` and `CSSearchableIndex` keep what the app saves in
   `Library/.apksim`, and find nothing else: no accounts, no calendars or pictures of a person. Permissions are asked as before.
+  `CSUserQuery` finds the items that have the words a person types, and suggests words of them.
   The contact picker, `PHPickerViewController`, `UIImagePickerController` and `UIImageWriteToSavedPhotosAlbum` use the same data.
   Contacts have groups, vCards and a history of changes, events and reminders repeat by the rules of RFC 5545 (`frameworks/System/EventKit/Recurrence.m`)
   and events have their pages (`EventKitUI`), pictures and videos are edited with
@@ -532,8 +536,12 @@ The Objective-C checks need no Swift libraries.
 - **Location** (`frameworks/System/CoreLocation`, `overlays/CoreLocation`): `location` moves the phone for `CLLocationManager`, `CLLocationUpdate`,
   `CLMonitor`, circular regions and `UNLocationNotificationTrigger`; regions tell only crossings, and only while the app runs. What an app in the
   background was not told it hears on return, or at once with a `CLBackgroundActivitySession` and the background mode. Reading updates asks
-  for permission, and so do making a `CLMonitor` and a `CLServiceSession`. A stay near one place is a visit. Not there: beacons, a compass, a geocoder, starting an app that is not running, and conditions
+  for permission, and so do making a `CLMonitor` and a `CLServiceSession`. A stay near one place is a visit. `CLGeocoder` answers from the places of `map` (below). Not there: beacons, a compass, starting an app that is not running, and conditions
   of a `CLMonitor` that outlive the app. CheckLocation, CheckReader and CheckKitsRest cover it.
+- **MapKit** (`frameworks/System/MapKit`): `MKMapView` has every overlay and renderer, annotations that cluster, collide, are dragged and have callouts, configurations, a camera
+  that turns, zoom ranges and boundaries, selectable places, following the user, and the controls (compass, scale, zoom, tracking). It draws no map but a grid of coordinates. Searches, completions, requests for
+  addresses, places and routes, `MKLookAroundSceneRequest` and `MKMapSnapshotter` work with what `--map` or the command `map` says, and end with the documented errors without. GeoJSON is read, and
+  distances are formatted. Not there: a map tilted in perspective, traffic, street pictures and the Maps app. CheckMaps covers it.
 - **Sensors** (`frameworks/System/CoreMotion`): a phone has none until `--motion` or the command `motion` says what they tell: `motion on|none`,
   `tilt ROLL PITCH YAW`, `shake X Y Z`, `steps N`, `altitude METRES`, `activity NAME`. Then `CMMotionManager`, the pedometer, the altimeter and the activity
   manager report it. CheckKitsRest covers it, with kernels in Core Image's own language, processors and destinations, passes read from `.pkpass` files

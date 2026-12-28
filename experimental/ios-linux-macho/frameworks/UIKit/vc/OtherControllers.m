@@ -226,6 +226,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 @implementation UIActivityViewController {
   NSString *_subject;  // no property is documented, but apps set it by its key: the subject of a mail
   BOOL _said;
+  id<UIActivityItemsConfigurationReading> _configuration;
 }
 - (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray<UIActivity *> *)activities {
   if ((self = [super initWithNibName:nil bundle:nil])) {
@@ -236,6 +237,17 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     _applicationActivities = can;
   }
   return self;
+}
+- (instancetype)initWithActivityItemsConfiguration:(id<UIActivityItemsConfigurationReading>)c {
+  NSArray *own = [c respondsToSelector:@selector(applicationActivitiesForActivityItemsConfiguration)] ? c.applicationActivitiesForActivityItemsConfiguration : nil;
+  if ((self = [self initWithActivityItems:c.itemProvidersForActivityItemsConfiguration applicationActivities:own])) _configuration = c;
+  return self;
+}
+// What the configuration says about an item, or about all of them.
+- (id)_apxKnown:(UIActivityItemsConfigurationMetadataKey)key at:(NSUInteger)i {
+  id<UIActivityItemsConfigurationReading> c = _configuration;
+  id own = [c respondsToSelector:@selector(activityItemsConfigurationMetadataForItemAtIndex:key:)] ? [c activityItemsConfigurationMetadataForItemAtIndex:(NSInteger)i key:key] : nil;
+  return own ?: [c respondsToSelector:@selector(activityItemsConfigurationMetadataForKey:)] ? [c activityItemsConfigurationMetadataForKey:key] : nil;
 }
 - (id)_apxValue:(id)item type:(UIActivityType)type {
   return [item conformsToProtocol:@protocol(UIActivityItemSource)]
@@ -261,6 +273,17 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
       }
     }
     id shown = source ? [item activityViewControllerPlaceholderItem:self] : item;
+    if (_configuration) {
+      NSUInteger i = [_activityItems indexOfObjectIdenticalTo:item];
+      LPLinkMetadata *link = [self _apxKnown:UIActivityItemsConfigurationMetadataKeyLinkPresentationMetadata at:i];
+      if ([link isKindOfClass:LPLinkMetadata.class]) {
+        [stack addArrangedSubview:[[LPLinkView alloc] initWithMetadata:link]];
+        continue;
+      }
+      NSString *title = [self _apxKnown:UIActivityItemsConfigurationMetadataKeyTitle at:i];
+      NSItemProvider *p = item;
+      shown = [title isKindOfClass:NSString.class] ? title : p.suggestedName ?: [UTType typeWithIdentifier:p.registeredTypeIdentifiers.firstObject ?: @""].localizedDescription ?: @"Item";
+    }
     UILabel *l = [[UILabel alloc] init];
     l.numberOfLines = 3;
     l.text = [shown isKindOfClass:[NSURL class]] ? [shown absoluteString]
@@ -306,6 +329,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 }
 - (void)_apxClose { [self _apxEnd:nil completed:NO]; }
 - (void)_apxCopy {
+  if (_configuration) UIPasteboard.generalPasteboard.itemProviders = _activityItems;
   for (id item in _activityItems) {
     id value = [self _apxValue:item type:UIActivityTypeCopyToPasteboard];
     if ([value isKindOfClass:[NSString class]]) UIPasteboard.generalPasteboard.string = value;

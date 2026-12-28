@@ -3,6 +3,7 @@
 #import <UIKit/UIViewController.h>
 NS_ASSUME_NONNULL_BEGIN
 @class LPLinkMetadata;
+@protocol UIActivityItemsConfigurationReading;
 typedef NSString *UIActivityType NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(UIActivity.ActivityType);
 UIKIT_EXTERN UIActivityType const UIActivityTypePostToFacebook, UIActivityTypePostToTwitter, UIActivityTypeMessage,
     UIActivityTypeMail, UIActivityTypePrint, UIActivityTypeCopyToPasteboard, UIActivityTypeAssignToContact,
@@ -41,6 +42,7 @@ NS_SWIFT_UI_ACTOR
 @interface UIActivityViewController : UIViewController
 - (instancetype)initWithActivityItems:(NSArray *)activityItems
                 applicationActivities:(NSArray<__kindof UIActivity *> *_Nullable)applicationActivities;
+- (instancetype)initWithActivityItemsConfiguration:(id<UIActivityItemsConfigurationReading>)activityItemsConfiguration;
 @property(nonatomic, copy, nullable) UIActivityViewControllerCompletionWithItemsHandler completionWithItemsHandler;
 @property(nonatomic, copy, nullable) UIActivityViewControllerCompletionHandler completionHandler;  // deprecated, called without the other
 @property(nonatomic, copy, nullable) NSArray<UIActivityType> *excludedActivityTypes;

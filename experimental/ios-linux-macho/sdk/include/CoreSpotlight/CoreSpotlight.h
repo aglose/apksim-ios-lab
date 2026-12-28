@@ -94,4 +94,38 @@ typedef void (^ApxIndexCompletion)(NSError *_Nullable);
 - (void)start;
 - (void)cancel;
 @end
+// A text in the languages that it is given in: the one of the app, else English, else any.
+@interface CSLocalizedString : NSString
+- (instancetype)initWithLocalizedStrings:(NSDictionary *)localizedStrings;
+- (NSString *)localizedString;
+@end
+// UNDOCUMENTED: the numbers of both.
+typedef NS_ENUM(NSInteger, CSSuggestionKind) { CSSuggestionKindNone, CSSuggestionKindCustom, CSSuggestionKindDefault } NS_SWIFT_NAME(CSSuggestion.SuggestionKind);
+typedef NS_ENUM(NSInteger, CSUserInteraction) {
+  CSUserInteractionDefault, CSUserInteractionSelect = CSUserInteractionDefault, CSUserInteractionFocus,
+} NS_SWIFT_NAME(CSUserQuery.UserInteractionKind);
+FOUNDATION_EXPORT NSString *const CSSuggestionHighlightAttributeName;  // of the letters that were typed
+@interface CSSuggestion : NSObject <NSSecureCoding, NSCopying>
+@property (readonly) NSAttributedString *localizedAttributedSuggestion;
+@property (readonly) CSSuggestionKind suggestionKind;
+- (NSComparisonResult)compare:(CSSuggestion *)other;
+- (NSComparisonResult)compareByRank:(CSSuggestion *)other;
+@end
+@interface CSUserQueryContext : CSSearchQueryContext
++ (CSUserQueryContext *)userQueryContext;
++ (CSUserQueryContext *)userQueryContextWithCurrentSuggestion:(nullable CSSuggestion *)currentSuggestion;
+@property (nonatomic) BOOL enableRankedResults;
+@property (nonatomic) BOOL disableSemanticSearch;  // there is none
+@property (nonatomic) NSInteger maxResultCount, maxSuggestionCount, maxRankedResultCount;
+@end
+// Finds the items that have a word for every word that was typed: the last one may go on. Suggestions are words of the app's items.
+@interface CSUserQuery : CSSearchQuery
+- (instancetype)initWithUserQueryString:(nullable NSString *)userQueryString userQueryContext:(nullable CSUserQueryContext *)userQueryContext;
+@property (readonly) NSInteger foundSuggestionCount;
+@property (copy, nullable) void (^foundSuggestionsHandler)(NSArray<CSSuggestion *> *suggestions);
++ (void)prepare;
++ (void)prepareProtectionClasses:(NSArray<NSFileProtectionType> *)protectionClasses;
+- (void)userEngagedWithItem:(CSSearchableItem *)item visibleItems:(NSArray<CSSearchableItem *> *)visibleItems userInteractionType:(CSUserInteraction)userInteractionType NS_SWIFT_NAME(userEngaged(_:visibleItems:interaction:));
+- (void)userEngagedWithSuggestion:(CSSuggestion *)suggestion visibleSuggestions:(NSArray<CSSuggestion *> *)visibleSuggestions userInteractionType:(CSUserInteraction)userInteractionType NS_SWIFT_NAME(userEngaged(_:visibleSuggestions:interaction:));
+@end
 NS_ASSUME_NONNULL_END

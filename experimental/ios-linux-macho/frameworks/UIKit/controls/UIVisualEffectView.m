@@ -1,11 +1,13 @@
-// Materials without a blur: a flat colour near to what the material looks like over ordinary content.
+// Materials: a blur of what is behind the view, and over it a flat colour near to what the material looks like.
 #import "Controls_Private.h"
 
 @interface UIVisualEffect (ApxDress)
 - (void)_apxDress:(UIView *)shade;  // the look of its material
+- (double)_apxBlur;  // the radius, 0: none
 @end
 @implementation UIVisualEffect
 - (void)_apxDress:(UIView *)shade {}
+- (double)_apxBlur { return 0; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
 - (void)encodeWithCoder:(NSCoder *)coder {}
@@ -27,6 +29,7 @@
 }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeInteger:_style forKey:@"UIBlurEffectStyle"]; }
 - (void)_apxDress:(UIView *)shade { shade.backgroundColor = [self _apxColor]; }
+- (double)_apxBlur { return 20; }  // UNDOCUMENTED, and the same for every style
 - (BOOL)isEqual:(id)other { return [other isMemberOfClass:[self class]] && ((UIBlurEffect *)other)->_style == _style; }
 - (NSUInteger)hash { return _style + 7; }
 - (UIColor *)_apxColor {
@@ -105,6 +108,8 @@
   _effect = [effect copy];
   _shade.backgroundColor = nil;
   _shade.layer.borderWidth = 0;
+  double blur = _effect._apxBlur;
+  _shade.layer.backgroundFilters = blur > 0 && !UIAccessibilityIsReduceTransparencyEnabled() ? @[ @[ @1, @(blur) ] ] : nil;
   [_effect _apxDress:_shade];
 }
 - (void)layoutSubviews {

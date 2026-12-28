@@ -106,10 +106,16 @@ def glass(app):
     app.shot("glass")
     regular, clear, tinted, plain = (app.pixel(2 * (60 + 90 * i), 380) for i in range(4))
     app.expect(regular[1] > 150 and regular[1] > clear[1] + 60, f"glass is {regular} and {clear}")
+    app.expect(spread(app, 180, 312) > 150 and spread(app, 70, 350) < 60 and spread(app, 170, 350) < 60, f"nothing is blurred: {spread(app, 70, 350)} {spread(app, 170, 350)}")
     app.expect(tinted[2] > 180 and tinted[1] < 40, f"tinted glass is {tinted}")
     app.expect(near(plain, (0, 255, 0)), f"the colour effect is {plain}")
     app.expect(near(app.pixel(2 * 22, 2 * 152), (255, 0, 0)), "the glass has corners")
     app.expect(near(app.pixel(150, 1000), (0, 0, 255), 40) and near(app.pixel(640, 1000), (255, 255, 0), 40), "the background does not go on")
+
+
+def spread(app, x, y):
+    row = [app.pixel(2 * x + i, 2 * y)[0] for i in range(17)]
+    return max(row) - min(row)
 
 
 def badge(app):

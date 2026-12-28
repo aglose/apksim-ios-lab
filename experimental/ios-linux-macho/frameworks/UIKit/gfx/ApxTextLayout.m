@@ -1,4 +1,5 @@
 #import "ApxTextLayout.h"
+@class ApxListMarker;
 #import <UIKit/NSShadow.h>
 #import <UIKit/NSTextAttachment.h>
 #import <UIKit/UIColor.h>
@@ -63,9 +64,21 @@ typedef struct {
 // A row of a table: its cells' lines follow each other, each cell's from the row's top.
 typedef struct {
   NSUInteger start, line;  // its first character and line
-  CGFloat top, bottom, scale;
-  __unsafe_unretained ApxTextCells *cells;
+  CGFloat top, bottom, scale, right;
+  __unsafe_unretained ApxTextCells *cells;  // nil: its cells are in _boxes
 } TableRow;
+
+// A block of text, a table's cell or a whole table, with the borders in it and the margins around it. Colours are kept by _keep; edges count as CGRectEdge does.
+typedef struct {
+  NSUInteger start, line, lines;  // its first character and line, and how many lines
+  CGFloat x0, x1, y0, y1, text;   // text: the bottom of its last line
+  CGFloat borders[4], after, margin;  // after: from the text to the bottom with the margin
+  __unsafe_unretained UIColor *back;
+  __unsafe_unretained UIColor *colors[4];
+  NSTextBlockVerticalAlignment stands;
+  NSInteger lastRow;
+} Box;
+enum { MOST_COLUMNS = 64 };
 
 @implementation ApxTextCells
 @end
@@ -120,6 +133,16 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
   return t[i];
 }
 
+// What stands in front of a list's item.
+@interface ApxListMarker : NSObject {
+ @package
+  ApxTextLayout *layout;
+  CGFloat x;  // from the edge where the text begins
+}
+@end
+@implementation ApxListMarker
+@end
+
 @implementation ApxTextLayout {
   uint16_t *_text;
   double *_advance;  // of a composed character at its first unit, 0 at the others
@@ -138,6 +161,15 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
   NSUInteger _lineCount, _lineRoom;
   TableRow *_rows;
   int _rowCount;
+  Box *_boxes;
+  int _boxCount, _boxRoom;
+  // The table being laid out: where its columns are, up to where its paragraphs go, its own box, and the cells that go on in the next rows.
+  __unsafe_unretained NSTextTable *_table;
+  NSUInteger _tableEnd;
+  CGFloat _columns_[MOST_COLUMNS + 1];
+  int _columnCount, _tableBox, _open[MOST_COLUMNS], _openCount;
+  NSInteger _firstRow;
+  NSMutableDictionary<NSNumber *, ApxListMarker *> *_markers;  // by the first character of their lines
   NSMutableArray *_keep;
   NSArray *_public;
   CGFloat _scale, _usedWidth, _usedHeight;
@@ -156,9 +188,11 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
 - (void)free_ {
   for (int i = 0; i < _rubyCount; i++) for (int k = 0; k < 4; k++) free(_rubies[i].text[k]);
   free(_rubies), _rubies = NULL, _rubyCount = 0;
-  free(_text), free(_advance), free(_inside), free(_runs), free(_lines), free(_rows), free(_shaped), free(_level), free(_left);
+  free(_text), free(_advance), free(_inside), free(_runs), free(_lines), free(_rows), free(_boxes), free(_shaped), free(_level), free(_left);
   _text = NULL, _advance = NULL, _inside = NULL, _runs = NULL, _lines = NULL, _rows = NULL;
   _rowCount = 0;
+  _boxes = NULL, _boxCount = _boxRoom = _openCount = 0, _table = nil, _tableEnd = 0;
+  _markers = nil;
   _shaped = NULL, _level = NULL, _left = NULL;
   _lineCount = _lineRoom = 0;
   _keep = nil;
@@ -180,6 +214,7 @@ SETTER(CGFloat, minimumScaleFactor, MinimumScaleFactor)
 SETTER(BOOL, secure, Secure)
 SETTER(BOOL, lineAfterLastNewline, LineAfterLastNewline)
 SETTER(BOOL, plainLinks, PlainLinks)
+SETTER(BOOL, listMarkers, ListMarkers)
 SETTER(UIFont *, defaultFont, DefaultFont)
 SETTER(CGFloat, hyphenationFactor, HyphenationFactor)
 - (void)setSpacing:(ApxTextSpacing)spacing {
@@ -577,14 +612,56 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
   CGFloat left = _spans ? l->from : 0, right = isinf(l->to) ? l->x + l->width : l->to;
   return _spacing(which, l->end - 1, CGRectMake(left, l->top, right - left, l->height), own);
 }
+// The paragraphs [at, cellEnd) of a cell between two edges from y on; the bottom of the last one. indent: what the table's left edge counts in their
+// indents, which count from the text's edge here; it is in them for who lays such a row out with tabs.
+- (CGFloat)cell_:(NSUInteger)at to:(NSUInteger)cellEnd next:(NSUInteger)cellNext from:(CGFloat)from to:(CGFloat)to y:(CGFloat)below indent:(CGFloat)table {
+  for (bool more = true; more;) {  // paragraphs in the cell
+    NSUInteger stop = at;
+    while (stop < cellEnd && !is_newline(_text[stop])) stop++;
+    NSUInteger after = stop < cellEnd ? stop + 1 : cellNext;
+    if (stop + 1 < cellEnd && _text[stop] == '\r' && _text[stop + 1] == '\n') after = stop + 2;
+    more = stop < cellEnd;
+    NSParagraphStyle *style = [self styleAt_:at];
+    CGFloat own = fmax(0, style.headIndent - table), ownFirst = fmax(0, style.firstLineHeadIndent - table);
+    below += style.paragraphSpacingBefore;
+    NSUInteger begins = at;
+    do {
+      CGFloat x = 0, indent = at == begins ? ownFirst : own, room = fmax(1, to + fmin(style.tailIndent, 0) - from - indent);
+      NSUInteger i = at, breakAt = at, cut = stop;
+      for (; i < stop; i++) {
+        if (_text[i] == 0xAD) _advance[i] = 0;
+        if (_text[i] == '\t') _advance[i] = [self tab_:i from:indent + x to:stop style:style];
+        if (i > at && [self canBreakBefore_:i] && (_text[i - 1] != 0xAD || x + [self hyphen_:i - 1] <= room + SLOP)) breakAt = i;
+        x += _advance[i];
+        if (x <= room + SLOP || is_space(_text[i]) || _inside[i]) continue;
+        cut = breakAt > at ? breakAt : i;
+        while (cut > at && _inside[cut]) cut--;
+        if (cut == at) for (cut = at + 1; cut < stop && _inside[cut];) cut++;
+        if (_text[cut - 1] == 0xAD) _advance[cut - 1] = [self hyphen_:cut - 1];
+        break;
+      }
+      Line *l = [self newLine_];
+      CGFloat drop = [self heighten_:l from:at to:cut < stop ? cut : after style:style];
+      l->start = at, l->end = cut < stop ? cut : after, l->wrapped = cut < stop;
+      l->top = below, l->baseline = below + drop;
+      l->x = from + indent, l->from = from, l->to = to;
+      l->rtl = _level && at < _length ? _level[at] >> 7 : style.baseWritingDirection == NSWritingDirectionRightToLeft;
+      l->row = _rowCount;
+      [self finish_:l room:room style:style paragraphEnd:stop];
+      below += l->height + (cut < stop || more ? style.lineSpacing : 0);
+      at = cut;
+    } while (at < stop);
+    below += style.paragraphSpacing;
+    at = after;
+  }
+  return below;
+}
 // The table's row [start, end) from y on; next: after its newline. Its height, or -1: it has more tabs than cells.
 - (CGFloat)row_:(ApxTextCells *)cells from:(NSUInteger)start to:(NSUInteger)end next:(NSUInteger)next y:(CGFloat)y width:(CGFloat)width {
   int tabs = 0;
   for (NSUInteger i = start; i < end; i++) tabs += _text[i] == '\t';
   if (tabs >= cells->count) return -1;
-  TableRow *rows = _rowCount & (_rowCount - 1) ? _rows : realloc(_rows, (size_t)MAX(2 * _rowCount, 1) * sizeof *rows);
-  if (!rows) abort();
-  _rows = rows;
+  [self roomForRow_];
   CGFloat edge = cells->right[cells->count - 1], bottom = y, left = cells->left;
   // UNDOCUMENTED: a table that is wider than its place is made narrower, all cells alike.
   CGFloat scale = edge > width && width > left ? (width - left) / (edge - left) : 1;
@@ -596,49 +673,235 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
     NSUInteger cellNext = cellEnd < end ? cellEnd + 1 : next;
     if (cellEnd < end) _advance[cellEnd] = 0;
     CGFloat from = cells->left + ((c ? cells->right[c - 1] : cells->left) - cells->left) * scale + cells->gap;
-    CGFloat to = fmax(from + 1, cells->left + (cells->right[c] - cells->left) * scale - cells->gap), below = y;
-    for (bool more = true; more;) {  // paragraphs in the cell
-      NSUInteger stop = at;
-      while (stop < cellEnd && !is_newline(_text[stop])) stop++;
-      NSUInteger after = stop < cellEnd ? stop + 1 : cellNext;
-      more = stop < cellEnd;
-      NSParagraphStyle *style = [self styleAt_:at];
-      // The style's indents count from the text's edge, where the table's left one is in them for who lays it out with tabs.
-      CGFloat table = fmax(0, cells->left), own = fmax(0, style.headIndent - table), ownFirst = fmax(0, style.firstLineHeadIndent - table);
-      below += style.paragraphSpacingBefore;
-      NSUInteger begins = at;
-      do {
-        CGFloat x = 0, indent = at == begins ? ownFirst : own, room = fmax(1, to + fmin(style.tailIndent, 0) - from - indent);
-        NSUInteger i = at, breakAt = at, cut = stop;
-        for (; i < stop; i++) {
-          if (_text[i] == 0xAD) _advance[i] = 0;
-          if (i > at && [self canBreakBefore_:i] && (_text[i - 1] != 0xAD || x + [self hyphen_:i - 1] <= room + SLOP)) breakAt = i;
-          x += _advance[i];
-          if (x <= room + SLOP || is_space(_text[i]) || _inside[i]) continue;
-          cut = breakAt > at ? breakAt : i;
-          while (cut > at && _inside[cut]) cut--;
-          if (cut == at) for (cut = at + 1; cut < stop && _inside[cut];) cut++;
-          if (_text[cut - 1] == 0xAD) _advance[cut - 1] = [self hyphen_:cut - 1];
-          break;
-        }
-        Line *l = [self newLine_];
-        CGFloat drop = [self heighten_:l from:at to:cut < stop ? cut : after style:style];
-        l->start = at, l->end = cut < stop ? cut : after, l->wrapped = cut < stop;
-        l->top = below, l->baseline = below + drop;
-        l->x = from + indent, l->from = from, l->to = to;
-        l->rtl = _level && at < _length ? _level[at] >> 7 : style.baseWritingDirection == NSWritingDirectionRightToLeft;
-        l->row = _rowCount;
-        [self finish_:l room:room style:style paragraphEnd:stop];
-        below += l->height + (cut < stop || more ? style.lineSpacing : 0);
-        at = cut;
-      } while (at < stop);
-      below += style.paragraphSpacing;
-      at = after;
-    }
+    CGFloat to = fmax(from + 1, cells->left + (cells->right[c] - cells->left) * scale - cells->gap), below;
+    below = [self cell_:at to:cellEnd next:cellNext from:from to:to y:y indent:fmax(0, cells->left)];
+    at = cellNext;
     bottom = fmax(bottom, below);
   }
-  _rows[_rowCount - 1] = (TableRow){start, first, y, bottom, scale, cells};
+  _rows[_rowCount - 1] = (TableRow){start, first, y, bottom, scale, fmin(edge, width), cells};
   return bottom - y;
+}
+- (void)roomForRow_ {
+  TableRow *rows = _rowCount & (_rowCount - 1) ? _rows : realloc(_rows, (size_t)MAX(2 * _rowCount, 1) * sizeof *rows);
+  if (!rows) abort();
+  _rows = rows;
+}
+
+// ---- Blocks and tables of paragraph styles ----
+
+- (NSUInteger)afterParagraph_:(NSUInteger)i {
+  while (i < _length && (!is_newline(_text[i]) || _text[i] == 0x2028)) i++;
+  if (i + 1 < _length && _text[i] == '\r' && _text[i + 1] == '\n') i++;
+  return i < _length ? i + 1 : i;
+}
+- (NSTextTableBlock *)cellAt_:(NSUInteger)i {
+  NSTextBlock *b = i < _length ? [self styleAt_:i].textBlocks.firstObject : nil;
+  return [b isKindOfClass:NSTextTableBlock.class] ? (NSTextTableBlock *)b : nil;
+}
+static CGFloat of_total(CGFloat v, NSTextBlockValueType type, CGFloat total) { return type == NSTextBlockValueTypePercentage ? v * total / 100 : v; }
+static CGFloat layer_of(NSTextBlock *b, NSTextBlockLayer layer, CGRectEdge edge, CGFloat total) {
+  CGFloat v = of_total([b widthForLayer:layer rectEdge:edge], [b widthValueTypeForLayer:layer rectEdge:edge], total);
+  return layer == NSTextBlockLayerMargin ? v : fmax(v, 0);
+}
+static CGFloat edge_of(NSTextBlock *b, CGRectEdge edge, CGFloat total) {
+  return layer_of(b, NSTextBlockLayerPadding, edge, total) + layer_of(b, NSTextBlockLayerBorder, edge, total) + layer_of(b, NSTextBlockLayerMargin, edge, total);
+}
+// What the block wants to be wide with its edges, 0: it does not say.
+static CGFloat width_of(NSTextBlock *b, CGFloat total) {
+  CGFloat edges = edge_of(b, CGRectMinXEdge, total) + edge_of(b, CGRectMaxXEdge, total), all = 0;
+  CGFloat own = [b valueForDimension:NSTextBlockDimensionWidth], least = [b valueForDimension:NSTextBlockDimensionMinimumWidth], most = [b valueForDimension:NSTextBlockDimensionMaximumWidth];
+  if (own > 0) all = [b valueTypeForDimension:NSTextBlockDimensionWidth] == NSTextBlockValueTypePercentage ? own * total / 100 : own + edges;
+  if (least > 0) all = fmax(all, of_total(least, [b valueTypeForDimension:NSTextBlockDimensionMinimumWidth], total) + edges);
+  if (most > 0 && all > 0) all = fmin(all, of_total(most, [b valueTypeForDimension:NSTextBlockDimensionMaximumWidth], total) + edges);
+  return all;
+}
+- (Box *)newBox_:(NSTextBlock *)b total:(CGFloat)total {
+  if (_boxCount == _boxRoom) {
+    _boxRoom = MAX(16, 2 * _boxRoom);
+    _boxes = realloc(_boxes, (size_t)_boxRoom * sizeof *_boxes);
+    if (!_boxes) abort();
+  }
+  Box *box = &_boxes[_boxCount++];
+  *box = (Box){0};
+  if ((box->back = b.backgroundColor)) [_keep addObject:box->back];
+  for (int e = 0; e < 4; e++) {
+    box->borders[e] = layer_of(b, NSTextBlockLayerBorder, (CGRectEdge)e, total);
+    if ((box->colors[e] = [b borderColorForRectEdge:(CGRectEdge)e])) [_keep addObject:box->colors[e]];
+  }
+  box->stands = b.verticalAlignment;
+  return box;
+}
+// The columns of the table whose first paragraph is at start, and its own box from y on; where its rows begin, or -1: it has more columns than there is room for.
+- (CGFloat)table_:(NSTextTable *)table from:(NSUInteger)start y:(CGFloat)y width:(CGFloat)width {
+  CGFloat widths[MOST_COLUMNS] = {0};
+  NSInteger count = MAX(1, table.numberOfColumns);
+  _table = table, _openCount = 0, _firstRow = [self cellAt_:start].startingRow;
+  // UNDOCUMENTED: a column of 100 points where the text's width has no limit and the table does not say its own.
+  CGFloat place = isinf(width) ? 100 * (CGFloat)MIN(count, MOST_COLUMNS) : width, whole = fmin(width_of(table, place), isinf(width) ? UNLIMITED : place);
+  CGFloat left = edge_of(table, CGRectMinXEdge, place), total = fmax(1, (whole > 0 ? whole : place) - left - edge_of(table, CGRectMaxXEdge, place));
+  NSTextTableBlock *before = nil;
+  NSUInteger i = start;
+  for (NSTextTableBlock *b; (b = [self cellAt_:i]) && b.table == table; i = [self afterParagraph_:i]) {
+    if (b == before) continue;
+    before = b;
+    NSInteger c = b.startingColumn, span = MAX(1, b.columnSpan);
+    if (c < 0 || c >= MOST_COLUMNS || span > MOST_COLUMNS - c) count = MOST_COLUMNS + 1;
+    else count = MAX(count, c + span);
+    if (count <= MOST_COLUMNS && span == 1) widths[c] = fmax(widths[c], width_of(b, total));
+  }
+  _tableEnd = i, _columnCount = count > MOST_COLUMNS ? 0 : (int)count;
+  if (!_columnCount) return -1;
+  // UNDOCUMENTED: columns that do not say their width share what is left alike, and columns that are too wide together are made narrower alike,
+  // but not where the algorithm is the fixed one. Both algorithms are the same otherwise; the text of a cell does not make its column wider.
+  CGFloat sum = 0;
+  int open = 0;
+  for (int c = 0; c < count; c++) sum += widths[c], open += widths[c] <= 0;
+  CGFloat share = open ? fmax((total - sum) / open, 20) : 0, all = sum + open * share;
+  CGFloat scale = all > total && table.layoutAlgorithm != NSTextTableLayoutAlgorithmFixed ? total / all : 1;
+  _columns_[0] = left;
+  for (int c = 0; c < count; c++) _columns_[c + 1] = _columns_[c] + (widths[c] > 0 ? widths[c] : share) * scale;
+  _tableBox = _boxCount;
+  Box *box = [self newBox_:table total:place];
+  box->start = start;
+  box->x0 = layer_of(table, NSTextBlockLayerMargin, CGRectMinXEdge, place), box->y0 = box->y1 = y + layer_of(table, NSTextBlockLayerMargin, CGRectMinYEdge, place);
+  box->x1 = _columns_[count] + edge_of(table, CGRectMaxXEdge, place) - layer_of(table, NSTextBlockLayerMargin, CGRectMaxXEdge, place);
+  box->margin = layer_of(table, NSTextBlockLayerMargin, CGRectMaxYEdge, place), box->after = edge_of(table, CGRectMaxYEdge, place);
+  return y + edge_of(table, CGRectMinYEdge, place);
+}
+- (void)shift_:(Box *)box by:(CGFloat)by {
+  if (by > 0) for (NSUInteger i = box->line; i < box->line + box->lines; i++) _lines[i].top += by, _lines[i].baseline += by;
+}
+// The paragraphs of one block, or those of a table's row, from y on; *next: after them. The bottom, or -INFINITY: they are laid out as other text is.
+- (CGFloat)blocks_:(NSUInteger)start next:(NSUInteger *)next y:(CGFloat)y width:(CGFloat)width {
+  NSTextBlock *block = [self styleAt_:start].textBlocks.firstObject;
+  NSTextTableBlock *cell = [self cellAt_:start];
+  if (!cell) {
+    _table = nil, _tableEnd = 0, _openCount = 0;
+    CGFloat place = isinf(width) ? 300 : width, own = fmin(width_of(block, place), isinf(width) ? UNLIMITED : place);
+    _columns_[0] = 0, _columns_[1] = own > 0 ? own : place, _columnCount = 1;
+  } else if (cell.table != _table || start >= _tableEnd) {
+    y = [self table_:cell.table from:start y:y width:width];
+  }
+  if (!_columnCount) return -INFINITY;
+  CGFloat total = _columns_[_columnCount] - _columns_[0], bottom = y, line = 0;
+  NSTextTable *table = cell.table;
+  NSInteger rowNumber = cell.startingRow;
+  int firstBox = _boxCount;
+  NSUInteger first = _lineCount, at = start;
+  [self roomForRow_];
+  _rowCount++;
+  for (NSTextBlock *b = block; b;) {
+    NSUInteger end = at, after = at;
+    do end = after, after = [self afterParagraph_:after]; while (after < _length && [self styleAt_:after].textBlocks.firstObject == b);
+    while (end < after && !(is_newline(_text[end]) && _text[end] != 0x2028)) end++;  // of the last paragraph, without its newline
+    NSTextTableBlock *c = cell ? (NSTextTableBlock *)b : nil;
+    int column = (int)c.startingColumn, last = column + (int)MAX(1, c.columnSpan);
+    Box *box = [self newBox_:b total:total];
+    CGFloat margins[4], insets[4];
+    for (int e = 0; e < 4; e++) margins[e] = layer_of(b, NSTextBlockLayerMargin, (CGRectEdge)e, total), insets[e] = edge_of(b, (CGRectEdge)e, total);
+    box->start = at, box->line = _lineCount, box->lastRow = rowNumber > NSIntegerMax / 2 ? rowNumber : rowNumber + MIN(MAX(1, c.rowSpan), 1 << 20) - 1;
+    box->x0 = _columns_[column] + margins[CGRectMinXEdge], box->x1 = _columns_[last] - margins[CGRectMaxXEdge], box->y0 = y + margins[CGRectMinYEdge];
+    box->after = insets[CGRectMaxYEdge], box->margin = margins[CGRectMaxYEdge];
+    if (table.collapsesBorders) {  // cells next to each other have one border together
+      if (column > 0) box->x0 -= box->borders[CGRectMinXEdge];
+      if (rowNumber > _firstRow) box->y0 -= box->borders[CGRectMinYEdge];
+    }
+    if (table.hidesEmptyCells && end == at) box->back = nil, memset(box->borders, 0, sizeof box->borders);
+    CGFloat from = _columns_[column] + insets[CGRectMinXEdge], to = fmax(from + 1, _columns_[last] - insets[CGRectMaxXEdge]), top = y + insets[CGRectMinYEdge];
+    int index = _boxCount - 1;
+    CGFloat text = [self cell_:at to:end next:after from:from to:to y:top indent:0];
+    box = &_boxes[index];
+    box->text = text, box->lines = _lineCount - box->line;
+    CGFloat least = 0;
+    for (int d = NSTextBlockDimensionHeight; d <= NSTextBlockDimensionMinimumHeight; d++)
+      if ([b valueTypeForDimension:d] == NSTextBlockValueTypeAbsolute) least = fmax(least, [b valueForDimension:d]);
+    if (box->lines && box->stands == NSTextBlockVerticalAlignmentBaseline) line = fmax(line, _lines[box->line].baseline);
+    if (box->lastRow == rowNumber || _openCount == MOST_COLUMNS) box->lastRow = rowNumber, bottom = fmax(bottom, fmax(text, top + least) + box->after);
+    else _open[_openCount++] = index;
+    at = after;
+    c = cell ? [self cellAt_:at] : nil;
+    b = c && c.table == table && c.startingRow == rowNumber && at < _tableEnd ? c : nil;
+  }
+  // Cells of rows before this one that end here make it higher if their text needs it.
+  bool ends = !cell || at >= _tableEnd;
+  NSInteger following = ends ? 0 : [self cellAt_:at].startingRow;
+  int kept = 0, closing = 0, closed[MOST_COLUMNS];
+  for (int i = 0; i < _openCount; i++) {
+    Box *box = &_boxes[_open[i]];
+    if (!ends && following <= box->lastRow && following > rowNumber) _open[kept++] = _open[i];
+    else closed[closing++] = _open[i], bottom = fmax(bottom, box->text + box->after);
+  }
+  _openCount = kept;
+  for (int i = firstBox; i < _boxCount + closing; i++) {
+    Box *box = &_boxes[i < _boxCount ? i : closed[i - _boxCount]];
+    if (i < _boxCount && box->lastRow != rowNumber) {
+      box->y1 = bottom - box->margin;  // until its last row is known
+      continue;
+    }
+    box->y1 = bottom - box->margin;
+    CGFloat spare = bottom - box->after - box->text;
+    if (box->stands == NSTextBlockVerticalAlignmentMiddle) [self shift_:box by:spare / 2];
+    if (box->stands == NSTextBlockVerticalAlignmentBottom) [self shift_:box by:spare];
+    if (box->stands == NSTextBlockVerticalAlignmentBaseline && box->lines && box->line >= first) [self shift_:box by:fmin(line - _lines[box->line].baseline, spare)];
+  }
+  _rows[_rowCount - 1] = (TableRow){start, first, y, bottom, 1, _columns_[_columnCount], nil};
+  if (cell) {
+    Box *whole = &_boxes[_tableBox];
+    whole->y1 = bottom + whole->after - whole->margin;
+    if (ends) bottom += whole->after, _table = nil;
+  }
+  *next = at;
+  return bottom;
+}
+
+// ---- Markers of lists ----
+
+// The marker of the item that the paragraph at start is, and the style that has room for it. numbers: those that the lists of the paragraph before have reached.
+- (NSParagraphStyle *)markerAt_:(NSUInteger)start style:(NSParagraphStyle *)style numbers:(NSMapTable *)numbers {
+  NSArray<NSTextList *> *lists = style.textLists;
+  for (NSTextList *l in numbers.keyEnumerator.allObjects) if ([lists indexOfObjectIdenticalTo:l] == NSNotFound) [numbers removeObjectForKey:l];
+  NSTextList *list = lists.lastObject;
+  if (!list) return style;
+  NSNumber *before = [numbers objectForKey:list];
+  NSInteger number = before ? before.integerValue + 1 : [_attributedString itemNumberInTextList:list atIndex:start];
+  [numbers setObject:@(number) forKey:list];
+  NSString *text = [list markerForItemNumber:number];
+  for (NSUInteger i = lists.count - 1; i > 0 && list.listOptions & NSTextListPrependEnclosingMarker && i + 16 > lists.count; i--) {
+    list = lists[i - 1];
+    text = [[list markerForItemNumber:[([numbers objectForKey:list] ?: @(list.startingItemNumber)) integerValue]] stringByAppendingString:text];
+  }
+  // Text that brings its markers along, as a list in HTML does, has a tab, the marker and a tab in front of it.
+  if (_text[start] == '\t' && [_attributedString.string rangeOfString:text options:NSAnchoredSearch range:NSMakeRange(start + 1, _length - start - 1)].length) return style;
+  NSMutableParagraphStyle *p = [style mutableCopy];
+  CGFloat place;
+  if (style.headIndent == 0) {  // UNDOCUMENTED: as the elements of TextKit 2 do it, 36 points for each level
+    CGFloat in = 36 * (CGFloat)MIN(lists.count, 64);
+    p.headIndent = in, place = in - 25;
+    p.tabStops = @[ [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:in options:@{}] ];
+  } else {
+    place = style.firstLineHeadIndent + [self tab_:start from:style.firstLineHeadIndent to:start style:style];
+  }
+  NSMutableDictionary *a = [[_attributedString attributesAtIndex:start effectiveRange:NULL] mutableCopy];
+  [a removeObjectsForKeys:@[ NSAttachmentAttributeName, NSLinkAttributeName, NSParagraphStyleAttributeName, NSUnderlineStyleAttributeName, NSStrikethroughStyleAttributeName, NSBackgroundColorAttributeName ]];
+  ApxListMarker *m = [ApxListMarker new];
+  m->layout = [[ApxTextLayout alloc] initWithAttributedString:[[NSAttributedString alloc] initWithString:text attributes:a] size:CGSizeZero];
+  m->layout.defaultFont = _defaultFont;
+  m->x = place;
+  if (!_markers) _markers = [NSMutableDictionary dictionary];
+  _markers[@(start)] = m;
+  CGFloat after = place + m->layout.usedSize.width;
+  p.firstLineHeadIndent = after + [self tab_:start from:after to:start style:p];
+  return p;
+}
+- (void)drawMarkers_:(NSRange)range atPoint:(CGPoint)origin color:(UIColor *)color from:(CGFloat)above to:(CGFloat)below {
+  for (NSUInteger i = 0; i < _lineCount && _lines[i].top <= below; i++) {
+    Line *l = &_lines[i];
+    if (l->top + l->height < above || !NSLocationInRange(l->start, range)) continue;
+    ApxListMarker *m = l->end > l->start || !i || l->start >= _length ? _markers[@(l->start)] : nil;
+    if (!m) continue;
+    CGFloat edge = isinf(l->to) ? _usedWidth : l->to, x = l->rtl ? edge - m->x - m->layout.usedSize.width : l->from + m->x;
+    [m->layout drawRange:NSMakeRange(0, NSUIntegerMax / 2) atPoint:CGPointMake(origin.x + x, origin.y + l->baseline - m->layout.firstBaseline) color:color];
+  }
 }
 - (void)layoutAtScale_:(CGFloat)scale {
   apx_count(APX_COUNT_texts);
@@ -653,6 +916,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
   _usedWidth = 0;
   Row row = {0};
   NSUInteger refused = 0;  // the end of a table's row that is laid out as other text is
+  NSMapTable *numbers = _listMarkers && !_secure && !_spans ? [NSMapTable strongToStrongObjectsMapTable] : nil;
   for (NSUInteger start = 0; !full;) {  // paragraphs
     if (start >= _length && start > 0 && !(_lineAfterLastNewline && is_newline(_text[_length - 1]))) break;
     NSUInteger end = start;
@@ -679,6 +943,23 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
       }
       refused = rowEnd;
     }
+    if (start < _length && start >= refused && !_spans && !_secure && max == NSUIntegerMax && style.textBlocks.count) {
+      NSUInteger after = start, lines = _lineCount;
+      int rows = _rowCount, boxes = _boxCount;
+      CGFloat bottomNow = [self blocks_:start next:&after y:y width:width];
+      if (!isinf(bottomNow) && after > start) {
+        if (lines && bottomNow > bottom) {
+          _lineCount = lines, _rowCount = rows, _boxCount = boxes;
+          break;
+        }
+        y = bottomNow;
+        if (after >= _length && !is_newline(_text[after - 1])) break;
+        start = after;
+        continue;
+      }
+      refused = _tableEnd > start ? _tableEnd : after;
+    }
+    if (numbers && start < _length) style = [self markerAt_:start style:style numbers:numbers];
     CGFloat hyphenated = style.hyphenationFactor > 0 ? style.hyphenationFactor : style.usesDefaultHyphenation ? 1 : _hyphenationFactor;
     bool rtlStyle = style.baseWritingDirection == NSWritingDirectionRightToLeft;
     if (rtlStyle && !_level && _length && !_secure) [self directions_];
@@ -802,7 +1083,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
     }
   }
   for (NSUInteger i = 0; i < _lineCount; i++) _usedWidth = fmax(_usedWidth, _lines[i].x + _lines[i].full);
-  for (int i = 0; i < _rowCount; i++) _usedWidth = fmax(_usedWidth, fmin(_rows[i].cells->right[_rows[i].cells->count - 1], width));
+  for (int i = 0; i < _rowCount; i++) _usedWidth = fmax(_usedWidth, _rows[i].right);
   _usedHeight = last->row ? _rows[last->row - 1].bottom : last->top + last->height;
   // Alignment is relative to the widest line when the width has no limit.
   for (NSUInteger i = 0; i < _lineCount; i++) {
@@ -902,7 +1183,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
   return hangs(last) || (last == 0xAD && _advance[l->visible - 1] > 0) ? _advance[l->visible - 1] : 0;
 }
 - (void)align_:(Line *)l width:(CGFloat)width {
-  NSParagraphStyle *style = [self styleAt_:l->start];
+  NSParagraphStyle *style = [self styleAt_:l->start];  // but for the indents, which the line has
   NSTextAlignment how = style.alignment;
   if (how == NSTextAlignmentNatural || (how == NSTextAlignmentJustified && !l->wrapped))
     how = l->rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
@@ -1460,6 +1741,29 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     }
   CGContextRestoreGState(c);
 }
+// The colours of the blocks, and over them their borders.
+- (void)drawBoxes_:(NSRange)range atPoint:(CGPoint)origin from:(CGFloat)above to:(CGFloat)below {
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  for (int pass = 0; pass < 2; pass++)
+    for (int i = 0; i < _boxCount; i++) {
+      Box *b = &_boxes[i];
+      if (b->y1 < above || b->y0 > below || b->x1 <= b->x0 || b->y1 <= b->y0 || !NSLocationInRange(b->start, range)) continue;
+      CGRect r = CGRectMake(origin.x + b->x0, origin.y + b->y0, b->x1 - b->x0, b->y1 - b->y0);
+      CGContextSaveGState(c);
+      if (!pass && b->back) {
+        CGContextSetFillColorWithColor(c, b->back.CGColor);
+        CGContextFillRect(c, r);
+      }
+      for (int e = 0; pass && e < 4; e++) {
+        if (b->borders[e] <= 0) continue;
+        CGRect side, rest;
+        CGRectDivide(r, &side, &rest, b->borders[e], (CGRectEdge)e);
+        CGContextSetFillColorWithColor(c, (b->colors[e] ?: UIColor.blackColor).CGColor);
+        CGContextFillRect(c, side);
+      }
+      CGContextRestoreGState(c);
+    }
+}
 - (void)drawAtPoint:(CGPoint)origin { [self drawRange:NSMakeRange(0, NSUIntegerMax / 2) atPoint:origin color:nil]; }
 - (void)drawRange:(NSRange)range atPoint:(CGPoint)origin color:(UIColor *)color {
   [self layout_];
@@ -1475,7 +1779,8 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     Line *l = &_lines[mid];
     if ((l->row ? _rows[l->row - 1].bottom : l->top + l->height) + l->height < above) lo = mid + 1; else hi = mid;
   }
-  if (!color) for (int i = 0; i < _rowCount && _rows[i].top <= below; i++) if (_rows[i].bottom >= above && NSLocationInRange(_rows[i].start, range)) [self drawRow_:&_rows[i] atPoint:origin];
+  if (!color) [self drawBoxes_:range atPoint:origin from:above to:below];
+  if (!color) for (int i = 0; i < _rowCount && _rows[i].top <= below; i++) if (_rows[i].cells && _rows[i].bottom >= above && NSLocationInRange(_rows[i].start, range)) [self drawRow_:&_rows[i] atPoint:origin];
   for (NSUInteger i = lo; i < _lineCount; i++) {
     Line *l = &_lines[i];
     if ((l->row ? _rows[l->row - 1].top : l->top) - l->height > below || l->start >= NSMaxRange(range)) break;
@@ -1503,6 +1808,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     if (l->clip > 0) CGContextRestoreGState(c);
   }
   ApxCGContextEndText(c);
+  if (_markers) [self drawMarkers_:range atPoint:origin color:color from:above to:below];
 }
 
 // ---- Index and position ----
