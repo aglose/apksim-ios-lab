@@ -2,16 +2,19 @@
 #import <ARKit/ARKit.h>
 #import "ApxSystem_Private.h"
 #import "apx.h"
-NSError *ApxARError(ARErrorCode code);
+#import "ARKit_Private.h"
 
 @implementation ARSession {
   NSUUID *_identifier;
+  NSHashTable<id<ApxARWatcher>> *_views;
   ARConfiguration *_configuration;
 }
 - (instancetype)init {
-  if ((self = [super init])) _identifier = NSUUID.UUID;
+  if ((self = [super init])) _identifier = NSUUID.UUID, _views = [NSHashTable weakObjectsHashTable];
   return self;
 }
+- (void)_apxAddView:(id<ApxARWatcher>)view { @synchronized(self) { [_views addObject:view]; } }
+- (void)_apxRemoveView:(id<ApxARWatcher>)view { @synchronized(self) { [_views removeObject:view]; } }
 + (BOOL)automaticallyNotifiesObserversOfIdentifier { return NO; }
 - (NSUUID *)identifier { @synchronized(self) { return _identifier; } }
 - (ARConfiguration *)configuration { @synchronized(self) { return _configuration; } }
@@ -29,7 +32,16 @@ NSError *ApxARError(ARErrorCode code);
     @synchronized(s) { s->_identifier = NSUUID.UUID; }
     [s didChangeValueForKey:@"identifier"];
     id<ARSessionDelegate> d = s.delegate;
-    if ([d respondsToSelector:@selector(session:didFailWithError:)]) [d session:s didFailWithError:ApxARError(copy ? ARErrorCodeUnsupportedConfiguration : ARErrorCodeInvalidConfiguration)];
+    NSError *error = ApxARError(copy ? ARErrorCodeUnsupportedConfiguration : ARErrorCodeInvalidConfiguration);
+    if ([d respondsToSelector:@selector(session:didFailWithError:)]) [d session:s didFailWithError:error];
+    ApxOnMain(^{  // the delegate of a view is told too. UNDOCUMENTED: once, when it is that of the session as well
+      NSArray<id<ApxARWatcher>> *views;
+      @synchronized(s) { views = s->_views.allObjects; }
+      for (id<ApxARWatcher> v in views) {
+        id<ARSessionObserver> o = v._apxObserver;
+        if (o != (id)d && [o respondsToSelector:@selector(session:didFailWithError:)]) [o session:s didFailWithError:error];
+      }
+    });
   });
 }
 - (void)pause {}

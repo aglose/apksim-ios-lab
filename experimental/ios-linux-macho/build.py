@@ -162,7 +162,8 @@ def nm(path, *flags):
 
 # Frameworks that few apps use, each a library of its own that is loaded with the first image linked with it (runtime/macho.c, kit_part):
 # the tables and constants of the kit are written to when it is loaded, and would be memory of every app. Nothing in the kit is linked
-# with one of these.
+# with one of these. NEEDS: the parts that one is linked with itself, which are loaded with it.
+NEEDS = {"ARKit": ["SceneKit", "SpriteKit"]}
 PARTS = ["ARKit", "CarPlay", "CoreBluetooth", "CoreML", "CoreNFC", "EventKitUI", "GameController", "GameKit", "GameplayKit", "HealthKit", "HomeKit", "MetricKit", "MultipeerConnectivity", "NaturalLanguage", "PDFKit", "SceneKit", "ScreenCaptureKit", "SpriteKit", "XCTest"]
 
 
@@ -190,10 +191,11 @@ def build_frameworks():
     for src, obj in zip(srcs, compile_all(srcs, OUT / "frameworks", flags, key)):
         part = src.parent.name if src.parent.parent.name == "System" and src.parent.name in (*PARTS, "Metal") else "UIKit"
         groups.setdefault(part, []).append(obj)
-    for part, objs in groups.items():
+    for part, objs in sorted(groups.items(), key=lambda g: g[0] in NEEDS):
         lib, framework = OUT / {"UIKit": "ApksimKit.dylib", "Metal": "Metal.dylib"}.get(part, f"ApksimKit-{part}.dylib"), f"/System/Library/Frameworks/{part}.framework/{part}"
         rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains",
-                        "-undefined", "dynamic_lookup", "-install_name", framework, "-o", lib, *objs])
+                        "-undefined", "dynamic_lookup", "-install_name", framework, "-o", lib, *objs,
+                        *(OUT / f"ApksimKit-{n}.tbd" for n in NEEDS.get(part, ()))])
         if rc:
             sys.exit(f"build.py: {part}: link failed\n{text}")
         defined[part], needed[part] = nm(lib, "--defined-only", "--extern-only"), nm(lib, "--undefined-only")
@@ -205,7 +207,7 @@ def build_frameworks():
     host = host_symbols()
     if inside := sorted(s for part in groups if part != "UIKit" for s in needed["UIKit"] & (defined[part] - host)):
         sys.exit("build.py: the kit is linked with a framework that is loaded later: " + " ".join(inside))
-    missing = sorted(s for part in groups for s in needed[part] - host - defined[part] - defined["UIKit"] if not s.startswith("_cairo_"))
+    missing = sorted(s for part in groups for s in needed[part].difference(host, defined["UIKit"], *(defined[p] for p in (part, *NEEDS.get(part, ())))) if not s.startswith("_cairo_"))
     kit, defined = OUT / "ApksimKit.dylib", set().union(*defined.values())
     modules = (SDK / "module.modulemap").read_text()
     for d in sorted(SDK.iterdir()):

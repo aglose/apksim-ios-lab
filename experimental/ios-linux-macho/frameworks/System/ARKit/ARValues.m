@@ -2,13 +2,14 @@
 // arithmetic of a camera.
 #import <ARKit/ARKit.h>
 #import "ApxSystem_Private.h"
+#import "ARKit_Private.h"
 #import "apx.h"
 
 NSString *const ARErrorDomain = @"ARErrorDomain";
-NSString *const ARReferenceObjectArchiveExtension = @"arobject";
 NSError *ApxARError(ARErrorCode code) {
   NSString *say = code == ARErrorCodeUnsupportedConfiguration ? @"This device does not support the configuration." : code == ARErrorCodeInvalidReferenceImage ? @"The image has too little in it to be found."
-                  : code == ARErrorCodeInvalidReferenceObject ? @"The object cannot be read." : code == ARErrorCodeFileIOFailed ? @"The file cannot be read." : @"The request failed.";
+                  : code == ARErrorCodeInvalidReferenceObject ? @"The object cannot be read." : code == ARErrorCodeFileIOFailed ? @"The file cannot be read or written."
+                  : code == ARErrorCodeInvalidWorldMap ? @"The world map cannot be read." : code == ARErrorCodeObjectMergeFailed ? @"The objects have nothing in common." : @"The request failed.";
   return [NSError errorWithDomain:ARErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : say}];
 }
 
@@ -160,18 +161,6 @@ NSError *ApxARError(ARErrorCode code) {
   double mean = sum / (N * N), spread = sqrt(MAX(squares / (N * N) - mean * mean, 0));
   NSError *error = spread < 255 * .02 || !(_physicalSize.width > 0) ? ApxARError(ARErrorCodeInvalidReferenceImage) : nil;
   ApxOnMain(^{ done(error); });
-}
-@end
-@implementation ARReferenceObject
-+ (NSSet<ARReferenceObject *> *)referenceObjectsInGroupNamed:(NSString *)name bundle:(NSBundle *)bundle {
-  apx_gap("ARKit: AR resource groups of an asset catalog are not read");
-  return nil;
-}
-- (instancetype)initWithArchiveURL:(NSURL *)url error:(NSError **)error {  // the format is not public
-  BOOL there = [NSFileManager.defaultManager isReadableFileAtPath:url.path ?: @""];
-  if (there) apx_gap("ARKit: a scanned object is not read");
-  if (error) *error = ApxARError(there ? ARErrorCodeInvalidReferenceObject : ARErrorCodeFileIOFailed);
-  return nil;
 }
 @end
 
@@ -358,8 +347,6 @@ static simd_float2x2 turn(UIInterfaceOrientation o) {  // from camera space to t
 @end
 @implementation ARPlaneExtent
 @end
-@implementation ARPlaneGeometry
-@end
 @implementation ARPlaneAnchor
 + (BOOL)isClassificationSupported { return NO; }
 @end
@@ -402,11 +389,7 @@ static simd_float2x2 turn(UIInterfaceOrientation o) {  // from camera space to t
 @end
 @implementation ARDepthData
 @end
-@implementation ARPointCloud
-@end
 @implementation ARFrame
-@end
-@implementation ARWorldMap
 @end
 @implementation ARGeoTrackingStatus
 @end

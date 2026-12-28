@@ -2,6 +2,8 @@
 GAPS = {
     "CoreML: a model that Xcode compiled is of a layout that is not public: only one that the app compiles itself (compileModelAtURL:) loads",
     "CoreML: the operation of_no_kind of a program does not run",
+    "ARKit: a world map that this runner has not kept is not read",
+    "ARKit: a scanned object that this runner has not written is not read",
 }
 
 

@@ -1,5 +1,5 @@
-// What Apple's documentation says of ARKit on the iPhone (https://developer.apple.com/documentation/arkit), without what needs SceneKit, SpriteKit or
-// RealityKit, scans of objects and matte textures. This runner is a device without support: no session runs, and so nobody makes a frame, or the
+// What Apple's documentation says of ARKit on the iPhone (https://developer.apple.com/documentation/arkit), without what needs
+// RealityKit, matte textures, the joints of bodies and tracked objects (.referenceobject files). This runner is a device without support: no session runs, and so nobody makes a frame, or the
 // anchors and geometry that only a session finds; those classes are here for the code that names them. UNDOCUMENTED: all numbers and the order of the
 // names in an enumeration.
 #ifndef APX_ARKIT_H
@@ -10,6 +10,8 @@
 #import <ImageIO/CGImageProperties.h>
 #import <Metal/Metal.h>
 #import <QuickLook/QuickLook.h>
+#import <SceneKit/SceneKit.h>
+#import <SpriteKit/SpriteKit.h>
 #import <UIKit/UIKit.h>
 #import <simd/simd.h>
 @class ARFrame, ARSession, ARCamera, ARReferenceImage, ARReferenceObject, ARWorldMap, ARRaycastQuery, ARCollaborationData, ARGeoTrackingStatus, ARCoachingOverlayView, ARSkeletonDefinition, ARPointCloud;
@@ -142,10 +144,17 @@ typedef NS_ENUM(NSInteger, AREnvironmentTexturing) { AREnvironmentTexturingNone 
 - (instancetype)init NS_UNAVAILABLE;
 @end
 FOUNDATION_EXPORT NSString *const ARReferenceObjectArchiveExtension;
-@interface ARReferenceObject : NSObject
+@interface ARReferenceObject : NSObject <NSSecureCoding>
 @property (nullable, copy, nonatomic) NSString *name;
+@property (readonly, nullable, strong, nonatomic) NSString *resourceGroupName;
+@property (readonly, nonatomic) simd_float3 center, extent, scale;
+@property (readonly, strong, nonatomic) ARPointCloud *rawFeaturePoints;
+@property (readonly, nullable, strong, nonatomic) NSURL *usdzFile;
 + (nullable NSSet<ARReferenceObject *> *)referenceObjectsInGroupNamed:(NSString *)name bundle:(nullable NSBundle *)bundle NS_SWIFT_NAME(referenceObjects(inGroupNamed:bundle:));
 - (nullable instancetype)initWithArchiveURL:(NSURL *)url error:(NSError **)error;
+- (ARReferenceObject *)referenceObjectByApplyingTransform:(simd_float4x4)transform NS_SWIFT_NAME(applyingTransform(_:));
+- (nullable ARReferenceObject *)referenceObjectByMergingObject:(ARReferenceObject *)object error:(NSError **)error NS_SWIFT_NAME(merging(_:));
+- (BOOL)exportObjectToURL:(NSURL *)url previewImage:(nullable UIImage *)previewImage error:(NSError **)error NS_SWIFT_NAME(export(to:previewImage:));
 + (instancetype)new NS_UNAVAILABLE;
 - (instancetype)init NS_UNAVAILABLE;
 @end
@@ -214,8 +223,11 @@ typedef NS_ENUM(NSInteger, ARPlaneClassification) {
 @interface ARPlaneExtent : NSObject
 @property (readonly) float rotationOnYAxis, width, height;
 @end
-@interface ARPlaneGeometry : NSObject
-@property (readonly) NSUInteger triangleCount;
+@interface ARPlaneGeometry : NSObject <NSSecureCoding>
+@property (readonly, nonatomic) NSUInteger vertexCount, textureCoordinateCount, triangleCount, boundaryVertexCount;
+@property (readonly, nonatomic) const simd_float3 *vertices NS_REFINED_FOR_SWIFT, *boundaryVertices NS_REFINED_FOR_SWIFT;
+@property (readonly, nonatomic) const simd_float2 *textureCoordinates NS_REFINED_FOR_SWIFT;
+@property (readonly, nonatomic) const int16_t *triangleIndices NS_REFINED_FOR_SWIFT;
 @end
 @interface ARPlaneAnchor : ARAnchor
 @property (class, readonly, getter=isClassificationSupported) BOOL classificationSupported;
@@ -264,7 +276,10 @@ FOUNDATION_EXPORT ARBlendShapeLocation const
     ARBlendShapeLocationBrowOuterUpLeft, ARBlendShapeLocationBrowOuterUpRight, ARBlendShapeLocationCheekPuff, ARBlendShapeLocationCheekSquintLeft,
     ARBlendShapeLocationCheekSquintRight, ARBlendShapeLocationNoseSneerLeft, ARBlendShapeLocationNoseSneerRight, ARBlendShapeLocationTongueOut;
 @interface ARFaceGeometry : NSObject
-@property (readonly) NSUInteger triangleCount;
+@property (readonly, nonatomic) NSUInteger vertexCount, textureCoordinateCount, triangleCount;
+@property (readonly, nonatomic) const simd_float3 *vertices NS_REFINED_FOR_SWIFT;
+@property (readonly, nonatomic) const simd_float2 *textureCoordinates NS_REFINED_FOR_SWIFT;
+@property (readonly, nonatomic) const int16_t *triangleIndices NS_REFINED_FOR_SWIFT;
 - (nullable instancetype)initWithBlendShapes:(NSDictionary<ARBlendShapeLocation, NSNumber *> *)blendShapes;  // "nil if ARKit face tracking is not supported"
 @end
 @interface ARFaceAnchor : ARAnchor <ARTrackable>
@@ -357,8 +372,10 @@ typedef NS_ENUM(NSInteger, ARConfidenceLevel) { ARConfidenceLevelLow = 0, ARConf
 @property (readonly) CVPixelBufferRef depthMap;
 @property (readonly, nullable) CVPixelBufferRef confidenceMap;
 @end
-@interface ARPointCloud : NSObject
-@property (readonly) NSUInteger count;
+@interface ARPointCloud : NSObject <NSSecureCoding>
+@property (readonly, nonatomic) NSUInteger count;
+@property (readonly, nonatomic) const simd_float3 *points NS_REFINED_FOR_SWIFT;
+@property (readonly, nonatomic) const uint64_t *identifiers NS_REFINED_FOR_SWIFT;
 @end
 typedef NS_ENUM(NSInteger, ARWorldMappingStatus) {
   ARWorldMappingStatusNotAvailable = 0, ARWorldMappingStatusLimited, ARWorldMappingStatusExtending, ARWorldMappingStatusMapped
@@ -374,10 +391,10 @@ typedef NS_ENUM(NSInteger, ARWorldMappingStatus) {
 @property (strong, readonly, nullable) ARBody2D *detectedBody;
 @property (strong, readonly, nullable) ARDepthData *sceneDepth, *smoothedSceneDepth;
 @end
-@interface ARWorldMap : NSObject
-@property (readonly) simd_float3 center, extent;
-@property (copy) NSArray<__kindof ARAnchor *> *anchors;
-@property (strong, readonly) ARPointCloud *rawFeaturePoints;
+@interface ARWorldMap : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, nonatomic) simd_float3 center, extent;
+@property (copy, nonatomic) NSArray<__kindof ARAnchor *> *anchors;
+@property (strong, readonly, nonatomic) ARPointCloud *rawFeaturePoints;
 @end
 typedef NS_ENUM(NSInteger, ARGeoTrackingState) {
   ARGeoTrackingStateNotAvailable = 0, ARGeoTrackingStateInitializing, ARGeoTrackingStateLocalizing, ARGeoTrackingStateLocalized
@@ -463,6 +480,55 @@ typedef NS_ENUM(NSInteger, ARCoachingGoal) {
 @property (nonatomic) BOOL activatesAutomatically;
 @property (readonly, nonatomic) BOOL isActive;
 - (void)setActive:(BOOL)active animated:(BOOL)animated;
+@end
+
+// ---- Scenes ----
+typedef SCNDebugOptions ARSCNDebugOptions;
+FOUNDATION_EXPORT const SCNDebugOptions ARSCNDebugOptionShowWorldOrigin NS_SWIFT_NAME(ARSCNDebugOptions.showWorldOrigin);
+FOUNDATION_EXPORT const SCNDebugOptions ARSCNDebugOptionShowFeaturePoints NS_SWIFT_NAME(ARSCNDebugOptions.showFeaturePoints);
+@protocol ARSCNViewDelegate <SCNSceneRendererDelegate, ARSessionObserver>
+@optional
+- (nullable SCNNode *)renderer:(id<SCNSceneRenderer>)renderer nodeForAnchor:(ARAnchor *)anchor;
+- (void)renderer:(id<SCNSceneRenderer>)renderer didAddNode:(SCNNode *)node forAnchor:(ARAnchor *)anchor;
+- (void)renderer:(id<SCNSceneRenderer>)renderer willUpdateNode:(SCNNode *)node forAnchor:(ARAnchor *)anchor;
+- (void)renderer:(id<SCNSceneRenderer>)renderer didUpdateNode:(SCNNode *)node forAnchor:(ARAnchor *)anchor;
+- (void)renderer:(id<SCNSceneRenderer>)renderer didRemoveNode:(SCNNode *)node forAnchor:(ARAnchor *)anchor;
+@end
+@interface ARSCNView : SCNView <ARSessionProviding>
+@property (nonatomic, weak, nullable) IBOutlet id<ARSCNViewDelegate> delegate;
+@property (nonatomic, strong) ARSession *session;
+@property (nonatomic, strong) SCNScene *scene;
+@property (nonatomic) BOOL automaticallyUpdatesLighting, rendersCameraGrain, rendersMotionBlur;
+- (nullable ARAnchor *)anchorForNode:(SCNNode *)node;
+- (nullable SCNNode *)nodeForAnchor:(ARAnchor *)anchor;
+- (NSArray<ARHitTestResult *> *)hitTest:(CGPoint)point types:(ARHitTestResultType)types;
+- (nullable ARRaycastQuery *)raycastQueryFromPoint:(CGPoint)point allowingTarget:(ARRaycastTarget)target alignment:(ARRaycastTargetAlignment)alignment NS_SWIFT_NAME(raycastQuery(from:allowing:alignment:));
+- (simd_float3)unprojectPoint:(CGPoint)point ontoPlaneWithTransform:(simd_float4x4)planeTransform NS_REFINED_FOR_SWIFT;
+@end
+@class ARSKView;
+@protocol ARSKViewDelegate <SKViewDelegate, ARSessionObserver>
+@optional
+- (nullable SKNode *)view:(ARSKView *)view nodeForAnchor:(ARAnchor *)anchor;
+- (void)view:(ARSKView *)view didAddNode:(SKNode *)node forAnchor:(ARAnchor *)anchor;
+- (void)view:(ARSKView *)view willUpdateNode:(SKNode *)node forAnchor:(ARAnchor *)anchor;
+- (void)view:(ARSKView *)view didUpdateNode:(SKNode *)node forAnchor:(ARAnchor *)anchor;
+- (void)view:(ARSKView *)view didRemoveNode:(SKNode *)node forAnchor:(ARAnchor *)anchor;
+@end
+@interface ARSKView : SKView <ARSessionProviding>
+@property (nonatomic, weak, nullable) IBOutlet NSObject<ARSKViewDelegate> *delegate;
+@property (nonatomic, strong) ARSession *session;
+- (nullable ARAnchor *)anchorForNode:(SKNode *)node;
+- (nullable SKNode *)nodeForAnchor:(ARAnchor *)anchor;
+- (NSArray<ARHitTestResult *> *)hitTest:(CGPoint)point types:(ARHitTestResultType)types;
+@end
+@interface ARSCNPlaneGeometry : SCNGeometry
++ (nullable instancetype)planeGeometryWithDevice:(id<MTLDevice>)device;
+- (void)updateFromPlaneGeometry:(ARPlaneGeometry *)planeGeometry NS_SWIFT_NAME(update(from:));
+@end
+@interface ARSCNFaceGeometry : SCNGeometry
++ (nullable instancetype)faceGeometryWithDevice:(id<MTLDevice>)device;  // "nil if ... face tracking is not supported"
++ (nullable instancetype)faceGeometryWithDevice:(id<MTLDevice>)device fillMesh:(BOOL)fillMesh;
+- (void)updateFromFaceGeometry:(ARFaceGeometry *)faceGeometry NS_SWIFT_NAME(update(from:));
 @end
 @interface ARQuickLookPreviewItem : NSObject <QLPreviewItem>
 @property (strong, nonatomic, nullable) NSURL *canonicalWebPageURL;

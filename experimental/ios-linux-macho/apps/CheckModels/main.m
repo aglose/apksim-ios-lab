@@ -20,6 +20,7 @@ void checkNetworks(void);
 void checkPrograms(void);
 void checkLayers(void);
 void checkAR(void);
+void checkARViews(UIView *in);
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property(strong, nonatomic) UIWindow *window;
@@ -36,6 +37,7 @@ void checkAR(void);
     checkPrograms();
     checkLayers();
     checkAR();
+    checkARViews(self.window.rootViewController.view);
     NSLog(@"CheckModels: %d passed, %d failed", passed, failed);
   }];
   return YES;

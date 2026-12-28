@@ -1057,7 +1057,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   });
   // The Objective-C side comes first, as the Swift side is bound to it.
   int named = img->ndeps;
-  for (int i = is_app ? 0 : named; i <= named; i++) {
+  bool part_of_ours = !strncmp(img->name, "ApksimKit-", 10);  // some are linked with others: build.py's NEEDS
+  for (int i = is_app || part_of_ours ? 0 : named; i <= named; i++) {
     char own[64] = "";
     if (i == named && (is_app || sscanf(img->name, "libswift%63[^.]", own) != 1)) break;
     ApxImage *part = i < named ? img->deps[i] ? NULL : framework_part(img->dep_names[i]) : kit_part(own);

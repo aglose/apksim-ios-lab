@@ -451,7 +451,8 @@ The Objective-C checks need no Swift libraries.
   branches and layers of the app's own, `MLCustomLayer`) and ML programs (`.mlpackage` with its weights, about 130 operations, functions, states, lists). `MLUpdateTask` teaches nearest neighbours and networks
   (inner products and convolutions, SGD and Adam). An operation or a layer that does not run is refused by name when the model is compiled. **A `.mlmodelc` that Xcode compiled is refused**, as its form is not
   documented: an error and a gap that say so, so an app needs its `.mlmodel` or `.mlpackage` beside it or downloaded. So are Apple's own models (sound, words, detectors). **ARKit** has its sessions, configurations, anchors, geometry and the arithmetic of a camera, and says that
-  no configuration is supported, as on a device that cannot. `apps/CheckModels` covers both.
+  no configuration is supported, as on a device that cannot. `ARSCNView` and `ARSKView` show their scenes over black, with the camera at the origin. World maps and scanned objects are read, changed and kept
+  in a form of ours; Apple's own archives of them are refused. `apps/CheckModels` covers both.
 - **Siri's phrases, previews, file providers, cards**: `INUIAddVoiceShortcutViewController` and its button keep an app's phrases, which nobody listens for. `QLPreviewController` asks the preview extensions
   in the app's own package for the types that they name (a view, a drawing, data or a file). `NSFileProviderManager` keeps domains, but nothing runs a provider. Wallet can add no card and has no identity documents. What a
   password manager's extension is made of is there, with no keyboard that would start it. `apps/CheckServices` covers these, and Health's samples of several values.
