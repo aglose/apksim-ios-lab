@@ -63,7 +63,9 @@ MODULES = {
                      "flags": ["-disable-availability-checking"]},
     "Vision": {"sources": files(OLD, "Vision/Vision.swift"), "concurrency": True, "flags": ["-disable-availability-checking"]},
     "VisionKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
-    "SceneKit": {},
+    "simd": {"sources": files(OLD + "simd/", "simd.swift.gyb Quaternion.swift.gyb")},
+    "SceneKit": {"sources": files(OLD, "SceneKit/SceneKit.swift.gyb")},
+    "GLKit": {"sources": files(OLD, "GLKit/GLKMath.swift.gyb")},
     "SpriteKit": {"sources": files(OLD, "SpriteKit/SpriteKit.swift")},
     "PencilKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     # What a framework has for SwiftUI. Nobody imports these by name: a file with both imports gets them ("between").
