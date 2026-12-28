@@ -215,12 +215,14 @@ static int asksFor(HKObjectType *type, NSPredicate *p, NSString *tap, NSString *
 static void medication(void) {
   HKObjectType *type = [HKObjectType userAnnotatedMedicationType];
   CHECK(type.requiresPerObjectAuthorization);
-  PLEASE(@"permission reset health");
   PLEASE(@"health medication Ibuprofen 200 mg form=tablet nickname=Ibu code=urn:codes|5640 schedule=1");
   PLEASE(@"health medication Fern Cream form=cream archived=1");
   PLEASE(@"health dose Ibu status=taken amount=2 scheduled=2024-05-01T08:00:00Z planned=1");
   PLEASE(@"health dose Fern Cream status=skipped");
-  CHECK(waits(^{ return (BOOL)(asksFor([HKObjectType stateOfMindType], nil, nil, nil) == -HKErrorInvalidArgument); }));
+  CHECK(waits(^{ return (BOOL)([samplesOf([HKObjectType medicationDoseEventType]) count] == 2); }));  // all is allowed so far
+  PLEASE(@"permission reset health");
+  CHECK(waits(^{ return (BOOL)([store authorizationStatusForType:[HKObjectType stateOfMindType]] == HKAuthorizationStatusNotDetermined); }));
+  CHECK(asksFor([HKObjectType stateOfMindType], nil, nil, nil) == -HKErrorInvalidArgument);
   __block NSInteger code = 0;
   [store requestAuthorizationToShareTypes:nil readTypes:[NSSet setWithObject:type] completion:^(BOOL ok, NSError *e) { code = e.code; }];
   CHECK(waits(^{ return (BOOL)(code != 0); }) && code == HKErrorInvalidArgument);  // one by one, or not at all

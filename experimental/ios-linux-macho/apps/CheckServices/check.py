@@ -1,6 +1,6 @@
 """The app checks itself. What comes from outside it asks for with "PLEASE COMMAND"."""
 
-ARGS = ["--permissions", "allow", "--health", "grant"]
+ARGS = ["--permissions", "allow", "--health", "grant", "--biometrics", "auto"]
 GAPS = {
     'web pages (the plugin "web" is not there: PLUGINS.md)',
     "Intents: nobody listens for the phrase of a shortcut",

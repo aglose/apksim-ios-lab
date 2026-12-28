@@ -16,7 +16,9 @@ typedef NS_OPTIONS(NSUInteger, ASCredentialIdentityTypes) {
 };
 @interface ASCredentialServiceIdentifier : NSObject <NSCopying, NSSecureCoding>
 - (instancetype)initWithIdentifier:(NSString *)identifier type:(ASCredentialServiceIdentifierType)type;
+- (instancetype)initWithIdentifier:(NSString *)identifier type:(ASCredentialServiceIdentifierType)type displayName:(NSString *)displayName;
 @property (nonatomic, copy, readonly) NSString *identifier;
+@property (nonatomic, copy, readonly, nullable) NSString *displayName;
 @property (nonatomic, readonly) ASCredentialServiceIdentifierType type;
 @end
 @protocol ASCredentialIdentity <NSObject>

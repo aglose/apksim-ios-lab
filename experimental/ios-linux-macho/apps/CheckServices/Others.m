@@ -1,4 +1,6 @@
 #import "Check.h"
+#include <CommonCrypto/CommonDigest.h>
+#include <CommonCrypto/CommonHMAC.h>
 #import <AuthenticationServices/AuthenticationServices.h>
 #import <FileProvider/FileProvider.h>
 #import <HomeKit/HomeKit.h>
@@ -128,7 +130,99 @@ void checkWallet(void) {
 @implementation Vault
 - (void)provideCredentialWithoutUserInteractionForIdentity:(ASPasswordCredentialIdentity *)identity { self.asked = identity; }
 @end
+@interface Asker : NSObject <ASAuthorizationControllerDelegate>
+@property id answer;
+@end
+@implementation Asker
+- (void)authorizationController:(ASAuthorizationController *)c didCompleteWithAuthorization:(ASAuthorization *)a { self.answer = a.credential; }
+- (void)authorizationController:(ASAuthorizationController *)c didCompleteWithError:(NSError *)e { self.answer = e; }
+@end
+static id asked(ASAuthorizationRequest *request) {
+  Asker *a = [Asker new];
+  ASAuthorizationController *c = [[ASAuthorizationController alloc] initWithAuthorizationRequests:@[ request ]];
+  c.delegate = a;
+  [c performRequests];
+  PLEASE(@"tap-text Continue");
+  CHECK(waits(^{ return (BOOL)(a.answer != nil); }));
+  return a.answer;
+}
+static void passkeyExtensions(void) {
+  NSData *word = [@"word" dataUsingEncoding:NSUTF8StringEncoding], *other = [@"other" dataUsingEncoding:NSUTF8StringEncoding], *user = [@"me" dataUsingEncoding:NSUTF8StringEncoding];
+  ASAuthorizationPlatformPublicKeyCredentialProvider *site = [[ASAuthorizationPlatformPublicKeyCredentialProvider alloc] initWithRelyingPartyIdentifier:@"keys.example"];
+  ASAuthorizationPublicKeyCredentialPRFAssertionInputValues *values = [[ASAuthorizationPublicKeyCredentialPRFAssertionInputValues alloc] initWithSaltInput1:word saltInput2:other];
+  ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest *make = [site createCredentialRegistrationRequestWithChallenge:word name:@"me" userID:user];
+  make.largeBlob = [[ASAuthorizationPublicKeyCredentialLargeBlobRegistrationInput alloc] initWithSupportRequirement:ASAuthorizationPublicKeyCredentialLargeBlobSupportRequirementRequired];
+  make.prf = [[ASAuthorizationPublicKeyCredentialPRFRegistrationInput alloc] initWithInputValues:values];
+  ASAuthorizationPlatformPublicKeyCredentialRegistration *made = asked(make);
+  NEED([made isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialRegistration class]]);
+  CHECK(made.largeBlob.isSupported && made.prf.isSupported);
+  CHECK(made.prf.first.length == 32 && made.prf.second.length == 32 && ![made.prf.first isEqual:made.prf.second]);
+  // WebAuthn's rule, done again with the secret that the store has
+  NSDictionary *kept = nil;
+  for (NSDictionary *c in [NSArray arrayWithContentsOfFile:[NSHomeDirectory() stringByAppendingPathComponent:@"Library/.apksim/passkeys.plist"]])
+    if ([c[@"id"] isEqual:made.credentialID]) kept = c;
+  NEED([kept[@"secret"] length] == 32);
+  NSMutableData *salted = [NSMutableData dataWithBytes:"WebAuthn PRF\0" length:13];
+  [salted appendData:word];
+  uint8_t salt[32], key[32];
+  CC_SHA256(salted.bytes, (CC_LONG)salted.length, salt);
+  CCHmac(kCCHmacAlgSHA256, [kept[@"secret"] bytes], 32, salt, 32, key);
+  SAME(made.prf.first, [NSData dataWithBytes:key length:32]);
+
+  ASAuthorizationPlatformPublicKeyCredentialAssertionRequest * (^use)(NSInteger, NSData *) = ^(NSInteger operation, NSData *write) {
+    ASAuthorizationPlatformPublicKeyCredentialAssertionRequest *r = [site createCredentialAssertionRequestWithChallenge:word];
+    if (operation < 0) return r;
+    r.largeBlob = [[ASAuthorizationPublicKeyCredentialLargeBlobAssertionInput alloc] initWithOperation:operation];
+    r.largeBlob.dataToWrite = write;
+    return r;
+  };
+  NSInteger reads = ASAuthorizationPublicKeyCredentialLargeBlobAssertionOperationRead, writes = ASAuthorizationPublicKeyCredentialLargeBlobAssertionOperationWrite;
+  ASAuthorizationPlatformPublicKeyCredentialAssertionRequest *r = use(reads, nil);
+  r.prf = [[ASAuthorizationPublicKeyCredentialPRFAssertionInput alloc] initWithInputValues:[[ASAuthorizationPublicKeyCredentialPRFAssertionInputValues alloc] initWithSaltInput1:other saltInput2:nil]
+                                                                  perCredentialInputValues:nil];
+  ASAuthorizationPlatformPublicKeyCredentialAssertion *got = asked(r);
+  NEED([got isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialAssertion class]]);
+  SAME(got.prf.first, made.prf.second);  // the same input, the same key
+  SAME(got.prf.second, nil);
+  CHECK(got.largeBlob && !got.largeBlob.readData);  // nothing was written yet
+  r = use(writes, [@"a certificate" dataUsingEncoding:NSUTF8StringEncoding]);
+  r.prf = [[ASAuthorizationPublicKeyCredentialPRFAssertionInput alloc] initWithInputValues:nil perCredentialInputValues:@{made.credentialID : values}];
+  got = asked(r);
+  CHECK(got.largeBlob.didWrite);
+  SAME(got.prf.first, made.prf.first);
+  got = asked(use(reads, nil));
+  SAME(got.largeBlob.readData, [@"a certificate" dataUsingEncoding:NSUTF8StringEncoding]);
+  SAME(got.prf, nil);
+  make = [site createCredentialRegistrationRequestWithChallenge:word name:@"me" userID:user];  // takes the place of the first, and nobody asked for blobs
+  made = asked(make);
+  CHECK(made.credentialID && !made.largeBlob && !made.prf);
+  got = asked(use(writes, word));
+  CHECK(got.largeBlob && !got.largeBlob.didWrite);
+}
+static void passwords(void) {
+  ASCredentialServiceIdentifier *site = [[ASCredentialServiceIdentifier alloc] initWithIdentifier:@"example.com" type:ASCredentialServiceIdentifierTypeDomain displayName:@"Example"];
+  ASGeneratePasswordsRequest *wish = [[ASGeneratePasswordsRequest alloc] initWithServiceIdentifier:site passwordFieldPasswordRules:@"minlength: 12;" confirmPasswordFieldPasswordRules:nil passwordRulesFromQuirks:nil];
+  NSData *coded = [NSKeyedArchiver archivedDataWithRootObject:wish requiringSecureCoding:YES error:NULL];
+  wish = [NSKeyedUnarchiver unarchivedObjectOfClass:[ASGeneratePasswordsRequest class] fromData:coded error:NULL];
+  SAME(wish.passwordFieldPasswordRules, @"minlength: 12;");
+  SAME(wish.serviceIdentifier.displayName, @"Example");
+  ASSavePasswordRequest *save = [[ASSavePasswordRequest alloc] initWithServiceIdentifier:site credential:[ASPasswordCredential credentialWithUser:@"me" password:@"x y"] title:@"Example" sessionID:@"7"
+                                                                                   event:ASSavePasswordRequestEventGeneratedPasswordFilled passwordKind:ASGeneratedPasswordKindStrong];
+  save = [NSKeyedUnarchiver unarchivedObjectOfClass:[ASSavePasswordRequest class] fromData:[NSKeyedArchiver archivedDataWithRootObject:save requiringSecureCoding:YES error:NULL] error:NULL];
+  SAME(save.credential.password, @"x y");
+  SAME(save.passwordKind, ASGeneratedPasswordKindStrong);
+  CHECK(save.event == ASSavePasswordRequestEventGeneratedPasswordFilled);
+  Vault *vault = [Vault new];
+  [vault performGeneratePasswordsRequestWithoutUserInteraction:wish];  // one that knows no such request says that it needs the user
+  __block BOOL expired = NO;
+  ASGeneratedPassword *one = [[ASGeneratedPassword alloc] initWithKind:ASGeneratedPasswordKindStrong value:@"tR4-pLu9-xeQ2"];
+  CHECK(one.localizedName.length > 0);
+  [vault.extensionContext completeGeneratePasswordRequestWithResults:@[ one ] completionHandler:^(BOOL e) { expired = e; }];
+  CHECK(waits(^{ return expired; }));
+}
 void checkSignIn(void) {
+  passkeyExtensions();
+  passwords();
   ASCredentialServiceIdentifier *site = [[ASCredentialServiceIdentifier alloc] initWithIdentifier:@"example.com" type:ASCredentialServiceIdentifierTypeDomain];
   ASPasswordCredentialIdentity *me = [ASPasswordCredentialIdentity identityWithServiceIdentifier:site user:@"me" recordIdentifier:@"1"];
   ASPasswordCredentialRequest *request = [[ASPasswordCredentialRequest alloc] initWithCredentialIdentity:me];
@@ -145,6 +239,8 @@ void checkSignIn(void) {
   ASPasskeyCredentialRequest *back = [NSKeyedUnarchiver unarchivedObjectOfClass:[ASPasskeyCredentialRequest class] fromData:coded error:NULL];
   SAME(back.clientDataHash, data);
   SAME(back.supportedAlgorithms, assertion.supportedAlgorithms);
+  ASPasskeyAssertionCredential *answer = [ASPasskeyAssertionCredential credentialWithUserHandle:data relyingParty:@"example.com" signature:data clientDataHash:data authenticatorData:data credentialID:data];
+  SAME(answer.extensionOutput, nil);
   __block BOOL expired = NO;
   [vault.extensionContext completeRequestWithSelectedCredential:[ASPasswordCredential credentialWithUser:@"me" password:@"x"] completionHandler:^(BOOL e) { expired = e; }];
   CHECK(waits(^{ return expired; }));

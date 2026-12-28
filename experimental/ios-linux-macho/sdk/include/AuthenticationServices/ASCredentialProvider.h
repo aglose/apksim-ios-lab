@@ -30,6 +30,17 @@ typedef NS_ENUM(NSInteger, ASCredentialRequestType) {
 + (instancetype)requestWithCredentialIdentity:(ASPasskeyCredentialIdentity *)credentialIdentity clientDataHash:(NSData *)clientDataHash
     userVerificationPreference:(ASAuthorizationPublicKeyCredentialUserVerificationPreference)userVerificationPreference
     supportedAlgorithms:(NSArray<NSNumber *> *)supportedAlgorithms;
+- (instancetype)initWithCredentialIdentity:(ASPasskeyCredentialIdentity *)credentialIdentity clientDataHash:(NSData *)clientDataHash
+    userVerificationPreference:(ASAuthorizationPublicKeyCredentialUserVerificationPreference)userVerificationPreference
+    supportedAlgorithms:(NSArray<NSNumber *> *)supportedAlgorithms;
+- (instancetype)initWithCredentialIdentity:(ASPasskeyCredentialIdentity *)credentialIdentity clientDataHash:(NSData *)clientDataHash
+    userVerificationPreference:(ASAuthorizationPublicKeyCredentialUserVerificationPreference)userVerificationPreference
+    supportedAlgorithms:(NSArray<NSNumber *> *)supportedAlgorithms assertionExtensionInput:(nullable ASPasskeyAssertionCredentialExtensionInput *)assertionExtensionInput;
+- (instancetype)initWithCredentialIdentity:(ASPasskeyCredentialIdentity *)credentialIdentity clientDataHash:(NSData *)clientDataHash
+    userVerificationPreference:(ASAuthorizationPublicKeyCredentialUserVerificationPreference)userVerificationPreference
+    supportedAlgorithms:(NSArray<NSNumber *> *)supportedAlgorithms registrationExtensionInput:(nullable ASPasskeyRegistrationCredentialExtensionInput *)registrationExtensionInput;
+@property (nonatomic, readonly, nullable) ASPasskeyAssertionCredentialExtensionInput *assertionExtensionInput;
+@property (nonatomic, readonly, nullable) ASPasskeyRegistrationCredentialExtensionInput *registrationExtensionInput;
 @property (nonatomic, readonly) NSData *clientDataHash;
 @property (nonatomic, copy) ASAuthorizationPublicKeyCredentialUserVerificationPreference userVerificationPreference;
 @property (nonatomic, readonly) NSArray<NSNumber *> *supportedAlgorithms;
@@ -40,18 +51,67 @@ typedef NS_ENUM(NSInteger, ASCredentialRequestType) {
 @property (nonatomic, copy, readonly) NSData *clientDataHash;
 @property (nonatomic, copy, readonly) ASAuthorizationPublicKeyCredentialUserVerificationPreference userVerificationPreference;
 @property (nonatomic, copy, readonly) NSArray<NSData *> *allowedCredentials;
+@property (nonatomic, readonly, nullable) ASPasskeyAssertionCredentialExtensionInput *extensionInput;
+@end
+
+// ---- Passwords: made for a form, and to be kept ----
+typedef NSString *ASGeneratedPasswordKind NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(ASGeneratedPassword.Kind);
+FOUNDATION_EXPORT ASGeneratedPasswordKind const ASGeneratedPasswordKindAlphanumeric, ASGeneratedPasswordKindPassphrase, ASGeneratedPasswordKindStrong;
+@interface ASGeneratedPassword : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithKind:(ASGeneratedPasswordKind)kind value:(NSString *)value;
+@property (nonatomic, readonly) ASGeneratedPasswordKind kind;
+@property (nonatomic, readonly) NSString *localizedName, *value;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+@interface ASGeneratePasswordsRequest : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithServiceIdentifier:(ASCredentialServiceIdentifier *)serviceIdentifier passwordFieldPasswordRules:(nullable NSString *)passwordFieldPasswordRules
+    confirmPasswordFieldPasswordRules:(nullable NSString *)confirmPasswordFieldPasswordRules passwordRulesFromQuirks:(nullable NSString *)passwordRulesFromQuirks;
+@property (nonatomic, readonly) ASCredentialServiceIdentifier *serviceIdentifier;
+@property (nonatomic, readonly, nullable) NSString *passwordFieldPasswordRules, *confirmPasswordFieldPasswordRules, *passwordRulesFromQuirks;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+typedef NS_ENUM(NSInteger, ASSavePasswordRequestEvent) {
+  ASSavePasswordRequestEventUserInitiated, ASSavePasswordRequestEventFormDidDisappear, ASSavePasswordRequestEventGeneratedPasswordFilled
+} NS_SWIFT_NAME(ASSavePasswordRequest.Event);
+@interface ASSavePasswordRequest : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithServiceIdentifier:(ASCredentialServiceIdentifier *)serviceIdentifier credential:(ASPasswordCredential *)credential
+    sessionID:(NSString *)sessionID event:(ASSavePasswordRequestEvent)event;
+- (instancetype)initWithServiceIdentifier:(ASCredentialServiceIdentifier *)serviceIdentifier credential:(ASPasswordCredential *)credential
+    sessionID:(NSString *)sessionID event:(ASSavePasswordRequestEvent)event passwordKind:(nullable ASGeneratedPasswordKind)passwordKind;
+- (instancetype)initWithServiceIdentifier:(ASCredentialServiceIdentifier *)serviceIdentifier credential:(ASPasswordCredential *)credential
+    title:(nullable NSString *)title sessionID:(NSString *)sessionID event:(ASSavePasswordRequestEvent)event;
+- (instancetype)initWithServiceIdentifier:(ASCredentialServiceIdentifier *)serviceIdentifier credential:(ASPasswordCredential *)credential
+    title:(nullable NSString *)title sessionID:(NSString *)sessionID event:(ASSavePasswordRequestEvent)event passwordKind:(nullable ASGeneratedPasswordKind)passwordKind;
+@property (nonatomic, readonly) ASCredentialServiceIdentifier *serviceIdentifier;
+@property (nonatomic, readonly) ASPasswordCredential *credential;
+@property (nonatomic, readonly, nullable) NSString *title;
+@property (nonatomic, readonly) NSString *sessionID;
+@property (nonatomic, readonly) ASSavePasswordRequestEvent event;
+@property (nonatomic, readonly, nullable) ASGeneratedPasswordKind passwordKind;
+- (instancetype)init NS_UNAVAILABLE;
 @end
 
 // ---- Answers ----
 @interface ASPasskeyAssertionCredential : NSObject <ASAuthorizationCredential>
 - (instancetype)initWithUserHandle:(NSData *)userHandle relyingParty:(NSString *)relyingParty signature:(NSData *)signature
     clientDataHash:(NSData *)clientDataHash authenticatorData:(NSData *)authenticatorData credentialID:(NSData *)credentialID;
+- (instancetype)initWithUserHandle:(NSData *)userHandle relyingParty:(NSString *)relyingParty signature:(NSData *)signature
+    clientDataHash:(NSData *)clientDataHash authenticatorData:(NSData *)authenticatorData credentialID:(NSData *)credentialID
+    extensionOutput:(nullable ASPasskeyAssertionCredentialExtensionOutput *)extensionOutput;
++ (instancetype)credentialWithUserHandle:(NSData *)userHandle relyingParty:(NSString *)relyingParty signature:(NSData *)signature
+    clientDataHash:(NSData *)clientDataHash authenticatorData:(NSData *)authenticatorData credentialID:(NSData *)credentialID;
+@property (nonatomic, copy, nullable) ASPasskeyAssertionCredentialExtensionOutput *extensionOutput;
 @property (nonatomic, copy, readonly) NSData *userHandle, *signature, *clientDataHash, *authenticatorData, *credentialID;
 @property (nonatomic, copy, readonly) NSString *relyingParty;
 @end
 @interface ASPasskeyRegistrationCredential : NSObject <ASAuthorizationCredential>
 - (instancetype)initWithRelyingParty:(NSString *)relyingParty clientDataHash:(NSData *)clientDataHash credentialID:(NSData *)credentialID
     attestationObject:(NSData *)attestationObject;
+- (instancetype)initWithRelyingParty:(NSString *)relyingParty clientDataHash:(NSData *)clientDataHash credentialID:(NSData *)credentialID
+    attestationObject:(NSData *)attestationObject extensionOutput:(nullable ASPasskeyRegistrationCredentialExtensionOutput *)extensionOutput;
++ (instancetype)credentialWithRelyingParty:(NSString *)relyingParty clientDataHash:(NSData *)clientDataHash credentialID:(NSData *)credentialID
+    attestationObject:(NSData *)attestationObject;
+@property (nonatomic, copy, nullable) ASPasskeyRegistrationCredentialExtensionOutput *extensionOutput;
 @property (nonatomic, copy, readonly) NSData *clientDataHash, *credentialID, *attestationObject;
 @property (nonatomic, copy, readonly) NSString *relyingParty;
 @end
@@ -70,6 +130,9 @@ typedef NS_ENUM(NSInteger, ASCredentialRequestType) {
 - (void)completeOneTimeCodeRequestWithSelectedCredential:(ASOneTimeCodeCredential *)credential
     completionHandler:(nullable void (^)(BOOL expired))completionHandler NS_SWIFT_NAME(completeOneTimeCodeRequest(using:completionHandler:));
 - (void)completeRequestWithTextToInsert:(NSString *)text completionHandler:(nullable void (^)(BOOL expired))completionHandler;
+- (void)completeGeneratePasswordRequestWithResults:(NSArray<ASGeneratedPassword *> *)results completionHandler:(nullable void (^)(BOOL expired))completionHandler
+    NS_SWIFT_NAME(completeGeneratePasswordRequest(results:completionHandler:));
+- (void)completeSavePasswordRequestWithCompletionHandler:(nullable void (^)(BOOL expired))completionHandler NS_SWIFT_NAME(completeSavePasswordRequest(completionHandler:));
 - (void)completeExtensionConfigurationRequest;
 - (void)cancelRequestWithError:(NSError *)error;
 @end
@@ -90,6 +153,12 @@ NS_SWIFT_UI_ACTOR
 - (void)prepareInterfaceForPasskeyRegistration:(id<ASCredentialRequest>)registrationRequest NS_SWIFT_NAME(prepareInterface(forPasskeyRegistration:));
 - (void)performPasskeyRegistrationWithoutUserInteractionIfPossible:(ASPasskeyCredentialRequest *)registrationRequest;
 - (void)prepareInterfaceForUserChoosingTextToInsert;
+- (void)performGeneratePasswordsRequestWithoutUserInteraction:(ASGeneratePasswordsRequest *)generatePasswordsRequest
+    NS_SWIFT_NAME(performWithoutUserInteraction(generatePasswordsRequest:));
+- (void)performSavePasswordRequestWithoutUserInteractionIfPossible:(ASSavePasswordRequest *)savePasswordRequest
+    NS_SWIFT_NAME(performWithoutUserInteractionIfPossible(savePasswordRequest:));
+- (void)prepareInterfaceForGeneratePasswordsRequest:(ASGeneratePasswordsRequest *)generatePasswordsRequest NS_SWIFT_NAME(prepareInterface(for:));
+- (void)prepareInterfaceForSavePasswordRequest:(ASSavePasswordRequest *)savePasswordRequest NS_SWIFT_NAME(prepareInterface(for:));
 - (void)reportUnknownPublicKeyCredentialForRelyingParty:(NSString *)relyingParty credentialID:(NSData *)credentialID;
 - (void)reportPublicKeyCredentialUpdateForRelyingParty:(NSString *)relyingParty userHandle:(NSData *)userHandle newName:(NSString *)newName;
 - (void)reportAllAcceptedPublicKeyCredentialsForRelyingParty:(NSString *)relyingParty userHandle:(NSData *)userHandle
