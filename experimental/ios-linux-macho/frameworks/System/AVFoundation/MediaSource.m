@@ -2,6 +2,7 @@
 #import "AVPlayer_Private.h"
 #import "ResourceLoader_Private.h"
 #include <errno.h>
+#include "../../../runtime/apx.h"
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -26,7 +27,29 @@ static NSError *cancelled(NSURL *url) { return networkError(NSURLErrorCancelled,
 static NSError *tooLong(void) { return ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged."); }
 static NSError *senseless(NSURL *url) { return networkError(NSURLErrorCannotParseResponse, @"cannot parse response", url, nil); }
 
+@implementation ApxRequest
+- (ApxRequest *)again {
+  ApxRequest *r = [ApxRequest new];
+  r->_kind = _kind, r->_media = _media, r->_index = _index, r->_seconds = _seconds, r->_rate = _rate, r->_grows = _grows;
+  return r;
+}
+@end
 @implementation ApxMediaSource
+- (ApxRequest *)begins:(NSURL *)url at:(int64_t)at length:(int64_t)n {
+  ApxRequest *r = _about ? _about.again : [ApxRequest new];
+  r->_url = url;
+  r->_at = at;
+  r->_length = n;
+  r->_begun = [NSDate date];
+  return r;
+}
+- (void)ends:(ApxRequest *)r bytes:(int64_t)bytes status:(int)status error:(NSError *)error {
+  r->_over = [NSDate date];
+  r->_bytes = bytes;
+  r->_status = status;
+  r->_error = error;
+  if (_hears) _hears(r);
+}
 - (instancetype)initWithURL:(NSURL *)url {
   if ((self = [super init])) _url = url;
   return self;
@@ -184,6 +207,8 @@ enum { BLOCK = 1 << 20, KEPT = 16 };
 // ---- A server: ranges, or the whole when it does not know them ----
 static const double LIVE_SECONDS = 3;
 @interface ApxServerSource : ApxBlockSource <NSURLSessionDataDelegate> {
+ @package
+  __weak AVAssetResourceLoader *_loader;  // or nil: it may answer challenges, and say that requests tell what they are for
   NSURLSession *_session;
   NSDictionary *_options;
   NSCondition *_change;  // guards what follows: the answer to one request
@@ -191,6 +216,8 @@ static const double LIVE_SECONDS = 3;
   NSFileHandle *_file;
   NSURL *_place;
   NSError *_wrong;
+  NSDate *_answeredAt;
+  NSURLSessionTaskMetrics *_metrics;
   BOOL _over, _enough;
   int64_t _came, _wanted;  // _wanted: of a part no more than this is taken; 0: all that comes
 }
@@ -219,7 +246,35 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
   if (_options[AVURLAssetHTTPUserAgentKey]) [r setValue:[_options[AVURLAssetHTTPUserAgentKey] description] forHTTPHeaderField:@"User-Agent"];
   if ([_options[AVURLAssetAllowsCellularAccessKey] isEqual:@NO]) r.allowsCellularAccess = NO;
   [r setValue:range forHTTPHeaderField:@"Range"];
+  AVAssetResourceLoader *loader = _loader;
+  if (loader.sendsCommonMediaClientDataAsHTTPHeaders) [self tell:r of:loader];
   return r;
+}
+// Common Media Client Data, CTA-5004: what a request is for, in headers with keys in the order of the alphabet. What is not known is left out.
+- (void)tell:(NSMutableURLRequest *)r of:(AVAssetResourceLoader *)loader {
+  ApxRequest *a = _about;
+  NSString *type = !a || !a->_kind ? nil : a->_kind == 'mast' || a->_kind == 'list' ? @"m" : a->_kind == 'keyy' ? @"k" : a->_kind == 'mapp' ? @"i"
+                 : a->_media == 'soun' ? @"a" : a->_media == 'sbtl' ? @"c" : a->_media == 'vide' ? @"v" : @"av";
+  NSMutableArray *object = [NSMutableArray array], *session = [NSMutableArray array];
+  if (a && a->_kind == 'segm' && a->_rate > 0) [object addObject:[NSString stringWithFormat:@"br=%lld", (long long)llround(a->_rate / 1000)]];
+  if (a && a->_kind == 'segm' && a->_seconds > 0) [object addObject:[NSString stringWithFormat:@"d=%lld", (long long)llround(a->_seconds * 1000)]];
+  if (type) [object addObject:[@"ot=" stringByAppendingString:type]];
+  if (a && a->_kind) [session addObject:@"sf=h"];
+  [session addObject:[NSString stringWithFormat:@"sid=\"%@\"", loader._apxSession]];
+  if (a && (a->_kind == 'segm' || a->_kind == 'mapp')) [session addObject:a->_grows ? @"st=l" : @"st=v"];
+  if (object.count) [r setValue:[object componentsJoinedByString:@","] forHTTPHeaderField:@"CMCD-Object"];
+  [r setValue:[session componentsJoinedByString:@","] forHTTPHeaderField:@"CMCD-Session"];
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)task didFinishCollectingMetrics:(NSURLSessionTaskMetrics *)metrics {
+  [_change lock];
+  _metrics = metrics;
+  [_change unlock];
+}
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)task didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
+    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))answer {
+  AVAssetResourceLoader *loader = _loader;
+  if (loader) [loader _apxChallenge:challenge answer:answer];
+  else answer(NSURLSessionAuthChallengePerformDefaultHandling, nil);
 }
 // The cookies of the option go only where they belong, as all others, and through redirections too. UNDOCUMENTED: that those which the
 // server sets during such a load are forgotten with it.
@@ -236,6 +291,7 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
     completionHandler:(void (^)(NSURLSessionResponseDisposition))go {
   [_change lock];
   _answer = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+  _answeredAt = [NSDate date];
   [_change signal];
   [_change unlock];
   go(NSURLSessionResponseAllow);
@@ -262,6 +318,8 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
 // The answer is in _answer and _place afterwards; NO: see _error. A sound that never ends counts as live.
 - (BOOL)ask:(NSString *)range atMost:(int64_t)wanted {
   _answer = nil;
+  _answeredAt = nil;
+  _metrics = nil;
   _wrong = nil;
   _over = _enough = NO;
   _came = 0;
@@ -282,6 +340,9 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
     }
   }
   if (task) _requests++;
+  long long from = 0, to = -1;
+  sscanf(range.UTF8String ?: "", "bytes=%lld-%lld", &from, &to);
+  ApxRequest *note = task ? [self begins:_url at:from length:MAX(0, to - from + 1)] : nil;
   [task resume];
   [_change lock];
   NSDate *began = nil;
@@ -307,6 +368,12 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
   _status = _answer.statusCode;
   if (_answer.URL) _final = _answer.URL;
   if (_answer.MIMEType) _type = _answer.MIMEType;
+  if (note) {
+    note->_answered = _answeredAt;
+    note->_headers = _answer.allHeaderFields;
+    note->_metrics = _metrics;
+    [self ends:note bytes:_came status:_status error:_live ? nil : _cancelled ? cancelled(_url) : wrong ?: _status >= 400 && _status != 416 ? errorOfStatus(_status, _url) : nil];
+  }
   if (_live) return YES;
   if (_cancelled || !task) wrong = cancelled(_url);
   if (!wrong && _status >= 400) wrong = errorOfStatus(_status, _url);
@@ -425,6 +492,9 @@ enum { PARTS = 64 };
   BOOL _ranges;
   int _ownRequests;
   int64_t _ownBytes;
+  AVAssetResourceRenewalRequest *_renewal;  // that the app has not answered; under @synchronized(self), as the next two
+  NSURLRequest *_sent;                      // where the last one sends us
+  BOOL _closed;
 }
 @end
 @implementation ApxLoaderSource
@@ -442,7 +512,9 @@ enum { PARTS = 64 };
     _now = r;
   }
   _requests = ++_ownRequests;
+  ApxRequest *note = [self begins:_url at:at length:toEnd ? 0 : n];
   NSError *wrong = [_loader _apxLoad:r];
+  [self ends:note bytes:(int64_t)r->_apxData.length status:0 error:r->_apxRedirect ? nil : wrong];
   @synchronized(self) {
     _now = nil;
   }
@@ -460,6 +532,7 @@ enum { PARTS = 64 };
   if (!r) return NO;
   if (r->_apxRedirect) return [self follow:r->_apxRedirect];
   _type = r.contentInformationRequest.contentType;
+  [self renew:r];
   _length = r.contentInformationRequest.contentLength;
   _ranges = r.contentInformationRequest.byteRangeAccessSupported;
   if (_ranges && _length > 0) return YES;
@@ -470,6 +543,29 @@ enum { PARTS = 64 };
   _length = _data.length;
   return YES;
 }
+// UNDOCUMENTED: what comes of a renewal. Here the app may send all that is read from then on somewhere else, and say when it wants to be asked again;
+// that is so as long as the film is open.
+- (void)renew:(AVAssetResourceLoadingRequest *)before {
+  NSDate *date = before.contentInformationRequest.renewalDate;
+  if (!date || !isfinite(date.timeIntervalSinceNow)) return;
+  __weak ApxLoaderSource *weak = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MIN(1e9, MAX(0.05, date.timeIntervalSinceNow)) * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{
+    ApxLoaderSource *s = weak;
+    if (!s) return;
+    AVAssetResourceRenewalRequest *r = [[AVAssetResourceRenewalRequest alloc] _initApxWithURL:s->_url at:0 length:2 toEnd:NO info:YES];
+    @synchronized(s) {
+      if (s->_cancelled || s->_closed || s->_renewal) return;
+      s->_renewal = r;
+    }
+    NSError *wrong = [s->_loader _apxLoad:r];
+    @synchronized(s) {
+      s->_renewal = nil;
+      if (s->_cancelled || s->_closed) return;
+      if (!wrong && r->_apxRedirect) s->_sent = r->_apxRedirect;
+    }
+    if (!wrong && !r->_apxRedirect) [s renew:r];
+  });
+}
 - (void)takeOver {
   _requests = _ownRequests + _other->_requests;
   _transferred = _ownBytes + _other->_transferred;
@@ -479,6 +575,8 @@ enum { PARTS = 64 };
 - (BOOL)follow:(NSURLRequest *)to {
   ApxMediaSource *other = ApxMediaSourceOf(to.URL, @{@"AVURLAssetHTTPHeaderFieldsKey" : to.allHTTPHeaderFields ?: @{}}, nil);
   other->_most = _most;
+  other->_about = _about;
+  other->_hears = _hears;
   @synchronized(self) {
     if (_cancelled) {
       _error = cancelled(_url);
@@ -506,6 +604,9 @@ enum { PARTS = 64 };
   return YES;
 }
 - (NSData *)fetch:(int64_t)at length:(int64_t)n {
+  NSURLRequest *sent;
+  @synchronized(self) { sent = _sent; }
+  if (sent) return [self follow:sent] ? [NSData data] : nil;
   AVAssetResourceLoadingRequest *r = [self ask:at length:n toEnd:NO info:NO];
   if (!r) return nil;
   if (r->_apxRedirect) return [self follow:r->_apxRedirect] ? [NSData data] : nil;
@@ -530,18 +631,26 @@ enum { PARTS = 64 };
   return all;
 }
 - (void)close {
+  AVAssetResourceLoadingRequest *r;
+  @synchronized(self) {
+    _closed = YES;
+    r = _renewal;
+  }
+  if (r) [_loader _apxCancel:r];
   [super close];
   [_other close];
 }
 - (void)cancel {
-  AVAssetResourceLoadingRequest *r;
+  AVAssetResourceLoadingRequest *r, *renewal;
   ApxMediaSource *other;
   @synchronized(self) {
     [super cancel];
     r = _now;
+    renewal = _renewal;
     other = _other;
   }
   if (r) [_loader _apxCancel:r];
+  if (renewal) [_loader _apxCancel:renewal];
   [other cancel];
 }
 @end
@@ -563,7 +672,11 @@ static BOOL onServer(NSURL *url) {
 BOOL ApxMediaAsksLoader(NSURL *url, AVAssetResourceLoader *loader) { return !url.isFileURL && !onServer(url) && loader.delegate; }
 ApxMediaSource *ApxMediaSourceOf(NSURL *url, NSDictionary *options, AVAssetResourceLoader *loader) {
   if (url.isFileURL) return [[ApxLocalSource alloc] initWithURL:url];
-  if (onServer(url)) return [[ApxServerSource alloc] initWithURL:url options:options];
+  if (onServer(url)) {
+    ApxServerSource *s = [[ApxServerSource alloc] initWithURL:url options:options];
+    s->_loader = loader;
+    return s;
+  }
   if (ApxMediaAsksLoader(url, loader)) return [[ApxLoaderSource alloc] initWithURL:url loader:loader];
   return [[ApxNoSource alloc] initWithURL:url];
 }

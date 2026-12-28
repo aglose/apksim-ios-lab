@@ -110,6 +110,13 @@ short.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720,CODECS="av01.0.05M.08",AUDIO="a"
 short.m3u8
 """,
+    "two.m3u8": b"""#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="One",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="short.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=320x180,AUDIO="a"
+notes.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=160x90,AUDIO="a"
+short.m3u8
+""",
     "packed.m3u8": playlist(["p0.aac", "p1.aac"]),
     "parts.m3u8": playlist(["m0.m4s", "part1.m4s", "part2.m4s"], '#EXT-X-MAP:URI="init.mp4"\n'),
 }
@@ -118,6 +125,7 @@ FILES["song.mid"] = mm.midi(
     [(0, b"\xc0\x10"), (0, b"\x90\x45\x64"), (240, b"\x45\x00"), (240, b"\x91\x48\x64"), (480, b"\x81\x48\x40"), (0, b"\xf0\x03\x01\x02\xf7")])
 FILES["many.m3u8"] = playlist(["n0.ts"], "#EXT-X-PROGRAM-DATE-TIME:2024-01-01T00:00:00Z\n" + "".join(
     f'#EXT-X-DATERANGE:ID="{i}",CLASS="c",START-DATE="2024-01-01T{i // 3600:02}:{i // 60 % 60:02}:{i % 60:02}Z",END-ON-NEXT=YES\n' for i in range(9000)))
+FILES["guarded.m3u8"] = FILES["short.m3u8"]
 for name, second in (("half", "fair"), ("open", "live")):
     FILES[name + ".m3u8"] = f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\nshort.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=200000\n{second}.m3u8\n".encode()
 FILES["words.m3u8"] = playlist(["words.vtt"], target=3).replace(b"#EXTINF:1", b"#EXTINF:3")
@@ -153,6 +161,7 @@ LIVE = [
     (3, '#EXT-X-DATERANGE:ID="open",START-DATE="1970-01-12T13:46:41Z",DURATION=30\n#EXT-X-DATERANGE:ID="late",START-DATE="1970-01-12T13:46:45Z"\n'),
 ]
 asked = []
+told = []  # what requests say of themselves
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -165,7 +174,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         name = self.path.split("/")[-1].split("?")[0]
         n = sum(1 for a in asked if a == self.path)
         asked.append(self.path)
-        body = str(len(asked)).encode() if name == "count" else FILES.get(name)
+        if self.headers.get("CMCD-Session"):
+            told.append(f"{name} {self.headers.get('CMCD-Object', '-')} {self.headers['CMCD-Session']}")
+        body = str(len(asked)).encode() if name == "count" else "\n".join(told).encode() if name == "told" else FILES.get(name)
+        if name == "guarded.m3u8" and self.headers.get("Authorization") != "Basic dTpw":
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="films"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if body is None and (HLS / name).is_file():
             body = (HLS / name).read_bytes()
         if name == "live.m3u8":

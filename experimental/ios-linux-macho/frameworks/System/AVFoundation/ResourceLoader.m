@@ -1,13 +1,18 @@
 // AVAssetResourceLoader: the app itself delivers the bytes of a film whose URL has a scheme of its own.
 #import "AVPlayer_Private.h"
 #import "ResourceLoader_Private.h"
+#include "../../../runtime/apx.h"
 
 @implementation AVAssetResourceLoadingRequestor
 - (instancetype)_initApx { return [super init]; }
 - (BOOL)providesExpiredSessionReports { return NO; }
 @end
 @implementation AVAssetResourceLoadingContentInformationRequest
-- (instancetype)_initApx { return [super init]; }
+// UNDOCUMENTED: which ones. Here all that is read, and playlists.
+- (instancetype)_initApx {
+  if ((self = [super init])) _allowedContentTypes = [AVURLAsset.audiovisualTypes arrayByAddingObject:@"public.m3u-playlist"];
+  return self;
+}
 @end
 
 @implementation AVAssetResourceLoadingDataRequest {
@@ -73,12 +78,67 @@
 - (void)finishLoadingWithError:(NSError *)error {
   [self _apxEnd:error ?: ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The app could not load the resource.") cancelled:NO];
 }
+- (void)finishLoadingWithResponse:(NSURLResponse *)response data:(NSData *)data redirect:(NSURLRequest *)redirect {
+  if (response) self.response = response;
+  if (redirect) self.redirect = redirect;
+  if (response && _contentInformationRequest && !_contentInformationRequest.contentLength) _contentInformationRequest.contentLength = MAX(0, response.expectedContentLength);
+  if (data) [_dataRequest respondWithData:data];
+  [self finishLoading];
+}
+static NSData *noKey(NSError **error) {
+  apx_gap("AVFoundation: FairPlay (its key requests end with an error)");
+  if (error) *error = ApxMediaError(AVErrorContentIsProtected, @"Cannot Open", @"FairPlay is not available on this device.");
+  return nil;
+}
+- (NSData *)streamingContentKeyRequestDataForApp:(NSData *)app contentIdentifier:(NSData *)content options:(NSDictionary *)options error:(NSError **)error { return noKey(error); }
+- (NSData *)persistentContentKeyFromKeyVendorResponse:(NSData *)response options:(NSDictionary *)options error:(NSError **)error { return noKey(error); }
 - (void)_apxWait { dispatch_semaphore_wait(_done, DISPATCH_TIME_FOREVER); }
 @end
 
 @implementation AVAssetResourceRenewalRequest
 @end
-@implementation AVAssetResourceLoader
+// What the delegate says to a challenge goes to the request that waits for it, once.
+@interface ApxChallengeSender : NSObject <NSURLAuthenticationChallengeSender> {
+ @package
+  void (^_answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
+}
+@end
+@implementation ApxChallengeSender
+- (void)say:(NSURLSessionAuthChallengeDisposition)how with:(NSURLCredential *)credential {
+  void (^answer)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
+  @synchronized(self) {
+    answer = _answer;
+    _answer = nil;
+  }
+  if (answer) answer(how, credential);
+}
+- (void)dealloc { [self say:NSURLSessionAuthChallengePerformDefaultHandling with:nil]; }  // the app has forgotten it
+- (void)useCredential:(NSURLCredential *)c forAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge { [self say:NSURLSessionAuthChallengeUseCredential with:c]; }
+- (void)continueWithoutCredentialForAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge { [self say:NSURLSessionAuthChallengeUseCredential with:nil]; }
+- (void)cancelAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge { [self say:NSURLSessionAuthChallengeCancelAuthenticationChallenge with:nil]; }
+- (void)performDefaultHandlingForAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge { [self say:NSURLSessionAuthChallengePerformDefaultHandling with:nil]; }
+- (void)rejectProtectionSpaceAndContinueWithChallenge:(NSURLAuthenticationChallenge *)challenge { [self say:NSURLSessionAuthChallengeRejectProtectionSpace with:nil]; }
+@end
+@implementation AVAssetResourceLoader {
+  NSString *_session;
+}
+- (NSString *)_apxSession {
+  @synchronized(self) {
+    if (!_session) _session = NSUUID.UUID.UUIDString;
+    return _session;
+  }
+}
+- (void)_apxChallenge:(NSURLAuthenticationChallenge *)c answer:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))answer {
+  id<AVAssetResourceLoaderDelegate> delegate = _delegate;
+  if (![delegate respondsToSelector:@selector(resourceLoader:shouldWaitForResponseToAuthenticationChallenge:)]) return answer(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+  ApxChallengeSender *sender = [ApxChallengeSender new];
+  sender->_answer = [answer copy];
+  NSURLAuthenticationChallenge *own = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:c.protectionSpace proposedCredential:c.proposedCredential previousFailureCount:c.previousFailureCount
+                                                                                    failureResponse:c.failureResponse error:c.error sender:sender];
+  dispatch_async(_delegateQueue, ^{
+    if (![delegate resourceLoader:self shouldWaitForResponseToAuthenticationChallenge:own]) [sender say:NSURLSessionAuthChallengePerformDefaultHandling with:nil];
+  });
+}
 - (instancetype)_initApx { return [super init]; }
 - (void)setDelegate:(id<AVAssetResourceLoaderDelegate>)delegate queue:(dispatch_queue_t)queue {
   _delegate = delegate;
@@ -94,8 +154,12 @@
     if (request.isCancelled) return nil;
     request->_apxAsked = YES;
     dispatch_async(_delegateQueue, ^{
-      if (![delegate respondsToSelector:@selector(resourceLoader:shouldWaitForLoadingOfRequestedResource:)] ||
-          ![delegate resourceLoader:self shouldWaitForLoadingOfRequestedResource:request])
+      BOOL waits;
+      if ([request isKindOfClass:AVAssetResourceRenewalRequest.class])
+        waits = [delegate respondsToSelector:@selector(resourceLoader:shouldWaitForRenewalOfRequestedResource:)] && [delegate resourceLoader:self shouldWaitForRenewalOfRequestedResource:(AVAssetResourceRenewalRequest *)request];
+      else
+        waits = [delegate respondsToSelector:@selector(resourceLoader:shouldWaitForLoadingOfRequestedResource:)] && [delegate resourceLoader:self shouldWaitForLoadingOfRequestedResource:request];
+      if (!waits)
         [request _apxEnd:refused cancelled:NO];
     });
   }

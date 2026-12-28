@@ -425,6 +425,7 @@ static void enlist(AVPlayer *player) {
     [old _apxRun:0 from:0];
     [old _apxDropSeek];
     [old _apxDropScreen];
+    [old _apxLeft];
     if (self->_currentItem != item) return;
     self->_running = self->_hostStart = 0;
     [self->_interstitials shows:item];

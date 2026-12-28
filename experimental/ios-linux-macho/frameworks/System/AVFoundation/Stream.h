@@ -4,6 +4,7 @@
 #define APX_STREAM_H
 #import "Film.h"
 #include "Playlist.h"
+#import "MediaSource.h"
 
 @interface ApxStreamSegment : NSObject {
  @package
@@ -57,6 +58,7 @@ static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is 
   BOOL _locked;     // by keys that only an app or FairPlay has
   NSString *_lockedBy;  // the URI of such a key
   CGSize _size;     // of the variant's pictures, as the playlist has it; zero: it does not say it
+  void (^_hears)(ApxRequest *r);  // of every request, for it and its renditions. Set before `open`
   double _zero;     // what the clock of its segments shows where the film begins; NAN: not known so far
 }
 - (instancetype)initWithURL:(NSURL *)url source:(ApxMediaSource *(^)(NSURL *))source;  // of the first playlist; source: where the bytes of a place come from
@@ -82,6 +84,7 @@ static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is 
 // For a download, which has a stream of its own. `ready` opens it.
 - (const ApxPlaylist *)master;           // NULL: it has no variants
 - (int)variant;
+- (AVAssetVariant *)present;             // the one that is played, or nil. Any thread
 - (BOOL)plays:(int)variant;              // as far as the variant's codecs say it
 - (NSError *)takeVariant:(int)i afresh:(BOOL)afresh;
 - (NSArray<ApxRendition *> *)renditions; // of all variants
@@ -111,6 +114,7 @@ static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is 
 @interface ApxStreamLoader : NSObject
 - (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset;
 - (ApxStreamPart *)part:(ApxStreamSegment *)segment error:(NSError **)error;  // waits for it
+- (void)asks:(uint32_t)kind for:(ApxStreamSegment *)segment;  // what `bytesOf` reads next: ApxRequest's _kind
 - (NSData *)raw:(ApxStreamSegment *)segment error:(NSError **)error;  // its bytes, in the open. Only for who asks nothing else of it
 - (NSData *)bytesOf:(NSURL *)url at:(int64_t)at length:(int64_t)n most:(int64_t)most error:(NSError **)error;  // as they are; length 0: to the end. The same
 - (void)ahead:(ApxStreamSegment *)segment;  // it will be wanted soon

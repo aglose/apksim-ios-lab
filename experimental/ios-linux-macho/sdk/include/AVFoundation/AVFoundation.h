@@ -136,6 +136,11 @@ typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 @property (nonatomic, copy, nullable) NSURLRequest *redirect;
 - (void)finishLoading;
 - (void)finishLoadingWithError:(nullable NSError *)error;
+- (void)finishLoadingWithResponse:(nullable NSURLResponse *)response data:(nullable NSData *)data redirect:(nullable NSURLRequest *)redirect
+    API_DEPRECATED("Use the properties and finishLoading", ios(6.0, 7.0));
+- (nullable NSData *)streamingContentKeyRequestDataForApp:(NSData *)appIdentifier contentIdentifier:(NSData *)contentIdentifier options:(nullable NSDictionary<NSString *, id> *)options
+                                                    error:(NSError **)outError;
+- (nullable NSData *)persistentContentKeyFromKeyVendorResponse:(NSData *)keyVendorResponse options:(nullable NSDictionary<NSString *, id> *)options error:(NSError **)outError;
 @end
 @interface AVAssetResourceRenewalRequest : AVAssetResourceLoadingRequest
 @end
@@ -157,6 +162,7 @@ typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 @property (nonatomic, readonly, weak, nullable) id<AVAssetResourceLoaderDelegate> delegate;
 @property (nonatomic, readonly, nullable) dispatch_queue_t delegateQueue;
 @property (nonatomic) BOOL preloadsEligibleContentKeys;
+@property (nonatomic) BOOL sendsCommonMediaClientDataAsHTTPHeaders;
 @end
 @interface AVAssetTrack : NSObject <NSCopying, AVAsynchronousKeyValueLoading>
 - (instancetype)init NS_UNAVAILABLE;
@@ -391,7 +397,7 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @property (nonatomic, readonly) float currentVideoFrameRate;
 @end
-// What it took to load an item from a server or from the app. One event for all of an item.
+// What it took to load an item from a server or from the app. An event for each variant that was played.
 @interface AVPlayerItemAccessLogEvent : NSObject <NSCopying>
 @property (nonatomic, readonly) NSInteger numberOfMediaRequests;
 @property (nonatomic, readonly, nullable) NSDate *playbackStartDate;
@@ -417,9 +423,14 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 @property (nonatomic, readonly, nullable) NSString *playbackType;
 @property (nonatomic, readonly) NSInteger mediaRequestsWWAN;
 @property (nonatomic, readonly) double switchBitrate;
+@property (nonatomic, readonly) NSInteger numberOfSegmentsDownloaded API_DEPRECATED("Use numberOfMediaRequests", ios(4.3, 7.0));
+@property (nonatomic, readonly) double observedMaxBitrate API_DEPRECATED("Use observedBitrateStandardDeviation", ios(4.3, 15.0));
+@property (nonatomic, readonly) double observedMinBitrate API_DEPRECATED("Use observedBitrateStandardDeviation", ios(4.3, 15.0));
 @end
 @interface AVPlayerItemAccessLog : NSObject <NSCopying>
 @property (nonatomic, readonly) NSArray<AVPlayerItemAccessLogEvent *> *events;
+- (nullable NSData *)extendedLogData;
+@property (nonatomic, readonly) NSStringEncoding extendedLogDataStringEncoding;
 @end
 @interface AVPlayerItemErrorLogEvent : NSObject <NSCopying>
 @property (nonatomic, readonly, nullable) NSDate *date;
@@ -429,9 +440,12 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 @property (nonatomic, readonly) NSInteger errorStatusCode;
 @property (nonatomic, readonly) NSString *errorDomain;
 @property (nonatomic, readonly, nullable) NSString *errorComment;
+@property (nonatomic, readonly, nullable) NSDictionary<NSString *, NSString *> *allHTTPResponseHeaderFields;
 @end
 @interface AVPlayerItemErrorLog : NSObject <NSCopying>
 @property (nonatomic, readonly) NSArray<AVPlayerItemErrorLogEvent *> *events;
+- (nullable NSData *)extendedLogData;
+@property (nonatomic, readonly) NSStringEncoding extendedLogDataStringEncoding;
 @end
 @class AVPlayerItemOutput;
 @protocol AVPlayerItemOutputPullDelegate <NSObject>
@@ -837,4 +851,5 @@ NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVCaptureMore.h>
 #import <AVFoundation/AVMovie.h>
 #import <AVFoundation/AVCaption.h>
+#import <AVFoundation/AVMetrics.h>
 #endif

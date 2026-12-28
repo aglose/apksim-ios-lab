@@ -142,5 +142,7 @@ FOUNDATION_EXPORT AVAssetDownloadedAssetEvictionPriority const AVAssetDownloaded
 - (void)setStorageManagementPolicy:(AVAssetDownloadStorageManagementPolicy *)storageManagementPolicy forURL:(NSURL *)downloadStorageURL;
 - (nullable AVAssetDownloadStorageManagementPolicy *)storageManagementPolicyForURL:(NSURL *)downloadStorageURL;
 @end
+@interface AVAssetDownloadTask (AVMetricEventStreamPublisher) <AVMetricEventStreamPublisher>
+@end
 NS_ASSUME_NONNULL_END
 #endif

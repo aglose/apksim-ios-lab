@@ -4,6 +4,7 @@
 #import "../../Foundation/net/URLSession_Private.h"
 #import "AVPlayer_Private.h"
 #import "Stream.h"
+#import "Metrics.h"
 #include <math.h>
 #include "../../../runtime/apx.h"
 
@@ -138,6 +139,8 @@ static NSPredicate *compare(double wanted, NSPredicateOperatorType how, double (
   NSArray<AVMediaSelection *> *_selections;      // of an aggregate task, or nil
   NSURL *_place;
   __weak NSURLSessionTask *_task;
+  ApxTeller *_teller;
+  NSArray<AVAssetVariant *> *_taken;  // the variants
   NSMutableArray<NSValue *> *_ranges;
   void (^_variants)(NSArray<AVAssetVariant *> *);
   void (^_resolved)(AVMediaSelection *);
@@ -184,6 +187,7 @@ static NSString *endingOf(NSURL *url, NSString *other) {
   NSString *what = [NSString stringWithFormat:@"%@ %lld %lld", url.absoluteString, (long long)at, (long long)n], *name = _files[what];
   if (name) return name;
   name = [NSString stringWithFormat:@"shared%lu.%@", (unsigned long)_files.count, ending];
+  [_loader asks:[ending isEqual:@"key"] ? 'keyy' : 'mapp' for:nil];
   if (![self save:[_loader bytesOf:url at:at length:n most:most error:error] as:name error:error]) return nil;
   return _files[what] = name;
 }
@@ -225,6 +229,7 @@ static NSString *dateText(double since1970) {
   }
   if (![self say:s->_key iv:s->_iv in:p error:error]) return NO;
   NSString *name = [NSString stringWithFormat:@"%@-%lu.%@", p->_name, (unsigned long)number, endingOf(s->_url, @"ts")];
+  [_loader asks:'segm' for:s];
   if (![self save:[_loader bytesOf:s->_url at:s->_at length:s->_length most:ApxStreamMostSegment error:error] as:name error:error]) return NO;
   if (!isnan(s->_date)) [p->_text appendFormat:@"#EXT-X-PROGRAM-DATE-TIME:%@\n", dateText(s->_date)];
   [p->_text appendFormat:@"#EXTINF:%.6f,\n%@\n", s->_seconds, name];
@@ -409,6 +414,8 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
   if (![_asset _apxWait]) return _asset->_error ?: unfit();
   if (!_asset._apxStream || _asset.URL.isFileURL) return unfit();  // UNDOCUMENTED: what a film that is no stream says
   ApxStream *stream = [_asset _apxStreamForDownload];
+  ApxTeller *teller = _teller;
+  stream->_hears = ^(ApxRequest *r) { if (r->_error.code != NSURLErrorCancelled) [teller request:r fatal:r->_error != nil]; };
   @synchronized(self) { _stream = stream; }
   NSError *error = [self pause];
   if (error) return error;
@@ -434,6 +441,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
   if (numbers.count && numbers[0].intValue != stream.variant && (error = [stream takeVariant:numbers[0].intValue afresh:YES])) return error;
   if (stream->_locked) return ApxMediaError(AVErrorContentIsProtected, @"Cannot Download", @"This content is protected.");
   if (!stream.ended) return unfit();
+  _taken = variants;
   if (variants.count) _variants(variants);
   _resolved(selections.firstObject ?: _asset.preferredMediaSelection);
 
@@ -480,6 +488,23 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
 @end
 
 // ---- The tasks ----
+// As the documentation of an event says of it, a download that has no error has none that it did not recover from.
+static NSError *runs(ApxDownload *d) {
+  NSDate *begun = [NSDate date];
+  NSError *error = [d run];
+  ApxTeller *t = d->_teller;
+  NSMutableDictionary *says = [NSMutableDictionary dictionary];
+  if (error) says[@"errorEvent"] = [t error:error recovered:NO];
+  @synchronized(t) {
+    says[@"recoverableErrorCount"] = @(t->_mended);
+    says[@"mediaResourceRequestCount"] = @(t->_requests);
+    says[@"bytesDownloadedCount"] = @((NSInteger)t->_bytes);
+  }
+  says[@"downloadDuration"] = @(-begun.timeIntervalSinceNow);
+  says[@"variants"] = d->_taken ?: @[];
+  [t tell:AVMetricDownloadSummaryEvent.class at:nil says:says];
+  return error;
+}
 @interface AVAssetDownloadTask () {
  @package
   ApxDownload *_download;
@@ -487,6 +512,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
 @end
 @implementation AVAssetDownloadTask
 - (AVURLAsset *)URLAsset { return _download->_asset; }
+- (ApxTeller *)_apxTeller { return _download->_teller; }
 - (NSURL *)destinationURL { return _download->_place; }
 - (NSDictionary *)options { return _download->_options; }
 - (NSArray *)loadedTimeRanges { @synchronized(_download) { return [_download->_ranges copy]; } }
@@ -516,7 +542,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
         [to URLSession:session assetDownloadTask:self didLoadTimeRange:range totalTimeRangesLoaded:all timeRangeExpectedToLoad:expected];
       }];
   };
-  NSError *error = [d run];
+  NSError *error = runs(d);
   d->_variants = nil;
   d->_resolved = nil;
   d->_loaded = nil;
@@ -532,6 +558,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
 @end
 @implementation AVAggregateAssetDownloadTask
 - (AVURLAsset *)URLAsset { return _download->_asset; }
+- (ApxTeller *)_apxTeller { return _download->_teller; }
 - (void)cancel {
   [super cancel];
   [_download stop];
@@ -556,7 +583,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
     id to = [self _apxDelegateFor:@selector(URLSession:aggregateAssetDownloadTask:didCompleteForMediaSelection:)];
     if (to) [session _apxEnqueue:^{ [to URLSession:session aggregateAssetDownloadTask:self didCompleteForMediaSelection:s]; }];
   };
-  NSError *error = [d run];
+  NSError *error = runs(d);
   d->_variants = nil;
   d->_resolved = d->_complete = nil;
   d->_loaded = nil;
@@ -595,6 +622,7 @@ static NSURL *placeFor(NSString *title) {
     return nil;  // the session is over
   }
   d->_task = t;
+  d->_teller = [[ApxTeller alloc] initFor:(id)t];
   if ([t isKindOfClass:AVAssetDownloadTask.class]) ((AVAssetDownloadTask *)t)->_download = d;
   else ((AVAggregateAssetDownloadTask *)t)->_download = d;
   return t;

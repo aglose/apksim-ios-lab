@@ -64,6 +64,7 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
 @interface ApxStream ()
 - (ApxMediaSource *)sourceOf:(NSURL *)url most:(int64_t)most;
 - (void)count:(int)requests bytes:(int64_t)bytes;
+- (ApxRequest *)about:(uint32_t)kind for:(ApxStreamSegment *)segment;
 @end
 @implementation ApxStream {
   double _begin;    // as EXT-X-START has it: from the beginning, or from the end when it is negative; NAN: it is not there
@@ -80,6 +81,7 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
   int _variant;          // of _master; -1: none so far
   double _wishPeak;
   CGSize _wishSize;
+  uint32_t _own;         // of a rendition: its kind
   __weak ApxStream *_parent;  // of a rendition: the stream that it belongs to
   NSLock *_opening;           // of a rendition, for the next two
   int _opened;                // 1: fine, -1: not
@@ -101,6 +103,23 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
   ApxMediaSource *s = _source(url);
   s->_most = most;
   return s;
+}
+// UNDOCUMENTED: what kind of media the segments of a variant have. Here "muxed", unless its sound has a playlist of its own.
+- (ApxRequest *)about:(uint32_t)kind for:(ApxStreamSegment *)s {
+  ApxRequest *r = [ApxRequest new];
+  r->_kind = kind;
+  r->_index = _url;
+  r->_seconds = s ? s->_seconds : 0;
+  r->_rate = _peak;
+  r->_grows = !self.ended;
+  r->_media = _own;
+  if (!_own) for (ApxRendition *one in [self renditionsOf:'soun']) if (one->_stream) r->_media = 'vide';
+  return r;
+}
+- (AVAssetVariant *)present {
+  @synchronized(self) {
+    return _variant >= 0 && (NSUInteger)_variant < _variants.count ? _variants[(NSUInteger)_variant] : nil;
+  }
 }
 - (void)count:(int)requests bytes:(int64_t)bytes {
   @synchronized(self) {
@@ -371,6 +390,8 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
 }
 - (NSData *)read:(NSURL **)url error:(NSError **)error {  // a whole playlist; the url is where it was in the end
   ApxMediaSource *s = [self sourceOf:*url most:ApxStreamMostText];
+  s->_about = [self about:'list' for:nil];
+  s->_hears = _hears;
   @synchronized(self) {
     _now = s;
     if (_cancelled) [s cancel];
@@ -495,6 +516,8 @@ static NSString *stringOf(const char *s) { return s ? @(s) : nil; }
     if (url) {
       r->_stream = [[ApxStream alloc] initWithURL:url source:_source];
       r->_stream->_parent = self;
+      r->_stream->_own = c->kind;
+      r->_stream->_hears = _hears;
       r->_stream->_opening = [NSLock new];
     } else if (c->uri) {
       continue;
@@ -809,6 +832,7 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   ApxMediaSource *_source;  // the last one: a file may have all segments
   int _requests;            // of it, that are counted already
   int64_t _transferred;
+  ApxRequest *_asks;        // what it reads next
   NSMutableDictionary<NSURL *, NSData *> *_small;  // keys and maps; the worker's, as the next one
   NSMutableArray<NSURL *> *_names;  // of them, the oldest first
 }
@@ -871,6 +895,7 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   [_change unlock];
   return got;
 }
+- (void)asks:(uint32_t)kind for:(ApxStreamSegment *)segment { _asks = [_stream about:kind for:segment]; }
 - (NSData *)bytesOf:(NSURL *)url at:(int64_t)at length:(int64_t)n most:(int64_t)most error:(NSError **)error {
   if (n > most) {
     *error = unreadable();
@@ -880,6 +905,8 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   if (!s || s->_cancelled || ![s->_url isEqual:url]) {
     [s close];
     s = [_stream sourceOf:url most:at || n ? 0 : most];  // a part may be of a file of any size
+    s->_hears = _stream->_hears;
+    s->_about = _asks;
     [_change lock];
     _source = s;
     _requests = 0;
@@ -894,6 +921,7 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
     }
   }
   NSData *got = nil;
+  s->_about = _asks;
   if (s->_live || at > s->_length || n > s->_length - at || (n ?: s->_length - at) > most) {
     *error = unreadable();
   } else if (!n && !at) {
@@ -926,6 +954,7 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
 }
 - (NSData *)open:(NSData *)bytes with:(NSURL *)place iv:(NSData *)iv error:(NSError **)error {  // place: of the key; nil: it is not locked
   if (!bytes || !place) return bytes;
+  [self asks:'keyy' for:nil];
   NSData *key = [self small:place at:0 length:0 most:ApxStreamMostKey error:error];
   if (!key) return nil;
   if (key.length != kCCKeySizeAES128) {
@@ -942,9 +971,11 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   return open;
 }
 - (NSData *)raw:(ApxStreamSegment *)s error:(NSError **)error {
+  [self asks:'segm' for:s];
   return [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:ApxStreamMostSegment error:error] with:s->_key iv:s->_iv error:error];
 }
 - (ApxStreamPart *)load:(ApxStreamSegment *)s error:(NSError **)error {
+  [self asks:'mapp' for:nil];
   NSData *map = s->_map ? [self small:s->_map at:s->_mapAt length:s->_mapLength most:ApxStreamMostMap error:error] : nil;
   if (s->_map && !(map = [self open:map with:s->_mapKey iv:s->_mapIV error:error])) return nil;
   NSData *bytes = [self raw:s error:error];

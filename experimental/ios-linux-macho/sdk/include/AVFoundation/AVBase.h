@@ -89,5 +89,8 @@ FOUNDATION_EXPORT CGRect AVMakeRectWithAspectRatioInsideRect(CGSize aspectRatio,
 + (NSValue *)valueWithCMTimeMapping:(CMTimeMapping)timeMapping;
 @property (readonly) CMTimeMapping CMTimeMappingValue;
 @end
+// What tells an AVMetricEventStream of its events.
+@protocol AVMetricEventStreamPublisher
+@end
 NS_ASSUME_NONNULL_END
 #endif

@@ -4,7 +4,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import "ApxSystem_Private.h"
 #include "MediaFile.h"
-@class ApxMediaSource, ApxFilmScreen, ApxStream, ApxRendition, ApxTexts, ApxCue;
+@class ApxMediaSource, ApxRequest, ApxItemLog, ApxFilmScreen, ApxStream, ApxRendition, ApxTexts, ApxCue;
 
 NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why);  // in AVFoundationErrorDomain
 NSError *ApxMediaRaised(NSException *e);  // for the threads of its own, where nobody else would catch it: a bad film ends no app
@@ -42,7 +42,8 @@ void apx_av_change(id object, const char *key, BOOL will);
   CGAffineTransform _turn;
 }
 - (BOOL)_apxServes;  // its bytes come from a server or from the app
-- (int)_apxRequests:(int64_t *)bytes status:(int *)status;
+- (NSArray<ApxRequest *> *)_apxRequestsFrom:(uint64_t *)number;  // those that are over since then, once it has been read; the number goes on
+- (void)_apxTells:(AVPlayerItem *)item;                          // it hears `_apxHeard` when there are more
 - (BOOL)_apxNeedsMain;  // while it loads, the main queue has to run
 - (void)_apxLoad:(dispatch_block_t)done;  // `done` runs on another thread, or at once when it is loaded already
 - (BOOL)_apxWait;                         // loads it if need be; NO when that failed
@@ -143,6 +144,7 @@ NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void);  // 
   ApxFilmScreen *_screen;           // its pictures, once somebody wants to see them
   NSMutableArray<AVPlayerItemOutput *> *_outputs;
   BOOL _told;                       // of the end that it stands at; only an end that was played to is told
+  ApxItemLog *_log;
   BOOL _stalled;                    // a stream that still grows has no more segments for now
 }
 - (ApxFilmScreen *)_apxScreen;         // nil when there is nothing to see, or no decoder for it; the gap is told
@@ -163,6 +165,9 @@ NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void);  // 
 - (void)_apxStall;                     // it has come there, and waits
 - (NSArray<ApxCue *> *)_apxTexts;      // the subtitles of now, or nil; the same object as long as they stay
 - (NSArray<ApxCue *> *)_apxTextsAt:(double)seconds;     // the same for another time, whoever draws them
+- (double)_apxRanFor;                  // seconds, since the clock started
+- (void)_apxHeard;                     // its asset has asked for something
+- (void)_apxLeft;                      // its player has another one
 - (void)_apxClock:(double *)place speed:(double *)speed;
 - (BOOL)_apxTextsWork;                 // they are on their way
 - (BOOL)_apxCatchUp;                   // before it runs: YES when its place was gone from its stream, and it stands somewhere else now

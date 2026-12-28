@@ -266,7 +266,8 @@ NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void) {
   for (dispatch_block_t block in told) block();
 }
 - (BOOL)_apxServes { return NO; }
-- (int)_apxRequests:(int64_t *)bytes status:(int *)status { return 0; }
+- (NSArray *)_apxRequestsFrom:(uint64_t *)number { return @[]; }
+- (void)_apxTells:(AVPlayerItem *)item {}
 - (BOOL)_apxNeedsMain { return NO; }
 - (BOOL)_apxWait {
   [self _apxLoad:nil];
@@ -587,6 +588,9 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 @end
 
 @implementation AVURLAsset {
+  NSMutableArray<ApxRequest *> *_asked;  // under @synchronized(self), as the next two
+  uint64_t _askedCount;                  // of all, with those that are forgotten
+  NSHashTable<AVPlayerItem *> *_listeners;
   NSDictionary *_options;
   ApxMediaSource *_source;
   ApxStream *_stream;
@@ -623,6 +627,8 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   NSDictionary *options = _options;
   AVAssetResourceLoader *loader = self.resourceLoader;
   ApxStream *s = [[ApxStream alloc] initWithURL:url source:^(NSURL *place) { return ApxMediaSourceOf(place, options, loader); }];
+  __weak AVURLAsset *weak = self;
+  if (self._apxServes) s->_hears = ^(ApxRequest *one) { [weak _apxNote:one]; };
   @synchronized(self) {
     [s within:_wishPeak size:_wishSize];  // which only keeps them, as nothing was read so far
     _stream = s;
@@ -640,17 +646,37 @@ static BOOL isPlaylist(ApxMediaSource *s) {
     return ApxMediaAsksLoader(_URL, _loader) && _loader.delegateQueue == dispatch_get_main_queue();
   }
 }
-- (int)_apxRequests:(int64_t *)bytes status:(int *)status {
-  ApxMediaSource *s;
+enum { MOST_REQUESTS = 1024 };  // that are kept for who asks later
+- (void)_apxNote:(ApxRequest *)r {
+  NSArray *all;
   @synchronized(self) {
-    s = _source;
+    if (!_asked) _asked = [NSMutableArray array];
+    if (_asked.count >= MOST_REQUESTS) [_asked removeObjectAtIndex:0];
+    [_asked addObject:r];
+    _askedCount++;
+    all = _listeners.allObjects;
   }
-  if (!s) return 0;
-  int64_t more = 0;
-  int requests = [self._apxStream requests:&more];
-  *bytes = s->_transferred + more;
-  *status = s->_status;
-  return s->_requests + requests;
+  if (all.count) ApxOnMain(^{ for (AVPlayerItem *i in all) [i _apxHeard]; });
+}
+- (void)_apxTells:(AVPlayerItem *)item {
+  @synchronized(self) {
+    if (!_listeners) _listeners = [NSHashTable weakObjectsHashTable];
+    [_listeners addObject:item];
+  }
+}
+- (NSArray *)_apxRequestsFrom:(uint64_t *)number {
+  [_change lock];
+  BOOL read = _state > AVKeyValueStatusLoading;
+  [_change unlock];
+  if (!read) return @[];  // it is not known so far what the first one was for
+  ApxStream *s = self._apxStream;
+  @synchronized(self) {
+    NSUInteger n = (NSUInteger)MIN(_askedCount - MIN(_askedCount, *number), _asked.count);
+    NSArray<ApxRequest *> *new = [_asked subarrayWithRange:NSMakeRange(_asked.count - n, n)];
+    *number = _askedCount;
+    if (s) for (ApxRequest *r in new) if (!r->_kind) r->_kind = s.master ? 'mast' : 'list';
+    return new;
+  }
 }
 + (NSArray *)audiovisualTypes {
   return @[ AVFileTypeMPEG4, AVFileTypeAppleM4V, AVFileTypeAppleM4A, AVFileTypeQuickTimeMovie, AVFileTypeMPEGLayer3, AVFileTypeWAVE,
@@ -719,6 +745,8 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   ApxReading *r = [ApxReading new];
   r->_asset = self;
   r->_source = self._apxOpen;
+  __weak AVURLAsset *weak = self;
+  if (self._apxServes) r->_source->_hears = ^(ApxRequest *one) { [weak _apxNote:one]; };
   @synchronized(self) {
     _source = r->_source;
     _reading = r;

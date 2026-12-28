@@ -13,6 +13,8 @@
 @interface AVAssetResourceLoader ()
 - (instancetype)_initApx;
 - (NSError *)_apxLoad:(AVAssetResourceLoadingRequest *)request;  // waits until it is finished; not from the delegate's queue
+- (NSString *)_apxSession;                                      // of the asset, for a server
+- (void)_apxChallenge:(NSURLAuthenticationChallenge *)challenge answer:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))answer;  // the delegate's, or the usual one
 - (void)_apxCancel:(AVAssetResourceLoadingRequest *)request;     // any thread
 @end
 #endif

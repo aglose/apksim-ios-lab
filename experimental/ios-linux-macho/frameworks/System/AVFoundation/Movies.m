@@ -526,7 +526,8 @@ static NSString *locationOf(NSURL *file, NSURL *base) {
 - (NSURL *)_apxFile { return _home._apxFile; }
 - (BOOL)_apxServes { return _home._apxServes; }
 - (BOOL)_apxNeedsMain { return _home._apxNeedsMain; }
-- (int)_apxRequests:(int64_t *)bytes status:(int *)status { return [_home _apxRequests:bytes status:status]; }
+- (NSArray *)_apxRequestsFrom:(uint64_t *)number { return [_home _apxRequestsFrom:number]; }
+- (void)_apxTells:(AVPlayerItem *)item { [_home _apxTells:item]; }
 - (void)cancelLoading { [_home cancelLoading]; }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[AVMutableMovie alloc] _initApxLike:self error:NULL]; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, URL = %@>", self.class, self, _URL]; }
