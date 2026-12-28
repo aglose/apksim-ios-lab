@@ -414,6 +414,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   if (IS("map")) return ApxMapCommand(rest(raw, 1));
   if (IS("motion")) return ApxMotionCommand(rest(raw, 1));
   if (IS("media")) return ApxMediaCommand(argc, argv);
+  if (IS("audio")) return ApxAudioCommand(argc, argv);
   if (IS("health")) {
     char *(*command)(const char *) = apx_kit_part_symbol("HealthKit", "_ApxHealthCommand", true);
     return command ? command(rest(raw, 1)) : errorOf(@"this runner has no HealthKit");

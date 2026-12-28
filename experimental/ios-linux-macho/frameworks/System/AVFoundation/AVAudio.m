@@ -3,6 +3,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import "ApxSystem_Private.h"
 #import "AudioFile_Private.h"
+#import "../AVFAudio/Session_Private.h"
 #include <objc/message.h>
 
 #define K(type, name) type const name = @ #name;
@@ -45,151 +46,6 @@ K(NSNotificationName, AVAudioSessionRouteChangeNotification)
   return [NSError errorWithDomain:NSOSStatusErrorDomain code:code userInfo:nil];
 }
 
-// ---- AVAudioSession ----
-@implementation AVAudioSessionPortDescription
-- (instancetype)initApxType:(NSString *)type name:(NSString *)name {
-  if ((self = [super init])) {
-    _portType = type;
-    _portName = name;
-    _UID = name;
-  }
-  return self;
-}
-@end
-@implementation AVAudioSessionRouteDescription
-- (instancetype)initApxInputs:(NSArray *)inputs outputs:(NSArray *)outputs {
-  if ((self = [super init])) {
-    _inputs = inputs;
-    _outputs = outputs;
-  }
-  return self;
-}
-@end
-@implementation AVAudioSession {
-  BOOL _active;
-}
-+ (AVAudioSession *)sharedInstance {
-  static AVAudioSession *shared;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ shared = [AVAudioSession new]; });
-  return shared;
-}
-- (instancetype)init {
-  if ((self = [super init])) {
-    _category = AVAudioSessionCategorySoloAmbient;
-    _mode = AVAudioSessionModeDefault;
-    _preferredSampleRate = 0;
-    _preferredIOBufferDuration = 0;
-  }
-  return self;
-}
-- (NSArray *)availableCategories {
-  return @[ AVAudioSessionCategoryAmbient, AVAudioSessionCategorySoloAmbient, AVAudioSessionCategoryPlayback,
-            AVAudioSessionCategoryRecord, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryMultiRoute ];
-}
-- (NSArray *)availableModes {
-  return @[
-    AVAudioSessionModeDefault, AVAudioSessionModeVoiceChat, AVAudioSessionModeGameChat,
-    AVAudioSessionModeVideoRecording, AVAudioSessionModeMeasurement, AVAudioSessionModeMoviePlayback,
-    AVAudioSessionModeVideoChat, AVAudioSessionModeSpokenAudio, AVAudioSessionModeVoicePrompt
-  ];
-}
-- (BOOL)setCategory:(AVAudioSessionCategory)c error:(NSError **)error {
-  return [self setCategory:c mode:_mode options:0 error:error];
-}
-- (BOOL)setCategory:(AVAudioSessionCategory)c
-        withOptions:(AVAudioSessionCategoryOptions)options
-              error:(NSError **)error {
-  return [self setCategory:c mode:_mode options:options error:error];
-}
-- (BOOL)setCategory:(AVAudioSessionCategory)category
-               mode:(AVAudioSessionMode)mode
-            options:(AVAudioSessionCategoryOptions)options
-              error:(NSError **)error {
-  // Sharing with other apps is for categories that would silence them; the speaker, for one that uses the receiver.
-  NSArray *mixing =
-      @[ AVAudioSessionCategoryPlayback, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryMultiRoute ];
-  BOOL fine =
-      [self.availableCategories containsObject:category ?: @""] && [self.availableModes containsObject:mode ?: @""];
-  if ((options & AVAudioSessionCategoryOptionDefaultToSpeaker) &&
-      ![category isEqual:AVAudioSessionCategoryPlayAndRecord])
-    fine = NO;
-  if ((options & AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers) &&
-      ![mixing containsObject:category ?: @""] && ![category isEqual:AVAudioSessionCategoryAmbient])
-    fine = NO;
-  if (error) *error = fine ? nil : failure(-50);
-  if (!fine) return NO;
-  _category = [category copy];
-  _mode = [mode copy];
-  _categoryOptions = options;
-  return YES;
-}
-- (BOOL)setMode:(AVAudioSessionMode)mode error:(NSError **)error {
-  BOOL fine = [self.availableModes containsObject:mode ?: @""];
-  if (error) *error = fine ? nil : failure(-50);
-  if (fine) _mode = [mode copy];
-  return fine;
-}
-- (BOOL)setActive:(BOOL)active error:(NSError **)error { return [self setActive:active withOptions:0 error:error]; }
-- (BOOL)setActive:(BOOL)active withOptions:(AVAudioSessionSetActiveOptions)options error:(NSError **)error {
-  if (error) *error = nil;
-  @synchronized (self) {
-    if (_active == active) return YES;
-    _active = active;
-    // Preserve transition order across callers. Deliver outside the lock on the main queue.
-    NSString *name = active ? @"apksim.AVAudioSession.active" : @"apksim.AVAudioSession.inactive";
-    dispatch_async(dispatch_get_main_queue(), ^{
-      [NSNotificationCenter.defaultCenter postNotificationName:name object:self];
-    });
-  }
-  return YES;
-}
-- (BOOL)overrideOutputAudioPort:(AVAudioSessionPortOverride)port error:(NSError **)error {
-  BOOL fine = port == AVAudioSessionPortOverrideNone || [_category isEqual:AVAudioSessionCategoryPlayAndRecord];
-  if (error) *error = fine ? nil : failure(-50);
-  return fine;
-}
-- (BOOL)setPreferredSampleRate:(double)rate error:(NSError **)error {
-  if (error) *error = nil;
-  _preferredSampleRate = rate;
-  return YES;
-}
-- (BOOL)setPreferredIOBufferDuration:(NSTimeInterval)duration error:(NSError **)error {
-  if (error) *error = nil;
-  _preferredIOBufferDuration = duration;
-  return YES;
-}
-- (AVAudioSessionRecordPermission)recordPermission {
-  NSInteger a = ApxPermission(@"microphone");
-  return !a ? AVAudioSessionRecordPermissionUndetermined : a > 0 ? AVAudioSessionRecordPermissionGranted
-                                                                 : AVAudioSessionRecordPermissionDenied;
-}
-- (void)requestRecordPermission:(void (^)(BOOL))response {
-  ApxPermissionAskSimple(@"microphone", @"NSMicrophoneUsageDescription", @"Access the Microphone", ^(NSInteger answer) {
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{ response(answer > 0); });
-  });
-}
-- (BOOL)isOtherAudioPlaying { return NO; }
-- (BOOL)secondaryAudioShouldBeSilencedHint { return NO; }
-- (AVAudioSessionRouteDescription *)currentRoute {
-  id speaker = [[AVAudioSessionPortDescription alloc] initApxType:AVAudioSessionPortBuiltInSpeaker name:@"Speaker"];
-  return [[AVAudioSessionRouteDescription alloc] initApxInputs:@[] outputs:@[ speaker ]];
-}
-- (NSArray *)availableInputs { return @[]; }
-- (AVAudioSessionPortDescription *)preferredInput { return nil; }
-- (BOOL)setPreferredInput:(AVAudioSessionPortDescription *)port error:(NSError **)error {  // none is there to be preferred
-  if (port && error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:kAudio_ParamError userInfo:nil];
-  return !port;
-}
-- (BOOL)isInputAvailable { return NO; }
-- (float)outputVolume { return 0.5f; }
-- (double)sampleRate { return _preferredSampleRate ?: 48000; }
-- (NSInteger)inputNumberOfChannels { return 0; }
-- (NSInteger)outputNumberOfChannels { return 2; }
-- (NSTimeInterval)outputLatency { return 0.01; }
-- (NSTimeInterval)IOBufferDuration { return _preferredIOBufferDuration ?: 0.0213; }
-@end
-
 // ---- AVAudioPlayer ----
 static NSDictionary *settingsOf(const ApxAudioInfo *i) {
   NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:@{
@@ -203,6 +59,27 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
     d[AVLinearPCMIsNonInterleaved] = @NO;
   }
   return d;
+}
+static NSHashTable<AVAudioPlayer *> *started(void) {  // under @synchronized on itself
+  static NSHashTable *players;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ players = [NSHashTable weakObjectsHashTable]; });
+  return players;
+}
+NSUInteger ApxAudioPlayersPause(void) {
+  NSHashTable *table = started();
+  NSArray *all;
+  @synchronized(table) {
+    all = table.allObjects;
+    [table removeAllObjects];
+  }
+  NSUInteger n = 0;
+  for (AVAudioPlayer *p in all) {
+    if (!p.playing) continue;
+    [p pause];
+    n++;
+  }
+  return n;
 }
 @implementation AVAudioPlayer {
   ApxAudioInfo _info;
@@ -295,6 +172,8 @@ static NSDictionary *settingsOf(const ApxAudioInfo *i) {
     _started = MAX(time, apx_now());
     [self _apxSchedule];
   }
+  NSHashTable *table = started();
+  @synchronized(table) { [table addObject:self]; }
   return YES;
 }
 - (void)pause {
@@ -517,6 +396,10 @@ NSString *const AVSpeechSynthesisVoiceIdentifierAlex = @"com.apple.speech.voice.
        : self willSpeakRangeOfSpeechString
        : r utterance
        : u);
+  if (_queue.firstObject == u && !_paused) {  // UNDOCUMENTED: the offset is 0, as no sound is made
+    AVSpeechSynthesisMarker *marker = [[AVSpeechSynthesisMarker alloc] initWithWordRange:r atByteSampleOffset:0];
+    TELL(speechSynthesizer:willSpeakMarker:utterance:, speechSynthesizer : self willSpeakMarker : marker utterance : u);
+  }
   if (_queue.firstObject != u || _paused) return;  // the delegate stopped it
   // At the default rate a voice says about 170 words a minute, longer ones more slowly.
   double pace = pow(4, 2 * (MIN(1, MAX(0, u.rate)) - AVSpeechUtteranceDefaultSpeechRate));

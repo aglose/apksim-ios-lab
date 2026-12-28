@@ -449,6 +449,11 @@ typedef NS_OPTIONS(NSUInteger, AVAudioSessionCategoryOptions) {
   AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers = 0x11,
   AVAudioSessionCategoryOptionAllowBluetoothA2DP = 0x20,
   AVAudioSessionCategoryOptionAllowAirPlay = 0x40,
+  AVAudioSessionCategoryOptionAllowBluetoothHFP = AVAudioSessionCategoryOptionAllowBluetooth,
+  // UNDOCUMENTED: the bits of these, one after the other.
+  AVAudioSessionCategoryOptionOverrideMutedMicrophoneInterruption = 0x80,
+  AVAudioSessionCategoryOptionBluetoothHighQualityRecording = 0x100,
+  AVAudioSessionCategoryOptionFarFieldInput = 0x200,
 } NS_SWIFT_NAME(AVAudioSession.CategoryOptions);
 typedef NS_OPTIONS(NSUInteger, AVAudioSessionSetActiveOptions) {
   AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation = 1
@@ -474,6 +479,9 @@ typedef NS_ENUM(NSUInteger, AVAudioSessionRouteChangeReason) {
   AVAudioSessionRouteChangeReasonOldDeviceUnavailable = 2,
   AVAudioSessionRouteChangeReasonCategoryChange = 3,
   AVAudioSessionRouteChangeReasonOverride = 4,
+  AVAudioSessionRouteChangeReasonWakeFromSleep = 5,  // UNDOCUMENTED, like the next two: in the order of the names
+  AVAudioSessionRouteChangeReasonNoSuitableRouteForCategory = 6,
+  AVAudioSessionRouteChangeReasonRouteConfigurationChange = 7,
 } NS_SWIFT_NAME(AVAudioSession.RouteChangeReason);
 FOUNDATION_EXPORT NSNotificationName const AVAudioSessionInterruptionNotification NS_SWIFT_NAME(AVAudioSession.interruptionNotification),
     AVAudioSessionRouteChangeNotification NS_SWIFT_NAME(AVAudioSession.routeChangeNotification), AVAudioSessionMediaServicesWereLostNotification NS_SWIFT_NAME(AVAudioSession.mediaServicesWereLostNotification),
@@ -484,6 +492,7 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 @property (readonly) AVAudioSessionPort portType;
 @property (readonly) NSString *portName;
 @property (readonly) NSString *UID;
+@property (readonly, getter=isSpatialAudioEnabled) BOOL spatialAudioEnabled;
 @end
 @interface AVAudioSessionRouteDescription : NSObject
 @property (readonly) NSArray<AVAudioSessionPortDescription *> *inputs;
@@ -521,6 +530,8 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 - (BOOL)setPreferredInput:(nullable AVAudioSessionPortDescription *)inPort error:(NSError **)outError;
 @property (readonly, getter=isInputAvailable) BOOL inputAvailable;
 @property (readonly) float outputVolume;
+@property (readonly, getter=isOutputMuted) BOOL outputMuted;
+@property (readonly, getter=isInputGainSettable) BOOL inputGainSettable;
 @property (readonly) double sampleRate;
 @property (readonly) double preferredSampleRate;
 @property (readonly) NSInteger inputNumberOfChannels;
@@ -646,7 +657,7 @@ FOUNDATION_EXPORT NSString *const AVSpeechSynthesisVoiceIdentifierAlex;
 @property NSTimeInterval preUtteranceDelay;
 @property NSTimeInterval postUtteranceDelay;
 @end
-@class AVSpeechSynthesizer;
+@class AVSpeechSynthesizer, AVSpeechSynthesisMarker;
 @protocol AVSpeechSynthesizerDelegate <NSObject>
 @optional
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didStartSpeechUtterance:(AVSpeechUtterance *)utterance;
@@ -654,6 +665,9 @@ FOUNDATION_EXPORT NSString *const AVSpeechSynthesisVoiceIdentifierAlex;
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didPauseSpeechUtterance:(AVSpeechUtterance *)utterance;
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didContinueSpeechUtterance:(AVSpeechUtterance *)utterance;
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didCancelSpeechUtterance:(AVSpeechUtterance *)utterance;
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer
+          willSpeakMarker:(AVSpeechSynthesisMarker *)marker
+                utterance:(AVSpeechUtterance *)utterance;
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer
     willSpeakRangeOfSpeechString:(NSRange)characterRange
                        utterance:(AVSpeechUtterance *)utterance;
@@ -670,4 +684,6 @@ FOUNDATION_EXPORT NSString *const AVSpeechSynthesisVoiceIdentifierAlex;
 @end
 NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVFAudioMusic.h>
+#import <AVFoundation/AVAudioSessionDetails.h>
+#import <AVFoundation/AVSpeechSynthesisMarker.h>
 #endif

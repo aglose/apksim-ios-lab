@@ -62,6 +62,7 @@ void ApxDismiss(UIViewController *vc);
 char *ApxHealthCommand(const char *arguments);  // the reply of the control command `health` (HealthKit/HKStore.m)
 char *ApxBackgroundCommand(int argc, char **argv);  // of `background`, or NULL (BackgroundTasks/BackgroundTasks.m)
 char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
+char *ApxAudioCommand(int argc, char **argv);    // of `audio` (AVFAudio/Session.m)
 char *ApxCallCommand(int argc, char **argv);     // of `call` (CallKit/CXProvider.m)
 char *ApxWalletCommand(int argc, char **argv);   // of `wallet` (PassKit/PKProvisioning.m)
 char *ApxWatchCommand(int argc, char **argv, const char *raw);  // of `watch` (WatchConnectivity/WatchConnectivity.m)
