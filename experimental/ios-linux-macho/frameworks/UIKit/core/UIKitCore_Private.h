@@ -158,6 +158,10 @@ BOOL ApxGoTogether(UIGestureRecognizer *a, UIGestureRecognizer *b);  // what the
 BOOL ApxFocusKey(UIKeyboardHIDUsage code, UIKeyModifierFlags flags, UIResponder *first);  // UIFocusSystem.m: YES when the focus used it
 char *ApxPencilCommand(int argc, char **argv);  // UIPencilInteraction.m
 char *ApxHingeCommand(int argc, char **argv);
+UIHingeStatus ApxHingeStatus(void);  // unknown: there is no hinge
+void ApxHingeMoved(void);            // UIArrangementViewController.m
+char *ApxDictateCommand(const char *text);  // InputSuggestions.m
+char *ApxSuggestCommand(int argc, char **argv, const char *text);
 char *ApxBandCommand(int argc, char **argv);    // UIBandSelectionInteraction.m
 UIWindow *ApxMainWindow(void);  // the key window, else the topmost ordinary one
 void ApxAppBackground(void);

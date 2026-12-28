@@ -32,6 +32,14 @@ typedef NS_ENUM(NSInteger, UITabBarControllerSidebarLayout) {
 typedef NS_ENUM(NSInteger, UITabBarControllerSidebarPlacement) {
   UITabBarControllerSidebarPlacementAutomatic, UITabBarControllerSidebarPlacementTabBar, UITabBarControllerSidebarPlacementSidebar,
 } NS_SWIFT_NAME(UITabBarControllerSidebar.Placement);
+NS_SWIFT_UI_ACTOR NS_REFINED_FOR_SWIFT
+@interface UITabSidebarScrollTarget : NSObject
++ (instancetype)targetForHeader;
++ (instancetype)targetForFooter;
++ (instancetype)targetForTab:(UITab *)tab;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@end
 typedef NS_ENUM(NSInteger, UITabBarControllerSidebarScrollTarget) {
   UITabBarControllerSidebarScrollTargetHeader, UITabBarControllerSidebarScrollTargetTab, UITabBarControllerSidebarScrollTargetFooter,
 } NS_REFINED_FOR_SWIFT;
@@ -88,6 +96,7 @@ NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UITabBarController.Sidebar)
 @property(nonatomic, copy, nullable) id<UIContentConfiguration> footerContentConfiguration NS_REFINED_FOR_SWIFT;
 @property(nonatomic, strong, nullable) UIView *bottomBarView;
 - (void)reconfigureItemForTab:(UITab *)tab;
+- (void)scrollToTarget:(UITabSidebarScrollTarget *)target animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
 - (void)scrollToTarget:(UITabBarControllerSidebarScrollTarget)target tab:(nullable UITab *)tab animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
 @end
 NS_SWIFT_UI_ACTOR

@@ -7,7 +7,7 @@
 #import <UIKit/NSParagraphStyle.h>
 @protocol UIConfigurationState;
 NS_ASSUME_NONNULL_BEGIN
-@class UIButton, UIVisualEffect, UISymbolContentTransition;
+@class UIButton, UIVisualEffect, UISymbolContentTransition, UIBezierPath;
 typedef NS_ENUM(NSInteger, UIButtonConfigurationSize) {
   UIButtonConfigurationSizeMedium, UIButtonConfigurationSizeSmall, UIButtonConfigurationSizeMini, UIButtonConfigurationSizeLarge,
 } NS_REFINED_FOR_SWIFT;
@@ -23,6 +23,13 @@ typedef UIColor *_Nonnull (^UIConfigurationColorTransformer)(UIColor *color) NS_
 typedef NSDictionary<NSAttributedStringKey, id> *_Nonnull (^UIConfigurationTextAttributesTransformer)(
     NSDictionary<NSAttributedStringKey, id> *textAttributes) NS_REFINED_FOR_SWIFT;
 NS_REFINED_FOR_SWIFT
+@interface UIShadowProperties : NSObject <NSCopying, NSSecureCoding>
+@property(nonatomic, strong) UIColor *color;
+@property(nonatomic, assign) CGFloat opacity;
+@property(nonatomic, assign) CGFloat radius;
+@property(nonatomic, assign) CGSize offset;
+@property(nonatomic, copy, nullable) UIBezierPath *path;
+@end
 @interface UIBackgroundConfiguration : NSObject <NSCopying>
 + (instancetype)clearConfiguration;
 + (instancetype)listPlainCellConfiguration;
@@ -41,6 +48,7 @@ NS_REFINED_FOR_SWIFT
 @property(nonatomic, strong, nullable) UIColor *strokeColor;
 @property (nonatomic) CGFloat strokeWidth;
 @property (nonatomic) CGFloat strokeOutset;
+@property(nonatomic, readonly) UIShadowProperties *shadowProperties NS_REFINED_FOR_SWIFT;
 @end
 NS_REFINED_FOR_SWIFT
 @interface UIButtonConfiguration : NSObject <NSCopying>

@@ -344,6 +344,9 @@ The Objective-C checks need no Swift libraries.
 - **A calendar and TextKit 2.** `UICalendarView` with its decorations and both ways to choose days (`pickers/UICalendarView.m`; `apps/CheckCalendar`). `NSTextLayoutManager`, `NSTextContentStorage`, their fragments,
   selections and the viewport controller lay text out by paragraphs (`text/NSTextLayoutManager.m`; `apps/CheckTextKit2`). A `UITextView` that is asked for TextKit 2 draws with it, and its caret,
   selection and size follow the app's own fragments and the paragraphs that it leaves out. The markers of lists (`NSTextList`) stand in front of their items in both.
+- **Newer parts of UIKit**, checked by `apps/CheckKitNew`: `UIArrangementViewController` and the fold as a reserved region (`vc/UIArrangementViewController.m`; the command `hinge` folds the
+  device), menu elements that the responders fill, the main menu's configuration, a navigation bar that scrolling puts away, printers of an extension in the picker, the font panel, suggestions and
+  dictated phrases (`suggest`, `dictate`), shadows of backgrounds and the restriction to share no copies.
 - **Smaller parts of UIKit**, each with a page in `apps/CheckKitMore`. The focus of a hardware keyboard on an iPad with groups, guides and the halo (`core/UIFocusSystem.m`); glass (a plate of one colour over a blur, which neither bends light nor merges), the ticks and the
   neutral value of a slider, a page control that runs by a timer, search suggestions, items of a text with their menus, the large content viewer, `UIUpdateLink`, `UIImageAsset` and `UIImageReader`, placeholders of drops,
   `UICollectionViewTransitionLayout`, the document browser (a plain list of the app's documents), `UIDocumentViewController` and `UIManagedDocument`. In UIKit Dynamics: fields of forces, regions and item groups, which collide

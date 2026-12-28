@@ -22,6 +22,7 @@
   b->_cellFill = color;
   return b;
 }
+@synthesize shadowProperties = _shadowProperties;
 + (instancetype)listPlainCellConfiguration { return [self _apxCell:UIColor.systemBackgroundColor]; }
 + (instancetype)listGroupedCellConfiguration { return [self _apxCell:UIColor.secondarySystemGroupedBackgroundColor]; }
 // A color that the app has set stays.
@@ -42,8 +43,37 @@
   b.visualEffect = _visualEffect, b.image = _image, b.strokeColor = _strokeColor, b.strokeWidth = _strokeWidth;
   b.strokeOutset = _strokeOutset, b.imageContentMode = _imageContentMode;
   b->_cellFill = _cellFill;
+  b->_shadowProperties = [_shadowProperties copy];
   return b;
 }
+- (UIShadowProperties *)shadowProperties { return _shadowProperties ?: (_shadowProperties = [UIShadowProperties new]); }
+@end
+@implementation UIShadowProperties
+- (instancetype)init {
+  if ((self = [super init])) _color = UIColor.blackColor;
+  return self;
+}
+- (void)setColor:(UIColor *)c { _color = c ?: UIColor.blackColor; }
++ (BOOL)supportsSecureCoding { return YES; }
+- (id)copyWithZone:(NSZone *)zone {
+  UIShadowProperties *s = [[self.class allocWithZone:zone] init];
+  s->_color = _color, s->_opacity = _opacity, s->_radius = _radius, s->_offset = _offset, s->_path = [_path copy];
+  return s;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeObject:_color forKey:@"color"], [c encodeDouble:_opacity forKey:@"opacity"], [c encodeDouble:_radius forKey:@"radius"];
+  [c encodeCGSize:_offset forKey:@"offset"], [c encodeObject:_path forKey:@"path"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if (!(self = [self init])) return nil;
+  self.color = [c decodeObjectOfClass:UIColor.class forKey:@"color"], _opacity = [c decodeDoubleForKey:@"opacity"], _radius = [c decodeDoubleForKey:@"radius"];
+  _offset = [c decodeCGSizeForKey:@"offset"], _path = [c decodeObjectOfClass:UIBezierPath.class forKey:@"path"];
+  return self;
+}
+- (BOOL)isEqual:(UIShadowProperties *)o {
+  return [o isKindOfClass:UIShadowProperties.class] && [o->_color isEqual:_color] && o->_opacity == _opacity && o->_radius == _radius && CGSizeEqualToSize(o->_offset, _offset) && (o->_path == _path || [o->_path isEqual:_path]);
+}
+- (NSUInteger)hash { return (NSUInteger)(_radius * 8) ^ _color.hash; }
 @end
 
 // Told apart from an app's own, which may have been the custom view of a background before.
@@ -80,7 +110,14 @@ void apx_fill_background(UIView *fill, UIBackgroundConfiguration *c, UIColor *co
     if (all[i].superview != fill) [fill addSubview:all[i]];
     else [fill bringSubviewToFront:all[i]];
   }
-  fill.clipsToBounds = effect || picture || custom;
+  // What clips has no shadow around it: then the parts are cut to the shape by themselves.
+  UIShadowProperties *s = c.shadowProperties;
+  BOOL shadow = s.opacity > 0;
+  fill.clipsToBounds = (effect || picture || custom) && !shadow;
+  for (int i = 0; i < 2; i++) all[i].clipsToBounds = YES, all[i].layer.cornerRadius = shadow ? c.cornerRadius : 0;
+  CALayer *l = fill.layer;
+  l.shadowOpacity = MIN(1, s.opacity), l.shadowRadius = s.radius, l.shadowOffset = s.offset, l.shadowPath = s.path.CGPath;
+  l.shadowColor = [s.color resolvedColorWithTraitCollection:fill.traitCollection].CGColor;
 }
 
 typedef NS_ENUM(NSInteger, ButtonLook) { LookPlain, LookTinted, LookGray, LookFilled };

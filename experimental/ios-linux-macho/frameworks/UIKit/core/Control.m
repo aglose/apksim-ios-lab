@@ -438,6 +438,8 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   if (IS("pencil")) return ApxPencilCommand(argc, argv);
   if (IS("hinge")) return ApxHingeCommand(argc, argv);
+  if (IS("dictate")) return ApxDictateCommand(rest(raw, 1));
+  if (IS("suggest")) return ApxSuggestCommand(argc, argv, rest(raw, 2));
   if (IS("band")) return ApxBandCommand(argc, argv);
   if (IS("network")) return cmdNetwork(argc, argv);
   if (IS("nfc")) {

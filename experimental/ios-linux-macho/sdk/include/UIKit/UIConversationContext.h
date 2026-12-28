@@ -60,6 +60,13 @@ NS_SWIFT_UI_ACTOR
 @interface UISmartReplySuggestion : UIInputSuggestion
 @property(nonatomic, copy, readonly) NSString *smartReply;
 @end
+NS_SWIFT_UI_ACTOR
+@interface UIPhotoSearchSuggestion : UIInputSuggestion
+@property(nonatomic, copy, readonly) NSArray<NSString *> *whoValues;
+@property(nonatomic, copy, readonly) NSArray<NSString *> *whatValues;
+@property(nonatomic, copy, readonly) NSArray<NSString *> *whereValues;
+@property(nonatomic, copy, readonly) NSArray<NSString *> *whenValues;
+@end
 @interface UITextView (UIConversationContext)
 @property(nonatomic, strong, nullable) UIConversationContext *conversationContext;
 @end

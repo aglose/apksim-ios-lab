@@ -92,11 +92,6 @@
 @implementation UIMessageConversationContext
 @synthesize junk = _junk;
 @end
-@implementation UIInputSuggestion
-@end
-@implementation UISmartReplySuggestion
-- (NSString *)smartReply { return @""; }
-@end
 
 // What a text field and a text view keep of all this.
 static id kept(id text, SEL key) { return objc_getAssociatedObject(text, key); }

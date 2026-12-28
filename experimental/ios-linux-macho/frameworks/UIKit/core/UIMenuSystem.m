@@ -172,14 +172,23 @@ static UIMenu *part(UIMenuIdentifier i, NSString *title, UIMenuOptions options, 
   return [UIMenu menuWithTitle:title image:nil identifier:i options:options children:children];
 }
 // UNDOCUMENTED: which menu is in which, and their titles, which are English ones. They have no elements of their own: the editing keys work without them.
-static UIMenu *standard(void) {
+static UIMenu *standard(UIMainMenuSystemConfiguration *config) {
+  NSMutableSet<UIMenuIdentifier> *left = [NSMutableSet set];
+  void (^leave)(UIMenuSystemElementGroupPreference, NSArray *) = ^(UIMenuSystemElementGroupPreference p, NSArray *menus) {
+    if (p == UIMenuSystemElementGroupPreferenceRemoved) [left addObjectsFromArray:menus];
+  };
+  leave(config.newScenePreference, @[ UIMenuNewScene ]), leave(config.documentPreference, @[ UIMenuDocument ]), leave(config.printingPreference, @[ UIMenuPrint ]);
+  leave(config.findingPreference, @[ UIMenuFind, UIMenuReplace ]), leave(config.toolbarPreference, @[ UIMenuToolbar ]), leave(config.sidebarPreference, @[ UIMenuSidebar ]);
+  leave(config.textFormattingPreference, @[ UIMenuFormat ]);
+  UIMenuSystemFindElementGroupConfigurationStyle find = config.findingConfiguration.style;
+  if (find == UIMenuSystemFindElementGroupConfigurationStyleSearch || find == UIMenuSystemFindElementGroupConfigurationStyleNonEditableText) [left addObject:UIMenuReplace];
   UIMenu *(^group)(UIMenuIdentifier) = ^(UIMenuIdentifier i) { return part(i, @"", UIMenuOptionsDisplayInline, @[]); };
   UIMenu *(^groups)(UIMenuIdentifier, NSString *, NSArray<UIMenuIdentifier> *) = ^(UIMenuIdentifier i, NSString *title, NSArray<UIMenuIdentifier> *in) {
     NSMutableArray *all = [NSMutableArray array];
-    for (UIMenuIdentifier each in in) [all addObject:group(each)];
+    for (UIMenuIdentifier each in in) if (![left containsObject:each]) [all addObject:group(each)];
     return part(i, title, 0, all);
   };
-  return part(UIMenuRoot, @"", 0, @[
+  UIMenu *whole = part(UIMenuRoot, @"", 0, @[
     groups(UIMenuApplication, @"Application", @[ UIMenuAbout, UIMenuPreferences, UIMenuServices, UIMenuHide, UIMenuQuit ]),
     groups(UIMenuFile, @"File", @[ UIMenuNewItem, UIMenuNewScene, UIMenuOpen, UIMenuOpenRecent, UIMenuClose, UIMenuDocument, UIMenuPrint ]),
     groups(UIMenuEdit, @"Edit", @[ UIMenuUndoRedo, UIMenuStandardEdit, UIMenuFind, UIMenuReplace, UIMenuShare, UIMenuSpelling, UIMenuSubstitutions, UIMenuTransformations, UIMenuSpeech, UIMenuLookup, UIMenuLearn, UIMenuAutoFill ]),
@@ -188,7 +197,24 @@ static UIMenu *standard(void) {
     groups(UIMenuWindow, @"Window", @[ UIMenuMinimizeAndZoom, UIMenuBringAllToFront ]),
     groups(UIMenuHelp, @"Help", @[]),
   ]);
+  if (![left containsObject:UIMenuFormat]) return whole;
+  return [whole menuByReplacingChildren:[whole.children filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(UIMenu *m, NSDictionary *b) { return ![m.identifier isEqualToString:UIMenuFormat]; }]]];
 }
+@implementation UIMenuSystemFindElementGroupConfiguration
+@end
+@implementation UIMainMenuSystemConfiguration
+- (instancetype)init {
+  if ((self = [super init])) _findingConfiguration = [(id)[UIMenuSystemFindElementGroupConfiguration alloc] init];
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  UIMainMenuSystemConfiguration *c = [[self.class allocWithZone:zone] init];
+  c->_newScenePreference = _newScenePreference, c->_documentPreference = _documentPreference, c->_printingPreference = _printingPreference, c->_findingPreference = _findingPreference;
+  c->_toolbarPreference = _toolbarPreference, c->_sidebarPreference = _sidebarPreference, c->_inspectorPreference = _inspectorPreference, c->_textFormattingPreference = _textFormattingPreference;
+  c->_findingConfiguration.style = _findingConfiguration.style;
+  return c;
+}
+@end
 @interface UIMenuSystem ()
 - (instancetype)_apxInit __attribute__((objc_method_family(init)));
 @end
@@ -206,7 +232,16 @@ static void collect(NSArray<UIMenuElement *> *elements, NSMutableArray *into, in
 - (void)setNeedsRebuild {}
 - (void)setNeedsRevalidate {}  // a command is validated whenever its keys are pressed
 @end
-@implementation UIMainMenuSystem
+@implementation UIMainMenuSystem {
+  UIMainMenuSystemConfiguration *_configuration;
+  void (^_build)(id<UIMenuBuilder>);
+  BOOL _building;
+}
+- (void)setBuildConfiguration:(UIMainMenuSystemConfiguration *)c buildHandler:(void (^)(id<UIMenuBuilder>))handler {
+  if (_building) [NSException raise:NSInternalInconsistencyException format:@"The configuration of the main menu cannot change while the menu is built"];
+  _configuration = [c copy], _build = [handler copy];
+  [self setNeedsRebuild];
+}
 + (UIMainMenuSystem *)sharedSystem {
   static UIMainMenuSystem *one;
   static dispatch_once_t once;
@@ -220,9 +255,14 @@ static void collect(NSArray<UIMenuElement *> *elements, NSMutableArray *into, in
     gWaits = NO;
     UIApplication *app = UIApplication.sharedApplication;
     if (!app) return;
-    ApxMenuBuilder *b = [[ApxMenuBuilder alloc] _apxInitWithSystem:self root:standard()];
-    [app buildMenuWithBuilder:b];
-    if (app.nextResponder) [app.nextResponder buildMenuWithBuilder:b];
+    ApxMenuBuilder *b = [[ApxMenuBuilder alloc] _apxInitWithSystem:self root:standard(self->_configuration)];
+    self->_building = YES;
+    if (self->_build) self->_build(b);
+    else {
+      [app buildMenuWithBuilder:b];
+      if (app.nextResponder) [app.nextResponder buildMenuWithBuilder:b];
+    }
+    self->_building = NO;
     NSMutableArray *all = [NSMutableArray array];
     collect(((UIMenu *)element(b->_root)).children, all, 0);
     gCommands = all;

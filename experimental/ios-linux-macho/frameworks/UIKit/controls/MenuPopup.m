@@ -1,12 +1,13 @@
 // Menus of buttons, bar items and long presses: a list over the window, whose rows are ordinary views for touches.
 #import "Controls_Private.h"
 #import "TitleMenu_Private.h"
+UIResponder *ApxFirstResponder(void);
 @interface UIWindowSceneActivationAction ()
 - (UIAction *)_apxAlternate;
 @end
 
 @interface UIMenuElement (ApxLoad)
-- (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done;
+- (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done from:(UIResponder *)first;
 @end
 @interface UIContextMenuConfiguration (ApxMenu)
 - (UIMenu *)_apxMenu;
@@ -197,7 +198,7 @@
           p->_path[p->_path.count - 1] = [shown menuByReplacingChildren:all];
           [p _apxFill];
         });
-      }];
+      } from:ApxFirstResponder() ?: _first];
       now = NO;
     } else {
       [rows addObject:e];

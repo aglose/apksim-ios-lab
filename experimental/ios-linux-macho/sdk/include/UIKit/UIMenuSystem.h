@@ -67,9 +67,38 @@ NS_SWIFT_UI_ACTOR
 - (void)setNeedsRebuild;
 - (void)setNeedsRevalidate;
 @end
+// UNDOCUMENTED: the numbers of both.
+typedef NS_ENUM(NSInteger, UIMenuSystemElementGroupPreference) {
+  UIMenuSystemElementGroupPreferenceAutomatic, UIMenuSystemElementGroupPreferenceRemoved, UIMenuSystemElementGroupPreferenceIncluded,
+} NS_SWIFT_NAME(UIMenuSystem.ElementGroupPreference);
+typedef NS_ENUM(NSInteger, UIMenuSystemFindElementGroupConfigurationStyle) {
+  UIMenuSystemFindElementGroupConfigurationStyleAutomatic, UIMenuSystemFindElementGroupConfigurationStyleSearch,
+  UIMenuSystemFindElementGroupConfigurationStyleNonEditableText, UIMenuSystemFindElementGroupConfigurationStyleEditableText,
+} NS_SWIFT_NAME(UIMenuSystem.FindElementGroupConfiguration.Style);
+NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIMenuSystem.FindElementGroupConfiguration)
+@interface UIMenuSystemFindElementGroupConfiguration : NSObject
+@property (nonatomic, assign) UIMenuSystemFindElementGroupConfigurationStyle style;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@end
+// Which of the standard menus the main one begins with. No menu stands for an inspector.
+NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIMainMenuSystem.Configuration)
+@interface UIMainMenuSystemConfiguration : NSObject <NSCopying>
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference newScenePreference;
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference documentPreference;
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference printingPreference;
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference findingPreference;
+@property (nonatomic, strong, readonly) UIMenuSystemFindElementGroupConfiguration *findingConfiguration;
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference toolbarPreference;
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference sidebarPreference;
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference inspectorPreference;
+@property (nonatomic, assign) UIMenuSystemElementGroupPreference textFormattingPreference;
+@end
+@protocol UIMenuBuilder;
 NS_SWIFT_UI_ACTOR
 @interface UIMainMenuSystem : UIMenuSystem
 @property (class, nonatomic, readonly) UIMainMenuSystem *sharedSystem NS_SWIFT_NAME(shared);
+- (void)setBuildConfiguration:(UIMainMenuSystemConfiguration *)configuration buildHandler:(void (^_Nullable)(id<UIMenuBuilder> builder))buildHandler;
 @end
 NS_SWIFT_UI_ACTOR
 @interface UIContextMenuSystem : UIMenuSystem

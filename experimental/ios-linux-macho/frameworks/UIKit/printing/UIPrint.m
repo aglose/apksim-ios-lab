@@ -15,8 +15,47 @@ static NSError *errorOf(UIPrintErrorCode code, NSString *text) {
   return [NSError errorWithDomain:UIPrintErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : text}];
 }
 
+// A TXT record: strings, each after a byte with its length, most of them KEY=VALUE (RFC 6763).
+static NSDictionary<NSString *, NSString *> *facts(NSData *record) {
+  NSMutableDictionary *all = [NSMutableDictionary dictionary];
+  const uint8_t *p = record.bytes, *end = p + record.length;
+  while (p < end && end - p > *p) {
+    NSString *s = [[NSString alloc] initWithBytes:p + 1 length:*p encoding:NSUTF8StringEncoding];
+    NSRange is = [s rangeOfString:@"="];
+    if (s && is.length && is.location) {
+      NSString *key = [s substringToIndex:is.location].lowercaseString;
+      if (!all[key]) all[key] = [s substringFromIndex:NSMaxRange(is)];  // the first one counts
+    }
+    p += 1 + *p;
+  }
+  return all;
+}
+@implementation UIPrinterDestination
+- (instancetype)initWithURL:(NSURL *)url {
+  if ((self = [super init])) _URL = [url copy];
+  return self;
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:self.URL forKey:@"url"], [c encodeObject:self.displayName forKey:@"name"], [c encodeObject:self.txtRecord forKey:@"txt"]; }
+- (instancetype)initWithCoder:(NSCoder *)c {
+  NSURL *url = [c decodeObjectOfClass:NSURL.class forKey:@"url"];
+  if (!url || !(self = [super init])) return nil;
+  _URL = url, _displayName = [c decodeObjectOfClass:NSString.class forKey:@"name"], _txtRecord = [c decodeObjectOfClass:NSData.class forKey:@"txt"];
+  return self;
+}
+@end
+@implementation UIPrintServiceExtension
+- (NSArray<UIPrinterDestination *> *)printerDestinationsForPrintInfo:(UIPrintInfo *)info { return @[]; }
+@end
 @implementation UIPrinter {
   NSURL *_URL;
+  NSString *_name;
+  NSDictionary<NSString *, NSString *> *_facts;
+}
++ (UIPrinter *)_apxPrinterOf:(UIPrinterDestination *)d {
+  UIPrinter *p = [self printerWithURL:d.URL];
+  p->_facts = facts(d.txtRecord), p->_name = d.displayName.length ? [d.displayName copy] : p->_facts[@"ty"];
+  return p;
 }
 + (UIPrinter *)printerWithURL:(NSURL *)url {
   UIPrinter *p = [self new];
@@ -25,12 +64,12 @@ static NSError *errorOf(UIPrintErrorCode code, NSString *text) {
 }
 - (BOOL)_apxIsOurs { return [_URL.absoluteString isEqual:kPrinter]; }
 - (NSURL *)URL { return _URL; }
-- (NSString *)displayName { return [self _apxIsOurs] ? @"PDF" : _URL.lastPathComponent ?: @""; }
-- (NSString *)displayLocation { return nil; }
-- (NSString *)makeAndModel { return [self _apxIsOurs] ? @"A file in the app’s container" : nil; }
+- (NSString *)displayName { return [self _apxIsOurs] ? @"PDF" : _name ?: _URL.lastPathComponent ?: @""; }
+- (NSString *)displayLocation { return _facts[@"note"]; }
+- (NSString *)makeAndModel { return [self _apxIsOurs] ? @"A file in the app’s container" : _facts[@"ty"]; }
 - (UIPrinterJobTypes)supportedJobTypes { return [self _apxIsOurs] ? UIPrinterJobTypeDocument | UIPrinterJobTypePhoto : UIPrinterJobTypeUnknown; }
-- (BOOL)supportsColor { return [self _apxIsOurs]; }
-- (BOOL)supportsDuplex { return NO; }
+- (BOOL)supportsColor { return [self _apxIsOurs] || [_facts[@"color"] isEqualToString:@"T"]; }
+- (BOOL)supportsDuplex { return [_facts[@"duplex"] isEqualToString:@"T"]; }
 - (void)contactPrinter:(void (^)(BOOL))completionHandler {
   dispatch_async(dispatch_get_main_queue(), ^{ if (completionHandler) completionHandler([self _apxIsOurs]); });
 }
@@ -468,19 +507,24 @@ static BOOL writeDocument(NSData *data, NSString *path) {
   _shown = YES;
   UIPrinter *ours = [UIPrinter printerWithURL:[NSURL URLWithString:kPrinter]];
   id<UIPrinterPickerControllerDelegate> d = _delegate;
-  BOOL offered = ![d respondsToSelector:@selector(printerPickerController:shouldShowPrinter:)] || [d printerPickerController:self shouldShowPrinter:ours];
-  UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Printer" message:offered ? nil : @"No printers found." preferredStyle:UIAlertControllerStyleActionSheet];
-  void (^end)(BOOL) = ^(BOOL chosen) {
+  NSMutableArray<UIPrinter *> *offered = [NSMutableArray arrayWithObject:ours];
+  UIPrintServiceExtension *service = ApxExtensionPrincipal(@"printers", ^(Class c) { return [c isSubclassOfClass:UIPrintServiceExtension.class]; });
+  for (UIPrinterDestination *t in [service printerDestinationsForPrintInfo:UIPrintInteractionController.sharedPrintController.printInfo ?: UIPrintInfo.printInfo])
+    if ([t isKindOfClass:UIPrinterDestination.class] && t.URL) [offered addObject:[UIPrinter _apxPrinterOf:t]];
+  if ([d respondsToSelector:@selector(printerPickerController:shouldShowPrinter:)])
+    for (UIPrinter *p in [offered copy]) if (![d printerPickerController:self shouldShowPrinter:p]) [offered removeObjectIdenticalTo:p];
+  UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Printer" message:offered.count ? nil : @"No printers found." preferredStyle:UIAlertControllerStyleActionSheet];
+  void (^end)(UIPrinter *) = ^(UIPrinter *chosen) {
     self->_shown = NO;
     if (chosen) {
-      self->_selected = ours;
+      self->_selected = chosen;
       if ([d respondsToSelector:@selector(printerPickerControllerDidSelectPrinter:)]) [d printerPickerControllerDidSelectPrinter:self];
     }
     if ([d respondsToSelector:@selector(printerPickerControllerDidDismiss:)]) [d printerPickerControllerDidDismiss:self];
-    if (completion) completion(self, chosen, nil);
+    if (completion) completion(self, chosen != nil, nil);
   };
-  if (offered) [sheet addAction:[UIAlertAction actionWithTitle:@"PDF" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { end(YES); }]];
-  [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) { end(NO); }]];
+  for (UIPrinter *p in offered) [sheet addAction:[UIAlertAction actionWithTitle:p.displayName style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { end(p); }]];
+  [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) { end(nil); }]];
   UIViewController *parent = [d respondsToSelector:@selector(printerPickerControllerParentViewController:)] ? [d printerPickerControllerParentViewController:self] : nil;
   if ([d respondsToSelector:@selector(printerPickerControllerWillPresent:)]) [d printerPickerControllerWillPresent:self];
   [parent ?: top() presentViewController:sheet animated:animated completion:^{

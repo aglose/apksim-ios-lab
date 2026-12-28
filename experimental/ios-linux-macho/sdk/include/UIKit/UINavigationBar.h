@@ -70,8 +70,23 @@ NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(__UINavigationItemRenameDelegate)
                selectedRange:(inout NSRange *)selectedRange;
 - (BOOL)navigationItem:(UINavigationItem *)navigationItem shouldEndRenamingWithTitle:(NSString *)title;
 @end
+// UNDOCUMENTED: the numbers of these.
+typedef NS_ENUM(NSInteger, UIBarMinimizationBehavior) {
+  UIBarMinimizationBehaviorAutomatic, UIBarMinimizationBehaviorNever, UIBarMinimizationBehaviorOnScrollDown, UIBarMinimizationBehaviorOnScrollUp,
+};
+typedef NS_ENUM(NSInteger, UIBarMinimizationRestorationBehavior) { UIBarMinimizationRestorationBehaviorAutomatic, UIBarMinimizationRestorationBehaviorAtScrollEdge };
+typedef NS_ENUM(NSInteger, UIBarMinimizationSafeAreaAdjustment) {
+  UIBarMinimizationSafeAreaAdjustmentAutomatic, UIBarMinimizationSafeAreaAdjustmentEnabled, UIBarMinimizationSafeAreaAdjustmentDisabled,
+};
+NS_SWIFT_UI_ACTOR NS_REFINED_FOR_SWIFT
+@interface UIBarMinimization : NSObject <NSCopying, NSSecureCoding>
+@property(nonatomic, assign) UIBarMinimizationBehavior minimizationBehavior;
+@property(nonatomic, assign) UIBarMinimizationRestorationBehavior restorationBehavior;
+@property(nonatomic, assign) UIBarMinimizationSafeAreaAdjustment safeAreaAdjustment;
+@end
 NS_SWIFT_UI_ACTOR
 @interface UINavigationItem : NSObject <NSCoding>
+@property(nonatomic, copy, readwrite) UIBarMinimization *navigationBarMinimization NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithTitle:(NSString *)title;
 @property(nonatomic, copy, nullable) NSString *title;
 @property(nonatomic, strong, nullable) UIView *titleView;

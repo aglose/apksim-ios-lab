@@ -29,6 +29,8 @@
 #import <UIKit/UICloudSharingController.h>
 #import <UIKit/UIHingeInteraction.h>
 #import <UIKit/UIConversationContext.h>
+#import <UIKit/UIArrangementViewController.h>
+#import <UIKit/UITextFormattingCoordinator.h>
 #import <UIKit/UIWritingTools.h>
 #import <UIKit/UIControl.h>
 #import <UIKit/UIInteraction.h>

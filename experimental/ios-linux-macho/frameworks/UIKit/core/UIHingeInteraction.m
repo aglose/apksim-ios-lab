@@ -54,6 +54,7 @@ static NSHashTable<UIHingeInteraction *> *gWatch;  // those on a view
 }
 @end
 
+UIHingeStatus ApxHingeStatus(void) { return gHinge ? gHinge.status : UIHingeStatusUnknown; }
 // UNDOCUMENTED: from which angle on it is closed, or wide open.
 char *ApxHingeCommand(int argc, char **argv) {
   static const char *usage = "error: hinge DEGREES|off (180 is flat)";
@@ -69,5 +70,6 @@ char *ApxHingeCommand(int argc, char **argv) {
   }
   gHinge = h;
   for (UIHingeInteraction *i in gWatch.allObjects) [i _apxTell];
+  ApxHingeMoved();
   return strdup("ok");
 }

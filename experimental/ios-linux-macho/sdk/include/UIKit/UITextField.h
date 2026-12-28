@@ -16,6 +16,7 @@ typedef NS_ENUM(NSInteger, UITextFieldViewMode) {
 typedef NS_ENUM(NSInteger, UITextFieldDidEndEditingReason) {
   UITextFieldDidEndEditingReasonCommitted, UITextFieldDidEndEditingReasonCancelled,
 } NS_SWIFT_NAME(UITextField.DidEndEditingReason);
+@class UIInputSuggestion;
 NS_SWIFT_UI_ACTOR
 @protocol UITextFieldDelegate <NSObject>
 @optional
@@ -26,6 +27,7 @@ NS_SWIFT_UI_ACTOR
 - (void)textFieldDidEndEditing:(UITextField *)textField reason:(UITextFieldDidEndEditingReason)reason;
 - (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string;
 - (void)textFieldDidChangeSelection:(UITextField *)textField;
+- (void)textField:(UITextField *)textField insertInputSuggestion:(UIInputSuggestion *)inputSuggestion;
 - (BOOL)textFieldShouldClear:(UITextField *)textField;
 - (BOOL)textFieldShouldReturn:(UITextField *)textField;
 - (nullable UIMenu *)textField:(UITextField *)textField editMenuForCharactersInRange:(NSRange)range

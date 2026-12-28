@@ -67,6 +67,13 @@ NS_SWIFT_UI_ACTOR
 @interface UITextInputStringTokenizer : NSObject <UITextInputTokenizer>
 - (instancetype)initWithTextInput:(UIResponder<UITextInput> *)textInput;
 @end
+// What somebody said; the control server's command "dictate" says something.
+NS_SWIFT_UI_ACTOR
+@interface UIDictationPhrase : NSObject
+@property(nonatomic, readonly) NSString *text;
+@property(nonatomic, readonly, nullable) NSArray<NSString *> *alternativeInterpretations;
+@end
+@class UIInputSuggestion;
 NS_SWIFT_UI_ACTOR
 @protocol UITextInput <UIKeyInput>
 - (nullable NSString *)textInRange:(UITextRange *)range;
@@ -111,6 +118,13 @@ NS_SWIFT_UI_ACTOR
 - (void)beginFloatingCursorAtPoint:(CGPoint)point;
 - (void)updateFloatingCursorAtPoint:(CGPoint)point;
 - (void)endFloatingCursor;
+- (void)insertInputSuggestion:(UIInputSuggestion *)inputSuggestion NS_SWIFT_NAME(insert(_:));
+- (void)insertDictationResult:(NSArray<UIDictationPhrase *> *)dictationResult;
+- (void)dictationRecordingDidEnd;
+- (void)dictationRecognitionFailed;
+@property (nonatomic, readonly) id insertDictationResultPlaceholder;
+- (CGRect)frameForDictationResultPlaceholder:(id)placeholder;
+- (void)removeDictationResultPlaceholder:(id)placeholder willInsertResult:(BOOL)willInsertResult;
 @property (nonatomic) BOOL supportsAdaptiveImageGlyph;
 - (void)insertAdaptiveImageGlyph:(NSAdaptiveImageGlyph *)adaptiveImageGlyph replacementRange:(UITextRange *)replacementRange NS_SWIFT_NAME(insert(_:replacementRange:));
 @end
