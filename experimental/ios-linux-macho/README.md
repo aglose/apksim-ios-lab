@@ -434,7 +434,7 @@ The Objective-C checks need no Swift libraries.
   with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
   CheckHealthStore cover it.
 - **[Printing, LinkPresentation, QuickLookThumbnailing, MetricKit, HomeKit, CarPlay, TipKit](frameworks/UIKit/printing/README.md)**: printing makes
-  a PDF in the app's container; there are no homes, cars or metrics, as on a device without them; tips keep to their rules.
+  a PDF in the app's container; there are no homes, cars or metrics, as on a device without them (a home can be asked to add an accessory, and says that it cannot); tips keep to their rules.
 - **Other devices** are played by control commands (docs/internals/ios-protocol.md), and until one adds something there is nothing near. **CoreBluetooth** scans, connects,
   reads, writes and subscribes to devices described in JSON (`bluetooth add`), and `bluetooth central` is the other side of a `CBPeripheralManager`; L2CAP channels, ANCS and
   restoring after a launch are not there. **GameController** has pads (extended, micro, Xbox, DualShock, DualSense), a keyboard, mice and the virtual controller on the screen (`gamepad`), with handlers,
@@ -446,7 +446,7 @@ The Objective-C checks need no Swift libraries.
   gets a VoIP push and reports no call is ended, as documented. **CoreTelephony** knows no carrier. `apps/CheckCalls` covers them.
 - **GameKit** has a Game Center of one device: the player signs in by the control command `gamecenter` or on a sheet, and friends, leaderboards, achievements, challenges and
   saved games are kept in the app's container. Matches in real time connect apps in several runners with the same `--state`, or players whom `gamecenter` plays; turn-based matches go on
-  with players whom it plays. The access point, the dashboard and the matchmakers have screens of ours. There is no voice chat. `apps/CheckGames` covers it.
+  with players whom it plays. The access point, the dashboard and the matchmakers have screens of ours. There is no voice chat: `isVoIPAllowed` says no, and a match gives none. `apps/CheckGames` covers it.
 - **CoreML** runs public models on the CPU, in 32-bit floats: `.mlmodel` files (linear models, vector machines, tree ensembles, nearest neighbours, feature transforms, pipelines, neural networks with loops,
   branches and layers of the app's own, `MLCustomLayer`) and ML programs (`.mlpackage` with its weights, about 130 operations, functions, states, lists). `MLUpdateTask` teaches nearest neighbours and networks
   (inner products and convolutions, SGD and Adam). An operation or a layer that does not run is refused by name when the model is compiled. **A `.mlmodelc` that Xcode compiled is refused**, as its form is not
@@ -454,7 +454,10 @@ The Objective-C checks need no Swift libraries.
   no configuration is supported, as on a device that cannot. `ARSCNView` and `ARSKView` show their scenes over black, with the camera at the origin. World maps and scanned objects are read, changed and kept
   in a form of ours; Apple's own archives of them are refused. `apps/CheckModels` covers both.
 - **Siri's phrases, previews, file providers, cards**: `INUIAddVoiceShortcutViewController` and its button keep an app's phrases, which nobody listens for. `QLPreviewController` asks the preview extensions
-  in the app's own package for the types that they name (a view, a drawing, data or a file). `NSFileProviderManager` keeps domains, but nothing runs a provider. Wallet can add no card and has no identity documents. What a
+  in the app's own package for the types that they name (a view, a drawing, data or a file). **File providers** run in the app's own process (`NSFileProviderManager`): a replicated one's items are files in the app's container, what the app changes there through
+  `NSFileCoordinator` goes to the provider, and the steps of a test (`NSFileProviderTestingOperation`) run one by one. An item that is not downloaded comes when it is read with a coordinator. There is no Files app, so nobody asks for
+  a provider's actions, and symbolic links and packages are kept as files. **Wallet** can add no card, as there is no chip, and has no identity documents; the control command `wallet` asks an app's extensions of a bank
+  (`PKIssuerProvisioningExtensionHandler`) and for payment codes in its place. **Matter's setup codes** (QR and by hand) are read and written, and no accessory can be set up. What a
   password manager's extension is made of is there, with no keyboard that would start it. `apps/CheckServices` covers these, and Health's samples of several values, records, medication, files and effort scores.
 - **What this phone does not have**: ReplayKit records nothing, ExternalAccessory finds nothing, DeviceCheck, App Attest and AdServices are not supported, Social and MessageUI have no accounts, Safari has no reading list
   and no content blockers. Each answers with its documented error, and what an app waits for ends. `SLComposeServiceViewController`, `SLRequest`, `LARight` with its store and `LADomainState` work.
