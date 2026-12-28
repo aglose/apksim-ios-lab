@@ -41,6 +41,17 @@ func goneBefore() {
   w!.wait(0.2); expect(done, 1); w = nil; other.wait(0.2); expect(done, 2, "gone on the way")
 }
 
+nonisolated(unsafe) private var styled: [Bool] = []
+private struct Told: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { let _ = styled.append(c.isPressed); c.label.padding(.leading, c.isPressed ? 1 : 0) } }
+/// The finger is lifted from a button whose page has gone meanwhile.
+func liftedLate() {
+  styled = []
+  var w: _ApxTestWindow? = _ApxTestWindow(Button {} label: { Text(verbatim: "b") }.buttonStyle(Told()))
+  let hold = w!.hold("b")
+  hold(true); w!.turn(); expect(styled, [false, true])
+  w = nil; hold(false); expect(styled, [false, true], "nothing is made for a page that is gone")
+}
+
 private struct Moving: View, Animatable { var n: Double; var animatableData: Double { get { n } set { n = newValue } }; var body: some View { Text(verbatim: "n\(Int(n.rounded()))") } }
 /// What repeats for ever ends with the next change, and whoever is told of that gives the same view another value there and then.
 func toldWithin() {
@@ -343,7 +354,7 @@ private func comingAndGoing(_ seed: UInt64, _ steps: Int) {
 }
 
 let lifetimeTests: [(String, () -> Void)] = [
-  ("rows of another", rowsOfAnother), ("no step", noStep), ("gone before", goneBefore), ("told within", toldWithin), ("meddling", meddling), ("asked late", askedLate), ("shut while scrolled", shutWhileScrolled),
+  ("rows of another", rowsOfAnother), ("no step", noStep), ("gone before", goneBefore), ("lifted late", liftedLate), ("told within", toldWithin), ("meddling", meddling), ("asked late", askedLate), ("shut while scrolled", shutWhileScrolled),
   ("far away", farAway), ("told with the same", toldWithTheSame), ("told beside rounds", toldBesideRounds), ("larger than its place", largerThanItsPlace), ("beyond nothing", beyondNothing),
   ("coming and going", comingAndGoing),
 ]

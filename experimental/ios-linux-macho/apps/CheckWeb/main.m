@@ -261,7 +261,7 @@ static void check_site(void) {
   [w.view stopLoading];
   CHECK(!w.view.loading);
   [w load:at(@"HTTP", @"/other")];
-  SAME(w.order, @"action start commit finish");
+  SAME(w.order, @"action start response commit finish title other");
   [feed close];
   // The app's own cookies are others
   CHECK([NSHTTPCookieStorage.sharedHTTPCookieStorage cookiesForURL:at(@"HTTP", @"/")].count == 0);

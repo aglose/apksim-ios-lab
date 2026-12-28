@@ -122,6 +122,13 @@ public final class _ApxTestWindow {
     measured = 0; synced = 0; framesSet = 0
     b.press!(); turn()
   }
+  /// Puts a finger on that button and lifts it. The answer keeps the button, as a touch does, also when the window goes.
+  public func hold(_ t: String) -> (Bool) -> Void {
+    var found: _ApxControl?
+    host.visit { n in if let c = n as? _ApxControl, words(c.ui).contains(t) { found = c } }
+    guard let found else { fatalError("no button \(t) in \(texts)") }
+    return { found.isPressed = $0 }
+  }
   public func set<V: View>(_ r: V, _ env: EnvironmentValues = EnvironmentValues()) { host.set(r, env); turn() }
 }
 
