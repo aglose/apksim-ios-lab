@@ -637,6 +637,8 @@ python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py r
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/stage.py                # layers of OpenUSD, whole and damaged, with the sanitizers
+CHECK_PART=3 CHECK_ROUNDS=20000 CHECK_SEED=1 tests/sanitized.py ModelIO CheckModelIO   # in the dev image: an app's test with one of the part
+                                      # libraries under the sanitizers; here damaged .obj, .mtl, .stl and .ply files
 python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers
 python3 tests/video.py                # the plugin `video`: damaged films with the sanitizers, and arm64's decoders against this machine's
 python3 tests/bonjour.py              # the services of runtime/bonjour.c, which one process rewrites while others look; the same

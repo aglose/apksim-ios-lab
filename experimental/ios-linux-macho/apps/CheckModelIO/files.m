@@ -131,10 +131,14 @@ void files(void) {
   NSDictionary *good = @{@"obj" : [obj dataUsingEncoding:NSUTF8StringEncoding], @"ply" : big, @"stl" : [NSData dataWithContentsOfURL:[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"one.stl"]]],
                          @"mtl" : [@"newmtl red\nKd 1 0 0\nmap_Kd -s 2 2 a.png\nNs 32\nillum 2\nnewmtl b\nPm 1\nKe 1 1 1\nmap_bump -bm 2 b.png\n" dataUsingEncoding:NSUTF8StringEncoding]};
   NSString *ascii = @"ply\nformat ascii 1.0\nelement vertex 3\nproperty double x\nproperty double y\nproperty double z\nproperty list uchar float more\nelement face 2\nproperty list int int vertex_index\nend_header\n0 0 0 1 5\n1 0 0 2 5 5\n0 1 0 0\n3 0 1 2\n3 2 1 0\n";
+  NSMutableData *facets = [NSMutableData dataWithLength:84 + 3 * 50];  // the same kind of file in bytes
+  *(uint32_t *)((char *)facets.mutableBytes + 80) = 3;
+  for (int i = 0; i < 3; i++) memcpy((char *)facets.mutableBytes + 84 + i * 50, (float[]){0, 0, 1, i, 0, 0, i + 1, 0, 0, i, 1, 0}, 48);
+  CHECK(first([[MDLAsset alloc] initWithURL:file(@"three.stl", facets)]).submeshes[0].indexCount == 9);
   for (int i = 0; i < rounds; i++) @autoreleasepool {
     for (NSString *kind in good) {
       BOOL paint = [kind isEqual:@"mtl"];
-      NSData *from = [kind isEqual:@"ply"] && i & 1 ? [ascii dataUsingEncoding:NSUTF8StringEncoding] : good[kind];
+      NSData *from = !(i & 1) ? good[kind] : [kind isEqual:@"ply"] ? [ascii dataUsingEncoding:NSUTF8StringEncoding] : [kind isEqual:@"stl"] ? facets : good[kind];
       NSURL *f = file([@"damaged." stringByAppendingString:kind], made((NSUInteger)(from_ + i) * 7 + kind.hash % 7, from));
       if (paint) f = file(@"painted.obj", @"mtllib damaged.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n");
       MDLAsset *b = [[MDLAsset alloc] initWithURL:f];
