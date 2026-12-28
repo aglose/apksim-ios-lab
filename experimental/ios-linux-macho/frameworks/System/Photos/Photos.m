@@ -107,6 +107,11 @@ static NSDate *date(NSDictionary *r, NSString *key) { return [r[key] isKindOfCla
 - (CLLocation *)location {
   return _record[@"latitude"] ? [[CLLocation alloc] initWithLatitude:number(_record, @"latitude") longitude:number(_record, @"longitude")] : nil;
 }
+- (PHAssetPlaybackStyle)playbackStyle {
+  if (self.mediaType == PHAssetMediaTypeVideo) return PHAssetPlaybackStyleVideo;
+  if (self.mediaType != PHAssetMediaTypeImage) return PHAssetPlaybackStyleUnsupported;
+  return [_record[@"uti"] isEqual:@"com.compuserve.gif"] ? PHAssetPlaybackStyleImageAnimated : PHAssetPlaybackStyleImage;
+}
 - (BOOL)canPerformEditOperation:(PHAssetEditOperation)operation { return _record != nil; }
 
 // ---- Fetching ----

@@ -79,8 +79,8 @@ static NSUInteger line_break(NSString *s, NSUInteger from, NSUInteger end) {
 
 // ---- Languages ----
 // By the script, and among those with the same script by their commonest little words. A guess, like the original's: a word or two
-// say little. NULL when nothing speaks for a language.
-static NSString *language(NSString *s) {
+// say little. The number of votes for each; empty when nothing speaks for a language.
+NSDictionary<NSString *, NSNumber *> *APXLanguageVotes(NSString *s) {
   enum { Latin, Cyrillic, Greek, Hebrew, Arabic, Devanagari, Thai, Hangul, Kana, Han, Scripts };
   NSUInteger n[Scripts] = {0}, length = MIN(s.length, 4000u);  // enough of any text
   BOOL ukrainian = NO, persian = NO;
@@ -99,11 +99,11 @@ static NSString *language(NSString *s) {
   }
   int most = 0;
   for (int i = 1; i < Scripts; i++) if (n[i] > n[most]) most = i;
-  if (!n[most]) return nil;
-  if (most == Han && n[Kana]) return @"ja";
+  if (!n[most]) return @{};
+  if (most == Han && n[Kana]) return @{@"ja" : @(n[Han] + n[Kana])};
   if (most != Latin) {
     static NSString *const names[Scripts] = {nil, @"ru", @"el", @"he", @"ar", @"hi", @"th", @"ko", @"ja", @"zh-Hans"};
-    return most == Cyrillic && ukrainian ? @"uk" : most == Arabic && persian ? @"fa" : names[most];
+    return @{most == Cyrillic && ukrainian ? @"uk" : most == Arabic && persian ? @"fa" : names[most] : @(n[most])};
   }
   static NSDictionary<NSString *, NSSet *> *small;
   static dispatch_once_t once;
@@ -125,9 +125,15 @@ static NSString *language(NSString *s) {
     word = word.lowercaseString;
     for (NSString *l in small) if ([small[l] containsObject:word]) [votes addObject:l];
   }];
+  NSMutableDictionary *counts = [NSMutableDictionary dictionary];
+  for (NSString *l in votes) counts[l] = @([votes countForObject:l]);
+  return counts;
+}
+static NSString *language(NSString *s) {
+  NSDictionary<NSString *, NSNumber *> *votes = APXLanguageVotes(s);
   NSString *best = nil;
-  for (NSString *l in [small.allKeys sortedArrayUsingSelector:@selector(compare:)])
-    if ([votes countForObject:l] > (best ? [votes countForObject:best] : 0)) best = l;
+  for (NSString *l in [votes.allKeys sortedArrayUsingSelector:@selector(compare:)])
+    if (votes[l].integerValue > (best ? votes[best].integerValue : 0)) best = l;
   return best;
 }
 

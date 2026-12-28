@@ -61,6 +61,18 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 
+@implementation CLLocationSourceInformation
+- (instancetype)initWithSoftwareSimulationState:(BOOL)software andExternalAccessoryState:(BOOL)accessory {
+  if ((self = [super init])) _isSimulatedBySoftware = software, _isProducedByAccessory = accessory;
+  return self;
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)c { [c encodeBool:_isSimulatedBySoftware forKey:@"software"], [c encodeBool:_isProducedByAccessory forKey:@"accessory"]; }
+- (instancetype)initWithCoder:(NSCoder *)c {
+  return [self initWithSoftwareSimulationState:[c decodeBoolForKey:@"software"] andExternalAccessoryState:[c decodeBoolForKey:@"accessory"]];
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+@end
 @implementation CLLocation
 - (instancetype)initWithLatitude:(CLLocationDegrees)latitude longitude:(CLLocationDegrees)longitude {
   return [self initWithCoordinate:CLLocationCoordinate2DMake(latitude, longitude) altitude:0 horizontalAccuracy:0
@@ -94,6 +106,34 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
   }
   return self;
 }
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)h
+                  verticalAccuracy:(CLLocationAccuracy)v
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp {
+  if ((self = [self initWithCoordinate:coordinate altitude:altitude horizontalAccuracy:h verticalAccuracy:v course:course speed:speed timestamp:timestamp]))
+    _courseAccuracy = courseAccuracy, _speedAccuracy = speedAccuracy;
+  return self;
+}
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)h
+                  verticalAccuracy:(CLLocationAccuracy)v
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp
+                        sourceInfo:(CLLocationSourceInformation *)source {
+  if ((self = [self initWithCoordinate:coordinate altitude:altitude horizontalAccuracy:h verticalAccuracy:v course:course courseAccuracy:courseAccuracy speed:speed
+                         speedAccuracy:speedAccuracy timestamp:timestamp]))
+    _sourceInformation = source;
+  return self;
+}
 - (instancetype)init { return [self initWithLatitude:0 longitude:0]; }
 - (CLLocationDistance)ellipsoidalAltitude { return _altitude; }
 - (CLLocationDistance)distanceFromLocation:(const CLLocation *)location {
@@ -106,9 +146,11 @@ static double distance(CLLocationCoordinate2D p, CLLocationCoordinate2D q) {
   static NSString *const keys[] = {@"lat", @"lon", @"altitude", @"hAccuracy", @"vAccuracy", @"course", @"speed"};
   for (int i = 0; i < 7; i++) [c encodeDouble:v[i] forKey:keys[i]];
   [c encodeObject:_timestamp forKey:@"timestamp"];
+  if (_sourceInformation) [c encodeObject:_sourceInformation forKey:@"source"];
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   CLLocationCoordinate2D p = {[c decodeDoubleForKey:@"lat"], [c decodeDoubleForKey:@"lon"]};
+  _sourceInformation = [c decodeObjectOfClass:CLLocationSourceInformation.class forKey:@"source"];
   return [self initWithCoordinate:p altitude:[c decodeDoubleForKey:@"altitude"]
                horizontalAccuracy:[c decodeDoubleForKey:@"hAccuracy"]
                  verticalAccuracy:[c decodeDoubleForKey:@"vAccuracy"]

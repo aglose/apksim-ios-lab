@@ -230,6 +230,16 @@ static int64_t newConnections(void) {
   return [self webSocketTaskWithRequest:r];
 }
 
+- (NSURLSessionStreamTask *)streamTaskWithHostName:(NSString *)host port:(NSInteger)port {
+  if (!host.length || port < 0 || port > 65535) APXRaise(NSInvalidArgumentException, @"streamTaskWithHostName:port: needs a host and a port");
+  NSURLSessionStreamTask *t = [self _apxTask:[NSURLSessionStreamTask class] request:nil handler:nil];
+  [t _apxSetHost:host port:port];
+  return t;
+}
+- (NSURLSessionStreamTask *)streamTaskWithNetService:(NSNetService *)service {
+  return [self streamTaskWithHostName:service.hostName ?: @"" port:service.port];
+}
+
 // ---- The session as a whole ----
 - (void)finishTasksAndInvalidate {
   if (_shared) return;

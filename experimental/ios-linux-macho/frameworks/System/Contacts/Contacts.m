@@ -199,7 +199,11 @@ NSSet<NSString *> *ApxContactKeys(NSArray *descriptors) {
                                    @"previousFamilyName", @"nameSuffix", @"nickname", @"organizationName",
                                    @"phoneticGivenName", @"phoneticMiddleName", @"phoneticFamilyName",
                                    @"phoneticOrganizationName" ]];
-    else if ([key isKindOfClass:[NSString class]]) [keys addObject:key];
+    else if ([key isEqual:@"apx.vcard"]) {
+#define K(name, property) [keys addObject:@#property];
+      KEYS(K)
+#undef K
+    } else if ([key isKindOfClass:[NSString class]]) [keys addObject:key];
   }
   if ([keys containsObject:@"thumbnailImageData"] || [keys containsObject:@"imageDataAvailable"]) [keys addObject:@"imageData"];
   return keys;
@@ -435,6 +439,22 @@ SET(NonGregorianBirthday, NSDateComponents *, nonGregorianBirthday)
   if ((self = [super init])) {
     _keysToFetch = [keys copy];
     _unifyResults = YES;
+  }
+  return self;
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)c {  // UNDOCUMENTED: a predicate of a block stays behind
+  [c encodeObject:_keysToFetch forKey:@"keys"];
+  [c encodeInteger:_sortOrder forKey:@"order"];
+  [c encodeBool:_mutableObjects forKey:@"mutable"];
+  [c encodeBool:_unifyResults forKey:@"unify"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  NSSet *kinds = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+  if ((self = [self initWithKeysToFetch:[c decodeObjectOfClasses:kinds forKey:@"keys"] ?: @[]])) {
+    _sortOrder = [c decodeIntegerForKey:@"order"];
+    _mutableObjects = [c decodeBoolForKey:@"mutable"];
+    _unifyResults = [c decodeBoolForKey:@"unify"];
   }
   return self;
 }

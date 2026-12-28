@@ -6,6 +6,15 @@ extern NSString *const ApxContactContainer;
 NSSet<NSString *> *ApxContactKeys(NSArray *descriptors);  // the names of the properties, and "identifier"
 NSArray<CNContact *> *ApxContactsAll(void);  // whoever asks: the store looks at the permission, the picker needs none
 NSDictionary<NSString *, NSDictionary *> *ApxContactGroups(void);  // by identifier, "members" are those of contacts; another object after each change
+@interface CNGroup (Apx)
+- (id)_apxAs:(Class)type;
++ (CNGroup *)_apxNamed:(NSString *)name identifier:(NSString *)identifier;
+@end
+// The state of the store, and the numbers of its last change, are of one moment: `with` runs with the store's lock held.
+void ApxContactsLocked(void (NS_NOESCAPE ^with)(NSArray<CNContact *> *contacts, NSDictionary<NSString *, NSDictionary *> *groups));
+// ContactHistory.m, both with that lock held. NO: it could not be saved.
+void ApxContactHistoryLoad(void);
+BOOL ApxContactHistoryAdd(NSArray<NSArray *> *changes, NSString *author);  // as CNSaveRequest has them
 @interface CNContact (Apx)
 - (id)_apxAs:(Class)type;
 - (CNContact *)_apxWithKeys:(NSSet<NSString *> *)keys as:(Class)type;

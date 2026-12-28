@@ -9,7 +9,7 @@
 #include <Foundation/NSURLRequest.h>
 #include <Foundation/NSURLResponse.h>
 @class NSURLSessionConfiguration, NSURLSessionDataTask, NSURLSessionUploadTask, NSURLSessionDownloadTask, NSURLSessionTask,
-    NSURLSessionWebSocketTask, NSURLSessionStreamTask, NSInputStream, NSDate, NSDateInterval;
+    NSURLSessionWebSocketTask, NSURLSessionStreamTask, NSNetService, NSOutputStream, NSInputStream, NSDate, NSDateInterval;
 @protocol NSURLSessionDelegate, NSURLSessionTaskDelegate;
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT const int64_t NSURLSessionTransferSizeUnknown;
@@ -42,6 +42,8 @@ FOUNDATION_EXPORT const int64_t NSURLSessionTransferSizeUnknown;
 - (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)url;
 - (NSURLSessionWebSocketTask *)webSocketTaskWithURL:(NSURL *)url protocols:(NSArray<NSString *> *)protocols;
 - (NSURLSessionWebSocketTask *)webSocketTaskWithRequest:(NSURLRequest *)request;
+- (NSURLSessionStreamTask *)streamTaskWithHostName:(NSString *)hostname port:(NSInteger)port;
+- (NSURLSessionStreamTask *)streamTaskWithNetService:(NSNetService *)service;
 @end
 typedef void (^APXDataTaskCompletion)(NSData *_Nullable data, NSURLResponse *_Nullable response, NSError *_Nullable error);
 typedef void (^APXDownloadTaskCompletion)(NSURL *_Nullable location, NSURLResponse *_Nullable response,
@@ -242,6 +244,31 @@ typedef NS_ENUM(NSInteger, NSURLSessionResponseDisposition) {
 - (void)URLSession:(NSURLSession *)session
                     task:(NSURLSessionTask *)task
     didCompleteWithError:(nullable NSError *)error;
+@end
+// A TCP connection to a host and a port. Reads and writes happen in the order they were asked for.
+NS_SWIFT_NAME(URLSessionStreamTask)
+@interface NSURLSessionStreamTask : NSURLSessionTask
+- (void)readDataOfMinLength:(NSUInteger)minBytes
+                  maxLength:(NSUInteger)maxBytes
+                    timeout:(NSTimeInterval)timeout
+          completionHandler:(void (^)(NSData *_Nullable data, BOOL atEOF, NSError *_Nullable error))completionHandler;
+- (void)writeData:(NSData *)data timeout:(NSTimeInterval)timeout completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (void)captureStreams;
+- (void)closeWrite;
+- (void)closeRead;
+- (void)startSecureConnection;
+- (void)stopSecureConnection;
+@end
+NS_SWIFT_NAME(URLSessionStreamDelegate)
+@protocol NSURLSessionStreamDelegate <NSURLSessionTaskDelegate>
+@optional
+- (void)URLSession:(NSURLSession *)session readClosedForStreamTask:(NSURLSessionStreamTask *)streamTask;
+- (void)URLSession:(NSURLSession *)session writeClosedForStreamTask:(NSURLSessionStreamTask *)streamTask;
+- (void)URLSession:(NSURLSession *)session betterRouteDiscoveredForStreamTask:(NSURLSessionStreamTask *)streamTask;
+- (void)URLSession:(NSURLSession *)session
+                 streamTask:(NSURLSessionStreamTask *)streamTask
+    didBecomeInputStream:(NSInputStream *)inputStream
+            outputStream:(NSOutputStream *)outputStream;
 @end
 NS_SWIFT_NAME(URLSessionWebSocketDelegate)
 @protocol NSURLSessionWebSocketDelegate <NSURLSessionTaskDelegate>

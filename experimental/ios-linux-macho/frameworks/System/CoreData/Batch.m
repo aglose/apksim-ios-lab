@@ -5,7 +5,8 @@
 
 @implementation NSPersistentStoreRequest
 - (NSPersistentStoreRequestType)requestType {
-  if ([self isKindOfClass:NSFetchRequest.class]) return NSFetchRequestType;
+  if ([self isKindOfClass:NSFetchRequest.class] || [self isKindOfClass:NSAsynchronousFetchRequest.class]) return NSFetchRequestType;
+  if ([self isKindOfClass:NSSaveChangesRequest.class]) return NSSaveRequestType;
   if ([self isKindOfClass:NSBatchInsertRequest.class]) return NSBatchInsertRequestType;
   if ([self isKindOfClass:NSBatchUpdateRequest.class]) return NSBatchUpdateRequestType;
   if ([self isKindOfClass:NSBatchDeleteRequest.class]) return NSBatchDeleteRequestType;

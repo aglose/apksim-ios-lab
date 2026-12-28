@@ -4,7 +4,9 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/CGImageProperties.h>
+#import <IOSurface/IOSurfaceRef.h>
 @class CIColor, CIFilter;
+@protocol MTLTexture;
 NS_ASSUME_NONNULL_BEGIN
 typedef int CIFormat NS_TYPED_EXTENSIBLE_ENUM;
 FOUNDATION_EXPORT CIFormat kCIFormatARGB8, kCIFormatBGRA8, kCIFormatRGBA8, kCIFormatABGR8, kCIFormatRGBX8, kCIFormatA8, kCIFormatA16, kCIFormatAh,
@@ -49,6 +51,12 @@ FOUNDATION_EXPORT CIImageOption const kCIImageColorSpace, kCIImageProperties, kC
 @property (atomic, readonly, nullable) NSURL *url;
 @property (nonatomic, readonly, nullable) CGColorSpaceRef colorSpace;
 @property (nonatomic, readonly, nullable) CGImageRef CGImage;
++ (CIImage *)imageWithBitmapData:(NSData *)data bytesPerRow:(size_t)bytesPerRow size:(CGSize)size format:(CIFormat)format colorSpace:(nullable CGColorSpaceRef)colorSpace;
+- (instancetype)initWithBitmapData:(NSData *)data bytesPerRow:(size_t)bytesPerRow size:(CGSize)size format:(CIFormat)format colorSpace:(nullable CGColorSpaceRef)colorSpace;
++ (nullable CIImage *)imageWithMTLTexture:(id<MTLTexture>)texture options:(nullable NSDictionary<CIImageOption, id> *)options;
+- (nullable instancetype)initWithMTLTexture:(id<MTLTexture>)texture options:(nullable NSDictionary<CIImageOption, id> *)options;
++ (CIImage *)imageWithIOSurface:(IOSurfaceRef)surface;
+- (instancetype)initWithIOSurface:(IOSurfaceRef)surface;
 @end
 @interface CIImage (ApxPixelBuffer)
 + (CIImage *)imageWithCVPixelBuffer:(CVPixelBufferRef)pixelBuffer;  // the pixels as they are now

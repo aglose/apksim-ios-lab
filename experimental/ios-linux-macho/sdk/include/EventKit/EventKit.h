@@ -4,7 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIColor.h>
 // The permission is asked for as on a phone. The calendars are the app's own: a first one for events, one for reminders,
-// and what the app saves. No alarm goes off.
+// and what the app saves. No alarm goes off, and nobody can be invited.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const EKErrorDomain;
 typedef NS_ENUM(NSInteger, EKErrorCode) {
@@ -68,7 +68,18 @@ typedef NS_OPTIONS(NSUInteger, EKEntityMask) {
   EKEntityMaskReminder = 1 << EKEntityTypeReminder,
 };
 typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
-@class EKEventStore;
+typedef NS_ENUM(NSInteger, EKAlarmProximity) { EKAlarmProximityNone, EKAlarmProximityEnter, EKAlarmProximityLeave };
+typedef NS_ENUM(NSInteger, EKParticipantRole) {
+  EKParticipantRoleUnknown, EKParticipantRoleRequired, EKParticipantRoleOptional, EKParticipantRoleChair, EKParticipantRoleNonParticipant,
+};
+typedef NS_ENUM(NSInteger, EKParticipantType) {
+  EKParticipantTypeUnknown, EKParticipantTypePerson, EKParticipantTypeRoom, EKParticipantTypeResource, EKParticipantTypeGroup,
+};
+typedef NS_ENUM(NSInteger, EKParticipantStatus) {
+  EKParticipantStatusUnknown, EKParticipantStatusPending, EKParticipantStatusAccepted, EKParticipantStatusDeclined, EKParticipantStatusTentative,
+  EKParticipantStatusDelegated, EKParticipantStatusCompleted, EKParticipantStatusInProcess,
+};
+@class EKEventStore, MKMapItem;
 @interface EKObject : NSObject
 @property (nonatomic, readonly) BOOL hasChanges;
 #ifdef __cplusplus
@@ -100,11 +111,30 @@ typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
 @property (nonatomic, readonly) EKCalendarType type;
 @property (nonatomic, readonly) EKEntityMask allowedEntityTypes;
 @end
+@interface EKStructuredLocation : EKObject <NSCopying>
++ (instancetype)locationWithTitle:(NSString *)title;
++ (instancetype)locationWithMapItem:(MKMapItem *)mapItem;
+@property (nonatomic, strong, nullable) NSString *title;
+@property (nonatomic, strong, nullable) CLLocation *geoLocation;
+@property (nonatomic) double radius;
+@end
+// Nobody can be invited, so an app sees none of these.
+@interface EKParticipant : EKObject <NSCopying>
+@property (nonatomic, readonly) NSURL *URL;
+@property (nonatomic, readonly, nullable) NSString *name;
+@property (nonatomic, readonly) EKParticipantStatus participantStatus;
+@property (nonatomic, readonly) EKParticipantRole participantRole;
+@property (nonatomic, readonly) EKParticipantType participantType;
+@property (nonatomic, readonly, getter=isCurrentUser) BOOL currentUser;
+@property (nonatomic, readonly) NSPredicate *contactPredicate;
+@end
 @interface EKAlarm : EKObject <NSCopying>
 + (EKAlarm *)alarmWithAbsoluteDate:(NSDate *)date;
 + (EKAlarm *)alarmWithRelativeOffset:(NSTimeInterval)offset;
 @property (nonatomic) NSTimeInterval relativeOffset;
 @property (nonatomic, copy, nullable) NSDate *absoluteDate;
+@property (nonatomic, copy, nullable) EKStructuredLocation *structuredLocation;
+@property (nonatomic) EKAlarmProximity proximity;
 @end
 typedef NS_ENUM(NSInteger, EKRecurrenceFrequency) { EKRecurrenceFrequencyDaily, EKRecurrenceFrequencyWeekly, EKRecurrenceFrequencyMonthly, EKRecurrenceFrequencyYearly };
 typedef NS_ENUM(NSInteger, EKWeekday) {
@@ -171,6 +201,16 @@ typedef NS_ENUM(NSInteger, EKWeekday) {
 @property (nonatomic, readonly) EKEventStatus status;
 @property (nonatomic, readonly) BOOL isDetached;
 - (NSComparisonResult)compareStartDateWithEvent:(EKEvent *)other;
+@property (nonatomic, copy, nullable) EKStructuredLocation *structuredLocation;
+@end
+@interface EKCalendarItem (People)
+@property (nonatomic, readonly) BOOL hasAttendees;
+@property (nonatomic, readonly, nullable) NSArray<__kindof EKParticipant *> *attendees;
+@end
+@interface EKEvent (People)
+@property (nonatomic, readonly, nullable) EKParticipant *organizer;
+@property (nonatomic, readonly, nullable) NSString *birthdayContactIdentifier;
+@property (nonatomic, readonly) NSInteger birthdayPersonID;
 @end
 @interface EKReminder : EKCalendarItem
 + (EKReminder *)reminderWithEventStore:(EKEventStore *)eventStore;
@@ -224,6 +264,31 @@ FOUNDATION_EXPORT NSString *const EKEventStoreChangedNotification;
                                                                 calendars:(nullable NSArray<EKCalendar *> *)calendars;
 - (BOOL)commit:(NSError **)error;
 - (void)reset;
+@end
+// What an extension for video conferences tells Calendar. No other app asks for it here.
+typedef NSString *EKVirtualConferenceRoomTypeIdentifier NS_TYPED_EXTENSIBLE_ENUM;
+@interface EKVirtualConferenceRoomTypeDescriptor : NSObject
+- (instancetype)initWithTitle:(NSString *)title identifier:(EKVirtualConferenceRoomTypeIdentifier)identifier;
+@property (nonatomic, copy, readonly) NSString *title;
+@property (nonatomic, copy, readonly) EKVirtualConferenceRoomTypeIdentifier identifier;
+@end
+@interface EKVirtualConferenceURLDescriptor : NSObject
+- (instancetype)initWithTitle:(nullable NSString *)title URL:(NSURL *)URL;
+@property (nonatomic, copy, readonly, nullable) NSString *title;
+@property (nonatomic, copy, readonly) NSURL *URL;
+@end
+@interface EKVirtualConferenceDescriptor : NSObject
+- (instancetype)initWithTitle:(nullable NSString *)title
+               URLDescriptors:(NSArray<EKVirtualConferenceURLDescriptor *> *)URLDescriptors
+            conferenceDetails:(nullable NSString *)conferenceDetails;
+@property (nonatomic, copy, readonly, nullable) NSString *title;
+@property (nonatomic, copy, readonly) NSArray<EKVirtualConferenceURLDescriptor *> *URLDescriptors;
+@property (nonatomic, copy, readonly, nullable) NSString *conferenceDetails;
+@end
+@interface EKVirtualConferenceProvider : NSObject
+- (void)fetchAvailableRoomTypesWithCompletionHandler:(void (^)(NSArray<EKVirtualConferenceRoomTypeDescriptor *> *_Nullable, NSError *_Nullable))completionHandler;
+- (void)fetchVirtualConferenceForIdentifier:(EKVirtualConferenceRoomTypeIdentifier)identifier
+                          completionHandler:(void (^)(EKVirtualConferenceDescriptor *_Nullable, NSError *_Nullable))completionHandler;
 @end
 NS_ASSUME_NONNULL_END
 #endif

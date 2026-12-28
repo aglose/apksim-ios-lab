@@ -2,6 +2,7 @@
 #define APX_FOUNDATION_NSATTRIBUTEDSTRING_H
 #include <Foundation/NSDictionary.h>
 #include <Foundation/NSString.h>
+@class NSURL, NSError, NSNumber;
 NS_ASSUME_NONNULL_BEGIN
 typedef NSString *NSAttributedStringKey NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(NSAttributedString.Key);
 typedef NS_OPTIONS(NSUInteger, NSAttributedStringEnumerationOptions) {
@@ -78,9 +79,100 @@ FOUNDATION_EXPORT NSAttributedStringKey const NSMarkdownSourcePositionAttributeN
 - (void)beginEditing;
 - (void)endEditing;
 @end
+// What one block of a Markdown text is, and which block it stands in.
+typedef NS_ENUM(NSInteger, NSPresentationIntentKind) {
+  NSPresentationIntentKindParagraph,
+  NSPresentationIntentKindHeader,
+  NSPresentationIntentKindOrderedList,
+  NSPresentationIntentKindUnorderedList,
+  NSPresentationIntentKindListItem,
+  NSPresentationIntentKindCodeBlock,
+  NSPresentationIntentKindBlockQuote,
+  NSPresentationIntentKindThematicBreak,
+  NSPresentationIntentKindTable,
+  NSPresentationIntentKindTableHeaderRow,
+  NSPresentationIntentKindTableRow,
+  NSPresentationIntentKindTableCell
+} NS_SWIFT_NAME(NSPresentationIntent.Kind);
+typedef NS_ENUM(NSInteger, NSPresentationIntentTableColumnAlignment) {
+  NSPresentationIntentTableColumnAlignmentLeft,
+  NSPresentationIntentTableColumnAlignmentCenter,
+  NSPresentationIntentTableColumnAlignmentRight
+} NS_SWIFT_NAME(NSPresentationIntent.TableColumnAlignment);
+@interface NSPresentationIntent : NSObject <NSCopying, NSSecureCoding>
+@property(readonly) NSPresentationIntentKind intentKind;
+- (instancetype)init NS_UNAVAILABLE;
+@property(readonly, nullable, strong) NSPresentationIntent *parentIntent;
+@property(readonly) NSInteger identity;
+@property(readonly) NSInteger ordinal;
+@property(nullable, readonly) NSArray<NSNumber *> *columnAlignments;
+@property(readonly) NSInteger columnCount;
+@property(readonly) NSInteger headerLevel;
+@property(readonly, nullable, copy) NSString *languageHint;
+@property(readonly) NSInteger column;
+@property(readonly) NSInteger row;
+@property(readonly) NSInteger indentationLevel;
++ (NSPresentationIntent *)paragraphIntentWithIdentity:(NSInteger)identity nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)headerIntentWithIdentity:(NSInteger)identity level:(NSInteger)level nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)codeBlockIntentWithIdentity:(NSInteger)identity languageHint:(nullable NSString *)languageHint nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)thematicBreakIntentWithIdentity:(NSInteger)identity nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)orderedListIntentWithIdentity:(NSInteger)identity nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)unorderedListIntentWithIdentity:(NSInteger)identity nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)listItemIntentWithIdentity:(NSInteger)identity ordinal:(NSInteger)ordinal nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)blockQuoteIntentWithIdentity:(NSInteger)identity nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)tableIntentWithIdentity:(NSInteger)identity columnCount:(NSInteger)columnCount alignments:(NSArray<NSNumber *> *)alignments nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)tableHeaderRowIntentWithIdentity:(NSInteger)identity nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)tableRowIntentWithIdentity:(NSInteger)identity row:(NSInteger)row nestedInsideIntent:(nullable NSPresentationIntent *)parent;
++ (NSPresentationIntent *)tableCellIntentWithIdentity:(NSInteger)identity column:(NSInteger)column nestedInsideIntent:(nullable NSPresentationIntent *)parent;
+- (BOOL)isEquivalentToPresentationIntent:(NSPresentationIntent *)other;
+@end
+typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownParsingFailurePolicy) {
+  NSAttributedStringMarkdownParsingFailureReturnError = 0,
+  NSAttributedStringMarkdownParsingFailureReturnPartiallyParsedIfPossible = 1
+} NS_SWIFT_NAME(NSAttributedString.MarkdownParsingOptions.FailurePolicy);
+typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownInterpretedSyntax) {
+  NSAttributedStringMarkdownInterpretedSyntaxFull = 0,
+  NSAttributedStringMarkdownInterpretedSyntaxInlineOnly = 1,
+  NSAttributedStringMarkdownInterpretedSyntaxInlineOnlyPreservingWhitespace = 2
+} NS_SWIFT_NAME(NSAttributedString.MarkdownParsingOptions.InterpretedSyntax);
+// Where in the Markdown source a piece of text stood. Lines and columns begin at 1; the end is the last character's.
+NS_SWIFT_NAME(NSAttributedString.MarkdownSourcePosition)
+@interface NSAttributedStringMarkdownSourcePosition : NSObject <NSCopying, NSSecureCoding>
+@property(readonly) NSInteger startLine;
+@property(readonly) NSInteger startColumn;
+@property(readonly) NSInteger endLine;
+@property(readonly) NSInteger endColumn;
+- (instancetype)initWithStartLine:(NSInteger)startLine startColumn:(NSInteger)startColumn endLine:(NSInteger)endLine endColumn:(NSInteger)endColumn;
+- (NSRange)rangeInString:(NSString *)string;
+@end
+NS_SWIFT_NAME(NSAttributedString.MarkdownParsingOptions)
+@interface NSAttributedStringMarkdownParsingOptions : NSObject <NSCopying>
+- (instancetype)init;
+@property BOOL allowsExtendedAttributes;
+@property NSAttributedStringMarkdownInterpretedSyntax interpretedSyntax;
+@property NSAttributedStringMarkdownParsingFailurePolicy failurePolicy;
+@property(nullable, copy) NSString *languageCode;
+@property BOOL appliesSourcePositionAttributes;
+@end
+@interface NSAttributedString (NSAttributedStringCreateFromMarkdown)
+- (nullable instancetype)initWithContentsOfMarkdownFileAtURL:(NSURL *)markdownFile
+                                                     options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                                     baseURL:(nullable NSURL *)baseURL
+                                                       error:(NSError **)error;
+- (nullable instancetype)initWithMarkdown:(NSData *)markdown
+                                  options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                  baseURL:(nullable NSURL *)baseURL
+                                    error:(NSError **)error;
+- (nullable instancetype)initWithMarkdownString:(NSString *)markdownString
+                                        options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                        baseURL:(nullable NSURL *)baseURL
+                                          error:(NSError **)error;
+@end
 // The value of the attribute that asks for a number in the manner of the locale, as Objective-C code sees it: in Swift, LocalizedNumberFormatAttribute.
 @interface __NSLocalizedNumberFormatRule : NSObject <NSCopying, NSSecureCoding>
 + (instancetype)automatic;
+@end
+@interface NSLocalizedNumberFormatRule : __NSLocalizedNumberFormatRule
 @end
 NS_ASSUME_NONNULL_END
 #endif

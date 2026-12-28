@@ -54,6 +54,42 @@ static F4 converted(F4 c, Way way, CGColorSpaceRef space) {
   return (F4){(float)own[0], (float)own[1], (float)own[2], c.w};
 }
 
+int apx_ci_size(CIFormat format) {
+  Layout l;
+  return layout_of(format, &l) ? (int)strlen(l.is) * bytes_of(l.type) : 0;
+}
+static float plain(float v) { return v < 0 ? -apx_ci_linear(-v) : apx_ci_linear(v); }
+BOOL apx_ci_read(const void *data, ptrdiff_t rowBytes, CIFormat format, CGColorSpaceRef space, F4 *out, long w, long h) {
+  Layout l;
+  if (!layout_of(format, &l)) return NO;
+  Way way = way_to(space);
+  if (way == OTHER || way == NOT_ONE) apx_gap("CIImage: pixels in this color space (sRGB is used)");
+  int n = (int)strlen(l.is), step = bytes_of(l.type);
+  for (long y = 0; y < h; y++) {
+    const uint8_t *p = (const uint8_t *)data + (h - 1 - y) * rowBytes;
+    for (long x = 0; x < w; x++, out++) {
+      F4 c = {0, 0, 0, 1};
+      for (int k = 0; k < n; k++, p += step) {
+        float v = l.type == 1 ? *p / 255.0f : l.type == 2 ? *(const uint16_t *)p / 65535.0f : l.type == 'h' ? (float)*(const __fp16 *)p : *(const float *)p;
+        switch (l.is[k]) {
+          case 'R': c.x = v; break;
+          case 'G': c.y = v; break;
+          case 'B': c.z = v; break;
+          case 'L': c.xyz = v; break;
+          case 'A': c.w = v; break;
+        }
+      }
+      if (way != LINEAR && c.w > 0) {
+        F4 one = c / c.w;
+        c = (F4){plain(one.x), plain(one.y), plain(one.z), 1} * c.w;
+      }
+      if (way == WIDE) c = (F4){1.2249401f * c.x - 0.2249404f * c.y, -0.0420569f * c.x + 1.0420571f * c.y, -0.0196376f * c.x - 0.0786361f * c.y + 1.0982735f * c.z, c.w};
+      *out = c;
+    }
+  }
+  return YES;
+}
+
 @implementation CIContext {
   CGContextRef _target;
   CGColorSpaceRef _output, _working;  // NULL: sRGB, linear sRGB

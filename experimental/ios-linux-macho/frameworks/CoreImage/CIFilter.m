@@ -197,6 +197,14 @@ static float dodge(float s, float b) { return b <= 0 ? 0 : s >= 1 ? 1 : fminf(1,
 static float burn(float s, float b) { return b >= 1 ? 1 : s <= 0 ? 0 : 1 - fminf(1, (1 - b) / s); }
 static float difference(float s, float b) { return fabsf(s - b); }
 static float exclusion(float s, float b) { return s + b - 2 * s * b; }
+static float linear_burn(float s, float b) { return fmaxf(s + b - 1, 0); }
+static float linear_dodge(float s, float b) { return fminf(s + b, 1); }
+static float linear_light(float s, float b) { return fminf(fmaxf(b + 2 * s - 1, 0), 1); }
+static float pin_light(float s, float b) { return s <= 0.5f ? fminf(b, 2 * s) : fmaxf(b, 2 * s - 1); }
+static float vivid_light(float s, float b) { return s <= 0.5f ? burn(2 * s, b) : dodge(2 * s - 1, b); }
+static float hard_mix(float s, float b) { return s + b >= 1 ? 1 : 0; }
+static float subtract(float s, float b) { return fmaxf(b - s, 0); }
+static float divide(float s, float b) { return s <= 0 ? (b <= 0 ? 0 : 1) : fminf(b / s, 1); }
 
 static CIImage *turned(CIImage *i, double angle) {
   // Turned about the middle, enlarged until the turned picture covers the old frame, and cut to it.
@@ -217,6 +225,11 @@ static void add_all(void) {
   add_over(@"CIMultiplyCompositing", ^F4(F4 s, F4 b) { return s * b; });
   add_over(@"CIMaximumCompositing", ^F4(F4 s, F4 b) { return (F4){fmaxf(s.x, b.x), fmaxf(s.y, b.y), fmaxf(s.z, b.z), fmaxf(s.w, b.w)}; });
   add_over(@"CIMinimumCompositing", ^F4(F4 s, F4 b) { return (F4){fminf(s.x, b.x), fminf(s.y, b.y), fminf(s.z, b.z), fminf(s.w, b.w)}; });
+  // From one image to another, as far as the time says; the documentation gives it the category "transition".
+  add(@"CICategoryTransition", @"CIDissolveTransition", @[ kCIInputImageKey, kCIInputTargetImageKey, kCIInputTimeKey ], @{kCIInputTimeKey : @0}, ^(CIFilter *o, CIImage *i) {
+    float t = fminf(1, fmaxf(0, [[o valueForKey:kCIInputTimeKey] floatValue]));
+    return apx_ci_combine([o valueForKey:kCIInputTargetImageKey], i, ^F4(F4 to, F4 from) { return from * (1 - t) + to * t; });
+  });
   add_each(@"CIMultiplyBlendMode", multiply);
   add_each(@"CIScreenBlendMode", screen);
   add_each(@"CIOverlayBlendMode", overlay);
@@ -228,6 +241,14 @@ static void add_all(void) {
   add_each(@"CIColorBurnBlendMode", burn);
   add_each(@"CIDifferenceBlendMode", difference);
   add_each(@"CIExclusionBlendMode", exclusion);
+  add_each(@"CILinearBurnBlendMode", linear_burn);
+  add_each(@"CILinearDodgeBlendMode", linear_dodge);
+  add_each(@"CILinearLightBlendMode", linear_light);
+  add_each(@"CIPinLightBlendMode", pin_light);
+  add_each(@"CIVividLightBlendMode", vivid_light);
+  add_each(@"CIHardMixBlendMode", hard_mix);
+  add_each(@"CISubtractBlendMode", subtract);
+  add_each(@"CIDivideBlendMode", divide);
   add_blend(@"CIHueBlendMode", ^F4(F4 s, F4 b) { return with_light(with_spread(s, spread(b)), light(b)); });
   add_blend(@"CISaturationBlendMode", ^F4(F4 s, F4 b) { return with_light(with_spread(b, spread(s)), light(b)); });
   add_blend(@"CIColorBlendMode", ^F4(F4 s, F4 b) { return with_light(s, light(b)); });
@@ -321,6 +342,13 @@ static ApxFilterKind *kind(NSString *name) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{ add_all(); });
   return name ? kinds[name] : nil;
+}
+
+CIImage *apx_ci_blend(NSString *mode, CIImage *front, CIImage *back) {
+  CIFilter *f = [CIFilter filterWithName:mode];
+  [f setValue:front forKey:kCIInputImageKey];
+  [f setValue:back forKey:kCIInputBackgroundImageKey];
+  return f.outputImage;
 }
 
 @implementation CIFilter {

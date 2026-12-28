@@ -8,4 +8,8 @@
 #import <CoreImage/CIBarcodeDescriptor.h>
 #import <CoreImage/CIFeature.h>
 #import <CoreImage/CIDetector.h>
+#import <CoreImage/CIKernel.h>
+#import <CoreImage/CIImageProcessor.h>
+#import <CoreImage/CIRenderDestination.h>
+#import <CoreImage/CIImageAccumulator.h>
 #endif

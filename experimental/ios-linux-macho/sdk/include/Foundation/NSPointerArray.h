@@ -5,6 +5,9 @@
 NS_ASSUME_NONNULL_BEGIN
 @interface NSPointerArray : NSObject <NSFastEnumeration, NSCopying>
 - (instancetype)initWithOptions:(NSPointerFunctionsOptions)options NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithPointerFunctions:(NSPointerFunctions *)functions NS_DESIGNATED_INITIALIZER;
++ (NSPointerArray *)pointerArrayWithPointerFunctions:(NSPointerFunctions *)functions;
+@property(readonly, copy) NSPointerFunctions *pointerFunctions;
 + (NSPointerArray *)pointerArrayWithOptions:(NSPointerFunctionsOptions)options;
 - (nullable void *)pointerAtIndex:(NSUInteger)index;
 - (void)addPointer:(nullable void *)pointer;

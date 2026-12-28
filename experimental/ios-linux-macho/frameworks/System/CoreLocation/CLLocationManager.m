@@ -4,6 +4,10 @@
 #import "ApxSystem_Private.h"
 #include "UIKitCore_Private.h"
 
+@interface CLVisit ()
++ (instancetype)_apxAt:(CLLocationCoordinate2D)c from:(NSDate *)arrival to:(NSDate *)departure;
+@end
+
 static NSString *const kService = @"location";  // answers: 1 while the app is used, 2 always, ApxPermissionThisTime
 static NSHashTable<CLLocationManager *> *gManagers;
 // Regions belong to the app, not to a manager: every manager's delegate hears of them. By identifier, and where the phone was last: in it or not.
@@ -37,11 +41,13 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   BOOL _updating, _significant, _once, _told, _missed;
   CLAuthorizationStatus _lastStatus;
   CLLocation *_last;
+  BOOL _visits;
+  CLVisit *_stay;
 }
 + (void)_apxChanged:(BOOL)moved {
   for (CLLocationManager *m in gManagers.allObjects) {
     [m _apxTellAuthorization];
-    if (moved) [m _apxDeliver:NO];
+    if (moved) [m _apxDeliver:NO], [m _apxVisit];
   }
   [self _apxCrossed];
   // For UserNotifications, whose requests at a place begin to look with the permission, however that was given.
@@ -231,6 +237,43 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
   [self _apxDeliverSoon];
 }
 - (void)stopMonitoringSignificantLocationChanges { _significant = NO; }
+
+// ---- Visits ----
+- (void)startMonitoringVisits {
+  if (_visits) return;
+  _visits = YES;
+  ApxOnMain(^{ [self _apxVisit]; });
+}
+- (void)stopMonitoringVisits { _visits = NO, _stay = nil; }
+// The place at the start has been arrived at before anybody looked, for which the documentation gives distantPast.
+- (void)_apxVisit {
+  CLLocation *here = _visits && allowed() ? place() : nil;
+  if (!here) return;
+  id<CLLocationManagerDelegate> d = _delegate;
+  BOOL tells = [d respondsToSelector:@selector(locationManager:didVisit:)];
+  CLVisit *before = _stay;
+  if (before && [here distanceFromLocation:[[CLLocation alloc] initWithLatitude:before.coordinate.latitude longitude:before.coordinate.longitude]] < 100) return;
+  if (before && tells) [d locationManager:self didVisit:[CLVisit _apxAt:before.coordinate from:before.arrivalDate to:NSDate.date]];
+  _stay = [CLVisit _apxAt:here.coordinate from:before ? NSDate.date : NSDate.distantPast to:NSDate.distantFuture];
+  if (tells) [d locationManager:self didVisit:_stay];
+}
+// ---- Beacons: ranging fails, as is told where there is no Bluetooth ----
+- (NSSet *)rangedBeaconConstraints { return NSSet.set; }
+- (NSSet *)rangedRegions { return NSSet.set; }
+- (void)startRangingBeaconsSatisfyingConstraint:(CLBeaconIdentityConstraint *)c {
+  ApxOnMain(^{
+    id<CLLocationManagerDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(locationManager:didFailRangingBeaconsForConstraint:error:)]) [d locationManager:self didFailRangingBeaconsForConstraint:c error:failure(kCLErrorRangingUnavailable)];
+  });
+}
+- (void)stopRangingBeaconsSatisfyingConstraint:(CLBeaconIdentityConstraint *)c {}
+- (void)startRangingBeaconsInRegion:(CLBeaconRegion *)r {
+  ApxOnMain(^{
+    id<CLLocationManagerDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(locationManager:rangingBeaconsDidFailForRegion:withError:)]) [d locationManager:self rangingBeaconsDidFailForRegion:r withError:failure(kCLErrorRangingUnavailable)];
+  });
+}
+- (void)stopRangingBeaconsInRegion:(CLBeaconRegion *)r {}
 
 // ---- What this phone does not have: a compass and beacons. Regions are watched while the app runs, and do not start it. ----
 + (BOOL)headingAvailable { return NO; }

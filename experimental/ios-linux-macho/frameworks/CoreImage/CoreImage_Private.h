@@ -25,3 +25,7 @@ CIImage *apx_ci_blur(CIImage *image, double sigma, BOOL box);
 // c = f(color), on colors that are not premultiplied.
 CIImage *apx_ci_map(CIImage *image, F4 (^f)(F4 color));
 CIImage *apx_ci_combine(CIImage *front, CIImage *back, F4 (^f)(F4 front, F4 back));
+CIImage *apx_ci_blend(NSString *mode, CIImage *front, CIImage *back);  // the filter of that name
+// Pixels of memory, the uppermost row first, as an image whose lower left corner is at zero; NO for a format that is not known.
+BOOL apx_ci_read(const void *data, ptrdiff_t rowBytes, CIFormat format, CGColorSpaceRef space, F4 *out, long w, long h);
+int apx_ci_size(CIFormat format);  // bytes of a pixel, 0 for one that is not known

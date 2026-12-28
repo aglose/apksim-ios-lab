@@ -11,6 +11,7 @@
 - (void)_apxConnectionFreed:(NSURLSessionTask *)task;
 - (BOOL)_apxTaskFinished:(NSURLSessionTask *)task;  // YES: the last one of an invalidated session, which is told after its handler
 - (void)_apxAdopt:(NSURLSessionTask *)task;  // gives it the next identifier
+- (id)_apxTask:(Class)cls request:(NSURLRequest *)request handler:(id)handler;
 - (void)_apxInvalidated;                      // tells the delegate, once no task is left
 - (void)_apxEnqueue:(dispatch_block_t)block;  // on the delegate queue
 - (NSURLSessionConfiguration *)_apxConfig;    // the session's own, not a copy
@@ -46,6 +47,10 @@ enum { APXTaskData, APXTaskUpload, APXTaskDownload };
 - (BOOL)_apxWasCancelled;
 - (void)_apxSetCurrent:(NSURLRequest *)request;
 - (id)_apxDelegateFor:(SEL)method;
+@end
+
+@interface NSURLSessionStreamTask ()
+- (void)_apxSetHost:(NSString *)host port:(NSInteger)port;
 @end
 
 @interface NSURLSessionTaskTransactionMetrics () {

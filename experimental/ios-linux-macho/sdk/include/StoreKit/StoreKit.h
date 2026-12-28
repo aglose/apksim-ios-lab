@@ -158,6 +158,84 @@ FOUNDATION_EXPORT NSString *const SKCloudServiceSetupOptionsActionKey,
 FOUNDATION_EXPORT NSNotificationName const SKStorefrontCountryCodeDidChangeNotification,
     SKStorefrontIdentifierDidChangeNotification, SKCloudServiceCapabilitiesDidChangeNotification;
 FOUNDATION_EXPORT NSErrorDomain const SKANErrorDomain;
+typedef NS_ERROR_ENUM(SKANErrorDomain, SKANError) {  // UNDOCUMENTED: the numbers
+  SKANErrorImpressionMissingRequiredValue, SKANErrorUnsupported, SKANErrorAdNetworkIdMissing, SKANErrorMismatchedSourceAppId,
+  SKANErrorImpressionNotFound, SKANErrorInvalidCampaignId, SKANErrorInvalidConversionValue, SKANErrorInvalidSourceAppId,
+  SKANErrorInvalidAdvertisedAppId, SKANErrorInvalidVersion, SKANErrorUnknown
+};
+typedef NSString *SKAdNetworkCoarseConversionValue NS_TYPED_ENUM;
+@interface SKAdImpression : NSObject
+- (instancetype)initWithSourceAppStoreItemIdentifier:(NSNumber *)sourceAppStoreItemIdentifier
+                    advertisedAppStoreItemIdentifier:(NSNumber *)advertisedAppStoreItemIdentifier
+                                 adNetworkIdentifier:(NSString *)adNetworkIdentifier
+                                adCampaignIdentifier:(NSNumber *)adCampaignIdentifier
+                              adImpressionIdentifier:(NSString *)adImpressionIdentifier
+                                           timestamp:(NSNumber *)timestamp signature:(NSString *)signature version:(NSString *)version;
+@property (nonatomic, strong) NSNumber *sourceAppStoreItemIdentifier, *advertisedAppStoreItemIdentifier, *adCampaignIdentifier, *sourceIdentifier, *timestamp;
+@property (nonatomic, strong) NSString *adNetworkIdentifier, *adImpressionIdentifier, *signature, *version;
+@property (nonatomic, strong, nullable) NSString *adType, *adDescription, *adPurchaserName;
+@end
+@interface SKAdNetwork : NSObject  // no store installed the app and none is told
++ (void)startImpression:(SKAdImpression *)impression completionHandler:(nullable void (^)(NSError *_Nullable error))completion;
++ (void)endImpression:(SKAdImpression *)impression completionHandler:(nullable void (^)(NSError *_Nullable error))completion;
++ (void)updatePostbackConversionValue:(NSInteger)value completionHandler:(nullable void (^)(NSError *_Nullable error))completion;
++ (void)updatePostbackConversionValue:(NSInteger)fineValue coarseValue:(SKAdNetworkCoarseConversionValue)coarseValue
+                    completionHandler:(nullable void (^)(NSError *_Nullable error))completion;
++ (void)updatePostbackConversionValue:(NSInteger)fineValue coarseValue:(SKAdNetworkCoarseConversionValue)coarseValue lockWindow:(BOOL)lockWindow
+                    completionHandler:(nullable void (^)(NSError *_Nullable error))completion;
++ (void)registerAppForAdNetworkAttribution;
++ (void)updateConversionValue:(NSInteger)conversionValue;
+@end
+
+typedef NS_ENUM(NSInteger, SKOverlayPosition) { SKOverlayPositionBottom, SKOverlayPositionBottomRaised } NS_SWIFT_NAME(SKOverlay.Position);
+NS_SWIFT_NAME(SKOverlay.Configuration) @interface SKOverlayConfiguration : NSObject
+@end
+NS_SWIFT_NAME(SKOverlay.AppConfiguration) @interface SKOverlayAppConfiguration : SKOverlayConfiguration
+- (instancetype)initWithAppIdentifier:(NSString *)appIdentifier position:(SKOverlayPosition)position;
+@property (nonatomic, strong) NSString *appIdentifier;
+@property (nonatomic, strong, nullable) NSString *campaignToken, *providerToken, *customProductPageIdentifier, *latestReleaseID;
+@property (nonatomic) SKOverlayPosition position;
+@property (nonatomic) BOOL userDismissible;
+- (void)setAdditionalValue:(nullable id)value forKey:(NSString *)key;
+- (nullable id)additionalValueForKey:(NSString *)key;
+- (void)setAdImpression:(SKAdImpression *)impression;
+@end
+NS_SWIFT_NAME(SKOverlay.AppClipConfiguration) @interface SKOverlayAppClipConfiguration : SKOverlayConfiguration
+- (instancetype)initWithPosition:(SKOverlayPosition)position;
+@property (nonatomic, strong, nullable) NSString *campaignToken, *providerToken, *customProductPageIdentifier, *latestReleaseID;
+@property (nonatomic) SKOverlayPosition position;
+- (void)setAdditionalValue:(nullable id)value forKey:(NSString *)key;
+- (nullable id)additionalValueForKey:(NSString *)key;
+@end
+NS_SWIFT_NAME(SKOverlay.TransitionContext) @interface SKOverlayTransitionContext : NSObject
+@property (nonatomic, readonly) CGRect startFrame, endFrame;
+- (void)addAnimationBlock:(void (^)(void))block;
+@end
+@class SKOverlay;
+@protocol SKOverlayDelegate <NSObject>
+@optional
+- (void)storeOverlay:(SKOverlay *)overlay didFailToLoadWithError:(NSError *)error;
+- (void)storeOverlay:(SKOverlay *)overlay willStartPresentation:(SKOverlayTransitionContext *)context;
+- (void)storeOverlay:(SKOverlay *)overlay didFinishPresentation:(SKOverlayTransitionContext *)context;
+- (void)storeOverlay:(SKOverlay *)overlay willStartDismissal:(SKOverlayTransitionContext *)context;
+- (void)storeOverlay:(SKOverlay *)overlay didFinishDismissal:(SKOverlayTransitionContext *)context;
+@end
+@interface SKOverlay : NSObject  // there is no store: it fails to load
+- (instancetype)initWithConfiguration:(SKOverlayConfiguration *)configuration;
+@property (nonatomic, copy, readonly) SKOverlayConfiguration *configuration;
+@property (nonatomic, weak, nullable) id<SKOverlayDelegate> delegate;
+- (void)presentInScene:(UIWindowScene *)scene;
++ (void)dismissOverlayInScene:(UIWindowScene *)scene;
+@end
+@interface SKArcadeService : NSObject
++ (void)arcadeSubscriptionStatusWithNonce:(uint64_t)nonce
+                            resultHandler:(void (^)(NSData *_Nullable subscriptionStatus, uint32_t subscriptionStatusLength, NSData *_Nullable cmacOfNonce,
+                                                    uint32_t cmacOfNonceLength, NSError *_Nullable error))resultHandler;
++ (void)registerArcadeAppWithRandomFromLib:(NSData *)randomFromLib randomFromLibLength:(uint32_t)length
+                             resultHandler:(void (^)(NSData *_Nullable randomFromFP, uint32_t randomFromFPLength, NSData *_Nullable cmacOfAppPID,
+                                                     uint32_t cmacOfAppPIDLength, NSError *_Nullable error))resultHandler;
++ (void)repairArcadeApp;
+@end
 @class SKStoreProductViewController;
 @protocol SKStoreProductViewControllerDelegate <NSObject>
 @optional

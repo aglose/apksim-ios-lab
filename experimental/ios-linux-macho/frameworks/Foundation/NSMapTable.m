@@ -3,7 +3,10 @@
 extern id objc_loadWeak(id *cell);
 
 // How a side of a table keeps a pointer, from its options.
-typedef struct { BOOL weak, retains, copies, objects, integers; } Mode;
+typedef struct {
+  BOOL weak, retains, copies, objects, integers, strings;
+  NSPointerFunctions *own;  // when the app's own functions take the place of these; retained
+} Mode;
 static Mode mode_of(NSPointerFunctionsOptions o) {
   NSUInteger memory = o & 0xFF, personality = o & 0xFF00;
   Mode m = {.weak = memory == NSPointerFunctionsWeakMemory, .retains = memory == NSPointerFunctionsStrongMemory};
@@ -12,12 +15,41 @@ static Mode mode_of(NSPointerFunctionsOptions o) {
     m.retains = NO;
   m.copies = (o & NSPointerFunctionsCopyIn) != 0;
   m.integers = personality == NSPointerFunctionsIntegerPersonality;
+  m.strings = personality == NSPointerFunctionsCStringPersonality;
+  if (!m.objects && personality != NSPointerFunctionsObjectPointerPersonality) m.copies = NO;  // only a function of the app could
   return m;
+}
+
+@implementation NSPointerFunctions {
+ @public
+  NSPointerFunctionsOptions _options;
+}
++ (NSPointerFunctions *)pointerFunctionsWithOptions:(NSPointerFunctionsOptions)o { return [[[self alloc] initWithOptions:o] autorelease]; }
+- (instancetype)initWithOptions:(NSPointerFunctionsOptions)o {
+  if ((self = [super init])) _options = o;
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  NSPointerFunctions *f = [[NSPointerFunctions alloc] initWithOptions:_options];
+  f->_hashFunction = _hashFunction, f->_isEqualFunction = _isEqualFunction, f->_sizeFunction = _sizeFunction;
+  f->_descriptionFunction = _descriptionFunction, f->_relinquishFunction = _relinquishFunction, f->_acquireFunction = _acquireFunction;
+  return f;
+}
+@end
+static Mode mode_with(NSPointerFunctions *f) {
+  Mode m = mode_of(f ? f->_options : 0);
+  if (!m.weak && (f.hashFunction || f.isEqualFunction || f.acquireFunction || f.relinquishFunction)) m.own = [f copy];
+  if (m.own.acquireFunction || m.own.relinquishFunction) m.retains = NO;
+  return m;
+}
+static NSPointerFunctions *functions_of(Mode m, NSPointerFunctionsOptions o) {
+  return m.own ? [[m.own copy] autorelease] : [NSPointerFunctions pointerFunctionsWithOptions:o];
 }
 typedef struct { void *p; id *weak; } Ref;  // weak: a cell of its own, so that tables can move
 static Ref keep(void *p, Mode m) {
   Ref r = {p, NULL};
   if (!p) return r;
+  if (m.own.acquireFunction) { r.p = m.own.acquireFunction(p, m.own.sizeFunction, m.copies); return r; }
   if (m.weak) { r.weak = malloc(sizeof(id)); objc_initWeak(r.weak, (id)p); }
   else if (m.copies) r.p = [(id)p copyWithZone:nil];
   else if (m.retains) [(id)p retain];
@@ -25,6 +57,8 @@ static Ref keep(void *p, Mode m) {
 }
 static void drop(Ref r, Mode m) {
   if (r.weak) { objc_destroyWeak(r.weak); free(r.weak); }
+  else if (m.own.relinquishFunction) { if (r.p) m.own.relinquishFunction(r.p, m.own.sizeFunction); }
+  else if (m.own.acquireFunction) return;
   else if (m.retains || m.copies) [(id)r.p release];
 }
 static void *load(Ref r) { return r.weak ? objc_loadWeak(r.weak) : r.p; }
@@ -33,7 +67,10 @@ enum { EMPTY, USED, GONE };
 typedef struct { int state; NSUInteger hash; Ref key, value; } Slot;
 typedef struct { Slot *s; NSUInteger size, live, filled; Mode k, v; unsigned long mutations; } Table;
 static NSUInteger hash_of(void *p, Mode m) {
-  NSUInteger h = m.objects ? [(id)p hash] : m.integers ? (NSUInteger)p : (NSUInteger)p >> 4;
+  NSUInteger h = 5381;
+  if (m.own.hashFunction) h = m.own.hashFunction(p, m.own.sizeFunction);
+  else if (m.strings) for (const uint8_t *c = p; *c; c++) h = h * 33 + *c;
+  else h = m.objects ? [(id)p hash] : m.integers ? (NSUInteger)p : (NSUInteger)p >> 4;
   return h * 0x9E3779B97F4A7C15ull;
 }
 static void clear_slot(Table *t, Slot *s) {
@@ -60,7 +97,10 @@ static Slot *find(Table *t, void *key) {
     Slot *s = t->s + i;
     if (s->state == EMPTY) return NULL;
     if (s->state != USED || s->hash != h) continue;
-    if (s->key.p != key && !(t->k.objects && alive(t, s) && [(id)load(s->key) isEqual:(id)key])) continue;
+    if (s->key.p != key) {
+      if (t->k.own.isEqualFunction ? !t->k.own.isEqualFunction(s->key.p, key, t->k.own.sizeFunction)
+          : t->k.strings ? strcmp(s->key.p, key) != 0 : !(t->k.objects && alive(t, s) && [(id)load(s->key) isEqual:(id)key])) continue;
+    }
     return alive(t, s) ? s : NULL;
   }
 }
@@ -132,6 +172,15 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   if ((self = [super init])) { _t.k = mode_of(_ko = k); _t.v = mode_of(_vo = v); }
   return self;
 }
+- (id)initWithKeyPointerFunctions:(NSPointerFunctions *)k valuePointerFunctions:(NSPointerFunctions *)v capacity:(NSUInteger)n {
+  if ((self = [super init])) {
+    _t.k = mode_with(k), _t.v = mode_with(v);
+    _ko = k ? k->_options : 0, _vo = v ? v->_options : 0;
+  }
+  return self;
+}
+- (NSPointerFunctions *)keyPointerFunctions { return functions_of(_t.k, _ko); }
+- (NSPointerFunctions *)valuePointerFunctions { return functions_of(_t.v, _vo); }
 + (NSMapTable *)mapTableWithKeyOptions:(NSPointerFunctionsOptions)k valueOptions:(NSPointerFunctionsOptions)v {
   return [[[self alloc] initWithKeyOptions:k valueOptions:v capacity:0] autorelease];
 }
@@ -145,7 +194,7 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
 + (NSMapTable *)weakToWeakObjectsMapTable {
   return [self mapTableWithKeyOptions:NSMapTableWeakMemory valueOptions:NSMapTableWeakMemory];
 }
-- (void)dealloc { empty(&_t); [super dealloc]; }
+- (void)dealloc { empty(&_t); [_t.k.own release]; [_t.v.own release]; [super dealloc]; }
 - (id)objectForKey:(id)key { Slot *s = find(&_t, key); return s ? (id)load(s->value) : nil; }
 - (void)setObject:(id)o forKey:(id)key {
   if (!key && !_t.k.integers)
@@ -163,7 +212,7 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   return d;
 }
 - (id)copyWithZone:(NSZone *)zone {
-  NSMapTable *m = [[NSMapTable alloc] initWithKeyOptions:_ko valueOptions:_vo capacity:0];
+  NSMapTable *m = [[NSMapTable alloc] initWithKeyPointerFunctions:self.keyPointerFunctions valuePointerFunctions:self.valuePointerFunctions capacity:0];
   for (NSUInteger i = 0; i < _t.size; i++)
     if (alive(&_t, _t.s + i)) put(&m->_t, load(_t.s[i].key), load(_t.s[i].value));
   return m;
@@ -194,11 +243,16 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   if ((self = [super init])) { _t.k = mode_of(_o = o); }
   return self;
 }
+- (id)initWithPointerFunctions:(NSPointerFunctions *)f capacity:(NSUInteger)n {
+  if ((self = [super init])) _t.k = mode_with(f), _o = f ? f->_options : 0;
+  return self;
+}
+- (NSPointerFunctions *)pointerFunctions { return functions_of(_t.k, _o); }
 + (NSHashTable *)hashTableWithOptions:(NSPointerFunctionsOptions)o {
   return [[[self alloc] initWithOptions:o capacity:0] autorelease];
 }
 + (NSHashTable *)weakObjectsHashTable { return [self hashTableWithOptions:NSHashTableWeakMemory]; }
-- (void)dealloc { empty(&_t); [super dealloc]; }
+- (void)dealloc { empty(&_t); [_t.k.own release]; [_t.v.own release]; [super dealloc]; }
 - (NSUInteger)count { return count(&_t); }
 - (id)member:(id)o { Slot *s = find(&_t, o); return s ? (id)load(s->key) : nil; }
 - (BOOL)containsObject:(id)o { return find(&_t, o) != NULL; }
@@ -231,7 +285,7 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
 - (void)unionHashTable:(NSHashTable *)other { for (id o in [other allObjects]) [self addObject:o]; }
 - (void)minusHashTable:(NSHashTable *)other { for (id o in [other allObjects]) [self removeObject:o]; }
 - (id)copyWithZone:(NSZone *)zone {
-  NSHashTable *h = [[NSHashTable alloc] initWithOptions:_o capacity:0];
+  NSHashTable *h = [[NSHashTable alloc] initWithPointerFunctions:self.pointerFunctions capacity:0];
   for (id o in [self allObjects]) [h addObject:o];
   return h;
 }
@@ -259,12 +313,18 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
 }
 - (id)init { return [self initWithOptions:0]; }
 - (id)initWithOptions:(NSPointerFunctionsOptions)o { if ((self = [super init])) _mode = mode_of(_o = o); return self; }
+- (id)initWithPointerFunctions:(NSPointerFunctions *)f {
+  if ((self = [super init])) _mode = mode_with(f), _o = f ? f->_options : 0;
+  return self;
+}
+- (NSPointerFunctions *)pointerFunctions { return functions_of(_mode, _o); }
++ (NSPointerArray *)pointerArrayWithPointerFunctions:(NSPointerFunctions *)f { return [[[self alloc] initWithPointerFunctions:f] autorelease]; }
 + (NSPointerArray *)pointerArrayWithOptions:(NSPointerFunctionsOptions)o {
   return [[[self alloc] initWithOptions:o] autorelease];
 }
 + (NSPointerArray *)strongObjectsPointerArray { return [self pointerArrayWithOptions:0]; }
 + (NSPointerArray *)weakObjectsPointerArray { return [self pointerArrayWithOptions:NSPointerFunctionsWeakMemory]; }
-- (void)dealloc { [self setCount:0]; free(_refs); [super dealloc]; }
+- (void)dealloc { [self setCount:0]; free(_refs); [_mode.own release]; [super dealloc]; }
 - (NSUInteger)count { return _count; }
 - (void)setCount:(NSUInteger)n {
   while (_count > n) drop(_refs[--_count], _mode);
@@ -304,7 +364,7 @@ static NSUInteger enumerate(Table *t, NSFastEnumerationState *state, id __unsafe
   return a;
 }
 - (id)copyWithZone:(NSZone *)zone {
-  NSPointerArray *a = [[NSPointerArray alloc] initWithOptions:_o];
+  NSPointerArray *a = [[NSPointerArray alloc] initWithPointerFunctions:self.pointerFunctions];
   for (NSUInteger i = 0; i < _count; i++) [a addPointer:load(_refs[i])];
   return a;
 }

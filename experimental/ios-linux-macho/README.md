@@ -483,7 +483,8 @@ The Objective-C checks need no Swift libraries.
 - **Stores in the app's container**: `CNContactStore`, `EKEventStore`, `PHPhotoLibrary` and `CSSearchableIndex` keep what the app saves in
   `Library/.apksim`, and find nothing else: no accounts, no calendars or pictures of a person. Permissions are asked as before.
   The contact picker, `PHPickerViewController`, `UIImagePickerController` and `UIImageWriteToSavedPhotosAlbum` use the same data.
-  Contacts have groups, events and reminders repeat by the rules of RFC 5545 (`frameworks/System/EventKit/Recurrence.m`), pictures and videos are edited with
+  Contacts have groups, vCards and a history of changes, events and reminders repeat by the rules of RFC 5545 (`frameworks/System/EventKit/Recurrence.m`)
+  and events have their pages (`EventKitUI`), pictures and videos are edited with
   adjustment data, and put back, and `UIImagePickerController` lets a square be moved and scaled. Not there: the alarms of events do not ring, Live Photos (the video
   is only kept), trimming a video in the picker, and `AssetsLibrary` is empty. Deleting pictures asks nobody.
 - **Files that must not change** (`NSFileImmutable`, `NSFileAppendOnly`) are refused by the host's `open`, `fopen`, `rename`, `unlink` and `truncate` with `EPERM`; SQLite's own
@@ -528,8 +529,20 @@ The Objective-C checks need no Swift libraries.
 - **Location** (`frameworks/System/CoreLocation`, `overlays/CoreLocation`): `location` moves the phone for `CLLocationManager`, `CLLocationUpdate`,
   `CLMonitor`, circular regions and `UNLocationNotificationTrigger`; regions tell only crossings, and only while the app runs. What an app in the
   background was not told it hears on return, or at once with a `CLBackgroundActivitySession` and the background mode. Reading updates asks
-  for permission, and so do making a `CLMonitor` and a `CLServiceSession`. Not there: beacons, a compass, visits, a geocoder, starting an app that is not running, and conditions
-  of a `CLMonitor` that outlive the app. CheckLocation and CheckReader cover it.
+  for permission, and so do making a `CLMonitor` and a `CLServiceSession`. A stay near one place is a visit. Not there: beacons, a compass, a geocoder, starting an app that is not running, and conditions
+  of a `CLMonitor` that outlive the app. CheckLocation, CheckReader and CheckKitsRest cover it.
+- **Sensors** (`frameworks/System/CoreMotion`): a phone has none until `--motion` or the command `motion` says what they tell: `motion on|none`,
+  `tilt ROLL PITCH YAW`, `shake X Y Z`, `steps N`, `altitude METRES`, `activity NAME`. Then `CMMotionManager`, the pedometer, the altimeter and the activity
+  manager report it. CheckKitsRest covers it, with kernels in Core Image's own language, processors and destinations, passes read from `.pkpass` files
+  (a signature is not checked: a gap), and the accounts of a password manager.
+- **SpriteKit** (`frameworks/System/SpriteKit`) draws with Core Graphics: sprites, shapes, labels, crops, tiles, emitters, actions, constraints, transitions between scenes,
+  and bodies with contacts, joints, fields and rays. Not there, each with a gap or a plain picture: shaders, lights, warps, `.sks` files, `SK3DNode`, `SKRenderer`. CheckSprites covers it.
+- **GameplayKit** (`frameworks/System/GameplayKit`) has random sources and distributions, state machines, entities, ways through grids and round obstacles, rule systems,
+  quad-, oct- and R-trees, noise and its maps, strategists, decision trees (their files are of our own form) and agents in two dimensions. A seed gives the same
+  numbers here each time; only those of the linear congruential source and the Mersenne twister follow published algorithms with known results. Not there: `GKMeshGraph`,
+  agents in three dimensions, files of Xcode's scene editor. CheckGameplay covers it.
+- **NaturalLanguage**, `NSLinguisticTagger`, Markdown in `NSAttributedString`, `NSURLSessionStreamTask` and the small classes of Foundation, Core Data and Contacts:
+  language and words are found by script, short lists and rules, so tags are often plainer than a phone's; stems, moods and the system's word vectors are gaps. CheckFoundationRest covers them.
 
 ## Work on it
 

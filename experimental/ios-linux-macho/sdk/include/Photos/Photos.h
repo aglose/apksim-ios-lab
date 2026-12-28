@@ -14,6 +14,7 @@ typedef NS_ERROR_ENUM(PHPhotosErrorDomain, PHPhotosError) {
   PHPhotosErrorUserCancelled = 3072,
   PHPhotosErrorLibraryVolumeOffline = 3114,
   PHPhotosErrorChangeNotSupported = 3300,
+  PHPhotosErrorInvalidResource,  // UNDOCUMENTED: its number
   PHPhotosErrorAccessRestricted = 3310,
   PHPhotosErrorAccessUserDenied = 3311,
 };
@@ -101,7 +102,12 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 - (void)enumerateObjectsUsingBlock:(void (^)(ObjectType obj, NSUInteger idx, BOOL *stop))block;
 - (NSUInteger)countOfAssetsWithMediaType:(PHAssetMediaType)mediaType;
 @end
+typedef NS_ENUM(NSInteger, PHAssetPlaybackStyle) {
+  PHAssetPlaybackStyleUnsupported, PHAssetPlaybackStyleImage, PHAssetPlaybackStyleImageAnimated, PHAssetPlaybackStyleLivePhoto,
+  PHAssetPlaybackStyleVideo, PHAssetPlaybackStyleVideoLooping
+};
 @interface PHAsset : PHObject
+@property (nonatomic, readonly) PHAssetPlaybackStyle playbackStyle;
 @property (nonatomic, readonly) PHAssetMediaType mediaType;
 @property (nonatomic, readonly) PHAssetMediaSubtype mediaSubtypes;
 @property (nonatomic, readonly) NSUInteger pixelWidth, pixelHeight;
@@ -149,6 +155,7 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 @property (strong, readonly) NSData *data;
 @end
 @interface PHContentEditingInput : NSObject
+@property (nonatomic, readonly) PHAssetPlaybackStyle playbackStyle;
 @property (readonly) PHAssetMediaType mediaType;
 @property (readonly) PHAssetMediaSubtype mediaSubtypes;
 @property (copy, readonly, nullable) NSDate *creationDate;

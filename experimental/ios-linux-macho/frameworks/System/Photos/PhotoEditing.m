@@ -18,6 +18,7 @@
 }
 - (PHAssetMediaType)mediaType { return __apxOf.mediaType; }
 - (PHAssetMediaSubtype)mediaSubtypes { return __apxOf.mediaSubtypes; }
+- (PHAssetPlaybackStyle)playbackStyle { return __apxOf.playbackStyle; }
 - (NSDate *)creationDate { return __apxOf.creationDate; }
 - (CLLocation *)location { return __apxOf.location; }
 - (NSString *)uniformTypeIdentifier { return [__apxOf _apxRecord][@"uti"]; }

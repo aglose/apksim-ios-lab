@@ -223,3 +223,7 @@ module AdServices [system] { umbrella header "AdServices/AdServices.h" export * 
 module Social [system] { umbrella header "Social/Social.h" export * module * { export * } }
 module CoreNFC [system] { umbrella header "CoreNFC/CoreNFC.h" export * module * { export * } }
 module GameController [system] { umbrella header "GameController/GameController.h" export * module * { export * } }
+module NaturalLanguage [system] { umbrella header "NaturalLanguage/NaturalLanguage.h" export * module * { export * } }
+module EventKitUI [system] { umbrella header "EventKitUI/EventKitUI.h" export * module * { export * } }
+module SpriteKit [system] { umbrella header "SpriteKit/SpriteKit.h" export * module * { export * } }
+module GameplayKit [system] { umbrella header "GameplayKit/GameplayKit.h" export * module * { export * } }

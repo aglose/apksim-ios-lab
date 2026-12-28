@@ -1,0 +1,15 @@
+// What the files of this app share: a check says which line failed; the end prints how many passed.
+#import <UIKit/UIKit.h>
+void check(BOOL ok, const char *file, int line, NSString *what);
+BOOL waits(BOOL (^until)(void));  // runs the loop, 10 s at most
+#define CHECK(...) check((__VA_ARGS__), __FILE_NAME__, __LINE__, @#__VA_ARGS__)
+#define SAME(a, b) ({ id x_ = (a), y_ = (b); check(x_ == y_ || [x_ isEqual:y_], __FILE_NAME__, __LINE__, [NSString stringWithFormat:@"%s is %@, not %@", #a, x_, y_]); })
+#define NEAR(a, b, by) ({ double x_ = (a), y_ = (b); check(fabs(x_ - y_) <= (by), __FILE_NAME__, __LINE__, [NSString stringWithFormat:@"%s is %g, not %g", #a, x_, y_]); })
+void streams(void);
+void markdown(void);
+void words(void);
+void values(void);
+void people(void);
+void stores(void);
+void language(void);
+void events(void);

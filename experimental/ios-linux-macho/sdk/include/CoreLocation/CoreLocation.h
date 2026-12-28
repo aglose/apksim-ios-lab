@@ -51,6 +51,12 @@ typedef NS_ENUM(NSInteger, CLError) {
 };
 
 // ---- Places ----
+// Where a location comes from, for what an app makes itself; those of this phone say nothing about it.
+@interface CLLocationSourceInformation : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithSoftwareSimulationState:(BOOL)isSoftware andExternalAccessoryState:(BOOL)isAccessory;
+@property (nonatomic, readonly) BOOL isSimulatedBySoftware;
+@property (nonatomic, readonly) BOOL isProducedByAccessory;
+@end
 @interface CLFloor : NSObject <NSCopying, NSSecureCoding>
 @property (nonatomic, readonly) NSInteger level;
 @end
@@ -68,6 +74,26 @@ typedef NS_ENUM(NSInteger, CLError) {
                             course:(CLLocationDirection)course
                              speed:(CLLocationSpeed)speed
                          timestamp:(NSDate *)timestamp;
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)hAccuracy
+                  verticalAccuracy:(CLLocationAccuracy)vAccuracy
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp;
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)hAccuracy
+                  verticalAccuracy:(CLLocationAccuracy)vAccuracy
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp
+                        sourceInfo:(CLLocationSourceInformation *)sourceInfo;
+@property (nonatomic, readonly, nullable) CLLocationSourceInformation *sourceInformation;
 @property (nonatomic, readonly) CLLocationCoordinate2D coordinate;
 @property (nonatomic, readonly) CLLocationDistance altitude;
 @property (nonatomic, readonly) CLLocationDistance ellipsoidalAltitude;
@@ -108,6 +134,56 @@ typedef NS_ENUM(NSUInteger, CLMonitoringState) {
 @property (nonatomic, readonly) CLLocationCoordinate2D center;
 @property (nonatomic, readonly) CLLocationDistance radius;
 - (BOOL)containsCoordinate:(CLLocationCoordinate2D)coordinate;
+@end
+// ---- Conditions, and beacons: this phone hears none ----
+@interface CLCondition : NSObject <NSSecureCoding, NSCopying>
+@end
+NS_REFINED_FOR_SWIFT
+@interface CLCircularGeographicCondition : CLCondition
+@property (readonly, nonatomic) CLLocationCoordinate2D center;
+@property (readonly, nonatomic) CLLocationDistance radius;
+- (instancetype)initWithCenter:(CLLocationCoordinate2D)center radius:(CLLocationDistance)radius;
+@end
+typedef uint16_t CLBeaconMajorValue;
+typedef uint16_t CLBeaconMinorValue;
+NS_REFINED_FOR_SWIFT
+@interface CLBeaconIdentityCondition : CLCondition
+@property (nonatomic, copy, readonly) NSUUID *UUID;
+@property (nonatomic, copy, readonly, nullable) NSNumber *major;
+@property (nonatomic, copy, readonly, nullable) NSNumber *minor;
+- (instancetype)initWithUUID:(NSUUID *)uuid;
+- (instancetype)initWithUUID:(NSUUID *)uuid major:(CLBeaconMajorValue)major;
+- (instancetype)initWithUUID:(NSUUID *)uuid major:(CLBeaconMajorValue)major minor:(CLBeaconMinorValue)minor;
+@end
+@interface CLBeaconIdentityConstraint : CLBeaconIdentityCondition
+@end
+@interface CLBeaconRegion : CLRegion
+- (instancetype)initWithUUID:(NSUUID *)uuid identifier:(NSString *)identifier;
+- (instancetype)initWithUUID:(NSUUID *)uuid major:(CLBeaconMajorValue)major identifier:(NSString *)identifier;
+- (instancetype)initWithUUID:(NSUUID *)uuid major:(CLBeaconMajorValue)major minor:(CLBeaconMinorValue)minor identifier:(NSString *)identifier;
+- (instancetype)initWithProximityUUID:(NSUUID *)proximityUUID identifier:(NSString *)identifier;
+- (instancetype)initWithProximityUUID:(NSUUID *)proximityUUID major:(CLBeaconMajorValue)major identifier:(NSString *)identifier;
+- (instancetype)initWithProximityUUID:(NSUUID *)proximityUUID major:(CLBeaconMajorValue)major minor:(CLBeaconMinorValue)minor identifier:(NSString *)identifier;
+- (instancetype)initWithBeaconIdentityConstraint:(CLBeaconIdentityConstraint *)beaconIdentityConstraint identifier:(NSString *)identifier;
+@property (nonatomic, copy, readonly) CLBeaconIdentityConstraint *beaconIdentityConstraint;
+@property (nonatomic, copy, readonly) NSUUID *UUID, *proximityUUID;
+@property (nonatomic, copy, readonly, nullable) NSNumber *major, *minor;
+@property (nonatomic, assign) BOOL notifyEntryStateOnDisplay;
+@end
+typedef NS_ENUM(NSInteger, CLProximity) { CLProximityUnknown, CLProximityImmediate, CLProximityNear, CLProximityFar };
+@interface CLBeacon : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, copy, readonly) NSUUID *UUID, *proximityUUID;
+@property (nonatomic, copy, readonly) NSNumber *major, *minor;
+@property (nonatomic, readonly) CLProximity proximity;
+@property (nonatomic, readonly) CLLocationAccuracy accuracy;
+@property (nonatomic, readonly) NSInteger rssi;
+@property (nonatomic, copy, readonly) NSDate *timestamp;
+@end
+// A stay at a place. Moving the phone by more than a hundred metres ends one and begins the next.
+@interface CLVisit : NSObject <NSSecureCoding, NSCopying>
+@property (nonatomic, readonly, copy) NSDate *arrivalDate, *departureDate;
+@property (nonatomic, readonly) CLLocationCoordinate2D coordinate;
+@property (nonatomic, readonly) CLLocationAccuracy horizontalAccuracy;
 @end
 @interface CLPlacemark : NSObject <NSCopying, NSSecureCoding>
 - (instancetype)initWithPlacemark:(CLPlacemark *)placemark;
@@ -189,6 +265,11 @@ typedef NS_ENUM(int, CLDeviceOrientation) {
 - (void)locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status;
 - (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager;
 - (void)locationManager:(CLLocationManager *)manager didStartMonitoringForRegion:(CLRegion *)region;
+- (void)locationManager:(CLLocationManager *)manager didVisit:(CLVisit *)visit;
+- (void)locationManager:(CLLocationManager *)manager didRangeBeacons:(NSArray<CLBeacon *> *)beacons satisfyingConstraint:(CLBeaconIdentityConstraint *)beaconConstraint;
+- (void)locationManager:(CLLocationManager *)manager didFailRangingBeaconsForConstraint:(CLBeaconIdentityConstraint *)beaconConstraint error:(NSError *)error;
+- (void)locationManager:(CLLocationManager *)manager didRangeBeacons:(NSArray<CLBeacon *> *)beacons inRegion:(CLBeaconRegion *)region;
+- (void)locationManager:(CLLocationManager *)manager rangingBeaconsDidFailForRegion:(CLBeaconRegion *)region withError:(NSError *)error;
 - (void)locationManagerDidPauseLocationUpdates:(CLLocationManager *)manager;
 - (void)locationManagerDidResumeLocationUpdates:(CLLocationManager *)manager;
 - (void)locationManager:(CLLocationManager *)manager didFinishDeferredUpdatesWithError:(nullable NSError *)error;
@@ -232,6 +313,97 @@ typedef NS_ENUM(int, CLDeviceOrientation) {
 - (void)startMonitoringForRegion:(CLRegion *)region;
 - (void)stopMonitoringForRegion:(CLRegion *)region;
 - (void)requestStateForRegion:(CLRegion *)region;
+- (void)startMonitoringVisits;
+- (void)stopMonitoringVisits;
+- (void)startRangingBeaconsSatisfyingConstraint:(CLBeaconIdentityConstraint *)constraint;
+- (void)stopRangingBeaconsSatisfyingConstraint:(CLBeaconIdentityConstraint *)constraint;
+- (void)startRangingBeaconsInRegion:(CLBeaconRegion *)region;
+- (void)stopRangingBeaconsInRegion:(CLBeaconRegion *)region;
+@property (nonatomic, readonly, copy) NSSet<CLBeaconIdentityConstraint *> *rangedBeaconConstraints;
+@property (nonatomic, readonly, copy) NSSet<__kindof CLRegion *> *rangedRegions;
+@end
+
+// ---- Updates to a block ----
+@interface CLUpdate : NSObject
+@property (nonatomic, readonly) BOOL isStationary, stationary;
+@property (nonatomic, readonly, nullable) CLLocation *location;
+@property (nonatomic, readonly) BOOL authorizationDenied, authorizationDeniedGlobally, authorizationRestricted, insufficientlyInUse, locationUnavailable, accuracyLimited,
+    serviceSessionRequired, authorizationRequestInProgress;
+@end
+typedef NS_ENUM(NSInteger, CLLiveUpdateConfiguration) {
+  CLLiveUpdateConfigurationDefault,
+  CLLiveUpdateConfigurationAutomotiveNavigation,
+  CLLiveUpdateConfigurationOtherNavigation,
+  CLLiveUpdateConfigurationFitness,
+  CLLiveUpdateConfigurationAirborne
+};
+@interface CLLocationUpdater : NSObject
++ (nullable instancetype)liveUpdaterWithQueue:(dispatch_queue_t)queue handler:(void (^)(CLUpdate *_Nullable update))handler;
++ (nullable instancetype)liveUpdaterWithConfiguration:(CLLiveUpdateConfiguration)configuration queue:(dispatch_queue_t)queue
+                                              handler:(void (^)(CLUpdate *_Nullable update))handler;
+- (void)resume;
+- (void)pause;
+- (void)invalidate;
+@end
+@class CLMonitor;
+NS_REFINED_FOR_SWIFT
+@interface CLMonitoringEvent : NSObject <NSSecureCoding>
+@property (nonatomic, readonly) NSString *identifier;
+@property (nonatomic, readonly, nullable) CLCondition *refinement;
+@property (nonatomic, readonly) CLMonitoringState state;
+@property (nonatomic, readonly) NSDate *date;
+@property (nonatomic, readonly) BOOL authorizationDenied, authorizationDeniedGlobally, authorizationRestricted, insufficientlyInUse, accuracyLimited, conditionUnsupported,
+    conditionLimitExceeded, persistenceUnavailable, serviceSessionRequired, authorizationRequestInProgress;
+@end
+NS_REFINED_FOR_SWIFT
+@interface CLMonitoringRecord : NSObject <NSSecureCoding>
+@property (nonatomic, readonly) CLCondition *condition;
+@property (nonatomic, readonly) CLMonitoringEvent *lastEvent;
+@end
+NS_REFINED_FOR_SWIFT
+@interface CLMonitorConfiguration : NSObject
+@property (nonatomic, readonly) NSString *name;
+@property (nonatomic, readonly) dispatch_queue_t queue;
+@property (nonatomic, readonly) void (^eventHandler)(CLMonitor *monitor, CLMonitoringEvent *event);
++ (CLMonitorConfiguration *)configWithMonitorName:(NSString *)name queue:(dispatch_queue_t)queue eventHandler:(void (^)(CLMonitor *monitor, CLMonitoringEvent *event))eventHandler;
+@end
+// Conditions that are looked at while the app runs. What was monitored under a name is there again after the next launch.
+NS_REFINED_FOR_SWIFT
+@interface CLMonitor : NSObject
++ (void)requestMonitorWithConfiguration:(CLMonitorConfiguration *)config completion:(void (^)(CLMonitor *monitor))completionHandler;
+@property (nonatomic, readonly) NSString *name;
+@property (nonatomic, readonly) NSArray<NSString *> *monitoredIdentifiers;
+- (void)addConditionForMonitoring:(CLCondition *)condition identifier:(NSString *)identifier;
+- (void)addConditionForMonitoring:(CLCondition *)condition identifier:(NSString *)identifier assumedState:(CLMonitoringState)state;
+- (void)removeConditionFromMonitoringWithIdentifier:(NSString *)identifier;
+- (nullable CLMonitoringRecord *)monitoringRecordForIdentifier:(NSString *)identifier;
+@end
+@interface CLBackgroundActivitySessionDiagnostic : NSObject
+@property (nonatomic, readonly) BOOL authorizationDenied, authorizationDeniedGlobally, authorizationRestricted, insufficientlyInUse, serviceSessionRequired, authorizationRequestInProgress;
+@end
+@interface CLBackgroundActivitySession : NSObject
++ (instancetype)backgroundActivitySession;
++ (instancetype)backgroundActivitySessionWithQueue:(dispatch_queue_t)queue handler:(void (^)(CLBackgroundActivitySessionDiagnostic *_Nullable diagnostic))handler;
+- (void)invalidate;
+@end
+typedef NS_ENUM(NSInteger, CLServiceSessionAuthorizationRequirement) {
+  CLServiceSessionAuthorizationRequirementNone,
+  CLServiceSessionAuthorizationRequirementWhenInUse,
+  CLServiceSessionAuthorizationRequirementAlways
+};
+@interface CLServiceSessionDiagnostic : NSObject
+@property (nonatomic, readonly) BOOL authorizationDenied, authorizationDeniedGlobally, authorizationRestricted, insufficientlyInUse, serviceSessionRequired, fullAccuracyDenied,
+    alwaysAuthorizationDenied, authorizationRequestInProgress;
+@end
+// While there is one, the user has been asked for what it needs.
+@interface CLServiceSession : NSObject
++ (CLServiceSession *)sessionRequiringAuthorization:(CLServiceSessionAuthorizationRequirement)authorizationRequirement;
++ (CLServiceSession *)sessionRequiringAuthorization:(CLServiceSessionAuthorizationRequirement)authorizationRequirement queue:(dispatch_queue_t)queue
+                                            handler:(void (^)(CLServiceSessionDiagnostic *_Nullable diagnostic))handler;
++ (CLServiceSession *)sessionRequiringAuthorization:(CLServiceSessionAuthorizationRequirement)authorizationRequirement fullAccuracyPurposeKey:(NSString *)purposeKey;
++ (CLServiceSession *)sessionRequiringAuthorization:(CLServiceSessionAuthorizationRequirement)authorizationRequirement fullAccuracyPurposeKey:(NSString *)purposeKey
+                                              queue:(dispatch_queue_t)queue handler:(void (^)(CLServiceSessionDiagnostic *_Nullable diagnostic))handler;
+- (void)invalidate;
 @end
 NS_ASSUME_NONNULL_END
 #endif

@@ -87,3 +87,13 @@ void (^ApxHolding(void *queue, NSManagedObjectContext *context, void (^block)(vo
 NSManagedObjectContext *ApxCurrentContext(void);
 BOOL ApxUniqueRows(NSMutableDictionary *rows, NSMutableArray<NSManagedObjectID *> *inserted, NSEntityDescription *entity,
                    NSMergePolicyType policy, NSError **error);
+
+// Takes the store at the URL through the stages; YES as well when there is nothing to do, or no such store.
+@interface NSStagedMigrationManager (ApxData)
+- (BOOL)_apxRun:(NSManagedObjectModel *)model type:(NSString *)type configuration:(NSString *)configuration URL:(NSURL *)url
+        options:(NSDictionary *)options error:(NSError **)error;
+@end
+NSString *ApxModelChecksum(NSURL *file);  // what a compiled model's VersionInfo.plist says of that version, or nil
+NSPersistentStoreResult *ApxLater(NSManagedObjectContext *context, NSAsynchronousFetchRequest *request);
+NSPersistentStoreResult *ApxCloudEvents(NSPersistentCloudKitContainerEventRequest *request);
+void ApxDerive(NSSet<NSManagedObject *> *objects);  // the derived attributes before a save

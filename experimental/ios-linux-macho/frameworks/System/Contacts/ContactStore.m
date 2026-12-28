@@ -31,6 +31,7 @@ static void load(void) {
       groups[key] = @{@"name" : [g[@"name"] isKindOfClass:[NSString class]] ? g[@"name"] : @"", @"members" : texts(g[@"members"]), @"groups" : texts(g[@"groups"])};
     }
   gGroups = groups;
+  ApxContactHistoryLoad();
 }
 __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load); }
 NSArray<CNContact *> *ApxContactsAll(void) {
@@ -49,6 +50,12 @@ static NSDictionary<NSString *, NSDictionary *> *groups(void) {
   return all;
 }
 NSDictionary<NSString *, NSDictionary *> *ApxContactGroups(void) { return groups(); }
+void ApxContactsLocked(void (NS_NOESCAPE ^with)(NSArray<CNContact *> *, NSDictionary<NSString *, NSDictionary *> *)) {
+  ApxContactsAll();
+  os_unfair_lock_lock(&gLock);
+  with(gAll, gGroups);
+  os_unfair_lock_unlock(&gLock);
+}
 
 static BOOL refuse(NSError **error, CNErrorCode code, NSString *why, NSArray *records) {
   NSMutableDictionary *info = [NSMutableDictionary dictionaryWithObject:why forKey:NSLocalizedDescriptionKey];
@@ -330,7 +337,7 @@ static void without(NSMutableDictionary<NSString *, NSDictionary *> *all, NSStri
   if (!code) {  // two files, but all of a request is saved or nothing
     BOOL two = ![groupsNow isEqual:gGroups];
     id before = two ? ApxStoreRead(@"contacts") : nil;
-    BOOL saved = ApxStoreWrite(@"contacts", kept);
+    BOOL saved = ApxContactHistoryAdd(request->_changes, request.transactionAuthor) && ApxStoreWrite(@"contacts", kept);
     if (saved && two && !ApxStoreWrite(@"contact-groups", groupsNow)) ApxStoreWrite(@"contacts", before), saved = NO;
     if (!saved) code = CNErrorCodeDataAccessError, why = @"The contacts could not be saved.";
   }

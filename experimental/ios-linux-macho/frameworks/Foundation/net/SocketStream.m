@@ -57,6 +57,7 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
 #define KEY(name) ((__bridge NSString *)(name))
 
 @implementation __APXSocketStreams {
+  volatile BOOL _halfClose;  // a stream task closes only its half of the connection
  @public
   NSString *_host;
   NSInteger _port;
@@ -112,6 +113,7 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
   @synchronized(self) {
     _properties[key] = value;
     if ([key isEqualToString:KEY(kCFStreamPropertyShouldCloseNativeSocket)]) _closes = [value boolValue];
+    else if ([key isEqualToString:@"apx.halfClose"]) _halfClose = YES;
     else if ([key isEqualToString:KEY(kCFStreamPropertySSLSettings)]) [self want:value];
     else if ([key isEqualToString:NSStreamSocketSecurityLevelKey]) {
       if ([value isEqual:NSStreamSocketSecurityLevelNone]) [self want:nil];
@@ -392,6 +394,10 @@ static long plain(ssize_t n) { return n >= 0 ? n : errno == EAGAIN || errno == E
       if (!open && !failure) {
         open = moved = YES;
         [self tell:nil];
+      }
+      if (_halfClose && open && !failure && !pending && (!out || out->_writerClosed)) {  // the other side hears that no more comes
+        _halfClose = NO;
+        shutdown(_fd, SHUT_WR);
       }
       if (gone) {  // but what they wrote is not
         if (!leftAt) leftAt = apx_now();

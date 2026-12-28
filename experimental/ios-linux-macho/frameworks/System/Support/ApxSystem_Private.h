@@ -65,6 +65,7 @@ char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVP
 char *ApxCallCommand(int argc, char **argv);     // of `call` (CallKit/CXProvider.m)
 char *ApxWatchCommand(int argc, char **argv, const char *raw);  // of `watch` (WatchConnectivity/WatchConnectivity.m)
 char *ApxVoIPPush(const char *json);             // of `push voip` (PushKit/PushKit.m)
+char *ApxMotionCommand(const char *arguments);  // of `motion` (CoreMotion/CoreMotion.m)
 void ApxHealthBegin(void);  // does what --health says, once; before anything that the option could change is looked at
 
 // Calls `changed` on the main thread when a launch parameter gets another value through a control command.

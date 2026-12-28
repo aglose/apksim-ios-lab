@@ -1,6 +1,7 @@
 #ifndef APX_CICONTEXT_H
 #define APX_CICONTEXT_H
 #import <CoreImage/CIImage.h>
+@protocol MTLDevice, MTLCommandQueue, MTLCommandBuffer, MTLTexture;
 NS_ASSUME_NONNULL_BEGIN
 typedef NSString *CIContextOption NS_TYPED_ENUM;
 typedef NSString *CIImageRepresentationOption NS_TYPED_ENUM;
@@ -10,6 +11,13 @@ FOUNDATION_EXPORT CIContextOption const kCIContextOutputColorSpace, kCIContextWo
 + (CIContext *)context;
 + (CIContext *)contextWithOptions:(nullable NSDictionary<CIContextOption, id> *)options;
 + (CIContext *)contextWithCGContext:(CGContextRef)context options:(nullable NSDictionary<CIContextOption, id> *)options;
++ (CIContext *)contextWithMTLDevice:(id<MTLDevice>)device;
++ (CIContext *)contextWithMTLDevice:(id<MTLDevice>)device options:(nullable NSDictionary<CIContextOption, id> *)options;
++ (CIContext *)contextWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue;
++ (CIContext *)contextWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue options:(nullable NSDictionary<CIContextOption, id> *)options;
+- (void)render:(CIImage *)image toMTLTexture:(id<MTLTexture>)texture commandBuffer:(nullable id<MTLCommandBuffer>)commandBuffer bounds:(CGRect)bounds
+    colorSpace:(CGColorSpaceRef)colorSpace;
+- (void)render:(CIImage *)image toIOSurface:(IOSurfaceRef)surface bounds:(CGRect)bounds colorSpace:(nullable CGColorSpaceRef)colorSpace;
 - (instancetype)init;
 - (instancetype)initWithOptions:(nullable NSDictionary<CIContextOption, id> *)options;
 @property (nullable, nonatomic, readonly) CGColorSpaceRef workingColorSpace;

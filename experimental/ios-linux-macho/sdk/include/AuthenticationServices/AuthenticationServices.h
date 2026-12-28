@@ -126,3 +126,4 @@ typedef NS_OPTIONS(NSUInteger, ASAuthorizationControllerRequestOptions) {
 @end
 NS_ASSUME_NONNULL_END
 #import <AuthenticationServices/ASPublicKeyCredential.h>
+#import <AuthenticationServices/ASCredentialIdentityStore.h>

@@ -515,11 +515,15 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
     }
     NSSet *known = [NSSet setWithArray:@[NSPersistentHistoryTrackingKey, NSPersistentStoreRemoteChangeNotificationPostOptionKey,
         NSMigratePersistentStoresAutomaticallyOption, NSInferMappingModelAutomaticallyOption, NSReadOnlyPersistentStoreOption,
-        NSPersistentStoreFileProtectionKey, NSPersistentStoreTimeoutOption, NSSQLiteAnalyzeOption, NSSQLiteManualVacuumOption]];
+        NSPersistentStoreFileProtectionKey, NSPersistentStoreTimeoutOption, NSSQLiteAnalyzeOption, NSSQLiteManualVacuumOption,
+        NSPersistentStoreStagedMigrationManagerOptionKey, NSPersistentStoreDeferredLightweightMigrationOptionKey]];
     for (NSString *key in options) {
       if ([known containsObject:key]) continue;  // protection, analysis and vacuum make no difference to this store
       apx_gap([NSString stringWithFormat:@"Core Data: store option %@", key].UTF8String);
     }
+    NSStagedMigrationManager *stages = options[NSPersistentStoreStagedMigrationManagerOptionKey];
+    if (stages && [type isEqual:NSSQLiteStoreType] &&
+        ![stages _apxRun:_managedObjectModel type:type configuration:configuration URL:url options:options error:error]) return nil;
     NSPersistentStore *store = [NSPersistentStore new];
     if (![store _apxOpen:type configuration:configuration url:url model:_managedObjectModel options:options error:error]) return nil;
     store.persistentStoreCoordinator = self;

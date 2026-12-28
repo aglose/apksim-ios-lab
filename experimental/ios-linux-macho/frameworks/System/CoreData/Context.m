@@ -723,6 +723,8 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
 }
 - (NSPersistentStoreResult *)executeRequest:(NSPersistentStoreRequest *)request error:(NSError **)error {
   if ([request isKindOfClass:NSPersistentHistoryChangeRequest.class]) return ApxExecuteHistory(self, (id)request, error);
+  if ([request isKindOfClass:NSAsynchronousFetchRequest.class]) return ApxLater(self, (id)request);
+  if ([request isKindOfClass:NSPersistentCloudKitContainerEventRequest.class]) return ApxCloudEvents((id)request);
   return [self _apxBatch:request error:error];
 }
 + (void)mergeChangesFromRemoteContextSave:(NSDictionary *)changes intoContexts:(NSArray *)contexts {
@@ -900,6 +902,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
       for (NSManagedObject *o in set) if (![told containsObject:o]) { [told addObject:o]; [o willSave]; }
   }
   [self processPendingChanges];
+  ApxDerive([self.insertedObjects setByAddingObjectsFromSet:self.updatedObjects]);
   if (![self _apxValidateAll:error]) return NO;
   NSSet *inserted, *updated, *deleted, *affected;
   NSMutableDictionary *rows;

@@ -110,9 +110,16 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
   EKAlarm *a = [EKAlarm new];
   a.absoluteDate = _absoluteDate;
   a.relativeOffset = _relativeOffset;
+  a.structuredLocation = _structuredLocation;
+  a.proximity = _proximity;
   return a;
 }
-- (NSDictionary *)_apxRecord { return _absoluteDate ? @{@"date" : _absoluteDate} : @{@"offset" : @(_relativeOffset)}; }
+- (NSDictionary *)_apxRecord {
+  NSMutableDictionary *r = [_absoluteDate ? @{@"date" : _absoluteDate} : @{@"offset" : @(_relativeOffset)} mutableCopy];
+  r[@"place"] = _structuredLocation._apxRecord;
+  if (_proximity) r[@"proximity"] = @(_proximity);
+  return r;
+}
 - (BOOL)isEqual:(id)o { return [o isKindOfClass:[EKAlarm class]] && [[o _apxRecord] isEqual:[self _apxRecord]]; }
 - (NSUInteger)hash { return _absoluteDate.hash ^ (NSUInteger)(NSInteger)_relativeOffset; }
 @end
@@ -169,9 +176,12 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
   NSMutableArray *alarms = [NSMutableArray array];
   if ([r[@"alarms"] isKindOfClass:[NSArray class]])
     for (NSDictionary *a in r[@"alarms"])
-      if ([a isKindOfClass:[NSDictionary class]])
-        [alarms addObject:dateOf(a[@"date"]) ? [EKAlarm alarmWithAbsoluteDate:a[@"date"]]
-                                             : [EKAlarm alarmWithRelativeOffset:numberOf(a[@"offset"])]];
+      if ([a isKindOfClass:[NSDictionary class]]) {
+        EKAlarm *one = dateOf(a[@"date"]) ? [EKAlarm alarmWithAbsoluteDate:a[@"date"]] : [EKAlarm alarmWithRelativeOffset:numberOf(a[@"offset"])];
+        one.structuredLocation = [EKStructuredLocation _apxOf:a[@"place"]];
+        one.proximity = (EKAlarmProximity)numberOf(a[@"proximity"]);
+        [alarms addObject:one];
+      }
   _alarms = alarms.count ? alarms : nil;
   EKRecurrenceRule *rule = [EKRecurrenceRule _apxOf:r[@"rule"]];
   _recurrenceRules = rule ? @[ rule ] : nil;
@@ -234,6 +244,14 @@ static void left(NSDictionary *whole, NSDate *from, NSDate *to, BOOL (^each)(NSD
 - (BOOL)isEqual:(id)o { return [super isEqual:o] && [o isKindOfClass:[EKEvent class]] && (((EKEvent *)o)->_at == _at || [((EKEvent *)o)->_at isEqual:_at]); }
 - (NSUInteger)hash { return super.hash; }
 - (EKEventStatus)status { return EKEventStatusNone; }
+- (void)setStructuredLocation:(EKStructuredLocation *)place {
+  _structuredLocation = [place copy];
+  super.location = place.title;
+}
+- (void)setLocation:(NSString *)location {  // another text is another place
+  if (![location isEqual:_structuredLocation.title]) _structuredLocation = nil;
+  super.location = location;
+}
 - (NSComparisonResult)compareStartDateWithEvent:(EKEvent *)other { return [_startDate compare:other.startDate]; }
 - (NSDictionary *)_apxRecord {
   NSMutableDictionary *r = [[super _apxRecord] mutableCopy];
@@ -244,6 +262,7 @@ static void left(NSDictionary *whole, NSDate *from, NSDate *to, BOOL (^each)(NSD
   r[@"except"] = _kept[@"except"];
   r[@"allDay"] = @(_allDay);
   r[@"availability"] = @(_availability);
+  r[@"place"] = _structuredLocation._apxRecord;
   return r;
 }
 - (void)_apxTake:(NSDictionary *)r {
@@ -254,6 +273,7 @@ static void left(NSDictionary *whole, NSDate *from, NSDate *to, BOOL (^each)(NSD
   _series = textOf(r[@"series"]);
   _allDay = numberOf(r[@"allDay"]) != 0;
   _availability = (EKEventAvailability)numberOf(r[@"availability"]);
+  _structuredLocation = [EKStructuredLocation _apxOf:r[@"place"]];
 }
 @end
 static const struct { NSCalendarUnit unit; __unsafe_unretained NSString *name; } kUnits[] = {
