@@ -89,10 +89,9 @@ void ApxSKLight(CGContextRef c, CGRect area, SKNode *node, uint32_t lit, uint32_
   uint8_t *out = CGBitmapContextGetData(c);
   int w = (int)CGBitmapContextGetWidth(c), h = (int)CGBitmapContextGetHeight(c);
   size_t row = CGBitmapContextGetBytesPerRow(c);
-  CGFloat scale = w / area.size.width;
   CGT t = ApxSKToScene(node);
-  if (!out) return;
-  CGImageRef picture = normals ? ApxSKPicture(area, &scale, normals) : NULL;
+  if (!out || w < 1 || h < 1 || !(area.size.width > 0) || !(area.size.height > 0)) return;
+  CGImageRef picture = normals ? ApxSKPictureOf(area, w, h, normals) : NULL;
   ApxSKPixels *map = picture ? [ApxSKPixels of:picture] : nil;
   CGImageRelease(picture);
   if (map && (map->_w != w || map->_h != h)) map = nil;
@@ -103,7 +102,7 @@ void ApxSKLight(CGContextRef c, CGRect area, SKNode *node, uint32_t lit, uint32_
     CGMutablePathRef all = CGPathCreateMutable();
     CGT back = CGAffineTransformInvert(t);
     for (NSArray *f in now.fallen) if ([f[0] intValue] == i) CGPathAddPath(all, &back, ((UIBezierPath *)f[1]).CGPath);
-    CGImageRef dark = CGPathIsEmpty(all) ? NULL : ApxSKPicture(area, &scale, ^(CGContextRef d) { CGContextAddPath(d, all), CGContextFillPath(d); });
+    CGImageRef dark = CGPathIsEmpty(all) ? NULL : ApxSKPictureOf(area, w, h, ^(CGContextRef d) { CGContextAddPath(d, all), CGContextFillPath(d); });
     CGPathRelease(all);
     if (dark) shade[i] = [ApxSKPixels of:dark];
     CGImageRelease(dark);

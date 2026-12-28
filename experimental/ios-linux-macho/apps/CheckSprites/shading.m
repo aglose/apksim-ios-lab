@@ -335,10 +335,56 @@ static void metal(void) {
   free(p);
 }
 
+// What once went wrong: sizes that are no whole points, names that are told again, and shaders that become right later.
+static void odd(void) {
+  // a normal map on a picture whose sides are rounded differently: it faces away from the light
+  SKScene *scene = [SKScene sceneWithSize:CGSizeMake(100, 100)];
+  SKSpriteNode *floor = block(UIColor.whiteColor, 50, 50, 25.1, 50);
+  SKLightNode *light = [SKLightNode node];
+  scene.backgroundColor = UIColor.clearColor, light.position = CGPointMake(20, 50);
+  floor.lightingBitMask = 1;
+  [scene addChild:floor], [scene addChild:light];
+  UIImage *i = shot(scene, "even");
+  double before = part(dot(i, 50, 50), 0);
+  SKMutableTexture *away = [SKMutableTexture mutableTextureWithSize:CGSizeMake(4, 4)];
+  [away modifyPixelDataWithBlock:^(void *data, size_t length) { for (size_t k = 0; k + 3 < length; k += 4) memcpy((char *)data + k, (uint8_t[]){255, 128, 128, 255}, 4); }];
+  floor.normalTexture = away;
+  i = shot(scene, "turned away");
+  CHECK(before > .2 && part(dot(i, 50, 50), 0) < before / 4);
+  // a shader whose uniform comes later, and lists of names of which some are the app's
+  SKNode *root = [SKNode node];
+  SKSpriteNode *s = block(UIColor.whiteColor, 50, 50, 80, 80);
+  [root addChild:s];
+  SKShader *late = [SKShader shaderWithSource:@"void main() { gl_FragColor = vec4(u_late, 0.0, 0.0, 1.0); }"];
+  s.shader = late;
+  shot(root, "too early");
+  [late addUniform:[SKUniform uniformWithName:@"u_late" float:1]];
+  CHECK(alike(dot(shot(root, "late"), 50, 50), UIColor.redColor));
+  s.shader = [SKShader shaderWithSource:@"/*/ gl_FragColor = nothing; */ uniform float u_a, u_b; float own, u_c;\nvoid main() { own = 1.0; gl_FragColor = vec4(u_a, u_b, u_c, own); }"
+                               uniforms:@[[SKUniform uniformWithName:@"u_a" float:1], [SKUniform uniformWithName:@"u_b" float:.5], [SKUniform uniformWithName:@"u_c" float:.25]]];
+  CHECK(alike(dot(shot(root, "lists"), 50, 50), rgb(1, .5, .25)));
+  s.shader = [SKShader shaderWithSource:@"void main() { gl_FragColor = vec4(samplerSize(u_texture), 0.0, 1.0); }"];  // of another language: an error, no crash
+  shot(root, "foreign");
+  // two times nothing for a pixel is not a shader that takes too long
+  s.shader = [SKShader shaderWithSource:@"void none() { if (v_tex_coord.x < 0.5) discard; }\nvoid main() { none(); gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); if (v_tex_coord.x > 0.5) { } else { discard; } }"];
+  for (int k = 0; k < 3; k++) i = shot(root, "nothing twice");
+  CHECK(alike(dot(i, 70, 50), UIColor.greenColor) && alike(dot(i, 30, 50), UIColor.clearColor));
+  // archives of nodes with a warp and with a scene
+  s.shader = nil, s.warpGeometry = [SKWarpGeometryGrid gridWithColumns:1 rows:1];
+  SK3DNode *space = [SK3DNode nodeWithViewportSize:CGSizeMake(20, 20)];
+  space.scnScene = [SCNScene scene];
+  NSError *e = nil;
+  for (SKNode *n in @[s, space]) {
+    SKNode *kept = [NSKeyedUnarchiver unarchivedObjectOfClass:n.class fromData:[NSKeyedArchiver archivedDataWithRootObject:n requiringSecureCoding:YES error:&e] error:&e];
+    if (!kept) NSLog(@"%@", e);
+    CHECK(n == s ? ((SKSpriteNode *)kept).warpGeometry != nil : ((SK3DNode *)kept).scnScene != nil);
+  }
+}
 void shading(void) {
   shaders();
   lights();
   warps();
   space();
   metal();
+  odd();
 }

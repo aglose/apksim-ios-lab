@@ -13,6 +13,7 @@ double ApxSKRandom(void);        // from 0 to 1
 UIColor *ApxSKMix(UIColor *a, UIColor *b, double t);
 // A picture of `area`, y going up, `scale` pixels per unit. NULL for one without size; no side has more than 4096 pixels.
 CGImageRef ApxSKPicture(CGRect area, CGFloat *scale, void (^draw)(CGContextRef c)) CF_RETURNS_RETAINED;
+CGImageRef ApxSKPictureOf(CGRect area, size_t w, size_t h, void (^draw)(CGContextRef c)) CF_RETURNS_RETAINED;  // of so many pixels
 // The children of a node, and what is below them, in the order of their z. `t`: from the node to the context. Returns how many were drawn.
 int ApxSKDrawChildren(SKNode *node, CGContextRef c, CGFloat alpha);
 int ApxSKDrawNodes(NSArray<SKNode *> *nodes, CGContextRef c, CGFloat alpha);

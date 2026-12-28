@@ -76,8 +76,8 @@ void saved(UIImage *image, NSString *name) {
   stage = [[SCNView alloc] initWithFrame:CGRectMake(20, 100, 200, 200)];
   [top.view addSubview:stage];
   [NSTimer scheduledTimerWithTimeInterval:.1 repeats:NO block:^(NSTimer *t) {  // no block of the main queue: checks run the loop
-    void (*all[])(void) = {shapes, looks, moves, bodies, files, views};
-    for (int i = 0; i < 6; i++) {
+    void (*all[])(void) = {shapes, looks, moves, bodies, files, views, odd};
+    for (int i = 0; i < 7; i++) {
       NSDate *from = NSDate.date;
       @autoreleasepool { all[i](); }
       NSLog(@"part %d took %.1f s", i, -from.timeIntervalSinceNow);

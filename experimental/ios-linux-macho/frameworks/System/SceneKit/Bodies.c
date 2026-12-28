@@ -185,8 +185,10 @@ static int side(const Shape *s, D3 way, D3 *out) {
       break;
     }
     case APX_HULL: {
-      double most = -INFINITY, size = 0;
-      for (int i = 0; i < o->count; i++) most = fmax(most, simd_dot(o->points[i], d)), size = fmax(size, simd_length(o->points[i]));
+      double most = -INFINITY;
+      D3 low = {INFINITY, INFINITY, INFINITY}, high = -low;
+      for (int i = 0; i < o->count; i++) most = fmax(most, simd_dot(o->points[i], d)), low = simd_min(low, o->points[i]), high = simd_max(high, o->points[i]);
+      double size = simd_length(high - low) / 2;  // wherever its points are
       D3 found[64], middle = {0, 0, 0}, u = unit(simd_cross(d, fabs(d.x) < 0.9 ? (D3){1, 0, 0} : (D3){0, 1, 0}), (D3){1, 0, 0}), v = simd_cross(d, u);
       int many = 0;
       for (int i = 0; i < o->count && many < 64; i++) if (simd_dot(o->points[i], d) > most - 0.03 * size) found[many++] = o->points[i];
@@ -338,7 +340,7 @@ int apx_touch(const ApxSolid *a, const ApxPose *pa, const ApxSolid *b, const Apx
   ApxPose back = {simd_transpose(sb.pose.turn), simd_mul(simd_transpose(sb.pose.turn), -sb.pose.at)}, in = apx_pose(&back, pa);
   apx_solid_box(a, &in, &low, &high);
   low -= near, high += near;
-  D3 center = apx_in(&sb.pose, sa.pose.at);
+  D3 center = (low + high) / 2;  // its place may be at its edge, or outside of it
   int n = 0;
   sb.single = 1;
   for (int i = 0; i < b->triangles && n < room; i++) {

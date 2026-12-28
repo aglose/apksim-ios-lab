@@ -54,7 +54,8 @@ APX_SCENE_RENDERER
 }
 // The picture is made here and copied into the texture when the commands run. UNDOCUMENTED: a texture that is loaded instead of cleared keeps what the scene leaves free only if the scene covers nothing of it.
 - (void)renderWithViewport:(CGRect)viewport commandBuffer:(id<MTLCommandBuffer>)buffer passDescriptor:(MTLRenderPassDescriptor *)pass {
-  id<MTLTexture> to = pass.colorAttachments[0].texture;
+  id<MTLTexture> into = pass.colorAttachments[0].texture, to = pass.colorAttachments[0].resolveTexture ?: into;
+  if (to.sampleCount > 1) return apx_gap("SceneKit: a renderer draws into a texture of many samples only if another one resolves it");
   int w = viewport.size.width, h = viewport.size.height, x = viewport.origin.x, y = viewport.origin.y;
   if (!to || !buffer || w < 1 || h < 1 || x < 0 || y < 0 || (NSUInteger)(x + w) > to.width || (NSUInteger)(y + h) > to.height) return;
   BOOL bgra = to.pixelFormat == MTLPixelFormatBGRA8Unorm || to.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
@@ -68,7 +69,7 @@ APX_SCENE_RENDERER
   if (pass.colorAttachments[0].loadAction == MTLLoadActionClear) _r->_background = [UIColor colorWithRed:clear.red green:clear.green blue:clear.blue alpha:clear.alpha];
   id<SCNSceneRendererDelegate> d = _r->_delegate;
   if (_r->_scene && [d respondsToSelector:@selector(renderer:willRenderScene:atTime:)]) [d renderer:self willRenderScene:_r->_scene atTime:_time];
-  BOOL drawn = p && [_r draw:viewport.size scale:1 samples:to.sampleCount > 1 ? 4 : 1 into:p row:row];
+  BOOL drawn = p && [_r draw:viewport.size scale:1 samples:(int)MAX(1, MIN(16, into.sampleCount)) into:p row:row];
   if (_r->_scene && [d respondsToSelector:@selector(renderer:didRenderScene:atTime:)]) [d renderer:self didRenderScene:_r->_scene atTime:_time];
   _r->_background = before;
   if (drawn) {

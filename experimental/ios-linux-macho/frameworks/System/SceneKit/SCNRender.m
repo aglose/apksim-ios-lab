@@ -19,7 +19,7 @@ ApxBox ApxSCNBoxOf(SCNNode *root) {
     SCNNode *n = left.lastObject;
     [left removeLastObject];
     if (n._apxHiddenNow) continue;
-    [left addObjectsFromArray:n->_apxBelow];
+    [left addObjectsFromArray:n._apxChildren];
     ApxBox own = n.geometry ? n.geometry._apxBox : ApxNoBox;
     if (apx_has_box(own)) box = apx_join(box, ApxSCNMoved(own, n._apxWorldNow));
   }
@@ -89,9 +89,11 @@ static SCNNode *firstWith(SCNNode *root, BOOL (^test)(SCNNode *)) {
   if (n) return n;
   if (!_ownCamera) {
     ApxBox box = ApxSCNBoxOf(_scene.rootNode);
-    SCNNode *own = [SCNNode node];
-    own.camera = [SCNCamera camera];
-    [self look:own at:box];
+    __block SCNNode *own;
+    ApxSCNQuietly(^{
+      own = [SCNNode node], own.camera = [SCNCamera camera];
+      [self look:own at:box];
+    });
     if (!apx_has_box(box)) return own;  // looks again when there is something
     _ownCamera = own;
   }
@@ -102,11 +104,11 @@ static M4 viewOf(SCNNode *eye) {  // a camera has no size
   return simd_inverse(ApxSCNCompose(p.position, p.turn, (V3){1, 1, 1}));
 }
 - (M4)projectionOf:(SCNNode *)eye size:(CGSize)size {
-  SCNCamera *c = eye.camera;
-  if (!c) {
+  __block SCNCamera *c = eye.camera;
+  if (!c) ApxSCNQuietly(^{
     c = [SCNCamera camera];
     if ([eye.light.type isEqual:SCNLightTypeSpot]) c.fieldOfView = MAX(1, eye.light.spotInnerAngle), c.zNear = eye.light.zNear, c.zFar = eye.light.zFar;
-  }
+  });
   if (!c.automaticallyAdjustsZRange) return [c _apxProjection:size];
   ApxBox box = ApxSCNBoxOf(_scene.rootNode);
   double near = c.zNear, far = c.zFar;
@@ -115,8 +117,8 @@ static M4 viewOf(SCNNode *eye) {  // a camera has no size
     far = MAX(1e-3, -box.low.z * 1.01), near = MAX(far / 10000, -box.high.z * 0.99);
     if (c.usesOrthographicProjection) near = -box.high.z - 1e-3;
   }
-  SCNCamera *own = [c copy];
-  own.zNear = near, own.zFar = MAX(far, near + 1e-3);
+  __block SCNCamera *own;
+  ApxSCNQuietly(^{ own = [c copy], own.zNear = near, own.zFar = MAX(far, near + 1e-3); });
   return [own _apxProjection:size];
 }
 - (M4)view { return viewOf(self.eye); }
@@ -238,7 +240,7 @@ static BOOL inside(ApxBox b, M4 m) {  // NO: all of it is beyond one side of wha
       for (SCNParticleSystem *p in n.particleSystems) {
         [p _apxStep:dt node:n at:at world:scene.physicsWorld];
         if (p._apxLives) moves = YES;
-        else if (!p.loops) [n removeParticleSystem:p], [scene removeParticleSystem:p];
+        else if (!p.loops) [scene removeParticleSystem:p], [n removeParticleSystem:p];  // the scene looks for it at its nodes
       }
     }
   }
@@ -307,7 +309,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     a.opacity *= n._apxOpacityNow;
     if (a.opacity <= 0.001f) continue;
     a.world = simd_mul(a.world, n._apxLocalNow);
-    for (SCNNode *c in n->_apxBelow) {
+    for (SCNNode *c in n._apxChildren) {
       Above *b = more(above, sizeof *b);
       if (!b) return;
       *b = a, [nodes addObject:c];
@@ -394,7 +396,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     SCNNode *n = left.lastObject;
     [left removeLastObject];
     if (n._apxHiddenNow) continue;
-    [left addObjectsFromArray:n->_apxBelow];
+    [left addObjectsFromArray:n._apxChildren];
     SCNLight *light = n.light;
     if (!light || [light.type isEqual:SCNLightTypeProbe]) continue;
     V3 color = [light _apxLinear];

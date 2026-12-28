@@ -108,6 +108,8 @@ static int outermost(const ApxMesh *m, V3 scale, D3 *out) {
 
 @implementation SCNPhysicsShape {
   id _source;
+  __weak SCNNode *_near;  // the source, if a body that belongs to it has the shape: the node holds the body then
+  BOOL _decoded;          // the node it was made of may not be complete yet
   ApxSCNSolids *_solids;
 }
 static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray *transforms) {
@@ -119,11 +121,25 @@ static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray
 + (instancetype)shapeWithGeometry:(SCNGeometry *)g options:(NSDictionary *)options { return g ? shape(self, g, options, nil) : nil; }
 + (instancetype)shapeWithNode:(SCNNode *)node options:(NSDictionary *)options { return node ? shape(self, node, options, nil) : nil; }
 + (instancetype)shapeWithShapes:(NSArray<SCNPhysicsShape *> *)shapes transforms:(NSArray<NSValue *> *)transforms { return shapes ? shape(self, [shapes copy], nil, transforms) : nil; }
-- (id)sourceObject { return _source; }
-- (id)copyWithZone:(NSZone *)zone { return shape(self.class, _source, _options, _transforms); }
+- (id)sourceObject { return _source ?: _near; }
+- (id)copyWithZone:(NSZone *)zone {
+  SCNPhysicsShape *s = shape(self.class, self.sourceObject, _options, _transforms);
+  s->_solids = _solids;
+  return s;
+}
+- (void)_apxAt:(SCNNode *)node { [self _apxAt:node depth:0]; }
+- (void)_apxAt:(SCNNode *)node depth:(int)depth {
+  if ([_source isKindOfClass:NSArray.class] && depth < 16) for (SCNPhysicsShape *s in _source) if ([s isKindOfClass:SCNPhysicsShape.class]) [s _apxAt:node depth:depth + 1];
+  for (SCNNode *n = node; n; n = n->_apxAbove) {
+    if (n != _source) continue;
+    if (!_decoded) [self _apxSolids];
+    _near = n, _source = nil;
+    return;
+  }
+}
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)c {
-  [c encodeObject:_source forKey:@"source"], [c encodeObject:_options forKey:@"options"];
+  [c encodeObject:self.sourceObject forKey:@"source"], [c encodeObject:_options forKey:@"options"];
   NSMutableArray *a = [NSMutableArray new];  // of the numbers of each matrix
   for (NSValue *v in _transforms) { SCNMatrix4 m = v.SCNMatrix4Value; [a addObject:[NSData dataWithBytes:&m length:sizeof m]]; }
   if (_transforms) [c encodeObject:a forKey:@"transforms"];
@@ -132,7 +148,7 @@ static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if (!(self = [super init])) return nil;
-  _source = [c decodeObjectOfClasses:ApxSCNClasses() forKey:@"source"];
+  _source = [c decodeObjectOfClasses:ApxSCNClasses() forKey:@"source"], _decoded = YES;
   NSMutableDictionary *options = [[c decodeObjectOfClasses:ApxSCNClasses() forKey:@"options"] mutableCopy];
   NSData *scale = [c decodeObjectOfClasses:ApxSCNClasses() forKey:@"scale"];
   if ([scale isKindOfClass:NSData.class] && scale.length == sizeof(SCNVector3)) options[SCNPhysicsShapeScaleKey] = [NSValue valueWithSCNVector3:*(const SCNVector3 *)scale.bytes];
@@ -148,13 +164,14 @@ static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray
 }
 - (ApxSCNSolids *)_apxSolids:(int)depth {
   if (_solids) return _solids;
+  id source = self.sourceObject;
   NSValue *scaled = _options[SCNPhysicsShapeScaleKey];
   V3 scale = [scaled isKindOfClass:NSValue.class] && !strcmp(scaled.objCType, @encode(SCNVector3)) ? V3From(scaled.SCNVector3Value) : (V3){1, 1, 1};
   NSString *type = _options[SCNPhysicsShapeTypeKey];
-  if ([_source isKindOfClass:SCNGeometry.class]) return _solids = [ApxSCNSolids of:_source scale:scale type:type];
+  if ([source isKindOfClass:SCNGeometry.class]) return _solids = [ApxSCNSolids of:source scale:scale type:type];
   ApxSCNSolids *all = [ApxSCNSolids new];
-  if ([_source isKindOfClass:SCNNode.class]) {
-    SCNNode *top = _source;
+  if ([source isKindOfClass:SCNNode.class]) {
+    SCNNode *top = source;
     NSNumber *keeps = _options[SCNPhysicsShapeKeepAsCompoundKey];
     M4 in = top._apxWorld;
     in = fabsf(simd_determinant(in)) > 0 ? simd_inverse(in) : matrix_identity_float4x4;
@@ -175,9 +192,9 @@ static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray
       ApxSolid s = {.kind = APX_BRICK, .pose = {matrix_identity_double3x3, d3f((box.low + box.high) / 2)}, .half = simd_max(d3f(box.high - box.low) / 2, (D3){1e-3, 1e-3, 1e-3})};
       [all add:s];
     }
-  } else if ([_source isKindOfClass:NSArray.class] && depth < 16) {
+  } else if ([source isKindOfClass:NSArray.class] && depth < 16) {
     NSUInteger i = 0;
-    for (SCNPhysicsShape *s in _source) {
+    for (SCNPhysicsShape *s in source) {
       M4 m = i < _transforms.count ? M4From(_transforms[i].SCNMatrix4Value) : matrix_identity_float4x4;
       i++;
       if ([s isKindOfClass:SCNPhysicsShape.class]) [all add:[s _apxSolids:depth + 1] at:m];
@@ -250,8 +267,7 @@ static double noise(D3 p, double t, int which) {
   }
   return sum;
 }
-- (BOOL)_apxReaches:(V3)p {
-  SCNNode *n = self._apxNode;
+- (BOOL)_apxReaches:(V3)p of:(SCNNode *)n {
   if (!_active || !n) return NO;
   M4 m = n._apxWorldNow;
   if (!(fabsf(simd_determinant(m)) > 0)) return NO;
@@ -260,8 +276,8 @@ static double noise(D3 p, double t, int which) {
   BOOL inside = _usesEllipsoidalExtent ? simd_length(of) <= 1 : of.x <= 1 && of.y <= 1 && of.z <= 1;
   return inside == (_scope == SCNPhysicsFieldScopeInsideExtent);
 }
-- (V3)_apxForceAt:(V3)p velocity:(V3)v mass:(double)mass charge:(double)charge time:(double)time {
-  M4 m = self._apxNode._apxWorldNow;
+- (V3)_apxForceAt:(V3)p of:(SCNNode *)n velocity:(V3)v mass:(double)mass charge:(double)charge time:(double)time {
+  M4 m = n._apxWorldNow;
   if (__apxKind == ApxCustom) {  // in the coordinates of the node
     if (!__apxForce) return (V3){0, 0, 0};
     M4 in = simd_inverse(m);

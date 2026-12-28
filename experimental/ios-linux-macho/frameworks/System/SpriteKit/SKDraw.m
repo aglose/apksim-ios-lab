@@ -26,7 +26,9 @@ CGImageRef ApxSKPicture(CGRect area, CGFloat *scale, void (^draw)(CGContextRef))
   double most = MAX(area.size.width, area.size.height);
   if (CGRectIsNull(area) || CGRectIsInfinite(area) || !(area.size.width > 0) || !(area.size.height > 0) || !(*scale > 0) || !isfinite(most)) return NULL;
   *scale = MIN(*scale, 4096 / most);
-  size_t w = MAX(1, ceil(area.size.width * *scale - 1e-6)), h = MAX(1, ceil(area.size.height * *scale - 1e-6));
+  return ApxSKPictureOf(area, MAX(1, ceil(area.size.width * *scale - 1e-6)), MAX(1, ceil(area.size.height * *scale - 1e-6)), draw);
+}
+CGImageRef ApxSKPictureOf(CGRect area, size_t w, size_t h, void (^draw)(CGContextRef)) {
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
   CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, rgb, kCGImageAlphaPremultipliedLast);
   CGColorSpaceRelease(rgb);

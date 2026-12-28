@@ -36,6 +36,7 @@ typedef struct {  // the place of a node, with the angles as they were given las
   NSMutableArray<SCNAudioPlayer *> *_players;
   SCNNode *_presentation;
   __weak SCNNode *_owner;  // of one that shows how another is seen
+  BOOL _shows;             // it is such a one
   ApxBox _box;
   BOOL _hasBox;
 }
@@ -142,29 +143,32 @@ static M4 made(ApxState *s) {
 - (simd_float4x4)simdPivot { return _s.pivot; }
 - (void)setSimdPivot:(simd_float4x4)m { self.pivot = M4To(m); }
 
+- (SCNNode *)_apxOver { SCNNode *o = _owner; return o ? o->_apxAbove : _apxAbove; }
 - (M4)_apxWorld {
   M4 m = _apxLocal;
-  for (SCNNode *n = _owner ? _owner->_apxAbove : _apxAbove; n; n = n->_apxAbove) m = simd_mul(_owner ? n._apxLocalNow : n->_apxLocal, m);
+  for (SCNNode *n = self._apxOver; n; n = n->_apxAbove) m = simd_mul(_shows ? n._apxLocalNow : n->_apxLocal, m);
   return m;
 }
 - (M4)_apxLocalNow { return _apxMoved ? _apxShown : _apxLocal; }
 - (M4)_apxWorldNow {
   M4 m = self._apxLocalNow;
-  for (SCNNode *n = _apxAbove; n; n = n->_apxAbove) m = simd_mul(n._apxLocalNow, m);
+  for (SCNNode *n = self._apxOver; n; n = n->_apxAbove) m = simd_mul(n._apxLocalNow, m);
   return m;
 }
 - (double)_apxOpacityNow { return _apxOpacity >= 0 ? _apxOpacity : _opacity; }
 - (BOOL)_apxHiddenNow { return _apxHide >= 0 ? _apxHide : _hidden; }
 - (void)_apxShow:(M4)local { _apxShown = local, _apxMoved = YES; }
 - (void)_apxShowWorld:(M4)world {
-  M4 above = _apxAbove ? _apxAbove._apxWorldNow : matrix_identity_float4x4;
+  SCNNode *over = self._apxOver;
+  M4 above = over ? over._apxWorldNow : matrix_identity_float4x4;
   if (fabsf(simd_determinant(above)) > 0) [self _apxShow:simd_mul(simd_inverse(above), world)];
 }
 - (void)_apxSettle { _apxMoved = NO, _apxOpacity = -1, _apxHide = -1; }
 - (SCNMatrix4)worldTransform { return M4To(self._apxWorld); }
 - (simd_float4x4)simdWorldTransform { return self._apxWorld; }
 - (M4)_apxOut:(M4)world {  // a place in the scene, in the parent's coordinates
-  M4 above = _apxAbove ? _apxAbove._apxWorld : matrix_identity_float4x4;
+  SCNNode *over = self._apxOver;
+  M4 above = !over ? matrix_identity_float4x4 : _shows ? over._apxWorldNow : over._apxWorld;
   return fabsf(simd_determinant(above)) > 0 ? simd_mul(simd_inverse(above), world) : world;
 }
 - (void)setWorldTransform:(SCNMatrix4)m { self.transform = M4To([self _apxOut:M4From(m)]); }
@@ -180,10 +184,13 @@ static M4 made(ApxState *s) {
 - (void)setWorldPosition:(SCNVector3)p { self.simdWorldPosition = V3From(p); }
 - (simd_quatf)simdWorldOrientation {
   simd_quatf q = _s.turn;
-  for (SCNNode *n = _apxAbove; n; n = n->_apxAbove) q = simd_mul(n->_s.turn, q);
+  for (SCNNode *n = self._apxOver; n; n = n->_apxAbove) q = simd_mul(_shows ? n.presentationNode->_s.turn : n->_s.turn, q);
   return simd_normalize(q);
 }
-- (void)setSimdWorldOrientation:(simd_quatf)q { self.simdOrientation = _apxAbove ? simd_mul(simd_inverse(_apxAbove.simdWorldOrientation), q) : q; }
+- (void)setSimdWorldOrientation:(simd_quatf)q {
+  SCNNode *over = self._apxOver;
+  self.simdOrientation = over ? simd_mul(simd_inverse(_shows ? over.presentationNode.simdWorldOrientation : over.simdWorldOrientation), q) : q;
+}
 - (SCNQuaternion)worldOrientation { return SCNVector4FromFloat4(self.simdWorldOrientation.vector); }
 - (void)setWorldOrientation:(SCNQuaternion)q { self.simdWorldOrientation = simd_quaternion(SCNVector4ToFloat4(q)); }
 + (SCNVector3)localRight { return (SCNVector3){1, 0, 0}; }
@@ -240,7 +247,7 @@ APX_SHOWN(NSUInteger, categoryBitMask, setCategoryBitMask)
 APX_SHOWN(NSInteger, renderingOrder, setRenderingOrder)
 APX_SHOWN(BOOL, castsShadow, setCastsShadow)
 APX_SHOWN(BOOL, paused, setPaused)
-- (void)setPhysicsField:(SCNPhysicsField *)f { ApxSCNChanged(), _physicsField = f, f._apxNode = self; }
+- (void)setPhysicsField:(SCNPhysicsField *)f { ApxSCNChanged(), _physicsField = f; }
 - (void)setConstraints:(NSArray<SCNConstraint *> *)v {
   ApxSCNChanged();
   @synchronized(self) { _constraints = [v copy]; }
@@ -264,9 +271,12 @@ APX_SHOWN(BOOL, paused, setPaused)
 
 // ---- The tree ----
 - (SCNNode *)parentNode { return _apxAbove; }
-- (NSArray<SCNNode *> *)childNodes { return _owner ? @[] : [_apxBelow copy]; }
+- (NSArray<SCNNode *> *)childNodes { return self._apxChildren; }
+- (NSArray<SCNNode *> *)_apxChildren {
+  APX_LOCKED { return [_apxBelow copy]; }
+}
 - (SCNNode *)_apxTop {
-  SCNNode *n = self;
+  SCNNode *n = _owner ?: self;
   while (n->_apxAbove) n = n->_apxAbove;
   return n;
 }
@@ -275,35 +285,42 @@ APX_SHOWN(BOOL, paused, setPaused)
   for (SCNNode *n = self; n; n = n->_apxAbove)
     if (n == child) [NSException raise:NSInvalidArgumentException format:@"-[SCNNode insertChildNode:atIndex:]: a node cannot be below itself"];
   ApxSCNChanged();
-  if (child->_apxAbove == self) [_apxBelow removeObjectIdenticalTo:child];
-  else [child removeFromParentNode];
-  [_apxBelow insertObject:child atIndex:MIN(index, _apxBelow.count)];
-  child->_apxAbove = self;
+  APX_LOCKED {
+    if (child->_apxAbove == self) [_apxBelow removeObjectIdenticalTo:child];
+    else [child removeFromParentNode];
+    [_apxBelow insertObject:child atIndex:MIN(index, _apxBelow.count)];
+    child->_apxAbove = self;
+  }
 }
 - (void)addChildNode:(SCNNode *)child { [self insertChildNode:child atIndex:NSUIntegerMax]; }
 - (void)removeFromParentNode {
-  SCNNode *above = _apxAbove;
-  if (!above) return;
-  ApxSCNChanged();
-  _apxAbove = nil;
-  [above->_apxBelow removeObjectIdenticalTo:self];  // may be the last that holds it
+  __attribute__((objc_precise_lifetime)) SCNNode *me = self;  // the parent may be the last that holds it
+  APX_LOCKED {
+    SCNNode *above = me->_apxAbove;
+    if (!above) return;
+    ApxSCNChanged();
+    me->_apxAbove = nil;
+    [above->_apxBelow removeObjectIdenticalTo:me];
+  }
 }
 - (void)replaceChildNode:(SCNNode *)old with:(SCNNode *)new {
-  NSUInteger i = old ? [_apxBelow indexOfObjectIdenticalTo:old] : NSNotFound;
-  if (i == NSNotFound || !new || old == new) return;
-  [self insertChildNode:new atIndex:i];
-  [old removeFromParentNode];
+  APX_LOCKED {
+    NSUInteger i = old ? [_apxBelow indexOfObjectIdenticalTo:old] : NSNotFound;
+    if (i == NSNotFound || !new || old == new) return;
+    [self insertChildNode:new atIndex:i];
+    [old removeFromParentNode];
+  }
 }
 // Every node below, a node before its children, without recursion: a tree may be deep.
 static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BOOL *stop)) {
   NSMutableArray<SCNNode *> *left = [NSMutableArray new];
   if (own) [left addObject:top];
-  else [left addObjectsFromArray:top->_apxBelow.reverseObjectEnumerator.allObjects];
+  else [left addObjectsFromArray:top._apxChildren.reverseObjectEnumerator.allObjects];
   BOOL stop = NO;
   while (left.count && !stop) {
     SCNNode *n = left.lastObject;
     [left removeLastObject];
-    if (deep || own) [left addObjectsFromArray:n->_apxBelow.reverseObjectEnumerator.allObjects];
+    if (deep || own) [left addObjectsFromArray:n._apxChildren.reverseObjectEnumerator.allObjects];
     block(n, &stop);
   }
 }
@@ -322,7 +339,7 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
 
 // ---- Copies ----
 + (NSArray *)_apxKeys {
-  return @[@"transform", @"position", @"scale", @"orientation", @"opacity", @"hidden", @"name", @"light", @"camera", @"geometry", @"morpher", @"skinner", @"categoryBitMask", @"constraints", @"paused",
+  return @[@"pivot", @"position", @"scale", @"orientation", @"opacity", @"hidden", @"name", @"light", @"camera", @"geometry", @"morpher", @"skinner", @"categoryBitMask", @"constraints", @"paused",
            @"renderingOrder", @"castsShadow", @"movabilityHint", @"focusBehavior", @"physicsBody", @"physicsField"];
 }
 + (BOOL)supportsSecureCoding { return YES; }
@@ -342,7 +359,7 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
   while (left.count) {
     SCNNode *from = left.lastObject[0], *to = left.lastObject[1];
     [left removeLastObject];
-    for (SCNNode *c in from->_apxBelow) {
+    for (SCNNode *c in from._apxChildren) {
       SCNNode *n = [c copy];
       [to addChildNode:n], [left addObject:@[c, n]];
     }
@@ -352,6 +369,11 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
 - (instancetype)initWithCoder:(NSCoder *)coder {
   if ((self = [self init])) {
     ApxSCNDecode(self, coder);
+    NSData *whole = [coder containsValueForKey:@"whole"] ? [coder decodeObjectOfClass:NSData.class forKey:@"whole"] : nil;
+    if (whole.length == sizeof(SCNMatrix4)) {  // a transform that place, turn and scale do not make up
+      SCNMatrix4 m;
+      memcpy(&m, whole.bytes, sizeof m), self.transform = m;
+    }
     NSArray *below = coder.requiresSecureCoding ? [coder decodeObjectOfClasses:ApxSCNClasses() forKey:@"children"] : [coder decodeObjectForKey:@"children"];
     if ([below isKindOfClass:NSArray.class])
       for (SCNNode *n in below) if ([n isKindOfClass:SCNNode.class] && !n->_apxAbove && n != self) [self addChildNode:n];
@@ -360,7 +382,8 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
   ApxSCNEncode(self, coder);
-  [coder encodeObject:_apxBelow forKey:@"children"];
+  if (_s.whole) { SCNMatrix4 m = M4To(_apxLocal); [coder encodeObject:[NSData dataWithBytes:&m length:sizeof m] forKey:@"whole"]; }
+  [coder encodeObject:self._apxChildren forKey:@"children"];
 }
 - (instancetype)flattenedClone {  // one node with the triangles of all, by material
   NSMutableArray<SCNMaterial *> *materials = [NSMutableArray new];
@@ -371,7 +394,8 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
   M4 back = self._apxWorld;
   back = fabsf(simd_determinant(back)) > 0 ? simd_inverse(back) : matrix_identity_float4x4;
   walk(self, YES, YES, ^(SCNNode *n, BOOL *stop) {
-    ApxSCNMesh *mesh = n.hidden ? nil : [n->_geometry _apxMade];
+    for (SCNNode *a = n; a && a != self; a = a->_apxAbove) if (a->_hidden) return;
+    ApxSCNMesh *mesh = [n->_geometry _apxMade];
     if (!mesh) return;
     M4 m = simd_mul(back, n._apxWorld);
     M3 turn = {{m.columns[0].xyz, m.columns[1].xyz, m.columns[2].xyz}};
@@ -392,6 +416,7 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
       NSUInteger at = [materials indexOfObjectIdenticalTo:material];
       if (at == NSNotFound) at = materials.count, [materials addObject:material], [indexes addObject:[NSMutableData new]];
       for (uint32_t i = 0; i + 2 < part->count; i += 3) {
+        if (part->index[i] >= mesh->m.count || part->index[i + 1] >= mesh->m.count || part->index[i + 2] >= mesh->m.count) continue;
         uint32_t t[3] = {base + part->index[i], base + part->index[i + (mirrored ? 2 : 1)], base + part->index[i + (mirrored ? 1 : 2)]};
         [indexes[at] appendBytes:t length:12];
       }
@@ -415,8 +440,8 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
 
 // ---- What is seen ----
 - (SCNNode *)presentationNode {
-  if (_owner) return self;
-  if (!_presentation) _presentation = [self.class.alloc init], _presentation->_owner = self;
+  if (_shows) return self;
+  if (!_presentation) _presentation = [self.class.alloc init], _presentation->_owner = self, _presentation->_shows = YES;
   SCNNode *p = _presentation;
   // it has what the node has, at the place where it is seen
   p->_geometry = _geometry, p->_light = _light, p->_camera = _camera, p->_morpher = _morpher, p->_skinner = _skinner, p->_name = _name, p->_categoryBitMask = _categoryBitMask;
@@ -456,7 +481,7 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
   if (_hasBox) _box = (ApxBox){V3From(*min), V3From(*max)};
 }
 - (BOOL)getBoundingSphereCenter:(SCNVector3 *)center radius:(CGFloat *)radius {  // around the box; a geometry without children has its own, which is smaller
-  if (_geometry && !_apxBelow.count && !_hasBox) return [_geometry getBoundingSphereCenter:center radius:radius];
+  if (_geometry && !self._apxChildren.count && !_hasBox) return [_geometry getBoundingSphereCenter:center radius:radius];
   ApxBox b = self._apxWhole;
   BOOL some = apx_has_box(b);
   if (center) *center = some ? V3To((b.low + b.high) / 2) : SCNVector3Zero;
@@ -484,66 +509,96 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
 - (void)runAction:(SCNAction *)action forKey:(NSString *)key completionHandler:(void (^)(void))block {
   if (!action) return;
   if (key) [self removeActionForKey:key];
-  if (!_runs) _runs = [NSMutableArray new];
-  [_runs addObject:[ApxSCNRun of:action key:key done:block]];
+  APX_LOCKED {
+    if (!_runs) _runs = [NSMutableArray new];
+    [_runs addObject:[ApxSCNRun of:action key:key done:block]];
+  }
   ApxSCNChanged();
 }
+- (NSArray<ApxSCNRun *> *)_apxRunning { APX_LOCKED { return [_runs copy]; } }
+- (BOOL)_apxTakeAway:(ApxSCNRun *)r {  // NO: it was gone already
+  APX_LOCKED {
+    NSUInteger i = _runs ? [_runs indexOfObjectIdenticalTo:r] : NSNotFound;
+    if (i == NSNotFound) return NO;
+    [_runs removeObjectAtIndex:i];
+    return YES;
+  }
+}
 - (SCNAction *)actionForKey:(NSString *)key {
-  for (ApxSCNRun *r in _runs) if (key && [r.key isEqualToString:key]) return r.action;
+  for (ApxSCNRun *r in self._apxRunning) if (key && [r.key isEqualToString:key]) return r.action;
   return nil;
 }
-- (BOOL)hasActions { return _runs.count > 0; }
+- (BOOL)hasActions { return self._apxRunning.count > 0; }
 - (NSArray<NSString *> *)actionKeys {
   NSMutableArray *a = [NSMutableArray new];
-  for (ApxSCNRun *r in _runs) if (r.key) [a addObject:r.key];
+  for (ApxSCNRun *r in self._apxRunning) if (r.key) [a addObject:r.key];
   return a;
 }
 - (void)removeActionForKey:(NSString *)key {
-  for (ApxSCNRun *r in [_runs copy]) if (key && [r.key isEqualToString:key]) [_runs removeObjectIdenticalTo:r], [r stop:self];
+  for (ApxSCNRun *r in self._apxRunning) if (key && [r.key isEqualToString:key] && [self _apxTakeAway:r]) [r stop:self];
 }
-- (void)removeAllActions {
-  NSArray *all = _runs;
-  _runs = nil;
-  for (ApxSCNRun *r in all) [r stop:self];
+- (void)removeAllActions { for (ApxSCNRun *r in self._apxRunning) if ([self _apxTakeAway:r]) [r stop:self]; }
+- (BOOL)_apxRuns:(ApxSCNRun *)r {
+  NSArray *all = self._apxRunning;
+  return all && [all indexOfObjectIdenticalTo:r] != NSNotFound;
 }
-- (void)_apxAct:(double)dt {
-  if (_paused) return;
-  for (ApxSCNRun *r in [_runs copy]) {
-    if ([_runs indexOfObjectIdenticalTo:r] == NSNotFound || [r go:dt on:self]) continue;
-    [_runs removeObjectIdenticalTo:r];
-    if (r.done) r.done();
+- (void)_apxAct:(double)dt {  // a tree may be deep: no recursion
+  NSMutableArray<SCNNode *> *left = [NSMutableArray arrayWithObject:self];
+  while (left.count) {
+    SCNNode *n = left.lastObject;
+    [left removeLastObject];
+    if (n->_paused) continue;
+    for (ApxSCNRun *r in n._apxRunning) {
+      if (![n _apxRuns:r] || [r go:dt on:n]) continue;  // what ran before it may have taken it away
+      if ([n _apxTakeAway:r] && r.done) r.done();
+    }
+    [left addObjectsFromArray:n._apxChildren.reverseObjectEnumerator.allObjects];
   }
-  for (SCNNode *n in [_apxBelow copy]) [n _apxAct:dt];
 }
 - (BOOL)_apxActs {
-  if (_paused) return NO;
-  if (_runs.count) return YES;
-  for (SCNNode *n in _apxBelow) if ([n _apxActs]) return YES;
+  NSMutableArray<SCNNode *> *left = [NSMutableArray arrayWithObject:self];
+  while (left.count) {
+    SCNNode *n = left.lastObject;
+    [left removeLastObject];
+    if (n->_paused) continue;
+    if (n.hasActions) return YES;
+    [left addObjectsFromArray:n._apxChildren];
+  }
   return NO;
 }
 
 // ---- Particles and sound ----
-- (NSArray<SCNParticleSystem *> *)particleSystems { return _particles.count ? [_particles copy] : nil; }
+- (NSArray<SCNParticleSystem *> *)particleSystems { APX_LOCKED { return _particles.count ? [_particles copy] : nil; } }
 - (void)addParticleSystem:(SCNParticleSystem *)system {
   if (!system) return;
-  if (!_particles) _particles = [NSMutableArray new];
-  [_particles addObject:[system _apxFor:self]];
+  SCNParticleSystem *own = [system _apxFor:self];
+  APX_LOCKED {
+    if (!_particles) _particles = [NSMutableArray new];
+    [_particles addObject:own];
+  }
   ApxSCNChanged();
 }
-- (void)removeParticleSystem:(SCNParticleSystem *)system { [_particles removeObjectIdenticalTo:system], ApxSCNChanged(); }
-- (void)removeAllParticleSystems { [_particles removeAllObjects], ApxSCNChanged(); }
-- (NSArray<SCNAudioPlayer *> *)audioPlayers { return [_players copy] ?: @[]; }
+- (void)removeParticleSystem:(SCNParticleSystem *)system { APX_LOCKED { [_particles removeObjectIdenticalTo:system]; } ApxSCNChanged(); }
+- (void)removeAllParticleSystems { APX_LOCKED { [_particles removeAllObjects]; } ApxSCNChanged(); }
+- (NSArray<SCNAudioPlayer *> *)audioPlayers { APX_LOCKED { return [_players copy] ?: @[]; } }
 - (void)addAudioPlayer:(SCNAudioPlayer *)player {
-  if (!player || [_players containsObject:player]) return;
-  if (!_players) _players = [NSMutableArray new];
-  [_players addObject:player];
+  if (!player) return;
+  APX_LOCKED {
+    if ([_players containsObject:player]) return;
+    if (!_players) _players = [NSMutableArray new];
+    [_players addObject:player];
+  }
   __weak SCNNode *me = self;
   __weak SCNAudioPlayer *it = player;
   [player _apxStart:^{ [me removeAudioPlayer:it]; }];
 }
 - (void)removeAudioPlayer:(SCNAudioPlayer *)player {
-  if (!player || ![_players containsObject:player]) return;
-  [_players removeObject:player], [player _apxStop];
+  if (!player) return;
+  APX_LOCKED {
+    if (![_players containsObject:player]) return;
+    [_players removeObject:player];
+  }
+  [player _apxStop];
 }
 - (void)removeAllAudioPlayers { for (SCNAudioPlayer *p in self.audioPlayers) [self removeAudioPlayer:p]; }
 @end
@@ -556,9 +611,16 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
   return self;
 }
 - (void)load {
-  if (_loaded) return;
+  if (_loaded || !_referenceURL) return;
+  // a file may name itself, or one that names it
+  NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
+  NSArray<NSURL *> *open = thread[@"ApxSCNReferences"] ?: @[];
+  NSURL *place = _referenceURL.URLByStandardizingPath ?: _referenceURL;
+  if (open.count >= 8 || [open containsObject:place]) return NSLog(@"SCNReferenceNode: %@ is being loaded already", place.lastPathComponent), (void)0;
   NSError *error = nil;
+  thread[@"ApxSCNReferences"] = [open arrayByAddingObject:place];
   SCNScene *scene = [SCNScene sceneWithURL:_referenceURL options:nil error:&error];
+  thread[@"ApxSCNReferences"] = open.count ? open : nil;
   if (!scene) return NSLog(@"SCNReferenceNode: %@", error.localizedDescription), (void)0;
   for (SCNNode *n in scene.rootNode.childNodes) [self addChildNode:n];
   _loaded = YES;
@@ -567,20 +629,26 @@ static void walk(SCNNode *top, BOOL own, BOOL deep, void (^block)(SCNNode *n, BO
   for (SCNNode *n in self.childNodes) [n removeFromParentNode];
   _loaded = NO;
 }
+- (instancetype)clone {
+  SCNReferenceNode *n = [super clone];
+  n->_loaded = _loaded;
+  return n;
+}
 - (id)copyWithZone:(NSZone *)zone {
   SCNReferenceNode *n = [super copyWithZone:zone];
-  n->_referenceURL = _referenceURL, n->_loadingPolicy = _loadingPolicy;
+  n->_referenceURL = _referenceURL, n->_loadingPolicy = _loadingPolicy;  // its children come with a clone, not with a copy
   return n;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
   if ((self = [super initWithCoder:coder])) {
     _referenceURL = [coder decodeObjectOfClass:NSURL.class forKey:@"referenceURL"], _loadingPolicy = [coder decodeIntegerForKey:@"loadingPolicy"];
-    if (_loadingPolicy == SCNReferenceLoadingPolicyImmediate && _referenceURL) [self load];
+    _loaded = [coder decodeBoolForKey:@"loaded"];  // then its children are in the archive
+    if (_loadingPolicy == SCNReferenceLoadingPolicyImmediate) [self load];
   }
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
   [super encodeWithCoder:coder];
-  [coder encodeObject:_referenceURL forKey:@"referenceURL"], [coder encodeInteger:_loadingPolicy forKey:@"loadingPolicy"];
+  [coder encodeObject:_referenceURL forKey:@"referenceURL"], [coder encodeInteger:_loadingPolicy forKey:@"loadingPolicy"], [coder encodeBool:_loaded forKey:@"loaded"];
 }
 @end

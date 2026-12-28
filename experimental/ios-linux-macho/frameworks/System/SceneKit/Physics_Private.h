@@ -15,6 +15,7 @@
 @end
 @interface SCNPhysicsShape ()
 - (ApxSCNSolids *)_apxSolids;
+- (void)_apxAt:(SCNNode *)node;  // the node of its body: one that the shape was made of is not held by it any more
 @end
 
 typedef struct { D3 v, w, pv, pw, push; D33 turn; } ApxMass;  // push: how much an impulse along each axis of the scene moves it; pv, pw: only to part what overlaps
@@ -37,6 +38,10 @@ typedef struct {
   V3 _scale;
   double _quiet;           // for how long it has hardly moved
   BOOL _placed, _made, _resting, _reset, _weighed;
+  BOOL _altered;           // since the last step: nothing that is known of its contacts counts
+  BOOL _ahead;             // a kinematic body that a question put where its node is, before a step brings it there from `_wasAt`
+  D3 _wasAt;
+  D33 _wasTurn;
   unsigned _serial;
   int _index;              // in the step that is computed
   D3 _low, _high;          // in the scene

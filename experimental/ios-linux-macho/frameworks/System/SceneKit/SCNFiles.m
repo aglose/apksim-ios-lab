@@ -319,6 +319,10 @@ static NSString *text(const char *s) { return [NSString stringWithUTF8String:s] 
 }
 @end
 @implementation ApxSCNTag
+- (NSString *)name { return _name; }  // these can be asked of nil: a file may lack any element
+- (NSString *)has:(NSString *)key { return _has[key]; }
+- (ApxSCNTag *)first { return _in.firstObject; }
+- (BOOL)is:(NSString *)name { return [_name isEqual:name]; }
 - (ApxSCNTag *)one:(NSString *)name { for (ApxSCNTag *t in _in) if ([t->_name isEqual:name]) return t; return nil; }
 - (ApxSCNTag *)path:(NSString *)path { ApxSCNTag *t = self; for (NSString *n in [path componentsSeparatedByString:@"/"]) t = [t one:n]; return t; }
 - (NSArray<ApxSCNTag *> *)all:(NSString *)name { NSMutableArray *a = [NSMutableArray new]; for (ApxSCNTag *t in _in) if ([t->_name isEqual:name]) [a addObject:t]; return a; }
@@ -382,12 +386,12 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
 - (void)parser:(NSXMLParser *)p didEndElement:(NSString *)name namespaceURI:(NSString *)space qualifiedName:(NSString *)q { _depth--, _now = _now->_above; }
 - (void)parser:(NSXMLParser *)p foundCharacters:(NSString *)s { if (_now) [_now->_text appendString:s]; }
 - (id)wrong:(NSInteger)code with:(ApxSCNTag *)t says:(NSString *)what {
-  if (!_error) _error = failure(code, what, t->_name, t->_has[@"id"] ?: t->_above->_has[@"id"], t->_line);
+  if (!_error) _error = failure(code, what, t.name, [t has:@"id"] ?: [t->_above has:@"id"], t->_line);
   return nil;
 }
 - (ApxSCNTag *)linked:(ApxSCNTag *)t by:(NSString *)key as:(NSString *)name {
   ApxSCNTag *to = [t link:key] ? _ids[[t link:key]] : nil;
-  return [to->_name isEqual:name] ? to : nil;
+  return [to is:name] ? to : nil;
 }
 
 // The numbers of a <source>.
@@ -395,11 +399,12 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   ApxSCNTag *reads = [source path:@"technique_common/accessor"], *array = [source one:@"float_array"];
   NSString *key = [NSString stringWithFormat:@"%p", source];
   NSData *d = _numbers[key];
-  if (reads && [self linked:reads by:@"source" as:@"float_array"]) array = [self linked:reads by:@"source" as:@"float_array"];
+  if (!reads) return (Values){0};
+  if ([self linked:reads by:@"source" as:@"float_array"]) array = [self linked:reads by:@"source" as:@"float_array"];
   if (!d && array) d = _numbers[key] = [array floats];
   Values v = {.f = d.bytes, .stride = reads->_has[@"stride"].intValue, .offset = reads->_has[@"offset"].intValue};
   v.parts = (int)[reads all:@"param"].count;
-  if ([[reads one:@"param"]->_has[@"type"] isEqual:@"float4x4"]) v.parts = 16;
+  if ([[[reads one:@"param"] has:@"type"] isEqual:@"float4x4"]) v.parts = 16;
   if (v.stride <= 0) v.stride = MAX(1, v.parts);
   if (v.offset < 0) v.offset = 0;
   v.parts = MIN(v.parts, v.stride);
@@ -413,7 +418,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
 // ---- Pictures and materials ----
 - (id)image:(NSString *)identifier {
   ApxSCNTag *t = identifier ? _ids[identifier] : nil, *from = [t find:@"init_from"];
-  if (![t->_name isEqual:@"image"] || !from) return nil;
+  if (![t is:@"image"] || !from) return nil;
   NSString *path = ([from one:@"ref"] ?: from).words;
   NSURL *u = [self place:path];
   if (!u) NSLog(@"SCNSceneSource: the picture %@ was not found", path);
@@ -443,7 +448,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
 }
 - (SCNMaterial *)material:(NSString *)identifier binds:(ApxSCNTag *)instance {
   ApxSCNTag *t = identifier ? _ids[identifier] : nil;
-  if (![t->_name isEqual:@"material"]) return nil;
+  if (![t is:@"material"]) return nil;
   NSString *key = [@"material/" stringByAppendingString:identifier];
   if (_made[key]) return _made[key];
   SCNMaterial *m = [SCNMaterial material];
@@ -485,7 +490,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
 // ---- Geometry ----
 - (SCNGeometry *)geometry:(NSString *)identifier {
   ApxSCNTag *t = identifier ? _ids[identifier] : nil, *mesh = [t one:@"mesh"] ?: [t one:@"convex_mesh"];
-  if (![t->_name isEqual:@"geometry"]) return nil;
+  if (![t is:@"geometry"]) return nil;
   NSString *key = [@"geometry/" stringByAppendingString:identifier];
   if (_made[key]) return _made[key];
   if (!mesh) { apx_gap("SceneKit: splines and surfaces of Collada files are not read"); return nil; }
@@ -599,7 +604,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   ApxSCNTag *skin = [controller one:@"skin"], *morph = [controller one:@"morph"], *what = skin ?: morph;
   NSString *of = [what link:@"source"];
   if (!what || !of || depth > 4) return;
-  if ([_ids[of]->_name isEqual:@"controller"]) [self control:_ids[of] node:node instance:instance depth:depth + 1];
+  if ([_ids[of] is:@"controller"]) [self control:_ids[of] node:node instance:instance depth:depth + 1];
   else { SCNGeometry *g = [self geometry:of]; if (g) node.geometry = [self geometry:g with:instance]; }
   SCNGeometry *g = node.geometry;
   ApxSCNCorners *corners = g ? [_corners objectForKey:g] : nil;
@@ -613,7 +618,8 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
       else if ([i->_has[@"semantic"] isEqual:@"MORPH_TARGET"])
         for (NSString *n in ([s one:@"IDREF_array"] ?: [s one:@"Name_array"]).list) {
           SCNGeometry *t = [self geometry:n];
-          if (t && [_corners objectForKey:t]->_count == corners->_count) [targets addObject:t];
+          ApxSCNCorners *own = t ? [_corners objectForKey:t] : nil;
+          if (own && own->_count == corners->_count) [targets addObject:t];
           else NSLog(@"SCNSceneSource: the shape %@ does not fit what it changes", n);
         }
     }
@@ -734,7 +740,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   return n;
 }
 - (SCNLight *)light:(ApxSCNTag *)t {
-  ApxSCNTag *kind = [t one:@"technique_common"]->_in.firstObject;
+  ApxSCNTag *kind = [t one:@"technique_common"].first;
   if (!kind) return nil;
   SCNLight *l = [SCNLight light];
   float (^number)(NSString *, float) = ^float(NSString *n, float o) { ApxSCNTag *f = [kind one:n]; return f ? f.words.floatValue : o; };
@@ -750,7 +756,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   return l;
 }
 - (SCNCamera *)camera:(ApxSCNTag *)t {
-  ApxSCNTag *kind = [t path:@"optics/technique_common"]->_in.firstObject;
+  ApxSCNTag *kind = [t path:@"optics/technique_common"].first;
   if (!kind) return nil;
   SCNCamera *c = [SCNCamera camera];
   float (^number)(NSString *) = ^float(NSString *n) { ApxSCNTag *f = [kind one:n]; return f ? f.words.floatValue : 0; };
@@ -903,8 +909,8 @@ typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; Apx
     NSDate *d = [f dateFromString:s];
     if (d) _about[[k isEqual:@"created"] ? SCNSceneSourceAssetCreatedDateKey : SCNSceneSourceAssetModifiedDateKey] = d;
   }
-  float meter = unit->_has[@"meter"] ? unit->_has[@"meter"].floatValue : 1;
-  _about[SCNSceneSourceAssetUnitKey] = @{SCNSceneSourceAssetUnitNameKey : unit->_has[@"name"] ?: @"meter", SCNSceneSourceAssetUnitMeterKey : @(meter > 0 ? meter : 1)};
+  float meter = [unit has:@"meter"] ? [unit has:@"meter"].floatValue : 1;
+  _about[SCNSceneSourceAssetUnitKey] = @{SCNSceneSourceAssetUnitNameKey : [unit has:@"name"] ?: @"meter", SCNSceneSourceAssetUnitMeterKey : @(meter > 0 ? meter : 1)};
   NSString *up = [asset one:@"up_axis"].words;
   _about[SCNSceneSourceAssetUpAxisKey] = [up isEqual:@"Z_UP"] ? @"0.0 0.0 1.0" : [up isEqual:@"X_UP"] ? @"1.0 0.0 0.0" : @"0.0 1.0 0.0";
 }
@@ -913,8 +919,8 @@ typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; Apx
   _corners = [NSMapTable strongToStrongObjectsMapTable], _symbols = [NSMapTable strongToStrongObjectsMapTable], _after = [NSMutableArray new];
   NSXMLParser *p = [[NSXMLParser alloc] initWithData:data];
   p.delegate = self;
-  if (![p parse] || ![_root->_name isEqual:@"COLLADA"]) {
-    _error = failure(SCNConsistencyXMLSchemaValidationError, p.parserError.localizedDescription ?: @"The file is not a Collada document.", _root->_name ?: @"COLLADA", nil, p.lineNumber);
+  if (![p parse] || ![_root is:@"COLLADA"]) {
+    _error = failure(SCNConsistencyXMLSchemaValidationError, p.parserError.localizedDescription ?: @"The file is not a Collada document.", _root.name ?: @"COLLADA", nil, p.lineNumber);
     return NO;
   }
   [self describe];
@@ -922,7 +928,7 @@ typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; Apx
   _scene = [SCNScene scene];
   for (ApxSCNTag *t in [shown all:@"node"]) {
     SCNNode *n = [self node:t depth:0];
-    if (_error) return NO;
+    if (_error) return _after = nil, NO;  // its blocks hold this object
     if (n) [_scene.rootNode addChildNode:n];
   }
   for (void (^one)(void) in _after) one();

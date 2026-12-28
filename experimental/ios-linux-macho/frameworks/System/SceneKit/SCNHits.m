@@ -34,6 +34,7 @@ static BOOL meets(ApxBox b, V3 from, V3 step, float *low, float *high) {
   }
   return *low <= *high;
 }
+// Returns how many there are, which may be more than there is room for.
 int ApxSCNRay(const ApxMesh *m, V3 from, V3 step, int faces, BOOL all, ApxMeshHit *hits, int room) {
   int count = 0;
   for (int p = 0; p < m->parts; p++) {
@@ -52,7 +53,7 @@ int ApxSCNRay(const ApxMesh *m, V3 from, V3 step, int faces, BOOL all, ApxMeshHi
       float v = simd_dot(step, q) / d, t = simd_dot(e2, q) / d;
       if (!(v >= 0 && u + v <= 1)) continue;
       ApxMeshHit hit = {t, p, i / 3, {1 - u - v, u, v}};
-      if (all) { if (count < room) hits[count++] = hit; }
+      if (all) { if (count < room) hits[count] = hit; count++; }
       else if (!count) hits[0] = hit, count = 1;
       else if (t < hits[0].t) hits[0] = hit;
     }
@@ -77,7 +78,7 @@ NSArray<SCNHitTestResult *> *ApxSCNHits(SCNNode *root, V3 from, V3 to, NSDiction
     SCNNode *n = left.lastObject;
     [left removeLastObject];
     if (n._apxHiddenNow && !hidden) continue;
-    if (!alone) [left addObjectsFromArray:n->_apxBelow];
+    if (!alone) [left addObjectsFromArray:n._apxChildren];
     SCNGeometry *g = n.geometry;
     if (!g || !(n.categoryBitMask & mask)) continue;
     M4 m = n._apxWorldNow;
@@ -99,6 +100,11 @@ NSArray<SCNHitTestResult *> *ApxSCNHits(SCNNode *root, V3 from, V3 to, NSDiction
     // the materials say which sides there are; the nearest hit of a node, or all of them
     NSArray<SCNMaterial *> *materials = g.materials;
     int count = ApxSCNRay(&mesh->m, a, step, 3, YES, hits, room), best = -1;
+    if (count > room) {  // no more than the mesh has triangles
+      ApxMeshHit *more = realloc(hits, count * sizeof *hits);
+      if (more) hits = more, room = count, ApxSCNRay(&mesh->m, a, step, 3, YES, hits, room);
+      else count = room;
+    }
     for (int i = 0; i < count; i++) {
       ApxMeshHit *h = hits + i;
       const ApxPart *part = mesh->m.part + h->part;

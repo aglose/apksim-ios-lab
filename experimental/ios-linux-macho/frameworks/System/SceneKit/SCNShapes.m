@@ -389,7 +389,7 @@ ApxSCNMesh *ApxSCNExtruded(UIBezierPath *path, double flatness, double depth, do
   BOOL evenOdd = path.usesEvenOddFillRule;
   int *level = calloc(o.n + 1, sizeof *level), *winding = calloc(o.n + 1, sizeof *winding);
   BOOL *drawn = calloc(o.n + 1, sizeof *drawn);
-  if (o.failed || !level || !winding || !drawn || o.n > 5000) o.n = o.n > 5000 ? 5000 : o.n, k->failed = YES;
+  if (o.failed || !level || !winding || !drawn || o.n > 5000) k->failed = YES;  // all outlines are freed at the end
   V2 low = {INFINITY, INFINITY}, high = {-INFINITY, -INFINITY};
   for (int i = 0; i < o.n && !k->failed; i++) {
     Line *l = o.line + i;

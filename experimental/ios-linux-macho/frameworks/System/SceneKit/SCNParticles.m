@@ -99,6 +99,7 @@ static V3 anywhere(void) {  // a direction
     size_t here = m->part[k].count / 3;
     if (low >= here) { low -= here; continue; }
     const uint32_t *c = m->part[k].index + 3 * low;
+    if (c[0] >= m->count || c[1] >= m->count || c[2] >= m->count) return;
     float u = sqrtf(ApxSCNRandom()), v = ApxSCNRandom(), w[3] = {1 - u, u * (1 - v), u * v};
     V3 p = m->position[c[0]] * w[0] + m->position[c[1]] * w[1] + m->position[c[2]] * w[2];
     *normal = apx_unit(m->normal ? m->normal[c[0]] * w[0] + m->normal[c[1]] * w[1] + m->normal[c[2]] * w[2] : simd_cross(m->position[c[1]] - m->position[c[0]], m->position[c[2]] - m->position[c[0]]), *normal);
@@ -290,12 +291,12 @@ static float *field(Particle *p, NSString *name, int *count) {
   [self _apxBorn:first];
 }
 - (void)_apxMove:(double)dt world:(SCNPhysicsWorld *)physics {
+  double time = physics._apxTime;
   [self _apxModify:SCNParticleModifierStagePreDynamics step:dt];
   V3 push = V3From(_acceleration), gravity = _affectedByGravity ? V3From(physics.gravity) : (V3){0, 0, 0};
   M4 in = _local && fabsf(simd_determinant(_place)) > 0 ? simd_inverse(_place) : matrix_identity_float4x4;
   if (_local) gravity = apx_direction(in, gravity);
   float keep = pow(1 - MIN(1, MAX(0, _dampingFactor)), dt);
-  double time = _home._apxTop->_apxScene ? _home._apxTop->_apxScene->_apxTime : 0;
   uint32_t *dead = NULL;
   int deaths = 0;
   for (int i = 0; i < _count; i++) {
@@ -331,9 +332,9 @@ static float *field(Particle *p, NSString *name, int *count) {
 }
 - (void)_apxCollide {
   for (SCNNode *n in _colliderNodes) {
-    ApxSCNMesh *mesh = n.geometry._apxMade;
+    __attribute__((objc_precise_lifetime)) ApxSCNMesh *mesh = n.geometry._apxMade;
     M4 out = n._apxWorldNow;
-    if (!mesh->m.count || !(fabsf(simd_determinant(out)) > 0)) continue;
+    if (!mesh || !mesh->m.count || !(fabsf(simd_determinant(out)) > 0)) continue;
     M4 in = simd_inverse(out);
     if (_local) in = simd_mul(in, _place), out = simd_inverse(in);
     M3 turn = simd_transpose((M3){{in.columns[0].xyz, in.columns[1].xyz, in.columns[2].xyz}});
@@ -347,11 +348,17 @@ static float *field(Particle *p, NSString *name, int *count) {
       a -= step * 0.01f;  // one that lies on the surface is not through it
       if (!ApxSCNRay(&mesh->m, a, step * 1.01f, 1, NO, &h, 1) || h.t < 0 || h.t > 1) {
         // the nearest may be behind: ask for one that is on the way
-        ApxMeshHit some[8];
+        ApxMeshHit few[8], *some = few;
         int count = ApxSCNRay(&mesh->m, a, step * 1.01f, 1, YES, some, 8), best = -1;
+        if (count > 8) {
+          some = malloc(count * sizeof *some);
+          if (!some) continue;
+          ApxSCNRay(&mesh->m, a, step * 1.01f, 1, YES, some, count);
+        }
         for (int k = 0; k < count; k++) if (some[k].t >= 0 && some[k].t <= 1 && (best < 0 || some[k].t < some[best].t)) best = k;
+        if (best >= 0) h = some[best];
+        if (some != few) free(some);
         if (best < 0) continue;
-        h = some[best];
       }
       const uint32_t *t = mesh->m.part[h.part].index + 3 * (size_t)h.triangle;
       V3 normal = apx_unit(simd_mul(turn, simd_cross(mesh->m.position[t[1]] - mesh->m.position[t[0]], mesh->m.position[t[2]] - mesh->m.position[t[0]])), (V3){0, 1, 0});

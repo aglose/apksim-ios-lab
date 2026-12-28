@@ -145,7 +145,7 @@ static id get(ApxTarget t) {
   int count = numbers(v, n, &type);
   return t.part < count ? @(n[t.part]) : nil;
 }
-static int quiet;
+static _Thread_local int quiet;
 static void set(ApxTarget t, id v) {
   quiet++;
   @try {
@@ -353,21 +353,27 @@ static NSHashTable<ApxSCNAnimations *> *running;
 unsigned ApxSCNChanges;
 void ApxSCNChanged(void) {
   if (quiet) return;
-  ApxSCNChanges++;
+  __atomic_add_fetch(&ApxSCNChanges, 1, __ATOMIC_RELAXED);
   static BOOL told;
-  if (told) return;
-  told = YES;
-  dispatch_async(dispatch_get_main_queue(), ^{ told = NO, [NSNotificationCenter.defaultCenter postNotificationName:@"ApxSCNChanged" object:nil]; });
+  if (__atomic_exchange_n(&told, YES, __ATOMIC_ACQ_REL)) return;
+  dispatch_async(dispatch_get_main_queue(), ^{ __atomic_store_n(&told, NO, __ATOMIC_RELEASE), [NSNotificationCenter.defaultCenter postNotificationName:@"ApxSCNChanged" object:nil]; });
+}
+void ApxSCNQuietly(void (^block)(void)) {
+  quiet++;
+  @try { block(); }
+  @finally { quiet--; }
 }
 ApxSCNAnimations *ApxSCNAnimationsOf(id object, BOOL make) {
   static char key;
-  ApxSCNAnimations *a = objc_getAssociatedObject(object, &key);
-  if (!a && make) {
-    a = [ApxSCNAnimations new];
-    a->_owner = object, a->_all = [NSMutableArray new];
-    objc_setAssociatedObject(object, &key, a, OBJC_ASSOCIATION_RETAIN);
+  APX_LOCKED {
+    ApxSCNAnimations *a = objc_getAssociatedObject(object, &key);
+    if (!a && make) {
+      a = [ApxSCNAnimations new];
+      a->_owner = object, a->_all = [NSMutableArray new];
+      objc_setAssociatedObject(object, &key, a, OBJC_ASSOCIATION_RETAIN);
+    }
+    return a;
   }
-  return a;
 }
 @interface ApxSCNPending : NSObject {  // a value for something that is not a node
  @public
@@ -378,7 +384,7 @@ ApxSCNAnimations *ApxSCNAnimationsOf(id object, BOOL make) {
 @end
 @implementation ApxSCNPending
 @end
-static NSMutableArray<ApxSCNPending *> *pending;
+static NSArray<ApxSCNPending *> *pending;  // a new list for each frame
 
 void ApxSCNWillChange(id object, NSString *key) {
   if (quiet) return;
@@ -386,22 +392,28 @@ void ApxSCNWillChange(id object, NSString *key) {
   double duration = SCNTransaction.animationDuration;
   if (!(duration > 0) || SCNTransaction.disableActions) return;
   id seen = nil;
-  for (ApxSCNPending *p in pending) if (p->_object == object && p->_part < 0 && p->_index < 0 && [p->_key isEqualToString:key]) seen = p->_value;
+  NSArray<ApxSCNPending *> *now;
+  APX_LOCKED { now = pending; }
+  for (ApxSCNPending *p in now) if (p->_object == object && p->_part < 0 && p->_index < 0 && [p->_key isEqualToString:key]) seen = p->_value;
   if (!seen) seen = [([object isKindOfClass:SCNNode.class] && ((SCNNode *)object)->_apxMoved ? [object presentationNode] : object) valueForKey:key];
   [ApxSCNAnimationsOf(object, YES) change:key from:seen];
 }
 
 @implementation ApxSCNAnimations
-- (BOOL)active { return _all.count > 0; }
+- (NSArray<ApxSCNEntry *> *)now { APX_LOCKED { return [_all copy]; } }
+- (void)drop:(ApxSCNEntry *)e { APX_LOCKED { [_all removeObjectIdenticalTo:e]; } }
+- (BOOL)active { return self.now.count > 0; }
 - (ApxSCNEntry *)entry:(NSString *)key {
-  for (ApxSCNEntry *e in _all) if (e->_player && !e->_removing && [e->_key isEqualToString:key]) return e;
+  for (ApxSCNEntry *e in self.now) if (e->_player && !e->_removing && [e->_key isEqualToString:key]) return e;
   return nil;
 }
 - (void)put:(ApxSCNEntry *)e {
-  if (!running) running = [NSHashTable weakObjectsHashTable];
   e->_added = CACurrentMediaTime(), e->_last = NAN, e->_fade = -1, e->_place = -1;
-  [_all addObject:e];
-  [running addObject:self];
+  APX_LOCKED {
+    if (!running) running = [NSHashTable weakObjectsHashTable];
+    [_all addObject:e];
+    [running addObject:self];
+  }
   ApxSCNChanged();
 }
 - (void)add:(id)animation forKey:(NSString *)key {
@@ -421,7 +433,7 @@ void ApxSCNWillChange(id object, NSString *key) {
 - (void)change:(NSString *)key from:(id)value {
   double n[16];
   const char *type;
-  for (ApxSCNEntry *e in [_all copy]) if (!e->_player && [e->_key isEqualToString:key]) [_all removeObject:e];
+  for (ApxSCNEntry *e in self.now) if (!e->_player && [e->_key isEqualToString:key]) [self drop:e];
   if (!value || (!isColor(value) && !numbers(value, n, &type))) return;  // nothing between two of these
   ApxSCNEntry *e = [ApxSCNEntry new];
   e->_key = key, e->_from = value, e->_duration = SCNTransaction.animationDuration, e->_curve = SCNTransaction.animationTimingFunction ?: [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
@@ -431,7 +443,7 @@ void ApxSCNWillChange(id object, NSString *key) {
 - (CAAnimation *)animationForKey:(NSString *)key { SCNAnimationPlayer *p = [self playerForKey:key]; return p ? p.animation->_apxCore : nil; }
 - (NSArray<NSString *> *)keys {
   NSMutableArray *a = [NSMutableArray new];
-  for (ApxSCNEntry *e in _all) if (e->_player && !e->_removing) [a addObject:e->_key];
+  for (ApxSCNEntry *e in self.now) if (e->_player && !e->_removing) [a addObject:e->_key];
   return a;
 }
 - (void)finish:(ApxSCNEntry *)e whole:(BOOL)whole {
@@ -450,11 +462,11 @@ void ApxSCNWillChange(id object, NSString *key) {
   if (!e) return;
   ApxSCNChanged();
   if (seconds > 0 && e->_begun) e->_fade = seconds, e->_faded = 0, e->_removing = YES;
-  else [self finish:e whole:NO], [_all removeObject:e];
+  else [self finish:e whole:NO], [self drop:e];
 }
 - (void)removeAllOver:(double)seconds {
   for (NSString *key in self.keys) [self removeKey:key over:seconds];
-  for (ApxSCNEntry *e in [_all copy]) if (!e->_player) [_all removeObject:e];
+  for (ApxSCNEntry *e in self.now) if (!e->_player) [self drop:e];
 }
 
 static id keyframe(CAKeyframeAnimation *a, double t, NSString *key) {
@@ -555,15 +567,15 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
         if (at > from && at <= place) dispatch_async(dispatch_get_main_queue(), ^{ one->_block(e->_player.animation, owner, back); });
       }
 }
-- (void)runAt:(double)now sceneTime:(double)sceneTime still:(BOOL)still keep:(NSMutableArray *)keep into:(void (^)(ApxTarget target, id value))use {
-  for (ApxSCNEntry *e in [_all copy]) {
+- (void)runAt:(double)now sceneTime:(double)sceneTime still:(BOOL)still keep:(NSMutableArray *)keep into:(void (^)(ApxTarget target, id value))use ends:(NSMutableArray<void (^)(void)> *)ends {
+  for (ApxSCNEntry *e in self.now) {
     double dt = isnan(e->_last) ? 0 : MAX(0, now - e->_last);
     e->_last = now;
     if (still) dt = 0;
     if (!e->_player) {  // implicit: from what was seen to the value that the property has
       e->_went += dt;
       double u = MIN(1, e->_went / e->_duration);
-      if (u >= 1) { [_all removeObject:e]; continue; }
+      if (u >= 1) { [self drop:e]; continue; }
       ApxTarget t = {_owner, e->_key, -1, -1};
       id v = ApxSCNMix(e->_from, get(t), [e->_curve _apxSolve:u], e->_key);
       if (v) use(t, v);
@@ -575,7 +587,7 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
     if (p->_stopped && e->_fade < 0) e->_fade = p->_leaving, e->_faded = 0;
     if (!p->_stopped && !e->_removing) e->_fade = -1;
     if (e->_fade >= 0 && (e->_faded += dt) >= e->_fade) {
-      if (e->_removing) [self finish:e whole:NO], [_all removeObject:e];
+      if (e->_removing) [self finish:e whole:NO], [self drop:e];
       e->_went = 0, e->_place = -1;  // it starts anew if it is played again
       continue;
     }
@@ -596,28 +608,38 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
     BOOL more = [self evaluate:a->_apxCore at:at top:YES weight:weight keep:keep place:&place into:use];
     [self events:e to:place];
     if (more || a.usesSceneTimeBase) continue;
-    if (a.appliedOnCompletion) {
+    if (a.appliedOnCompletion && !e->_over) {
       CAAnimation *last = [a->_apxCore copy];
       last.fillMode = kCAFillModeForwards;
-      NSMutableArray *ends = [NSMutableArray new];
-      [self evaluate:last at:at top:YES weight:p.blendFactor keep:keep place:NULL into:^(ApxTarget t, id v) { [ends addObject:^{ set(t, v); }]; }];
-      for (void (^end)(void) in ends) end();
+      double factor = p.blendFactor;
+      BOOL shown = a.fillsForward || !a.removedOnCompletion;
+      // the properties get the values once what is only shown in this frame is taken back from them
+      [self evaluate:last at:at top:YES weight:factor keep:keep place:NULL into:^(ApxTarget t, id v) {
+        id object = t.object;
+        NSString *key = t.key;
+        int part = t.part, index = t.index;
+        [ends addObject:^{ set((ApxTarget){object, key, part, index}, v); }];
+        if (!shown) use(t, v);
+      }];
     }
     [self finish:e whole:YES];
-    if (a.removedOnCompletion) [_all removeObject:e];
+    if (a.removedOnCompletion) [self drop:e];
   }
-  if (!_all.count) [running removeObject:self];
+  APX_LOCKED { if (!_all.count) [running removeObject:self]; }
 }
 @end
 
 @implementation ApxSCNStage
 + (BOOL)animate:(SCNScene *)scene at:(double)now sceneTime:(double)sceneTime {
-  pending = [NSMutableArray new];
+  NSMutableArray<ApxSCNPending *> *next = [NSMutableArray new];
+  NSMutableArray<void (^)(void)> *ends = [NSMutableArray new];
   NSMutableArray *keep = [NSMutableArray new];
+  NSArray<ApxSCNAnimations *> *those;
+  APX_LOCKED { pending = nil, those = running.allObjects; }
   BOOL moves = NO;
   // what nodes are set to for a moment, and what they had before
   NSMapTable<SCNNode *, SCNNode *> *before = [NSMapTable strongToStrongObjectsMapTable];
-  for (ApxSCNAnimations *a in running.allObjects) {
+  for (ApxSCNAnimations *a in those) {
     id owner = a->_owner;
     if (!owner) continue;
     BOOL node = [owner isKindOfClass:SCNNode.class];
@@ -634,22 +656,25 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
       }
       ApxSCNPending *p = [ApxSCNPending new];
       p->_object = t.object, p->_key = t.key, p->_part = t.part, p->_index = t.index, p->_value = v;
-      [pending addObject:p];
-    }];
-    for (ApxSCNEntry *e in a->_all) moves |= !e->_player || !(e->_player.paused || e->_player->_stopped || e->_over);
+      [next addObject:p];
+    } ends:ends];
+    for (ApxSCNEntry *e in a.now) moves |= !e->_player || !(e->_player.paused || e->_player->_stopped || e->_over);
   }
   for (SCNNode *n in before) [n performSelector:@selector(_apxShowInsteadOf:) withObject:[before objectForKey:n]];
+  for (void (^end)(void) in ends) end();
+  APX_LOCKED { pending = next; }
   return moves;
 }
 + (void)apply:(void (^)(void))draw {
-  NSArray<ApxSCNPending *> *all = pending;
+  NSArray<ApxSCNPending *> *all;
+  APX_LOCKED { all = pending; }
   for (ApxSCNPending *p in all) {
     ApxTarget t = {p->_object, p->_key, -1, -1};
     p->_old = get(t);
     t.part = p->_part, t.index = p->_index;
     set(t, p->_value);
   }
-  @try { draw(); }
+  @try { ApxSCNQuietly(draw); }
   @finally {
     for (ApxSCNPending *p in all.reverseObjectEnumerator) set((ApxTarget){p->_object, p->_key, -1, -1}, p->_old);
   }

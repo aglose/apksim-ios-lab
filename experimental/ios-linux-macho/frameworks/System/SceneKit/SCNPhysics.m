@@ -48,11 +48,17 @@ APX_VALUE(@"physicsShape", @"type", @"velocityFactor", @"angularVelocityFactor",
           @"angularVelocity", @"allowsResting", @"angularRestingThreshold", @"linearRestingThreshold")
 - (void)_apxWake { if (_resting || !_quiet) ApxSCNChanged(); _resting = NO, _quiet = 0; }
 #define WAKES(type, name, set, ...) - (void)set:(type)v { _##name = v; __VA_ARGS__; [self _apxWake]; }
-WAKES(SCNPhysicsBodyType, type, setType, _weighed = NO, _placed = NO) WAKES(CGFloat, mass, setMass, _weighed = NO) WAKES(SCNVector3, momentOfInertia, setMomentOfInertia, _weighed = NO)
+// What decides whom it touches is told to the world, which wakes those that rest on it.
+WAKES(SCNPhysicsBodyType, type, setType, _weighed = NO, _placed = NO, _altered = YES) WAKES(CGFloat, mass, setMass, _weighed = NO) WAKES(SCNVector3, momentOfInertia, setMomentOfInertia, _weighed = NO)
 WAKES(BOOL, usesDefaultMomentOfInertia, setUsesDefaultMomentOfInertia, _weighed = NO) WAKES(SCNVector3, centerOfMassOffset, setCenterOfMassOffset, _weighed = NO, _reset = YES)
 WAKES(BOOL, affectedByGravity, setAffectedByGravity) WAKES(SCNVector3, velocityFactor, setVelocityFactor) WAKES(SCNVector3, angularVelocityFactor, setAngularVelocityFactor)
-WAKES(NSUInteger, collisionBitMask, setCollisionBitMask) WAKES(NSUInteger, categoryBitMask, setCategoryBitMask) WAKES(NSUInteger, contactTestBitMask, setContactTestBitMask) WAKES(CGFloat, charge, setCharge)
-- (void)setPhysicsShape:(SCNPhysicsShape *)s { _physicsShape = s, _apxSolid = nil, _weighed = NO; [self _apxWake]; }
+WAKES(NSUInteger, collisionBitMask, setCollisionBitMask, _altered = YES) WAKES(NSUInteger, categoryBitMask, setCategoryBitMask, _altered = YES)
+WAKES(NSUInteger, contactTestBitMask, setContactTestBitMask, _altered = YES) WAKES(CGFloat, charge, setCharge)
+- (void)setPhysicsShape:(SCNPhysicsShape *)s {
+  _physicsShape = s, _apxSolid = nil, _weighed = NO, _altered = YES;
+  [s _apxAt:_apxNode];
+  [self _apxWake];
+}
 - (void)setAllowsResting:(BOOL)on { _allowsResting = on; if (!on) [self _apxWake]; }
 - (SCNVector3)velocity { return v3(_v); }
 - (void)setVelocity:(SCNVector3)v { D3 d = d3(v); if (finite(d)) _v = d; [self _apxWake]; }
@@ -76,6 +82,7 @@ WAKES(NSUInteger, collisionBitMask, setCollisionBitMask) WAKES(NSUInteger, categ
   if (node && _apxNode && _apxNode != node && _apxNode.physicsBody == self) apx_gap("SceneKit: one physics body belongs to one node");
   _apxNode = node, _placed = NO, _made = NO;
   if (!_physicsShape) _apxSolid = nil, _weighed = NO;
+  [_physicsShape _apxAt:node];
   [self _apxWake];
 }
 - (D33)_apxTurned { return _placed || !_apxNode ? _turn : ApxSCNTurnOf(_apxNode._apxWorld); }
@@ -283,6 +290,7 @@ ApxRow *ApxSCNHold(ApxSCNStep *s, SCNPhysicsBody *a, SCNPhysicsBody *b, D3 n, D3
 - (void)removeAllBehaviors { [_behaviors removeAllObjects], [self _apxWake]; }
 - (NSArray<SCNPhysicsBehavior *> *)allBehaviors { return [_behaviors copy]; }
 - (BOOL)_apxMoves { return _moves; }
+- (double)_apxTime { SCNScene *s = _scene; return s ? s->_apxTime : 0; }
 
 // ---- The bodies of the scene ----
 - (void)_apxGather:(BOOL)frame {
@@ -298,13 +306,19 @@ ApxRow *ApxSCNHold(ApxSCNStep *s, SCNPhysicsBody *a, SCNPhysicsBody *b, D3 n, D3
   _bodies = bodies, _nodes = nodes, _fields = fields;
   for (SCNPhysicsBody *b in bodies) {
     SCNNode *n = b->_apxNode;
+    gone |= b->_altered;
     BOOL changed = !b->_placed || b->_reset || n->_apxAbove != b->_above || memcmp(&n->_apxLocal, &b->_set, sizeof(M4));
     if (b.type == SCNPhysicsBodyTypeDynamic) { if (changed) [b _apxPlace], [b _apxWake]; }
     else {
       M4 now = n._apxWorldNow;
-      if (changed && !b->_placed) [b _apxPlace], gone = YES;
+      if (!b->_placed || b->_reset) [b _apxPlace], b->_ahead = NO, b->_altered = gone = YES;
+      if (frame && b->_ahead) b->_at = b->_wasAt, b->_turn = b->_wasTurn, b->_ahead = NO;
       if (memcmp(&now, &b->_goal, sizeof now)) {
-        if (b.type == SCNPhysicsBodyTypeStatic || !frame) [b _apxPlace], gone = YES;
+        if (b.type == SCNPhysicsBodyTypeStatic) [b _apxPlace], b->_altered = gone = YES;
+        else if (!frame) {
+          if (!b->_ahead) b->_wasAt = b->_at, b->_wasTurn = b->_turn, b->_ahead = YES;
+          [b _apxPlace];
+        }
         b->_goal = now;
       }
     }
@@ -316,6 +330,7 @@ ApxRow *ApxSCNHold(ApxSCNStep *s, SCNPhysicsBody *a, SCNPhysicsBody *b, D3 n, D3
 
 // ---- One step ----
 static BOOL held(SCNPhysicsBody *b) { return b.type != SCNPhysicsBodyTypeDynamic || !(b.mass > 0) || b->_resting; }
+static BOOL driven(SCNPhysicsBody *b) { return b.type == SCNPhysicsBodyTypeKinematic && (simd_length(b->_v) > 0 || simd_length(b->_w) > 0); }
 static int reduce(ApxTouch *all, int n) {  // the deepest, and those that are far from the ones that are kept
   int deepest = 0;
   for (int i = 1; i < n; i++) if (all[i].gap < all[deepest].gap) deepest = i;
@@ -388,7 +403,7 @@ static double least(SCNPhysicsBody *b) { D3 d = b->_high - b->_low; return MAX(1
       if (kept) continue;
       if (a->_serial > b->_serial) { SCNPhysicsBody *t = a; a = b, b = t; BOOL c = one; one = two, two = c; }
       Pair key = {.a = a->_serial, .b = b->_serial}, *was = before ? bsearch(&key, old, before, sizeof *old, order) : NULL;
-      if (was && held(a) && held(b) && !(a.type == SCNPhysicsBodyTypeKinematic && simd_length(a->_v)) && !(b.type == SCNPhysicsBodyTypeKinematic && simd_length(b->_v))) key = *was;  // at rest: nothing has changed
+      if (was && held(a) && held(b) && !driven(a) && !driven(b) && !a->_altered && !b->_altered) key = *was;  // at rest: nothing has changed
       else {
         key.count = touch(a, b, near, all, 64);
         if (!key.count) continue;
@@ -414,6 +429,7 @@ static double least(SCNPhysicsBody *b) { D3 d = b->_high - b->_low; return MAX(1
       if (was) was->seen = YES;
     }
   if (_count) qsort(_pairs, _count, sizeof *_pairs, order);
+  for (int i = 0; i < n; i++) line[i]->_altered = NO;
   // a pair that is gone is told once more
   for (int i = 0; i < before; i++) if (!old[i].seen && old[i].told) [self _apxEnd:old + i];
   free(old), free(line);
@@ -522,7 +538,7 @@ static double least(SCNPhysicsBody *b) { D3 d = b->_high - b->_low; return MAX(1
       if (!p->collidesA && !p->collidesB) continue;
       for (int j = 0; j < 2; j++) {
         SCNPhysicsBody *a = j ? p->two : p->one, *b = j ? p->one : p->two;
-        if (a->_resting && !b->_resting && b.type != SCNPhysicsBodyTypeStatic && (b.type == SCNPhysicsBodyTypeDynamic ? !b->_quiet : simd_length(b->_v) + simd_length(b->_w) > 0)) a->_resting = NO, a->_quiet = 0, woke = YES;
+        if (a->_resting && !b->_resting && b.type != SCNPhysicsBodyTypeStatic && (b.type == SCNPhysicsBodyTypeDynamic ? !b->_quiet : driven(b))) a->_resting = NO, a->_quiet = 0, woke = YES;
       }
     }
   }
@@ -587,7 +603,7 @@ static double least(SCNPhysicsBody *b) { D3 d = b->_high - b->_low; return MAX(1
       if (!p->collidesA && !p->collidesB) continue;
       SCNPhysicsBody *a = p->one, *b = p->two;
       if (a.type == SCNPhysicsBodyTypeDynamic && b.type == SCNPhysicsBodyTypeDynamic) group[top(a->_index)] = top(b->_index);
-      else for (SCNPhysicsBody *m in @[a, b]) if (m.type == SCNPhysicsBodyTypeKinematic && (simd_length(m->_v) > 0 || simd_length(m->_w) > 0)) (m == a ? b : a)->_quiet = 0;
+      else for (SCNPhysicsBody *m in @[a, b]) if (driven(m)) (m == a ? b : a)->_quiet = 0;
     }
     for (SCNPhysicsBehavior *j in _behaviors) {
       SCNPhysicsBody *first = nil;
@@ -645,13 +661,14 @@ static double least(SCNPhysicsBody *b) { D3 d = b->_high - b->_low; return MAX(1
     [self _apxTell];
     NSArray<void (^)(void)> *all = _later;
     _later = outer;
-    for (SCNPhysicsBody *b in _bodies) [b clearAllForces];
     if (all.count) {
       [self show];
       for (void (^say)(void) in all) say();
       [self _apxGather:YES];
     }
   }
+  // a force lasts for a frame, however many steps that has
+  if (steps) for (SCNPhysicsBody *b in _bodies) [b clearAllForces];
   if (steps) for (SCNPhysicsBehavior *j in _behaviors) [j _apxDone];
   for (SCNPhysicsBody *b in _bodies) if (b.type == SCNPhysicsBodyTypeDynamic && !b->_resting && b.mass > 0) _moves = YES;
   [self show];
@@ -661,7 +678,7 @@ static double least(SCNPhysicsBody *b) { D3 d = b->_high - b->_low; return MAX(1
   for (int i = 0; i < _count; i++) {
     Pair *p = _pairs + i;
     if (!p->tells) { p->told = NO; continue; }
-    BOOL rests = held(p->one) && held(p->two);
+    BOOL rests = p->told && held(p->one) && held(p->two) && !driven(p->one) && !driven(p->two);  // what touched stays so
     if (!p->touches && !rests) { if (p->told) [self _apxEnd:p], p->told = NO; continue; }
     SEL say = p->told ? @selector(physicsWorld:didUpdateContact:) : @selector(physicsWorld:didBeginContact:);
     BOOL first = !p->told;
@@ -685,8 +702,8 @@ static double least(SCNPhysicsBody *b) { D3 d = b->_high - b->_low; return MAX(1
   V3 sum = {0, 0, 0};
   for (SCNNode *n in _fields) {
     SCNPhysicsField *f = n.physicsField;
-    if (!(f.categoryBitMask & mask) || ![f _apxReaches:p]) continue;
-    V3 one = [f _apxForceAt:p velocity:v mass:mass charge:charge time:time];
+    if (!(f.categoryBitMask & mask) || ![f _apxReaches:p of:n]) continue;
+    V3 one = [f _apxForceAt:p of:n velocity:v mass:mass charge:charge time:time];
     if (!isfinite(one.x + one.y + one.z)) continue;
     *any = YES;
     if (f.exclusive) return one;

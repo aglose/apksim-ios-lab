@@ -35,10 +35,13 @@ static NSSet *classes(void) {
   static NSSet *all;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    all = [NSSet setWithObjects:NSNumber.class, NSValue.class, NSString.class, NSData.class, NSArray.class, NSDictionary.class, NSMutableDictionary.class, NSAttributedString.class,
+    NSMutableSet *some = [NSMutableSet setWithObjects:NSNumber.class, NSValue.class, NSString.class, NSData.class, NSArray.class, NSDictionary.class, NSMutableDictionary.class, NSAttributedString.class,
            UIColor.class, UIBezierPath.class, SKNode.class, SKTexture.class, SKTextureAtlas.class, SKPhysicsBody.class, SKConstraint.class, SKReachConstraints.class, SKRange.class,
            SKRegion.class, SKKeyframeSequence.class, SKShader.class, SKUniform.class, SKAttribute.class, SKAttributeValue.class, SKTileSet.class, SKTileGroup.class,
-           SKTileGroupRule.class, SKTileDefinition.class, nil];
+           SKTileGroupRule.class, SKTileDefinition.class, SKWarpGeometry.class, nil];
+    Class scene = NSClassFromString(@"SCNScene");  // of a library that may not be there
+    if (scene) [some addObject:scene];
+    all = some;
   });
   return all;
 }

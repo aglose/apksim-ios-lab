@@ -260,7 +260,7 @@ BOOL ApxSKShade(CGContextRef c, SKShader *shader, SKNode *node, const ApxSKPaint
   Textures textures = {.near = paint->near};
   textures.of[0] = paint->texture;
   int count = STANDARD, slot = STANDARD, pictures = 1;
-  if (shader->_broken || CGRectIsNull(paint->area) || CGRectIsEmpty(paint->area)) return NO;
+  if (CGRectIsNull(paint->area) || CGRectIsEmpty(paint->area)) return NO;
   NSMutableArray *kept = [NSMutableArray new];  // the names' and the pictures' memory
   for (SKUniform *u in shader.uniforms) {
     ApxKernelType type = typeOf(u.uniformType);

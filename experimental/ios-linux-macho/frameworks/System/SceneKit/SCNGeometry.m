@@ -104,18 +104,34 @@ APX_SHOWN(CGFloat, maximumPointScreenSpaceRadius, setMaximumPointScreenSpaceRadi
 - (void)encodeWithCoder:(NSCoder *)c {
   if (_data || _buffer) [c encodeObject:self.data forKey:@"data"];
   [c encodeInteger:_primitiveType forKey:@"type"], [c encodeInteger:_primitiveCount forKey:@"count"], [c encodeInteger:_bytesPerIndex forKey:@"bytes"], [c encodeInteger:_indicesChannelCount forKey:@"channels"];
+  if (_primitiveRange.location != NSNotFound) [c encodeInteger:_primitiveRange.location forKey:@"from"], [c encodeInteger:_primitiveRange.length forKey:@"length"];
   [c encodeBool:_interleavedIndicesChannels forKey:@"interleaved"], [c encodeDouble:_pointSize forKey:@"size"], [c encodeDouble:_minimumPointScreenSpaceRadius forKey:@"least"], [c encodeDouble:_maximumPointScreenSpaceRadius forKey:@"most"];
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   SCNGeometryElement *e = [SCNGeometryElement geometryElementWithData:[c decodeObjectOfClass:NSData.class forKey:@"data"] primitiveType:[c decodeIntegerForKey:@"type"] primitiveCount:[c decodeIntegerForKey:@"count"]
     indicesChannelCount:[c decodeIntegerForKey:@"channels"] interleavedIndicesChannels:[c decodeBoolForKey:@"interleaved"] bytesPerIndex:[c decodeIntegerForKey:@"bytes"]];
   e->_pointSize = [c decodeDoubleForKey:@"size"], e->_minimumPointScreenSpaceRadius = [c decodeDoubleForKey:@"least"], e->_maximumPointScreenSpaceRadius = [c decodeDoubleForKey:@"most"];
+  if ([c containsValueForKey:@"from"]) e->_primitiveRange = NSMakeRange([c decodeIntegerForKey:@"from"], [c decodeIntegerForKey:@"length"]);
   return e;
 }
 @end
 
 // ---- Triangles of sources and elements ----
-typedef struct { const uint8_t *p; NSUInteger count; NSInteger bytes; } Indexes;
+typedef struct {
+  const uint8_t *p;
+  NSUInteger count, head, each;  // head: how many side counts of polygons come first; each: how many corners each channel has
+  NSInteger bytes;
+  int channels;
+  BOOL interleaved;
+} Indexes;
+static Indexes indexesOf(SCNGeometryElement *e, NSData *data) {  // of a width that cannot be, none: every corner then names no vertex
+  NSInteger bytes = e.bytesPerIndex;
+  Indexes x = {.p = data.length ? data.bytes : NULL, .bytes = bytes, .channels = (int)e.indicesChannelCount, .interleaved = e.interleavedIndicesChannels};
+  if (x.p && (bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8)) x.count = data.length / bytes;
+  if (e.primitiveType == SCNGeometryPrimitiveTypePolygon) x.head = e.primitiveCount;
+  x.each = x.count > x.head ? (x.count - x.head) / x.channels : 0;
+  return x;
+}
 static uint32_t indexAt(const Indexes *x, NSUInteger i) {  // without data the vertices come in their order
   if (!x->p) return i < UINT32_MAX ? (uint32_t)i : UINT32_MAX;
   if (i >= x->count) return UINT32_MAX;
@@ -126,21 +142,25 @@ static uint32_t indexAt(const Indexes *x, NSUInteger i) {  // without data the v
   memcpy(&v, x->p + 4 * i, 4);
   return v;
 }
-// The corners of an element's triangles, lines or points, as places in the list of its indexes. `faces`: the primitive of each triangle.
+static uint32_t cornerAt(const Indexes *x, NSUInteger corner, int channel) {
+  if (!x->p) return indexAt(x, corner);
+  if (corner >= x->each) return UINT32_MAX;
+  return indexAt(x, x->head + (x->interleaved ? corner * x->channels + channel : channel * x->each + corner));
+}
+// The corners of an element's triangles, lines or points, as places in the list that each channel has. `faces`: the primitive of each triangle.
 static uint32_t *corners(SCNGeometryElement *e, const Indexes *x, uint32_t *count, uint8_t *kind, uint32_t **faces) {
   NSUInteger n = e.primitiveCount, from = 0;
   SCNGeometryPrimitiveType type = e.primitiveType;
   if (e.primitiveRange.location != NSNotFound) from = MIN(n, e.primitiveRange.location), n = MIN(n, from + MIN(n, e.primitiveRange.length));
   *kind = type == SCNGeometryPrimitiveTypePoint ? APX_POINTS : type == SCNGeometryPrimitiveTypeLine ? APX_LINES : APX_TRIANGLES;
   *count = 0, *faces = NULL;
-  if (x->p) n = MIN(n, x->count);  // each needs one index at least
   if (type == SCNGeometryPrimitiveTypePolygon) {  // UNDOCUMENTED: first how many corners each has, then the corners
-    NSUInteger at = n, most = x->count > n ? (x->count - n) * 3 : 0;
+    NSUInteger at = 0, most = x->each * 3;
     uint32_t *out = x->p && most ? malloc(most * sizeof *out) : NULL, *face = out ? malloc(most / 3 * sizeof *face) : NULL, made = 0;
     if (!face) { free(out); return NULL; }
     for (NSUInteger i = 0; i < n; i++) {
       uint32_t sides = indexAt(x, i);
-      if (sides > x->count - at) break;
+      if (sides > x->each - at) break;
       if (i >= from)
         for (uint32_t k = 1; k + 1 < sides; k++) out[made] = (uint32_t)at, out[made + 1] = (uint32_t)(at + k), out[made + 2] = (uint32_t)(at + k + 1), face[made / 3] = (uint32_t)i, made += 3;
       at += sides;
@@ -148,6 +168,7 @@ static uint32_t *corners(SCNGeometryElement *e, const Indexes *x, uint32_t *coun
     *count = made, *faces = face;
     return out;
   }
+  if (x->p) n = MIN(n, x->each);  // each needs one index at least
   int step = type == SCNGeometryPrimitiveTypeLine ? 2 : type == SCNGeometryPrimitiveTypePoint ? 1 : 3;
   if (n <= from || n - from > 20000000) return NULL;
   uint32_t *out = malloc((n - from) * step * sizeof *out), made = 0;
@@ -180,14 +201,13 @@ static ApxSCNMesh *meshOf(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGeom
   if (!m->part || !m->face) return nil;
   NSUInteger points = split ? 0 : s[0].vectorCount;
   for (SCNGeometryElement *e in elements) {
-    NSData *data = e.data;
-    Indexes x = {data.length ? data.bytes : NULL, data.length / MAX(1, e.bytesPerIndex), e.bytesPerIndex};
+    __attribute__((objc_precise_lifetime)) NSData *data = e.data;
+    Indexes x = indexesOf(e, data);
     ApxPart *p = m->part + m->parts;
-    if (split) x.count /= e.indicesChannelCount;
     p->index = corners(e, &x, &p->count, &p->kind, m->face + m->parts);
     p->size = e.pointSize, p->least = e.minimumPointScreenSpaceRadius, p->most = e.maximumPointScreenSpaceRadius, m->parts++;
     if (split) points += p->count;
-    else for (uint32_t i = 0; i < p->count; i++) p->index[i] = indexAt(&x, p->index[i]);  // the renderer skips those that name no vertex
+    else for (uint32_t i = 0; i < p->count; i++) p->index[i] = cornerAt(&x, p->index[i], 0);  // the renderer skips those that name no vertex
   }
   if (points > 20000000) return nil;
   m->count = (uint32_t)points;
@@ -212,16 +232,12 @@ static ApxSCNMesh *meshOf(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGeom
     uint32_t to = 0;
     for (NSUInteger k = 0; k < elements.count; k++) {
       SCNGeometryElement *e = elements[k];
-      NSData *data = e.data;
-      Indexes x = {data.length ? data.bytes : NULL, data.length / MAX(1, e.bytesPerIndex), e.bytesPerIndex};
-      NSUInteger all = x.count / e.indicesChannelCount;
+      __attribute__((objc_precise_lifetime)) NSData *data = e.data;
+      Indexes x = indexesOf(e, data);
       for (uint32_t i = 0; i < m->part[k].count; i++) {
         uint32_t corner = m->part[k].index[i], from[5];
-        for (int c = 0; c < 5; c++) {
-          int which = MIN(channel[c], (int)e.indicesChannelCount - 1);
-          from[c] = indexAt(&x, e.interleavedIndicesChannels ? (NSUInteger)corner * e.indicesChannelCount + which : which * all + corner);
-        }
-        take(to, from), m->part[k].index[i] = to++;
+        for (int c = 0; c < 5; c++) from[c] = cornerAt(&x, corner, MIN(channel[c], x.channels - 1));
+        take(to, from), m->part[k].index[i] = from[0] < s[0].vectorCount ? to : UINT32_MAX, to++;
       }
     }
   }
@@ -331,7 +347,7 @@ APX_ANIMATABLE
   _apxTold = @[s, e], _apxToldOf = mesh;
 }
 - (NSArray *)_apxParts:(int)which {
-  if (_apxSources) return which ? _apxElements : _apxSources;
+  if (_apxSources) return which ? (NSArray *)_apxElements : _apxSources;
   if (!_apxTold || _apxToldOf != self._apxMade) [self _apxTell];
   return _apxTold[which] ?: @[];
 }
@@ -384,7 +400,7 @@ APX_SHOWN(NSArray<SCNLevelOfDetail *> *, levelsOfDetail, setLevelsOfDetail)
       for (id o in a) if (![o isKindOfClass:c]) return nil;
       return a;
     };
-    _apxSources = list(@"sources", SCNGeometrySource.class), _apxElements = _apxSources ? list(@"elements", SCNGeometryElement.class) ?: @[] : nil;
+    _apxSources = list(@"sources", SCNGeometrySource.class), _apxElements = _apxSources ? list(@"elements", SCNGeometryElement.class) ?: @[] : nil, _apxChannels = list(@"channels", NSNumber.class);
     _apxMaterials = [list(@"materials", SCNMaterial.class) mutableCopy];
   }
   return self;
@@ -395,6 +411,7 @@ APX_SHOWN(NSArray<SCNLevelOfDetail *> *, levelsOfDetail, setLevelsOfDetail)
     if (v) [coder encodeObject:v forKey:k];
   }
   if (_apxSources) [coder encodeObject:_apxSources forKey:@"sources"], [coder encodeObject:_apxElements forKey:@"elements"];
+  if (_apxChannels) [coder encodeObject:_apxChannels forKey:@"channels"];
   [coder encodeObject:self.materials forKey:@"materials"];
 }
 @end

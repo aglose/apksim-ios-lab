@@ -41,7 +41,7 @@
   id<MTLCommandQueue> _queue;
   MTLRenderPassDescriptor *_pass;
   CADisplayLink *_link;
-  double _time, _before, _cost;  // of the last frame; when it was; how long pictures take
+  double _time, _before, _cost, _full;  // of the last frame; when it was; how long pictures of all pixels take, with one sample for each and with all that the app wants
   unsigned _change;
   int _still, _frames, _fps;
   double _second;
@@ -109,7 +109,7 @@ APX_SCENE_RENDERER
 - (void)_apxFrame:(CADisplayLink *)link {
   double now = link.timestamp;
   if (self.hidden || !(self.bounds.size.width > 0) || !(self.bounds.size.height > 0)) { link.paused = YES; return; }
-  if (!_r->_scene && !_dirty) { link.paused = YES; return; }
+  if (!_r->_scene && !_dirty && _change == ApxSCNChanges) { link.paused = YES; return; }  // one that is taken away leaves the background
   double dt = _before ? MIN(0.1, now - _before) : 0;
   _before = _time = now;
   BOOL inertia = _controller.inertiaRunning;
@@ -130,15 +130,18 @@ APX_SCENE_RENDERER
 }
 - (void)_apxPaint:(BOOL)moving {
   // While something moves the picture has as many pixels as can be made in time.
+  double const enough = 0.022;
   double scale = self.contentScaleFactor, part = 1;
-  if (moving && _cost > 0) part = MIN(1, MAX(0.34, sqrt(0.022 / _cost)));
+  int most = ApxSCNSamples(_antialiasingMode), samples = moving && _full > enough ? 1 : most;
+  if (samples == 1 && moving && _cost > 0) part = MIN(1, MAX(0.34, sqrt(enough / _cost)));
   if (part > 0.9) part = 1;
-  _coarse = part < 1;
-  int samples = _coarse ? 1 : ApxSCNSamples(_antialiasingMode);
+  _coarse = part < 1 || samples < most;
   double start = CACurrentMediaTime();
   CGImageRef i = [_r picture:self.bounds.size scale:scale * part samples:samples at:_time];
   double took = (CACurrentMediaTime() - start) / (part * part);
-  if (samples == 1 || !moving) _cost = _cost > 0 ? _cost * 0.8 + took * 0.2 : took;
+  double *cost = samples == 1 ? &_cost : &_full, before = *cost;
+  *cost = before > 0 ? before * 0.8 + took * 0.2 : took;
+  if (samples < most && before > 0) _full *= _cost / before;  // a scene that became lighter gets its samples back
   if (!i) return;
   [CATransaction begin], [CATransaction setDisableActions:YES];
   self.layer.contents = (__bridge id)i;

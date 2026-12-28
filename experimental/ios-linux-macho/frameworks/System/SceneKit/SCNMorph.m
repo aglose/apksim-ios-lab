@@ -96,9 +96,13 @@ APX_SHOWN(SCNGeometry *, baseGeometry, setBaseGeometry) APX_SHOWN(SCNMatrix4, ba
     if (!found) {
       NSMutableArray<NSNumber *> *way = [NSMutableArray new];
       SCNNode *n = b;
-      for (; n && n != old && n->_apxAbove; n = n->_apxAbove) [way addObject:@([n->_apxAbove->_apxBelow indexOfObjectIdenticalTo:n])];
+      for (; n && n != old && n->_apxAbove; n = n->_apxAbove) [way addObject:@([n->_apxAbove._apxChildren indexOfObjectIdenticalTo:n])];
       if (n == old)
-        for (found = new; way.count && found; [way removeLastObject]) found = way.lastObject.unsignedIntegerValue < found->_apxBelow.count ? found->_apxBelow[way.lastObject.unsignedIntegerValue] : nil;
+        for (found = new; way.count && found; [way removeLastObject]) {
+          NSArray<SCNNode *> *below = found._apxChildren;
+          NSUInteger i = way.lastObject.unsignedIntegerValue;
+          found = i < below.count ? below[i] : nil;
+        }
     }
     [bones addObject:found ?: b];
   }
@@ -132,5 +136,5 @@ APX_SHOWN(SCNGeometry *, baseGeometry, setBaseGeometry) APX_SHOWN(SCNMatrix4, ba
   [mesh measure];
   return mesh;
 }
-APX_CODED(@"baseGeometry", @"baseGeometryBindTransform", @"bones", @"boneInverseBindTransforms", @"boneWeights", @"boneIndices")
+APX_CODED(@"baseGeometry", @"baseGeometryBindTransform", @"bones", @"boneInverseBindTransforms", @"boneWeights", @"boneIndices", @"skeleton")
 @end

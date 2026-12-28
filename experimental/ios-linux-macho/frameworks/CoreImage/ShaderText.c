@@ -201,7 +201,8 @@ char *apx_shader_text(const char *text, size_t length, const char *const *names,
     if (c == '/' && d == '/') {
       while (i + 1 < length && text[i + 1] != '\n') i++;
     } else if (c == '/' && d == '*') {
-      for (i += 2; i < length && !(text[i] == '/' && text[i - 1] == '*'); i++) owed += text[i] == '\n';
+      size_t from = i += 2;
+      for (; i < length && !(i > from && text[i] == '/' && text[i - 1] == '*'); i++) owed += text[i] == '\n';
       plain[n++] = ' ';
     } else if (c == '\\' && d == '\n') i++, owed++;
     else if (c == '\\' && d == '\r') i += 2, owed++;

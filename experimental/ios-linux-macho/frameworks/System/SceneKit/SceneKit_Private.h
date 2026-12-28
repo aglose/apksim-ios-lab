@@ -30,6 +30,7 @@ V4 ApxSCNColor(id color);   // a UIColor, a CGColor or a number: linear, not mul
 // Called by every setter before it changes what can be seen: views at rest wake up. In a transaction with a duration, the change is animated from what is seen now.
 void ApxSCNWillChange(id object, NSString *key);
 void ApxSCNChanged(void);
+void ApxSCNQuietly(void (^block)(void));  // what the block changes in this thread is only for the picture that is made, and wakes nobody
 extern unsigned ApxSCNChanges;
 #define APX_ANIMATED(type, name, set) - (void)set:(type)v { ApxSCNWillChange(self, @#name), _##name = v; }
 #define APX_SHOWN(type, name, set) - (void)set:(type)v { ApxSCNChanged(), _##name = v; }
@@ -84,6 +85,8 @@ id ApxSCNMix(id a, id b, double t, NSString *key);
 id ApxSCNAnimated(CAAnimation *animation, double t, id base);
 
 // ---- Nodes ----
+// The tree, the actions and the animations of all nodes have one lock, as an app may change them in any thread. It is not held while blocks of the app run.
+#define APX_LOCKED @synchronized(SCNNode.class)
 @interface SCNNode () {
  @public
   __weak SCNNode *_apxAbove;
@@ -99,6 +102,8 @@ id ApxSCNAnimated(CAAnimation *animation, double t, id base);
 @property(nonatomic, readonly) M4 _apxLocalNow, _apxWorldNow, _apxWorld;  // Now: as seen
 @property(nonatomic, readonly) double _apxOpacityNow;
 @property(nonatomic, readonly) BOOL _apxHiddenNow;
+- (NSArray<SCNNode *> *)_apxChildren;   // as they are at the moment; one that shows how another is seen has none
+- (SCNNode *)_apxOver;                  // the parent; of one that shows how another is seen, that of the other
 - (SCNNode *)_apxTop;
 - (void)_apxShow:(M4)local;             // seen in this frame, the property stays
 - (void)_apxShowWorld:(M4)world;
@@ -208,15 +213,16 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
 - (instancetype)_apxInitWithScene:(SCNScene *)scene __attribute__((objc_method_family(init)));
 - (void)_apxStep:(double)dt time:(double)time;  // and shows the nodes where their bodies are
 - (BOOL)_apxMoves;
+- (double)_apxTime;  // of the frame of its scene
 - (V3)_apxForceAt:(V3)p velocity:(V3)v mass:(double)mass charge:(double)charge mask:(NSUInteger)mask time:(double)time drag:(BOOL *)any;
 @end
 @interface SCNPhysicsBody ()
 - (void)_apxNode:(SCNNode *)node;
 @end
 @interface SCNPhysicsField ()
-- (V3)_apxForceAt:(V3)p velocity:(V3)v mass:(double)mass charge:(double)charge time:(double)time;
-- (BOOL)_apxReaches:(V3)p;
-@property(nonatomic, weak) SCNNode *_apxNode;
+// Of the node that has the field: copies of a node share it.
+- (V3)_apxForceAt:(V3)p of:(SCNNode *)n velocity:(V3)v mass:(double)mass charge:(double)charge time:(double)time;
+- (BOOL)_apxReaches:(V3)p of:(SCNNode *)n;
 @end
 @interface SCNAudioPlayer ()
 - (void)_apxStart:(void (^)(void))done;

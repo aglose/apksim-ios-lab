@@ -374,7 +374,7 @@ static void run(Run *r, int at, F4 *local) {
     case N_CONTINUE: r->flow = CONTINUED; return;
     case N_NOP: return;
     case N_CLEAR: memset(local + n->slot, 0, sizeof(F4) * n->count); return;
-    case N_DISCARD: r->gone = true, r->spent = r->steps, r->steps = STEPS, r->flow = RETURNED; return;  // with no steps left all comes to its end
+    case N_DISCARD: r->spent = r->gone ? r->spent : r->steps, r->gone = true, r->steps = STEPS, r->flow = RETURNED; return;  // with no steps left all comes to its end
     default: eval(r, at, local);
   }
 }
@@ -390,6 +390,8 @@ typedef struct {
   Name name[CONSTANTS];
   bool bad, shader;
   char *message;
+  const ApxShaderName *given;  // what the host has for a shader
+  int givens;
 } Reader;
 static int fail(Reader *r, const char *format, ...) {
   if (!r->bad) {
@@ -582,6 +584,7 @@ static int called(Reader *r, const char *name) {
   }
   for (size_t i = 0; i < sizeof kBuiltins / sizeof *kBuiltins; i++) {
     if (strcmp(kBuiltins[i].name, name) || (int)strlen(kBuiltins[i].takes) != count) continue;
+    if (r->shader && kBuiltins[i].is >= B_COORD && kBuiltins[i].is <= B_SIZE) continue;  // a texture of a shader has no place of its own
     int wide = 1;
     for (int k = 0; k < count; k++) {
       int have = AT(list[k]).type, n = lanes(have);
@@ -957,6 +960,15 @@ static void function(Reader *r, int type, bool kernel, const char *name) {  // a
   if (r->bad) return;
   k->f[k->functions++] = f;
 }
+// A name that the host has may be told again, also among others: "uniform float u_a, u_b;". It stays the host's. Goes past it.
+static bool told(Reader *r, int type) {
+  int i = r->token == T_NAME ? r->givens - 1 : -1;
+  while (i >= 0 && strcmp(r->given[i].name, r->word)) i--;
+  if (i < 0) return false;
+  if (r->given[i].type != type) return fail(r, "%s is of another type", r->word), true;
+  next(r);
+  return true;
+}
 // What a shader has outside of its functions: "float a = 1.0, b;", "uniform ...". Its value is computed now.
 static void global(Reader *r, int type, Name *n, bool fixed) {
   ApxKernels *k = r->k;
@@ -985,7 +997,9 @@ static void global(Reader *r, int type, Name *n, bool fixed) {
       n->slot = (uint16_t)k->shared, n->shared = true, n->only = fixed, k->shared += w;
     }
     r->names++;
-    if (!take(r, ",")) break;
+    bool more;
+    while ((more = take(r, ",")) && told(r, type)) {}
+    if (!more) break;
     if (!(n = named(r, type))) return;
   }
   want(r, ";");
@@ -997,7 +1011,7 @@ static ApxKernels *program(const char *text, size_t length, const ApxShaderName 
   ApxKernels *k = calloc(1, sizeof *k);
   if (r && k) k->f = calloc(FUNCTIONS, sizeof *k->f), k->start = calloc(SHARED, sizeof(F4));
   if (!r || !k || !k->f || !k->start) { free(r), apx_kernels_free(k); return NULL; }
-  *r = (Reader){.k = k, .at = text, .end = text + length, .line = 1, .message = message, .shader = shader};
+  *r = (Reader){.k = k, .at = text, .end = text + length, .line = 1, .message = message, .shader = shader, .given = given, .givens = count};
   node(r, N_NOP, K_VOID, -1, -1, -1);  // what every failure gives, so that there is always one to look at
   if (!k->nodes) { free(r), apx_kernels_free(k); return NULL; }
   for (int i = 0; i < count; i++) {
@@ -1017,15 +1031,11 @@ static ApxKernels *program(const char *text, size_t length, const ApxShaderName 
     if (type < 0 || (type > K_BOOL && !(shader && (type == K_SAMPLER || width(type) > 1)))) { fail(r, "\"%s\" was not expected", r->word); break; }
     if (kernel && type != K_VEC4 && type != K_VEC2) { fail(r, "a kernel gives vec4 or vec2"); break; }
     next(r);
+    bool over = false;
+    while (!over && told(r, type)) over = !take(r, ",");
+    if (over) { want(r, ";"); continue; }
     char name[64];
     memcpy(name, r->word, sizeof name);
-    int told = shader ? count - 1 : -1;
-    while (told >= 0 && strcmp(given[told].name, name)) told--;
-    if (told >= 0) {  // what is there in any case may be told again
-      if (given[told].type != type) { fail(r, "%s is of another type", name); break; }
-      next(r), want(r, ";");
-      continue;
-    }
     Name *n = named(r, type);
     if (!n) break;
     if (take(r, "(")) function(r, type, kernel, name);
