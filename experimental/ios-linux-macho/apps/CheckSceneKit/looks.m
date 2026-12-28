@@ -58,7 +58,17 @@ static void lights(void) {
   ball.geometry.firstMaterial.lightingModelName = SCNLightingModelPhysicallyBased;
   NEAR(light(taken(s, 0), 100, 100), 0, .01);  // but not this model
   ball.geometry.firstMaterial.lightingModelName = SCNLightingModelBlinn;
-  SCNNode *off = lamp(SCNLightTypeOmni, SCNVector3Make(0, 0, 9));
+  SCNMaterial *m = ball.geometry.firstMaterial;
+  SCNNode *all = lamp(SCNLightTypeAmbient, SCNVector3Zero), *off = lamp(SCNLightTypeOmni, SCNVector3Make(0, 0, 9));
+  m.diffuse.contents = [UIColor colorWithWhite:.4 alpha:1];
+  NEAR(light(taken(s, 0), 100, 100), .4, .01);
+  m.selfIllumination.contents = UIColor.whiteColor;
+  NEAR(light(taken(s, 0), 100, 100), .4, .01);  // it is seen in full already
+  all.light.intensity = 300;
+  [s.rootNode addChildNode:all];
+  NEAR(light(taken(s, 0), 100, 100), .4527, .015);  // but the light from all around comes on top
+  m.selfIllumination.contents = nil, m.diffuse.contents = UIColor.whiteColor;
+  [all removeFromParentNode];
   off.light.intensity = 0;
   [s.rootNode addChildNode:off];
   NEAR(light(taken(s, 0), 100, 100), 0, .01);  // a light that is off is a light

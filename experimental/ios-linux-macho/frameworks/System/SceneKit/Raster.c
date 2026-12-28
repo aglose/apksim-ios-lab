@@ -583,6 +583,7 @@ static int look(const Work *w, const Face *f, double x, double y, int all, Look 
 #define EACH_LIGHT(l) for (uint32_t i_ = 0; i_ < frame->light_count; i_++) for (const ApxLight *l = it->lights >> i_ & 1 ? frame->lights + i_ : NULL; l; l = NULL)
 // A scene without lights, or with none but ambient ones, shows its surfaces in their full colors, whichever way they face; only the physical model is dark.
 // Measured with a scene of our own: a light of intensity 0, or one whose mask leaves a surface out, is a light all the same.
+// Ambient light comes on top; what a material lights itself with does not.
 static inline V3 unlit(const ApxFrame *frame) { return frame->light_count ? (V3){0, 0, 0} : (V3){1, 1, 1}; }
 // The light that a surface gets, for the models that are not physical; light probes give these none.
 static ApxContribution lighted(const ApxFrame *frame, const ApxItem *it, const ApxSurface *s) {
@@ -667,7 +668,7 @@ static V4 finished(const Work *w, const Face *f, const Look *k, const ApxContrib
       ApxContribution own;
       if (!given) own = lighted(frame, it, s), given = &own;
       V3 ambient = m->ambient_is_diffuse ? s->diffuse.xyz : s->ambient.xyz;  // a shader that sets the diffuse color sets both
-      color = ambient * given->ambient * s->ambientOcclusion + s->diffuse.xyz * (given->diffuse + s->selfIllumination.xyz) + s->specular.xyz * given->specular;
+      color = ambient * given->ambient * s->ambientOcclusion + s->diffuse.xyz * (given->diffuse + (frame->light_count ? s->selfIllumination.xyz : (V3){0, 0, 0})) + s->specular.xyz * given->specular;
     }
     color += s->reflective.xyz;
     if (it->mirror && frame->reflection) {  // the picture of the other side, as deep as the floor lets see
