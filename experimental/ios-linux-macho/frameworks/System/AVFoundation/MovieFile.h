@@ -20,7 +20,9 @@
 @interface ApxMovieTrack : NSObject {
  @package
   // Set before the first sample.
-  uint32_t _kind;  // 'vide' or 'soun'
+  uint32_t _kind;  // 'vide', 'soun' or 'meta'
+  uint32_t _number;  // in the file, once that is written
+  NSArray<NSArray *> *_beside;  // [an ApxMovieTrack, the four letters that say what it is for this one] each
   CMTimeScale _scale;  // 0: that of the first sample, or a multiple
   CGAffineTransform _turn;
   CGSize _size;  // zero: that of the pictures

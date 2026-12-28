@@ -183,4 +183,5 @@ CFArrayRef _Nullable CMSampleBufferGetSampleAttachmentsArray(CMSampleBufferRef s
 OSStatus CMSampleBufferCopyPCMDataIntoAudioBufferList(CMSampleBufferRef sbuf, int32_t frameOffset, int32_t numFrames, AudioBufferList *bufferList);
 CF_EXTERN_C_END
 CF_ASSUME_NONNULL_END
+#include <CoreMedia/CMMetadata.h>
 #endif

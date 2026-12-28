@@ -59,6 +59,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   unsigned _appended;
   int _group;
   BOOL _notFirst;
+  NSMutableArray<NSArray *> *_beside;  // [another input, the four letters that say what it is for this one] each
 }
 @synthesize sourceFormatHint = _hint;
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)type outputSettings:(NSDictionary *)settings { return [[self alloc] initWithMediaType:type outputSettings:settings]; }
@@ -114,7 +115,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (ApxMovieTrack *)_apxTrack {
   if (_track) return _track;
   _track = [ApxMovieTrack new];
-  _track->_kind = [_mediaType isEqual:AVMediaTypeVideo] ? 'vide' : 'soun';
+  _track->_kind = [_mediaType isEqual:AVMediaTypeVideo] ? 'vide' : [_mediaType isEqual:AVMediaTypeMetadata] ? 'meta' : 'soun';
   _track->_scale = _mediaTimeScale;
   _track->_turn = _transform;
   _track->_size = _naturalSize;
@@ -124,6 +125,9 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   _track->_language = _languageCode;
   _track->_tag = _extendedLanguageTag;
   _track->_metadata = _metadata;
+  NSMutableArray *beside = [NSMutableArray array];
+  for (NSArray *one in _beside) [beside addObject:@[ [one[0] _apxTrack], one[1] ]];  // each input knows only those before it in a circle
+  _track->_beside = beside;
   return _track;
 }
 
@@ -348,9 +352,25 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 }
 
 // ---- What changes nothing ----
-- (BOOL)canAddTrackAssociationWithTrackOfInput:(AVAssetWriterInput *)input type:(NSString *)type { return NO; }  // they are not written
+- (BOOL)canAddTrackAssociationWithTrackOfInput:(AVAssetWriterInput *)input type:(NSString *)type {
+  NSNumber *code = type ? ApxTrackReferences()[type] : nil;
+  if (!input || input == self || !code || (_writer && !isMovie(_writer._apxType))) return NO;
+  switch (code.unsignedIntValue) {
+    case 'cdsc': return [_mediaType isEqual:AVMediaTypeMetadata];
+    case 'fall': return [_mediaType isEqual:AVMediaTypeAudio] && [input.mediaType isEqual:AVMediaTypeAudio];
+    case 'folw': return [_mediaType isEqual:AVMediaTypeAudio] && [input.mediaType isEqual:AVMediaTypeSubtitle];
+    case 'forc': return [_mediaType isEqual:AVMediaTypeSubtitle] && [input.mediaType isEqual:AVMediaTypeSubtitle];
+    case 'tmcd': return [input.mediaType isEqual:AVMediaTypeTimecode];
+    default: return [input.mediaType isEqual:AVMediaTypeText];  // the list of chapters
+  }
+}
 - (void)addTrackAssociationWithTrackOfInput:(AVAssetWriterInput *)input type:(NSString *)type {
-  [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriterInput addTrackAssociationWithTrackOfInput:type:] the tracks cannot be associated"];
+  [self _apxLate:_cmd];
+  if (![self canAddTrackAssociationWithTrackOfInput:input type:type])
+    [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriterInput addTrackAssociationWithTrackOfInput:type:] the tracks cannot be associated"];
+  if (!_beside) _beside = [NSMutableArray array];
+  NSArray *one = @[ input, ApxTrackReferences()[type] ];
+  if (![_beside containsObject:one]) [_beside addObject:one];
 }
 - (BOOL)canPerformMultiplePasses { return NO; }
 - (AVAssetWriterInputPassDescription *)currentPassDescription { return nil; }
@@ -403,15 +423,6 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   return [_assetWriterInput _apxAppendPicture:picture at:time length:kCMTimeInvalid];
 }
 @end
-@implementation AVAssetWriterInputMetadataAdaptor
-+ (instancetype)assetWriterInputMetadataAdaptorWithAssetWriterInput:(AVAssetWriterInput *)input { return [[self alloc] initWithAssetWriterInput:input]; }
-- (instancetype)initWithAssetWriterInput:(AVAssetWriterInput *)input {
-  if ((self = [super init])) _assetWriterInput = input;
-  return self;
-}
-- (BOOL)appendTimedMetadataGroup:(AVTimedMetadataGroup *)group { return NO; }  // no writer takes such an input
-@end
-
 // ---- What is told of a segment ----
 @implementation AVAssetSegmentReportSampleInformation
 - (instancetype)_initApxAt:(CMTime)time offset:(NSInteger)offset length:(NSInteger)length key:(BOOL)key {
@@ -500,11 +511,12 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (NSArray *)inputs { return [_inputs copy]; }
 - (NSArray *)inputGroups { return [_groups copy]; }
 - (NSArray *)availableMediaTypes {
-  return !isMovie(_outputFileType) || [_outputFileType isEqual:AVFileTypeAppleM4A] ? @[ AVMediaTypeAudio ] : @[ AVMediaTypeVideo, AVMediaTypeAudio ];
+  return !isMovie(_outputFileType) || [_outputFileType isEqual:AVFileTypeAppleM4A] ? @[ AVMediaTypeAudio ] : @[ AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeMetadata ];
 }
 - (BOOL)canApplyOutputSettings:(NSDictionary *)s forMediaType:(AVMediaType)type {
   if (![self.availableMediaTypes containsObject:type ?: @""]) return NO;
   if (!s) return isMovie(_outputFileType);
+  if ([type isEqual:AVMediaTypeMetadata]) return NO;  // it is written as it comes
   if ([type isEqual:AVMediaTypeVideo]) {
     id codec = s[AVVideoCodecKey];
     if (!codec || [codec isEqual:AVVideoCodecTypeH264] || [codec isEqual:AVVideoCodecTypeHEVC]) return YES;
@@ -525,6 +537,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
     return NO;
   }
   if (!isMovie(_outputFileType) && _inputs.count) return NO;
+  if ([input.mediaType isEqual:AVMediaTypeMetadata] && input.sourceFormatHint && CMFormatDescriptionGetMediaSubType(input.sourceFormatHint) != kCMMetadataFormatType_Boxed) return NO;
   return [self canApplyOutputSettings:input.outputSettings forMediaType:input.mediaType];
 }
 - (void)addInput:(AVAssetWriterInput *)input {

@@ -223,6 +223,10 @@ static NSData *esdsOf(uint32_t codec, NSData *cookie, const AudioStreamBasicDesc
     [d _apxClose:e];
     return;
   }
+  if (_kind == 'meta') {
+    [d appendData:ApxMetadataEntry(_format, 1)];
+    return;
+  }
   const AudioStreamBasicDescription *a = CMAudioFormatDescriptionGetStreamBasicDescription(_format);
   BOOL pcm = _each != 0, big = (a->mFormatFlags & kAudioFormatFlagIsBigEndian) != 0, real = (a->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
   BOOL two = pcm && a->mBitsPerChannel == 16 && !real && a->mChannelsPerFrame <= 2 && a->mSampleRate < 65535.5;  // no higher rate has a place in the first version
@@ -378,6 +382,16 @@ static void metadata(NSMutableData *d, NSArray<AVMetadataItem *> *items, BOOL mo
   }
   [d _apxClose:elst];
   [d _apxClose:edts];
+  NSUInteger tref = 0;
+  for (NSArray *one in _beside) {
+    ApxMovieTrack *other = one[0];
+    if (!other->_number) continue;  // it had no samples
+    if (!tref) tref = [d _apxOpen:'tref'];
+    b = [d _apxOpen:[one[1] unsignedIntValue]];
+    [d _apxPut:other->_number bytes:4];
+    [d _apxClose:b];
+  }
+  if (tref) [d _apxClose:tref];
 
   NSUInteger mdia = [d _apxOpen:'mdia'];
   b = [d _apxOpen:'mdhd' version:1 flags:0];
@@ -395,9 +409,17 @@ static void metadata(NSMutableData *d, NSArray<AVMetadataItem *> *items, BOOL mo
     [d _apxClose:b];
   }
   NSUInteger minf = [d _apxOpen:'minf'];
-  b = _kind == 'vide' ? [d _apxOpen:'vmhd' version:0 flags:1] : [d _apxOpen:'smhd' version:0 flags:0];
-  [d _apxZeros:_kind == 'vide' ? 8 : 4];
-  [d _apxClose:b];
+  if (_kind == 'meta' && movie) {  // the header that QuickTime has for all but pictures and sounds
+    NSUInteger base = [d _apxOpen:'gmhd'];
+    b = [d _apxOpen:'gmin' version:0 flags:0];
+    [d _apxZeros:12];
+    [d _apxClose:b];
+    [d _apxClose:base];
+  } else {
+    b = _kind == 'vide' ? [d _apxOpen:'vmhd' version:0 flags:1] : [d _apxOpen:_kind == 'meta' ? 'nmhd' : 'smhd' version:0 flags:0];
+    [d _apxZeros:_kind == 'vide' ? 8 : _kind == 'meta' ? 0 : 4];
+    [d _apxClose:b];
+  }
   NSUInteger dinf = [d _apxOpen:'dinf'];
   b = [d _apxOpen:'dref' version:0 flags:0];
   [d _apxPut:1 bytes:4];
@@ -555,7 +577,10 @@ static NSMutableData *kinds(uint32_t brand, uint32_t other) {
   if (!_fixed || _measured != _tracks.count) {
     NSMutableData *d = [NSMutableData data];
     metadata(d, items, _movie);
-    for (ApxMovieTrack *t in _tracks) metadata(d, t->_metadata, _movie);
+    for (ApxMovieTrack *t in _tracks) {
+      metadata(d, t->_metadata, _movie);
+      if (t->_kind == 'meta') [d appendData:ApxMetadataEntry(t->_format, 1)];
+    }
     _measured = _tracks.count;
     _fixed = 1024 + 2048 * (int64_t)_measured + (int64_t)d.length;
   }
@@ -597,6 +622,7 @@ static NSError *unlike(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   } else if (!CFEqual(t->_format, format) && !CMFormatDescriptionEqual(t->_format, format)) {
     // One description for all samples: what a decoder needs may not change on the way.
     if (CMFormatDescriptionGetMediaSubType(t->_format) != CMFormatDescriptionGetMediaSubType(format)) return unlike();
+    if (t->_kind == 'meta') return unlike();  // its short numbers would mean something else
     if (t->_kind == 'vide') {
       id a = (__bridge id)CMFormatDescriptionGetExtension(t->_format, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
       id b = (__bridge id)CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
@@ -813,7 +839,7 @@ enum { MOST_HELD = 64 << 20 };  // bytes that wait for a track that is behind
       [d _apxClose:b];
       [d _apxClose:traf];
     }
-    [reports addObject:@[ @(number), t->_kind == 'vide' ? AVMediaTypeVideo : AVMediaTypeAudio, [NSValue valueWithCMTime:CMTimeMake(from, t->_scale)], [NSValue valueWithCMTime:CMTimeMake(to - from, t->_scale)] ]];
+    [reports addObject:@[ @(number), t->_kind == 'vide' ? AVMediaTypeVideo : t->_kind == 'meta' ? AVMediaTypeMetadata : AVMediaTypeAudio, [NSValue valueWithCMTime:CMTimeMake(from, t->_scale)], [NSValue valueWithCMTime:CMTimeMake(to - from, t->_scale)] ]];
     [firsts addObject:t->_kind == 'vide' ? @[ [NSValue valueWithCMTime:CMTimeMake(w[0].at + w[0].shift, t->_scale)], @(payload.length), @(w[0].size), @(w[0].key) ] : NSNull.null];
     [payload appendBytes:t->_payload.bytes length:(NSUInteger)taken];
     [t->_payload replaceBytesInRange:NSMakeRange(0, (NSUInteger)taken) withBytes:NULL length:0];
@@ -883,6 +909,8 @@ enum { MOST_HELD = 64 << 20 };  // bytes that wait for a track that is behind
   [d _apxPut:_tracks.count + 1 bytes:4];
   [d _apxClose:b];
   uint32_t number = 1;
+  for (ApxMovieTrack *t in _tracks) t->_number = number++;
+  number = 1;
   for (ApxMovieTrack *t in _tracks) [t _apxBox:d number:number++ from:start to:end scale:scale shift:shift wide:wide movie:_movie created:now];
   if (_pieced) {
     NSUInteger mvex = [d _apxOpen:'mvex'];

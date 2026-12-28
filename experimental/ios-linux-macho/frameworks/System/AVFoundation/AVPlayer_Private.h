@@ -106,6 +106,19 @@ AVMetadataItem *ApxMetadataItem(AVMetadataKeySpace space, id key, id value, NSSt
 - (void)_apxForgetGroup:(AVMediaSelectionGroup *)group;  // what was chosen there: it is chosen automatically again
 @end
 
+// ---- Tracks of metadata: MetadataTrack.m, Core Media's CMMetadata.m ----
+NSData *ApxMetadataEntry(CMFormatDescriptionRef format, uint16_t reference);  // the entry of a sample description
+void ApxMetadataKeyOf(NSDictionary *entry, NSString **identifier, NSString **type);
+CMFormatDescriptionRef ApxMetadataFormatOf(NSArray<AVMetadataItem *> *items) CF_RETURNS_RETAINED;  // raises when one has no kind of value
+NSData *ApxMetadataSample(NSArray<AVMetadataItem *> *items, CMFormatDescriptionRef format);         // nil: it does not fit
+NSArray<AVMetadataItem *> *ApxMetadataOfSample(NSData *bytes, CMFormatDescriptionRef format, CMTimeRange range);
+NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void);  // and the four letters that the file has for them
+
+@interface AVAssetReaderTrackOutput (ApxAdaptor)
+- (BOOL)_apxAdapt;                                             // NO: it has an adaptor, or reads already
+- (CMSampleBufferRef)_apxCopyForAdaptor CF_RETURNS_RETAINED;  // `copyNextSampleBuffer` raises from then on
+@end
+
 // ---- Items: each has a clock, which its player starts and stops ----
 @interface AVPlayerItem () {
  @package

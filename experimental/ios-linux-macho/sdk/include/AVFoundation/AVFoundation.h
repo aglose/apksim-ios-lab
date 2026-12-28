@@ -320,6 +320,14 @@ typedef NS_ENUM(NSInteger, AVAssetReaderStatus) {
 @property (nonatomic, readonly, nullable) NSDictionary<NSString *, id> *outputSettings;
 @property (nonatomic, copy) NSString *audioTimePitchAlgorithm;
 @end
+@class AVTimedMetadataGroup;
+@interface AVAssetReaderOutputMetadataAdaptor : NSObject
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)assetReaderOutputMetadataAdaptorWithAssetReaderTrackOutput:(AVAssetReaderTrackOutput *)trackOutput;
+- (instancetype)initWithAssetReaderTrackOutput:(AVAssetReaderTrackOutput *)trackOutput NS_DESIGNATED_INITIALIZER;
+@property (nonatomic, readonly) AVAssetReaderTrackOutput *assetReaderTrackOutput;
+- (nullable AVTimedMetadataGroup *)nextTimedMetadataGroup;
+@end
 @interface AVAudioMixInputParameters : NSObject <NSCopying, NSMutableCopying>
 @property (nonatomic, readonly) CMPersistentTrackID trackID;
 @property (nonatomic, readonly, copy, nullable) NSString *audioTimePitchAlgorithm;

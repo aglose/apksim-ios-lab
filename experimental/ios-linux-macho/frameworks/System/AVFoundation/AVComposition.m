@@ -535,7 +535,7 @@ static BOOL counts(CMTime t) { return CMTIME_IS_NUMERIC(t) && t.value >= 0; }
   NSMutableArray<AVMutableCompositionTrack *> *rest = [self.tracks mutableCopy];
   BOOL any = NO;
   for (AVAssetTrack *from in asset.tracks) {
-    if (!([from.mediaType isEqual:AVMediaTypeVideo] || [from.mediaType isEqual:AVMediaTypeAudio])) continue;
+    if (![@[ AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeMetadata ] containsObject:from.mediaType]) continue;
     AVMutableCompositionTrack *to = nil;
     for (AVMutableCompositionTrack *t in rest) if (!to && [t _apxTakes:from]) to = t;
     BOOL made = !to;

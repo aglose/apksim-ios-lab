@@ -14,6 +14,7 @@
  @package
   __weak AVAssetReader *_reader;
   NSMutableArray<NSValue *> *_ranges;  // that come after the present one
+  BOOL _adapted;                       // groups of metadata are read from it, and no samples
   BOOL _dry, _final;                   // nothing more to read of the ranges so far; there will be no others
 }
 - (instancetype)init {
@@ -33,7 +34,18 @@
 - (NSError *)_apxStart:(CMTimeRange)range { return nil; }
 - (CMSampleBufferRef)_apxCopyNext:(NSError **)error { return NULL; }
 - (void)_apxCancel {}
-- (CMSampleBufferRef)copyNextSampleBuffer { return [_reader _apxCopyNextOf:self]; }
+- (CMSampleBufferRef)copyNextSampleBuffer {
+  if (_adapted) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetReaderOutput copyNextSampleBuffer] cannot be called when there is an adaptor for this output"];
+  return [_reader _apxCopyNextOf:self];
+}
+@end
+@implementation AVAssetReaderTrackOutput (ApxAdaptor)
+- (BOOL)_apxAdapt {
+  AVAssetReader *r = _reader;
+  if (_adapted || (r && r.status != AVAssetReaderStatusUnknown)) return NO;
+  return _adapted = YES;
+}
+- (CMSampleBufferRef)_apxCopyForAdaptor { return [_reader _apxCopyNextOf:self]; }
 @end
 
 static const double GAP_SECONDS = 0.02;

@@ -38,6 +38,8 @@ typedef struct {
   uint32_t configKind; // 'avcC', 'hvcC', 'esds', 'alac', ... with its bytes, or 0
   const uint8_t *config;
   size_t configSize;
+  struct { uint32_t type, id; } to[16];  // tracks that this one refers to, and as what: 'cdsc', 'chap', ...
+  int refers;
   const uint8_t *table;  // the stbl box, for ApxMediaSamples
   size_t tableSize;
 } ApxMediaTrack;

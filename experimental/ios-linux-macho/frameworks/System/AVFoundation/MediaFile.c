@@ -108,6 +108,7 @@ static void entry(ApxMediaTrack *t, Bytes all, int listVersion) {  // the first 
     if (e.n < head) return;
     parts = (Bytes){e.p + head, e.n - head};
   } else {
+    if (t->kind == 'meta' && type == 'mebx') setConfig(t, type, (Bytes){e.p - 8, e.n + 8});  // all of it, as Core Media reads it
     return;
   }
   uint32_t kind;
@@ -229,6 +230,10 @@ static void track(ApxMedia *m, Bytes trak) {
   b = find(mdia, 'elng');
   if (b.n > 4) t->tag = copyText(b.p + 4, strnlen((const char *)b.p + 4, b.n - 4));
   edits(t, trak, m->timescale);
+  Bytes all = find(trak, 'tref'), one;
+  uint32_t as;
+  while (next(&all, &as, &one))
+    for (size_t i = 0; i + 4 <= one.n && t->refers < (int)(sizeof t->to / sizeof *t->to); i += 4) t->to[t->refers].type = as, t->to[t->refers++].id = be32(one.p + i);
   table(t, find(find(mdia, 'minf'), 'stbl'));
   // From 65536 Hz on the field for the rate is too small, and 0. Then it is the clock of the track that says it.
   if (t->kind == 'soun' && !(t->rate > 0)) t->rate = t->timescale;

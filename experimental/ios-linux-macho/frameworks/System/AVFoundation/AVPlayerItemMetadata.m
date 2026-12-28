@@ -1,12 +1,25 @@
-// What a stream says beside its pictures: ID3 tags in its segments, told when their time comes, and the date ranges of its playlist, told at once.
+// What a film says beside its pictures: tracks of metadata of a file and ID3 tags in the segments of a stream, told when their time comes, and the date
+// ranges of a playlist, told at once.
 #import "AVPlayer_Private.h"
 #import "Stream.h"
+#import "Film.h"
 #import <objc/runtime.h>
 #include "apx.h"
 
 // ---- Timed metadata ----
 static const double LOOKS = 0.03;  // seconds between two looks for the next tag
 enum { KEPT = 8 };                 // segments whose tags are kept
+// A track of a file, whose samples say how long they are in force.
+@interface ApxNoteTrack : NSObject {
+ @package
+  AVAssetTrack *_track;
+  ApxTrackSamples *_samples;
+  BOOL _open;       // once it could be read
+  int64_t _toldRank;  // -1: none since the last jump
+}
+@end
+@implementation ApxNoteTrack
+@end
 @implementation AVPlayerItemMetadataOutput {
   NSSet<NSString *> *_identifiers;  // nil: all
   dispatch_source_t _timer;         // what follows is the main thread's
@@ -16,6 +29,8 @@ enum { KEPT = 8 };                 // segments whose tags are kept
   NSMutableDictionary<NSNumber *, NSArray<ApxStreamNote *> *> *_notes;  // by the segment's number
   NSMutableArray<NSNumber *> *_order;
   BOOL _loading;
+  __weak AVAsset *_asset;           // of which _tracks are
+  NSArray<ApxNoteTrack *> *_tracks;
   double _told;                     // up to where everything was told; NAN: from the present place on
 }
 - (instancetype)init { return [self initWithIdentifiers:nil]; }
@@ -29,6 +44,7 @@ enum { KEPT = 8 };                 // segments whose tags are kept
 - (void)dealloc {
   if (_timer) dispatch_source_cancel(_timer);
   [_loader cancel];
+  for (ApxNoteTrack *t in _tracks) [t->_samples cancel];
 }
 - (void)setDelegate:(id<AVPlayerItemMetadataOutputPushDelegate>)delegate queue:(dispatch_queue_t)queue {
   @synchronized(self) {
@@ -89,10 +105,78 @@ enum { KEPT = 8 };                 // segments whose tags are kept
   _notes[n] = notes;
   [_order addObject:n];
 }
+- (BOOL)_apxNew:(AVAsset *)asset {
+  if (asset == _asset) return NO;
+  for (ApxNoteTrack *t in _tracks) [t->_samples cancel];
+  _asset = asset;
+  NSMutableArray *all = [NSMutableArray array];
+  for (AVAssetTrack *one in asset._apxStream ? @[] : [asset tracksWithMediaType:AVMediaTypeMetadata]) {
+    ApxNoteTrack *t = [ApxNoteTrack new];
+    t->_track = one;
+    t->_samples = [[ApxTrackSamples alloc] initWithAsset:asset track:one];
+    t->_toldRank = -1;
+    if (t->_samples) [all addObject:t];
+  }
+  _tracks = all;
+  if (!all.count) return YES;
+  if (!_work) _work = dispatch_queue_create("apksim.stream.notes", NULL);
+  dispatch_async(_work, ^{
+    for (ApxNoteTrack *t in all) {
+      if (![t->_samples open]) continue;
+      dispatch_async(dispatch_get_main_queue(), ^{ t->_open = YES; });
+    }
+  });
+  return YES;
+}
+// UNDOCUMENTED: a jump tells the group that is in force there, as the app has to know what to show.
+- (void)_apxLook:(ApxNoteTrack *)t of:(AVPlayerItem *)item until:(double)until to:(dispatch_queue_t)queue {
+  enum { MOST = 64 };  // of one look; the others come with the next
+  const ApxSamples *s = t->_samples->_samples;
+  if (!s->count || until < CMTimeGetSeconds([t->_samples timeOf:s->shown[0]])) return;
+  int64_t last = [t->_samples rankAt:until], from = t->_toldRank < 0 ? last : t->_toldRank + 1;
+  last = MIN(last, from + MOST - 1);
+  if (from > last) return;
+  t->_toldRank = last;
+  AVPlayerItemTrack *track = nil;
+  for (AVPlayerItemTrack *one in item.tracks) if (one.assetTrack.trackID == t->_track.trackID) track = one;
+  if (track && !track.enabled) return;
+  __weak AVPlayerItemMetadataOutput *weak = self;
+  NSSet *identifiers = _identifiers;
+  dispatch_async(_work, ^{
+    NSMutableArray *groups = [NSMutableArray array];
+    for (int64_t i = from; i <= last; i++) {
+      uint32_t number = s->shown[i];
+      NSData *d = [t->_samples bytesOf:number];
+      if (!d) continue;
+      CMTime at = [t->_samples timeOf:number];
+      CMTimeRange range = CMTimeRangeMake(at, CMTimeMake(s->sample[number].length, at.timescale));
+      NSArray *all = ApxMetadataOfSample(d, [t->_samples formatOf:number], range);
+      NSMutableArray *items = [NSMutableArray array];
+      for (AVMetadataItem *one in all) if (!identifiers || [identifiers containsObject:one.identifier]) [items addObject:one];
+      if (items.count || !all.count) [groups addObject:[[AVTimedMetadataGroup alloc] initWithItems:items timeRange:range]];  // one without items ends the one before
+    }
+    AVPlayerItemMetadataOutput *me = weak;
+    dispatch_queue_t now;
+    id<AVPlayerItemMetadataOutputPushDelegate> d = [me _apxDelegate:&now];
+    if (groups.count && [d respondsToSelector:@selector(metadataOutput:didOutputTimedMetadataGroups:fromPlayerItemTrack:)])
+      dispatch_async(queue, ^{ [d metadataOutput:me didOutputTimedMetadataGroups:groups fromPlayerItemTrack:track]; });
+  });
+}
 - (void)_apxLook {
   AVPlayerItem *item = self._apxItem;
   dispatch_queue_t queue = nil;
   id<AVPlayerItemMetadataOutputPushDelegate> d = [self _apxDelegate:&queue];
+  if (item._apxReady && d && queue && !item.asset._apxStream) {
+    [self _apxNew:item.asset];
+    double place, speed;
+    [item _apxClock:&place speed:&speed];
+    if (isnan(_told) || speed < 0) for (ApxNoteTrack *t in _tracks) t->_toldRank = -1;
+    if (speed < 0) return;
+    for (ApxNoteTrack *t in _tracks)
+      if (t->_open) [self _apxLook:t of:item until:place + (speed > 0 ? MAX(0, MIN(60, _advanceIntervalForDelegateInvocation)) : 0) to:queue];
+    _told = place;
+    return;
+  }
   ApxStream *stream = item._apxReady ? item.asset._apxStream : nil;
   if (!stream || !d || !queue) return;
   if (stream != _stream) {

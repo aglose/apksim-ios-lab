@@ -52,6 +52,10 @@ static BOOL knowsSound(UInt32 format) {
   }
 }
 
+NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void) {
+  return @{AVTrackAssociationTypeAudioFallback : @((uint32_t)'fall'), AVTrackAssociationTypeChapterList : @((uint32_t)'chap'), AVTrackAssociationTypeForcedSubtitlesOnly : @((uint32_t)'forc'),
+           AVTrackAssociationTypeSelectionFollower : @((uint32_t)'folw'), AVTrackAssociationTypeTimecode : @((uint32_t)'tmcd'), AVTrackAssociationTypeMetadataReferent : @((uint32_t)'cdsc')};
+}
 @implementation AVAssetTrack
 - (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale {
   if ((self = [super init])) {
@@ -140,7 +144,7 @@ static BOOL knowsSound(UInt32 format) {
         a.mFramesPerPacket = a.mFormatID == kAudioFormatMPEG4AAC ? 1024 : a.mFormatID == kAudioFormatMPEGLayer3 ? 1152 : 0;
       }
       CMAudioFormatDescriptionCreate(NULL, &a, 0, NULL, _config.length, _config.bytes, NULL, &d);
-    } else {
+    } else if (!_config || _t.configKind != 'mebx' || CMMetadataFormatDescriptionCreateFromBigEndianMetadataDescriptionData(NULL, _config.bytes, _config.length, NULL, &d)) {
       CMFormatDescriptionCreate(NULL, _t.kind, _t.codec, NULL, &d);
     }
     _formats = d ? @[ CFBridgingRelease(d) ] : @[];
@@ -181,8 +185,23 @@ static BOOL knowsSound(UInt32 format) {
 }
 - (NSArray *)availableMetadataFormats { return @[]; }
 - (NSArray *)metadataForFormat:(AVMetadataFormat)format { return @[]; }
-- (NSArray *)availableTrackAssociationTypes { return @[]; }  // 'tref' boxes are not read
-- (NSArray *)associatedTracksOfType:(AVTrackAssociationType)type { return @[]; }
+- (NSArray *)availableTrackAssociationTypes {
+  NSMutableArray *all = [NSMutableArray array];
+  NSDictionary *names = ApxTrackReferences();
+  for (NSString *name in [names.allKeys sortedArrayUsingSelector:@selector(compare:)])
+    for (int i = 0; i < _t.refers; i++)
+      if (_t.to[i].type == [names[name] unsignedIntValue] && ![all containsObject:name]) [all addObject:name];
+  return all;
+}
+- (NSArray *)associatedTracksOfType:(AVTrackAssociationType)type {
+  NSMutableArray *all = [NSMutableArray array];
+  uint32_t code = type ? [ApxTrackReferences()[type] unsignedIntValue] : 0;
+  for (int i = 0; code && i < _t.refers; i++) {
+    AVAssetTrack *t = _t.to[i].type == code ? [self._apxHome trackWithTrackID:(CMPersistentTrackID)_t.to[i].id] : nil;
+    if (t && ![all containsObject:t]) [all addObject:t];
+  }
+  return all;
+}
 @end
 
 // ---- AVAsset ----
