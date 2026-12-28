@@ -223,7 +223,7 @@ void check_plays(void) {
   WAIT([h.said isEqual:@"Grüße,second,,third+fourth"]);
   SAME(h.said, @"Grüße,second,,third+fourth");
   SAME(h->track.assetTrack.mediaType, AVMediaTypeMetadata);
-  SAME(i.timedMetadata.lastObject.stringValue, @"fourth");
+  WAIT([i.timedMetadata.lastObject.stringValue isEqual:@"fourth"]);  // from an output of its own, which may come later
   [p pause];
   // A jump tells what is in force at its end.
   [h->all removeAllObjects];

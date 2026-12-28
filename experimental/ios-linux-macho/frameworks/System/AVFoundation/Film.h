@@ -18,6 +18,8 @@ uint32_t ApxDecoderCodec(const ApxMediaTrack *t);  // the codec's name in media_
   NSError *_error;
   BOOL _unread;  // because of that the source gave nothing, which may be otherwise the next time
   BOOL _empty;   // the track has no samples, and says so
+  NSData *_entry;  // the sample description, as it is in the file
+  NSURL *_where;   // the file that they are in; nil: they come from a server or the app
   double _ends;  // no picture begins there or behind it: the edit list's end, or INFINITY
 }
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track;  // the asset is loaded
@@ -36,6 +38,7 @@ uint32_t ApxDecoderCodec(const ApxMediaTrack *t);  // the codec's name in media_
   NSArray<ApxPart *> *_parts;
   NSArray *_files;  // of each part, ApxTrackSamples or NSNull. Parts of the same track share one
 }
+- (uint32_t)partOf:(uint32_t)number;
 - (BOOL)hides:(uint32_t)number;  // it is only there for those behind it, and never seen
 @end
 

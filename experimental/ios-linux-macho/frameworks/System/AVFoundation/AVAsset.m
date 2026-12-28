@@ -66,6 +66,9 @@ NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void) {
     _t.tag = NULL;
     _t.config = NULL;
     _t.table = NULL;
+    _t.entry = NULL;
+    _elsewhere = t->elsewhere ? [NSString stringWithUTF8String:t->elsewhere] : nil;
+    _t.elsewhere = NULL;
     _length = CMTimeMakeWithSeconds(t->seconds, scale);
   }
   return self;
@@ -97,7 +100,20 @@ NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void) {
   return d && d->can(ApxDecoderCodec(&_t));
 }
 - (BOOL)isEnabled { return _t.enabled; }
-- (BOOL)isSelfContained { return YES; }
+- (AVCompositionTrack *)_apxComposed { return nil; }
+- (instancetype)_initApxLike:(AVAssetTrack *)other in:(AVAsset *)asset {
+  if ((self = [super init])) {
+    _asset = asset;
+    _t = other->_t;
+    _tag = other->_tag;
+    _config = other->_config;
+    _length = other->_length;
+    _url = other->_url;
+    _elsewhere = other->_elsewhere;
+  }
+  return self;
+}
+- (BOOL)isSelfContained { return !_elsewhere; }
 - (long long)totalSampleDataLength { return (long long)_t.bytes; }
 - (BOOL)hasMediaCharacteristic:(AVMediaCharacteristic)c {
   if ([c isEqual:AVMediaCharacteristicVisual]) return _t.kind == 'vide' || _t.kind == 'sbtl' || _t.kind == 'clcp' || _t.kind == 'text';
@@ -213,10 +229,14 @@ NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void) {
     _duration = kCMTimeZero;
     _tracks = @[];
     _waiting = [NSMutableArray array];
+    _rate = _volume = 1;
+    _turn = CGAffineTransformIdentity;
   }
   return self;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
+- (NSURL *)_apxFile { return nil; }
+- (CGSize)_apxNatural { return self._apxPictureSize; }
 - (void)dealloc {  // who still waits is told, though nothing came
   for (dispatch_block_t block in _waiting) block();
 }
@@ -294,9 +314,9 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
   for (AVMetadataItem *i in self.metadata) if ([@[ @"©lyr", @"USLT", @"LYRICS" ] containsObject:i.key]) return i.stringValue;
   return nil;
 }
-- (float)preferredRate { return 1; }
-- (float)preferredVolume { return 1; }
-- (CGAffineTransform)preferredTransform { return CGAffineTransformIdentity; }
+- (float)preferredRate { return [self _apxWait] ? _rate : 1; }
+- (float)preferredVolume { return [self _apxWait] ? _volume : 1; }
+- (CGAffineTransform)preferredTransform { return [self _apxWait] ? _turn : CGAffineTransformIdentity; }
 - (BOOL)providesPreciseDurationAndTiming { return YES; }
 - (NSArray *)tracks { return [self _apxWait] ? _tracks : @[]; }
 - (NSArray *)_apxTracks:(BOOL (^)(AVAssetTrack *))fits {
@@ -341,7 +361,39 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
   ApxStream *s = self._apxStream;  // which is only known once the asset is loaded
   return s && s->_locked;
 }
-- (BOOL)containsFragments { return NO; }
+- (BOOL)canContainFragments { return [self _apxWait] && _extends; }
+- (BOOL)containsFragments { return [self _apxWait] && _pieces; }
+- (CMTime)overallDurationHint { return self.duration; }  // UNDOCUMENTED: what it is without a hint in the file
+// UNDOCUMENTED: that the tracks stay the same objects, and which of the notifications come first.
+- (void)_apxRenew:(AVAsset *)fresh {
+  if (![self _apxWait] || ![fresh _apxWait]) return;
+  BOOL longer = CMTimeCompare(_duration, fresh->_duration) != 0, more = _pieces != fresh->_pieces, whole = _extends && !fresh->_extends;
+  @synchronized(self) {
+    NSMutableArray *all = [_tracks mutableCopy];
+    for (AVAssetTrack *t in fresh->_tracks) {
+      AVAssetTrack *old = nil;
+      for (AVAssetTrack *o in _tracks) if (o.trackID == t.trackID) old = o;
+      if (old) {
+        @synchronized(old) {
+          old->_t = t->_t;
+          old->_length = t->_length;
+          old->_elsewhere = t->_elsewhere;
+        }
+      } else {
+        AVAssetTrack *new = [[(_tracks.firstObject ?: t).class alloc] _initApxLike:t in:self];
+        [all addObject:new];
+      }
+    }
+    _tracks = all;
+    _duration = fresh->_duration;
+    _extends = fresh->_extends;
+    _pieces = fresh->_pieces;
+  }
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  if (whole) [center postNotificationName:AVAssetWasDefragmentedNotification object:self];
+  if (more) [center postNotificationName:AVAssetContainsFragmentsDidChangeNotification object:self];
+  if (longer) [center postNotificationName:AVAssetDurationDidChangeNotification object:self];
+}
 - (void)cancelLoading {}
 - (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)error {
   [_change lock];
@@ -530,6 +582,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 }
 @end
 @interface AVURLAsset ()
+- (NSError *)_apxForbids:(const ApxMedia *)m;
 - (void)_apxTake:(ApxReading *)r;
 @end
 
@@ -636,8 +689,12 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 }
 - (ApxMediaSource *)_apxSource {
   if ((_source && _source->_live) || self._apxStream) return nil;
-  return ApxMediaSourceOf(ApxIndexOfDownload(_URL) ?: _URL, _options, self.resourceLoader);
+  return self._apxOpen;
 }
+- (ApxMediaSource *)_apxOpen { return ApxMediaSourceOf(ApxIndexOfDownload(_URL) ?: _URL, _options, self.resourceLoader); }
+- (Class)_apxKind { return AVAssetTrack.class; }
+- (NSDictionary *)_apxOptions { return _options; }
+- (NSURL *)_apxFile { return _URL.isFileURL ? _URL : nil; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, URL = %@>", self.class, self, _URL]; }
 - (void)dealloc {
   [_source cancel];
@@ -661,7 +718,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 - (void)_apxBegin {
   ApxReading *r = [ApxReading new];
   r->_asset = self;
-  r->_source = ApxMediaSourceOf(ApxIndexOfDownload(_URL) ?: _URL, _options, self.resourceLoader);
+  r->_source = self._apxOpen;
   @synchronized(self) {
     _source = r->_source;
     _reading = r;
@@ -682,9 +739,25 @@ static void readAsset(void *context) {
     }
     [r->_source close];
     AVURLAsset *asset = r->_asset;
+    if (!error && r->_media) error = [asset _apxForbids:r->_media];
     if (!error) [asset _apxTake:r];
     [asset _apxEnd:error ? AVKeyValueStatusFailed : AVKeyValueStatusLoaded error:error];
   }
+}
+// What the app wants of films whose samples are in other files. Those on servers are never followed, nor any from there.
+- (NSError *)_apxForbids:(const ApxMedia *)m {
+  id value = _options[AVURLAssetReferenceRestrictionsKey] ?: _options[AVMovieReferenceRestrictionsKey];
+  NSUInteger not = [value isKindOfClass:NSNumber.class] ? [value unsignedIntegerValue] : 0;
+  for (int i = 0; i < m->count && not; i++) {
+    if (!m->tracks[i].elsewhere) continue;
+    NSURL *other = [NSURL URLWithString:@(m->tracks[i].elsewhere) ?: @"" relativeToURL:_URL].absoluteURL;
+    BOOL here = _URL.isFileURL, there = other.isFileURL;
+    if ((here && there && not & AVAssetReferenceRestrictionForbidLocalReferenceToLocal) || (here && !there && not & AVAssetReferenceRestrictionForbidLocalReferenceToRemote) ||
+        (!here && there && not & AVAssetReferenceRestrictionForbidRemoteReferenceToLocal) ||
+        (!here && !there && not & AVAssetReferenceRestrictionForbidCrossSiteReference && ![other.host isEqual:_URL.host]))
+      return ApxMediaError(AVErrorOperationNotAllowed, @"Cannot Open", @"The file refers to media that it may not refer to.");
+  }
+  return nil;
 }
 - (void)_apxTake:(ApxReading *)r {
   [_change lock];
@@ -693,11 +766,15 @@ static void readAsset(void *context) {
   if (!loading) return;
   const ApxMedia *m = r->_media;
   NSMutableArray *tracks = [NSMutableArray array];
-  for (int i = 0; m && i < m->count; i++) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:m->tracks + i scale:r->_length.timescale]];
+  for (int i = 0; m && i < m->count; i++) [tracks addObject:[[self._apxKind alloc] _initApxWithAsset:self track:m->tracks + i scale:r->_length.timescale]];
   if (r->_stream) [tracks addObjectsFromArray:r->_tracks];
   else if (!m) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&r->_only scale:(int32_t)r->_only.timescale]];
   _duration = r->_length;
   _metadata = r->_metadata;
+  if (m) {
+    _extends = m->fragmented != 0, _pieces = m->pieces != 0, _rate = (float)m->rate, _volume = (float)m->volume;
+    _turn = CGAffineTransformMake(m->matrix[0], m->matrix[1], m->matrix[2], m->matrix[3], m->matrix[4], m->matrix[5]);
+  }
   for (AVAssetTrack *t in tracks) t->_url = _URL;
   _tracks = tracks;
   if (!r->_source->_live) [self _apxJudge];

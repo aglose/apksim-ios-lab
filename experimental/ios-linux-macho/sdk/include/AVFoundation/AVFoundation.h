@@ -224,7 +224,9 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @property (nonatomic, readonly, getter=isExportable) BOOL exportable;
 @property (nonatomic, readonly, getter=isComposable) BOOL composable;
 @property (nonatomic, readonly) BOOL hasProtectedContent;
+@property (nonatomic, readonly) BOOL canContainFragments;
 @property (nonatomic, readonly) BOOL containsFragments;
+@property (nonatomic, readonly) CMTime overallDurationHint;
 - (void)cancelLoading;
 @property (nonatomic, readonly, nullable) AVMetadataItem *creationDate;
 @property (nonatomic, readonly, nullable) NSString *lyrics;
@@ -833,4 +835,5 @@ NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVPlayerItemMore.h>
 #import <AVFoundation/AVPlaybackMore.h>
 #import <AVFoundation/AVCaptureMore.h>
+#import <AVFoundation/AVMovie.h>
 #endif

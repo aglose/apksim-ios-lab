@@ -37,6 +37,9 @@ void apx_av_change(id object, const char *key, BOOL will);
   NSArray<AVAssetTrack *> *_tracks;
   NSArray<AVMetadataItem *> *_metadata;
   NSMutableArray<dispatch_block_t> *_waiting;
+  BOOL _extends, _pieces;  // fragments may follow; one has
+  float _rate, _volume;    // as the film is to be played
+  CGAffineTransform _turn;
 }
 - (BOOL)_apxServes;  // its bytes come from a server or from the app
 - (int)_apxRequests:(int64_t *)bytes status:(int *)status;
@@ -45,6 +48,9 @@ void apx_av_change(id object, const char *key, BOOL will);
 - (BOOL)_apxWait;                         // loads it if need be; NO when that failed
 - (void)_apxBegin;                        // starts the reading, which ends with _apxEnd; the reader does not keep the asset
 - (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error;
+- (NSURL *)_apxFile;           // in which its samples lie, unless a track says another one; nil: in none
+- (CGSize)_apxNatural;         // of what is put together: as large as its largest picture, or what was set
+- (void)_apxRenew:(AVAsset *)fresh;  // the same file, read once more after fragments were added to it. On the main thread
 - (ApxMediaSource *)_apxSource;  // one more, for whoever reads samples; nil when there is nothing to read them from
 - (ApxStream *)_apxStream;     // of HTTP Live Streaming, or nil
 - (void)_apxWithin:(double)peak size:(CGSize)size;  // limits for the variant of a stream that is not read so far; 0: none
@@ -60,7 +66,10 @@ void apx_av_change(id object, const char *key, BOOL will);
   CMTime _length;
   NSArray *_formats;
   NSURL *_url;  // of the asset's file: who puts a track into a composition need not keep its asset
+  NSString *_elsewhere;  // the samples are in the file of this URL
 }
+- (AVCompositionTrack *)_apxComposed;  // itself, or what a track that can be edited is made of; nil: it has its own samples
+- (instancetype)_initApxLike:(AVAssetTrack *)other in:(AVAsset *)asset __attribute__((objc_method_family(init)));
 - (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale;
 - (const ApxMediaTrack *)_apxMedia;  // without what it points to
 - (NSData *)_apxConfig;
@@ -82,6 +91,9 @@ void apx_av_change(id object, const char *key, BOOL will);
 @end
 @interface AVAssetTrackSegment ()
 - (instancetype)_initApxWithMapping:(CMTimeMapping)mapping __attribute__((objc_method_family(init)));
+@end
+@interface AVCompositionTrackSegment ()
+- (AVAssetTrack *)_apxTrack;  // nil: it is empty, or was not found
 @end
 @interface AVCompositionTrack ()
 - (NSArray<ApxPart *> *)_apxParts;
@@ -252,6 +264,11 @@ void ApxLayersFollow(AVPlayerItem *item);  // the item runs, stops or jumps: its
 - (void)_apxMoved;  // it stands somewhere else, began to play or stopped
 @end
 NSURL *ApxIndexOfDownload(NSURL *folder);  // the playlist in a folder that AVAssetDownloadTask made; nil: it is none
+@interface AVURLAsset ()
+- (ApxMediaSource *)_apxOpen;  // for all who read it
+- (Class)_apxKind;             // of the tracks of a file
+- (NSDictionary *)_apxOptions;
+@end
 @interface AVURLAsset (ApxDownloads)
 - (ApxStream *)_apxStreamForDownload;
 @end

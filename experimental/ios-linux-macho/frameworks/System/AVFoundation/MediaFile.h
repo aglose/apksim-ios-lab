@@ -40,6 +40,10 @@ typedef struct {
   size_t configSize;
   struct { uint32_t type, id; } to[16];  // tracks that this one refers to, and as what: 'cdsc', 'chap', ...
   int refers;
+  double aperture[6];     // QuickTime's 'tapt': the sizes of the clean, the production and the encoded picture; 0: it does not say them
+  char *elsewhere;        // a URL: the samples are in that file, or NULL
+  const uint8_t *entry;   // the first sample description, as it is in the file
+  size_t entrySize;
   const uint8_t *table;  // the stbl box, for ApxMediaSamples
   size_t tableSize;
 } ApxMediaTrack;
@@ -57,6 +61,8 @@ typedef struct {
   uint32_t timescale;
   int64_t ticks;    // 0: the file does not say how long it is
   int fragmented;
+  int pieces;       // there is at least one fragment
+  double rate, volume, matrix[6];  // as the film is to be played
   int64_t created;  // seconds since 1904, 0 when not known
   int count, texts;
   ApxMediaTrack *tracks;

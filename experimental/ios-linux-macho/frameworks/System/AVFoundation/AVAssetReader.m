@@ -132,7 +132,7 @@ static CMSampleBufferRef ApxPictureSample(ApxFilmPicture *p, NSDictionary *setti
   _from = MAX(0, CMTimeGetSeconds(range.start));
   _until = CMTIME_IS_NUMERIC(range.duration) ? CMTimeGetSeconds(CMTimeRangeGetEnd(range)) : INFINITY;
   BOOL seen = [_track.mediaType isEqual:AVMediaTypeVideo], heard = [_track.mediaType isEqual:AVMediaTypeAudio];
-  if (_outputSettings && seen && [_track isKindOfClass:AVCompositionTrack.class]) {
+  if (_outputSettings && seen && _track._apxComposed) {
     ApxTrackFilm *film = [[ApxTrackFilm alloc] initWithAsset:asset track:_track];
     [_lock lock];
     _parts = film;

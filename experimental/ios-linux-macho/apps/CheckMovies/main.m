@@ -1,7 +1,7 @@
 // Films that are more than pictures and sound: tracks of metadata, films that are edited in place. The app makes all its files itself.
 #import "Check.h"
 
-#define PARTS(X) X(describes) X(tracks) X(plays)
+#define PARTS(X) X(describes) X(tracks) X(plays) X(opens) X(edits) X(refers) X(adds) X(grows)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 
@@ -19,6 +19,7 @@ NSString *thrown(void (^block)(void)) {
   @try {
     block();
   } @catch (NSException *e) {
+    fprintf(stderr, "raised: %s\n", e.reason.UTF8String);
     return e.name;
   }
   return nil;
