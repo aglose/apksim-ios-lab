@@ -4,6 +4,10 @@
 id NSErrorMergePolicy, NSMergeByPropertyObjectTrumpMergePolicy, NSMergeByPropertyStoreTrumpMergePolicy,
    NSOverwriteMergePolicy, NSRollbackMergePolicy;
 
+@interface NSManagedObjectContext (ApxSettle)
+- (void)_apxSettle:(NSManagedObject *)o policy:(NSMergePolicyType)policy;
+@end
+
 static BOOL conflicts(NSError **error, NSInteger code, NSArray *list, NSString *text) {
   if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:code
                                       userInfo:@{NSPersistentStoreSaveConflictsErrorKey:list, NSLocalizedDescriptionKey:text}];
@@ -36,9 +40,11 @@ static BOOL conflicts(NSError **error, NSInteger code, NSArray *list, NSString *
   return (!versions.count || [self resolveOptimisticLockingVersionConflicts:versions error:error]) &&
          (!constraints.count || [self resolveConstraintConflicts:constraints error:error]);
 }
-// The save itself merges the values, as `mergeType` says.
-- (BOOL)resolveOptimisticLockingVersionConflicts:(NSArray *)list error:(NSError **)error {
-  return _mergeType != NSErrorMergePolicyType || conflicts(error, NSManagedObjectMergeError, list, @"Another context changed this object.");
+// For a policy of the app's own, which may go on with the merged objects. The save itself merges for the other ones.
+- (BOOL)resolveOptimisticLockingVersionConflicts:(NSArray<NSMergeConflict *> *)list error:(NSError **)error {
+  if (_mergeType == NSErrorMergePolicyType) return conflicts(error, NSManagedObjectMergeError, list, @"Another context changed this object.");
+  for (NSMergeConflict *c in list) [c.sourceObject.managedObjectContext _apxSettle:c.sourceObject policy:_mergeType];
+  return YES;
 }
 // Where the object in memory wins, the one of the store is deleted, and loses its relationships. GUESS, from what open-source
 // apps write merge policies for: only which of the two survives is documented.
@@ -239,7 +245,12 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   BOOL _drainScheduled;
   NSMutableDictionary *_userInfo;
   NSUndoManager *_undo;
+  NSMutableOrderedSet<NSManagedObject *> *_unpropagated;  // deleted, with their delete rules left to the save
+  NSMutableSet<NSManagedObject *> *_watched;  // unchanged objects whose conflicts matter to the next save
+  BOOL _plain;
 }
+- (BOOL)_apxPlain { return _plain; }
+- (void)set_apxPlain:(BOOL)plain { _plain = plain; }
 - (NSMutableDictionary *)userInfo { return _userInfo ?: (_userInfo = [NSMutableDictionary dictionary]); }
 - (NSUndoManager *)undoManager { return _undo; }
 - (void)setUndoManager:(NSUndoManager *)undo {
@@ -249,15 +260,18 @@ NSManagedObjectContext *ApxCurrentContext(void) {
 }
 - (void)undo { [_undo undo]; }
 - (void)redo { [_undo redo]; }
-- (void)setPropagatesDeletesAtEndOfEvent:(BOOL)flag {
-  if (!flag) apx_gap("Core Data: propagatesDeletesAtEndOfEvent = NO");
-  _propagatesDeletesAtEndOfEvent = flag;
+- (void)detectConflictsForObject:(NSManagedObject *)object {
+  if (object.managedObjectContext == self) [_watched addObject:object];
 }
-- (void)setShouldDeleteInaccessibleFaults:(BOOL)flag {
-  if (!flag) apx_gap("Core Data: shouldDeleteInaccessibleFaults = NO");
-  _shouldDeleteInaccessibleFaults = flag;
+// The object is as good as deleted, or an exception says so. One that is new here, or whose store is not there, isn't meant.
+- (void)_apxInaccessible:(NSManagedObject *)object {
+  if (!self._apxStores || object.objectID.temporaryID || [_inserted containsObject:object] || [_deleted containsObject:object]) return;
+  if (!_shouldDeleteInaccessibleFaults)
+    [NSException raise:NSObjectInaccessibleException format:@"The store has no values for the object %@.", object.objectID.URIRepresentation];
+  object._apxCommitted = @{};
+  [_updated removeObject:object];
+  [_deleted addObject:object];
 }
-- (void)detectConflictsForObject:(NSManagedObject *)object { apx_gap("Core Data: detectConflictsForObject:"); }
 - (void)assignObject:(id)object toPersistentStore:(NSPersistentStore *)store {
   if (![self._apxStores.persistentStores containsObject:store])
     [NSException raise:NSInvalidArgumentException format:@"The store isn't one of this context's."];
@@ -285,6 +299,8 @@ NSManagedObjectContext *ApxCurrentContext(void) {
     _inserted = [NSMutableSet set];
     _updated = [NSMutableSet set];
     _deleted = [NSMutableSet set];
+    _unpropagated = [NSMutableOrderedSet orderedSet];
+    _watched = [NSMutableSet set];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxSaved:)
                                                name:NSManagedObjectContextDidSaveNotification object:nil];
   }
@@ -425,6 +441,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
     [_inserted addObject:object];
   } else if ([_deleted containsObject:object]) {
     [_deleted removeObject:object];
+    [_unpropagated removeObject:object];
     if (!same(object._apxValues, object._apxCommitted)) [_updated addObject:object];
   } else return;
   [_undo registerUndoWithTarget:self selector:@selector(deleteObject:) object:object];
@@ -437,6 +454,18 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   [_deleted addObject:object];
   [_updated removeObject:object];
   [object prepareForDeletion];
+  // UNDOCUMENTED: an object that was never saved leaves at once, and so do its relationships.
+  if (_propagatesDeletesAtEndOfEvent || [_inserted containsObject:object]) [self _apxPropagate:object];
+  else [_unpropagated addObject:object];
+  if ([_inserted containsObject:object]) {
+    [_inserted removeObject:object];
+    [_deleted removeObject:object];
+    [self _apxDetach:object];
+  }
+  [_undo registerUndoWithTarget:self selector:@selector(_apxRestoreDeletion:) object:object];
+  [self _apxNotify:@{NSDeletedObjectsKey:[NSSet setWithObject:object]}];
+}
+- (void)_apxPropagate:(NSManagedObject *)object {
   for (NSRelationshipDescription *r in object.entity.relationshipsByName.allValues) {
     if (r.deleteRule == NSCascadeDeleteRule) {
       id value = [object valueForKey:r.name];
@@ -446,13 +475,6 @@ NSManagedObjectContext *ApxCurrentContext(void) {
     if (r.deleteRule == NSCascadeDeleteRule || r.deleteRule == NSNullifyDeleteRule)
       [object setValue:nil forKey:r.name];
   }
-  if ([_inserted containsObject:object]) {
-    [_inserted removeObject:object];
-    [_deleted removeObject:object];
-    [self _apxDetach:object];
-  }
-  [_undo registerUndoWithTarget:self selector:@selector(_apxRestoreDeletion:) object:object];
-  [self _apxNotify:@{NSDeletedObjectsKey:[NSSet setWithObject:object]}];
 }
 // Takes an object out without the delete rules: it lost against another one with the same unique values.
 - (void)_apxDrop:(NSManagedObject *)object {
@@ -476,6 +498,8 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
+  [_unpropagated removeAllObjects];
+  [_watched removeAllObjects];
   if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStores:self._apxStores];
   [self _apxNotify:@{NSDeletedObjectsKey:gone}];
 }
@@ -490,13 +514,14 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
+  [_unpropagated removeAllObjects];
   [self _apxNotify:changes(restored, changed, gone)];
 }
 - (NSManagedObject *)_apxObject:(NSString *)key row:(NSDictionary *)record {
   NSManagedObject *o = _objects[key];
   if (!o && record) {
     NSEntityDescription *e = self._apxModel.entitiesByName[record[@"entity"]];
-    o = [[e._apxClass alloc] initWithEntity:e insertIntoManagedObjectContext:nil];
+    o = [[_plain ? NSManagedObject.class : e._apxClass alloc] initWithEntity:e insertIntoManagedObjectContext:nil];
     o.managedObjectContext = self;
     o.objectID._apxKey = key;
     o.objectID.temporaryID = NO;
@@ -718,6 +743,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   NSDictionary *stored = [self _apxStored:o.objectID._apxKey][@"values"];
   if (!stored || [_inserted containsObject:o]) return;
   [o _apxWillChange];
+  [o _apxForget];
   if (flag && !o.fault) [self _apxRebase:o on:stored];
   else {
     if (!o.fault) [o willTurnIntoFault];
@@ -732,6 +758,48 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
 - (void)refreshAllObjects { for (NSManagedObject *o in _objects.allValues) [self refreshObject:o mergeChanges:YES]; }
 
 // ---- Saving ----
+// Merges an object that the store has with other values by now, as a policy says; after that it has no conflict.
+- (void)_apxSettle:(NSManagedObject *)o policy:(NSMergePolicyType)policy {
+  NSDictionary *stored = [self _apxNow][o.objectID._apxKey][@"values"];
+  BOOL gone = [_deleted containsObject:o], conflict;
+  NSDictionary *values = merge(o.entity, storedValues(o.entity, o._apxCommitted ?: @{}), gone ? nil : storedValues(o.entity, o._apxValues ?: @{}),
+                               stored, policy, &conflict);
+  [o _apxWillChange];
+  if (!values) {  // deleted there or here
+    [_updated removeObject:o];
+    if (stored) o._apxCommitted = stored;
+    else { [_deleted removeObject:o]; [_unpropagated removeObject:o]; [self _apxDetach:o]; }
+    return;
+  }
+  if (gone) { [_deleted removeObject:o]; [_unpropagated removeObject:o]; }
+  o.fault = NO;
+  o._apxValues = withTransients(o, values);
+  if (!stored) {  // it goes into the store again
+    [_updated removeObject:o];
+    [_inserted addObject:o];
+    o._apxCommitted = nil;
+  } else {
+    o._apxCommitted = withTransients(o, stored);
+    if (same(values, stored)) [_updated removeObject:o]; else [_updated addObject:o];
+  }
+  [self _apxNotify:@{NSRefreshedObjectsKey:[NSSet setWithObject:o]}];
+}
+- (NSDictionary *)_apxNow { return _parentContext ? self._apxSource : self._apxStores._apxRows; }
+// What a conflict shows of the store's side: values as an object has them, and the IDs of related objects.
+- (NSDictionary *)_apxShown:(NSDictionary *)row of:(NSEntityDescription *)entity {
+  if (!row) return nil;
+  NSMutableDictionary *all = [NSMutableDictionary dictionary];
+  for (NSString *key in row) {
+    NSRelationshipDescription *r = entity.relationshipsByName[key];
+    NSMutableArray *ids = [NSMutableArray array];
+    if (!r) { all[key] = ApxLiveValue(entity.attributesByName[key], row[key]) ?: NSNull.null; continue; }
+    for (NSString *other in r.toMany ? row[key] : @[row[key]])
+      [ids addObject:ApxObjectID(other, r.destinationEntity, [self._apxStores _apxStoreOf:other entity:r.destinationEntity])];
+    all[key] = r.toMany ? ids : ids.firstObject;
+  }
+  for (NSString *key in entity.attributesByName) if (!all[key] && ![entity.attributesByName[key] isTransient]) all[key] = NSNull.null;
+  return [all copy];
+}
 - (BOOL)_apxValidateAll:(NSError **)error {
   NSMutableArray *errors = [NSMutableArray array];
   NSManagedObject *any;
@@ -806,6 +874,12 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
 - (BOOL)save:(NSError **)error {
   if (!self._apxStores) return ApxDataError(error, NSPersistentStoreOpenError, @"No persistent store.");
   [NSNotificationCenter.defaultCenter postNotificationName:NSManagedObjectContextWillSaveNotification object:self];
+  // The rules may delete further objects, whose own rules are then left to this loop.
+  while (_unpropagated.count) {
+    NSManagedObject *o = _unpropagated.firstObject;
+    [_unpropagated removeObjectAtIndex:0];
+    [self _apxPropagate:o];
+  }
   // What an object changes in willSave is saved too, and those objects are asked as well.
   NSMutableSet *told = [NSMutableSet set];
   for (NSUInteger before = NSNotFound; before != told.count;) {
@@ -818,11 +892,11 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   NSSet *inserted, *updated, *deleted, *affected;
   NSMutableDictionary *rows;
   // Another context may save while this one gets ready. Only when it touched the same objects is that a conflict.
-  for (;;) {
+  for (int settled = 0;;) {
     // Pins constrain reads. A root save must preserve unrelated changes made
     // since then (including batch writes), and compare touched rows against
     // their committed values below. The store checks for races during commit.
-    NSDictionary *old = _parentContext ? self._apxSource : self._apxStores._apxRows;
+    NSDictionary *old = self._apxNow;
     if (!_parentContext && ![self _apxSettleDuplicates:old error:error]) return NO;
     inserted = self.insertedObjects; updated = self.updatedObjects; deleted = self.deletedObjects;
     affected = [[inserted setByAddingObjectsFromSet:updated] setByAddingObjectsFromSet:deleted];
@@ -839,7 +913,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
         BOOL conflict;
         values = merge(o.entity, base, values, stored, self._apxPolicy, &conflict);
         if (conflict) [clashes addObject:[[NSMergeConflict alloc] initWithSource:o newVersion:stored ? 2 : 0 oldVersion:1
-                                                                  cachedSnapshot:stored persistedSnapshot:nil]];
+                                                                  cachedSnapshot:[self _apxShown:stored of:o.entity] persistedSnapshot:nil]];
       }
       if (childEdits && values) {
         for (NSPropertyDescription *p in o.entity.properties) {
@@ -850,11 +924,28 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
       }
       rows[key] = values ? @{@"entity":o.entity.name, @"values":values} : nil;
     }
+    // Those that did not change here, but have to be as they were read.
+    for (NSManagedObject *o in _watched) {
+      NSDictionary *stored = old[o.objectID._apxKey][@"values"];
+      if (o.managedObjectContext == self && ![affected containsObject:o] && !same(stored, storedValues(o.entity, o._apxCommitted)))
+        [clashes addObject:[[NSMergeConflict alloc] initWithSource:o newVersion:stored ? 2 : 0 oldVersion:1
+                                                    cachedSnapshot:[self _apxShown:stored of:o.entity] persistedSnapshot:nil]];
+    }
     if (clashes.count) {
       SEL own = @selector(resolveOptimisticLockingVersionConflicts:error:), all = @selector(resolveConflicts:error:);
       if ([_mergePolicy methodForSelector:own] != [NSMergePolicy instanceMethodForSelector:own] ||
-          [_mergePolicy methodForSelector:all] != [NSMergePolicy instanceMethodForSelector:all])
-        apx_gap("Core Data: a merge policy's own way to resolve version conflicts (its merge type is used)");
+          [_mergePolicy methodForSelector:all] != [NSMergePolicy instanceMethodForSelector:all]) {
+        if (settled++ > 8) return conflicts(error, NSManagedObjectMergeError, clashes, @"The merge policy left objects in conflict.");
+        if (![_mergePolicy resolveConflicts:clashes error:error]) return NO;
+        // UNDOCUMENTED: what the policy left as it was is saved as it is here.
+        for (NSMergeConflict *c in clashes) {
+          NSManagedObject *o = c.sourceObject;
+          NSDictionary *base = storedValues(o.entity, o._apxCommitted ?: @{});
+          if (o.managedObjectContext == self && ![_inserted containsObject:o] && !same(old[o.objectID._apxKey][@"values"], base))
+            [self _apxSettle:o policy:[affected containsObject:o] ? NSOverwriteMergePolicyType : NSRollbackMergePolicyType];
+        }
+        continue;
+      }
       if (self._apxPolicy == NSErrorMergePolicyType)
         return conflicts(error, NSManagedObjectMergeError, clashes, @"Another context changed this object.");
     }
@@ -876,6 +967,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
+  [_watched removeAllObjects];
   NSMutableSet *merged = [NSMutableSet set];
   for (NSManagedObject *o in affected) {
     NSDictionary *values = rows[o.objectID._apxKey][@"values"];

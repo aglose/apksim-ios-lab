@@ -1,6 +1,7 @@
 // Controllers whose whole work is done by others: table and collection controllers, and the system screens a runner
 // without a system cannot offer, as placeholders that can be dismissed.
 #import <LinkPresentation/LinkPresentation.h>
+#import "Photos_Private.h"
 #import "VC_Private.h"
 
 @implementation UITableViewController {
@@ -366,15 +367,18 @@ UIImagePickerControllerInfoKey const UIImagePickerControllerMediaType = @"UIImag
     UIImagePickerControllerMediaURL = @"UIImagePickerControllerMediaURL",
     UIImagePickerControllerReferenceURL = @"UIImagePickerControllerReferenceURL",
     UIImagePickerControllerMediaMetadata = @"UIImagePickerControllerMediaMetadata",
-    UIImagePickerControllerImageURL = @"UIImagePickerControllerImageURL";
+    UIImagePickerControllerImageURL = @"UIImagePickerControllerImageURL",
+    UIImagePickerControllerPHAsset = @"UIImagePickerControllerPHAsset";
 
-@implementation UIImagePickerController
+@implementation UIImagePickerController {
+  ApxPhotoGrid *_grid;
+}
 @dynamic delegate;
 + (BOOL)isSourceTypeAvailable:(UIImagePickerControllerSourceType)type {
   return type != UIImagePickerControllerSourceTypeCamera;
 }
 + (NSArray<NSString *> *)availableMediaTypesForSourceType:(UIImagePickerControllerSourceType)type {
-  return [self isSourceTypeAvailable:type] ? @[ @"public.image" ] : nil;
+  return [self isSourceTypeAvailable:type] ? @[ @"public.image", @"public.movie" ] : nil;
 }
 + (BOOL)isCameraDeviceAvailable:(UIImagePickerControllerCameraDevice)device { return NO; }
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
@@ -397,16 +401,48 @@ UIImagePickerControllerInfoKey const UIImagePickerControllerMediaType = @"UIImag
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
-  apx_gap("UIImagePickerController: there is no photo library, only Cancel");
-  self.topViewController.view.backgroundColor = UIColor.systemBackgroundColor;
-  UILabel *l = [[UILabel alloc] init];
-  l.text = @"No Photos";
-  l.textColor = UIColor.secondaryLabelColor;
-  l.translatesAutoresizingMaskIntoConstraints = NO;
+  __weak UIImagePickerController *weak = self;
+  BOOL images = [_mediaTypes containsObject:@"public.image"], videos = [_mediaTypes containsObject:@"public.movie"];
+  _grid = [[ApxPhotoGrid alloc] initWithLimit:1 chosen:nil takes:^BOOL(PHAsset *a) {
+    return a.mediaType == PHAssetMediaTypeVideo ? videos : images;
+  } changed:^{ [weak _apxPicked]; }];
   UIView *v = self.topViewController.view;
-  [v addSubview:l];
-  [l.centerXAnchor constraintEqualToAnchor:v.centerXAnchor].active = YES;
-  [l.centerYAnchor constraintEqualToAnchor:v.centerYAnchor].active = YES;
+  v.backgroundColor = UIColor.systemBackgroundColor;
+  _grid.translatesAutoresizingMaskIntoConstraints = NO;
+  [v addSubview:_grid];
+  [NSLayoutConstraint activateConstraints:@[
+    [_grid.topAnchor constraintEqualToAnchor:v.safeAreaLayoutGuide.topAnchor], [_grid.bottomAnchor constraintEqualToAnchor:v.bottomAnchor],
+    [_grid.leadingAnchor constraintEqualToAnchor:v.leadingAnchor], [_grid.trailingAnchor constraintEqualToAnchor:v.trailingAnchor],
+  ]];
+}
+// The files that the app gets are copies.
+- (void)_apxPicked {
+  PHAsset *a = _grid.chosen.firstObject;
+  if (!a) return;
+  BOOL video = a.mediaType == PHAssetMediaTypeVideo;
+  NSURL *from = [a _apxURL], *to = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+      [NSString stringWithFormat:@"%@.%@", [NSUUID UUID].UUIDString, from.pathExtension]]];
+  NSMutableDictionary *info = [@{UIImagePickerControllerMediaType : video ? @"public.movie" : @"public.image"} mutableCopy];
+  if ([NSFileManager.defaultManager copyItemAtURL:from toURL:to error:NULL])
+    info[video ? UIImagePickerControllerMediaURL : UIImagePickerControllerImageURL] = to;
+  if ([PHPhotoLibrary authorizationStatus] == PHAuthorizationStatusAuthorized) info[UIImagePickerControllerPHAsset] = a;
+  if (!video) {
+    UIImage *whole = ApxPhotoImage(a, 0);
+    info[UIImagePickerControllerOriginalImage] = whole;
+    if (_allowsEditing && whole.CGImage) {
+      apx_gap("UIImagePickerController: allowsEditing shows no editor (the square in the middle is the edited image)");
+      CGFloat w = CGImageGetWidth(whole.CGImage), h = CGImageGetHeight(whole.CGImage), side = MIN(w, h);
+      CGRect crop = CGRectMake(floor((w - side) / 2), floor((h - side) / 2), side, side);
+      CGImageRef part = CGImageCreateWithImageInRect(whole.CGImage, crop);
+      if (part) info[UIImagePickerControllerEditedImage] = [UIImage imageWithCGImage:part];
+      CGImageRelease(part);
+      info[UIImagePickerControllerCropRect] = [NSValue valueWithCGRect:crop];
+    }
+  }
+  id<UIImagePickerControllerDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(imagePickerController:didFinishPickingMediaWithInfo:)])
+    [d imagePickerController:self didFinishPickingMediaWithInfo:info];
+  else [self dismissViewControllerAnimated:YES completion:nil];
 }
 - (void)_apxCancel {
   id<UIImagePickerControllerDelegate> d = self.delegate;

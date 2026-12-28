@@ -6,6 +6,13 @@
 BOOL ApxDataError(NSError **error, NSInteger code, NSString *message);
 NSDictionary *ApxEntitySchema(NSEntityDescription *entity);
 NSDictionary *ApxVersionHashes(NSDictionary *schema);
+// What an inferred migration takes an entity or a property from, by its name or its renaming identifier; and whether it can.
+NSString *ApxSourceEntity(NSEntityDescription *e, NSDictionary *old);
+NSString *ApxSourceField(NSPropertyDescription *p, NSDictionary *columns);
+BOOL ApxInfers(NSEntityDescription *e, NSString *field, NSString *from, NSDictionary *columns, NSManagedObjectModel *model, NSDictionary *old);
+@interface NSManagedObjectModel (ApxCompatible)
+- (NSDictionary *)_apxSchema:(NSString *)configuration;
+@end
 @interface NSPersistentStore (ApxData)
 - (NSDictionary *)_apxRows;
 - (BOOL)_apxTakes:(NSEntityDescription *)entity;  // is it in the store's configuration?
@@ -27,6 +34,8 @@ NSDictionary *ApxVersionHashes(NSDictionary *schema);
 typedef NS_ENUM(int, ApxChange) { ApxInserted, ApxUpdated, ApxDeleted };
 @interface NSManagedObjectContext (ApxData)
 - (NSManagedObjectModel *)_apxModel;
+@property (nonatomic) BOOL _apxPlain;  // objects are NSManagedObject, whatever class their entity names: a migration's contexts
+- (void)_apxInaccessible:(NSManagedObject *)object;  // a fault that the store has nothing for
 - (NSManagedObject *)_apxObject:(NSString *)key;
 - (NSDictionary *)_apxStored:(NSString *)key;  // the row of one object as the parent or the store has it
 - (BOOL)_apxHas:(NSManagedObject *)object in:(ApxChange)change;
@@ -54,6 +63,7 @@ typedef NS_ENUM(int, ApxChange) { ApxInserted, ApxUpdated, ApxDeleted };
 @property (nonatomic, copy) NSDictionary *_apxValues;
 - (void)_apxWillChange;
 - (void)_apxWake;  // a fault gets its values
+- (void)_apxForget;  // the cached answers of its fetched properties
 - (NSError *)_apxInvalid:(NSArray<NSError *> *)errors;
 - (void)_apxEventOver;
 @end
@@ -65,6 +75,7 @@ id ApxLiveValue(NSAttributeDescription *attribute, id stored);
 NSDictionary *ApxTransaction(NSDictionary *old, NSDictionary *rows, int64_t revision, NSManagedObjectContext *context);
 NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPersistentStore *store);  // a permanent one
 NSPersistentHistoryToken *ApxHistoryToken(NSString *store, int64_t number);  // nil for 0
+NSPersistentHistoryToken *ApxHistoryTokenOf(NSDictionary<NSString *, NSNumber *> *numbers);  // of several stores; nil for none
 BOOL ApxValidHistory(NSArray *history, int64_t revision);
 NSPersistentHistoryResult *ApxExecuteHistory(NSManagedObjectContext *context, NSPersistentHistoryChangeRequest *request, NSError **error);
 NSArray *ApxDictionaries(NSFetchRequest *request, NSArray *objects, NSError **error);

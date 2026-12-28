@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy) CNContact *contact;
 @property (nonatomic, readonly, copy) NSString *key;
 @property (nonatomic, readonly, nullable) id value;
+@property (nonatomic, readonly, copy, nullable) NSString *identifier, *label;
 @end
 @protocol CNContactPickerDelegate <NSObject>
 @optional
@@ -16,8 +17,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)contactPicker:(CNContactPickerViewController *)picker
     didSelectContactProperty:(CNContactProperty *)contactProperty;
 - (void)contactPicker:(CNContactPickerViewController *)picker didSelectContacts:(NSArray<CNContact *> *)contacts;
+- (void)contactPicker:(CNContactPickerViewController *)picker
+    didSelectContactProperties:(NSArray<CNContactProperty *> *)contactProperties;
 @end
-@interface CNContactPickerViewController : UIViewController  // an empty address book; Cancel ends it
+@interface CNContactPickerViewController : UIViewController  // the contacts that the app saved
 @property (nonatomic, copy, nullable) NSArray<NSString *> *displayedPropertyKeys;
 @property (nonatomic, weak, nullable) id<CNContactPickerDelegate> delegate;
 @property (nonatomic, copy, nullable) NSPredicate *predicateForEnablingContact;

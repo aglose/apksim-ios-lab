@@ -18,13 +18,19 @@ NSLocaleKey const NSLocaleIdentifier = @"kCFLocaleIdentifierKey", NSLocaleLangua
                   NSLocaleAlternateQuotationEndDelimiterKey = @"kCFLocaleAlternateQuotationEndDelimiterKey";
 
 // ---- The data ----
+// Above these bits of a locale's index are the digits that its identifier asks for: 1 + an index of digit_systems.
+#define DATA(loc) ((loc) & 0xFFFF)
+static const struct { const char *name; unichar zero; } digit_systems[] = {  // UTS 35, "Numbering Systems": those with ten digits in the BMP
+    {"latn", '0'},      {"arab", 0x660},    {"arabext", 0x6F0}, {"deva", 0x966},  {"beng", 0x9E6},  {"guru", 0xA66},  {"gujr", 0xAE6},
+    {"orya", 0xB66},    {"tamldec", 0xBE6}, {"telu", 0xC66},    {"knda", 0xCE6},  {"mlym", 0xD66},  {"thai", 0xE50},  {"laoo", 0xED0},
+    {"tibt", 0xF20},    {"mymr", 0x1040},   {"khmr", 0x17E0},   {"mong", 0x1810}, {"limb", 0x1946}, {"fullwide", 0xFF10}};
 static int find_locale(const char *name) {
   for (int i = 1; i < apx_locale_count; i++)
     if (!strcmp(apx_locales[i].name, name)) return i;
   return 0;
 }
 static const char *own_value(int loc, int key) {
-  const ApxLocaleEntry *e = &apx_locales[loc];
+  const ApxLocaleEntry *e = &apx_locales[DATA(loc)];
   uint32_t lo = e->start, hi = e->start + e->count;
   while (lo < hi) {
     uint32_t mid = (lo + hi) / 2;
@@ -38,7 +44,7 @@ const char *APXLoc(int loc, const char *key) {
   while (lo <= hi) {
     int mid = (lo + hi) / 2, c = strcmp(apx_loc_pool + apx_loc_keys[mid], key);
     if (!c) {
-      for (; loc >= 0; loc = apx_locales[loc].parent) {
+      for (loc = DATA(loc); loc >= 0; loc = apx_locales[loc].parent) {
         const char *v = own_value(loc, mid);
         if (v) return *v ? v : NULL;  // "": removed from what the parent has
       }
@@ -64,13 +70,14 @@ NSString *APXLocString(int loc, const char *key) {
 const char *APXRootData(const char *table, const char *item) { return item ? APXLocF(0, "%s.%s", table, item) : NULL; }
 
 const char *APXLangOfData(int loc) {
+  loc = DATA(loc);
   while (apx_locales[loc].parent >= 0) loc = apx_locales[loc].parent;
   return !strncmp(apx_locales[loc].name, "zh", 2) ? "zh"
          : !strcmp(apx_locales[loc].name, "nb")   ? "no"
                                                   : apx_locales[loc].name;
 }
 
-const char *APXPluralLang(int loc) { return !strcmp(apx_locales[loc].name, "pt_PT") ? "pt-PT" : APXLangOfData(loc); }
+const char *APXPluralLang(int loc) { return !strcmp(apx_locales[DATA(loc)].name, "pt_PT") ? "pt-PT" : APXLangOfData(loc); }
 
 const char *const APXPluralNames[6] = {"zero", "one", "two", "few", "many", "other"};
 const char *APXPluralForm(const char *forms, int category, int kind, char *buf, size_t size) {
@@ -141,6 +148,7 @@ NSString *APXJoinList(int loc, const char *kind, NSArray<NSString *> *items) {
   return APXPattern(APXLocF(loc, "l.%s.s", kind) ?: "{0}, {1}", items[0], text);
 }
 unichar APXZeroDigit(int loc) {
+  if (loc >> 16) return digit_systems[(loc >> 16) - 1].zero;
   static _Atomic unichar known[256];
   unichar zero = known[loc & 255];
   if (!zero) known[loc & 255] = zero = [APXLocString(loc, "n.zero") ?: @"0" characterAtIndex:0];
@@ -265,8 +273,12 @@ const char *APXLocaleRegion(NSLocale *locale) {
   _data = data_for(_language, _script, _region);
   NSString *digits = _keywords[@"numbers"];  // the Emirates write Arabic with 0...9
   if ([digits isEqualToString:@"latn"] && APXZeroDigit(_data) == 0x660) _data = find_locale("ar_AE");
-  else if (digits.length && ![digits isEqualToString:APXZeroDigit(_data) == '0' ? @"latn" : @"arab"])
-    apx_gap("NSLocale: digits other than the language's own (@numbers=)");
+  else if (digits.length) {
+    int found = 0, count = sizeof digit_systems / sizeof *digit_systems;
+    while (found < count && strcmp(digit_systems[found].name, digits.UTF8String)) found++;
+    if (found == count) apx_gap("NSLocale: numbers that aren't written with ten digits (@numbers=)");
+    else if (digit_systems[found].zero != APXZeroDigit(_data)) _data |= (found + 1) << 16;
+  }
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
@@ -374,7 +386,7 @@ const char *APXLocaleRegion(NSLocale *locale) {
   return APXPluralForm(forms, 5, 'd', name, sizeof name) ? [NSString stringWithUTF8String:name] : nil;
 }
 - (NSString *)localizedStringForCalendarIdentifier:(NSString *)identifier {
-  return [identifier isEqual:NSCalendarIdentifierGregorian] && _data == find_locale("en") ? @"Gregorian Calendar"
+  return [identifier isEqual:NSCalendarIdentifierGregorian] && DATA(_data) == find_locale("en") ? @"Gregorian Calendar"
                                                                                           : identifier;
 }
 - (NSString *)localizedStringForLocaleIdentifier:(NSString *)identifier {

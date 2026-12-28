@@ -1,9 +1,11 @@
 #ifndef APX_PHOTOS_H
 #define APX_PHOTOS_H
+#import <AVFoundation/AVFoundation.h>
 #import <CoreLocation/CoreLocation.h>
+#import <ImageIO/ImageIO.h>
 #import <UIKit/UIKit.h>
-// A photo library with nothing in it: the permission is asked for as on a phone, then there are no assets, and changes
-// fail.
+// The permission is asked for as on a phone. The library is the app's own: it has the pictures and videos that the app put
+// there, in its container. There are no Live Photos, no edits of the content and nothing from a network.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const PHPhotosErrorDomain;
 typedef NS_ERROR_ENUM(PHPhotosErrorDomain, PHPhotosError) {
@@ -28,6 +30,26 @@ typedef NS_ENUM(NSInteger, PHAssetMediaType) {
   PHAssetMediaTypeVideo = 2,
   PHAssetMediaTypeAudio = 3,
 };
+typedef NS_OPTIONS(NSUInteger, PHAssetMediaSubtype) {
+  PHAssetMediaSubtypeNone = 0,
+  PHAssetMediaSubtypePhotoPanorama = 1 << 0,
+  PHAssetMediaSubtypePhotoHDR = 1 << 1,
+  PHAssetMediaSubtypePhotoScreenshot = 1 << 2,
+  PHAssetMediaSubtypePhotoLive = 1 << 3,
+};
+typedef NS_ENUM(NSInteger, PHAssetEditOperation) {
+  PHAssetEditOperationDelete = 1, PHAssetEditOperationContent, PHAssetEditOperationProperties,
+};
+typedef NS_ENUM(NSInteger, PHCollectionEditOperation) {
+  PHCollectionEditOperationDeleteContent = 1, PHCollectionEditOperationRemoveContent, PHCollectionEditOperationAddContent,
+  PHCollectionEditOperationCreateContent, PHCollectionEditOperationRearrangeContent, PHCollectionEditOperationDelete,
+  PHCollectionEditOperationRename,
+};
+typedef NS_ENUM(NSInteger, PHAssetResourceType) {
+  PHAssetResourceTypePhoto = 1, PHAssetResourceTypeVideo, PHAssetResourceTypeAudio, PHAssetResourceTypeAlternatePhoto,
+  PHAssetResourceTypeFullSizePhoto, PHAssetResourceTypeFullSizeVideo, PHAssetResourceTypeAdjustmentData,
+  PHAssetResourceTypeAdjustmentBasePhoto, PHAssetResourceTypePairedVideo,
+};
 typedef NS_ENUM(NSInteger, PHAssetCollectionType) {
   PHAssetCollectionTypeAlbum = 1,
   PHAssetCollectionTypeSmartAlbum = 2
@@ -35,6 +57,7 @@ typedef NS_ENUM(NSInteger, PHAssetCollectionType) {
 typedef NS_ENUM(NSInteger, PHAssetCollectionSubtype) {
   PHAssetCollectionSubtypeAlbumRegular = 2,
   PHAssetCollectionSubtypeSmartAlbumGeneric = 200,
+  PHAssetCollectionSubtypeSmartAlbumVideos = 202,
   PHAssetCollectionSubtypeSmartAlbumFavorites = 203,
   PHAssetCollectionSubtypeSmartAlbumRecentlyAdded = 206,
   PHAssetCollectionSubtypeSmartAlbumUserLibrary = 209,
@@ -78,11 +101,14 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 @end
 @interface PHAsset : PHObject
 @property (nonatomic, readonly) PHAssetMediaType mediaType;
+@property (nonatomic, readonly) PHAssetMediaSubtype mediaSubtypes;
 @property (nonatomic, readonly) NSUInteger pixelWidth, pixelHeight;
 @property (nonatomic, readonly, nullable) NSDate *creationDate, *modificationDate;
 @property (nonatomic, readonly, nullable) CLLocation *location;
 @property (nonatomic, readonly) NSTimeInterval duration;
 @property (nonatomic, readonly, getter=isFavorite) BOOL favorite;
+@property (nonatomic, readonly, getter=isHidden) BOOL hidden;
+- (BOOL)canPerformEditOperation:(PHAssetEditOperation)editOperation;
 + (PHFetchResult<PHAsset *> *)fetchAssetsWithOptions:(nullable PHFetchOptions *)options;
 + (PHFetchResult<PHAsset *> *)fetchAssetsWithMediaType:(PHAssetMediaType)mediaType
                                                options:(nullable PHFetchOptions *)options;
@@ -90,10 +116,19 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
                                                        options:(nullable PHFetchOptions *)options;
 @end
 @interface PHCollection : PHObject
+@property (nonatomic, readonly) BOOL canContainAssets, canContainCollections;
++ (PHFetchResult<PHCollection *> *)fetchTopLevelUserCollectionsWithOptions:(nullable PHFetchOptions *)options;
 @property (nonatomic, readonly, nullable) NSString *localizedTitle;
 @end
 @interface PHAssetCollection : PHCollection
 @property (nonatomic, readonly) PHAssetCollectionType assetCollectionType;
+@property (nonatomic, readonly) PHAssetCollectionSubtype assetCollectionSubtype;
+- (BOOL)canPerformEditOperation:(PHCollectionEditOperation)anOperation;
++ (PHFetchResult<PHAssetCollection *> *)fetchAssetCollectionsWithLocalIdentifiers:(NSArray<NSString *> *)identifiers
+                                                                           options:(nullable PHFetchOptions *)options;
++ (PHFetchResult<PHAssetCollection *> *)fetchAssetCollectionsContainingAsset:(PHAsset *)asset
+                                                                    withType:(PHAssetCollectionType)type
+                                                                     options:(nullable PHFetchOptions *)options;
 @property (nonatomic, readonly) NSUInteger estimatedAssetCount;
 + (PHFetchResult<PHAssetCollection *> *)fetchAssetCollectionsWithType:(PHAssetCollectionType)type
                                                               subtype:(PHAssetCollectionSubtype)subtype
@@ -105,14 +140,70 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 @end
 @interface PHObjectPlaceholder : PHObject
 @end
-@interface PHAssetChangeRequest : NSObject
+// Only inside of a block of -[PHPhotoLibrary performChanges:completionHandler:].
+@interface PHChangeRequest : NSObject
+@end
+@interface PHAssetChangeRequest : PHChangeRequest
++ (instancetype)changeRequestForAsset:(PHAsset *)asset;
+@property (nonatomic, strong, nullable) NSDate *creationDate;
+@property (nonatomic, strong, nullable) CLLocation *location;
+@property (nonatomic, assign, getter=isFavorite) BOOL favorite;
+@property (nonatomic, assign, getter=isHidden) BOOL hidden;
 + (instancetype)creationRequestForAssetFromImage:(UIImage *)image;
 + (nullable instancetype)creationRequestForAssetFromImageAtFileURL:(NSURL *)fileURL;
 + (nullable instancetype)creationRequestForAssetFromVideoAtFileURL:(NSURL *)fileURL;
 + (void)deleteAssets:(id<NSFastEnumeration>)assets;
 @property (nonatomic, readonly, nullable) PHObjectPlaceholder *placeholderForCreatedAsset;
 @end
-// The library here never changes from outside, so no observer is told of one.
+@interface PHAssetResourceCreationOptions : NSObject <NSCopying>
+@property (nonatomic, copy, nullable) NSString *originalFilename;
+@property (nonatomic, copy, nullable) NSString *uniformTypeIdentifier;
+@property (nonatomic, assign) BOOL shouldMoveFile;
+@end
+@interface PHAssetCreationRequest : PHAssetChangeRequest  // of one photo or one video
++ (instancetype)creationRequestForAsset;
++ (BOOL)supportsAssetResourceTypes:(NSArray<NSNumber *> *)types;
+- (void)addResourceWithType:(PHAssetResourceType)type fileURL:(NSURL *)fileURL
+                    options:(nullable PHAssetResourceCreationOptions *)options;
+- (void)addResourceWithType:(PHAssetResourceType)type data:(NSData *)data
+                    options:(nullable PHAssetResourceCreationOptions *)options;
+@end
+@interface PHAssetCollectionChangeRequest : PHChangeRequest
++ (instancetype)creationRequestForAssetCollectionWithTitle:(NSString *)title;
+@property (nonatomic, strong, readonly) PHObjectPlaceholder *placeholderForCreatedAssetCollection;
++ (void)deleteAssetCollections:(id<NSFastEnumeration>)assetCollections;
++ (nullable instancetype)changeRequestForAssetCollection:(PHAssetCollection *)assetCollection;
++ (nullable instancetype)changeRequestForAssetCollection:(PHAssetCollection *)assetCollection
+                                                  assets:(PHFetchResult<PHAsset *> *)assets;
+@property (nonatomic, copy) NSString *title;
+- (void)addAssets:(id<NSFastEnumeration>)assets;
+- (void)insertAssets:(id<NSFastEnumeration>)assets atIndexes:(NSIndexSet *)indexes;
+- (void)removeAssets:(id<NSFastEnumeration>)assets;
+- (void)removeAssetsAtIndexes:(NSIndexSet *)indexes;
+- (void)replaceAssetsAtIndexes:(NSIndexSet *)indexes withAssets:(id<NSFastEnumeration>)assets;
+- (void)moveAssetsAtIndexes:(NSIndexSet *)fromIndexes toIndex:(NSUInteger)toIndex;
+@end
+@interface PHAssetResource : NSObject
++ (NSArray<PHAssetResource *> *)assetResourcesForAsset:(PHAsset *)asset;
+@property (nonatomic, readonly) PHAssetResourceType type;
+@property (nonatomic, copy, readonly) NSString *assetLocalIdentifier, *uniformTypeIdentifier, *originalFilename;
+@end
+@interface PHAssetResourceRequestOptions : NSObject
+@property (nonatomic, getter=isNetworkAccessAllowed) BOOL networkAccessAllowed;
+@property (nonatomic, copy, nullable) void (^progressHandler)(double progress);
+@end
+typedef int32_t PHAssetResourceDataRequestID;
+@interface PHAssetResourceManager : NSObject
++ (PHAssetResourceManager *)defaultManager;
+- (PHAssetResourceDataRequestID)requestDataForAssetResource:(PHAssetResource *)resource
+                                                    options:(nullable PHAssetResourceRequestOptions *)options
+                                        dataReceivedHandler:(void (^)(NSData *data))handler
+                                          completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (void)writeDataForAssetResource:(PHAssetResource *)resource toFile:(NSURL *)fileURL
+                          options:(nullable PHAssetResourceRequestOptions *)options
+                completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (void)cancelDataRequest:(PHAssetResourceDataRequestID)requestID;
+@end
 @interface PHObjectChangeDetails<ObjectType : PHObject *> : NSObject
 @property (atomic, strong, readonly) ObjectType objectBeforeChanges;
 @property (atomic, strong, readonly, nullable) ObjectType objectAfterChanges;
@@ -160,7 +251,19 @@ FOUNDATION_EXPORT NSString *const PHLivePhotoInfoErrorKey, *const PHLivePhotoInf
     *const PHLivePhotoInfoCancelledKey, *const PHLivePhotoShouldRenderAtPlaybackTime,
     *const PHContentEditingInputErrorKey, *const PHContentEditingInputCancelledKey,
     *const PHContentEditingInputResultIsInCloudKey, *const PHLocalIdentifiersErrorKey, *const PHLocalIdentifierNotFound;
+typedef NS_ENUM(NSInteger, PHImageRequestOptionsVersion) {
+  PHImageRequestOptionsVersionCurrent = 0, PHImageRequestOptionsVersionUnadjusted, PHImageRequestOptionsVersionOriginal,
+};
+typedef void (^PHAssetImageProgressHandler)(double progress, NSError *_Nullable error, BOOL *stop, NSDictionary *_Nullable info);
+@interface PHVideoRequestOptions : NSObject  // the file is here and is handed out as it is
+@property (nonatomic, getter=isNetworkAccessAllowed) BOOL networkAccessAllowed;
+@property (nonatomic) NSInteger version, deliveryMode;
+@property (nonatomic, copy, nullable) PHAssetImageProgressHandler progressHandler;
+@end
 @interface PHImageRequestOptions : NSObject <NSCopying>
+@property (nonatomic) PHImageRequestOptionsVersion version;
+@property (nonatomic) CGRect normalizedCropRect;
+@property (nonatomic, copy, nullable) PHAssetImageProgressHandler progressHandler;
 @property (nonatomic) PHImageRequestOptionsDeliveryMode deliveryMode;
 @property (nonatomic) PHImageRequestOptionsResizeMode resizeMode;
 @property (nonatomic, getter=isNetworkAccessAllowed) BOOL networkAccessAllowed;
@@ -174,6 +277,20 @@ FOUNDATION_EXPORT NSString *const PHLivePhotoInfoErrorKey, *const PHLivePhotoInf
                                  options:(nullable PHImageRequestOptions *)options
                            resultHandler:
                                (void (^)(UIImage *_Nullable result, NSDictionary *_Nullable info))resultHandler;
+- (PHImageRequestID)requestImageDataAndOrientationForAsset:(PHAsset *)asset
+                                                   options:(nullable PHImageRequestOptions *)options
+                                             resultHandler:(void (^)(NSData *_Nullable imageData, NSString *_Nullable dataUTI,
+                                                                     CGImagePropertyOrientation orientation, NSDictionary *_Nullable info))resultHandler;
+- (PHImageRequestID)requestImageDataForAsset:(PHAsset *)asset
+                                     options:(nullable PHImageRequestOptions *)options
+                               resultHandler:(void (^)(NSData *_Nullable imageData, NSString *_Nullable dataUTI,
+                                                       UIImageOrientation orientation, NSDictionary *_Nullable info))resultHandler;
+- (PHImageRequestID)requestAVAssetForVideo:(PHAsset *)asset
+                                   options:(nullable PHVideoRequestOptions *)options
+                             resultHandler:(void (^)(AVAsset *_Nullable asset, AVAudioMix *_Nullable audioMix, NSDictionary *_Nullable info))resultHandler;
+- (PHImageRequestID)requestPlayerItemForVideo:(PHAsset *)asset
+                                      options:(nullable PHVideoRequestOptions *)options
+                                resultHandler:(void (^)(AVPlayerItem *_Nullable playerItem, NSDictionary *_Nullable info))resultHandler;
 - (void)cancelImageRequest:(PHImageRequestID)requestID;
 @end
 @interface PHCachingImageManager : PHImageManager
@@ -181,6 +298,10 @@ FOUNDATION_EXPORT NSString *const PHLivePhotoInfoErrorKey, *const PHLivePhotoInf
                          targetSize:(CGSize)targetSize
                         contentMode:(PHImageContentMode)contentMode
                             options:(nullable PHImageRequestOptions *)options;
+- (void)stopCachingImagesForAssets:(NSArray<PHAsset *> *)assets
+                        targetSize:(CGSize)targetSize
+                       contentMode:(PHImageContentMode)contentMode
+                           options:(nullable PHImageRequestOptions *)options;
 - (void)stopCachingImagesForAllAssets;
 @end
 NS_ASSUME_NONNULL_END

@@ -46,9 +46,9 @@ void ApxPermissionAskSimple(NSString *service, NSString *usageKey, NSString *wha
 void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *buttons, void (^done)(NSInteger index));
 
 // Fills the view of a controller that stands for a part of the system: a bar with a title and a button on the left, and
-// below it `content`, or a text in the middle.
-void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
-                    void (^press)(void));
+// below it `content`, or a text in the middle. Gives what is in the bar.
+UINavigationItem *ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content,
+                                 NSString *text, void (^press)(void));
 @class WKWebView;
 // A page as Safari shows it to an app (WebKit/WebEngine.m): the app's own web views and Safari know nothing of each other's cookies. `alone`: nor the last such page.
 WKWebView *ApxBrowserView(CGRect frame, BOOL alone);
@@ -56,6 +56,7 @@ WKWebView *ApxBrowserView(CGRect frame, BOOL alone);
 void ApxDismiss(UIViewController *vc);
 
 char *ApxHealthCommand(const char *arguments);  // the reply of the control command `health` (HealthKit/HKStore.m)
+char *ApxBackgroundCommand(int argc, char **argv);  // of `background`, or NULL (BackgroundTasks/BackgroundTasks.m)
 char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
 void ApxHealthBegin(void);  // does what --health says, once; before anything that the option could change is looked at
 

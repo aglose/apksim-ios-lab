@@ -1,8 +1,10 @@
 // Streams over a TCP connection, plain or with TLS. A thread moves the bytes between the socket and the two streams' queues.
 #import "Stream_Private.h"
 #import "URLLoading_Private.h"
+#import "../../System/Security/Keys_Private.h"
 #include <CFNetwork/CFNetwork.h>
 #include <Security/SecureTransport.h>
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -114,7 +116,7 @@ enum { ROOM = 65536, CONNECT_MS = 75000 };  // the system's own limit for a TCP 
     else if ([key isEqualToString:NSStreamSocketSecurityLevelKey]) {
       if ([value isEqual:NSStreamSocketSecurityLevelNone]) [self want:nil];
       else if (!_wanted) [self want:@{}];
-    } else if ([key isEqualToString:NSStreamSOCKSProxyConfigurationKey]) apx_gap("a stream over a SOCKS proxy");
+    }
   }
   [self moved];
   return YES;
@@ -148,9 +150,15 @@ static BOOL left(__APXStreamPipe *in, __APXStreamPipe *out) { return (!in || in-
 
 - (NSError *)connect {
   const char *offline = apx_param("noNetwork");
-  if (offline && *offline == '1' && ![_host isEqualToString:@"localhost"] && ![_host hasPrefix:@"127."]) return posix(ENETDOWN);
+  NSDictionary *socks;
+  @synchronized(self) { socks = _properties[NSStreamSOCKSProxyConfigurationKey]; }
+  id proxy = [socks isKindOfClass:NSDictionary.class] ? socks[NSStreamSOCKSProxyHostKey] : nil, proxyPort = proxy ? socks[NSStreamSOCKSProxyPortKey] : nil;
+  if (![proxy isKindOfClass:NSString.class]) proxy = nil;
+  NSString *host = proxy ?: _host;
+  NSInteger port = !proxy ? _port : [proxyPort respondsToSelector:@selector(integerValue)] ? [proxyPort integerValue] : 1080;  // RFC 1928's own
+  if (offline && *offline == '1' && ![host isEqualToString:@"localhost"] && ![host hasPrefix:@"127."]) return posix(ENETDOWN);
   struct addrinfo hints = {.ai_socktype = SOCK_STREAM, .ai_family = AF_UNSPEC}, *found = NULL;
-  int failed = getaddrinfo(_host.UTF8String, [NSString stringWithFormat:@"%ld", (long)_port].UTF8String, &hints, &found);
+  int failed = getaddrinfo(host.UTF8String, [NSString stringWithFormat:@"%ld", (long)port].UTF8String, &hints, &found);
   if (failed) return [NSError errorWithDomain:KEY(kCFErrorDomainCFNetwork) code:kCFHostErrorUnknown userInfo:@{@"kCFGetAddrInfoFailureKey" : @(failed)}];
   int error = EHOSTUNREACH;
   for (struct addrinfo *a = found; a; a = a->ai_next) {
@@ -178,7 +186,83 @@ static BOOL left(__APXStreamPipe *in, __APXStreamPipe *out) { return (!in || in-
     if (error == ECANCELED) break;
   }
   freeaddrinfo(found);
-  return error ? posix(error) : nil;
+  return error ? posix(error) : proxy ? [self askProxy:socks] : nil;
+}
+
+// ---- SOCKS: version 5 (RFC 1928, with RFC 1929's name and password), and 4 with names (4A) ----
+// All of these bytes, 0, or an errno. Nothing else is read: what follows is the peer's.
+- (int)exchange:(uint8_t *)bytes length:(size_t)n writing:(BOOL)writing until:(double)until {
+  for (size_t done = 0; done < n;) {
+    ssize_t moved = writing ? send(_fd, bytes + done, n - done, 0) : recv(_fd, bytes + done, n - done, 0);
+    if (moved > 0) {
+      done += (size_t)moved;
+      continue;
+    }
+    if (!moved) return ECONNRESET;
+    if (errno != EAGAIN && errno != EINTR) return errno;
+    struct pollfd p[2] = {{_fd, writing ? POLLOUT : POLLIN, 0}, {_wake[0], POLLIN, 0}};
+    if (poll(p, 2, 1000) < 0 && errno != EINTR) return errno;
+    if (p[1].revents) [self takeWake];
+    if (left(_in, _out)) return ECANCELED;
+    if (apx_now() > until) return ETIMEDOUT;
+  }
+  return 0;
+}
+- (NSError *)askProxy:(NSDictionary *)settings {
+  double until = apx_now() + CONNECT_MS / 1000;
+  NSData *host = [_host dataUsingEncoding:NSUTF8StringEncoding];
+  id user = settings[NSStreamSOCKSProxyUserKey], word = settings[NSStreamSOCKSProxyPasswordKey];
+  NSData *name = [user isKindOfClass:NSString.class] ? [user dataUsingEncoding:NSUTF8StringEncoding] : NSData.data;
+  NSData *password = [word isKindOfClass:NSString.class] ? [word dataUsingEncoding:NSUTF8StringEncoding] : NSData.data;
+  NSError *(^refused)(int) = ^(int code) { return [NSError errorWithDomain:NSStreamSOCKSErrorDomain code:code userInfo:nil]; };
+  if (host.length > 255 || !host.length || name.length > 255 || password.length > 255 || _port < 0 || _port > 65535) return refused(1);
+  const uint8_t port[] = {(uint8_t)(_port >> 8), (uint8_t)_port};
+  uint8_t got[262];
+  int error;
+#define SEND(data) if ((error = [self exchange:(uint8_t *)(data).mutableBytes length:(data).length writing:YES until:until])) return posix(error)
+#define TAKE(n) if ((error = [self exchange:got length:(n) writing:NO until:until])) return posix(error)
+  if ([settings[NSStreamSOCKSProxyVersionKey] isEqual:NSStreamSOCKSProxyVersion4]) {
+    struct in_addr address;
+    BOOL number = inet_pton(AF_INET, _host.UTF8String, &address) == 1;
+    NSMutableData *ask = [NSMutableData dataWithBytes:(uint8_t[]){4, 1, port[0], port[1]} length:4];
+    [ask appendBytes:number ? (void *)&address : (uint8_t[]){0, 0, 0, 1} length:4];
+    [ask appendData:name];
+    [ask appendBytes:"" length:1];
+    if (!number) [ask appendData:host], [ask appendBytes:"" length:1];
+    SEND(ask);
+    TAKE(8);
+    return got[0] == 0 && got[1] == 90 ? nil : refused(got[1]);
+  }
+  NSMutableData *hello = [NSMutableData dataWithBytes:(uint8_t[]){5, name.length ? 2 : 1, 0, 2} length:name.length ? 4 : 3];
+  SEND(hello);
+  TAKE(2);
+  if (got[0] != 5 || (got[1] && (got[1] != 2 || !name.length))) return refused(got[1]);
+  if (got[1] == 2) {
+    NSMutableData *who = [NSMutableData dataWithBytes:(uint8_t[]){1, (uint8_t)name.length} length:2];
+    [who appendData:name];
+    [who appendBytes:(uint8_t[]){(uint8_t)password.length} length:1];
+    [who appendData:password];
+    SEND(who);
+    TAKE(2);
+    if (got[1]) return refused(got[1]);
+  }
+  uint8_t address[16];  // a name is the proxy's to look up
+  int kind = inet_pton(AF_INET, _host.UTF8String, address) == 1 ? 1 : inet_pton(AF_INET6, _host.UTF8String, address) == 1 ? 4 : 3;
+  NSMutableData *ask = [NSMutableData dataWithBytes:(uint8_t[]){5, 1, 0, (uint8_t)kind, (uint8_t)host.length} length:kind == 3 ? 5 : 4];
+  if (kind == 3) [ask appendData:host];
+  else [ask appendBytes:address length:kind == 1 ? 4 : 16];
+  [ask appendBytes:port length:2];
+  SEND(ask);
+  TAKE(4);
+  if (got[0] != 5 || got[1]) return refused(got[1]);
+  int type = got[3];
+  if (type == 3) TAKE(1);
+  size_t rest = type == 1 ? 4 : type == 4 ? 16 : type == 3 ? got[0] : 0;
+  if (!rest) return refused(1);
+  TAKE(rest + 2);
+#undef SEND
+#undef TAKE
+  return nil;
 }
 
 static void got_chain(void *ctx, const char *const *pem, int count) {
@@ -193,13 +277,15 @@ static void got_chain(void *ctx, const char *const *pem, int count) {
 }
 - (NSError *)startTLS:(NSDictionary *)settings {
   id name = settings[KEY(kCFStreamSSLPeerName)] ?: _host, checked = settings[KEY(kCFStreamSSLValidatesCertificateChain)];
+  ApxIdentity own;
+  NSData *held = ApxIdentityBytes(settings[KEY(kCFStreamSSLCertificates)], &own);
   if ([settings[KEY(kCFStreamSSLIsServer)] boolValue]) {
-    apx_gap("a stream that is the server's side of TLS");
-    return [NSError errorWithDomain:NSOSStatusErrorDomain code:errSSLInternal userInfo:nil];
+    _tls = held ? apx_tls_accept(&own, _fd, 60000) : NULL;
+    return _tls ? nil : [NSError errorWithDomain:NSOSStatusErrorDomain code:held ? errSSLClosedAbort : errSSLInternal userInfo:nil];
   }
   BOOL named = [name isKindOfClass:NSString.class] && [name length];
   int verify = checked && ![checked boolValue] ? 0 : named ? 2 : 1, error = 0;
-  _tls = apx_tls_open(_fd, named ? [name UTF8String] : "localhost", verify, 60000, got_chain, (__bridge void *)self, &error);
+  _tls = apx_tls_open_as(held ? &own : NULL, _fd, named ? [name UTF8String] : "localhost", verify, 60000, got_chain, (__bridge void *)self, &error);
   if (_tls) return nil;
   OSStatus status = error == NSURLErrorServerCertificateHasBadDate ? errSSLCertExpired : error == NSURLErrorServerCertificateNotYetValid ? errSSLCertNotYetValid
                   : error <= NSURLErrorServerCertificateUntrusted && error > NSURLErrorClientCertificateRejected ? errSSLXCertChainInvalid : errSSLClosedAbort;

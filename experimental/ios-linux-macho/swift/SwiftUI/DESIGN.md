@@ -306,7 +306,7 @@ SwiftData, saved as its context saves and when it is closed (its page only being
 `DocumentGroup(viewing:)` is never written, also when a migration plan brings it to a newer schema. A document of a phone cannot be opened, there is no undo, and no package with other files.
 
 `Scene.backgroundTask` (`App/BackgroundTasks.swift`) keeps its action in the scene's tree, and runs all whose task matches, off the main thread, until they return or their time is up. Nothing
-wakes an app here by itself: `BGTaskScheduler` runs nothing. Who wants the work done calls `apx_command_background` (C, a line in and a line out, as `apx_command_intent`): `refresh NAME [SECONDS]`,
+wakes an app here by itself: `BGTaskScheduler` starts nothing (the commands `background tasks|launch|expire` are for what was registered with it). Who wants the work done calls `apx_command_background` (C, a line in and a line out, as `apx_command_intent`): `refresh NAME [SECONDS]`,
 `processing NAME [SECONDS]`, `urlsession NAME [SECONDS]`, and `result` (`none`, `running`, `done`, `expired`). UNDOCUMENTED: the 30 s without a number. UIKit's
 `application(_:handleEventsForBackgroundURLSession:completionHandler:)` runs those for `urlSession` too, before the app's own delegate is asked. The tasks of a watch are not there.
 

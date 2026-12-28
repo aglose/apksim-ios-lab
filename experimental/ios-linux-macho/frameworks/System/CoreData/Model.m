@@ -34,8 +34,18 @@
     case NSBinaryDataAttributeType: return @"NSData";
     case NSUUIDAttributeType: return @"NSUUID";
     case NSURIAttributeType: return @"NSURL";
+    case NSCompositeAttributeType: return @"NSDictionary";
     default: return nil;
   }
+}
+@end
+@implementation NSCompositeAttributeDescription
+- (instancetype)init {
+  if ((self = [super init])) {
+    self.attributeType = NSCompositeAttributeType;
+    _elements = @[];
+  }
+  return self;
 }
 @end
 @implementation NSRelationshipDescription
@@ -148,7 +158,7 @@ NSDictionary *ApxVersionHashes(NSDictionary *schema) {
                               inManagedObjectContext:(NSManagedObjectContext *)context {
   NSEntityDescription *entity = [self entityForName:name inManagedObjectContext:context];
   if (!entity) [NSException raise:NSInvalidArgumentException format:@"No entity named '%@' in this model.", name];
-  return [[entity._apxClass alloc] initWithEntity:entity insertIntoManagedObjectContext:context];
+  return [[context._apxPlain ? NSManagedObject.class : entity._apxClass alloc] initWithEntity:entity insertIntoManagedObjectContext:context];
 }
 @end
 
@@ -319,9 +329,6 @@ static NSArray *readModel(NSData *data, NSDictionary **named) {
   return entities.count ? entities.allValues : nil;
 }
 
-@interface NSManagedObjectModel (ApxCompatible)
-- (NSDictionary *)_apxSchema:(NSString *)configuration;
-@end
 @implementation NSManagedObjectModel {
   NSMutableDictionary<NSString *, NSArray *> *_byConfiguration;
   NSMutableDictionary<NSString *, NSFetchRequest *> *_templates;
@@ -379,6 +386,21 @@ static NSArray *readModel(NSData *data, NSDictionary **named) {
     ApxRegisterEntity(e);
   }
   _entitiesByName = [byName copy];
+}
+// Every version in the bundles, one after the other: that which made a store.
++ (NSManagedObjectModel *)mergedModelFromBundles:(NSArray *)bundles forStoreMetadata:(NSDictionary *)metadata {
+  for (NSBundle *bundle in bundles ?: @[NSBundle.mainBundle]) {
+    NSMutableArray<NSURL *> *files = [NSMutableArray arrayWithArray:[bundle URLsForResourcesWithExtension:@"mom" subdirectory:nil] ?: @[]];
+    for (NSURL *folder in [bundle URLsForResourcesWithExtension:@"momd" subdirectory:nil])
+      for (NSString *file in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:NULL])
+        if ([file.pathExtension isEqual:@"mom"]) [files addObject:[folder URLByAppendingPathComponent:file]];
+    for (NSURL *url in files) {
+      NSManagedObjectModel *m = [[self alloc] initWithContentsOfURL:url];
+      if ([m isConfiguration:nil compatibleWithStoreMetadata:metadata]) return m;
+    }
+  }
+  NSManagedObjectModel *all = [self mergedModelFromBundles:bundles];
+  return [all isConfiguration:nil compatibleWithStoreMetadata:metadata] ? all : nil;
 }
 + (NSManagedObjectModel *)mergedModelFromBundles:(NSArray *)bundles {
   NSMutableArray *models = [NSMutableArray array];

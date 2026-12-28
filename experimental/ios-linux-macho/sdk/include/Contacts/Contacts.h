@@ -1,7 +1,7 @@
 #ifndef APX_CONTACTS_H
 #define APX_CONTACTS_H
 #import <Foundation/Foundation.h>
-// The permission is asked for as on a phone; the address book is empty and keeps nothing.
+// The permission is asked for as on a phone. The address book is the app's own: it has the contacts that the app saved.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const CNErrorDomain;
 typedef NS_ENUM(NSInteger, CNErrorCode) {
@@ -9,6 +9,7 @@ typedef NS_ENUM(NSInteger, CNErrorCode) {
   CNErrorCodeDataAccessError = 2,
   CNErrorCodeAuthorizationDenied = 100,
   CNErrorCodeRecordDoesNotExist = 200,
+  CNErrorCodeInsertedRecordAlreadyExists = 201,
   CNErrorCodePolicyViolation = 500,
 };
 typedef NS_ENUM(NSInteger, CNEntityType) { CNEntityTypeContacts };
@@ -17,6 +18,12 @@ typedef NS_ENUM(NSInteger, CNAuthorizationStatus) {
   CNAuthorizationStatusRestricted,
   CNAuthorizationStatusDenied,
   CNAuthorizationStatusAuthorized,
+};
+typedef NS_ENUM(NSInteger, CNContactSortOrder) {
+  CNContactSortOrderNone,
+  CNContactSortOrderUserDefault,
+  CNContactSortOrderGivenName,
+  CNContactSortOrderFamilyName,
 };
 typedef NS_ENUM(NSInteger, CNContactType) { CNContactTypePerson, CNContactTypeOrganization };
 @protocol CNKeyDescriptor <NSObject, NSSecureCoding, NSCopying>
@@ -125,6 +132,15 @@ FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNa
 - (BOOL)areKeysAvailable:(NSArray<id<CNKeyDescriptor>> *)keyDescriptors;
 + (NSPredicate *)predicateForContactsMatchingName:(NSString *)name;
 + (NSPredicate *)predicateForContactsWithIdentifiers:(NSArray<NSString *> *)identifiers;
++ (NSPredicate *)predicateForContactsMatchingEmailAddress:(NSString *)emailAddress;
++ (NSPredicate *)predicateForContactsMatchingPhoneNumber:(CNPhoneNumber *)phoneNumber
+    NS_SWIFT_NAME(predicateForContacts(matching:));
++ (NSPredicate *)predicateForContactsInContainerWithIdentifier:(NSString *)containerIdentifier;
++ (NSPredicate *)predicateForContactsInGroupWithIdentifier:(NSString *)groupIdentifier;
+- (BOOL)isUnifiedWithContactWithIdentifier:(NSString *)contactIdentifier;
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (id<CNKeyDescriptor>)descriptorForAllComparatorKeys;
++ (NSComparator)comparatorForNameSortOrder:(CNContactSortOrder)sortOrder;
 @end
 @interface CNMutableContact : CNContact
 @property (nonatomic) CNContactType contactType;
@@ -150,18 +166,25 @@ typedef NS_ENUM(NSInteger, CNContactFormatterStyle) {
 @property (nonatomic) CNContactFormatterStyle style;
 - (nullable NSString *)stringFromContact:(CNContact *)contact;
 @end
-typedef NS_ENUM(NSInteger, CNContactSortOrder) {
-  CNContactSortOrderNone,
-  CNContactSortOrderUserDefault,
-  CNContactSortOrderGivenName,
-  CNContactSortOrderFamilyName,
-};
 @interface CNContactFetchRequest : NSObject
 - (instancetype)initWithKeysToFetch:(NSArray<id<CNKeyDescriptor>> *)keysToFetch;
 @property (copy, nonatomic, nullable) NSPredicate *predicate;
 @property (copy, nonatomic) NSArray<id<CNKeyDescriptor>> *keysToFetch;
 @property (nonatomic) BOOL unifyResults;
+@property (nonatomic) BOOL mutableObjects;
 @property (nonatomic) CNContactSortOrder sortOrder;
+@end
+typedef NS_ENUM(NSInteger, CNContainerType) {
+  CNContainerTypeUnassigned = 0,
+  CNContainerTypeLocal,
+  CNContainerTypeExchange,
+  CNContainerTypeCardDAV,
+};
+@interface CNContainer : NSObject <NSCopying>  // there is one, the phone's own
+@property (copy, nonatomic, readonly) NSString *identifier, *name;
+@property (nonatomic, readonly) CNContainerType type;
++ (NSPredicate *)predicateForContainersWithIdentifiers:(NSArray<NSString *> *)identifiers;
++ (NSPredicate *)predicateForContainerOfContactWithIdentifier:(NSString *)contactIdentifier;
 @end
 @interface CNSaveRequest : NSObject
 - (void)addContact:(CNMutableContact *)contact toContainerWithIdentifier:(nullable NSString *)identifier;
@@ -184,6 +207,8 @@ FOUNDATION_EXPORT NSString *const CNContactStoreDidChangeNotification;
                                usingBlock:(void (^)(CNContact *contact, BOOL *stop))block;
 - (BOOL)executeSaveRequest:(CNSaveRequest *)saveRequest error:(NSError *_Nullable *_Nullable)error;
 - (NSString *)defaultContainerIdentifier;
+- (nullable NSArray<CNContainer *> *)containersMatchingPredicate:(nullable NSPredicate *)predicate
+                                                          error:(NSError *_Nullable *_Nullable)error;
 @end
 NS_ASSUME_NONNULL_END
 #endif

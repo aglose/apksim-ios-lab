@@ -76,10 +76,10 @@ void ApxStoreWrite(NSString *name, id plist) {
   if (!d || ![d writeToFile:path options:NSDataWritingAtomic error:&error])
     apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
 }
-static struct { os_unfair_lock *lock; void (*load)(void); } gKept[8];
+static struct { os_unfair_lock *lock; void (*load)(void); } gKept[16];
 static int gKeptCount;
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void)) {
-  assert(gKeptCount < 8);
+  assert(gKeptCount < 16);
   gKept[gKeptCount].lock = lock;
   gKept[gKeptCount++].load = load;
 }
@@ -256,8 +256,8 @@ void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *but
 @implementation ApxPressTarget
 - (void)run { _press(); }
 @end
-void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
-                    void (^press)(void)) {
+UINavigationItem *ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content,
+                                 NSString *text, void (^press)(void)) {
   UIView *v = vc.view;
   v.backgroundColor = UIColor.systemBackgroundColor;
   ApxPressTarget *target = [ApxPressTarget new];
@@ -287,6 +287,7 @@ void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIV
   [bar.topAnchor constraintEqualToAnchor:v.safeAreaLayoutGuide.topAnchor].active = YES;
   [body.topAnchor constraintEqualToAnchor:bar.bottomAnchor].active = YES;
   [body.bottomAnchor constraintEqualToAnchor:v.bottomAnchor].active = YES;
+  return item;
 }
 void ApxDismiss(UIViewController *vc) {
   if (vc.presentingViewController) [vc.presentingViewController dismissViewControllerAnimated:YES completion:nil];

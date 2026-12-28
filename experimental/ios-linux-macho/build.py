@@ -123,7 +123,7 @@ def build_host():
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
     rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lharfbuzz", "-lasound", "-lfreetype", "-lcurl", "-ljpeg", "-lopenjp2", "-lpng",
-                    "-lpcre2-16", "-lcrypto", "-llz4", "-llzma", "-lbrotlienc", "-lbrotlidec", "-lz", "-lm", "-ldl", "-lpthread"])
+                    "-lpcre2-16", "-lssl", "-lcrypto", "-llz4", "-llzma", "-lbrotlienc", "-lbrotlidec", "-lz", "-lm", "-ldl", "-lpthread"])
     if text.strip():
         print(text, file=sys.stderr)
     if rc:
@@ -149,7 +149,7 @@ def host_symbols():
                 names.add(n)
     if twice:
         sys.exit("build.py: more than one entry in the host's tables for: " + " ".join(sorted(twice)))
-    for header in HERE / "runtime" / "apx.h", HERE / "runtime" / "websocket.h", HERE / "runtime" / "bonjour.h", SDK / "CryptoKit" / "Bridge.h":
+    for header in HERE / "runtime" / "apx.h", HERE / "runtime" / "websocket.h", HERE / "runtime" / "bonjour.h", HERE / "runtime" / "keys.h", SDK / "CryptoKit" / "Bridge.h":
         names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", header.read_text()))
     names.update(["_apx_set_forward_handler", "_apx_invoke", "_apx_class_missing"])  # sdk/include/objc/objc-internal.h
     return names
@@ -174,7 +174,7 @@ def tbd(path, framework, names):
 
 def build_frameworks():
     srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
-    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h", HERE / "runtime" / "media_decoder.h", HERE / "webengine" / "protocol.h"]])
+    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h", HERE / "runtime" / "keys.h", HERE / "runtime" / "media_decoder.h", HERE / "webengine" / "protocol.h"]])
 
     # The parts' private headers, by name alone.
     private = [x for d in sorted({h.parent for h in (HERE / "frameworks").rglob("*.h")}) for x in ("-iquote", d)]

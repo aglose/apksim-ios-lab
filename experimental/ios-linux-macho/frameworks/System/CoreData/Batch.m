@@ -196,7 +196,8 @@ BOOL ApxUniqueRows(NSMutableDictionary *rows, NSMutableArray<NSManagedObjectID *
   return YES;
 }
 
-static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMutableDictionary *values, NSError **error) {
+// `object` is the row that an update changes, for the expressions of its new values.
+static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSManagedObject *object, NSMutableDictionary *values, NSError **error) {
   if (![fields isKindOfClass:NSDictionary.class])
     return ApxDataError(error, NSManagedObjectValidationError, @"Expected a dictionary of attributes.");
   for (id property in fields) {
@@ -205,11 +206,12 @@ static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMut
     if (!a || a.transient) return ApxDataError(error, NSManagedObjectValidationError, @"Expected a stored attribute.");
     id value = fields[property];
     if ([value isKindOfClass:NSExpression.class]) {
-      if ([value expressionType] != NSConstantValueExpressionType) {
-        apx_gap("Core Data: nonconstant batch expression");
-        return ApxDataError(error, NSCoreDataError, @"Batch expressions must be constant.");
-      }
-      value = [value constantValue];
+      if ([value expressionType] != NSConstantValueExpressionType && !object)
+        return ApxDataError(error, NSCoreDataError, @"The expressions of a batch insert must be constant.");
+      @try { value = [value expressionValueWithObject:object context:nil]; }
+      @catch (NSException *e) { return ApxDataError(error, NSCoreDataError, [NSString stringWithFormat:@"%@: %@", key, e.reason]); }
+      if ([value isKindOfClass:NSNumber.class] && (a.attributeType == NSInteger16AttributeType ||
+          a.attributeType == NSInteger32AttributeType || a.attributeType == NSInteger64AttributeType)) value = @([value longLongValue]);
     }
     if (value == NSNull.null) value = nil;
     if (value && ((a.attributeType == NSUUIDAttributeType && ![value isKindOfClass:NSUUID.class]) ||
@@ -233,22 +235,25 @@ static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMut
   NSString *name = insert.entityName ?: update.entityName ?: fetch.entity.name ?: fetch.entityName;
   NSEntityDescription *entity = name ? self._apxModel.entitiesByName[name] : nil;
   NSEntityDescription *specified = insert.entity ?: update.entity ?: fetch.entity;
-  NSPersistentStore *store = nil;
+  NSMutableArray<NSPersistentStore *> *stores = [NSMutableArray array];  // each on its own; what is inserted goes to the first
   for (NSPersistentStore *s in request.affectedStores ?: self.persistentStoreCoordinator.persistentStores)
-    if (!store && [self.persistentStoreCoordinator.persistentStores containsObject:s] && [s _apxTakes:entity]) store = s;
+    if ([self.persistentStoreCoordinator.persistentStores containsObject:s] && [s _apxTakes:entity] && !(insert && stores.count)) [stores addObject:s];
   NSUInteger type = insert ? insert.resultType : update ? update.resultType : remove.resultType;
-  if (!insert && self.persistentStoreCoordinator.persistentStores.count > 1 && !request.affectedStores)
-    for (NSPersistentStore *s in self.persistentStoreCoordinator.persistentStores)
-      if (s != store && [s _apxTakes:entity]) apx_gap("Core Data: a batch request for an entity of several stores (the first is changed)");
-  if (!store || !entity || (specified && entity != specified) || (request.affectedStores && ![request.affectedStores containsObject:store]) ||
+  if (!stores.count || !entity || (specified && entity != specified) ||
       (insert && !insert.objectsToInsert && !insert.dictionaryHandler && !insert.managedObjectHandler) || (update && !update.propertiesToUpdate.count) || type > 2) {
     ApxDataError(error, NSCoreDataError, @"Invalid batch request, entity or store.");
     return nil;
   }
-  if (![store.type isEqual:NSSQLiteStoreType]) {  // as documented, only that one runs them
-    ApxDataError(error, NSCoreDataError, @"Batch requests need a SQLite store.");
-    return nil;
-  }
+  for (NSPersistentStore *s in stores)
+    if (![s.type isEqual:NSSQLiteStoreType]) {  // as documented, only that one runs them
+      ApxDataError(error, NSCoreDataError, @"Batch requests need a SQLite store.");
+      return nil;
+    }
+  for (NSManagedObjectID *oid in remove._apxIDs)
+    if (![oid.entity isKindOfEntity:entity] || ![stores containsObject:oid.persistentStore] || oid.temporaryID) {
+      ApxDataError(error, NSCoreDataError, @"Batch delete needs permanent IDs in the same entity and store.");
+      return nil;
+    }
   // What the handlers give is asked for once, even if the rows are built again after another context's save.
   NSMutableArray *objects;
   if (insert.dictionaryHandler) {
@@ -266,72 +271,78 @@ static BOOL batchValues(NSEntityDescription *entity, NSDictionary *fields, NSMut
       [objects addObject:o._apxValues];
     }
   }
-  NSMutableArray<NSManagedObjectID *> *ids;
-  for (;;) {
-    NSDictionary *old = store._apxRows;
-    NSMutableDictionary *rows = [old mutableCopy];
-    ids = [NSMutableArray array];
-    if (insert) {
-      for (NSDictionary *fields in objects ?: insert.objectsToInsert) {
-        NSMutableDictionary *values = [entity._apxDefaults mutableCopy];
-        if (insert.managedObjectHandler) [values addEntriesFromDictionary:fields];  // stored values already
-        else if (!batchValues(entity, fields, values, error)) return nil;
-        for (NSRelationshipDescription *r in entity.relationshipsByName.allValues)
-          if (!r.optional) {
-            ApxDataError(error, NSValidationMissingMandatoryPropertyError, @"A batch insert cannot set a required relationship.");
-            return nil;
+  NSMutableArray<NSManagedObjectID *> *every = [NSMutableArray array], *ids;
+  for (NSPersistentStore *store in stores) {
+    for (;;) {
+      NSDictionary *old = store._apxRows;
+      NSMutableDictionary *rows = [old mutableCopy];
+      ids = [NSMutableArray array];
+      if (insert) {
+        for (NSDictionary *fields in objects ?: insert.objectsToInsert) {
+          NSMutableDictionary *values = [entity._apxDefaults mutableCopy];
+          if (insert.managedObjectHandler) [values addEntriesFromDictionary:fields];  // stored values already
+          else if (!batchValues(entity, fields, nil, values, error)) return nil;
+          for (NSRelationshipDescription *r in entity.relationshipsByName.allValues)
+            if (!r.optional) {
+              ApxDataError(error, NSValidationMissingMandatoryPropertyError, @"A batch insert cannot set a required relationship.");
+              return nil;
+            }
+          NSManagedObjectID *oid = ApxObjectID(ApxNewKey(), entity, store);
+          rows[oid._apxKey] = @{@"entity":name, @"values":[values copy]};
+          [ids addObject:oid];
+        }
+        if (!ApxUniqueRows(rows, ids, entity, self._apxPolicy, error)) return nil;
+      } else if (remove._apxIDs) {
+        for (NSManagedObjectID *oid in remove._apxIDs) {
+          if (oid.persistentStore == store && rows[oid._apxKey]) {
+            [ids addObject:oid];
+            removeRow(rows, self._apxModel, oid._apxKey);
           }
-        NSManagedObjectID *oid = ApxObjectID(ApxNewKey(), entity, store);
-        rows[oid._apxKey] = @{@"entity":name, @"values":[values copy]};
-        [ids addObject:oid];
-      }
-      if (!ApxUniqueRows(rows, ids, entity, self._apxPolicy, error)) return nil;
-    } else if (remove._apxIDs) {
-      for (NSManagedObjectID *oid in remove._apxIDs) {
-        if (![oid.entity isKindOfEntity:entity] || oid.persistentStore != store || oid.temporaryID) {
-          ApxDataError(error, NSCoreDataError, @"Batch delete needs permanent IDs in the same entity and store.");
+        }
+      } else {
+        // Match committed data in a separate context. If somebody saves in between, the commit says so.
+        NSManagedObjectContext *reader = [NSManagedObjectContext new];
+        reader.persistentStoreCoordinator = self.persistentStoreCoordinator;
+        NSFetchRequest *selection = fetch ? [fetch copy] : [NSFetchRequest fetchRequestWithEntityName:name];
+        if (update) {
+          selection.predicate = update.predicate;
+          selection.includesSubentities = update.includesSubentities;
+        }
+        selection.resultType = NSManagedObjectIDResultType;
+        selection.affectedStores = @[store];
+        __block NSArray *matches;
+        __block NSError *failure;
+        NSMutableDictionary<NSString *, NSDictionary *> *next = [NSMutableDictionary dictionary];
+        [reader performBlockAndWait:^{
+          matches = [reader executeFetchRequest:selection error:&failure];
+          for (NSManagedObjectID *oid in update ? matches : nil) {
+            NSMutableDictionary *values = [old[oid._apxKey][@"values"] mutableCopy];
+            if (!values) continue;
+            NSError *wrong = nil;
+            if (!batchValues(entity, update.propertiesToUpdate, [reader _apxObject:oid._apxKey], values, &wrong)) { failure = wrong; matches = nil; return; }
+            next[oid._apxKey] = @{@"entity":old[oid._apxKey][@"entity"], @"values":[values copy]};
+          }
+        }];
+        if (!matches) {
+          if (error) *error = failure;
           return nil;
         }
-        if (rows[oid._apxKey]) {
+        for (NSManagedObjectID *oid in matches) {
+          NSString *key = oid._apxKey;
+          if (!old[key]) continue;  // newer than `old`, so the commit will not take
+          if (update) rows[key] = next[key];
+          else removeRow(rows, self._apxModel, key);
           [ids addObject:oid];
-          removeRow(rows, self._apxModel, oid._apxKey);
         }
       }
-    } else {
-      // Match committed data in a separate context. If somebody saves in between, the commit says so.
-      NSManagedObjectContext *reader = [NSManagedObjectContext new];
-      reader.persistentStoreCoordinator = self.persistentStoreCoordinator;
-      NSFetchRequest *selection = fetch ? [fetch copy] : [NSFetchRequest fetchRequestWithEntityName:name];
-      if (update) {
-        selection.predicate = update.predicate;
-        selection.includesSubentities = update.includesSubentities;
-      }
-      selection.resultType = NSManagedObjectIDResultType;
-      selection.affectedStores = @[store];
-      __block NSArray *matches;
-      __block NSError *failure;
-      [reader performBlockAndWait:^{ matches = [reader executeFetchRequest:selection error:&failure]; }];
-      if (!matches) {
-        if (error) *error = failure;
-        return nil;
-      }
-      for (NSManagedObjectID *oid in matches) {
-        NSString *key = oid._apxKey;
-        if (!old[key]) continue;  // newer than `old`, so the commit will not take
-        if (update) {
-          NSMutableDictionary *values = [old[key][@"values"] mutableCopy];
-          if (!batchValues(entity, update.propertiesToUpdate, values, error)) return nil;
-          rows[key] = @{@"entity":old[key][@"entity"], @"values":[values copy]};
-        } else removeRow(rows, self._apxModel, key);
-        [ids addObject:oid];
-      }
+      BOOL moved = NO;
+      if ([rows isEqual:old] || [store _apxCommit:rows replacing:old context:self moved:&moved error:error]) break;
+      if (!moved) return nil;
     }
-    BOOL moved = NO;
-    if ([rows isEqual:old] || [store _apxCommit:rows replacing:old context:self moved:&moved error:error]) break;
-    if (!moved) return nil;
+    [every addObjectsFromArray:ids];
   }
   if (error) *error = nil;
-  id value = type == 0 ? @YES : type == 1 ? [ids copy] : @(ids.count);
+  id value = type == 0 ? @YES : type == 1 ? [every copy] : @(every.count);
   if (insert) return [[NSBatchInsertResult alloc] _initApxResult:value type:type];
   if (update) return [[NSBatchUpdateResult alloc] _initApxResult:value type:type];
   return [[NSBatchDeleteResult alloc] _initApxResult:value type:type];

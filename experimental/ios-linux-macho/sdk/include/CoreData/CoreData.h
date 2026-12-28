@@ -70,6 +70,7 @@ typedef NS_ENUM(NSUInteger, NSAttributeType) {
   NSURIAttributeType NS_SWIFT_NAME(URIAttributeType) = 1200,
   NSTransformableAttributeType NS_SWIFT_NAME(transformableAttributeType) = 1800,
   NSObjectIDAttributeType NS_SWIFT_NAME(objectIDAttributeType) = 2000,
+  NSCompositeAttributeType NS_SWIFT_NAME(compositeAttributeType) = 2100,
 };
 typedef NS_ENUM(NSUInteger, NSDeleteRule) {
   NSNoActionDeleteRule, NSNullifyDeleteRule, NSCascadeDeleteRule, NSDenyDeleteRule
@@ -92,6 +93,9 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 @property (nullable, copy) NSString *valueTransformerName;
 @property BOOL allowsExternalBinaryDataStorage;
 @property (nullable, strong) id defaultValue;
+@end
+@interface NSCompositeAttributeDescription : NSAttributeDescription
+@property (copy) NSArray<NSAttributeDescription *> *elements;
 @end
 @interface NSRelationshipDescription : NSPropertyDescription
 @property (nullable, weak) NSEntityDescription *destinationEntity;
@@ -264,6 +268,8 @@ typedef NS_ENUM(NSUInteger, NSBatchDeleteRequestResultType) {
 @interface NSManagedObjectModel : NSObject <NSCopying>
 @property (nonatomic, copy) NSArray<NSEntityDescription *> *entities;
 + (nullable NSManagedObjectModel *)mergedModelFromBundles:(nullable NSArray<NSBundle *> *)bundles;
++ (nullable NSManagedObjectModel *)mergedModelFromBundles:(nullable NSArray<NSBundle *> *)bundles
+                                         forStoreMetadata:(NSDictionary<NSString *, id> *)metadata;
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url;
 @property (readonly, copy) NSDictionary<NSString *, NSEntityDescription *> *entitiesByName;
 @property (readonly, copy) NSDictionary<NSString *, NSData *> *entityVersionHashesByName;
@@ -355,23 +361,67 @@ typedef NS_ENUM(NSInteger, NSPersistentHistoryChangeType) {
 @property (readonly, nullable) id result;
 @property (readonly) NSPersistentHistoryResultType resultType;
 @end
+typedef NS_ENUM(NSUInteger, NSEntityMappingType) {
+  NSUndefinedEntityMappingType, NSCustomEntityMappingType, NSAddEntityMappingType, NSRemoveEntityMappingType,
+  NSCopyEntityMappingType, NSTransformEntityMappingType
+};
+@interface NSPropertyMapping : NSObject
+@property (nullable, copy) NSString *name;
+@property (nullable, strong) NSExpression *valueExpression;
+@property (nullable, strong) NSDictionary *userInfo;
+@end
+@interface NSEntityMapping : NSObject
+@property (null_resettable, copy) NSString *name;
+@property NSEntityMappingType mappingType;
+@property (nullable, copy) NSString *sourceEntityName, *destinationEntityName, *entityMigrationPolicyClassName;
+@property (nullable, copy) NSData *sourceEntityVersionHash, *destinationEntityVersionHash;
+@property (nullable, strong) NSArray<NSPropertyMapping *> *attributeMappings, *relationshipMappings;
+@property (nullable, strong) NSExpression *sourceExpression;
+@property (nullable, strong) NSDictionary *userInfo;
+@end
 @interface NSMappingModel : NSObject
++ (nullable NSMappingModel *)mappingModelFromBundles:(nullable NSArray<NSBundle *> *)bundles
+                                      forSourceModel:(nullable NSManagedObjectModel *)sourceModel
+                                    destinationModel:(nullable NSManagedObjectModel *)destinationModel;
 + (nullable instancetype)inferredMappingModelForSourceModel:(NSManagedObjectModel *)source
     destinationModel:(NSManagedObjectModel *)destination error:(NSError **)error;
+- (nullable instancetype)initWithContentsOfURL:(nullable NSURL *)url;
+@property (null_resettable, strong) NSArray<NSEntityMapping *> *entityMappings;
+@property (readonly, copy) NSDictionary<NSString *, NSEntityMapping *> *entityMappingsByName;
 @end
 @interface NSMigrationManager : NSObject
 - (instancetype)initWithSourceModel:(NSManagedObjectModel *)sourceModel destinationModel:(NSManagedObjectModel *)destinationModel;
 @property (readonly) NSManagedObjectModel *sourceModel, *destinationModel;
+@property (readonly) NSManagedObjectContext *sourceContext, *destinationContext;
 @property (readonly) NSMappingModel *mappingModel;
+@property (readonly) NSEntityMapping *currentEntityMapping;
 @property (readonly) float migrationProgress;
+@property BOOL usesStoreSpecificMigrationManager;
 @property (nullable, copy) NSDictionary *userInfo;
 - (void)reset;
 - (void)cancelMigrationWithError:(NSError *)error;
+- (nullable NSEntityDescription *)sourceEntityForEntityMapping:(NSEntityMapping *)mapping;
+- (nullable NSEntityDescription *)destinationEntityForEntityMapping:(NSEntityMapping *)mapping;
+- (void)associateSourceInstance:(NSManagedObject *)source withDestinationInstance:(NSManagedObject *)destination
+               forEntityMapping:(NSEntityMapping *)mapping;
+- (NSArray<__kindof NSManagedObject *> *)destinationInstancesForEntityMappingNamed:(NSString *)name
+    sourceInstances:(nullable NSArray<__kindof NSManagedObject *> *)sources
+    NS_SWIFT_NAME(destinationInstances(forEntityMappingName:sourceInstances:));
+- (NSArray<__kindof NSManagedObject *> *)sourceInstancesForEntityMappingNamed:(NSString *)name
+    destinationInstances:(nullable NSArray<__kindof NSManagedObject *> *)destinations
+    NS_SWIFT_NAME(sourceInstances(forEntityMappingName:destinationInstances:));
 - (BOOL)migrateStoreFromURL:(NSURL *)sourceURL type:(NSString *)sourceType options:(nullable NSDictionary *)sourceOptions
-           withMappingModel:(NSMappingModel *)mappingModel toDestinationURL:(NSURL *)destinationURL
+           withMappingModel:(nullable NSMappingModel *)mappingModel toDestinationURL:(NSURL *)destinationURL
             destinationType:(NSString *)destinationType destinationOptions:(nullable NSDictionary *)destinationOptions error:(NSError **)error;
 @end
-@class NSEntityMapping;
+FOUNDATION_EXPORT NSString *const NSMigrationManagerKey, *const NSMigrationSourceObjectKey, *const NSMigrationDestinationObjectKey,
+    *const NSMigrationEntityMappingKey, *const NSMigrationPropertyMappingKey, *const NSMigrationEntityPolicyKey;
+static const NSExpressionType NSFetchRequestExpressionType = (NSExpressionType)21;
+@interface NSFetchRequestExpression : NSExpression
++ (NSExpression *)expressionForFetch:(NSExpression *)fetch context:(NSExpression *)context countOnly:(BOOL)countFlag;
+@property (readonly) NSExpression *requestExpression, *contextExpression;
+@property (readonly, getter=isCountOnlyRequest) BOOL countOnlyRequest;
+@end
 @interface NSEntityMigrationPolicy : NSObject
 - (BOOL)beginEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
 - (BOOL)createDestinationInstancesForSourceInstance:(NSManagedObject *)object entityMapping:(NSEntityMapping *)mapping
@@ -406,6 +456,7 @@ typedef NS_ENUM(NSInteger, NSPersistentHistoryChangeType) {
                         completionHandler:(void (^)(NSPersistentStoreDescription *, NSError *_Nullable))block;
 - (BOOL)removePersistentStore:(NSPersistentStore *)store error:(NSError **)error;
 - (nullable NSPersistentStore *)persistentStoreForURL:(NSURL *)URL;
+- (nullable NSPersistentHistoryToken *)currentPersistentHistoryTokenFromStores:(nullable NSArray *)stores;
 - (NSURL *)URLForPersistentStore:(NSPersistentStore *)store;
 - (void)setMetadata:(nullable NSDictionary<NSString *, id> *)metadata forPersistentStore:(NSPersistentStore *)store;
 - (NSDictionary<NSString *, id> *)metadataForPersistentStore:(NSPersistentStore *)store;

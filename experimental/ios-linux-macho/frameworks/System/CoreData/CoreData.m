@@ -160,6 +160,7 @@ static BOOL wellFormed(NSDictionary *rows, NSDictionary *schema) {
           case NSStringAttributeType: case NSUUIDAttributeType: case NSURIAttributeType:
           case NSDecimalAttributeType: cls = NSString.class; break;
           case NSDateAttributeType: cls = NSDate.class; break;
+          case NSCompositeAttributeType: cls = NSDictionary.class; break;
           case NSTransformableAttributeType:
           case NSBinaryDataAttributeType: cls = NSData.class; break;
           case NSInteger16AttributeType: case NSInteger32AttributeType: case NSInteger64AttributeType:
@@ -178,11 +179,11 @@ static BOOL converts(NSArray *from, NSArray *to) {
   if (from.count != to.count) return NO;
   return [from[0] isEqual:to[0]] && (from.count == 2 || [to[1] boolValue] || ![from[1] boolValue]);  // to-many to to-one drops objects
 }
-static NSString *sourceEntity(NSEntityDescription *e, NSDictionary *old) {
+NSString *ApxSourceEntity(NSEntityDescription *e, NSDictionary *old) {
   if (old[e.name]) return e.name;
   return e.renamingIdentifier && old[e.renamingIdentifier] ? e.renamingIdentifier : nil;
 }
-static NSString *sourceField(NSPropertyDescription *p, NSDictionary *columns) {
+NSString *ApxSourceField(NSPropertyDescription *p, NSDictionary *columns) {
   if (columns[p.name]) return p.name;
   return p.renamingIdentifier && columns[p.renamingIdentifier] ? p.renamingIdentifier : nil;
 }
@@ -191,15 +192,20 @@ static NSArray *renamedType(NSArray *type, NSManagedObjectModel *model, NSDictio
   for (NSEntityDescription *e in model.entities)
     if ([e.name isEqual:type[0]]) {
       NSMutableArray *source = [type mutableCopy];
-      source[0] = sourceEntity(e, old) ?: type[0];
+      source[0] = ApxSourceEntity(e, old) ?: type[0];
       return source;
     }
   return type;
 }
+BOOL ApxInfers(NSEntityDescription *e, NSString *field, NSString *from, NSDictionary *columns, NSManagedObjectModel *model, NSDictionary *old) {
+  NSPropertyDescription *p = e.propertiesByName[field];
+  return from ? converts(columns[from], renamedType(ApxEntitySchema(e)[field], model, old))
+              : p.optional || e._apxDefaults[field] || e.relationshipsByName[field].toMany;
+}
 // Nil when the change needs a mapping model of its own.
 static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary *current, NSManagedObjectModel *model) {
   NSMutableDictionary<NSString *, NSEntityDescription *> *targets = [NSMutableDictionary dictionary];
-  for (NSEntityDescription *e in model.entities) if (sourceEntity(e, old)) targets[sourceEntity(e, old)] = e;
+  for (NSEntityDescription *e in model.entities) if (ApxSourceEntity(e, old)) targets[ApxSourceEntity(e, old)] = e;
   NSMutableDictionary *result = [NSMutableDictionary dictionary];
   for (NSString *key in rows) {
     NSString *source = rows[key][@"entity"];
@@ -208,7 +214,7 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
     NSMutableDictionary *values = [NSMutableDictionary dictionary];
     for (NSString *field in current[e.name]) {
       NSPropertyDescription *p = e.propertiesByName[field];
-      NSString *name = sourceField(p, old[source]);
+      NSString *name = ApxSourceField(p, old[source]);
       NSArray *type = name ? old[source][name] : nil;
       if (type && !converts(type, renamedType(current[e.name][field], model, old))) return nil;
       id v = type ? rows[key][@"values"][name] : nil;
@@ -604,6 +610,12 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
   for (NSPersistentStore *s in _persistentStores) if ([s.URL.path isEqual:url.path]) return s;
   return nil;
 }
+- (NSPersistentHistoryToken *)currentPersistentHistoryTokenFromStores:(NSArray *)stores {
+  NSMutableDictionary *numbers = [NSMutableDictionary dictionary];
+  for (NSPersistentStore *s in stores.count ? stores : self.persistentStores)
+    if (s._apxHistory.count) numbers[s.identifier] = s._apxHistory.lastObject[@"number"];
+  return ApxHistoryTokenOf(numbers);
+}
 - (NSURL *)URLForPersistentStore:(NSPersistentStore *)store { return store.URL; }
 - (void)setMetadata:(NSDictionary *)metadata forPersistentStore:(NSPersistentStore *)store { store.metadata = metadata; }
 - (NSDictionary *)metadataForPersistentStore:(NSPersistentStore *)store { return store.metadata; }
@@ -664,122 +676,4 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
 
 @implementation NSManagedObjectModel (ApxCompatible)
 - (NSDictionary *)_apxSchema:(NSString *)configuration { return schema(self, configuration); }
-@end
-
-// An inferred mapping is a pair of value schemas. Use the same migration
-// rules when copying a store as when opening it with auto-migration enabled.
-@interface NSMappingModel ()
-@property (readonly) NSDictionary *_apxSource, *_apxDestination;
-@end
-@implementation NSMappingModel
-+ (instancetype)inferredMappingModelForSourceModel:(NSManagedObjectModel *)source
-    destinationModel:(NSManagedObjectModel *)destination error:(NSError **)error {
-  NSMappingModel *mapping = [self new];
-  mapping->__apxSource = schema(source, nil);
-  mapping->__apxDestination = schema(destination, nil);
-  for (NSEntityDescription *entity in destination.entities) {
-    NSString *name = sourceEntity(entity, mapping->__apxSource);
-    if (!name) continue;
-    NSDictionary *columns = mapping->__apxSource[name];
-    for (NSString *field in mapping->__apxDestination[entity.name]) {
-      NSPropertyDescription *property = entity.propertiesByName[field];
-      NSString *from = sourceField(property, columns);
-      if (from ? !converts(columns[from], renamedType(mapping->__apxDestination[entity.name][field], destination, mapping->__apxSource))
-               : (!property.optional && !entity._apxDefaults[field] && !entity.relationshipsByName[field].toMany)) {
-        ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The change needs a custom mapping.");
-        return nil;
-      }
-    }
-  }
-  return mapping;
-}
-@end
-
-@implementation NSMigrationManager {
-  NSError *_cancelled;
-}
-- (instancetype)initWithSourceModel:(NSManagedObjectModel *)sourceModel destinationModel:(NSManagedObjectModel *)destinationModel {
-  if ((self = [super init])) {
-    _sourceModel = sourceModel;
-    _destinationModel = destinationModel;
-  }
-  return self;
-}
-- (void)reset {
-  _mappingModel = nil;
-  _migrationProgress = 0;
-  @synchronized (self) { _cancelled = nil; }
-}
-- (void)cancelMigrationWithError:(NSError *)error { @synchronized (self) { _cancelled = error; } }
-- (BOOL)migrateStoreFromURL:(NSURL *)sourceURL type:(NSString *)sourceType options:(NSDictionary *)sourceOptions
-           withMappingModel:(NSMappingModel *)mapping toDestinationURL:(NSURL *)destinationURL
-            destinationType:(NSString *)destinationType destinationOptions:(NSDictionary *)destinationOptions error:(NSError **)error {
-  _migrationProgress = 0;
-  @synchronized (self) {
-    if (_cancelled) {
-      if (error) *error = _cancelled;
-      _cancelled = nil;
-      return NO;
-    }
-  }
-  NSFileManager *files = NSFileManager.defaultManager;
-  if (!sourceURL.isFileURL || !destinationURL.isFileURL || ![sourceType isEqual:NSSQLiteStoreType] ||
-      ![destinationType isEqual:NSSQLiteStoreType] || ![files attributesOfItemAtPath:sourceURL.path error:NULL].fileSize ||
-      [files fileExistsAtPath:destinationURL.path]) {
-    return ApxDataError(error, NSPersistentStoreOpenError, @"Migration needs an existing SQLite source and a new file URL.");
-  }
-  if (![mapping._apxSource isEqual:schema(_sourceModel, nil)] || ![mapping._apxDestination isEqual:schema(_destinationModel, nil)]) {
-    apx_gap("Core Data: custom migration mapping");
-    return ApxDataError(error, NSCoreDataError, @"The mapping must be inferred from the supplied models.");
-  }
-  _mappingModel = mapping;
-  NSMutableDictionary *options = [sourceOptions mutableCopy] ?: [NSMutableDictionary dictionary];
-  options[NSMigratePersistentStoresAutomaticallyOption] = @NO;
-  NSPersistentStoreCoordinator *input = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:_sourceModel];
-  NSPersistentStore *store = [input addPersistentStoreWithType:sourceType configuration:nil URL:sourceURL options:options error:error];
-  if (!store) return NO;
-  NSDictionary *rows = migrate(store._apxRows, mapping._apxSource, mapping._apxDestination, _destinationModel);
-  if (!rows) return ApxDataError(error, NSCoreDataError, @"The destination cannot represent the source values.");
-  NSURL *temp = [destinationURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
-  NSPersistentStoreCoordinator *output = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:_destinationModel];
-  NSPersistentStore *copy = [output addPersistentStoreWithType:destinationType configuration:nil URL:temp options:destinationOptions error:error];
-  BOOL ok = copy && [copy _apxCommit:rows replacing:copy._apxRows context:nil moved:NULL error:error];
-  @synchronized (self) {
-    if (_cancelled) { if (error) *error = _cancelled; _cancelled = nil; ok = NO; }
-  }
-  if (ok) ok = [files moveItemAtURL:temp toURL:destinationURL error:error];
-  if (!ok) [files removeItemAtURL:temp error:NULL];
-  else _migrationProgress = 1;
-  return ok;
-}
-@end
-
-static BOOL customPolicy(NSError **error) {
-  apx_gap("Core Data: custom migration policy");
-  return ApxDataError(error, NSCoreDataError, @"Only inferred mappings are supported.");
-}
-@implementation NSEntityMigrationPolicy
-- (BOOL)beginEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error {
-  return customPolicy(error);
-}
-- (BOOL)createDestinationInstancesForSourceInstance:(NSManagedObject *)object entityMapping:(NSEntityMapping *)mapping
-                                           manager:(NSMigrationManager *)manager error:(NSError **)error {
-  return customPolicy(error);
-}
-- (BOOL)endInstanceCreationForEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error {
-  return customPolicy(error);
-}
-- (BOOL)createRelationshipsForDestinationInstance:(NSManagedObject *)object entityMapping:(NSEntityMapping *)mapping
-                                         manager:(NSMigrationManager *)manager error:(NSError **)error {
-  return customPolicy(error);
-}
-- (BOOL)endRelationshipCreationForEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error {
-  return customPolicy(error);
-}
-- (BOOL)performCustomValidationForEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error {
-  return customPolicy(error);
-}
-- (BOOL)endEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error {
-  return customPolicy(error);
-}
 @end

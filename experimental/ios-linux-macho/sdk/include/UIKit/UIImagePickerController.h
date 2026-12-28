@@ -18,7 +18,8 @@ typedef NS_ENUM(NSInteger, UIImagePickerControllerQualityType) {
 typedef NSString *UIImagePickerControllerInfoKey NS_TYPED_ENUM NS_SWIFT_NAME(UIImagePickerController.InfoKey);
 UIKIT_EXTERN UIImagePickerControllerInfoKey const UIImagePickerControllerMediaType, UIImagePickerControllerOriginalImage,
     UIImagePickerControllerEditedImage, UIImagePickerControllerCropRect, UIImagePickerControllerMediaURL,
-    UIImagePickerControllerReferenceURL, UIImagePickerControllerMediaMetadata, UIImagePickerControllerImageURL;
+    UIImagePickerControllerReferenceURL, UIImagePickerControllerMediaMetadata, UIImagePickerControllerImageURL,
+    UIImagePickerControllerPHAsset;
 NS_SWIFT_UI_ACTOR
 @protocol UIImagePickerControllerDelegate <NSObject>
 @optional
@@ -39,5 +40,9 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) NSTimeInterval videoMaximumDuration;
 @property (nonatomic) UIImagePickerControllerCameraDevice cameraDevice;
 @end
+// The first two arguments of the selector are the path and the error, the third is the context.
+UIKIT_EXTERN BOOL UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(NSString *videoPath);
+UIKIT_EXTERN void UISaveVideoAtPathToSavedPhotosAlbum(NSString *videoPath, id _Nullable completionTarget,
+                                                      SEL _Nullable completionSelector, void *_Nullable contextInfo);
 NS_ASSUME_NONNULL_END
 #endif

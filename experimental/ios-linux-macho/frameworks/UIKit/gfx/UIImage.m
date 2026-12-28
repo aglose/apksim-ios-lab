@@ -766,13 +766,6 @@ NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat quality) {
   return image.CGImage ? ApxImageEncode(image.CGImage, YES, fmin(fmax(quality, 0), 1), exif[image.imageOrientation])
                        : nil;
 }
-void UIImageWriteToSavedPhotosAlbum(UIImage *image, id target, SEL selector, void *context) {
-  apx_gap("UIImageWriteToSavedPhotosAlbum: there is no photo library; reported as saved");
-  if (!target || !selector) return;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    ((void (*)(id, SEL, UIImage *, NSError *, void *))objc_msgSend)(target, selector, image, nil, context);
-  });
-}
 
 // ---- Configurations ----
 

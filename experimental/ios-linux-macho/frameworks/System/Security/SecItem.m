@@ -1,7 +1,7 @@
 // The keychain: a property list in the app's container, so it goes away with the app's data (on a device it stays).
 // Which attributes a class has, what makes an item unique and what is an error is as in Apple's documentation of
-// SecItem.
-#import <Security/Security.h>
+// SecItem. An identity is no item of its own: it is a certificate and the private key that belongs to it, both in here.
+#import "Keys_Private.h"
 #import "ApxSystem_Private.h"
 #import "../LocalAuthentication/Biometrics_Private.h"
 #include <CommonCrypto/CommonDigest.h>
@@ -111,6 +111,8 @@ typedef struct {
   __strong NSMutableDictionary *attributes;  // what an item has, or must have
   __strong NSData *data, *reference;
   __strong NSArray *itemList;
+  __strong id object;                 // of kSecValueRef
+  __strong NSDictionary *certificate;  // what is asked of certificates, by the kSecMatch keys
   NSInteger limit;  // -1: all; 0: not given
   BOOL wantsData, wantsAttributes, wantsRef, wantsReference, anySync, ignoresCase, matches, silent, skips;
 } Query;
@@ -129,11 +131,40 @@ static BOOL validValue(NSString *key, id v) {
   if ([key isEqualToString:@"sync"] || [numbers containsObject:key]) return number || string;
   return string || number || [v isKindOfClass:[NSData class]];
 }
+static NSString *kindOf(id object) {
+  CFTypeID type = CFGetTypeID((__bridge CFTypeRef)object);
+  return type == SecCertificateGetTypeID() ? @"cert" : type == SecKeyGetTypeID() ? @"keys" : type == SecIdentityGetTypeID() ? @"idnt" : nil;
+}
+static NSData *derOf(id certificate) { return CFBridgingRelease(SecCertificateCopyData((__bridge SecCertificateRef)certificate)); }
+static BOOL fromObject(id object, Query *q) {  // what the item of a reference has
+  NSString *kind = kindOf(object);
+  NSDictionary *more = nil;
+  if ([kind isEqual:@"keys"]) {
+    __APXKey *k = object;
+    NSMutableDictionary *a = CFBridgingRelease(SecKeyCopyAttributes((__bridge SecKeyRef)object));
+    [a removeObjectsForKeys:@[ S(kSecClass), S(kSecValueData) ]];
+    more = a, q->data = k->_data;
+  } else {
+    q->data = derOf([kind isEqual:@"idnt"] ? ((__APXIdentity *)object)->_certificate : object);
+    more = ApxCertificateAttributes(q->data);
+  }
+  if (more) [q->attributes addEntriesFromDictionary:more];
+  return more != nil;
+}
 static Query parse(CFDictionaryRef dictionary, BOOL hasClass) {
   Query q = {.attributes = [NSMutableDictionary dictionary]};
   NSDictionary *d = (__bridge NSDictionary *)dictionary;
   q.reference = d[S(kSecValuePersistentRef)];
   q.kind = d[S(kSecClass)];
+  q.object = d[S(kSecValueRef)];
+  if (q.object) {  // says of which class it is
+    NSString *kind = kindOf(q.object);
+    if (!kind || (hasClass && q.kind && ![q.kind isEqual:kind]) || !fromObject(q.object, &q)) {
+      q.status = errSecParam;
+      return q;
+    }
+    if (hasClass) q.kind = kind;
+  }
   if (hasClass && !q.kind && [q.reference isKindOfClass:[NSData class]] && q.reference.length == 12)
     q.kind = [[NSString alloc] initWithData:[q.reference subdataWithRange:NSMakeRange(0, 4)]
                                    encoding:NSASCIIStringEncoding];
@@ -164,7 +195,11 @@ static Query parse(CFDictionaryRef dictionary, BOOL hasClass) {
       q.matches = YES;
       if ([key isEqual:S(kSecMatchCaseInsensitive)]) q.ignoresCase = yes(v);
       else if ([key isEqual:S(kSecMatchItemList)]) q.itemList = v;
-      else apx_gap("SecItem: the kSecMatch keys for certificates (policy, issuers, subject, date, trust)");
+      else if (![key isEqual:S(kSecMatchSearchList)]) {  // that is for the Mac's several keychains
+        NSMutableDictionary *more = [q.certificate mutableCopy] ?: [NSMutableDictionary dictionary];
+        more[key] = v;
+        q.certificate = more;
+      }
     } else if ([key hasPrefix:@"u_"] || [key isEqual:S(kSecUseDataProtectionKeychain)]) {
       if ([v isEqual:S(kSecUseAuthenticationUIFail)] || ([key isEqual:S(kSecUseNoAuthenticationUI)] && yes(v)))
         q.silent = YES;
@@ -173,8 +208,7 @@ static Query parse(CFDictionaryRef dictionary, BOOL hasClass) {
       if ([v isKindOfClass:[NSData class]]) q.data = v;
       else q.status = errSecParam;
     } else if ([key isEqual:S(kSecValueRef)]) {
-      apx_gap("SecItem: kSecValueRef (certificates, keys and identities as items)");
-      q.status = errSecUnimplemented;
+      // It was looked at first.
     } else if ([key isEqual:S(kSecValuePersistentRef)]) {
       if (![v isKindOfClass:[NSData class]]) q.status = errSecParam;
     } else if (known && ![known containsObject:key]) {
@@ -191,7 +225,9 @@ static Query parse(CFDictionaryRef dictionary, BOOL hasClass) {
     } else if (!validValue(key, v) || ([key isEqual:S(kSecAttrAccessible)] && ![protections() containsObject:v])) {
       q.status = errSecParam;
     } else {
-      q.attributes[key] = [key isEqual:S(kSecAttrSynchronizable)] ? @(yes(v) ? 1 : 0) : [v copy];
+      id value = [key isEqual:S(kSecAttrSynchronizable)] ? @(yes(v) ? 1 : 0) : [v copy];
+      if ([@[ @"kcls", @"type" ] containsObject:key] && [q.kind isEqual:@"keys"]) value = [value description];  // the constants are texts of numbers
+      q.attributes[key] = value;
     }
     if (q.status) return q;
   }
@@ -205,12 +241,90 @@ static BOOL sameValue(id a, id b, BOOL ignoresCase) {
   if (![a isKindOfClass:[NSString class]] || ![b isKindOfClass:[NSString class]]) return NO;
   return ignoresCase && [a caseInsensitiveCompare:b] == NSOrderedSame;
 }
+// ---- Certificates and identities ----
+static id objectOf(NSDictionary *item);
+static NSDictionary *keyOf(NSDictionary *certificate) {  // its private key among the items
+  for (NSDictionary *item in items())
+    if ([item[@"class"] isEqual:@"keys"] && [item[@"kcls"] isEqual:@"1"] && [item[@"agrp"] isEqual:certificate[@"agrp"]] &&
+        certificate[@"pkhh"] && [item[@"klbl"] isEqual:certificate[@"pkhh"]]) return item;
+  return nil;
+}
+// An identity as an item: the key's attributes and over them the certificate's. The number is the certificate's.
+static NSMutableDictionary *identityOf(NSDictionary *certificate) {
+  NSDictionary *key = [certificate[@"class"] isEqual:@"cert"] ? keyOf(certificate) : nil;
+  if (!key) return nil;
+  NSMutableDictionary *both = [key mutableCopy];
+  [both addEntriesFromDictionary:certificate];
+  both[@"class"] = @"idnt";
+  if (key[@"accf"]) both[@"accf"] = key[@"accf"];
+  both[@"key"] = key;
+  return both;
+}
+static BOOL within(NSString *text, NSString *part, BOOL ignoresCase) {
+  return [part isKindOfClass:[NSString class]] && [text rangeOfString:part options:ignoresCase ? NSCaseInsensitiveSearch : 0].length;
+}
+// Checked without the lock: a chain may take a while.
+static BOOL accepted(NSDictionary *item, Query *q, NSArray<NSDictionary *> *certificates) {
+  NSData *der = item[@"v_Data"];
+  for (NSString *key in q->certificate) {
+    id v = q->certificate[key];
+    if (![item[@"class"] isEqual:@"cert"] && ![item[@"class"] isEqual:@"idnt"]) continue;
+    if ([key isEqual:S(kSecMatchSubjectContains)]) {
+      BOOL there = NO;
+      for (NSString *s in ApxCertificateSubjects(der)) there = there || within(s, v, q->ignoresCase);
+      if (!there) return NO;
+    } else if ([key isEqual:S(kSecMatchEmailAddressIfPresent)]) {
+      NSArray<NSString *> *all = ApxCertificateAddresses(der);
+      BOOL there = !all.count;
+      for (NSString *s in all) there = there || ([v isKindOfClass:[NSString class]] && [s caseInsensitiveCompare:v] == NSOrderedSame);
+      if (!there) return NO;
+    } else if ([key isEqual:S(kSecMatchValidOnDate)]) {
+      if (!ApxCertificateValidOn(der, [v isKindOfClass:[NSDate class]] ? v : [NSDate date])) return NO;
+    } else if ([key isEqual:S(kSecMatchIssuers)]) {
+      if (![v isKindOfClass:[NSArray class]]) return NO;
+      NSDictionary *at = item;
+      BOOL there = NO;
+      for (int i = 0; at && !there && i < 16; i++) {  // up the chain, as far as it is in the keychain
+        NSData *issuer = at[@"issr"];
+        NSDictionary *above = nil;
+        there = [v containsObject:issuer];
+        for (NSDictionary *c in certificates) if (!above && c != at && [c[@"subj"] isEqual:issuer]) above = c;
+        at = above;
+      }
+      if (!there) return NO;
+    } else if ([key isEqual:S(kSecMatchTrustedOnly)] || [key isEqual:S(kSecMatchPolicy)]) {
+      BOOL policy = [key isEqual:S(kSecMatchPolicy)];
+      if (!policy && !yes(v)) continue;
+      NSMutableArray *chain = [NSMutableArray array];
+      for (NSData *d in [@[ der ] arrayByAddingObjectsFromArray:[certificates valueForKey:@"v_Data"]]) {
+        id c = CFBridgingRelease(SecCertificateCreateWithData(NULL, (__bridge CFDataRef)d));
+        if (c) [chain addObject:c];
+      }
+      SecPolicyRef basic = SecPolicyCreateBasicX509();
+      SecTrustRef trust = NULL;
+      BOOL trusted = !SecTrustCreateWithCertificates((__bridge CFArrayRef)chain, policy ? (__bridge CFTypeRef)v : basic, &trust) &&
+                     SecTrustEvaluateWithError(trust, NULL);
+      if (trust) CFRelease(trust);
+      CFRelease(basic);
+      if (!trusted) return NO;
+    }
+  }
+  return YES;
+}
 static NSMutableArray<NSMutableDictionary *> *matching(Query *q) {  // in the order they were added
   NSMutableArray *found = [NSMutableArray array];
-  for (NSMutableDictionary *item in items()) {
-    if (![item[@"class"] isEqual:q->kind]) continue;
+  BOOL identities = [q->kind isEqual:@"idnt"];
+  NSMutableSet *listed = [NSMutableSet set];
+  for (id one in [q->itemList isKindOfClass:[NSArray class]] ? q->itemList : @[]) {
+    Query of = {.attributes = [NSMutableDictionary dictionary]};
+    if ([one isKindOfClass:[NSData class]]) [listed addObject:one];
+    else if (kindOf(one) && fromObject(one, &of)) [listed addObject:of.data];
+  }
+  for (__strong NSMutableDictionary *item in items()) {
+    if (identities) item = identityOf(item);
+    if (!item || ![item[@"class"] isEqual:q->kind]) continue;
     if (q->reference && ![reference(item) isEqual:q->reference]) continue;
-    if (q->itemList && ![q->itemList containsObject:reference(item)]) continue;
+    if (q->itemList && ![listed containsObject:reference(item)] && ![listed containsObject:item[@"v_Data"] ?: @""]) continue;
     if (q->data && ![q->data isEqual:item[@"v_Data"]]) continue;
     // Items that synchronize are found only when asked for.
     if (!q->anySync && !q->reference && [item[@"sync"] intValue] != [q->attributes[@"sync"] intValue]) continue;
@@ -231,9 +345,25 @@ static BOOL collides(NSDictionary *item) {  // with another item's unique attrib
   }
   return NO;
 }
-static id resultFor(Query *q, NSDictionary *item) {
+static id objectOf(NSDictionary *item) {  // nil: a password, or data that is not what its class says
+  NSString *kind = item[@"class"];
+  NSData *data = item[@"v_Data"];
+  if ([kind isEqual:@"keys"]) {
+    __APXKey *k = ApxKeyMake(item[@"type"], item[@"kcls"] ?: @"2", data);
+    if (k) k->_enclave = [item[@"tkid"] isEqual:S(kSecAttrTokenIDSecureEnclave)];
+    return k;
+  }
+  id certificate = [kind isEqual:@"cert"] || [kind isEqual:@"idnt"] ? CFBridgingRelease(SecCertificateCreateWithData(NULL, (__bridge CFDataRef)data)) : nil;
+  return certificate && item[@"key"] ? ApxIdentityMake(certificate, objectOf(item[@"key"])) : certificate;
+}
+static id resultFor(Query *q, NSDictionary *whole) {
   int kinds = q->wantsData + q->wantsAttributes + q->wantsReference + q->wantsRef;
-  if (q->wantsRef) apx_gap("SecItem: kSecReturnRef (certificates, keys and identities as objects)");
+  NSMutableDictionary *item = [whole mutableCopy];
+  id object = q->wantsRef ? objectOf(whole) : nil;
+  [item removeObjectForKey:@"key"];
+  if ([item[@"tkid"] isEqual:S(kSecAttrTokenIDSecureEnclave)] && ![item[@"class"] isEqual:@"idnt"]) [item removeObjectForKey:@"v_Data"];  // it cannot leave
+  if (q->wantsRef && !object) apx_gap("SecItem: kSecReturnRef of a password, or of data that is no key or certificate");
+  if (kinds == 1 && object) return object;
   if (kinds == 1 && q->wantsData) return item[@"v_Data"] ?: [NSData data];
   if (kinds == 1 && q->wantsReference) return reference(item);
   NSMutableDictionary *out = [NSMutableDictionary dictionary];
@@ -251,7 +381,7 @@ static id resultFor(Query *q, NSDictionary *item) {
     CC_SHA1(data.bytes, (CC_LONG)data.length, sha);
     out[@"sha1"] = [NSData dataWithBytes:sha length:sizeof sha];
   }
-  if (q->wantsRef) out[S(kSecClass)] = item[@"class"];
+  if (q->wantsRef) out[S(kSecClass)] = item[@"class"], out[S(kSecValueRef)] = object;
   if (q->wantsData && item[@"v_Data"]) out[S(kSecValueData)] = item[@"v_Data"];
   if (q->wantsReference) out[S(kSecValuePersistentRef)] = reference(item);
   return out;
@@ -265,7 +395,42 @@ OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
   if (q.status) return q.status;
   if (q.limit || q.matches || q.reference) return errSecParam;  // kSecAttrSynchronizableAny is as if nothing was said
   if (([q.kind isEqual:@"cert"] || [q.kind isEqual:@"idnt"]) && !q.data) return errSecParam;
+  if ([q.kind isEqual:@"idnt"] && !q.object) return errSecParam;
+  if (q.object && [q.kind isEqual:@"idnt"]) {  // both of its parts, unless both are there
+    __APXIdentity *own = q.object;
+    OSStatus status[2];
+    for (int i = 0; i < 2; i++) {
+      NSMutableDictionary *part = [(__bridge NSDictionary *)attributes mutableCopy];
+      part[S(kSecClass)] = i ? S(kSecClassCertificate) : S(kSecClassKey);
+      part[S(kSecValueRef)] = i ? own->_certificate : own->_key;
+      for (id key in @[ S(kSecReturnData), S(kSecReturnAttributes), S(kSecReturnRef), S(kSecReturnPersistentRef) ]) [part removeObjectForKey:key];
+      for (id key in q.attributes)
+        if (part[key] && ![classes()[part[S(kSecClass)]][1] containsObject:key]) [part removeObjectForKey:key];
+      status[i] = SecItemAdd((__bridge CFDictionaryRef)part, NULL);
+      if (status[i] && status[i] != errSecDuplicateItem) return status[i];
+    }
+    if (status[0] && status[1]) return errSecDuplicateItem;
+    if (!returns(&q) || !result) return errSecSuccess;
+    NSMutableDictionary *query = [@{S(kSecValueRef) : own} mutableCopy];
+    for (id key in @[ S(kSecReturnData), S(kSecReturnAttributes), S(kSecReturnRef), S(kSecReturnPersistentRef) ])
+      query[key] = ((__bridge NSDictionary *)attributes)[key];
+    return SecItemCopyMatching((__bridge CFDictionaryRef)query, result);
+  }
   NSMutableDictionary *item = [q.attributes mutableCopy];
+  if (!q.object && [q.kind isEqual:@"cert"]) {
+    NSDictionary *own = ApxCertificateAttributes(q.data);
+    if (!own) return errSecParam;
+    [item addEntriesFromDictionary:own];
+  }
+  if ([q.kind isEqual:@"cert"] && !item[@"labl"]) {
+    id certificate = CFBridgingRelease(SecCertificateCreateWithData(NULL, (__bridge CFDataRef)q.data));
+    item[@"labl"] = certificate ? CFBridgingRelease(SecCertificateCopySubjectSummary((__bridge SecCertificateRef)certificate)) : nil;
+  }
+  if (!q.object && [q.kind isEqual:@"keys"] && q.data) {  // what a key's own data says goes before
+    __APXKey *k = ApxKeyMake(item[@"type"], item[@"kcls"] ?: @"", q.data);
+    Query of = {.attributes = item};
+    if (k && ![k->_kind isEqual:@"2"]) fromObject(k, &of);
+  }
   NSDate *now = [NSDate date];
   item[@"class"] = q.kind;
   item[@"v_Data"] = [q.data copy];
@@ -294,6 +459,30 @@ OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
   if (result && !status) *result = out ? CFBridgingRetain(out) : NULL;
   return status;
 }
+// Tells of the items of a query, under the lock.
+static void found(Query *q, void (^tell)(NSArray<NSMutableDictionary *> *items)) {
+  NSMutableSet *refused = [NSMutableSet set];
+  if (q->certificate.count) {
+    NSMutableArray *mine = [NSMutableArray array], *certificates = [NSMutableArray array];
+    os_unfair_lock_lock(&gLock);
+    for (NSDictionary *item in matching(q)) [mine addObject:[item copy]];
+    for (NSDictionary *item in items()) if ([item[@"class"] isEqual:@"cert"]) [certificates addObject:[item copy]];
+    os_unfair_lock_unlock(&gLock);
+    for (NSDictionary *item in mine) if (!accepted(item, q, certificates)) [refused addObject:item[@"rowid"]];
+  }
+  os_unfair_lock_lock(&gLock);
+  NSMutableArray *left = matching(q);
+  for (NSDictionary *item in [left copy]) if ([refused containsObject:item[@"rowid"]]) [left removeObjectIdenticalTo:item];
+  tell(left);
+  os_unfair_lock_unlock(&gLock);
+}
+// An identity is changed and removed by its parts.
+static NSMutableDictionary *stored(NSDictionary *item, BOOL key) {
+  if (![item[@"class"] isEqual:@"idnt"]) return (NSMutableDictionary *)item;
+  id row = key ? item[@"key"][@"rowid"] : item[@"rowid"];
+  for (NSMutableDictionary *one in items()) if ([one[@"rowid"] isEqual:row]) return one;
+  return nil;
+}
 // Items behind Face ID or a passcode ask when their data is read.
 static OSStatus unlock(Query *q, NSArray<NSDictionary *> *found) {
   BOOL asks = NO;
@@ -301,7 +490,7 @@ static OSStatus unlock(Query *q, NSArray<NSDictionary *> *found) {
     asks = asks || ([item[@"accf"] unsignedLongValue] &
                     (kSecAccessControlUserPresence | kSecAccessControlBiometryAny |
                      kSecAccessControlBiometryCurrentSet | kSecAccessControlDevicePasscode));
-  if (!asks || !q->wantsData) return errSecSuccess;
+  if (!asks || (!q->wantsData && !q->wantsRef)) return errSecSuccess;
   if (q->silent) return errSecInteractionNotAllowed;
   switch (ApxBiometricsWait()) {
     case ApxBiometricsMatch: return errSecSuccess;
@@ -315,12 +504,11 @@ OSStatus SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
   if (q.status) return q.status;
   if (result) *result = NULL;
   NSMutableArray *out = [NSMutableArray array], *copies = [NSMutableArray array];
-  os_unfair_lock_lock(&gLock);
-  NSArray<NSMutableDictionary *> *found = matching(&q);
   NSUInteger limit = q.limit < 0 ? NSUIntegerMax : MAX(1, q.limit);
-  if (found.count > limit) found = [found subarrayWithRange:NSMakeRange(0, limit)];
-  for (NSDictionary *item in found) [copies addObject:[item copy]];
-  os_unfair_lock_unlock(&gLock);
+  found(&q, ^(NSArray<NSMutableDictionary *> *found) {
+    if (found.count > limit) found = [found subarrayWithRange:NSMakeRange(0, limit)];
+    for (NSDictionary *item in found) [copies addObject:[item copy]];
+  });
   if (q.skips) {
     for (NSDictionary *item in [copies copy])
       if ([item[@"accf"] unsignedLongValue]) [copies removeObjectIdenticalTo:item];
@@ -339,23 +527,24 @@ OSStatus SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate
   if (returns(&q) || returns(&u) || u.limit || u.matches || u.reference) return errSecParam;
   for (NSString *key in u.attributes)
     if (![classes()[q.kind][1] containsObject:key] && ![key isEqualToString:@"accf"]) return errSecNoSuchAttr;
-  OSStatus status = errSecSuccess;
-  os_unfair_lock_lock(&gLock);
-  NSArray<NSMutableDictionary *> *found = matching(&q);
-  if (!found.count) status = errSecItemNotFound;
-  NSMutableArray *before = [NSMutableArray array];
-  for (NSMutableDictionary *item in found) [before addObject:[item copy]];
-  for (NSMutableDictionary *item in found) {
-    if (u.attributes[@"pdmn"]) [item removeObjectForKey:@"accf"];
-    [item addEntriesFromDictionary:u.attributes];
-    if (u.data) item[@"v_Data"] = [u.data copy];
-    if (!u.attributes[@"mdat"]) item[@"mdat"] = [NSDate date];
-  }
-  for (NSMutableDictionary *item in found) if (!status && collides(item)) status = errSecDuplicateItem;
-  if (status == errSecDuplicateItem)
-    for (NSUInteger i = 0; i < found.count; i++) [found[i] setDictionary:before[i]];
-  if (!status) save();
-  os_unfair_lock_unlock(&gLock);
+  __block OSStatus status = errSecSuccess;
+  found(&q, ^(NSArray<NSMutableDictionary *> *all) {
+    NSMutableArray<NSMutableDictionary *> *found = [NSMutableArray array];
+    for (NSDictionary *item in all) [found addObject:stored(item, NO)];
+    if (!found.count) status = errSecItemNotFound;
+    NSMutableArray *before = [NSMutableArray array];
+    for (NSMutableDictionary *item in found) [before addObject:[item copy]];
+    for (NSMutableDictionary *item in found) {
+      if (u.attributes[@"pdmn"]) [item removeObjectForKey:@"accf"];
+      [item addEntriesFromDictionary:u.attributes];
+      if (u.data) item[@"v_Data"] = [u.data copy];
+      if (!u.attributes[@"mdat"]) item[@"mdat"] = [NSDate date];
+    }
+    for (NSMutableDictionary *item in found) if (!status && collides(item)) status = errSecDuplicateItem;
+    if (status == errSecDuplicateItem)
+      for (NSUInteger i = 0; i < found.count; i++) [found[i] setDictionary:before[i]];
+    if (!status) save();
+  });
   return status;
 }
 OSStatus SecItemDelete(CFDictionaryRef query) {
@@ -363,12 +552,16 @@ OSStatus SecItemDelete(CFDictionaryRef query) {
   Query q = parse(query, YES);
   if (q.status) return q.status;
   if (q.limit > 0) return errSecParam;  // it deletes every match
-  os_unfair_lock_lock(&gLock);
-  NSArray<NSMutableDictionary *> *found = matching(&q);
-  for (NSMutableDictionary *item in found) [items() removeObjectIdenticalTo:item];
-  if (found.count) save();
-  os_unfair_lock_unlock(&gLock);
-  return found.count ? errSecSuccess : errSecItemNotFound;
+  __block OSStatus status = errSecItemNotFound;
+  found(&q, ^(NSArray<NSMutableDictionary *> *found) {
+    NSMutableArray *gone = [NSMutableArray array];
+    for (NSDictionary *item in found) for (int i = 0; i < 2; i++) [gone addObject:stored(item, i) ?: item];
+    for (id item in gone) [items() removeObjectIdenticalTo:item];
+    if (!found.count) return;
+    save();
+    status = errSecSuccess;
+  });
+  return status;
 }
 
 // ---- Random numbers, messages ----

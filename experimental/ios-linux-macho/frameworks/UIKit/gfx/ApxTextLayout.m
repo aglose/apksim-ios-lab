@@ -78,45 +78,22 @@ typedef struct {
 
 // ---- Characters ----
 
+FOUNDATION_EXPORT BOOL APXBreaksBetween(uint32_t earlier, uint32_t before, uint32_t after);  // CFStringTokenizer.m
+
 static bool is_space(uint16_t c) {
   return c == ' ' || c == '\t' || (c >= 0x2000 && c <= 0x200B && c != 0x2007) || c == 0x3000 || c == 0x1680;
 }
 static bool is_newline(uint16_t c) {
   return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 || c == 0x85 || c == '\f' || c == '\v';
 }
-static bool is_glue(uint16_t c) {
-  return c == 0xA0 || c == 0x202F || c == 0x2007 || c == 0x2060 || c == 0xFEFF || c == 0x200D;
-}
 static bool is_letter(uint32_t c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c < 0x2000 && c != 0xD7 && c != 0xF7);
-}
-// Scripts written without spaces, and emoji: lines break between any two of them.
-static bool is_ideographic(uint32_t c) {
-  return (c >= 0x2E80 && c <= 0x303F) || (c >= 0x3040 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
-         (c >= 0xA000 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) ||
-         (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x1F000 && c <= 0x1FAFF) ||
-         (c >= 0x20000 && c <= 0x3FFFD) || c == 0xFFFC;
 }
 static bool in(uint32_t c, const uint16_t *set) {
   for (; *set; set++)
     if (*set == c) return true;
   return false;
 }
-static bool closes(uint32_t c) {  // never first on a line
-  static const uint16_t set[] = {'!',    ',',    '.',    ':',    ';',    '?',    ')',    ']',    '}',    '%',    0x2019,
-                                 0x201D, 0x2026, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015,
-                                 0x301C, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E,
-                                 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FB,
-                                 0x30FC, 0x060C, 0x061B, 0x061F, 0x06D4, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B,
-                                 0xFF1F, 0xFF3D, 0xFF5D, 0};
-  return in(c, set);
-}
-static bool opens(uint32_t c) {  // never last
-  static const uint16_t set[] = {'(',    '[',    '{',    0x2018, 0x201C, 0x3008, 0x300A, 0x300C,
-                                 0x300E, 0x3010, 0x3014, 0xFF08, 0xFF3B, 0xFF5B, 0};
-  return in(c, set);
-}
-
 static bool hangs(uint32_t c) {  // "periods, commas, hyphens, dashes, quotation marks, and asterisks"
   static const uint16_t set[] = {'.', ',', '-', '\'', '"', '*', 0x2010, 0x2011, 0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A, 0xAB, 0xBB,
                                  0x3001, 0x3002, 0xFF0C, 0xFF0E, 0};
@@ -447,14 +424,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
   NSUInteger before = i - 1;
   while (before > 0 && _inside[before]) before--;
   uint32_t p = char_at(_text, before, _length), c = char_at(_text, i, _length);
-  if (c < 0x10000 && is_space(c)) return false;  // spaces hang at the end of the line
-  if (p < 0x10000 && is_space(p)) return true;
-  if (is_glue(p) || is_glue(c)) return false;
-  if (p == '-' || p == 0x2010 || p == 0x2013 || p == 0x2014) return is_letter(c) && i > 1 && !is_space(_text[i - 2]);
-  if (p == '/') return is_letter(c);
-  if (p == 0xAD) return true;
-  if (closes(c) || opens(p)) return false;
-  return is_ideographic(p) || is_ideographic(c);
+  return APXBreaksBetween(i > 1 ? _text[i - 2] : 0, p, c);
 }
 
 // The width of the tab at i, which begins at x: to the next stop, less what stands before the stop of what follows.

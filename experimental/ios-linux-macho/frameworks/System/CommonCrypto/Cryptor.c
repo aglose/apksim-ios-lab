@@ -1,4 +1,5 @@
-// AES (FIPS 197), DES and 3DES (FIPS 46-3), RC4; ECB, CBC, CFB, CFB8, OFB and CTR (SP 800-38A), PKCS7 padding.
+// AES (FIPS 197), DES and 3DES (FIPS 46-3), RC4; ECB, CBC, CFB, CFB8, OFB and CTR (SP 800-38A), XTS (SP 800-38E, IEEE 1619), PKCS7 padding.
+// CAST, RC2 and Blowfish are libcrypto's (runtime/keys.c).
 // Tables indexed by secret bytes: fine for tests, not hardened against timing attacks.
 #include <CommonCrypto/CommonCryptor.h>
 #include <dispatch/dispatch.h>
@@ -6,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "apx.h"
+#include "keys.h"
 
 // ---- AES ----
 static uint8_t sbox[256], inv_sbox[256];
@@ -169,18 +171,24 @@ struct _CCCryptor {
   CCOperation op;
   CCAlgorithm algorithm;
   CCMode mode;
-  bool pad;
+  bool pad, little;  // little: the counter's lowest byte comes first
   size_t block;
+  void *other;       // CAST, RC2 or Blowfish
+  Aes tweak;         // the second key of XTS; iv is then the factor of the next block
   union { Aes aes; Des des[3]; struct { uint8_t s[256], i, j; } rc4; } key;
   uint8_t iv[16];      // chaining value, or the counter
   uint8_t stream[16];  // key stream of the stream modes
   size_t used;         // bytes of `stream` that are spent
-  uint8_t wait[16];    // input of an incomplete block (or the last one, when it may hold padding)
+  uint8_t wait[32];    // input of an incomplete block (or the last one, when it may hold padding; for XTS a whole one and what may follow)
   size_t waiting;
 };
 static void block_crypt(struct _CCCryptor *c, int decrypt, const uint8_t *in, uint8_t *out) {
   if (c->algorithm == kCCAlgorithmAES) {
     aes_crypt(&c->key.aes, decrypt, in, out);
+    return;
+  }
+  if (c->other) {
+    apx_cipher_block(c->other, decrypt, in, out);
     return;
   }
   uint64_t v = be64(in);
@@ -231,7 +239,8 @@ static void stream(struct _CCCryptor *c, const uint8_t *in, uint8_t *out, size_t
     if (c->used == c->block) {
       block_crypt(c, 0, c->iv, c->stream);
       c->used = 0;
-      if (c->mode == kCCModeCTR) for (size_t i = c->block; i-- && !++c->iv[i];) {}
+      if (c->mode == kCCModeCTR && c->little) for (size_t i = 0; i < c->block && !++c->iv[i]; i++) {}
+      else if (c->mode == kCCModeCTR) for (size_t i = c->block; i-- && !++c->iv[i];) {}
       if (c->mode == kCCModeOFB) memcpy(c->iv, c->stream, c->block);
     }
     r = b ^ c->stream[c->used];
@@ -240,7 +249,41 @@ static void stream(struct _CCCryptor *c, const uint8_t *in, uint8_t *out, size_t
     *out++ = r;
   }
 }
-static bool is_stream(struct _CCCryptor *c) { return c->mode != kCCModeECB && c->mode != kCCModeCBC; }
+static bool is_stream(struct _CCCryptor *c) { return c->mode != kCCModeECB && c->mode != kCCModeCBC && c->mode != kCCModeXTS; }
+
+// ---- XTS ----
+static void xts_block(struct _CCCryptor *c, const uint8_t *factor, const uint8_t *in, uint8_t *out) {
+  uint8_t t[16];
+  for (int i = 0; i < 16; i++) t[i] = in[i] ^ factor[i];
+  aes_crypt(&c->key.aes, c->op == kCCDecrypt, t, t);
+  for (int i = 0; i < 16; i++) out[i] = t[i] ^ factor[i];
+}
+static void xts_next(uint8_t *factor) {  // times x in GF(2^128), the lowest byte first
+  uint8_t carry = 0;
+  for (int i = 0; i < 16; i++) {
+    uint8_t high = factor[i] >> 7;
+    factor[i] = (uint8_t)(factor[i] << 1 | carry);
+    carry = high;
+  }
+  if (carry) factor[0] ^= 0x87;
+}
+// The last block and what follows it, which borrows the end of that block's output.
+static void xts_last(struct _CCCryptor *c, uint8_t *out) {
+  size_t more = c->waiting - 16;
+  if (!more) {
+    xts_block(c, c->iv, c->wait, out);
+    return;
+  }
+  uint8_t after[16], first[16], second[16];
+  memcpy(after, c->iv, 16);
+  xts_next(after);
+  bool decrypt = c->op == kCCDecrypt;
+  xts_block(c, decrypt ? after : c->iv, c->wait, first);
+  memcpy(second, c->wait + 16, more);
+  memcpy(second + more, first + more, 16 - more);
+  xts_block(c, decrypt ? c->iv : after, second, out);
+  memcpy(out + 16, first, more);
+}
 
 CCCryptorStatus CCCryptorCreateWithMode(CCOperation op, CCMode mode, CCAlgorithm alg, CCPadding padding, const void *iv,
                                         const void *key, size_t keyLength, const void *tweak, size_t tweakLength,
@@ -253,23 +296,25 @@ CCCryptorStatus CCCryptorCreateWithMode(CCOperation op, CCMode mode, CCAlgorithm
     case kCCAlgorithmDES: if (keyLength != 8) return kCCKeySizeError; break;
     case kCCAlgorithm3DES: if (keyLength != 24) return kCCKeySizeError; break;
     case kCCAlgorithmRC4: if (keyLength < 1 || keyLength > 512) return kCCKeySizeError; mode = kCCModeRC4; break;
-    case kCCAlgorithmCAST: case kCCAlgorithmRC2: case kCCAlgorithmBlowfish:
-      apx_gap("CommonCrypto: the ciphers CAST, RC2 and Blowfish");
-      return kCCUnimplemented;
+    case kCCAlgorithmCAST: if (keyLength < kCCKeySizeMinCAST || keyLength > kCCKeySizeMaxCAST) return kCCKeySizeError; break;
+    case kCCAlgorithmRC2: if (keyLength < kCCKeySizeMinRC2 || keyLength > kCCKeySizeMaxRC2) return kCCKeySizeError; break;
+    case kCCAlgorithmBlowfish: if (keyLength < kCCKeySizeMinBlowfish || keyLength > kCCKeySizeMaxBlowfish) return kCCKeySizeError; break;
     default: return kCCParamError;
   }
-  if (mode < kCCModeECB || mode > kCCModeCFB8 || mode == 5 || mode == 6 || mode == 8 ||
-      (mode == kCCModeCTR && (options & kCCModeOptionCTR_LE))) {
-    apx_gap("CommonCrypto: the modes XTS, LRW and little-endian CTR");
+  if (mode < kCCModeECB || mode > kCCModeCFB8 || mode == 5 || mode == 6) {  // the last two were never there
+    apx_gap("CommonCrypto: the mode LRW");
     return kCCUnimplemented;
   }
+  if (mode == kCCModeXTS && (alg != kCCAlgorithmAES || !tweak || tweakLength != keyLength || keyLength == 24)) return kCCParamError;
   struct _CCCryptor *c = calloc(1, sizeof *c);
   if (!c) return kCCMemoryFailure;
   c->op = op;
   c->algorithm = alg;
   c->mode = mode;
   c->block = block;
-  c->pad = padding == ccPKCS7Padding && !is_stream(c);
+  c->pad = padding == ccPKCS7Padding && !is_stream(c) && mode != kCCModeXTS;
+  c->little = options & kCCModeOptionCTR_LE;
+  if (mode == kCCModeXTS) aes_key(&c->tweak, tweak, tweakLength);
   if (alg == kCCAlgorithmAES) {
     aes_key(&c->key.aes, key, keyLength);
   } else if (alg == kCCAlgorithmRC4) {
@@ -280,6 +325,13 @@ CCCryptorStatus CCCryptorCreateWithMode(CCOperation op, CCMode mode, CCAlgorithm
       j += t + ((const uint8_t *)key)[i % keyLength];
       s[i] = s[j];
       s[j] = t;
+    }
+  } else if (alg == kCCAlgorithmCAST || alg == kCCAlgorithmRC2 || alg == kCCAlgorithmBlowfish) {
+    c->other = apx_cipher_new(alg == kCCAlgorithmCAST ? APX_CIPHER_CAST : alg == kCCAlgorithmRC2 ? APX_CIPHER_RC2 : APX_CIPHER_BLOWFISH,
+                              (ApxBytes){key, keyLength}, 0);
+    if (!c->other) {
+      free(c);
+      return kCCMemoryFailure;
     }
   } else {
     for (size_t i = 0; i < keyLength / 8; i++) des_key(&c->key.des[i], (const uint8_t *)key + 8 * i);
@@ -295,7 +347,7 @@ CCCryptorStatus CCCryptorCreate(CCOperation op, CCAlgorithm alg, CCOptions optio
                                  NULL, 0, 0, 0, cryptorRef);
 }
 CCCryptorStatus CCCryptorRelease(CCCryptorRef c) {
-  if (c) memset(c, 0, sizeof *c);
+  if (c) apx_cipher_free(c->other), memset_s(c, sizeof *c, 0, sizeof *c);
   free(c);
   return kCCSuccess;
 }
@@ -304,6 +356,7 @@ CCCryptorStatus CCCryptorReset(CCCryptorRef c, const void *iv) {
   if (c->mode == kCCModeRC4) return kCCSuccess;
   if (iv) memcpy(c->iv, iv, c->block);
   else memset(c->iv, 0, sizeof c->iv);
+  if (c->mode == kCCModeXTS) aes_crypt(&c->tweak, 0, c->iv, c->iv);
   c->waiting = 0;
   c->used = c->block;
   return kCCSuccess;
@@ -312,6 +365,7 @@ CCCryptorStatus CCCryptorReset(CCCryptorRef c, const void *iv) {
 static size_t ready(CCCryptorRef c, size_t n) {
   size_t all = c->waiting + n;
   if (is_stream(c)) return n;
+  if (c->mode == kCCModeXTS) return all < 32 ? 0 : (all / 16 - 1) * 16;  // 16 to 31 bytes stay for Final
   if (c->pad && c->op == kCCDecrypt) return all ? (all - 1) / c->block * c->block : 0;
   return all / c->block * c->block;
 }
@@ -320,6 +374,7 @@ size_t CCCryptorGetOutputLength(CCCryptorRef c, size_t inputLength, bool final) 
   if (is_stream(c)) return inputLength;
   size_t all = c->waiting + inputLength;
   if (!final) return ready(c, inputLength);
+  if (c->mode == kCCModeXTS) return all;
   return c->pad && c->op == kCCEncrypt ? (all / c->block + 1) * c->block : (all + c->block - 1) / c->block * c->block;
 }
 CCCryptorStatus CCCryptorUpdate(CCCryptorRef c, const void *dataIn, size_t n, void *dataOut, size_t available,
@@ -333,6 +388,24 @@ CCCryptorStatus CCCryptorUpdate(CCCryptorRef c, const void *dataIn, size_t n, vo
   if (size && !out) return kCCParamError;
   if (is_stream(c)) {
     stream(c, in, out, n);
+    return kCCSuccess;
+  }
+  if (c->mode == kCCModeXTS) {
+    for (size_t done = 0; done < size; done += 16) {  // one block after the other: what waits, then the input
+      uint8_t block[16];
+      size_t old = c->waiting < 16 ? c->waiting : 16, take = 16 - old;
+      memcpy(block, c->wait, old);
+      memcpy(block + old, in, take);
+      memmove(c->wait, c->wait + old, c->waiting -= old);
+      // In place, output runs ahead of the input by what waited: the bytes it covers wait instead.
+      size_t keep = n - take < old ? n - take : old;
+      if (c->waiting + keep <= sizeof c->wait) memcpy(c->wait + c->waiting, in + take, keep), c->waiting += keep, take += keep;
+      in += take, n -= take;
+      xts_block(c, c->iv, block, out + done);
+      xts_next(c->iv);
+    }
+    memcpy(c->wait + c->waiting, in, n);
+    c->waiting += n;
     return kCCSuccess;
   }
   uint8_t *copy = NULL;  // in place: output that is ahead of the input would overwrite it
@@ -365,6 +438,15 @@ CCCryptorStatus CCCryptorFinal(CCCryptorRef c, void *dataOut, size_t available, 
   if (moved) *moved = 0;
   if (is_stream(c)) return kCCSuccess;
   uint8_t last[16];
+  if (c->mode == kCCModeXTS) {
+    if (!c->waiting) return kCCSuccess;
+    if (c->waiting < 16) return kCCAlignmentError;
+    if (moved) *moved = c->waiting;
+    if (available < c->waiting) return kCCBufferTooSmall;
+    xts_last(c, dataOut);
+    c->waiting = 0;
+    return kCCSuccess;
+  }
   if (!c->pad) {
     if (!c->waiting) return kCCSuccess;
     return kCCAlignmentError;
@@ -404,7 +486,7 @@ CCCryptorStatus CCCrypt(CCOperation op, CCAlgorithm alg, CCOptions options, cons
   size_t first = 0, last = 0, need = CCCryptorGetOutputLength(c, n, true);
   if (c->pad && op == kCCDecrypt && n % c->block) {
     status = kCCDecodeError;
-  } else if (!c->pad && !is_stream(c) && n % c->block) {
+  } else if (!c->pad && !is_stream(c) && c->mode != kCCModeXTS && n % c->block) {
     status = kCCAlignmentError;
   } else if (available < need && !(c->pad && op == kCCDecrypt)) {
     first = need;  // tells how much it takes

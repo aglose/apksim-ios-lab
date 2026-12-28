@@ -7,8 +7,6 @@ GAPS = {
     "AVCaptureSession (this phone has no camera)",
     "Core Data (stores do not load, fetches and saves fail)",
     "StoreKit: payments (they fail)",
-    "PHPickerViewController (its library is empty: Cancel is all there is)",
-    "CNContactPickerViewController (its address book is empty: Cancel is all there is)",
     'web pages (the plugin "web" is not there: PLUGINS.md)',
     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
     "constant AVCaptureDeviceTypeOfTomorrow",  # Constants.m: what the loader makes of a name that nothing defines

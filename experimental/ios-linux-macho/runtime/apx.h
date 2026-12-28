@@ -128,6 +128,13 @@ void apx_sound_close(void *pcm, int finished);
 double apx_render_patience(void);
 
 // ---- HTTP(S) (runtime/net.c, libcurl) ----
+// Certificates (DER, one after the other, the own one first) and the private key of that one (DER). count 0: nobody.
+typedef struct {
+  const uint8_t *certificates, *key;
+  const size_t *lengths;
+  int count;
+  size_t key_len;
+} ApxIdentity;
 typedef struct {
   const char *method, *url;
   const char *const *headers;  // "Name: value", NULL-terminated
@@ -159,6 +166,9 @@ typedef struct {
   // certificate first. The rest is a claim: apx_trust_check finds the path. After an answer other than 0 the connection
   // is not used again.
   int (*trust)(void *ctx, const char *const *pem, int count);
+  // The server asks who this is, after `trust` was asked about it: `names` are the authorities (DER) that it takes certificates of. Fills *own, whose
+  // memory has to stay until the request has ended, or leaves it to go on without. An answer other than 0 ends the connection.
+  int (*identity)(void *ctx, const uint8_t *const *names, const size_t *lengths, int count, ApxIdentity *own);
   int unverified;   // 1: the certificate is not checked: trust, which must be there, is all that keeps a connection out
   // The response's header lines, "\n"-separated, the status line first.
   int (*response)(void *ctx, int status, const char *headers);
@@ -174,6 +184,8 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *stream, vola
 // chain is called with what the server sent. NULL on a failure: *error is the NSURLError code. send and recv: bytes, 0 at the end, -1 not now, -2 lost.
 typedef struct ApxTls ApxTls;
 ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error);
+ApxTls *apx_tls_open_as(const ApxIdentity *own, int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error);
+ApxTls *apx_tls_accept(const ApxIdentity *own, int fd, int timeout_ms);  // the server's side; NULL: no such identity, or no handshake
 long apx_tls_send(ApxTls *tls, const void *bytes, size_t n);
 long apx_tls_recv(ApxTls *tls, void *bytes, size_t n);
 void apx_tls_close(ApxTls *tls);

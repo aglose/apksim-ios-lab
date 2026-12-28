@@ -223,6 +223,17 @@ static id transformed(NSAttributeDescription *a, id value, BOOL store) {
     [NSException raise:NSInvalidArgumentException format:@"The transformer %@ gave no data for the attribute %@.", name, a.name];
   return result;
 }
+// The dictionary of a composite attribute, with each value as its element has it.
+static NSDictionary *composite(NSAttributeDescription *a, NSDictionary *values, id (*convert)(NSAttributeDescription *, id)) {
+  if (![values isKindOfClass:NSDictionary.class])
+    [NSException raise:NSInvalidArgumentException format:@"The composite attribute %@ takes a dictionary, not %@.", a.name, values];
+  NSMutableDictionary *all = [NSMutableDictionary dictionary];
+  for (NSAttributeDescription *e in [a isKindOfClass:NSCompositeAttributeDescription.class] ? [(NSCompositeAttributeDescription *)a elements] : @[]) {
+    id value = values[e.name];
+    if (e.name && value && value != NSNull.null) all[e.name] = convert(e, value);
+  }
+  return [all copy];
+}
 id ApxLiveValue(NSAttributeDescription *attribute, id v) {
   if (!v) return nil;
   switch (attribute.attributeType) {
@@ -230,6 +241,7 @@ id ApxLiveValue(NSAttributeDescription *attribute, id v) {
     case NSURIAttributeType: return [NSURL URLWithString:v];
     case NSDecimalAttributeType: return [NSDecimalNumber decimalNumberWithString:v];
     case NSTransformableAttributeType: return attribute.transient ? v : transformed(attribute, v, NO);
+    case NSCompositeAttributeType: return composite(attribute, v, ApxLiveValue);
     default: return v;
   }
 }
@@ -238,6 +250,7 @@ id ApxStoredValue(NSAttributeDescription *attribute, id value) {
   if (attribute.transient && attribute.attributeType <= NSUndefinedAttributeType) return value;
   switch (attribute.attributeType) {
     case NSTransformableAttributeType: return attribute.transient ? value : transformed(attribute, value, YES);
+    case NSCompositeAttributeType: return composite(attribute, value, ApxStoredValue);
     case NSUUIDAttributeType: return [value UUIDString];
     case NSURIAttributeType: return [value absoluteString];
     case NSDecimalAttributeType: return [value stringValue];
@@ -267,6 +280,7 @@ static id undoValue(NSRelationshipDescription *r, id previous, NSManagedObjectCo
   NSMutableDictionary *_before;  // the members of a relationship between willChange and didChange
   NSMutableDictionary *_undoBefore;  // pending changes from custom primitive accessors too
   NSDictionary *_event;  // the values when the current event began
+  NSMutableDictionary<NSString *, NSArray *> *_fetched;  // of fetched properties, until the object is a fault again
 }
 + (NSEntityDescription *)entity {
   @synchronized (NSManagedObject.class) {
@@ -325,19 +339,24 @@ static id undoValue(NSRelationshipDescription *r, id previous, NSManagedObjectCo
   if (!self.fault) return;
   NSDictionary *row = [self.managedObjectContext _apxStored:self.objectID._apxKey];
   if (row) self._apxCommitted = row[@"values"];
+  else [self.managedObjectContext _apxInaccessible:self];
   self.fault = NO;
   self._apxValues = self._apxCommitted;
   [self awakeFromFetch];
 }
+- (void)_apxForget { _fetched = nil; }
 - (id)primitiveValueForKey:(NSString *)key {
   [self _apxWake];
   NSPropertyDescription *property = _entity.propertiesByName[key];
   if ([property isKindOfClass:NSFetchedPropertyDescription.class]) {
+    if (_fetched[key]) return _fetched[key];
     NSFetchRequest *request = [[(NSFetchedPropertyDescription *)property fetchRequest] copy];
     if (!request || !self.managedObjectContext) return nil;
     request.predicate = [request.predicate predicateWithSubstitutionVariables:@{@"FETCH_SOURCE":self, @"FETCHED_PROPERTY":property}];
     NSArray *result = [self.managedObjectContext executeFetchRequest:request error:NULL];
     if (!result) apx_gap("Core Data: failed to evaluate fetched property");
+    else if (!_fetched) _fetched = [NSMutableDictionary dictionary];
+    _fetched[key] = result;
     return result;
   }
   id v = self._apxValues[key];

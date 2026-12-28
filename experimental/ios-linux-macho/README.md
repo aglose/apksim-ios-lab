@@ -251,7 +251,7 @@ The Objective-C checks need no Swift libraries.
   to fetch change IDs by author, date or token. The history and store commit together. Query generations pin an
   in-process snapshot. CheckCoreData covers history, inferred migration, fetched properties and projections.
   CheckCoreData and CheckLedger read the saved file again in a new process. CheckLedger also writes on a private queue.
-  Constraints, validation, inheritance and transformables work. Apple's stores and custom migration are unsupported.
+  Constraints, validation, inheritance and transformables work. Migrations take mappings made in code and entity policies. Apple's stores and compiled mapping models are unsupported.
   Attribute and relationship descriptions default to optional,
   as observed in a small macOS client. Child saves and merge timing were checked on macOS only.
 - **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
@@ -436,9 +436,17 @@ The Objective-C checks need no Swift libraries.
 - **[Charts](overlays/Charts/README.md)** draws all marks, axes and legends of iOS 16 to 18, with selection, scrolling and the plots of functions.
   Charts in three dimensions are missing. The fixture CheckCharts covers it.
 - **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
-- **CheckUnavailable** checks BackgroundTasks, Sign in with Apple, CoreSpotlight and OSLog. The runner cannot
-  schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
-  as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
+- **Stores in the app's container**: `CNContactStore`, `EKEventStore`, `PHPhotoLibrary` and `CSSearchableIndex` keep what the app saves in
+  `Library/.apksim`, and find nothing else: no accounts, no calendars or pictures of a person. Permissions are asked as before.
+  The contact picker, `PHPickerViewController`, `UIImagePickerController` and `UIImageWriteToSavedPhotosAlbum` use the same data.
+  Not there: groups of contacts, events that repeat, alarms, Live Photos, edits of a picture's content, `AssetsLibrary`. Deleting pictures asks nobody.
+- **BGTaskScheduler** keeps requests over launches and starts none by itself: `background tasks` lists them, `background launch ID` runs one
+  and `background expire ID` ends its time. A continued processing task starts at once.
+- **Keys and streams**: `SecKey` makes, imports, stores and uses RSA and P-256 to P-521 keys with the host's libcrypto, `SecPKCS12Import` gives
+  identities, and a stream may go through a SOCKS proxy or be the server's side of TLS. A key of the Secure Enclave is an ordinary one that cannot be
+  exported. CheckDataMore covers all of these, the ciphers of CommonCrypto, Core Data's migrations and the index sections of other scripts.
+- **CheckUnavailable** checks Sign in with Apple and OSLog. The runner cannot open a sign-in session, store credentials
+  or read a system log. It reports these as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
   without a recorder. The archive format is local. The runner tracks consumed intervals without validating
   log and name pairs. It does not support metadata messages or Instruments.
   **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
@@ -458,7 +466,7 @@ The Objective-C checks need no Swift libraries.
   `XCTestExpectation`/`XCTWaiter`, `XCTSkip`, `XCTestObservationCenter`, `@rpath/XCTest.framework/XCTest` normalization,
   and XML 1.0-safe UTF-8 JUnit output. CheckXCTest covers it.
 - **Background tasks** (`Scene.backgroundTask`): the control command `background refresh|processing|urlsession NAME [SECONDS]`
-  triggers matching SwiftUI scene background tasks and `background result` reports `none|running|done|expired`. CheckUIRest covers it.
+  triggers matching SwiftUI scene background tasks (those of `BGTaskScheduler` have `background launch ID`) and `background result` reports `none|running|done|expired`. CheckUIRest covers it.
 - **A reader's cursor** (`frameworks/UIKit/core/VoiceOver.m`): after `voiceover on`, the command `voiceover elements|next|previous|focus TEXT|focused`
   goes through the screen, and `activate`, `action NAME`, `increment`, `decrement`, `scroll DIRECTION`, `zoom in|out`, `escape` and `magic-tap` act on
   the element under the cursor, or else on what it is in, controllers too. Apps hear of it (`accessibilityElementDidBecomeFocused`,

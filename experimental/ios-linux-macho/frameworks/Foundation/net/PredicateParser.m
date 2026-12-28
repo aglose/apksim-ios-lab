@@ -9,6 +9,9 @@ typedef NS_ENUM(int, TokenKind) { TokenEnd, TokenWord, TokenValue, TokenKeyPath,
   NSString *_upper;   // a word in capitals, nil after #
 }
 @end
+@interface NSExpression (APXFetch)
++ (NSExpression *)expressionForFetch:(NSExpression *)fetch context:(NSExpression *)context countOnly:(BOOL)count;
+@end
 @implementation __APXToken
 @end
 
@@ -345,6 +348,11 @@ static NSExpression *call(NSString *name, NSExpression *a, NSExpression *b) { re
   if ([upper isEqualToString:@"CAST"]) {
     if (a.count != 2) [self fail];
     return call(@"castObject:toType:", a[0], a[1]);
+  }
+  if ([upper isEqualToString:@"FETCH"] && a.count == 3) {  // Core Data has the class, and an app may be without it
+    Class fetch = NSClassFromString(@"NSFetchRequestExpression");
+    BOOL count = [[a[2] expressionValueWithObject:nil context:nil] boolValue];
+    if (fetch) return [fetch expressionForFetch:a[0] context:a[1] countOnly:count];
   }
   if ([upper isEqualToString:@"FUNCTION"]) {
     if (a.count < 2 || a[1].expressionType != NSConstantValueExpressionType || ![a[1].constantValue isKindOfClass:[NSString class]]) [self fail];

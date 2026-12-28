@@ -1,7 +1,6 @@
 """The modules between SwiftUI and AppIntents, AVKit, QuickLook, PhotosUI, MapKit, AuthenticationServices and StoreKit."""
 GAPS = {
     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
-    "PHPickerViewController (its library is empty: Cancel is all there is)",
     "AuthenticationServices: no credential providers", 'web pages (the plugin "web" is not there: PLUGINS.md)',
     "StoreKit: no App Store service", "StoreKit in SwiftUI: manageSubscriptionsSheet",
 }

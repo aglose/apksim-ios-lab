@@ -417,6 +417,8 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     return run ? run(rest(raw, 1)) : errorOf(IS("intent") ? @"the app has no App Intents" : @"the app has no WidgetKit");
   }
   if (IS("background")) {
+    char *answer = ApxBackgroundCommand(argc, argv);
+    if (answer) return answer;
     char *(*run)(const char *) = (char *(*)(const char *))dlsym(RTLD_DEFAULT, "apx_command_background");
     return run ? run(rest(raw, 1)) : errorOf(@"the app has no SwiftUI");
   }

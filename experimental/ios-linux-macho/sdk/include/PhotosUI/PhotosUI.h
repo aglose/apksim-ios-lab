@@ -35,7 +35,7 @@ NS_SWIFT_UI_ACTOR
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results;
 @end
 NS_SWIFT_UI_ACTOR
-@interface PHPickerViewController : UIViewController  // an empty library; Cancel ends it with no results
+@interface PHPickerViewController : UIViewController  // what the app put into its library; Cancel ends it with no results
 - (instancetype)initWithConfiguration:(PHPickerConfiguration *)configuration NS_REFINED_FOR_SWIFT;
 @property (nonatomic, copy, readonly) PHPickerConfiguration *configuration NS_REFINED_FOR_SWIFT;
 @property (nonatomic, weak, nullable) id<PHPickerViewControllerDelegate> delegate;

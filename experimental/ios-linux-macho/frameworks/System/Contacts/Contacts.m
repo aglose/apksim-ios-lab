@@ -1,6 +1,6 @@
 #import <Contacts/Contacts.h>
-#import <ContactsUI/ContactsUI.h>
 #import "ApxSystem_Private.h"
+#import "Contacts_Private.h"
 
 NSString *const CNErrorDomain = @"CNErrorDomain";
 NSString *const CNContactStoreDidChangeNotification = @"CNContactStoreDidChangeNotification";
@@ -188,7 +188,25 @@ NSString *const CNContainerIdentifierKey = @"identifier", *const CNContainerName
 - (void)setISOCountryCode:(NSString *)s { _ISOCountryCode = [s copy]; }
 @end
 
-@implementation CNContact
+// The one container is the phone's own.
+NSString *const ApxContactContainer = @"local";
+// The names behind what a fetch asks for. The formatter's one descriptor stands for all that a name can have.
+NSSet<NSString *> *ApxContactKeys(NSArray *descriptors) {
+  NSMutableSet *keys = [NSMutableSet setWithObject:@"identifier"];
+  for (id key in descriptors) {
+    if ([key isEqual:@"apx.name"])
+      [keys addObjectsFromArray:@[ @"contactType", @"namePrefix", @"givenName", @"middleName", @"familyName",
+                                   @"previousFamilyName", @"nameSuffix", @"nickname", @"organizationName",
+                                   @"phoneticGivenName", @"phoneticMiddleName", @"phoneticFamilyName",
+                                   @"phoneticOrganizationName" ]];
+    else if ([key isKindOfClass:[NSString class]]) [keys addObject:key];
+  }
+  if ([keys containsObject:@"thumbnailImageData"] || [keys containsObject:@"imageDataAvailable"]) [keys addObject:@"imageData"];
+  return keys;
+}
+@implementation CNContact {
+  NSSet<NSString *> *_fetched;  // nil: all of them
+}
 - (instancetype)init {
   if ((self = [super init])) {
     _values = [NSMutableDictionary dictionary];
@@ -199,7 +217,34 @@ NSString *const CNContainerIdentifierKey = @"identifier", *const CNContainerName
 - (id)_apxAs:(Class)type {
   CNContact *c = [type new];
   c->_values = [_values mutableCopy];
+  c->_fetched = _fetched;
   return c;
+}
+// What a fetch hands out: only those keys may be asked for.
+- (CNContact *)_apxWithKeys:(NSSet<NSString *> *)keys as:(Class)type {
+  CNContact *c = [self _apxAs:type];
+  for (NSString *key in _values)
+    if (![keys containsObject:key]) [c->_values removeObjectForKey:key];
+  c->_fetched = keys;
+  return c;
+}
+// `edited` over what is kept. What it was fetched without stays as it is.
+- (CNContact *)_apxChangedBy:(CNContact *)edited {
+  CNContact *c = [self _apxAs:[CNContact class]];
+  for (NSString *key in edited->_fetched ?: [NSSet setWithArray:[_values.allKeys arrayByAddingObjectsFromArray:edited->_values.allKeys]])
+    c->_values[key] = edited->_values[key];
+  c->_values[@"identifier"] = self.identifier;
+  return c;
+}
+- (void)_apxSet:(id)value for:(NSString *)key {
+  _values[key] = value;
+  if (_fetched) _fetched = [_fetched setByAddingObject:key];
+}
+- (id)_apxValue:(NSString *)key {
+  if (_fetched && ![_fetched containsObject:key])
+    [NSException raise:CNContactPropertyNotFetchedExceptionName
+                format:@"A property was not requested when contact was fetched: %@", key];
+  return _values[key];
 }
 - (id)copyWithZone:(NSZone *)zone { return [self _apxAs:[CNContact class]]; }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxAs:[CNMutableContact class]]; }
@@ -208,34 +253,129 @@ NSString *const CNContainerIdentifierKey = @"identifier", *const CNContainerName
 }
 - (NSUInteger)hash { return self.identifier.hash; }
 + (BOOL)supportsSecureCoding { return YES; }
-- (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_values forKey:@"values"]; }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeObject:_values forKey:@"values"];
+  if (_fetched) [c encodeObject:_fetched.allObjects forKey:@"fetched"];
+}
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSSet *kinds = [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class],
                                        [NSData class], [NSDateComponents class], [CNLabeledValue class], nil];
   NSDictionary *values = [c decodeObjectOfClasses:kinds forKey:@"values"];
-  if ((self = [self init]) && values) _values = [values mutableCopy];
+  if ((self = [self init]) && [values isKindOfClass:[NSDictionary class]]) {
+    NSString *identifier = _values[@"identifier"];
+    _values = [values mutableCopy];
+    if (![_values[@"identifier"] isKindOfClass:[NSString class]]) _values[@"identifier"] = identifier;
+  }
+  NSSet *names = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+  NSArray *fetched = [c decodeObjectOfClasses:names forKey:@"fetched"];
+  if ([fetched isKindOfClass:[NSArray class]]) _fetched = [NSSet setWithArray:fetched];
   return self;
 }
 - (NSString *)identifier { return _values[@"identifier"]; }
-- (CNContactType)contactType { return [_values[@"contactType"] integerValue]; }
-#define TEXT(name) - (NSString *)name { return _values[@#name] ?: @""; }
+- (CNContactType)contactType { return [[self _apxValue:@"contactType"] integerValue]; }
+#define TEXT(name) - (NSString *)name { return [self _apxValue:@#name] ?: @""; }
 TEXT(namePrefix)
     TEXT(givenName) TEXT(middleName) TEXT(familyName) TEXT(nameSuffix) TEXT(nickname) TEXT(organizationName)
         TEXT(departmentName) TEXT(jobTitle) TEXT(note) TEXT(phoneticGivenName) TEXT(phoneticMiddleName)
             TEXT(phoneticFamilyName) TEXT(previousFamilyName) TEXT(phoneticOrganizationName)
-#define LIST(name) - (NSArray *)name { return _values[@#name] ?: @[]; }
+#define LIST(name) - (NSArray *)name { return [self _apxValue:@#name] ?: @[]; }
             LIST(phoneNumbers) LIST(emailAddresses) LIST(postalAddresses) LIST(urlAddresses) LIST(contactRelations)
                 LIST(socialProfiles) LIST(instantMessageAddresses) LIST(dates) -
-    (NSData *)imageData { return _values[@"imageData"]; }
-- (NSData *)thumbnailImageData { return _values[@"imageData"]; }
-- (BOOL)imageDataAvailable { return _values[@"imageData"] != nil; }
-- (NSDateComponents *)birthday { return _values[@"birthday"]; }
-- (NSDateComponents *)nonGregorianBirthday { return _values[@"nonGregorianBirthday"]; }
-- (BOOL)isKeyAvailable:(NSString *)key { return YES; }
-- (BOOL)areKeysAvailable:(NSArray *)keys { return YES; }
-+ (NSPredicate *)predicateForContactsMatchingName:(NSString *)name { return [NSPredicate predicateWithValue:NO]; }
+    (NSData *)imageData { return [self _apxValue:@"imageData"]; }
+// The picture as it is kept: there is no smaller one.
+- (NSData *)thumbnailImageData { return [self _apxValue:@"thumbnailImageData"] ?: _values[@"imageData"]; }
+- (BOOL)imageDataAvailable { return [self _apxValue:@"imageDataAvailable"] || _values[@"imageData"]; }
+- (NSDateComponents *)birthday { return [self _apxValue:@"birthday"]; }
+- (NSDateComponents *)nonGregorianBirthday { return [self _apxValue:@"nonGregorianBirthday"]; }
+- (BOOL)isKeyAvailable:(NSString *)key { return !_fetched || [_fetched containsObject:key]; }
+- (BOOL)areKeysAvailable:(NSArray *)keys { return !_fetched || [ApxContactKeys(keys) isSubsetOfSet:_fetched]; }
+- (BOOL)isUnifiedWithContactWithIdentifier:(NSString *)identifier { return [identifier isEqual:self.identifier]; }
+
+// ---- What to look for ----
+// These are asked about what is kept, which has every key, whatever the fetch is for.
+static NSPredicate *matching(BOOL (^test)(CNContact *)) {
+  return [NSPredicate predicateWithBlock:^BOOL(id c, NSDictionary *bindings) {
+    return [c isKindOfClass:[CNContact class]] && test(c);
+  }];
+}
+static const NSStringCompareOptions kLoose = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
+static NSArray<NSString *> *wordsOf(NSString *s) {
+  NSMutableArray *words = [[s componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] mutableCopy];
+  [words removeObject:@""];
+  return words;
+}
+// UNDOCUMENTED: every word that is asked for begins one of the name's. Case and accents do not count.
++ (NSPredicate *)predicateForContactsMatchingName:(NSString *)name {
+  NSArray<NSString *> *asked = wordsOf(name ?: @"");
+  return matching(^BOOL(CNContact *c) {
+    NSArray *there = wordsOf([@[ c.givenName, c.middleName, c.familyName, c.nickname, c.organizationName ]
+        componentsJoinedByString:@" "]);
+    for (NSString *word in asked)
+      if ([there indexOfObjectPassingTest:^BOOL(NSString *s, NSUInteger i, BOOL *stop) {
+            return [s rangeOfString:word options:kLoose | NSAnchoredSearch].location != NSNotFound;
+          }] == NSNotFound) return NO;
+    return asked.count > 0;
+  });
+}
 + (NSPredicate *)predicateForContactsWithIdentifiers:(NSArray *)identifiers {
+  NSSet *all = [NSSet setWithArray:identifiers ?: @[]];
+  return matching(^BOOL(CNContact *c) { return [all containsObject:c.identifier]; });
+}
++ (NSPredicate *)predicateForContactsMatchingEmailAddress:(NSString *)address {
+  return matching(^BOOL(CNContact *c) {
+    for (CNLabeledValue *v in c.emailAddresses)
+      if ([v.value isKindOfClass:[NSString class]] && address && ![v.value caseInsensitiveCompare:address]) return YES;
+    return NO;
+  });
+}
+static NSString *digitsOf(NSString *s) {
+  NSMutableString *digits = [NSMutableString string];
+  for (NSUInteger i = 0; i < s.length; i++)
+    if ([s characterAtIndex:i] >= '0' && [s characterAtIndex:i] <= '9') [digits appendFormat:@"%C", [s characterAtIndex:i]];
+  return digits;
+}
+// UNDOCUMENTED: the digits are the same, or the shorter number has at least seven and ends the longer one, which has a
+// code of the country or the town before it.
++ (NSPredicate *)predicateForContactsMatchingPhoneNumber:(CNPhoneNumber *)number {
+  NSString *asked = digitsOf(number.stringValue ?: @"");
+  return matching(^BOOL(CNContact *c) {
+    for (CNLabeledValue *v in c.phoneNumbers) {
+      if (![v.value isKindOfClass:[CNPhoneNumber class]]) continue;
+      NSString *has = digitsOf([v.value stringValue]);
+      if (asked.length && ([has isEqual:asked] || (MIN(has.length, asked.length) >= 7 &&
+                                                   ([has hasSuffix:asked] || [asked hasSuffix:has])))) return YES;
+    }
+    return NO;
+  });
+}
++ (NSPredicate *)predicateForContactsInContainerWithIdentifier:(NSString *)identifier {
+  return [NSPredicate predicateWithValue:[identifier isEqual:ApxContactContainer]];
+}
++ (NSPredicate *)predicateForContactsInGroupWithIdentifier:(NSString *)identifier {  // there are no groups
   return [NSPredicate predicateWithValue:NO];
+}
++ (NSComparator)comparatorForNameSortOrder:(CNContactSortOrder)order {
+  return ^NSComparisonResult(CNContact *a, CNContact *b) {
+    if (order == CNContactSortOrderNone) return NSOrderedSame;
+    // UNDOCUMENTED: the user's order is that of the family names. Who has no name counts by the organization's.
+    NSString * (^key)(CNContact *) = ^(CNContact *c) {
+      NSString *first = order == CNContactSortOrderGivenName ? c.givenName : c.familyName,
+               *second = order == CNContactSortOrderGivenName ? c.familyName : c.givenName;
+      return first.length || second.length ? [NSString stringWithFormat:@"%@ %@", first, second] : c.organizationName;
+    };
+    return [[key(a) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]
+        localizedCaseInsensitiveCompare:[key(b) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]];
+  };
+}
++ (id<CNKeyDescriptor>)descriptorForAllComparatorKeys { return @"apx.name"; }
++ (NSString *)localizedStringForKey:(NSString *)key {  // "emailAddresses": "email addresses"
+  NSMutableString *s = [NSMutableString string];
+  for (NSUInteger i = 0; i < key.length; i++) {
+    unichar c = [key characterAtIndex:i];
+    if (c >= 'A' && c <= 'Z') [s appendFormat:@" %c", c - 'A' + 'a'];
+    else [s appendFormat:@"%C", c];
+  }
+  return s;
 }
 @end
 @implementation CNMutableContact
@@ -243,8 +383,8 @@ TEXT(namePrefix)
     departmentName, jobTitle, note, imageData, phoneNumbers, emailAddresses, postalAddresses, urlAddresses, birthday,
     phoneticGivenName, phoneticMiddleName, phoneticFamilyName, previousFamilyName, phoneticOrganizationName,
     contactRelations, socialProfiles, instantMessageAddresses, dates, nonGregorianBirthday;
-- (void)setContactType:(CNContactType)type { _values[@"contactType"] = @(type); }
-#define SET(Setter, type, key) - (void)set##Setter:(type)v { _values[@#key] = [v copy]; }
+- (void)setContactType:(CNContactType)type { [self _apxSet:@(type) for:@"contactType"]; }
+#define SET(Setter, type, key) - (void)set##Setter:(type)v { [self _apxSet:[v copy] for:@#key]; }
 SET(NamePrefix, NSString *, namePrefix)
 SET(GivenName, NSString *, givenName) SET(MiddleName, NSString *, middleName) SET(FamilyName, NSString *, familyName)
     SET(NameSuffix, NSString *, nameSuffix) SET(Nickname, NSString *, nickname)
@@ -284,70 +424,5 @@ SET(NonGregorianBirthday, NSDateComponents *, nonGregorianBirthday)
     _unifyResults = YES;
   }
   return self;
-}
-@end
-@implementation CNSaveRequest
-- (void)addContact:(CNMutableContact *)contact toContainerWithIdentifier:(NSString *)identifier {}
-- (void)updateContact:(CNMutableContact *)contact {}
-- (void)deleteContact:(CNMutableContact *)contact {}
-@end
-
-static BOOL refuse(NSError **error, CNErrorCode code, NSString *why) {
-  if (error) *error = [NSError errorWithDomain:CNErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey : why}];
-  return NO;
-}
-@implementation CNContactStore
-+ (CNAuthorizationStatus)authorizationStatusForEntityType:(CNEntityType)type {
-  NSInteger a = ApxPermission(@"contacts");
-  return !a      ? CNAuthorizationStatusNotDetermined
-         : a > 0 ? CNAuthorizationStatusAuthorized
-                 : CNAuthorizationStatusDenied;
-}
-- (void)requestAccessForEntityType:(CNEntityType)type completionHandler:(void (^)(BOOL, NSError *))handler {
-  ApxPermissionAskSimple(@"contacts", @"NSContactsUsageDescription", @"Access Your Contacts", ^(NSInteger a) {
-    NSError *error = nil;
-    if (a <= 0) refuse(&error, CNErrorCodeAuthorizationDenied, @"Access Denied");
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{ if (handler) handler(a > 0, error); });
-  });
-}
-- (BOOL)_apxAllowed:(NSError **)error {
-  if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized)
-    return YES;
-  return refuse(error, CNErrorCodeAuthorizationDenied, @"Access Denied");
-}
-- (NSArray *)unifiedContactsMatchingPredicate:(NSPredicate *)predicate
-                                  keysToFetch:(NSArray *)keys
-                                        error:(NSError **)error {
-  return [self _apxAllowed:error] ? @[] : nil;
-}
-- (CNContact *)unifiedContactWithIdentifier:(NSString *)identifier keysToFetch:(NSArray *)keys error:(NSError **)error {
-  if ([self _apxAllowed:error]) refuse(error, CNErrorCodeRecordDoesNotExist, @"Updated Record Does Not Exist");
-  return nil;
-}
-- (BOOL)enumerateContactsWithFetchRequest:(CNContactFetchRequest *)request
-                                    error:(NSError **)error
-                               usingBlock:(void (^)(CNContact *, BOOL *))block {
-  return [self _apxAllowed:error];
-}
-- (BOOL)executeSaveRequest:(CNSaveRequest *)request error:(NSError **)error {
-  if (![self _apxAllowed:error]) return NO;
-  apx_gap("Contacts: saving (it fails)");
-  return refuse(error, CNErrorCodeDataAccessError, @"Contacts cannot be saved here.");
-}
-- (NSString *)defaultContainerIdentifier { return @""; }
-@end
-
-@implementation CNContactProperty
-@end
-@implementation CNContactPickerViewController
-- (void)viewDidLoad {
-  [super viewDidLoad];
-  apx_gap("CNContactPickerViewController (its address book is empty: Cancel is all there is)");
-  __weak CNContactPickerViewController *weak = self;
-  ApxPlaceholder(self, @"Contacts", @"Cancel", nil, @"No Contacts", ^{
-    id<CNContactPickerDelegate> d = weak.delegate;
-    ApxDismiss(weak);
-    if ([d respondsToSelector:@selector(contactPickerDidCancel:)]) [d contactPickerDidCancel:weak];
-  });
 }
 @end

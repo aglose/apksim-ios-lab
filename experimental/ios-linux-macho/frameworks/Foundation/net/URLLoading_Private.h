@@ -39,6 +39,7 @@ static NSString *const APXWebContent = @"dev.apksim.web-content";
 @end
 
 @interface NSURLProtectionSpace ()
+- (instancetype)_initApxWithNames:(NSArray<NSData *> *)names host:(NSString *)host port:(NSInteger)port;  // for a client's certificate
 - (instancetype)_initApxWithTrust:(NSArray<NSData *> *)certificates verified:(BOOL)verified host:(NSString *)host port:(NSInteger)port;
 @end
 

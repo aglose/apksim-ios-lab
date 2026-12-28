@@ -1,8 +1,6 @@
 EXITS = 0
 GAPS = {
-    "BackgroundTasks: no background scheduler",
     "OSLog: no unified log store",
-    "CoreSpotlight: no search index",
     'web pages (the plugin "web" is not there: PLUGINS.md)',
     "AuthenticationServices: no credential providers",
 }
