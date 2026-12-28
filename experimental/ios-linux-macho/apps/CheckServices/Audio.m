@@ -12,9 +12,11 @@ static NSNotification *last(NSString *name) {
 }
 static NSNotification *told(NSString *name) {  // waits for it, and forgets everything before
   if (!waits(^BOOL { return last(name) != nil; })) return nil;
-  NSNotification *n = last(name);
-  @synchronized(gTold) { [gTold removeAllObjects]; }
-  return n;
+  @synchronized(gTold) {  // both at once: what comes in between would be forgotten unseen
+    NSNotification *n = last(name);
+    [gTold removeAllObjects];
+    return n;
+  }
 }
 static NSString *route(AVAudioSessionRouteDescription *r) {
   return [NSString stringWithFormat:@"%@>%@", [[r.inputs valueForKey:@"portType"] componentsJoinedByString:@"+"],

@@ -581,12 +581,14 @@ static int look(const Work *w, const Face *f, double x, double y, int all, Look 
   return 1;
 }
 #define EACH_LIGHT(l) for (uint32_t i_ = 0; i_ < frame->light_count; i_++) for (const ApxLight *l = it->lights >> i_ & 1 ? frame->lights + i_ : NULL; l; l = NULL)
-// The light that a surface gets, for the models that are not physical.
+// A scene without lights, or with none but ambient ones, shows its surfaces in their full colors, whichever way they face; only the physical model is dark.
+// Measured with a scene of our own: a light of intensity 0, or one whose mask leaves a surface out, is a light all the same.
+static inline V3 unlit(const ApxFrame *frame) { return frame->light_count ? (V3){0, 0, 0} : (V3){1, 1, 1}; }
+// The light that a surface gets, for the models that are not physical; light probes give these none.
 static ApxContribution lighted(const ApxFrame *frame, const ApxItem *it, const ApxSurface *s) {
   const ApxMaterial *m = it->material;
-  ApxContribution sum = {.ambient = frame->ambient};
+  ApxContribution sum = {.ambient = frame->ambient, .diffuse = unlit(frame)};
   int glossy = m->model != APX_LAMBERT && s->specular.x + s->specular.y + s->specular.z > 0;
-  if (it->probes) sum.ambient += surrounding_light(it->probes, s->normal);
   EACH_LIGHT(l) {
     int parts = l->type == APX_AREA ? 4 : 1;
     for (int p = 0; p < parts; p++) {
@@ -733,7 +735,7 @@ static int shade_all(const Work *w, const Waiting *p, uint32_t n, V4 *color, uin
     for (uint32_t i = 0; i < n; i++) {
       k[i].s = s[i], turned(&k[i].s, &back), k[i].s.normal = unit(k[i].s.normal);
       if (!l_) { if (it->stages & APX_STAGE_FRAGMENT && it->material->model != APX_PHYSICAL) c[i] = lighted(frame, it, &k[i].s); continue; }
-      c[i] = (ApxContribution){.ambient = frame->ambient};
+      c[i] = (ApxContribution){.ambient = frame->ambient, .diffuse = it->material->model == APX_PHYSICAL ? (V3){0, 0, 0} : unlit(frame)};
       uint32_t at = i * lights;
       EACH_LIGHT(l) {
         int parts = l->type == APX_AREA ? 4 : 1;

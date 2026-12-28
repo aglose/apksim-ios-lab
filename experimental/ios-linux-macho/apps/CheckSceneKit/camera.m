@@ -105,7 +105,9 @@ static void openness(void) {
   SCNNode *wall = lit([SCNPlane planeWithWidth:10 height:10], UIColor.whiteColor), *box = lit([SCNBox boxWithWidth:3 height:3 length:1 chamferRadius:0], UIColor.whiteColor), *lamp = [SCNNode node];
   lamp.light = [SCNLight light], lamp.light.type = SCNLightTypeAmbient;
   box.position = SCNVector3Make(0, 0, .5);
-  for (SCNNode *n in @[wall, box, lamp]) [s.rootNode addChildNode:n];
+  SCNNode *off = [SCNNode node];  // with no light but the ambient one, all is seen in full
+  off.light = [SCNLight light], off.light.intensity = 0;
+  for (SCNNode *n in @[wall, box, lamp, off]) [s.rootNode addChildNode:n];
   double before = light(taken(s, 0), 65, 100);
   NEAR(before, 1, .01);
   SCNCamera *c = eye.camera;
@@ -203,6 +205,7 @@ static void probes(void) {
     [s.rootNode addChildNode:wall];
   }
   probe.light = [SCNLight light], probe.light.type = SCNLightTypeProbe;
+  ball.geometry.firstMaterial.lightingModelName = SCNLightingModelPhysicallyBased;  // probes light no other
   [s.rootNode addChildNode:ball], [s.rootNode addChildNode:probe];
   CHECK(probe.light.sphericalHarmonicsCoefficients.length == 27 * 4 && probe.light.probeEnvironment);
   DOT(taken(s, 0), 85, 100, UIColor.blackColor);  // it saw nothing yet

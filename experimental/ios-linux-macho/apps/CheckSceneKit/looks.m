@@ -54,7 +54,15 @@ static void lights(void) {
   SCNNode *ball = lit([SCNSphere sphereWithRadius:3], UIColor.whiteColor);
   [s.rootNode addChildNode:ball];
   UIImage *p = taken(s, 0);
-  NEAR(light(p, 100, 100), 0, .01);  // without a light
+  NEAR(light(p, 100, 100), 1, .01), NEAR(light(p, 130, 100), 1, .01);  // without a light in the scene all is seen, and flat
+  ball.geometry.firstMaterial.lightingModelName = SCNLightingModelPhysicallyBased;
+  NEAR(light(taken(s, 0), 100, 100), 0, .01);  // but not this model
+  ball.geometry.firstMaterial.lightingModelName = SCNLightingModelBlinn;
+  SCNNode *off = lamp(SCNLightTypeOmni, SCNVector3Make(0, 0, 9));
+  off.light.intensity = 0;
+  [s.rootNode addChildNode:off];
+  NEAR(light(taken(s, 0), 100, 100), 0, .01);  // a light that is off is a light
+  [off removeFromParentNode];
   SCNNode *sun = lamp(SCNLightTypeDirectional, SCNVector3Zero);
   sun.eulerAngles = SCNVector3Make(0, M_PI_2, 0);  // it shines to -x
   [s.rootNode addChildNode:sun];
