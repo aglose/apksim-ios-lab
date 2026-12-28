@@ -376,6 +376,16 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     }
     if (!(n.categoryBitMask & include) || (n.categoryBitMask & exclude)) continue;
     V3 at = apx_point(view, a.world.columns[3].xyz);
+    if (_debug & ~(SCNDebugOptions)(SCNDebugOptionShowWireframe | SCNDebugOptionRenderAsWireframe | SCNDebugOptionShowBoundingBoxes))
+      ApxSCNOutlines(n, _debug, a.world, self.eye, ^(NSData *points, UIColor *color) {
+        uint32_t count = (uint32_t)MIN(points.length / sizeof(V3), 1 << 24), *index = malloc(count * 4);
+        V3 *p = NULL;
+        if (!index || posix_memalign((void **)&p, 16, count * sizeof *p)) return free(index);
+        memcpy(p, points.bytes, count * sizeof *p);
+        for (uint32_t i = 0; i < count; i++) index[i] = i;
+        [_keep addObject:[NSData dataWithBytesNoCopy:p length:count * sizeof *p freeWhenDone:YES]];
+        [self lines:p count:count index:index indices:count model:matrix_identity_float4x4 color:color];
+      });
     if (n.rendererDelegate) {  // UNDOCUMENTED: after what is solid, with what lets something through
       Listed *l = _with ? NULL : more(_list, sizeof *l);
       if (l) l->item = (ApxItem){.model = a.world, .transparent = 1}, l->order = n.renderingOrder, l->far = flat ? -at.z : simd_length(at), l->number = _list->_count, l->material = -1, l->asks = n, l->within = a.within, l->bounds = ApxNoBox, [_keep addObject:n];

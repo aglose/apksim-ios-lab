@@ -164,6 +164,7 @@ ApxSCNMesh *ApxSCNExtruded(UIBezierPath *path, double flatness, double depth, do
   NSArray<SCNGeometryElement *> *_apxElements;
 }
 - (ApxSCNMesh *)_apxMade;      // of the parameters or the sources; kept until one changes
+- (NSData *)_apxCreasesOf:(ApxSCNMesh *)mesh;  // ApxCrease
 - (ApxSCNMesh *)_apxBuild;     // of a class of shapes
 - (void)_apxRebuild;
 - (ApxBox)_apxBox;
@@ -242,6 +243,8 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
 @interface SCNSkinner ()
 - (ApxSCNMesh *)_apxBend:(ApxSCNMesh *)mesh world:(M4)world;
 @end
+// What SCNDebugOptions show of a node: pairs of points in the scene for each color.
+void ApxSCNOutlines(SCNNode *node, SCNDebugOptions what, M4 world, SCNNode *eye, void (^draw)(NSData *points, UIColor *color));
 @interface SCNConstraint ()
 - (M4)_apxPlace:(SCNNode *)node from:(M4)world step:(double)dt;  // where it wants the node, in the scene
 @end

@@ -116,4 +116,71 @@ static void neighbors(void) {
   [dot(p, 77, 88) getRed:&r green:&g blue:&b alpha:NULL];
   NEAR(r, .735, .015), NEAR(g, 1, .015), NEAR(b, 0, .015);
 }
-void screen(void) { filters(), mirrors(), neighbors(); }
+static void outlines(void) {
+  SCNNode *eye;
+  SCNScene *s = flat(&eye);
+  SCNRenderer *r = [SCNRenderer rendererWithDevice:nil options:nil];
+  r.scene = s, r.pointOfView = eye;
+  __block NSString *name = nil;
+  // Where lines must be, in units of the scene, and where not.
+  void (^shows)(SCNDebugOptions, NSArray<NSArray *> *, NSArray<NSArray *> *) = ^(SCNDebugOptions option, NSArray<NSArray *> *there, NSArray<NSArray *> *empty) {
+    r.debugOptions = option;
+    UIImage *p = [r snapshotAtTime:0 withSize:CGSizeMake(200, 200) antialiasingMode:SCNAntialiasingModeNone];
+    saved(p, name);
+    double (^most)(NSArray *) = ^(NSArray *at) {
+      CGFloat best = 0, a = 0;
+      for (int i = -1; i < 2; i++) for (int k = -1; k < 2; k++) { [dot(p, 100 + [at[0] doubleValue] * 20 + i, 100 - [at[1] doubleValue] * 20 + k) getRed:NULL green:NULL blue:NULL alpha:&a]; best = MAX(best, a); }
+      return (double)best;
+    };
+    for (NSArray *at in there) check(most(at) > .3, "screen.m", (int)option, [NSString stringWithFormat:@"%@: no line at %@ %@", name, at[0], at[1]]);
+    for (NSArray *at in empty) check(most(at) < .1, "screen.m", (int)option, [NSString stringWithFormat:@"%@: a line at %@ %@", name, at[0], at[1]]);
+    r.debugOptions = SCNDebugOptionNone;
+    check([dot([r snapshotAtTime:0 withSize:CGSizeMake(200, 200) antialiasingMode:SCNAntialiasingModeNone], 100 + [there[0][0] doubleValue] * 20, 100 - [there[0][1] doubleValue] * 20) isEqual:dot(p, 1, 1)], "screen.m", (int)option, [name stringByAppendingString:@": lines without the option"]);
+  };
+  SCNNode *(^node)(double, double) = ^(double x, double y) { SCNNode *n = [SCNNode node]; n.position = SCNVector3Make(x, y, 0); [s.rootNode addChildNode:n]; return n; };
+  void (^clear)(void) = ^{ for (SCNNode *n in s.rootNode.childNodes) if (n != eye && !n.camera) [n removeFromParentNode]; };
+  clear();
+  SCNNode *a = node(-2, 0), *b = node(2, 1);
+  a.light = [SCNLight light], a.light.type = SCNLightTypeOmni, a.light.attenuationEndDistance = 2;
+  b.light = [SCNLight light], b.light.type = SCNLightTypeSpot, b.light.spotOuterAngle = 90, b.light.attenuationEndDistance = 2, b.eulerAngles = SCNVector3Make(M_PI_2 * -1, 0, 0);  // down
+  name = @"lights", shows(SCNDebugOptionShowLightInfluences, @[@[@-2, @0], @[@2, @1], @[@2, @.3]], @[@[@-4, @0], @[@3, @0]]);
+  name = @"extents", shows(SCNDebugOptionShowLightExtents, @[@[@-4, @0], @[@-2, @2], @[@3, @0], @[@1, @0], @[@3.5, @-1]], @[@[@-3, @.7], @[@4.5, @0]]);
+  clear();
+  a = node(0, 0), a.camera = [SCNCamera camera], a.eulerAngles = SCNVector3Make(0, M_PI_2, 0), a.camera.zNear = 1, a.camera.zFar = 4, a.camera.fieldOfView = 90;
+  name = @"cameras", shows(SCNDebugOptionShowCameras, @[@[@-1, @.5], @[@-3, @3], @[@-4, @0]], @[@[@-2, @0], @[@2, @0]]);
+  [a removeFromParentNode], clear();
+  // each shape of a body
+  NSArray<SCNGeometry *> *all = @[[SCNSphere sphereWithRadius:1], [SCNCapsule capsuleWithCapRadius:.5 height:3], [SCNCone coneWithTopRadius:0 bottomRadius:1 height:2], [SCNPyramid pyramidWithWidth:2 height:2 length:2]];
+  for (int i = 0; i < 4; i++) {
+    SCNNode *n = node(i * 2.5 - 3.75, 0);
+    n.physicsBody = [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeStatic shape:[SCNPhysicsShape shapeWithGeometry:all[i] options:nil]];
+  }
+  a = node(0, -3), a.physicsBody = [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeStatic shape:[SCNPhysicsShape shapeWithGeometry:[SCNBox boxWithWidth:2 height:1 length:1 chamferRadius:0] options:@{SCNPhysicsShapeTypeKey : SCNPhysicsShapeTypeConcavePolyhedron}]];
+  name = @"bodies", shows(SCNDebugOptionShowPhysicsShapes, @[@[@-4.75, @0], @[@-3.75, @1], @[@-1.75, @0], @[@-1.25, @1.5], @[@.75, @0], @[@.25, @-1], @[@3.25, @0], @[@4.75, @0], @[@-1, @-3], @[@0, @-2.5]], @[@[@-4.5, @1], @[@2.5, @.6], @[@4.6, @.8]]);
+  clear();
+  a = node(-2, 0), a.physicsField = [SCNPhysicsField linearGravityField], a.physicsField.halfExtent = SCNVector3Make(1, 2, 1);
+  b = node(2, 0), b.physicsField = [SCNPhysicsField vortexField], b.physicsField.halfExtent = SCNVector3Make(1, 2, 1), b.physicsField.usesEllipsoidalExtent = YES;
+  node(0, -4).physicsField = [SCNPhysicsField dragField];
+  name = @"fields", shows(SCNDebugOptionShowPhysicsFields, @[@[@-3, @1], @[@-2, @2], @[@2, @2], @[@1, @0], @[@0, @-4]], @[@[@1, @1.9], @[@-3, @2.5]]);
+  clear();
+  a = node(-2, 0), b = node(2, 2);
+  a.constraints = @[[SCNLookAtConstraint lookAtConstraintWithTarget:b]];
+  name = @"constraints", shows(SCNDebugOptionShowConstraints, @[@[@0, @1], @[@2, @2.2]], @[@[@0, @0]]);
+  clear();
+  SCNNode *root = node(-3, -1), *middle = [SCNNode node], *end = [SCNNode node], *skin = node(0, 0);
+  middle.position = SCNVector3Make(3, 0, 0), end.position = SCNVector3Make(0, 3, 0), [root addChildNode:middle], [middle addChildNode:end];
+  float ones[] = {1, 1, 1}, none[] = {0, 0, 0};
+  SCNGeometry *g = [SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:(SCNVector3[3]){{0, 0, 0}, {0, 0, 0}, {0, 0, 0}} count:3]] elements:nil];
+  SCNGeometrySource *(^of)(float *, NSString *) = ^(float *v, NSString *semantic) { return [SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:v length:12] semantic:semantic vectorCount:3 floatComponents:YES componentsPerVector:1 bytesPerComponent:4 dataOffset:0 dataStride:4]; };
+  NSValue *same = [NSValue valueWithSCNMatrix4:SCNMatrix4Identity];
+  skin.skinner = [SCNSkinner skinnerWithBaseGeometry:g bones:@[root, middle, end] boneInverseBindTransforms:@[same, same, same] boneWeights:of(ones, SCNGeometrySourceSemanticBoneWeights) boneIndices:of(none, SCNGeometrySourceSemanticBoneIndices)];
+  name = @"skeleton", shows(SCNDebugOptionShowSkeletons, @[@[@-1.5, @-1], @[@0, @1]], @[@[@-1.5, @.5]]);
+  clear();
+  // of a square, whose crease is its upper side
+  g = [SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:(SCNVector3[4]){{-2, -2, 0}, {2, -2, 0}, {2, 2, 0}, {-2, 2, 0}} count:4]]
+                              elements:@[[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:(uint8_t[]){0, 2, 1, 0, 3, 2} length:6] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:2 bytesPerIndex:1]]];  // seen from behind
+  g.edgeCreasesElement = [SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:(uint8_t[]){2, 3} length:2] primitiveType:SCNGeometryPrimitiveTypeLine primitiveCount:1 bytesPerIndex:1];
+  node(0, 0).geometry = g;
+  name = @"creases", shows(SCNDebugOptionShowCreases, @[@[@0, @2]], @[@[@0, @-2], @[@0, @0]]);
+}
+void screen(void) { filters(), mirrors(), neighbors(), outlines(); }

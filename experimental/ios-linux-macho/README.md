@@ -588,8 +588,8 @@ The Objective-C checks need no Swift libraries.
   animations, constraints, hit tests, films as contents, transitions and the camera controller; cameras with focus, motion blur and ambient occlusion (`Effects.c`). `Bodies.c`
   moves bodies with contacts, joints, fields and vehicles. `SCNProgram`, shader modifiers and `SCNTechnique` run functions in Metal's language; in GLSL they are a gap.
   It reads `.dae`, `.obj` with `.mtl`, `.usda`, `.usdc`, `.usdz` by the public specification (`Stage.c`: the layers, `SCNStage.m`: the scene; not curves, blend shapes and MaterialX),
-  and `.scn` files that it wrote itself; those of Xcode (no public description) and `.abc` end in the documented error. Not there, each with a gap: reflections in the
-  picture of what is on the screen, filters of nodes, drawing into OpenGL ES. CheckSceneKit covers it.
+  and `.scn` files that it wrote itself; those of Xcode (no public description) and `.abc` end in the documented error. Core Image's filters of
+  nodes, reflections of what is on the screen and all options for debugging (`SCNDebug.m`) are drawn. Not there, with a gap: drawing into OpenGL ES. CheckSceneKit covers it.
 - **ModelIO** (`frameworks/System/ModelIO`) reads and writes `.obj` with `.mtl`, `.stl` and `.ply`, reads the `.usd` files that SceneKit reads, and makes meshes: boxes,
   ellipsoids, cylinders, capsules, cones, planes, icosahedra, finer surfaces. Meshes change their layout, get normals, tangents and unwrapped texture coordinates;
   light and ambient occlusion are baked into points and textures. Also transforms over time, skeletons, materials with their graphs, textures (pictures, checkers, skies, noise, normal maps),

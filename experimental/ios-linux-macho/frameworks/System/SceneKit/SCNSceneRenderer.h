@@ -18,7 +18,6 @@ id<MTLDevice> ApxSceneDevice(void);
   - (SCNDebugOptions)debugOptions { return _r->_debug; } \
   - (void)setDebugOptions:(SCNDebugOptions)o { \
     ApxSCNChanged(), _r->_debug = o; \
-    if (o & ~(NSUInteger)(SCNDebugOptionShowBoundingBoxes | SCNDebugOptionShowWireframe | SCNDebugOptionRenderAsWireframe)) apx_gap("SceneKit: of the options for debugging only bounding boxes and wireframes are drawn"); \
   } \
   - (SCNRenderingAPI)renderingAPI { return SCNRenderingAPIMetal; } \
   - (NSTimeInterval)sceneTime { return _r->_sceneTime; } \

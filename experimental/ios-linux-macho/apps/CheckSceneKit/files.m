@@ -156,6 +156,25 @@ static void moving(void) {  // materials, lights, cameras and weights that move,
   NEAR(alpha, .5, .05);
   CHECK(red > .1 && fabs(red - green) < .05 && blue > .1);
   DOT(at(1.999), 100, 100, UIColor.clearColor);
+  // Damaged files are read or refused, but do no harm: a few characters of each are others.
+  NSArray<NSString *> *words = @[@"-1", @"9", @"99999999", @"0", @"'", @"<", @"nan", @"/", @"(", @".", @" ", @"BEZIER", @"#fy", @"#g"];
+  uint32_t seed = 7;
+  int read = 0;
+  for (int i = 0; i < 300; i++) @autoreleasepool {
+    NSMutableString *bad = [all mutableCopy];
+    for (int k = 0; k <= i % 4; k++) {
+      seed = seed * 1103515245 + 12345;
+      NSUInteger where = (seed >> 8) % (bad.length - 8);
+      while (where < bad.length - 8 && !strchr("0123456789", [bad characterAtIndex:where]) && i % 3) where++;
+      seed = seed * 1103515245 + 12345;
+      [bad replaceCharactersInRange:NSMakeRange(where, 1) withString:words[(seed >> 8) % words.count]];
+    }
+    SCNScene *t = [[SCNSceneSource sceneSourceWithData:[bad dataUsingEncoding:NSUTF8StringEncoding] options:nil] sceneWithOptions:nil error:&e];
+    read += t != nil;
+    r.scene = t, r.pointOfView = nil;
+    if (t && i % 10 == 0) [r snapshotAtTime:1 withSize:CGSizeMake(20, 20) antialiasingMode:SCNAntialiasingModeNone];
+  }
+  CHECK(read > 50 && read < 300);
 }
 static void archives(void) {
   SCNNode *eye;
