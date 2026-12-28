@@ -33,6 +33,9 @@ static NSFileAccessIntent *intent(NSURL *url, BOOL writes, NSUInteger options) {
 @implementation APXFileAccess
 @end
 
+// Set by FileProvider: a file of a provider is brought before it is read, and looked at when it was written.
+NSError *(*ApxFileAccess)(NSURL *url, NSString *purpose, BOOL after);
+
 static NSCondition *turn;  // guards these, and tells of every change
 static NSMutableArray<APXFileAccess *> *active;
 static NSMutableArray<id<NSFilePresenter>> *presenters;
@@ -171,6 +174,13 @@ static void ask(id<NSFilePresenter> p, void (^what)(dispatch_block_t done)) {
   return NO;
 }
 - (void)_apxAccess:(NSArray<NSFileAccessIntent *> *)intents by:(void(NS_NOESCAPE ^)(NSError *))accessor {
+  for (NSFileAccessIntent *i in intents) {
+    NSUInteger without = i->_writes ? NSFileCoordinatorWritingForDeleting | NSFileCoordinatorWritingForMoving | NSFileCoordinatorWritingForReplacing
+                                    : NSFileCoordinatorReadingImmediatelyAvailableMetadataOnly;
+    if (!ApxFileAccess || i->_options & without) continue;
+    NSError *missing = ApxFileAccess(i.URL, self.purposeIdentifier, NO);
+    if (missing) return accessor(missing);
+  }
   APXFileAccess *a = [[APXFileAccess alloc] init];
   a->_intents = intents;
   a->_purpose = self.purposeIdentifier;
@@ -205,6 +215,7 @@ static void ask(id<NSFilePresenter> p, void (^what)(dispatch_block_t done)) {
     [turn unlock];
   }
   if (error) return;
+  for (NSFileAccessIntent *i in intents) if (ApxFileAccess && i->_writes) ApxFileAccess(i.URL, self.purposeIdentifier, YES);
   for (NSFileAccessIntent *i in intents) {
     if (!i->_writes || i->_options & (NSFileCoordinatorWritingForDeleting | NSFileCoordinatorWritingForMoving)) continue;
     for (id<NSFilePresenter> p in [self _apxOthersOf:i.URL])

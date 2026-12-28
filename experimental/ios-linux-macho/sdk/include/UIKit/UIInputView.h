@@ -3,6 +3,7 @@
 #import <UIKit/UIView.h>
 #import <UIKit/UIViewController.h>
 NS_ASSUME_NONNULL_BEGIN
+@class UILexicon;
 typedef NS_ENUM(NSInteger, UIInputViewStyle) {
   UIInputViewStyleDefault,
   UIInputViewStyleKeyboard,  // the background of the keyboard
@@ -21,6 +22,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, readonly) BOOL hasFullAccess;
 @property (nonatomic, readonly) BOOL needsInputModeSwitchKey;
 - (void)dismissKeyboard;
+- (void)requestSupplementaryLexiconWithCompletion:(void (^)(UILexicon *lexicon))completionHandler NS_SWIFT_NAME(requestSupplementaryLexicon(completion:));
 @end
 NS_ASSUME_NONNULL_END
 #endif

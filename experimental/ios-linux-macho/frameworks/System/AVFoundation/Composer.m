@@ -164,6 +164,7 @@ static const int32_t FINEST = 705600000;  // the usual timescales of films and r
 }
 - (CMFormatDescriptionRef)formatOf:(uint32_t)number { return [_files[_which[number]] formatOf:number]; }
 - (BOOL)hides:(uint32_t)number { return _hidden[number]; }
+- (uint32_t)partOf:(uint32_t)number { return _which[number]; }
 @end
 
 // ---- Sound ----
@@ -417,7 +418,7 @@ static cairo_surface_t *plane(CGSize size) {
 }
 CGSize ApxRenderedSize(AVVideoComposition *c, AVAsset *asset) {
   CGSize s = c.renderSize;
-  if (!(s.width >= 1 && s.height >= 1)) s = asset._apxComposed ? ((AVComposition *)asset).naturalSize : asset._apxPictureSize;
+  if (!(s.width >= 1 && s.height >= 1)) s = asset._apxNatural;
   double k = c.renderScale > 0 ? c.renderScale : 1;
   return CGSizeMake(MIN(16384, MAX(1, round(s.width * k))), MIN(16384, MAX(1, round(s.height * k))));
 }
@@ -470,6 +471,7 @@ CGSize ApxRenderedSize(AVVideoComposition *c, AVAsset *asset) {
 - (ApxFilmPicture *)pictureOf:(CMPersistentTrackID)number at:(double)t {  // nil: nothing, or _error
   double from, until;
   ApxTrackFilm *f = _films[@(number)];
+  if (!f) return nil;  // an instruction may name a track that there is not
   ApxFilmPicture *p = [f pictureAt:t from:&from until:&until];
   if (f->_error) {
     _error = f->_error;

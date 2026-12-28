@@ -221,7 +221,8 @@ static void register_image(ApxImage *img) {
         next = (uint32_t)(which < ncommon ? get(&t, common + which * 4, 4) : get(&t, encodings + (which - ncommon) * 4, 4));
       }
       put_function(&t, enc, from, start);
-      enc = next;
+      // The linker lists a symbol without code at the address of the function after it, before or behind that one's own entry: the entry that says something counts.
+      if (start != from || next) enc = next;
     }
   }
   if (t.bad) {

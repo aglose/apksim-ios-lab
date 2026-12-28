@@ -411,4 +411,19 @@ static NSError *refusal(ApxBTAttribute *a, BOOL allowed, CBATTError otherwise) {
       [d peripheral:self didOpenL2CAPChannel:nil error:ApxBTError(CBErrorDomain, CBErrorOperationNotSupported)];
   }];
 }
+// As on every device whose radio cannot do it: supportsFeatures: says so, and a session ends at once.
+- (void)startChannelSoundingSession:(CBChannelSoundingSessionConfiguration *)configuration {
+  [self _apxDo:"startChannelSoundingSession" on:nil work:^(id<CBPeripheralDelegate> d, ApxBTAttribute *none) {
+    if ([d respondsToSelector:@selector(peripheral:didCompleteChannelSoundingSession:)]) [d peripheral:self didCompleteChannelSoundingSession:ApxBTError(CBErrorDomain, CBErrorChannelSoundingConfigurationFailed)];
+  }];
+}
+- (void)cancelChannelSoundingSession {}  // there is never one
+@end
+@implementation CBChannelSoundingSessionConfiguration
+- (instancetype)initWithRole:(CBChannelSoundingSessionConfigurationRole)role {
+  if ((self = [super init])) _role = role;
+  return self;
+}
+@end
+@implementation CBChannelSoundingProcedureResults
 @end

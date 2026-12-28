@@ -41,6 +41,11 @@ NSString *const kEAGLColorFormatRGBA8 = @"EAGLColorFormatRGBA8", *const kEAGLCol
   @synchronized(self) { all = [_gone copy], [_gone removeAllIndexes], _some = false; }
   [all enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) { glDeleteTextures(1, (GLuint[]){(GLuint)i}); }];
 }
+- (EAGLContext *)_apxAnother {
+  EAGLContext *one;
+  @synchronized(self) { one = _members.allObjects.firstObject; }
+  return one ? [[EAGLContext alloc] initWithAPI:one.API sharegroup:self] : nil;
+}
 @end
 
 static pthread_key_t current;  // retains the context; a thread that ends lets go of it

@@ -222,7 +222,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   NSCondition *_cond;       // guards what follows, and wakes the worker when an answer, a resume or a cancel arrives
   volatile int _cancelled;  // read by the transfer as it runs
   int _suspends;
-  BOOL _started, _running, _done;
+  BOOL _started, _running, _done, _committed;
   NSURLSessionTaskState _state;
   NSURLRequest *_original, *_current;
   NSURLResponse *_response;
@@ -400,7 +400,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 - (void)cancel {
   if (_engine) return [_engine cancel];
   [_cond lock];
-  BOOL first = !_cancelled && !_done, waiting = !_running;
+  BOOL first = !_cancelled && !_done && !_committed, waiting = !_running;
   if (first) _cancelled = 1;
   [_cond broadcast];
   [_cond unlock];
@@ -718,6 +718,20 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 }
 
 // ---- Loading ----
+- (BOOL)_apxBegins {
+  [_cond lock];
+  BOOL done = _done;
+  _running = YES;
+  [_cond unlock];
+  if (done) [_session _apxConnectionFreed:self];
+  return !done;
+}
+- (BOOL)_apxCommits {
+  [_cond lock];
+  _committed = !_cancelled;
+  [_cond unlock];
+  return _committed;
+}
 - (void)_apxRun {
   [_cond lock];
   BOOL done = _done;

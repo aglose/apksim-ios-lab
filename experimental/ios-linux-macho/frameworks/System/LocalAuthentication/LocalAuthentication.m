@@ -21,6 +21,7 @@ static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static BOOL gEnrolled = YES, gAuto;
 static ApxBiometricsResult gNext;  // an answer that came before its prompt
 static NSMutableArray<ApxPrompt *> *gWaiting;
+static void (^gChanged)(BOOL enrolled);
 
 static void answer(NSArray<ApxPrompt *> *prompts, ApxBiometricsResult result) {
   for (ApxPrompt *p in prompts) p->_reply(result);
@@ -32,6 +33,7 @@ static void applyParameter(void) {
   ApxBiometricsResult result = ApxBiometricsUnenrolled;
   BOOL answers = YES;
   os_unfair_lock_lock(&gLock);
+  BOOL was = gEnrolled;
   if ([v hasPrefix:@"unenroll"]) {
     gEnrolled = gAuto = NO;
   } else if ([v hasPrefix:@"enroll"]) {
@@ -60,8 +62,11 @@ static void applyParameter(void) {
       gNext = gAuto ? 0 : result;
     }
   }
+  BOOL now = gEnrolled;
+  void (^changed)(BOOL) = gChanged;
   os_unfair_lock_unlock(&gLock);
   answer(prompts, result);
+  if (now != was && changed) changed(now);
 }
 static void start(void) {
   static dispatch_once_t once;
@@ -76,6 +81,12 @@ BOOL ApxBiometricsEnrolled(void) {
   BOOL e = gEnrolled;
   os_unfair_lock_unlock(&gLock);
   return e;
+}
+void ApxBiometricsObserve(void (^changed)(BOOL)) {
+  start();
+  os_unfair_lock_lock(&gLock);
+  gChanged = [changed copy];
+  os_unfair_lock_unlock(&gLock);
 }
 void ApxBiometricsPrompt(id owner, BOOL passcode, void (^reply)(ApxBiometricsResult)) {
   start();

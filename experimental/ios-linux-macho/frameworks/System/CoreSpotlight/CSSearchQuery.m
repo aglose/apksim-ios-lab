@@ -259,6 +259,7 @@ NSString *const CSSearchQueryErrorDomain = @"CSSearchQueryErrorDomain";
 }
 @end
 @implementation CSSearchQuery {
+ @package
   NSString *_query;
   CSSearchQueryContext *_context;
   _Atomic BOOL _started, _stopped;
@@ -310,6 +311,183 @@ NSString *const CSSearchQueryErrorDomain = @"CSSearchQueryErrorDomain";
         }
       }
     give();
+    if (!self.completionHandler) return;
+    NSInteger code = !fine ? CSSearchQueryErrorCodeInvalidQuery : self->_stopped ? CSSearchQueryErrorCodeCancelled : 0;
+    self.completionHandler(code ? [NSError errorWithDomain:CSSearchQueryErrorDomain code:code userInfo:nil] : nil);
+  });
+}
+@end
+
+// ---- What a person types ----
+NSString *const CSSuggestionHighlightAttributeName = @"CSSuggestionHighlightAttributeName";
+@implementation CSLocalizedString {
+  NSString *_shown;
+}
+- (instancetype)initWithLocalizedStrings:(NSDictionary *)strings {
+  if ((self = [super init])) {
+    NSArray *names = [strings.allKeys sortedArrayUsingSelector:@selector(compare:)];
+    NSString *best = [NSBundle preferredLocalizationsFromArray:names forPreferences:NSLocale.preferredLanguages].firstObject;
+    id text = strings[best ?: @""] ?: strings[@"en"] ?: strings[names.firstObject ?: @""];
+    _shown = [text isKindOfClass:NSString.class] ? [text copy] : @"";
+  }
+  return self;
+}
+- (NSString *)localizedString { return _shown; }
+- (NSUInteger)length { return _shown.length; }
+- (unichar)characterAtIndex:(NSUInteger)i { return [_shown characterAtIndex:i]; }
+@end
+
+@implementation CSSuggestion {
+ @package
+  NSString *_text;
+  NSRange _typed;
+  double _rank;
+  CSSuggestionKind _kind;
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super init])) {
+    _text = [c decodeObjectOfClass:NSString.class forKey:@"apxText"] ?: @"";
+    _kind = [c decodeIntegerForKey:@"apxKind"], _rank = [c decodeDoubleForKey:@"apxRank"];
+    _typed = NSMakeRange(0, MIN((NSUInteger)MAX(0, [c decodeIntegerForKey:@"apxTyped"]), _text.length));
+  }
+  return self;
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeObject:_text forKey:@"apxText"], [c encodeInteger:_kind forKey:@"apxKind"], [c encodeDouble:_rank forKey:@"apxRank"];
+  [c encodeInteger:(NSInteger)_typed.length forKey:@"apxTyped"];
+}
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (CSSuggestionKind)suggestionKind { return _kind; }
+- (NSAttributedString *)localizedAttributedSuggestion {
+  NSMutableAttributedString *s = [[NSMutableAttributedString alloc] initWithString:_text];
+  if (_typed.length) [s addAttribute:CSSuggestionHighlightAttributeName value:@YES range:_typed];
+  return s;
+}
+- (NSComparisonResult)compare:(CSSuggestion *)o { return o ? [_text localizedStandardCompare:o->_text] : NSOrderedDescending; }
+- (NSComparisonResult)compareByRank:(CSSuggestion *)o { return !o || _rank > o->_rank ? NSOrderedAscending : _rank < o->_rank ? NSOrderedDescending : [self compare:o]; }
+@end
+
+@implementation CSUserQueryContext {
+ @package
+  CSSuggestion *_suggestion;
+}
+- (instancetype)init {
+  if ((self = [super init])) _maxResultCount = 100, _maxSuggestionCount = 5, _maxRankedResultCount = 100;  // UNDOCUMENTED
+  return self;
+}
++ (CSUserQueryContext *)userQueryContext { return [self new]; }
++ (CSUserQueryContext *)userQueryContextWithCurrentSuggestion:(CSSuggestion *)s {
+  CSUserQueryContext *c = [self new];
+  c->_suggestion = s;
+  return c;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  CSUserQueryContext *c = [CSUserQueryContext new];
+  c.fetchAttributes = self.fetchAttributes, c.filterQueries = self.filterQueries, c.keyboardLanguage = self.keyboardLanguage, c.sourceOptions = self.sourceOptions;
+  c->_suggestion = _suggestion, c.enableRankedResults = _enableRankedResults, c.disableSemanticSearch = _disableSemanticSearch;
+  c.maxResultCount = _maxResultCount, c.maxSuggestionCount = _maxSuggestionCount, c.maxRankedResultCount = _maxRankedResultCount;
+  return c;
+}
+@end
+
+@implementation CSUserQuery {
+  NSArray<NSString *> *_words;
+  _Atomic NSInteger _suggested;
+}
+static NSArray<NSString *> *words_of(NSString *s, NSUInteger most) {
+  NSMutableArray *all = [NSMutableArray array];
+  for (NSString *w in [s componentsSeparatedByCharactersInSet:NSCharacterSet.alphanumericCharacterSet.invertedSet])
+    if (w.length && all.count < most) [all addObject:w];
+  return all;
+}
+- (instancetype)initWithUserQueryString:(NSString *)text userQueryContext:(CSUserQueryContext *)context {
+  if ((self = [super initWithQueryString:@"" queryContext:context ?: CSUserQueryContext.userQueryContext]))
+    _words = words_of(text.length ? text : context && context->_suggestion ? context->_suggestion->_text : nil, 32);
+  return self;
+}
++ (void)prepare {}  // nothing takes long enough to be prepared
++ (void)prepareProtectionClasses:(NSArray<NSFileProtectionType> *)classes {}
+- (NSInteger)foundSuggestionCount { return _suggested; }
+// UNDOCUMENTED: what engagement changes. Here the order of the results depends on the words alone.
+- (void)userEngagedWithItem:(CSSearchableItem *)item visibleItems:(NSArray<CSSearchableItem *> *)items userInteractionType:(CSUserInteraction)kind {}
+- (void)userEngagedWithSuggestion:(CSSuggestion *)s visibleSuggestions:(NSArray<CSSuggestion *> *)all userInteractionType:(CSUserInteraction)kind {}
+// How well the item fits, 0: not at all. UNDOCUMENTED: which attributes count, and how much.
+- (double)_apxFits:(NSDictionary *)attributes known:(NSMutableDictionary<NSString *, NSNumber *> *)known {
+  static NSArray *names;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ names = @[ @"title", @"displayName", @"keywords", @"alternateNames", @"subject", @"contentDescription", @"textContent" ]; });
+  double best[32] = {0};
+  NSString *last = _words.lastObject;
+  for (NSUInteger n = 0; n < names.count; n++) {
+    id value = attributes[names[n]];
+    double worth = names.count - n;
+    for (NSString *text in [value isKindOfClass:NSArray.class] ? value : value ? @[ value ] : @[]) {
+      if (![text isKindOfClass:NSString.class]) continue;
+      for (NSString *w in words_of(text, 20000))
+        for (NSUInteger i = 0; i < _words.count; i++) {
+          BOOL whole = [w compare:_words[i] options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch] == NSOrderedSame;
+          if (!whole && [w rangeOfString:_words[i] options:NSAnchoredSearch | NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location == NSNotFound) continue;
+          best[i] = MAX(best[i], worth + (whole ? 0.5 : 0));
+          if (!whole && _words[i] == last && known.count < 1000) known[w.lowercaseString] = @(known[w.lowercaseString].doubleValue + worth);
+        }
+    }
+  }
+  double all = 0;
+  for (NSUInteger i = 0; i < _words.count; i++) {
+    if (!best[i]) return 0;
+    all += best[i];
+  }
+  return all;
+}
+- (void)start {
+  if (atomic_exchange(&_started, YES)) return;
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    CSUserQueryContext *c = (CSUserQueryContext *)self->_context;
+    NSMutableArray<Test> *tests = [NSMutableArray array];
+    BOOL fine = YES;
+    for (NSString *one in c.filterQueries) {
+      Test t = ApxSearchTest(one);
+      if (t) [tests addObject:t]; else fine = NO;
+    }
+    NSMutableArray<NSArray *> *found = [NSMutableArray array];  // how well, and the record
+    NSMutableDictionary<NSString *, NSNumber *> *known = [NSMutableDictionary dictionary];
+    if (fine && self->_words.count)
+      for (NSDictionary *r in ApxIndexed()) {
+        if (self->_stopped) break;
+        @autoreleasepool {
+          BOOL all = YES;
+          for (Test t in tests) all = all && t(r[@"attributes"]);
+          double fits = all ? [self _apxFits:r[@"attributes"] known:known] : 0;
+          if (fits > 0) [found addObject:@[ @(fits), r ]];
+        }
+      }
+    if (c.enableRankedResults) [found sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSArray *a, NSArray *b) { return [b[0] compare:a[0]]; }];
+    NSInteger most = MAX(0, c.enableRankedResults ? MIN(c.maxResultCount, c.maxRankedResultCount) : c.maxResultCount);
+    if ((NSInteger)found.count > most) [found removeObjectsInRange:NSMakeRange((NSUInteger)most, found.count - (NSUInteger)most)];
+    NSSet *names = [NSSet setWithArray:c.fetchAttributes];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSArray *one in found) [items addObject:ApxIndexedItem(one[1], names)];
+    if (items.count && !self->_stopped) {
+      self->_found = items.count;
+      if (self.foundItemsHandler) self.foundItemsHandler(items);
+    }
+    NSMutableArray<CSSuggestion *> *suggestions = [NSMutableArray array];
+    NSString *before = [[self->_words subarrayWithRange:NSMakeRange(0, self->_words.count - (self->_words.count > 0))] componentsJoinedByString:@" "];
+    for (NSString *w in known) {
+      CSSuggestion *s = [CSSuggestion new];
+      s->_text = before.length ? [NSString stringWithFormat:@"%@ %@", before, w] : w;
+      s->_typed = NSMakeRange(0, MIN(s->_text.length, (before.length ? before.length + 1 : 0) + self->_words.lastObject.length));
+      s->_rank = known[w].doubleValue, s->_kind = CSSuggestionKindDefault;
+      [suggestions addObject:s];
+    }
+    [suggestions sortUsingSelector:@selector(compareByRank:)];
+    NSUInteger room = (NSUInteger)MAX(0, c.maxSuggestionCount);
+    if (suggestions.count > room) [suggestions removeObjectsInRange:NSMakeRange(room, suggestions.count - room)];
+    if (suggestions.count && !self->_stopped) {
+      self->_suggested = (NSInteger)suggestions.count;
+      if (self.foundSuggestionsHandler) self.foundSuggestionsHandler(suggestions);
+    }
     if (!self.completionHandler) return;
     NSInteger code = !fine ? CSSearchQueryErrorCodeInvalidQuery : self->_stopped ? CSSearchQueryErrorCodeCancelled : 0;
     self.completionHandler(code ? [NSError errorWithDomain:CSSearchQueryErrorDomain code:code userInfo:nil] : nil);

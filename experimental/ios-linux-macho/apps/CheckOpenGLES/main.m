@@ -7,6 +7,7 @@
 #import <UIKit/UIKit.h>
 
 static int failed;
+int check_kit_alone(void), check_kit(int version);  // kit.m
 #define CHECK(ok, ...) do { if (!(ok)) { failed++; NSLog(@"FAILED line %d: %s %@", __LINE__, #ok, [NSString stringWithFormat:@"" __VA_ARGS__]); } } while (0)
 #define FINE() do { GLenum e = glGetError(); CHECK(!e, "%x", e); } while (0)
 
@@ -453,6 +454,7 @@ static void check_group(void) {
   [root.view addSubview:says];
   glClear(GL_COLOR_BUFFER_BIT);  // without a context: nothing
   CHECK(!glGetError() && !EAGLContext.currentContext);
+  failed += check_kit_alone();
   EAGLContext *two = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2], *three = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3];
   if (!two || !three) {
     CHECK(!two && !three && ![[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES1]);
@@ -495,6 +497,8 @@ static void check_group(void) {
     ^{ [self->_scene render:0.25f]; },
     ^{ check_values([[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3]); },
     ^{ check_sharing(); check_group(); },
+    ^{ failed += check_kit(2); },
+    ^{ failed += check_kit(3); },
     ^{
       GLKView *view = [[GLKView alloc] initWithFrame:CGRectZero context:[[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2]];
       view.delegate = self->_late = [Late new];

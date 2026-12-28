@@ -28,9 +28,6 @@ typedef void (^HKObserverQueryCompletionHandler)(void);
 - (HKAuthorizationStatus)authorizationStatusForType:(HKObjectType *)type;
 + (BOOL)isHealthDataAvailable;
 - (BOOL)supportsHealthRecords;
-- (void)requestPerObjectReadAuthorizationForType:(HKObjectType *)objectType
-    predicate:(nullable NSPredicate *)predicate
-    completion:(void (^)(BOOL success, NSError *_Nullable error))completion NS_SWIFT_ASYNC_THROWS_ON_FALSE(1);
 - (void)handleAuthorizationForExtensionWithCompletion:(void (^)(BOOL success, NSError *_Nullable error))completion
     NS_SWIFT_ASYNC_THROWS_ON_FALSE(1);
 @property (nonatomic, weak, nullable) UIViewController *authorizationViewControllerPresenter;
@@ -88,6 +85,9 @@ typedef void (^HKObserverQueryCompletionHandler)(void);
 @end
 
 @interface HKHealthStore (HKAuthorization)
+- (void)requestPerObjectReadAuthorizationForType:(HKObjectType *)objectType
+    predicate:(nullable NSPredicate *)predicate
+    completion:(void (^)(BOOL success, NSError *_Nullable error))completion NS_SWIFT_ASYNC_THROWS_ON_FALSE(1);
 - (void)getRequestStatusForAuthorizationToShareTypes:(NSSet<HKSampleType *> *)typesToShare
     readTypes:(NSSet<HKObjectType *> *)typesToRead
     completion:(void (^)(HKAuthorizationRequestStatus requestStatus, NSError *_Nullable error))completion
@@ -863,5 +863,178 @@ typedef void (^HKObserverQueryCompletionHandler)(void);
 
 @interface HKStateOfMindType : HKSampleType
 @end
+// ---- Clinical records ----
+typedef NSString *HKFHIRRelease NS_TYPED_ENUM;
+FOUNDATION_EXPORT HKFHIRRelease const HKFHIRReleaseDSTU2, HKFHIRReleaseR4, HKFHIRReleaseUnknown;
+typedef NSString *HKFHIRResourceType NS_TYPED_ENUM;
+FOUNDATION_EXPORT HKFHIRResourceType const HKFHIRResourceTypeAllergyIntolerance, HKFHIRResourceTypeCondition,
+    HKFHIRResourceTypeDiagnosticReport, HKFHIRResourceTypeDocumentReference, HKFHIRResourceTypeImmunization,
+    HKFHIRResourceTypeMedicationOrder, HKFHIRResourceTypeMedicationDispense, HKFHIRResourceTypeMedicationStatement,
+    HKFHIRResourceTypeMedicationRequest, HKFHIRResourceTypeObservation, HKFHIRResourceTypeProcedure,
+    HKFHIRResourceTypeCoverage;
+@interface HKFHIRVersion : NSObject <NSCopying, NSSecureCoding>
++ (nullable instancetype)versionFromVersionString:(NSString *)versionString error:(NSError **)errorOut;
++ (instancetype)primaryDSTU2Version;
++ (instancetype)primaryR4Version;
+@property (nonatomic, readonly) NSInteger majorVersion, minorVersion, patchVersion;
+@property (nonatomic, readonly, copy) NSString *stringRepresentation;
+@property (nonatomic, readonly, strong) HKFHIRRelease FHIRRelease;
+@end
+@interface HKFHIRResource : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, copy) HKFHIRVersion *FHIRVersion;
+@property (readonly, copy) HKFHIRResourceType resourceType;
+@property (readonly, copy) NSString *identifier;
+@property (readonly, copy) NSData *data;
+@property (readonly, copy, nullable) NSURL *sourceURL;
+@end
+@interface HKClinicalRecord : HKSample
+@property (readonly, copy) HKClinicalType *clinicalType;
+@property (readonly, copy) NSString *displayName;
+@property (readonly, copy, nullable) HKFHIRResource *FHIRResource;
+@end
+typedef NSString *HKVerifiableClinicalRecordSourceType NS_TYPED_ENUM;
+FOUNDATION_EXPORT HKVerifiableClinicalRecordSourceType const HKVerifiableClinicalRecordSourceTypeSMARTHealthCard,
+    HKVerifiableClinicalRecordSourceTypeEUDigitalCOVIDCertificate;
+typedef NSString *HKVerifiableClinicalRecordCredentialType NS_TYPED_ENUM;
+FOUNDATION_EXPORT HKVerifiableClinicalRecordCredentialType const HKVerifiableClinicalRecordCredentialTypeCOVID19,
+    HKVerifiableClinicalRecordCredentialTypeImmunization, HKVerifiableClinicalRecordCredentialTypeLaboratory,
+    HKVerifiableClinicalRecordCredentialTypeRecovery;
+@interface HKVerifiableClinicalRecordSubject : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, copy) NSString *fullName;
+@property (readonly, copy, nullable) NSDateComponents *dateOfBirthComponents;
+@end
+@interface HKVerifiableClinicalRecord : HKSample
+@property (readonly, copy) NSArray<NSString *> *recordTypes, *itemNames;
+@property (readonly, copy) NSString *issuerIdentifier;
+@property (readonly, copy) HKVerifiableClinicalRecordSubject *subject;
+@property (readonly, copy) NSDate *issuedDate, *relevantDate;
+@property (readonly, copy, nullable) NSDate *expirationDate;
+@property (readonly, copy, nullable) HKVerifiableClinicalRecordSourceType sourceType;
+@property (readonly, copy) NSData *dataRepresentation, *JWSRepresentation;
+@end
+@interface HKVerifiableClinicalRecordQuery : HKQuery
+@property (readonly, copy) NSArray<NSString *> *recordTypes, *sourceTypes;
+- (instancetype)initWithRecordTypes:(NSArray<NSString *> *)recordTypes predicate:(nullable NSPredicate *)predicate
+    resultsHandler:(void (^)(HKVerifiableClinicalRecordQuery *query, NSArray<HKVerifiableClinicalRecord *> *_Nullable records, NSError *_Nullable error))resultsHandler;
+- (instancetype)initWithRecordTypes:(NSArray<NSString *> *)recordTypes sourceTypes:(NSArray<NSString *> *)sourceTypes predicate:(nullable NSPredicate *)predicate
+    resultsHandler:(void (^)(HKVerifiableClinicalRecordQuery *query, NSArray<HKVerifiableClinicalRecord *> *_Nullable records, NSError *_Nullable error))resultsHandler;
+@end
+
+// ---- Medication ----
+// UNDOCUMENTED: the numbers, here in the order of the names
+typedef NSString *HKHealthConceptDomain NS_TYPED_ENUM;
+FOUNDATION_EXPORT HKHealthConceptDomain const HKHealthConceptDomainMedication;
+typedef NSString *HKMedicationGeneralForm NS_TYPED_ENUM;
+FOUNDATION_EXPORT HKMedicationGeneralForm const HKMedicationGeneralFormCapsule, HKMedicationGeneralFormCream,
+    HKMedicationGeneralFormDevice, HKMedicationGeneralFormDrops, HKMedicationGeneralFormFoam, HKMedicationGeneralFormGel,
+    HKMedicationGeneralFormInhaler, HKMedicationGeneralFormInjection, HKMedicationGeneralFormLiquid,
+    HKMedicationGeneralFormLotion, HKMedicationGeneralFormOintment, HKMedicationGeneralFormPatch,
+    HKMedicationGeneralFormPowder, HKMedicationGeneralFormSpray, HKMedicationGeneralFormSuppository,
+    HKMedicationGeneralFormTablet, HKMedicationGeneralFormTopical, HKMedicationGeneralFormUnknown;
+@interface HKHealthConceptIdentifier : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly, copy) HKHealthConceptDomain domain;
+@end
+@interface HKClinicalCoding : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly, copy) NSString *system, *code;
+@property (nonatomic, readonly, copy, nullable) NSString *version;
+- (instancetype)initWithSystem:(NSString *)system version:(nullable NSString *)version code:(NSString *)code;
+@end
+@interface HKMedicationConcept : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly, copy) HKHealthConceptIdentifier *identifier;
+@property (nonatomic, readonly, copy) NSString *displayText;
+@property (nonatomic, readonly, copy) HKMedicationGeneralForm generalForm;
+@property (nonatomic, readonly, copy) NSSet<HKClinicalCoding *> *relatedCodings;
+@end
+@interface HKUserAnnotatedMedication : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly, copy, nullable) NSString *nickname;
+@property (nonatomic, readonly) BOOL isArchived, hasSchedule;
+@property (nonatomic, readonly, copy) HKMedicationConcept *medication;
+@end
+@interface HKUserAnnotatedMedicationQuery : HKQuery
+- (instancetype)initWithPredicate:(nullable NSPredicate *)predicate limit:(NSUInteger)limit
+    resultsHandler:(void (^)(HKUserAnnotatedMedicationQuery *query, HKUserAnnotatedMedication *_Nullable userAnnotatedMedication, BOOL done, NSError *_Nullable error))resultsHandler;
+@end
+typedef NS_ENUM(NSInteger, HKMedicationDoseEventLogStatus) {
+  HKMedicationDoseEventLogStatusNotInteracted = 1, HKMedicationDoseEventLogStatusNotLogged,
+  HKMedicationDoseEventLogStatusNotificationNotSent, HKMedicationDoseEventLogStatusSkipped,
+  HKMedicationDoseEventLogStatusSnoozed, HKMedicationDoseEventLogStatusTaken
+} NS_SWIFT_NAME(HKMedicationDoseEvent.LogStatus);
+typedef NS_ENUM(NSInteger, HKMedicationDoseEventScheduleType) {
+  HKMedicationDoseEventScheduleTypeAsNeeded = 1, HKMedicationDoseEventScheduleTypeSchedule
+} NS_SWIFT_NAME(HKMedicationDoseEvent.ScheduleType);
+@interface HKMedicationDoseEvent : HKSample
+@property (readonly, copy) HKMedicationDoseEventType *medicationDoseEventType;
+@property (nonatomic, readonly) HKMedicationDoseEventScheduleType scheduleType;
+@property (nonatomic, readonly, copy) HKHealthConceptIdentifier *medicationConceptIdentifier;
+@property (nonatomic, readonly, copy, nullable) NSDate *scheduledDate;
+@property (nonatomic, readonly, copy, nullable) NSNumber *scheduledDoseQuantity NS_REFINED_FOR_SWIFT, *doseQuantity NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly) HKMedicationDoseEventLogStatus logStatus;
+@property (nonatomic, readonly, copy) HKUnit *unit;
+@end
+
+// ---- Attachments ----
+@class UTType;
+@interface HKAttachment : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, copy) NSUUID *identifier;
+@property (readonly, copy) NSString *name;
+@property (readonly, copy) UTType *contentType;
+@property (readonly) NSInteger size;
+@property (readonly, copy) NSDate *creationDate;
+@property (readonly, copy, nullable) NSDictionary<NSString *, id> *metadata;
+@end
+@interface HKAttachmentStore : NSObject
+- (instancetype)initWithHealthStore:(HKHealthStore *)healthStore;
+- (void)addAttachmentToObject:(HKObject *)object name:(NSString *)name contentType:(UTType *)contentType URL:(NSURL *)URL
+    metadata:(nullable NSDictionary<NSString *, id> *)metadata
+    completion:(void (^)(HKAttachment *_Nullable attachment, NSError *_Nullable error))completion;
+- (void)removeAttachment:(HKAttachment *)attachment fromObject:(HKObject *)object
+    completion:(void (^)(BOOL success, NSError *_Nullable error))completion;
+- (void)getAttachmentsForObject:(HKObject *)object
+    completion:(void (^)(NSArray<HKAttachment *> *_Nullable attachments, NSError *_Nullable error))completion;
+- (NSProgress *)getDataForAttachment:(HKAttachment *)attachment
+    completion:(void (^)(NSData *_Nullable attachmentData, NSError *_Nullable error))completion;
+- (NSProgress *)streamDataForAttachment:(HKAttachment *)attachment
+    dataHandler:(void (^)(NSData *_Nullable dataChunk, NSError *_Nullable error, BOOL done))dataHandler;
+@end
+
+// ---- How hard a workout was ----
+typedef NS_ENUM(NSInteger, HKWorkoutEffortRelationshipQueryOptions) {
+  HKWorkoutEffortRelationshipQueryOptionsDefault = 0, HKWorkoutEffortRelationshipQueryOptionsMostRelevant = 1 << 0
+};
+@interface HKWorkoutEffortRelationship : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly, copy) HKWorkout *workout;
+@property (nonatomic, readonly, copy, nullable) HKWorkoutActivity *activity;
+@property (nonatomic, readonly, copy, nullable) NSArray<HKSample *> *samples;
+@end
+@interface HKWorkoutEffortRelationshipQuery : HKQuery
+- (instancetype)initWithPredicate:(nullable NSPredicate *)predicate anchor:(nullable HKQueryAnchor *)anchor options:(HKWorkoutEffortRelationshipQueryOptions)options
+    resultsHandler:(void (^)(HKWorkoutEffortRelationshipQuery *query, NSArray<HKWorkoutEffortRelationship *> *_Nullable relationships, HKQueryAnchor *_Nullable newAnchor, NSError *_Nullable error))resultsHandler;
+@end
+@interface HKHealthStore (HKEffort)
+- (void)relateWorkoutEffortSample:(HKSample *)sample withWorkout:(HKWorkout *)workout activity:(nullable HKWorkoutActivity *)activity
+    completion:(void (^)(BOOL success, NSError *_Nullable error))completion;
+- (void)unrelateWorkoutEffortSample:(HKSample *)sample fromWorkout:(HKWorkout *)workout activity:(nullable HKWorkoutActivity *)activity
+    completion:(void (^)(BOOL success, NSError *_Nullable error))completion;
+@end
+
+FOUNDATION_EXPORT NSString *const HKPredicateKeyPathClinicalRecordFHIRResourceType, *const HKPredicateKeyPathClinicalRecordFHIRResourceIdentifier,
+    *const HKPredicateKeyPathStatus, *const HKPredicateKeyPathScheduledDate, *const HKPredicateKeyPathMedicationConceptIdentifier,
+    *const HKPredicateKeyPathWorkoutEffortRelationship;
+@interface HKQuery (HKRecordPredicates)
++ (NSPredicate *)predicateForClinicalRecordsWithFHIRResourceType:(HKFHIRResourceType)resourceType;
++ (NSPredicate *)predicateForClinicalRecordsFromSource:(HKSource *)source FHIRResourceType:(HKFHIRResourceType)resourceType identifier:(NSString *)identifier;
++ (NSPredicate *)predicateForVerifiableClinicalRecordsWithRelevantDateWithinDateInterval:(NSDateInterval *)dateInterval;
++ (NSPredicate *)predicateForMedicationDoseEventWithStatus:(HKMedicationDoseEventLogStatus)status NS_SWIFT_NAME(predicateForMedicationDoseEvent(status:));
++ (NSPredicate *)predicateForMedicationDoseEventWithStatuses:(NSSet<NSNumber *> *)statuses NS_SWIFT_NAME(predicateForMedicationDoseEvent(statuses:));
++ (NSPredicate *)predicateForMedicationDoseEventWithScheduledDate:(NSDate *)scheduledDate NS_SWIFT_NAME(predicateForMedicationDoseEvent(scheduledDate:));
++ (NSPredicate *)predicateForMedicationDoseEventWithScheduledDates:(NSSet<NSDate *> *)scheduledDates NS_SWIFT_NAME(predicateForMedicationDoseEvent(scheduledDates:));
++ (NSPredicate *)predicateForMedicationDoseEventWithScheduledStartDate:(nullable NSDate *)startDate endDate:(nullable NSDate *)endDate NS_SWIFT_NAME(predicateForMedicationDoseEvent(scheduledStart:end:));
++ (NSPredicate *)predicateForMedicationDoseEventWithMedicationConceptIdentifier:(HKHealthConceptIdentifier *)medicationConceptIdentifier NS_SWIFT_NAME(predicateForMedicationDoseEvent(medicationConceptIdentifier:));
++ (NSPredicate *)predicateForMedicationDoseEventWithMedicationConceptIdentifiers:(NSSet<HKHealthConceptIdentifier *> *)medicationConceptIdentifiers NS_SWIFT_NAME(predicateForMedicationDoseEvent(medicationConceptIdentifiers:));
++ (NSPredicate *)predicateForUserAnnotatedMedicationsWithIsArchived:(BOOL)isArchived NS_SWIFT_NAME(predicateForUserAnnotatedMedications(isArchived:));
++ (NSPredicate *)predicateForUserAnnotatedMedicationsWithHasSchedule:(BOOL)hasSchedule NS_SWIFT_NAME(predicateForUserAnnotatedMedications(hasSchedule:));
++ (NSPredicate *)predicateForWorkoutEffortSamplesRelatedToWorkout:(HKWorkout *)workout activity:(nullable HKWorkoutActivity *)activity NS_SWIFT_NAME(predicateForWorkoutEffortSamplesRelated(workout:activity:));
+@end
 NS_ASSUME_NONNULL_END
+#import <HealthKit/HKMoreSamples.h>
 #endif

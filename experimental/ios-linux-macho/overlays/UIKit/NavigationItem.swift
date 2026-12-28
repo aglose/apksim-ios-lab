@@ -50,3 +50,26 @@ extension UIBarButtonItemGroup {
     __optionalGroup(withCustomizationIdentifier: customizationIdentifier, inDefaultCustomization: isInDefaultCustomization, representativeItem: representativeItem, items: items)
   }
 }
+
+/// How a bar gets out of the way while its content scrolls.
+public struct UIBarMinimization: Hashable, Sendable {
+  public var minimizationBehavior = UIBarMinimizationBehavior.automatic
+  public var restorationBehavior = UIBarMinimizationRestorationBehavior.automatic
+  public var safeAreaAdjustment = UIBarMinimizationSafeAreaAdjustment.automatic
+  public init() {}
+}
+extension UINavigationItem {
+  @MainActor @preconcurrency public var navigationBarMinimization: UIBarMinimization {
+    get {
+      let from = __navigationBarMinimization
+      var m = UIBarMinimization()
+      (m.minimizationBehavior, m.restorationBehavior, m.safeAreaAdjustment) = (from.minimizationBehavior, from.restorationBehavior, from.safeAreaAdjustment)
+      return m
+    }
+    set {
+      let to = __UIBarMinimization()
+      (to.minimizationBehavior, to.restorationBehavior, to.safeAreaAdjustment) = (newValue.minimizationBehavior, newValue.restorationBehavior, newValue.safeAreaAdjustment)
+      __navigationBarMinimization = to
+    }
+  }
+}

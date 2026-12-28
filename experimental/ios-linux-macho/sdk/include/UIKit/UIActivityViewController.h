@@ -3,6 +3,29 @@
 #import <UIKit/UIViewController.h>
 NS_ASSUME_NONNULL_BEGIN
 @class LPLinkMetadata;
+// UNDOCUMENTED: the numbers.
+typedef NS_ENUM(NSInteger, UIActivityCollaborationMode) { UIActivityCollaborationModeSendCopy, UIActivityCollaborationModeCollaborate };
+// Given by the configuration of what is shared (UIActivityItemsConfigurationMetadataKeyCollaborationModeRestrictions). Here only copies are sent: if
+// that is disabled, the sheet offers nothing else and says why.
+NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIActivityViewController.CollaborationModeRestriction)
+@interface UIActivityCollaborationModeRestriction : NSObject <NSCopying, NSSecureCoding>
+@property(nonatomic, readonly) UIActivityCollaborationMode disabledMode;
+@property(nonatomic, copy, readonly, nullable) NSString *alertTitle;
+@property(nonatomic, copy, readonly, nullable) NSString *alertMessage;
+@property(nonatomic, copy, readonly, nullable) NSString *alertDismissButtonTitle;
+@property(nonatomic, copy, readonly, nullable) NSString *alertRecoverySuggestionButtonTitle;
+@property(nonatomic, copy, readonly, nullable) NSURL *alertRecoverySuggestionButtonLaunchURL;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode alertTitle:(NSString *)alertTitle alertMessage:(NSString *)alertMessage;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode alertTitle:(NSString *)alertTitle alertMessage:(NSString *)alertMessage
+             alertDismissButtonTitle:(NSString *)alertDismissButtonTitle;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode alertTitle:(NSString *)alertTitle alertMessage:(NSString *)alertMessage
+             alertDismissButtonTitle:(NSString *)alertDismissButtonTitle alertRecoverySuggestionButtonTitle:(NSString *)alertRecoverySuggestionButtonTitle
+              alertRecoverySuggestionButtonLaunchURL:(NSURL *)alertRecoverySuggestionButtonLaunchURL;
+@end
+@protocol UIActivityItemsConfigurationReading;
 typedef NSString *UIActivityType NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(UIActivity.ActivityType);
 UIKIT_EXTERN UIActivityType const UIActivityTypePostToFacebook, UIActivityTypePostToTwitter, UIActivityTypeMessage,
     UIActivityTypeMail, UIActivityTypePrint, UIActivityTypeCopyToPasteboard, UIActivityTypeAssignToContact,
@@ -41,6 +64,7 @@ NS_SWIFT_UI_ACTOR
 @interface UIActivityViewController : UIViewController
 - (instancetype)initWithActivityItems:(NSArray *)activityItems
                 applicationActivities:(NSArray<__kindof UIActivity *> *_Nullable)applicationActivities;
+- (instancetype)initWithActivityItemsConfiguration:(id<UIActivityItemsConfigurationReading>)activityItemsConfiguration;
 @property(nonatomic, copy, nullable) UIActivityViewControllerCompletionWithItemsHandler completionWithItemsHandler;
 @property(nonatomic, copy, nullable) UIActivityViewControllerCompletionHandler completionHandler;  // deprecated, called without the other
 @property(nonatomic, copy, nullable) NSArray<UIActivityType> *excludedActivityTypes;

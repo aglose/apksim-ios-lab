@@ -101,6 +101,18 @@ ASSERTION
     if ((self = [super init])) _credentialID = credential, _rawClientDataJSON = client, _rawAuthenticatorData = data, _userID = user, _signature = signature; \
     return self; \
   }
+@interface ASAuthorizationPlatformPublicKeyCredentialRegistration () {
+ @public
+  ASAuthorizationPublicKeyCredentialLargeBlobRegistrationOutput *_largeBlob;
+  ASAuthorizationPublicKeyCredentialPRFRegistrationOutput *_prf;
+}
+@end
+@interface ASAuthorizationPlatformPublicKeyCredentialAssertion () {
+ @public
+  ASAuthorizationPublicKeyCredentialLargeBlobAssertionOutput *_largeBlob;
+  ASAuthorizationPublicKeyCredentialPRFAssertionOutput *_prf;
+}
+@end
 @implementation ASAuthorizationPlatformPublicKeyCredentialRegistration
 REGISTERED
 @end
@@ -322,14 +334,20 @@ static void create(id owner, ASAuthorizationRequest<ASAuthorizationPublicKeyCred
     if (resident) [all filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *c, NSDictionary *b) {
       return !([c[@"party"] isEqual:party] && [c[@"user"] isEqual:r.userID] && [c[@"removable"] boolValue] == key && [c[@"resident"] boolValue]);
     }]];
-    [all addObject:[@{@"id" : name, @"party" : party, @"user" : r.userID ?: [NSData data], @"name" : r.name ?: @"", @"display" : r.displayName ?: @"", @"key" : [NSData dataWithBytes:secret length:97],
-                      @"count" : @0, @"removable" : @(key), @"resident" : @(resident)} mutableCopy]];
+    NSMutableDictionary *new = [@{@"id" : name, @"party" : party, @"user" : r.userID ?: [NSData data], @"name" : r.name ?: @"", @"display" : r.displayName ?: @"", @"key" : [NSData dataWithBytes:secret length:97],
+                      @"count" : @0, @"removable" : @(key), @"resident" : @(resident)} mutableCopy];
+    ASAuthorizationPublicKeyCredentialLargeBlobRegistrationOutput *blob = nil;
+    ASAuthorizationPublicKeyCredentialPRFRegistrationOutput *prf = nil;
+    if (!key) ApxPasskeyExtendNew(new, (id)r, &blob, &prf);
+    [all addObject:new];
     ApxStoreWrite(@"passkeys", all);
     NSData *client = clientData(@"webauthn.create", r.challenge, party);
     NSData *object = attestation(party, Present | (verified ? Verified : 0) | (key ? 0 : CanBackUp | BackedUp), name, secret);
     Class provider = key ? ASAuthorizationSecurityKeyPublicKeyCredentialProvider.class : ASAuthorizationPlatformPublicKeyCredentialProvider.class;
     Class made = key ? ASAuthorizationSecurityKeyPublicKeyCredentialRegistration.class : ASAuthorizationPlatformPublicKeyCredentialRegistration.class;
-    done([[provider alloc] initWithRelyingPartyIdentifier:party], [[made alloc] _initApx:name client:client object:object], nil);
+    id credential = [[made alloc] _initApx:name client:client object:object];
+    if (!key) ((ASAuthorizationPlatformPublicKeyCredentialRegistration *)credential)->_largeBlob = blob, ((ASAuthorizationPlatformPublicKeyCredentialRegistration *)credential)->_prf = prf;
+    done([[provider alloc] initWithRelyingPartyIdentifier:party], credential, nil);
   });
 }
 static void sign(id owner, ASAuthorizationRequest<ASAuthorizationPublicKeyCredentialAssertionRequest> *r, NSData *identifier, Done done) {
@@ -341,7 +359,9 @@ static void sign(id owner, ASAuthorizationRequest<ASAuthorizationPublicKeyCreden
       if (![c[@"id"] isEqual:identifier]) continue;
       uint32_t count = key ? [c[@"count"] unsignedIntValue] + 1 : 0;
       c[@"count"] = @(count);
-      if (key) ApxStoreWrite(@"passkeys", all);
+      ASAuthorizationPublicKeyCredentialLargeBlobAssertionOutput *blob = nil;
+      ASAuthorizationPublicKeyCredentialPRFAssertionOutput *prf = nil;
+      if (key || ApxPasskeyExtend(c, (id)r, &blob, &prf)) ApxStoreWrite(@"passkeys", all);
       NSData *client = clientData(@"webauthn.get", r.challenge, party);
       NSData *data = authenticatorData(party, Present | (verified ? Verified : 0) | (key ? 0 : CanBackUp | BackedUp), count);
       NSMutableData *signed_ = [data mutableCopy];
@@ -351,8 +371,9 @@ static void sign(id owner, ASAuthorizationRequest<ASAuthorizationPublicKeyCreden
       if (!n) break;
       Class provider = key ? ASAuthorizationSecurityKeyPublicKeyCredentialProvider.class : ASAuthorizationPlatformPublicKeyCredentialProvider.class;
       Class made = key ? ASAuthorizationSecurityKeyPublicKeyCredentialAssertion.class : ASAuthorizationPlatformPublicKeyCredentialAssertion.class;
-      done([[provider alloc] initWithRelyingPartyIdentifier:party],
-           [[made alloc] _initApx:identifier client:client data:data user:c[@"user"] signature:[NSData dataWithBytes:der length:n]], nil);
+      id credential = [[made alloc] _initApx:identifier client:client data:data user:c[@"user"] signature:[NSData dataWithBytes:der length:n]];
+      if (!key) ((ASAuthorizationPlatformPublicKeyCredentialAssertion *)credential)->_largeBlob = blob, ((ASAuthorizationPlatformPublicKeyCredentialAssertion *)credential)->_prf = prf;
+      done([[provider alloc] initWithRelyingPartyIdentifier:party], credential, nil);
       return;
     }
     done(nil, nil, failure(ASAuthorizationErrorFailed, nil));

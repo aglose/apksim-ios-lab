@@ -88,9 +88,11 @@ SET(UIFont *, set_apxEmptyFont, __apxEmptyFont)
   NSTextContentManager *m = _textContentManager;
   return [m respondsToSelector:@selector(locationFromLocation:withOffset:)] ? [m locationFromLocation:location ?: m.documentRange.location withOffset:offset] : nil;
 }
-- (BOOL)_apxDrawsDifferently {
-  return _rendering || _renderingAttributesValidator || [_delegate respondsToSelector:@selector(textLayoutManager:textLayoutFragmentForLocation:inTextElement:)];
+- (BOOL)_apxLaysDifferently {
+  return [_delegate respondsToSelector:@selector(textLayoutManager:textLayoutFragmentForLocation:inTextElement:)] ||
+         [_textContentManager.delegate respondsToSelector:@selector(textContentManager:shouldEnumerateTextElement:options:)];
 }
+- (BOOL)_apxDrawsDifferently { return _rendering || _renderingAttributesValidator || [self _apxLaysDifferently]; }
 - (NSTextAttachmentViewProvider *)_apxProviderFor:(NSTextAttachment *)attachment at:(id<NSTextLocation>)location {
   NSTextAttachmentViewProvider *p = [_providers objectForKey:attachment];
   if (p) return p;
@@ -196,6 +198,18 @@ SET(UIFont *, set_apxEmptyFont, __apxEmptyFont)
 - (NSTextLayoutFragment *)textLayoutFragmentForLocation:(id<NSTextLocation>)location {
   NSUInteger i = location ? [self _apxFragmentAt:location] : NSNotFound;
   return i == NSNotFound ? nil : _fragments[i];
+}
+- (NSTextLayoutFragment *)_apxFragmentNear:(id<NSTextLocation>)location {
+  NSUInteger i = [self _apxFragmentAt:location];
+  if (i == NSNotFound)
+    for (i = 0; i + 1 < _fragments.count && !apx_text_before(location, _fragments[i].rangeInElement.location);) i++;
+  return i < _fragments.count ? _fragments[i] : nil;
+}
+- (NSTextLayoutFragment *)_apxFragmentNearY:(CGFloat)y {
+  NSUInteger i = [self _apxFragmentAtY:MAX(0, y)];
+  if (i == NSNotFound) return nil;
+  NSTextLayoutFragment *f = _fragments[i];
+  return i && y < f.layoutFragmentFrame.origin.y + f.topMargin ? _fragments[i - 1] : f;
 }
 - (NSUInteger)_apxFragmentAtY:(CGFloat)y {  // the nearest
   [self ensureLayoutForBounds:CGRectMake(0, y, 1, 1)];

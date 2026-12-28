@@ -99,6 +99,18 @@
     v.layer.cornerRadius = 40;
     [self.view addSubview:v];
   }
+  // Stripes, which glass and a material blur into one grey.
+  for (int i = 0; i < 40; i++) {
+    UIView *stripe = [[UIView alloc] initWithFrame:CGRectMake(20 + 8 * i, 310, 4, 80)];
+    stripe.backgroundColor = UIColor.blackColor;
+    [self.view addSubview:stripe];
+  }
+  NSArray *over = @[ effects[0], [UIBlurEffect effectWithStyle:UIBlurEffectStyleLight] ];
+  for (NSUInteger i = 0; i < 2; i++) {
+    UIVisualEffectView *v = [[UIVisualEffectView alloc] initWithEffect:over[i]];
+    v.frame = CGRectMake(40 + 100 * i, 320, 80, 60);
+    [self.view addSubview:v];
+  }
   CHECK([effects[0] isEqual:[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular]] && ![effects[0] isEqual:effects[1]], "equal effects");
   // Blue at the left of the picture and yellow at its right go on to the edges of the view.
   UIBackgroundExtensionView *e = [[UIBackgroundExtensionView alloc] initWithFrame:CGRectMake(0, 400, 390, 200)];

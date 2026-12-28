@@ -1,4 +1,4 @@
-// Textures in ASTC (2D blocks, LDR) and PVRTC (the first version) as RGBA8, for OpenGL ES (gles.c) and Metal (frameworks/System/Metal/MTLDevice.m):
+// Textures in ASTC (2D blocks) and PVRTC (the first version) as RGBA8, for OpenGL ES (gles.c) and Metal (frameworks/System/Metal/MTLDevice.m):
 // chapters 23 and 24 of the Khronos Data Format Specification 1.3, whose names these are.
 #include "apx.h"
 
@@ -121,7 +121,73 @@ static void transfer(int *a, int *b) {  // bit_transfer_signed
   if (*a & 0x20) *a -= 0x40;
 }
 static Color contracted(int r, int g, int b, int a) { return (Color){{(r + b) >> 1, (g + b) >> 1, b, a}}; }
-static bool endpoints(int mode, int *v, Color e[2]) {  // 23.14; false: one of HDR's
+static int kept(int v) { return v < 0 ? 0 : v > 0xFFF ? 0xFFF : v; }
+static void swapped(Color e[2], int with) {
+  for (int i = 0; with && i < 2; i++) { int v = e[i].v[0]; e[i].v[0] = e[i].v[with], e[i].v[with] = v; }
+}
+static void hdr_scaled(const int *v, Color e[2]) {  // mode 7: a colour, and what the other is darker by
+  static const uint8_t SHIFTS[6] = {1, 1, 2, 3, 4, 5};
+  int value = (v[0] & 0xC0) >> 6 | (v[1] & 0x80) >> 5 | (v[2] & 0x80) >> 4, major = 0, mode = 5;
+  if ((value & 0xC) != 0xC) major = value >> 2, mode = value & 3;
+  else if (value != 0xF) major = value & 3, mode = 4;
+  int c[3] = {v[0] & 0x3F, v[1] & 0x1F, v[2] & 0x1F}, scale = v[3] & 0x1F, ohm = 1 << mode;
+  const int x[7] = {v[1] >> 6 & 1, v[1] >> 5 & 1, v[2] >> 6 & 1, v[2] >> 5 & 1, v[3] >> 7 & 1, v[3] >> 6 & 1, v[3] >> 5 & 1};
+  if (ohm & 0x30) c[1] |= x[0] << 6, c[2] |= x[2] << 6;
+  if (ohm & 0x3A) c[1] |= x[1] << 5, c[2] |= x[3] << 5;
+  if (ohm & 0x3D) scale |= x[6] << 5;
+  if (ohm & 0x2D) scale |= x[5] << 6;
+  if (ohm & 0x04) scale |= x[4] << 7, c[0] |= x[3] << 6;
+  if (ohm & 0x3B) c[0] |= x[4] << 6;
+  if (ohm & 0x10) c[0] |= x[5] << 7;
+  if (ohm & 0x0F) c[0] |= x[2] << 7;
+  if (ohm & 0x05) c[0] |= x[1] << 8 | x[0] << 9;
+  if (ohm & 0x0A) c[0] |= x[0] << 8;
+  if (ohm & 0x02) c[0] |= x[6] << 9 | x[5] << 10;
+  if (ohm & 0x01) c[0] |= x[3] << 10;
+  for (int k = 0; k < 3; k++) c[k] <<= SHIFTS[mode];
+  scale <<= SHIFTS[mode];
+  if (mode != 5) c[1] = c[0] - c[1], c[2] = c[0] - c[2];
+  for (int k = 0; k < 3; k++) e[1].v[k] = c[k];
+  swapped(e, major);
+  for (int k = 0; k < 3; k++) e[0].v[k] = kept(e[1].v[k] - scale), e[1].v[k] = kept(e[1].v[k]);
+}
+static int signed_of(int v, int bits) { return (int)((uint32_t)v << (32 - bits)) >> (32 - bits); }
+static void hdr_colors(const int *v, Color e[2]) {  // mode 11, and what 14 and 15 begin with
+  int major = v[4] >> 7 | (v[5] & 0x80) >> 6;
+  if (major == 3) {
+    e[0] = (Color){{v[0] << 4, v[2] << 4, (v[4] & 0x7F) << 5, 0}}, e[1] = (Color){{v[1] << 4, v[3] << 4, (v[5] & 0x7F) << 5, 0}};
+    return;
+  }
+  static const uint8_t SIZES[8] = {7, 6, 7, 6, 5, 6, 5, 6};
+  int mode = v[1] >> 7 | (v[2] & 0x80) >> 6 | (v[3] & 0x80) >> 5, ohm = 1 << mode, shift = (mode >> 1) ^ 3;
+  int a = v[0] | (v[1] & 0x40) << 2, b0 = v[2] & 0x3F, b1 = v[3] & 0x3F, c = v[1] & 0x3F, d0 = signed_of(v[4], SIZES[mode]), d1 = signed_of(v[5], SIZES[mode]);
+  const int x[6] = {v[2] >> 6 & 1, v[3] >> 6 & 1, v[4] >> 6 & 1, v[5] >> 6 & 1, v[4] >> 5 & 1, v[5] >> 5 & 1};
+  if (ohm & 0xA4) a |= x[0] << 9;
+  if (ohm & 0x08) a |= x[2] << 9;
+  if (ohm & 0x50) a |= x[4] << 9 | x[5] << 10;
+  if (ohm & 0xA0) a |= x[1] << 10;
+  if (ohm & 0xC0) a |= x[2] << 11;
+  if (ohm & 0x04) c |= x[1] << 6;
+  if (ohm & 0xE8) c |= x[3] << 6;
+  if (ohm & 0x20) c |= x[2] << 7;
+  if (ohm & 0x5B) b0 |= x[0] << 6, b1 |= x[1] << 6;
+  if (ohm & 0x12) b0 |= x[2] << 7, b1 |= x[3] << 7;
+  a <<= shift, b0 <<= shift, b1 <<= shift, c <<= shift, d0 *= 1 << shift, d1 *= 1 << shift;
+  e[1] = (Color){{kept(a), kept(a - b0), kept(a - b1), 0}};
+  e[0] = (Color){{kept(a - c), kept(a - b0 - c - d0), kept(a - b1 - c - d1), 0}};
+  swapped(e, major);
+}
+static void hdr_alphas(int a, int b, Color e[2]) {  // mode 15
+  int mode = a >> 7 | (b & 0x80) >> 6;
+  a &= 0x7F, b &= 0x7F;
+  if (mode == 3) { e[0].v[3] = a << 5, e[1].v[3] = b << 5; return; }
+  a |= (b << (mode + 1)) & 0x780;
+  b = ((b & 0x3F >> mode) ^ 0x20 >> mode) - (0x20 >> mode);
+  a <<= 4 - mode, b *= 1 << (4 - mode);
+  e[0].v[3] = a, e[1].v[3] = kept(a + b);
+}
+enum { LDR, HDR, HDR_COLOR };  // eight bits for each component; twelve; and twelve for a colour with an alpha of eight
+static int endpoints(int mode, int *v, Color e[2]) {  // 23.14
   switch (mode) {
     case 0: e[0] = (Color){{v[0], v[0], v[0], 255}}, e[1] = (Color){{v[1], v[1], v[1], 255}}; break;
     case 1: {
@@ -151,10 +217,22 @@ static bool endpoints(int mode, int *v, Color e[2]) {  // 23.14; false: one of H
       else e[0] = contracted(v[0] + v[1], v[2] + v[3], v[4] + v[5], b), e[1] = contracted(v[0], v[2], v[4], a);
       break;
     }
-    default: return false;
+    case 2:
+      for (int k = 0; k < 3; k++) e[0].v[k] = v[1] >= v[0] ? v[0] << 4 : (v[1] << 4) + 8, e[1].v[k] = v[1] >= v[0] ? v[1] << 4 : (v[0] << 4) - 8;
+      goto hdr;
+    case 3: {
+      int y = v[0] & 0x80 ? (v[1] & 0xE0) << 4 | (v[0] & 0x7F) << 2 : (v[1] & 0xF0) << 4 | (v[0] & 0x7F) << 1, d = v[0] & 0x80 ? (v[1] & 0x1F) << 2 : (v[1] & 0x0F) << 1;
+      for (int k = 0; k < 3; k++) e[0].v[k] = y, e[1].v[k] = kept(y + d);
+      goto hdr;
+    }
+    case 7: hdr_scaled(v, e); goto hdr;
+    case 11: hdr_colors(v, e); goto hdr;
+    case 14: hdr_colors(v, e), e[0].v[3] = v[6], e[1].v[3] = v[7]; return HDR_COLOR;
+    default: hdr_colors(v, e), hdr_alphas(v[6], v[7], e); return HDR;
+    hdr: e[0].v[3] = e[1].v[3] = 0x780; return HDR;  // that is 1
   }
   for (int i = 0; i < 2; i++) for (int k = 0; k < 4; k++) e[i].v[k] = e[i].v[k] < 0 ? 0 : e[i].v[k] > 255 ? 255 : e[i].v[k];
-  return true;
+  return LDR;
 }
 static uint32_t hash52(uint32_t p) {
   p ^= p >> 15, p -= p << 17, p += p << 7, p += p << 4;
@@ -174,18 +252,34 @@ static int partition_of(int seed, int x, int y, int count, bool small) {  // 23.
   return v[1] >= v[2] && v[1] >= v[3] ? 1 : v[2] >= v[3] ? 2 : 3;
 }
 
-static const uint8_t ERROR[4] = {255, 0, 255, 255};
+// A result of 16 bits as a half float: a part of 65536, but for the last one, rounded towards 0.
+static uint16_t half_of(uint32_t c) {
+  if (c == 0xFFFF) return 0x3C00;
+  if (c < 4) return (uint16_t)(c << 8);
+  int top = 31 - __builtin_clz(c);
+  return (uint16_t)((top - 1) << 10 | ((top > 10 ? c >> (top - 10) : c << (10 - top)) & 0x3FF));
+}
+static uint16_t half_of_hdr(uint32_t c) {  // 23.18.2
+  uint32_t m = c & 0x7FF, h = (c >> 11 << 10) + ((m < 512 ? 3 * m : m >= 1536 ? 5 * m - 2048 : 4 * m - 512) >> 3);
+  return h >= 0x7C00 ? 0x7BFF : (uint16_t)h;
+}
 enum { ASTC_FINE, ASTC_WRONG, ASTC_HDR };
-static int astc_block(const uint8_t *b, int bw, int bh, bool srgb, uint8_t out[144][4]) {  // `out` has the colour of an error where nothing is written
-  for (int i = 0; i < bw * bh; i++) memcpy(out[i], ERROR, 4);
+// Numbers of 16 bits, or half floats, which alone have room for blocks of HDR. `out` has the colour of an error where nothing is written.
+static int astc_block(const uint8_t *b, int bw, int bh, bool srgb, bool half, uint16_t out[144][4]) {
+  uint16_t one = half ? 0x3C00 : 0xFFFF;
+  for (int i = 0; i < bw * bh; i++) out[i][0] = out[i][2] = out[i][3] = one, out[i][1] = 0;
   uint32_t mode = bits(b, 0, 11);
   if ((mode & 0x1FF) == 0x1FC) {  // one colour
-    if (mode & 0x200) return ASTC_HDR;
+    bool hdr = mode & 0x200;
+    if (hdr && !half) return ASTC_HDR;
     if (bits(b, 10, 2) != 3) return ASTC_WRONG;
     uint32_t extent[4], every = 0x1FFF;  // from and to, across and down
     for (int i = 0; i < 4; i++) every &= extent[i] = bits(b, 12 + 13 * i, 13);
     if (every != 0x1FFF && (extent[0] >= extent[1] || extent[2] >= extent[3])) return ASTC_WRONG;
-    for (int i = 0; i < bw * bh; i++) for (int k = 0; k < 4; k++) out[i][k] = b[9 + 2 * k];
+    for (int i = 0; i < bw * bh; i++) for (int k = 0; k < 4; k++) {
+      uint32_t c = b[8 + 2 * k] | (uint32_t)b[9 + 2 * k] << 8;
+      out[i][k] = (uint16_t)(half && !hdr ? half_of(c) : c);
+    }
     return ASTC_FINE;
   }
   Grid g;
@@ -221,10 +315,10 @@ static int astc_block(const uint8_t *b, int bw, int bh, bool srgb, uint8_t out[1
   sequence(b, start, *r, values, high, low);
   for (int i = 0; i < values; i++) v[i] = color_value(*r, high[i], low[i]);
   Color ends[4][2];
-  bool known[4];
+  int depths[4];
   int result = ASTC_FINE;
   for (int i = 0, at = 0; i < parts; at += 2 * ((kinds[i++] >> 2) + 1))
-    if (!(known[i] = endpoints(kinds[i], v + at, ends[i]))) result = ASTC_HDR;
+    if ((depths[i] = endpoints(kinds[i], v + at, ends[i])) && !half) result = ASTC_HDR;
 
   for (int i = 0; i < 16; i++) {
     uint8_t x = b[15 - i], y = 0;
@@ -236,9 +330,9 @@ static int astc_block(const uint8_t *b, int bw, int bh, bool srgb, uint8_t out[1
   int ds = (1024 + bw / 2) / (bw - 1), dt = (1024 + bh / 2) / (bh - 1);
   for (int y = 0; y < bh; y++)
     for (int x = 0; x < bw; x++) {
-      uint8_t *to = out[y * bw + x];
+      uint16_t *to = out[y * bw + x];
       int part = parts > 1 ? partition_of((int)bits(b, 13, 10), x, y, parts, bw * bh < 31) : 0;
-      if (!known[part]) continue;
+      if (depths[part] && !half) continue;
       int gs = (ds * x * (g.width - 1) + 32) >> 6, gt = (dt * y * (g.height - 1) + 32) >> 6, fs = gs & 15, ft = gt & 15, at = (gs >> 4) + (gt >> 4) * g.width;
       int w11 = (fs * ft + 8) >> 4, w10 = ft - w11, w01 = fs - w11, w00 = 16 - fs - ft + w11, weight[2];
       for (int p = 0; p < planes; p++) {
@@ -249,23 +343,36 @@ static int astc_block(const uint8_t *b, int bw, int bh, bool srgb, uint8_t out[1
       }
       for (int k = 0; k < 4; k++) {
         int c0 = ends[part][0].v[k], c1 = ends[part][1].v[k], w = weight[k == second];
-        c0 = c0 << 8 | (srgb && k < 3 ? 0x80 : c0), c1 = c1 << 8 | (srgb && k < 3 ? 0x80 : c1);
-        to[k] = (uint8_t)(((c0 * (64 - w) + c1 * w + 32) >> 6) >> 8);
+        bool hdr = depths[part] == HDR || (depths[part] && k < 3);
+        if (hdr) c0 <<= 4, c1 <<= 4;
+        else c0 = c0 << 8 | (srgb && k < 3 ? 0x80 : c0), c1 = c1 << 8 | (srgb && k < 3 ? 0x80 : c1);
+        uint32_t c = (uint32_t)(c0 * (64 - w) + c1 * w + 32) >> 6;
+        to[k] = hdr ? half_of_hdr(c) : half ? half_of(c) : (uint16_t)c;
       }
     }
   return result;
 }
 int apx_astc_decode(const uint8_t *blocks, size_t row, int bw, int bh, int width, int height, int srgb, uint8_t *rgba, size_t stride) {
-  uint8_t out[144][4];
+  uint16_t out[144][4];
   int hdr = 0;
   if (bw < 4 || bh < 4 || bw > 12 || bh > 12) return 0;
   for (int y = 0; y < height; y += bh, blocks += row)
     for (int x = 0; x < width; x += bw) {
-      hdr |= astc_block(blocks + (size_t)(x / bw) * 16, bw, bh, srgb, out) == ASTC_HDR;
-      int w = width - x < bw ? width - x : bw;
-      for (int k = 0; k < bh && y + k < height; k++) memcpy(rgba + (size_t)(y + k) * stride + (size_t)x * 4, out[k * bw], (size_t)w * 4);
+      hdr |= astc_block(blocks + (size_t)(x / bw) * 16, bw, bh, srgb, false, out) == ASTC_HDR;
+      for (int k = 0; k < bh && y + k < height; k++)
+        for (int i = 0; i < bw && x + i < width; i++) for (int c = 0; c < 4; c++) rgba[(size_t)(y + k) * stride + (size_t)(x + i) * 4 + (size_t)c] = (uint8_t)(out[k * bw + i][c] >> 8);
     }
   return hdr;
+}
+void apx_astc_decode_half(const uint8_t *blocks, size_t row, int bw, int bh, int width, int height, uint8_t *rgba, size_t stride) {
+  uint16_t out[144][4];
+  if (bw < 4 || bh < 4 || bw > 12 || bh > 12) return;
+  for (int y = 0; y < height; y += bh, blocks += row)
+    for (int x = 0; x < width; x += bw) {
+      astc_block(blocks + (size_t)(x / bw) * 16, bw, bh, false, true, out);
+      int w = width - x < bw ? width - x : bw;
+      for (int k = 0; k < bh && y + k < height; k++) memcpy(rgba + (size_t)(y + k) * stride + (size_t)x * 8, out[k * bw], (size_t)w * 8);
+    }
 }
 
 // ---- PVRTC ----

@@ -76,6 +76,7 @@ static void entry(ApxMediaTrack *t, Bytes all, int listVersion) {  // the first 
   uint32_t type;
   Bytes e, parts = {NULL, 0};
   if (!next(&all, &type, &e) || e.n < 8) return;
+  t->entry = e.p - 8, t->entrySize = e.n + 8;
   t->codec = type;
   if (t->kind == 'vide') {
     if (e.n < 78) return;
@@ -108,6 +109,7 @@ static void entry(ApxMediaTrack *t, Bytes all, int listVersion) {  // the first 
     if (e.n < head) return;
     parts = (Bytes){e.p + head, e.n - head};
   } else {
+    if (t->kind == 'meta' && type == 'mebx') setConfig(t, type, (Bytes){e.p - 8, e.n + 8});  // all of it, as Core Media reads it
     return;
   }
   uint32_t kind;
@@ -229,7 +231,20 @@ static void track(ApxMedia *m, Bytes trak) {
   b = find(mdia, 'elng');
   if (b.n > 4) t->tag = copyText(b.p + 4, strnlen((const char *)b.p + 4, b.n - 4));
   edits(t, trak, m->timescale);
+  Bytes all = find(trak, 'tref'), one;
+  uint32_t as;
+  while (next(&all, &as, &one))
+    for (size_t i = 0; i + 4 <= one.n && t->refers < (int)(sizeof t->to / sizeof *t->to); i += 4) t->to[t->refers].type = as, t->to[t->refers++].id = be32(one.p + i);
   table(t, find(find(mdia, 'minf'), 'stbl'));
+  b = find(find(find(mdia, 'minf'), 'dinf'), 'dref');
+  Bytes files = b.n >= 8 ? (Bytes){b.p + 8, b.n - 8} : (Bytes){NULL, 0}, place;
+  if (files.n && next(&files, &as, &place) && as == 'url ' && place.n > 4 && !(place.p[3] & 1)) t->elsewhere = copyText(place.p + 4, strnlen((const char *)place.p + 4, place.n - 4));
+  Bytes sizes = find(trak, 'tapt');
+  static const uint32_t KINDS[3] = {'clef', 'prof', 'enof'};
+  for (int i = 0; i < 3; i++) {
+    b = find(sizes, KINDS[i]);
+    if (b.n >= 12) t->aperture[i * 2] = be32(b.p + 4) / 65536.0, t->aperture[i * 2 + 1] = be32(b.p + 8) / 65536.0;
+  }
   // From 65536 Hz on the field for the rate is too small, and 0. Then it is the clock of the track that says it.
   if (t->kind == 'soun' && !(t->rate > 0)) t->rate = t->timescale;
   m->count++;
@@ -349,6 +364,13 @@ static int head(ApxMedia *m, Bytes moov) {
   m->created = wide ? (int64_t)(be64(b.p + 4) & INT64_MAX) : be32(b.p + 4);
   uint64_t n = wide ? be64(b.p + 24) : be32(b.p + 16);
   if (n < (wide ? (uint64_t)1 << 60 : UINT32_MAX)) m->ticks = (int64_t)n;
+  const uint8_t *more = b.p + (wide ? 32 : 20);
+  m->rate = m->volume = m->matrix[0] = m->matrix[3] = 1;
+  if (b.n >= (wide ? 84 : 72)) {
+    static const int places[6] = {0, 1, 3, 4, 6, 7};
+    m->rate = fixed16(be32(more)), m->volume = (int16_t)be16(more + 4) / 256.0;
+    for (int i = 0; i < 6; i++) m->matrix[i] = fixed16(be32(more + 16 + places[i] * 4));
+  }
   Bytes left = moov, body;
   uint32_t type;
   int items = MOST_TEXTS * 2;
@@ -360,6 +382,8 @@ static int head(ApxMedia *m, Bytes moov) {
   }
   Bytes extends = find(moov, 'mvex'), whole = find(extends, 'mehd');  // this box may stand before the tracks
   usual(m, extends);
+  // Samples in the header and in fragments: writers differ in whether the edit list counts the fragments.
+  for (int i = 0; m->fragmented && i < m->count; i++) if (m->tracks[i].samples) m->tracks[i].ends = 0;
   if (whole.n >= 8 && !m->ticks) {
     uint64_t t = whole.p[0] == 1 && whole.n >= 12 ? be64(whole.p + 4) : be32(whole.p + 4);
     if (t < (uint64_t)1 << 60) m->ticks = (int64_t)t;
@@ -419,6 +443,7 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
       if (!m->moov) break;
       moov = (Bytes){m->moov, (size_t)(n - start)};
       result = head(m, moov);
+      if (m->fragmented && m->ticks) m->pieces = 1;  // it says how long the fragments are
       if (result || !m->fragmented || m->ticks) break;
     } else if (type == 'sidx' && moov.p && !listed && n - start <= 1 << 20) {
       uint8_t *p = take(read, context, at + (int64_t)start, n - start, &result);
@@ -431,8 +456,10 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
         for (size_t k = 0; k < count && from + k * 12 + 12 <= b.n; k++) listed += be32(b.p + from + k * 12 + 4) / (double)be32(b.p + 8);
       }
       free(p);
+      if (listed > 0) m->pieces = 1;
       if (listed > 0) break;
     } else if (type == 'moof' && moov.p) {
+      m->pieces = 1;
       uint8_t *p = take(read, context, at + (int64_t)start, n - start, &result);
       if (!p) break;
       fragment(m, (Bytes){p, (size_t)(n - start)});
@@ -453,6 +480,7 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
       ApxMediaTrack *t = m->tracks + i;
       // With an index, or the length in the header, the fragments were not looked at.
       double own = t->timescale && t->ticks > 0 ? t->start + t->ticks / (double)t->timescale : 0;
+      if (m->fragmented && t->ends > 0 && own > t->ends) own = t->ends;
       if (t->seconds <= 0) t->seconds = own > 0 ? own : listed > 0 ? listed : m->ticks / (double)m->timescale;
       if (!listed && t->seconds > most) most = t->seconds;
     }
@@ -467,8 +495,8 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
 }
 void ApxMediaClose(ApxMedia *m) {
   if (!m) return;
-  for (int i = 0; i < m->count; i++) free(m->tracks[i].tag);
-  for (int i = 0; i < m->texts; i++) free(m->text[i].name);
+  for (int i = 0; i < m->count; i++) free(m->tracks[i].tag), free(m->tracks[i].elsewhere);
+  for (int i = 0; i < m->texts; i++) free(m->text[i].name), free(m->text[i].info);
   free(m->tracks);
   free(m->text);
   free(m->moov);

@@ -503,6 +503,7 @@ static void deliveries(int how, sigset_t *was) {
   sigemptyset(&both);
   sigaddset(&both, SIGRTMIN);
   sigaddset(&both, SIGRTMIN + 1);
+  sigaddset(&both, SIGXCPU);  // on_limit
   pthread_sigmask(how, &both, was);
 }
 static void lock_signals(sigset_t *was) {  // what comes meanwhile waits, because it needs the lock too
@@ -513,12 +514,26 @@ static void unlock_signals(const sigset_t *was) {
   pthread_mutex_unlock(&handlers_lock);
   pthread_sigmask(SIG_SETMASK, was, NULL);
 }
+static int sh_raise(int sig);
+static int sh_kill(int pid, int sig);
+// Two that the kernel raises by itself, with Darwin's numbers: SIGXFSZ in the thread that wrote too much, SIGXCPU in any one, as the process ran too long.
+static void on_limit(int sig) {
+  int saved = errno;
+  if (sig == SIGXFSZ) sh_raise(sig);
+  else sh_kill(getpid(), sig);
+  errno = saved;
+}
 static int sh_sigaction(int sig, const DarwinSigaction *act, DarwinSigaction *old) {
   if (sig < 1 || sig > 31 || (act && (sig == 9 || sig == 17))) { errno = EINVAL; return -1; }  // SIGKILL, SIGSTOP
   sigset_t held;
   lock_signals(&held);
   DarwinSigaction was = handlers[sig];
   if (act) handlers[sig] = *act;
+  if (act && (sig == SIGXFSZ || sig == SIGXCPU)) {
+    struct sigaction a = {.sa_flags = SA_RESTART | SA_NODEFER};  // not kept back meanwhile: a handler may leave with longjmp
+    a.sa_handler = !act->handler ? SIG_DFL : sig == SIGXCPU && act->handler == (void *)1 ? SIG_IGN : on_limit;
+    sigaction(sig, &a, NULL);
+  }
   unlock_signals(&held);
   if (old) *old = was;
   return 0;

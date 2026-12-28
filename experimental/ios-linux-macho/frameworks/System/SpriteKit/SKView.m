@@ -64,10 +64,7 @@ SHOWS(showsNodeCount, setShowsNodeCount)
 SHOWS(showsDrawCount, setShowsDrawCount)
 SHOWS(showsQuadCount, setShowsQuadCount)
 SHOWS(showsPhysics, setShowsPhysics)
-- (void)setShowsFields:(BOOL)on {
-  _showsFields = on;
-  if (on) apx_gap("SpriteKit: a view does not show the fields of its scene");
-}
+SHOWS(showsFields, setShowsFields)
 
 // ---- Scenes ----
 - (void)_apxTake:(SKScene *)scene {
@@ -154,7 +151,7 @@ SHOWS(showsPhysics, setShowsPhysics)
 }
 
 // ---- Drawing ----
-static int draw(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {  // y goes down in c
+int ApxSKDrawScene(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {
   CGContextSaveGState(c);
   CGContextClipToRect(c, [scene _apxPart:size]);
   if (!clear) {
@@ -162,11 +159,42 @@ static int draw(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {  // y
     CGContextFillRect(c, (CGRect){CGPointZero, size});
   }
   CGContextConcatCTM(c, [scene _apxToView:size]);
-  int count = 1;
-  if ([scene _apxIsGroup]) CGContextSetAlpha(c, scene.alpha), [scene _apxDraw:c];
-  else count = ApxSKDrawChildren(scene, c, scene.alpha);
+  __block int count = 1;
+  ApxSKWithLights(scene, ^{
+    if ([scene _apxIsGroup]) CGContextSetAlpha(c, ApxSKAlpha = scene.alpha), [scene _apxDraw:c];
+    else count = ApxSKDrawChildren(scene, c, scene.alpha);
+  });
   CGContextRestoreGState(c);
   return count;
+}
+void ApxSKDrawOver(SKScene *scene, CGContextRef c, CGSize size, BOOL physics, BOOL fields, NSArray<NSString *> *says) {
+  if (physics || fields) {
+    CGT to = [scene _apxToView:size];
+    CGContextSaveGState(c);
+    CGContextConcatCTM(c, to);
+    if (fields && to.a * to.d - to.b * to.c) [scene.physicsWorld _apxShowFields:c in:CGRectApplyAffineTransform((CGRect){CGPointZero, size}, CGAffineTransformInvert(to))];
+    if (physics) [scene.physicsWorld _apxOutline:c];
+    CGContextRestoreGState(c);
+  }
+  if (!says.count) return;
+  NSAttributedString *line = [[NSAttributedString alloc] initWithString:[says componentsJoinedByString:@"  "]
+                                                             attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12], NSForegroundColorAttributeName: UIColor.whiteColor}];
+  CGSize s = line.size;
+  UIGraphicsPushContext(c);
+  [line drawAtPoint:CGPointMake(size.width - s.width - 4, size.height - s.height - 4)];
+  UIGraphicsPopContext();
+}
+// For SceneKit: a scene as a material's picture, at its own size.
+- (SKTexture *)_apxPictureOfScene:(SKScene *)scene {
+  CGFloat scale = 1;
+  CGSize size = {MIN(4096, MAX(1, scene.size.width)), MIN(4096, MAX(1, scene.size.height))};
+  CGImageRef i = ApxSKPicture((CGRect){CGPointZero, size}, &scale, ^(CGContextRef c) {
+    CGContextTranslateCTM(c, 0, size.height), CGContextScaleCTM(c, 1, -1);
+    ApxSKDrawScene(scene, c, size, CGColorGetAlpha(scene.backgroundColor.CGColor) <= 0);
+  });
+  SKTexture *t = i ? [SKTexture textureWithCGImage:i] : nil;
+  CGImageRelease(i);
+  return t;
 }
 - (CGImageRef)_apxPicture:(SKScene *)scene CF_RETURNS_RETAINED {
   CGFloat scale = self.contentScaleFactor;
@@ -174,7 +202,7 @@ static int draw(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {  // y
   return ApxSKPicture((CGRect){CGPointZero, size}, &scale, ^(CGContextRef c) {
     CGContextTranslateCTM(c, 0, size.height);
     CGContextScaleCTM(c, 1, -1);
-    draw(scene, c, size, self->_allowsTransparency);
+    ApxSKDrawScene(scene, c, size, self->_allowsTransparency);
   });
 }
 - (void)drawRect:(CGRect)rect {
@@ -200,23 +228,13 @@ static int draw(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {  // y
     return;
   }
   if (!_scene) return;
-  _nodes = draw(_scene, c, size, _allowsTransparency);
-  if (_showsPhysics) {
-    CGContextSaveGState(c);
-    CGContextConcatCTM(c, [_scene _apxToView:size]);
-    [_scene.physicsWorld _apxOutline:c];
-    CGContextRestoreGState(c);
-  }
+  _nodes = ApxSKDrawScene(_scene, c, size, _allowsTransparency);
   NSMutableArray *says = [NSMutableArray new];
   if (_showsNodeCount) [says addObject:[NSString stringWithFormat:@"nodes:%d", _nodes]];
   if (_showsDrawCount) [says addObject:[NSString stringWithFormat:@"draws:%d", _nodes]];
   if (_showsQuadCount) [says addObject:[NSString stringWithFormat:@"quads:%d", _nodes]];
   if (_showsFPS) [says addObject:[NSString stringWithFormat:@"%d.0 fps", _fps]];
-  if (!says.count) return;
-  NSAttributedString *line = [[NSAttributedString alloc] initWithString:[says componentsJoinedByString:@"  "]
-                                                             attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12], NSForegroundColorAttributeName: UIColor.whiteColor}];
-  CGSize s = line.size;
-  [line drawAtPoint:CGPointMake(size.width - s.width - 4, size.height - s.height - 4)];
+  ApxSKDrawOver(_scene, c, size, _showsPhysics, _showsFields, says);
 }
 - (SKTexture *)textureFromNode:(SKNode *)node {
   CGRect r = [node isKindOfClass:SKScene.class] ? node.frame : [node calculateAccumulatedFrame];
@@ -230,14 +248,16 @@ static int draw(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {  // y
   CGT own = ApxSKLocal(node);
   if (!node || !(own.a * own.d - own.b * own.c)) return nil;
   CGImageRef image = ApxSKPicture(r, &scale, ^(CGContextRef c) {
-    if ([node isKindOfClass:SKScene.class]) {
-      CGContextSetFillColorWithColor(c, ((SKScene *)node).backgroundColor.CGColor);
-      CGContextFillRect(c, r);
-      ApxSKDrawChildren(node, c, 1);
-      return;
-    }
-    CGContextConcatCTM(c, CGAffineTransformInvert(own));
-    ApxSKDrawNodes(@[node], c, 1);
+    ApxSKWithLights(node, ^{
+      if ([node isKindOfClass:SKScene.class]) {
+        CGContextSetFillColorWithColor(c, ((SKScene *)node).backgroundColor.CGColor);
+        CGContextFillRect(c, r);
+        ApxSKDrawChildren(node, c, 1);
+        return;
+      }
+      CGContextConcatCTM(c, CGAffineTransformInvert(own));
+      ApxSKDrawNodes(@[node], c, 1);
+    });
   });
   if (!image) return nil;
   SKTexture *t = [SKTexture textureWithImage:[UIImage imageWithCGImage:image scale:scale orientation:UIImageOrientationUp]];
@@ -382,5 +402,14 @@ static void half(CGContextRef c, CGImageRef image, CGRect part, CGRect whole, do
       break;
     }
   }
+}
+@end
+// For SceneKit: over its picture, without a background. y goes up in c.
+@implementation SKScene (ApxOver)
+- (void)_apxDraw:(CGContextRef)c over:(CGSize)size {
+  CGContextSaveGState(c);
+  CGContextTranslateCTM(c, 0, size.height), CGContextScaleCTM(c, 1, -1);
+  ApxSKDrawScene(self, c, size, YES);
+  CGContextRestoreGState(c);
 }
 @end

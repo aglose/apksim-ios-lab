@@ -248,17 +248,7 @@ static void gather(SKNode *n, NSMutableArray *bodies, NSMutableArray *fields) {
 // ---- Fields ----
 - (void)_apxFields:(SKPhysicsBody *)b in:(double)h {
   if (!_fields.count || !b->_b.light) return;
-  CGPoint p = CGPointMake(b->_b.at.x, -b->_b.at.y);
-  vector_float3 all = {0, 0, 0};
-  for (SKFieldNode *f in _fields) {
-    if (!(f.categoryBitMask & b.fieldBitMask)) continue;
-    CGT t = ApxSKToScene(f);
-    if (![self _apxField:f holds:p space:t]) continue;
-    vector_float3 v = [f _apxForceAt:p speed:b.velocity mass:b.mass charge:b.charge dt:h space:t];
-    if (f.exclusive) { all = v; break; }
-    all = all + v;
-  }
-  if (!isfinite(all.x) || !isfinite(all.y)) return;
+  vector_float3 all = [self _apxForceAt:CGPointMake(b->_b.at.x, -b->_b.at.y) speed:b.velocity mass:b.mass charge:b.charge mask:b.fieldBitMask dt:h];
   if (all.x || all.y) b->_quiet = 0;
   b->_b.v.x += all.x * b->_b.light * h, b->_b.v.y -= all.y * b->_b.light * h;
 }
@@ -266,14 +256,37 @@ static void gather(SKNode *n, NSMutableArray *bodies, NSMutableArray *fields) {
   if (!f.region || [f.region _apxInfinite]) return YES;
   return t.a * t.d - t.b * t.c && [f.region containsPoint:CGPointApplyAffineTransform(p, CGAffineTransformInvert(t))];
 }
-- (vector_float3)sampleFieldsAt:(vector_float3)at {  // what a resting body of one kilogram and one coulomb feels
+- (vector_float3)_apxForceAt:(CGPoint)p speed:(CGVector)speed mass:(double)mass charge:(double)charge mask:(uint32_t)mask dt:(double)dt {
   vector_float3 all = {0, 0, 0};
-  [self _apxGather];
   for (SKFieldNode *f in _fields) {
+    if (!(f.categoryBitMask & mask)) continue;
     CGT t = ApxSKToScene(f);
-    if ([self _apxField:f holds:CGPointMake(at.x, at.y) space:t]) all = all + [f _apxForceAt:CGPointMake(at.x, at.y) speed:CGVectorMake(0, 0) mass:1 charge:1 dt:1 / 60. space:t];
+    if (![self _apxField:f holds:p space:t]) continue;
+    vector_float3 v = [f _apxForceAt:p speed:speed mass:mass charge:charge dt:dt space:t];
+    if (f.exclusive) { all = v; break; }
+    all = all + v;
   }
-  return all;
+  return isfinite(all.x) && isfinite(all.y) ? all : (vector_float3){0, 0, 0};
+}
+- (vector_float3)sampleFieldsAt:(vector_float3)at {  // what a resting body of one kilogram and one coulomb feels
+  [self _apxGather];
+  return [self _apxForceAt:CGPointMake(at.x, at.y) speed:CGVectorMake(0, 0) mass:1 charge:1 mask:UINT32_MAX dt:1 / 60.];
+}
+// UNDOCUMENTED: how fields are shown: at points of a grid a line in the way of the force, longer and redder where it is stronger.
+- (void)_apxShowFields:(CGContextRef)c in:(CGRect)seen {
+  [self _apxGather];
+  double step = MAX(8, MAX(seen.size.width, seen.size.height) / 24);
+  if (!_fields.count || !(step < 1e6)) return;
+  CGContextSetLineWidth(c, MAX(1, step / 16));
+  for (double y = seen.origin.y + step / 2; y < CGRectGetMaxY(seen); y += step)
+    for (double x = seen.origin.x + step / 2; x < CGRectGetMaxX(seen); x += step) {
+      vector_float3 f = [self _apxForceAt:CGPointMake(x, y) speed:CGVectorMake(0, 0) mass:1 charge:1 mask:UINT32_MAX dt:1 / 60.];
+      double by = hypot(f.x, f.y), much = by / (by + 300);
+      if (!(by > 1e-3)) continue;
+      CGContextSetRGBStrokeColor(c, much, 1 - much, 0.2, 0.9);
+      CGContextMoveToPoint(c, x, y), CGContextAddLineToPoint(c, x + f.x / by * step * (0.2 + 0.7 * much), y + f.y / by * step * (0.2 + 0.7 * much));
+      CGContextStrokePath(c);
+    }
 }
 
 // ---- What is where ----

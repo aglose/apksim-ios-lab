@@ -13,12 +13,18 @@ NSErrorDomain const ASCredentialIdentityStoreErrorDomain = @"ASCredentialIdentit
   }
   return self;
 }
+- (instancetype)initWithIdentifier:(NSString *)identifier type:(ASCredentialServiceIdentifierType)type displayName:(NSString *)name {
+  if ((self = [self initWithIdentifier:identifier type:type])) _displayName = [name copy];
+  return self;
+}
 - (instancetype)initWithCoder:(NSCoder *)c {
-  return [self initWithIdentifier:[c decodeObjectOfClass:NSString.class forKey:@"identifier"] ?: @"" type:[c decodeIntegerForKey:@"type"]];
+  return [self initWithIdentifier:[c decodeObjectOfClass:NSString.class forKey:@"identifier"] ?: @"" type:[c decodeIntegerForKey:@"type"]
+                      displayName:[c decodeObjectOfClass:NSString.class forKey:@"name"]];
 }
 - (void)encodeWithCoder:(NSCoder *)c {
   [c encodeObject:_identifier forKey:@"identifier"];
   [c encodeInteger:_type forKey:@"type"];
+  [c encodeObject:_displayName forKey:@"name"];
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (NSUInteger)hash { return _identifier.hash; }

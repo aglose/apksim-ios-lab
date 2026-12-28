@@ -145,6 +145,17 @@ EMPTY(VNTrajectoryObservation) EMPTY(VNFaceLandmarkRegion) EMPTY(VNFaceLandmarks
 POSE(VNAnimalBodyPoseObservation)
 POSE(VNHumanBodyPoseObservation)
 POSE(VNHumanHandPoseObservation)
+@implementation VNRecognizedPoints3DObservation
+- (VNRecognizedPoint3D *)recognizedPointForKey:(NSString *)key error:(NSError **)error { NONE(NSStringFromClass(self.class)); return nil; }
+- (NSDictionary *)recognizedPointsForGroupKey:(NSString *)key error:(NSError **)error { NONE(NSStringFromClass(self.class)); return nil; }
+@end
+@implementation VNHumanBodyPose3DObservation
+- (VNHumanBodyRecognizedPoint3D *)recognizedPointForJointName:(NSString *)n error:(NSError **)error { NONE(@"VNHumanBodyPose3DObservation"); return nil; }
+- (NSDictionary *)recognizedPointsForJointsGroupName:(NSString *)n error:(NSError **)error { NONE(@"VNHumanBodyPose3DObservation"); return nil; }
+- (VNPoint *)pointInImageForJointName:(NSString *)n error:(NSError **)error { NONE(@"VNHumanBodyPose3DObservation"); return nil; }
+- (NSString *)parentJointNameForJointName:(NSString *)n { return nil; }
+@end
+@implementation VNCoreMLFeatureValueObservation @end
 @implementation VNRecognizedText
 + (BOOL)supportsSecureCoding { return YES; }
 - (id)copyWithZone:(NSZone *)zone { return self; }

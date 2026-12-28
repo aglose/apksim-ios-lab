@@ -19,7 +19,7 @@ static int put(Out *o, uint32_t key, char *name, uint32_t type, size_t n) {  // 
   ApxMediaText *all = o->m->texts < MOST_TEXTS ? realloc(o->m->text, (o->m->texts + 1) * sizeof *all) : NULL;
   if (!all) return free(name), 0;
   o->m->text = all;
-  all[o->m->texts++] = (ApxMediaText){key, name, type, o->to, n};
+  all[o->m->texts++] = (ApxMediaText){key, name, type, o->to, n, NULL};
   o->to += n;
   o->room -= n;
   return 1;
@@ -66,9 +66,37 @@ static void picture(Out *o, uint32_t key, Bytes b) {
   put(o, key, NULL, type, b.n);
 }
 
+// Something with a description or an owner in front of it, which is what tells two of them apart.
+static void described(Out *o, uint32_t id, Bytes b) {
+  size_t used = 0, n;
+  int encoding = 0;
+  if (id != 'PRIV') encoding = b.p[0], b = from(b, 1);
+  if (id == 'GEOB') {  // its kind and its file's name
+    words(b, 0, o->to, o->room, &used);
+    b = from(b, used);
+    words(b, encoding, o->to, o->room, &used);
+    b = from(b, used);
+  }
+  n = words(b, encoding, o->to, o->room, &used);
+  char *info = malloc(n + 1);
+  if (!info) return;
+  memcpy(info, o->to, n);
+  info[n] = 0;
+  b = from(b, used);
+  int text = id == 'TXXX' || id == 'WXXX';
+  if (text) {
+    n = words(b, id == 'WXXX' ? 0 : encoding, o->to, o->room, &used);
+  } else {
+    n = b.n <= o->room ? b.n : 0;
+    memcpy(o->to, b.p, n);
+  }
+  if (put(o, id, NULL, text, n)) o->m->text[o->m->texts - 1].info = info;
+  else free(info);
+}
+
 static uint32_t newer(uint32_t id) {  // the names of version 2.2 in the later ones
   static const uint32_t names[][2] = {{'TT2', 'TIT2'}, {'TP1', 'TPE1'}, {'TP2', 'TPE2'}, {'TAL', 'TALB'}, {'TCM', 'TCOM'}, {'TCO', 'TCON'}, {'TYE', 'TYER'},
-                                      {'TRK', 'TRCK'}, {'TCR', 'TCOP'}, {'TEN', 'TENC'}, {'TPB', 'TPUB'}, {'COM', 'COMM'}, {'ULT', 'USLT'}, {'PIC', 'APIC'}};
+                                      {'TRK', 'TRCK'}, {'TCR', 'TCOP'}, {'TEN', 'TENC'}, {'TPB', 'TPUB'}, {'COM', 'COMM'}, {'ULT', 'USLT'}, {'PIC', 'APIC'}, {'TXX', 'TXXX'}, {'WXX', 'WXXX'}, {'GEO', 'GEOB'}};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) if (names[i][0] == id) return names[i][1];
   return 0;
 }
@@ -76,7 +104,20 @@ static void frame(Out *o, uint32_t id, Bytes b, int old) {
   if (b.n < 2) return;
   int encoding = b.p[0];
   size_t used, n;
+  if (id == 'PRIV') {
+    described(o, id, b);
+    return;
+  }
+  if (id >> 24 == 'W' && id != 'WXXX') {  // an address
+    n = words(b, 0, o->to, o->room, &used);
+    if (n) put(o, id, NULL, 1, n);
+    return;
+  }
   if (encoding > 3) return;
+  if (id == 'TXXX' || id == 'WXXX' || id == 'GEOB') {
+    described(o, id, b);
+    return;
+  }
   if (id == 'APIC') {
     size_t at = 1;
     if (old) at += 3;
@@ -90,7 +131,7 @@ static void frame(Out *o, uint32_t id, Bytes b, int old) {
     b = from(b, 4);  // language
     words(b, encoding, o->to, o->room, &used);
     b = from(b, used);
-  } else if (id >> 24 != 'T' || id == 'TXXX') {
+  } else if (id >> 24 != 'T') {
     return;
   } else {
     b = from(b, 1);

@@ -2,7 +2,7 @@
 #import "SpriteKit_Private.h"
 
 typedef struct {
-  double x, y, vx, vy, age, life, turn, size, scale, alpha, blend, colour[4];
+  double x, y, vx, vy, age, life, turn, size, scale, tall, alpha, blend, colour[4];  // tall: how much higher than wide it was made
 } Particle;
 enum { kMost = 4000 };
 
@@ -12,7 +12,9 @@ enum { kMost = 4000 };
   NSUInteger _born;
   CGRect _box;
   NSMutableDictionary<NSNumber *, id> *_tints;
-  NSMutableDictionary *_values;
+  NSMutableArray<SKSpriteNode *> *_actors;  // with an action, one for each particle: what the action works on
+  NSMutableArray *_runs;                    // the action of each on its way, NSNull when it is over
+  SKNode *_stage;                           // where they stand; a particle that is taken away from it is gone
 }
 + (NSArray *)_apxKeys {
   return [@[@"particleBirthRate", @"numParticlesToEmit", @"particleRenderOrder", @"particleLifetime", @"particleLifetimeRange", @"particlePosition", @"particlePositionRange",
@@ -21,7 +23,7 @@ enum { kMost = 4000 };
             @"particleSize", @"particleColorSequence", @"particleColor", @"particleColorAlphaRange", @"particleColorBlueRange", @"particleColorGreenRange", @"particleColorRedRange",
             @"particleColorAlphaSpeed", @"particleColorBlueSpeed", @"particleColorGreenSpeed", @"particleColorRedSpeed", @"particleColorBlendFactorSequence",
             @"particleColorBlendFactor", @"particleColorBlendFactorRange", @"particleColorBlendFactorSpeed", @"particleBlendMode", @"particleAlphaSequence", @"particleAlpha",
-            @"particleAlphaRange", @"particleAlphaSpeed"] arrayByAddingObjectsFromArray:[super _apxKeys]];
+            @"particleAlphaRange", @"particleAlphaSpeed", @"particleAction"] arrayByAddingObjectsFromArray:[super _apxKeys]];
 }
 - (instancetype)init {
   if ((self = [super init])) {
@@ -33,20 +35,12 @@ enum { kMost = 4000 };
   return self;
 }
 - (void)setShader:(SKShader *)shader {
-  _shader = shader;
-  if (shader) apx_gap("SpriteKit: shaders are not run");
+  _shader = shader, CHANGED();
 }
 - (void)setParticleAction:(SKAction *)action {
-  _particleAction = [action copy];
-  if (action) apx_gap("SpriteKit: particles run no actions");
-}
-- (void)setFieldBitMask:(uint32_t)mask {
-  _fieldBitMask = mask;
-  if (mask) apx_gap("SpriteKit: fields do not move particles");
+  _particleAction = [action copy];  // for those that are born from now on
 }
 - (void)setParticleTexture:(SKTexture *)t { _particleTexture = t, _tints = nil, CHANGED(); }
-- (NSDictionary *)attributeValues { return [_values copy] ?: @{}; }
-- (void)setAttributeValues:(NSDictionary *)v { _values = [v mutableCopy]; }
 
 static double vary(double value, double range) { return range ? value + (ApxSKRandom() - 0.5) * range : value; }
 - (void)_apxBear:(double)age {
@@ -62,25 +56,71 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
   CGFloat c[4] = {0};
   [_particleColor getRed:c green:c + 1 blue:c + 2 alpha:c + 3];
   Particle p = {at.x, at.y, vx * out.a + vy * out.c, vx * out.b + vy * out.d, age, vary(_particleLifetime, _particleLifetimeRange),
-                vary(_particleRotation, _particleRotationRange) + (target ? atan2(out.b, out.a) : 0), size, vary(_particleScale, _particleScaleRange),
+                vary(_particleRotation, _particleRotationRange) + (target ? atan2(out.b, out.a) : 0), size, vary(_particleScale, _particleScaleRange), 1,
                 vary(_particleAlpha, _particleAlphaRange), vary(_particleColorBlendFactor, _particleColorBlendFactorRange),
                 {vary(c[0], _particleColorRedRange), vary(c[1], _particleColorGreenRange), vary(c[2], _particleColorBlueRange), vary(c[3], _particleColorAlphaRange)}};
   _born++;
-  if (p.life > age) [_all appendBytes:&p length:sizeof p];
+  if (!(p.life > age)) return;
+  [_all appendBytes:&p length:sizeof p];
+  if (!_particleAction && !_actors) return;
+  if (!_actors) {  // those that were there before have none
+    _actors = [NSMutableArray new], _runs = [NSMutableArray new], _stage = [SKNode new];
+  }
+  while (_actors.count < _all.length / sizeof p) {
+    SKSpriteNode *actor = [SKSpriteNode spriteNodeWithTexture:_particleTexture size:[self _apxSize]];
+    [_stage addChild:actor], [_actors addObject:actor], [_runs addObject:NSNull.null];
+  }
+  if (_particleAction) _runs[_runs.count - 1] = [[ApxRun alloc] initWith:_particleAction];
+  if (_particleAction) [self _apxAct:(Particle *)_all.mutableBytes + _all.length / sizeof p - 1 with:_actors.count - 1 by:age];
+}
+// The action sees a sprite like the particle, and the particle becomes what the action made of it. NO: it was taken away.
+- (BOOL)_apxAct:(Particle *)q with:(NSUInteger)i by:(double)dt {
+  ApxRun *run = _runs[i];
+  SKSpriteNode *a = _actors[i];
+  if (run == (id)NSNull.null || !a.parent) return a.parent != nil;
+  a.position = CGPointMake(q->x, q->y), a.zRotation = q->turn, a.xScale = q->scale, a.yScale = q->scale * q->tall, a.alpha = q->alpha, a.colorBlendFactor = q->blend;
+  UIColor *was = [UIColor colorWithRed:q->colour[0] green:q->colour[1] blue:q->colour[2] alpha:q->colour[3]];
+  a.color = was;
+  if (!a.paused && [run go:dt * a.speed on:a] >= 0) _runs[i] = NSNull.null;
+  if (!a.parent) return NO;
+  q->x = a.position.x, q->y = a.position.y, q->turn = a.zRotation, q->scale = a.xScale, q->alpha = a.alpha, q->blend = a.colorBlendFactor;
+  if (a.xScale) q->tall = a.yScale / a.xScale;
+  if (a.color != was) {
+    CGFloat c[4] = {0};
+    [a.color getRed:c green:c + 1 blue:c + 2 alpha:c + 3];
+    for (int k = 0; k < 4; k++) q->colour[k] = c[k];
+  }
+  return YES;
 }
 - (void)_apxStep:(double)dt {
   Particle *p = _all.mutableBytes;
   NSUInteger n = _all.length / sizeof *p, kept = 0;
   double faster[4] = {_particleColorRedSpeed, _particleColorGreenSpeed, _particleColorBlueSpeed, _particleColorAlphaSpeed};
+  SKPhysicsWorld *world = _fieldBitMask && n ? self.scene.physicsWorld : nil;
+  CGT to = ApxSKToScene(_targetNode ?: self);
+  if (!(to.a * to.d - to.b * to.c)) world = nil;
+  [world _apxGather];
   for (NSUInteger i = 0; i < n; i++) {
     Particle q = p[i];
     if ((q.age += dt) >= q.life) continue;
+    if (world) {  // UNDOCUMENTED: a particle has a mass and a charge of 1
+      CGAffineTransform only = {to.a, to.b, to.c, to.d, 0, 0};
+      CGPoint v = CGPointApplyAffineTransform(CGPointMake(q.vx, q.vy), only);
+      vector_float3 f = [world _apxForceAt:CGPointApplyAffineTransform(CGPointMake(q.x, q.y), to) speed:CGVectorMake(v.x, v.y) mass:1 charge:1 mask:_fieldBitMask dt:dt];
+      CGPoint own = CGPointApplyAffineTransform(CGPointMake(f.x, f.y), CGAffineTransformInvert(only));
+      q.vx += own.x * dt, q.vy += own.y * dt;
+    }
     q.x += q.vx * dt + _xAcceleration * dt * dt / 2, q.y += q.vy * dt + _yAcceleration * dt * dt / 2;
     q.vx += _xAcceleration * dt, q.vy += _yAcceleration * dt;
     q.turn += _particleRotationSpeed * dt, q.scale += _particleScaleSpeed * dt, q.alpha += _particleAlphaSpeed * dt, q.blend += _particleColorBlendFactorSpeed * dt;
     for (int k = 0; k < 4; k++) q.colour[k] += faster[k] * dt;
+    if (i < _actors.count && ![self _apxAct:&q with:i by:dt]) continue;
+    if (kept < i && i < _actors.count) [_actors exchangeObjectAtIndex:kept withObjectAtIndex:i], [_runs exchangeObjectAtIndex:kept withObjectAtIndex:i];  // those that end go to the back
     p[kept++] = q;
   }
+  for (NSUInteger i = kept; i < _actors.count; i++) [_actors[i] removeFromParent];
+  if (_actors.count > kept) { NSRange over = NSMakeRange(kept, _actors.count - kept); [_actors removeObjectsInRange:over], [_runs removeObjectsInRange:over]; }
+  if (!kept) _actors = nil, _runs = nil, _stage = nil;
   _all.length = kept * sizeof *p;
   if (!(_particleBirthRate > 0) || (_numParticlesToEmit && _born >= _numParticlesToEmit)) return;
   _due += _particleBirthRate * dt;
@@ -103,7 +143,7 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
   [self _apxMeasure];
   CHANGED();
 }
-- (void)resetSimulation { _all.length = 0, _due = 0, _born = 0, _box = CGRectNull, CHANGED(); }
+- (void)resetSimulation { _all.length = 0, _actors = nil, _runs = nil, _stage = nil, _due = 0, _born = 0, _box = CGRectNull, CHANGED(); }
 
 - (CGSize)_apxSize { return _particleSize.width > 0 && _particleSize.height > 0 ? _particleSize : _particleTexture ? _particleTexture.size : CGSizeZero; }
 - (double)_apxScale:(const Particle *)p { return _particleScaleSequence.count ? [[_particleScaleSequence sampleAtTime:p->age / p->life] doubleValue] : p->scale; }
@@ -114,16 +154,18 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
 - (void)_apxMeasure {
   const Particle *p = _all.bytes;
   CGSize s = [self _apxSize];
-  double half = hypot(s.width, s.height) / 2, l = HUGE_VAL, r = -HUGE_VAL, b = HUGE_VAL, t = -HUGE_VAL;
+  double same = hypot(s.width, s.height) / 2, l = HUGE_VAL, r = -HUGE_VAL, b = HUGE_VAL, t = -HUGE_VAL;
   for (NSUInteger i = 0; i < _all.length / sizeof *p; i++) {
-    double by = half * fabs([self _apxScale:&p[i]]) * p[i].size;
+    CGSize own = i < _actors.count ? _actors[i].size : s;
+    double by = (i < _actors.count ? hypot(own.width, own.height) / 2 : same) * fabs([self _apxScale:&p[i]]) * p[i].size * MAX(1, fabs(p[i].tall));
     l = fmin(l, p[i].x - by), r = fmax(r, p[i].x + by), b = fmin(b, p[i].y - by), t = fmax(t, p[i].y + by);
   }
   _box = r >= l && isfinite(r - l + t - b) ? CGRectApplyAffineTransform(CGRectMake(l, b, r - l, t - b), [self _apxBack]) : CGRectNull;
 }
 - (CGRect)_apxBounds { return _box; }
 - (SKBlendMode)_apxBlend { return _particleBlendMode; }
-- (CGImageRef)_apxTexture:(const double *)rgb by:(double)f {
+- (CGImageRef)_apxTexture:(const double *)rgb by:(double)f of:(SKTexture *)texture {
+  if (texture != _particleTexture) return f > 0 ? [texture _apxTinted:[UIColor colorWithRed:rgb[0] green:rgb[1] blue:rgb[2] alpha:1] by:f] : texture.CGImage;
   uint32_t key = 0;
   double c[3];
   for (int i = 0; i < 3; i++) {  // a few steps for each channel are enough, and few pictures
@@ -143,12 +185,18 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
   const Particle *p = _all.bytes;
   NSUInteger n = _all.length / sizeof *p;
   CGSize s = [self _apxSize];
-  if (!s.width || !s.height) return;
+  if ((!s.width || !s.height) && !_actors) return;
   CGFloat above = ApxSKAlpha;
+  ApxSKPixels *pixels = _shader ? _particleTexture._apxTexels : nil;
   CGContextConcatCTM(c, [self _apxBack]);
   CGContextSetInterpolationQuality(c, kCGInterpolationLow);
   for (NSUInteger i = 0; i < n; i++) {
-    const Particle *q = &p[_particleRenderOrder == SKParticleRenderOrderOldestLast ? n - 1 - i : i];
+    NSUInteger which = _particleRenderOrder == SKParticleRenderOrderOldestLast ? n - 1 - i : i;
+    const Particle *q = &p[which];
+    SKSpriteNode *actor = which < _actors.count ? _actors[which] : nil;
+    if (actor.hidden) continue;
+    if (actor) s = actor.size;
+    SKTexture *texture = actor ? actor.texture : _particleTexture;
     double when = q->age / q->life, scale = [self _apxScale:q] * q->size, colour[4], blend = q->blend, alpha = q->alpha;
     memcpy(colour, q->colour, sizeof colour);
     if (_particleColorSequence.count) {
@@ -163,12 +211,19 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
     CGContextSetAlpha(c, above * MIN(1, alpha));
     CGContextTranslateCTM(c, q->x, q->y);
     CGContextRotateCTM(c, q->turn);
-    CGRect r = CGRectMake(-s.width * scale / 2, -s.height * scale / 2, s.width * scale, s.height * scale);
-    if (_particleTexture) CGContextDrawImage(c, r, [self _apxTexture:colour by:blend]);
-    else {
-      CGContextSetRGBFillColor(c, MAX(0, MIN(1, colour[0])), MAX(0, MIN(1, colour[1])), MAX(0, MIN(1, colour[2])), MAX(0, MIN(1, colour[3])));
-      CGContextFillRect(c, r);
-    }
+    CGRect r = CGRectStandardize(CGRectMake(-s.width * scale / 2, -s.height * scale * q->tall / 2, s.width * scale, s.height * scale * q->tall));
+    ApxSKPaint paint = {.area = r, .texture = actor && _shader ? texture._apxTexels : pixels, .alpha = above * MIN(1, alpha), .most = 4096};
+    for (int k = 0; _shader && k < 4; k++) paint.mix[k] = MAX(0, MIN(1, texture ? k < 3 ? 1 + (colour[k] - 1) * blend : 1 : colour[k]));
+    ApxSKAlpha = paint.alpha;
+    CGFloat red = MAX(0, MIN(1, colour[0])), green = MAX(0, MIN(1, colour[1])), blue = MAX(0, MIN(1, colour[2])), solid = MAX(0, MIN(1, colour[3]));
+    const ApxSKPaint *painted = &paint;
+    CGImageRef image = texture ? [self _apxTexture:colour by:blend of:texture] : NULL;
+    ApxSKBlended(c, _particleBlendMode, r, ^(CGContextRef d) {
+      if (self->_shader && ApxSKShade(d, self->_shader, self, painted)) return;
+      if (texture) CGContextDrawImage(d, r, image);
+      else CGContextSetRGBFillColor(d, red, green, blue, solid), CGContextFillRect(d, r);
+    });
+    ApxSKAlpha = above;
     CGContextRestoreGState(c);
   }
 }

@@ -1,6 +1,6 @@
 import pathlib
 
-GAPS = {"NSXPCConnection: there is no other process to connect to", "NSXPCListener: nobody can connect to it"}
+GAPS = {"NSXPCConnection: there is no other process to connect to"}
 
 
 def result(app, launch):

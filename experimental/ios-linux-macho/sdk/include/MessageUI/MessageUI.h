@@ -40,6 +40,14 @@ typedef NS_ENUM(NSInteger, MFMailComposeControllerDeferredAction) {
 - (void)insertCollaborationItemProvider:(NSItemProvider *)itemProvider
                       completionHandler:(void (^)(BOOL inserted))completionHandler;
 @end
+// The text and the addresses of a mail that is not sent yet.
+@interface MFMailDraft : NSObject
+- (instancetype)initWithSubject:(NSString *)subject body:(NSAttributedString *)body from:(NSString *)from to:(NSArray<NSString *> *)to cc:(NSArray<NSString *> *)cc;
+@property (nonatomic, readonly) NSString *subject;
+@property (nonatomic, readonly) NSAttributedString *body;
+@property (nonatomic, readonly, nullable) NSString *from;
+@property (nonatomic, readonly) NSArray<NSString *> *to, *cc;
+@end
 typedef NS_ENUM(NSInteger, MessageComposeResult) {
   MessageComposeResultCancelled,
   MessageComposeResultSent,

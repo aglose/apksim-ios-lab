@@ -126,12 +126,9 @@ void looks(void) {
   i = shot(root, all);
   CHECK(alike(dot(i, 10, 4), UIColor.blueColor) && alike(dot(i, 10, 16), UIColor.greenColor) && alike(dot(i, 30, 10), UIColor.clearColor));
 
-  // What is kept only
   SKShader *shader = [SKShader shaderWithSource:@"void main() {}" uniforms:@[[SKUniform uniformWithName:@"u_k" float:2]]];
   [shader addUniform:[SKUniform uniformWithName:@"u_v" vectorFloat3:(vector_float3){1, 2, 3}]];
   CHECK([shader uniformNamed:@"u_k"].floatValue == 2 && [shader uniformNamed:@"u_v"].vectorFloat3Value.z == 3 && shader.uniforms.count == 2);
   [shader removeUniformNamed:@"u_k"];
   CHECK(shader.uniforms.count == 1);
-  s.shader = shader;
-  CHECK([SKLightNode node]);
 }

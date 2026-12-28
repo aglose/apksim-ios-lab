@@ -2,13 +2,22 @@
 // direction; the difference to those of now, within a quarter of a second, is its pull, and what is over the agent's limit is cut.
 #import "GameplayKit_Private.h"
 
-typedef vector_float2 V;
-static double size(V v) { return hypot(v.x, v.y); }
-static double dot(V a, V b) { return (double)a.x * b.x + (double)a.y * b.y; }
+// An agent in the plane is one in space here, with a z of 0 everywhere.
+typedef vector_float3 V;
+static double dot(V a, V b) { return (double)a.x * b.x + (double)a.y * b.y + (double)a.z * b.z; }
+static double size(V v) { return sqrt(dot(v, v)); }
+static V cross(V a, V b) { return (V){a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 static V to(V v, double length) {
   double l = size(v);
-  return l > 1e-9 ? (V){v.x * length / l, v.y * length / l} : (V){0, 0};
+  return l > 1e-9 ? (V){v.x * length / l, v.y * length / l, v.z * length / l} : (V){0, 0, 0};
 }
+static V next(V p, V v, double t) { return (V){p.x + v.x * t, p.y + v.y * t, p.z + v.z * t}; }
+@interface GKAgent ()  // what the goals see of both kinds
+- (BOOL)_apxFlat;
+- (V)_apxPlace;
+- (V)_apxVelocity;
+- (V)_apxAhead;
+@end
 
 @implementation GKPath {
   NSData *_points;  // vector_float3
@@ -45,14 +54,19 @@ static V to(V v, double length) {
 - (vector_float2)float2AtIndex:(NSUInteger)i { return (vector_float2){[self float3AtIndex:i].x, [self float3AtIndex:i].y}; }
 - (vector_float2)pointAtIndex:(NSUInteger)i { return [self float2AtIndex:i]; }
 // The place on the path nearest to p, as a number of points from its beginning.
-- (double)_apxNearest:(V)p at:(V *)where {
+- (V)_apxPoint:(NSUInteger)i flat:(BOOL)flat {
+  V p = [self float3AtIndex:i];
+  if (flat) p.z = 0;
+  return p;
+}
+- (double)_apxNearest:(V)p flat:(BOOL)flat at:(V *)where {
   NSUInteger n = self.numPoints, sides = n < 2 ? 0 : _cyclical ? n : n - 1;
   double least = INFINITY, best = 0;
-  if (n == 1) *where = [self float2AtIndex:0];
+  if (n == 1) *where = [self _apxPoint:0 flat:flat];
   for (NSUInteger i = 0; i < sides; i++) {
-    V a = [self float2AtIndex:i], b = [self float2AtIndex:(i + 1) % n], e = b - a;
+    V a = [self _apxPoint:i flat:flat], b = [self _apxPoint:(i + 1) % n flat:flat], e = b - a;
     double l = dot(e, e), k = l > 0 ? MAX(0, MIN(1, dot(p - a, e) / l)) : 0;
-    V q = {a.x + e.x * k, a.y + e.y * k};
+    V q = next(a, e, k);
     if (size(p - q) < least) least = size(p - q), best = i + k, *where = q;
   }
   return best;
@@ -61,7 +75,7 @@ static V to(V v, double length) {
 
 typedef NS_ENUM(NSInteger, ApxWish) { ApxSeek, ApxFlee, ApxSpeed, ApxWander, ApxAvoidAgents, ApxAvoidObstacles, ApxIntercept, ApxSeparate, ApxAlign, ApxCohere, ApxStay, ApxFollow };
 @interface GKGoal ()
-- (V)_apxPull:(GKAgent2D *)a in:(double)dt;
+- (V)_apxPull:(GKAgent *)a in:(double)dt;
 @end
 @implementation GKGoal {
   ApxWish _kind;
@@ -94,108 +108,110 @@ static id wish(Class class, ApxWish kind, NSArray *others, double amount, double
   return g;
 }
 // The others that are near enough and not too far to the side.
-- (NSArray<GKAgent2D *> *)_apxNear:(GKAgent2D *)a {
+- (NSArray<GKAgent *> *)_apxNear:(GKAgent *)a {
   NSMutableArray *near = [NSMutableArray new];
-  V ahead = {cosf(a.rotation), sinf(a.rotation)};
-  for (GKAgent2D *b in _others) {
-    if (b == a || ![b isKindOfClass:GKAgent2D.class]) continue;
-    V d = b.position - a.position;
+  V ahead = a._apxAhead;
+  for (GKAgent *b in _others) {
+    if (b == a || ![b isKindOfClass:GKAgent.class]) continue;
+    V d = b._apxPlace - a._apxPlace;
     if (size(d) > _amount || (size(d) > 0 && acos(MAX(-1, MIN(1, dot(d, ahead) / size(d)))) > _angle)) continue;
     [near addObject:b];
   }
   return near;
 }
-- (V)_apxPull:(GKAgent2D *)a in:(double)dt {
-  V at = a.position, v = a.velocity, want = v;
+- (V)_apxPull:(GKAgent *)a in:(double)dt {
+  V at = a._apxPlace, v = a._apxVelocity, want = v, none = {0, 0, 0};
+  BOOL flat = a._apxFlat;
   double most = a.maxSpeed;
-  GKAgent2D *other = _kind == ApxSeek || _kind == ApxFlee || _kind == ApxIntercept ? _others.firstObject : nil;
-  if (other && ![other isKindOfClass:GKAgent2D.class]) return (V){0, 0};
+  GKAgent *other = _kind == ApxSeek || _kind == ApxFlee || _kind == ApxIntercept ? _others.firstObject : nil;
+  if (other && ![other isKindOfClass:GKAgent.class]) return none;
   switch (_kind) {
-    case ApxSeek: want = to(other.position - at, most); break;
-    case ApxFlee: want = to(at - other.position, most); break;
+    case ApxSeek: want = to(other._apxPlace - at, most); break;
+    case ApxFlee: want = to(at - other._apxPlace, most); break;
     case ApxIntercept: {
-      V ov = other.velocity;
-      double t = MIN(_time, most > 0 ? size(other.position - at) / most : 0);
-      want = to((V){other.position.x + ov.x * t - at.x, other.position.y + ov.y * t - at.y}, most);
+      double t = MIN(_time, most > 0 ? size(other._apxPlace - at) / most : 0);
+      want = to(next(other._apxPlace, other._apxVelocity, t) - at, most);
       break;
     }
-    case ApxSpeed: want = size(v) > 1e-6 ? to(v, _amount) : (V){_amount * cosf(a.rotation), _amount * sinf(a.rotation)}; break;
+    case ApxSpeed: want = size(v) > 1e-6 ? to(v, _amount) : to(a._apxAhead, _amount); break;
     case ApxWander: {
-      double way = a.rotation + (arc4random() / (double)UINT32_MAX * 2 - 1) * 1.5;
-      want = (V){_amount * cos(way), _amount * sin(way)};
+      // Up to 1.5 to a side of where it goes; in space that side is any.
+      double turn = (arc4random() / (double)UINT32_MAX * 2 - 1) * 1.5, round = flat ? 0 : arc4random() / (double)UINT32_MAX * M_PI;
+      V ahead = to(a._apxAhead, 1), side = flat ? (V){-ahead.y, ahead.x, 0} : to(cross(ahead, fabs(ahead.y) < 0.9 ? (V){0, 1, 0} : (V){1, 0, 0}), 1), third = cross(ahead, side);
+      want = to(next(next((V){0, 0, 0}, ahead, cos(turn)), next(next((V){0, 0, 0}, side, cos(round)), third, sin(round)), sin(turn)), _amount);
       break;
     }
     case ApxAvoidAgents: case ApxAvoidObstacles: {
       // The first one that it will be too near to, if all go on as now: away from it.
       double soonest = INFINITY;
-      V out = {0, 0};
+      V out = none;
       for (id o in _others) {
         if (o == a) continue;
         for (int i = 0; i <= 10; i++) {
           double t = _time * i / 10, gap;
-          V p = {at.x + v.x * t, at.y + v.y * t}, away = {0, 0};
+          V p = next(at, v, t), away = none;
           if (_kind == ApxAvoidAgents) {
-            if (![o isKindOfClass:GKAgent2D.class]) break;
-            GKAgent2D *b = o;
-            V d = p - b.position - b.velocity * (float)t;
+            if (![o isKindOfClass:GKAgent.class]) break;
+            GKAgent *b = o;
+            V d = p - next(b._apxPlace, b._apxVelocity, t);
             gap = size(d) - b.radius, away = to(d, 1);
-          } else gap = [(GKObstacle *)o _apxGapFrom:p away:&away];
+          } else gap = [(GKObstacle *)o _apxGapFrom:p flat:flat away:&away];
           if (gap >= a.radius) continue;
           if (t < soonest) {
             soonest = t, out = away;
-            V side = {-v.y, v.x};  // straight ahead: to the side
+            V side = flat ? (V){-v.y, v.x, 0} : cross(v, fabs(to(v, 1).y) < 0.9 ? (V){0, 1, 0} : (V){1, 0, 0});  // straight ahead: to the side
             if (fabs(dot(to(out, 1), to(v, 1))) > 0.9 && size(v) > 0) out = out + to(side, 1);
           }
           break;
         }
       }
-      if (soonest == INFINITY) return (V){0, 0};
+      if (soonest == INFINITY) return none;
       want = to(out, most);
       break;
     }
     case ApxSeparate: case ApxAlign: case ApxCohere: {
-      NSArray<GKAgent2D *> *near = [self _apxNear:a];
-      if (!near.count) return (V){0, 0};
-      V sum = {0, 0};
-      for (GKAgent2D *b in near) {
-        V d = at - b.position;
+      NSArray<GKAgent *> *near = [self _apxNear:a];
+      if (!near.count) return none;
+      V sum = none;
+      for (GKAgent *b in near) {
+        V d = at - b._apxPlace;
         if (_kind == ApxSeparate) sum = sum + to(d, 1 / MAX(size(d), 1e-3));
-        else sum = sum + (_kind == ApxAlign ? b.velocity : b.position);
+        else sum = sum + (_kind == ApxAlign ? b._apxVelocity : b._apxPlace);
       }
-      V middle = {sum.x / near.count, sum.y / near.count};
+      V middle = next(none, sum, 1. / near.count);
       want = _kind == ApxSeparate ? to(sum, most) : _kind == ApxAlign ? middle : to(middle - at, most);
       break;
     }
     case ApxStay: case ApxFollow: {
       NSUInteger n = _path.numPoints;
-      if (!n) return (V){0, 0};
-      V ahead = {at.x + v.x * _time, at.y + v.y * _time}, on = {0, 0};
-      double place = [_path _apxNearest:_kind == ApxStay ? ahead : at at:&on];
+      if (!n) return none;
+      V ahead = next(at, v, _time), on = none;
+      double place = [_path _apxNearest:_kind == ApxStay ? ahead : at flat:flat at:&on];
       if (_kind == ApxStay) {
-        if (size(ahead - on) <= _path.radius) return (V){0, 0};
+        if (size(ahead - on) <= _path.radius) return none;
         want = to(on - at, most);
         break;
       }
       // To the next point; it counts as reached within the radius.
-      long next = _forward ? (long)floor(place + 1e-6) + 1 : (long)ceil(place - 1e-6) - 1;
+      long following = _forward ? (long)floor(place + 1e-6) + 1 : (long)ceil(place - 1e-6) - 1;
       for (int i = 0; i < 2; i++) {
-        long k = _path.cyclical ? (next % (long)n + (long)n) % (long)n : MAX(0, MIN((long)n - 1, next));
-        V goal = [_path float2AtIndex:k];
+        long k = _path.cyclical ? (following % (long)n + (long)n) % (long)n : MAX(0, MIN((long)n - 1, following));
+        V goal = [_path _apxPoint:(NSUInteger)k flat:flat];
         BOOL last = !_path.cyclical && (k == (_forward ? (long)n - 1 : 0));
         double far = size(goal - at);
         want = to(goal - at, last && _time > 0 ? MIN(most, far / _time) : most);  // slower where it ends
         if (far > MAX(_path.radius, 1e-3) || last) break;
-        next += _forward ? 1 : -1;
+        following += _forward ? 1 : -1;
       }
       break;
     }
   }
-  return (V){(want.x - v.x) * 4, (want.y - v.y) * 4};
+  return (want - v) * 4.0f;
 }
 @end
 
 @interface GKBehavior ()
-- (V)_apxPull:(GKAgent2D *)a in:(double)dt;
+- (V)_apxPull:(GKAgent *)a in:(double)dt;
 @end
 @implementation GKBehavior {
  @package
@@ -242,8 +258,8 @@ static id behave(Class class, NSArray *goals, NSArray<NSNumber *> *weights) {
 - (void)setObject:(NSNumber *)w forKeyedSubscript:(id)g { w ? [self _apxSet:w for:g] : [self _apxDrop:g]; }
 - (id)objectAtIndexedSubscript:(NSUInteger)i { return _goals[i]; }
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(__unsafe_unretained id *)o count:(NSUInteger)n { return [_goals countByEnumeratingWithState:s objects:o count:n]; }
-- (V)_apxPull:(GKAgent2D *)a in:(double)dt {
-  V all = {0, 0};
+- (V)_apxPull:(GKAgent *)a in:(double)dt {
+  V all = {0, 0, 0};
   for (NSUInteger i = 0; i < _goals.count; i++) all = all + [_goals[i] _apxPull:a in:dt] * _weights[i].floatValue;
   return all;
 }
@@ -263,24 +279,75 @@ static id behave(Class class, NSArray *goals, NSArray<NSNumber *> *weights) {
   if ((self = [super init])) _mass = _maxSpeed = _maxAcceleration = 1, _radius = 0.5;
   return self;
 }
-@end
-@implementation GKAgent2D {
-  V _velocity;
+- (BOOL)_apxFlat { return YES; }
+- (V)_apxPlace { return (V){0, 0, 0}; }
+- (V)_apxVelocity { return (V){0, 0, 0}; }
+- (V)_apxAhead { return (V){1, 0, 0}; }
+// One step: how fast it goes then. NO: it has no goals, and stays as it is.
+- (BOOL)_apxStep:(double)dt velocity:(V *)velocity {
+  if (!self.behavior || !(dt > 0)) return NO;
+  V a = [self.behavior _apxPull:self in:dt] * (1 / MAX(1e-6f, self.mass)), v = self._apxVelocity;
+  if (size(a) > self.maxAcceleration) a = to(a, self.maxAcceleration);
+  if (isfinite(a.x) && isfinite(a.y) && isfinite(a.z)) v = next(v, a, dt);
+  *velocity = size(v) > self.maxSpeed ? to(v, self.maxSpeed) : v;
+  return YES;
 }
-- (V)velocity { return _velocity; }
-- (float)speed { return size(_velocity); }
-- (void)setSpeed:(float)s { _velocity = (V){s * cosf(_rotation), s * sinf(_rotation)}; }
-- (void)updateWithDeltaTime:(NSTimeInterval)dt {
+- (void)_apxUpdate:(void (^)(void))step {
   id<GKAgentDelegate> d = self.delegate;
   if ([d respondsToSelector:@selector(agentWillUpdate:)]) [d agentWillUpdate:self];
-  if (self.behavior && dt > 0) {
-    V a = [self.behavior _apxPull:self in:dt] * (1 / MAX(1e-6f, self.mass));
-    if (size(a) > self.maxAcceleration) a = to(a, self.maxAcceleration);
-    if (isfinite(a.x) && isfinite(a.y)) _velocity = _velocity + a * (float)dt;
-    if (size(_velocity) > self.maxSpeed) _velocity = to(_velocity, self.maxSpeed);
-    _position = _position + _velocity * (float)dt;
-    if (size(_velocity) > 1e-4) _rotation = atan2f(_velocity.y, _velocity.x);
-  }
+  step();
   if ([d respondsToSelector:@selector(agentDidUpdate:)]) [d agentDidUpdate:self];
+}
+@end
+@implementation GKAgent2D {
+  vector_float2 _velocity;
+}
+- (vector_float2)velocity { return _velocity; }
+- (V)_apxPlace { return (V){_position.x, _position.y, 0}; }
+- (V)_apxVelocity { return (V){_velocity.x, _velocity.y, 0}; }
+- (V)_apxAhead { return (V){cosf(_rotation), sinf(_rotation), 0}; }
+- (float)speed { return hypotf(_velocity.x, _velocity.y); }
+- (void)setSpeed:(float)s { _velocity = (vector_float2){s * cosf(_rotation), s * sinf(_rotation)}; }
+- (void)updateWithDeltaTime:(NSTimeInterval)dt {
+  [self _apxUpdate:^{
+    V v;
+    if (![self _apxStep:dt velocity:&v]) return;
+    self->_velocity = (vector_float2){v.x, v.y};
+    self->_position = self->_position + self->_velocity * (float)dt;
+    if (size(v) > 1e-4) self->_rotation = atan2f(v.y, v.x);
+  }];
+}
+@end
+// UNDOCUMENTED: that it looks along the z axis of its rotation, and along the other end of that axis if it is right-handed; and that it stands up,
+// towards +y, wherever it goes.
+@implementation GKAgent3D {
+  float _pace;
+}
+- (instancetype)init {
+  if ((self = [super init])) _rotation = matrix_identity_float3x3;
+  return self;
+}
+- (BOOL)_apxFlat { return NO; }
+- (V)_apxPlace { return _position; }
+- (V)_apxAhead { return _rightHanded ? -_rotation.columns[2] : _rotation.columns[2]; }
+- (V)_apxVelocity { return to([self _apxAhead], _pace); }
+- (V)velocity { return self._apxVelocity; }  // as documented: from the rotation and the speed
+- (float)speed { return _pace; }
+- (void)setSpeed:(float)s { _pace = s; }
+- (void)_apxLook:(V)ahead {
+  V z = to(_rightHanded ? -ahead : ahead, 1), up = {0, 1, 0};
+  if (fabs(z.y) > 0.9999) up = _rotation.columns[1].y > 0.9999 ? (V){0, 0, -z.y} : _rotation.columns[1];  // straight up or down: as it was
+  V x = to(cross(up, z), 1);
+  if (size(x) < 0.5) x = to(cross((V){0, 0, 1}, z), 1);
+  _rotation = (matrix_float3x3){{x, cross(z, x), z}};
+}
+- (void)updateWithDeltaTime:(NSTimeInterval)dt {
+  [self _apxUpdate:^{
+    V v;
+    if (![self _apxStep:dt velocity:&v]) return;
+    if (size(v) > 1e-4) [self _apxLook:v];
+    self->_pace = size(v);
+    self->_position = next(self->_position, v, dt);
+  }];
 }
 @end

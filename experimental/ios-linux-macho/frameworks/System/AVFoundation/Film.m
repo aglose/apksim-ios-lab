@@ -18,23 +18,27 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   NSMutableData *_bytes;
   BOOL _opened;
   BOOL _tried;
+  ApxMediaSource *_other;  // with the samples, when they are not where the description is
 }
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track {
-  if ([track isKindOfClass:AVCompositionTrack.class] && self.class == ApxTrackSamples.class) return (id)[[ApxComposedSamples alloc] initWithAsset:asset track:track];
+  if (track._apxComposed && self.class == ApxTrackSamples.class) return (id)[[ApxComposedSamples alloc] initWithAsset:asset track:track];
   if ((self = [super init])) {
     _source = asset._apxSource;
     _track = track;
     _ends = INFINITY;
     _t = track._apxMedia;
+    _where = asset._apxFile;
+    NSURL *other = track->_elsewhere ? [NSURL URLWithString:track->_elsewhere relativeToURL:_where].absoluteURL : nil;
+    if (track->_elsewhere) _where = other.isFileURL ? other : nil, _other = _where ? ApxMediaSourceOf(_where, nil, nil) : [ApxMediaSource new];  // no film brings an app to a server
     if (!_source) return nil;
   }
   return self;
 }
 - (void)dealloc {
-  [_source close];
+  [_source close], [_other close];
   ApxMediaSamplesClose(_samples);
 }
-- (void)cancel { [_source cancel]; }
+- (void)cancel { [_source cancel], [_other cancel]; }
 - (double)endOfRank:(uint32_t)rank {
   double next = rank + 1 < _samples->count ? CMTimeGetSeconds([self timeOf:_samples->shown[rank + 1]]) : INFINITY;
   return next < _ends ? next : INFINITY;
@@ -55,8 +59,15 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
     int number = 0;
     fragments = m->fragmented != 0;
     while (number < m->count && m->tracks[number].id != _t->id) number++;
-    wrong = ApxMediaSamples(readSource, (__bridge void *)_source, _source->_length, m, number, &_samples);
-    if (_t->ends > 0 && !m->fragmented) _ends = _t->ends - 1e-3;  // which was rounded to the film's own timescale
+    if (_other && ![_other open]) {
+      _error = _other->_error ?: damaged();
+      ApxMediaClose(m);
+      return NO;
+    }
+    if (number < m->count && m->tracks[number].entry) _entry = [NSData dataWithBytes:m->tracks[number].entry length:m->tracks[number].entrySize];
+    wrong = ApxMediaSamples(readSource, (__bridge void *)(_other ?: _source), (_other ?: _source)->_length, m, number, &_samples);
+    // Which was rounded to the film's own timescale. PCM may lose none of its last frames for that.
+    if (_t->ends > 0) _ends = _t->ends - (_samples && _samples->count && _t->kind == 'soun' && _samples->sample[0].length <= _samples->sample[0].count ? 1e-6 : 1e-3);
     ApxMediaClose(m);
   } else if (wrong == ApxMediaUnknown) {  // a sound without a container, or a simple one
     NSData *all = [_source whole];
@@ -82,9 +93,9 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   }
   if (!_bytes) _bytes = [NSMutableData data];
   _bytes.length = size;
-  int64_t got = [_source readAt:at into:_bytes.mutableBytes length:size];
+  int64_t got = [_other ?: _source readAt:at into:_bytes.mutableBytes length:size];
   if (got == (int64_t)size) return _bytes;
-  _error = _source->_error ?: damaged();
+  _error = (_other ?: _source)->_error ?: damaged();
   return nil;
 }
 - (CMFormatDescriptionRef)formatOf:(uint32_t)number { return (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject; }

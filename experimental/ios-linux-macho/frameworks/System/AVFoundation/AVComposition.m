@@ -29,7 +29,7 @@ K(AVTrackAssociationTypeMetadataReferent)
 @implementation AVAsset (ApxParts)
 - (BOOL)_apxComposed { return [self isKindOfClass:AVComposition.class]; }
 - (NSArray<ApxPart *> *)_apxPartsOf:(AVAssetTrack *)track {
-  if ([track isKindOfClass:AVCompositionTrack.class]) return ((AVCompositionTrack *)track)._apxParts;
+  if (track._apxComposed) return track._apxComposed._apxParts;
   return @[ [ApxPart partOf:self track:track source:track.timeRange target:track.timeRange] ];
 }
 @end
@@ -177,7 +177,7 @@ static CMTime endOf(AVCompositionTrackSegment *s) { return s ? CMTimeRangeGetEnd
     t.samples = (uint64_t)llround(samples);
     t.bytes = (uint64_t)llround(bytes);
     t.shortest = isfinite(shortest) ? (uint32_t)MIN(MAX(1, round(shortest * t.timescale)), UINT32_MAX) : 0;
-    t.tag = NULL, t.config = NULL, t.table = NULL, t.configSize = t.tableSize = 0;
+    t.tag = NULL, t.config = NULL, t.table = NULL, t.refers = 0, t.configSize = t.tableSize = 0;
     _t = t;
     _formats = nil;
   }
@@ -206,7 +206,7 @@ static CMTime endOf(AVCompositionTrackSegment *s) { return s ? CMTimeRangeGetEnd
 }
 - (BOOL)_apxTakes:(AVAssetTrack *)track {
   const ApxMediaTrack *a = &_t, *b = track._apxMedia;
-  if (a->kind != b->kind) return NO;
+  if (!b || a->kind != b->kind) return NO;
   if (!a->samples) return YES;
   return a->codec == b->codec && (a->kind == 'vide' ? CGSizeEqualToSize(self.naturalSize, track.naturalSize) : a->rate == b->rate && a->channels == b->channels);
 }
@@ -219,6 +219,7 @@ static CMTime endOf(AVCompositionTrackSegment *s) { return s ? CMTimeRangeGetEnd
   return YES;
 }
 - (BOOL)isSelfContained { return NO; }
+- (AVCompositionTrack *)_apxComposed { return self; }
 - (AVCompositionTrackSegment *)segmentForTrackTime:(CMTime)time { return (id)[super segmentForTrackTime:time]; }
 - (NSArray *)availableTrackAssociationTypes {
   @synchronized(self) {
@@ -317,13 +318,13 @@ static BOOL counts(CMTime t) { return CMTIME_IS_NUMERIC(t) && t.value >= 0; }
   CMTimeRange part = CMTimeRangeGetIntersection(range, track.timeRange);
   if (!CMTIMERANGE_IS_VALID(part) || CMTIMERANGE_IS_EMPTY(part)) return refuse(error, AVErrorInvalidCompositionTrackSegmentSourceDuration, @"The track has nothing in this time range."), nil;
   NSMutableArray *all = [NSMutableArray array];
-  if (![track isKindOfClass:AVCompositionTrack.class]) {
+  if (!track._apxComposed) {
     AVCompositionTrackSegment *s = [[AVCompositionTrackSegment alloc] initWithURL:track->_url trackID:track.trackID sourceTimeRange:part targetTimeRange:CMTimeRangeMake(before, part.duration)];
     s->_asset = home;
     s->_track = track;
     return @[ s ];
   }
-  for (AVCompositionTrackSegment *s in track.segments) {
+  for (AVCompositionTrackSegment *s in track._apxComposed.segments) {
     CMTimeRange target = CMTimeRangeGetIntersection(s->_map.target, part);
     if (CMTIMERANGE_IS_EMPTY(target)) continue;
     CMTimeRange source = s->_map.source;
@@ -467,6 +468,7 @@ static BOOL counts(CMTime t) { return CMTIME_IS_NUMERIC(t) && t.value >= 0; }
   for (AVAssetTrack *t in self.tracks) most = CMTimeMaximum(most, t->_length);
   return most;
 }
+- (CGSize)_apxNatural { return self.naturalSize; }
 - (CGSize)naturalSize {
   if (_natural.width > 0) return _natural;
   CGSize all = CGSizeZero;
@@ -525,6 +527,7 @@ static BOOL counts(CMTime t) { return CMTIME_IS_NUMERIC(t) && t.value >= 0; }
 // All tracks of the asset at once. UNDOCUMENTED: a new track is turned as the one that it was made for.
 - (BOOL)insertTimeRange:(CMTimeRange)range ofAsset:(AVAsset *)asset atTime:(CMTime)start error:(NSError **)error {
   if (error) *error = nil;
+  if (!asset) return refuse(error, AVErrorNoSourceTrack, @"There is no asset.");
   if (![asset _apxWait]) {
     if (error) *error = asset->_error;
     return NO;
@@ -535,7 +538,7 @@ static BOOL counts(CMTime t) { return CMTIME_IS_NUMERIC(t) && t.value >= 0; }
   NSMutableArray<AVMutableCompositionTrack *> *rest = [self.tracks mutableCopy];
   BOOL any = NO;
   for (AVAssetTrack *from in asset.tracks) {
-    if (!([from.mediaType isEqual:AVMediaTypeVideo] || [from.mediaType isEqual:AVMediaTypeAudio])) continue;
+    if (![@[ AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeMetadata ] containsObject:from.mediaType]) continue;
     AVMutableCompositionTrack *to = nil;
     for (AVMutableCompositionTrack *t in rest) if (!to && [t _apxTakes:from]) to = t;
     BOOL made = !to;

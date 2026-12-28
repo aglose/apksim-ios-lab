@@ -7,6 +7,8 @@
 // A context that draws on another thread is left alone.
 - (void)_apxDelete:(GLuint)texture;
 - (void)_apxSweep;
+// A new context of the group, of the version of those it has; nil if there is none.
+- (EAGLContext *)_apxAnother;
 @end
 @interface EAGLContext (Apx)
 // The pixels of a renderbuffer or a texture (`kind`), the first row first, `row` of them from one row to the next. The app's state is as it

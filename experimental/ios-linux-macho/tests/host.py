@@ -91,6 +91,7 @@ def build():
     (bare / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>NoImports</string>'
                                      "<key>CFBundleIdentifier</key><string>dev.apksim.noimports</string></dict></plist>")
     build_siblings(cc, link)
+    build_empty_symbol(b, cc, link)
     print(f"built {app}")
 
 
@@ -115,6 +116,37 @@ def build_siblings(cc, link):
         (own / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key>'
                                         f"<string>{name}</string><key>CFBundleIdentifier</key>"
                                         f"<string>dev.apksim.{name.lower()}</string></dict></plist>")
+
+
+def build_empty_symbol(b, cc, link):
+    """EmptySymbol.app: a symbol without code lies at the address of the function that catches, and its entry in the unwind table,
+    which says that there is nothing to unwind, comes after that function's own. The order of the files decides that, and the order
+    file where they lie. Compilers for Swift make such symbols."""
+    own = DIR / "EmptySymbol.app"
+    own.mkdir(parents=True, exist_ok=True)
+    (DIR / "catches.m").write_text("""
+@interface NSObject
++ (id)new;
+@end
+__attribute__((noinline)) void throws(void) { @throw [NSObject new]; }
+__attribute__((noinline)) int catches(void) {
+  @try { throws(); } @catch (id e) { return 9; }
+  return 1;
+}
+int main(void) { return catches(); }
+""")
+    (DIR / "nothing.s").write_text(".text\n.p2align 2\n.globl _before, _nothing\n_before:\n  ret\n_nothing:\n.subsections_via_symbols\n")
+    (DIR / "order.txt").write_text("_before\n_nothing\n_catches\n")
+    for cmd in ([*cc, "-fobjc-arc", "-c", DIR / "catches.m", "-o", DIR / "catches.o"], [*cc, "-c", DIR / "nothing.s", "-o", DIR / "nothing.o"],
+                [*link, "-e", "_main", "-undefined", "dynamic_lookup", "-order_file", DIR / "order.txt", "-o", own / "EmptySymbol",
+                 DIR / "catches.o", DIR / "nothing.o", DIR / "MiniKit.dylib"]):
+        subprocess.run([str(c) for c in cmd], check=True)
+    at = {n: a for a, _, n in (x.split() for x in subprocess.run([str(b.tool("llvm-nm")), str(own / "EmptySymbol")], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines()
+                               if len(x.split()) == 3)}
+    if at["_nothing"] != at["_catches"]:
+        sys.exit("tests/host.py: the linker laid out EmptySymbol in another way")
+    (own / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key>'
+                                    "<string>EmptySymbol</string><key>CFBundleIdentifier</key><string>dev.apksim.emptysymbol</string></dict></plist>")
 
 
 def build_cxx(b, cc, link):
@@ -203,6 +235,8 @@ def run():
         check(f"C++: {kind}", rc == status and in_order(text, wants) and never not in text, f"status {rc}, wanted {status}, {wants} and not {never!r}\n{text}")
     rc, text = launch(app=DIR / "NoImports.app")
     check("an app that imports nothing", rc == 5, f"status {rc}\n{text}")
+    rc, text = launch(app=DIR / "EmptySymbol.app")
+    check("an exception for a function that shares its address with an empty symbol", rc == 9, f"status {rc}\n{text}")
     rc, text = launch(app=DIR / "Siblings.app")
     check("a framework that needs the one beside it", rc == 7, f"status {rc}\n{text}")
     rc, text = launch(app=DIR / "Outside.app")

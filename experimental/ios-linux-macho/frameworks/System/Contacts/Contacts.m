@@ -421,6 +421,7 @@ SET(NonGregorianBirthday, NSDateComponents *, nonGregorianBirthday)
 @implementation CNContactFormatter
 + (id<CNKeyDescriptor>)descriptorForRequiredKeysForStyle:(CNContactFormatterStyle)style { return @"apx.name"; }
 + (NSString *)stringFromContact:(CNContact *)c style:(CNContactFormatterStyle)style {
+  if (!c) return nil;
   if (c.contactType == CNContactTypeOrganization && c.organizationName.length) return c.organizationName;
   NSMutableArray *parts = [NSMutableArray array];
   for (NSString *s in @[ c.namePrefix, c.givenName, c.middleName, c.familyName, c.nameSuffix ])

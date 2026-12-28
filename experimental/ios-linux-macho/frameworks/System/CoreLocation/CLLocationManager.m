@@ -334,39 +334,37 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 @end
 
 @implementation CLGeocoder {
-  BOOL _cancelled;
+  NSUInteger _asked, _cancelled;  // how many requests there were, and up to which of them they are cancelled
 }
-- (void)_apxFail:(CLGeocodeCompletionHandler)done {
-  apx_gap("CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)");
+// The answer comes from the places that the command `map` gave (MapKit/Places.m).
+- (void)_apxAnswer:(CLGeocodeCompletionHandler)done text:(NSString *)text near:(CLLocation *)near region:(CLRegion *)region {
   _geocoding = YES;
-  _cancelled = NO;
+  NSUInteger mine = ++_asked;
   ApxOnMain(^{
-    self->_geocoding = NO;
-    if (done) done(nil, failure(self->_cancelled ? kCLErrorGeocodeCanceled : kCLErrorNetwork));
+    if (mine == self->_asked) self->_geocoding = NO;
+    if (!done) return;
+    if (mine <= self->_cancelled) return done(nil, failure(kCLErrorGeocodeCanceled));
+    NSArray<CLPlacemark *> *found = ApxMapPlacemarks(text, near, region);
+    if (!found) apx_gap("CLGeocoder (there is no geocoding service, and the request ends with kCLErrorNetwork; the command `map` gives places)");
+    if (found.count) done(found, nil);
+    else done(nil, failure(found ? kCLErrorGeocodeFoundNoResult : kCLErrorNetwork));
   });
 }
-- (void)cancelGeocode { _cancelled = YES; }
-- (void)reverseGeocodeLocation:(CLLocation *)l completionHandler:(CLGeocodeCompletionHandler)done { [self _apxFail:done]; }
-- (void)reverseGeocodeLocation:(CLLocation *)l
-               preferredLocale:(NSLocale *)locale
-             completionHandler:(CLGeocodeCompletionHandler)done {
-  [self _apxFail:done];
+- (void)cancelGeocode { _cancelled = _asked, _geocoding = NO; }
+- (void)reverseGeocodeLocation:(CLLocation *)l completionHandler:(CLGeocodeCompletionHandler)done { [self _apxAnswer:done text:nil near:l region:nil]; }
+- (void)reverseGeocodeLocation:(CLLocation *)l preferredLocale:(NSLocale *)locale completionHandler:(CLGeocodeCompletionHandler)done {
+  [self _apxAnswer:done text:nil near:l region:nil];
 }
 - (void)geocodeAddressDictionary:(NSDictionary *)address completionHandler:(CLGeocodeCompletionHandler)done {
-  [self _apxFail:done];
+  NSMutableArray *parts = [NSMutableArray array];
+  for (NSString *key in @[ @"Street", @"City", @"State", @"ZIP", @"Country" ]) if ([address[key] isKindOfClass:NSString.class]) [parts addObject:address[key]];
+  [self _apxAnswer:done text:[parts componentsJoinedByString:@" "] near:nil region:nil];
 }
-- (void)geocodeAddressString:(NSString *)address completionHandler:(CLGeocodeCompletionHandler)done {
-  [self _apxFail:done];
+- (void)geocodeAddressString:(NSString *)address completionHandler:(CLGeocodeCompletionHandler)done { [self _apxAnswer:done text:address near:nil region:nil]; }
+- (void)geocodeAddressString:(NSString *)address inRegion:(CLRegion *)region completionHandler:(CLGeocodeCompletionHandler)done {
+  [self _apxAnswer:done text:address near:nil region:region];
 }
-- (void)geocodeAddressString:(NSString *)address
-                    inRegion:(CLRegion *)region
-           completionHandler:(CLGeocodeCompletionHandler)done {
-  [self _apxFail:done];
-}
-- (void)geocodeAddressString:(NSString *)address
-                    inRegion:(CLRegion *)region
-             preferredLocale:(NSLocale *)locale
-           completionHandler:(CLGeocodeCompletionHandler)done {
-  [self _apxFail:done];
+- (void)geocodeAddressString:(NSString *)address inRegion:(CLRegion *)region preferredLocale:(NSLocale *)locale completionHandler:(CLGeocodeCompletionHandler)done {
+  [self _apxAnswer:done text:address near:nil region:region];
 }
 @end

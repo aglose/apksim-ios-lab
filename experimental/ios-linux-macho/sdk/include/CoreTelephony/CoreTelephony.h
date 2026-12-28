@@ -62,12 +62,52 @@ typedef void (^CellularDataRestrictionDidUpdateNotifier)(CTCellularDataRestricte
 @property (nonatomic, copy, nullable) NSString *ICCID NS_SWIFT_NAME(iccid);
 @property (nonatomic, copy, nullable) NSString *EID NS_SWIFT_NAME(eid);
 @end
+typedef NS_ENUM(NSInteger, CTCellularPlanCapability) { CTCellularPlanCapabilityDataAndVoice, CTCellularPlanCapabilityDataOnly };
+NS_SWIFT_NAME(CTCellularPlanProperties.lifecycle)
+@interface CTCellularPlanLifecycleProperties : NSObject <NSSecureCoding>
+@property (nonatomic, strong) NSDateComponents *expirationDate;
+@end
+@interface CTCellularPlanProperties : NSObject <NSSecureCoding>
+@property (nonatomic, copy, nullable) NSString *associatedIccid;
+@property (nonatomic) CTCellularPlanCapability simCapability;
+@property (nonatomic, copy) NSArray<NSString *> *supportedRegionCodes NS_REFINED_FOR_SWIFT;
+@property (nonatomic, strong, nullable) CTCellularPlanLifecycleProperties *lifecycleProperties;
+@end
 @interface CTCellularPlanProvisioning : NSObject
 - (BOOL)supportsCellularPlan;
 @property (nonatomic, readonly) BOOL supportsEmbeddedSIM;
 - (void)addPlanWith:(CTCellularPlanProvisioningRequest *)request
     completionHandler:(void (^)(CTCellularPlanProvisioningAddPlanResult result))completionHandler
     NS_SWIFT_NAME(addPlan(with:completionHandler:));
+- (void)addPlanWithRequest:(CTCellularPlanProvisioningRequest *)request properties:(nullable CTCellularPlanProperties *)properties
+    completionHandler:(void (^)(CTCellularPlanProvisioningAddPlanResult result))completionHandler NS_SWIFT_NAME(addPlan(request:properties:completionHandler:));
+- (void)updateCellularPlanProperties:(CTCellularPlanProperties *)properties completionHandler:(void (^)(NSError *_Nullable error))completionHandler NS_SWIFT_NAME(update(_:completionHandler:));
+@end
+typedef NS_ENUM(NSInteger, CTCellularPlanStatusAuthorization) {
+  CTCellularPlanStatusAuthorizationAuthorized, CTCellularPlanStatusAuthorizationNotAuthorized, CTCellularPlanStatusAuthorizationNotSupported, CTCellularPlanStatusAuthorizationRestricted
+};
+typedef NS_ENUM(NSInteger, CTCellularPlanStatusAvailability) { CTCellularPlanStatusAvailabilityAvailable, CTCellularPlanStatusAvailabilityUnavailable };
+typedef NS_ENUM(NSInteger, CTCellularPlanStatusAvailabilityConfidence) { CTCellularPlanStatusAvailabilityConfidenceHigh, CTCellularPlanStatusAvailabilityConfidenceLow };
+@interface CTCellularPlanStatus : NSObject
++ (void)getTokenWithCompletion:(void (^)(NSString *_Nullable token, NSError *_Nullable error))completionHandler;
++ (void)checkValidityOfToken:(NSString *)token completionHandler:(void (^)(BOOL isValid, NSError *_Nullable error))completionHandler NS_SWIFT_NAME(checkValidity(ofToken:completionHandler:));
++ (void)requestAuthorizationForPhoneNumber:(NSString *)phoneNumber completion:(void (^)(CTCellularPlanStatusAuthorization status, NSError *_Nullable error))completionHandler;
++ (void)getAuthorizationStatusForPhoneNumber:(NSString *)phoneNumber completion:(void (^)(CTCellularPlanStatusAuthorization status, NSError *_Nullable error))completionHandler;
++ (void)getStatusHintForPhoneNumber:(NSString *)phoneNumber
+    completion:(void (^)(CTCellularPlanStatusAvailability availability, CTCellularPlanStatusAvailabilityConfidence confidence, NSError *_Nullable error))completionHandler NS_SWIFT_NAME(getHintForPhoneNumber(_:completion:));
+@end
+typedef NS_ENUM(NSInteger, CTQuickSwitchState) { CTQuickSwitchStateActive, CTQuickSwitchStateFailed, CTQuickSwitchStateNotEnrolled, CTQuickSwitchStatePassive };
+@class CTQuickSwitchManager;
+NS_SWIFT_NAME(CTQuickSwitchManager.Delegate)
+@protocol CTQuickSwitchManagerDelegate <NSObject>
+- (void)quickSwitchManager:(CTQuickSwitchManager *)quickSwitchManager didChangeToState:(CTQuickSwitchState)state;
+@end
+@interface CTQuickSwitchManager : NSObject
+@property (nonatomic, weak, nullable) id<CTQuickSwitchManagerDelegate> delegate;
+- (void)getDeviceState:(void (^)(CTQuickSwitchState state, NSError *_Nullable error))completionHandler;
+- (void)getPhoneNumberStateForSuffix:(NSString *)phoneNumberSuffix completion:(void (^)(CTQuickSwitchState state, NSError *_Nullable error))completionHandler NS_SWIFT_NAME(getPhoneNumberState(forSuffix:completion:));
++ (void)registerForLaunchOnQuickSwitchStateEvents:(void (^)(NSError *_Nullable error))completionHandler;
++ (void)unregisterForLaunchOnQuickSwitchStateEvents:(void (^)(NSError *_Nullable error))completionHandler;
 @end
 @interface CTSubscriber : NSObject
 @property (nonatomic, readonly) NSString *identifier;

@@ -71,6 +71,65 @@ static void check_connection(void) {
   INT(code, NSXPCConnectionInvalid);
   CHECK(!dispatch_semaphore_wait(over, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)));
 }
+// To a listener of the process itself calls go both ways, and either side can end it.
+@interface Ponger : NSObject <Pinging, NSXPCListenerDelegate>
+@property NSXPCConnection *with;
+@property BOOL refuses;
+@end
+@implementation Ponger
+- (void)pingWithReply:(void (^)(NSString *))reply { reply(@"pong"); }
+- (BOOL)listener:(NSXPCListener *)l shouldAcceptNewConnection:(NSXPCConnection *)c {
+  if (self.refuses) return NO;
+  c.exportedInterface = c.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(Pinging)];
+  c.exportedObject = self;
+  self.with = c;
+  [c resume];
+  return YES;
+}
+@end
+static void check_connection_inside(void) {
+  Ponger *there = [Ponger new], *here = [Ponger new];
+  NSXPCListener *listener = [NSXPCListener anonymousListener];
+  listener.delegate = there;
+  [listener resume];
+  NSXPCConnection *c = [[NSXPCConnection alloc] initWithListenerEndpoint:listener.endpoint];
+  c.exportedInterface = c.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(Pinging)];
+  c.exportedObject = here;
+  dispatch_semaphore_t said = dispatch_semaphore_create(0), over = dispatch_semaphore_create(0);
+  __block int answers = 0;
+  void (^count)(NSString *) = ^(NSString *s) {
+    if ([s isEqual:@"pong"]) answers++;
+    dispatch_semaphore_signal(said);
+  };
+  [c resume];
+  [[c remoteObjectProxyWithErrorHandler:^(NSError *e) { dispatch_semaphore_signal(said); }] pingWithReply:count];
+  dispatch_time_t late = dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC);
+  CHECK(!dispatch_semaphore_wait(said, late) && answers == 1);
+  [there.with.remoteObjectProxy pingWithReply:count];
+  CHECK(!dispatch_semaphore_wait(said, late) && answers == 2);
+  [[c synchronousRemoteObjectProxyWithErrorHandler:^(NSError *e) {}] pingWithReply:count];
+  INT(answers, 3);
+  dispatch_semaphore_wait(said, late);  // that of this answer
+  // A call that waits, out of the reply to another
+  [[c remoteObjectProxyWithErrorHandler:^(NSError *e) { dispatch_semaphore_signal(said); }] pingWithReply:^(NSString *s) {
+    [[c synchronousRemoteObjectProxyWithErrorHandler:^(NSError *e) {}] pingWithReply:count];
+  }];
+  CHECK(!dispatch_semaphore_wait(said, late) && answers == 4);
+  there.with.invalidationHandler = ^{ dispatch_semaphore_signal(over); };
+  [c invalidate];
+  CHECK(!dispatch_semaphore_wait(over, late));
+
+  there.refuses = YES;
+  c = [[NSXPCConnection alloc] initWithListenerEndpoint:listener.endpoint];
+  c.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(Pinging)];
+  c.invalidationHandler = ^{ dispatch_semaphore_signal(over); };
+  [c resume];
+  __block NSInteger code = 0;  // the call was made before the other side refused
+  [[c remoteObjectProxyWithErrorHandler:^(NSError *e) { code = e.code; dispatch_semaphore_signal(said); }] pingWithReply:count];
+  CHECK(!dispatch_semaphore_wait(over, late));
+  CHECK(!dispatch_semaphore_wait(said, late));
+  INT(code, NSXPCConnectionInvalid);
+}
 static NSInvocation *invocation(id target, SEL s) {
   NSInvocation *i = [NSInvocation invocationWithMethodSignature:[target methodSignatureForSelector:s]];
   i.selector = s;
@@ -79,6 +138,7 @@ static NSInvocation *invocation(id target, SEL s) {
 }
 void check_invocation(void) {
   check_connection();
+  check_connection_inside();
   Callee *c = [Callee new];
   NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes:"d@:i@{Pair=dd}"];
   INT(sig.numberOfArguments, 5);

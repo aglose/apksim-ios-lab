@@ -226,8 +226,10 @@ static GLint inside(GLint format, GLenum type) {
   }
   return format;
 }
+// EXT_sRGB names the pixels as it does the texture, which the desktop knows as a texture's format only.
+static GLenum outside(GLenum format) { return format == GL_SRGB_ALPHA_EXT ? GL_RGBA : format == GL_SRGB_EXT ? GL_RGB : format; }
 static void sh_glTexImage2D(GLenum t, GLint level, GLint in, GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type, const void *p) {
-  real_glTexImage2D(t, level, inside(in, type), w, h, border, format, type_of(type), p);
+  real_glTexImage2D(t, level, inside(in, type), w, h, border, outside(format), type_of(type), p);
 }
 static void sh_glCompressedTexImage2D(GLenum t, GLint level, GLenum in, GLsizei w, GLsizei h, GLint border, GLsizei size, const void *p) {
   Blocks b;
@@ -254,7 +256,7 @@ static void sh_glCompressedTexImage3D(GLenum t, GLint level, GLenum in, GLsizei 
   end_upload(&u);
 }
 static void sh_glTexSubImage2D(GLenum t, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *p) {
-  real_glTexSubImage2D(t, level, x, y, w, h, format, type_of(type), p);
+  real_glTexSubImage2D(t, level, x, y, w, h, outside(format), type_of(type), p);
 }
 static void sh_glTexStorage2D(GLenum t, GLsizei levels, GLenum in, GLsizei w, GLsizei h) { real_glTexStorage2D(t, levels, (GLenum)inside((GLint)in, 0), w, h); }
 static void sh_glTexStorage3D(GLenum t, GLsizei levels, GLenum in, GLsizei w, GLsizei h, GLsizei d) { real_glTexStorage3D(t, levels, (GLenum)inside((GLint)in, 0), w, h, d); }

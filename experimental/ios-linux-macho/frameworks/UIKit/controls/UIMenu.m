@@ -116,11 +116,26 @@ static NSString *new_identifier(void) {
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 
+@implementation UIDeferredMenuElementProvider {
+ @package
+  void (^_provider)(void (^)(NSArray<UIMenuElement *> *));
+}
++ (instancetype)providerWithElementProvider:(void (^)(void (^)(NSArray<UIMenuElement *> *)))provider {
+  UIDeferredMenuElementProvider *p = [(id)[self alloc] init];
+  p->_provider = [provider copy];
+  return p;
+}
+@end
+@implementation UIResponder (UIDeferredMenuElement)
+- (UIDeferredMenuElementProvider *)providerForDeferredMenuElement:(UIDeferredMenuElement *)e { return nil; }
+@end
 @implementation UIDeferredMenuElement {
   void (^_provider)(void (^)(NSArray<UIMenuElement *> *));
   BOOL _keeps;  // asks once
   NSArray<UIMenuElement *> *_had;
+  BOOL _asksFocus;
 }
+@synthesize identifier = _identifier;
 + (instancetype)elementWithProvider:(void (^)(void (^)(NSArray<UIMenuElement *> *)))provider {
   UIDeferredMenuElement *e = [[self alloc] init];
   e->_provider = [provider copy];
@@ -132,10 +147,24 @@ static NSString *new_identifier(void) {
   e->_keeps = NO;
   return e;
 }
++ (instancetype)elementUsingFocusWithIdentifier:(UIDeferredMenuElementIdentifier)identifier shouldCacheItems:(BOOL)keeps {
+  UIDeferredMenuElement *e = [[self alloc] init];
+  e->_identifier = [identifier copy], e->_keeps = keeps, e->_asksFocus = YES;
+  return e;
+}
+// UNDOCUMENTED: the identifier of an element that the app did not name.
+- (UIDeferredMenuElementIdentifier)identifier { return _identifier ?: (_identifier = NSUUID.UUID.UUIDString); }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done {
+- (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done from:(UIResponder *)first {
   if (_had) return done(_had);
-  _provider(^(NSArray<UIMenuElement *> *elements) {
+  void (^ask)(void (^)(NSArray<UIMenuElement *> *)) = _provider;
+  if (_asksFocus) {
+    UIDeferredMenuElementProvider *found = nil;
+    for (UIResponder *r = first; r && !found; r = r.nextResponder) found = [r providerForDeferredMenuElement:self];
+    if (!found) return done(@[]);  // asked again the next time
+    ask = found->_provider;
+  }
+  ask(^(NSArray<UIMenuElement *> *elements) {
     if (self->_keeps) self->_had = [elements copy];
     done(elements);
   });
@@ -156,5 +185,6 @@ static NSString *new_identifier(void) {
   c->_actions = [actions copy];
   return c;
 }
-- (UIMenu *)_apxMenu { return _actions ? _actions(@[]) : nil; }
+- (UIMenu *)_apxMenuWith:(NSArray<UIMenuElement *> *)suggested { return _actions ? _actions(suggested) : nil; }
+- (UIMenu *)_apxMenu { return [self _apxMenuWith:@[]]; }
 @end

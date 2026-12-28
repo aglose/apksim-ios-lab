@@ -71,6 +71,18 @@ static void slide(CGPoint a, CGPoint b, double seconds, double hold) {
   send(100, UITouchPhaseEnded, b);
   finish();
 }
+static void lift(CGPoint a, CGPoint b) {  // a finger that rests until something comes with it
+  start();
+  send(100, UITouchPhaseBegan, a);
+  pass(0.8);
+  for (int i = 1; i <= 20; i++) {
+    send(100, UITouchPhaseMoved, CGPointMake(a.x + (b.x - a.x) * i / 20, a.y + (b.y - a.y) * i / 20));
+    pass(0.02);
+  }
+  pass(0.2);
+  send(100, UITouchPhaseEnded, b);
+  finish();
+}
 static void pinch(CGPoint c, double from, double to, double seconds) {
   start();
   send2(UITouchPhaseBegan, CGPointMake(c.x - from / 2, c.y), CGPointMake(c.x + from / 2, c.y));
@@ -335,13 +347,22 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
       ApxVoiceOver(!strcmp(argv[1], "on"));
       return ok();
     }
-    if (!strcmp(argv[1], "activate") && gPlaying) return errorOf(@"another gesture is running");
+    if ((!strcmp(argv[1], "activate") || !strcmp(argv[1], "drag")) && gPlaying) return errorOf(@"another gesture is running");
     CGPoint p = CGPointZero;
+    if (!strcmp(argv[1], "drag")) {
+      CGPoint to = CGPointZero;
+      char *wrong = ApxVoiceOverDrag(argc > 2 ? [NSString stringWithUTF8String:rest(raw, 2)] : nil, &p, &to);
+      if (wrong) return wrong;
+      double k = gScale();
+      lift(CGPointMake(round(p.x * k), round(p.y * k)), CGPointMake(round(to.x * k), round(to.y * k)));
+      return ok();
+    }
     char *answer = ApxVoiceOverCommand(argc, argv, argc > 2 ? [NSString stringWithUTF8String:rest(raw, 2)] : nil, &p);
     if (answer) return answer;
     tapAt(CGPointMake(round(p.x * gScale()), round(p.y * gScale())), 0.035);
     return ok();
   }
+  if (IS("screenshot")) return ApxScreenshotCommand(argc > 1 ? [NSString stringWithUTF8String:rest(raw, 1)] : nil);
   if (IS("fontscale"))
     return numbers(argc, argv, 1, 1) && ApxSetFontScale(atof(argv[1])) ? ok() : errorOf(@"fontscale POSITIVE_NUMBER");
   if (IS("text-size"))
@@ -390,8 +411,11 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   // Read by the frameworks that need them.
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
+  if (IS("map")) return ApxMapCommand(rest(raw, 1));
   if (IS("motion")) return ApxMotionCommand(rest(raw, 1));
+  if (IS("spotlight")) return ApxSpotlightCommand(rest(raw, 1));
   if (IS("media")) return ApxMediaCommand(argc, argv);
+  if (IS("audio")) return ApxAudioCommand(argc, argv);
   if (IS("health")) {
     char *(*command)(const char *) = apx_kit_part_symbol("HealthKit", "_ApxHealthCommand", true);
     return command ? command(rest(raw, 1)) : errorOf(@"this runner has no HealthKit");
@@ -414,6 +438,8 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   if (IS("pencil")) return ApxPencilCommand(argc, argv);
   if (IS("hinge")) return ApxHingeCommand(argc, argv);
+  if (IS("dictate")) return ApxDictateCommand(rest(raw, 1));
+  if (IS("suggest")) return ApxSuggestCommand(argc, argv, rest(raw, 2));
   if (IS("band")) return ApxBandCommand(argc, argv);
   if (IS("network")) return cmdNetwork(argc, argv);
   if (IS("nfc")) {
@@ -424,12 +450,17 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     char *(*command)(int, char **, const char *) = apx_kit_part_symbol("GameController", "_ApxGamepadCommand", true);
     return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no GameController");
   }
+  if (IS("gamecenter")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("GameKit", "_ApxGameCenterCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no GameKit");
+  }
   if (IS("bluetooth") || IS("ble")) {
     char *(*command)(int, char **, const char *) = apx_kit_part_symbol("CoreBluetooth", "_ApxBluetoothCommand", true);
     return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no CoreBluetooth");
   }
   if (IS("watch")) return ApxWatchCommand(argc, argv, argc > 2 ? rest(raw, 2) : "");
   if (IS("call")) return ApxCallCommand(argc, argv);
+  if (IS("wallet")) return ApxWalletCommand(argc, argv);
   if (IS("push"))
     return argc >= 2 && !strcasecmp(argv[1], "voip") ? ApxVoIPPush(rest(raw, 2)) : errorOf(@"push voip JSON");
   if (IS("intent") || IS("control")) {  // in overlays/AppIntents and overlays/WidgetKit, which only apps that use them load

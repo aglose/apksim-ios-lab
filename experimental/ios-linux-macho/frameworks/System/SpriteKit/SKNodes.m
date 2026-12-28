@@ -1,9 +1,14 @@
 // The nodes that show something: sprites, shapes, texts; the camera, films and sounds.
 #import "SpriteKit_Private.h"
 
-@implementation SKSpriteNode
+@implementation SKSpriteNode {
+  NSData *_outline;  // what its picture covers, for shadows, and of which picture and size
+  SKTexture *_outlined;
+  CGRect _outlineIn;
+}
+@synthesize warpGeometry = _warpGeometry, subdivisionLevels = _subdivisionLevels;
 + (NSArray *)_apxKeys {
-  return [@[@"texture", @"size", @"anchorPoint", @"centerRect", @"color", @"colorBlendFactor", @"blendMode", @"lightingBitMask", @"shadowedBitMask", @"shadowCastBitMask", @"normalTexture"]
+  return [@[@"texture", @"size", @"anchorPoint", @"centerRect", @"color", @"colorBlendFactor", @"blendMode", @"lightingBitMask", @"shadowedBitMask", @"shadowCastBitMask", @"normalTexture", @"shader", @"warpGeometry", @"subdivisionLevels"]
       arrayByAddingObjectsFromArray:[super _apxKeys]];
 }
 - (instancetype)initWithTexture:(SKTexture *)texture color:(UIColor *)color size:(CGSize)size {
@@ -13,6 +18,7 @@
     _size = size;
     _anchorPoint = CGPointMake(0.5, 0.5);
     _centerRect = CGRectMake(0, 0, 1, 1);
+    _subdivisionLevels = 3;
   }
   return self;
 }
@@ -22,7 +28,11 @@
 - (instancetype)initWithColor:(UIColor *)color size:(CGSize)size { return [self initWithTexture:nil color:color size:size]; }
 + (instancetype)spriteNodeWithColor:(UIColor *)color size:(CGSize)size { return [[self alloc] initWithColor:color size:size]; }
 + (instancetype)spriteNodeWithImageNamed:(NSString *)name { return [[self alloc] initWithImageNamed:name]; }
-+ (instancetype)spriteNodeWithImageNamed:(NSString *)name normalMapped:(BOOL)normal { return [self spriteNodeWithImageNamed:name]; }
++ (instancetype)spriteNodeWithImageNamed:(NSString *)name normalMapped:(BOOL)normal {
+  SKSpriteNode *s = [self spriteNodeWithImageNamed:name];
+  if (normal) s.normalTexture = [s.texture textureByGeneratingNormalMap];
+  return s;
+}
 + (instancetype)spriteNodeWithTexture:(SKTexture *)texture { return [[self alloc] initWithTexture:texture]; }
 + (instancetype)spriteNodeWithTexture:(SKTexture *)texture size:(CGSize)size { return [[self alloc] initWithTexture:texture color:UIColor.whiteColor size:size]; }
 + (instancetype)spriteNodeWithTexture:(SKTexture *)texture normalMap:(SKTexture *)map {
@@ -41,21 +51,76 @@
 - (void)setColor:(UIColor *)color { _color = color ?: UIColor.whiteColor, CHANGED(); }
 - (void)setColorBlendFactor:(CGFloat)f { _colorBlendFactor = MAX(0, MIN(1, f)), CHANGED(); }
 - (void)setBlendMode:(SKBlendMode)mode { _blendMode = mode, CHANGED(); }
-- (void)setShader:(SKShader *)shader {
-  _shader = shader;
-  if (shader) apx_gap("SpriteKit: shaders are not run");
-}
-- (void)setLightingBitMask:(uint32_t)mask {
-  _lightingBitMask = mask;
-  if (mask) apx_gap("SpriteKit: lights light nothing");
-}
+- (void)setShader:(SKShader *)shader { _shader = shader, CHANGED(); }
+- (void)setLightingBitMask:(uint32_t)mask { _lightingBitMask = mask, CHANGED(); }
+- (void)setShadowedBitMask:(uint32_t)mask { _shadowedBitMask = mask, CHANGED(); }
+- (void)setShadowCastBitMask:(uint32_t)mask { _shadowCastBitMask = mask, CHANGED(); }
+- (void)setNormalTexture:(SKTexture *)t { _normalTexture = t, CHANGED(); }
+- (void)setWarpGeometry:(SKWarpGeometry *)warp { _warpGeometry = warp, CHANGED(); }
+- (void)setSubdivisionLevels:(NSInteger)levels { _subdivisionLevels = levels, CHANGED(); }
 - (void)scaleToSize:(CGSize)size {
   if (_size.width) self.xScale = size.width / _size.width;
   if (_size.height) self.yScale = size.height / _size.height;
 }
 - (CGRect)_apxBounds { return CGRectStandardize(CGRectMake(-_size.width * _anchorPoint.x, -_size.height * _anchorPoint.y, _size.width, _size.height)); }
 - (SKBlendMode)_apxBlend { return _blendMode; }
+- (CGRect)_apxReach { return _shadowCastBitMask && ApxSKLitBy(_shadowCastBitMask) ? CGRectMake(-1e6, -1e6, 2e6, 2e6) : ApxSKWarpedArea([self _apxBounds], _warpGeometry); }
+- (NSData *)_apxShadowed {
+  if (self.physicsBody) return self.physicsBody->_shapes;
+  CGRect r = [self _apxBounds];
+  if (_outline && _outlined == _texture && CGRectEqualToRect(_outlineIn, r)) return _outline;
+  NSMutableData *shapes = [NSMutableData new];
+  if (_texture) {
+    [shapes appendData:[SKPhysicsBody bodyWithTexture:_texture alphaThreshold:0 size:r.size]->_shapes];
+    ApxShape *s = shapes.mutableBytes;  // those are around the middle
+    for (NSUInteger i = 0; i < shapes.length / sizeof *s; i++)
+      for (int k = 0; k < s[i].n; k++) s[i].p[k].x += CGRectGetMidX(r), s[i].p[k].y += CGRectGetMidY(r);
+  } else {
+    double x = r.origin.x, y = r.origin.y, w = r.size.width, h = r.size.height;
+    ApxShape s = {4, {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}};
+    [shapes appendBytes:&s length:sizeof s];
+  }
+  _outline = shapes, _outlined = _texture, _outlineIn = r;
+  return shapes;
+}
+// What is not only a picture is made in steps: the picture, the lights on it, the shader, the warp.
 - (void)_apxDraw:(CGContextRef)c {
+  if (_shadowCastBitMask && ApxSKLitBy(_shadowCastBitMask)) ApxSKShadow(c, self, _shadowCastBitMask, [self _apxShadowed]);
+  BOOL lit = _lightingBitMask && ApxSKLitBy(_lightingBitMask);
+  if (!lit && !_shader && !_warpGeometry) return [self _apxPlain:c];
+  CGRect r = [self _apxBounds];
+  CGFloat scale = ApxSKScale(c);
+  double above = ApxSKAlpha;
+  CGImageRef picture = NULL;
+  if (lit || _warpGeometry) picture = ApxSKPicture(r, &scale, ^(CGContextRef d) {
+    [self _apxPlain:d];
+    if (!lit) return;
+    ApxSKLight(d, r, self, self->_lightingBitMask, self->_shadowedBitMask, self->_normalTexture ? ^(CGContextRef e) { CGContextDrawImage(e, r, self->_normalTexture.CGImage); } : (void (^)(CGContextRef))nil);
+  });
+  if (_shader) {
+    __attribute__((objc_precise_lifetime)) ApxSKPixels *shown = lit && picture ? [ApxSKPixels of:picture] : nil;
+    ApxSKPaint paint = {.area = r, .texture = _texture._apxTexels, .shown = shown, .alpha = above, .near = _texture.filteringMode == SKTextureFilteringNearest};
+    CGFloat k = _texture ? _colorBlendFactor : 1;
+    [_color getRed:paint.mix green:paint.mix + 1 blue:paint.mix + 2 alpha:paint.mix + 3];
+    for (int i = 0; i < 3; i++) paint.mix[i] = 1 + (paint.mix[i] - 1) * k;
+    if (_texture) paint.mix[3] = 1;
+    if (!_warpGeometry) {
+      if (ApxSKShade(c, _shader, self, &paint)) { CGImageRelease(picture); return; }
+      if (!picture) return [self _apxPlain:c];
+    } else {
+      paint.alpha = 1;
+      const ApxSKPaint *p = &paint;
+      __block BOOL done = NO;
+      CGImageRef after = ApxSKPicture(r, &scale, ^(CGContextRef d) { done = ApxSKShade(d, self->_shader, self, p); });
+      if (done) CGImageRelease(picture), picture = after;
+      else CGImageRelease(after);
+    }
+  }
+  if (_warpGeometry) ApxSKWarp(c, r, picture, _warpGeometry, _subdivisionLevels, _texture.filteringMode == SKTextureFilteringNearest && _texture);
+  else if (picture) CGContextDrawImage(c, r, picture);
+  CGImageRelease(picture);
+}
+- (void)_apxPlain:(CGContextRef)c {
   CGRect r = [self _apxBounds];
   if (!_texture) {
     CGContextSetFillColorWithColor(c, _color.CGColor);
@@ -166,8 +231,8 @@ SET(CGLineCap, lineCap, setLineCap)
 SET(CGLineJoin, lineJoin, setLineJoin)
 SET(BOOL, antialiased, setAntialiased)
 SET(SKBlendMode, blendMode, setBlendMode)
-- (void)setFillShader:(SKShader *)s { _fillShader = s, apx_gap("SpriteKit: shaders are not run"); }
-- (void)setStrokeShader:(SKShader *)s { _strokeShader = s, apx_gap("SpriteKit: shaders are not run"); }
+SET(SKShader *, fillShader, setFillShader)
+SET(SKShader *, strokeShader, setStrokeShader)
 - (CGFloat)lineLength {
   __block CGFloat all = 0;
   __block CGPoint last = CGPointZero, first = CGPointZero;
@@ -189,7 +254,7 @@ SET(SKBlendMode, blendMode, setBlendMode)
   });
   return all;
 }
-- (BOOL)_apxStroked { return _strokeColor && _lineWidth > 0 && CGColorGetAlpha(_strokeColor.CGColor) > 0; }
+- (BOOL)_apxStroked { return _lineWidth > 0 && (_strokeShader || (_strokeColor && CGColorGetAlpha(_strokeColor.CGColor) > 0)); }
 - (CGRect)_apxBounds {
   if (!_path || CGPathIsEmpty(_path)) return CGRectNull;
   CGFloat out = (self._apxStroked ? _lineWidth / 2 : 0) + _glowWidth;
@@ -199,7 +264,18 @@ SET(SKBlendMode, blendMode, setBlendMode)
 - (SKBlendMode)_apxBlend { return _blendMode; }
 - (void)_apxDraw:(CGContextRef)c {
   CGContextSetShouldAntialias(c, _antialiased);
-  if (_fillColor && CGColorGetAlpha(_fillColor.CGColor) > 0) {
+  double above = ApxSKAlpha;
+  BOOL filled = NO;
+  if (_fillShader) {
+    ApxSKPaint paint = {.area = CGPathGetPathBoundingBox(_path), .texture = _fillTexture._apxTexels, .alpha = above};
+    [_fillColor getRed:paint.mix green:paint.mix + 1 blue:paint.mix + 2 alpha:paint.mix + 3];
+    CGContextSaveGState(c);
+    CGContextAddPath(c, _path);
+    CGContextClip(c);
+    filled = ApxSKShade(c, _fillShader, self, &paint);
+    CGContextRestoreGState(c);
+  }
+  if (!filled && _fillColor && CGColorGetAlpha(_fillColor.CGColor) > 0) {
     CGContextAddPath(c, _path);
     if (_fillTexture) {
       CGContextSaveGState(c);
@@ -215,6 +291,18 @@ SET(SKBlendMode, blendMode, setBlendMode)
   CGContextSetLineCap(c, _lineCap);
   CGContextSetLineJoin(c, _lineJoin);
   CGContextSetMiterLimit(c, _miterLimit);
+  if (_strokeShader) {
+    ApxSKPaint paint = {.area = CGRectInset(CGPathGetPathBoundingBox(_path), -_lineWidth, -_lineWidth), .alpha = above, .path = _path, .width = _lineWidth};
+    [_strokeColor getRed:paint.mix green:paint.mix + 1 blue:paint.mix + 2 alpha:paint.mix + 3];
+    CGContextSaveGState(c);
+    CGContextSetLineWidth(c, _lineWidth);
+    CGContextAddPath(c, _path);
+    CGContextReplacePathWithStrokedPath(c);
+    CGContextClip(c);
+    BOOL done = ApxSKShade(c, _strokeShader, self, &paint);
+    CGContextRestoreGState(c);
+    if (done) return;
+  }
   if (_glowWidth > 0) {  // some lines on top of each other, the widest the faintest
     CGContextSaveGState(c);
     CGContextSetStrokeColorWithColor(c, [_strokeColor colorWithAlphaComponent:CGColorGetAlpha(_strokeColor.CGColor) * 0.2].CGColor);
@@ -370,21 +458,6 @@ AGAIN(CGFloat, colorBlendFactor, setColorBlendFactor)
 - (void)didLoadReferenceNode:(SKNode *)node {}
 @end
 
-@implementation SKLightNode
-- (instancetype)init {
-  if ((self = [super init])) {
-    _enabled = YES;
-    _categoryBitMask = 1;
-    _ambientColor = UIColor.blackColor;
-    _lightColor = UIColor.whiteColor;
-    _shadowColor = [UIColor.blackColor colorWithAlphaComponent:0.5];
-    _falloff = 1;
-    apx_gap("SpriteKit: lights light nothing");
-  }
-  return self;
-}
-@end
-
 // ---- Films ----
 @implementation SKVideoNode {
   AVPlayer *_player;
@@ -436,47 +509,117 @@ AGAIN(CGFloat, colorBlendFactor, setColorBlendFactor)
 @end
 
 // ---- Sounds ----
-// It plays a file by itself. UNDOCUMENTED: how a place becomes a loudness; here half the scene's width to the side is one ear's.
+// Its sound goes through the scene's engine: the source, a mixer of its own (volume, left and right), the scene's room (obstacles, reverb, speed), and out.
+// UNDOCUMENTED: how a place becomes a loudness. Here half the scene's width to the side is one ear's, and as far as that the sound is quieter by a factor of 0.7; nothing is
+// heard higher or lower because it moves.
 @implementation SKAudioNode {
-  AVAudioPlayer *_player;
-  BOOL _begun;
-  float _pan;
+  AVAudioFile *_file;
+  AVAudioMixerNode *_own;
+  __weak AVAudioEngine *_in;
+  BOOL _begun, _playing, _loops;
+  int _waiting;  // how often the file is still to be heard
+  unsigned _turn;
 }
-- (instancetype)init { return [self initWithURL:nil]; }
++ (NSArray *)_apxKeys { return [@[@"autoplayLooped", @"positional"] arrayByAddingObjectsFromArray:[super _apxKeys]]; }
+- (instancetype)init { return [self initWithAVAudioNode:nil]; }
 - (instancetype)initWithURL:(NSURL *)url {
-  if ((self = [super init])) {
-    _autoplayLooped = _positional = YES;
-    _player = url ? [[AVAudioPlayer alloc] initWithContentsOfURL:url error:NULL] : nil;
-    _player.enableRate = YES;
-  }
+  AVAudioFile *file = url ? [[AVAudioFile alloc] initForReading:url error:NULL] : nil;
+  if ((self = [self initWithAVAudioNode:file ? [AVAudioPlayerNode new] : nil])) _file = file;
   return self;
 }
 - (instancetype)initWithFileNamed:(NSString *)name { return [self initWithURL:[NSBundle.mainBundle URLForResource:name withExtension:nil]]; }
 - (instancetype)initWithAVAudioNode:(AVAudioNode *)node {
-  if ((self = [self initWithURL:nil])) {
-    _avAudioNode = node;
-    apx_gap("SpriteKit: an SKAudioNode with a node of AVAudioEngine is silent");
-  }
+  if ((self = [super init])) _autoplayLooped = _positional = YES, _avAudioNode = node, __apxVolume = __apxRate = 1;
   return self;
 }
-- (void)_apxPlay { [_player play], _begun = YES; }
-- (void)_apxPause { [_player pause]; }
-- (void)_apxStopSound { [_player stop], _player.currentTime = 0; }
-- (float)_apxVolume { return _player ? _player.volume : 1; }
-- (void)set_apxVolume:(float)v { _player.volume = MAX(0, v); }
-- (float)_apxRate { return _player ? _player.rate : 1; }
-- (void)set_apxRate:(float)v { _player.rate = v; }
-- (float)_apxPan { return _pan; }
-- (void)set_apxPan:(float)v { _player.pan = _pan = MAX(-1, MIN(1, v)); }
-- (void)_apxTick:(double)dt {
-  if (_autoplayLooped && !_begun && _player) {
-    _player.numberOfLoops = -1;
-    [self _apxPlay];
-  }
+- (void)setAvAudioNode:(AVAudioNode *)node {
+  if (node == _avAudioNode) return;
+  [self _apxLeave];
+  _avAudioNode = node, _file = nil, _begun = NO;
+}
+- (void)dealloc { [self _apxLeave]; }
+- (AVAudioPlayerNode *)_apxPlayer { return [_avAudioNode isKindOfClass:AVAudioPlayerNode.class] ? (AVAudioPlayerNode *)_avAudioNode : nil; }
+- (BOOL)_apxJoin {
   SKScene *scene = self.scene;
-  if (_positional && scene.listener && scene.size.width > 0) {
-    double x = [self convertPoint:CGPointZero toNode:scene.listener].x;
-    _player.pan = MAX(-1, MIN(1, _pan + 2 * x / scene.size.width));
+  if (!scene || !_avAudioNode) return NO;
+  AVAudioEngine *engine = scene.audioEngine;
+  if (_in != engine) {
+    [self _apxLeave];
+    if (_avAudioNode.engine && _avAudioNode.engine != engine) {
+      apx_gap("SpriteKit: a sound whose node is in another engine than the scene's is left to that one");
+      return NO;
+    }
+    AVAudioFormat *format = _file.processingFormat ?: [_avAudioNode outputFormatForBus:0];
+    if (!format.channelCount || !format.sampleRate) format = nil;
+    BOOL free = !_avAudioNode.engine || ![engine outputConnectionPointsForNode:_avAudioNode outputBus:0].count;  // an app can have connected it by itself
+    if (!_avAudioNode.engine) [engine attachNode:_avAudioNode];
+    if (free) {
+      AVAudioEnvironmentNode *room = scene._apxRoom;
+      _own = [AVAudioMixerNode new];
+      [engine attachNode:_own];
+      [engine connect:_avAudioNode to:_own format:format];
+      [engine connect:_own to:room fromBus:0 toBus:room.nextAvailableInputBus format:[[AVAudioFormat alloc] initStandardFormatWithSampleRate:format.sampleRate ?: 44100 channels:2]];
+      _own.renderingAlgorithm = AVAudio3DMixingRenderingAlgorithmStereoPassThrough;
+    }
+    _in = engine;
+    [scene._apxSounds addObject:self];
   }
+  [self _apxPlace];
+  if (!engine.running) { NSError *error = nil; if (![engine startAndReturnError:&error]) { NSLog(@"SKAudioNode: %@", error.localizedDescription); return NO; } }
+  return YES;
+}
+- (void)_apxLeave:(AVAudioEngine *)engine { if (_in == engine) [self _apxLeave]; }
+- (void)_apxLeave {  // it is in no scene any more, or in another one
+  AVAudioEngine *engine = _in;
+  [self _apxStopSound];
+  if (_own) {
+    if (_own.engine) [_own.engine detachNode:_own];
+    if (engine && _avAudioNode.engine == engine) [engine detachNode:_avAudioNode];
+  }
+  _own = nil, _in = nil, _begun = NO;
+}
+- (void)_apxHear {  // the file once more, or for ever: then two of them always wait, so that nothing is missing in between
+  AVAudioPlayerNode *player = self._apxPlayer;
+  __weak SKAudioNode *weak = self;
+  unsigned turn = _turn;
+  while (_file && _waiting < (_loops ? 2 : 1)) {
+    _waiting++;
+    [player scheduleFile:_file atTime:nil completionHandler:^{
+      dispatch_async(dispatch_get_main_queue(), ^{
+        SKAudioNode *n = weak;
+        if (!n || n->_turn != turn) return;
+        n->_waiting--;
+        if (n->_loops) [n _apxHear];
+      });
+    }];
+  }
+}
+- (void)_apxPlay {
+  _begun = YES;
+  if (![self _apxJoin]) return;
+  if (!_waiting) [self _apxHear];
+  [self._apxPlayer play], _playing = YES;
+}
+- (void)_apxPause { [self._apxPlayer pause], _playing = NO; }
+- (void)_apxStopSound {
+  _turn++, _waiting = 0, _playing = NO;
+  if (self._apxPlayer.engine) [self._apxPlayer stop];
+}
+- (void)_apxPlace {
+  double pan = __apxPan, near = 1;
+  SKScene *scene = self.scene;
+  if (_positional && scene.size.width > 0) {
+    CGPoint at = [self convertPoint:CGPointZero toNode:scene.listener ?: scene];
+    double x = 2 * at.x / scene.size.width, y = 2 * at.y / scene.size.width;
+    pan += x, near = 1 / sqrt(1 + x * x + y * y);
+  }
+  AVAudioPlayerNode *source = (AVAudioPlayerNode *)_avAudioNode;  // or another one that can be mixed
+  if (_own && [source conformsToProtocol:@protocol(AVAudioMixing)]) source.volume = MAX(0, __apxVolume) * near, source.pan = MAX(-1, MIN(1, pan));
+  else _own.outputVolume = MAX(0, __apxVolume) * near;
+  _own.rate = MAX(.5f, MIN(2, __apxRate)), _own.obstruction = MAX(-100, MIN(0, __apxObstruction)), _own.occlusion = MAX(-100, MIN(0, __apxOcclusion)), _own.reverbBlend = MAX(0, MIN(1, __apxReverb));
+}
+- (void)_apxTick:(double)dt {
+  if (_autoplayLooped && !_begun && _avAudioNode) _loops = YES, [self _apxPlay];
+  if (_in) [self _apxPlace];
 }
 @end

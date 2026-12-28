@@ -102,7 +102,8 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
   CGSize _shownSize;
   NSMutableDictionary<NSValue *, NSNumber *> *_found;  // how what was found is decorated
   BOOL _findAgain;
-  BOOL _editing, _forced, _replacing, _sizeKnown, _linksSet, _marking;
+  BOOL _editing, _forced, _replacing, _sizeKnown, _linksSet, _marking, _ownFragments;
+  double _ownHeight;  // of the app's fragments, if there were any when the text was measured last
   NSRange _marked, _markedSel;
   NSDictionary *_markedStyle;
   NSArray<NSTextCheckingResult *> *_links;  // what dataDetectorTypes finds in the text; nil: to be looked for
@@ -225,6 +226,7 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
 - (void)textViewportLayoutControllerReceivedSetNeedsLayout:(NSTextViewportLayoutController *)controller {
   [_content setNeedsDisplay];
   [self setNeedsLayout];
+  if (_newLayout._apxLaysDifferently || _ownFragments) _sizeKnown = NO;  // the app's fragments may be of another height
 }
 // The views of the attachments near what shows.
 - (void)_apxShowViews {
@@ -253,9 +255,9 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
 - (NSString *)_apxString { return _storage.string; }
 - (NSDictionary *)_apxAttributesAt:(NSUInteger)index {  // without what belongs to that one piece of text
   NSDictionary *a = [_storage attributesAtIndex:index effectiveRange:NULL];
-  if (!a[NSLinkAttributeName] && !a[NSAttachmentAttributeName]) return a;
+  if (!a[NSLinkAttributeName] && !a[NSAttachmentAttributeName] && !a[NSAdaptiveImageGlyphAttributeName]) return a;
   NSMutableDictionary *m = [a mutableCopy];
-  [m removeObjectsForKeys:@[ NSLinkAttributeName, NSAttachmentAttributeName ]];
+  [m removeObjectsForKeys:@[ NSLinkAttributeName, NSAttachmentAttributeName, NSAdaptiveImageGlyphAttributeName ]];
   return m;
 }
 - (NSDictionary *)_apxFilled:(NSDictionary *)style {
@@ -518,6 +520,12 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   _container.size = s;
   _sizeKnown = YES;
   CGSize text = [_layoutManager _apxLayoutFor:_container].usedSize;
+  BOOL own = _newLayout._apxLaysDifferently;
+  if (own) text.height = [self _apxFragmentsHeight];
+  if (own != _ownFragments || (own && text.height != _ownHeight)) {
+    _ownFragments = own, _ownHeight = text.height;
+    if (!self.scrollEnabled) [self invalidateIntrinsicContentSize];
+  }
   double width = _container.widthTracksTextView ? s.width : text.width + 2 * _container.lineFragmentPadding;
   self.contentSize = CGSizeMake(width + i.left + i.right, apx_ceil(text.height + i.top + i.bottom));
 }
@@ -545,8 +553,12 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   UIEdgeInsets i = _textContainerInset;
   if (width >= 1e7) width = 0;
   CGSize s = [_layoutManager _apxSizeOf:_container forWidth:width > 0 ? MAX(1, width - i.left - i.right) : 0];
+  // Fragments of the app's are known only in the width that the container has now, which is as good as any that no line fills.
+  double now = _container.size.width;
+  if (_newLayout._apxLaysDifferently && now > 0 && (width > 0 ? fabs(width - i.left - i.right - now) < 0.01 : s.width <= now + 0.01)) s.height = [self _apxFragmentsHeight];
   return CGSizeMake(apx_ceil(s.width + i.left + i.right), apx_ceil(s.height + i.top + i.bottom));
 }
+- (CGFloat)_apxFragmentsHeight { return CGRectGetMaxY(_newLayout.usageBoundsForTextContainer); }
 - (CGSize)sizeThatFits:(CGSize)size { return [self _apxSizeForWidth:size.width]; }
 - (BOOL)_apxSizeDependsOnWidth { return !self.scrollEnabled; }
 - (CGSize)intrinsicContentSize {
@@ -597,6 +609,59 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
 - (ApxTextLayout *)_apxLaidOut {
   [self _apxMeasure];
   return [_layoutManager _apxLayoutFor:_container];
+}
+// Where the app lays out through TextKit 2 (fragments of its own, paragraphs that it hides) places are asked of the fragments, which are what is drawn; else of the
+// layout of TextKit 1, which is the same and does not have to be made again from the edit on.
+static CGPoint corner_of(NSTextLayoutFragment *f, NSTextContainer *c) {
+  CGPoint o = f.layoutFragmentFrame.origin;
+  return CGPointMake(o.x + f.leadingPadding - c.lineFragmentPadding, o.y + f.topMargin);
+}
+- (NSTextLayoutFragment *)_apxFragmentFor:(NSUInteger)index at:(NSInteger *)at {  // nil: TextKit 1 is to be asked
+  [self _apxMeasure];
+  id<NSTextLocation> l = _newLayout._apxLaysDifferently ? [_newLayout _apxFrom:nil by:(NSInteger)index] : nil;
+  NSTextLayoutFragment *f = l ? [_newLayout _apxFragmentNear:l] : nil;
+  if (f) *at = [f _apxIndexOf:l];
+  return f;
+}
+- (CGRect)_apxCaretAt:(NSUInteger)index {
+  NSInteger at;
+  NSTextLayoutFragment *f = [self _apxFragmentFor:index at:&at];
+  if (!f) return [[self _apxLaidOut] caretRectForIndex:index];
+  CGPoint o = corner_of(f, _container);
+  return CGRectOffset([f._apxLayout caretRectForIndex:(NSUInteger)at], o.x, o.y);
+}
+- (NSArray<NSValue *> *)_apxRectsOf:(NSRange)range {
+  NSInteger at;
+  NSTextLayoutFragment *first = range.length ? [self _apxFragmentFor:range.location at:&at] : nil;
+  id<NSTextLocation> from = first ? [_newLayout _apxFrom:nil by:(NSInteger)range.location] : nil, to = first ? [_newLayout _apxFrom:nil by:(NSInteger)NSMaxRange(range)] : nil;
+  if (!to) return [[self _apxLaidOut] rectsForRange:range];
+  NSMutableArray *all = [NSMutableArray array];
+  [_newLayout enumerateTextLayoutFragmentsFromLocation:first.rangeInElement.location options:0 usingBlock:^BOOL(NSTextLayoutFragment *f) {
+    if (!apx_text_before(f.rangeInElement.location, to)) return NO;
+    NSInteger a = apx_text_before(f.rangeInElement.location, from) ? [f _apxIndexOf:from] : (NSInteger)f._apxMarker, b = [f _apxIndexOf:to];
+    CGPoint o = corner_of(f, self->_container);
+    if (a < b)
+      for (NSValue *v in [f._apxLayout rectsForRange:NSMakeRange((NSUInteger)a, (NSUInteger)(b - a))]) [all addObject:[NSValue valueWithCGRect:CGRectOffset(v.CGRectValue, o.x, o.y)]];
+    return YES;
+  }];
+  return all;
+}
+- (NSUInteger)_apxNearest:(CGPoint)p {
+  [self _apxMeasure];
+  NSTextLayoutFragment *f = _newLayout._apxLaysDifferently ? [_newLayout _apxFragmentNearY:p.y] : nil;
+  if (!f) return [[self _apxLaidOut] closestIndexToPoint:p];
+  CGPoint o = corner_of(f, _container);
+  NSUInteger at = [f._apxLayout closestIndexToPoint:CGPointMake(p.x - o.x, p.y - o.y)];
+  return (NSUInteger)MAX(0, [_newLayout _apxOffset:[f _apxPlaceOf:(NSInteger)at]]);
+}
+- (NSUInteger)_apxCharacterOn:(CGPoint)p {
+  [self _apxMeasure];
+  if (!_newLayout._apxLaysDifferently) return [[self _apxLaidOut] characterIndexAtPoint:p];
+  NSTextLayoutFragment *f = [_newLayout textLayoutFragmentForPosition:CGPointMake(0, p.y)];
+  if (!f) return NSNotFound;
+  CGPoint o = corner_of(f, _container);
+  NSUInteger at = [f._apxLayout characterIndexAtPoint:CGPointMake(p.x - o.x, p.y - o.y)];
+  return at == NSNotFound || at < f._apxMarker ? NSNotFound : (NSUInteger)MAX(0, [_newLayout _apxOffset:[f _apxPlaceOf:(NSInteger)at]]);
 }
 - (CGPoint)_apxTextOrigin {
   return CGPointMake(_textContainerInset.left + _container.lineFragmentPadding, _textContainerInset.top);
@@ -707,6 +772,12 @@ static NSParagraphStyle *directed(NSParagraphStyle *style, NSWritingDirection di
   NSMutableDictionary *next = [self.typingAttributes mutableCopy];  // of what is typed there
   next[NSParagraphStyleAttributeName] = directed(next[NSParagraphStyleAttributeName], direction);
   self.typingAttributes = next;
+}
+@synthesize supportsAdaptiveImageGlyph = _supportsGlyphs;
+- (void)insertAdaptiveImageGlyph:(NSAdaptiveImageGlyph *)glyph replacementRange:(UITextRange *)range {
+  NSRange r = [self _apxClamp:range_of(range)];
+  if (!glyph || !_supportsGlyphs || ![self _apxMayReplace:r with:@"\uFFFC"]) return;
+  [self _apxReplace:r with:[NSAttributedString attributedStringWithAdaptiveImageGlyph:glyph attributes:[self _apxTypingFor:r]]];
 }
 - (void)_apxReplace:(NSRange)range with:(id)text {
   range = [self _apxClamp:range];
@@ -876,8 +947,8 @@ static NSParagraphStyle *directed(NSParagraphStyle *style, NSWritingDirection di
   range = [self _apxClamp:range];
   CGRect r = [self caretRectForPosition:[self _apxAt:range.location]];
   if (range.length) r = CGRectUnion(r, [self caretRectForPosition:[self _apxAt:NSMaxRange(range)]]);
-  ApxTextLayout *l = [self _apxLaidOut];
-  if (CGRectGetMaxY(r) >= _textContainerInset.top + l.usedSize.height - 1) r.size.height += _textContainerInset.bottom;
+  CGFloat height = _newLayout._apxLaysDifferently ? [self _apxFragmentsHeight] : [self _apxLaidOut].usedSize.height;
+  if (CGRectGetMaxY(r) >= _textContainerInset.top + height - 1) r.size.height += _textContainerInset.bottom;
   if (CGRectGetMinY(r) <= _textContainerInset.top + 1) r.size.height += r.origin.y, r.origin.y = 0;
   r.origin.x = self.bounds.origin.x;
   r.size.width = 1;
@@ -986,7 +1057,7 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
 
 - (NSUInteger)_apxCharacterAt:(CGPoint)p {  // NSNotFound beside the text
   CGPoint o = [self _apxTextOrigin];
-  return [[self _apxLaidOut] characterIndexAtPoint:CGPointMake(p.x - o.x, p.y - o.y)];
+  return [self _apxCharacterOn:CGPointMake(p.x - o.x, p.y - o.y)];
 }
 - (id)_apxTarget:(CGPoint)p key:(NSAttributedStringKey)key range:(NSRange *)range {
   NSUInteger at = [self _apxCharacterAt:p];

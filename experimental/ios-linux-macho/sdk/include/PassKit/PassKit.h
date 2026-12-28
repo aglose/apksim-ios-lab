@@ -404,4 +404,5 @@ typedef NS_ENUM(NSInteger, PKAddPassButtonStyle) { PKAddPassButtonStyleBlack, PK
 @property(nonatomic) PKAddPassButtonStyle addPassButtonStyle;
 @end
 NS_ASSUME_NONNULL_END
+#import <PassKit/PKCards.h>
 #endif

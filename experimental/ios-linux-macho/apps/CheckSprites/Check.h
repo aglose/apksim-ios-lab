@@ -13,5 +13,8 @@ extern SKView *stage;
 void tree(void);
 void actions(void);
 void looks(void);
+void shading(void);
+void numbers(void);
 void bodies(void);
 void scenes(void);
+void more(void);

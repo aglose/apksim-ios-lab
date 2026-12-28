@@ -25,6 +25,8 @@ BOOL ApxStoreWrite(NSString *name, id plist);  // nil removes it; NO: what was t
 // For who keeps a store in memory, from a constructor: import-data puts other files there while it holds the lock, and
 // then calls `load`, still under the lock, to read them again.
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void));
+// The files of a ZIP archive by their paths, or nil if it is damaged or too large (1,000 files, 64 MB).
+NSDictionary<NSString *, NSData *> *ApxUnzip(NSData *data);
 
 // ---- Permissions ----
 // Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,
@@ -59,12 +61,24 @@ WKWebView *ApxBrowserView(CGRect frame, BOOL alone);
 // Dismisses it if it is presented.
 void ApxDismiss(UIViewController *vc);
 
+// App extensions run inside the app here (PassKit/PKProvisioning.m); both for the main thread. The principal object of the first extension whose class
+// passes `fits`, kept under `key`, or nil. And: runs the loop until `done` was called, 20 s at most.
+id ApxExtensionPrincipal(NSString *key, BOOL (^fits)(Class));
+NSBundle *ApxExtensionBundle(NSString *key);  // where that one is from
+BOOL ApxExtensionAnswered(void (^ask)(dispatch_block_t done));
+
+char *ApxSpotlightCommand(const char *arguments);  // of `spotlight` (CoreSpotlight/IndexExtensions.m)
 char *ApxHealthCommand(const char *arguments);  // the reply of the control command `health` (HealthKit/HKStore.m)
 char *ApxBackgroundCommand(int argc, char **argv);  // of `background`, or NULL (BackgroundTasks/BackgroundTasks.m)
 char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
+char *ApxAudioCommand(int argc, char **argv);    // of `audio` (AVFAudio/Session.m)
 char *ApxCallCommand(int argc, char **argv);     // of `call` (CallKit/CXProvider.m)
+char *ApxWalletCommand(int argc, char **argv);   // of `wallet` (PassKit/PKProvisioning.m)
 char *ApxWatchCommand(int argc, char **argv, const char *raw);  // of `watch` (WatchConnectivity/WatchConnectivity.m)
 char *ApxVoIPPush(const char *json);             // of `push voip` (PushKit/PushKit.m)
+char *ApxMapCommand(const char *arguments);  // of `map` (MapKit/Places.m)
+@class CLPlacemark, CLRegion, CLLocation;
+NSArray<CLPlacemark *> *ApxMapPlacemarks(NSString *text, CLLocation *near, CLRegion *region);  // nil: no service
 char *ApxMotionCommand(const char *arguments);  // of `motion` (CoreMotion/CoreMotion.m)
 void ApxHealthBegin(void);  // does what --health says, once; before anything that the option could change is looked at
 

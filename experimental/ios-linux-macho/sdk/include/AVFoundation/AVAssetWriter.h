@@ -46,6 +46,24 @@ FOUNDATION_EXPORT AVFileTypeProfile const AVFileTypeProfileMPEG4AppleHLS, AVFile
 - (void)flushSegment;
 @end
 typedef NS_ENUM(NSInteger, AVAssetSegmentType) { AVAssetSegmentTypeInitialization = 1, AVAssetSegmentTypeSeparable = 2 };
+@interface AVAssetSegmentReportSampleInformation : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) CMTime presentationTimeStamp;
+@property (nonatomic, readonly) NSInteger offset, length;
+@property (nonatomic, readonly) BOOL isSyncSample;
+@end
+@interface AVAssetSegmentTrackReport : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) CMPersistentTrackID trackID;
+@property (nonatomic, readonly) AVMediaType mediaType;
+@property (nonatomic, readonly) CMTime earliestPresentationTimeStamp, duration;
+@property (nonatomic, readonly, nullable) AVAssetSegmentReportSampleInformation *firstVideoSampleInformation;
+@end
+@interface AVAssetSegmentReport : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) AVAssetSegmentType segmentType;
+@property (nonatomic, readonly) NSArray<AVAssetSegmentTrackReport *> *trackReports;
+@end
 @protocol AVAssetWriterDelegate <NSObject>
 @optional
 - (void)assetWriter:(AVAssetWriter *)writer didOutputSegmentData:(NSData *)segmentData segmentType:(AVAssetSegmentType)segmentType segmentReport:(nullable AVAssetSegmentReport *)segmentReport;

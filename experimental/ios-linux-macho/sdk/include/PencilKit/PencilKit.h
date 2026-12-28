@@ -285,5 +285,17 @@ NS_SWIFT_UI_ACTOR
 - (void)setVisible:(BOOL)visible forFirstResponder:(UIResponder *)responder NS_SWIFT_NAME(setVisible(_:forFirstResponder:));
 - (CGRect)frameObscuredInView:(UIView *)view NS_SWIFT_NAME(frameObscured(in:));
 @end
+
+// UNDOCUMENTED: the numbers.
+// The palette that belongs to a responder and to those that come after it, without telling the picker of each of them.
+typedef NS_ENUM(NSInteger, PKToolPickerVisibility) { PKToolPickerVisibilityInherited, PKToolPickerVisibilityInactive, PKToolPickerVisibilityHidden, PKToolPickerVisibilityVisible };
+NS_SWIFT_UI_ACTOR
+@interface PKResponderState : NSObject
+@property (nonatomic, strong, nullable) PKToolPicker *activeToolPicker;
+@property (nonatomic) PKToolPickerVisibility toolPickerVisibility NS_REFINED_FOR_SWIFT;
+@end
+@interface UIResponder (PencilKitResponderState)
+@property (nonatomic, readonly) PKResponderState *pencilKitResponderState;
+@end
 NS_ASSUME_NONNULL_END
 #endif

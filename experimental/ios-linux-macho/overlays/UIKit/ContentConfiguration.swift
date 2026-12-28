@@ -143,6 +143,40 @@ public struct UIBackgroundConfiguration: Hashable {
     get { storage.object.strokeOutset }
     set { storage.own().strokeOutset = newValue }
   }
+  public var shadowProperties: UIShadowProperties {
+    get { UIShadowProperties(copying: storage.object.__shadowProperties) }
+    set {
+      let to = storage.own().__shadowProperties, from = newValue.storage.object
+      (to.color, to.opacity, to.radius, to.offset, to.path) = (from.color, from.opacity, from.radius, from.offset, from.path)
+    }
+  }
+}
+
+/// The shadow around a background.
+public struct UIShadowProperties: Hashable {
+  var storage: SharedObject<__UIShadowProperties>
+  init(copying object: __UIShadowProperties) { storage = SharedObject(copying: object) }
+
+  public var color: UIColor {
+    get { storage.object.color }
+    set { storage.own().color = newValue }
+  }
+  public var opacity: CGFloat {
+    get { storage.object.opacity }
+    set { storage.own().opacity = newValue }
+  }
+  public var radius: CGFloat {
+    get { storage.object.radius }
+    set { storage.own().radius = newValue }
+  }
+  public var offset: CGSize {
+    get { storage.object.offset }
+    set { storage.own().offset = newValue }
+  }
+  public var path: UIBezierPath? {
+    get { storage.object.path }
+    set { storage.own().path = newValue }
+  }
 }
 
 public struct UIListContentConfiguration: UIContentConfiguration, Hashable {

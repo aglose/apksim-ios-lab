@@ -9,7 +9,8 @@ void check(BOOL ok, const char *file, int line, NSString *what) {
 }
 BOOL waits(BOOL (^until)(void)) {
   static BOOL vain;
-  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:vain ? .5 : 10]; !until() && end.timeIntervalSinceNow > 0;)
+  double slow = MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue);  // as in tests/apptest.py
+  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:(vain ? .5 : 10) * slow]; !until() && end.timeIntervalSinceNow > 0;)
     [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
   BOOL done = until();
   if (!done) vain = YES;
@@ -51,8 +52,11 @@ UIImage *seen(SKView *view) {
     tree();
     actions();
     looks();
+    shading();
+    numbers();
     bodies();
     scenes();
+    more();
     NSLog(@"CheckSprites: %d passed, %d failed", passed, failed);
   }];
   return YES;

@@ -70,7 +70,6 @@ enum { kMostCells = 1 << 20 };
   NSMutableArray *_groups, *_tiles;  // a cell each, row by row from the lowest; NSNull: nothing
   double _time;
   BOOL _animated;
-  NSMutableDictionary *_values;
 }
 + (NSArray *)_apxKeys {  // the size of the map before what is in it
   return [@[@"tileSet", @"tileSize", @"numberOfColumns", @"numberOfRows", @"enableAutomapping", @"anchorPoint", @"color", @"colorBlendFactor", @"blendMode"] arrayByAddingObjectsFromArray:[super _apxKeys]];
@@ -155,11 +154,8 @@ enum { kMostCells = 1 << 20 };
 - (void)setColorBlendFactor:(CGFloat)f { _colorBlendFactor = f, CHANGED(); }
 - (void)setBlendMode:(SKBlendMode)m { _blendMode = m, CHANGED(); }
 - (void)setShader:(SKShader *)shader {
-  _shader = shader;
-  if (shader) apx_gap("SpriteKit: shaders are not run");
+  _shader = shader, CHANGED();
 }
-- (NSDictionary *)attributeValues { return [_values copy] ?: @{}; }
-- (void)setAttributeValues:(NSDictionary *)v { _values = [v mutableCopy]; }
 
 // ---- What is in the cells ----
 - (id)_apxIn:(NSArray *)cells at:(NSInteger)c row:(NSInteger)r {
@@ -309,8 +305,22 @@ enum { kMostCells = 1 << 20 };
   return s.width && s.height ? CGRectMake(-s.width * _anchorPoint.x, -s.height * _anchorPoint.y, s.width, s.height) : CGRectNull;
 }
 - (SKBlendMode)_apxBlend { return _blendMode; }
+- (void)setLightingBitMask:(uint32_t)mask { _lightingBitMask = mask, CHANGED(); }
 - (void)_apxDraw:(CGContextRef)c {
+  if (!_lightingBitMask || !ApxSKLitBy(_lightingBitMask)) return [self _apxTiles:c normal:NO];
+  CGRect area = CGRectIntersection([self _apxBounds], CGContextGetClipBoundingBox(c));
+  CGFloat scale = ApxSKScale(c);
+  CGImageRef picture = ApxSKPicture(area, &scale, ^(CGContextRef d) {
+    ApxSKAlpha = 1;
+    [self _apxTiles:d normal:NO];
+    ApxSKLight(d, area, self, self->_lightingBitMask, 0, ^(CGContextRef e) { [self _apxTiles:e normal:YES]; });
+  });
+  if (picture) CGContextDrawImage(c, area, picture);
+  CGImageRelease(picture);
+}
+- (void)_apxTiles:(CGContextRef)c normal:(BOOL)normal {
   CGRect clip = CGContextGetClipBoundingBox(c);
+  double above = ApxSKAlpha;
   for (NSInteger row = _numberOfRows - 1; row >= 0; row--)
     for (NSUInteger column = 0; column < _numberOfColumns; column++) {
       SKTileDefinition *d = [self tileDefinitionAtColumn:column row:row];
@@ -319,17 +329,27 @@ enum { kMostCells = 1 << 20 };
       CGSize s = d.size.width ? d.size : _tileSize;
       CGRect r = CGRectMake(p.x - s.width / 2, p.y - s.height / 2, s.width, s.height);
       if (!CGRectIntersectsRect(r, clip)) continue;
-      SKTexture *t = d.textures[d.timePerFrame > 0 ? (NSUInteger)(_time / d.timePerFrame) % d.textures.count : 0];
-      CGImageRef image = [t _apxTinted:_color by:_colorBlendFactor];
+      NSArray<SKTexture *> *pictures = normal ? d.normalTextures : d.textures;
+      if (!pictures.count) continue;
+      SKTexture *t = pictures[d.timePerFrame > 0 ? (NSUInteger)(_time / d.timePerFrame) % pictures.count : 0];
+      CGImageRef image = normal ? t.CGImage : [t _apxTinted:_color by:_colorBlendFactor];
+      BOOL (^shaded)(CGRect) = ^BOOL(CGRect area) {
+        if (normal || !self->_shader) return NO;
+        ApxSKPaint paint = {.area = area, .texture = t._apxTexels, .mix = {1, 1, 1, 1}, .alpha = above, .most = 65536};
+        [self->_color getRed:paint.mix green:paint.mix + 1 blue:paint.mix + 2 alpha:NULL];
+        for (int i = 0; i < 3; i++) paint.mix[i] = 1 + (paint.mix[i] - 1) * MAX(0, MIN(1, self->_colorBlendFactor));
+        return ApxSKShade(c, self->_shader, self, &paint);
+      };
       if (!d.rotation && !d.flipHorizontally && !d.flipVertically) {
-        CGContextDrawImage(c, r, image);
+        if (!shaded(r)) CGContextDrawImage(c, r, image);
         continue;
       }
       CGContextSaveGState(c);
       CGContextTranslateCTM(c, p.x, p.y);
       CGContextRotateCTM(c, d.rotation * M_PI_2);
       CGContextScaleCTM(c, d.flipHorizontally ? -1 : 1, d.flipVertically ? -1 : 1);
-      CGContextDrawImage(c, CGRectMake(-s.width / 2, -s.height / 2, s.width, s.height), image);
+      CGRect middle = CGRectMake(-s.width / 2, -s.height / 2, s.width, s.height);
+      if (!shaded(middle)) CGContextDrawImage(c, middle, image);
       CGContextRestoreGState(c);
     }
 }

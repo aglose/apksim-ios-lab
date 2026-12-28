@@ -76,6 +76,10 @@ static CBCharacteristic *find(CBPeripheral *p, NSString *uuid) {
     [self->_near writeValue:[@"on" dataUsingEncoding:NSUTF8StringEncoding] forCharacteristic:find(self->_near, a) type:CBCharacteristicWriteWithResponse];
   });
   on(@"descriptors", ^(NSString *a) { [self->_near discoverDescriptorsForCharacteristic:find(self->_near, a)]; });
+  on(@"sound", ^(NSString *a) {
+    say(@"supports %d", [CBCentralManager supportsFeatures:CBCentralManagerFeatureChannelSounding]);
+    [self->_near startChannelSoundingSession:[[CBChannelSoundingSessionConfiguration alloc] initWithRole:CBChannelSoundingSessionConfigurationRoleInitiator]];
+  });
   on(@"rssi", ^(NSString *a) { [self->_near readRSSI]; });
   on(@"shop", ^(NSString *a) { self->_shop = [[CBPeripheralManager alloc] initWithDelegate:self queue:nil]; });
   on(@"news", ^(NSString *a) {
@@ -138,6 +142,7 @@ static CBCharacteristic *find(CBPeripheral *p, NSString *uuid) {
   for (CBDescriptor *d in c.descriptors) [p readValueForDescriptor:d];
 }
 - (void)peripheral:(CBPeripheral *)p didUpdateValueForDescriptor:(CBDescriptor *)d error:(NSError *)e { say(@"descriptor %@ %@", d.UUID, d.value); }
+- (void)peripheral:(CBPeripheral *)p didCompleteChannelSoundingSession:(NSError *)e { say(@"sounding %d", e.code == CBErrorChannelSoundingConfigurationFailed); }
 - (void)peripheral:(CBPeripheral *)p didReadRSSI:(NSNumber *)rssi error:(NSError *)e { say(@"rssi %@", rssi); }
 
 - (void)peripheralManagerDidUpdateState:(CBPeripheralManager *)m {

@@ -1,6 +1,22 @@
 #import "Bars_Private.h"
 #import "TitleMenu_Private.h"
 
+@implementation UIBarMinimization
++ (BOOL)supportsSecureCoding { return YES; }
+- (id)copyWithZone:(NSZone *)zone {
+  UIBarMinimization *m = [[self.class allocWithZone:zone] init];
+  m->_minimizationBehavior = _minimizationBehavior, m->_restorationBehavior = _restorationBehavior, m->_safeAreaAdjustment = _safeAreaAdjustment;
+  return m;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeInteger:_minimizationBehavior forKey:@"minimization"], [c encodeInteger:_restorationBehavior forKey:@"restoration"], [c encodeInteger:_safeAreaAdjustment forKey:@"safeArea"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super init])) _minimizationBehavior = [c decodeIntegerForKey:@"minimization"], _restorationBehavior = [c decodeIntegerForKey:@"restoration"], _safeAreaAdjustment = [c decodeIntegerForKey:@"safeArea"];
+  return self;
+}
+@end
+
 @implementation UINavigationItem {
   NSArray<UIBarButtonItem *> *_left, *_right;
   NSString *_subtitle;
@@ -83,6 +99,12 @@ CHANGE(NSString *, setLargeSubtitle, _largeSubtitle)
 - (UIView *)_apxLargeSubtitle { return _largeSubtitleView ?: _largeAttributedSubtitle || _largeSubtitle ? nil : _subtitleView; }
 - (id)_apxLargeSubtitleText { return _largeAttributedSubtitle ?: _largeSubtitle ?: _attributedSubtitle ?: _subtitle; }
 - (BOOL)_apxHasLargeSubtitle { return [self _apxLargeSubtitle] || [[self _apxLargeSubtitleText] length]; }
+@synthesize navigationBarMinimization = _navigationBarMinimization;
+- (UIBarMinimization *)navigationBarMinimization { return _navigationBarMinimization ?: (_navigationBarMinimization = [UIBarMinimization new]); }
+- (void)setNavigationBarMinimization:(UIBarMinimization *)m {
+  _navigationBarMinimization = [m copy];
+  [self _apxChanged];
+}
 CHANGE(NSString *, setPrompt, _prompt)
 CHANGE(UIBarButtonItem *, setBackBarButtonItem, _backBarButtonItem)
 CHANGE(NSString *, setBackButtonTitle, _backButtonTitle)

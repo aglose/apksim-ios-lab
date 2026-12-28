@@ -283,7 +283,7 @@ static void without(NSMutableDictionary<NSString *, NSDictionary *> *all, NSStri
 // All of the request or nothing.
 - (BOOL)executeSaveRequest:(CNSaveRequest *)request error:(NSError **)error {
   if (![self _apxAllowed:error]) return NO;
-  if (!request->_changes.count) return YES;
+  if (!request || !request->_changes.count) return YES;
   ApxContactsAll();
   os_unfair_lock_lock(&gLock);
   NSMutableArray<CNContact *> *all = [gAll mutableCopy];

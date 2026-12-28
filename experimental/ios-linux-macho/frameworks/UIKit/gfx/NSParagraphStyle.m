@@ -92,6 +92,7 @@ NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerm
   NSArray<NSTextTab *> *_tabStops;
   ApxTextCells *_cells;  // not kept in archives
   NSArray<NSTextList *> *_textLists;
+  NSArray<NSTextBlock *> *_textBlocks;
 }
 @end
 
@@ -103,6 +104,7 @@ SCALARS(X)
 - (NSArray<NSTextTab *> *)tabStops { return _tabStops; }
 - (ApxTextCells *)_apxCells { return _cells; }
 - (NSArray<NSTextList *> *)textLists { return _textLists ?: @[]; }
+- (NSArray<NSTextBlock *> *)textBlocks { return _textBlocks ?: @[]; }
 
 - (instancetype)init {
   if ((self = [super init])) {
@@ -138,6 +140,7 @@ SCALARS(X)
   _tabStops = o->_tabStops;
   _cells = o->_cells;
   _textLists = o->_textLists;
+  _textBlocks = o->_textBlocks;
 }
 - (id)copyWithZone:(NSZone *)zone {
   if ([self class] == [NSParagraphStyle class]) return self;
@@ -159,7 +162,8 @@ SCALARS(X)
   SCALARS(X)
 #undef X
   return _cells == o->_cells && (_tabStops == o->_tabStops || [_tabStops isEqual:o->_tabStops]) &&
-         (_textLists == o->_textLists || [self.textLists isEqual:o.textLists]);
+         (_textLists == o->_textLists || [self.textLists isEqual:o.textLists]) &&
+         (_textBlocks == o->_textBlocks || [self.textBlocks isEqual:o.textBlocks]);
 }
 - (NSUInteger)hash {
   return _alignment + 7 * _lineBreakMode + 31 * (NSUInteger)(long)_lineSpacing +
@@ -181,6 +185,7 @@ SCALARS(X)
 #undef X
   if (_tabStops) [coder encodeObject:_tabStops forKey:@"NSTabStops"];
   if (_textLists.count) [coder encodeObject:_textLists forKey:@"NSTextLists"];
+  if (_textBlocks.count) [coder encodeObject:_textBlocks forKey:@"NSTextBlocks"];
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
   if (!(self = [self init])) return nil;
@@ -190,6 +195,8 @@ SCALARS(X)
   _tabStops = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSTextTab class], nil]
                                     forKey:@"NSTabStops"];
   _textLists = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSTextList class], nil] forKey:@"NSTextLists"];
+  _textBlocks = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSTextBlock class], [NSTextTableBlock class], [NSTextTable class], nil]
+                                      forKey:@"NSTextBlocks"];
   return self;
 }
 @end
@@ -198,7 +205,7 @@ SCALARS(X)
 @dynamic lineSpacing, paragraphSpacing, alignment, headIndent, tailIndent, firstLineHeadIndent, minimumLineHeight,
     maximumLineHeight, lineBreakMode, baseWritingDirection, lineHeightMultiple, paragraphSpacingBefore,
     hyphenationFactor, usesDefaultHyphenation, tabStops, defaultTabInterval, allowsDefaultTighteningForTruncation,
-    lineBreakStrategy, textLists;
+    lineBreakStrategy, textLists, textBlocks;
 #define X(type, name, setter, coding) \
   -(void)setter : (type)v { _##name = v; }
 SCALARS(X)
@@ -206,6 +213,7 @@ SCALARS(X)
 - (void)set_apxCells:(ApxTextCells *)cells { _cells = cells; }
 - (void)setTabStops:(NSArray<NSTextTab *> *)stops { _tabStops = [stops copy]; }
 - (void)setTextLists:(NSArray<NSTextList *> *)lists { _textLists = [lists copy]; }
+- (void)setTextBlocks:(NSArray<NSTextBlock *> *)blocks { _textBlocks = [blocks copy]; }
 - (void)addTabStop:(NSTextTab *)stop {
   _tabStops = [[(_tabStops ?: @[]) arrayByAddingObject:stop] sortedArrayUsingComparator:^NSComparisonResult(
                                                                  NSTextTab *a, NSTextTab *b) {

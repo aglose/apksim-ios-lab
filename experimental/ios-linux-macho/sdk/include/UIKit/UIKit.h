@@ -29,6 +29,8 @@
 #import <UIKit/UICloudSharingController.h>
 #import <UIKit/UIHingeInteraction.h>
 #import <UIKit/UIConversationContext.h>
+#import <UIKit/UIArrangementViewController.h>
+#import <UIKit/UITextFormattingCoordinator.h>
 #import <UIKit/UIWritingTools.h>
 #import <UIKit/UIControl.h>
 #import <UIKit/UIInteraction.h>
@@ -51,6 +53,9 @@
 #import <UIKit/UIDocument.h>
 #import <UIKit/UIDocumentInteractionController.h>
 #import <UIKit/UIDocumentPickerViewController.h>
+#import <UIKit/UIDocumentMenuViewController.h>
+#import <UIKit/UIMenuSystem.h>
+#import <UIKit/UIActivityItemsConfiguration.h>
 #import <UIKit/UIDragAndDrop.h>
 #import <UIKit/UIFocus.h>
 #import <UIKit/UITargetedPreview.h>
@@ -114,4 +119,10 @@
 #import <UIKit/UIShape.h>
 #import <UIKit/UIHoverStyle.h>
 #import <UIKit/UIPointerInteraction.h>
+#import <UIKit/UIScreenshotService.h>
+#import <UIKit/UILexicon.h>
+#import <UIKit/NSAdaptiveImageGlyph.h>
+#import <UIKit/UIViewLayoutRegion.h>
+#import <UIKit/UIAccessibilityLocationDescriptor.h>
+#import <UIKit/UIVideoEditorController.h>
 #endif

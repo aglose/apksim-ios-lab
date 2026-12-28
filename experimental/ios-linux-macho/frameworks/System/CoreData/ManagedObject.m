@@ -1,16 +1,28 @@
 #import "Managed_Private.h"
 #import <objc/runtime.h>
 
-@implementation NSManagedObjectID
+@implementation NSManagedObjectID {
+  NSUInteger _hash;
+}
+@synthesize _apxKey = _key;
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (NSUInteger)hash { return self._apxKey.hash; }
+- (NSString *)_apxKey { return _persistentStore ? [_persistentStore _apxKeyNow:_key] : _key; }
+- (NSString *)_apxName {  // what one sees of it: in a store of the app's own its reference there
+  return _temporaryID ? _key : [_persistentStore _apxReferenceOf:self._apxKey] ?: _key;
+}
+- (void)set_apxKey:(NSString *)key { _key = [key copy], _hash = 0; }
+// Never another one for as long as the ID lives, as it may be in a set: the key stays when the object is saved or deleted.
+- (NSUInteger)hash {
+  if (!_hash) _hash = self._apxKey.hash;
+  return _hash;
+}
 - (BOOL)isEqual:(NSManagedObjectID *)other {
   return self == other || ([other isKindOfClass:NSManagedObjectID.class] && [self._apxKey isEqual:other._apxKey]);
 }
 - (NSURL *)URIRepresentation {
   // Without a store the host part is empty, as in the temporary identifiers of Core Data.
   return [NSURL URLWithString:[NSString stringWithFormat:@"x-coredata://%@/%@/%@%@", _temporaryID ? @"" : _persistentStore.identifier ?: @"",
-                               _entity.name, _temporaryID ? @"t" : @"p", self._apxKey]];
+                               _entity.name, _temporaryID ? @"t" : @"p", self._apxName]];
 }
 @end
 

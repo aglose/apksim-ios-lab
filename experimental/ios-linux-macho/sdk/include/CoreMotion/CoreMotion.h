@@ -220,5 +220,142 @@ typedef void (^CMHeadphoneDeviceMotionHandler)(CMDeviceMotion *_Nullable motion,
 - (void)startConnectionStatusUpdates;
 - (void)stopConnectionStatusUpdates;
 @end
+// Whether headphones that tell of the head are there, and what their wearer does: the command `motion headphones on|off`, and `motion activity`.
+typedef NS_ENUM(NSInteger, CMHeadphoneActivityStatus) { CMHeadphoneActivityStatusDisconnected, CMHeadphoneActivityStatusConnected } NS_SWIFT_NAME(CMHeadphoneActivityManager.Status);
+typedef void (^CMHeadphoneActivityHandler)(CMMotionActivity *_Nullable activity, NSError *_Nullable error);
+typedef void (^CMHeadphoneActivityStatusHandler)(CMHeadphoneActivityStatus status, NSError *_Nullable error);
+@interface CMHeadphoneActivityManager : NSObject
++ (CMAuthorizationStatus)authorizationStatus;
+@property (nonatomic, readonly, getter=isActivityAvailable) BOOL activityAvailable;
+@property (nonatomic, readonly, getter=isActivityActive) BOOL activityActive;
+@property (nonatomic, readonly, getter=isStatusAvailable) BOOL statusAvailable;
+@property (nonatomic, readonly, getter=isStatusActive) BOOL statusActive;
+- (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMHeadphoneActivityHandler)handler NS_SWIFT_NAME(startActivityUpdates(to:withHandler:));
+- (void)stopActivityUpdates;
+- (void)startStatusUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMHeadphoneActivityStatusHandler)handler NS_SWIFT_NAME(startStatusUpdates(to:withHandler:));
+- (void)stopStatusUpdates;
+@end
+// ---- What only a watch has. As documented for every other device it is not available, and who asks nevertheless gets CMErrorNotAvailable. ----
+@interface CMBatchedSensorManager : NSObject
+@property (class, nonatomic, readonly) CMAuthorizationStatus authorizationStatus;
+@property (class, nonatomic, readonly, getter=isAccelerometerSupported) BOOL accelerometerSupported;
+@property (class, nonatomic, readonly, getter=isDeviceMotionSupported) BOOL deviceMotionSupported;
+@property (nonatomic, readonly) NSInteger accelerometerDataFrequency, deviceMotionDataFrequency;
+@property (nonatomic, readonly, getter=isAccelerometerActive) BOOL accelerometerActive;
+@property (nonatomic, readonly, getter=isDeviceMotionActive) BOOL deviceMotionActive;
+@property (readonly, nullable) NSArray<CMAccelerometerData *> *accelerometerBatch;
+@property (readonly, nullable) NSArray<CMDeviceMotion *> *deviceMotionBatch;
+- (void)startAccelerometerUpdates;
+- (void)startAccelerometerUpdatesWithHandler:(void (^)(NSArray<CMAccelerometerData *> *_Nullable data, NSError *_Nullable error))handler NS_SWIFT_NAME(startAccelerometerUpdates(handler:));
+- (void)stopAccelerometerUpdates;
+- (void)startDeviceMotionUpdates;
+- (void)startDeviceMotionUpdatesWithHandler:(void (^)(NSArray<CMDeviceMotion *> *_Nullable data, NSError *_Nullable error))handler NS_SWIFT_NAME(startDeviceMotionUpdates(handler:));
+- (void)stopDeviceMotionUpdates;
+@end
+// UNDOCUMENTED: the numbers of these.
+typedef NS_ENUM(NSInteger, CMFallDetectionEventUserResolution) {
+  CMFallDetectionEventUserResolutionConfirmed, CMFallDetectionEventUserResolutionDismissed, CMFallDetectionEventUserResolutionRejected, CMFallDetectionEventUserResolutionUnresponsive,
+} NS_SWIFT_NAME(CMFallDetectionEvent.UserResolution);
+@interface CMFallDetectionEvent : NSObject <NSSecureCoding, NSCopying>
+@property (nonatomic, readonly) NSDate *date;
+@property (nonatomic, readonly) CMFallDetectionEventUserResolution resolution;
+@end
+@class CMFallDetectionManager;
+@protocol CMFallDetectionDelegate <NSObject>
+@optional
+- (void)fallDetectionManager:(CMFallDetectionManager *)fallDetectionManager didDetectEvent:(CMFallDetectionEvent *)event completionHandler:(void (^)(void))handler
+    NS_SWIFT_NAME(fallDetectionManager(_:didDetect:completionHandler:));
+- (void)fallDetectionManagerDidChangeAuthorization:(CMFallDetectionManager *)fallDetectionManager;
+@end
+@interface CMFallDetectionManager : NSObject
+@property (class, nonatomic, readonly, getter=isAvailable) BOOL available;
+@property (nonatomic, readonly) CMAuthorizationStatus authorizationStatus;
+@property (nonatomic, weak, nullable) id<CMFallDetectionDelegate> delegate;
+- (void)requestAuthorizationWithHandler:(void (^)(CMAuthorizationStatus status))handler NS_SWIFT_NAME(requestAuthorization(handler:));
+@end
+@interface CMTremorResult : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, copy, readonly) NSDate *startDate, *endDate;
+@property (nonatomic, readonly) float percentUnknown, percentNone, percentSlight, percentMild, percentModerate, percentStrong;
+@end
+@interface CMDyskineticSymptomResult : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, copy, readonly) NSDate *startDate, *endDate;
+@property (nonatomic, readonly) float percentUnlikely, percentLikely;
+@end
+typedef void (^CMTremorResultHandler)(NSArray<CMTremorResult *> *_Nullable tremorResult, NSError *_Nullable error);
+typedef void (^CMDyskineticSymptomResultHandler)(NSArray<CMDyskineticSymptomResult *> *_Nullable dyskineticSymptomResult, NSError *_Nullable error);
+@interface CMMovementDisorderManager : NSObject
++ (BOOL)isAvailable;
++ (CMAuthorizationStatus)authorizationStatus;
++ (nullable NSString *)version;
+- (void)monitorKinesiasForDuration:(NSTimeInterval)duration;
+- (nullable NSDate *)monitorKinesiasExpirationDate;
+- (nullable NSDate *)lastProcessedDate;
+- (void)queryTremorFromDate:(NSDate *)fromDate toDate:(NSDate *)toDate withHandler:(CMTremorResultHandler)handler;
+- (void)queryDyskineticSymptomFromDate:(NSDate *)fromDate toDate:(NSDate *)toDate withHandler:(CMDyskineticSymptomResultHandler)handler;
+@end
+typedef NS_ENUM(NSInteger, CMWaterSubmersionState) {
+  CMWaterSubmersionStateUnknown, CMWaterSubmersionStateNotSubmerged, CMWaterSubmersionStateSubmerged,
+} NS_SWIFT_NAME(CMWaterSubmersionEvent.State);
+typedef NS_ENUM(NSInteger, CMWaterSubmersionDepthState) {
+  CMWaterSubmersionDepthStateUnknown, CMWaterSubmersionDepthStateNotSubmerged, CMWaterSubmersionDepthStateSubmergedShallow, CMWaterSubmersionDepthStateSubmergedDeep,
+  CMWaterSubmersionDepthStateApproachingMaxDepth, CMWaterSubmersionDepthStatePastMaxDepth, CMWaterSubmersionDepthStateSensorDepthError,
+} NS_SWIFT_NAME(CMWaterSubmersionMeasurement.DepthState);
+@interface CMWaterSubmersionEvent : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly) NSDate *date;
+@property (nonatomic, readonly) CMWaterSubmersionState state;
+@end
+@interface CMWaterSubmersionMeasurement : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly) NSDate *date;
+@property (nonatomic, readonly, nullable) NSMeasurement<NSUnitLength *> *depth;
+@property (nonatomic, readonly, nullable) NSMeasurement<NSUnitPressure *> *pressure;
+@property (nonatomic, readonly) NSMeasurement<NSUnitPressure *> *surfacePressure;
+@property (nonatomic, readonly) CMWaterSubmersionDepthState submersionState;
+@end
+@interface CMWaterTemperature : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly) NSDate *date;
+@property (nonatomic, readonly) NSMeasurement<NSUnitTemperature *> *temperature, *temperatureUncertainty;
+@end
+@class CMWaterSubmersionManager;
+@protocol CMWaterSubmersionManagerDelegate <NSObject>
+- (void)manager:(CMWaterSubmersionManager *)manager didUpdateEvent:(CMWaterSubmersionEvent *)event;
+- (void)manager:(CMWaterSubmersionManager *)manager didUpdateMeasurement:(CMWaterSubmersionMeasurement *)measurement;
+- (void)manager:(CMWaterSubmersionManager *)manager didUpdateTemperature:(CMWaterTemperature *)measurement;
+- (void)manager:(CMWaterSubmersionManager *)manager errorOccurred:(NSError *)error;
+@end
+@interface CMWaterSubmersionManager : NSObject
+@property (class, nonatomic, readonly) BOOL waterSubmersionAvailable;
+@property (class, nonatomic, readonly) CMAuthorizationStatus authorizationStatus;
+@property (nonatomic, weak, nullable) id<CMWaterSubmersionManagerDelegate> delegate;
+@property (nonatomic, readonly, nullable) NSMeasurement<NSUnitLength *> *maximumDepth;
+@end
+// Values that a watch records; nothing here makes one.
+typedef NS_ENUM(NSInteger, CMHighFrequencyHeartRateDataConfidence) {
+  CMHighFrequencyHeartRateDataConfidenceLow, CMHighFrequencyHeartRateDataConfidenceMedium, CMHighFrequencyHeartRateDataConfidenceHigh, CMHighFrequencyHeartRateDataConfidenceHighest,
+};
+@interface CMHighFrequencyHeartRateData : CMLogItem
+@property (nonatomic, readonly) double heartRate;
+@property (nonatomic, readonly) CMHighFrequencyHeartRateDataConfidence confidence;
+@property (nonatomic, readonly, nullable) NSDate *date;
+@end
+typedef NS_ENUM(NSInteger, CMOdometerOriginDevice) { CMOdometerOriginDeviceUnknown, CMOdometerOriginDeviceLocal, CMOdometerOriginDeviceRemote };
+@interface CMOdometerData : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, strong, readonly) NSDate *startDate, *endDate, *gpsDate;
+@property (nonatomic, readonly) CLLocationDistance deltaDistance, deltaAltitude;
+@property (nonatomic, readonly) CLLocationAccuracy deltaDistanceAccuracy, verticalAccuracy;
+@property (nonatomic, readonly) CLLocationSpeed speed;
+@property (nonatomic, readonly) CLLocationSpeedAccuracy speedAccuracy;
+@property (nonatomic, assign, readonly) CMOdometerOriginDevice originDevice;
+@end
+@interface CMRecordedDeviceMotion : CMDeviceMotion
+@property (readonly) uint64_t identifier;
+@property (readonly) NSDate *startDate;
+@end
+@interface CMRecordedPressureData : CMAmbientPressureData
+@property (readonly) uint64_t identifier;
+@property (readonly) NSDate *startDate;
+@end
+@interface CMRecordedRotationRateData : CMRotationRateData
+@property (readonly) NSDate *startDate;
+@end
 NS_ASSUME_NONNULL_END
 #endif

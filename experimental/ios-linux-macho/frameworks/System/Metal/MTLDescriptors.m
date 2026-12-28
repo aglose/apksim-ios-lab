@@ -385,3 +385,30 @@ COMMON
   return self;
 }
 @end
+@implementation MTLResidencySetDescriptor
+COMMON
+@end
+@implementation MTLIndirectCommandBufferDescriptor
+COMMON
+- (instancetype)init {  // UNDOCUMENTED: that what was always the encoder's still is, unless an app says otherwise
+  if ((self = [super init])) _inheritDepthStencilState = _inheritDepthBias = _inheritDepthClipMode = _inheritCullMode = _inheritFrontFacingWinding = _inheritTriangleFillMode = YES;
+  return self;
+}
+@end
+@implementation MTLBinaryArchiveDescriptor
+COMMON
+@end
+@implementation MTLIOCommandQueueDescriptor
+COMMON
+- (instancetype)init {
+  if ((self = [super init])) _priority = MTLIOPriorityNormal, _maxCommandBufferCount = 64;
+  return self;
+}
+@end
+@implementation MTLTextureViewDescriptor
+COMMON
+- (instancetype)init {  // UNDOCUMENTED: the ranges are empty until an app sets them
+  if ((self = [super init])) _textureType = MTLTextureType2D, _swizzle = MTLTextureSwizzleChannelsDefault;
+  return self;
+}
+@end

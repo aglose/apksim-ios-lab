@@ -36,6 +36,21 @@ typedef void (^UIPrinterPickerCompletionHandler)(UIPrinterPickerController *prin
                                                  NSError *_Nullable error) NS_SWIFT_NAME(UIPrinterPickerController.CompletionHandler);
 @protocol UIPrintInteractionControllerDelegate, UIPrinterPickerControllerDelegate;
 
+// A printer that an extension of the app knows. The picker lists it; nothing can be printed on it.
+NS_SWIFT_UI_ACTOR
+@interface UIPrinterDestination : NSObject <NSSecureCoding>
+@property (copy, readwrite) NSURL *URL NS_SWIFT_NAME(url);
+@property (copy, readwrite, nullable) NSString *displayName;
+@property (copy, readwrite, nullable) NSData *txtRecord;
+- (instancetype)initWithURL:(NSURL *)url NS_DESIGNATED_INITIALIZER NS_SWIFT_NAME(init(url:));
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+@end
+NS_SWIFT_UI_ACTOR
+@interface UIPrintServiceExtension : NSObject
+- (NSArray<UIPrinterDestination *> *)printerDestinationsForPrintInfo:(UIPrintInfo *)printInfo NS_SWIFT_NAME(printerDestinations(for:));
+@end
 NS_SWIFT_UI_ACTOR
 @interface UIPrinterPickerController : NSObject
 + (UIPrinterPickerController *)printerPickerControllerWithInitiallySelectedPrinter:(nullable UIPrinter *)printer;

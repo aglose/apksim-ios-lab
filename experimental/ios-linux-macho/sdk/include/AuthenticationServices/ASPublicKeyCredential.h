@@ -1,6 +1,7 @@
 #pragma once
 // Passkeys: WebAuthn's public key credentials. AuthenticationServices.h imports it.
 #import <AuthenticationServices/AuthenticationServices.h>
+#import <AuthenticationServices/ASPasskeyExtensions.h>
 NS_ASSUME_NONNULL_BEGIN
 @class ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor;
 typedef NSString *ASAuthorizationPublicKeyCredentialUserVerificationPreference NS_TYPED_EXTENSIBLE_ENUM;
@@ -61,19 +62,27 @@ typedef NS_ENUM(NSInteger, ASAuthorizationPublicKeyCredentialAttachment) {
 @end
 @interface ASAuthorizationPlatformPublicKeyCredentialRegistration : NSObject <ASAuthorizationPublicKeyCredentialRegistration>
 @property (nonatomic, readonly) ASAuthorizationPublicKeyCredentialAttachment attachment;
+@property (nonatomic, readonly, nullable) ASAuthorizationPublicKeyCredentialLargeBlobRegistrationOutput *largeBlob;
+@property (nonatomic, readonly, nullable) ASAuthorizationPublicKeyCredentialPRFRegistrationOutput *prf;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 @interface ASAuthorizationPlatformPublicKeyCredentialAssertion : NSObject <ASAuthorizationPublicKeyCredentialAssertion>
 @property (nonatomic, readonly) ASAuthorizationPublicKeyCredentialAttachment attachment;
+@property (nonatomic, readonly, nullable) ASAuthorizationPublicKeyCredentialLargeBlobAssertionOutput *largeBlob;
+@property (nonatomic, readonly, nullable) ASAuthorizationPublicKeyCredentialPRFAssertionOutput *prf;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 @interface ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest : ASAuthorizationRequest <ASAuthorizationPublicKeyCredentialRegistrationRequest>
 @property (nonatomic, copy, nullable) NSArray<ASAuthorizationPlatformPublicKeyCredentialDescriptor *> *excludedCredentials;
+@property (nonatomic, strong, nullable) ASAuthorizationPublicKeyCredentialLargeBlobRegistrationInput *largeBlob;
+@property (nonatomic, strong, nullable) ASAuthorizationPublicKeyCredentialPRFRegistrationInput *prf;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 @interface ASAuthorizationPlatformPublicKeyCredentialAssertionRequest : ASAuthorizationRequest <ASAuthorizationPublicKeyCredentialAssertionRequest>
 @property (nonatomic, copy) NSArray<ASAuthorizationPlatformPublicKeyCredentialDescriptor *> *allowedCredentials;
 @property (nonatomic) BOOL shouldShowHybridTransport;
+@property (nonatomic, strong, nullable) ASAuthorizationPublicKeyCredentialLargeBlobAssertionInput *largeBlob;
+@property (nonatomic, strong, nullable) ASAuthorizationPublicKeyCredentialPRFAssertionInput *prf;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 @interface ASAuthorizationPlatformPublicKeyCredentialProvider : NSObject <ASAuthorizationProvider>
@@ -123,3 +132,4 @@ typedef NS_ENUM(NSInteger, ASAuthorizationPublicKeyCredentialAttachment) {
 - (ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest *)createCredentialAssertionRequestWithChallenge:(NSData *)challenge NS_SWIFT_NAME(createCredentialAssertionRequest(challenge:));
 @end
 NS_ASSUME_NONNULL_END
+#import <AuthenticationServices/ASCredentialProvider.h>  // here, as it needs what is above

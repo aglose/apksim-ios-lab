@@ -3,7 +3,7 @@ import re
 import time
 
 GAPS = {
-    "CLGeocoder (there is no geocoding service: every request ends with kCLErrorNetwork)",
+    "CLGeocoder (there is no geocoding service, and the request ends with kCLErrorNetwork; the command `map` gives places)",
     "AVCaptureSession (this phone has no camera)",
     "Core Data (stores do not load, fetches and saves fail)",
     "StoreKit: payments (they fail)",

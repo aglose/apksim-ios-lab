@@ -81,7 +81,7 @@ static NSInteger deleteAll(HKObjectType *type, NSPredicate *predicate, NSError *
   _stack.axis = UILayoutConstraintAxisVertical;
   _stack.distribution = UIStackViewDistributionFillEqually;
   [self.view addSubview:_stack];
-  for (NSString *name in @[ @"Correlations", @"Versions", @"Values", @"Start", @"Pause", @"Resume", @"Finish", @"Remember", @"News", @"Watch days", @"Ask", @"Delete pressure" ]) {
+  for (NSString *name in @[ @"Correlations", @"Versions", @"Values", @"Papers", @"Start", @"Pause", @"Resume", @"Finish", @"Remember", @"News", @"Watch days", @"Ask", @"Delete pressure" ]) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     [b setTitle:name forState:UIControlStateNormal];
     [b addTarget:self action:NSSelectorFromString([[[name componentsSeparatedByString:@" "].firstObject lowercaseString] stringByAppendingString:@"Now"])
@@ -178,6 +178,57 @@ static HKCorrelation *pressure(double systolic, double diastolic, NSDate *at) {
   }];
 }
 
+// Documents of a clinic, in XML.
+static NSString *paper(NSString *title, NSString *more) {
+  return [NSString stringWithFormat:@"<?xml version=\"1.0\"?><h:ClinicalDocument xmlns:h=\"urn:hl7-org:v3\" xmlns:o=\"urn:other\"><h:id root=\"1.2\"/><h:code code=\"3\"/><o:title>Not this</o:title>"
+    "<h:title>\n %@ </h:title><h:effectiveTime value=\"20260102133000+0100\"/><h:confidentialityCode code=\"N\"/><h:recordTarget><h:patientRole><h:id/><h:patient><h:name><h:given>Ann</h:given><h:given>B.</h:given>"
+    "<h:family>C&amp;D</h:family></h:name></h:patient></h:patientRole></h:recordTarget>%@<h:custodian><h:assignedCustodian><h:representedCustodianOrganization><h:name>Clinic</h:name>"
+    "</h:representedCustodianOrganization></h:assignedCustodian></h:custodian><h:component><h:structuredBody><h:component><h:section><h:title>Deep</h:title></h:section></h:component></h:structuredBody></h:component></h:ClinicalDocument>", title, more];
+}
+static HKCDADocumentSample *document(NSString *xml, NSError **error) {
+  NSDate *now = NSDate.date;
+  return [HKCDADocumentSample CDADocumentSampleWithData:[xml dataUsingEncoding:NSUTF8StringEncoding] startDate:now endDate:now metadata:@{@"mine" : @1} validationError:error];
+}
+static NSArray<HKCDADocumentSample *> *documents(NSPredicate *predicate, NSUInteger limit, BOOL whole) {
+  __block NSArray *all;
+  NSArray *sort = @[ [NSSortDescriptor sortDescriptorWithKey:HKPredicateKeyPathCDATitle ascending:NO] ];
+  await(^(void (^done)(void)) {
+    [gStore executeQuery:[[HKDocumentQuery alloc] initWithDocumentType:[HKObjectType documentTypeForIdentifier:HKDocumentTypeIdentifierCDA] predicate:predicate limit:limit sortDescriptors:sort includeDocumentData:whole
+                                                       resultsHandler:^(HKDocumentQuery *q, NSArray *found, BOOL last, NSError *e) {
+                                                         all = found;
+                                                         if (last) done();
+                                                       }]];
+  });
+  return all;
+}
+- (void)papersNow {
+  [self check:@"Papers" with:^(void (^expect)(BOOL, NSString *, id)) {
+    NSString *by = @"<h:author><h:time/><h:assignedAuthor><h:id/><h:assignedPerson><h:name>Dr. <h:family>Who</h:family></h:name></h:assignedPerson></h:assignedAuthor></h:author>",
+             *machine = @"<h:author><h:assignedAuthor><h:assignedAuthoringDevice><h:softwareName>Tool 1</h:softwareName></h:assignedAuthoringDevice></h:assignedAuthor></h:author>";
+    NSError *e;
+    HKCDADocumentSample *a = document(paper(@"Visit", by), &e), *b = document(paper(@"X-ray", machine), NULL);
+    HKCDADocument *d = a.document;
+    NSArray *read = d ? @[ d.title, d.patientName, d.authorName, d.custodianName ] : @[];
+    expect([read isEqual:@[ @"Visit", @"Ann B. C&D", @"Dr. Who", @"Clinic" ]], @"what is read", read);
+    expect([b.document.authorName isEqual:@"Tool 1"], @"a program's document", b.document.authorName);
+    expect(a.startDate.timeIntervalSince1970 == 1767357000 && [a.endDate isEqual:a.startDate], @"its date", a.startDate);
+    expect(a.documentType == a.sampleType && [a.documentType.identifier isEqual:HKDocumentTypeIdentifierCDA] && a.metadata.count == 1, @"its type", a.documentType);
+    for (NSString *bad in @[ @"no xml", @"<ClinicalDocument/>", @"<x xmlns='urn:hl7-org:v3'/>", paper(@"Nobody", @"") ]) {
+      e = nil;
+      expect(!document(bad, &e) && [e.domain isEqual:HKErrorDomain] && e.code == HKErrorInvalidArgument && [e.userInfo[HKDetailedCDAValidationErrorKey] length], bad, e);
+    }
+    expect([e.userInfo[HKDetailedCDAValidationErrorKey] containsString:@"author"], @"what is missing", e.userInfo);
+    e = save(@[ a, b ]);
+    expect(!e, @"saving", e);
+    NSArray<HKCDADocumentSample *> *all = documents(nil, HKObjectQueryNoLimit, NO);
+    expect([[all valueForKeyPath:@"document.title"] isEqual:@[ @"X-ray", @"Visit" ]] && !all[0].document.documentData, @"the summaries", all);
+    all = documents([NSPredicate predicateWithFormat:@"%K CONTAINS %@", HKPredicateKeyPathCDAAuthorName, @"Who"], 5, YES);
+    expect(all.count == 1 && [all[0] isEqual:a] && [all[0].document.documentData isEqual:d.documentData] && [all[0].startDate isEqual:a.startDate], @"by the author", all);
+    expect(documents(nil, 1, NO).count == 1, @"a limit", nil);
+    deleteAll(a.sampleType, nil, NULL);
+  }];
+}
+
 static HKCorrelation *meal(int version, double kcal, NSString *part) {
   NSDate *at = [NSDate dateWithTimeIntervalSinceNow:-600];
   NSDictionary *(^sync)(NSString *) = ^(NSString *id) { return id ? @{HKMetadataKeySyncIdentifier : id, HKMetadataKeySyncVersion : @(version)} : nil; };
@@ -189,7 +240,10 @@ static HKCorrelation *meal(int version, double kcal, NSString *part) {
   [self check:@"Versions" with:^(void (^expect)(BOOL, NSString *, id)) {
     HKQuantityType *type = quantity(HKQuantityTypeIdentifierDietaryEnergyConsumed);
     HKCorrelationType *food = [HKObjectType correlationTypeForIdentifier:HKCorrelationTypeIdentifierFood];
-    HKUnit *kcal = HKUnit.kilocalorieUnit;
+    HKUnit *kcal = HKUnit.kilocalorieUnit, *none = nil;
+    NSString *refused;
+    @try { [kcal unitDividedByUnit:none]; } @catch (NSException *e) { refused = e.name; }
+    expect([refused isEqual:NSInvalidArgumentException], @"divided by no unit", refused);
     double (^sum)(void) = ^{ return [statistics(HKQuantityTypeIdentifierDietaryEnergyConsumed, HKStatisticsOptionCumulativeSum, nil).sumQuantity doubleValueForUnit:kcal]; };
     save(@[ meal(1, 500, nil) ]);
     save(@[ meal(2, 600, nil) ]);

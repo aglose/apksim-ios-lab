@@ -66,6 +66,21 @@
 - (void)setAccessories:(NSArray<UICellAccessory *> *)accessories { _marks = [accessories copy]; }
 @end
 
+@implementation UITabSidebarScrollTarget {
+ @package
+  UITabBarControllerSidebarScrollTarget _kind;
+  UITab *_tab;
+}
+static id target(Class c, UITabBarControllerSidebarScrollTarget kind, UITab *tab) {
+  UITabSidebarScrollTarget *t = [(id)[c alloc] init];
+  t->_kind = kind, t->_tab = tab;
+  return t;
+}
++ (instancetype)targetForHeader { return target(self, UITabBarControllerSidebarScrollTargetHeader, nil); }
++ (instancetype)targetForFooter { return target(self, UITabBarControllerSidebarScrollTargetFooter, nil); }
++ (instancetype)targetForTab:(UITab *)tab { return target(self, UITabBarControllerSidebarScrollTargetTab, tab); }
+@end
+
 @implementation UITabBarControllerSidebar
 - (instancetype)_apxInitWithOwner:(UITabBarController *)owner {
   if ((self = [super init])) __apxOwner = owner, _hides = -1;
@@ -90,6 +105,7 @@
   return nil;
 }
 - (void)reconfigureItemForTab:(UITab *)tab { [[self view] reconfigure:tab]; }
+- (void)scrollToTarget:(UITabSidebarScrollTarget *)t animated:(BOOL)animated { if (t) [self scrollToTarget:t->_kind tab:t->_tab animated:animated]; }
 - (void)scrollToTarget:(UITabBarControllerSidebarScrollTarget)target tab:(UITab *)tab animated:(BOOL)animated {
   [__apxOwner.viewIfLoaded layoutIfNeeded];
   [[self view] scrollTo:target tab:tab animated:animated];

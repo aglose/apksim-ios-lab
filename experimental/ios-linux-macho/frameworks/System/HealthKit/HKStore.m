@@ -8,6 +8,7 @@ static NSMutableDictionary<NSString *, NSMutableArray<HKSample *> *> *gSamples; 
 static NSMutableDictionary<NSUUID *, HKSample *> *gByID;
 static NSMutableDictionary<NSString *, HKSample *> *gBySync;  // by type, source and sync identifier
 static NSMutableArray<NSArray *> *gDeleted;  // [HKDeletedObject, anchor, type]
+static NSMutableArray<ApxHKEffort *> *gEfforts;
 static NSUInteger gAnchor;
 static int gFile = -1;
 static NSMapTable *gObservers;
@@ -103,6 +104,22 @@ static void removeSample(HKSample *s, NSUInteger anchor) {  // one that is there
 static NSData *deletionOf(NSArray *one) {
   return recordOf(@{@"deleted" : [one[0] _apxPlist], @"anchor" : one[1], @"type" : one[2]});
 }
+@implementation ApxHKEffort
+@end
+static void relate(NSString *workout, NSString *activity, NSString *sample, BOOL on, NSUInteger anchor) {
+  ApxHKEffort *new = [ApxHKEffort new];  // whoever has a list of them keeps what was so
+  new.workout = workout, new.activity = activity, new.sample = sample, new.on = on, new.anchor = anchor;
+  for (NSUInteger i = 0; i < gEfforts.count; i++) {
+    ApxHKEffort *e = gEfforts[i];
+    if (![e.workout isEqual:workout] || ![e.sample isEqual:sample] || (e.activity != activity && ![e.activity isEqual:activity])) continue;
+    gEfforts[i] = new;
+    return;
+  }
+  [gEfforts addObject:new];
+}
+static NSData *effortOf(ApxHKEffort *e) {
+  return recordOf(@{@"effort" : @[ e.workout, e.activity ?: @"", e.sample, @(e.on) ], @"anchor" : @(e.anchor)});
+}
 static void take(NSDictionary *r, NSUInteger anchor) {  // one record; it raises for one that is damaged
   if (r[@"saved"]) {
     HKSample *s = [HKSample _apxFromPlist:r[@"saved"]];
@@ -117,6 +134,11 @@ static void take(NSDictionary *r, NSUInteger anchor) {  // one record; it raises
   } else if (r[@"workout"]) {
     HKSample *w = gByID[[[NSUUID alloc] initWithUUIDString:r[@"workout"]]];
     if ([w isKindOfClass:[HKWorkout class]]) [(HKWorkout *)w _apxAddSampleIDs:r[@"samples"]];
+  } else if (r[@"effort"]) {
+    NSArray *e = r[@"effort"];
+    if (![e isKindOfClass:[NSArray class]] || e.count != 4 || ![e[0] isKindOfClass:[NSString class]] || ![e[1] isKindOfClass:[NSString class]] ||
+        ![e[2] isKindOfClass:[NSString class]] || ![e[3] isKindOfClass:[NSNumber class]]) ApxHKRaise(@"no effort of a workout");
+    relate(e[0], [e[1] length] ? e[1] : nil, e[2], [e[3] boolValue], anchor);
   } else if (r[@"correlation"]) {  // one of its parts has another in its place
     HKSample *c = gByID[[[NSUUID alloc] initWithUUIDString:r[@"correlation"]]], *s = gByID[[[NSUUID alloc] initWithUUIDString:r[@"sample"]]];
     if (s && [c isKindOfClass:[HKCorrelation class]]) change((HKCorrelation *)c, nil, s);
@@ -129,6 +151,7 @@ static void load(void) {  // with the lock held
   gByID = [NSMutableDictionary dictionary];
   gBySync = [NSMutableDictionary dictionary];
   gDeleted = [NSMutableArray array];
+  gEfforts = [NSMutableArray array];
   gAnchor = 0;
   NSData *file = [NSData dataWithContentsOfFile:path()];
   NSMutableArray<NSData *> *unread = [NSMutableArray array];  // of a newer runner, perhaps: they stay in the file
@@ -154,7 +177,7 @@ static void load(void) {  // with the lock held
     records++;
   }
   if (at < file.length) apx_log([NSString stringWithFormat:@"HealthKit: the last %lu bytes of the store are no whole record and are left out", file.length - at].UTF8String);
-  if (at == file.length && records < 2 * (gByID.count + gDeleted.count + unread.count) + 100) return;
+  if (at == file.length && records < 2 * (gByID.count + gDeleted.count + gEfforts.count + unread.count) + 100) return;
   // Half of it is about what is no longer there (or its end is not whole): write it anew.
   NSMutableData *fresh = [recordOf(@{@"anchor" : @(gAnchor)}) mutableCopy];  // the last change may have left nothing that has it
   NSMutableArray<HKSample *> *all = [gByID.allValues mutableCopy];
@@ -166,6 +189,10 @@ static void load(void) {  // with the lock held
   }];
   for (HKSample *s in all) [fresh appendData:recordOf(@{@"saved" : [s _apxPlist], @"anchor" : @(s->_apxAnchor)})];
   for (NSArray *one in gDeleted) [fresh appendData:deletionOf(one)];
+  for (ApxHKEffort *e in gEfforts) {
+    NSUUID *w = [[NSUUID alloc] initWithUUIDString:e.workout], *s = [[NSUUID alloc] initWithUUIDString:e.sample];
+    if (w && s && gByID[w] && gByID[s]) [fresh appendData:effortOf(e)];
+  }
   for (NSData *one in unread) [fresh appendData:one];
   [fresh writeToFile:path() options:NSDataWritingAtomic error:NULL];
 }
@@ -205,7 +232,13 @@ static NSInteger answer(NSString *verb, HKObjectType *type) {
   ApxHealthBegin();
   return ApxPermission([NSString stringWithFormat:@"health/%@/%@", verb, type.identifier]);
 }
+static BOOL anyMedication(void) {
+  for (HKUserAnnotatedMedication *m in ApxHKMedications()) if ([m _apxReadable]) return YES;
+  return NO;
+}
 HKErrorCode ApxHKReadError(HKObjectType *type) {
+  if ([type requiresPerObjectAuthorization]) return 0;  // whoever asks sees what it has saved, and what it was given
+  if ([type isKindOfClass:[HKMedicationDoseEventType class]] && anyMedication()) return 0;
   // A correlation is read with the rights to its parts, and never asked for itself.
   if ([type isKindOfClass:[HKCorrelationType class]]) {
     if (![type.identifier isEqual:HKCorrelationTypeIdentifierBloodPressure]) return 0;
@@ -219,6 +252,10 @@ static NSArray<HKSample *> *readable(NSArray<HKSample *> *samples) {
   NSMutableDictionary<NSString *, NSNumber *> *may = [NSMutableDictionary dictionary];
   HKSource *mine = [HKSourceRevision _apxMine].source;
   BOOL (^allowed)(HKSample *) = ^(HKSample *s) {
+    if ([s.sampleType requiresPerObjectAuthorization])
+      return (BOOL)([s.source isEqual:mine] || ApxPermission([@"health/read/object:" stringByAppendingString:s.UUID.UUIDString]) > 0);
+    // UNDOCUMENTED: with a medication come its doses.
+    if ([s isKindOfClass:[HKMedicationDoseEvent class]] && [(HKMedicationDoseEvent *)s _apxReadable]) return YES;
     NSString *id = s.sampleType.identifier;
     if (!may[id]) may[id] = @([s isKindOfClass:[HKCorrelation class]] || answer(@"read", s.sampleType) > 0);
     return (BOOL)(may[id].boolValue || [s.source isEqual:mine]);
@@ -284,6 +321,30 @@ NSArray<HKSample *> *ApxHKSamplesOf(HKWorkout *workout, HKSampleType *type) {
   }
   os_unfair_lock_unlock(&gLock);
   return out;
+}
+
+NSArray<HKSample *> *ApxHKAll(HKSampleType *type) {
+  ApxHealthBegin();
+  os_unfair_lock_lock(&gLock);
+  ready();
+  NSArray *all = [gSamples[type.identifier] copy] ?: @[];
+  os_unfair_lock_unlock(&gLock);
+  return all;
+}
+HKSample *ApxHKSampleOf(NSUUID *identifier) {
+  if (!identifier) return nil;
+  os_unfair_lock_lock(&gLock);
+  ready();
+  HKSample *s = gByID[identifier];
+  os_unfair_lock_unlock(&gLock);
+  return s;
+}
+NSArray<ApxHKEffort *> *ApxHKEfforts(void) {
+  os_unfair_lock_lock(&gLock);
+  ready();
+  NSArray *all = [gEfforts copy];
+  os_unfair_lock_unlock(&gLock);
+  return all;
 }
 
 HKWorkout *ApxHKWorkoutOf(HKObject *object) {
@@ -425,6 +486,33 @@ BOOL ApxHKSave(NSArray<HKObject *> *objects, HKSourceRevision *source, HKWorkout
   tell(types);
   return YES;
 }
+BOOL ApxHKRelate(HKSample *sample, HKWorkout *workout, HKWorkoutActivity *activity, BOOL on, NSError **error) {
+  NSString *problem = nil, *part = activity.UUID.UUIDString;
+  NSMutableSet *types = [NSMutableSet set];
+  HKSample *kept = ApxHKSampleOf(workout.UUID);
+  BOOL has = !activity;
+  if ([kept isKindOfClass:[HKWorkout class]])  // before the lock: a workout looks its activities up in the store
+    for (HKWorkoutActivity *a in ((HKWorkout *)kept).workoutActivities) has |= [a.UUID.UUIDString isEqual:part];
+  os_unfair_lock_lock(&gLock);
+  ready();
+  HKSample *s = gByID[sample.UUID], *w = gByID[workout.UUID];
+  BOOL before = NO;
+  for (ApxHKEffort *e in gEfforts)
+    before |= e.on && [e.workout isEqual:w.UUID.UUIDString] && [e.sample isEqual:s.UUID.UUIDString] && (e.activity == part || [e.activity isEqual:part]);
+  if (!s) problem = @"The sample is not in the store";
+  else if (![w isKindOfClass:[HKWorkout class]]) problem = @"The workout is not in the store";
+  else if (!has) problem = @"The activity is not one of the workout's";
+  else if (!on && !before) problem = @"The sample is not related to the workout";
+  else if (on != before) {
+    relate(w.UUID.UUIDString, part, s.UUID.UUIDString, on, ++gAnchor);
+    for (ApxHKEffort *e in gEfforts) if (e.anchor == gAnchor) append(effortOf(e));
+    [types addObjectsFromArray:@[ s.sampleType, w.sampleType ]];
+  }
+  os_unfair_lock_unlock(&gLock);
+  if (problem) return fail(error, HKErrorInvalidArgument, @"%@", problem);
+  tell(types);
+  return YES;
+}
 static NSInteger removeAll(NSArray<HKSample *> *(^which)(void), NSError **error) {
   NSMutableSet *types = [NSMutableSet set];
   os_unfair_lock_lock(&gLock);
@@ -469,7 +557,16 @@ static void finish(Done completion, BOOL ok, NSError *error) {
 @implementation HKHealthStore
 @synthesize authorizationViewControllerPresenter = _presenter, workoutSessionMirroringStartHandler = _mirroring;
 + (BOOL)isHealthDataAvailable { return YES; }
-- (BOOL)supportsHealthRecords { return NO; }
+// "True if ... clinical records are supported, or if the user already has clinical records". UNDOCUMENTED: which regions support them; here it is the records alone.
+- (BOOL)supportsHealthRecords {
+  ApxHealthBegin();
+  BOOL some = NO;
+  os_unfair_lock_lock(&gLock);
+  ready();
+  for (NSString *type in gSamples) some |= [type hasPrefix:@"HKClinicalTypeIdentifier"] && gSamples[type].count;
+  os_unfair_lock_unlock(&gLock);
+  return some;
+}
 - (HKAuthorizationStatus)authorizationStatusForType:(HKObjectType *)type {
   NSInteger a = answer(@"share", type);
   return a > 0 ? HKAuthorizationStatusSharingAuthorized : a ? HKAuthorizationStatusSharingDenied : HKAuthorizationStatusNotDetermined;
@@ -481,10 +578,6 @@ static void finish(Done completion, BOOL ok, NSError *error) {
   for (HKObjectType *t in types)
     if (answer(@"read", t)) d[t] = earliest();
   later(^{ completion(d, nil); });
-}
-- (void)requestPerObjectReadAuthorizationForType:(HKObjectType *)type predicate:(NSPredicate *)predicate completion:(Done)completion {
-  apx_gap("HealthKit: authorization object by object (there are no such objects)");
-  later(^{ finish(completion, YES, nil); });
 }
 - (void)handleAuthorizationForExtensionWithCompletion:(Done)completion { later(^{ finish(completion, YES, nil); }); }
 
@@ -686,7 +779,10 @@ static char *status(void) {
   ready();
   for (NSString *id in [gSamples.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
     NSString *name = [id componentsSeparatedByString:@"TypeIdentifier"].lastObject;
-    if (gSamples[id].count) [parts addObject:[NSString stringWithFormat:@"%@=%lu", name.length ? name : @"Workout", gSamples[id].count]];
+    if ([id isEqual:HKWorkoutTypeIdentifier]) name = @"Workout";
+    else if ([id isEqual:HKVisionPrescriptionTypeIdentifier]) name = @"VisionPrescription";
+    else if (!name.length) name = id;
+    if (gSamples[id].count) [parts addObject:[NSString stringWithFormat:@"%@=%lu", name, gSamples[id].count]];
   }
   os_unfair_lock_unlock(&gLock);
   return strdup([parts componentsJoinedByString:@" "].UTF8String);
@@ -694,7 +790,9 @@ static char *status(void) {
 char *ApxHealthCommand(const char *raw) {
   ApxHealthBegin();  // what --health says came first
   static NSString *const usage = @"health status|steps N|heart-rate BPM|energy KCAL|distance M|grant|deny|"
-                                 @"add TYPE VALUE [UNIT] [START [END]]|workout ACTIVITY START END [KCAL [METERS]]|"
+                                 @"add TYPE VALUE [UNIT] [START [END]]|workout ACTIVITY START END [KCAL [METERS]]|ecg [BPM [CLASSIFICATION]]|"
+                                 @"record [dstu2|r4] FHIR_JSON|medication NAME [form=F] [nickname=N] [code=SYSTEM|CODE] [schedule=1] [archived=1]|"
+                                 @"dose NAME [status=S] [amount=N] [unit=U] [scheduled=DATE [planned=N]]|"
                                  @"set biologicalSex|bloodType|skinType|wheelchairUse|dateOfBirth VALUE|clear";
   NSMutableArray<NSString *> *w = [[@(raw) componentsSeparatedByString:@" "] mutableCopy];
   [w removeObject:@""];
@@ -719,13 +817,25 @@ char *ApxHealthCommand(const char *raw) {
     ApxStoreWrite(@"health", d);
     return strdup("ok");
   }
+  NSArray<NSString *> *rest = [w subarrayWithRange:NSMakeRange(MIN(1, w.count), w.count - MIN(1, w.count))];
+  if ([verb isEqual:@"medication"]) {
+    NSString *problem = ApxHKAddMedication(rest);
+    return problem ? errorOf(problem) : strdup("ok");
+  }
   NSDate *now = [NSDate date];
   HKSample *sample;
   @try {
+    NSString *problem = nil;
+    if ([verb isEqual:@"record"]) {  // the words as they were said: there may be more than one space in a text
+      NSString *said = [@(raw) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+      sample = ApxHKClinicalRecord([[said substringFromIndex:6] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet], &problem);
+    } else if ([verb isEqual:@"dose"]) sample = ApxHKDose(rest, ^(NSString *text) { return dateOf(text, nil); }, &problem);
+    if (problem) return errorOf(problem);
     NSDictionary *shortcuts = @{@"steps" : @[ @"StepCount", @"count" ], @"heart-rate" : @[ @"HeartRate", @"count/min" ],
                                 @"heartrate" : @[ @"HeartRate", @"count/min" ], @"energy" : @[ @"ActiveEnergyBurned", @"kcal" ],
                                 @"distance" : @[ @"DistanceWalkingRunning", @"m" ]};
-    if (shortcuts[verb] && w.count > 1) {
+    if (sample) {
+    } else if (shortcuts[verb] && w.count > 1) {
       HKQuantityType *t = (HKQuantityType *)typeNamed(shortcuts[verb][0]);
       BOOL sums = t.aggregationStyle == HKQuantityAggregationStyleCumulative;  // over the last minute
       sample = [HKQuantitySample quantitySampleWithType:t
@@ -755,6 +865,13 @@ char *ApxHealthCommand(const char *raw) {
       sample = [HKWorkout workoutWithActivityType:w[1].integerValue startDate:start endDate:end
                                          duration:[end timeIntervalSinceDate:start] totalEnergyBurned:kcal totalDistance:meters
                                          metadata:nil];
+    } else if ([verb isEqual:@"ecg"] && w.count < 4) {
+      double rate = 64;
+      long classification = HKElectrocardiogramClassificationSinusRhythm;
+      if (w.count > 1 && (!ApxNumber(w[1], &rate) || rate < 20 || rate > 300)) return errorOf(@"a heart beats 20 to 300 times a minute");
+      if (w.count > 2 && !ApxInteger(w[2], HKElectrocardiogramClassificationNotSet, HKElectrocardiogramClassificationUnrecognized, &classification))
+        return errorOf(@"a classification is a number of HKElectrocardiogramClassification");
+      sample = ApxHKElectrocardiogram(rate, classification, now);
     } else
       return errorOf(usage);
   } @catch (NSException *e) {

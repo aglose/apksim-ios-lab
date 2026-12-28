@@ -718,6 +718,7 @@ typedef struct Source {
   uintptr_t handle, mask;
   struct Source *next_watched;  // READ, WRITE, VNODE while armed
   int notify;                   // VNODE: its inotify descriptor
+  uint32_t moved;               // VNODE: the last file that went to another name, as inotify numbers it
   int64_t size, links;          // VNODE: of the file when last looked at
 } Source;
 static char source_types[12][64];  // in the order of source_kinds
@@ -842,6 +843,10 @@ static uint64_t file_changes(Source *s) {
     for (char *p = buf; p < buf + n; p += sizeof(struct inotify_event) + ((struct inotify_event *)(void *)p)->len) {
       uint32_t m = ((struct inotify_event *)(void *)p)->mask;
       if (((struct inotify_event *)(void *)p)->len) m &= ~(uint32_t)IN_ATTRIB;  // of a file in the folder
+      // A new name in the same folder is one change, also when its two events are read one after the other.
+      uint32_t cookie = ((struct inotify_event *)(void *)p)->cookie;
+      if (m & IN_MOVED_TO && cookie && cookie == s->moved) m &= ~(uint32_t)IN_MOVED_TO;
+      if (m & IN_MOVED_FROM) s->moved = cookie;
       if (m & (IN_MODIFY | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO)) out |= NOTE_WRITE;
       if (m & IN_MOVE_SELF) out |= NOTE_RENAME;
       if (m & IN_DELETE_SELF) out |= NOTE_DELETE;

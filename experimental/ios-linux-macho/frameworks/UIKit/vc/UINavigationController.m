@@ -22,6 +22,10 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
   UITapGestureRecognizer *_barTap;
   id _barGate;
   BOOL _tookTools, _wasCompact;
+  BOOL _small;  // scrolling has put the bar away
+  __weak UINavigationItem *_smallFor;
+  __weak UIScrollView *_follows;
+  double _at, _turned;  // where its content is, and where it last changed its direction
 }
 - (BOOL)_apxBackVisible;
 - (void)_apxEdgePan:(UIPanGestureRecognizer *)pan;
@@ -469,9 +473,17 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
   _navigationBar._apxSearching = [self _apxSearching];
   return [self _apxStatusHeight] + [_navigationBar _apxRowHeight] + [_navigationBar _apxLargeTitleHeight] + [self _apxPaletteHeight];
 }
+static BOOL goes(UINavigationItem *item) {
+  UIBarMinimizationBehavior b = item.navigationBarMinimization.minimizationBehavior;
+  return b == UIBarMinimizationBehaviorOnScrollDown || b == UIBarMinimizationBehaviorOnScrollUp;
+}
+// The bar is away, and what is under it has its room.
+- (BOOL)_apxIsSmall { return _small && goes(_smallFor) && !_barHidden && !_move && _smallFor == _stack.lastObject.navigationItem; }
+- (BOOL)_apxGivesRoom { return [self _apxIsSmall] && _smallFor.navigationBarMinimization.safeAreaAdjustment != UIBarMinimizationSafeAreaAdjustmentDisabled; }
 // What of the top a controller has to keep free: less when its large title is away, except of a scroll view under the bar, whose inset
 // stays as it is while it scrolls.
 - (double)_apxCoveredFor:(UIViewController *)vc {
+  if (vc == _shown && [self _apxGivesRoom]) return [self _apxStatusHeight];
   return [self _apxBarBottom] - (vc == _shown && !_move && !_scrollIsUnder ? _collapsed : 0);
 }
 - (double)_apxToolsHeight { return _toolbarHidden ? 0 : 44; }
@@ -508,10 +520,11 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
   [_navigationBar _apxSetScrolled:moved > full + 0.5 large:large];
   apx_set_edge(_navigationBar, scroll.topEdgeEffect);
   double height = [_navigationBar _apxRowHeight] + large + palette;
-  CGRect f = CGRectMake(0, _barHidden ? -height : status, b.size.width, height);
+  BOOL away = _barHidden || [self _apxIsSmall];
+  CGRect f = CGRectMake(0, away ? -height : status, b.size.width, height);
   if (!CGRectEqualToRect(_navigationBar.frame, f)) _navigationBar.frame = f;
-  _navigationBar.userInteractionEnabled = !_barHidden;
-  _navigationBar.accessibilityElementsHidden = _barHidden;
+  _navigationBar.userInteractionEnabled = !away;
+  _navigationBar.accessibilityElementsHidden = away;
   UISearchBar *search = [self _apxSearchBar];
   for (UIView *old in _navigationBar.subviews)
     if ([old isKindOfClass:[UISearchBar class]] && old != search && old != _navigationBar.topItem.titleView)
@@ -532,6 +545,7 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
   }
 }
 - (void)_apxLayoutContainer {
+  if (_small && !goes(_smallFor)) _small = NO;  // the app wants it to stay from now on
   [self _apxStartPending];
   _content.frame = _view.bounds;
   _edgePan.edges = apx_right_to_left(_view) ? UIRectEdgeRight : UIRectEdgeLeft;
@@ -551,7 +565,35 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
   }
   [self _apxLayoutBars];
 }
+// UNDOCUMENTED: what a small bar looks like (here it goes, all of it), how far a finger has to go, and that the system never makes it small by itself.
+- (void)_apxFollow:(UIScrollView *)s {
+  UINavigationItem *item = _stack.lastObject.navigationItem;
+  UIBarMinimization *m = item.navigationBarMinimization;
+  double y = s.contentOffset.y, top = -s.adjustedContentInset.top, end = MAX(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.size.height);
+  BOOL small = [self _apxIsSmall], down = m.minimizationBehavior == UIBarMinimizationBehaviorOnScrollDown;
+  if (!down && m.minimizationBehavior != UIBarMinimizationBehaviorOnScrollUp) {
+    if (small) [self _apxSetSmall:NO];
+    return;
+  }
+  if (s != _follows) _follows = s, _at = _turned = y;
+  if (!s.tracking && !s.decelerating) return (void)(_at = _turned = y);
+  y = MAX(top, MIN(end, y));
+  if ((y - _at) * (_at - _turned) < 0) _turned = _at;
+  _at = y;
+  BOOL atEdge = down ? y <= top + 1 : y >= end - 1;
+  if (atEdge) small = NO;
+  else if (fabs(y - _turned) < 12) return;
+  else if ((y > _turned) == down) small = YES;
+  else if (m.restorationBehavior != UIBarMinimizationRestorationBehaviorAtScrollEdge) small = NO;
+  if (small != [self _apxIsSmall]) [self _apxSetSmall:small];
+}
+- (void)_apxSetSmall:(BOOL)small {
+  _small = small, _smallFor = _stack.lastObject.navigationItem;
+  [self _apxRelayout:YES];
+  if (_follows) _at = _turned = _follows.contentOffset.y;  // the insets have changed with it
+}
 - (void)_apxScrolled:(UIScrollView *)scroll {
+  if (!_move && !_pending && _view.window) [self _apxFollow:scroll];
   if (scroll.tracking || scroll.decelerating) [self.tabBarController _apxTabScrolled:scroll];
   if (_move || _pending || !_view.window) return;
   double covered = [self _apxCoveredFor:_shown];

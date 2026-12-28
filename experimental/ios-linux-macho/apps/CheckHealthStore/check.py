@@ -40,7 +40,7 @@ def check(app):
     status = app.cmd("health status")
     expect("StepCount=1" in status, f"--health did not come before `health status`: {status}")
     app.cmd("health set biologicalSex 2")
-    for name in ("Correlations", "Versions", "Values"):
+    for name in ("Correlations", "Versions", "Values", "Papers"):
         text = said(name, f"^{name} (right|wrong)")
         expect(text.endswith("right"), text)
 
@@ -77,6 +77,7 @@ def check(app):
 
     # A record that says what nobody knows is left out, and the rest is there.
     before = app.cmd("health status")
+    expect(" Workout=" in f" {before}", before)
     app.quit()
     data = log.read_bytes()
     name = b"HKQuantityTypeIdentifierBodyMass"

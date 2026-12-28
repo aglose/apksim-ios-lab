@@ -22,6 +22,31 @@ BOOL ApxInfers(NSEntityDescription *e, NSString *field, NSString *from, NSDictio
 // `moved` says that the store went on since `old` was read: build the change again on what is there now.
 - (BOOL)_apxCommit:(NSDictionary *)rows replacing:(NSDictionary *)old context:(NSManagedObjectContext *)context
              moved:(BOOL *)moved error:(NSError **)error;
+// What the stores of an app's own do otherwise (AppStores.m). An object keeps its key when it is saved, while such a store names it by
+// a reference of its own: "ENTITY.nNUMBER" or "ENTITY.sTEXT", which its identifier shows. The key of what it read is that with "@STORE".
+- (instancetype)_apxInitPlain __attribute__((objc_method_family(init)));
+@property (nonatomic, readonly) BOOL _apxOwn;   // a class of the app
+@property (nonatomic, readonly) BOOL _apxAsks;  // an incremental one: its rows are those that were asked for
+- (NSString *)_apxKeyNow:(NSString *)key;       // of two keys for one object the one in use
+- (NSString *)_apxReferenceOf:(NSString *)key;  // nil for other stores, and before the object has one
+- (NSManagedObjectID *)_apxIDOf:(NSEntityDescription *)entity reference:(id)reference;
+- (id)_apxReferenceIn:(NSManagedObjectID *)oid;
+- (BOOL)_apxName:(NSArray<NSManagedObject *> *)objects references:(NSArray *)references error:(NSError **)error;
+- (BOOL)_apxHasName:(NSString *)key;            // a reference that is this object's, now
+- (BOOL)_apxHadName:(NSString *)key;            // but was deleted: the reference may be another one's by now
+- (void)_apxUnname:(NSString *)key;
+- (void)_apxOpened;
+- (void)_apxEnd;  // no coordinator has it any more
+- (BOOL)_apxKnows:(NSString *)key;
+- (BOOL)_apxObtain:(NSArray<NSManagedObject *> *)objects error:(NSError **)error;  // new objects get IDs of the store
+- (BOOL)_apxStart:(NSError **)error;  // after the metadata
+// The properties of each entity that an older file has not, if nothing else is new and all can do without a value, or get one; else nil.
+- (NSDictionary<NSString *, NSArray<NSString *> *> *)_apxAdded;
+- (void)_apxFillIn:(NSDictionary<NSString *, NSArray<NSString *> *> *)added;  // their defaults
+- (NSDictionary *)_apxRow:(NSString *)key context:(NSManagedObjectContext *)context;
+- (void)_apxForget:(NSArray<NSString *> *)keys;
+- (void)_apxUses:(NSArray<NSString *> *)keys on:(BOOL)on;  // whether a context has these objects
+- (void)_apxSetRows:(NSDictionary *)rows;
 @end
 // The stores of a coordinator, taken as one. The first two are what a single store has.
 @interface NSPersistentStoreCoordinator (ApxData)
@@ -30,6 +55,9 @@ BOOL ApxInfers(NSEntityDescription *e, NSString *field, NSString *from, NSDictio
              moved:(BOOL *)moved error:(NSError **)error;
 - (NSString *)_apxIdentifier;
 - (NSPersistentStore *)_apxStoreOf:(NSString *)key entity:(NSEntityDescription *)entity;  // where an object is, or will be
+- (NSPersistentStore *)_apxAsking:(NSString *)key;  // the incremental store that an object is in, or nil
+- (NSPersistentStore *)_apxAsked:(NSString *)key;   // the same, also of one that was deleted
+@property (nonatomic, readonly) BOOL _apxAsks;  // has it such stores?
 @end
 typedef NS_ENUM(int, ApxChange) { ApxInserted, ApxUpdated, ApxDeleted };
 @interface NSManagedObjectContext (ApxData)

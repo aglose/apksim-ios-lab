@@ -1,11 +1,9 @@
-// Metadata for a part of a film. No file here has a track of it that is read: apps make these themselves, and they come from the streams that say something.
+// Metadata for a part of a film: apps make it themselves, and it comes from tracks of files and from streams.
 #import "AVPlayer_Private.h"
 #include "apx.h"
 
 @implementation AVMetadataGroup
 - (NSArray *)items { return @[]; }
-- (NSString *)classifyingLabel { return nil; }
-- (NSString *)uniqueID { return nil; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, items=%@>", self.class, self, self.items]; }
 @end
 @implementation AVTimedMetadataGroup {
@@ -18,17 +16,22 @@
   if ((self = [super init])) _items = [items copy] ?: @[], _timeRange = range;
   return self;
 }
-- (instancetype)initWithSampleBuffer:(CMSampleBufferRef)sample {  // the documentation says nothing of what is in one
-  apx_gap("AVFoundation: a group of metadata from a sample buffer");
-  return nil;
+- (instancetype)initWithSampleBuffer:(CMSampleBufferRef)sample {
+  CMFormatDescriptionRef f = sample ? CMSampleBufferGetFormatDescription(sample) : NULL;
+  CMBlockBufferRef block = sample ? CMSampleBufferGetDataBuffer(sample) : NULL;
+  if (!f || CMFormatDescriptionGetMediaType(f) != kCMMediaType_Metadata) return nil;
+  if (CMFormatDescriptionGetMediaSubType(f) != kCMMetadataFormatType_Boxed) {
+    apx_gap("AVFoundation: a group of metadata from a sample that is not boxed");
+    return nil;
+  }
+  NSMutableData *d = [NSMutableData dataWithLength:block ? CMBlockBufferGetDataLength(block) : 0];
+  if (d.length && CMBlockBufferCopyDataBytes(block, 0, d.length, d.mutableBytes)) return nil;
+  CMTimeRange range = CMTimeRangeMake(CMSampleBufferGetPresentationTimeStamp(sample), CMSampleBufferGetDuration(sample));
+  return [self initWithItems:ApxMetadataOfSample(d, f, range) timeRange:range];
 }
 - (NSArray *)items { return _items; }
 - (CMTimeRange)timeRange { return _timeRange; }
-- (CMFormatDescriptionRef)copyFormatDescription {
-  CMFormatDescriptionRef d = NULL;
-  if (_items.count) CMFormatDescriptionCreate(NULL, kCMMediaType_Metadata, 'mebx', NULL, &d);
-  return d;
-}
+- (CMFormatDescriptionRef)copyFormatDescription { return ApxMetadataFormatOf(_items); }
 - (id)copyWithZone:(NSZone *)zone { return self.class == AVTimedMetadataGroup.class ? self : [[AVTimedMetadataGroup alloc] initWithItems:_items timeRange:_timeRange]; }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [[AVMutableTimedMetadataGroup alloc] initWithItems:_items timeRange:_timeRange]; }
 @end
@@ -49,8 +52,14 @@
 - (NSArray *)items { return _items; }
 - (NSDate *)startDate { return _startDate; }
 - (NSDate *)endDate { return _endDate; }
-- (id)copyWithZone:(NSZone *)zone { return self.class == AVDateRangeMetadataGroup.class ? self : [[AVDateRangeMetadataGroup alloc] initWithItems:_items startDate:_startDate endDate:_endDate]; }
-- (id)mutableCopyWithZone:(NSZone *)zone { return [[AVMutableDateRangeMetadataGroup alloc] initWithItems:_items startDate:_startDate endDate:_endDate]; }
+- (id)_apxCopyAs:(Class)kind {
+  AVDateRangeMetadataGroup *g = [[kind alloc] initWithItems:_items startDate:_startDate endDate:_endDate];
+  g.uniqueID = self.uniqueID;
+  g.classifyingLabel = self.classifyingLabel;
+  return g;
+}
+- (id)copyWithZone:(NSZone *)zone { return self.class == AVDateRangeMetadataGroup.class ? self : [self _apxCopyAs:AVDateRangeMetadataGroup.class]; }
+- (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxCopyAs:AVMutableDateRangeMetadataGroup.class]; }
 @end
 @implementation AVMutableDateRangeMetadataGroup
 @dynamic items, startDate, endDate;

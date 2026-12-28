@@ -745,11 +745,11 @@ static ApxImage *javascript_library(const char *needed_by) {
   return lib = apx_image_load(path, false);
 }
 
-// Metal and MetalKit, a library of its own as few apps draw with them. Many link it without a use for it, so not the link counts but the first
+// Metal, MetalKit and MetalPerformanceShaders, a library of its own as few apps draw with them. Many link it without a use for it, so not the link counts but the first
 // symbol or class of its names that somebody asks for: an app's imports, dlsym, a name in a storyboard, and SwiftUI for the first shader.
 static bool metal_wanted(const char *name) {
   static bool tried;
-  static const char *const starts[] = {"MTL", "MTK", "CAMetal", "CVMetal", "ApxShaderEffect"};
+  static const char *const starts[] = {"MTL", "MTK", "MPS", "CAMetal", "CAEDR", "CVMetal", "ApxShaderEffect"};
   name += *name == '_';
   if (!strncmp(name, "OBJC_CLASS_$_", 13)) name += 13;
   else if (!strncmp(name, "OBJC_METACLASS_$_", 17)) name += 17;
@@ -1057,7 +1057,8 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
   });
   // The Objective-C side comes first, as the Swift side is bound to it.
   int named = img->ndeps;
-  for (int i = is_app ? 0 : named; i <= named; i++) {
+  bool part_of_ours = !strncmp(img->name, "ApksimKit-", 10);  // some are linked with others: build.py's NEEDS
+  for (int i = is_app || part_of_ours ? 0 : named; i <= named; i++) {
     char own[64] = "";
     if (i == named && (is_app || sscanf(img->name, "libswift%63[^.]", own) != 1)) break;
     ApxImage *part = i < named ? img->deps[i] ? NULL : framework_part(img->dep_names[i]) : kit_part(own);

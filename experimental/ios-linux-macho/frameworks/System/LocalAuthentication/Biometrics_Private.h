@@ -9,6 +9,7 @@ typedef NS_ENUM(NSInteger, ApxBiometricsResult) {
   ApxBiometricsAppCancel,
 };
 BOOL ApxBiometricsEnrolled(void);
+void ApxBiometricsObserve(void (^changed)(BOOL enrolled));  // once, on the thread of the command
 // passcode: works without an enrolled face as well. The reply comes on any thread, later or at once.
 void ApxBiometricsPrompt(id owner, BOOL passcode, void (^reply)(ApxBiometricsResult result));
 void ApxBiometricsWithdraw(id owner);  // its prompts get ApxBiometricsAppCancel

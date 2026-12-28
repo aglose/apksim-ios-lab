@@ -553,6 +553,7 @@ static void launch(void *unused) {
                                                         object:gApp
                                                       userInfo:options];
     gLaunched = YES;
+    [UIMenuSystem.mainSystem setNeedsRebuild];
     if (scenes) {
       ApxSceneConnect(info[@"UIApplicationSceneManifest"], url, url ? browsing(url) : nil);
       ApxSceneStep(UISceneWillEnterForegroundNotification);

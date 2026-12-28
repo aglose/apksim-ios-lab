@@ -162,6 +162,14 @@ void trees(void) {
   CHECK([q removeElement:@11] && ![q removeElement:@11] && [q elementsInQuad:(GKQuad){at(0, 0), at(19, 19)}].count == 3);
   [r removeElement:@11 boundingRectMin:at(14, 14) boundingRectMax:at(16, 16)];
   CHECK([r elementsInBoundingRectMin:at(0, 0) rectMax:at(19, 19)].count == 3 && [r elementsInBoundingRectMin:at(-9, -9) rectMax:at(200, 200)].count == 99);
+  // Without a node there is nothing to take away, and what has no end is kept too.
+  GKQuadtreeNode *flat = nil;
+  GKOctreeNode *deep = nil;
+  CHECK(![q removeElement:@1 withNode:flat] && ![o removeElement:@1 withNode:deep]);
+  [r addElement:@"all" boundingRectMin:at(-INFINITY, -INFINITY) boundingRectMax:at(INFINITY, INFINITY) splitStrategy:GKRTreeSplitStrategyLinear];
+  [r addElement:@"more" boundingRectMin:at(-INFINITY, -INFINITY) boundingRectMax:at(INFINITY, INFINITY) splitStrategy:GKRTreeSplitStrategyLinear];
+  NSArray *endless = [r elementsInBoundingRectMin:at(500, 500) rectMax:at(501, 501)];
+  CHECK([endless containsObject:@"all"] && [endless containsObject:@"more"]);
 }
 
 static GKNoise *constant(double v) { return [GKNoise noiseWithNoiseSource:[GKConstantNoiseSource constantNoiseWithValue:v]]; }
@@ -216,6 +224,12 @@ void noises(void) {
   [n maximumWithNoise:constant(.4)], NEAR([n valueAtPosition:at(0, 0)], .4, 1e-6);
   [n raiseToPowerWithNoise:constant(2)], NEAR([n valueAtPosition:at(0, 0)], .16, 1e-6);
   [n remapValuesToCurveWithControlPoints:@{@-1: @-1, @0: @0, @.16: @.8, @1: @1}], NEAR([n valueAtPosition:at(0, 0)], .8, 1e-5);
+  // No noise is a silent one.
+  GKNoise *silent = nil, *still = constant(.5);
+  [still addWithNoise:silent], [still displaceXWithNoise:silent yWithNoise:silent zWithNoise:silent], NEAR([still valueAtPosition:at(0, 0)], .5, 1e-6);
+  GKNoise *chosen = [GKNoise noiseWithComponentNoises:@[constant(.1), constant(.2)] selectionNoise:silent];
+  NEAR([chosen valueAtPosition:at(0, 0)], .2, 1e-6);
+  NEAR([[GKNoiseMap noiseMapWithNoise:silent] valueAtPosition:cell(1, 1)], 0, 1e-6);
   GKNoise *steps = constant(.5);
   [steps remapValuesToTerracesWithPeaks:@[@-1, @0, @1] terracesInverted:NO], NEAR([steps valueAtPosition:at(0, 0)], .75, 1e-6);
   GKNoise *shifted = board();

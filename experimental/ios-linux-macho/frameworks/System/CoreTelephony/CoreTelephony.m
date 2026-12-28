@@ -42,6 +42,8 @@ static NSArray<NSString *> *fields(void) { return @[ @"address", @"matchingID", 
   return self;
 }
 @end
+// UNDOCUMENTED: this error of all that a phone without a SIM card cannot do.
+static NSError *none(void) { return [NSError errorWithDomain:NSPOSIXErrorDomain code:ENOTSUP userInfo:@{NSLocalizedDescriptionKey : @"This device has no cellular plan"}]; }
 @implementation CTCellularPlanProvisioning
 - (BOOL)supportsCellularPlan { return NO; }
 - (BOOL)supportsEmbeddedSIM { return NO; }
@@ -49,6 +51,58 @@ static NSArray<NSString *> *fields(void) { return @[ @"address", @"matchingID", 
     completionHandler:(void (^)(CTCellularPlanProvisioningAddPlanResult))completion {
   ApxOnMain(^{ completion(CTCellularPlanProvisioningAddPlanResultFail); });
 }
+- (void)addPlanWithRequest:(CTCellularPlanProvisioningRequest *)request properties:(CTCellularPlanProperties *)properties completionHandler:(void (^)(CTCellularPlanProvisioningAddPlanResult))completion {
+  [self addPlanWith:request completionHandler:completion];
+}
+- (void)updateCellularPlanProperties:(CTCellularPlanProperties *)properties completionHandler:(void (^)(NSError *))completion { ApxOnMain(^{ completion(none()); }); }
+@end
+@implementation CTCellularPlanLifecycleProperties
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)init {
+  if ((self = [super init])) _expirationDate = [NSDateComponents new];
+  return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_expirationDate forKey:@"expirationDate"]; }
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [self init])) _expirationDate = [c decodeObjectOfClass:NSDateComponents.class forKey:@"expirationDate"] ?: _expirationDate;
+  return self;
+}
+@end
+@implementation CTCellularPlanProperties
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)init {
+  if ((self = [super init])) _supportedRegionCodes = @[];
+  return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeObject:_associatedIccid forKey:@"associatedIccid"], [c encodeInteger:_simCapability forKey:@"simCapability"];
+  [c encodeObject:_supportedRegionCodes forKey:@"supportedRegionCodes"], [c encodeObject:_lifecycleProperties forKey:@"lifecycleProperties"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if (!(self = [self init])) return nil;
+  _associatedIccid = [c decodeObjectOfClass:NSString.class forKey:@"associatedIccid"], _simCapability = [c decodeIntegerForKey:@"simCapability"];
+  _supportedRegionCodes = [c decodeArrayOfObjectsOfClass:NSString.class forKey:@"supportedRegionCodes"] ?: @[];
+  _lifecycleProperties = [c decodeObjectOfClass:CTCellularPlanLifecycleProperties.class forKey:@"lifecycleProperties"];
+  return self;
+}
+@end
+// UNDOCUMENTED: that the answer without any plan is "restricted", which stands for a feature that a phone number does not have.
+@implementation CTCellularPlanStatus
++ (void)getTokenWithCompletion:(void (^)(NSString *, NSError *))completion { ApxOnMain(^{ completion(nil, none()); }); }
++ (void)checkValidityOfToken:(NSString *)token completionHandler:(void (^)(BOOL, NSError *))completion { ApxOnMain(^{ completion(NO, none()); }); }
++ (void)requestAuthorizationForPhoneNumber:(NSString *)number completion:(void (^)(CTCellularPlanStatusAuthorization, NSError *))completion { [self getAuthorizationStatusForPhoneNumber:number completion:completion]; }
++ (void)getAuthorizationStatusForPhoneNumber:(NSString *)number completion:(void (^)(CTCellularPlanStatusAuthorization, NSError *))completion {
+  ApxOnMain(^{ completion(CTCellularPlanStatusAuthorizationRestricted, nil); });
+}
++ (void)getStatusHintForPhoneNumber:(NSString *)number completion:(void (^)(CTCellularPlanStatusAvailability, CTCellularPlanStatusAvailabilityConfidence, NSError *))completion {
+  ApxOnMain(^{ completion(CTCellularPlanStatusAvailabilityUnavailable, CTCellularPlanStatusAvailabilityConfidenceLow, none()); });
+}
+@end
+@implementation CTQuickSwitchManager
+- (void)getDeviceState:(void (^)(CTQuickSwitchState, NSError *))completion { ApxOnMain(^{ completion(CTQuickSwitchStateNotEnrolled, nil); }); }
+- (void)getPhoneNumberStateForSuffix:(NSString *)suffix completion:(void (^)(CTQuickSwitchState, NSError *))completion { [self getDeviceState:completion]; }
++ (void)registerForLaunchOnQuickSwitchStateEvents:(void (^)(NSError *))completion { ApxOnMain(^{ completion(none()); }); }
++ (void)unregisterForLaunchOnQuickSwitchStateEvents:(void (^)(NSError *))completion { ApxOnMain(^{ completion(nil); }); }
 @end
 @implementation CTSubscriber
 - (NSString *)identifier { return @""; }

@@ -1,6 +1,7 @@
 // With the plugin `web` a view is one page of its engine (WebPage.m). Without it, a web view that shows the text of its page: UIKit's reader of HTML makes
 // an attributed string, a text view draws it. Loading, its order of delegate calls, the back-forward list and the observable properties are WebKit's.
 #import "WebEngine_Private.h"
+#import "UIKit/controls/Controls_Private.h"
 
 static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL *url) {
   NSMutableDictionary *info = [@{NSLocalizedDescriptionKey : why} mutableCopy];
@@ -10,11 +11,21 @@ static NSError *web_error(NSString *domain, NSInteger code, NSString *why, NSURL
 
 static NSString *without_place(NSURL *url) { return [url.absoluteString componentsSeparatedByString:@"#"].firstObject; }
 
+@interface UIContextMenuConfiguration ()
+- (UIMenu *)_apxMenuWith:(NSArray<UIMenuElement *> *)suggested;
+@end
+@implementation WKContextMenuElementInfo
+- (instancetype)initApx:(NSURL *)url {
+  if ((self = [super init])) _linkURL = url;
+  return self;
+}
+@end
 @interface WKWebView () <UITextViewDelegate>
 @end
 @implementation WKWebView {
   UIColor *_under;
   UITextView *_text;
+  WKContextMenuElementInfo *_pressed;  // whose menu is open
   WKNavigation *_navigation;  // the one that loads
   enum { ApxWebAsked, ApxWebStarted, ApxWebCommitted } _told;  // what its delegate has heard of it
   NSURLSessionDataTask *_task;
@@ -444,14 +455,44 @@ static NSString *without_place(NSURL *url) { return [url.absoluteString componen
       [[NSAttributedString alloc] initWithData:data options:options documentAttributes:nil error:nil].string;
   return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
+- (NSURL *)_apxTarget:(NSURL *)url { return [NSURL URLWithString:url.relativeString relativeToURL:_backForwardList.currentItem.URL ?: _URL].absoluteURL ?: url; }  // _URL may be of another page, which still loads
+// The menu of a link, when the app gives it one at once.
+- (UITextItemMenuConfiguration *)textView:(UITextView *)view menuConfigurationForTextItem:(UITextItem *)item defaultMenu:(UIMenu *)menu {
+  id<WKUIDelegate> d = self.UIDelegate;
+  _pressed = nil;
+  if (!item.link) return [UITextItemMenuConfiguration configurationWithMenu:menu];
+  if (![d respondsToSelector:@selector(webView:contextMenuConfigurationForElement:completionHandler:)]) return nil;
+  NSURL *link = [self _apxTarget:item.link];
+  WKContextMenuElementInfo *info = [[WKContextMenuElementInfo alloc] initApx:link];
+  __block UIContextMenuConfiguration *got;
+  __block BOOL answered = NO, late = NO;
+  [d webView:self contextMenuConfigurationForElement:info completionHandler:^(UIContextMenuConfiguration *c) {
+    got = c, answered = YES;
+    if (late && c) apx_gap("WebKit: the menu of a link that the app gives only later is not shown");
+  }];
+  late = !answered;
+  __weak WKWebView *me = self;
+  UIMenu *own = [got _apxMenuWith:@[  // UNDOCUMENTED: which actions are suggested
+    [UIAction actionWithTitle:apx_kit_string(@"Open Link") image:[UIImage systemImageNamed:@"safari"] identifier:nil handler:^(UIAction *a) { [me loadRequest:[NSURLRequest requestWithURL:link]]; }],
+    [UIAction actionWithTitle:apx_kit_string(@"Copy Link") image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *a) { UIPasteboard.generalPasteboard.URL = link; }],
+  ]];
+  if (!own.children.count) return nil;
+  _pressed = info;
+  return [UITextItemMenuConfiguration configurationWithMenu:own];
+}
+- (void)textView:(UITextView *)view textItemMenuWillDisplayForTextItem:(UITextItem *)item animator:(id<UIContextMenuInteractionAnimating>)animator {
+  if (_pressed && [self.UIDelegate respondsToSelector:@selector(webView:contextMenuWillPresentForElement:)]) [self.UIDelegate webView:self contextMenuWillPresentForElement:_pressed];
+}
+- (void)textView:(UITextView *)view textItemMenuWillEndForTextItem:(UITextItem *)item animator:(id<UIContextMenuInteractionAnimating>)animator {
+  if (_pressed && [self.UIDelegate respondsToSelector:@selector(webView:contextMenuDidEndForElement:)]) [self.UIDelegate webView:self contextMenuDidEndForElement:_pressed];
+  _pressed = nil;
+}
 - (BOOL)textView:(UITextView *)view
     shouldInteractWithURL:(NSURL *)url
                   inRange:(NSRange)range
               interaction:(UITextItemInteraction)how {
   if (how != UITextItemInteractionInvokeDefaultAction) return NO;
-  NSURL *page = _backForwardList.currentItem.URL ?: _URL;  // _URL may be of another one, which still loads
-  NSURL *target = [NSURL URLWithString:url.relativeString relativeToURL:page].absoluteURL ?: url;
-  WKBackForwardListItem *item = [self _apxWebItem:[NSURLRequest requestWithURL:target]];
+  WKBackForwardListItem *item = [self _apxWebItem:[NSURLRequest requestWithURL:[self _apxTarget:url]]];
   [self _apxWebLoad:item type:WKNavigationTypeLinkActivated index:-1];
   return NO;
 }

@@ -478,6 +478,7 @@ static void more_of_the_language(MtLibrary *l) {
 int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   formats();
+  blocks();
   samplers();
   char *source = file("swift/fixtures/CheckShaders/Shaders.metal"), *second = file("tests/metal/more.metal");
   MtLibrary *l = compile(source), *more = compile(second);

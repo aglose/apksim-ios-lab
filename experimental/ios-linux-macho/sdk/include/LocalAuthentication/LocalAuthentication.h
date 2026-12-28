@@ -182,5 +182,48 @@ FOUNDATION_EXPORT const NSTimeInterval LATouchIDAuthenticationMaximumAllowableRe
 - (void)removeAllRightsWithCompletion:(void (^)(NSError *_Nullable error))handler
     NS_SWIFT_NAME(removeAllRights(completion:));
 @end
+// ---- What the user could be recognised by ----
+NS_SWIFT_NAME(LAEnvironment.Mechanism)
+@interface LAEnvironmentMechanism : NSObject
+@property (nonatomic, readonly) BOOL isUsable;
+@property (nonatomic, readonly) NSString *localizedName;
+@property (nonatomic, readonly) NSString *iconSystemName;
+@end
+NS_SWIFT_NAME(LAEnvironment.MechanismBiometry)
+@interface LAEnvironmentMechanismBiometry : LAEnvironmentMechanism
+@property (nonatomic, readonly) LABiometryType biometryType;
+@property (nonatomic, readonly) BOOL isEnrolled;
+@property (nonatomic, readonly) BOOL isLockedOut;
+@property (nonatomic, readonly) NSData *stateHash;
+@property (nonatomic, readonly) BOOL builtInSensorInaccessible;
+@end
+NS_SWIFT_NAME(LAEnvironment.MechanismCompanion)
+@interface LAEnvironmentMechanismCompanion : LAEnvironmentMechanism  // none is ever paired
+@property (nonatomic, readonly) LACompanionType type;
+@property (nonatomic, readonly, nullable) NSData *stateHash;
+@end
+NS_SWIFT_NAME(LAEnvironment.MechanismUserPassword)
+@interface LAEnvironmentMechanismUserPassword : LAEnvironmentMechanism
+@property (nonatomic, readonly) BOOL isSet;
+@end
+NS_SWIFT_NAME(LAEnvironment.State)
+@interface LAEnvironmentState : NSObject <NSCopying>
+@property (nonatomic, readonly, nullable) LAEnvironmentMechanismBiometry *biometry;
+@property (nonatomic, readonly, nullable) LAEnvironmentMechanismUserPassword *userPassword;
+@property (nonatomic, readonly) NSArray<LAEnvironmentMechanismCompanion *> *companions;
+@property (nonatomic, readonly) NSArray<LAEnvironmentMechanism *> *allMechanisms;
+@end
+@class LAEnvironment;
+NS_SWIFT_NAME(LAEnvironment.Observer)
+@protocol LAEnvironmentObserver <NSObject>
+@optional
+- (void)environment:(LAEnvironment *)environment stateDidChangeFromOldState:(LAEnvironmentState *)oldState;
+@end
+@interface LAEnvironment : NSObject
+@property (class, nonatomic, readonly) LAEnvironment *currentUser;
+@property (nonatomic, readonly) LAEnvironmentState *state;
+- (void)addObserver:(id<LAEnvironmentObserver>)observer;
+- (void)removeObserver:(id<LAEnvironmentObserver>)observer;
+@end
 NS_ASSUME_NONNULL_END
 #endif

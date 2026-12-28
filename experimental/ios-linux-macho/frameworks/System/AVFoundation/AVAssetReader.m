@@ -14,6 +14,7 @@
  @package
   __weak AVAssetReader *_reader;
   NSMutableArray<NSValue *> *_ranges;  // that come after the present one
+  BOOL _adapted;                       // groups of metadata are read from it, and no samples
   BOOL _dry, _final;                   // nothing more to read of the ranges so far; there will be no others
 }
 - (instancetype)init {
@@ -33,7 +34,18 @@
 - (NSError *)_apxStart:(CMTimeRange)range { return nil; }
 - (CMSampleBufferRef)_apxCopyNext:(NSError **)error { return NULL; }
 - (void)_apxCancel {}
-- (CMSampleBufferRef)copyNextSampleBuffer { return [_reader _apxCopyNextOf:self]; }
+- (CMSampleBufferRef)copyNextSampleBuffer {
+  if (_adapted) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetReaderOutput copyNextSampleBuffer] cannot be called when there is an adaptor for this output"];
+  return [_reader _apxCopyNextOf:self];
+}
+@end
+@implementation AVAssetReaderTrackOutput (ApxAdaptor)
+- (BOOL)_apxAdapt {
+  AVAssetReader *r = _reader;
+  if (_adapted || (r && r.status != AVAssetReaderStatusUnknown)) return NO;
+  return _adapted = YES;
+}
+- (CMSampleBufferRef)_apxCopyForAdaptor { return [_reader _apxCopyNextOf:self]; }
 @end
 
 static const double GAP_SECONDS = 0.02;
@@ -120,7 +132,7 @@ static CMSampleBufferRef ApxPictureSample(ApxFilmPicture *p, NSDictionary *setti
   _from = MAX(0, CMTimeGetSeconds(range.start));
   _until = CMTIME_IS_NUMERIC(range.duration) ? CMTimeGetSeconds(CMTimeRangeGetEnd(range)) : INFINITY;
   BOOL seen = [_track.mediaType isEqual:AVMediaTypeVideo], heard = [_track.mediaType isEqual:AVMediaTypeAudio];
-  if (_outputSettings && seen && [_track isKindOfClass:AVCompositionTrack.class]) {
+  if (_outputSettings && seen && _track._apxComposed) {
     ApxTrackFilm *film = [[ApxTrackFilm alloc] initWithAsset:asset track:_track];
     [_lock lock];
     _parts = film;
@@ -707,7 +719,7 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
   }
 }
 - (BOOL)canAddOutput:(AVAssetReaderOutput *)output {
-  if (output->_reader || self.status != AVAssetReaderStatusUnknown) return NO;
+  if (!output || output->_reader || self.status != AVAssetReaderStatusUnknown) return NO;
   if ([output isKindOfClass:AVAssetReaderTrackOutput.class])
     return [_asset.tracks containsObject:((AVAssetReaderTrackOutput *)output).track];
   BOOL seen = [output isKindOfClass:AVAssetReaderVideoCompositionOutput.class];

@@ -39,6 +39,22 @@ extern const char kApxHKCategories[], kApxHKCharacteristics[];  // their names, 
 - (NSDictionary *)_apxPlist;
 + (instancetype)_apxFromPlist:(NSDictionary *)plist;
 @end
+// Values that a coder and the store get as a property list. Nothing changes them, so a copy is the same object.
+#define APX_HK_VALUE                                                                                                          \
+  +(BOOL)supportsSecureCoding { return YES; }                                                                          \
+  -(id)copyWithZone:(NSZone *)zone { return self; }                                                                    \
+  -(void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:[self _apxPlist] forKey:@"plist"]; }                   \
+  -(instancetype)initWithCoder:(NSCoder *)coder {                                                                      \
+    NSSet *plain = [NSSet setWithArray:@[ [NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSDate class], [NSData class] ]]; \
+    NSDictionary *p = [coder decodeObjectOfClasses:plain forKey:@"plist"];                                             \
+    @try {  /* an archive can hold a text where a number belongs */                                                    \
+      return [p isKindOfClass:[NSDictionary class]] ? (id)[[self class] _apxFromPlist:p] : nil;                        \
+    } @catch (NSException *e) {                                                                                        \
+      return nil;                                                                                                      \
+    }                                                                                                                  \
+  }                                                                                                                    \
+  -(BOOL)isEqual:(id)o { return self == o || ([o isMemberOfClass:[self class]] && [[o _apxPlist] isEqual:[self _apxPlist]]); } \
+  -(NSUInteger)hash { return [self _apxPlist].count; }
 id ApxHKEncode(id value);  // of metadata: quantities and dates as well
 id ApxHKDecode(id value);
 @interface HKSource () <ApxHKPlist>
@@ -108,6 +124,38 @@ NSTimeInterval ApxHKActiveTime(NSArray<HKWorkoutEvent *> *events, NSDate *start,
 - (instancetype)_initApx:(NSArray<CLLocation *> *)locations device:(HKDevice *)device metadata:(NSDictionary *)metadata;
 - (NSArray<CLLocation *> *)_apxLocations;
 @end
+@interface HKFHIRVersion () <ApxHKPlist>
+@end
+@interface HKFHIRResource () <ApxHKPlist>
+@end
+@interface HKVerifiableClinicalRecordSubject () <ApxHKPlist>
+@end
+@interface HKHealthConceptIdentifier () <ApxHKPlist>
+@end
+@interface HKClinicalCoding () <ApxHKPlist>
+@end
+@interface HKMedicationConcept () <ApxHKPlist>
+@end
+@interface HKAttachment () <ApxHKPlist>
+@end
+@interface HKUserAnnotatedMedication () <ApxHKPlist>
+- (NSString *)_apxTitle;
+- (NSString *)_apxName;
+- (BOOL)_apxReadable;  // by the answer for it alone, as for the doses of it
+@end
+@interface HKMedicationDoseEvent ()
+- (BOOL)_apxReadable;
+@end
+@interface HKCDADocument ()
+- (instancetype)_initApx:(NSDictionary *)plist;
+- (NSDictionary *)_apxPlist;
+@end
+NSArray<HKUserAnnotatedMedication *> *ApxHKMedications(void);  // all, readable or not
+// What the control command says: a problem in words, or nil.
+HKSample *ApxHKClinicalRecord(NSString *said, NSString **problem);
+NSString *ApxHKAddMedication(NSArray<NSString *> *words);
+HKSample *ApxHKDose(NSArray<NSString *> *words, NSDate * (^dateOf)(NSString *), NSString **problem);
+HKSample *ApxHKElectrocardiogram(double rate, NSInteger classification, NSDate *end);  // made up, of half a minute
 @interface HKDeletedObject () <ApxHKPlist>
 - (instancetype)_initApx:(HKObject *)object;
 - (HKObject *)_apxObject;
@@ -121,6 +169,15 @@ NSTimeInterval ApxHKActiveTime(NSArray<HKWorkoutEvent *> *events, NSDate *start,
 NSArray<__kindof HKSample *> *ApxHKSamples(HKSampleType *type, NSPredicate *predicate, NSUInteger anchor);
 NSArray<HKDeletedObject *> *ApxHKDeleted(HKSampleType *type, NSUInteger anchor);
 NSArray<HKSample *> *ApxHKSamplesOf(HKWorkout *workout, HKSampleType *type);
+NSArray<HKSample *> *ApxHKAll(HKSampleType *type);  // also what the app may not read
+HKSample *ApxHKSampleOf(NSUUID *identifier);        // of any type, or nil
+@interface ApxHKEffort : NSObject  // that a score is of a workout or of a part of it, by their UUIDs; not `on`: no longer
+@property (nonatomic) NSString *workout, *activity, *sample;
+@property (nonatomic) BOOL on;
+@property (nonatomic) NSUInteger anchor;  // of the last change
+@end
+NSArray<ApxHKEffort *> *ApxHKEfforts(void);
+BOOL ApxHKRelate(HKSample *sample, HKWorkout *workout, HKWorkoutActivity *activity, BOOL on, NSError **error);
 HKWorkout *ApxHKWorkoutOf(HKObject *object);  // the first that it belongs to, or nil
 NSUInteger ApxHKAnchor(void);  // of the last change
 HKErrorCode ApxHKReadError(HKObjectType *type);  // 0: may be asked for

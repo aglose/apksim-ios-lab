@@ -218,6 +218,40 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 }
 @end
 
+@implementation UIActivityCollaborationModeRestriction
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)mode {
+  if ((self = [super init])) _disabledMode = mode;
+  return self;
+}
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)mode alertTitle:(NSString *)title alertMessage:(NSString *)message {
+  if ((self = [self initWithDisabledMode:mode])) _alertTitle = [title copy], _alertMessage = [message copy];
+  return self;
+}
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)mode alertTitle:(NSString *)title alertMessage:(NSString *)message alertDismissButtonTitle:(NSString *)dismiss {
+  if ((self = [self initWithDisabledMode:mode alertTitle:title alertMessage:message])) _alertDismissButtonTitle = [dismiss copy];
+  return self;
+}
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)mode alertTitle:(NSString *)title alertMessage:(NSString *)message alertDismissButtonTitle:(NSString *)dismiss
+    alertRecoverySuggestionButtonTitle:(NSString *)recovery alertRecoverySuggestionButtonLaunchURL:(NSURL *)url {
+  if ((self = [self initWithDisabledMode:mode alertTitle:title alertMessage:message alertDismissButtonTitle:dismiss]))
+    _alertRecoverySuggestionButtonTitle = [recovery copy], _alertRecoverySuggestionButtonLaunchURL = [url copy];
+  return self;
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeInteger:_disabledMode forKey:@"mode"], [c encodeObject:_alertTitle forKey:@"title"], [c encodeObject:_alertMessage forKey:@"message"], [c encodeObject:_alertDismissButtonTitle forKey:@"dismiss"];
+  [c encodeObject:_alertRecoverySuggestionButtonTitle forKey:@"recovery"], [c encodeObject:_alertRecoverySuggestionButtonLaunchURL forKey:@"url"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if (!(self = [self initWithDisabledMode:[c decodeIntegerForKey:@"mode"]])) return nil;
+  _alertTitle = [c decodeObjectOfClass:NSString.class forKey:@"title"], _alertMessage = [c decodeObjectOfClass:NSString.class forKey:@"message"], _alertDismissButtonTitle = [c decodeObjectOfClass:NSString.class forKey:@"dismiss"];
+  _alertRecoverySuggestionButtonTitle = [c decodeObjectOfClass:NSString.class forKey:@"recovery"], _alertRecoverySuggestionButtonLaunchURL = [c decodeObjectOfClass:NSURL.class forKey:@"url"];
+  return self;
+}
+- (NSString *)description { return [NSString stringWithFormat:@"<%@: %p; %@ is disabled; %@>", self.class, self, _disabledMode == UIActivityCollaborationModeSendCopy ? @"sending a copy" : @"collaboration", _alertTitle ?: @"no alert"]; }
+@end
+
 // Items as text rows, "Copy", the app's own activities and a close button.
 @interface UIActivityViewController ()  // private on iOS too
 @property(nonatomic, copy) NSArray *activityItems;
@@ -226,6 +260,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 @implementation UIActivityViewController {
   NSString *_subject;  // no property is documented, but apps set it by its key: the subject of a mail
   BOOL _said;
+  id<UIActivityItemsConfigurationReading> _configuration;
 }
 - (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray<UIActivity *> *)activities {
   if ((self = [super initWithNibName:nil bundle:nil])) {
@@ -236,6 +271,17 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     _applicationActivities = can;
   }
   return self;
+}
+- (instancetype)initWithActivityItemsConfiguration:(id<UIActivityItemsConfigurationReading>)c {
+  NSArray *own = [c respondsToSelector:@selector(applicationActivitiesForActivityItemsConfiguration)] ? c.applicationActivitiesForActivityItemsConfiguration : nil;
+  if ((self = [self initWithActivityItems:c.itemProvidersForActivityItemsConfiguration applicationActivities:own])) _configuration = c;
+  return self;
+}
+// What the configuration says about an item, or about all of them.
+- (id)_apxKnown:(UIActivityItemsConfigurationMetadataKey)key at:(NSUInteger)i {
+  id<UIActivityItemsConfigurationReading> c = _configuration;
+  id own = [c respondsToSelector:@selector(activityItemsConfigurationMetadataForItemAtIndex:key:)] ? [c activityItemsConfigurationMetadataForItemAtIndex:(NSInteger)i key:key] : nil;
+  return own ?: [c respondsToSelector:@selector(activityItemsConfigurationMetadataForKey:)] ? [c activityItemsConfigurationMetadataForKey:key] : nil;
 }
 - (id)_apxValue:(id)item type:(UIActivityType)type {
   return [item conformsToProtocol:@protocol(UIActivityItemSource)]
@@ -261,6 +307,17 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
       }
     }
     id shown = source ? [item activityViewControllerPlaceholderItem:self] : item;
+    if (_configuration) {
+      NSUInteger i = [_activityItems indexOfObjectIdenticalTo:item];
+      LPLinkMetadata *link = [self _apxKnown:UIActivityItemsConfigurationMetadataKeyLinkPresentationMetadata at:i];
+      if ([link isKindOfClass:LPLinkMetadata.class]) {
+        [stack addArrangedSubview:[[LPLinkView alloc] initWithMetadata:link]];
+        continue;
+      }
+      NSString *title = [self _apxKnown:UIActivityItemsConfigurationMetadataKeyTitle at:i];
+      NSItemProvider *p = item;
+      shown = [title isKindOfClass:NSString.class] ? title : p.suggestedName ?: [UTType typeWithIdentifier:p.registeredTypeIdentifiers.firstObject ?: @""].localizedDescription ?: @"Item";
+    }
     UILabel *l = [[UILabel alloc] init];
     l.numberOfLines = 3;
     l.text = [shown isKindOfClass:[NSURL class]] ? [shown absoluteString]
@@ -274,11 +331,13 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:b];
   };
-  if (![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard])
+  UIActivityCollaborationModeRestriction *no = [self _apxNoCopies];
+  if (no) add(apx_kit_string(@"Send Copy"), @selector(_apxTellWhy), 0);
+  if (!no && ![_excludedActivityTypes containsObject:UIActivityTypeCopyToPasteboard])
     add(apx_kit_string(@"Copy"), @selector(_apxCopy), 0);
-  if (![_excludedActivityTypes containsObject:UIActivityTypePrint] && [self _apxPrinter:YES])
+  if (!no && ![_excludedActivityTypes containsObject:UIActivityTypePrint] && [self _apxPrinter:YES])
     add(apx_kit_string(@"Print"), @selector(_apxPrint), 0);
-  for (NSUInteger i = 0; i < _applicationActivities.count; i++)
+  for (NSUInteger i = 0; !no && i < _applicationActivities.count; i++)
     add(_applicationActivities[i].activityTitle ?: @"", @selector(_apxOwn:), (NSInteger)i);
   add(apx_kit_string(@"Close"), @selector(_apxClose), 0);
   [self.view addSubview:stack];
@@ -288,6 +347,26 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
     [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
     [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
   ]];
+}
+// Why no copies are to be sent, if that is so.
+- (UIActivityCollaborationModeRestriction *)_apxNoCopies {
+  NSArray *all = _configuration ? [self _apxKnown:UIActivityItemsConfigurationMetadataKeyCollaborationModeRestrictions at:0] : nil;
+  if ([all isKindOfClass:NSArray.class])
+    for (UIActivityCollaborationModeRestriction *r in all) if ([r isKindOfClass:UIActivityCollaborationModeRestriction.class] && r.disabledMode == UIActivityCollaborationModeSendCopy) return r;
+  return nil;
+}
+- (void)_apxTellWhy {
+  UIActivityCollaborationModeRestriction *r = [self _apxNoCopies];
+  if (!r.alertTitle && !r.alertMessage) return;
+  UIAlertController *a = [UIAlertController alertControllerWithTitle:r.alertTitle message:r.alertMessage preferredStyle:UIAlertControllerStyleAlert];
+  NSURL *url = r.alertRecoverySuggestionButtonLaunchURL;
+  if (r.alertRecoverySuggestionButtonTitle && url)
+    [a addAction:[UIAlertAction actionWithTitle:r.alertRecoverySuggestionButtonTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+      [self _apxEnd:nil completed:NO];
+      [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    }]];
+  [a addAction:[UIAlertAction actionWithTitle:r.alertDismissButtonTitle ?: apx_kit_string(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+  [self presentViewController:a animated:YES completion:nil];
 }
 - (void)_apxTell:(UIActivityType)type completed:(BOOL)completed {
   if (_completionWithItemsHandler) _completionWithItemsHandler(type, completed, nil, nil);
@@ -306,6 +385,7 @@ UIActivityType const UIActivityTypePostToFacebook = @"com.apple.UIKit.activity.P
 }
 - (void)_apxClose { [self _apxEnd:nil completed:NO]; }
 - (void)_apxCopy {
+  if (_configuration) UIPasteboard.generalPasteboard.itemProviders = _activityItems;
   for (id item in _activityItems) {
     id value = [self _apxValue:item type:UIActivityTypeCopyToPasteboard];
     if ([value isKindOfClass:[NSString class]]) UIPasteboard.generalPasteboard.string = value;

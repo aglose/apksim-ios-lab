@@ -69,7 +69,7 @@ static NSHashTable<AVPlayerLayer *> *gShown;  // those with a player; the main t
   ApxLayerDidChange(self, @"videoGravity", action);
 }
 - (void)_apxPlayerChanged {
-  AVPlayerItem *item = _player.currentItem;
+  AVPlayerItem *item = _player._apxSeen;
   NSString *film = item._apxReady ? item.asset._apxPictureName : nil;
   ApxFilmScreen *screen = film ? item._apxScreen : nil;
   CGSize size = film ? item.presentationSize : _size;  // the name does not say how a film is turned
@@ -92,7 +92,7 @@ static NSHashTable<AVPlayerLayer *> *gShown;  // those with a player; the main t
   ApxLayerDidChange(self, nil, nil);  // no property of the layer: another picture is no reason for an animation
 }
 static ApxFilmScreen *seen(AVPlayerLayer *l) {  // what it shows, if somebody may see it
-  AVPlayerItem *item = l->_player.currentItem;
+  AVPlayerItem *item = l->_player._apxSeen;
   ApxFilmScreen *screen = item ? item->_screen : nil;
   if (!l->_film || !screen || item._apxCovered || !ApxLayerRoot(l)->_isRoot) return nil;
   for (CALayer *up = l; up; up = up->_superlayer) if (up->_v.hidden) return nil;
@@ -113,19 +113,19 @@ int ApxFilmsState(unsigned render) {
   int state = ApxSampleLayersState(render);
   for (AVPlayerLayer *l in gShown.allObjects) {
     ApxFilmScreen *screen = seen(l);
-    AVPlayerItem *item = l->_player.currentItem;
+    AVPlayerItem *item = l->_player._apxSeen;
     if (screen && (item._apxRuns || screen.retries) && ![screen rests:item._apxPlace]) state = MAX(state, [screen turns:item._apxPlace render:render] ? 2 : 1);
     if (screen && item._apxRuns && says(l, item, render)) state = 2;
   }
   return state;
 }
 BOOL ApxFilmsLate(void) {  // a picture of the screen would not have the pictures of now
-  for (AVPlayerLayer *l in gShown.allObjects) if ([seen(l) late:l->_player.currentItem._apxPlace]) return YES;
+  for (AVPlayerLayer *l in gShown.allObjects) if ([seen(l) late:l->_player._apxSeen._apxPlace]) return YES;
   return ApxSampleLayersLate();
 }
 BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
   for (AVPlayerLayer *l in gShown.allObjects) {
-    AVPlayerItem *item = l->_player.currentItem;
+    AVPlayerItem *item = l->_player._apxSeen;
     if (!item._apxRuns && (seen(l).works || (seen(l) && item._apxTextsWork))) return YES;
   }
   return ApxSampleLayersWork();
@@ -136,7 +136,7 @@ BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
   cairo_save(cr);
   [self _apxDrawFilmInCairo:cr alpha:alpha];
   cairo_restore(cr);
-  AVPlayerItem *item = _player.currentItem;
+  AVPlayerItem *item = _player._apxSeen;
   CGRect film = self.videoRect, part = CGRectIntersection(film, self.bounds);
   if (!_film || CGRectIsEmpty(part) || item._apxCovered) return;
   NSArray *cues = item._apxTexts;
@@ -153,7 +153,7 @@ BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
   double x1, y1, x2, y2;
   cairo_clip_extents(cr, &x1, &y1, &x2, &y2);
   if (!CGRectIntersectsRect(r, CGRectMake(x1, y1, x2 - x1, y2 - y1))) return;  // nobody sees it, and it is not decoded for that
-  AVPlayerItem *item = _player.currentItem;
+  AVPlayerItem *item = _player._apxSeen;
   ApxFilmScreen *screen = item._apxScreen;
   if (item._apxCovered) return;
   // A film whose loader needs the main thread, which is this one, must not be waited for.

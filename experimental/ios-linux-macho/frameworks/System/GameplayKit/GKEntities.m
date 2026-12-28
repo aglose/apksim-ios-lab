@@ -116,6 +116,15 @@
 - (Class)classForGenericArgumentAtIndex:(NSUInteger)i { return _componentClass; }
 @end
 
+// Nodes of SpriteKit and SceneKit are of frameworks that this one is not linked with: only what is used of them.
+@protocol ApxSprite
+@property(nonatomic) CGPoint position;
+@property(nonatomic) CGFloat zRotation;
+@end
+@protocol ApxModel
+@property(nonatomic) vector_float3 simdPosition;
+@property(nonatomic) simd_quatf simdOrientation;
+@end
 @implementation GKSKNodeComponent
 - (instancetype)initWithNode:(SKNode *)node {
   if ((self = [super init])) self.node = node;
@@ -130,6 +139,33 @@
 }
 - (void)didAddToEntity { [self _apxTell:self.entity]; }
 - (void)willRemoveFromEntity { [self _apxTell:nil]; }
+// As its delegate it keeps an agent and the sprite together. UNDOCUMENTED: that what the app does to the sprite moves the agent as well.
+- (void)agentWillUpdate:(GKAgent2D *)a {
+  if (!_node || ![a isKindOfClass:GKAgent2D.class]) return;
+  CGPoint p = ((id<ApxSprite>)_node).position;
+  a.position = (vector_float2){p.x, p.y}, a.rotation = ((id<ApxSprite>)_node).zRotation;
+}
+- (void)agentDidUpdate:(GKAgent2D *)a {
+  if (!_node || ![a isKindOfClass:GKAgent2D.class]) return;
+  ((id<ApxSprite>)_node).position = CGPointMake(a.position.x, a.position.y), ((id<ApxSprite>)_node).zRotation = a.rotation;
+}
+@end
+@implementation GKSCNNodeComponent
+- (instancetype)initWithNode:(SCNNode *)node {
+  if ((self = [super init])) _node = node;
+  return self;
+}
++ (instancetype)componentWithNode:(SCNNode *)node { return [[self alloc] initWithNode:node]; }
+- (void)didAddToEntity { [(id)_node setValue:self.entity forKey:@"entity"]; }
+- (void)willRemoveFromEntity { [(id)_node setValue:nil forKey:@"entity"]; }
+- (void)agentWillUpdate:(GKAgent3D *)a {
+  if (!_node || ![a isKindOfClass:GKAgent3D.class]) return;
+  a.position = ((id<ApxModel>)_node).simdPosition, a.rotation = simd_matrix3x3(((id<ApxModel>)_node).simdOrientation);
+}
+- (void)agentDidUpdate:(GKAgent3D *)a {
+  if (!_node || ![a isKindOfClass:GKAgent3D.class]) return;
+  ((id<ApxModel>)_node).simdPosition = a.position, ((id<ApxModel>)_node).simdOrientation = simd_quaternion(a.rotation);
+}
 @end
 
 // What a file of the scene editor would hold. Such files are not read; an app may fill one itself.

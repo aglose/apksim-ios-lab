@@ -261,6 +261,32 @@ void ApxVoiceOver(BOOL on) {
   [[NSNotificationCenter defaultCenter] postNotificationName:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
   ApxTraitsUpdate(^{});
 }
+// The places of an element, or itself if it does not say any (an empty list says that there are none).
+static BOOL placeNamed(NSString *name, NSArray *all, BOOL drop, CGPoint *at) {
+  for (id e in all)
+    for (id o = e; o; o = outward(o))
+      for (UIAccessibilityLocationDescriptor *d in drop ? [o accessibilityDropPointDescriptors] : [o accessibilityDragSourceDescriptors]) {
+        UIView *v = d.view;
+        if (![d.name isEqualToString:name] || !v.window) continue;
+        *at = [v convertPoint:d.point toCoordinateSpace:[UIScreen mainScreen].coordinateSpace];
+        return YES;
+      }
+  for (id e in all) {
+    if ((drop ? [e accessibilityDropPointDescriptors] : [e accessibilityDragSourceDescriptors]) || ![wordsOf(e) isEqualToString:name]) continue;
+    *at = [e accessibilityActivationPoint];
+    return YES;
+  }
+  return NO;
+}
+char *ApxVoiceOverDrag(NSString *text, CGPoint *from, CGPoint *to) {
+  if (!UIAccessibilityIsVoiceOverRunning()) return say(@"error: voiceover is off");
+  NSRange between = [text rangeOfString:@" > "];
+  if (!text || between.location == NSNotFound) return say(@"error: voiceover drag SOURCE > PLACE");
+  NSString *source = [text substringToIndex:between.location], *place = [text substringFromIndex:NSMaxRange(between)];
+  NSArray *all = order(nil);
+  if (!placeNamed(source, all, NO, from)) return say([@"not found: " stringByAppendingString:source]);
+  return placeNamed(place, all, YES, to) ? NULL : say([@"not found: " stringByAppendingString:place]);
+}
 char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
 #define IS(s) (!strcmp(argv[1], s))
   if (!UIAccessibilityIsVoiceOverRunning()) return say(@"error: voiceover is off");
@@ -347,7 +373,7 @@ char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap) {
       if (in ? [e accessibilityZoomInAtPoint:p] : [e accessibilityZoomOutAtPoint:p]) return say(@"ok");
     return say(@"unhandled");
   }
-  return say(@"error: voiceover [on|off|elements|focused|next|previous|focus TEXT|activate|action NAME|increment|decrement|"
+  return say(@"error: voiceover [on|off|elements|focused|next|previous|focus TEXT|activate|action NAME|drag SOURCE > PLACE|increment|decrement|"
              @"scroll DIRECTION|zoom in|out|escape|magic-tap]");
 #undef IS
 }

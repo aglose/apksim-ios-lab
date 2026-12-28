@@ -92,10 +92,10 @@ BOOL ApxInteger(NSString *word, long low, long high, long *to) {
   *to = strtol(s, &end, 10);
   return !*end && !errno && *to >= low && *to <= high;
 }
-static struct { os_unfair_lock *lock; void (*load)(void); } gKept[16];
+static struct { os_unfair_lock *lock; void (*load)(void); } gKept[32];
 static int gKeptCount;
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void)) {
-  assert(gKeptCount < 16);
+  assert(gKeptCount < 32);
   gKept[gKeptCount].lock = lock;
   gKept[gKeptCount++].load = load;
 }
@@ -118,7 +118,7 @@ static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSNumber *> *gAnswers;  // service, or "*" for all, to answer
 static NSArray *kServices(void) {
   return @[ @"location", @"camera", @"microphone", @"notifications", @"photos", @"contacts", @"calendar", @"reminders",
-            @"tracking", @"motion", @"speech", @"local-network", @"photos-add", @"calendar-add", @"health", @"home", @"bluetooth" ];
+            @"tracking", @"motion", @"speech", @"local-network", @"photos-add", @"calendar-add", @"health", @"home", @"bluetooth", @"passkeys", @"wallet" ];
 }
 static void save(void) {
   NSMutableDictionary *kept = [gAnswers mutableCopy];
@@ -278,6 +278,7 @@ UINavigationItem *ApxPlaceholder(UIViewController *vc, NSString *title, NSString
   v.backgroundColor = UIColor.systemBackgroundColor;
   ApxPressTarget *target = [ApxPressTarget new];
   target.press = press;
+  if (press) vc.modalInPresentation = YES;  // the app waits for the button: a swipe would tell it nothing
   static char key;
   objc_setAssociatedObject(vc, &key, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   UINavigationBar *bar = [[UINavigationBar alloc] initWithFrame:CGRectZero];

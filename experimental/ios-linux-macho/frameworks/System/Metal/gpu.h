@@ -62,7 +62,7 @@ typedef struct {
   uint8_t wrap[3];        // MTLSamplerAddressMode, s, t, r
   uint8_t border, compare;  // MTLSamplerBorderColor, MTLCompareFunction
   bool pixels;            // coordinates in pixels, not 0...1
-  float lod_min, lod_max;
+  float lod_min, lod_max, lod_bias;
 } GxSampler;
 // What one sample asks for. lod: the level itself; coordinates as the type of the texture wants them.
 void apxg_sample(const GxTexture *t, const GxSampler *s, const float at[3], uint32_t slice, float lod, const int offset[3], GxColor *out);
@@ -291,6 +291,9 @@ const char *apxg_dispatch(const GxDispatch *d);
 void apxg_clear(const GxTarget *t, uint32_t layers, const GxColor *color, double depth, uint32_t stencil, int what);  // what: 1 colour, 2 depth, 4 stencil
 void apxg_resolve(const GxTarget *from, const GxTarget *to, uint32_t layers, int filter, int what);  // filter: 0 the first sample or the mean of a colour, 1 the least, 2 the greatest
 void apxg_mipmaps(const GxTexture *t);
+// BC1 to BC7, ETC2 and EAC (gpu_blocks.c): the format of the pixels that a block becomes, 0 for others; and rows of blocks, `row` bytes apart, as such pixels.
+int apxg_block_plain(int number);
+void apxg_unblock(const GxFormat *f, const uint8_t *blocks, size_t row, int width, int height, uint8_t *to, size_t stride);
 const float (*apxg_sample_positions(int samples))[2];
 void apxg_forget(const GxProgram *p);       // before a program is freed
 extern void (*apxg_parallel)(int n, void (*work)(void *, int), void *context);  // set by whoever has threads; else one after the other

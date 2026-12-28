@@ -6,10 +6,8 @@ import threading
 import zlib
 
 ARGS = ["--locale", "en_US", "--timezone", "UTC"]
-# Its view of the hierarchy in three dimensions stands on SceneKit.
-GAPS = [f"class SCN{n}" for n in ("View", "Scene", "Node", "Material", "Shape", "GeometrySource", "GeometryElement", "Geometry", "Text")]
 # What it asks before it shows a text file in a text view.
-GAPS += ['web pages (the plugin "web" is not there: PLUGINS.md)']
+GAPS = ['web pages (the plugin "web" is not there: PLUGINS.md)']
 # Its button "Unsafe Explore" takes any number for an object, and says that this may crash the app.
 OWN_CRASHES = ["-[UITableViewController(FLEXAddressExploration) tryExploreAddress:safely:]"]
 
@@ -87,6 +85,16 @@ def check(app):
     app.wait_text("UITableViewLabel \u00b7 Apples")
     app.wait_text("_UITableViewCellSeparatorView")
     app.keep("views")
+
+    # The same views as layers in SceneKit, by the button without words at the top left, and back.
+    app.tap(53, 162)
+
+    def orange():  # the names of the classes stand on it
+        return sum(n for c, n in app.region(0, 200, 786, 800).items() if c[0] > 220 and 130 < c[1] < 190 and c[2] < 110)
+    app.wait_for("layers with their names", lambda: orange() > 20000)
+    app.keep("layers")
+    app.tap(53, 162)
+    app.wait_text("Full Hierarchy")
     app.tap_text("Done")
 
     # An object: every kind of property, one of them set, and a method called with arguments.
@@ -126,7 +134,7 @@ def check(app):
     # Classes by name, and the methods of one.
     app.tap_text("menu")
     app.tap_text("\U0001f4da  Runtime Browser")
-    app.wait_text("4 BUNDLES")
+    app.wait_text("5 BUNDLES")  # the app, FLEX, SceneKit, which FLEX links for its view of layers, the rest of the kit, and libc++
     app.type("UseFLEX.Acc")
     app.wait_text("1 CLASS")
     app.wait_text("Account")

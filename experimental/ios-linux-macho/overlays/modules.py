@@ -53,7 +53,8 @@ MODULES = {
     "TipKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
     "MetricKit": {},
     "CarPlay": {"concurrency": True},
-    "Metal": {"sources": files(OLD, "Metal/Metal.swift")},
+    "ScreenCaptureKit": {},
+    "Metal": {"sources": files(OLD, "Metal/Metal.swift"), "concurrency": True},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
     "PhotosUI": {"concurrency": True},
@@ -63,6 +64,12 @@ MODULES = {
                      "flags": ["-disable-availability-checking"]},
     "Vision": {"sources": files(OLD, "Vision/Vision.swift"), "concurrency": True, "flags": ["-disable-availability-checking"]},
     "VisionKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
+    "simd": {"sources": files(OLD + "simd/", "simd.swift.gyb Quaternion.swift.gyb")},
+    "SceneKit": {"sources": files(OLD, "SceneKit/SceneKit.swift.gyb")},
+    "ModelIO": {"sources": files(OLD, "ModelIO/ModelIO.swift")},
+    "MetalKit": {"sources": files(OLD, "MetalKit/MetalKit.swift")},
+    "GLKit": {"sources": files(OLD, "GLKit/GLKMath.swift.gyb")},
+    "SpriteKit": {"sources": files(OLD, "SpriteKit/SpriteKit.swift")},
     "PencilKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     # What a framework has for SwiftUI. Nobody imports these by name: a file with both imports gets them ("between").
     "_SwiftData_SwiftUI": {"concurrency": True, "swiftui": True, "between": ("SwiftData", "SwiftUI"), "flags": ["-disable-availability-checking"]},
@@ -96,10 +103,8 @@ PATCHES = {
 WITHOUT = {
     "AVFoundation/AVCapturePhotoOutput.swift": ["extension AVCapturePhotoSettings"],
     "AVFoundation/NSValue.swift.gyb": ["extension CMTimeMapping:"],
-    # No indirect command buffers and no tile shaders: the device answers that it has neither.
-    "Metal/Metal.swift": [f"public func {n}" for n in ("resetCommandsInBuffer", "copyIndirectCommandBuffer", "optimizeIndirectCommandBuffer", "setTileBuffers",
-                          "setTileTextures", "setIndirectCommandBuffers", "executeCommandsInBuffer(_ buffer: MTLIndirectCommandBuffer, range")]
-                         + 2 * ["public func setTileSamplerStates"] + ["extension MTLIndirectCommandBuffer"],
+    # No tile shaders: the device answers that it has none.
+    "Metal/Metal.swift": ["public func setTileBuffers", "public func setTileTextures"] + 2 * ["public func setTileSamplerStates"],
     # There are no focus engine and drag and drop here, and the forms of UIPasteConfiguration and UIPasteboard for bridged types do not compile.
     "UIKit/UIKit.swift": ["extension UIFocusEnvironment", "extension UIFocusItem", "extension UIDragDropSession", "extension UIDropSession",
                           "extension UIPasteConfiguration", "extension UIPasteboard"],
@@ -110,6 +115,12 @@ WITHOUT = {
 NOTES = {
     # Swift's own structure has its name and its type arguments.
     "UIKit": [("\nClasses:\n", "\nClasses:\n- Name: NSDiffableDataSourceSnapshot\n  SwiftImportAsNonGeneric: true\n")],
+    # Two lists of protocols, which the compiler no longer takes: the first one goes to the second.
+    "SceneKit": [("\nProtocols:\n# The below", "\n# The below"),
+                 (BOUNDS := "".join(f"  - Selector: '{n}'\n    SwiftPrivate: true\n    MethodKind: Instance\n" for n in
+                                    ("getBoundingBoxMin:max:", "setBoundingBoxMin:max:", "getBoundingSphereCenter:radius:")), ""),
+                 ("- Name: SCNBoundingVolume\n  Methods:\n\n", "\n"),
+                 ("\nProtocols:\n- Name: SCNActionable\n", "\nProtocols:\n- Name: SCNBoundingVolume\n  Methods:\n" + BOUNDS + "- Name: SCNActionable\n")],
     # The overlay has these two with a Range, over methods that Swift hides.
     "Metal": [("  - Selector: 'fillBuffer:range:value:'\n    SwiftName: fill(buffer:range:value:)\n    MethodKind: Instance\n", ""),
               ("  - Selector: 'newTextureViewWithPixelFormat:textureType:levels:slices:'\n"

@@ -158,6 +158,10 @@ BOOL ApxGoTogether(UIGestureRecognizer *a, UIGestureRecognizer *b);  // what the
 BOOL ApxFocusKey(UIKeyboardHIDUsage code, UIKeyModifierFlags flags, UIResponder *first);  // UIFocusSystem.m: YES when the focus used it
 char *ApxPencilCommand(int argc, char **argv);  // UIPencilInteraction.m
 char *ApxHingeCommand(int argc, char **argv);
+UIHingeStatus ApxHingeStatus(void);  // unknown: there is no hinge
+void ApxHingeMoved(void);            // UIArrangementViewController.m
+char *ApxDictateCommand(const char *text);  // InputSuggestions.m
+char *ApxSuggestCommand(int argc, char **argv, const char *text);
 char *ApxBandCommand(int argc, char **argv);    // UIBandSelectionInteraction.m
 UIWindow *ApxMainWindow(void);  // the key window, else the topmost ordinary one
 void ApxAppBackground(void);
@@ -290,6 +294,12 @@ BOOL ApxAccessibilityIsFocused(id element);
 void ApxAccessibilityScreenIsAnother(void);  // a controller came or went
 void ApxAccessibilityMoved(UIAccessibilityNotifications notification, id argument);  // the app says that the screen or the layout is another
 void ApxVoiceOver(BOOL on);
+@interface UIScreenshotService ()
+- (instancetype)_apxInitWithScene:(UIWindowScene *)scene __attribute__((objc_method_family(init)));
+@end
+char *ApxScreenshotCommand(NSString *file);  // file: where the app's PDF goes, or nil
+// Where the drag from the place with one name to that with the other begins and ends, in points of the screen; or what is wrong.
+char *ApxVoiceOverDrag(NSString *text, CGPoint *from, CGPoint *to);
 char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap);  // NULL: tap there, in points of the screen
 BOOL ApxReveal(UIView *view, CGRect rect);          // scrolls all around the view until it shows
 char *ApxControlCommand(const char *raw, int argc, char **argv);

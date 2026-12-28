@@ -15,7 +15,7 @@ void check(BOOL ok, const char *file, int line, NSString *what) {
   self.window.rootViewController = [UIViewController new];
   [self.window makeKeyAndVisible];
   dispatch_async(dispatch_get_main_queue(), ^{
-    chances(), entities(), rules(), graphs(), trees(), noises(), players(), agents();
+    chances(), entities(), rules(), graphs(), trees(), noises(), players(), agents(), flyers(), meshes();
     NSLog(@"CheckGameplay: %d passed, %d failed", passed, failed);
   });
   return YES;

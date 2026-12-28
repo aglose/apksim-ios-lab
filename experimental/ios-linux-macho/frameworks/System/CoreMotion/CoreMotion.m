@@ -5,6 +5,7 @@
 //   motion steps N              so many more steps
 //   motion altitude METRES      above the sea
 //   motion activity NAME        stationary, walking, running, cycling, automotive or unknown
+//   motion headphones on | off  headphones that tell how the head is held, which is `tilt`'s too, or none at the moment
 #import <CoreMotion/CoreMotion.h>
 #import "ApxSystem_Private.h"
 
@@ -24,6 +25,7 @@ static struct {
   NSTimeInterval since;  // of the activity
   int walks;
   Walk walk[512];  // the last ones
+  int ears;        // 0: this phone knows nothing of such headphones; 1 they are there, 2 they are not
 } g;
 static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 
@@ -52,6 +54,8 @@ static BOOL apply(NSString *command) {
     g.walk[g.walks++] = (Walk){NSDate.date.timeIntervalSinceReferenceDate, (long)v[0]};
   } else if (!strcmp(word, "activity") && sscanf(text, "%*s %15s %1s", name, more) == 1 && isActivity(name)) {
     strlcpy(g.activity, name, sizeof g.activity), g.since = NSDate.date.timeIntervalSinceReferenceDate;
+  } else if (!strcmp(word, "headphones") && sscanf(text, "%*s %15s %1s", name, more) == 1 && (!strcmp(name, "on") || !strcmp(name, "off"))) {
+    g.ears = !strcmp(name, "on") ? 1 : 2, on = NO;
   } else fine = NO;
   if (fine && on) g.on = YES;
   os_unfair_lock_unlock(&gLock);
@@ -68,7 +72,7 @@ static void begin(void) {  // what --motion says, once
 }
 char *ApxMotionCommand(const char *arguments) {
   begin();
-  return strdup(apply(@(arguments ?: "")) ? "ok" : "error: motion on|none|tilt ROLL PITCH YAW|shake X Y Z|steps N|altitude METRES|activity NAME");
+  return strdup(apply(@(arguments ?: "")) ? "ok" : "error: motion on|none|tilt ROLL PITCH YAW|shake X Y Z|steps N|altitude METRES|activity NAME|headphones on|off");
 }
 static BOOL has(void) {
   begin();
@@ -77,6 +81,13 @@ static BOOL has(void) {
   os_unfair_lock_unlock(&gLock);
   return on;
 }
+static int ears(void) {
+  begin();
+  os_unfair_lock_lock(&gLock);
+  int e = g.ears;
+  os_unfair_lock_unlock(&gLock);
+  return e;
+}
 static NSTimeInterval uptime(void) { return NSProcessInfo.processInfo.systemUptime; }
 
 // ---- Permission: for steps, activities and heights, not for the sensors themselves ----
@@ -84,8 +95,8 @@ static CMAuthorizationStatus status(void) {
   NSInteger p = ApxPermission(kService);
   return p < 0 ? CMAuthorizationStatusDenied : p ? CMAuthorizationStatusAuthorized : CMAuthorizationStatusNotDetermined;
 }
-static void allowed(void (^then)(NSError *)) {  // on the main thread
-  if (!has()) {
+static void asked(BOOL there, void (^then)(NSError *)) {  // on the main thread
+  if (!there) {
     gap();
     ApxOnMain(^{ then(failure(CMErrorNotAvailable)); });
     return;
@@ -93,6 +104,14 @@ static void allowed(void (^then)(NSError *)) {  // on the main thread
   ApxOnMain(^{
     ApxPermissionAskSimple(kService, @"NSMotionUsageDescription", @"Access Your Motion & Fitness Activity", ^(NSInteger a) { then(a > 0 ? nil : failure(CMErrorMotionActivityNotAuthorized)); });
   });
+}
+
+static void allowed(void (^then)(NSError *)) { asked(has(), then); }
+// The same for updates that go on: the answer about the permission comes later, and what was stopped or started again by then does not begin.
+// `turn` counts the starts and stops, and `owner` has it.
+static void begins(id owner, _Atomic int *turn, void (^then)(NSError *)) {
+  int mine = ++*turn;
+  allowed(^(NSError *e) { if (owner && mine == *turn) then(e); });
 }
 
 // ---- Values ----
@@ -170,6 +189,7 @@ static CMQuaternion quaternion(double roll, double pitch, double yaw) {
  @package
   CMAcceleration _gravity, _userAcceleration;
   CMAttitude *_attitude;
+  CMDeviceMotionSensorLocation _sensorLocation;
 }
 - (double)heading { return -1; }  // documented for a frame that does not know the north
 - (CMCalibratedMagneticField)magneticField { return (CMCalibratedMagneticField){{0, 0, 0}, CMMagneticFieldCalibrationAccuracyUncalibrated}; }
@@ -301,6 +321,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
 }
 @implementation CMPedometer {
   id _token;
+  _Atomic int _turn;
 }
 + (BOOL)isStepCountingAvailable { return has(); }
 + (BOOL)isDistanceAvailable { return has(); }
@@ -313,14 +334,14 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
   allowed(^(NSError *e) { dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler(e ? nil : walked(start, end), e); }); });
 }
 - (void)startPedometerUpdatesFromDate:(NSDate *)start withHandler:(CMPedometerHandler)handler {
-  allowed(^(NSError *e) {
+  begins(self, &_turn, ^(NSError *e) {
     void (^tell)(void) = ^{ dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler(e ? nil : walked(start, NSDate.date), e); }); };
     unwatch(&self->_token);
     if (!e) self->_token = watch(@"steps", tell);
     if (e || walked(start, NSDate.date).numberOfSteps.integerValue) tell();
   });
 }
-- (void)stopPedometerUpdates { ApxOnMain(^{ unwatch(&self->_token); }); }
+- (void)stopPedometerUpdates { _turn++, ApxOnMain(^{ unwatch(&self->_token); }); }
 - (void)startPedometerEventUpdatesWithHandler:(CMPedometerEventHandler)handler { dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler(nil, failure(CMErrorNotAvailable)); }); }
 - (void)stopPedometerEventUpdates {}
 - (void)dealloc { unwatch(&_token); }
@@ -350,6 +371,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
 @end
 @implementation CMMotionActivityManager {
   id _token;
+  _Atomic int _turn;
 }
 + (BOOL)isActivityAvailable { return has(); }
 + (CMAuthorizationStatus)authorizationStatus { return status(); }
@@ -361,7 +383,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
   });
 }
 - (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMMotionActivity *))handler {
-  allowed(^(NSError *e) {
+  begins(self, &_turn, ^(NSError *e) {
     if (e) return;
     void (^tell)(void) = ^{
       CMMotionActivity *now = CMMotionActivity._apxNow;
@@ -372,7 +394,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
     tell();
   });
 }
-- (void)stopActivityUpdates { ApxOnMain(^{ unwatch(&self->_token); }); }
+- (void)stopActivityUpdates { _turn++, ApxOnMain(^{ unwatch(&self->_token); }); }
 - (void)dealloc { unwatch(&_token); }
 @end
 
@@ -397,12 +419,13 @@ static double altitude(void) {
 }
 @implementation CMAltimeter {
   id _relative, _absolute;
+  _Atomic int _relativeTurn, _absoluteTurn;
 }
 + (BOOL)isRelativeAltitudeAvailable { return has(); }
 + (BOOL)isAbsoluteAltitudeAvailable { return has(); }
 + (CMAuthorizationStatus)authorizationStatus { return status(); }
 - (void)startRelativeAltitudeUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMAltitudeData *, NSError *))handler {
-  allowed(^(NSError *e) {
+  begins(self, &_relativeTurn, ^(NSError *e) {
     if (e) return [queue addOperationWithBlock:^{ handler(nil, e); }];
     double first = altitude();
     void (^tell)(void) = ^{
@@ -417,9 +440,9 @@ static double altitude(void) {
     tell();
   });
 }
-- (void)stopRelativeAltitudeUpdates { ApxOnMain(^{ unwatch(&self->_relative); }); }
+- (void)stopRelativeAltitudeUpdates { _relativeTurn++, ApxOnMain(^{ unwatch(&self->_relative); }); }
 - (void)startAbsoluteAltitudeUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMAbsoluteAltitudeHandler)handler {
-  allowed(^(NSError *e) {
+  begins(self, &_absoluteTurn, ^(NSError *e) {
     if (e) return [queue addOperationWithBlock:^{ handler(nil, e); }];
     void (^tell)(void) = ^{
       CMAbsoluteAltitudeData *d = [CMAbsoluteAltitudeData new];
@@ -431,7 +454,7 @@ static double altitude(void) {
     tell();
   });
 }
-- (void)stopAbsoluteAltitudeUpdates { ApxOnMain(^{ unwatch(&self->_absolute); }); }
+- (void)stopAbsoluteAltitudeUpdates { _absoluteTurn++, ApxOnMain(^{ unwatch(&self->_absolute); }); }
 - (void)dealloc { unwatch(&_relative), unwatch(&_absolute); }
 @end
 
@@ -448,17 +471,130 @@ static double altitude(void) {
 - (CMSensorDataList *)accelerometerDataFromDate:(NSDate *)a toDate:(NSDate *)b { return nil; }
 - (void)recordAccelerometerForDuration:(NSTimeInterval)d {}
 @end
-@implementation CMHeadphoneMotionManager
-+ (CMAuthorizationStatus)authorizationStatus { return status(); }
-- (BOOL)isDeviceMotionAvailable { return NO; }
-- (BOOL)isDeviceMotionActive { return NO; }
-- (BOOL)isConnectionStatusActive { return NO; }
-- (CMDeviceMotion *)deviceMotion { return nil; }
-- (void)startDeviceMotionUpdates {}
-- (void)startDeviceMotionUpdatesToQueue:(NSOperationQueue *)q withHandler:(CMHeadphoneDeviceMotionHandler)h {
-  if (h) [q addOperationWithBlock:^{ h(nil, failure(CMErrorNotAvailable)); }];
+// Its axes are those of the phone, as `tilt` says them. UNDOCUMENTED: how often values come (here 25 times a second), and that the delegate is told of headphones that
+// are there already.
+@implementation CMHeadphoneMotionManager {
+  dispatch_source_t _timer;
+  id _token;
+  BOOL _reads, _tells;
+  _Atomic int _turn;  // counts starts and stops: only the last start begins, when the answer about the permission comes
 }
-- (void)stopDeviceMotionUpdates {}
-- (void)startConnectionStatusUpdates {}
-- (void)stopConnectionStatusUpdates {}
++ (CMAuthorizationStatus)authorizationStatus { return status(); }
+- (BOOL)isDeviceMotionAvailable { return ears() != 0; }
+- (BOOL)isDeviceMotionActive { return _reads; }
+- (BOOL)isConnectionStatusActive { return _tells; }
+static CMDeviceMotion *head_motion(void) {
+  if (ears() != 1) return nil;
+  CMDeviceMotion *d = device_motion();
+  d->_sensorLocation = CMDeviceMotionSensorLocationHeadphoneLeft;
+  return d;
+}
+- (CMDeviceMotion *)deviceMotion { return _reads ? head_motion() : nil; }
+- (void)_apxListen {  // on the main thread
+  if (_token || !(_reads || _tells)) return;
+  __weak CMHeadphoneMotionManager *weak = self;
+  void (^tell)(void) = ^{
+    CMHeadphoneMotionManager *m = weak;
+    id<CMHeadphoneMotionManagerDelegate> d = m.delegate;
+    if (!m || !(m->_reads || m->_tells)) return;
+    if (ears() == 1) { if ([d respondsToSelector:@selector(headphoneMotionManagerDidConnect:)]) [d headphoneMotionManagerDidConnect:m]; }
+    else if ([d respondsToSelector:@selector(headphoneMotionManagerDidDisconnect:)]) [d headphoneMotionManagerDidDisconnect:m];
+  };
+  _token = watch(@"headphones", tell);
+  if (ears() == 1) tell();
+}
+- (void)_apxLeave { if (!_reads && !_tells) unwatch(&_token); }
+- (void)startDeviceMotionUpdates { [self _apxStart:nil handler:nil]; }
+- (void)startDeviceMotionUpdatesToQueue:(NSOperationQueue *)q withHandler:(CMHeadphoneDeviceMotionHandler)h { [self _apxStart:q handler:h]; }
+- (void)_apxStart:(NSOperationQueue *)queue handler:(CMHeadphoneDeviceMotionHandler)handler {
+  int turn = ++_turn;
+  asked(ears() != 0, ^(NSError *e) {
+    if (turn != self->_turn) return;
+    if (e) {
+      if (handler) [queue addOperationWithBlock:^{ handler(nil, e); }];
+      return;
+    }
+    [self _apxStop];
+    self->_reads = YES;
+    [self _apxListen];
+    if (!handler || !queue) return;
+    dispatch_source_t t = self->_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(0, 0));
+    dispatch_source_set_timer(t, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC / 25, 1000000);
+    dispatch_source_set_event_handler(t, ^{
+      CMDeviceMotion *d = head_motion();
+      if (d && queue.operationCount < 4) [queue addOperationWithBlock:^{ if (!dispatch_source_testcancel(t)) handler(d, nil); }];
+    });
+    dispatch_resume(t);
+  });
+}
+- (void)stopDeviceMotionUpdates {
+  _turn++;
+  [self _apxStop];
+}
+- (void)_apxStop {
+  if (_timer) dispatch_source_cancel(_timer);
+  _timer = nil, _reads = NO;
+  [self _apxLeave];
+}
+- (void)startConnectionStatusUpdates {
+  if (!ears()) return gap();
+  _tells = YES;
+  ApxOnMain(^{ [self _apxListen]; });
+}
+- (void)stopConnectionStatusUpdates {
+  _tells = NO;
+  [self _apxLeave];
+}
+- (void)dealloc {
+  if (_timer) dispatch_source_cancel(_timer);
+  unwatch(&_token);
+}
+@end
+@implementation CMHeadphoneActivityManager {
+  id _status, _activity, _worn;
+  _Atomic int _statusTurn, _activityTurn;  // as above
+}
++ (CMAuthorizationStatus)authorizationStatus { return status(); }
+- (BOOL)isActivityAvailable { return ears() != 0; }
+- (BOOL)isStatusAvailable { return ears() != 0; }
+- (BOOL)isActivityActive { return _activity != nil; }
+- (BOOL)isStatusActive { return _status != nil; }
+- (void)startStatusUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMHeadphoneActivityStatusHandler)handler {
+  int turn = ++_statusTurn;
+  asked(ears() != 0, ^(NSError *e) {
+    if (turn != self->_statusTurn) return;
+    if (e) return [queue addOperationWithBlock:^{ handler(CMHeadphoneActivityStatusDisconnected, e); }];
+    void (^tell)(void) = ^{
+      BOOL on = ears() == 1;
+      [queue addOperationWithBlock:^{ handler(on ? CMHeadphoneActivityStatusConnected : CMHeadphoneActivityStatusDisconnected, nil); }];
+    };
+    unwatch(&self->_status);
+    self->_status = watch(@"headphones", tell);
+    if (ears() == 1) tell();  // as documented only of those that are there
+  });
+}
+- (void)stopStatusUpdates {
+  _statusTurn++;
+  ApxOnMain(^{ unwatch(&self->_status); });
+}
+- (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMHeadphoneActivityHandler)handler {
+  int turn = ++_activityTurn;
+  asked(ears() != 0, ^(NSError *e) {
+    if (turn != self->_activityTurn) return;
+    if (e) return [queue addOperationWithBlock:^{ handler(nil, e); }];
+    void (^tell)(void) = ^{
+      if (ears() != 1) return;
+      CMMotionActivity *now = CMMotionActivity._apxNow;
+      [queue addOperationWithBlock:^{ handler(now, nil); }];
+    };
+    unwatch(&self->_activity), unwatch(&self->_worn);
+    self->_activity = watch(@"activity", tell), self->_worn = watch(@"headphones", tell);
+    tell();
+  });
+}
+- (void)stopActivityUpdates {
+  _activityTurn++;
+  ApxOnMain(^{ unwatch(&self->_activity), unwatch(&self->_worn); });
+}
+- (void)dealloc { unwatch(&_status), unwatch(&_activity), unwatch(&_worn); }
 @end

@@ -73,7 +73,7 @@ static const ApxHKQuantityInfo *infoOf(NSString *identifier) {
   return known ? typeOf([HKScoredAssessmentType class], identifier) : nil;
 }
 + (HKWorkoutType *)workoutType { return typeOf([HKWorkoutType class], HKWorkoutTypeIdentifier); }
-// The names of these are not documented, and nothing of these types is ever in the store.
+// The names of these are not documented.
 + (HKActivitySummaryType *)activitySummaryType {
   return typeOf([HKActivitySummaryType class], @"HKActivitySummaryTypeIdentifier");
 }

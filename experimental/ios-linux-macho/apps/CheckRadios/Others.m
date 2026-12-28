@@ -146,7 +146,12 @@ void others(UIWindow *window) {
   });
   on(@"forget", ^(NSString *a) {
     [LARightStore.sharedStore removeAllRightsWithCompletion:^(NSError *e) {
-      [LARightStore.sharedStore rightForIdentifier:@"safe" completion:^(LAPersistedRight *p, NSError *e) { say(@"forgotten %d", !p && e); }];
+      [LARightStore.sharedStore rightForIdentifier:@"safe" completion:^(LAPersistedRight *p, NSError *e) {
+        LARight *none = nil;
+        [LARightStore.sharedStore saveRight:none identifier:@"safe" completion:^(LAPersistedRight *saved, NSError *refused) {
+          [LARightStore.sharedStore removeRight:(id)none completion:^(NSError *gone) { say(@"forgotten %d", !p && e && !saved && refused && gone); }];
+        }];
+      }];
     }];
   });
 }

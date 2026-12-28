@@ -280,6 +280,115 @@ static void views(void) {
   CHECK([b.content.attributedString.string isEqual:@"other"], "whose text it changes");
 }
 
+
+// The caret and the selection of a text view stand where the app's fragments are.
+@interface Low : NSTextLayoutFragment
+@end
+@implementation Low
+- (CGFloat)topMargin { return super.topMargin + 40; }
+@end
+@interface Lowering : NSObject <NSTextLayoutManagerDelegate, NSTextContentManagerDelegate>
+@property BOOL lowers;
+@end
+@implementation Lowering
+- (NSTextLayoutFragment *)textLayoutManager:(NSTextLayoutManager *)m textLayoutFragmentForLocation:(id<NSTextLocation>)l inTextElement:(NSTextElement *)e {
+  BOOL marked = _lowers && [((NSTextParagraph *)e).attributedString.string hasPrefix:@"!"];
+  return [[marked ? Low.class : NSTextLayoutFragment.class alloc] initWithTextElement:e range:e.elementRange];
+}
+@end
+@interface Hiding : NSObject <NSTextContentStorageDelegate>
+@property BOOL shows;  // nothing is left out
+@end
+@implementation Hiding
+- (BOOL)textContentManager:(NSTextContentManager *)m shouldEnumerateTextElement:(NSTextElement *)e options:(NSTextContentManagerEnumerationOptions)o {
+  return _shows || ![((NSTextParagraph *)e).attributedString.string hasPrefix:@"!"];
+}
+@end
+static CGRect caret(UITextView *v, NSInteger at) { return [v caretRectForPosition:[v positionFromPosition:v.beginningOfDocument offset:at]]; }
+static CGRect chosen(UITextView *v, NSInteger from, NSInteger to) {
+  CGRect all = CGRectNull;
+  UITextRange *r = [v textRangeFromPosition:[v positionFromPosition:v.beginningOfDocument offset:from] toPosition:[v positionFromPosition:v.beginningOfDocument offset:to]];
+  for (UITextSelectionRect *s in [v selectionRectsForRange:r]) all = CGRectUnion(all, s.rect);
+  return all;
+}
+static NSInteger nearest(UITextView *v, CGFloat x, CGFloat y) { return [v offsetFromPosition:v.beginningOfDocument toPosition:[v closestPositionToPoint:CGPointMake(x, y)]]; }
+static BOOL alike(CGRect a, CGRect b) { return CGRectEqualToRect(a, b) || (fabs(a.origin.x - b.origin.x) < 0.1 && fabs(a.origin.y - b.origin.y) < 0.1 && fabs(a.size.width - b.size.width) < 0.1 && fabs(a.size.height - b.size.height) < 0.1); }
+static void places(void) {
+  NSString *text = @"one two\n!three four five six seven eight nine ten eleven\nthe end\n";
+  NSInteger n = (NSInteger)text.length, end = (NSInteger)[text rangeOfString:@"the end"].location;
+  UITextView *plain = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 200, 300)], *v = [[UITextView alloc] initWithFrame:plain.frame];
+  plain.attributedText = v.attributedText = styled(text);
+  Lowering *d = [Lowering new];
+  v.textLayoutManager.delegate = d;
+  int wrong = 0;
+  for (NSInteger i = 0; i <= n; i++) wrong += !alike(caret(plain, i), caret(v, i)) || !alike(chosen(plain, i / 2, i), chosen(v, i / 2, i));
+  for (int y = -10; y < 200; y += 7) for (int x = -5; x < 210; x += 23) wrong += nearest(plain, x, y) != nearest(v, x, y);
+  CHECK(!wrong && fabs(plain.contentSize.height - v.contentSize.height) < 0.6, "fragments as they are give the same places: %d others, %@ %@", wrong, NSStringFromCGSize(plain.contentSize), NSStringFromCGSize(v.contentSize));
+  d.lowers = YES;
+  [v.textLayoutManager invalidateLayoutForRange:v.textLayoutManager.documentRange];
+  CHECK(alike(caret(v, 3), caret(plain, 3)), "above a lower one");
+  CHECK(alike(caret(v, end + 2), CGRectOffset(caret(plain, end + 2), 0, 40)) && alike(caret(v, 9), CGRectOffset(caret(plain, 9), 0, 40)), "in and below it: %@ %@", NSStringFromCGRect(caret(v, end + 2)), NSStringFromCGRect(caret(plain, end + 2)));
+  CHECK(alike(chosen(v, 9, 12), CGRectOffset(chosen(plain, 9, 12), 0, 40)), "a selection in it");
+  CGRect at = caret(v, end + 4);
+  CHECK(nearest(v, at.origin.x + 1, CGRectGetMidY(at)) == end + 4, "the letter under a finger");
+  CHECK(fabs(v.contentSize.height - plain.contentSize.height - 40) < 0.6, "the content is higher");
+  [v.textStorage insertAttributedString:styled(@"new\n") atIndex:0];
+  CHECK(caret(v, end + 4).origin.y > caret(plain, end).origin.y + 45, "after an edit");
+  UITextView *folded = [[UITextView alloc] initWithFrame:plain.frame];
+  folded.attributedText = styled(text);
+  Hiding *h = [Hiding new];
+  folded.textLayoutManager.textContentManager.delegate = h;
+  [folded.textLayoutManager invalidateLayoutForRange:folded.textLayoutManager.documentRange];
+  CHECK(caret(folded, end).origin.y < caret(plain, end).origin.y - 20 && folded.contentSize.height < plain.contentSize.height - 20, "a paragraph that is left out takes no room");
+  CHECK(alike(caret(folded, 12), caret(folded, end)), "a place in it is that of what comes after it");
+}
+// A view that does not scroll is as high as its text, however the app lays that out and whenever that changes.
+static void fitted(UIView *host) {
+  for (NSNumber *width in @[@320, @110]) {  // the text fits, and is wrapped
+    UITextView *v = [UITextView new], *plain = [UITextView new];
+    Hiding *h = [Hiding new];
+    for (UITextView *one in @[v, plain]) {
+      one.scrollEnabled = NO, one.translatesAutoresizingMaskIntoConstraints = NO;
+      one.attributedText = styled(@"one two three four\n!five six seven eight\nthe end");
+      [host addSubview:one];
+      [NSLayoutConstraint activateConstraints:@[[one.topAnchor constraintEqualToAnchor:host.topAnchor], [one.leadingAnchor constraintEqualToAnchor:host.leadingAnchor], [one.widthAnchor constraintEqualToConstant:width.doubleValue]]];
+    }
+    v.textLayoutManager.textContentManager.delegate = h;
+    [host layoutIfNeeded];
+    CGFloat folded = v.frame.size.height, whole = plain.frame.size.height;
+    CHECK(folded < whole - 10 && fabs(folded - v.contentSize.height) < 0.6, "%@ wide without a paragraph: %g high, its content %g, all of it %g", width, folded, v.contentSize.height, whole);
+    h.shows = YES;
+    [v.textLayoutManager invalidateLayoutForRange:v.textLayoutManager.documentRange];
+    [host layoutIfNeeded];
+    CHECK(fabs(v.frame.size.height - whole) < 1.1, "unfolded: %g", v.frame.size.height);
+    h.shows = NO;
+    [v.textLayoutManager invalidateLayoutForRange:v.textLayoutManager.documentRange];
+    [host layoutIfNeeded];
+    CHECK(fabs(v.frame.size.height - folded) < 0.6, "and folded again: %g", v.frame.size.height);
+    v.attributedText = styled(@"!nothing\n!of this");
+    [host layoutIfNeeded];
+    CHECK(fabs(v.frame.size.height - v.contentSize.height) < 0.6 && v.contentSize.height < folded - 20, "all of it left out: %g, %g", v.frame.size.height, v.contentSize.height);
+    [v removeFromSuperview], [plain removeFromSuperview];
+  }
+  // Another width, in which the lines that show stay as they are.
+  UITextView *v = [UITextView new];
+  Hiding *h = [Hiding new];
+  v.scrollEnabled = NO, v.translatesAutoresizingMaskIntoConstraints = NO;
+  v.attributedText = styled(@"one\n!two three four five six seven eight\nend");
+  v.textLayoutManager.textContentManager.delegate = h;
+  [host addSubview:v];
+  NSLayoutConstraint *wide = [v.widthAnchor constraintEqualToConstant:120];
+  [NSLayoutConstraint activateConstraints:@[[v.topAnchor constraintEqualToAnchor:host.topAnchor], [v.leadingAnchor constraintEqualToAnchor:host.leadingAnchor], wide]];
+  [host layoutIfNeeded];
+  CGFloat first = v.frame.size.height;
+  for (NSNumber *width in @[@330, @110, @340]) {  // the text that is left out would be in one line, in several, in one
+    wide.constant = width.doubleValue;
+    [host layoutIfNeeded];
+    CHECK(!h.shows && fabs(v.frame.size.height - first) < 0.6 && fabs(first - v.contentSize.height) < 0.6, "%@ wide: %g high as before, %g, its content %g", width, first, v.frame.size.height, v.contentSize.height);
+  }
+  [v removeFromSuperview];
+}
+
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (strong, nonatomic) UIWindow *window;
 @end
@@ -291,7 +400,7 @@ static void views(void) {
   UIViewController *c = self.window.rootViewController = [UIViewController new];
   c.view.backgroundColor = UIColor.whiteColor;
   [self.window makeKeyAndVisible];
-  ranges(), layout(), segments(), selection(), lists(), told(), views();
+  ranges(), layout(), segments(), selection(), lists(), told(), views(), places(), fitted(c.view);
 
   UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(20, 160, 320, 300)];
   v.accessibilityLabel = @"text";

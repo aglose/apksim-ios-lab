@@ -1,6 +1,8 @@
 // What is known of a film or a sound, as items with a name in the space of its format and, for the usual ones, a common name.
 #import "AVPlayer_Private.h"
 
+#define K(name) AVMetadataExtraAttributeKey const name = @ #name;
+
 // UNDOCUMENTED: which names are common ones. These are the obvious pairs.
 static NSDictionary *commonNames(void) {
   static NSDictionary *all;
@@ -245,6 +247,38 @@ NSArray<NSArray *> *ApxMetadataForFile(NSArray<AVMetadataItem *> *items, BOOL mo
   return all;
 }
 
+K(AVMetadataExtraAttributeInfoKey) K(AVMetadataExtraAttributeBaseURIKey) K(AVMetadataExtraAttributeValueURIKey)
+AVMetadataItem *ApxMetadataItem(AVMetadataKeySpace space, id key, id value, NSString *type) {
+  AVMetadataItem *i = [AVMetadataItem new];
+  i->_keySpace = space;
+  i->_key = key;
+  i->_value = value;
+  i->_dataType = type;
+  return i;
+}
+// The tags of a moment of a stream, one after the other. The clock that a sound without a container has in a tag is nothing for an app.
+NSArray<AVMetadataItem *> *ApxMetadataOfTags(NSData *tags, CMTime at) {
+  NSMutableArray *all = [NSMutableArray array];
+  const uint8_t *p = tags.bytes;
+  size_t n = tags.length;
+  while (n >= 10 && !memcmp(p, "ID3", 3)) {
+    size_t size = 10 + ((size_t)(p[6] & 127) << 21 | (size_t)(p[7] & 127) << 14 | (size_t)(p[8] & 127) << 7 | (size_t)(p[9] & 127)) + (p[3] == 4 && p[5] & 0x10 ? 10 : 0);
+    ApxMedia *m = NULL;
+    if (!ApxMediaTags(p, n, &m)) {
+      for (AVMetadataItem *i in ApxMetadataOf(m, AVMetadataKeySpaceID3)) {
+        if ([i->_key isEqual:@"PRIV"] && [i->_extraAttributes[AVMetadataExtraAttributeInfoKey] isEqual:@"com.apple.streaming.transportStreamTimestamp"]) continue;
+        i->_time = at;
+        i->_duration = kCMTimeIndefinite;
+        [all addObject:i];
+      }
+      ApxMediaClose(m);
+    }
+    if (size >= n || all.count > 1000) break;
+    p += size, n -= size;
+  }
+  return all;
+}
+
 // ---- From a file ----
 NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace space) {
   NSMutableArray *all = [NSMutableArray array];
@@ -271,6 +305,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace s
       item->_value = [NSData dataWithBytes:t->bytes length:t->size];
       item->_dataType = t->type == 13 ? @"com.apple.metadata.datatype.JPEG" : t->type == 14 ? @"com.apple.metadata.datatype.PNG" : @"com.apple.metadata.datatype.raw-data";
     }
+    if (t->info) item->_extraAttributes = @{AVMetadataExtraAttributeInfoKey : @(t->info) ?: @""};
     if (item->_value) [all addObject:item];
   }
   return all;

@@ -18,7 +18,7 @@ import shutil
 import fetch
 
 HERE = pathlib.Path(__file__).resolve().parent
-# without: globs of files that are left out. flags: more for the compiler. absent: frameworks that nobody has, with their declarations in absent/.
+# without: globs of files that are left out. flags: more for the compiler.
 # module: its name for @import. link: libraries of build/ that it needs.
 LIBRARIES = {
     "AFNetworking": {"sources": ["AFNetworking/*.m", "UIKit+AFNetworking/*.m"], "headers": ["AFNetworking/*.h", "UIKit+AFNetworking/*.h"], "framework": True},
@@ -49,7 +49,7 @@ LIBRARIES = {
     "TTTAttributedLabel": {"sources": ["TTTAttributedLabel/*.m"], "headers": ["TTTAttributedLabel/*.h"]},
     "pop": {"sources": ["pop/**/*.mm", "pop/**/*.cpp"], "headers": ["pop/POP*.h"], "std": "c++11"},
     "Lottie": {"sources": ["lottie-ios/Classes/**/*.m"], "headers": ["lottie-ios/Classes/PublicHeaders/*.h"]},
-    "FLEX": {"sources": ["Classes/**/*.m", "Classes/**/*.c", "Classes/**/*.mm"], "headers": ["Classes/**/*.h"], "framework": True, "absent": ["SceneKit"],
+    "FLEX": {"sources": ["Classes/**/*.m", "Classes/**/*.c", "Classes/**/*.mm"], "headers": ["Classes/**/*.h"], "framework": True,
              "link": ["libc++.1.dylib"]},
     "ReactiveObjC": {"sources": ["ReactiveObjC/*.m", "ReactiveObjC/*.d", "ReactiveObjC/extobjc/*.m"], "headers": ["ReactiveObjC/*.h", "ReactiveObjC/extobjc/*.h"],
                      "without": [f"ReactiveObjC/*{s}*" for s in ("AppKit", "NSControl", "NSText")], "framework": True},
@@ -175,11 +175,8 @@ class Parts:
         return path
 
     def links(self, name):
-        """What the linker is told for a library: other libraries, and the classes that nobody has."""
-        lib = LIBRARIES[name]
-        gone = "".join(p.read_text() for f in lib.get("absent", []) for p in (HERE / "absent" / f).glob("*.h"))
-        return [*(self.b.OUT / p for p in lib.get("link", [])),
-                *(x for c in re.findall(r"@interface (\w+) :", gone) for x in ("-U", f"_OBJC_CLASS_$_{c}", "-U", f"_OBJC_METACLASS_$_{c}"))]
+        """What the linker is told for a library: other libraries."""
+        return [self.b.OUT / p for p in LIBRARIES[name].get("link", [])]
 
     def libraries(self):
         """[(name, objects, as a framework)], compiled."""
@@ -190,11 +187,10 @@ class Parts:
             made = self.b.OUT / "thirdparty" / "made" / name
             for p in {*self.files(lib, root, "sources")} - {*srcs}:
                 probes(p, made)
-            folders = [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs}), made, *[HERE / "absent"] * ("absent" in lib)]
+            folders = [public, *(root / p for p in lib.get("private", [])), *sorted({s.parent for s in srcs}), made]
             own = [x for d in folders for x in ("-I", d)]
             own += [x for n in lib.get("uses", []) for d in (self.public(n).parent, self.public(n)) for x in ("-I", d)]
-            seen = [self.b.SDK, root, made, *(self.root(n) for n in lib.get("uses", [])),
-                    *(HERE / "absent" / f for f in lib.get("absent", []))]
+            seen = [self.b.SDK, root, made, *(self.root(n) for n in lib.get("uses", []))]
             key = self.b.stamp([*(h for d in seen for h in d.rglob("*.h")), *self.b.cxx_headers(srcs)])
             cc = [*self.b.MACHO, "-Wno-everything", "-Werror=objc-method-access", "-Werror=implicit-function-declaration", *lib.get("flags", [])]
             pch = ["-include", "UIKit/UIKit.h"]  # what the prefix header holds that CocoaPods writes for each library

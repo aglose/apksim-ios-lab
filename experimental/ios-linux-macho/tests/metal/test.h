@@ -7,6 +7,7 @@ GxProgram *program(MtLibrary *l, const char *name);
 void run_kernel(GxProgram *p, void *const *buffers, int n, uint32_t count, uint32_t group);
 void *shared(size_t n);
 void unshared(void *p);
+void blocks(void);
 void llvm(const char *folder);
 void whole(void);
 void ways(void);

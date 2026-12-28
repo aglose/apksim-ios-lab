@@ -40,5 +40,11 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, copy, nullable) NSArray<id<UISearchSuggestion>> *searchSuggestions;
 @property (nonatomic) BOOL ignoresSearchSuggestionsForSearchBarPlacementStacked;
 @end
+// Shows a search controller as a part of another controller: its bar at the top and its results below.
+NS_SWIFT_UI_ACTOR
+@interface UISearchContainerViewController : UIViewController
+- (instancetype)initWithSearchController:(UISearchController *)searchController;
+@property (nonatomic, strong, readonly) UISearchController *searchController;
+@end
 NS_ASSUME_NONNULL_END
 #endif

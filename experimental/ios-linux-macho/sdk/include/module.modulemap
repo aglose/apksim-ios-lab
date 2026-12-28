@@ -35,6 +35,8 @@ module Foundation [system] { umbrella header "Foundation/Foundation.h" export * 
 module ImageIO [system] { umbrella header "ImageIO/ImageIO.h" export * module * { export * } }
 module IOSurface [system] { umbrella header "IOSurface/IOSurface.h" export * module * { export * } }
 module Intents [system] { umbrella header "Intents/Intents.h" export * module * { export * } }
+module IntentsUI [system] { umbrella header "IntentsUI/IntentsUI.h" export * module * { export * } }
+module FileProvider [system] { umbrella header "FileProvider/FileProvider.h" export * module * { export * } }
 module LocalAuthentication [system] { umbrella header "LocalAuthentication/LocalAuthentication.h" export * module * { export * } }
 module MapKit [system] { umbrella header "MapKit/MapKit.h" export * module * { export * } }
 module MessageUI [system] { umbrella header "MessageUI/MessageUI.h" export * module * { export * } }
@@ -198,13 +200,16 @@ module CoreHaptics [system] { umbrella header "CoreHaptics/CoreHaptics.h" export
 module PassKit [system] { umbrella header "PassKit/PassKit.h" export * module * { export * } }
 module AuthenticationServices [system] { umbrella header "AuthenticationServices/AuthenticationServices.h" export * module * { export * } }
 module HealthKit [system] { umbrella header "HealthKit/HealthKit.h" export * module * { export * } }
+module HealthKitUI [system] { umbrella header "HealthKitUI/HealthKitUI.h" export * module * { export * } }
 module LinkPresentation [system] { umbrella header "LinkPresentation/LinkPresentation.h" export * module * { export * } }
 module QuickLookThumbnailing [system] { umbrella header "QuickLookThumbnailing/QuickLookThumbnailing.h" export * module * { export * } }
 module MetricKit [system] { umbrella header "MetricKit/MetricKit.h" export * module * { export * } }
 module HomeKit [system] { umbrella header "HomeKit/HomeKit.h" export * module * { export * } }
 module CarPlay [system] { umbrella header "CarPlay/CarPlay.h" export * module * { export * } }
 module Metal [system] { umbrella header "Metal/Metal.h" export * module * { export * } }
+module ModelIO [system] { umbrella header "ModelIO/ModelIO.h" export * module * { export * } }
 module MetalKit [system] { umbrella header "MetalKit/MetalKit.h" export * module * { export * } }
+module MetalPerformanceShaders [system] { umbrella header "MetalPerformanceShaders/MetalPerformanceShaders.h" export * module * { export * } }
 module Vision [system] { umbrella header "Vision/Vision.h" export * module * { export * } }
 module VisionKit [system] { umbrella header "VisionKit/VisionKit.h" export * module * { export * } }
 module PDFKit [system] { umbrella header "PDFKit/PDFKit.h" export * module * { export * } }
@@ -218,6 +223,7 @@ module WatchConnectivity [system] { umbrella header "WatchConnectivity/WatchConn
 module ReplayKit [system] { umbrella header "ReplayKit/ReplayKit.h" export * module * { export * } }
 module MultipeerConnectivity [system] { umbrella header "MultipeerConnectivity/MultipeerConnectivity.h" export * module * { export * } }
 module ExternalAccessory [system] { umbrella header "ExternalAccessory/ExternalAccessory.h" export * module * { export * } }
+module Matter [system] { umbrella header "Matter/Matter.h" export * module * { export * } }
 module DeviceCheck [system] { umbrella header "DeviceCheck/DeviceCheck.h" export * module * { export * } }
 module AdServices [system] { umbrella header "AdServices/AdServices.h" export * module * { export * } }
 module Social [system] { umbrella header "Social/Social.h" export * module * { export * } }
@@ -225,5 +231,11 @@ module CoreNFC [system] { umbrella header "CoreNFC/CoreNFC.h" export * module * 
 module GameController [system] { umbrella header "GameController/GameController.h" export * module * { export * } }
 module NaturalLanguage [system] { umbrella header "NaturalLanguage/NaturalLanguage.h" export * module * { export * } }
 module EventKitUI [system] { umbrella header "EventKitUI/EventKitUI.h" export * module * { export * } }
+module simd [system] { header "simd/simd.h" export * }
+module SceneKit [system] { umbrella header "SceneKit/SceneKit.h" export * module * { export * } explicit module ModelIO { header "SceneKit/ModelIO.h" export * } }
 module SpriteKit [system] { umbrella header "SpriteKit/SpriteKit.h" export * module * { export * } }
+module GameKit [system] { umbrella header "GameKit/GameKit.h" export * module * { export * } }
+module ARKit [system] { umbrella header "ARKit/ARKit.h" export * module * { export * } }
+module CoreML [system] { umbrella header "CoreML/CoreML.h" export * module * { export * } }
 module GameplayKit [system] { umbrella header "GameplayKit/GameplayKit.h" export * module * { export * } }
+module ScreenCaptureKit [system] { umbrella header "ScreenCaptureKit/ScreenCaptureKit.h" export * module * { export * } }

@@ -1,5 +1,6 @@
 #ifndef APX_UIMENU_H
 #define APX_UIMENU_H
+#import <UIKit/UIResponder.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
 NS_ASSUME_NONNULL_BEGIN
@@ -60,11 +61,24 @@ NS_SWIFT_UI_ACTOR
     NS_SWIFT_NAME(init(__title:image:identifier:options:children:));
 - (UIMenu *)menuByReplacingChildren:(NSArray<UIMenuElement *> *)newChildren;
 @end
+typedef NSString *UIDeferredMenuElementIdentifier NS_TYPED_EXTENSIBLE_ENUM NS_SWIFT_NAME(UIDeferredMenuElement.Identifier);
 NS_SWIFT_UI_ACTOR
 @interface UIDeferredMenuElement : UIMenuElement
 + (instancetype)elementWithProvider:(void (^)(void (^completion)(NSArray<UIMenuElement *> *elements)))elementProvider
     NS_SWIFT_NAME(init(_:));
 + (instancetype)elementWithUncachedProvider:(void (^)(void (^completion)(NSArray<UIMenuElement *> *elements)))elementProvider NS_SWIFT_NAME(uncached(_:));
++ (instancetype)elementUsingFocusWithIdentifier:(UIDeferredMenuElementIdentifier)identifier shouldCacheItems:(BOOL)shouldCacheItems NS_SWIFT_NAME(usingFocus(identifier:shouldCacheItems:));
+@property (nonatomic, copy, readonly) UIDeferredMenuElementIdentifier identifier;
+@end
+// What a responder gives for an element that asks the responders, from the first one on.
+NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIDeferredMenuElement.Provider)
+@interface UIDeferredMenuElementProvider : NSObject
++ (instancetype)providerWithElementProvider:(void (^)(void (^completion)(NSArray<UIMenuElement *> *elements)))elementProvider NS_SWIFT_NAME(init(_:));
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@end
+@interface UIResponder (UIDeferredMenuElement)
+- (nullable UIDeferredMenuElementProvider *)providerForDeferredMenuElement:(UIDeferredMenuElement *)deferredElement NS_SWIFT_NAME(provider(for:));
 @end
 // UNDOCUMENTED: the numbers, which are those of the order in which the pages are listed.
 typedef NS_ENUM(NSInteger, UIContextMenuConfigurationElementOrder) {

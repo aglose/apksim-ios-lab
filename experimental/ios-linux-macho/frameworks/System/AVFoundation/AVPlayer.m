@@ -176,7 +176,12 @@ static void enlist(AVPlayer *player) {
     [self _apxLayersChanged];
   });
 }
-- (BOOL)_apxHasLayers { return _layers.count > 0; }
+- (NSArray *)_apxShownBy { return _layers.allObjects; }
+- (AVPlayerItem *)_apxSeen {
+  AVPlayerItem *item = _currentItem, *other = [_interstitials holds:item] ? _interstitials.player.currentItem : nil;
+  return other._apxReady ? other : item;
+}
+- (BOOL)_apxHasLayers { return self._apxShownBy.count > 0; }
 - (void)_apxSees:(AVPlayerItem *)item {
   if (item != _currentItem) return;
   [self _apxTellLayers];
@@ -186,10 +191,10 @@ static void enlist(AVPlayer *player) {
   if (item == _currentItem) [self _apxMoveLayers];
 }
 - (void)_apxMoveLayers {
-  for (AVPlayerLayer *l in _layers.allObjects) [l _apxMoved];
+  for (AVPlayerLayer *l in self._apxShownBy) [l _apxMoved];
 }
 - (void)_apxTellLayers {
-  for (AVPlayerLayer *l in _layers.allObjects) [l _apxPlayerChanged];
+  for (AVPlayerLayer *l in self._apxShownBy) [l _apxPlayerChanged];
 }
 
 // ---- The rate, and what comes of it ----
@@ -215,6 +220,7 @@ static void enlist(AVPlayer *player) {
     if (rate) gLast = self;
     if (rate && changed && self->_currentItem) self->_currentItem->_ended = NO;
     [self _apxUpdate];
+    if (changed) [self->_coordinator _apxTell:NO];
     if (changed)
       [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerRateDidChangeNotification object:self
                                                         userInfo:@{AVPlayerRateDidChangeReasonKey : why}];
@@ -255,6 +261,8 @@ static void enlist(AVPlayer *player) {
 - (void)_apxUpdate {
   AVPlayerItem *item = _currentItem;
   float rate = self.rate;
+  if (rate > 0 && item._apxReady && !item->_sought) [_interstitials look:item];
+  [_interstitials follow:rate];
   AVPlayerTimeControlStatus now = AVPlayerTimeControlStatusPlaying;
   AVPlayerWaitingReason why = nil;
   if (!rate) {
@@ -262,6 +270,9 @@ static void enlist(AVPlayer *player) {
   } else if (!item._apxReady) {
     now = AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
     why = item && item.status == AVPlayerItemStatusUnknown ? AVPlayerWaitingWhileEvaluatingBufferingRateReason : AVPlayerWaitingWithNoItemToPlayReason;
+  } else if ([_interstitials holds:item]) {
+    now = AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
+    why = AVPlayerWaitingDuringInterstitialEventReason;
   } else if (item->_stalled && rate > 0) {
     now = AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
     why = AVPlayerWaitingToMinimizeStallsReason;
@@ -276,7 +287,7 @@ static void enlist(AVPlayer *player) {
   }
   double run = now == AVPlayerTimeControlStatusPlaying && !item->_sought ? rate : 0;
   BOOL turned = run != _running;
-  if (turned && !item->_sought) [self _apxPass];  // a seek has told of it, and stands somewhere else by now
+  if (turned && item && !item->_sought) [self _apxPass];  // a seek has told of it, and stands somewhere else by now
   if (run && !item._apxRuns) [item _apxCatchUp];
   if (item) [item _apxRun:run from:_hostStart ?: apx_now()];
   if (run) _hostStart = 0;
@@ -323,6 +334,7 @@ static void enlist(AVPlayer *player) {
   double speed = _running;
   if (!item || !speed || item->_ended) return;
   double place = item._apxPlace, next = speed > 0 ? MIN(item._apxStop, item._apxShore) : item._apxStop;
+  if (speed > 0) next = MIN(next, [_interstitials nextAfter:_seen of:item]);
   for (ApxTimeObserver *o in _observers) {
     if (o->_periodic) {
       if (isnan(o->_next)) [o aimFrom:place speed:speed];
@@ -351,6 +363,10 @@ static void enlist(AVPlayer *player) {
       [o tell:time];
       [o aimFrom:place speed:speed];
     }
+  }
+  if (speed > 0 && [_interstitials look:item]) {
+    [self _apxUpdate];
+    return;
   }
   double stop = item._apxStop;
   if (speed > 0 ? place >= stop - APX_NEAR : place <= stop + APX_NEAR) [self _apxOver:item forward:speed > 0];
@@ -386,10 +402,12 @@ static void enlist(AVPlayer *player) {
 - (void)_apxItem:(AVPlayerItem *)item jumped:(BOOL)over {
   if (item != _currentItem) return;
   _hostStart = 0;
+  if (!over) [_interstitials jumped:item];
   [self _apxUpdate];
   _seen = item->_place;
   [self _apxMoveLayers];
   if (!over) [self _apxTellTime];
+  if (!over) [_coordinator _apxTell:YES];
 }
 - (void)_apxNext {}
 - (void)_apxShow:(AVPlayerItem *)item {
@@ -407,8 +425,11 @@ static void enlist(AVPlayer *player) {
     [old _apxRun:0 from:0];
     [old _apxDropSeek];
     [old _apxDropScreen];
+    [old _apxLeft];
     if (self->_currentItem != item) return;
     self->_running = self->_hostStart = 0;
+    [self->_interstitials shows:item];
+    if (item._apxReady) [ApxInterstitials dates:item];  // it was loaded before its turn
     [self _apxUpdate];
     [self _apxTellLayers];
   });
@@ -421,8 +442,10 @@ static void enlist(AVPlayer *player) {
 
 // ---- Time ----
 - (CMTime)currentTime { return _currentItem ? _currentItem.currentTime : kCMTimeZero; }
-- (void)seekToDate:(NSDate *)date {}
-- (void)seekToDate:(NSDate *)date completionHandler:(void (^)(BOOL))done { ApxOnMain(^{ done(NO); }); }
+- (void)seekToDate:(NSDate *)date { [_currentItem seekToDate:date completionHandler:nil]; }
+- (void)seekToDate:(NSDate *)date completionHandler:(void (^)(BOOL))done {
+  if (![_currentItem seekToDate:date completionHandler:done] && done) ApxOnMain(^{ done(NO); });
+}
 - (void)seekToTime:(CMTime)time { [self seekToTime:time completionHandler:^(BOOL finished) {}]; }
 - (void)seekToTime:(CMTime)time completionHandler:(void (^)(BOOL))done {
   [self seekToTime:time toleranceBefore:kCMTimePositiveInfinity toleranceAfter:kCMTimePositiveInfinity completionHandler:done];

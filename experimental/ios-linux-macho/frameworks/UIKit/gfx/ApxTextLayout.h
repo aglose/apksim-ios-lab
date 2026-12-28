@@ -86,6 +86,8 @@ typedef CGFloat (^ApxTextSpacing)(ApxTextSpace which, NSUInteger index, CGRect l
 // NSStringDrawing). YES leaves it as its attributes are, for UITextView, which applies linkTextAttributes itself.
 // Default NO.
 @property(nonatomic) BOOL plainLinks;
+// YES: the marker of a list's item stands in front of its first line (UITextView with TextKit 1). Default NO, and never in a shape.
+@property(nonatomic) BOOL listMarkers;
 @property(nonatomic) NSInteger maximumNumberOfLines;  // 0 = no limit
 // What happens to text that does not fit in maximumNumberOfLines (or in the height, with limitsToHeight):
 // NSLineBreakByWordWrapping/CharWrapping/Clipping drop it, the Truncating modes put an ellipsis on the last line.

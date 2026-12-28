@@ -87,6 +87,33 @@ NS_SWIFT_NAME(INShortcutReference)
 @property(readonly, nullable) NSUserActivity *userActivity;
 @end
 
+@interface NSUserActivity (INShortcutPhrase)
+@property(copy, nullable) NSString *suggestedInvocationPhrase;
+@end
+@interface INVoiceShortcut : NSObject <NSCopying, NSSecureCoding>
+@property(readonly) NSUUID *identifier;
+@property(copy, readonly) NSString *invocationPhrase;
+@property(copy, readonly) INShortcut *shortcut;
+@end
+// What the user added in INUIAddVoiceShortcutViewController, kept in the app's data. Nobody listens for the phrases.
+@interface INVoiceShortcutCenter : NSObject
+@property(class, readonly) INVoiceShortcutCenter *sharedCenter NS_SWIFT_NAME(shared);
+- (void)getAllVoiceShortcutsWithCompletion:(void (^)(NSArray<INVoiceShortcut *> *_Nullable voiceShortcuts, NSError *_Nullable error))completionHandler;
+- (void)getVoiceShortcutWithIdentifier:(NSUUID *)identifier
+                            completion:(void (^)(INVoiceShortcut *_Nullable voiceShortcut, NSError *_Nullable error))completionHandler
+    NS_SWIFT_NAME(getVoiceShortcut(with:completion:));
+- (void)setShortcutSuggestions:(NSArray<INShortcut *> *)suggestions;
+@end
+
+@interface INParameter : NSObject <NSCopying, NSSecureCoding>  // which value of an interaction a view shows
++ (instancetype)parameterForClass:(Class)aClass keyPath:(NSString *)keyPath NS_SWIFT_NAME(init(for:keyPath:));
+@property(copy, readonly) NSString *parameterKeyPath;
+@property(readonly) Class parameterClass;
+- (void)setIndex:(NSUInteger)index forSubKeyPath:(NSString *)subKeyPath;
+- (NSUInteger)indexForSubKeyPath:(NSString *)subKeyPath;
+- (BOOL)isEqualToParameter:(INParameter *)parameter;
+@end
+
 typedef NS_ENUM(NSInteger, INInteractionDirection) {
   INInteractionDirectionUnspecified, INInteractionDirectionOutgoing, INInteractionDirectionIncoming,
 };

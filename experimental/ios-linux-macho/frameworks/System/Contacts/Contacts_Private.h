@@ -2,6 +2,12 @@
 #import <Contacts/Contacts.h>
 #import "ApxSystem_Private.h"
 
+@class CNContactProperty;
+// What the picker and a contact's card show (ContactPicker.m). `wanted`: names of properties, nil for the usual ones.
+NSString *ApxContactName(CNContact *contact, NSString *otherwise);
+NSArray<CNContactProperty *> *ApxContactProperties(CNContact *contact, NSArray<NSString *> *wanted);
+NSString *ApxContactText(id value);
+
 extern NSString *const ApxContactContainer;
 NSSet<NSString *> *ApxContactKeys(NSArray *descriptors);  // the names of the properties, and "identifier"
 NSArray<CNContact *> *ApxContactsAll(void);  // whoever asks: the store looks at the permission, the picker needs none

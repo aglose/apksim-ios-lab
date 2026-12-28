@@ -501,6 +501,10 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
 - (CGRect)_apxCurrentRect {
   return _editing ? [self editingRectForBounds:self.bounds] : [self textRectForBounds:self.bounds];
 }
+- (CGRect)_apxCaretAt:(NSUInteger)index { return [[self _apxLaidOut] caretRectForIndex:index]; }
+- (NSArray<NSValue *> *)_apxRectsOf:(NSRange)range { return [[self _apxLaidOut] rectsForRange:range]; }
+- (NSUInteger)_apxNearest:(CGPoint)point { return [[self _apxLaidOut] closestIndexToPoint:point]; }
+- (NSUInteger)_apxCharacterOn:(CGPoint)point { return [[self _apxLaidOut] characterIndexAtPoint:point]; }  // NSNotFound beside the text
 - (ApxTextLayout *)_apxLaidOut {
   if (_layout) return _layout;
   double room = [self _apxCurrentRect].size.width;

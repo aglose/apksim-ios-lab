@@ -55,7 +55,7 @@ void wait_for(BOOL (^good)(void)) {
 }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
   _said = [NSMutableArray array];
-  dispatch_async(dispatch_get_main_queue(), ^{ [self check]; });
+  [self performSelector:@selector(check) withObject:nil afterDelay:0];  // no block of the main queue, which would keep the others waiting
   return YES;
 }
 - (void)check {
@@ -162,8 +162,9 @@ void wait_for(BOOL (^good)(void)) {
   wait_for(^{ return (BOOL)(weak == nil); });
   CHECK(!weak);
   check_schemes();
+  check_extensions();
   printf("DONE %d checks, %d failed\n", checks, failed);
-  exit(failed != 0);
+  fflush(stdout);
 }
 @end
 int main(int argc, char **argv) { @autoreleasepool { return UIApplicationMain(argc, argv, nil, @"Delegate"); } }

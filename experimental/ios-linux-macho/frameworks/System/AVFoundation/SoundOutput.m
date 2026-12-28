@@ -1,4 +1,5 @@
 #import "SoundOutput.h"
+#import "../AVFAudio/Session_Private.h"
 #include "apx.h"
 
 BOOL ApxSoundWanted(void) {
@@ -24,7 +25,7 @@ void ApxSoundPlay(double when, const _Atomic int *stopped, ApxSoundSource give, 
       if (*stopped) break;
       double end = due + n / 48000.0;
       if (end >= apx_now() - 0.060) {
-        float level = gain();
+        float level = ApxAudioSessionMuted() ? 0 : gain();
         for (UInt32 k = 0; k < 2 * n; k++) samples[k] = (int16_t)(samples[k] * level);
         if (!apx_sound_write(pcm, samples, (int)n)) break;
       }

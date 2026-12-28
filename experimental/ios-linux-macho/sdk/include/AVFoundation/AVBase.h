@@ -57,6 +57,7 @@ typedef NS_ENUM(NSInteger, AVError) {
   AVErrorFailedToLoadMediaData = -11925,
 };
 typedef NSString *AVMediaType NS_TYPED_ENUM;
+typedef NSString *AVContentKeySystem NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMediaType const AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeText, AVMediaTypeMetadata,
     AVMediaTypeMuxed;
 typedef NSString *AVFileType NS_TYPED_ENUM;
@@ -65,6 +66,7 @@ typedef NSString *AVMetadataFormat NS_TYPED_ENUM;
 typedef NSString *AVMetadataKey NS_TYPED_ENUM;
 typedef NSString *AVMetadataIdentifier NS_TYPED_ENUM;
 typedef NSString *AVMetadataExtraAttributeKey NS_TYPED_ENUM;
+FOUNDATION_EXPORT AVMetadataExtraAttributeKey const AVMetadataExtraAttributeInfoKey, AVMetadataExtraAttributeBaseURIKey, AVMetadataExtraAttributeValueURIKey;
 FOUNDATION_EXPORT AVFileType const AVFileTypeQuickTimeMovie NS_SWIFT_NAME(mov);
 FOUNDATION_EXPORT AVFileType const AVFileTypeMPEG4 NS_SWIFT_NAME(mp4);
 FOUNDATION_EXPORT AVFileType const AVFileTypeAppleM4A NS_SWIFT_NAME(m4a);
@@ -86,6 +88,9 @@ FOUNDATION_EXPORT CGRect AVMakeRectWithAspectRatioInsideRect(CGSize aspectRatio,
 @property (readonly) CMTimeRange CMTimeRangeValue;
 + (NSValue *)valueWithCMTimeMapping:(CMTimeMapping)timeMapping;
 @property (readonly) CMTimeMapping CMTimeMappingValue;
+@end
+// What tells an AVMetricEventStream of its events.
+@protocol AVMetricEventStreamPublisher
 @end
 NS_ASSUME_NONNULL_END
 #endif

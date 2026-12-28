@@ -127,7 +127,7 @@ static id face(ApxCell *c, Class kind) {
 - (GKQuadtreeNode *)addElement:(id)e withPoint:(vector_float2)p { return face(place(_root, e, flat(p, p)), GKQuadtreeNode.class); }
 - (GKQuadtreeNode *)addElement:(id)e withQuad:(GKQuad)q { return face(place(_root, e, flat(q.quadMin, q.quadMax)), GKQuadtreeNode.class); }
 - (BOOL)removeElement:(id)e { return [_root drop:e]; }
-- (BOOL)removeElement:(id)e withNode:(GKQuadtreeNode *)n { return [n->_cell drop:e]; }
+- (BOOL)removeElement:(id)e withNode:(GKQuadtreeNode *)n { return n && [n->_cell drop:e]; }
 - (NSArray *)elementsAtPoint:(vector_float2)p { return found(_root, flat(p, p)); }
 - (NSArray *)elementsInQuad:(GKQuad)q { return found(_root, flat(q.quadMin, q.quadMax)); }
 @end
@@ -142,7 +142,7 @@ static id face(ApxCell *c, Class kind) {
 - (GKOctreeNode *)addElement:(id)e withPoint:(vector_float3)p { return face(place(_root, e, deep(p, p)), GKOctreeNode.class); }
 - (GKOctreeNode *)addElement:(id)e withBox:(GKBox)b { return face(place(_root, e, deep(b.boxMin, b.boxMax)), GKOctreeNode.class); }
 - (BOOL)removeElement:(id)e { return [_root drop:e]; }
-- (BOOL)removeElement:(id)e withNode:(GKOctreeNode *)n { return [n->_cell drop:e]; }
+- (BOOL)removeElement:(id)e withNode:(GKOctreeNode *)n { return n && [n->_cell drop:e]; }
 - (NSArray *)elementsAtPoint:(vector_float3)p { return found(_root, deep(p, p)); }
 - (NSArray *)elementsInBox:(GKBox)b { return found(_root, deep(b.boxMin, b.boxMax)); }
 @end
@@ -174,7 +174,7 @@ static double sizeWith(const Box *a, const Box *b) {  // half the way around bot
     double least = INFINITY;
     for (ApxBranch *b in _below) {
       double grows = sizeWith(&b->_box, &leaf->_box) - sizeWith(&b->_box, &b->_box);
-      if (grows < least) least = grows, best = b;
+      if (!best || grows < least) least = grows, best = b;  // of endless boxes nobody can say how much they grow
     }
     more = [best add:leaf most:most];
   }

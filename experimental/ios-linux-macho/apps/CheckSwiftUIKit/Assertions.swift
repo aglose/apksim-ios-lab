@@ -28,8 +28,10 @@ final class AssertionsController: UIViewController {
       await queues()
       await isolation()
       await views()
+      if #available(iOS 18.0, *) { await metrics() }
       await announcements()
       pointers(self)
+      arrangements(self)
       if #available(iOS 17.0, *) { traits(self) }
       label.text = "\(passed) passed, \(failed) failed"
       Swift.print(label.text!)

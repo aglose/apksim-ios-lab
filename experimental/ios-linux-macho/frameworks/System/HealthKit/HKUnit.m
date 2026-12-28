@@ -231,6 +231,7 @@ UNIT(appleEffortScoreUnit, "appleEffortScore") PREFIXED(luxUnit, "lx")
 }
 
 - (HKUnit *)_apxTimes:(HKUnit *)unit power:(NSInteger)power {
+  if (!unit) ApxHKRaise(@"unit must not be nil");
   NSMutableArray *powers = [_powers mutableCopy];
   for (NSNumber *p in unit->_powers) [powers addObject:@(p.integerValue * power)];
   return [HKUnit _apxNames:[_names arrayByAddingObjectsFromArray:unit->_names] powers:powers];

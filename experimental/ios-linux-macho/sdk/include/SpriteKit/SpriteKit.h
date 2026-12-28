@@ -1,14 +1,15 @@
 // 2D games: a tree of nodes that SKView draws at every beat of the display. Drawn by Core Graphics; the physics are apksim's own.
-// Not here: files made by Xcode's editor (.sks: their format is not documented), shaders, warps, 3D nodes, lights.
+// Not here: files made by Xcode's editor (.sks: their format is not documented). Shaders are GLSL and run on the processor.
 #ifndef APX_SPRITEKIT_H
 #define APX_SPRITEKIT_H
+#import <GLKit/GLKMath.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
+#import <Metal/Metal.h>
+#import <SceneKit/SceneKit.h>
 #import <UIKit/UIKit.h>
+#import <simd/simd.h>
 NS_ASSUME_NONNULL_BEGIN
-typedef __attribute__((__ext_vector_type__(2))) float vector_float2;
-typedef __attribute__((__ext_vector_type__(3))) float vector_float3;
-typedef __attribute__((__ext_vector_type__(4))) float vector_float4;
 #define SKColor UIColor
 
 typedef NS_ENUM(NSInteger, SKSceneScaleMode) { SKSceneScaleModeFill, SKSceneScaleModeAspectFill, SKSceneScaleModeAspectFit, SKSceneScaleModeResizeFill };
@@ -136,7 +137,71 @@ typedef vector_float3 (^SKFieldForceEvaluator)(vector_float3 position, vector_fl
 @property(nonatomic, strong, nullable) NSMutableDictionary *userData;
 @end
 
-@interface SKEffectNode : SKNode
+@class SKWarpGeometry;
+@protocol SKWarpable <NSObject>
+@property(nonatomic, nullable) SKWarpGeometry *warpGeometry;
+@property(nonatomic) NSInteger subdivisionLevels;
+@end
+@interface SKWarpGeometry : NSObject <NSCopying, NSSecureCoding>
+@end
+@interface SKWarpGeometryGrid : SKWarpGeometry
++ (instancetype)grid;
++ (instancetype)gridWithColumns:(NSInteger)cols rows:(NSInteger)rows;
++ (instancetype)gridWithColumns:(NSInteger)cols rows:(NSInteger)rows sourcePositions:(nullable const vector_float2 *)sourcePositions destPositions:(nullable const vector_float2 *)destPositions;
+- (instancetype)initWithColumns:(NSInteger)cols rows:(NSInteger)rows sourcePositions:(nullable const vector_float2 *)sourcePositions destPositions:(nullable const vector_float2 *)destPositions NS_REFINED_FOR_SWIFT;
+@property(nonatomic, readonly) NSInteger numberOfColumns;
+@property(nonatomic, readonly) NSInteger numberOfRows;
+@property(nonatomic, readonly) NSInteger vertexCount;
+- (vector_float2)sourcePositionAtIndex:(NSInteger)index NS_SWIFT_NAME(sourcePosition(at:));
+- (vector_float2)destPositionAtIndex:(NSInteger)index NS_SWIFT_NAME(destPosition(at:));
+- (instancetype)gridByReplacingSourcePositions:(const vector_float2 *)sourcePositions NS_REFINED_FOR_SWIFT;
+- (instancetype)gridByReplacingDestPositions:(const vector_float2 *)destPositions NS_REFINED_FOR_SWIFT;
+@end
+
+// Turns what is below it in space. Seen without perspective.
+@interface SKTransformNode : SKNode
+@property(nonatomic) CGFloat xRotation;
+@property(nonatomic) CGFloat yRotation;
+- (vector_float3)eulerAngles;
+- (simd_quatf)quaternion;
+- (matrix_float3x3)rotationMatrix;
+- (void)setEulerAngles:(vector_float3)euler;
+- (void)setQuaternion:(simd_quatf)quaternion;
+- (void)setRotationMatrix:(matrix_float3x3)rotationMatrix;
+@end
+
+@interface SK3DNode : SKNode
++ (instancetype)nodeWithViewportSize:(CGSize)viewportSize;
+- (instancetype)initWithViewportSize:(CGSize)viewportSize NS_SWIFT_NAME(init(viewportSize:));
+@property(nonatomic) CGSize viewportSize;
+@property(nonatomic, strong, nullable) SCNScene *scnScene;
+@property(nonatomic) NSTimeInterval sceneTime;
+@property(nonatomic, getter=isPlaying) BOOL playing;
+@property(nonatomic) BOOL loops;
+@property(nonatomic, strong, nullable) SCNNode *pointOfView;
+@property(nonatomic) BOOL autoenablesDefaultLighting;
+- (NSArray<SCNHitTestResult *> *)hitTest:(CGPoint)point options:(nullable NSDictionary<NSString *, id> *)options NS_SWIFT_NAME(hitTest(_:options:));
+- (vector_float3)projectPoint:(vector_float3)point NS_SWIFT_NAME(projectPoint(_:));
+- (vector_float3)unprojectPoint:(vector_float3)point NS_SWIFT_NAME(unprojectPoint(_:));
+@end
+
+// A scene without a view, for apps that draw with Metal themselves.
+@interface SKRenderer : NSObject
++ (SKRenderer *)rendererWithDevice:(id<MTLDevice>)device NS_SWIFT_NAME(init(device:));
+- (void)renderWithViewport:(CGRect)viewport commandBuffer:(id<MTLCommandBuffer>)commandBuffer renderPassDescriptor:(MTLRenderPassDescriptor *)renderPassDescriptor NS_SWIFT_NAME(render(withViewport:commandBuffer:renderPassDescriptor:));
+- (void)renderWithViewport:(CGRect)viewport renderCommandEncoder:(id<MTLRenderCommandEncoder>)renderCommandEncoder renderPassDescriptor:(MTLRenderPassDescriptor *)renderPassDescriptor commandQueue:(id<MTLCommandQueue>)commandQueue NS_SWIFT_NAME(render(withViewport:renderCommandEncoder:renderPassDescriptor:commandQueue:));
+- (void)updateAtTime:(NSTimeInterval)currentTime NS_SWIFT_NAME(update(atTime:));
+@property(nonatomic, nullable) SKScene *scene;
+@property(nonatomic) BOOL ignoresSiblingOrder;
+@property(nonatomic) BOOL shouldCullNonVisibleNodes;
+@property(nonatomic) BOOL showsDrawCount;
+@property(nonatomic) BOOL showsNodeCount;
+@property(nonatomic) BOOL showsQuadCount;
+@property(nonatomic) BOOL showsPhysics;
+@property(nonatomic) BOOL showsFields;
+@end
+
+@interface SKEffectNode : SKNode <SKWarpable>
 @property(nonatomic, strong, nullable) CIFilter *filter;
 @property(nonatomic) BOOL shouldEnableEffects;
 @property(nonatomic) BOOL shouldCenterFilter;
@@ -188,7 +253,7 @@ typedef vector_float3 (^SKFieldForceEvaluator)(vector_float3 position, vector_fl
 - (void)didLoadReferenceNode:(nullable SKNode *)node NS_SWIFT_NAME(didLoad(_:));
 @end
 
-@interface SKSpriteNode : SKNode
+@interface SKSpriteNode : SKNode <SKWarpable>
 - (instancetype)initWithImageNamed:(NSString *)name NS_SWIFT_NAME(init(imageNamed:));
 + (instancetype)spriteNodeWithTexture:(nullable SKTexture *)texture normalMap:(nullable SKTexture *)normalMap NS_SWIFT_NAME(init(texture:normalMap:));
 + (instancetype)spriteNodeWithImageNamed:(NSString *)name normalMapped:(BOOL)generateNormalMap NS_SWIFT_NAME(init(imageNamed:normalMapped:));
@@ -538,6 +603,9 @@ typedef vector_float3 (^SKFieldForceEvaluator)(vector_float3 position, vector_fl
 + (SKAction *)setTexture:(SKTexture *)texture resize:(BOOL)resize NS_SWIFT_NAME(setTexture(_:resize:));
 + (SKAction *)animateWithTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec NS_SWIFT_NAME(animate(with:timePerFrame:));
 + (SKAction *)animateWithTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec resize:(BOOL)resize restore:(BOOL)restore NS_SWIFT_NAME(animate(with:timePerFrame:resize:restore:));
++ (nullable SKAction *)warpTo:(SKWarpGeometry *)warp duration:(NSTimeInterval)duration NS_SWIFT_NAME(warp(to:duration:));
++ (nullable SKAction *)animateWithWarps:(NSArray<SKWarpGeometry *> *)warps times:(NSArray<NSNumber *> *)times NS_SWIFT_NAME(animate(withWarps:times:));
++ (nullable SKAction *)animateWithWarps:(NSArray<SKWarpGeometry *> *)warps times:(NSArray<NSNumber *> *)times restore:(BOOL)restore NS_SWIFT_NAME(animate(withWarps:times:restore:));
 + (SKAction *)setNormalTexture:(SKTexture *)texture NS_SWIFT_NAME(setNormalTexture(_:));
 + (SKAction *)setNormalTexture:(SKTexture *)texture resize:(BOOL)resize NS_SWIFT_NAME(setNormalTexture(_:resize:));
 + (SKAction *)animateWithNormalTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec NS_SWIFT_NAME(animate(withNormalTextures:timePerFrame:));
@@ -880,6 +948,34 @@ typedef vector_float3 (^SKFieldForceEvaluator)(vector_float3 position, vector_fl
 + (instancetype)uniformWithName:(NSString *)name vectorFloat2:(vector_float2)value;
 + (instancetype)uniformWithName:(NSString *)name vectorFloat3:(vector_float3)value;
 + (instancetype)uniformWithName:(NSString *)name vectorFloat4:(vector_float4)value;
+- (instancetype)initWithName:(NSString *)name matrixFloat2x2:(matrix_float2x2)value NS_SWIFT_NAME(init(name:matrixFloat2x2:));
++ (instancetype)uniformWithName:(NSString *)name matrixFloat2x2:(matrix_float2x2)value;
+@property(nonatomic) matrix_float2x2 matrixFloat2x2Value;
+- (instancetype)initWithName:(NSString *)name matrixFloat3x3:(matrix_float3x3)value NS_SWIFT_NAME(init(name:matrixFloat3x3:));
++ (instancetype)uniformWithName:(NSString *)name matrixFloat3x3:(matrix_float3x3)value;
+@property(nonatomic) matrix_float3x3 matrixFloat3x3Value;
+- (instancetype)initWithName:(NSString *)name matrixFloat4x4:(matrix_float4x4)value NS_SWIFT_NAME(init(name:matrixFloat4x4:));
++ (instancetype)uniformWithName:(NSString *)name matrixFloat4x4:(matrix_float4x4)value;
+@property(nonatomic) matrix_float4x4 matrixFloat4x4Value;
+// As those above, in the types of GLKit.
+- (instancetype)initWithName:(NSString *)name floatVector2:(GLKVector2)value NS_SWIFT_NAME(init(name:floatVector2:));
++ (instancetype)uniformWithName:(NSString *)name floatVector2:(GLKVector2)value;
+@property(nonatomic) GLKVector2 floatVector2Value;
+- (instancetype)initWithName:(NSString *)name floatVector3:(GLKVector3)value NS_SWIFT_NAME(init(name:floatVector3:));
++ (instancetype)uniformWithName:(NSString *)name floatVector3:(GLKVector3)value;
+@property(nonatomic) GLKVector3 floatVector3Value;
+- (instancetype)initWithName:(NSString *)name floatVector4:(GLKVector4)value NS_SWIFT_NAME(init(name:floatVector4:));
++ (instancetype)uniformWithName:(NSString *)name floatVector4:(GLKVector4)value;
+@property(nonatomic) GLKVector4 floatVector4Value;
+- (instancetype)initWithName:(NSString *)name floatMatrix2:(GLKMatrix2)value NS_SWIFT_NAME(init(name:floatMatrix2:));
++ (instancetype)uniformWithName:(NSString *)name floatMatrix2:(GLKMatrix2)value;
+@property(nonatomic) GLKMatrix2 floatMatrix2Value;
+- (instancetype)initWithName:(NSString *)name floatMatrix3:(GLKMatrix3)value NS_SWIFT_NAME(init(name:floatMatrix3:));
++ (instancetype)uniformWithName:(NSString *)name floatMatrix3:(GLKMatrix3)value;
+@property(nonatomic) GLKMatrix3 floatMatrix3Value;
+- (instancetype)initWithName:(NSString *)name floatMatrix4:(GLKMatrix4)value NS_SWIFT_NAME(init(name:floatMatrix4:));
++ (instancetype)uniformWithName:(NSString *)name floatMatrix4:(GLKMatrix4)value;
+@property(nonatomic) GLKMatrix4 floatMatrix4Value;
 @end
 
 // For GameplayKit

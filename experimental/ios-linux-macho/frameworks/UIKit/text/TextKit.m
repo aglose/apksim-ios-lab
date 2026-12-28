@@ -360,6 +360,7 @@ ApxTextSpans apx_container_spans(NSTextContainer *c, CGFloat room, CGFloat top) 
   l.plainLinks = __apxLinkAttributes != nil;
   l.defaultFont = __apxEmptyFont;
   l.secure = __apxSecure;
+  l.listMarkers = c._apxOwner && !NSTextList.includesTextListMarkers;
   l.showsInvisibles = _showsInvisibleCharacters;
   l.hyphenationFactor = _usesDefaultHyphenation ? 1 : _hyphenationFactor;
   l.spacing = [self _apxSpacingFrom:start in:c];
@@ -630,10 +631,14 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
 - (NSRange)glyphRangeForBoundingRect:(CGRect)bounds inTextContainer:(NSTextContainer *)container {
   ApxTextSlot *slot = [self _apxSlotOf:container];
   NSRange all = NSMakeRange(NSNotFound, 0);
+  CGFloat rowTop = NAN;
   for (ApxTextLine *line in slot.layout.lines) {
     if (line.rowTop >= CGRectGetMaxY(bounds)) break;
-    if (CGRectGetMaxY(line.rect) <= CGRectGetMinY(bounds)) continue;
-    if (CGRectGetMinY(line.rect) >= CGRectGetMaxY(bounds)) continue;  // the next cell of a table begins above
+    // The lines that show, and the first one of each table's row that does: the row's colours and borders are drawn with it.
+    BOOL shows = CGRectGetMaxY(line.rect) > CGRectGetMinY(bounds) && CGRectGetMinY(line.rect) < CGRectGetMaxY(bounds);
+    BOOL begins = line.rowTop != rowTop && line.rowBottom > CGRectGetMinY(bounds);
+    rowTop = line.rowTop;
+    if (!shows && !begins) continue;
     all = all.location == NSNotFound ? line.range : NSUnionRange(all, line.range);
   }
   if (all.location == NSNotFound) return NSMakeRange(slot ? NSMaxRange(slot.range) : 0, 0);

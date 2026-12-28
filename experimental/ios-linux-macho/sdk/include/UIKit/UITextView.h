@@ -17,9 +17,11 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
   UIDataDetectorTypeAll = NSUIntegerMax,
 };
 @class UITextView, NSTextAttachment, UIMenu, UIMenuElement;
+@class UIInputSuggestion;
 NS_SWIFT_UI_ACTOR
 @protocol UITextViewDelegate <NSObject, UIScrollViewDelegate>
 @optional
+- (void)textView:(UITextView *)textView insertInputSuggestion:(UIInputSuggestion *)inputSuggestion;
 - (BOOL)textViewShouldBeginEditing:(UITextView *)textView;
 - (BOOL)textViewShouldEndEditing:(UITextView *)textView;
 - (void)textViewDidBeginEditing:(UITextView *)textView;

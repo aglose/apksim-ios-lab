@@ -157,7 +157,7 @@ static uint32_t codecOf(AVAssetTrack *t) {
   BOOL seen = [t.mediaType isEqual:AVMediaTypeVideo];
   uint32_t codec = codecOf(t);
   if (seen ? _videoComposition != nil : _audioMix != nil) return NO;
-  if ([t isKindOfClass:AVCompositionTrack.class]) {
+  if (t._apxComposed) {
     // Pieces that begin between two key pictures need pictures that nobody is to see, and those of a sound packets that lie over each other.
     NSArray<ApxPart *> *parts = [_asset _apxPartsOf:t];
     int real = 0;

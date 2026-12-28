@@ -60,6 +60,13 @@ NS_SWIFT_UI_ACTOR NS_REFINED_FOR_SWIFT
 @property (nonatomic, strong) UIFont *font;
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
 @end
+// A touch anywhere in the cell opens the menu.
+NS_SWIFT_UI_ACTOR NS_REFINED_FOR_SWIFT
+@interface UICellAccessoryPopUpMenu : UICellAccessory
+- (instancetype)initWithMenu:(UIMenu *)menu;
+@property (nonatomic, readonly, copy) UIMenu *menu;
+@property (nonatomic, copy, nullable) void (^selectedElementDidChangeHandler)(UIMenu *menu);
+@end
 typedef NS_ENUM(NSInteger, UICellAccessoryPlacement) { UICellAccessoryPlacementLeading, UICellAccessoryPlacementTrailing } NS_REFINED_FOR_SWIFT;
 typedef NSUInteger (^UICellAccessoryPosition)(NSArray<__kindof UICellAccessory *> *accessories);
 UIKIT_EXTERN UICellAccessoryPosition UICellAccessoryPositionBeforeAccessoryOfClass(Class accessoryClass);

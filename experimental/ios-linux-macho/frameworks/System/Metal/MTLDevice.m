@@ -1,6 +1,7 @@
 // The device and what lies in its memory: buffers, textures, heaps, samplers. The memory is this process's, and what a shader or an app writes
 // is seen by the other at once. DESIGN.md says when an app gets a device at all.
 #import "Metal_Private.h"
+#include <math.h>
 #include <float.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,10 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
 @implementation ApxDevice {
   _Atomic NSInteger _allocated;
 }
+// In MTLMore.m
+@dynamic counterSets, supportsRaytracing, supportsRaytracingFromRender, supportsPrimitiveMotionBlur, supportsDynamicLibraries, supportsRenderDynamicLibraries, supportsPlacementSparse,
+  sparseTileSizeInBytes, maximumConcurrentCompilationTaskCount;
+@synthesize shouldMaximizeConcurrentCompilation = _maximize;
 - (instancetype)init {
   if ((self = [super init])) apxg_parallel = side_by_side;
   return self;
@@ -68,7 +73,7 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
 - (BOOL)areBarycentricCoordsSupported { return NO; }
 - (BOOL)areProgrammableSamplePositionsSupported { return YES; }
 - (BOOL)areRasterOrderGroupsSupported { return NO; }
-- (BOOL)supportsBCTextureCompression { return NO; }
+- (BOOL)supportsBCTextureCompression { return YES; }
 - (BOOL)supportsQueryTextureLOD { return NO; }
 - (MTLReadWriteTextureTier)readWriteTextureSupport { return MTLReadWriteTextureTier2; }
 - (BOOL)supportsFunctionPointers { return NO; }
@@ -86,18 +91,8 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
   for (NSUInteger k = 0; k < count && (count == 1 || count == 2 || count == 4 || count == 8); k++) positions[k] = MTLSamplePositionMake(at[k][0], at[k][1]);
 }
 - (void)sampleTimestamps:(MTLTimestamp *)cpu gpuTimestamp:(MTLTimestamp *)gpu {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  *cpu = *gpu = (uint64_t)t.tv_sec * 1000000000 + (uint64_t)t.tv_nsec;
+  *cpu = *gpu = ApxNow();
 }
-// No counters: nil and NO are what a device answers that has none.
-- (NSArray<id<MTLCounterSet>> *)counterSets { return nil; }
-- (BOOL)supportsCounterSampling:(MTLCounterSamplingPoint)point { return NO; }
-- (id<MTLCounterSampleBuffer>)newCounterSampleBufferWithDescriptor:(MTLCounterSampleBufferDescriptor *)d error:(NSError **)error {
-  if (error) *error = ApxMetalError(MTLCounterErrorDomain, MTLCounterSampleBufferErrorInvalid, @"This device has no counters.");
-  return nil;
-}
-
 - (id<MTLCommandQueue>)newCommandQueue { return [[ApxCommandQueue alloc] initWithMax:64]; }
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)n { return [[ApxCommandQueue alloc] initWithMax:n]; }
 - (id<MTLCommandQueue>)newCommandQueueWithDescriptor:(MTLCommandQueueDescriptor *)d { return [[ApxCommandQueue alloc] initWithMax:d.maxCommandBufferCount]; }
@@ -210,7 +205,8 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
   NSString *fault = ApxTextureFault(d);
   const GxFormat *f = apxg_format((int)d.pixelFormat);
   if (!fault && (d.mipmapLevelCount != 1 || d.arrayLength != 1 || d.depth != 1 || (d.textureType != MTLTextureType2D && d.textureType != MTLTextureTypeTextureBuffer))) fault = @"a texture over a buffer has two dimensions and one level";
-  if (!fault && (row < d.width * f->bytes || offset + row * d.height > _length)) fault = @"a texture reaches beyond its buffer";
+  size_t all;
+  if (!fault && (row < d.width * f->bytes || !ApxSpan(row, row, d.height, 0, 1, &all) || !ApxInside(offset, all, _length))) fault = @"a texture reaches beyond its buffer";
   if (fault) ApxMetalMisuse(fault);
   ApxTexture *t = [[ApxTexture alloc] initWithDescriptor:d bytes:_bytes + offset row:row keeping:self];
   t->_start = offset;
@@ -265,7 +261,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   if (!memory) memory = _memory = calloc(1, size);
   if (!memory) return nil;
   for (int l = 0; l < _gx.levels; l++) _gx.level[l].data += (uintptr_t)memory;
-  if (isPVRTC(_gx.format) || isASTC(_gx.format)) {
+  if (_gx.format->block_w > 1) {
     MTLTextureDescriptor *plain = [d copy];
     plain.pixelFormat = [self _apxPlainFormat];
     _plainMemory = calloc(1, lay(&_plain, plain));
@@ -288,7 +284,9 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
 }
 - (void)dealloc { apxg_handle_free(_handle); free(_memory); free(_plainMemory); }
 - (MTLPixelFormat)_apxPlainFormat {
-  int n = _gx.format->number;
+  int n = _gx.format->number, plain = apxg_block_plain(n);
+  if (plain) return (MTLPixelFormat)plain;
+  if (n >= 222) return MTLPixelFormatRGBA16Float;
   return (isPVRTC(_gx.format) ? n & 1 : n <= 200) ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
 }
 - (void)_apxDecode:(MTLRegion)r level:(NSUInteger)l slice:(NSUInteger)slice {
@@ -302,8 +300,11 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
       apx_pvrtc_decode([self _apxAt:MTLOriginMake(0, 0, o.z) level:l slice:slice], (int)w, (int)h, f->block_w == 8, f->number < 164, apxg_texel(&_plain, level, 0, 0, (uint32_t)(_gx.type == GX_3D ? o.z : slice), 0), _plain.level[l].row);
     } else {
       int wide = (int)(MIN(w, r.origin.x + r.size.width) - x), high = (int)(MIN(h, r.origin.y + r.size.height) - y);
-      if (apx_astc_decode([self _apxAt:o level:l slice:slice], _gx.level[l].row, f->block_w, f->block_h, wide, high, f->number <= 200,
-                          apxg_texel(&_plain, level, (uint32_t)x, (uint32_t)y, (uint32_t)(_gx.type == GX_3D ? o.z : slice), 0), _plain.level[l].row)) apx_gap("Metal: ASTC textures in HDR");
+      const uint8_t *from = [self _apxAt:o level:l slice:slice];
+      uint8_t *to = apxg_texel(&_plain, level, (uint32_t)x, (uint32_t)y, (uint32_t)(_gx.type == GX_3D ? o.z : slice), 0);
+      if (!isASTC(f)) apxg_unblock(f, from, _gx.level[l].row, wide, high, to, _plain.level[l].row);
+      else if (f->number >= 222) apx_astc_decode_half(from, _gx.level[l].row, f->block_w, f->block_h, wide, high, to, _plain.level[l].row);
+      else apx_astc_decode(from, _gx.level[l].row, f->block_w, f->block_h, wide, high, f->number <= 200, to, _plain.level[l].row);  // HDR in a format without it is an error's colour
     }
   }
 }
@@ -345,7 +346,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   const GxFormat *f = apxg_format((int)number);
   BOOL part = _gx.format->depth && _gx.format->stencil && (number == MTLPixelFormatX32_Stencil8 || number == MTLPixelFormatX24_Stencil8);
   if (!f || (f->bytes != _gx.format->bytes && !part) || f->block_w != _gx.format->block_w) ApxMetalMisuse([NSString stringWithFormat:@"newTextureViewWithPixelFormat: format %lu does not go with %lu", number, self.pixelFormat]);
-  if (!levels.length || NSMaxRange(levels) > _gx.levels || !slices.length || NSMaxRange(slices) > _gx.slices) ApxMetalMisuse(@"newTextureViewWithPixelFormat: levels or slices that the texture does not have");
+  if (!levels.length || !ApxInside(levels.location, levels.length, _gx.levels) || !slices.length || !ApxInside(slices.location, slices.length, _gx.slices)) ApxMetalMisuse(@"newTextureViewWithPixelFormat: levels or slices that the texture does not have");
   MTLTextureDescriptor *d = [_shape copy];
   BOOL cube = type == MTLTextureTypeCube || type == MTLTextureTypeCubeArray;
   if (cube && slices.length % 6) ApxMetalMisuse(@"newTextureViewWithPixelFormat: a cube has six slices");
@@ -363,6 +364,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   if (_plain.format) {
     GxTexture plain = t->_gx;
     plain.format = apxg_format((int)[t _apxPlainFormat]);
+    if (plain.format->bytes != _plain.format->bytes || plain.format->kind != _plain.format->kind) ApxMetalMisuse(@"newTextureViewWithPixelFormat: a view of blocks that mean something else");
     for (NSUInteger l = 0; l < levels.length; l++) {
       plain.level[l] = _plain.level[l + levels.location];
       plain.level[l].data += plain.level[l].image * slices.location;
@@ -377,8 +379,13 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   t.label = self.label;
   return t;
 }
+- (id<MTLTexture>)newTextureViewWithDescriptor:(MTLTextureViewDescriptor *)d {
+  if (d.minLOD > 0) apx_gap("Metal: the minLOD of a texture view");
+  return [self newTextureViewWithPixelFormat:d.pixelFormat textureType:d.textureType levels:d.levelRange slices:d.sliceRange swizzle:d.swizzle];
+}
 - (void)_apxCheck:(MTLRegion)r level:(NSUInteger)level slice:(NSUInteger)slice {
-  if (level >= _gx.levels || slice >= _gx.slices || r.origin.x + r.size.width > apxg_mip(_gx.width, (unsigned)level) || r.origin.y + r.size.height > apxg_mip(_gx.height, (unsigned)level) || r.origin.z + r.size.depth > apxg_mip(_gx.depth, (unsigned)level))
+  if (level >= _gx.levels || slice >= _gx.slices || !ApxInside(r.origin.x, r.size.width, apxg_mip(_gx.width, (unsigned)level)) || !ApxInside(r.origin.y, r.size.height, apxg_mip(_gx.height, (unsigned)level)) ||
+      !ApxInside(r.origin.z, r.size.depth, apxg_mip(_gx.depth, (unsigned)level)))
     ApxMetalMisuse([NSString stringWithFormat:@"a region of a texture lies outside of it (%lu x %lu at %lu, %lu, level %lu, slice %lu)", r.size.width, r.size.height, r.origin.x, r.origin.y, level, slice]);
 }
 - (uint8_t *)_apxAt:(MTLOrigin)o level:(NSUInteger)l slice:(NSUInteger)slice {
@@ -422,7 +429,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   static const uint8_t modes[] = {0, 1, 2, 3, 4, 5};  // MTLSamplerAddressMode has the order of gpu_sample.c
 #define MODE(m) ((m) < 6 ? modes[m] : 0)
   _gx = (GxSampler){.min = d.minFilter, .mag = d.magFilter, .mip = d.mipFilter, .wrap = {MODE(d.sAddressMode), MODE(d.tAddressMode), MODE(d.rAddressMode)}, .border = d.borderColor, .compare = d.compareFunction,
-                    .pixels = !d.normalizedCoordinates, .lod_min = d.lodMinClamp, .lod_max = d.lodMaxClamp};
+                    .pixels = !d.normalizedCoordinates, .lod_bias = fminf(fmaxf(d.lodBias, -16), 15.999f), .lod_min = d.lodMinClamp, .lod_max = d.lodMaxClamp};
   _label = [d.label copy];
   _handle = apxg_handle(&_gx);
   return self;

@@ -39,6 +39,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libssl-dev clang-18
       - run: python3 experimental/ios-linux-macho/tests/loader.py 20000
       - run: python3 experimental/ios-linux-macho/tests/resources.py 5000
+      - run: python3 experimental/ios-linux-macho/tests/stage.py
       - run: python3 experimental/ios-linux-macho/tests/websocket.py
       - run: python3 experimental/ios-linux-macho/tests/bonjour.py
       - run: python3 experimental/ios-linux-macho/tests/barcodes.py
@@ -176,7 +177,7 @@ jobs:
           docker buildx build --output type=local,dest=plugins --target plugin-video --build-arg VIDEO_DECODERS=h264,hevc,vp9
           -f experimental/ios-linux-macho/Dockerfile . &&
           docker run -v "$PWD/plugins:/opt/apksim-ios-linux/plugins:ro" -e APKSIM_IOS_PLUGINS=video -e APKSIM_TEST_VIDEO=1 apksim-ios-linux:test
-          python3 tests/run.py CheckVideo
+          python3 tests/run.py CheckVideo CheckSceneKit CheckLeftovers CheckMediaMore CheckWriter CheckCompose CheckPlayback CheckMovies
       - uses: actions/download-artifact@v4
         with:
           name: ios-linux-plugin-web

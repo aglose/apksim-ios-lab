@@ -103,6 +103,9 @@ void check_contacts(void) {
   CHECK(![store executeSaveRequest:save error:&error]);
   INT(error.code, CNErrorCodeRecordDoesNotExist);
 
+  CNSaveRequest *nothing = nil;
+  CHECK([store executeSaveRequest:nothing error:NULL]);
+
   // One that was fetched in part, taken away and added again is whole, with only that part.
   part = [[store unifiedContactWithIdentifier:ada.identifier keysToFetch:@[ CNContactGivenNameKey ] error:&error] mutableCopy];
   save = [CNSaveRequest new];
@@ -475,6 +478,34 @@ static NSString *found(NSString *text) {
   WAIT(result);
   return result;
 }
+static NSString *typed(NSString *text, NSInteger most) {
+  CSUserQueryContext *c = CSUserQueryContext.userQueryContext;
+  c.fetchAttributes = @[ @"title" ];
+  c.enableRankedResults = YES, c.maxResultCount = most;
+  CSUserQuery *q = [[CSUserQuery alloc] initWithUserQueryString:text userQueryContext:c];
+  NSMutableArray *all = [NSMutableArray array];
+  __block NSString *result;
+  q.foundItemsHandler = ^(NSArray<CSSearchableItem *> *items) { for (CSSearchableItem *i in items) [all addObject:i.attributeSet.title ?: @"-"]; };
+  q.foundSuggestionsHandler = ^(NSArray<CSSuggestion *> *some) { for (CSSuggestion *s in some) [all addObject:[@"+" stringByAppendingString:s.localizedAttributedSuggestion.string]]; };
+  q.completionHandler = ^(NSError *e) { result = [all componentsJoinedByString:@"|"]; };
+  [q start];
+  WAIT(result);
+  return result;
+}
+@protocol Greets
+- (NSString *)uppercaseString;
+- (id)self;
+@end
+static void check_checker(void) {
+  NSString *text = @"hello";
+  id c = [[NSProtocolChecker alloc] initWithTarget:text protocol:@protocol(Greets)];
+  SAME([c uppercaseString], @"HELLO");
+  CHECK([c respondsToSelector:@selector(uppercaseString)] && ![c respondsToSelector:@selector(lowercaseString)]);
+  BOOL refused = NO;
+  @try { [c lowercaseString]; } @catch (NSException *e) { refused = [e.name isEqual:NSInvalidArgumentException]; }
+  CHECK(refused);
+  SAME(([[CSLocalizedString alloc] initWithLocalizedStrings:@{@"en" : @"Song", @"fr" : @"Chanson"}].localizedString), @"Song");
+}
 void check_search(void) {
   CSSearchableIndex *index = CSSearchableIndex.defaultSearchableIndex;
   if (again()) {
@@ -532,6 +563,11 @@ void check_search(void) {
   [own endIndexBatchWithClientState:[NSData dataWithBytes:"7" length:1] completionHandler:^(NSError *e) { done += e ? 100 : 1; }];
   WAIT(done == 2);
   SAME(found(@"title == \"Paris\""), @"Paris|Paris");
+  check_checker();
+  SAME(typed(@"par", 1), @"Paris|+paris");
+  SAME(typed(@"love PAR", 9), @"I love Paris|+love paris");
+  SAME(typed(@"nothing like it", 9), @"");
+  SAME(typed(@"", 9), @"");
   __block NSData *state;
   [own fetchLastClientStateWithCompletionHandler:^(NSData *d, NSError *e) { state = d; }];
   WAIT(state);

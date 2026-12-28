@@ -22,7 +22,7 @@ typedef NS_ENUM(NSInteger, WKErrorCode) {
   WKErrorNavigationAppBoundDomain,
   WKErrorJavaScriptAppBoundDomain,
 };
-@class WKWebView, WKUserContentController, WKHTTPCookieStore, WKSecurityOrigin, WKDownload;
+@class WKWebExtensionController, WKWebView, WKUserContentController, WKHTTPCookieStore, WKSecurityOrigin, WKDownload;
 NS_SWIFT_UI_ACTOR
 @interface WKPreferences : NSObject
 @property (nonatomic, getter=isFraudulentWebsiteWarningEnabled) BOOL fraudulentWebsiteWarningEnabled;
@@ -218,6 +218,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) WKAudiovisualMediaTypes mediaTypesRequiringUserActionForPlayback;
 @property (nonatomic) WKDataDetectorTypes dataDetectorTypes;
 @property (nonatomic) BOOL limitsNavigationsToAppBoundDomains;
+@property (nonatomic, strong, nullable) WKWebExtensionController *webExtensionController;
 @property (nonatomic) BOOL upgradeKnownHostsToHTTPS;
 - (void)setURLSchemeHandler:(nullable id<WKURLSchemeHandler>)urlSchemeHandler forURLScheme:(NSString *)urlScheme;
 - (nullable id<WKURLSchemeHandler>)urlSchemeHandlerForURLScheme:(NSString *)urlScheme;
@@ -329,6 +330,10 @@ NS_SWIFT_UI_ACTOR
 @property (nullable, nonatomic, readonly) NSNumber *menuBarVisibility, *statusBarVisibility, *toolbarsVisibility, *allowsResizing, *x, *y, *width, *height;
 @end
 NS_SWIFT_UI_ACTOR
+@interface WKContextMenuElementInfo : NSObject
+@property (nonatomic, readonly, nullable) NSURL *linkURL;
+@end
+NS_SWIFT_UI_ACTOR
 @protocol WKUIDelegate <NSObject>
 @optional
 - (nullable WKWebView *)webView:(WKWebView *)webView
@@ -336,6 +341,9 @@ NS_SWIFT_UI_ACTOR
                forNavigationAction:(WKNavigationAction *)navigationAction
                     windowFeatures:(WKWindowFeatures *)windowFeatures;
 - (void)webViewDidClose:(WKWebView *)webView;
+- (void)webView:(WKWebView *)webView contextMenuConfigurationForElement:(WKContextMenuElementInfo *)elementInfo completionHandler:(void (^)(UIContextMenuConfiguration *_Nullable configuration))completionHandler;
+- (void)webView:(WKWebView *)webView contextMenuWillPresentForElement:(WKContextMenuElementInfo *)elementInfo;
+- (void)webView:(WKWebView *)webView contextMenuDidEndForElement:(WKContextMenuElementInfo *)elementInfo;
 - (void)webView:(WKWebView *)webView
     runJavaScriptAlertPanelWithMessage:(NSString *)message
                       initiatedByFrame:(WKFrameInfo *)frame
@@ -445,4 +453,5 @@ NS_SWIFT_UI_ACTOR
 + (BOOL)handlesURLScheme:(NSString *)urlScheme;
 @end
 NS_ASSUME_NONNULL_END
+#import <WebKit/WKWebExtension.h>
 #endif

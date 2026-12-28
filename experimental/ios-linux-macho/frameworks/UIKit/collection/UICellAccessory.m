@@ -190,6 +190,54 @@ static UIImageView *mark(UIView *old, ApxGlyph glyph, double size, CGSize box, U
 }
 @end
 
+// Two chevrons; a touch anywhere in the cell is theirs.
+@interface ApxPopUpMark : UIControl {
+ @public
+  UICellAccessoryPopUpMenu *_accessory;
+}
+@end
+@implementation ApxPopUpMark
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame]))
+    for (int i = 0; i < 2; i++) {
+      UIImageView *v = [[UIImageView alloc] initWithFrame:CGRectMake(0, i ? 11 : 3, 14, 8)];
+      v.contentMode = UIViewContentModeCenter;
+      v.image = apx_glyph(i ? ApxGlyphChevronDown : ApxGlyphChevronUp, 9);
+      [self addSubview:v];
+    }
+  return self;
+}
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event { return [self.superview pointInside:[self convertPoint:p toView:self.superview] withEvent:event]; }
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+  UICellAccessoryPopUpMenu *a = _accessory;
+  UIMenu *menu = a.menu;
+  apx_show_menu(menu, self, ^(UIAction *action) {
+    if ([menu.children indexOfObjectIdenticalTo:action] != NSNotFound)
+      for (UIMenuElement *e in menu.children) if ([e isKindOfClass:UIAction.class]) ((UIAction *)e).state = e == action ? UIMenuElementStateOn : UIMenuElementStateOff;
+    if (a.selectedElementDidChangeHandler) a.selectedElementDidChangeHandler(menu);
+  });
+  return NO;
+}
+@end
+@implementation UICellAccessoryPopUpMenu
+- (instancetype)initWithMenu:(UIMenu *)menu {
+  if ((self = [super init])) _menu = menu;
+  return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  UICellAccessoryPopUpMenu *a = [super copyWithZone:zone];
+  a->_menu = _menu, a->_selectedElementDidChangeHandler = _selectedElementDidChangeHandler;
+  return a;
+}
+- (UIView *)_apxView:(UIView *)old state:(UICellConfigurationState *)state cell:(UICollectionViewListCell *)cell {
+  ApxPopUpMark *m = (ApxPopUpMark *)old ?: [[ApxPopUpMark alloc] initWithFrame:CGRectMake(0, 0, 14, 22)];
+  m->_accessory = self;
+  m.tintColor = self.tintColor ?: UIColor.tertiaryLabelColor;
+  m.isAccessibilityElement = YES, m.accessibilityLabel = _menu.title, m.accessibilityTraits = UIAccessibilityTraitButton;
+  return m;
+}
+@end
+
 UICellAccessoryPosition UICellAccessoryPositionBeforeAccessoryOfClass(Class of) {
   return ^NSUInteger(NSArray<UICellAccessory *> *all) {
     for (NSUInteger i = 0; i < all.count; i++)

@@ -5,6 +5,9 @@
   __weak SKView *_view;
   SKPhysicsWorld *_physicsWorld;
   AVAudioEngine *_audioEngine;
+  AVAudioEnvironmentNode *_room;
+  NSHashTable<SKAudioNode *> *_sounds;
+  double _clock;
 }
 @synthesize view = _view, physicsWorld = _physicsWorld;
 + (NSArray *)_apxKeys { return [@[@"size", @"scaleMode", @"anchorPoint", @"backgroundColor"] arrayByAddingObjectsFromArray:[super _apxKeys]]; }
@@ -39,6 +42,14 @@
 - (UIResponder *)nextResponder { return _view.nextResponder; }  // the view hands the touches to the scene
 - (void)_apxView:(SKView *)view { _view = view; }
 - (AVAudioEngine *)audioEngine { return _audioEngine ?: (_audioEngine = [AVAudioEngine new]); }
+- (AVAudioEnvironmentNode *)_apxRoom {
+  if (_room) return _room;
+  _room = [AVAudioEnvironmentNode new], _room.reverbParameters.enable = YES;
+  [self.audioEngine attachNode:_room];
+  [_audioEngine connect:_room to:_audioEngine.mainMixerNode format:nil];
+  return _room;
+}
+- (NSHashTable *)_apxSounds { return _sounds ?: (_sounds = [NSHashTable weakObjectsHashTable]); }
 - (void)setBackgroundColor:(UIColor *)c { _backgroundColor = c, CHANGED(); }
 - (void)setAnchorPoint:(CGPoint)p { _anchorPoint = p, CHANGED(); }
 - (void)setScaleMode:(SKSceneScaleMode)m {
@@ -101,8 +112,10 @@ static void limit(SKNode *n) {
 #define TELL(method, delegated) \
   if ([d respondsToSelector:@selector(delegated:)]) [d delegated:self]; \
   else [self method]
+- (double)_apxClock { return _clock; }
 - (void)_apxStep:(double)dt at:(double)now {
   if (self.paused) return;
+  _clock += dt;
   id<SKSceneDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(update:forScene:)]) [d update:now forScene:self];
   else [self update:now];
@@ -113,6 +126,7 @@ static void limit(SKNode *n) {
   limit(self);
   TELL(didApplyConstraints, didApplyConstraintsForScene);
   [self _apxFrame:dt];
+  if (_sounds.count) for (SKAudioNode *n in _sounds.allObjects) if (n.scene != self) [_sounds removeObject:n], [n _apxLeave:_audioEngine];
   TELL(didFinishUpdate, didFinishUpdateForScene);
 }
 @end

@@ -108,6 +108,15 @@ void passes(void) {
   SAME([told[1][PKPassLibraryReplacementPassesUserInfoKey] firstObject], b);
   SAME([told[2][PKPassLibraryRemovedPassInfosUserInfoKey] firstObject][PKPassLibrarySerialNumberUserInfoKey], @"1");
   [NSNotificationCenter.defaultCenter removeObserver:observer];
+  // Many at once, for an app that may add them without a question
+  __block NSInteger may = -1, added = -1;
+  [library requestAuthorizationForCapability:PKPassLibraryCapabilityBackgroundAddPasses completion:^(PKPassLibraryAuthorizationStatus status) { may = status; }];
+  CHECK(waits(^{ return (BOOL)(may == PKPassLibraryAuthorizationStatusAuthorized); }));
+  NSData *many = zip(@{@"one.pkpass": passData(@"1", @"B7", NO), @"two.pkpass": passData(@"2", @"C9", NO), @"three.pkpass": passData(@"3", @"-", YES), @"read me": [NSData data]});
+  [library addPassesFromArchiveWithData:many completionHandler:^(PKPassLibraryAddPassesStatus status) { added = status; }];
+  CHECK(waits(^{ return (BOOL)(added == PKPassLibraryDidAddPasses); }) && library.passes.count == 2);  // the damaged one is left out
+  for (PKPass *p in library.passes) [library removePass:p];
+  CHECK(!library.passes.count);
 
   NSError *street = [PKPaymentRequest paymentShippingAddressInvalidErrorWithKey:CNPostalAddressStreetKey localizedDescription:@"No street"];
   SAME(street.localizedDescription, @"No street");

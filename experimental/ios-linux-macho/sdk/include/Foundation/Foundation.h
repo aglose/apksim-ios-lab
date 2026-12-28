@@ -105,6 +105,7 @@
 #include <Foundation/NSProgress.h>
 #include <Foundation/NSPropertyList.h>
 #include <Foundation/NSProxy.h>
+#include <Foundation/NSProtocolChecker.h>
 #include <Foundation/NSRange.h>
 #include <Foundation/NSRegularExpression.h>
 #include <Foundation/NSRelativeDateTimeFormatter.h>

@@ -8,6 +8,10 @@ enum { MOST_CUES = 50000, MOST_BYTES = 16 << 20, MOST_ONE = 1 << 16, MOST_SAMPLE
 @implementation ApxCue
 @end
 
+static void skip(ApxCue *c, NSString *what) {
+  if (c->_skipped.count < 16 && ![c->_skipped containsObject:what]) c->_skipped = [c->_skipped ?: @[] arrayByAddingObject:what];
+}
+
 // ---- WebVTT ----
 static double timeOf(NSString *s) {  // "hh:mm:ss.ttt", the hours may be left out; NAN: it is none
   NSArray<NSString *> *parts = [s componentsSeparatedByString:@":"];
@@ -61,8 +65,11 @@ static void mark(ApxCue *c, NSString *text) {  // takes the marks out of a cue's
         while (open.count > k) close(open.lastObject), [open removeLastObject];
         break;
       }
+    } else if (inside.length && [NSCharacterSet.decimalDigitCharacterSet characterIsMember:[inside characterAtIndex:0]]) {
+      skip(c, @"timestamp");
     } else if (inside.length && ![NSCharacterSet.decimalDigitCharacterSet characterIsMember:[inside characterAtIndex:0]] && open.count < MOST_MARKS) {
       NSArray *classes = [[inside componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet].firstObject componentsSeparatedByString:@"."];
+      if (![@[ @"b", @"i", @"u", @"c" ] containsObject:classes[0]]) skip(c, classes[0]);
       id colour = NSNull.null;
       for (NSUInteger k = 1; k < classes.count; k++) colour = colours()[classes[k]] ?: colour;
       [open addObject:@[ classes[0], @(out.length), colour ]];
@@ -81,6 +88,7 @@ static void mark(ApxCue *c, NSString *text) {  // takes the marks out of a cue's
 static void settings(ApxCue *c, NSString *text) {
   c->_line = c->_lines = NAN;
   c->_align = NSTextAlignmentCenter;
+  c->_how = text;
   for (NSString *one in [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]) {
     NSRange colon = [one rangeOfString:@":"];
     if (!colon.length) continue;
@@ -88,10 +96,20 @@ static void settings(ApxCue *c, NSString *text) {
     if ([name isEqual:@"line"]) {
       if ([value hasSuffix:@"%"]) c->_line = MAX(0, MIN(1, value.doubleValue / 100));
       else if (value.length) c->_lines = MAX(-100, MIN(100, value.intValue));
+      c->_above = [one hasSuffix:@",end"];
+      if (!isnan(c->_lines)) skip(c, @"line");
     } else if ([name isEqual:@"align"]) {
       c->_align = [@[ @"left", @"start" ] containsObject:value] ? NSTextAlignmentLeft : [@[ @"right", @"end" ] containsObject:value] ? NSTextAlignmentRight : NSTextAlignmentCenter;
+    } else if ([name isEqual:@"region"]) {
+      skip(c, name);
     }
   }
+}
+ApxCue *ApxCueWith(NSString *marked, NSString *how) {
+  ApxCue *c = [ApxCue new];
+  settings(c, how);
+  mark(c, marked);
+  return c;
 }
 NSArray<ApxCue *> *ApxCuesOfVTT(NSString *text, double *local, double *clock) {
   if ([text hasPrefix:@"\ufeff"]) text = [text substringFromIndex:1];
@@ -130,16 +148,43 @@ NSArray<ApxCue *> *ApxCuesOfVTT(NSString *text, double *local, double *clock) {
 
 // ---- What a file's samples say ----
 static uint32_t four(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-static NSArray<ApxCue *> *cuesOfSample(uint32_t codec, NSData *d) {
+static void styled(ApxCue *c, const uint8_t *p, size_t n) {  // 'styl': from which character to which, a font, bold, italic and underlined, its size, a colour
+  NSUInteger length = c->_text.length, count = n >= 2 ? (NSUInteger)p[0] << 8 | p[1] : 0, at = 0;
+  uint32_t character = 0;
+  NSMutableArray *all = [NSMutableArray array];
+  for (NSUInteger i = 0; i < count && 2 + (i + 1) * 12 <= n; i++) {
+    const uint8_t *s = p + 2 + i * 12;
+    uint32_t ends[2] = {(uint32_t)s[0] << 8 | s[1], (uint32_t)s[2] << 8 | s[3]};
+    if (ends[0] < character) break;  // they are in order
+    NSUInteger units[2];
+    for (int k = 0; k < 2; k++) {
+      for (; character < ends[k] && at < length; character++) at += at + 1 < length && ([c->_text characterAtIndex:at] & 0xfc00) == 0xd800 ? 2 : 1;
+      units[k] = at;
+    }
+    int flags = (s[6] & 1 ? APX_CUE_BOLD : 0) | (s[6] & 2 ? APX_CUE_ITALIC : 0) | (s[6] & 4 ? APX_CUE_UNDERLINE : 0);
+    BOOL white = s[8] == 255 && s[9] == 255 && s[10] == 255 && s[11] == 255;
+    if (units[1] <= units[0] || (!flags && white)) continue;
+    id colour = white ? NSNull.null : [UIColor colorWithRed:s[8] / 255.0 green:s[9] / 255.0 blue:s[10] / 255.0 alpha:s[11] / 255.0];
+    [all addObject:@[ [NSValue valueWithRange:NSMakeRange(units[0], units[1] - units[0])], @(flags), colour ]];
+  }
+  c->_styles = all;
+}
+NSArray<ApxCue *> *ApxCuesOfSample(uint32_t codec, NSData *d) {
   const uint8_t *p = d.bytes;
   size_t n = d.length;
-  if (codec == 'tx3g' || codec == 'text') {  // its length, the text, and boxes with styles, which are left out
+  if (codec == 'tx3g' || codec == 'text') {  // its length, the text, and boxes with styles, of which one is known
     size_t length = n >= 2 ? (size_t)p[0] << 8 | p[1] : 0;
     if (!length || length > n - 2) return @[];
     BOOL wide = length >= 2 && ((p[2] == 0xfe && p[3] == 0xff) || (p[2] == 0xff && p[3] == 0xfe));
-    ApxCue *c = [ApxCue new];
-    settings(c, @"");
+    ApxCue *c = ApxCueWith(@"", @"");
     c->_text = [[NSString alloc] initWithData:[d subdataWithRange:NSMakeRange(2, length)] encoding:wide ? NSUTF16StringEncoding : NSUTF8StringEncoding];
+    for (size_t at = 2 + length; at + 8 <= n && codec == 'tx3g';) {
+      size_t size = four(p + at);
+      if (size < 8 || size > n - at) break;
+      if (four(p + at + 4) == 'styl') styled(c, p + at + 8, size - 8);
+      else skip(c, ApxMediaCode(four(p + at + 4)));
+      at += size;
+    }
     return c->_text.length ? @[ c ] : @[];
   }
   NSMutableArray *all = [NSMutableArray array];
@@ -157,9 +202,7 @@ static NSArray<ApxCue *> *cuesOfSample(uint32_t codec, NSData *d) {
         if (kind == 'sttg') how = text ?: @"";
         in += own;
       }
-      ApxCue *c = [ApxCue new];
-      settings(c, how);
-      mark(c, said ?: @"");
+      ApxCue *c = ApxCueWith(said ?: @"", how);
       if (c->_text.length && all.count < 100) [all addObject:c];
     }
     at += size;
@@ -232,7 +275,7 @@ static NSArray<ApxCue *> *cuesOfSample(uint32_t codec, NSData *d) {
     NSData *d = [_file bytesOf:i];
     if (!d) break;
     double from = CMTimeGetSeconds([_file timeOf:i]);
-    for (ApxCue *c in cuesOfSample(_codec, d)) {
+    for (ApxCue *c in ApxCuesOfSample(_codec, d)) {
       c->_from = from;
       c->_until = from + s->length / (double)MAX(1, scale);
       [all addObject:c];
@@ -353,7 +396,7 @@ void ApxCuesDraw(NSArray<ApxCue *> *cues, CGRect film, CGRect part, double alpha
     double x = c->_align == NSTextAlignmentLeft ? room.origin.x + size / 2 : c->_align == NSTextAlignmentRight ? CGRectGetMaxX(room) - size / 2 - needs.width : CGRectGetMidX(room) - needs.width / 2;
     double y = bottom - needs.height, line = [UIFont systemFontOfSize:size].lineHeight;
     BOOL placed = !isnan(c->_line) || !isnan(c->_lines);
-    if (!isnan(c->_line)) y = film.origin.y + c->_line * film.size.height;
+    if (!isnan(c->_line)) y = film.origin.y + c->_line * film.size.height - (c->_above ? needs.height : 0);
     else if (!isnan(c->_lines)) y = c->_lines >= 0 ? room.origin.y + c->_lines * line : CGRectGetMaxY(room) + (c->_lines + 1) * line - needs.height;
     y = MAX(room.origin.y, MIN(y, CGRectGetMaxY(room) - needs.height));
     CGRect box = CGRectMake(round(x), round(y), needs.width, needs.height);

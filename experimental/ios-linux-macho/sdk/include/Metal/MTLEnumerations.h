@@ -420,4 +420,18 @@ typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
 typedef NS_ENUM(NSInteger, MTLShaderValidation) {
   MTLShaderValidationDefault = 0, MTLShaderValidationEnabled = 1, MTLShaderValidationDisabled = 2
 };
+FOUNDATION_EXPORT NSErrorDomain const MTLBinaryArchiveDomain;
+typedef NS_ERROR_ENUM(MTLBinaryArchiveDomain, MTLBinaryArchiveError) {
+  MTLBinaryArchiveErrorNone = 0, MTLBinaryArchiveErrorInvalidFile = 1, MTLBinaryArchiveErrorUnexpectedElement = 2,
+  MTLBinaryArchiveErrorCompilationFailure = 3, MTLBinaryArchiveErrorInternalError = 4
+};
+typedef NS_ENUM(NSInteger, MTLIOPriority) { MTLIOPriorityHigh = 0, MTLIOPriorityNormal = 1, MTLIOPriorityLow = 2 };
+typedef NS_ENUM(NSInteger, MTLIOCommandQueueType) { MTLIOCommandQueueTypeConcurrent = 0, MTLIOCommandQueueTypeSerial = 1 };
+typedef NS_ENUM(NSInteger, MTLIOStatus) { MTLIOStatusPending = 0, MTLIOStatusCancelled = 1, MTLIOStatusError = 2, MTLIOStatusComplete = 3 };
+typedef NS_ENUM(NSInteger, MTLIOCompressionMethod) {
+  MTLIOCompressionMethodZlib = 0, MTLIOCompressionMethodLZFSE = 1, MTLIOCompressionMethodLZ4 = 2, MTLIOCompressionMethodLZMA = 3,
+  MTLIOCompressionMethodLZBitmap = 4
+};
+FOUNDATION_EXPORT NSErrorDomain const MTLIOErrorDomain;
+typedef NS_ERROR_ENUM(MTLIOErrorDomain, MTLIOError) { MTLIOErrorURLInvalid = 1, MTLIOErrorInternal = 2 };
 #endif
