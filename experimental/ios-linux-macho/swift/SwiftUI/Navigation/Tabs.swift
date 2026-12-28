@@ -643,7 +643,7 @@ extension Tab where Value == Never, Content: View, Label: View {
 /// On a phone the tabs of a section stand in the bar like the others, and its header nowhere. On an iPad it is one button of the bar and a part of the
 /// sidebar. UNDOCUMENTED: without a header its tabs stand in the bar of an iPad too, as nothing could be on the button.
 public struct TabSection<Header, Content, Footer, SelectionValue> { let header: Header, content: Content }
-extension TabSection: TabContent where Header: View, Content: TabContent, Footer: View, SelectionValue: Hashable, SelectionValue == Content.TabValue {
+extension TabSection: TabContent where Header: View, Content: TabContent, Footer: View, SelectionValue == Content.TabValue {
   public typealias TabValue = SelectionValue
   public typealias Body = Never
   public var _identifiedView: some View { _ApxTabView(tab: self) }
@@ -654,12 +654,10 @@ extension TabSection: TabContent where Header: View, Content: TabContent, Footer
     out.append(_ApxTabItem_(item: _ApxTabItem(id: AnyHashable(at + ["section"]), view: AnyView(EmptyView()), label: AnyView(s.header), children: all.map(\.item))))
   }
 }
-extension TabSection where Header: View, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
-  nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content, @ViewBuilder header: () -> Header) { self.content = content(); self.header = header() }
-}
-extension TabSection where Header == Text, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
-  nonisolated public init(_ titleKey: LocalizedStringKey, @TabContentBuilder<SelectionValue> content: () -> Content) { self.content = content(); header = Text(titleKey) }
-  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, @TabContentBuilder<SelectionValue> content: () -> Content) { self.content = content(); header = Text(title) }
+extension TabSection where Content: TabContent, SelectionValue: Hashable {
+  nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content, @ViewBuilder header: () -> Header) where Header: View, Footer == EmptyView { self.content = content(); self.header = header() }
+  nonisolated public init(_ titleKey: LocalizedStringKey, @TabContentBuilder<SelectionValue> content: () -> Content) where Header == Text, Footer == EmptyView { self.content = content(); header = Text(titleKey) }
+  @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, @TabContentBuilder<SelectionValue> content: () -> Content) where Header == Text, Footer == EmptyView { self.content = content(); header = Text(title) }
 }
 
 public struct _TupleTabContent<TabValue: Hashable, C>: TabContent {

@@ -112,8 +112,8 @@ extension Group: TabContent where Content: TabContent {
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { Content._apxPartOfTabs(s.content, at, &out, n) }
   nonisolated public init<V: Hashable>(@TabContentBuilder<V> content: () -> Content) where V == Content.TabValue { self.init(_apx: content()) }
 }
-extension TabSection where Header == EmptyView, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
-  nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content) { self.content = content(); header = EmptyView() }
+extension TabSection where Content: TabContent, SelectionValue: Hashable {
+  nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content) where Header == EmptyView, Footer == EmptyView { self.content = content(); header = EmptyView() }
 }
 extension TabContent {
   /// What a view has as a modifier goes to one that lies over the tab's button. Of several tabs each gets its own.
