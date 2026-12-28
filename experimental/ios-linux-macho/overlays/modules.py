@@ -53,6 +53,7 @@ MODULES = {
     "TipKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
     "MetricKit": {},
     "CarPlay": {"concurrency": True},
+    "ScreenCaptureKit": {},
     "Metal": {"sources": files(OLD, "Metal/Metal.swift"), "concurrency": True},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},

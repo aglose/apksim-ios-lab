@@ -28,6 +28,7 @@ final class AssertionsController: UIViewController {
       await queues()
       await isolation()
       await views()
+      if #available(iOS 18.0, *) { await metrics() }
       await announcements()
       pointers(self)
       arrangements(self)
