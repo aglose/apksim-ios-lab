@@ -93,4 +93,7 @@
 #import <UIKit/UIPopoverBackgroundView.h>
 #import <UIKit/UIFontPickerViewController.h>
 #import <UIKit/UITextFormattingViewController.h>
+#import <UIKit/UIShape.h>
+#import <UIKit/UIHoverStyle.h>
+#import <UIKit/UIPointerInteraction.h>
 #endif

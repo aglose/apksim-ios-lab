@@ -50,6 +50,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) BOOL showsMenuAsPrimaryAction;
 @property (nonatomic) BOOL changesSelectionAsPrimaryAction;
 @property (nonatomic, getter=isPointerInteractionEnabled) BOOL pointerInteractionEnabled;
+@property (nonatomic, readonly, getter=isHovered) BOOL hovered;
 - (void)setTitle:(nullable NSString *)title forState:(UIControlState)state;
 - (void)setTitleColor:(nullable UIColor *)color forState:(UIControlState)state;
 - (void)setTitleShadowColor:(nullable UIColor *)color forState:(UIControlState)state;

@@ -149,6 +149,9 @@ UIKIT_EXTERN NSExceptionName const UIViewControllerHierarchyInconsistencyExcepti
 - (void)setNeedsUpdateOfHomeIndicatorAutoHidden;
 @property (nonatomic, readonly) UIRectEdge preferredScreenEdgesDeferringSystemGestures;
 - (void)setNeedsUpdateOfScreenEdgesDeferringSystemGestures;
+@property (nonatomic, readonly) BOOL prefersPointerLocked;
+@property (nonatomic, readonly, nullable) UIViewController *childViewControllerForPointerLock;
+- (void)setNeedsUpdateOfPrefersPointerLocked;
 @end
 @interface UIViewController (UIContainerViewControllerCallbacks)
 @property (nonatomic, readonly) BOOL shouldAutomaticallyForwardAppearanceMethods;

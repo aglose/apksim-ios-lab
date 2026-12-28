@@ -810,6 +810,9 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
 - (UIViewController *)childViewControllerForStatusBarHidden { return nil; }
 - (UIViewController *)childViewControllerForHomeIndicatorAutoHidden { return nil; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return NO; }
+- (BOOL)prefersPointerLocked { return NO; }  // there is no pointer: nobody asks
+- (UIViewController *)childViewControllerForPointerLock { return nil; }
+- (void)setNeedsUpdateOfPrefersPointerLocked {}
 - (void)setNeedsUpdateOfHomeIndicatorAutoHidden {}
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeNone; }
 - (void)setNeedsUpdateOfScreenEdgesDeferringSystemGestures {}
