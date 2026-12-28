@@ -65,6 +65,8 @@ MODULES = {
     "VisionKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},
     "simd": {"sources": files(OLD + "simd/", "simd.swift.gyb Quaternion.swift.gyb")},
     "SceneKit": {"sources": files(OLD, "SceneKit/SceneKit.swift.gyb")},
+    "ModelIO": {"sources": files(OLD, "ModelIO/ModelIO.swift")},
+    "MetalKit": {"sources": files(OLD, "MetalKit/MetalKit.swift")},
     "GLKit": {"sources": files(OLD, "GLKit/GLKMath.swift.gyb")},
     "SpriteKit": {"sources": files(OLD, "SpriteKit/SpriteKit.swift")},
     "PencilKit": {"concurrency": True, "flags": ["-disable-availability-checking"]},

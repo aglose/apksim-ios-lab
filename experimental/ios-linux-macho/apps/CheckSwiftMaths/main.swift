@@ -1,6 +1,9 @@
 // simd from Swift, and what goes between its types and SceneKit's.
 import Foundation
 import GLKit
+import MetalKit
+import ModelIO
+import SceneKit.ModelIO
 import SceneKit
 import simd
 
@@ -46,4 +49,19 @@ let move = CABasicAnimation(keyPath: "position"); move.toValue = SCNVector3(7, 8
 expect((move.toValue as? SCNVector3)?.y, 8); expect((NSValue(scnMatrix4: SCNMatrix4MakeScale(2, 2, 2)) as Any as? SCNMatrix4)?.m11, 2)
 let g = GLKMatrix4MakeTranslation(5, 6, 7), h = GLKMatrix4GetColumn(g, 3)
 expect(g[12], 5); expect(h[1], 6); expect(GLKQuaternionMakeWithAngleAndAxis(0, 0, 0, 1)[3], 1); expect(GLKMatrix3Identity[4], 1); expect(MemoryLayout<SCNFloat>.size, 4)
+
+// Model I/O and MetalKit
+let turns = MDLMatrix4x4Array(elementCount: 2)
+turns.float4x4Array = [m, matrix_identity_float4x4]; expect(turns.float4x4Array[0] == m, true); expect(turns.double4x4Array[0][3], SIMD4(5, 6, 7, 1))
+let lift = MDLAnimatedVector3(); lift.setFloat3(a, atTime: 0); lift.setFloat3(b, atTime: 1); near(lift.float3Value(atTime: 0.5), SIMD3(2.5, 3.5, 4.5))
+expect(lift.times, [0, 1])
+if let device = MTLCreateSystemDefaultDevice() {
+  let asset = MDLAsset(bufferAllocator: MTKMeshBufferAllocator(device: device))
+  asset.add(MDLMesh(boxWithExtent: SIMD3(1, 2, 3), segments: SIMD3(1, 1, 1), inwardNormals: false, geometryType: .triangles, allocator: MTKMeshBufferAllocator(device: device)))
+  let made = try MTKMesh.newMeshes(asset: asset, device: device)
+    expect(made.modelIOMeshes.count, 1); expect(made.metalKitMeshes[0].submeshes[0].indexCount, 36); expect(made.metalKitMeshes[0].vertexBuffers[0].buffer.length > 0, true)
+  let layout = try MTKMetalVertexDescriptorFromModelIOWithError(made.modelIOMeshes[0].vertexDescriptor)
+  expect(layout?.attributes[0].format, .float3); expect(asset.boundingBox.maxBounds, SIMD3(0.5, 1, 1.5))
+  expect(SCNScene(mdlAsset: asset).rootNode.childNodes.count, 1)
+}
 print("DONE \(passed) passed, \(failed) failed")
