@@ -206,7 +206,7 @@ static UITraitCollection *environment(UISplitViewControllerLayoutEnvironment e) 
   if (was)
     for (int c = PRIMARY; c <= SECONDARY; c++) {
       UIViewController *vc = [self _apxShownAt:c];
-      [self setOverrideTraitCollection:nil forChildViewController:vc];
+      [self _apxSetOwnTraits:nil forChild:vc];
       vc.viewIfLoaded.layer.shadowOpacity = 0;
       [self _apxLeave:vc];
     }
@@ -223,7 +223,7 @@ static UITraitCollection *environment(UISplitViewControllerLayoutEnvironment e) 
     _main = main;
     if (main) {
       [self addChildViewController:main];
-      [self setOverrideTraitCollection:environment(UISplitViewControllerLayoutEnvironmentCollapsed) forChildViewController:main];
+      [self _apxSetOwnTraits:environment(UISplitViewControllerLayoutEnvironmentCollapsed) forChild:main];
       apx_vc_show(main, self, _view, _view.bounds);
       main.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
       [main didMoveToParentViewController:self];
@@ -284,7 +284,7 @@ static UITraitCollection *environment(UISplitViewControllerLayoutEnvironment e) 
       [self addChildViewController:vc];
       [vc didMoveToParentViewController:self];
     }
-    [self setOverrideTraitCollection:c == SECONDARY ? wide : narrow forChildViewController:vc];
+    [self _apxSetOwnTraits:c == SECONDARY ? wide : narrow forChild:vc];
     vc.view.autoresizingMask = UIViewAutoresizingNone;
   }
   _modeItem.hidden = NO;

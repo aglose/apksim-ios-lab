@@ -197,10 +197,22 @@
   else if (p.dropAction == UITextDropActionReplaceSelection) to = [v _apxRangeOf:v.selectedTextRange];
   BOOL lent = _lent != UITextDropEditabilityNo;
   NSRange from = [v _apxClamp:_source];
+  // A move takes the text out first, so that a limit on the length does not count it twice. When it is then not taken in
+  // where it goes, it comes back to where it was.
+  void (^back)(BOOL) = nil;
   if (_dragging && p.dropAction == UITextDropActionInsert) {
     if (to.location >= from.location && to.location <= NSMaxRange(from)) return;  // into itself
     if (p.operation == UIDropOperationMove) {
+      id text = [v isKindOfClass:UITextView.class] ? (id)[v.attributedText attributedSubstringFromRange:from] : [[v _apxString] substringWithRange:from];
       if (!apx_text_put(v, from, [NSAttributedString new], lent)) return;
+      __weak ApxTextView *weak = v;
+      back = ^(BOOL put) {
+        ApxTextView *view = weak;
+        if (put || !view) return;
+        NSUInteger at = [view _apxClamp:NSMakeRange(from.location, 0)].location;  // time may have passed
+        [view _apxReplace:NSMakeRange(at, 0) with:text];
+        [view _apxSelect:NSMakeRange(at, from.length)];
+      };
       if (to.location > from.location) to.location -= from.length;
     }
   }
@@ -213,10 +225,11 @@
     [locals addObject:local ?: NSNull.null];
   }
   if (_dragging && p.useFastSameViewOperations && session.items.count == 1 && [locals[0] isKindOfClass:NSAttributedString.class]) {
-    apx_text_put(v, to, locals[0], lent);
+    BOOL put = apx_text_put(v, to, locals[0], lent);
+    if (back) back(put);
     return;
   }
-  apx_text_paste(v, providers, locals, to, lent, nil);
+  apx_text_paste(v, providers, locals, to, lent, back);
 }
 - (UITargetedDragPreview *)dropInteraction:(UIDropInteraction *)i previewForDroppingItem:(UIDragItem *)item withDefault:(UITargetedDragPreview *)standard {
   ApxTextView *v = _view;

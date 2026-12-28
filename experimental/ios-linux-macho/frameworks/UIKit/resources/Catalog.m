@@ -167,6 +167,7 @@ static void free_pixels(void *info, const void *data, size_t size) { free((void 
         source->_name = [name copy];
         source->_rendition = asset.rendition;
         objc_setAssociatedObject(image, &kSource, source, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        image._apxShared = YES;
         _images[same] = image;
       }
     }

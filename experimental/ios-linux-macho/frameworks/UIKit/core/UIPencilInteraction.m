@@ -1,6 +1,7 @@
 // The pencil is the control server's: `pencil tap [X Y]`, `pencil squeeze [X Y]` (or one phase of it: `squeeze began X Y`),
 // and what the user has set for it: `pencil prefers tap|squeeze ACTION`, `pencil only on|off`, `pencil hover on|off`.
 #import "UIKitCore_Private.h"
+#import "ApxSystem_Private.h"
 #import <UIKit/UIPencilInteraction.h>
 #include <math.h>
 #include "apx.h"
@@ -86,7 +87,7 @@ char *ApxPencilCommand(int argc, char **argv) {
   static const char *const actions[] = {"ignore", "eraser", "previous", "palette", "ink", "contextual", "shortcut"};
   const char *what = argc > 1 ? argv[1] : "";
   char *usage = "error: pencil tap [X Y] | squeeze [began|changed|ended|cancelled] [X Y] | prefers tap|squeeze ACTION | only on|off | hover on|off";
-  if (!strcmp(what, "prefers") && argc > 3) {
+  if (!strcmp(what, "prefers") && argc == 4) {
     int a = named(argv[3], actions, 7);
     if (a < 0) return strdup("error: ignore, eraser, previous, palette, ink, contextual or shortcut");
     if (!strcmp(argv[2], "tap")) gTap = a;
@@ -94,7 +95,8 @@ char *ApxPencilCommand(int argc, char **argv) {
     else return strdup(usage);
     return strdup("ok");
   }
-  if ((!strcmp(what, "only") || !strcmp(what, "hover")) && argc > 2) {
+  if ((!strcmp(what, "only") || !strcmp(what, "hover")) && argc == 3) {
+    if (strcmp(argv[2], "on") && strcmp(argv[2], "off")) return strdup(usage);
     *(*what == 'o' ? &gOnly : &gHover) = !strcmp(argv[2], "on");
     return strdup("ok");
   }
@@ -102,11 +104,16 @@ char *ApxPencilCommand(int argc, char **argv) {
   if (!squeeze && strcmp(what, "tap")) return strdup(usage);
   int next = 2, phase = squeeze && argc > 2 ? named(argv[2], phases, 4) : -1;
   if (phase >= 0) next++;
+  double x = 0, y = 0;
+  BOOL there = argc == next + 2;
+  if (argc != next && !there) return strdup(usage);
+  if (there && !(ApxNumber([NSString stringWithUTF8String:argv[next]], &x) && ApxNumber([NSString stringWithUTF8String:argv[next + 1]], &y) &&
+                 fabs(x) <= 1e6 && fabs(y) <= 1e6)) return strdup(usage);
   int w, h;
   double scale;
   ApxScreenSize(&w, &h, &scale);
-  CGPoint at = argc > next + 1 ? CGPointMake(atof(argv[next]) / scale, atof(argv[next + 1]) / scale) : CGPointZero;
-  const CGPoint *given = argc > next + 1 ? &at : NULL;
+  CGPoint at = CGPointMake(x / scale, y / scale);
+  const CGPoint *given = there ? &at : NULL;
   int heard = tell(squeeze, phase < 0 ? UIPencilInteractionPhaseBegan : phase, given);
   if (squeeze && phase < 0) tell(YES, UIPencilInteractionPhaseEnded, given);
   return strdup(heard ? "ok" : "error: nothing on the screen listens to a pencil");

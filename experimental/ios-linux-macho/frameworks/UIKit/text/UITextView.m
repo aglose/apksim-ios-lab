@@ -207,8 +207,8 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
   _content2 = [[NSTextContentStorage alloc] init];
   _content2.textStorage = _storage;
   [_content2 addTextLayoutManager:_newLayout];
-  [self _apxMeasure];
   _newLayout.textContainer = _container;
+  [self _apxMeasure];
   _newLayout.textViewportLayoutController.delegate = self;
   return _newLayout;
 }
@@ -1091,8 +1091,9 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
   UIMenu *menu = [self _apxDefaultMenu:item];
   if ([d respondsToSelector:@selector(textView:menuConfigurationForTextItem:defaultMenu:)]) {
     UITextItemMenuConfiguration *c = [d textView:self menuConfigurationForTextItem:item defaultMenu:menu];
-    menu = c ? c->_menu : nil;
-    if (c->_preview->_view) apx_gap("the menu of a text item shows no preview");
+    if (!c) return YES;  // documented: nil shows no menu
+    menu = c->_menu;
+    if (c->_preview && c->_preview->_view) apx_gap("the menu of a text item shows no preview");
   } else if (item->_link && [d respondsToSelector:@selector(textView:shouldInteractWithURL:inRange:interaction:)]) {
     if (![d textView:self shouldInteractWithURL:item->_link inRange:item->_range interaction:UITextItemInteractionPresentActions]) return YES;
   } else if (item->_textAttachment && [d respondsToSelector:@selector(textView:shouldInteractWithTextAttachment:inRange:interaction:)]) {
@@ -1145,7 +1146,7 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
     else [self _apxShowMenuOf:item];  // documented: without an action the menu comes at once
     return YES;
   }
-  if (item->_tagIdentifier) return [self _apxShowMenuOf:item];
+  if (item && item->_tagIdentifier) return [self _apxShowMenuOf:item];
   NSTextAttachment *attachment = [self _apxTarget:p key:NSAttachmentAttributeName range:&range];
   if (attachment) {
     if ([d respondsToSelector:@selector(textView:shouldInteractWithTextAttachment:inRange:interaction:)])

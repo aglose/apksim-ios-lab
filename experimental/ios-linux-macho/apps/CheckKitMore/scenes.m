@@ -37,7 +37,29 @@
     UIViewController *shown = split.collapsed && !b.viewIfLoaded.window ? a : b;
     CHECK(shown.traitCollection.splitViewControllerLayoutEnvironment == want, "within a split view (%d)", split.collapsed);
     CHECK(self.view.traitCollection.splitViewControllerLayoutEnvironment == UISplitViewControllerLayoutEnvironmentNone, "and around it");
-    say(@"done Traits");
+    // What the app says about a column stays, and goes over what the split view says, when that changes sides and back.
+    UITraitCollection *large = [UITraitCollection traitCollectionWithPreferredContentSizeCategory:UIContentSizeCategoryAccessibilityLarge];
+    NSArray<UIViewController *> *columns = [split.childViewControllers copy];
+    for (UIViewController *c in columns) [split setOverrideTraitCollection:large forChildViewController:c];
+    UIUserInterfaceSizeClass now = split.traitCollection.horizontalSizeClass, other = split.collapsed ? UIUserInterfaceSizeClassRegular : UIUserInterfaceSizeClassCompact;
+    void (^look)(const char *) = ^(const char *when) {
+      for (UIViewController *c in columns)
+        CHECK(c.parentViewController == split && c.traitCollection.splitViewControllerLayoutEnvironment == want &&
+              [c.traitCollection.preferredContentSizeCategory isEqual:UIContentSizeCategoryAccessibilityLarge] &&
+              [split overrideTraitCollectionForChildViewController:c] == large, "a column has both, %s", when);
+    };
+    look("at once");
+    BOOL was = split.collapsed;
+    [self setOverrideTraitCollection:[UITraitCollection traitCollectionWithHorizontalSizeClass:other] forChildViewController:split];
+    after(0.4, ^{
+      CHECK(split.collapsed != was, "the other way");
+      [self setOverrideTraitCollection:[UITraitCollection traitCollectionWithHorizontalSizeClass:now] forChildViewController:split];
+      after(0.4, ^{
+        CHECK(split.collapsed == was && columns.count, "back again");
+        look("back again");
+        say(@"done Traits");
+      });
+    });
   });
 }
 @end

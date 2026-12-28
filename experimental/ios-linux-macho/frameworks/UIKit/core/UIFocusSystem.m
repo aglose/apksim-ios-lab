@@ -189,7 +189,11 @@ static NSIndexPath *apx_focus_path(UIScrollView *list, UIView *view, UIView **ce
   __weak Item _item;
   __weak Env _wants;
   CALayer *_halo;
-  NSMutableDictionary<NSString *, NSValue *> *_last;  // of a group: what had the focus, not held
+  NSMapTable<NSString *, Item> *_last;  // of a group: what had the focus, not held
+  // The row or item of a list that has the focus. Its cell may go to another row when it is out of sight or the list
+  // loads again: then no cell has the focus, and the row gets it back when it is there or a key moves on from it.
+  __weak UIScrollView *_list;
+  NSIndexPath *_path;
   BOOL _busy;
 }
 @end
@@ -275,6 +279,68 @@ static Item resolve(Env env) {
   return resolved(env, 0, &left);
 }
 
+- (void)_apxRemember:(Item)item {
+  if (!_last) _last = [NSMapTable strongToWeakObjectsMapTable];
+  [_last setObject:item forKey:groupOf(item)];
+  UIView *view = viewOf(item);
+  for (UIView *v = view.superview; v; v = v.superview)
+    if ((_path = apx_focus_path((UIScrollView *)v, view, NULL))) {
+      _list = (UIScrollView *)v;
+      break;
+    }
+}
+- (void)_apxMark:(Item)item {
+  [_halo removeFromSuperlayer], _halo = nil;
+  UIFocusEffect *effect = [(id)item respondsToSelector:@selector(focusEffect)] ? item.focusEffect : nil;
+  if ([effect isKindOfClass:UIFocusHaloEffect.class]) _halo = [(UIFocusHaloEffect *)effect _apxHaloOf:viewOf(item)];
+}
+// Only the item and what is around it in its cell hear that the cell comes or goes: for the list, and for the app, the
+// focus is where it was.
+- (void)_apxTellCell:(UIView *)cell from:(Item)from to:(Item)to {
+  UIFocusUpdateContext *context = [UIFocusUpdateContext new];
+  context.previouslyFocusedItem = from, context.nextFocusedItem = to;
+  UIFocusAnimationCoordinator *coordinator = [UIFocusAnimationCoordinator new];
+  Env e = from ?: to;
+  for (int i = 0; e && i < DEEPEST; i++, e = e.parentFocusEnvironment) {
+    [e didUpdateFocusInContext:context withAnimationCoordinator:coordinator];
+    if (e == cell) break;
+  }
+  [coordinator _apxRun];
+}
+- (void)_apxReused:(UIView *)cell {
+  for (NSString *group in _last.keyEnumerator.allObjects)
+    if (contains(cell, [_last objectForKey:group])) [_last removeObjectForKey:group];
+  Item had = _item;
+  if (!had || !contains(cell, had)) return;
+  _item = nil;
+  [_halo removeFromSuperlayer], _halo = nil;
+  [self _apxTellCell:cell from:had to:nil];
+  dispatch_async(dispatch_get_main_queue(), ^{ [self _apxResume:NO]; });  // the list may only have loaded again
+}
+// The row that had the focus has it again, with the cell that it has now. `scrolls`: also when it is out of sight.
+- (void)_apxResume:(BOOL)scrolls {
+  UIScrollView *list = _list;
+  NSIndexPath *path = _path;
+  if (_busy || self.focusedItem || !list.window || path.length != 2) return;
+  BOOL table = [list isKindOfClass:UITableView.class];
+  NSInteger sections = [(id)list numberOfSections];
+  if (path.section < 0 || path.section >= sections) return;
+  if (path.item < 0 || path.item >= (table ? [(UITableView *)list numberOfRowsInSection:path.section] : [(UICollectionView *)list numberOfItemsInSection:path.section])) return;
+  UIView *cell = nil;
+  for (int turn = 0; turn < 2 && !cell; turn++) {
+    if (turn) {
+      if (!scrolls) return;
+      [list scrollRectToVisible:table ? [(UITableView *)list rectForRowAtIndexPath:path] : [(UICollectionView *)list layoutAttributesForItemAtIndexPath:path].frame animated:NO];
+    }
+    [list layoutIfNeeded];
+    cell = table ? [(UITableView *)list cellForRowAtIndexPath:path] : [(UICollectionView *)list cellForItemAtIndexPath:path];
+  }
+  if (!cell.canBecomeFocused) return;
+  _item = cell;
+  [self _apxRemember:cell];
+  [self _apxMark:cell];
+  [self _apxTellCell:cell from:nil to:cell];
+}
 - (BOOL)_apxGo:(Item)to heading:(UIFocusHeading)heading {
   Item from = self.focusedItem;
   if (_busy) return NO;
@@ -295,15 +361,14 @@ static Item resolve(Env env) {
   _busy = NO;
   if (!may) return NO;
   _item = to;
+  _list = nil, _path = nil;
   [_halo removeFromSuperlayer], _halo = nil;
   UIView *view = viewOf(to);
   if (to) {
-    if (!_last) _last = [NSMutableDictionary dictionary];
-    _last[groupOf(to)] = [NSValue valueWithNonretainedObject:to];
+    [self _apxRemember:to];
     for (UIView *v = view.superview; v; v = v.superview)
       if ([v isKindOfClass:UIScrollView.class]) [(UIScrollView *)v scrollRectToVisible:[view convertRect:view.bounds toView:v] animated:NO];
-    UIFocusEffect *effect = [(id)to respondsToSelector:@selector(focusEffect)] ? to.focusEffect : nil;
-    if ([effect isKindOfClass:UIFocusHaloEffect.class]) _halo = [(UIFocusHaloEffect *)effect _apxHaloOf:view];
+    [self _apxMark:to];
   }
   UIFocusAnimationCoordinator *coordinator = [UIFocusAnimationCoordinator new];
   for (Env e in all) {
@@ -398,6 +463,7 @@ static ApxFocusSpot *nearest(NSArray<ApxFocusSpot *> *all, Item now, CGRect from
   return best;
 }
 - (BOOL)_apxMove:(UIFocusHeading)heading {
+  [self _apxResume:YES];
   Item now = self.focusedItem;
   UIView *root = [self _apxRoot], *view = viewOf(now);
   if (!now) {
@@ -405,10 +471,10 @@ static ApxFocusSpot *nearest(NSArray<ApxFocusSpot *> *all, Item now, CGRect from
     return first && [self _apxGo:first heading:heading];
   }
   NSString *group = groupOf(now);
+  CGRect from = CGRectNull;
   for (int turn = 0; turn < 2; turn++) {
-    CGRect from = CGRectNull;
     NSArray<ApxFocusSpot *> *all = spots(root);
-    for (ApxFocusSpot *s in all) if (s->_item == now) from = s->_at;
+    for (ApxFocusSpot *s in all) if (now && s->_item == now) from = s->_at;
     if (CGRectIsNull(from)) from = [view convertRect:view.bounds toView:nil];
     ApxFocusSpot *s = nearest(all, now, from, heading, group);
     Item to = s ? resolve(s->_item) : nil;
@@ -427,6 +493,8 @@ static ApxFocusSpot *nearest(NSArray<ApxFocusSpot *> *all, Item now, CGRect from
       list.contentOffset = o;
       [list layoutIfNeeded];
       moved = YES;
+      if (self.focusedItem == now) from = CGRectNull;
+      else now = nil, from = CGRectOffset(from, was.x - list.contentOffset.x, was.y - list.contentOffset.y);  // its cell is another row's now
     }
     if (!moved) break;
   }
@@ -441,18 +509,19 @@ static ApxFocusSpot *nearest(NSArray<ApxFocusSpot *> *all, Item now, CGRect from
   for (ApxFocusSpot *s in spots([self _apxRoot])) {
     if ([(id)s->_item isKindOfClass:UIFocusGuide.class]) continue;
     NSInteger priority = [(id)s->_item respondsToSelector:@selector(focusGroupPriority)] ? s->_item.focusGroupPriority : 0;
-    if (_last[s->_group].nonretainedObjectValue == s->_item) priority = MAX(priority, UIFocusGroupPriorityPreviouslyFocused);
+    if ([_last objectForKey:s->_group] == s->_item) priority = MAX(priority, UIFocusGroupPriorityPreviouslyFocused);
     if ([groups containsObject:s->_group] && priority <= most[s->_group].integerValue) continue;
     [groups addObject:s->_group];
     best[s->_group] = s->_item, most[s->_group] = @(priority);
   }
   if (!groups.count) return NO;
   Item now = self.focusedItem;
-  NSUInteger n = groups.count, at = now ? [groups indexOfObject:groupOf(now)] : NSNotFound;
+  NSUInteger n = groups.count, at = now ? [groups indexOfObject:groupOf(now)] : _path && _list.window ? [groups indexOfObject:groupOf(_list)] : NSNotFound;
   at = at == NSNotFound ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n;
   return [self _apxGo:best[groups[at]] heading:back ? UIFocusHeadingPrevious : UIFocusHeadingNext];
 }
 - (BOOL)_apxChoose {
+  [self _apxResume:NO];
   Item now = self.focusedItem;
   UIView *v = viewOf(now), *cell = nil;
   if (!v || [v conformsToProtocol:@protocol(UITextInput)]) return NO;
@@ -471,11 +540,15 @@ static ApxFocusSpot *nearest(NSArray<ApxFocusSpot *> *all, Item now, CGRect from
   return NO;
 }
 @end
+void ApxFocusReused(UIView *cell) {
+  UIFocusSystem *s = shared();
+  if (s && (s->_item || s->_last.count)) [s _apxReused:cell];
+}
 BOOL ApxFocusKey(UIKeyboardHIDUsage code, UIKeyModifierFlags flags, UIResponder *first) {
   UIFocusSystem *s = shared();
   if (!s || flags & ~UIKeyModifierShift) return NO;
   BOOL writes = [first conformsToProtocol:@protocol(UIKeyInput)];
-  if (writes && !s.focusedItem && [first isKindOfClass:UIView.class]) s->_item = (UIView *)first;
+  if (writes && !s.focusedItem && [first isKindOfClass:UIView.class]) s->_item = (UIView *)first, s->_list = nil, s->_path = nil;
   if (code == UIKeyboardHIDUsageKeyboardTab) return ![first isKindOfClass:UITextView.class] && [s _apxNextGroup:flags & UIKeyModifierShift];
   if (writes || flags) return NO;
   switch (code) {

@@ -32,6 +32,22 @@ static const double kLongDot = 26;  // UNDOCUMENTED: how long the indicator is t
 }
 - (void)_apxLeft {}
 @end
+@interface UIPageControlTimerProgress ()
+- (void)_apxTick:(CADisplayLink *)link;
+@end
+// A display link holds its target: this one lets the progress go, and ends the link after it.
+@interface ApxPageTicker : NSObject {
+ @public
+  __weak UIPageControlTimerProgress *_progress;
+}
+@end
+@implementation ApxPageTicker
+- (void)_apxTick:(CADisplayLink *)link {
+  UIPageControlTimerProgress *p = _progress;
+  if (p) [p _apxTick:link];
+  else [link invalidate];
+}
+@end
 @implementation UIPageControlTimerProgress {
   CADisplayLink *_link;
   double _last;
@@ -55,10 +71,13 @@ static const double kLongDot = 26;  // UNDOCUMENTED: how long the indicator is t
 - (void)resumeTimer {
   if (_link) return;
   _last = 0;
-  _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(_apxTick:)];
+  ApxPageTicker *ticker = [ApxPageTicker new];
+  ticker->_progress = self;
+  _link = [CADisplayLink displayLinkWithTarget:ticker selector:@selector(_apxTick:)];
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 - (void)pauseTimer { [_link invalidate], _link = nil; }
+- (void)dealloc { [_link invalidate]; }
 - (void)_apxLeft { [self pauseTimer]; }
 // While the user holds the control, and while it is in no window, time stands still.
 - (void)_apxTick:(CADisplayLink *)link {
@@ -89,6 +108,9 @@ static const double kLongDot = 26;  // UNDOCUMENTED: how long the indicator is t
   UIImage *_pageImage, *_currentPageImage;  // only key-value coding sets these two: it was the way before iOS 14
 }
 - (BOOL)_apxActsOnTap { return YES; }
+- (void)dealloc {
+  if (_progress && !_progress->_of) [_progress _apxLeft];  // the app may keep it, but no other control has it
+}
 - (instancetype)initWithFrame:(CGRect)frame {
   if ((self = [super initWithFrame:frame])) {
     _dots = [NSMutableArray array];

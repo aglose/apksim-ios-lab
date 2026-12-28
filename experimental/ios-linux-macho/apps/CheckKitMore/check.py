@@ -38,6 +38,7 @@ def check(app):
     turns(app)
     suggestions(app)
     items(app)
+    months(app)
     large(app)
     was = page(app, "Focus")
     app.expect(said(app, was, "focus system 0"), "an iPhone has a focus system")
@@ -69,6 +70,16 @@ def focus(app):
         key("DOWN", f"focus row {i}")
     app.expect(app.find("row 0") is None or app.find("row 0").rect[1] < 600, "the list did not scroll")
     key("ENTER", "chose row 8")
+    # A row keeps the focus when its cell goes to another one, or all are loaded again.
+    app.cmd("swipe 300 950 300 650 200")
+    app.cmd("swipe 300 950 300 650 200")
+    app.settle()
+    app.expect(not app.find("row 8"), "row 8 is still there")
+    key("DOWN", "focus row 9")
+    app.tap_text("Reload")
+    app.settle()
+    key("ENTER", "chose row 9")
+    key("UP", "focus row 8")
     key("TAB", "focus UITextField")
     app.cmd("type hello")
     app.wait_text("hello")
@@ -115,6 +126,8 @@ def turns(app):
     hears(app, was, "page 2")
     hears(app, was, "stops before 3")
     app.expect(len(said(app, was, "page 1")) == 1, "a page is told of twice")
+    hears(app, was, "timers looked at")
+    app.expect(not said(app, was, "FAIL"), "\n".join(said(app, was, "FAIL")))
     app.settle()
     app.shot("turns")
     r = app.find("still").rect
@@ -152,6 +165,26 @@ def items(app):
     app.wait_text("one")
     app.tap_text("one")
     hears(app, was, "mine one")
+    app.settle()
+    app.cmd("tap 70 475")  # plain text
+    app.cmd("tap 70 590")  # a link that is no URL
+    app.settle()
+    app.cmd("tap 70 707")  # the app wants no menu
+    hears(app, was, "no menu")
+    at = len(app.log)
+    app.cmd("touch down 70 707")
+    hears(app, at, "no menu")
+    app.cmd("touch up 70 707")
+    app.settle()
+    app.expect(not app.find("Copy") and len(said(app, was, "menu is there")) == 2, "a menu that the app did not want")
+
+
+def months(app):
+    was = page(app, "Months")
+    app.cmd("swipe 700 700 100 700 250")
+    hears(app, was, "month 4 after 3")
+    hears(app, was, "month 6 after 4")  # turned to while the first change was told
+    app.wait_text("June 2024")
 
 
 def large(app):
@@ -281,6 +314,15 @@ def touch(app):
         return said(app, at, "texts")[-1].split("texts ")[1]
     # Within a text it moves, into another it is copied, and the paste delegate has its say.
     app.expect(drag((560, 240)).startswith("[one  threetwo] [kept] []"), "\n".join(app.log[was:]))
+    # One that is refused where it goes stays where it was.
+    for n in (1, 2):
+        app.tap_text("Refuse")
+        hears(app, was, f"refuses {n}")
+        at = len(app.log)
+        app.expect(drag((60, 240)).startswith("[one  threetwo] [kept] []"), "\n".join(app.log[at:]))
+        app.expect(said(app, at, "refused two"), "nobody was asked")
+    app.tap_text("Refuse")
+    hears(app, was, "refuses 0")
     app.expect(drag((300, 620)).startswith("[one  threetwo] [kept] [two]"), "\n".join(app.log[was:]))
     app.expect(drag((300, 440)).startswith("[one  threetwo] [TWO] [two]"), "\n".join(app.log[was:]))
     drag((160, 764), rest=1)
@@ -298,6 +340,9 @@ def touch(app):
     hears(app, was, "squeeze 2 away")
     app.cmd("band 50 210 420 420 shift")
     hears(app, was, "band 0,1 after 1 with 1")
+    for wrong in ("band 1 2 3 4x", "band 1 2 3 nan", "band 1 2 3 1e300", "band 1 2 3 4 shft", "pencil tap 1", "pencil tap a 2", "pencil tap 1 2 3",
+                  "pencil squeeze soon", "pencil only maybe", "pencil hover"):
+        app.expect(app.raw(wrong).startswith("error:"), f"`{wrong}` is taken")
 
 
 def scenes(app):

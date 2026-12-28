@@ -44,6 +44,8 @@
   _field.placeholder = @"field";
   _field.borderStyle = UITextBorderStyleRoundedRect;
   [self.view addSubview:_field];
+  __weak FocusPage *weak = self;
+  [self button:@"Reload" at:CGRectMake(300, 520, 100, 40) does:^{ [weak loadAgain]; }];
   [NSNotificationCenter.defaultCenter addObserverForName:UIFocusDidUpdateNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
     UIFocusUpdateContext *c = n.userInfo[UIFocusUpdateContextKey];
     UIView *v = c.nextFocusedView;
@@ -52,6 +54,7 @@
   [NSNotificationCenter.defaultCenter addObserverForName:UIFocusMovementDidFailNotification object:nil queue:nil usingBlock:^(NSNotification *n) { say(@"focus stays"); }];
   say(@"focus system %d", [UIFocusSystem focusSystemForEnvironment:self] != nil);
 }
+- (void)loadAgain { [_table reloadData]; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 30; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
   UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c" forIndexPath:p];
@@ -155,7 +158,7 @@
 @interface TurnsPage : Page <UIPageControlTimerProgressDelegate>
 @end
 @implementation TurnsPage {
-  UIPageControlTimerProgress *_timer;
+  UIPageControlTimerProgress *_timer, *_kept;
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
@@ -179,6 +182,23 @@
   still.progress = half;
   still.accessibilityLabel = @"still";
   [self.view addSubview:still];
+  // Controls that go while their timers run: one with its progress, one whose progress the app keeps.
+  __weak UIPageControlTimerProgress *lost;
+  _kept = [[UIPageControlTimerProgress alloc] initWithPreferredDuration:5];
+  @autoreleasepool {
+    UIPageControlTimerProgress *progress = [[UIPageControlTimerProgress alloc] initWithPreferredDuration:5];
+    lost = progress;
+    for (UIPageControlTimerProgress *each in @[ progress, _kept ]) {
+      UIPageControl *gone = [UIPageControl new];
+      gone.numberOfPages = 2, gone.progress = each;
+      [each resumeTimer];
+    }
+  }
+  after(0.3, ^{
+    CHECK(!lost, "the timer keeps the progress of a control that is gone");
+    CHECK(!self->_kept.running, "the timer runs on without its control");
+    say(@"timers looked at");
+  });
 }
 - (BOOL)pageControlTimerProgress:(UIPageControlTimerProgress *)t shouldAdvanceToPage:(NSInteger)page {
   if (page == 3) say(@"stops before %ld", page);
@@ -209,17 +229,48 @@
 }
 @end
 
+@interface MonthsPage : Page <UICalendarViewDelegate>
+@end
+@implementation MonthsPage
+static NSDateComponents *month(NSInteger m) {
+  NSDateComponents *c = [NSDateComponents new];
+  c.year = 2024, c.month = m, c.day = 1;
+  return c;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  UICalendarView *v = [[UICalendarView alloc] initWithFrame:CGRectMake(10, 100, 380, 420)];
+  v.calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+  v.locale = [NSLocale localeWithLocaleIdentifier:@"en_US"];
+  v.delegate = self;
+  v.visibleDateComponents = month(3);
+  [self.view addSubview:v];
+}
+- (UICalendarViewDecoration *)calendarView:(UICalendarView *)v decorationForDateComponents:(NSDateComponents *)d { return nil; }
+- (void)calendarView:(UICalendarView *)v didChangeVisibleDateComponentsFrom:(NSDateComponents *)before {
+  NSInteger m = v.visibleDateComponents.month;
+  say(@"month %ld after %ld", m, before.month);
+  if (m == 4) [v setVisibleDateComponents:month(6) animated:YES];
+}
+@end
+
 @interface ItemsPage : Page <UITextViewDelegate>
 @end
 @implementation ItemsPage
 - (void)viewDidLoad {
   [super viewDidLoad];
-  UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(20, 100, 340, 200)];
+  UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(20, 100, 340, 300)];
   NSMutableAttributedString *t = [NSMutableAttributedString new];
   UIFont *f = [UIFont systemFontOfSize:24];
   [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"LINK" attributes:@{NSLinkAttributeName : [NSURL URLWithString:@"checkkit://Gone"], NSFontAttributeName : f}]];
   [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n\n" attributes:@{NSFontAttributeName : f}]];
   [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"TAGGED" attributes:@{UITextItemTagAttributeName : @"one", NSFontAttributeName : f}]];
+  NSString *broken = @"http://[";
+  CHECK(![NSURL URLWithString:broken], "a link without a URL");
+  [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n\nPLAIN\n\n" attributes:@{NSFontAttributeName : f}]];
+  [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"BROKEN" attributes:@{NSLinkAttributeName : broken, NSFontAttributeName : f}]];
+  [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n\n" attributes:@{NSFontAttributeName : f}]];
+  [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"SILENT" attributes:@{UITextItemTagAttributeName : @"silent", NSFontAttributeName : f}]];
   v.attributedText = t;
   v.editable = NO, v.delegate = self;
   [self.view addSubview:v];
@@ -229,9 +280,14 @@
   return [UIAction actionWithTitle:@"" image:nil identifier:nil handler:^(UIAction *a) { say(@"primary %@ %@", i.link, NSStringFromRange(i.range)); }];
 }
 - (UITextItemMenuConfiguration *)textView:(UITextView *)v menuConfigurationForTextItem:(UITextItem *)i defaultMenu:(UIMenu *)menu {
+  if ([i.tagIdentifier isEqual:@"silent"]) {
+    say(@"no menu");
+    return nil;
+  }
   NSMutableArray *all = [menu.children mutableCopy];
   [all addObject:[UIAction actionWithTitle:i.tagIdentifier ?: @"Mine" image:nil identifier:nil handler:^(UIAction *a) { say(@"mine %@", i.tagIdentifier); }]];
-  return [UITextItemMenuConfiguration configurationWithMenu:[menu menuByReplacingChildren:all]];
+  menu = [menu menuByReplacingChildren:all];
+  return i.tagIdentifier ? [UITextItemMenuConfiguration configurationWithPreview:nil menu:menu] : [UITextItemMenuConfiguration configurationWithMenu:menu];
 }
 - (void)textView:(UITextView *)v textItemMenuWillDisplayForTextItem:(UITextItem *)i animator:(id<UIContextMenuInteractionAnimating>)a { [a addCompletion:^{ say(@"menu is there"); }]; }
 - (void)textView:(UITextView *)v textItemMenuWillEndForTextItem:(UITextItem *)i animator:(id<UIContextMenuInteractionAnimating>)a { say(@"menu goes"); }

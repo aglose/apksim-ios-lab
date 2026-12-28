@@ -23,7 +23,8 @@ typedef UIView<ApxTextEditor, UITextDraggable, UITextDroppable> ApxTextView;
 // Puts text in as the user would: the view's delegate is asked. `lent`: although the view is only to be read.
 BOOL apx_text_put(ApxTextView *view, NSRange range, NSAttributedString *text, BOOL lent);
 // The strings of all providers, as the paste delegate wants them, into the range. `locals`: what each came with, or NSNull.
-void apx_text_paste(ApxTextView *view, NSArray<NSItemProvider *> *providers, NSArray *locals, NSRange range, BOOL lent, void (^done)(void));
+// `done` hears whether anything was put in; the paste delegate that puts it in itself counts as yes.
+void apx_text_paste(ApxTextView *view, NSArray<NSItemProvider *> *providers, NSArray *locals, NSRange range, BOOL lent, void (^done)(BOOL put));
 BOOL apx_text_takes(ApxTextView *view, NSArray<NSItemProvider *> *providers);
 BOOL apx_text_has_paste(ApxTextView *view);  // the app has a say in what is pasted
 BOOL apx_text_drags_at(ApxTextView *view, CGPoint point);  // a press there is about to drag the selection

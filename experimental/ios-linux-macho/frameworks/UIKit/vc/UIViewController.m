@@ -420,6 +420,13 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
   child->_traitsParent = self;
   if (child.viewIfLoaded.window) [child->_view _apxTraitsChanged:child->_view.traitCollection];
 }
+- (void)_apxSetOwnTraits:(UITraitCollection *)traits forChild:(UIViewController *)child {
+  if (!child) return;
+  if (traits) apx_vc_overrides_traits = YES;
+  child->_containerTraits = traits;
+  child->_containerOfTraits = self;
+  if (child.viewIfLoaded.window) [child->_view _apxTraitsChanged:child->_view.traitCollection];
+}
 - (UITraitCollection *)overrideTraitCollectionForChildViewController:(UIViewController *)child {
   return child && child->_traitsParent == self ? child->_traitsForParent : nil;
 }
@@ -845,6 +852,7 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
 BOOL apx_vc_overrides_traits;
 UITraitCollection *apx_vc_override_traits(UIViewController *vc) {
   UITraitCollection *t = vc->_parent ? [vc->_parent overrideTraitCollectionForChildViewController:vc] : nil;
+  if (vc->_parent && vc->_containerOfTraits == vc->_parent) t = ApxMergedTraits(vc->_containerTraits, t);  // the app has the last word
   UIPresentationController *p = apx_vc_shown_by(vc);
   if (p) t = ApxMergedTraits(ApxMergedTraits(p.overrideTraitCollection, ApxOverridesOf(p)), t);
   return ApxMergedTraits(t, ApxOverridesOf(vc));

@@ -24,7 +24,7 @@ typedef NS_ENUM(NSInteger, UIFocusItemDeferralMode) {
 NS_SWIFT_UI_ACTOR
 @protocol UIFocusEnvironment <NSObject>
 @property (nonatomic, copy, readonly) NSArray<id<UIFocusEnvironment>> *preferredFocusEnvironments;
-@property (nonatomic, weak, readonly, nullable) id<UIFocusEnvironment> parentFocusEnvironment;
+@property (nonatomic, weak, readonly, nullable) id<UIFocusEnvironment> parentFocusEnvironment NS_SWIFT_NAME(parentFocusEnvironment);  // Swift would shorten it to `parent`
 @property (nonatomic, strong, readonly, nullable) id<UIFocusItemContainer> focusItemContainer;
 - (void)setNeedsFocusUpdate;
 - (void)updateFocusIfNeeded;

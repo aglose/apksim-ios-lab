@@ -641,6 +641,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   [self _apxTellGone:v key:key];
   if ([v isKindOfClass:[UICollectionViewCell class]]) {
     UICollectionViewCell *c = (UICollectionViewCell *)v;
+    ApxFocusReused(c);
     if (c == _touchedCell) _touchedCell = nil;
     if (c.highlighted) c.highlighted = NO;
     if (c.selected) c.selected = NO;

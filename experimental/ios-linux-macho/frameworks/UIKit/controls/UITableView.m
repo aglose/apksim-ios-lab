@@ -410,6 +410,7 @@ static id from_nib(id nib) {
 }
 // Out of sight: the delegate is told, and the cell can be used again.
 - (void)_apxRecycle:(UITableViewCell *)c from:(NSIndexPath *)path shown:(BOOL)shown {
+  ApxFocusReused(c);
   id<UITableViewDelegate> d = self.delegate;
   c->_path = nil;
   if (c->_actions) [c->_actions removeFromSuperview], c->_actions = nil;

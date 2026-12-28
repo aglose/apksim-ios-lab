@@ -81,7 +81,8 @@ static BOOL same(UITraitCollection *a, UITraitCollection *b) {
     if (at == NSNotFound) [_variants addObject:v];
     else _variants[at] = v;
   }
-  [image _apxSetAsset:self];
+  // One that others show as well does not become part of the group for them.
+  if (!image._apxShared) [image _apxSetAsset:self];
 }
 - (void)_apxRemove:(UITraitCollection *)traits configuration:(UIImageConfiguration *)configuration {
   @synchronized(self) {

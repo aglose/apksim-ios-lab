@@ -464,10 +464,10 @@ static NSDateComponents *day_components(UICalendarView *view, NSDate *day) {
 - (void)_apxOn { [self _apxStep:1]; }
 - (void)_apxSettle {  // the page that the scroll view stands at, or goes to, is the month now
   if (!_moving) return;
+  _moving = NO;  // before the delegate hears of it, who may turn to another month
   double w = _scroll.bounds.size.width;
   NSInteger i = w > 0 ? lround(_scroll.contentOffset.x / w) : 0;
   if (i >= 0 && i < (NSInteger)_pages.count) [self _apxArrive:_pages[(NSUInteger)i].first];
-  _moving = NO;
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scroll { _moving = YES; }
 - (void)scrollViewDidEndDragging:(UIScrollView *)scroll willDecelerate:(BOOL)decelerate {

@@ -22,6 +22,7 @@
   CGFloat _baseline;
   BOOL _hasBaseline;
   UIColor *_tint;      // from -imageWithTintColor:, for a symbol that is drawn again
+  BOOL _shared;        // _apxShared
   BOOL _modeIsColors;  // the rendering mode is there for the configuration's colour, not asked for
   id _tinted;  // CGImage in _tintedWith
   UIColor *_tintedWith;
@@ -175,6 +176,7 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
   UIImage *image = nil;
   if (file) image = [[UIImage alloc] initWithData:[NSData dataWithContentsOfFile:file] scale:scale_in_name(file)];
   if (!image) return nil;
+  image->_shared = YES;
   @synchronized(cache) { cache[path] = image; }
   return image;
 }
@@ -350,6 +352,8 @@ static bool aside(UIImageOrientation o) {
 }
 - (UIImageAsset *)_apxAsset { return _asset; }
 - (void)_apxSetAsset:(UIImageAsset *)asset { _asset = asset; }
+- (BOOL)_apxShared { return _shared; }
+- (void)set_apxShared:(BOOL)shared { _shared = shared; }
 - (UIGraphicsImageRendererFormat *)imageRendererFormat {
   UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
   CGImageAlphaInfo a = CGImageGetAlphaInfo(_cg);

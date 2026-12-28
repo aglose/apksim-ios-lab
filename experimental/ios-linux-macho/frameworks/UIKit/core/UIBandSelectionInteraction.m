@@ -1,6 +1,7 @@
 // The rectangle that a pointer draws from an empty place. There is no pointer here: `band X1 Y1 X2 Y2 [shift] [command]
 // [option] [control]` of the control server draws one, and a finger never does, as on a device.
 #import "UIKitCore_Private.h"
+#import "ApxSystem_Private.h"
 #import <UIKit/UIBandSelectionInteraction.h>
 #include "apx.h"
 
@@ -56,15 +57,22 @@
 @end
 
 char *ApxBandCommand(int argc, char **argv) {
-  if (argc < 5) return strdup("error: band X1 Y1 X2 Y2 [shift] [command] [option] [control]");
+  const char *usage = "error: band X1 Y1 X2 Y2 [shift] [command] [option] [control]";
+  double n[4];
+  if (argc < 5) return strdup(usage);
+  for (int i = 0; i < 4; i++)
+    if (!ApxNumber([NSString stringWithUTF8String:argv[i + 1]], &n[i]) || fabs(n[i]) > 1e6) return strdup(usage);
   int w, h;
   double scale;
   ApxScreenSize(&w, &h, &scale);
-  CGPoint from = CGPointMake(atof(argv[1]) / scale, atof(argv[2]) / scale), to = CGPointMake(atof(argv[3]) / scale, atof(argv[4]) / scale);
+  CGPoint from = CGPointMake(n[0] / scale, n[1] / scale), to = CGPointMake(n[2] / scale, n[3] / scale);
   UIKeyModifierFlags flags = 0;
-  for (int i = 5; i < argc; i++)
-    flags |= !strcmp(argv[i], "shift") ? UIKeyModifierShift : !strcmp(argv[i], "command") ? UIKeyModifierCommand
-             : !strcmp(argv[i], "option") ? UIKeyModifierAlternate : !strcmp(argv[i], "control") ? UIKeyModifierControl : 0;
+  for (int i = 5; i < argc; i++) {
+    UIKeyModifierFlags f = !strcmp(argv[i], "shift") ? UIKeyModifierShift : !strcmp(argv[i], "command") ? UIKeyModifierCommand
+                           : !strcmp(argv[i], "option") ? UIKeyModifierAlternate : !strcmp(argv[i], "control") ? UIKeyModifierControl : 0;
+    if (!f) return strdup(usage);
+    flags |= f;
+  }
   UIWindow *window = ApxMainWindow();
   for (UIView *v = [window hitTest:from withEvent:nil]; v; v = v.superview)
     for (id<UIInteraction> i in [v.interactions copy])

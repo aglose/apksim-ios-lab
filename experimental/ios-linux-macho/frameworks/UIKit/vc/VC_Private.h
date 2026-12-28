@@ -20,6 +20,8 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
   BOOL _beingPresented, _beingDismissed, _movingToParent, _movingFromParent;
   BOOL _removed;  // by the app, with -removeFromParentViewController, from a parent that lets it go when its move is over
   BOOL _loadingView;
+  UITraitCollection *_containerTraits;  // _apxSetOwnTraits:forChild: of this container
+  __weak UIViewController *_containerOfTraits;
   UIPresentationController *_presentationController;
   ApxTransition *_transition;  // running with this controller as container or presenter
   UINavigationItem *_navigationItem;
@@ -32,6 +34,7 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)inherited;  // containers with bars
 - (void)_apxAddChild:(UIViewController *)child;  // containment alone; the public methods also go to the list of tabs or the stack
 - (void)_apxLeaveParent;
+- (void)_apxSetOwnTraits:(UITraitCollection *)traits forChild:(UIViewController *)child;  // a container's; the app's own override goes over them
 - (BOOL)_apxLetGoOf:(UIViewController *)child;  // YES: it was on such a list, and has left with its place there
 - (BOOL)_apxPlacesChildren;  // a container of UIKit, which puts their views in place
 - (NSArray<UIViewController *> *)_apxVisibleChildren;  // those that appear and disappear with it

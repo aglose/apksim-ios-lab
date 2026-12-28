@@ -1,11 +1,12 @@
 // Text that is dragged and pasted, what a drag opens, the pencil, the band, and a selection drawn for an app's own text.
 #import "more.h"
 
-@interface TextDropPage : Page <UITextDragDelegate, UITextDropDelegate, UITextPasteDelegate>
+@interface TextDropPage : Page <UITextViewDelegate, UITextDragDelegate, UITextDropDelegate, UITextPasteDelegate>
 @end
 @implementation TextDropPage {
   UITextView *_from, *_to;
   UITextField *_field;
+  int _refuses;  // 1: what is put into the first text, 2: also when it goes by way of the pasteboard's types
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
@@ -23,6 +24,7 @@
   _to.text = @"kept";
   _to.editable = NO;
   _from.textDragDelegate = self;
+  _from.delegate = self;
   _to.textDropDelegate = self;
   _to.pasteDelegate = self;
   __weak TextDropPage *weak = self;
@@ -48,8 +50,19 @@
     TextDropPage *me = weak;
     say(@"texts [%@] [%@] [%@]", me->_from.text, me->_to.text, me->_field.text);
   }];
+  [self button:@"Refuse" at:CGRectMake(20, 480, 120, 44) does:^{
+    TextDropPage *me = weak;
+    me->_refuses = (me->_refuses + 1) % 3;
+    me->_from.textDropDelegate = me->_refuses == 2 ? me : nil;
+    say(@"refuses %d", me->_refuses);
+  }];
   UITextDropProposal *p = [[UITextDropProposal alloc] initWithDropOperation:UIDropOperationCopy];
   CHECK(p.useFastSameViewOperations && p.dropAction == UITextDropActionInsert && p.dropPerformer == UITextDropPerformerView, "a proposal");
+}
+- (BOOL)textView:(UITextView *)v shouldChangeTextInRange:(NSRange)r replacementText:(NSString *)text {
+  if (!_refuses || !text.length) return YES;
+  say(@"refused %@", text);
+  return NO;
 }
 - (NSArray<UIDragItem *> *)textDraggableView:(UIView<UITextDraggable> *)view itemsForDrag:(id<UITextDragRequest>)r {
   say(@"drags %@", [view textInRange:r.dragRange]);
@@ -62,6 +75,11 @@
   return UITextDropEditabilityTemporary;
 }
 - (UITextDropProposal *)textDroppableView:(UIView<UITextDroppable> *)view proposalForDrop:(id<UITextDropRequest>)drop {
+  if (view == _from) {
+    UITextDropProposal *move = [[UITextDropProposal alloc] initWithDropOperation:UIDropOperationMove];
+    move.useFastSameViewOperations = NO;
+    return move;
+  }
   if (drop.sameView) say(@"FAIL it is another view");
   UITextDropProposal *p = [[UITextDropProposal alloc] initWithDropOperation:UIDropOperationCopy];
   p.dropAction = UITextDropActionReplaceAll;

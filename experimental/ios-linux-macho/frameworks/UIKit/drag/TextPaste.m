@@ -74,8 +74,8 @@ BOOL apx_text_takes(ApxTextView *view, NSArray<NSItemProvider *> *providers) {
   return NO;
 }
 
-static void insert(ApxTextView *view, NSArray<NSAttributedString *> *strings, NSRange range, BOOL lent) {
-  if (!strings.count || !view) return;
+static BOOL insert(ApxTextView *view, NSArray<NSAttributedString *> *strings, NSRange range, BOOL lent) {
+  if (!strings.count || !view) return NO;
   id<UITextPasteDelegate> d = view.pasteDelegate;
   range = [view _apxClamp:range];  // time may have passed
   UITextRange *at = [view _apxRange:range];
@@ -90,21 +90,23 @@ static void insert(ApxTextView *view, NSArray<NSAttributedString *> *strings, NS
     }
     all = lines;
   }
-  if (!all.length) return;
+  if (!all.length) return NO;
   BOOL slowly = [d respondsToSelector:@selector(textPasteConfigurationSupporting:shouldAnimatePasteOfAttributedString:toRange:)] &&
                 [d textPasteConfigurationSupporting:view shouldAnimatePasteOfAttributedString:all toRange:at];
   if ([d respondsToSelector:@selector(textPasteConfigurationSupporting:performPasteOfAttributedString:toRange:)]) {
     UITextRange *new = [d textPasteConfigurationSupporting:view performPasteOfAttributedString:all toRange:at];
     if (new) [view _apxSelect:NSMakeRange(NSMaxRange([view _apxRangeOf:new]), 0)];
-    return;
+    return YES;
   }
-  void (^put)(void) = ^{ apx_text_put(view, range, all, lent); };
+  __block BOOL done = NO;
+  void (^put)(void) = ^{ done = apx_text_put(view, range, all, lent); };
   if (slowly && view.window)
     [UIView transitionWithView:view duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve animations:put completion:nil];
   else put();
+  return done;
 }
 
-void apx_text_paste(ApxTextView *view, NSArray<NSItemProvider *> *providers, NSArray *locals, NSRange range, BOOL lent, void (^done)(void)) {
+void apx_text_paste(ApxTextView *view, NSArray<NSItemProvider *> *providers, NSArray *locals, NSRange range, BOOL lent, void (^done)(BOOL put)) {
   NSUInteger n = providers.count;
   id<UITextPasteDelegate> d = view.pasteDelegate;
   NSMutableArray *answers = [NSMutableArray array];
@@ -112,8 +114,8 @@ void apx_text_paste(ApxTextView *view, NSArray<NSItemProvider *> *providers, NSA
   __weak ApxTextView *weak = view;
   void (^finish)(void) = ^{
     [answers removeObjectIdenticalTo:NSNull.null];
-    insert(weak, answers, range, lent);
-    if (done) done();
+    BOOL put = insert(weak, answers, range, lent);
+    if (done) done(put);
   };
   if (!n) return finish();
   for (NSUInteger i = 0; i < n; i++) [answers addObject:NSNull.null];

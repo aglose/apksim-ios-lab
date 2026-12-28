@@ -13,6 +13,7 @@
 - (UIImageAsset *)_apxAsset;  // one that is there already
 - (void)_apxSetAsset:(UIImageAsset *)asset;
 - (UIImage *)_apxTwin;
+@property(nonatomic) BOOL _apxShared;  // everybody who asks for its name gets this one
 @end
 @interface UIImageAsset (Apx)
 - (instancetype)_apxInitWithCatalogImage:(UIImage *)image __attribute__((objc_method_family(init)));

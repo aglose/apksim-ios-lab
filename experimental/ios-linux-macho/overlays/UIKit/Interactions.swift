@@ -8,7 +8,7 @@ extension UIFocusSystem {
 extension UIFocusEnvironment {
   @MainActor @preconcurrency public func contains(_ environment: UIFocusEnvironment) -> Bool {
     var at: UIFocusEnvironment? = environment
-    while let one = at, one !== self { at = one.parent }
+    while let one = at, one !== self { at = one.parentFocusEnvironment }
     return at != nil
   }
 }
