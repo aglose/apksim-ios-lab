@@ -15,6 +15,7 @@ typedef struct {
   int count;
   const int *corners;  // three for each triangle
   int triangles;
+  double margin;     // how far from it others stay
 } ApxSolid;
 typedef struct { D3 at, normal; double gap; } ApxTouch;  // normal: from the second to the first; gap: negative inside each other
 static inline D3 apx_out(const ApxPose *p, D3 v) { return simd_mul(p->turn, v) + p->at; }

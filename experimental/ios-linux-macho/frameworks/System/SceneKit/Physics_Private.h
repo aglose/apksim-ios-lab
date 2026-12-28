@@ -12,6 +12,7 @@
 + (ApxSCNSolids *)of:(SCNGeometry *)geometry scale:(V3)scale type:(NSString *)type;
 - (void)add:(ApxSCNSolids *)other at:(M4)place;
 - (void)add:(ApxSolid)solid;
+- (ApxSCNSolids *)_apxWithin:(double)margin;  // the same, with others kept that far from it
 @end
 @interface SCNPhysicsShape ()
 - (ApxSCNSolids *)_apxSolids;

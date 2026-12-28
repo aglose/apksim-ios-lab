@@ -268,6 +268,18 @@ static void profiles(void) {
   CHECK(light(p, 150, 100) > light(p, 100, 50) + .05 && light(p, 100, 50) > .3 && light(p, 50, 100) < .1 && light(p, 100, 150) < .1);
   lamp.eulerAngles = SCNVector3Make(0, 0, M_PI);
   CHECK(light(taken(s, 0), 50, 100) > .5);
+  lamp.eulerAngles = SCNVector3Make(0, 0, 0);
+  // A headlight and a floodlight, with angles across and up from the beam: a wide one that shines more to the right, and one only upward.
+  for (int type = 2; type < 4; type++) {
+    p = with([NSString stringWithFormat:@"IESNA91\nTILT=NONE\n1 1 1 3 3 %d 1 0 0 0 1 1 1\n-10 0 10\n-40 0 40\n0 0 0\n0 100 0\n0 100 0", type]);
+    CHECK(light(p, 140, 100) > light(p, 100, 100) * .4 && light(p, 60, 100) < light(p, 140, 100) * .8 && light(p, 100, 60) < .02 && light(p, 100, 140) < .02);
+    p = with([NSString stringWithFormat:@"IESNA91\nTILT=NONE\n1 1 1 3 2 %d 1 0 0 0 1 1 1\n0 40 90\n0 10\n100 100 0\n100 100 0", type]);
+    CHECK(light(p, 100, 60) > .3 && fabs(light(p, 100, 140) - light(p, 100, 60)) < .05 && light(p, 60, 100) < .02 && light(p, 140, 100) < .02);
+    // far aside, 26 degrees up for the one is 33 degrees for the other, whose planes turn about the axis across
+    p = with([NSString stringWithFormat:@"IESNA91\nTILT=NONE\n1 1 1 4 1 %d 1 0 0 0 1 1 1\n0 28 30 90\n0\n0 0 100 100", type]);
+    saved(p, type == 2 ? @"typeB" : @"typeA");
+    CHECK((light(p, 190, 39) > .1) == (type == 2) && light(p, 100, 35) > .1);
+  }
   // what cannot be read shines like a lamp without one
   for (NSString *bad in @[@"", @"IESNA91\nTILT=NONE\n1 1 1 99999999 9999999 1 1 0 0 0 1 1 1", @"TILT=NONE\n1 1 1 2 1 1 1 0 0 0 1 1 1 0 90 0 5", @"TILT=NONE\n1 1 1 2 1 1 1 0 0 0 1 1 1 90 0 0 5 5"]) CHECK(light(with(bad), 170, 100) > .3);
 }

@@ -32,6 +32,19 @@ static SCNScene *ground(void) {
   solid(s, [SCNFloor floor], SCNVector3Zero, [SCNPhysicsBody staticBody]);
   return s;
 }
+static void distances(void) {  // a margin keeps others off, also from shapes in a compound and from triangles
+  SCNScene *s = ground();
+  SCNGeometry *box = [SCNBox boxWithWidth:1 height:1 length:1 chamferRadius:0];
+  SCNPhysicsShape *(^shape)(double, NSString *) = ^(double margin, NSString *type) { return [SCNPhysicsShape shapeWithGeometry:box options:@{SCNPhysicsShapeOptionCollisionMargin : @(margin), SCNPhysicsShapeTypeKey : type}]; };
+  SCNPhysicsShape *near = shape(.2, SCNPhysicsShapeTypeConvexHull), *all[] = {shape(0, SCNPhysicsShapeTypeConvexHull), near, [SCNPhysicsShape shapeWithShapes:@[near] transforms:nil]};
+  SCNNode *n[4];
+  for (int i = 0; i < 3; i++) n[i] = solid(s, box, SCNVector3Make(i * 4, 1.5, 0), [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeDynamic shape:all[i]]);
+  solid(s, box, SCNVector3Make(20, 3, 0), [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeStatic shape:shape(.3, SCNPhysicsShapeTypeConcavePolyhedron)]);
+  n[3] = solid(s, [SCNSphere sphereWithRadius:.5], SCNVector3Make(20, 5, 0), [SCNPhysicsBody dynamicBody]);
+  run(film(s), 1, 4);
+  static const double high[] = {.5, .7, .7, 4.3};
+  for (int i = 0; i < 4; i++) NEAR(n[i].presentationNode.position.y, high[i], .03);
+}
 static void falls(void) {
   SCNScene *s = ground();
   AT(s.physicsWorld.gravity, 0, -9.8, 0, 1e-5);
@@ -250,4 +263,4 @@ static void drives(void) {
   }
   CHECK(car.presentationNode.position.x > x + .3);  // to the right, looking to -z
 }
-void bodies(void) { falls(), stands(), masks(), ties(), asks(), fields(), drives(); }
+void bodies(void) { falls(), distances(), stands(), masks(), ties(), asks(), fields(), drives(); }

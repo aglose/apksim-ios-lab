@@ -200,7 +200,7 @@ extern BOOL ApxSCNVideoRuns;  // set when a picture of a video that plays is tak
 - (void)_apxFill:(ApxMaterial *)m keep:(NSMutableArray *)keep;
 - (BOOL)_apxLetsThrough:(const ApxMaterial *)m;
 @end
-enum { ApxProfileHigh = 181, ApxProfileRound = 72 };
+enum { ApxProfileHigh = 181, ApxProfileRound = 180 };
 @interface ApxSCNProfile : NSObject {  // how bright a light is by direction, from 0 to 1
  @public
   float values[ApxProfileRound][ApxProfileHigh];

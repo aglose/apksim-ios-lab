@@ -44,7 +44,8 @@
   double head[13];  // lamps, lumens, factor, vertical angles, horizontal angles, type, units, width, length, height, ballast, future use, watts
   for (int i = 0; i < 13; i++) head[i] = next();
   if (!good || !(head[3] >= 1 && head[3] <= 2000) || !(head[4] >= 1 && head[4] <= 2000)) return nil;
-  if (head[5] != 1) return apx_gap("SceneKit: of photometry files only those of type C are read"), nil;
+  int type = head[5];  // 1: C, planes through the axis that points down; 2: B and 3: A, planes through an axis across the beam
+  if (type != head[5] || type < 1 || type > 3) return nil;
   int nv = head[3], nh = head[4];
   NSMutableData *room = [NSMutableData dataWithLength:(nv + nh + (size_t)nv * nh) * 8];
   double *v = room.mutableBytes, *h = v + nv, *c = h + nh, most = 0;
@@ -59,9 +60,17 @@
   for (int j = 0; j < ApxProfileRound; j++)
     for (int i = 0; i < ApxProfileHigh; i++) {
       double a = i * 180. / (ApxProfileHigh - 1), r = j * 360. / ApxProfileRound;
+      if (type != 1) {  // the beam is where both angles are 0. Without angles below 0 the other side is the same
+        double x = sin(a * M_PI / 180) * cos(r * M_PI / 180), y = sin(a * M_PI / 180) * sin(r * M_PI / 180), z = cos(a * M_PI / 180);
+        a = (type == 3 ? asin(MAX(-1, MIN(1, y))) : atan2(y, z)) * 180 / M_PI, r = (type == 3 ? atan2(x, z) : asin(MAX(-1, MIN(1, x)))) * 180 / M_PI;
+        if (v[0] >= 0) a = fabs(a);
+        if (h[0] >= 0) r = fabs(r);
+        if (nh > 1 && (r < h[0] - 1e-6 || r > last + 1e-6)) continue;
+      }
       if (a < v[0] - 1e-6 || a > v[nv - 1] + 1e-6) continue;  // nothing shines there
       // one plane is all around, 90 degrees are a quarter and 180 a half that repeat mirrored
-      if (last <= 0) r = 0;
+      if (type != 1) ;
+      else if (last <= 0) r = 0;
       else if (last <= 90) r = fmod(r, 180), r = r > 90 ? 180 - r : r;
       else if (last <= 180 && h[0] < 90) r = r > 180 ? 360 - r : r;
       else if (last <= 270 && h[0] >= 90) r = r < 90 ? 180 - r : r > 270 ? 540 - r : r;

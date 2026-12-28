@@ -372,6 +372,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   NSMutableDictionary<NSString *, SCNNode *> *_nodesByID, *_nodesBySID;
   NSMapTable<SCNGeometry *, ApxSCNCorners *> *_corners;
   NSMapTable<SCNGeometry *, NSArray<NSString *> *> *_symbols;  // of the materials of its elements
+  NSMutableDictionary<NSString *, NSMutableArray *> *_uses;  // the materials of an effect, the lights and cameras of an element, the nodes of a list of weights
   NSMutableArray<void (^)(void)> *_after;                   // what waits for all nodes
 }
 - (void)parser:(NSXMLParser *)p didStartElement:(NSString *)name namespaceURI:(NSString *)space qualifiedName:(NSString *)q attributes:(NSDictionary<NSString *, NSString *> *)has {
@@ -395,6 +396,12 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   return [to is:name] ? to : nil;
 }
 
+- (void)use:(id)made of:(NSString *)identifier {
+  if (!made || !identifier) return;
+  if (!_uses) _uses = [NSMutableDictionary new];
+  if (!_uses[identifier]) _uses[identifier] = [NSMutableArray new];
+  [_uses[identifier] addObject:made];
+}
 // The numbers of a <source>.
 - (Values)values:(ApxSCNTag *)source {
   ApxSCNTag *reads = [source path:@"technique_common/accessor"], *array = [source one:@"float_array"];
@@ -447,6 +454,11 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   if ([[s one:@"magfilter"].words isEqual:@"NEAREST"]) p.magnificationFilter = SCNFilterModeNearest;
   for (ApxSCNTag *b in [instance all:@"bind_vertex_input"]) if ([b->_has[@"semantic"] isEqual:texture->_has[@"texcoord"]]) p.mappingChannel = MIN(1, MAX(0, b->_has[@"input_set"].integerValue));
 }
+static float opaque(NSString *mode, const float *f, size_t n, float clear) {
+  float a = n >= 4 ? f[3] : 1, l = 0.212671f * f[0] + 0.715160f * f[1] + 0.072169f * f[2];
+  float o = [mode isEqual:@"RGB_ZERO"] ? 1 - l * clear : [mode isEqual:@"RGB_ONE"] ? l * clear : [mode isEqual:@"A_ZERO"] ? 1 - a * clear : a * clear;
+  return MAX(0, MIN(1, o));
+}
 - (SCNMaterial *)material:(NSString *)identifier binds:(ApxSCNTag *)instance {
   ApxSCNTag *t = identifier ? _ids[identifier] : nil;
   if (![t is:@"material"]) return nil;
@@ -457,6 +469,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   ApxSCNTag *effect = [self linked:[t one:@"instance_effect"] by:@"url" as:@"effect"], *profile = [effect one:@"profile_COMMON"], *technique = [profile one:@"technique"], *kind = nil;
   for (NSString *n in @[@"phong", @"blinn", @"lambert", @"constant"]) if ((kind = [technique one:n])) { m.lightingModelName = @{@"phong" : SCNLightingModelPhong, @"blinn" : SCNLightingModelBlinn, @"lambert" : SCNLightingModelLambert, @"constant" : SCNLightingModelConstant}[n]; break; }
   if (!kind) return m;
+  [self use:m of:effect->_has[@"id"]];
   ApxSCNTag *(^one)(NSString *) = ^ApxSCNTag *(NSString *n) { return [kind one:n]; };
   if (one(@"diffuse")) [self fill:m.diffuse from:one(@"diffuse") effect:profile binds:instance];
   if (one(@"ambient")) [self fill:m.ambient from:one(@"ambient") effect:profile binds:instance], m.locksAmbientWithDiffuse = NO;
@@ -478,9 +491,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
     const float *f = d.bytes;
     if ([through one:@"texture"]) [self fill:m.transparent from:through effect:profile binds:instance], m.transparency = clear;
     else if (d.length >= 12) {
-      float a = d.length >= 16 ? f[3] : 1, l = 0.212671f * f[0] + 0.715160f * f[1] + 0.072169f * f[2];
-      float opaque = [mode isEqual:@"RGB_ZERO"] ? 1 - l * clear : [mode isEqual:@"RGB_ONE"] ? l * clear : [mode isEqual:@"A_ZERO"] ? 1 - a * clear : a * clear;
-      m.transparency = MAX(0, MIN(1, opaque));
+      m.transparency = opaque(mode, f, d.length / 4, clear);
     }
     m.transparencyMode = [mode hasPrefix:@"RGB"] ? SCNTransparencyModeRGBZero : SCNTransparencyModeAOne;
   } else m.transparency = MAX(0, MIN(1, clear));
@@ -489,12 +500,70 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
 }
 
 // ---- Geometry ----
+static NSString *const ANY_MATERIAL = @"\1any";  // of a spline: lines name no material
+// The curves between control points, as the specification writes them; the lines that stand for each have LINEAR_STEPS steps, or 16.
+- (SCNGeometry *)spline:(ApxSCNTag *)t {
+  Values at = {0}, in = {0}, out = {0}, steps = {0};
+  NSArray<NSString *> *how = nil;
+  for (ApxSCNTag *i in [[t one:@"control_vertices"] all:@"input"]) {
+    ApxSCNTag *source = [self linked:i by:@"source" as:@"source"];
+    NSString *k = i->_has[@"semantic"];
+    if (!source) return [self wrong:SCNConsistencyInvalidURIError with:i says:@"An input names a source that is not there."];
+    if ([k isEqual:@"POSITION"]) at = [self values:source];
+    else if ([k isEqual:@"IN_TANGENT"]) in = [self values:source];
+    else if ([k isEqual:@"OUT_TANGENT"]) out = [self values:source];
+    else if ([k isEqual:@"LINEAR_STEPS"]) steps = [self values:source];
+    else if ([k isEqual:@"INTERPOLATION"]) how = [source one:@"Name_array"].list;
+  }
+  if (at.parts < 2 || at.count < 2) return [self wrong:SCNConsistencyMissingElementError with:t says:@"A spline has fewer than two points."];
+  BOOL closed = [@[@"true", @"1"] containsObject:t->_has[@"closed"] ?: @""];
+  int n = (int)MIN(at.count, 1 << 20);
+  V3 (^point)(Values, int) = ^V3(Values v, int i) {
+    const float *f = v.f + (size_t)i * v.stride + v.offset;
+    return (V3){f[0], f[1], v.parts > 2 ? f[2] : 0};
+  };
+  V3 (^around)(int) = ^V3(int i) { return point(at, closed ? (i + n) % n : MAX(0, MIN(n - 1, i))); };
+  NSMutableData *points = [NSMutableData new], *lines = [NSMutableData new];
+  void (^add)(V3) = ^(V3 p) { float f[3] = {p.x, p.y, p.z}; [points appendBytes:f length:12]; };
+  int last = closed ? n : n - 1;
+  for (int i = 0; i < last && points.length < 48 << 20; i++) {
+    NSString *kind = i < (int)how.count ? how[i] : @"LINEAR";
+    int next = (i + 1) % n, many = steps.count > (size_t)i ? MAX(1, MIN(256, (int)MIN(256, MAX(1, *(steps.f + (size_t)i * steps.stride + steps.offset))))) : 16;
+    V3 p0 = point(at, i), p3 = point(at, next), a = p0, b = p3;  // a, b: the two points between of a Bezier curve
+    BOOL tangents = (size_t)i < out.count && (size_t)next < in.count && out.parts >= at.parts && in.parts >= at.parts;
+    if ([kind isEqual:@"BEZIER"] && tangents) a = point(out, i), b = point(in, next);
+    else if ([kind isEqual:@"HERMITE"] && tangents) a = p0 + point(out, i) / 3, b = p3 - point(in, next) / 3;
+    else if ([kind isEqual:@"CARDINAL"]) a = p0 + (p3 - around(i - 1)) / 6, b = p3 - (around(i + 2) - p0) / 6;
+    else if ([kind isEqual:@"BSPLINE"]) {
+      V3 before = around(i - 1), after = around(i + 2);
+      a = (2 * p0 + p3) / 3, b = (p0 + 2 * p3) / 3;
+      V3 from = (before + 4 * p0 + p3) / 6, to = (p0 + 4 * p3 + after) / 6;
+      p0 = from, p3 = to;
+    } else many = 1;
+    if (!i) add(p0);
+    for (int k = 1; k <= many; k++) {
+      float u = (float)k / many, v = 1 - u;
+      add(k == many ? p3 : v * v * v * p0 + 3 * v * v * u * a + 3 * v * u * u * b + u * u * u * p3);
+    }
+  }
+  uint32_t count = (uint32_t)(points.length / 12);
+  for (uint32_t i = 0; i + 1 < count; i++) [lines appendBytes:(uint32_t[]){i, i + 1} length:8];
+  SCNGeometrySource *source = [SCNGeometrySource geometrySourceWithData:points semantic:SCNGeometrySourceSemanticVertex vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:12];
+  return [SCNGeometry geometryWithSources:@[source] elements:@[ApxSCNElementOf(lines, SCNGeometryPrimitiveTypeLine)]];
+}
 - (SCNGeometry *)geometry:(NSString *)identifier {
   ApxSCNTag *t = identifier ? _ids[identifier] : nil, *mesh = [t one:@"mesh"] ?: [t one:@"convex_mesh"];
   if (![t is:@"geometry"]) return nil;
   NSString *key = [@"geometry/" stringByAppendingString:identifier];
   if (_made[key]) return _made[key];
-  if (!mesh) { apx_gap("SceneKit: splines and surfaces of Collada files are not read"); return nil; }
+  if (!mesh && [t one:@"spline"]) {
+    SCNGeometry *g = [self spline:[t one:@"spline"]];
+    if (!g) return nil;
+    g.name = t->_has[@"name"] ?: identifier, _made[key] = g;
+    [_symbols setObject:@[ANY_MATERIAL] forKey:g], [self enter:g as:identifier];
+    return g;
+  }
+  if (!mesh) { apx_gap("SceneKit: surfaces that a Collada file describes by formulas (brep) are not read"); return nil; }
   // the inputs of all lists: the first list says which there are
   ApxSCNTag *vertices = [mesh one:@"vertices"];
   enum { POSITION, NORMAL, COLOR, UV0, UV1, KINDS };
@@ -590,7 +659,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   ApxSCNTag *binds = [instance path:@"bind_material/technique_common"];
   for (NSString *s in symbols) {
     SCNMaterial *m = nil;
-    for (ApxSCNTag *b in [binds all:@"instance_material"]) if ([b->_has[@"symbol"] isEqual:s]) m = [self material:[b link:@"target"] binds:b];
+    for (ApxSCNTag *b in [binds all:@"instance_material"]) if ([b->_has[@"symbol"] isEqual:s] || (s == ANY_MATERIAL && !m)) m = [self material:[b link:@"target"] binds:b];
     [materials addObject:m ?: [self material:s binds:nil] ?: [SCNMaterial material]];
   }
   BOOL first = !g.materials.count || !_made[[NSString stringWithFormat:@"used/%p", g]];
@@ -615,7 +684,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
     Values weights = {0};
     for (ApxSCNTag *i in [[morph one:@"targets"] all:@"input"]) {
       ApxSCNTag *s = [self linked:i by:@"source" as:@"source"];
-      if ([i->_has[@"semantic"] isEqual:@"MORPH_WEIGHT"]) weights = [self values:s];
+      if ([i->_has[@"semantic"] isEqual:@"MORPH_WEIGHT"]) weights = [self values:s], [self use:node of:s->_has[@"id"]], [self use:node of:[s one:@"float_array"]->_has[@"id"]];
       else if ([i->_has[@"semantic"] isEqual:@"MORPH_TARGET"])
         for (NSString *n in ([s one:@"IDREF_array"] ?: [s one:@"Name_array"]).list) {
           SCNGeometry *t = [self geometry:n];
@@ -753,7 +822,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
     l.color = [UIColor colorWithRed:f[0] / most green:f[1] / most blue:f[2] / most alpha:1], l.intensity = 1000 * most;
   }
   if ([kind->_name isEqual:@"spot"]) l.spotOuterAngle = number(@"falloff_angle", 180), l.spotInnerAngle = 0;
-  [self enter:l as:t->_has[@"id"]];
+  [self enter:l as:t->_has[@"id"]], [self use:l of:t->_has[@"id"]];
   return l;
 }
 - (SCNCamera *)camera:(ApxSCNTag *)t {
@@ -767,7 +836,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   else if (number(@"xfov") > 0) c.fieldOfView = number(@"xfov"), c.projectionDirection = SCNCameraProjectionDirectionHorizontal;
   if (number(@"znear") > 0) c.zNear = number(@"znear");
   if (number(@"zfar") > 0) c.zFar = number(@"zfar");
-  [self enter:c as:t->_has[@"id"]];
+  [self enter:c as:t->_has[@"id"]], [self use:c of:t->_has[@"id"]];
   return c;
 }
 
@@ -791,100 +860,172 @@ static void sampled(Values in, Values out, Values inT, Values outT, const uint8_
   }
   for (int k = 0; k < out.parts; k++) to[k] = a[k] + (b[k] - a[k]) * s;
 }
-typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; ApxSCNTag *__unsafe_unretained element; int part, columns; } Channel;
-- (void)channels:(ApxSCNTag *)t into:(NSMutableDictionary<NSString *, NSMutableArray<NSArray *> *> *)byNode {
-  for (ApxSCNTag *c in [t all:@"animation"]) [self channels:c into:byNode];
+typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; ApxSCNTag *__unsafe_unretained element; int part; } Channel;
+- (void)channels:(ApxSCNTag *)t into:(NSMutableDictionary<NSString *, NSMutableArray<NSArray *> *> *)byName {
+  for (ApxSCNTag *c in [t all:@"animation"]) [self channels:c into:byName];
   for (ApxSCNTag *c in [t all:@"channel"]) {
     ApxSCNTag *s = [self linked:c by:@"source" as:@"sampler"];
     NSString *target = c->_has[@"target"];
-    NSRange slash = [target rangeOfString:@"/"];
-    if (!s || !target || slash.location == NSNotFound) continue;
-    NSString *node = [target substringToIndex:slash.location];
-    if (!byNode[node]) byNode[node] = [NSMutableArray new];
-    [byNode[node] addObject:@[s, [target substringFromIndex:slash.location + 1]]];
+    NSRange end = [target rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"/("]];
+    if (!s || !target || end.location == NSNotFound) continue;
+    NSString *name = [target substringToIndex:end.location];
+    if (!byName[name]) byName[name] = [NSMutableArray new];
+    [byName[name] addObject:@[s, [target substringFromIndex:end.location + ([target characterAtIndex:end.location] == '/')]]];
   }
 }
+// One channel: what moves is the element that a path of scoped names leads to, and the part of it that comes last.
+- (BOOL)channel:(Channel *)ch of:(ApxSCNTag *)sampler path:(NSString *)path in:(ApxSCNTag *)element keep:(NSMutableArray *)keep {
+  *ch = (Channel){.part = -1};
+  NSUInteger from = [path rangeOfString:@"/" options:NSBackwardsSearch].location;
+  if (from == NSNotFound) from = 0;
+  NSRange end = [path rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@".("] options:0 range:NSMakeRange(from, path.length - from)];
+  NSString *names = end.location == NSNotFound ? path : [path substringToIndex:end.location], *rest = [path substringFromIndex:names.length];
+  ApxSCNTag *to = element;
+  for (NSString *sid in names.length ? [names componentsSeparatedByString:@"/"] : @[]) {
+    ApxSCNTag *next = nil;
+    for (ApxSCNTag *c in to->_in) if ([c->_has[@"sid"] isEqual:sid] || (!c->_has[@"sid"] && [c->_name isEqual:sid])) next = c;
+    if (!next && ![element is:@"node"]) next = [to sid:sid] ?: [to find:sid];
+    if (!next) return NO;
+    to = next;
+  }
+  if (![to is:@"node"]) to = [to one:@"color"] ?: [to one:@"float"] ?: to;  // the property was named, not its value
+  ch->element = to;
+  for (ApxSCNTag *i in [sampler all:@"input"]) {
+    ApxSCNTag *s = [self linked:i by:@"source" as:@"source"];
+    NSString *k = i->_has[@"semantic"];
+    if ([k isEqual:@"INPUT"]) ch->in = [self values:s];
+    else if ([k isEqual:@"OUTPUT"]) ch->out = [self values:s];
+    else if ([k isEqual:@"IN_TANGENT"]) ch->inT = [self values:s];
+    else if ([k isEqual:@"OUT_TANGENT"]) ch->outT = [self values:s];
+    else if ([k isEqual:@"INTERPOLATION"]) {
+      NSMutableData *how = [NSMutableData new];
+      for (NSString *w in [s one:@"Name_array"].list) { char c = [w characterAtIndex:0]; [how appendBytes:&c length:1]; }
+      [keep addObject:how], ch->how = how;
+    }
+  }
+  if (ch->how.length < ch->in.count) ch->how = nil;
+  if (!ch->in.count || !ch->out.count || ch->out.parts > 16) return NO;
+  NSUInteger member = [@[@".X", @".Y", @".Z", @".ANGLE", @".R", @".G", @".B", @".A"] indexOfObject:rest];
+  if (member != NSNotFound) ch->part = member % 4;
+  if ([rest hasPrefix:@"("]) {
+    int a = 0, b = -1;
+    sscanf(rest.UTF8String, "(%d)(%d)", &a, &b);
+    if (a < 0 || a > 1 << 20 || b > 3) return NO;
+    ch->part = b >= 0 ? b * 4 + a : a;  // a matrix: column, then row; the numbers of a row are written next to each other
+  }
+  return YES;
+}
+// The times that keys are needed at, from 0 on; with `dense` also places in between.
+static NSData *moments(const Channel *ch, size_t n, BOOL dense) {
+  NSMutableData *times = [NSMutableData new], *all = [NSMutableData new];
+  for (size_t k = 0; k < n; k++) for (size_t i = 0; i < ch[k].in.count && i < 20000; i++) [times appendBytes:ch[k].in.f + i * ch[k].in.stride + ch[k].in.offset length:4];
+  size_t count = times.length / 4;
+  float *at = times.mutableBytes, last = -1;
+  __block size_t made = 0;
+  if (!count) return all;
+  qsort_b(at, count, 4, ^int(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; });
+  void (^key)(float) = ^(float time) { if (made++ < 20000) [all appendBytes:&time length:4]; };
+  if (at[0] > 0) key(0), last = 0;
+  for (size_t i = 0; i < count && made < 20000; i++) {
+    if (at[i] <= last && i) continue;
+    if (dense && i) for (float step = 1 / 30.f, x = last + step; x < at[i] - step / 2 && made < 20000; x += step) key(x);
+    key(at[i]), last = at[i];
+  }
+  return all;
+}
+// The numbers of an element at a time, or nil if no channel moves it.
+static NSData *moved(const Channel *ch, size_t n, ApxSCNTag *c, float time) {
+  NSMutableData *d = nil;
+  for (size_t i = 0; i < n; i++) {
+    if (ch[i].element != c) continue;
+    float v[16];
+    sampled(ch[i].in, ch[i].out, ch[i].inT, ch[i].outT, ch[i].how.bytes, time, v);
+    if (!d) d = [[c floats] mutableCopy];
+    float *to = d.mutableBytes;
+    size_t room = d.length / 4;
+    if (ch[i].part < 0) memcpy(to, v, MIN(room, (size_t)ch[i].out.parts) * 4);
+    else if ((size_t)ch[i].part < room) to[ch[i].part] = v[0];
+  }
+  return d;
+}
 - (void)animate:(ApxSCNTag *)t {
-  NSMutableDictionary<NSString *, NSMutableArray<NSArray *> *> *byNode = [NSMutableDictionary new];
-  [self channels:t into:byNode];
-  for (NSString *name in byNode) {
+  NSMutableDictionary<NSString *, NSMutableArray<NSArray *> *> *byName = [NSMutableDictionary new];
+  [self channels:t into:byName];
+  for (NSString *name in byName) {
     ApxSCNTag *element = _ids[name];
-    SCNNode *node = _nodesByID[name];
-    if (!element || !node) { if (_ids[name]) apx_gap("SceneKit: only the transforms of nodes move in a Collada file"); continue; }
-    NSMutableData *channels = [NSMutableData new], *times = [NSMutableData new];
+    NSArray *owners = _nodesByID[name] ? @[_nodesByID[name]] : _uses[name];
+    if (!element || !owners.count) { if (element && ![element is:@"node"]) apx_gap("SceneKit: of a Collada file only nodes, materials, lights, cameras and the weights of morphs move"); continue; }
+    NSMutableData *channels = [NSMutableData new];
     NSMutableArray *keep = [NSMutableArray new];
     BOOL turns = NO;
-    for (NSArray *pair in byNode[name]) {
-      ApxSCNTag *sampler = pair[0];
-      NSString *path = pair[1], *sid = [path componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@".("]].firstObject, *rest = [path substringFromIndex:sid.length];
-      Channel ch = {.part = -1, .columns = 0};
-      for (ApxSCNTag *c in element->_in) if ([c->_has[@"sid"] isEqual:sid] || (!c->_has[@"sid"] && [c->_name isEqual:sid])) ch.element = c;
-      if (!ch.element) continue;
-      for (ApxSCNTag *i in [sampler all:@"input"]) {
-        ApxSCNTag *s = [self linked:i by:@"source" as:@"source"];
-        NSString *k = i->_has[@"semantic"];
-        if ([k isEqual:@"INPUT"]) ch.in = [self values:s];
-        else if ([k isEqual:@"OUTPUT"]) ch.out = [self values:s];
-        else if ([k isEqual:@"IN_TANGENT"]) ch.inT = [self values:s];
-        else if ([k isEqual:@"OUT_TANGENT"]) ch.outT = [self values:s];
-        else if ([k isEqual:@"INTERPOLATION"]) {
-          NSMutableData *how = [NSMutableData new];
-          for (NSString *w in [s one:@"Name_array"].list) { char c = [w characterAtIndex:0]; [how appendBytes:&c length:1]; }
-          if (how.length < ch.in.count) how.length = ch.in.count;
-          [keep addObject:how], ch.how = how;
-        }
-      }
-      if (ch.how.length < ch.in.count) ch.how = nil;
-      if (!ch.in.count || !ch.out.count || ch.out.parts > 16) continue;
-      static NSString *const members[] = {@".X", @".Y", @".Z", @".ANGLE"};
-      for (int k = 0; k < 4; k++) if ([rest isEqual:members[k]]) ch.part = k;
-      if ([rest hasPrefix:@"("]) {
-        int a = 0, b = -1;
-        sscanf(rest.UTF8String, "(%d)(%d)", &a, &b);
-        ch.part = b >= 0 ? b * 4 + a : a;  // a matrix: column, then row; the numbers of a row are written next to each other
-        if (ch.part < 0 || ch.part > 15) continue;
-      }
-      if ([ch.element->_name isEqual:@"rotate"]) turns = YES;
-      for (size_t i = 0; i < ch.in.count && i < 20000; i++) [times appendBytes:ch.in.f + i * ch.in.stride + ch.in.offset length:4];
-      if (ch.how && memchr(ch.how.bytes, 'B', ch.how.length)) turns = YES;
+    for (NSArray *pair in byName[name]) {
+      Channel ch;
+      if (![self channel:&ch of:pair[0] path:pair[1] in:element keep:keep]) continue;
+      if ([ch.element is:@"rotate"] || (ch.how && memchr(ch.how.bytes, 'B', ch.how.length))) turns = YES;  // turns and curves need places in between
       [channels appendBytes:&ch length:sizeof ch];
     }
-    size_t count = times.length / 4, n = channels.length / sizeof(Channel);
-    if (!count || !n) continue;
-    float *at = times.mutableBytes;
-    qsort_b(at, count, 4, ^int(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; });
-    NSMutableArray<NSNumber *> *keys = [NSMutableArray new];
-    NSMutableArray<NSValue *> *values = [NSMutableArray new];
-    float end = MAX(1e-3f, at[count - 1]);
     const Channel *ch = channels.bytes;
-    void (^key)(float) = ^(float time) {
-      SCNMatrix4 m = M4To([self placeOf:element with:^NSData *(ApxSCNTag *c) {
-        NSMutableData *d = nil;
-        for (size_t i = 0; i < n; i++) {
-          if (ch[i].element != c) continue;
-          float v[16];
-          sampled(ch[i].in, ch[i].out, ch[i].inT, ch[i].outT, ch[i].how.bytes, time, v);
-          if (!d) d = [[c floats] mutableCopy];
-          float *to = d.mutableBytes;
-          size_t room = d.length / 4;
-          if (ch[i].part < 0) memcpy(to, v, MIN(room, (size_t)ch[i].out.parts) * 4);
-          else if ((size_t)ch[i].part < room) to[ch[i].part] = v[0];
-        }
-        return d;
-      }]);
-      [keys addObject:@(MAX(0, time) / end)], [values addObject:[NSValue valueWithSCNMatrix4:m]];
+    size_t n = channels.length / sizeof(Channel);
+    NSData *times = moments(ch, n, turns);
+    size_t count = times.length / 4;
+    const float *at = times.bytes;
+    if (!count || !n) continue;
+    float end = MAX(1e-3f, at[count - 1]);
+    NSMutableArray<NSNumber *> *keys = [NSMutableArray new];
+    for (size_t i = 0; i < count; i++) [keys addObject:@(MAX(0, at[i]) / end)];
+    __block int made = 0;
+    void (^add)(NSString *, id (^)(float)) = ^(NSString *path, id (^value)(float)) {
+      NSMutableArray *values = [NSMutableArray new];
+      for (size_t i = 0; i < count; i++) @autoreleasepool { [values addObject:value(at[i])]; }
+      CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:path];
+      a.values = values, a.keyTimes = keys, a.duration = end, a.removedOnCompletion = NO;
+      NSString *identifier = byName.count > 1 ? [NSString stringWithFormat:@"%@-%@", t->_has[@"id"] ?: @"animation", name] : t->_has[@"id"] ?: [name stringByAppendingString:@"-animation"];
+      if (made++) identifier = [NSString stringWithFormat:@"%@-%@", identifier, path];
+      [self enter:a as:identifier];
+      for (id owner in owners) [self->_moves addObject:@[owner, a, identifier]];
     };
-    float last = -1;
-    if (at[0] > 0) key(0), last = 0;
-    for (size_t i = 0; i < count && values.count < 20000; i++) {
-      if (at[i] <= last && i) continue;
-      if (turns && i) for (float step = 1 / 30.f, x = last + step; x < at[i] - step / 2 && values.count < 20000; x += step) key(x);  // turns and curves need places in between
-      key(at[i]), last = at[i];
-    }
-    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
-    a.values = values, a.keyTimes = keys, a.duration = end, a.removedOnCompletion = NO;
-    NSString *identifier = byNode.count > 1 ? [NSString stringWithFormat:@"%@-%@", t->_has[@"id"] ?: @"animation", name] : t->_has[@"id"] ?: [name stringByAppendingString:@"-animation"];
-    [self enter:a as:identifier], [_moves addObject:@[node, a, identifier]];
+    if ([element is:@"node"]) add(@"transform", ^id(float time) { return [NSValue valueWithSCNMatrix4:M4To([self placeOf:element with:^NSData *(ApxSCNTag *c) { return moved(ch, n, c, time); }])]; });
+    else if ([element is:@"effect"]) [self effect:element channels:ch count:n add:add];
+    else if ([element is:@"light"] || [element is:@"camera"]) [self device:element channels:ch count:n add:add];
+    else
+      for (size_t i = 0; i < n; i++) {  // weights
+        const Channel *one = ch + i;
+        SCNMorpher *m = ((SCNNode *)owners[0]).morpher;
+        if (one->element != element && ![one->element is:@"float_array"]) continue;
+        if (one->part >= 0 && (NSUInteger)one->part < m.targets.count) add([NSString stringWithFormat:@"morpher.weights[%d]", one->part], ^id(float time) { float v[16]; sampled(one->in, one->out, one->inT, one->outT, one->how.bytes, time, v); return @(v[0]); });
+      }
+  }
+}
+- (void)effect:(ApxSCNTag *)effect channels:(const Channel *)ch count:(size_t)n add:(void (^)(NSString *, id (^)(float)))add {
+  ApxSCNTag *technique = [effect path:@"profile_COMMON/technique"], *kind = [technique one:@"phong"] ?: [technique one:@"blinn"] ?: [technique one:@"lambert"] ?: [technique one:@"constant"];
+  BOOL (^moves)(ApxSCNTag *) = ^BOOL(ApxSCNTag *c) { for (size_t i = 0; i < n && c; i++) if (ch[i].element == c) return YES; return NO; };
+  for (NSString *name in @[@"diffuse", @"ambient", @"specular", @"emission", @"reflective"]) {
+    ApxSCNTag *c = [[kind one:name] one:@"color"];
+    if (moves(c) && [c floats].length >= 12) add([name stringByAppendingString:@".contents"], ^id(float time) { NSData *d = moved(ch, n, c, time); const float *f = d.bytes; return [UIColor colorWithRed:f[0] green:f[1] blue:f[2] alpha:d.length >= 16 ? f[3] : 1]; });
+  }
+  ApxSCNTag *shine = [[kind one:@"shininess"] one:@"float"], *clear = [[kind one:@"transparency"] one:@"float"], *through = [kind one:@"transparent"], *color = [through one:@"color"];
+  if (moves(shine) && [shine floats].length) add(@"shininess", ^id(float time) { return @(MIN(1000, *(const float *)moved(ch, n, shine, time).bytes)); });
+  if ((moves(clear) && [clear floats].length) || (moves(color) && [color floats].length >= 12))
+    add(@"transparency", ^id(float time) {
+      NSData *a = moved(ch, n, clear, time) ?: [clear floats], *d = moved(ch, n, color, time) ?: [color floats];
+      float much = a.length ? *(const float *)a.bytes : 1;
+      return @(d.length >= 12 ? opaque(through->_has[@"opaque"] ?: @"A_ONE", d.bytes, d.length / 4, much) : MAX(0, MIN(1, much)));
+    });
+}
+- (void)device:(ApxSCNTag *)element channels:(const Channel *)ch count:(size_t)n add:(void (^)(NSString *, id (^)(float)))add {
+  static NSDictionary<NSString *, NSString *> *paths;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ paths = @{@"falloff_angle" : @"spotOuterAngle", @"xfov" : @"fieldOfView", @"yfov" : @"fieldOfView", @"ymag" : @"orthographicScale", @"znear" : @"zNear", @"zfar" : @"zFar"}; });
+  NSMutableSet *done = [NSMutableSet new];
+  for (size_t i = 0; i < n; i++) {
+    ApxSCNTag *c = ch[i].element;
+    size_t numbers = [c floats].length / 4;
+    if (!numbers || [done containsObject:c]) continue;
+    [done addObject:c];
+    if ([c is:@"color"] && numbers >= 3) {  // a light can be brighter than white
+      add(@"color", ^id(float time) { const float *f = moved(ch, n, c, time).bytes; float most = MAX(1, MAX(f[0], MAX(f[1], f[2]))); return [UIColor colorWithRed:f[0] / most green:f[1] / most blue:f[2] / most alpha:1]; });
+      add(@"intensity", ^id(float time) { const float *f = moved(ch, n, c, time).bytes; return @(1000 * MAX(1, MAX(f[0], MAX(f[1], f[2])))); });
+    } else if (paths[c->_name]) add(paths[c->_name], ^id(float time) { return @(*(const float *)moved(ch, n, c, time).bytes); });
   }
 }
 

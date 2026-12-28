@@ -16,6 +16,12 @@
   apx_solid_box(&s, &p, &low, &high);
   _low = simd_min(_low, low), _high = simd_max(_high, high);
 }
+- (ApxSCNSolids *)_apxWithin:(double)margin {
+  if (!margin || !_count) return self;
+  for (int i = 0; i < _count; i++) _all[i].margin += margin;
+  _low -= margin, _high += margin;
+  return self;
+}
 - (void)add:(ApxSCNSolids *)o at:(M4)place {
   if (!o || o == self) return;
   [_keep addObject:o];
@@ -115,7 +121,6 @@ static int outermost(const ApxMesh *m, V3 scale, D3 *out) {
 static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray *transforms) {
   SCNPhysicsShape *s = [c new];
   s->_source = source, s->_options = [options copy], s->_transforms = [transforms copy];
-  if (options[SCNPhysicsShapeOptionCollisionMargin]) apx_gap("SceneKit: a physics shape has no collision margin");
   return s;
 }
 + (instancetype)shapeWithGeometry:(SCNGeometry *)g options:(NSDictionary *)options { return g ? shape(self, g, options, nil) : nil; }
@@ -168,7 +173,10 @@ static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray
   NSValue *scaled = _options[SCNPhysicsShapeScaleKey];
   V3 scale = [scaled isKindOfClass:NSValue.class] && !strcmp(scaled.objCType, @encode(SCNVector3)) ? V3From(scaled.SCNVector3Value) : (V3){1, 1, 1};
   NSString *type = _options[SCNPhysicsShapeTypeKey];
-  if ([source isKindOfClass:SCNGeometry.class]) return _solids = [ApxSCNSolids of:source scale:scale type:type];
+  id keepsOff = _options[SCNPhysicsShapeOptionCollisionMargin];  // UNDOCUMENTED: so far from the shape are others stopped
+  double margin = [keepsOff isKindOfClass:NSNumber.class] ? [keepsOff doubleValue] : 0;
+  margin = margin > 0 && margin < 1e6 ? margin : 0;
+  if ([source isKindOfClass:SCNGeometry.class]) return _solids = [[ApxSCNSolids of:source scale:scale type:type] _apxWithin:margin];
   ApxSCNSolids *all = [ApxSCNSolids new];
   if ([source isKindOfClass:SCNNode.class]) {
     SCNNode *top = source;
@@ -200,7 +208,7 @@ static SCNPhysicsShape *shape(Class c, id source, NSDictionary *options, NSArray
       if ([s isKindOfClass:SCNPhysicsShape.class]) [all add:[s _apxSolids:depth + 1] at:m];
     }
   }
-  return _solids = all;
+  return _solids = [all _apxWithin:margin];
 }
 - (ApxSCNSolids *)_apxSolids { return [self _apxSolids:0]; }
 @end

@@ -320,17 +320,18 @@ void apx_solid_box(const ApxSolid *s, const ApxPose *p, D3 *low, D3 *high) {
   if (s->kind == APX_FACES) {
     *low = (D3){INFINITY, INFINITY, INFINITY}, *high = -*low;
     for (int i = 0; i < s->count; i++) { D3 q = apx_out(&o.pose, s->points[i]); *low = simd_min(*low, q), *high = simd_max(*high, q); }
+    *low -= s->margin, *high += s->margin;
     return;
   }
   for (int i = 0; i < 3; i++) {
     D3 way = {0, 0, 0};
-    way[i] = 1, (*high)[i] = furthest(&o, way)[i] + o.skin, (*low)[i] = furthest(&o, -way)[i] - o.skin;
+    way[i] = 1, (*high)[i] = furthest(&o, way)[i] + o.skin + s->margin, (*low)[i] = furthest(&o, -way)[i] - o.skin - s->margin;
   }
 }
-int apx_touch(const ApxSolid *a, const ApxPose *pa, const ApxSolid *b, const ApxPose *pb, double near, ApxTouch *out, int room) {
+static int touching(const ApxSolid *a, const ApxPose *pa, const ApxSolid *b, const ApxPose *pb, double near, ApxTouch *out, int room) {
   if (a->kind == APX_FACES && b->kind == APX_FACES) return 0;
   if (a->kind == APX_FACES) {
-    int n = apx_touch(b, pb, a, pa, near, out, room);
+    int n = touching(b, pb, a, pa, near, out, room);
     for (int i = 0; i < n; i++) out[i].normal = -out[i].normal;
     return n;
   }
@@ -359,6 +360,12 @@ int apx_touch(const ApxSolid *a, const ApxPose *pa, const ApxSolid *b, const Apx
       out[n++] = some[k];
     }
   }
+  return n;
+}
+int apx_touch(const ApxSolid *a, const ApxPose *pa, const ApxSolid *b, const ApxPose *pb, double near, ApxTouch *out, int room) {
+  double margin = a->margin + b->margin;
+  int n = touching(a, pa, b, pb, near + margin, out, room);
+  for (int i = 0; i < n; i++) out[i].gap -= margin;
   return n;
 }
 

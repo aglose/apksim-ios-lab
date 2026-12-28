@@ -163,7 +163,7 @@ WAKES(NSUInteger, contactTestBitMask, setContactTestBitMask, _altered = YES) WAK
             ApxPose p = {matrix_identity_double3x3, {0, 0, 0}};
             ApxSolid flat = *s;
             D3 low, high;
-            flat.pose = p, apx_solid_box(&flat, &p, &low, &high);
+            flat.pose = p, flat.margin = 0, apx_solid_box(&flat, &p, &low, &high);
             D3 d = simd_max(high - low, (D3){1e-3, 1e-3, 1e-3});
             volume = d.x * d.y * d.z, own = (D3){d.y * d.y + d.z * d.z, d.x * d.x + d.z * d.z, d.x * d.x + d.y * d.y} / 12;
           }
