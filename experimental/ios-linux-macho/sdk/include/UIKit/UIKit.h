@@ -89,5 +89,8 @@
 #import <UIKit/UISnapBehavior.h>
 #import <UIKit/UITextAids.h>
 #import <UIKit/UISymbolContentTransition.h>
+#import <UIKit/NSSymbolEffect.h>
+#import <UIKit/UIPopoverBackgroundView.h>
+#import <UIKit/UIFontPickerViewController.h>
 #import <UIKit/UITextFormattingViewController.h>
 #endif

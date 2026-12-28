@@ -210,8 +210,8 @@ double CTLineGetTrailingWhitespaceWidth(CTLineRef ref) {
 CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
   CGFloat a = 0, d = 0, g = 0, w = CTLineGetTypographicBounds(l, &a, &d, &g);
   if (!l) return CGRectZero;
-  if (options & ~(CTLineBoundsOptions)31 || options & kCTLineBoundsUseOpticalBounds) apx_gap("CTLineGetBoundsWithOptions: optical bounds, and the room other languages need");
-  else if (options & kCTLineBoundsUseGlyphPathBounds) {
+  // Optical bounds "override glyph path bounds". Where a font has none (its table is not read) they are those of its letters' places.
+  if (options & kCTLineBoundsUseGlyphPathBounds && !(options & kCTLineBoundsUseOpticalBounds)) {
     CGRect ink = CTLineGetImageBounds(l, NULL);
     return CGRectIsNull(ink) ? CGRectZero : ink;
   }
@@ -227,7 +227,10 @@ CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
   }
   CGFloat before = 0;
   if (options & kCTLineBoundsUseHangingPunctuation) before = ln(l)->line.hangsBefore, w -= before + ln(l)->line.hangsAfter;
-  return CGRectMake(before, -d, w, a + d + g);
+  CGRect all = CGRectMake(before, -d, w, a + d + g);
+  // "Avoid clipping that the typographic bounds may cause". UNDOCUMENTED: how much; ours is what the letters of this line need.
+  CGRect ink = options & kCTLineBoundsIncludeLanguageExtents ? CTLineGetImageBounds(l, NULL) : CGRectNull;
+  return CGRectIsNull(ink) ? all : CGRectUnion(all, ink);
 }
 // The glyphs of characters of a run, in their order. What shows as one emoji is one glyph, at the first of its units,
 // and 0 for the rest of them, also when `range` has only some of its units.
@@ -477,10 +480,11 @@ static NSRange clamp(NSAttributedString *text, CFRange r) {  // length 0 means t
   NSUInteger length = r.length <= 0 || (NSUInteger)r.length > n - from ? n - from : r.length;
   return NSMakeRange(from, length);
 }
-static ApxTextLayout *lay_out(ApxCTText *t, NSRange range, CGSize size) {
+static ApxTextLayout *lay_out(ApxCTText *t, NSRange range, CGSize size, BOOL columns) {
   ApxTextLayout *l = [[ApxTextLayout alloc] initWithAttributedString:[t->text attributedSubstringFromRange:range]
                                                                 size:size];
   l.limitsToHeight = YES;
+  l.columns = columns;
   l.plainLinks = YES;
   l.paragraphLineBreakModes = YES;  // a paragraph that truncates is one line
   return l;
@@ -502,7 +506,7 @@ CGSize CTFramesetterSuggestFrameSizeWithConstraints(CTFramesetterRef f, CFRange 
   ApxCTText *t = (__bridge ApxCTText *)f;
   NSRange r = clamp(t->text, range);
   if (!r.length) return CGSizeZero;
-  ApxTextLayout *l = lay_out(t, r, limits);
+  ApxTextLayout *l = lay_out(t, r, limits, vertical);
   if (fit) *fit = CFRangeMake(r.location, NSMaxRange(l.lines.lastObject.range));
   CGSize s = l.usedSize;
   return vertical ? CGSizeMake(ceil(s.height), s.width) : CGSizeMake(s.width, ceil(s.height));
@@ -520,7 +524,7 @@ CTFrameRef CTFramesetterCreateFrame(CTFramesetterRef ref, CFRange range, CGPathR
   NSRange r = clamp(t->text, range);
   f->vertical = is_vertical(attributes);
   f->attributes = how;
-  f->layout = lay_out(t, r, f->vertical ? CGSizeMake(box.size.height, box.size.width) : box.size);
+  f->layout = lay_out(t, r, f->vertical ? CGSizeMake(box.size.height, box.size.width) : box.size, f->vertical);
   if (!rect || margin > 0) {
     // From the path's coordinates to the layout's: y goes down, and a page of columns is turned to the left.
     CGAffineTransform map = f->vertical ? CGAffineTransformMake(0, -1, -1, 0, CGRectGetMaxY(box), CGRectGetMaxX(box))
@@ -581,7 +585,6 @@ void CTFrameDraw(CTFrameRef f, CGContextRef c) {
     draw(c, fr(f)->layout, NSMakeRange(0, fr(f)->length), CGPointMake(CGRectGetMinX(box), CGRectGetMaxY(box)));
     return;
   }
-  apx_gap("CTFrameDraw: every letter of a column lies on its side");
   ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, CGRectGetMaxX(box), CGRectGetMaxY(box));
   CGContextRotateCTM(c, -M_PI_2);

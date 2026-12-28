@@ -237,6 +237,7 @@ CGAffineTransform ApxLayerToParent(
     CALayer *l);  // includes position, anchor, transform and the parent's sublayerTransform
 // YES when that is no affine map, as with m34 and a turn out of the plane: then *m has it, without what concerns z.
 BOOL ApxLayerPerspective(CALayer *l, CATransform3D *m);
+CATransform3D ApxLayerDeepToParent(CALayer *l);  // with what z does
 CGRect ApxLayerRectToParent(CALayer *l, CGRect r);
 NSArray<CALayer *> *ApxLayerSorted(CALayer *layer);
 void ApxLayersCommitted(void);

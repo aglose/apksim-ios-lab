@@ -349,6 +349,7 @@ static char kShared;
 - (void)_apxSelect:(PKToolPickerItem *)item {
   _selectedToolItem = item;
   [_bar _apxFill];
+  [self _apxSave];
   [self _apxTell:@selector(toolPickerSelectedToolItemDidChange:)];
   if (item.tool) [self _apxTell:@selector(toolPickerSelectedToolDidChange:)];
 }
@@ -379,11 +380,62 @@ static char kShared;
   if (active == _rulerActive) return;
   _rulerActive = active;
   [_bar _apxFill];
+  [self _apxSave];
   [self _apxTell:@selector(toolPickerIsRulerActiveDidChange:)];
 }
 - (void)setStateAutosaveName:(NSString *)name {
-  if (name && !_stateAutosaveName) apx_gap("PencilKit: the tool picker's state is not saved");
   _stateAutosaveName = [name copy];
+  if (name) [self _apxRestore];
+}
+// What is saved: the tool that is selected, what is set on each, and the ruler. A state that is there already is taken with the name.
+// UNDOCUMENTED: under which key; and that the app's own setting of a tool is saved too.
+- (NSString *)_apxStateKey { return [@"ApxToolPicker " stringByAppendingString:_stateAutosaveName]; }
+- (void)_apxSave {
+  if (!_stateAutosaveName) return;
+  NSMutableDictionary *tools = [NSMutableDictionary dictionary];
+  for (PKToolPickerItem *item in _toolItems) {
+    UIColor *color = nil;
+    double width = 0, angle = 0;
+    if ([item isKindOfClass:PKToolPickerInkingItem.class]) {
+      PKInkingTool *t = ((PKToolPickerInkingItem *)item).inkingTool;
+      color = t.color, width = t.width, angle = t.azimuth;
+    } else if ([item isKindOfClass:PKToolPickerEraserItem.class]) {
+      width = ((PKToolPickerEraserItem *)item).eraserTool.width;
+    } else if ([item isKindOfClass:PKToolPickerCustomItem.class]) {
+      color = ((PKToolPickerCustomItem *)item).color, width = ((PKToolPickerCustomItem *)item).width;
+    } else {
+      continue;
+    }
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    [color getRed:&r green:&g blue:&b alpha:&a];
+    tools[item.identifier] = @[ @(width), @(angle), @(r), @(g), @(b), @(a) ];
+  }
+  [NSUserDefaults.standardUserDefaults setObject:@{@"selected" : _selectedToolItem.identifier, @"ruler" : @(_rulerActive), @"tools" : tools} forKey:self._apxStateKey];
+}
+- (void)_apxRestore {
+  NSDictionary *state = [NSUserDefaults.standardUserDefaults dictionaryForKey:self._apxStateKey], *tools = state[@"tools"];
+  if (![tools isKindOfClass:NSDictionary.class]) return;
+  for (PKToolPickerItem *item in _toolItems) {
+    NSArray<NSNumber *> *v = tools[item.identifier];
+    if (![v isKindOfClass:NSArray.class] || v.count != 6) continue;
+    for (id n in v) if (![n isKindOfClass:NSNumber.class] || !isfinite([n doubleValue])) return;
+    UIColor *color = [UIColor colorWithRed:v[2].doubleValue green:v[3].doubleValue blue:v[4].doubleValue alpha:v[5].doubleValue];
+    double width = v[0].doubleValue;
+    if ([item isKindOfClass:PKToolPickerInkingItem.class]) {
+      item._apxTool = [[PKInkingTool alloc] initWithInkType:((PKToolPickerInkingItem *)item).inkingTool.inkType color:color width:width azimuth:v[1].doubleValue];
+    } else if ([item isKindOfClass:PKToolPickerEraserItem.class]) {
+      item._apxTool = [[PKEraserTool alloc] initWithEraserType:((PKToolPickerEraserItem *)item).eraserTool.eraserType width:width];
+    } else if ([item isKindOfClass:PKToolPickerCustomItem.class]) {
+      ((PKToolPickerCustomItem *)item).color = color, ((PKToolPickerCustomItem *)item).width = width;
+    }
+  }
+  BOOL ruler = [state[@"ruler"] isKindOfClass:NSNumber.class] && [state[@"ruler"] boolValue];
+  PKToolPickerItem *selected = _selectedToolItem;
+  for (PKToolPickerItem *item in _toolItems) {
+    if ([item.identifier isEqual:state[@"selected"]]) selected = item;
+  }
+  [self _apxSelect:selected];
+  self.rulerActive = ruler;
 }
 - (void)setOverrideUserInterfaceStyle:(UIUserInterfaceStyle)style { _overrideUserInterfaceStyle = _bar.overrideUserInterfaceStyle = style; }
 - (void)setColorUserInterfaceStyle:(UIUserInterfaceStyle)style {

@@ -101,7 +101,7 @@ Xcode 16.4 and 26.3 made for iOS 15 and 17 (`CheckEffects` by 27.2 too), which d
 
 GUESS, as no fixture has them: arrays of cubes, of 1D textures and of textures with several samples, and gradients of cubes, called in the form of the others.
 
-**Not known**, refused by name: functions for tiles, meshes, tessellation and rays, `simd_` and `quad_` functions, `[[barycentric_coord]]`, a second colour for blending, `[[stage_in]]` of
+**Not known**, refused by name: functions for tiles, meshes, tessellation and rays, `simd_` and `quad_` functions, `[[barycentric_coord]]`, `[[stage_in]]` of
 compute functions. What is compiled for iOS 11 and 12 (as Flutter's own shaders are) calls `sample` in an older form: without a least level, and
 the pixel comes without the flag that says whether it is in memory. `ShaderOld11` showed it, whose libraries Xcode's compiler made for iOS 11, 12, 13 and 14; the version of the language alone
 (`ShaderOld`, `ShaderOld21`) does not change the calls.

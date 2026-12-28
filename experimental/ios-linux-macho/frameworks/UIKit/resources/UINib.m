@@ -37,9 +37,11 @@ NSString *apx_nib_path(NSString *name, NSBundle *bundle, NSString *folder) {
 
 @implementation UINib {
   NSString *_name;
+  NSData *_data;
   BOOL _failed;
 }
 - (void)_apxLoad:(NSData *)data {
+  _data = data;
   _file = [ApxNibFile fileWithData:data];
   if (_file) return;
   _failed = YES;
@@ -88,7 +90,7 @@ NSString *apx_nib_path(NSString *name, NSBundle *bundle, NSString *folder) {
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[UINib encodeWithCoder:]"); }
+- (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_data forKey:@"archiveData"]; }  // UNDOCUMENTED: the key, one that nibs have
 - (void)_apxKeepObjects:(NSDictionary<NSString *, id> *)externals {
   _near = [NSMapTable strongToWeakObjectsMapTable];
   _kept = [NSMutableDictionary dictionary];

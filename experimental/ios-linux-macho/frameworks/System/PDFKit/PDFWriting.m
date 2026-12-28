@@ -170,14 +170,7 @@ static NSUInteger put_lines(ApxPDFMaker *m, PDFOutline *of, int number, NSMapTab
 }
 
 // ---- All of it ----
-static NSString *ascii(id v) {
-  if (![v isKindOfClass:NSString.class] || ![v length]) return nil;
-  if (![v canBeConvertedToEncoding:NSASCIIStringEncoding]) {
-    apx_gap("PDFKit: a password for a file with other letters than ASCII");
-    return nil;
-  }
-  return v;
-}
+static NSString *words(id v) { return [v isKindOfClass:NSString.class] && [v length] ? v : nil; }
 static NSDate *date(id v) { return [v isKindOfClass:NSDate.class] ? v : nil; }
 static NSData *date_bytes(NSDate *d) {
   NSDateFormatter *f = [NSDateFormatter new];
@@ -198,9 +191,30 @@ static NSDictionary *info_of(PDFDocument *document) {
   }];
   return info;
 }
+// UNDOCUMENTED: how good the JPEG is, and what is enough for a screen: two pixels for each point of the longest side of a page (`most`; 0 leaves the size).
+static NSData *smaller(CGImageRef image, BOOL isJPEG, CGFloat most, size_t *width, size_t *height) {
+  size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
+  CGFloat by = most ? most / MAX(w, h) : 1;
+  if (by >= 1 && isJPEG) return nil;
+  UIImage *made = nil;
+  if (by < 1) {
+    w = MAX((size_t)lround(w * by), 1), h = MAX((size_t)lround(h * by), 1);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, space, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(space);
+    if (!c) return nil;
+    CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
+    CGImageRef small = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    if (small) made = [UIImage imageWithCGImage:small];
+    CGImageRelease(small);
+  } else made = [UIImage imageWithCGImage:image];
+  *width = w, *height = h;
+  return made ? UIImageJPEGRepresentation(made, 0.75) : nil;
+}
 NSData *ApxPDFDocumentData(PDFDocument *document, NSArray<PDFPage *> *pages, NSDictionary *options) {
-  NSString *user = ascii(options[PDFDocumentUserPasswordOption]), *owner = ascii(options[PDFDocumentOwnerPasswordOption]);
-  if ((options[PDFDocumentUserPasswordOption] && [options[PDFDocumentUserPasswordOption] length] && !user) || (options[PDFDocumentOwnerPasswordOption] && [options[PDFDocumentOwnerPasswordOption] length] && !owner)) return nil;
+  NSString *user = words(options[PDFDocumentUserPasswordOption]), *owner = words(options[PDFDocumentOwnerPasswordOption]);
   int may = -4;
   id access = options[PDFDocumentAccessPermissionsOption];
   if ([access isKindOfClass:NSNumber.class]) {  // table 22
@@ -208,11 +222,20 @@ NSData *ApxPDFDocumentData(PDFDocument *document, NSArray<PDFPage *> *pages, NSD
     static const struct { NSUInteger option; int bit; } BITS[] = {{PDFAllowsLowQualityPrinting | PDFAllowsHighQualityPrinting, 3}, {PDFAllowsDocumentChanges, 4}, {PDFAllowsContentCopying, 5}, {PDFAllowsCommenting, 6}, {PDFAllowsFormFieldEntry, 9}, {PDFAllowsContentAccessibility, 10}, {PDFAllowsDocumentAssembly, 11}, {PDFAllowsHighQualityPrinting, 12}};
     for (size_t i = 0; i < sizeof BITS / sizeof *BITS; i++) if (!(a & BITS[i].option)) may &= ~(1 << (BITS[i].bit - 1));
   }
-  if ([options[PDFDocumentSaveImagesAsJPEGOption] boolValue] || [options[PDFDocumentOptimizeImagesForScreenOption] boolValue]) apx_gap("PDFKit: pictures of a document written smaller: they stay as they are");
   if ([options[PDFDocumentSaveTextFromOCROption] boolValue]) apx_gap("PDFKit: text read from the pictures of a document");
   BOOL burn = [options[PDFDocumentBurnInAnnotationsOption] boolValue];
   // Without an owner's password the user's is the owner's too (7.6.3.3)
   ApxPDFMaker *m = [[ApxPDFMaker alloc] initWithOwner:owner ?: user user:user permissions:may];
+  BOOL forScreen = [options[PDFDocumentOptimizeImagesForScreenOption] boolValue];
+  if (forScreen || [options[PDFDocumentSaveImagesAsJPEGOption] boolValue]) {
+    CGFloat side = 0;
+    for (PDFPage *p in pages) {
+      CGSize size = [p boundsForBox:kPDFDisplayBoxMediaBox].size;
+      side = MAX(side, MAX(size.width, size.height));
+    }
+    CGFloat most = forScreen ? MIN(MAX(side * 2, 256), 8192) : 0;
+    [m packPictures:^(CGImageRef image, bool isJPEG, size_t *w, size_t *h) { return smaller(image, isJPEG, most, w, h); }];
+  }
   NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
 
   int root = [m reserve], tree = [m reserve];

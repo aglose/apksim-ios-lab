@@ -113,6 +113,7 @@ typedef UITextFormattingViewControllerChangeValue Change;
 - (id)copyWithZone:(NSZone *)zone {
   UITextFormattingViewControllerConfiguration *c = [[[self class] alloc] initWithGroups:_groups];
   c.formattingStyles = _formattingStyles;
+  c.fontPickerConfiguration = _fontPickerConfiguration;
   return c;
 }
 @end
@@ -174,13 +175,14 @@ static Change *change(UITextFormattingViewControllerChangeType type, void (^fill
 - (id)copyWithZone:(NSZone *)zone { return self; }
 static Change *number(UITextFormattingViewControllerChangeType type, double n) { return change(type, ^(Change *c) { c->_numberValue = @(n); }); }
 static Change *colored(UIColor *color) { return change(UITextFormattingViewControllerTextColorChangeType, ^(Change *c) { c->_color = color; }); }
+static Change *lettered(UIFont *font) { return change(UITextFormattingViewControllerFontChangeType, ^(Change *c) { c->_font = font; }); }
 static Change *aligned(NSTextAlignment a) { return change(UITextFormattingViewControllerTextAlignmentChangeType, ^(Change *c) { c->_textAlignment = a; }); }
 static Change *listed(NSString *list) { return change(UITextFormattingViewControllerTextListChangeType, ^(Change *c) { c->_textList = list; }); }
 static Change *highlighted(NSString *h) { return change(UITextFormattingViewControllerHighlightChangeType, ^(Change *c) { c->_highlight = h; }); }
 static Change *styled(NSString *key) { return change(UITextFormattingViewControllerFormattingStyleChangeType, ^(Change *c) { c->_formattingStyleKey = key; }); }
 @end
 
-@interface UITextFormattingViewController () <UIColorPickerViewControllerDelegate>
+@interface UITextFormattingViewController () <UIColorPickerViewControllerDelegate, UIFontPickerViewControllerDelegate>
 @end
 @implementation UITextFormattingViewController {
   UIStackView *_all;
@@ -419,7 +421,10 @@ static UIStackView *row(NSArray<UIView *> *views) {
     }
     return views.count ? row(views) : nil;
   }
-  if ([key isEqual:UITextFormattingViewControllerFontPickerComponentKey]) apx_gap("UITextFormattingViewController: there is no page to choose a font");
+  if ([key isEqual:UITextFormattingViewControllerFontPickerComponentKey]) {
+    NSString *name = font.familyName ?: apx_kit_string(@"Font");
+    return [self _apxButton:name label:apx_kit_string(@"Font") on:NO attributes:font ? @{ NSFontAttributeName : [font fontWithSize:17] } : nil does:^{ [me _apxPickFont]; }];
+  }
   return nil;
 }
 - (void)_apxFill {
@@ -430,6 +435,19 @@ static UIStackView *row(NSArray<UIView *> *views) {
       UIView *v = [self _apxControl:c.componentKey];
       if (v) [_all addArrangedSubview:v];
     }
+}
+- (void)_apxPickFont {
+  UIFontPickerViewController *picker = [[UIFontPickerViewController alloc] initWithConfiguration:_configuration.fontPickerConfiguration ?: [[UIFontPickerViewControllerConfiguration alloc] init]];
+  picker.selectedFontDescriptor = _now.fonts.firstObject.fontDescriptor;
+  picker.delegate = self;
+  id<UITextFormattingViewControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(textFormattingViewController:shouldPresentFontPicker:)] && ![d textFormattingViewController:self shouldPresentFontPicker:picker]) return;
+  [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)fontPickerViewControllerDidPickFont:(UIFontPickerViewController *)picker {
+  UIFont *was = _now.fonts.firstObject, *font = [UIFont fontWithDescriptor:picker.selectedFontDescriptor size:was.pointSize ?: 17];
+  _now.fonts = @[ font ];
+  [self _apxSay:lettered(font)];
 }
 - (void)_apxPickColor {
   UIColorPickerViewController *picker = [[UIColorPickerViewController alloc] init];

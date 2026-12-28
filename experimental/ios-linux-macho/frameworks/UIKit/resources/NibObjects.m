@@ -335,11 +335,16 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   if (!isfinite(_constant)) _constant = 0;
   if (!isfinite(_multiplier)) _multiplier = 1;
   self.identifier = [c decodeObjectForKey:@"NSLayoutIdentifier"];
+  for (int i = 0; i < 2; i++) {  // of a distance between two anchors
+    NSLayoutAnchor *minus = [c decodeObjectForKey:i ? @"ApxSecondMinus" : @"ApxFirstMinus"];
+    if (![minus isKindOfClass:[NSLayoutAnchor class]] || minus->_minus) continue;
+    if (i) _minus2 = minus;
+    else _minus1 = minus;
+  }
   self.shouldBeArchived = YES;  // as it was
   return _attribute1 ? self : nil;
 }
 - (void)encodeWithCoder:(NSCoder *)c {
-  if (_minus1 || _minus2) apx_gap("-[NSLayoutConstraint encodeWithCoder:]: one of a distance between two anchors");
   [c encodeObject:self.firstItem forKey:@"NSFirstItem"];
   if (self.secondItem) [c encodeObject:self.secondItem forKey:@"NSSecondItem"];
   [c encodeInteger:_attribute1 forKey:@"NSFirstAttribute"];
@@ -349,6 +354,8 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   [c encodeDouble:_constant forKey:@"NSConstant"];
   [c encodeDouble:_priority forKey:@"NSPriority"];
   if (self.identifier) [c encodeObject:self.identifier forKey:@"NSLayoutIdentifier"];
+  if (_minus1) [c encodeObject:_minus1 forKey:@"ApxFirstMinus"];
+  if (_minus2) [c encodeObject:_minus2 forKey:@"ApxSecondMinus"];
 }
 - (NSNumber *)encodedConstant { return @(_constant); }
 - (void)setEncodedConstant:(NSNumber *)constant { self.constant = constant.doubleValue; }

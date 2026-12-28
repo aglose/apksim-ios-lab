@@ -57,6 +57,11 @@
   [coder encodeObject:_preferredFilename forKey:@"preferredFilename"];
   [coder encodeObject:_filename forKey:@"filename"];
 }
+// An opaque form, as documented: here a keyed archive. What another system wrote is not read.
+- (NSData *)serializedRepresentation { return [NSKeyedArchiver archivedDataWithRootObject:self requiringSecureCoding:YES error:NULL]; }
+- (instancetype)initWithSerializedRepresentation:(NSData *)data {
+  return data ? [NSKeyedUnarchiver unarchivedObjectOfClass:NSFileWrapper.class fromData:data error:NULL] : nil;
+}
 - (BOOL)isDirectory { return _children != nil; }
 - (BOOL)isRegularFile { return _contents != nil; }
 - (BOOL)isSymbolicLink { return _destination != nil; }

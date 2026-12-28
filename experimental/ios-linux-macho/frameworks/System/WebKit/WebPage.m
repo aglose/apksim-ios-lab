@@ -497,7 +497,33 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
 }
 - (WKNavigation *)load:(NSURLRequest *)request reads:(NSURL *)folder {
   WKNavigation *n = [self _apxExpect:request type:WKNavigationTypeOther];
-  [self _apxLoad:^{ [self _apxAsk:request reads:folder]; }];
+  NSInputStream *stream = request.HTTPBody ? nil : request.HTTPBodyStream;
+  if (!stream) {
+    [self _apxLoad:^{ [self _apxAsk:request reads:folder]; }];
+    return n;
+  }
+  // The engine takes the body whole: it is read first, and off the main thread, which may be the one that fills the stream.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    NSMutableData *body = [NSMutableData data];
+    size_t room = 1 << 16;
+    uint8_t *piece = malloc(room);
+    NSInteger got = 0;
+    [stream open];
+    while (body.length <= APXWEB_LIMIT && (got = [stream read:piece maxLength:room]) > 0) [body appendBytes:piece length:got];
+    NSError *error = got < 0 ? stream.streamError ?: APXWebError(NSURLErrorDomain, NSURLErrorRequestBodyStreamExhausted, @"request body stream exhausted", request.URL) : nil;
+    [stream close];
+    free(piece);
+    ApxOnMain(^{
+      if (self->_expected != n) return;  // another load came
+      if (error) {
+        [self _apxNever:error];
+        return;
+      }
+      NSMutableURLRequest *whole = [request mutableCopy];
+      whole.HTTPBody = body;
+      [self _apxLoad:^{ [self _apxAsk:whole reads:folder]; }];
+    });
+  });
   return n;
 }
 // A load that fails before the engine is asked, with the calls of one that it begins.
@@ -524,6 +550,13 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, @""); }];
   }
 }
+// What does not fit a message to the engine fails, so that the app hears of it.
+- (BOOL)_apxTooLarge:(NSData *)data for:(NSURL *)url {
+  if (data.length <= APXWEB_LIMIT - (1 << 20)) return NO;
+  apx_gap("WKWebView: loading a page or sending a body of more than 15 MB");
+  [self _apxNever:APXWebError(NSURLErrorDomain, NSURLErrorDataLengthExceedsMaximum, @"resource exceeds maximum size", url)];
+  return YES;
+}
 - (void)_apxAsk:(NSURLRequest *)request reads:(NSURL *)folder {
   NSURL *url = request.URL;
   if (url.isFileURL) {
@@ -536,7 +569,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     [self _apxSetReads:path];
   } else [self _apxSetReads:nil];
   NSData *body = request.HTTPBody;
-  if (!body && request.HTTPBodyStream) apx_gap("WKWebView: loadRequest: with a HTTPBodyStream");
+  if ([self _apxTooLarge:body for:url]) return;
   [self _apxSend:APXWEB_LOAD with:^(ApxWebOut *o) {
     APXWebPutString(o, request.HTTPMethod ?: @"GET");
     APXWebPutString(o, url ? url.absoluteString : @"about:blank");
@@ -552,6 +585,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   return n;
 }
 - (void)_apxAsk:(NSData *)data type:(NSString *)type encoding:(NSString *)encoding base:(NSURL *)base {
+  if ([self _apxTooLarge:data for:base]) return;
   NSString *path = base.isFileURL ? [_engine folder:base.hasDirectoryPath ? base.path : base.URLByDeletingLastPathComponent.path of:base.path] : nil;
   [self _apxSetReads:path];
   [self _apxSend:APXWEB_LOAD_DATA with:^(ApxWebOut *o) {

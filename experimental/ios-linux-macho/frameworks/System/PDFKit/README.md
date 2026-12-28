@@ -17,10 +17,15 @@ Written from Apple's public documentation and ISO 32000. The files themselves ar
   pages, all notifications, printing. **`PDFThumbnailView`** follows it.
 - For the reader (and `nodes`, `tap-text`) a page is its lines of text, links and fields.
 
+## Writing
+
+- **Passwords** in ASCII lock a file with RC4 and 128 bits, which every reader knows; with other letters it is AES with 256 bits (revision 6, PDF 2.0), as only that has one form for them.
+- **Smaller pictures**: `saveImagesAsJPEGOption` makes a JPEG of what is none, `optimizeImagesForScreenOption` also takes pictures down to two pixels for each point of the longest side of a page
+  (UNDOCUMENTED, as is the quality of 0.75). A picture stays as it was where that is no smaller, where it is a mask or has its mask in its own numbers.
+
 ## What is missing, each with a gap when it is used
 
-Pictures written smaller (`saveImagesAsJPEGOption`, `optimizeImagesForScreenOption`), text read from pictures (`saveTextFromOCROption`), passwords for a new file with other
-letters than ASCII, scripts and other actions than those that have a class, and the look of a kind of annotation that neither the file nor we have.
+Text read from pictures (`saveTextFromOCROption`), scripts and other actions than those that have a class, and the look of a kind of annotation that neither the file nor we have.
 
 Without a gap: a document that had a password is written without one, unless the options of the writing have it. `isInMarkupMode` only keeps the finger from selecting, as nothing here draws with a pencil. A field of a file that has no place on any page is
 not written again. `attributedString` has the page's sizes, but the system's font. Signatures are shown, not checked, and not kept valid by writing.

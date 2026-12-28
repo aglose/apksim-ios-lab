@@ -59,6 +59,7 @@ NS_SWIFT_UI_ACTOR
 @end
 @interface UIBarButtonItem (UIPopoverPresentationControllerSourceItem) <UIPopoverPresentationControllerSourceItem>
 @end
+@protocol UIPopoverBackgroundViewMethods;
 NS_SWIFT_UI_ACTOR
 @interface UIPopoverPresentationController : UIPresentationController
 @property (nonatomic, weak, nullable) id<UIPopoverPresentationControllerDelegate> delegate;
@@ -72,6 +73,7 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, nullable) NSArray<UIView *> *passthroughViews;
 @property(nonatomic, copy, nullable) UIColor *backgroundColor;
 @property (nonatomic) UIEdgeInsets popoverLayoutMargins;
+@property (nonatomic, strong, nullable) Class<UIPopoverBackgroundViewMethods> popoverBackgroundViewClass;
 @end
 typedef NSString *UISheetPresentationControllerDetentIdentifier NS_TYPED_EXTENSIBLE_ENUM
     NS_SWIFT_NAME(UISheetPresentationControllerDetent.Identifier);

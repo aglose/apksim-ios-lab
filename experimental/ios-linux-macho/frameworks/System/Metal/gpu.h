@@ -283,6 +283,7 @@ typedef struct {
   GxTable table;
   uint32_t threadgroup_lengths[31];
   uint32_t groups[3], group[3], grid[3];  // grid: threads, when it is not groups times group
+  uint32_t stage_in[3];                   // what a thread's place is added to for its [[stage_in]]
   GxAttribute attributes[31];
   GxLayout layouts[31];
 } GxDispatch;

@@ -712,8 +712,41 @@ static bool long_key(ApxCGPDFDocument *d, PDFDict *e, const char *password, size
   CCCrypt(kCCDecrypt, kCCAlgorithmAES, 0, hash, 32, zero, sealed->bytes, 32, d->key, 32, &moved);
   return true;
 }
-// For a file that is written, of revision 3 (algorithms 2, 3 and 5).
+// RFC 4013, which ISO 32000-2, 7.6.4.3.2 asks for: every space is one, what is not seen is left out, and letters are in one form.
+static const char *prepared(const char *password) {
+  NSString *s = [NSString stringWithUTF8String:password];
+  if (!s) return password;
+  NSMutableString *out = [NSMutableString string];
+  for (NSUInteger i = 0; i < [s length]; i++) {
+    unichar c = [s characterAtIndex:i];
+    if (c == 0xAD || c == 0x34F || c == 0x1806 || (c >= 0x180B && c <= 0x180D) || (c >= 0x200C && c <= 0x200D) || c == 0x2060 || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF) continue;
+    if (c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200B) || c == 0x202F || c == 0x205F || c == 0x3000) c = ' ';
+    [out appendString:[NSString stringWithCharacters:&c length:1]];
+  }
+  return [[out precomposedStringWithCompatibilityMapping] UTF8String] ?: password;
+}
+// For a file that is written, of revision 6 (ISO 32000-2, algorithms 8, 9 and 10).
+static void long_lock(PDFLock *l, const char *user, const char *owner) {
+  const char *names[2] = {prepared(user), prepared(owner)};
+  uint8_t *say[2] = {l->user, l->owner}, *keys[2] = {l->userKey, l->ownerKey}, hash[32];
+  const uint8_t zero[16] = {0};
+  size_t moved = 0;
+  arc4random_buf(l->key, 32);
+  for (int i = 0; i < 2; i++) {
+    size_t n = MIN(strlen(names[i]), 127);
+    const uint8_t *with = i ? l->user : NULL;
+    arc4random_buf(say[i] + 32, 16);  // two salts: for the check and for the key
+    long_hash(6, names[i], n, say[i] + 32, with, say[i]);
+    long_hash(6, names[i], n, say[i] + 40, with, hash);
+    CCCrypt(kCCEncrypt, kCCAlgorithmAES, 0, hash, 32, zero, l->key, 32, keys[i], 32, &moved);
+  }
+  uint8_t perms[16] = {(uint8_t)l->permissions, (uint8_t)(l->permissions >> 8), (uint8_t)(l->permissions >> 16), (uint8_t)(l->permissions >> 24), 255, 255, 255, 255, 'T', 'a', 'd', 'b'};
+  arc4random_buf(perms + 12, 4);
+  CCCrypt(kCCEncrypt, kCCAlgorithmAES, kCCOptionECBMode, l->key, 32, NULL, perms, 16, l->sealed, 16, &moved);
+}
+// Of revision 3 (algorithms 2, 3 and 5), or longer if its key is.
 void ApxPDFLockMake(PDFLock *l, const char *user, const char *owner, const uint8_t id[16]) {
+  if (l->length == 32) { long_lock(l, user, owner); return; }
   uint8_t mine[32], theirs[32], key[16];
   padded(user, strlen(user), theirs);
   padded(owner, strlen(owner), mine);
@@ -741,8 +774,16 @@ void ApxPDFLockMake(PDFLock *l, const char *user, const char *owner, const uint8
 #undef TWENTY
   memset(l->user + 16, 0, 16);
 }
-NSData *ApxPDFLocked(const PDFLock *l, const uint8_t *p, size_t n, int number) { return by_rc4(l->key, (size_t)l->length, p, n, number, 0); }
-static bool unlock(ApxCGPDFDocument *d, const char *password) {
+NSData *ApxPDFLocked(const PDFLock *l, const uint8_t *p, size_t n, int number) {
+  if (l->length != 32) return by_rc4(l->key, (size_t)l->length, p, n, number, 0);
+  NSMutableData *out = [NSMutableData dataWithLength:16 + (n / 16 + 1) * 16];
+  uint8_t *b = [out mutableBytes];
+  size_t moved = 0;
+  arc4random_buf(b, 16);
+  CCCrypt(kCCEncrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding, l->key, 32, b, p, n, b + 16, [out length] - 16, &moved);
+  return out;
+}
+static bool unlock_with(ApxCGPDFDocument *d, const char *password) {
   PDFDict *e = ApxPDFDictOf(ApxPDFGet(d->trailer, "Encrypt"));
   size_t n = strlen(password);
   bool owner = false, right;
@@ -765,6 +806,19 @@ static bool unlock(ApxCGPDFDocument *d, const char *password) {
   if (lock) d->objects[ref->ref.number] = lock;
   [d->streams removeAllObjects];
   return true;
+}
+static NSData *in_pdf_letters(NSString *s);
+// In UTF-8. Older files have it in the letters of PDF, newer ones in a form of its own; some writers just took the bytes.
+static bool unlock(ApxCGPDFDocument *d, const char *password) {
+  if (d->revision >= 5) {
+    if (unlock_with(d, prepared(password))) return true;
+  } else {
+    NSString *s = [NSString stringWithUTF8String:password];
+    NSMutableData *old = [[in_pdf_letters([s precomposedStringWithCanonicalMapping]) mutableCopy] autorelease];
+    [old appendBytes:"" length:1];
+    if (old && unlock_with(d, [old bytes])) return true;
+  }
+  return unlock_with(d, password);
 }
 static int method(PDFDict *e, const char *which) {
   const char *name = ApxPDFNameOf(ApxPDFGet(e, which));
@@ -1285,6 +1339,19 @@ const unsigned char *CGPDFStringGetBytePtr(CGPDFStringRef s) { return s ? s->byt
 static const uint16_t HIGH[] = {0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x0192, 0x2044, 0x2039, 0x203A, 0x2212, 0x2030, 0x201E, 0x201C, 0x201D, 0x2018, 0x2019,
                                 0x201A, 0x2122, 0xFB01, 0xFB02, 0x0141, 0x0152, 0x0160, 0x0178, 0x017D, 0x0131, 0x0142, 0x0153, 0x0161, 0x017E, 0xFFFD, 0x20AC};
 static const uint16_t LOW[] = {0x02D8, 0x02C7, 0x02C6, 0x02D9, 0x02DD, 0x02DB, 0x02DA, 0x02DC};
+static NSData *in_pdf_letters(NSString *s) {  // nil: there is one that it lacks
+  NSMutableData *out = s ? [NSMutableData data] : nil;
+  for (NSUInteger i = 0; i < [s length]; i++) {
+    unichar c = [s characterAtIndex:i];
+    int b = c < 0x18 || (c >= 0x20 && c < 0x7F) || (c > 0xA0 && c < 0x100 && c != 0xAD) ? c : -1;
+    for (int k = 0; b < 0 && k < 33; k++) if (HIGH[k] == c && c != 0xFFFD) b = 0x80 + k;
+    for (int k = 0; b < 0 && k < 8; k++) if (LOW[k] == c) b = 0x18 + k;
+    if (b < 0) return nil;
+    uint8_t one = (uint8_t)b;
+    [out appendBytes:&one length:1];
+  }
+  return out;
+}
 CFStringRef CGPDFStringCopyTextString(CGPDFStringRef s) {
   if (!s) return NULL;
   const uint8_t *b = s->bytes;

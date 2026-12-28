@@ -781,7 +781,10 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
   if (i >= 31 || n % 16) ApxMetalMisuse(@"setThreadgroupMemoryLength: an index below 31 and a multiple of 16 bytes are wanted");
   [self _apxChange]->threadgroup_lengths[i] = (uint32_t)n;
 }
-- (void)setStageInRegion:(MTLRegion)r { if (r.origin.x || r.origin.y || r.origin.z) apx_gap("Metal: setStageInRegion: that does not start at 0"); }
+- (void)setStageInRegion:(MTLRegion)r {  // "threads outside of the maximum stage-in data size have undefined behavior": so the size is not looked at
+  GxDispatch *d = [self _apxChange];
+  d->stage_in[0] = (uint32_t)r.origin.x, d->stage_in[1] = (uint32_t)r.origin.y, d->stage_in[2] = (uint32_t)r.origin.z;
+}
 - (void)_apxDispatch:(const char *(^)(GxDispatch *))set group:(MTLSize)group {
   if (!_state->_pipeline) ApxMetalMisuse(@"a dispatch without a compute pipeline state");
   NSUInteger n = group.width * group.height * group.depth;

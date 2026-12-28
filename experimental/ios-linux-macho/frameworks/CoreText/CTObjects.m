@@ -53,8 +53,6 @@ CTRubyAnnotationRef CTRubyAnnotationCreate(CTRubyAlignment alignment, CTRubyOver
   r->overhang = overhang;
   r->factor = factor;
   for (int i = 0; text && i < kCTRubyPositionCount; i++) r->text[i] = [(__bridge NSString *)text[i] copy];
-  if (r->text[kCTRubyPositionInterCharacter].length || r->text[kCTRubyPositionInline].length)
-    apx_gap("CTRubyAnnotation: text beside the characters or in their line is not shown, only over and under them");
   return GIVE(CTRubyAnnotationRef, r);
 }
 CTRubyAnnotationRef CTRubyAnnotationCreateWithAttributes(CTRubyAlignment alignment, CTRubyOverhang overhang,

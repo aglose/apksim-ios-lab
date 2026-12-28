@@ -240,6 +240,14 @@ static void check_site(void) {
   CHECK([seen[@"cookie"] containsString:@"app=mine"] && [seen[@"cookie"] containsString:@"two=2"] && ![seen[@"cookie"] containsString:@"one="]);
   CHECK([seen[@"agent"] hasPrefix:@"Mozilla/5.0 (iPhone;"] && [seen[@"agent"] hasSuffix:@" Check/1"]);
   CHECK([seen[@"language"] hasPrefix:@"en"]);
+  // A body from a stream
+  r = [NSMutableURLRequest requestWithURL:at(@"HTTP", @"/seen")];
+  r.HTTPMethod = @"POST";
+  r.HTTPBodyStream = [NSInputStream inputStreamWithData:[[@"" stringByPaddingToLength:200000 withString:@"stream" startingAtIndex:0] dataUsingEncoding:NSUTF8StringEncoding]];
+  [w.told removeAllObjects];
+  [w.view loadRequest:r];
+  CHECK([w waitFor:@"finish"]);
+  SAME([w run:@"JSON.parse(document.querySelector('pre').textContent).body.length"], @200000);
   // The app's own cookies are others
   CHECK([NSHTTPCookieStorage.sharedHTTPCookieStorage cookiesForURL:at(@"HTTP", @"/")].count == 0);
   // Errors of the server are pages; large answers come whole; a login

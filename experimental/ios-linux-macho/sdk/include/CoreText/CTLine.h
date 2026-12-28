@@ -9,6 +9,7 @@ typedef CF_OPTIONS(CFOptionFlags, CTLineBoundsOptions) {
   kCTLineBoundsUseHangingPunctuation = 1 << 2,
   kCTLineBoundsUseGlyphPathBounds = 1 << 3,
   kCTLineBoundsUseOpticalBounds = 1 << 4,
+  kCTLineBoundsIncludeLanguageExtents = 1 << 5,
 };
 typedef CF_ENUM(uint32_t, CTLineTruncationType) {
   kCTLineTruncationStart = 0,

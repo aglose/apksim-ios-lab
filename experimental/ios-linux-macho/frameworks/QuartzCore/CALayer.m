@@ -807,8 +807,8 @@ static const ApxLayerValues *sublayerTransformAbove(CALayer *l) {
   CALayer *parent = l->_model ? l->_model->_superlayer : l->_superlayer;
   return parent && parent->_v.hasSublayerTransform && !l->_isMask ? &parent->_v : NULL;
 }
-// The way to the superlayer's plane: a layer has no depth there, so what concerns z is left out.
-static CATransform3D toParent(const ApxLayerValues *v, const ApxLayerValues *above) {
+// The way to the superlayer's space.
+static CATransform3D intoParent(const ApxLayerValues *v, const ApxLayerValues *above) {
   CGPoint a = anchorOf(v);
   CATransform3D m = CATransform3DConcat(CATransform3DMakeTranslation(-a.x, -a.y, -v->anchorPointZ), v->transform);
   m = CATransform3DConcat(m, CATransform3DMakeTranslation(v->position.x, v->position.y, v->zPosition));
@@ -818,6 +818,12 @@ static CATransform3D toParent(const ApxLayerValues *v, const ApxLayerValues *abo
     m = CATransform3DConcat(m, above->sublayerTransform);
     m = CATransform3DConcat(m, CATransform3DMakeTranslation(c.x, c.y, 0));
   }
+  return m;
+}
+CATransform3D ApxLayerDeepToParent(CALayer *l) { return intoParent(&l->_v, sublayerTransformAbove(l)); }
+// To its plane: a layer has no depth there, so what concerns z is left out.
+static CATransform3D toParent(const ApxLayerValues *v, const ApxLayerValues *above) {
+  CATransform3D m = intoParent(v, above);
   m.m13 = m.m23 = m.m43 = m.m31 = m.m32 = m.m34 = 0;
   m.m33 = 1;
   return m;

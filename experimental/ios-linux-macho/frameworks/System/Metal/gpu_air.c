@@ -283,7 +283,7 @@ static Port port(const LlModule *m, const int *parts, int n, int k, int stage, b
   if (out) {
     for (size_t q = 0; q < sizeof gives / sizeof *gives; q++) if (gives[q].stage == stage && !strcmp(gives[q].name, what)) o.sort = P_VALUE, o.role = gives[q].role;
     if (o.role == GX_OUT_VARYING) varying_name(o.name, k + 1 < n ? text(m, parts[k + 1]) : "");
-    if (o.role == GX_OUT_COLOR) { o.index = number_at(m, parts, n, k + 1, 0); if (number_at(m, parts, n, k + 2, 0)) o.sort = P_UNKNOWN, snprintf(o.name, sizeof o.name, "a second colour for blending"); }
+    if (o.role == GX_OUT_COLOR) { o.index = number_at(m, parts, n, k + 1, 0); if (number_at(m, parts, n, k + 2, 0)) o.index = 8; }  // the second colour of blending with two
     return o;
   }
   for (size_t q = 0; q < sizeof given / sizeof *given; q++) if (given[q].stage == stage && !strcmp(given[q].name, what)) o.sort = P_VALUE, o.role = given[q].role, o.index = given[q].index < 0 ? number_at(m, parts, n, k + 1, 0) : given[q].index;

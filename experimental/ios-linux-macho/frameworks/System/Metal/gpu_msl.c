@@ -573,7 +573,7 @@ static void attributes(L *l, MtMember *m) {
       else if (!strcmp(what, "sample_perspective")) m->interpolation = GX_PERSPECTIVE, m->at = 2;
       else if (!strcmp(what, "sample_no_perspective")) m->interpolation = GX_LINEAR, m->at = 2;
       else if (!strcmp(what, "invariant") || !strcmp(what, "raster_order_group") || !strcmp(what, "function_groups")) {}
-      else if (!strcmp(what, "index") && !strcmp(m->role, "color")) m->index = 8;  // the second colour of blending with two
+      else if (!strcmp(what, "index") && !strcmp(m->role, "color")) m->index = index ? 8 : m->index;  // the second colour of blending with two
       else if (!strcmp(what, "function_constant") && text[0]) snprintf(m->text, sizeof m->text, "%s", text);
       else { snprintf(m->role, sizeof m->role, "%.39s", what); m->index = index; snprintf(m->text, sizeof m->text, "%s", text); }
       if (!accept(l, ",")) break;

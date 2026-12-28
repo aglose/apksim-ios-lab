@@ -11,6 +11,7 @@ typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
   UIDataDetectorTypePhoneNumber = 1 << 0, UIDataDetectorTypeLink = 1 << 1, UIDataDetectorTypeAddress = 1 << 2,
   UIDataDetectorTypeCalendarEvent = 1 << 3, UIDataDetectorTypeShipmentTrackingNumber = 1 << 4,
   UIDataDetectorTypeFlightNumber = 1 << 5, UIDataDetectorTypeLookupSuggestion = 1 << 6, UIDataDetectorTypeNone = 0,
+  UIDataDetectorTypeMoney = 1 << 7, UIDataDetectorTypePhysicalValue = 1 << 8,  // UNDOCUMENTED: these two numbers
   UIDataDetectorTypeAll = NSUIntegerMax,
 };
 @class UITextView, NSTextAttachment, UIMenu, UIMenuElement;

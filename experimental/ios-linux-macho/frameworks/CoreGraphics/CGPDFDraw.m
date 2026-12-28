@@ -876,6 +876,11 @@ static CGImageRef new_image(Sheet *t, PDFStream *s, bool asMask, bool smooth) {
   CGColorSpaceRelease(rgb);
   return i;
 }
+CGImageRef ApxPDFPicture(ApxCGPDFDocument *of, PDFStream *s) {
+  Work work = WORK;
+  Sheet t = {.work = &work, .of = of};
+  return new_image(&t, s, false, true);
+}
 static void forget_picture(Work *w, int k) {
   CGImageRelease(w->pictures[k].image);
   w->pictureBytes -= w->pictures[k].size;

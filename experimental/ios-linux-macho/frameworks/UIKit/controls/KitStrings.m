@@ -24,6 +24,8 @@ static NSString *const words[][LANGUAGES + 1] = {
   {@"Underline", @"Unterstrichen", @"Souligné", @"Subrayado", @"Sottolineato", @"Onderstreept", @"下線"},
   {@"Strikethrough", @"Durchgestrichen", @"Barré", @"Tachado", @"Barrato", @"Doorgestreept", @"取り消し線"},
   {@"Format", @"Format", @"Format", @"Formato", @"Formato", @"Opmaak", @"フォーマット"},
+  {@"Choose Font", @"Schrift wählen", @"Choisir une police", @"Seleccionar tipo de letra", @"Scegli font", @"Kies lettertype", @"フォントを選択"},
+  {@"Font", @"Schrift", @"Police", @"Tipo de letra", @"Font", @"Lettertype", @"フォント"},
   {@"Font Size", @"Schriftgröße", @"Taille de police", @"Tamaño de letra", @"Dimensione font", @"Lettergrootte", @"フォントサイズ"},
   {@"Line Height", @"Zeilenhöhe", @"Hauteur de ligne", @"Altura de línea", @"Altezza riga", @"Regelhoogte", @"行の高さ"},
   {@"Indentation", @"Einzug", @"Retrait", @"Sangría", @"Rientro", @"Inspringing", @"インデント"},

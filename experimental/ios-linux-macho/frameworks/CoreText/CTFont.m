@@ -554,8 +554,8 @@ CTParagraphStyleRef CTParagraphStyleCreate(const CTParagraphStyleSetting *s, siz
       case kCTParagraphStyleSpecifierMaximumLineSpacing: break;  // a limit that no line here reaches
       case kCTParagraphStyleSpecifierLineBoundsOptions:
         [p set_apxLineBounds:*(const CTLineBoundsOptions *)v];
-        if (*(const CTLineBoundsOptions *)v & ~(CTLineBoundsOptions)(ApxLineBoundsNoLeading | ApxLineBoundsNoShifts | ApxLineBoundsHang))
-          apx_gap("CTParagraphStyleCreate: lines do not stand by the ink of their letters, their optical bounds or the room other languages need");
+        if (*(const CTLineBoundsOptions *)v & ~(CTLineBoundsOptions)(ApxLineBoundsNoLeading | ApxLineBoundsNoShifts | ApxLineBoundsHang | kCTLineBoundsUseOpticalBounds))
+          apx_gap("CTParagraphStyleCreate: lines do not stand by the ink of their letters or the room other languages need");
         break;
       default: break;
     }

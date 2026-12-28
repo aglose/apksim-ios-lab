@@ -41,6 +41,9 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
 - (void)drawRect:(CGRect)dirty { [(UITextView *)self.superview _apxDrawText:self]; }
 @end
 
+@interface NSDataDetector ()
++ (NSArray<NSValue *> *)_apxParcelsIn:(NSString *)s;
+@end
 @implementation UITextView {
   UILabel *_placeholderLabel;  // only key-value coding sets it, as on iOS: it shows while there is no text
   NSTextContainer *_container;
@@ -285,8 +288,8 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   if (types == _dataDetectorTypes) return;
   _dataDetectorTypes = types;
   // All of them is what apps say that do not ask for one of these.
-  if (types != UIDataDetectorTypeAll && types & ~(NSUInteger)(UIDataDetectorTypePhoneNumber | UIDataDetectorTypeLink))
-    apx_gap("UITextView.dataDetectorTypes: phone numbers and links are found, no addresses, dates and numbers of flights and parcels");
+  if (types != UIDataDetectorTypeAll && types & (UIDataDetectorTypeLookupSuggestion | UIDataDetectorTypeMoney | UIDataDetectorTypePhysicalValue))
+    apx_gap("UITextView.dataDetectorTypes: no names of works and people, sums of money and physical values are found");
   [self _apxLinksChanged];
 }
 - (void)_apxLinksChanged {
@@ -294,24 +297,55 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
   _links = nil;
 }
 // A text that is not edited shows what the detectors find in it like links of its own. UNDOCUMENTED: that attributedText is not told.
-- (NSArray<NSTextCheckingResult *> *)_apxFoundLinks {
-  if (_links || _editable || !(_dataDetectorTypes & (UIDataDetectorTypePhoneNumber | UIDataDetectorTypeLink))) return _editable ? nil : _links;
-  NSTextCheckingTypes types = (_dataDetectorTypes & UIDataDetectorTypePhoneNumber ? NSTextCheckingTypePhoneNumber : 0) |
-                              (_dataDetectorTypes & UIDataDetectorTypeLink ? NSTextCheckingTypeLink : 0);
-  NSMutableArray *all = [NSMutableArray array];
-  [[NSDataDetector dataDetectorWithTypes:types error:NULL] enumerateMatchesInString:_storage.string options:0 range:NSMakeRange(0, _storage.length)
-                                                                         usingBlock:^(NSTextCheckingResult *found, NSMatchingFlags flags, BOOL *stop) {
-    if (!found) return;
-    __block BOOL own = NO;  // the text has a link there itself
-    [self->_storage enumerateAttribute:NSLinkAttributeName inRange:found.range options:0 usingBlock:^(id link, NSRange at, BOOL *end) { if (link) own = *end = YES; }];
-    if (own) return;
-    if (found.resultType != NSTextCheckingTypePhoneNumber) return [all addObject:found];
-    NSMutableString *digits = [NSMutableString stringWithString:@"tel:"];
-    for (NSUInteger i = 0; i < found.phoneNumber.length; i++) {
-      unichar c = [found.phoneNumber characterAtIndex:i];
-      if ((c >= '0' && c <= '9') || (c == '+' && digits.length == 4)) [digits appendFormat:@"%C", c];
+// UNDOCUMENTED: what the delegate gets for a find that has no address of its own. An address is a map link, as documented for Maps; a date, a flight and
+// a parcel have a scheme of the kit's own, which nothing opens.
+static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
+  NSURL *(^own)(NSString *, NSString *) = ^(NSString *kind, NSString *value) {
+    return [NSURL URLWithString:[NSString stringWithFormat:@"apx-detected://%@/%@", kind, [value stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.alphanumericCharacterSet]]];
+  };
+  switch (found.resultType) {
+    case NSTextCheckingTypePhoneNumber: {
+      NSMutableString *digits = [NSMutableString stringWithString:@"tel:"];
+      for (NSUInteger i = 0; i < found.phoneNumber.length; i++) {
+        unichar c = [found.phoneNumber characterAtIndex:i];
+        if ((c >= '0' && c <= '9') || (c == '+' && digits.length == 4)) [digits appendFormat:@"%C", c];
+      }
+      return [NSURL URLWithString:digits];
     }
-    [all addObject:[NSTextCheckingResult linkCheckingResultWithRange:found.range URL:[NSURL URLWithString:digits]]];
+    case NSTextCheckingTypeAddress: {
+      NSURLComponents *c = [NSURLComponents componentsWithString:@"https://maps.apple.com/"];
+      c.queryItems = @[ [NSURLQueryItem queryItemWithName:@"address" value:[text stringByReplacingOccurrencesOfString:@"\n" withString:@", "]] ];
+      return c.URL;
+    }
+    case NSTextCheckingTypeDate: return own(@"date", text);
+    case NSTextCheckingTypeTransitInformation: return own(@"flight", text);
+    default: return found.URL;
+  }
+}
+- (NSArray<NSTextCheckingResult *> *)_apxFoundLinks {
+  if (_links || _editable || !_dataDetectorTypes) return _editable ? nil : _links;
+  UIDataDetectorTypes t = _dataDetectorTypes;
+  NSTextCheckingTypes types = (t & UIDataDetectorTypePhoneNumber ? NSTextCheckingTypePhoneNumber : 0) | (t & UIDataDetectorTypeLink ? NSTextCheckingTypeLink : 0) |
+                              (t & UIDataDetectorTypeAddress ? NSTextCheckingTypeAddress : 0) | (t & UIDataDetectorTypeCalendarEvent ? NSTextCheckingTypeDate : 0) |
+                              (t & UIDataDetectorTypeFlightNumber ? NSTextCheckingTypeTransitInformation : 0);
+  NSMutableArray *all = [NSMutableArray array];
+  NSString *text = _storage.string;
+  NSMutableIndexSet *taken = [NSMutableIndexSet indexSet];
+  [_storage enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0, text.length) options:0 usingBlock:^(id link, NSRange at, BOOL *end) { if (link) [taken addIndexesInRange:at]; }];
+  void (^add)(NSRange, NSURL *) = ^(NSRange range, NSURL *url) {
+    if (!url || [taken intersectsIndexesInRange:range]) return;  // the text has a link there itself
+    [taken addIndexesInRange:range];
+    [all addObject:[NSTextCheckingResult linkCheckingResultWithRange:range URL:url]];
+  };
+  // Before the telephone numbers, which some of a parcel's look like.
+  if (t & UIDataDetectorTypeShipmentTrackingNumber)
+    for (NSValue *v in [NSDataDetector _apxParcelsIn:text]) {
+      NSString *number = [[text substringWithRange:v.rangeValue] stringByReplacingOccurrencesOfString:@" " withString:@""];
+      add(v.rangeValue, [NSURL URLWithString:[@"apx-detected://parcel/" stringByAppendingString:number]]);
+    }
+  [[NSDataDetector dataDetectorWithTypes:types error:NULL] enumerateMatchesInString:text options:0 range:NSMakeRange(0, text.length)
+                                                                         usingBlock:^(NSTextCheckingResult *found, NSMatchingFlags flags, BOOL *stop) {
+    if (found) add(found.range, url_for(found, [text substringWithRange:found.range]));
   }];
   return _links = all;
 }

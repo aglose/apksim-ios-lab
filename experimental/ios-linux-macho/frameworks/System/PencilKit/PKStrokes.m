@@ -278,6 +278,25 @@ static double side(CGPoint a, CGPoint b, CGPoint p) { return (b.x - a.x) * (p.y 
   }
   return NO;
 }
+- (BOOL)_apxWithin:(const CGPoint *)loop count:(NSUInteger)n {
+  NSUInteger count = _path.count, all = 0, in = 0;
+  if (n < 3 || !count || !CGRectIntersectsRect(self.renderBounds, around(loop, n))) return NO;
+  for (double u = 0;; u = fmin(count - 1, u + 0.25)) {
+    ApxPoint p = apx_point_at(_path._apxPoints, count, u);
+    if (!_mask || [_mask containsPoint:CGPointMake(p.x, p.y)]) {
+      CGPoint at = CGPointApplyAffineTransform(CGPointMake(p.x, p.y), _transform);
+      int turns = 0;
+      for (NSUInteger i = 0, j = n - 1; i < n; j = i++) {
+        CGPoint a = loop[j], b = loop[i];
+        if (a.y <= at.y && b.y > at.y && side(a, b, at) > 0) turns++;
+        if (a.y > at.y && b.y <= at.y && side(a, b, at) < 0) turns--;
+      }
+      all++, in += turns != 0;
+    }
+    if (u >= count - 1) break;
+  }
+  return all && in * 2 >= all;
+}
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (BOOL)isEqual:(PKStroke *)o {
   return self == o || ([o isKindOfClass:PKStroke.class] && [o.ink isEqual:_ink] && [o.path isEqual:_path] && CGAffineTransformEqualToTransform(o.transform, _transform) &&

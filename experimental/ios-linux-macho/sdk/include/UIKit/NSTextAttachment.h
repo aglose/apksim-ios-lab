@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSTextAttachment *)textAttachmentWithImage:(UIImage *)image;
 @property(copy, nonatomic, nullable) NSData *contents;
 @property(copy, nonatomic, nullable) NSString *fileType;
+@property(strong, nonatomic, nullable) NSFileWrapper *fileWrapper;
 @property(strong, nonatomic, nullable) UIImage *image;
 // Origin relative to the baseline, y up; a zero rect means the image's own size, sitting on the baseline.
 @property(nonatomic) CGRect bounds;

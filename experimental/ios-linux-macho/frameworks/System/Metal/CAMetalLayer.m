@@ -42,24 +42,31 @@
 }
 @end
 
-// The bytes of a texture as Cairo has them: BGRA, premultiplied.
-static cairo_surface_t *picture(const GxTexture *t, bool opaque) {
+// The bytes of a texture as Cairo has them: BGRA, premultiplied. The screen has no more than white: what is brighter is cut there. `linear`:
+// the numbers are light, by the layer's colour space or since the format undid sRGB's curve when they were read.
+static cairo_surface_t *picture(const GxTexture *t, bool opaque, bool linear) {
   cairo_surface_t *s = cairo_image_surface_create(opaque ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32, (int)t->width, (int)t->height);
   if (cairo_surface_status(s)) { cairo_surface_destroy(s); return NULL; }
   uint8_t *to = cairo_image_surface_get_data(s);
   size_t row = (size_t)cairo_image_surface_get_stride(s);
   int number = t->format->number;
+  linear |= t->format->srgb;
   for (uint32_t y = 0; y < t->height; y++, to += row) {
     const uint8_t *from = t->level[0].data + y * t->level[0].row;
     if (number == MTLPixelFormatBGRA8Unorm || number == MTLPixelFormatBGRA8Unorm_sRGB) { memcpy(to, from, (size_t)t->width * 4); continue; }
     for (uint32_t x = 0; x < t->width; x++) {
       GxColor c;
       apxg_load(t->format, from + x * t->format->bytes, &c);
-      for (int k = 0; k < 4; k++) { float v = c.f[k < 3 ? 2 - k : 3]; to[x * 4 + (uint32_t)k] = (uint8_t)((v > 0 ? v < 1 ? v : 1 : 0) * 255 + 0.5f); }
+      for (int k = 0; k < 4; k++) { float v = c.f[k < 3 ? 2 - k : 3]; if (linear && k < 3) v = apxg_to_srgb(v); to[x * 4 + (uint32_t)k] = (uint8_t)((v > 0 ? v < 1 ? v : 1 : 0) * 255 + 0.5f); }
     }
   }
   cairo_surface_mark_dirty(s);
   return s;
+}
+
+static bool is_linear(CGColorSpaceRef space) {
+  NSString *name = space ? CFBridgingRelease(CGColorSpaceCopyName(space)) : nil;
+  return [name isEqual:(__bridge NSString *)kCGColorSpaceExtendedLinearSRGB] || [name isEqual:(__bridge NSString *)kCGColorSpaceLinearSRGB];
 }
 
 #define FRAME (1 / 60.0)
@@ -109,9 +116,7 @@ static cairo_surface_t *picture(const GxTexture *t, bool opaque) {
   switch (f) {
     case MTLPixelFormatBGRA8Unorm: case MTLPixelFormatBGRA8Unorm_sRGB: case MTLPixelFormatRGBA16Float: case MTLPixelFormatRGB10A2Unorm: case MTLPixelFormatBGR10A2Unorm: case MTLPixelFormatBGRA10_XR:
     case MTLPixelFormatBGRA10_XR_sRGB: case MTLPixelFormatBGR10_XR: case MTLPixelFormatBGR10_XR_sRGB:
-      if (apxg_format((int)f)) break;
-      apx_gap("CAMetalLayer: a pixel format of extended range");
-      return;
+      break;
     default: [NSException raise:@"CAMetalLayerInvalid" format:@"invalid pixel format %lu", f];
   }
   if (f != _format) [self _apxRenew:^{ self->_format = f; }];
@@ -172,7 +177,7 @@ static cairo_surface_t *picture(const GxTexture *t, bool opaque) {
   [_change unlock];
 }
 - (void)_apxShow:(ApxMetalDrawable *)d at:(CFTimeInterval)time {
-  cairo_surface_t *s = picture(&d->_texture->_gx, self.opaque);
+  cairo_surface_t *s = picture(&d->_texture->_gx, self.opaque, is_linear(_space));
   CGImageRef image = s ? ApxCGImageCreateWithSurface(s) : NULL;
   if (s) cairo_surface_destroy(s);
   id content = CFBridgingRelease(image);

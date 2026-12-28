@@ -3,7 +3,7 @@
 #import <UIKit/UIBarItem.h>
 NS_ASSUME_NONNULL_BEGIN
 /// How one symbol gives way to the next in a button or a bar item. The effects are Swift's (overlays/Symbols), and so is what makes one:
-/// overlays/UIKit/SymbolEffects.swift. The classes of Objective-C for them (NSSymbolContentTransition) are not there.
+/// overlays/UIKit/SymbolEffects.swift. The classes of Objective-C for them are in NSSymbolEffect.h.
 NS_SWIFT_UI_ACTOR
 @interface UISymbolContentTransition : NSObject <NSCopying>
 - (instancetype)init NS_UNAVAILABLE;

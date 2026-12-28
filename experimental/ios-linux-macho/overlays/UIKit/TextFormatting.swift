@@ -83,6 +83,7 @@ extension UITextFormattingViewController {
   @MainActor public protocol Delegate: AnyObject {
     func textFormattingViewController(_ viewController: UITextFormattingViewController, didChangeValue changeValue: ChangeValue)
     func textFormattingViewController(_ viewController: UITextFormattingViewController, shouldPresentColorPicker colorPicker: UIColorPickerViewController) -> Bool
+    func textFormattingViewController(_ viewController: UITextFormattingViewController, shouldPresentFontPicker fontPicker: UIFontPickerViewController) -> Bool
     func textFormattingDidFinish(_ viewController: UITextFormattingViewController)
   }
 
@@ -102,6 +103,7 @@ extension UITextFormattingViewController {
 
 extension UITextFormattingViewController.Delegate {
   public func textFormattingViewController(_ viewController: UITextFormattingViewController, shouldPresentColorPicker colorPicker: UIColorPickerViewController) -> Bool { true }
+  public func textFormattingViewController(_ viewController: UITextFormattingViewController, shouldPresentFontPicker fontPicker: UIFontPickerViewController) -> Bool { true }
   public func textFormattingDidFinish(_ viewController: UITextFormattingViewController) {}
 }
 
@@ -132,6 +134,9 @@ nonisolated(unsafe) private var tellerKey: UInt8 = 0
   }
   func textFormattingViewController(_ viewController: UITextFormattingViewController, shouldPresentColorPicker colorPicker: UIColorPickerViewController) -> Bool {
     delegate?.textFormattingViewController(viewController, shouldPresentColorPicker: colorPicker) ?? true
+  }
+  func textFormattingViewController(_ viewController: UITextFormattingViewController, shouldPresentFontPicker fontPicker: UIFontPickerViewController) -> Bool {
+    delegate?.textFormattingViewController(viewController, shouldPresentFontPicker: fontPicker) ?? true
   }
   func textFormattingDidFinish(_ viewController: UITextFormattingViewController) { delegate?.textFormattingDidFinish(viewController) }
 }

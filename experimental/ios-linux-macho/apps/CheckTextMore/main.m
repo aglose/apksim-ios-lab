@@ -612,7 +612,7 @@ static void rich(void) {
   SAME(rtf(@"{\\rtf1\\ansicpg1252{\\fonttbl{\\f0 Arial;}{\\f1\\fcharset204 Arial;}}\\f0\\'e4\\f1\\'e4}").string, @"\u00E4\u0434");  // a font with a code page
   NSError *error = nil;
   SAME([s dataFromRange:NSMakeRange(0, 3) documentAttributes:@{NSDocumentTypeDocumentAttribute : NSPlainTextDocumentType} error:nil], [@"Big" dataUsingEncoding:NSUTF8StringEncoding]);
-  CHECK(![s dataFromRange:NSMakeRange(0, 3) documentAttributes:@{NSDocumentTypeDocumentAttribute : NSHTMLTextDocumentType} error:&error] && error);  // a gap
+  CHECK(![s dataFromRange:NSMakeRange(0, 3) documentAttributes:@{NSDocumentTypeDocumentAttribute : @"nothing"} error:&error] && error);
 
   // Broken and hostile ones end, with what could be read.
   SAME(rtf(@"{\\rtf1 a{{{b").string, @"ab");

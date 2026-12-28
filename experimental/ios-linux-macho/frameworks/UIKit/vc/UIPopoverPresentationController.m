@@ -1,7 +1,22 @@
 #import "../controls/Bars_Private.h"
 #import "VC_Private.h"
+#import <UIKit/UIPopoverBackgroundView.h>
 
 static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the arrow reaches, its width at the bubble
+
+@implementation UIPopoverBackgroundView
+static void mine(Class c, SEL what) {  // documented: whoever does not override these gets an exception
+  [NSException raise:NSInternalInconsistencyException format:@"%@ must be overridden by the subclass %@ of UIPopoverBackgroundView", NSStringFromSelector(what), c];
+}
+- (CGFloat)arrowOffset { return mine(self.class, _cmd), 0; }
+- (void)setArrowOffset:(CGFloat)offset { mine(self.class, _cmd); }
+- (UIPopoverArrowDirection)arrowDirection { return mine(self.class, _cmd), UIPopoverArrowDirectionUnknown; }
+- (void)setArrowDirection:(UIPopoverArrowDirection)direction { mine(self.class, _cmd); }
++ (CGFloat)arrowBase { return mine(self, _cmd), 0; }
++ (CGFloat)arrowHeight { return mine(self, _cmd), 0; }
++ (UIEdgeInsets)contentViewInsets { return mine(self, _cmd), UIEdgeInsetsZero; }
++ (BOOL)wantsDefaultContentAppearance { return YES; }
+@end
 
 // The bubble with its arrow, and the shadow around it. The controller's view fills all of it, as on iOS: what lies in
 // the arrow is outside its safe area.
@@ -11,15 +26,32 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
   CAShapeLayer *_outline;
   UIPopoverArrowDirection _arrow;
   double _tip;  // where the arrow points, along its side
+  UIPopoverBackgroundView *_drawn;  // the app's own bubble, in place of the kit's
+  double _arrowHeight;
+  UIEdgeInsets _border;  // of the app's bubble, around the content
 }
 @end
 @implementation ApxPopoverView
-- (instancetype)initWithContent:(UIView *)content {
+- (instancetype)initWithContent:(UIView *)content background:(Class)background {
   if ((self = [super initWithFrame:CGRectZero])) {
     _content = content;
+    _arrowHeight = kArrow;
+    if (background) {
+      _drawn = [[background alloc] initWithFrame:CGRectZero];
+      _arrowHeight = MAX(0, MIN([background arrowHeight], 200));
+      _border = [background contentViewInsets];
+      [self addSubview:_drawn];
+    }
     _clip = [[UIView alloc] initWithFrame:CGRectZero];
-    _outline = [CAShapeLayer layer];
-    _clip.layer.mask = _outline;
+    if (_drawn) {
+      // UNDOCUMENTED: how round the corners of the content are, and what its shadow inside the border looks like: a thin line here.
+      _clip.layer.cornerRadius = 6;
+      _clip.clipsToBounds = YES;
+      if ([background wantsDefaultContentAppearance]) _clip.layer.borderWidth = .5, _clip.layer.borderColor = [UIColor colorWithWhite:0 alpha:.3].CGColor;
+    } else {
+      _outline = [CAShapeLayer layer];
+      _clip.layer.mask = _outline;
+    }
     [self addSubview:_clip];
     [_clip addSubview:content];
     self.layer.shadowColor = UIColor.blackColor.CGColor;
@@ -30,15 +62,28 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
   return self;
 }
 - (UIEdgeInsets)_apxArrowInsets {
-  return UIEdgeInsetsMake(_arrow == UIPopoverArrowDirectionUp ? kArrow : 0,
-                          _arrow == UIPopoverArrowDirectionLeft ? kArrow : 0,
-                          _arrow == UIPopoverArrowDirectionDown ? kArrow : 0,
-                          _arrow == UIPopoverArrowDirectionRight ? kArrow : 0);
+  return UIEdgeInsetsMake(_arrow == UIPopoverArrowDirectionUp ? _arrowHeight : 0,
+                          _arrow == UIPopoverArrowDirectionLeft ? _arrowHeight : 0,
+                          _arrow == UIPopoverArrowDirectionDown ? _arrowHeight : 0,
+                          _arrow == UIPopoverArrowDirectionRight ? _arrowHeight : 0);
 }
-- (UIEdgeInsets)_apxInheritedSafeArea { return [self _apxArrowInsets]; }
+// How much larger than its content the bubble is.
+- (CGSize)_apxAround { return CGSizeMake(_border.left + _border.right, _border.top + _border.bottom); }
+- (UIEdgeInsets)_apxInheritedSafeArea { return _drawn ? UIEdgeInsetsZero : [self _apxArrowInsets]; }
 - (void)layoutSubviews {
   [super layoutSubviews];
   CGRect b = self.bounds, r = UIEdgeInsetsInsetRect(b, [self _apxArrowInsets]);
+  if (_drawn) {
+    BOOL level = _arrow == UIPopoverArrowDirectionUp || _arrow == UIPopoverArrowDirectionDown;
+    double side = level ? b.size.width : b.size.height, half = MIN([_drawn.class arrowBase] / 2, side / 2);
+    _drawn.frame = b;
+    _drawn.arrowDirection = _arrow;
+    _drawn.arrowOffset = MAX(half, MIN(_tip, side - half)) - side / 2;  // documented: from the middle
+    _clip.frame = UIEdgeInsetsInsetRect(r, _border);
+    _content.frame = _clip.bounds;
+    self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:6].CGPath;
+    return;
+  }
   _clip.frame = b;
   if (!CGRectEqualToRect(_content.frame, b)) _content.frame = b;
   UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:kCorner];
@@ -106,10 +151,15 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
 }
 - (UIView *)presentedView {
   if (!_bubble) {
-    _bubble = [[ApxPopoverView alloc] initWithContent:_presentedVC.view];
+    _bubble = [[ApxPopoverView alloc] initWithContent:_presentedVC.view background:_popoverBackgroundViewClass];
     _bubble->_clip.backgroundColor = _backgroundColor ?: UIColor.systemBackgroundColor;
   }
   return _bubble;
+}
+- (void)setPopoverBackgroundViewClass:(Class<UIPopoverBackgroundViewMethods>)c {
+  if (c && ![(Class)c isSubclassOfClass:UIPopoverBackgroundView.class])
+    [NSException raise:NSInvalidArgumentException format:@"popoverBackgroundViewClass must be a subclass of UIPopoverBackgroundView, not %@", c];
+  _popoverBackgroundViewClass = c;
 }
 - (void)setBackgroundColor:(UIColor *)color {
   _backgroundColor = [color copy];
@@ -122,6 +172,9 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
   CGRect room = UIEdgeInsetsInsetRect(safe, _popoverLayoutMargins);
   CGSize want = _presentedVC.preferredContentSize;
   if (want.width <= 0 || want.height <= 0) want = CGSizeMake(320, 480);
+  double reach = _bubble ? _bubble->_arrowHeight : kArrow;
+  CGSize around = [_bubble _apxAround];
+  want.width += around.width, want.height += around.height;
   UIView *source = _sourceView ?: _barButtonItem.view;
   CGRect s = source ? [source convertRect:_sourceView && !CGRectIsNull(_sourceRect) ? _sourceRect : source.bounds
                                    toView:_container]
@@ -134,7 +187,7 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
                                  CGRectGetMaxX(room) - CGRectGetMaxX(s), CGRectGetMinX(s) - CGRectGetMinX(room)};
   for (int i = 0; i < 4; i++) {
     if (!(allowed & order[i])) continue;
-    double left = MIN(0, spare[i] - kArrow - (i < 2 ? want.height : want.width));
+    double left = MIN(0, spare[i] - reach - (i < 2 ? want.height : want.width));
     if (left > most) most = left, best = order[i];
   }
   _arrowDirection = best;
@@ -142,11 +195,11 @@ static const double kArrow = 13, kArrowBase = 26, kCorner = 13;  // how far the 
   CGRect f = {CGPointZero, want};
   if (level) {
     f.size.width = MIN(want.width, room.size.width);
-    f.size.height = MIN(want.height + kArrow, MAX(spare[best == UIPopoverArrowDirectionDown], 2 * kArrow));
+    f.size.height = MIN(want.height + reach, MAX(spare[best == UIPopoverArrowDirectionDown], 2 * reach));
     f.origin.x = MAX(CGRectGetMinX(room), MIN(CGRectGetMidX(s) - f.size.width / 2, CGRectGetMaxX(room) - f.size.width));
     f.origin.y = best == UIPopoverArrowDirectionUp ? CGRectGetMaxY(s) : CGRectGetMinY(s) - f.size.height;
   } else {
-    f.size.width = MIN(want.width + kArrow, MAX(spare[best == UIPopoverArrowDirectionLeft ? 2 : 3], 2 * kArrow));
+    f.size.width = MIN(want.width + reach, MAX(spare[best == UIPopoverArrowDirectionLeft ? 2 : 3], 2 * reach));
     f.size.height = MIN(want.height, room.size.height);
     f.origin.x = best == UIPopoverArrowDirectionLeft ? CGRectGetMaxX(s) : CGRectGetMinX(s) - f.size.width;
     f.origin.y =

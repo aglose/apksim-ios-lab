@@ -179,7 +179,12 @@ static NSString *letter(NSIndexPath *path) {
 @end
 // What a nib of tab items decodes to. Each thing that is wrong is said; "ok" only when nothing was.
 static void check_tab_items(UITabBarController *tabs) {
-  NSArray *items = [[UINib nibWithNibName:@"TabItems" bundle:nil] instantiateWithOwner:nil options:nil];
+  // A nib comes out of an archive as it went in.
+  NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+  [archiver encodeObject:[UINib nibWithNibName:@"TabItems" bundle:nil] forKey:@"nib"];
+  NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:NULL];
+  unarchiver.requiresSecureCoding = NO;
+  NSArray *items = [[unarchiver decodeObjectForKey:@"nib"] instantiateWithOwner:nil options:nil];
   if (items.count != 3) {
     NSLog(@"FAIL: %lu tab items in the nib", (unsigned long)items.count);
     return;

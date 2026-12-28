@@ -113,10 +113,12 @@ void ApxPDFKeep(ApxCGPDFDocument *d, const void *a, const void *b, void *is);
   size_t number;
 }
 @end
+CGImageRef ApxPDFPicture(ApxCGPDFDocument *of, PDFStream *s);  // without its mask; the caller has the document's lock and lets go of it (CGPDFDraw.m)
 const PDFObject *ApxPDFInherited(ApxCGPDFPage *p, const char *key);
 
 // ---- Files that are written (CGPDFWrite.m) ----
-typedef struct { int length, permissions; uint8_t owner[32], user[32], key[16]; } PDFLock;  // `length` of the key in bytes
+// `length` of the key in bytes. With 32 it is AES of revision 6, and the last three are set too; else RC4 of revision 3, which has 32 bytes of the first two.
+typedef struct { int length, permissions; uint8_t owner[48], user[48], key[32], ownerKey[32], userKey[32], sealed[16]; } PDFLock;
 void ApxPDFLockMake(PDFLock *l, const char *user, const char *owner, const uint8_t id[16]);  // from its first two
 NSData *ApxPDFLocked(const PDFLock *l, const uint8_t *p, size_t n, int number);              // the bytes of object `number`, encrypted
 // The file once more with what cairo has no words for: see there for what `pages` and `whole` hold.
@@ -137,7 +139,9 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole);
 + (ApxPDFBody *)body:(NSData *)data entries:(NSDictionary *)entries;
 @end
 @interface ApxPDFMaker : NSObject
-- (instancetype)initWithOwner:(NSString *)owner user:(NSString *)user permissions:(int)permissions;  // no `owner`: not encrypted. In ASCII.
+- (instancetype)initWithOwner:(NSString *)owner user:(NSString *)user permissions:(int)permissions;  // no `owner`: not encrypted
+// Every picture in colours or grey that comes from another file, for the caller to make smaller: a JPEG with its size, or nil to leave it.
+- (void)packPictures:(NSData *(^)(CGImageRef image, bool isJPEG, size_t *width, size_t *height))pack;
 - (int)reserve;  // a number for an object that comes later
 - (void)set:(int)number to:(id)value;
 - (int)add:(id)value;

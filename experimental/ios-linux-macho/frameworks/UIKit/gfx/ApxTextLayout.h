@@ -46,7 +46,7 @@ typedef NSUInteger (^ApxTextSpans)(CGFloat top, CGFloat height, CGFloat (*spans)
 @property(nonatomic, readonly) CGFloat width, ascent, descent;
 @end
 
-// A Core Text ruby annotation, the value of the attribute "CTRubyAnnotation": the small text over (0) or under (1) the text that has it. nil: none.
+// A Core Text ruby annotation, the value of the attribute "CTRubyAnnotation": the small text over (0), under (1), beside (2) or after (3) the text that has it. nil: none.
 @protocol ApxTextRuby <NSObject>
 - (NSString *)_apxRubyText:(int)place;
 @property(nonatomic, readonly) int _apxRubyAlignment;    // CTRubyAlignment
@@ -85,6 +85,9 @@ typedef CGFloat (^ApxTextSpacing)(ApxTextSpace which, NSUInteger index, CGRect l
 // Text in a shape: each row fills its stretches one after the other, every one with a line of its own at the same
 // height.
 @property(nonatomic, copy) ApxTextSpans spans;
+// The page is turned to the left when it is drawn, and its lines are columns: characters of upright scripts are turned back, each in a square.
+// The attribute CTVerticalForms does the same for its text.
+@property(nonatomic) BOOL columns;
 // UILabel.adjustsFontSizeToFitWidth: every font is scaled by one factor down to this until the text fits. 0 = off.
 @property(nonatomic) CGFloat minimumScaleFactor;
 @property(nonatomic, readonly) CGFloat actualScaleFactor;

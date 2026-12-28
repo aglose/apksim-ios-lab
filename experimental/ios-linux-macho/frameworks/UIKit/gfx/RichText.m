@@ -3,6 +3,7 @@
 #import <UIKit/NSTextAttachment.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/UIFont.h>
+#import <UIKit/UIImage.h>
 #include "apx.h"
 #include <ctype.h>
 #include <math.h>
@@ -13,8 +14,8 @@
 //
 // Files come from anywhere: no number in one is used before it is within bounds, and its text changes its look at most MOST_LOOKS times.
 
-enum { LARGEST = 16 << 20, DEEPEST = 200, MOST_TABS = 32, MOST_COLORS = 4096, MOST_LOOKS = 100000 };
-typedef enum { Text, Skip, Fonts, Colors, Instruction } Destination;
+enum { LARGEST = 64 << 20, DEEPEST = 200, MOST_TABS = 32, MOST_COLORS = 4096, MOST_LOOKS = 100000 };
+typedef enum { Text, Skip, Fonts, Colors, Instruction, Picture, File } Destination;
 
 // What a brace keeps, and a closing one brings back.
 typedef struct {
@@ -25,7 +26,7 @@ typedef struct {
   bool bold, italic, strike, hidden;
   // Of the paragraph, in twips.
   int align, first, left, right, before, after, line, tabs, tab[MOST_TABS];
-  bool exactly, multiple, rtl;
+  bool exactly, multiple, rtl, table;
 } State;
 
 @interface ApxRtfReader : NSObject
@@ -49,8 +50,17 @@ typedef struct {
   NSMutableArray *_colors, *_links;
   int _rgb[3];
   bool _colored;
+  // The picture that is being read, or the name of a file of an RTFD.
+  NSMutableData *_picture;
+  int _digit;  // the first of two hexadecimal ones, -1: none
+  int _kind;   // of the picture; 0: neither PNG nor JPEG
+  double _wide, _high, _scaleX, _scaleY;
+  int _cells, _cell[MOST_TABS], _rowLeft;  // of the row, in twips: where each cell ends
+ @package
+  NSDictionary<NSString *, NSFileWrapper *> *_files;
 }
 
+static int hex(uint8_t c) { return isdigit(c) ? c - '0' : isxdigit(c) ? tolower(c) - 'a' + 10 : -1; }
 static int within(long v, int least, int most) { return v < least ? least : v > most ? most : (int)v; }
 
 - (UIFont *)font {
@@ -89,7 +99,13 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
   else if (_s.line) p.minimumLineHeight = abs(_s.line) / 20.0;
   if (_s.exactly && !_s.multiple) p.maximumLineHeight = p.minimumLineHeight;
   if (_s.rtl) p.baseWritingDirection = NSWritingDirectionRightToLeft;
-  if (_s.tabs) {
+  if (_s.table && _cells) {  // a column begins where the cell before it ends
+    NSMutableArray *stops = [NSMutableArray array];
+    for (int i = 0; i + 1 < _cells; i++)
+      if (!i || _cell[i] > _cell[i - 1]) [stops addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:(_cell[i] + _s.left) / 20.0 options:nil]];
+    p.firstLineHeadIndent = p.headIndent = MAX(0, _rowLeft + _s.left) / 20.0;
+    p.tabStops = stops;
+  } else if (_s.tabs) {
     NSMutableArray *stops = [NSMutableArray array];
     for (int i = 0; i < _s.tabs; i++) [stops addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:_s.tab[i] / 20.0 options:nil]];
     p.tabStops = stops;
@@ -137,8 +153,34 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
     case Instruction:
       if (_name.length < 4096) [_name appendFormat:@"%c", c];
       break;
+    case File:
+      if (_name.length < 1024) [_name appendFormat:@"%c", c];
+      break;
+    case Picture:
     case Skip: break;
   }
+}
+// The hexadecimal digits of a picture from here on.
+- (void)digits {
+  uint8_t some[4096];
+  size_t n = 0;
+  for (; _at < _n && _p[_at] != '{' && _p[_at] != '}' && _p[_at] != '\\'; _at++) {
+    int v = hex(_p[_at]);
+    if (v < 0) continue;
+    if (_digit < 0) { _digit = v; continue; }
+    some[n++] = (uint8_t)(_digit << 4 | v), _digit = -1;
+    if (n == sizeof some) [_picture appendBytes:some length:n], n = 0;
+  }
+  [_picture appendBytes:some length:n];
+}
+// A picture stands in the text as an attachment.
+- (void)attach:(NSTextAttachment *)a {
+  if (_wide > 0 && _high > 0) a.bounds = CGRectMake(0, 0, fmin(_wide, 4096), fmin(_high, 4096));
+  _wide = _high = 0;
+  if (_s.hidden) return;
+  NSMutableDictionary *how = [[self attributes] mutableCopy];
+  how[NSAttachmentAttributeName] = a;
+  [_out appendAttributedString:[[NSAttributedString alloc] initWithString:@"\uFFFC" attributes:how]];
 }
 - (void)nameFont {
   NSString *name = [_name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -146,7 +188,7 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
   [_name setString:@""];
 }
 - (void)character:(unichar)c {
-  if (_s.to == Fonts || _s.to == Instruction) {
+  if (_s.to == Fonts || _s.to == Instruction || _s.to == File) {
     if (_name.length < 4096) [_name appendFormat:@"%C", c];
   } else if (_s.to == Text && !_s.hidden) {
     [self decode];
@@ -174,6 +216,24 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
   State was = _s;
   _s = _stack[--_depth];
   if (was.to == Fonts) [self nameFont];
+  if (was.to == Picture && _s.to == Text) {
+    if (_picture.length && _kind) {
+      _wide *= _scaleX, _high *= _scaleY;
+      [self attach:[[NSTextAttachment alloc] initWithData:_picture ofType:_kind == 1 ? @"public.png" : @"public.jpeg"]];
+    } else if (_picture.length) apx_gap("RTF: pictures that are neither PNG nor JPEG are left out");
+    _picture = nil;
+  }
+  if (was.to == File && _s.to == Text) {
+    NSFileWrapper *file = _files[[_name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
+    [_name setString:@""];
+    if (file.isRegularFile) {
+      NSTextAttachment *a = [[NSTextAttachment alloc] init];
+      a.fileWrapper = file;
+      [self attach:a];
+    }
+    _skip = 1;  // the character that stands for it to who does not know files
+    return;
+  }
   if (was.to != Instruction || _s.to == Instruction) return;
   // HYPERLINK "address", for the group after this one: the field's result.
   NSString *want = [_name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -189,18 +249,17 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
 - (void)plain {
   State fresh = {.to = _s.to, .font = _standard, .link = _s.link, .unicodeSkip = _s.unicodeSkip};
   fresh.align = _s.align, fresh.first = _s.first, fresh.left = _s.left, fresh.right = _s.right, fresh.before = _s.before, fresh.after = _s.after;
-  fresh.line = _s.line, fresh.tabs = _s.tabs, fresh.exactly = _s.exactly, fresh.multiple = _s.multiple, fresh.rtl = _s.rtl;
+  fresh.table = _s.table, fresh.line = _s.line, fresh.tabs = _s.tabs, fresh.exactly = _s.exactly, fresh.multiple = _s.multiple, fresh.rtl = _s.rtl;
   memcpy(fresh.tab, _s.tab, sizeof fresh.tab);
   _s = fresh;
 }
 - (void)newParagraphStyle {
   _s.align = NSTextAlignmentNatural;
   _s.first = _s.left = _s.right = _s.before = _s.after = _s.line = _s.tabs = 0;
-  _s.exactly = _s.multiple = _s.rtl = false;
+  _s.exactly = _s.multiple = _s.rtl = _s.table = false;
 }
 
-// The code page of a font's character set, 0: that of the document.
-// 0 for a set whose page is not read here: its text is taken to be in the document's.
+// The code page of a font's character set. 0 for one whose page is not read here: its text is taken to be in the document's.
 static long page_of_set(long set) {
   static const short pages[][2] = {{77, 10000}, {128, 932}, {161, 1253}, {162, 1254}, {204, 1251}, {238, 1250}};
   for (size_t i = 0; i < sizeof pages / sizeof *pages; i++)
@@ -229,20 +288,39 @@ static NSStringEncoding page(long number) {
   if (IS("colortbl")) { _s.to = Colors; return; }
   if (IS("fldinst")) { [_name setString:@""]; _s.to = Instruction; return; }
   if (IS("bin")) {
-    _at += (size_t)MAX(v, 0) > _n - _at ? _n - _at : (size_t)MAX(v, 0);
+    size_t length = (size_t)MAX(v, 0) > _n - _at ? _n - _at : (size_t)MAX(v, 0);
+    if (_s.to == Picture) [_picture appendBytes:_p + _at length:length];
+    _at += length;
     return;
   }
   static const char *const left[] = {"stylesheet", "info", "header", "headerl", "headerr", "headerf", "footer", "footerl", "footerr", "footerf",
                                      "footnote", "annotation", "object", "listtext", "pntext", "xe", "tc", "nonshppict", "themedata", "datastore"};
   if (IS("pict")) {
-    apx_gap("RTF: pictures are left out");
-    _s.to = Skip;
+    if (_s.to != Text) { _s.to = Skip; return; }
+    [self flush];
+    _s.to = Picture, _picture = [NSMutableData data], _digit = -1, _kind = 0, _wide = _high = 0, _scaleX = _scaleY = 1;
+    return;
+  }
+  if (IS("NeXTGraphic") && _s.to == Text) {  // an RTFD's: the name of a file follows
+    [self flush];
+    [_name setString:@""];
+    _s.to = File, _wide = _high = 0;
     return;
   }
   for (size_t i = 0; i < sizeof left / sizeof *left; i++)
     if (IS(left[i])) { _s.to = Skip; return; }
   if (starred && _s.to != Skip && !IS("shppict")) { _s.to = Skip; return; }  // \*: whoever does not know it leaves it out
   if (_s.to == Skip) return;
+  if (_s.to == Picture || _s.to == File) {
+    double points = within(v, 0, 1 << 20) / 20.0;
+    if (IS("pngblip")) _kind = 1;
+    else if (IS("jpegblip")) _kind = 2;
+    else if (IS("picwgoal") || IS("width")) _wide = points;
+    else if (IS("pichgoal") || IS("height")) _high = points;
+    else if (IS("picscalex")) _scaleX = within(v, 1, 1000) / 100.0;
+    else if (IS("picscaley")) _scaleY = within(v, 1, 1000) / 100.0;
+    if (!IS("u") && !IS("uc")) return;
+  }
   if (IS("ansicpg")) { _encoding = page(v); return; }
   if (IS("mac")) { _encoding = NSMacOSRomanStringEncoding; return; }
   if (IS("deff")) { _s.font = _standard = within(v, 0, 1 << 20); return; }
@@ -266,17 +344,26 @@ static NSStringEncoding page(long number) {
   static const struct { const char *word; unichar c; } characters[] = {
       {"par", '\n'},      {"sect", '\n'},     {"line", 0x2028},      {"tab", '\t'},         {"page", '\f'},   {"emdash", 0x2014}, {"endash", 0x2013},
       {"bullet", 0x2022}, {"lquote", 0x2018}, {"rquote", 0x2019},    {"ldblquote", 0x201C}, {"rdblquote", 0x201D}, {"emspace", 0x2003},
-      {"enspace", 0x2002}, {"zwj", 0x200D},   {"zwnj", 0x200C},      {"ltrmark", 0x200E},   {"rtlmark", 0x200F}, {"cell", '\t'}, {"row", '\n'}};
+      {"enspace", 0x2002}, {"zwj", 0x200D},   {"zwnj", 0x200C},      {"ltrmark", 0x200E},   {"rtlmark", 0x200F}, {"cell", '\t'}, {"nestcell", '\t'}, {"nestrow", 0x2028}, {"row", '\n'}};
   for (size_t i = 0; i < sizeof characters / sizeof *characters; i++)
     if (IS(characters[i].word)) {
-      if (IS("cell")) apx_gap("RTF: a table is read as lines with tabs");
-      if (_skip > 0) _skip--;
-      else [self character:characters[i].c];
+      if (_skip > 0) { _skip--; return; }
+      if (IS("row") && _s.to == Text) {  // the last cell ends with its row
+        [self flush];
+        if ([_out.string hasSuffix:@"\t"]) [_out deleteCharactersInRange:NSMakeRange(_out.length - 1, 1)];
+        _s.table = true;
+      }
+      [self character:_s.table && _s.to == Text && IS("par") ? 0x2028 : characters[i].c];  // a row is one paragraph
       return;
     }
   // How they look: from here on.
   if (_s.to != Text) return;
   [self flush];
+  if (IS("trowd")) _cells = _rowLeft = 0;
+  else if (IS("trleft")) _rowLeft = within(v, -20000, 20000);
+  else if (IS("cellx") && _cells < MOST_TABS) _cell[_cells++] = within(v, 0, 40000);
+  else if (IS("intbl")) _s.table = true;
+  else if (!strncmp(w, "clbrdr", 6)) apx_gap("RTF: the borders of a table's cells are not drawn");
   bool on = !has || v != 0;
   int twips = within(v, -20000, 20000);
   if (IS("plain")) [self plain];
@@ -318,8 +405,6 @@ static NSStringEncoding page(long number) {
 #undef IS
 }
 
-static int hex(uint8_t c) { return isdigit(c) ? c - '0' : isxdigit(c) ? tolower(c) - 'a' + 10 : -1; }
-
 - (NSAttributedString *)read:(NSData *)data {
   _p = data.bytes, _n = data.length;
   _out = [[NSMutableAttributedString alloc] init];
@@ -336,6 +421,11 @@ static int hex(uint8_t c) { return isdigit(c) ? c - '0' : isxdigit(c) ? tolower(
   while (_at < _n && !ended) {
     uint8_t c = _p[_at++];
     if (_beyond && c != '{' && c != '}' && c != '\\') continue;
+    if (_s.to == Picture && !_beyond && c != '{' && c != '}' && c != '\\') {
+      _at--;
+      [self digits];
+      continue;
+    }
     if (c == '{') [self open];
     else if (c == '}') [self close], ended = !_depth && !_beyond;
     else if (c == '\\' && _at < _n) {
@@ -387,6 +477,18 @@ NSAttributedString *apx_rtf_read(NSData *data) {
   if (data.length < 6 || data.length > LARGEST || memcmp(data.bytes, "{\\rtf", 5)) return nil;
   return [[[ApxRtfReader alloc] init] read:data];
 }
+// UNDOCUMENTED: that a folder with one RTF file of another name is read too.
+NSAttributedString *apx_rtfd_read(NSFileWrapper *folder) {
+  if (!folder.isDirectory) return nil;
+  NSDictionary<NSString *, NSFileWrapper *> *files = folder.fileWrappers;
+  NSFileWrapper *text = files[@"TXT.rtf"];
+  for (NSString *name in files) if (!text && [name.pathExtension.lowercaseString isEqual:@"rtf"]) text = files[name];
+  NSData *data = text.isRegularFile ? text.regularFileContents : nil;
+  if (data.length < 6 || data.length > LARGEST || memcmp(data.bytes, "{\\rtf", 5)) return nil;
+  ApxRtfReader *reader = [[ApxRtfReader alloc] init];
+  reader->_files = files;
+  return [reader read:data];
+}
 
 // ---- Writing ----
 
@@ -395,6 +497,7 @@ static NSUInteger place(NSMutableArray *list, id thing) {
   if (i == NSNotFound) i = list.count, [list addObject:thing];
   return i;
 }
+static void put(NSMutableString *out, NSString *text, NSString *object);  // object: what an attachment is written as
 static NSString *color_entry(UIColor *c) {
   CGFloat r = 0, g = 0, b = 0, a = 1;  // the form has no alpha: what shines through is mixed with white paper
   if (![c isKindOfClass:[UIColor class]] || ![c getRed:&r green:&g blue:&b alpha:&a]) return nil;
@@ -403,7 +506,57 @@ static NSString *color_entry(UIColor *c) {
 #undef BYTE
 }
 static bool clear(UIColor *c) { return [c isKindOfClass:[UIColor class]] && CGColorGetAlpha(c.CGColor) == 0; }
-static void put(NSMutableString *out, NSString *text) {
+NSData *apx_attachment_picture(NSTextAttachment *a, bool *isJPEG, CGSize *size) {
+  if (![a isKindOfClass:NSTextAttachment.class]) return nil;
+  NSData *data = a.contents;
+  const uint8_t *b = data.bytes;
+  bool png = data.length > 8 && !memcmp(b, "\x89PNG", 4), jpeg = data.length > 3 && b[0] == 0xFF && b[1] == 0xD8;
+  if (!png && !jpeg) data = a.image ? UIImagePNGRepresentation(a.image) : nil;
+  *isJPEG = jpeg;
+  *size = a.bounds.size;
+  if (size->width <= 0 || size->height <= 0) *size = a.image.size;
+  return data;
+}
+// How an attachment is written: as a picture in the text, or as a file of the folder with its name.
+static NSString *attached(NSTextAttachment *a, NSFileWrapper *folder) {
+  bool jpeg = false;
+  CGSize size = CGSizeZero;
+  NSData *data = apx_attachment_picture(a, &jpeg, &size);
+#define TWIPS(v) (int)round(fmin(fmax(v, -4096), 4096) * 20)
+  if (folder) {
+    NSData *file = a.contents ?: data;
+    if (!file) return @"";
+    NSString *name = a.fileWrapper.preferredFilename.lastPathComponent;
+    if (!name.length || [name hasPrefix:@"."] || [name isEqual:@"TXT.rtf"]) name = !data ? @"Attachment" : jpeg ? @"Attachment.jpg" : @"Attachment.png";
+    NSString *key = [folder addRegularFileWithContents:file preferredFilename:name];
+    NSMutableString *out = [NSMutableString stringWithString:@"{{\\NeXTGraphic "];
+    put(out, key, nil);
+    if (size.width > 0 && size.height > 0) [out appendFormat:@" \\width%d \\height%d", TWIPS(size.width), TWIPS(size.height)];
+    [out appendString:@"}\\'ac}"];
+    return out;
+  }
+  if (!data) {
+    apx_gap("RTF: an attachment that is no picture is not written (RTFD has it as a file)");
+    return @"";
+  }
+  CGSize pixels = CGSizeMake(a.image.size.width * a.image.scale, a.image.size.height * a.image.scale);
+  NSMutableString *out = [NSMutableString stringWithFormat:@"{\\*\\shppict{\\pict\\%s\\picw%d\\pich%d\\picwgoal%d\\pichgoal%d\n", jpeg ? "jpegblip" : "pngblip", (int)fmin(pixels.width, 32767),
+                                                           (int)fmin(pixels.height, 32767), TWIPS(size.width), TWIPS(size.height)];
+#undef TWIPS
+  const uint8_t *b = data.bytes;
+  size_t n = data.length;
+  char *digits = malloc(n * 2 + n / 64 + 2), *d = digits;
+  if (!digits) return @"";
+  for (size_t i = 0; i < n; i++) {
+    *d++ = "0123456789abcdef"[b[i] >> 4], *d++ = "0123456789abcdef"[b[i] & 15];
+    if (i % 64 == 63) *d++ = '\n';
+  }
+  [out appendString:[[NSString alloc] initWithBytes:digits length:(NSUInteger)(d - digits) encoding:NSASCIIStringEncoding]];
+  free(digits);
+  [out appendString:@"}}"];
+  return out;
+}
+static void put(NSMutableString *out, NSString *text, NSString *object) {
   for (NSUInteger i = 0; i < text.length; i++) {
     unichar c = [text characterAtIndex:i];
     if (c == '\\' || c == '{' || c == '}') [out appendFormat:@"\\%C", c];
@@ -411,7 +564,7 @@ static void put(NSMutableString *out, NSString *text) {
     else if (c == 0x2028) [out appendString:@"\\line "];
     else if (c == '\t') [out appendString:@"\\tab "];
     else if (c == '\f') [out appendString:@"\\page "];
-    else if (c == NSAttachmentCharacter) apx_gap("RTF: attachments are not written");
+    else if (c == NSAttachmentCharacter) [out appendString:object ?: @""];
     else if (c < 128) [out appendFormat:@"%C", c];
     else [out appendFormat:@"\\u%d ", (int16_t)c];
   }
@@ -434,7 +587,7 @@ static void put_paragraph(NSMutableString *out, NSParagraphStyle *p) {
     for (NSTextTab *t in p.tabStops) [out appendFormat:@"\\tx%d", TWIPS(t.location)];
 }
 
-NSData *apx_rtf_write(NSAttributedString *text) {
+static NSData *write_rtf(NSAttributedString *text, NSFileWrapper *folder) {
   NSMutableArray<NSString *> *fonts = [NSMutableArray array], *colors = [NSMutableArray arrayWithObject:@";"];
   NSMutableString *body = [NSMutableString string];
   UIFont *usual = [UIFont fontWithName:@"Helvetica" size:12];
@@ -465,12 +618,12 @@ NSData *apx_rtf_write(NSAttributedString *text) {
     NSString *address = [link isKindOfClass:[NSURL class]] ? [link absoluteString] : [link description];
     if (address) {
       [body appendString:@"{\\field{\\*\\fldinst{HYPERLINK \""];
-      put(body, [address stringByReplacingOccurrencesOfString:@"\"" withString:@"%22"]);
+      put(body, [address stringByReplacingOccurrencesOfString:@"\"" withString:@"%22"], nil);
       [body appendString:@"\"}}{\\fldrslt "];
     } else {
       [body appendString:@" "];
     }
-    put(body, s);
+    put(body, s, a[NSAttachmentAttributeName] ? attached(a[NSAttachmentAttributeName], folder) : nil);
     if (address) [body appendString:@"}}"];
   }];
 #undef TWIPS
@@ -478,9 +631,16 @@ NSData *apx_rtf_write(NSAttributedString *text) {
   if (!fonts.count) [fonts addObject:usual.fontName];
   for (NSUInteger i = 0; i < fonts.count; i++) {
     [out appendFormat:@"\\f%d\\fnil\\fcharset0 ", (int)i];
-    put(out, [fonts[i] stringByReplacingOccurrencesOfString:@";" withString:@""]);
+    put(out, [fonts[i] stringByReplacingOccurrencesOfString:@";" withString:@""], nil);
     [out appendString:@";"];
   }
   [out appendFormat:@"}\n{\\colortbl%@}\n%@}", [colors componentsJoinedByString:@""], body];
   return [out dataUsingEncoding:NSASCIIStringEncoding allowLossyConversion:YES];
+}
+NSData *apx_rtf_write(NSAttributedString *text) { return write_rtf(text, nil); }
+NSFileWrapper *apx_rtfd_write(NSAttributedString *text) {
+  NSFileWrapper *folder = [[NSFileWrapper alloc] initDirectoryWithFileWrappers:@{}];
+  NSData *data = write_rtf(text, folder);
+  [folder addRegularFileWithContents:data preferredFilename:@"TXT.rtf"];
+  return folder;
 }

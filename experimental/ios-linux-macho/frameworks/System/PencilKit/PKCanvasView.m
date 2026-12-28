@@ -4,6 +4,7 @@
 // needs no memory, scrolling draws only what comes into view, and a finger that moves changes a tile or two. A tile has what is finished,
 // and while the finger is down a mask of what the stroke covers so far: ink over it, or for an eraser less of it.
 #import "PencilKit_Private.h"
+#import "UIKit/controls/Controls_Private.h"
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
 
@@ -42,7 +43,8 @@ enum { TILE = 256 };
 @implementation _ApxInkRecognizer
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
   for (UITouch *t in touches) {
-    if (_pencilOnly && t.type != UITouchTypePencil) {
+    BOOL ruler = [t.view isKindOfClass:_ApxRuler.class] && t.type != UITouchTypePencil;  // it is moved
+    if (ruler || _pencilOnly && t.type != UITouchTypePencil) {
       [self ignoreTouch:t forEvent:event];
     } else if (!_touch) {
       _touch = t;
@@ -73,6 +75,8 @@ enum { TILE = 256 };
 }
 @end
 
+@interface PKCanvasView () <UIEditMenuInteractionDelegate>
+@end
 @implementation PKCanvasView {
   PKDrawing *_drawing;
   PKTool *_tool;
@@ -90,6 +94,13 @@ enum { TILE = 256 };
   double _began;
   NSDate *_date;
   PKDrawing *_before;
+  _ApxRuler *_ruler;
+  int _side;  // of the ruler, that the stroke is on
+  // The lasso. What is chosen are places in the drawing's strokes; while they are moved the tiles are without them and a picture has them.
+  NSIndexSet *_chosen;
+  CAShapeLayer *_loop;
+  UIImageView *_lifted;
+  UIEditMenuInteraction *_menu;
 }
 @dynamic delegate;
 
@@ -132,11 +143,17 @@ enum { TILE = 256 };
   [self _apxFingers];
 }
 - (void)setRulerActive:(BOOL)active {
-  if (active && !_rulerActive) apx_gap("PencilKit: the ruler is not drawn");
   _rulerActive = active;
+  if (active && !_ruler) _ruler = [[_ApxRuler alloc] initWithFrame:CGRectZero];
+  if (active && !_ruler.superview) [self addSubview:_ruler];
+  if (!active) [_ruler removeFromSuperview];
+  [self setNeedsLayout];
 }
 - (PKTool *)tool { return _tool; }
-- (void)setTool:(PKTool *)tool { _tool = tool; }
+- (void)setTool:(PKTool *)tool {
+  _tool = tool;
+  if (![tool isKindOfClass:PKLassoTool.class]) [self _apxChoose:nil];
+}
 - (void)toolPickerSelectedToolDidChange:(PKToolPicker *)picker { self.tool = picker.selectedTool; }
 - (void)toolPickerIsRulerActiveDidChange:(PKToolPicker *)picker { self.rulerActive = picker.rulerActive; }
 
@@ -153,6 +170,7 @@ enum { TILE = 256 };
   NSArray *before = _drawing.strokes, *after = drawing.strokes;
   NSUInteger same = 0;
   while (same < before.count && same < after.count && before[same] == after[same]) same++;
+  [self _apxChoose:nil];
   _drawing = drawing;
   for (NSUInteger i = same; i < before.count; i++) {
     if (![new containsObject:before[i]]) [self _apxForget:[before[i] renderBounds]];
@@ -214,7 +232,9 @@ enum { TILE = 256 };
   if (!_work) _work = calloc(TILE, TILE);
   ApxInkMask m = t->mask;
   m.a = _work;
+  NSUInteger i = 0;
   for (PKStroke *s in _drawing.strokes) {
+    if ([_chosen containsIndex:i++] && _lifted) continue;
     if (!CGRectIntersectsRect(own, CGRectApplyAffineTransform(s.renderBounds, self._apxToPixels))) continue;
     if (!t->done) t->done = calloc(TILE * TILE, 4);
     apx_stroke_over(s, t->done, &m, self._apxToPixels, _dark);
@@ -254,6 +274,11 @@ enum { TILE = 256 };
 - (void)layoutSubviews {
   [super layoutSubviews];
   [self _apxLayTiles];
+  if (_ruler.superview) {
+    CGRect b = self.bounds;
+    [_ruler _apxFit:b.size];
+    _ruler.center = CGPointMake(b.origin.x + _ruler.middle.x, b.origin.y + _ruler.middle.y);
+  }
 }
 - (void)_apxLayTiles {
   double zoom = self.zoomScale, screen = self._apxScreen;
@@ -264,6 +289,7 @@ enum { TILE = 256 };
     [self _apxForgetAll];
     _pixels = zoom * screen;
     _dark = dark;
+    if (_chosen) [self _apxFrame];
   }
   CGRect b = self.bounds;
   if (CGRectIsEmpty(b) || !self.window) return;
@@ -324,6 +350,8 @@ enum { TILE = 256 };
   [CATransaction commit];
 }
 - (void)_apxClean {
+  [self _apxDrop];
+  if (!_chosen) _loop.path = NULL;
   for (_ApxInkTile *t in _tiles.allValues) {
     if (!t->live) continue;
     free(t->live);
@@ -351,6 +379,8 @@ enum { TILE = 256 };
 - (void)_apxTake:(UITouch *)touch {
   CGPoint at = [touch preciseLocationInView:self];
   double zoom = _pixels / self._apxScreen;
+  if (_rulerActive && _ruler && [_using isKindOfClass:PKInkingTool.class])
+    at = [_ruler _apxGuide:at width:((PKInkingTool *)_using).width * zoom side:&_side];
   ApxPoint p = {.x = at.x / zoom, .y = at.y / zoom, .time = touch.timestamp - _began, .force = 1, .altitude = M_PI_2, .opacity = 1, .second = 1};
   if (touch.type == UITouchTypePencil) p.force = touch.force, p.azimuth = [touch azimuthAngleInView:self], p.altitude = touch.altitudeAngle;
   if ([_using isKindOfClass:PKInkingTool.class]) {
@@ -360,7 +390,7 @@ enum { TILE = 256 };
     p.w = p.h = w;
     if ([t.inkType isEqual:PKInkTypeMarker]) p.h = w * 0.6;
     if ([t.inkType isEqual:PKInkTypeFountainPen] || [t.inkType isEqual:PKInkTypeReed]) p.h = w * 0.3, p.azimuth = t.azimuth;
-  } else {
+  } else if ([_using isKindOfClass:PKEraserTool.class]) {
     p.w = p.h = ((PKEraserTool *)_using).width;
     if (((PKEraserTool *)_using).eraserType == PKEraserTypeBitmap) p.w = p.h = p.w / zoom;  // as wide on the screen at any zoom: UNDOCUMENTED
   }
@@ -374,6 +404,10 @@ enum { TILE = 256 };
   const ApxPoint *p = _points.bytes;
   NSUInteger n = _points.length / sizeof(ApxPoint);
   if (!n) return;
+  if ([_using isKindOfClass:PKLassoTool.class]) {
+    [self _apxLoopTo:p count:n];
+    return;
+  }
   if ([_using isKindOfClass:PKEraserTool.class] && ((PKEraserTool *)_using).eraserType == PKEraserTypeVector) {
     NSUInteger from = _curved ? _curved - 1 : 0, count = n - from;
     CGPoint *line = malloc(count * sizeof *line);
@@ -400,14 +434,11 @@ enum { TILE = 256 };
   id<PKCanvasViewDelegate> d = self.delegate;
   if (r.state == UIGestureRecognizerStateBegan) {
     [self _apxCancel];
-    if ([_tool isKindOfClass:PKLassoTool.class]) {
-      apx_gap("PencilKit: the lasso selects nothing");
-      return;
-    }
     if (_pixels != self.zoomScale * self._apxScreen) [self _apxLayTiles];  // zoomed, and not laid out since
     _using = _tool;
     _points = [NSMutableData data];
     _curved = 0;
+    _side = 0;
     _seed = arc4random();
     _date = [NSDate date];
     _before = _drawing;
@@ -427,7 +458,12 @@ enum { TILE = 256 };
   PKTool *tool = _using;
   PKDrawing *before = _before, *now = _drawing;
   NSData *points = [_points copy];
+  id<PKCanvasViewDelegate> d = self.delegate;
   if (!points.length) {
+  } else if ([tool isKindOfClass:PKLassoTool.class]) {
+    [self _apxLassoed:points];
+    if ([d respondsToSelector:@selector(canvasViewDidEndUsingTool:)]) [d canvasViewDidEndUsingTool:self];
+    return;
   } else if ([tool isKindOfClass:PKInkingTool.class]) {
     PKStrokePath *path = [[PKStrokePath alloc] _initApx:points date:_date];
     now = [_drawing drawingByAppendingStrokes:@[ [[PKStroke alloc] initWithInk:((PKInkingTool *)tool).ink strokePath:path
@@ -438,7 +474,6 @@ enum { TILE = 256 };
   [self _apxClean];
   if (now != _drawing) [self _apxShow:now];
   if (now != before) [self _apxRemember:before];
-  id<PKCanvasViewDelegate> d = self.delegate;
   if ([d respondsToSelector:@selector(canvasViewDidEndUsingTool:)]) [d canvasViewDidEndUsingTool:self];
 }
 // Every stroke under the eraser is masked: by what the mask had, without the way of the eraser.
@@ -482,5 +517,183 @@ enum { TILE = 256 };
   }
   CGPathRelease(area);
   return changed ? [[PKDrawing alloc] initWithStrokes:left] : _drawing;
+}
+// ---- The lasso ----
+// UNDOCUMENTED, so ours: a loop chooses the strokes that lie in it by half or more, a frame shows them, a finger in the frame moves them, and a
+// tap in it opens the menu. A tap elsewhere lets them go, or offers to paste.
+- (CGRect)_apxChosenBounds {
+  CGRect all = CGRectNull;
+  for (PKStroke *s in [_drawing.strokes objectsAtIndexes:_chosen ?: NSIndexSet.indexSet]) all = CGRectUnion(all, s.renderBounds);
+  return all;
+}
+- (void)_apxDash:(CGPathRef)path {
+  if (!_loop) {
+    _loop = [CAShapeLayer layer];
+    _loop.fillColor = NULL;
+    _loop.lineWidth = 1.5;
+    _loop.lineDashPattern = @[ @6, @4 ];
+    [self.layer insertSublayer:_loop above:_ink.layer];
+  }
+  _loop.strokeColor = [UIColor.systemBlueColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _loop.path = path;
+  [CATransaction commit];
+}
+- (CGRect)_apxFrameRect {  // on the canvas
+  double zoom = _pixels / self._apxScreen;
+  return CGRectInset(CGRectApplyAffineTransform(self._apxChosenBounds, CGAffineTransformMakeScale(zoom, zoom)), -8, -8);
+}
+- (void)_apxFrame { [self _apxDash:[UIBezierPath bezierPathWithRoundedRect:self._apxFrameRect cornerRadius:6].CGPath]; }
+- (void)_apxChoose:(NSIndexSet *)chosen {
+  if (!chosen.count && !_chosen) return;
+  [self _apxDrop];
+  _chosen = chosen.count ? [chosen copy] : nil;
+  if (_chosen) [self _apxFrame];
+  else _loop.path = NULL, [_menu dismissMenu];
+}
+- (void)_apxLift {
+  CGRect area = self._apxFrameRect;
+  double zoom = _pixels / self._apxScreen, scale = _pixels, most = 1 << 24, pixels = area.size.width * area.size.height * self._apxScreen * self._apxScreen;
+  if (pixels > most) scale *= sqrt(most / pixels);
+  __block UIImage *image;
+  CGRect part = CGRectApplyAffineTransform(area, CGAffineTransformMakeScale(1 / zoom, 1 / zoom));
+  PKDrawing *chosen = [[PKDrawing alloc] initWithStrokes:[_drawing.strokes objectsAtIndexes:_chosen]];
+  [self.traitCollection performAsCurrentTraitCollection:^{ image = [chosen imageFromRect:part scale:scale]; }];
+  _lifted = [[UIImageView alloc] initWithFrame:area];
+  _lifted.image = image;
+  [self insertSubview:_lifted aboveSubview:_ink];
+  [self _apxForget:self._apxChosenBounds];
+  [self setNeedsLayout];
+}
+- (void)_apxDrop {
+  if (!_lifted) return;
+  [_lifted removeFromSuperview];
+  _lifted = nil;
+  [self _apxForget:self._apxChosenBounds];
+  [self setNeedsLayout];
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _loop.affineTransform = CGAffineTransformIdentity;
+  [CATransaction commit];
+}
+- (BOOL)_apxHeld:(ApxPoint)p {
+  double zoom = _pixels / self._apxScreen;
+  return _chosen && CGRectContainsPoint(self._apxFrameRect, CGPointMake(p.x * zoom, p.y * zoom));
+}
+- (void)_apxLoopTo:(const ApxPoint *)p count:(NSUInteger)n {
+  double zoom = _pixels / self._apxScreen;
+  if ([self _apxHeld:p[0]]) {
+    CGAffineTransform to = CGAffineTransformMakeTranslation((p[n - 1].x - p[0].x) * zoom, (p[n - 1].y - p[0].y) * zoom);
+    if (n > 1 && !_lifted) [self _apxLift];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _loop.affineTransform = to;
+    [CATransaction commit];
+    _lifted.transform = to;
+    return;
+  }
+  [self _apxChoose:nil];
+  UIBezierPath *line = [UIBezierPath bezierPath];
+  for (NSUInteger i = 0; i < n; i++) {
+    CGPoint at = CGPointMake(p[i].x * zoom, p[i].y * zoom);
+    if (i) [line addLineToPoint:at];
+    else [line moveToPoint:at];
+  }
+  [self _apxDash:line.CGPath];
+}
+- (void)_apxLassoed:(NSData *)points {
+  const ApxPoint *p = points.bytes;
+  NSUInteger n = points.length / sizeof *p;
+  double zoom = _pixels / self._apxScreen;
+  BOOL held = [self _apxHeld:p[0]], tap = YES;
+  for (NSUInteger i = 1; i < n; i++) tap &= hypot(p[i].x - p[0].x, p[i].y - p[0].y) * zoom < 6;
+  [self _apxClean];
+  if (tap) {
+    if (!held) [self _apxChoose:nil];
+    if (!_menu) [self addInteraction:_menu = [[UIEditMenuInteraction alloc] initWithDelegate:self]];
+    CGPoint at = CGPointMake(p[0].x * zoom, p[0].y * zoom);
+    if (held || [self canPerformAction:@selector(paste:) withSender:nil])
+      [_menu presentEditMenuWithConfiguration:[UIEditMenuConfiguration configurationWithIdentifier:nil sourcePoint:at]];
+  } else if (held) {
+    [self _apxPlace:CGAffineTransformMakeTranslation(p[n - 1].x - p[0].x, p[n - 1].y - p[0].y)];
+  } else {
+    CGPoint *loop = malloc(n * sizeof *loop);
+    for (NSUInteger i = 0; i < n; i++) loop[i] = CGPointMake(p[i].x, p[i].y);
+    NSIndexSet *in = [_drawing.strokes indexesOfObjectsPassingTest:^BOOL(PKStroke *s, NSUInteger i, BOOL *stop) { return [s _apxWithin:loop count:n]; }];
+    free(loop);
+    [self _apxChoose:in];
+  }
+}
+// Another drawing of the lasso's making, with what is chosen in it.
+- (void)_apxMake:(NSArray<PKStroke *> *)strokes chosen:(NSIndexSet *)chosen {
+  [self _apxCancel];
+  [self _apxRemember:_drawing];
+  [self _apxShow:[[PKDrawing alloc] initWithStrokes:strokes]];
+  [self _apxChoose:chosen];
+}
+- (NSArray<PKStroke *> *)_apxChosenBy:(CGAffineTransform)by {
+  return [[[PKDrawing alloc] initWithStrokes:[_drawing.strokes objectsAtIndexes:_chosen]] drawingByApplyingTransform:by].strokes;
+}
+- (void)_apxPlace:(CGAffineTransform)by {
+  NSMutableArray *all = [_drawing.strokes mutableCopy];
+  [all replaceObjectsAtIndexes:_chosen withObjects:[self _apxChosenBy:by]];
+  [self _apxMake:all chosen:_chosen];
+}
+- (void)_apxAdd:(NSArray<PKStroke *> *)strokes {
+  [self _apxMake:[_drawing.strokes arrayByAddingObjectsFromArray:strokes]
+          chosen:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(_drawing.strokes.count, strokes.count)]];
+}
+- (void)delete:(id)sender {
+  if (!_chosen) return;
+  NSMutableArray *left = [_drawing.strokes mutableCopy];
+  [left removeObjectsAtIndexes:_chosen];
+  [self _apxMake:left chosen:nil];
+}
+- (void)duplicate:(id)sender {
+  double by = 20 / (_pixels / self._apxScreen);
+  if (_chosen) [self _apxAdd:[self _apxChosenBy:CGAffineTransformMakeTranslation(by, by)]];
+}
+- (void)copy:(id)sender {
+  if (!_chosen) return;
+  PKDrawing *some = [[PKDrawing alloc] initWithStrokes:[_drawing.strokes objectsAtIndexes:_chosen]];
+  [UIPasteboard.generalPasteboard setData:some.dataRepresentation forPasteboardType:(__bridge NSString *)PKAppleDrawingTypeIdentifier];
+}
+- (void)cut:(id)sender {
+  [self copy:sender];
+  [self delete:sender];
+}
+- (void)paste:(id)sender {
+  NSData *data = [UIPasteboard.generalPasteboard dataForPasteboardType:(__bridge NSString *)PKAppleDrawingTypeIdentifier];
+  PKDrawing *some = data ? [[PKDrawing alloc] initWithData:data error:NULL] : nil;
+  if (!some.strokes.count || !_pixels) return;
+  double zoom = _pixels / self._apxScreen;
+  CGRect b = self.bounds, own = some.bounds;  // into the middle of what is seen
+  some = [some drawingByApplyingTransform:CGAffineTransformMakeTranslation(CGRectGetMidX(b) / zoom - CGRectGetMidX(own), CGRectGetMidY(b) / zoom - CGRectGetMidY(own))];
+  [self _apxAdd:some.strokes];
+}
+- (void)selectAll:(id)sender { [self _apxChoose:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, _drawing.strokes.count)]]; }
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+  if (action == @selector(cut:) || action == @selector(copy:) || action == @selector(delete:) || action == @selector(duplicate:)) return _chosen != nil;
+  BOOL lasso = [_tool isKindOfClass:PKLassoTool.class];
+  if (action == @selector(selectAll:)) return lasso && _drawing.strokes.count;
+  if (action == @selector(paste:)) return lasso && [UIPasteboard.generalPasteboard containsPasteboardTypes:@[ (__bridge NSString *)PKAppleDrawingTypeIdentifier ]];
+  return [super canPerformAction:action withSender:sender];
+}
+- (UIMenu *)editMenuInteraction:(UIEditMenuInteraction *)i menuForConfiguration:(UIEditMenuConfiguration *)c suggestedActions:(NSArray<UIMenuElement *> *)suggested {
+  NSMutableArray *all = [NSMutableArray array];
+  __weak PKCanvasView *me = self;
+  for (NSArray<NSString *> *each in @[ @[ @"Cut", @"cut:" ], @[ @"Copy", @"copy:" ], @[ @"Paste", @"paste:" ], @[ @"Delete", @"delete:" ], @[ @"Duplicate", @"duplicate:" ] ]) {
+    SEL what = NSSelectorFromString(each[1]);
+    if (![self canPerformAction:what withSender:nil]) continue;
+    [all addObject:[UIAction actionWithTitle:apx_kit_string(each[0]) image:nil identifier:nil handler:^(UIAction *a) {
+      PKCanvasView *canvas = me;
+      if (canvas) ((void (*)(id, SEL, id))[canvas methodForSelector:what])(canvas, what, nil);
+    }]];
+  }
+  return [UIMenu menuWithChildren:all];
+}
+- (CGRect)editMenuInteraction:(UIEditMenuInteraction *)i targetRectForConfiguration:(UIEditMenuConfiguration *)c {
+  return _chosen ? CGRectIntersection(self._apxFrameRect, self.bounds) : (CGRect){c.sourcePoint, {1, 1}};
 }
 @end

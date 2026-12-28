@@ -22,9 +22,10 @@ NSAttributedStringDocumentReadingOptionKey const NSDocumentTypeDocumentOption = 
 @interface ApxHtmlStyle : NSObject <NSCopying> {
  @public
   NSString *tag, *block, *family, *link;  // block: the innermost element that is a paragraph
-  CGFloat size, raise;
+  CGFloat size, raise, spread;
+  CGFloat top, right, bottom, left, first, line;  // of the paragraph; NAN: the page does not say; line below 0: times the font's own
   int weight;
-  BOOL italic, underline, strike, pre;
+  BOOL italic, underline, strike, pre, rtl;
   UIColor *color, *back;
   NSTextAlignment align;
   int depth;           // of lists
@@ -38,6 +39,7 @@ NSAttributedStringDocumentReadingOptionKey const NSDocumentTypeDocumentOption = 
   s->weight = weight, s->italic = italic;
   s->underline = underline, s->strike = strike, s->pre = pre, s->color = color, s->back = back, s->align = align,
   s->depth = depth, s->item = item;
+  s->spread = spread, s->rtl = rtl, s->top = top, s->right = right, s->bottom = bottom, s->left = left, s->first = first, s->line = line;
   return s;
 }
 @end
@@ -50,6 +52,7 @@ NSAttributedStringDocumentReadingOptionKey const NSDocumentTypeDocumentOption = 
   NSMutableArray<NSArray *> *_rules;  // selector, declarations
   BOOL _space;    // a space is due before the next word
   BOOL _start;    // at the start of a line
+  BOOL _broken;   // after a br
  @package
   NSString *_folder;  // of the document, nil: it is no file
   NSMutableDictionary<NSString *, id> *_pictures;  // by their src; NSNull: there is none
@@ -110,6 +113,12 @@ static UIColor *color_named(NSString *s) {
   return [UIColor colorWithRed:(v >> 16) / 255.0 green:(v >> 8 & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
 }
 
+static CGFloat length_of(NSString *v, ApxHtmlStyle *s) {
+  CGFloat n = v.doubleValue;
+  if (!isfinite(n)) return 0;
+  n = fmin(fmax(n, -10000), 10000);
+  return [v.lowercaseString hasSuffix:@"em"] ? n * s->size : n;
+}
 static void declare(ApxHtmlStyle *s, NSString *css) {
   for (NSString *each in [css componentsSeparatedByString:@";"]) {
     NSRange colon = [each rangeOfString:@":"];
@@ -138,7 +147,25 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
     } else if ([key hasPrefix:@"text-decoration"]) {
       s->underline = [low rangeOfString:@"underline"].length > 0;
       s->strike = [low rangeOfString:@"line-through"].length > 0;
-    } else if ([key isEqualToString:@"text-align"]) {
+    } else if ([key isEqualToString:@"margin"]) {
+      NSMutableArray *v = [[low componentsSeparatedByCharactersInSet:blank] mutableCopy];
+      [v removeObject:@""];
+      if (!v.count || v.count > 4) continue;
+      s->top = length_of(v[0], s), s->right = length_of(v.count > 1 ? v[1] : v[0], s), s->bottom = length_of(v.count > 2 ? v[2] : v[0], s);
+      s->left = v.count > 3 ? length_of(v[3], s) : s->right;
+    } else if ([key isEqualToString:@"margin-top"]) s->top = length_of(low, s);
+    else if ([key isEqualToString:@"margin-right"]) s->right = length_of(low, s);
+    else if ([key isEqualToString:@"margin-bottom"]) s->bottom = length_of(low, s);
+    else if ([key isEqualToString:@"margin-left"]) s->left = length_of(low, s);
+    else if ([key isEqualToString:@"text-indent"]) s->first = length_of(low, s);
+    else if ([key isEqualToString:@"line-height"]) {
+      CGFloat n = length_of(low, s);
+      s->line = n <= 0 ? NAN : [low hasSuffix:@"%"] ? -n / 100 : [low hasSuffix:@"px"] || [low hasSuffix:@"pt"] || [low hasSuffix:@"em"] ? n : -n;
+    } else if ([key isEqualToString:@"letter-spacing"]) s->spread = length_of(low, s);
+    else if ([key isEqualToString:@"vertical-align"] && [low hasSuffix:@"px"]) s->raise = length_of(low, s);
+    else if ([key isEqualToString:@"direction"]) s->rtl = [low isEqualToString:@"rtl"];
+    else if ([key isEqualToString:@"white-space"]) s->pre = [low hasPrefix:@"pre"] && ![low isEqualToString:@"pre-line"];
+    else if ([key isEqualToString:@"text-align"]) {
       s->align = [low isEqualToString:@"center"]    ? NSTextAlignmentCenter
                  : [low isEqualToString:@"right"]   ? NSTextAlignmentRight
                  : [low isEqualToString:@"justify"] ? NSTextAlignmentJustified
@@ -173,6 +200,16 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
     p.tabStops = @[ [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:in - 25 options:nil],
                     [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:in options:nil] ];
   }
+  if (s->block.length && !s->depth) {
+    if (!isnan(s->top)) p.paragraphSpacingBefore = fmax(s->top, 0);
+    if (!isnan(s->left)) p.headIndent = p.firstLineHeadIndent = fmax(s->left, 0);
+    if (!isnan(s->right) && s->right > 0) p.tailIndent = -s->right;
+    if (!isnan(s->first)) p.firstLineHeadIndent = fmax(p.headIndent + s->first, 0);
+  }
+  if (s->block.length && !isnan(s->bottom)) p.paragraphSpacing = fmax(s->bottom, 0);
+  if (s->line > 0) p.minimumLineHeight = p.maximumLineHeight = s->line;
+  else if (s->line < 0) p.lineHeightMultiple = -s->line;
+  if (s->rtl) p.baseWritingDirection = NSWritingDirectionRightToLeft;
   NSMutableDictionary *a = [NSMutableDictionary dictionary];
   a[NSFontAttributeName] = [self fontFor:s];
   a[NSParagraphStyleAttributeName] = p;
@@ -181,6 +218,7 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
   if (s->underline) a[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
   if (s->strike) a[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
   if (s->raise) a[NSBaselineOffsetAttributeName] = @(s->raise);
+  if (s->spread) a[NSKernAttributeName] = @(s->spread);
   if (s->link) a[NSLinkAttributeName] = [NSURL URLWithString:s->link] ?: s->link;
   return a;
 }
@@ -192,13 +230,15 @@ static void declare(ApxHtmlStyle *s, NSString *css) {
 - (void)endLine {  // a block starts or ends: what is there closes its line
   if (!_start && [_out.string hasSuffix:@" "]) [_out deleteCharactersInRange:NSMakeRange(_out.length - 1, 1)];
   if (!_start) [self put:@"\n"];
+  else if (_broken && [_out.string hasSuffix:@"\u2028"]) [_out.mutableString replaceCharactersInRange:NSMakeRange(_out.length - 1, 1) withString:@"\n"];  // a br at a block's end
+  _broken = NO;
   _start = YES;
   _space = NO;
 }
 - (void)words:(NSString *)text {
   if (_stack.lastObject->pre) {
     [self put:text];
-    _start = [text hasSuffix:@"\n"];
+    if (text.length) _start = [text hasSuffix:@"\n"];
     return;
   }
   NSMutableString *run = [NSMutableString string];
@@ -364,7 +404,7 @@ static bool one_of(NSString *t, NSString *list) {
   if (w > 0 && h > 0) size = CGSizeMake(w, h);
   else if (w > 0) size = CGSizeMake(w, own.height * w / own.width);
   else if (h > 0) size = CGSizeMake(own.width * h / own.height, h);
-  NSTextAttachment *attachment = [[NSTextAttachment alloc] init];
+  NSTextAttachment *attachment = [[NSTextAttachment alloc] initWithData:data ofType:nil];
   attachment.image = image;
   attachment.bounds = CGRectMake(0, 0, fmin(size.width, 4096), fmin(size.height, 4096));
   NSMutableDictionary *how = [[self attributesFor:_stack.lastObject] mutableCopy];
@@ -379,14 +419,14 @@ static bool one_of(NSString *t, NSString *list) {
   if ([t isEqualToString:@"br"]) {
     NSString *b = _stack.lastObject->block;
     [self put:[b isEqualToString:@"p"] || [b isEqualToString:@"li"] || [b hasPrefix:@"h"] ? @"\u2028" : @"\n"];
-    _start = YES;
+    _start = _broken = YES;
     _space = NO;
     return;
   }
   if ([t isEqualToString:@"img"]) [self image:a];
   if (one_of(t, EMPTY)) return;
   ApxHtmlStyle *s = [_stack.lastObject copy];
-  if (one_of(t, BLOCKS)) s->block = t;
+  if (one_of(t, BLOCKS)) s->block = t, s->top = s->right = s->bottom = s->left = NAN;  // what is around a block is not around those in it
   static const CGFloat scale[] = {2, 1.5, 1.17, 1, 0.83, 0.67};
   if (one_of(t, @" b strong th ")) s->weight = 700;
   else if (one_of(t, @" i em cite ")) s->italic = YES;
@@ -458,6 +498,7 @@ static bool one_of(NSString *t, NSString *list) {
   base->tag = base->block = @"";
   base->size = 12;
   base->weight = 400;
+  base->top = base->right = base->bottom = base->left = base->first = base->line = NAN;
   base->color = [UIColor colorWithRed:0 green:0 blue:0 alpha:1];
   base->align = NSTextAlignmentNatural;
   _stack = [NSMutableArray arrayWithObject:base];
@@ -517,6 +558,11 @@ enum { INAPPLICABLE_TO_READ = 65806, INAPPLICABLE_TO_WRITE = 66062 };  // NSText
                     options:(NSDictionary *)options
          documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> **)found
                       error:(NSError **)error {
+  if (url.isFileURL && [url.pathExtension.lowercaseString isEqualToString:@"rtfd"]) {
+    NSFileWrapper *folder = [[NSFileWrapper alloc] initWithURL:url options:0 error:error];
+    if (folder.isDirectory) return [self _apxInitWithFolder:folder documentAttributes:found error:error];
+    if (!folder) return nil;
+  }
   NSData *data = url.isFileURL ? [NSData dataWithContentsOfURL:url options:0 error:error] : nil;
   if (!url.isFileURL) {
     apx_gap("-[NSAttributedString initWithURL:options:documentAttributes:error:]: only files are read");
@@ -527,6 +573,17 @@ enum { INAPPLICABLE_TO_READ = 65806, INAPPLICABLE_TO_WRITE = 66062 };  // NSText
   NSString *kind = url.pathExtension.lowercaseString;
   if (!how[NSDocumentTypeDocumentOption] && ([kind isEqualToString:@"html"] || [kind isEqualToString:@"htm"])) how[NSDocumentTypeDocumentOption] = NSHTMLTextDocumentType;
   return [self _apxInitWithData:data in:url.path.stringByDeletingLastPathComponent options:how documentAttributes:found error:error];
+}
+- (instancetype)_apxInitWithFolder:(NSFileWrapper *)folder
+                documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> **)found
+                             error:(NSError **)error __attribute__((objc_method_family(init))) {
+  NSAttributedString *read = apx_rtfd_read(folder);
+  if (!read) {
+    if (error) *error = document_error(INAPPLICABLE_TO_READ);
+    return nil;
+  }
+  if (found) *found = @{NSDocumentTypeDocumentAttribute : NSRTFDTextDocumentType};
+  return [self initWithAttributedString:read];
 }
 - (instancetype)_apxInitWithData:(NSData *)data
                               in:(NSString *)folder
@@ -539,10 +596,10 @@ enum { INAPPLICABLE_TO_READ = 65806, INAPPLICABLE_TO_WRITE = 66062 };  // NSText
     type = data.length > 5 && !strncmp(b, "{\\rtf", 5) ? NSRTFTextDocumentType
            : data.length && b[0] == '<'                ? NSHTMLTextDocumentType
                                                        : NSPlainTextDocumentType;
+  if (data && [type isEqualToString:NSRTFDTextDocumentType]) return [self _apxInitWithFolder:[[NSFileWrapper alloc] initWithSerializedRepresentation:data] documentAttributes:found error:error];
   BOOL rich = [type isEqualToString:NSRTFTextDocumentType];
   NSAttributedString *read = rich ? apx_rtf_read(data) : nil;
-  if (!data || (rich && !read) || [type isEqualToString:NSRTFDTextDocumentType]) {
-    if (data && !rich) apx_gap("-[NSAttributedString initWithData:options:documentAttributes:error:]: RTFD");
+  if (!data || (rich && !read)) {
     if (error) *error = document_error(INAPPLICABLE_TO_READ);
     return nil;
   }
@@ -576,8 +633,20 @@ enum { INAPPLICABLE_TO_READ = 65806, INAPPLICABLE_TO_WRITE = 66062 };  // NSText
     NSNumber *encoding = attributes[NSCharacterEncodingDocumentAttribute];
     return [part.string dataUsingEncoding:encoding ? encoding.unsignedIntegerValue : NSUTF8StringEncoding allowLossyConversion:YES];
   }
-  apx_gap("-[NSAttributedString dataFromRange:documentAttributes:error:]: HTML and RTFD are not written");
+  if ([type isEqualToString:NSRTFDTextDocumentType]) return apx_rtfd_write(part).serializedRepresentation;
+  if ([type isEqualToString:NSHTMLTextDocumentType]) {
+    NSNumber *encoding = attributes[NSCharacterEncodingDocumentAttribute];
+    bool plain = encoding && encoding.unsignedIntegerValue != NSUTF8StringEncoding;  // the page says that it is UTF-8: ASCII is
+    return [apx_html_write(part, plain) dataUsingEncoding:plain ? NSASCIIStringEncoding : NSUTF8StringEncoding allowLossyConversion:YES];
+  }
   if (error) *error = document_error(INAPPLICABLE_TO_WRITE);
   return nil;
+}
+- (NSFileWrapper *)fileWrapperFromRange:(NSRange)range
+                     documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> *)attributes
+                                  error:(NSError **)error {
+  if ([attributes[NSDocumentTypeDocumentAttribute] isEqualToString:NSRTFDTextDocumentType]) return apx_rtfd_write([self attributedSubstringFromRange:range]);
+  NSData *data = [self dataFromRange:range documentAttributes:attributes error:error];
+  return data ? [[NSFileWrapper alloc] initRegularFileWithContents:data] : nil;
 }
 @end

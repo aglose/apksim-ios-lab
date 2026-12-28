@@ -255,6 +255,12 @@ SCALARS(X)
   }
   return self;
 }
+// Documented: a file of the attachment takes the place of its image, contents and type.
+- (void)setFileWrapper:(NSFileWrapper *)file {
+  _fileWrapper = file;
+  _image = nil, _fileType = nil;
+  _contents = file.isRegularFile ? file.regularFileContents : nil;
+}
 + (NSTextAttachment *)textAttachmentWithImage:(UIImage *)image {
   NSTextAttachment *a = [[self alloc] init];
   a.image = image;

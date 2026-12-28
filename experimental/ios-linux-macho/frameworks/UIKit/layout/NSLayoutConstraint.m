@@ -285,8 +285,24 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
   return a;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (void)encodeWithCoder:(NSCoder *)coder { apx_gap("-[NSLayoutAnchor encodeWithCoder:]: anchors are not archived"); }
-- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+// UNDOCUMENTED: the keys. The view or guide is a part of the same archive, as with a constraint.
+- (void)encodeWithCoder:(NSCoder *)c {
+  id item = _item;
+  if (item) [c encodeObject:item forKey:@"item"];
+  [c encodeInteger:_attribute forKey:@"attribute"];
+  if (_minus) [c encodeObject:_minus forKey:@"minus"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if (!(self = [super init])) return nil;
+  id item = [c decodeObjectForKey:@"item"];
+  NSInteger attribute = [c decodeIntegerForKey:@"attribute"];
+  if (![item isKindOfClass:[UIView class]] && ![item isKindOfClass:[UILayoutGuide class]]) item = nil;
+  _item = item;
+  _attribute = attribute > 0 && attribute <= NSLayoutAttributeCenterYWithinMargins ? attribute : NSLayoutAttributeNotAnAttribute;
+  NSLayoutAnchor *minus = [c decodeObjectForKey:@"minus"];  // a distance is of two places, not of distances
+  if ([minus isKindOfClass:[NSLayoutAnchor class]] && !minus->_minus && minus != self) _minus = minus;
+  return self;
+}
 - (BOOL)isEqual:(id)other {
   if (self == other) return YES;
   if (![other isKindOfClass:[NSLayoutAnchor class]]) return NO;

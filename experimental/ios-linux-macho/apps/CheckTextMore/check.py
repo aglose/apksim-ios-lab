@@ -2,7 +2,6 @@
 
 GAPS = {"UIFontDescriptorFeatureSettingsAttribute: a setting that stands for no OpenType feature",
         "hyphenationFactor: words are broken at soft hyphens (U+00AD) only, there is no dictionary for other places",
-        "-[NSAttributedString dataFromRange:documentAttributes:error:]: HTML and RTFD are not written",
         "NSHTMLTextDocumentType: images are not fetched from the network"}
 
 

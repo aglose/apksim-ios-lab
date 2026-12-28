@@ -144,10 +144,6 @@ void apx_vc_finish_presentations(UIViewController *vc);
   _passthroughViews = [views copy];
   [self _apxShown].passthroughViews = views;
 }
-- (void)setPopoverBackgroundViewClass:(Class)c {
-  _popoverBackgroundViewClass = c;
-  if (c) apx_gap("UIPopoverController.popoverBackgroundViewClass: the bubble is the kit's own");
-}
 - (void)presentPopoverFromRect:(CGRect)rect inView:(UIView *)view
       permittedArrowDirections:(UIPopoverArrowDirection)directions animated:(BOOL)animated {
   _from = view, _rect = rect, _item = nil, _allowed = directions;
@@ -177,6 +173,7 @@ void apx_vc_finish_presentations(UIViewController *vc);
   p.passthroughViews = _passthroughViews;
   p.popoverLayoutMargins = _popoverLayoutMargins;
   if (_backgroundColor) p.backgroundColor = _backgroundColor;
+  p.popoverBackgroundViewClass = _popoverBackgroundViewClass;
   _kept = self;
   [over presentViewController:_content animated:animated completion:nil];
 }

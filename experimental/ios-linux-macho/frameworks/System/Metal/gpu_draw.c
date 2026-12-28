@@ -1113,6 +1113,10 @@ static void run_all(Groups *g, GxMachine *m, uint64_t from, uint64_t to, uint8_t
         default: break;
       }
     }
+    if (d->stage_in[0] || d->stage_in[1] || d->stage_in[2]) for (int i = 0; i < count; i++) {
+      for (int k = 0; k < 3; k++) at[i][k] += d->stage_in[k];
+      ids[i] = at[i][0];
+    }
     fetch(m, d->attributes, d->layouts, &d->table, ids, 0, 0, (const uint32_t (*)[3])at);
     apxg_run(m);
     const char *failed = m->failed ? m->failed : in_time(&g->slow, m) ? NULL : endless;

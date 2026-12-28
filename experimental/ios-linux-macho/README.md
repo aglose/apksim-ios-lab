@@ -329,10 +329,14 @@ The Objective-C checks need no Swift libraries.
   How the panel looks is a guess, its words are English except "Done", and Swift's own form of `UITextSearching`, with a type for documents, is
   not there. CheckText and CheckUIRest cover it.
 - **More about text.** Text fields and text views show marked text, for input methods with several steps; a search field's tokens have positions in front of its text.
-  A text view that is not editable makes links of the web addresses, e-mail addresses and phone numbers it finds, not of postal addresses, dates or flights. Attributed strings take
-  writing directions, expansion, letterpress and ruby above or below the text (not beside it or in its line), Core Text's paragraphs hanging punctuation. Words are broken
-  at soft hyphens (U+00AD) only, as there is no dictionary. Rich text (RTF) is read and written without its pictures and tables (`frameworks/UIKit/gfx/RichText.m`), and HTML shows
-  images from `data:` addresses and from files in the document's own folder, none from the network. `apps/CheckTextMore` covers it.
+  A text view that is not editable makes links of the web addresses, e-mail addresses, phone numbers, postal addresses,
+  dates, flights and parcels that `NSDataDetector` finds (`frameworks/Foundation/net/NSDataDetector.m`: only common Western forms, and numbers that their check digit confirms; no names, money or
+  measures). Attributed strings take
+  writing directions, expansion, letterpress and ruby above, below, beside or in the line, Core Text's paragraphs hanging punctuation.
+  Columns from top to bottom stand or lie as Unicode says (`gfx/Upright.c`), without a font's own vertical forms. Words are broken
+  at soft hyphens (U+00AD) only, as there is no dictionary. Rich text (RTF, RTFD) is read and written with PNG and JPEG pictures; tables are read as columns, without borders and
+  without lines broken inside a cell (`frameworks/UIKit/gfx/RichText.m`). A flat RTFD has a form of our own, which only this kit reads. HTML can be written (`gfx/HtmlWriting.m`), and shows
+  images from `data:` addresses and from files in the document's own folder, none from the network. `UIFontPickerViewController` lists the fonts there are. `apps/CheckTextMore` and `apps/CheckRestMore` cover it.
 - **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
   sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.
@@ -343,7 +347,7 @@ The Objective-C checks need no Swift libraries.
 - **Lists, movement and bars that the user arranges.** Section index titles, and two fingers that choose many rows or items (`controls/SelectMany.m`); interactive transitions that pause, start later
   or run by an interruptible animator (which the kit starts itself); keyframes with all their curves; page curls of views, of `UIPageViewController` with one page or two, and partly over what is
   presented (`vc/PageCurl.m`); the pages where the user arranges a tab bar and, on an iPad, the middle groups of a navigation bar ("Customize Toolbar"), kept by the item's
-  `customizationIdentifier`. A search bar's own icons, an alert's picture, `UIPopoverController` (its `popoverBackgroundViewClass` is a gap), the lines of a menu's titles, symbols that give way to others in
+  `customizationIdentifier`. A search bar's own icons, an alert's picture, `UIPopoverController`, popovers that an app draws (`popoverBackgroundViewClass`), the lines of a menu's titles, symbols that give way to others in
   buttons and bars, `UITextInteraction` in a view of the app's own (caret, words, handles and the edit menu; no magnifier), and `UITextFormattingViewController` as one plain page, without one to
   choose a font (a gap). How these look, and how far and fast they move, is UNDOCUMENTED. `apps/CheckControlsMore` covers them.
 - **Pasteboard notifications.** A process can listen for changes of its general pasteboard. The opt-in notification
@@ -418,9 +422,11 @@ The Objective-C checks need no Swift libraries.
   CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
 - **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
-- **[PDFKit](frameworks/System/PDFKit/README.md)** has documents, pages with their text, annotations, forms and writing them again, and the view with its finger's work, finding and
+- **[PDFKit](frameworks/System/PDFKit/README.md)** has documents, pages with their text, annotations, forms and writing them again (with passwords in any
+  letters and smaller pictures, if asked), and the view with its finger's work, finding and
   thumbnails. The fixture CheckPDFKit covers it.
-- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker. A saved drawing has a form of our own.
+- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker, whose state is kept by name. The lasso moves, copies and deletes
+  strokes but does not scale or turn them, and strokes follow the ruler. A saved drawing has a form of our own.
 - **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
   image (152 MB); without it there is no `EAGLContext`, with a gap that names it.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish

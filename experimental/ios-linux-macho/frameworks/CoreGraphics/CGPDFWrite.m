@@ -10,7 +10,7 @@ static void say(Out *o, NSString *s) { [o->to appendData:[s dataUsingEncoding:NS
 #define SAY(...) say(o, [NSString stringWithFormat:__VA_ARGS__])
 static void bytes(Out *o, const uint8_t *p, size_t n) {
   NSData *d = o->lock ? ApxPDFLocked(o->lock, p, n, o->number) : [NSData dataWithBytes:p length:n];
-  p = [d bytes];
+  p = [d bytes], n = [d length];
   NSMutableString *s = [NSMutableString stringWithCapacity:n * 2 + 2];
   for (size_t i = 0; i < n; i++) [s appendFormat:@"%02X", p[i]];
   SAY(@"<%@>", s);
@@ -508,11 +508,15 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
   int _next;
   PDFLock _lock;
   bool _isLocked;
+  NSData *(^_pack)(CGImageRef, bool, size_t *, size_t *);
+  NSMutableSet *_masks;  // pictures that are masks of others
   uint8_t _digest[16];
 }
 - (instancetype)initWithOwner:(NSString *)owner user:(NSString *)user permissions:(int)permissions {
   self = [super init];
-  _out = [[NSMutableData alloc] initWithBytes:"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n" length:15];
+  // Letters beyond ASCII are the same for every reader only with the longer lock, which is of PDF 2.0
+  bool isLong = owner && !([owner canBeConvertedToEncoding:NSASCIIStringEncoding] && (!user || [user canBeConvertedToEncoding:NSASCIIStringEncoding]));
+  _out = [[NSMutableData alloc] initWithBytes:isLong ? "%PDF-2.0\n%\xE2\xE3\xCF\xD3\n" : "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n" length:15];
   _places = [[NSMutableDictionary alloc] init];
   _numbers = [[NSMutableDictionary alloc] init];
   _waiting = [[NSMutableArray alloc] init];
@@ -520,13 +524,17 @@ NSData *ApxPDFFinished(NSData *file, NSArray *pages, NSDictionary *whole) {
   arc4random_buf(_digest, sizeof _digest);
   if (owner) {
     _isLocked = true;
-    _lock.length = 16;
+    _lock.length = isLong ? 32 : 16;
     _lock.permissions = permissions;
     ApxPDFLockMake(&_lock, [user ?: @"" UTF8String], [owner UTF8String], _digest);
   }
   return self;
 }
-- (void)dealloc { [_out release]; [_places release]; [_numbers release]; [_waiting release]; [super dealloc]; }
+- (void)packPictures:(NSData *(^)(CGImageRef, bool, size_t *, size_t *))pack {
+  _pack = [pack copy];
+  _masks = [[NSMutableSet alloc] init];
+}
+- (void)dealloc { [_pack release]; [_masks release]; [_out release]; [_places release]; [_numbers release]; [_waiting release]; [super dealloc]; }
 - (int)reserve { return _next++; }
 - (int)add:(id)value {
   int n = [self reserve];
@@ -570,6 +578,29 @@ static void value(Out *o, id v, int depth) {
     say(o, @">>");
   } else say(o, @"null");
 }
+// A picture that the caller can say with fewer bytes. Not one that is a mask or whose mask is in its numbers.
+- (bool)picture:(PDFStream *)s to:(Out *)o {
+  PDFDict *d = s->dict;
+  const char *type = ApxPDFNameOf(ApxPDFGet(d, "Subtype"));
+  if (!_pack || !type || strcmp(type, "Image")) return false;
+  const PDFObject *isMask = ApxPDFGet(d, "ImageMask");
+  // Those of a picture are met only after it
+  PDFStream *masks[2] = {ApxPDFStreamOf(ApxPDFGet(d, "SMask")), ApxPDFStreamOf(ApxPDFGet(d, "Mask"))};
+  for (int i = 0; i < 2; i++) if (masks[i]) [_masks addObject:[NSValue valueWithPointer:masks[i]]];
+  if ((isMask->type == kCGPDFObjectTypeBoolean && isMask->b) || [_masks containsObject:[NSValue valueWithPointer:s]] || ApxPDFArrayOf(ApxPDFGet(d, "Mask")) || ApxPDFNumber(ApxPDFGet(d, "SMaskInData"), 0) ||
+      (masks[0] && ApxPDFArrayOf(ApxPDFGet(masks[0]->dict, "Matte")))) return false;
+  CGPDFDataFormat format = CGPDFDataFormatRaw;
+  ApxPDFData(s, &format);
+  CGImageRef image = ApxPDFPicture(o->from, s);
+  size_t w = 0, h = 0;
+  NSData *small = image ? _pack(image, format == CGPDFDataFormatJPEGEncoded, &w, &h) : nil;
+  CGImageRelease(image);
+  if (!small || [small length] >= s->length) return false;
+  SAY(@"<< /Filter /DCTDecode /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width %zu /Height %zu\n", w, h);
+  entries(o, d, 0, [NSSet setWithObjects:@"Length", @"Filter", @"DecodeParms", @"F", @"FFilter", @"FDecodeParms", @"DL", @"ColorSpace", @"BitsPerComponent", @"Decode", @"Width", @"Height", nil]);
+  stream(o, [small bytes], [small length]);
+  return true;
+}
 - (void)set:(int)n to:(id)v {
   Out x = {_out, _isLocked ? &_lock : NULL, n, self, nil}, *o = &x;
   @autoreleasepool {
@@ -579,10 +610,12 @@ static void value(Out *o, id v, int depth) {
     PDFStream *s = part ? ApxPDFStreamOf(part->object) : NULL;
     if (s) {
       o->from = part->of;
-      say(o, @"<<\n");
-      entries(o, s->dict, 0, [NSSet setWithObject:@"Length"]);
-      NSData *data = ApxPDFDecrypted(s);
-      stream(o, [data bytes], [data length]);
+      if (![self picture:s to:o]) {
+        say(o, @"<<\n");
+        entries(o, s->dict, 0, [NSSet setWithObject:@"Length"]);
+        NSData *data = ApxPDFDecrypted(s);
+        stream(o, [data bytes], [data length]);
+      }
     } else if ([v isKindOfClass:[ApxPDFBody class]]) {
       ApxPDFBody *b = v;
       NSData *small = packed(b->data);
@@ -603,8 +636,20 @@ static void value(Out *o, id v, int depth) {
   if (_isLocked) {
     encrypt = [self reserve];
     _isLocked = false;  // it says how the others are
-    [self set:encrypt to:[NSDictionary dictionaryWithObjectsAndKeys:[ApxPDFWord word:@"Standard"], @"Filter", [NSNumber numberWithInt:2], @"V", [NSNumber numberWithInt:3], @"R", [NSNumber numberWithInt:_lock.length * 8], @"Length",
-                                        [NSNumber numberWithInt:_lock.permissions], @"P", [NSData dataWithBytes:_lock.owner length:32], @"O", [NSData dataWithBytes:_lock.user length:32], @"U", nil]];
+    bool isLong = _lock.length == 32;
+    NSUInteger size = isLong ? 48 : 32;
+    NSMutableDictionary *e = [NSMutableDictionary dictionaryWithObjectsAndKeys:[ApxPDFWord word:@"Standard"], @"Filter", [NSNumber numberWithInt:isLong ? 5 : 2], @"V", [NSNumber numberWithInt:isLong ? 6 : 3], @"R", [NSNumber numberWithInt:_lock.length * 8], @"Length",
+                                                  [NSNumber numberWithInt:_lock.permissions], @"P", [NSData dataWithBytes:_lock.owner length:size], @"O", [NSData dataWithBytes:_lock.user length:size], @"U", nil];
+    if (isLong) {
+      NSDictionary *how = [NSDictionary dictionaryWithObjectsAndKeys:[ApxPDFWord word:@"AESV3"], @"CFM", [ApxPDFWord word:@"DocOpen"], @"AuthEvent", [NSNumber numberWithInt:32], @"Length", nil];
+      [e setObject:[NSDictionary dictionaryWithObject:how forKey:@"StdCF"] forKey:@"CF"];
+      [e setObject:[ApxPDFWord word:@"StdCF"] forKey:@"StmF"];
+      [e setObject:[ApxPDFWord word:@"StdCF"] forKey:@"StrF"];
+      [e setObject:[NSData dataWithBytes:_lock.ownerKey length:32] forKey:@"OE"];
+      [e setObject:[NSData dataWithBytes:_lock.userKey length:32] forKey:@"UE"];
+      [e setObject:[NSData dataWithBytes:_lock.sealed length:16] forKey:@"Perms"];
+    }
+    [self set:encrypt to:e];
   }
   size_t table = [_out length];
   Out x = {_out, NULL, 0, self, nil}, *o = &x;

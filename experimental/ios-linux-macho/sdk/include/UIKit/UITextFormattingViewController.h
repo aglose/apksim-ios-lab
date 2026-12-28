@@ -3,6 +3,7 @@
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIColorWell.h>
 #import <UIKit/UIFont.h>
+#import <UIKit/UIFontPickerViewController.h>
 #import <UIKit/NSText.h>
 NS_ASSUME_NONNULL_BEGIN
 @class UITextFormattingViewControllerConfiguration, UITextFormattingViewControllerFormattingDescriptor, UITextFormattingViewControllerChangeValue, UITextFormattingViewControllerFormattingStyle, UITextFormattingViewControllerComponent, UITextFormattingViewControllerComponentGroup;
@@ -104,6 +105,7 @@ NS_SWIFT_NAME(UITextFormattingViewController.Configuration)
 - (instancetype)initWithGroups:(NSArray<UITextFormattingViewControllerComponentGroup *> *)groups;
 @property(nonatomic, copy, readonly) NSArray<UITextFormattingViewControllerComponentGroup *> *groups;
 @property(nonatomic, copy, nullable) NSArray<UITextFormattingViewControllerFormattingStyle *> *formattingStyles NS_REFINED_FOR_SWIFT;
+@property(nonatomic, copy, nullable) UIFontPickerViewControllerConfiguration *fontPickerConfiguration;
 @end
 NS_REFINED_FOR_SWIFT
 @interface UITextFormattingViewControllerFormattingDescriptor : NSObject <NSCopying>
@@ -134,6 +136,7 @@ NS_REFINED_FOR_SWIFT NS_SWIFT_UI_ACTOR
 - (void)textFormattingViewController:(UITextFormattingViewController *)viewController didChangeValue:(UITextFormattingViewControllerChangeValue *)changeValue;
 @optional
 - (BOOL)textFormattingViewController:(UITextFormattingViewController *)viewController shouldPresentColorPicker:(UIColorPickerViewController *)colorPicker;
+- (BOOL)textFormattingViewController:(UITextFormattingViewController *)viewController shouldPresentFontPicker:(UIFontPickerViewController *)fontPicker;
 - (void)textFormattingDidFinish:(UITextFormattingViewController *)viewController;
 @end
 NS_ASSUME_NONNULL_END
