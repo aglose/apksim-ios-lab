@@ -526,8 +526,6 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionInterruptionTypeKey, *const AVAu
 @property (readonly) BOOL secondaryAudioShouldBeSilencedHint;
 @property (readonly) AVAudioSessionRouteDescription *currentRoute;
 @property (readonly, nullable) NSArray<AVAudioSessionPortDescription *> *availableInputs;
-@property (readonly, nullable) AVAudioSessionPortDescription *preferredInput;
-- (BOOL)setPreferredInput:(nullable AVAudioSessionPortDescription *)inPort error:(NSError **)outError;
 @property (readonly, getter=isInputAvailable) BOOL inputAvailable;
 @property (readonly) float outputVolume;
 @property (readonly, getter=isOutputMuted) BOOL outputMuted;

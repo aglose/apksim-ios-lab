@@ -80,15 +80,6 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) BOOL prioritizesVideoDevices;
 @end
 
-// Before a long film: the route is the phone itself.
-typedef NS_ENUM(NSInteger, AVAudioSessionRouteSelection) {
-  AVAudioSessionRouteSelectionNone, AVAudioSessionRouteSelectionLocal, AVAudioSessionRouteSelectionExternal
-} NS_SWIFT_NAME(AVAudioSession.RouteSelection);
-@interface AVAudioSession (AVKitAdditions)
-- (void)prepareRouteSelectionForPlaybackWithCompletionHandler:(void (^)(BOOL shouldStartPlayback, AVAudioSessionRouteSelection routeSelection))completionHandler
-    NS_SWIFT_NAME(prepareRouteSelectionForPlayback(completionHandler:));
-@end
-
 // The list of microphones, over the view that it belongs to.
 @class AVInputPickerInteraction;
 NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(AVInputPickerInteraction.Delegate)

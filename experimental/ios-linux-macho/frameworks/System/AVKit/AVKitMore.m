@@ -92,12 +92,6 @@ NSArray<UIAction *> *ApxOptionActions(AVPlayerItem *item, AVMediaCharacteristic 
 }
 @end
 
-// ---- Routes and microphones ----
-@implementation AVAudioSession (AVKitAdditions)
-- (void)prepareRouteSelectionForPlaybackWithCompletionHandler:(void (^)(BOOL, AVAudioSessionRouteSelection))handler {
-  dispatch_async(dispatch_get_main_queue(), ^{ handler(YES, AVAudioSessionRouteSelectionLocal); });  // UNDOCUMENTED: on which queue
-}
-@end
 @implementation AVInputPickerInteraction {
   __weak UIAlertController *_list;
 }

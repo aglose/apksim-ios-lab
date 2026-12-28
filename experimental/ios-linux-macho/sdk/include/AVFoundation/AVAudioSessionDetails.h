@@ -188,7 +188,8 @@ NS_SWIFT_NAME(AVAudioSession.ResumptionContext)
 - (AVAudioStereoOrientation)preferredInputOrientation;
 - (BOOL)setPreferredInputOrientation:(AVAudioStereoOrientation)orientation error:(NSError **)outError;
 - (void)prepareRouteSelectionForPlaybackWithCompletionHandler:
-    (void (^)(BOOL shouldStartPlayback, AVAudioSessionRouteSelection routeSelection))completionHandler;
+    (void (^)(BOOL shouldStartPlayback, AVAudioSessionRouteSelection routeSelection))completionHandler
+    NS_SWIFT_NAME(prepareRouteSelectionForPlayback(completionHandler:));
 // ---- What the app plays ----
 - (AVAudioSessionRenderingMode)renderingMode;
 - (NSArray<AVAudioChannelLayout *> *)supportedOutputChannelLayouts;
