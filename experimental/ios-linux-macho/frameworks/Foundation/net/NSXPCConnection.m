@@ -39,9 +39,13 @@ static NSString *place(SEL sel, NSUInteger arg, BOOL reply) {
 @implementation NSXPCListenerEndpoint
 @end
 
+@interface ApxXPCCall : NSObject { @public dispatch_block_t _work, _lost; }  // one of them runs
+@end
+@implementation ApxXPCCall
+@end
 @interface NSXPCConnection ()
 - (void)_apxFailed:(void (^)(NSError *))handler;
-- (BOOL)_apxSend:(NSInvocation *)call now:(BOOL)now;
+- (BOOL)_apxSend:(NSInvocation *)call now:(BOOL)now failed:(void (^)(NSError *))handler;
 @end
 @interface ApxXPCProxy : NSProxy { @public __strong NSXPCConnection *_connection; void (^_handler)(NSError *); BOOL _now; }
 @end
@@ -64,7 +68,7 @@ static const char *types(NSXPCInterface *i, SEL sel) {
 - (void)forwardInvocation:(NSInvocation *)call {
   char none[256] = {0};  // what a method gives back (a progress, at most) does not come over
   if (call.methodSignature.methodReturnLength && call.methodSignature.methodReturnLength <= sizeof none) [call setReturnValue:none];
-  if (![_connection _apxSend:call now:_now]) [_connection _apxFailed:_handler];
+  if (![_connection _apxSend:call now:_now failed:_handler]) [_connection _apxFailed:_handler];
 }
 @end
 
@@ -73,13 +77,19 @@ static const char *types(NSXPCInterface *i, SEL sel) {
   BOOL _invalid, _started;
   NSXPCConnection *_accepted;             // the other side of one that an app made
   __weak NSXPCConnection *_from;          // and of one that a listener was given
-  NSMutableArray<dispatch_block_t> *_early;  // calls that came before it was resumed
+  NSMutableArray<ApxXPCCall *> *_early;  // that came before it was resumed
+}
+static const char kLine;
+static dispatch_queue_t line(void) {  // that knows itself
+  dispatch_queue_t q = dispatch_queue_create("NSXPCConnection", NULL);
+  dispatch_queue_set_specific(q, &kLine, (__bridge void *)q, NULL);
+  return q;
 }
 @synthesize endpoint = _endpoint, serviceName = _serviceName;
 - (instancetype)initWithListenerEndpoint:(NSXPCListenerEndpoint *)endpoint {
   if ((self = [super init])) {
     _endpoint = endpoint;
-    _queue = dispatch_queue_create("NSXPCConnection", NULL);
+    _queue = line();
     if (!endpoint || ![endpoint->_listener _apxOpen]) apx_gap("NSXPCConnection: there is no other process to connect to");
   }
   return self;
@@ -92,7 +102,7 @@ static const char *types(NSXPCInterface *i, SEL sel) {
   NSXPCListener *listener = _endpoint->_listener;
   if (_from || _accepted || ![listener _apxOpen]) return;
   NSXPCConnection *there = [NSXPCConnection new];
-  there->_queue = dispatch_queue_create("NSXPCConnection", NULL);
+  there->_queue = line();
   there->_from = self;
   _accepted = there;
   __weak NSXPCConnection *weak = self;
@@ -101,23 +111,32 @@ static const char *types(NSXPCInterface *i, SEL sel) {
     if (![d respondsToSelector:@selector(listener:shouldAcceptNewConnection:)] || ![d listener:listener shouldAcceptNewConnection:there]) [weak invalidate];
   });
 }
-- (void)_apxTake:(dispatch_block_t)call {
+- (void)_apxTake:(ApxXPCCall *)call {
+  BOOL lost;
   @synchronized (self) {
-    if (_invalid) return;
-    if (!_started) return [_early = _early ?: [NSMutableArray new] addObject:call];
+    lost = _invalid;
+    if (!lost && !_started) return [_early = _early ?: [NSMutableArray new] addObject:call];
   }
-  call();
+  if (lost) call->_lost();
+  else call->_work();
 }
-- (BOOL)_apxSend:(NSInvocation *)call now:(BOOL)now {
+static NSError *invalid(void) {
+  return [NSError errorWithDomain:NSCocoaErrorDomain code:NSXPCConnectionInvalid userInfo:@{NSDebugDescriptionErrorKey:@"The connection was invalidated: there is no such service."}];
+}
+- (BOOL)_apxSend:(NSInvocation *)call now:(BOOL)now failed:(void (^)(NSError *))handler {
   NSXPCConnection *to = [self _apxPeer];
   if (!to || !_started) return NO;
   [call retainArguments];
-  dispatch_block_t work = ^{
+  ApxXPCCall *work = [ApxXPCCall new];
+  dispatch_queue_t mine = _queue;
+  work->_lost = ^{ if (handler) dispatch_async(mine, ^{ handler(invalid()); }); };
+  work->_work = ^{
     id object = to.exportedObject;
     if (types(to.exportedInterface, call.selector) && [object respondsToSelector:call.selector]) [call invokeWithTarget:object];
     else NSLog(@"NSXPCConnection: the other side does not export %@", NSStringFromSelector(call.selector));
   };
   if (!now) dispatch_async(to->_queue, ^{ [to _apxTake:work]; });
+  else if (dispatch_get_specific(&kLine) == (__bridge void *)to->_queue) [to _apxTake:work];  // out of a reply, which runs there
   else dispatch_sync(to->_queue, ^{ [to _apxTake:work]; });
   return YES;
 }
@@ -139,29 +158,29 @@ static const char *types(NSXPCInterface *i, SEL sel) {
   return p;
 }
 - (void)_apxFailed:(void (^)(NSError *))handler {
-  NSError *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSXPCConnectionInvalid
-                                   userInfo:@{NSDebugDescriptionErrorKey:@"The connection was invalidated: there is no such service."}];
-  dispatch_async(_queue, ^{ if (handler) handler(error); });
+  dispatch_async(_queue, ^{ if (handler) handler(invalid()); });
   [self invalidate];
 }
 - (void)activate { [self resume]; }
 - (void)resume {
-  NSArray<dispatch_block_t> *early;
+  NSArray<ApxXPCCall *> *early;
   @synchronized (self) {
     if (_started || _invalid) return;
     _started = YES;
     if (_endpoint) [self _apxConnect];
     early = _early, _early = nil;
   }
-  for (dispatch_block_t call in early) dispatch_async(_queue, call);
+  for (ApxXPCCall *call in early) dispatch_async(_queue, ^{ [self _apxTake:call]; });
 }
 - (void)suspend {}
 - (void)invalidate {
+  NSArray<ApxXPCCall *> *early;
   @synchronized (self) {
     if (_invalid) return;
     _invalid = YES;
-    _early = nil;
+    early = _early, _early = nil;
   }
+  for (ApxXPCCall *call in early) call->_lost();
   [_accepted ?: _from invalidate];
   dispatch_async(_queue, ^{
     self.exportedObject = nil;

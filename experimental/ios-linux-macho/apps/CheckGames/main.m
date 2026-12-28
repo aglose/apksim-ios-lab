@@ -70,14 +70,16 @@ BOOL waits(BOOL (^until)(void)) {
 // The other runner: it looks for a match and says back what it hears.
 - (void)echo {
   GKLocalPlayer.localPlayer.authenticateHandler = ^(UIViewController *vc, NSError *e) {
-    if (!GKLocalPlayer.localPlayer.authenticated) return;
-    [GKMatchmaker.sharedMatchmaker findMatchForRequest:[GKMatchRequest new] withCompletionHandler:^(GKMatch *m, NSError *error) {
-      NSLog(@"echo: %@", error ?: @"match");
-      self->_made = m;
-      m.delegate = self;
-    }];
-    NSLog(@"echo: searching");
+    if (GKLocalPlayer.localPlayer.authenticated) [self search];
   };
+}
+- (void)search {
+  [GKMatchmaker.sharedMatchmaker findMatchForRequest:[GKMatchRequest new] withCompletionHandler:^(GKMatch *m, NSError *error) {
+    NSLog(@"echo: %@", error ?: @"match");
+    self->_made = m;
+    m.delegate = self;
+  }];
+  NSLog(@"echo: searching");
 }
 
 // ---- What listeners and delegates hear ----
@@ -105,8 +107,11 @@ BOOL waits(BOOL (^until)(void)) {
 }
 - (void)match:(GKMatch *)m player:(GKPlayer *)p didChangeConnectionState:(GKPlayerConnectionState)s {
   [_events addObject:[(s == GKPlayerStateConnected ? @"here " : @"gone ") stringByAppendingString:p.alias]];
-  if (m == _made) NSLog(@"echo: %@", _events.lastObject);
+  if (m != _made) return;
+  NSLog(@"echo: %@", _events.lastObject);
+  if (s == GKPlayerStateDisconnected) [m disconnect], [self search];  // and once more
 }
+- (void)match:(GKMatch *)m didFailWithError:(NSError *)e { [_events addObject:@"failed"]; }
 - (void)gameCenterViewControllerDidFinish:(GKGameCenterViewController *)vc {
   _finished++;
   [vc dismissViewControllerAnimated:NO completion:nil];
@@ -439,6 +444,17 @@ BOOL waits(BOOL (^until)(void)) {
   __block GKPlayer *host;
   LATER([m chooseBestHostingPlayerWithCompletionHandler:^(GKPlayer *p) { host = p, came = YES; }]);
   CHECK(host != nil);
+  // Who leaves is gone once, and that is no failure.
+  PLEASE(@"gamecenter match leave Cleo");
+  CHECK([self heard:@"gone Cleo"]);
+  NSDate *soon = [NSDate dateWithTimeIntervalSinceNow:.3];
+  waits(^{ return (BOOL)(soon.timeIntervalSinceNow < 0); });
+  CHECK(![_events containsObject:@"failed"]);
+  [m disconnect];
+  m = nil;
+  [GKMatchmaker.sharedMatchmaker findMatchForRequest:[GKMatchRequest new] withCompletionHandler:^(GKMatch *x, NSError *e) { m = x, m.delegate = self; }];
+  NEED(waits(^{ return (BOOL)(m != nil); }));
+  CHECK([self heard:@"here Cleo"]);
   NSLog(@"SECOND ENDS");  // check.py kills it
   CHECK([self heard:@"gone Cleo"]);
   [m disconnect];

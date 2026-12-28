@@ -118,7 +118,7 @@ static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSNumber *> *gAnswers;  // service, or "*" for all, to answer
 static NSArray *kServices(void) {
   return @[ @"location", @"camera", @"microphone", @"notifications", @"photos", @"contacts", @"calendar", @"reminders",
-            @"tracking", @"motion", @"speech", @"local-network", @"photos-add", @"calendar-add", @"health", @"home", @"bluetooth", @"passkeys" ];
+            @"tracking", @"motion", @"speech", @"local-network", @"photos-add", @"calendar-add", @"health", @"home", @"bluetooth", @"passkeys", @"wallet" ];
 }
 static void save(void) {
   NSMutableDictionary *kept = [gAnswers mutableCopy];

@@ -243,6 +243,25 @@ static void learning(void) {
     return [[MLUpdateProgressHandlers alloc] initForEvents:MLUpdateProgressEventEpochEnd progressHandler:^(MLUpdateContext *now) { [now.task cancel]; } completionHandler:done];
   }, &e);
   CHECK(c.task.state == MLTaskStateFailed && c.task.error.code == MLModelErrorUpdate);
+  // One that is stopped before it began ends too, and a context that is kept has the model of its moment.
+  __block MLUpdateContext *never;
+  MLUpdateTask *t = [MLUpdateTask updateTaskForModelAtURL:url trainingData:[[MLArrayBatchProvider alloc] initWithFeatureProviderArray:@[ [[MLDictionaryFeatureProvider alloc] initWithDictionary:example error:NULL] ]]
+                                        completionHandler:^(MLUpdateContext *it) { never = it; } error:&e];
+  [t cancel];
+  CHECK(waits(^{ return (BOOL)(never != nil); }) && never.task.state == MLTaskStateFailed && never.task.error);
+  __block MLUpdateContext *first;
+  set.parameters = @{MLParameterKey.epochs : @3};
+  c = learn(compiled(regressor(1, rate, 10), &e), @[ example ], set, ^(void (^done)(MLUpdateContext *)) {
+    return [[MLUpdateProgressHandlers alloc] initForEvents:MLUpdateProgressEventEpochEnd progressHandler:^(MLUpdateContext *now) { if (!first) first = now; } completionHandler:done];
+  }, &e);
+  NEAR([ask(first.model, @{@"x" : row(@[ @3 ])}) featureValueForName:@"y"].multiArrayValue[0].doubleValue, 2, 1e-6);
+  // A branch behind what learns is refused.
+  NSData *branched = updatable(500, @[ B(1, line[0]), B(10, array(@"y", @[ @1 ])), B(50, line[0]), B(50, array(@"y_true", @[ @1 ])) ],
+      [@[ fields(@"in", @[ @"x" ], @[ @"h" ], 140, @[ V(1, 1), V(2, 1), V(10, 1), M(20, @[ Fs(1, @[ @0 ]), V(50, 1) ]), M(21, @[ Fs(1, @[ @0 ]), V(50, 1) ]) ], YES),
+          layer(@[ @"h" ], @[ @"y" ], 605, @[ M(1, @[ layer(@[ @"h" ], @[ @"y" ], 600, @[]) ]) ]) ] arrayByAddingObjectsFromArray:how(1, rate, 10, square)]);
+  NSURL *refused = compiled(branched, &e);
+  if (refused) CHECK(!learn(refused, @[ example ], nil, nil, &e));
+  CHECK([e.localizedDescription containsString:@"branches"]);
 
   // A picture classifier: a convolution, the activation, pooling and an inner product learn which of two pixels is bright. What the way back computes is
   // held against the loss itself: a small step along it makes the loss less in every round.

@@ -3,6 +3,7 @@
 #import "ML_Tensor.h"
 
 static NSString *const kChances = @" chances";  // among the values: what `classify` was given
+static NSString *const kRounds = @"@rounds";  // of all loops of one prediction: one in another would multiply them
 NSString *const kApxMLStates = @" states";
 enum { kMostBlocks = 16, kMostRounds = 1 << 20 };
 enum { kBool = 1, kString = 2, kFloat16 = 10, kFloat32, kFloat64, kBFloat16, kInt8 = 21, kInt16, kInt32, kInt64, kInt4, kUInt8 = 31, kUInt16, kUInt32, kUInt64, kUInt4, kUInt2, kUInt1, kUInt6, kUInt3 };  // DataType
@@ -341,6 +342,10 @@ static ApxMLHeld *heldBy(ApxDone *o, NSDictionary *in) {
   id s = in[[o->type isEqual:@"read_state"] ? @"input" : @"state"];
   return [s isKindOfClass:ApxMLHeld.class] ? s : nil;
 }
+static int roundOf(NSMutableDictionary *now) {
+  NSNumber *n = now[kRounds] = @([now[kRounds] intValue] + 1);
+  return n.intValue;
+}
 static NSArray *step(ApxDone *o, NSDictionary *in, NSMutableDictionary *now, NSString **why) {
   if (o->run) return work(o, in, why);
   if ([o->type isEqual:@"classify"]) {
@@ -356,10 +361,10 @@ static NSArray *step(ApxDone *o, NSDictionary *in, NSMutableDictionary *now, NSS
     NSArray *vars = in[@"loop_vars"];
     if (vars && ![vars isKindOfClass:NSArray.class]) vars = @[ vars ];
     else if (vars.count && o->inner[0]->ins.count == 1 && vars.count != 1) vars = @[ vars ];  // a list alone
-    for (int i = 0; vars; i++) {
+    while (vars) {
       @autoreleasepool {
         NSString *problem;
-        NSArray *more = i < kMostRounds ? through(o->inner[0], vars, now, &problem) : refuse(&problem, @"A loop of the program does not end"), *next = nil;
+        NSArray *more = roundOf(now) <= kMostRounds ? through(o->inner[0], vars, now, &problem) : refuse(&problem, @"A loop of the program does not end"), *next = nil;
         ApxTensor *go = more.firstObject;
         if (more && ![go isKindOfClass:ApxTensor.class]) problem = @"A loop of the program has no condition or no body", more = nil;
         if (more && go->v[0] == 0) return vars;

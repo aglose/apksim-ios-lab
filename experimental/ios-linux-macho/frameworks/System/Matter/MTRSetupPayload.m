@@ -182,7 +182,7 @@ static uint32_t bits(const uint8_t *b, unsigned at, unsigned count) {
     if (tag == SERIAL) _serialNumber = text ?: [NSString stringWithFormat:type < 4 ? @"%lld" : @"%llu", (long long)number];
     if (tag < 0x80) continue;  // of the specification, and nothing here reads it
     if (text) _elements[@(tag)] = [[MTROptionalQRCodeInfo alloc] initWithTag:@(tag) stringValue:text];
-    else if (number >= INT32_MIN && number <= INT32_MAX) _elements[@(tag)] = [[MTROptionalQRCodeInfo alloc] initWithTag:@(tag) int32Value:(int32_t)number];
+    else if (number >= INT32_MIN && number <= INT32_MAX && (type < 4 || v <= INT32_MAX)) _elements[@(tag)] = [[MTROptionalQRCodeInfo alloc] initWithTag:@(tag) int32Value:(int32_t)number];
     else return NO;
   }
   if (p == end || *p++ != 0x18) return NO;
@@ -377,6 +377,8 @@ static void element(NSMutableData *d, uint8_t tag, NSString *text, NSNumber *num
                       : [e[1] isKindOfClass:[NSNumber class]] ? [[MTROptionalQRCodeInfo alloc] initWithTag:e[0] int32Value:[e[1] intValue]] : nil;
   }
   NSArray *parts = [c decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [MTRSetupPayload class], nil] forKey:@"parts"];
+  for (id one in [parts isKindOfClass:[NSArray class]] ? parts : @[])
+    if (![one isKindOfClass:[MTRSetupPayload class]]) return nil;
   if ([parts isKindOfClass:[NSArray class]] && parts.count > 1) _parts = parts;
   return self;
 }

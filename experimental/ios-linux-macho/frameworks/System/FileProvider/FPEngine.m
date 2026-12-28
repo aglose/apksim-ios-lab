@@ -122,6 +122,10 @@ static const int64_t LIMIT = 120 * NSEC_PER_SEC;  // for one answer of the provi
   NSURL *_state;
   BOOL _interactive, _closed, _importing, _dirty, _hereChanged, _listed;
   NSSet *_told;  // the pending items as the provider was last told
+  // Items whose folder is not known yet, by that folder and then by their own identifiers; the folder of each; and the folders that were looked up for them.
+  NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, ApxFPOperation *> *> *_orphans;
+  NSMutableDictionary<NSString *, NSString *> *_orphaned;
+  NSMutableSet<NSString *> *_sought;
 }
 static NSMutableDictionary<NSString *, ApxFPEngine *> *gEngines;  // guarded by itself
 static const char HERE;
@@ -144,6 +148,7 @@ static NSURL *home(NSString *identifier) {
     e->_queue = dispatch_queue_create("file-provider", NULL);
     dispatch_queue_set_specific(e->_queue, &HERE, (__bridge void *)e, NULL);
     e->_known = [NSMutableDictionary dictionary], e->_waiting = [NSMutableArray array], e->_failed = [NSMutableArray array], e->_stable = [NSMutableArray array];
+    e->_orphans = [NSMutableDictionary dictionary], e->_orphaned = [NSMutableDictionary dictionary], e->_sought = [NSMutableSet set];
     e->_folder = home(identifier).path, e->_told = [NSSet set];
     e->_state = [[ApxFPStorage() URLByAppendingPathComponent:@".sync" isDirectory:YES] URLByAppendingPathComponent:ApxFPFolderName(identifier)];
     [FILES createDirectoryAtPath:e->_folder withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -172,6 +177,14 @@ static NSURL *home(NSString *identifier) {
   }
   return nil;
 }
+static NSURL *preserving(void) { return [[ApxFPStorage() URLByAppendingPathComponent:@"Preserved"] URLByAppendingPathComponent:[NSUUID UUID].UUIDString isDirectory:YES]; }
+// Without the app's provider nobody knows what it has, so all of the folder is preserved.
+static NSURL *apart(NSURL *folder) {
+  NSURL *to = preserving();
+  if (![FILES contentsOfDirectoryAtPath:folder.path error:NULL].count) return nil;
+  [FILES createDirectoryAtURL:to.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+  return [FILES moveItemAtURL:folder toURL:to error:NULL] ? to : nil;
+}
 + (void)forget:(NSFileProviderDomain *)domain mode:(NSFileProviderDomainRemovalMode)mode then:(void (^)(NSURL *))done {
   ApxFPEngine *e;
   @synchronized(gEngines) {
@@ -180,14 +193,12 @@ static NSURL *home(NSString *identifier) {
   }
   dispatch_async(e ? e->_queue : dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
     NSURL *folder = home(domain.identifier), *kept = nil;
+    if (mode != NSFileProviderDomainRemovalModeRemoveAll) kept = e ? [e _apxPreserve:mode] : apart(folder);
     if (e && !e->_closed) {
-      if (mode != NSFileProviderDomainRemovalModeRemoveAll) kept = [e _apxPreserve:mode];
       e->_closed = YES;
       [e->_provider invalidate];
-      [FILES removeItemAtURL:e->_state error:NULL];
-    } else {
-      [FILES removeItemAtURL:[[ApxFPStorage() URLByAppendingPathComponent:@".sync"] URLByAppendingPathComponent:ApxFPFolderName(domain.identifier)] error:NULL];
     }
+    [FILES removeItemAtURL:[[ApxFPStorage() URLByAppendingPathComponent:@".sync"] URLByAppendingPathComponent:ApxFPFolderName(domain.identifier)] error:NULL];
     [FILES removeItemAtURL:folder error:NULL];
     done(kept);
   });
@@ -195,7 +206,7 @@ static NSURL *home(NSString *identifier) {
 // Moves what is to be kept out of the domain: the files that the provider does not have as they are, or every one that is here.
 - (NSURL *)_apxPreserve:(NSFileProviderDomainRemovalMode)mode {
   [self scan];
-  NSURL *to = [[ApxFPStorage() URLByAppendingPathComponent:@"Preserved"] URLByAppendingPathComponent:[NSUUID UUID].UUIDString isDirectory:YES];
+  NSURL *to = preserving();
   BOOL any = NO;
   for (NSString *identifier in _known) {
     ApxFPRecord *r = _known[identifier];
@@ -256,6 +267,7 @@ static NSURL *home(NSString *identifier) {
     if ([(id)_provider respondsToSelector:@selector(materializedItemsDidChangeWithCompletionHandler:)]) [_provider materializedItemsDidChangeWithCompletionHandler:^{}];
     [self _apxPost:NSFileProviderMaterializedSetDidChange];
   }
+  if (!_waiting.count) [self _apxGiveUp];
   NSMutableSet *pending = [NSMutableSet set];
   for (ApxFPOperation *o in _failed) if (o.itemIdentifier) [pending addObject:o.itemIdentifier];
   if (![pending isEqual:_told]) {
@@ -285,15 +297,19 @@ static NSURL *home(NSString *identifier) {
 }
 
 // ---- Kept over launches ----
+// Whether it is, or leads to, a change that the provider is to hear of.
+static BOOL owes(ApxFPOperation *o) {
+  return o.side == PROVIDER ? o.type >= NSFileProviderTestingOperationTypeCreation && o.type <= NSFileProviderTestingOperationTypeDeletion
+                            : o.type == NSFileProviderTestingOperationTypeIngestion || o.type == NSFileProviderTestingOperationTypeCollisionResolution;
+}
 - (void)_apxSave {
   NSMutableArray *all = [NSMutableArray array];
   for (ApxFPRecord *r in _known.allValues)
     [all addObject:@{@"item" : [r->_item plist], @"here" : @(r->_here), @"new" : @(r->_new), @"lost" : @(r->_lost), @"node" : @(r->_node), @"size" : @(r->_size), @"time" : @(r->_time)}];
-  // What the provider has yet to hear of. The rest comes again when it lists its items.
+  // What the provider has yet to hear of, also what was only seen on disk so far. The rest comes again when it lists its items.
   NSMutableArray *owed = [NSMutableArray array];
   for (ApxFPOperation *o in [_waiting arrayByAddingObjectsFromArray:_failed])
-    if (o.itemIdentifier && o.side == PROVIDER && o.type >= NSFileProviderTestingOperationTypeCreation && o.type <= NSFileProviderTestingOperationTypeDeletion)
-      [owed addObject:@[ @(o.type), o.itemIdentifier, @(o.changedFields) ]];
+    if (o.itemIdentifier && owes(o)) [owed addObject:@[ @(o.type), o.itemIdentifier, @(o.changedFields), @(o.side), @(o.item != nil), @(o->_create), @(o->_modify) ]];
   NSMutableDictionary *d = [@{@"items" : all, @"owed" : owed} mutableCopy];
   d[@"anchor"] = _anchor;
   [[NSPropertyListSerialization dataWithPropertyList:d format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL] writeToURL:_state options:NSDataWritingAtomic error:NULL];
@@ -323,17 +339,19 @@ static NSURL *home(NSString *identifier) {
     _known[r->_item.itemIdentifier] = r;
   }
   for (NSArray *one in [d[@"owed"] isKindOfClass:[NSArray class]] ? d[@"owed"] : @[]) {
-    if (![one isKindOfClass:[NSArray class]] || one.count != 3 || ![one[1] isKindOfClass:[NSString class]]) continue;
+    if (![one isKindOfClass:[NSArray class]] || one.count != 7 || ![one[1] isKindOfClass:[NSString class]]) continue;
     ApxFPRecord *r = _known[one[1]];
-    NSInteger type = [one[0] integerValue];
-    if (!r || type < NSFileProviderTestingOperationTypeCreation || type > NSFileProviderTestingOperationTypeDeletion) continue;
-    [self _apxAdd:type side:PROVIDER identifier:one[1] item:r->_item].changedFields = [one[2] unsignedIntegerValue];
+    ApxFPOperation *o = r ? [ApxFPOperation type:[one[0] integerValue] side:[one[3] integerValue] identifier:one[1] item:[one[4] boolValue] ? r->_item : nil] : nil;
+    if (!o || !owes(o)) continue;
+    o = [self _apxAdd:o.type side:o.side identifier:one[1] item:o.item];
+    o.changedFields = [one[2] unsignedIntegerValue], o->_create = [one[5] unsignedIntegerValue], o->_modify = [one[6] unsignedIntegerValue];
   }
 }
 // The folder is gone, all of it: that is no wish to delete everything at the provider.
 - (void)_apxStartOver {
   [FILES createDirectoryAtPath:_folder withIntermediateDirectories:YES attributes:nil error:NULL];
   [_known removeAllObjects], [_waiting removeAllObjects], [_failed removeAllObjects];
+  [_orphans removeAllObjects], [_orphaned removeAllObjects], [_sought removeAllObjects];
   [FILES removeItemAtURL:_state error:NULL];
   _anchor = nil, _listed = NO;
   [self _apxLoad];
@@ -400,9 +418,7 @@ static ApxFPItem *itemOf(ApxFPRecord *r) { return r ? r->_item : nil; }
 - (ApxFPOperation *)_apxOwes:(NSString *)identifier {
   for (NSArray<ApxFPOperation *> *some in @[ _waiting, _failed ])
     for (ApxFPOperation *o in some)
-      if ([o.itemIdentifier isEqual:identifier] && ((o.side == PROVIDER && o.type >= NSFileProviderTestingOperationTypeCreation && o.type <= NSFileProviderTestingOperationTypeDeletion) ||
-                                                    (o.side == DISK && (o.type == NSFileProviderTestingOperationTypeIngestion || o.type == NSFileProviderTestingOperationTypeCollisionResolution))))
-        return o;
+      if ([o.itemIdentifier isEqual:identifier] && owes(o)) return o;
   return nil;
 }
 
@@ -458,16 +474,41 @@ static ApxFPItem *itemOf(ApxFPRecord *r) { return r ? r->_item : nil; }
 }
 - (void)retry {
   NSArray *again = _failed;
+  [_sought removeAllObjects];
   _failed = [NSMutableArray array];
   for (ApxFPOperation *o in again) o->_tries = 0;
   [_waiting addObjectsFromArray:again];
 }
 
 // ---- From the provider to the disk ----
+- (void)_apxAdopt:(NSString *)identifier {
+  NSString *parent = _orphaned[identifier];
+  if (!parent) return;
+  [_orphans[parent] removeObjectForKey:identifier];
+  if (!_orphans[parent].count) [_orphans removeObjectForKey:parent];
+  [_orphaned removeObjectForKey:identifier];
+}
+// The folder is there now: what waited for it goes on.
+- (void)_apxHere:(NSString *)parent {
+  NSDictionary<NSString *, ApxFPOperation *> *all = _orphans[parent];
+  if (!all) return;
+  [_orphans removeObjectForKey:parent];
+  [_orphaned removeObjectsForKeys:all.allKeys];
+  [_waiting addObjectsFromArray:all.allValues];
+}
+- (void)_apxGiveUp {
+  for (NSDictionary<NSString *, ApxFPOperation *> *some in _orphans.allValues)
+    for (ApxFPOperation *o in some.allValues) {
+      o->_error = ApxFPError(NSFileProviderErrorNoSuchItem, @"The item is in a folder that the provider does not know.");
+      [_failed addObject:o];
+    }
+  [_orphans removeAllObjects], [_orphaned removeAllObjects], [_sought removeAllObjects];
+}
 - (NSError *)_apxTakeFromProvider:(ApxFPOperation *)o {
   ApxFPItem *item = o.item;
   ApxFPRecord *r = _known[o.itemIdentifier];
   if ([o.itemIdentifier isEqual:ROOT] || [o.itemIdentifier isEqual:TRASH]) return nil;
+  [self _apxAdopt:o.itemIdentifier];  // this is newer than one that waits for its folder
   if (!item) {
     if (r) [self _apxAdd:NSFileProviderTestingOperationTypeDeletion side:DISK identifier:o.itemIdentifier item:nil];
     return nil;
@@ -477,10 +518,13 @@ static ApxFPItem *itemOf(ApxFPRecord *r) { return r ? r->_item : nil; }
     if (r) [self _apxAdd:NSFileProviderTestingOperationTypeDeletion side:DISK identifier:o.itemIdentifier item:nil];
     return nil;
   }
-  if (!_known[parent]) {
-    if (o->_tries > 1) return ApxFPError(NSFileProviderErrorNoSuchItem, @"The item is in a folder that the provider does not know.");
-    [self _apxAdd:NSFileProviderTestingOperationTypeLookup side:PROVIDER identifier:parent item:nil];
-    [_waiting addObject:o];
+  if (!_known[parent]) {  // it waits until the folder is there. Folders in a ring never are
+    [_orphans[parent] = _orphans[parent] ?: [NSMutableDictionary dictionary] setObject:o forKey:o.itemIdentifier];
+    _orphaned[o.itemIdentifier] = parent;
+    if (![_sought containsObject:parent]) {
+      [_sought addObject:parent];
+      [self _apxAdd:NSFileProviderTestingOperationTypeLookup side:PROVIDER identifier:parent item:nil];
+    }
     return nil;
   }
   if (!r) {
@@ -534,6 +578,7 @@ static NSError *notOnDisk(void) { return [NSError errorWithDomain:NSPOSIXErrorDo
   _known[item.itemIdentifier] = r;
   [self _apxNamed:path record:r];
   [self _apxSee:r];
+  [self _apxHere:item.itemIdentifier];
   if (!item.folder && item.contentPolicy == NSFileProviderContentPolicyDownloadEagerlyAndKeepDownloaded)
     [self _apxAdd:NSFileProviderTestingOperationTypeContentFetch side:PROVIDER identifier:item.itemIdentifier item:nil];
   return nil;
@@ -763,7 +808,7 @@ static NSError *notOnDisk(void) { return [NSError errorWithDomain:NSPOSIXErrorDo
       struct stat s;
       if (lstat(path.fileSystemRepresentation, &s) || (!S_ISDIR(s.st_mode) && !S_ISREG(s.st_mode)) || ++seen > MOST) continue;
       if (S_ISDIR(s.st_mode) && folders.count < MOST) [folders addObject:path];
-      if ([path isEqual:trash]) continue;
+      if (!identifier && [path isEqual:trash]) continue;  // but a provider may have an item of that name
       if (!identifier) {
         [names addObject:path], [stats addObject:[NSValue valueWithBytes:&s objCType:@encode(struct stat)]];
         continue;
@@ -849,7 +894,8 @@ static NSError *notOnDisk(void) { return [NSError errorWithDomain:NSPOSIXErrorDo
   ApxFPRecord *r = _known[old];
   if ([old isEqual:identifier]) return;
   if (_known[identifier]) {  // as documented: the new one takes the place of the one that had it
-    [FILES removeItemAtPath:[self _apxFileOf:_known[identifier]] ?: @"" error:NULL];
+    NSString *gone = [self _apxFileOf:_known[identifier]];  // of one that is deleted here it may be the path of the new one
+    if (gone && !_known[identifier]->_lost && ![gone isEqual:[self _apxFileOf:r]]) [FILES removeItemAtPath:gone error:NULL];
     [self _apxForget:identifier];
   }
   [_known removeObjectForKey:old];
@@ -873,6 +919,12 @@ static NSError *notOnDisk(void) { return [NSError errorWithDomain:NSPOSIXErrorDo
       o.item = i;
     }
 }
+// An item that an answer brings. One that cannot be kept is an error: without it the provider would have said that there is none.
+static ApxFPItem *answered(id<NSFileProviderItem> item, NSError *__strong *error) {
+  ApxFPItem *i = item ? [ApxFPItem from:item] : nil;
+  if (item && !i && !*error) *error = ApxFPError(NSFileProviderErrorCannotSynchronize, @"The provider answered with an item that has no identifier, or no name that fits a disk.");
+  return i;
+}
 // What the provider made of a new or changed item: that is the item from now on.
 - (NSError *)_apxSettle:(ApxFPRecord *)r answer:(ApxFPAnswer *)a asked:(NSFileProviderItemFields)asked {
   ApxFPItem *item = a->_value;
@@ -880,6 +932,7 @@ static NSError *notOnDisk(void) { return [NSError errorWithDomain:NSPOSIXErrorDo
   NSFileProviderItemFields still = a->_fields & asked;
   if (still && still != asked) [self _apxAdd:NSFileProviderTestingOperationTypeModification side:PROVIDER identifier:nil item:item].changedFields = still;
   else if (still) return ApxFPError(NSFileProviderErrorCannotSynchronize, @"The provider took none of the changes.");
+  [self _apxHere:item.itemIdentifier];
   NSError *error = [self _apxBecome:item record:r];
   BOOL other = !(asked & NSFileProviderItemContents) && ![before isEqual:item.itemVersion.contentVersion];
   if (!error && !item.folder && (a->_fetch || other) && r->_here) [self _apxAdd:NSFileProviderTestingOperationTypeContentFetch side:PROVIDER identifier:item.itemIdentifier item:nil];
@@ -921,7 +974,7 @@ static BOOL is(NSError *e, NSInteger code) { return [e.domain isEqual:NSFileProv
   ApxFPAnswer *a = [ApxFPAnswer new];
   [_provider createItemBasedOnTemplate:r->_item fields:fields contents:contents options:o->_create request:[self _apxRequest]
                      completionHandler:^(id<NSFileProviderItem> item, NSFileProviderItemFields still, BOOL fetch, NSError *error) {
-    [a take:^{ a->_value = item ? [ApxFPItem from:item] : nil, a->_fields = still, a->_fetch = fetch, a->_error = error; }];
+    [a take:^{ a->_error = error, a->_value = answered(item, &a->_error), a->_fields = still, a->_fetch = fetch; }];
   }];
   [a wait];
   if (contents) [FILES removeItemAtURL:contents error:NULL];
@@ -943,7 +996,7 @@ static BOOL is(NSError *e, NSInteger code) { return [e.domain isEqual:NSFileProv
   ApxFPAnswer *a = [ApxFPAnswer new];
   [_provider modifyItem:r->_item baseVersion:o.targetItemBaseVersion ?: r->_item.itemVersion changedFields:o.changedFields contents:contents options:o->_modify request:[self _apxRequest]
       completionHandler:^(id<NSFileProviderItem> item, NSFileProviderItemFields still, BOOL fetch, NSError *error) {
-        [a take:^{ a->_value = item ? [ApxFPItem from:item] : nil, a->_fields = still, a->_fetch = fetch, a->_error = error; }];
+        [a take:^{ a->_error = error, a->_value = answered(item, &a->_error), a->_fields = still, a->_fetch = fetch; }];
       }];
   [a wait];
   if (contents) [FILES removeItemAtURL:contents error:NULL];
@@ -1008,7 +1061,7 @@ static BOOL is(NSError *e, NSInteger code) { return [e.domain isEqual:NSFileProv
     if (child->_new) return ApxFPError(NSFileProviderErrorUnsyncedEdits, @"The provider does not have something in it.");
   }
   for (NSString *name in [FILES contentsOfDirectoryAtPath:[self pathOf:identifier] error:NULL])
-    if (![[[self pathOf:identifier] stringByAppendingPathComponent:name] isEqual:[_folder stringByAppendingPathComponent:@".Trash"]])
+    if (![[[self pathOf:identifier] stringByAppendingPathComponent:name] isEqual:[_folder stringByAppendingPathComponent:@".Trash"]] || ![@[ TRASH, @"" ] containsObject:[self identifierAt:@".Trash"] ?: @""])
       [FILES removeItemAtPath:[[self pathOf:identifier] stringByAppendingPathComponent:name] error:NULL];
   for (NSString *one in all) if (_known[one] && _known[one] != r) [self _apxForget:one];
   r->_here = NO, _hereChanged = YES;

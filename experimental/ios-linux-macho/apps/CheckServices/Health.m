@@ -34,6 +34,10 @@ static void heartbeats(void) {
   __block NSInteger bad = 0;
   [b addMetadata:@{@"key" : NSNull.null} completion:^(BOOL ok, NSError *e) { bad = ok ? -1 : e.code; }];  // or the whole series would be lost at its end
   CHECK(waits(^{ return (BOOL)(bad != 0); }) && bad == HKErrorInvalidArgument);
+  __block int both = 0;  // a version and what it is of, one after the other
+  [b addMetadata:@{HKMetadataKeySyncVersion : @1} completion:^(BOOL ok, NSError *e) { both += ok; }];
+  [b addMetadata:@{HKMetadataKeySyncIdentifier : @"beats"} completion:^(BOOL ok, NSError *e) { both += ok ? 1 : 10; }];
+  CHECK(waits(^{ return (BOOL)(both >= 2); }) && both == 2);
   __block HKHeartbeatSeriesSample *made;
   [b finishSeriesWithCompletion:^(HKHeartbeatSeriesSample *s, NSError *e) { made = s; }];
   NEED(waits(^{ return (BOOL)(made != nil); }));
@@ -41,6 +45,7 @@ static void heartbeats(void) {
   NEAR([made.endDate timeIntervalSinceDate:start], 3, .001);
   HKHeartbeatSeriesSample *kept = [samplesOf([HKSeriesType heartbeatSeriesType]) firstObject];
   SAME(kept.UUID, made.UUID);
+  SAME(kept.metadata[HKMetadataKeySyncIdentifier], @"beats");
   NSMutableArray *beats = [NSMutableArray array];
   __block BOOL over = NO;
   [store executeQuery:[[HKHeartbeatSeriesQuery alloc] initWithHeartbeatSeries:kept dataHandler:^(HKHeartbeatSeriesQuery *q, NSTimeInterval t, BOOL gap, BOOL done, NSError *e) {

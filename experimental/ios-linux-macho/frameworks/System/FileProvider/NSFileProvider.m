@@ -329,6 +329,7 @@ static NSData *anchor(ApxFPEngine *e) { return [[NSString stringWithFormat:@"apx
 }
 
 + (void)removeDomain:(NSFileProviderDomain *)domain mode:(NSFileProviderDomainRemovalMode)mode completionHandler:(void (^)(NSURL *, NSError *))completion {
+  if (mode != NSFileProviderDomainRemovalModeRemoveAll) (void)[ApxFPEngine of:domain];  // that knows what is to be preserved, and there is none for a domain that is gone
   BOOL ok = domain.identifier && domains(^BOOL(NSMutableDictionary *all) {
     BOOL there = all[domain.identifier] != nil;
     [all removeObjectForKey:domain.identifier];
@@ -343,15 +344,19 @@ static NSData *anchor(ApxFPEngine *e) { return [[NSString stringWithFormat:@"apx
   [self removeDomain:domain mode:NSFileProviderDomainRemovalModeRemoveAll completionHandler:^(NSURL *preserved, NSError *error) { completion(error); }];
 }
 + (void)removeAllDomainsWithCompletionHandler:(void (^)(NSError *))completion {
-  for (NSFileProviderDomain *d in ApxFPDomains())
-    if (d.replicated) [ApxFPEngine forget:d mode:NSFileProviderDomainRemovalModeRemoveAll then:^(NSURL *preserved) {}];
+  dispatch_group_t all = dispatch_group_create();
+  for (NSFileProviderDomain *d in ApxFPDomains()) {
+    if (!d.replicated) continue;
+    dispatch_group_enter(all);
+    [ApxFPEngine forget:d mode:NSFileProviderDomainRemovalModeRemoveAll then:^(NSURL *preserved) { dispatch_group_leave(all); }];
+  }
   @synchronized(gKeepers) { [gKeepers removeAllObjects]; }
   domains(^BOOL(NSMutableDictionary *all) {
     BOOL any = all.count > 0;
     [all removeAllObjects];
     return any;
   });
-  answer(completion, nil);
+  dispatch_group_notify(all, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ completion(nil); });  // the folders are gone, so the same domain may come again
 }
 + (void)getDomainsWithCompletionHandler:(void (^)(NSArray<NSFileProviderDomain *> *, NSError *))completion {
   NSArray *found = ApxFPDomains();

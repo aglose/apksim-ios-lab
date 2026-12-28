@@ -87,9 +87,16 @@ static void setupCodes(void) {
   two.subPayloads = @[ p, back ];
   two = [[MTRSetupPayload alloc] initWithPayload:two.qrCodeString];
   CHECK(two.isConcatenated && two.subPayloads.count == 2 && [two.subPayloads[1] isEqual:back] && [two.vendorID isEqual:p.vendorID]);
+  two.subPayloads = (id)@[ p, @[] ];  // what an archive that was tampered with says
+  NSData *tampered = [NSKeyedArchiver archivedDataWithRootObject:two requiringSecureCoding:YES error:NULL];
+  CHECK(tampered && ![NSKeyedUnarchiver unarchivedObjectOfClass:[MTRSetupPayload class] fromData:tampered error:NULL]);
+  two.subPayloads = @[ p, back ];
   two.vendorID = @1;
   CHECK(!two.isConcatenated);
 
+  // A number of 64 bits, small and too large for an element
+  CHECK([[[MTRSetupPayload alloc] initWithPayload:@"MT:Y.K9042C00KA064IJ3P0TF-800000000000Q940"] vendorElementWithTag:@0x80].integerValue.intValue == 7);
+  SAME([[MTRSetupPayload alloc] initWithPayload:@"MT:Y.K9042C00KA064IJ3P0FY518PLS18PLS18FG40"], nil);
   // What is none: another check digit, characters that are not of it, cut, a passcode that is too easy
   for (NSString *bad in @[ @"", @"MT:", @"34970112333", @"MT:Y.K9042C00KA0648G0", @"MT:Y.K9042c00KA0648G00", @"MT:Y.K90", @"MT:Y.K9042C00KA0648G00*", @"9497011233å" ])
     SAME([MTRSetupPayload setupPayloadWithOnboardingPayload:bad error:&error], nil);

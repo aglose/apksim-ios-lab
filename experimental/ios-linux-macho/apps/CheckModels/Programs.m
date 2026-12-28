@@ -161,6 +161,11 @@ void checkPrograms(void) {
   NSData *stuck = block(@[ @"a" ], @[ op(@"identity", @{@"x" : name(@"a")}, @[ @"b" ], nil) ], @[ @"b" ]);
   m = loaded(program(@[ number(@"x") ], @[ number(@"y") ], @[ @"x" ], @[ op(@"while_loop", @{@"loop_vars" : x}, @[ @"y" ], @[ go, stuck ]) ], @[ @"y" ]), &e);
   CHECK(![m predictionFromFeatures:[[MLDictionaryFeatureProvider alloc] initWithDictionary:@{@"x" : @1.0} error:NULL] error:&e] && [e.localizedDescription containsString:@"end"]);
+  // Nor do two of which one ends each time.
+  NSData *few = block(@[ @"i" ], @[ op(@"less", (@{@"x" : name(@"i"), @"y" : f(1000)}), @[ @"h" ], nil) ], @[ @"h" ]), *count = block(@[ @"i" ], @[ op(@"add", (@{@"x" : name(@"i"), @"y" : f(1)}), @[ @"j" ], nil) ], @[ @"j" ]);
+  NSData *slow = block(@[ @"a" ], @[ op(@"while_loop", @{@"loop_vars" : f(0)}, @[ @"n" ], @[ few, count ]), op(@"identity", @{@"x" : name(@"a")}, @[ @"b" ], nil) ], @[ @"b" ]);
+  m = loaded(program(@[ number(@"x") ], @[ number(@"y") ], @[ @"x" ], @[ op(@"while_loop", @{@"loop_vars" : x}, @[ @"y" ], @[ go, slow ]) ], @[ @"y" ]), &e);
+  CHECK(m && ![m predictionFromFeatures:[[MLDictionaryFeatureProvider alloc] initWithDictionary:@{@"x" : @1.0} error:NULL] error:&e] && [e.localizedDescription containsString:@"end"]);
   // A list that is written and read.
   NSArray *ls = @[ op(@"make_list", (@{@"init_length" : i(2), @"elem_shape" : is(@[ @2 ])}), @[ @"l" ], nil), op(@"list_write", (@{@"ls" : name(@"l"), @"index" : i(1), @"value" : x}), @[ @"k" ], nil), op(@"list_gather", (@{@"ls" : name(@"k"), @"indices" : is(@[ @1, @0 ])}), @[ @"y" ], nil) ];
   m = loaded(program(@[ in ], @[ array(@"y", S(@2, @2)) ], @[ @"x" ], ls, @[ @"y" ]), &e);

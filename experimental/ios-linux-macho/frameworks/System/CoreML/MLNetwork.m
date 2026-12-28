@@ -1628,7 +1628,10 @@ static BOOL learning(ApxPB m, NSArray<ApxLayer *> *layers, MLModelDescription *d
   [layers enumerateObjectsWithOptions:NSEnumerationReverse usingBlock:^(ApxLayer *l, NSUInteger i, BOOL *stop) {
     BOOL needed = NO;
     for (NSString *n in l->outs) needed |= [wanted containsObject:n];
-    if (l->kind == 605 || l->kind == 615) problem = @"This Core ML does not teach networks with loops and branches";
+    if (l->kind == 605 || l->kind == 615) {  // these have nothing of what learns
+      problem = @"This Core ML does not teach networks with loops and branches", *stop = YES;
+      return;
+    }
     if (!needed) [active removeIndex:i];
     if (!needed || ![active containsIndex:i]) return;
     [wanted addObjectsFromArray:l->ins];

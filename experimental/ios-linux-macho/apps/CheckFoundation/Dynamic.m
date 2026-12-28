@@ -109,15 +109,26 @@ static void check_connection_inside(void) {
   CHECK(!dispatch_semaphore_wait(said, late) && answers == 2);
   [[c synchronousRemoteObjectProxyWithErrorHandler:^(NSError *e) {}] pingWithReply:count];
   INT(answers, 3);
+  dispatch_semaphore_wait(said, late);  // that of this answer
+  // A call that waits, out of the reply to another
+  [[c remoteObjectProxyWithErrorHandler:^(NSError *e) { dispatch_semaphore_signal(said); }] pingWithReply:^(NSString *s) {
+    [[c synchronousRemoteObjectProxyWithErrorHandler:^(NSError *e) {}] pingWithReply:count];
+  }];
+  CHECK(!dispatch_semaphore_wait(said, late) && answers == 4);
   there.with.invalidationHandler = ^{ dispatch_semaphore_signal(over); };
   [c invalidate];
   CHECK(!dispatch_semaphore_wait(over, late));
 
   there.refuses = YES;
   c = [[NSXPCConnection alloc] initWithListenerEndpoint:listener.endpoint];
+  c.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(Pinging)];
   c.invalidationHandler = ^{ dispatch_semaphore_signal(over); };
   [c resume];
+  __block NSInteger code = 0;  // the call was made before the other side refused
+  [[c remoteObjectProxyWithErrorHandler:^(NSError *e) { code = e.code; dispatch_semaphore_signal(said); }] pingWithReply:count];
   CHECK(!dispatch_semaphore_wait(over, late));
+  CHECK(!dispatch_semaphore_wait(said, late));
+  INT(code, NSXPCConnectionInvalid);
 }
 static NSInvocation *invocation(id target, SEL s) {
   NSInvocation *i = [NSInvocation invocationWithMethodSignature:[target methodSignatureForSelector:s]];

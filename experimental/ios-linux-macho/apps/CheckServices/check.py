@@ -41,6 +41,8 @@ def check(app):
     app.expect(bytes.fromhex(signed) == b"32 12.5 EUR Corner Shop", f"wallet code sign: {signed}")
     app.expect(json.loads(app.cmd("wallet code info last"))["paymentInformation"] == b"last".hex(), "the information of a code")
 
+    app.cmd("permission deny wallet")
+    app.expect(not any("no service is called wallet" in s for s in app.log), "wallet is a service to give and take")
     app.relaunch()
     line = app.wait_for("the result after a launch", lambda: next((s for s in list(app.log) if "after a launch" in s), None), 30)
     app.expect(line.endswith(", 0 failed"), "\n".join([s for s in app.log if "FAIL" in s] + [line]))

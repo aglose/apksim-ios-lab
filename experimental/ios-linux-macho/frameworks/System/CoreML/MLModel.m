@@ -202,10 +202,12 @@ static ApxMLFile filesIn(NSURL *folder) {
   if (!folder) return nil;
   NSMutableDictionary<NSString *, NSData *> *seen = [NSMutableDictionary dictionary];
   return ^NSData *(NSString *name) {
-    if (seen[name]) return seen[name];
     NSString *path = [name hasPrefix:kModelPath] ? [name substringFromIndex:kModelPath.length] : name;
     if ([path.pathComponents containsObject:@".."]) return nil;
-    return seen[name] = [NSData dataWithContentsOfURL:[folder URLByAppendingPathComponent:path] options:NSDataReadingMappedIfSafe error:NULL];
+    @synchronized(seen) {  // models of one asset are made at the same time
+      if (!seen[name]) seen[name] = [NSData dataWithContentsOfURL:[folder URLByAppendingPathComponent:path] options:NSDataReadingMappedIfSafe error:NULL];
+      return seen[name];
+    }
   };
 }
 @interface MLModelAsset () {

@@ -22,6 +22,8 @@ static NSMutableArray<NSString *> *changed;  // identifiers, in the order of the
 static NSMutableArray<NSString *> *asked;    // what the provider was called for
 static NSError *refusal;                     // of the next uploads
 static BOOL rejects;                         // to delete something
+static NSError *stubborn;                    // of a deletion
+static BOOL byName;                          // a server whose identifiers are the names
 static int next;
 static NSObject *lock;
 static void say(NSString *what) {
@@ -133,6 +135,7 @@ static NSString *textOf(NSString *name) {
   return l;
 }
 - (NSProgress *)itemForIdentifier:(NSString *)identifier request:(NSFileProviderRequest *)request completionHandler:(void (^)(NSFileProviderItem, NSError *))done {
+  say(@"lookup");
   @synchronized(lock) { done(server[identifier], server[identifier] ? nil : [NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorNoSuchItem userInfo:nil]); }
   return [NSProgress new];
 }
@@ -152,12 +155,12 @@ static NSString *textOf(NSString *name) {
   say([NSString stringWithFormat:@"create %@%@", item.filename, options & NSFileProviderCreateItemMayAlreadyExist ? @"?" : @""]);
   if (refusal) return done(nil, 0, NO, refusal), [NSProgress new];
   Remote *there = named(item.filename);
-  if (there && [there.parentItemIdentifier isEqual:item.parentItemIdentifier]) {
+  if (!byName && there && [there.parentItemIdentifier isEqual:item.parentItemIdentifier]) {
     if (options & NSFileProviderCreateItemMayAlreadyExist) return done(there, 0, YES, nil), [NSProgress new];
     return done(nil, 0, NO, [NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorFilenameCollision userInfo:@{NSFileProviderErrorItemKey : there}]), [NSProgress new];
   }
   NSString *text = url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] : nil;
-  done(put([NSString stringWithFormat:@"made-%d", ++next], item.parentItemIdentifier, item.filename, text), 0, NO, nil);
+  done(put(byName ? item.filename : [NSString stringWithFormat:@"made-%d", ++next], item.parentItemIdentifier, item.filename, text), 0, NO, nil);
   return [NSProgress new];
 }
 - (NSProgress *)modifyItem:(NSFileProviderItem)item baseVersion:(NSFileProviderItemVersion *)version changedFields:(NSFileProviderItemFields)fields contents:(NSURL *)url
@@ -175,6 +178,7 @@ static NSString *textOf(NSString *name) {
 - (NSProgress *)deleteItemWithIdentifier:(NSString *)identifier baseVersion:(NSFileProviderItemVersion *)version options:(NSFileProviderDeleteItemOptions)options
                                  request:(NSFileProviderRequest *)request completionHandler:(void (^)(NSError *))done {
   say([@"delete " stringByAppendingString:identifier]);
+  if (stubborn) return done(stubborn), [NSProgress new];
   if (rejects) return done([NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorDeletionRejected userInfo:nil]), [NSProgress new];
   @synchronized(lock) {
     [server removeObjectForKey:identifier];
@@ -417,6 +421,58 @@ static void checkSteps(void) {
   SAME(DONE([NSFileProviderManager removeDomain:d completionHandler:done]), nil);
 }
 
+// What a server may do that a disk does not expect.
+static void checkOdd(void) {
+  start();
+  NSFileProviderDomain *d = [[NSFileProviderDomain alloc] initWithIdentifier:@"odd" displayName:@"Odd"];
+  SAME(DONE([NSFileProviderManager addDomain:d completionHandler:done]), nil);
+  NSFileProviderManager *m = [NSFileProviderManager managerForDomain:d];
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  NSURL *root = urlOf(m, NSFileProviderRootContainerItemIdentifier);
+  // A folder with the name of the trash is no trash. An item may come before its folder, and that before its own. Folders in a ring are nowhere.
+  put(@"deep", @"mid", @"deep.txt", @"deep"), put(@"mid", @"far", @"Mid", nil), put(@"far", NSFileProviderRootContainerItemIdentifier, @"Far", nil);
+  put(@"bin", NSFileProviderRootContainerItemIdentifier, @".Trash", nil);
+  put(@"ring", @"gnir", @"Ring", nil), put(@"gnir", @"ring", @"Gnir", nil), put(@"self", @"self", @"Self", nil);
+  SAME(DONE([m signalEnumeratorForContainerItemIdentifier:NSFileProviderWorkingSetContainerItemIdentifier completionHandler:done]), nil);
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  SAME(urlOf(m, @"deep").path, [root.path stringByAppendingPathComponent:@"Far/Mid/deep.txt"]);
+  SAME(urlOf(m, @"ring"), nil);
+  NSUInteger lookups;
+  @synchronized(lock) { lookups = [asked filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF == 'lookup'"]].count; }
+  CHECK(lookups > 0 && lookups < 20);
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  CHECK(named(@".Trash") && !wasAsked(@"delete bin"));
+  // A name that a disk has and this side does not keep: the file stays.
+  NSURL *longest = [root URLByAppendingPathComponent:[@"" stringByPaddingToLength:85 withString:@"長" startingAtIndex:0]];
+  [@"long" writeToURL:longest atomically:NO encoding:NSUTF8StringEncoding error:NULL];  // its own name leaves no room for a temporary one
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  CHECK(wasAsked([@"create " stringByAppendingString:longest.lastPathComponent]) && [longest checkResourceIsReachableAndReturnError:NULL]);
+  // A new file gets the identifier of the one that was deleted here, which the server does not know yet.
+  byName = YES;
+  NSURL *again = [root URLByAppendingPathComponent:@"again.txt"];
+  writes(again, @"first");
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  stubborn = [NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorServerUnreachable userInfo:nil];
+  [[NSFileManager defaultManager] removeItemAtURL:again error:NULL];
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  CHECK(wasAsked(@"delete again.txt"));
+  writes(again, @"second");
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  SAME([NSString stringWithContentsOfURL:again encoding:NSUTF8StringEncoding error:NULL], @"second");
+  SAME(textOf(@"again.txt"), @"second");
+  byName = NO, stubborn = nil;
+  // When all domains are gone the same one can come at once, and stays.
+  start();
+  __block BOOL added = NO;
+  [NSFileProviderManager removeAllDomainsWithCompletionHandler:^(NSError *e) {
+    [NSFileProviderManager addDomain:d completionHandler:^(NSError *wrong) { added = !e && !wrong; }];
+  }];
+  CHECK(waits(^{ return added; }));
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  SAME(reads(urlOf(m, @"note")), @"hello");
+  SAME(DONE([NSFileProviderManager removeDomain:d completionHandler:done]), nil);
+}
+
 static void checkImport(void) {
   start();
   NSURL *old = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:@"old"];
@@ -441,11 +497,46 @@ void checkFiles(void) {
   SAME([NSKeyedUnarchiver unarchivedObjectOfClass:[NSFileProviderDomainVersion class] fromData:[NSKeyedArchiver archivedDataWithRootObject:v.next requiringSecureCoding:YES error:NULL] error:NULL], v.next);
   checkSync();
   checkSteps();
+  checkOdd();
   checkImport();
 }
 
-// What is kept over a launch: a domain with a file that was downloaded, and a change that the provider refused.
+// What is kept over a launch: a domain with a file that was downloaded, and a change that the provider refused; and what was done while a domain was
+// disconnected, of which one hears after the launch and the other is removed.
+static void away(NSString *identifier) {
+  start();
+  NSFileProviderDomain *d = [[NSFileProviderDomain alloc] initWithIdentifier:identifier displayName:identifier];
+  SAME(DONE([NSFileProviderManager addDomain:d completionHandler:done]), nil);
+  NSFileProviderManager *m = [NSFileProviderManager managerForDomain:d];
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  NSURL *root = urlOf(m, NSFileProviderRootContainerItemIdentifier);
+  SAME(reads(urlOf(m, @"note")), @"hello");
+  SAME(reads([root URLByAppendingPathComponent:@"Docs/plan.txt"]), @"one");
+  SAME(DONE([m disconnectWithReason:@"" options:0 completionHandler:done]), nil);
+  writes(urlOf(m, @"note"), @"edited away");
+  writes([root URLByAppendingPathComponent:@"made away.txt"], @"made");
+  if ([identifier isEqual:@"away"]) [[NSFileCoordinator new] coordinateWritingItemAtURL:[root URLByAppendingPathComponent:@"Docs/plan.txt"] options:NSFileCoordinatorWritingForDeleting error:NULL
+                                                                             byAccessor:^(NSURL *at) { [[NSFileManager defaultManager] removeItemAtURL:at error:NULL]; }];
+  CHECK(!wasAsked(@"modify note.txt contents"));
+}
+static void checkAway(void) {
+  start();
+  NSFileProviderManager *m = [NSFileProviderManager managerForDomain:[[NSFileProviderDomain alloc] initWithIdentifier:@"away" displayName:@"away"]];
+  SAME(DONE([m reconnectWithCompletionHandler:done]), nil);
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  SAME(textOf(@"note.txt"), @"edited away");
+  SAME(textOf(@"made away.txt"), @"made");
+  CHECK(wasAsked(@"delete plan"));
+  // Nobody has asked for this one since the launch.
+  __block NSURL *preserved = nil;
+  SAME(DONE([NSFileProviderManager removeDomain:[[NSFileProviderDomain alloc] initWithIdentifier:@"left" displayName:@"left"] mode:NSFileProviderDomainRemovalModePreserveDirtyUserData
+                              completionHandler:^(NSURL *at, NSError *e) { preserved = at, done(e); }]), nil);
+  SAME([NSString stringWithContentsOfURL:[preserved URLByAppendingPathComponent:@"note.txt"] encoding:NSUTF8StringEncoding error:NULL], @"edited away");
+  SAME([NSString stringWithContentsOfURL:[preserved URLByAppendingPathComponent:@"made away.txt"] encoding:NSUTF8StringEncoding error:NULL], @"made");
+  CHECK(preserved && ![[preserved URLByAppendingPathComponent:@"Docs/plan.txt"] checkResourceIsReachableAndReturnError:NULL]);  // the provider has it as it is
+}
 void checkKeep(void) {
+  away(@"away"), away(@"left");
   start();
   NSFileProviderDomain *d = [[NSFileProviderDomain alloc] initWithIdentifier:@"kept" displayName:@"Kept"];
   SAME(DONE([NSFileProviderManager addDomain:d completionHandler:done]), nil);
@@ -460,9 +551,11 @@ BOOL checkAgain(void) {  // NO: this is the first launch
   __block NSArray<NSFileProviderDomain *> *found = nil;
   [NSFileProviderManager getDomainsWithCompletionHandler:^(NSArray *all, NSError *e) { found = all; }];
   waits(^{ return (BOOL)(found != nil); });
-  if (![found.firstObject.identifier isEqual:@"kept"]) return NO;
+  NSUInteger at = [[found valueForKey:@"identifier"] indexOfObject:@"kept"];
+  if (!found || at == NSNotFound) return NO;
+  checkAway();
   start();
-  NSFileProviderManager *m = [NSFileProviderManager managerForDomain:found.firstObject];
+  NSFileProviderManager *m = [NSFileProviderManager managerForDomain:found[at]];
   NSURL *note = urlOf(m, @"note");
   SAME([NSString stringWithContentsOfURL:note encoding:NSUTF8StringEncoding error:NULL], @"written before");
   SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);

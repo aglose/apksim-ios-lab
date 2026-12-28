@@ -25,7 +25,8 @@
 
 @interface MLUpdateContext () {
 @public
-  MLModel * (^_make)(void);
+  NSData * (^_make)(void);
+  MLModel * (^_from)(NSData *);
   NSData *_now;
 }
 - (instancetype)initApx:(MLUpdateTask *)task event:(MLUpdateProgressEvent)event metrics:(NSDictionary *)metrics parameters:(NSDictionary *)parameters;
@@ -38,9 +39,18 @@
 }
 - (MLModel<MLWritable> *)model {  // made when it is asked for: writing it down after each step would take longer than the step
   @synchronized(self) {
-    if (!_model && _make) _model = (MLModel<MLWritable> *)_make();
+    if (!_model && _now) _model = (MLModel<MLWritable> *)_from(_now);
+    else if (!_model && _make) _model = (MLModel<MLWritable> *)_from(_make());
+    _now = nil;
     _make = nil;
     return _model;
+  }
+}
+// The app keeps the context while the task goes on: its model stays that of the moment.
+- (void)_apxKeep {
+  @synchronized(self) {
+    if (!_model && _make) _now = _make();
+    _make = nil;
   }
 }
 @end
@@ -132,14 +142,19 @@ static NSString *notTaken(MLModelDescription *d, NSDictionary<MLParameterKey *, 
   MLUpdateContext *c = [[MLUpdateContext alloc] initApx:self event:event metrics:metrics parameters:now];
   ApxMLLearner *learner = _learner;
   MLModelConfiguration *configuration = _model.configuration;
-  c->_make = ^MLModel * { return [[MLModel alloc] initApx:learner->result() files:nil configuration:configuration about:nil error:NULL]; };
+  c->_make = learner->result;
+  c->_from = ^MLModel *(NSData *d) { return [[MLModel alloc] initApx:d files:nil configuration:configuration about:nil error:NULL]; };
   return c;
 }
 - (void)_apxTell:(MLUpdateProgressEvent)event metrics:(NSDictionary *)metrics {
   if (!(_handlers->_events & event) || !_handlers->_progress) return;
-  MLUpdateContext *c = [self _apxContext:event metrics:metrics];
-  _handlers->_progress(c);
-  c->_make = nil;  // the model is that of the moment
+  __weak MLUpdateContext *kept;
+  @autoreleasepool {
+    MLUpdateContext *c = [self _apxContext:event metrics:metrics];
+    kept = c;
+    _handlers->_progress(c);
+  }
+  [kept _apxKeep];
 }
 - (BOOL)_apxGoesOn {
   @synchronized(self) { return _state == MLTaskStateRunning; }
@@ -190,6 +205,9 @@ static NSString *notTaken(MLModelDescription *d, NSDictionary<MLParameterKey *, 
     else if (_state == MLTaskStateCancelling) _error = ApxMLError(MLModelErrorUpdate, @"The update was cancelled");
     _state = _error ? MLTaskStateFailed : MLTaskStateCompleted;
   }
+  [self _apxEnd:metrics];
+}
+- (void)_apxEnd:(NSDictionary *)metrics {
   MLUpdateContext *c = [self _apxContext:MLUpdateProgressEventEpochEnd metrics:metrics];
   [c model];
   if (_handlers->_done) _handlers->_done(c);
@@ -210,7 +228,9 @@ static NSString *notTaken(MLModelDescription *d, NSDictionary<MLParameterKey *, 
 - (void)cancel {
   @synchronized(self) {
     if (_state == MLTaskStateRunning) _state = MLTaskStateCancelling;
-    else if (_state == MLTaskStateSuspended) _state = MLTaskStateFailed, _error = ApxMLError(MLModelErrorUpdate, @"The update was cancelled");
+    if (_state != MLTaskStateSuspended) return;
+    _state = MLTaskStateFailed, _error = ApxMLError(MLModelErrorUpdate, @"The update was cancelled");
   }
+  dispatch_async(_queue, ^{ [self _apxEnd:@{}]; });
 }
 @end

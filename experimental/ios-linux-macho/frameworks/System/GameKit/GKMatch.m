@@ -213,8 +213,9 @@ static GKMatch *gLast;                               // what `gamecenter match` 
 - (void)_apxLeave:(NSString *)key {
   GKPlayer *p = [self _apxPlayer:key];
   ApxGKWire *wire;
-  BOOL alone;
+  BOOL alone, waited;
   @synchronized(self) {
+    waited = [_expected containsObject:key];
     wire = _wires[key];
     [_wires removeObjectForKey:key];
     [_expected removeObject:key];
@@ -223,8 +224,8 @@ static GKMatch *gLast;                               // what `gamecenter match` 
   }
   [wire apxClose];  // or the other side would go on sending
   if (_over) return;
-  if (!p) {  // never came
-    if (alone) [self _apxTell:^(id<GKMatchDelegate> d) { if ([d respondsToSelector:@selector(match:didFailWithError:)]) [d match:self didFailWithError:ApxGKError(GKErrorConnectionTimeout)]; }];
+  if (!p) {  // never came, or has left before
+    if (waited && alone) [self _apxTell:^(id<GKMatchDelegate> d) { if ([d respondsToSelector:@selector(match:didFailWithError:)]) [d match:self didFailWithError:ApxGKError(GKErrorConnectionTimeout)]; }];
     return;
   }
   [self _apxTell:^(id<GKMatchDelegate> d) {

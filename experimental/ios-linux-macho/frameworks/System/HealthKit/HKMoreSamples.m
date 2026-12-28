@@ -90,8 +90,10 @@ typedef void (^Done)(BOOL, NSError *);
     error = [self _apxProblem];
     if (!error) {
       @try {  // what a sample refuses, a sample that is thrown away refuses now: when the series ends it would be too late
-        (void)[[HKHeartbeatSeriesSample alloc] _initApx:@[] start:_start device:nil metadata:metadata];
-        [_metadata addEntriesFromDictionary:metadata];
+        NSMutableDictionary *all = [_metadata mutableCopy];
+        [all addEntriesFromDictionary:metadata];
+        (void)[[HKHeartbeatSeriesSample alloc] _initApx:@[] start:_start device:nil metadata:all];
+        _metadata = all;
       } @catch (NSException *e) {
         error = invalid(e.reason);
       }
