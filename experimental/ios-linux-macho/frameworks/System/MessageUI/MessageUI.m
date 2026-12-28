@@ -25,6 +25,7 @@ NSString *const MFMessageComposeViewControllerAttachmentURL = @"MFMessageCompose
 - (void)setMessageBody:(NSString *)body isHTML:(BOOL)html {}
 - (void)addAttachmentData:(NSData *)attachment mimeType:(NSString *)type fileName:(NSString *)name {}
 - (void)setPreferredSendingEmailAddress:(NSString *)address {}
+- (void)insertCollaborationItemProvider:(NSItemProvider *)provider completionHandler:(void (^)(BOOL))completion { completion(NO); }
 @end
 @implementation MFMessageComposeViewController
 + (BOOL)canSendText { return NO; }
@@ -36,6 +37,10 @@ NSString *const MFMessageComposeViewControllerAttachmentURL = @"MFMessageCompose
   return nil;
 }
 - (instancetype)init { return [self initWithNibName:nil bundle:nil]; }
+- (NSArray<NSDictionary *> *)attachments { return nil; }
+- (void)disableUserAttachments {}
+- (BOOL)insertCollaborationItemProvider:(NSItemProvider *)provider { return NO; }
+- (void)setUPIVerificationCodeSendCompletion:(void (^)(BOOL))completion { completion(NO); }
 - (BOOL)addAttachmentURL:(NSURL *)url withAlternateFilename:(NSString *)name { return NO; }
 - (BOOL)addAttachmentData:(NSData *)data typeIdentifier:(NSString *)uti filename:(NSString *)name { return NO; }
 @end

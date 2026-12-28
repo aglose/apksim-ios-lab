@@ -418,6 +418,18 @@ The Objective-C checks need no Swift libraries.
   CheckHealthStore cover it.
 - **[Printing, LinkPresentation, QuickLookThumbnailing, MetricKit, HomeKit, CarPlay, TipKit](frameworks/UIKit/printing/README.md)**: printing makes
   a PDF in the app's container; there are no homes, cars or metrics, as on a device without them; tips keep to their rules.
+- **Other devices** are played by control commands (docs/internals/ios-protocol.md), and until one adds something there is nothing near. **CoreBluetooth** scans, connects,
+  reads, writes and subscribes to devices described in JSON (`bluetooth add`), and `bluetooth central` is the other side of a `CBPeripheralManager`; L2CAP channels, ANCS and
+  restoring after a launch are not there. **GameController** has pads (extended, micro, Xbox, DualShock, DualSense), a keyboard, mice and the virtual controller on the screen (`gamepad`), with handlers,
+  polling, snapshots, live input, motion, light and battery; no pad has haptics. **CoreNFC** reads and writes NDEF, MiFare, ISO 7816, ISO 15693 and FeliCa tags (`nfc tag`): a tag's memory and its
+  answers are what the JSON says, and nothing is encrypted or authenticated. **WatchConnectivity** has the phone's half (`watch pair`, `install`, `reach`). `apps/CheckRadios` covers these four and the next item.
+- **MultipeerConnectivity** connects apps in several runners with the same `--state`, or sessions of one app: finding, inviting, up to 8 peers that all know each other, data, streams, resources,
+  the two views of the framework and connections that an app arranges by itself. It goes over 127.0.0.1 and is not encrypted, whatever the session asks for, and peers get no certificate.
+- **CallKit and PushKit**: calls that an app reports or starts, with a banner while one rings, groups, holding, DTMF, the audio session's activation, and the directory's extensions (`call`, `push voip`). An app that
+  gets a VoIP push and reports no call is ended, as documented. **CoreTelephony** knows no carrier. `apps/CheckCalls` covers them.
+- **What this phone does not have**: ReplayKit records nothing, ExternalAccessory finds nothing, DeviceCheck, App Attest and AdServices are not supported, Social and MessageUI have no accounts, Safari has no reading list
+  and no content blockers. Each answers with its documented error, and what an app waits for ends. `SLComposeServiceViewController`, `SLRequest`, `LARight` with its store and `LADomainState` work.
+  Numbers of enumerations, texts of keys and error domains that the documentation does not give are in the order of the names or like them, in all of these.
 - **IOSurface** (`frameworks/System/IOSurface`), from Apple's public documentation: creating, planes, locking (which waits for Metal work that was committed, and refuses with
   `avoidSync`), seeds, values, use counts, looking one up by its number. Core Video's buffers have one when they are asked to, Metal's textures can lie over one, and one can be a layer's
   contents: 32BGRA is shown as it lies there, 32RGBA and 64RGBAHalf are converted, other formats are a gap. There is one process, so ports and archives are not there, and "purgeable" is only

@@ -15,6 +15,11 @@ typedef NS_ENUM(NSInteger, MFMailComposeErrorCode) {
   MFMailComposeErrorCodeSaveFailed,
   MFMailComposeErrorCodeSendFailed
 };
+typedef NS_ENUM(NSInteger, MFMailComposeControllerDeferredAction) {
+  MFMailComposeControllerDeferredActionAddMissingRecipients,
+  MFMailComposeControllerDeferredActionAdjustInsertionPoint,
+  MFMailComposeControllerDeferredActionNone,
+};
 @class MFMailComposeViewController, MFMessageComposeViewController;
 @protocol MFMailComposeViewControllerDelegate <NSObject>
 @optional
@@ -32,6 +37,8 @@ typedef NS_ENUM(NSInteger, MFMailComposeErrorCode) {
 - (void)setMessageBody:(NSString *)body isHTML:(BOOL)isHTML;
 - (void)addAttachmentData:(NSData *)attachment mimeType:(NSString *)mimeType fileName:(NSString *)filename;
 - (void)setPreferredSendingEmailAddress:(NSString *)emailAddress;
+- (void)insertCollaborationItemProvider:(NSItemProvider *)itemProvider
+                      completionHandler:(void (^)(BOOL inserted))completionHandler;
 @end
 typedef NS_ENUM(NSInteger, MessageComposeResult) {
   MessageComposeResultCancelled,
@@ -55,6 +62,10 @@ FOUNDATION_EXPORT NSString *const MFMessageComposeViewControllerAttachmentURL,
 @property (nonatomic, copy, nullable) NSArray<NSString *> *recipients;
 @property (nonatomic, copy, nullable) NSString *body;
 @property (nonatomic, copy, nullable) NSString *subject;
+@property (nonatomic, copy, readonly, nullable) NSArray<NSDictionary *> *attachments;
+- (void)disableUserAttachments;
+- (BOOL)insertCollaborationItemProvider:(NSItemProvider *)itemProvider;
+- (void)setUPIVerificationCodeSendCompletion:(void (^)(BOOL didSend))completion;
 - (BOOL)addAttachmentURL:(NSURL *)attachmentURL withAlternateFilename:(nullable NSString *)alternateFilename;
 - (BOOL)addAttachmentData:(NSData *)attachmentData typeIdentifier:(NSString *)uti filename:(NSString *)filename;
 @end

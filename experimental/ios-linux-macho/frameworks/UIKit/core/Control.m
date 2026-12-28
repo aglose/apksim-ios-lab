@@ -412,6 +412,22 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     return setParameter("biometrics", rest(raw, 1));
   }
   if (IS("network")) return cmdNetwork(argc, argv);
+  if (IS("nfc")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("CoreNFC", "_ApxNFCCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no CoreNFC");
+  }
+  if (IS("gamepad")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("GameController", "_ApxGamepadCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no GameController");
+  }
+  if (IS("bluetooth") || IS("ble")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("CoreBluetooth", "_ApxBluetoothCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no CoreBluetooth");
+  }
+  if (IS("watch")) return ApxWatchCommand(argc, argv, argc > 2 ? rest(raw, 2) : "");
+  if (IS("call")) return ApxCallCommand(argc, argv);
+  if (IS("push"))
+    return argc >= 2 && !strcasecmp(argv[1], "voip") ? ApxVoIPPush(rest(raw, 2)) : errorOf(@"push voip JSON");
   if (IS("intent") || IS("control")) {  // in overlays/AppIntents and overlays/WidgetKit, which only apps that use them load
     char *(*run)(const char *) = (char *(*)(const char *))dlsym(RTLD_DEFAULT, IS("intent") ? "apx_command_intent" : "apx_command_control");
     return run ? run(rest(raw, 1)) : errorOf(IS("intent") ? @"the app has no App Intents" : @"the app has no WidgetKit");

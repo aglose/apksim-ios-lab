@@ -24,7 +24,7 @@ void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void));
 
 // ---- Permissions ----
 // Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,
-// speech, local-network, health, home; photos-add and calendar-add for the right to add only. One with several questions calls them
+// speech, local-network, health, home, bluetooth; photos-add and calendar-add for the right to add only. One with several questions calls them
 // "health/read/TYPE" and so on, and an answer for "health" is one for all of them. The answer: 0 not asked yet, -1 no, 1 yes, others as
 // the service defines them. The last of --permissions, a `permission` command and the user's choice in an alert counts.
 enum { ApxPermissionThisTime = 3 };  // yes, and the next launch asks again
@@ -58,6 +58,9 @@ void ApxDismiss(UIViewController *vc);
 char *ApxHealthCommand(const char *arguments);  // the reply of the control command `health` (HealthKit/HKStore.m)
 char *ApxBackgroundCommand(int argc, char **argv);  // of `background`, or NULL (BackgroundTasks/BackgroundTasks.m)
 char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
+char *ApxCallCommand(int argc, char **argv);     // of `call` (CallKit/CXProvider.m)
+char *ApxWatchCommand(int argc, char **argv, const char *raw);  // of `watch` (WatchConnectivity/WatchConnectivity.m)
+char *ApxVoIPPush(const char *json);             // of `push voip` (PushKit/PushKit.m)
 void ApxHealthBegin(void);  // does what --health says, once; before anything that the option could change is looked at
 
 // Calls `changed` on the main thread when a launch parameter gets another value through a control command.

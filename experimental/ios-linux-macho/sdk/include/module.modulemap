@@ -211,3 +211,15 @@ module PDFKit [system] { umbrella header "PDFKit/PDFKit.h" export * module * { e
 module PencilKit [system] { umbrella header "PencilKit/PencilKit.h" export * module * { export * } }
 module OpenGLES [system] { umbrella header "OpenGLES/OpenGLES.h" export * explicit module ES2 { header "OpenGLES/ES2/gl.h" header "OpenGLES/ES2/glext.h" export * } explicit module ES3 { header "OpenGLES/ES3/gl.h" header "OpenGLES/ES3/glext.h" export * } }
 module GLKit [system] { umbrella header "GLKit/GLKit.h" export * module * { export * } }
+module CallKit [system] { umbrella header "CallKit/CallKit.h" export * module * { export * } }
+module PushKit [system] { umbrella header "PushKit/PushKit.h" export * module * { export * } }
+module CoreBluetooth [system] { umbrella header "CoreBluetooth/CoreBluetooth.h" export * module * { export * } }
+module WatchConnectivity [system] { umbrella header "WatchConnectivity/WatchConnectivity.h" export * module * { export * } }
+module ReplayKit [system] { umbrella header "ReplayKit/ReplayKit.h" export * module * { export * } }
+module MultipeerConnectivity [system] { umbrella header "MultipeerConnectivity/MultipeerConnectivity.h" export * module * { export * } }
+module ExternalAccessory [system] { umbrella header "ExternalAccessory/ExternalAccessory.h" export * module * { export * } }
+module DeviceCheck [system] { umbrella header "DeviceCheck/DeviceCheck.h" export * module * { export * } }
+module AdServices [system] { umbrella header "AdServices/AdServices.h" export * module * { export * } }
+module Social [system] { umbrella header "Social/Social.h" export * module * { export * } }
+module CoreNFC [system] { umbrella header "CoreNFC/CoreNFC.h" export * module * { export * } }
+module GameController [system] { umbrella header "GameController/GameController.h" export * module * { export * } }

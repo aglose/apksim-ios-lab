@@ -149,7 +149,7 @@ runtime. Each backend supports a different set of commands.
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
   `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`,
   `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
-  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`. A runner answers
+  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps` and what plays other devices: `bluetooth`, `gamepad`, `watch`, `nfc` and `call`. A runner answers
   `unknown command: X` to what it does not have, and `error: ...` to what it cannot do: `rotate landscape` and
   `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again). On `coresim` taps miss in
   an app without a launch screen (no `UILaunchScreen`, `UILaunchStoryboardName` or `UILaunchImages` in its `Info.plist`), which iOS may show scaled up from 320x480: a
