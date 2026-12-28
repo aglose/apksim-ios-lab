@@ -455,7 +455,7 @@ The Objective-C checks need no Swift libraries.
   in a form of ours; Apple's own archives of them are refused. `apps/CheckModels` covers both.
 - **Siri's phrases, previews, file providers, cards**: `INUIAddVoiceShortcutViewController` and its button keep an app's phrases, which nobody listens for. `QLPreviewController` asks the preview extensions
   in the app's own package for the types that they name (a view, a drawing, data or a file). `NSFileProviderManager` keeps domains, but nothing runs a provider. Wallet can add no card and has no identity documents. What a
-  password manager's extension is made of is there, with no keyboard that would start it. `apps/CheckServices` covers these, and Health's samples of several values.
+  password manager's extension is made of is there, with no keyboard that would start it. `apps/CheckServices` covers these, and Health's samples of several values, records, medication, files and effort scores.
 - **What this phone does not have**: ReplayKit records nothing, ExternalAccessory finds nothing, DeviceCheck, App Attest and AdServices are not supported, Social and MessageUI have no accounts, Safari has no reading list
   and no content blockers. Each answers with its documented error, and what an app waits for ends. `SLComposeServiceViewController`, `SLRequest`, `LARight` with its store and `LADomainState` work.
   Numbers of enumerations, texts of keys and error domains that the documentation does not give are in the order of the names or like them, in all of these.

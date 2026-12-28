@@ -18,23 +18,6 @@ static NSArray *numbersIn(NSDictionary *p, NSString *key) {
     if (![one isKindOfClass:[NSNumber class]]) return @[];
   return all;
 }
-// Values that a coder and the store get as a property list. Nothing changes them, so a copy is the same object.
-#define VALUE                                                                                                          \
-  +(BOOL)supportsSecureCoding { return YES; }                                                                          \
-  -(id)copyWithZone:(NSZone *)zone { return self; }                                                                    \
-  -(void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:[self _apxPlist] forKey:@"plist"]; }                   \
-  -(instancetype)initWithCoder:(NSCoder *)coder {                                                                      \
-    NSSet *plain = [NSSet setWithArray:@[ [NSDictionary class], [NSArray class], [NSString class], [NSNumber class] ]]; \
-    NSDictionary *p = [coder decodeObjectOfClasses:plain forKey:@"plist"];                                             \
-    @try {  /* an archive can hold a text where a number belongs */                                                    \
-      return [p isKindOfClass:[NSDictionary class]] ? (id)[[self class] _apxFromPlist:p] : nil;                        \
-    } @catch (NSException *e) {                                                                                        \
-      return nil;                                                                                                      \
-    }                                                                                                                  \
-  }                                                                                                                    \
-  -(BOOL)isEqual:(id)o { return self == o || ([o isMemberOfClass:[self class]] && [[o _apxPlist] isEqual:[self _apxPlist]]); } \
-  -(NSUInteger)hash { return [self _apxPlist].count; }
-
 // ---- Heartbeats ----
 @interface HKHeartbeatSeriesSample ()
 - (NSArray<NSArray<NSNumber *> *> *)_apxBeats;  // the time since the start, and whether a gap came before it
@@ -343,7 +326,7 @@ static void checkNumbers(NSArray<NSNumber *> *numbers, NSInteger low, NSInteger 
 @interface HKAudiogramSensitivityPointClampingRange () <ApxHKPlist>
 @end
 @implementation HKAudiogramSensitivityPointClampingRange
-VALUE
+APX_HK_VALUE
 + (instancetype)clampingRangeWithLowerBound:(NSNumber *)lower upperBound:(NSNumber *)upper error:(NSError **)error {
   if (!lower && !upper) FAIL(@"A clamping range needs a bound");
   if (lower && upper && lower.doubleValue >= upper.doubleValue) FAIL(@"The lower bound must be below the upper bound");
@@ -363,7 +346,7 @@ VALUE
 @interface HKAudiogramSensitivityTest () <ApxHKPlist>
 @end
 @implementation HKAudiogramSensitivityTest
-VALUE
+APX_HK_VALUE
 - (instancetype)initWithSensitivity:(HKQuantity *)sensitivity type:(HKAudiogramConductionType)type masked:(BOOL)masked
                                side:(HKAudiogramSensitivityTestSide)side
                       clampingRange:(HKAudiogramSensitivityPointClampingRange *)range error:(NSError **)error {
@@ -389,7 +372,7 @@ VALUE
 @interface HKAudiogramSensitivityPoint () <ApxHKPlist>
 @end
 @implementation HKAudiogramSensitivityPoint
-VALUE
+APX_HK_VALUE
 + (instancetype)sensitivityPointWithFrequency:(HKQuantity *)frequency leftEarSensitivity:(HKQuantity *)left rightEarSensitivity:(HKQuantity *)right
                                         error:(NSError **)error {
   NSMutableArray *tests = [NSMutableArray array];
@@ -466,7 +449,7 @@ VALUE
 @interface HKVisionPrism () <ApxHKPlist>
 @end
 @implementation HKVisionPrism
-VALUE
+APX_HK_VALUE
 // The angle is the usual one of prescriptions: counterclockwise from the right as who faces the patient sees it, 90 for a base that is up. The nose is
 // on that right for the right eye and on the left for the left one. UNDOCUMENTED.
 - (instancetype)initWithAmount:(HKQuantity *)amount angle:(HKQuantity *)angle eye:(HKVisionEye)eye {
@@ -524,7 +507,7 @@ static NSDictionary<NSString *, HKUnit *> *lensUnits(void) {
 }
 #define PART(name) - (HKQuantity *)name { return _apxValues[@#name]; }
 @implementation HKLensSpecification
-VALUE
+APX_HK_VALUE
 PART(sphere) PART(cylinder) PART(axis) PART(addPower)
 - (instancetype)_initApx:(NSDictionary<NSString *, id> *)values {
   if (!(self = [super init])) return nil;

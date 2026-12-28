@@ -204,5 +204,20 @@ S(HKMetadataKeyMaximumLightIntensity, "HKMetadataKeyMaximumLightIntensity")
 S(HKDataTypeIdentifierUserAnnotatedMedicationConcept, "HKDataTypeIdentifierUserAnnotatedMedicationConcept")
 S(HKMedicationDoseEventTypeIdentifierMedicationDoseEvent, "HKMedicationDoseEventTypeIdentifierMedicationDoseEvent")
 S(HKUserPreferencesDidChangeNotification, "HKUserPreferencesDidChangeNotification")
-#undef S
 const NSOperatingSystemVersion HKSourceRevisionAnyOperatingSystem = {-1, -1, -1};
+
+// Clinical records and medication. The resource types are named by the FHIR standard. UNDOCUMENTED: the strings of the others.
+#define F(name) HKFHIRResourceType const HKFHIRResourceType##name = @#name;
+F(AllergyIntolerance) F(Condition) F(DiagnosticReport) F(DocumentReference) F(Immunization) F(MedicationOrder) F(MedicationDispense) F(MedicationStatement)
+F(MedicationRequest) F(Observation) F(Procedure) F(Coverage)
+#define M(name, string) HKMedicationGeneralForm const HKMedicationGeneralForm##name = @string;
+M(Capsule, "capsule") M(Cream, "cream") M(Device, "device") M(Drops, "drops") M(Foam, "foam") M(Gel, "gel") M(Inhaler, "inhaler") M(Injection, "injection") M(Liquid, "liquid") M(Lotion, "lotion")
+M(Ointment, "ointment") M(Patch, "patch") M(Powder, "powder") M(Spray, "spray") M(Suppository, "suppository") M(Tablet, "tablet") M(Topical, "topical") M(Unknown, "unknown")
+S(HKFHIRReleaseDSTU2, "DSTU2") S(HKFHIRReleaseR4, "R4") S(HKFHIRReleaseUnknown, "Unknown") S(HKHealthConceptDomainMedication, "HKHealthConceptDomainMedication")
+S(HKVerifiableClinicalRecordSourceTypeSMARTHealthCard, "SMARTHealthCard") S(HKVerifiableClinicalRecordSourceTypeEUDigitalCOVIDCertificate, "EUDigitalCOVIDCertificate")
+S(HKVerifiableClinicalRecordCredentialTypeCOVID19, "COVID19") S(HKVerifiableClinicalRecordCredentialTypeImmunization, "Immunization")
+S(HKVerifiableClinicalRecordCredentialTypeLaboratory, "Laboratory") S(HKVerifiableClinicalRecordCredentialTypeRecovery, "Recovery")
+S(HKPredicateKeyPathClinicalRecordFHIRResourceType, "FHIRResource.resourceType") S(HKPredicateKeyPathClinicalRecordFHIRResourceIdentifier, "FHIRResource.identifier")
+S(HKPredicateKeyPathStatus, "logStatus") S(HKPredicateKeyPathScheduledDate, "scheduledDate") S(HKPredicateKeyPathMedicationConceptIdentifier, "medicationConceptIdentifier")
+S(HKPredicateKeyPathWorkoutEffortRelationship, "_apxEffortWorkout")
+#undef S

@@ -16,6 +16,8 @@
 	<string>1</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>To read what the check wrote</string>
+	<key>NSHealthClinicalHealthRecordsShareUsageDescription</key>
+	<string>To read the records that the check asked for</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>To write what the check reads</string>
 	<key>UTImportedTypeDeclarations</key>

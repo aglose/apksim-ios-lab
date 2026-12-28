@@ -1,6 +1,7 @@
 #import "Check.h"
 #import <HealthKit/HealthKit.h>
 #import <HealthKitUI/HealthKitUI.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static HKHealthStore *store;
 static NSArray *samplesOf(HKSampleType *type) {
@@ -157,6 +158,204 @@ static void eyes(void) {
   NSData *data = [NSKeyedArchiver archivedDataWithRootObject:right requiringSecureCoding:YES error:NULL];
   SAME([NSKeyedUnarchiver unarchivedObjectOfClass:[HKGlassesLensSpecification class] fromData:data error:NULL], right);
 }
+static void records(void) {
+  HKClinicalType *shots = [HKObjectType clinicalTypeForIdentifier:HKClinicalTypeIdentifierImmunizationRecord];
+  CHECK(!store.supportsHealthRecords);
+  CHECK(raises(^{ [store requestAuthorizationToShareTypes:[NSSet setWithObject:shots] readTypes:nil completion:^(BOOL ok, NSError *e) {}]; }));  // they are only read
+  __block BOOL asked = NO;
+  [store requestAuthorizationToShareTypes:nil readTypes:[NSSet setWithObject:shots] completion:^(BOOL ok, NSError *e) { asked = ok; }];
+  CHECK(waits(^{ return asked; }));
+  PLEASE(@"health record {\"resourceType\": \"Immunization\", \"id\": \"shot-1\", \"vaccineCode\": {\"coding\": [{\"display\": \"Flu,  seasonal\"}]}}");
+  PLEASE(@"health record dstu2 {\"resourceType\": \"Observation\", \"id\": \"o1\", \"code\": {\"text\": \"Pulse\"}, \"category\": {\"coding\": [{\"code\": \"vital-signs\"}]}}");
+  CHECK(waits(^{ return (BOOL)([samplesOf([HKObjectType clinicalTypeForIdentifier:HKClinicalTypeIdentifierVitalSignRecord]) count] == 1); }));
+  HKClinicalRecord *shot = [samplesOf(shots) firstObject];
+  NEED([shot isKindOfClass:[HKClinicalRecord class]]);
+  SAME(shot.displayName, @"Flu,  seasonal");
+  SAME(shot.clinicalType, shots);
+  SAME(shot.FHIRResource.resourceType, HKFHIRResourceTypeImmunization);
+  SAME(shot.FHIRResource.identifier, @"shot-1");
+  SAME(shot.FHIRResource.FHIRVersion.FHIRRelease, HKFHIRReleaseR4);
+  SAME([NSJSONSerialization JSONObjectWithData:shot.FHIRResource.data options:0 error:NULL][@"id"], @"shot-1");
+  HKClinicalRecord *pulse = [samplesOf([HKObjectType clinicalTypeForIdentifier:HKClinicalTypeIdentifierVitalSignRecord]) firstObject];
+  SAME(pulse.FHIRResource.FHIRVersion, [HKFHIRVersion primaryDSTU2Version]);
+  CHECK(store.supportsHealthRecords);
+  CHECK([[HKQuery predicateForClinicalRecordsWithFHIRResourceType:HKFHIRResourceTypeImmunization] evaluateWithObject:shot]);
+  CHECK(![[HKQuery predicateForClinicalRecordsWithFHIRResourceType:HKFHIRResourceTypeImmunization] evaluateWithObject:pulse]);
+  CHECK([[HKQuery predicateForClinicalRecordsFromSource:shot.sourceRevision.source FHIRResourceType:HKFHIRResourceTypeImmunization identifier:@"shot-1"] evaluateWithObject:shot]);
+  CHECK([[NSPredicate predicateWithFormat:@"%K == %@", HKPredicateKeyPathClinicalRecordFHIRResourceIdentifier, @"shot-1"] evaluateWithObject:shot]);
+  NSData *data = [NSKeyedArchiver archivedDataWithRootObject:shot requiringSecureCoding:YES error:NULL];
+  SAME([[NSKeyedUnarchiver unarchivedObjectOfClass:[HKClinicalRecord class] fromData:data error:NULL] FHIRResource], shot.FHIRResource);
+  NSError *error;
+  SAME([HKFHIRVersion versionFromVersionString:@"4.0" error:&error], nil);
+  CHECK(error.code == HKErrorInvalidArgument);
+  SAME([HKFHIRVersion versionFromVersionString:@"4.0.1" error:NULL], [HKFHIRVersion primaryR4Version]);
+  __block NSInteger code = 0;
+  [store executeQuery:[[HKVerifiableClinicalRecordQuery alloc] initWithRecordTypes:@[ HKVerifiableClinicalRecordCredentialTypeCOVID19 ] predicate:nil
+                                                                     resultsHandler:^(HKVerifiableClinicalRecordQuery *q, NSArray *found, NSError *e) { code = e.code; }]];
+  CHECK(waits(^{ return (BOOL)(code != 0); }) && code == HKErrorAuthorizationDenied);
+}
+static NSArray<HKUserAnnotatedMedication *> *medications(NSPredicate *p, NSUInteger limit) {
+  NSMutableArray *all = [NSMutableArray array];
+  __block BOOL over = NO;
+  [store executeQuery:[[HKUserAnnotatedMedicationQuery alloc] initWithPredicate:p limit:limit resultsHandler:^(HKUserAnnotatedMedicationQuery *q, HKUserAnnotatedMedication *m, BOOL done, NSError *e) {
+    if (m) [all addObject:m];
+    if (done) over = YES;
+  }]];
+  CHECK(waits(^{ return over; }));
+  return all;
+}
+static int asksFor(HKObjectType *type, NSPredicate *p, NSString *tap, NSString *then) {  // 1, or minus the code of the error
+  __block int answer = 0;
+  [store requestPerObjectReadAuthorizationForType:type predicate:p completion:^(BOOL ok, NSError *e) { answer = ok ? 1 : -(int)e.code; }];
+  if (tap) PLEASE(@"tap-text %@", tap);
+  if (then) PLEASE(@"tap-text %@", then);
+  waits(^{ return (BOOL)(answer != 0); });
+  return answer;
+}
+static void medication(void) {
+  HKObjectType *type = [HKObjectType userAnnotatedMedicationType];
+  CHECK(type.requiresPerObjectAuthorization);
+  PLEASE(@"permission reset health");
+  PLEASE(@"health medication Ibuprofen 200 mg form=tablet nickname=Ibu code=urn:codes|5640 schedule=1");
+  PLEASE(@"health medication Fern Cream form=cream archived=1");
+  PLEASE(@"health dose Ibu status=taken amount=2 scheduled=2024-05-01T08:00:00Z planned=1");
+  PLEASE(@"health dose Fern Cream status=skipped");
+  CHECK(waits(^{ return (BOOL)(asksFor([HKObjectType stateOfMindType], nil, nil, nil) == -HKErrorInvalidArgument); }));
+  __block NSInteger code = 0;
+  [store requestAuthorizationToShareTypes:nil readTypes:[NSSet setWithObject:type] completion:^(BOOL ok, NSError *e) { code = e.code; }];
+  CHECK(waits(^{ return (BOOL)(code != 0); }) && code == HKErrorInvalidArgument);  // one by one, or not at all
+  CHECK(asksFor(type, nil, @"Don’t Allow", nil) == -HKErrorUserCanceled);
+  CHECK(medications(nil, 0).count == 0);
+  CHECK(asksFor(type, [HKQuery predicateForUserAnnotatedMedicationsWithHasSchedule:YES], @"Turn On All", @"Allow") == 1);
+  NSArray<HKUserAnnotatedMedication *> *some = medications(nil, 0);
+  NEED(some.count == 1);  // the cream was not in the question
+  HKUserAnnotatedMedication *ibu = some[0];
+  SAME(ibu.nickname, @"Ibu");
+  CHECK(ibu.hasSchedule && !ibu.isArchived);
+  SAME(ibu.medication.displayText, @"Ibuprofen 200 mg");
+  SAME(ibu.medication.generalForm, HKMedicationGeneralFormTablet);
+  SAME(ibu.medication.identifier.domain, HKHealthConceptDomainMedication);
+  SAME(ibu.medication.relatedCodings, [NSSet setWithObject:[[HKClinicalCoding alloc] initWithSystem:@"urn:codes" version:nil code:@"5640"]]);
+  NSArray<HKMedicationDoseEvent *> *doses = samplesOf([HKObjectType medicationDoseEventType]);
+  NEED(doses.count == 1);  // its own
+  HKMedicationDoseEvent *dose = doses[0];
+  SAME(dose.medicationConceptIdentifier, ibu.medication.identifier);
+  CHECK(dose.logStatus == HKMedicationDoseEventLogStatusTaken && dose.scheduleType == HKMedicationDoseEventScheduleTypeSchedule);
+  SAME(dose.doseQuantity, @2);
+  SAME(dose.scheduledDoseQuantity, @1);
+  SAME(dose.unit, [HKUnit countUnit]);
+  NSDate *morning = [NSDate dateWithTimeIntervalSince1970:1714550400];
+  SAME(dose.scheduledDate, morning);
+  CHECK([[HKQuery predicateForMedicationDoseEventWithStatus:HKMedicationDoseEventLogStatusTaken] evaluateWithObject:dose]);
+  CHECK(![[HKQuery predicateForMedicationDoseEventWithStatuses:[NSSet setWithObject:@(HKMedicationDoseEventLogStatusSkipped)]] evaluateWithObject:dose]);
+  CHECK([[HKQuery predicateForMedicationDoseEventWithScheduledDate:morning] evaluateWithObject:dose]);
+  CHECK(![[HKQuery predicateForMedicationDoseEventWithScheduledStartDate:nil endDate:morning] evaluateWithObject:dose]);
+  CHECK([[HKQuery predicateForMedicationDoseEventWithMedicationConceptIdentifier:ibu.medication.identifier] evaluateWithObject:dose]);
+  PLEASE(@"permission grant health");
+  CHECK(waits(^{ return (BOOL)(medications(nil, 0).count == 2); }));
+  CHECK(medications(nil, 1).count == 1);
+  SAME([medications([HKQuery predicateForUserAnnotatedMedicationsWithIsArchived:YES], 0) valueForKeyPath:@"medication.displayText"], @[ @"Fern Cream" ]);
+}
+static void attachments(void) {
+  HKAttachmentStore *files = [[HKAttachmentStore alloc] initWithHealthStore:store];
+  HKGlassesPrescription *own = [samplesOf([HKObjectType visionPrescriptionType]) firstObject];
+  NEED(own);
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"scan.pdf"]];
+  NSMutableData *pages = [NSMutableData dataWithLength:150000];
+  memset(pages.mutableBytes, 'x', pages.length);
+  [pages writeToURL:url atomically:YES];
+  __block HKAttachment *made;
+  __block NSError *error;
+  void (^add)(HKObject *, UTType *, NSDictionary *) = ^(HKObject *to, UTType *type, NSDictionary *metadata) {
+    __block BOOL over = NO;
+    [files addAttachmentToObject:to name:@"Scan" contentType:type URL:url metadata:metadata completion:^(HKAttachment *a, NSError *e) { made = a, error = e, over = YES; }];
+    CHECK(waits(^{ return over; }));
+  };
+  add(own, UTTypeGIF, nil);
+  CHECK(!made && error.code == HKErrorInvalidArgument);
+  add([samplesOf([HKObjectType stateOfMindType]) firstObject], UTTypePDF, nil);
+  CHECK(!made && error.code == HKErrorInvalidArgument);
+  add(own, UTTypePDF, @{@"page" : NSNull.null});
+  CHECK(!made && error.code == HKErrorInvalidArgument);
+  add(own, UTTypePDF, @{@"page" : @1});
+  NEED(made);
+  CHECK(made.size == 150000);
+  SAME(made.contentType, UTTypePDF);
+  SAME(made.metadata, @{@"page" : @1});
+  __block NSArray<HKAttachment *> *all;
+  void (^list)(void) = ^{
+    all = nil;
+    [files getAttachmentsForObject:own completion:^(NSArray<HKAttachment *> *found, NSError *e) { all = found ?: @[]; }];
+    CHECK(waits(^{ return (BOOL)(all != nil); }));
+  };
+  list();
+  SAME(all, @[ made ]);
+  __block NSData *read;
+  NSProgress *progress = [files getDataForAttachment:made completion:^(NSData *d, NSError *e) { read = d; }];
+  CHECK(waits(^{ return (BOOL)(read != nil); }));
+  SAME(read, pages);
+  CHECK(progress.fractionCompleted == 1);
+  NSMutableData *joined = [NSMutableData data];
+  __block int pieces = 0;
+  __block BOOL over = NO;
+  [files streamDataForAttachment:made dataHandler:^(NSData *d, NSError *e, BOOL done) {
+    [joined appendData:d], pieces++;
+    if (done) over = YES;
+  }];
+  CHECK(waits(^{ return over; }) && pieces > 1);
+  SAME(joined, pages);
+  __block int removed = 0;
+  [files removeAttachment:made fromObject:own completion:^(BOOL ok, NSError *e) { removed = ok ? 1 : -1; }];
+  CHECK(waits(^{ return (BOOL)(removed != 0); }) && removed == 1);
+  list();
+  CHECK(all.count == 0);
+  __block NSInteger code = 0;
+  [files getDataForAttachment:made completion:^(NSData *d, NSError *e) { code = e.code; }];
+  CHECK(waits(^{ return (BOOL)(code != 0); }));
+}
+static void efforts(void) {
+  HKQuantityType *score = [HKObjectType quantityTypeForIdentifier:HKQuantityTypeIdentifierWorkoutEffortScore], *guess = [HKObjectType quantityTypeForIdentifier:HKQuantityTypeIdentifierEstimatedWorkoutEffortScore];
+  HKUnit *points = [HKUnit unitFromString:@"appleEffortScore"];
+  NSDate *now = [NSDate date], *before = [now dateByAddingTimeInterval:-600];
+  HKWorkout *run = [HKWorkout workoutWithActivityType:HKWorkoutActivityTypeRunning startDate:before endDate:now];
+  HKQuantitySample *hard = [HKQuantitySample quantitySampleWithType:score quantity:Q(points, 7) startDate:before endDate:now];
+  HKQuantitySample *guessed = [HKQuantitySample quantitySampleWithType:guess quantity:Q(points, 5) startDate:before endDate:now];
+  CHECK(saves(run) && saves(guessed));
+  int (^relate)(HKSample *, BOOL) = ^(HKSample *s, BOOL on) {
+    __block int done = 0;
+    void (^end)(BOOL, NSError *) = ^(BOOL ok, NSError *e) { done = ok ? 1 : -(int)e.code; };
+    if (on) [store relateWorkoutEffortSample:s withWorkout:run activity:nil completion:end];
+    else [store unrelateWorkoutEffortSample:s fromWorkout:run activity:nil completion:end];
+    waits(^{ return (BOOL)(done != 0); });
+    return done;
+  };
+  __block HKQueryAnchor *anchor;
+  NSArray<HKWorkoutEffortRelationship *> * (^ask)(HKQueryAnchor *, HKWorkoutEffortRelationshipQueryOptions) = ^(HKQueryAnchor *from, HKWorkoutEffortRelationshipQueryOptions options) {
+    __block NSArray<HKWorkoutEffortRelationship *> *found;
+    [store executeQuery:[[HKWorkoutEffortRelationshipQuery alloc] initWithPredicate:nil anchor:from options:options
+        resultsHandler:^(HKWorkoutEffortRelationshipQuery *q, NSArray<HKWorkoutEffortRelationship *> *all, HKQueryAnchor *a, NSError *e) { anchor = a, found = all ?: @[]; }]];
+    waits(^{ return (BOOL)(found != nil); });
+    return found;
+  };
+  CHECK(relate([samplesOf([HKObjectType stateOfMindType]) firstObject], YES) == -HKErrorInvalidArgument);
+  CHECK(relate(guessed, YES) == 1 && relate(hard, YES) == 1);
+  NSArray<HKWorkoutEffortRelationship *> *all = ask(nil, HKWorkoutEffortRelationshipQueryOptionsDefault);
+  NEED(all.count == 1);
+  SAME(all[0].workout.UUID, run.UUID);
+  SAME(all[0].activity, nil);
+  CHECK(all[0].samples.count == 2);
+  HKQueryAnchor *first = anchor;
+  SAME([ask(nil, HKWorkoutEffortRelationshipQueryOptionsMostRelevant).firstObject.samples valueForKey:@"UUID"], @[ hard.UUID ]);  // what a person said before what was guessed
+  CHECK(ask(first, 0).count == 0);
+  __block NSArray *of;
+  [store executeQuery:[[HKSampleQuery alloc] initWithSampleType:score predicate:[HKQuery predicateForWorkoutEffortSamplesRelatedToWorkout:run activity:nil] limit:0 sortDescriptors:nil
+                                                 resultsHandler:^(HKSampleQuery *q, NSArray *results, NSError *e) { of = results ?: @[]; }]];
+  CHECK(waits(^{ return (BOOL)(of != nil); }));
+  SAME([of valueForKey:@"UUID"], @[ hard.UUID ]);
+  CHECK(relate(hard, NO) == 1);
+  CHECK(relate(hard, NO) == -HKErrorInvalidArgument);
+  SAME([ask(first, 0).firstObject.samples valueForKey:@"UUID"], @[ guessed.UUID ]);
+}
 static BOOL colored(UIView *view, CGPoint at, int channel) {  // whether that one is much brighter than half
   uint8_t p[4] = {0};
   CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
@@ -194,7 +393,9 @@ void checkHealth(void) {
   __block BOOL asked = NO;
   NSSet *types = [NSSet setWithArray:@[ [HKSeriesType heartbeatSeriesType], [HKObjectType stateOfMindType], [HKObjectType audiogramSampleType],
                                         [HKObjectType scoredAssessmentTypeForIdentifier:HKScoredAssessmentTypeIdentifierGAD7],
-                                        [HKObjectType scoredAssessmentTypeForIdentifier:HKScoredAssessmentTypeIdentifierPHQ9] ]];
+                                        [HKObjectType scoredAssessmentTypeForIdentifier:HKScoredAssessmentTypeIdentifierPHQ9], [HKObjectType workoutType],
+                                        [HKObjectType quantityTypeForIdentifier:HKQuantityTypeIdentifierWorkoutEffortScore],
+                                        [HKObjectType quantityTypeForIdentifier:HKQuantityTypeIdentifierEstimatedWorkoutEffortScore] ]];
   [store requestAuthorizationToShareTypes:types readTypes:[types setByAddingObject:[HKObjectType electrocardiogramType]] completion:^(BOOL ok, NSError *e) { asked = YES; }];
   NEED(waits(^{ return asked; }));
   heartbeats();
@@ -202,5 +403,9 @@ void checkHealth(void) {
   moods();
   hearing();
   eyes();
+  records();
+  attachments();
+  efforts();
+  medication();
   rings();
 }
