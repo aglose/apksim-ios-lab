@@ -1,7 +1,7 @@
 // 3D scenes: a tree of nodes with geometry, lights and cameras that SCNView draws. Drawn by apksim's own software renderer; the physics are its own too.
 // The values of enumerations that the documentation does not give are apksim's own, in the order of the names (UNDOCUMENTED).
 // Not here: SCNLayer and OpenGL (not iOS), Model I/O, the conversions from and to GLKit's math types (GLKit has none here).
-// Accepted, but without effect: shader modifiers, SCNProgram, SCNTechnique, displacement, ambient occlusion, depth of field, motion blur; .scn and .usdz are not read.
+// Accepted, but without effect: GLSL functions of SCNProgram and SCNTechnique, displacement, ambient occlusion, depth of field, motion blur; .scn and .usdz are not read.
 #ifndef APX_SCENEKIT_H
 #define APX_SCENEKIT_H
 #import <AVFoundation/AVFoundation.h>
@@ -358,6 +358,9 @@ typedef void (^SCNSceneSourceStatusHandler)(float totalProgress, SCNSceneSourceS
 @property(nonatomic, weak, nullable) id<SCNSceneRendererDelegate> delegate;
 @property(nonatomic, readonly, nullable) id<MTLRenderCommandEncoder> currentRenderCommandEncoder;
 @property(nonatomic, readonly, nullable) id<MTLDevice> device;
+@property(nonatomic, readonly) MTLPixelFormat colorPixelFormat;
+@property(nonatomic, readonly) MTLPixelFormat depthPixelFormat;
+@property(nonatomic, readonly) MTLPixelFormat stencilPixelFormat;
 @property(nonatomic, readonly, nullable) id<MTLCommandQueue> commandQueue;
 @property(nonatomic, readonly, nullable) void *context;
 @property(nonatomic, retain, nullable) SKScene *overlaySKScene;

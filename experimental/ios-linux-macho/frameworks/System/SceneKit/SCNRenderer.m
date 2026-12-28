@@ -67,10 +67,7 @@ APX_SCENE_RENDERER
   MTLClearColor clear = pass.colorAttachments[0].clearColor;
   UIColor *before = _r->_background;
   if (pass.colorAttachments[0].loadAction == MTLLoadActionClear) _r->_background = [UIColor colorWithRed:clear.red green:clear.green blue:clear.blue alpha:clear.alpha];
-  id<SCNSceneRendererDelegate> d = _r->_delegate;
-  if (_r->_scene && [d respondsToSelector:@selector(renderer:willRenderScene:atTime:)]) [d renderer:self willRenderScene:_r->_scene atTime:_time];
-  BOOL drawn = p && [_r draw:viewport.size scale:1 samples:(int)MAX(1, MIN(16, into.sampleCount)) into:p row:row];
-  if (_r->_scene && [d respondsToSelector:@selector(renderer:didRenderScene:atTime:)]) [d renderer:self didRenderScene:_r->_scene atTime:_time];
+  BOOL drawn = p && [_r draw:viewport.size scale:1 samples:(int)MAX(1, MIN(16, into.sampleCount)) into:p row:row at:_time];
   _r->_background = before;
   if (drawn) {
     if (!bgra) for (size_t i = 0; i < row * h; i += 4) { uint8_t b = p[i]; p[i] = p[i + 2], p[i + 2] = b; }

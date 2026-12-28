@@ -210,7 +210,7 @@ APX_CODED(@"contents", @"intensity", @"contentsTransform", @"wrapS", @"wrapT", @
 
 // ---- Materials ----
 @implementation SCNMaterial {
-  BOOL _litSet;
+  NSMutableDictionary *_apxValues;
 }
 APX_ANIMATABLE
 @synthesize program = _program, shaderModifiers = _shaderModifiers, minimumLanguageVersion = _minimumLanguageVersion;
@@ -234,18 +234,7 @@ APX_SHOWN(SCNLightingModel, lightingModelName, setLightingModelName) APX_ANIMATE
 APX_ANIMATED(CGFloat, transparency, setTransparency) APX_SHOWN(BOOL, locksAmbientWithDiffuse, setLocksAmbientWithDiffuse) APX_SHOWN(SCNTransparencyMode, transparencyMode, setTransparencyMode)
 APX_SHOWN(SCNBlendMode, blendMode, setBlendMode) APX_SHOWN(BOOL, doubleSided, setDoubleSided) APX_SHOWN(SCNCullMode, cullMode, setCullMode) APX_SHOWN(SCNFillMode, fillMode, setFillMode)
 APX_SHOWN(BOOL, writesToDepthBuffer, setWritesToDepthBuffer) APX_SHOWN(BOOL, readsFromDepthBuffer, setReadsFromDepthBuffer) APX_SHOWN(SCNColorMask, colorBufferWriteMask, setColorBufferWriteMask)
-- (void)setProgram:(SCNProgram *)p {
-  _program = p;
-  if (p) apx_gap("SceneKit: shader programs are not run");
-}
-- (void)setShaderModifiers:(NSDictionary *)m {
-  _shaderModifiers = [m copy];
-  if (m.count) apx_gap("SceneKit: shader modifiers are not run");
-}
-- (void)handleBindingOfSymbol:(NSString *)symbol usingBlock:(SCNBindingBlock)block {}  // asked only by programs
-- (void)handleUnbindingOfSymbol:(NSString *)symbol usingBlock:(SCNBindingBlock)block {}
-- (id)valueForUndefinedKey:(NSString *)key { return nil; }  // values for shader modifiers may have any name
-- (void)setValue:(id)v forUndefinedKey:(NSString *)key {}
+APX_SHADABLE
 - (void)_apxFill:(ApxMaterial *)m keep:(NSMutableArray *)keep {
   NSString *model = _lightingModelName;
   *m = (ApxMaterial){
@@ -281,14 +270,15 @@ static NSArray<NSString *> *slots(void) {
 }
 + (NSArray *)_apxKeys {
   return @[@"name", @"lightingModelName", @"shininess", @"fresnelExponent", @"locksAmbientWithDiffuse", @"transparency", @"transparencyMode", @"blendMode", @"litPerPixel", @"doubleSided", @"cullMode", @"fillMode",
-           @"writesToDepthBuffer", @"readsFromDepthBuffer", @"colorBufferWriteMask"];
+           @"writesToDepthBuffer", @"readsFromDepthBuffer", @"colorBufferWriteMask", @"shaderModifiers"];
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (id)copyWithZone:(NSZone *)zone {
   SCNMaterial *m = [self.class new];
   ApxSCNCopy(self, m);
   for (NSString *k in slots()) [[m valueForKey:k] _apxTake:[self valueForKey:k]];
-  m->_program = _program, m->_shaderModifiers = _shaderModifiers;
+  m->_program = _program;
+  @synchronized(self) { m->_apxValues = [_apxValues mutableCopy]; }
   return m;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
@@ -308,42 +298,4 @@ static NSArray<NSString *> *slots(void) {
     if (p->_apxSet) [coder encodeObject:p forKey:k];
   }
 }
-@end
-
-@implementation SCNProgram {
-  NSMutableDictionary<NSString *, NSString *> *_semantics;
-}
-+ (instancetype)program { return [self new]; }
-- (instancetype)init {
-  if ((self = [super init])) _opaque = YES, _semantics = [NSMutableDictionary new];
-  return self;
-}
-- (void)setSemantic:(NSString *)semantic forSymbol:(NSString *)symbol options:(NSDictionary *)options { _semantics[symbol] = semantic; }
-- (NSString *)semanticForSymbol:(NSString *)symbol { return _semantics[symbol]; }
-- (void)handleBindingOfBufferNamed:(NSString *)name frequency:(SCNBufferFrequency)frequency usingBlock:(SCNBufferBindingBlock)block {}  // it is never run
-APX_VALUE(@"vertexShader", @"fragmentShader", @"geometryShader", @"vertexFunctionName", @"fragmentFunctionName", @"opaque")
-@end
-@implementation SCNTechnique {
-  NSMutableDictionary *_values;
-}
-APX_ANIMATABLE
-+ (SCNTechnique *)techniqueWithDictionary:(NSDictionary<NSString *, id> *)dictionary {
-  if (!dictionary) return nil;
-  apx_gap("SceneKit: techniques are not run: a scene is drawn in one pass");
-  SCNTechnique *t = [self new];
-  t->_dictionaryRepresentation = [dictionary copy], t->_values = [NSMutableDictionary new];
-  return t;
-}
-+ (SCNTechnique *)techniqueBySequencingTechniques:(NSArray<SCNTechnique *> *)all {
-  NSMutableDictionary *d = [NSMutableDictionary new];
-  for (SCNTechnique *t in all) [d addEntriesFromDictionary:t.dictionaryRepresentation];
-  return all.count ? [self techniqueWithDictionary:d] : nil;
-}
-- (void)handleBindingOfSymbol:(NSString *)symbol usingBlock:(SCNBindingBlock)block {}
-- (void)setObject:(id)v forKeyedSubscript:(id<NSCopying>)key { _values[key] = v; }
-- (id)objectForKeyedSubscript:(id)key { return _values[key]; }
-- (id)copyWithZone:(NSZone *)zone { SCNTechnique *t = [self.class techniqueWithDictionary:_dictionaryRepresentation]; [t->_values addEntriesFromDictionary:_values]; return t; }
-+ (BOOL)supportsSecureCoding { return YES; }
-- (instancetype)initWithCoder:(NSCoder *)coder { return [SCNTechnique techniqueWithDictionary:[coder decodeObjectOfClass:NSDictionary.class forKey:@"dictionary"] ?: @{}]; }
-- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:_dictionaryRepresentation forKey:@"dictionary"]; }
 @end

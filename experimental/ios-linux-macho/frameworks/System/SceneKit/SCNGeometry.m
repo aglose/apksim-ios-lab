@@ -247,6 +247,7 @@ static ApxSCNMesh *meshOf(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGeom
 
 // ---- Geometry ----
 @implementation SCNGeometry {
+  NSMutableDictionary *_apxValues;
   NSMutableArray<SCNMaterial *> *_apxMaterials;
   NSArray<NSNumber *> *_apxChannels;
   ApxBox _apxGiven;
@@ -367,24 +368,16 @@ APX_SHOWN(NSArray<SCNLevelOfDetail *> *, levelsOfDetail, setLevelsOfDetail)
   _tessellator = v;
   if (v) apx_gap("SceneKit: a geometry is not tessellated");
 }
-- (void)setProgram:(SCNProgram *)p {
-  _program = p;
-  if (p) apx_gap("SceneKit: shader programs are not run");
-}
-- (void)setShaderModifiers:(NSDictionary *)m {
-  _shaderModifiers = [m copy];
-  if (m.count) apx_gap("SceneKit: shader modifiers are not run");
-}
-- (void)handleBindingOfSymbol:(NSString *)symbol usingBlock:(SCNBindingBlock)block {}  // asked only by programs
-- (void)handleUnbindingOfSymbol:(NSString *)symbol usingBlock:(SCNBindingBlock)block {}
-+ (NSArray *)_apxKeys { return @[@"name", @"levelsOfDetail", @"subdivisionLevel"]; }
+APX_SHADABLE
++ (NSArray *)_apxKeys { return @[@"name", @"levelsOfDetail", @"subdivisionLevel", @"shaderModifiers"]; }
 + (NSArray *)_apxAllKeys { return [self isEqual:SCNGeometry.class] ? [self _apxKeys] : [[self _apxKeys] arrayByAddingObjectsFromArray:[SCNGeometry _apxKeys]]; }
 + (BOOL)supportsSecureCoding { return YES; }
 - (id)copyWithZone:(NSZone *)zone {
   SCNGeometry *g = [self.class new];
   g->_apxSources = _apxSources, g->_apxElements = _apxElements, g->_apxChannels = _apxChannels, g->_apxLive = _apxLive, g->_apxHasGiven = _apxHasGiven, g->_apxGiven = _apxGiven;
   for (NSString *k in [self.class _apxAllKeys]) [g setValue:[self valueForKey:k] forKey:k];
-  g->_apxMaterials = [self._apxOwn mutableCopy], g->_program = _program, g->_shaderModifiers = _shaderModifiers;
+  g->_apxMaterials = [self._apxOwn mutableCopy], g->_program = _program;
+  @synchronized(self) { g->_apxValues = [_apxValues mutableCopy]; }
   g->_apxMesh = _apxMesh;  // the points are shared until one of them changes
   return g;
 }
@@ -524,7 +517,7 @@ APX_SIZE(CGFloat, width, setWidth) APX_SIZE(CGFloat, length, setLength)
     V3 p = mesh->m.position[i];
     mesh->m.position[i] = (V3){p.x, 0, -p.y}, mesh->m.normal[i] = (V3){0, 1, 0};
     if (!(_width > 0)) mesh->m.uv[0][i].x = p.x;
-    if (!(_length > 0)) mesh->m.uv[0][i].y = p.y;
+    if (!(_length > 0)) mesh->m.uv[0][i].y = -p.y;
   }
   [mesh measure];
   return mesh;

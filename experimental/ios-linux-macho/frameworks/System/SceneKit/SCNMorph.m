@@ -1,7 +1,7 @@
 // Geometry that changes its form: by the weights of other geometries, or by the bones of a skeleton.
 #import "SceneKit_Private.h"
 
-static ApxSCNMesh *like(ApxSCNMesh *from) {  // a copy whose points can be changed
+ApxSCNMesh *ApxSCNLike(ApxSCNMesh *from) {  // a copy whose points can be changed
   ApxSCNMesh *to = [ApxSCNMesh new];
   const ApxMesh *a = &from->m;
   ApxMesh *b = &to->m;
@@ -48,7 +48,7 @@ APX_SHOWN(SCNMorpherCalculationMode, calculationMode, setCalculationMode)
   BOOL some = NO;
   for (NSUInteger i = 0; i < _targets.count; i++) all += [self weightForTargetAtIndex:i], some |= [self weightForTargetAtIndex:i] != 0;
   if (!some || !base->m.count) return base;
-  ApxSCNMesh *mesh = like(base);
+  ApxSCNMesh *mesh = ApxSCNLike(base);
   if (!mesh) return base;
   float own = _calculationMode == SCNMorpherCalculationModeNormalized ? 1 - all : 1;
   ApxMesh *m = &mesh->m;
@@ -111,7 +111,7 @@ APX_SHOWN(SCNGeometry *, baseGeometry, setBaseGeometry) APX_SHOWN(SCNMatrix4, ba
 - (ApxSCNMesh *)_apxBend:(ApxSCNMesh *)base world:(M4)world {
   NSUInteger count = _bones.count;
   if (!count || !_boneWeights || !_boneIndices || !(fabsf(simd_determinant(world)) > 0)) return base;
-  ApxSCNMesh *mesh = like(base);
+  ApxSCNMesh *mesh = ApxSCNLike(base);
   M4 *bone = NULL;
   if (!mesh || posix_memalign((void **)&bone, 16, count * sizeof *bone)) return base;
   M4 back = simd_inverse(world), bind = M4From(_baseGeometryBindTransform);  // the points are in the scene after the bones, and the node is applied to them once more

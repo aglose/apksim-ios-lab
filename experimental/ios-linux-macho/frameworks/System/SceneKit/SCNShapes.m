@@ -30,7 +30,7 @@ static uint32_t point(Maker *k, V3 p, V3 n, V2 t) {
     if (!(c = realloc(m->uv[0], room * sizeof *c))) return k->failed = YES, 0;
     m->uv[0] = c, k->room = room;
   }
-  m->position[m->count] = p, m->normal[m->count] = n, m->uv[0][m->count] = t;
+  m->position[m->count] = p, m->normal[m->count] = n, m->uv[0][m->count] = (V2){t.x, 1 - t.y};  // the shapes count from the bottom of a picture, textures from the top
   return m->count++;
 }
 static void part(Maker *k) {

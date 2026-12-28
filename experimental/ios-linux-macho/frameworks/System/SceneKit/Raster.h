@@ -55,8 +55,33 @@ typedef struct {
   V4 shadow;  // its color, not multiplied by the alpha
 } ApxLight;
 
-enum { APX_TRIANGLES, APX_LINES, APX_POINTS };
+// What shaders of an app see and change, laid out as the same structures are in Metal. Positions and directions are those of the camera there; colors are not multiplied by their alpha.
 typedef struct {
+  V3 view, position, normal, tangent, bitangent;
+  V4 ambient; V2 ambientTexcoord;
+  V4 diffuse; V2 diffuseTexcoord;  // the alpha has the opacity
+  V4 specular; V2 specularTexcoord;
+  V4 emission; V2 emissionTexcoord;
+  V4 multiply; V2 multiplyTexcoord;
+  V4 transparent; V2 transparentTexcoord;
+  V4 reflective, selfIllumination;
+  float shininess, fresnel, metalness, roughness, ambientOcclusion;
+} ApxSurface;
+typedef struct { V3 ambient, diffuse, specular; } ApxContribution;
+typedef struct { V4 intensity; V3 direction; } ApxShaderLight;
+typedef struct {
+  ApxSurface *surface;
+  ApxContribution *light;
+  const ApxShaderLight *lights;  // light_count for each of count
+  uint32_t light_count, count, *gone;
+  V4 *color;  // multiplied by the alpha
+  const struct ApxFrame *frame;
+  const struct ApxItem *item;
+} ApxBatch;
+enum { APX_STAGE_SURFACE = 1, APX_STAGE_LIGHTING = 2, APX_STAGE_FRAGMENT = 4 };
+
+enum { APX_TRIANGLES, APX_LINES, APX_POINTS };
+typedef struct ApxItem {
   const V3 *position, *normal;
   const V2 *uv[2];
   const V4 *color;
@@ -68,9 +93,14 @@ typedef struct {
   const ApxMaterial *material;
   float opacity;
   uint64_t lights;  // a bit for each light that shines on it
+  const ApxSurroundings *probes, *mirrored;  // the diffuse light that light probes give it, and what its surface mirrors, or NULL
+  uint8_t probes_replace;                    // instead of the light of the surroundings, not besides it
+  uint8_t stages;                            // at which `modify` is called, by several threads
+  void (*modify)(void *context, int stage, ApxBatch *batch);
+  void *modifies;
 } ApxItem;
 
-typedef struct {
+typedef struct ApxFrame {
   int width, height, samples_x, samples_y;
   M4 view, projection;
   V3 eye;
@@ -91,8 +121,12 @@ typedef struct {
   // after the drawing
   float exposure, white, contrast, saturation, vignette, vignette_power, bloom, bloom_threshold, bloom_radius;
   int develops;  // if any of these has an effect
+  // A picture that is drawn in parts: a color and a distance for every sample, (width * samples_x) * (height * samples_y) of each, or NULL for buffers of its own.
+  V4 *samples;
+  float *depths;  // 1 / w with perspective, else -z of the clip space; -FLT_MAX: nothing is there
+  int goes_on;    // they have a picture already; else they begin with the background
 } ApxFrame;
-// One of the three: a picture of blue, green, red and alpha (multiplied, sRGB), one of four linear numbers, or only the distances. 0 if there is no memory.
+// One of the three, or none if the samples are kept: a picture of blue, green, red and alpha (multiplied, sRGB), one of four linear numbers, or only the distances. 0 if there is no memory.
 int apx_raster(const ApxFrame *frame, uint8_t *bgra, size_t bytes_per_row, float *linear, float *depth);
 
 float apx_linear(float srgb);

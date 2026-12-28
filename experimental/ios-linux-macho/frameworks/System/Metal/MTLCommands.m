@@ -875,6 +875,23 @@ static const char *range_at(MTLGPUAddress at, NSRange *r) {
 @end
 
 // ---- Computing ----
+// For SceneKit, whose own threads shade: a kernel for `count` threads, now and here. NULL, or what went wrong.
+typedef struct { void *bytes; size_t length; } ApxMetalMemory;
+__attribute__((visibility("default"))) const char *ApxMetalRun(id<MTLComputePipelineState> state, const ApxMetalMemory *buffers, int nbuffers, const uint64_t *textures, int ntextures, const uint64_t *samplers, int nsamplers, uint32_t count) {
+  ApxComputePipeline *p = (ApxComputePipeline *)state;
+  if (!p || !count) return NULL;
+  if (nbuffers > 31 || ntextures > 128 || nsamplers > 16) return "too many arguments";
+  GxDispatch d = p->_dispatch;
+  memset(&d.table, 0, sizeof d.table);
+  for (int i = 0; i < nbuffers; i++) if (buffers[i].bytes && buffers[i].length) apxg_memory_add(buffers[i].bytes, buffers[i].length), d.table.buffers[i] = (uintptr_t)buffers[i].bytes;
+  for (int i = 0; i < ntextures; i++) d.table.textures[i] = textures[i];
+  for (int i = 0; i < nsamplers; i++) d.table.samplers[i] = samplers[i];
+  uint32_t group = count < 256 ? count : 256;
+  d.group[0] = group, d.group[1] = d.group[2] = 1, d.groups[0] = (count + group - 1) / group, d.groups[1] = d.groups[2] = 1, d.grid[0] = count, d.grid[1] = d.grid[2] = 1;
+  const char *why = apxg_dispatch(&d);
+  for (int i = 0; i < nbuffers; i++) if (buffers[i].bytes && buffers[i].length) apxg_memory_remove(buffers[i].bytes, buffers[i].length);
+  return why;
+}
 @interface ApxDispatchState : NSObject { @package GxDispatch _d; uint32_t _strides[31]; ApxComputePipeline *_pipeline; }
 @end
 @implementation ApxDispatchState

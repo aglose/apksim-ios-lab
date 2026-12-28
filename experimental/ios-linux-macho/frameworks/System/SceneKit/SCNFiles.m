@@ -100,6 +100,7 @@ static SCNGeometrySource *gathered(ApxSCNCorners *c, int part, const float *from
   for (int i = 0; i < c->_count; i++) {
     int k = c->_keys[(size_t)i * c->_parts + part];
     if (k >= 0 && (size_t)k < vectors) memcpy(to + (size_t)i * components, from + (size_t)k * stride + offset, components * 4);
+    if ([semantic isEqual:SCNGeometrySourceSemanticTexcoord]) to[(size_t)i * components + 1] = 1 - to[(size_t)i * components + 1];  // these files count from the bottom of a picture
   }
   return [SCNGeometrySource geometrySourceWithData:d semantic:semantic vectorCount:c->_count floatComponents:YES componentsPerVector:components bytesPerComponent:4 dataOffset:0 dataStride:components * 4];
 }

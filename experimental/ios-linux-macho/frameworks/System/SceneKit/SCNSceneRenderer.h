@@ -42,7 +42,11 @@ id<MTLDevice> ApxSceneDevice(void);
   - (SCNVector3)unprojectPoint:(SCNVector3)p { return V3To([_r unproject:V3From(p) size:self._apxSize]); } \
   - (id<SCNSceneRendererDelegate>)delegate { return _r->_delegate; } \
   - (void)setDelegate:(id<SCNSceneRendererDelegate>)d { _r->_delegate = d; } \
-  - (id<MTLRenderCommandEncoder>)currentRenderCommandEncoder { return nil; } /* the picture is not made of Metal commands */ \
+  - (void)setTechnique:(SCNTechnique *)t { ApxSCNChanged(), _technique = [t copy]; } \
+  - (id<MTLRenderCommandEncoder>)currentRenderCommandEncoder { return [_r encoder]; } \
+  - (MTLPixelFormat)colorPixelFormat { return MTLPixelFormatRGBA32Float; } /* linear, of the texture that the encoder draws into */ \
+  - (MTLPixelFormat)depthPixelFormat { return MTLPixelFormatDepth32Float; } \
+  - (MTLPixelFormat)stencilPixelFormat { return MTLPixelFormatInvalid; } \
   - (id<MTLDevice>)device { if (!_device) _device = ApxSceneDevice(); return _device; } \
   - (id<MTLCommandQueue>)commandQueue { if (!_queue) _queue = [self.device newCommandQueue]; return _queue; } \
   - (void *)context { return NULL; } \
@@ -52,6 +56,6 @@ id<MTLDevice> ApxSceneDevice(void);
   - (void)setAudioListener:(SCNNode *)n { _r->_ear = n; } \
   - (AVAudioEngine *)audioEngine { static AVAudioEngine *e; if (!e) e = [NSClassFromString(@"AVAudioEngine") new]; return e; } \
   - (AVAudioEnvironmentNode *)audioEnvironmentNode { static AVAudioEnvironmentNode *n; if (!n) n = [NSClassFromString(@"AVAudioEnvironmentNode") new]; return n; } \
-  - (MTLRenderPassDescriptor *)currentRenderPassDescriptor { return _pass ?: [NSClassFromString(@"MTLRenderPassDescriptor") renderPassDescriptor]; } \
+  - (MTLRenderPassDescriptor *)currentRenderPassDescriptor { return [_r pass] ?: _pass ?: [NSClassFromString(@"MTLRenderPassDescriptor") renderPassDescriptor]; } \
   - (CGRect)currentViewport { return (CGRect){CGPointZero, self._apxSize}; } \
   - (CGColorSpaceRef)workingColorSpace { static CGColorSpaceRef linear; if (!linear) linear = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB) ?: CGColorSpaceCreateDeviceRGB(); return linear; }

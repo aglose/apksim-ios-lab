@@ -1,5 +1,6 @@
 // From a scene to a picture: what is seen from the camera becomes lists of triangles, materials and lights for Raster.c.
 #import "SceneKit_Private.h"
+#import "Shader_Private.h"
 #import <objc/message.h>
 #include <float.h>
 
@@ -26,12 +27,6 @@ ApxBox ApxSCNBoxOf(SCNNode *root) {
   return box;
 }
 
-@interface ApxSCNList : NSObject {  // things of one size, one after another
- @public
-  void *_all;
-  uint32_t _count, _room;
-}
-@end
 @implementation ApxSCNList
 - (void)dealloc { free(_all); }
 @end
@@ -46,7 +41,7 @@ static void *more(ApxSCNList *l, size_t size) {
   memset(p, 0, size);
   return p;
 }
-typedef struct { ApxItem item; int64_t order; float far; uint32_t number; int material; BOOL casts, floor; ApxBox bounds; NSUInteger categories; __unsafe_unretained id owner; } Listed;
+typedef struct { ApxItem item; int64_t order; float far; uint32_t number; int material; BOOL casts, floor; ApxBox bounds; NSUInteger categories; __unsafe_unretained id owner; __unsafe_unretained ApxSCNDraw *draw; __unsafe_unretained SCNNode *asks; } Listed;  // draw, asks: not for Raster.c
 static int before(const void *x, const void *y) {
   const Listed *a = x, *b = y;
   if (a->order != b->order) return a->order < b->order ? -1 : 1;
@@ -62,6 +57,15 @@ static int before(const void *x, const void *y) {
   NSMutableArray<SCNLight *> *_keptLights;
   NSMutableArray<SCNNode *> *_lightNodes;
   V3 _ambient;
+  // while a picture is drawn
+  int _phase, _shape[4];  // 1: before the scene, 2: the scene, 3: after it; the pixels and the samples of each
+  NSThread *_thread;
+  ApxSCNMetal *_metal;    // if something but Raster.c draws in it
+  ApxSCNShot *_shot, *_done;
+  double _time;
+  float _random;
+  ApxSCNDraw *(^_with)(const ApxMesh *, const ApxItem *, SCNNode *, SCNMaterial *, const ApxShaderFrame *);
+  NSMutableDictionary *_written;  // by the app into buffers of its programs
 }
 - (instancetype)init {
   if ((self = [super init])) _loops = YES;
@@ -281,7 +285,12 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   l->item = (ApxItem){.position = points, .index = index, .vertices = count, .indices = indices, .kind = APX_LINES, .faces = 3, .transparent = 1, .model = model, .opacity = 1};
   l->material = [self material:m], l->order = INT64_MAX / 2, l->number = _list->_count;
 }
-- (void)collect:(M4)view projection:(M4)projection size:(CGSize)size mask:(NSUInteger)mask {
+- (BOOL)bends:(SCNGeometry *)g {  // a shader moves its points: nobody knows where to
+  if (g.shaderModifiers[SCNShaderModifierEntryPointGeometry]) return YES;
+  for (SCNMaterial *m in g.materials) if (m.shaderModifiers[SCNShaderModifierEntryPointGeometry]) return YES;
+  return NO;
+}
+- (void)collect:(M4)view projection:(M4)projection size:(CGSize)size include:(NSUInteger)include exclude:(NSUInteger)exclude under:(SCNNode *)under {
   _list = [ApxSCNList new], _materials = [ApxSCNList new], _keep = [NSMutableArray new], _known = [NSMapTable strongToStrongObjectsMapTable];
   _items = _triangles = 0;
   M4 whole = simd_mul(projection, view);
@@ -289,13 +298,13 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   BOOL flat = projection.columns[3].w == 1;
   // each node with what it has from those above it
   typedef struct { M4 world; float opacity; } Above;
-  NSMutableArray<SCNNode *> *nodes = [NSMutableArray arrayWithObject:_scene.rootNode];
+  NSMutableArray<SCNNode *> *nodes = [NSMutableArray arrayWithObject:under ?: _scene.rootNode];
   NSMutableArray<SCNNode *> *loose = [NSMutableArray new];
-  [_scene _apxAddParticlesTo:loose];
+  if (!under) [_scene _apxAddParticlesTo:loose];
   ApxSCNList *above = [ApxSCNList new];
   Above *top = more(above, sizeof *top);
   if (!top) return;
-  *top = (Above){matrix_identity_float4x4, 1};
+  *top = (Above){under._apxOver ? under._apxOver._apxWorldNow : matrix_identity_float4x4, 1};
   for (SCNNode *n in loose) {
     if (!(top = more(above, sizeof *top))) return;
     *top = (Above){matrix_identity_float4x4, 1};
@@ -314,8 +323,13 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
       if (!b) return;
       *b = a, [nodes addObject:c];
     }
-    if (!(n.categoryBitMask & mask)) continue;
+    if (!(n.categoryBitMask & include) || (n.categoryBitMask & exclude)) continue;
     V3 at = apx_point(view, a.world.columns[3].xyz);
+    if (n.rendererDelegate) {  // UNDOCUMENTED: after what is solid, with what lets something through
+      Listed *l = _with ? NULL : more(_list, sizeof *l);
+      if (l) l->item = (ApxItem){.model = a.world, .transparent = 1}, l->order = n.renderingOrder, l->far = flat ? -at.z : simd_length(at), l->number = _list->_count, l->material = -1, l->asks = n, l->bounds = ApxNoBox, [_keep addObject:n];
+      continue;
+    }
     for (SCNParticleSystem *top in n.particleSystems) for (SCNParticleSystem *p in top._apxAll) {
       Listed *l = more(_list, sizeof *l);
       if (!l) return;
@@ -327,7 +341,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     SCNGeometry *g = n.geometry;
     if (!g) continue;
     ApxBox box = [g _apxBox];
-    BOOL some = apx_has_box(box), seen = !some || n.skinner || n.morpher || inside(box, simd_mul(whole, a.world));
+    BOOL some = apx_has_box(box), seen = !some || n.skinner || n.morpher || [self bends:g] || inside(box, simd_mul(whole, a.world));
     if (some && g.levelsOfDetail.count) {
       V3 c = apx_point(view, apx_point(a.world, (box.low + box.high) / 2));
       float grow = cbrtf(fabsf(simd_determinant(a.world))), r = simd_length(box.high - box.low) / 2 * grow;
@@ -351,12 +365,23 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
         Listed *l = made < 0 ? NULL : more(_list, sizeof *l);
         if (!l) return;
         const ApxMaterial *filled = (const ApxMaterial *)_materials->_all + made;
+        ApxSCNModified *modified = material.program || g.program || _with ? nil : [ApxSCNModified geometry:g material:material time:_time - _first random:_random box:m->box];
+        const ApxMesh *own = m;
+        if (modified) {
+          [_keep addObject:modified];
+          if (modified->bends) { ApxSCNMesh *bent = [modified bend:mesh frame:&_shot->f model:a.world]; [_keep addObject:bent], own = &bent->m; }
+        }
         int faces = material.doubleSided ? 3 : (material.cullMode == SCNCullModeFront) != mirrored ? 2 : 1;
-        l->item = (ApxItem){.position = m->position, .normal = m->normal, .uv = {m->uv[0], m->uv[1]}, .color = m->color, .index = part->index, .vertices = m->count, .indices = part->count, .kind = part->kind, .faces = faces,
+        l->item = (ApxItem){.position = own->position, .normal = own->normal, .uv = {own->uv[0], own->uv[1]}, .color = own->color, .index = part->index, .vertices = m->count, .indices = part->count, .kind = part->kind, .faces = faces,
                             .point_size = part->size, .point_least = part->least, .point_most = part->most, .model = a.world, .opacity = a.opacity};
         l->item.transparent = a.opacity < 1 || [material _apxLetsThrough:filled];
         if (m->color && !l->item.transparent)
           for (uint32_t i = 0; i < m->count; i++) if (m->color[i].w < 1) { l->item.transparent = 1; break; }
+        if (modified) {
+          l->item.stages = modified->stages, l->item.modify = ApxSCNModify, l->item.modifies = (__bridge void *)modified;
+          if (modified->transparent) l->item.transparent = 1;
+          else if (modified->opaque) l->item.transparent = 0;
+        }
         if (material.fillMode == SCNFillModeLines && part->kind == APX_TRIANGLES) {
           uint32_t count, *index = edges(part, &count);
           if (!index) return;
@@ -365,9 +390,17 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
         }
         V3 middle = some ? apx_point(view, apx_point(a.world, (m->box.low + m->box.high) / 2)) : at;
         l->material = made, l->order = n.renderingOrder, l->far = flat ? -middle.z : simd_length(middle), l->number = _list->_count, l->casts = n.castsShadow && !(isFloor && !some), l->floor = isFloor;
-        l->bounds = some ? m->box : ApxNoBox, l->categories = n.categoryBitMask, l->owner = g;
+        l->bounds = some ? own->box : ApxNoBox, l->categories = n.categoryBitMask, l->owner = g;
         if (!seen) l->item.faces |= 128;  // it only casts a shadow
         for (uint32_t i = 0; i < _lights->_count; i++) if (_keptLights[i].categoryBitMask & n.categoryBitMask) l->item.lights |= 1ull << i;
+        SCNProgram *program = material.program ?: g.program;
+        ApxSCNDraw *draw = nil;  // the list does not keep it
+        if (program && seen && !_with) {
+          l->item.transparent = !program._apxOpaque, l->item.material = filled;
+          draw = ApxSCNProgramDraw(program, material.program ? (id)material : g, n, m, &l->item, &_shot->shader, _owner, _written);
+        } else if (_with && seen) l->item.material = filled, draw = _with(m, &l->item, n, material, &_shot->shader);
+        l = (Listed *)_list->_all + _list->_count - 1, l->draw = draw;
+        if (draw) [_keep addObject:draw];
         _items += seen, _triangles += seen && part->kind == APX_TRIANGLES ? part->count / 3 : 0;
       }
     if (!seen) continue;
@@ -494,63 +527,66 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   if (posix_memalign((void **)&items, 16, (_list->_count + 1) * sizeof *items)) return NULL;
   for (uint32_t i = 0; i < _list->_count; i++) {
     Listed *l = (Listed *)_list->_all + i;
-    if (!(l->item.faces & 128) && !skip(l)) items[(*count)++] = l->item;
+    if (!(l->item.faces & 128) && !l->draw && !l->asks && !skip(l)) items[(*count)++] = l->item;
   }
   return items;
 }
-- (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row {
-  __block BOOL done = NO;
-  if (!_scene) return NO;
-  [ApxSCNStage apply:^{ done = [self paint:size scale:scale samples:samples into:bgra row:row]; }];
-  return done;
-}
-- (BOOL)paint:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row {
-  int w = lround(size.width * scale), h = lround(size.height * scale);
-  if (w < 1 || h < 1) return NO;
-  SCNNode *eye = self.eye;
+// ---- A picture ----
+- (ApxSCNShot *)shotFrom:(SCNNode *)eye size:(CGSize)size width:(int)w height:(int)h include:(NSUInteger)include exclude:(NSUInteger)exclude under:(SCNNode *)under with:(ApxSCNDraw *(^)(const ApxMesh *, const ApxItem *, SCNNode *, SCNMaterial *, const ApxShaderFrame *))with {
   SCNCamera *camera = eye.camera;
   M4 view = viewOf(eye), projection = [self projectionOf:eye size:size], place = simd_inverse(view);
-  _size = size;
+  ApxSCNShot *shot = [ApxSCNShot new];
+  SCNScene *scene = _scene;
   [self collectLights:place];
-  [self collect:view projection:projection size:CGSizeMake(w, h) mask:camera ? camera.categoryBitMask : ~(NSUInteger)0];
+  shot->f = (ApxFrame){.width = w, .height = h, .samples_x = 1, .samples_y = 1, .view = view, .projection = projection, .eye = place.columns[3].xyz, .perspective = projection.columns[3].w == 0, .lights = _lights->_all,
+                       .light_count = _lights->_count, .ambient = _ambient, .exposure = 1, .white = 1, .saturation = 1, .vignette_power = 1};
+  ApxFrame *f = &shot->f;
+  if (scene.fogEndDistance > 0) {
+    V4 fog = ApxSCNColor(scene.fogColor);
+    f->fog_start = scene.fogStartDistance, f->fog_end = scene.fogEndDistance, f->fog_exponent = scene.fogDensityExponent, f->fog = fog.xyz * fog.w;
+  }
+  ApxSCNFillFrame(&shot->shader, f, _time - _first, _random);
+  _shot = shot, _with = with, _written = [NSMutableDictionary new];
+  [self collect:view projection:projection size:CGSizeMake(w, h) include:include & (camera ? camera.categoryBitMask : ~(NSUInteger)0) exclude:exclude under:under];
+  _shot = nil, _with = nil, _written = nil;
   for (uint32_t i = 0; i < _list->_count; i++) {
     Listed *l = (Listed *)_list->_all + i;
     if (l->material >= 0) l->item.material = (ApxMaterial *)_materials->_all + l->material;
+    shot->mixed |= l->draw || l->asks;
   }
-  qsort(_list->_all, _list->_count, sizeof(Listed), before);
+  if (_list->_count) qsort(_list->_all, _list->_count, sizeof(Listed), before);
   [self shade];
-  ApxFrame f = {.width = w, .height = h, .samples_x = samples >= 8 ? 4 : samples >= 2 ? 2 : 1, .samples_y = samples >= 16 ? 4 : samples >= 4 ? 2 : 1, .view = view, .projection = projection, .eye = place.columns[3].xyz,
-                .perspective = projection.columns[3].w == 0, .lights = _lights->_all, .light_count = _lights->_count, .ambient = _ambient, .exposure = 1, .white = 1, .saturation = 1, .vignette_power = 1};
-  SCNScene *scene = _scene;
   V4 behind = _background ? ApxSCNColor(_background) : (V4){0, 0, 0, 0};
-  f.background = simd_make_float4(behind.xyz * behind.w, behind.w);
-  ApxMap map;
+  f->background = simd_make_float4(behind.xyz * behind.w, behind.w);
   SCNMaterialProperty *back = scene.background, *around = scene.lightingEnvironment;
   if (back->_apxSet && back.contents) {
     ApxSCNAround *a = back._apxIsAround ? [ApxSCNAround of:back] : nil;
-    if (a) [_keep addObject:a], f.background_sphere = &a->s;
+    if (a) [_keep addObject:a], f->background_sphere = &a->s;
     else {
-      map = [back _apxMapRaw:NO keep:_keep];
-      if (map.image) f.background_map = &map;
-      else f.background = map.color * map.intensity + f.background * (1 - map.color.w);
+      shot->map = [back _apxMapRaw:NO keep:_keep];
+      if (shot->map.image) f->background_map = &shot->map;
+      else f->background = shot->map.color * shot->map.intensity + f->background * (1 - shot->map.color.w);
     }
   }
   if (around->_apxSet && around.contents) {
     ApxSCNAround *a = [ApxSCNAround of:around];
-    if (a) [_keep addObject:a], f.surroundings = &a->s;
-  }
-  if (scene.fogEndDistance > 0) {
-    V4 fog = ApxSCNColor(scene.fogColor);
-    f.fog_start = scene.fogStartDistance, f.fog_end = scene.fogEndDistance, f.fog_exponent = scene.fogDensityExponent, f.fog = fog.xyz * fog.w;
+    if (a) [_keep addObject:a], f->surroundings = &a->s;
   }
   if (camera) {
-    f.contrast = camera.contrast, f.saturation = camera.saturation, f.vignette = camera.vignettingIntensity, f.vignette_power = MAX(0.01, camera.vignettingPower);
-    if (camera.wantsHDR) f.exposure = exp2(MIN(camera.maximumExposure, MAX(camera.minimumExposure, camera.exposureOffset))), f.white = camera.whitePoint, f.bloom = camera.bloomIntensity, f.bloom_threshold = camera.bloomThreshold, f.bloom_radius = camera.bloomBlurRadius * scale;
-    f.develops = camera.wantsHDR || f.contrast != 0 || f.saturation != 1 || f.vignette != 0;
+    f->contrast = camera.contrast, f->saturation = camera.saturation, f->vignette = camera.vignettingIntensity, f->vignette_power = MAX(0.01, camera.vignettingPower);
+    if (camera.wantsHDR)
+      f->exposure = exp2(MIN(camera.maximumExposure, MAX(camera.minimumExposure, camera.exposureOffset))), f->white = camera.whitePoint, f->bloom = camera.bloomIntensity, f->bloom_threshold = camera.bloomThreshold,
+      f->bloom_radius = camera.bloomBlurRadius * h / MAX(1e-3, size.height);
+    f->develops = camera.wantsHDR || f->contrast != 0 || f->saturation != 1 || f->vignette != 0;
   }
-  // a floor that mirrors: the scene from below it, first
-  float *mirror = NULL;
-  for (uint32_t i = 0; i < _list->_count && !mirror; i++) {
+  [self mirror:shot];
+  shot->list = _list, shot->materials = _materials, shot->lights = _lights, shot->keep = _keep;
+  _keep = nil, _list = _materials = _lights = nil, _known = nil;
+  return shot;
+}
+- (void)mirror:(ApxSCNShot *)shot {  // a floor that mirrors: the scene from below it, first. What the app's own Metal functions draw is not in it
+  const ApxFrame f = shot->f;
+  for (uint32_t i = 0; i < _list->_count; i++) {
     Listed *l = (Listed *)_list->_all + i;
     SCNFloor *floor = l->floor ? l->owner : nil;
     if (!floor || !(floor.reflectivity > 0) || (l->item.faces & 128)) continue;
@@ -563,8 +599,8 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     flip.columns[3].xyz = 2 * d * up;
     ApxFrame r = f;
     double part = MIN(1, MAX(0.1, floor.reflectionResolutionScaleFactor));
-    r.width = MAX(1, w * part), r.height = MAX(1, h * part), r.samples_x = r.samples_y = 1;
-    r.view = simd_mul(view, flip), r.eye = apx_point(flip, f.eye), r.develops = 0, r.bloom = 0, r.background_map = NULL;
+    r.width = MAX(1, f.width * part), r.height = MAX(1, f.height * part);
+    r.view = simd_mul(f.view, flip), r.eye = apx_point(flip, f.eye), r.develops = 0, r.bloom = 0, r.background_map = NULL;
     if (!f.background_sphere) r.background = (V4){0, 0, 0, 0};
     uint32_t count;
     NSUInteger mask = floor.reflectionCategoryBitMask;
@@ -577,19 +613,71 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     } count:&count];
     for (uint32_t k = 0; items && k < count; k++) if (items[k].faces != 3) items[k].faces ^= 3;  // left and right are swapped, so are front and back
     r.items = items, r.item_count = count;
-    if (items && !posix_memalign((void **)&mirror, 16, (size_t)r.width * r.height * 16) && apx_raster(&r, NULL, 0, mirror, NULL)) {
-      f.reflection = mirror, f.reflection_width = r.width, f.reflection_height = r.height;
+    if (items && !posix_memalign((void **)&shot->mirror, 16, (size_t)r.width * r.height * 16) && apx_raster(&r, NULL, 0, shot->mirror, NULL)) {
+      shot->f.reflection = shot->mirror, shot->f.reflection_width = r.width, shot->f.reflection_height = r.height;
       l->item.mirror = 1, l->item.reflectivity = floor.reflectivity, l->item.mirror_start = floor.reflectionFalloffStart, l->item.mirror_end = floor.reflectionFalloffEnd;
     }
     free(items);
     break;
   }
-  uint32_t count;
-  ApxItem *items = [self itemsWithout:^BOOL(Listed *l) { return NO; } count:&count];
-  f.items = items, f.item_count = count;
-  BOOL done = items && apx_raster(&f, bgra, row, NULL, NULL);
-  free(items), free(mirror);
-  _keep = nil, _list = _materials = _lights = nil, _known = nil;
+}
+// The samples of a picture that is drawn in parts: as many as were asked for, unless that takes too much memory.
+- (ApxSCNMetal *)samples {
+  int sx = _shape[2], sy = _shape[3];
+  while (sx * sy > 1 && (double)_shape[0] * _shape[1] * sx * sy * 20 > 200e6) if (sx >= sy) sx /= 2; else sy /= 2;
+  id<MTLCommandQueue> queue = _owner.commandQueue;
+  ApxSCNMetal *m = [ApxSCNMetal of:queue width:_shape[0] * sx height:_shape[1] * sy];
+  if (m) m->samples_x = sx, m->samples_y = sy, m->projection = [self projectionOf:self.eye size:_size];
+  return m;
+}
+- (ApxSCNMetal *)metal {
+  if (!_phase) return nil;
+  if (!_metal && (_metal = [self samples]) && _phase == 3) [_done into:_metal owner:self];  // drawn once more, now to go on with it
+  return _metal;
+}
+- (id<MTLRenderCommandEncoder>)encoder { return [NSThread.currentThread isEqual:_thread] ? [[self metal] encoder] : nil; }
+- (MTLRenderPassDescriptor *)pass { return [NSThread.currentThread isEqual:_thread] ? [[self metal] pass] : nil; }
+- (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row at:(double)time {
+  int w = lround(size.width * scale), h = lround(size.height * scale);
+  if (!_scene || w < 1 || h < 1 || _phase) return NO;
+  if (!_first) _first = time;
+  _time = time, _size = size, _random = ApxSCNRandom(), _thread = NSThread.currentThread;
+  _shape[0] = w, _shape[1] = h, _shape[2] = samples >= 8 ? 4 : samples >= 2 ? 2 : 1, _shape[3] = samples >= 16 ? 4 : samples >= 4 ? 2 : 1;
+  id<SCNSceneRendererDelegate> d = _delegate;
+  id<SCNSceneRenderer> me = _owner;
+  _phase = 1;
+  if ([d respondsToSelector:@selector(renderer:willRenderScene:atTime:)]) [d renderer:me willRenderScene:_scene atTime:time];
+  [_metal close];
+  if (_metal && !_metal->used) _metal = nil;
+  _phase = 2;
+  __block ApxSCNShot *shot = nil;
+  NSMutableArray<SCNTechnique *> *techniques = [NSMutableArray new];
+  SCNNode *eye = self.eye;
+  [ApxSCNStage apply:^{
+    shot = [self shotFrom:eye size:size width:w height:h include:~(NSUInteger)0 exclude:0 under:nil with:nil];
+    // UNDOCUMENTED: that of the camera comes first
+    if (eye.camera.technique) [techniques addObject:eye.camera.technique];
+    id<SCNTechniqueSupport> own = (id<SCNTechniqueSupport>)me;
+    if (own.technique) [techniques addObject:own.technique];
+  }];
+  shot->f.samples_x = _shape[2], shot->f.samples_y = _shape[3];
+  BOOL done;
+  if (_metal || shot->mixed || techniques.count) {
+    if (!_metal) _metal = [self samples];
+    done = _metal && [shot into:_metal owner:self];
+    for (SCNTechnique *t in techniques) if (done) _metal = [t _apxRun:_metal shot:shot render:self eye:eye scale:scale] ?: _metal;
+  } else {
+    uint32_t count;
+    ApxItem *items = [shot items:&count];
+    shot->f.items = items, shot->f.item_count = count;
+    done = items && apx_raster(&shot->f, bgra, row, NULL, NULL);
+    free(items), shot->f.items = NULL;
+  }
+  _done = shot, _phase = 3;
+  if ([d respondsToSelector:@selector(renderer:didRenderScene:atTime:)]) [d renderer:me didRenderScene:_scene atTime:time];
+  [_metal close];
+  if (_metal && done) done = [shot develop:_metal into:bgra row:row];
+  _phase = 0, _metal = nil, _done = nil, _thread = nil;
   if (done && _overlay) {  // the 2D scene in front
     CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
     CGContextRef c = CGBitmapContextCreate(bgra, w, h, 8, row, rgb, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
@@ -605,21 +693,106 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   if (w < 1 || h < 1 || w > 8192 || h > 8192) return NULL;
   size_t row = (size_t)w * 4;
   NSMutableData *d = [NSMutableData dataWithLength:row * h];
-  id<SCNSceneRendererDelegate> to = _delegate;
-  id<SCNSceneRenderer> me = _owner;
-  if (_scene && [to respondsToSelector:@selector(renderer:willRenderScene:atTime:)]) [to renderer:me willRenderScene:_scene atTime:time];
   @synchronized(self) {
-    if (![self draw:size scale:scale samples:samples into:d.mutableBytes row:row] && _background) {  // no scene
+    if (![self draw:size scale:scale samples:samples into:d.mutableBytes row:row at:time] && _background) {  // no scene
       V4 c = ApxSCNColor(_background);
       uint8_t p[4] = {apx_srgb(c.z) * c.w * 255 + 0.5f, apx_srgb(c.y) * c.w * 255 + 0.5f, apx_srgb(c.x) * c.w * 255 + 0.5f, c.w * 255 + 0.5f};
       memset_pattern4(d.mutableBytes, p, d.length);
     }
   }
-  if (_scene && [to respondsToSelector:@selector(renderer:didRenderScene:atTime:)]) [to renderer:me didRenderScene:_scene atTime:time];
   CGDataProviderRef from = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
   CGImageRef image = CGImageCreate(w, h, 8, 32, row, rgb, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little, from, NULL, true, kCGRenderingIntentDefault);
   CGColorSpaceRelease(rgb), CGDataProviderRelease(from);
   return image;
+}
+@end
+
+@implementation ApxSCNShot
+- (void)dealloc { free(mirror); }
+- (ApxItem *)items:(uint32_t *)count {
+  ApxItem *items = NULL;
+  *count = 0;
+  if (posix_memalign((void **)&items, 16, (list->_count + 1) * sizeof *items)) return NULL;
+  for (uint32_t i = 0; i < list->_count; i++) {
+    Listed *l = (Listed *)list->_all + i;
+    if (!(l->item.faces & 128) && !l->draw && !l->asks) items[(*count)++] = l->item;
+  }
+  return items;
+}
+// All of it, in its order: some by Raster.c, some by Metal.
+- (BOOL)into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner { return [self into:m owner:owner onTop:NO]; }
+- (BOOL)into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner onTop:(BOOL)onTop {
+  [m close];
+  size_t samples = (size_t)m->width * m->height;
+  V4 *before = NULL;
+  float *deep = NULL;
+  ApxFrame g = f;
+  g.width = m->width / m->samples_x, g.height = m->height / m->samples_y, g.samples_x = m->samples_x, g.samples_y = m->samples_y, g.samples = m->color, g.depths = m->depth, g.goes_on = onTop;
+  if (m->used && !onTop) {  // the delegate drew before the scene: that goes over the background
+    if (posix_memalign((void **)&before, 16, samples * 16) || !(deep = malloc(samples * 4))) return free(before), NO;
+    memcpy(before, m->color, samples * 16), memcpy(deep, m->depth, samples * 4);
+    BOOL done = apx_raster(&g, NULL, 0, NULL, NULL);
+    for (size_t i = 0; i < samples; i++) m->color[i] = before[i] + m->color[i] * (1 - before[i].w), m->depth[i] = deep[i];
+    free(before), free(deep);
+    if (!done) return NO;
+    g.goes_on = 1;
+  }
+  m->projection = f.projection;
+  ApxItem *items = NULL;
+  if (posix_memalign((void **)&items, 16, (list->_count + 1) * sizeof *items)) return NO;
+  uint32_t count = 0;
+  BOOL done = YES;
+  for (uint32_t i = 0; i <= list->_count && done; i++) {
+    Listed *l = i < list->_count ? (Listed *)list->_all + i : NULL;
+    if (l && (l->item.faces & 128)) continue;
+    if (l && !l->draw && !l->asks) { items[count++] = l->item; continue; }
+    if (count || !g.goes_on) {
+      [m close];
+      g.items = items, g.item_count = count;
+      done = apx_raster(&g, NULL, 0, NULL, NULL), g.goes_on = 1, count = 0;
+    }
+    if (!l || !done) continue;
+    if (l->draw) [l->draw drawIn:m.encoder];
+    else [self ask:l->asks owner:owner];
+  }
+  [m close];
+  free(items);
+  return done;
+}
+- (void)drawIn:(id<MTLRenderCommandEncoder>)e {
+  for (uint32_t i = 0; i < list->_count; i++) {
+    Listed *l = (Listed *)list->_all + i;
+    if (l->draw && !(l->item.faces & 128)) [l->draw drawIn:e];
+  }
+}
+- (void)ask:(SCNNode *)n owner:(ApxSCNRender *)owner {
+  id<SCNNodeRendererDelegate> d = n.rendererDelegate;
+  if (![d respondsToSelector:@selector(renderNode:renderer:arguments:)]) return;
+  ApxShaderNode s;
+  ApxSCNFillNode(&s, &shader, n._apxWorldNow, ApxNoBox);
+  NSValue *(^of)(M4) = ^NSValue *(M4 m) { return [NSValue valueWithSCNMatrix4:M4To(m)]; };
+  [d renderNode:n renderer:(SCNRenderer *)owner->_owner arguments:@{SCNModelTransform : of(s.modelTransform), SCNViewTransform : of(shader.viewTransform), SCNProjectionTransform : of(shader.projectionTransform),
+    SCNNormalTransform : of(s.normalTransform), SCNModelViewTransform : of(s.modelViewTransform), SCNModelViewProjectionTransform : of(s.modelViewProjectionTransform)}];
+}
+- (BOOL)develop:(ApxSCNMetal *)m into:(uint8_t *)bgra row:(size_t)row {
+  ApxFrame g = f;
+  g.samples_x = m->samples_x, g.samples_y = m->samples_y, g.samples = m->color, g.depths = m->depth, g.goes_on = 1, g.items = NULL, g.item_count = 0;
+  return apx_raster(&g, bgra, row, NULL, NULL);
+}
+- (ApxSCNMetal *)joined:(ApxSCNMetal *)m queue:(id<MTLCommandQueue>)queue {  // one sample for each pixel: the mean color and the nearest distance
+  if (m->samples_x * m->samples_y == 1) return m;
+  ApxSCNMetal *to = [ApxSCNMetal of:queue width:f.width height:f.height];
+  if (!to) return nil;
+  ApxFrame g = f;
+  g.samples_x = m->samples_x, g.samples_y = m->samples_y, g.samples = m->color, g.depths = m->depth, g.goes_on = 1, g.items = NULL, g.item_count = 0;
+  if (!apx_raster(&g, NULL, 0, (float *)to->color, NULL)) return nil;
+  for (int y = 0; y < m->height; y++)
+    for (int x = 0; x < m->width; x++) {
+      float *d = to->depth + (size_t)(y / m->samples_y) * f.width + x / m->samples_x;
+      *d = fmaxf(*d, m->depth[(size_t)y * m->width + x]);
+    }
+  to->samples_x = to->samples_y = 1, to->projection = m->projection;
+  return to;
 }
 @end

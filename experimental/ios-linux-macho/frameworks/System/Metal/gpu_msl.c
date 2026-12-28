@@ -338,6 +338,14 @@ static const char indirect[] =
     "struct MTLDrawIndexedPrimitivesIndirectArguments { uint indexCount, instanceCount, indexStart; int baseVertex; uint baseInstance; };"
     "struct MTLDispatchThreadgroupsIndirectArguments { uint threadgroupsPerGrid[3]; };"
     "struct MTLDrawPatchIndirectArguments { uint patchCount, instanceCount, patchStart, baseInstance; };";
+// <SceneKit/scn_metal>, from the documentation of SCNProgram. The numbers of the attributes are apksim's own, in the order of the names (UNDOCUMENTED).
+static const char scene[] =
+    "#define SCNVertexSemanticPosition 0\n#define SCNVertexSemanticNormal 1\n#define SCNVertexSemanticTangent 2\n#define SCNVertexSemanticColor 3\n#define SCNVertexSemanticSkinJoints 4\n"
+    "#define SCNVertexSemanticSkinWeights 5\n#define SCNVertexSemanticTexcoord0 6\n#define SCNVertexSemanticTexcoord1 7\n#define SCNVertexSemanticTexcoord2 8\n#define SCNVertexSemanticTexcoord3 9\n"
+    "struct SCNSceneBuffer { float4x4 viewTransform, inverseViewTransform, projectionTransform, viewProjectionTransform, viewToCubeTransform; float4 ambientLightingColor, fogColor; float3 fogParameters;"
+    " float time, sinTime, cosTime, random01; };"
+    "struct default_node_t { float4x4 modelTransform, inverseModelTransform, modelViewTransform, inverseModelViewTransform, normalTransform, modelViewProjectionTransform, inverseModelViewProjectionTransform;"
+    " float2x3 boundingBox, worldBoundingBox; };";
 static const struct { const char *name; MtKind kind; uint8_t size; } scalars[] = {
     {"void", MT_VOID, 0}, {"bool", MT_BOOL, 1}, {"char", MT_CHAR, 1}, {"uchar", MT_UCHAR, 1}, {"short", MT_SHORT, 2}, {"ushort", MT_USHORT, 2}, {"int", MT_INT, 4}, {"uint", MT_UINT, 4},
     {"long", MT_LONG, 8}, {"ulong", MT_ULONG, 8}, {"half", MT_HALF, 2}, {"float", MT_FLOAT, 4}, {"int8_t", MT_CHAR, 1}, {"uint8_t", MT_UCHAR, 1}, {"int16_t", MT_SHORT, 2}, {"uint16_t", MT_USHORT, 2},
@@ -2868,6 +2876,7 @@ L *apxm_compile(const char *source, const char *const *macros, int nmacros, char
     }
     if (strstr(source, "IndirectArguments")) { preprocess(l, words(l, indirect)); l->tokens.n--; }
     if (strstr(source, "SwiftUI")) { preprocess(l, words(l, swiftui)); l->tokens.n--; }  // without its end
+    if (strstr(source, "scn_metal")) { preprocess(l, words(l, scene)); l->tokens.n--; }
     preprocess(l, words(l, l->source));
     l->tokens.t = copy_of(l, l->tokens.t, sizeof *l->tokens.t * (size_t)l->tokens.n);
     top_level(l);

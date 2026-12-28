@@ -444,11 +444,11 @@ static float *field(Particle *p, NSString *name, int *count) {
       else if (_imageSequenceAnimationMode == SCNParticleImageSequenceAnimationModeAutoReverse) { int round = 2 * frames - 2; frame = ((frame % round) + round) % round; if (frame >= frames) frame = round - frame; }
       else frame = ((frame % frames) + frames) % frames;
     } else frame = 0;
-    float u0 = (float)(frame % columns) / columns, v1 = 1 - (float)(frame / columns) / rows;
+    float u0 = (float)(frame % columns) / columns, v0 = (float)(frame / columns) / rows;
     V4 c = {apx_linear(p.color.x) * p.intensity, apx_linear(p.color.y) * p.intensity, apx_linear(p.color.z) * p.intensity, MIN(1, MAX(0, p.opacity * p.color.w))};
     for (int j = 0; j < 4; j++) {
       int a = 4 * k + j, sx = j == 1 || j == 2, sy = j >= 2;
-      position[a] = at + x * (sx ? half : -half) + y * (sy ? tall : -tall), normal[a] = z, color[a] = c, uv[a] = (V2){u0 + (float)sx / columns, v1 - (float)(1 - sy) / rows};
+      position[a] = at + x * (sx ? half : -half) + y * (sy ? tall : -tall), normal[a] = z, color[a] = c, uv[a] = (V2){u0 + (float)sx / columns, v0 + (float)(1 - sy) / rows};
     }
     static const uint32_t corner[6] = {0, 1, 2, 0, 2, 3};
     for (int j = 0; j < 6; j++) index[6 * k + j] = 4 * k + corner[j];

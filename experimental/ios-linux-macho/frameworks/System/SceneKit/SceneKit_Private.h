@@ -48,6 +48,26 @@ NSSet *ApxSCNClasses(void);
 #define APX_VALUE(...) APX_CODED(__VA_ARGS__) \
   - (id)copyWithZone:(NSZone *)zone { id o = [self.class new]; ApxSCNCopy(self, o); return o; }
 
+// ---- Shaders ----
+// Materials and geometries: values for arguments of shaders have any name, also "structure.member".
+id ApxSCNUsual(NSDictionary *modifiers, NSString *key);
+#define APX_SHADABLE \
+  - (void)setProgram:(SCNProgram *)p { ApxSCNChanged(), _program = p; } \
+  - (void)setShaderModifiers:(NSDictionary *)m { ApxSCNChanged(), _shaderModifiers = [m copy]; } \
+  - (void)handleBindingOfSymbol:(NSString *)symbol usingBlock:(SCNBindingBlock)block {} /* asked only by programs in GLSL */ \
+  - (void)handleUnbindingOfSymbol:(NSString *)symbol usingBlock:(SCNBindingBlock)block {} \
+  - (id)valueForUndefinedKey:(NSString *)key { id v; @synchronized(self) { v = _apxValues[key]; } return v ?: ApxSCNUsual(_shaderModifiers, key); } \
+  - (void)setValue:(id)v forUndefinedKey:(NSString *)key { \
+    ApxSCNWillChange(self, key); \
+    @synchronized(self) { if (!_apxValues) _apxValues = [NSMutableDictionary new]; _apxValues[key] = v; } \
+  } \
+  - (BOOL)_apxIsOwn:(NSString *)path { /* a member of a structure, not of a property */ \
+    NSUInteger dot = [path rangeOfString:@"."].location; \
+    return dot != NSNotFound && ![self respondsToSelector:NSSelectorFromString([path substringToIndex:dot])]; \
+  } \
+  - (id)valueForKeyPath:(NSString *)path { return [self _apxIsOwn:path] ? [self valueForUndefinedKey:path] : [super valueForKeyPath:path]; } \
+  - (void)setValue:(id)v forKeyPath:(NSString *)path { if ([self _apxIsOwn:path]) [self setValue:v forUndefinedKey:path]; else [super setValue:v forKeyPath:path]; }
+
 // ---- Animations ----
 @interface ApxSCNAnimations : NSObject  // those of one object
 @property(nonatomic, readonly) BOOL active;
@@ -139,6 +159,7 @@ typedef struct {
 }
 - (void)measure;  // sets the box
 @end
+ApxSCNMesh *ApxSCNLike(ApxSCNMesh *mesh);  // a copy whose points can be changed
 // The shapes. y goes up. Each returns a new mesh, or nil without memory.
 ApxSCNMesh *ApxSCNBoxMesh(double w, double h, double l, int ws, int hs, int ls, double chamfer, int cs);
 ApxSCNMesh *ApxSCNPlaneMesh(double w, double h, int ws, int hs, double corner, int cs);
@@ -164,6 +185,7 @@ ApxSCNMesh *ApxSCNExtruded(UIBezierPath *path, double flatness, double depth, do
 @interface ApxSCNPicture : NSObject {
  @public
   ApxImage image;
+  id<MTLTexture> _textures[2];  // the same for shaders of the app, once one asked: of colors, of numbers
 }
 + (ApxSCNPicture *)of:(id)contents;       // NULL for a color, or what cannot be shown; kept for contents that do not change
 + (ApxSCNPicture *)ofImage:(CGImageRef)image;
@@ -171,6 +193,7 @@ ApxSCNMesh *ApxSCNExtruded(UIBezierPath *path, double flatness, double depth, do
 @interface ApxSCNAround : NSObject {      // of six pictures, or one of the whole sphere
  @public
   ApxSurroundings s;
+  id<MTLTexture> _texture;
 }
 + (ApxSCNAround *)of:(SCNMaterialProperty *)property;
 @end
@@ -246,13 +269,16 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
   UIColor *_background;
   CGSize _size;  // of the last picture, in points
   int _items, _triangles;
+  double _first;  // when the first picture was made: shaders count from there
 }
 - (SCNNode *)eye;                                       // the point of view, the first camera of the scene, or one that sees everything
 - (M4)view;                                             // from the scene to the camera
 - (M4)projection:(CGSize)size;
 - (BOOL)step:(double)time;                              // the parts of a frame before it is drawn; YES if something moves
 - (CGImageRef)picture:(CGSize)size scale:(double)scale samples:(int)samples at:(double)time CF_RETURNS_RETAINED;
-- (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row;
+- (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row at:(double)time;  // tells the delegate before and after it
+- (id<MTLRenderCommandEncoder>)encoder;                  // only while a picture is drawn; nil at other times
+- (MTLRenderPassDescriptor *)pass;
 - (NSArray<SCNHitTestResult *> *)hit:(CGPoint)point size:(CGSize)size options:(NSDictionary *)options;
 - (V3)project:(V3)p size:(CGSize)size;
 - (V3)unproject:(V3)p size:(CGSize)size;

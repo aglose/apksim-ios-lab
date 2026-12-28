@@ -257,10 +257,7 @@ APX_SHOWN(BOOL, paused, setPaused)
   _filters = [filters copy];
   if (filters.count) apx_gap("SceneKit: Core Image filters of a node are not applied");
 }
-- (void)setRendererDelegate:(id<SCNNodeRendererDelegate>)d {
-  _rendererDelegate = d;
-  if (d) apx_gap("SceneKit: a node's renderer delegate is not asked to draw");
-}
+- (void)setRendererDelegate:(id<SCNNodeRendererDelegate>)d { ApxSCNChanged(), _rendererDelegate = d; }
 - (void)setPhysicsBody:(SCNPhysicsBody *)body {
   if (body == _physicsBody) return;
   ApxSCNChanged();

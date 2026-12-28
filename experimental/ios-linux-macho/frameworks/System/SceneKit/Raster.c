@@ -76,14 +76,14 @@ static inline int wrapped(int i, int n, int mode) {
   if (mode == APX_MIRROR) return (i %= 2 * n) < 0 ? i += 2 * n : i, i < n ? i : 2 * n - 1 - i;
   return mode == APX_BORDER ? -1 : i < 0 ? 0 : n - 1;
 }
-static V4 filtered(const ApxImage *image, int level, float u, float v, const ApxMap *map, int linear) {  // v from the bottom
+static V4 filtered(const ApxImage *image, int level, float u, float v, const ApxMap *map, int linear) {  // v from the top, as shaders have it
   int w = image->width >> level, h = image->height >> level;
   if (w < 1) w = 1;
   if (h < 1) h = 1;
   const float *table = map->raw ? to_raw : to_linear;
   // whole turns are taken off first, so that a large coordinate keeps its fraction
   u = clampf(u, -1e6f, 1e6f), v = clampf(v, -1e6f, 1e6f);
-  float x = u * w, y = (1 - v) * h;
+  float x = u * w, y = v * h;
   if (!linear) {
     int i = wrapped((int)floorf(x), w, map->wrap_s), j = wrapped((int)floorf(y), h, map->wrap_t);
     return i < 0 || j < 0 ? map->border : texel(image, level, i, j, table);
@@ -145,7 +145,7 @@ static V3 looking(const ApxSurroundings *s, V3 d, float blur) {  // blur: 0 to 1
   const ApxMap *map = &plain;
   if (s->sphere) {
     image = s->sphere, map = &round_it;
-    u = atan2f(d.x, -d.z) / (2 * (float)M_PI) + 0.5f, v = 1 - acosf(clampf(d.y, -1, 1)) / (float)M_PI;
+    u = atan2f(d.x, -d.z) / (2 * (float)M_PI) + 0.5f, v = acosf(clampf(d.y, -1, 1)) / (float)M_PI;
   } else {  // the faces as seen from inside
     float x = fabsf(d.x), y = fabsf(d.y), z = fabsf(d.z);
     int face;
@@ -153,7 +153,7 @@ static V3 looking(const ApxSurroundings *s, V3 d, float blur) {  // blur: 0 to 1
     if (x >= y && x >= z) face = d.x > 0 ? 0 : 1, m = x, a = d.x > 0 ? d.z : -d.z, b = d.y;
     else if (y >= z) face = d.y > 0 ? 2 : 3, m = y, a = d.x, b = d.y > 0 ? d.z : -d.z;
     else face = d.z > 0 ? 4 : 5, m = z, a = d.z > 0 ? -d.x : d.x, b = d.y;
-    image = s->face[face], u = 0.5f + 0.5f * a / m, v = 0.5f + 0.5f * b / m;
+    image = s->face[face], u = 0.5f + 0.5f * a / m, v = 0.5f - 0.5f * b / m;
   }
   if (!image || !image->levels) return (V3){0, 0, 0};
   float lod = blur * (image->levels - 1);
@@ -377,12 +377,12 @@ static void take_face(const Work *w, uint32_t id, Face *f) {
     f->a[i] = ((double)m->y - n->y) / area, f->b[i] = ((double)n->x - m->x) / area, f->c[i] = ((double)m->x * n->y - (double)n->x * m->y) / area;
   }
   V3 e1 = q->at - p->at, e2 = r->at - p->at;
-  f->flat = unit(simd_cross(e1, e2)), f->bent = 0;
-  if (f->item->material->has_normal) {
+  f->flat = unit(simd_cross(e1, e2)), f->bent = 0, f->tangent = f->bitangent = (V3){0, 0, 0};
+  if (f->item->material->has_normal || f->item->stages) {
     int k = f->item->material->normal.channel;
     V2 u1 = q->uv[k] - p->uv[k], u2 = r->uv[k] - p->uv[k];
     float d = u1.x * u2.y - u2.x * u1.y;
-    if (fabsf(d) > 1e-12f) f->tangent = unit((e1 * u2.y - e2 * u1.y) / d), f->bitangent = unit((e2 * u1.x - e1 * u2.x) / d), f->bent = 1;
+    if (fabsf(d) > 1e-12f) f->tangent = unit((e1 * u2.y - e2 * u1.y) / d), f->bitangent = unit((e1 * u2.x - e2 * u1.x) / d), f->bent = 1;  // the bitangent goes up in the picture, v down
   }
 }
 static inline void weights(const Face *f, double x, double y, float w[3]) {  // of the corners at a place of the screen, as they are in space
@@ -440,7 +440,7 @@ static V3 arriving(const ApxLight *l, V3 at, V3 n, int part, V3 *to, float *shad
     } else if (l->type == APX_AREA) color *= clampf(-simd_dot(*to, l->direction), 0, 1);
     if (l->gobo && l->type == APX_SPOT) {
       V4 p = simd_mul(l->to_map, with(at, 1));
-      Coordinates c = {.at = {{p.x / p.w * 0.5f + 0.5f, p.y / p.w * 0.5f + 0.5f}, {0, 0}}};
+      Coordinates c = {.at = {{p.x / p.w * 0.5f + 0.5f, 0.5f - p.y / p.w * 0.5f}, {0, 0}}};
       if (p.w > 0) color *= sample(l->gobo, &c).xyz;
     }
   }
@@ -456,15 +456,38 @@ static inline float physical_spread(float nh, float a2) {
   float d = nh * nh * (a2 - 1) + 1;
   return a2 / ((float)M_PI * d * d);
 }
-static V4 shade(const Work *w, const Face *f, double x, double y) {  // linear, multiplied by its alpha
+typedef struct { ApxSurface s; Coordinates c; float far_away; } Look;  // one sample; places and directions of the scene, unless a shader has it
+static ApxMap with_intensity(const ApxMap *m, float intensity) { ApxMap c = *m; c.intensity = intensity; return c; }
+static V3 reflected_picture(const ApxFrame *frame, const ApxMaterial *m, V3 E, V3 N) {
+  V3 seen, R = simd_reflect(-E, N);
+  if (m->reflected) seen = looking(m->reflected, R, 0) * m->reflective.intensity;
+  else {
+    Coordinates round_it = {.at = {{0, 0}, {0, 0}}};
+    V3 r = simd_mul(frame->view, with(R, 0)).xyz;
+    float s = 2 * sqrtf(r.x * r.x + r.y * r.y + (r.z + 1) * (r.z + 1));
+    if (s > 1e-6f) round_it.at[0] = round_it.at[1] = (V2){r.x / s + 0.5f, 0.5f - r.y / s};
+    seen = sample(&m->reflective, &round_it).xyz;
+  }
+  return m->fresnel > 0 ? seen * powf(clampf(1 - simd_dot(N, E), 0, 1), m->fresnel) : seen;
+}
+static inline V2 coordinates(const ApxMap *m, const Coordinates *c) {
+  V2 at = c->at[m->channel];
+  return (V2){m->u[0] * at.x + m->u[1] * at.y + m->u[2], m->v[0] * at.x + m->v[1] * at.y + m->v[2]};
+}
+static inline float seen_part(const ApxMaterial *m, const ApxSurface *s) {  // its alpha
+  return clampf((m->rgb_zero ? 1 - luminance(s->transparent.xyz) * m->transparency : s->transparent.w) * s->diffuse.w, 0, 1);
+}
+// What the material is at a place. all: also what the lighting model does not ask for, as a shader may. 0: nothing of it is seen.
+static int look(const Work *w, const Face *f, double x, double y, int all, Look *k_) {
   const ApxFrame *frame = w->frame;
   const ApxItem *it = f->item;
   const ApxMaterial *m = it->material;
+  ApxSurface *s = &k_->s;
   float k[3], kx[3], ky[3];
   weights(f, x, y, k), weights(f, x + frame->samples_x, y, kx), weights(f, x, y + frame->samples_y, ky);
 #define ACROSS(what) (f->v[0]->what * k[0] + f->v[1]->what * k[1] + f->v[2]->what * k[2])
   V3 at = ACROSS(at), to_eye = frame->perspective ? frame->eye - at : (V3){frame->view.columns[0].z, frame->view.columns[1].z, frame->view.columns[2].z};
-  float far_away = simd_length(to_eye);
+  k_->far_away = frame->perspective ? simd_length(to_eye) : fabsf(simd_dot(frame->eye - at, to_eye));
   V3 E = unit(to_eye);
   Coordinates c;
   for (int i = 0; i < 2; i++) {
@@ -472,14 +495,14 @@ static V4 shade(const Work *w, const Face *f, double x, double y) {  // linear, 
     c.at[i] = a * k[0] + b * k[1] + d * k[2];
     c.dx[i] = a * kx[0] + b * kx[1] + d * kx[2] - c.at[i], c.dy[i] = a * ky[0] + b * ky[1] + d * ky[2] - c.at[i];
   }
+  k_->c = c;
   V4 tint = it->color ? ACROSS(color) : (V4){1, 1, 1, 1};
   V4 base = sample(&m->diffuse, &c) * tint;
   if (it->color && tint.w < 1) base.xyz *= tint.w;
-  V4 let = sample(&m->transparent, &c);
-  float alpha = (m->rgb_zero ? 1 - luminance(let.xyz) * m->transparency : let.w * m->transparency) * it->opacity * base.w;
-  alpha = clampf(alpha, 0, 1);
-  if (alpha <= 0 && m->model != APX_SHADOW_ONLY) return (V4){0, 0, 0, 0};
-  V3 diffuse = opaque_color(base), N = it->normal ? unit(ACROSS(normal)) : f->flat;
+  s->transparent = sample(&m->transparent, &c);
+  s->diffuse = with(opaque_color(base), base.w * it->opacity * (m->rgb_zero ? 1 : m->transparency));
+  if (!all && m->model != APX_SHADOW_ONLY && seen_part(m, s) <= 0) return 0;
+  V3 N = it->normal ? unit(ACROSS(normal)) : f->flat;
   // the side that is seen: normals of a face seen from behind point away
   if (it->kind == APX_TRIANGLES) {
     V3 facing = simd_dot(f->flat, E) < 0 ? -f->flat : f->flat;
@@ -487,101 +510,120 @@ static V4 shade(const Work *w, const Face *f, double x, double y) {  // linear, 
     else if (it->faces != 1 && simd_dot(N, facing) < 0) N = -N;
   } else if (!it->normal) N = E;
 #undef ACROSS
-  if (f->bent) {
-    V4 bump = sample(&(ApxMap){.image = m->normal.image, .color = m->normal.color, .border = m->normal.border, .intensity = 1, .u = {m->normal.u[0], m->normal.u[1], m->normal.u[2]},
-      .v = {m->normal.v[0], m->normal.v[1], m->normal.v[2]}, .wrap_s = m->normal.wrap_s, .wrap_t = m->normal.wrap_t, .magnify = m->normal.magnify, .minify = m->normal.minify,
-      .mip = m->normal.mip, .channel = m->normal.channel, .raw = 1}, &c);
-    V3 b = opaque_color(bump) * 2 - 1;
+  if (f->bent && m->has_normal) {
+    ApxMap map = with_intensity(&m->normal, 1);
+    V3 b = opaque_color(sample(&map, &c)) * 2 - 1;
     N = unit(f->tangent * (b.x * m->normal.intensity) + f->bitangent * (b.y * m->normal.intensity) + N * (b.z > 0.01f ? b.z : 0.01f));
   }
-  float occlusion = number(&m->occlusion, &c);
-  V3 color = {0, 0, 0}, shine = {0, 0, 0};
+  s->view = E, s->position = at, s->normal = N;
+  s->ambientOcclusion = number(&m->occlusion, &c), s->shininess = m->shininess, s->fresnel = m->fresnel;
+  int physical = m->model == APX_PHYSICAL;
+  s->metalness = physical || all ? clampf(number(&m->metalness, &c), 0, 1) : 0, s->roughness = physical || all ? clampf(number(&m->roughness, &c), 0, 1) : 0;
+  s->specular = !physical && m->model > APX_LAMBERT && m->model != APX_SHADOW_ONLY ? sample(&m->specular, &c) : all ? sample(&m->specular, &c) : (V4){0, 0, 0, 0};
+  if (m->ambient_is_diffuse) s->ambient = s->diffuse;
+  else { V4 a = sample(&m->ambient, &c); s->ambient = with(opaque_color(a), a.w); }
+  s->selfIllumination = m->has_self ? sample(&m->self, &c) : (V4){0, 0, 0, 0};
+  s->emission = sample(&m->emission, &c);
+  s->multiply = (V4){1, 1, 1, 1};
+  if (m->multiply.image || m->multiply.color.x != 1 || m->multiply.color.y != 1 || m->multiply.color.z != 1) {
+    ApxMap map = with_intensity(&m->multiply, 1);
+    s->multiply = 1 - (1 - sample(&map, &c)) * m->multiply.intensity;
+  }
+  s->reflective = m->has_reflective && !physical ? with(reflected_picture(frame, m, E, N), 1) : (V4){0, 0, 0, 0};
+  if (all) {
+    s->tangent = f->tangent, s->bitangent = f->bitangent;
+    s->diffuseTexcoord = coordinates(&m->diffuse, &c), s->ambientTexcoord = coordinates(&m->ambient, &c), s->specularTexcoord = coordinates(&m->specular, &c);
+    s->emissionTexcoord = coordinates(&m->emission, &c), s->multiplyTexcoord = coordinates(&m->multiply, &c), s->transparentTexcoord = coordinates(&m->transparent, &c);
+  }
+  return 1;
+}
+#define EACH_LIGHT(l) for (uint32_t i_ = 0; i_ < frame->light_count; i_++) for (const ApxLight *l = it->lights >> i_ & 1 ? frame->lights + i_ : NULL; l; l = NULL)
+// The light that a surface gets, for the models that are not physical.
+static ApxContribution lighted(const ApxFrame *frame, const ApxItem *it, const ApxSurface *s) {
+  const ApxMaterial *m = it->material;
+  ApxContribution sum = {.ambient = frame->ambient};
+  int glossy = m->model != APX_LAMBERT && s->specular.x + s->specular.y + s->specular.z > 0;
+  if (it->probes) sum.ambient += surrounding_light(it->probes, s->normal);
+  EACH_LIGHT(l) {
+    int parts = l->type == APX_AREA ? 4 : 1;
+    for (int p = 0; p < parts; p++) {
+      V3 L;
+      float shadow;
+      V3 come = arriving(l, s->position, s->normal, parts > 1 ? p + 4 : 0, &L, &shadow) / parts;
+      float nl = simd_dot(s->normal, L);
+      if (nl <= 0) continue;
+      sum.diffuse += come * nl;
+      if (glossy) {
+        float g = m->model == APX_PHONG ? simd_dot(simd_reflect(-L, s->normal), s->view) : simd_dot(s->normal, unit(L + s->view));
+        if (g > 0) sum.specular += come * powf(g, m->model == APX_PHONG ? s->shininess : 4 * s->shininess) * (1 - shadow * l->shadow.w);
+      }
+    }
+  }
+  return sum;
+}
+static V3 physically(const ApxFrame *frame, const ApxItem *it, const Look *k) {
+  const ApxMaterial *m = it->material;
+  const ApxSurface *s = &k->s;
+  V3 N = s->normal, E = s->view, diffuse = s->diffuse.xyz, color = {0, 0, 0};
+  float metal = s->metalness, rough = clampf(s->roughness, 0.045f, 1), a = rough * rough, a2 = a * a;
+  V3 F0 = mix3((V3){0.04f, 0.04f, 0.04f}, diffuse, metal), matte = diffuse * (1 - metal);
+  float nv = clampf(simd_dot(N, E), 1e-4f, 1), coat = m->has_coat ? clampf(number(&m->coat, &k->c), 0, 1) : 0;
+  float coat_rough = m->has_coat ? clampf(number(&m->coat_roughness, &k->c), 0.045f, 1) : 1, coat2 = coat_rough * coat_rough * coat_rough * coat_rough;
+  EACH_LIGHT(l) {
+    int parts = l->type == APX_AREA ? 4 : 1;
+    for (int p = 0; p < parts; p++) {
+      V3 L;
+      float shadow;
+      V3 come = arriving(l, s->position, N, parts > 1 ? p + 4 : 0, &L, &shadow) / parts;
+      float nl = simd_dot(N, L);
+      if (nl <= 0) continue;
+      V3 H = unit(L + E);
+      float nh = clampf(simd_dot(N, H), 0, 1), vh = clampf(simd_dot(E, H), 0, 1), g = 0.5f / (nl * sqrtf(nv * nv * (1 - a2) + a2) + nv * sqrtf(nl * nl * (1 - a2) + a2));
+      float grazing = 1 - vh, g5 = grazing * grazing * grazing * grazing * grazing;
+      V3 F = F0 + (1 - F0) * g5;
+      // a light of full strength on a white surface that faces it gives white, as with the other models: the factor pi is left out of both parts
+      V3 one = matte * (1 - F) + F * (physical_spread(nh, a2) * g * (float)M_PI);
+      if (coat > 0) one = one * (1 - coat * (0.04f + 0.96f * g5)) + coat * (0.04f + 0.96f * g5) * physical_spread(nh, coat2) * 0.25f * (float)M_PI;
+      color += one * come * nl;
+    }
+  }
+  V3 around = frame->ambient, mirrored = frame->ambient;
+  const ApxSurroundings *from = it->probes && it->probes_replace ? it->probes : frame->surroundings;
+  if (from) around += surrounding_light(from, N);
+  if (it->probes && from != it->probes) around += surrounding_light(it->probes, N);
+  const ApxSurroundings *seen = it->mirrored ? it->mirrored : frame->surroundings;
+  if (seen) mirrored += looking(seen, simd_reflect(-E, N), rough * 0.9f);
+  if (m->has_self) around = s->selfIllumination.xyz;
+  // an approximation of how much of the surroundings is mirrored, from the angle and the roughness
+  float r0 = 1 - rough, r1 = 0.0425f - 0.0275f * rough, a004 = fminf(r0 * r0, exp2f(-9.28f * nv)) * r0 + r1;
+  V3 mirror = F0 * (-1.04f * a004 + 1.04f - 0.572f * rough) + (1.04f * a004 - 0.04f + 0.022f * rough);
+  return color + (around * matte + mirrored * max0(mirror)) * s->ambientOcclusion;
+}
+// The color, linear and multiplied by its alpha. given: the light that a shader worked out.
+static V4 finished(const Work *w, const Face *f, const Look *k, const ApxContribution *given, double x, double y) {
+  const ApxFrame *frame = w->frame;
+  const ApxItem *it = f->item;
+  const ApxMaterial *m = it->material;
+  const ApxSurface *s = &k->s;
+  float alpha = seen_part(m, s);
+  V3 color = {0, 0, 0};
   if (m->model == APX_SHADOW_ONLY) {
     float dark = 0;
-    for (uint32_t i = 0; i < frame->light_count; i++) {
-      const ApxLight *l = frame->lights + i;
-      if (!(it->lights >> i & 1) || !l->map) continue;
-      float s = in_shadow(l, at, N) * l->shadow.w;
-      dark = 1 - (1 - dark) * (1 - s), color = l->shadow.xyz;
+    EACH_LIGHT(l) {
+      if (!l->map) continue;
+      dark = 1 - (1 - dark) * (1 - in_shadow(l, s->position, s->normal) * l->shadow.w), color = l->shadow.xyz;
     }
     alpha *= dark;
-  } else if (m->model == APX_CONSTANT) color = diffuse;
-  else if (m->model == APX_PHYSICAL) {
-    float metal = clampf(number(&m->metalness, &c), 0, 1), rough = clampf(number(&m->roughness, &c), 0.045f, 1), a = rough * rough, a2 = a * a;
-    V3 F0 = mix3((V3){0.04f, 0.04f, 0.04f}, diffuse, metal), matte = diffuse * (1 - metal);
-    float nv = clampf(simd_dot(N, E), 1e-4f, 1), coat = m->has_coat ? clampf(number(&m->coat, &c), 0, 1) : 0;
-    float coat_rough = m->has_coat ? clampf(number(&m->coat_roughness, &c), 0.045f, 1) : 1, coat2 = coat_rough * coat_rough * coat_rough * coat_rough;
-    for (uint32_t i = 0; i < frame->light_count; i++) {
-      const ApxLight *l = frame->lights + i;
-      if (!(it->lights >> i & 1)) continue;
-      int parts = l->type == APX_AREA ? 4 : 1;
-      for (int p = 0; p < parts; p++) {
-        V3 L;
-        float shadow;
-        V3 come = arriving(l, at, N, parts > 1 ? p + 4 : 0, &L, &shadow) / parts;
-        float nl = simd_dot(N, L);
-        if (nl <= 0) continue;
-        V3 H = unit(L + E);
-        float nh = clampf(simd_dot(N, H), 0, 1), vh = clampf(simd_dot(E, H), 0, 1), g = 0.5f / (nl * sqrtf(nv * nv * (1 - a2) + a2) + nv * sqrtf(nl * nl * (1 - a2) + a2));
-        float grazing = 1 - vh, g5 = grazing * grazing * grazing * grazing * grazing;
-        V3 F = F0 + (1 - F0) * g5;
-        // a light of full strength on a white surface that faces it gives white, as with the other models: the factor pi is left out of both parts
-        V3 one = matte * (1 - F) + F * (physical_spread(nh, a2) * g * (float)M_PI);
-        if (coat > 0) one = one * (1 - coat * (0.04f + 0.96f * g5)) + coat * (0.04f + 0.96f * g5) * physical_spread(nh, coat2) * 0.25f * (float)M_PI;
-        color += one * come * nl;
-      }
-    }
-    V3 around = frame->ambient, mirrored = frame->ambient;
-    if (frame->surroundings) {
-      around += surrounding_light(frame->surroundings, N);
-      mirrored += looking(frame->surroundings, simd_reflect(-E, N), rough * 0.9f);
-    }
-    if (m->has_self) around = sample(&m->self, &c).xyz;
-    // an approximation of how much of the surroundings is mirrored, from the angle and the roughness
-    float r0 = 1 - rough, r1 = 0.0425f - 0.0275f * rough, a004 = fminf(r0 * r0, exp2f(-9.28f * nv)) * r0 + r1;
-    V3 mirror = F0 * (-1.04f * a004 + 1.04f - 0.572f * rough) + (1.04f * a004 - 0.04f + 0.022f * rough);
-    color += (around * matte + mirrored * max0(mirror)) * occlusion;
   } else {
-    V3 gloss = m->model == APX_LAMBERT ? (V3){0, 0, 0} : sample(&m->specular, &c).xyz;
-    int glossy = gloss.x + gloss.y + gloss.z > 0;
-    V3 ambient = m->ambient_is_diffuse ? diffuse : opaque_color(sample(&m->ambient, &c));
-    V3 light = {0, 0, 0};
-    for (uint32_t i = 0; i < frame->light_count; i++) {
-      const ApxLight *l = frame->lights + i;
-      if (!(it->lights >> i & 1)) continue;
-      int parts = l->type == APX_AREA ? 4 : 1;
-      for (int p = 0; p < parts; p++) {
-        V3 L;
-        float shadow;
-        V3 come = arriving(l, at, N, parts > 1 ? p + 4 : 0, &L, &shadow) / parts;
-        float nl = simd_dot(N, L);
-        if (nl <= 0) continue;
-        light += come * nl;
-        if (glossy) {
-          float s = m->model == APX_BLINN ? simd_dot(N, unit(L + E)) : simd_dot(simd_reflect(-L, N), E);
-          if (s > 0) shine += gloss * come * powf(s, m->model == APX_BLINN ? 4 * m->shininess : m->shininess) * (1 - shadow * l->shadow.w);
-        }
-      }
+    if (m->model == APX_CONSTANT) color = s->diffuse.xyz + (m->ambient_is_diffuse ? (V3){0, 0, 0} : s->ambient.xyz * frame->ambient * s->ambientOcclusion);
+    else if (m->model == APX_PHYSICAL && !given) color = physically(frame, it, k);
+    else {
+      ApxContribution own;
+      if (!given) own = lighted(frame, it, s), given = &own;
+      V3 ambient = m->ambient_is_diffuse ? s->diffuse.xyz : s->ambient.xyz;  // a shader that sets the diffuse color sets both
+      color = ambient * given->ambient * s->ambientOcclusion + s->diffuse.xyz * (given->diffuse + s->selfIllumination.xyz) + s->specular.xyz * given->specular;
     }
-    color = ambient * frame->ambient * occlusion + diffuse * light;
-    if (m->has_self) color += diffuse * sample(&m->self, &c).xyz;
-    color += shine;
-  }
-  if (m->model == APX_CONSTANT && !m->ambient_is_diffuse) color += opaque_color(sample(&m->ambient, &c)) * frame->ambient * occlusion;
-  if (m->model != APX_SHADOW_ONLY) {
-    if (m->has_reflective && m->model != APX_PHYSICAL) {
-      V3 seen, R = simd_reflect(-E, N);
-      if (m->reflected) seen = looking(m->reflected, R, 0) * m->reflective.intensity;
-      else {
-        Coordinates round_it = {.at = {{0, 0}, {0, 0}}};
-        V3 r = simd_mul(frame->view, with(R, 0)).xyz;
-        float s = 2 * sqrtf(r.x * r.x + r.y * r.y + (r.z + 1) * (r.z + 1));
-        if (s > 1e-6f) round_it.at[0] = round_it.at[1] = (V2){r.x / s + 0.5f, r.y / s + 0.5f};
-        seen = sample(&m->reflective, &round_it).xyz;
-      }
-      if (m->fresnel > 0) seen *= powf(clampf(1 - simd_dot(N, E), 0, 1), m->fresnel);
-      color += seen;
-    }
+    color += s->reflective.xyz;
     if (it->mirror && frame->reflection) {  // the picture of the other side, as deep as the floor lets see
       float u = clampf((float)x / w->width * frame->reflection_width - 0.5f, 0, frame->reflection_width - 1.001f);
       float v = clampf((float)y / w->height * frame->reflection_height - 0.5f, 0, frame->reflection_height - 1.001f);
@@ -591,19 +633,83 @@ static V4 shade(const Work *w, const Face *f, double x, double y) {  // linear, 
       top += (low - top) * (v - iy);
       color = color * (1 - top.w * it->reflectivity) + top.xyz * it->reflectivity;
     }
-    color += sample(&m->emission, &c).xyz;
-    V4 times = sample(&(ApxMap){.color = {1, 1, 1, 1}, .intensity = 1}, &c);
-    if (m->multiply.image || m->multiply.color.x != 1 || m->multiply.color.y != 1 || m->multiply.color.z != 1)
-      times = 1 - (1 - sample(&(ApxMap){.image = m->multiply.image, .color = m->multiply.color, .border = m->multiply.border, .intensity = 1, .u = {m->multiply.u[0], m->multiply.u[1], m->multiply.u[2]},
-        .v = {m->multiply.v[0], m->multiply.v[1], m->multiply.v[2]}, .wrap_s = m->multiply.wrap_s, .wrap_t = m->multiply.wrap_t, .magnify = m->multiply.magnify, .minify = m->multiply.minify,
-        .mip = m->multiply.mip, .channel = m->multiply.channel}, &c)) * m->multiply.intensity;
-    color *= times.xyz;
+    color = (color + s->emission.xyz) * s->multiply.xyz;
   }
   if (frame->fog_end > 0 && frame->fog_end > frame->fog_start) {
-    float t = clampf((far_away - frame->fog_start) / (frame->fog_end - frame->fog_start), 0, 1);
+    float t = clampf((k->far_away - frame->fog_start) / (frame->fog_end - frame->fog_start), 0, 1);
     color = mix3(color, frame->fog, t <= 0 ? 0 : frame->fog_exponent == 1 ? t : powf(t, frame->fog_exponent));
   }
   return with(color * alpha, alpha);
+}
+static V4 shade(const Work *w, const Face *f, double x, double y) {
+  Look k;
+  return look(w, f, x, y, 0, &k) ? finished(w, f, &k, NULL, x, y) : (V4){0, 0, 0, 0};
+}
+
+// Shaders of the app: many samples of one item at once
+
+typedef struct { uint32_t triangle, x, y, hit; float cx, cy, z[16]; } Waiting;  // a pixel: its first sample, the samples that it covers and their middle
+typedef struct { Waiting *all; uint32_t count, room; } Queue;
+static Waiting *wait_for(Queue *q) {
+  if (q->count == q->room) {
+    uint32_t room = q->room * 2 + 256;
+    Waiting *more = realloc(q->all, room * sizeof *more);
+    if (!more) return NULL;
+    q->all = more, q->room = room;
+  }
+  return q->all + q->count++;
+}
+static void turned(ApxSurface *s, const M4 *m) {  // from the scene to the camera, or back
+  s->position = simd_mul(*m, with(s->position, 1)).xyz;
+  V3 *d[] = {&s->view, &s->normal, &s->tangent, &s->bitangent};
+  for (int i = 0; i < 4; i++) *d[i] = simd_mul(*m, with(*d[i], 0)).xyz;
+}
+enum { MOST_AT_ONCE = 4096 };
+// The colors of pixels of one item; what a shader threw away has gone[i] set.
+static int shade_all(const Work *w, const Waiting *p, uint32_t n, V4 *color, uint32_t *gone) {
+  const ApxFrame *frame = w->frame;
+  const ApxItem *it = frame->items + w->triangle[p->triangle].item;
+  uint32_t lights = 0;
+  EACH_LIGHT(l) lights += l->type == APX_AREA ? 4 : 1;
+  Look *k = aligned_alloc(16, n * sizeof *k);
+  ApxSurface *s = aligned_alloc(16, n * sizeof *s);
+  ApxContribution *c = aligned_alloc(16, n * sizeof *c);
+  ApxShaderLight *l_ = it->stages & APX_STAGE_LIGHTING ? aligned_alloc(16, ((size_t)n * lights + 1) * sizeof *l_) : NULL;
+  int done = k && s && c && (l_ || !(it->stages & APX_STAGE_LIGHTING));
+  if (done) {
+    ApxBatch b = {.surface = s, .light = c, .lights = l_, .light_count = lights, .color = color, .gone = gone, .count = n, .frame = frame, .item = it};
+    M4 back = simd_inverse(frame->view);
+    Face face = {.id = UINT32_MAX};
+    memset(gone, 0, n * sizeof *gone), memset(k, 0, n * sizeof *k), memset(c, 0, n * sizeof *c);
+    for (uint32_t i = 0; i < n; i++) {
+      if (face.id != p[i].triangle) take_face(w, p[i].triangle, &face);
+      look(w, &face, p[i].cx, p[i].cy, 1, k + i), s[i] = k[i].s, turned(s + i, &frame->view);
+    }
+    if (it->stages & APX_STAGE_SURFACE) it->modify(it->modifies, APX_STAGE_SURFACE, &b);
+    for (uint32_t i = 0; i < n; i++) {
+      k[i].s = s[i], turned(&k[i].s, &back), k[i].s.normal = unit(k[i].s.normal);
+      if (!l_) { if (it->stages & APX_STAGE_FRAGMENT && it->material->model != APX_PHYSICAL) c[i] = lighted(frame, it, &k[i].s); continue; }
+      c[i] = (ApxContribution){.ambient = frame->ambient};
+      uint32_t at = i * lights;
+      EACH_LIGHT(l) {
+        int parts = l->type == APX_AREA ? 4 : 1;
+        for (int part = 0; part < parts; part++) {
+          V3 L;
+          float shadow;
+          V3 come = arriving(l, k[i].s.position, k[i].s.normal, parts > 1 ? part + 4 : 0, &L, &shadow) / parts;
+          l_[at++] = (ApxShaderLight){with(come, 1), simd_mul(frame->view, with(L, 0)).xyz};
+        }
+      }
+    }
+    if (l_ && lights) it->modify(it->modifies, APX_STAGE_LIGHTING, &b);
+    for (uint32_t i = 0; i < n; i++) {
+      if (face.id != p[i].triangle) take_face(w, p[i].triangle, &face);
+      color[i] = finished(w, &face, k + i, l_ ? c + i : NULL, p[i].cx, p[i].cy);
+    }
+    if (it->stages & APX_STAGE_FRAGMENT) it->modify(it->modifies, APX_STAGE_FRAGMENT, &b);
+  }
+  free(k), free(s), free(c), free(l_);
+  return done;
 }
 static inline V4 blended(V4 d, V4 s, const ApxMaterial *m) {
   V4 r;
@@ -660,12 +766,59 @@ static V4 behind(const ApxFrame *f, M4 back, float x, float y) {  // the backgro
     return with(looking(f->background_sphere, unit(far_point.xyz / far_point.w - near_point.xyz / near_point.w), 0), 1);
   }
   if (f->background_map) {
-    float u = x / f->width, v = 1 - y / f->height;
+    float u = x / f->width, v = y / f->height;
     Coordinates c = {.at = {{u, v}, {u, v}}, .dx = {{1.f / f->width, 0}, {1.f / f->width, 0}}, .dy = {{0, 1.f / f->height}, {0, 1.f / f->height}}};
     V4 s = sample(f->background_map, &c);
     return s + f->background * (1 - s.w);
   }
   return f->background;
+}
+typedef struct { V4 *color; float *depth; int width, top; } Tiles;  // the samples of a band
+static int settle(const Work *w, Queue *q, Tiles t, int solid) {  // shades what waits and puts it into the picture, all of one item after another
+  int sx = w->frame->samples_x, n = sx * w->frame->samples_y;
+  V4 *color = q->count ? aligned_alloc(16, MOST_AT_ONCE * sizeof *color) : NULL;
+  uint32_t *gone = q->count ? malloc(MOST_AT_ONCE * sizeof *gone) : NULL;
+  int done = !q->count || (color && gone);
+  for (uint32_t i = 0; i < q->count && done;) {
+    uint32_t item = w->triangle[q->all[i].triangle].item, many = 1;
+    while (i + many < q->count && many < MOST_AT_ONCE && w->triangle[q->all[i + many].triangle].item == item) many++;
+    const ApxMaterial *m = w->frame->items[item].material;
+    done = shade_all(w, q->all + i, many, color, gone);
+    for (uint32_t k = 0; k < many && done; k++) {
+      const Waiting *p = q->all + i + k;
+      V4 c = color[k];
+      if (!solid && (gone[k] || (c.w <= 0 && c.x + c.y + c.z <= 0 && m->blend != APX_REPLACE))) continue;
+      if (solid) c.w = 1;
+      for (int s = 0; s < n; s++) {
+        if (!(p->hit >> s & 1)) continue;
+        size_t o = (size_t)(p->y + s / sx) * t.width + p->x + s % sx;
+        t.color[o] = solid ? c : blended(t.color[o], c, m);
+        if (!solid && m->writes_depth && c.w > 0) t.depth[o] = p->z[s];
+      }
+    }
+    i += many;
+  }
+  q->count = 0;
+  free(color), free(gone);
+  return done;
+}
+static int by_item(const void *a, const void *b, const Triangle *t) {
+  uint32_t x = t[((const Waiting *)a)->triangle].item, y = t[((const Waiting *)b)->triangle].item;
+  return x < y ? -1 : x > y;
+}
+static void sorted(Queue *q, const Triangle *t) {  // by item, each in its order; there are few items in a band
+  Waiting *to = q->count > 1 ? malloc(q->count * sizeof *to) : NULL;
+  if (!to) return;
+  int ready = 1;
+  for (uint32_t i = 1; i < q->count && ready; i++) ready = by_item(q->all + i - 1, q->all + i, t) <= 0;
+  for (uint32_t step = 1; step < q->count && !ready; step *= 2) {
+    for (uint32_t i = 0; i < q->count; i += 2 * step) {
+      uint32_t a = i, b = i + step < q->count ? i + step : q->count, m = b, e = b + step < q->count ? b + step : q->count;
+      for (uint32_t o = i; o < e; o++) to[o] = a < m && (b >= e || by_item(q->all + a, q->all + b, t) <= 0) ? q->all[a++] : q->all[b++];
+    }
+    memcpy(q->all, to, q->count * sizeof *to);
+  }
+  free(to);
 }
 static void draw_band(void *context, size_t band) {
   Job *job = context;
@@ -673,16 +826,21 @@ static void draw_band(void *context, size_t band) {
   const ApxFrame *f = w->frame;
   int sx = f->samples_x, sy = f->samples_y, width = w->width, top = (int)band * BAND * sy, rows = w->height - top < BAND * sy ? w->height - top : BAND * sy, n = sx * sy;
   size_t samples = (size_t)width * rows;
-  float *depth = malloc(samples * sizeof *depth);
+  int shared = f->samples && !job->depth;
+  float *depth = shared ? f->depths + (size_t)top * width : malloc(samples * sizeof *depth);
   uint32_t *id = job->depth ? NULL : calloc(samples, sizeof *id);  // 1 + the triangle that waits to be shaded
-  V4 *color = job->depth ? NULL : aligned_alloc(16, samples * sizeof *color);
+  V4 *color = job->depth ? NULL : shared ? f->samples + (size_t)top * width : aligned_alloc(16, samples * sizeof *color);
   if (!depth || (!job->depth && (!id || !color))) {
     __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED);
-    free(depth), free(id), free(color);
+    free(id);
+    if (!shared) free(depth), free(color);
     return;
   }
-  for (size_t i = 0; i < samples; i++) depth[i] = -FLT_MAX;
-  if (color) {
+  Queue queue = {0};
+  uint32_t *stamp = NULL, now = 1;  // for each pixel, when it began to wait
+  Tiles tiles = {color, depth, width, top};
+  if (!shared || !f->goes_on) for (size_t i = 0; i < samples; i++) depth[i] = -FLT_MAX;
+  if (color && (!shared || !f->goes_on)) {
     int plain = !f->background_map && !f->background_sphere;
     M4 view = f->view, back;
     if (!plain) {
@@ -703,6 +861,7 @@ static void draw_band(void *context, size_t band) {
     const Triangle *t = k < count ? w->triangle + job->list[band][k] : NULL;
     const ApxItem *it = t ? f->items + t->item : NULL;
     int solid = it && !it->transparent;
+    if (queue.count && (!it || t->item != last) && (now++, !settle(w, &queue, tiles, 0))) __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED);
     if (waiting && (!it || (t->item != last && !solid))) {  // shade what is in front so far
       for (int y = 0; y < rows; y += sy)
         for (int x = 0; x < width; x += sx) {
@@ -714,6 +873,16 @@ static void draw_band(void *context, size_t band) {
             int covered = 0;
             for (int q = s; q < n; q++)
               if (ids[(size_t)(q / sx) * width + q % sx] == one) mx += q % sx, my += q / sx, covered++;
+            if (f->items[w->triangle[one - 1].item].stages) {
+              Waiting *p = wait_for(&queue);
+              if (!p) __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED);
+              else *p = (Waiting){.triangle = one - 1, .x = x, .y = y, .cx = x + mx / covered + 0.5f, .cy = top + y + my / covered + 0.5f};
+              for (int q = s; q < n; q++) {
+                uint32_t *o = ids + (size_t)(q / sx) * width + q % sx;
+                if (*o == one) *o = 0, p ? p->hit |= 1u << q : 0;
+              }
+              continue;
+            }
             if (face.id != one - 1) take_face(w, one - 1, &face);
             V4 c = shade(w, &face, x + mx / covered + 0.5, top + y + my / covered + 0.5);
             c.w = 1;
@@ -724,6 +893,8 @@ static void draw_band(void *context, size_t band) {
           }
         }
       waiting = 0;
+      sorted(&queue, w->triangle);
+      if (!settle(w, &queue, tiles, 1)) __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED);
     }
     if (!t) break;
     last = t->item;
@@ -780,7 +951,7 @@ static void draw_band(void *context, size_t band) {
     for (int y = y0 / sy * sy; y <= y1; y += sy)
       for (int x = t->x0 / sx * sx; x <= t->x1; x += sx) {
         unsigned hit = 0;
-        float mx = 0, my = 0, d[16];
+        float mx = 0, my = 0, d[16] = {0};
         int covered = 0;
         for (int s = 0; s < n; s++) {
           int px = x + s % sx, py = y + s / sx;
@@ -795,6 +966,26 @@ static void draw_band(void *context, size_t band) {
           hit |= 1u << s, covered++, mx += s % sx, my += s / sx;
         }
         if (!hit) continue;
+        if (it->stages) {
+          size_t pixel = (size_t)(y / sy) * f->width + x / sx;
+          if (!stamp && !(stamp = calloc((size_t)f->width * BAND, sizeof *stamp))) { __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED); break; }
+          if (stamp[pixel] == now || queue.count >= MOST_AT_ONCE) {  // one part of the item in front of another
+            now++;
+            if (!settle(w, &queue, tiles, 0)) __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED);
+            // what was there before has a depth only now
+            for (int s = 0; s < n; s++) {
+              float z = hit >> s & 1 && m->reads_depth ? depth[(size_t)(y + s / sx) * width + x + s % sx] : -FLT_MAX;
+              if (hit >> s & 1 && d[s] < z - fabsf(z) * 1e-6f) hit &= ~(1u << s), covered--, mx -= s % sx, my -= s / sx;
+            }
+            if (!hit) continue;
+          }
+          Waiting *p = wait_for(&queue);
+          if (!p) { __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED); break; }
+          stamp[pixel] = now;
+          *p = (Waiting){.triangle = job->list[band][k], .x = x, .y = y, .hit = hit, .cx = x + mx / covered + 0.5f, .cy = top + y + my / covered + 0.5f};
+          memcpy(p->z, d, sizeof p->z);
+          continue;
+        }
         if (first) take_face(w, job->list[band][k], &face), first = 0;
         V4 c = shade(w, &face, x + mx / covered + 0.5, top + y + my / covered + 0.5);
         if (c.w <= 0 && c.x + c.y + c.z <= 0 && m->blend != APX_REPLACE) continue;
@@ -807,7 +998,7 @@ static void draw_band(void *context, size_t band) {
       }
   }
   if (job->depth) memcpy(job->depth + (size_t)top * width, depth, samples * sizeof *depth);
-  else
+  else if (job->linear || job->bgra)
     for (int y = 0; y < rows; y += sy) {
       int py = (top + y) / sy;
       for (int x = 0; x < width; x += sx) {
@@ -825,7 +1016,8 @@ static void draw_band(void *context, size_t band) {
         else write_pixel(job->bgra + py * job->row + 4 * (size_t)px, f->develops ? developed(f, c, px + 0.5f, py + 0.5f) : c);
       }
     }
-  free(depth), free(id), free(color);
+  free(id), free(queue.all), free(stamp);
+  if (!shared) free(depth), free(color);
 }
 
 static void glow(const ApxFrame *f, V4 *picture) {  // adds the brightest places, blurred, at a quarter of the size
@@ -876,7 +1068,7 @@ static void glow(const ApxFrame *f, V4 *picture) {  // adds the brightest places
 int apx_raster(const ApxFrame *f, uint8_t *bgra, size_t row, float *linear, float *depth) {
   prepare();
   if (f->width < 1 || f->height < 1 || f->width > 16384 || f->height > 16384 || f->samples_x * f->samples_y > 16) return 0;
-  if (!linear && !depth && f->bloom > 0) {
+  if (bgra && !linear && !depth && f->bloom > 0) {
     V4 *picture = aligned_alloc(16, (size_t)f->width * f->height * sizeof *picture);
     int done = picture && apx_raster(f, NULL, 0, (float *)picture, NULL);
     if (done) {

@@ -36,7 +36,7 @@ APX_ANIMATED(CGFloat, bloomBlurRadius, setBloomBlurRadius) APX_ANIMATED(CGFloat,
 WITHOUT(BOOL, wantsDepthOfField, setWantsDepthOfField, "depth of field") WITHOUT(CGFloat, focalBlurRadius, setFocalBlurRadius, "depth of field") WITHOUT(CGFloat, motionBlurIntensity, setMotionBlurIntensity, "motion blur")
 WITHOUT(CGFloat, screenSpaceAmbientOcclusionIntensity, setScreenSpaceAmbientOcclusionIntensity, "ambient occlusion") WITHOUT(CGFloat, colorFringeIntensity, setColorFringeIntensity, "color fringes")
 WITHOUT(CGFloat, grainIntensity, setGrainIntensity, "grain") WITHOUT(CGFloat, whiteBalanceTemperature, setWhiteBalanceTemperature, "white balance")
-- (void)setTechnique:(SCNTechnique *)t { _technique = [t copy]; }
+- (void)setTechnique:(SCNTechnique *)t { ApxSCNChanged(), _technique = [t copy]; }
 - (SCNMatrix4)projectionTransform { return _own ? _projectionTransform : [self projectionTransformWithViewportSize:CGSizeMake(1, 1)]; }
 - (void)setProjectionTransform:(SCNMatrix4)m { ApxSCNWillChange(self, @"projectionTransform"), _projectionTransform = m, _own = YES; }
 - (SCNMatrix4)projectionTransformWithViewportSize:(CGSize)size { return M4To([self _apxProjection:size]); }
