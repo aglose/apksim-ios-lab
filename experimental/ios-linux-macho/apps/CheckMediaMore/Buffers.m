@@ -137,7 +137,6 @@ static void backwards(BOOL late) {  // pictures of 0.3 to 0 s, each with its num
   CMTimebaseRef base = NULL;
   CMTimebaseCreateWithSourceClock(NULL, CMClockGetHostTimeClock(), &base);
   CMTimebaseSetTime(base, CMTimeMake(39, 100));
-  CMTimebaseSetRate(base, -1e-6);  // backwards before anything comes: a clock that stands goes to the picture that came last
   l.controlTimebase = base;
   for (int i = 3; i >= 0; i--) {
     CMSampleBufferRef b = picture((uint8_t[]){(uint8_t)i, 0, 0, 255}, RED, nil, CMTimeMake(i, 10));
