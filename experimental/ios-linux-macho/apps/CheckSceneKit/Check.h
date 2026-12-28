@@ -25,3 +25,4 @@ void bodies(void);
 void files(void);
 void views(void);
 void odd(void);
+void maths(void);
