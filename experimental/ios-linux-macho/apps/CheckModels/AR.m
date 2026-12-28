@@ -67,6 +67,21 @@ void checkAR(void) {
   NEAR(there.x, .2, 1e-3), NEAR(there.y, .1, 1e-3), NEAR(there.z, 0, 1e-3);
   NEAR(camera.eulerAngles.x, 0, 1e-6);
 
+  // The skeleton of a body: parents before children, everything from the root, feet and head 1.66 m apart with what is over the last joint.
+  ARSkeletonDefinition *body = ARSkeletonDefinition.defaultBody3DSkeletonDefinition, *flatBody = ARSkeletonDefinition.defaultBody2DSkeletonDefinition;
+  ARSkeleton3D *neutral = body.neutralBodySkeleton3D;
+  CHECK(body.jointCount == 91 && [NSSet setWithArray:body.jointNames].count == 91 && neutral.jointCount == 91 && neutral.definition == body && !flatBody.neutralBodySkeleton3D);
+  for (NSUInteger j = 0; j < body.jointCount; j++) CHECK(body.parentIndices[j].integerValue < (NSInteger)j && (j == 0) == (body.parentIndices[j].integerValue == -1));
+  NSString *(^parentOf)(NSString *) = ^(NSString *name) { return body.jointNames[body.parentIndices[[body indexForJointName:name]].unsignedIntegerValue]; };
+  SAME(parentOf(@"right_handThumb_1_joint"), @"right_handThumbStart_joint"), SAME(parentOf(@"left_shoulder_1_joint"), @"spine_7_joint"), SAME(parentOf(@"left_handMidStart_joint"), @"left_hand_joint");
+  CHECK([body indexForJointName:ARSkeletonJointNameLeftHand] == [body indexForJointName:@"left_hand_joint"] && [body indexForJointName:@"tail"] == NSNotFound && isnan([neutral modelTransformForJointName:@"tail"].columns[3].x));
+  simd_float4 hand = [neutral modelTransformForJointName:ARSkeletonJointNameLeftHand].columns[3], shoulder = [neutral modelTransformForJointName:ARSkeletonJointNameLeftShoulder].columns[3];
+  CHECK(hand.x > .6 && hand.y == shoulder.y && [neutral modelTransformForJointName:ARSkeletonJointNameRightHand].columns[3].x == -hand.x);  // a T, and its left is +x
+  NEAR(neutral.jointLocalTransforms[[body indexForJointName:ARSkeletonJointNameLeftHand]].columns[3].x, .25, 1e-6);
+  CHECK([flatBody indexForJointName:ARSkeletonJointNameRightFoot] < flatBody.jointCount && ![neutral isJointTracked:0]);
+  SAME(ARSkeletonJointNameForRecognizedPointKey(VNBodyLandmarkKeyLeftWrist), ARSkeletonJointNameLeftHand);
+  CHECK(!ARSkeletonJointNameForRecognizedPointKey(VNBodyLandmarkKeyNeck));
+
   ARCoachingOverlayView *coach = [[ARCoachingOverlayView alloc] initWithFrame:CGRectMake(0, 0, 200, 200)];
   CHECK(!coach.isActive);
   [coach setActive:YES animated:NO];

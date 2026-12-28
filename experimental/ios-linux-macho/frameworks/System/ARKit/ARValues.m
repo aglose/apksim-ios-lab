@@ -364,13 +364,6 @@ static simd_float2x2 turn(UIInterfaceOrientation o) {  // from camera space to t
 @implementation ARFaceAnchor
 - (BOOL)isTracked { return NO; }
 @end
-@implementation ARSkeleton
-- (BOOL)isJointTracked:(NSInteger)i { return NO; }
-@end
-@implementation ARSkeleton2D
-@end
-@implementation ARSkeleton3D
-@end
 @implementation ARBody2D
 @end
 @implementation ARBodyAnchor

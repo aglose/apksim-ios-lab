@@ -1,5 +1,5 @@
 // What Apple's documentation says of ARKit on the iPhone (https://developer.apple.com/documentation/arkit), without what needs
-// RealityKit, matte textures, the joints of bodies and tracked objects (.referenceobject files). This runner is a device without support: no session runs, and so nobody makes a frame, or the
+// RealityKit, matte textures and tracked objects (.referenceobject files). This runner is a device without support: no session runs, and so nobody makes a frame, or the
 // anchors and geometry that only a session finds; those classes are here for the code that names them. UNDOCUMENTED: all numbers and the order of the
 // names in an enumeration.
 #ifndef APX_ARKIT_H
@@ -13,6 +13,7 @@
 #import <SceneKit/SceneKit.h>
 #import <SpriteKit/SpriteKit.h>
 #import <UIKit/UIKit.h>
+#import <Vision/Vision.h>
 #import <simd/simd.h>
 @class ARFrame, ARSession, ARCamera, ARReferenceImage, ARReferenceObject, ARWorldMap, ARRaycastQuery, ARCollaborationData, ARGeoTrackingStatus, ARCoachingOverlayView, ARSkeletonDefinition, ARPointCloud;
 NS_ASSUME_NONNULL_BEGIN
@@ -292,13 +293,32 @@ typedef NSString *ARSkeletonJointName NS_TYPED_ENUM NS_SWIFT_NAME(ARSkeleton.Joi
 FOUNDATION_EXPORT ARSkeletonJointName const
     ARSkeletonJointNameRoot, ARSkeletonJointNameHead, ARSkeletonJointNameLeftFoot, ARSkeletonJointNameLeftHand,
     ARSkeletonJointNameLeftShoulder, ARSkeletonJointNameRightFoot, ARSkeletonJointNameRightHand, ARSkeletonJointNameRightShoulder;
+FOUNDATION_EXPORT ARSkeletonJointName _Nullable ARSkeletonJointNameForRecognizedPointKey(VNRecognizedPointKey recognizedPointKey) NS_SWIFT_NAME(ARSkeletonJointName.init(_:));
+@class ARSkeleton3D;
+@interface ARSkeletonDefinition : NSObject
+@property (class, nonatomic, readonly) ARSkeletonDefinition *defaultBody3DSkeletonDefinition NS_SWIFT_NAME(defaultBody3D);
+@property (class, nonatomic, readonly) ARSkeletonDefinition *defaultBody2DSkeletonDefinition NS_SWIFT_NAME(defaultBody2D);
+@property (nonatomic, readonly) NSUInteger jointCount;
+@property (nonatomic, readonly) NSArray<NSString *> *jointNames;
+@property (nonatomic, readonly) NSArray<NSNumber *> *parentIndices NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly, nullable) ARSkeleton3D *neutralBodySkeleton3D;
+- (NSUInteger)indexForJointName:(ARSkeletonJointName)jointName NS_REFINED_FOR_SWIFT;
+- (instancetype)init NS_UNAVAILABLE;
+@end
 @interface ARSkeleton : NSObject
-@property (readonly) NSUInteger jointCount;
+@property (nonatomic, readonly) ARSkeletonDefinition *definition;
+@property (nonatomic, readonly) NSUInteger jointCount;
 - (BOOL)isJointTracked:(NSInteger)jointIndex;
 @end
 @interface ARSkeleton2D : ARSkeleton
+@property (nonatomic, readonly) const simd_float2 *jointLandmarks NS_REFINED_FOR_SWIFT;
+- (simd_float2)landmarkForJointNamed:(ARSkeletonJointName)jointName NS_REFINED_FOR_SWIFT;
 @end
 @interface ARSkeleton3D : ARSkeleton
+@property (nonatomic, readonly) const simd_float4x4 *jointModelTransforms NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly) const simd_float4x4 *jointLocalTransforms NS_REFINED_FOR_SWIFT;
+- (simd_float4x4)modelTransformForJointName:(ARSkeletonJointName)jointName NS_REFINED_FOR_SWIFT;
+- (simd_float4x4)localTransformForJointName:(ARSkeletonJointName)jointName NS_REFINED_FOR_SWIFT;
 @end
 @interface ARBody2D : NSObject
 @property (strong, readonly) ARSkeleton2D *skeleton;
