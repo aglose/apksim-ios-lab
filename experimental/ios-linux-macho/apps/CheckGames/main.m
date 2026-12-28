@@ -395,6 +395,7 @@ BOOL waits(BOOL (^until)(void)) {
   NEED(waits(^{ return (BOOL)(m != nil); }));
   CHECK(answers == 1);
   CHECK([self heard:@"here Bo"] && m.expectedPlayerCount == 0 && m.players.count == 1);
+  CHECK(!GKVoiceChat.isVoIPAllowed && ![m voiceChatWithName:@"all"]);  // what a game has to be ready for
   PLEASE(@"gamecenter match send Bo ready steady");
   CHECK(waits(^{ return [self->_heard isEqual:@"Bo: ready steady"]; }));
   CHECK([m sendDataToAllPlayers:TEXT(@"go") withDataMode:GKMatchSendDataUnreliable error:NULL]);

@@ -6,7 +6,10 @@ from apptest import App
 
 state = tempfile.TemporaryDirectory(prefix="checkgames-")
 ARGS = ["--state", state.name]
-GAPS = {"GameKit: a match waits for another runner with the same --state that searches too, or for `gamecenter match join NAME`"}
+GAPS = {
+    "GameKit: a match waits for another runner with the same --state that searches too, or for `gamecenter match join NAME`",
+    "GameKit: a match has no voice chat",
+}
 ANSWERS = {
     "gamecenter scores high": "1 Bo 300; 2 Ada 260; 3 Cleo 200",
     "gamecenter match received": "Bo go",

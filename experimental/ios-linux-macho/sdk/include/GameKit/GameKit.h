@@ -372,10 +372,13 @@ typedef NS_ENUM(NSInteger, GKVoiceChatPlayerState) {
 - (void)start;
 - (void)stop;
 - (void)setPlayer:(GKPlayer *)player muted:(BOOL)isMuted;
+- (void)setMute:(BOOL)isMuted forPlayer:(NSString *)playerID;
 @property (readonly, copy, nonatomic) NSString *name;
 @property (getter=isActive, nonatomic) BOOL active;
 @property (nonatomic) float volume;
 @property (readonly, nonatomic) NSArray<GKPlayer *> *players;
+@property (readonly, nonatomic, nullable) NSArray<NSString *> *playerIDs;
+@property (copy, nonatomic) void (^playerStateUpdateHandler)(NSString *playerID, GKVoiceChatPlayerState state);
 @property (copy, nonatomic) void (^playerVoiceChatStateDidChangeHandler)(GKPlayer *player, GKVoiceChatPlayerState state);
 @end
 typedef NS_ENUM(NSInteger, GKMatchmakingMode) { GKMatchmakingModeDefault = 0, GKMatchmakingModeNearbyOnly, GKMatchmakingModeAutomatchOnly, GKMatchmakingModeInviteOnly };

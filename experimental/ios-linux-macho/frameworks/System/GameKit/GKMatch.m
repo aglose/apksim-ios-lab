@@ -45,11 +45,13 @@ NSString *ApxGKRequestError(GKMatchRequest *r) {
   return m;
 }
 @end
-@implementation GKVoiceChat  // none is ever made: see -[GKMatch voiceChatWithName:]
+@implementation GKVoiceChat  // none is ever made: see -[GKMatch voiceChatWithName:]. As in a country that does not allow it
 + (BOOL)isVoIPAllowed { return NO; }
 - (void)start {}
 - (void)stop {}
 - (void)setPlayer:(GKPlayer *)player muted:(BOOL)muted {}
+- (void)setMute:(BOOL)muted forPlayer:(NSString *)player {}
+- (NSArray<NSString *> *)playerIDs { return [_players valueForKey:@"gamePlayerID"]; }
 @end
 
 // ---- Sockets ----
