@@ -1,9 +1,9 @@
-// Scenes from files: Collada (.dae, 1.4 and 1.5), Wavefront (.obj with .mtl), and the archives that this framework writes itself (.scn). The compressed scenes of Xcode,
-// archives of other makers, .usdz and .abc have no public description that is enough to read them: they end in an error.
-#import "SceneKit_Private.h"
-enum { MOST_NUMBERS = 1 << 26, MOST_NODES = 100000, MOST_DEPTH = 100 };
+// Scenes from files: Collada (.dae, 1.4 and 1.5), Wavefront (.obj with .mtl), OpenUSD (SCNStage.m), and the archives that this framework writes itself (.scn). The compressed
+// scenes of Xcode and archives of other makers have no public description: they end in an error, as do .abc files.
+#import "Files_Private.h"
+enum { MOST_NUMBERS = 1 << 26 };
 
-static NSError *failure(NSInteger code, NSString *what, NSString *element, NSString *identifier, NSInteger line) {
+NSError *ApxSCNFailure(NSInteger code, NSString *what, NSString *element, NSString *identifier, NSInteger line) {
   NSMutableDictionary *info = [@{NSLocalizedDescriptionKey : what} mutableCopy];
   if (element) {
     NSMutableDictionary *d = [@{SCNConsistencyElementTypeErrorKey : element} mutableCopy];
@@ -14,20 +14,7 @@ static NSError *failure(NSInteger code, NSString *what, NSString *element, NSStr
   return [NSError errorWithDomain:SCNErrorDomain code:code userInfo:info];
 }
 
-// ---- What a file has: made once for each source ----
-@interface ApxSCNFile : NSObject {
- @public
-  NSURL *_url;
-  NSDictionary *_options;
-  NSMutableArray<NSArray *> *_entries;  // of an identifier and an object
-  NSMutableArray<NSArray *> *_moves;    // of a node, an animation and its identifier
-  NSMutableDictionary *_about;
-  SCNScene *_scene;
-  NSError *_error;
-  int _nodes;
-}
-- (BOOL)read:(NSData *)data;
-@end
+// ---- What a file has ----
 @implementation ApxSCNFile
 - (instancetype)init {
   if ((self = [super init])) _entries = [NSMutableArray new], _moves = [NSMutableArray new], _about = [NSMutableDictionary new];
@@ -35,6 +22,24 @@ static NSError *failure(NSInteger code, NSString *what, NSString *element, NSStr
 }
 - (BOOL)read:(NSData *)data { return NO; }
 - (void)enter:(id)object as:(NSString *)identifier { if (object && identifier.length) [_entries addObject:@[identifier, object]]; }
+- (void)turned {
+  M4 whole = matrix_identity_float4x4;
+  BOOL changes = NO;
+  NSString *up = _about[SCNSceneSourceAssetUpAxisKey];
+  if ([_options[SCNSceneSourceConvertToYUpKey] boolValue] && ![up hasPrefix:@"0.0 1"])
+    whole = simd_matrix4x4([up hasPrefix:@"1"] ? simd_quaternion((float)M_PI_2, (V3){0, 0, 1}) : simd_quaternion((float)-M_PI_2, (V3){1, 0, 0})), changes = YES;
+  NSNumber *meters = _options[SCNSceneSourceConvertUnitsToMetersKey];
+  if ([meters isKindOfClass:NSNumber.class] && meters.doubleValue > 0) {
+    float k = [_about[SCNSceneSourceAssetUnitKey][SCNSceneSourceAssetUnitMeterKey] floatValue] / meters.floatValue;
+    if (k > 0 && k != 1) { for (int i = 0; i < 3; i++) whole.columns[i] *= k; changes = YES; }
+  }
+  if (changes) {
+    SCNNode *n = [SCNNode node];
+    n.transform = M4To(whole);
+    for (SCNNode *c in _scene.rootNode.childNodes) [n addChildNode:c];
+    [_scene.rootNode addChildNode:n];
+  }
+}
 - (NSURL *)place:(NSString *)path {  // of a file that the scene names: only files, and in a safe mode only those beside it or in the given folders
   path = [path stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   if (!path.length) return nil;
@@ -59,12 +64,7 @@ static NSError *failure(NSInteger code, NSString *what, NSString *element, NSStr
 }
 @end
 
-// ---- Points that are given by several indexes become one list ----
-@interface ApxSCNCorners : NSObject {
- @public
-  int _parts, _count, _room, _slots, *_table, *_keys;  // _keys: `_parts` indexes for each new point
-}
-@end
+// ---- Points that are given by several indexes ----
 @implementation ApxSCNCorners
 - (instancetype)initWithParts:(int)n { if ((self = [super init])) _parts = n; return self; }
 - (void)dealloc { free(_table), free(_keys); }
@@ -94,7 +94,7 @@ static NSError *failure(NSInteger code, NSString *what, NSString *element, NSStr
 }
 @end
 // A source of the points: for each corner the vector that its index `part` names.
-static SCNGeometrySource *gathered(ApxSCNCorners *c, int part, const float *from, size_t vectors, int stride, int offset, int components, NSString *semantic) {
+SCNGeometrySource *ApxSCNGathered(ApxSCNCorners *c, int part, const float *from, size_t vectors, int stride, int offset, int components, NSString *semantic) {
   NSMutableData *d = [NSMutableData dataWithLength:(size_t)c->_count * components * 4];
   float *to = d.mutableBytes;
   for (int i = 0; i < c->_count; i++) {
@@ -104,7 +104,7 @@ static SCNGeometrySource *gathered(ApxSCNCorners *c, int part, const float *from
   }
   return [SCNGeometrySource geometrySourceWithData:d semantic:semantic vectorCount:c->_count floatComponents:YES componentsPerVector:components bytesPerComponent:4 dataOffset:0 dataStride:components * 4];
 }
-static SCNGeometrySource *smoothed(NSData *points, ApxSCNCorners *c, int part, NSArray<NSData *> *triangles) {  // normals, shared by corners at the same point
+SCNGeometrySource *ApxSCNSmoothed(NSData *points, ApxSCNCorners *c, int part, NSArray<NSData *> *triangles) {  // normals, shared by corners at the same point
   size_t count = points.length / 12;
   V3 *sum = calloc(count + 1, sizeof *sum);
   const float *p = points.bytes;
@@ -127,11 +127,11 @@ static SCNGeometrySource *smoothed(NSData *points, ApxSCNCorners *c, int part, N
   }
   float *flat = malloc((count + 1) * 12);
   for (size_t i = 0; flat && i < count; i++) { V3 n = apx_unit(sum[i], (V3){0, 1, 0}); flat[i * 3] = n.x, flat[i * 3 + 1] = n.y, flat[i * 3 + 2] = n.z; }
-  SCNGeometrySource *s = flat ? gathered(c, part, flat, count, 3, 0, 3, SCNGeometrySourceSemanticNormal) : nil;
+  SCNGeometrySource *s = flat ? ApxSCNGathered(c, part, flat, count, 3, 0, 3, SCNGeometrySourceSemanticNormal) : nil;
   free(sum), free(flat);
   return s;
 }
-static SCNGeometryElement *elementOf(NSData *index, SCNGeometryPrimitiveType type) {
+SCNGeometryElement *ApxSCNElementOf(NSData *index, SCNGeometryPrimitiveType type) {
   int each = type == SCNGeometryPrimitiveTypeTriangles ? 3 : type == SCNGeometryPrimitiveTypeLine ? 2 : 1;
   return [SCNGeometryElement geometryElementWithData:index primitiveType:type primitiveCount:index.length / 4 / each bytesPerIndex:4];
 }
@@ -241,20 +241,20 @@ static NSString *text(const char *s) { return [NSString stringWithUTF8String:s] 
   void (^finish)(void) = ^{
     if (!corners->_count) return;
     NSMutableArray *sources = [NSMutableArray new], *elements = [NSMutableArray new], *used = [NSMutableArray new], *triangles = [NSMutableArray new];
-    [sources addObject:gathered(corners, 0, v.bytes, v.length / 12, 3, 0, 3, SCNGeometrySourceSemanticVertex)];
-    if (hasNormal) [sources addObject:gathered(corners, 2, vn.bytes, vn.length / 12, 3, 0, 3, SCNGeometrySourceSemanticNormal)];
-    if (hasUV) [sources addObject:gathered(corners, 1, vt.bytes, vt.length / 8, 2, 0, 2, SCNGeometrySourceSemanticTexcoord)];
+    [sources addObject:ApxSCNGathered(corners, 0, v.bytes, v.length / 12, 3, 0, 3, SCNGeometrySourceSemanticVertex)];
+    if (hasNormal) [sources addObject:ApxSCNGathered(corners, 2, vn.bytes, vn.length / 12, 3, 0, 3, SCNGeometrySourceSemanticNormal)];
+    if (hasUV) [sources addObject:ApxSCNGathered(corners, 1, vt.bytes, vt.length / 8, 2, 0, 2, SCNGeometrySourceSemanticTexcoord)];
     for (NSUInteger i = 0; i < names.count; i++) {
       if (!groups[i].length) continue;
       NSString *n = [names[i] substringFromIndex:1];
       unichar kind = [names[i] characterAtIndex:0];
-      [elements addObject:elementOf(groups[i], kind == 'f' ? SCNGeometryPrimitiveTypeTriangles : kind == 'l' ? SCNGeometryPrimitiveTypeLine : SCNGeometryPrimitiveTypePoint)];
+      [elements addObject:ApxSCNElementOf(groups[i], kind == 'f' ? SCNGeometryPrimitiveTypeTriangles : kind == 'l' ? SCNGeometryPrimitiveTypeLine : SCNGeometryPrimitiveTypePoint)];
       if (kind == 'f') [triangles addObject:groups[i]];
       SCNMaterial *m = materials[n];
       if (!m) m = [SCNMaterial material], m.name = n.length ? n : nil;
       [used addObject:m];
     }
-    if (!hasNormal && makes) { SCNGeometrySource *s = smoothed(v, corners, 0, triangles); if (s) [sources addObject:s]; }
+    if (!hasNormal && makes) { SCNGeometrySource *s = ApxSCNSmoothed(v, corners, 0, triangles); if (s) [sources addObject:s]; }
     SCNGeometry *g = [SCNGeometry geometryWithSources:sources elements:elements];
     g.materials = used, g.name = object;
     SCNNode *node = [SCNNode nodeWithGeometry:g];
@@ -303,7 +303,7 @@ static NSString *text(const char *s) { return [NSString stringWithUTF8String:s] 
     else if ([w isEqual:@"g"] && !object && *s && strcmp(s, "default")) object = text(s);
   });
   finish();
-  if (bad || !v.length) return _error = failure(SCNConsistencyInvalidArgumentError, bad ? @"A face of the file has a corner that is not there." : @"The file has no points.", nil, nil, 0), NO;
+  if (bad || !v.length) return _error = ApxSCNFailure(SCNConsistencyInvalidArgumentError, bad ? @"A face of the file has a corner that is not there." : @"The file has no points.", nil, nil, 0), NO;
   return YES;
 }
 @end
@@ -387,7 +387,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
 - (void)parser:(NSXMLParser *)p didEndElement:(NSString *)name namespaceURI:(NSString *)space qualifiedName:(NSString *)q { _depth--, _now = _now->_above; }
 - (void)parser:(NSXMLParser *)p foundCharacters:(NSString *)s { if (_now) [_now->_text appendString:s]; }
 - (id)wrong:(NSInteger)code with:(ApxSCNTag *)t says:(NSString *)what {
-  if (!_error) _error = failure(code, what, t.name, [t has:@"id"] ?: [t->_above has:@"id"], t->_line);
+  if (!_error) _error = ApxSCNFailure(code, what, t.name, [t has:@"id"] ?: [t->_above has:@"id"], t->_line);
   return nil;
 }
 - (ApxSCNTag *)linked:(ApxSCNTag *)t by:(NSString *)key as:(NSString *)name {
@@ -570,14 +570,14 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   NSString *const semantics[KINDS] = {SCNGeometrySourceSemanticVertex, SCNGeometrySourceSemanticNormal, SCNGeometrySourceSemanticColor, SCNGeometrySourceSemanticTexcoord, SCNGeometrySourceSemanticTexcoord};
   const int most[KINDS] = {3, 3, 4, 2, 2}, least[KINDS] = {3, 3, 3, 2, 2};
   for (int k = 0; k < KINDS; k++)
-    if (from[k].f && from[k].parts >= least[k]) [sources addObject:gathered(corners, k, from[k].f, from[k].count, from[k].stride, from[k].offset, MIN(most[k], from[k].parts), semantics[k])];
+    if (from[k].f && from[k].parts >= least[k]) [sources addObject:ApxSCNGathered(corners, k, from[k].f, from[k].count, from[k].stride, from[k].offset, MIN(most[k], from[k].parts), semantics[k])];
   if (!from[NORMAL].f && [_options[SCNSceneSourceCreateNormalsIfAbsentKey] boolValue]) {
     NSMutableData *points = [NSMutableData dataWithLength:from[POSITION].count * 12];
     for (size_t i = 0; i < from[POSITION].count; i++) memcpy((float *)points.mutableBytes + i * 3, from[POSITION].f + i * from[POSITION].stride + from[POSITION].offset, 12);
-    SCNGeometrySource *s = smoothed(points, corners, POSITION, triangles);
+    SCNGeometrySource *s = ApxSCNSmoothed(points, corners, POSITION, triangles);
     if (s) [sources addObject:s];
   }
-  for (NSUInteger i = 0; i < lists.count; i++) [elements addObject:elementOf(lists[i], types[i].integerValue)];
+  for (NSUInteger i = 0; i < lists.count; i++) [elements addObject:ApxSCNElementOf(lists[i], types[i].integerValue)];
   SCNGeometry *g = [SCNGeometry geometryWithSources:sources elements:elements];
   g.name = t->_has[@"name"] ?: identifier;
   [_corners setObject:corners forKey:g], [_symbols setObject:symbols forKey:g];
@@ -667,7 +667,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   }
   NSMutableArray<NSValue *> *back = [NSMutableArray new];
   for (NSUInteger i = 0; i < joints.count; i++) [back addObject:[NSValue valueWithSCNMatrix4:i < inverse.count && inverse.parts == 16 ? [self matrix:inverse.f + i * inverse.stride + inverse.offset] : SCNMatrix4Identity]];
-  SCNGeometrySource *ws = gathered(corners, 0, strong.bytes, points, 4, 0, 4, SCNGeometrySourceSemanticBoneWeights), *ks = gathered(corners, 0, which.bytes, points, 4, 0, 4, SCNGeometrySourceSemanticBoneIndices);
+  SCNGeometrySource *ws = ApxSCNGathered(corners, 0, strong.bytes, points, 4, 0, 4, SCNGeometrySourceSemanticBoneWeights), *ks = ApxSCNGathered(corners, 0, which.bytes, points, 4, 0, 4, SCNGeometrySourceSemanticBoneIndices);
   NSData *bind = [[skin one:@"bind_shape_matrix"] floats];
   NSString *top = [[instance one:@"skeleton"].words stringByReplacingOccurrencesOfString:@"#" withString:@""];
   NSString *identifier = controller->_has[@"id"];
@@ -921,7 +921,7 @@ typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; Apx
   NSXMLParser *p = [[NSXMLParser alloc] initWithData:data];
   p.delegate = self;
   if (![p parse] || ![_root is:@"COLLADA"]) {
-    _error = failure(SCNConsistencyXMLSchemaValidationError, p.parserError.localizedDescription ?: @"The file is not a Collada document.", _root.name ?: @"COLLADA", nil, p.lineNumber);
+    _error = ApxSCNFailure(SCNConsistencyXMLSchemaValidationError, p.parserError.localizedDescription ?: @"The file is not a Collada document.", _root.name ?: @"COLLADA", nil, p.lineNumber);
     return NO;
   }
   [self describe];
@@ -939,23 +939,7 @@ typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; Apx
   for (ApxSCNTag *library in [_root all:@"library_geometries"]) for (ApxSCNTag *t in [library all:@"geometry"]) if (t->_has[@"id"]) [self geometry:t->_has[@"id"]];
   for (ApxSCNTag *library in [_root all:@"library_materials"]) for (ApxSCNTag *t in [library all:@"material"]) if (t->_has[@"id"]) [self material:t->_has[@"id"] binds:nil];
   if (_error) return NO;
-  // the units and the axis that points up
-  M4 whole = matrix_identity_float4x4;
-  BOOL changes = NO;
-  NSString *up = _about[SCNSceneSourceAssetUpAxisKey];
-  if ([_options[SCNSceneSourceConvertToYUpKey] boolValue] && ![up hasPrefix:@"0.0 1"])
-    whole = simd_matrix4x4([up hasPrefix:@"1"] ? simd_quaternion((float)M_PI_2, (V3){0, 0, 1}) : simd_quaternion((float)-M_PI_2, (V3){1, 0, 0})), changes = YES;
-  NSNumber *meters = _options[SCNSceneSourceConvertUnitsToMetersKey];
-  if ([meters isKindOfClass:NSNumber.class] && meters.doubleValue > 0) {
-    float k = [_about[SCNSceneSourceAssetUnitKey][SCNSceneSourceAssetUnitMeterKey] floatValue] / meters.floatValue;
-    if (k > 0 && k != 1) { for (int i = 0; i < 3; i++) whole.columns[i] *= k; changes = YES; }
-  }
-  if (changes) {
-    SCNNode *n = [SCNNode node];
-    n.transform = M4To(whole);
-    for (SCNNode *c in _scene.rootNode.childNodes) [n addChildNode:c];
-    [_scene.rootNode addChildNode:n];
-  }
+  [self turned];
   _root = nil, _ids = nil, _made = nil, _numbers = nil, _corners = nil, _symbols = nil;
   return YES;
 }
@@ -973,7 +957,7 @@ typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; Apx
     _scene = [u decodeObjectOfClasses:[ApxSCNClasses() setByAddingObject:SCNScene.class] forKey:NSKeyedArchiveRootObjectKey];
     if (![_scene isKindOfClass:SCNScene.class]) _scene = nil;
   } @catch (NSException *e) { _scene = nil; }
-  if (!_scene) return apx_gap("SceneKit: scenes that were compressed or archived by other tools are not read"), _error = failure(SCNConsistencyInvalidArgumentError, @"The archive was not made by this framework.", nil, nil, 0), NO;
+  if (!_scene) return apx_gap("SceneKit: scenes that were compressed or archived by other tools are not read"), _error = ApxSCNFailure(SCNConsistencyInvalidArgumentError, @"The archive was not made by this framework.", nil, nil, 0), NO;
   _error = nil;
   [_scene.rootNode enumerateChildNodesUsingBlock:^(SCNNode *n, BOOL *stop) {
     if (n.name) [self enter:n as:n.name];
@@ -1012,14 +996,15 @@ typedef struct { Values in, out, inT, outT; NSData *__unsafe_unretained how; Apx
   Class c = nil;
   if (i < n && b[i] == '<') c = ApxSCNCollada.class;
   else if (n > 8 && !memcmp(b, "bplist00", 8)) c = ApxSCNArchive.class;
+  else if ([ApxSCNLayers reads:_data]) c = ApxSCNLayers.class;
   else if ([end isEqual:@"obj"] || (!end.length && i < n && strchr("#vomgfu", b[i]))) c = ApxSCNWavefront.class;
   ApxSCNFile *f = [c ?: ApxSCNFile.class new];
   NSMutableDictionary *all = [_options mutableCopy];
   [all addEntriesFromDictionary:options ?: @{}];
   f->_url = _url, f->_options = all;
   if (!c) {
-    apx_gap("SceneKit: scenes are read from .dae, .obj and its own .scn files");
-    f->_error = failure(SCNConsistencyInvalidArgumentError, [NSString stringWithFormat:@"A scene cannot be read from a file of this kind%@.", end.length ? [@": ." stringByAppendingString:end] : @""], nil, nil, 0);
+    apx_gap("SceneKit: scenes are read from .dae, .obj, .usd, .usda, .usdc, .usdz and its own .scn files");
+    f->_error = ApxSCNFailure(SCNConsistencyInvalidArgumentError, [NSString stringWithFormat:@"A scene cannot be read from a file of this kind%@.", end.length ? [@": ." stringByAppendingString:end] : @""], nil, nil, 0);
   } else if (![f read:_data]) f->_scene = nil, [f->_entries removeAllObjects], [f->_moves removeAllObjects];
   return _file = f;
 }

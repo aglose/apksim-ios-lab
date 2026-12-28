@@ -9,7 +9,8 @@ void check(BOOL ok, const char *file, int line, NSString *what) {
 }
 BOOL waits(BOOL (^until)(void)) {
   static BOOL vain;
-  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:vain ? .5 : 10]; !until() && end.timeIntervalSinceNow > 0;)
+  double slow = MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue);  // as in tests/apptest.py
+  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:(vain ? .5 : 10) * slow]; !until() && end.timeIntervalSinceNow > 0;)
     [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
   BOOL done = until();
   if (!done) vain = YES;
@@ -76,9 +77,9 @@ void saved(UIImage *image, NSString *name) {
   stage = [[SCNView alloc] initWithFrame:CGRectMake(20, 100, 200, 200)];
   [top.view addSubview:stage];
   [NSTimer scheduledTimerWithTimeInterval:.1 repeats:NO block:^(NSTimer *t) {  // no block of the main queue: checks run the loop
-    void (*all[])(void) = {shapes, looks, moves, bodies, files, views, odd, maths, shaders, cameras};
+    void (*all[])(void) = {shapes, looks, moves, bodies, files, views, odd, maths, shaders, cameras, layers};
     const char *only = getenv("CHECK_PART");  // one of them, while working on it
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 11; i++) {
       if (only && atoi(only) != i) continue;
       NSDate *from = NSDate.date;
       @autoreleasepool { all[i](); }
