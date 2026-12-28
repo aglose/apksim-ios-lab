@@ -551,8 +551,10 @@ static void keep_small(uint8_t *b, size_t n) {
   else if (!is_png(b, n) && n >= 10) b[7] &= 3, b[9] &= 3;
 }
 
+static long shared_strips(void);
 static int flat(int count) {
   int parsed = 0;
+  if (shared_strips() > 5000) wrong("with shared strips takes too long", 0);
   for (int i = 0; i < count; i++) {
     uint8_t *file = NULL;
     size_t n = 0;
@@ -603,6 +605,27 @@ static int flat(int count) {
     free(file);
   }
   return printf("%d pages of %d damaged files read\n", parsed, count * 40), 0;
+}
+// 32767 strips that share one long run of bytes that say nothing: ms of CPU.
+static long shared_strips(void) {
+  enum { TALL = 32767, RUN = 1 << 20, FIELDS = 8, LIST = 8 + 2 + 12 * FIELDS + 4 };
+  size_t n = LIST + 8 * TALL + RUN;
+  uint8_t *b = calloc(1, n), *p = b;
+#define P2(v) (*p++ = (uint8_t)(v), *p++ = (uint8_t)((v) >> 8))
+#define P4(v) (P2((v) & 0xffff), P2((uint32_t)(v) >> 16))
+  P2(0x4949), P2(42), P4(8), P2(FIELDS);
+  const uint32_t fields[FIELDS][4] = {{256, 4, 1, 1}, {257, 4, 1, TALL}, {258, 3, 1, 8}, {259, 3, 1, 32773}, {262, 3, 1, 1}, {273, 4, TALL, LIST}, {278, 4, 1, 1}, {279, 4, TALL, LIST + 4 * TALL}};
+  for (int i = 0; i < FIELDS; i++) P2(fields[i][0]), P2(fields[i][1]), P4(fields[i][2]), P4(fields[i][3]);
+  P4(0);
+  for (int i = 0; i < TALL; i++) P4(LIST + 8 * TALL);
+  for (int i = 0; i < TALL; i++) P4(RUN);
+  memset(p, 0x80, RUN);
+  uint32_t *out = malloc(TALL * 4);
+  clock_t start = clock();
+  if (apx_tiff_read(b, n, 0, out)) wrong("with shared strips is not read", 0);
+  long ms = (long)((clock() - start) * 1000 / CLOCKS_PER_SEC);
+  free(out), free(b);
+  return ms;
 }
 static int codes(int count) {
   int made = 0, w, h;

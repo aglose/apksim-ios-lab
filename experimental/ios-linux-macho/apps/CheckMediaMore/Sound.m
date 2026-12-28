@@ -169,6 +169,72 @@ static void playing(void) {
   CHECK(raised);
   [e stop];
 }
+// Buffers whose channels are not those of the connection that the player got afterwards.
+static void misfits(void) {
+  for (int have = 1; have <= 3; have++) for (int want = 1; want <= 2; want++) {
+    AVAudioEngine *e = byHand(want == 1 ? mono() : stereo());
+    AVAudioPlayerNode *p = [AVAudioPlayerNode new];
+    [e attachNode:p];
+    AVAudioFormat *f = have < 3 ? have == 1 ? mono() : stereo() : [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:48000 interleaved:NO
+                                                                      channelLayout:[[AVAudioChannelLayout alloc] initWithLayoutTag:kAudioChannelLayoutTag_MPEG_3_0_A]];
+    [p scheduleBuffer:filled(f, 100, ^float(AVAudioFrameCount i, int c) { return c ? c * 0.25f : 0.125f; }) completionHandler:nil];
+    [e connect:p to:e.mainMixerNode format:want == 1 ? mono() : stereo()];
+    [e startAndReturnError:nil];
+    [p play];
+    AVAudioPCMBuffer *b = render(e, 200);
+    NEAR(at(b, 0, 50), want == 2 || have == 1 ? 0.125 : have == 2 ? 0.1875 : 0.875 / 3, 1e-5);
+    if (want == 2) NEAR(at(b, 1, 99), have == 1 ? 0.125 : 0.25, 1e-5);
+    NEAR(at(b, 0, 100), 0, 0);
+    [e stop];
+  }
+}
+// What waits for the end of a loop lets those play that came before it and do not loop.
+static void queued(void) {
+  AVAudioEngine *e = byHand(mono());
+  AVAudioPlayerNode *p = [AVAudioPlayerNode new];
+  [e attachNode:p];
+  [e connect:p to:e.mainMixerNode format:mono()];
+  [e startAndReturnError:nil];
+  [p scheduleBuffer:flat(10, 0.125) completionHandler:nil];
+  [p scheduleBuffer:flat(10, 0.25) atTime:nil options:AVAudioPlayerNodeBufferLoops completionHandler:nil];
+  [p scheduleBuffer:flat(10, 0.5) atTime:nil options:AVAudioPlayerNodeBufferInterruptsAtLoop completionHandler:nil];
+  [p play];
+  AVAudioPCMBuffer *b = render(e, 40);
+  NEAR(at(b, 0, 9), 0.125, 1e-6);
+  NEAR(at(b, 0, 10), 0.25, 1e-6);
+  NEAR(at(b, 0, 19), 0.25, 1e-6);
+  NEAR(at(b, 0, 20), 0.5, 1e-6);
+  NEAR(at(b, 0, 30), 0, 0);
+  [e stop];
+}
+// A source and an effect that somebody listens to, before a sink: each is rendered once. The nodes are in a set, so their order is another one each time.
+static void once(void) {
+  for (int round = 0; round < 12; round++) {
+    AVAudioEngine *e = byHand(mono());
+    __block double made = 0, sunk = 0;
+    __block BOOL timed = YES;
+    AVAudioSourceNode *s = [[AVAudioSourceNode alloc] initWithFormat:mono() renderBlock:^OSStatus(BOOL *silent, const AudioTimeStamp *t, AVAudioFrameCount n, AudioBufferList *data) {
+      for (AVAudioFrameCount i = 0; i < n; i++) ((float *)data->mBuffers[0].mData)[i] = (float)(made + i);
+      made += n;
+      return 0;
+    }];
+    AVAudioSinkNode *sink = [[AVAudioSinkNode alloc] initWithReceiverBlock:^OSStatus(const AudioTimeStamp *t, AVAudioFrameCount n, const AudioBufferList *data) {
+      if (((float *)data->mBuffers[0].mData)[0] != (float)sunk) timed = NO;
+      sunk += n;
+      return 0;
+    }];
+    AVAudioMixerNode *between = [AVAudioMixerNode new];
+    for (AVAudioNode *n in @[ s, between, sink ]) [e attachNode:n];
+    (void)e.mainMixerNode;
+    [e connect:s to:between format:mono()];
+    [e connect:between to:sink format:mono()];
+    for (AVAudioNode *n in @[ s, between ]) [n installTapOnBus:0 bufferSize:4800 format:nil block:^(AVAudioPCMBuffer *b, AVAudioTime *when) {}];
+    CHECK([e startAndReturnError:nil]);
+    for (int i = 0; i < 4; i++) render(e, 256);
+    CHECK(made == 1024 && sunk == 1024 && timed);
+    [e stop];
+  }
+}
 static void files(void) {
   NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"ramp.wav"]];
   AVAudioFile *w = [[AVAudioFile alloc] initForWriting:url settings:@{AVFormatIDKey:@(kAudioFormatLinearPCM), AVSampleRateKey:@24000, AVNumberOfChannelsKey:@1, AVLinearPCMBitDepthKey:@32, AVLinearPCMIsFloatKey:@YES} error:nil];
@@ -343,6 +409,9 @@ void checkSound(void) {
   modes();
   graph();
   playing();
+  misfits();
+  queued();
+  once();
   files();
   effects();
   listening();

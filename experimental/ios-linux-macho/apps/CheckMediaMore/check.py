@@ -6,6 +6,7 @@ import pathlib
 import struct
 import tempfile
 import threading
+import time
 
 from apptest import OUT, App
 
@@ -17,6 +18,7 @@ ARGS = ("--plugin", "video") if THERE and not NAMED else ()
 # Pictures.m reads files that it damaged.
 GAPS = {"ImageIO: a TIFF or BMP file with compressed pixels, tiles, planes, floats or colours that are not RGB",
         "image: a side of more than 32767 pixels, or more than 100 million of them"}
+SKIPPED = "" if THERE else 'the films, streams, subtitles, the sound of a film and AVKit\'s full screen (the plugin "video" is not there: plugins/video/build.py)'
 if not THERE:
     GAPS.add('decoders for video and sound (the plugin "video" is not there: PLUGINS.md)')
 
@@ -24,6 +26,18 @@ HEAD = "#EXTM3U\n#EXT-X-VERSION:8\n"
 SMALL = '#EXT-X-STREAM-INF:BANDWIDTH=90000,CODECS="avc1.64000a,mp4a.40.2",RESOLUTION=160x96'
 LARGE = '#EXT-X-STREAM-INF:BANDWIDTH=190000,CODECS="avc1.64000a,mp4a.40.2",RESOLUTION=320x192'
 PIECES = "#EXT-X-TARGETDURATION:1\n"
+
+
+CLIP = (HLS.parent / "pieces.mp4").read_bytes()  # two fragments of a film without sound
+AT = CLIP.index(b"moof") - 4
+NEXT = CLIP.index(b"moof", AT + 8) - 4
+BYTES = {"/dumb-init.mp4": CLIP[:AT], "/dumb0.m4s": CLIP[AT:NEXT], "/dumb1.m4s": CLIP[NEXT:]}
+DUMB = '#EXT-X-STREAM-INF:BANDWIDTH=90000,CODECS="avc1.64000a",RESOLUTION=160x96'
+
+
+def beside(uri):
+    """A film without sound whose sound lies beside it, where it cannot be read."""
+    return HEAD + f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",DEFAULT=YES,AUTOSELECT=YES,URI="{uri}"\n{DUMB},AUDIO="a"\ndumb.m3u8\n'
 
 
 def pieces(*names, end=True):
@@ -48,6 +62,19 @@ TEXTS = {
     "/words1.vtt": words(),
     "/words2.vtt": words((2.2, 2.8, "In the third\nand a second line")),
     "/sizes.m3u8": f"{HEAD}{LARGE}\nparts.m3u8\n{SMALL}\nts.m3u8\n",
+    "/held.m3u8": f"{HEAD}{LARGE}\nheld-parts.m3u8\n{SMALL}\nts.m3u8\n",
+    "/held-parts.m3u8": (HLS / "parts.m3u8").read_text(),
+    "/dumb.m3u8": HEAD + PIECES + '#EXT-X-MAP:URI="dumb-init.mp4"\n#EXTINF:1,\ndumb0.m4s\n#EXTINF:1,\ndumb1.m4s\n#EXT-X-ENDLIST\n',
+    "/beside-lost.m3u8": beside("lost.m3u8"),
+    "/lost.m3u8": pieces("nowhere.aac"),
+    "/beside-gap.m3u8": beside("gap.m3u8"),
+    "/gap.m3u8": HEAD + PIECES + "#EXT-X-GAP\n#EXTINF:1,\na.aac\n#EXT-X-GAP\n#EXTINF:1,\nb.aac\n#EXT-X-ENDLIST\n",
+    "/beside-none.m3u8": beside("none.m3u8"),
+    "/none.m3u8": HEAD + PIECES,
+    # A cue, and a definition, that are full of beginnings without an end
+    "/hostile.m3u8": HEAD + '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="English",LANGUAGE="en",AUTOSELECT=YES,URI="many.m3u8"\n' + f'{SMALL},SUBTITLES="s"\nts.m3u8\n',
+    "/many.m3u8": pieces("many.vtt"),
+    "/many.vtt": words(*[(0, 0.4, "<" * 60_000)] * 240, (0.5, 0.9, "In the first")),
     "/variables.m3u8": HEAD + '#EXT-X-DEFINE:QUERYPARAM="from"\n#EXT-X-DEFINE:NAME="kind",VALUE="ts"\n' + SMALL + "\ninner.m3u8?from={$from}\n",
     "/inner.m3u8": HEAD + PIECES + '#EXT-X-DEFINE:QUERYPARAM="from"\n#EXT-X-DEFINE:IMPORT="kind"\n#EXTINF:1,\n{$from}.ts\n#EXTINF:1,\n{$kind}2.ts\n#EXT-X-ENDLIST\n',
 }
@@ -55,6 +82,7 @@ TEXTS = {
 
 class Streams(http.server.BaseHTTPRequestHandler):
     go = threading.Event()  # the rest of the stream that is late
+    asked, free = threading.Event(), threading.Event()  # for a playlist that is held back until something was done
 
     def log_message(self, *a):
         pass
@@ -63,10 +91,17 @@ class Streams(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/go":
             self.go.set()
-        text = pieces("ts0.ts", "ts1.ts", *(("ts2.ts",) if self.go.is_set() else ()), end=self.go.is_set()) if path == "/late.m3u8" else TEXTS.get(path, "ok" if path == "/go" else None)
+        if path == "/free":
+            self.free.set()
+        if path == "/held-parts.m3u8":
+            self.asked.set()
+            self.free.wait(20)
+        if path == "/asked":
+            self.asked.wait(20)
+        text = pieces("ts0.ts", "ts1.ts", *(("ts2.ts",) if self.go.is_set() else ()), end=self.go.is_set()) if path == "/late.m3u8" else TEXTS.get(path, "ok" if path in ("/go", "/free", "/asked") else None)
         name = pathlib.PurePosixPath(path).name
         there = next((d / name for d in (HLS, OWN) if (d / name).is_file()), None)
-        body = text.encode() if text is not None else there.read_bytes() if there else None
+        body = BYTES[path] if path in BYTES else text.encode() if text is not None else there.read_bytes() if there else None
         self.send_response(200 if body is not None else 404)
         self.send_header("Content-Length", str(len(body or b"")))
         self.end_headers()
@@ -103,6 +138,7 @@ def pitch(part):
 
 
 def check(app):
+    app.expect(THERE or not os.environ.get("APKSIM_TEST_VIDEO"), "the plugin video is not there: plugins/video/build.py")
     left, right = heard(app, TONE="1")
     app.expect(len(left) > 24000, f"{len(left)} frames of sound")
     app.expect(not any(left), "sound on the left, though all was to be on the right")
@@ -115,6 +151,28 @@ def check(app):
             app.expect(least < len(left) / 48000 < most, f"{len(left) / 48000} s of the film")
             app.expect(abs(pitch(left[9600:57600]) - hertz) < 20, f"{pitch(left[9600:57600])} Hz, not {hertz}")
         screen(app)
+        for sort in ("page", "full"):
+            covered(app, sort)
+
+
+def covered(app, sort):
+    """The full screen goes together with something that lies over it: the player is back in its view."""
+    one = App(app.ipa, f"CheckMediaMore-{sort}", app.args, env={"SCREEN": "1", "COVER": sort})
+    try:
+        one.wait_text("Full Screen")
+        one.settle()
+        place = one.find("Play").rect
+        one.tap_text("Full Screen")
+        until = time.monotonic() + 30
+        while not any("UNCOVERED" in x for x in one.log):
+            one.expect(time.monotonic() < until, one.tail())
+            time.sleep(0.05)
+        one.wait_text("Full Screen")
+        one.settle()
+        one.expect(one.find("Play").rect == place, f"{one.find('Play').rect}, not {place}")
+        one.quit()
+    finally:
+        one.close()
 
 
 def screen(app):

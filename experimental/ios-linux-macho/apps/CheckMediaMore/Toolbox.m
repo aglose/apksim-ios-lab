@@ -127,7 +127,21 @@ static void seeking(void) {
   const int16_t *s = (const int16_t *)((const uint8_t *)d.bytes + 44);
   CHECK(d.length == 244 && s[39] == 1 && s[40] == 2 && s[49] == 2 && s[50] == 1 && s[99] == 1);
 }
+static void head(void) {  // a layout that comes without the place of a first description
+  AudioChannelLayout *given = malloc(offsetof(AudioChannelLayout, mChannelDescriptions));
+  given->mChannelLayoutTag = kAudioChannelLayoutTag_Stereo, given->mChannelBitmap = 0, given->mNumberChannelDescriptions = 0;
+  AudioStreamBasicDescription a = {8000, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 4, 1, 4, 2, 16, 0};
+  CMAudioFormatDescriptionRef d = NULL;
+  size_t size = 0;
+  CHECK(!CMAudioFormatDescriptionCreate(NULL, &a, offsetof(AudioChannelLayout, mChannelDescriptions), given, 0, NULL, NULL, &d));
+  free(given);
+  const AudioChannelLayout *kept = CMAudioFormatDescriptionGetChannelLayout(d, &size);
+  CHECK(kept && size == sizeof *kept && kept->mChannelLayoutTag == kAudioChannelLayoutTag_Stereo && !kept->mChannelDescriptions[0].mChannelLabel);
+  CHECK([[AVAudioFormat alloc] initWithCMAudioFormatDescription:d].channelLayout.layoutTag == kAudioChannelLayoutTag_Stereo);
+  CFRelease(d);
+}
 void checkToolbox(void) {
+  head();
   formats();
   layouts();
   widths();

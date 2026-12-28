@@ -64,9 +64,15 @@
 }
 - (void)viewDidDisappear:(BOOL)animated {
   [super viewDidDisappear:animated];
-  if (self.isBeingDismissed) [_owner _apxStageGone];
+  if (!self.isBeingDismissed) return;
+  _content = nil;
+  [_owner _apxStageGone];
 }
 - (BOOL)prefersStatusBarHidden { return YES; }
+// One that lay behind another screen when both were dismissed has disappeared before, and hears nothing of it.
+- (void)dealloc {
+  if (_content) [_owner _apxStageGone];
+}
 @end
 
 static NSString *clockText(double seconds) {

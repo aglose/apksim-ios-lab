@@ -27,7 +27,19 @@
 }
 - (void)playerViewController:(AVPlayerViewController *)p willBeginFullScreenPresentationWithAnimationCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
   NSLog(@"BEGINS %d", c != nil);
-  [c animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> x) { NSLog(@"THERE"); }];
+  [c animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> x) {
+    NSLog(@"THERE");
+    if (getenv("COVER")) dispatch_async(dispatch_get_main_queue(), ^{ [self cover:strcmp(getenv("COVER"), "full") != 0]; });
+  }];
+}
+// COVER: something lies over the full screen, and both are dismissed.
+- (void)cover:(BOOL)page {
+  UIViewController *over = [UIViewController new];
+  over.view.backgroundColor = UIColor.yellowColor;
+  over.modalPresentationStyle = page ? UIModalPresentationPageSheet : UIModalPresentationFullScreen;
+  [self.presentedViewController presentViewController:over animated:NO completion:^{
+    [self dismissViewControllerAnimated:NO completion:^{ NSLog(@"UNCOVERED"); }];
+  }];
 }
 - (void)playerViewController:(AVPlayerViewController *)p willEndFullScreenPresentationWithAnimationCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
   NSLog(@"ENDS %d", c != nil);

@@ -133,17 +133,33 @@ static double frameOf(AVAudioTime *t, double rate) { return t.sampleRate > 0 ? (
     _played += n;
     _at = base + done;  // for the times above
     if (!e || due || e->_done < e->_frames) continue;
-    NSUInteger next = 0;  // the first one that waits for such an end
-    for (NSUInteger i = 1; i < _events.count && !next; i++) if (_events[i]->_options & AVAudioPlayerNodeBufferInterruptsAtLoop && ![self _apxDue:_events[i]]) next = i;
+    // The first one that waits for the end of a loop. UNDOCUMENTED: what it does to buffers that do not loop. Here they are played to their end, one after the other.
+    BOOL loops = e->_options & AVAudioPlayerNodeBufferLoops && e->_frames;
+    NSUInteger next = 0;
+    for (NSUInteger i = 1; loops && i < _events.count && !next; i++) if (_events[i]->_options & AVAudioPlayerNodeBufferInterruptsAtLoop && ![self _apxDue:_events[i]]) next = i;
     if (next) [self _apxDrop:next];
-    else if (e->_options & AVAudioPlayerNodeBufferLoops && e->_frames) e->_done = 0, e->_when = nil;
+    else if (loops) e->_done = 0, e->_when = nil;
     else [self _apxDrop:1];
   }
   _at = base;
 }
 - (void)_apxLoad:(ApxAudioEvent *)e frames:(UInt32)n to:(float *const *)to shape:(ApxShape)shape {
   if (e->_buffer) {
-    ApxPlanesLoad(to, 0, e->_buffer.audioBufferList, (UInt32)e->_done, n, e->_buffer.format.streamDescription);
+    // The player may have been connected in another way since it got the buffer. UNDOCUMENTED: what is heard then. Here one channel goes to all, many
+    // are mixed for one, and otherwise those are left out that have no place.
+    UInt32 has = MIN(e->_buffer.format.channelCount, APX_MOST_CHANNELS);
+    if (has == shape.channels) {
+      ApxPlanesLoad(to, 0, e->_buffer.audioBufferList, (UInt32)e->_done, n, e->_buffer.format.streamDescription);
+      return;
+    }
+    float **own = ApxPlanesNew(has, n);
+    ApxPlanesLoad(own, 0, e->_buffer.audioBufferList, (UInt32)e->_done, n, e->_buffer.format.streamDescription);
+    for (UInt32 c = 0; c < shape.channels; c++) {
+      if (has == 1 || c < has) memcpy(to[c], own[has == 1 ? 0 : c], n * sizeof(float));
+      for (UInt32 k = 1; shape.channels == 1 && k < has; k++) for (UInt32 i = 0; i < n; i++) to[c][i] += own[k][i];
+      for (UInt32 i = 0; shape.channels == 1 && i < n; i++) to[c][i] /= has;
+    }
+    free(own);
     return;
   }
   AVAudioFile *file = e->_file;

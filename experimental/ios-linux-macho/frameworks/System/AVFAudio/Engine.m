@@ -75,7 +75,7 @@ static uint8_t *sample(const AudioBufferList *list, const AudioStreamBasicDescri
   return (uint8_t *)list->mBuffers[apart ? c : 0].mData + (size_t)frame * a->mBytesPerFrame + (apart ? 0 : c * (a->mBytesPerFrame / a->mChannelsPerFrame));
 }
 BOOL ApxPlanesLoad(float *const *to, UInt32 at, const AudioBufferList *from, UInt32 first, UInt32 frames, const AudioStreamBasicDescription *a) {
-  if (!ApxPCMKnown(a) || (uint64_t)first + frames > ApxPCMFrames(a, from)) return NO;
+  if (!ApxPCMKnown(a) || a->mChannelsPerFrame > APX_MOST_CHANNELS || (uint64_t)first + frames > ApxPCMFrames(a, from)) return NO;
   for (UInt32 c = 0; c < a->mChannelsPerFrame; c++) {
     const uint8_t *p = sample(from, a, c, first);
     if (a->mFormatFlags == (kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved) && a->mBitsPerChannel == 32) memcpy(to[c] + at, p, frames * sizeof(float));
@@ -84,7 +84,7 @@ BOOL ApxPlanesLoad(float *const *to, UInt32 at, const AudioBufferList *from, UIn
   return YES;
 }
 BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription *a, float *const *from, UInt32 first, UInt32 frames) {
-  if (!ApxPCMKnown(a) || (uint64_t)first + frames > ApxPCMFrames(a, to)) return NO;
+  if (!ApxPCMKnown(a) || a->mChannelsPerFrame > APX_MOST_CHANNELS || (uint64_t)first + frames > ApxPCMFrames(a, to)) return NO;
   for (UInt32 c = 0; c < a->mChannelsPerFrame; c++) {
     uint8_t *p = sample(to, a, c, first);
     for (UInt32 i = 0; i < frames; i++) ApxPCMStore(p + (size_t)i * a->mBytesPerFrame, a, from[c][i]);
@@ -573,16 +573,25 @@ static NSError *failure(OSStatus status, NSString *why) {
   _host = host;
   [_outputNode _apxGive:frames to:to];
   // What does not reach the output is still wanted where somebody listens: at a tap and at a sink.
-  for (AVAudioNode *n in _nodes) {
-    if (!n._apxEnds || n->_cycle == _cycle || (n == _inputNode && !_isInManualRenderingMode)) continue;
+  NSMutableArray<AVAudioNode *> *left = [NSMutableArray array];
+  for (AVAudioNode *n in _nodes) if (n._apxEnds && n->_cycle != _cycle && (n != _inputNode || _isInManualRenderingMode)) [left addObject:n];
+  while (left.count) {
+    // One that leads to none of the others: these ask for what is before them, which is rendered once in a cycle.
+    NSUInteger at = left.count == 1 ? 0 : [left indexOfObjectPassingTest:^BOOL(AVAudioNode *one, NSUInteger i, BOOL *stop) {
+      return !leads(one, [NSMutableSet set], ^BOOL(AVAudioNode *n) { return n != one && [left containsObject:n]; });
+    }];
+    if (at == NSNotFound) at = 0;
+    AVAudioNode *n = left[at];
+    [left removeObjectAtIndex:at];
+    if (n->_cycle == _cycle) continue;
     ApxShape own = n._apxShape;
     if (!own.channels) continue;
-    for (UInt32 left = (UInt32)llround(frames * own.rate / shape.rate); left;) {  // UNDOCUMENTED: that such an end may lose a fraction of a frame each time
-      UInt32 some = MIN(left, APX_AUDIO_MOST);
+    for (UInt32 rest = (UInt32)llround(frames * own.rate / shape.rate); rest;) {  // UNDOCUMENTED: that such an end may lose a fraction of a frame each time
+      UInt32 some = MIN(rest, APX_AUDIO_MOST);
       float **planes = ApxPlanesNew(own.channels, some);
       [n _apxGive:some to:planes];
       free(planes);
-      left -= some;
+      rest -= some;
     }
   }
 }

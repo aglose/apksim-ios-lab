@@ -433,13 +433,14 @@ static NSString *stringOf(const char *s) { return s ? @(s) : nil; }
   return wrong;
 }
 - (BOOL)within:(double)peak size:(CGSize)size {
-  BOOL open;
+  BOOL open, same;
   @synchronized(self) {
+    same = _wishPeak == peak && CGSizeEqualToSize(_wishSize, size);
     _wishPeak = peak;
     _wishSize = size;
     open = _variant >= 0;
   }
-  if (!open) return NO;
+  if (!open || same) return NO;
   int wanted = self.order.firstObject.intValue;
   return wanted != _variant && ![self takeVariant:wanted afresh:YES];
 }

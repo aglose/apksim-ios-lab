@@ -39,7 +39,7 @@ typedef struct {          // EXT-X-MEDIA: another sound or text for the same tim
   const char *uri, *group, *name, *language, *characteristics;  // uri NULL: it is in the variant itself
   int preferred, automatic, forced;
 } ApxMediaChoice;
-typedef struct { const char *name, *value; } ApxPlaylistName;  // EXT-X-DEFINE
+typedef struct { const char *name, *value; size_t length; } ApxPlaylistName;  // EXT-X-DEFINE; length: of the name, in the names of a playlist
 typedef struct {
   int master;             // `variants` count, else `segments`
   int variantCount, segmentCount, mapCount, keyCount;

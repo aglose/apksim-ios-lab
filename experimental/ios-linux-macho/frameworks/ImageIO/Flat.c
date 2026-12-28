@@ -118,6 +118,7 @@ ApxFlatResult apx_tiff_read(const uint8_t *b, size_t n, int page, uint32_t *out)
     size_t at = field(&f, dir, STRIPS, strip, 0, NULL), size = field(&f, dir, COUNTS, strip, (uint32_t)-1, NULL);
     if (at > n) at = n;
     if (size > n - at) size = n - at;
+    if (s.packed != 1 && size > 2 * here * row + 16) size = 2 * here * row + 16;  // the most that such rows can need: many strips may share one long run of nothing
     memset(line, 0, here * row);
     if (s.packed == 1) memcpy(line, b + at, size < here * row ? size : here * row);
     else unpack(b + at, size, line, here * row);

@@ -2,6 +2,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #include <stdlib.h>
+#include <time.h>
 #import "Check.h"
 static NSURL *served(NSString *path) { return [NSURL URLWithString:[@(getenv("CHECKMEDIA_HTTP") ?: "http://127.0.0.1:1") stringByAppendingString:path]]; }
 static AVPlayer *player(NSURL *url, void (^before)(AVPlayerItem *)) {
@@ -167,8 +168,54 @@ static void passes(void) {
   CHECK(r.status == AVAssetReaderStatusCompleted);
   CHECK(refuses(^{ [o resetForReadingTimeRanges:@[ range(3, 1) ]]; }));
 }
+// Streams with pictures alone, also when a sound is announced that cannot be read.
+static void dumb(void) {
+  for (NSString *path in @[ @"/dumb.m3u8", @"/beside-lost.m3u8", @"/beside-gap.m3u8", @"/beside-none.m3u8" ]) {
+    AVPlayer *p = player(served(path), nil);
+    NEAR(CMTimeGetSeconds(p.currentItem.duration), 2, 0.05);
+    WAIT(white(p) >= 0);
+    [p play];
+    WAIT(CMTimeGetSeconds(p.currentTime) > 0.2);
+    [p pause];
+  }
+  AVPlayer *p = [AVPlayer playerWithURL:served(@"/none.m3u8")];  // no segments at all
+  WAIT(p.currentItem.status != AVPlayerItemStatusUnknown);
+}
+// A limit that is set when the first variant is already on its way.
+static void inBetween(void) {
+  AVPlayerItem *item = [AVPlayerItem playerItemWithURL:served(@"/held.m3u8")];
+  AVPlayer *p = [AVPlayer playerWithPlayerItem:item];
+  __block BOOL asked = NO;
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    [NSData dataWithContentsOfURL:served(@"/asked")];
+    dispatch_async(dispatch_get_main_queue(), ^{ asked = YES; });
+  });
+  WAIT(asked);
+  CHECK(item.status == AVPlayerItemStatusUnknown);
+  item.preferredPeakBitRate = 100000;
+  [NSData dataWithContentsOfURL:served(@"/free")];
+  WAIT(item.status == AVPlayerItemStatusReadyToPlay);
+  WAIT(rate(p) == 90000);
+}
+// Subtitles that take long to read when each beginning of a mark is followed to the end.
+static void hostile(void) {
+  clock_t began = clock();
+  AVPlayer *p = player(served(@"/hostile.m3u8"), nil);
+  AVMediaSelectionGroup *texts = [p.currentItem.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
+  if (texts.options.count) [p.currentItem selectMediaOption:texts.options[0] inMediaSelectionGroup:texts];
+  go(p, 0.6);
+  WAIT(white(p) > 100);
+  double spent = (double)(clock() - began) / CLOCKS_PER_SEC;  // of the processor, whatever else the machine does
+  CHECK(spent < 4);
+}
 void checkFilm(void) {
-  if (!getenv("CHECKMEDIA_HTTP")) return;
+  if (!getenv("CHECKMEDIA_HTTP")) {
+    NSLog(@"Film: SKIPPED, for want of the plugin \"video\"");
+    return;
+  }
+  dumb();
+  inBetween();
+  hostile();
   renditions();
   file();
   passes();

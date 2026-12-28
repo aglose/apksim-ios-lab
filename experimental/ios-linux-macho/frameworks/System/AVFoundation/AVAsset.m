@@ -419,7 +419,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   // What is in it is known only from a segment.
   ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:_stream asset:_asset];
   ApxStreamSegment *first = [_stream segmentAt:_stream.begin];
-  if (first->_missing) first = [_stream behind:first->_number] ?: [_stream before:first->_number];
+  if (first && first->_missing) first = [_stream behind:first->_number] ?: [_stream before:first->_number];
   @synchronized(self) {
     _loader = loader;
     if (_cancelled) [loader cancel];
@@ -439,7 +439,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   NSArray<ApxRendition *> *all = [_stream renditionsOf:'soun'];
   ApxRendition *one = all.firstObject;
   for (ApxRendition *r in all) if (r->_preferred) { one = r; break; }
-  if (!one->_stream.ready || one->_stream->_locked) return;
+  if (!one || !one->_stream.ready || one->_stream->_locked) return;
   ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:one->_stream asset:_asset];
   @synchronized(self) {
     _loader = loader;
@@ -447,9 +447,10 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   }
   NSError *wrong;
   ApxStreamSegment *first = [one->_stream segmentAt:_stream.begin];
-  if (first->_missing) first = [one->_stream behind:first->_number];
+  if (first && first->_missing) first = [one->_stream behind:first->_number];
   ApxStreamPart *part = first ? [loader part:first error:&wrong] : nil;
   [loader cancel];
+  if (!part) return;
   NSMutableArray *tracks = [_tracks mutableCopy];
   for (AVAssetTrack *t in part->_tracks) if ([t.mediaType isEqual:AVMediaTypeAudio]) [tracks addObject:t];
   _tracks = tracks;

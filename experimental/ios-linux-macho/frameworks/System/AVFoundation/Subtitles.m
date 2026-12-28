@@ -20,8 +20,13 @@ static double timeOf(NSString *s) {  // "hh:mm:ss.ttt", the hours may be left ou
   return v;
 }
 static NSDictionary<NSString *, UIColor *> *colours(void) {  // the names that WebVTT gives classes of its own
-  return @{@"white" : UIColor.whiteColor, @"lime" : UIColor.greenColor, @"cyan" : UIColor.cyanColor, @"red" : UIColor.redColor, @"yellow" : UIColor.yellowColor,
-           @"magenta" : UIColor.magentaColor, @"blue" : UIColor.blueColor, @"black" : UIColor.blackColor};
+  static NSDictionary *all;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    all = @{@"white" : UIColor.whiteColor, @"lime" : UIColor.greenColor, @"cyan" : UIColor.cyanColor, @"red" : UIColor.redColor, @"yellow" : UIColor.yellowColor,
+             @"magenta" : UIColor.magentaColor, @"blue" : UIColor.blueColor, @"black" : UIColor.blackColor};
+  });
+  return all;
 }
 static void mark(ApxCue *c, NSString *text) {  // takes the marks out of a cue's text
   NSMutableString *out = [NSMutableString string];
@@ -32,11 +37,16 @@ static void mark(ApxCue *c, NSString *text) {  // takes the marks out of a cue's
     int flags = [one[0] isEqual:@"b"] ? APX_CUE_BOLD : [one[0] isEqual:@"i"] ? APX_CUE_ITALIC : [one[0] isEqual:@"u"] ? APX_CUE_UNDERLINE : 0;
     if (r.length && (flags || one[2] != NSNull.null)) [styles addObject:@[ [NSValue valueWithRange:r], @(flags), one[2] ]];
   };
+  NSUInteger last = [text rangeOfString:@">" options:NSBackwardsSearch].location;  // behind it nothing is looked for: a cue may be full of beginnings
   for (NSUInteger i = 0; i < text.length;) {
-    unichar ch = [text characterAtIndex:i];
-    NSRange end = ch == '<' || ch == '&' ? [text rangeOfString:ch == '<' ? @">" : @";" options:0 range:NSMakeRange(i, ch == '<' ? text.length - i : MIN(8, text.length - i))] : NSMakeRange(0, 0);
-    if (!end.length || (ch == '<' && end.location == NSNotFound)) {
-      [out appendFormat:@"%C", ch];
+    NSUInteger from = i;
+    unichar ch = 0;
+    for (; i < text.length; i++) if ((ch = [text characterAtIndex:i]) == '&' || (ch == '<' && last != NSNotFound && i < last)) break;
+    [out appendString:[text substringWithRange:NSMakeRange(from, i - from)]];
+    if (i == text.length) break;
+    NSRange end = ch == '<' ? [text rangeOfString:@">" options:0 range:NSMakeRange(i, text.length - i)] : [text rangeOfString:@";" options:0 range:NSMakeRange(i, MIN(8, text.length - i))];
+    if (!end.length) {
+      [out appendString:@"&"];
       i++;
       continue;
     }

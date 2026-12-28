@@ -9,7 +9,7 @@ build/swift-fixtures/ (the artifact of .github/workflows/ios-swift-fixtures.yml)
 Each app runs with empty data and its own port. A test fails when check(app) raises, when the app hits a gap its check.py
 does not list, or when the runner does not end with status 0. A check.py for an app whose main returns by itself says
 EXITS = 0, the status, instead of (or besides) check(app), and SECONDS when it takes more than 60. One that is about today, tomorrow or in
-three days says TODAY = True: it does not start in the last minutes of a day in its time zone, but waits for the next. Build first:
+three days says TODAY = True, and one that leaves something out says in SKIPPED what and why: that is printed. TODAY: it does not start in the last minutes of a day in its time zone, but waits for the next. Build first:
 build.py host frameworks apps.
 """
 import argparse
@@ -61,6 +61,8 @@ def run(name, path, ipa):
     try:
         m = load(path)
         args = m.get("ARGS", ())
+        if m.get("SKIPPED"):
+            print(f"SKIP a part of {name}: {m['SKIPPED']}", flush=True)
         if m.get("TODAY") and (left := wait_for_midnight(zoneinfo.ZoneInfo(args[args.index("--timezone") + 1]))):
             time.sleep(left)
             m = load(path)  # its dates were those of the day before

@@ -12,6 +12,7 @@ cost.
 import os
 import pathlib
 import re
+import resource
 import struct
 import subprocess
 import sys
@@ -943,6 +944,18 @@ def main():
             code, text = run("stream", path)
             check(f"stream {path.name}", text.splitlines() == want, text)
             streams.append(path)
+        # Beginnings of names without an end, and many long names that differ in their last letters. CPU time, of which a busy machine takes no more.
+        names = [b"n" * 247 + b"%03d" % i for i in range(256)]
+        for name, file in (
+            ("a line full of names that do not end", b'#EXTM3U\n#EXT-X-DEFINE:NAME="a",VALUE="b"\n#EXTINF:1,\n' + b"{$" * 8_000_000 + b"\n"),
+            ("many long names", b"#EXTM3U\n" + b"".join(b'#EXT-X-DEFINE:NAME="%s",VALUE="b"\n' % x for x in names) + b"#EXTINF:1,\n" + (b"{$%s}" % names[0]) * 40_000 + b"\n"),
+            ("a name that is too long", b'#EXTM3U\n#EXT-X-DEFINE:NAME="' + b"n" * 1000 + b'",VALUE="b"\n#EXTINF:1,\na\n'),
+        ):
+            (t / "bad").write_bytes(file)
+            before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+            code, text = run("stream", t / "bad", exe=t / "plain", what=name)
+            spent = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
+            check(f"stream, {name}", spent < 5 and (code == 1) == ("too long" in name), f"{spent:.1f} s of CPU, {text[:100]}")
         damaged = run("fuzz", 5, count * 4, *streams)[1]
         for name, file, tracks, words in dear():
             (t / "bad").write_bytes(file)

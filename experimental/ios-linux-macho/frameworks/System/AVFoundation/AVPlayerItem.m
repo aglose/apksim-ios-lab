@@ -498,6 +498,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   double begin = stream ? stream.begin : 0;
   if (begin > 0 && !_sought && !_place) [self _apxPut:begin exactly:CMTimeMakeWithSeconds(begin, FINE)];
   SET("status", _status, AVPlayerItemStatusReadyToPlay);
+  if (stream) [self _apxLimit];  // what was set after the stream had begun to load
   if (_sought && !_seeking) {  // a seek that was asked for before
     void (^sought)(BOOL) = _sought;
     _sought = nil;

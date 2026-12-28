@@ -79,7 +79,7 @@ static char *after(char *line, const char *tag) {
 }
 
 // ---- EXT-X-DEFINE: {$name} stands for what was defined above it (RFC 8216bis, 4.3) ----
-enum { MOST_NAMES = 256, MOST_VALUE = 1 << 16, MOST_TEXT = 128 << 20 };
+enum { MOST_NAMES = 256, MOST_NAME = 256, MOST_VALUE = 1 << 16, MOST_TEXT = 128 << 20 };
 static char *copy(const char *s, size_t n) {
   char *c = malloc(n + 1);
   if (c) memcpy(c, s, n), c[n] = 0;
@@ -87,9 +87,11 @@ static char *copy(const char *s, size_t n) {
 }
 static int define(ApxPlaylist *p, const char *name, const char *value, size_t n) {  // -1: it cannot be
   if (!name || !*name || !value || n > MOST_VALUE || p->nameCount >= MOST_NAMES) return -1;
+  size_t length = strlen(name);
+  if (length > MOST_NAME) return -1;
   for (int i = 0; i < p->nameCount; i++) if (!strcmp(p->names[i].name, name)) return -1;  // only once
   if (!p->names && !(p->names = calloc(MOST_NAMES, sizeof *p->names))) return -1;
-  ApxPlaylistName one = {copy(name, strlen(name)), copy(value, n)};
+  ApxPlaylistName one = {copy(name, length), copy(value, n), length};
   if (!one.name || !one.value) {
     free((void *)one.name);
     free((void *)one.value);
@@ -131,14 +133,15 @@ static int substitute(ApxPlaylist *p, size_t *size, const ApxPlaylistName *given
       at += line + (at + line < end);
       continue;
     }
-    for (size_t i = 0; i <= line;) {  // with the end of the line
+    for (size_t i = 0, end = 0; i <= line;) {  // with the end of the line
       const char *more = at + i;
       size_t length = 1, used = 1;
       if (at[i] == '{' && at[i + 1] == '$') {
-        size_t name = strcspn(at + i + 2, "}\r\n");
+        if (end < i + 2) end = i + 2 + strcspn(at + i + 2, "}\r\n");  // looked for once, as a line may be full of beginnings
+        size_t name = end - i - 2;
         if (at[i + 2 + name] == '}') {
           more = NULL;
-          for (int k = 0; k < p->nameCount; k++) if (strlen(p->names[k].name) == name && !strncmp(p->names[k].name, at + i + 2, name)) more = p->names[k].value;
+          for (int k = 0; k < p->nameCount; k++) if (p->names[k].length == name && !memcmp(p->names[k].name, at + i + 2, name)) more = p->names[k].value;
           if (!more) goto fail;
           length = strlen(more);
           used = name + 3;

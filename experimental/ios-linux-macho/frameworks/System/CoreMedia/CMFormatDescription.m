@@ -237,7 +237,11 @@ OSStatus CMAudioFormatDescriptionCreate(CFAllocatorRef a, const AudioStreamBasic
   f->_type = kCMMediaType_Audio;
   f->_subtype = sound->mFormatID;
   f->_sound = *sound;
-  f->_layout = layoutSize ? [NSData dataWithBytes:layout length:layoutSize] : nil;
+  if (layoutSize) {  // whole, also when it came without the place of a first description
+    NSMutableData *whole = [NSMutableData dataWithLength:MAX(layoutSize, sizeof *layout)];
+    memcpy(whole.mutableBytes, layout, layoutSize);
+    f->_layout = whole;
+  }
   f->_cookie = cookieSize ? [NSData dataWithBytes:cookie length:cookieSize] : nil;
   f->_extensions = [(__bridge NSDictionary *)extensions copy];
   return give(f, out);
