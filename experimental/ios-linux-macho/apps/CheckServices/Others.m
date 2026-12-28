@@ -20,7 +20,7 @@ static NSError *after(void (^call)(void (^done)(NSError *))) {
   if (!waits(^{ return over; })) error = [NSError errorWithDomain:@"no answer" code:0 userInfo:nil];
   return error;
 }
-void checkFiles(void) {
+void checkDomains(void) {
   NSFileProviderDomain *work = [[NSFileProviderDomain alloc] initWithIdentifier:@"work/1" displayName:@"Work"];
   NSFileProviderDomain *home = [[NSFileProviderDomain alloc] initWithIdentifier:@"home" displayName:@"Home" pathRelativeToDocumentStorage:@"home"];
   CHECK(work.replicated && !home.replicated && work.userEnabled);

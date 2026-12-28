@@ -1,5 +1,5 @@
-// An app's side of its file provider: the domains, which are kept. The provider is an extension that Files and other apps ask, and neither
-// is here: nothing starts one. UNDOCUMENTED: the numbers of the enums, in the order of the documentation.
+// An app's file provider: its domains, which are kept, and what the system does with it. The provider is an extension of the app and runs in the app's
+// process. There is no Files app: what asks for a file is a coordinated read, or the app itself. UNDOCUMENTED: the numbers of the enums, in the order of the documentation.
 #ifndef APX_FILEPROVIDER_H
 #define APX_FILEPROVIDER_H
 #import <UIKit/UIKit.h>
@@ -118,7 +118,11 @@ typedef id<NSFileProviderItem> NSFileProviderItem;
 - (void)enumerateChangesForObserver:(id<NSFileProviderChangeObserver>)observer fromSyncAnchor:(NSFileProviderSyncAnchor)syncAnchor;
 - (void)currentSyncAnchorWithCompletionHandler:(void (^)(NSFileProviderSyncAnchor _Nullable currentAnchor))completionHandler;
 @end
-@interface NSFileProviderRequest : NSObject  // never made here
+@interface NSFileProviderDomainVersion : NSObject <NSSecureCoding>
+- (NSFileProviderDomainVersion *)next;
+@end
+@interface NSFileProviderRequest : NSObject
+@property (nonatomic, readonly, strong, nullable) NSFileProviderDomainVersion *domainVersion;
 @property (nonatomic, readonly) BOOL isSystemRequest, isFileViewerRequest;
 @property (nonatomic, readonly, copy, nullable) NSURL *requestingExecutable;
 @end
@@ -159,7 +163,94 @@ typedef id<NSFileProviderItem> NSFileProviderItem;
 - (void)pendingItemsDidChangeWithCompletionHandler:(void (^)(void))completionHandler;
 @end
 
+@protocol NSFileProviderIncrementalContentFetching <NSObject>
+- (NSProgress *)fetchContentsForItemWithIdentifier:(NSFileProviderItemIdentifier)itemIdentifier version:(nullable NSFileProviderItemVersion *)requestedVersion
+    usingExistingContentsAtURL:(NSURL *)existingContents existingVersion:(NSFileProviderItemVersion *)existingVersion request:(NSFileProviderRequest *)request
+    completionHandler:(void (^)(NSURL *_Nullable fileContents, NSFileProviderItem _Nullable item, NSError *_Nullable error))completionHandler;
+@end
+@protocol NSFileProviderDomainState <NSObject>
+@property (nonatomic, readonly) NSFileProviderDomainVersion *domainVersion;
+@property (nonatomic, strong, readonly, nonnull) NSDictionary *userInfo;
+@end
+// A channel of the provider's own to apps
+@protocol NSFileProviderServiceSource
+@property (nonatomic, copy, readonly) NSFileProviderServiceName serviceName;
+- (nullable NSXPCListenerEndpoint *)makeListenerEndpointAndReturnError:(NSError **)error;
+@optional
+@property (nonatomic, readonly, getter=isRestricted) BOOL restricted;
+@end
+@protocol NSFileProviderServicing <NSObject>
+- (NSProgress *)supportedServiceSourcesForItemIdentifier:(NSFileProviderItemIdentifier)itemIdentifier
+    completionHandler:(void (^)(NSArray<id<NSFileProviderServiceSource>> *_Nullable, NSError *_Nullable))completionHandler
+    NS_SWIFT_NAME(supportedServiceSources(for:completionHandler:));
+@end
+// What the Files app would ask: nobody does here
+typedef NSString *NSFileProviderExtensionActionIdentifier NS_EXTENSIBLE_STRING_ENUM;
+typedef NSString *NSFileProviderItemDecorationIdentifier NS_EXTENSIBLE_STRING_ENUM;
+@protocol NSFileProviderCustomAction <NSObject>
+- (NSProgress *)performActionWithIdentifier:(NSFileProviderExtensionActionIdentifier)actionIdentifier
+    onItemsWithIdentifiers:(NSArray<NSFileProviderItemIdentifier> *)itemIdentifiers completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+@end
+@protocol NSFileProviderItemDecorating <NSFileProviderItem>
+@property (nonatomic, strong, readonly, nullable) NSArray<NSFileProviderItemDecorationIdentifier> *decorations;
+@end
+
+// ---- Steps of the system's work, for tests of a provider ----
+// UNDOCUMENTED: the numbers of these enums, in the order of the work.
+typedef NS_ENUM(NSInteger, NSFileProviderTestingOperationType) {
+  NSFileProviderTestingOperationTypeIngestion, NSFileProviderTestingOperationTypeLookup, NSFileProviderTestingOperationTypeCreation,
+  NSFileProviderTestingOperationTypeModification, NSFileProviderTestingOperationTypeDeletion, NSFileProviderTestingOperationTypeContentFetch,
+  NSFileProviderTestingOperationTypeChildrenEnumeration, NSFileProviderTestingOperationTypeCollisionResolution
+};
+typedef NS_ENUM(NSUInteger, NSFileProviderTestingOperationSide) { NSFileProviderTestingOperationSideDisk, NSFileProviderTestingOperationSideFileProvider };
+@protocol NSFileProviderTestingOperation <NSObject>
+@property (nonatomic, readonly) NSFileProviderTestingOperationType type;
+@end
+@protocol NSFileProviderTestingIngestion <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide side;
+@property (nonatomic, readonly) NSFileProviderItemIdentifier itemIdentifier;
+@property (nonatomic, readonly, nullable) NSFileProviderItem item;
+@end
+@protocol NSFileProviderTestingLookup <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide side;
+@property (nonatomic, readonly) NSFileProviderItemIdentifier itemIdentifier;
+@end
+@protocol NSFileProviderTestingCreation <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide targetSide;
+@property (nonatomic, readonly) NSFileProviderItem sourceItem;
+@property (nonatomic, readonly, nullable) NSFileProviderDomainVersion *domainVersion;
+@end
+@protocol NSFileProviderTestingModification <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide targetSide;
+@property (nonatomic, readonly) NSFileProviderItem sourceItem;
+@property (nonatomic, readonly) NSFileProviderItemIdentifier targetItemIdentifier;
+@property (nonatomic, readonly) NSFileProviderItemVersion *targetItemBaseVersion;
+@property (nonatomic, readonly) NSFileProviderItemFields changedFields;
+@property (nonatomic, readonly, nullable) NSFileProviderDomainVersion *domainVersion;
+@end
+@protocol NSFileProviderTestingDeletion <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide targetSide;
+@property (nonatomic, readonly) NSFileProviderItemIdentifier sourceItemIdentifier, targetItemIdentifier;
+@property (nonatomic, readonly) NSFileProviderItemVersion *targetItemBaseVersion;
+@property (nonatomic, readonly, nullable) NSFileProviderDomainVersion *domainVersion;
+@end
+@protocol NSFileProviderTestingContentFetch <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide side;
+@property (nonatomic, readonly) NSFileProviderItemIdentifier itemIdentifier;
+@end
+@protocol NSFileProviderTestingChildrenEnumeration <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide side;
+@property (nonatomic, readonly) NSFileProviderItemIdentifier itemIdentifier;
+@end
+@protocol NSFileProviderTestingCollisionResolution <NSFileProviderTestingOperation>
+@property (nonatomic, readonly) NSFileProviderTestingOperationSide side;
+@property (nonatomic, readonly) NSFileProviderItem renamedItem;
+@end
+
 // ---- Domains and the manager ----
+typedef NS_OPTIONS(NSUInteger, NSFileProviderDomainTestingModes) {
+  NSFileProviderDomainTestingModeAlwaysEnabled = 1 << 0, NSFileProviderDomainTestingModeInteractive = 1 << 1
+} NS_SWIFT_NAME(NSFileProviderDomain.TestingModes);
 @interface NSFileProviderDomain : NSObject
 - (instancetype)initWithIdentifier:(NSFileProviderDomainIdentifier)identifier displayName:(NSString *)displayName;
 - (instancetype)initWithIdentifier:(NSFileProviderDomainIdentifier)identifier displayName:(NSString *)displayName
@@ -173,13 +264,19 @@ typedef id<NSFileProviderItem> NSFileProviderItem;
 @property (readwrite) BOOL supportsSyncingTrash, supportsStringSearchRequest;
 @property (readwrite, copy, nullable) NSDictionary *userInfo;
 @property (readonly, nullable) NSData *backingStoreIdentity;
+@property (readwrite) NSFileProviderDomainTestingModes testingModes;
 @end
 typedef NS_ENUM(NSInteger, NSFileProviderDomainRemovalMode) {
   NSFileProviderDomainRemovalModeRemoveAll, NSFileProviderDomainRemovalModePreserveDirtyUserData, NSFileProviderDomainRemovalModePreserveDownloadedUserData
 } NS_SWIFT_NAME(NSFileProviderManager.DomainRemovalMode);
 typedef NS_OPTIONS(NSUInteger, NSFileProviderManagerDisconnectionOptions) { NSFileProviderManagerDisconnectionOptionsTemporary = 1 << 0 }
     NS_SWIFT_NAME(NSFileProviderManager.DisconnectionOptions);
-FOUNDATION_EXPORT NSNotificationName const NSFileProviderDomainDidChange;
+FOUNDATION_EXPORT NSNotificationName const NSFileProviderDomainDidChange, NSFileProviderMaterializedSetDidChange, NSFileProviderPendingSetDidChange;
+@protocol NSFileProviderPendingSetEnumerator <NSFileProviderEnumerator>
+@property (nonatomic, readonly, nullable) NSFileProviderDomainVersion *domainVersion;
+@property (nonatomic, readonly) NSTimeInterval refreshInterval;
+@property (nonatomic, readonly, getter=isMaximumSizeReached) BOOL maximumSizeReached;
+@end
 @interface NSFileProviderManager : NSObject
 @property (class, readonly) NSFileProviderManager *defaultManager NS_SWIFT_NAME(default);
 + (nullable instancetype)managerForDomain:(NSFileProviderDomain *)domain;
@@ -216,6 +313,20 @@ FOUNDATION_EXPORT NSNotificationName const NSFileProviderDomainDidChange;
 - (nullable NSURL *)temporaryDirectoryURLWithError:(NSError **)error;
 - (nullable NSURL *)stateDirectoryURLWithError:(NSError **)error;
 - (NSProgress *)globalProgressForKind:(NSProgressFileOperationKind)kind;
++ (void)importDomain:(NSFileProviderDomain *)domain fromDirectoryAtURL:(NSURL *)url completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (void)requestDownloadForItemWithIdentifier:(NSFileProviderItemIdentifier)itemIdentifier requestedRange:(NSRange)rangeToMaterialize
+    completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (void)requestModificationOfFields:(NSFileProviderItemFields)fields forItemWithIdentifier:(NSFileProviderItemIdentifier)itemIdentifier
+    options:(NSFileProviderModifyItemOptions)options completionHandler:(void (^)(NSError *_Nullable error))completionHandler
+    NS_SWIFT_NAME(requestModification(of:forItemWithIdentifier:options:completionHandler:));
+- (void)getServiceWithName:(NSFileProviderServiceName)serviceName itemIdentifier:(NSFileProviderItemIdentifier)itemIdentifier
+    completionHandler:(void (^)(NSFileProviderService *_Nullable service, NSError *_Nullable error))completionHandler
+    NS_SWIFT_NAME(getService(named:for:completionHandler:));
+- (id<NSFileProviderEnumerator>)enumeratorForMaterializedItems;
+- (id<NSFileProviderPendingSetEnumerator>)enumeratorForPendingItems;
+- (nullable NSArray<id<NSFileProviderTestingOperation>> *)listAvailableTestingOperationsWithError:(NSError **)error NS_SWIFT_NAME(listAvailableTestingOperations());
+- (nullable NSDictionary<id<NSFileProviderTestingOperation>, NSError *> *)runTestingOperations:(NSArray<id<NSFileProviderTestingOperation>> *)operations
+    error:(NSError **)error NS_SWIFT_NAME(run(_:));
 @end
 
 @interface NSFileProviderExtension : NSObject  // the superclass of a provider that keeps the files itself
@@ -252,6 +363,8 @@ FOUNDATION_EXPORT NSNotificationName const NSFileProviderDomainDidChange;
 - (NSProgress *)fetchThumbnailsForItemIdentifiers:(NSArray<NSFileProviderItemIdentifier> *)itemIdentifiers requestedSize:(CGSize)size
     perThumbnailCompletionHandler:(void (^)(NSFileProviderItemIdentifier identifier, NSData *_Nullable imageData, NSError *_Nullable error))perThumbnailCompletionHandler
     completionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (nullable NSArray<id<NSFileProviderServiceSource>> *)supportedServiceSourcesForItemIdentifier:(NSFileProviderItemIdentifier)itemIdentifier error:(NSError **)error
+    NS_SWIFT_NAME(supportedServiceSources(for:));
 @property (nonatomic, readonly, nullable) NSFileProviderDomain *domain;
 @property (nonatomic, readonly) NSString *providerIdentifier;
 @property (nonatomic, readonly) NSURL *documentStorageURL;

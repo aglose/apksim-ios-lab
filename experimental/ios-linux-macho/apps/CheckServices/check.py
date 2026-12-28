@@ -4,7 +4,7 @@ ARGS = ["--permissions", "allow", "--health", "grant", "--biometrics", "auto"]
 GAPS = {
     'web pages (the plugin "web" is not there: PLUGINS.md)',
     "Intents: nobody listens for the phrase of a shortcut",
-    "FileProvider: nothing runs an app's provider, as there is no Files app that would ask it",
+    "FileProvider: a provider that keeps its files itself is asked only for a file that is read and for its services",
     "HomeKit: no accessory can be set up, as there is no home",
     "PassKit: a card cannot be added, as there is no chip to hold it",
     "PassKit: there is no identity document to ask for",

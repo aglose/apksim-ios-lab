@@ -154,5 +154,17 @@ FOUNDATION_EXPORT NSFileProtectionType const NSFileProtectionNone, NSFileProtect
 - (NSUInteger)filePosixPermissions;
 - (nullable NSDate *)fileCreationDate;
 @end
+
+// The channels that a file provider opens for apps (FileProvider/FileProvider.h)
+@class NSXPCConnection;
+typedef NSString *NSFileProviderServiceName NS_EXTENSIBLE_STRING_ENUM;
+@interface NSFileProviderService : NSObject
+@property(copy, readonly) NSFileProviderServiceName name;
+- (void)getFileProviderConnectionWithCompletionHandler:(void (^)(NSXPCConnection *_Nullable connection, NSError *_Nullable error))completionHandler;
+@end
+@interface NSFileManager (ApxFileProvider)
+- (void)getFileProviderServicesForItemAtURL:(NSURL *)url
+                          completionHandler:(void (^)(NSDictionary<NSFileProviderServiceName, NSFileProviderService *> *_Nullable services, NSError *_Nullable error))completionHandler;
+@end
 NS_ASSUME_NONNULL_END
 #endif
