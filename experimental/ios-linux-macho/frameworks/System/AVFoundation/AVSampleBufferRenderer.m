@@ -161,6 +161,8 @@ static id newBase(CMTime time, double rate) {
  @package
   double _at;       // -INFINITY: at once
   BOOL _hidden;
+  BOOL _behind;     // its time is before that of what is seen: only for when the time runs backwards
+  BOOL _lost;       // counted as dropped, until it is seen after all
   id _pixels;       // nil: from then on nothing is seen
   CGImageRef _image;
   CGSize _size;     // as it is shown
@@ -402,9 +404,18 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
 }
 
 // ---- The worker: decodes a few pictures ahead ----
+static void lose(AVSampleBufferVideoRenderer *r, ApxSamplePicture *p) {  // locked
+  if (!p->_lost) r->_metrics->_dropped++;
+  p->_lost = YES;
+}
+static BOOL hungry(AVSampleBufferVideoRenderer *r) {  // locked
+  NSUInteger n = 0;
+  for (ApxSamplePicture *p in r->_ready) n += !p->_behind;
+  return n < AHEAD;
+}
 - (void)_apxWork {
   [_change lock];
-  BOOL starts = !_working && _queue.count && _ready.count < AHEAD;
+  BOOL starts = !_working && _queue.count && hungry(self);
   if (starts) _working = YES;
   [_change unlock];
   if (starts) dispatch_async(_worker, ^{ [self _apxDecodeAll]; });
@@ -412,7 +423,7 @@ static BOOL marked(CMSampleBufferRef b, CFStringRef key) { return [(__bridge id)
 - (void)_apxDecodeAll {
   for (;;) @autoreleasepool {
     [_change lock];
-    id sample = _ready.count < AHEAD && _status != AVQueuedSampleBufferRenderingStatusFailed ? _queue.firstObject : nil;
+    id sample = hungry(self) && _status != AVQueuedSampleBufferRenderingStatusFailed ? _queue.firstObject : nil;
     if (sample) [_queue removeObjectAtIndex:0];
     else _working = NO;
     NSUInteger round = _round;
@@ -548,7 +559,7 @@ static CGRect cleanPart(CMVideoFormatDescriptionRef format) {
   fine = fine && _status != AVQueuedSampleBufferRenderingStatusFailed;
   if (fine && !status && !p->_hidden) {
     if (isinf(p->_at)) {  // it takes the place of all that came before
-      _metrics->_dropped += (NSInteger)_ready.count;
+      for (ApxSamplePicture *q in _ready) lose(self, q);
       [_ready removeAllObjects];
       _now = p;
     } else {
@@ -583,17 +594,40 @@ static CGRect cleanPart(CMVideoFormatDescriptionRef format) {
     BOOL none = !_now || isinf(_now->_at);
     ApxSamplePicture *best = n && (none || _now->_at > now + 1e-6 || _ready[n - 1]->_at > _now->_at) ? _ready[n - 1] : !n && all && (none || _now->_at > _ready[0]->_at) ? _ready[0] : nil;
     NSUInteger from = best && n ? n - 1 : n;
+    for (NSUInteger i = from; i < all; i++) if (_ready[i] != best) lose(self, _ready[i]);
     [_ready removeObjectsInRange:NSMakeRange(from, all - from)];
-    _metrics->_dropped += (NSInteger)(all - from) - (best != nil);
     if (best) _now = best;
-  } else while (_ready.count && _ready[0]->_at <= now + 1e-6) {
-    if (_now != before && _now->_pixels) _metrics->_dropped++;
-    _now = _ready[0];
-    [_ready removeObjectAtIndex:0];
+    if (best && best->_lost) best->_lost = NO, _metrics->_dropped--;
+    for (ApxSamplePicture *p in _ready) p->_behind = p->_at < _now->_at;
+  } else if (rate == 0) {
+    // While the time stands still nobody knows which way it will go. A picture that comes late is not seen for being the last one, and is kept.
+    NSUInteger n = 0;
+    while (n < _ready.count && _ready[n]->_at <= now + 1e-6) n++;
+    if (n && (!_now || isinf(_now->_at) || _now->_at > now + 1e-6 || _ready[n - 1]->_at >= _now->_at)) {
+      _now = _ready[--n];
+      if (_now->_lost) _now->_lost = NO, _metrics->_dropped--;
+      [_ready removeObjectAtIndex:n];
+    }
+    for (NSUInteger i = 0; i < n; i++) _ready[i]->_behind = YES, lose(self, _ready[i]);
+    for (; n > AHEAD; n--) [_ready removeObjectAtIndex:0];
+  } else {
+    // What the time has passed already does not come back, but where it has jumped to before what is seen.
+    while (_ready.count && _ready[0]->_behind && _now && _now->_at <= now + 1e-6) {
+      lose(self, _ready[0]);
+      [_ready removeObjectAtIndex:0];
+    }
+    while (_ready.count && _ready[0]->_at <= now + 1e-6) {
+      if (_now != before && _now->_pixels) _metrics->_dropped++;
+      _now = _ready[0];
+      if (_now->_lost) _now->_lost = NO, _metrics->_dropped--;
+      [_ready removeObjectAtIndex:0];
+    }
   }
   if (_now != before && _now && !isinf(_now->_at) && rate > 0) _metrics->_late += MAX(0, (now - _now->_at) / rate);
   BOOL other = _now != before || _now != _drawn;
-  double next = !_ready.count ? NAN : rate < 0 ? _ready.lastObject->_at : _ready[0]->_at;
+  double next = NAN;
+  if (rate < 0) next = _ready.count ? _ready.lastObject->_at : NAN;
+  else for (ApxSamplePicture *p in _ready) if (!p->_behind) { next = p->_at; break; }
   if (rate < 0 && _now && !isinf(_now->_at)) next = _now->_at - 2e-6 < now ? _now->_at - 2e-6 : NAN;  // else the next picture that comes looks at the clock
   [_change broadcast];
   [_change unlock];

@@ -132,7 +132,7 @@ static int shade(AVSampleBufferDisplayLayer *l) {
   CVPixelBufferRelease(b);
   return v;
 }
-static void backwards(void) {  // pictures of 0.3 to 0 s, each with its number as a colour
+static void backwards(BOOL late) {  // pictures of 0.3 to 0 s, each with its number as a colour; late: all are there before the time runs
   AVSampleBufferDisplayLayer *l = [AVSampleBufferDisplayLayer new];
   CMTimebaseRef base = NULL;
   CMTimebaseCreateWithSourceClock(NULL, CMClockGetHostTimeClock(), &base);
@@ -142,6 +142,11 @@ static void backwards(void) {  // pictures of 0.3 to 0 s, each with its number a
     CMSampleBufferRef b = picture((uint8_t[]){(uint8_t)i, 0, 0, 255}, RED, nil, CMTimeMake(i, 10));
     [l.sampleBufferRenderer enqueueSampleBuffer:b];
     CFRelease(b);
+  }
+  if (late) {
+    WAIT(shade(l) >= 0);
+    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+    CHECK(shade(l) == 3);  // the picture of the time that stands still, not the last one that came
   }
   double slow = MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue);  // as in tests/apptest.py
   CMTimebaseSetRate(base, -0.5 / slow);  // each picture stays for 0.2 s, times that
@@ -161,6 +166,7 @@ static void backwards(void) {  // pictures of 0.3 to 0 s, each with its number a
 void checkBuffers(void) {
   parts();
   clean();
-  backwards();
+  backwards(NO);
+  backwards(YES);
   if (getenv("CHECKMEDIA_HTTP")) several();  // with a decoder
 }
