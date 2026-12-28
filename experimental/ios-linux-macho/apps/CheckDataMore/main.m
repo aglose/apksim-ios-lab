@@ -65,6 +65,7 @@ void unwritable(NSString *store, void (^block)(void)) {  // a folder with someth
   const char *only = getenv("DATA_ONLY");
   if ([NSUserDefaults.standardUserDefaults boolForKey:@"stores"]) only = "contacts calendar photos search background buttons";  // the second launch
   if (![NSBundle.mainBundle.preferredLocalizations.firstObject isEqual:@"en"]) only = "sections";
+  if (!getenv("P12_NEW")) only = "ciphers keys texts";  // the rest wants the files, servers and permissions of its test, which tests/monkey.py has not
 #define RUN(name) \
   if (!only || strstr(only, #name)) { \
     fprintf(stderr, "part " #name "\n"); \

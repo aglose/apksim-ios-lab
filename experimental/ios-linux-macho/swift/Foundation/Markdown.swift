@@ -53,7 +53,7 @@ private struct Parser {
     }
     private struct Bracket {
         enum Kind { case link, image, attributes }
-        let piece: Int, kind: Kind, delimiters: Int, start: Int
+        let piece: Int, kind: Kind, delimiters: Int, start: Int  // start: where the mark itself is
         var active = true
     }
 
@@ -109,13 +109,13 @@ private struct Parser {
                                             closes: c == "_" ? right && (!left || after.isPunctuation) : right))
             case "!" where i + 1 < s.count && s[i + 1] == "[":
                 add("![", 2)
-                brackets.append(Bracket(piece: pieces.count - 1, kind: .image, delimiters: delimiters.count, start: i))
+                brackets.append(Bracket(piece: pieces.count - 1, kind: .image, delimiters: delimiters.count, start: i - 2))
             case "^" where options.allowsExtendedAttributes && i + 1 < s.count && s[i + 1] == "[":
                 add("^[", 2)
-                brackets.append(Bracket(piece: pieces.count - 1, kind: .attributes, delimiters: delimiters.count, start: i))
+                brackets.append(Bracket(piece: pieces.count - 1, kind: .attributes, delimiters: delimiters.count, start: i - 2))
             case "[":
                 add("[", 1)
-                brackets.append(Bracket(piece: pieces.count - 1, kind: .link, delimiters: delimiters.count, start: i))
+                brackets.append(Bracket(piece: pieces.count - 1, kind: .link, delimiters: delimiters.count, start: i - 1))
             case "]":
                 flush()
                 guard let b = brackets.popLast(), b.active else { literal("]", 1); continue }
@@ -238,6 +238,7 @@ private struct Parser {
                 var depth = 0
                 while j < s.count, !s[j].isWhitespace {
                     if s[j] == "\\", j + 1 < s.count, s[j + 1].isPunctuationOfMarkdown { j += 1 } else if s[j] == "(" { depth += 1 } else if s[j] == ")" { if depth == 0 { break }; depth -= 1 }
+                    if depth > 32 { return nil }  // the least that the specification asks for; without an end "[a](" many times takes for ever
                     target.append(s[j])
                     j += 1
                 }
@@ -254,6 +255,8 @@ private struct Parser {
             }
             if j < s.count, s[j] == ")" { return (target, title, j + 1) }
         }
+        // A label has at most 999 characters: the text of the outermost of many brackets is not looked at again for each.
+        if definitions.isEmpty || i - b.start > 1001 && !(i + 1 < s.count && s[i + 1] == "[") { return nil }
         let own = String(s[b.start + (b.kind == .image ? 2 : 1) ..< i])
         var name = own, end = i + 1
         if i + 1 < s.count, s[i + 1] == "[", let close = s[(i + 2)...].firstIndex(of: "]") {
@@ -330,7 +333,7 @@ private struct Parser {
         var fenced = false
         lines = lines.filter { line in
             if line.prefixMatch(of: /\ {0,3}(```|~~~)/) != nil { fenced.toggle() }
-            guard !fenced, let m = line.wholeMatch(of: /\ {0,3}\[([^\]^][^\]]*)\]: *(<[^>]*>|\S+)(?: +(?:"(.*)"|'(.*)'|\((.*)\)))? */) else { return true }
+            guard !fenced, let m = line.wholeMatch(of: /\ {0,3}\[([^\]^][^\]]*)\]: *(<[^>]*>|[^<\s]\S*)(?: +(?:"(.*)"|'(.*)'|\((.*)\)))? */) else { return true }
             let label = Self.label(String(m.output.1)), url = m.output.2.hasPrefix("<") ? String(m.output.2.dropFirst().dropLast()) : String(m.output.2)
             if definitions[label] == nil { definitions[label] = (url, (m.output.3 ?? m.output.4 ?? m.output.5).map { String($0) }) }
             return false

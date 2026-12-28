@@ -802,7 +802,8 @@ def main():
             IMAGES / "Png.c",
             IMAGES / "Flat.c",
             IMAGES / "Webp.c",
-            *sorted((HERE.parent / "frameworks/CoreImage").glob("*.c")),
+            # Not KernelLanguage.c: it reads an app's own program, and GCC does not have its vectors.
+            *sorted(p for p in (HERE.parent / "frameworks/CoreImage").glob("*.c") if p.name != "KernelLanguage.c"),
             MEDIA / "MediaFile.c",
             MEDIA / "MediaTags.c",
             MEDIA / "MediaSamples.c",

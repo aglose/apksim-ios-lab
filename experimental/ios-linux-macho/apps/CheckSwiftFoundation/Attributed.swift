@@ -22,6 +22,14 @@ func checkAttributed() throws {
   expect(try runs("snake_case_name **open", inline), ["snake_case_name **open|"])
   expect(try runs("[a **b**](x)", inline), ["a |<x>", "b|2<x>"]); expect(try runs("![alt](http://h/i.png)", inline), ["alt|"])
   expect(try AttributedString(markdown: "![alt](http://h/i.png)").runs.first?.imageURL?.lastPathComponent, "i.png")
+  expect(try String(AttributedString(markdown: "[a]: <\n").characters), "[a]: <")  // no address, no definition
+  expect(try runs("[] ![] [ab] ![cd] [e f][ab]\n\n[ab]: http://h/1\n[cd]: http://h/2.png\n"),
+         ["[] ![] |", "ab|<http://h/1>", " |", "cd|", " |", "e f|<http://h/1>"])
+  let begun = Date()  // small texts that must not take the square of their length
+  for text in [String(repeating: "[", count: 5000) + String(repeating: "]", count: 5000), "[x]: /u\n\n" + String(repeating: "[", count: 5000) + String(repeating: "]", count: 5000), String(repeating: "[a](", count: 10000)] {
+    expect(try AttributedString(markdown: text).characters.count > 1000, true)
+  }
+  expect(Date().timeIntervalSince(begun) < 20, true)
   let full = try AttributedString(markdown: "# Title\n\nOne\ntwo.\n\n- a\n- b\n\n1. x\n\n> q\n\n```swift\nlet x\n```\n\n| A | B |\n|---|--:|\n| 1 | 2 |\n\n---")
   expect(full.runs.map { r in String(full[r.range].characters) }, ["Title", "One", " ", "two.", "a", "b", "x", "q", "let x\n", "A", "B", "1", "2", "\u{2E3B}"])
   let kinds = full.runs.compactMap { $0.presentationIntent?.components.map(\.kind) }

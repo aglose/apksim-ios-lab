@@ -18,6 +18,7 @@ private struct Lower: UIShapeProvider {
 }
 
 @MainActor func pointers(_ controller: UIViewController) {
+  guard controller.view.window != nil else { return }  // random input went on to another screen meanwhile
   let view = UIView(frame: CGRect(x: 0, y: 0, width: 80, height: 40))
   controller.view.addSubview(view)
   let listener = Listener()

@@ -396,7 +396,8 @@ NSManagedObjectContext *ApxCurrentContext(void) {
     if ([_pendingInserts containsObject:object]) [_pendingInserts removeObject:object];
     else [_pendingDeletes addObject:object];
   }
-  if (_drainScheduled) return;
+  // A migration's contexts are used on the thread that migrates, and not in their queue: their changes wait for the save.
+  if (_drainScheduled || _plain) return;
   _drainScheduled = YES;
   __weak NSManagedObjectContext *weak = self;
   [self performBlock:^{

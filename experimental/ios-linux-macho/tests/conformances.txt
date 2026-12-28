@@ -40,7 +40,6 @@ SwiftUI.UIHostingController +UIResponder    the page names only UIViewController
 SwiftUI.UIHostingController -NSExtensionRequestHandling    our UIViewController does not have it: app extensions with a view do not run here
 SwiftUI.UIHostingController -NSTouchBarProvider    our UIViewController does not have it: no iPhone has a Touch Bar
 SwiftUI.UIHostingController -UIActivityItemsConfigurationProviding    our UIResponder does not have it
-SwiftUI.UIHostingController -UIFocusEnvironment    our UIViewController does not have it: there is no focus engine
 UIKit.UI*DiffableDataSource +NSObject    its page leaves out the superclass, which the data source protocols need
 
 # Frozen in Apple's declaration, and free here. All of these an app passes by address all the same, as they are generic or have a field of a
