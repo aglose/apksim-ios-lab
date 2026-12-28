@@ -2,13 +2,16 @@
 // brackets. It reads as the Swift one does (swift/Foundation/Markdown.swift), without ^[text](attribute: value).
 #import "../Foundation_Private.h"
 
-enum { MaxDepth = 32 };  // of lists and quotes in each other; what is deeper is text
+enum {
+  MaxDepth = 32,     // of lists and quotes in each other, and of parentheses in an address; what is deeper is text
+  MaxLabel = 999,    // the specification's
+};
 
 @interface ApxMarkdownMark : NSObject {
  @public
   NSUInteger _piece, _count, _original, _start, _marks;
   unichar _mark;
-  BOOL _opens, _closes, _image, _active;
+  BOOL _opens, _closes, _image;
 }
 @end
 @implementation ApxMarkdownMark
@@ -120,17 +123,19 @@ static NSUInteger run(NSString *s, NSUInteger i) {
 }
 // The specification's "process emphasis": finds the opening mark of each closing one.
 static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMarkdownMark *> *all, NSUInteger bottom) {
-  NSUInteger c = bottom;
+  NSUInteger c = bottom, none[14];  // for each kind of closing mark, below which place no opening one is for it: nothing is looked for twice
+  for (int k = 0; k < 14; k++) none[k] = bottom;
   while (c < all.count) {
     ApxMarkdownMark *b = all[c], *a = nil;
     if (!b->_closes) { c++; continue; }
-    NSUInteger o = c;
-    while (o > bottom) {
+    NSUInteger o = c, *least = &none[b->_mark == '~' ? 11 + b->_count : (b->_mark == '_' ? 6 : 0) + (b->_opens ? 3 : 0) + b->_original % 3];
+    while (o > *least) {
       ApxMarkdownMark *m = all[--o];
       BOOL odd = m->_mark != '~' && (m->_closes || b->_opens) && (m->_original + b->_original) % 3 == 0 && (m->_original % 3 || b->_original % 3);
       if (m->_mark == b->_mark && m->_opens && !odd && (m->_mark != '~' || m->_count == b->_count)) { a = m; break; }
     }
     if (!a) {
+      *least = c;
       if (b->_opens) c++;
       else [all removeObjectAtIndex:c];
       continue;
@@ -145,6 +150,7 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
     a->_count -= use, b->_count -= use;
     if (!b->_count) [all removeObjectAtIndex:c];
     if (!a->_count) [all removeObjectAtIndex:o], c--;
+    for (int k = 0; k < 14; k++) none[k] = MIN(none[k], a->_count ? o + 1 : o);
   }
   [all removeObjectsInRange:NSMakeRange(bottom, all.count - bottom)];
 }
@@ -158,11 +164,13 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
     NSMutableString *to = [NSMutableString string];
     BOOL bracketed = j < n && [s characterAtIndex:j] == '<';
     if (bracketed) j++;
+    BOOL good = YES;  // what cannot be in an address or a title ends the search, so that "[a](" many times is not many searches to the end
     for (int depth = 0; j < n; j++) {
       unichar c = [s characterAtIndex:j];
-      if (bracketed ? c == '>' || c == '\n' : space(c)) break;
+      if (bracketed ? c == '>' : space(c)) break;
+      if (bracketed && (c == '<' || c == '\n')) { good = NO; break; }
       if (c == '\\' && j + 1 < n && punctuation([s characterAtIndex:j + 1])) c = [s characterAtIndex:++j];
-      else if (!bracketed && c == '(') depth++;
+      else if (!bracketed && c == '(' && ++depth > MaxDepth) { good = NO; break; }
       else if (!bracketed && c == ')' && depth-- == 0) break;
       [to appendFormat:@"%C", c];
     }
@@ -170,38 +178,45 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
     skip();
     NSMutableString *title = nil;
     unichar open = j < n ? [s characterAtIndex:j] : 0, close = open == '(' ? ')' : open == '"' || open == '\'' ? open : 0;
-    if (close) {
+    if (good && close) {
       title = [NSMutableString string];
       for (j++; j < n && [s characterAtIndex:j] != close; j++) {
+        if (open == '(' && [s characterAtIndex:j] == '(') { good = NO; break; }
         if ([s characterAtIndex:j] == '\\' && j + 1 < n) j++;
         [title appendFormat:@"%C", [s characterAtIndex:j]];
       }
       j++;
       skip();
     }
-    if (j < n && [s characterAtIndex:j] == ')') {
+    if (good && j < n && [s characterAtIndex:j] == ')') {
       *end = j + 1;
       return title ? @[to, title] : @[to];
     }
   }
+  if (!_definitions.count) return nil;
   NSUInteger from = b->_start + (b->_image ? 2 : 1);
-  NSString *name = [s substringWithRange:NSMakeRange(from, i - from)];
+  NSRange name = NSMakeRange(from, i - from);
   *end = i + 1;
   if (i + 1 < n && [s characterAtIndex:i + 1] == '[') {
-    NSRange close = [s rangeOfString:@"]" options:0 range:NSMakeRange(i + 2, n - i - 2)];
+    NSRange close = [s rangeOfString:@"]" options:0 range:NSMakeRange(i + 2, MIN(n - i - 2, MaxLabel + 1u))];
     if (close.length) {
-      if (close.location > i + 2) name = [s substringWithRange:NSMakeRange(i + 2, close.location - i - 2)];
+      if (close.location > i + 2) name = NSMakeRange(i + 2, close.location - i - 2);
       *end = close.location + 1;
     }
   }
-  return _definitions[label(name)];
+  if (name.length > MaxLabel) return nil;
+  for (NSUInteger k = name.location; k < NSMaxRange(name); k++) {
+    if ([s characterAtIndex:k] == '\\') k++;
+    else if ([s characterAtIndex:k] == '[') return nil;  // no label has one
+  }
+  return _definitions[label([s substringWithRange:name])];
 }
 - (NSArray<ApxMarkdownPiece *> *)inline:(NSString *)s {
   NSMutableArray<ApxMarkdownPiece *> *pieces = [NSMutableArray array];
   NSMutableArray<ApxMarkdownMark *> *marks = [NSMutableArray array], *brackets = [NSMutableArray array];
   __block NSUInteger i = 0;
   __block ApxMarkdownPiece *plain = nil;
-  NSUInteger n = s.length;
+  NSUInteger n = s.length, spent = 0;  // so many of the first brackets are around a link, and open none: there is no link within a link
   void (^literal)(NSString *, NSUInteger) = ^(NSString *t, NSUInteger size) {
     if (!plain) {
       [pieces addObject:plain = [ApxMarkdownPiece new]];
@@ -256,7 +271,6 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
       ApxMarkdownMark *b = [ApxMarkdownMark new];
       b->_start = i;
       b->_image = c == '!';
-      b->_active = YES;
       b->_marks = marks.count;
       add(c == '!' ? @"![" : @"[", c == '!' ? 2 : 1, 0);
       b->_piece = pieces.count - 1;
@@ -265,7 +279,9 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
       ApxMarkdownMark *b = brackets.lastObject;
       if (b) [brackets removeLastObject];
       NSUInteger end = 0;
-      NSArray<NSString *> *to = b && b->_active ? [self targetIn:s at:i from:b end:&end] : nil;
+      BOOL opens = b && (b->_image || brackets.count >= spent);
+      spent = MIN(spent, brackets.count);
+      NSArray<NSString *> *to = opens ? [self targetIn:s at:i from:b end:&end] : nil;
       if (!to) { literal(@"]", 1); continue; }
       plain = nil;
       emphasise(pieces, marks, b->_marks);
@@ -286,7 +302,7 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
           if (!pieces[p]->_more) pieces[p]->_more = [NSMutableDictionary dictionary];
           pieces[p]->_more[@"NSLink"] = url;
         }
-        for (ApxMarkdownMark *other in brackets) if (!other->_image) other->_active = NO;  // no link within a link
+        spent = brackets.count;
       }
       i = end;
     } else if (c == '<') {
@@ -354,6 +370,16 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
 
 // ---- Paragraphs and what holds them ----
 - (void)emit:(NSArray<ApxMarkdownPiece *> *)pieces in:(NSPresentationIntent *)block place:(NSString *)source {
+  typedef struct { uint32_t line, column; } Place;
+  NSMutableData *all = source ? [NSMutableData dataWithLength:(source.length + 1) * sizeof(Place)] : nil;
+  Place *places = all.mutableBytes, at = {1, 1};  // of each character; columns count the bytes of UTF-8
+  for (NSUInteger i = 0; i < source.length; i++) {
+    unichar c = [source characterAtIndex:i];
+    places[i] = at;
+    if (c == '\n') at.line++, at.column = 1;
+    else if ((c & 0xFC00) != 0xD800) at.column += c < 0x80 ? 1 : c < 0x800 ? 2 : (c & 0xFC00) == 0xDC00 ? 4 : 3;  // the second half counts for both
+  }
+  if (source) places[source.length] = at;
   for (ApxMarkdownPiece *p in pieces) {
     if (!p->_text.length) continue;
     NSMutableDictionary *a = [p->_more mutableCopy] ?: [NSMutableDictionary dictionary];
@@ -361,14 +387,8 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
     a[NSPresentationIntentAttributeName] = block;
     a[NSLanguageIdentifierAttributeName] = _options.languageCode;
     if (source) {
-      NSInteger at[2][2];
-      NSUInteger ends[] = {p->_from, MAX(p->_from, p->_to ? p->_to - 1 : 0)};
-      for (int e = 0; e < 2; e++) {
-        NSArray<NSString *> *lines = [[source substringToIndex:MIN(ends[e], source.length)] componentsSeparatedByString:@"\n"];
-        at[e][0] = (NSInteger)lines.count;
-        at[e][1] = (NSInteger)[lines.lastObject lengthOfBytesUsingEncoding:NSUTF8StringEncoding] + 1;
-      }
-      a[NSMarkdownSourcePositionAttributeName] = [[NSAttributedStringMarkdownSourcePosition alloc] initWithStartLine:at[0][0] startColumn:at[0][1] endLine:at[1][0] endColumn:at[1][1]];
+      Place from = places[MIN(p->_from, source.length)], to = places[MIN(MAX(p->_from, p->_to ? p->_to - 1 : 0), source.length)];
+      a[NSMarkdownSourcePositionAttributeName] = [[NSAttributedStringMarkdownSourcePosition alloc] initWithStartLine:from.line startColumn:from.column endLine:to.line endColumn:to.column];
     }
     [_out appendAttributedString:[[NSAttributedString alloc] initWithString:p->_text attributes:a]];
   }
@@ -499,10 +519,10 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
       line = [line stringByReplacingCharactersInRange:NSMakeRange(at, 1) withString:[@"    " substringFromIndex:at % 4]];
     }
     if (fence(line)) fenced = !fenced;
-    NSTextCheckingResult *m = fenced ? nil : match(@"^ {0,3}\\[([^\\]^][^\\]]*)\\]: *(<[^>]*>|\\S+)(?: +(?:\"(.*)\"|'(.*)'|\\((.*)\\)))? *$", line);
+    NSTextCheckingResult *m = fenced ? nil : match(@"^ {0,3}\\[([^\\]^][^\\]]*)\\]: *(<[^>]*>|[^<\\s]\\S*)(?: +(?:\"(.*)\"|'(.*)'|\\((.*)\\)))? *$", line);
     if (!m) { [lines addObject:line]; continue; }
     NSString *key = label(part(m, 1, line)), *url = part(m, 2, line), *title = part(m, 3, line) ?: part(m, 4, line) ?: part(m, 5, line);
-    if ([url hasPrefix:@"<"]) url = [url substringWithRange:NSMakeRange(1, url.length - 2)];
+    if (url.length >= 2 && [url hasPrefix:@"<"] && [url hasSuffix:@">"]) url = [url substringWithRange:NSMakeRange(1, url.length - 2)];
     if (!_definitions[key]) _definitions[key] = title ? @[url, title] : @[url];
   }
   [self blocks:lines in:nil depth:0];

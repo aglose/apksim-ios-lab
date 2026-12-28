@@ -96,14 +96,14 @@ void passes(void) {
   page.delegate = finish;
   [root presentViewController:page animated:NO completion:nil];
   NSLog(@"PLEASE tap-text Add");
-  CHECK(waits(^{ return (BOOL)(finish.times == 1); }));
+  NEED(waits(^{ return (BOOL)(finish.times == 1); }));
   [root dismissViewControllerAnimated:NO completion:nil];
   CHECK([library containsPass:a] && library.passes.count == 1 && [library passesOfType:PKPassTypeSecureElement].count == 0);
   CHECK([library replacePassWithPass:b]);
   SAME([[library passWithPassTypeIdentifier:@"pass.test.trip" serialNumber:@"1"] localizedValueForFieldKey:@"gate"], @"C9");
   [library removePass:a];
   CHECK(!library.passes.count);
-  CHECK(waits(^{ return (BOOL)(told.count == 3); }));
+  NEED(waits(^{ return (BOOL)(told.count == 3); }));
   SAME([told[0][PKPassLibraryAddedPassesUserInfoKey] firstObject], a);
   SAME([told[1][PKPassLibraryReplacementPassesUserInfoKey] firstObject], b);
   SAME([told[2][PKPassLibraryRemovedPassInfosUserInfoKey] firstObject][PKPassLibrarySerialNumberUserInfoKey], @"1");
@@ -123,12 +123,12 @@ void stores(void) {
   SKOverlay *overlay = [[SKOverlay alloc] initWithConfiguration:[[SKOverlayAppConfiguration alloc] initWithAppIdentifier:@"1" position:SKOverlayPositionBottom]];
   overlay.delegate = delegate;
   [overlay presentInScene:UIApplication.sharedApplication.delegate.window.windowScene];
-  CHECK(waits(^{ return (BOOL)(delegate.error != nil); }));
+  NEED(waits(^{ return (BOOL)(delegate.error != nil); }));
   __block NSInteger code = -1;
   [SKAdNetwork updatePostbackConversionValue:64 completionHandler:^(NSError *e) { code = e.code; }];
-  CHECK(waits(^{ return (BOOL)(code == SKANErrorInvalidConversionValue); }));
+  NEED(waits(^{ return (BOOL)(code == SKANErrorInvalidConversionValue); }));
   [SKAdNetwork updatePostbackConversionValue:5 coarseValue:SKAdNetworkCoarseConversionValueHigh completionHandler:^(NSError *e) { code = e ? -2 : 100; }];
-  CHECK(waits(^{ return (BOOL)(code == 100); }));
+  NEED(waits(^{ return (BOOL)(code == 100); }));
 
   ASCredentialServiceIdentifier *site = [[ASCredentialServiceIdentifier alloc] initWithIdentifier:@"example.com" type:ASCredentialServiceIdentifierTypeDomain];
   ASPasswordCredentialIdentity *one = [ASPasswordCredentialIdentity identityWithServiceIdentifier:site user:@"me" recordIdentifier:@"r1"];
@@ -139,14 +139,14 @@ void stores(void) {
   [store saveCredentialIdentityEntries:@[one, key] completion:^(BOOL ok, NSError *e) {
     [store getCredentialIdentitiesForService:site credentialIdentityTypes:ASCredentialIdentityTypesPassword completionHandler:^(NSArray *all) { found = all; }];
   }];
-  CHECK(waits(^{ return (BOOL)(found != nil); }));
+  NEED(waits(^{ return (BOOL)(found != nil); }));
   SAME(found, @[one]);
   CHECK(found.firstObject.rank == 3);
   found = nil;
   [store removeCredentialIdentityEntries:@[one] completion:^(BOOL ok, NSError *e) {
     [store getCredentialIdentitiesForService:nil credentialIdentityTypes:ASCredentialIdentityTypesAll completionHandler:^(NSArray *all) { found = all; }];
   }];
-  CHECK(waits(^{ return (BOOL)(found != nil); }));
+  NEED(waits(^{ return (BOOL)(found != nil); }));
   SAME(found, @[key]);
 
   VNVideoProcessor *film = [[VNVideoProcessor alloc] initWithURL:[NSURL fileURLWithPath:@"/none.mov"]];
@@ -172,7 +172,7 @@ void photos(void) {
   PHPhotoLibrary *library = PHPhotoLibrary.sharedPhotoLibrary;
   __block BOOL may = NO;
   [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelReadWrite handler:^(PHAuthorizationStatus s) { may = s == PHAuthorizationStatusAuthorized; }];
-  CHECK(waits(^{ return may; }));
+  NEED(waits(^{ return may; }));
   CHECK([library performChangesAndWait:^{
     identifier = [PHAssetChangeRequest creationRequestForAssetFromImage:plain(UIColor.redColor, 40, 20)].placeholderForCreatedAsset.localIdentifier;
   } error:NULL]);

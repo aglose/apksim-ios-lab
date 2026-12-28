@@ -8,9 +8,12 @@ void check(BOOL ok, const char *file, int line, NSString *what) {
   else failed++, NSLog(@"FAIL %s:%d: %@", file, line, what);
 }
 BOOL waits(BOOL (^until)(void)) {
-  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:10]; !until() && end.timeIntervalSinceNow > 0;)
+  static BOOL vain;
+  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:vain ? .5 : 10]; !until() && end.timeIntervalSinceNow > 0;)
     [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
-  return until();
+  BOOL done = until();
+  if (!done) vain = YES;
+  return done;
 }
 UIColor *dot(UIImage *image, CGFloat x, CGFloat y) {
   uint8_t p[4] = {0};

@@ -55,18 +55,31 @@ void streams(void) {
   [t readDataOfMinLength:3 maxLength:100 timeout:5 completionHandler:^(NSData *d, BOOL end, NSError *e) { second = [[NSString alloc] initWithData:d encoding:4]; }];
   CHECK(t.state == NSURLSessionTaskStateSuspended && !t.originalRequest);
   [t resume];
-  CHECK(waits(^{ return (BOOL)(second != nil); }));
+  NEED(waits(^{ return (BOOL)(second != nil); }));
   SAME(first, @"hello\n");
   SAME(second, @"ABC");
   CHECK(wrote);
   __block NSError *late;
   [t readDataOfMinLength:1 maxLength:1 timeout:.1 completionHandler:^(NSData *d, BOOL end, NSError *e) { late = e; }];
-  CHECK(waits(^{ return (BOOL)(late != nil); }));
+  NEED(waits(^{ return (BOOL)(late != nil); }));
   CHECK(late.code == NSURLErrorTimedOut);
+  // What came for a read that ran out of time is for the next one.
+  __block NSString *after;
+  late = nil;
+  [t readDataOfMinLength:9 maxLength:9 timeout:.5 completionHandler:^(NSData *d, BOOL end, NSError *e) { late = e; }];
+  [t writeData:[@"def" dataUsingEncoding:4] timeout:5 completionHandler:^(NSError *e) {}];
+  NEED(waits(^{ return (BOOL)(late != nil); }));
+  [t readDataOfMinLength:2 maxLength:2 timeout:5 completionHandler:^(NSData *d, BOOL end, NSError *e) { after = [[NSString alloc] initWithData:d encoding:4]; }];
+  NEED(waits(^{ return (BOOL)(after != nil); }));
+  SAME(after, @"DE");
+  after = nil;
+  [t readDataOfMinLength:1 maxLength:9 timeout:5 completionHandler:^(NSData *d, BOOL end, NSError *e) { after = [[NSString alloc] initWithData:d encoding:4]; }];
+  NEED(waits(^{ return (BOOL)(after != nil); }));
+  SAME(after, @"F");
   [t closeWrite];
   [t readDataOfMinLength:1 maxLength:1 timeout:5 completionHandler:^(NSData *d, BOOL end, NSError *e) { ended = end && !d.length; }];
   [t closeRead];
-  CHECK(waits(^{ return [l.said containsObject:@"done"]; }));
+  NEED(waits(^{ return [l.said containsObject:@"done"]; }));
   SAME(l.said, (@[@"write closed", @"read closed", @"done"]));
   CHECK(ended);
   SAME(l.error, nil);
@@ -74,12 +87,16 @@ void streams(void) {
   [l.said removeAllObjects];
   t = [session streamTaskWithHostName:@"127.0.0.1" port:port];
   [t readDataOfMinLength:6 maxLength:6 timeout:5 completionHandler:^(NSData *d, BOOL end, NSError *e) {}];
+  __block NSError *few;
+  [t readDataOfMinLength:9 maxLength:9 timeout:.5 completionHandler:^(NSData *d, BOOL end, NSError *e) { few = e; }];
+  [t writeData:[@"uvw" dataUsingEncoding:4] timeout:5 completionHandler:^(NSError *e) {}];
   [t captureStreams];
   [t resume];
-  CHECK(waits(^{ return [l.said containsObject:@"done"]; }));
+  NEED(waits(^{ return [l.said containsObject:@"done"]; }));
   SAME(l.said, (@[@"streams", @"done"]));
-  [l.out write:(const uint8_t *)"xyz" maxLength:3];
   uint8_t b[8] = {0};
+  CHECK(few.code == NSURLErrorTimedOut && [l.in read:b maxLength:8] == 3 && !memcmp(b, "UVW", 3));  // the streams give it as well
+  [l.out write:(const uint8_t *)"xyz" maxLength:3];
   CHECK([l.in read:b maxLength:8] == 3 && !memcmp(b, "XYZ", 3));
   [l.in close], [l.out close];
 
@@ -88,12 +105,12 @@ void streams(void) {
   __block NSError *refused;
   [t readDataOfMinLength:1 maxLength:1 timeout:5 completionHandler:^(NSData *d, BOOL end, NSError *e) { refused = e; }];
   [t resume];
-  CHECK(waits(^{ return [l.said containsObject:@"done"]; }));
+  NEED(waits(^{ return [l.said containsObject:@"done"]; }));
   CHECK(refused.code == NSURLErrorCannotConnectToHost && l.error.code == NSURLErrorCannotConnectToHost);
   t = [session streamTaskWithHostName:@"127.0.0.1" port:1];
   [l.said removeAllObjects];
   [t cancel];
-  CHECK(waits(^{ return [l.said containsObject:@"done"]; }));
+  NEED(waits(^{ return [l.said containsObject:@"done"]; }));
   CHECK(l.error.code == NSURLErrorCancelled);
   [session invalidateAndCancel];
 }
@@ -136,6 +153,35 @@ void markdown(void) {
   // Marks without an end, and a thousand quotes in each other, come to an end.
   NSString *deep = [@"" stringByPaddingToLength:2000 withString:@"> " startingAtIndex:0], *open = [@"" stringByPaddingToLength:3000 withString:@"[*" startingAtIndex:0];
   CHECK([[NSAttributedString alloc] initWithMarkdownString:deep options:nil baseURL:nil error:&e] && [[NSAttributedString alloc] initWithMarkdownString:open options:nil baseURL:nil error:&e].length);
+
+  NSString *(^plain)(NSString *) = ^(NSString *text) { return [[NSAttributedString alloc] initWithMarkdownString:text options:nil baseURL:nil error:NULL].string; };
+  SAME(plain(@"[a]: <"), @"[a]: <");
+  SAME(plain(@"[a]: <b"), @"[a]: <b");
+  s = [[NSAttributedString alloc] initWithMarkdownString:@"[a] [b [c]][a] [d](<x y> (t)) [e](f(g)) [h](<i<)\n\n[a]: <http://r.test>" options:nil baseURL:nil error:&e];
+  SAME(s.string, @"a b [c] d e [h](<i<)");
+  SAME([[s attribute:NSLinkAttributeName atIndex:0 effectiveRange:NULL] absoluteString], @"http://r.test");
+  SAME([[s attribute:NSLinkAttributeName atIndex:2 effectiveRange:NULL] absoluteString], @"http://r.test");
+  SAME([[s attribute:NSLinkAttributeName atIndex:10 effectiveRange:NULL] absoluteString], @"f(g)");
+  CHECK(![s attribute:NSLinkAttributeName atIndex:13 effectiveRange:NULL]);
+  SAME(plain(@"[a ![i](u) [b](c) d](e)"), @"[a i b d](e)");  // no link in a link, but a picture
+  NSDictionary *marks = @{@"*foo**bar*" : @"foo**bar", @"foo******bar*********baz" : @"foobar***baz", @"**foo*" : @"*foo", @"*foo**" : @"foo*", @"*foo *bar**" : @"foo bar",
+                          @"***foo** bar*" : @"foo bar", @"*a _b* c_ *d*" : @"a _b c_ d", @"~~g~~ ~h ~~i~" : @"g h ~~i", @"a* b* _c* d_ *e*" : @"a* b* c* d e"};
+  for (NSString *text in marks) SAME(plain(text), marks[text]);
+  source = @"\u00E9\u65E5\U0001F600 *b*\n*c*";
+  s = [[NSAttributedString alloc] initWithMarkdownString:source options:o baseURL:nil error:&e];
+  p = [s attribute:NSMarkdownSourcePositionAttributeName atIndex:[s.string rangeOfString:@"b"].location effectiveRange:NULL];
+  CHECK(p.startLine == 1 && p.startColumn == 12 && p.endLine == 1 && p.endColumn == 12);
+  p = [s attribute:NSMarkdownSourcePositionAttributeName atIndex:[s.string rangeOfString:@"c"].location effectiveRange:NULL];
+  CHECK(p.startLine == 2 && p.startColumn == 2);
+  // 40 KB of what a careless reader goes over again and again. Each is a matter of milliseconds.
+  NSString *(^times)(NSString *) = ^(NSString *one) { return [@"" stringByPaddingToLength:40000 withString:one startingAtIndex:0]; };
+  NSString *brackets = [[@"" stringByPaddingToLength:20000 withString:@"[" startingAtIndex:0] stringByPaddingToLength:40000 withString:@"]" startingAtIndex:0];
+  for (NSString *text in @[brackets, [brackets stringByAppendingString:@"\n\n[z]: /u"], times(@"[a]("), times(@"[a](<b "), times(@"[a](b ("), times(@"*a b_ "), times(@"*a* "), times(@"a\n*b* ")]) {
+    NSDate *began = NSDate.date;
+    NSUInteger got = [[NSAttributedString alloc] initWithMarkdownString:text options:o baseURL:nil error:&e].length + plain(text).length;
+    double took = -began.timeIntervalSinceNow;
+    check(got && took < 4, __FILE_NAME__, __LINE__, [NSString stringWithFormat:@"%@... took %.2f s", [text substringToIndex:6], took]);
+  }
 }
 
 @interface Thing : NSObject
@@ -196,7 +242,7 @@ void values(void) {
   __block int seen = 0;
   id one = [NSNotificationCenter.defaultCenter addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:q queue:nil usingBlock:^(NSNotification *n) { seen = q.gathering ? -1 : 1; }];
   CHECK([q startQuery] && q.started && q.gathering);
-  CHECK(waits(^{ return (BOOL)(seen != 0); }));
+  NEED(waits(^{ return (BOOL)(seen != 0); }));
   CHECK(seen == 1 && q.resultCount == 0 && !q.gathering);
   [q stopQuery];
   CHECK(q.stopped);

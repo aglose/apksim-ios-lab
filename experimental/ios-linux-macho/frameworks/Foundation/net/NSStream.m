@@ -176,6 +176,12 @@ static __APXSocketStreams *socket_of(__APXStreamPipe *p) { return p ? p->_socket
   if ((self = [self init])) _pipe = p;
   return self;
 }
+- (void)_apxUnread:(NSData *)bytes {
+  if (!_pipe || !bytes.length) return;
+  [_pipe->_lock lock];
+  [_pipe->_bytes replaceBytesInRange:NSMakeRange(0, 0) withBytes:bytes.bytes length:bytes.length];
+  [_pipe->_lock unlock];
+}
 + (instancetype)inputStreamWithData:(NSData *)d { return [[self alloc] initWithData:d]; }
 + (instancetype)inputStreamWithFileAtPath:(NSString *)p { return [[self alloc] initWithFileAtPath:p]; }
 + (instancetype)inputStreamWithURL:(NSURL *)u { return [[self alloc] initWithURL:u]; }

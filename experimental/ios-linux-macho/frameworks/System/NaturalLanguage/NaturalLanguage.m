@@ -273,7 +273,8 @@ static NSError *refused(NSString *why) { return [NSError errorWithDomain:NSCocoa
 // A property list with "kind", "language" and "entries". Files that Apple's tools have written are of a format that is not public.
 static NSDictionary *listIn(NSData *data, NSString *kind, NSError **error) {
   NSDictionary *d = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
-  if ([d isKindOfClass:NSDictionary.class] && [d[@"kind"] isEqual:kind] && [d[@"entries"] isKindOfClass:NSDictionary.class]) return d;
+  if ([d isKindOfClass:NSDictionary.class] && [d[@"kind"] isEqual:kind] && [d[@"entries"] isKindOfClass:NSDictionary.class] &&
+      (!d[@"language"] || [d[@"language"] isKindOfClass:NSString.class])) return d;
   if (error) *error = refused([NSString stringWithFormat:@"not a file of this simulator's %@", kind]);
   return nil;
 }

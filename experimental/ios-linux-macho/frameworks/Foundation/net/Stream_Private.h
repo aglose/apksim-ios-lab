@@ -36,6 +36,7 @@
 @end
 @interface NSInputStream ()
 - (instancetype)_initApxWithPipe:(__APXStreamPipe *)p;
+- (void)_apxUnread:(NSData *)bytes;  // the next read of a pipe gets them first
 @end
 @interface NSOutputStream ()
 - (instancetype)_initApxWithPipe:(__APXStreamPipe *)p;

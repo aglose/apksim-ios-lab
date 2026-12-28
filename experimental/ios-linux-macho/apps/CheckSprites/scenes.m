@@ -45,7 +45,7 @@ void scenes(void) {
   Stagehand *s = [Stagehand sceneWithSize:CGSizeMake(100, 50)];
   s.backgroundColor = UIColor.blueColor;
   [stage presentScene:s];
-  CHECK(waits(^{ return s.quiet; }));
+  NEED(waits(^{ return s.quiet; }));
   CHECK([s.said isEqual:(@[@"load", @"to", @"update", @"actions", @"physics", @"constraints", @"finish"])]);
   CHECK(stage.scene == s && s.view == stage);
 
@@ -84,7 +84,7 @@ void scenes(void) {
   near.position = CGPointMake(300, 100), away.position = CGPointMake(0, 0);
   [s addChild:near], [s addChild:away];
   CHECK([camera containsNode:near] && ![camera containsNode:away] && camera.containedNodeSet.count == 1);
-  CHECK(waits(^{ return alike(dot(seen(stage), 100, 50), UIColor.redColor); }));
+  NEED(waits(^{ return alike(dot(seen(stage), 100, 50), UIColor.redColor); }));
   s.camera = nil;
 
   // Fingers: on a button, on the scene beside it, on a node that takes none
@@ -92,15 +92,15 @@ void scenes(void) {
   button.position = CGPointMake(50, 150), button.userInteractionEnabled = YES;
   [s addChild:button];
   please(CGPointMake(55, 45));
-  CHECK(waits(^{ return (BOOL)(button.taps == 1); }));
+  NEED(waits(^{ return (BOOL)(button.taps == 1); }));
   NEAR(button.at.x, 5, 1), NEAR(button.at.y, 5, 1);
   CHECK(![s.said containsObject:@"down"]);
   please(CGPointMake(150, 40));
-  CHECK(waits(^{ return [s.said containsObject:@"up"]; }));
+  NEED(waits(^{ return [s.said containsObject:@"up"]; }));
   NEAR(s.touched.x, 150, 1), NEAR(s.touched.y, 160, 1);
   Helper *helper = [Helper new];
   s.delegate = helper;
-  CHECK(waits(^{ return (BOOL)(helper.updates > 2); }));
+  NEED(waits(^{ return (BOOL)(helper.updates > 2); }));
   s.paused = YES;
   int had = helper.updates;
   turns = 0;
@@ -117,14 +117,14 @@ void scenes(void) {
   [stage presentScene:next transition:fade];
   CHECK(stage.scene == next && ![s.said containsObject:@"from"] && [next.said containsObject:@"to"]);
   __block BOOL between = NO;
-  CHECK(waits(^{
+  NEED(waits(^{
     CGFloat c[4];
     [dot(seen(stage), 100, 100) getRed:c green:c + 1 blue:c + 2 alpha:c + 3];
     between |= c[0] > .2 && c[0] < .8 && fabs(c[0] + c[2] - 1) < .05;
     return [s.said containsObject:@"from"];
   }));
   CHECK(between && !s.view && next.view == stage);
-  CHECK(waits(^{ return next.quiet; }));
+  NEED(waits(^{ return next.quiet; }));
   NSArray<SKTransition *> *rest = @[[SKTransition pushWithDirection:SKTransitionDirectionLeft duration:.1], [SKTransition doorsOpenHorizontalWithDuration:.1], [SKTransition doorwayWithDuration:.1],
     [SKTransition flipVerticalWithDuration:.1], [SKTransition fadeWithColor:UIColor.whiteColor duration:.1], [SKTransition revealWithDirection:SKTransitionDirectionDown duration:.1],
     [SKTransition transitionWithCIFilter:[CIFilter filterWithName:@"CIDissolveTransition"] duration:.1]];
@@ -132,9 +132,9 @@ void scenes(void) {
     SKScene *old = stage.scene, *new = [SKScene sceneWithSize:CGSizeMake(200, 200)];
     new.backgroundColor = UIColor.greenColor;
     [stage presentScene:new transition:t];
-    CHECK(waits(^{ return (BOOL)(old.view == nil); }));
+    NEED(waits(^{ return (BOOL)(old.view == nil); }));
   }
-  CHECK(waits(^{ return alike(dot(seen(stage), 100, 100), UIColor.greenColor); }));
+  NEED(waits(^{ return alike(dot(seen(stage), 100, 100), UIColor.greenColor); }));
   [stage presentScene:nil];
   SAME(stage.scene, nil);
 }

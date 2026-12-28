@@ -83,6 +83,7 @@ void APXSocketStreams(NSString *host, NSInteger port, int fd, NSInputStream **in
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC)), self->_queue, ^{
         if (step->_done || ![list containsObject:step]) return;
         [list removeObjectIdenticalTo:step];
+        [self->_in _apxUnread:step->_got];  // too few for this read; the next one, or who takes over the streams, gets them
         [self _apxFail:step with:APXURLError(NSURLErrorTimedOut, nil)];
         [self _apxStep];
       });

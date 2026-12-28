@@ -11,6 +11,12 @@ static double length(NSArray<GKGraphNode2D *> *way) {
 @implementation Swamp  // dear to walk on
 - (float)costToNode:(GKGraphNode *)n { return 10; }
 @end
+static int freed;
+@interface Counted : GKGridGraphNode
+@end
+@implementation Counted
+- (void)dealloc { freed++; }
+@end
 static GKPolygonObstacle *box(float x, float y, float w, float h) {
   vector_float2 p[] = {at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)};
   return [GKPolygonObstacle obstacleWithPoints:p count:4];
@@ -33,11 +39,47 @@ void graphs(void) {
   GKGridGraphNode *door = [GKGridGraphNode nodeWithGridPosition:cell(2, 0)];
   [g connectNodeToAdjacentNodes:door];
   CHECK(door.connectedNodes.count == 2 && [a findPathToNode:b].count == 5);
+  GKGridGraphNode *next = [GKGridGraphNode nodeWithGridPosition:cell(2, 1)], *second = [GKGridGraphNode nodeWithGridPosition:cell(2, 1)];
+  [g connectNodeToAdjacentNodes:next];
+  CHECK([g nodeAtGridPosition:cell(2, 0)] == door && next.connectedNodes.count == 3 && [door.connectedNodes containsObject:next]);
+  [g connectNodeToAdjacentNodes:second];
+  CHECK([g nodeAtGridPosition:cell(2, 1)] == next);
+  [g removeNodes:@[next, second]];
+  CHECK(![g nodeAtGridPosition:cell(2, 1)] && door.connectedNodes.count == 2);
   GKGridGraph *slanted = [GKGridGraph graphFromGridStartingAt:cell(-2, -2) width:5 height:5 diagonalsAllowed:YES];
   CHECK([slanted nodeAtGridPosition:cell(0, 0)].connectedNodes.count == 8);
   CHECK([[slanted nodeAtGridPosition:cell(-2, -2)] findPathToNode:[slanted nodeAtGridPosition:cell(2, 2)]].count == 5);
   GKGridGraph *kept = [NSKeyedUnarchiver unarchivedObjectOfClass:GKGridGraph.class fromData:[NSKeyedArchiver archivedDataWithRootObject:g requiringSecureCoding:YES error:nil] error:nil];
   CHECK(kept.nodes.count == g.nodes.count && [[kept nodeAtGridPosition:cell(0, 0)] findPathToNode:[kept nodeAtGridPosition:cell(4, 0)]].count == 5);
+
+  // The nodes go with their graph, but for what leads on from those that somebody keeps.
+  @autoreleasepool { [GKGridGraph graphFromGridStartingAt:cell(0, 0) width:30 height:30 diagonalsAllowed:YES nodeClass:Counted.class]; }
+  CHECK(freed == 900);
+  freed = 0;
+  GKGraph *copy;
+  GKGraphNode *corner;
+  @autoreleasepool {
+    GKGridGraph *three = [GKGridGraph graphFromGridStartingAt:cell(0, 0) width:3 height:3 diagonalsAllowed:NO nodeClass:Counted.class];
+    copy = [three copy], corner = [three nodeAtGridPosition:cell(0, 0)];
+  }
+  @autoreleasepool { CHECK(!freed && [corner findPathToNode:copy.nodes.lastObject].count == 5); }
+  copy = nil;
+  @autoreleasepool { CHECK(!freed && corner.connectedNodes.count == 2 && [corner.connectedNodes[0] connectedNodes].count == 3); }
+  corner = nil;
+  @autoreleasepool { for (int i = 0; i < 3; i++) [GKGraph new]; }
+  CHECK(freed == 9);
+
+  // A graph for one search, whose way outlives it.
+  freed = 0;
+  NSArray *path;
+  @autoreleasepool {
+    GKGridGraph *once = [GKGridGraph graphFromGridStartingAt:cell(0, 0) width:9 height:9 diagonalsAllowed:NO nodeClass:Counted.class];
+    path = [once findPathFromNode:[once nodeAtGridPosition:cell(0, 0)] toNode:[once nodeAtGridPosition:cell(8, 0)]];
+  }
+  CHECK(path.count == 9 && !freed);
+  path = nil;
+  @autoreleasepool { for (int i = 0; i < 3; i++) [GKGraph new]; }
+  CHECK(freed == 81);
 
   // The cheap way round, not the short one through the middle.
   NSArray<GKGraphNode2D *> *n = @[[GKGraphNode2D nodeWithPoint:at(0, 0)], [GKGraphNode2D nodeWithPoint:at(10, 0)], [GKGraphNode2D nodeWithPoint:at(5, 1)], [GKGraphNode2D nodeWithPoint:at(5, 9)]];
@@ -66,6 +108,15 @@ void graphs(void) {
   GKGraphNode2D *l2 = [GKGraphNode2D nodeWithPoint:at(-5, 0)], *r2 = [GKGraphNode2D nodeWithPoint:at(5, 0)];
   [wide connectNodeUsingObstacles:l2], [wide connectNodeUsingObstacles:r2];
   CHECK(length([l2 findPathToNode:r2]) > length(round) + .5);
+  GKPolygonObstacle *beside = box(20, 0, 2, 2);
+  [o addObstacles:@[beside]];
+  GKObstacleGraph *again = [NSKeyedUnarchiver unarchivedObjectOfClass:GKObstacleGraph.class fromData:[NSKeyedArchiver archivedDataWithRootObject:o requiringSecureCoding:YES error:nil] error:nil];
+  CHECK(again.nodes.count == 10 && again.obstacles.count == 2 && [again nodesForObstacle:again.obstacles.firstObject].count == 4);
+  NEAR(((GKGraphNode2D *)[again nodesForObstacle:again.obstacles.lastObject].firstObject).position.x, [o nodesForObstacle:beside].firstObject.position.x, 0);
+  [again removeObstacles:@[again.obstacles.firstObject]];
+  CHECK(again.nodes.count == 6 && again.obstacles.count == 1);
+  [again removeAllObstacles];
+  CHECK(again.nodes.count == 2 && [again.nodes[0] findPathToNode:again.nodes[1]].count == 2);
   [o removeAllObstacles];
   GKGraphNode2D *l3 = [GKGraphNode2D nodeWithPoint:at(-5, 0)], *r3 = [GKGraphNode2D nodeWithPoint:at(5, 0)];
   [o connectNodeUsingObstacles:l3], [o connectNodeUsingObstacles:r3];

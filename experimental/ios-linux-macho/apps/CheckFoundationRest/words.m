@@ -66,4 +66,11 @@ void language(void) {
   CHECK([v distanceBetweenString:@"cat" andString:@"car" distanceType:NLDistanceTypeCosine] > [v distanceBetweenString:@"cat" andString:@"dog" distanceType:NLDistanceTypeCosine]);
   [@"nonsense" writeToURL:file atomically:YES encoding:4 error:nil];
   CHECK(![NLEmbedding embeddingWithContentsOfURL:file error:&e] && e);
+  for (NSString *kind in @[@"gazetteer", @"embedding"]) {  // a language that is a number
+    NSDictionary *odd = @{@"kind" : kind, @"language" : @5, @"entries" : @{@"a" : @[@1]}};
+    [[NSPropertyListSerialization dataWithPropertyList:odd format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL] writeToURL:file atomically:YES];
+    e = nil;
+    id read = [kind isEqual:@"embedding"] ? (id)[NLEmbedding embeddingWithContentsOfURL:file error:&e] : [NLGazetteer gazetteerWithContentsOfURL:file error:&e];
+    CHECK(!read && e);
+  }
 }

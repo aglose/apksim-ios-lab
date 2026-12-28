@@ -24,11 +24,40 @@ void people(void) {
   SAME(back.postalAddresses.firstObject.value.city, @"Springfield");
   CHECK([CNContactVCardSerialization contactsWithData:[@"BEGIN:VCARD\nN:x" dataUsingEncoding:4] error:&e].count <= 1);
 
+  // Names without an address, and what would end a parameter or a line.
+  c.socialProfiles = @[[CNLabeledValue labeledValueWithLabel:nil value:[[CNSocialProfile alloc] initWithUrlString:nil username:@"ada" userIdentifier:nil service:CNSocialProfileServiceTwitter]],
+                       [CNLabeledValue labeledValueWithLabel:nil value:[[CNSocialProfile alloc] initWithUrlString:@"https://s.test/a" username:@"a:b;c\r\nNOTE:\"x\"" userIdentifier:nil service:@"My:net"]]];
+  c.instantMessageAddresses = @[[CNLabeledValue labeledValueWithLabel:nil value:[[CNInstantMessageAddress alloc] initWithUsername:@"ada" service:@"a;b:c\nd"]]];
+  back = [CNContactVCardSerialization contactsWithData:[CNContactVCardSerialization dataWithContacts:@[c] error:&e] error:&e].firstObject;
+  CHECK(back.socialProfiles.count == 2 && back.instantMessageAddresses.count == 1);
+  SAME(back.socialProfiles.firstObject.value.username, @"ada");
+  SAME(back.socialProfiles.firstObject.value.service, CNSocialProfileServiceTwitter);
+  SAME(back.socialProfiles.lastObject.value.username, @"a:b;cNOTE:x");
+  SAME(back.socialProfiles.lastObject.value.urlString, @"https://s.test/a");
+  SAME(back.instantMessageAddresses.firstObject.value.service, @"a;b:cd");
+  SAME(back.instantMessageAddresses.firstObject.value.username, @"ada");
+  SAME(back.note, @"");
+  c.socialProfiles = @[], c.instantMessageAddresses = @[];
+  // A picture without its data; a text over many lines.
+  CNContact *(^from)(NSString *) = ^(NSString *lines) {
+    return [CNContactVCardSerialization contactsWithData:[[NSString stringWithFormat:@"BEGIN:VCARD\nFN:Bo\n%@\nEND:VCARD\n", lines] dataUsingEncoding:4] error:NULL].firstObject;
+  };
+  back = from(@"PHOTO;ENCODING=b:data:abc");
+  CHECK(back && !back.imageData.length);
+  SAME(from(@"PHOTO:data:image/png;base64,QUJD").imageData, [@"ABC" dataUsingEncoding:4]);
+  SAME(from(@"NOTE;encoding=quoted-printable:a=3D=\nb=\nc\nTITLE:d=").note, @"a=bc");
+  SAME(from(@"NOTE:QUOTED-PRINTABLE=\nTITLE:d").jobTitle, @"d");
+  NSDate *began = NSDate.date;
+  NSString *folded = [@"" stringByPaddingToLength:120000 withString:@"abc=\n" startingAtIndex:0];
+  CHECK(from([NSString stringWithFormat:@"NOTE;ENCODING=QUOTED-PRINTABLE:%@.", folded]).note.length == 72001);
+  double took = -began.timeIntervalSinceNow;
+  check(took < 4, __FILE_NAME__, __LINE__, [NSString stringWithFormat:@"24000 lines took %.2f s", took]);
+
   // What an app hears of the address book since the token that it kept.
   CNContactStore *book = [CNContactStore new];
   __block int granted = -1;
   [book requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL ok, NSError *x) { granted = ok; }];
-  CHECK(waits(^{ return (BOOL)(granted >= 0); }) && granted == 1);
+  NEED(waits(^{ return (BOOL)(granted >= 0); }) && granted == 1);
   NSString * (^news)(NSData *, NSArray *) = ^(NSData *token, NSArray *without) {
     CNChangeHistoryFetchRequest *r = [CNChangeHistoryFetchRequest new];
     r.startingToken = token, r.includeGroupChanges = YES, r.excludedTransactionAuthors = without, r.additionalContactKeyDescriptors = @[CNContactGivenNameKey];
@@ -92,7 +121,7 @@ void stores(void) {
   __block NSArray *found;
   NSAsynchronousFetchRequest *later = [[NSAsynchronousFetchRequest alloc] initWithFetchRequest:r completionBlock:^(NSAsynchronousFetchResult *x) { found = x.finalResult; }];
   CHECK([c executeRequest:later error:&e] != nil);
-  CHECK(waits(^{ return (BOOL)(found != nil); }));
+  NEED(waits(^{ return (BOOL)(found != nil); }));
   CHECK(found.count == 1);
   SAME([found.firstObject valueForKey:@"title"], @"Éclair");
 }

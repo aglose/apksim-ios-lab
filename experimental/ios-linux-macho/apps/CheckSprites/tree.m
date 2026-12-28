@@ -134,7 +134,7 @@ void actions(void) {
     [SKAction scaleTo:3 duration:0], [SKAction resizeToWidth:20 height:30 duration:.05]]]
       completion:^{ done = YES; }];
   CHECK(n.hasActions);
-  CHECK(waits(^{ return done; }));
+  NEED(waits(^{ return done; }));
   double took = -began.timeIntervalSinceNow;
   CHECK(took > .55 && took < 2);
   NEAR(n.position.x, 60, 1e-3), NEAR(n.position.y, 80, 1e-3), NEAR(n.zRotation, M_PI, 1e-3), NEAR(n.alpha, .5, 1e-3), NEAR(n.xScale, 3, 1e-3), NEAR(n.size.height, 30, 1e-3);
@@ -143,7 +143,7 @@ void actions(void) {
   n.position = CGPointZero, n.speed = 1;
   [n runAction:[SKAction repeatActionForever:[SKAction moveByX:1 y:0 duration:.01]] withKey:@"go"];
   CHECK([n actionForKey:@"go"] && ![n actionForKey:@"stop"]);
-  CHECK(waits(^{ return (BOOL)(n.position.x > 20); }));
+  NEED(waits(^{ return (BOOL)(n.position.x > 20); }));
   [n removeActionForKey:@"go"];
   CHECK(!n.hasActions);
   n.position = CGPointZero, n.paused = YES;
@@ -153,7 +153,7 @@ void actions(void) {
   waits(^{ return (BOOL)(updates > 0); });
   NEAR(n.position.x, 0, 0);
   n.paused = NO;
-  CHECK(waits(^{ return (BOOL)(n.position.x == 10); }));
+  NEED(waits(^{ return (BOOL)(n.position.x == 10); }));
 
   SKAction *slow = [SKAction moveByX:10 y:0 duration:2];
   slow.timingMode = SKActionTimingEaseIn;
@@ -162,15 +162,15 @@ void actions(void) {
   UIBezierPath *path = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 40, 20)];
   done = NO;
   [n runAction:[SKAction followPath:path.CGPath asOffset:YES orientToPath:NO speed:600] completion:^{ done = YES; }];
-  CHECK(waits(^{ return done; }));
+  NEED(waits(^{ return done; }));
   NEAR(n.position.x, 0, .5), NEAR(n.position.y, 0, .5);
   SKTexture *a = [SKTexture textureWithData:[NSMutableData dataWithLength:16] size:CGSizeMake(2, 2)], *b = [SKTexture textureWithData:[NSMutableData dataWithLength:64] size:CGSizeMake(4, 4)];
   [n runAction:[SKAction animateWithTextures:@[a, b] timePerFrame:.05 resize:YES restore:NO]];
-  CHECK(waits(^{ return (BOOL)(n.texture == b); }));
+  NEED(waits(^{ return (BOOL)(n.texture == b); }));
   NEAR(n.size.width, 4, 1e-3);
   done = NO;
   [n runAction:[SKAction sequence:@[[SKAction customActionWithDuration:.1 actionBlock:^(SKNode *m, CGFloat t) { m.zPosition = t; }], [SKAction removeFromParent]]] completion:^{ done = YES; }];
-  CHECK(waits(^{ return (BOOL)(!n.parent); }));
+  NEED(waits(^{ return (BOOL)(!n.parent); }));
   NEAR(n.zPosition, .1, 1e-6);
 
   // Constraints are kept after the actions of each frame.
@@ -179,6 +179,6 @@ void actions(void) {
   for (SKNode *k in @[target, eye, held]) [scene addChild:k];
   eye.constraints = @[[SKConstraint orientToNode:target offset:[SKRange rangeWithConstantValue:0]]];
   held.constraints = @[[SKConstraint distance:[SKRange rangeWithUpperLimit:10] toNode:target], [SKConstraint positionX:[SKRange rangeWithLowerLimit:0 upperLimit:95]]];
-  CHECK(waits(^{ return (BOOL)(eye.zRotation != 0); }));
+  NEED(waits(^{ return (BOOL)(eye.zRotation != 0); }));
   NEAR(eye.zRotation, M_PI_4, 1e-6), NEAR(hypot(held.position.x - 100, held.position.y - 100), 10, 1e-3);
 }

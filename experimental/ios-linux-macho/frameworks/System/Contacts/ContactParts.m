@@ -196,6 +196,13 @@ static NSString *labelFrom(NSSet<NSString *> *types) {
   if ([types containsObject:@"PAGER"]) return CNLabelPhoneNumberPager;
   return home ? CNLabelHome : work ? CNLabelWork : [types containsObject:@"OTHER"] ? CNLabelOther : nil;
 }
+// The value of a parameter. Quotation marks keep what would end it; what they cannot hold (RFC 2426, 4) is left out.
+static NSString *parameter(NSString *s) {
+  NSMutableCharacterSet *never = [NSMutableCharacterSet characterSetWithRange:NSMakeRange(0, 32)];
+  [never addCharactersInString:@"\"\x7F"];
+  s = [[s ?: @"" componentsSeparatedByCharactersInSet:never] componentsJoinedByString:@""];
+  return [s rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@":;,"]].length ? [NSString stringWithFormat:@"\"%@\"", s] : s;
+}
 // RFC 2426, 2.6: lines of at most 75 bytes, the rest on ones that begin with a space.
 static void addLine(NSMutableString *out, NSString *line) {
   NSUInteger used = 0;
@@ -248,10 +255,11 @@ static void addLine(NSMutableString *out, NSString *line) {
       labeled(@"ADR", v, [parts componentsJoinedByString:@";"], NO);
     }
     for (CNLabeledValue<NSString *> *v in c.urlAddresses) labeled(@"URL", v, escaped(v.value), NO);
-    for (CNLabeledValue<CNSocialProfile *> *v in c.socialProfiles)
-      line([NSString stringWithFormat:@"X-SOCIALPROFILE;type=%@;x-user=%@", v.value.service.lowercaseString, v.value.username], escaped(v.value.urlString));
+    for (CNLabeledValue<CNSocialProfile *> *v in c.socialProfiles)  // some have a name and no address
+      if (v.value.urlString.length || v.value.username.length)
+        addLine(out, [NSString stringWithFormat:@"X-SOCIALPROFILE;type=%@;x-user=%@:%@", parameter(v.value.service.lowercaseString), parameter(v.value.username), escaped(v.value.urlString)]);
     for (CNLabeledValue<CNInstantMessageAddress *> *v in c.instantMessageAddresses)
-      line([NSString stringWithFormat:@"IMPP;X-SERVICE-TYPE=%@", v.value.service], escaped(v.value.username));
+      line([NSString stringWithFormat:@"IMPP;X-SERVICE-TYPE=%@", parameter(v.value.service)], escaped(v.value.username));
     for (CNLabeledValue<CNContactRelation *> *v in c.contactRelations) labeled(@"X-ABRELATEDNAMES", v, escaped(v.value.name), NO);
     line(@"NOTE", escaped(c.note));
     line(@"BDAY", dayOf(c.birthday));
@@ -277,29 +285,39 @@ static NSString *quotedPrintable(NSString *s) {
   NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
   text = [text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
   NSMutableArray<NSMutableString *> *lines = [NSMutableArray array];
+  enum { Unknown, Goes, Ends } atEquals = Unknown;  // whether the last line, being quoted-printable, goes on after a "=" at its end; found out once
   for (NSString *l in [text componentsSeparatedByString:@"\n"]) {
     NSMutableString *before = lines.lastObject;
     if (before && ([l hasPrefix:@" "] || [l hasPrefix:@"\t"])) [before appendString:[l substringFromIndex:1]];
-    else if (before && [before hasSuffix:@"="] && [before.uppercaseString containsString:@"QUOTED-PRINTABLE"]) {
-      [before deleteCharactersInRange:NSMakeRange(before.length - 1, 1)];
-      [before appendString:l];
-    } else [lines addObject:[l mutableCopy]];
+    else {
+      if (atEquals == Unknown && [before hasSuffix:@"="]) {
+        NSUInteger colon = [before rangeOfString:@":"].location;
+        atEquals = colon != NSNotFound && [before rangeOfString:@"QUOTED-PRINTABLE" options:NSCaseInsensitiveSearch range:NSMakeRange(0, colon)].length ? Goes : Ends;
+      }
+      if (atEquals == Goes && [before hasSuffix:@"="]) {
+        [before deleteCharactersInRange:NSMakeRange(before.length - 1, 1)];
+        [before appendString:l];
+      } else [lines addObject:[l mutableCopy]], atEquals = Unknown;
+    }
   }
   NSMutableArray<CNContact *> *all = [NSMutableArray array];
   CNMutableContact *c = nil;
   NSMutableDictionary<NSString *, NSMutableArray *> *lists = nil;
   NSMutableDictionary<NSString *, NSArray *> *grouped = nil;  // the group of a line -> the list and place of its value
   for (NSString *l in lines) {
-    // The value begins after the first colon outside of quotation marks.
+    // The value begins after the first colon outside of quotation marks, and semicolons outside of them part what is before it.
     BOOL quoted = NO;
-    NSUInteger colon = NSNotFound;
+    NSUInteger colon = NSNotFound, from = 0;
+    NSMutableArray<NSString *> *head = [NSMutableArray array];
     for (NSUInteger i = 0; i < l.length && colon == NSNotFound; i++) {
       unichar ch = [l characterAtIndex:i];
       if (ch == '"') quoted = !quoted;
-      else if (ch == ':' && !quoted) colon = i;
+      if (quoted || (ch != ':' && ch != ';')) continue;
+      [head addObject:[l substringWithRange:NSMakeRange(from, i - from)]];
+      from = i + 1;
+      if (ch == ':') colon = i;
     }
     if (colon == NSNotFound) continue;
-    NSArray<NSString *> *head = [[l substringToIndex:colon] componentsSeparatedByString:@";"];
     NSString *value = [l substringFromIndex:colon + 1], *name = head[0].uppercaseString, *group = nil, *service = @"", *user = @"";
     NSUInteger dot = [name rangeOfString:@"."].location;
     if (dot != NSNotFound) group = [name substringToIndex:dot], name = [name substringFromIndex:dot + 1];
@@ -366,7 +384,7 @@ static NSString *quotedPrintable(NSString *s) {
     else if ([name isEqual:@"X-ABDATE"] || [name isEqual:@"ANNIVERSARY"]) add(@"dates", dayFrom(value));
     else if ([name isEqual:@"X-ABRELATEDNAMES"]) add(@"contactRelations", [CNContactRelation contactRelationWithName:whole]);
     else if ([name isEqual:@"X-SOCIALPROFILE"])
-      add(@"socialProfiles", [[CNSocialProfile alloc] initWithUrlString:whole username:user userIdentifier:nil service:service.capitalizedString]);
+      add(@"socialProfiles", [[CNSocialProfile alloc] initWithUrlString:whole.length ? whole : nil username:user userIdentifier:nil service:service.capitalizedString]);
     else if ([name isEqual:@"IMPP"]) add(@"instantMessageAddresses", [[CNInstantMessageAddress alloc] initWithUsername:whole service:service]);
     else if ([name isEqual:@"ADR"]) {
       NSArray *f = [fieldsOf(value, ';') arrayByAddingObjectsFromArray:@[ @"", @"", @"", @"", @"", @"", @"" ]];
@@ -375,8 +393,9 @@ static NSString *quotedPrintable(NSString *s) {
       a.city = f[3], a.state = f[4], a.postalCode = f[5], a.country = f[6];
       add(@"postalAddresses", a);
     } else if ([name isEqual:@"PHOTO"] || [name isEqual:@"LOGO"]) {
-      NSRange comma = [value hasPrefix:@"data:"] ? [value rangeOfString:@","] : NSMakeRange(0, 0);
-      if (base64 || comma.length)
+      BOOL url = [value hasPrefix:@"data:"];
+      NSRange comma = url ? [value rangeOfString:@","] : NSMakeRange(0, 0);
+      if (url ? comma.length : base64)  // a data URL without a comma has no data
         c.imageData = [[NSData alloc] initWithBase64EncodedString:[value substringFromIndex:NSMaxRange(comma)] options:NSDataBase64DecodingIgnoreUnknownCharacters];
     } else if ([name isEqual:@"X-ABLABEL"] && group && grouped[group]) {
       NSMutableArray *list = lists[grouped[group][0]];

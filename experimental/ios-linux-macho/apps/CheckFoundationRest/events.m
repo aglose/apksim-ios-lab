@@ -39,7 +39,7 @@ void events(void) {
   EKEventStore *s = [EKEventStore new];
   __block int granted = -1;
   [s requestFullAccessToEventsWithCompletion:^(BOOL ok, NSError *e) { granted = ok; }];
-  CHECK(waits(^{ return (BOOL)(granted >= 0); }) && granted == 1);
+  NEED(waits(^{ return (BOOL)(granted >= 0); }) && granted == 1);
   NSError *e;
   EKEvent *v = [EKEvent eventWithEventStore:s];
   v.title = @"Choir", v.startDate = day(3, 3, 19), v.endDate = day(3, 3, 21), v.calendar = s.defaultCalendarForNewEvents;
@@ -83,7 +83,7 @@ void events(void) {
   page.eventStore = s, page.editViewDelegate = asked;
   __block BOOL up = NO;
   [root presentViewController:page animated:NO completion:^{ up = YES; }];
-  CHECK(waits(^{ return up; }));
+  NEED(waits(^{ return up; }));
   [page.view layoutIfNeeded];
   UITextField *title = field(page.view, @"Title");
   CHECK(title);
@@ -97,7 +97,7 @@ void events(void) {
   SAME(made.location, @"Canteen");
   up = NO;
   [page dismissViewControllerAnimated:NO completion:^{ up = YES; }];
-  CHECK(waits(^{ return up; }));
+  NEED(waits(^{ return up; }));
   CHECK(asked->ended == 1);
 
   EKEventViewController *look = [EKEventViewController new];
@@ -105,13 +105,13 @@ void events(void) {
   UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:look];
   up = NO;
   [root presentViewController:n animated:NO completion:^{ up = YES; }];
-  CHECK(waits(^{ return up; }) && waits(^{ return shows(n.view, @"Lunch"); }) && shows(n.view, @"Canteen"));
+  NEED(waits(^{ return up; }) && waits(^{ return shows(n.view, @"Lunch"); }) && shows(n.view, @"Canteen"));
   press(look.navigationItem.rightBarButtonItem);
-  CHECK(waits(^{ return (BOOL)([look.presentedViewController isKindOfClass:EKEventEditViewController.class] && field(look.presentedViewController.view, @"Title")); }));
+  NEED(waits(^{ return (BOOL)([look.presentedViewController isKindOfClass:EKEventEditViewController.class] && field(look.presentedViewController.view, @"Title")); }));
   EKEventEditViewController *inner = (id)look.presentedViewController;
   field(inner.view, @"Title").text = @"Late lunch";
   press(inner.topViewController.navigationItem.rightBarButtonItem);
-  CHECK(waits(^{ return (BOOL)(!look.presentedViewController && shows(n.view, @"Late lunch")); }));
+  NEED(waits(^{ return (BOOL)(!look.presentedViewController && shows(n.view, @"Late lunch")); }));
 
   EKCalendarChooser *c = [[EKCalendarChooser alloc] initWithSelectionStyle:EKCalendarChooserSelectionStyleSingle displayStyle:EKCalendarChooserDisplayAllCalendars entityType:EKEntityTypeEvent eventStore:s];
   c.delegate = asked, c.showsDoneButton = YES;

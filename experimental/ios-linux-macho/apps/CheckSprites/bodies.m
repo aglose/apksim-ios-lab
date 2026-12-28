@@ -48,7 +48,7 @@ void bodies(void) {
   Judge *judge = [Judge new];
   scene.physicsWorld.contactDelegate = judge;
   ground.physicsBody.categoryBitMask = 2, box.physicsBody.contactTestBitMask = 2;
-  CHECK(waits(^{ return box.physicsBody.resting; }));
+  NEED(waits(^{ return box.physicsBody.resting; }));
   NEAR(box.position.y, 30, .6), NEAR(box.position.x, 100, .5), NEAR(ball.position.y, 30, 1), NEAR(ground.position.y, 20, 0);
   CHECK(judge.begun == 1 && judge.ended == 0 && judge.last.collisionImpulse > 0);
   NEAR(judge.last.contactPoint.y, 20, 2), NEAR(fabs(judge.last.contactNormal.dy), 1, .01);
@@ -57,7 +57,7 @@ void bodies(void) {
   __block double top = 0;
   [box.physicsBody applyImpulse:CGVectorMake(0, box.physicsBody.mass * 500)];
   NEAR(box.physicsBody.velocity.dy, 500, 1e-3);
-  CHECK(waits(^{ top = MAX(top, box.position.y); return (BOOL)(judge.ended == 1 && judge.begun == 2); }));
+  NEED(waits(^{ top = MAX(top, box.position.y); return (BOOL)(judge.ended == 1 && judge.begun == 2); }));
   NEAR(top - 30, 500 * 500 / 2 / 1470., 6);
 
   // A stack does not fall over.
@@ -78,7 +78,7 @@ void bodies(void) {
   ghost.physicsBody.contactTestBitMask = 1;
   for (SKNode *n in @[shot, ghost]) n.physicsBody.velocity = CGVectorMake(2000, 0), n.physicsBody.linearDamping = 0;
   shot.physicsBody.restitution = 1;
-  CHECK(waits(^{ return (BOOL)(shot.position.x < 0 && ghost.position.x > 200); }));
+  NEED(waits(^{ return (BOOL)(shot.position.x < 0 && ghost.position.x > 200); }));
   NEAR(wall.position.x, 100, 0), NEAR(shot.physicsBody.velocity.dx, -2000, 50);
   CHECK(judge.begun == 1 && judge.ended == 1 && (judge.last.bodyA == ghost.physicsBody || judge.last.bodyB == ghost.physicsBody));
 
@@ -87,7 +87,7 @@ void bodies(void) {
   SKNode *a = put(BOX(20, 20), 50, 100), *c = put(BOX(20, 20), 100, 100);
   for (SKNode *n in @[a, c]) n.physicsBody.linearDamping = 0, n.physicsBody.restitution = 1, n.physicsBody.friction = 0;
   a.physicsBody.velocity = CGVectorMake(200, 0);
-  CHECK(waits(^{ return (BOOL)(c.position.x > 130); }));
+  NEED(waits(^{ return (BOOL)(c.position.x > 130); }));
   NEAR(a.physicsBody.velocity.dx, 0, 10), NEAR(c.physicsBody.velocity.dx, 200, 10);
   a.physicsBody.velocity = CGVectorMake(0, 0);
   [a.physicsBody applyImpulse:CGVectorMake(0, a.physicsBody.mass * 10) atPoint:CGPointMake(a.position.x + 5, a.position.y)];
@@ -116,7 +116,7 @@ void bodies(void) {
   CHECK(bob.position.y < 175);
   NEAR(worst, 0, 1.5), NEAR(longest, 40, 1.5), NEAR(apart, 0, 1);
   [scene.physicsWorld removeAllJoints];
-  CHECK(waits(^{ return (BOOL)(bob.position.y < -100); }));
+  NEED(waits(^{ return (BOOL)(bob.position.y < -100); }));
   fresh(0);
   SKNode *axle = put(BOX(10, 10), 100, 100), *wheel = put([SKPhysicsBody bodyWithCircleOfRadius:20], 100, 100);
   axle.physicsBody.dynamic = NO;
@@ -149,7 +149,7 @@ void bodies(void) {
   pass(.2);
   NEAR(leaf.position.x, 50, 0);
   leaf.physicsBody.fieldBitMask = 1;
-  CHECK(waits(^{ return (BOOL)(leaf.position.x > 60); }));
+  NEED(waits(^{ return (BOOL)(leaf.position.x > 60); }));
   NEAR(felt(0).x, 300, .1);
   wind.region = [[SKRegion alloc] initWithRadius:5];
   NEAR(felt(9).x, 0, 0);

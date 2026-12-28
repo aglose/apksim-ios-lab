@@ -27,8 +27,13 @@ static struct {
 } g;
 static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 
+static BOOL isActivity(const char *name) {
+  static const char *const all[] = {"stationary", "walking", "running", "cycling", "automotive", "unknown"};
+  for (size_t i = 0; i < sizeof all / sizeof *all; i++) if (!strcmp(name, all[i])) return YES;
+  return NO;
+}
 static BOOL apply(NSString *command) {
-  char word[16] = "", name[16] = "";
+  char word[16] = "", name[16] = "", more[2];
   double v[3] = {0, 0, 0};
   const char *text = command.UTF8String;
   int n = text && sscanf(text, "%15s", word) == 1 ? sscanf(text, "%*s %lf %lf %lf", &v[0], &v[1], &v[2]) : -2;
@@ -45,7 +50,7 @@ static BOOL apply(NSString *command) {
   else if (!strcmp(word, "steps") && n == 1 && v[0] >= 1) {
     if (g.walks == 512) memmove(g.walk, g.walk + 1, sizeof(Walk) * (size_t)--g.walks);
     g.walk[g.walks++] = (Walk){NSDate.date.timeIntervalSinceReferenceDate, (long)v[0]};
-  } else if (!strcmp(word, "activity") && sscanf(text, "%*s %15s", name) == 1 && strstr(" stationary walking running cycling automotive unknown ", name)) {
+  } else if (!strcmp(word, "activity") && sscanf(text, "%*s %15s %1s", name, more) == 1 && isActivity(name)) {
     strlcpy(g.activity, name, sizeof g.activity), g.since = NSDate.date.timeIntervalSinceReferenceDate;
   } else fine = NO;
   if (fine && on) g.on = YES;

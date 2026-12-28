@@ -12,6 +12,8 @@ GAPS = {
 
 def check(app):
     done = 0
+    for name in ("walk", "a", "walking running", "activity"):  # only the whole name of one
+        app.expect(app.raw(f"motion activity {name}").startswith("error"), f"motion activity {name} was accepted")
 
     def result():
         nonlocal done

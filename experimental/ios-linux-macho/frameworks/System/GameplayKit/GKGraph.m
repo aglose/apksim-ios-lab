@@ -3,28 +3,104 @@
 
 static float far2(vector_float2 a, vector_float2 b) { return hypotf(a.x - b.x, a.y - b.y); }
 
-@implementation GKGraphNode {
+// ---- Who keeps the nodes ----
+// A way holds the node that it leads to: an app may connect nodes without a graph, or keep one of them after the graph is gone, and still find
+// ways from it. But two nodes with ways to each other would then stay for ever. So once a graph goes, its nodes are looked at: those that
+// nothing holds but ways, and to which no way leads from a node that something else holds, lose their ways, and with them what held them.
+// What is held then (by the app, by another graph, by an autorelease pool) stays whole, and is looked at again when a later graph comes or
+// goes, one old graph at a time; so what makes many temporary arrays of nodes here has a pool
+// of its own, and nothing that a graph keeps is autoreleased. A lock around all changes of ways keeps the counts true; it is recursive, as nodes are the app's classes.
+@interface GKGraphNode () {
+ @package
   NSMutableOrderedSet<GKGraphNode *> *_connected;
+  NSUInteger _place, _led;  // while the nodes are looked at: its number, and what the ways to it hold
+  BOOL _held;
 }
+@end
+static NSRecursiveLock *gWays;
+static NSMutableArray<NSPointerArray *> *gLeft;  // weakly: the nodes of graphs that are gone
+static NSUInteger gHolds;                        // how often a set of ways holds a node
+static void ready(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    gWays = [NSRecursiveLock new], gLeft = [NSMutableArray new];
+    NSObject *o = [NSObject new];
+    CFIndex before = CFGetRetainCount((__bridge CFTypeRef)o);
+    NSMutableOrderedSet *set = [NSMutableOrderedSet new];
+    [set addObject:o];
+    gHolds = (NSUInteger)(CFGetRetainCount((__bridge CFTypeRef)o) - before);
+    [set removeAllObjects];
+  });
+}
+typedef struct { GKGraphNode *__unsafe_unretained *at; NSUInteger count, room; } List;  // holds nothing, so that it changes no count
+static void put(List *l, __unsafe_unretained GKGraphNode *n) {
+  if (l->count == l->room) l->at = (GKGraphNode *__unsafe_unretained *)realloc((void *)l->at, (l->room = l->room * 2 + 64) * sizeof(void *));
+  l->at[l->count++] = n;
+}
+// `web`: nodes, each once, that the caller holds by this array alone.
+static void unravel(NSMutableArray<GKGraphNode *> *web) {
+  NSMutableArray *gone = [NSMutableArray new];  // let go of without the lock: nodes of the app's classes go with it
+  List all = {0}, held = {0};
+  [gWays lock];
+  for (__unsafe_unretained GKGraphNode *n in web) n->_place = all.count, n->_led = 0, put(&all, n);
+  for (NSUInteger i = 0; i < all.count; i++)
+    for (__unsafe_unretained GKGraphNode *n in all.at[i]->_connected) {
+      if (n->_place >= all.count || all.at[n->_place] != n) n->_place = all.count, n->_led = 0, put(&all, n), [web addObject:n];
+      n->_led += gHolds;
+    }
+  for (NSUInteger i = 0; i < all.count; i++)
+    if ((all.at[i]->_held = (NSUInteger)CFGetRetainCount((__bridge CFTypeRef)all.at[i]) != 1 + all.at[i]->_led)) put(&held, all.at[i]);
+  for (NSUInteger i = 0; i < held.count; i++)
+    for (__unsafe_unretained GKGraphNode *n in held.at[i]->_connected) if (!n->_held) n->_held = YES, put(&held, n);
+  for (NSUInteger i = 0; i < all.count; i++)
+    if (!all.at[i]->_held && all.at[i]->_connected.count) [gone addObject:all.at[i]->_connected], all.at[i]->_connected = [NSMutableOrderedSet new];
+  NSPointerArray *left = [NSPointerArray weakObjectsPointerArray];
+  for (NSUInteger i = 0; i < held.count; i++) if (held.at[i]->_connected.count) [left addPointer:(__bridge void *)held.at[i]];
+  if (left.count) [gLeft addObject:left];
+  [gWays unlock];
+  free((void *)all.at), free((void *)held.at);
+}
+static void lookAgain(void) {
+  [gWays lock];
+  NSPointerArray *old = gLeft.firstObject;
+  if (old) [gLeft removeObjectAtIndex:0];
+  [gWays unlock];
+  if (!old) return;
+  NSMutableArray *web = [NSMutableArray new];
+  @autoreleasepool { [web addObjectsFromArray:old.allObjects]; }
+  unravel(web);
+}
+
+@implementation GKGraphNode
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)init {
+  ready();
   if ((self = [super init])) _connected = [NSMutableOrderedSet new];
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder { return [self init]; }  // the graph keeps the connections
 - (void)encodeWithCoder:(NSCoder *)coder {}
-- (NSArray *)connectedNodes { return _connected.array; }
+- (NSArray *)connectedNodes {
+  [gWays lock];
+  NSArray *all = [_connected.array copy];
+  [gWays unlock];
+  return all;
+}
 - (void)addConnectionsToNodes:(NSArray<GKGraphNode *> *)nodes bidirectional:(BOOL)both {
   for (GKGraphNode *n in nodes) {
     if (n == self) continue;
+    [gWays lock];
     [_connected addObject:n];
     if (both) [n->_connected addObject:self];
+    [gWays unlock];
   }
 }
 - (void)removeConnectionsToNodes:(NSArray<GKGraphNode *> *)nodes bidirectional:(BOOL)both {
   for (GKGraphNode *n in nodes) {
+    [gWays lock];
     [_connected removeObject:n];
     if (both) [n->_connected removeObject:self];
+    [gWays unlock];
   }
 }
 - (float)costToNode:(GKGraphNode *)n { return 1; }
@@ -64,7 +140,7 @@ typedef struct { double cost; uint32_t from; BOOL done; } Seen;
   [seen appendBytes:&(Seen){0, 0, NO} length:sizeof(Seen)];
   push(open, (Open){[self estimatedCostToNode:goal], 0, 0});
   uint32_t order = 0;
-  while (open.length) {
+  while (open.length) @autoreleasepool {
     uint32_t at = pop(open).node;
     Seen *s = seen.mutableBytes;
     if (s[at].done) continue;
@@ -76,7 +152,7 @@ typedef struct { double cost; uint32_t from; BOOL done; } Seen;
       return path;
     }
     double sofar = s[at].cost;
-    for (GKGraphNode *next in n->_connected) {
+    for (GKGraphNode *next in n.connectedNodes) {
       NSNumber *known = [numbers objectForKey:next];
       uint32_t i = known.unsignedIntValue;
       if (known && ((Seen *)seen.mutableBytes)[i].done) continue;
@@ -146,8 +222,19 @@ static float farGrid(GKGridGraphNode *a, GKGraphNode *b, float other) {
 @implementation GKGraph
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)initWithNodes:(NSArray<GKGraphNode *> *)nodes {
-  if ((self = [super init])) _all = [NSMutableOrderedSet orderedSetWithArray:nodes ?: @[]];
+  ready();
+  lookAgain();
+  if ((self = [super init])) _all = [[NSMutableOrderedSet alloc] initWithArray:nodes ?: @[]];
   return self;
+}
+- (void)dealloc {  // a subclass lets go of its own hold on the nodes first
+  NSMutableArray *web = [NSMutableArray new];
+  @autoreleasepool {
+    [web addObjectsFromArray:_all.array];
+    _all = nil;
+  }
+  lookAgain();
+  unravel(web);
 }
 - (instancetype)init { return [self initWithNodes:@[]]; }
 + (instancetype)graphWithNodes:(NSArray<GKGraphNode *> *)nodes { return [[self alloc] initWithNodes:nodes]; }
@@ -208,8 +295,8 @@ enum { kMostCells = 1 << 22 };
   if (w < 0 || h < 0 || (long)w * h > kMostCells) [NSException raise:NSInvalidArgumentException format:@"A grid cannot have %d by %d nodes", w, h];
   if (!(self = [super initWithNodes:@[]])) return nil;
   _gridOrigin = origin, _gridWidth = w, _gridHeight = h, _diagonalsAllowed = diagonals, _kind = kind;
-  _cells = [NSPointerArray strongObjectsPointerArray];
-  for (int y = 0; y < h; y++)
+  _cells = [[NSPointerArray alloc] initWithOptions:NSPointerFunctionsStrongMemory];
+  for (int y = 0; y < h; y++) @autoreleasepool {
     for (int x = 0; x < w; x++) {
       GKGridGraphNode *n = [[kind alloc] initWithGridPosition:(vector_int2){origin.x + x, origin.y + y}];
       [_cells addPointer:(__bridge void *)n];
@@ -218,13 +305,14 @@ enum { kMostCells = 1 << 22 };
       [self _apxJoin:n x:x - 1 y:y], [self _apxJoin:n x:x y:y - 1];
       if (diagonals) [self _apxJoin:n x:x - 1 y:y - 1], [self _apxJoin:n x:x + 1 y:y - 1];
     }
+  }
   return self;
 }
 - (instancetype)initFromGridStartingAt:(vector_int2)o width:(int)w height:(int)h diagonalsAllowed:(BOOL)d { return [self initFromGridStartingAt:o width:w height:h diagonalsAllowed:d nodeClass:GKGridGraphNode.class]; }
 + (instancetype)graphFromGridStartingAt:(vector_int2)o width:(int)w height:(int)h diagonalsAllowed:(BOOL)d nodeClass:(Class)c { return [[self alloc] initFromGridStartingAt:o width:w height:h diagonalsAllowed:d nodeClass:c]; }
 + (instancetype)graphFromGridStartingAt:(vector_int2)o width:(int)w height:(int)h diagonalsAllowed:(BOOL)d { return [[self alloc] initFromGridStartingAt:o width:w height:h diagonalsAllowed:d]; }
 - (instancetype)initWithNodes:(NSArray *)nodes {
-  if ((self = [super initWithNodes:nodes])) _cells = [NSPointerArray strongObjectsPointerArray], _kind = GKGridGraphNode.class;
+  if ((self = [super initWithNodes:nodes])) _cells = [[NSPointerArray alloc] initWithOptions:NSPointerFunctionsStrongMemory], _kind = GKGridGraphNode.class;
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {
@@ -247,6 +335,7 @@ enum { kMostCells = 1 << 22 };
   }
   return self;
 }
+- (void)dealloc { _cells = nil; }
 - (NSUInteger)_apxCell:(vector_int2)p {
   long x = (long)p.x - _gridOrigin.x, y = (long)p.y - _gridOrigin.y;
   return x >= 0 && y >= 0 && x < (long)_gridWidth && y < (long)_gridHeight ? (NSUInteger)y * _gridWidth + x : NSNotFound;
@@ -271,6 +360,8 @@ enum { kMostCells = 1 << 22 };
 - (void)connectNodeToAdjacentNodes:(GKGridGraphNode *)n {
   long x = (long)n.gridPosition.x - _gridOrigin.x, y = (long)n.gridPosition.y - _gridOrigin.y;
   [_all addObject:n];
+  NSUInteger i = [self _apxCell:n.gridPosition];  // UNDOCUMENTED: a place that has a node keeps it
+  if (i < _cells.count && ![_cells pointerAtIndex:i]) [_cells replacePointerAtIndex:i withPointer:(__bridge void *)n];
   for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if ((dx || dy) && (_diagonalsAllowed || !dx || !dy)) [self _apxJoin:n x:x + dx y:y + dy];
 }
 - (Class)classForGenericArgumentAtIndex:(NSUInteger)i { return _kind; }
@@ -349,7 +440,7 @@ static double gapToPoint(vector_float2 p, vector_float2 c, vector_float2 *away) 
   if ((self = [super initWithNodes:@[]])) {
     _bufferRadius = MAX(0, buffer), _kind = kind ?: GKGraphNode2D.class;
     _obstacles = [NSMutableArray new];
-    _corners = [NSMapTable strongToStrongObjectsMapTable];
+    _corners = [[NSMapTable alloc] initWithKeyOptions:NSPointerFunctionsStrongMemory valueOptions:NSPointerFunctionsStrongMemory capacity:0];
     _locked = [NSMutableSet new];
     [self addObstacles:obstacles];
   }
@@ -362,12 +453,35 @@ static double gapToPoint(vector_float2 p, vector_float2 c, vector_float2 *away) 
 }
 + (instancetype)graphWithObstacles:(NSArray *)o bufferRadius:(float)r nodeClass:(Class)c { return [[self alloc] initWithObstacles:o bufferRadius:r nodeClass:c]; }
 + (instancetype)graphWithObstacles:(NSArray *)o bufferRadius:(float)r { return [[self alloc] initWithObstacles:o bufferRadius:r]; }
-- (void)encodeWithCoder:(NSCoder *)coder { [super encodeWithCoder:coder], [coder encodeObject:_obstacles forKey:@"obstacles"], [coder encodeFloat:_bufferRadius forKey:@"bufferRadius"]; }
-- (instancetype)initWithCoder:(NSCoder *)coder {  // the corners are found again; nodes of the app's come back with their ways
+- (void)dealloc { _corners = nil; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+  [super encodeWithCoder:coder];
+  NSMutableArray *corners = [NSMutableArray new];  // for each obstacle the numbers of its nodes among all
+  for (GKPolygonObstacle *o in _obstacles) {
+    NSMutableArray *numbers = [NSMutableArray new];
+    for (GKGraphNode2D *n in [_corners objectForKey:o]) {
+      NSUInteger i = [_all indexOfObject:n];
+      if (i != NSNotFound) [numbers addObject:@(i)];  // the app may have removed it
+    }
+    [corners addObject:numbers];
+  }
+  [coder encodeObject:_obstacles forKey:@"obstacles"], [coder encodeObject:corners forKey:@"corners"], [coder encodeFloat:_bufferRadius forKey:@"bufferRadius"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
   if (!(self = [super initWithCoder:coder])) return nil;
   _bufferRadius = [coder decodeFloatForKey:@"bufferRadius"];
   NSArray *all = [coder decodeObjectOfClasses:[NSSet setWithObjects:NSArray.class, GKPolygonObstacle.class, nil] forKey:@"obstacles"];
-  if ([all isKindOfClass:NSArray.class]) [_obstacles addObjectsFromArray:all];
+  NSArray *corners = [coder decodeObjectOfClasses:[NSSet setWithObjects:NSArray.class, NSNumber.class, nil] forKey:@"corners"];
+  if (![all isKindOfClass:NSArray.class] || ![corners isKindOfClass:NSArray.class]) return self;
+  for (NSUInteger i = 0; i < all.count; i++) {
+    if (![all[i] isKindOfClass:GKPolygonObstacle.class]) continue;
+    NSMutableArray *nodes = [NSMutableArray new];
+    for (NSNumber *k in i < corners.count && [corners[i] isKindOfClass:NSArray.class] ? corners[i] : @[])
+      if ([k isKindOfClass:NSNumber.class] && k.unsignedIntegerValue < _all.count && [_all[k.unsignedIntegerValue] isKindOfClass:GKGraphNode2D.class])
+        [nodes addObject:_all[k.unsignedIntegerValue]];
+    [_obstacles addObject:all[i]];
+    [_corners setObject:nodes forKey:all[i]];
+  }
   return self;
 }
 - (NSArray *)obstacles { return [_obstacles copy]; }
@@ -455,7 +569,7 @@ static BOOL passes(vector_float2 a, vector_float2 b, GKPolygonObstacle *o, doubl
 }
 - (void)addObstacles:(NSArray<GKPolygonObstacle *> *)obstacles {
   NSMutableArray<GKGraphNode2D *> *fresh = [NSMutableArray new];
-  for (GKPolygonObstacle *o in obstacles) {
+  for (GKPolygonObstacle *o in obstacles) @autoreleasepool {
     if ([_obstacles indexOfObjectIdenticalTo:o] != NSNotFound) continue;
     [_obstacles addObject:o];
     for (GKGraphNode2D *a in _all.array)  // what it stands in the way of
@@ -469,18 +583,21 @@ static BOOL passes(vector_float2 a, vector_float2 b, GKPolygonObstacle *o, doubl
   for (GKGraphNode2D *n in fresh) [self _apxJoin:n ignoring:nil bare:nil];
 }
 - (void)_apxJoin:(GKGraphNode2D *)node ignoring:(NSArray *)ignored bare:(NSArray *)bare {
-  for (GKGraphNode2D *n in _all.array) if (n != node && [n isKindOfClass:GKGraphNode2D.class] && [self _apxFrom:node to:n ignoring:ignored bare:bare]) [node addConnectionsToNodes:@[n] bidirectional:YES];
+  @autoreleasepool {
+    for (GKGraphNode2D *n in _all.array) if (n != node && [n isKindOfClass:GKGraphNode2D.class] && [self _apxFrom:node to:n ignoring:ignored bare:bare]) [node addConnectionsToNodes:@[n] bidirectional:YES];
+  }
   [_all addObject:node];
 }
 - (void)removeObstacles:(NSArray<GKPolygonObstacle *> *)obstacles {
-  for (GKPolygonObstacle *o in [obstacles copy]) {
+  for (GKPolygonObstacle *o in [obstacles copy]) @autoreleasepool {
     [_obstacles removeObjectIdenticalTo:o];
     [self removeNodes:[self nodesForObstacle:o]];
     [_corners removeObjectForKey:o];
   }
   NSArray<GKGraphNode2D *> *all = (id)_all.array;  // ways that are free now
-  for (NSUInteger i = 0; i < all.count; i++)
+  for (NSUInteger i = 0; i < all.count; i++) @autoreleasepool {
     for (NSUInteger k = i + 1; k < all.count; k++) if ([self _apxFrom:all[i] to:all[k] ignoring:nil bare:nil]) [all[i] addConnectionsToNodes:@[all[k]] bidirectional:YES];
+  }
 }
 - (void)removeAllObstacles { [self removeObstacles:_obstacles]; }
 - (void)connectNodeUsingObstacles:(GKGraphNode2D *)n { [self _apxJoin:n ignoring:nil bare:nil]; }
