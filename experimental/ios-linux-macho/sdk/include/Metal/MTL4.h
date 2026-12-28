@@ -198,7 +198,7 @@ typedef void (^MTL4CommitFeedbackHandler)(id<MTL4CommitFeedback> commitFeedback)
 - (void)setDepthBias:(float)depthBias slopeScale:(float)slopeScale clamp:(float)clamp NS_SWIFT_NAME(setDepthBias(_:slopeScale:clamp:));
 - (void)setDepthClipMode:(MTLDepthClipMode)depthClipMode NS_SWIFT_NAME(setDepthClipMode(_:));
 - (void)setStencilReferenceValue:(uint32_t)referenceValue NS_SWIFT_NAME(setStencilReferenceValue(_:));
-- (void)setStencilFrontReferenceValue:(uint32_t)frontReferenceValue backReferenceValue:(uint32_t)backReferenceValue NS_SWIFT_NAME(setStencilReferenceValues(front:back:));
+- (void)setStencilFrontReferenceValue:(uint32_t)frontReferenceValue backReferenceValue:(uint32_t)backReferenceValue NS_SWIFT_NAME(setStencilReferenceValue(front:back:));
 - (void)setViewport:(MTLViewport)viewport NS_SWIFT_NAME(setViewport(_:));
 - (void)setViewports:(const MTLViewport[_Nonnull])viewports count:(NSUInteger)count NS_REFINED_FOR_SWIFT;
 - (void)setScissorRect:(MTLScissorRect)rect NS_SWIFT_NAME(setScissorRect(_:));
@@ -241,43 +241,43 @@ typedef void (^MTL4CommitFeedbackHandler)(id<MTL4CommitFeedback> commitFeedback)
 - (void)executeCommandsInBuffer:(id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange:(NSRange)executionRange NS_REFINED_FOR_SWIFT;
 - (void)executeCommandsInBuffer:(id<MTLIndirectCommandBuffer>)indirectCommandbuffer indirectBuffer:(MTLGPUAddress)indirectRangeBuffer
     NS_SWIFT_NAME(executeCommands(buffer:indirectBuffer:));
-- (void)generateMipmapsForTexture:(id<MTLTexture>)texture NS_SWIFT_NAME(generateMipmaps(for:));
+- (void)generateMipmapsForTexture:(id<MTLTexture>)texture NS_SWIFT_NAME(generateMipmaps(texture:));
 - (void)copyFromBuffer:(id<MTLBuffer>)sourceBuffer sourceOffset:(NSUInteger)sourceOffset toBuffer:(id<MTLBuffer>)destinationBuffer
-    destinationOffset:(NSUInteger)destinationOffset size:(NSUInteger)size NS_SWIFT_NAME(copy(from:sourceOffset:to:destinationOffset:size:));
-- (void)copyFromTexture:(id<MTLTexture>)sourceTexture toTexture:(id<MTLTexture>)destinationTexture NS_SWIFT_NAME(copy(from:to:));
+    destinationOffset:(NSUInteger)destinationOffset size:(NSUInteger)size NS_SWIFT_NAME(copy(sourceBuffer:sourceOffset:destinationBuffer:destinationOffset:size:));
+- (void)copyFromTexture:(id<MTLTexture>)sourceTexture toTexture:(id<MTLTexture>)destinationTexture NS_SWIFT_NAME(copy(sourceTexture:destinationTexture:));
 - (void)copyFromTexture:(id<MTLTexture>)sourceTexture sourceSlice:(NSUInteger)sourceSlice sourceLevel:(NSUInteger)sourceLevel
     toTexture:(id<MTLTexture>)destinationTexture destinationSlice:(NSUInteger)destinationSlice destinationLevel:(NSUInteger)destinationLevel
     sliceCount:(NSUInteger)sliceCount levelCount:(NSUInteger)levelCount
-    NS_SWIFT_NAME(copy(from:sourceSlice:sourceLevel:to:destinationSlice:destinationLevel:sliceCount:levelCount:));
+    NS_SWIFT_NAME(copy(sourceTexture:sourceSlice:sourceLevel:destinationTexture:destinationSlice:destinationLevel:sliceCount:levelCount:));
 - (void)copyFromTexture:(id<MTLTexture>)sourceTexture sourceSlice:(NSUInteger)sourceSlice sourceLevel:(NSUInteger)sourceLevel
     sourceOrigin:(MTLOrigin)sourceOrigin sourceSize:(MTLSize)sourceSize toTexture:(id<MTLTexture>)destinationTexture
     destinationSlice:(NSUInteger)destinationSlice destinationLevel:(NSUInteger)destinationLevel destinationOrigin:(MTLOrigin)destinationOrigin
-    NS_SWIFT_NAME(copy(from:sourceSlice:sourceLevel:sourceOrigin:sourceSize:to:destinationSlice:destinationLevel:destinationOrigin:));
+    NS_SWIFT_NAME(copy(sourceTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:destinationTexture:destinationSlice:destinationLevel:destinationOrigin:));
 - (void)copyFromBuffer:(id<MTLBuffer>)sourceBuffer sourceOffset:(NSUInteger)sourceOffset sourceBytesPerRow:(NSUInteger)sourceBytesPerRow
     sourceBytesPerImage:(NSUInteger)sourceBytesPerImage sourceSize:(MTLSize)sourceSize toTexture:(id<MTLTexture>)destinationTexture
     destinationSlice:(NSUInteger)destinationSlice destinationLevel:(NSUInteger)destinationLevel destinationOrigin:(MTLOrigin)destinationOrigin
-    NS_SWIFT_NAME(copy(from:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:to:destinationSlice:destinationLevel:destinationOrigin:));
+    NS_SWIFT_NAME(copy(sourceBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:destinationTexture:destinationSlice:destinationLevel:destinationOrigin:));
 - (void)copyFromBuffer:(id<MTLBuffer>)sourceBuffer sourceOffset:(NSUInteger)sourceOffset sourceBytesPerRow:(NSUInteger)sourceBytesPerRow
     sourceBytesPerImage:(NSUInteger)sourceBytesPerImage sourceSize:(MTLSize)sourceSize toTexture:(id<MTLTexture>)destinationTexture
     destinationSlice:(NSUInteger)destinationSlice destinationLevel:(NSUInteger)destinationLevel destinationOrigin:(MTLOrigin)destinationOrigin
     options:(MTLBlitOption)options
-    NS_SWIFT_NAME(copy(from:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:to:destinationSlice:destinationLevel:destinationOrigin:options:));
+    NS_SWIFT_NAME(copy(sourceBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:destinationTexture:destinationSlice:destinationLevel:destinationOrigin:options:));
 - (void)copyFromTexture:(id<MTLTexture>)sourceTexture sourceSlice:(NSUInteger)sourceSlice sourceLevel:(NSUInteger)sourceLevel
     sourceOrigin:(MTLOrigin)sourceOrigin sourceSize:(MTLSize)sourceSize toBuffer:(id<MTLBuffer>)destinationBuffer
     destinationOffset:(NSUInteger)destinationOffset destinationBytesPerRow:(NSUInteger)destinationBytesPerRow
     destinationBytesPerImage:(NSUInteger)destinationBytesPerImage
-    NS_SWIFT_NAME(copy(from:sourceSlice:sourceLevel:sourceOrigin:sourceSize:to:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:));
+    NS_SWIFT_NAME(copy(sourceTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:destinationBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:));
 - (void)copyFromTexture:(id<MTLTexture>)sourceTexture sourceSlice:(NSUInteger)sourceSlice sourceLevel:(NSUInteger)sourceLevel
     sourceOrigin:(MTLOrigin)sourceOrigin sourceSize:(MTLSize)sourceSize toBuffer:(id<MTLBuffer>)destinationBuffer
     destinationOffset:(NSUInteger)destinationOffset destinationBytesPerRow:(NSUInteger)destinationBytesPerRow
     destinationBytesPerImage:(NSUInteger)destinationBytesPerImage options:(MTLBlitOption)options
-    NS_SWIFT_NAME(copy(from:sourceSlice:sourceLevel:sourceOrigin:sourceSize:to:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:));
-- (void)optimizeContentsForGPUAccess:(id<MTLTexture>)texture NS_SWIFT_NAME(optimizeContentsForGPUAccess(texture:));
+    NS_SWIFT_NAME(copy(sourceTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:destinationBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:));
+- (void)optimizeContentsForGPUAccess:(id<MTLTexture>)texture NS_SWIFT_NAME(optimizeContents(forGPUAccess:));
 - (void)optimizeContentsForGPUAccess:(id<MTLTexture>)texture slice:(NSUInteger)slice level:(NSUInteger)level
-    NS_SWIFT_NAME(optimizeContentsForGPUAccess(texture:slice:level:));
-- (void)optimizeContentsForCPUAccess:(id<MTLTexture>)texture NS_SWIFT_NAME(optimizeContentsForCPUAccess(texture:));
+    NS_SWIFT_NAME(optimizeContents(forGPUAccess:slice:level:));
+- (void)optimizeContentsForCPUAccess:(id<MTLTexture>)texture NS_SWIFT_NAME(optimizeContents(forCPUAccess:));
 - (void)optimizeContentsForCPUAccess:(id<MTLTexture>)texture slice:(NSUInteger)slice level:(NSUInteger)level
-    NS_SWIFT_NAME(optimizeContentsForCPUAccess(texture:slice:level:));
+    NS_SWIFT_NAME(optimizeContents(forCPUAccess:slice:level:));
 - (void)fillBuffer:(id<MTLBuffer>)buffer range:(NSRange)range value:(uint8_t)value NS_REFINED_FOR_SWIFT;
 - (void)resetCommandsInBuffer:(id<MTLIndirectCommandBuffer>)buffer withRange:(NSRange)range NS_REFINED_FOR_SWIFT;
 - (void)copyIndirectCommandBuffer:(id<MTLIndirectCommandBuffer>)source sourceRange:(NSRange)sourceRange destination:(id<MTLIndirectCommandBuffer>)destination
@@ -290,7 +290,7 @@ typedef void (^MTL4CommitFeedbackHandler)(id<MTL4CommitFeedback> commitFeedback)
 @property(readonly) id<MTLDevice> device;
 @property(nonatomic, readonly, nullable) NSString *label;
 - (void)setAddress:(MTLGPUAddress)gpuAddress atIndex:(NSUInteger)bindingIndex NS_SWIFT_NAME(setAddress(_:index:));
-- (void)setAddress:(MTLGPUAddress)gpuAddress attributeStride:(NSUInteger)stride atIndex:(NSUInteger)bindingIndex NS_SWIFT_NAME(setAddress(_:stride:index:));
+- (void)setAddress:(MTLGPUAddress)gpuAddress attributeStride:(NSUInteger)stride atIndex:(NSUInteger)bindingIndex NS_SWIFT_NAME(setAddress(_:attributeStride:index:));
 - (void)setResource:(MTLResourceID)resourceID atBufferIndex:(NSUInteger)bindingIndex NS_SWIFT_NAME(setResource(_:bufferIndex:));
 - (void)setTexture:(MTLResourceID)resourceID atIndex:(NSUInteger)bindingIndex NS_SWIFT_NAME(setTexture(_:index:));
 - (void)setSamplerState:(MTLResourceID)resourceID atIndex:(NSUInteger)bindingIndex NS_SWIFT_NAME(setSamplerState(_:index:));

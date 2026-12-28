@@ -53,7 +53,7 @@ MODULES = {
     "TipKit": {"concurrency": True, "swiftui": True, "flags": ["-disable-availability-checking"]},
     "MetricKit": {},
     "CarPlay": {"concurrency": True},
-    "Metal": {"sources": files(OLD, "Metal/Metal.swift")},
+    "Metal": {"sources": files(OLD, "Metal/Metal.swift"), "concurrency": True},
     "MapKit": {"sources": files(OLD, "MapKit/NSValue.swift.gyb")},
     "Photos": {"sources": files(OLD + "Photos/", "PHChange.swift")},
     "PhotosUI": {"concurrency": True},
@@ -96,10 +96,8 @@ PATCHES = {
 WITHOUT = {
     "AVFoundation/AVCapturePhotoOutput.swift": ["extension AVCapturePhotoSettings"],
     "AVFoundation/NSValue.swift.gyb": ["extension CMTimeMapping:"],
-    # No indirect command buffers and no tile shaders: the device answers that it has neither.
-    "Metal/Metal.swift": [f"public func {n}" for n in ("resetCommandsInBuffer", "copyIndirectCommandBuffer", "optimizeIndirectCommandBuffer", "setTileBuffers",
-                          "setTileTextures", "setIndirectCommandBuffers", "executeCommandsInBuffer(_ buffer: MTLIndirectCommandBuffer, range")]
-                         + 2 * ["public func setTileSamplerStates"] + ["extension MTLIndirectCommandBuffer"],
+    # No tile shaders: the device answers that it has none.
+    "Metal/Metal.swift": ["public func setTileBuffers", "public func setTileTextures"] + 2 * ["public func setTileSamplerStates"],
     # There are no focus engine and drag and drop here, and the forms of UIPasteConfiguration and UIPasteboard for bridged types do not compile.
     "UIKit/UIKit.swift": ["extension UIFocusEnvironment", "extension UIFocusItem", "extension UIDragDropSession", "extension UIDropSession",
                           "extension UIPasteConfiguration", "extension UIPasteboard"],
